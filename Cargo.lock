@@ -611,6 +611,12 @@ dependencies = [
 [[package]]
 name = "owl-cli"
 version = "0.1.0"
+dependencies = [
+ "owl-config",
+ "owl-link",
+ "owl-types",
+ "tokio",
+]
 
 [[package]]
 name = "owl-config"

@@ -13,6 +13,12 @@ autotests = false
 name = "hocus-owl"
 path = "src/main.rs"
 
+[dependencies]
+owl-config.workspace = true
+owl-link.workspace = true
+owl-types.workspace = true
+tokio = { workspace = true, features = ["rt"] }
+
 [[test]]
 name = "main"
 path = "tests/main.rs"
