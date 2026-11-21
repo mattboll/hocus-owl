@@ -53,23 +53,34 @@ async fn status_shows_each_account() {
     println!("$ hocus-owl status\n{said}");
     assert!(ok, "{said}");
     let lines: Vec<&str> = said.lines().collect();
-    let words = |line: &str| {
-        line.split_whitespace()
-            .map(str::to_owned)
-            .collect::<Vec<_>>()
-    };
     assert_eq!(
-        words(lines[0]),
-        ["ACCOUNT", "NAME", "STATE", "MESSAGES", "SIZE"]
-    );
-    assert_eq!(words(lines[1])[..4], ["travail", "Travail", "ready", "240"]);
-    assert_eq!(words(lines[2])[..4], ["perso", "Perso", "ready", "37"]);
-    assert_eq!(
-        words(lines[3])[..5],
-        ["archives", "Archives", "2019", "error", "0"]
+        [lines[0], lines[2]],
+        [
+            "Travail, travail@example.com: Travail's copy waits for your go: nothing is copied \
+             before it.",
+            "Perso, perso@example.com: Perso's copy waits for your go: nothing is copied before \
+             it.",
+        ],
+        "{said}"
     );
     assert!(
-        lines[4].starts_with("  This store was written by a newer version of hocus-owl"),
+        lines[1].starts_with("  travail: 240 messages here, "),
+        "{said}"
+    );
+    assert!(lines[1].ends_with(" MB on disk."), "{said}");
+    assert!(
+        lines[3].starts_with("  perso: 37 messages here, "),
+        "{said}"
+    );
+    assert!(
+        lines[4].starts_with(
+            "Archives 2019, archives@example.com: This store was written by a newer version of \
+             hocus-owl"
+        ),
+        "{said}"
+    );
+    assert!(
+        lines[5].starts_with("  archives: 0 messages here, "),
         "{said}"
     );
 }
