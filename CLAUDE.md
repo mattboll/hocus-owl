@@ -167,6 +167,20 @@ the bench, on purpose:
 cargo nextest run -p owl-sync copy_speed --run-ignored only --no-capture
 ```
 
+Keeping up (copy.md section 7) is `owl_sync::Runner`, one per account:
+the background process gives it `Control`s and reads its `State`. Its
+tests (`owl-sync`'s `runner::`, the catch-ups' `keeping::`) shrink its
+`Schedule` so minutes pass in a second, and script the rest:
+`proxy.answer_no(command, words, n)` answers `NO` without the server,
+`proxy.gmail_layer().close_expired()` ends the sessions whose token ended
+as Gmail does, `TestClock::suspend(secs)` plays a suspend and resume, and
+each `Command` carries the instant it was sent (`at`). The delay from a
+new mail to the store:
+
+```sh
+cargo nextest run -p owl-sync new_mail_is_stored --no-capture
+```
+
 Tests on the Gmail **test** account are `#[ignore]`d, named `gmail::…`,
 take the account from `owl_bench::gmail_test_account()`, and never run in
 CI (`[profile.ci]`'s default filter leaves them out); run them on purpose
