@@ -1,0 +1,25 @@
+[package]
+name = "owl-secrets"
+description = "hocus-owl's secrets in the keyring, and the sign-in interface."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+# One test program, each file of tests/ a module of it.
+autotests = false
+
+[dependencies]
+oo7.workspace = true
+owl-types.workspace = true
+tracing.workspace = true
+zeroize.workspace = true
+
+[dev-dependencies]
+owl-bench.workspace = true
+tokio = { workspace = true, features = ["macros", "rt"] }
+tracing-subscriber.workspace = true
+
+[[test]]
+name = "main"
+path = "tests/main.rs"
