@@ -33,10 +33,10 @@ const BATCH_MESSAGES: usize = 200;
 const BATCH_BYTES: u64 = 20_000_000;
 /// What a message's header fields and FETCH line are reserved at: over
 /// their usual 1 KB, so the ledger overcounts rather than under.
-const HEADER_BYTES: u64 = 2_048;
+pub(crate) const HEADER_BYTES: u64 = 2_048;
 /// A FETCH line around a body, and a command's own lines.
-const LINE_BYTES: u64 = 256;
-const COMMAND_BYTES: u64 = 1_024;
+pub(crate) const LINE_BYTES: u64 = 256;
+pub(crate) const COMMAND_BYTES: u64 = 1_024;
 /// Bodies stored while the next arrives: a kill loses at most these.
 const IN_FLIGHT: usize = 1;
 
@@ -63,6 +63,9 @@ pub enum Outcome {
     Incomplete(Vec<Warning>),
     /// The whole account is here.
     Done,
+    /// Stopped at a batch's end for its runner (a catch-up due, a token to
+    /// renew): run it again to go on.
+    Yielded,
 }
 
 /// What ended a run before its outcome.
@@ -106,14 +109,14 @@ impl From<Gone> for CopyError {
     }
 }
 
-type Result<T> = std::result::Result<T, CopyError>;
+pub(crate) type Result<T> = std::result::Result<T, CopyError>;
 
 /// A step that may end the run early.
-type Step = Result<Option<Outcome>>;
+pub(crate) type Step = Result<Option<Outcome>>;
 
 /// What the copy does with a mailbox (copy.md section 2).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum How {
+pub(crate) enum How {
     /// Its messages, headers then whole.
     Whole,
     /// Junk: headers only.
@@ -124,15 +127,15 @@ enum How {
 }
 
 #[derive(Debug, Clone)]
-struct Place {
-    wire: String,
-    role: Option<Role>,
-    how: How,
+pub(crate) struct Place {
+    pub(crate) wire: String,
+    pub(crate) role: Option<Role>,
+    pub(crate) how: How,
 }
 
 /// The mailboxes to copy, in phase 1's order, and what stands in the way
 /// of a complete copy. Known by their special use, never by name.
-fn plan(mailboxes: &[Mailbox], gmail: bool) -> (Vec<Place>, Vec<Warning>) {
+pub(crate) fn plan(mailboxes: &[Mailbox], gmail: bool) -> (Vec<Place>, Vec<Warning>) {
     let selectable = || mailboxes.iter().filter(|m| m.selectable);
     let has_all = selectable().any(|m| m.role == Some(Role::All));
     let mut warnings = Vec::new();
@@ -184,7 +187,7 @@ fn plan(mailboxes: &[Mailbox], gmail: bool) -> (Vec<Place>, Vec<Warning>) {
     (places, warnings)
 }
 
-fn special_use(role: Option<Role>) -> Option<&'static str> {
+pub(crate) fn special_use(role: Option<Role>) -> Option<&'static str> {
     Some(match role? {
         Role::Inbox => return None,
         Role::All => "\\All",
@@ -198,12 +201,23 @@ fn special_use(role: Option<Role>) -> Option<&'static str> {
     })
 }
 
+/// Whether a running copy should stop at its next batch's end.
+pub type YieldWhen<'a> = &'a (dyn Fn() -> bool + Send + Sync);
+
 /// One account's copy, over the store behind `storage`.
-#[derive(Debug)]
 pub struct Copy<'a, S, C> {
-    storage: &'a S,
-    clock: &'a C,
+    pub(crate) storage: &'a S,
+    pub(crate) clock: &'a C,
     settings: Settings,
+    yield_when: Option<YieldWhen<'a>>,
+}
+
+impl<S, C> std::fmt::Debug for Copy<'_, S, C> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Copy")
+            .field("settings", &self.settings)
+            .finish_non_exhaustive()
+    }
 }
 
 impl<'a, S: Storage, C: Clock> Copy<'a, S, C> {
@@ -212,12 +226,35 @@ impl<'a, S: Storage, C: Clock> Copy<'a, S, C> {
             storage,
             clock,
             settings,
+            yield_when: None,
         }
+    }
+
+    /// The copy stops with [`Outcome::Yielded`] at the end of a batch where
+    /// `yield_when` says so: catch-ups pass before the next batch (copy.md
+    /// section 7).
+    pub fn yielding(mut self, yield_when: YieldWhen<'a>) -> Self {
+        self.yield_when = Some(yield_when);
+        self
+    }
+
+    fn yields(&self) -> bool {
+        self.yield_when.is_some_and(|f| f())
     }
 
     /// Copies over `session` as far as the budget, the user and the disk
     /// allow.
-    pub async fn run(&self, session: &mut ReadSession) -> Result<Outcome> {
+    /// Boxed: its future is `Send` for every lifetime, which the compiler
+    /// cannot see through the store's and the clock's traits
+    /// (rust-lang/rust#102211).
+    pub fn run<'s>(
+        &'s self,
+        session: &'s mut ReadSession,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Outcome>> + Send + 's>> {
+        Box::pin(self.run_inner(session))
+    }
+
+    async fn run_inner(&self, session: &mut ReadSession) -> Result<Outcome> {
         let state = self
             .storage
             .run(|s| {
@@ -348,18 +385,19 @@ impl<'a, S: Storage, C: Clock> Copy<'a, S, C> {
         self.checked_validity(session, place, validity, gmail)
             .await?;
         let wire = place.wire.clone();
-        let mut floor = match self
+        let recorded = self
             .storage
             .run(move |s| s.headers_floor(&wire, validity))
-            .await??
-        {
+            .await??;
+        let mut floor = match recorded {
             Some(floor) => floor.get(),
             None => match examined.uid_next {
                 Some(next) => next,
                 None => session.uid_search("ALL").await?.last().map_or(1, |u| u + 1),
             },
         };
-        if examined.exists == 0 && floor > 1 {
+        // An empty mailbox is walked at once: keeping up knows it was.
+        if examined.exists == 0 && (floor > 1 || recorded.is_none()) {
             floor = 1;
             self.put_headers(Vec::new(), place, validity, 1).await?;
         }
@@ -373,6 +411,9 @@ impl<'a, S: Storage, C: Clock> Copy<'a, S, C> {
         while floor > 1 {
             if self.paused().await? {
                 return Ok(Some(Outcome::Paused));
+            }
+            if self.yields() {
+                return Ok(Some(Outcome::Yielded));
             }
             let hi = floor - 1;
             let mut lo = hi.saturating_sub(UID_RANGE - 1).max(1);
@@ -517,7 +558,7 @@ impl<'a, S: Storage, C: Clock> Copy<'a, S, C> {
     /// INTERNALDATE, ambiguous matches refused. Unmatched UIDs get their
     /// headers again, then their bodies, which go back to a stored
     /// message when their bytes are its.
-    async fn checked_validity(
+    pub(crate) async fn checked_validity(
         &self,
         session: &mut ReadSession,
         place: &Place,
@@ -592,6 +633,9 @@ impl<'a, S: Storage, C: Clock> Copy<'a, S, C> {
             if self.paused().await? {
                 return Ok(Some(Outcome::Paused));
             }
+            if self.yields() {
+                return Ok(Some(Outcome::Yielded));
+            }
             let free = self.free().await?;
             let room = free.saturating_sub(COMMAND_BYTES + LINE_BYTES);
             let max_bytes = BATCH_BYTES.min(room).max(1);
@@ -636,7 +680,10 @@ impl<'a, S: Storage, C: Clock> Copy<'a, S, C> {
                     // knows.
                     break;
                 }
-                if let Some(outcome) = self.fetch_group(session, group, gmail).await? {
+                if let Some(outcome) = self
+                    .fetch_group(session, group, gmail, TransferKind::Bodies)
+                    .await?
+                {
                     return Ok(Some(outcome));
                 }
             }
@@ -645,11 +692,12 @@ impl<'a, S: Storage, C: Clock> Copy<'a, S, C> {
 
     /// One body fetch in the examined mailbox: each message stored as it
     /// arrives, a few at most waiting for the disk.
-    async fn fetch_group(
+    pub(crate) async fn fetch_group(
         &self,
         session: &mut ReadSession,
         group: Vec<Queued>,
         gmail: bool,
+        kind: TransferKind,
     ) -> Step {
         let need = batch_bytes(&group);
         let set = group
@@ -665,7 +713,7 @@ impl<'a, S: Storage, C: Clock> Copy<'a, S, C> {
         let at = self.clock.now();
         let id = self
             .storage
-            .run(move |s| s.reserve_bytes(TransferKind::Bodies, need, at))
+            .run(move |s| s.reserve_bytes(kind, need, at))
             .await??;
         let before = session.received();
         let mut outcome = None;
@@ -732,7 +780,7 @@ impl<'a, S: Storage, C: Clock> Copy<'a, S, C> {
     /// A `UID FETCH` charged to the ledger: `need` reserved and committed
     /// before it is sent, then settled to the bytes that came, whatever its
     /// end.
-    async fn fetch_counted(
+    pub(crate) async fn fetch_counted(
         &self,
         session: &mut ReadSession,
         kind: TransferKind,
@@ -756,9 +804,18 @@ impl<'a, S: Storage, C: Clock> Copy<'a, S, C> {
 
     /// Bytes the rolling window still allows.
     async fn free(&self) -> Result<u64> {
+        self.free_under(self.settings.budget).await
+    }
+
+    /// Bytes the rolling window still allows under `budget`.
+    pub(crate) async fn free_under(&self, budget: u64) -> Result<u64> {
         let now = self.clock.now();
         let spent = self.storage.run(move |s| s.spent_bytes(now)).await??;
-        Ok(self.settings.budget.saturating_sub(spent))
+        Ok(budget.saturating_sub(spent))
+    }
+
+    pub(crate) fn settings(&self) -> Settings {
+        self.settings
     }
 
     async fn limited(&self, need: u64) -> Result<Outcome> {
@@ -827,13 +884,13 @@ impl PhaseOrder for CopyPhase {
 }
 
 /// What a batch of bodies is reserved at.
-fn batch_bytes(batch: &[Queued]) -> u64 {
+pub(crate) fn batch_bytes(batch: &[Queued]) -> u64 {
     batch.iter().map(|q| q.size + LINE_BYTES).sum::<u64>() + COMMAND_BYTES
 }
 
 /// A store's refusal: a pause of the disk ends the run, the rest is an
 /// error.
-fn put_error(e: PutError) -> Step {
+pub(crate) fn put_error(e: PutError) -> Step {
     match e {
         PutError::Paused(_) => Ok(Some(Outcome::DiskFull)),
         PutError::Store(e) => Err(CopyError::Store(e)),
@@ -883,7 +940,7 @@ fn complete(
 
 /// A write the disk refused pauses the store: that is the run's end, not
 /// an error.
-fn paused_or<T>(
+pub(crate) fn paused_or<T>(
     s: &Store,
     result: std::result::Result<T, PutError>,
 ) -> std::result::Result<T, PutError> {

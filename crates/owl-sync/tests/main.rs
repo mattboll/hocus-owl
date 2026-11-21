@@ -3,5 +3,6 @@
 mod bench;
 mod copy;
 mod copy_kills;
+mod keeping;
 mod sign_in;
 mod threads;

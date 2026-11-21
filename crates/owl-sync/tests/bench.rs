@@ -83,6 +83,11 @@ impl<'s> Bench<'s> {
             let proxy = Proxy::start(dovecot.addr());
             (dovecot, proxy)
         };
+        Bench::with(sandbox, dovecot, proxy)
+    }
+
+    /// Over a Dovecot and a proxy the test started its own way.
+    pub fn with(sandbox: &'s Sandbox, dovecot: Dovecot<'s>, proxy: Proxy) -> Bench<'s> {
         let store = sandbox.root().join("store");
         let clock = sandbox.root().join("clock");
         TestClock::at(&clock, T0);
@@ -291,4 +296,92 @@ pub fn assert_windows_under(store: &Path, budget: u64) {
             "the 24 hours to {at} hold {window} bytes, over {budget}"
         );
     }
+}
+
+/// A message's flags and labels, sorted: what keeping up must match.
+pub type Marks = (Vec<String>, Vec<String>);
+
+/// What the server shows of `mailbox` through the proxy, by UID: flags and,
+/// on Gmail, labels. Read-only (EXAMINE, FETCH of flags).
+pub async fn server_view(addr: std::net::SocketAddr, mailbox: &str) -> BTreeMap<u32, Marks> {
+    use owl_imap::Item;
+    let mut session = connect(addr).await;
+    let gmail = session.is_gmail();
+    session.examine(mailbox).await.expect("examined");
+    let mut items = vec![Item::Flags];
+    if gmail {
+        items.push(Item::GmLabels);
+    }
+    let fetched = session.uid_fetch("1:*", &items, None).await.unwrap();
+    let _ = session.logout().await;
+    fetched
+        .into_iter()
+        .map(|f| {
+            let mut flags = f.flags.unwrap_or_default();
+            flags.sort();
+            let mut labels = f.gm_labels.unwrap_or_default();
+            labels.sort();
+            (f.uid, (flags, labels))
+        })
+        .collect()
+}
+
+/// What the store holds at `mailbox`'s places, by UID, as
+/// [`server_view`] reads the server.
+pub fn store_view(store: &Path, mailbox: &str) -> BTreeMap<u32, Marks> {
+    let db = db(store);
+    let mut statement = db
+        .prepare(
+            "SELECT l.uid, m.flags,
+                    coalesce((SELECT group_concat(label, char(31)) FROM
+                        (SELECT label FROM labels WHERE message = m.id ORDER BY label)), '')
+             FROM locations l JOIN mailboxes b ON b.id = l.mailbox
+             JOIN messages m ON m.id = l.message
+             WHERE b.name = ?1",
+        )
+        .unwrap();
+    statement
+        .query_map([mailbox], |r| {
+            let flags: String = r.get(1)?;
+            let labels: String = r.get(2)?;
+            let mut flags: Vec<String> = flags.split_whitespace().map(str::to_owned).collect();
+            flags.sort();
+            let labels: Vec<String> = labels
+                .split('\u{1f}')
+                .filter(|l| !l.is_empty())
+                .map(str::to_owned)
+                .collect();
+            Ok((r.get::<_, u32>(0)?, (flags, labels)))
+        })
+        .unwrap()
+        .map(Result::unwrap)
+        .collect()
+}
+
+/// The store's view of `mailbox` matches the server's, or the test fails
+/// saying how.
+pub async fn assert_matches(bench: &Bench<'_>, mailbox: &str) {
+    let server = server_view(bench.proxy.addr(), mailbox).await;
+    let store = store_view(&bench.store, mailbox);
+    assert_eq!(store, server, "{mailbox}: the store, then the server");
+}
+
+/// Messages whose Subject has `words`, as a reader of the store finds
+/// them.
+pub fn found(store: &Path, words: &str) -> u64 {
+    let reader = owl_store::Reader::open(store, &account()).expect("a reader");
+    reader.search(words, 100).expect("a search").count
+}
+
+/// The store has a message at exactly the server's UIDs of `mailbox`.
+pub async fn assert_places(bench: &Bench<'_>, mailbox: &str) {
+    let server: Vec<u32> = server_view(bench.proxy.addr(), mailbox)
+        .await
+        .into_keys()
+        .collect();
+    let store: Vec<u32> = store_view(&bench.store, mailbox).into_keys().collect();
+    assert_eq!(
+        store, server,
+        "{mailbox}'s places: the store, then the server"
+    );
 }
