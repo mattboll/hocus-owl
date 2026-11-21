@@ -1,0 +1,203 @@
+//! Each of the proxy's faults, shown against the bench's Dovecot by a raw
+//! IMAP exchange.
+
+use std::time::{Duration, Instant};
+
+use owl_bench::{Direction, Event, Proxy, Sandbox};
+
+use crate::raw::Raw;
+
+fn closed(conn: u64) -> impl Fn(&[Event]) -> bool {
+    move |record| record.contains(&Event::Closed { conn })
+}
+
+#[test]
+fn a_cut_ends_the_connection_now() {
+    let sandbox = Sandbox::new();
+    let dovecot = sandbox.dovecot();
+    let proxy = Proxy::start(dovecot.addr());
+    let mut raw = Raw::login(proxy.addr());
+    proxy.cut();
+    assert_eq!(raw.until_end(), Vec::<String>::new());
+    let record = proxy.wait_for(closed(1));
+    assert_eq!(
+        record,
+        [
+            Event::Accepted { conn: 1 },
+            Event::Cut { conn: 1 },
+            Event::Closed { conn: 1 }
+        ]
+    );
+}
+
+/// SYNC-14: the server moved the message; the client never heard its OK.
+#[test]
+fn a_move_done_on_the_server_whose_ok_never_arrives() {
+    let sandbox = Sandbox::new();
+    let dovecot = sandbox.dovecot();
+    dovecot.seed_fixture("INBOX", "three");
+    let proxy = Proxy::start(dovecot.addr());
+    let mut raw = Raw::login(proxy.addr());
+    raw.command("s1", "SELECT INBOX");
+
+    proxy.cut_after_answer("UID MOVE");
+    raw.send("m1 UID MOVE 1 Archive");
+    let heard = raw.until_end();
+    assert!(
+        !heard.iter().any(|l| l.starts_with("m1 ")),
+        "the client heard the answer: {heard:?}"
+    );
+
+    // Done on the server all the same.
+    assert_eq!(dovecot.uids("INBOX"), [2, 3]);
+    assert_eq!(dovecot.uids("Archive"), [1]);
+    let record = proxy.wait_for(closed(1));
+    let Some(Event::CutAfterAnswer {
+        conn: 1,
+        tag,
+        command,
+        answer,
+    }) = record.get(1)
+    else {
+        panic!("{record:#?}");
+    };
+    assert_eq!((tag.as_str(), command.as_str()), ("m1", "UID MOVE"));
+    assert!(answer.starts_with("m1 OK"), "{answer}");
+
+    // Back again, the client finds it moved.
+    let mut raw = Raw::login(proxy.addr());
+    let select = raw.command("s2", "SELECT Archive");
+    assert!(select.contains(&"* 1 EXISTS".to_owned()), "{select:?}");
+}
+
+#[test]
+fn a_dropped_command_never_reaches_the_server() {
+    let sandbox = Sandbox::new();
+    let dovecot = sandbox.dovecot();
+    dovecot.seed_fixture("INBOX", "three");
+    let proxy = Proxy::start(dovecot.addr());
+    let mut raw = Raw::login(proxy.addr());
+    raw.command("s1", "SELECT INBOX");
+
+    proxy.drop_command("UID MOVE");
+    raw.send("m1 UID MOVE 1 Archive");
+    let heard = raw.until_end();
+    assert!(!heard.iter().any(|l| l.starts_with("m1 ")), "{heard:?}");
+
+    assert_eq!(dovecot.uids("INBOX"), [1, 2, 3]);
+    assert_eq!(dovecot.uids("Archive"), Vec::<u32>::new());
+    let record = proxy.wait_for(closed(1));
+    assert_eq!(
+        record[1],
+        Event::Dropped {
+            conn: 1,
+            tag: "m1".into(),
+            command: "UID MOVE".into()
+        }
+    );
+}
+
+#[test]
+fn each_way_is_delayed() {
+    let sandbox = Sandbox::new();
+    let dovecot = sandbox.dovecot();
+    let proxy = Proxy::start(dovecot.addr());
+    let mut raw = Raw::login(proxy.addr());
+    let delay = Duration::from_millis(300);
+
+    proxy.delay(Direction::ToServer, delay);
+    let start = Instant::now();
+    raw.command("n1", "NOOP");
+    assert!(start.elapsed() >= delay, "{:?}", start.elapsed());
+
+    proxy.delay(Direction::ToServer, Duration::ZERO);
+    proxy.delay(Direction::ToClient, delay);
+    let start = Instant::now();
+    raw.command("n2", "NOOP");
+    assert!(start.elapsed() >= delay, "{:?}", start.elapsed());
+}
+
+/// SYNC-60: open, and silent both ways.
+#[test]
+fn a_frozen_connection_stays_open_and_silent() {
+    let sandbox = Sandbox::new();
+    let dovecot = sandbox.dovecot();
+    let proxy = Proxy::start(dovecot.addr());
+    let mut raw = Raw::login(proxy.addr());
+
+    proxy.freeze();
+    raw.send("f1 NOOP");
+    assert!(raw.silent_for(Duration::from_millis(500)));
+    proxy.thaw();
+    assert!(raw.line().starts_with("f1 OK"));
+    assert_eq!(
+        proxy.record(),
+        [
+            Event::Accepted { conn: 1 },
+            Event::Frozen { conn: 1 },
+            Event::Thawed { conn: 1 }
+        ]
+    );
+}
+
+/// SYNC-51: no new connection, then no more than one.
+#[test]
+fn new_connections_refused_or_limited() {
+    let sandbox = Sandbox::new();
+    let dovecot = sandbox.dovecot();
+    let proxy = Proxy::start(dovecot.addr());
+
+    proxy.refuse(true);
+    let mut refused = Raw::connect(proxy.addr());
+    assert_eq!(refused.until_end(), Vec::<String>::new(), "no greeting");
+
+    proxy.refuse(false);
+    proxy.limit(Some(1));
+    let mut first = Raw::login(proxy.addr());
+    let mut over = Raw::connect(proxy.addr());
+    assert_eq!(over.until_end(), Vec::<String>::new(), "no greeting");
+    first.command("o1", "LOGOUT");
+    first.until_end();
+    proxy.wait_for(closed(2));
+    let mut again = Raw::login(proxy.addr());
+    again.command("o2", "NOOP");
+
+    let record = proxy.record();
+    assert_eq!(
+        record[..5],
+        [
+            Event::Refused { conn: 1 },
+            Event::Accepted { conn: 2 },
+            Event::OverLimit { conn: 3, limit: 1 },
+            Event::Closed { conn: 2 },
+            Event::Accepted { conn: 4 },
+        ]
+    );
+}
+
+/// SYNC-50: a message cut short.
+#[test]
+fn a_connection_is_cut_after_its_byte_budget() {
+    let sandbox = Sandbox::new();
+    let dovecot = sandbox.dovecot();
+    dovecot.seed_fixture("INBOX", "three");
+    let proxy = Proxy::start(dovecot.addr());
+    let mut raw = Raw::login(proxy.addr());
+    raw.command("s1", "SELECT INBOX");
+
+    proxy.cut_after_bytes(Some(100));
+    raw.send("b1 UID FETCH 2 BODY[]");
+    let bytes = raw.bytes_until_end();
+    assert_eq!(bytes.len(), 100, "{}", String::from_utf8_lossy(&bytes));
+    let text = String::from_utf8_lossy(&bytes);
+    assert!(text.starts_with("* 2 FETCH"), "{text}");
+    assert!(!text.contains("b1 OK"), "{text}");
+    let record = proxy.wait_for(closed(1));
+    assert_eq!(
+        record[1],
+        Event::BudgetSpent {
+            conn: 1,
+            bytes: 100
+        }
+    );
+}

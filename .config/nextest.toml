@@ -1,5 +1,9 @@
 # CI's runs (.github/workflows/ci.yml).
 [profile.ci]
+# The Gmail test account's tests (`gmail::…`) never run in CI, even asked
+# for with `--run-ignored`: they are run on purpose, on a developer's
+# machine (CLAUDE.md, "Commands").
+default-filter = "not test(/^gmail::/)"
 # Every test runs whatever fails before it: a first failure must not hide
 # the next.
 fail-fast = false

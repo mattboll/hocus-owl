@@ -1,0 +1,9 @@
+From: Notifications <noreply@shop.example>
+To: bruno@example.com
+Date: Sat, 21 Nov 2026 07:05:00 +0000
+Message-ID: <three-3@shop.example>
+Subject: Your order has shipped
+MIME-Version: 1.0
+Content-Type: text/plain; charset=utf-8
+
+Your order 1042 has shipped and should arrive on Tuesday.

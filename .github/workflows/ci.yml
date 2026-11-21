@@ -44,3 +44,7 @@ jobs:
       - run: cargo machete
       - run: cargo programs --locked
       - run: cargo nextest run --workspace --profile ci --locked
+      - name: No Gmail test in CI's profile
+        run: |
+          cargo nextest list --workspace --profile ci --run-ignored all --locked > tests.txt
+          ! grep 'gmail::' tests.txt

@@ -1,0 +1,3 @@
+Written by hocus-owl's maintainers for the test bench (issue #30): three
+plain-text messages for an INBOX, addresses in example.com, example.org
+and .example only. No real mail. Lines end in CRLF, as on the wire.
