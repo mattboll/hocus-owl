@@ -1,0 +1,30 @@
+[package]
+name = "owl-sync"
+description = "One account's sync: signing in, the copy, the budget, keeping up, conversations."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+# One test program, each file of tests/ a module of it.
+autotests = false
+
+[dependencies]
+chrono.workspace = true
+owl-config.workspace = true
+owl-imap.workspace = true
+owl-secrets.workspace = true
+owl-types.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+owl-bench.workspace = true
+rcgen.workspace = true
+rustls.workspace = true
+tokio = { workspace = true, features = ["macros", "net", "rt", "time"] }
+tokio-rustls.workspace = true
+tracing-subscriber.workspace = true
+
+[[test]]
+name = "main"
+path = "tests/main.rs"

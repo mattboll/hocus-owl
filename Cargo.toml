@@ -21,16 +21,21 @@ owl-link = { path = "crates/owl-link" }
 owl-mime = { path = "crates/owl-mime" }
 owl-secrets = { path = "crates/owl-secrets" }
 owl-store = { path = "crates/owl-store" }
+owl-sync = { path = "crates/owl-sync" }
 owl-types = { path = "crates/owl-types" }
 
 async-imap = { version = "0.12.0", default-features = false, features = ["runtime-tokio"] }
 chardetng = "1.0.0"
+# Local time, for the words people read ("until about 14:20").
+chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
 encoding_rs = "0.8.35"
 html2text = "0.17.4"
 html5ever = "0.40.1"
 libc = "0.2.191"
 mail-parser = { version = "1.0.1", features = ["full_encoding"] }
 markup5ever_rcdom = "0.40.1"
+# Tests only: a certificate no system trusts.
+rcgen = { version = "0.14", default-features = false, features = ["crypto", "ring", "pem"] }
 simplecss = "0.2.2"
 rusqlite = { version = "0.43", features = ["bundled"] }
 serde = { version = "1.0", features = ["derive"] }

@@ -81,6 +81,11 @@ impl Server {
             timeouts: Timeouts::default(),
         })
     }
+
+    /// Its host, as people read it ("imap.gmail.com").
+    pub fn host(&self) -> &str {
+        &self.host
+    }
 }
 
 /// How to sign in. Never logged.

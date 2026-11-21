@@ -68,6 +68,11 @@ impl Tokens {
         })
     }
 
+    /// Every token issued so far, for a test to look for in logs.
+    pub fn issued(&self) -> Vec<String> {
+        self.lock().iter().map(|t| t.value.clone()).collect()
+    }
+
     /// Every token of `identity` refused from now on, as when the user
     /// revoked hocus-owl's access or changed their password.
     pub fn revoke(&self, identity: &str) {
