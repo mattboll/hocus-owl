@@ -92,7 +92,7 @@ pub enum DateSource {
 }
 
 impl DateSource {
-    fn as_str(self) -> &'static str {
+    pub(crate) fn as_str(self) -> &'static str {
         match self {
             DateSource::Header => "header",
             DateSource::Internal => "internal",
@@ -182,11 +182,60 @@ pub struct Fetch {
     pub day: String,
 }
 
+/// What of a message the store is given.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Content<'a> {
+    /// The whole message, exactly as the server sent it (CONT-29).
+    Full(&'a [u8]),
+    /// Its headers only (the copy's first phase): no blob until
+    /// [`Store::complete`]. `size` is the server's RFC822.SIZE.
+    Headers { size: u64 },
+}
+
+impl Default for Content<'_> {
+    fn default() -> Self {
+        Content::Full(&[])
+    }
+}
+
+impl Content<'_> {
+    pub(crate) fn size(&self) -> u64 {
+        match self {
+            Content::Full(raw) => raw.len() as u64,
+            Content::Headers { size } => *size,
+        }
+    }
+
+    fn as_str(&self) -> &'static str {
+        match self {
+            Content::Full(_) => "full",
+            Content::Headers { .. } => "headers",
+        }
+    }
+}
+
+/// Whether the parser read the message. One it could not read is kept all
+/// the same, with what IMAP said of it (copy.md, section 8).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Parsed {
+    #[default]
+    Ok,
+    Failed,
+}
+
+impl Parsed {
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Parsed::Ok => "ok",
+            Parsed::Failed => "failed",
+        }
+    }
+}
+
 /// A message to store, as the sync found it.
 #[derive(Debug, Clone, Default)]
 pub struct NewMessage<'a> {
-    /// Exactly as the server sent them (CONT-29).
-    pub raw: &'a [u8],
+    pub content: Content<'a>,
     pub gm_msgid: Option<GmMsgId>,
     pub gm_thrid: Option<u64>,
     /// Seconds since the epoch, UTC.
@@ -194,6 +243,9 @@ pub struct NewMessage<'a> {
     pub date: Option<i64>,
     pub date_source: DateSource,
     pub message_id: Option<String>,
+    pub in_reply_to: Option<String>,
+    /// References' and In-Reply-To's ids, in their order (CONT-49).
+    pub references: Vec<String>,
     pub subject: String,
     /// The sender as lists show it.
     pub sender: String,
@@ -205,6 +257,14 @@ pub struct NewMessage<'a> {
     /// The text a reader sees, and only it: what is hidden is never
     /// indexed (spike 11). Deciding it is the caller's.
     pub visible_text: String,
+    /// Characters a reader does not see, left out of `visible_text`.
+    pub hidden_chars: u64,
+    /// The parser's damage flags, by name.
+    pub damage: Vec<String>,
+    /// The charset guessed for a part that named none (CONT-42).
+    pub charset_guess: Option<String>,
+    pub parsed: Parsed,
+    /// Only with [`Content::Full`].
     pub fetch: Option<Fetch>,
 }
 
@@ -213,7 +273,7 @@ pub struct NewMessage<'a> {
 pub enum Put {
     Stored(LocalId),
     /// Already here (same Gmail id, or same place on the server): stored
-    /// once (SYNC-10), nothing written.
+    /// once (SYNC-10); only places it was not known at are added.
     Known(LocalId),
 }
 
@@ -256,7 +316,7 @@ pub struct Checked {
 pub struct Store {
     pub(crate) dir: PathBuf,
     pub(crate) db: Connection,
-    state: StoreState,
+    pub(crate) state: StoreState,
     reserve: u64,
     recovered: Recovered,
 }
@@ -374,7 +434,7 @@ impl Store {
             }
         }
 
-        let messages = hashes(&self.db, "SELECT blob FROM messages")?;
+        let messages = hashes(&self.db, "SELECT blob FROM messages WHERE blob IS NOT NULL")?;
         let fetched = hashes(&self.db, "SELECT blob FROM fetches")?;
         for path in blob_files(&self.dir.join(BLOBS))? {
             let Some(hash) = hash_named(&path) else {
@@ -405,23 +465,43 @@ impl Store {
         Ok(done)
     }
 
-    /// Stores a message: its blob in spike 10's order, the fetch log's row
-    /// when asked, then its rows and its index entry in one transaction.
-    /// The first refusal of the disk pauses the store.
+    /// Stores a message: its blob in spike 10's order (a whole one), the
+    /// fetch log's row when asked, then its rows and its index entry in one
+    /// transaction. The first refusal of the disk pauses the store.
     pub fn put(&mut self, message: &NewMessage<'_>) -> Result<Put, PutError> {
         faults::next_put();
         if let StoreState::Paused(pause) = self.state {
             return Err(PutError::Paused(pause));
         }
         if let Some(id) = self.known(message)? {
+            if let Err(e) = self.add_known_locations(id, &message.locations) {
+                return Err(self.failed(e));
+            }
             return Ok(Put::Known(id));
         }
-        let hash = blob::hash_of(message.raw).to_string();
+        let hash = match message.content {
+            Content::Full(raw) => Some(self.write_blob(raw, message.fetch.as_ref())?),
+            Content::Headers { .. } => None,
+        };
+        match self.insert(message, hash.as_deref()) {
+            Ok(id) => Ok(Put::Stored(id)),
+            Err(e) => Err(self.failed(e)),
+        }
+    }
+
+    /// The blob, durable, then the fetch log's row if it is not there yet
+    /// (an adopted blob has it): the blob's hash.
+    pub(crate) fn write_blob(
+        &mut self,
+        raw: &[u8],
+        fetch: Option<&Fetch>,
+    ) -> Result<String, PutError> {
+        let hash = blob::hash_of(raw).to_string();
         let blobs = self.dir.join(BLOBS);
         let path = blob::path_of(&blobs, &hash);
         if !path.exists() {
             match free_space(&self.dir) {
-                Ok(free) if free >= self.reserve.saturating_add(message.raw.len() as u64) => {}
+                Ok(free) if free >= self.reserve.saturating_add(raw.len() as u64) => {}
                 Ok(_) => {
                     self.pause(Pause::DiskFull);
                     return Err(PutError::Paused(Pause::DiskFull));
@@ -434,27 +514,38 @@ impl Store {
                     )));
                 }
             }
-            if let Err(e) = blob::write(&blobs, &self.dir.join(TMP), &hash, message.raw) {
+            if let Err(e) = blob::write(&blobs, &self.dir.join(TMP), &hash, raw) {
                 return Err(self.failed(StoreError::io("writing a blob", path, e)));
             }
         }
-        if let Some(fetch) = &message.fetch {
+        if let Some(fetch) = fetch {
             let logged = self
                 .db
-                .execute(
-                    "INSERT INTO fetches (mailbox, uidvalidity, uid, size, blob, day)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-                    params![
-                        fetch.mailbox,
-                        fetch.uidvalidity,
-                        fetch.uid,
-                        message.raw.len() as i64,
-                        hash,
-                        fetch.day
-                    ],
+                .query_row(
+                    "SELECT EXISTS (SELECT 1 FROM fetches
+                     WHERE blob = ?1 AND mailbox = ?2 AND uidvalidity = ?3 AND uid = ?4)",
+                    params![hash, fetch.mailbox, fetch.uidvalidity, fetch.uid],
+                    |r| r.get::<_, bool>(0),
                 )
-                .map_err(StoreError::sqlite("logging a fetch"))
-                .and_then(|_| {
+                .map_err(StoreError::sqlite("reading the fetch log"))
+                .and_then(|known| {
+                    if known {
+                        return Ok(());
+                    }
+                    self.db
+                        .execute(
+                            "INSERT INTO fetches (mailbox, uidvalidity, uid, size, blob, day)
+                             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                            params![
+                                fetch.mailbox,
+                                fetch.uidvalidity,
+                                fetch.uid,
+                                raw.len() as i64,
+                                hash,
+                                fetch.day
+                            ],
+                        )
+                        .map_err(StoreError::sqlite("logging a fetch"))?;
                     hook(Step::FetchLogged)
                         .map_err(|e| StoreError::io("logging a fetch", &self.dir, e))
                 });
@@ -462,13 +553,14 @@ impl Store {
                 return Err(self.failed(e));
             }
         }
-        match self.insert(message, &hash) {
-            Ok(id) => Ok(Put::Stored(id)),
-            Err(e) => Err(self.failed(e)),
-        }
+        Ok(hash)
     }
 
-    fn insert(&mut self, message: &NewMessage<'_>, hash: &str) -> Result<LocalId, StoreError> {
+    fn insert(
+        &mut self,
+        message: &NewMessage<'_>,
+        hash: Option<&str>,
+    ) -> Result<LocalId, StoreError> {
         let dir = self.dir.clone();
         let tx = self
             .db
@@ -483,7 +575,7 @@ impl Store {
     }
 
     /// The message already stored under the same identity.
-    fn known(&self, message: &NewMessage<'_>) -> Result<Option<LocalId>, StoreError> {
+    pub(crate) fn known(&self, message: &NewMessage<'_>) -> Result<Option<LocalId>, StoreError> {
         if let Some(gm) = message.gm_msgid {
             return self
                 .db
@@ -514,7 +606,22 @@ impl Store {
         Ok(None)
     }
 
-    fn failed(&mut self, error: StoreError) -> PutError {
+    /// A known message's places it was not known at: on Gmail, the same
+    /// message in another mailbox (SYNC-10).
+    fn add_known_locations(&mut self, id: LocalId, locations: &[Uid]) -> Result<(), StoreError> {
+        if locations.is_empty() {
+            return Ok(());
+        }
+        let tx = self
+            .db
+            .transaction()
+            .map_err(StoreError::sqlite("starting a message's transaction"))?;
+        add_locations(&tx, id.0, locations)?;
+        tx.commit()
+            .map_err(StoreError::sqlite("committing a message's places"))
+    }
+
+    pub(crate) fn failed(&mut self, error: StoreError) -> PutError {
         if let Some(pause) = error.pause() {
             tracing::warn!(error = %error, "the disk refused a write");
             self.pause(pause);
@@ -522,7 +629,7 @@ impl Store {
         PutError::Store(error)
     }
 
-    fn pause(&mut self, pause: Pause) {
+    pub(crate) fn pause(&mut self, pause: Pause) {
         if self.state != StoreState::Paused(pause) {
             tracing::warn!(state = %pause, "store paused");
         }
@@ -643,15 +750,16 @@ impl Store {
             .db
             .prepare("SELECT id, blob, state FROM messages ORDER BY id")
             .map_err(StoreError::sqlite("listing messages"))?;
-        let rows: Vec<(i64, String, String)> = statement
+        let rows: Vec<(i64, Option<String>, String)> = statement
             .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
             .and_then(|rows| rows.collect())
             .map_err(StoreError::sqlite("listing messages"))?;
         drop(statement);
         checked.messages = rows.len() as u64;
+        // A header-only message has no file yet: nothing to check.
         checked.damaged = rows
             .iter()
-            .filter(|(_, hash, _)| !good.contains(hash))
+            .filter(|(_, hash, _)| hash.as_ref().is_some_and(|h| !good.contains(h)))
             .map(|(id, _, _)| LocalId(*id))
             .collect();
         let newly: Vec<LocalId> = rows
@@ -686,21 +794,26 @@ impl Store {
     }
 }
 
-fn insert_rows(
+pub(crate) fn insert_rows(
     tx: &Transaction<'_>,
     m: &NewMessage<'_>,
-    hash: &str,
+    hash: Option<&str>,
 ) -> Result<LocalId, StoreError> {
     let err = StoreError::sqlite;
+    let thread = match m.gm_thrid {
+        Some(thrid) => Some(gm_thread(tx, thrid)?),
+        None => None,
+    };
     tx.execute(
         "INSERT INTO messages (gm_msgid, gm_thrid, blob, size, internal_date, date, date_source,
-                               message_id, subject, sender, flags)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+                               message_id, subject, sender, flags, content, thread, in_reply_to,
+                               damage, charset_guess, hidden_chars, parsed)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)",
         params![
             m.gm_msgid.map(gm_id),
             m.gm_thrid.map(|t| t as i64),
             hash,
-            m.raw.len() as i64,
+            m.content.size() as i64,
             m.internal_date,
             m.date,
             m.date_source.as_str(),
@@ -708,23 +821,18 @@ fn insert_rows(
             m.subject,
             m.sender,
             m.flags.join(" "),
+            m.content.as_str(),
+            thread,
+            m.in_reply_to,
+            m.damage.join(" "),
+            m.charset_guess,
+            m.hidden_chars as i64,
+            m.parsed.as_str(),
         ],
     )
     .map_err(err("storing a message"))?;
     let id = tx.last_insert_rowid();
-    for at in &m.locations {
-        tx.execute(
-            "INSERT INTO mailboxes (name, uidvalidity) VALUES (?1, ?2) ON CONFLICT (name) DO NOTHING",
-            params![at.mailbox, at.validity.0.get()],
-        )
-        .map_err(err("storing a mailbox"))?;
-        tx.execute(
-            "INSERT INTO locations (message, mailbox, uid)
-             SELECT ?1, id, ?3 FROM mailboxes WHERE name = ?2",
-            params![id, at.mailbox, at.uid.get()],
-        )
-        .map_err(err("storing a message's place"))?;
-    }
+    add_locations(tx, id, &m.locations)?;
     for label in &m.labels {
         tx.execute(
             "INSERT OR IGNORE INTO labels (message, label) VALUES (?1, ?2)",
@@ -732,6 +840,57 @@ fn insert_rows(
         )
         .map_err(err("storing a label"))?;
     }
+    add_parsed(tx, id, m)?;
+    index(tx, id, m)?;
+    tx.execute(
+        "INSERT INTO changes (what, message) VALUES ('message', ?1)",
+        params![id],
+    )
+    .map_err(err("recording a change"))?;
+    Ok(LocalId(id))
+}
+
+/// The conversation of a Gmail thread id, made if new.
+fn gm_thread(tx: &Transaction<'_>, thrid: u64) -> Result<i64, StoreError> {
+    tx.query_row(
+        "INSERT INTO threads (gm_thrid) VALUES (?1)
+         ON CONFLICT (gm_thrid) DO UPDATE SET gm_thrid = excluded.gm_thrid RETURNING id",
+        params![thrid as i64],
+        |r| r.get(0),
+    )
+    .map_err(StoreError::sqlite("storing a conversation"))
+}
+
+/// Places on the server; one already known stays as it is.
+pub(crate) fn add_locations(
+    tx: &Transaction<'_>,
+    id: i64,
+    locations: &[Uid],
+) -> Result<(), StoreError> {
+    let err = StoreError::sqlite;
+    for at in locations {
+        tx.execute(
+            "INSERT INTO mailboxes (name, uidvalidity) VALUES (?1, ?2) ON CONFLICT (name) DO NOTHING",
+            params![at.mailbox, at.validity.0.get()],
+        )
+        .map_err(err("storing a mailbox"))?;
+        tx.execute(
+            "INSERT OR IGNORE INTO locations (message, mailbox, uid)
+             SELECT ?1, id, ?3 FROM mailboxes WHERE name = ?2",
+            params![id, at.mailbox, at.uid.get()],
+        )
+        .map_err(err("storing a message's place"))?;
+    }
+    Ok(())
+}
+
+/// What parsing found: addresses, references, attachments.
+pub(crate) fn add_parsed(
+    tx: &Transaction<'_>,
+    id: i64,
+    m: &NewMessage<'_>,
+) -> Result<(), StoreError> {
+    let err = StoreError::sqlite;
     for a in &m.addresses {
         tx.execute(
             "INSERT INTO addresses (message, role, name, address, normalised)
@@ -746,6 +905,13 @@ fn insert_rows(
         )
         .map_err(err("storing an address"))?;
     }
+    for (position, referenced) in m.references.iter().enumerate() {
+        tx.execute(
+            "INSERT INTO refs (message, position, referenced) VALUES (?1, ?2, ?3)",
+            params![id, position as i64, referenced],
+        )
+        .map_err(err("storing a reference"))?;
+    }
     for a in &m.attachments {
         tx.execute(
             "INSERT INTO attachments (message, part, name, type, size) VALUES (?1, ?2, ?3, ?4, ?5)",
@@ -753,6 +919,11 @@ fn insert_rows(
         )
         .map_err(err("storing an attachment"))?;
     }
+    Ok(())
+}
+
+/// The message's index entry; the caller has removed any earlier one.
+pub(crate) fn index(tx: &Transaction<'_>, id: i64, m: &NewMessage<'_>) -> Result<(), StoreError> {
     let people = |roles: &[AddressRole]| {
         m.addresses
             .iter()
@@ -785,13 +956,8 @@ fn insert_rows(
             fold(&names)
         ],
     )
-    .map_err(err("indexing a message"))?;
-    tx.execute(
-        "INSERT INTO changes (what, message) VALUES ('message', ?1)",
-        params![id],
-    )
-    .map_err(err("recording a change"))?;
-    Ok(LocalId(id))
+    .map_err(StoreError::sqlite("indexing a message"))?;
+    Ok(())
 }
 
 /// Gmail's ids are 64-bit unsigned; SQLite's integers signed: the bits are

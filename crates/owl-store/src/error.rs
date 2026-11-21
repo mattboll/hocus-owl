@@ -164,6 +164,8 @@ impl From<StoreError> for OpenError {
 pub enum PutError {
     /// The account is paused: nothing more is written until space is back.
     Paused(Pause),
+    /// Completing a message the store does not have.
+    NoSuchMessage(LocalId),
     Store(StoreError),
 }
 
@@ -171,6 +173,7 @@ impl fmt::Display for PutError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             PutError::Paused(pause) => write!(f, "not stored: {pause}"),
+            PutError::NoSuchMessage(id) => write!(f, "not stored: no message {} to complete", id.0),
             PutError::Store(e) => write!(f, "not stored: {e}"),
         }
     }
@@ -179,7 +182,7 @@ impl fmt::Display for PutError {
 impl std::error::Error for PutError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
-            PutError::Paused(_) => None,
+            PutError::Paused(_) | PutError::NoSuchMessage(_) => None,
             PutError::Store(e) => Some(e),
         }
     }
@@ -197,6 +200,8 @@ pub enum ReadError {
     NoSuchMessage(LocalId),
     /// Its file is missing or does not hash to its name: never served.
     Damaged(LocalId),
+    /// Only its headers are here yet: the copy has not fetched it whole.
+    HeadersOnly(LocalId),
     Store(StoreError),
 }
 
@@ -207,6 +212,11 @@ impl fmt::Display for ReadError {
             ReadError::Damaged(id) => write!(
                 f,
                 "message {} is damaged on this disk: its file is missing or altered",
+                id.0
+            ),
+            ReadError::HeadersOnly(id) => write!(
+                f,
+                "message {} is not copied yet: only its headers are here",
                 id.0
             ),
             ReadError::Store(e) => write!(f, "the message could not be read: {e}"),

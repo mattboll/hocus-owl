@@ -1,0 +1,13 @@
+jsmime's header test tables, as data.
+
+From: https://github.com/mozilla/releases-comm-central, commit
+8a2369aeffe02957ef32ab7c160279208b03e68d,
+mailnews/mime/jsmime/test/unit/test_header.js: the suites
+"parseParameterHeader (2231/2047 support)" (lines 59-308) as `parameters`
+and "decodeRFC2047Words" (lines 1154-1334) as `rfc2047_words`. Only the
+tables' literals were taken, evaluated to JSON; no code.
+
+Licence: MIT, Copyright (c) 2013 Joshua Cranmer (jsmime/LICENSE, kept
+here as LICENSE).
+
+Used by tests/jsmime.rs (pitfalls CONT-22 and CONT-44).

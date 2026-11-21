@@ -46,7 +46,7 @@ fn writer() {
         match store.put(&mail.message()) {
             Ok(_) => stored += 1,
             Err(PutError::Paused(_)) => paused += 1,
-            Err(PutError::Store(_)) => refused += 1,
+            Err(PutError::Store(_) | PutError::NoSuchMessage(_)) => refused += 1,
         }
     }
     println!(
