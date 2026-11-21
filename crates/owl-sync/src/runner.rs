@@ -351,6 +351,14 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
     // --- work ---
 
     async fn work(&self, sh: &Shared<'_>, controls: &mut mpsc::UnboundedReceiver<Control>) {
+        // A copy done runs again only for what a stop left by its headers.
+        let copy_more = self
+            .storage
+            .run(|s| -> Result<bool, owl_store::StoreError> {
+                Ok(s.sync_state()?.phase != CopyPhase::Done || !s.queue(None, 1, 1)?.is_empty())
+            })
+            .await
+            .map_or(true, |more| more.unwrap_or(true));
         let now = Instant::now();
         let sched = *self.schedule();
         let mut w = Work {
@@ -358,7 +366,7 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
             full: true,
             planned: false,
             due: Due::start(now, &sched, self.on_demand()),
-            copy_more: true,
+            copy_more,
             copy_wait: CopyWait::None,
             reconnect_at: None,
             limit: Limit {
