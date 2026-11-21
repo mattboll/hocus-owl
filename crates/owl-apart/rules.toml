@@ -7,12 +7,14 @@
 # checked again (the rescan), and a test pins this file's hash to it.
 # Each rule has, in fixtures/<id>.toml, mail that trips it and near misses
 # that do not, in French and in English.
-version = 1
+version = 2
 
 # A password, a code or a key given in the text: the keyword, then within
 # 40 characters a separator, then a token of 4 to 64 characters holding a
 # digit or a symbol (quotes around it and the sentence's punctuation after
-# it left out).
+# it left out). With `digit-groups`, a code written in groups of digits
+# split by single spaces (`482 913`, `48 29 13`) counts as one token of
+# its digits: when unsure, set apart.
 [[rule]]
 id = "secret-keyword"
 reason = "secret"
@@ -28,7 +30,7 @@ keywords = [
 ]
 within = 40
 separators = [":", "=", "est", "is", "\n"]
-token = { min = 4, max = 64 }
+token = { min = 4, max = 64, digit-groups = true }
 
 # A subject about a code or a password reset.
 [[rule]]

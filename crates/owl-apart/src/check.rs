@@ -187,6 +187,7 @@ fn on_text(test: &Test, text: &str) -> bool {
             separators,
             min,
             max,
+            digit_groups,
         } => keywords.iter().any(|keyword| {
             found(text, keyword).any(|(_, end)| {
                 let window = end
@@ -198,7 +199,11 @@ fn on_text(test: &Test, text: &str) -> bool {
                     found(&text[end..], separator)
                         .map(|(s, e)| (end + s, end + e))
                         .take_while(|(s, _)| *s <= window)
-                        .any(|(_, after)| token_after(text, after, *min, *max))
+                        .any(|(_, after)| {
+                            token_after(text, after, *min, *max)
+                                || (*digit_groups
+                                    && (*min..=*max).contains(&grouped_digits(text, after)))
+                        })
                 })
             })
         }),
@@ -236,6 +241,29 @@ fn token_after(text: &str, from: usize, min: usize, max: usize) -> bool {
         && token
             .chars()
             .any(|c| c.is_ascii_digit() || !c.is_alphanumeric())
+}
+
+/// The digits right after `from`, in groups split by single spaces
+/// (`482 913`): a code written to be read aloud. A group running into a
+/// letter (`3e etage`) is no part of it.
+fn grouped_digits(text: &str, from: usize) -> usize {
+    let rest =
+        text[from..].trim_start_matches(|c: char| c.is_whitespace() || "\"'«“(<[".contains(c));
+    let mut chars = rest.chars().peekable();
+    let mut digits = 0;
+    loop {
+        let mut group = 0;
+        while chars.next_if(char::is_ascii_digit).is_some() {
+            group += 1;
+        }
+        match chars.peek() {
+            Some(c) if c.is_alphanumeric() => return digits,
+            _ => digits += group,
+        }
+        if group == 0 || chars.next_if_eq(&' ').is_none() {
+            return digits;
+        }
+    }
 }
 
 /// A prefix at a word's start, then enough token characters holding a

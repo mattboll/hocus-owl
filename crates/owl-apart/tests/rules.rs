@@ -10,10 +10,17 @@ use sha2::{Digest, Sha256};
 
 /// `rules.toml`'s hash at each version: a change to the file without a new
 /// version fails here, so stored messages are always checked again.
-const PINNED: &[(u32, &str)] = &[(
-    1,
-    "7cc83e1460279535448c7a433259229232d261471fa75d6fcb07986a5cc58e12",
-)];
+const PINNED: &[(u32, &str)] = &[
+    (
+        1,
+        "7cc83e1460279535448c7a433259229232d261471fa75d6fcb07986a5cc58e12",
+    ),
+    // Codes written in groups of digits (#49's follow-up).
+    (
+        2,
+        "6a4766fffd79209d8d28e00abd89e3669bc8f3791fbdd3cd491bb14b1cf0bc10",
+    ),
+];
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "kebab-case")]

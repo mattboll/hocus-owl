@@ -44,6 +44,8 @@ pub(crate) enum Test {
         separators: Vec<String>,
         min: usize,
         max: usize,
+        /// Digits in groups split by single spaces make one token.
+        digit_groups: bool,
     },
     Phrase {
         phrases: Vec<String>,
@@ -147,10 +149,12 @@ struct RawRule {
 }
 
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(deny_unknown_fields, rename_all = "kebab-case")]
 struct TokenLength {
     min: usize,
     max: usize,
+    #[serde(default)]
+    digit_groups: bool,
 }
 
 impl Rules {
@@ -211,6 +215,7 @@ fn rule(raw: RawRule) -> Result<Rule, RulesError> {
                 separators: folded(raw.separators),
                 min: token.min,
                 max: token.max,
+                digit_groups: token.digit_groups,
             }
         }
         Kind::Phrase if !raw.phrases.is_empty() => Test::Phrase {
