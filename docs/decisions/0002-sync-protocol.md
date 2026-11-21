@@ -105,6 +105,23 @@ All on a **test** Google account, never the user's.
 5. **Gmail's snooze** as seen through IMAP (needs S15, the catalogue's
    open question 12).
 
+## What the spikes showed (2026-11-21, partly: spikes 6–8 continue)
+
+- **QRESYNC is absent on Gmail; CONDSTORE is present** (spike 6:
+  `ENABLE QRESYNC` answers an empty `ENABLED`). Expunges are found by
+  comparing UID sets, as SYNC-31 says; flags and labels by MODSEQ.
+- **Gmail's mailbox names follow the account's language**
+  (`[Gmail]/Tous les messages`, `[Gmail]/Brouillons`): special-use flags
+  only, never names.
+- **The budgeted first copy works** (spike 8, against Dovecot): a daily
+  budget kept through crashes, resumed with no message fetched twice;
+  the day's bytes are counted from the durable fetch log.
+- **Signing in through GOA** gives IMAP and SMTP with XOAUTH2 (spike 12).
+- Still open: a label set in another client and MODSEQ, Gmail's snooze,
+  the timing of X-GM-LABELS at scale, drafts in two clients, IDLE over a
+  day. Spike 7's "phone" is Gmail on the web; the phone app's own
+  offline drafts are left for sprint 7.
+
 ## Evidence
 
 - Gmail push: "The Gmail API uses the Cloud Pub/Sub API to deliver push
