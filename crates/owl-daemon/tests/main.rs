@@ -9,3 +9,4 @@ mod extract;
 mod link;
 mod lock;
 mod status;
+mod sync;
