@@ -1,4 +1,4 @@
 //! The crate's integration tests: one program, each test file a module.
 
-#[test]
-fn builds() {}
+mod common;
+mod schema;

@@ -1,0 +1,857 @@
+//! The writer's side of a store: opening (folders, modes, WAL, the schema
+//! and the account's check), recovery at start, writing messages, the
+//! pause when the disk refuses, and the full check (foundations.md,
+//! section 3). Spike 10's `Store` and `recover`, reread and ported: the
+//! write order, the sweep and the start-time check hold; the sweep now
+//! keeps what the fetch log names and leaves files that are not ours, and
+//! hashing every blob moved from each start to [`Store::check`].
+
+use std::collections::HashSet;
+use std::fmt;
+use std::fs::{self, OpenOptions, Permissions};
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime};
+
+use owl_types::{AccountId, GmMsgId, LocalId, Uid};
+use rusqlite::{Connection, OptionalExtension, Transaction, params};
+
+use crate::blob::{self, Read, hash_named, make_dir};
+use crate::error::{OpenError, PutError, ReadError, StoreError};
+use crate::faults::{self, Step, hook};
+use crate::fold::{FOLD_VERSION, fold};
+use crate::read::{self, MessageState};
+use crate::schema::{self, LATEST, MIGRATIONS};
+use crate::search::{self, Found};
+use crate::{BLOBS, DATABASE, TMP};
+
+/// Free space kept for drafts and the journal when the copy stops
+/// (SYNC-08).
+pub const DEFAULT_RESERVE: u64 = 500_000_000;
+
+/// How long a write waits for a reader's lock before it gives up.
+const BUSY: Duration = Duration::from_secs(5);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Options {
+    /// No blob is written when less than this is free.
+    pub reserve: u64,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Options {
+            reserve: DEFAULT_RESERVE,
+        }
+    }
+}
+
+/// Whether the store takes new messages.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StoreState {
+    Writing,
+    /// Since the disk's first refusal, or since free space fell under the
+    /// reserve: no more blobs until space is back (spike 10 left 394
+    /// orphans for 400 messages by carrying on).
+    Paused(Pause),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Pause {
+    /// Full, over a quota or a size limit, or under the reserve.
+    DiskFull,
+    /// Any other refusal of the disk.
+    DiskError,
+}
+
+impl fmt::Display for Pause {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Pause::DiskFull => "paused: disk full",
+            Pause::DiskError => "paused: disk error",
+        })
+    }
+}
+
+impl fmt::Display for StoreState {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            StoreState::Writing => f.write_str("writing"),
+            StoreState::Paused(pause) => pause.fmt(f),
+        }
+    }
+}
+
+/// Where the message's date shown comes from (SYNC-90).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum DateSource {
+    Header,
+    #[default]
+    Internal,
+    Guessed,
+}
+
+impl DateSource {
+    fn as_str(self) -> &'static str {
+        match self {
+            DateSource::Header => "header",
+            DateSource::Internal => "internal",
+            DateSource::Guessed => "guessed",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AddressRole {
+    From,
+    Sender,
+    ReplyTo,
+    To,
+    Cc,
+    Bcc,
+}
+
+impl AddressRole {
+    fn as_str(self) -> &'static str {
+        match self {
+            AddressRole::From => "from",
+            AddressRole::Sender => "sender",
+            AddressRole::ReplyTo => "reply_to",
+            AddressRole::To => "to",
+            AddressRole::Cc => "cc",
+            AddressRole::Bcc => "bcc",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Address {
+    pub role: AddressRole,
+    pub name: Option<String>,
+    pub address: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewAttachment {
+    /// The MIME part's number, `2.1`.
+    pub part: String,
+    pub name: Option<String>,
+    pub mime_type: String,
+    pub size: u64,
+}
+
+/// An attachment's row.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct AttachmentId(pub i64);
+
+/// What became of an attachment's text (spike 10's worker).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TextStatus {
+    Pending,
+    Text,
+    /// A kind with no text.
+    NoText,
+    TooLarge,
+    Bomb,
+    WorkerDied,
+    TimedOut,
+}
+
+impl TextStatus {
+    fn as_str(self) -> &'static str {
+        match self {
+            TextStatus::Pending => "pending",
+            TextStatus::Text => "text",
+            TextStatus::NoText => "none",
+            TextStatus::TooLarge => "too_large",
+            TextStatus::Bomb => "bomb",
+            TextStatus::WorkerDied => "worker_died",
+            TextStatus::TimedOut => "timed_out",
+        }
+    }
+}
+
+/// A fetch-log row, written once the blob is durable and before the
+/// message's rows (spike 8): its blob survives a crash in between.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Fetch {
+    pub mailbox: String,
+    pub uidvalidity: u32,
+    pub uid: u32,
+    /// The local day the bytes count against, `YYYY-MM-DD`.
+    pub day: String,
+}
+
+/// A message to store, as the sync found it.
+#[derive(Debug, Clone, Default)]
+pub struct NewMessage<'a> {
+    /// Exactly as the server sent them (CONT-29).
+    pub raw: &'a [u8],
+    pub gm_msgid: Option<GmMsgId>,
+    pub gm_thrid: Option<u64>,
+    /// Seconds since the epoch, UTC.
+    pub internal_date: i64,
+    pub date: Option<i64>,
+    pub date_source: DateSource,
+    pub message_id: Option<String>,
+    pub subject: String,
+    /// The sender as lists show it.
+    pub sender: String,
+    pub flags: Vec<String>,
+    pub locations: Vec<Uid>,
+    pub labels: Vec<String>,
+    pub addresses: Vec<Address>,
+    pub attachments: Vec<NewAttachment>,
+    /// The text a reader sees, and only it: what is hidden is never
+    /// indexed (spike 11). Deciding it is the caller's.
+    pub visible_text: String,
+    pub fetch: Option<Fetch>,
+}
+
+/// What became of a message given to [`Store::put`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Put {
+    Stored(LocalId),
+    /// Already here (same Gmail id, or same place on the server): stored
+    /// once (SYNC-10), nothing written.
+    Known(LocalId),
+}
+
+impl Put {
+    pub fn id(self) -> LocalId {
+        match self {
+            Put::Stored(id) | Put::Known(id) => id,
+        }
+    }
+}
+
+/// What recovery did at start.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Recovered {
+    pub tmp_removed: u64,
+    pub orphans_swept: u64,
+    /// Blobs only the fetch log names: kept, to be adopted.
+    pub fetch_logged_kept: u64,
+    /// Blobs a message names.
+    pub blobs: u64,
+}
+
+/// What [`Store::check`] found.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Checked {
+    pub messages: u64,
+    /// Files that hash to their names.
+    pub good_blobs: u64,
+    /// Files that do not.
+    pub altered_blobs: u64,
+    /// Messages whose file is missing or altered, now marked damaged.
+    pub damaged: Vec<LocalId>,
+}
+
+/// One account's store, opened by its one writer.
+#[derive(Debug)]
+pub struct Store {
+    dir: PathBuf,
+    db: Connection,
+    state: StoreState,
+    reserve: u64,
+    recovered: Recovered,
+}
+
+impl Store {
+    /// Opens the store of `account` in `dir`, making it if needed:
+    /// migrated, then recovered, before any write.
+    pub fn open(dir: &Path, account: &AccountId, options: Options) -> Result<Store, OpenError> {
+        for folder in [dir.to_owned(), dir.join(BLOBS), dir.join(TMP)] {
+            make_dir(&folder)
+                .map_err(|e| StoreError::io("making the store's folder", &folder, e))?;
+            fs::set_permissions(&folder, Permissions::from_mode(0o700))
+                .map_err(|e| StoreError::io("setting a folder's mode", &folder, e))?;
+        }
+        // Made here so SQLite's files (it gives -wal and -shm the same
+        // mode) are the user's alone.
+        let path = dir.join(DATABASE);
+        OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .mode(0o600)
+            .open(&path)
+            .map_err(|e| StoreError::io("making the database", &path, e))?;
+        let mut db = Connection::open(&path).map_err(StoreError::sqlite("opening the database"))?;
+        db.busy_timeout(BUSY)
+            .map_err(StoreError::sqlite("setting the busy timeout"))?;
+
+        // Refused before anything is written to it.
+        let version = schema::version(&db)?;
+        if version > LATEST {
+            return Err(OpenError::Newer {
+                found: version,
+                known: LATEST,
+            });
+        }
+        if version >= 1 {
+            check_account(&db, dir, account)?;
+        }
+
+        let mode: String = db
+            .query_row("PRAGMA journal_mode = WAL", [], |r| r.get(0))
+            .map_err(StoreError::sqlite("setting WAL mode"))?;
+        if !mode.eq_ignore_ascii_case("wal") {
+            return Err(StoreError::Sqlite {
+                doing: "setting WAL mode",
+                error: rusqlite::Error::InvalidQuery,
+            }
+            .into());
+        }
+        db.execute_batch("PRAGMA synchronous = FULL; PRAGMA foreign_keys = ON;")
+            .map_err(StoreError::sqlite("setting the pragmas"))?;
+        schema::migrate(&mut db, MIGRATIONS)?;
+        db.execute(
+            "INSERT INTO meta (id, account, fold_version, created_at) VALUES (1, ?1, ?2, ?3)
+             ON CONFLICT (id) DO NOTHING",
+            params![account.as_str(), FOLD_VERSION, now()],
+        )
+        .map_err(StoreError::sqlite("recording the store's account"))?;
+        check_account(&db, dir, account)?;
+
+        let mut store = Store {
+            dir: dir.to_owned(),
+            db,
+            state: StoreState::Writing,
+            reserve: options.reserve,
+            recovered: Recovered::default(),
+        };
+        store.recovered = store.recover()?;
+        Ok(store)
+    }
+
+    pub fn dir(&self) -> &Path {
+        &self.dir
+    }
+
+    pub fn state(&self) -> StoreState {
+        self.state
+    }
+
+    /// What recovery did when the store opened.
+    pub fn recovered(&self) -> &Recovered {
+        &self.recovered
+    }
+
+    pub fn set_reserve(&mut self, reserve: u64) {
+        self.reserve = reserve;
+    }
+
+    /// Takes new messages again if the disk has the reserve free. The
+    /// caller asks now and then while paused.
+    pub fn resume_if_space(&mut self) -> bool {
+        if matches!(self.state, StoreState::Paused(_))
+            && free_space(&self.dir).is_ok_and(|free| free >= self.reserve)
+        {
+            tracing::info!("store resumed: space is back");
+            self.state = StoreState::Writing;
+        }
+        self.state == StoreState::Writing
+    }
+
+    /// `tmp/` emptied; files no row names swept, except those the fetch
+    /// log names. Runs in the writer before any write, never beside one.
+    fn recover(&mut self) -> Result<Recovered, StoreError> {
+        let mut done = Recovered::default();
+        let tmp = self.dir.join(TMP);
+        for entry in fs::read_dir(&tmp).map_err(|e| StoreError::io("reading tmp/", &tmp, e))? {
+            let path = entry
+                .map_err(|e| StoreError::io("reading tmp/", &tmp, e))?
+                .path();
+            if path.is_file() {
+                fs::remove_file(&path).map_err(|e| StoreError::io("emptying tmp/", &path, e))?;
+                done.tmp_removed += 1;
+            }
+        }
+
+        let messages = hashes(&self.db, "SELECT blob FROM messages")?;
+        let fetched = hashes(&self.db, "SELECT blob FROM fetches")?;
+        for path in blob_files(&self.dir.join(BLOBS))? {
+            let Some(hash) = hash_named(&path) else {
+                tracing::warn!(path = %path.display(), "not a blob: left alone");
+                continue;
+            };
+            if messages.contains(hash) {
+                done.blobs += 1;
+            } else if fetched.contains(hash) {
+                done.fetch_logged_kept += 1;
+            } else {
+                fs::remove_file(&path)
+                    .map_err(|e| StoreError::io("sweeping an orphan blob", &path, e))?;
+                done.orphans_swept += 1;
+            }
+        }
+        if done != Recovered::default() {
+            tracing::info!(
+                tmp_removed = done.tmp_removed,
+                orphans_swept = done.orphans_swept,
+                fetch_logged_kept = done.fetch_logged_kept,
+                blobs = done.blobs,
+                "store recovered"
+            );
+        }
+        Ok(done)
+    }
+
+    /// Stores a message: its blob in spike 10's order, the fetch log's row
+    /// when asked, then its rows and its index entry in one transaction.
+    /// The first refusal of the disk pauses the store.
+    pub fn put(&mut self, message: &NewMessage<'_>) -> Result<Put, PutError> {
+        faults::next_put();
+        if let StoreState::Paused(pause) = self.state {
+            return Err(PutError::Paused(pause));
+        }
+        if let Some(id) = self.known(message)? {
+            return Ok(Put::Known(id));
+        }
+        let hash = blob::hash_of(message.raw).to_string();
+        let blobs = self.dir.join(BLOBS);
+        let path = blob::path_of(&blobs, &hash);
+        if !path.exists() {
+            match free_space(&self.dir) {
+                Ok(free) if free >= self.reserve.saturating_add(message.raw.len() as u64) => {}
+                Ok(_) => {
+                    self.pause(Pause::DiskFull);
+                    return Err(PutError::Paused(Pause::DiskFull));
+                }
+                Err(e) => {
+                    return Err(self.failed(StoreError::io(
+                        "reading the free space",
+                        &self.dir,
+                        e,
+                    )));
+                }
+            }
+            if let Err(e) = blob::write(&blobs, &self.dir.join(TMP), &hash, message.raw) {
+                return Err(self.failed(StoreError::io("writing a blob", path, e)));
+            }
+        }
+        if let Some(fetch) = &message.fetch {
+            let logged = self
+                .db
+                .execute(
+                    "INSERT INTO fetches (mailbox, uidvalidity, uid, size, blob, day)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                    params![
+                        fetch.mailbox,
+                        fetch.uidvalidity,
+                        fetch.uid,
+                        message.raw.len() as i64,
+                        hash,
+                        fetch.day
+                    ],
+                )
+                .map_err(StoreError::sqlite("logging a fetch"))
+                .and_then(|_| {
+                    hook(Step::FetchLogged)
+                        .map_err(|e| StoreError::io("logging a fetch", &self.dir, e))
+                });
+            if let Err(e) = logged {
+                return Err(self.failed(e));
+            }
+        }
+        match self.insert(message, &hash) {
+            Ok(id) => Ok(Put::Stored(id)),
+            Err(e) => Err(self.failed(e)),
+        }
+    }
+
+    fn insert(&mut self, message: &NewMessage<'_>, hash: &str) -> Result<LocalId, StoreError> {
+        let dir = self.dir.clone();
+        let tx = self
+            .db
+            .transaction()
+            .map_err(StoreError::sqlite("starting a message's transaction"))?;
+        let id = insert_rows(&tx, message, hash)?;
+        hook(Step::InTransaction).map_err(|e| StoreError::io("storing a message", &dir, e))?;
+        tx.commit()
+            .map_err(StoreError::sqlite("committing a message"))?;
+        hook(Step::Committed).map_err(|e| StoreError::io("storing a message", &dir, e))?;
+        Ok(id)
+    }
+
+    /// The message already stored under the same identity.
+    fn known(&self, message: &NewMessage<'_>) -> Result<Option<LocalId>, StoreError> {
+        if let Some(gm) = message.gm_msgid {
+            return self
+                .db
+                .query_row(
+                    "SELECT id FROM messages WHERE gm_msgid = ?1",
+                    params![gm_id(gm)],
+                    |r| r.get(0),
+                )
+                .optional()
+                .map(|id| id.map(LocalId))
+                .map_err(StoreError::sqlite("looking for a known message"));
+        }
+        for at in &message.locations {
+            let id: Option<i64> = self
+                .db
+                .query_row(
+                    "SELECT l.message FROM locations l JOIN mailboxes b ON b.id = l.mailbox
+                     WHERE b.name = ?1 AND b.uidvalidity = ?2 AND l.uid = ?3",
+                    params![at.mailbox, at.validity.0.get(), at.uid.get()],
+                    |r| r.get(0),
+                )
+                .optional()
+                .map_err(StoreError::sqlite("looking for a known message"))?;
+            if let Some(id) = id {
+                return Ok(Some(LocalId(id)));
+            }
+        }
+        Ok(None)
+    }
+
+    fn failed(&mut self, error: StoreError) -> PutError {
+        if let Some(pause) = error.pause() {
+            tracing::warn!(error = %error, "the disk refused a write");
+            self.pause(pause);
+        }
+        PutError::Store(error)
+    }
+
+    fn pause(&mut self, pause: Pause) {
+        if self.state != StoreState::Paused(pause) {
+            tracing::warn!(state = %pause, "store paused");
+        }
+        self.state = StoreState::Paused(pause);
+    }
+
+    /// An attachment's extracted text, or why there is none; its text
+    /// replaces any earlier one in the index.
+    pub fn set_attachment_text(
+        &mut self,
+        id: AttachmentId,
+        status: TextStatus,
+        text: Option<&str>,
+    ) -> Result<(), StoreError> {
+        let tx = self
+            .db
+            .transaction()
+            .map_err(StoreError::sqlite("starting an attachment's transaction"))?;
+        let message: i64 = tx
+            .query_row(
+                "UPDATE attachments SET text_status = ?2 WHERE id = ?1 RETURNING message",
+                params![id.0, status.as_str()],
+                |r| r.get(0),
+            )
+            .map_err(StoreError::sqlite("recording an attachment's text"))?;
+        tx.execute(
+            "DELETE FROM fts_attachments WHERE rowid = ?1",
+            params![id.0],
+        )
+        .map_err(StoreError::sqlite("unindexing an attachment"))?;
+        if let Some(text) = text {
+            tx.execute(
+                "INSERT INTO fts_attachments (rowid, text) VALUES (?1, ?2)",
+                params![id.0, fold(text)],
+            )
+            .map_err(StoreError::sqlite("indexing an attachment"))?;
+        }
+        tx.execute(
+            "INSERT INTO changes (what, message) VALUES ('attachment', ?1)",
+            params![message],
+        )
+        .map_err(StoreError::sqlite("recording a change"))?;
+        tx.commit()
+            .map_err(StoreError::sqlite("committing an attachment's text"))
+    }
+
+    /// A message's attachments, with their parts.
+    pub fn attachments_of(&self, id: LocalId) -> Result<Vec<(AttachmentId, String)>, StoreError> {
+        let mut statement = self
+            .db
+            .prepare("SELECT id, part FROM attachments WHERE message = ?1 ORDER BY id")
+            .map_err(StoreError::sqlite("listing attachments"))?;
+        statement
+            .query_map(params![id.0], |r| Ok((AttachmentId(r.get(0)?), r.get(1)?)))
+            .and_then(|rows| rows.collect())
+            .map_err(StoreError::sqlite("listing attachments"))
+    }
+
+    /// The raw bytes, checked against their hash; a mismatch marks the
+    /// message damaged, and nothing is returned.
+    pub fn read_raw(&mut self, id: LocalId) -> Result<Vec<u8>, ReadError> {
+        match read::raw(&self.db, &self.dir, id) {
+            Err(ReadError::Damaged(id)) => {
+                self.mark_damaged(&[id])?;
+                Err(ReadError::Damaged(id))
+            }
+            other => other,
+        }
+    }
+
+    fn mark_damaged(&mut self, ids: &[LocalId]) -> Result<(), StoreError> {
+        let tx = self
+            .db
+            .transaction()
+            .map_err(StoreError::sqlite("marking messages damaged"))?;
+        for id in ids {
+            tracing::warn!(
+                message = id.0,
+                "message damaged: its file is missing or altered"
+            );
+            tx.execute(
+                "UPDATE messages SET state = 'damaged' WHERE id = ?1",
+                params![id.0],
+            )
+            .and_then(|_| {
+                tx.execute(
+                    "INSERT INTO changes (what, message) VALUES ('damaged', ?1)",
+                    params![id.0],
+                )
+            })
+            .map_err(StoreError::sqlite("marking a message damaged"))?;
+        }
+        tx.commit()
+            .map_err(StoreError::sqlite("marking messages damaged"))
+    }
+
+    /// Every blob hashed; messages whose file is missing or altered marked
+    /// damaged (`hocus-owl check`, and tests). Reads the whole store: on
+    /// demand only, never at each start.
+    pub fn check(&mut self) -> Result<Checked, StoreError> {
+        let mut checked = Checked::default();
+        let blobs = self.dir.join(BLOBS);
+        let mut good = HashSet::new();
+        for path in blob_files(&blobs)? {
+            let Some(hash) = hash_named(&path) else {
+                continue;
+            };
+            match blob::read(&blobs, hash) {
+                Ok(Read::Good(_)) => {
+                    checked.good_blobs += 1;
+                    good.insert(hash.to_owned());
+                }
+                Ok(Read::Missing | Read::Altered) => checked.altered_blobs += 1,
+                Err(e) => return Err(StoreError::io("reading a blob", &path, e)),
+            }
+        }
+        let mut statement = self
+            .db
+            .prepare("SELECT id, blob, state FROM messages ORDER BY id")
+            .map_err(StoreError::sqlite("listing messages"))?;
+        let rows: Vec<(i64, String, String)> = statement
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+            .and_then(|rows| rows.collect())
+            .map_err(StoreError::sqlite("listing messages"))?;
+        drop(statement);
+        checked.messages = rows.len() as u64;
+        checked.damaged = rows
+            .iter()
+            .filter(|(_, hash, _)| !good.contains(hash))
+            .map(|(id, _, _)| LocalId(*id))
+            .collect();
+        let newly: Vec<LocalId> = rows
+            .iter()
+            .filter(|(id, _, state)| {
+                state != MessageState::Damaged.as_str() && checked.damaged.contains(&LocalId(*id))
+            })
+            .map(|(id, _, _)| LocalId(*id))
+            .collect();
+        self.mark_damaged(&newly)?;
+        Ok(checked)
+    }
+
+    pub fn search(&self, query: &str, limit: u32) -> Result<Found, StoreError> {
+        search::search(&self.db, query, limit)
+    }
+
+    pub fn count(&self) -> Result<u64, StoreError> {
+        read::count(&self.db)
+    }
+
+    pub fn message_state(&self, id: LocalId) -> Result<Option<MessageState>, StoreError> {
+        read::state(&self.db, id)
+    }
+
+    /// Caps the database at `pages` pages, so SQLite answers "full".
+    #[cfg(feature = "faults")]
+    pub fn limit_pages(&self, pages: u32) -> Result<(), StoreError> {
+        self.db
+            .pragma_update(None, "max_page_count", pages)
+            .map_err(StoreError::sqlite("capping the database"))
+    }
+}
+
+fn insert_rows(
+    tx: &Transaction<'_>,
+    m: &NewMessage<'_>,
+    hash: &str,
+) -> Result<LocalId, StoreError> {
+    let err = StoreError::sqlite;
+    tx.execute(
+        "INSERT INTO messages (gm_msgid, gm_thrid, blob, size, internal_date, date, date_source,
+                               message_id, subject, sender, flags)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+        params![
+            m.gm_msgid.map(gm_id),
+            m.gm_thrid.map(|t| t as i64),
+            hash,
+            m.raw.len() as i64,
+            m.internal_date,
+            m.date,
+            m.date_source.as_str(),
+            m.message_id,
+            m.subject,
+            m.sender,
+            m.flags.join(" "),
+        ],
+    )
+    .map_err(err("storing a message"))?;
+    let id = tx.last_insert_rowid();
+    for at in &m.locations {
+        tx.execute(
+            "INSERT INTO mailboxes (name, uidvalidity) VALUES (?1, ?2) ON CONFLICT (name) DO NOTHING",
+            params![at.mailbox, at.validity.0.get()],
+        )
+        .map_err(err("storing a mailbox"))?;
+        tx.execute(
+            "INSERT INTO locations (message, mailbox, uid)
+             SELECT ?1, id, ?3 FROM mailboxes WHERE name = ?2",
+            params![id, at.mailbox, at.uid.get()],
+        )
+        .map_err(err("storing a message's place"))?;
+    }
+    for label in &m.labels {
+        tx.execute(
+            "INSERT OR IGNORE INTO labels (message, label) VALUES (?1, ?2)",
+            params![id, label],
+        )
+        .map_err(err("storing a label"))?;
+    }
+    for a in &m.addresses {
+        tx.execute(
+            "INSERT INTO addresses (message, role, name, address, normalised)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![
+                id,
+                a.role.as_str(),
+                a.name,
+                a.address,
+                a.address.trim().to_lowercase()
+            ],
+        )
+        .map_err(err("storing an address"))?;
+    }
+    for a in &m.attachments {
+        tx.execute(
+            "INSERT INTO attachments (message, part, name, type, size) VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![id, a.part, a.name, a.mime_type, a.size as i64],
+        )
+        .map_err(err("storing an attachment"))?;
+    }
+    let people = |roles: &[AddressRole]| {
+        m.addresses
+            .iter()
+            .filter(|a| roles.contains(&a.role))
+            .flat_map(|a| [a.name.as_deref().unwrap_or(""), a.address.as_str()])
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    let sender = format!(
+        "{} {}",
+        m.sender,
+        people(&[AddressRole::From, AddressRole::Sender])
+    );
+    let recipients = people(&[AddressRole::To, AddressRole::Cc, AddressRole::Bcc]);
+    let names = m
+        .attachments
+        .iter()
+        .filter_map(|a| a.name.as_deref())
+        .collect::<Vec<_>>()
+        .join(" ");
+    tx.execute(
+        "INSERT INTO fts_messages (rowid, subject, sender, recipients, body, attachments)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        params![
+            id,
+            fold(&m.subject),
+            fold(&sender),
+            fold(&recipients),
+            fold(&m.visible_text),
+            fold(&names)
+        ],
+    )
+    .map_err(err("indexing a message"))?;
+    tx.execute(
+        "INSERT INTO changes (what, message) VALUES ('message', ?1)",
+        params![id],
+    )
+    .map_err(err("recording a change"))?;
+    Ok(LocalId(id))
+}
+
+/// Gmail's ids are 64-bit unsigned; SQLite's integers signed: the bits are
+/// kept as they are.
+fn gm_id(id: GmMsgId) -> i64 {
+    id.0 as i64
+}
+
+pub(crate) fn check_account(
+    db: &Connection,
+    dir: &Path,
+    account: &AccountId,
+) -> Result<(), OpenError> {
+    let found: Option<String> = db
+        .query_row("SELECT account FROM meta WHERE id = 1", [], |r| r.get(0))
+        .optional()
+        .map_err(StoreError::sqlite("reading the store's account"))?;
+    match found {
+        Some(found) if found != account.as_str() => Err(OpenError::WrongAccount {
+            folder: dir.to_owned(),
+            expected: account.to_string(),
+            found,
+        }),
+        _ => Ok(()),
+    }
+}
+
+fn hashes(db: &Connection, sql: &str) -> Result<HashSet<String>, StoreError> {
+    let mut statement = db
+        .prepare(sql)
+        .map_err(StoreError::sqlite("listing named blobs"))?;
+    statement
+        .query_map([], |r| r.get(0))
+        .and_then(|rows| rows.collect())
+        .map_err(StoreError::sqlite("listing named blobs"))
+}
+
+/// Every file under `blobs/<two hex>/`.
+fn blob_files(blobs: &Path) -> Result<Vec<PathBuf>, StoreError> {
+    let mut files = Vec::new();
+    let list = |dir: &Path| {
+        fs::read_dir(dir)
+            .and_then(|entries| {
+                entries
+                    .map(|e| e.map(|e| e.path()))
+                    .collect::<Result<Vec<_>, _>>()
+            })
+            .map_err(|e| StoreError::io("listing blobs", dir, e))
+    };
+    for sub in list(blobs)? {
+        if sub.is_dir() {
+            files.extend(list(&sub)?.into_iter().filter(|p| p.is_file()));
+        }
+    }
+    Ok(files)
+}
+
+fn free_space(dir: &Path) -> std::io::Result<u64> {
+    let stat = rustix::fs::statvfs(dir)?;
+    Ok(stat.f_bavail.saturating_mul(stat.f_frsize))
+}
+
+/// Seconds since the epoch, for people to read.
+fn now() -> i64 {
+    SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
+}
