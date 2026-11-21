@@ -110,6 +110,46 @@ is narrower than accepting the LGPL for GTK and WebKit.
   unmodified**, each listed by name in `deny.toml`. Blitz and WebKitGTK
   both stay in the bake-off; the maintainer judges it on screenshots.
 
+## What spikes 4 and 5 found (2026-11-21)
+
+Reports: [04-bakeoff.md](../spikes/04-bakeoff.md),
+[05-blitz.md](../spikes/05-blitz.md). Status unchanged until the
+maintainer scores the bake-off page.
+
+- **Blitz renders the 21 bake-off mails close to WebKitGTK 6**: same
+  layout for tables, columns, media queries, Outlook markup and declared
+  dark styles. Its defects seen: font substitution (Arial/Helvetica fall
+  back to DejaVu Sans), no padding or background around inline boxes,
+  partial `border-collapse`, no gap after ordered list markers.
+- **No network, proven** on CONT-06's attack mail inside a namespace with a
+  listener: Blitz 0 connections (12 fetches refused by our provider),
+  WebKit with its content filter 0, WebKit without it 20.
+- **Blitz inside iced works** as planned: a reader process in its own
+  network namespace paints a CPU image (vello_cpu); the window shows it,
+  sends clicks (the link's real target shown in the client's own status
+  line) and drags (Blitz's selection, copied). A 300 KB newsletter shows in
+  about 90 ms, reader start included.
+- Added to the rules:
+  - the reader always gives Blitz a base URL that leads nowhere (without
+    one, a relative URL panics) and answers every refused fetch at once,
+    with nothing (an unanswered stylesheet blocks layout);
+  - the CSS step also drops negative margins below -40 px (they pulled the
+    phishing mail's text out of its clipped box);
+  - remote-image placeholders keep the declared aspect ratio;
+  - our font setup gives Blitz metric-compatible aliases (Arial,
+    Helvetica → Liberation Sans or the bundled sans);
+  - a network namespace does not cover Unix sockets (Avahi for `.local`
+    names): it stays the third wall, behind the cleaning step and an engine
+    with no network code (or WebKit's content filter);
+  - if WebKitGTK is chosen, a wide mail must be scaled down to fit
+    (CONT-60): WebKit clips the 700 px table where Blitz fits it.
+- Dependencies: Blitz pulls 15 MPL-2.0 crates, all unmodified (stylo
+  0.22, stylo_atoms, stylo_derive, stylo_dom, stylo_static_prefs,
+  stylo_traits, stylo_taffy, selectors 0.41, cssparser 0.38,
+  cssparser-macros, app_units, dtoa-short, to_shmem, to_shmem_derive,
+  uluru); no LGPL or GPL crate. WebKitGTK 6 itself is LGPL-2.1, a system
+  library.
+
 ## What would change it
 
 - Blitz renders fewer than about 17 of the 20 bake-off mails acceptably
