@@ -1,16 +1,18 @@
 //! The background process's state: the configuration, each account with
-//! its writer or its error, and the link's [`Handler`], which turns
-//! requests into the writers' jobs. The logic of a gesture, an undo or a
-//! check is the store's; this only routes and words.
+//! its writer or its error and its sync, and the link's [`Handler`], which
+//! turns requests into the writers' jobs. The logic of a gesture, an undo
+//! or a check is the store's, the copy's owl-sync's; this only routes and
+//! words.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, RwLock};
 
 use owl_config::{Config, ConfigFile, Paths};
+use owl_imap::Wire;
 use owl_link::{
-    AccountStatus, CheckAnswer, Event, GestureAnswer, Handler, Hello, Peer, Problem, Request,
-    StatusAnswer, StoreAt, SubscribeAnswer, UndoAnswer,
+    AccountStatus, CheckAnswer, CopyAction, CopyAnswer, Event, GestureAnswer, Handler, Hello, Peer,
+    Problem, Request, StatusAnswer, StoreAt, SubscribeAnswer, SyncStatus, UndoAnswer, WireStatus,
 };
 use owl_store::{GestureError, Pace, Pause, StoreState, Who};
 use owl_types::{AccountId, Actor, Origin};
@@ -19,6 +21,7 @@ use serde_json::Value;
 use tokio::sync::{Notify, watch};
 
 use crate::adding::{Network, NewAccount};
+use crate::syncing::{self, Spawner, Syncing};
 use crate::writer::{Allowed, Opening, Stopped, Writer, size_on_disk};
 
 /// The codes of the background process's own problems; the journal's
@@ -62,12 +65,25 @@ pub struct Daemon {
     pub(crate) network: Network,
     /// One account added at a time: its id is chosen against the others.
     pub(crate) adding: tokio::sync::Mutex<()>,
+    /// Each open account's sync.
+    syncs: Mutex<BTreeMap<AccountId, Syncing>>,
+    /// What each account's connections sent, across its syncs' restarts.
+    wires: Mutex<BTreeMap<AccountId, Wire>>,
+    /// Each account's last `sync` object, for the subscribers: kept across
+    /// its syncs' restarts.
+    reports: Mutex<BTreeMap<AccountId, watch::Sender<Option<SyncStatus>>>>,
+    spawner: Spawner,
 }
 
 impl Daemon {
     /// Reads the configuration, then opens each account's store (migrated,
     /// recovered), each in its own writer thread, all at once.
-    pub async fn start(paths: Paths, file: ConfigFile, network: Network) -> Arc<Daemon> {
+    pub async fn start(
+        paths: Paths,
+        file: ConfigFile,
+        network: Network,
+        spawner: Spawner,
+    ) -> Arc<Daemon> {
         let config = file.config().clone();
         let daemon = Arc::new(Daemon {
             paths,
@@ -78,13 +94,18 @@ impl Daemon {
             wake: Arc::default(),
             network,
             adding: tokio::sync::Mutex::new(()),
+            syncs: Mutex::default(),
+            wires: Mutex::default(),
+            reports: Mutex::default(),
+            spawner,
         });
         daemon.take(config).await;
         daemon
     }
 
     /// Takes `config`: opens the stores of accounts new to it, stops the
-    /// writers of accounts gone from it (their stores stay on disk).
+    /// writers of accounts gone from it (their stores stay on disk), and
+    /// starts or restarts each account's sync whose settings changed.
     pub(crate) async fn take(&self, config: Config) {
         let (new, gone): (Vec<AccountId>, Vec<Arc<Account>>) = {
             let mut accounts = write(&self.accounts);
@@ -105,7 +126,9 @@ impl Daemon {
                 .collect();
             (new, gone)
         };
-        *write(&self.config) = config;
+        *write(&self.config) = config.clone();
+        // Their syncs first: nothing more reaches their writers.
+        self.resync(&config, &[]).await;
         for account in gone {
             if let Account::Open(writer) = &*account {
                 writer.stop().await;
@@ -129,6 +152,114 @@ impl Daemon {
             };
             write(&self.accounts).insert(id, Arc::new(account));
         }
+        self.resync(&config, &[]).await;
+    }
+
+    /// Each open account of `config` gets a sync with its settings: one
+    /// whose settings changed, or named in `again`, is started again.
+    /// Syncs of accounts gone or broken are stopped.
+    async fn resync(&self, config: &Config, again: &[AccountId]) {
+        let writers: BTreeMap<AccountId, Arc<Writer>> = read(&self.accounts)
+            .iter()
+            .filter_map(|(id, account)| match &**account {
+                Account::Open(writer) => Some((id.clone(), writer.clone())),
+                Account::Broken { .. } => None,
+            })
+            .collect();
+        let stopped: Vec<Syncing> = {
+            let mut syncs = lock(&self.syncs);
+            let ending: Vec<AccountId> = syncs
+                .iter()
+                .filter(|(id, sync)| {
+                    let keep = writers.contains_key(*id)
+                        && !again.contains(*id)
+                        && config
+                            .accounts
+                            .iter()
+                            .any(|a| &a.id == *id && same_sync(a, &sync.settings));
+                    !keep
+                })
+                .map(|(id, _)| id.clone())
+                .collect();
+            ending.iter().filter_map(|id| syncs.remove(id)).collect()
+        };
+        for sync in stopped {
+            sync.stop().await;
+        }
+        let mut syncs = lock(&self.syncs);
+        for settings in &config.accounts {
+            let Some(writer) = writers.get(&settings.id) else {
+                continue;
+            };
+            if syncs.contains_key(&settings.id) {
+                continue;
+            }
+            let wire = lock(&self.wires)
+                .entry(settings.id.clone())
+                .or_default()
+                .clone();
+            let reports = self.reports_of(&settings.id);
+            let sync = Syncing::start(
+                &self.spawner,
+                settings.clone(),
+                writer.clone(),
+                &self.network,
+                wire,
+                reports,
+            );
+            syncs.insert(settings.id.clone(), sync);
+        }
+    }
+
+    /// The account's channel of `sync` objects.
+    fn reports_of(&self, id: &AccountId) -> watch::Sender<Option<SyncStatus>> {
+        lock(&self.reports)
+            .entry(id.clone())
+            .or_insert_with(|| watch::channel(None).0)
+            .clone()
+    }
+
+    /// What the account's connections sent; the same counts across its
+    /// syncs.
+    pub(crate) fn wire(&self, id: &AccountId) -> Wire {
+        lock(&self.wires).entry(id.clone()).or_default().clone()
+    }
+
+    /// Tells the account's sync the user acted: started or resumed its
+    /// copy, or signed in again.
+    pub(crate) fn nudge(&self, id: &AccountId) {
+        if let Some(sync) = lock(&self.syncs).get(id) {
+            sync.nudge();
+        }
+    }
+
+    /// The copy panel's pause or resume (copy.md section 7, choice 4).
+    async fn copy(&self, id: &AccountId, action: CopyAction) -> Result<CopyAnswer, Problem> {
+        let (writer, allowed) = self.writer(id)?;
+        let name = allowed.name;
+        let paused = action == CopyAction::Pause;
+        match owl_sync::set_paused(&*writer, paused).await {
+            Ok(()) => {}
+            Err(owl_sync::CopyError::Gone) => return Err(stopping(&name)),
+            Err(e) => {
+                tracing::error!(account = %id, error = %e, "pausing or resuming the copy");
+                return Err(Problem::new(
+                    code::STORE_ERROR,
+                    format!("{name}'s copy could not be paused or resumed: {e}."),
+                ));
+            }
+        }
+        self.nudge(id);
+        tracing::info!(account = %id, paused, "copy paused or resumed");
+        let words = if paused {
+            format!(
+                "{name}'s copy is paused: nothing more is fetched until you resume it, even \
+                 after a restart."
+            )
+        } else {
+            format!("{name}'s copy resumes.")
+        };
+        Ok(CopyAnswer { words })
     }
 
     /// SIGHUP: the configuration read again; an invalid file leaves the
@@ -154,8 +285,14 @@ impl Daemon {
         }
     }
 
-    /// Every writer stopped, the jobs already sent done.
+    /// Every sync stopped, then every writer, the jobs already sent done.
     pub async fn stop(&self) {
+        let syncs: Vec<Syncing> = std::mem::take(&mut *lock(&self.syncs))
+            .into_values()
+            .collect();
+        for sync in syncs {
+            sync.stop().await;
+        }
         let accounts: Vec<Arc<Account>> = write(&self.accounts).values().cloned().collect();
         for account in accounts {
             if let Account::Open(writer) = &*account {
@@ -212,13 +349,10 @@ impl Daemon {
     }
 
     async fn status(&self) -> StatusAnswer {
-        let listed: Vec<(AccountId, String)> = read(&self.config)
-            .accounts
-            .iter()
-            .map(|a| (a.id.clone(), a.name.clone()))
-            .collect();
+        let listed: Vec<owl_config::Account> = read(&self.config).accounts.clone();
         let mut accounts = Vec::new();
-        for (id, name) in listed {
+        for settings in listed {
+            let (id, name) = (settings.id.clone(), settings.name.clone());
             let Some(account) = read(&self.accounts).get(&id).cloned() else {
                 // Added by a reload still opening it.
                 continue;
@@ -247,6 +381,17 @@ impl Daemon {
                     }
                 },
             };
+            let sync = match &*account {
+                Account::Open(writer) => {
+                    let run = lock(&self.syncs).get(&id).map(Syncing::run);
+                    match run {
+                        Some(run) => syncing::sync_status(writer, &run, &settings).await,
+                        None => None,
+                    }
+                }
+                Account::Broken { .. } => None,
+            };
+            let counts = self.wire(&id).counts();
             accounts.push(AccountStatus {
                 id,
                 name,
@@ -254,13 +399,34 @@ impl Daemon {
                 words,
                 messages,
                 size,
+                address: Some(settings.address.clone()),
+                sync,
+                wire: Some(WireStatus {
+                    sent: counts.sent,
+                    refused: counts.refused,
+                    received: counts.received,
+                }),
             });
         }
         StatusAnswer { accounts }
     }
 }
 
-fn paused_words(pause: Pause) -> &'static str {
+/// Whether two settings of an account sync it the same way: its agents'
+/// rights and its colour are not the sync's.
+fn same_sync(a: &owl_config::Account, b: &owl_config::Account) -> bool {
+    a.id == b.id
+        && a.name == b.name
+        && a.address == b.address
+        && a.presence == b.presence
+        && a.provider == b.provider
+        && a.sign_in == b.sign_in
+        && a.goa_account == b.goa_account
+        && a.daily_budget_mb == b.daily_budget_mb
+        && a.imap == b.imap
+}
+
+pub(crate) fn paused_words(pause: Pause) -> &'static str {
     match pause {
         Pause::DiskFull => {
             "The disk is full: no more mail is copied into this account until space is back."
@@ -351,7 +517,8 @@ impl Handler for Link {
                 let (writer, _) = daemon.writer(&id)?;
                 let seq = writer.seq();
                 let now = *seq.borrow();
-                tokio::spawn(follow(peer.clone(), id, seq, after));
+                let reports = daemon.reports_of(&id).subscribe();
+                tokio::spawn(follow(peer.clone(), id, seq, after, reports));
                 answer(SubscribeAnswer { seq: now })
             }
             Request::Check { account } => {
@@ -387,16 +554,27 @@ impl Handler for Link {
                 answer(daemon.add_account(new).await?)
             }
             Request::StartCopy { account } => answer(daemon.start_copy(&account).await?),
+            Request::Copy { account, action } => answer(daemon.copy(&account, action).await?),
         }
     }
 }
 
 /// Pushes `changed` to `peer` each time the account's change feed moves
-/// past what it was told, until it leaves or the writer stops. Changes
-/// close together make one event: the reader reads the feed from its last
-/// `seq` anyway.
-async fn follow(peer: Peer, account: AccountId, mut seq: watch::Receiver<i64>, after: i64) {
+/// past what it was told, and `sync` each time the account's sync changes
+/// (its reporter keeps those to one a second), until it leaves or the
+/// writer stops. Changes close together make one event: the reader reads
+/// the feed from its last `seq` anyway.
+async fn follow(
+    peer: Peer,
+    account: AccountId,
+    mut seq: watch::Receiver<i64>,
+    after: i64,
+    mut reports: watch::Receiver<Option<SyncStatus>>,
+) {
     let mut told = after;
+    // The account's sync as it is now, then as it changes.
+    let mut due = true;
+    let mut reporting = true;
     loop {
         let last = *seq.borrow_and_update();
         if last > told {
@@ -410,8 +588,25 @@ async fn follow(peer: Peer, account: AccountId, mut seq: watch::Receiver<i64>, a
             }
             // Otherwise its outbox is full: the next change tells it again.
         }
-        if seq.changed().await.is_err() {
-            return;
+        if due {
+            due = false;
+            let sync = reports.borrow_and_update().clone();
+            if let Some(sync) = sync
+                && !peer.push(Event::Sync {
+                    account: account.clone(),
+                    sync,
+                })
+                && peer.is_gone()
+            {
+                return;
+            }
+        }
+        tokio::select! {
+            changed = seq.changed() => if changed.is_err() { return },
+            changed = reports.changed(), if reporting => match changed {
+                Ok(()) => due = true,
+                Err(_) => reporting = false,
+            },
         }
     }
 }
@@ -439,4 +634,8 @@ pub(crate) fn read<T>(lock: &RwLock<T>) -> std::sync::RwLockReadGuard<'_, T> {
 
 fn write<T>(lock: &RwLock<T>) -> std::sync::RwLockWriteGuard<'_, T> {
     lock.write().unwrap_or_else(|e| e.into_inner())
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|e| e.into_inner())
 }

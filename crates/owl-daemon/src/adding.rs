@@ -8,7 +8,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use owl_config::{Account, Config, SignInMethod};
-use owl_imap::{Server, Wire};
+use owl_imap::Server;
 use owl_link::{AddAccountAnswer, AppPassword, CopyFacts, Problem, QuotaFacts, StartCopyAnswer};
 use owl_secrets::{Credentials, GoaLookup, GoaSignIn, Keyring, Secret, SignIn, SignInOutcome, Who};
 use owl_sync::survey::{self, DAILY_BUDGET};
@@ -119,7 +119,7 @@ impl Daemon {
                     account.clone(),
                     server,
                     Given(password.clone()),
-                    Wire::default(),
+                    self.wire(&id),
                 );
                 let (survey, _) = surveyed(opener).await?;
                 self.keep_password(&account, &password).await?;
@@ -147,7 +147,7 @@ impl Daemon {
                         return Err(Problem::new(code::NOT_SIGNED_IN, words));
                     }
                 }
-                let opener = Opener::new(account.clone(), server, goa, Wire::default());
+                let opener = Opener::new(account.clone(), server, goa, self.wire(&id));
                 let (survey, found) = surveyed(opener).await?;
                 account = found;
                 survey
@@ -208,6 +208,8 @@ impl Daemon {
             }
             Err(WriterStopped) => return Err(stopping(&name)),
         };
+        // Signed in again, if its sync waited for it; the facts reported.
+        self.nudge(&id);
         tracing::info!(account = %id, started, "account added");
         Ok(AddAccountAnswer {
             account: id,
@@ -218,18 +220,16 @@ impl Daemon {
     }
 
     /// The user's go: the copy leaves "not started" for its first phase,
-    /// kept in the store across restarts (copy.md section 6). The copy
-    /// itself comes later in Sprint 3, and starts from there.
+    /// kept in the store across restarts (copy.md section 6), and the
+    /// account's sync starts it.
     pub async fn start_copy(&self, id: &AccountId) -> Result<StartCopyAnswer, Problem> {
         let (writer, allowed) = self.writer(id)?;
         let name = allowed.name;
         let words = match writer.start_copy().await {
             Ok(Ok(true)) => {
                 tracing::info!(account = %id, "copy started");
-                format!(
-                    "{name}'s copy is started. This build of the background process copies \
-                     nothing yet: the copy itself comes later in Sprint 3."
-                )
+                self.nudge(id);
+                format!("{name}'s copy is started. `hocus-owl status` follows it.")
             }
             Ok(Ok(false)) => format!("{name}'s copy had started already."),
             Ok(Err(e)) => {

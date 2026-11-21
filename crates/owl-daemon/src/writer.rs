@@ -2,7 +2,8 @@
 //! store's SQLite write connection; the rest sends it jobs through a
 //! channel and gets owned answers back. After each job that writes, and
 //! before its answer, it publishes the change feed's last `seq`, which
-//! subscribers wake on.
+//! subscribers wake on. The account's sync reaches its store through it
+//! too, as owl-sync's [`Storage`].
 
 use std::fs;
 use std::io;
@@ -16,6 +17,7 @@ use owl_store::{
     AttachmentId, Checked, CopyPhase, GestureError, Options, Pace, PendingAttachment, ReadError,
     Recorded, Rights, Store, StoreError, StoreState, TextStatus, Undone, Who,
 };
+use owl_sync::{Gone, Storage};
 use owl_types::{AccountId, AgentsDo, Gesture};
 use tokio::sync::{Notify, oneshot, watch};
 
@@ -80,6 +82,8 @@ enum Job {
         text: Option<String>,
         reply: oneshot::Sender<Result<(), StoreError>>,
     },
+    /// The sync's work on the store (owl-sync's [`Storage`]).
+    Run(Box<dyn FnOnce(&mut Store) + Send>),
     /// Ends the thread once the jobs before it are done.
     Stop,
 }
@@ -392,7 +396,33 @@ fn serve(mut store: Store, jobs: &mpsc::Receiver<Job>, seq: &Changed<'_>, pace: 
                 }
                 let _ = reply.send(set);
             }
+            Job::Run(job) => {
+                job(&mut store);
+                seq.publish(&store);
+            }
             Job::Stop => return,
+        }
+    }
+}
+
+impl Storage for Writer {
+    fn run<T, F>(&self, job: F) -> impl Future<Output = Result<T, Gone>> + Send + 'static
+    where
+        F: FnOnce(&mut Store) -> T + Send + 'static,
+        T: Send + 'static,
+    {
+        let (reply, answer) = oneshot::channel();
+        let queued = self
+            .jobs
+            .send(Job::Run(Box::new(move |store: &mut Store| {
+                let _ = reply.send(job(store));
+            })))
+            .is_ok();
+        async move {
+            if !queued {
+                return Err(Gone);
+            }
+            answer.await.map_err(|_| Gone)
         }
     }
 }

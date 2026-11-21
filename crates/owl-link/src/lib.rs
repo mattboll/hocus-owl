@@ -13,9 +13,10 @@ pub mod server;
 pub use client::{CallError, Client, LinkError};
 pub use frame::{Read, read_line, write_line};
 pub use message::{
-    AccountStatus, AddAccountAnswer, Answer, AppPassword, CheckAnswer, ClientLine, CopyFacts,
-    Event, GestureAnswer, Hello, MAX_LINE, PROTOCOL, Problem, QuotaFacts, Request, ServerLine,
-    StartCopyAnswer, StatusAnswer, StoreAt, SubscribeAnswer, UndoAnswer, Unread, VERSION, Welcome,
+    AccountStatus, AddAccountAnswer, Answer, AppPassword, BudgetStatus, CheckAnswer, ClientLine,
+    CopyAction, CopyAnswer, CopyFacts, CopyStatus, Event, GestureAnswer, Hello, MAX_LINE, PROTOCOL,
+    Phase, Problem, QuotaFacts, Request, ServerLine, StartCopyAnswer, StatusAnswer, StoreAt,
+    SubscribeAnswer, SyncState, SyncStatus, UndoAnswer, Unread, VERSION, Welcome, WireStatus,
     answer_as, code,
 };
 pub use server::{Handler, Peer, Server};
