@@ -1,0 +1,130 @@
+//! The steps of a message's write (spike 10), and, with the `faults`
+//! feature only, hooks at each that kill the writer or make the disk
+//! refuse. Without the feature the hooks are gone from the code.
+
+#[cfg(not(feature = "faults"))]
+use std::io;
+
+/// Where a message's write is: the blob's steps in order, then its rows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Step {
+    /// The temporary file exists, empty.
+    TmpCreated,
+    /// Half the compressed bytes are in it.
+    HalfWritten,
+    Written,
+    /// The temporary file is durable.
+    FileSynced,
+    /// Renamed into `blobs/`.
+    Renamed,
+    /// The rename is durable: the blob is.
+    DirSynced,
+    /// The fetch log's row is committed (only when the write has one).
+    FetchLogged,
+    /// The message's rows and index entry are written, not committed.
+    InTransaction,
+    Committed,
+}
+
+impl Step {
+    pub const ALL: [Step; 9] = [
+        Step::TmpCreated,
+        Step::HalfWritten,
+        Step::Written,
+        Step::FileSynced,
+        Step::Renamed,
+        Step::DirSynced,
+        Step::FetchLogged,
+        Step::InTransaction,
+        Step::Committed,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Step::TmpCreated => "tmp-created",
+            Step::HalfWritten => "half-written",
+            Step::Written => "written",
+            Step::FileSynced => "file-synced",
+            Step::Renamed => "renamed",
+            Step::DirSynced => "dir-synced",
+            Step::FetchLogged => "fetch-logged",
+            Step::InTransaction => "in-transaction",
+            Step::Committed => "committed",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<Step> {
+        Step::ALL.into_iter().find(|s| s.name() == name)
+    }
+}
+
+#[cfg(feature = "faults")]
+pub use armed::{Fault, arm};
+
+#[cfg(feature = "faults")]
+mod armed {
+    use std::io;
+    use std::sync::Mutex;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    use super::Step;
+
+    /// What happens at the armed step.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum Fault {
+        /// Exactly what `kill -9` does, at exactly that point.
+        Kill,
+        /// The disk says "no space left" (ENOSPC).
+        NoSpace,
+    }
+
+    /// The armed fault: at which step of which write.
+    static ARMED: Mutex<Option<(Step, Fault, u64)>> = Mutex::new(None);
+    static PUTS: AtomicU64 = AtomicU64::new(0);
+
+    /// `fault` at `step` of the `nth` write from now (counted from 1).
+    pub fn arm(step: Step, fault: Fault, nth: u64) {
+        *ARMED.lock().unwrap_or_else(|e| e.into_inner()) = Some((step, fault, nth));
+        PUTS.store(0, Ordering::Relaxed);
+    }
+
+    pub(crate) fn next_put() {
+        PUTS.fetch_add(1, Ordering::Relaxed);
+    }
+
+    pub(crate) fn hook(step: Step) -> io::Result<()> {
+        let armed = *ARMED.lock().unwrap_or_else(|e| e.into_inner());
+        match armed {
+            Some((at, fault, nth)) if at == step && nth == PUTS.load(Ordering::Relaxed) => {
+                match fault {
+                    Fault::Kill => {
+                        let _ = rustix::process::kill_process(
+                            rustix::process::getpid(),
+                            rustix::process::Signal::KILL,
+                        );
+                        // SIGKILL cannot be caught; should it not land,
+                        // still end here, as a crash would.
+                        std::process::abort();
+                    }
+                    Fault::NoSpace => Err(io::Error::from_raw_os_error(
+                        rustix::io::Errno::NOSPC.raw_os_error(),
+                    )),
+                }
+            }
+            _ => Ok(()),
+        }
+    }
+}
+
+#[cfg(feature = "faults")]
+pub(crate) use armed::{hook, next_put};
+
+#[cfg(not(feature = "faults"))]
+#[inline(always)]
+pub(crate) fn hook(_: Step) -> io::Result<()> {
+    Ok(())
+}
+
+#[cfg(not(feature = "faults"))]
+#[inline(always)]
+pub(crate) fn next_put() {}

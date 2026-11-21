@@ -13,7 +13,7 @@ autotests = false
 rustix.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["time"] }
-zbus.workspace = true
+zbus = { workspace = true, features = ["proxy"] }
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["macros", "rt"] }
