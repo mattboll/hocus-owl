@@ -61,7 +61,7 @@ impl From<oo7::dbus::Error> for KeyringError {
 
 /// Whether the error says nobody serves the Secret Service, or that there
 /// is no bus at all.
-fn is_absent(e: &zbus::Error) -> bool {
+pub(crate) fn is_absent(e: &zbus::Error) -> bool {
     const NOBODY: [&str; 2] = [
         "org.freedesktop.DBus.Error.ServiceUnknown",
         "org.freedesktop.DBus.Error.NameHasNoOwner",
