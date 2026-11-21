@@ -1,0 +1,9 @@
+# spikes/ui list --bin list, Xvfb 1600x1000, CPU 0-3, 2026-11-21
+list-tiny-skia-1000-0: {"n":1000,"naive":false,"backend":"tiny-skia","data_ms":0,"first_frame_ms":983,"rss_mb":24,"frame_p50_ms":152.84,"frame_p99_ms":177.19,"frame_max_ms":186.97,"jk_p50_ms":81.38,"jk_p99_ms":101.39,"jk_max_ms":141.74}
+list-tiny-skia-50000-1: {"n":50000,"naive":true,"backend":"tiny-skia","data_ms":12,"first_frame_ms":4482,"rss_mb":2545,"frame_p50_ms":994.37,"frame_p99_ms":1088.14,"frame_max_ms":1088.14,"jk_p50_ms":626.77,"jk_p99_ms":749.15,"jk_max_ms":749.15}
+l2-tiny-skia-1: {"n":50000,"naive":false,"backend":"tiny-skia","data_ms":13,"first_paint_ms":1019,"rss_mb":42,"frame_p50_ms":158.25,"frame_p99_ms":236.91,"frame_max_ms":269.28,"jk_p50_ms":82.74,"jk_p99_ms":109.41,"jk_max_ms":138.71}
+l2-tiny-skia-2: {"n":50000,"naive":false,"backend":"tiny-skia","data_ms":12,"first_paint_ms":40,"rss_mb":42,"frame_p50_ms":145.17,"frame_p99_ms":160.98,"frame_max_ms":170.30,"jk_p50_ms":74.21,"jk_p99_ms":89.05,"jk_max_ms":129.16}
+l2-wgpu-1: {"n":50000,"naive":false,"backend":"wgpu","data_ms":15,"first_paint_ms":1168,"rss_mb":168,"frame_p50_ms":8.61,"frame_p99_ms":14.66,"frame_max_ms":16.63,"jk_p50_ms":8.46,"jk_p99_ms":13.03,"jk_max_ms":16.82}
+l2-wgpu-2: {"n":50000,"naive":false,"backend":"wgpu","data_ms":11,"first_paint_ms":1181,"rss_mb":168,"frame_p50_ms":7.52,"frame_p99_ms":10.68,"frame_max_ms":11.45,"jk_p50_ms":7.50,"jk_p99_ms":10.85,"jk_max_ms":11.67}
+l3-tiny-skia: {"n":50000,"naive":false,"backend":"tiny-skia","data_ms":11,"first_paint_ms":1023,"rss_mb":42,"frame_p50_ms":138.41,"frame_p99_ms":156.27,"frame_max_ms":167.34,"jk_p50_ms":74.68,"jk_p99_ms":90.80,"jk_max_ms":151.81}
+l3-wgpu: {"n":50000,"naive":false,"backend":"wgpu","data_ms":11,"first_paint_ms":177,"rss_mb":168,"frame_p50_ms":7.33,"frame_p99_ms":10.54,"frame_max_ms":13.69,"jk_p50_ms":7.61,"jk_p99_ms":11.20,"jk_max_ms":12.08}
