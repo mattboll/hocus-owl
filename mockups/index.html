@@ -1047,7 +1047,7 @@ const initials = n => n.split(/[\s-]+/).filter(Boolean).slice(0, 2).map(w => w[0
 const ACC = {
   work: { id: 'work', name: 'Travail', addr: 'alex.martin@ondine.example', color: '#8FB3FF', who: 'Alex Martin', total: '48 213', msgs: 48213, size: '21 Go', since: 'mars 2011', recent: 1904, recentSize: '410 Mo', days: 'environ 11 jours', spam: 312, quota: '21,4 Go utilisés sur 30', kind: 'Google Workspace', dir: 'travail' },
   perso: { id: 'perso', name: 'Perso', addr: 'alex.martin@example.com', color: '#E07AB5', who: 'Alex Martin', total: '31 870', msgs: 31870, size: '14 Go', since: 'juin 2008', recent: 1120, recentSize: '260 Mo', days: 'environ 7 jours', spam: 1046, quota: '14,2 Go utilisés sur 15', quotaWarn: 95, kind: 'Gmail', dir: 'perso' },
-  leo: { id: 'leo', name: 'Léo', addr: 'leo.martin@example.net', color: '#3FB8AF', who: 'Léo Martin', total: '1 204', msgs: 1204, size: '0,6 Go', since: 'septembre 2024', recent: 86, recentSize: '12 Mo', days: 'moins d\'une heure', spam: 12, quota: '0,7 Go utilisé sur 15', kind: 'Gmail', dir: 'leo' },
+  leo: { id: 'leo', name: 'Léo', addr: 'leo.martin@lycee-jean-moulin.example', color: '#3FB8AF', who: 'Léo Martin', total: '1 204', msgs: 1204, size: '0,6 Go', since: 'septembre 2024', recent: 86, recentSize: '12 Mo', days: 'moins d\'une heure', spam: 12, kind: 'IMAP', imap: 'imap.lycee-jean-moulin.example:993', dir: 'leo' },
 };
 const grp = n => Math.round(n).toLocaleString('fr-FR');
 const FOLDS = {
@@ -1222,6 +1222,8 @@ function seedJournal() {
     { at: D(-2, 9, 3), what: 'Marquer lu', obj: '3 conversations', ans: 'Gmail a d\'abord dit « trop de demandes », puis fait 3 sur 3 après 40 s', st: 'done' },
   ];
 }
+const isG = a => /Gmail|Google/.test((a && a.kind) || '');
+const srv = a => isG(a) ? 'Gmail' : 'le serveur';
 const acct = id => (S && S.ax && S.ax[id]) ? Object.assign({}, ACC[id], S.ax[id]) : ACC[id];
 const cv = id => S.convs.find(c => c.id === id);
 const inAcct = (a = S.acct) => S.convs.filter(c => c.acct === a && !c.hidden);
@@ -1288,7 +1290,7 @@ function stateInfo(id) {
     case 'signin': {
       const W = {
         'goa-attention': [`Google demande de te reconnecter à ${ad}`, `Ça se passe dans les comptes en ligne de GNOME. hocus-owl ne réessaie pas en boucle, pour ne pas bloquer ton compte. ${safe}`, [['reauth', 'Se reconnecter', 1]]],
-        'goa-missing': [`${ad} n'est plus dans les comptes en ligne de GNOME`, `Ajoute-le à nouveau, ou connecte-toi autrement. ${safe}`, [goa, ['othermethod', 'Autre méthode']]],
+        'goa-missing': [`${ad} n'est plus dans les comptes en ligne de GNOME`, `Ajoute-le à nouveau, ou connecte-toi autrement. ${safe}`, [goa, ['othermethod', 'Un serveur IMAP']]],
         'goa-mailoff': [`Le courrier est désactivé pour ${ad} dans les comptes en ligne de GNOME`, `Rallume-le là-bas, sur la ligne « Courrier » du compte Google : hocus-owl reprend de lui-même. ${safe}`, [goa]],
         'app-refused': [`Gmail a refusé le mot de passe d'application de ${ad}`, `Changer le mot de passe du compte Google les révoque tous : crée-en un nouveau, puis colle-le ici. ${safe}`, [['apppage', 'Créer un mot de passe d\'application'], ['reauth', 'Coller le nouveau', 1]]],
         'app-required': [`Gmail veut un mot de passe d'application pour ${ad}, pas le mot de passe du compte`, `Crée-en un sur la page de Google, puis colle-le ici. ${safe}`, [['apppage', 'Créer un mot de passe d\'application'], ['reauth', 'Le coller', 1]]],
@@ -1440,7 +1442,7 @@ function renderSide() {
     ${placeHTML('all', ic.stack(17), 'Tout le courrier', acct(id).total)}
     ${apartN ? placeHTML('apart', ic.shield(17), 'Pas pour les agents', apartN) : ''}
   </div>
-  <div class="side-f">${copyHTML(id)}<button type="button" class="gweb" data-act="gmail">${ic.ext(13)}Ouvrir ${esc(acct(id).name)} dans Gmail</button></div>`);
+  <div class="side-f">${copyHTML(id)}${isG(acct(id)) ? `<button type="button" class="gweb" data-act="gmail">${ic.ext(13)}Ouvrir ${esc(acct(id).name)} dans Gmail</button>` : ''}</div>`);
 }
 
 // ---------- search: the query language of search-mcp.md §2, run on Enter ----------
@@ -1710,7 +1712,7 @@ function foldHTML(k, items) {
     <div class="fh" data-act="fold" data-k="${k}" role="button" tabindex="0" aria-expanded="${open}"><span class="av sq bot">${f.ic}</span>
       <div class="ft"><b><span class="fn">${f.name}</span><span class="fc${S.bump === k ? ' bump' : ''}">${n}</span></b><span>${esc(sum)}</span></div>
       <div class="fa">${R5() ? '' : `<button type="button" class="btn sm" data-act="foldarch" data-k="${k}" title="Lire et ranger les ${n}">${ic.archive(14)}Lire et ranger</button>`}<span class="chev">${ic.chev(14)}</span></div></div>
-    ${open ? `<div class="fitems">${items.slice(0, 8).map(i => `<div class="fi" data-act="open" data-cid="${i.id}" role="button" tabindex="0"><span class="av sq bot">${i.av}</span><span class="t"><b>${esc(i.from)}</b> <span>${esc(i.subj)}</span></span><span class="tm">${short(i.at)}</span></div>`).join('')}${n > 8 ? `<div class="tagline" style="padding:4px 0 0 34px">et ${n - 8} autres, du même genre</div>` : ''}</div>` : ''}
+    ${open ? `<div class="fitems">${items.map(i => `<div class="fi" data-act="open" data-cid="${i.id}" role="button" tabindex="0"><span class="av sq bot">${i.av}</span><span class="t"><b>${esc(i.from)}</b> <span>${esc(i.subj)}</span></span><span class="tm">${short(i.at)}</span></div>`).join('')}</div>` : ''}
   </div>`;
 }
 function folderHTML(f) {
@@ -1891,10 +1893,10 @@ function readerHTML() {
   const fa = S.folder === 'search' && S.query ? foundInAtt(c, S.query) : null;
   const rwhy = [
     impOf(c) ? `<span class="impm"><i></i>Important : ${esc(impWhy(c))}</span>` : '',
-    R5() && c.unread ? `<span class="unr"><i></i>Non lu sur Gmail : l'ouvrir ici n'y change rien</span>` : '',
+    R5() && c.unread ? `<span class="unr"><i></i>Non lu sur ${srv(acct(c.acct))} : l'ouvrir ici n'y change rien</span>` : '',
     c.waiting && waitDays(c) >= 7 ? `<span class="waitl">${ic.clock(13)}Pas de réponse depuis ${waitDays(c)} jours</span>` : '',
     R5() || c.sent ? '' : `<button type="button" class="lk" data-act="impset" data-k="${impOf(c) ? 'never' : 'always'}" data-cid="${c.id}">${impOf(c) ? 'Jamais important' : 'Toujours important'} : ${esc(c.from)}</button>`,
-    `<button type="button" class="lk web" data-act="gmail" title="Le dernier recours, toujours à un clic">${ic.ext(13)} Ouvrir dans Gmail</button>`].join('');
+    (isG(acct(c.acct)) ? `<button type="button" class="lk web" data-act="gmail" title="Le dernier recours, toujours à un clic">${ic.ext(13)} Ouvrir dans Gmail</button>` : '')].join('');
   return `<div class="rtool"><button type="button" class="tb back" data-act="back" aria-label="Revenir à la liste">${svg('<path d="M15 6l-6 6 6 6"/>', 15, 2)}</button>${tools}</div>
     <div class="scrollable rscroll" data-scroll="reader-${c.id}"><div class="rin">
       <h1 class="rsubj">${esc(c.subj)}</h1>
@@ -2163,19 +2165,18 @@ function setupHTML(M) {
     <div class="waitbox"><span class="spin"></span><span>Les comptes en ligne de GNOME sont ouverts, dans leur propre fenêtre. Choisis Google et connecte-toi : ton compte apparaîtra ici tout seul. C'est Google qui te demande ton mot de passe, jamais hocus-owl.</span></div>
     <div class="sb"><button type="button" class="mknote left" data-act="goadone">Maquette : le compte est ajouté dans GNOME</button><button type="button" class="btn" data-act="setstep" data-k="acct">Retour</button></div></div>`;
   if (M.step === 'other') {
-    const imap = M.server === 'imap';
-    return `<div class="sheet" role="dialog" aria-label="Autre méthode" ${st}>${dots(1)}<h2>Autre méthode : un mot de passe d'application</h2>
-      <p>Pour un compte Gmail quand les comptes en ligne de GNOME ne sont pas là, ou pour un autre serveur. Ce n'est pas le mot de passe de ton compte : Google le crée pour hocus-owl seul, et tu peux le révoquer quand tu veux.</p>
-      <div class="choice"><span>Le serveur</span><button type="button" class="cho" role="radio" data-act="setserver" data-k="gmail" aria-checked="${!imap}"><i></i><b>Gmail ou Google Workspace</b><span>il faut la validation en deux étapes sur le compte</span></button><button type="button" class="cho" role="radio" data-act="setserver" data-k="imap" aria-checked="${imap}"><i></i><b>Un autre serveur IMAP</b><span>son adresse et un mot de passe d'application, si le fournisseur en donne</span></button></div>
-      <div class="fld"><label for="f-addr">Adresse</label><input id="f-addr" class="inp" value="${esc(a.addr)}"></div>
-      ${imap ? '<div class="fld"><label for="f-host">Serveur IMAP</label><input id="f-host" class="inp" value="imap.example.net:993"></div>' : ''}
-      <ol class="howto">${imap ? '' : `<li><div><b>Crée-le sur la page de Google</b><button type="button" class="btn sm" data-act="apppage">${ic.ext(13)}Ouvrir la page des mots de passe d'application</button><small>Dans ton navigateur, connecté à ce compte. Donne-lui un nom, par exemple « hocus-owl ».</small></div></li>`}
-        <li><div><b>Colle-le ici, une fois</b><label class="pw">${ic.shield(15)}<input type="password" value="${M.err === 'required' ? 'motdepasse' : 'abcdabcdabcdabcd'}" aria-label="Le mot de passe d'application"></label><small>Il va dans le trousseau de ton bureau : jamais montré, jamais écrit dans un fichier.</small></div></li></ol>
-      ${M.err ? `<div class="errline">${ic.warn(16)}<span>${M.err === 'required' ? `Gmail veut un mot de passe d'application pour ${esc(a.addr)}, pas le mot de passe du compte. Crée-en un (étape 1), puis colle-le.` : `Gmail a refusé ce mot de passe d'application. S'il date d'avant un changement du mot de passe du compte, il est révoqué : crée-en un nouveau.`}</span></div>` : ''}
+    const addr = M.addr ?? a.addr, dom = (addr.split('@')[1] || ''), gm = /(^|\.)(gmail|googlemail)\.com$/.test(dom) || isG(a);
+    const host = M.host ?? (gm ? 'imap.gmail.com:993' : (a.imap || 'imap.' + dom + ':993'));
+    return `<div class="sheet" role="dialog" aria-label="Un serveur IMAP" ${st}>${dots(1)}<h2>Un serveur IMAP</h2>
+      <div class="fld"><label for="f-addr">Adresse</label><input id="f-addr" class="inp" value="${esc(addr)}"></div>
+      <div class="fld"><label for="f-host">Serveur</label><input id="f-host" class="inp" value="${esc(host)}"><small>trouvé depuis l'adresse ; à changer seulement s'il est faux</small></div>
+      <div class="fld"><label>Mot de passe</label><label class="pw">${ic.shield(15)}<input type="password" value="${M.err === 'required' ? 'motdepasse' : 'abcdabcdabcdabcd'}" aria-label="Le mot de passe"></label><small>Il va dans le trousseau du bureau : jamais montré, jamais écrit dans un fichier.</small></div>
+      ${gm ? `<p class="note2">Gmail demande un mot de passe d'application, pas celui du compte (validation en deux étapes d'abord). <button type="button" class="lk" data-act="apppage">${ic.ext(13)}Le créer</button></p>` : ''}
+      ${M.err ? `<div class="errline">${ic.warn(16)}<span>${M.err === 'required' ? `Gmail veut un mot de passe d'application pour ${esc(addr)}, pas le mot de passe du compte.` : `Le serveur a refusé ce mot de passe.${gm ? ' Un mot de passe d\'application créé avant un changement du mot de passe du compte est révoqué : crée-en un nouveau.' : ''}`}</span></div>` : ''}
       <div class="sb"><button type="button" class="btn left" data-act="setstep" data-k="acct">Retour</button><button type="button" class="btn pri" data-act="setappgo">Se connecter</button></div></div>`;
   }
   if (M.step === 'name') return `<div class="sheet" role="dialog" aria-label="Nommer le compte" ${st}>${dots(2)}<h2>Comment l'appeler ?</h2>
-    <div class="okline">${ic.check(16)}<span>Connecté à <b>${esc(a.addr)}</b> ${M.method === 'app' ? 'par un mot de passe d\'application, gardé dans le trousseau' : 'par les comptes en ligne de GNOME'}.</span></div>
+    <div class="okline">${ic.check(16)}<span>Connecté à <b>${esc(a.addr)}</b> ${M.method === 'app' ? 'par son mot de passe, gardé dans le trousseau' : 'par les comptes en ligne du bureau'}.</span></div>
     <div class="fld"><label for="s-name">Nom</label><input id="s-name" class="inp" value="${esc(name)}"></div>
     <div class="fld"><label>Couleur</label><div class="sw">${COLORS.map(c => `<button type="button" data-act="setcolor" data-c="${c}" style="background:${c}" aria-pressed="${c === color}" aria-label="Couleur ${c}"></button>`).join('')}</div></div>
     <div class="choice"><span>Ce compte</span>${modeCho('setmode', M.mode)}</div>
@@ -2185,26 +2186,25 @@ function setupHTML(M) {
   if (M.step === 'plan') return `<div class="sheet" role="dialog" aria-label="Avant de copier" ${st}>${dots(3)}
     <h2>Avant de copier ${esc(name)}</h2>
     <div class="facts">
-      <div class="k">Ce qui sera copié</div><div>Tout le courrier du compte : <strong>${grp(a.msgs)} mails</strong> depuis ${a.since}, de « Tous les messages » et de la corbeille, avec leurs pièces jointes et leurs libellés. Le spam (${grp(a.spam)} mails) : leurs en-têtes seulement.</div>
+      <div class="k">Ce qui sera copié</div><div>Tout le courrier du compte : <strong>${grp(a.msgs)} mails</strong> depuis ${a.since}, ${isG(a) ? `de « Tous les messages » et de la corbeille, avec leurs pièces jointes et leurs libellés. Le spam (${grp(a.spam)} mails) : leurs en-têtes seulement.` : `de toutes ses boîtes, avec leurs pièces jointes. Les indésirables : leurs en-têtes seulement.`}</div>
       <div class="k">Où</div><div>Sur cet ordinateur seulement, dans <span class="path">~/.local/share/hocus-owl/${a.dir}</span>, sur un disque où il reste 318 Go. C'est ta sauvegarde, ce que lit la recherche, et ce que tes agents pourront lire si tu le permets (pour l'instant : rien).</div>
       <div class="k">La place</div><div>Environ <strong>${a.size}</strong>.</div>
-      <div class="k">Le temps</div><div>D'abord les en-têtes de tout, en quelques minutes : tu cherches déjà par personne, objet et date. Puis les 30 derniers jours (${grp(a.recent)} mails, ${a.recentSize}) : <strong>moins d'une heure</strong>. Puis le reste, du plus récent au plus ancien : <strong>${a.days}</strong>${a.msgs > 5000 ? ', au plus 2 Go par 24 heures. Gmail en permet 2,5 : hocus-owl reste en dessous, pour que ton téléphone ne soit jamais bloqué' : ''}. Pause, arrêt, coupure : la copie reprend où elle en était.</div>
-      <div class="k safe">Sur Gmail</div><div class="safe"><strong>Rien ne change.</strong> La copie lit seulement : rien n'est marqué lu, rangé ni supprimé, sur le serveur comme sur ton téléphone.</div>
-      ${a.quotaWarn ? `<div class="k warnk">Son stockage</div><div class="warnv">Le stockage de Gmail est plein à ${a.quotaWarn} % (${a.quota} Go). Une fois plein, Gmail refusera les nouveaux mails. La copie n'y est pour rien : elle ne prend aucune place là-bas.</div>` : `<div class="k">Son stockage</div><div>${a.quota} Go, sur Gmail.</div>`}
+      <div class="k">Le temps</div><div>D'abord les en-têtes de tout, en quelques minutes : tu cherches déjà par personne, objet et date. Puis les 30 derniers jours (${grp(a.recent)} mails, ${a.recentSize}) : <strong>moins d'une heure</strong>. Puis le reste, du plus récent au plus ancien : <strong>${a.days}</strong>${a.msgs > 5000 ? ', au plus 2 Go par 24 heures' + (isG(a) ? ' : Gmail en permet 2,5, hocus-owl reste en dessous' : '') : ''}. Pause, arrêt, coupure : la copie reprend où elle en était.</div>
+      <div class="k safe">Sur ${isG(a) ? 'Gmail' : 'le serveur'}</div><div class="safe"><strong>Rien ne change.</strong> La copie lit seulement : rien n'est marqué lu, rangé ni supprimé.</div>
+      ${a.quotaWarn ? `<div class="k warnk">Son stockage</div><div class="warnv">Le stockage de Gmail est plein à ${a.quotaWarn} % (${a.quota} Go). Une fois plein, Gmail refusera les nouveaux mails. La copie n'y est pour rien : elle ne prend aucune place là-bas.</div>` : (a.quota ? `<div class="k">Son stockage</div><div>${a.quota} Go, sur ${srv(a)}.</div>` : '')}
       ${M.hidden ? `<div class="k warnk">Attention</div><div class="warnv">Gmail cache « Tous les messages » à IMAP (ses réglages, Libellés, « Afficher dans IMAP ») : la copie ne sera pas complète tant qu'il est caché.</div>` : ''}
     </div>
     <div class="sb"><button type="button" class="btn left" data-act="setstep" data-k="name">Retour</button><button type="button" class="btn" data-act="setuplater">Pas maintenant</button><button type="button" class="btn pri" data-act="setupgo">Commencer la copie</button></div></div>`;
-  // step 1: which account
+  // step 1: which account — the desktop's accounts, or any IMAP server, on equal footing
   const none = M.goa === 'none';
-  const rows = S.goa.map(x => { const added = S.accounts.includes(x); return `<button type="button" class="cho" role="radio" data-act="${added ? '' : 'goapick'}" data-k="${x}" aria-checked="${M.pick === x}" ${added ? 'aria-disabled="true"' : ''}><i></i><b>${esc(ACC[x].addr)}</b><span>${ACC[x].kind} · ${added ? 'déjà dans hocus-owl' : 'dans les comptes en ligne de GNOME'}</span></button>`; }).join('');
+  const rows = S.goa.map(x => { const added = S.accounts.includes(x); return `<button type="button" class="cho" role="radio" data-act="${added ? '' : 'goapick'}" data-k="${x}" aria-checked="${M.pick === x}" ${added ? 'aria-disabled="true"' : ''}><i></i><b>${esc(ACC[x].addr)}</b><span>${ACC[x].kind} · ${added ? 'déjà dans hocus-owl' : 'dans les comptes en ligne du bureau'}</span></button>`; }).join('');
   const canGo = !none && M.pick && !S.accounts.includes(M.pick);
   return `<div class="sheet" role="dialog" aria-label="Ajouter un compte" ${st}>${dots(1)}
     <h2>${first ? 'Ajouter un compte' : 'Ajouter un autre compte'}</h2>
-    <p>hocus-owl se connecte par les comptes en ligne de ton bureau : Google les a déjà approuvés, et hocus-owl ne voit jamais ton mot de passe.</p>
-    ${none ? `<div class="errline">${ic.info(16)}<span>Les comptes en ligne de GNOME ne sont pas là sur ce bureau. Connecte-toi avec un mot de passe d'application : ça marche aussi bien.</span></div>`
-      : `<div class="goa"><span>Les comptes Google de ce bureau<em>comptes en ligne de GNOME</em></span>${rows || '<div class="waitbox">Aucun compte Google pour l\'instant.</div>'}</div>
-    <div class="row2">Ton compte n'y est pas ? <button type="button" class="lk" data-act="goaadd">L'ajouter aux comptes en ligne de GNOME</button></div>`}
-    <div class="sb"><button type="button" class="btn ${none ? 'pri' : 'ghost'} left" data-act="setstep" data-k="other">Autre méthode : un mot de passe d'application</button>${first ? '' : '<button type="button" class="btn" data-act="modalclose">Annuler</button>'}${none ? '' : `<button type="button" class="btn pri" data-act="setupnext" ${canGo ? '' : 'aria-disabled="true"'}>Se connecter avec Google</button>`}</div></div>`;
+    ${none ? '' : `<div class="goa"><span>Un compte des comptes en ligne de ton bureau<em>hocus-owl ne voit jamais son mot de passe</em></span>${rows || '<div class="waitbox">Aucun compte pour l\'instant.</div>'}</div>
+    <div class="row2">Ton compte n'y est pas ? <button type="button" class="lk" data-act="goaadd">L'ajouter aux comptes en ligne</button></div>`}
+    <div class="choice"><span>${none ? 'Un serveur de courrier' : 'Ou un serveur de courrier'}</span><button type="button" class="cho" data-act="setstep" data-k="other"><i></i><b>Un serveur IMAP</b><span>son adresse et son mot de passe ; le serveur est trouvé depuis l'adresse</span></button></div>
+    <div class="sb">${first ? '' : '<button type="button" class="btn" data-act="modalclose">Annuler</button>'}${none ? '' : `<button type="button" class="btn pri" data-act="setupnext" ${canGo ? '' : 'aria-disabled="true"'}>Se connecter</button>`}</div></div>`;
 }
 function keysHTML() {
   const g = (t, rows, note) => `<div><h3>${t}${note && R5() ? ` <span class="mknote">${note}</span>` : ''}</h3><dl>${rows.map(([k, d]) => `<dt>${k.split(' ').map(x => `<kbd>${x}</kbd>`).join(' ')}</dt><dd>${d}</dd>`).join('')}</dl></div>`;
@@ -2636,7 +2636,7 @@ sc(2, 'Un deuxième compte, à part', 'Le compte perso n\'est pas encore dans le
   () => { S.accounts = ['work']; S.goa = ['work']; S.sync.work = { phase: 3, p1: 100, p2: 100, p3: 34, used: 1.2 }; S.sync.perso = {}; S.modal = { type: 'setup', step: 'acct', id: 'perso', mode: 'notify', method: 'goa' }; },
   [['L\'ajouter dans GNOME', () => { if (S.modal && S.modal.type === 'setup') { S.modal.step = 'goawait'; renderModal(); } }], ['Il est ajouté', () => { if (S.modal && S.modal.type === 'setup') ACT.goadone(); }], ['Commencer la copie', () => ensureAdded('perso')], ['Passer à Travail', () => setAcct('work')], ['Passer à Perso', () => { ensureAdded('perso'); setAcct('perso'); }],
    ['Gmail cache « Tous les messages »', () => { ensureAdded('perso'); Object.assign(S.sync.perso, { phase: 4, st: null, warn: 'hidden' }); setAcct('perso'); }]]);
-sc(3, 'Un compte ponctuel, à la demande', 'Le compte de Léo n\'est pas dans les comptes en ligne de GNOME de ce bureau : « Autre méthode », un mot de passe d\'application, créé sur la page de Google et collé une fois (il va dans le trousseau, jamais montré). « À la demande » : copié et cherchable, relevé quand tu l\'ouvres et toutes les 30 minutes ; il ne prévient jamais et n\'a pas de point sur l\'icône. Il est rangé à part, sous les autres comptes.',
+sc(3, 'Un compte ponctuel, à la demande', 'Le compte de Léo est chez le serveur de son lycée, pas chez Google : « Un serveur IMAP », son adresse, le serveur trouvé tout seul, son mot de passe collé une fois (il va dans le trousseau, jamais montré). « À la demande » : copié et cherchable, relevé quand tu l\'ouvres et toutes les 30 minutes ; il ne prévient jamais et n\'a pas de point sur l\'icône. Il est rangé à part, sous les autres comptes.',
   () => { S.accounts = ['work', 'perso']; S.method.leo = 'app'; S.sync.leo = {}; S.modal = { type: 'setup', step: 'other', id: 'leo', mode: 'demand', method: 'app' }; },
   [['Coller le mot de passe du compte', () => { if (S.modal && S.modal.type === 'setup') { S.modal.step = 'other'; S.modal.err = 'required'; renderModal(); } }], ['Se connecter', () => { if (S.modal && S.modal.type === 'setup') ACT.setappgo(); }], ['L\'ajouter', () => ensureAdded('leo')],
    ['Ouvrir le compte de Léo', () => { ensureAdded('leo'); Object.assign(S.sync.leo, { phase: 4, st: null }); setAcct('leo'); }],
