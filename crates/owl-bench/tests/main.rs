@@ -2,6 +2,8 @@
 
 mod dovecot;
 mod gmail;
+mod gmail_layer;
+mod goa;
 mod keyring;
 mod proxy;
 mod raw;

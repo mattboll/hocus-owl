@@ -31,6 +31,18 @@ pub struct DovecotSetup {
     pub hide_qresync: bool,
 }
 
+/// Dovecot's name of the virtual mailbox that plays Gmail's All Mail
+/// (`\All`) under the proxy's Gmail layer: every message of every mailbox
+/// but Trash and Junk, each with a UID of its own there.
+pub const ALL_MAIL: &str = "Virtual/All";
+
+/// What [`config`] writes beyond [`DovecotSetup`].
+#[derive(Debug, Clone, Copy)]
+struct Extras {
+    /// The virtual plugin and [`ALL_MAIL`].
+    all_mail: bool,
+}
+
 /// A Dovecot of the test's own: unprivileged, on 127.0.0.1 at a free port,
 /// its configuration, user and mail in the sandbox. Stopped by its PID when
 /// dropped, and waited for until none of its processes is left.
@@ -70,6 +82,19 @@ impl Sandbox {
     }
 
     pub fn dovecot_with(&self, setup: DovecotSetup) -> Dovecot<'_> {
+        self.start_dovecot(setup, Extras { all_mail: false })
+    }
+
+    /// The Dovecot under the proxy's Gmail layer ([`crate::Gmail`]):
+    /// QRESYNC hidden, and All Mail as [`ALL_MAIL`], a virtual mailbox.
+    pub fn gmail_dovecot(&self) -> Dovecot<'_> {
+        self.start_dovecot(
+            DovecotSetup { hide_qresync: true },
+            Extras { all_mail: true },
+        )
+    }
+
+    fn start_dovecot(&self, setup: DovecotSetup, extras: Extras) -> Dovecot<'_> {
         let dir = self.root().join("dovecot");
         // `run` is Dovecot's own: it makes it readable by all, inside the
         // sandbox's 0700 folder.
@@ -78,6 +103,16 @@ impl Sandbox {
         }
         fs::write(dir.join("users"), format!("{USER}:{{PLAIN}}{PASSWORD}\n"))
             .expect("cannot write Dovecot's users");
+        if extras.all_mail {
+            // Virtual mailboxes skip other virtual ones by themselves.
+            let all = dir.join("home").join(USER).join("virtual").join("All");
+            fs::create_dir_all(&all).expect("cannot make the virtual mailbox's folder");
+            fs::write(
+                all.join("dovecot-virtual"),
+                "*\n-Trash\n-Trash/*\n-Junk\n-Junk/*\n  all\n",
+            )
+            .expect("cannot write the virtual mailbox's definition");
+        }
         let greeting = format!(
             "owl-bench {}",
             self.root().file_name().unwrap().to_string_lossy()
@@ -86,7 +121,7 @@ impl Sandbox {
         let mut last_log = String::new();
         for _ in 0..PORT_TRIES {
             let port = free_port();
-            let text = config(language, &dir, port, &greeting, setup);
+            let text = config(language, &dir, port, &greeting, setup, extras);
             fs::write(dir.join("dovecot.conf"), text)
                 .expect("cannot write Dovecot's configuration");
             // A former try's words must not be taken for this one's.
@@ -220,6 +255,51 @@ impl Dovecot<'_> {
             .into_iter()
             .find(|(u, _)| *u == uid)
             .map(|(_, flags)| flags)
+    }
+
+    /// Dovecot's GUID of `uid` in `mailbox`, which the Gmail layer's
+    /// `X-GM-MSGID` derives from ([`crate::gmail_msgid`]).
+    pub fn guid(&self, mailbox: &str, uid: u32) -> String {
+        let out = self.doveadm(&[
+            "-f",
+            "tab",
+            "fetch",
+            "-u",
+            USER,
+            "guid",
+            "mailbox",
+            mailbox,
+            "uid",
+            &uid.to_string(),
+        ]);
+        let guid = out.lines().nth(1).unwrap_or_default().trim();
+        assert!(!guid.is_empty(), "no message {uid} in {mailbox}: {out}");
+        guid.to_owned()
+    }
+
+    /// The `X-GM-MSGID` the Gmail layer gives `uid` of `mailbox`.
+    pub fn msgid(&self, mailbox: &str, uid: u32) -> u64 {
+        crate::gmail_msgid(&self.guid(mailbox, uid))
+    }
+
+    /// `mailbox`'s UIDVALIDITY on the server.
+    pub fn uid_validity(&self, mailbox: &str) -> u32 {
+        let out = self.doveadm(&[
+            "-f",
+            "tab",
+            "mailbox",
+            "status",
+            "-u",
+            USER,
+            "uidvalidity",
+            mailbox,
+        ]);
+        // Its mailbox's name first, whatever was asked.
+        let line = out.lines().nth(1).unwrap_or_default();
+        let value = line.rsplit('\t').next().unwrap_or_default().trim();
+        value
+            .parse()
+            .unwrap_or_else(|_| panic!("doveadm said a UIDVALIDITY `{value}`"))
     }
 
     fn fetch(&self, mailbox: &str, uids: &str) -> Vec<(u32, Vec<String>)> {
@@ -369,6 +449,21 @@ impl Phone<'_> {
         ]);
     }
 
+    /// Gives `mailbox` a new UIDVALIDITY, one above its own, as a server
+    /// that rebuilt it would (SYNC-02).
+    pub fn bump_uid_validity(&self, mailbox: &str) {
+        let next = self.dovecot.uid_validity(mailbox) + 1;
+        self.dovecot.doveadm(&[
+            "mailbox",
+            "update",
+            "-u",
+            USER,
+            "--uid-validity",
+            &next.to_string(),
+            mailbox,
+        ]);
+    }
+
     /// Expunges `uid` from `mailbox`: on the test's own server only.
     pub fn expunge(&self, mailbox: &str, uid: u32) {
         self.dovecot.doveadm(&[
@@ -445,6 +540,7 @@ fn config(
     port: u16,
     greeting: &str,
     setup: DovecotSetup,
+    extras: Extras,
 ) -> String {
     let dir = dir.to_str().expect("the sandbox's path is UTF-8");
     let (user, group) = identity();
@@ -498,6 +594,26 @@ fn config(
         ));
     }
     line("}".into());
+    if extras.all_mail {
+        let prefix = ALL_MAIL.split_once('/').expect("a prefix").0;
+        match language {
+            Language::V23 => {
+                line("mail_plugins = $mail_plugins virtual".into());
+                line(format!(
+                    "namespace virtual {{\n  prefix = {prefix}/\n  separator = /\n  \
+                     location = virtual:~/virtual"
+                ));
+            }
+            Language::V24 => {
+                line("mail_plugins {\n  virtual = yes\n}".into());
+                line(format!(
+                    "namespace virtual {{\n  prefix = {prefix}/\n  separator = /\n  \
+                     mail_driver = virtual\n  mail_path = ~/virtual"
+                ));
+            }
+        }
+        line("  mailbox All {\n    special_use = \\All\n  }\n}".into());
+    }
     line(format!(
         "service imap-login {{\n  chroot =\n  inet_listener imap {{\n    port = {port}\n  }}\n  \
          inet_listener imaps {{\n    port = 0\n  }}\n}}"
