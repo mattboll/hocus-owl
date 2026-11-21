@@ -73,6 +73,20 @@ Read the last line: `frame_p99_ms` under 16.7 means no dropped frame at
 60 Hz (with vsync, `frame_p50_ms` sits near the screen's refresh period);
 `jk_p99_ms` is one key's cost; `rss_mb` the memory.
 
+### Measured on the maintainer's laptop (2026-11-21, wgpu, its GPU, in its Hocuspanda session)
+
+| Run | First paint | Memory | Frame p50 / p99 / max | j/k p50 / p99 / max |
+|---|---|---|---|---|
+| First (cold shader cache) | 2,351 ms | 440 MB | 6.06 / 6.86 / 7.05 ms | 6.04 / 6.83 / 6.93 ms |
+| Second (warm) | 392 ms | 405 MB | 6.05 / 7.00 / 12.09 ms | 6.07 / 7.86 / 11.54 ms |
+
+Frames are paced by the screen's refresh (p50 ≈ 6 ms), and the worst
+frame stays under the 16.7 ms of 60 Hz: no frame dropped while scrolling
+50,000 conversations fast. The first start after a build pays the GPU's
+shader compilation once (2.4 s); later starts paint in 0.4 s. Memory is
+higher than under lavapipe (the driver's buffers): to watch, not a
+problem at this size.
+
 ## TODO: the Tauri comparison
 
 Not run. Tauri on Linux needs WebKitGTK 4.1's development files
