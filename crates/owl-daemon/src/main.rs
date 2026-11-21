@@ -1,9 +1,117 @@
 //! hocus-owl-daemon: the background process, the one writer of the stores,
-//! the configuration and the keyring (foundations.md, section 4).
+//! the configuration and the keyring (foundations.md, section 4). It takes
+//! the writer's lock, reads the configuration, opens each account's store
+//! in a writer thread of its own, then serves the local socket until
+//! SIGTERM; SIGHUP reads the configuration again.
+
+mod daemon;
+mod lock;
+mod writer;
 
 use std::process::ExitCode;
 
+use owl_config::{ConfigFile, Paths};
+use owl_link::Server;
+use tokio::signal::unix::{SignalKind, signal};
+
+use crate::daemon::{Daemon, Link};
+use crate::lock::Lock;
+
 fn main() -> ExitCode {
-    eprintln!("hocus-owl-daemon: not built yet");
-    ExitCode::FAILURE
+    tracing_subscriber::fmt()
+        .with_writer(std::io::stderr)
+        .with_max_level(tracing::Level::INFO)
+        .init();
+    match std::env::args().nth(1).as_deref() {
+        None => {}
+        Some("--version") => {
+            println!("hocus-owl-daemon {}", owl_link::VERSION);
+            return ExitCode::SUCCESS;
+        }
+        Some(_) => {
+            eprintln!(
+                "usage: hocus-owl-daemon\n\nThe background process of hocus-owl: it keeps the \
+                 mail stores and writes them, alone. It takes no argument."
+            );
+            return ExitCode::from(2);
+        }
+    }
+    let paths = match Paths::from_env() {
+        Ok(paths) => paths,
+        Err(e) => {
+            tracing::error!("{e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    // Before anything is touched, the socket included: a second process
+    // leaves the first's alone.
+    let _lock = match Lock::take(&paths.lock_file()) {
+        Ok(lock) => lock,
+        Err(e) => {
+            tracing::error!("{e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let (file, problem) = ConfigFile::open(&paths.config_file());
+    if let Some(problem) = problem {
+        tracing::error!(error = %problem, "the configuration does not read: no account");
+    }
+    let runtime = match tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+    {
+        Ok(runtime) => runtime,
+        Err(e) => {
+            tracing::error!(error = %e, "starting the event loop");
+            return ExitCode::FAILURE;
+        }
+    };
+    runtime.block_on(run(paths, file))
+}
+
+async fn run(paths: Paths, file: ConfigFile) -> ExitCode {
+    // Taken first: a signal during the stores' opening waits for the loop.
+    let signals = (
+        signal(SignalKind::terminate()),
+        signal(SignalKind::interrupt()),
+        signal(SignalKind::hangup()),
+    );
+    let (Ok(mut term), Ok(mut interrupt), Ok(mut hangup)) = signals else {
+        tracing::error!("cannot listen for signals");
+        return ExitCode::FAILURE;
+    };
+    let daemon = Daemon::start(paths.clone(), file).await;
+    let socket = paths.socket();
+    let server = match Server::bind(&socket, Link(daemon.clone())) {
+        Ok(server) => server,
+        Err(e) => {
+            tracing::error!(socket = %socket.display(), error = %e, "binding the socket");
+            daemon.stop().await;
+            return ExitCode::FAILURE;
+        }
+    };
+    tracing::info!(
+        socket = %socket.display(),
+        accounts = daemon.account_count(),
+        pid = std::process::id(),
+        "serving"
+    );
+    let serving = tokio::spawn(server.run());
+    let why = loop {
+        tokio::select! {
+            _ = term.recv() => break "SIGTERM",
+            _ = interrupt.recv() => break "SIGINT",
+            _ = hangup.recv() => daemon.reload().await,
+        }
+    };
+    tracing::info!("{why}: stopping");
+    // No new client; a request already read is done before the writer
+    // stops, or answered `stopping`.
+    serving.abort();
+    daemon.stop().await;
+    if let Err(e) = std::fs::remove_file(&socket) {
+        tracing::warn!(socket = %socket.display(), error = %e, "removing the socket");
+    }
+    tracing::info!("stopped");
+    ExitCode::SUCCESS
 }

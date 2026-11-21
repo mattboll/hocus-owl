@@ -1,0 +1,405 @@
+//! The background process's state: the configuration, each account with
+//! its writer or its error, and the link's [`Handler`], which turns
+//! requests into the writers' jobs. The logic of a gesture, an undo or a
+//! check is the store's; this only routes and words.
+
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, RwLock};
+
+use owl_config::{Config, ConfigFile, Paths};
+use owl_link::{
+    AccountStatus, CheckAnswer, Event, GestureAnswer, Handler, Hello, Peer, Problem, Request,
+    StatusAnswer, StoreAt, SubscribeAnswer, UndoAnswer,
+};
+use owl_store::{GestureError, Pace, Pause, StoreState, Who};
+use owl_types::{AccountId, Actor, Origin};
+use serde::Serialize;
+use serde_json::Value;
+use tokio::sync::watch;
+
+use crate::writer::{Allowed, Opening, Stopped, Writer, size_on_disk};
+
+/// The codes of the background process's own problems; the journal's
+/// refusals bring theirs (`not_allowed`, `nothing_to_undo`…).
+mod code {
+    pub const NO_SUCH_ACCOUNT: &str = "no_such_account";
+    /// The account's store would not open: the account alone is out.
+    pub const ACCOUNT_ERROR: &str = "account_error";
+    pub const STORE_ERROR: &str = "store_error";
+    pub const STOPPING: &str = "stopping";
+    pub const AGENT_UNNAMED: &str = "agent_unnamed";
+}
+
+/// One account: its writer, or why its store would not open.
+#[derive(Debug)]
+enum Account {
+    Open(Arc<Writer>),
+    Broken { dir: PathBuf, words: String },
+}
+
+impl Account {
+    fn dir(&self) -> &std::path::Path {
+        match self {
+            Account::Open(writer) => writer.dir(),
+            Account::Broken { dir, .. } => dir,
+        }
+    }
+}
+
+#[derive(Debug)]
+pub struct Daemon {
+    paths: Paths,
+    file: Mutex<ConfigFile>,
+    /// The last good configuration, for the requests.
+    config: RwLock<Config>,
+    accounts: RwLock<BTreeMap<AccountId, Arc<Account>>>,
+    /// Each agent's pace, across every account.
+    pace: Arc<Mutex<Pace>>,
+}
+
+impl Daemon {
+    /// Reads the configuration, then opens each account's store (migrated,
+    /// recovered), each in its own writer thread, all at once.
+    pub async fn start(paths: Paths, file: ConfigFile) -> Arc<Daemon> {
+        let config = file.config().clone();
+        let daemon = Arc::new(Daemon {
+            paths,
+            file: Mutex::new(file),
+            config: RwLock::new(Config::default()),
+            accounts: RwLock::default(),
+            pace: Arc::default(),
+        });
+        daemon.take(config).await;
+        daemon
+    }
+
+    /// Takes `config`: opens the stores of accounts new to it, stops the
+    /// writers of accounts gone from it (their stores stay on disk).
+    async fn take(&self, config: Config) {
+        let (new, gone): (Vec<AccountId>, Vec<Arc<Account>>) = {
+            let mut accounts = write(&self.accounts);
+            let new = config
+                .accounts
+                .iter()
+                .map(|a| a.id.clone())
+                .filter(|id| !accounts.contains_key(id))
+                .collect();
+            let gone_ids: Vec<AccountId> = accounts
+                .keys()
+                .filter(|id| !config.accounts.iter().any(|a| &a.id == *id))
+                .cloned()
+                .collect();
+            let gone = gone_ids
+                .iter()
+                .filter_map(|id| accounts.remove(id))
+                .collect();
+            (new, gone)
+        };
+        *write(&self.config) = config;
+        for account in gone {
+            if let Account::Open(writer) = &*account {
+                writer.stop().await;
+            }
+        }
+        let opening: Vec<(AccountId, PathBuf, Opening)> = new
+            .into_iter()
+            .map(|id| {
+                let dir = self.paths.store_dir(&id);
+                let opening = Writer::start(&id, &dir, self.pace.clone());
+                (id, dir, opening)
+            })
+            .collect();
+        for (id, dir, opening) in opening {
+            let account = match opening.ready().await {
+                Ok(writer) => {
+                    tracing::info!(account = %id, "store open");
+                    Account::Open(Arc::new(writer))
+                }
+                Err(words) => Account::Broken { dir, words },
+            };
+            write(&self.accounts).insert(id, Arc::new(account));
+        }
+    }
+
+    /// SIGHUP: the configuration read again; an invalid file leaves the
+    /// last good configuration in use.
+    pub async fn reload(self: &Arc<Self>) {
+        let daemon = Arc::clone(self);
+        let read = tokio::task::spawn_blocking(move || {
+            let mut file = daemon.file.lock().unwrap_or_else(|e| e.into_inner());
+            let read = file.reload();
+            (file.config().clone(), read)
+        })
+        .await;
+        match read {
+            Ok((config, Ok(()))) => {
+                self.take(config).await;
+                tracing::info!("configuration read again");
+            }
+            Ok((_, Err(e))) => tracing::error!(
+                error = %e,
+                "the configuration does not read: kept the last good one"
+            ),
+            Err(e) => tracing::error!(error = %e, "reading the configuration again"),
+        }
+    }
+
+    /// Every writer stopped, the jobs already sent done.
+    pub async fn stop(&self) {
+        let accounts: Vec<Arc<Account>> = write(&self.accounts).values().cloned().collect();
+        for account in accounts {
+            if let Account::Open(writer) = &*account {
+                writer.stop().await;
+            }
+        }
+    }
+
+    pub fn account_count(&self) -> usize {
+        read(&self.accounts).len()
+    }
+
+    fn account(&self, id: &AccountId) -> Result<(Arc<Account>, Allowed), Problem> {
+        let config = read(&self.config);
+        let settings = config.accounts.iter().find(|a| &a.id == id);
+        let account = read(&self.accounts).get(id).cloned();
+        match (settings, account) {
+            (Some(settings), Some(account)) => Ok((
+                account,
+                Allowed {
+                    name: settings.name.clone(),
+                    agents_on: config.agents.on,
+                    agents_do: settings.agents_do,
+                },
+            )),
+            _ => Err(Problem::new(
+                code::NO_SUCH_ACCOUNT,
+                format!("There is no account \"{id}\" in hocus-owl."),
+            )),
+        }
+    }
+
+    /// The account's writer, or why it takes no request.
+    fn writer(&self, id: &AccountId) -> Result<(Arc<Writer>, Allowed), Problem> {
+        let (account, allowed) = self.account(id)?;
+        match &*account {
+            Account::Open(writer) => Ok((writer.clone(), allowed)),
+            Account::Broken { words, .. } => Err(Problem::new(
+                code::ACCOUNT_ERROR,
+                format!("{} cannot be used: {words}", allowed.name),
+            )),
+        }
+    }
+
+    async fn status(&self) -> StatusAnswer {
+        let listed: Vec<(AccountId, String)> = read(&self.config)
+            .accounts
+            .iter()
+            .map(|a| (a.id.clone(), a.name.clone()))
+            .collect();
+        let mut accounts = Vec::new();
+        for (id, name) in listed {
+            let Some(account) = read(&self.accounts).get(&id).cloned() else {
+                // Added by a reload still opening it.
+                continue;
+            };
+            let dir = account.dir().to_owned();
+            let size = tokio::task::spawn_blocking(move || size_on_disk(&dir))
+                .await
+                .ok()
+                .and_then(Result::ok)
+                .unwrap_or(0);
+            let (state, words, messages) = match &*account {
+                Account::Broken { words, .. } => ("error", Some(capital(words)), 0),
+                Account::Open(writer) => match writer.status().await {
+                    Err(Stopped) => ("stopping", None, 0),
+                    Ok(shape) => {
+                        let messages = shape.messages.unwrap_or_else(|e| {
+                            tracing::error!(account = %id, error = %e, "counting messages");
+                            0
+                        });
+                        match shape.state {
+                            StoreState::Writing => ("ready", None, messages),
+                            StoreState::Paused(pause) => {
+                                ("paused", Some(paused_words(pause).to_owned()), messages)
+                            }
+                        }
+                    }
+                },
+            };
+            accounts.push(AccountStatus {
+                id,
+                name,
+                state: state.to_owned(),
+                words,
+                messages,
+                size,
+            });
+        }
+        StatusAnswer { accounts }
+    }
+}
+
+fn paused_words(pause: Pause) -> &'static str {
+    match pause {
+        Pause::DiskFull => {
+            "The disk is full: no more mail is copied into this account until space is back."
+        }
+        Pause::DiskError => {
+            "The disk refused a write: no more mail is copied into this account until it \
+             takes writes again."
+        }
+    }
+}
+
+fn who(peer: &Peer) -> Who {
+    let hello = peer.hello();
+    Who {
+        actor: match &hello.agent {
+            Some(agent) => Actor::Agent(agent.clone()),
+            None => Actor::User,
+        },
+        origin: hello.client,
+    }
+}
+
+fn stopping(name: &str) -> Problem {
+    Problem::new(
+        code::STOPPING,
+        format!("{name} takes no change now: the background process is stopping."),
+    )
+}
+
+fn gesture_problem(name: &str, error: GestureError) -> Problem {
+    match error {
+        GestureError::Refused(refusal) => Problem::new(refusal.code(), refusal.to_string()),
+        GestureError::Store(e) => Problem::new(
+            code::STORE_ERROR,
+            format!("{name}: the change could not be written: {e}."),
+        ),
+    }
+}
+
+/// The link's handler, over the shared state.
+pub struct Link(pub Arc<Daemon>);
+
+impl Handler for Link {
+    async fn welcome(&self, hello: &Hello) -> Result<Vec<StoreAt>, Problem> {
+        if hello.client == Origin::Mcp && hello.agent.is_none() {
+            return Err(Problem::new(
+                code::AGENT_UNNAMED,
+                "An MCP server names the agent it speaks for (hocus-owl mcp --agent NAME).",
+            ));
+        }
+        Ok(read(&self.0.accounts)
+            .iter()
+            .map(|(id, account)| StoreAt {
+                id: id.clone(),
+                store: account.dir().join(owl_store::DATABASE),
+            })
+            .collect())
+    }
+
+    async fn request(&self, peer: &Peer, request: Request) -> Result<Value, Problem> {
+        let daemon = &self.0;
+        match request {
+            Request::Status => answer(daemon.status().await),
+            Request::Gesture { account, gesture } => {
+                let (writer, allowed) = daemon.writer(&account)?;
+                let name = allowed.name.clone();
+                match writer.gesture(who(peer), gesture, allowed).await {
+                    Err(Stopped) => Err(stopping(&name)),
+                    Ok(Ok(recorded)) => answer(GestureAnswer {
+                        journal: recorded.id.0,
+                    }),
+                    Ok(Err(e)) => Err(gesture_problem(&name, e)),
+                }
+            }
+            Request::Undo { account } => {
+                let (writer, allowed) = daemon.writer(&account)?;
+                let name = allowed.name.clone();
+                match writer.undo(who(peer), allowed).await {
+                    Err(Stopped) => Err(stopping(&name)),
+                    Ok(Ok(undone)) => answer(UndoAnswer {
+                        undone: undone.record.0,
+                        words: undone.to_string(),
+                    }),
+                    Ok(Err(e)) => Err(gesture_problem(&name, e)),
+                }
+            }
+            Request::Subscribe { account: id, after } => {
+                let (writer, _) = daemon.writer(&id)?;
+                let seq = writer.seq();
+                let now = *seq.borrow();
+                tokio::spawn(follow(peer.clone(), id, seq, after));
+                answer(SubscribeAnswer { seq: now })
+            }
+            Request::Check { account } => {
+                let (writer, allowed) = daemon.writer(&account)?;
+                match writer.check().await {
+                    Err(Stopped) => Err(stopping(&allowed.name)),
+                    Ok(Ok(checked)) => answer(CheckAnswer {
+                        messages: checked.messages,
+                        good_files: checked.good_blobs,
+                        altered_files: checked.altered_blobs,
+                        damaged: checked.damaged,
+                    }),
+                    Ok(Err(e)) => Err(Problem::new(
+                        code::STORE_ERROR,
+                        format!("{}: the check could not finish: {e}.", allowed.name),
+                    )),
+                }
+            }
+        }
+    }
+}
+
+/// Pushes `changed` to `peer` each time the account's change feed moves
+/// past what it was told, until it leaves or the writer stops. Changes
+/// close together make one event: the reader reads the feed from its last
+/// `seq` anyway.
+async fn follow(peer: Peer, account: AccountId, mut seq: watch::Receiver<i64>, after: i64) {
+    let mut told = after;
+    loop {
+        let last = *seq.borrow_and_update();
+        if last > told {
+            if peer.push(Event::Changed {
+                account: account.clone(),
+                seq: last,
+            }) {
+                told = last;
+            } else if peer.is_gone() {
+                return;
+            }
+            // Otherwise its outbox is full: the next change tells it again.
+        }
+        if seq.changed().await.is_err() {
+            return;
+        }
+    }
+}
+
+fn answer(value: impl Serialize) -> Result<Value, Problem> {
+    serde_json::to_value(value).map_err(|e| {
+        tracing::error!(error = %e, "writing an answer");
+        Problem::new(code::STORE_ERROR, "The answer could not be written.")
+    })
+}
+
+fn capital(words: &str) -> String {
+    let mut chars = words.chars();
+    match chars.next() {
+        Some(first) => first.to_uppercase().chain(chars).collect(),
+        None => String::new(),
+    }
+}
+
+fn read<T>(lock: &RwLock<T>) -> std::sync::RwLockReadGuard<'_, T> {
+    // Nothing panics while holding these locks; a poisoned one still holds
+    // good data.
+    lock.read().unwrap_or_else(|e| e.into_inner())
+}
+
+fn write<T>(lock: &RwLock<T>) -> std::sync::RwLockWriteGuard<'_, T> {
+    lock.write().unwrap_or_else(|e| e.into_inner())
+}
