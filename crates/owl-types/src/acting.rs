@@ -2,6 +2,8 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
+use crate::LocalId;
+
 /// What the user's agents may read in an account (decision 0005).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -45,6 +47,41 @@ pub enum GestureKind {
 }
 
 impl GestureKind {
+    pub const ALL: [GestureKind; 11] = [
+        GestureKind::MarkRead,
+        GestureKind::MarkUnread,
+        GestureKind::Archive,
+        GestureKind::MoveToInbox,
+        GestureKind::AddLabel,
+        GestureKind::RemoveLabel,
+        GestureKind::Later,
+        GestureKind::MarkImportant,
+        GestureKind::UnmarkImportant,
+        GestureKind::CreateDraft,
+        GestureKind::UpdateDraft,
+    ];
+
+    /// Its name on the link and in the journal.
+    pub fn name(self) -> &'static str {
+        match self {
+            GestureKind::MarkRead => "mark_read",
+            GestureKind::MarkUnread => "mark_unread",
+            GestureKind::Archive => "archive",
+            GestureKind::MoveToInbox => "move_to_inbox",
+            GestureKind::AddLabel => "add_label",
+            GestureKind::RemoveLabel => "remove_label",
+            GestureKind::Later => "later",
+            GestureKind::MarkImportant => "mark_important",
+            GestureKind::UnmarkImportant => "unmark_important",
+            GestureKind::CreateDraft => "create_draft",
+            GestureKind::UpdateDraft => "update_draft",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<GestureKind> {
+        GestureKind::ALL.into_iter().find(|k| k.name() == name)
+    }
+
     /// The right an agent needs for it.
     pub fn needs(self) -> AgentsDo {
         match self {
@@ -62,8 +99,19 @@ impl GestureKind {
     }
 }
 
+/// A change asked for, on messages of one account named by their local
+/// ids: a batch is one gesture, and one undo (foundations.md, section 6).
+/// Kinds that need more (a label, a date) add their fields later, which
+/// keeps the link's protocol number.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Gesture {
+    pub kind: GestureKind,
+    pub messages: Vec<LocalId>,
+}
+
 /// An agent's name, as its MCP server was started with (`--agent NAME`).
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
 pub struct AgentName(String);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -80,6 +128,26 @@ impl fmt::Display for InvalidAgentName {
 }
 
 impl std::error::Error for InvalidAgentName {}
+
+impl TryFrom<String> for AgentName {
+    type Error = InvalidAgentName;
+
+    fn try_from(name: String) -> Result<Self, Self::Error> {
+        AgentName::new(&name)
+    }
+}
+
+impl From<AgentName> for String {
+    fn from(name: AgentName) -> String {
+        name.0
+    }
+}
+
+impl fmt::Display for AgentName {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
 
 impl AgentName {
     pub fn new(name: &str) -> Result<AgentName, InvalidAgentName> {
