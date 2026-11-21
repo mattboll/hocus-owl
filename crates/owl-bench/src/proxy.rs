@@ -75,7 +75,8 @@ pub enum Event {
         conn: u64,
         bytes: u64,
     },
-    /// The client closed its side, or its socket died.
+    /// The client closed its side, or its socket died, while the server's
+    /// was open.
     ClientClosed {
         conn: u64,
     },
@@ -595,7 +596,14 @@ fn pump(shared: &Shared, conn: u64, direction: Direction, mut from: TcpStream, m
         }
     }
     let mut state = shared.lock();
-    if ended_by_client && state.conns.get(&conn).is_some_and(|c| !c.cut) {
+    // Only when the client went first: after the server's end, its close
+    // is the answer to it.
+    if ended_by_client
+        && state
+            .conns
+            .get(&conn)
+            .is_some_and(|c| !c.cut && c.ways == 2)
+    {
         state.record.push(Event::ClientClosed { conn });
     }
     if let Some(c) = state.conns.get_mut(&conn) {
