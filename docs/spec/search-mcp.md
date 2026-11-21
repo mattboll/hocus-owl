@@ -458,7 +458,9 @@ helper planted, and every flag is unchanged.
 | Pruning the change feed (old cursors), the MCP server started with the session | Sprint 8 |
 | `OR`, parentheses, digits-only and `+33` identifiers (CONT-54), MCP resource subscriptions | when asked |
 
-## Choices to confirm
+## Choices, confirmed
+
+Approved with the spec by the maintainer on 2026-11-21.
 
 1. The MCP server opens no store and asks the background process for every read, which applies rights and set apart in one place (decision 0005 had it read SQLite itself).
 2. Set apart covers a whole conversation as soon as one of its messages is.
