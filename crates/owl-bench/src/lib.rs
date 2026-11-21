@@ -10,6 +10,7 @@
 
 mod dbus;
 mod dovecot;
+mod gate;
 mod process;
 mod sandbox;
 
@@ -17,5 +18,6 @@ pub use dbus::{ForeignBus, PrivateBus, PrivateKeyring, connect};
 pub use dovecot::{
     Dovecot, DovecotSetup, PASSWORD, Phone, SPECIAL_USE, USER, alive, fixture, fixture_messages,
 };
+pub use gate::{NoTestAccount, gmail_test_account, test_account_from};
 pub use process::{Helper, MissingProgram, find_program, program};
 pub use sandbox::Sandbox;
