@@ -630,6 +630,16 @@ version = "0.1.0"
 [[package]]
 name = "owl-link"
 version = "0.1.0"
+dependencies = [
+ "owl-bench",
+ "owl-config",
+ "owl-types",
+ "rustix",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
+]
 
 [[package]]
 name = "owl-secrets"

@@ -1,0 +1,358 @@
+//! The protocol's messages (foundations.md, section 5): one JSON object a
+//! line. A client says hello; the background process welcomes it or
+//! refuses it; then requests, each answered by its `id`, and events pushed
+//! between the answers.
+//!
+//! Adding a request, a field or an event keeps [`PROTOCOL`]: unknown
+//! fields are ignored, an unknown request is answered `unknown_request`,
+//! an unknown event is skipped. Anything else bumps it.
+
+use std::path::PathBuf;
+
+use owl_types::{AccountId, AgentName, Gesture, Origin};
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+
+/// The protocol's number. Both sides refuse another.
+pub const PROTOCOL: u32 = 1;
+/// The longest line either side reads or writes, without its newline.
+pub const MAX_LINE: usize = 1 << 20;
+/// The programs ship together; this one's version, for the welcome.
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// The stable codes of the link's own problems. The background process
+/// adds its own (the journal's refusals: `not_allowed`, `nothing_to_undo`…).
+pub mod code {
+    /// The other side speaks another protocol number.
+    pub const PROTOCOL: &str = "protocol";
+    /// The peer is another user's process.
+    pub const NOT_YOURS: &str = "not_yours";
+    pub const LINE_TOO_LONG: &str = "line_too_long";
+    /// A first line that is not a hello.
+    pub const HELLO_FIRST: &str = "hello_first";
+    /// A line that is not a JSON object with a request's `id`.
+    pub const BAD_LINE: &str = "bad_line";
+    pub const UNKNOWN_REQUEST: &str = "unknown_request";
+    /// A known request whose fields do not read.
+    pub const BAD_REQUEST: &str = "bad_request";
+}
+
+/// A refusal or an error: a stable `code` for programs, plain `words` for
+/// people (spike 11: an agent reads them and tells its user what to do).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Problem {
+    pub code: String,
+    pub words: String,
+}
+
+impl Problem {
+    pub fn new(code: &str, words: impl Into<String>) -> Problem {
+        Problem {
+            code: code.to_owned(),
+            words: words.into(),
+        }
+    }
+
+    pub fn protocol() -> Problem {
+        Problem::new(
+            code::PROTOCOL,
+            "The background process is another version of hocus-owl; restart it.",
+        )
+    }
+}
+
+impl std::fmt::Display for Problem {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.words)
+    }
+}
+
+/// A client's first line.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Hello {
+    pub protocol: u32,
+    pub client: Origin,
+    /// The agent an MCP server speaks for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent: Option<AgentName>,
+}
+
+/// The background process's answer to a hello.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Welcome {
+    pub protocol: u32,
+    pub version: String,
+    /// Where each account's store is: how readers find them.
+    pub accounts: Vec<StoreAt>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StoreAt {
+    pub id: AccountId,
+    pub store: PathBuf,
+}
+
+/// What a client asks.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "req", rename_all = "snake_case")]
+pub enum Request {
+    /// Each account's state: [`StatusAnswer`].
+    Status,
+    /// A change, recorded in the journal: [`GestureAnswer`].
+    Gesture {
+        account: AccountId,
+        gesture: Gesture,
+    },
+    /// Annuler, the account's last gesture: [`UndoAnswer`].
+    Undo { account: AccountId },
+    /// `changed` events for the account, from the first after `after`:
+    /// [`SubscribeAnswer`].
+    Subscribe {
+        account: AccountId,
+        #[serde(default)]
+        after: i64,
+    },
+}
+
+impl Request {
+    const NAMES: [&str; 4] = ["status", "gesture", "undo", "subscribe"];
+}
+
+/// What the background process pushes, between answers.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "event", rename_all = "snake_case")]
+pub enum Event {
+    /// A commit readers would see: the change feed is at `seq`.
+    Changed { account: AccountId, seq: i64 },
+}
+
+impl Event {
+    const NAMES: [&str; 1] = ["changed"];
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StatusAnswer {
+    pub accounts: Vec<AccountStatus>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AccountStatus {
+    pub id: AccountId,
+    pub name: String,
+    /// The account's state, as the background process names it.
+    pub state: String,
+    /// Plain words on that state, when there is more to say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub words: Option<String>,
+    pub messages: u64,
+    /// Bytes on disk.
+    pub size: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GestureAnswer {
+    /// The gesture's record.
+    pub journal: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UndoAnswer {
+    /// The record undone.
+    pub undone: i64,
+    /// "Undone: archive by secretaire".
+    pub words: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SubscribeAnswer {
+    /// The change feed's last `seq` now.
+    pub seq: i64,
+}
+
+/// An answer to the request of the same `id`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Answer {
+    pub id: u64,
+    pub outcome: Result<Value, Problem>,
+}
+
+/// A line a client sends.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ClientLine {
+    Hello(Hello),
+    Request { id: u64, request: Request },
+}
+
+/// A line the background process sends.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ServerLine {
+    Welcome(Welcome),
+    /// The connection is refused, or closed, and why.
+    Refused(Problem),
+    Answer(Answer),
+    Event(Event),
+}
+
+/// Why a line a client sent was not taken.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Unread {
+    /// Answered with this error; the connection goes on.
+    Answer { id: u64, problem: Problem },
+    /// Refused; the connection is closed.
+    Fatal(Problem),
+}
+
+impl ClientLine {
+    pub fn to_line(&self) -> String {
+        let value = match self {
+            ClientLine::Hello(hello) => single("hello", to_value(hello)),
+            ClientLine::Request { id, request } => {
+                let mut object = object_of(to_value(request));
+                object.insert("id".to_owned(), Value::from(*id));
+                Value::Object(object)
+            }
+        };
+        value.to_string()
+    }
+
+    /// A client's first line: a hello of this protocol.
+    pub fn parse_hello(line: &str) -> Result<Hello, Problem> {
+        let hello_first = || {
+            Problem::new(
+                code::HELLO_FIRST,
+                "The first line is a hello, which names the protocol and the program.",
+            )
+        };
+        let object = parse_object(line).ok_or_else(hello_first)?;
+        let hello = object.get("hello").ok_or_else(hello_first)?;
+        if hello.get("protocol").and_then(Value::as_u64) != Some(u64::from(PROTOCOL)) {
+            return Err(Problem::protocol());
+        }
+        serde_json::from_value(hello.clone())
+            .map_err(|e| Problem::new(code::HELLO_FIRST, format!("The hello does not read: {e}.")))
+    }
+
+    /// A line after the hello: a request, or why it is not one.
+    pub fn parse_request(line: &str) -> Result<(u64, Request), Unread> {
+        let bad_line = || {
+            Unread::Fatal(Problem::new(
+                code::BAD_LINE,
+                "A line that is not a JSON object with a request's id: the connection is closed.",
+            ))
+        };
+        let object = parse_object(line).ok_or_else(bad_line)?;
+        let id = object
+            .get("id")
+            .and_then(Value::as_u64)
+            .ok_or_else(bad_line)?;
+        let name = object
+            .get("req")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_owned();
+        if !Request::NAMES.contains(&name.as_str()) {
+            return Err(Unread::Answer {
+                id,
+                problem: Problem::new(
+                    code::UNKNOWN_REQUEST,
+                    format!(
+                        "The background process does not know the request \"{name}\": it may be \
+                         an older version of hocus-owl."
+                    ),
+                ),
+            });
+        }
+        serde_json::from_value(Value::Object(object))
+            .map(|request| (id, request))
+            .map_err(|e| Unread::Answer {
+                id,
+                problem: Problem::new(
+                    code::BAD_REQUEST,
+                    format!("The request \"{name}\" does not read: {e}."),
+                ),
+            })
+    }
+}
+
+impl ServerLine {
+    pub fn to_line(&self) -> String {
+        let value = match self {
+            ServerLine::Welcome(welcome) => single("welcome", to_value(welcome)),
+            ServerLine::Refused(problem) => single("refused", to_value(problem)),
+            ServerLine::Answer(Answer { id, outcome }) => {
+                let mut object = Map::new();
+                object.insert("id".to_owned(), Value::from(*id));
+                match outcome {
+                    Ok(value) => object.insert("ok".to_owned(), value.clone()),
+                    Err(problem) => object.insert("error".to_owned(), to_value(problem)),
+                };
+                Value::Object(object)
+            }
+            ServerLine::Event(event) => to_value(event),
+        };
+        value.to_string()
+    }
+
+    /// `Ok(None)` for an event this program does not know: skipped.
+    pub fn parse(line: &str) -> Result<Option<ServerLine>, String> {
+        let object = parse_object(line).ok_or("not a JSON object")?;
+        let read = |key: &str| object.get(key).cloned().ok_or(key.to_owned());
+        if let Some(welcome) = object.get("welcome") {
+            return from(welcome.clone()).map(|w| Some(ServerLine::Welcome(w)));
+        }
+        if let Some(problem) = object.get("refused") {
+            return from(problem.clone()).map(|p| Some(ServerLine::Refused(p)));
+        }
+        if let Some(name) = object.get("event") {
+            if !name.as_str().is_some_and(|n| Event::NAMES.contains(&n)) {
+                return Ok(None);
+            }
+            return from(Value::Object(object.clone())).map(|e| Some(ServerLine::Event(e)));
+        }
+        let id = read("id")?
+            .as_u64()
+            .ok_or("an answer's id is not a number")?;
+        let outcome = match (object.get("ok"), object.get("error")) {
+            (Some(value), _) => Ok(value.clone()),
+            (None, Some(problem)) => Err(from(problem.clone())?),
+            (None, None) => return Err("an answer with neither ok nor error".to_owned()),
+        };
+        Ok(Some(ServerLine::Answer(Answer { id, outcome })))
+    }
+}
+
+/// An answer's `ok` read as the type its request gives.
+pub fn answer_as<T: DeserializeOwned>(value: Value) -> Result<T, String> {
+    from(value)
+}
+
+fn from<T: DeserializeOwned>(value: Value) -> Result<T, String> {
+    serde_json::from_value(value).map_err(|e| e.to_string())
+}
+
+fn to_value(value: &impl Serialize) -> Value {
+    // Our types are structs and enums of strings and numbers: always
+    // representable.
+    serde_json::to_value(value).unwrap_or(Value::Null)
+}
+
+fn single(key: &str, value: Value) -> Value {
+    let mut object = Map::new();
+    object.insert(key.to_owned(), value);
+    Value::Object(object)
+}
+
+fn object_of(value: Value) -> Map<String, Value> {
+    match value {
+        Value::Object(object) => object,
+        _ => Map::new(),
+    }
+}
+
+fn parse_object(line: &str) -> Option<Map<String, Value>> {
+    match serde_json::from_str(line) {
+        Ok(Value::Object(object)) => Some(object),
+        _ => None,
+    }
+}
