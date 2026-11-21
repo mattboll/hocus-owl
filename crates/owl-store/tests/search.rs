@@ -162,6 +162,9 @@ fn attachment_text_added_later_finds_its_message() {
 
     let (attachment, part) = store.attachments_of(id).unwrap().remove(0);
     assert_eq!(part, "2");
+    // The worker's queue holds it until its status is set.
+    let pending = store.next_pending_attachment().unwrap().unwrap();
+    assert_eq!((pending.id, pending.message), (attachment, id));
     store
         .set_attachment_text(
             attachment,
@@ -174,6 +177,7 @@ fn attachment_text_added_later_finds_its_message() {
     assert_eq!(store.search("energetique", 10).unwrap().count, 1);
     // A word of the mail and a word of its attachment: one hit.
     assert_eq!(store.search("diagnostic thermique", 10).unwrap().count, 1);
+    assert_eq!(store.next_pending_attachment().unwrap(), None);
 
     // Extracted again: the old text leaves the index.
     store

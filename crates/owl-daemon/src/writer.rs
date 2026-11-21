@@ -13,11 +13,11 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use owl_store::{
-    Checked, CopyPhase, GestureError, Options, Pace, Recorded, Rights, Store, StoreError,
-    StoreState, Undone, Who,
+    AttachmentId, Checked, CopyPhase, GestureError, Options, Pace, PendingAttachment, ReadError,
+    Recorded, Rights, Store, StoreError, StoreState, TextStatus, Undone, Who,
 };
 use owl_types::{AccountId, AgentsDo, Gesture};
-use tokio::sync::{oneshot, watch};
+use tokio::sync::{Notify, oneshot, watch};
 
 /// How often a paused store looks for space again.
 const RESUME_EVERY: Duration = Duration::from_secs(60);
@@ -71,8 +71,24 @@ enum Job {
     /// The user's go: a copy not started moves to its first phase. Whether
     /// it was not started.
     StartCopy(oneshot::Sender<Result<bool, StoreError>>),
+    /// The next attachment whose text is to read, with its message's bytes.
+    NextAttachment(oneshot::Sender<Result<Option<ToRead>, StoreError>>),
+    /// An attachment's text, or why there is none.
+    AttachmentText {
+        id: AttachmentId,
+        status: TextStatus,
+        text: Option<String>,
+        reply: oneshot::Sender<Result<(), StoreError>>,
+    },
     /// Ends the thread once the jobs before it are done.
     Stop,
+}
+
+/// An attachment to read, and the whole message that holds it.
+#[derive(Debug)]
+pub struct ToRead {
+    pub attachment: PendingAttachment,
+    pub raw: Vec<u8>,
 }
 
 /// The writer did not take the job: it is stopping, or stopped.
@@ -108,8 +124,14 @@ impl Opening {
 }
 
 impl Writer {
-    /// Starts the thread, which opens the store in `dir` first.
-    pub fn start(account: &AccountId, dir: &Path, pace: Arc<Mutex<Pace>>) -> Opening {
+    /// Starts the thread, which opens the store in `dir` first. `wake` is
+    /// told each time the store changes.
+    pub fn start(
+        account: &AccountId,
+        dir: &Path,
+        pace: Arc<Mutex<Pace>>,
+        wake: Arc<Notify>,
+    ) -> Opening {
         let (jobs, rx) = mpsc::channel();
         let (seq_tx, seq) = watch::channel(0);
         let (opened_tx, opened) = oneshot::channel();
@@ -127,9 +149,13 @@ impl Writer {
                         return;
                     }
                 };
-                publish(&store, &seq_tx);
+                let changed = Changed {
+                    seq: &seq_tx,
+                    wake: &wake,
+                };
+                changed.publish(&store);
                 let _ = opened_tx.send(Ok(()));
-                serve(store, &rx, &seq_tx, &pace);
+                serve(store, &rx, &changed, &pace);
             });
         let thread = match thread {
             Ok(thread) => Some(thread),
@@ -203,6 +229,25 @@ impl Writer {
         self.ask(Job::StartCopy).await
     }
 
+    pub async fn next_attachment(&self) -> Result<Result<Option<ToRead>, StoreError>, Stopped> {
+        self.ask(Job::NextAttachment).await
+    }
+
+    pub async fn attachment_text(
+        &self,
+        id: AttachmentId,
+        status: TextStatus,
+        text: Option<String>,
+    ) -> Result<Result<(), StoreError>, Stopped> {
+        self.ask(|reply| Job::AttachmentText {
+            id,
+            status,
+            text,
+            reply,
+        })
+        .await
+    }
+
     async fn ask<T>(&self, job: impl FnOnce(oneshot::Sender<T>) -> Job) -> Result<T, Stopped> {
         let (reply, answer) = oneshot::channel();
         self.jobs.send(job(reply)).map_err(|_| Stopped)?;
@@ -224,12 +269,7 @@ impl Writer {
     }
 }
 
-fn serve(
-    mut store: Store,
-    jobs: &mpsc::Receiver<Job>,
-    seq: &watch::Sender<i64>,
-    pace: &Mutex<Pace>,
-) {
+fn serve(mut store: Store, jobs: &mpsc::Receiver<Job>, seq: &Changed<'_>, pace: &Mutex<Pace>) {
     loop {
         let job = match jobs.recv_timeout(RESUME_EVERY) {
             Ok(job) => job,
@@ -259,7 +299,7 @@ fn serve(
                 let recorded =
                     store.record(&who, &gesture, &allowed.rights(), &mut pace, Instant::now());
                 drop(pace);
-                publish(&store, seq);
+                seq.publish(&store);
                 match &recorded {
                     Ok(r) => tracing::info!(
                         record = r.id.0,
@@ -286,7 +326,7 @@ fn serve(
                 reply,
             } => {
                 let undone = store.undo(&who, &allowed.rights());
-                publish(&store, seq);
+                seq.publish(&store);
                 match &undone {
                     Ok(u) => tracing::info!(record = u.record.0, who = %who.actor, "undone"),
                     Err(GestureError::Store(e)) => tracing::error!(error = %e, "undoing"),
@@ -296,7 +336,7 @@ fn serve(
             }
             Job::Check(reply) => {
                 let checked = store.check();
-                publish(&store, seq);
+                seq.publish(&store);
                 match &checked {
                     Ok(c) => tracing::info!(
                         messages = c.messages,
@@ -331,22 +371,82 @@ fn serve(
                 }
                 let _ = reply.send(started);
             }
+            Job::NextAttachment(reply) => {
+                let next = next_attachment(&mut store);
+                seq.publish(&store);
+                if let Err(e) = &next {
+                    tracing::error!(error = %e, "finding an attachment to read");
+                }
+                let _ = reply.send(next);
+            }
+            Job::AttachmentText {
+                id,
+                status,
+                text,
+                reply,
+            } => {
+                let set = store.set_attachment_text(id, status, text.as_deref());
+                seq.publish(&store);
+                if let Err(e) = &set {
+                    tracing::error!(error = %e, "keeping an attachment's text");
+                }
+                let _ = reply.send(set);
+            }
             Job::Stop => return,
         }
     }
 }
 
-/// Tells subscribers the change feed's last `seq`, when it moved.
-fn publish(store: &Store, seq: &watch::Sender<i64>) {
-    match store.last_seq() {
-        Ok(last) => {
-            seq.send_if_modified(|s| {
-                let moved = *s != last;
-                *s = last;
-                moved
-            });
+/// The next attachment the worker can read. One too large is marked so at
+/// once, and one whose message's file is damaged gets no text: neither is
+/// sent to the worker.
+fn next_attachment(store: &mut Store) -> Result<Option<ToRead>, StoreError> {
+    loop {
+        let Some(attachment) = store.next_pending_attachment()? else {
+            return Ok(None);
+        };
+        if attachment.size > owl_extract::MAX_IN as u64 {
+            store.set_attachment_text(attachment.id, TextStatus::TooLarge, None)?;
+            continue;
         }
-        Err(e) => tracing::error!(error = %e, "reading the change feed"),
+        match store.read_raw(attachment.message) {
+            Ok(raw) => return Ok(Some(ToRead { attachment, raw })),
+            Err(ReadError::Store(e)) => return Err(e),
+            Err(e) => {
+                tracing::warn!(
+                    message = attachment.message.0,
+                    error = %e,
+                    "an attachment's message cannot be read: no text"
+                );
+                store.set_attachment_text(attachment.id, TextStatus::NoText, None)?;
+            }
+        }
+    }
+}
+
+/// Who hears of the store's changes: subscribers, by the change feed's
+/// last `seq`, and the attachments' queue.
+struct Changed<'a> {
+    seq: &'a watch::Sender<i64>,
+    wake: &'a Notify,
+}
+
+impl Changed<'_> {
+    /// Tells them, when the feed moved.
+    fn publish(&self, store: &Store) {
+        match store.last_seq() {
+            Ok(last) => {
+                let moved = self.seq.send_if_modified(|s| {
+                    let moved = *s != last;
+                    *s = last;
+                    moved
+                });
+                if moved {
+                    self.wake.notify_one();
+                }
+            }
+            Err(e) => tracing::error!(error = %e, "reading the change feed"),
+        }
     }
 }
 

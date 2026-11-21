@@ -7,4 +7,4 @@ LANG = { value = "C.UTF-8", force = true }
 # The programs the tests start: a test binary does not build them, and a
 # test fails when one is missing or older than its sources.
 [alias]
-programs = "build -p owl-daemon -p owl-cli"
+programs = "build -p owl-daemon -p owl-cli -p owl-extract"

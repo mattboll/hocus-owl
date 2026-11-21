@@ -2,7 +2,8 @@
 //! session ([`Opener`]), with one new token after a refusal and never a
 //! loop, and what stops an account, in plain words ([`Stopped`]); the
 //! survey before the first copy ([`survey`]); the first copy itself
-//! ([`Copy`]), under the budget of its store's ledger.
+//! ([`Copy`]), under the budget of its store's ledger; and conversations
+//! ([`threads`]).
 
 pub mod clock;
 mod copy;
@@ -10,6 +11,7 @@ mod message;
 mod open;
 mod storage;
 pub mod survey;
+pub mod threads;
 
 pub use clock::{Clock, SystemClock};
 pub use copy::{Copy, CopyError, Outcome, Settings, set_paused};

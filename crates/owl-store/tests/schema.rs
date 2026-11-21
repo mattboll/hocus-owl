@@ -397,7 +397,7 @@ fn a_v1_store_with_rows_migrates_to_v2_and_keeps_them() {
     let version: i64 = sql
         .query_row("PRAGMA user_version", [], |r| r.get(0))
         .unwrap();
-    assert_eq!(version, 2);
+    assert_eq!(version, LATEST);
     let after = dump_as(&sql, &before);
     assert_eq!(after, before, "a v1 row changed");
     let new: Vec<(i64, String, Option<i64>, String)> = sql
@@ -427,6 +427,63 @@ fn a_v1_store_with_rows_migrates_to_v2_and_keeps_them() {
     assert_eq!(broken, 0);
     drop(sql);
     // A reader opens it now.
+    Reader::open(&bench.dir, &bench.account).unwrap();
+}
+
+/// Migration 0003 on a v2 store with rows in every table: every row kept,
+/// no base subject yet, the message from elsewhere still waiting for its
+/// conversation.
+#[test]
+fn a_v2_store_with_rows_migrates_to_v3_and_keeps_them() {
+    let bench = Bench::new();
+    let mut sql = v1_store(&bench);
+    assert_eq!(migrate(&mut sql, &MIGRATIONS[..2]).unwrap(), 2);
+    sql.execute_batch(
+        "INSERT INTO refs (message, position, referenced) VALUES (7, 0, 'parent@example.com');
+         INSERT INTO transfers (at, kind, reserved, received) VALUES (1700000000, 'headers', 10, 9);",
+    )
+    .unwrap();
+    let before = dump(&sql);
+    for (table, rows) in &before {
+        if !["sync_state", "threads", "transfers", "refs"].contains(&table.as_str()) {
+            assert!(!rows.is_empty(), "no row in {table}");
+        }
+    }
+    for (table, _) in &before {
+        if !table.starts_with("fts_") {
+            sql.execute_batch(&format!(
+                "CREATE TEMP TABLE {table}_v1_columns AS SELECT * FROM {table} WHERE 0"
+            ))
+            .unwrap();
+        }
+    }
+
+    let mut store = Store::open(&bench.dir, &bench.account, Options::default()).unwrap();
+    assert_eq!(store.check().unwrap().damaged.len(), 0);
+    assert_eq!(store.search("energetique", 5).unwrap().count, 1);
+    drop(store);
+
+    let version: i64 = sql
+        .query_row("PRAGMA user_version", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(version, 3);
+    assert_eq!(dump_as(&sql, &before), before, "a v2 row changed");
+    let new: Vec<(i64, Option<i64>, Option<String>)> = sql
+        .prepare("SELECT id, thread, base_subject FROM messages ORDER BY id")
+        .unwrap()
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    assert_eq!(
+        new,
+        [(1, Some(1), None), (2, Some(1), None), (7, None, None)]
+    );
+    let check: String = sql
+        .query_row("PRAGMA integrity_check", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(check, "ok");
+    drop(sql);
     Reader::open(&bench.dir, &bench.account).unwrap();
 }
 

@@ -16,7 +16,7 @@ use owl_store::{GestureError, Pace, Pause, StoreState, Who};
 use owl_types::{AccountId, Actor, Origin};
 use serde::Serialize;
 use serde_json::Value;
-use tokio::sync::watch;
+use tokio::sync::{Notify, watch};
 
 use crate::adding::{Network, NewAccount};
 use crate::writer::{Allowed, Opening, Stopped, Writer, size_on_disk};
@@ -57,6 +57,8 @@ pub struct Daemon {
     accounts: RwLock<BTreeMap<AccountId, Arc<Account>>>,
     /// Each agent's pace, across every account.
     pace: Arc<Mutex<Pace>>,
+    /// Told when any store changes: the attachments' queue waits on it.
+    pub(crate) wake: Arc<Notify>,
     pub(crate) network: Network,
     /// One account added at a time: its id is chosen against the others.
     pub(crate) adding: tokio::sync::Mutex<()>,
@@ -73,6 +75,7 @@ impl Daemon {
             config: RwLock::new(Config::default()),
             accounts: RwLock::default(),
             pace: Arc::default(),
+            wake: Arc::default(),
             network,
             adding: tokio::sync::Mutex::new(()),
         });
@@ -112,7 +115,7 @@ impl Daemon {
             .into_iter()
             .map(|id| {
                 let dir = self.paths.store_dir(&id);
-                let opening = Writer::start(&id, &dir, self.pace.clone());
+                let opening = Writer::start(&id, &dir, self.pace.clone(), self.wake.clone());
                 (id, dir, opening)
             })
             .collect();
@@ -159,6 +162,17 @@ impl Daemon {
                 writer.stop().await;
             }
         }
+    }
+
+    /// The writers of the accounts whose store is open.
+    pub fn writers(&self) -> Vec<Arc<Writer>> {
+        read(&self.accounts)
+            .values()
+            .filter_map(|account| match &**account {
+                Account::Open(writer) => Some(writer.clone()),
+                Account::Broken { .. } => None,
+            })
+            .collect()
     }
 
     pub fn account_count(&self) -> usize {

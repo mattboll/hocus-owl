@@ -459,6 +459,9 @@ pub enum ChangeKind {
     Attachment,
     /// A message's file found missing or altered.
     Damaged,
+    /// A message put in a conversation, or its conversation merged into
+    /// another.
+    Thread,
     /// A record shown on its messages.
     Gesture,
     /// A waiting record cancelled: its messages are back as they were.
@@ -468,10 +471,11 @@ pub enum ChangeKind {
 }
 
 impl ChangeKind {
-    const ALL: [ChangeKind; 6] = [
+    const ALL: [ChangeKind; 7] = [
         ChangeKind::Message,
         ChangeKind::Attachment,
         ChangeKind::Damaged,
+        ChangeKind::Thread,
         ChangeKind::Gesture,
         ChangeKind::Cancelled,
         ChangeKind::Settled,
@@ -482,6 +486,7 @@ impl ChangeKind {
             ChangeKind::Message => "message",
             ChangeKind::Attachment => "attachment",
             ChangeKind::Damaged => "damaged",
+            ChangeKind::Thread => "thread",
             ChangeKind::Gesture => "gesture",
             ChangeKind::Cancelled => "cancelled",
             ChangeKind::Settled => "settled",

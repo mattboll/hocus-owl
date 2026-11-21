@@ -437,6 +437,13 @@ impl<'a, S: Storage, C: Clock> Copy<'a, S, C> {
                     uid,
                 });
                 let done = s.put_headers(&batch, floor.as_ref()).map(|_| ());
+                // Off Gmail, the new messages' conversations; one left
+                // undone waits for the next batch.
+                if done.is_ok()
+                    && let Err(e) = crate::threads::thread_new(s)
+                {
+                    tracing::warn!(error = %e, "putting new messages in conversations");
+                }
                 paused_or(s, done)
             })
             .await?;

@@ -15,6 +15,7 @@ mod reader;
 pub mod schema;
 mod search;
 mod store;
+mod threads;
 
 pub use blob::hash_of;
 pub use copy::{Adoptable, CopyCounts, CopyPhase, HeadersFloor, Listed, Placed, Queued, SyncState};
@@ -31,9 +32,10 @@ pub use reader::Reader;
 pub use search::{Found, Hit};
 pub use store::{
     Address, AddressRole, AttachmentId, Checked, Content, DEFAULT_RESERVE, DateSource, Fetch,
-    NewAttachment, NewMessage, Options, Parsed, Pause, Put, Recovered, Store, StoreState,
-    TextStatus,
+    NewAttachment, NewMessage, Options, Parsed, Pause, PendingAttachment, Put, Recovered, Store,
+    StoreState, TextStatus,
 };
+pub use threads::{Decision, Lookup, Member, SameSubject, ThreadId, Unthreaded};
 
 /// The store's database under its folder: readers open it (the link's
 /// welcome gives its path).
