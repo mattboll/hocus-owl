@@ -73,6 +73,22 @@ pub struct CopyCounts {
     pub full_bytes: u64,
 }
 
+/// How far the copy is, for its panel: [`Store::copy_progress`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct CopyProgress {
+    /// Every message listed, by its headers at least.
+    pub listed: u64,
+    /// Whole, and waiting to be fetched whole, of the last 30 days.
+    pub recent_full: u64,
+    pub recent_waiting: u64,
+    /// The same, older.
+    pub rest_full: u64,
+    pub rest_waiting: u64,
+    /// The server's sizes of the whole messages, and of those waiting.
+    pub full_bytes: u64,
+    pub waiting_bytes: u64,
+}
+
 /// Where the first copy is (copy.md, section 6).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum CopyPhase {
@@ -736,6 +752,52 @@ impl Store {
                 },
             )
             .map_err(StoreError::sqlite("counting the copy"))
+    }
+
+    /// How far the copy is, as its panel says it (copy.md section 10):
+    /// messages listed, and the whole and the waiting split at `since`
+    /// (the last 30 days). Waiting is what the copy's queue would fetch:
+    /// Junk's header-only messages never are.
+    pub fn copy_progress(&self, since: i64) -> Result<CopyProgress, StoreError> {
+        let doing = "measuring the copy";
+        let listed: i64 = self
+            .db
+            .query_row("SELECT count(*) FROM messages", [], |r| r.get(0))
+            .map_err(StoreError::sqlite(doing))?;
+        let (full, full_recent, full_bytes): (i64, i64, i64) = self
+            .db
+            .query_row(
+                "SELECT count(*), coalesce(sum(internal_date >= ?1), 0), coalesce(sum(size), 0)
+                 FROM messages WHERE content = 'full'",
+                params![since],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .map_err(StoreError::sqlite(doing))?;
+        let (waiting, waiting_recent, waiting_bytes): (i64, i64, i64) = self
+            .db
+            .query_row(
+                "SELECT count(*), coalesce(sum(m.internal_date >= ?1), 0),
+                        coalesce(sum(m.size), 0)
+                 FROM messages m
+                 WHERE m.content = 'headers' AND m.state = 'present'
+                   AND EXISTS (SELECT 1 FROM locations l JOIN mailboxes b ON b.id = l.mailbox
+                               WHERE l.message = m.id AND b.synced = 1
+                                 AND b.uidvalidity IS NOT NULL
+                                 AND coalesce(b.special_use, '') <> '\\Junk')",
+                params![since],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .map_err(StoreError::sqlite(doing))?;
+        let n = |v: i64| v.max(0) as u64;
+        Ok(CopyProgress {
+            listed: n(listed),
+            recent_full: n(full_recent),
+            recent_waiting: n(waiting_recent),
+            rest_full: n(full - full_recent),
+            rest_waiting: n(waiting - waiting_recent),
+            full_bytes: n(full_bytes),
+            waiting_bytes: n(waiting_bytes),
+        })
     }
 
     /// Bytes free on the store's disk.

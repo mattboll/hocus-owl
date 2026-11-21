@@ -18,7 +18,9 @@ mod store;
 mod threads;
 
 pub use blob::hash_of;
-pub use copy::{Adoptable, CopyCounts, CopyPhase, HeadersFloor, Listed, Placed, Queued, SyncState};
+pub use copy::{
+    Adoptable, CopyCounts, CopyPhase, CopyProgress, HeadersFloor, Listed, Placed, Queued, SyncState,
+};
 pub use error::{OpenError, PutError, ReadError, StoreError};
 pub use faults::Step;
 pub use fold::{FOLD_VERSION, fold};
