@@ -40,7 +40,7 @@ the list, the reader, the composer, the settings?
   pixels (in-process or from a sandboxed reader process); no GTK window
   inside ours.
 
-Confidence: high for Rust, medium for iced. iced is right for the list,
+Confidence: high for Rust, medium for iced (high after spikes 1–3, below). iced is right for the list,
 the rooms and the look; the two risks are the **composer** (rich editing,
 ghost-text completion) and **embedding the reader**. Both are spikes
 below, before the spec is approved.
@@ -97,6 +97,33 @@ below, before the spec is approved.
 - **The mockup's look**, not GNOME's native look: GTK4/libadwaita is
   out as the window's toolkit. Rust and iced stand, subject to the
   composer and list spikes.
+
+## What the spikes found (2026-11-21)
+
+Spikes 1–3 (docs/spikes/01-list.md, 02-composer.md, 03-orca.md), headless,
+iced 0.14.0:
+
+- **The list** holds 50,000 conversations once virtualised (only the rows
+  on screen built): 7.3 ms a frame while scrolling (p99 10.5 ms) and
+  7.6 ms a `j`, on wgpu over Mesa's CPU Vulkan, with no GPU at all; the
+  same with 1,000 or 50,000 rows. Not virtualised: a second a frame and
+  2.5 GB. tiny-skia (CPU) costs about 140 ms a full-window frame: wgpu is
+  the renderer, tiny-skia the fallback. The Tauri comparison is not run
+  (WebKitGTK 4.1's development files are not installed).
+- **The composer** works with the stock `text_editor`: the grey
+  suggestion (a `rich_text` laid over the editor), Tab and Escape, dead
+  keys, compose, accented letters, 5,000 words at 5–6 ms a keystroke,
+  plain-text paste. **No undo in iced 0.14's editor**: ours to write. The
+  overlay must stay in the tree, or the editor loses its focus. An input
+  method's preedit was not tried (needs a real session).
+- **Orca** reads the window, the list and its size, each row as `j`/`k`
+  move, and the reader's link, from our AccessKit tree through
+  `accesskit_unix`. The table's row/column counts and the heading's level
+  did not come out through AT-SPI: to check before the reader is built.
+
+Confidence in iced: **high**, from medium. What remains is ours to build
+(virtualised list, ellipsis, undo), not a fork of iced; the reader's
+embedding is spike 5's.
 
 ## What would change it
 

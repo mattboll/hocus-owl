@@ -1,0 +1,14 @@
+== ghost shown after Bonjour, then Tab
+TEXT: "Bonjour Gérard,"
+== Escape refuses, then Tab does nothing
+TEXT: "Bonjour"
+== typing more after refusing: no ghost comes back for the same text
+TEXT: "Bonjour à tous"
+== dead keys: dead_circumflex e, dead_acute e, dead_diaeresis i
+TEXT: "êéï"
+== compose: Multi_key o e, Multi_key < <, Multi_key > >
+TEXT: "œ«»"
+== accented letters typed directly
+TEXT: "été, œuvre, ça, «guillemets», Noël"
+== copy and paste inside the editor (plain text)
+TEXT: "Copie-moi\nCopie-moi"
