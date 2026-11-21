@@ -22,8 +22,10 @@ mockup and its spec are approved.
 - [docs/decisions/](docs/decisions/): the decisions, one note each.
 - [mockups/index.html](mockups/index.html): the interactive mockup,
   self-contained; open it in a browser. Its scenario switcher plays
-  S1–S34. People, companies and projects in it are invented. It still
-  calls the application by its working name, "Courrier".
+  S1–S34, and marks which scenarios Sprint 5 (the window: reading)
+  delivers and which come later. People, companies and projects in it
+  are invented. It calls the application "hocus-owl" until its
+  displayed name is chosen.
 
 ## Principles
 
