@@ -100,6 +100,7 @@ svg{flex:none}
 .wh{display:flex;align-items:center;gap:12px;height:48px;padding:0 10px 0 14px;border-bottom:1px solid var(--div);position:relative;flex:none}
 .wh::after{content:"";position:absolute;left:0;right:0;bottom:-1px;height:2px;background:linear-gradient(90deg,var(--accLine),transparent 70%);transition:background .3s}
 .wh-id{display:flex;align-items:center;gap:9px;min-width:0}
+.logo.owl{width:28px;height:28px;border-radius:8px}
 .logo{width:22px;height:22px;border-radius:6px;display:grid;place-items:center;background:var(--acc);color:var(--onAcc);transition:background .3s}
 .wh-id b{font-family:var(--f-count);font-weight:600;font-size:13.5px;letter-spacing:-.01em}
 .wh-acct{font-size:12.5px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -974,6 +975,7 @@ const fr = h => h.replace(/ ([:;?!»])/g, ' $1').replace(/« /g, '« ');
 const put = (el, html) => { el.innerHTML = fr(html); };
 const svg = (p, s = 16, w = 1.7) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round">${p}</svg>`;
 const ic = {
+  owl: (s) => svg('<path d="M5 4l3 3h8l3-3v9a7 7 0 0 1-14 0z"/><circle cx="9" cy="11" r="2.2"/><circle cx="15" cy="11" r="2.2"/><path d="M11 14.5l1 1.2 1-1.2"/>', s),
   gear: (s) => svg('<circle cx="12" cy="12" r="3"/><path d="M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.5 5.5l1.7 1.7M16.8 16.8l1.7 1.7M5.5 18.5l1.7-1.7M16.8 7.2l1.7-1.7"/><circle cx="12" cy="12" r="6.2"/>', s),
   env: (s) => svg('<rect x="3" y="5.5" width="18" height="13" rx="2.5"/><path d="M4 7.5l8 6 8-6"/>', s),
   inbox: (s) => svg('<path d="M3.5 13.5l2.6-7.2A2 2 0 0 1 8 5h8a2 2 0 0 1 1.9 1.3l2.6 7.2V18a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 18z"/><path d="M3.5 13.5h4.5l1.5 2.5h5l1.5-2.5h4.5"/>', s),
@@ -1240,7 +1242,7 @@ const unreadOf = a => inboxOf(a).filter(c => c.unread);
 function impWhy(c) {
   const k = impOf(c);
   if (k === 'direct') return `${c.from.split(' ')[0]} t'écrit directement`;
-  if (k === 'asst') return 'marqué par ton assistante';
+  if (k === 'asst') return 'marqué important par l\'agent « secretaire »';
   return S.imp[c.from] === 'always' ? `ta règle, toujours pour ${c.from}` : `ta règle${c.rule ? ' : ' + c.rule : ''}`;
 }
 
@@ -1343,7 +1345,7 @@ function renderWH() {
     net = `<span class="net ${cls}" title="${esc(I.title || I.pill)}"><i></i>${esc(I.pill)}</span>`;
   }
   put($('#wh'), `
-    <div class="wh-id"><span class="logo">${ic.env(14)}</span><b>hocus-owl</b>${a ? `<span class="wh-acct">· <strong>${esc(a.name)}</strong> ${esc(a.addr)}</span>` : ''}</div>
+    <div class="wh-id" title="hocus-owl"><span class="logo owl" aria-label="hocus-owl">${ic.owl(18)}</span>${a ? `<span class="wh-acct"><strong>${esc(a.name)}</strong> ${esc(a.addr)}</span>` : ''}</div>
     <label class="srch-in">${ic.search(15)}<input id="hq" data-k="hq" value="${esc(S.qDraft ?? S.query ?? '')}" placeholder="${a ? `Chercher dans ${esc(a.name)} : des mots, from:, has:attachment, after:mars 2024…` : 'Chercher'}" autocomplete="off" ${a ? '' : 'disabled'}><kbd>/</kbd></label>
     <div class="wh-r">${net}<span class="wctl" aria-hidden="true"><i></i><i></i><i></i></span></div>`);
 }
@@ -1487,7 +1489,7 @@ function parseQ(q) {
     } else if (t[5] != null) parts.push({ op: 'phrase', v: t[5].replace(/^"|"$/g, ''), neg: !!t[4], at, end });
     else {
       const w = t[0];
-      if (/^(OR|AND|NOT)$/.test(w) || w === '|') bad(`${w} n'est pas encore possible : chaque mot doit être présent. Cherche une chose à la fois, ou demande à ton assistante.`);
+      if (/^(OR|AND|NOT)$/.test(w) || w === '|') bad(`${w} n'est pas encore possible : chaque mot doit être présent. Cherche une chose à la fois.`);
       else if (/[(){}]/.test(w)) { const k = at + w.search(/[(){}]/); bad('Les parenthèses et les accolades ne sont pas encore possibles : chaque mot doit être présent.', k, k + 1); }
       else { const neg = w.length > 1 && w.startsWith('-'), v = neg ? w.slice(1) : w; parts.push({ op: v.length > 1 && v.endsWith('*') ? 'prefix' : 'word', v: v.replace(/\*$/, ''), neg, at, end }); }
     }
@@ -1570,7 +1572,7 @@ function searchListHTML() {
   const scopeSeg = `<div class="seg" style="margin:0 14px 8px;align-self:flex-start" role="group" aria-label="Où chercher">${scopes.map(([k, l]) => `<button type="button" data-act="qscope" data-k="${k}" aria-pressed="${scope === k}">${l}</button>`).join('')}</div>`;
   const help = `<div class="qhelp"><b>Comme dans Gmail</b> : des mots et des filtres, sur la copie de cet ordinateur, même hors ligne. Les filtres s'écrivent en anglais ; les dates en français ou en chiffres, le jour avant le mois.
     <dl><dt>"une phrase"</dt><dd>ces mots, dans cet ordre</dd><dt>fact*</dt><dd>le début d'un mot</dd><dt>-mot</dt><dd>sauf ce mot (ou -from:…)</dd><dt>from: to: subject:</dt><dd>de, à, l'objet</dd><dt>has:attachment filename:pdf</dt><dd>avec pièce jointe, par son nom</dd><dt>is:unread is:waiting</dt><dd>non lus ; envoyés restés sans réponse</dd><dt>in:sent label:clients</dt><dd>un dossier, un libellé de Gmail</dd><dt>before: after:</dt><dd>2024-03-05, 05/03/2024, mars 2024, 2024, hier</dd><dt>older_than: newer_than:</dt><dd>7d, 2w, 6m, 1y</dd></dl>
-    La corbeille et le spam seulement avec in:trash, in:spam ou in:anywhere. Pas encore : OR, les parenthèses. Chercher par le sens, résumer une histoire : ton assistante, par MCP.</div>`;
+    La corbeille et le spam seulement avec in:trash, in:spam ou in:anywhere. Pas encore : OR, les parenthèses.</div>`;
   if (err) {
     const a = Math.min(err.at, q.length), b = Math.max(a, Math.min(err.end, q.length));
     const shown = q ? `<code>${esc(q.slice(0, a))}<u>${esc(q.slice(a, b) || ' ')}</u>${esc(q.slice(b))}</code>` : '';
@@ -1745,7 +1747,7 @@ function folderHTML(f) {
   }
   // all mail
   const old = inAcct().filter(c => !c.inbox && !c.later && !c.fold);
-  return head('Tout le courrier', `${a.total} conversations, copiées ici depuis ${a.since}. C'est ta sauvegarde, ce que la recherche lit, et ce que les agents branchés peuvent lire si tu le permets.`) + `<div class="scrollable lscroll" data-scroll="all"><div class="mem"><b>Retrouver</b><span>Par un mot, une personne, une date, jusque dans le texte des pièces jointes. Chercher par le sens, c'est le travail de ton assistante, par MCP.</span><button type="button" class="btn sm" data-act="search">${ic.search(14)}Chercher <kbd>/</kbd></button></div>${old.length ? `<div class="dayh">Rangées récemment</div>${old.sort((x, y) => y.at - x.at).map(c => rowHTML(c)).join('')}` : ''}</div>`;
+  return head('Tout le courrier', `${a.total} conversations, copiées ici depuis ${a.since}. C'est ta sauvegarde, ce que la recherche lit, et ce que les agents branchés peuvent lire si tu le permets.`) + `<div class="scrollable lscroll" data-scroll="all"><div class="mem"><b>Retrouver</b><span>Par un mot, une personne, une date, jusque dans le texte des pièces jointes.</span><button type="button" class="btn sm" data-act="search">${ic.search(14)}Chercher <kbd>/</kbd></button></div>${old.length ? `<div class="dayh">Rangées récemment</div>${old.sort((x, y) => y.at - x.at).map(c => rowHTML(c)).join('')}` : ''}</div>`;
 }
 
 // ---------- the reader ----------
@@ -2037,6 +2039,14 @@ function renderPop() {
   if (!P) { el.innerHTML = ''; return; }
   if (P.anchor) { const a = document.querySelector(P.anchor); if (a) { const sc = a.closest('.scrollable'); if (sc) { const r = a.getBoundingClientRect(), s = sc.getBoundingClientRect(); sc.scrollTop += (r.top - s.top) - s.height / 4; } Object.assign(P, anchorPos(a)); } P.anchor = null; }
   const pos = `left:${P.x}px;${P.up != null ? `bottom:${$('#win').getBoundingClientRect().height - P.up}px` : `top:${P.y}px`}`;
+  if (P.type === 'apartpick') {
+    const c = cv(P.cid), dom = (c.email || '').split('@')[1];
+    const opt = (k, t, sub) => `<button type="button" class="opt" data-act="apartset" data-cid="${c.id}" data-k="${k}"><b>${t}</b><span class="ov">${sub}</span></button>`;
+    put(el, `<div class="pop" style="${pos}" role="dialog" aria-label="Pas pour les agents">
+      <div class="pt">Pas pour les agents<button type="button" class="ib" style="width:24px;height:24px" data-act="popclose" aria-label="Fermer">${ic.x(13)}</button></div>
+      ${opt('mail', 'Ce mail', 'cette conversation seulement')}${c.email ? opt('sender', 'Tout ce qui vient de ' + esc(c.email), 'cet expéditeur') : ''}${dom && !/^(gmail|googlemail|outlook|hotmail|yahoo|free|orange|laposte)\./.test(dom) ? opt('domain', 'Tout ce qui vient de @' + esc(dom), 'toute l\'organisation') : ''}</div>`);
+    return;
+  }
   if (P.type === 'picker') {
     const c = cv(P.ids[0]), n = P.ids.length;
     const d0 = S.now, mk = (o, h, m) => new Date(d0.getFullYear(), d0.getMonth(), d0.getDate() + o, h, m);
@@ -2132,7 +2142,7 @@ function acctSetHTML(M) {
     <div class="fld"><label for="a-name">Nom</label><input id="a-name" class="inp" value="${esc(M.name ?? a.name)}"></div>
     <div class="fld"><label>Couleur</label><div class="sw">${COLORS.map(c => `<button type="button" data-act="acolor" data-c="${c}" style="background:${c}" aria-pressed="${c === a.color}" aria-label="Couleur ${c}"></button>`).join('')}</div></div>
     <div class="choice"><span>Ce compte</span>${modeCho('amode', mode)}</div>
-    <div class="choice"><span>Ce que les agents (MCP) peuvent lire dans ${esc(a.name)}</span>${cho('aimode', 'all', ai, 'Tout', 'ton assistante y cherche et y lit tout')}${cho('aimode', 'most', ai, 'Tout, sauf ce qui est mis à part', 'd\'un mail mis à part, les agents ne voient que l\'expéditeur et la date (ci-dessous)')}${cho('aimode', 'never', ai, 'Rien', 'le choix d\'un nouveau compte : les agents voient son nom, et que tu l\'as fermé, rien d\'autre')}</div>
+    <div class="choice"><span>Ce que les agents (MCP) peuvent lire dans ${esc(a.name)}</span>${cho('aimode', 'all', ai, 'Tout', 'ils y cherchent et y lisent tout')}${cho('aimode', 'most', ai, 'Tout, sauf ce qui est mis à part', 'd\'un mail mis à part, les agents ne voient que l\'expéditeur et la date (ci-dessous)')}${cho('aimode', 'never', ai, 'Rien', 'le choix d\'un nouveau compte : les agents voient son nom, et que tu l\'as fermé, rien d\'autre')}</div>
     ${ai !== 'never' ? `<div class="choice"><span>Ce qu'ils peuvent faire</span>${cho('agdo', 'read', S.agDo[M.id], 'Lire seulement', 'chercher et lire, rien d\'autre')}${cho('agdo', 'drafts', S.agDo[M.id], 'Aussi préparer des brouillons', 'qui t\'attendent dans Brouillons, marqués « préparé par un agent » ; c\'est toi qui envoies', later5 && 'arrive avec l\'écriture')}${cho('agdo', 'tidy', S.agDo[M.id], 'Aussi ranger, marquer lu, mettre à plus tard', 'les mêmes gestes que toi, qui s\'annulent pareil', later5 && 'arrive avec le tri')}</div>
     <p class="note2">Jamais : envoyer, supprimer. Aucun réglage ne le permet.</p>` : ''}
     ${ai === 'most' ? `<div class="choice"><span>Mis à part pour les agents</span>${tg('pw', 'Les mots de passe, codes et clés', '« mot de passe : », « code de vérification », une clé privée, un fichier .kdbx ou .pem… ; « code review » ou « code postal » ne comptent pas')}${tg('nda', 'Ce qui est marqué confidentiel', '« confidentiel », « NDA », « ne pas diffuser » dans l\'objet ou sur une ligne à part ; les mentions légales en bas des mails ne comptent pas')}</div>
@@ -2693,9 +2703,9 @@ sc(23, 'Hors ligne', 'Dans le train : la fenêtre le dit, et tout se lit et se c
   [['Chercher « vauquois »', () => runSearch('vauquois', 'work')], ['Retour du réseau', () => netBack()]]);
 sc(24, 'Un agent range pour toi', 'Ton assistante, par MCP, range quatre lettres d\'info et met le rappel des RH à demain. Ce sont tes gestes, faits par elle : la fenêtre et le téléphone suivent, et « Annuler » marche pareil. Elle ne peut ni envoyer, ni supprimer.',
   () => { S.variant = 'date'; S.sel = null; phoneShow('work'); },
-  [['Elle range 4 lettres d\'info', () => archive(['w13', 'w15', 'w18', 'w22'], { by: 'Ton assistante' })], ['Elle met « RH » à demain', () => { if (cv('w16').inbox) snooze(['w16'], D(1, 9, 0), { by: 'Ton assistante' }); }], ['Annuler (z)', () => undo()]]);
+  [['Elle range 4 lettres d\'info', () => archive(['w13', 'w15', 'w18', 'w22'], { by: 'secretaire' })], ['Elle met « RH » à demain', () => { if (cv('w16').inbox) snooze(['w16'], D(1, 9, 0), { by: 'secretaire' }); }], ['Annuler (z)', () => undo()]]);
 sc(25, 'Un brouillon préparé par un agent', 'Ton assistante a préparé, par MCP, une réponse à Gérard. C\'est un brouillon sur Gmail comme un autre, accroché à sa conversation et marqué « préparé par un agent ». Tu relis, tu modifies, tu envoies : un agent n\'a pas de bouton Envoyer.',
-  () => { cv('w1').draft = { text: PREP, saved: D(0, 8, 40), agent: 'ton assistante' }; S.folder = 'drafts'; },
+  () => { cv('w1').draft = { text: PREP, saved: D(0, 8, 40), agent: 'secretaire' }; S.folder = 'drafts'; },
   [['Relire et modifier', () => openDraft('w1')]]);
 sc(26, 'Tu attends', 'Tes mails envoyés restés sans réponse, de 7 à 90 jours, en haut de « Ce qui attend ». C\'est un compte, pas une lecture : un mail parti, personne d\'autre n\'a répondu, ni dans la conversation ni ailleurs en le citant. La liste est une recherche (is:waiting older_than:7d newer_than:90d), que sa ligne de titre lance. Un clic rouvre le mail envoyé ; la relance d\'un clic vient avec l\'écriture (Sprint 7).',
   () => { S.variant = 'pending'; S.folder = 'inbox'; S.sel = null; later(50, () => reveal('.sec .mark[style*="--you"]')); },
@@ -2934,6 +2944,13 @@ const ACT = {
   plain: t => { const id = t.dataset.cid; if (S.plain.has(id)) S.plain.delete(id); else S.plain.add(id); S.linkHover = null; renderMain(); },
   apart: t => {
     const c = cv(t.dataset.cid); if (!c) return;
+    if (!S.apartHand.has(c.id)) { S.pop = { type: 'apartpick', cid: c.id, anchor: '.tb[data-act="apart"]' }; renderPop(); return; }
+    ACT.apartset({ dataset: { cid: c.id, k: 'mail' } });
+  },
+  apartset: t => {
+    const c = cv(t.dataset.cid); if (!c) return; S.pop = null; renderPop();
+    const k = t.dataset.k, dom = (c.email || '').split('@')[1];
+    if (k === 'sender' || k === 'domain') { const v = k === 'sender' ? c.email : '@' + dom; if (!S.apartSenders.includes(v)) S.apartSenders.push(v); renderAll(); toast(`Mis à part : tout ce qui vient de ${v}`, 'Dans la liste des réglages du compte, d\'où tu le retires d\'un clic.'); return; }
     const on = !S.apartHand.has(c.id);
     if (on) S.apartHand.add(c.id); else S.apartHand.delete(c.id);
     renderAll();
