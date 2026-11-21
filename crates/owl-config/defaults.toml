@@ -9,7 +9,8 @@ on = true
 
 # What each [[account]] takes for a setting it leaves out. `id`, `name` and
 # `address` have none: every account says them; `goa-account` is only for
-# `sign-in = "goa"`.
+# `sign-in = "goa"`, and `imap = "host:port"` only for `provider = "imap"`
+# (Gmail's server comes from GNOME's accounts, else imap.gmail.com:993).
 [account]
 colour = "#3b6ea8"
 presence = "notify"        # notify | window | on-demand
@@ -17,3 +18,4 @@ provider = "gmail"         # gmail | imap
 sign-in = "goa"            # goa | app-password
 agents-read = "nothing"    # all | all-but-set-apart | nothing
 agents-do = "read"         # read | drafts | tidy
+daily-budget-mb = 2000     # what the copy fetches each rolling 24 hours
