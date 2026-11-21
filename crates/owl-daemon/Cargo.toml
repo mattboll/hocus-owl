@@ -1,0 +1,18 @@
+[package]
+name = "owl-daemon"
+description = "hocus-owl-daemon: the background process, the one writer."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+# One test program, each file of tests/ a module of it.
+autotests = false
+
+[[bin]]
+name = "hocus-owl-daemon"
+path = "src/main.rs"
+
+[[test]]
+name = "main"
+path = "tests/main.rs"

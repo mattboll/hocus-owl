@@ -1,0 +1,38 @@
+# Licences and advisories, checked in CI (decision 0003).
+
+# The systems hocus-owl runs on.
+[graph]
+targets = ["x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu"]
+
+[licenses]
+# Permissive licences only. MPL-2.0 and LGPL are allowed for crates named
+# here one by one, used unmodified (decision 0003); none yet.
+allow = [
+    "MIT",
+    "MIT-0",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "Unicode-3.0",
+    "CC0-1.0",
+]
+confidence-threshold = 0.9
+# The list is a policy, not an inventory.
+unused-allowed-license = "allow"
+exceptions = []
+
+[advisories]
+yanked = "deny"
+ignore = []
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

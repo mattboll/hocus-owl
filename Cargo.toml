@@ -1,0 +1,32 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+# The spikes are throwaway, each a workspace of its own.
+exclude = ["spikes"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.99"
+license = "MIT"
+publish = false
+
+# Every dependency's version, declared once; a crate takes it with
+# `workspace = true`.
+[workspace.dependencies]
+owl-bench = { path = "crates/owl-bench" }
+owl-config = { path = "crates/owl-config" }
+owl-secrets = { path = "crates/owl-secrets" }
+owl-types = { path = "crates/owl-types" }
+
+serde = { version = "1.0", features = ["derive"] }
+unicode-normalization = "0.1.26"
+tempfile = "3.27"
+toml = "1.2"
+rustix = { version = "1.1", features = ["process", "std"] }
+tokio = { version = "1.54", default-features = false }
+zbus = { version = "6.5", default-features = false, features = ["tokio"] }
+oo7 = { version = "0.7.3", default-features = false, features = ["tokio", "native_crypto"] }
+tracing = "0.1.44"
+tracing-subscriber = { version = "0.3.23", default-features = false, features = ["fmt"] }
+zeroize = "1.8"

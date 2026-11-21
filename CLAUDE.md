@@ -115,7 +115,12 @@ an issue and a root fix, never a rerun; a new test runs 20 times in a row
 under load (`--stress-count 20`) before it is merged.
 
 The test bench (`crates/owl-bench`) starts, per test, a private Dovecot,
-a fault-injecting proxy and a private keyring. Tests on the Gmail **test**
+a fault-injecting proxy and a private keyring. A test's own process runs
+in the developer's environment: code under test reads the sandbox's
+variables (`Sandbox::var`, `Paths::from_lookup`), never the process's,
+and reaches D-Bus only through `owl_bench::connect`, which refuses any
+bus the bench did not start. Start helpers from the test's own thread
+(their parent-death signal follows it). Tests on the Gmail **test**
 account are `#[ignore]`d and never run in CI; run them on purpose only:
 
 ```sh

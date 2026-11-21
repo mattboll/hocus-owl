@@ -1,0 +1,248 @@
+use std::fmt;
+
+use owl_types::{AccountId, AgentsDo, AgentsRead};
+use serde::{Deserialize, Serialize};
+
+/// `config.toml`, version 1 (foundations.md, section 7). Its defaults are
+/// those of `defaults.toml`, which a test holds them to.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Config {
+    pub agents: Agents,
+    pub accounts: Vec<Account>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Agents {
+    /// "Les agents (MCP)": off stops every agent at once.
+    #[serde(default = "yes")]
+    pub on: bool,
+}
+
+impl Default for Agents {
+    fn default() -> Self {
+        Agents { on: true }
+    }
+}
+
+fn yes() -> bool {
+    true
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", deny_unknown_fields)]
+pub struct Account {
+    /// Permanent: the store's folder.
+    pub id: AccountId,
+    pub name: String,
+    pub address: String,
+    #[serde(default = "Colour::default_colour")]
+    pub colour: Colour,
+    #[serde(default = "Presence::default_presence")]
+    pub presence: Presence,
+    #[serde(default = "Provider::default_provider")]
+    pub provider: Provider,
+    #[serde(default = "SignInMethod::default_method")]
+    pub sign_in: SignInMethod,
+    /// GNOME's own id of the account, for `sign-in = "goa"`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub goa_account: Option<String>,
+    /// Nothing until the user chooses (the window asks, Sprint 5).
+    #[serde(default = "nothing")]
+    pub agents_read: AgentsRead,
+    #[serde(default = "read_only")]
+    pub agents_do: AgentsDo,
+}
+
+fn nothing() -> AgentsRead {
+    AgentsRead::Nothing
+}
+
+fn read_only() -> AgentsDo {
+    AgentsDo::Read
+}
+
+impl Account {
+    /// A new account with every other setting at its default.
+    pub fn new(id: AccountId, name: &str, address: &str) -> Account {
+        Account {
+            id,
+            name: name.to_owned(),
+            address: address.to_owned(),
+            colour: Colour::default_colour(),
+            presence: Presence::default_presence(),
+            provider: Provider::default_provider(),
+            sign_in: SignInMethod::default_method(),
+            goa_account: None,
+            agents_read: nothing(),
+            agents_do: read_only(),
+        }
+    }
+}
+
+/// How present an account is on the desktop (S3, S32).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Presence {
+    Notify,
+    Window,
+    OnDemand,
+}
+
+impl Presence {
+    fn default_presence() -> Presence {
+        Presence::Notify
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Provider {
+    Gmail,
+    Imap,
+}
+
+impl Provider {
+    fn default_provider() -> Provider {
+        Provider::Gmail
+    }
+}
+
+/// How the account signs in (decision 0006).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum SignInMethod {
+    /// GNOME's accounts: a token asked for each connection, never stored.
+    Goa,
+    /// An app password, kept in the keyring.
+    AppPassword,
+}
+
+impl SignInMethod {
+    fn default_method() -> SignInMethod {
+        SignInMethod::Goa
+    }
+}
+
+/// An account's colour, `#rrggbb`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct Colour(String);
+
+impl Colour {
+    fn default_colour() -> Colour {
+        Colour("#3b6ea8".to_owned())
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InvalidColour(pub String);
+
+impl fmt::Display for InvalidColour {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "`{}` is not a colour: `#` and six hex digits, as `#3b6ea8`",
+            self.0
+        )
+    }
+}
+
+impl std::error::Error for InvalidColour {}
+
+impl TryFrom<String> for Colour {
+    type Error = InvalidColour;
+
+    fn try_from(s: String) -> Result<Self, Self::Error> {
+        let ok =
+            s.len() == 7 && s.starts_with('#') && s[1..].bytes().all(|b| b.is_ascii_hexdigit());
+        if ok {
+            Ok(Colour(s.to_ascii_lowercase()))
+        } else {
+            Err(InvalidColour(s))
+        }
+    }
+}
+
+impl From<Colour> for String {
+    fn from(c: Colour) -> String {
+        c.0
+    }
+}
+
+/// The file as read: the version checked, each account with its place in
+/// the file, to name the line of a duplicate.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FileIn {
+    version: toml::Spanned<u32>,
+    #[serde(default)]
+    agents: Agents,
+    #[serde(default)]
+    account: Vec<toml::Spanned<Account>>,
+}
+
+/// The file as written, in the order people read it.
+#[derive(Serialize)]
+struct FileOut<'a> {
+    version: u32,
+    agents: &'a Agents,
+    #[serde(skip_serializing_if = "<[_]>::is_empty")]
+    account: &'a [Account],
+}
+
+const VERSION: u32 = 1;
+
+/// Why a text is not a configuration: what is wrong, and where.
+pub(crate) struct Invalid {
+    /// A byte offset in the text.
+    pub at: Option<usize>,
+    pub words: String,
+}
+
+impl Config {
+    pub(crate) fn parse(text: &str) -> Result<Config, Invalid> {
+        let file: FileIn = toml::from_str(text).map_err(|e| Invalid {
+            at: e.span().map(|s| s.start),
+            words: e.message().trim().to_owned(),
+        })?;
+        if *file.version.get_ref() != VERSION {
+            return Err(Invalid {
+                at: Some(file.version.span().start),
+                words: format!(
+                    "version {} is not one this hocus-owl reads (it reads version {VERSION})",
+                    file.version.get_ref()
+                ),
+            });
+        }
+        let mut accounts: Vec<Account> = Vec::with_capacity(file.account.len());
+        for spanned in file.account {
+            let span = spanned.span();
+            let account = spanned.into_inner();
+            if accounts.iter().any(|a| a.id == account.id) {
+                return Err(Invalid {
+                    at: Some(span.start),
+                    words: format!("two accounts have the id `{}`", account.id),
+                });
+            }
+            accounts.push(account);
+        }
+        Ok(Config {
+            agents: file.agents,
+            accounts,
+        })
+    }
+
+    pub(crate) fn to_text(&self) -> String {
+        let out = FileOut {
+            version: VERSION,
+            agents: &self.agents,
+            account: &self.accounts,
+        };
+        toml::to_string_pretty(&out).expect("a configuration always serialises")
+    }
+}
