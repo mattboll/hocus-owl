@@ -9,6 +9,7 @@ mod error;
 pub mod faults;
 mod fold;
 mod journal;
+mod keeping;
 mod ledger;
 mod read;
 mod reader;
@@ -26,6 +27,7 @@ pub use journal::{
     Change, ChangeKind, GestureError, MAX_CONVERSATIONS, MAX_PER_MINUTE, Pace, Record, RecordId,
     RecordState, Recorded, Refusal, Rights, Settled, Undone, UndoneHow, View, Who,
 };
+pub use keeping::{Applied, CaughtUp, Changed, Checkpoint};
 pub use ledger::{TransferId, TransferKind, WINDOW_SECS};
 pub use read::MessageState;
 pub use reader::Reader;
