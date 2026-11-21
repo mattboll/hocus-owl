@@ -3,10 +3,11 @@
 
 use std::path::PathBuf;
 
+use owl_config::{Presence, SignInMethod};
 use owl_link::{
-    AccountStatus, Answer, ClientLine, Event, GestureAnswer, Hello, PROTOCOL, Problem, Request,
-    ServerLine, StatusAnswer, StoreAt, SubscribeAnswer, UndoAnswer, Unread, VERSION, Welcome,
-    answer_as,
+    AccountStatus, Answer, AppPassword, ClientLine, Event, GestureAnswer, Hello, PROTOCOL, Problem,
+    Request, ServerLine, StatusAnswer, StoreAt, SubscribeAnswer, UndoAnswer, Unread, VERSION,
+    Welcome, answer_as,
 };
 use owl_types::{AccountId, AgentName, Gesture, GestureKind, LocalId, Origin};
 use serde_json::{Value, json};
@@ -43,6 +44,16 @@ fn requests() -> Vec<Request> {
         Request::Subscribe {
             account: account("travail"),
             after: 1204,
+        },
+        Request::AddAccount {
+            name: "Perso".to_owned(),
+            address: "ada@example.net".to_owned(),
+            sign_in: SignInMethod::AppPassword,
+            presence: Presence::OnDemand,
+            app_password: Some(AppPassword::new("abcd efgh ijkl mnop")),
+        },
+        Request::StartCopy {
+            account: account("perso"),
         },
     ]
 }
@@ -90,6 +101,26 @@ fn every_client_line_reads_back() {
             "{line}"
         );
     }
+}
+
+/// An app password crosses the link to the background process, which keeps
+/// it: it is never printed on the way.
+#[test]
+fn an_app_password_is_never_printed() {
+    let request = &requests()[4];
+    let printed = format!("{request:?}");
+    assert!(printed.contains("AppPassword(…)"), "{printed}");
+    assert!(!printed.contains("abcd"), "{printed}");
+    let line = ClientLine::Request {
+        id: 1,
+        request: request.clone(),
+    }
+    .to_line();
+    assert!(
+        line.contains(r#""app_password":"abcd efgh ijkl mnop""#),
+        "{line}"
+    );
+    assert!(line.contains(r#""sign_in":"app-password""#), "{line}");
 }
 
 #[test]

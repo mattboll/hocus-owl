@@ -82,13 +82,38 @@ impl GoaSignIn {
     }
 }
 
-impl SignIn for GoaSignIn {
-    async fn credentials(&self, who: &Who<'_>) -> SignInOutcome {
-        let account = who.account;
+/// Whether GNOME's accounts have a Google account for an address.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum GoaLookup {
+    /// GNOME's id of the account.
+    Found(String),
+    /// GNOME's accounts answered, with no Google account for the address.
+    Missing,
+    /// They could not be asked: why, as signing in would say it.
+    Unanswered(SignInOutcome),
+}
+
+impl GoaSignIn {
+    /// The Google account GNOME's accounts have for `who`: by its id, else
+    /// by the dots rule. Its flags are not looked at: signing in does.
+    pub async fn find(&self, who: &Who<'_>) -> GoaLookup {
+        match self.lookup(who).await {
+            Ok((_, found)) => GoaLookup::Found(found.id),
+            Err(None) => GoaLookup::Missing,
+            Err(Some(outcome)) => GoaLookup::Unanswered(outcome),
+        }
+    }
+
+    /// The bus and the account; `Err(None)` when there is none for the
+    /// address.
+    async fn lookup(
+        &self,
+        who: &Who<'_>,
+    ) -> Result<(zbus::Connection, Found), Option<SignInOutcome>> {
         let Some(connection) = self.connection().await else {
-            return SignInOutcome::Unavailable {
+            return Err(Some(SignInOutcome::Unavailable {
                 words: words::goa_unavailable(who.name),
-            };
+            }));
         };
         let objects = match call(&connection, GOA_PATH, OBJECT_MANAGER, "GetManagedObjects").await {
             Ok(reply) => reply.body().deserialize::<Objects>(),
@@ -96,23 +121,38 @@ impl SignIn for GoaSignIn {
         };
         let objects = match objects {
             Ok(objects) => objects,
-            Err(error) => return refused(who, &error),
+            Err(error) => return Err(Some(refused(who, &error))),
         };
-        let found = google_accounts(&objects);
+        let mut found = google_accounts(&objects);
         let by_id = who.goa_account.and_then(|id| {
             found
                 .iter()
-                .find(|f| f.id == id && same_identity(&f.identity, who.address))
+                .position(|f| f.id == id && same_identity(&f.identity, who.address))
         });
-        let Some(found) = by_id.or_else(|| {
+        let at = by_id.or_else(|| {
             found
                 .iter()
-                .find(|f| same_identity(&f.identity, who.address))
-        }) else {
-            tracing::info!(%account, "no account of GNOME's for the address");
-            return SignInOutcome::NeedsSignIn {
-                words: words::goa_missing(who.address),
-            };
+                .position(|f| same_identity(&f.identity, who.address))
+        });
+        match at {
+            Some(at) => Ok((connection, found.swap_remove(at))),
+            None => Err(None),
+        }
+    }
+}
+
+impl SignIn for GoaSignIn {
+    async fn credentials(&self, who: &Who<'_>) -> SignInOutcome {
+        let account = who.account;
+        let (connection, found) = match self.lookup(who).await {
+            Ok(found) => found,
+            Err(Some(outcome)) => return outcome,
+            Err(None) => {
+                tracing::info!(%account, "no account of GNOME's for the address");
+                return SignInOutcome::NeedsSignIn {
+                    words: words::goa_missing(who.address),
+                };
+            }
         };
         if found.mail_disabled {
             tracing::info!(%account, goa = found.id, "mail is off in GNOME's accounts");

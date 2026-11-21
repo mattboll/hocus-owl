@@ -17,7 +17,9 @@ path = "src/main.rs"
 owl-config.workspace = true
 owl-link.workspace = true
 owl-types.workspace = true
+rustix = { workspace = true, features = ["termios"] }
 tokio = { workspace = true, features = ["rt"] }
+zeroize.workspace = true
 
 [[test]]
 name = "main"

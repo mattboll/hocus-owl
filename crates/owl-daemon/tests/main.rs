@@ -3,6 +3,7 @@
 //! programs`, in the bench's sandbox.
 
 mod accounts;
+mod add_account;
 mod common;
 mod link;
 mod lock;

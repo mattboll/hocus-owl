@@ -179,6 +179,21 @@ all). Tests start both programs from `cargo programs`' build with
 `Sandbox::ours` (a test fails when one is missing or older than its
 sources), in the sandbox, and stop them by PID.
 
+**Temporary, removed in Sprint 5** (copy.md section 11): `hocus-owl dev
+add-account --name NAME --address ADDRESS [--app-password] [--presence
+notify|window|on-demand]`, the developer command that adds an account until
+the window's "Ajouter un compte" replaces it. It asks the background process
+(`add_account`: signed in, surveyed, then the configuration and the keyring
+written by it alone, the survey kept in the store's `sync_state`;
+`start_copy` on "y", which moves its phase from `not_started` to
+`headers`, where the copy starts once it lands); an app password is read from
+standard input, without echo at a terminal, never an argument. The daemon
+reaches GNOME's accounts and the keyring on `DBUS_SESSION_BUS_ADDRESS`, so
+by hand it runs on a sandbox and a bus of its own, never the session's.
+`OWL_TEST_IMAP=127.0.0.1:PORT` sends every account to that server in
+plaintext (loopback only: the tests' proxy); its tests are the daemon's
+`add_account::`.
+
 Paths: configuration `$XDG_CONFIG_HOME/hocus-owl/config.toml`; an
 account's store `$XDG_DATA_HOME/hocus-owl/<account id>/`; the socket
 `$XDG_RUNTIME_DIR/hocus-owl/daemon.sock` (docs/spec/foundations.md).

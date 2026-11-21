@@ -7,8 +7,10 @@
 //! fields are ignored, an unknown request is answered `unknown_request`,
 //! an unknown event is skipped. Anything else bumps it.
 
+use std::fmt;
 use std::path::PathBuf;
 
+use owl_config::{Presence, SignInMethod};
 use owl_types::{AccountId, AgentName, Gesture, LocalId, Origin};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -116,10 +118,73 @@ pub enum Request {
     /// Every file of the account's store hashed, the damaged marked
     /// (`hocus-owl check`): [`CheckAnswer`]. Reads the whole store.
     Check { account: AccountId },
+    /// A new account: signed in, surveyed, then written to the
+    /// configuration (and its app password to the keyring) by the
+    /// background process alone. Nothing is copied before `start_copy`:
+    /// [`AddAccountAnswer`]. Adding an address already there signs in and
+    /// surveys again, its id kept.
+    AddAccount {
+        name: String,
+        address: String,
+        sign_in: SignInMethod,
+        #[serde(default = "notify")]
+        presence: Presence,
+        /// For `sign_in = "app-password"` only.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        app_password: Option<AppPassword>,
+    },
+    /// The user's go after the survey's facts: [`StartCopyAnswer`].
+    StartCopy { account: AccountId },
+}
+
+fn notify() -> Presence {
+    Presence::Notify
 }
 
 impl Request {
-    const NAMES: [&str; 5] = ["status", "gesture", "undo", "subscribe", "check"];
+    const NAMES: [&str; 7] = [
+        "status",
+        "gesture",
+        "undo",
+        "subscribe",
+        "check",
+        "add_account",
+        "start_copy",
+    ];
+}
+
+/// An app password on its way to the keyring: never printed (its `Debug`
+/// says nothing of it), wiped from memory when dropped.
+#[derive(Clone, PartialEq, Eq)]
+pub struct AppPassword(zeroize::Zeroizing<String>);
+
+impl Serialize for AppPassword {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(&self.0)
+    }
+}
+
+impl<'de> Deserialize<'de> for AppPassword {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        String::deserialize(deserializer).map(AppPassword::new)
+    }
+}
+
+impl AppPassword {
+    pub fn new(password: impl Into<String>) -> AppPassword {
+        AppPassword(zeroize::Zeroizing::new(password.into()))
+    }
+
+    /// The password itself, for the one place that keeps it.
+    pub fn expose(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Debug for AppPassword {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("AppPassword(…)")
+    }
 }
 
 /// What the background process pushes, between answers.
@@ -182,6 +247,59 @@ pub struct CheckAnswer {
     pub altered_files: u64,
     /// The messages whose file is missing or altered, now marked damaged.
     pub damaged: Vec<LocalId>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AddAccountAnswer {
+    pub account: AccountId,
+    /// Where its copy will be.
+    pub store: PathBuf,
+    pub facts: CopyFacts,
+    /// Its copy has started already: added again, nothing to ask.
+    #[serde(default)]
+    pub started: bool,
+}
+
+/// The survey's facts, before the copy (S1, "Avant de copier"): what,
+/// where, how much space, how long. Bytes are the server's sizes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CopyFacts {
+    /// The server is Gmail.
+    pub gmail: bool,
+    /// Messages copied whole, and their bytes.
+    pub messages: u64,
+    pub bytes: u64,
+    /// Of those, the last 30 days'.
+    pub recent_messages: u64,
+    pub recent_bytes: u64,
+    /// Junk's, copied by their headers only.
+    pub junk_messages: u64,
+    /// Bytes free on the store's disk, where it says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub free_disk: Option<u64>,
+    /// Bytes the copy takes each rolling 24 hours.
+    pub budget: u64,
+    /// About how long the last 30 days take, and everything, in seconds.
+    pub recent_seconds: u64,
+    pub all_seconds: u64,
+    /// The account's storage on the server, where it says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quota: Option<QuotaFacts>,
+    /// `all_mail_hidden`, `folder_limit` (copy.md section 10).
+    #[serde(default)]
+    pub warnings: Vec<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QuotaFacts {
+    pub used: u64,
+    pub limit: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StartCopyAnswer {
+    /// What happens now, in plain words.
+    pub words: String,
 }
 
 /// An answer to the request of the same `id`.
