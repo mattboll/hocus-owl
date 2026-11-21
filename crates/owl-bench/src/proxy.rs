@@ -411,6 +411,10 @@ fn accept_loop(listener: &TcpListener, target: SocketAddr, shared: &Arc<Shared>)
             continue;
         };
         let _ = client.set_nodelay(true);
+        // What the proxy counts as sent is what it wrote: little may wait
+        // in its own socket, so a client killed costs what it had been
+        // sent, near enough (S30's tests).
+        let _ = rustix::net::sockopt::set_socket_send_buffer_size(&client, 16 * 1024);
         let _ = server.set_nodelay(true);
         let streams = (|| {
             Some((

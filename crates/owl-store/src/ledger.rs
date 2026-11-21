@@ -101,7 +101,9 @@ impl Store {
             )
             .map_err(StoreError::sqlite("reading the ledger"))?;
         let rows: Vec<(i64, i64)> = statement
-            .query_map(params![now - WINDOW_SECS, now], |r| Ok((r.get(0)?, r.get(1)?)))
+            .query_map(params![now - WINDOW_SECS, now], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })
             .and_then(|rows| rows.collect())
             .map_err(StoreError::sqlite("reading the ledger"))?;
         let mut spent: u64 = rows.iter().map(|(_, b)| (*b).max(0) as u64).sum();

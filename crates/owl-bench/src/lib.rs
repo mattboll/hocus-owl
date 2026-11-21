@@ -34,5 +34,5 @@ pub use goa::{FakeGoa, GOA_NAME, GOA_PATH, GoaAccount, Tokens};
 pub use ours::ours;
 pub use process::{Helper, MissingProgram, find_program, program};
 pub use proxy::{Command, Direction, Event, Proxy};
-pub use seed::Snapshot;
 pub use sandbox::Sandbox;
+pub use seed::Snapshot;

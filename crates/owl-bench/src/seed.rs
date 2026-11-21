@@ -114,7 +114,13 @@ fn fetched_flags(line: &str) -> Option<(u32, Vec<String>)> {
     if !line.starts_with("* ") || !line.contains(" FETCH ") {
         return None;
     }
-    let uid = line.split_once("UID ")?.1.split([' ', ')']).next()?.parse().ok()?;
+    let uid = line
+        .split_once("UID ")?
+        .1
+        .split([' ', ')'])
+        .next()?
+        .parse()
+        .ok()?;
     let inner = line.split_once("FLAGS (")?.1.split(')').next()?;
     let flags = inner
         .split_whitespace()

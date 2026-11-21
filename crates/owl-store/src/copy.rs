@@ -27,6 +27,7 @@ pub struct Adoptable {
     pub message: LocalId,
     pub raw: Vec<u8>,
     pub fetch: Fetch,
+    pub internal_date: i64,
 }
 
 /// A header-only message still to fetch whole, and where.
@@ -302,7 +303,8 @@ impl Store {
         let mut statement = self
             .db
             .prepare(
-                "SELECT DISTINCT m.id, f.blob, f.mailbox, f.uidvalidity, f.uid, f.day
+                "SELECT DISTINCT m.id, f.blob, f.mailbox, f.uidvalidity, f.uid, f.day,
+                        m.internal_date
                  FROM fetches f
                  JOIN mailboxes b ON b.name = f.mailbox AND b.uidvalidity = f.uidvalidity
                  JOIN locations l ON l.mailbox = b.id AND l.uid = f.uid
@@ -312,7 +314,7 @@ impl Store {
                  ORDER BY m.id",
             )
             .map_err(StoreError::sqlite("finding blobs to adopt"))?;
-        let rows: Vec<(i64, String, Fetch)> = statement
+        let rows: Vec<(i64, String, Fetch, i64)> = statement
             .query_map([], |r| {
                 Ok((
                     r.get(0)?,
@@ -323,18 +325,20 @@ impl Store {
                         uid: r.get(4)?,
                         day: r.get(5)?,
                     },
+                    r.get(6)?,
                 ))
             })
             .and_then(|rows| rows.collect())
             .map_err(StoreError::sqlite("finding blobs to adopt"))?;
         let blobs = self.dir.join(BLOBS);
         let mut found = Vec::with_capacity(rows.len());
-        for (id, hash, fetch) in rows {
+        for (id, hash, fetch, internal_date) in rows {
             match blob::read(&blobs, &hash) {
                 Ok(Read::Good(raw)) => found.push(Adoptable {
                     message: LocalId(id),
                     raw,
                     fetch,
+                    internal_date,
                 }),
                 // Fetched again, as if never fetched.
                 Ok(Read::Missing | Read::Altered) => {
@@ -630,11 +634,15 @@ impl Store {
             .map_err(StoreError::sqlite("listing a mailbox's places"))
     }
 
-    /// The whole message whose bytes hash to `hash`, if one is stored.
-    pub fn message_with_blob(&self, hash: &str) -> Result<Option<LocalId>, StoreError> {
+    /// The whole message whose bytes hash to `hash` and that has no place
+    /// left on the server, if one is stored: one a UIDVALIDITY change left
+    /// unmatched (SYNC-02).
+    pub fn placeless_with_blob(&self, hash: &str) -> Result<Option<LocalId>, StoreError> {
         self.db
             .query_row(
-                "SELECT id FROM messages WHERE blob = ?1 ORDER BY id LIMIT 1",
+                "SELECT id FROM messages m WHERE blob = ?1
+                   AND NOT EXISTS (SELECT 1 FROM locations l WHERE l.message = m.id)
+                 ORDER BY id LIMIT 1",
                 params![hash],
                 |r| r.get(0),
             )
@@ -680,8 +688,14 @@ impl Store {
             "UPDATE messages SET state = 'present' WHERE id = ?2 AND state = 'deleted_on_server'",
             "INSERT INTO changes (what, message) VALUES ('place', ?2)",
         ] {
-            tx.execute(sql, params![row.0, into.0])
-                .map_err(err("merging a header-only row"))?;
+            let done = if sql.contains("?1") && sql.contains("?2") {
+                tx.execute(sql, params![row.0, into.0])
+            } else if sql.contains("?2") {
+                tx.execute(&sql.replace("?2", "?1"), params![into.0])
+            } else {
+                tx.execute(sql, params![row.0])
+            };
+            done.map_err(err("merging a header-only row"))?;
         }
         tx.commit().map_err(err("committing a merge"))
     }

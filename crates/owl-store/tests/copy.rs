@@ -233,6 +233,75 @@ fn the_ledger_sums_24_hours_across_a_restart() {
 }
 
 #[test]
+fn the_budget_frees_when_enough_bytes_are_a_day_old() {
+    let bench = Bench::new();
+    let now = 1_795_000_000;
+    let mut store = bench.open();
+    for (bytes, ago) in [(400, 7_200), (300, 3_600), (200, 60)] {
+        let id = store
+            .reserve_bytes(TransferKind::Bodies, bytes, now - ago)
+            .unwrap();
+        store.settle_bytes(id, bytes).unwrap();
+    }
+    // 900 spent of 1,000.
+    assert_eq!(store.budget_frees_at(now, 100, 1_000).unwrap(), now);
+    // 300 more fit once the oldest row is a day old; 600 once two are.
+    assert_eq!(
+        store.budget_frees_at(now, 300, 1_000).unwrap(),
+        now - 7_200 + WINDOW_SECS
+    );
+    assert_eq!(
+        store.budget_frees_at(now, 600, 1_000).unwrap(),
+        now - 3_600 + WINDOW_SECS
+    );
+    // More than the whole budget waits for an empty window.
+    assert_eq!(
+        store.budget_frees_at(now, 5_000, 1_000).unwrap(),
+        now - 60 + WINDOW_SECS
+    );
+}
+
+/// After a UIDVALIDITY change, a place matched by nothing is fetched
+/// again; its bytes are a stored message's, which takes the place back.
+#[test]
+fn a_header_only_row_whose_bytes_are_stored_merges_into_them() {
+    let bench = Bench::new();
+    let mut store = bench.open();
+    let mail = Mail::new(1);
+    let stored = store.put(&mail.message()).unwrap().id();
+    let hash = owl_store::hash_of(&mail.raw).to_string();
+    // Still placed: not taken for one left without a place.
+    assert_eq!(store.placeless_with_blob(&hash).unwrap(), None);
+    let validity = UidValidity(NonZeroU32::new(8).unwrap());
+    store.remap(ALL_MAIL, validity, &[]).unwrap();
+    assert_eq!(store.placeless_with_blob(&hash).unwrap(), Some(stored));
+
+    let at = Uid {
+        mailbox: ALL_MAIL.to_owned(),
+        validity,
+        uid: NonZeroU32::new(30).unwrap(),
+    };
+    let row = NewMessage {
+        gm_msgid: None,
+        locations: vec![at.clone()],
+        ..headers(&mail)
+    };
+    let row = store.put_headers(&[row], None).unwrap()[0].id();
+    assert_ne!(row, stored);
+    assert_eq!(store.count().unwrap(), 2);
+    // A whole message is never merged away.
+    assert!(store.merge_headers_into(stored, row).is_err());
+    store.merge_headers_into(row, stored).unwrap();
+    assert_eq!(store.count().unwrap(), 1);
+    assert_eq!(store.placeless_with_blob(&hash).unwrap(), None);
+    assert_eq!(store.search("Message 1", 5).unwrap().count, 1);
+    assert_eq!(
+        store.message_state(stored).unwrap(),
+        Some(MessageState::Present)
+    );
+}
+
+#[test]
 fn a_place_gone_or_re_mapped_keeps_its_message() {
     let bench = Bench::new();
     let mut store = bench.open();

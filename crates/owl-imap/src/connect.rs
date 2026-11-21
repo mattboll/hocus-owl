@@ -10,7 +10,7 @@ use async_imap::{Authenticator, Client};
 use rustls::pki_types::ServerName;
 use rustls::{ClientConfig, RootCertStore};
 use socket2::{SockRef, TcpKeepalive};
-use tokio::net::TcpStream;
+use tokio::net::{TcpSocket, TcpStream};
 use tokio::time::timeout;
 use tokio_rustls::TlsConnector;
 
@@ -112,13 +112,10 @@ pub async fn connect(
 ) -> Result<ReadSession> {
     const DURING: &str = "connect";
     let within = server.timeouts.connect;
-    let tcp = timeout(
-        within,
-        TcpStream::connect((server.host.as_str(), server.port)),
-    )
-    .await
-    .map_err(|_| Error::new(Kind::DeadLink, DURING))?
-    .map_err(|e| Error::new(Kind::Offline(e.kind()), DURING))?;
+    let tcp = timeout(within, dial(&server.host, server.port))
+        .await
+        .map_err(|_| Error::new(Kind::DeadLink, DURING))?
+        .map_err(|e| Error::new(Kind::Offline(e.kind()), DURING))?;
     if server.security == Security::Loopback {
         let peer = tcp
             .peer_addr()
@@ -167,6 +164,32 @@ pub async fn connect(
         }
     };
     ReadSession::start(session, server.timeouts).await
+}
+
+/// What the socket may hold that the session has not read yet. Small, so
+/// the server sends little ahead of what the store has made durable: a
+/// stop then costs little more than the message in flight (copy.md
+/// section 6, S30). The window it allows is still far above what a day's
+/// budget needs.
+const RECEIVE_BUFFER: u32 = 32 * 1024;
+
+/// TCP to the first of the host's addresses that answers, its receive
+/// buffer set before the handshake (the window is agreed then).
+async fn dial(host: &str, port: u16) -> std::io::Result<TcpStream> {
+    let mut last = std::io::Error::from(std::io::ErrorKind::AddrNotAvailable);
+    for addr in tokio::net::lookup_host((host, port)).await? {
+        let socket = if addr.is_ipv4() {
+            TcpSocket::new_v4()?
+        } else {
+            TcpSocket::new_v6()?
+        };
+        socket.set_recv_buffer_size(RECEIVE_BUFFER)?;
+        match socket.connect(addr).await {
+            Ok(tcp) => return Ok(tcp),
+            Err(e) => last = e,
+        }
+    }
+    Err(last)
 }
 
 async fn greeting(client: &mut Client<Guarded>, within: Duration) -> Result<()> {
