@@ -220,7 +220,13 @@ assistant to say.
   is either done or not done, never half, and nothing is lost.
 - **S31. A suspicious mail.** A phishing mail with a link whose text
   differs from its target and remote images: images stay off, the link's
-  real target is shown, nothing is fetched until he asks.
+  real target is shown, nothing is fetched until he asks. Three fixed,
+  local checks, no AI: a sender never seen in the local copy; the
+  account's own server's `Authentication-Results` (SPF/DKIM/DMARC) failing;
+  a link whose text is itself an address or a domain and whose target's
+  domain differs. The "suspect" label and the warning box show only when
+  at least two of them hold (decided 2026-11-22); one alone is a plain
+  line of information in the mail.
 
 ## 5. Ideas to explore, not decided
 
