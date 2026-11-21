@@ -86,4 +86,36 @@ impl Store {
             .map(|n| n.max(0) as u64)
             .map_err(StoreError::sqlite("summing the ledger"))
     }
+
+    /// When `need` more bytes fit under `budget` in the rolling window:
+    /// `now` if they fit now, else the instant enough of the window's rows
+    /// are 24 hours old. A need above the whole budget waits for an empty
+    /// window.
+    pub fn budget_frees_at(&self, now: i64, need: u64, budget: u64) -> Result<i64, StoreError> {
+        let need = need.min(budget);
+        let mut statement = self
+            .db
+            .prepare(
+                "SELECT at, coalesce(received, reserved) FROM transfers
+                 WHERE at > ?1 AND at <= ?2 ORDER BY at, id",
+            )
+            .map_err(StoreError::sqlite("reading the ledger"))?;
+        let rows: Vec<(i64, i64)> = statement
+            .query_map(params![now - WINDOW_SECS, now], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })
+            .and_then(|rows| rows.collect())
+            .map_err(StoreError::sqlite("reading the ledger"))?;
+        let mut spent: u64 = rows.iter().map(|(_, b)| (*b).max(0) as u64).sum();
+        if spent.saturating_add(need) <= budget {
+            return Ok(now);
+        }
+        for (at, bytes) in rows {
+            spent = spent.saturating_sub(bytes.max(0) as u64);
+            if spent.saturating_add(need) <= budget {
+                return Ok(at + WINDOW_SECS);
+            }
+        }
+        Ok(now)
+    }
 }

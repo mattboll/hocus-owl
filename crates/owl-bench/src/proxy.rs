@@ -81,6 +81,21 @@ pub enum Event {
     },
 }
 
+/// A command a client wrote, as it wrote it (before the Gmail layer), and
+/// the bytes the client was sent while it was the connection's last: our
+/// client sends one command at a time, so they are its answer's.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Command {
+    pub conn: u64,
+    pub tag: String,
+    /// `UID FETCH`, `EXAMINE`…
+    pub verb: String,
+    /// The line without its CRLF; a sign-in's verb only, never its
+    /// secrets.
+    pub line: String,
+    pub to_client: u64,
+}
+
 /// The fault proxy. Stopped, its connections cut, when dropped.
 #[derive(Debug)]
 pub struct Proxy {
@@ -114,6 +129,7 @@ struct State {
     next: u64,
     conns: BTreeMap<u64, Conn>,
     record: Vec<Event>,
+    commands: Vec<Command>,
 }
 
 #[derive(Debug)]
@@ -130,6 +146,8 @@ struct Conn {
     ways: u8,
     /// Its state in the Gmail layer, when it is on.
     gmail: Option<gmail_layer::Session>,
+    /// Its last command, in [`State::commands`].
+    current: Option<usize>,
 }
 
 /// Bytes from the server a connection may carry.
@@ -301,6 +319,11 @@ impl Proxy {
         self.shared.lock().record.clone()
     }
 
+    /// The commands clients wrote, so far, with what each was answered.
+    pub fn commands(&self) -> Vec<Command> {
+        self.shared.lock().commands.clone()
+    }
+
     /// Waits until the record satisfies `done`, and gives it; fails the test
     /// after 10 s.
     pub fn wait_for(&self, done: impl Fn(&[Event]) -> bool) -> Vec<Event> {
@@ -388,6 +411,10 @@ fn accept_loop(listener: &TcpListener, target: SocketAddr, shared: &Arc<Shared>)
             continue;
         };
         let _ = client.set_nodelay(true);
+        // What the proxy counts as sent is what it wrote: little may wait
+        // in its own socket, so a client killed costs what it had been
+        // sent, near enough (S30's tests).
+        let _ = rustix::net::sockopt::set_socket_send_buffer_size(&client, 16 * 1024);
         let _ = server.set_nodelay(true);
         let streams = (|| {
             Some((
@@ -416,6 +443,7 @@ fn accept_loop(listener: &TcpListener, target: SocketAddr, shared: &Arc<Shared>)
                 budget,
                 ways: 2,
                 gmail,
+                current: None,
             },
         );
         state.record.push(Event::Accepted { conn });
@@ -635,6 +663,7 @@ fn judge(shared: &Shared, conn: u64, direction: Direction, piece: Piece) -> (Ver
     let State {
         conns,
         record,
+        commands,
         cut_after_answer,
         drop_command,
         delay_to_server,
@@ -648,6 +677,19 @@ fn judge(shared: &Shared, conn: u64, direction: Direction, piece: Piece) -> (Ver
             if piece.starts_line
                 && let Some((tag, command)) = command(&piece.bytes)
             {
+                let line = if matches!(command.as_str(), "LOGIN" | "AUTHENTICATE") {
+                    format!("{tag} {command}")
+                } else {
+                    String::from_utf8_lossy(&piece.bytes).trim_end().to_owned()
+                };
+                c.current = Some(commands.len());
+                commands.push(Command {
+                    conn,
+                    tag: tag.clone(),
+                    verb: command.clone(),
+                    line,
+                    to_client: 0,
+                });
                 if let Some(i) = drop_command.iter().position(|d| *d == command) {
                     drop_command.remove(i);
                     record.push(Event::Dropped { conn, tag, command });
@@ -664,6 +706,9 @@ fn judge(shared: &Shared, conn: u64, direction: Direction, piece: Piece) -> (Ver
         }
         Direction::ToClient => {
             let delay = *delay_to_client;
+            if let Some(current) = c.current {
+                commands[current].to_client += piece.bytes.len() as u64;
+            }
             if piece.starts_line
                 && let Some(i) = c
                     .watched

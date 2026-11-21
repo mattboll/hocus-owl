@@ -1015,7 +1015,7 @@ fn blob_files(blobs: &Path) -> Result<Vec<PathBuf>, StoreError> {
     Ok(files)
 }
 
-fn free_space(dir: &Path) -> std::io::Result<u64> {
+pub(crate) fn free_space(dir: &Path) -> std::io::Result<u64> {
     let stat = rustix::fs::statvfs(dir)?;
     Ok(stat.f_bavail.saturating_mul(stat.f_frsize))
 }

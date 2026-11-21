@@ -312,6 +312,23 @@ impl ReadSession {
         items: &[Item],
         changed_since: Option<u64>,
     ) -> Result<Vec<Fetched>> {
+        let mut fetching = self.uid_fetch_start(uids, items, changed_since).await?;
+        let mut out = Vec::new();
+        while let Some(fetched) = fetching.next().await? {
+            out.push(fetched);
+        }
+        Ok(out)
+    }
+
+    /// `UID FETCH`, its answers read one message at a time
+    /// ([`Fetching::next`]): a caller that stores each before reading the
+    /// next has little in flight, and the socket holds the rest back.
+    pub async fn uid_fetch_start(
+        &mut self,
+        uids: &str,
+        items: &[Item],
+        changed_since: Option<u64>,
+    ) -> Result<Fetching<'_>> {
         const DURING: &str = "UID FETCH";
         self.need_selected(DURING)?;
         uid_set(uids, DURING)?;
@@ -338,19 +355,20 @@ impl ReadSession {
         }
         let labels = items.contains(&Item::GmLabels);
         let utf8 = self.utf8();
-        let mut out = Vec::new();
-        self.command(DURING, &text, |response| {
-            if let Response::Fetch(_, attributes) = response {
-                match fetch::fetched(attributes, labels, utf8) {
-                    Ok(Some(fetched)) => out.push(fetched),
-                    Ok(None) => {}
-                    Err(()) => return Err(Error::new(Kind::Unreadable, DURING)),
-                }
-            }
-            Ok(())
+        let tag = self.send(DURING, &text).await?;
+        Ok(Fetching {
+            session: self,
+            tag,
+            labels,
+            utf8,
+            failed: None,
+            done: false,
         })
-        .await?;
-        Ok(out)
+    }
+
+    /// Bytes read on this connection so far.
+    pub fn received(&self) -> u64 {
+        self.session.get_ref().received()
     }
 
     /// `UID SEARCH` in the examined mailbox: the UIDs, ascending.
@@ -616,6 +634,77 @@ impl ReadSession {
             "\"{}\"",
             wire.replace('\\', "\\\\").replace('"', "\\\"")
         ))
+    }
+}
+
+/// A `UID FETCH` under way: its messages, one at a time. Left before its
+/// end, the session is no longer in step with the server, and sends
+/// nothing more.
+#[derive(Debug)]
+pub struct Fetching<'s> {
+    session: &'s mut ReadSession,
+    tag: RequestId,
+    labels: bool,
+    utf8: bool,
+    /// The first answer that could not be read: given at the end, so the
+    /// connection stays in step.
+    failed: Option<Error>,
+    done: bool,
+}
+
+impl Fetching<'_> {
+    /// The next message; `None` once the server answered the command.
+    pub async fn next(&mut self) -> Result<Option<Fetched>> {
+        const DURING: &str = "UID FETCH";
+        if self.done {
+            return Ok(None);
+        }
+        loop {
+            let within = self.session.timeouts.answer;
+            let (tag, labels, utf8) = (&self.tag, self.labels, self.utf8);
+            let step = self
+                .session
+                .next(DURING, within, |r| {
+                    step(r, tag, DURING, |r| match r {
+                        Response::Fetch(_, attributes) => {
+                            Some(fetch::fetched(attributes, labels, utf8))
+                        }
+                        _ => None,
+                    })
+                })
+                .await;
+            let step = match step {
+                Ok(step) => step,
+                Err(e) => {
+                    self.done = true;
+                    return Err(e);
+                }
+            };
+            match step {
+                Step::Untagged(Some(Ok(Some(fetched)))) => return Ok(Some(fetched)),
+                Step::Untagged(Some(Err(()))) => {
+                    self.failed
+                        .get_or_insert(Error::new(Kind::Unreadable, DURING));
+                }
+                Step::Untagged(_) => {}
+                Step::Bye(kind) => self.session.bye = Some(kind),
+                Step::Done(result) => {
+                    self.done = true;
+                    return match self.failed.take() {
+                        Some(e) => Err(e),
+                        None => result.map(|()| None),
+                    };
+                }
+            }
+        }
+    }
+}
+
+impl Drop for Fetching<'_> {
+    fn drop(&mut self) {
+        if !self.done && self.session.broken.is_none() {
+            self.session.broken = Some(Kind::Misuse("a fetch left before its end"));
+        }
     }
 }
 

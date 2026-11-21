@@ -18,6 +18,7 @@ mod ours;
 mod process;
 mod proxy;
 mod sandbox;
+mod seed;
 
 pub use dbus::{ForeignBus, PrivateBus, PrivateKeyring, connect};
 pub use dovecot::{
@@ -32,5 +33,6 @@ pub use gmail_layer::{
 pub use goa::{FakeGoa, GOA_NAME, GOA_PATH, GoaAccount, Tokens};
 pub use ours::ours;
 pub use process::{Helper, MissingProgram, find_program, program};
-pub use proxy::{Direction, Event, Proxy};
+pub use proxy::{Command, Direction, Event, Proxy};
 pub use sandbox::Sandbox;
+pub use seed::Snapshot;
