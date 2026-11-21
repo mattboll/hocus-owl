@@ -4,3 +4,4 @@ mod blobs;
 mod common;
 mod crash;
 mod schema;
+mod search;
