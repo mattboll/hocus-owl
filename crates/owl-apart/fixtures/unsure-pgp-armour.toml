@@ -1,0 +1,37 @@
+[[trips]]
+lang = "fr"
+subject = "Devis"
+visible = """
+Message chiffré :
+-----BEGIN PGP MESSAGE-----
+hQEMA1x2y3z4
+-----END PGP MESSAGE-----"""
+
+[[trips]]
+lang = "en"
+subject = "Quote"
+visible = """
+-----BEGIN PGP MESSAGE-----
+hQEMA9k8j7h6
+-----END PGP MESSAGE-----"""
+
+[[near-misses]]
+lang = "fr"
+subject = "Devis validé"
+visible = """
+-----BEGIN PGP SIGNED MESSAGE-----
+Hash: SHA256
+
+Bonjour, le devis est validé.
+-----BEGIN PGP SIGNATURE-----
+iQEzBAEBCAAd
+-----END PGP SIGNATURE-----"""
+
+[[near-misses]]
+lang = "en"
+subject = "My key"
+visible = """
+My public key:
+-----BEGIN PGP PUBLIC KEY BLOCK-----
+mQINBF
+-----END PGP PUBLIC KEY BLOCK-----"""

@@ -1,0 +1,21 @@
+[[trips]]
+lang = "fr"
+subject = "Devis"
+parsing = "failed"
+
+[[trips]]
+lang = "en"
+subject = "Report"
+visible = "Hi, the report is attach"
+parsing = "damaged"
+
+[[near-misses]]
+lang = "fr"
+subject = "Devis"
+visible = "Bonjour, le message est arrivé entier."
+parsing = "whole"
+
+[[near-misses]]
+lang = "en"
+subject = "Report"
+visible = "Hi, the whole message arrived."

@@ -1,0 +1,134 @@
+# The set-apart rules (docs/spec/search-mcp.md, section 7): what sets a
+# message apart from agents, as data. Every word here is folded as the
+# text it is held to (lower case, accents and ligatures dropped, runs of
+# spaces as one); line breaks and punctuation stay.
+#
+# Bump `version` whenever a rule changes: every stored message is then
+# checked again (the rescan), and a test pins this file's hash to it.
+# Each rule has, in fixtures/<id>.toml, mail that trips it and near misses
+# that do not, in French and in English.
+version = 1
+
+# A password, a code or a key given in the text: the keyword, then within
+# 40 characters a separator, then a token of 4 to 64 characters holding a
+# digit or a symbol (quotes around it and the sentence's punctuation after
+# it left out).
+[[rule]]
+id = "secret-keyword"
+reason = "secret"
+kind = "keyword-then-token"
+in = ["subject", "text"]
+keywords = [
+    "mot de passe", "mdp", "password", "passcode",
+    "code de vérification", "code de confirmation", "code de sécurité", "code d'accès",
+    "code à usage unique",
+    "verification code", "confirmation code", "security code", "access code",
+    "one-time code", "one time code", "one-time password",
+    "pin", "otp", "2fa",
+]
+within = 40
+separators = [":", "=", "est", "is", "\n"]
+token = { min = 4, max = 64 }
+
+# A subject about a code or a password reset.
+[[rule]]
+id = "secret-subject"
+reason = "secret"
+kind = "phrase"
+in = ["subject"]
+phrases = [
+    "votre code", "your code",
+    "réinitialiser votre mot de passe", "réinitialisation de votre mot de passe",
+    "reset your password", "password reset",
+]
+# `votre code postal`, `your code review`: the next word says it is no secret.
+not-followed-by = ["postal", "promo", "source", "review", "of conduct"]
+
+# A private key block, of any kind (PEM, OpenSSH, PGP).
+[[rule]]
+id = "secret-private-key"
+reason = "secret"
+kind = "line"
+in = ["text"]
+all = ["-----begin ", "private key"]
+
+# Well-known token shapes: the prefix at a word's start, then at least
+# `tail` characters of [a-z0-9_-] holding a digit (a slug such as
+# `sk-ski-resorts-in-the-alps` holds none).
+[[rule]]
+id = "secret-token"
+reason = "secret"
+kind = "token-shape"
+in = ["subject", "text"]
+shapes = [
+    { prefix = "ghp_", tail = 36 },
+    { prefix = "glpat-", tail = 20 },
+    { prefix = "xoxb-", tail = 20 },
+    { prefix = "akia", tail = 16 },
+    { prefix = "sk-", tail = 20 },
+]
+
+# Key files and password vaults, by an attachment's name.
+[[rule]]
+id = "secret-key-file"
+reason = "secret"
+kind = "file-name"
+in = ["attachment-names"]
+extensions = [".kdbx", ".pem", ".key", ".p12", ".pfx", ".ovpn"]
+names = ["id_rsa", "id_ed25519", "id_ecdsa", "id_dsa"]
+
+# A confidentiality marker: anywhere in the subject or an attachment's
+# name; in a text, alone on its line (with other markers at most) or in its
+# first sentence. Not in a legal footer: a marker whose paragraph holds one
+# of `footers` ("ce message est confidentiel et destiné exclusivement à
+# ses destinataires") ends most business mail and would set it all apart.
+[[rule]]
+id = "confidential-marker"
+reason = "confidential"
+kind = "marker"
+in = ["subject", "attachment-names", "text"]
+markers = [
+    "confidentiel", "confidentielle", "confidentiels", "confidentielles",
+    "strictement confidentiel", "strictement confidentielle", "très confidentiel",
+    "confidential", "strictly confidential", "highly confidential",
+    "nda", "ne pas diffuser", "ne pas transférer", "diffusion restreinte",
+    "do not forward", "do not distribute", "internal only",
+]
+footers = [
+    "destinataire", "destinataires", "reçu par erreur", "par erreur",
+    "intended recipient", "intended recipients", "received in error", "in error",
+]
+
+# A confidentiality agreement, named anywhere.
+[[rule]]
+id = "confidential-agreement"
+reason = "confidential"
+kind = "phrase"
+in = ["subject", "attachment-names", "text"]
+phrases = [
+    "accord de confidentialité", "accords de confidentialité",
+    "non-disclosure agreement", "non disclosure agreement",
+]
+
+# Encrypted mail cannot be checked: PGP/MIME, and S/MIME but for signed
+# data (an S/MIME part saying nothing of its kind may be encrypted).
+[[rule]]
+id = "unsure-encrypted"
+reason = "unsure"
+kind = "content-type"
+types = ["multipart/encrypted", "application/pkcs7-mime", "application/x-pkcs7-mime"]
+except-params = ["smime-type=signed-data", "smime-type=certs-only"]
+
+# Inline PGP: an encrypted message's armour.
+[[rule]]
+id = "unsure-pgp-armour"
+reason = "unsure"
+kind = "phrase"
+in = ["text"]
+phrases = ["-----begin pgp message-----"]
+
+# A message whose parsing failed, or whose text is damaged.
+[[rule]]
+id = "unsure-parsing"
+reason = "unsure"
+kind = "parsing"
