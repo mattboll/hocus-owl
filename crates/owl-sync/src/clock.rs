@@ -17,6 +17,11 @@ pub trait Clock: Send + Sync {
 
     /// Returns once [`Clock::now`] reaches `at`.
     fn sleep_until(&self, at: i64) -> impl Future<Output = ()> + Send;
+
+    /// How long the machine has been suspended since it started: the
+    /// boot-time clock's lead over the monotonic one. A jump means a resume
+    /// (copy.md section 7, SYNC-51).
+    fn suspended(&self) -> Duration;
 }
 
 /// The system's clock.
@@ -43,6 +48,18 @@ impl Clock for SystemClock {
             tokio::time::sleep(Duration::from_secs(left as u64).min(LOOK_EVERY)).await;
         }
     }
+
+    fn suspended(&self) -> Duration {
+        use rustix::time::{ClockId, clock_gettime};
+        let at = |id| {
+            let t = clock_gettime(id);
+            Duration::new(
+                t.tv_sec.max(0) as u64,
+                t.tv_nsec.clamp(0, 999_999_999) as u32,
+            )
+        };
+        at(ClockId::Boottime).saturating_sub(at(ClockId::Monotonic))
+    }
 }
 
 #[cfg(feature = "test-clock")]
@@ -52,6 +69,7 @@ pub use test::TestClock;
 mod test {
     use std::fs;
     use std::path::{Path, PathBuf};
+    use std::time::Duration;
 
     use super::Clock;
 
@@ -80,6 +98,21 @@ mod test {
                 let _ = fs::rename(&tmp, &self.path);
             }
         }
+
+        /// The machine sleeps for `secs` and wakes: the boot-time clock
+        /// moves ahead of the monotonic one (the wall clock too).
+        pub fn suspend(&self, secs: i64) {
+            let path = self.path.with_extension("suspended");
+            let before: i64 = fs::read_to_string(&path)
+                .ok()
+                .and_then(|t| t.trim().parse().ok())
+                .unwrap_or(0);
+            let tmp = self.path.with_extension("suspended.tmp");
+            if fs::write(&tmp, (before + secs).to_string()).is_ok() {
+                let _ = fs::rename(&tmp, &path);
+            }
+            self.set(self.now() + secs);
+        }
     }
 
     impl Clock for TestClock {
@@ -95,6 +128,14 @@ mod test {
                 self.set(at);
             }
             tokio::task::yield_now().await;
+        }
+
+        fn suspended(&self) -> Duration {
+            let secs: i64 = fs::read_to_string(self.path.with_extension("suspended"))
+                .ok()
+                .and_then(|t| t.trim().parse().ok())
+                .unwrap_or(0);
+            Duration::from_secs(secs.max(0) as u64)
         }
     }
 }

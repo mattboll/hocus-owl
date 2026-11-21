@@ -3,7 +3,7 @@
 //! loop, and what stops an account, in plain words ([`Stopped`]); the
 //! survey before the first copy ([`survey`]); the first copy itself
 //! ([`Copy`]), under the budget of its store's ledger; keeping up
-//! ([`CatchUp`]); and
+//! ([`CatchUp`]); one account's whole sync, kept running ([`Runner`]); and
 //! conversations ([`threads`]).
 
 mod catch_up;
@@ -11,6 +11,7 @@ pub mod clock;
 mod copy;
 mod message;
 mod open;
+mod runner;
 mod storage;
 pub mod survey;
 pub mod threads;
@@ -20,5 +21,6 @@ pub use clock::{Clock, SystemClock};
 pub use copy::{Copy, CopyError, Outcome, Settings, YieldWhen, set_paused};
 pub use message::HEADER_FIELDS;
 pub use open::{Opened, Opener, Stopped};
+pub use runner::{Control, RunSettings, Runner, Schedule, State};
 pub use storage::{Gone, Storage, StoreThread};
 pub use survey::{Survey, survey};
