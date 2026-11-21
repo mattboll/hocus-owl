@@ -1,0 +1,586 @@
+use std::fs;
+use std::io::{BufRead, BufReader};
+use std::marker::PhantomData;
+use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
+use std::path::{Path, PathBuf};
+use std::process::{Output, Stdio};
+use std::sync::OnceLock;
+use std::time::{Duration, Instant};
+
+use crate::{Helper, Sandbox, program};
+
+/// The user a test logs in as, and its password: the server is the test's
+/// own, on 127.0.0.1.
+pub const USER: &str = "owl";
+pub const PASSWORD: &str = "owl-bench";
+
+/// The mailboxes every bench Dovecot has, with their special use, as Gmail
+/// gives a client its own (spike 6).
+pub const SPECIAL_USE: [(&str, &str); 5] = [
+    ("Drafts", "\\Drafts"),
+    ("Sent", "\\Sent"),
+    ("Archive", "\\Archive"),
+    ("Junk", "\\Junk"),
+    ("Trash", "\\Trash"),
+];
+
+/// How a test wants its Dovecot.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct DovecotSetup {
+    /// QRESYNC left out of CAPABILITY, as Gmail does (spike 6).
+    pub hide_qresync: bool,
+}
+
+/// A Dovecot of the test's own: unprivileged, on 127.0.0.1 at a free port,
+/// its configuration, user and mail in the sandbox. Stopped by its PID when
+/// dropped, and waited for until none of its processes is left.
+#[derive(Debug)]
+pub struct Dovecot<'s> {
+    master: Option<Helper>,
+    dir: PathBuf,
+    port: u16,
+    _sandbox: PhantomData<&'s Sandbox>,
+}
+
+/// Dovecot's two configuration languages.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Language {
+    /// 2.3: Ubuntu 24.04's, in CI.
+    V23,
+    /// 2.4: Debian testing's.
+    V24,
+}
+
+/// The capabilities Dovecot 2.3 gives after LOGIN, QRESYNC left out: 2.3
+/// can only replace the list, not take one out.
+const CAPABILITY_23_WITHOUT_QRESYNC: &str = "IMAP4rev1 SASL-IR LOGIN-REFERRALS ID ENABLE IDLE \
+    SORT SORT=DISPLAY THREAD=REFERENCES THREAD=REFS THREAD=ORDEREDSUBJECT MULTIAPPEND \
+    URL-PARTIAL CATENATE UNSELECT CHILDREN NAMESPACE UIDPLUS LIST-EXTENDED I18NLEVEL=1 \
+    CONDSTORE ESEARCH ESORT SEARCHRES WITHIN CONTEXT=SEARCH LIST-STATUS BINARY MOVE \
+    SNIPPET=FUZZY PREVIEW=FUZZY PREVIEW STATUS=SIZE SAVEDATE LITERAL+ NOTIFY SPECIAL-USE";
+
+/// Tries at a new port when another program took the one chosen, between
+/// the bench's look and Dovecot's bind.
+const PORT_TRIES: usize = 5;
+
+impl Sandbox {
+    /// Starts a Dovecot with every capability shown.
+    pub fn dovecot(&self) -> Dovecot<'_> {
+        self.dovecot_with(DovecotSetup::default())
+    }
+
+    pub fn dovecot_with(&self, setup: DovecotSetup) -> Dovecot<'_> {
+        let dir = self.root().join("dovecot");
+        // `run` is Dovecot's own: it makes it readable by all, inside the
+        // sandbox's 0700 folder.
+        for folder in ["run", "state", "home"] {
+            fs::create_dir_all(dir.join(folder)).expect("cannot make Dovecot's folders");
+        }
+        fs::write(dir.join("users"), format!("{USER}:{{PLAIN}}{PASSWORD}\n"))
+            .expect("cannot write Dovecot's users");
+        let greeting = format!(
+            "owl-bench {}",
+            self.root().file_name().unwrap().to_string_lossy()
+        );
+        let language = language();
+        let mut last_log = String::new();
+        for _ in 0..PORT_TRIES {
+            let port = free_port();
+            let text = config(language, &dir, port, &greeting, setup);
+            fs::write(dir.join("dovecot.conf"), text)
+                .expect("cannot write Dovecot's configuration");
+            // A former try's words must not be taken for this one's.
+            let _ = fs::remove_file(dir.join("dovecot.log"));
+            let stderr =
+                fs::File::create(dir.join("stderr")).expect("cannot open Dovecot's stderr");
+            let mut command = self.command("dovecot");
+            command
+                .arg("-F")
+                .arg("-c")
+                .arg(dir.join("dovecot.conf"))
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(stderr);
+            let mut master = Helper::spawn("dovecot", command);
+            match wait_ready(&mut master, &dir, port, &greeting) {
+                Ready::Yes => {
+                    return Dovecot {
+                        master: Some(master),
+                        dir,
+                        port,
+                        _sandbox: PhantomData,
+                    };
+                }
+                Ready::PortTaken => {
+                    last_log = logs(&dir);
+                    continue;
+                }
+                Ready::No(why) => panic!("Dovecot did not start: {why}\n{}", logs(&dir)),
+            }
+        }
+        panic!("Dovecot found no free port in {PORT_TRIES} tries\n{last_log}")
+    }
+}
+
+enum Ready {
+    Yes,
+    PortTaken,
+    No(String),
+}
+
+fn wait_ready(master: &mut Helper, dir: &Path, port: u16, greeting: &str) -> Ready {
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        if let Some(status) = master.ended() {
+            // Dovecot ends at once when it cannot listen.
+            if logs(dir).contains("Address already in use") {
+                return Ready::PortTaken;
+            }
+            return Ready::No(format!("it ended: {status}"));
+        }
+        if let Ok(stream) = TcpStream::connect((Ipv4Addr::LOCALHOST, port)) {
+            stream
+                .set_read_timeout(Some(Duration::from_secs(5)))
+                .expect("a timeout");
+            let mut line = String::new();
+            let _ = BufReader::new(stream).read_line(&mut line);
+            if line.starts_with("* OK") && line.trim_end().ends_with(greeting) {
+                return Ready::Yes;
+            }
+            // Someone else's server at that port: Dovecot will end, unable
+            // to listen.
+        }
+        if Instant::now() > deadline {
+            return Ready::No("it did not greet within 20 s".to_owned());
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+impl Dovecot<'_> {
+    pub fn port(&self) -> u16 {
+        self.port
+    }
+
+    pub fn addr(&self) -> SocketAddr {
+        SocketAddr::from((Ipv4Addr::LOCALHOST, self.port))
+    }
+
+    /// The master's PID.
+    pub fn pid(&self) -> u32 {
+        self.master.as_ref().expect("running").pid()
+    }
+
+    /// The master and the processes it runs now (its log, auth, IMAP
+    /// sessions…).
+    pub fn pids(&self) -> Vec<u32> {
+        let master = self.pid();
+        let mut pids = vec![master];
+        pids.extend(children(master));
+        pids
+    }
+
+    /// Saves `message` into `mailbox`, as a delivery would, and gives its
+    /// UID.
+    pub fn seed(&self, mailbox: &str, message: &[u8]) -> u32 {
+        let before = self.uids(mailbox);
+        self.doveadm_with_input(&["save", "-u", USER, "-m", mailbox], message);
+        let after = self.uids(mailbox);
+        after
+            .into_iter()
+            .find(|uid| !before.contains(uid))
+            .unwrap_or_else(|| panic!("the message seeded into {mailbox} has no UID"))
+    }
+
+    /// Saves each message of the fixture folder `name` ([`fixture`]) into
+    /// `mailbox`, in their files' order, and gives their UIDs.
+    pub fn seed_fixture(&self, mailbox: &str, name: &str) -> Vec<u32> {
+        fixture_messages(name)
+            .iter()
+            .map(|path| {
+                let bytes = fs::read(path)
+                    .unwrap_or_else(|e| panic!("cannot read {}: {e}", path.display()));
+                self.seed(mailbox, &bytes)
+            })
+            .collect()
+    }
+
+    /// The UIDs `mailbox` holds on the server, read past any IMAP session.
+    pub fn uids(&self, mailbox: &str) -> Vec<u32> {
+        self.fetch(mailbox, "1:*")
+            .into_iter()
+            .map(|(uid, _)| uid)
+            .collect()
+    }
+
+    /// The flags of `uid` in `mailbox` on the server; `None` when it is not
+    /// there.
+    pub fn flags(&self, mailbox: &str, uid: u32) -> Option<Vec<String>> {
+        self.fetch(mailbox, &uid.to_string())
+            .into_iter()
+            .find(|(u, _)| *u == uid)
+            .map(|(_, flags)| flags)
+    }
+
+    fn fetch(&self, mailbox: &str, uids: &str) -> Vec<(u32, Vec<String>)> {
+        let out = self.doveadm(&[
+            "-f",
+            "tab",
+            "fetch",
+            "-u",
+            USER,
+            "uid flags",
+            "mailbox",
+            mailbox,
+            "uid",
+            uids,
+        ]);
+        out.lines()
+            .skip(1)
+            .filter(|l| !l.trim().is_empty())
+            .map(|line| {
+                let (uid, flags) = line.split_once('\t').unwrap_or((line, ""));
+                let uid = uid
+                    .trim()
+                    .parse()
+                    .unwrap_or_else(|_| panic!("doveadm said a UID `{uid}`"));
+                // Dovecot's own, never Gmail's nor a client's.
+                let flags = flags
+                    .split_whitespace()
+                    .filter(|f| *f != "\\Recent")
+                    .map(str::to_owned)
+                    .collect();
+                (uid, flags)
+            })
+            .collect()
+    }
+
+    /// "The phone": another client of the same account, changing it
+    /// through `doveadm` while the test's client is connected.
+    pub fn phone(&self) -> Phone<'_> {
+        Phone { dovecot: self }
+    }
+
+    /// The configuration, the log and what Dovecot wrote on its stderr, for
+    /// a test's failure message.
+    pub fn logs(&self) -> String {
+        logs(&self.dir)
+    }
+
+    fn doveadm(&self, args: &[&str]) -> String {
+        self.doveadm_with_input(args, b"")
+    }
+
+    fn doveadm_with_input(&self, args: &[&str], input: &[u8]) -> String {
+        use std::io::Write;
+        let mut command = std::process::Command::new(program("doveadm"));
+        command
+            .env_clear()
+            .env("PATH", "/usr/bin:/bin")
+            .arg("-c")
+            .arg(self.dir.join("dovecot.conf"))
+            .args(args)
+            .current_dir(&self.dir)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        let mut child = command
+            .spawn()
+            .unwrap_or_else(|e| panic!("cannot start doveadm: {e}"));
+        let mut stdin = child.stdin.take().expect("piped");
+        stdin
+            .write_all(input)
+            .unwrap_or_else(|e| panic!("cannot give doveadm its input: {e}"));
+        drop(stdin);
+        let Output {
+            status,
+            stdout,
+            stderr,
+        } = child
+            .wait_with_output()
+            .unwrap_or_else(|e| panic!("doveadm did not end: {e}"));
+        assert!(
+            status.success(),
+            "doveadm {args:?} failed ({status}): {}\n{}",
+            String::from_utf8_lossy(&stderr),
+            self.logs()
+        );
+        String::from_utf8(stdout).expect("doveadm writes UTF-8")
+    }
+}
+
+impl Drop for Dovecot<'_> {
+    fn drop(&mut self) {
+        let Some(master) = self.master.take() else {
+            return;
+        };
+        // Read before the master ends: its children are then anyone's.
+        let children = children(master.pid());
+        drop(master);
+        // They end on their own once the master is gone; a test that ends
+        // leaves none behind.
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while children.iter().any(|pid| alive(*pid)) && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+}
+
+/// Another client of the account, acting while the test's is connected.
+#[derive(Debug)]
+pub struct Phone<'d> {
+    dovecot: &'d Dovecot<'d>,
+}
+
+impl Phone<'_> {
+    pub fn flag(&self, mailbox: &str, uid: u32, flag: &str) {
+        self.flags("add", mailbox, uid, flag);
+    }
+
+    pub fn unflag(&self, mailbox: &str, uid: u32, flag: &str) {
+        self.flags("remove", mailbox, uid, flag);
+    }
+
+    fn flags(&self, how: &str, mailbox: &str, uid: u32, flag: &str) {
+        self.dovecot.doveadm(&[
+            "flags",
+            how,
+            "-u",
+            USER,
+            flag,
+            "mailbox",
+            mailbox,
+            "uid",
+            &uid.to_string(),
+        ]);
+    }
+
+    /// Moves `uid` from `mailbox` to `to`.
+    pub fn move_to(&self, mailbox: &str, uid: u32, to: &str) {
+        self.dovecot.doveadm(&[
+            "move",
+            "-u",
+            USER,
+            to,
+            "mailbox",
+            mailbox,
+            "uid",
+            &uid.to_string(),
+        ]);
+    }
+
+    /// Expunges `uid` from `mailbox`: on the test's own server only.
+    pub fn expunge(&self, mailbox: &str, uid: u32) {
+        self.dovecot.doveadm(&[
+            "expunge",
+            "-u",
+            USER,
+            "mailbox",
+            mailbox,
+            "uid",
+            &uid.to_string(),
+        ]);
+    }
+}
+
+/// The fixture folder `name` of the bench's `fixtures/`: mail of our own,
+/// with its `SOURCE`.
+pub fn fixture(name: &str) -> PathBuf {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("fixtures")
+        .join(name);
+    assert!(
+        path.join("SOURCE").is_file(),
+        "the fixture folder {} has no SOURCE",
+        path.display()
+    );
+    path
+}
+
+/// The messages (`*.eml`) of the fixture folder `name`, in their names'
+/// order.
+pub fn fixture_messages(name: &str) -> Vec<PathBuf> {
+    let mut paths: Vec<PathBuf> = fs::read_dir(fixture(name))
+        .expect("a fixture folder reads")
+        .map(|entry| entry.expect("a fixture folder reads").path())
+        .filter(|path| path.extension().is_some_and(|e| e == "eml"))
+        .collect();
+    paths.sort();
+    paths
+}
+
+fn language() -> Language {
+    static LANGUAGE: OnceLock<Language> = OnceLock::new();
+    *LANGUAGE.get_or_init(|| {
+        let out = std::process::Command::new(program("dovecot"))
+            .arg("--version")
+            .env_clear()
+            .output()
+            .expect("dovecot --version runs");
+        let version = String::from_utf8_lossy(&out.stdout).into_owned();
+        let mut numbers = version.split(['.', ' ']).map(|n| n.parse::<u32>().ok());
+        match (numbers.next().flatten(), numbers.next().flatten()) {
+            (Some(2), Some(3)) => Language::V23,
+            (Some(2), Some(m)) if m >= 4 => Language::V24,
+            _ => panic!(
+                "the bench knows Dovecot 2.3 and 2.4, not `{}`",
+                version.trim()
+            ),
+        }
+    })
+}
+
+/// A port nobody listens on now. Another program may take it before
+/// Dovecot does: [`Sandbox::dovecot_with`] then tries another.
+fn free_port() -> u16 {
+    TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+        .and_then(|l| l.local_addr())
+        .expect("a free port on 127.0.0.1")
+        .port()
+}
+
+fn config(
+    language: Language,
+    dir: &Path,
+    port: u16,
+    greeting: &str,
+    setup: DovecotSetup,
+) -> String {
+    let dir = dir.to_str().expect("the sandbox's path is UTF-8");
+    let (user, group) = identity();
+    let (uid, gid) = (
+        rustix::process::getuid().as_raw(),
+        rustix::process::getgid().as_raw(),
+    );
+    let mut text = String::new();
+    let mut line = |l: String| {
+        text.push_str(&l);
+        text.push('\n');
+    };
+    if language == Language::V24 {
+        line("dovecot_config_version = 2.4.0".into());
+        line("dovecot_storage_version = 2.4.0".into());
+    }
+    line(format!("base_dir = {dir}/run"));
+    line(format!("state_dir = {dir}/state"));
+    line(format!("log_path = {dir}/dovecot.log"));
+    line(format!("default_internal_user = {user}"));
+    line(format!("default_internal_group = {group}"));
+    line(format!("default_login_user = {user}"));
+    line("protocols = imap".into());
+    line("listen = 127.0.0.1".into());
+    line("ssl = no".into());
+    line(format!("login_greeting = {greeting}"));
+    match language {
+        Language::V23 => {
+            line("disable_plaintext_auth = no".into());
+            line("mail_location = maildir:~/Maildir".into());
+            if setup.hide_qresync {
+                line(format!("imap_capability = {CAPABILITY_23_WITHOUT_QRESYNC}"));
+            }
+        }
+        Language::V24 => {
+            line("auth_allow_cleartext = yes".into());
+            line("mail_driver = maildir".into());
+            line("mail_path = ~/Maildir".into());
+            // 2.4 adds keywords of its own ($HasNoAttachment) that Gmail
+            // never sets.
+            line("mail_attachment_detection_options =".into());
+            if setup.hide_qresync {
+                line("imap_capability {\n  QRESYNC = no\n}".into());
+            }
+        }
+    }
+    line("namespace inbox {\n  inbox = yes\n  separator = /".into());
+    for (name, used) in SPECIAL_USE {
+        line(format!(
+            "  mailbox {name} {{\n    special_use = {used}\n    auto = subscribe\n  }}"
+        ));
+    }
+    line("}".into());
+    line(format!(
+        "service imap-login {{\n  chroot =\n  inet_listener imap {{\n    port = {port}\n  }}\n  \
+         inet_listener imaps {{\n    port = 0\n  }}\n}}"
+    ));
+    line("service anvil {\n  chroot =\n}".into());
+    match language {
+        Language::V23 => {
+            line(format!(
+                "passdb {{\n  driver = passwd-file\n  args = {dir}/users\n}}"
+            ));
+            line(format!(
+                "userdb {{\n  driver = static\n  args = uid={uid} gid={gid} home={dir}/home/%u\n}}"
+            ));
+        }
+        Language::V24 => {
+            line(format!(
+                "passdb passwd-file {{\n  passwd_file_path = {dir}/users\n}}"
+            ));
+            line(format!(
+                "userdb static {{\n  fields {{\n    uid = {uid}\n    gid = {gid}\n    \
+                 home = {dir}/home/%{{user}}\n  }}\n}}"
+            ));
+        }
+    }
+    text
+}
+
+/// This process's user and group names: Dovecot runs all its processes as
+/// them, never as root.
+fn identity() -> (String, String) {
+    let uid = rustix::process::getuid().as_raw();
+    let gid = rustix::process::getgid().as_raw();
+    let name = |file: &str, id: u32| {
+        fs::read_to_string(file)
+            .unwrap_or_default()
+            .lines()
+            .find_map(|l| {
+                let mut fields = l.split(':');
+                let name = fields.next()?;
+                fields.next()?;
+                (fields.next()?.parse::<u32>().ok()? == id).then(|| name.to_owned())
+            })
+            .unwrap_or_else(|| panic!("no name for the id {id} in {file}, which Dovecot needs"))
+    };
+    (name("/etc/passwd", uid), name("/etc/group", gid))
+}
+
+fn logs(dir: &Path) -> String {
+    let read = |name: &str| fs::read_to_string(dir.join(name)).unwrap_or_default();
+    format!(
+        "--- Dovecot's configuration\n{}--- its log\n{}--- its stderr\n{}",
+        read("dovecot.conf"),
+        read("dovecot.log"),
+        read("stderr")
+    )
+}
+
+/// The processes whose parent is `pid`.
+fn children(pid: u32) -> Vec<u32> {
+    let Ok(entries) = fs::read_dir("/proc") else {
+        return Vec::new();
+    };
+    entries
+        .filter_map(|e| e.ok()?.file_name().to_str()?.parse::<u32>().ok())
+        .filter(|child| {
+            fs::read_to_string(format!("/proc/{child}/stat"))
+                .ok()
+                .and_then(|stat| {
+                    // The name, in parentheses, may hold spaces.
+                    let rest = stat.rsplit_once(')')?.1;
+                    rest.split_whitespace().nth(1)?.parse::<u32>().ok()
+                })
+                == Some(pid)
+        })
+        .collect()
+}
+
+/// Running, a zombie aside.
+pub fn alive(pid: u32) -> bool {
+    match fs::read_to_string(format!("/proc/{pid}/stat")) {
+        Ok(stat) => !stat
+            .rsplit_once(')')
+            .is_some_and(|(_, rest)| rest.trim_start().starts_with('Z')),
+        Err(_) => false,
+    }
+}

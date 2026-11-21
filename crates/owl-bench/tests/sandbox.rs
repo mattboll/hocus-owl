@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-use owl_bench::{Sandbox, find_program};
+use owl_bench::{Sandbox, alive, find_program};
 
 #[test]
 fn programs_see_only_the_sandbox() {
@@ -86,13 +86,17 @@ fn a_killed_test_leaves_no_helper() {
             break;
         }
     }
-    assert_eq!(pids.len(), 2, "the held test did not start its keyring");
+    assert!(
+        pids.len() > 3,
+        "the held test did not start its keyring and Dovecot: {pids:?}"
+    );
     assert!(pids.iter().all(|pid| alive(*pid)));
 
     test.kill().unwrap();
     test.wait().unwrap();
 
-    let deadline = Instant::now() + Duration::from_secs(5);
+    // Dovecot's processes end on their own once their master is killed.
+    let deadline = Instant::now() + Duration::from_secs(10);
     while pids.iter().any(|pid| alive(*pid)) {
         assert!(
             Instant::now() < deadline,
@@ -106,16 +110,6 @@ fn a_killed_test_leaves_no_helper() {
     std::fs::remove_dir_all(&root).unwrap();
 }
 
-/// Running, a zombie aside.
-fn alive(pid: u32) -> bool {
-    match std::fs::read_to_string(format!("/proc/{pid}/stat")) {
-        Ok(stat) => !stat
-            .rsplit_once(')')
-            .is_some_and(|(_, rest)| rest.trim_start().starts_with('Z')),
-        Err(_) => false,
-    }
-}
-
 #[tokio::test]
 #[ignore = "started, then killed, by a_killed_test_leaves_no_helper"]
 async fn holds_helpers() {
@@ -124,8 +118,12 @@ async fn holds_helpers() {
     }
     let sandbox = Sandbox::new();
     let keyring = sandbox.keyring().await;
+    let dovecot = sandbox.dovecot();
     println!("root {}", sandbox.root().display());
-    println!("pids {} {}", keyring.pid(), keyring.bus().pid());
+    let mut pids = vec![keyring.pid(), keyring.bus().pid()];
+    pids.extend(dovecot.pids());
+    let pids: Vec<String> = pids.iter().map(u32::to_string).collect();
+    println!("pids {}", pids.join(" "));
     std::io::stdout().flush().unwrap();
     tokio::time::sleep(Duration::from_secs(60)).await;
 }

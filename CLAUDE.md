@@ -125,8 +125,25 @@ in the developer's environment: code under test reads the sandbox's
 variables (`Sandbox::var`, `Paths::from_lookup`), never the process's,
 and reaches D-Bus only through `owl_bench::connect`, which refuses any
 bus the bench did not start. Start helpers from the test's own thread
-(their parent-death signal follows it). Tests on the Gmail **test**
-account are `#[ignore]`d and never run in CI; run them on purpose only:
+(their parent-death signal follows it).
+
+`Sandbox::dovecot()` runs Dovecot unprivileged on 127.0.0.1 at a free
+port (user `owl`, password `owl-bench`), its files in the sandbox, with a
+2.3 or 2.4 configuration chosen from `dovecot --version`;
+`dovecot_with(DovecotSetup { hide_qresync: true })` hides QRESYNC as Gmail
+does. Mail is seeded and "the phone" acts through `doveadm`
+(`seed_fixture("INBOX", "three")`, `phone().flag(…)`, `uids`, `flags`);
+fixtures live in `crates/owl-bench/fixtures/<name>/`, each with its
+`SOURCE`. `Proxy::start(dovecot.addr())` puts the fault proxy, in the
+test's process, between client and server; the test scripts it (`cut`,
+`cut_after_answer("UID MOVE")`, `drop_command`, `delay`, `freeze`,
+`refuse`, `limit`, `cut_after_bytes`) and reads what it did (`record`,
+`wait_for`).
+
+Tests on the Gmail **test** account are `#[ignore]`d, named `gmail::…`,
+take the account from `owl_bench::gmail_test_account()`, and never run in
+CI (`[profile.ci]`'s default filter leaves them out); run them on purpose
+only:
 
 ```sh
 OWL_TEST_GMAIL=<the test account's address> cargo nextest run --run-ignored only gmail::
