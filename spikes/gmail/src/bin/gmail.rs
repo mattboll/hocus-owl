@@ -166,7 +166,117 @@ fn main() -> Res<()> {
                 }
             }
         }
-        _ => eprintln!("gmail caps|setup|snap NAME|diff A B|draft-replace|labels-timing|token-refresh [SECS]"),
+        Some("drafts-test") => drafts_test()?,
+        Some("drafts-cleanup") => {
+            // Moves every test draft ("owl-draft…" subjects) to the Trash.
+            let mut i = goa::imap()?;
+            let drafts = special(&mut i, "\\Drafts")?;
+            let trash = special(&mut i, "\\Trash")?;
+            i.ok(&format!("SELECT \"{drafts}\""))?;
+            let mut uids = search_uids(&i.ok("UID SEARCH SUBJECT \"owl-draft\"")?);
+            uids.extend(search_uids(&i.ok("UID SEARCH SUBJECT \"Re: owl-label-test\"")?));
+            if !uids.is_empty() {
+                i.ok(&format!("UID MOVE {} \"{trash}\"", uids.join(",")))?;
+            }
+            println!("moved {} test drafts to the Trash", uids.len());
+        }
+        _ => eprintln!("gmail caps|setup|snap NAME|diff A B|draft-replace|drafts-test|drafts-cleanup|labels-timing|token-refresh [SECS]"),
     }
+    Ok(())
+}
+
+fn search_uids(s: &[Line]) -> Vec<String> {
+    s.iter().flat_map(|l| l.text().split_whitespace().skip(2).map(str::to_string).collect::<Vec<_>>()).collect()
+}
+
+fn appenduid(t: &Line) -> Option<String> {
+    let s = t.text();
+    let i = s.find("APPENDUID ")?;
+    s[i + 10..].split([' ', ']']).nth(1).map(str::to_string)
+}
+
+/// The draft with this UID in the drafts mailbox: its thread, its id.
+fn draft_ids(i: &mut Imap, drafts: &str, uid: &str) -> Res<(String, String)> {
+    i.ok(&format!("SELECT \"{drafts}\""))?;
+    let f = i.ok(&format!("UID FETCH {uid} (X-GM-THRID X-GM-MSGID)"))?;
+    let t = f.iter().map(|l| l.text()).find(|t| t.contains("X-GM-THRID")).ok_or("draft not found")?;
+    Ok((fetch_field(&t, "X-GM-THRID").unwrap_or_default(), fetch_field(&t, "X-GM-MSGID").unwrap_or_default()))
+}
+
+/// What a subject looks like through IMAP: drafts mailbox, All Mail with
+/// `\Draft`, the Trash.
+fn census(i: &mut Imap, subject: &str, boxes: &[(&str, &str)]) -> Res<String> {
+    let mut out = vec![];
+    for (name, mb) in boxes {
+        i.ok(&format!("EXAMINE \"{mb}\""))?;
+        let uids = search_uids(&i.ok(&format!("UID SEARCH SUBJECT \"{subject}\""))?);
+        let mut rows = vec![];
+        if !uids.is_empty() {
+            for l in i.ok(&format!("UID FETCH {} (X-GM-THRID X-GM-LABELS FLAGS)", uids.join(",")))? {
+                let t = l.text();
+                if t.contains("FETCH (") {
+                    rows.push(format!("uid {} thr …{} {} {}", fetch_field(&t, "UID").unwrap_or_default(), fetch_field(&t, "X-GM-THRID").unwrap_or_default().chars().rev().take(6).collect::<String>().chars().rev().collect::<String>(), fetch_field(&t, "X-GM-LABELS").unwrap_or_default(), fetch_field(&t, "FLAGS").unwrap_or_default()));
+                }
+            }
+        }
+        out.push(format!("  {name}: {} [{}]", rows.len(), rows.join("; ")));
+    }
+    Ok(redact(&out.join("\n")))
+}
+
+fn drafts_test() -> Res<()> {
+    let id = test_account().ok_or("OWL_TEST_ACCOUNT")?;
+    let mut i = goa::imap()?;
+    i.keep_log = false;
+    let drafts = special(&mut i, "\\Drafts")?;
+    let trash = special(&mut i, "\\Trash")?;
+    let all = special(&mut i, "\\All")?;
+    let boxes = [("drafts", drafts.as_str()), ("all mail", all.as_str()), ("trash", trash.as_str())];
+    let n: u32 = rand::random::<u32>() % 100000;
+    let msg = |subj: &str, mid: &str, refs: Option<&str>, body: &str| {
+        let r = refs.map(|r| format!("In-Reply-To: {r}\r\nReferences: {r}\r\n")).unwrap_or_default();
+        format!("From: {id}\r\nTo: {id}\r\nSubject: {subj}\r\nMessage-ID: {mid}\r\n{r}MIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n{body}\r\n")
+    };
+
+    // Case A: a new message, saved twice; the second carries a References
+    // to the first, then the first goes to the Trash.
+    let subj = format!("owl-draft-new-{n}");
+    let m1 = format!("<owl-{n}-v1@hocus-owl.invalid>");
+    let m2 = format!("<owl-{n}-v2@hocus-owl.invalid>");
+    let u1 = appenduid(&i.append(&drafts, "\\Draft \\Seen", msg(&subj, &m1, None, "Version 1.").as_bytes())?).ok_or("no APPENDUID")?;
+    let (t1, _) = draft_ids(&mut i, &drafts, &u1)?;
+    let u2 = appenduid(&i.append(&drafts, "\\Draft \\Seen", msg(&subj, &m2, Some(&m1), "Version 2.").as_bytes())?).ok_or("no APPENDUID")?;
+    let (t2, _) = draft_ids(&mut i, &drafts, &u2)?;
+    // a version without References, to compare
+    let m3 = format!("<owl-{n}-v3@hocus-owl.invalid>");
+    let u3 = appenduid(&i.append(&drafts, "\\Draft \\Seen", msg(&subj, &m3, None, "Version 3, no References.").as_bytes())?).ok_or("no APPENDUID")?;
+    let (t3, _) = draft_ids(&mut i, &drafts, &u3)?;
+    println!("A, a new message: v1 thread …{}, v2 (References v1) same thread: {}, v3 (no References) same thread: {}", &t1[t1.len().saturating_sub(6)..], t2 == t1, t3 == t1);
+    i.ok(&format!("SELECT \"{drafts}\""))?;
+    i.ok(&format!("UID MOVE {u3} \"{trash}\""))?;
+    i.ok(&format!("UID MOVE {u1} \"{trash}\""))?;
+    println!("after moving v1 and v3 to the Trash:\n{}", census(&mut i, &subj, &boxes)?);
+
+    // Case B: a reply to "owl-label-test", saved twice with In-Reply-To and
+    // References to it; the first version then goes to the Trash.
+    i.ok(&format!("EXAMINE \"{all}\""))?;
+    let s = i.ok("UID SEARCH SUBJECT \"owl-label-test\"")?;
+    let ou = search_uids(&s).into_iter().next().ok_or("owl-label-test not found")?;
+    let f = i.ok(&format!("UID FETCH {ou} (X-GM-THRID BODY.PEEK[HEADER.FIELDS (MESSAGE-ID)])"))?;
+    let ft = f.iter().map(|l| l.text()).find(|t| t.contains("X-GM-THRID")).ok_or("no fetch")?;
+    let othr = fetch_field(&ft, "X-GM-THRID").unwrap_or_default();
+    let omid = ft.lines().find(|l| l.to_ascii_lowercase().starts_with("message-id:")).and_then(|l| l.split_once(':')).map(|x| x.1.trim().to_string()).ok_or("no Message-ID")?;
+    let rsubj = "Re: owl-label-test";
+    let r1 = format!("<owl-{n}-r1@hocus-owl.invalid>");
+    let r2 = format!("<owl-{n}-r2@hocus-owl.invalid>");
+    let ru1 = appenduid(&i.append(&drafts, "\\Draft \\Seen", msg(rsubj, &r1, Some(&omid), "owl-draft reply, version 1.").as_bytes())?).ok_or("no APPENDUID")?;
+    let (rt1, _) = draft_ids(&mut i, &drafts, &ru1)?;
+    let ru2 = appenduid(&i.append(&drafts, "\\Draft \\Seen", msg(rsubj, &r2, Some(&omid), "owl-draft reply, version 2.").as_bytes())?).ok_or("no APPENDUID")?;
+    let (rt2, _) = draft_ids(&mut i, &drafts, &ru2)?;
+    println!("B, a reply: v1 in the original's thread: {}, v2 in it: {}", rt1 == othr, rt2 == othr);
+    i.ok(&format!("SELECT \"{drafts}\""))?;
+    i.ok(&format!("UID MOVE {ru1} \"{trash}\""))?;
+    println!("after moving v1 to the Trash:\n{}", census(&mut i, "owl-draft reply", &boxes)?);
+    println!("subjects to check in the web tab: \"{subj}\" (a new message) and \"{rsubj}\" (a reply)");
     Ok(())
 }

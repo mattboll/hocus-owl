@@ -126,8 +126,8 @@ weak point is that app passwords may be refused on a Workspace account
 - **GOA's token does not open the Gmail API**: `users.getProfile` and
   `users.drafts.list` answer 403 `accessNotConfigured` (the API is not
   enabled in GNOME's Cloud project). With GOA the client has IMAP and
-  SMTP only; the API (wanted for drafts, decision 0002) needs our own
-  OAuth client.
+  SMTP only, which is enough: drafts stay on IMAP (decision 0002), so
+  nothing waits for our own OAuth client.
 - **Our own OAuth client** (loopback, PKCE) is deferred to a task shared
   with Hocuspanda, later. Until then: GOA, else an app password.
 

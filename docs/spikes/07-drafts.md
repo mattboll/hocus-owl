@@ -43,10 +43,38 @@ Gmail API's drafts?
   to the expunge but keeps it, flagged `\Deleted`) and the new version
   starts a thread of its own: the user sees two drafts (SYNC-12, SYNC-13
   confirmed).
-- So **drafts go through the Gmail API** (`drafts.update` keeps one draft
-  and its thread); everything else stays IMAP. Decision 0002 becomes the
-  mix it foresaw.
+- That replace was the naive one. The IMAP way Gmail expects (below)
+  keeps one draft in its thread: **drafts stay on IMAP.**
 - The phone app's offline drafts are left for sprint 7.
+
+## The IMAP way that keeps one draft (`gmail drafts-test`)
+
+On Gmail an expunge only takes a label away (SYNC-03); deleting is moving
+to the `\Trash` mailbox (`[Gmail]/Corbeille` on this account). So a new
+version is saved, then the old one is moved to the Trash:
+
+| Case | What was done | Result through IMAP |
+|---|---|---|
+| A, a new message | v1 APPENDed; v2 APPENDed with the same Subject and `References: <v1's Message-ID>`; v3 APPENDed without References | v2 **in v1's thread**; v3 in a **new** thread |
+| A, then | `UID MOVE` v1 and v3 to the Trash | Drafts: **one** draft (v2); All Mail: one `\Draft`; the Trash keeps v1 and v3, still labelled `\Draft`, until Gmail empties it (30 days) |
+| B, a reply to "owl-label-test" | v1 and v2 APPENDed, each with `In-Reply-To` and `References` to the original's Message-ID; `UID MOVE` v1 to the Trash | v1 and v2 **in the original's thread**; Drafts: **one** draft (v2); v1 in the Trash |
+
+So the rule for sprint 7: each new version carries the thread's
+`In-Reply-To`/`References` (for a new message: `References` to the
+previous version's Message-ID), is APPENDed to `\Drafts`, then the
+previous version is `UID MOVE`d to `\Trash`: the user's own draft being
+replaced, the one deletion the safety rules allow. Never `\Deleted` +
+`EXPUNGE` (it leaves the draft in place on this account).
+
+Still to confirm in the web tab: one draft "owl-draft-new-…" and one
+"Re: owl-label-test", each in one thread with the newest text. Then
+`gmail drafts-cleanup` moves the test drafts to the Trash.
+
+The account's IMAP setting "When a message is marked as deleted and
+expunged from the last visible IMAP folder" cannot be read through IMAP;
+it is unknown (the maintainer can read it in Gmail's settings, tab
+"Transfert et POP/IMAP"). What was seen: after `\Deleted` and
+`UID EXPUNGE`, the old draft stayed in Drafts, flagged `\Deleted`.
 
 ## The Gmail API with GOA's token
 
@@ -61,10 +89,6 @@ disabled. Enable it by visiting …"  reason: accessNotConfigured
 
 The scope is not the issue: the Gmail API is not enabled in GNOME's
 Google Cloud project, which issues GOA's tokens, and we cannot enable it.
-So **with GOA, the Gmail API is out of reach**: drafts through the API
-need our own OAuth client (the task shared with Hocuspanda, later).
-Until then, drafts go through IMAP, and sprint 7 has to find the IMAP
-way that keeps one draft in Gmail (for instance: a reply draft carrying
-In-Reply-To and References to stay in its thread, and the superseded
-version moved to Trash rather than expunged; to try on the test
-account).
+So **with GOA, the Gmail API is out of reach**; it would need our own
+OAuth client. Drafts do not need it: the IMAP way above keeps one
+draft.

@@ -1,4 +1,4 @@
-# 0002 — IMAP with Gmail's extensions, drafts through the Gmail API
+# 0002 — IMAP with Gmail's extensions, one engine for every provider
 
 Date: 2026-11-21 · Status: proposed
 
@@ -122,18 +122,15 @@ All on a **test** Google account, never the user's.
   0.24–0.41 ms a message, for the start and reconnections only.
 - **Gmail's snooze is an archive through IMAP** (spike 6): nothing marks
   it; the client follows the server and does not pretend to know.
-- **Drafts: the Gmail API** (spike 7). Replacing a draft through IMAP
-  leaves the old one (kept, flagged `\Deleted`, though the expunge
-  answers OK) and starts a new thread: two drafts in Gmail. The web saves
-  a new version in the same thread and drops the old one. **The
-  decision becomes the mix: IMAP for everything, drafts through the
-  Gmail API** (`drafts.create` / `drafts.update` / `drafts.get`).
-- **But not with GOA's token** (checked the same day): the Gmail API
-  answers 403 `accessNotConfigured`, the API not being enabled in GNOME's
-  Google Cloud project that issues GOA's tokens; the scope itself would
-  do. So the API's drafts need our own OAuth client (the task shared with
-  Hocuspanda, later). Until then drafts stay on IMAP, and sprint 7 looks
-  for the IMAP way that keeps one draft (spike 7's report).
+- **Drafts stay on IMAP** (spike 7). The naive replace (`\Deleted` +
+  `UID EXPUNGE`, no threading headers) leaves the old draft and starts a
+  new thread: two drafts in Gmail. The way Gmail expects keeps one: each
+  version carries the thread's `In-Reply-To`/`References` (a new
+  message: `References` to the previous version), is APPENDed to
+  `\Drafts`, and the previous one is `UID MOVE`d to `\Trash`. **No Gmail
+  API: IMAP for everything**, as proposed.
+- The Gmail API is not reachable with GOA's token anyway (403
+  `accessNotConfigured`: not enabled in GNOME's Cloud project).
 - Still running: IDLE over a day, the snooze's return (reports completed
   tomorrow). Spike 7 used Gmail on the web; the phone app's offline
   drafts are left for sprint 7.
