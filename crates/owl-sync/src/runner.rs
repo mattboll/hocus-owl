@@ -732,12 +732,41 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
                 _ => None,
             };
             let mut control = None;
-            tokio::select! {
-                c = controls.recv() => control = Some(c.unwrap_or(Control::Stop)),
-                () = sh.wake.notified() => {}
-                () = sleep_until(deadline.into()) => {}
-                () = sleep_until_utc(&self.clock, copy_at) => {}
-                () = interrupted(&mut suspends, &mut stop) => {}
+            if state.paused && idle && !crowded {
+                // Paused, the account holds this one connection (copy.md
+                // section 7), which idles on INBOX itself: new mail and
+                // changes still come within seconds.
+                let rested = async {
+                    session.examine("INBOX").await?;
+                    let leave = async {
+                        tokio::select! {
+                            c = controls.recv() => control = Some(c.unwrap_or(Control::Stop)),
+                            () = sh.wake.notified() => {}
+                            () = sleep_until(deadline.into()) => {}
+                            () = interrupted(&mut suspends, &mut stop) => {}
+                        }
+                    };
+                    session.idle(sched.idle_renew, leave).await
+                }
+                .await;
+                match rested {
+                    Ok(idled) => {
+                        // A `DONE` answered: the link is alive.
+                        last_used = Instant::now();
+                        if let Idled::Changed(_) = idled {
+                            sh.woken.store(true, Ordering::SeqCst);
+                        }
+                    }
+                    Err(e) => return self.failed(sh, w, CopyError::Imap(e), expires_at, session),
+                }
+            } else {
+                tokio::select! {
+                    c = controls.recv() => control = Some(c.unwrap_or(Control::Stop)),
+                    () = sh.wake.notified() => {}
+                    () = sleep_until(deadline.into()) => {}
+                    () = sleep_until_utc(&self.clock, copy_at) => {}
+                    () = interrupted(&mut suspends, &mut stop) => {}
+                }
             }
             if let Some(control) = control
                 && self.control(control, w)
