@@ -1,0 +1,30 @@
+# Spikes 4–5 (issues #4, #5): throwaway code that answers questions,
+# never part of the product.
+[package]
+name = "hocus-owl-spike-render"
+version = "0.0.0"
+edition = "2024"
+publish = false
+license = "MIT"
+
+[workspace]
+
+[dependencies]
+ammonia = "4.2.5"
+# MPL-2.0, used unmodified (decision 0003's answer).
+cssparser = "0.38.0"
+html5ever = "0.40.1"
+markup5ever_rcdom = "0.40.1"
+base64 = "0.22"
+# Blitz and its renderer; MPL-2.0 underneath (stylo, cssparser, selectors), unmodified.
+blitz-dom = { version = "=0.3.0-beta.4", features = ["floats"] }
+blitz-html = "=0.3.0-beta.4"
+blitz-paint = "=0.3.0-beta.4"
+blitz-traits = "=0.3.0-beta.4"
+anyrender = "0.14.0"
+anyrender_vello_cpu = "0.18.0"
+peniko = "0.6.0"
+png = "0.18"
+
+[profile.release]
+debug = 1
