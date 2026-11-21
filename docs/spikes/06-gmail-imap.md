@@ -26,13 +26,25 @@ caps`, `labels-timing`, `snap`, `diff`, `fill`, `probe`) · transcript:
 - **Labels:** in All Mail, a mail sent to oneself carries `("\\Inbox"
   "\\Sent")`; seen from INBOX, the same message's X-GM-LABELS leave out
   `\Inbox`. X-GM-MSGID and X-GM-THRID are the same in every mailbox.
-- **Timing of `UID FETCH 1:* (X-GM-LABELS)`:** see below.
+- **Timing of `UID FETCH 1:* (X-GM-LABELS)`:** 0.34 ms a message on about 1,080 (about 35 s for 100,000 if linear); below.
 - **A label set elsewhere, and Gmail's snooze:** waiting for the
   maintainer's gestures in Gmail on the web (below).
 
 ## Labels' timing
 
-To be filled in once the account holds its fill messages.
+All Mail holding about 1,080 messages (the account filled through
+APPEND, at about one message a second), two runs:
+
+| Command | Messages | Time | Per message |
+|---|---|---|---|
+| `UID FETCH 1:* (X-GM-LABELS)` | 1,078 / 1,081 | 387 / 360 ms | 0.34 ms |
+| `UID FETCH 1:* (FLAGS)` | 1,078 / 1,081 | 196 / 190 ms | 0.18 ms |
+
+If it stays linear, re-reading every label of a 100,000-message account
+takes about 35 s, and every flag about 18 s: affordable at start and
+after a reconnection, not on every IDLE wake-up. With CONDSTORE,
+`CHANGEDSINCE` limits the rest to what changed. To be measured again on
+the fuller account.
 
 ## The gestures, and what the watcher records
 
