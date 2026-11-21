@@ -1,6 +1,6 @@
 # 0003 — The HTML reader: a bake-off between Blitz and WebKitGTK, Blitz favoured
 
-Date: 2026-11-21 · Status: proposed (the bake-off decides)
+Date: 2026-11-21 · Status: proposed; the bake-off chose Blitz (2026-11-21)
 
 ## Question
 
@@ -109,6 +109,13 @@ is narrower than accepting the LGPL for GTK and WebKit.
 - **MPL-2.0 and LGPL are both accepted for dependencies used
   unmodified**, each listed by name in `deny.toml`. Blitz and WebKitGTK
   both stay in the bake-off; the maintainer judges it on screenshots.
+- **The bake-off**: the maintainer looked at the 21 mails and found
+  little difference; both renderings suit him. With quality equal, the
+  constraints decide: **Blitz**, which has no network code, needs no GTK,
+  draws into the iced window and was already favoured. WebKitGTK 6 stays
+  the fallback should Blitz fail on real mail later. Its visible faults
+  (Arial's replacement font, inline padding, collapsed borders, list
+  markers' spacing) become tickets when the reader is built.
 
 ## What spikes 4 and 5 found (2026-11-21)
 
