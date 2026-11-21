@@ -75,6 +75,17 @@ pub enum Event {
         conn: u64,
         bytes: u64,
     },
+    /// The client closed its side, or its socket died.
+    ClientClosed {
+        conn: u64,
+    },
+    /// The command never reached the server: the proxy answered `NO` (see
+    /// [`Proxy::answer_no`]).
+    AnsweredNo {
+        conn: u64,
+        tag: String,
+        command: String,
+    },
     /// Both ways ended.
     Closed {
         conn: u64,
@@ -93,6 +104,8 @@ pub struct Command {
     /// The line without its CRLF; a sign-in's verb only, never its
     /// secrets.
     pub line: String,
+    /// When the proxy read it.
+    pub at: Instant,
     pub to_client: u64,
 }
 
@@ -122,6 +135,8 @@ struct State {
     /// connection.
     cut_after_answer: Vec<String>,
     drop_command: Vec<String>,
+    /// Commands answered `NO` with these words, by the proxy.
+    answer_no: Vec<(String, String)>,
     /// The budget a new connection gets, while one is armed.
     budget: Option<u64>,
     /// The Gmail layer's settings, when it is on.
@@ -242,6 +257,18 @@ impl Proxy {
             .push(command.to_ascii_uppercase());
     }
 
+    /// The next `times` `command`s, on any connection, never reach the
+    /// server: the proxy answers each `tag NO words` (`[UNAVAILABLE]…`,
+    /// SYNC-52), and the connection goes on.
+    pub fn answer_no(&self, command: &str, words: &str, times: usize) {
+        let mut state = self.shared.lock();
+        for _ in 0..times {
+            state
+                .answer_no
+                .push((command.to_ascii_uppercase(), words.to_owned()));
+        }
+    }
+
     /// Holds each piece of what goes `direction` for `by` before passing
     /// it on; zero for none.
     pub fn delay(&self, direction: Direction, by: Duration) {
@@ -312,6 +339,38 @@ impl Proxy {
 
     pub(crate) fn with_gmail(&self, f: impl FnOnce(&mut gmail_layer::Settings)) {
         f(self.shared.lock().gmail.as_mut().expect("a Gmail layer"));
+    }
+
+    /// Cuts each open connection whose Gmail layer's session `cut` names;
+    /// how many.
+    pub(crate) fn cut_where(
+        &self,
+        cut: impl Fn(&gmail_layer::Settings, &gmail_layer::Session) -> bool,
+    ) -> usize {
+        let mut state = self.shared.lock();
+        let State {
+            conns,
+            gmail,
+            record,
+            ..
+        } = &mut *state;
+        let Some(settings) = gmail.as_ref() else {
+            return 0;
+        };
+        let mut n = 0;
+        for (id, c) in conns.iter_mut() {
+            if !c.cut
+                && c.gmail
+                    .as_ref()
+                    .is_some_and(|session| cut(settings, session))
+            {
+                c.cut();
+                record.push(Event::Cut { conn: *id });
+                n += 1;
+            }
+        }
+        self.shared.changed.notify_all();
+        n
     }
 
     /// What it did, so far.
@@ -476,6 +535,8 @@ fn accept_loop(listener: &TcpListener, target: SocketAddr, shared: &Arc<Shared>)
 enum Verdict {
     /// Pass it, then go on.
     Pass(Piece),
+    /// Pass nothing: answer the client this instead, then go on.
+    Answer(Vec<u8>),
     /// Pass it, then cut.
     PassThenStop(Piece),
     /// Pass nothing more.
@@ -493,12 +554,19 @@ fn pump(shared: &Shared, conn: u64, direction: Direction, mut from: TcpStream, m
     let mut framer = Framer::default();
     let mut buf = vec![0u8; 16 * 1024];
     let mut pieces = Vec::new();
+    let mut ended_by_client = false;
     'read: loop {
         let n = match from.read(&mut buf) {
-            Ok(0) => break,
+            Ok(0) => {
+                ended_by_client = direction == Direction::ToServer;
+                break;
+            }
             Ok(n) => n,
             Err(e) if e.kind() == ErrorKind::Interrupted => continue,
-            Err(_) => break,
+            Err(_) => {
+                ended_by_client = direction == Direction::ToServer;
+                break;
+            }
         };
         framer.push(&buf[..n], &mut pieces);
         for piece in pieces.drain(..) {
@@ -527,6 +595,9 @@ fn pump(shared: &Shared, conn: u64, direction: Direction, mut from: TcpStream, m
         }
     }
     let mut state = shared.lock();
+    if ended_by_client && state.conns.get(&conn).is_some_and(|c| !c.cut) {
+        state.record.push(Event::ClientClosed { conn });
+    }
     if let Some(c) = state.conns.get_mut(&conn) {
         let _ = c.client.shutdown(Shutdown::Both);
         let _ = c.server.shutdown(Shutdown::Both);
@@ -550,6 +621,9 @@ fn to_server(shared: &Shared, conn: u64, piece: Piece, ends: &mut Ends) -> bool 
     let (piece, then_stop) = match verdict {
         Verdict::Pass(piece) => (piece, false),
         Verdict::PassThenStop(piece) => (piece, true),
+        Verdict::Answer(bytes) => {
+            return to_client(shared, conn, Piece::whole(bytes), &ends.client);
+        }
         Verdict::Stop => {
             cut(shared, conn);
             return false;
@@ -606,6 +680,10 @@ fn to_client(shared: &Shared, conn: u64, piece: Piece, client: &Mutex<TcpStream>
             drop(client);
             cut(shared, conn);
             false
+        }
+        Verdict::Answer(bytes) => {
+            let mut client = client.lock().unwrap_or_else(|e| e.into_inner());
+            client.write_all(&bytes).is_ok()
         }
         Verdict::Stop => {
             cut(shared, conn);
@@ -666,6 +744,7 @@ fn judge(shared: &Shared, conn: u64, direction: Direction, piece: Piece) -> (Ver
         commands,
         cut_after_answer,
         drop_command,
+        answer_no,
         delay_to_server,
         delay_to_client,
         ..
@@ -688,8 +767,21 @@ fn judge(shared: &Shared, conn: u64, direction: Direction, piece: Piece) -> (Ver
                     tag: tag.clone(),
                     verb: command.clone(),
                     line,
+                    at: Instant::now(),
                     to_client: 0,
                 });
+                if let Some(i) = answer_no.iter().position(|(d, _)| *d == command) {
+                    let (_, words) = answer_no.remove(i);
+                    record.push(Event::AnsweredNo {
+                        conn,
+                        tag: tag.clone(),
+                        command,
+                    });
+                    return (
+                        Verdict::Answer(format!("{tag} NO {words}\r\n").into_bytes()),
+                        delay,
+                    );
+                }
                 if let Some(i) = drop_command.iter().position(|d| *d == command) {
                     drop_command.remove(i);
                     record.push(Event::Dropped { conn, tag, command });
