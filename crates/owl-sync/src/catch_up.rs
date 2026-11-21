@@ -206,7 +206,16 @@ impl<'a, S: Storage, C: Clock> CatchUp<'a, S, C> {
         let mut full = full;
         if cp.validity != Some(validity) {
             match (cp.validity, place.how) {
-                (None, How::Located) => {}
+                (None, How::Located) => {
+                    // Listed, not located yet: the copy stopped before it
+                    // (paused, killed). Its UIDVALIDITY is recorded as the
+                    // copy's locating does, and its places found below.
+                    let wire = place.wire.clone();
+                    self.copy
+                        .storage
+                        .run(move |s| s.mailbox_validity(&wire, validity))
+                        .await??;
+                }
                 (None, _) => {
                     caught.unwalked = true;
                     return Ok(caught);
