@@ -1,4 +1,4 @@
-# 0002 — IMAP with Gmail's extensions, one engine for every provider
+# 0002 — IMAP with Gmail's extensions, drafts through the Gmail API
 
 Date: 2026-11-21 · Status: proposed
 
@@ -117,10 +117,21 @@ All on a **test** Google account, never the user's.
   budget kept through crashes, resumed with no message fetched twice;
   the day's bytes are counted from the durable fetch log.
 - **Signing in through GOA** gives IMAP and SMTP with XOAUTH2 (spike 12).
-- Still open: a label set in another client and MODSEQ, Gmail's snooze,
-  the timing of X-GM-LABELS at scale, drafts in two clients, IDLE over a
-  day. Spike 7's "phone" is Gmail on the web; the phone app's own
-  offline drafts are left for sprint 7.
+- **A label set in another client bumps MODSEQ** (spike 6): label
+  changes are found with `CHANGEDSINCE`; re-reading every label costs
+  0.24–0.41 ms a message, for the start and reconnections only.
+- **Gmail's snooze is an archive through IMAP** (spike 6): nothing marks
+  it; the client follows the server and does not pretend to know.
+- **Drafts: the Gmail API** (spike 7). Replacing a draft through IMAP
+  leaves the old one (kept, flagged `\Deleted`, though the expunge
+  answers OK) and starts a new thread: two drafts in Gmail. The web saves
+  a new version in the same thread and drops the old one. **The
+  decision becomes the mix: IMAP for everything, drafts through the
+  Gmail API** (`drafts.create` / `drafts.update` / `drafts.get`), which
+  needs the API's scope beside IMAP's in the sign-in.
+- Still running: IDLE over a day, the snooze's return (reports completed
+  tomorrow). Spike 7 used Gmail on the web; the phone app's offline
+  drafts are left for sprint 7.
 
 ## Evidence
 

@@ -65,7 +65,9 @@ systemctl --user stop owl-idle        # stop it
 # its log: ~/github/hocus-owl-target/spike-data/gmail/idle.jsonl
 ```
 
-Results: to be filled in after a day.
+Results so far (the first hours): two mails, noticed 1.0 s and 4.3 s
+after their send. The day's results, with suspends and network changes,
+complete this report tomorrow.
 
 ## Notes
 

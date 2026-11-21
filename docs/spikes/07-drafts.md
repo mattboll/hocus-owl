@@ -28,4 +28,22 @@ Gmail API's drafts?
 
 ## Results
 
-To be filled in after the steps.
+| Step | Drafts seen through IMAP | Seen in the web tab |
+|---|---|---|
+| before | one: UID 1 in Drafts, its own thread | — |
+| 1, edited in the web tab | one: **new** UID 2 and new X-GM-MSGID, **same** X-GM-THRID; the old one gone | one, with the added line |
+| 2, replaced through IMAP (APPEND, `\Deleted`, `UID EXPUNGE`, all answered OK) | **two**: the old UID 2 still there, flagged `\Deleted`, still `\Draft` in All Mail; the new UID 3 in a **new thread** | — |
+| 3, the web tab reloaded | — | **two** "owl-draft-test", one with the maintainer's line |
+
+## Answer
+
+- Gmail on the web saves a draft as a new message in the same thread and
+  removes the old one: one draft, as a user expects.
+- Through IMAP, "replace the draft" leaves the old one (Gmail answers OK
+  to the expunge but keeps it, flagged `\Deleted`) and the new version
+  starts a thread of its own: the user sees two drafts (SYNC-12, SYNC-13
+  confirmed).
+- So **drafts go through the Gmail API** (`drafts.update` keeps one draft
+  and its thread); everything else stays IMAP. Decision 0002 becomes the
+  mix it foresaw.
+- The phone app's offline drafts are left for sprint 7.

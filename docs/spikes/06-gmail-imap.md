@@ -26,9 +26,17 @@ caps`, `labels-timing`, `snap`, `diff`, `fill`, `probe`) · transcript:
 - **Labels:** in All Mail, a mail sent to oneself carries `("\\Inbox"
   "\\Sent")`; seen from INBOX, the same message's X-GM-LABELS leave out
   `\Inbox`. X-GM-MSGID and X-GM-THRID are the same in every mailbox.
-- **Timing of `UID FETCH 1:* (X-GM-LABELS)`:** 0.34 ms a message on about 1,080 (about 35 s for 100,000 if linear); below.
-- **A label set elsewhere, and Gmail's snooze:** waiting for the
-  maintainer's gestures in Gmail on the web (below).
+- **Timing of `UID FETCH 1:* (X-GM-LABELS)`:** 0.24 to 0.41 ms a
+  message (about 25 to 40 s for 100,000 if linear); below.
+- **A label set in another client bumps the message's MODSEQ**, in All
+  Mail and in INBOX alike (11805 → 41305), and a new mailbox appears for
+  a new label. So CONDSTORE's `CHANGEDSINCE` finds label changes made
+  elsewhere: SYNC-32 holds, no need to re-read every label on each wake.
+- **Gmail's snooze, seen through IMAP, is an archive**: the mail loses
+  `\Inbox` (only `\Sent` left), no label, flag or mailbox says it is
+  snoozed. Our client cannot tell a snooze from an archive, and must not
+  try (needs S15). Its return tomorrow at 8:00 is checked by a user timer
+  (`owl-snooze-check`, 8:10); this report is completed with it.
 
 ## Labels' timing
 
@@ -39,6 +47,8 @@ APPEND, at about one message a second), two runs:
 |---|---|---|---|
 | `UID FETCH 1:* (X-GM-LABELS)` | 1,078 / 1,081 | 387 / 360 ms | 0.34 ms |
 | `UID FETCH 1:* (FLAGS)` | 1,078 / 1,081 | 196 / 190 ms | 0.18 ms |
+| `UID FETCH 1:* (X-GM-LABELS)` | 2,993 (two runs) | 1,233 / 727 ms | 0.24–0.41 ms |
+| `UID FETCH 1:* (FLAGS)` | 2,993 (two runs) | 645 / 255 ms | 0.09–0.22 ms |
 
 If it stays linear, re-reading every label of a 100,000-message account
 takes about 35 s, and every flag about 18 s: affordable at start and
@@ -61,4 +71,8 @@ the mailbox list. `gmail diff A B` compares two snapshots. Snapshot
 
 ## Results
 
-To be filled in after the gestures.
+| Step | What the snapshots show |
+|---|---|
+| 1, label "owl-web" set in the web tab | X-GM-LABELS gains `owl-web`; MODSEQ 11805 → 41305 in All Mail and in INBOX; mailbox `owl-web` appears |
+| 2, snooze until tomorrow 8:00 | the mail leaves INBOX; in All Mail its labels go from `\Inbox \Sent` to `\Sent`; MODSEQ moves; no new label, flag or mailbox |
+| 2, after 8:00 | to be completed: `owl-snooze-check` writes `spike-data/gmail/snooze-diff.txt` at 8:10 |
