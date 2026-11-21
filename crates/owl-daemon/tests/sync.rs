@@ -346,6 +346,66 @@ async fn a_paused_copy_stays_paused_then_resumes_and_goes_offline() {
     assert_eq!(done.copy.rest, [30, 30]);
 }
 
+/// Pause stops the copy only (copy.md section 7): an account paused
+/// between two batches of its copy still stores a new mail within seconds,
+/// and its copy fetches nothing more.
+#[tokio::test]
+async fn a_copy_paused_midway_still_takes_new_mail() {
+    let bench = Bench::new();
+    let bus = bench.sandbox.bus();
+    let dovecot = bench.sandbox.gmail_dovecot();
+    // The rest's 400 come in two batches of 200 (copy.md section 6).
+    seed(&dovecot, 10, 400, 2_000);
+    let goa = FakeGoa::start(&bus, [GoaAccount::google(GOA_ID, IDENTITY)]);
+    let proxy = Proxy::gmail(
+        dovecot.addr(),
+        Gmail::new(Locale::French).tokens(goa.tokens()),
+    );
+    let imap = proxy.addr().to_string();
+    let vars = [
+        ("DBUS_SESSION_BUS_ADDRESS", bus.address()),
+        ("OWL_TEST_IMAP", imap.as_str()),
+    ];
+    let daemon = bench.start_with(&vars).await;
+    let client = daemon.connect(Origin::Cli, None).await;
+    add(&client, &daemon).await;
+    // A batch of 200 takes seconds: the pause lands in the first.
+    proxy.delay(Direction::ToClient, Duration::from_millis(10));
+    client.start_copy(id("travail")).await.unwrap();
+    let mut seen = Vec::new();
+    until(&client, &daemon, &mut seen, |s| {
+        s.state == SyncState::Copying && s.copy.phase == Phase::Rest
+    })
+    .await;
+    client.copy(id("travail"), CopyAction::Pause).await.unwrap();
+    let paused = until(&client, &daemon, &mut seen, is(SyncState::Paused)).await;
+    proxy.delay(Direction::ToClient, Duration::ZERO);
+    let copied = paused.copy.rest[0];
+    assert!(copied < 400, "{paused:?}");
+    assert_eq!(paused.copy.headers, [410, 410], "{paused:?}");
+    assert_eq!(paused.copy.recent, [10, 10], "{paused:?}");
+
+    let mail = mail(9_999, 2_000);
+    let arrived = Instant::now();
+    dovecot.append("INBOX", &[(mail.as_slice(), now())]);
+    let taken = until(&client, &daemon, &mut seen, |s| s.copy.recent[0] == 11).await;
+    let took = arrived.elapsed();
+    assert!(
+        took < Duration::from_secs(10),
+        "the new mail took {took:?}\n{}",
+        daemon.log()
+    );
+    assert_eq!(taken.state, SyncState::Paused, "{taken:?}");
+    assert_eq!(taken.copy.headers, [411, 411], "{taken:?}");
+
+    // The copy itself fetches nothing more.
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    let later = sync_of(&client).await;
+    assert_eq!(later.state, SyncState::Paused, "{later:?}");
+    assert_eq!(later.copy.recent[0], 11, "{later:?}");
+    assert_eq!(later.copy.rest[0], copied, "{later:?}");
+}
+
 #[tokio::test]
 async fn needs_sign_in_then_limited_by_the_budget() {
     let bench = Bench::new();
