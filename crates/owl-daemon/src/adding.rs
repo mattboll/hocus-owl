@@ -15,7 +15,8 @@ use owl_sync::survey::{self, DAILY_BUDGET};
 use owl_sync::{Opener, Stopped};
 use owl_types::{AccountId, same_identity};
 
-use crate::daemon::{Daemon, read};
+use crate::daemon::{Daemon, read, stopping};
+use crate::writer::Stopped as WriterStopped;
 
 /// Gmail's IMAP server, when GOA says nothing of it.
 const GMAIL: (&str, u16) = ("imap.gmail.com", 993);
@@ -27,6 +28,7 @@ mod code {
     pub const SURVEY_FAILED: &str = "survey_failed";
     pub const KEYRING: &str = "keyring";
     pub const CONFIG: &str = "config";
+    pub const STORE: &str = "store_error";
 }
 
 /// Where the network is, read once at start.
@@ -166,7 +168,6 @@ impl Daemon {
         }
         self.save(config.clone()).await?;
         self.take(config).await;
-        tracing::info!(account = %id, messages = survey.messages, "account added, its copy waiting");
 
         let store = self.paths.store_dir(&id);
         let dir = store.clone();
@@ -174,44 +175,72 @@ impl Daemon {
             .await
             .ok()
             .flatten();
+        let facts = CopyFacts {
+            gmail: survey.gmail,
+            messages: survey.messages,
+            bytes: survey.bytes,
+            recent_messages: survey.recent_messages,
+            recent_bytes: survey.recent_bytes,
+            junk_messages: survey.junk_messages,
+            free_disk,
+            budget: DAILY_BUDGET,
+            recent_seconds: survey::estimate(survey.recent_bytes, DAILY_BUDGET).as_secs(),
+            all_seconds: survey::estimate(survey.bytes, DAILY_BUDGET).as_secs(),
+            quota: survey.quota.map(|q| QuotaFacts {
+                used: q.used,
+                limit: q.limit,
+            }),
+            warnings: survey
+                .warnings
+                .iter()
+                .map(|w| w.name().to_owned())
+                .collect(),
+        };
+        let (writer, _) = self.writer(&id)?;
+        let json = serde_json::to_string(&facts).unwrap_or_default();
+        let started = match writer.survey(json).await {
+            Ok(Ok(started)) => started,
+            Ok(Err(e)) => {
+                return Err(Problem::new(
+                    code::STORE,
+                    format!("{name}'s store did not take the survey: {e}."),
+                ));
+            }
+            Err(WriterStopped) => return Err(stopping(&name)),
+        };
+        tracing::info!(account = %id, started, "account added");
         Ok(AddAccountAnswer {
             account: id,
             store,
-            facts: CopyFacts {
-                gmail: survey.gmail,
-                messages: survey.messages,
-                bytes: survey.bytes,
-                recent_messages: survey.recent_messages,
-                recent_bytes: survey.recent_bytes,
-                junk_messages: survey.junk_messages,
-                free_disk,
-                budget: DAILY_BUDGET,
-                recent_seconds: survey::estimate(survey.recent_bytes, DAILY_BUDGET).as_secs(),
-                all_seconds: survey::estimate(survey.bytes, DAILY_BUDGET).as_secs(),
-                quota: survey.quota.map(|q| QuotaFacts {
-                    used: q.used,
-                    limit: q.limit,
-                }),
-                warnings: survey
-                    .warnings
-                    .iter()
-                    .map(|w| w.name().to_owned())
-                    .collect(),
-            },
+            facts,
+            started,
         })
     }
 
-    /// The user's go. The copy itself comes later in Sprint 3 (copy.md
-    /// section 6): until then the go is taken and said, nothing more.
+    /// The user's go: the copy leaves "not started" for its first phase,
+    /// kept in the store across restarts (copy.md section 6). The copy
+    /// itself comes later in Sprint 3, and starts from there.
     pub async fn start_copy(&self, id: &AccountId) -> Result<StartCopyAnswer, Problem> {
-        let name = self.name_of(id)?;
-        tracing::info!(account = %id, "copy started");
-        Ok(StartCopyAnswer {
-            words: format!(
-                "{name}'s copy is started. This build of the background process copies nothing \
-                 yet: the copy itself comes later in Sprint 3."
-            ),
-        })
+        let (writer, allowed) = self.writer(id)?;
+        let name = allowed.name;
+        let words = match writer.start_copy().await {
+            Ok(Ok(true)) => {
+                tracing::info!(account = %id, "copy started");
+                format!(
+                    "{name}'s copy is started. This build of the background process copies \
+                     nothing yet: the copy itself comes later in Sprint 3."
+                )
+            }
+            Ok(Ok(false)) => format!("{name}'s copy had started already."),
+            Ok(Err(e)) => {
+                return Err(Problem::new(
+                    code::STORE,
+                    format!("{name}'s copy could not be started: {e}."),
+                ));
+            }
+            Err(WriterStopped) => return Err(stopping(&name)),
+        };
+        Ok(StartCopyAnswer { words })
     }
 
     /// The id of the account with `address`, kept; else a new one from the

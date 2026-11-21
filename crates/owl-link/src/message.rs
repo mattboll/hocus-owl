@@ -255,6 +255,9 @@ pub struct AddAccountAnswer {
     /// Where its copy will be.
     pub store: PathBuf,
     pub facts: CopyFacts,
+    /// Its copy has started already: added again, nothing to ask.
+    #[serde(default)]
+    pub started: bool,
 }
 
 /// The survey's facts, before the copy (S1, "Avant de copier"): what,

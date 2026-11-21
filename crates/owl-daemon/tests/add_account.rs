@@ -65,6 +65,20 @@ fn config(bench: &Bench) -> String {
     std::fs::read_to_string(bench.paths.config_file()).unwrap_or_default()
 }
 
+/// The copy's phase and the survey kept in the account's store, read as
+/// readers read it.
+fn sync_state(bench: &Bench, account: &str) -> (String, Option<String>) {
+    let db = rusqlite::Connection::open_with_flags(
+        bench.store_dir(account).join(owl_store::DATABASE),
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )
+    .unwrap();
+    db.query_row("SELECT phase, survey FROM sync_state", [], |r| {
+        Ok((r.get(0)?, r.get(1)?))
+    })
+    .unwrap()
+}
+
 #[test]
 fn its_help_names_its_removal_in_sprint_5() {
     let bench = Bench::new();
@@ -160,7 +174,18 @@ async fn through_gnome_s_accounts_the_copy_starts_on_yes_only() {
     assert!(out.starts_with(TEMPORARY), "{out}");
     assert!(out.contains("Travail's copy is started."), "{out}");
     daemon.logged("copy started").await;
+    assert_eq!(
+        sync_state(&bench, "travail").0,
+        "headers",
+        "kept in the store"
+    );
     assert_eq!(config(&bench).matches("[[account]]").count(), 1);
+
+    // Once more: nothing to ask.
+    let (out, ok) = hocus_owl(&bench, &add, "");
+    assert!(ok, "{out}\n{}", daemon.log());
+    assert!(out.contains("Travail's copy has started already."), "{out}");
+    assert!(!out.contains("Start the copy?"), "{out}");
     let status = daemon
         .connect(owl_types::Origin::Cli, None)
         .await
@@ -224,6 +249,7 @@ async fn with_an_app_password_never_shown_nor_logged() {
     assert!(out.contains("What:      3 messages,"), "{out}");
     assert!(out.contains("Perso's copy is started."), "{out}");
     daemon.logged("copy started").await;
+    assert_eq!(sync_state(&bench, "perso").0, "headers");
 
     let written = config(&bench);
     assert!(written.contains("sign-in = \"app-password\""), "{written}");

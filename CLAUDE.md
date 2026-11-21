@@ -184,7 +184,9 @@ add-account --name NAME --address ADDRESS [--app-password] [--presence
 notify|window|on-demand]`, the developer command that adds an account until
 the window's "Ajouter un compte" replaces it. It asks the background process
 (`add_account`: signed in, surveyed, then the configuration and the keyring
-written by it alone; `start_copy` on "y"); an app password is read from
+written by it alone, the survey kept in the store's `sync_state`;
+`start_copy` on "y", which moves its phase from `not_started` to
+`headers`, where the copy starts once it lands); an app password is read from
 standard input, without echo at a terminal, never an argument. The daemon
 reaches GNOME's accounts and the keyring on `DBUS_SESSION_BUS_ADDRESS`, so
 by hand it runs on a sandbox and a bus of its own, never the session's.

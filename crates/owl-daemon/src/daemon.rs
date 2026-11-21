@@ -165,11 +165,6 @@ impl Daemon {
         read(&self.accounts).len()
     }
 
-    /// The account's name, or why there is no such account.
-    pub(crate) fn name_of(&self, id: &AccountId) -> Result<String, Problem> {
-        self.account(id).map(|(_, allowed)| allowed.name)
-    }
-
     fn account(&self, id: &AccountId) -> Result<(Arc<Account>, Allowed), Problem> {
         let config = read(&self.config);
         let settings = config.accounts.iter().find(|a| &a.id == id);
@@ -191,7 +186,7 @@ impl Daemon {
     }
 
     /// The account's writer, or why it takes no request.
-    fn writer(&self, id: &AccountId) -> Result<(Arc<Writer>, Allowed), Problem> {
+    pub(crate) fn writer(&self, id: &AccountId) -> Result<(Arc<Writer>, Allowed), Problem> {
         let (account, allowed) = self.account(id)?;
         match &*account {
             Account::Open(writer) => Ok((writer.clone(), allowed)),
@@ -274,7 +269,7 @@ fn who(peer: &Peer) -> Who {
     }
 }
 
-fn stopping(name: &str) -> Problem {
+pub(crate) fn stopping(name: &str) -> Problem {
     Problem::new(
         code::STOPPING,
         format!("{name} takes no change now: the background process is stopping."),

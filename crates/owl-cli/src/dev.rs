@@ -150,6 +150,10 @@ pub async fn add_account(client: &Client, add: AddAccount) -> ExitCode {
         "{}",
         facts(&add.name, &add.address, &added.store, &added.facts)
     );
+    if added.started {
+        println!("{}'s copy has started already.", add.name);
+        return ExitCode::SUCCESS;
+    }
     let go = match ask("Start the copy? [y/N] ") {
         Ok(answer) => matches!(answer.trim().to_lowercase().as_str(), "y" | "yes"),
         Err(e) => {
