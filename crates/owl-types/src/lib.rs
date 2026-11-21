@@ -6,5 +6,7 @@ mod acting;
 mod message;
 
 pub use account::{AccountId, InvalidAccountId, same_identity, slug};
-pub use acting::{Actor, AgentName, AgentsDo, AgentsRead, GestureKind, InvalidAgentName, Origin};
+pub use acting::{
+    Actor, AgentName, AgentsDo, AgentsRead, Gesture, GestureKind, InvalidAgentName, Origin,
+};
 pub use message::{BlobHash, GmMsgId, LocalId, MessageIdentity, Uid, UidValidity};

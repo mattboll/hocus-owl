@@ -18,6 +18,9 @@ pub enum StoreError {
         doing: &'static str,
         error: rusqlite::Error,
     },
+    /// A row this program wrote does not read back: a value it does not
+    /// know.
+    Corrupt { doing: &'static str, what: String },
 }
 
 impl StoreError {
@@ -42,6 +45,7 @@ impl StoreError {
                 Some(rusqlite::ErrorCode::SystemIoFailure) => Some(Pause::DiskError),
                 _ => None,
             },
+            StoreError::Corrupt { .. } => None,
         }
     }
 }
@@ -64,6 +68,7 @@ impl fmt::Display for StoreError {
                 write!(f, "{doing} ({}): {error}", path.display())
             }
             StoreError::Sqlite { doing, error } => write!(f, "{doing}: {error}"),
+            StoreError::Corrupt { doing, what } => write!(f, "{doing}: unexpected `{what}`"),
         }
     }
 }
@@ -73,6 +78,7 @@ impl std::error::Error for StoreError {
         match self {
             StoreError::Io { error, .. } => Some(error),
             StoreError::Sqlite { error, .. } => Some(error),
+            StoreError::Corrupt { .. } => None,
         }
     }
 }

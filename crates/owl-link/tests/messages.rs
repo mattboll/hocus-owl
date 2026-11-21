@@ -1,0 +1,272 @@
+//! Every message of the protocol, written and read back; the spec's
+//! example lines; unknown fields, requests and events.
+
+use std::path::PathBuf;
+
+use owl_link::{
+    AccountStatus, Answer, ClientLine, Event, GestureAnswer, Hello, PROTOCOL, Problem, Request,
+    ServerLine, StatusAnswer, StoreAt, SubscribeAnswer, UndoAnswer, Unread, VERSION, Welcome,
+    answer_as,
+};
+use owl_types::{AccountId, AgentName, Gesture, GestureKind, LocalId, Origin};
+use serde_json::{Value, json};
+
+fn account(id: &str) -> AccountId {
+    AccountId::try_from(id.to_owned()).unwrap()
+}
+
+fn hello(agent: Option<&str>) -> Hello {
+    Hello {
+        protocol: PROTOCOL,
+        client: if agent.is_some() {
+            Origin::Mcp
+        } else {
+            Origin::Window
+        },
+        agent: agent.map(|a| AgentName::new(a).unwrap()),
+    }
+}
+
+fn requests() -> Vec<Request> {
+    vec![
+        Request::Status,
+        Request::Gesture {
+            account: account("travail"),
+            gesture: Gesture {
+                kind: GestureKind::Archive,
+                messages: vec![LocalId(4512), LocalId(4513)],
+            },
+        },
+        Request::Undo {
+            account: account("perso"),
+        },
+        Request::Subscribe {
+            account: account("travail"),
+            after: 1204,
+        },
+    ]
+}
+
+fn answers() -> Vec<Value> {
+    let status = StatusAnswer {
+        accounts: vec![AccountStatus {
+            id: account("travail"),
+            name: "Travail".to_owned(),
+            state: "paused".to_owned(),
+            words: Some("paused: disk full".to_owned()),
+            messages: 3,
+            size: 12_000,
+        }],
+    };
+    vec![
+        serde_json::to_value(&status).unwrap(),
+        serde_json::to_value(GestureAnswer { journal: 88 }).unwrap(),
+        serde_json::to_value(UndoAnswer {
+            undone: 88,
+            words: "Undone: archive by secretaire".to_owned(),
+        })
+        .unwrap(),
+        serde_json::to_value(SubscribeAnswer { seq: 1204 }).unwrap(),
+    ]
+}
+
+#[test]
+fn every_client_line_reads_back() {
+    for h in [hello(None), hello(Some("secretaire"))] {
+        let line = ClientLine::Hello(h.clone()).to_line();
+        assert_eq!(ClientLine::parse_hello(&line), Ok(h), "{line}");
+    }
+    for (id, request) in requests().into_iter().enumerate() {
+        let id = id as u64 + 1;
+        let line = ClientLine::Request {
+            id,
+            request: request.clone(),
+        }
+        .to_line();
+        assert!(!line.contains('\n'));
+        assert_eq!(
+            ClientLine::parse_request(&line),
+            Ok((id, request)),
+            "{line}"
+        );
+    }
+}
+
+#[test]
+fn every_server_line_reads_back() {
+    let mut lines = vec![
+        ServerLine::Welcome(Welcome {
+            protocol: PROTOCOL,
+            version: VERSION.to_owned(),
+            accounts: vec![StoreAt {
+                id: account("travail"),
+                store: PathBuf::from("/data/hocus-owl/travail/store.sqlite"),
+            }],
+        }),
+        ServerLine::Refused(Problem::protocol()),
+        ServerLine::Answer(Answer {
+            id: 8,
+            outcome: Err(Problem::new("nothing_to_undo", "Nothing to undo in Perso.")),
+        }),
+        ServerLine::Event(Event::Changed {
+            account: account("travail"),
+            seq: 1204,
+        }),
+    ];
+    lines.extend(answers().into_iter().enumerate().map(|(i, value)| {
+        ServerLine::Answer(Answer {
+            id: i as u64,
+            outcome: Ok(value),
+        })
+    }));
+    for message in lines {
+        let line = message.to_line();
+        assert!(!line.contains('\n'));
+        assert_eq!(ServerLine::parse(&line), Ok(Some(message)), "{line}");
+    }
+    // Each answer reads as the type its request gives.
+    let [status, gesture, undo, subscribe]: [Value; 4] = answers().try_into().unwrap();
+    assert_eq!(
+        answer_as::<StatusAnswer>(status).unwrap().accounts[0].messages,
+        3
+    );
+    assert_eq!(answer_as::<GestureAnswer>(gesture).unwrap().journal, 88);
+    assert_eq!(answer_as::<UndoAnswer>(undo).unwrap().undone, 88);
+    assert_eq!(answer_as::<SubscribeAnswer>(subscribe).unwrap().seq, 1204);
+}
+
+#[test]
+fn the_spec_s_example_lines_read() {
+    assert_eq!(
+        ClientLine::parse_hello(
+            r#"{"hello": {"protocol": 1, "client": "mcp", "agent": "secretaire"}}"#
+        ),
+        Ok(hello(Some("secretaire")))
+    );
+    assert_eq!(
+        ServerLine::parse(
+            r#"{"welcome": {"protocol": 1, "version": "0.1.0", "accounts": [{"id": "travail", "store": "/…/travail/store.sqlite"}]}}"#
+        )
+        .unwrap()
+        .unwrap(),
+        ServerLine::Welcome(Welcome {
+            protocol: 1,
+            version: "0.1.0".to_owned(),
+            accounts: vec![StoreAt {
+                id: account("travail"),
+                store: PathBuf::from("/…/travail/store.sqlite"),
+            }],
+        })
+    );
+    assert_eq!(
+        ClientLine::parse_request(
+            r#"{"id": 7, "req": "gesture", "account": "travail", "gesture": {"kind": "archive", "messages": [4512, 4513]}}"#
+        ),
+        Ok((7, requests()[1].clone()))
+    );
+    assert_eq!(
+        ServerLine::parse(r#"{"id": 7, "ok": {"journal": 88}}"#),
+        Ok(Some(ServerLine::Answer(Answer {
+            id: 7,
+            outcome: Ok(json!({"journal": 88})),
+        })))
+    );
+    assert_eq!(
+        ClientLine::parse_request(r#"{"id": 8, "req": "undo", "account": "perso"}"#),
+        Ok((8, requests()[2].clone()))
+    );
+    assert_eq!(
+        ServerLine::parse(
+            r#"{"id": 8, "error": {"code": "nothing_to_undo", "words": "Nothing to undo in Perso."}}"#
+        ),
+        Ok(Some(ServerLine::Answer(Answer {
+            id: 8,
+            outcome: Err(Problem::new("nothing_to_undo", "Nothing to undo in Perso.")),
+        })))
+    );
+    assert_eq!(
+        ServerLine::parse(r#"{"event": "changed", "account": "travail", "seq": 1204}"#),
+        Ok(Some(ServerLine::Event(Event::Changed {
+            account: account("travail"),
+            seq: 1204,
+        })))
+    );
+}
+
+#[test]
+fn unknown_fields_are_ignored() {
+    assert_eq!(
+        ClientLine::parse_hello(
+            r#"{"hello": {"protocol": 1, "client": "window", "theme": "dark"}, "sent": 3}"#
+        ),
+        Ok(hello(None))
+    );
+    assert_eq!(
+        ClientLine::parse_request(r#"{"id": 1, "req": "status", "verbose": true}"#),
+        Ok((1, Request::Status))
+    );
+    assert_eq!(
+        ClientLine::parse_request(r#"{"id": 2, "req": "undo", "account": "perso", "why": "oops"}"#),
+        Ok((2, requests()[2].clone()))
+    );
+    assert!(matches!(
+        ServerLine::parse(
+            r#"{"welcome": {"protocol": 1, "version": "0.2.0", "accounts": [], "tray": true}}"#
+        ),
+        Ok(Some(ServerLine::Welcome(_)))
+    ));
+    assert_eq!(
+        ServerLine::parse(r#"{"id": 3, "ok": {"seq": 4}, "took_ms": 2}"#),
+        Ok(Some(ServerLine::Answer(Answer {
+            id: 3,
+            outcome: Ok(json!({"seq": 4})),
+        })))
+    );
+    assert_eq!(
+        answer_as::<SubscribeAnswer>(json!({"seq": 4, "oldest": 1})),
+        Ok(SubscribeAnswer { seq: 4 })
+    );
+    assert!(matches!(
+        ServerLine::parse(r#"{"event": "changed", "account": "travail", "seq": 5, "by": "sync"}"#),
+        Ok(Some(ServerLine::Event(_)))
+    ));
+    // An event of a newer version is skipped, not an error.
+    assert_eq!(ServerLine::parse(r#"{"event": "tray_clicked"}"#), Ok(None));
+}
+
+#[test]
+fn an_unknown_request_is_answered_unknown_request() {
+    let Err(Unread::Answer { id, problem }) =
+        ClientLine::parse_request(r#"{"id": 9, "req": "send", "account": "travail"}"#)
+    else {
+        panic!("not answered");
+    };
+    assert_eq!(id, 9);
+    assert_eq!(problem.code, "unknown_request");
+    assert!(problem.words.contains("\"send\""), "{}", problem.words);
+    // A known request whose fields do not read is answered too.
+    let Err(Unread::Answer { problem, .. }) =
+        ClientLine::parse_request(r#"{"id": 10, "req": "undo"}"#)
+    else {
+        panic!("not answered");
+    };
+    assert_eq!(problem.code, "bad_request");
+    // A line with no id cannot be answered: it closes the connection.
+    assert!(matches!(
+        ClientLine::parse_request(r#"{"req": "status"}"#),
+        Err(Unread::Fatal(_))
+    ));
+}
+
+#[test]
+fn another_protocol_number_is_refused_in_plain_words() {
+    let refused =
+        ClientLine::parse_hello(r#"{"hello": {"protocol": 2, "client": "window"}}"#).unwrap_err();
+    assert_eq!(refused.code, "protocol");
+    assert_eq!(
+        refused.words,
+        "The background process is another version of hocus-owl; restart it."
+    );
+    let not_hello = ClientLine::parse_hello(r#"{"id": 1, "req": "status"}"#).unwrap_err();
+    assert_eq!(not_hello.code, "hello_first");
+}

@@ -3,5 +3,6 @@
 mod blobs;
 mod common;
 mod crash;
+mod journal;
 mod schema;
 mod search;

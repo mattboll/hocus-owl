@@ -7,6 +7,7 @@ mod blob;
 mod error;
 pub mod faults;
 mod fold;
+mod journal;
 mod read;
 mod reader;
 pub mod schema;
@@ -17,6 +18,10 @@ pub use blob::hash_of;
 pub use error::{OpenError, PutError, ReadError, StoreError};
 pub use faults::Step;
 pub use fold::{FOLD_VERSION, fold};
+pub use journal::{
+    Change, ChangeKind, GestureError, MAX_CONVERSATIONS, MAX_PER_MINUTE, Pace, Record, RecordId,
+    RecordState, Recorded, Refusal, Rights, Settled, Undone, UndoneHow, View, Who,
+};
 pub use read::MessageState;
 pub use reader::Reader;
 pub use search::{Found, Hit};

@@ -105,8 +105,9 @@ cargo machete                                 # dependencies no source uses
 ```
 
 The store's step hooks (a kill or "no space left" at each step of a
-message's write) exist only with `owl-store`'s `faults` feature, which
-only its own tests turn on.
+message's write, and between a gesture's record and its showing) exist
+only with `owl-store`'s `faults` feature, which only its own tests turn
+on.
 
 A crate's integration tests are one program, `tests/main.rs`, each test
 file a module of it: a test is named `FILE::TEST`; select by name, never

@@ -18,6 +18,8 @@ faults = []
 owl-types.workspace = true
 rusqlite.workspace = true
 rustix = { workspace = true, features = ["fs"] }
+serde.workspace = true
+serde_json.workspace = true
 sha2.workspace = true
 tracing.workspace = true
 unicode-normalization.workspace = true
