@@ -1,0 +1,40 @@
+S: * OK Gimap ready for requests from 192.0.2.1 x1si1234567abc.12
+C: LOGIN
+S: $TAG OK owl@example.com authenticated (Success)
+C: CAPABILITY
+S: * CAPABILITY IMAP4rev1 UNSELECT IDLE NAMESPACE QUOTA ID XLIST CHILDREN X-GM-EXT-1 UIDPLUS COMPRESS=DEFLATE ENABLE MOVE CONDSTORE ESEARCH LIST-EXTENDED LIST-STATUS LITERAL- SPECIAL-USE APPENDLIMIT=35651584
+S: $TAG OK Thats all she wrote! x1si1234567abc.13
+C: ENABLE CONDSTORE
+S: * ENABLED CONDSTORE
+S: $TAG OK Success
+C: LIST "" "*"
+S: * LIST (\HasNoChildren) "/" "INBOX"
+S: * LIST (\HasChildren \Noselect) "/" "[Gmail]"
+S: * LIST (\All \HasNoChildren) "/" "[Gmail]/Tous les messages"
+S: * LIST (\Drafts \HasNoChildren) "/" "[Gmail]/Brouillons"
+S: * LIST (\HasNoChildren \Sent) "/" "[Gmail]/Messages envoy&AOk-s"
+S: * LIST (\HasNoChildren \Important) "/" "[Gmail]/Important"
+S: * LIST (\HasNoChildren \Junk) "/" "[Gmail]/Spam"
+S: * LIST (\HasNoChildren \Trash) "/" "[Gmail]/Corbeille"
+S: * LIST (\HasChildren) "/" "Projets"
+S: * LIST (\HasNoChildren) "/" "Projets/&AMk-t&AOk-"
+S: * LIST (\HasNoChildren) "/" "a/b/c"
+S: $TAG OK Success
+C: EXAMINE "[Gmail]/Tous les messages" (CONDSTORE)
+S: * FLAGS (\Answered \Flagged \Draft \Deleted \Seen $NotPhishing $Phishing)
+S: * OK [PERMANENTFLAGS ()] Flags permitted.
+S: * OK [UIDVALIDITY 11] UIDs valid.
+S: * 2993 EXISTS
+S: * 0 RECENT
+S: * OK [UIDNEXT 3001] Predicted next UID.
+S: * OK [HIGHESTMODSEQ 41305]
+S: $TAG OK [READ-ONLY] [Gmail]/Tous les messages selected. (Success)
+C: UID FETCH 2998:3000 (UID FLAGS INTERNALDATE RFC822.SIZE MODSEQ X-GM-MSGID X-GM-THRID X-GM-LABELS BODY.PEEK[HEADER.FIELDS (Subject Message-ID)])
+S: * 2991 FETCH (X-GM-THRID 1784516920813215837 X-GM-MSGID 1784516920813215837 X-GM-LABELS ("\\Inbox" "\\Important" "Projets/&AMk-t&AOk-" a/b/c) UID 2998 MODSEQ (41290) FLAGS (\Seen) INTERNALDATE "21-Nov-2026 09:12:44 +0000" RFC822.SIZE 4812 BODY[HEADER.FIELDS (Subject Message-ID)] {19}<CRLF>Subject: Budget<CRLF><CRLF>)
+S: * 2992 FETCH (X-GM-THRID 1784516920813215837 X-GM-MSGID 1784517011225106442 X-GM-LABELS ("Muy Importante" "say \"hi\"" "\\Sent") UID 2999 MODSEQ (41301) FLAGS () INTERNALDATE " 2-Nov-2026 18:01:09 +0100" RFC822.SIZE 1203 BODY[HEADER.FIELDS (Subject Message-ID)] {45}<CRLF>Message-ID: <a1@example.com><CRLF>Subject: Re<CRLF><CRLF>)
+S: * 12 FETCH (FLAGS (\Seen))
+S: * 2993 FETCH (X-GM-THRID 1784517100000000001 X-GM-MSGID 1784517100000000001 X-GM-LABELS () UID 3000 MODSEQ (41305) FLAGS (\Seen \Flagged $Phishing) INTERNALDATE "21-Nov-2026 10:00:00 +0000" RFC822.SIZE 98 BODY[HEADER.FIELDS (Subject Message-ID)] {2}<CRLF><CRLF>)
+S: $TAG OK Success
+C: LOGOUT
+S: * BYE LOGOUT Requested
+S: $TAG OK 73 good day (Success)

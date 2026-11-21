@@ -1,0 +1,240 @@
+//! Reaching a server: TCP with keepalive, implicit TLS with the system's
+//! certificates, or plaintext to this machine only; the greeting; signing
+//! in.
+
+use std::net::SocketAddr;
+use std::sync::{Arc, OnceLock};
+use std::time::Duration;
+
+use async_imap::{Authenticator, Client};
+use rustls::pki_types::ServerName;
+use rustls::{ClientConfig, RootCertStore};
+use socket2::{SockRef, TcpKeepalive};
+use tokio::net::TcpStream;
+use tokio::time::timeout;
+use tokio_rustls::TlsConnector;
+
+use crate::error::{Error, Kind, Result};
+use crate::guard::Wire;
+use crate::session::{ReadSession, library_error};
+use crate::stream::{Guarded, Transport};
+
+/// How long each step may take before the link counts as dead.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Timeouts {
+    /// TCP, TLS and the greeting.
+    pub connect: Duration,
+    /// Between two pieces of an answer (copy.md section 7: 60 s).
+    pub answer: Duration,
+    /// For IDLE's `DONE` to be answered (copy.md section 7: 30 s).
+    pub done: Duration,
+}
+
+impl Default for Timeouts {
+    fn default() -> Timeouts {
+        Timeouts {
+            connect: Duration::from_secs(30),
+            answer: Duration::from_secs(60),
+            done: Duration::from_secs(30),
+        }
+    }
+}
+
+/// Where a session goes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Server {
+    host: String,
+    port: u16,
+    security: Security,
+    pub timeouts: Timeouts,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Security {
+    /// Implicit TLS (port 993).
+    Tls,
+    /// Plaintext: the tests' servers, on this machine.
+    Loopback,
+}
+
+impl Server {
+    /// A server over implicit TLS, verified by the system's certificates.
+    pub fn tls(host: impl Into<String>, port: u16) -> Server {
+        Server {
+            host: host.into(),
+            port,
+            security: Security::Tls,
+            timeouts: Timeouts::default(),
+        }
+    }
+
+    /// A server in plaintext: on this machine only, where nothing crosses a
+    /// network (the tests' Dovecot and proxy).
+    pub fn loopback(addr: SocketAddr) -> Result<Server> {
+        if !addr.ip().is_loopback() {
+            return Err(Error::new(Kind::NotLoopback, "connect"));
+        }
+        Ok(Server {
+            host: addr.ip().to_string(),
+            port: addr.port(),
+            security: Security::Loopback,
+            timeouts: Timeouts::default(),
+        })
+    }
+}
+
+/// How to sign in. Never logged.
+pub enum Credentials<'a> {
+    /// `LOGIN`: an app password, or the tests' Dovecot.
+    Password { user: &'a str, password: &'a str },
+    /// `AUTHENTICATE XOAUTH2` with an access token.
+    XOAuth2 { user: &'a str, token: &'a str },
+}
+
+/// TCP keepalive (SYNC-60): a link dropped by a NAT is found by the
+/// system, not only by the next command.
+const KEEPALIVE_IDLE: Duration = Duration::from_secs(60);
+const KEEPALIVE_INTERVAL: Duration = Duration::from_secs(15);
+const KEEPALIVE_RETRIES: u32 = 4;
+
+/// Connects, reads the greeting, signs in, reads the capabilities and
+/// enables CONDSTORE, QRESYNC and UTF8=ACCEPT where offered. `wire` counts
+/// what this session sends, with whatever else shares it.
+pub async fn connect(
+    server: &Server,
+    credentials: &Credentials<'_>,
+    wire: &Wire,
+) -> Result<ReadSession> {
+    const DURING: &str = "connect";
+    let within = server.timeouts.connect;
+    let tcp = timeout(
+        within,
+        TcpStream::connect((server.host.as_str(), server.port)),
+    )
+    .await
+    .map_err(|_| Error::new(Kind::DeadLink, DURING))?
+    .map_err(|e| Error::new(Kind::Offline(e.kind()), DURING))?;
+    if server.security == Security::Loopback {
+        let peer = tcp
+            .peer_addr()
+            .map_err(|e| Error::new(Kind::Offline(e.kind()), DURING))?;
+        if !peer.ip().is_loopback() {
+            return Err(Error::new(Kind::NotLoopback, DURING));
+        }
+    }
+    // Commands are short and each waits for its answer: no batching delay.
+    tcp.set_nodelay(true)
+        .map_err(|e| Error::new(Kind::Offline(e.kind()), DURING))?;
+    let keepalive = TcpKeepalive::new()
+        .with_time(KEEPALIVE_IDLE)
+        .with_interval(KEEPALIVE_INTERVAL)
+        .with_retries(KEEPALIVE_RETRIES);
+    SockRef::from(&tcp)
+        .set_tcp_keepalive(&keepalive)
+        .map_err(|e| Error::new(Kind::Offline(e.kind()), DURING))?;
+    let transport = match server.security {
+        Security::Loopback => Transport::Plain(tcp),
+        Security::Tls => {
+            let name = ServerName::try_from(server.host.clone())
+                .map_err(|_| Error::new(Kind::Misuse("a host name that is not one"), DURING))?;
+            let tls = timeout(within, TlsConnector::from(tls_config()?).connect(name, tcp))
+                .await
+                .map_err(|_| Error::new(Kind::DeadLink, DURING))?
+                .map_err(|e| Error::new(tls_kind(&e), DURING))?;
+            Transport::Tls(Box::new(tls))
+        }
+    };
+    let mut client = Client::new(Guarded::new(transport, wire.clone()));
+    greeting(&mut client, within).await?;
+    let session = match credentials {
+        Credentials::Password { user, password } => timeout(within, client.login(user, password))
+            .await
+            .map_err(|_| Error::new(Kind::DeadLink, "LOGIN"))?
+            .map_err(|(e, client)| library_error(e, client.get_ref(), true, "LOGIN"))?,
+        Credentials::XOAuth2 { user, token } => {
+            let xoauth2 = XOAuth2 {
+                response: Some(format!("user={user}\x01auth=Bearer {token}\x01\x01")),
+            };
+            timeout(within, client.authenticate("XOAUTH2", xoauth2))
+                .await
+                .map_err(|_| Error::new(Kind::DeadLink, "AUTHENTICATE"))?
+                .map_err(|(e, client)| library_error(e, client.get_ref(), true, "AUTHENTICATE"))?
+        }
+    };
+    ReadSession::start(session, server.timeouts).await
+}
+
+async fn greeting(client: &mut Client<Guarded>, within: Duration) -> Result<()> {
+    use async_imap::imap_proto::{Response, Status};
+    const DURING: &str = "greeting";
+    let greeting = timeout(within, client.read_response())
+        .await
+        .map_err(|_| Error::new(Kind::DeadLink, DURING))?
+        .map_err(|e| library_error(e.into(), client.get_ref(), false, DURING))?
+        .ok_or(Error::new(Kind::Closed, DURING))?;
+    match greeting.parsed() {
+        Response::Data {
+            status: Status::Ok, ..
+        } => Ok(()),
+        Response::Data {
+            status: Status::Bye,
+            outcome,
+        } => Err(Error::new(
+            crate::session::bye_kind(outcome.information.as_deref().unwrap_or("")),
+            DURING,
+        )),
+        // PREAUTH and anything else: not a server we sign in to.
+        _ => Err(Error::new(Kind::Unreadable, DURING)),
+    }
+}
+
+/// XOAUTH2: the token at the server's first `+`; on a refusal Gmail sends a
+/// JSON challenge, answered with an empty line, then `NO` (copy.md
+/// section 5).
+struct XOAuth2 {
+    response: Option<String>,
+}
+
+impl Authenticator for XOAuth2 {
+    type Response = String;
+
+    fn process(&mut self, _challenge: &[u8]) -> String {
+        self.response.take().unwrap_or_default()
+    }
+}
+
+/// One TLS configuration for the process: the system's certificates, read
+/// once.
+fn tls_config() -> Result<Arc<ClientConfig>> {
+    static CONFIG: OnceLock<Option<Arc<ClientConfig>>> = OnceLock::new();
+    CONFIG
+        .get_or_init(|| {
+            let found = rustls_native_certs::load_native_certs();
+            let mut roots = RootCertStore::empty();
+            let (added, _ignored) = roots.add_parsable_certificates(found.certs);
+            if added == 0 {
+                tracing::warn!("no system certificate could be read: TLS cannot verify servers");
+                return None;
+            }
+            let provider = Arc::new(rustls::crypto::ring::default_provider());
+            let config = ClientConfig::builder_with_provider(provider)
+                .with_safe_default_protocol_versions()
+                .ok()?
+                .with_root_certificates(roots)
+                .with_no_client_auth();
+            Some(Arc::new(config))
+        })
+        .clone()
+        .ok_or(Error::new(Kind::Certificate, "connect"))
+}
+
+fn tls_kind(error: &std::io::Error) -> Kind {
+    let rustls = error
+        .get_ref()
+        .and_then(|inner| inner.downcast_ref::<rustls::Error>());
+    match rustls {
+        Some(rustls::Error::InvalidCertificate(_)) => Kind::Certificate,
+        Some(_) => Kind::Tls,
+        None => Kind::Offline(error.kind()),
+    }
+}
