@@ -48,6 +48,17 @@ fn attachment(part: &MessagePart<'_>) -> Attachment {
     }
 }
 
+/// The decoded bytes of the part at `section` (as [`attachments`]
+/// numbers it), for its text to be read: a nested message is its raw
+/// bytes.
+pub(crate) fn decoded(message: &MessageRef<'_>, section: &str) -> Option<Vec<u8>> {
+    message
+        .parts()
+        .filter(|p| !p.is_multipart())
+        .find(|p| self::section(p) == section)
+        .map(|p| p.decoded().into_owned())
+}
+
 /// The part's IMAP section in its message: `1` for a single-part body,
 /// else each multipart's child number from the root down (`2.1`).
 fn section(part: &MessagePart<'_>) -> String {

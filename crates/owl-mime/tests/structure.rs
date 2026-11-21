@@ -73,6 +73,29 @@ fn apples_split_body_and_its_files() {
     assert_eq!(m.attachments[1].part, "4");
 }
 
+/// An attachment's bytes, decoded, by the section its card gives: for its
+/// text to be read; a nested message is its raw bytes; an unknown section
+/// is none.
+#[test]
+fn an_attachments_bytes_by_its_section() {
+    let raw = crlf(
+        "Subject: Pièces\nContent-Type: multipart/mixed; boundary=a\n\n\
+         --a\nContent-Type: text/plain; charset=utf-8\n\nBonjour\n\
+         --a\nContent-Type: multipart/mixed; boundary=b\n\n\
+         --b\nContent-Type: application/pdf; name=doc.pdf\nContent-Transfer-Encoding: base64\n\nJVBERi0x\n\
+         --b\nContent-Type: message/rfc822\n\nSubject: Dedans\n\nTexte dedans\n\
+         --b--\n--a--\n",
+    );
+    let m = read(&raw);
+    let parts: Vec<&str> = m.attachments.iter().map(|a| a.part.as_str()).collect();
+    assert_eq!(parts, ["2.1", "2.2"]);
+    assert_eq!(owl_mime::attachment_bytes(&raw, "2.1").unwrap(), b"%PDF-1");
+    let eml = owl_mime::attachment_bytes(&raw, "2.2").unwrap();
+    assert!(eml.starts_with(b"Subject: Dedans"), "{eml:?}");
+    assert_eq!(owl_mime::attachment_bytes(&raw, "3"), None);
+    assert_eq!(owl_mime::attachment_bytes(b"not a message", "1.2"), None);
+}
+
 /// CONT-21: `multipart/related` with the image first and `start` naming
 /// the HTML: the HTML is the body.
 #[test]

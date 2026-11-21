@@ -185,6 +185,20 @@ fn read(raw: &[u8], internal_date: i64) -> Option<Message> {
     Some(message)
 }
 
+/// The decoded bytes of an attachment, by the section
+/// [`Attachment::part`] gives; `None` when the message has no such part.
+/// Never panics.
+pub fn attachment_bytes(raw: &[u8], section: &str) -> Option<Vec<u8>> {
+    catch_unwind(AssertUnwindSafe(|| {
+        let parsed = MessageParser::new().parse(raw)?;
+        parts::decoded(&parsed.root(), section)
+    }))
+    .unwrap_or_else(|_| {
+        tracing::warn!(bytes = raw.len(), "the parser panicked on a message");
+        None
+    })
+}
+
 /// A header field's raw value, as written.
 fn raw_header<'m>(message: &MessageRef<'m>, name: &str) -> &'m [u8] {
     message
