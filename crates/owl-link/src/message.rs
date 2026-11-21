@@ -9,7 +9,7 @@
 
 use std::path::PathBuf;
 
-use owl_types::{AccountId, AgentName, Gesture, Origin};
+use owl_types::{AccountId, AgentName, Gesture, LocalId, Origin};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -113,10 +113,13 @@ pub enum Request {
         #[serde(default)]
         after: i64,
     },
+    /// Every file of the account's store hashed, the damaged marked
+    /// (`hocus-owl check`): [`CheckAnswer`]. Reads the whole store.
+    Check { account: AccountId },
 }
 
 impl Request {
-    const NAMES: [&str; 4] = ["status", "gesture", "undo", "subscribe"];
+    const NAMES: [&str; 5] = ["status", "gesture", "undo", "subscribe", "check"];
 }
 
 /// What the background process pushes, between answers.
@@ -168,6 +171,17 @@ pub struct UndoAnswer {
 pub struct SubscribeAnswer {
     /// The change feed's last `seq` now.
     pub seq: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CheckAnswer {
+    pub messages: u64,
+    /// Files whose bytes hash to their name.
+    pub good_files: u64,
+    /// Files whose bytes do not.
+    pub altered_files: u64,
+    /// The messages whose file is missing or altered, now marked damaged.
+    pub damaged: Vec<LocalId>,
 }
 
 /// An answer to the request of the same `id`.

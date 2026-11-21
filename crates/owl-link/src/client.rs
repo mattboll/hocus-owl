@@ -19,8 +19,8 @@ use tokio::task::JoinHandle;
 
 use crate::frame::{self, Read};
 use crate::message::{
-    ClientLine, Event, GestureAnswer, Hello, PROTOCOL, Problem, Request, ServerLine, StatusAnswer,
-    SubscribeAnswer, UndoAnswer, Welcome, answer_as,
+    CheckAnswer, ClientLine, Event, GestureAnswer, Hello, PROTOCOL, Problem, Request, ServerLine,
+    StatusAnswer, SubscribeAnswer, UndoAnswer, Welcome, answer_as,
 };
 
 /// Events waiting to be read; past this, new ones are dropped (the change
@@ -176,6 +176,10 @@ impl Client {
         after: i64,
     ) -> Result<SubscribeAnswer, CallError> {
         self.typed(Request::Subscribe { account, after }).await
+    }
+
+    pub async fn check(&self, account: AccountId) -> Result<CheckAnswer, CallError> {
+        self.typed(Request::Check { account }).await
     }
 
     /// The next event; `None` once the connection has ended.
