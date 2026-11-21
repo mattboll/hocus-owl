@@ -494,7 +494,9 @@ Gmail's web page unchanged.
 | Pruning replaced draft versions and old Junk headers | Sprints 7, 8 |
 | `COMPRESS=DEFLATE`, once the guard reads inside it and Gmail's counting is known; TNEF, uuencode, `Thread-Index`, OCR | later |
 
-## Choices to confirm
+## Choices, confirmed
+
+Approved with the spec by the maintainer on 2026-11-21.
 
 1. **async-imap**, imap-next only if its parser fails on Gmail's lines.
 2. **The budget**: 2,000 MB per rolling 24 hours; new mail to 2,300 MB.
