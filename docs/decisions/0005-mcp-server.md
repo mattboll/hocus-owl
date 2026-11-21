@@ -89,8 +89,40 @@ what they did?
   diagnosis.
 
 Confidence: high for the shape (it follows the needs and the mockup
-closely); medium for the change feed (`changes` vs subscriptions), which
-depends on what the assistant's MCP client supports.
+closely, and spike 11 built it); medium-high for the change feed: the
+long-poll works (spike 11), its behaviour inside the real assistant's
+client over hours is still to see.
+
+## What spike 11 showed (2026-11-21)
+
+Report: [docs/spikes/11-mcp.md](../spikes/11-mcp.md). On rmcp 3.11, stdio,
+a store of invented mail, seven protocol-level checks:
+
+- The 13 tools above (minus `mark_important`, `remove_label`,
+  `read_attachment_text`, same pattern) keep each account's rights;
+  refusals come back as tool results with `isError` and plain words that
+  say which setting to change.
+- **Set apart, settled:** any word, `subject:`, `to:`, `label:` or
+  `has:attachment` excludes set-apart mail before matching; `from:` and
+  dates (and the states `is:` and `in:`) find it as a stub: id, sender,
+  date.
+- **Hidden text, settled:** only the visible text is indexed and returned
+  as `visible_text`; the rest comes under `hidden_from_the_user` with a
+  warning (CONT-18's six fixtures). The product takes visibility from the
+  renderer's layout (0003); the spike read inline styles.
+- **CONT-19, settled:** no forwarding tool exists; a draft adding a
+  recipient or a link absent from the conversation comes back with
+  `recipients_not_in_the_conversation` and `links_not_in_the_conversation`,
+  which the window highlights. For a new message, every recipient the
+  account never exchanged with is flagged.
+- **Journal:** each entry carries its own undo (the states before, or the
+  draft to remove), so the window's Annuler is generic and names the
+  agent ("Undone: archive by secrétaire").
+- **Change feed:** `wait_for_changes` woke 110 ms after another process
+  stored a mail (100 ms polling). With the background service as the one
+  writer, it will push instead of poll.
+- Still to do with the maintainer: the real Claude Code end to end (the
+  report gives the steps).
 
 ## Why
 

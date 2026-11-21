@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "hocus-owl": {
+      "command": "sh",
+      "args": ["./run-mcp.sh"]
+    }
+  }
+}
