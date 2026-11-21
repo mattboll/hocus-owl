@@ -530,7 +530,7 @@ impl Store {
                 .iter()
                 .map(|id| Was {
                     message: *id,
-                    was: views[id].get(attribute),
+                    was: views.get(id).is_some_and(|v| v.get(attribute)),
                 })
                 .collect(),
         };
@@ -672,7 +672,12 @@ impl Store {
         let back: Vec<Was> = undo
             .before
             .iter()
-            .filter(|w| w.was != value && now[&w.message].get(attribute) != w.was)
+            .filter(|w| {
+                w.was != value
+                    && now
+                        .get(&w.message)
+                        .is_some_and(|v| v.get(attribute) != w.was)
+            })
             .copied()
             .collect();
         let tx = self
@@ -701,7 +706,7 @@ impl Store {
                 .iter()
                 .map(|m| Was {
                     message: *m,
-                    was: now[m].get(attribute),
+                    was: now.get(m).is_some_and(|v| v.get(attribute)),
                 })
                 .collect(),
         };
