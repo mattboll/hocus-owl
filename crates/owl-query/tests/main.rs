@@ -23,7 +23,6 @@ pub fn show(part: &Part) -> String {
         Term::HasAttachment => "attachment".to_owned(),
         Term::Is(State::Unread) => "unread".to_owned(),
         Term::Is(State::Read) => "read".to_owned(),
-        Term::Is(State::Waiting) => "waiting".to_owned(),
         Term::In(place) => format!("{place:?}").to_lowercase(),
         Term::Label(l) => format!("label({l})"),
         Term::Before(d) => format!("before({d})"),

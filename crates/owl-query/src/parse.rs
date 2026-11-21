@@ -183,7 +183,6 @@ impl Cursor<'_> {
             Operator::Is => Term::Is(match keyword.as_str() {
                 "unread" => State::Unread,
                 "read" => State::Read,
-                "waiting" => State::Waiting,
                 _ => return Err(refused(&value, self.pos)),
             }),
             Operator::In => Term::In(match keyword.as_str() {

@@ -64,7 +64,9 @@ fn every_problem_says_what_to_do_and_where() {
             "label: needs a label, such as label:projets/ete.",
         ),
         ("has:pdf", 0..7, "has: takes attachment."),
-        ("is:starred", 0..10, "is: takes unread, read or waiting."),
+        ("is:starred", 0..10, "is: takes unread or read."),
+        // Dropped with S26 (2026-11-22): refused, not searched as a word.
+        ("is:waiting", 0..10, "is: takes unread or read."),
         (
             "in:archive",
             0..10,
@@ -81,11 +83,7 @@ fn every_problem_says_what_to_do_and_where() {
             "newer_than: needs an age such as 7d (days), 2w (weeks), 3m (months) or 1y (years).",
         ),
         // The span is the part at fault, its `-` included.
-        (
-            "devis -is:nope",
-            6..14,
-            "is: takes unread, read or waiting.",
-        ),
+        ("devis -is:nope", 6..14, "is: takes unread or read."),
     ];
     for (input, span, words) in table {
         assert_eq!(

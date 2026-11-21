@@ -83,7 +83,7 @@ impl fmt::Display for Problem {
                         write!(f, "label: needs a label, such as label:projets/ete.")
                     }
                     Operator::Has => f.write_str("has: takes attachment."),
-                    Operator::Is => f.write_str("is: takes unread, read or waiting."),
+                    Operator::Is => f.write_str("is: takes unread or read."),
                     Operator::In => {
                         f.write_str("in: takes inbox, sent, drafts, trash, spam or anywhere.")
                     }

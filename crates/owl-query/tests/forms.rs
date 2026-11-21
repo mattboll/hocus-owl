@@ -24,10 +24,7 @@ fn every_form_parses_with_its_span() {
         ),
         ("filename:pdf", &["filename:word(pdf) 0..12"]),
         ("has:attachment", &["has:attachment 0..14"]),
-        (
-            "is:unread is:read is:waiting",
-            &["is:unread 0..9", "is:read 10..17", "is:waiting 18..28"],
-        ),
+        ("is:unread is:read", &["is:unread 0..9", "is:read 10..17"]),
         (
             "in:inbox in:sent in:drafts in:trash in:spam in:anywhere",
             &[
@@ -49,11 +46,10 @@ fn every_form_parses_with_its_span() {
         ),
         ("newer_than:2w", &["newer_than:after(2026-11-07) 0..13"]),
         (
-            "is:waiting older_than:7d newer_than:90d",
+            "older_than:7d newer_than:90d",
             &[
-                "is:waiting 0..10",
-                "older_than:before(2026-11-14) 11..24",
-                "newer_than:after(2026-08-23) 25..39",
+                "older_than:before(2026-11-14) 0..13",
+                "newer_than:after(2026-08-23) 14..28",
             ],
         ),
         // Negation, before a word, a phrase, a prefix or an operator.

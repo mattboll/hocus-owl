@@ -150,8 +150,6 @@ pub enum Field {
 pub enum State {
     Unread,
     Read,
-    /// Sent mail with no reply (search-mcp.md, section 4).
-    Waiting,
 }
 
 /// `in:`'s values.
