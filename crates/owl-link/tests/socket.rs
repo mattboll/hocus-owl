@@ -50,6 +50,9 @@ impl Handler for Toy {
                 Ok(json!({"seq": 7}))
             }
             Request::Gesture { .. } => Ok(json!({"journal": 88})),
+            Request::Check { .. } => Ok(json!({
+                "messages": 3, "good_files": 3, "altered_files": 0, "damaged": [],
+            })),
             Request::Undo { .. } => Err(Problem::new(
                 "nothing_to_undo",
                 "Nothing to undo in Travail.",

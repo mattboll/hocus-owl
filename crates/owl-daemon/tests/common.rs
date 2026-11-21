@@ -1,0 +1,268 @@
+//! What the background process's tests share: a sandbox with a
+//! configuration, stores of invented mail, the daemon started from
+//! `cargo programs`' build, and clients on its socket.
+
+use std::fs::{self, File};
+use std::num::NonZeroU32;
+use std::path::PathBuf;
+use std::process::Stdio;
+use std::time::{Duration, Instant};
+
+use owl_bench::{Helper, Sandbox};
+use owl_config::Paths;
+use owl_link::{Client, Hello, PROTOCOL};
+use owl_store::{Address, AddressRole, DateSource, NewMessage, Options, Store};
+use owl_types::{AccountId, AgentName, GmMsgId, Origin, Uid, UidValidity};
+use rustix::process::{Pid, Signal, kill_process};
+
+/// How long a daemon has to start, or to stop.
+pub const WAIT: Duration = Duration::from_secs(10);
+
+pub fn id(name: &str) -> AccountId {
+    AccountId::try_from(name.to_owned()).unwrap()
+}
+
+pub struct Bench {
+    pub sandbox: Sandbox,
+    pub paths: Paths,
+    daemons: u32,
+}
+
+/// An account of the configuration: its id, name, and what agents may do.
+pub struct Setting<'a> {
+    pub id: &'a str,
+    pub name: &'a str,
+    pub agents_do: &'a str,
+}
+
+pub fn account<'a>(id: &'a str, name: &'a str) -> Setting<'a> {
+    Setting {
+        id,
+        name,
+        agents_do: "read",
+    }
+}
+
+impl Bench {
+    pub fn new() -> Bench {
+        let sandbox = Sandbox::new();
+        let paths = Paths::from_lookup(|name| sandbox.var(name)).unwrap();
+        Bench {
+            sandbox,
+            paths,
+            daemons: 0,
+        }
+    }
+
+    /// Writes the configuration with these accounts (the background
+    /// process is its one writer; the test sets the scene before it
+    /// starts, or as a person editing the file would).
+    pub fn configure(&self, accounts: &[Setting<'_>]) {
+        let mut text = "version = 1\n".to_owned();
+        for a in accounts {
+            text.push_str(&format!(
+                "\n[[account]]\nid = \"{}\"\nname = \"{}\"\naddress = \"{}@example.com\"\n\
+                 agents-do = \"{}\"\n",
+                a.id, a.name, a.id, a.agents_do
+            ));
+        }
+        self.write_config(&text);
+    }
+
+    pub fn write_config(&self, text: &str) {
+        let path = self.paths.config_file();
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, text).unwrap();
+    }
+
+    pub fn store_dir(&self, account: &str) -> PathBuf {
+        self.paths.store_dir(&id(account))
+    }
+
+    /// `n` invented messages in the account's store, before a daemon
+    /// runs. Their local ids are 1 to `n`.
+    pub fn seed(&self, account: &str, n: u64) {
+        let mut store = Store::open(&self.store_dir(account), &id(account), Options::default())
+            .unwrap_or_else(|e| panic!("the store does not open: {e}"));
+        for i in 1..=n {
+            let mail = Mail::new(account, i);
+            store.put(&mail.message()).unwrap();
+        }
+    }
+
+    /// The daemon, once its socket answers.
+    pub async fn start(&mut self) -> Daemon {
+        self.daemons += 1;
+        let log = self
+            .sandbox
+            .root()
+            .join(format!("daemon-{}.log", self.daemons));
+        let mut command = self.sandbox.ours("hocus-owl-daemon");
+        command
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(File::create(&log).unwrap());
+        let mut daemon = Daemon {
+            helper: Helper::spawn("hocus-owl-daemon", command),
+            log,
+            socket: self.paths.socket(),
+        };
+        let deadline = Instant::now() + WAIT;
+        loop {
+            if let Some(status) = daemon.helper.ended() {
+                panic!("the daemon ended ({status}):\n{}", daemon.log());
+            }
+            if Client::connect(&daemon.socket, hello(Origin::Cli, None))
+                .await
+                .is_ok()
+            {
+                return daemon;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "the daemon does not answer:\n{}",
+                daemon.log()
+            );
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    }
+}
+
+pub fn hello(client: Origin, agent: Option<&str>) -> Hello {
+    Hello {
+        protocol: PROTOCOL,
+        client,
+        agent: agent.map(|a| AgentName::new(a).unwrap()),
+    }
+}
+
+/// A background process this test started, stopped by its PID.
+pub struct Daemon {
+    pub helper: Helper,
+    log: PathBuf,
+    socket: PathBuf,
+}
+
+impl Daemon {
+    pub fn pid(&self) -> u32 {
+        self.helper.pid()
+    }
+
+    /// What it said on stderr.
+    pub fn log(&self) -> String {
+        fs::read_to_string(&self.log).unwrap_or_default()
+    }
+
+    pub async fn connect(&self, client: Origin, agent: Option<&str>) -> Client {
+        Client::connect(&self.socket, hello(client, agent))
+            .await
+            .unwrap_or_else(|e| panic!("cannot connect: {e}\n{}", self.log()))
+    }
+
+    pub fn signal(&self, signal: Signal) {
+        let pid = Pid::from_raw(self.pid() as i32).unwrap();
+        kill_process(pid, signal).unwrap();
+    }
+
+    /// Waits until it has ended, and says how.
+    pub async fn ended(&mut self) -> std::process::ExitStatus {
+        let deadline = Instant::now() + WAIT;
+        loop {
+            if let Some(status) = self.helper.ended() {
+                return status;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "the daemon does not end:\n{}",
+                self.log()
+            );
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }
+
+    /// Waits until its log says `words`.
+    pub async fn logged(&self, words: &str) {
+        let deadline = Instant::now() + WAIT;
+        while !self.log().contains(words) {
+            assert!(
+                Instant::now() < deadline,
+                "the daemon never said \"{words}\":\n{}",
+                self.log()
+            );
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    }
+}
+
+/// Invented message `n` of an account: written by us, addresses in
+/// `example.com`.
+pub struct Mail {
+    raw: Vec<u8>,
+    n: u64,
+    subject: String,
+    sender: String,
+}
+
+const SUBJECTS: [&str; 6] = [
+    "Réunion de lundi",
+    "Devis pour la cuisine",
+    "Votre colis arrive demain",
+    "Ordre du jour du conseil",
+    "Photos du week-end",
+    "Facture de novembre",
+];
+const SENDERS: [&str; 4] = [
+    "Ada Lovelace",
+    "Grace Hopper",
+    "Alan Turing",
+    "Katherine Johnson",
+];
+
+impl Mail {
+    pub fn new(account: &str, n: u64) -> Mail {
+        let subject = format!("{} ({n})", SUBJECTS[n as usize % SUBJECTS.len()]);
+        let sender = SENDERS[n as usize % SENDERS.len()].to_owned();
+        let raw = format!(
+            "From: {sender} <sender{n}@example.com>\r\nTo: <{account}@example.com>\r\n\
+             Subject: {subject}\r\nMessage-ID: <{account}.{n}@owl.example>\r\n\
+             Date: Tue, 14 Nov 2023 22:13:20 +0000\r\nMIME-Version: 1.0\r\n\
+             Content-Type: text/plain; charset=utf-8\r\n\r\nBonjour,\r\n\r\n{}\r\n",
+            "Un message inventé pour les tests de hocus-owl. ".repeat(40)
+        );
+        Mail {
+            raw: raw.into_bytes(),
+            n,
+            subject,
+            sender,
+        }
+    }
+
+    pub fn message(&self) -> NewMessage<'_> {
+        NewMessage {
+            raw: &self.raw,
+            gm_msgid: Some(GmMsgId(1_780_000_000_000_000_000 + self.n)),
+            gm_thrid: Some(1_780_000_000_000_000_000 + self.n),
+            internal_date: 1_700_000_000 + self.n as i64 * 60,
+            date: Some(1_700_000_000),
+            date_source: DateSource::Header,
+            message_id: Some(format!("<{}@owl.example>", self.n)),
+            subject: self.subject.clone(),
+            sender: self.sender.clone(),
+            flags: Vec::new(),
+            locations: vec![Uid {
+                mailbox: "[Gmail]/All Mail".to_owned(),
+                validity: UidValidity(NonZeroU32::new(7).unwrap()),
+                uid: NonZeroU32::new(self.n as u32).unwrap(),
+            }],
+            labels: vec!["\\Inbox".to_owned()],
+            addresses: vec![Address {
+                role: AddressRole::From,
+                name: Some(self.sender.clone()),
+                address: format!("sender{}@example.com", self.n),
+            }],
+            attachments: Vec::new(),
+            visible_text: "Bonjour, un message inventé.".to_owned(),
+            fetch: None,
+        }
+    }
+}

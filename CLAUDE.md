@@ -158,6 +158,13 @@ env -i PATH=/usr/bin:/bin HOME=$d XDG_RUNTIME_DIR=$d/run \
 env -i PATH=/usr/bin:/bin HOME=$d XDG_RUNTIME_DIR=$d/run target/debug/hocus-owl status
 ```
 
+It reads its configuration at start and again on SIGHUP, and stops on
+SIGTERM once the gestures in progress are done. `hocus-owl check
+[ACCOUNT]` hashes every file of the stores (on demand only: it reads them
+all). Tests start both programs from `cargo programs`' build with
+`Sandbox::ours` (a test fails when one is missing or older than its
+sources), in the sandbox, and stop them by PID.
+
 Paths: configuration `$XDG_CONFIG_HOME/hocus-owl/config.toml`; an
 account's store `$XDG_DATA_HOME/hocus-owl/<account id>/`; the socket
 `$XDG_RUNTIME_DIR/hocus-owl/daemon.sock` (docs/spec/foundations.md).

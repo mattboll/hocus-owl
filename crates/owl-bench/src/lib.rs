@@ -11,6 +11,7 @@
 mod dbus;
 mod dovecot;
 mod gate;
+mod ours;
 mod process;
 mod proxy;
 mod sandbox;
@@ -20,6 +21,7 @@ pub use dovecot::{
     Dovecot, DovecotSetup, PASSWORD, Phone, SPECIAL_USE, USER, alive, fixture, fixture_messages,
 };
 pub use gate::{NoTestAccount, gmail_test_account, test_account_from};
+pub use ours::ours;
 pub use process::{Helper, MissingProgram, find_program, program};
 pub use proxy::{Direction, Event, Proxy};
 pub use sandbox::Sandbox;

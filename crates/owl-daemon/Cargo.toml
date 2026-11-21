@@ -13,6 +13,24 @@ autotests = false
 name = "hocus-owl-daemon"
 path = "src/main.rs"
 
+[dependencies]
+owl-config.workspace = true
+owl-link.workspace = true
+owl-store.workspace = true
+owl-types.workspace = true
+rustix = { workspace = true, features = ["fs"] }
+serde.workspace = true
+serde_json.workspace = true
+tokio = { workspace = true, features = ["macros", "rt", "signal", "sync"] }
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+[dev-dependencies]
+owl-bench.workspace = true
+rusqlite.workspace = true
+rustix = { workspace = true, features = ["process"] }
+tokio = { workspace = true, features = ["macros", "rt", "time"] }
+
 [[test]]
 name = "main"
 path = "tests/main.rs"
