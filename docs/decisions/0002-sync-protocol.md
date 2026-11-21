@@ -105,6 +105,36 @@ All on a **test** Google account, never the user's.
 5. **Gmail's snooze** as seen through IMAP (needs S15, the catalogue's
    open question 12).
 
+## What the spikes showed (2026-11-21, partly: spikes 6–8 continue)
+
+- **QRESYNC is absent on Gmail; CONDSTORE is present** (spike 6:
+  `ENABLE QRESYNC` answers an empty `ENABLED`). Expunges are found by
+  comparing UID sets, as SYNC-31 says; flags and labels by MODSEQ.
+- **Gmail's mailbox names follow the account's language**
+  (`[Gmail]/Tous les messages`, `[Gmail]/Brouillons`): special-use flags
+  only, never names.
+- **The budgeted first copy works** (spike 8, against Dovecot): a daily
+  budget kept through crashes, resumed with no message fetched twice;
+  the day's bytes are counted from the durable fetch log.
+- **Signing in through GOA** gives IMAP and SMTP with XOAUTH2 (spike 12).
+- **A label set in another client bumps MODSEQ** (spike 6): label
+  changes are found with `CHANGEDSINCE`; re-reading every label costs
+  0.24–0.41 ms a message, for the start and reconnections only.
+- **Gmail's snooze is an archive through IMAP** (spike 6): nothing marks
+  it; the client follows the server and does not pretend to know.
+- **Drafts stay on IMAP** (spike 7). The naive replace (`\Deleted` +
+  `UID EXPUNGE`, no threading headers) leaves the old draft and starts a
+  new thread: two drafts in Gmail. The way Gmail expects keeps one: each
+  version carries the thread's `In-Reply-To`/`References` (a new
+  message: `References` to the previous version), is APPENDed to
+  `\Drafts`, and the previous one is `UID MOVE`d to `\Trash`. **No Gmail
+  API: IMAP for everything**, as proposed.
+- The Gmail API is not reachable with GOA's token anyway (403
+  `accessNotConfigured`: not enabled in GNOME's Cloud project).
+- Still running: IDLE over a day, the snooze's return (reports completed
+  tomorrow). Spike 7 used Gmail on the web; the phone app's offline
+  drafts are left for sprint 7.
+
 ## Evidence
 
 - Gmail push: "The Gmail API uses the Cloud Pub/Sub API to deliver push

@@ -1,0 +1,47 @@
+S: * OK Gimap ready for requests from <ip> <session>
+C: a1 AUTHENTICATE XOAUTH2 <redacted>
+S: * CAPABILITY IMAP4rev1 UNSELECT IDLE NAMESPACE QUOTA ID XLIST CHILDREN X-GM-EXT-1 UIDPLUS COMPRESS=DEFLATE ENABLE MOVE CONDSTORE ESEARCH UTF8=ACCEPT LIST-EXTENDED LIST-STATUS LITERAL- SPECIAL-USE APPENDLIMIT=35651584
+S: a1 OK test-account@example authenticated (Success)
+C: a2 CAPABILITY
+S: * CAPABILITY IMAP4rev1 UNSELECT IDLE NAMESPACE QUOTA ID XLIST CHILDREN X-GM-EXT-1 UIDPLUS COMPRESS=DEFLATE ENABLE MOVE CONDSTORE ESEARCH UTF8=ACCEPT LIST-EXTENDED LIST-STATUS LITERAL- SPECIAL-USE APPENDLIMIT=35651584
+S: a2 OK Success
+C: a3 ENABLE QRESYNC
+S: * ENABLED
+S: a3 OK Success
+C: a4 ENABLE CONDSTORE
+S: * ENABLED CONDSTORE
+S: a4 OK Success
+C: a5 LIST "" "*" RETURN (SPECIAL-USE)
+S: * LIST (\HasNoChildren) "/" "INBOX"
+S: * LIST (\HasChildren \NonExistent) "/" "[Gmail]"
+S: * LIST (\Drafts \HasNoChildren) "/" "[Gmail]/Brouillons"
+S: * LIST (\HasNoChildren \Trash) "/" "[Gmail]/Corbeille"
+S: * LIST (\HasNoChildren \Important) "/" "[Gmail]/Important"
+S: * LIST (\HasNoChildren \Sent) "/" "[Gmail]/Messages envoy&AOk-s"
+S: * LIST (\HasNoChildren \Junk) "/" "[Gmail]/Spam"
+S: * LIST (\Flagged \HasNoChildren) "/" "[Gmail]/Suivis"
+S: * LIST (\All \HasNoChildren) "/" "[Gmail]/Tous les messages"
+S: a5 OK Success
+C: a6 LIST "" "*"
+S: * LIST (\HasNoChildren) "/" "INBOX"
+S: * LIST (\HasChildren \Noselect) "/" "[Gmail]"
+S: * LIST (\Drafts \HasNoChildren) "/" "[Gmail]/Brouillons"
+S: * LIST (\HasNoChildren \Trash) "/" "[Gmail]/Corbeille"
+S: * LIST (\HasNoChildren \Important) "/" "[Gmail]/Important"
+S: * LIST (\HasNoChildren \Sent) "/" "[Gmail]/Messages envoy&AOk-s"
+S: * LIST (\HasNoChildren \Junk) "/" "[Gmail]/Spam"
+S: * LIST (\Flagged \HasNoChildren) "/" "[Gmail]/Suivis"
+S: * LIST (\All \HasNoChildren) "/" "[Gmail]/Tous les messages"
+S: a6 OK Success
+C: a7 SELECT "[Gmail]/Tous les messages" (CONDSTORE)
+S: * FLAGS (\Answered \Flagged \Draft \Deleted \Seen $NotPhishing $Phishing)
+S: * OK [PERMANENTFLAGS (\Answered \Flagged \Draft \Deleted \Seen $NotPhishing $Phishing \*)] Flags permitted.
+S: * OK [UIDVALIDITY 11] UIDs valid.
+S: * 2 EXISTS
+S: * 0 RECENT
+S: * OK [UIDNEXT 86] Predicted next UID.
+S: * OK [HIGHESTMODSEQ 8892]
+S: a7 OK [READ-WRITE] [Gmail]/Tous les messages selected. (Success)
+C: a8 ID ("name" "hocus-owl-spike")
+S: * ID ("name" "GImap" "vendor" "Google, Inc." "support-url" "https://support.google.com/mail" "version" "gmail.imap-server_20261117.06_p0" "remote-host" "<ip>")
+S: a8 OK Success

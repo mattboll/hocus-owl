@@ -112,6 +112,25 @@ weak point is that app passwords may be refused on a Workspace account
 4. **oo7**: store, read and delete an item in a test keyring (a private
    D-Bus session with its own Secret Service, never the user's keyring).
 
+## What the spikes showed (2026-11-21)
+
+- **GOA works**: the test account's token from `GetAccessToken`, XOAUTH2
+  accepted by Gmail's IMAP and SMTP. Two lessons: GOA keeps the identity
+  as typed at Google's sign-in, dots included, so the client compares
+  gmail.com identities with the local part's dots removed; and GNOME's
+  Settings start outside GNOME only with `XDG_CURRENT_DESKTOP=GNOME`, so
+  the window's "add it to GNOME's accounts" must start them that way.
+  The refresh an hour later: spike 12's report.
+- **oo7** stores, reads, replaces and deletes a secret in a Secret
+  Service (a private one for the test), in 10 ms.
+- **GOA's token does not open the Gmail API**: `users.getProfile` and
+  `users.drafts.list` answer 403 `accessNotConfigured` (the API is not
+  enabled in GNOME's Cloud project). With GOA the client has IMAP and
+  SMTP only, which is enough: drafts stay on IMAP (decision 0002), so
+  nothing waits for our own OAuth client.
+- **Our own OAuth client** (loopback, PKCE) is deferred to a task shared
+  with Hocuspanda, later. Until then: GOA, else an app password.
+
 ## Evidence
 
 - App passwords: unavailable "might be" with security-key-only 2-Step
