@@ -7,6 +7,7 @@
 //! fields are ignored, an unknown request is answered `unknown_request`,
 //! an unknown event is skipped. Anything else bumps it.
 
+use std::collections::BTreeMap;
 use std::fmt;
 use std::path::PathBuf;
 
@@ -135,6 +136,21 @@ pub enum Request {
     },
     /// The user's go after the survey's facts: [`StartCopyAnswer`].
     StartCopy { account: AccountId },
+    /// The copy panel's pause or resume, kept across restarts:
+    /// [`CopyAnswer`]. New mail and changes keep coming (copy.md, choice
+    /// 4).
+    Copy {
+        account: AccountId,
+        action: CopyAction,
+    },
+}
+
+/// What `copy` asks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CopyAction {
+    Pause,
+    Resume,
 }
 
 fn notify() -> Presence {
@@ -142,7 +158,7 @@ fn notify() -> Presence {
 }
 
 impl Request {
-    const NAMES: [&str; 7] = [
+    const NAMES: [&str; 8] = [
         "status",
         "gesture",
         "undo",
@@ -150,6 +166,7 @@ impl Request {
         "check",
         "add_account",
         "start_copy",
+        "copy",
     ];
 }
 
@@ -193,10 +210,16 @@ impl fmt::Debug for AppPassword {
 pub enum Event {
     /// A commit readers would see: the change feed is at `seq`.
     Changed { account: AccountId, seq: i64 },
+    /// The account's sync, when it changed: at most once a second, to
+    /// the subscribers of the account.
+    Sync {
+        account: AccountId,
+        sync: SyncStatus,
+    },
 }
 
 impl Event {
-    const NAMES: [&str; 1] = ["changed"];
+    const NAMES: [&str; 2] = ["changed", "sync"];
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -216,6 +239,101 @@ pub struct AccountStatus {
     pub messages: u64,
     /// Bytes on disk.
     pub size: u64,
+    /// For people: `hocus-owl status` names the account by it. Logs never
+    /// hold it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub address: Option<String>,
+    /// Its sync, when its store is open.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sync: Option<SyncStatus>,
+    /// What its connections sent, for `hocus-owl status --wire`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wire: Option<WireStatus>,
+}
+
+/// An account's sync (copy.md section 10): the copy panel's facts.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SyncStatus {
+    pub state: SyncState,
+    /// The state in plain words.
+    pub words: String,
+    pub copy: CopyStatus,
+    pub budget: BudgetStatus,
+    /// `all_mail_hidden`, `folder_limit`, `quota`.
+    #[serde(default)]
+    pub warnings: Vec<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SyncState {
+    /// Surveyed; nothing is copied before the user's go.
+    WaitingToStart,
+    Connecting,
+    Copying,
+    /// By the user: kept across restarts.
+    Paused,
+    /// The day's budget is spent, or the server throttles the account.
+    Limited,
+    UpToDate,
+    Offline,
+    NeedsSignIn,
+    /// What signs in is not there (GNOME's accounts, the keyring).
+    Unavailable,
+    DiskFull,
+    Error,
+}
+
+/// The copy's phase.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Phase {
+    NotStarted,
+    Headers,
+    /// The last 30 days, whole.
+    Recent,
+    /// The rest, newest first.
+    Rest,
+    Done,
+}
+
+/// How far the copy is: each pair is done, then of how many.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CopyStatus {
+    pub phase: Phase,
+    /// Messages listed by their headers.
+    pub headers: [u64; 2],
+    /// Messages whole, of the last 30 days, then older.
+    pub recent: [u64; 2],
+    pub rest: [u64; 2],
+    /// Bytes whole, by the server's sizes.
+    pub bytes: [u64; 2],
+    /// About how long the rest takes under the budget, while copying.
+    #[serde(default)]
+    pub days_left: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seconds_left: Option<u64>,
+}
+
+/// The rolling 24 hours' budget (copy.md section 6).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BudgetStatus {
+    /// Bytes fetched in the last 24 hours, and the budget.
+    pub used: u64,
+    pub of: u64,
+    /// When `limited`: when the copy resumes, UTC (RFC 3339), for people.
+    #[serde(default)]
+    pub resumes_at: Option<String>,
+}
+
+/// The IMAP commands an account's connections wrote, by verb, and those
+/// the wire guard refused (copy.md section 3): never an argument.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WireStatus {
+    pub sent: BTreeMap<String, u64>,
+    pub refused: BTreeMap<String, u64>,
+    /// Bytes read from the server.
+    pub received: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -298,6 +416,12 @@ pub struct QuotaFacts {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StartCopyAnswer {
+    /// What happens now, in plain words.
+    pub words: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CopyAnswer {
     /// What happens now, in plain words.
     pub words: String,
 }
