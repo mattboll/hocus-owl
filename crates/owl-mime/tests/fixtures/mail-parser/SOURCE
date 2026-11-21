@@ -1,0 +1,24 @@
+mail-parser's test messages, copied unchanged.
+
+From: the mail-parser crate, version 1.0.1 (https://crates.io/crates/mail-parser,
+https://github.com/stalwartlabs/mail-parser), `resources/eml/`:
+- `regressions/`: the RFC 8621 classification messages (`alternative-*`,
+  `mixed-*`, `related-*`, `inline-text-with-filename`,
+  `root-attachment-disposition`, `unterminated-alternative`,
+  `unopened-multiparts`, `single-text`), damaged structures
+  (`missing-close-delimiter`, `boundary-of-dashes`,
+  `close-delimiter-mid-line`) and nested messages (`nested-*`), each with
+  its expected parse (`.json`, LF line endings). Their origins are listed
+  in mail-parser's `resources/eml/regressions/README.md`: written by the
+  mail-parser project.
+- `issues/`: messages of mail-parser's GitHub issues 67, 70, 107, 109 and
+  156, as the project committed them.
+
+Licence: Apache-2.0 OR MIT, Copyright 2020 Stalwart Labs LLC (the
+repository's licence; both texts kept here as LICENSE-MIT and
+LICENSE-APACHE). Not copied: `legacy/` (no licence granted),
+`malformed/` and `thirdparty/` (origin unclear), `rfc/` (pitfalls-content.md,
+"Fixture corpus").
+
+Used by tests/structure.rs and tests/charsets.rs (pitfalls CONT-20,
+CONT-21, CONT-25, CONT-43).

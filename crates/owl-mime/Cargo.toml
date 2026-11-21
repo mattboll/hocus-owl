@@ -1,0 +1,27 @@
+[package]
+name = "owl-mime"
+description = "A raw message to what the store keeps: headers, dates, addresses, visible text, attachments. No I/O."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+# One test program, each file of tests/ a module of it.
+autotests = false
+
+[dependencies]
+chardetng.workspace = true
+encoding_rs.workspace = true
+html2text.workspace = true
+html5ever.workspace = true
+mail-parser.workspace = true
+markup5ever_rcdom.workspace = true
+simplecss.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+
+[[test]]
+name = "main"
+path = "tests/main.rs"
