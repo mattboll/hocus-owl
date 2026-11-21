@@ -1,0 +1,7 @@
+tantivy n=1000000 text_mb=1881 build_s=70 msgs_per_s=14341 dir_mb=767 peak_rss_mb=464
+tantivy segments=5
+tantivy | one word, common (facture) | hits=155956 top=50 | first=1.9ms p50=1.3ms p95=1.3ms
+tantivy | one word, rare (rank 100,000) | hits=189 top=50 | first=0.1ms p50=0.0ms p95=0.0ms
+tantivy | prefix (fact*) | hits=155956 top=50 | first=2.3ms p50=2.0ms p95=2.2ms
+tantivy | phrase ("revue de sprint") | hits=1023 top=50 | first=3.2ms p50=2.7ms p95=2.7ms
+tantivy | from:lenoir before:2024 devis | hits=1341 top=50 | first=0.8ms p50=0.6ms p95=0.7ms

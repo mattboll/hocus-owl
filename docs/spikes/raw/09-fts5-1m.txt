@@ -1,0 +1,6 @@
+fts5 n=1000000 text_mb=1881 build_s=167 msgs_per_s=6001 optimize_s=16 file_mb=1387 fts_mb=1304 peak_rss_mb=229
+fts5 | one word, common (facture) | hits=155956 top=50 | first=84.8ms p50=77.8ms p95=82.0ms | match: facture
+fts5 | one word, rare (rank 100,000) | hits=189 top=50 | first=0.4ms p50=0.1ms p95=0.1ms | match: fubririri
+fts5 | prefix (fact*) | hits=155956 top=50 | first=81.8ms p50=81.6ms p95=82.4ms | match: fact*
+fts5 | phrase ("revue de sprint") | hits=1027 top=50 | first=36.1ms p50=32.4ms p95=36.1ms | match: "revue de sprint"
+fts5 | from:lenoir before:2024 devis | hits=1341 top=50 | first=6.7ms p50=5.3ms p95=6.8ms | match: from_ : lenoir AND devis
