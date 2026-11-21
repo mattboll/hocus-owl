@@ -6,7 +6,7 @@
 //!
 //! Keeping up (IDLE, catch-ups: ticket 8) is owl-sync's own runner, which
 //! [`Runner::keep_up`] hands the account to once the copy has nothing left
-//! to fetch; its states become the link's.
+//! to fetch, or is paused; its states become the link's.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -349,13 +349,15 @@ impl Runner {
             self.nudged().await;
             return Next::Go;
         }
-        if state.paused {
-            self.set(Run::Paused);
-            self.nudged().await;
-            return Next::Go;
-        }
         if state.phase == CopyPhase::Done {
             self.set(Run::UpToDate);
+            self.keep_up().await;
+            return Next::Go;
+        }
+        if state.paused {
+            // Pause stops the copy only (copy.md section 7): new mail and
+            // changes keep coming, through owl-sync's runner, which takes
+            // the copy up again when it is resumed.
             self.keep_up().await;
             return Next::Go;
         }
