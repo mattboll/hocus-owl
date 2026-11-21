@@ -18,7 +18,6 @@ few accounts opened now and then), who lives in webmail tabs today and:
   "archive";
 - uses snooze (tomorrow, or months later for a booking), mark unread (a
   two-minute snooze), drafts kept over days;
-- likes completion ("Bonjour" + Tab gives the recipient's first name);
 - wants it beautiful, not a 2000s toolkit;
 - does not use labels, and the calendar less and less;
 - keeps the Gmail app on the phone (work and personal).
@@ -29,7 +28,7 @@ few accounts opened now and then), who lives in webmail tabs today and:
 |---|---|---|
 | **B1** | Be told what matters, and only that | A tray icon with a blue dot for unread mail and a red dot for unread important mail is enough; a notification, if any, goes away by itself once he looks at his mail, so the bell keeps only the rest. Grouping automated mail to archive it at once is very handy. Labels such as "mentions you" or "review requested" are not needed in the client: they can be his assistant's messages |
 | **B2** | "Later" at the right time | Tomorrow to handle it, or in six months when it is a booking (concert seat, hotel code); mark unread = a two-minute snooze |
-| **B3** | Write in peace | A weekly report written over the week; a reply paused because interrupted or missing a fact; completion |
+| **B3** | Write in peace | A weekly report written over the week; a reply paused because interrupted or missing a fact |
 | **B4** | Find again | A document by what it is, years later (an energy report from three years ago); a client back after eight years whose project he forgot. The client offers a simple search, like Gmail's; finding by meaning and summing up a story is his assistant's job, through MCP |
 | **B5** | An assistant | His own assistant (the secretary, outside the client) triages, prepares replies he reviews and sends, remembers. The client gives it the means through MCP; it holds no intelligence itself |
 
@@ -164,9 +163,10 @@ assistant to say.
 - **S17. A paused reply.** He starts a reply, is interrupted, and closes
   the window. The draft is kept, attached to its conversation, and the
   conversation shows "draft in progress".
-- **S18. Completion.** He types "Bonjour" and Tab: the recipient's first
-  name follows. Common closings and his signature complete the same way.
-  Completion never inserts anything he did not accept.
+- **S18. No completion.** No grey suggestion while typing (decided
+  2026-11-22): either a real autocomplete later, which knows by itself
+  what to suggest, or nothing. Not worth development time for a small
+  gain.
 - **S19. Attachments and replies.** He replies to all with a PDF; the
   recipients, the quoted text and the threading are right in Gmail and
   in Outlook on the other end.

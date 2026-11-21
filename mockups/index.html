@@ -1725,7 +1725,7 @@ function folderHTML(f) {
     const ds = inAcct().filter(c => c.draft);
     const nd = S.newDrafts.filter(d => d.acct === S.acct);
     const rep = S.acct === 'work' && S.report !== 'sent';
-    return head('Brouillons', 'Un brouillon n\'existe qu\'une fois, sur Gmail : ton téléphone le voit, et chaque version reste ici 30 jours.', `<button type="button" class="btn sm" data-act="newmsg">${ic.pen(13)}Nouveau message</button>`) + `<div class="scrollable lscroll" data-scroll="drafts">
+    return head('Brouillons', 'Un brouillon n\'existe qu\'une fois, sur Gmail, et chaque version reste ici 30 jours.', `<button type="button" class="btn sm" data-act="newmsg">${ic.pen(13)}Nouveau message</button>`) + `<div class="scrollable lscroll" data-scroll="drafts">
       ${rep ? `<div class="row${S.comp && S.comp.key === 'report' ? ' open' : ''}" data-act="openreport"><span></span><span class="av" style="background:var(--acc)">${ic.pen(14)}</span><div class="mn"><div class="l1"><span class="who">À : l'équipe</span><span class="sp"></span><span class="chip c-draft">5 versions</span><span class="tm">8:47</span></div><div class="l2"><b>Rapport hebdo, semaine 48</b> — commencé lundi, repris ici et une fois ailleurs</div></div></div>` : ''}
       ${ds.map(c => `<div class="row" data-act="opendraft" data-cid="${c.id}"><span></span><span class="av" style="background:${c.color}">${esc(c.av)}</span><div class="mn"><div class="l1"><span class="who">À : ${esc(c.from)}</span><span class="sp"></span><span class="chip c-draft">${c.draft.agent ? 'préparé par un agent (MCP)' : 'accroché à sa conversation'}</span><span class="tm">${short(c.draft.saved)}</span></div><div class="l2"><b>Re: ${esc(c.subj)}</b> — ${esc(c.draft.text.replace(/\n+/g, ' '))}</div></div></div>`).join('')}
       ${nd.map(d => `<div class="row${S.comp && S.comp.key === d.key ? ' open' : ''}" data-act="opennew" data-k="${d.key}"><span></span><span class="av" style="background:var(--acc)">${ic.pen(14)}</span><div class="mn"><div class="l1"><span class="who">À : ${esc(d.to.join(', ') || 'personne encore')}</span><span class="sp"></span><span class="chip c-draft">nouveau message</span><span class="tm">${hm(d.saved)}</span></div><div class="l2"><b>${esc(d.subj || '(sans objet)')}</b>${d.text ? ' — ' + esc(d.text.replace(/\n+/g, ' ')) : ''}</div></div></div>`).join('')}
@@ -2202,13 +2202,14 @@ function keysHTML() {
     <div class="keys">${g('Lire', [['j', 'conversation suivante'], ['k', 'précédente'], ['↵', 'ouvrir'], ['t', 'texte brut d\'un mail mis en page, et retour'], ['Échap', 'fermer'], ['Alt+1 Alt+2', 'changer de compte']])}
     ${g('Chercher', [['/', 'chercher'], ['↵', 'lancer la recherche'], ['Échap', 'revenir à la boîte'], ['?', 'ces raccourcis']])}
     ${g('Trier', [['x', 'cocher'], ['e', 'lire et ranger'], ['⇧i', 'marquer lu'], ['⇧u', 'non lu, gardé en haut'], ['b', 'plus tard'], ['z', 'annuler le dernier geste']], 'Sprint 6')}
-    ${g('Écrire', [['r', 'répondre'], ['a', 'répondre à tous'], ['c', 'nouveau mail'], ['Tab', 'accepter la suggestion grise'], ['Ctrl+↵', 'envoyer']], 'Sprint 7')}</div>
+    ${g('Écrire', [['r', 'répondre'], ['a', 'répondre à tous'], ['c', 'nouveau mail'], ['Ctrl+↵', 'envoyer']], 'Sprint 7')}</div>
     <div class="sb"><button type="button" class="btn pri" data-act="modalclose">Fermer</button></div></div>`;
 }
 
 // ================= the composer =================
 let compEl = null, compKey = null;
 function ghostFor(C, text) {
+  return ''; // no completion (maintainer, 2026-11-22): a real autocomplete later, or nothing
   if (C.viewing != null) return '';
   const f = C.first;
   if (f && /(^|\n)(bonjour|salut|bonsoir)$/i.test(text)) return ' ' + f + ',';
@@ -2222,7 +2223,7 @@ function savedHTML(C) {
   if (C.saving) return `<span class="c-saved ing"><i></i>Enregistrement…</span>`;
   const local = S.net === 'offline' || stateOf(C.acct) === 'signin';
   if (local) return `<span class="c-saved loc"><i></i>Gardé ici ; ira sur Gmail au retour ${S.net === 'offline' ? 'du réseau' : 'de la connexion'}</span>`;
-  return `<span class="c-saved"><i></i>Brouillon sur Gmail, ${hm(C.saved || S.now)} : le téléphone le voit</span>`;
+  return `<span class="c-saved"><i></i>Brouillon enregistré, ${hm(C.saved || S.now)}</span>`;
 }
 function buildComposer() {
   const C = S.comp, a = acct(C.acct);
@@ -2233,14 +2234,13 @@ function buildComposer() {
   const v = C.viewing != null ? VERSIONS[C.viewing] : null;
   el.innerHTML = fr(`
     ${C.agent ? `<div class="c-asst">${ic.pen(16)}<span><b>Préparé par un agent (${esc(C.agent)}, par MCP)</b>, ${hm(C.resumed || S.now)}. C'est un brouillon comme un autre : relis, change ce que tu veux. Envoyer, c'est toi : un agent ne peut pas.</span></div>` : ''}
-    ${C.resumed && !C.agent ? `<div class="c-note">${ic.pen(14)}<span>Repris tel que tu l'as laissé ${short(C.resumed)} à ${hm(C.resumed)}. Il est sur Gmail : ton téléphone le voit aussi.</span></div>` : ''}
     ${v ? `<div class="c-note">${ic.hist(14)}<span>Tu relis la version du ${longDay(v.at)}, ${hm(v.at)}, écrite sur ${v.dev}.</span><button type="button" class="btn sm" data-act="vback">Revenir à la dernière</button></div>` : ''}
     ${!C.cid && C.key !== 'report' ? `<div class="c-new">Nouveau message · ${esc(a.name)}</div>` : ''}
     <div class="c-f"><span class="lab">De</span><div class="vals"><span class="fromc"><i></i>${esc(a.who)} <span>${esc(a.addr)}</span></span><span class="lock">part seulement de ${esc(a.name)}</span></div></div>
     <div class="c-f"><span class="lab">À</span><div class="vals">${chips(C.to)}<input aria-label="Ajouter un destinataire" data-k="to" placeholder="${C.to.length ? '' : 'Un nom ou une adresse'}"></div></div>
     ${C.cc.length ? `<div class="c-f"><span class="lab">Cc</span><div class="vals">${chips(C.cc)}</div></div>` : ''}
     <div class="c-f subj"><span class="lab">Objet</span><div class="vals"><input value="${esc(C.subj)}" aria-label="Objet" data-k="subj"></div></div>
-    <div class="c-bw"><div style="flex:1;min-width:0;display:flex;flex-direction:column"><div class="c-body"><div class="c-mirror" aria-hidden="true"></div><textarea id="cbody" aria-label="Le message" spellcheck="false" placeholder="${C.first ? 'Écris « Bonjour », puis Tab' : 'Ton message'}"></textarea></div>
+    <div class="c-bw"><div style="flex:1;min-width:0;display:flex;flex-direction:column"><div class="c-body"><div class="c-mirror" aria-hidden="true"></div><textarea id="cbody" aria-label="Le message" spellcheck="false" placeholder="${'Ton message'}"></textarea></div>
       ${parent ? (C.quote ? `<div class="c-qt">Le ${longDay(parent.at)} à ${hm(parent.at)}, ${esc(parent.from)} a écrit :\n${esc((parent.thread ? parent.thread[parent.thread.length - 1].body : parent.snip).replace(/~/g, ''))}</div>` : `<button type="button" class="c-quote" data-act="quote">${ic.chev(12)}Le ${longDay(parent.at)}, ${esc(parent.from)} a écrit… (cité sous ta réponse, replié)</button>`) : ''}
       ${C.attach.length ? `<div class="c-att">${C.attach.map(([n, s]) => `<span class="rc" style="padding-left:8px">${ic.clip(13)}${esc(n)} <span style="color:var(--faint);font-weight:500">${s}</span></span>`).join('')}</div>` : ''}
       ${C.mode === 'all' ? `<div class="c-thr">${ic.info(13)}Ta réponse arrivera dans la même conversation chez eux, qu'ils lisent sur Gmail ou sur Outlook ; tous les destinataires du mail de Gérard y sont.</div>` : ''}</div>
@@ -2457,7 +2457,7 @@ function snooze(ids, at, o = {}) {
   const j = jadd('Plus tard', `${n > 1 ? n + ' conversations' : title(c0)}, ${when(real)}`);
   settle(j, o.two ? 'Gardé ici : revient dans 2 minutes' : `Libellé ${label(real)} posé, sorti de la boîte`);
   if (S.phone) { S.phone.newLabel = label(real); phoneSync(1300); }
-  toast(o.two ? 'Revient dans 2 minutes, en haut' : o.by ? `${o.by} a mis ${title(c0)} à plus tard : revient ${when(real)}` : `Revient ${when(real)}`, o.two ? 'Accéléré ici : il revient dans 6 secondes.' : `Sur Gmail : libellé ${label(real)}. Ton téléphone le voit.`, () => { restore(sn); j.st = 'undone'; renderAll(); });
+  toast(o.two ? 'Revient dans 2 minutes, en haut' : o.by ? `${o.by} a mis ${title(c0)} à plus tard : revient ${when(real)}` : `Revient ${when(real)}`, o.two ? 'Accéléré ici : il revient dans 6 secondes.' : `Sur Gmail : libellé ${label(real)}.`, () => { restore(sn); j.st = 'undone'; renderAll(); });
   if (o.two) later(6000, () => { ids.forEach(id => { const c = cv(id); if (c.later && c.later.two) bringBack(id); }); renderAll(); });
 }
 function bringBack(id, o = {}) {
@@ -2673,9 +2673,9 @@ sc(16, 'Le rapport de la semaine', 'Commencé lundi, repris chaque jour, une foi
 sc(17, 'Une réponse en pause', 'Une réponse à Sophie commencée hier, interrompue. Elle est gardée, accrochée à sa conversation : la ligne dit « brouillon en cours », et la réponse se rouvre là où tu l\'as laissée.',
   () => { S.variant = 'date'; S.sel = 'w7'; },
   [['Reprendre la réponse', () => openDraft('w7')], ['Fermer en pleine phrase', () => { closeComposer(); renderAll(); }]]);
-sc(18, 'La complétion', 'Tape « Bonjour » dans la réponse : le prénom apparaît en gris, Tab l\'accepte, Échap l\'écarte. Pareil pour « Bien à » et « Cordialement ». Rien n\'est inséré sans Tab.',
+sc(18, 'Pas de complétion', 'Pas de suggestion grise pendant la frappe : soit un vrai autocomplete plus tard, soit rien. Le brouillon s\'écrit simplement.',
   () => { S.variant = 'date'; S.sel = 'w1'; S.comp = newComp(cv('w1')); later(200, focusComposer); },
-  [['Taper « Bonjour »', () => { focusComposer(); later(60, () => type('Bonjour')); }], ['Taper « Bien à »', () => { focusComposer(); later(60, () => type('\n\nBien à')); }]]);
+  [['Taper « Bonjour »', () => { focusComposer(); later(60, () => type('Bonjour')); }]]);
 sc(19, 'Répondre à tous, avec un PDF', 'Répondre à tous avec un PDF : les destinataires, la citation (repliée) et la place de la réponse dans la conversation se voient avant d\'envoyer.',
   () => { S.variant = 'date'; S.sel = 'w1'; S.comp = newComp(cv('w1'), { mode: 'all', cc: ['Claire Dumas', 'Sophie Garnier'], attach: [['devis-portail-v3.pdf', '1,2 Mo']], text: 'Bonjour Gérard,\n\nVoici la version 3 du devis : la maintenance commence à la mise en ligne, et le planning part d\'une validation des maquettes au 15 décembre.\n\nBien à vous,\nAlex' }); },
   [['Déplier la citation', () => { if (S.comp) { S.comp.quote = true; renderMain(); } }]]);
