@@ -4,7 +4,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use crate::program;
+use crate::{ours, program};
 
 /// A test's own world: a fresh `HOME` and `XDG_*` folders under a short
 /// folder in `/tmp` (a socket's path stops at 108 bytes), no session D-Bus,
@@ -73,6 +73,17 @@ impl Sandbox {
     /// from its `HOME`. A program missing fails the test, named.
     pub fn command(&self, program_name: &str) -> Command {
         let mut command = Command::new(program(program_name));
+        command
+            .env_clear()
+            .envs(self.vars())
+            .current_dir(self.home());
+        command
+    }
+
+    /// One of hocus-owl's own programs ([`ours`]), to run in the sandbox
+    /// as [`Sandbox::command`] runs the system's.
+    pub fn ours(&self, program_name: &str) -> Command {
+        let mut command = Command::new(ours(program_name));
         command
             .env_clear()
             .envs(self.vars())
