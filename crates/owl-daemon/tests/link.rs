@@ -1,0 +1,194 @@
+//! The socket served: changes pushed to subscribers, two clients in one
+//! journal, and SIGTERM in the middle of gestures.
+
+use std::time::{Duration, Instant};
+
+use owl_link::{CallError, Event, LinkError};
+use owl_types::{Gesture, GestureKind, LocalId, Origin};
+use rustix::process::Signal;
+use tokio::time::timeout;
+
+use crate::common::{Bench, Setting, account, id};
+
+fn gesture(kind: GestureKind, messages: &[i64]) -> Gesture {
+    Gesture {
+        kind,
+        messages: messages.iter().copied().map(LocalId).collect(),
+    }
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_subscriber_is_woken_within_100_ms_of_a_commit() {
+    let mut bench = Bench::new();
+    bench.configure(&[account("travail", "Travail")]);
+    bench.seed("travail", 5);
+    let daemon = bench.start().await;
+    let reader = daemon.connect(Origin::Window, None).await;
+    let writer = daemon.connect(Origin::Window, None).await;
+    let from = reader.subscribe(id("travail"), 0).await.unwrap().seq;
+    // Told at once where the feed is: five messages stored.
+    let Some(Event::Changed { seq, .. }) = timeout(Duration::from_secs(5), reader.next_event())
+        .await
+        .unwrap()
+    else {
+        panic!("no event");
+    };
+    assert_eq!(seq, from);
+
+    let mut last = from;
+    for (i, kind) in [
+        GestureKind::MarkRead,
+        GestureKind::Archive,
+        GestureKind::MarkUnread,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        writer
+            .gesture(id("travail"), gesture(kind, &[i as i64 + 1]))
+            .await
+            .unwrap();
+        // The commit is done when the answer comes.
+        let committed = Instant::now();
+        let event = timeout(Duration::from_millis(100), reader.next_event())
+            .await
+            .unwrap_or_else(|_| panic!("not woken within 100 ms of gesture {i}"));
+        let Some(Event::Changed { account, seq }) = event else {
+            panic!("the link ended");
+        };
+        assert!(committed.elapsed() < Duration::from_millis(100));
+        assert_eq!(account, id("travail"));
+        assert!(seq > last, "{seq} after {last}");
+        last = seq;
+    }
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn two_clients_gestures_are_one_journal() {
+    let mut bench = Bench::new();
+    bench.configure(&[Setting {
+        id: "travail",
+        name: "Travail",
+        agents_do: "tidy",
+    }]);
+    bench.seed("travail", 4);
+    let daemon = bench.start().await;
+    let window = daemon.connect(Origin::Window, None).await;
+    let agent = daemon.connect(Origin::Mcp, Some("secretaire")).await;
+
+    let first = window
+        .gesture(id("travail"), gesture(GestureKind::MarkRead, &[1, 2]))
+        .await
+        .unwrap();
+    let second = agent
+        .gesture(id("travail"), gesture(GestureKind::Archive, &[3]))
+        .await
+        .unwrap();
+    assert_eq!(second.journal, first.journal + 1);
+
+    // Annuler undoes the last, whoever made it, and names them.
+    let undone = window.undo(id("travail")).await.unwrap();
+    assert_eq!(
+        (undone.undone, undone.words.as_str()),
+        (second.journal, "Undone: archive by secretaire")
+    );
+    let undone = agent.undo(id("travail")).await.unwrap();
+    assert_eq!(
+        (undone.undone, undone.words.as_str()),
+        (first.journal, "Undone: mark as read")
+    );
+    let Err(CallError::Answer(problem)) = window.undo(id("travail")).await else {
+        panic!("undone again");
+    };
+    assert_eq!(problem.code, "nothing_to_undo");
+    assert_eq!(problem.words, "Nothing to undo in Travail.");
+
+    // An MCP server that names no agent is refused at its hello.
+    let unnamed = owl_link::Client::connect(
+        &bench.paths.socket(),
+        crate::common::hello(Origin::Mcp, None),
+    )
+    .await;
+    let Err(LinkError::Refused(problem)) = unnamed else {
+        panic!("an unnamed agent was let in");
+    };
+    assert_eq!(problem.code, "agent_unnamed");
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn an_agent_is_held_to_the_account_s_rights() {
+    let mut bench = Bench::new();
+    bench.configure(&[account("travail", "Travail")]);
+    bench.seed("travail", 2);
+    let daemon = bench.start().await;
+    let agent = daemon.connect(Origin::Mcp, Some("secretaire")).await;
+    let Err(CallError::Answer(problem)) = agent
+        .gesture(id("travail"), gesture(GestureKind::Archive, &[1]))
+        .await
+    else {
+        panic!("an agent without \"tidy\" archived");
+    };
+    assert_eq!(problem.code, "not_allowed");
+    assert!(problem.words.contains("\"Travail\""), "{problem}");
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn sigterm_during_gestures_leaves_each_done_or_not_done() {
+    let mut bench = Bench::new();
+    bench.configure(&[account("travail", "Travail")]);
+    bench.seed("travail", 20);
+    let mut daemon = bench.start().await;
+    let client = daemon.connect(Origin::Window, None).await;
+
+    let mut answered = Vec::new();
+    let mut n = 0;
+    let refusal = loop {
+        n += 1;
+        let kind = if n % 2 == 0 {
+            GestureKind::MarkUnread
+        } else {
+            GestureKind::MarkRead
+        };
+        match client
+            .gesture(id("travail"), gesture(kind, &[n % 20 + 1]))
+            .await
+        {
+            Ok(recorded) => answered.push(recorded.journal),
+            Err(e) => break e,
+        }
+        if answered.len() == 10 {
+            daemon.signal(Signal::TERM);
+        }
+        assert!(n < 10_000, "the daemon never stopped");
+    };
+    // Refused as it stopped, or cut off: either is fine.
+    match &refusal {
+        CallError::Answer(problem) => assert_eq!(problem.code, "stopping"),
+        CallError::Link(_) => {}
+    }
+    let status = daemon.ended().await;
+    assert!(status.success(), "{status}\n{}", daemon.log());
+    assert!(!bench.paths.socket().exists(), "the socket was left");
+
+    // Every record is shown, none left half-way; every answered one is
+    // there.
+    let db = rusqlite::Connection::open_with_flags(
+        bench.store_dir("travail").join("store.sqlite"),
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )
+    .unwrap();
+    let states: Vec<(i64, String)> = db
+        .prepare("SELECT id, state FROM journal ORDER BY id")
+        .unwrap()
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert!(
+        states.iter().all(|(_, state)| state == "waiting"),
+        "{states:?}"
+    );
+    for journal in &answered {
+        assert!(states.iter().any(|(id, _)| id == journal), "{journal} lost");
+    }
+}

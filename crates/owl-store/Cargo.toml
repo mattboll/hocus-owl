@@ -1,0 +1,40 @@
+[package]
+name = "owl-store"
+description = "One account's store: blobs, SQLite, search index, journal."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+# One test program, each file of tests/ a module of it.
+autotests = false
+
+[features]
+# Step hooks in a message's write, to kill the writer or refuse a write at
+# a chosen step. Only the store's own tests turn it on.
+faults = []
+
+[dependencies]
+owl-types.workspace = true
+rusqlite.workspace = true
+rustix = { workspace = true, features = ["fs"] }
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tracing.workspace = true
+unicode-normalization.workspace = true
+zstd.workspace = true
+
+[dev-dependencies]
+libc.workspace = true
+owl-bench.workspace = true
+owl-config.workspace = true
+# The crate itself with its step hooks, for its tests only.
+owl-store = { workspace = true, features = ["faults"] }
+rusqlite.workspace = true
+unicode-normalization.workspace = true
+zstd.workspace = true
+
+[[test]]
+name = "main"
+path = "tests/main.rs"

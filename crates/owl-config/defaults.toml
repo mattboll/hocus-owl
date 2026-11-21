@@ -1,0 +1,19 @@
+# Every setting of config.toml and its default, listed once: the code's
+# defaults are tested against this file (tests/defaults.rs).
+
+version = 1
+
+[agents]
+# "Les agents (MCP)": off stops every agent at once.
+on = true
+
+# What each [[account]] takes for a setting it leaves out. `id`, `name` and
+# `address` have none: every account says them; `goa-account` is only for
+# `sign-in = "goa"`.
+[account]
+colour = "#3b6ea8"
+presence = "notify"        # notify | window | on-demand
+provider = "gmail"         # gmail | imap
+sign-in = "goa"            # goa | app-password
+agents-read = "nothing"    # all | all-but-set-apart | nothing
+agents-do = "read"         # read | drafts | tidy

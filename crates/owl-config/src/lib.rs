@@ -1,0 +1,13 @@
+//! Where hocus-owl keeps things, and its configuration file
+//! (foundations.md, sections 2 and 7). Only the background process writes
+//! the file; every program reads the paths.
+
+mod config;
+mod file;
+mod paths;
+
+pub use config::{
+    Account, Agents, Colour, Config, InvalidColour, Presence, Provider, SignInMethod,
+};
+pub use file::{ConfigError, ConfigFile};
+pub use paths::{Paths, PathsError};

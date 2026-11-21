@@ -1,0 +1,15 @@
+# CI's runs (.github/workflows/ci.yml).
+[profile.ci]
+# The Gmail test account's tests (`gmail::…`) never run in CI, even asked
+# for with `--run-ignored`: they are run on purpose, on a developer's
+# machine (CLAUDE.md, "Commands").
+default-filter = "not test(/^gmail::/)"
+# Every test runs whatever fails before it: a first failure must not hide
+# the next.
+fail-fast = false
+# No retries: a test that passes at its second try has failed. A failure by
+# chance gets an issue and a root fix, never a rerun.
+retries = 0
+# A test still running after 3 minutes is stopped and fails, rather than
+# holding the run.
+slow-timeout = { period = "60s", terminate-after = 3 }

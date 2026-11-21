@@ -1,0 +1,23 @@
+[package]
+name = "owl-bench"
+description = "hocus-owl's test bench: sandbox, private keyring, Dovecot, fault proxy. Tests only."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+# One test program, each file of tests/ a module of it.
+autotests = false
+
+[dependencies]
+rustix.workspace = true
+tempfile.workspace = true
+tokio = { workspace = true, features = ["time"] }
+zbus = { workspace = true, features = ["proxy"] }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt"] }
+
+[[test]]
+name = "main"
+path = "tests/main.rs"

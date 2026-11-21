@@ -1,0 +1,38 @@
+//! One account's store: raw messages as files, the rest and the search
+//! index in one SQLite file, the journal of gestures (foundations.md,
+//! section 3). It knows nothing of sockets or IMAP; only the background
+//! process writes it ([`Store`]), readers open it read-only ([`Reader`]).
+
+mod blob;
+mod error;
+pub mod faults;
+mod fold;
+mod journal;
+mod read;
+mod reader;
+pub mod schema;
+mod search;
+mod store;
+
+pub use blob::hash_of;
+pub use error::{OpenError, PutError, ReadError, StoreError};
+pub use faults::Step;
+pub use fold::{FOLD_VERSION, fold};
+pub use journal::{
+    Change, ChangeKind, GestureError, MAX_CONVERSATIONS, MAX_PER_MINUTE, Pace, Record, RecordId,
+    RecordState, Recorded, Refusal, Rights, Settled, Undone, UndoneHow, View, Who,
+};
+pub use read::MessageState;
+pub use reader::Reader;
+pub use search::{Found, Hit};
+pub use store::{
+    Address, AddressRole, AttachmentId, Checked, DEFAULT_RESERVE, DateSource, Fetch, NewAttachment,
+    NewMessage, Options, Pause, Put, Recovered, Store, StoreState, TextStatus,
+};
+
+/// The store's database under its folder: readers open it (the link's
+/// welcome gives its path).
+pub const DATABASE: &str = "store.sqlite";
+// The store's other files under its folder.
+const BLOBS: &str = "blobs";
+const TMP: &str = "tmp";

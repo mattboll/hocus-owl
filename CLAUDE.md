@@ -104,6 +104,11 @@ cargo deny check                              # licences and advisories
 cargo machete                                 # dependencies no source uses
 ```
 
+The store's step hooks (a kill or "no space left" at each step of a
+message's write, and between a gesture's record and its showing) exist
+only with `owl-store`'s `faults` feature, which only its own tests turn
+on.
+
 A crate's integration tests are one program, `tests/main.rs`, each test
 file a module of it: a test is named `FILE::TEST`; select by name, never
 with `--test FILE`. Run them with nextest (each test in its own process),
@@ -115,8 +120,30 @@ an issue and a root fix, never a rerun; a new test runs 20 times in a row
 under load (`--stress-count 20`) before it is merged.
 
 The test bench (`crates/owl-bench`) starts, per test, a private Dovecot,
-a fault-injecting proxy and a private keyring. Tests on the Gmail **test**
-account are `#[ignore]`d and never run in CI; run them on purpose only:
+a fault-injecting proxy and a private keyring. A test's own process runs
+in the developer's environment: code under test reads the sandbox's
+variables (`Sandbox::var`, `Paths::from_lookup`), never the process's,
+and reaches D-Bus only through `owl_bench::connect`, which refuses any
+bus the bench did not start. Start helpers from the test's own thread
+(their parent-death signal follows it).
+
+`Sandbox::dovecot()` runs Dovecot unprivileged on 127.0.0.1 at a free
+port (user `owl`, password `owl-bench`), its files in the sandbox, with a
+2.3 or 2.4 configuration chosen from `dovecot --version`;
+`dovecot_with(DovecotSetup { hide_qresync: true })` hides QRESYNC as Gmail
+does. Mail is seeded and "the phone" acts through `doveadm`
+(`seed_fixture("INBOX", "three")`, `phone().flag(…)`, `uids`, `flags`);
+fixtures live in `crates/owl-bench/fixtures/<name>/`, each with its
+`SOURCE`. `Proxy::start(dovecot.addr())` puts the fault proxy, in the
+test's process, between client and server; the test scripts it (`cut`,
+`cut_after_answer("UID MOVE")`, `drop_command`, `delay`, `freeze`,
+`refuse`, `limit`, `cut_after_bytes`) and reads what it did (`record`,
+`wait_for`).
+
+Tests on the Gmail **test** account are `#[ignore]`d, named `gmail::…`,
+take the account from `owl_bench::gmail_test_account()`, and never run in
+CI (`[profile.ci]`'s default filter leaves them out); run them on purpose
+only:
 
 ```sh
 OWL_TEST_GMAIL=<the test account's address> cargo nextest run --run-ignored only gmail::
@@ -130,6 +157,13 @@ env -i PATH=/usr/bin:/bin HOME=$d XDG_RUNTIME_DIR=$d/run \
     target/debug/hocus-owl-daemon &               # stop it by its PID
 env -i PATH=/usr/bin:/bin HOME=$d XDG_RUNTIME_DIR=$d/run target/debug/hocus-owl status
 ```
+
+It reads its configuration at start and again on SIGHUP, and stops on
+SIGTERM once the gestures in progress are done. `hocus-owl check
+[ACCOUNT]` hashes every file of the stores (on demand only: it reads them
+all). Tests start both programs from `cargo programs`' build with
+`Sandbox::ours` (a test fails when one is missing or older than its
+sources), in the sandbox, and stop them by PID.
 
 Paths: configuration `$XDG_CONFIG_HOME/hocus-owl/config.toml`; an
 account's store `$XDG_DATA_HOME/hocus-owl/<account id>/`; the socket

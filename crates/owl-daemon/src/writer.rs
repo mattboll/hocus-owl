@@ -1,0 +1,330 @@
+//! One writer thread per store (foundations.md, section 4): it owns the
+//! store's SQLite write connection; the rest sends it jobs through a
+//! channel and gets owned answers back. After each job that writes, and
+//! before its answer, it publishes the change feed's last `seq`, which
+//! subscribers wake on.
+
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{self, RecvTimeoutError};
+use std::sync::{Arc, Mutex};
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
+
+use owl_store::{
+    Checked, GestureError, Options, Pace, Recorded, Rights, Store, StoreError, StoreState, Undone,
+    Who,
+};
+use owl_types::{AccountId, AgentsDo, Gesture};
+use tokio::sync::{oneshot, watch};
+
+/// How often a paused store looks for space again.
+const RESUME_EVERY: Duration = Duration::from_secs(60);
+
+/// The account's settings a gesture is checked against, owned: the
+/// configuration may change between a job's sending and its turn.
+#[derive(Debug, Clone)]
+pub struct Allowed {
+    pub name: String,
+    pub agents_on: bool,
+    pub agents_do: AgentsDo,
+}
+
+impl Allowed {
+    fn rights(&self) -> Rights<'_> {
+        Rights {
+            account: &self.name,
+            agents_on: self.agents_on,
+            agents_do: self.agents_do,
+        }
+    }
+}
+
+/// What `status` reads from the writer.
+#[derive(Debug)]
+pub struct Shape {
+    pub state: StoreState,
+    pub messages: Result<u64, StoreError>,
+}
+
+enum Job {
+    Status(oneshot::Sender<Shape>),
+    Gesture {
+        who: Who,
+        gesture: Gesture,
+        allowed: Allowed,
+        reply: oneshot::Sender<Result<Recorded, GestureError>>,
+    },
+    Undo {
+        who: Who,
+        allowed: Allowed,
+        reply: oneshot::Sender<Result<Undone, GestureError>>,
+    },
+    Check(oneshot::Sender<Result<Checked, StoreError>>),
+    /// Ends the thread once the jobs before it are done.
+    Stop,
+}
+
+/// The writer did not take the job: it is stopping, or stopped.
+#[derive(Debug)]
+pub struct Stopped;
+
+/// A store's writer thread.
+#[derive(Debug)]
+pub struct Writer {
+    account: AccountId,
+    dir: PathBuf,
+    jobs: mpsc::Sender<Job>,
+    thread: Mutex<Option<JoinHandle<()>>>,
+    seq: watch::Receiver<i64>,
+}
+
+/// A writer whose store is opening.
+pub struct Opening {
+    writer: Writer,
+    opened: oneshot::Receiver<Result<(), String>>,
+}
+
+impl Opening {
+    /// The writer once its store is open, migrated and recovered; or why
+    /// it would not open, in plain words.
+    pub async fn ready(self) -> Result<Writer, String> {
+        match self.opened.await {
+            Ok(Ok(())) => Ok(self.writer),
+            Ok(Err(words)) => Err(words),
+            Err(_) => Err("its writer stopped while opening the store".to_owned()),
+        }
+    }
+}
+
+impl Writer {
+    /// Starts the thread, which opens the store in `dir` first.
+    pub fn start(account: &AccountId, dir: &Path, pace: Arc<Mutex<Pace>>) -> Opening {
+        let (jobs, rx) = mpsc::channel();
+        let (seq_tx, seq) = watch::channel(0);
+        let (opened_tx, opened) = oneshot::channel();
+        let (id, folder) = (account.clone(), dir.to_owned());
+        let thread = std::thread::Builder::new()
+            .name(format!("writer {account}"))
+            .spawn(move || {
+                let span = tracing::info_span!("writer", account = %id);
+                let _entered = span.enter();
+                let store = match Store::open(&folder, &id, Options::default()) {
+                    Ok(store) => store,
+                    Err(e) => {
+                        tracing::error!(error = %e, "the store does not open");
+                        let _ = opened_tx.send(Err(e.to_string()));
+                        return;
+                    }
+                };
+                publish(&store, &seq_tx);
+                let _ = opened_tx.send(Ok(()));
+                serve(store, &rx, &seq_tx, &pace);
+            });
+        let thread = match thread {
+            Ok(thread) => Some(thread),
+            Err(e) => {
+                tracing::error!(account = %account, error = %e, "starting a writer thread");
+                None
+            }
+        };
+        Opening {
+            writer: Writer {
+                account: account.clone(),
+                dir: dir.to_owned(),
+                jobs,
+                thread: Mutex::new(thread),
+                seq,
+            },
+            opened,
+        }
+    }
+
+    pub fn dir(&self) -> &Path {
+        &self.dir
+    }
+
+    /// The change feed's last `seq`, followed.
+    pub fn seq(&self) -> watch::Receiver<i64> {
+        self.seq.clone()
+    }
+
+    pub async fn status(&self) -> Result<Shape, Stopped> {
+        self.ask(Job::Status).await
+    }
+
+    pub async fn gesture(
+        &self,
+        who: Who,
+        gesture: Gesture,
+        allowed: Allowed,
+    ) -> Result<Result<Recorded, GestureError>, Stopped> {
+        self.ask(|reply| Job::Gesture {
+            who,
+            gesture,
+            allowed,
+            reply,
+        })
+        .await
+    }
+
+    pub async fn undo(
+        &self,
+        who: Who,
+        allowed: Allowed,
+    ) -> Result<Result<Undone, GestureError>, Stopped> {
+        self.ask(|reply| Job::Undo {
+            who,
+            allowed,
+            reply,
+        })
+        .await
+    }
+
+    pub async fn check(&self) -> Result<Result<Checked, StoreError>, Stopped> {
+        self.ask(Job::Check).await
+    }
+
+    async fn ask<T>(&self, job: impl FnOnce(oneshot::Sender<T>) -> Job) -> Result<T, Stopped> {
+        let (reply, answer) = oneshot::channel();
+        self.jobs.send(job(reply)).map_err(|_| Stopped)?;
+        answer.await.map_err(|_| Stopped)
+    }
+
+    /// Lets the jobs already sent finish, then ends the thread and waits
+    /// for it: a gesture in progress is done, or not started.
+    pub async fn stop(&self) {
+        let _ = self.jobs.send(Job::Stop);
+        let thread = self.thread.lock().unwrap_or_else(|e| e.into_inner()).take();
+        if let Some(thread) = thread {
+            let account = self.account.clone();
+            let joined = tokio::task::spawn_blocking(move || thread.join()).await;
+            if !matches!(joined, Ok(Ok(()))) {
+                tracing::error!(account = %account, "a writer thread ended badly");
+            }
+        }
+    }
+}
+
+fn serve(
+    mut store: Store,
+    jobs: &mpsc::Receiver<Job>,
+    seq: &watch::Sender<i64>,
+    pace: &Mutex<Pace>,
+) {
+    loop {
+        let job = match jobs.recv_timeout(RESUME_EVERY) {
+            Ok(job) => job,
+            Err(RecvTimeoutError::Timeout) => {
+                store.resume_if_space();
+                continue;
+            }
+            Err(RecvTimeoutError::Disconnected) => return,
+        };
+        match job {
+            Job::Status(reply) => {
+                store.resume_if_space();
+                let _ = reply.send(Shape {
+                    state: store.state(),
+                    messages: store.count(),
+                });
+            }
+            Job::Gesture {
+                who,
+                gesture,
+                allowed,
+                reply,
+            } => {
+                // One pace for every account: an agent's limit is its own,
+                // whichever account it acts on.
+                let mut pace = pace.lock().unwrap_or_else(|e| e.into_inner());
+                let recorded =
+                    store.record(&who, &gesture, &allowed.rights(), &mut pace, Instant::now());
+                drop(pace);
+                publish(&store, seq);
+                match &recorded {
+                    Ok(r) => tracing::info!(
+                        record = r.id.0,
+                        kind = gesture.kind.name(),
+                        messages = gesture.messages.len(),
+                        who = %who.actor,
+                        "gesture recorded"
+                    ),
+                    Err(GestureError::Refused(refusal)) => tracing::info!(
+                        kind = gesture.kind.name(),
+                        who = %who.actor,
+                        code = refusal.code(),
+                        "gesture refused"
+                    ),
+                    Err(GestureError::Store(e)) => {
+                        tracing::error!(error = %e, "recording a gesture")
+                    }
+                }
+                let _ = reply.send(recorded);
+            }
+            Job::Undo {
+                who,
+                allowed,
+                reply,
+            } => {
+                let undone = store.undo(&who, &allowed.rights());
+                publish(&store, seq);
+                match &undone {
+                    Ok(u) => tracing::info!(record = u.record.0, who = %who.actor, "undone"),
+                    Err(GestureError::Store(e)) => tracing::error!(error = %e, "undoing"),
+                    Err(GestureError::Refused(_)) => {}
+                }
+                let _ = reply.send(undone);
+            }
+            Job::Check(reply) => {
+                let checked = store.check();
+                publish(&store, seq);
+                match &checked {
+                    Ok(c) => tracing::info!(
+                        messages = c.messages,
+                        damaged = c.damaged.len(),
+                        "store checked"
+                    ),
+                    Err(e) => tracing::error!(error = %e, "checking the store"),
+                }
+                let _ = reply.send(checked);
+            }
+            Job::Stop => return,
+        }
+    }
+}
+
+/// Tells subscribers the change feed's last `seq`, when it moved.
+fn publish(store: &Store, seq: &watch::Sender<i64>) {
+    match store.last_seq() {
+        Ok(last) => {
+            seq.send_if_modified(|s| {
+                let moved = *s != last;
+                *s = last;
+                moved
+            });
+        }
+        Err(e) => tracing::error!(error = %e, "reading the change feed"),
+    }
+}
+
+/// Bytes the store takes on disk: its database and its files. Walks the
+/// folder: run it off the event loop.
+pub fn size_on_disk(dir: &Path) -> io::Result<u64> {
+    use std::os::unix::fs::MetadataExt;
+    let mut total = 0;
+    let mut folders = vec![dir.to_owned()];
+    while let Some(folder) = folders.pop() {
+        for entry in fs::read_dir(&folder)? {
+            let entry = entry?;
+            let meta = entry.metadata()?;
+            if meta.is_dir() {
+                folders.push(entry.path());
+            } else {
+                total += meta.blocks() * 512;
+            }
+        }
+    }
+    Ok(total)
+}
