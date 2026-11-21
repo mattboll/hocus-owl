@@ -991,7 +991,9 @@ dependencies = [
  "owl-config",
  "owl-link",
  "owl-types",
+ "rustix",
  "tokio",
+ "zeroize",
 ]
 
 [[package]]
@@ -1009,10 +1011,14 @@ dependencies = [
 name = "owl-daemon"
 version = "0.1.0"
 dependencies = [
+ "chrono",
  "owl-bench",
  "owl-config",
+ "owl-imap",
  "owl-link",
+ "owl-secrets",
  "owl-store",
+ "owl-sync",
  "owl-types",
  "rusqlite",
  "rustix",
@@ -1049,6 +1055,7 @@ dependencies = [
  "serde_json",
  "tokio",
  "tracing",
+ "zeroize",
 ]
 
 [[package]]

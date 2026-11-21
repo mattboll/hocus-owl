@@ -8,6 +8,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
+use owl_config::{Presence, SignInMethod};
 use owl_types::{AccountId, Gesture};
 use serde::de::DeserializeOwned;
 use serde_json::Value;
@@ -19,8 +20,9 @@ use tokio::task::JoinHandle;
 
 use crate::frame::{self, Read};
 use crate::message::{
-    CheckAnswer, ClientLine, Event, GestureAnswer, Hello, PROTOCOL, Problem, Request, ServerLine,
-    StatusAnswer, SubscribeAnswer, UndoAnswer, Welcome, answer_as,
+    AddAccountAnswer, AppPassword, CheckAnswer, ClientLine, Event, GestureAnswer, Hello, PROTOCOL,
+    Problem, Request, ServerLine, StartCopyAnswer, StatusAnswer, SubscribeAnswer, UndoAnswer,
+    Welcome, answer_as,
 };
 
 /// Events waiting to be read; past this, new ones are dropped (the change
@@ -180,6 +182,28 @@ impl Client {
 
     pub async fn check(&self, account: AccountId) -> Result<CheckAnswer, CallError> {
         self.typed(Request::Check { account }).await
+    }
+
+    pub async fn add_account(
+        &self,
+        name: &str,
+        address: &str,
+        sign_in: SignInMethod,
+        presence: Presence,
+        app_password: Option<AppPassword>,
+    ) -> Result<AddAccountAnswer, CallError> {
+        self.typed(Request::AddAccount {
+            name: name.to_owned(),
+            address: address.to_owned(),
+            sign_in,
+            presence,
+            app_password,
+        })
+        .await
+    }
+
+    pub async fn start_copy(&self, account: AccountId) -> Result<StartCopyAnswer, CallError> {
+        self.typed(Request::StartCopy { account }).await
     }
 
     /// The next event; `None` once the connection has ended.

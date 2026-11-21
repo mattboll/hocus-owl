@@ -18,6 +18,7 @@ use serde::Serialize;
 use serde_json::Value;
 use tokio::sync::watch;
 
+use crate::adding::{Network, NewAccount};
 use crate::writer::{Allowed, Opening, Stopped, Writer, size_on_disk};
 
 /// The codes of the background process's own problems; the journal's
@@ -49,19 +50,22 @@ impl Account {
 
 #[derive(Debug)]
 pub struct Daemon {
-    paths: Paths,
-    file: Mutex<ConfigFile>,
+    pub(crate) paths: Paths,
+    pub(crate) file: Mutex<ConfigFile>,
     /// The last good configuration, for the requests.
-    config: RwLock<Config>,
+    pub(crate) config: RwLock<Config>,
     accounts: RwLock<BTreeMap<AccountId, Arc<Account>>>,
     /// Each agent's pace, across every account.
     pace: Arc<Mutex<Pace>>,
+    pub(crate) network: Network,
+    /// One account added at a time: its id is chosen against the others.
+    pub(crate) adding: tokio::sync::Mutex<()>,
 }
 
 impl Daemon {
     /// Reads the configuration, then opens each account's store (migrated,
     /// recovered), each in its own writer thread, all at once.
-    pub async fn start(paths: Paths, file: ConfigFile) -> Arc<Daemon> {
+    pub async fn start(paths: Paths, file: ConfigFile, network: Network) -> Arc<Daemon> {
         let config = file.config().clone();
         let daemon = Arc::new(Daemon {
             paths,
@@ -69,6 +73,8 @@ impl Daemon {
             config: RwLock::new(Config::default()),
             accounts: RwLock::default(),
             pace: Arc::default(),
+            network,
+            adding: tokio::sync::Mutex::new(()),
         });
         daemon.take(config).await;
         daemon
@@ -76,7 +82,7 @@ impl Daemon {
 
     /// Takes `config`: opens the stores of accounts new to it, stops the
     /// writers of accounts gone from it (their stores stay on disk).
-    async fn take(&self, config: Config) {
+    pub(crate) async fn take(&self, config: Config) {
         let (new, gone): (Vec<AccountId>, Vec<Arc<Account>>) = {
             let mut accounts = write(&self.accounts);
             let new = config
@@ -157,6 +163,11 @@ impl Daemon {
 
     pub fn account_count(&self) -> usize {
         read(&self.accounts).len()
+    }
+
+    /// The account's name, or why there is no such account.
+    pub(crate) fn name_of(&self, id: &AccountId) -> Result<String, Problem> {
+        self.account(id).map(|(_, allowed)| allowed.name)
     }
 
     fn account(&self, id: &AccountId) -> Result<(Arc<Account>, Allowed), Problem> {
@@ -350,6 +361,23 @@ impl Handler for Link {
                     )),
                 }
             }
+            Request::AddAccount {
+                name,
+                address,
+                sign_in,
+                presence,
+                app_password,
+            } => {
+                let new = NewAccount {
+                    name,
+                    address,
+                    sign_in,
+                    presence,
+                    app_password,
+                };
+                answer(daemon.add_account(new).await?)
+            }
+            Request::StartCopy { account } => answer(daemon.start_copy(&account).await?),
         }
     }
 }
@@ -394,7 +422,7 @@ fn capital(words: &str) -> String {
     }
 }
 
-fn read<T>(lock: &RwLock<T>) -> std::sync::RwLockReadGuard<'_, T> {
+pub(crate) fn read<T>(lock: &RwLock<T>) -> std::sync::RwLockReadGuard<'_, T> {
     // Nothing panics while holding these locks; a poisoned one still holds
     // good data.
     lock.read().unwrap_or_else(|e| e.into_inner())
