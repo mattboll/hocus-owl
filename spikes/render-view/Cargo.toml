@@ -1,0 +1,17 @@
+# Spike 5 (issue #5): Blitz's pixels in an iced window, from a reader
+# process with no network. Throwaway.
+[package]
+name = "hocus-owl-spike-render-view"
+version = "0.0.0"
+edition = "2024"
+publish = false
+license = "MIT"
+
+[workspace]
+
+[dependencies]
+# The pin of spikes/ui (and Hocuspanda's shell).
+iced = { version = "=0.14.0", features = ["image", "tiny-skia"] }
+
+[profile.release]
+debug = 1
