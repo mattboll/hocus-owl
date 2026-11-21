@@ -30,7 +30,9 @@ pub use store::{
     NewMessage, Options, Pause, Put, Recovered, Store, StoreState, TextStatus,
 };
 
-/// The store's files under its folder.
-const DATABASE: &str = "store.sqlite";
+/// The store's database under its folder: readers open it (the link's
+/// welcome gives its path).
+pub const DATABASE: &str = "store.sqlite";
+// The store's other files under its folder.
 const BLOBS: &str = "blobs";
 const TMP: &str = "tmp";
