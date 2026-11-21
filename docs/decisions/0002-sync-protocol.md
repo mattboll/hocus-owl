@@ -127,8 +127,13 @@ All on a **test** Google account, never the user's.
   answers OK) and starts a new thread: two drafts in Gmail. The web saves
   a new version in the same thread and drops the old one. **The
   decision becomes the mix: IMAP for everything, drafts through the
-  Gmail API** (`drafts.create` / `drafts.update` / `drafts.get`), which
-  needs the API's scope beside IMAP's in the sign-in.
+  Gmail API** (`drafts.create` / `drafts.update` / `drafts.get`).
+- **But not with GOA's token** (checked the same day): the Gmail API
+  answers 403 `accessNotConfigured`, the API not being enabled in GNOME's
+  Google Cloud project that issues GOA's tokens; the scope itself would
+  do. So the API's drafts need our own OAuth client (the task shared with
+  Hocuspanda, later). Until then drafts stay on IMAP, and sprint 7 looks
+  for the IMAP way that keeps one draft (spike 7's report).
 - Still running: IDLE over a day, the snooze's return (reports completed
   tomorrow). Spike 7 used Gmail on the web; the phone app's offline
   drafts are left for sprint 7.

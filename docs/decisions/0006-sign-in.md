@@ -123,6 +123,11 @@ weak point is that app passwords may be refused on a Workspace account
   The refresh an hour later: spike 12's report.
 - **oo7** stores, reads, replaces and deletes a secret in a Secret
   Service (a private one for the test), in 10 ms.
+- **GOA's token does not open the Gmail API**: `users.getProfile` and
+  `users.drafts.list` answer 403 `accessNotConfigured` (the API is not
+  enabled in GNOME's Cloud project). With GOA the client has IMAP and
+  SMTP only; the API (wanted for drafts, decision 0002) needs our own
+  OAuth client.
 - **Our own OAuth client** (loopback, PKCE) is deferred to a task shared
   with Hocuspanda, later. Until then: GOA, else an app password.
 

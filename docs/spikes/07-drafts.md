@@ -47,3 +47,24 @@ Gmail API's drafts?
   and its thread); everything else stays IMAP. Decision 0002 becomes the
   mix it foresaw.
 - The phone app's offline drafts are left for sprint 7.
+
+## The Gmail API with GOA's token
+
+GOA's token carries the `https://mail.google.com/` scope, which the API
+accepts for every method, so we tried it read-only: `users.getProfile`
+and `users.drafts.list`. Both refused, 403:
+
+```
+"Gmail API has not been used in project <GNOME's project> before or it is
+disabled. Enable it by visiting …"  reason: accessNotConfigured
+```
+
+The scope is not the issue: the Gmail API is not enabled in GNOME's
+Google Cloud project, which issues GOA's tokens, and we cannot enable it.
+So **with GOA, the Gmail API is out of reach**: drafts through the API
+need our own OAuth client (the task shared with Hocuspanda, later).
+Until then, drafts go through IMAP, and sprint 7 has to find the IMAP
+way that keeps one draft in Gmail (for instance: a reply draft carrying
+In-Reply-To and References to stay in its thread, and the superseded
+version moved to Trash rather than expunged; to try on the test
+account).
