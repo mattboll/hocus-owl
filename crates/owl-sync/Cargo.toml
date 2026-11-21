@@ -38,6 +38,9 @@ rusqlite.workspace = true
 sha2.workspace = true
 rcgen.workspace = true
 rustls.workspace = true
+# The phone and the probes of the Gmail tests: TLS to Gmail with the
+# system's certificates.
+rustls-native-certs.workspace = true
 tokio = { workspace = true, features = ["macros", "net", "rt", "rt-multi-thread", "time"] }
 tokio-rustls.workspace = true
 tracing-subscriber.workspace = true

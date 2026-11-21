@@ -133,3 +133,15 @@ le relancer quand tu veux. Avec `--app-password` (au lieu des comptes
 GNOME), le mot de passe est demandé sans écho et gardé dans le
 trousseau (élément `hocus-owl: perso (app password)`, à supprimer dans
 Seahorse si tu retires le compte).
+
+## Les tests sur le compte de test
+
+Ils exigent le libellé `hocus-owl-test-account` sur le compte de test (à
+créer à la main dans la page web de Gmail, jamais par un test) ; sans
+lui, ils refusent le compte. Environ une heure (un test garde une
+session au-delà de l'expiration du jeton) :
+
+```sh
+OWL_TEST_GMAIL=<adresse du compte de test> ~/github/hocus-panda-tools/capped \
+    cargo nextest run -p owl-sync --run-ignored only gmail::
+```
