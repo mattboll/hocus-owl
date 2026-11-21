@@ -243,6 +243,14 @@ async fn plain_uidvalidity_bumped_rematches_by_content() {
     let fetched = body_fetches(&bench.proxy.commands()).len();
     let blobs = full_blobs(&bench.store);
     assert_eq!(blobs, hashes(&inbox));
+    // Off Gmail, each message is put in a conversation as it is copied.
+    assert_eq!(
+        count(
+            &bench.store,
+            "SELECT count(*) FROM messages WHERE thread IS NULL"
+        ),
+        0
+    );
 
     bench.dovecot.phone().bump_uid_validity("INBOX");
     let before = bench.snapshot();
