@@ -5,7 +5,7 @@
 
 use std::num::NonZeroU32;
 
-use owl_types::{LocalId, Uid, UidValidity};
+use owl_types::{GmMsgId, LocalId, Uid, UidValidity};
 use rusqlite::{OptionalExtension, params};
 
 use crate::blob::{self, Read};
@@ -27,6 +27,7 @@ pub struct Adoptable {
     pub message: LocalId,
     pub raw: Vec<u8>,
     pub fetch: Fetch,
+    pub internal_date: i64,
 }
 
 /// A header-only message still to fetch whole, and where.
@@ -37,6 +38,39 @@ pub struct Queued {
     /// RFC822.SIZE.
     pub size: u64,
     pub internal_date: i64,
+}
+
+/// A mailbox as LIST gave it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Listed<'a> {
+    /// Its name on the wire.
+    pub name: &'a str,
+    /// `\All`, `\Trash`…
+    pub special_use: Option<&'a str>,
+    /// Whether the copy takes its messages; located only, it does not.
+    pub synced: bool,
+}
+
+/// A message at one of a mailbox's places.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Placed {
+    pub id: LocalId,
+    pub uid: u32,
+    pub gm_msgid: Option<GmMsgId>,
+    pub message_id: Option<String>,
+    /// RFC822.SIZE, or the bytes' length once whole: the same.
+    pub size: u64,
+    pub internal_date: i64,
+}
+
+/// How far the copy is.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct CopyCounts {
+    pub messages: u64,
+    pub bytes: u64,
+    /// Whole messages, and their bytes.
+    pub full: u64,
+    pub full_bytes: u64,
 }
 
 /// Where the first copy is (copy.md, section 6).
@@ -269,7 +303,8 @@ impl Store {
         let mut statement = self
             .db
             .prepare(
-                "SELECT DISTINCT m.id, f.blob, f.mailbox, f.uidvalidity, f.uid, f.day
+                "SELECT DISTINCT m.id, f.blob, f.mailbox, f.uidvalidity, f.uid, f.day,
+                        m.internal_date
                  FROM fetches f
                  JOIN mailboxes b ON b.name = f.mailbox AND b.uidvalidity = f.uidvalidity
                  JOIN locations l ON l.mailbox = b.id AND l.uid = f.uid
@@ -279,7 +314,7 @@ impl Store {
                  ORDER BY m.id",
             )
             .map_err(StoreError::sqlite("finding blobs to adopt"))?;
-        let rows: Vec<(i64, String, Fetch)> = statement
+        let rows: Vec<(i64, String, Fetch, i64)> = statement
             .query_map([], |r| {
                 Ok((
                     r.get(0)?,
@@ -290,18 +325,20 @@ impl Store {
                         uid: r.get(4)?,
                         day: r.get(5)?,
                     },
+                    r.get(6)?,
                 ))
             })
             .and_then(|rows| rows.collect())
             .map_err(StoreError::sqlite("finding blobs to adopt"))?;
         let blobs = self.dir.join(BLOBS);
         let mut found = Vec::with_capacity(rows.len());
-        for (id, hash, fetch) in rows {
+        for (id, hash, fetch, internal_date) in rows {
             match blob::read(&blobs, &hash) {
                 Ok(Read::Good(raw)) => found.push(Adoptable {
                     message: LocalId(id),
                     raw,
                     fetch,
+                    internal_date,
                 }),
                 // Fetched again, as if never fetched.
                 Ok(Read::Missing | Read::Altered) => {
@@ -497,6 +534,213 @@ impl Store {
             )
             .map(|_| ())
             .map_err(StoreError::sqlite("recording the copy's state"))
+    }
+
+    /// The mailboxes LIST gave, with their special use and whether the
+    /// copy takes them, in one transaction; one LIST left out is no longer
+    /// synced (a label renamed or hidden), and nothing of it is removed.
+    pub fn mailboxes_listed(&mut self, listed: &[Listed<'_>]) -> Result<(), StoreError> {
+        let err = StoreError::sqlite;
+        let tx = self
+            .db
+            .transaction()
+            .map_err(err("starting the mailboxes' list"))?;
+        tx.execute("UPDATE mailboxes SET synced = 0", [])
+            .map_err(err("recording the mailboxes' list"))?;
+        for m in listed {
+            tx.execute(
+                "INSERT INTO mailboxes (name, special_use, synced) VALUES (?1, ?2, ?3)
+                 ON CONFLICT (name) DO UPDATE SET special_use = excluded.special_use,
+                     synced = excluded.synced",
+                params![m.name, m.special_use, m.synced],
+            )
+            .map_err(err("recording a mailbox"))?;
+        }
+        tx.commit().map_err(err("committing the mailboxes' list"))
+    }
+
+    /// The UIDVALIDITY the store knows `mailbox` under, set to `seen` when
+    /// it knew none. Another one than `seen` means the server changed it:
+    /// the caller re-maps ([`Store::remap`]), never wipes (SYNC-02).
+    pub fn mailbox_validity(
+        &mut self,
+        mailbox: &str,
+        seen: UidValidity,
+    ) -> Result<UidValidity, StoreError> {
+        let stored: u32 = self
+            .db
+            .query_row(
+                "INSERT INTO mailboxes (name, uidvalidity) VALUES (?1, ?2)
+                 ON CONFLICT (name) DO UPDATE SET uidvalidity = coalesce(uidvalidity, excluded.uidvalidity)
+                 RETURNING uidvalidity",
+                params![mailbox, seen.0.get()],
+                |r| r.get(0),
+            )
+            .map_err(StoreError::sqlite("recording a mailbox's UIDVALIDITY"))?;
+        Ok(NonZeroU32::new(stored).map_or(seen, UidValidity))
+    }
+
+    /// Places of messages already known by their Gmail id (INBOX and
+    /// Drafts, located only); an id not known is left for the copy. How
+    /// many were known.
+    pub fn locate(&mut self, places: &[(GmMsgId, Uid)]) -> Result<u64, StoreError> {
+        let err = StoreError::sqlite;
+        let tx = self.db.transaction().map_err(err("starting to locate"))?;
+        let mut known = 0;
+        for (gm, at) in places {
+            let id: Option<i64> = tx
+                .query_row(
+                    "SELECT id FROM messages WHERE gm_msgid = ?1",
+                    params![gm.0 as i64],
+                    |r| r.get(0),
+                )
+                .optional()
+                .map_err(err("locating a message"))?;
+            if let Some(id) = id {
+                add_locations(&tx, id, std::slice::from_ref(at))?;
+                known += 1;
+            }
+        }
+        tx.commit().map_err(err("committing places"))?;
+        Ok(known)
+    }
+
+    /// What the store holds at `mailbox`'s places, to match against the
+    /// server's after its UIDVALIDITY changed.
+    pub fn placed(&self, mailbox: &str) -> Result<Vec<Placed>, StoreError> {
+        let mut statement = self
+            .db
+            .prepare(
+                "SELECT m.id, l.uid, m.gm_msgid, m.message_id, m.size, m.internal_date
+                 FROM locations l
+                 JOIN mailboxes b ON b.id = l.mailbox
+                 JOIN messages m ON m.id = l.message
+                 WHERE b.name = ?1
+                 ORDER BY l.uid",
+            )
+            .map_err(StoreError::sqlite("listing a mailbox's places"))?;
+        statement
+            .query_map(params![mailbox], |r| {
+                Ok(Placed {
+                    id: LocalId(r.get(0)?),
+                    uid: r.get(1)?,
+                    gm_msgid: r.get::<_, Option<i64>>(2)?.map(|g| GmMsgId(g as u64)),
+                    message_id: r.get(3)?,
+                    size: r.get::<_, i64>(4)? as u64,
+                    internal_date: r.get(5)?,
+                })
+            })
+            .and_then(|rows| rows.collect())
+            .map_err(StoreError::sqlite("listing a mailbox's places"))
+    }
+
+    /// The whole message whose bytes hash to `hash` and that has no place
+    /// left on the server, if one is stored: one a UIDVALIDITY change left
+    /// unmatched (SYNC-02).
+    pub fn placeless_with_blob(&self, hash: &str) -> Result<Option<LocalId>, StoreError> {
+        self.db
+            .query_row(
+                "SELECT id FROM messages m WHERE blob = ?1
+                   AND NOT EXISTS (SELECT 1 FROM locations l WHERE l.message = m.id)
+                 ORDER BY id LIMIT 1",
+                params![hash],
+                |r| r.get(0),
+            )
+            .optional()
+            .map(|id| id.map(LocalId))
+            .map_err(StoreError::sqlite("finding a message by its bytes"))
+    }
+
+    /// A header-only row whose bytes, once fetched, are those of a stored
+    /// message: a place matched by nothing after a UIDVALIDITY change
+    /// (SYNC-02). Its places and labels go to `into`, which is present
+    /// again; the row itself, made by the copy from the server's headers
+    /// and never whole, goes, in one transaction. Nothing of `into` is
+    /// lost.
+    pub fn merge_headers_into(&mut self, row: LocalId, into: LocalId) -> Result<(), StoreError> {
+        let err = StoreError::sqlite;
+        let tx = self.db.transaction().map_err(err("starting a merge"))?;
+        let content: Option<String> = tx
+            .query_row(
+                "SELECT content FROM messages WHERE id = ?1",
+                params![row.0],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(err("reading a row to merge"))?;
+        if content.as_deref() != Some("headers") || row == into {
+            return Err(StoreError::Corrupt {
+                doing: "merging a header-only row",
+                what: format!("row {} is not a header-only row of its own", row.0),
+            });
+        }
+        for sql in [
+            "UPDATE OR IGNORE locations SET message = ?2 WHERE message = ?1",
+            "DELETE FROM locations WHERE message = ?1",
+            "UPDATE OR IGNORE labels SET message = ?2 WHERE message = ?1",
+            "DELETE FROM labels WHERE message = ?1",
+            "DELETE FROM addresses WHERE message = ?1",
+            "DELETE FROM refs WHERE message = ?1",
+            "DELETE FROM attachments WHERE message = ?1",
+            "DELETE FROM fts_messages WHERE rowid = ?1",
+            "DELETE FROM changes WHERE message = ?1",
+            "DELETE FROM messages WHERE id = ?1",
+            "UPDATE messages SET state = 'present' WHERE id = ?2 AND state = 'deleted_on_server'",
+            "INSERT INTO changes (what, message) VALUES ('place', ?2)",
+        ] {
+            let done = if sql.contains("?1") && sql.contains("?2") {
+                tx.execute(sql, params![row.0, into.0])
+            } else if sql.contains("?2") {
+                tx.execute(&sql.replace("?2", "?1"), params![into.0])
+            } else {
+                tx.execute(sql, params![row.0])
+            };
+            done.map_err(err("merging a header-only row"))?;
+        }
+        tx.commit().map_err(err("committing a merge"))
+    }
+
+    /// The stored messages of each Gmail id, in order.
+    pub fn by_gm_msgid(&self, ids: &[GmMsgId]) -> Result<Vec<Option<LocalId>>, StoreError> {
+        let mut statement = self
+            .db
+            .prepare_cached("SELECT id FROM messages WHERE gm_msgid = ?1")
+            .map_err(StoreError::sqlite("finding messages by their Gmail id"))?;
+        ids.iter()
+            .map(|gm| {
+                statement
+                    .query_row(params![gm.0 as i64], |r| r.get(0))
+                    .optional()
+                    .map(|id| id.map(LocalId))
+                    .map_err(StoreError::sqlite("finding messages by their Gmail id"))
+            })
+            .collect()
+    }
+
+    /// How far the copy is: messages and their bytes, whole or not.
+    pub fn copy_counts(&self) -> Result<CopyCounts, StoreError> {
+        self.db
+            .query_row(
+                "SELECT count(*), coalesce(sum(size), 0),
+                        coalesce(sum(content = 'full'), 0),
+                        coalesce(sum(CASE WHEN content = 'full' THEN size ELSE 0 END), 0)
+                 FROM messages",
+                [],
+                |r| {
+                    Ok(CopyCounts {
+                        messages: r.get::<_, i64>(0)? as u64,
+                        bytes: r.get::<_, i64>(1)? as u64,
+                        full: r.get::<_, i64>(2)? as u64,
+                        full_bytes: r.get::<_, i64>(3)? as u64,
+                    })
+                },
+            )
+            .map_err(StoreError::sqlite("counting the copy"))
+    }
+
+    /// Bytes free on the store's disk.
+    pub fn free_space(&self) -> std::io::Result<u64> {
+        crate::store::free_space(&self.dir)
     }
 
     /// Which way of deciding visible text built the index.

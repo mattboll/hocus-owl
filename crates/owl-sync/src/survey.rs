@@ -18,7 +18,7 @@ pub const RECENT_DAYS: i64 = 30;
 pub const ASSUMED_RATE: u64 = 1_000_000;
 /// The sizes Gmail cuts a folder to when its IMAP settings limit them
 /// (SYNC-30): an `\All` of exactly one of these is suspect.
-const FOLDER_LIMITS: [u32; 4] = [1_000, 2_000, 5_000, 10_000];
+pub const FOLDER_LIMITS: [u32; 4] = [1_000, 2_000, 5_000, 10_000];
 
 /// What the survey found.
 #[derive(Debug, Clone, PartialEq, Eq)]

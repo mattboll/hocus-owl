@@ -107,7 +107,9 @@ cargo machete                                 # dependencies no source uses
 The store's step hooks (a kill or "no space left" at each step of a
 message's write, and between a gesture's record and its showing) exist
 only with `owl-store`'s `faults` feature, which only its own tests turn
-on.
+on. `owl-sync`'s `test-clock` feature (its tests only) gives the copy a
+clock kept in a file, which jumps where the copy waits for its budget:
+days of budget pass at once, across the kills of S30's tests.
 
 A crate's integration tests are one program, `tests/main.rs`, each test
 file a module of it: a test is named `FILE::TEST`; select by name, never
@@ -153,6 +155,17 @@ and on demand `hide_all_mail`, `refuse_logins`, `limit_next`.
 `org.gnome.OnlineAccounts` on a private bus only (`set_mail_disabled`,
 `set_attention_needed`, `revoke`, `sign_in_again`, `remove`); its
 `tokens()` are the layer's.
+
+For the copy's tests: `dovecot.append(mailbox, &[(bytes, date)])` seeds
+thousands of messages with their INTERNALDATE in one connection,
+`dovecot.snapshot()` reads every HIGHESTMODSEQ and flag (both must be
+unchanged after a copy), and `proxy.commands()` lists the commands
+clients wrote with the bytes each was answered with. The copy's rate on
+the bench, on purpose:
+
+```sh
+cargo nextest run -p owl-sync copy_speed --run-ignored only --no-capture
+```
 
 Tests on the Gmail **test** account are `#[ignore]`d, named `gmail::…`,
 take the account from `owl_bench::gmail_test_account()`, and never run in

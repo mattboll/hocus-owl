@@ -32,6 +32,9 @@ pub struct Guarded {
     /// When bytes last came from the server: a long answer that keeps
     /// coming is not a dead link.
     last_read: Instant,
+    /// Bytes read on this connection: what a command cost, for the
+    /// budget's ledger (copy.md section 6).
+    received: u64,
 }
 
 impl Guarded {
@@ -42,7 +45,12 @@ impl Guarded {
             wire,
             out: Vec::new(),
             last_read: Instant::now(),
+            received: 0,
         }
+    }
+
+    pub(crate) fn received(&self) -> u64 {
+        self.received
     }
 
     pub(crate) fn last_read(&self) -> Instant {
@@ -96,6 +104,7 @@ impl AsyncRead for Guarded {
         let read = buf.filled().len() - before;
         if read > 0 {
             this.last_read = Instant::now();
+            this.received += read as u64;
             this.wire.received(read);
         }
         Poll::Ready(Ok(()))
