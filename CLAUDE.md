@@ -1,0 +1,137 @@
+# CLAUDE.md
+
+Guidance for AI agents (Claude Code and others) working in this repository.
+
+## Project
+
+hocus-owl: a mail client for Linux, in Rust, for Gmail accounts first. A
+background process keeps a full local copy of each account and is the one
+writer of it; an iced window and an MCP server for the user's own agents
+read the copy and ask that process for every change. MIT.
+
+Read, in this order: [README.md](README.md), [docs/needs.md](docs/needs.md)
+(sections 3 and 6: the constraints and the safety rules),
+[docs/roadmap.md](docs/roadmap.md), the [decisions](docs/decisions/), and
+the spec of the sprint you work on ([docs/spec/](docs/spec/)). The
+pitfall catalogues ([sync](docs/pitfalls-sync.md),
+[content](docs/pitfalls-content.md)) are long: search them for the ids
+(SYNC-NN, CONT-NN) the spec cites.
+
+## How we work
+
+- **Nothing is coded before its spec is approved** (and its mockup, for
+  anything visible). When the code and the approved spec disagree, the
+  spec wins; when the spec is unclear, ask, do not guess.
+- Work goes sprint by sprint, in the roadmap's order. A sprint is done
+  when the maintainer accepted it, not when the tests pass.
+- Code from `spikes/` is throwaway: reread it, port only what holds up,
+  and say so in the pull request.
+
+## Hard rules
+
+- **Mail safety** (docs/needs.md §6): never delete on a server, never
+  empty a folder (one exception: a draft the user discards); never send
+  without the user's own gesture; agents never send and never delete;
+  read-only before anything changes; every change is a journal record,
+  written before it is sent, with its undo.
+- **One writer.** Only `hocus-owl-daemon` writes a store, the
+  configuration or the keyring. Everything else reads the store and asks
+  it over the socket. Absence on a server is never a deletion here.
+- **The real accounts are the maintainer's mail.** Code that talks to
+  Gmail is tried on the test account first, then read-only on a real
+  one. Tests never use a real account.
+- **The event loop** (tokio) never blocks: SQLite and disk work run on
+  the store's writer thread or `spawn_blocking`; results come back owned,
+  through channels.
+- **Time**: monotonic for timeouts, backoff and expiry; wall-clock only
+  for what people read.
+- **No panics in the background process.** Handle errors; log them with
+  context. Logs never hold a message's content, an address, a password or
+  a token.
+- **Licences**: permissive dependencies only; MPL-2.0 and LGPL only for
+  crates named in `deny.toml`, used unmodified (decision 0003); `cargo
+  deny` must pass. Never copy or translate code from GPL or MPL projects
+  (Thunderbird, Geary, notmuch, Dovecot's LGPL parts…): read to learn
+  only.
+- **Do not touch the developer's session.** Tests run in a sandbox:
+  fresh `HOME`, `XDG_*` folders, a short `XDG_RUNTIME_DIR`, no session
+  D-Bus, a private keyring. Never read or write the real keyring, GNOME's
+  accounts (except the Gmail tests run on purpose, below), the real
+  configuration, or the mail folders of other clients. Stop processes by
+  exact PID, never with `pkill -f` or a pattern; never signal a process
+  you did not start.
+- **Fixtures** are written by us, addresses in `example.com` and
+  `.example`, with a `SOURCE` file per folder. Never commit real mail.
+- **Deleting files**: name every path; no globs or variables in `rm`.
+
+## Workflow
+
+- Each sprint has a branch `sprint/<N>` from `main`. A lot of related
+  tickets goes on `<type>/<short-name>` from the sprint branch, runs the
+  tests of what it changes, and is merged into the sprint branch without
+  a pull request. At the sprint's end, one pull request to `main` says
+  `Closes #N` for each ticket and how it was tested.
+- A fix outside a sprint: one branch from `main`, one pull request.
+- Commit messages in English, `area: what changes`. **No attribution
+  trailers** (`Co-Authored-By`, `Claude-Session`, "Generated with…") in
+  commits or pull requests.
+- Code, comments, docs, issues and pull requests in English. The words
+  the window shows come from a catalogue, in French and English (Sprint 5).
+- CI minutes are limited (private repository): do not push to trigger CI
+  for nothing; run the checks locally first.
+
+## Style
+
+- Small crates with clear boundaries: `owl-store` knows no socket and no
+  IMAP; `owl-link` no SQLite; only `owl-daemon` writes.
+- Comments explain why, not what.
+- Explicit state machines (enums) over flags: journal records, account
+  states, sign-in outcomes.
+- `unsafe` only at FFI boundaries, each block with a `// SAFETY:` comment.
+- Every dependency's version is declared once, in the root `Cargo.toml`'s
+  `[workspace.dependencies]`; a crate takes it with `workspace = true`.
+
+## Commands
+
+```sh
+cargo build                                   # everything
+cargo programs                                # the binaries tests start (an alias)
+cargo nextest run --workspace                 # the tests
+cargo nextest run -p owl-store crash::        # one test file's
+cargo clippy --workspace --all-targets -- -D warnings
+cargo fmt --check
+cargo deny check                              # licences and advisories
+cargo machete                                 # dependencies no source uses
+```
+
+A crate's integration tests are one program, `tests/main.rs`, each test
+file a module of it: a test is named `FILE::TEST`; select by name, never
+with `--test FILE`. Run them with nextest (each test in its own process),
+not `cargo test`. Tests run with `TZ=UTC` and `LANG=C.UTF-8`
+(`.cargo/config.toml`). A test fails, never skips, when a program it
+needs is missing (ours: `cargo programs`; the system's: Dovecot,
+`dbus-daemon`, `gnome-keyring-daemon`). A test that fails by chance gets
+an issue and a root fix, never a rerun; a new test runs 20 times in a row
+under load (`--stress-count 20`) before it is merged.
+
+The test bench (`crates/owl-bench`) starts, per test, a private Dovecot,
+a fault-injecting proxy and a private keyring. Tests on the Gmail **test**
+account are `#[ignore]`d and never run in CI; run them on purpose only:
+
+```sh
+OWL_TEST_GMAIL=<the test account's address> cargo nextest run --run-ignored only gmail::
+```
+
+The background process, by hand, always on a sandbox of its own:
+
+```sh
+d=$(mktemp -d /tmp/owl-XXXX); mkdir -m 700 "$d/run"
+env -i PATH=/usr/bin:/bin HOME=$d XDG_RUNTIME_DIR=$d/run \
+    target/debug/hocus-owl-daemon &               # stop it by its PID
+env -i PATH=/usr/bin:/bin HOME=$d XDG_RUNTIME_DIR=$d/run target/debug/hocus-owl status
+```
+
+Paths: configuration `$XDG_CONFIG_HOME/hocus-owl/config.toml`; an
+account's store `$XDG_DATA_HOME/hocus-owl/<account id>/`; the socket
+`$XDG_RUNTIME_DIR/hocus-owl/daemon.sock` (docs/spec/foundations.md).
+Update this file as commands land.
