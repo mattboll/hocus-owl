@@ -218,6 +218,8 @@ svg{flex:none}
 .lhead h2 small{font-weight:600;font-size:12px;color:var(--faint);margin-left:6px}
 .lhead .seg button{padding:4px 9px;font-size:12px}
 .lsub{font-size:12px;color:var(--faint);padding:0 12px 8px;flex:none}
+.chkall{all:unset;cursor:pointer;display:inline-flex;align-items:center;gap:7px;font-size:12.5px;font-weight:600;color:var(--dim);padding:4px 8px;border-radius:8px} .chkall:hover{background:var(--div)} .chkall i{width:14px;height:14px;border:1.5px solid var(--faint);border-radius:4px;display:inline-block} .chkall[aria-checked="true"] i{background:var(--acc);border-color:var(--acc)}
+.btn.trash{color:var(--stuckT)}
 .batch{margin:0 10px 8px;display:flex;align-items:center;gap:6px;flex-wrap:wrap;background:var(--accBg);border:1px solid var(--accLine);border-radius:10px;padding:6px 8px;animation:fadein .14s ease-out;flex:none}
 .batch .bc{font-size:12.5px;font-weight:700;margin-right:auto;padding-left:2px}
 .scrollable{overflow-y:auto;overflow-x:hidden;min-height:0;flex:1}
@@ -1592,10 +1594,10 @@ function searchListHTML() {
     if (gl !== g) { g = gl; out += `<div class="dayh">${gl}<em>${old ? `${years[c.at.getFullYear()]} conversation${years[c.at.getFullYear()] > 1 ? 's' : ''}` : ''}</em></div>`; }
     out += rowHTML(c, { search: q, all: scope === 'all' });
   });
-  return `<div class="lhead"><h2>${hits.length} conversation${hits.length > 1 ? 's' : ''}<small>${scope === 'all' ? 'tous les comptes' : esc(acct(scope).name)}</small></h2><button type="button" class="btn sm ghost" data-act="qclear" title="Revenir à la boîte (Échap)">${ic.x(13)}Effacer</button></div>
+  return `<div class="lhead"><h2>${hits.length} conversation${hits.length > 1 ? 's' : ''}<small>${scope === 'all' ? 'tous les comptes' : esc(acct(scope).name)}</small></h2>${R5() || !hits.length ? '' : chkAll(hits.map(c => c.id))}<button type="button" class="btn sm ghost" data-act="qclear" title="Revenir à la boîte (Échap)">${ic.x(13)}Effacer</button></div>
     <div class="qline"><b>${msgs} message${msgs > 1 ? 's' : ''}</b><span>· du plus récent au plus ancien${Object.keys(years).length > 1 ? ', par année' : ''}</span></div>
-    <div class="qchips">${parts.map(chipOf).join('')}</div>${scopeSeg}
-    <div class="scrollable lscroll" data-scroll="search">${out || `<div class="empty"><div><b>Rien pour « ${esc(q)} »</b>Essaie moins de mots, un préfixe (fact*), ou un autre compte.</div></div>`}${help}</div>`;
+    <div class="qchips">${parts.map(chipOf).join('')}</div>${scopeSeg}${batchHTML()}
+    <div class="scrollable lscroll${S.checked.size ? ' anychk' : ''}" data-scroll="search">${out || `<div class="empty"><div><b>Rien pour « ${esc(q)} »</b>Essaie moins de mots, un préfixe (fact*), ou un autre compte.</div></div>`}${help}</div>`;
 }
 
 // ---------- lists ----------
@@ -1618,6 +1620,10 @@ function renderMain() {
   mountComposer();
   renderStatus();
 }
+function chkAll(ids) {
+  const all = ids.length > 0 && ids.every(id => S.checked.has(id));
+  return `<button type="button" class="chkall" role="checkbox" aria-checked="${all}" data-act="checkall" data-ids="${ids.join(',')}" title="Tout cocher (* a)"><i></i>${all ? 'Tout décocher' : 'Tout cocher'}</button>`;
+}
 function batchHTML() {
   if (!S.checked.size || R5()) return '';
   const n = S.checked.size;
@@ -1625,6 +1631,7 @@ function batchHTML() {
     <button type="button" class="btn sm pri" data-act="batch" data-k="archive">${ic.archive(14)}Lire et ranger <kbd>e</kbd></button>
     <button type="button" class="btn sm" data-act="batch" data-k="read">Lu <kbd>⇧i</kbd></button>
     <button type="button" class="btn sm" data-act="batch" data-k="later">Plus tard <kbd>b</kbd></button>
+    <button type="button" class="btn sm ghost trash" data-act="trashask">Corbeille <kbd>#</kbd></button>
     <button type="button" class="btn sm ghost" data-act="uncheck">Décocher</button></div>`;
 }
 function listHTML(v, half) {
@@ -1632,7 +1639,7 @@ function listHTML(v, half) {
   const canN = visible().filter(c => !impOf(c) && !c.back).length;
   const title = v === 'pending' ? 'Ce qui attend' : 'Boîte de réception';
   const sub = v === 'pending' ? 'Ce qui est important, ce que tu attends, ce qui revient, puis le reste.' : 'Par date, le plus récent en haut. Un point rouge : important.';
-  return `<div class="lhead"><h2>${title}<small>${esc(a.name)}</small></h2>${!R5() && !S.checked.size && canN ? `<button type="button" class="btn sm ghost" data-act="checkcan" title="Cocher tout le reste">Cocher le reste</button>` : ''}</div>
+  return `<div class="lhead"><h2>${title}<small>${esc(a.name)}</small></h2>${R5() ? '' : chkAll(visible().map(c => c.id))}</div>
     <div class="lsub">${sub}</div>${batchHTML()}
     <div class="scrollable lscroll${S.checked.size ? ' anychk' : ''}" data-scroll="list-${v}-${S.acct}" role="listbox" aria-label="${title}">${v === 'pending' ? pendingHTML() : dateHTML()}</div>`;
 }
@@ -2088,6 +2095,9 @@ function renderModal() {
   else if (M.type === 'keys') put(el, keysHTML());
   else if (M.type === 'link') put(el, linkSheetHTML(M));
   else if (M.type === 'reauth') put(el, reauthHTML(M));
+  else if (M.type === 'trash') { const n = M.ids.length, a = acct(cv(M.ids[0]).acct); put(el, `<div class="sheet" role="dialog" aria-label="Corbeille"><h2>Mettre ${n} conversation${n > 1 ? 's' : ''} à la corbeille ?</h2>
+    <p>Elles quittent ta boîte et tes recherches, ici et sur ${srv(a)}. Elles restent 30 jours dans la corbeille${isG(a) ? ', puis Gmail les supprime' : ''} : d'ici là, « Remettre » les rend. Ta copie les garde aussi longtemps qu'elles y sont.</p>
+    <div class="sb"><button type="button" class="btn" data-act="modalclose">Annuler</button><button type="button" class="btn pri" data-act="trashgo">Mettre à la corbeille</button></div></div>`); }
   else if (M.type === 'conflict') put(el, `<div class="sheet" style="width:min(760px,100%)"><h2>Ce brouillon a aussi changé ailleurs</h2><p>Pendant que tu l'écrivais ici, il a été modifié ailleurs. Rien n'est envoyé ni écrasé tant que tu n'as pas choisi.</p>
       <div class="tri" style="grid-template-columns:1fr 1fr"><section class="col"><header><b>Sur cet ordinateur</b><span>8:47 · 96 mots</span></header><div class="ti" style="cursor:default"><span class="r" style="white-space:pre-wrap">… À surveiller\n– La CI de main est rouge depuis ce matin.\n\nBonne fin de semaine,\nAlex</span></div></section>
       <section class="col"><header><b>Ailleurs</b><span>8:49 · 91 mots</span></header><div class="ti" style="cursor:default"><span class="r" style="white-space:pre-wrap">… À surveiller\n– <mark style="background:var(--youBg);color:inherit">Le devis Lenoir : réponse lundi.</mark>\n\nBonne fin de semaine,\nAlex</span></div></section></div>
@@ -2872,6 +2882,15 @@ const ACT = {
   folder: t => { if (S.comp && (S.comp.cid || S.comp.key !== 'report' || t.dataset.f !== 'drafts')) closeComposer(); S.folder = t.dataset.f; S.sel = null; S.checked.clear(); renderAll(); },
   open: t => openConv(t.dataset.cid),
   check: (t, e) => { e.stopPropagation(); toggleCheck(t.dataset.cid, e.shiftKey); },
+  checkall: t => { const ids = (t.dataset.ids || '').split(',').filter(Boolean); const all = ids.every(id => S.checked.has(id)); ids.forEach(id => all ? S.checked.delete(id) : S.checked.add(id)); renderMain(); },
+  trashask: () => { if (!S.checked.size) return; S.modal = { type: 'trash', ids: [...S.checked] }; renderModal(); },
+  trashgo: () => {
+    const ids = S.modal.ids; S.modal = null; renderModal();
+    const was = ids.map(id => { const c = cv(id); return [c, c.inbox, c.trash]; });
+    was.forEach(([c]) => { c.trash = true; c.inbox = false; });
+    S.checked.clear(); if (ids.includes(S.sel)) S.sel = null; renderAll();
+    toast(`${ids.length} conversation${ids.length > 1 ? 's' : ''} à la corbeille`, 'Pendant 30 jours, in:trash les retrouve.', () => { was.forEach(([c, inbox, trash]) => { c.inbox = inbox; c.trash = trash; }); renderAll(); });
+  },
   checkcan: () => { visible().filter(c => !impOf(c) && !c.back).forEach(c => S.checked.add(c.id)); renderMain(); },
   uncheck: () => { S.checked.clear(); renderMain(); },
   batch: (t, e) => { const ids = [...S.checked]; const k = t.dataset.k; if (k === 'archive') archive(ids); else if (k === 'read') markRead(ids); else openPicker(ids, t); },

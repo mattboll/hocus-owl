@@ -262,9 +262,12 @@ assistant to say.
    and each kept in a local record with what was asked and what the
    server answered, for crash recovery and the offline queue. The record
    is not shown as a journal; the window says in place what waits.
-3. **Never delete** on the server, never empty a folder. One exception:
-   a draft the user deletes himself (undoable for a few seconds). Agents
-   never delete, drafts included.
+3. **Never delete** on the server, never empty a folder. Two exceptions,
+   both the user's own gestures, never an agent's: a draft he deletes
+   (undoable for a few seconds), and moving mail to the Trash (decided
+   2026-11-22: after a search, "Tout cocher" then "Corbeille" on a whole
+   sender's mail), confirmed with the count, undoable at once, recoverable
+   from the Trash for 30 days. hocus-owl never empties the Trash.
 4. **Never send without an explicit gesture** of the user; agents
    prepare drafts, they never send.
 5. **A test account before a real one** for every layer; every pitfall
