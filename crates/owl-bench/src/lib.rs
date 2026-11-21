@@ -12,6 +12,7 @@ mod dbus;
 mod dovecot;
 mod gate;
 mod process;
+mod proxy;
 mod sandbox;
 
 pub use dbus::{ForeignBus, PrivateBus, PrivateKeyring, connect};
@@ -20,4 +21,5 @@ pub use dovecot::{
 };
 pub use gate::{NoTestAccount, gmail_test_account, test_account_from};
 pub use process::{Helper, MissingProgram, find_program, program};
+pub use proxy::{Direction, Event, Proxy};
 pub use sandbox::Sandbox;

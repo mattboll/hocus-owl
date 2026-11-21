@@ -3,5 +3,6 @@
 mod dovecot;
 mod gmail;
 mod keyring;
+mod proxy;
 mod raw;
 mod sandbox;
