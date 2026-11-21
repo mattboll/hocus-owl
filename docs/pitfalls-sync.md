@@ -1685,6 +1685,12 @@ These ten principles recur across the pitfalls. The rules below apply them.
 
 ## What the test bench must simulate
 
+*2026-11-21: the roadmap chose existing tools over a fake of our own:
+Dovecot for standard IMAP, a fault-injecting proxy (toxiproxy) for the
+network, the Gmail test account for Gmail's behaviour, and a small
+scripted responder only for a case nothing else reproduces. The list
+below remains the checklist of what the bench must make testable.*
+
 A fake IMAP, SMTP and Gmail API server, scriptable per test, in-process,
 with no network. imap-next and imap-codec (MIT/Apache) can parse and emit
 the protocol. A local Dovecot covers standard CONDSTORE/QRESYNC behaviour.

@@ -1,4 +1,4 @@
-# 0006 — Signing in: app passwords first, GNOME's accounts as a shortcut, our own OAuth client before a public release
+# 0006 — Signing in: GNOME's accounts first, app passwords as the fallback, our own OAuth client before a public release
 
 Date: 2026-11-21 · Status: proposed
 
@@ -27,14 +27,17 @@ account (and, later, others), and where does it keep that right?
 The first version offers three ways, in this order of preference, all in
 the "Ajouter un compte" sheet:
 
-1. **An app password**, for Gmail accounts with 2-Step Verification, and
-   for any other IMAP server: the window explains where to create it (a
-   button opens Google's page), the user pastes it once. This is the
-   main path: it needs nothing but the mail server.
-2. **GNOME Online Accounts, as a shortcut when the account is already
-   there** (GNOME desktops): the client asks GOA over D-Bus for an access
-   token for the account's mail, and uses it with SASL XOAUTH2 on IMAP and
-   SMTP. GOA's own Google client is used; we register nothing.
+1. **GNOME Online Accounts first** ("Se connecter avec Google"): the
+   client asks GOA over D-Bus for an access token for the account's mail,
+   and uses it with SASL XOAUTH2 on IMAP and SMTP. GOA's own Google
+   client, already verified by Google, is used; we register nothing. When
+   the account is not in GOA yet, the window offers to add it there
+   (GNOME's own dialog). Chosen by the maintainer on 2026-11-21: an app
+   password is too technical for a first sign-in.
+2. **An app password, as the fallback** under "Autre méthode", for Gmail
+   accounts with 2-Step Verification where GOA is absent, and for any
+   other IMAP server: the window explains where to create it (a button
+   opens Google's page), the user pastes it once.
 3. **Our own OAuth client** (loopback redirect, PKCE S256, system
    browser, never an embedded web view; SYNC-71), **built but kept for**:
    - a Workspace account whose admin registers it as an *internal* app
