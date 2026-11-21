@@ -9,6 +9,7 @@
 //! follows the thread that started them, so one started from a thread that
 //! ends early would die with it.
 
+pub mod attachments;
 mod dbus;
 mod dovecot;
 mod gate;
