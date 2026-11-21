@@ -2,6 +2,7 @@
 //! configuration, stores of invented mail, the daemon started from
 //! `cargo programs`' build, and clients on its socket.
 
+use std::cell::Cell;
 use std::fs::{self, File};
 use std::num::NonZeroU32;
 use std::path::PathBuf;
@@ -25,7 +26,7 @@ pub fn id(name: &str) -> AccountId {
 pub struct Bench {
     pub sandbox: Sandbox,
     pub paths: Paths,
-    daemons: u32,
+    daemons: Cell<u32>,
 }
 
 /// An account of the configuration: its id, name, and what agents may do.
@@ -50,7 +51,7 @@ impl Bench {
         Bench {
             sandbox,
             paths,
-            daemons: 0,
+            daemons: Cell::new(0),
         }
     }
 
@@ -92,13 +93,21 @@ impl Bench {
 
     /// The daemon, once its socket answers.
     pub async fn start(&mut self) -> Daemon {
-        self.daemons += 1;
+        self.start_with(&[]).await
+    }
+
+    /// The daemon with these variables added to the sandbox's: the private
+    /// bus (`DBUS_SESSION_BUS_ADDRESS`), the tests' IMAP server
+    /// (`OWL_TEST_IMAP`).
+    pub async fn start_with(&self, vars: &[(&str, &str)]) -> Daemon {
+        self.daemons.set(self.daemons.get() + 1);
         let log = self
             .sandbox
             .root()
-            .join(format!("daemon-{}.log", self.daemons));
+            .join(format!("daemon-{}.log", self.daemons.get()));
         let mut command = self.sandbox.ours("hocus-owl-daemon");
         command
+            .envs(vars.iter().copied())
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(File::create(&log).unwrap());

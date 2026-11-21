@@ -1,5 +1,8 @@
 //! hocus-owl: the command. `status` and `check` ask the background
 //! process; later `mcp --agent NAME` and, without argument, the window.
+//! `dev add-account` is a developer command for Sprint 3 only.
+
+mod dev;
 
 use std::fmt::Write as _;
 use std::io;
@@ -10,7 +13,9 @@ use owl_link::{AccountStatus, CallError, Client, Hello, LinkError, PROTOCOL};
 use owl_types::{AccountId, Origin};
 
 const USAGE: &str = "usage: hocus-owl status          each account's state, messages and size
-       hocus-owl check [ACCOUNT]  every file of the stores checked against its hash";
+       hocus-owl check [ACCOUNT]  every file of the stores checked against its hash
+       hocus-owl dev add-account --name NAME --address ADDRESS [--app-password]
+                                  a developer command, removed in Sprint 5 (--help)";
 
 /// What a command prints, and how it ends.
 struct Said {
@@ -27,6 +32,20 @@ fn main() -> ExitCode {
             Ok(id) => Command::Check(Some(id)),
             Err(e) => {
                 eprintln!("hocus-owl: {e}");
+                return ExitCode::from(2);
+            }
+        },
+        ["dev", "add-account", ref rest @ ..] => match dev::parse(rest) {
+            Ok(dev::Parsed::Help) => {
+                print!("{}", dev::HELP);
+                return ExitCode::SUCCESS;
+            }
+            Ok(dev::Parsed::Add(add)) => {
+                println!("{}\n", dev::TEMPORARY);
+                Command::AddAccount(add)
+            }
+            Err(e) => {
+                eprintln!("hocus-owl dev add-account: {e}\n\n{}", dev::HELP);
                 return ExitCode::from(2);
             }
         },
@@ -64,6 +83,7 @@ fn main() -> ExitCode {
 enum Command {
     Status,
     Check(Option<AccountId>),
+    AddAccount(dev::AddAccount),
 }
 
 async fn run(paths: &Paths, command: Command) -> Said {
@@ -97,6 +117,11 @@ async fn run(paths: &Paths, command: Command) -> Said {
             Err(e) => failed(format!("hocus-owl: {e}\n")),
         },
         Command::Check(account) => check(&client, account).await,
+        // Interactive: it prints as it goes.
+        Command::AddAccount(add) => Said {
+            code: dev::add_account(&client, add).await,
+            out: String::new(),
+        },
     }
 }
 
