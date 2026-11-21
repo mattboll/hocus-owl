@@ -2,6 +2,7 @@
 
 mod blobs;
 mod common;
+mod copy;
 mod crash;
 mod journal;
 mod schema;

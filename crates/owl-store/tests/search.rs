@@ -20,7 +20,7 @@ fn put(
 ) -> owl_types::LocalId {
     store
         .put(&NewMessage {
-            raw,
+            content: owl_store::Content::Full(raw),
             internal_date: date,
             subject: subject.to_owned(),
             visible_text: visible.to_owned(),
@@ -143,7 +143,7 @@ fn attachment_text_added_later_finds_its_message() {
     let mut store = bench.open();
     let id = store
         .put(&NewMessage {
-            raw: b"with an attachment",
+            content: owl_store::Content::Full(b"with an attachment"),
             internal_date: 1,
             subject: "Le diagnostic".to_owned(),
             attachments: vec![NewAttachment {

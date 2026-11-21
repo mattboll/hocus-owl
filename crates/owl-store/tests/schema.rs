@@ -5,8 +5,8 @@
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
-use owl_store::schema::{LATEST, MIGRATIONS, Migration, migrate};
-use owl_store::{FOLD_VERSION, OpenError, Options, Reader, Store, TextStatus};
+use owl_store::schema::{LATEST, MIGRATIONS, migrate};
+use owl_store::{FOLD_VERSION, OpenError, Options, Reader, Store};
 
 use crate::common::{Bench, Mail, account};
 
@@ -49,7 +49,11 @@ fn a_fresh_store_has_every_table() {
             "locations",
             "mailboxes",
             "messages",
-            "meta"
+            "meta",
+            "refs",
+            "sync_state",
+            "threads",
+            "transfers"
         ]
     );
     let version: i64 = sql
@@ -207,27 +211,153 @@ fn a_version_0_store_with_rows_migrates_and_keeps_them() {
     assert_eq!(notes(&after).unwrap().1.len(), 2);
 }
 
-/// The same pattern one version up, with a migration of the test's own: a
-/// v1 store with rows in every table, then a column and a table added.
-#[test]
-fn a_v1_store_with_rows_migrates_and_keeps_them() {
-    let bench = Bench::new();
-    let mut store = bench.open();
-    for n in [1, 50] {
-        store.put(&Mail::new(n).with_fetch().message()).unwrap();
-    }
-    let attachment = store.attachments_of(owl_types::LocalId(2)).unwrap()[0].0;
-    store
-        .set_attachment_text(attachment, TextStatus::Text, Some("Annexe"))
-        .unwrap();
-    drop(store);
+/// A v1 store as Sprint 2's program left it, written row by row: three
+/// messages (two in one Gmail conversation, one from elsewhere; ids with a
+/// gap), their blobs, places, labels, addresses, an attachment and its
+/// text, a fetch, a gesture, the change feed and both indexes.
+fn v1_store(bench: &Bench) -> rusqlite::Connection {
+    std::fs::create_dir_all(bench.dir.join("blobs")).unwrap();
     let mut sql = bench.sql();
+    assert_eq!(migrate(&mut sql, &MIGRATIONS[..1]).unwrap(), 1);
+    sql.execute(
+        "INSERT INTO meta (id, account, fold_version, created_at) VALUES (1, 'travail', ?1, 1700000000)",
+        [FOLD_VERSION],
+    )
+    .unwrap();
     sql.execute_batch(
-        "INSERT INTO mailboxes (name, special_use) VALUES ('[Gmail]/Drafts', '\\Drafts');
+        "INSERT INTO mailboxes (id, name, special_use, uidvalidity, highestmodseq, uidnext)
+             VALUES (1, '[Gmail]/All Mail', '\\All', 7, 4242, 60),
+                    (2, '[Gmail]/Drafts', '\\Drafts', 3, NULL, NULL);
          INSERT INTO journal (at, actor, origin, kind, targets, undo, state)
              VALUES (1700000000, 'agent:secretaire', 'mcp', 'archive', '[1]', '[]', 'done');",
     )
     .unwrap();
+    for (id, n, gm) in [(1, 1u64, true), (2, 2, true), (7, 50, false)] {
+        let mail = Mail::new(n);
+        let hash = owl_store::hash_of(&mail.raw).to_string();
+        let path = bench.dir.join("blobs").join(&hash[..2]);
+        std::fs::create_dir_all(&path).unwrap();
+        std::fs::write(
+            path.join(format!("{hash}.zst")),
+            zstd::encode_all(&mail.raw[..], 3).unwrap(),
+        )
+        .unwrap();
+        let m = mail.message();
+        sql.execute(
+            "INSERT INTO messages (id, gm_msgid, gm_thrid, blob, size, internal_date, date,
+                                   date_source, message_id, subject, sender, state, flags)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'header', ?8, ?9, ?10, 'present', '\\Seen')",
+            rusqlite::params![
+                id,
+                gm.then(|| m.gm_msgid.unwrap().0 as i64),
+                // The first two in one conversation.
+                gm.then_some(1_780_000_000_000_000_001i64),
+                hash,
+                mail.raw.len() as i64,
+                m.internal_date,
+                m.date,
+                m.message_id,
+                m.subject,
+                m.sender,
+            ],
+        )
+        .unwrap();
+        sql.execute(
+            "INSERT INTO locations (message, mailbox, uid) VALUES (?1, 1, ?2)",
+            rusqlite::params![id, n as i64],
+        )
+        .unwrap();
+        sql.execute(
+            "INSERT INTO labels (message, label) VALUES (?1, '\\Inbox')",
+            [id],
+        )
+        .unwrap();
+        sql.execute(
+            "INSERT INTO addresses (message, role, name, address, normalised)
+             VALUES (?1, 'from', 'Ada Lovelace', ?2, ?2)",
+            rusqlite::params![id, format!("ada{n}@example.com")],
+        )
+        .unwrap();
+        sql.execute(
+            "INSERT INTO fts_messages (rowid, subject, sender, recipients, body, attachments)
+             VALUES (?1, ?2, ?3, '', ?4, '')",
+            rusqlite::params![
+                id,
+                owl_store::fold(&m.subject),
+                owl_store::fold(&format!("Ada Lovelace ada{n}@example.com")),
+                owl_store::fold(&m.visible_text)
+            ],
+        )
+        .unwrap();
+        sql.execute(
+            "INSERT INTO changes (what, message) VALUES ('message', ?1)",
+            [id],
+        )
+        .unwrap();
+        sql.execute(
+            "INSERT INTO fetches (mailbox, uidvalidity, uid, size, blob, day)
+             VALUES ('[Gmail]/All Mail', 7, ?1, ?2, ?3, '2026-11-21')",
+            rusqlite::params![n as i64, mail.raw.len() as i64, hash],
+        )
+        .unwrap();
+    }
+    sql.execute_batch(
+        "INSERT INTO attachments (id, message, part, name, type, size, text_status)
+             VALUES (1, 7, '2', 'annexe.pdf', 'application/pdf', 100000, 'text');
+         INSERT INTO fts_attachments (rowid, text) VALUES (1, 'annexe energetique');",
+    )
+    .unwrap();
+    sql
+}
+
+/// Every row of the tables `before` lists, by the columns they had then.
+fn dump_as(
+    sql: &rusqlite::Connection,
+    before: &[(String, Vec<String>)],
+) -> Vec<(String, Vec<String>)> {
+    let mut out = Vec::new();
+    for (table, _) in before {
+        let columns = if table.starts_with("fts_") {
+            "rowid".to_owned()
+        } else {
+            let mut s = sql
+                .prepare(&format!(
+                    "SELECT name FROM pragma_table_info('{table}_v1_columns')"
+                ))
+                .unwrap();
+            let names: Vec<String> = s
+                .query_map([], |r| r.get(0))
+                .unwrap()
+                .map(Result::unwrap)
+                .collect();
+            names.join(", ")
+        };
+        let mut s = sql
+            .prepare(&format!("SELECT {columns} FROM {table} ORDER BY rowid"))
+            .unwrap();
+        let n = s.column_count();
+        let rows: Vec<String> = s
+            .query_map([], |r| {
+                Ok((0..n)
+                    .map(|i| format!("{:?}", r.get::<_, rusqlite::types::Value>(i).unwrap()))
+                    .collect::<Vec<_>>()
+                    .join("|"))
+            })
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        out.push((table.clone(), rows));
+    }
+    out
+}
+
+/// Migration 0002 on a v1 store with rows in every table: every row, id
+/// and index entry kept; `messages` rebuilt with its new columns, each
+/// v1 message `full` and in its Gmail conversation.
+#[test]
+fn a_v1_store_with_rows_migrates_to_v2_and_keeps_them() {
+    let bench = Bench::new();
+    let sql = v1_store(&bench);
     let before = dump(&sql);
     for (table, rows) in &before {
         assert!(
@@ -235,34 +365,69 @@ fn a_v1_store_with_rows_migrates_and_keeps_them() {
             "no row in {table}: the test proves nothing there"
         );
     }
-
-    const V2: Migration = Migration {
-        version: 2,
-        sql: "ALTER TABLE messages ADD COLUMN snoozed_until INTEGER;
-              CREATE TABLE conversations (id INTEGER PRIMARY KEY, gm_thrid INTEGER);",
-    };
-    let list = [MIGRATIONS, &[V2]].concat();
-    assert_eq!(migrate(&mut sql, &list).unwrap(), 2);
-    let after = dump(&sql);
-    for (table, rows) in &before {
-        let (_, now) = after.iter().find(|(t, _)| t == table).unwrap();
-        let now: Vec<String> = if table == "messages" {
-            // The new column, empty, at the end of each row.
-            now.iter()
-                .map(|r| r.strip_suffix("|Null").unwrap().to_owned())
-                .collect()
-        } else {
-            now.clone()
-        };
-        assert_eq!(&now, rows, "{table} changed");
+    // The v1 columns, kept aside for the comparison after.
+    for (table, _) in &before {
+        if !table.starts_with("fts_") {
+            sql.execute_batch(&format!(
+                "CREATE TEMP TABLE {table}_v1_columns AS SELECT * FROM {table} WHERE 0"
+            ))
+            .unwrap();
+        }
     }
-    // The program refuses it now: it is newer than it knows.
-    drop(sql);
-    let refused = Store::open(&bench.dir, &bench.account, Options::default()).unwrap_err();
-    assert!(
-        matches!(refused, OpenError::Newer { found: 2, known: 1 }),
-        "{refused:?}"
+
+    // The writer migrates as it opens, then recovers: nothing to sweep.
+    let mut store = Store::open(&bench.dir, &bench.account, Options::default()).unwrap();
+    assert_eq!(store.recovered().orphans_swept, 0);
+    assert_eq!(store.recovered().blobs, 3);
+    let checked = store.check().unwrap();
+    assert_eq!((checked.messages, checked.damaged.len()), (3, 0));
+    for (n, id) in [(1, 1), (2, 2), (50, 7)] {
+        let found = store.search(&Mail::new(n).token(), 5).unwrap();
+        assert_eq!(found.count, 1, "message {n}'s index entry");
+        assert_eq!(found.hits[0].id, owl_types::LocalId(id));
+        assert_eq!(
+            store.read_raw(owl_types::LocalId(id)).unwrap(),
+            Mail::new(n).raw
+        );
+    }
+    assert_eq!(store.search("energetique", 5).unwrap().count, 1);
+    assert_eq!(store.visible_version().unwrap(), 1);
+    drop(store);
+
+    let version: i64 = sql
+        .query_row("PRAGMA user_version", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(version, 2);
+    let after = dump_as(&sql, &before);
+    assert_eq!(after, before, "a v1 row changed");
+    let new: Vec<(i64, String, Option<i64>, String)> = sql
+        .prepare("SELECT id, content, thread, parsed FROM messages ORDER BY id")
+        .unwrap()
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    assert_eq!(
+        new,
+        [
+            (1, "full".to_owned(), Some(1), "ok".to_owned()),
+            (2, "full".to_owned(), Some(1), "ok".to_owned()),
+            (7, "full".to_owned(), None, "ok".to_owned()),
+        ]
     );
+    let check: String = sql
+        .query_row("PRAGMA integrity_check", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(check, "ok");
+    let broken: i64 = sql
+        .query_row("SELECT count(*) FROM pragma_foreign_key_check", [], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    assert_eq!(broken, 0);
+    drop(sql);
+    // A reader opens it now.
+    Reader::open(&bench.dir, &bench.account).unwrap();
 }
 
 #[test]

@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use owl_bench::{Helper, Sandbox};
 use owl_config::Paths;
 use owl_link::{Client, Hello, PROTOCOL};
-use owl_store::{Address, AddressRole, DateSource, NewMessage, Options, Store};
+use owl_store::{Address, AddressRole, Content, DateSource, NewMessage, Options, Store};
 use owl_types::{AccountId, AgentName, GmMsgId, Origin, Uid, UidValidity};
 use rustix::process::{Pid, Signal, kill_process};
 
@@ -239,7 +239,7 @@ impl Mail {
 
     pub fn message(&self) -> NewMessage<'_> {
         NewMessage {
-            raw: &self.raw,
+            content: Content::Full(&self.raw),
             gm_msgid: Some(GmMsgId(1_780_000_000_000_000_000 + self.n)),
             gm_thrid: Some(1_780_000_000_000_000_000 + self.n),
             internal_date: 1_700_000_000 + self.n as i64 * 60,
@@ -263,6 +263,7 @@ impl Mail {
             attachments: Vec::new(),
             visible_text: "Bonjour, un message inventé.".to_owned(),
             fetch: None,
+            ..NewMessage::default()
         }
     }
 }
