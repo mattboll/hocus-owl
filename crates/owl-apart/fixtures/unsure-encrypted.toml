@@ -1,0 +1,34 @@
+[[trips]]
+lang = "fr"
+subject = "Devis"
+content-types = [
+    'multipart/encrypted; protocol="application/pgp-encrypted"; boundary="x"',
+    "application/pgp-encrypted",
+    "application/octet-stream",
+]
+
+[[trips]]
+lang = "en"
+subject = "Quote"
+content-types = ['application/pkcs7-mime; smime-type=enveloped-data; name="smime.p7m"']
+
+[[trips]]
+lang = "en"
+subject = "Quote"
+content-types = ['application/x-pkcs7-mime; name="smime.p7m"']
+
+[[near-misses]]
+lang = "fr"
+subject = "Devis signé"
+visible = "Bonjour, le devis signé."
+content-types = [
+    'multipart/signed; protocol="application/pkcs7-signature"; micalg=sha-256',
+    "text/plain; charset=utf-8",
+    'application/pkcs7-signature; name="smime.p7s"',
+]
+
+[[near-misses]]
+lang = "en"
+subject = "Signed quote"
+visible = "Hi, the signed quote."
+content-types = ['application/pkcs7-mime; smime-type="signed-data"; name="smime.p7m"']

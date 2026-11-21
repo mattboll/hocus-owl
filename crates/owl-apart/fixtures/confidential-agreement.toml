@@ -1,0 +1,34 @@
+[[trips]]
+lang = "fr"
+subject = "Projet"
+visible = """
+Bonjour,
+Vous trouverez ci-joint le projet.
+Pensez à signer l'accord de confidentialité avant jeudi."""
+
+[[trips]]
+lang = "fr"
+subject = "À signer"
+visible = "Bonjour, ci-joint."
+attachments = ["Accord de confidentialité - Héron.pdf"]
+
+[[trips]]
+lang = "en"
+subject = "Draft"
+visible = """
+Hi,
+Please find the draft attached. The non-disclosure agreement needs signing by Thursday."""
+
+[[near-misses]]
+lang = "fr"
+subject = "Accord"
+visible = """
+Bonjour,
+Nous avons trouvé un accord de principe. La confidentialité des échanges reste de mise."""
+
+[[near-misses]]
+lang = "en"
+subject = "Press"
+visible = """
+Hi,
+Our disclosure agreement with the press is public. Nothing to sign."""
