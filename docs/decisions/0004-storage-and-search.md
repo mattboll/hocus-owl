@@ -1,6 +1,6 @@
 # 0004 — Raw messages as files, SQLite for the rest, FTS5 for search
 
-Date: 2026-11-21 · Status: proposed
+Date: 2026-11-21 · Status: **approved** by the maintainer (2026-11-21), after the spikes of Sprint 1
 
 ## Question
 
@@ -85,6 +85,9 @@ Confidence: high for the layout and the crash rules, confirmed by spike
   is a second store whose commit is separate and whose reader reloads
   asynchronously). tantivy (0.27.0, MIT) stays the option if FTS5 is too
   slow or too large at a million messages, or if ranking matters.
+  The maintainer chose it knowing tantivy is 20–60× faster: search runs
+  on Enter, not on each key typed (2026-11-21); results while typing would
+  bring tantivy back.
 - **pdf-extract over Poppler or pdftotext**: Poppler is GPL ("programs
   which call Poppler must be licensed under the GPL as well", CONT-56).
 

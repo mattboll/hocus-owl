@@ -1,6 +1,6 @@
 # 0005 — The MCP server: every gesture but sending and deleting, per account
 
-Date: 2026-11-21 · Status: proposed
+Date: 2026-11-21 · Status: **approved** by the maintainer (2026-11-21), after the spikes of Sprint 1
 
 ## Question
 

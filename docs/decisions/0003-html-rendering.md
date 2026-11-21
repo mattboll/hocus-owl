@@ -1,6 +1,6 @@
 # 0003 — The HTML reader: a bake-off between Blitz and WebKitGTK, Blitz favoured
 
-Date: 2026-11-21 · Status: proposed; the bake-off chose Blitz (2026-11-21)
+Date: 2026-11-21 · Status: **approved** by the maintainer (2026-11-21), after the spikes of Sprint 1
 
 ## Question
 

@@ -1,6 +1,6 @@
 # 0006 — Signing in: GNOME's accounts first, app passwords as the fallback, our own OAuth client before a public release
 
-Date: 2026-11-21 · Status: proposed
+Date: 2026-11-21 · Status: **approved** by the maintainer (2026-11-21), after the spikes of Sprint 1
 
 ## Question
 

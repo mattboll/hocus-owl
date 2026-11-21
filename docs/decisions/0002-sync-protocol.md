@@ -1,6 +1,6 @@
 # 0002 — IMAP with Gmail's extensions, one engine for every provider
 
-Date: 2026-11-21 · Status: proposed
+Date: 2026-11-21 · Status: **approved** by the maintainer (2026-11-21), after the spikes of Sprint 1
 
 ## Question
 
