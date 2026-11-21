@@ -230,8 +230,10 @@ plaintext (loopback only: the tests' proxy); its tests are the daemon's
 Each open account has a sync in the background process (`src/syncing.rs`,
 copy.md section 10): a runner signs in and runs owl-sync's copy over the
 account's writer thread (the writer is owl-sync's `Storage`), on the
-event loop's own thread (`LocalSet`: the copy's future is not `Send`);
-keeping up plugs in at `Runner::keep_up`. `status` carries each
+event loop's own thread (`LocalSet`); once the copy is done,
+`Runner::keep_up` hands the account to owl-sync's `Runner`, whose
+`State` becomes the link's and to which a nudge is a `Control`. `status`
+carries each
 account's `sync` object, and subscribers get a `sync` event at most once
 a second. `hocus-owl status` says it in words (`--json` as objects,
 `--wire` with the IMAP verbs sent and refused); `hocus-owl copy
