@@ -1,0 +1,2 @@
+# Messages are kept byte for byte, CRLF included.
+*.eml -text
