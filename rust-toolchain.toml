@@ -1,0 +1,6 @@
+# The exact toolchain everyone builds with, CI included: rustup installs it
+# on the first `cargo` run. To move to a newer one, change the version here
+# and `rust-version` in Cargo.toml, in a commit of its own.
+[toolchain]
+channel = "1.99.1"
+components = ["rustfmt", "clippy"]

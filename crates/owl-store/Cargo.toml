@@ -1,0 +1,14 @@
+[package]
+name = "owl-store"
+description = "One account's store: blobs, SQLite, search index, journal."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+# One test program, each file of tests/ a module of it.
+autotests = false
+
+[[test]]
+name = "main"
+path = "tests/main.rs"
