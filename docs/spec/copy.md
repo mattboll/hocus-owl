@@ -48,7 +48,7 @@ backup, nothing changed on Gmail.
 | `owl-secrets` | lib | GNOME's accounts replace the stub |
 | `owl-store` | lib | Migration 0002 (section 12) |
 | `owl-link`, `owl-daemon`, `owl-cli` | | The sync status and its event; `add_account`, `start_copy`, `copy`; `hocus-owl status` in words; `hocus-owl dev add-account` |
-| `owl-bench` | lib, tests | A scripted Gmail-mode responder, a fake GNOME accounts service (section 13) |
+| `owl-bench` | lib, tests | A Gmail layer in the fault proxy over Dovecot, a fake GNOME accounts service (section 13) |
 
 `owl-store` knows no IMAP, `owl-imap` no SQLite, `owl-mime` neither.
 Foundations put `hocus-owl-extract` in Sprint 4; it comes now, since the
@@ -96,8 +96,8 @@ Sprint 3 sends nothing that changes a server's state. Three walls:
 3. **The server's own counters.** A read-only client never bumps a
    MODSEQ: tests snapshot every HIGHESTMODSEQ and every flag before a
    whole copy, its keeping up and reconnections, and find them equal
-   after (Dovecot, the Gmail-mode responder, the test account); the
-   proxy's and the responder's records hold only allowed verbs.
+   after (Dovecot, with and without the proxy's Gmail layer, and the
+   test account); the proxy's record holds only allowed verbs.
 
 `COMPRESS=DEFLATE` stays off (the guard reads plain commands; whether
 Gmail counts compressed bytes is open, SYNC-50). Gestures recorded
@@ -383,6 +383,11 @@ It prints the survey's facts (what, where, how much space, how long,
 nothing changes on Gmail) and asks "Start the copy? [y/N]"
 (`start_copy`).
 
+**Confirmed by the maintainer** (2026-11-21): a developer command for
+this sprint only, **removed in Sprint 5** when the window's "Ajouter un
+compte" arrives. Its help (`hocus-owl dev add-account --help`) and every
+run say so, and `CLAUDE.md` lists it as temporary.
+
 ## 12. The store and the configuration
 
 **Migration 0002**, under Sprint 2's rules and with its test (a v1 store
@@ -412,22 +417,33 @@ reserve and settle; the copy's queue.
 ## 13. Tests
 
 **In CI**, with the bench's private Dovecot, fault proxy and keyring
-(Sprint 2), plus two fakes in `owl-bench`:
+(Sprint 2), and two additions to `owl-bench`:
 
-- **A scripted Gmail-mode responder** in the test's process, for what
-  Dovecot cannot do (the roadmap's "small scripted responder"): `\All`
-  with labels as views, the three ids, MODSEQ, UIDVALIDITY bumps keeping
-  `X-GM-MSGID`, localised names, a hidden All Mail, a folder limit,
-  XOAUTH2 and its JSON refusal, Gmail's limit texts. It knows only
-  section 3's verbs and fails the test on any other.
+- **A Gmail layer in the fault proxy** (Sprint 2's, which already cuts
+  each way into lines and literals), over Dovecot: no Gmail server of
+  our own. Switched on per test, it rewrites only what this sprint's
+  tests need. Commands: `X-GM-MSGID`, `X-GM-THRID`, `X-GM-LABELS` in a
+  `UID FETCH` become items Dovecot knows (its GUID, `FLAGS`), and the
+  answers get the Gmail items back: `X-GM-MSGID` derived from the GUID
+  (the same in every mailbox and across a UIDVALIDITY bump), `X-GM-THRID`
+  from a thread map the test sets (by default the message's own id),
+  `X-GM-LABELS` from Dovecot keywords and mailboxes. `\All` is a Dovecot
+  virtual mailbox over every mailbox but Trash and Junk, so a message has
+  a UID there and one in INBOX. `CAPABILITY` gains `X-GM-EXT-1` and loses
+  QRESYNC; LIST shows localised special-use names (French, German
+  `[Google Mail]`), translated back in commands; on demand, `\All` left
+  out of LIST, `AUTHENTICATE XOAUTH2` checked against the fake GOA's
+  tokens (accepted: a `LOGIN` to Dovecot; refused: Gmail's JSON
+  challenge, then `NO`), and Gmail's limit and connection texts. A
+  folder size limit is a Dovecot account holding exactly 1,000 messages.
 - **A fake GNOME accounts service** on the bench's private bus: dotted
   identities, Mail off, attention needed, expiring tokens.
 
 | Pitfall | Test |
 |---|---|
-| Read-only (§3) | the guard refuses every changing verb, in lowercase and around literals too; after a whole copy, keeping up and reconnections, every HIGHESTMODSEQ and flag unchanged (Dovecot, responder), only allowed verbs recorded |
+| Read-only (§3) | the guard refuses every changing verb, in lowercase and around literals too; after a whole copy, keeping up and reconnections, every HIGHESTMODSEQ and flag unchanged (Dovecot, with and without the Gmail layer), only allowed verbs recorded |
 | SYNC-01, CONT-31 | an enumeration cut after 400 of 1,000 UIDs: nothing marked; a message expunged by "the phone": kept, `deleted_on_server`, still found |
-| SYNC-02, CONT-48 | UIDVALIDITY bumped with bodies stored: no body fetched again (responder); re-matched by content on Dovecot, two sharing a Message-ID left unmatched |
+| SYNC-02, CONT-48 | UIDVALIDITY bumped with bodies stored: no body fetched again (Gmail layer); re-matched by content on Dovecot, two sharing a Message-ID left unmatched |
 | SYNC-08 | checkpoints erased: a fresh comparison, no tombstones; the disk refused mid-copy: paused, then resumed |
 | SYNC-10, CONT-45 | 50 messages, 20 with 2–4 labels, plus INBOX and Drafts locations: 50 rows, 50 blobs, each body fetched once |
 | SYNC-30, CONT-47 | All Mail hidden; `\All` of exactly 1,000: a warning naming the setting, never complete, nothing marked |
@@ -491,5 +507,7 @@ Gmail's web page unchanged.
    header-only messages, rather than a table every reader must join.
 9. **Gmail's conversations** (`X-GM-THRID`) on Gmail, not CONT-51's own
    threading.
-10. **`hocus-owl dev add-account`**, a terminal command for this sprint
-    only, replaced by the window's "Ajouter un compte" in Sprint 5.
+
+Settled since (2026-11-21): no Gmail server of our own, a Gmail layer in
+the fault proxy over Dovecot instead (section 13); `hocus-owl dev
+add-account` confirmed as temporary, removed in Sprint 5 (section 11).

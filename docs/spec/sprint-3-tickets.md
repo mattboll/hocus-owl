@@ -26,24 +26,50 @@ before and after; Gmail's FETCH fixtures and labels `Projets/Été`, `a/b/c`
 parse.
 **Size**: L
 
-## 2. Test bench: a Gmail-mode responder and a fake GNOME accounts
+## 2. Test bench: a Gmail layer in the fault proxy, and a fake GNOME accounts
 
-**What**: in `owl-bench`, a scripted IMAP responder in the test's
-process speaking only copy.md section 3's verbs: `X-GM-EXT-1`, `\All`
-with labels as views, Trash and Junk apart, `X-GM-MSGID`/`THRID`/`LABELS`,
-MODSEQ and CHANGEDSINCE, ESEARCH, IDLE, UIDVALIDITY bumps keeping
-`X-GM-MSGID`, localised names (French, German `[Google Mail]`), All Mail
-hidden, a folder limit, XOAUTH2 with Gmail's JSON refusal, the
-bandwidth-limit and "too many connections" texts; it logs every command
-and fails the test on any other verb; "the phone" acts on it from the
-test. A fake `org.gnome.OnlineAccounts` on the bench's private bus:
-accounts with dotted identities, Mail on or off, `AttentionNeeded`,
-tokens with a lifetime the responder accepts or refuses.
-**Done when**: the responder's own tests, through raw exchanges (no
-`owl-imap`), show each behaviour above and a refused `STORE`; the fake
-GOA answers `GetAccessToken` and its error cases on the private bus
-only; both run 20 times in a row under load.
-**Size**: L
+**What**: no Gmail server of our own. Sprint 2's fault proxy
+(`owl-bench`, `src/proxy.rs`, which already cuts each way into lines and
+literals) gains a Gmail layer, switched on per test, over the bench's
+Dovecot (copy.md section 13), with only what this sprint's tests need:
+- `CAPABILITY` with `X-GM-EXT-1`, without QRESYNC (Dovecot's own
+  `hide_qresync`);
+- `\All` as a Dovecot virtual mailbox over every mailbox but Trash and
+  Junk (the bench's Dovecot configuration gains the virtual plugin);
+  LIST with localised special-use names (French, German `[Google
+  Mail]`, modified UTF-7) translated back in commands; `\All` left out
+  of LIST on demand;
+- `UID FETCH` with `X-GM-MSGID`, `X-GM-THRID`, `X-GM-LABELS` rewritten
+  to items Dovecot knows (its GUID, `FLAGS`) and the answers rewritten
+  back, literals' lengths kept right: `X-GM-MSGID` derived from the GUID
+  (the same in `\All` and INBOX, and across a UIDVALIDITY bump),
+  `X-GM-THRID` from a thread map the test sets, `X-GM-LABELS` from
+  keywords (a label is a keyword the test sets) and mailboxes (`\Inbox`,
+  `\Draft`); a label change bumps MODSEQ as Dovecot does for keywords;
+- `AUTHENTICATE XOAUTH2` checked against the fake GOA's tokens: accepted,
+  a `LOGIN` to Dovecot; refused, Gmail's base64 JSON challenge then
+  `NO`;
+- Gmail's texts on demand: the bandwidth limit (`NO`, then `BYE`),
+  "too many simultaneous connections", IMAP disabled.
+A fake `org.gnome.OnlineAccounts` on the bench's private bus: accounts
+with dotted identities, Mail on or off, `AttentionNeeded`, tokens with a
+lifetime. Reread `src/proxy.rs` and `src/dovecot.rs` first; keep the
+layer apart from the faults, so both combine (a Gmail session cut after
+an answer).
+**Done when**: through raw exchanges (no `owl-imap`): a message seeded
+in INBOX has one `X-GM-MSGID` in INBOX and in `\All`, unchanged after
+`doveadm mailbox update --uid-validity`; a keyword set by "the phone"
+shows in `X-GM-LABELS` with a higher MODSEQ; LIST shows `[Gmail]/Tous
+les messages` with `\All` and a command naming it reaches Dovecot's
+mailbox; XOAUTH2 accepted and refused as above; the proxy's faults
+still pass their Sprint 2 tests with the layer on; the fake GOA answers
+`GetAccessToken` and its error cases on the private bus only; all run
+20 times in a row under load, on Dovecot 2.3 (CI) and 2.4 (Debian
+testing).
+**Size**: L, the sprint's largest: rewriting answers with literals in
+them, and the virtual mailbox on both Dovecot versions. If it runs past
+a day, it splits into two lots: the FETCH and LIST rewriting first, then
+XOAUTH2, Gmail's texts and the fake GOA.
 
 ## 3. Signing in: GNOME's accounts, app passwords, plain words
 
@@ -55,7 +81,7 @@ and `LOGIN` for app passwords; one new token after a refusal, then
 *needs sign-in*, never a loop; section 5's table of outcomes and words.
 **Done when**: on the fakes, each row of the table gives its outcome
 and words; a refused token gives one retry then *needs sign-in* and no
-further login (the responder's log); an expiring token is renewed with
+further login (the proxy's record); an expiring token is renewed with
 no visible error; no token, password or address in the logs.
 **Size**: M
 
@@ -114,10 +140,11 @@ re-mapped (by `X-GM-MSGID`, else by content), All Mail hidden and the
 folder limit warned, disk full paused, the daily quota. A test clock
 (feature `test-clock`, tests only).
 **Done when**: copy.md section 13's rows for SYNC-02, SYNC-08, SYNC-10,
-SYNC-30, SYNC-50 and S30 pass on Dovecot through the proxy and on the
-responder: every rolling window under a scaled budget; 20 random kills
-end byte-identical with at most 1.05 × the mailbox's bytes and no
-durable message fetched twice; HIGHESTMODSEQ and flags unchanged.
+SYNC-30, SYNC-50 and S30 pass on Dovecot through the proxy, with and
+without its Gmail layer: every rolling window under a scaled budget;
+20 random kills end byte-identical with at most 1.05 × the mailbox's
+bytes and no durable message fetched twice; HIGHESTMODSEQ and flags
+unchanged.
 **Size**: L
 
 ## 8. Keeping up
@@ -144,7 +171,7 @@ most once a second), and the requests `add_account`, `start_copy`,
 `copy` (pause, resume), keeping protocol 1; the two configuration keys
 in `defaults.toml`; `hocus-owl status` in plain words, `--json`,
 `--wire`; `hocus-owl copy pause|resume`.
-**Done when**: on Dovecot and the responder, `status` follows a copy
+**Done when**: on Dovecot with the Gmail layer, `status` follows a copy
 through `waiting_to_start`, `copying` (each phase), `limited`,
 `paused`, `up_to_date`, `offline`, `needs_sign_in`, each with its
 words; a subscriber gets `sync` events; `--wire` shows zero refusals
@@ -155,13 +182,14 @@ after a copy; the pull request shows `hocus-owl status` mid-copy.
 
 **What**: `hocus-owl dev add-account` (copy.md section 11): GNOME's
 accounts by the dots rule or an app password read without echo; the
-survey's facts printed; "Start the copy? [y/N]"; the line saying it goes
-away in Sprint 5 for the window's "Ajouter un compte"; `CLAUDE.md`'s
-commands updated, marked temporary.
-**Done when**: in a sandbox with the fake GOA and the responder, both
+survey's facts printed; "Start the copy? [y/N]". Confirmed by the
+maintainer as temporary: its `--help` and every run say it is removed
+in Sprint 5, when the window's "Ajouter un compte" arrives; `CLAUDE.md`
+lists it as temporary.
+**Done when**: in a sandbox with the fake GOA and the Gmail layer, both
 ways add an account, print the facts and start the copy only on `y`;
-no password in arguments or logs; a missing GOA account is explained
-with what to do.
+`--help` names Sprint 5's removal; no password in arguments or logs; a
+missing GOA account is explained with what to do.
 **Size**: S
 
 ## 11. Attachments' text
