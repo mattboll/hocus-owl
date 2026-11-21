@@ -65,9 +65,8 @@ Per account, in `$XDG_DATA_HOME/hocus-owl/<account>/`:
   copy is as safe as the user's disk encryption (confirmed by the
   maintainer, 2026-11-21).
 
-Confidence: high for the layout and the crash rules (they come straight
-from the catalogues), medium for FTS5 over tantivy until it is measured at
-a million messages.
+Confidence: high for the layout and the crash rules, confirmed by spike
+10; high for FTS5, measured at a million messages by spike 9 (below).
 
 ## Why
 
@@ -88,6 +87,31 @@ a million messages.
   slow or too large at a million messages, or if ranking matters.
 - **pdf-extract over Poppler or pdftotext**: Poppler is GPL ("programs
   which call Poppler must be licensed under the GPL as well", CONT-56).
+
+## What spikes 9 and 10 showed (2026-11-21)
+
+- **FTS5 at a million messages** (docs/spikes/09-search.md): an index of
+  0.69 × the text (1.3 GB for 1.9 GB), the worst query (a word in 156,000
+  messages, count and 50 newest) at 78 ms, a phrase at 32 ms, `from:` +
+  `before:` + a word at 5 ms. tantivy: 0.41 × the text, every query under
+  3 ms. FTS5 stays: within the bounds below, and one transaction.
+- **French**: with our folding step in front, every CONT-52 query finds
+  the NFD sentence in both engines. FTS5's `unicode61` folds NFD accents
+  by itself, but not ligatures (`oeuvre` misses `Œuvre`): the step stays.
+  A contentless table (`content=''`, `contentless_delete=1`) is enough.
+- **Crashes and full disks** (docs/spikes/10-store.md): killed at each of
+  the eight steps of a write, refused by the disk at each, or killed 40
+  times at random, the store is consistent at the next start (no row
+  without a file, every file hashes to its name, temp files and orphans
+  swept).
+- **Two rules added**: on the first `SQLITE_FULL` or I/O error the sync
+  pauses and says so, instead of writing blobs no row will name (one test
+  left 394 orphans for 400 messages); the orphan sweep runs in the one
+  writer, never beside a write in progress.
+- **Attachments**: pdf-extract overflows its stack on a recursive form
+  XObject, and a 1 GiB zip bomb or a 100,000 × 100,000 image would exhaust
+  memory without our checks; in the worker process under rlimits each
+  only marks the attachment, and the mail stays indexed.
 
 ## What would change it
 
@@ -121,8 +145,8 @@ a million messages.
   ([intern-v-extern-blob](https://www.sqlite.org/intern-v-extern-blob.html),
   CONT-29). [V]
 - FTS5's `unicode61` tokenizer and its `remove_diacritics` option
-  ([FTS5](https://www.sqlite.org/fts5.html)); how it treats NFD combining
-  marks without our NFC step is to check [?].
+  ([FTS5](https://www.sqlite.org/fts5.html)); with `remove_diacritics 2`
+  it folds NFD combining marks too, but not ligatures (spike 9). [V]
 - tantivy's tokenizer splits NFD accents; its commit and reader reload
   are asynchronous (CONT-52, CONT-55). [V]
 - Thunderbird bug 1213021: a 211 MB Gmail INBOX grew to 12 GB on disk
