@@ -16,7 +16,8 @@
 //!   stay right.
 //! - `AUTHENTICATE XOAUTH2` is checked against [`Tokens`]: accepted, it
 //!   becomes a `LOGIN` to Dovecot; refused, Gmail's JSON challenge, then
-//!   `NO`.
+//!   `NO`. A `LOGIN` as an address given an app password
+//!   ([`Gmail::app_password`]) is checked against it the same way.
 //! - Gmail's refusals and its bandwidth limit, on demand.
 //!
 //! The layer sits between the faults: a command meets the faults first, as
@@ -89,6 +90,7 @@ impl Locale {
 pub struct Gmail {
     locale: Locale,
     tokens: Tokens,
+    app_passwords: Vec<(String, String)>,
 }
 
 impl Gmail {
@@ -98,7 +100,17 @@ impl Gmail {
         Gmail {
             locale,
             tokens: Tokens::default(),
+            app_passwords: Vec::new(),
         }
+    }
+
+    /// `LOGIN` as `address` takes `password`, and is refused as Gmail
+    /// refuses any other; a `LOGIN` as another user goes to Dovecot as it
+    /// is.
+    pub fn app_password(mut self, address: &str, password: &str) -> Gmail {
+        self.app_passwords
+            .push((address.to_owned(), password.to_owned()));
+        self
     }
 
     /// `AUTHENTICATE XOAUTH2` takes the tokens of `tokens`: a
@@ -112,6 +124,7 @@ impl Gmail {
         Settings {
             locale: self.locale,
             tokens: self.tokens,
+            app_passwords: self.app_passwords,
             threads: HashMap::new(),
             hide_all_mail: false,
             refusal: None,
@@ -163,6 +176,8 @@ pub const XOAUTH2_REFUSED: &str = "[AUTHENTICATIONFAILED] Invalid credentials (F
 pub(crate) struct Settings {
     locale: Locale,
     tokens: Tokens,
+    /// Address and app password.
+    app_passwords: Vec<(String, String)>,
     threads: HashMap<u64, u64>,
     hide_all_mail: bool,
     refusal: Option<Refusal>,
@@ -348,6 +363,11 @@ pub(crate) fn up(settings: &mut Settings, session: &mut Session, piece: Piece) -
     let words: Vec<&str> = text.split_ascii_whitespace().collect();
     match (command.as_str(), settings.refusal) {
         ("LOGIN" | "AUTHENTICATE", Some(refusal)) => vec![answer(&tag, "NO", refusal.text())],
+        ("LOGIN", None) => match login(settings, &piece.bytes) {
+            Some(true) => vec![Out::Server(line(&format!("{tag} LOGIN {USER} {PASSWORD}")))],
+            Some(false) => vec![answer(&tag, "NO", XOAUTH2_REFUSED)],
+            None => vec![Out::Server(piece.bytes)],
+        },
         ("AUTHENTICATE", None)
             if words
                 .get(2)
@@ -427,6 +447,36 @@ fn xoauth2(settings: &Settings, session: &mut Session, tag: &str, initial: &str)
         let challenge = base64_encode(XOAUTH2_CHALLENGE.as_bytes());
         vec![Out::Client(line(&format!("+ {challenge}")))]
     }
+}
+
+/// Whether a `LOGIN` line's password is its user's app password; `None`
+/// for a user given none.
+fn login(settings: &Settings, bytes: &[u8]) -> Option<bool> {
+    let mut args = Vec::new();
+    let mut at = 0;
+    while at < bytes.len() {
+        if matches!(bytes[at], b' ' | b'\r' | b'\n') {
+            at += 1;
+            continue;
+        }
+        let end = if bytes[at] == b'"' {
+            quoted_end(bytes, at)?
+        } else {
+            word_end(bytes, at)?
+        };
+        args.push(&bytes[at..end]);
+        at = end;
+    }
+    // The tag, `LOGIN`, the user, the password.
+    let [_, _, user, password] = args[..] else {
+        return None;
+    };
+    let (user, password) = (astring(user)?, astring(password)?);
+    let (_, kept) = settings
+        .app_passwords
+        .iter()
+        .find(|(address, _)| address.eq_ignore_ascii_case(&user))?;
+    Some(*kept == password)
 }
 
 fn answer(tag: &str, status: &str, text: &str) -> Out {

@@ -4,6 +4,7 @@
 //! in a writer thread of its own, then serves the local socket until
 //! SIGTERM; SIGHUP reads the configuration again.
 
+mod adding;
 mod daemon;
 mod lock;
 mod writer;
@@ -14,6 +15,7 @@ use owl_config::{ConfigFile, Paths};
 use owl_link::Server;
 use tokio::signal::unix::{SignalKind, signal};
 
+use crate::adding::Network;
 use crate::daemon::{Daemon, Link};
 use crate::lock::Lock;
 
@@ -52,6 +54,13 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    let network = match network() {
+        Ok(network) => network,
+        Err(e) => {
+            tracing::error!("{e}");
+            return ExitCode::FAILURE;
+        }
+    };
     let (file, problem) = ConfigFile::open(&paths.config_file());
     if let Some(problem) = problem {
         tracing::error!(error = %problem, "the configuration does not read: no account");
@@ -66,10 +75,25 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    runtime.block_on(run(paths, file))
+    runtime.block_on(run(paths, file, network))
 }
 
-async fn run(paths: Paths, file: ConfigFile) -> ExitCode {
+/// The session's bus, and the tests' IMAP server.
+fn network() -> Result<Network, String> {
+    let test_imap = match std::env::var("OWL_TEST_IMAP") {
+        Ok(addr) => Some(
+            addr.parse()
+                .map_err(|e| format!("OWL_TEST_IMAP is not an address and port: {e}"))?,
+        ),
+        Err(_) => None,
+    };
+    Ok(Network {
+        session_bus: std::env::var("DBUS_SESSION_BUS_ADDRESS").ok(),
+        test_imap,
+    })
+}
+
+async fn run(paths: Paths, file: ConfigFile, network: Network) -> ExitCode {
     // Taken first: a signal during the stores' opening waits for the loop.
     let signals = (
         signal(SignalKind::terminate()),
@@ -80,7 +104,7 @@ async fn run(paths: Paths, file: ConfigFile) -> ExitCode {
         tracing::error!("cannot listen for signals");
         return ExitCode::FAILURE;
     };
-    let daemon = Daemon::start(paths.clone(), file).await;
+    let daemon = Daemon::start(paths.clone(), file, network).await;
     let socket = paths.socket();
     let server = match Server::bind(&socket, Link(daemon.clone())) {
         Ok(server) => server,

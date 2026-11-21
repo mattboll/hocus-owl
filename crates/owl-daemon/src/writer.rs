@@ -13,8 +13,8 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use owl_store::{
-    Checked, GestureError, Options, Pace, Recorded, Rights, Store, StoreError, StoreState, Undone,
-    Who,
+    Checked, CopyPhase, GestureError, Options, Pace, Recorded, Rights, Store, StoreError,
+    StoreState, Undone, Who,
 };
 use owl_types::{AccountId, AgentsDo, Gesture};
 use tokio::sync::{oneshot, watch};
@@ -62,6 +62,15 @@ enum Job {
         reply: oneshot::Sender<Result<Undone, GestureError>>,
     },
     Check(oneshot::Sender<Result<Checked, StoreError>>),
+    /// The survey's facts kept (JSON), for the copy and its panel; whether
+    /// the copy has started already.
+    Survey {
+        facts: String,
+        reply: oneshot::Sender<Result<bool, StoreError>>,
+    },
+    /// The user's go: a copy not started moves to its first phase. Whether
+    /// it was not started.
+    StartCopy(oneshot::Sender<Result<bool, StoreError>>),
     /// Ends the thread once the jobs before it are done.
     Stop,
 }
@@ -186,6 +195,14 @@ impl Writer {
         self.ask(Job::Check).await
     }
 
+    pub async fn survey(&self, facts: String) -> Result<Result<bool, StoreError>, Stopped> {
+        self.ask(|reply| Job::Survey { facts, reply }).await
+    }
+
+    pub async fn start_copy(&self) -> Result<Result<bool, StoreError>, Stopped> {
+        self.ask(Job::StartCopy).await
+    }
+
     async fn ask<T>(&self, job: impl FnOnce(oneshot::Sender<T>) -> Job) -> Result<T, Stopped> {
         let (reply, answer) = oneshot::channel();
         self.jobs.send(job(reply)).map_err(|_| Stopped)?;
@@ -289,6 +306,30 @@ fn serve(
                     Err(e) => tracing::error!(error = %e, "checking the store"),
                 }
                 let _ = reply.send(checked);
+            }
+            Job::Survey { facts, reply } => {
+                let kept = store.sync_state().and_then(|mut state| {
+                    state.survey = Some(facts);
+                    store.set_sync_state(&state)?;
+                    Ok(state.phase != CopyPhase::NotStarted)
+                });
+                if let Err(e) = &kept {
+                    tracing::error!(error = %e, "keeping the survey");
+                }
+                let _ = reply.send(kept);
+            }
+            Job::StartCopy(reply) => {
+                let started = store.sync_state().and_then(|mut state| {
+                    if state.phase != CopyPhase::NotStarted {
+                        return Ok(false);
+                    }
+                    state.phase = CopyPhase::Headers;
+                    store.set_sync_state(&state).map(|()| true)
+                });
+                if let Err(e) = &started {
+                    tracing::error!(error = %e, "starting the copy");
+                }
+                let _ = reply.send(started);
             }
             Job::Stop => return,
         }
