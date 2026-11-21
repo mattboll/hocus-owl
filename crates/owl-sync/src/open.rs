@@ -23,8 +23,14 @@ pub enum Stopped {
     NeedsSignIn { words: Words },
     /// Only the user can mend it, in the account's settings.
     UserAction { words: Words },
-    /// Try again, not before `after`, with the account's backoff.
-    Retry { after: Duration, words: Words },
+    /// Try again, not before `after`, with the account's backoff;
+    /// `crowded` when the server has too many connections of the account
+    /// (the phone's included): one connection only, for a while.
+    Retry {
+        after: Duration,
+        crowded: bool,
+        words: Words,
+    },
     /// Throttled: nothing for this account before `until` (monotonic).
     Limited { until: Instant, words: Words },
     /// No network: the copy is readable and searchable.
@@ -52,12 +58,15 @@ impl Stopped {
 pub struct Opened {
     pub session: ReadSession,
     pub renew_at: Option<Instant>,
+    /// When the token ends: Gmail closes the session then, as planned.
+    pub expires_at: Option<Instant>,
 }
 
 impl fmt::Debug for Opened {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Opened")
             .field("renew_at", &self.renew_at)
+            .field("expires_at", &self.expires_at)
             .finish_non_exhaustive()
     }
 }
@@ -104,6 +113,11 @@ impl<S: SignIn> Opener<S> {
     /// writes it to the configuration when it changed (copy.md section 5).
     pub fn account(&self) -> &Account {
         &self.account
+    }
+
+    /// Whether nothing reaches the server until the user signs in again.
+    pub fn needs_sign_in(&self) -> bool {
+        matches!(self.state, SignInState::NeedsSignIn(_))
     }
 
     /// The user signed in again: the next [`Opener::open`] tries.
@@ -163,6 +177,7 @@ impl<S: SignIn> Opener<S> {
             SignInOutcome::TryLater { words } => {
                 return Err(Failure::Stopped(Stopped::Retry {
                     after: Duration::ZERO,
+                    crowded: false,
                     words,
                 }));
             }
@@ -185,9 +200,14 @@ impl<S: SignIn> Opener<S> {
                     tracing::info!(account = %self.account.id, goa = goa_account, "GNOME's account found");
                     self.account.goa_account = Some(goa_account.clone());
                 }
+                let expires_at = match &credentials {
+                    Credentials::OAuth2 { expires, .. } => Some(*expires),
+                    Credentials::AppPassword { .. } => None,
+                };
                 Ok(Opened {
                     session,
                     renew_at: credentials.renew_at(),
+                    expires_at,
                 })
             }
             Err(error) => {
@@ -219,6 +239,7 @@ impl<S: SignIn> Opener<S> {
             },
             (Class::Retry { after }, _) => Stopped::Retry {
                 after,
+                crowded: *error.kind() == Kind::TooManyConnections,
                 words: match error.kind() {
                     Kind::Certificate => words::certificate_refused(host),
                     Kind::TooManyConnections => words::too_many_connections(service, address),
@@ -239,6 +260,7 @@ impl<S: SignIn> Opener<S> {
             // Nothing a sign-in names can be gone; the backoff spaces it.
             (Class::Moot, _) => Stopped::Retry {
                 after: Duration::ZERO,
+                crowded: false,
                 words: words::trying_again(host, name),
             },
             (Class::Bug, _) => Stopped::Bug {

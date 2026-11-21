@@ -167,6 +167,20 @@ the bench, on purpose:
 cargo nextest run -p owl-sync copy_speed --run-ignored only --no-capture
 ```
 
+Keeping up (copy.md section 7) is `owl_sync::Runner`, one per account:
+the background process gives it `Control`s and reads its `State`. Its
+tests (`owl-sync`'s `runner::`, the catch-ups' `keeping::`) shrink its
+`Schedule` so minutes pass in a second, and script the rest:
+`proxy.answer_no(command, words, n)` answers `NO` without the server,
+`proxy.gmail_layer().close_expired()` ends the sessions whose token ended
+as Gmail does, `TestClock::suspend(secs)` plays a suspend and resume, and
+each `Command` carries the instant it was sent (`at`). The delay from a
+new mail to the store:
+
+```sh
+cargo nextest run -p owl-sync new_mail_is_stored --no-capture
+```
+
 Tests on the Gmail **test** account are `#[ignore]`d, named `gmail::…`,
 take the account from `owl_bench::gmail_test_account()`, and never run in
 CI (`[profile.ci]`'s default filter leaves them out); run them on purpose
@@ -216,8 +230,10 @@ plaintext (loopback only: the tests' proxy); its tests are the daemon's
 Each open account has a sync in the background process (`src/syncing.rs`,
 copy.md section 10): a runner signs in and runs owl-sync's copy over the
 account's writer thread (the writer is owl-sync's `Storage`), on the
-event loop's own thread (`LocalSet`: the copy's future is not `Send`);
-keeping up plugs in at `Runner::keep_up`. `status` carries each
+event loop's own thread (`LocalSet`); once the copy is done,
+`Runner::keep_up` hands the account to owl-sync's `Runner`, whose
+`State` becomes the link's and to which a nudge is a `Control`. `status`
+carries each
 account's `sync` object, and subscribers get a `sync` event at most once
 a second. `hocus-owl status` says it in words (`--json` as objects,
 `--wire` with the IMAP verbs sent and refused); `hocus-owl copy

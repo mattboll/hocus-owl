@@ -39,6 +39,7 @@ pub struct Guarded {
 
 impl Guarded {
     pub(crate) fn new(inner: Transport, wire: Wire) -> Guarded {
+        wire.opened();
         Guarded {
             inner,
             guard: Guard::new(wire.clone()),
@@ -73,6 +74,13 @@ impl Guarded {
             self.out.drain(..n);
         }
         Poll::Ready(Ok(()))
+    }
+}
+
+impl Drop for Guarded {
+    /// The socket closes with it.
+    fn drop(&mut self) {
+        self.wire.closed();
     }
 }
 

@@ -1535,6 +1535,7 @@ dependencies = [
  "owl-types",
  "rcgen",
  "rusqlite",
+ "rustix",
  "rustls",
  "serde_json",
  "sha2 0.11.1",

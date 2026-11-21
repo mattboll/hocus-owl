@@ -22,8 +22,10 @@ owl-mime.workspace = true
 owl-secrets.workspace = true
 owl-store.workspace = true
 owl-types.workspace = true
+# The boot-time clock, whose lead over the monotonic one tells a resume.
+rustix = { workspace = true, features = ["time"] }
 serde_json.workspace = true
-tokio = { workspace = true, features = ["rt", "sync", "time"] }
+tokio = { workspace = true, features = ["macros", "rt", "sync", "time"] }
 tracing.workspace = true
 
 [dev-dependencies]

@@ -4,8 +4,9 @@
 //! says; a reporter turns where it is into the link's `sync` object, at
 //! most once a second for the subscribers.
 //!
-//! Keeping up (IDLE, catch-ups: ticket 8) plugs in at [`Runner::keep_up`],
-//! once the copy has nothing left to fetch.
+//! Keeping up (IDLE, catch-ups: ticket 8) is owl-sync's own runner, which
+//! [`Runner::keep_up`] hands the account to once the copy has nothing left
+//! to fetch; its states become the link's.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -18,7 +19,10 @@ use owl_secrets::{
 };
 use owl_store::{CopyPhase, CopyProgress, Pause, StoreState};
 use owl_sync::survey::{self, RECENT_DAYS};
-use owl_sync::{Clock, Copy, CopyError, Opener, Outcome, Settings, Stopped, Storage, SystemClock};
+use owl_sync::{
+    Clock, Control, Copy, CopyError, Opener, Outcome, RunSettings, Schedule, Settings, State,
+    Stopped, Storage, SystemClock,
+};
 use tokio::sync::{Notify, mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
 
@@ -145,10 +149,13 @@ impl Syncing {
         let runner = Runner {
             opener: Opener::new(
                 settings.clone(),
-                server,
+                server.clone(),
                 Signer::new(&settings, network),
-                wire,
+                wire.clone(),
             ),
+            server,
+            network: network.clone(),
+            wire,
             server_problem,
             writer: writer.clone(),
             run: run_tx,
@@ -258,6 +265,10 @@ impl SignIn for Signer {
 #[derive(Debug)]
 pub struct Runner {
     opener: Opener<Signer>,
+    /// What keeping up opens its own sessions with.
+    server: Server,
+    network: Network,
+    wire: Wire,
     /// Why the account has no server to reach, from its settings.
     server_problem: Option<String>,
     writer: Arc<Writer>,
@@ -396,7 +407,9 @@ impl Runner {
                 self.keep_up().await;
             }
             // The store says so at the next turn.
-            Ok(Outcome::WaitingToStart | Outcome::Paused | Outcome::DiskFull) => {
+            Ok(
+                Outcome::WaitingToStart | Outcome::Paused | Outcome::DiskFull | Outcome::Yielded,
+            ) => {
                 self.limited_for = None;
             }
             Err(CopyError::Gone) => return Next::End,
@@ -410,13 +423,53 @@ impl Runner {
         Next::Go
     }
 
-    /// Keeping up (copy.md section 7) comes here, once the copy has
-    /// nothing left to fetch: ticket 8's IDLE on INBOX, its catch-ups and
-    /// sweeps, through `self.opener` and over `self.writer`, until the
-    /// account is nudged (paused, signed in again) or the connection
-    /// breaks. Until it lands, the account waits for a nudge.
+    /// Keeping up (copy.md section 7), once the copy has nothing left to
+    /// fetch: owl-sync's runner, with IDLE on INBOX, the catch-ups and
+    /// sweeps, reconnections and suspends, and the copy's queue for what
+    /// new mail leaves to it, over `self.writer`, for as long as the
+    /// account runs. A nudge (resumed, signed in again) is told to it; its
+    /// states are the link's.
     async fn keep_up(&mut self) {
-        self.nudged().await;
+        let settings = self.settings().clone();
+        let opener = Opener::new(
+            settings.clone(),
+            self.server.clone(),
+            Signer::new(&settings, &self.network),
+            self.wire.clone(),
+        );
+        let runner = owl_sync::Runner::new(
+            opener,
+            self.writer.clone(),
+            SystemClock,
+            RunSettings {
+                budget: settings.daily_budget(),
+                schedule: Schedule::default(),
+            },
+        );
+        let (controls, received) = mpsc::unbounded_channel();
+        let (states, mut state) = watch::channel(State::UpToDate);
+        let running = runner.run(received, &states);
+        let follow = async {
+            loop {
+                tokio::select! {
+                    changed = state.changed() => {
+                        if changed.is_err() {
+                            return;
+                        }
+                        let now = state.borrow_and_update().clone();
+                        self.set(run_of(now));
+                    }
+                    () = self.nudged() => {
+                        let _ = controls.send(Control::CopyChanged);
+                        let _ = controls.send(Control::SignedInAgain);
+                    }
+                }
+            }
+        };
+        tokio::select! {
+            () = running => {}
+            () = follow => {}
+        }
     }
 
     /// Signing in failed: section 5's outcomes, each waited out its way.
@@ -436,7 +489,7 @@ impl Runner {
                 self.set(Run::Error(words.to_string()));
                 self.wait(SLOW_RETRY).await;
             }
-            Stopped::Retry { after, words } => {
+            Stopped::Retry { after, words, .. } => {
                 self.set(Run::Connecting(Some(words.to_string())));
                 self.wait(after.max(backoff.next())).await;
             }
@@ -521,6 +574,27 @@ impl Runner {
                 self.wait(backoff.next()).await;
             }
         }
+    }
+}
+
+/// What owl-sync's runner says, as the link says it.
+fn run_of(state: State) -> Run {
+    match state {
+        State::WaitingToStart => Run::WaitingToStart,
+        State::Connecting => Run::Connecting(None),
+        State::Retrying { words } => Run::Connecting(Some(words.to_string())),
+        State::Copying => Run::Copying,
+        State::Paused => Run::Paused,
+        State::Limited { resumes_at, words } => Run::Limited {
+            resumes_at,
+            words: words.map(|w| w.to_string()),
+        },
+        State::UpToDate => Run::UpToDate,
+        State::Offline { words } => Run::Offline(words.to_string()),
+        State::NeedsSignIn { words } => Run::NeedsSignIn(words.to_string()),
+        State::Unavailable { words } => Run::Unavailable(words.to_string()),
+        State::DiskFull => Run::DiskFull(Pause::DiskFull),
+        State::Error { words } => Run::Error(words.to_string()),
     }
 }
 

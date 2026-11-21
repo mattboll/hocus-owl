@@ -26,6 +26,17 @@ pub trait Storage: Send + Sync {
         T: Send + 'static;
 }
 
+/// A store shared with others, as the background process's writer is.
+impl<T: Storage> Storage for std::sync::Arc<T> {
+    fn run<U, F>(&self, job: F) -> impl Future<Output = Result<U, Gone>> + Send + 'static
+    where
+        F: FnOnce(&mut Store) -> U + Send + 'static,
+        U: Send + 'static,
+    {
+        (**self).run(job)
+    }
+}
+
 type Job = Box<dyn FnOnce(&mut Store) + Send>;
 
 /// A thread that owns one store and runs its jobs in order.

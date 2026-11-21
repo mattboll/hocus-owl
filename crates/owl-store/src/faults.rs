@@ -29,6 +29,10 @@ pub enum Step {
     /// (foundations.md, section 6). Not a step of a message's write: not
     /// in [`Step::ALL`], and its `nth` counts gestures.
     GestureRecorded,
+    /// A catch-up's changes and checkpoint are written, not committed
+    /// (SYNC-33). Not a step of a message's write either; its `nth` counts
+    /// catch-ups.
+    CaughtUp,
 }
 
 impl Step {
@@ -57,6 +61,7 @@ impl Step {
             Step::InTransaction => "in-transaction",
             Step::Committed => "committed",
             Step::GestureRecorded => "gesture-recorded",
+            Step::CaughtUp => "caught-up",
         }
     }
 
@@ -89,6 +94,7 @@ mod armed {
     static ARMED: Mutex<Option<(Step, Fault, u64)>> = Mutex::new(None);
     static PUTS: AtomicU64 = AtomicU64::new(0);
     static GESTURES: AtomicU64 = AtomicU64::new(0);
+    static CATCH_UPS: AtomicU64 = AtomicU64::new(0);
 
     /// `fault` at `step` of the `nth` write (or gesture) from now, counted
     /// from 1.
@@ -96,6 +102,7 @@ mod armed {
         *ARMED.lock().unwrap_or_else(|e| e.into_inner()) = Some((step, fault, nth));
         PUTS.store(0, Ordering::Relaxed);
         GESTURES.store(0, Ordering::Relaxed);
+        CATCH_UPS.store(0, Ordering::Relaxed);
     }
 
     pub(crate) fn next_put() {
@@ -106,10 +113,15 @@ mod armed {
         GESTURES.fetch_add(1, Ordering::Relaxed);
     }
 
+    pub(crate) fn next_catch_up() {
+        CATCH_UPS.fetch_add(1, Ordering::Relaxed);
+    }
+
     pub(crate) fn hook(step: Step) -> io::Result<()> {
         let armed = *ARMED.lock().unwrap_or_else(|e| e.into_inner());
         let count = match step {
             Step::GestureRecorded => &GESTURES,
+            Step::CaughtUp => &CATCH_UPS,
             _ => &PUTS,
         };
         match armed {
@@ -135,7 +147,7 @@ mod armed {
 }
 
 #[cfg(feature = "faults")]
-pub(crate) use armed::{hook, next_gesture, next_put};
+pub(crate) use armed::{hook, next_catch_up, next_gesture, next_put};
 
 #[cfg(not(feature = "faults"))]
 #[inline(always)]
@@ -150,3 +162,7 @@ pub(crate) fn next_put() {}
 #[cfg(not(feature = "faults"))]
 #[inline(always)]
 pub(crate) fn next_gesture() {}
+
+#[cfg(not(feature = "faults"))]
+#[inline(always)]
+pub(crate) fn next_catch_up() {}

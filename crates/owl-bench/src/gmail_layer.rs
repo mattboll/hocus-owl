@@ -212,6 +212,18 @@ impl GmailControl<'_> {
         self.proxy.with_gmail(|s| s.refusal = refusal);
     }
 
+    /// Every session signed in with a token that has ended is closed, as
+    /// Gmail closes them (SYNC-60); how many. Gmail does it on its own; a
+    /// test calls this as often as it wants it done.
+    pub fn close_expired(&self) -> usize {
+        self.proxy.cut_where(|settings, session| {
+            session
+                .token
+                .as_ref()
+                .is_some_and(|(user, token)| !settings.tokens.accepts(user, token))
+        })
+    }
+
     /// The next `command` (`"UID FETCH"`…), on any connection, gets Gmail's
     /// bandwidth limit, `NO` then `BYE`, and the connection is closed; the
     /// command never reaches the server.
@@ -243,6 +255,9 @@ pub(crate) struct Session {
     /// all), so that it is rewritten whole and reaches the client in one
     /// piece.
     gathering: Vec<u8>,
+    /// Who signed in with which token, by XOAUTH2: Gmail ends the session
+    /// when the token does.
+    token: Option<(String, String)>,
 }
 
 #[derive(Debug, Default)]
@@ -437,8 +452,9 @@ fn xoauth2(settings: &Settings, session: &mut Session, tag: &str, initial: &str)
             }
             Some((user?, token?))
         })
-        .is_some_and(|(user, token)| settings.tokens.accepts(&user, &token));
-    if accepted {
+        .filter(|(user, token)| settings.tokens.accepts(user, token));
+    if let Some(signed_in) = accepted {
+        session.token = Some(signed_in);
         vec![Out::Server(line(&format!("{tag} LOGIN {USER} {PASSWORD}")))]
     } else {
         session.sasl = Sasl::Refused {
