@@ -66,9 +66,10 @@ previous version is `UID MOVE`d to `\Trash`: the user's own draft being
 replaced, the one deletion the safety rules allow. Never `\Deleted` +
 `EXPUNGE` (it leaves the draft in place on this account).
 
-Still to confirm in the web tab: one draft "owl-draft-new-…" and one
-"Re: owl-label-test", each in one thread with the newest text. Then
-`gmail drafts-cleanup` moves the test drafts to the Trash.
+**Checked in the web tab** by the maintainer: exactly one draft
+"owl-draft-new-…" and one "Re: owl-label-test", each with its newest
+text. The test drafts were then moved to the Trash (`gmail
+drafts-cleanup`).
 
 The account's IMAP setting "When a message is marked as deleted and
 expunged from the last visible IMAP folder" cannot be read through IMAP;
