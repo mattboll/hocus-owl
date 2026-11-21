@@ -140,6 +140,20 @@ test's process, between client and server; the test scripts it (`cut`,
 `refuse`, `limit`, `cut_after_bytes`) and reads what it did (`record`,
 `wait_for`).
 
+Gmail without a Gmail server (copy.md section 13): `gmail_dovecot()`
+hides QRESYNC and adds All Mail as a virtual mailbox (`ALL_MAIL`), and
+`Proxy::gmail(dovecot.addr(), Gmail::new(Locale::French).tokens(…))`
+puts the Gmail layer between the proxy's faults: `X-GM-EXT-1`, the
+special mailboxes by their localised names, `X-GM-MSGID` from Dovecot's
+GUID (`dovecot.msgid(mailbox, uid)`), `X-GM-THRID` from
+`proxy.gmail_layer().thread(…)`, `X-GM-LABELS` from the keywords "the
+phone" sets and the mailbox, `AUTHENTICATE XOAUTH2` against the tokens,
+and on demand `hide_all_mail`, `refuse_logins`, `limit_next`.
+`FakeGoa::start(&bus, [GoaAccount::google(id, identity)])` serves
+`org.gnome.OnlineAccounts` on a private bus only (`set_mail_disabled`,
+`set_attention_needed`, `revoke`, `sign_in_again`, `remove`); its
+`tokens()` are the layer's.
+
 Tests on the Gmail **test** account are `#[ignore]`d, named `gmail::…`,
 take the account from `owl_bench::gmail_test_account()`, and never run in
 CI (`[profile.ci]`'s default filter leaves them out); run them on purpose
