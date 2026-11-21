@@ -202,9 +202,9 @@ assistant to say.
   through MCP. It is an ordinary Gmail draft, attached to its
   conversation and marked "prepared by an agent". He reviews, edits and
   sends it himself; an agent has no send.
-- **S26. What am I waiting for?** Sent mails with no reply in their
-  conversation after seven days are listed at the top of "Ce qui
-  attend". A count, not a reading. One click starts a follow-up draft.
+- **S26. Dropped (2026-11-22): "what am I waiting for?"** Nothing in a
+  mail says a reply is expected; a rule would only guess. Useful
+  follow-ups are the assistant's job, through MCP.
 
 ### Triage and safety
 
@@ -225,8 +225,7 @@ assistant to say.
 ## 5. Ideas to explore, not decided
 
 - **A view of what is pending** rather than a list by date: what waits
-  for him, what he waits for, what comes back, and the rest as a
-  searchable memory (S26). To be tried in the mockups beside a
+  for him, what comes back, and the rest as a searchable memory. To be tried in the mockups beside a
   classic list.
 - **Where "later" lives on the server**: a label (`Later/2026-12-03`?)
   the phone sees, and who brings it back when the laptop is off (the

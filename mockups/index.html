@@ -1169,7 +1169,7 @@ function world() {
   C.push(conv({ id: 'l1', acct: 'leo', from: 'Les Aiglons Handball', subj: 'Convocation : tournoi du samedi 5 décembre', snip: 'Rendez-vous au gymnase à 8:30, maillot bleu.', at: D(0, 7, 2), cat: 'can', short: 'à la demande', why: [['n', 'Compte « à la demande » : rien ne te prévient.']], fixes: [] }));
   C.push(conv({ id: 'l2', acct: 'leo', from: 'Collège Jean-Moulin', subj: 'Bulletin du premier trimestre disponible', snip: 'Le bulletin est en ligne sur l\'espace des familles.', at: D(-1, 17, 0), cat: 'can', short: 'à la demande', why: [['n', 'Compte « à la demande » : rien ne te prévient.']], fixes: [] }));
   C.push(conv({ id: 'l3', acct: 'leo', from: 'Plateforme Lumio', subj: 'Ton code de vérification', snip: 'Ton code est 418 207. Il expire dans 10 minutes.', at: D(-2, 20, 14), cat: 'can', short: 'à la demande', unread: false, why: [], fixes: [], secret: 'il contient un code de vérification' }));
-  // sent mail with no reply: what "Tu attends" counts (is:waiting older_than:7d newer_than:90d)
+  // sent mail (Sprint 4 dropped "Tu attends": the agent follows up, not the client)
   [['s3', 'work', 'Bastien Roux', 'bastien.roux@ondine.example', '', 'Contrat de maintenance 2027 : tes remarques', D(-12, 9, 30), 'Salut Bastien,\n\nTu peux relire le contrat de maintenance 2027 avant vendredi ? Surtout l\'article 4, sur les délais.\n\nMerci,\nAlex'],
    ['s1', 'work', 'Laurent Petit', 'laurent@maison-petit.example', 'Maison Petit', 'Devis signé ?', D(-9, 10, 14), 'Bonjour Laurent,\n\nAvez-vous pu signer le devis ? Nous pourrions commencer le 7 décembre.\n\nBien à vous,\nAlex'],
    ['s2', 'work', 'Inès Caron', 'ines.caron@zephyr-cloud.example', 'Zéphyr Cloud', 'Clés d\'accès à la recette pour Nadia', D(-8, 15, 2), 'Bonjour Inès,\n\nPouvez-vous ouvrir un accès à la recette pour Nadia Ferrand ?\n\nMerci,\nAlex'],
@@ -1573,7 +1573,7 @@ function searchListHTML() {
   const scopes = [...S.accounts.filter(id => S.modes[id] !== 'archive').map(id => [id, acct(id).name]), ['all', 'Tous les comptes']];
   const scopeSeg = `<div class="seg" style="margin:0 14px 8px;align-self:flex-start" role="group" aria-label="Où chercher">${scopes.map(([k, l]) => `<button type="button" data-act="qscope" data-k="${k}" aria-pressed="${scope === k}">${l}</button>`).join('')}</div>`;
   const help = `<div class="qhelp"><b>Comme dans Gmail</b> : des mots et des filtres, sur la copie de cet ordinateur, même hors ligne. Les filtres s'écrivent en anglais ; les dates en français ou en chiffres, le jour avant le mois.
-    <dl><dt>"une phrase"</dt><dd>ces mots, dans cet ordre</dd><dt>fact*</dt><dd>le début d'un mot</dd><dt>-mot</dt><dd>sauf ce mot (ou -from:…)</dd><dt>from: to: subject:</dt><dd>de, à, l'objet</dd><dt>has:attachment filename:pdf</dt><dd>avec pièce jointe, par son nom</dd><dt>is:unread is:waiting</dt><dd>non lus ; envoyés restés sans réponse</dd><dt>in:sent label:clients</dt><dd>un dossier, un libellé de Gmail</dd><dt>before: after:</dt><dd>2024-03-05, 05/03/2024, mars 2024, 2024, hier</dd><dt>older_than: newer_than:</dt><dd>7d, 2w, 6m, 1y</dd></dl>
+    <dl><dt>"une phrase"</dt><dd>ces mots, dans cet ordre</dd><dt>fact*</dt><dd>le début d'un mot</dd><dt>-mot</dt><dd>sauf ce mot (ou -from:…)</dd><dt>from: to: subject:</dt><dd>de, à, l'objet</dd><dt>has:attachment filename:pdf</dt><dd>avec pièce jointe, par son nom</dd><dt>is:unread</dt><dd>non lus</dd><dt>in:sent label:clients</dt><dd>un dossier, un libellé de Gmail</dd><dt>before: after:</dt><dd>2024-03-05, 05/03/2024, mars 2024, 2024, hier</dd><dt>older_than: newer_than:</dt><dd>7d, 2w, 6m, 1y</dd></dl>
     La corbeille et le spam seulement avec in:trash, in:spam ou in:anywhere. Pas encore : OR, les parenthèses.</div>`;
   if (err) {
     const a = Math.min(err.at, q.length), b = Math.max(a, Math.min(err.end, q.length));
@@ -1670,7 +1670,6 @@ function pendingHTML() {
   const folds = foldsOf();
   let out = '';
   if (imp.length) out += secHTML('Important', '#EF5B5B', imp.length, '', imp.map(c => rowHTML(c)).join(''));
-  if (wait.length) out += secHTML('Tu attends', 'var(--you)', wait.length, `<button type="button" class="lk" style="all:unset;cursor:pointer;color:var(--faint)" data-act="waitq" title="La recherche que cette liste fait">is:waiting older_than:7d newer_than:90d</button>`, wait.map(wrowHTML).join(''));
   if (back.length || later.length) out += secHTML('Revient', 'var(--back)', back.length + later.length, '', back.map(c => rowHTML(c)).join('') + `<div class="compact">${later.map(c => rowHTML(c)).join('')}</div>`);
   if (folds.length) out += secHTML('Replié', 'var(--faint)', folds.reduce((n, f) => n + f.items.length, 0), '', folds.map(f => foldHTML(f.k, f.items)).join(''));
   if (rest.length) out += secHTML('Le reste', 'var(--swoff)', rest.length, '', `<div class="compact">${rest.map(c => rowHTML(c)).join('')}</div>`);
@@ -1684,7 +1683,7 @@ function rowHTML(c, o = {}) {
   const hdr = copiedOf(c) === 'headers';
   const l3 = [];
   if (c.back) l3.push(`<span class="chip c-back">${ic.clock(12)}${c.back.gmail ? 'de retour dans la boîte' : 'revenu' + (c.back.late ? ' en retard' : '')}</span><span class="tagline">${c.back.late ? `prévu ${when(c.back.planned)}, l'ordinateur était éteint` : c.back.gmail ? 'remis ailleurs ; hocus-owl n\'y a pas touché' : `prévu ${hm(c.back.planned)}`}</span>`);
-  if (c.waiting && !o.noWait && waitDays(c) >= 7) l3.push(`<span class="chip c-wait">${waitDays(c)} j sans réponse</span>`);
+  if (false) l3.push(`<span class="chip c-wait">${waitDays(c)} j sans réponse</span>`);
   if (apartOn(c)) l3.push(`<span class="chip c-can" title="Les agents n'en voient que l'expéditeur et la date">${ic.shield(12)}pas pour les agents</span>${o.why ? `<span class="tagline">${esc(apartWhy(c).join(' · '))}</span>` : ''}`);
   if (c.gone) l3.push(`<span class="chip c-gone" title="Supprimé de Gmail ailleurs ; hocus-owl n'efface rien">plus sur Gmail · gardé ici</span>`);
   if (o.search) { const fa = foundInAtt(c, o.search); if (fa) l3.push(`<span class="tagline">${ic.clip(12)} trouvé dans le texte de ${esc(fa.name)}</span>`); }
@@ -1894,7 +1893,7 @@ function readerHTML() {
   const rwhy = [
     impOf(c) ? `<span class="impm"><i></i>Important : ${esc(impWhy(c))}</span>` : '',
     R5() && c.unread ? `<span class="unr"><i></i>Non lu sur ${srv(acct(c.acct))} : l'ouvrir ici n'y change rien</span>` : '',
-    c.waiting && waitDays(c) >= 7 ? `<span class="waitl">${ic.clock(13)}Pas de réponse depuis ${waitDays(c)} jours</span>` : '',
+    false ? `<span class="waitl">${ic.clock(13)}Pas de réponse depuis ${waitDays(c)} jours</span>` : '',
     R5() || c.sent ? '' : `<button type="button" class="lk" data-act="impset" data-k="${impOf(c) ? 'never' : 'always'}" data-cid="${c.id}">${impOf(c) ? 'Jamais important' : 'Toujours important'} : ${esc(c.from)}</button>`,
     (isG(acct(c.acct)) ? `<button type="button" class="lk web" data-act="gmail" title="Le dernier recours, toujours à un clic">${ic.ext(13)} Ouvrir dans Gmail</button>` : '')].join('');
   return `<div class="rtool"><button type="button" class="tb back" data-act="back" aria-label="Revenir à la liste">${svg('<path d="M15 6l-6 6 6 6"/>', 15, 2)}</button>${tools}</div>
@@ -2707,9 +2706,8 @@ sc(24, 'Un agent range pour toi', 'Ton assistante, par MCP, range quatre lettres
 sc(25, 'Un brouillon préparé par un agent', 'Ton assistante a préparé, par MCP, une réponse à Gérard. C\'est un brouillon sur Gmail comme un autre, accroché à sa conversation et marqué « préparé par un agent ». Tu relis, tu modifies, tu envoies : un agent n\'a pas de bouton Envoyer.',
   () => { cv('w1').draft = { text: PREP, saved: D(0, 8, 40), agent: 'secretaire' }; S.folder = 'drafts'; },
   [['Relire et modifier', () => openDraft('w1')]]);
-sc(26, 'Tu attends', 'Tes mails envoyés restés sans réponse, de 7 à 90 jours, en haut de « Ce qui attend ». C\'est un compte, pas une lecture : un mail parti, personne d\'autre n\'a répondu, ni dans la conversation ni ailleurs en le citant. La liste est une recherche (is:waiting older_than:7d newer_than:90d), que sa ligne de titre lance. Un clic rouvre le mail envoyé ; la relance d\'un clic vient avec l\'écriture (Sprint 7).',
-  () => { S.variant = 'pending'; S.folder = 'inbox'; S.sel = null; later(50, () => reveal('.sec .mark[style*="--you"]')); },
-  [['Relire le mail à Bastien', () => openConv('s3')], ['La recherche is:waiting', () => runSearch('is:waiting older_than:7d newer_than:90d', 'work')]]);
+sc(26, 'Abandonné : « Tu attends »', 'Retiré : rien dans un mail ne dit qu\'on attend une réponse, une règle ne ferait que deviner. Les relances utiles, c\'est ton agent qui les fait, par MCP.',
+  () => { S.variant = 'date'; });
 sc(27, 'Le lot du matin', 'Dix mails cochés (le reste), puis un seul geste : « Lire et ranger » (e). Le téléphone montre la même chose quelques secondes après.',
   () => { S.variant = 'date'; CAN10.forEach(id => S.checked.add(id)); phoneShow('work'); },
   [['Lire et ranger (e)', () => { if (S.checked.size) archive([...S.checked]); }]]);
