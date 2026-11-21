@@ -10,7 +10,8 @@ use std::process::{Command, Stdio};
 use owl_bench::{Helper, Sandbox};
 use owl_config::Paths;
 use owl_store::{
-    Address, AddressRole, DateSource, Fetch, NewAttachment, NewMessage, Options, Recovered, Store,
+    Address, AddressRole, Content, DateSource, Fetch, NewAttachment, NewMessage, Options,
+    Recovered, Store,
 };
 use owl_types::{AccountId, GmMsgId, Uid, UidValidity};
 
@@ -95,7 +96,7 @@ impl Mail {
         let uid = NonZeroU32::new(self.n as u32).unwrap();
         let validity = UidValidity(NonZeroU32::new(7).unwrap());
         NewMessage {
-            raw: &self.raw,
+            content: Content::Full(&self.raw),
             gm_msgid: Some(GmMsgId(1_780_000_000_000_000_000 + self.n)),
             gm_thrid: Some(1_780_000_000_000_000_000 + self.n),
             internal_date: 1_700_000_000 + self.n as i64 * 60,
@@ -140,6 +141,7 @@ impl Mail {
                 uid: self.n as u32,
                 day: "2026-11-21".to_owned(),
             }),
+            ..NewMessage::default()
         }
     }
 

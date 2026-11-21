@@ -1,9 +1,10 @@
 //! The schema's versions (`PRAGMA user_version`) and the migrations between
 //! them: numbered SQL files in `migrations/`, each run in its own
 //! transaction with its `user_version`. A migration only adds (tables,
-//! columns, indexes) and never drops data it does not know (SYNC-08).
+//! columns, indexes) and never drops data it does not know (SYNC-08); a
+//! table it must rebuild keeps every row and id (0002's `messages`).
 
-use rusqlite::{Connection, TransactionBehavior};
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior};
 
 use crate::error::StoreError;
 
@@ -17,10 +18,16 @@ pub struct Migration {
 
 /// Every migration, in order. Each has its test: a store at the previous
 /// version, with rows, migrated, every row still there.
-pub const MIGRATIONS: &[Migration] = &[Migration {
-    version: 1,
-    sql: include_str!("../migrations/0001_schema_v1.sql"),
-}];
+pub const MIGRATIONS: &[Migration] = &[
+    Migration {
+        version: 1,
+        sql: include_str!("../migrations/0001_schema_v1.sql"),
+    },
+    Migration {
+        version: 2,
+        sql: include_str!("../migrations/0002_copy.sql"),
+    },
+];
 
 /// The version this program reads and writes.
 pub const LATEST: i64 = MIGRATIONS[MIGRATIONS.len() - 1].version;
@@ -33,8 +40,27 @@ pub fn version(db: &Connection) -> Result<i64, StoreError> {
 /// Runs the migrations of `list` the store has not had yet, each in its
 /// own transaction: a kill between two leaves the store at one of them.
 /// The caller has refused a store newer than `list`.
+///
+/// Foreign keys are off while they run, as SQLite's procedure for
+/// rebuilding a table asks (a pragma a transaction cannot change), and
+/// each migration's are checked before its commit.
 pub fn migrate(db: &mut Connection, list: &[Migration]) -> Result<i64, StoreError> {
     let from = version(db)?;
+    if list.iter().all(|m| m.version <= from) {
+        return Ok(from);
+    }
+    let keys: bool = db
+        .query_row("PRAGMA foreign_keys", [], |r| r.get(0))
+        .map_err(StoreError::sqlite("reading the foreign keys' pragma"))?;
+    db.pragma_update(None, "foreign_keys", false)
+        .map_err(StoreError::sqlite("turning foreign keys off to migrate"))?;
+    let migrated = run(db, list, from);
+    db.pragma_update(None, "foreign_keys", keys)
+        .map_err(StoreError::sqlite("turning foreign keys back on"))?;
+    migrated
+}
+
+fn run(db: &mut Connection, list: &[Migration], from: i64) -> Result<i64, StoreError> {
     let mut at = from;
     for m in list.iter().filter(|m| m.version > from) {
         let tx = db
@@ -42,6 +68,16 @@ pub fn migrate(db: &mut Connection, list: &[Migration]) -> Result<i64, StoreErro
             .map_err(StoreError::sqlite("starting a migration"))?;
         tx.execute_batch(m.sql)
             .map_err(StoreError::sqlite("running a migration"))?;
+        let broken: Option<String> = tx
+            .query_row("PRAGMA foreign_key_check", [], |r| r.get(0))
+            .optional()
+            .map_err(StoreError::sqlite("checking a migration's foreign keys"))?;
+        if let Some(table) = broken {
+            return Err(StoreError::Corrupt {
+                doing: "checking a migration's foreign keys",
+                what: table,
+            });
+        }
         tx.pragma_update(None, "user_version", m.version)
             .map_err(StoreError::sqlite("recording a migration"))?;
         tx.commit()
