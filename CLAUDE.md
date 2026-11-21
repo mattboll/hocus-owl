@@ -163,6 +163,12 @@ only:
 OWL_TEST_GMAIL=<the test account's address> cargo nextest run --run-ignored only gmail::
 ```
 
+The background process reads attachments' text with `hocus-owl-extract`
+(crate `owl-extract`, copy.md section 8), started from beside its own
+program, one at a time, under spike 10's limits; `cargo programs` builds
+it, and its tests run it from there (`owl-extract`'s `worker::`, the
+daemon's `extract::`). Spike 10's files are made by `owl_bench::attachments`.
+
 The background process, by hand, always on a sandbox of its own:
 
 ```sh

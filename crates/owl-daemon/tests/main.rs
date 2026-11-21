@@ -5,6 +5,7 @@
 mod accounts;
 mod add_account;
 mod common;
+mod extract;
 mod link;
 mod lock;
 mod status;

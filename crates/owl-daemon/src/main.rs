@@ -6,6 +6,7 @@
 
 mod adding;
 mod daemon;
+mod extract;
 mod lock;
 mod writer;
 
@@ -121,6 +122,21 @@ async fn run(paths: Paths, file: ConfigFile, network: Network) -> ExitCode {
         "serving"
     );
     let serving = tokio::spawn(server.run());
+    // The attachments' text, one worker at a time, beside everything else.
+    let extracting = match extract::worker_program() {
+        Some(program) => Some(tokio::spawn(extract::run(
+            daemon.clone(),
+            program,
+            daemon.wake.clone(),
+        ))),
+        None => {
+            tracing::error!(
+                program = owl_extract::PROGRAM,
+                "the attachments' worker is not beside this program: their text stays unread"
+            );
+            None
+        }
+    };
     let why = loop {
         tokio::select! {
             _ = term.recv() => break "SIGTERM",
@@ -132,6 +148,11 @@ async fn run(paths: Paths, file: ConfigFile, network: Network) -> ExitCode {
     // No new client; a request already read is done before the writer
     // stops, or answered `stopping`.
     serving.abort();
+    // A worker running is killed with its task.
+    if let Some(extracting) = extracting {
+        extracting.abort();
+        let _ = extracting.await;
+    }
     daemon.stop().await;
     if let Err(e) = std::fs::remove_file(&socket) {
         tracing::warn!(socket = %socket.display(), error = %e, "removing the socket");
