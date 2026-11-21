@@ -18,7 +18,6 @@ few accounts opened now and then), who lives in webmail tabs today and:
   "archive";
 - uses snooze (tomorrow, or months later for a booking), mark unread (a
   two-minute snooze), drafts kept over days;
-- likes completion ("Bonjour" + Tab gives the recipient's first name);
 - wants it beautiful, not a 2000s toolkit;
 - does not use labels, and the calendar less and less;
 - keeps the Gmail app on the phone (work and personal).
@@ -29,7 +28,7 @@ few accounts opened now and then), who lives in webmail tabs today and:
 |---|---|---|
 | **B1** | Be told what matters, and only that | A tray icon with a blue dot for unread mail and a red dot for unread important mail is enough; a notification, if any, goes away by itself once he looks at his mail, so the bell keeps only the rest. Grouping automated mail to archive it at once is very handy. Labels such as "mentions you" or "review requested" are not needed in the client: they can be his assistant's messages |
 | **B2** | "Later" at the right time | Tomorrow to handle it, or in six months when it is a booking (concert seat, hotel code); mark unread = a two-minute snooze |
-| **B3** | Write in peace | A weekly report written over the week; a reply paused because interrupted or missing a fact; completion |
+| **B3** | Write in peace | A weekly report written over the week; a reply paused because interrupted or missing a fact |
 | **B4** | Find again | A document by what it is, years later (an energy report from three years ago); a client back after eight years whose project he forgot. The client offers a simple search, like Gmail's; finding by meaning and summing up a story is his assistant's job, through MCP |
 | **B5** | An assistant | His own assistant (the secretary, outside the client) triages, prepares replies he reviews and sends, remembers. The client gives it the means through MCP; it holds no intelligence itself |
 
@@ -164,9 +163,10 @@ assistant to say.
 - **S17. A paused reply.** He starts a reply, is interrupted, and closes
   the window. The draft is kept, attached to its conversation, and the
   conversation shows "draft in progress".
-- **S18. Completion.** He types "Bonjour" and Tab: the recipient's first
-  name follows. Common closings and his signature complete the same way.
-  Completion never inserts anything he did not accept.
+- **S18. No completion.** No grey suggestion while typing (decided
+  2026-11-22): either a real autocomplete later, which knows by itself
+  what to suggest, or nothing. Not worth development time for a small
+  gain.
 - **S19. Attachments and replies.** He replies to all with a PDF; the
   recipients, the quoted text and the threading are right in Gmail and
   in Outlook on the other end.
@@ -202,9 +202,9 @@ assistant to say.
   through MCP. It is an ordinary Gmail draft, attached to its
   conversation and marked "prepared by an agent". He reviews, edits and
   sends it himself; an agent has no send.
-- **S26. What am I waiting for?** Sent mails with no reply in their
-  conversation after seven days are listed at the top of "Ce qui
-  attend". A count, not a reading. One click starts a follow-up draft.
+- **S26. Dropped (2026-11-22): "what am I waiting for?"** Nothing in a
+  mail says a reply is expected; a rule would only guess. Useful
+  follow-ups are the assistant's job, through MCP.
 
 ### Triage and safety
 
@@ -220,13 +220,18 @@ assistant to say.
   is either done or not done, never half, and nothing is lost.
 - **S31. A suspicious mail.** A phishing mail with a link whose text
   differs from its target and remote images: images stay off, the link's
-  real target is shown, nothing is fetched until he asks.
+  real target is shown, nothing is fetched until he asks. Three fixed,
+  local checks, no AI: a sender never seen in the local copy; the
+  account's own server's `Authentication-Results` (SPF/DKIM/DMARC) failing;
+  a link whose text is itself an address or a domain and whose target's
+  domain differs. The "suspect" label and the warning box show only when
+  at least two of them hold (decided 2026-11-22); one alone is a plain
+  line of information in the mail.
 
 ## 5. Ideas to explore, not decided
 
 - **A view of what is pending** rather than a list by date: what waits
-  for him, what he waits for, what comes back, and the rest as a
-  searchable memory (S26). To be tried in the mockups beside a
+  for him, what comes back, and the rest as a searchable memory. To be tried in the mockups beside a
   classic list.
 - **Where "later" lives on the server**: a label (`Later/2026-12-03`?)
   the phone sees, and who brings it back when the laptop is off (the
@@ -263,9 +268,12 @@ assistant to say.
    and each kept in a local record with what was asked and what the
    server answered, for crash recovery and the offline queue. The record
    is not shown as a journal; the window says in place what waits.
-3. **Never delete** on the server, never empty a folder. One exception:
-   a draft the user deletes himself (undoable for a few seconds). Agents
-   never delete, drafts included.
+3. **Never delete** on the server, never empty a folder. Two exceptions,
+   both the user's own gestures, never an agent's: a draft he deletes
+   (undoable for a few seconds), and moving mail to the Trash (decided
+   2026-11-22: after a search, "Tout cocher" then "Corbeille" on a whole
+   sender's mail), confirmed with the count, undoable at once, recoverable
+   from the Trash for 30 days. hocus-owl never empties the Trash.
 4. **Never send without an explicit gesture** of the user; agents
    prepare drafts, they never send.
 5. **A test account before a real one** for every layer; every pitfall

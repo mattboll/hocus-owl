@@ -36,7 +36,7 @@ read the test account, then one real account, read-only.
 |---|---|
 | S21 | The query language, its results and counts, per account or all accounts when asked |
 | S22 | A client's whole history by name or domain, by year, with attachments; the summary is the secretary's |
-| S26 | `is:waiting`: sent mail with no reply, a deterministic query the window's "Tu attends" will run |
+| S26 | dropped (2026-11-22): no "Tu attends", no `is:waiting`; follow-ups are the assistant's |
 | S32, in part | Agents' rights per account in `config.toml`, enforced; read-only offered whatever `agents-do` says |
 | S33 | The local check, set apart by hand, "when unsure, set apart", enforced in the background process |
 
@@ -75,7 +75,6 @@ One field, run on Enter (decision 0004). The same for the user (window,
 | `filename:` | an attachment's name or extension | `filename:pdf` |
 | `has:attachment` | an attachment (CONT-21's list, named inline parts included) | |
 | `is:unread`, `is:read` | as the user sees it: flags with waiting gestures applied (foundations, rule 9) | |
-| `is:waiting` | sent mail with no reply (section 4) | `is:waiting older_than:7d` |
 | `in:` | `inbox`, `sent`, `drafts`, `trash`, `spam`, `anywhere` | `in:sent` |
 | `label:` | a Gmail label; case, accents, `-` and space folded; `/` nests | `label:projets/ete` |
 | `before:`, `after:` | the received date (INTERNALDATE), local time: before the day; from the day on | `after:2016 before:2018-07` |
@@ -147,24 +146,11 @@ keeps their side; the answer counts by year and lists each
 conversation's attachments; `list_attachments` with the same query gives
 them all. What the project was, the secretary says.
 
-## 4. "Tu attends" (S26): `is:waiting`
+## 4. "Tu attends" (S26): dropped
 
-A count, not a reading. A message **waits** when:
-
-1. **It is the user's**: in `\Sent` (Gmail's label, or the special-use
-   mailbox), or From the account's address by the dots rule.
-2. **It ends its conversation**: no later message outside Trash and
-   Spam, the user's included (a follow-up he sent waits in its place).
-3. **No reply anywhere**: no message from someone else, in any mailbox,
-   names its Message-ID in `In-Reply-To` or `References`; this catches
-   replies Gmail threaded apart (a changed subject).
-4. **Someone to wait for**: a To or Cc that is not the user's address
-   nor a `noreply`, `no-reply`, `donotreply`, `ne-pas-repondre` or
-   `mailer-daemon` local part; no `List-Id` nor `Auto-Submitted` on it.
-
-`is:waiting` has no age: the query gives it. The window's "Tu attends"
-(Sprint 5) runs **`is:waiting older_than:7d newer_than:90d`** (choice to
-confirm); the secretary may ask `is:waiting older_than:3d`.
+Dropped by the maintainer on 2026-11-22: nothing in a mail says a reply
+is expected, so any rule only guesses. No `is:waiting` operator, no
+"Tu attends" list; useful follow-ups are the assistant's, through MCP.
 
 ## 5. The MCP server
 
@@ -380,7 +366,7 @@ set-apart` use it.
 Under Sprint 2's rules (only adds; tested with rows): `messages` gains `apart` (the reasons' bits), `apart_version` and
 `snippet`; a table `apart_by_hand` (identity, since); indexes on
 `messages (thread, internal_date)` for grouping, on Sprint 3's `refs`
-by referenced id and on `messages (in_reply_to)` for `is:waiting`;
+by referenced id and on `messages (in_reply_to)`;
 `meta` gains `apart_version`; the rescan fills old snippets. The agents'
 filter is one `Audience` (`User`, or `Agent { read, mask, senders }`)
 inside the SQL of `query`, `conversation` and `attachments`, never a
@@ -452,9 +438,9 @@ helper planted, and every flag is unchanged.
 
 | What | When |
 |---|---|
-| The search field, chips and year headers, "Tu attends", agents' rights and set-apart toggles in the account settings, "Pas pour les agents" on a mail; the dev commands removed | Sprint 5 |
+| The search field, chips and year headers, agents' rights and set-apart toggles in the account settings, "Pas pour les agents" on a mail; the dev commands removed | Sprint 5 |
 | Tidying tools, `agents-do = tidy`, 600 gestures a minute | Sprint 6 |
-| Drafts tools, recipients and links absent from the conversation flagged (CONT-19), the follow-up from "Tu attends" | Sprint 7 |
+| Drafts tools, recipients and links absent from the conversation flagged (CONT-19) | Sprint 7 |
 | Pruning the change feed (old cursors), the MCP server started with the session | Sprint 8 |
 | `OR`, parentheses, digits-only and `+33` identifiers (CONT-54), MCP resource subscriptions | when asked |
 
@@ -468,7 +454,7 @@ Approved with the spec by the maintainer on 2026-11-21.
 4. Operators are written in English, as in Gmail; dates may be French or ISO, the day before the month.
 5. Trash and spam are left out of search unless asked (`in:trash`, `in:spam`, `in:anywhere`), as in Gmail.
 6. `-word` to exclude comes now; `OR` and parentheses later, refused in plain words meanwhile.
-7. "Tu attends" shows sent mail without a reply from 7 to 90 days old.
+7. Dropped since: "Tu attends" (2026-11-22).
 8. An account closed to agents still appears in `list_accounts`, by name, marked closed, so the secretary can tell you why.
 9. Agents may make 300 reading calls a minute.
 10. Until the window, you set agents' rights with `hocus-owl dev agents`, which prints the `claude mcp add` line for you to run in the secretary's folder (project scope), never running it itself.
