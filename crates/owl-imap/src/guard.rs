@@ -46,6 +46,10 @@ pub struct WireCounts {
     pub refused: BTreeMap<String, u64>,
     /// Bytes read from servers.
     pub received: u64,
+    /// Connections open now, and the most open at once (SYNC-51: two per
+    /// account at most).
+    pub open: u64,
+    pub most_open: u64,
 }
 
 impl Wire {
@@ -64,6 +68,17 @@ impl Wire {
 
     fn refused(&self, verb: &str) {
         *self.lock().refused.entry(verb.to_owned()).or_default() += 1;
+    }
+
+    pub(crate) fn opened(&self) {
+        let mut counts = self.lock();
+        counts.open += 1;
+        counts.most_open = counts.most_open.max(counts.open);
+    }
+
+    pub(crate) fn closed(&self) {
+        let mut counts = self.lock();
+        counts.open = counts.open.saturating_sub(1);
     }
 
     pub(crate) fn received(&self, bytes: usize) {
