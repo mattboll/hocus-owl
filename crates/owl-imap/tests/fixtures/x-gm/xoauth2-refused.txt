@@ -1,0 +1,7 @@
+S: * OK Gimap ready for requests from 192.0.2.1 x1si1234567abc.12
+C: AUTHENTICATE XOAUTH2
+S: +<SP>
+C: dXNlcj1vd2xAZXhhbXBsZS5jb20BYXV0aD1CZWFyZXIgeWEyOS5ub3QtYS1yZWFsLXRva2VuAQE=
+S: + eyJzdGF0dXMiOiI0MDAiLCJzY2hlbWVzIjoiQmVhcmVyIiwic2NvcGUiOiJodHRwczovL21haWwuZ29vZ2xlLmNvbS8ifQ==
+C: =
+S: $TAG NO [AUTHENTICATIONFAILED] Invalid credentials (Failure)

@@ -1,0 +1,15 @@
+Written by us for owl-imap's tests: no real mail, addresses in example.com.
+
+Gmail's lines follow its documentation of the IMAP extensions
+(https://developers.google.com/gmail/imap/imap-extensions: X-GM-MSGID,
+X-GM-THRID, X-GM-LABELS, labels quoted with their escapes), its
+XOAUTH2 protocol (https://developers.google.com/gmail/imap/xoauth2-protocol:
+the JSON challenge, the empty line, then NO), the capabilities and French
+mailbox names seen in spike 6 (docs/spikes/06-gmail-imap.md), and the texts
+docs/pitfalls-sync.md cites (SYNC-52). Numbers and names are made up.
+
+Each file is one conversation: `S:` what the server says (`$TAG` the
+command's tag, `<CRLF>` a line's end inside a literal, `<SP>` a trailing
+space); `C:` what the client must say next, its text after the tag as a
+prefix, `*` any line (SASL), `=` an empty line. At the end the server
+closes.

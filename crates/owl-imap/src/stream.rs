@@ -1,0 +1,153 @@
+//! The connection under the IMAP library: TCP with keepalive, TLS or
+//! plaintext to loopback, and the wire guard on everything written.
+
+use std::fmt;
+use std::io;
+use std::pin::Pin;
+use std::task::{Context, Poll, ready};
+use std::time::Instant;
+
+use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
+use tokio::net::TcpStream;
+use tokio_rustls::client::TlsStream;
+
+use crate::guard::{Guard, Refusal, Wire};
+
+/// Bytes checked by the guard and not yet written: past this, writing
+/// waits for the socket rather than buffering more.
+const OUT_HIGH: usize = 64 * 1024;
+
+pub(crate) enum Transport {
+    Plain(TcpStream),
+    Tls(Box<TlsStream<TcpStream>>),
+}
+
+/// What the IMAP library reads and writes through.
+pub struct Guarded {
+    inner: Transport,
+    guard: Guard,
+    wire: Wire,
+    /// Checked bytes, waiting for the socket.
+    out: Vec<u8>,
+    /// When bytes last came from the server: a long answer that keeps
+    /// coming is not a dead link.
+    last_read: Instant,
+}
+
+impl Guarded {
+    pub(crate) fn new(inner: Transport, wire: Wire) -> Guarded {
+        Guarded {
+            inner,
+            guard: Guard::new(wire.clone()),
+            wire,
+            out: Vec::new(),
+            last_read: Instant::now(),
+        }
+    }
+
+    pub(crate) fn last_read(&self) -> Instant {
+        self.last_read
+    }
+
+    pub(crate) fn refusal(&self) -> Option<&Refusal> {
+        self.guard.refusal()
+    }
+
+    fn poll_drain(&mut self, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        while !self.out.is_empty() {
+            let n = ready!(match &mut self.inner {
+                Transport::Plain(s) => Pin::new(s).poll_write(cx, &self.out),
+                Transport::Tls(s) => Pin::new(s.as_mut()).poll_write(cx, &self.out),
+            })?;
+            if n == 0 {
+                return Poll::Ready(Err(io::ErrorKind::WriteZero.into()));
+            }
+            self.out.drain(..n);
+        }
+        Poll::Ready(Ok(()))
+    }
+}
+
+impl fmt::Debug for Guarded {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let transport = match self.inner {
+            Transport::Plain(_) => "plain",
+            Transport::Tls(_) => "tls",
+        };
+        f.debug_struct("Guarded")
+            .field("transport", &transport)
+            .field("refusal", &self.guard.refusal())
+            .finish_non_exhaustive()
+    }
+}
+
+impl AsyncRead for Guarded {
+    fn poll_read(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &mut ReadBuf<'_>,
+    ) -> Poll<io::Result<()>> {
+        let this = self.get_mut();
+        let before = buf.filled().len();
+        ready!(match &mut this.inner {
+            Transport::Plain(s) => Pin::new(s).poll_read(cx, buf),
+            Transport::Tls(s) => Pin::new(s.as_mut()).poll_read(cx, buf),
+        })?;
+        let read = buf.filled().len() - before;
+        if read > 0 {
+            this.last_read = Instant::now();
+            this.wire.received(read);
+        }
+        Poll::Ready(Ok(()))
+    }
+}
+
+impl AsyncWrite for Guarded {
+    fn poll_write(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &[u8],
+    ) -> Poll<io::Result<usize>> {
+        let this = self.get_mut();
+        if this.out.len() >= OUT_HIGH {
+            ready!(this.poll_drain(cx))?;
+        }
+        match this.guard.write(buf) {
+            Ok(checked) => {
+                this.out.extend_from_slice(&checked);
+                // Errors surface at the next write or flush.
+                let _ = this.poll_drain(cx);
+                Poll::Ready(Ok(buf.len()))
+            }
+            Err(refusal) => {
+                // What was checked before goes no further either: the
+                // connection is done.
+                this.out.clear();
+                Poll::Ready(Err(io::Error::new(
+                    io::ErrorKind::PermissionDenied,
+                    format!("the wire guard refused {}", refusal.verb),
+                )))
+            }
+        }
+    }
+
+    fn poll_flush(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        let this = self.get_mut();
+        ready!(this.poll_drain(cx))?;
+        match &mut this.inner {
+            Transport::Plain(s) => Pin::new(s).poll_flush(cx),
+            Transport::Tls(s) => Pin::new(s.as_mut()).poll_flush(cx),
+        }
+    }
+
+    fn poll_shutdown(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        let this = self.get_mut();
+        if this.guard.refusal().is_none() {
+            ready!(this.poll_drain(cx))?;
+        }
+        match &mut this.inner {
+            Transport::Plain(s) => Pin::new(s).poll_shutdown(cx),
+            Transport::Tls(s) => Pin::new(s.as_mut()).poll_shutdown(cx),
+        }
+    }
+}

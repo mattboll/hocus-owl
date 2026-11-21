@@ -1,0 +1,27 @@
+[package]
+name = "owl-imap"
+description = "The read-only IMAP client: TLS, the wire guard, sessions, Gmail's items, error classes."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+# One test program, each file of tests/ a module of it.
+autotests = false
+
+[dependencies]
+async-imap.workspace = true
+rustls.workspace = true
+rustls-native-certs.workspace = true
+socket2.workspace = true
+tokio = { workspace = true, features = ["io-util", "macros", "net", "time"] }
+tokio-rustls.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+owl-bench.workspace = true
+tokio = { workspace = true, features = ["io-util", "macros", "net", "rt", "time"] }
+
+[[test]]
+name = "main"
+path = "tests/main.rs"
