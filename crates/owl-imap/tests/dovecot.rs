@@ -176,7 +176,11 @@ async fn idle_hears_new_mail() {
     };
     assert!(notices.exists.unwrap() >= 4, "{notices:?}");
     assert_eq!(wire.counts().sent.get("DONE"), Some(&1));
-    // The session goes on after IDLE.
+    // The session goes on after IDLE. IDLE may end on the first of the
+    // three new messages; a search only sees what the session was told of,
+    // and Dovecot tells of mail that came since at a command's end: a NOOP
+    // first.
+    session.noop().await.unwrap();
     let uids = session.uid_search("ALL").await.unwrap();
     assert_eq!(uids.len(), 6);
     session.logout().await.unwrap();
