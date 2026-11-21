@@ -32,8 +32,8 @@ pub use reader::Reader;
 pub use search::{Found, Hit};
 pub use store::{
     Address, AddressRole, AttachmentId, Checked, Content, DEFAULT_RESERVE, DateSource, Fetch,
-    NewAttachment, NewMessage, Options, Parsed, Pause, Put, Recovered, Store, StoreState,
-    TextStatus,
+    NewAttachment, NewMessage, Options, Parsed, Pause, PendingAttachment, Put, Recovered, Store,
+    StoreState, TextStatus,
 };
 pub use threads::{Decision, Lookup, Member, SameSubject, ThreadId, Unthreaded};
 

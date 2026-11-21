@@ -171,6 +171,19 @@ impl TextStatus {
     }
 }
 
+/// An attachment whose text is still to read, and where it is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PendingAttachment {
+    pub id: AttachmentId,
+    pub message: LocalId,
+    /// The MIME part's number, `2.1`.
+    pub part: String,
+    pub name: Option<String>,
+    pub mime_type: String,
+    /// Decoded bytes.
+    pub size: u64,
+}
+
 /// A fetch-log row, written once the blob is durable and before the
 /// message's rows (spike 8): its blob survives a crash in between.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -674,6 +687,31 @@ impl Store {
         .map_err(StoreError::sqlite("recording a change"))?;
         tx.commit()
             .map_err(StoreError::sqlite("committing an attachment's text"))
+    }
+
+    /// The newest attachment whose text is still to read, of a message
+    /// here whole and not damaged.
+    pub fn next_pending_attachment(&self) -> Result<Option<PendingAttachment>, StoreError> {
+        self.db
+            .query_row(
+                "SELECT a.id, a.message, a.part, a.name, a.type, a.size
+                 FROM attachments a JOIN messages m ON m.id = a.message
+                 WHERE a.text_status = 'pending' AND m.content = 'full' AND m.state != 'damaged'
+                 ORDER BY a.id DESC LIMIT 1",
+                [],
+                |r| {
+                    Ok(PendingAttachment {
+                        id: AttachmentId(r.get(0)?),
+                        message: LocalId(r.get(1)?),
+                        part: r.get(2)?,
+                        name: r.get(3)?,
+                        mime_type: r.get(4)?,
+                        size: r.get::<_, i64>(5)? as u64,
+                    })
+                },
+            )
+            .optional()
+            .map_err(StoreError::sqlite("finding an attachment to read"))
     }
 
     /// A message's attachments, with their parts.
