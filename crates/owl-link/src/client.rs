@@ -20,9 +20,9 @@ use tokio::task::JoinHandle;
 
 use crate::frame::{self, Read};
 use crate::message::{
-    AddAccountAnswer, AppPassword, CheckAnswer, ClientLine, Event, GestureAnswer, Hello, PROTOCOL,
-    Problem, Request, ServerLine, StartCopyAnswer, StatusAnswer, SubscribeAnswer, UndoAnswer,
-    Welcome, answer_as,
+    AddAccountAnswer, AppPassword, CheckAnswer, ClientLine, CopyAction, CopyAnswer, Event,
+    GestureAnswer, Hello, PROTOCOL, Problem, Request, ServerLine, StartCopyAnswer, StatusAnswer,
+    SubscribeAnswer, UndoAnswer, Welcome, answer_as,
 };
 
 /// Events waiting to be read; past this, new ones are dropped (the change
@@ -204,6 +204,14 @@ impl Client {
 
     pub async fn start_copy(&self, account: AccountId) -> Result<StartCopyAnswer, CallError> {
         self.typed(Request::StartCopy { account }).await
+    }
+
+    pub async fn copy(
+        &self,
+        account: AccountId,
+        action: CopyAction,
+    ) -> Result<CopyAnswer, CallError> {
+        self.typed(Request::Copy { account, action }).await
     }
 
     /// The next event; `None` once the connection has ended.

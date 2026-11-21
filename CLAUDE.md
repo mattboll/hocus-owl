@@ -219,13 +219,25 @@ the window's "Ajouter un compte" replaces it. It asks the background process
 (`add_account`: signed in, surveyed, then the configuration and the keyring
 written by it alone, the survey kept in the store's `sync_state`;
 `start_copy` on "y", which moves its phase from `not_started` to
-`headers`, where the copy starts once it lands); an app password is read from
+`headers` and starts the copy); an app password is read from
 standard input, without echo at a terminal, never an argument. The daemon
 reaches GNOME's accounts and the keyring on `DBUS_SESSION_BUS_ADDRESS`, so
 by hand it runs on a sandbox and a bus of its own, never the session's.
 `OWL_TEST_IMAP=127.0.0.1:PORT` sends every account to that server in
 plaintext (loopback only: the tests' proxy); its tests are the daemon's
 `add_account::`.
+
+Each open account has a sync in the background process (`src/syncing.rs`,
+copy.md section 10): a runner signs in and runs owl-sync's copy over the
+account's writer thread (the writer is owl-sync's `Storage`), on the
+event loop's own thread (`LocalSet`: the copy's future is not `Send`);
+keeping up plugs in at `Runner::keep_up`. `status` carries each
+account's `sync` object, and subscribers get a `sync` event at most once
+a second. `hocus-owl status` says it in words (`--json` as objects,
+`--wire` with the IMAP verbs sent and refused); `hocus-owl copy
+pause|resume [ACCOUNT]` is the copy panel's button until Sprint 5. Each
+account's `daily-budget-mb` (2000) sets its budget; its tests are the
+daemon's `sync::`.
 
 Paths: configuration `$XDG_CONFIG_HOME/hocus-owl/config.toml`; an
 account's store `$XDG_DATA_HOME/hocus-owl/<account id>/`; the socket

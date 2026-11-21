@@ -8,6 +8,7 @@ mod adding;
 mod daemon;
 mod extract;
 mod lock;
+mod syncing;
 mod writer;
 
 use std::process::ExitCode;
@@ -19,6 +20,7 @@ use tokio::signal::unix::{SignalKind, signal};
 use crate::adding::Network;
 use crate::daemon::{Daemon, Link};
 use crate::lock::Lock;
+use crate::syncing::Spawner;
 
 fn main() -> ExitCode {
     tracing_subscriber::fmt()
@@ -76,7 +78,13 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    runtime.block_on(run(paths, file, network))
+    // The accounts' syncs run on the loop's own thread (`syncing::Spawner`).
+    let local = tokio::task::LocalSet::new();
+    runtime.block_on(local.run_until(async move {
+        let (spawner, spawning) = Spawner::new();
+        tokio::task::spawn_local(spawning);
+        run(paths, file, network, spawner).await
+    }))
 }
 
 /// The session's bus, and the tests' IMAP server.
@@ -94,7 +102,7 @@ fn network() -> Result<Network, String> {
     })
 }
 
-async fn run(paths: Paths, file: ConfigFile, network: Network) -> ExitCode {
+async fn run(paths: Paths, file: ConfigFile, network: Network, spawner: Spawner) -> ExitCode {
     // Taken first: a signal during the stores' opening waits for the loop.
     let signals = (
         signal(SignalKind::terminate()),
@@ -105,7 +113,7 @@ async fn run(paths: Paths, file: ConfigFile, network: Network) -> ExitCode {
         tracing::error!("cannot listen for signals");
         return ExitCode::FAILURE;
     };
-    let daemon = Daemon::start(paths.clone(), file, network).await;
+    let daemon = Daemon::start(paths.clone(), file, network, spawner).await;
     let socket = paths.socket();
     let server = match Server::bind(&socket, Link(daemon.clone())) {
         Ok(server) => server,

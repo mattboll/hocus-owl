@@ -5,9 +5,10 @@ use std::path::PathBuf;
 
 use owl_config::{Presence, SignInMethod};
 use owl_link::{
-    AccountStatus, Answer, AppPassword, ClientLine, Event, GestureAnswer, Hello, PROTOCOL, Problem,
-    Request, ServerLine, StatusAnswer, StoreAt, SubscribeAnswer, UndoAnswer, Unread, VERSION,
-    Welcome, answer_as,
+    AccountStatus, Answer, AppPassword, BudgetStatus, ClientLine, CopyAction, CopyStatus, Event,
+    GestureAnswer, Hello, PROTOCOL, Phase, Problem, Request, ServerLine, StatusAnswer, StoreAt,
+    SubscribeAnswer, SyncState, SyncStatus, UndoAnswer, Unread, VERSION, Welcome, WireStatus,
+    answer_as,
 };
 use owl_types::{AccountId, AgentName, Gesture, GestureKind, LocalId, Origin};
 use serde_json::{Value, json};
@@ -55,7 +56,34 @@ fn requests() -> Vec<Request> {
         Request::StartCopy {
             account: account("perso"),
         },
+        Request::Copy {
+            account: account("travail"),
+            action: CopyAction::Pause,
+        },
     ]
+}
+
+/// copy.md section 10's example.
+fn copying() -> SyncStatus {
+    SyncStatus {
+        state: SyncState::Copying,
+        words: "Copying the last 30 days: 812 of 1,904.".to_owned(),
+        copy: CopyStatus {
+            phase: Phase::Recent,
+            headers: [48213, 48213],
+            recent: [812, 1904],
+            rest: [0, 46309],
+            bytes: [1240000000, 21000000000],
+            days_left: Some(9),
+            seconds_left: None,
+        },
+        budget: BudgetStatus {
+            used: 1210000000,
+            of: 2000000000,
+            resumes_at: None,
+        },
+        warnings: Vec::new(),
+    }
 }
 
 fn answers() -> Vec<Value> {
@@ -67,6 +95,12 @@ fn answers() -> Vec<Value> {
             words: Some("paused: disk full".to_owned()),
             messages: 3,
             size: 12_000,
+            address: Some("ada@example.com".to_owned()),
+            sync: Some(copying()),
+            wire: Some(WireStatus {
+                sent: [("UID FETCH".to_owned(), 12)].into(),
+                ..WireStatus::default()
+            }),
         }],
     };
     vec![
@@ -142,6 +176,10 @@ fn every_server_line_reads_back() {
         ServerLine::Event(Event::Changed {
             account: account("travail"),
             seq: 1204,
+        }),
+        ServerLine::Event(Event::Sync {
+            account: account("travail"),
+            sync: copying(),
         }),
     ];
     lines.extend(answers().into_iter().enumerate().map(|(i, value)| {
@@ -220,6 +258,21 @@ fn the_spec_s_example_lines_read() {
         Ok(Some(ServerLine::Event(Event::Changed {
             account: account("travail"),
             seq: 1204,
+        })))
+    );
+    let sync = r#"{"state": "copying", "words": "Copying the last 30 days: 812 of 1,904.",
+ "copy": {"phase": "recent", "headers": [48213, 48213], "recent": [812, 1904],
+          "rest": [0, 46309], "bytes": [1240000000, 21000000000], "days_left": 9},
+ "budget": {"used": 1210000000, "of": 2000000000, "resumes_at": null}, "warnings": []}"#;
+    assert_eq!(serde_json::from_str::<SyncStatus>(sync).unwrap(), copying());
+    assert_eq!(
+        ServerLine::parse(&format!(
+            r#"{{"event": "sync", "account": "travail", "sync": {}}}"#,
+            sync.replace('\n', "")
+        )),
+        Ok(Some(ServerLine::Event(Event::Sync {
+            account: account("travail"),
+            sync: copying(),
         })))
     );
 }

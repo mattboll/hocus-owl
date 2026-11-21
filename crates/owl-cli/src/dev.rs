@@ -13,7 +13,7 @@ use owl_config::{Presence, SignInMethod};
 use owl_link::{AppPassword, CallError, Client, CopyFacts};
 use zeroize::Zeroizing;
 
-use crate::size;
+use crate::{duration, grouped, size};
 
 pub const TEMPORARY: &str = "This developer command is temporary: it is removed in Sprint 5, \
 replaced by the window's \"Ajouter un compte\".";
@@ -242,40 +242,6 @@ pub fn facts(name: &str, address: &str, store: &Path, facts: &CopyFacts) -> Stri
             _ => continue,
         };
         out.push_str(&format!("  Warning:   {words}\n"));
-    }
-    out
-}
-
-/// A duration as people read an estimate.
-fn duration(seconds: u64) -> String {
-    const HOUR: u64 = 60 * 60;
-    const DAY: u64 = 24 * HOUR;
-    match seconds {
-        0..HOUR => "under an hour".to_owned(),
-        HOUR..DAY => {
-            let hours = seconds.div_ceil(HOUR);
-            format!("about {hours} hours")
-        }
-        _ => {
-            let days = (seconds + DAY / 2) / DAY;
-            if days == 1 {
-                "about a day".to_owned()
-            } else {
-                format!("about {days} days")
-            }
-        }
-    }
-}
-
-/// 48213 as "48,213".
-fn grouped(n: u64) -> String {
-    let digits = n.to_string();
-    let mut out = String::new();
-    for (i, c) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i).is_multiple_of(3) {
-            out.push(',');
-        }
-        out.push(c);
     }
     out
 }

@@ -57,7 +57,7 @@ impl Handler for Toy {
                 "nothing_to_undo",
                 "Nothing to undo in Travail.",
             )),
-            Request::AddAccount { .. } | Request::StartCopy { .. } => {
+            Request::AddAccount { .. } | Request::StartCopy { .. } | Request::Copy { .. } => {
                 Err(Problem::new("not_here", "Not in this test."))
             }
         }
