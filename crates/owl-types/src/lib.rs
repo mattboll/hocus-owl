@@ -4,9 +4,11 @@
 mod account;
 mod acting;
 mod message;
+mod words;
 
 pub use account::{AccountId, InvalidAccountId, same_identity, slug};
 pub use acting::{
     Actor, AgentName, AgentsDo, AgentsRead, Gesture, GestureKind, InvalidAgentName, Origin,
 };
 pub use message::{BlobHash, GmMsgId, LocalId, MessageIdentity, Uid, UidValidity};
+pub use words::Words;
