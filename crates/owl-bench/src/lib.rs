@@ -1,0 +1,16 @@
+//! hocus-owl's test bench (foundations.md, section 8), for every crate's
+//! tests: a sandbox per test, helper programs stopped by their PID, a
+//! private D-Bus and keyring. Tests only: it panics, with words that say
+//! what is wrong, where a program would handle the error.
+//!
+//! Start helpers from the test's own thread: their parent-death signal
+//! follows the thread that started them, so one started from a thread that
+//! ends early would die with it.
+
+mod dbus;
+mod process;
+mod sandbox;
+
+pub use dbus::{ForeignBus, PrivateBus, PrivateKeyring, connect};
+pub use process::{Helper, MissingProgram, find_program, program};
+pub use sandbox::Sandbox;
