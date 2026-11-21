@@ -320,6 +320,29 @@ impl ReadSession {
         Ok(out)
     }
 
+    /// What changed since `modseq` (CONDSTORE's `CHANGEDSINCE`), and, where
+    /// QRESYNC is enabled, the UIDs expunged since then (`VANISHED`,
+    /// RFC 7162 section 3.2.6): the messages, and the UIDs gone.
+    pub async fn uid_fetch_changes(
+        &mut self,
+        uids: &str,
+        items: &[Item],
+        modseq: u64,
+    ) -> Result<(Vec<Fetched>, Vec<u32>)> {
+        let vanished = self.enabled("QRESYNC");
+        let mut fetching = self
+            .fetch_start(uids, items, Some(modseq), vanished)
+            .await?;
+        let mut out = Vec::new();
+        while let Some(fetched) = fetching.next().await? {
+            out.push(fetched);
+        }
+        let mut gone = std::mem::take(&mut fetching.vanished);
+        gone.sort_unstable();
+        gone.dedup();
+        Ok((out, gone))
+    }
+
     /// `UID FETCH`, its answers read one message at a time
     /// ([`Fetching::next`]): a caller that stores each before reading the
     /// next has little in flight, and the socket holds the rest back.
@@ -328,6 +351,16 @@ impl ReadSession {
         uids: &str,
         items: &[Item],
         changed_since: Option<u64>,
+    ) -> Result<Fetching<'_>> {
+        self.fetch_start(uids, items, changed_since, false).await
+    }
+
+    async fn fetch_start(
+        &mut self,
+        uids: &str,
+        items: &[Item],
+        changed_since: Option<u64>,
+        vanished: bool,
     ) -> Result<Fetching<'_>> {
         const DURING: &str = "UID FETCH";
         self.need_selected(DURING)?;
@@ -350,8 +383,12 @@ impl ReadSession {
             wire.push(item);
         }
         let mut text = format!("UID FETCH {uids} ({})", wire.join(" "));
-        if let Some(modseq) = changed_since {
-            text.push_str(&format!(" (CHANGEDSINCE {modseq})"));
+        match changed_since {
+            Some(modseq) if vanished => {
+                text.push_str(&format!(" (CHANGEDSINCE {modseq} VANISHED)"));
+            }
+            Some(modseq) => text.push_str(&format!(" (CHANGEDSINCE {modseq})")),
+            None => {}
         }
         let labels = items.contains(&Item::GmLabels);
         let utf8 = self.utf8();
@@ -363,6 +400,7 @@ impl ReadSession {
             utf8,
             failed: None,
             done: false,
+            vanished: Vec::new(),
         })
     }
 
@@ -650,6 +688,8 @@ pub struct Fetching<'s> {
     /// connection stays in step.
     failed: Option<Error>,
     done: bool,
+    /// UIDs a `VANISHED (EARLIER)` named.
+    vanished: Vec<u32>,
 }
 
 impl Fetching<'_> {
@@ -667,9 +707,20 @@ impl Fetching<'_> {
                 .next(DURING, within, |r| {
                     step(r, tag, DURING, |r| match r {
                         Response::Fetch(_, attributes) => {
-                            Some(fetch::fetched(attributes, labels, utf8))
+                            Answer::Fetched(fetch::fetched(attributes, labels, utf8))
                         }
-                        _ => None,
+                        // Only `(EARLIER)`: one without it tells of an
+                        // expunge now, which the next catch-up reads.
+                        Response::Vanished {
+                            earlier: true,
+                            uids,
+                        } => Answer::Vanished(
+                            uids.iter()
+                                .flat_map(|r| r.clone())
+                                .take(MAX_VANISHED)
+                                .collect(),
+                        ),
+                        _ => Answer::Other,
                     })
                 })
                 .await;
@@ -681,11 +732,12 @@ impl Fetching<'_> {
                 }
             };
             match step {
-                Step::Untagged(Some(Ok(Some(fetched)))) => return Ok(Some(fetched)),
-                Step::Untagged(Some(Err(()))) => {
+                Step::Untagged(Answer::Fetched(Ok(Some(fetched)))) => return Ok(Some(fetched)),
+                Step::Untagged(Answer::Fetched(Err(()))) => {
                     self.failed
                         .get_or_insert(Error::new(Kind::Unreadable, DURING));
                 }
+                Step::Untagged(Answer::Vanished(uids)) => self.vanished.extend(uids),
                 Step::Untagged(_) => {}
                 Step::Bye(kind) => self.session.bye = Some(kind),
                 Step::Done(result) => {
@@ -699,6 +751,17 @@ impl Fetching<'_> {
         }
     }
 }
+
+/// What one untagged answer to a `UID FETCH` held.
+enum Answer {
+    Fetched(std::result::Result<Option<Fetched>, ()>),
+    Vanished(Vec<u32>),
+    Other,
+}
+
+/// A `VANISHED` range is not taken whole past this: a server naming more
+/// is not one to trust with what left.
+const MAX_VANISHED: usize = 10_000_000;
 
 impl Drop for Fetching<'_> {
     fn drop(&mut self) {
