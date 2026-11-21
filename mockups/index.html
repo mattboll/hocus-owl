@@ -1182,7 +1182,7 @@ const REPORT = 'Bonjour à tous,\n\nLe point de la semaine 48.\n\nFait\n– Port
 const VERSIONS = [
   { at: D(-3, 9, 12), dev: 'cet ordinateur', words: 38, cut: 170 },
   { at: D(-2, 18, 40), dev: 'cet ordinateur', words: 61, cut: 250 },
-  { at: D(-1, 12, 5), dev: 'le téléphone', words: 72, cut: 330, phone: true },
+  { at: D(-1, 12, 5), dev: 'ailleurs', words: 72, cut: 330, phone: true },
   { at: D(-1, 17, 30), dev: 'cet ordinateur', words: 88, cut: 420 },
   { at: D(0, 8, 47), dev: 'cet ordinateur', words: 96, cut: 9999 },
 ];
@@ -1284,7 +1284,7 @@ function stateInfo(id) {
     case 'copying': return Object.assign(I, { pill: `Copie ${copyPct(y)} %`, short: `copie ${copyPct(y)} %`, go: true });
     case 'paused': return Object.assign(I, { pill: 'Copie en pause', short: 'copie en pause' });
     case 'limited': return y.lim === 'gmail'
-      ? Object.assign(I, { kind: 'warn', pill: `Gmail limite jusqu'à ${at}`, short: `Gmail limite jusqu'à ${at}`, title: `Gmail a suspendu les téléchargements de ${ad} jusque vers ${at}`, text: `Le téléphone est peut-être suspendu aussi. hocus-owl ne réessaie pas avant, pour ne pas prolonger la suspension. ${safe}` })
+      ? Object.assign(I, { kind: 'warn', pill: `Gmail limite jusqu'à ${at}`, short: `Gmail limite jusqu'à ${at}`, title: `Gmail a suspendu les téléchargements de ${ad} jusque vers ${at}`, text: `hocus-owl ne réessaie pas avant, pour ne pas prolonger la suspension. ${safe}` })
       : Object.assign(I, { pill: `Reprend vers ${at}`, short: `reprend vers ${at}` });
     case 'offline': return Object.assign(I, { pill: 'Hors ligne', short: 'hors ligne' });
     case 'signin': {
@@ -1301,7 +1301,7 @@ function stateInfo(id) {
     case 'action': return Object.assign(I, { kind: 'warn', pill: 'IMAP coupé dans Gmail', short: 'IMAP coupé dans Gmail', title: `IMAP est désactivé pour ${ad} dans les réglages de Gmail`, text: `Dans Gmail : Paramètres, « Transfert et POP/IMAP », « Activer IMAP ». hocus-owl reprend dès que c'est fait. ${safe}`, acts: [['gmailset', 'Ouvrir les réglages de Gmail', 1]] });
     case 'retry': return y.why === 'cert'
       ? Object.assign(I, { pill: 'Nouvel essai à 9:22', short: 'nouvel essai à 9:22', title: 'La connexion à imap.gmail.com n\'a pas pu être vérifiée, alors rien n\'a été envoyé', text: `Nouvel essai dans 30 minutes, tout seul. ${safe}` })
-      : Object.assign(I, { pill: 'Une seule connexion', short: 'une seule connexion', title: `Gmail a trop de connexions ouvertes pour ${ad}, celles du téléphone comprises`, text: 'hocus-owl continue avec une seule connexion pendant une heure. Rien à faire de ton côté.' });
+      : Object.assign(I, { pill: 'Une seule connexion', short: 'une seule connexion', title: `Gmail a trop de connexions ouvertes pour ${ad}`, text: 'hocus-owl continue avec une seule connexion pendant une heure. Rien à faire de ton côté.' });
     case 'diskfull': return Object.assign(I, { kind: 'warn', pill: 'Disque plein', short: 'disque plein', title: `Le disque est plein : plus aucun mail n'est copié dans ${n} tant que la place ne revient pas`, text: `Il reste 120 Mo. Libère de la place : la copie reprend d'elle-même, sans rien perdre ni rien télécharger deux fois. ${safe}`, acts: [['diskshow', 'Voir où est la copie']] });
     case 'error': return Object.assign(I, { kind: 'warn', pill: 'Arrêté', short: 'arrêté : un bug', title: `${n} s'est arrêté sur un bug de hocus-owl`, text: `Il allait envoyer une commande qui aurait changé quelque chose sur Gmail ; le garde-fou l'a bloquée et a fermé la connexion. Rien n'a changé là-bas. ${safe}`, acts: [['bugcopy', 'Copier le rapport', 1]] });
     default: { // up to date
@@ -1411,7 +1411,7 @@ function copyHTML(id) {
   };
   const at = y.resumes ? hm(y.resumes) : '14:20';
   const note = k === 'paused' ? `<div class="note">En pause : plus rien n'est copié tant que tu ne reprends pas, même après un redémarrage. Les nouveaux mails arrivent quand même.</div>`
-    : k === 'limited' && y.lim !== 'gmail' ? `<div class="note warn"><b>2 Go téléchargés en 24 heures</b> : la copie reprend vers ${at}. C'est la limite de hocus-owl, sous celle de Gmail, pour que ton téléphone ne soit jamais bloqué. Les nouveaux mails arrivent quand même.</div>`
+    : k === 'limited' && y.lim !== 'gmail' ? `<div class="note warn"><b>2 Go téléchargés en 24 heures</b> : la copie reprend vers ${at}. Les nouveaux mails arrivent quand même.</div>`
     : k === 'limited' ? `<div class="note warn">Arrêtée : Gmail a suspendu les téléchargements jusque vers ${at}.</div>`
     : ['signin', 'unavailable', 'action', 'diskfull', 'error', 'offline', 'retry'].includes(k) ? `<div class="note warn">Arrêtée : ${esc(stateInfo(id).pill.toLowerCase())}. Elle reprendra où elle en est.</div>` : '';
   return `<div class="copy"><div class="ch"><b>Copie de ${esc(a.name)}</b><span>${copyPct(y)} %</span></div>
@@ -1720,10 +1720,10 @@ function folderHTML(f) {
   const head = (t, s, x = '') => `<div class="lhead"><h2>${t}<small>${esc(a.name)}</small></h2>${x}</div><div class="lsub">${s}</div>`;
   if (f === 'later') {
     const mine = inAcct().filter(c => c.later).sort((x, y) => x.later.at - y.later.at);
-    return head('Plus tard', 'Hors de la boîte, sur l\'ordinateur et sur le téléphone. Chaque mail revient seul, à son heure, en haut et non lu.') + `<div class="scrollable lscroll" data-scroll="later">
+    return head('Plus tard', 'Hors de la boîte. Chaque mail revient seul, à son heure, en haut et non lu.') + `<div class="scrollable lscroll" data-scroll="later">
       ${mine.length ? `<div class="dayh">Mis à plus tard ici<span>libellé Plus tard/…</span></div>${mine.map(c => rowHTML(c)).join('')}` : ''}
       ${!mine.length ? `<div class="empty"><div><b>Rien à plus tard</b><kbd>b</kbd> sur un mail le met à plus tard.</div></div>` : ''}
-      <div class="mem"><b>S'il revient pendant que l'ordinateur est éteint ?</b><span>hocus-owl le ramène à son prochain démarrage et dit qu'il est en retard. Sur le téléphone, le mail reste visible sous son libellé.</span></div></div>`;
+      <div class="mem"><b>S'il revient pendant que l'ordinateur est éteint ?</b><span>hocus-owl le ramène à son prochain démarrage et dit qu'il est en retard.</span></div></div>`;
   }
   if (f === 'drafts') {
     const ds = inAcct().filter(c => c.draft);
@@ -1902,7 +1902,7 @@ function readerHTML() {
       <h1 class="rsubj">${esc(c.subj)}</h1>
       <div class="rwhy">${rwhy}</div>
       ${why.length ? `<div class="forge">${ic.shield(15)}<span><b>Pas pour les agents</b> : ${esc(why.join(' ; '))}. Les agents (MCP) n'en voient que l'expéditeur et la date. <button type="button" class="lk" data-act="acctset" data-id="${c.acct}">Régler</button></span></div>` : ''}
-      ${c.gone ? `<div class="forge">${ic.info(15)}<span><b>Plus sur Gmail</b> : supprimé ailleurs (le téléphone, ou Gmail dans un navigateur). hocus-owl n'efface rien : sa copie reste ici, et se cherche.</span></div>` : ''}
+      ${c.gone ? `<div class="forge">${ic.info(15)}<span><b>Plus sur Gmail</b> : supprimé ailleurs. hocus-owl n'efface rien : sa copie reste ici, et se cherche.</span></div>` : ''}
       ${fa ? `<div class="found">${ic.clip(13)} Trouvé dans le texte de <b>${esc(fa.name)}</b>, lu sur cet ordinateur : « ${fa.html} »</div>` : ''}
       ${hdr ? headersOnlyHTML(c) : c.html ? htmlMailHTML(c) : thread.map((m, i) => msgHTML(m, i, i === thread.length - 1, c)).join('')}
       ${hdr || (c.attach && (c.thread || c.html)) ? '' : attHTML(c.attach)}
@@ -2060,7 +2060,7 @@ function renderPop() {
     put(el, `<div class="pop" style="${pos}" role="dialog" aria-label="Plus tard">
       <div class="pt">Plus tard${n > 1 ? ` · ${n} conversations` : ''}<button type="button" class="ib" style="width:24px;height:24px" data-act="popclose" aria-label="Fermer">${ic.x(13)}</button></div>
       ${P.cal ? pick : opts.map(([k, t, v, d, em], i) => `<button type="button" class="opt${k === 'evt' ? ' evt' : ''}" data-act="snz" data-k="${k}"><kbd>${i + 1}</kbd><b>${t}</b><span class="ov">${v}</span>${em ? `<em>${em}</em>` : ''}</button>`).join('') + `<button type="button" class="opt" data-act="cal"><kbd>${opts.length + 1}</kbd><b>Choisir une date…</b><span class="ov">même dans un an</span></button>`}
-      <div class="pf"><b>Sur Gmail</b> : sorti de la boîte, avec un libellé <b>Plus tard/date</b> que ton téléphone voit. Il revient quand hocus-owl tourne ; si l'ordinateur est éteint à l'heure dite, il revient au démarrage suivant, marqué en retard.</div></div>`);
+      <div class="pf"><b>Sur Gmail</b> : sorti de la boîte, avec un libellé <b>Plus tard/date</b>. Il revient quand hocus-owl tourne ; si l'ordinateur est éteint à l'heure dite, il revient au démarrage suivant, marqué en retard.</div></div>`);
   }
 }
 function calHTML(P, c) {
@@ -2089,9 +2089,9 @@ function renderModal() {
   else if (M.type === 'keys') put(el, keysHTML());
   else if (M.type === 'link') put(el, linkSheetHTML(M));
   else if (M.type === 'reauth') put(el, reauthHTML(M));
-  else if (M.type === 'conflict') put(el, `<div class="sheet" style="width:min(760px,100%)"><h2>Ce brouillon a aussi changé ailleurs</h2><p>Pendant que tu l'écrivais ici, il a été modifié ailleurs (ton téléphone, ou Gmail dans un navigateur : Gmail ne dit pas où). Rien n'est envoyé ni écrasé tant que tu n'as pas choisi.</p>
+  else if (M.type === 'conflict') put(el, `<div class="sheet" style="width:min(760px,100%)"><h2>Ce brouillon a aussi changé ailleurs</h2><p>Pendant que tu l'écrivais ici, il a été modifié ailleurs. Rien n'est envoyé ni écrasé tant que tu n'as pas choisi.</p>
       <div class="tri" style="grid-template-columns:1fr 1fr"><section class="col"><header><b>Sur cet ordinateur</b><span>8:47 · 96 mots</span></header><div class="ti" style="cursor:default"><span class="r" style="white-space:pre-wrap">… À surveiller\n– La CI de main est rouge depuis ce matin.\n\nBonne fin de semaine,\nAlex</span></div></section>
-      <section class="col"><header><b>Sur le téléphone</b><span>8:49 · 91 mots</span></header><div class="ti" style="cursor:default"><span class="r" style="white-space:pre-wrap">… À surveiller\n– <mark style="background:var(--youBg);color:inherit">Le devis Lenoir : réponse lundi.</mark>\n\nBonne fin de semaine,\nAlex</span></div></section></div>
+      <section class="col"><header><b>Ailleurs</b><span>8:49 · 91 mots</span></header><div class="ti" style="cursor:default"><span class="r" style="white-space:pre-wrap">… À surveiller\n– <mark style="background:var(--youBg);color:inherit">Le devis Lenoir : réponse lundi.</mark>\n\nBonne fin de semaine,\nAlex</span></div></section></div>
       <div class="sb"><button type="button" class="btn" data-act="conflict" data-k="both">Garder les deux</button><button type="button" class="btn" data-act="conflict" data-k="phone">Garder l'autre version</button><button type="button" class="btn pri" data-act="conflict" data-k="mine">Garder celle-ci</button></div></div>`);
   else if (M.type === 'attach') put(el, `<div class="sheet"><h2>${esc(M.n)}</h2><div style="background:#fff;border-radius:6px;height:260px;border:1px solid var(--rim);padding:22px;display:flex;flex-direction:column;gap:8px">${'<i style="display:block;height:8px;border-radius:4px;background:#e4e6ea"></i>'.repeat(9)}</div><p>Ouvert depuis la copie, sur cet ordinateur : aucun réseau.</p><div class="sb"><button type="button" class="btn" data-act="modalclose">Enregistrer dans Téléchargements</button><button type="button" class="btn pri" data-act="modalclose">Fermer</button></div></div>`);
 }
@@ -2125,7 +2125,7 @@ function acctSetHTML(M) {
   if (M.step === 'remove') return `<div class="sheet acs" role="dialog" aria-label="Retirer un compte" ${st}>
     <h2>Retirer ${esc(a.name)} de hocus-owl ?</h2>
     <div class="facts">
-      <div class="k safe">Sur Gmail</div><div class="safe"><strong>Rien ne change.</strong> Aucun mail n'est supprimé, ni sur le serveur, ni sur ton téléphone.</div>
+      <div class="k safe">Sur Gmail</div><div class="safe"><strong>Rien ne change.</strong> Aucun mail n'est supprimé sur le serveur.</div>
       <div class="k">Cet ordinateur</div><div>hocus-owl ne se connecte plus à ${esc(a.addr)}, ne le relève plus et ne prévient plus.${S.method[M.id] === 'goa' ? ' Le compte reste dans les comptes en ligne de GNOME.' : ' Son mot de passe d\'application quitte le trousseau.'}</div>
     </div>
     <div class="choice"><span>La copie de ${esc(a.name)} (${a.size})</span>${cho('akeep', 'keep', M.keep ? 'keep' : 'erase', 'La garder, en lecture seule', 'elle reste une archive : tu peux encore y chercher et lire, et l\'effacer plus tard')}${cho('akeep', 'erase', M.keep ? 'keep' : 'erase', 'L\'effacer de cet ordinateur', `${a.size} libérés ; les mails restent sur Gmail`)}</div>
@@ -2443,7 +2443,7 @@ function archive(ids, o = {}) {
   settle(j, n > 1 ? `Gmail a confirmé ${n} sur ${n}` : 'Gmail a confirmé');
   phoneSync(1300);
   if (o.quiet) return j;
-  toast(o.by ? `${o.by} a rangé ${n > 1 ? n + ' conversations' : title(c0)}` : n > 1 ? `${n} conversations lues et rangées` : `${title(c0)} lue et rangée`, o.by ? 'Par MCP, comme si tu l\'avais fait : sur Gmail aussi. Ça s\'annule pareil.' : blocked() ? 'Ici seulement pour l\'instant : partira sur Gmail au retour du réseau.' : 'Sur Gmail aussi : ton téléphone voit la même chose.', () => {
+  toast(o.by ? `${o.by} a rangé ${n > 1 ? n + ' conversations' : title(c0)}` : n > 1 ? `${n} conversations lues et rangées` : `${title(c0)} lue et rangée`, o.by ? 'Par MCP, comme si tu l\'avais fait : sur Gmail aussi. Ça s\'annule pareil.' : blocked() ? 'Ici seulement pour l\'instant : partira sur Gmail au retour du réseau.' : '', () => {
     restore(sn); slideBack(ids); j.st = 'undone'; j.ans = 'Défait : remises comme avant';
     jadd('Défaire', n > 1 ? `${n} conversations remises dans la boîte` : title(c0), blocked() ? 'pend' : 'done', blocked() ? 'En file' : 'Gmail a confirmé : remises, non lues comme avant');
     phoneSync(1300); renderAll();
@@ -2587,7 +2587,7 @@ function netBack() {
   p.forEach(j => { j.st = 'done'; j.ans = j.what === 'Envoyer' ? 'Parti au retour du réseau, une seule fois' : 'Fait au retour du réseau'; });
   if (S.out && S.out.state === 'queued') { S.out.state = 'submitting'; renderAll(); later(1100, () => done(S.out)); }
   renderAll();
-  if (p.length) toast(`Réseau revenu : ${p.length} geste${p.length > 1 ? 's' : ''} fait${p.length > 1 ? 's' : ''} sur Gmail`, 'Dans l\'ordre où tu les avais faits. Ton téléphone voit la même chose.');
+  if (p.length) toast(`Réseau revenu : ${p.length} geste${p.length > 1 ? 's' : ''} fait${p.length > 1 ? 's' : ''} sur Gmail`, 'Dans l\'ordre où tu les avais faits.');
 }
 
 // ================= scenarios =================
@@ -2764,7 +2764,7 @@ function endMeeting() {
 }
 function sleep13() {
   if (!cv('p2').later) snooze(['p2'], new Date(2027, 4, 21, 9, 0));
-  later(500, () => { S.off = { title: 'L\'ordinateur est éteint', sub: 'Du jeudi 26 novembre 2026 au vendredi 21 mai 2027, 14:12. Personne ne ramène le mail pendant ce temps ; sur le téléphone, il reste visible sous son libellé Plus tard/2027-05-21.', btn: ['wake', 'Rallumer le 21 mai 2027 à 14:12'] }; renderOff(); });
+  later(500, () => { S.off = { title: 'L\'ordinateur est éteint', sub: 'Du jeudi 26 novembre 2026 au vendredi 21 mai 2027, 14:12. Personne ne ramène le mail pendant ce temps .', btn: ['wake', 'Rallumer le 21 mai 2027 à 14:12'] }; renderOff(); });
 }
 function wake13() {
   S.off = null; S.now = new Date(2027, 4, 21, 14, 12); S.toast = null; renderToast();
