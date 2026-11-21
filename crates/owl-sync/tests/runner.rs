@@ -234,26 +234,6 @@ fn full_rereads(commands: &[Command], mailbox: &str) -> usize {
         .count()
 }
 
-/// The most connections of ours open at once, by the proxy's record: from
-/// its acceptance to our side's close (or its end).
-fn most_open(record: &[Event]) -> usize {
-    let mut open = BTreeSet::new();
-    let mut most = 0;
-    for e in record {
-        match e {
-            Event::Accepted { conn } => {
-                open.insert(*conn);
-            }
-            Event::ClientClosed { conn } | Event::Closed { conn } | Event::Cut { conn } => {
-                open.remove(conn);
-            }
-            _ => {}
-        }
-        most = most.max(open.len());
-    }
-    most
-}
-
 fn accepted(proxy: &Proxy) -> usize {
     proxy
         .record()
@@ -596,9 +576,10 @@ async fn an_account_on_demand_opens_no_idle_and_ends_complete() {
     bench.seed("INBOX", &mails(1, 30));
     bench.seed("Archive", &mails(2, 10));
     bench.start();
+    let wire = Wire::default();
     let mut running = run(
         &bench,
-        password(bench.proxy.addr(), Presence::OnDemand, &Wire::default()),
+        password(bench.proxy.addr(), Presence::OnDemand, &wire),
         fast(),
     );
     running.up_to_date().await;
@@ -619,7 +600,7 @@ async fn an_account_on_demand_opens_no_idle_and_ends_complete() {
     running.stop().await;
     let commands = bench.proxy.commands();
     assert!(!commands.iter().any(|c| c.verb == "IDLE"), "IDLE sent");
-    assert_eq!(most_open(&bench.proxy.record()), 1);
+    assert_eq!(wire.counts().most_open, 1, "one connection at most");
     assert_eq!(bench.snapshot(), snapshot);
 }
 
@@ -633,9 +614,10 @@ async fn three_suspends_never_hold_more_than_two_connections() {
     bench.seed("INBOX", &mails(1, 10));
     bench.start();
     bench.proxy.limit(Some(3));
+    let wire = Wire::default();
     let mut running = run(
         &bench,
-        password(bench.proxy.addr(), Presence::Notify, &Wire::default()),
+        password(bench.proxy.addr(), Presence::Notify, &wire),
         fast(),
     );
     running.up_to_date().await;
@@ -651,23 +633,36 @@ async fn three_suspends_never_hold_more_than_two_connections() {
     };
     eventually(Duration::from_secs(10), "IDLE", || idles() >= 1).await;
     for n in 1..=3 {
+        // The proxy hears a close on its own threads: a moment later.
+        eventually(Duration::from_secs(5), "two connections open", || {
+            open_conns(&bench.proxy.record()).len() == 2
+        })
+        .await;
         let before = accepted(&bench.proxy);
         let open: Vec<u64> = open_conns(&bench.proxy.record());
-        assert_eq!(open.len(), 2, "before suspend {n}: {open:?}");
         bench.clock().suspend(3_600);
         eventually(Duration::from_secs(15), "both connections again", || {
             accepted(&bench.proxy) >= before + 2 && idles() > n
         })
         .await;
-        // The old ones were closed by us, never logged out.
-        let record = bench.proxy.record();
-        for conn in &open {
-            assert!(
+        // The old ones were closed, never logged out. (Whether the proxy
+        // hears our side's close first or its own write fail first is
+        // the threads' race; our side's count is below.)
+        let closed = |record: &[Event]| {
+            open.iter().all(|conn| {
                 record
                     .iter()
-                    .any(|e| matches!(e, Event::ClientClosed { conn: c } if c == conn)),
-                "connection {conn} left open"
+                    .any(|e| matches!(e, Event::ClientClosed { conn: c } | Event::Closed { conn: c } if c == conn))
+            })
+        };
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !closed(&bench.proxy.record()) {
+            assert!(
+                Instant::now() < deadline,
+                "suspend {n}: {open:?} not all closed: {:?}",
+                bench.proxy.record()
             );
+            tokio::time::sleep(Duration::from_millis(20)).await;
         }
         let commands = bench.proxy.commands();
         assert!(
@@ -680,8 +675,14 @@ async fn three_suspends_never_hold_more_than_two_connections() {
     running.up_to_date().await;
     let snapshot = bench.snapshot();
     running.stop().await;
-    assert!(most_open(&bench.proxy.record()) <= 2);
-    assert!(open_conns(&bench.proxy.record()).is_empty(), "left open");
+    // Counted on our side: the proxy hears a close a moment after it.
+    let counts = wire.counts();
+    assert_eq!(counts.most_open, 2, "{counts:?}");
+    assert_eq!(counts.open, 0);
+    eventually(Duration::from_secs(5), "every connection closed", || {
+        open_conns(&bench.proxy.record()).is_empty()
+    })
+    .await;
     assert_eq!(bench.snapshot(), snapshot);
 }
 
