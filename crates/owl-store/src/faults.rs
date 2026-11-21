@@ -1,6 +1,7 @@
-//! The steps of a message's write (spike 10), and, with the `faults`
-//! feature only, hooks at each that kill the writer or make the disk
-//! refuse. Without the feature the hooks are gone from the code.
+//! The steps of a message's write (spike 10) and of a gesture's, and,
+//! with the `faults` feature only, hooks at each that kill the writer or
+//! make the disk refuse. Without the feature the hooks are gone from the
+//! code.
 
 #[cfg(not(feature = "faults"))]
 use std::io;
@@ -24,9 +25,14 @@ pub enum Step {
     /// The message's rows and index entry are written, not committed.
     InTransaction,
     Committed,
+    /// A gesture's record is committed, not yet applied to the view
+    /// (foundations.md, section 6). Not a step of a message's write: not
+    /// in [`Step::ALL`], and its `nth` counts gestures.
+    GestureRecorded,
 }
 
 impl Step {
+    /// The steps of a message's write.
     pub const ALL: [Step; 9] = [
         Step::TmpCreated,
         Step::HalfWritten,
@@ -50,6 +56,7 @@ impl Step {
             Step::FetchLogged => "fetch-logged",
             Step::InTransaction => "in-transaction",
             Step::Committed => "committed",
+            Step::GestureRecorded => "gesture-recorded",
         }
     }
 
@@ -81,21 +88,32 @@ mod armed {
     /// The armed fault: at which step of which write.
     static ARMED: Mutex<Option<(Step, Fault, u64)>> = Mutex::new(None);
     static PUTS: AtomicU64 = AtomicU64::new(0);
+    static GESTURES: AtomicU64 = AtomicU64::new(0);
 
-    /// `fault` at `step` of the `nth` write from now (counted from 1).
+    /// `fault` at `step` of the `nth` write (or gesture) from now, counted
+    /// from 1.
     pub fn arm(step: Step, fault: Fault, nth: u64) {
         *ARMED.lock().unwrap_or_else(|e| e.into_inner()) = Some((step, fault, nth));
         PUTS.store(0, Ordering::Relaxed);
+        GESTURES.store(0, Ordering::Relaxed);
     }
 
     pub(crate) fn next_put() {
         PUTS.fetch_add(1, Ordering::Relaxed);
     }
 
+    pub(crate) fn next_gesture() {
+        GESTURES.fetch_add(1, Ordering::Relaxed);
+    }
+
     pub(crate) fn hook(step: Step) -> io::Result<()> {
         let armed = *ARMED.lock().unwrap_or_else(|e| e.into_inner());
+        let count = match step {
+            Step::GestureRecorded => &GESTURES,
+            _ => &PUTS,
+        };
         match armed {
-            Some((at, fault, nth)) if at == step && nth == PUTS.load(Ordering::Relaxed) => {
+            Some((at, fault, nth)) if at == step && nth == count.load(Ordering::Relaxed) => {
                 match fault {
                     Fault::Kill => {
                         let _ = rustix::process::kill_process(
@@ -117,7 +135,7 @@ mod armed {
 }
 
 #[cfg(feature = "faults")]
-pub(crate) use armed::{hook, next_put};
+pub(crate) use armed::{hook, next_gesture, next_put};
 
 #[cfg(not(feature = "faults"))]
 #[inline(always)]
@@ -128,3 +146,7 @@ pub(crate) fn hook(_: Step) -> io::Result<()> {
 #[cfg(not(feature = "faults"))]
 #[inline(always)]
 pub(crate) fn next_put() {}
+
+#[cfg(not(feature = "faults"))]
+#[inline(always)]
+pub(crate) fn next_gesture() {}

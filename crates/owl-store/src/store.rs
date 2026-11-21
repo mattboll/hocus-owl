@@ -234,6 +234,9 @@ pub struct Recovered {
     pub fetch_logged_kept: u64,
     /// Blobs a message names.
     pub blobs: u64,
+    /// Gestures recorded but not yet shown when the writer stopped: shown
+    /// now, once.
+    pub records_resumed: u64,
 }
 
 /// What [`Store::check`] found.
@@ -251,8 +254,8 @@ pub struct Checked {
 /// One account's store, opened by its one writer.
 #[derive(Debug)]
 pub struct Store {
-    dir: PathBuf,
-    db: Connection,
+    pub(crate) dir: PathBuf,
+    pub(crate) db: Connection,
     state: StoreState,
     reserve: u64,
     recovered: Recovered,
@@ -356,7 +359,8 @@ impl Store {
     }
 
     /// `tmp/` emptied; files no row names swept, except those the fetch
-    /// log names. Runs in the writer before any write, never beside one.
+    /// log names; gestures left recorded shown. Runs in the writer before
+    /// any write, never beside one.
     fn recover(&mut self) -> Result<Recovered, StoreError> {
         let mut done = Recovered::default();
         let tmp = self.dir.join(TMP);
@@ -387,12 +391,14 @@ impl Store {
                 done.orphans_swept += 1;
             }
         }
+        done.records_resumed = self.resume_records()?;
         if done != Recovered::default() {
             tracing::info!(
                 tmp_removed = done.tmp_removed,
                 orphans_swept = done.orphans_swept,
                 fetch_logged_kept = done.fetch_logged_kept,
                 blobs = done.blobs,
+                records_resumed = done.records_resumed,
                 "store recovered"
             );
         }
@@ -849,7 +855,7 @@ fn free_space(dir: &Path) -> std::io::Result<u64> {
 }
 
 /// Seconds since the epoch, for people to read.
-fn now() -> i64 {
+pub(crate) fn now() -> i64 {
     SystemTime::now()
         .duration_since(SystemTime::UNIX_EPOCH)
         .map(|d| d.as_secs() as i64)

@@ -10,6 +10,7 @@ use rusqlite::{Connection, OpenFlags};
 
 use crate::DATABASE;
 use crate::error::{OpenError, ReadError, StoreError};
+use crate::journal::{self, Change, View};
 use crate::read::{self, MessageState};
 use crate::schema::{self, LATEST};
 use crate::search::{self, Found};
@@ -79,5 +80,19 @@ impl Reader {
 
     pub fn message_state(&self, id: LocalId) -> Result<Option<MessageState>, StoreError> {
         read::state(&self.db, id)
+    }
+
+    /// The message as the user sees it: the server's state with the
+    /// gestures not sent yet applied.
+    pub fn view(&self, id: LocalId) -> Result<Option<View>, StoreError> {
+        journal::view_of(&self.db, id)
+    }
+
+    pub fn changes_since(&self, after: i64, limit: u32) -> Result<Vec<Change>, StoreError> {
+        journal::changes_since(&self.db, after, limit)
+    }
+
+    pub fn last_seq(&self) -> Result<i64, StoreError> {
+        journal::last_seq(&self.db)
     }
 }
