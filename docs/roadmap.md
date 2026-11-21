@@ -71,4 +71,5 @@ Existing tools rather than a fake server of our own:
   (transient notifications, cleared when the application opens). The
   client does not depend on it.
 - **The mockup** follows each sprint's spec: the application's name
-  ("Courrier" in it today), motion, the screens each sprint adds.
+  ("hocus-owl" in it for now; the displayed name is still to choose),
+  motion, the screens each sprint adds. Round 2 is Sprint 5's reference.
