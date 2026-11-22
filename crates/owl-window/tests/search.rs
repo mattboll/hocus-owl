@@ -521,3 +521,34 @@ async fn a_result_found_in_a_pdf_shows_its_excerpt_in_the_reader() {
         "{pieces:?}"
     );
 }
+
+/// S21 through the background process's own extractor: Perso's 2023
+/// report found by a word of its PDF only, which the row names.
+#[tokio::test]
+async fn s21_finds_the_report_by_its_pdf_s_text() {
+    let mut bench = Bench::new();
+    bench.configure_world();
+    let perso = bench.seed_world("perso", "alex.martin@example.com");
+    let _daemon = bench.start_daemon().await;
+    let clock = Clock::new(Day::new(2026, 11, 26).unwrap());
+    let query = owl_query::parse("énergétique has:attachment before:2024", clock).unwrap();
+    let deadline = std::time::Instant::now() + crate::driven::PATIENCE;
+    let found = loop {
+        let store = owl_store::Reader::open(&bench.store_dir("perso"), &id("perso")).unwrap();
+        let searched = store.searched(&query, None).unwrap();
+        if let Some(entry) = searched.entries.first() {
+            let owl_store::EntryKind::Conversation { newest, .. } = entry.kind else {
+                panic!("a search does not fold");
+            };
+            break store.found_in(&query, &[newest]).unwrap();
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the report's text never read"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    };
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].message, perso[0], "the Thermia report");
+    assert_eq!(found[0].name.as_deref(), Some("rapport-visite-2023-03.pdf"));
+}
