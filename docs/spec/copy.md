@@ -473,8 +473,10 @@ Each new test runs 20 times in a row under load before its merge.
 that identity only: sign-in and the dots rule; the whole copy under a
 20 MB budget, killed twice, resumed; every flag and label unchanged by
 it (HIGHESTMODSEQ too, when no mail arrived); a mail the helper appends
-to INBOX seen within 10 s; a label it sets seen at the next catch-up; a
-session kept past its token's expiry (an hour, a test of its own). The
+to INBOX seen within a minute (Gmail's IDLE tells of it later than
+Dovecot's: the test prints the delay; the bench keeps 10 s, #62); a label
+it sets seen at the next catch-up; a session kept past its token's
+expiry (an hour, a test of its own). The
 helper plays the phone and may write to the test account; the product
 never does.
 

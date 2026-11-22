@@ -240,8 +240,8 @@ address only, and refuse an account without the label
 `hocus-owl-test-account` (`owl_bench::labelled_test_account`), made by
 hand in Gmail's web page. `owl-sync`'s (`tests/gmail.rs`) copy into the
 test's sandbox, and keep up on the default schedule (a new mail within
-10 s is IDLE's); `owl-mcp`'s `gmail::mcp_reads` has the background
-process copy it (on the developer's session bus, for GNOME's accounts
+a minute is IDLE's, the delay printed); `owl-mcp`'s `gmail::mcp_reads`
+has the background process copy it (on the developer's session bus, for GNOME's accounts
 only), then reads it through `hocus-owl mcp`. Their "phone"
 (`owl_bench::GmailPhone`, a raw IMAP client) appends a small mail and
 sets the test label on it, as copy.md section 13 allows. Run them on
