@@ -2,7 +2,8 @@
 //! 11): its unread conversations in the inbox, and those with an unread
 //! important mail. The inbox and the read flag are Sprint 4's `in:inbox
 //! is:unread`, as the user sees them (a gesture not sent yet counts), so
-//! the dot and the window's inbox never disagree.
+//! the dot and the window's inbox never disagree; an important one is an
+//! unread inbox mail a person wrote to the user directly.
 
 use owl_query::{Part, Place, Query, State, Term};
 use rusqlite::{Connection, params_from_iter};
@@ -20,9 +21,9 @@ pub struct InboxUnread {
     pub important: u64,
 }
 
-/// Which messages are important, on `m`, a `messages` row.
-// Until the facts land (migration 0006), nothing is.
-const IMPORTANT: &str = "0";
+/// Which messages are important, on `m`, a `messages` row: in Sprint 5,
+/// a person wrote to the user directly (owl-facts, migration 0006).
+const IMPORTANT: &str = "m.direct = 1";
 
 pub(crate) fn inbox_unread(db: &Connection) -> Result<InboxUnread, StoreError> {
     let part = |term| Part {

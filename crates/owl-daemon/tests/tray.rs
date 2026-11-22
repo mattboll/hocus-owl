@@ -5,6 +5,7 @@
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use owl_bench::PrivateBus;
@@ -14,7 +15,7 @@ use tokio::sync::mpsc;
 use tokio::time::timeout;
 use zbus::proxy::CacheProperties;
 
-use crate::common::{Bench, WAIT, id};
+use crate::common::{Bench, Seeder, WAIT, crlf, id};
 
 const WATCHER: &str = "org.kde.StatusNotifierWatcher";
 
@@ -177,9 +178,11 @@ async fn the_watcher_sees_the_item_and_again_after_it_restarts() {
 #[tokio::test(flavor = "current_thread")]
 async fn only_notifying_inboxes_make_the_dot_said_line_by_line() {
     let bench = Bench::new();
+    // Travail's seeded mail is to travail@example.com, not the account's
+    // own address: unread, never important.
     bench.write_config(
         "version = 1\n\
-         [[account]]\nid = \"travail\"\nname = \"Travail\"\naddress = \"travail@example.com\"\n\
+         [[account]]\nid = \"travail\"\nname = \"Travail\"\naddress = \"travail@owl.example\"\n\
          [[account]]\nid = \"leo\"\nname = \"Léo\"\naddress = \"leo@example.com\"\npresence = \"window\"\n\
          [[account]]\nid = \"archives\"\nname = \"Archives\"\naddress = \"archives@example.com\"\npresence = \"on-demand\"\n\
          [[account]]\nid = \"perso\"\nname = \"Perso\"\naddress = \"perso@example.com\"\n",
@@ -239,11 +242,9 @@ async fn only_notifying_inboxes_make_the_dot_said_line_by_line() {
     .await;
 }
 
-#[tokio::test(flavor = "current_thread")]
-async fn a_click_starts_the_window_or_tells_the_one_connected() {
-    let bench = Bench::new();
-    bench.configure(&[crate::common::account("travail", "Travail")]);
-    // The test's window: it says it was started, and how.
+/// The test's window: a script that says it was started, and how; and
+/// the file it writes.
+fn window_program(bench: &Bench) -> (PathBuf, PathBuf) {
     let program = bench.sandbox.root().join("window");
     fs::write(
         &program,
@@ -251,7 +252,27 @@ async fn a_click_starts_the_window_or_tells_the_one_connected() {
     )
     .unwrap();
     fs::set_permissions(&program, fs::Permissions::from_mode(0o700)).unwrap();
-    let log = bench.sandbox.home().join("window.log");
+    (program, bench.sandbox.home().join("window.log"))
+}
+
+/// What the test's window wrote, once it wrote something.
+async fn started(log: &Path) -> String {
+    let deadline = Instant::now() + WAIT;
+    loop {
+        let said = fs::read_to_string(log).unwrap_or_default();
+        if !said.is_empty() {
+            return said;
+        }
+        assert!(Instant::now() < deadline, "the window was not started");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_click_starts_the_window_or_tells_the_one_connected() {
+    let bench = Bench::new();
+    bench.configure(&[crate::common::account("travail", "Travail")]);
+    let (program, log) = window_program(&bench);
     let bus = bench.sandbox.bus();
     let mut watcher = Watcher::start(&bus).await;
     let daemon = bench
@@ -264,12 +285,7 @@ async fn a_click_starts_the_window_or_tells_the_one_connected() {
     let item = item(&connection, &watcher.next().await).await;
 
     item.activate(0, 0).await.unwrap();
-    let deadline = Instant::now() + WAIT;
-    while fs::read_to_string(&log).unwrap_or_default().is_empty() {
-        assert!(Instant::now() < deadline, "the window was not started");
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
-    assert_eq!(fs::read_to_string(&log).unwrap(), "started \n");
+    assert_eq!(started(&log).await, "started \n");
 
     // A window connected is told, and none is started.
     let window = daemon.connect(Origin::Window, None).await;
@@ -277,4 +293,99 @@ async fn a_click_starts_the_window_or_tells_the_one_connected() {
     let event = timeout(WAIT, window.next_event()).await.unwrap();
     assert_eq!(event, Some(Event::Show { account: None }));
     assert_eq!(fs::read_to_string(&log).unwrap(), "started \n");
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_person_writing_directly_makes_it_red_and_a_click_opens_their_account() {
+    let bench = Bench::new();
+    // The address the seeded mail's facts were worked out for.
+    bench.write_config(
+        "version = 1\n\
+         [[account]]\nid = \"perso\"\nname = \"Perso\"\naddress = \"perso@example.com\"\n\
+         [[account]]\nid = \"travail\"\nname = \"Travail\"\naddress = \"owl@owl.example\"\n",
+    );
+    let mut seeder = Seeder::open(&bench, "travail");
+    // Two newsletters of one list, unread: folded in the inbox.
+    for n in 1..=2 {
+        seeder.put(&crlf(&format!(
+            "From: La Gazette <news@gazette.example>\n\
+             To: owl@owl.example\n\
+             List-Id: La Gazette <gazette.example>\n\
+             Subject: La Gazette, numéro {n}\n\
+             Message-ID: <gazette-{n}@gazette.example>\n\
+             Date: Mon, 21 Sep 2026 08:00:00 +0000\n\n\
+             Les nouvelles de la semaine.\n"
+        )));
+    }
+    // A person writes to the account directly.
+    let direct = seeder.put(&crlf(
+        "From: Hélène Vauquois <helene@ateliers-vauquois.example>\n\
+         To: owl@owl.example\n\
+         Subject: Le devis du portail\n\
+         Message-ID: <devis@ateliers-vauquois.example>\n\
+         Date: Mon, 21 Sep 2026 09:00:00 +0000\n\n\
+         Bonjour, voici le devis.\n",
+    ));
+    drop(seeder);
+    let db = rusqlite::Connection::open_with_flags(
+        bench.store_dir("travail").join("store.sqlite"),
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )
+    .unwrap();
+    let facts: Vec<(bool, Option<String>)> = db
+        .prepare("SELECT direct, fold_source FROM messages ORDER BY id")
+        .unwrap()
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert_eq!(
+        facts,
+        [
+            (false, Some("gazette.example".to_owned())),
+            (false, Some("gazette.example".to_owned())),
+            (true, None),
+        ],
+        "the seeded mail's facts"
+    );
+    drop(db);
+
+    let (program, log) = window_program(&bench);
+    let bus = bench.sandbox.bus();
+    let mut watcher = Watcher::start(&bus).await;
+    let daemon = bench
+        .start_with(&[
+            ("DBUS_SESSION_BUS_ADDRESS", bus.address()),
+            ("OWL_TEST_WINDOW", program.to_str().unwrap()),
+        ])
+        .await;
+    let connection = bus.connection().await;
+    let item = item(&connection, &watcher.next().await).await;
+    let red = (
+        "red",
+        "NeedsAttention",
+        "Perso: all read\nTravail: 1 important unread",
+    );
+    shows(&item, red).await;
+
+    // Read: only the folded newsletters are left, and they are blue.
+    let client = daemon.connect(Origin::Cli, None).await;
+    client
+        .gesture(id("travail"), gesture(GestureKind::MarkRead, &[direct.0]))
+        .await
+        .unwrap();
+    shows(
+        &item,
+        ("blue", "Active", "Perso: all read\nTravail: 2 unread"),
+    )
+    .await;
+    client
+        .gesture(id("travail"), gesture(GestureKind::MarkUnread, &[direct.0]))
+        .await
+        .unwrap();
+    shows(&item, red).await;
+
+    // A click opens the window on the account the person wrote to.
+    item.activate(0, 0).await.unwrap();
+    assert_eq!(started(&log).await, "started --account travail\n");
 }
