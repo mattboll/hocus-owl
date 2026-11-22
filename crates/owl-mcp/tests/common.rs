@@ -286,6 +286,17 @@ impl Seeder {
     }
 }
 
+/// The journal's records in an account's store, read as readers read it.
+pub fn journal(bench: &Bench, account: &str) -> i64 {
+    let db = rusqlite::Connection::open_with_flags(
+        bench.store_dir(account).join("store.sqlite"),
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )
+    .unwrap();
+    db.query_row("SELECT count(*) FROM journal", [], |r| r.get(0))
+        .unwrap()
+}
+
 pub fn crlf(text: &str) -> Vec<u8> {
     text.replace("\r\n", "\n")
         .replace('\n', "\r\n")

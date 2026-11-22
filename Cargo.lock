@@ -1488,9 +1488,13 @@ dependencies = [
 name = "owl-bench"
 version = "0.1.0"
 dependencies = [
+ "chrono",
  "rustix",
+ "rustls",
+ "rustls-native-certs",
  "tempfile",
  "tokio",
+ "tokio-rustls",
  "zbus",
 ]
 
@@ -1601,7 +1605,9 @@ dependencies = [
  "owl-apart",
  "owl-bench",
  "owl-config",
+ "owl-imap",
  "owl-link",
+ "owl-secrets",
  "owl-store",
  "owl-sync",
  "owl-types",
@@ -1686,7 +1692,6 @@ dependencies = [
  "rusqlite",
  "rustix",
  "rustls",
- "rustls-native-certs",
  "serde_json",
  "sha2 0.11.1",
  "tokio",

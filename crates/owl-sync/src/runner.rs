@@ -1040,7 +1040,10 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
                         drop(session);
                         break;
                     }
-                    Some(Ok(Idled::Changed(_))) => sh.wake(),
+                    Some(Ok(Idled::Changed(_))) => {
+                        tracing::debug!("IDLE: INBOX changed");
+                        sh.wake();
+                    }
                     Some(Ok(Idled::TimedOut)) => {
                         if renew_at.is_some_and(|r| Instant::now() >= r) {
                             tracing::info!("renewing the watch connection before its token ends");

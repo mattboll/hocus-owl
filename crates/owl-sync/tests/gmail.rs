@@ -9,19 +9,19 @@
 //! alone, on the developer's session bus (the bench's one exception to its
 //! private buses), and refuses an account without the label
 //! `hocus-owl-test-account`. The copy goes into the test's sandbox, never a
-//! real store. The product only reads; "the phone", a raw IMAP client of
-//! this file, writes what the spec lets it: a small mail appended to INBOX,
+//! real store. The product only reads; "the phone", the bench's raw IMAP
+//! client, writes what the spec lets it: a small mail appended to INBOX,
 //! the test label set on it. Nothing here prints the address or a token.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
 use owl_bench::{
-    Helper, Locale, Sandbox, TEST_LABEL, XOAUTH2_CHALLENGE, XOAUTH2_REFUSED, base64_decode,
-    base64_encode,
+    GmailPhone, Helper, Locale, RawGmail, Sandbox, TEST_LABEL, XOAUTH2_CHALLENGE, XOAUTH2_REFUSED,
+    base64_decode,
 };
 use owl_config::Account;
 use owl_imap::{Item, MailboxStatus, ReadSession, Role, Server, Wire};
@@ -32,7 +32,6 @@ use owl_sync::{
     Clock, Control, Copy, Opener, Outcome, RunSettings, Runner, Schedule, Settings, State,
     StoreThread,
 };
-use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::sync::{mpsc, watch};
 
 use crate::bench::{DAY, T0, account, assert_windows_under, count, db};
@@ -229,195 +228,22 @@ fn stored_marks(store: &Path, ids: &BTreeSet<u64>) -> BTreeMap<u64, Marks> {
         .collect()
 }
 
-// --- A raw connection, and the phone ---
+// --- The phone ---
 
-/// A raw IMAP connection to Gmail, for what the product's client cannot
-/// send: the probes of Gmail's own answers, and the phone's writes.
-struct Raw {
-    io: BufReader<tokio_rustls::client::TlsStream<tokio::net::TcpStream>>,
-    tags: u32,
-}
-
-impl Raw {
-    async fn connect() -> Raw {
-        let mut roots = rustls::RootCertStore::empty();
-        roots.add_parsable_certificates(rustls_native_certs::load_native_certs().certs);
-        let provider = Arc::new(rustls::crypto::ring::default_provider());
-        let config = rustls::ClientConfig::builder_with_provider(provider)
-            .with_safe_default_protocol_versions()
-            .unwrap()
-            .with_root_certificates(roots)
-            .with_no_client_auth();
-        let tcp = tokio::time::timeout(PATIENCE, tokio::net::TcpStream::connect((HOST, PORT)))
-            .await
-            .expect("Gmail answers in time")
-            .expect("Gmail reached");
-        let name = rustls::pki_types::ServerName::try_from(HOST).unwrap();
-        let tls = tokio_rustls::TlsConnector::from(Arc::new(config))
-            .connect(name, tcp)
-            .await
-            .expect("TLS with Gmail");
-        let mut raw = Raw {
-            io: BufReader::new(tls),
-            tags: 0,
-        };
-        // Its words name our address on the network: not printed.
-        let greeting = raw.line().await;
-        assert!(greeting.starts_with("* OK"), "Gmail did not greet");
-        raw
-    }
-
-    /// The next line, without its line end; a literal it announces is read
-    /// into it.
-    async fn line(&mut self) -> String {
-        let mut out = Vec::new();
-        loop {
-            let mut line = Vec::new();
-            let read = tokio::time::timeout(PATIENCE, self.io.read_until(b'\n', &mut line))
-                .await
-                .expect("an answer in time")
-                .expect("reading Gmail");
-            assert!(read > 0, "Gmail closed the connection");
-            while line.last().is_some_and(|b| matches!(b, b'\r' | b'\n')) {
-                line.pop();
-            }
-            let literal = std::str::from_utf8(&line)
-                .ok()
-                .and_then(|l| l.strip_suffix('}'))
-                .and_then(|l| l.rsplit_once('{'))
-                .and_then(|(_, n)| n.parse::<usize>().ok());
-            out.extend_from_slice(&line);
-            let Some(n) = literal else { break };
-            let mut bytes = vec![0; n];
-            self.io.read_exact(&mut bytes).await.expect("a literal");
-            out.extend_from_slice(&bytes);
-        }
-        String::from_utf8_lossy(&out).into_owned()
-    }
-
-    async fn write(&mut self, bytes: &[u8]) {
-        let io = self.io.get_mut();
-        io.write_all(bytes).await.expect("writing to Gmail");
-        io.flush().await.expect("writing to Gmail");
-    }
-
-    fn tag(&mut self) -> String {
-        self.tags += 1;
-        format!("p{}", self.tags)
-    }
-
-    /// `text` under a new tag: the untagged lines, then the tagged line's
-    /// status and words.
-    async fn command(&mut self, text: &str) -> (Vec<String>, String) {
-        let tag = self.tag();
-        self.write(format!("{tag} {text}\r\n").as_bytes()).await;
-        self.tagged(&tag).await
-    }
-
-    async fn tagged(&mut self, tag: &str) -> (Vec<String>, String) {
-        let mut untagged = Vec::new();
-        loop {
-            let line = self.line().await;
-            match line.strip_prefix(tag).and_then(|r| r.strip_prefix(' ')) {
-                Some(done) => return (untagged, done.to_owned()),
-                None => untagged.push(line),
-            }
-        }
-    }
-
-    /// XOAUTH2's initial response for `user` and `token`.
-    fn xoauth2(user: &str, token: &str) -> String {
-        base64_encode(format!("user={user}\x01auth=Bearer {token}\x01\x01").as_bytes())
-    }
-}
-
-/// "The phone" (copy.md section 13): the one writer to the test account,
-/// as the spec lets it.
-struct Phone {
-    raw: Raw,
-    all_mail: String,
-}
-
-impl Phone {
-    async fn new(address: &str, all_mail: &str) -> Phone {
-        let (token, _) = token(address).await;
-        let mut raw = Raw::connect().await;
-        let (_, done) = raw
-            .command(&format!(
-                "AUTHENTICATE XOAUTH2 {}",
-                Raw::xoauth2(address, token.expose())
-            ))
-            .await;
-        // Its words on success name the address: not printed.
-        assert!(done.starts_with("OK"), "the phone was refused");
-        Phone {
-            raw,
-            all_mail: all_mail.to_owned(),
-        }
-    }
-
-    /// Appends `mail` to INBOX.
-    async fn append(&mut self, mail: &[u8]) {
-        let tag = self.raw.tag();
-        self.raw
-            .write(format!("{tag} APPEND INBOX {{{}}}\r\n", mail.len()).as_bytes())
-            .await;
-        let go = self.raw.line().await;
-        assert!(go.starts_with('+'), "APPEND: {go}");
-        let mut bytes = mail.to_vec();
-        bytes.extend_from_slice(b"\r\n");
-        self.raw.write(&bytes).await;
-        let (_, done) = self.raw.tagged(&tag).await;
-        assert!(done.starts_with("OK"), "APPEND: {done}");
-    }
-
-    /// The test label set on the message `message_id`, in All Mail.
-    async fn label(&mut self, message_id: &str) {
-        let (_, done) = self
-            .raw
-            .command(&format!("SELECT \"{}\"", self.all_mail))
-            .await;
-        assert!(done.starts_with("OK"), "SELECT: {done}");
-        let (found, done) = self
-            .raw
-            .command(&format!("UID SEARCH HEADER Message-ID \"{message_id}\""))
-            .await;
-        assert!(done.starts_with("OK"), "SEARCH: {done}");
-        let uid = found
-            .iter()
-            .find_map(|l| l.strip_prefix("* SEARCH "))
-            .and_then(|uids| uids.split_whitespace().next())
-            .unwrap_or_else(|| panic!("the appended mail is not in All Mail: {found:?}"))
-            .to_owned();
-        let (_, done) = self
-            .raw
-            .command(&format!("UID STORE {uid} +X-GM-LABELS ({TEST_LABEL})"))
-            .await;
-        assert!(done.starts_with("OK"), "STORE: {done}");
-        let _ = self.raw.command("CLOSE").await;
-    }
-
-    async fn logout(mut self) {
-        let _ = self.raw.command("LOGOUT").await;
-    }
+/// "The phone" (copy.md section 13), signed in with the test account's
+/// token from GNOME's accounts.
+async fn phone(address: &str, all_mail: &str) -> GmailPhone {
+    let (token, _) = token(address).await;
+    GmailPhone::new(address, token.expose(), all_mail).await
 }
 
 /// A small mail of our own, with its Message-ID and Subject.
 fn small_mail(what: &str) -> (Vec<u8>, String, String) {
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap()
-        .as_nanos();
-    let id = format!("hocus-owl-{nanos}@example.com");
-    let subject = format!("hocus-owl test {what} {nanos}");
-    let date = chrono::Utc::now().to_rfc2822();
-    let mail = format!(
-        "From: Hocus Owl test <test@example.com>\r\nTo: Hocus Owl test <test@example.com>\r\n\
-         Subject: {subject}\r\nDate: {date}\r\nMessage-ID: <{id}>\r\n\
-         Content-Type: text/plain; charset=utf-8\r\n\r\n\
-         A mail of hocus-owl's Gmail tests (copy.md section 13).\r\n"
-    );
-    (mail.into_bytes(), format!("<{id}>"), subject)
+    owl_bench::small_mail(
+        what,
+        "test@example.com",
+        "A mail of hocus-owl's Gmail tests (copy.md section 13).",
+    )
 }
 
 /// Messages stored with `subject`, whole or by their headers.
@@ -599,7 +425,7 @@ async fn gmail_answers_as_the_layer_imitates() {
 
     // A refused token: before login the capabilities offer XOAUTH2; then
     // Gmail's challenge, answered with an empty line, then its words.
-    let mut raw = Raw::connect().await;
+    let mut raw = RawGmail::connect().await;
     let (caps, done) = raw.command("CAPABILITY").await;
     assert!(done.starts_with("OK"), "{done}");
     let caps = caps.join(" ");
@@ -611,7 +437,7 @@ async fn gmail_answers_as_the_layer_imitates() {
         .await;
     let go = raw.line().await;
     assert_eq!(go.trim_end(), "+", "the empty challenge");
-    raw.write(format!("{}\r\n", Raw::xoauth2(&address, "not-a-token")).as_bytes())
+    raw.write(format!("{}\r\n", RawGmail::xoauth2(&address, "not-a-token")).as_bytes())
         .await;
     let challenge = raw.line().await;
     let json = challenge
@@ -705,8 +531,10 @@ fn ledger(store: &Path, kind: &str) -> u64 {
 
 /// The whole copy of the test account under a 20 MB budget, killed twice
 /// and resumed (S30); nothing changed on Gmail, every flag and label as
-/// the server has them. Then keeping up: a mail the phone appends stored
-/// within 10 s, a label it sets seen at the next catch-up.
+/// the server has them. Then keeping up, on the default schedule: a mail
+/// the phone appends stored within 10 s, which only IDLE can do (the
+/// regular catch-up comes every 3 minutes), a label it sets seen at the
+/// latest at that catch-up.
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "on the Gmail test account: OWL_TEST_GMAIL=<its address>, on purpose only"]
 async fn the_copy_killed_twice_resumes_then_keeps_up() {
@@ -797,12 +625,9 @@ async fn the_copy_killed_twice_resumes_then_keeps_up() {
     });
     assert!(wire.counts().refused.is_empty(), "{:?}", wire.counts());
 
-    // Keeping up, on the system's clock: the phone appends a mail, then
-    // labels it.
-    let schedule = Schedule {
-        regular: Duration::from_secs(10),
-        ..Schedule::default()
-    };
+    // Keeping up, on the system's clock and the default schedule: the
+    // phone appends a mail, then labels it.
+    let schedule = Schedule::default();
     // Which catch-up stored the mail, IDLE's (`Inbox`) or the regular one,
     // with its time: the copy's logs only, never zbus's, whose messages
     // carry the token.
@@ -817,22 +642,35 @@ async fn the_copy_killed_twice_resumes_then_keeps_up() {
             .with(only_ours);
         let _ = tracing::subscriber::set_global_default(subscriber);
     }
+    let regular = schedule.regular;
     let mut running = run(&store, &address, &wire, schedule, 2_000_000_000);
     running
         .until("up to date", PATIENCE, |s| *s == State::UpToDate)
         .await;
+    // Once the watch connection is in IDLE: the next regular catch-up is
+    // 3 minutes away, so a mail stored within 10 s came by IDLE. (A mail
+    // before it, caught by the watch's first EXAMINE, waits for its
+    // sign-in too: 10.7 s once on the test account.) Once, after IDLE
+    // began, it came 25 s after its APPEND: the trace's IDLE line says
+    // when Gmail told of it (#62).
+    eventually(PATIENCE, "the watch connection in IDLE", || {
+        wire.counts().sent.get("IDLE").is_some_and(|n| *n > 0)
+    })
+    .await;
     let (mail, message_id, subject) = small_mail("new mail");
-    let mut phone = Phone::new(&address, &all_mail).await;
+    let mut phone = phone(&address, &all_mail).await;
     phone.append(&mail).await;
+    // Beside the trace's times: IDLE's wake, and the catch-up's.
+    println!("appended at {}", chrono::Utc::now().to_rfc3339());
     let took = eventually(PATIENCE, "the new mail stored", || {
         stored(&store, &subject) > 0
     })
     .await;
-    println!("the new mail was stored {took:?} after its APPEND");
+    println!("the new mail was stored {took:?} after its APPEND, by IDLE");
     assert!(took < NEW_MAIL_WITHIN, "the new mail took {took:?}");
     phone.label(&message_id).await;
     phone.logout().await;
-    let took = eventually(PATIENCE, "the label seen", || {
+    let took = eventually(regular + PATIENCE, "the label seen", || {
         labelled(&store, &subject) > 0
     })
     .await;
@@ -886,7 +724,7 @@ async fn a_session_outlives_its_token() {
     running.assert_never_failed();
 
     let (mail, _, subject) = small_mail("past the token");
-    let mut phone = Phone::new(&address, &all_mail).await;
+    let mut phone = phone(&address, &all_mail).await;
     phone.append(&mail).await;
     phone.logout().await;
     let took = eventually(PATIENCE, "the new mail stored", || {

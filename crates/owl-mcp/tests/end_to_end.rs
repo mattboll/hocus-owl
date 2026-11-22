@@ -18,7 +18,7 @@ use owl_types::{AgentsRead, Origin};
 use rustix::process::Signal;
 use serde_json::{Value, json};
 
-use crate::common::{Bench, Daemon, Mcp, crlf};
+use crate::common::{Bench, Daemon, Mcp, crlf, journal};
 
 const TRAVAIL: &str = "adalovelace@gmail.com";
 const PERSO: &str = "grace.hopper@gmail.com";
@@ -151,17 +151,6 @@ async fn copy_both(daemon: &Daemon, user: &Client) {
         );
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
-}
-
-/// The journal's records in an account's store, read as readers read it.
-fn journal(bench: &Bench, account: &str) -> i64 {
-    let db = rusqlite::Connection::open_with_flags(
-        bench.store_dir(account).join("store.sqlite"),
-        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
-    )
-    .unwrap();
-    db.query_row("SELECT count(*) FROM journal", [], |r| r.get(0))
-        .unwrap()
 }
 
 fn conversations(found: &Value) -> &Vec<Value> {

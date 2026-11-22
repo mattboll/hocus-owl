@@ -10,9 +10,15 @@ publish.workspace = true
 autotests = false
 
 [dependencies]
+chrono.workspace = true
 rustix = { workspace = true, features = ["net"] }
+# The Gmail tests' phone and probes: TLS to Gmail with the system's
+# certificates.
+rustls.workspace = true
+rustls-native-certs.workspace = true
 tempfile.workspace = true
-tokio = { workspace = true, features = ["rt", "sync", "time"] }
+tokio = { workspace = true, features = ["io-util", "net", "rt", "sync", "time"] }
+tokio-rustls.workspace = true
 zbus = { workspace = true, features = ["object-manager", "proxy", "service"] }
 
 [dev-dependencies]
