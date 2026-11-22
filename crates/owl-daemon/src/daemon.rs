@@ -21,20 +21,10 @@ use serde_json::Value;
 use tokio::sync::{Notify, watch};
 
 use crate::adding::{Network, NewAccount};
+use crate::code;
 use crate::reading::Reading;
 use crate::syncing::{self, Spawner, Syncing};
 use crate::writer::{Allowed, Opening, Stopped, Writer, size_on_disk};
-
-/// The codes of the background process's own problems; the journal's
-/// refusals bring theirs (`not_allowed`, `nothing_to_undo`…).
-pub(crate) mod code {
-    pub const NO_SUCH_ACCOUNT: &str = "no_such_account";
-    /// The account's store would not open: the account alone is out.
-    pub const ACCOUNT_ERROR: &str = "account_error";
-    pub const STORE_ERROR: &str = "store_error";
-    pub const STOPPING: &str = "stopping";
-    pub const AGENT_UNNAMED: &str = "agent_unnamed";
-}
 
 /// An account's settings, and its store's folder or why it is not open.
 pub(crate) type Listed = (owl_config::Account, Result<PathBuf, String>);
@@ -58,7 +48,7 @@ impl Account {
 #[derive(Debug)]
 pub struct Daemon {
     pub(crate) paths: Paths,
-    pub(crate) file: Mutex<ConfigFile>,
+    file: Mutex<ConfigFile>,
     /// The last good configuration, for the requests.
     pub(crate) config: RwLock<Config>,
     accounts: RwLock<BTreeMap<AccountId, Arc<Account>>>,
@@ -274,6 +264,23 @@ impl Daemon {
             format!("{name}'s copy resumes.")
         };
         Ok(CopyAnswer { words })
+    }
+
+    /// Writes `config` in place of the file, off the event loop; what went
+    /// wrong, in words, for the caller's problem. Under `configuring`.
+    pub(crate) async fn save_config(self: &Arc<Self>, config: Config) -> Result<(), String> {
+        let daemon = Arc::clone(self);
+        match tokio::task::spawn_blocking(move || lock(&daemon.file).save(config)).await {
+            Ok(Ok(())) => Ok(()),
+            Ok(Err(e)) => {
+                tracing::error!(error = %e, "writing the configuration");
+                Err(e.to_string())
+            }
+            Err(e) => {
+                tracing::error!(error = %e, "writing the configuration: its thread ended badly");
+                Err(e.to_string())
+            }
+        }
     }
 
     /// SIGHUP: the configuration read again; an invalid file leaves the
@@ -529,6 +536,14 @@ fn who(peer: &Peer) -> Who {
     }
 }
 
+/// The user's alone: an agent asking is refused with `words`.
+pub(crate) fn only_the_user(peer: &Peer, words: &str) -> Result<(), Problem> {
+    if peer.hello().client == Origin::Mcp {
+        return Err(Problem::new(code::NOT_ALLOWED, words));
+    }
+    Ok(())
+}
+
 pub(crate) fn stopping(name: &str) -> Problem {
     Problem::new(
         code::STOPPING,
@@ -644,7 +659,7 @@ impl Handler for Link {
                 answer(daemon.set_apart_list(peer, &account, cursor).await?)
             }
             Request::SetAgentsRights { account, read } => {
-                crate::reading::set_agents_rights(daemon, peer, &account, read).await
+                crate::rights::set_agents_rights(daemon, peer, &account, read).await
             }
             request => crate::reading::read(daemon, peer, request).await,
         }

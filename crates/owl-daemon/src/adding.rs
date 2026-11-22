@@ -15,21 +15,12 @@ use owl_sync::survey::{self, DAILY_BUDGET};
 use owl_sync::{Opener, Stopped};
 use owl_types::{AccountId, same_identity};
 
+use crate::code;
 use crate::daemon::{Daemon, read, stopping};
 use crate::writer::Stopped as WriterStopped;
 
 /// Gmail's IMAP server, when GOA says nothing of it.
 const GMAIL: (&str, u16) = ("imap.gmail.com", 993);
-
-mod code {
-    pub const BAD_ACCOUNT: &str = "bad_account";
-    pub const GOA_ACCOUNT_MISSING: &str = "goa_account_missing";
-    pub const NOT_SIGNED_IN: &str = "not_signed_in";
-    pub const SURVEY_FAILED: &str = "survey_failed";
-    pub const KEYRING: &str = "keyring";
-    pub const CONFIG: &str = "config";
-    pub const STORE: &str = "store_error";
-}
 
 /// Where the network is, read once at start.
 #[derive(Debug, Clone, Default)]
@@ -166,7 +157,12 @@ impl Daemon {
             }
             None => config.accounts.push(account.clone()),
         }
-        self.save(config.clone()).await?;
+        self.save_config(config.clone()).await.map_err(|e| {
+            Problem::new(
+                code::CONFIG,
+                format!("The account could not be added: {e}."),
+            )
+        })?;
         self.take(config).await;
 
         let store = self.paths.store_dir(&id);
@@ -202,7 +198,7 @@ impl Daemon {
             Ok(Ok(started)) => started,
             Ok(Err(e)) => {
                 return Err(Problem::new(
-                    code::STORE,
+                    code::STORE_ERROR,
                     format!("{name}'s store did not take the survey: {e}."),
                 ));
             }
@@ -234,7 +230,7 @@ impl Daemon {
             Ok(Ok(false)) => format!("{name}'s copy had started already."),
             Ok(Err(e)) => {
                 return Err(Problem::new(
-                    code::STORE,
+                    code::STORE_ERROR,
                     format!("{name}'s copy could not be started: {e}."),
                 ));
             }
@@ -290,30 +286,6 @@ impl Daemon {
             .store_app_password(&account.id, password)
             .await
             .map_err(|e| Problem::new(code::KEYRING, format!("{e}.")))
-    }
-
-    /// Writes the configuration, off the event loop.
-    async fn save(self: &Arc<Self>, config: Config) -> Result<(), Problem> {
-        let daemon = Arc::clone(self);
-        let saved = tokio::task::spawn_blocking(move || {
-            let mut file = daemon.file.lock().unwrap_or_else(|e| e.into_inner());
-            file.save(config)
-        })
-        .await;
-        match saved {
-            Ok(Ok(())) => Ok(()),
-            Ok(Err(e)) => {
-                tracing::error!(error = %e, "writing the configuration");
-                Err(Problem::new(
-                    code::CONFIG,
-                    format!("The account could not be added: {e}."),
-                ))
-            }
-            Err(e) => Err(Problem::new(
-                code::CONFIG,
-                format!("The account could not be added: {e}."),
-            )),
-        }
     }
 }
 

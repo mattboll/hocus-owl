@@ -14,35 +14,20 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use chrono::{DateTime, SecondsFormat};
-use owl_link::{
-    AccountRights, AccountsAnswer, AgentsRightsAnswer, LeftOut, Peer, Person, Problem, Request,
-    TextCut,
-};
+use owl_link::{AccountRights, AccountsAnswer, LeftOut, Peer, Person, Problem, Request, TextCut};
 use owl_store::{Audience, MAX_PAGE, PAGE, Reader, StoreError};
 use owl_sync::Storage;
 use owl_types::{AccountId, AgentName, AgentsRead, LocalId, Origin};
 use serde_json::Value;
 
-use crate::daemon::{Daemon, answer, code as daemon_code};
+use crate::code;
+use crate::daemon::{Daemon, answer};
 
 mod attachments;
 mod changes;
 mod conversation;
 mod search;
 
-/// The reading requests' own codes.
-mod code {
-    pub const AGENTS_OFF: &str = "agents_off";
-    pub const CLOSED: &str = "closed";
-    pub const SET_APART: &str = "set_apart";
-    pub const TOO_MANY: &str = "too_many";
-    pub const TOO_FAST: &str = "too_fast";
-    pub const QUERY: &str = "query";
-    pub const OLD_CURSOR: &str = "old_cursor";
-    pub const NOT_FOUND: &str = "not_found";
-    pub const NO_TEXT: &str = "no_text";
-    pub const NOT_ALLOWED: &str = "not_allowed";
-}
 /// An agent's reading calls a minute (search-mcp.md, section 6).
 pub const CALLS_A_MINUTE: usize = 300;
 const MINUTE: Duration = Duration::from_secs(60);
@@ -165,10 +150,7 @@ fn old_cursor() -> Problem {
 
 fn store_problem(name: &str, e: impl std::fmt::Display) -> Problem {
     tracing::error!(error = %e, "reading a store");
-    Problem::new(
-        daemon_code::STORE_ERROR,
-        format!("{name} could not be read: {e}."),
-    )
+    Problem::new(code::STORE_ERROR, format!("{name} could not be read: {e}."))
 }
 
 /// An account a request reads, under the audience of who asks.
@@ -256,7 +238,7 @@ async fn blocking<T: Send + 'static>(
     tokio::task::spawn_blocking(work).await.unwrap_or_else(|e| {
         tracing::error!(error = %e, "a read's thread ended badly");
         Err(Problem::new(
-            daemon_code::STORE_ERROR,
+            code::STORE_ERROR,
             "The read could not finish: the background process's thread ended badly.",
         ))
     })
@@ -500,74 +482,6 @@ fn chars_slice(text: &str, offset: usize, chars: usize) -> (&str, Option<TextCut
             of: total,
         }),
     )
-}
-
-/// `set_agents_rights`: what agents may read of an account, written by the
-/// background process alone.
-pub(crate) async fn set_agents_rights(
-    daemon: &Arc<Daemon>,
-    peer: &Peer,
-    account: &str,
-    read: AgentsRead,
-) -> Result<Value, Problem> {
-    if peer.hello().client == Origin::Mcp {
-        return Err(Problem::new(
-            code::NOT_ALLOWED,
-            "Agents cannot change what agents may read: the user does, in hocus-owl's settings.",
-        ));
-    }
-    let (settings, _, _) = daemon.readable(account)?;
-    let _one_change = daemon.configuring.lock().await;
-    let mut config = crate::daemon::read(&daemon.config).clone();
-    let Some(entry) = config.accounts.iter_mut().find(|a| a.id == settings.id) else {
-        return Err(Problem::new(
-            daemon_code::NO_SUCH_ACCOUNT,
-            format!("There is no account \"{account}\"."),
-        ));
-    };
-    entry.agents_read = read;
-    let agents_do = entry.agents_do;
-    let d = Arc::clone(daemon);
-    let to_save = config.clone();
-    let saved = tokio::task::spawn_blocking(move || {
-        d.file
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .save(to_save)
-    })
-    .await;
-    match saved {
-        Ok(Ok(())) => {}
-        Ok(Err(e)) => {
-            tracing::error!(error = %e, "writing the configuration");
-            return Err(Problem::new(
-                daemon_code::STORE_ERROR,
-                format!("The setting could not be written: {e}."),
-            ));
-        }
-        Err(e) => {
-            return Err(Problem::new(
-                daemon_code::STORE_ERROR,
-                format!("The setting could not be written: {e}."),
-            ));
-        }
-    }
-    daemon.take(config).await;
-    tracing::info!(account = %settings.id, read = ?read, "agents' read right set");
-    let name = &settings.name;
-    let words = match read {
-        AgentsRead::All => format!("Agents may now read everything in {name}."),
-        AgentsRead::AllButSetApart => format!(
-            "Agents may now read {name}, but what is set apart: of that, only senders and dates."
-        ),
-        AgentsRead::Nothing => format!("Agents may now read nothing of {name}."),
-    };
-    answer(AgentsRightsAnswer {
-        account: settings.id.clone(),
-        agents_read: read,
-        agents_do,
-        words,
-    })
 }
 
 #[cfg(test)]

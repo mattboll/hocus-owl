@@ -10,22 +10,8 @@ use owl_store::{
 use owl_sync::Storage;
 use owl_types::{AccountId, Origin};
 
-use crate::daemon::{Daemon, stopping};
-
-mod code {
-    pub const NOT_ALLOWED: &str = "not_allowed";
-    pub const NO_SUCH_CONVERSATION: &str = "no_such_conversation";
-    pub const STORE_ERROR: &str = "store_error";
-    pub const BAD_CURSOR: &str = "bad_cursor";
-}
-
-/// The user's alone: an agent never learns what is set apart, nor why.
-fn only_the_user(peer: &Peer, words: &str) -> Result<(), Problem> {
-    if peer.hello().client == Origin::Mcp {
-        return Err(Problem::new(code::NOT_ALLOWED, words));
-    }
-    Ok(())
-}
+use crate::code;
+use crate::daemon::{Daemon, only_the_user, stopping};
 
 impl Daemon {
     /// `set_apart`: the user's alone; an agent never sets mail apart, nor
