@@ -348,7 +348,10 @@ async fn a_paused_copy_stays_paused_then_resumes_and_goes_offline() {
 
 /// Pause stops the copy only (copy.md section 7): an account paused
 /// between two batches of its copy still stores a new mail within seconds,
-/// and its copy fetches nothing more.
+/// and its copy fetches nothing more. The mail lands between the paused
+/// account's last catch-up and its IDLE, which tells only of what comes
+/// after its EXAMINE (#61): the commands are held a second on their way,
+/// and the mail appended while they are.
 #[tokio::test]
 async fn a_copy_paused_midway_still_takes_new_mail() {
     let bench = Bench::new();
@@ -378,16 +381,20 @@ async fn a_copy_paused_midway_still_takes_new_mail() {
     })
     .await;
     client.copy(id("travail"), CopyAction::Pause).await.unwrap();
+    proxy.delay(Direction::ToServer, Duration::from_secs(1));
     let paused = until(&client, &daemon, &mut seen, is(SyncState::Paused)).await;
+    // Shown paused, the account's EXAMINE INBOX is on its way, held: the
+    // mail reaches the server before it.
+    let mail = mail(9_999, 2_000);
+    let arrived = Instant::now();
+    dovecot.append("INBOX", &[(mail.as_slice(), now())]);
+    proxy.delay(Direction::ToServer, Duration::ZERO);
     proxy.delay(Direction::ToClient, Duration::ZERO);
     let copied = paused.copy.rest[0];
     assert!(copied < 400, "{paused:?}");
     assert_eq!(paused.copy.headers, [410, 410], "{paused:?}");
     assert_eq!(paused.copy.recent, [10, 10], "{paused:?}");
 
-    let mail = mail(9_999, 2_000);
-    let arrived = Instant::now();
-    dovecot.append("INBOX", &[(mail.as_slice(), now())]);
     let taken = until(&client, &daemon, &mut seen, |s| s.copy.recent[0] == 11).await;
     let took = arrived.elapsed();
     assert!(

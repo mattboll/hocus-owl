@@ -145,6 +145,16 @@ pub enum Request {
         account: AccountId,
         action: CopyAction,
     },
+    /// A conversation set apart for agents by hand, or no longer
+    /// (search-mcp.md, section 7): kept by its stable identity, so new
+    /// messages are apart with it. Local only, the user's alone:
+    /// [`SetApartAnswer`].
+    SetApart {
+        account: AccountId,
+        /// `t1832`, or `m4512` for a message not in a conversation yet.
+        conversation: String,
+        on: bool,
+    },
     /// Every account, what agents may read and do in each, how complete
     /// its copy is: [`AccountsAnswer`](crate::AccountsAnswer). The
     /// reading requests are answered for the connection's audience: an
@@ -222,7 +232,7 @@ fn notify() -> Presence {
 }
 
 impl Request {
-    const NAMES: [&str; 15] = [
+    const NAMES: [&str; 16] = [
         "status",
         "gesture",
         "undo",
@@ -238,6 +248,7 @@ impl Request {
         "attachment_text",
         "changes",
         "set_agents_rights",
+        "set_apart",
     ];
 }
 
@@ -493,6 +504,12 @@ pub struct StartCopyAnswer {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CopyAnswer {
+    /// What happens now, in plain words.
+    pub words: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SetApartAnswer {
     /// What happens now, in plain words.
     pub words: String,
 }

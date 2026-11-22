@@ -123,6 +123,9 @@ pub struct Message {
     /// CONT-15's warnings, in plain words: doubled From, Sender, Date or
     /// Subject fields, several senders, a name showing another address.
     pub warnings: Vec<String>,
+    /// Every part's `Content-Type` with its parameters, lower case, as
+    /// the set-apart check reads them (encrypted mail is unsure).
+    pub content_types: Vec<String>,
 }
 
 impl Message {
@@ -215,6 +218,20 @@ fn read(raw: &[u8], internal_date: i64) -> Option<Message> {
         .collect();
     message.warnings = provenance::warnings(&root, &from);
     message.attachments = parts::attachments(&root);
+    message.content_types = parsed
+        .parts()
+        .filter_map(|p| p.content_type())
+        .map(|ct| {
+            let mut text = match ct.subtype() {
+                Some(sub) => format!("{}/{}", ct.ctype(), sub),
+                None => ct.ctype().to_owned(),
+            };
+            for (name, value) in ct.attributes() {
+                text.push_str(&format!("; {name}={value}"));
+            }
+            text.to_lowercase()
+        })
+        .collect();
     Some(message)
 }
 

@@ -18,4 +18,7 @@ provider = "gmail"         # gmail | imap
 sign-in = "goa"            # goa | app-password
 agents-read = "nothing"    # all | all-but-set-apart | nothing
 agents-do = "read"         # read | drafts | tidy
+set-apart-secrets = true        # passwords, codes, keys: set apart for agents
+set-apart-confidential = true   # "confidentiel", "NDA", "ne pas diffuser"…
+set-apart-senders = []          # addresses, or "@domain"
 daily-budget-mb = 2000     # what the copy fetches each rolling 24 hours

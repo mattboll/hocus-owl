@@ -3,6 +3,7 @@
 //! section 3). It knows nothing of sockets or IMAP; only the background
 //! process writes it ([`Store`]), readers open it read-only ([`Reader`]).
 
+mod apart;
 mod blob;
 mod copy;
 mod error;
@@ -20,6 +21,7 @@ mod search;
 mod store;
 mod threads;
 
+pub use apart::{Apart, ByHand, RescanAt, RescanPage, ToRecheck};
 pub use blob::hash_of;
 pub use copy::{
     Adoptable, CopyCounts, CopyPhase, CopyProgress, HeadersFloor, Listed, Placed, Queued, SyncState,
@@ -46,7 +48,7 @@ pub use search::{Found, Hit};
 pub use store::{
     Address, AddressRole, AttachmentId, Checked, Content, DEFAULT_RESERVE, DateSource, Fetch,
     NewAttachment, NewMessage, Options, Parsed, Pause, PendingAttachment, Put, Recovered,
-    SNIPPET_CHARS, Store, StoreState, TextStatus,
+    SNIPPET_CHARS, Store, StoreState, TextStatus, snippet,
 };
 pub use threads::{Decision, Lookup, Member, SameSubject, ThreadId, Unthreaded};
 

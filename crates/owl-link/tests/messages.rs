@@ -60,6 +60,11 @@ fn requests() -> Vec<Request> {
             account: account("travail"),
             action: CopyAction::Pause,
         },
+        Request::SetApart {
+            account: account("travail"),
+            conversation: "t2210".to_owned(),
+            on: true,
+        },
     ]
 }
 

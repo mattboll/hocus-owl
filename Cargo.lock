@@ -1673,6 +1673,7 @@ name = "owl-sync"
 version = "0.1.0"
 dependencies = [
  "chrono",
+ "owl-apart",
  "owl-bench",
  "owl-config",
  "owl-imap",

@@ -41,6 +41,7 @@ fn a_fresh_store_has_every_table() {
         [
             "addresses",
             "apart_by_hand",
+            "apart_conversations",
             "attachments",
             "changes",
             "fetches",
@@ -555,7 +556,7 @@ fn a_v3_store_with_rows_migrates_to_v4_and_keeps_them() {
     let version: i64 = sql
         .query_row("PRAGMA user_version", [], |r| r.get(0))
         .unwrap();
-    assert_eq!(version, 4);
+    assert_eq!(version, LATEST);
     assert_eq!(dump_as(&sql, &before), before, "a v3 row changed");
     let new: Vec<(i64, i64, i64, Option<String>)> = sql
         .prepare("SELECT id, apart, apart_version, snippet FROM messages ORDER BY id")
@@ -586,6 +587,84 @@ fn a_v3_store_with_rows_migrates_to_v4_and_keeps_them() {
     assert_eq!(check, "ok");
     drop(sql);
     Reader::open(&bench.dir, &bench.account).unwrap();
+}
+
+/// Migration 0005 on a v4 store whose messages have verdicts: every row
+/// kept, and each conversation's state is what its messages give (a
+/// secret; one never checked; one checked under older rules; one clear).
+#[test]
+fn a_v4_store_with_verdicts_migrates_to_v5_and_keeps_them() {
+    let bench = Bench::new();
+    let mut sql = v1_store(&bench);
+    assert_eq!(migrate(&mut sql, &MIGRATIONS[..4]).unwrap(), 4);
+    sql.execute_batch(
+        "INSERT INTO threads (gm_thrid) VALUES (NULL);
+         UPDATE messages SET thread = 2 WHERE id = 7;
+         UPDATE meta SET apart_version = 2;
+         UPDATE messages SET apart = 1, apart_version = 2 WHERE id = 1;
+         UPDATE messages SET apart_version = 1 WHERE id = 2;
+         UPDATE messages SET apart_version = 2 WHERE id = 7;",
+    )
+    .unwrap();
+    let before = dump(&sql);
+    for (table, _) in &before {
+        if !table.starts_with("fts_") {
+            sql.execute_batch(&format!(
+                "CREATE TEMP TABLE {table}_v1_columns AS SELECT * FROM {table} WHERE 0"
+            ))
+            .unwrap();
+        }
+    }
+    let one: i64 = sql
+        .query_row("SELECT thread FROM messages WHERE id = 1", [], |r| r.get(0))
+        .unwrap();
+
+    let store = Store::open(&bench.dir, &bench.account, Options::default()).unwrap();
+    let clock = owl_query::Clock::new(owl_query::Day::new(2026, 11, 22).unwrap());
+    let query = |q: &str| owl_query::parse(q, clock).unwrap();
+    let agent = Audience::Agent {
+        read: AgentsRead::AllButSetApart,
+        mask: 0b11,
+        senders: Vec::new(),
+    };
+    // The plain one alone is found by a word.
+    let found = store.query(&query("bonjour"), &agent, 50, None).unwrap();
+    assert_eq!(
+        found
+            .page
+            .iter()
+            .map(|c| (c.newest.0, c.set_apart))
+            .collect::<Vec<_>>(),
+        [(7, false)]
+    );
+    drop(store);
+
+    let version: i64 = sql
+        .query_row("PRAGMA user_version", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(version, 5);
+    assert_eq!(dump_as(&sql, &before), before, "a v4 row changed");
+    let carried: Vec<(i64, i64)> = sql
+        .prepare("SELECT id, conversation_apart FROM messages ORDER BY id")
+        .unwrap()
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    assert_eq!(carried, [(1, 1 | 8), (2, 1 | 8), (7, 0)]);
+    let kept: Vec<(i64, i64)> = sql
+        .prepare("SELECT conversation, reasons FROM apart_conversations ORDER BY conversation")
+        .unwrap()
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    // 1's secret and 2's older rules, in their one conversation.
+    assert_eq!(kept, [(one, 1 | 8)]);
+    let check: String = sql
+        .query_row("PRAGMA integrity_check", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(check, "ok");
 }
 
 #[test]

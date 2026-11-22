@@ -4,13 +4,16 @@
 //! survey before the first copy ([`survey`]); the first copy itself
 //! ([`Copy`]), under the budget of its store's ledger; keeping up
 //! ([`CatchUp`]); one account's whole sync, kept running ([`Runner`]); and
-//! conversations ([`threads`]).
+//! conversations ([`threads`]); and the set-apart check where mail is
+//! stored ([`apart`]), with its rescan ([`rescan`]).
 
+pub mod apart;
 mod catch_up;
 pub mod clock;
 mod copy;
 mod message;
 mod open;
+pub mod rescan;
 mod runner;
 mod storage;
 pub mod survey;
