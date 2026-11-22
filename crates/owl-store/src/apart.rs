@@ -11,6 +11,7 @@ use rusqlite::{OptionalExtension, Transaction, params};
 
 use crate::error::StoreError;
 use crate::query::ConversationId;
+use crate::rescan::{Pass, RescanAt, RescanPage, walk};
 use crate::store::{Store, now};
 use crate::threads::ThreadId;
 
@@ -39,31 +40,6 @@ const REBUILD: &str = "
     WHERE conversation_apart <> coalesce((
         SELECT reasons FROM apart_conversations
         WHERE conversation = coalesce(messages.thread, -messages.id)), 0);";
-
-/// Where the rescan is, newest first: the last message it looked at.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct RescanAt {
-    pub internal_date: i64,
-    pub id: LocalId,
-}
-
-/// A message to check again.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ToRecheck {
-    pub id: LocalId,
-    pub internal_date: i64,
-    /// Only its headers are here: its subject is what there is to check.
-    pub headers_only: bool,
-    pub subject: String,
-}
-
-/// One step of the rescan.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct RescanPage {
-    pub to_check: Vec<ToRecheck>,
-    /// Where the next step starts; `None` once the oldest was looked at.
-    pub next: Option<RescanAt>,
-}
 
 /// What setting a conversation apart by hand did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -196,44 +172,7 @@ impl Store {
         limit: usize,
     ) -> Result<RescanPage, StoreError> {
         let version = self.apart_version()?;
-        let (date, id) = after.map_or((i64::MAX, i64::MAX), |a| (a.internal_date, a.id.0));
-        let mut statement = self
-            .db
-            .prepare_cached(
-                "SELECT id, internal_date, apart_version, content = 'headers', subject
-                 FROM messages WHERE (internal_date, id) < (?1, ?2)
-                 ORDER BY internal_date DESC, id DESC LIMIT ?3",
-            )
-            .map_err(StoreError::sqlite("finding messages to check again"))?;
-        let rows: Vec<(i64, i64, u32, bool, String)> = statement
-            .query_map(params![date, id, scan], |r| {
-                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
-            })
-            .and_then(|rows| rows.collect())
-            .map_err(StoreError::sqlite("finding messages to check again"))?;
-        let mut page = RescanPage::default();
-        let mut last = None;
-        for (id, internal_date, checked, headers_only, subject) in &rows {
-            last = Some(RescanAt {
-                internal_date: *internal_date,
-                id: LocalId(*id),
-            });
-            if *checked == version && version != 0 {
-                continue;
-            }
-            page.to_check.push(ToRecheck {
-                id: LocalId(*id),
-                internal_date: *internal_date,
-                headers_only: *headers_only,
-                subject: subject.clone(),
-            });
-            if page.to_check.len() == limit {
-                break;
-            }
-        }
-        let ended = rows.len() < scan as usize && page.to_check.len() < limit;
-        page.next = if ended { None } else { last };
-        Ok(page)
+        walk(&self.db, Pass::Apart, version, after, scan, limit)
     }
 
     /// A message checked again by the rescan: its verdict, and the snippet

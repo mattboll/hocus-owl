@@ -35,6 +35,42 @@ pub fn deceptive(text: &str, target: &str) -> Option<Deception> {
     })
 }
 
+/// Each deceptive link's domains among `links` (text, target), once, in
+/// their order: what the store keeps.
+pub fn deceptions<'a>(links: impl IntoIterator<Item = (&'a str, &'a str)>) -> Vec<Deception> {
+    let mut found: Vec<Deception> = Vec::new();
+    for (text, target) in links {
+        if let Some(d) = deceptive(text, target)
+            && !found.contains(&d)
+        {
+            found.push(d);
+        }
+    }
+    found
+}
+
+/// As the store keeps them: a line each, the text's domain then the
+/// target's (registrable domains hold no white space).
+pub fn to_column(deceptions: &[Deception]) -> String {
+    deceptions
+        .iter()
+        .map(|d| format!("{} {}", d.text_domain, d.target_domain))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// What [`to_column`] wrote.
+pub fn from_column(column: &str) -> Vec<Deception> {
+    column
+        .lines()
+        .filter_map(|line| line.split_once(' '))
+        .map(|(text, target)| Deception {
+            text_domain: text.to_owned(),
+            target_domain: target.to_owned(),
+        })
+        .collect()
+}
+
 /// The known redirector a host is, or is under.
 pub fn redirector(host: &str) -> Option<&'static str> {
     let host = host.trim_end_matches('.').to_ascii_lowercase();
@@ -162,6 +198,19 @@ mod tests {
             Some("list-manage.com")
         );
         assert_eq!(redirector("notlist-manage.com"), None);
+    }
+
+    #[test]
+    fn deceptions_are_kept_once_and_read_back() {
+        let found = deceptions([
+            ("bank.example", "https://evil.example/a"),
+            ("Voir", "https://evil.example/b"),
+            ("bank.example", "https://evil.example/c"),
+            ("shop.example", "https://other.example/"),
+        ]);
+        assert_eq!(found.len(), 2);
+        assert_eq!(from_column(&to_column(&found)), found);
+        assert_eq!(from_column(""), []);
     }
 
     #[test]

@@ -6,6 +6,7 @@ mod common;
 mod copy;
 mod corpus;
 mod crash;
+mod facts;
 mod journal;
 mod query;
 mod schema;

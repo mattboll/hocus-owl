@@ -1,0 +1,8 @@
+# Local parts that say no one reads the replies (section 14): an address
+# whose local part, lower case, its separators (`-`, `_`, `.`) and any
+# `+tag` dropped, holds one of these is automated mail. Generic words only,
+# French and English; never a list of senders.
+noreply
+donotreply
+nepasrepondre
+nerepondezpas

@@ -29,8 +29,7 @@ use owl_secrets::{Credentials, GoaLookup, GoaSignIn, Secret, SignIn, SignInOutco
 use owl_store::{CopyPhase, Options, Store};
 use owl_sync::clock::TestClock;
 use owl_sync::{
-    Clock, Control, Copy, Opener, Outcome, RunSettings, Runner, Schedule, Settings, State,
-    StoreThread,
+    Clock, Control, Copy, Opener, Outcome, RunSettings, Runner, Schedule, State, StoreThread,
 };
 use tokio::sync::{mpsc, watch};
 
@@ -480,7 +479,7 @@ async fn copy_child() {
 
 async fn copy_until_done(storage: &StoreThread, clock: &TestClock) -> Outcome {
     let mut opener = opener(&address(), &Wire::default());
-    let copy = Copy::new(storage, clock, Settings { budget: BUDGET });
+    let copy = Copy::new(storage, clock, crate::bench::settings(BUDGET));
     loop {
         let mut session = open(&mut opener).await;
         let outcome = copy.run(&mut session).await.expect("the copy runs");
@@ -765,7 +764,11 @@ fn run(store: &Path, address: &str, wire: &Wire, schedule: Schedule, budget: u64
         opener(address, wire),
         storage,
         owl_sync::SystemClock,
-        RunSettings { budget, schedule },
+        RunSettings {
+            budget,
+            schedule,
+            account: crate::bench::facts_account(),
+        },
     );
     let (controls, receiver) = mpsc::unbounded_channel();
     let (sender, state) = watch::channel(State::Connecting);

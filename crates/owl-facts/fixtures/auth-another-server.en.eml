@@ -1,0 +1,10 @@
+Authentication-Results: mx.forwarder.example; spf=fail; dkim=fail; dmarc=fail
+From: Bob <bob@navy.example>
+To: Ada <ada@colibri.example>
+Subject: Lunch?
+Date: Sat, 07 Nov 2026 11:00:00 +0000
+Message-ID: <lunch-1@navy.example>
+MIME-Version: 1.0
+Content-Type: text/plain; charset=utf-8
+
+Lunch on Tuesday?

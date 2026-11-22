@@ -150,11 +150,13 @@ pub enum State {
 }
 
 /// A runner's settings.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RunSettings {
     /// Bytes per rolling 24 hours (`daily-budget-mb`).
     pub budget: u64,
     pub schedule: Schedule,
+    /// Who the mail is for, and its server: each message's facts.
+    pub account: owl_facts::Account,
 }
 
 /// One account's sync.
@@ -347,6 +349,7 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
     fn copy_settings(&self) -> Settings {
         Settings {
             budget: self.settings.budget,
+            account: self.settings.account.clone(),
         }
     }
 

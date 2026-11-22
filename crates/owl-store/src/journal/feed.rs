@@ -40,10 +40,13 @@ pub enum ChangeKind {
     /// text, a text checked again on its way to an agent), or its
     /// conversation set apart by hand, or no longer.
     Apart,
+    /// Messages' facts worked out again by their rescan, naming no
+    /// message: readers reload what they show.
+    Facts,
 }
 
 impl ChangeKind {
-    const ALL: [ChangeKind; 9] = [
+    const ALL: [ChangeKind; 10] = [
         ChangeKind::Message,
         ChangeKind::Attachment,
         ChangeKind::Damaged,
@@ -53,6 +56,7 @@ impl ChangeKind {
         ChangeKind::Cancelled,
         ChangeKind::Settled,
         ChangeKind::Apart,
+        ChangeKind::Facts,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -66,11 +70,12 @@ impl ChangeKind {
             ChangeKind::Cancelled => "cancelled",
             ChangeKind::Settled => "settled",
             ChangeKind::Apart => "apart",
+            ChangeKind::Facts => "facts",
         }
     }
 }
 
-pub(super) fn add_change(
+pub(crate) fn add_change(
     tx: &Transaction<'_>,
     what: ChangeKind,
     message: Option<LocalId>,

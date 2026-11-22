@@ -20,6 +20,25 @@ pub const DAY: i64 = 24 * 60 * 60;
 /// Long enough under load.
 pub const PATIENCE: Duration = Duration::from_secs(30);
 
+/// The copy's settings for the tests: `budget`, and mail received by the
+/// bench's user on its server.
+pub fn settings(budget: u64) -> Settings {
+    Settings {
+        budget,
+        account: facts_account(),
+    }
+}
+
+/// Who the bench's mail is for, as its facts need it.
+pub fn facts_account() -> owl_facts::Account {
+    owl_facts::Account {
+        address: "owl@owl.example".to_owned(),
+        server: owl_facts::Server::Imap {
+            host: "127.0.0.1".to_owned(),
+        },
+    }
+}
+
 pub fn account() -> AccountId {
     AccountId::try_from("travail".to_owned()).unwrap()
 }
@@ -142,7 +161,7 @@ pub async fn copy_until_done(
     addr: std::net::SocketAddr,
     budget: u64,
 ) -> Outcome {
-    let copy = Copy::new(storage, clock, Settings { budget });
+    let copy = Copy::new(storage, clock, settings(budget));
     loop {
         let mut session = connect(addr).await;
         let outcome = copy.run(&mut session).await.expect("the copy runs");

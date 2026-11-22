@@ -1,0 +1,16 @@
+From: Colibri Livraisons <news@colibri-livraisons.example>
+To: ada@colibri.example
+Subject: =?utf-8?q?Nos_nouveaut=C3=A9s_de_novembre?=
+Date: Wed, 18 Nov 2026 10:00:00 +0100
+Message-ID: <lettre-2026-11@colibri-livraisons.example>
+List-Id: =?utf-8?q?Lettre_de_Colibri?= <lettre.colibri-livraisons.example>
+List-Unsubscribe: <https://colibri-livraisons.example/desinscription?u=42>
+Precedence: bulk
+MIME-Version: 1.0
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+<html><body>
+<h1>Nos nouveautés</h1>
+<p>Découvrez <a href="https://colibri-livraisons.example/novembre">la sélection du mois</a>.</p>
+</body></html>

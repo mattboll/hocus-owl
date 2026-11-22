@@ -26,6 +26,14 @@ use serde_json::Value;
 pub const WAIT: Duration = Duration::from_secs(10);
 const ALL_MAIL: &str = "[Gmail]/All Mail";
 
+/// Who the seeded mail is for, as its facts need it.
+fn mail_for() -> owl_facts::Account {
+    owl_facts::Account {
+        address: "owl@owl.example".to_owned(),
+        server: owl_facts::Server::Gmail,
+    }
+}
+
 pub fn id(name: &str) -> AccountId {
     AccountId::try_from(name.to_owned()).unwrap()
 }
@@ -240,7 +248,8 @@ impl Seeder {
             uid: n,
             day: "2026-09-21".to_owned(),
         };
-        let mut message = owl_sync::whole(raw, 1_790_000_000 + i64::from(n) * 3_600, fetch);
+        let date = 1_790_000_000 + i64::from(n) * 3_600;
+        let mut message = owl_sync::whole(raw, date, fetch, &mail_for());
         message.gm_msgid = Some(GmMsgId(1_790_000_000_000_000_000 + u64::from(n)));
         message.gm_thrid = Some(1_790_000_000_000_000_000 + u64::from(n));
         message.locations = vec![Uid {

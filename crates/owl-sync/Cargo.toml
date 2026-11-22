@@ -18,6 +18,7 @@ test-clock = []
 chrono.workspace = true
 owl-apart.workspace = true
 owl-config.workspace = true
+owl-facts = { workspace = true, features = ["mime"] }
 owl-imap.workspace = true
 owl-mime.workspace = true
 owl-secrets.workspace = true

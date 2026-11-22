@@ -17,6 +17,7 @@ path = "src/main.rs"
 chrono.workspace = true
 owl-config.workspace = true
 owl-extract.workspace = true
+owl-facts.workspace = true
 owl-imap.workspace = true
 owl-link.workspace = true
 owl-mime.workspace = true

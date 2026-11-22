@@ -21,6 +21,14 @@ use rustix::process::{Pid, Signal, kill_process};
 /// Where the seeded mail is, as on Gmail.
 const ALL_MAIL: &str = "[Gmail]/All Mail";
 
+/// Who the seeded mail is for, as its facts need it.
+fn mail_for() -> owl_facts::Account {
+    owl_facts::Account {
+        address: "owl@owl.example".to_owned(),
+        server: owl_facts::Server::Gmail,
+    }
+}
+
 /// How long a daemon has to start, or to stop.
 pub const WAIT: Duration = Duration::from_secs(10);
 
@@ -359,7 +367,7 @@ impl Seeder {
             uid: n,
             day: "2026-09-21".to_owned(),
         };
-        let mut message = owl_sync::whole(raw, date, fetch);
+        let mut message = owl_sync::whole(raw, date, fetch, &mail_for());
         message.gm_msgid = Some(GmMsgId(1_790_000_000_000_000_000 + u64::from(n)));
         message.gm_thrid = Some(1_790_000_000_000_000_000 + u64::from(n));
         message.locations = vec![Uid {
