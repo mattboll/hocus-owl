@@ -149,6 +149,28 @@ impl Reader {
         crate::apart_list::list(&self.db, mask, senders, limit, cursor)
     }
 
+    /// A list's entries, newest first, the inbox's automated mail folded
+    /// by source (window-reading.md, section 5). `apart`: what agents do
+    /// not read of the account, when they read all but that; the rows'
+    /// chip and the "set apart" list read it.
+    pub fn list(
+        &self,
+        list: crate::List,
+        apart: Option<&crate::AgentsApart>,
+    ) -> Result<crate::Listing, StoreError> {
+        crate::lists::listing(&self.db, list, apart)
+    }
+
+    /// The rows of `asked` (a conversation and the message it shows), in
+    /// that order: a page of a list.
+    pub fn rows(
+        &self,
+        asked: &[(crate::ConversationId, LocalId)],
+        apart: Option<&crate::AgentsApart>,
+    ) -> Result<Vec<crate::RowRead>, StoreError> {
+        crate::lists::rows(&self.db, asked, apart)
+    }
+
     /// The raw bytes, checked against their hash. A damaged message is
     /// only reported: marking it is the writer's.
     pub fn read_raw(&self, id: LocalId) -> Result<Vec<u8>, ReadError> {

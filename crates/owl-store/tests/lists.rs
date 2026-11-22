@@ -1,0 +1,211 @@
+//! The window's lists (window-reading.md, section 5): folds by source from
+//! two conversations on, never an important mail, every mail of a fold;
+//! the rows a page reads.
+
+use owl_facts::{Facts, Fold};
+use owl_store::{AgentsApart, Apart, ConversationId, EntryKind, List, Reader, RowRead, Store};
+use owl_types::LocalId;
+
+use crate::common::{Bench, Mail};
+
+/// Invented mail number `n` in conversation `thread`, `minutes` after the
+/// first, automated from `source` when one is given.
+fn put(
+    store: &mut Store,
+    n: u64,
+    thread: u64,
+    source: Option<&str>,
+    direct: bool,
+    labels: &[&str],
+) -> LocalId {
+    let mail = Mail::new(n);
+    let mut message = mail.message();
+    message.gm_thrid = Some(thread);
+    message.labels = labels.iter().map(|l| (*l).to_owned()).collect();
+    message.flags = if n.is_multiple_of(2) {
+        vec!["\\Seen".to_owned()]
+    } else {
+        Vec::new()
+    };
+    message.apart = Apart {
+        reasons: 0,
+        version: 1,
+    };
+    message.facts = Some(Facts {
+        automated: source.is_some(),
+        direct,
+        fold: source.map(|s| Fold {
+            source: s.to_owned(),
+            title: format!("Title of {s}"),
+        }),
+        ..Facts::default()
+    });
+    store.put(&message).unwrap().id()
+}
+
+/// Source `a.example` in three conversations (one of two mails, one with
+/// an important mail), `b.example` in one, a person in one.
+fn seeded(bench: &Bench) -> Vec<LocalId> {
+    let mut store = bench.open();
+    store.set_apart_version(1).unwrap();
+    let inbox = &["\\Inbox"][..];
+    vec![
+        put(&mut store, 1, 10, Some("a.example"), false, inbox),
+        put(&mut store, 2, 10, Some("a.example"), false, inbox),
+        put(&mut store, 3, 20, Some("a.example"), false, inbox),
+        // Automated and important: never so by the facts' rules, but the
+        // list must not fold it whatever says it is.
+        put(&mut store, 4, 30, Some("a.example"), true, inbox),
+        put(&mut store, 5, 40, Some("b.example"), false, inbox),
+        put(&mut store, 6, 50, None, true, inbox),
+        put(&mut store, 7, 60, None, false, &["\\Sent"]),
+    ]
+}
+
+fn reader(bench: &Bench) -> Reader {
+    Reader::open(&bench.dir, &bench.account).unwrap()
+}
+
+/// The conversation `id` is the newest message of.
+fn thread_of(reader: &Reader, id: LocalId) -> ConversationId {
+    let all = reader.list(List::AllMail, None).unwrap();
+    all.entries
+        .iter()
+        .find_map(|e| match e.kind {
+            EntryKind::Conversation { id: c, newest, .. } if newest == id => Some(c),
+            _ => None,
+        })
+        .unwrap()
+}
+
+#[test]
+fn folds_by_source_from_two_conversations_and_never_an_important_mail() {
+    let bench = Bench::new();
+    let ids = seeded(&bench);
+    let reader = reader(&bench);
+    let inbox = reader.list(List::Inbox, None).unwrap();
+
+    // Newest first: the person's mail (6), b's lone conversation (5), the
+    // important one of a (4), then a's fold at its newest mail (3).
+    let kinds: Vec<EntryKind> = inbox.entries.iter().map(|e| e.kind).collect();
+    assert_eq!(kinds.len(), 4, "{kinds:?}");
+    let newest = |k: &EntryKind| match k {
+        EntryKind::Conversation { newest, .. } => Some(*newest),
+        EntryKind::Fold(_) => None,
+    };
+    assert_eq!(newest(&kinds[0]), Some(ids[5]));
+    assert_eq!(newest(&kinds[1]), Some(ids[4]), "one alone stays a row");
+    assert_eq!(
+        newest(&kinds[2]),
+        Some(ids[3]),
+        "an important mail is never folded"
+    );
+    assert_eq!(kinds[3], EntryKind::Fold(0));
+
+    let fold = &inbox.folds[0];
+    assert_eq!(fold.source, "a.example");
+    assert_eq!(fold.title, "Title of a.example");
+    assert_eq!(fold.subject, "Message 3");
+    // Every mail, newest first: both of the first conversation's.
+    let mails: Vec<LocalId> = fold.mails.iter().map(|m| m.message).collect();
+    assert_eq!(mails, vec![ids[2], ids[1], ids[0]]);
+    assert_eq!(fold.mails[1].conversation, fold.mails[2].conversation);
+    assert_eq!(fold.date, inbox.entries[3].date);
+}
+
+#[test]
+fn sent_and_all_mail_are_not_folded() {
+    let bench = Bench::new();
+    let ids = seeded(&bench);
+    let reader = reader(&bench);
+    let sent = reader.list(List::Sent, None).unwrap();
+    assert_eq!(sent.entries.len(), 1);
+    assert!(sent.folds.is_empty());
+    let all = reader.list(List::AllMail, None).unwrap();
+    assert!(all.folds.is_empty());
+    // Six conversations: 1 and 2 are one.
+    assert_eq!(all.entries.len(), 6);
+    assert!(matches!(
+        all.entries[0].kind,
+        EntryKind::Conversation { newest, .. } if newest == ids[6]
+    ));
+}
+
+#[test]
+fn rows_say_what_a_row_shows() {
+    let bench = Bench::new();
+    let ids = seeded(&bench);
+    let reader = reader(&bench);
+    let first = thread_of(&reader, ids[1]);
+    let rows: Vec<RowRead> = reader
+        .rows(
+            &[(first, ids[1]), (thread_of(&reader, ids[5]), ids[5])],
+            None,
+        )
+        .unwrap();
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0].messages, 2);
+    // Mail 1 is unread (odd), 2 read: the conversation is unread.
+    assert!(rows[0].unread);
+    assert!(rows[0].automated);
+    assert!(!rows[0].important);
+    assert_eq!(rows[0].subject, "Message 2");
+    assert_eq!(rows[0].who, "Ada Lovelace");
+    assert_eq!(rows[0].to.as_deref(), Some("bob@example.org"));
+    assert!(rows[1].important);
+    assert!(!rows[1].unread);
+    assert!(rows[1].apart.is_empty());
+}
+
+#[test]
+fn what_agents_do_not_read_is_its_own_list() {
+    let bench = Bench::new();
+    let ids = seeded(&bench);
+    {
+        let mut store = bench.open();
+        store.add_apart(ids[5], owl_types::apart::SECRET).unwrap();
+    }
+    let reader = reader(&bench);
+    let secrets = AgentsApart {
+        mask: owl_types::apart::SECRET,
+        senders: Vec::new(),
+    };
+    let listed = reader.list(List::SetApart, Some(&secrets)).unwrap();
+    assert_eq!(listed.entries.len(), 1);
+    let EntryKind::Conversation { id, newest, chips } = listed.entries[0].kind else {
+        panic!("a fold among what is set apart");
+    };
+    assert_eq!(newest, ids[5]);
+    assert!(chips);
+    let row = &reader.rows(&[(id, newest)], Some(&secrets)).unwrap()[0];
+    assert_eq!(row.apart, vec![owl_store::ApartReason::Secret]);
+    // Not counted by the account: nothing is set apart.
+    let none = AgentsApart::default();
+    assert!(
+        reader
+            .list(List::SetApart, Some(&none))
+            .unwrap()
+            .entries
+            .is_empty()
+    );
+    assert!(
+        reader
+            .list(List::SetApart, None)
+            .unwrap()
+            .entries
+            .is_empty()
+    );
+    // By a sender the account names.
+    let sender = AgentsApart {
+        mask: 0,
+        senders: vec!["@example.com".to_owned()],
+    };
+    assert_eq!(
+        reader
+            .list(List::SetApart, Some(&sender))
+            .unwrap()
+            .entries
+            .len(),
+        6
+    );
+}
