@@ -396,16 +396,19 @@ fn entities(value: &str) -> String {
 /// The page an HTML mail is drawn on: on a light "paper" card in both
 /// themes (CONT-59), unless it declares its own dark styles, then in the
 /// theme's colours; clipped to its card (CONT-12); images and tables never
-/// wider than it (CONT-60).
+/// wider than it (CONT-60). Around the card, the window's reading pane's
+/// own colour (the mockup's `--paper`); the card's rim is its `--rim`.
 pub fn page(cleaned: &Cleaned, theme: Theme) -> String {
-    let around = match theme {
-        Theme::Light => "#f4f5f8",
-        Theme::Dark => "#161a26",
+    let (around, rim) = match theme {
+        Theme::Light => ("#ffffff", "rgba(20,25,38,.09)"),
+        Theme::Dark => ("#181d2b", "rgba(255,255,255,.07)"),
     };
     let card = match (cleaned.declares_dark, theme) {
-        (true, Theme::Dark) => "background:transparent;color:#e7e9f0;",
-        _ => "background:#ffffff;color:#1d2230;",
+        (true, Theme::Dark) => "background:transparent;color:#e7e9f0;".to_owned(),
+        (false, Theme::Dark) => "background:#f7f7f5;color:#1d2230;".to_owned(),
+        _ => "background:#ffffff;color:#1d2230;".to_owned(),
     };
+    let card = format!("{card}border:1px solid {rim};border-radius:10px;");
     let scheme = if cleaned.declares_dark {
         "light dark"
     } else {

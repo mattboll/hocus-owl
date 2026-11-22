@@ -17,6 +17,10 @@ use iced_test::runtime::task::into_stream;
 use owl_config::Paths;
 use owl_link::{ClientLine, Request};
 use owl_window::desktop::{Desktop, Program};
+use owl_window::reader::{
+    self,
+    process::{self, Hosted},
+};
 use owl_window::{Boot, Message, Window, fonts};
 use owl_words::Lang;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -152,6 +156,8 @@ pub fn noting_desktop(bench: &Bench, noted: &Path) -> Desktop {
         online_accounts: note("online-accounts"),
         browser: note("browser"),
         files: note("files"),
+        opener: note("opener"),
+        ..Desktop::none()
     }
 }
 
@@ -160,12 +166,26 @@ pub fn noted(path: &Path) -> String {
     std::fs::read_to_string(path).unwrap_or_default()
 }
 
-/// The window, its link through `socket`, driven by the test.
+/// The window, its link through `socket`, driven by the test; its reader
+/// process run by the test as the window's subscription would.
 pub struct Driven {
     pub window: Window,
-    link: Linked,
+    link: Option<Linked>,
+    reader: Option<(
+        iced::futures::channel::mpsc::Receiver<Hosted>,
+        tokio::task::JoinHandle<()>,
+    )>,
     outputs: mpsc::UnboundedSender<Message>,
     fed: mpsc::UnboundedReceiver<Message>,
+}
+
+impl Drop for Driven {
+    fn drop(&mut self) {
+        // The reader is killed with its task's child.
+        if let Some((_, task)) = &self.reader {
+            task.abort();
+        }
+    }
 }
 
 fn settings() -> Settings {
@@ -190,13 +210,28 @@ impl Driven {
             desktop,
             clock: owl_window::clock::Clock::System,
         };
+        Driven::boot(bench, Some(socket), boot)
+    }
+
+    /// The window as `boot` says, linked through `socket` when there is
+    /// one; its reader started when `boot`'s desktop names one there.
+    pub fn boot(bench: &Bench, socket: Option<&Path>, boot: Boot) -> Driven {
+        let program = boot.desktop.reader.clone();
         let (window, _) = Window::new(boot);
-        let mut setup = bench.setup();
-        setup.socket = socket.to_owned();
+        let link = socket.map(|socket| {
+            let mut setup = bench.setup();
+            setup.socket = socket.to_owned();
+            Linked::start(setup)
+        });
+        let reader = program.is_file().then(|| {
+            let (tx, rx) = iced::futures::channel::mpsc::channel(64);
+            (rx, tokio::spawn(process::run(program, tx)))
+        });
         let (outputs, fed) = mpsc::unbounded_channel();
         Driven {
             window,
-            link: Linked::start(setup),
+            link,
+            reader,
             outputs,
             fed,
         }
@@ -224,12 +259,26 @@ impl Driven {
         let deadline = tokio::time::Instant::now() + PATIENCE;
         while !done(&self.window) {
             assert!(tokio::time::Instant::now() < deadline, "never: {what}");
+            let (link, hosting, fed) = (&mut self.link, &mut self.reader, &mut self.fed);
+            let link = async {
+                match link {
+                    Some(link) => link.recv().await,
+                    None => std::future::pending().await,
+                }
+            };
+            let hosted = async {
+                match hosting {
+                    Some((events, _)) => events.next().await,
+                    None => std::future::pending().await,
+                }
+            };
             let message = tokio::select! {
-                event = self.link.recv() => match event {
+                event = link => match event {
                     Some(event) => Message::Link(event),
                     None => panic!("the link ended"),
                 },
-                Some(message) = self.fed.recv() => message,
+                Some(event) = hosted => Message::Reader(reader::Msg::Hosted(event)),
+                Some(message) = fed.recv() => message,
                 // What happens outside the window (a file a program
                 // wrote) is looked at again.
                 () = tokio::time::sleep(Duration::from_millis(20)) => continue,

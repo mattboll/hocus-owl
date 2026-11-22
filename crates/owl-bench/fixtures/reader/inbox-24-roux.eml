@@ -1,0 +1,20 @@
+From: Bastien Roux <bastien.roux@ondine.example>
+To: Alex Martin <alex.martin@ondine.example>
+Subject: Contrat de maintenance 2027, signé
+Date: Thu, 26 Nov 2026 05:50:00 +0100
+Message-ID: <contrat-2027@ondine.example>
+MIME-Version: 1.0
+Content-Type: multipart/encrypted; protocol="application/pgp-encrypted"; boundary="enc-inbox-24-roux"
+
+--enc-inbox-24-roux
+Content-Type: application/pgp-encrypted
+
+Version: 1
+--enc-inbox-24-roux
+Content-Type: application/octet-stream; name="encrypted.asc"
+
+-----BEGIN PGP MESSAGE-----
+
+aGVsbG8gZnJvbSBhIGZpeHR1cmUgd3JpdHRlbiBmb3IgdGhlIHRlc3QgYmVuY2g=
+-----END PGP MESSAGE-----
+--enc-inbox-24-roux--

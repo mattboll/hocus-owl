@@ -10,6 +10,7 @@ pub mod fonts;
 pub mod link;
 pub mod list;
 pub mod portal;
+pub mod reader;
 pub mod sheets;
 pub mod sidebar;
 pub mod states;

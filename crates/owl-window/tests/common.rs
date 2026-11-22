@@ -89,6 +89,39 @@ impl Bench {
         ids
     }
 
+    /// The reader's fixtures (owl-bench's `reader/`) in `account`'s store
+    /// beside the world's, as the copy writes them; `headers_only` names
+    /// those stored by their header only. Their ids by file name.
+    pub fn seed_reader(
+        &self,
+        account: &str,
+        address: &str,
+        headers_only: &[&str],
+    ) -> Vec<(String, LocalId)> {
+        let mut store = self.writer(account);
+        let mut ids = Vec::new();
+        let files = owl_bench::fixture_messages("reader")
+            .into_iter()
+            .chain(owl_bench::fixture_messages("world/perso"));
+        for (n, path) in files.enumerate() {
+            let raw = fs::read(&path).unwrap();
+            let name = path.file_name().unwrap().to_string_lossy().into_owned();
+            // The phishing mail only, of Perso's.
+            if path.parent().is_some_and(|p| p.ends_with("perso")) && !name.contains("colibri") {
+                continue;
+            }
+            let uid = 1000 + u32::try_from(n).unwrap();
+            let id = if headers_only.contains(&name.as_str()) {
+                put_headers_only(&mut store, address, &raw, uid)
+            } else {
+                put_mail(&mut store, address, &raw, uid, &name)
+            };
+            ids.push((name, id));
+        }
+        owl_sync::threads::thread_new(&mut store).unwrap();
+        ids
+    }
+
     /// `account`'s store, as its writer: what a test seeds it with.
     pub fn writer(&self, account: &str) -> Store {
         Store::open(&self.store_dir(account), &id(account), Options::default())
@@ -203,6 +236,41 @@ pub fn put_mail(store: &mut Store, address: &str, raw: &[u8], uid: u32, name: &s
     store.put(&message).unwrap().id()
 }
 
+/// `raw` stored by its header only, as the copy's first phase leaves it.
+pub fn put_headers_only(store: &mut Store, address: &str, raw: &[u8], uid: u32) -> LocalId {
+    let end = raw
+        .windows(4)
+        .position(|w| w == b"\r\n\r\n")
+        .map_or(raw.len(), |i| i + 4);
+    let mail_for = owl_facts::Account {
+        address: address.to_owned(),
+        server: owl_facts::Server::Gmail,
+    };
+    let fetch = Fetch {
+        mailbox: "[Gmail]/All Mail".to_owned(),
+        uidvalidity: 7,
+        uid,
+        day: "2026-11-26".to_owned(),
+    };
+    let mut message = owl_sync::whole(&raw[..end], date_of(raw), fetch, &mail_for);
+    message.content = owl_store::Content::Headers {
+        size: raw.len() as u64,
+    };
+    message.fetch = None;
+    message.visible_text.clear();
+    message.attachments.clear();
+    message.hidden_chars = 0;
+    message.damage.clear();
+    message.gm_msgid = Some(GmMsgId(1_800_000_000_000_000_000 + u64::from(uid)));
+    message.locations = vec![Uid {
+        mailbox: "[Gmail]/All Mail".to_owned(),
+        validity: UidValidity(NonZeroU32::new(7).unwrap()),
+        uid: NonZeroU32::new(uid).unwrap(),
+    }];
+    message.labels = vec!["\\Inbox".to_owned()];
+    store.put(&message).unwrap().id()
+}
+
 /// Runs `task` to its end in the test's runtime: each message it gives
 /// goes to `update`, and the task that gives is run in turn. What only
 /// iced's runtime does (scrolling, focus) is left out.
@@ -220,6 +288,22 @@ pub async fn drive<M: Send + 'static>(task: Task<M>, mut update: impl FnMut(M) -
     }
 }
 
+/// How the world's window starts on `account`, at the mockup's now.
+pub fn world_boot(bench: &Bench, account: &str, lang: Lang, desktop: Desktop) -> Boot {
+    Boot {
+        lang,
+        paths: bench.paths.clone(),
+        daemon: Daemon {
+            program: "/nonexistent/hocus-owl-daemon".into(),
+            env: Some(Vec::new()),
+        },
+        account: Some(id(account)),
+        session_bus: None,
+        clock: Clock::mockup(),
+        desktop,
+    }
+}
+
 /// The window on the world's Travail, its store seeded in `bench`, opened
 /// and its inbox read: the mockup's now, Travail up to date.
 pub async fn travail_window(bench: &Bench, lang: Lang, scheme: Scheme) -> Window {
@@ -228,18 +312,7 @@ pub async fn travail_window(bench: &Bench, lang: Lang, scheme: Scheme) -> Window
 
 /// The same, what it opens outside asked of `desktop`.
 pub async fn world_window(bench: &Bench, lang: Lang, scheme: Scheme, desktop: Desktop) -> Window {
-    let boot = Boot {
-        lang,
-        paths: bench.paths.clone(),
-        daemon: Daemon {
-            program: "/nonexistent/hocus-owl-daemon".into(),
-            env: Some(Vec::new()),
-        },
-        account: Some(id("travail")),
-        session_bus: None,
-        clock: Clock::mockup(),
-        desktop,
-    };
+    let boot = world_boot(bench, "travail", lang, desktop);
     let (mut window, _) = Window::new(boot);
     let _ = window.update(Message::Scheme(scheme));
     let opened = window.update(Message::Link(LinkEvent::Event(Box::new(accounts(

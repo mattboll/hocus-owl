@@ -1,0 +1,19 @@
+Authentication-Results: mx.google.com;
+       dkim=none;
+       spf=softfail (google.com: domain of security@bank.example does not designate 192.0.2.66 as permitted sender) smtp.mailfrom=security@bank.example;
+       dmarc=fail (p=REJECT) header.from=bank.example
+Received: from relay.evil.example (relay.evil.example [192.0.2.66])
+        by mx.google.com; Fri, 06 Nov 2026 09:00:02 +0000
+From: Bank Security <security@bank.example>
+To: ada@colibri.example
+Subject: Confirm your account
+Date: Fri, 06 Nov 2026 09:00:00 +0000
+Message-ID: <confirm-2@bank.example>
+MIME-Version: 1.0
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+<html><body>
+<p>Please confirm your account today.</p>
+<p>Write to <a href="https://evil.example/login">support@bank.example</a> or sign in.</p>
+</body></html>

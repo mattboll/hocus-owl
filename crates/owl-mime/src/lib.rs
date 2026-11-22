@@ -9,6 +9,7 @@
 //! (`visible.rs`) before html2text turns it to text. A panic in any of it
 //! is caught: the message is then `Failed`, and kept with what IMAP said.
 
+mod display;
 mod ids;
 mod params;
 mod parts;
@@ -21,6 +22,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use mail_parser::{AddressList, MessageParser, MessageRef};
 
+pub use display::{Display, display};
 pub use params::parameter;
 pub use provenance::{Authentication, Link, authentication_where};
 pub use visible::{Visible, visible_text};

@@ -1,0 +1,12 @@
+Written by hocus-owl's maintainers for the test bench (issue #71): mail
+for the reader's tests and screenshots, read in Travail beside the
+mockup's world (../world). inbox-21-rivage: Gmail says its
+authentication fails, and no link deceives (one check, a line).
+inbox-22-ondine: its DMARC passes, and a link whose text names another
+domain (one check, a line); its images may be shown always.
+inbox-23-dumas: attachments, a PDF, a PNG, a program named like a PDF
+(MZ bytes) and a shell script: the last two are only saved.
+inbox-24-roux: PGP/MIME encrypted, never drawn. inbox-25-benali: its
+closing boundary is missing (damaged structure, CONT-20); the tests also
+store it by its header only. Addresses in .example only; images and
+programs are a few bytes written here. Lines end in CRLF.

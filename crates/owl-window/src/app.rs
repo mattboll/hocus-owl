@@ -5,6 +5,7 @@
 //! the sidebar and the account's state, the narrow layout.
 
 use std::collections::HashMap;
+use std::path::Path;
 
 use iced::widget::{Space, column, container, row, stack, text_input};
 use iced::{Alignment, Background, Border, Color, Element, Length, Size, Subscription, Task};
@@ -19,6 +20,7 @@ use crate::fonts;
 use crate::link::{self, Connection, Daemon, LinkEvent, Setup};
 use crate::list::{self, List, Place};
 use crate::portal;
+use crate::reader::{self, Reader};
 use crate::sheets::{self, Sheets};
 use crate::sidebar::{self, Sidebar};
 use crate::states::{AccountState, Action};
@@ -72,6 +74,10 @@ pub enum Message {
     Sheet(sheets::Msg),
     /// The list's own: its entries and rows, scrolling, keys, clicks.
     List(list::Message),
+    /// The reader's: the conversation open, its mails, the reader process.
+    Reader(reader::Msg),
+    /// The window is open: its scale factor is asked for.
+    WindowOpened(iced::window::Id),
     /// Another list of the account shown (the sidebar's places).
     Show(Place),
     /// A minute went by.
@@ -110,10 +116,20 @@ pub struct Window {
     clock: Clock,
     desktop: Desktop,
     width: f32,
+    reader: Reader,
+    /// What the list had opened when the reader last followed it.
+    followed: Option<(Option<AccountId>, Option<list::Opened>)>,
 }
 
 impl Window {
     pub fn new(boot: Boot) -> (Window, Task<Message>) {
+        let reader = Reader::new(
+            boot.lang,
+            reader::Setup {
+                desktop: boot.desktop.clone(),
+                open_dir: boot.paths.runtime_dir().join("open"),
+            },
+        );
         let window = Window {
             lang: boot.lang,
             setup: Setup {
@@ -136,6 +152,8 @@ impl Window {
             clock: boot.clock,
             desktop: boot.desktop,
             width: 1280.0,
+            reader,
+            followed: None,
         };
         (window, Task::none())
     }
@@ -169,6 +187,11 @@ impl Window {
     /// The list shown.
     pub fn list(&self) -> &List {
         &self.list
+    }
+
+    /// The reader's pane.
+    pub fn reader(&self) -> &Reader {
+        &self.reader
     }
 
     /// An account's state, while the background process answers.
@@ -211,12 +234,14 @@ impl Window {
             Subscription::run_with(self.setup.clone(), link_events).map(Message::Link),
             Subscription::run_with(self.session_bus.clone(), schemes).map(Message::Scheme),
             self.sheets.subscription(),
+            self.reader.subscription().map(Message::Reader),
+            iced::window::open_events().map(Message::WindowOpened),
             iced::time::every(std::time::Duration::from_secs(60)).map(|_| Message::Tick),
             iced::window::resize_events().map(|(_, size)| Message::Resized(size)),
         ];
         // A sheet open takes the keyboard, Alt+1…9 included.
         if !self.sheets.is_open() {
-            all.push(iced::keyboard::listen().filter_map(list_key));
+            all.push(iced::keyboard::listen().filter_map(key));
             all.push(iced::keyboard::listen().filter_map(account_key));
         }
         // Frames only while a spinner turns.
@@ -228,12 +253,18 @@ impl Window {
         Subscription::batch(all)
     }
 
+    /// `message` handled; the reader then follows what the list opened.
     pub fn update(&mut self, message: Message) -> Task<Message> {
+        let task = self.step(message);
+        Task::batch([task, self.follow_list()])
+    }
+
+    fn step(&mut self, message: Message) -> Task<Message> {
         match message {
             Message::Link(event) => self.on_link(event),
             Message::Scheme(scheme) => {
                 self.scheme = scheme;
-                Task::none()
+                self.reader.set_scheme(scheme).map(Message::Reader)
             }
             Message::Opened(account, store) => {
                 if let Err(e) = &store {
@@ -260,8 +291,28 @@ impl Window {
             Message::Sheet(msg) => self.sheet(msg),
             // A sheet open takes the keyboard: the list's keys do not
             // reach the list behind it.
-            Message::List(list::Message::Key(_)) if self.sheets.is_open() => Task::none(),
+            Message::List(list::Message::Key(_)) | Message::Reader(reader::Msg::Key(_))
+                if self.sheets.is_open() =>
+            {
+                Task::none()
+            }
+            // The reader's sheet or popover first: Escape closes it.
+            Message::List(list::Message::Key(list::Key::Back)) if self.reader.modal() => {
+                self.reader_update(reader::Msg::Key(reader::Key::Close))
+            }
+            Message::List(list::Message::Key(_)) | Message::Reader(reader::Msg::Key(_))
+                if self.reader.modal() =>
+            {
+                Task::none()
+            }
+            // Enter on a link of the mail's opens it.
+            Message::List(list::Message::Key(list::Key::Open)) if self.reader.link_focused() => {
+                self.reader_update(reader::Msg::Key(reader::Key::Open))
+            }
             Message::List(message) => self.list.update(message).map(Message::List),
+            Message::Reader(msg) => self.reader_update(msg),
+            Message::WindowOpened(id) => iced::window::scale_factor(id)
+                .map(|scale| Message::Reader(reader::Msg::Scale(scale))),
             Message::Show(place) => self.show_list(place),
             Message::Tick => {
                 self.list.tick();
@@ -295,9 +346,36 @@ impl Window {
             },
             Message::Resized(size) => {
                 self.width = size.width;
+                let pane = if self.narrow() {
+                    size.width
+                } else {
+                    size.width - sidebar::WIDTH - list::WIDTH
+                };
+                self.reader.pane(pane);
                 Task::none()
             }
         }
+    }
+
+    fn reader_update(&mut self, msg: reader::Msg) -> Task<Message> {
+        let cx = reader_cx(self.lang, &self.link, &self.accounts, &self.current);
+        self.reader.update(msg, &cx).map(Message::Reader)
+    }
+
+    /// The reader shows what the list opened, when that changed.
+    fn follow_list(&mut self) -> Task<Message> {
+        let now = (self.current.clone(), self.list.opened());
+        if self.followed.as_ref() == Some(&now) {
+            return Task::none();
+        }
+        self.followed = Some(now);
+        let opened = self.list.opened().and_then(|opened| {
+            let account = self.current.clone()?;
+            let store = self.store(&account)?.clone();
+            Some((account, store, opened))
+        });
+        let cx = reader_cx(self.lang, &self.link, &self.accounts, &self.current);
+        self.reader.show(opened, &cx).map(Message::Reader)
     }
 
     fn on_sidebar(&mut self, message: sidebar::Message) -> Task<Message> {
@@ -494,7 +572,15 @@ impl Window {
                     .accounts
                     .iter()
                     .filter(|at| self.store(&at.id).is_none())
-                    .map(|at| (at.id.clone(), at.store.clone()))
+                    // The welcome names each store's database: its folder
+                    // is the store.
+                    .map(|at| {
+                        let dir = at
+                            .store
+                            .parent()
+                            .map_or_else(|| self.paths.store_dir(&at.id), Path::to_owned);
+                        (at.id.clone(), dir)
+                    })
                     .collect();
                 self.link = Link::Up(connection);
                 let shown = if self.choose_current() {
@@ -556,11 +642,16 @@ impl Window {
                 self.stores.retain(|id, _| known.contains(id));
                 self.sidebar.keep_only(&known);
                 // Another account, its inbox; the same, read again: its
-                // rights may have changed what is set apart.
+                // rights may have changed what is set apart, and which
+                // senders' images show.
                 let shown = if self.choose_current() {
                     Task::batch([self.show_list(Place::Inbox), self.caught_up()])
                 } else {
-                    self.show_list(self.list.place())
+                    let shown = self.show_list(self.list.place());
+                    let cx = reader_cx(self.lang, &self.link, &self.accounts, &self.current);
+                    let images = self.reader.accounts(cx.account).map(Message::Reader);
+                    let again = self.reader.changed(&cx).map(Message::Reader);
+                    Task::batch([shown, images, again])
                 };
                 let counted: Vec<Task<Message>> = known.iter().map(|id| self.recount(id)).collect();
                 let first = if self.accounts.is_empty() && !self.sheets.is_open() {
@@ -600,7 +691,9 @@ impl Window {
             Event::Changed { account, .. } => {
                 let counted = self.recount(&account);
                 if self.current.as_ref() == Some(&account) {
-                    Task::batch([self.list.changed().map(Message::List), counted])
+                    let cx = reader_cx(self.lang, &self.link, &self.accounts, &self.current);
+                    let reader = self.reader.changed(&cx).map(Message::Reader);
+                    Task::batch([self.list.changed().map(Message::List), counted, reader])
                 } else {
                     counted
                 }
@@ -646,14 +739,19 @@ impl Window {
         }
         page = page.push(panes.push(self.panes(look)));
         let win = look.t.win;
-        let page = container(page)
+        let page: Element<'_, Message> = container(page)
             .width(Length::Fill)
             .height(Length::Fill)
             .style(move |_| container::Style {
                 background: Some(win.into()),
                 ..container::Style::default()
-            });
-        self.sheets.view(self.lang, self.scheme, page.into())
+            })
+            .into();
+        let page = match self.reader.link_sheet(look, self.lang, Message::Reader) {
+            Some(sheet) => sheet.over(page, Some(Message::Reader(reader::Msg::CloseSheet))),
+            None => page,
+        };
+        self.sheets.view(self.lang, self.scheme, page)
     }
 
     fn side_context(&self, look: Look) -> sidebar::Context<'_> {
@@ -682,12 +780,26 @@ impl Window {
     fn panes(&self, look: Look) -> Element<'_, Message> {
         let paper = look.t.paper;
         let narrow = self.narrow();
+        let Some(account) = self.current.as_ref().and_then(|id| self.rights(id)) else {
+            return Space::new().width(Length::Fill).height(Length::Fill).into();
+        };
+        if self.store(&account.id).is_none() {
+            return Space::new().width(Length::Fill).height(Length::Fill).into();
+        }
         let reader = |top: Option<Element<'static, Message>>| {
             let mut inside = column![];
             if let Some(top) = top {
                 inside = inside.push(top);
             }
-            container(inside.push(Space::new().width(Length::Fill).height(Length::Fill)))
+            let read = reader::Cx {
+                look,
+                lang: self.lang,
+                clock: self.clock,
+                account: Some(account),
+                state: self.state(&account.id),
+                linked: matches!(self.link, Link::Up(_)),
+            };
+            container(inside.push(self.reader.view(read).map(Message::Reader)))
                 .width(Length::Fill)
                 .height(Length::Fill)
                 .style(move |_| container::Style {
@@ -695,12 +807,6 @@ impl Window {
                     ..container::Style::default()
                 })
         };
-        let Some(account) = self.current.as_ref().and_then(|id| self.rights(id)) else {
-            return Space::new().width(Length::Fill).height(Length::Fill).into();
-        };
-        if self.store(&account.id).is_none() {
-            return Space::new().width(Length::Fill).height(Length::Fill).into();
-        }
         if narrow && self.list.opened().is_some() {
             let back = container(row![ui::tool(
                 look,
@@ -919,7 +1025,7 @@ fn schemes(bus: &Option<String>) -> impl iced::futures::Stream<Item = Scheme> + 
 
 /// What agents do not read of `account`, when they read all but what is
 /// set apart: its toggles and senders (search-mcp.md, section 7).
-fn agents_apart(account: &AccountRights) -> Option<owl_store::AgentsApart> {
+pub(crate) fn agents_apart(account: &AccountRights) -> Option<owl_store::AgentsApart> {
     if account.agents_read != AgentsRead::AllButSetApart {
         return None;
     }
@@ -937,15 +1043,52 @@ fn agents_apart(account: &AccountRights) -> Option<owl_store::AgentsApart> {
     })
 }
 
-/// The list's keys (section 12), without a modifier, when no field has
-/// them.
-fn list_key(event: iced::keyboard::Event) -> Option<Message> {
+/// What the reader needs of the window, from its fields: they are
+/// borrowed beside the reader's.
+fn reader_cx<'a>(
+    lang: Lang,
+    link: &Link,
+    accounts: &'a [AccountRights],
+    current: &Option<AccountId>,
+) -> reader::Ctx<'a> {
+    reader::Ctx {
+        lang,
+        client: match link {
+            Link::Up(connection) => Some(connection.client.clone()),
+            _ => None,
+        },
+        account: current
+            .as_ref()
+            .and_then(|id| accounts.iter().find(|a| &a.id == id)),
+    }
+}
+
+/// The list's and the reader's keys (section 12), without a modifier but
+/// Ctrl+C and Shift+Tab, when no field has them.
+fn key(event: iced::keyboard::Event) -> Option<Message> {
     use iced::keyboard::{Event, Key, key::Named};
     let Event::KeyPressed { key, modifiers, .. } = event else {
         return None;
     };
+    let reader = |key| Some(Message::Reader(reader::Msg::Key(key)));
+    if modifiers.control() && !modifiers.alt() && !modifiers.logo() {
+        return match key.as_ref() {
+            Key::Character("c") => reader(reader::Key::Copy),
+            _ => None,
+        };
+    }
     if modifiers.control() || modifiers.alt() || modifiers.logo() {
         return None;
+    }
+    match key.as_ref() {
+        Key::Named(Named::Tab) if modifiers.shift() => return reader(reader::Key::Previous),
+        Key::Named(Named::Tab) => return reader(reader::Key::Next),
+        Key::Character("t") => return reader(reader::Key::Plain),
+        Key::Named(Named::Space | Named::PageDown) => return reader(reader::Key::Scroll(PAGE)),
+        Key::Named(Named::PageUp) => return reader(reader::Key::Scroll(-PAGE)),
+        Key::Named(Named::ArrowDown) => return reader(reader::Key::Scroll(LINE)),
+        Key::Named(Named::ArrowUp) => return reader(reader::Key::Scroll(-LINE)),
+        _ => {}
     }
     let key = match key.as_ref() {
         Key::Character("j") => list::Key::Next,
@@ -958,6 +1101,10 @@ fn list_key(event: iced::keyboard::Event) -> Option<Message> {
     };
     Some(Message::List(list::Message::Key(key)))
 }
+
+/// Space and Page Down scroll the reader this far; an arrow, a line.
+const PAGE: f32 = 560.0;
+const LINE: f32 = 48.0;
 
 /// Something started outside the window; a failure logged.
 fn opened(started: Result<(), String>) -> Message {

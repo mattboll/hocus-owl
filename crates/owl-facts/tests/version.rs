@@ -15,6 +15,12 @@ const PINNED: &[(u32, &str)] = &[
         2,
         "74df06aa820dff2995ef049d299ccbdce7fbe5cbdd3fc0614310508121dbec40",
     ),
+    // A suspect mail is never direct (#71's follow-up): the rule changed,
+    // not the data files.
+    (
+        3,
+        "74df06aa820dff2995ef049d299ccbdce7fbe5cbdd3fc0614310508121dbec40",
+    ),
 ];
 
 #[test]

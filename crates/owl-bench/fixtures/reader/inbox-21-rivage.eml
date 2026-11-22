@@ -1,0 +1,36 @@
+Authentication-Results: mx.google.com;
+       dkim=fail header.i=@atelier-rivage.example;
+       spf=softfail (google.com: domain of contact@atelier-rivage.example does not designate 192.0.2.77 as permitted sender) smtp.mailfrom=contact@atelier-rivage.example;
+       dmarc=fail (p=NONE) header.from=atelier-rivage.example
+Received: from relay.atelier-rivage.example (relay.atelier-rivage.example [192.0.2.77])
+        by mx.google.com; Thu, 26 Nov 2026 07:12:02 +0100
+From: Atelier Rivage <contact@atelier-rivage.example>
+To: Alex Martin <alex.martin@ondine.example>
+Subject: Nos ateliers de décembre
+Date: Thu, 26 Nov 2026 07:12:00 +0100
+Message-ID: <decembre@atelier-rivage.example>
+MIME-Version: 1.0
+Content-Type: multipart/alternative; boundary="alt-inbox-21-rivage"
+
+--alt-inbox-21-rivage
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+Bonjour,
+
+Nos ateliers de décembre sont ouverts : céramique le 5, reliure le 12.
+
+Atelier Rivage
+--alt-inbox-21-rivage
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+<html><body style="font-family:Georgia,serif;color:#2b2a28">
+<div style="padding:18px 20px">
+<p><img src="https://img.atelier-rivage.example/decembre.jpg" width="480" height="140" alt="Les ateliers de décembre"></p>
+<p>Bonjour,</p>
+<p>Nos ateliers de décembre sont ouverts : céramique le 5, reliure le 12.</p>
+<p><a href="https://atelier-rivage.example/decembre">Voir les ateliers</a></p>
+<p style="color:#6b6760">Atelier Rivage</p>
+</div></body></html>
+--alt-inbox-21-rivage--

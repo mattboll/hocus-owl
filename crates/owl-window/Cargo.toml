@@ -30,24 +30,35 @@ iced = { workspace = true, features = [
     "advanced",
     "svg",
     "canvas",
+    # The reader's tiles, raw RGBA: the window decodes no image.
+    "image-without-codecs",
 ] }
 # Times the background process sends, in the user's time zone.
 chrono.workspace = true
 owl-config.workspace = true
+# What the reader says of a mail: its sender's checks, its links' domains.
+owl-facts.workspace = true
 owl-link.workspace = true
-# The bundled fonts the reader shares; the reader itself comes with the
-# reader's lot.
+# A mail's bodies and parts for the reader, its attachments' bytes.
+owl-mime.workspace = true
+# The reader's client and protocol (not its engine: it runs as a program
+# of its own), and the bundled fonts it shares.
 owl-reader.workspace = true
 owl-store.workspace = true
 owl-types.workspace = true
 owl-words.workspace = true
+# Remote images over https, after the user's gesture (reader/web.rs).
+rustls.workspace = true
+rustls-native-certs.workspace = true
 # A link's answers, typed; the survey's facts a store keeps (JSON).
 serde.workspace = true
 serde_json.workspace = true
-tokio = { workspace = true, features = ["process", "rt", "sync", "time"] }
+tokio = { workspace = true, features = ["fs", "net", "process", "rt", "sync", "time"] }
+tokio-rustls.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
-# Google's pages for an account, its address in their query.
+# Google's pages for an account, remote images' and the file chooser's
+# addresses.
 url.workspace = true
 # The Settings portal (color-scheme), on the session bus.
 zbus = { workspace = true, features = ["proxy"] }
@@ -55,8 +66,9 @@ zbus = { workspace = true, features = ["proxy"] }
 [dev-dependencies]
 iced_runtime.workspace = true
 iced_test.workspace = true
+# The screenshots' remote images, made as PNG by the test.
+image.workspace = true
 owl-bench.workspace = true
-owl-facts.workspace = true
 # The tests read the sandbox's keyring: nothing in it before "Suivant".
 owl-secrets.workspace = true
 # The tests seed stores as the copy writes them; the window itself never

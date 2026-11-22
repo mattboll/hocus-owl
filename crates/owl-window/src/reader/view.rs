@@ -1,0 +1,787 @@
+//! The reader's pane as the mockup draws it ("Au Sprint 5"): its toolbar,
+//! the conversation's column (subject, lines of fact, messages), the
+//! status line at its bottom left, the "Pas pour les agents" popover; and
+//! the deceptive link's sheet over the window.
+
+use iced::widget::{
+    Space, button, column, container, mouse_area, opaque, row, scrollable, stack, text,
+};
+use iced::{Alignment, Border, Element, Length, Padding, Shadow, Vector};
+use owl_link::{AccountRights, SyncStatus};
+use owl_store::{AttachmentRead, TextStatus};
+use owl_words::{Lang, number, reader as words, when, window};
+
+use super::page::{PageEvent, page};
+use super::{Body, FetchNow, Mail, Msg, Reader, always_offered, files, flow::is_html};
+use crate::clock::Clock;
+use crate::fonts;
+use crate::states::{AccountState, Said};
+use crate::theme::Look;
+use crate::ui::{self, Icon, line::Mark, message_head::INDENT, suspect::CODE};
+
+/// What the view reads besides the reader.
+#[derive(Clone, Copy)]
+pub struct Cx<'a> {
+    pub look: Look,
+    pub lang: Lang,
+    pub clock: Clock,
+    pub account: Option<&'a AccountRights>,
+    pub state: Option<&'a SyncStatus>,
+    /// The background process answers: "Le copier maintenant" can ask.
+    pub linked: bool,
+}
+
+impl Cx<'_> {
+    fn gmail(&self) -> bool {
+        self.account
+            .and_then(|a| a.settings.as_ref())
+            .is_none_or(|s| s.provider == owl_config::Provider::Gmail)
+    }
+
+    fn address(&self) -> Option<&str> {
+        Some(self.account?.settings.as_ref()?.address.as_str())
+    }
+}
+
+/// The conversation's column, at most (`.rin`).
+pub(super) const COLUMN: f32 = 720.0;
+
+impl Reader {
+    pub fn view<'a>(&'a self, cx: Cx<'a>) -> Element<'a, Msg> {
+        let t = cx.look.t;
+        let Some(shown) = &self.shown else {
+            return Space::new().width(Length::Fill).height(Length::Fill).into();
+        };
+        let mut content = column![].spacing(0);
+        let subject = shown
+            .mails
+            .last()
+            .map(|m| m.read.subject.clone())
+            .unwrap_or_default();
+        content = content.push(
+            container(
+                text(subject)
+                    .size(26.0)
+                    .line_height(1.2)
+                    .font(fonts::LITERATA)
+                    .color(t.text),
+            )
+            .padding(Padding::default().bottom(10.0)),
+        );
+        content = content.push(self.facts(cx));
+        let last = shown.mails.len().saturating_sub(1);
+        for (n, mail) in shown.mails.iter().enumerate() {
+            if let Some(suspect) = suspect_box(cx, mail) {
+                content = content.push(container(suspect).padding(Padding::default().bottom(14.0)));
+            }
+            content = content.push(ui::message_head::divider(cx.look));
+            content = content.push(self.message(cx, mail, n == last));
+        }
+        content = content.push(ui::message_head::divider(cx.look));
+        let column = container(content.width(Length::Fill))
+            .max_width(COLUMN)
+            .padding(Padding {
+                top: 24.0,
+                right: 32.0,
+                bottom: 60.0,
+                left: 32.0,
+            });
+        let scroll = scrollable(container(column).center_x(Length::Fill))
+            .id(super::scrollable_id())
+            .height(Length::Fill);
+        let mut layers = stack![scroll].width(Length::Fill).height(Length::Fill);
+        if let Some(status) = self.status(cx) {
+            layers = layers.push(
+                container(status)
+                    .width(Length::Fill)
+                    .height(Length::Fill)
+                    .padding(10)
+                    .align_x(Alignment::Start)
+                    .align_y(Alignment::End),
+            );
+        }
+        if self.popover {
+            layers = layers.push(
+                mouse_area(Space::new().width(Length::Fill).height(Length::Fill))
+                    .on_press(Msg::ClosePopover),
+            );
+            layers = layers.push(
+                container(opaque(self.popover_card(cx)))
+                    .width(Length::Fill)
+                    .padding(Padding::default().top(4.0).right(12.0))
+                    .align_x(Alignment::End),
+            );
+        }
+        column![self.toolbar(cx), ui::banner::rule(t.div), layers]
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .into()
+    }
+
+    /// The toolbar (`.rtool`): "Texte brut" for an HTML mail, "Pas pour
+    /// les agents", pressed when set apart by hand.
+    fn toolbar<'a>(&'a self, cx: Cx<'a>) -> Element<'a, Msg> {
+        let Some(shown) = &self.shown else {
+            return Space::new().into();
+        };
+        let mut tools = row![].spacing(2).align_y(Alignment::Center);
+        let html: Vec<&Mail> = shown
+            .mails
+            .iter()
+            .filter(|m| m.open && is_html(m))
+            .collect();
+        if !html.is_empty() {
+            tools = tools.push(
+                ui::tool_button(cx.look, Icon::List, words::PLAIN_TEXT.get(cx.lang))
+                    .key("t")
+                    .pressed(html.iter().any(|m| m.plain))
+                    .on_press(Msg::Key(super::Key::Plain)),
+            );
+        }
+        let by_hand = shown.read.as_ref().is_some_and(|r| r.by_hand);
+        let mut apart = ui::tool_button(cx.look, Icon::Shield, words::NOT_FOR_AGENTS.get(cx.lang))
+            .pressed(by_hand || self.popover);
+        if cx.linked {
+            apart = apart.on_press(Msg::Apart);
+        }
+        tools = tools.push(apart);
+        container(tools).width(Length::Fill).padding([8, 12]).into()
+    }
+
+    /// The conversation's lines of fact (`.rwhy`, `.forge`).
+    fn facts<'a>(&'a self, cx: Cx<'a>) -> Element<'a, Msg> {
+        let lang = cx.lang;
+        let look = cx.look;
+        let mut out = column![].spacing(0);
+        let Some(read) = self.shown.as_ref().and_then(|s| s.read.as_ref()) else {
+            return out.into();
+        };
+        let mut facts = row![].spacing(8).align_y(Alignment::Center);
+        let mut any = false;
+        if let Some(row) = &read.row {
+            if row.important {
+                let name = row.who.split_whitespace().next().unwrap_or(&row.who);
+                facts = facts.push(
+                    ui::line(look, words::important(lang, name.to_owned())).mark(Mark::Important),
+                );
+                any = true;
+            }
+            if row.unread {
+                let words = if cx.gmail() {
+                    words::UNREAD_GMAIL
+                } else {
+                    words::UNREAD_SERVER
+                };
+                facts = facts.push(ui::line(look, words.get(lang)).mark(Mark::Unread));
+                any = true;
+            }
+        }
+        facts = facts.push(Space::new().width(Length::Fill));
+        if cx.gmail() && read.gm_thrid.is_some() {
+            facts = facts.push(
+                ui::link(look, words::OPEN_IN_GMAIL.get(lang))
+                    .icon(Icon::External)
+                    .size(12.5)
+                    .on_press(Msg::OpenInGmail),
+            );
+            any = true;
+        }
+        if any {
+            out = out.push(container(facts).padding(Padding::default().bottom(18.0)));
+        }
+        if let Some(row) = &read.row {
+            if !row.apart.is_empty() {
+                let reasons: Vec<&str> = row
+                    .apart
+                    .iter()
+                    .map(|r| crate::list::reason(lang, *r))
+                    .collect();
+                out = out.push(forge(
+                    look,
+                    Icon::Shield,
+                    words::apart(lang, reasons.join(" ; ")),
+                ));
+            }
+            if row.gone {
+                let words = if cx.gmail() {
+                    words::GONE_GMAIL
+                } else {
+                    words::GONE_SERVER
+                };
+                out = out.push(forge(look, Icon::Info, words.get(lang).to_owned()));
+            }
+        }
+        out.into()
+    }
+
+    /// A message: its head, folded or open; open, what the window says of
+    /// it, its body, its attachments.
+    fn message<'a>(&'a self, cx: Cx<'a>, mail: &'a Mail, last: bool) -> Element<'a, Msg> {
+        let lang = cx.lang;
+        let look = cx.look;
+        let m = &mail.read;
+        let from = m.from.first();
+        let me = from
+            .zip(cx.address())
+            .is_some_and(|(f, a)| f.address.eq_ignore_ascii_case(a));
+        let name = if me {
+            words::ME.get(lang).to_owned()
+        } else {
+            from.and_then(|f| f.name.clone())
+                .or_else(|| from.map(|f| f.address.clone()))
+                .unwrap_or_else(|| m.sender.clone())
+        };
+        let address = if me {
+            String::new()
+        } else {
+            from.map(|f| f.address.clone()).unwrap_or_default()
+        };
+        let moment = cx.clock.local(m.date);
+        let today = cx.clock.today();
+        if !mail.open {
+            let start = self
+                .shown
+                .as_ref()
+                .and_then(|s| s.read.as_ref())
+                .and_then(|r| {
+                    let at = r.messages.iter().position(|x| x.id == m.id)?;
+                    r.snippets.get(at).cloned().flatten()
+                })
+                .unwrap_or_default();
+            let mut head = ui::message_head(look, name, address)
+                .folded(start, !m.attachments.is_empty())
+                .date(when::short(lang, moment, today))
+                .on_press(Msg::Toggle(m.id));
+            if me {
+                head = head.me();
+            }
+            return head.into();
+        }
+        let to = match m.to.first() {
+            Some(to)
+                if cx
+                    .address()
+                    .is_some_and(|a| to.address.eq_ignore_ascii_case(a)) =>
+            {
+                words::TO_YOU.get(lang).to_owned()
+            }
+            Some(to) => words::to(lang, to.name.clone().unwrap_or_else(|| to.address.clone())),
+            None => String::new(),
+        };
+        let mut head = ui::message_head(look, name, address).to(to).date(format!(
+            "{}, {}",
+            when::day(lang, moment.day, today),
+            when::time(lang, moment)
+        ));
+        if me {
+            head = head.me();
+        }
+        if !last {
+            head = head.on_press(Msg::Toggle(m.id));
+        }
+        let mut inside = column![].spacing(8);
+        for line in self.lines(cx, mail) {
+            inside = inside.push(line);
+        }
+        inside = inside.push(self.body(cx, mail));
+        if !m.attachments.is_empty() && !m.headers_only {
+            inside = inside.push(attachments(cx, mail));
+        }
+        if let Some(notice) = &mail.notice {
+            inside = inside.push(ui::line(look, notice.clone()).mark(Mark::Icon(Icon::Info)));
+        }
+        column![
+            head,
+            row![
+                Space::new().width(INDENT),
+                container(inside.width(Length::Fill)).padding(Padding::default().bottom(18.0))
+            ]
+        ]
+        .into()
+    }
+
+    /// What the window says of a mail, above its body: one check alone,
+    /// its damage, its remote images, its hidden text.
+    fn lines<'a>(&'a self, cx: Cx<'a>, mail: &'a Mail) -> Vec<Element<'a, Msg>> {
+        let (lang, look) = (cx.lang, cx.look);
+        let mut out: Vec<Element<'a, Msg>> = Vec::new();
+        if let Some(trust) = &mail.trust
+            && !trust.suspect()
+        {
+            if let Some(auth) = trust.auth.as_ref().filter(|a| a.fails()) {
+                out.push(
+                    ui::line(look, auth_words(cx, auth).replace(CODE, ""))
+                        .mark(Mark::Icon(Icon::Shield))
+                        .into(),
+                );
+            }
+            for d in &trust.deceptive_links {
+                out.push(
+                    ui::line(
+                        look,
+                        words::deceptive(
+                            lang,
+                            words::Deceptive {
+                                text: d.text_domain.clone(),
+                                target: d.target_domain.clone(),
+                            },
+                        ),
+                    )
+                    .mark(Mark::Icon(Icon::Shield))
+                    .into(),
+                );
+            }
+        }
+        let damaged = matches!(mail.body, Body::Damaged)
+            || mail.read.state == owl_store::MessageState::Damaged
+            || matches!(&mail.body, Body::Read { content, .. } if content.display.damaged);
+        if damaged {
+            out.push(
+                ui::line(look, words::DAMAGED.get(lang))
+                    .mark(Mark::Icon(Icon::Warn))
+                    .into(),
+            );
+        }
+        let laid = match &mail.body {
+            Body::Read { doc: Some(doc), .. } => doc.laid.as_deref(),
+            _ => None,
+        };
+        if mail.remote > 0 && !mail.plain {
+            let allowed = self.images_allowed(mail.read.id);
+            let id = mail.read.id;
+            let line = if allowed {
+                let words = if mail.by_sender {
+                    let from = mail
+                        .trust
+                        .as_ref()
+                        .and_then(|t| t.from.clone())
+                        .unwrap_or_default();
+                    words::images_shown_for(lang, from)
+                } else {
+                    words::IMAGES_SHOWN_ONCE.get(lang).to_owned()
+                };
+                ui::line(look, words)
+                    .mark(Mark::Icon(Icon::Image))
+                    .dash()
+                    .link(words::BLOCK_AGAIN.get(lang), Some(Msg::ImagesOff(id)))
+            } else {
+                let mut line = ui::line(look, words::images_blocked(lang, mail.remote as u64))
+                    .mark(Mark::Icon(Icon::Image))
+                    .dash()
+                    .link(words::SHOW_ONCE.get(lang), Some(Msg::ImagesOnce(id)));
+                if always_offered(mail)
+                    && cx.linked
+                    && let Some(from) = mail.trust.as_ref().and_then(|t| t.from.clone())
+                {
+                    line = line.link(words::show_always(lang, from), Some(Msg::ImagesAlways(id)));
+                }
+                line
+            };
+            out.push(line.into());
+            if allowed && mail.images_failed > 0 {
+                out.push(
+                    ui::line(look, words::images_failed(lang, mail.images_failed as u64))
+                        .mark(Mark::Icon(Icon::Image))
+                        .dash()
+                        .into(),
+                );
+            }
+        }
+        if let Some(laid) = laid
+            && laid.hidden_chars > 0
+        {
+            out.push(
+                ui::line(look, words::hidden_text(lang, laid.hidden_chars as u64))
+                    .mark(Mark::Icon(Icon::Info))
+                    .dash()
+                    .into(),
+            );
+        }
+        out
+    }
+
+    /// A mail's body: its tiles, its text when the reader could not draw
+    /// it, or what stands for it.
+    fn body<'a>(&'a self, cx: Cx<'a>, mail: &'a Mail) -> Element<'a, Msg> {
+        let (lang, look) = (cx.lang, cx.look);
+        let t = look.t;
+        let id = mail.read.id;
+        match &mail.body {
+            Body::Waiting => Space::new().height(8).into(),
+            Body::HeadersOnly => headers_only(cx, mail),
+            Body::Damaged => Space::new().into(),
+            Body::Missing | Body::Unreadable => ui::line(look, words::NOT_SHOWN.get(lang))
+                .mark(Mark::Icon(Icon::Warn))
+                .into(),
+            Body::Read {
+                content,
+                doc,
+                fallback,
+            } => {
+                let display = &content.display;
+                if display.encrypted {
+                    return ui::line(look, words::ENCRYPTED.get(lang))
+                        .mark(Mark::Icon(Icon::Shield))
+                        .into();
+                }
+                if *fallback || (doc.is_none() && self.reader_down()) {
+                    return match &display.text {
+                        Some(plain) => text(plain.trim().to_owned())
+                            .size(16.0)
+                            .line_height(1.65)
+                            .font(fonts::LITERATA)
+                            .color(t.text)
+                            .width(Length::Fill)
+                            .into(),
+                        None => ui::line(look, words::NOT_SHOWN.get(lang))
+                            .mark(Mark::Icon(Icon::Warn))
+                            .dash()
+                            .link(window::RETRY.get(lang), Some(Msg::Retry(id)))
+                            .into(),
+                    };
+                }
+                let Some(doc) = doc else {
+                    return Space::new().height(8).into();
+                };
+                let Some(laid) = &doc.laid else {
+                    return Space::new().height(8).into();
+                };
+                let doc_id = doc.id;
+                let on_link = self.hover.is_some_and(|(d, _)| d == doc_id);
+                let reveal = self.reveal.filter(|(d, _)| *d == doc_id).map(|(_, r)| r);
+                page(
+                    laid.width,
+                    laid.height,
+                    self.scale,
+                    doc.width,
+                    &doc.tiles,
+                    &doc.asked,
+                    move |event: PageEvent| Msg::Page(doc_id, event),
+                )
+                .on_link(on_link)
+                .reveal(reveal)
+                .rim(t.ctlrim)
+                .into()
+            }
+        }
+    }
+
+    fn reader_down(&self) -> bool {
+        matches!(self.process, super::Process::Down)
+    }
+
+    /// The status line: the link under the pointer or focused, its real
+    /// target (CONT-13).
+    fn status<'a>(&'a self, cx: Cx<'a>) -> Option<Element<'a, Msg>> {
+        let (doc, index) = self.hover.or(self.focus)?;
+        let (_, _, link) = self
+            .links()
+            .into_iter()
+            .find(|(d, i, _)| *d == doc && *i == index)?;
+        let host = url::Url::parse(link.target.trim())
+            .ok()
+            .and_then(|u| u.host_str().map(str::to_owned))
+            .unwrap_or_default();
+        let domain = owl_facts::links::registrable(&host);
+        let mut line = ui::status_line(cx.look, link.target.clone(), domain);
+        if let Some(d) = owl_facts::links::deceptive(&link.text, &link.target) {
+            line = line.note(words::text_says_lead(
+                cx.lang,
+                words::TextSaysLead {
+                    text: d.text_domain,
+                    target: d.target_domain,
+                },
+            ));
+        } else if let Some(name) = owl_facts::links::redirector(&host) {
+            line = line.note(words::redirector(cx.lang, name.to_owned()));
+        }
+        Some(line.into())
+    }
+
+    /// "Pas pour les agents"'s popover (`.pop`): this mail, its sender,
+    /// its domain (not a public webmail's).
+    fn popover_card<'a>(&'a self, cx: Cx<'a>) -> Element<'a, Msg> {
+        let (lang, look) = (cx.lang, cx.look);
+        let t = look.t;
+        let mut options = column![
+            row![
+                text(words::NOT_FOR_AGENTS.get(lang))
+                    .size(13.0)
+                    .font(fonts::MANROPE_EXTRABOLD)
+                    .color(t.text)
+                    .width(Length::Fill),
+                button(ui::icon(Icon::X, 13.0, t.dim))
+                    .padding(5)
+                    .on_press(Msg::ClosePopover)
+                    .style(|_, _| button::Style::default()),
+            ]
+            .align_y(Alignment::Center)
+            .padding(Padding {
+                top: 6.0,
+                right: 8.0,
+                bottom: 2.0,
+                left: 8.0,
+            }),
+        ]
+        .spacing(2);
+        let option = |label: String, msg: Msg| -> Element<'a, Msg> {
+            button(text(label).size(13.5).font(fonts::MANROPE).color(t.text))
+                .width(Length::Fill)
+                .padding([7, 8])
+                .on_press(msg)
+                .style(move |_, status| button::Style {
+                    background: matches!(status, button::Status::Hovered | button::Status::Pressed)
+                        .then_some(t.sel.into()),
+                    border: Border::default().rounded(9.0),
+                    ..button::Style::default()
+                })
+                .into()
+        };
+        options = options.push(option(
+            words::THIS_MAIL.get(lang).to_owned(),
+            Msg::ApartChosen(super::Apart::Mail),
+        ));
+        let from = self
+            .shown
+            .as_ref()
+            .and_then(|s| s.mails.last())
+            .and_then(|m| m.read.from.first())
+            .map(|f| f.address.to_ascii_lowercase());
+        if let Some(from) = from {
+            options = options.push(option(
+                words::all_from(lang, from.clone()),
+                Msg::ApartChosen(super::Apart::Sender(from.clone())),
+            ));
+            if let Some((_, domain)) = from.rsplit_once('@')
+                && !files::webmail(domain)
+            {
+                let domain = format!("@{domain}");
+                options = options.push(option(
+                    words::all_from(lang, domain.clone()),
+                    Msg::ApartChosen(super::Apart::Domain(domain)),
+                ));
+            }
+        }
+        let (menu, rim, shadow) = (t.menu, t.ctlrim, t.shadow);
+        container(options)
+            .width(340)
+            .padding(8)
+            .style(move |_| container::Style {
+                background: Some(menu.into()),
+                border: Border::default().rounded(14.0).color(rim).width(1.0),
+                shadow: Shadow {
+                    color: shadow,
+                    offset: Vector::new(0.0, 18.0),
+                    blur_radius: 50.0,
+                },
+                ..container::Style::default()
+            })
+            .into()
+    }
+
+    /// The deceptive link's sheet (the mockup's "Ce lien ne va pas où il
+    /// le dit"): what the text shows, where it leads; "Ne pas ouvrir" the
+    /// default.
+    pub fn link_sheet<'a, M: Clone + 'a>(
+        &'a self,
+        look: Look,
+        lang: Lang,
+        wrap: impl Fn(Msg) -> M,
+    ) -> Option<ui::sheet::Sheet<'a, M>> {
+        let sheet = self.sheet.as_ref()?;
+        let facts = ui::facts(
+            look,
+            vec![
+                ui::fact(look, words::LINK_SHOWS.get(lang), sheet.text.clone()),
+                ui::fact(look, words::LINK_LEADS.get(lang), sheet.target.clone())
+                    .tone(ui::facts::Tone::Warning),
+            ],
+        );
+        Some(
+            ui::sheet(look, words::LINK_TITLE.get(lang))
+                .push(facts)
+                .action(
+                    ui::button(look, words::OPEN_ANYWAY.get(lang)).on_press(wrap(Msg::OpenAnyway)),
+                )
+                .action(
+                    ui::button(look, words::DO_NOT_OPEN.get(lang))
+                        .primary()
+                        .on_press(wrap(Msg::CloseSheet)),
+                ),
+        )
+    }
+}
+
+/// A fact in a tinted box (`.forge`): "Pas pour les agents : …", "Plus
+/// sur Gmail : …".
+fn forge<'a>(look: Look, mark: Icon, words: String) -> Element<'a, Msg> {
+    let t = look.t;
+    let soft = t.soft;
+    container(
+        row![
+            ui::icon(mark, 15.0, t.text2),
+            text(words).size(12.5).color(t.text2).width(Length::Fill),
+        ]
+        .spacing(10)
+        .align_y(Alignment::Center),
+    )
+    .width(Length::Fill)
+    .padding([8, 10])
+    .style(move |_| container::Style {
+        background: Some(soft.into()),
+        border: Border::default().rounded(10.0),
+        ..container::Style::default()
+    })
+    .into()
+}
+
+/// The failing methods in words, their names as code.
+fn auth_words(cx: Cx<'_>, auth: &owl_facts::Auth) -> String {
+    let names: Vec<String> = auth
+        .failing()
+        .into_iter()
+        .map(|(method, _)| method.to_ascii_uppercase())
+        .collect();
+    let and = format!(" {} ", words::AND.get(cx.lang));
+    let methods = match names.as_slice() {
+        [] => String::new(),
+        [one] => one.clone(),
+        [init @ .., last] => format!("{}{and}{last}", init.join(", ")),
+    };
+    if cx.gmail() {
+        words::auth_gmail(cx.lang, methods)
+    } else {
+        words::auth_server(cx.lang, methods)
+    }
+}
+
+/// Both checks failed: the box above the body (choice 8).
+fn suspect_box<'a>(cx: Cx<'a>, mail: &'a Mail) -> Option<Element<'a, Msg>> {
+    let trust = mail.trust.as_ref().filter(|t| t.suspect())?;
+    let mut sus = ui::suspect(cx.look, words::CHECKED_HERE.get(cx.lang));
+    if let Some(auth) = &trust.auth {
+        sus = sus.fact(auth_words(cx, auth));
+    }
+    for d in &trust.deceptive_links {
+        sus = sus.fact(words::deceptive(
+            cx.lang,
+            words::Deceptive {
+                text: format!("{CODE}{}{CODE}", d.text_domain),
+                target: format!("{CODE}{}{CODE}", d.target_domain),
+            },
+        ));
+    }
+    Some(sus.into())
+}
+
+/// A header-only message (`.hdronly`): what is copied, and "Le copier
+/// maintenant", or the copy's state when it is stopped.
+fn headers_only<'a>(cx: Cx<'a>, mail: &'a Mail) -> Element<'a, Msg> {
+    let (lang, look) = (cx.lang, cx.look);
+    let t = look.t;
+    let mut parts = column![
+        text(words::HEADERS_ONLY.get(lang))
+            .size(13.5)
+            .font(fonts::MANROPE_BOLD)
+            .color(t.text)
+    ]
+    .spacing(8);
+    // Stopped, waiting for its go or its budget: nothing comes now.
+    let stopped = cx
+        .state
+        .map(|sync| AccountState::of(sync, &cx.clock))
+        .filter(|s| {
+            s.stops_copy()
+                || matches!(
+                    s,
+                    AccountState::WaitingToStart | AccountState::Budget { .. }
+                )
+        });
+    match (stopped, &mail.fetch_now) {
+        (Some(state), _) => {
+            let settings = cx.account.and_then(|a| a.settings.as_ref());
+            let said = Said {
+                lang,
+                name: cx.account.map(|a| a.name.as_str()).unwrap_or_default(),
+                address: cx.address().unwrap_or_default(),
+                gmail: cx.gmail(),
+                host: settings.and_then(|s| s.server.as_deref()),
+                goa: settings.is_some_and(|s| s.sign_in == owl_config::SignInMethod::Goa),
+            };
+            let (_, words) = state.pill(&said);
+            parts = parts.push(text(words).size(12.5).color(t.faint));
+        }
+        (None, FetchNow::Asking) => {
+            parts = parts.push(ui::spinner(look, 0.0));
+        }
+        (None, fetch) => {
+            let mut fetch_button = ui::button(look, words::FETCH_NOW.get(lang))
+                .small()
+                .icon(Icon::Out);
+            if cx.linked {
+                fetch_button = fetch_button.on_press(Msg::FetchNow(mail.read.id));
+            }
+            parts = parts.push(fetch_button);
+            if let FetchNow::Said(said) = fetch {
+                parts = parts.push(text(said.clone()).size(12.5).color(t.stuck_t));
+            }
+        }
+    }
+    let rim = t.ctlrim;
+    container(parts)
+        .max_width(560)
+        .padding([14, 16])
+        .style(move |_| container::Style {
+            border: Border::default().rounded(12.0).color(rim).width(1.0),
+            ..container::Style::default()
+        })
+        .into()
+}
+
+/// The attachments' cards (`.att`), each with its actions.
+fn attachments<'a>(cx: Cx<'a>, mail: &'a Mail) -> Element<'a, Msg> {
+    let (lang, look) = (cx.lang, cx.look);
+    let kinds = match &mail.body {
+        Body::Read { content, .. } => Some(&content.kinds),
+        _ => None,
+    };
+    let cards = mail.read.attachments.iter().enumerate().map(|(n, a)| {
+        let kind = kinds.and_then(|k| k.get(n));
+        let name = files::display_name(a.name.as_deref().unwrap_or_default());
+        let badge = kind
+            .map(|k| k.badge.clone())
+            .unwrap_or_else(|| "…".to_owned());
+        let (status, said) = text_status(lang, a, kind);
+        let mut card = ui::attachment(look, badge, name, number::size(lang, a.size))
+            .image(kind.is_some_and(|k| k.image))
+            .status(status, said);
+        if let Some(kind) = kind {
+            if !kind.program {
+                card = card.open(words::OPEN.get(lang), Msg::OpenAttachment(mail.read.id, n));
+            }
+            card = card.save(words::SAVE.get(lang), Msg::SaveAttachment(mail.read.id, n));
+        }
+        card.into()
+    });
+    row(cards).spacing(8).wrap().vertical_spacing(8).into()
+}
+
+/// What became of an attachment's text, in the mockup's words.
+fn text_status(
+    lang: Lang,
+    a: &AttachmentRead,
+    kind: Option<&files::Kind>,
+) -> (String, ui::attachment::Said) {
+    use ui::attachment::Said;
+    let encrypted = a.mime_type.contains("pgp") || a.mime_type.contains("pkcs7");
+    let (words, said) = match a.text {
+        _ if encrypted => (words::TEXT_ENCRYPTED, Said::Not),
+        TextStatus::Text => (words::TEXT_OK, Said::Read),
+        TextStatus::Pending => (words::TEXT_PENDING, Said::Plain),
+        TextStatus::NoText if kind.is_some_and(|k| k.image) => (words::TEXT_IMAGE, Said::Plain),
+        TextStatus::NoText => (words::TEXT_NONE, Said::Plain),
+        TextStatus::TooLarge | TextStatus::Bomb => (words::TEXT_BIG, Said::Not),
+        TextStatus::WorkerDied | TextStatus::TimedOut => (words::TEXT_FAILED, Said::Not),
+    };
+    (words.get(lang).to_owned(), said)
+}

@@ -1,0 +1,24 @@
+From: Malik Benali <malik.benali@ondine.example>
+To: Alex Martin <alex.martin@ondine.example>
+Subject: Compte rendu du point de mardi
+Date: Thu, 26 Nov 2026 05:30:00 +0100
+Message-ID: <cr-mardi@ondine.example>
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="mixed-inbox-25-benali"
+
+--mixed-inbox-25-benali
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+Alex,
+
+Le compte rendu du point de mardi : la recette commence le 7 décembre, la mise en ligne reste prévue le 18.
+
+Les actions de chacun sont dans la pièce jointe.
+--mixed-inbox-25-benali
+Content-Type: text/plain; charset=utf-8; name="actions.txt"
+Content-Disposition: attachment; filename="actions.txt"
+Content-Transfer-Encoding: 8bit
+
+Malik : jeux de données de recette.
+Claire : planning des tests.
