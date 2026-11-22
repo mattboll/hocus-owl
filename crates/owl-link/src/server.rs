@@ -217,6 +217,8 @@ async fn converse<H: Handler>(
         pid,
         outbox: tx.downgrade(),
     };
+    // Before this task yields, so before the writer writes the welcome:
+    // a client that read its welcome is known, and no event comes first.
     handler.joined(&peer);
     loop {
         let line = match next(&mut reader, &mut buf).await {
