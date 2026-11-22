@@ -1,0 +1,35 @@
+From: Alex Martin <alex.martin@ondine.example>
+To: Jérôme Vauquois <jerome@ateliers-vauquois.example>
+Subject: Import de nuit : la proposition
+Date: Thu, 09 Mar 2017 10:00:00 +0100
+Message-ID: <import-de-nuit@ondine.example>
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="mixed-import-de-nuit"
+
+--mixed-import-de-nuit
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+Bonjour Jérôme,
+
+Voici comment les caisses enverraient leurs ventes chaque nuit.
+
+Alex
+--mixed-import-de-nuit
+Content-Type: application/pdf; name="import-de-nuit.pdf"
+Content-Disposition: attachment; filename="import-de-nuit.pdf"
+Content-Transfer-Encoding: base64
+
+JVBERi0xLjQKMSAwIG9iago8PCAvVHlwZSAvQ2F0YWxvZyAvUGFnZXMgMiAwIFIgPj4KZW5kb2Jq
+CjIgMCBvYmoKPDwgL1R5cGUgL1BhZ2VzIC9LaWRzIFszIDAgUl0gL0NvdW50IDEgPj4KZW5kb2Jq
+CjMgMCBvYmoKPDwgL1R5cGUgL1BhZ2UgL1BhcmVudCAyIDAgUiAvTWVkaWFCb3ggWzAgMCA2MTIg
+NzkyXSAvQ29udGVudHMgNCAwIFIgL1Jlc291cmNlcyA8PCAvRm9udCA8PCAvRjEgNSAwIFIgPj4g
+Pj4gPj4KZW5kb2JqCjQgMCBvYmoKPDwgL0xlbmd0aCA5OSA+PgpzdHJlYW0KQlQgL0YxIDEyIFRm
+IDcyIDcyMCBUZCAxNiBUTCAoSW1wb3J0IGRlIG51aXQpICcgKExlcyBjYWlzc2VzIGVudm9pZW50
+IGxldXJzIHZlbnRlcyBhIDIgaGV1cmVzKSAnIEVUCmVuZHN0cmVhbQplbmRvYmoKNSAwIG9iago8
+PCAvVHlwZSAvRm9udCAvU3VidHlwZSAvVHlwZTEgL0Jhc2VGb250IC9IZWx2ZXRpY2EgPj4KZW5k
+b2JqCnhyZWYKMCA2CjAwMDAwMDAwMDAgNjU1MzUgZiAKMDAwMDAwMDAwOSAwMDAwMCBuIAowMDAw
+MDAwMDU4IDAwMDAwIG4gCjAwMDAwMDAxMTUgMDAwMDAgbiAKMDAwMDAwMDI0MSAwMDAwMCBuIAow
+MDAwMDAwMzkwIDAwMDAwIG4gCnRyYWlsZXIKPDwgL1NpemUgNiAvUm9vdCAxIDAgUiA+PgpzdGFy
+dHhyZWYKNDYwCiUlRU9GCg==
+--mixed-import-de-nuit--

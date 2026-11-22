@@ -1,0 +1,35 @@
+From: Alex Martin <alex.martin@ondine.example>
+To: Hélène Vauquois <helene@ateliers-vauquois.example>
+Subject: Devis : application des stocks
+Date: Mon, 12 Sep 2016 10:00:00 +0200
+Message-ID: <devis-stocks@ondine.example>
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="mixed-devis-stocks"
+
+--mixed-devis-stocks
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+Bonjour Hélène,
+
+Voici notre devis pour l'application de gestion des stocks de vos trois boutiques.
+
+Alex
+--mixed-devis-stocks
+Content-Type: application/pdf; name="devis-stocks.pdf"
+Content-Disposition: attachment; filename="devis-stocks.pdf"
+Content-Transfer-Encoding: base64
+
+JVBERi0xLjQKMSAwIG9iago8PCAvVHlwZSAvQ2F0YWxvZyAvUGFnZXMgMiAwIFIgPj4KZW5kb2Jq
+CjIgMCBvYmoKPDwgL1R5cGUgL1BhZ2VzIC9LaWRzIFszIDAgUl0gL0NvdW50IDEgPj4KZW5kb2Jq
+CjMgMCBvYmoKPDwgL1R5cGUgL1BhZ2UgL1BhcmVudCAyIDAgUiAvTWVkaWFCb3ggWzAgMCA2MTIg
+NzkyXSAvQ29udGVudHMgNCAwIFIgL1Jlc291cmNlcyA8PCAvRm9udCA8PCAvRjEgNSAwIFIgPj4g
+Pj4gPj4KZW5kb2JqCjQgMCBvYmoKPDwgL0xlbmd0aCAxMzQgPj4Kc3RyZWFtCkJUIC9GMSAxMiBU
+ZiA3MiA3MjAgVGQgMTYgVEwgKERldmlzIDIwMTYtMDMxKSAnIChBcHBsaWNhdGlvbiBkZSBnZXN0
+aW9uIGRlcyBzdG9ja3MpICcgKEludmVudGFpcmUgZW4gdGVtcHMgcmVlbCwgdHJvaXMgYm91dGlx
+dWVzKSAnIEVUCmVuZHN0cmVhbQplbmRvYmoKNSAwIG9iago8PCAvVHlwZSAvRm9udCAvU3VidHlw
+ZSAvVHlwZTEgL0Jhc2VGb250IC9IZWx2ZXRpY2EgPj4KZW5kb2JqCnhyZWYKMCA2CjAwMDAwMDAw
+MDAgNjU1MzUgZiAKMDAwMDAwMDAwOSAwMDAwMCBuIAowMDAwMDAwMDU4IDAwMDAwIG4gCjAwMDAw
+MDAxMTUgMDAwMDAgbiAKMDAwMDAwMDI0MSAwMDAwMCBuIAowMDAwMDAwNDI2IDAwMDAwIG4gCnRy
+YWlsZXIKPDwgL1NpemUgNiAvUm9vdCAxIDAgUiA+PgpzdGFydHhyZWYKNDk2CiUlRU9GCg==
+--mixed-devis-stocks--

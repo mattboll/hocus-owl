@@ -1,0 +1,35 @@
+From: Alex Martin <alex.martin@ondine.example>
+To: Hélène Vauquois <helene@ateliers-vauquois.example>
+Subject: Facture de maintenance, 2e semestre
+Date: Wed, 03 Jan 2018 10:00:00 +0100
+Message-ID: <facture-2018-002@ondine.example>
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="mixed-facture-2018-002"
+
+--mixed-facture-2018-002
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+Bonjour Hélène,
+
+Veuillez trouver la facture du second semestre.
+
+Alex
+--mixed-facture-2018-002
+Content-Type: application/pdf; name="facture-2018-002.pdf"
+Content-Disposition: attachment; filename="facture-2018-002.pdf"
+Content-Transfer-Encoding: base64
+
+JVBERi0xLjQKMSAwIG9iago8PCAvVHlwZSAvQ2F0YWxvZyAvUGFnZXMgMiAwIFIgPj4KZW5kb2Jq
+CjIgMCBvYmoKPDwgL1R5cGUgL1BhZ2VzIC9LaWRzIFszIDAgUl0gL0NvdW50IDEgPj4KZW5kb2Jq
+CjMgMCBvYmoKPDwgL1R5cGUgL1BhZ2UgL1BhcmVudCAyIDAgUiAvTWVkaWFCb3ggWzAgMCA2MTIg
+NzkyXSAvQ29udGVudHMgNCAwIFIgL1Jlc291cmNlcyA8PCAvRm9udCA8PCAvRjEgNSAwIFIgPj4g
+Pj4gPj4KZW5kb2JqCjQgMCBvYmoKPDwgL0xlbmd0aCAxMTggPj4Kc3RyZWFtCkJUIC9GMSAxMiBU
+ZiA3MiA3MjAgVGQgMTYgVEwgKEZhY3R1cmUgMjAxOC0wMDIpICcgKE1haW50ZW5hbmNlIGRlIGwn
+YXBwbGljYXRpb24gZGVzIHN0b2Nrcywgc2Vjb25kIHNlbWVzdHJlIDIwMTcpICcgRVQKZW5kc3Ry
+ZWFtCmVuZG9iago1IDAgb2JqCjw8IC9UeXBlIC9Gb250IC9TdWJ0eXBlIC9UeXBlMSAvQmFzZUZv
+bnQgL0hlbHZldGljYSA+PgplbmRvYmoKeHJlZgowIDYKMDAwMDAwMDAwMCA2NTUzNSBmIAowMDAw
+MDAwMDA5IDAwMDAwIG4gCjAwMDAwMDAwNTggMDAwMDAgbiAKMDAwMDAwMDExNSAwMDAwMCBuIAow
+MDAwMDAwMjQxIDAwMDAwIG4gCjAwMDAwMDA0MTAgMDAwMDAgbiAKdHJhaWxlcgo8PCAvU2l6ZSA2
+IC9Sb290IDEgMCBSID4+CnN0YXJ0eHJlZgo0ODAKJSVFT0YK
+--mixed-facture-2018-002--
