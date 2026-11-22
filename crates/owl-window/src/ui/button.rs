@@ -195,3 +195,27 @@ pub fn key<'a, Message: 'a>(look: Look, key: &'a str, on_primary: bool) -> Eleme
     })
     .into()
 }
+
+/// A tool: an icon alone in a square (the mockup's `.ib`, `.tb`), no frame
+/// until hovered.
+pub fn tool<'a, Message: Clone + 'a>(
+    look: Look,
+    glyph: Icon,
+    side: f32,
+    on_press: Message,
+) -> Element<'a, Message> {
+    let t = look.t;
+    stock(container(icon(glyph, side * 0.55, t.text2)).center(side))
+        .padding(0)
+        .on_press(on_press)
+        .style(move |_, status| stock::Style {
+            background: match status {
+                stock::Status::Hovered | stock::Status::Pressed => Some(t.hover.into()),
+                _ => None,
+            },
+            text_color: t.text2,
+            border: Border::default().rounded(7.0),
+            ..stock::Style::default()
+        })
+        .into()
+}

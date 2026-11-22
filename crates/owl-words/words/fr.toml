@@ -58,6 +58,9 @@ gmail_limit = "Gmail a suspendu les téléchargements de {address} jusque vers {
 server_limit = "Le serveur a suspendu les téléchargements de {address} jusque vers {at}"
 offline = "Hors ligne depuis {at}"
 bug = "{name} s’est arrêté sur un bug de hocus-owl"
+sign_in = "{name} doit se reconnecter"
+quota_gmail = "Le stockage de Gmail de {name} est plein à plus de 90 %"
+quota_server = "Le stockage du serveur de {name} est plein à plus de 90 %"
 
 [state.action]
 see_before_copying = "Voir avant de copier"
@@ -67,8 +70,35 @@ imap_server = "Un serveur IMAP"
 create_app_password = "Créer un mot de passe d’application"
 paste_new = "Coller le nouveau"
 open_gmail_settings = "Ouvrir les réglages de Gmail"
+see_storage = "Voir le stockage Google"
 show_copy = "Voir où est la copie"
 copy_report = "Copier le rapport"
+
+# La barre de côté (window-reading.md, section 4).
+[sidebar]
+accounts = "Comptes"
+on_demand = "À la demande"
+kept = "Copies gardées"
+add_account = "Ajouter un compte"
+settings = "Régler {name}"
+open_in_gmail = "Ouvrir {name} dans Gmail"
+checked_at = "relevé à {at}"
+read_only = "lecture seule"
+
+# Le panneau de la copie (copy.md, section 6).
+[copy_panel]
+title = "Copie de {name}"
+percent = "{percent} %"
+headers = "Les en-têtes de tout"
+recent = "Les 30 derniers jours"
+rest = "Le reste, du plus récent au plus ancien"
+mails = { one = "{count} mail", other = "{count} mails" }
+of = "{done} sur {of}"
+left = "{duration} encore"
+budget = "24 h : {used} sur {of}"
+budget_spent = "{budget} téléchargés en 24 heures : la copie reprend vers {at}."
+pause = "Pause"
+resume = "Reprendre"
 
 [sign_in]
 goa_unavailable = "Les comptes en ligne de GNOME ne sont pas disponibles ici : {name} ne peut pas se connecter."

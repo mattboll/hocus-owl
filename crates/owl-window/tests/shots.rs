@@ -1167,3 +1167,180 @@ async fn the_lists() {
         }
     }
 }
+
+/// A file's name of a case: its words, dashed.
+fn slug(what: &str) -> String {
+    what.chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+        .collect::<String>()
+        .split('-')
+        .filter(|p| !p.is_empty())
+        .collect::<Vec<_>>()
+        .join("-")
+        .to_lowercase()
+}
+
+fn say_state(window: &mut Window, account: &str, sync: owl_link::SyncStatus) {
+    let _ = window.update(Message::Link(LinkEvent::Event(Box::new(Event::Sync {
+        account: id(account),
+        sync: Box::new(sync),
+    }))));
+}
+
+/// The sidebar and every account state (window-reading.md, sections 4 and
+/// 10): section 10's table on Travail (and Léo's for a server's words),
+/// the copy panel at each step, held and stopped, a kept copy, no account,
+/// and the narrow window, on the world's three stores.
+#[tokio::test]
+#[ignore = "the maintainer's screenshots: OWL_SHOTS=<folder> … --run-ignored only"]
+async fn the_sidebar_and_the_states() {
+    use owl_link::{Phase, SyncState};
+    use owl_types::Reason;
+
+    use crate::common::{accounts_with, world_window};
+    use crate::sidebar::{copying, table};
+    use owl_window::desktop::Desktop;
+
+    let dir = shots();
+    let bench = Bench::new();
+    bench.configure_world();
+    bench.seed_world("travail", "alex.martin@ondine.example");
+    bench.seed_world("perso", "alex.martin@example.com");
+    bench.seed_world("leo", "leo.martin@lycee-jean-moulin.example");
+    let size = (1280.0, 800.0);
+    for scheme in [Scheme::Light, Scheme::Dark] {
+        for lang in Lang::ALL {
+            let suffix = format!("{}-{}", scheme_name(scheme), lang.code());
+            let mut window = world_window(&bench, lang, scheme, Desktop::none()).await;
+            let look = window.look();
+            // Perso copying, Léo caught up at 8:40: the rooms' sides.
+            let mut perso = copying(SyncState::Copying, None);
+            perso.copy.bytes = [12_600_000_000, 21_000_000_000];
+            say_state(&mut window, "perso", perso);
+            let mut leo = up_to_date();
+            leo.checked_at = Some("2026-11-26T07:40:00Z".to_owned());
+            say_state(&mut window, "leo", leo.clone());
+
+            for case in table() {
+                say_state(&mut window, case.account, case.sync.clone());
+                let n = if case.account == "leo" { 2 } else { 0 };
+                let task = window.update(Message::Nth(n));
+                run(&mut window, task).await;
+                shoot(
+                    &dir,
+                    &format!("state-{}-{suffix}", slug(case.what)),
+                    size,
+                    look,
+                    window.view(),
+                );
+                say_state(&mut window, case.account, up_to_date());
+                if case.account == "leo" {
+                    say_state(&mut window, "leo", leo.clone());
+                }
+                let task = window.update(Message::Nth(0));
+                run(&mut window, task).await;
+            }
+
+            // The copy panel: each step, held by the budget, stopped.
+            let mut headers = copying(SyncState::Copying, None);
+            headers.copy.phase = Phase::Headers;
+            headers.copy.headers = [18_400, 48_213];
+            headers.copy.recent = [0, 1_904];
+            headers.copy.bytes = [0, 21_000_000_000];
+            let mut rest = copying(SyncState::Copying, None);
+            rest.copy.phase = Phase::Rest;
+            rest.copy.recent = [1_904, 1_904];
+            rest.copy.rest = [20_120, 46_309];
+            rest.copy.bytes = [11_000_000_000, 21_000_000_000];
+            rest.copy.seconds_left = Some(4 * 86_400);
+            rest.budget.used = 1_300_000_000;
+            let mut budget = copying(SyncState::Limited, Some(Reason::Budget));
+            budget.budget.used = 2_000_000_000;
+            budget.budget.resumes_at = Some("2026-11-26T13:20:00Z".to_owned());
+            for (name, state) in [
+                ("headers", headers),
+                ("recent", copying(SyncState::Copying, None)),
+                ("rest", rest),
+                ("paused", copying(SyncState::Paused, None)),
+                ("budget", budget),
+                (
+                    "stopped",
+                    copying(SyncState::NeedsSignIn, Some(Reason::GoaAttention)),
+                ),
+            ] {
+                say_state(&mut window, "travail", state);
+                shoot(
+                    &dir,
+                    &format!("copy-{name}-{suffix}"),
+                    size,
+                    look,
+                    window.view(),
+                );
+            }
+            say_state(&mut window, "travail", up_to_date());
+
+            // Perso removed, its copy kept.
+            let task = window.update(Message::Link(LinkEvent::Event(Box::new(accounts_with(
+                |accounts| {
+                    if let Some(settings) = accounts[1].settings.as_mut() {
+                        settings.kept = true;
+                    }
+                },
+            )))));
+            run(&mut window, task).await;
+            shoot(
+                &dir,
+                &format!("sidebar-kept-{suffix}"),
+                size,
+                look,
+                window.view(),
+            );
+
+            // Narrow: the list, then a conversation alone.
+            let narrow = (700.0, 800.0);
+            let _ = window.update(Message::Resized(iced::Size::new(narrow.0, narrow.1)));
+            shoot(
+                &dir,
+                &format!("narrow-list-{suffix}"),
+                narrow,
+                look,
+                window.view(),
+            );
+            let first = window
+                .list()
+                .listing()
+                .entries
+                .iter()
+                .find_map(|e| match e.kind {
+                    owl_store::EntryKind::Conversation { id, .. } => Some(id),
+                    owl_store::EntryKind::Fold(_) => None,
+                })
+                .unwrap();
+            let task = window.update(Message::List(owl_window::list::Message::Press(
+                owl_window::list::Spot::Conversation(first),
+            )));
+            run(&mut window, task).await;
+            shoot(
+                &dir,
+                &format!("narrow-reader-{suffix}"),
+                narrow,
+                look,
+                window.view(),
+            );
+
+            // No account yet.
+            let task = window.update(Message::Link(LinkEvent::Event(Box::new(accounts_with(
+                Vec::clear,
+            )))));
+            run(&mut window, task).await;
+            let _ = window.update(Message::Resized(iced::Size::new(size.0, size.1)));
+            shoot(
+                &dir,
+                &format!("sidebar-empty-{suffix}"),
+                size,
+                look,
+                window.view(),
+            );
+        }
+    }
+}

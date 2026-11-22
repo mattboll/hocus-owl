@@ -49,6 +49,8 @@ pub struct Context<'a> {
     pub account: &'a str,
     /// A Gmail account: "plus sur Gmail", else "plus sur le serveur".
     pub gmail: bool,
+    /// The window is narrow: the list fills it (section 4).
+    pub fill: bool,
 }
 
 impl List {
@@ -94,7 +96,11 @@ impl List {
         let (win, div) = (t.win, t.div);
         row![
             container(column![head, list])
-                .width(WIDTH)
+                .width(if cx.fill {
+                    Length::Fill
+                } else {
+                    Length::Fixed(WIDTH)
+                })
                 .height(Length::Fill)
                 .style(move |_| container::Style {
                     background: Some(win.into()),

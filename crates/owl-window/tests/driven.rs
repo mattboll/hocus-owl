@@ -148,8 +148,10 @@ pub fn noting_desktop(bench: &Bench, noted: &Path) -> Desktop {
     };
     Desktop {
         home: Some(bench.sandbox.home()),
+        portal: None,
         online_accounts: note("online-accounts"),
         browser: note("browser"),
+        files: note("files"),
     }
 }
 
