@@ -63,16 +63,6 @@ pub struct Placed {
     pub internal_date: i64,
 }
 
-/// How far the copy is.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct CopyCounts {
-    pub messages: u64,
-    pub bytes: u64,
-    /// Whole messages, and their bytes.
-    pub full: u64,
-    pub full_bytes: u64,
-}
-
 /// How far the copy is, for its panel: [`Store::copy_progress`].
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct CopyProgress {
@@ -735,27 +725,6 @@ impl Store {
                     .map_err(StoreError::sqlite("finding messages by their Gmail id"))
             })
             .collect()
-    }
-
-    /// How far the copy is: messages and their bytes, whole or not.
-    pub fn copy_counts(&self) -> Result<CopyCounts, StoreError> {
-        self.db
-            .query_row(
-                "SELECT count(*), coalesce(sum(size), 0),
-                        coalesce(sum(content = 'full'), 0),
-                        coalesce(sum(CASE WHEN content = 'full' THEN size ELSE 0 END), 0)
-                 FROM messages",
-                [],
-                |r| {
-                    Ok(CopyCounts {
-                        messages: r.get::<_, i64>(0)? as u64,
-                        bytes: r.get::<_, i64>(1)? as u64,
-                        full: r.get::<_, i64>(2)? as u64,
-                        full_bytes: r.get::<_, i64>(3)? as u64,
-                    })
-                },
-            )
-            .map_err(StoreError::sqlite("counting the copy"))
     }
 
     /// How far the copy is, as its panel says it (copy.md section 10):

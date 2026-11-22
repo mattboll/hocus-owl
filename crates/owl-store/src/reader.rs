@@ -15,7 +15,6 @@ use crate::read::{self, MessageState};
 use crate::schema::{self, LATEST};
 use crate::search::{self, Found};
 use crate::store::check_account;
-use crate::threads::{self, Member, ThreadId};
 
 /// Short transactions; a reader waits this long for the writer's
 /// checkpoint at most.
@@ -171,15 +170,5 @@ impl Reader {
 
     pub fn last_seq(&self) -> Result<i64, StoreError> {
         journal::last_seq(&self.db)
-    }
-
-    /// The message's conversation, if it has one yet.
-    pub fn thread_of(&self, id: LocalId) -> Result<Option<ThreadId>, StoreError> {
-        threads::thread_of(&self.db, id)
-    }
-
-    /// Every message of a conversation, oldest first.
-    pub fn conversation(&self, thread: ThreadId) -> Result<Vec<Member>, StoreError> {
-        threads::conversation(&self.db, thread)
     }
 }

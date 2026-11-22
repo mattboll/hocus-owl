@@ -304,11 +304,6 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
         self.opener.lock().await.account().clone()
     }
 
-    /// The store this runner syncs.
-    pub fn storage(&self) -> &S {
-        &self.storage
-    }
-
     /// Runs until [`Control::Stop`] (or the controls' sender is dropped),
     /// telling what it does on `state`.
     pub async fn run(

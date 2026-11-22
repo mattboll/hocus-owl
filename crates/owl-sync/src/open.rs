@@ -115,11 +115,6 @@ impl<S: SignIn> Opener<S> {
         &self.account
     }
 
-    /// Whether nothing reaches the server until the user signs in again.
-    pub fn needs_sign_in(&self) -> bool {
-        matches!(self.state, SignInState::NeedsSignIn(_))
-    }
-
     /// The user signed in again: the next [`Opener::open`] tries.
     pub fn signed_in_again(&mut self) {
         self.state = SignInState::Ready;
