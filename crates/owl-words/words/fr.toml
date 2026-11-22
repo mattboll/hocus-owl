@@ -143,3 +143,8 @@ no_date = "{name}: veut une date comme 2024-03-05, 05/03/2024, mars 2024 ou 2024
 not_a_date = "{name}: veut une date comme 2024-03-05, 05/03/2024, mars 2024 ou 2024 ; {value} n’est pas une date."
 age = "{name}: veut un âge comme 7d (jours), 2w (semaines), 3m (mois) ou 1y (années)."
 two_digit_year = "{name}: veut l’année en quatre chiffres, comme 05/03/2024 ; {value} peut être plus d’une date."
+
+[tray]
+important = { one = "{name} : {n} important non lu", other = "{name} : {n} importants non lus" }
+unread = { one = "{name} : {n} non lu", other = "{name} : {n} non lus" }
+all_read = "{name} : tout est lu"

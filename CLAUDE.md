@@ -319,6 +319,15 @@ cargo build --release -p owl-reader
 taskset -c 0-3 cargo nextest run --release -p owl-reader process::budget --run-ignored only --no-capture
 ```
 
+The tray icon (window-reading.md section 11, `src/tray/`) is a
+StatusNotifierItem on `DBUS_SESSION_BUS_ADDRESS`, none without it. A click
+tells a connected window (`hello` as `window`) the `show` event, or starts
+`hocus-owl-window [--account ID]` from beside the daemon, or the program
+`OWL_TEST_WINDOW` names. Its tests are the daemon's `tray::`, with a fake
+watcher on the bench's bus; the owl's pixmaps as PNG files, to look at:
+`OWL_SHOTS=/tmp/shots cargo nextest run -p owl-daemon tray::pixmap
+--run-ignored only`.
+
 Each open account has a sync in the background process (`src/syncing.rs`,
 copy.md section 10): a runner signs in and runs owl-sync's copy over the
 account's writer thread (the writer is owl-sync's `Storage`), on the

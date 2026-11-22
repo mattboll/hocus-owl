@@ -309,10 +309,16 @@ pub enum Event {
         account: AccountId,
         sync: SyncStatus,
     },
+    /// To a window: the user asked for it (the tray, a second
+    /// `hocus-owl`), so it asks for focus, on `account` when one is named.
+    Show {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        account: Option<AccountId>,
+    },
 }
 
 impl Event {
-    const NAMES: [&str; 2] = ["changed", "sync"];
+    const NAMES: [&str; 3] = ["changed", "sync", "show"];
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

@@ -2450,6 +2450,7 @@ dependencies = [
  "owl-sync",
  "owl-types",
  "owl-words",
+ "png",
  "rusqlite",
  "rustix",
  "serde",
@@ -2457,6 +2458,7 @@ dependencies = [
  "tokio",
  "tracing",
  "tracing-subscriber",
+ "zbus",
 ]
 
 [[package]]
