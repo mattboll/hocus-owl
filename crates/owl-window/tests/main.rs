@@ -9,6 +9,7 @@ mod link;
 mod list;
 mod reader;
 mod reading;
+mod search;
 mod shots;
 mod sidebar;
 mod theme;

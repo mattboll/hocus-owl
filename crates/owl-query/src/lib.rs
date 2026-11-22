@@ -9,7 +9,7 @@ mod date;
 mod error;
 mod parse;
 
-pub use date::{Clock, Day};
+pub use date::{AgeUnit, Clock, Day, TypedDate, typed_age, typed_date};
 pub use error::{Error, Problem};
 pub use parse::parse;
 

@@ -5,6 +5,7 @@
 use iced::widget::{Space, column, container, row, sensor, stack};
 use iced::{Alignment, Element, Length, Padding};
 use owl_store::{ApartReason, EntryKind, RowRead};
+use owl_words::when::Day;
 use owl_words::{Lang, apart, date, list as words, when};
 
 use super::{Days, Item, List, Message, Place, Spot, scrollable_id};
@@ -25,6 +26,21 @@ impl Place {
             Place::Sent => words::SENT.get(lang),
             Place::AllMail => words::ALL_MAIL.get(lang),
             Place::SetApart => words::SET_APART.get(lang),
+        }
+    }
+}
+
+impl Days {
+    /// Its header's title, and what shows at its right: today's date.
+    pub fn words(self, lang: Lang, today: Day) -> (&'static str, Option<String>) {
+        match self {
+            Days::Today => (
+                date::header::TODAY.get(lang),
+                Some(when::long_day(lang, today, today)),
+            ),
+            Days::Yesterday => (date::header::YESTERDAY.get(lang), None),
+            Days::ThisWeek => (date::header::THIS_WEEK.get(lang), None),
+            Days::Earlier => (date::header::EARLIER.get(lang), None),
         }
     }
 }
@@ -116,19 +132,6 @@ impl List {
         .into()
     }
 
-    fn day_title(&self, cx: Context<'_>, days: Days) -> (&'static str, Option<String>) {
-        let lang = cx.lang;
-        match days {
-            Days::Today => (
-                date::header::TODAY.get(lang),
-                Some(when::long_day(lang, self.today, self.today)),
-            ),
-            Days::Yesterday => (date::header::YESTERDAY.get(lang), None),
-            Days::ThisWeek => (date::header::THIS_WEEK.get(lang), None),
-            Days::Earlier => (date::header::EARLIER.get(lang), None),
-        }
-    }
-
     /// The group of the first item on screen, over the list's top; pushed
     /// up by the next header as it comes.
     fn sticky<'a>(&'a self, cx: Context<'a>) -> Option<Element<'a, Message>> {
@@ -147,7 +150,7 @@ impl List {
         if room <= 0.0 {
             return None;
         }
-        let (title, aside) = self.day_title(cx, days);
+        let (title, aside) = days.words(cx.lang, self.today);
         Some(
             container(ui::day_header(cx.look, title, aside))
                 .padding(Padding::default().left(6.0).right(12.0))
@@ -163,7 +166,7 @@ impl List {
         let height = self.heights.height(i);
         let content: Element<'a, Message> = match self.items[i] {
             Item::Day(days) => {
-                let (title, aside) = self.day_title(cx, days);
+                let (title, aside) = days.words(cx.lang, self.today);
                 return container(ui::day_header(look, title, aside))
                     .padding(Padding::default().left(6.0).right(6.0))
                     .into();
@@ -228,47 +231,80 @@ impl List {
     }
 
     fn row<'a>(&'a self, cx: Context<'a>, row: &'a RowRead) -> Element<'a, Message> {
-        let lang = cx.lang;
-        let time = when::short(lang, self.clock.local(row.date), self.today);
-        let sent = self.place == Place::Sent;
-        let (who, face) = match (&row.to, sent) {
-            (Some(to), true) => (words::to(lang, to), to.as_str()),
-            _ => (row.who.clone(), row.who.as_str()),
-        };
+        let time = when::short(cx.lang, self.clock.local(row.date), self.today);
         let spot = Spot::Conversation(row.conversation);
-        let mut r = ui::conversation_row(cx.look, who, time)
-            .avatar(face)
-            .automated(row.automated && !sent)
-            .count(row.messages)
-            .subject(row.subject.as_str())
-            .snippet(row.snippet.clone())
-            .unread(row.unread)
-            .important(row.important)
-            .suspect(row.suspect.then(|| words::SUSPECT.get(lang).to_owned()))
-            .open(
-                self.opened
-                    .is_some_and(|o| o.conversation == row.conversation),
-            )
-            .cursor(self.cursor.as_ref() == Some(&spot))
-            .on_press(Message::Press(spot));
-        if row.headers_only {
-            r = r.not_copied(words::NOT_COPIED.get(lang));
-        }
-        if !row.apart.is_empty() {
-            r = r.chip(chip::Kind::Apart, words::APART.get(lang));
-            if self.place == Place::SetApart {
-                let why: Vec<&str> = row.apart.iter().map(|r| reason(lang, *r)).collect();
-                r = r.tagline(Some(why.join(" · ")));
-            }
-        }
-        if row.gone {
-            let words = if cx.gmail {
-                words::GONE_GMAIL
-            } else {
-                words::GONE_SERVER
-            };
-            r = r.chip(chip::Kind::Gone, words.get(lang));
-        }
-        r.into()
+        conversation_row(
+            cx.look,
+            cx.lang,
+            row,
+            time,
+            Shown {
+                sent: self.place == Place::Sent,
+                gmail: cx.gmail,
+                reasons: self.place == Place::SetApart,
+            },
+        )
+        .open(
+            self.opened
+                .is_some_and(|o| o.conversation == row.conversation),
+        )
+        .cursor(self.cursor.as_ref() == Some(&spot))
+        .on_press(Message::Press(spot))
+        .into()
     }
+}
+
+/// How a list shows its rows.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct Shown {
+    /// Sent's: "À : <nom>", the recipient's face.
+    pub sent: bool,
+    /// A Gmail account's: "plus sur Gmail", else "plus sur le serveur".
+    pub gmail: bool,
+    /// "Pas pour les agents"'s: why, after its chip.
+    pub reasons: bool,
+}
+
+/// What a list's row shows of `row`, at `time`: the kit's row, for the
+/// list to say whether it is open, where the keys are and what a press
+/// does (the lists' and the search's).
+pub(crate) fn conversation_row<Message>(
+    look: Look,
+    lang: Lang,
+    row: &RowRead,
+    time: String,
+    shown: Shown,
+) -> ui::row::Row<Message> {
+    let (who, face) = match (&row.to, shown.sent) {
+        (Some(to), true) => (words::to(lang, to), to.as_str()),
+        _ => (row.who.clone(), row.who.as_str()),
+    };
+    let mut r = ui::conversation_row(look, who, time)
+        .avatar(face)
+        .automated(row.automated && !shown.sent)
+        .count(row.messages)
+        .subject(row.subject.as_str())
+        .snippet(row.snippet.clone())
+        .unread(row.unread)
+        .important(row.important)
+        .suspect(row.suspect.then(|| words::SUSPECT.get(lang).to_owned()));
+    if row.headers_only {
+        r = r.not_copied(words::NOT_COPIED.get(lang));
+    }
+    if !row.apart.is_empty() {
+        r = r.chip(chip::Kind::Apart, words::APART.get(lang));
+        if shown.reasons {
+            let why: Vec<&str> = row.apart.iter().map(|r| reason(lang, *r)).collect();
+            r = r.tagline(Some(why.join(" · ")));
+        }
+    }
+    if row.gone {
+        let words = if shown.gmail {
+            words::GONE_GMAIL
+        } else {
+            words::GONE_SERVER
+        };
+        r = r.chip(chip::Kind::Gone, words.get(lang));
+    }
+    r
 }

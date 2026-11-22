@@ -1553,3 +1553,198 @@ async fn the_reader() {
         }
     }
 }
+
+/// Search (window-reading.md, section 7) on the world: S21's query in
+/// Perso, its PDF's text found; S22's client in Travail by year; chips of
+/// every kind; all accounts, each row naming its own; an error with its
+/// span and the operators' list, `OR` refused; no result.
+#[tokio::test]
+#[ignore = "the maintainer's screenshots: OWL_SHOTS=<folder> … --run-ignored only"]
+async fn the_search() {
+    use owl_window::search::{Msg, Scope};
+
+    let dir = shots();
+    let bench = Bench::new();
+    bench.seed_search_world();
+    let size = (1280.0, 800.0);
+    for scheme in [Scheme::Light, Scheme::Dark] {
+        for lang in Lang::ALL {
+            let suffix = format!("{}-{}", scheme_name(scheme), lang.code());
+            let mut window = crate::common::travail_window(&bench, lang, scheme).await;
+            let look = window.look();
+            let shot = async |window: &mut Window, name: &str, msgs: Vec<Msg>| {
+                for msg in msgs {
+                    let task = window.update(Message::Search(msg));
+                    run(window, task).await;
+                }
+                shoot(
+                    &dir,
+                    &format!("search-{name}-{suffix}"),
+                    size,
+                    look,
+                    window.view(),
+                );
+            };
+            let query = |text: &str| vec![Msg::Input(text.to_owned()), Msg::Run];
+
+            shot(
+                &mut window,
+                "typed",
+                vec![Msg::Input("vauquois has:attach".to_owned())],
+            )
+            .await;
+            shot(&mut window, "client-by-year", query("vauquois")).await;
+            shot(
+                &mut window,
+                "chips",
+                query("vauquois has:attachment -from:ritter after:mars 2016 before:2018 \"application des stocks\" appli*"),
+            )
+            .await;
+            shot(&mut window, "found-in-pdf", query("inventaire")).await;
+            shot(&mut window, "all-accounts", {
+                let mut msgs = query("devis");
+                msgs.push(Msg::Scope(Scope::All));
+                msgs
+            })
+            .await;
+            shot(
+                &mut window,
+                "error-date",
+                query("facture before:31/02/2024"),
+            )
+            .await;
+            shot(&mut window, "error-or", query("devis OR facture")).await;
+            shot(&mut window, "nothing", query("zeppelin")).await;
+
+            // S21 in Perso: the 2023 report found in its PDF's text.
+            let task = window.update(Message::Search(Msg::Clear));
+            run(&mut window, task).await;
+            let task = window.update(Message::Sidebar(owl_window::sidebar::Message::Room(id(
+                "perso",
+            ))));
+            run(&mut window, task).await;
+            let look = window.look();
+            for msg in query("énergétique has:attachment before:2024") {
+                let task = window.update(Message::Search(msg));
+                run(&mut window, task).await;
+            }
+            shoot(
+                &dir,
+                &format!("search-perso-energie-{suffix}"),
+                size,
+                look,
+                window.view(),
+            );
+        }
+    }
+}
+
+/// A search's result found in its PDF's text, open in the reader: the
+/// excerpt around the word, asked of the background process; and Perso's
+/// quote opened from "Tous les comptes" while Travail is shown.
+#[tokio::test]
+#[ignore = "the maintainer's screenshots: OWL_SHOTS=<folder> … --run-ignored only"]
+async fn the_search_in_the_reader() {
+    use owl_window::reader::Body;
+    use owl_window::search::{Msg, Scope};
+
+    use crate::common::world_boot;
+    use crate::driven::Driven;
+    use crate::reader::{mail_of, reader_desktop, settled};
+
+    let dir = shots();
+    let size = (1280.0, 800.0);
+    for scheme in [Scheme::Light, Scheme::Dark] {
+        for lang in Lang::ALL {
+            let suffix = format!("{}-{}", scheme_name(scheme), lang.code());
+            let mut bench = Bench::new();
+            bench.seed_search_world();
+            let _daemon = bench.start_daemon().await;
+            let (desktop, _, _) = reader_desktop(&bench);
+            let boot = world_boot(&bench, "travail", lang, desktop);
+            let socket = bench.paths.socket();
+            let mut w = Driven::boot(&bench, Some(&socket), boot);
+            w.update(Message::Scheme(scheme));
+            w.update(Message::Reader(owl_window::reader::Msg::Scale(2.0)));
+            w.until("Travail's store and a reader", |w| {
+                w.store(&id("travail")).is_some() && w.reader().pid().is_some()
+            })
+            .await;
+            // The PDFs' text, read again by the background process.
+            let query = owl_query::parse(
+                "inventaire",
+                owl_query::Clock::new(owl_query::Day::new(2026, 11, 26).unwrap()),
+            )
+            .unwrap();
+            loop {
+                let store =
+                    owl_store::Reader::open(&bench.store_dir("travail"), &id("travail")).unwrap();
+                if !store.searched(&query, None).unwrap().entries.is_empty() {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            }
+            let look = w.window.look();
+            let drawn = |w: &Window| {
+                let Some(shown) = w.reader().shown() else {
+                    return false;
+                };
+                mail_of(w, shown.chosen).is_some_and(|m| {
+                    settled(&m.body)
+                        && match &m.body {
+                            Body::Read { doc: Some(doc), .. } => !doc.tiles.is_empty(),
+                            _ => true,
+                        }
+                })
+            };
+            let first = |w: &Window| {
+                let s = w.search().shown()?;
+                s.done().then(|| s.hits().first().map(|h| h.id())).flatten()
+            };
+
+            for msg in [Msg::Input("inventaire".to_owned()), Msg::Run] {
+                w.update(Message::Search(msg));
+            }
+            w.until("the quote found", |w| {
+                w.search()
+                    .shown()
+                    .and_then(|s| s.hits().first().and_then(|h| s.found(h)))
+                    .is_some()
+            })
+            .await;
+            let hit = first(&w.window).unwrap();
+            w.update(Message::Search(Msg::Press(hit)));
+            w.until("the quote and its excerpt", |w| {
+                drawn(w) && w.reader().excerpt().is_some_and(|e| e.pieces.is_some())
+            })
+            .await;
+            shoot(
+                &dir,
+                &format!("search-reader-excerpt-{suffix}"),
+                size,
+                look,
+                w.window.view(),
+            );
+
+            for msg in [
+                Msg::Clear,
+                Msg::Input("gouttière".to_owned()),
+                Msg::Run,
+                Msg::Scope(Scope::All),
+            ] {
+                w.update(Message::Search(msg));
+            }
+            w.until("Perso's quote found", |w| first(w).is_some()).await;
+            let hit = first(&w.window).unwrap();
+            w.update(Message::Search(Msg::Press(hit)));
+            w.until("Perso's quote drawn", |w| drawn(w)).await;
+            shoot(
+                &dir,
+                &format!("search-reader-other-account-{suffix}"),
+                size,
+                look,
+                w.window.view(),
+            );
+        }
+    }
+}

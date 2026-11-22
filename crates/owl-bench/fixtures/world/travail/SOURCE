@@ -7,4 +7,5 @@ its DMARC passing (#71: its images may be shown always); mail sent
 automatically (Auto-Submitted, no-reply); forges' notifications of two
 sources by their List-Id, to fold; a password sent in clear; a
 confidential subject; mail from 2016. Attachments are small PDFs written
-here. Lines end in CRLF, as on the wire.
+here, in WinAnsi with a Tj a line, so hocus-owl-extract reads their text
+(#72). Lines end in CRLF, as on the wire.

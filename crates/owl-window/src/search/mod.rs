@@ -1,0 +1,804 @@
+//! Search (window-reading.md, section 7): the header's field, run on Enter
+//! (never while typing, decision 0004); Sprint 4's query language parsed
+//! by `owl-query` and run by each account's store on a blocking thread
+//! (the user's audience), the accounts merged newest first; the head's
+//! counts, a chip a part whose ✕ runs the query without it, the scope;
+//! the results unfolded, by day this year and by year before, each year
+//! counted; an error with its span; the operators' list under an error or
+//! no result. Like the list, it is virtualised: the entries first, the
+//! rows on screen a page at a time. The window only reads: a search asks
+//! nothing of the background process, so it works the same offline.
+
+mod chips;
+pub mod excerpt;
+mod view;
+
+pub use chips::{Chip, chip, without};
+pub use view::Context;
+
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::ops::Range;
+use std::sync::Arc;
+
+use iced::widget::Id;
+use iced::widget::scrollable::AbsoluteOffset;
+use iced::{Size, Task};
+use owl_config::Colour;
+use owl_query::Query;
+use owl_store::{AgentsApart, ConversationId, EntryKind, FoundIn, RowRead, Searched};
+use owl_types::{AccountId, LocalId};
+use owl_words::when::Day;
+
+use crate::clock::Clock;
+use crate::list::{Days, Opened};
+use crate::stores::Store;
+use crate::ui::{Heights, day_header, row};
+
+/// Rows read from a store at once.
+pub const PAGE: usize = 100;
+/// The results' height before iced says it.
+const FIRST_HEIGHT: f32 = 600.0;
+
+/// The header's field: `/` focuses it.
+pub fn field_id() -> Id {
+    Id::new("search-field")
+}
+
+/// The results' scrollable.
+pub fn scrollable_id() -> Id {
+    Id::new("search")
+}
+
+/// Where a search looks.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum Scope {
+    Account(AccountId),
+    /// "Tous les comptes": each account's results, merged.
+    All,
+}
+
+/// An account a search may look in, as the window knows it.
+#[derive(Debug, Clone)]
+pub struct Target {
+    pub id: AccountId,
+    pub name: String,
+    pub colour: Colour,
+    /// A Gmail account: "plus sur Gmail", else "plus sur le serveur".
+    pub gmail: bool,
+    /// A kept copy: searched only when it is the account shown.
+    pub kept: bool,
+    /// Its store, once open.
+    pub store: Option<Store>,
+    /// What agents do not read of it: the rows' chip.
+    pub apart: Option<AgentsApart>,
+}
+
+/// What the window gives a search: its accounts in the sidebar's order,
+/// and the one shown.
+#[derive(Debug, Clone, Default)]
+pub struct Ctx {
+    pub targets: Vec<Target>,
+    pub current: Option<AccountId>,
+}
+
+/// A conversation found, by the account searched (its place in
+/// [`Shown::accounts`]) and its newest matching message.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Hit {
+    pub account: usize,
+    pub date: i64,
+    pub conversation: ConversationId,
+    pub newest: LocalId,
+    /// A third line shows: set apart, gone, or found in an attachment.
+    pub chips: bool,
+}
+
+/// What stays the same of a hit when the results are merged again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct HitId {
+    pub account: usize,
+    pub conversation: ConversationId,
+}
+
+impl Hit {
+    pub fn id(&self) -> HitId {
+        HitId {
+            account: self.account,
+            conversation: self.conversation,
+        }
+    }
+}
+
+/// A header's group: by day this year, by year before (S22).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Group {
+    Days(Days),
+    Year(i32),
+}
+
+/// An item of the results.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Item {
+    Group(Group),
+    /// `hits[n]`.
+    Row(usize),
+}
+
+/// The keys a search's results take (section 12).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Key {
+    /// `j`.
+    Next,
+    /// `k`.
+    Previous,
+    /// Enter, `o`.
+    Open,
+    /// `u`: back to the results.
+    Back,
+    /// Escape: back to the results, else to the inbox.
+    Escape,
+}
+
+#[derive(Debug, Clone)]
+pub enum Msg {
+    /// The field's words, as typed.
+    Input(String),
+    /// `/`: the field focused, its words selected.
+    Focus,
+    /// Enter in the field.
+    Run,
+    /// A chip's ✕: the query without its span.
+    Remove(Range<usize>),
+    Scope(Scope),
+    /// "Effacer", Escape: back to the inbox.
+    Clear,
+    Found {
+        generation: u64,
+        account: usize,
+        searched: Result<Arc<Searched>, String>,
+    },
+    Rows {
+        generation: u64,
+        account: usize,
+        rows: Result<(Vec<RowRead>, Vec<FoundIn>), String>,
+    },
+    Scrolled {
+        offset: f32,
+        height: f32,
+    },
+    Resized(Size),
+    Press(HitId),
+    Key(Key),
+}
+
+/// An account searched, and what it found.
+#[derive(Debug, Clone)]
+pub struct Searching {
+    pub target: Target,
+    /// `None` while its store reads.
+    pub searched: Option<Result<Arc<Searched>, String>>,
+}
+
+/// A search shown in the list's place.
+#[derive(Debug, Clone)]
+pub struct Shown {
+    /// The query as it ran.
+    pub text: String,
+    pub query: Result<Query, owl_query::Error>,
+    pub scope: Scope,
+    /// The scope's choices, the account shown first.
+    pub options: Vec<(AccountId, String)>,
+    pub accounts: Vec<Searching>,
+    hits: Vec<Hit>,
+    messages: u64,
+    years: BTreeMap<i32, u64>,
+    items: Vec<Item>,
+    heights: Heights,
+    /// The groups' items, in order: the sticky header's.
+    groups: Vec<usize>,
+    rows: HashMap<(usize, LocalId), RowRead>,
+    found: HashMap<(usize, LocalId), FoundIn>,
+    /// Pages of hits asked for since they were merged.
+    asked: HashSet<usize>,
+    cursor: Option<HitId>,
+    at: Option<usize>,
+    opened: Option<(AccountId, Opened)>,
+    offset: f32,
+    height: f32,
+}
+
+impl Shown {
+    /// Every account searched has answered.
+    pub fn done(&self) -> bool {
+        self.accounts.iter().all(|a| a.searched.is_some())
+    }
+
+    /// The conversations found so far, newest first.
+    pub fn hits(&self) -> &[Hit] {
+        &self.hits
+    }
+
+    /// The matching messages.
+    pub fn messages(&self) -> u64 {
+        self.messages
+    }
+
+    /// The conversations found by local year.
+    pub fn years(&self) -> &BTreeMap<i32, u64> {
+        &self.years
+    }
+
+    pub fn items(&self) -> &[Item] {
+        &self.items
+    }
+
+    /// The row read of a hit, once its page is.
+    pub fn row(&self, hit: &Hit) -> Option<&RowRead> {
+        self.rows.get(&(hit.account, hit.newest))
+    }
+
+    /// Where a hit's words were found, when only an attachment's text
+    /// holds them: the row's line, and the reader's excerpt.
+    pub fn found(&self, hit: &Hit) -> Option<&FoundIn> {
+        self.found.get(&(hit.account, hit.newest))
+    }
+
+    pub fn cursor(&self) -> Option<HitId> {
+        self.cursor
+    }
+
+    /// The account a hit was found in.
+    pub fn account(&self, hit: &Hit) -> Option<&Target> {
+        self.accounts.get(hit.account).map(|a| &a.target)
+    }
+}
+
+pub struct Search {
+    clock: Clock,
+    draft: String,
+    shown: Option<Shown>,
+    /// Bumped by each run: answers of another are dropped.
+    generation: u64,
+}
+
+impl Search {
+    pub fn new(clock: Clock) -> Search {
+        Search {
+            clock,
+            draft: String::new(),
+            shown: None,
+            generation: 0,
+        }
+    }
+
+    /// What the field holds.
+    pub fn draft(&self) -> &str {
+        &self.draft
+    }
+
+    /// The search in the list's place, if one is.
+    pub fn shown(&self) -> Option<&Shown> {
+        self.shown.as_ref()
+    }
+
+    pub fn is_shown(&self) -> bool {
+        self.shown.is_some()
+    }
+
+    /// What the reader shows of a result: its account and conversation.
+    pub fn opened(&self) -> Option<&(AccountId, Opened)> {
+        self.shown.as_ref().and_then(|s| s.opened.as_ref())
+    }
+
+    /// Where the hit open in the reader found its words, when only an
+    /// attachment's text holds them: the reader's excerpt (its text asked
+    /// of the background process, [`excerpt::excerpt`] marking it).
+    pub fn opened_found(&self) -> Option<(&Query, &FoundIn)> {
+        let shown = self.shown.as_ref()?;
+        let (account, opened) = shown.opened.as_ref()?;
+        let index = shown
+            .accounts
+            .iter()
+            .position(|a| &a.target.id == account)?;
+        let found = shown.found.get(&(index, opened.message))?;
+        Some((shown.query.as_ref().ok()?, found))
+    }
+
+    /// The account shown changed: a search in one account follows it.
+    pub fn follow(&mut self, ctx: &Ctx) -> Task<Msg> {
+        let Some(shown) = &self.shown else {
+            return Task::none();
+        };
+        match (&shown.scope, &ctx.current) {
+            (Scope::Account(searched), Some(current)) if searched != current => {
+                let text = shown.text.clone();
+                self.run(text, Scope::Account(current.clone()), ctx)
+            }
+            _ => Task::none(),
+        }
+    }
+
+    /// `account`'s store changed: its results read again, the rest kept.
+    pub fn changed(&mut self, account: &AccountId) -> Task<Msg> {
+        let generation = self.generation;
+        let Some(shown) = self.shown.as_mut() else {
+            return Task::none();
+        };
+        let Ok(query) = shown.query.clone() else {
+            return Task::none();
+        };
+        let Some(index) = shown.accounts.iter().position(|a| &a.target.id == account) else {
+            return Task::none();
+        };
+        shown.asked.clear();
+        read(generation, index, &shown.accounts[index].target, query)
+    }
+
+    pub fn update(&mut self, msg: Msg, ctx: &Ctx) -> Task<Msg> {
+        match msg {
+            Msg::Input(words) => {
+                self.draft = words;
+                Task::none()
+            }
+            Msg::Focus => Task::batch([
+                iced::widget::operation::focus(field_id()),
+                iced::widget::operation::select_all(field_id()),
+            ]),
+            Msg::Run => {
+                let scope = match (&self.shown, &ctx.current) {
+                    (Some(shown), _) => shown.scope.clone(),
+                    (None, Some(current)) => Scope::Account(current.clone()),
+                    (None, None) => return Task::none(),
+                };
+                let ran = self.run(self.draft.clone(), scope, ctx);
+                // The keys go back to the results.
+                let unfocus = iced::advanced::widget::operate(
+                    iced::advanced::widget::operation::focusable::unfocus(),
+                );
+                Task::batch([ran, unfocus])
+            }
+            Msg::Remove(span) => {
+                let Some(shown) = &self.shown else {
+                    return Task::none();
+                };
+                let text = without(&shown.text, &span);
+                let scope = shown.scope.clone();
+                self.run(text, scope, ctx)
+            }
+            Msg::Scope(scope) => match &self.shown {
+                Some(shown) if shown.scope != scope => {
+                    let text = shown.text.clone();
+                    self.run(text, scope, ctx)
+                }
+                _ => Task::none(),
+            },
+            Msg::Clear => {
+                self.clear();
+                Task::none()
+            }
+            Msg::Found {
+                generation,
+                account,
+                searched,
+            } => {
+                if generation != self.generation {
+                    return Task::none();
+                }
+                let Some(shown) = self.shown.as_mut() else {
+                    return Task::none();
+                };
+                if let Err(e) = &searched {
+                    tracing::error!(error = %e, "a search does not run");
+                }
+                let Some(searching) = shown.accounts.get_mut(account) else {
+                    return Task::none();
+                };
+                searching.searched = Some(searched);
+                self.merge();
+                self.fill()
+            }
+            Msg::Rows {
+                generation,
+                account,
+                rows,
+            } => {
+                if generation != self.generation {
+                    return Task::none();
+                }
+                let Some(shown) = self.shown.as_mut() else {
+                    return Task::none();
+                };
+                match rows {
+                    Ok((rows, found)) => {
+                        for row in rows {
+                            shown.rows.insert((account, row.message), row);
+                        }
+                        for f in found {
+                            shown.found.insert((account, f.message), f);
+                        }
+                    }
+                    Err(e) => tracing::error!(error = %e, "a search's rows do not read"),
+                }
+                Task::none()
+            }
+            Msg::Scrolled { offset, height } => {
+                if let Some(shown) = self.shown.as_mut() {
+                    shown.offset = offset;
+                    shown.height = height;
+                }
+                self.fill()
+            }
+            Msg::Resized(size) => {
+                if let Some(shown) = self.shown.as_mut() {
+                    shown.height = size.height;
+                }
+                self.fill()
+            }
+            Msg::Press(id) => {
+                if let Some(shown) = self.shown.as_mut() {
+                    shown.cursor = Some(id);
+                    shown.at = find(&shown.items, &shown.hits, id);
+                    open_cursor(shown);
+                }
+                Task::none()
+            }
+            Msg::Key(key) => self.key(key),
+        }
+    }
+
+    /// Back to the list: nothing searched, the field emptied.
+    pub fn clear(&mut self) {
+        self.shown = None;
+        self.draft.clear();
+        self.generation += 1;
+    }
+
+    /// `text` run in `scope`: parsed here, each account's store read on a
+    /// blocking thread.
+    fn run(&mut self, text: String, scope: Scope, ctx: &Ctx) -> Task<Msg> {
+        let text = text.trim().to_owned();
+        if text.is_empty() {
+            self.clear();
+            return Task::none();
+        }
+        self.generation += 1;
+        self.draft = text.clone();
+        let query = owl_query::parse(&text, owl_query::Clock::new(self.clock.today()));
+        // The account shown first, then the others but kept copies.
+        let mut options: Vec<&Target> = Vec::new();
+        if let Some(current) = ctx
+            .targets
+            .iter()
+            .find(|t| Some(&t.id) == ctx.current.as_ref())
+        {
+            options.push(current);
+        }
+        options.extend(
+            ctx.targets
+                .iter()
+                .filter(|t| !t.kept && Some(&t.id) != ctx.current.as_ref()),
+        );
+        let searched: Vec<&Target> = match &scope {
+            Scope::All => options.clone(),
+            Scope::Account(id) => ctx.targets.iter().filter(|t| &t.id == id).collect(),
+        };
+        let accounts: Vec<Searching> = match &query {
+            Ok(_) => searched
+                .into_iter()
+                .map(|target| Searching {
+                    target: target.clone(),
+                    searched: None,
+                })
+                .collect(),
+            Err(_) => Vec::new(),
+        };
+        let generation = self.generation;
+        let tasks: Vec<Task<Msg>> = match &query {
+            Ok(query) => accounts
+                .iter()
+                .enumerate()
+                .map(|(i, a)| read(generation, i, &a.target, query.clone()))
+                .collect(),
+            Err(_) => Vec::new(),
+        };
+        self.shown = Some(Shown {
+            text,
+            query,
+            scope,
+            options: options
+                .iter()
+                .map(|t| (t.id.clone(), t.name.clone()))
+                .collect(),
+            accounts,
+            hits: Vec::new(),
+            messages: 0,
+            years: BTreeMap::new(),
+            items: Vec::new(),
+            heights: Heights::default(),
+            groups: Vec::new(),
+            rows: HashMap::new(),
+            found: HashMap::new(),
+            asked: HashSet::new(),
+            cursor: None,
+            at: None,
+            opened: None,
+            offset: 0.0,
+            height: FIRST_HEIGHT,
+        });
+        let top = iced::widget::operation::scroll_to(
+            scrollable_id(),
+            AbsoluteOffset {
+                x: None,
+                y: Some(0.0),
+            },
+        );
+        Task::batch(tasks.into_iter().chain([top]))
+    }
+
+    /// The accounts' results merged, newest first, and the items again:
+    /// the cursor and the first row on screen kept.
+    fn merge(&mut self) {
+        let today = self.clock.today();
+        let clock = self.clock;
+        let Some(shown) = self.shown.as_mut() else {
+            return;
+        };
+        let mut hits = Vec::new();
+        let mut messages = 0;
+        for (account, searching) in shown.accounts.iter().enumerate() {
+            let Some(Ok(searched)) = &searching.searched else {
+                continue;
+            };
+            messages += searched.messages;
+            hits.extend(searched.entries.iter().filter_map(|e| match e.kind {
+                EntryKind::Conversation { id, newest, chips } => Some(Hit {
+                    account,
+                    date: e.date,
+                    conversation: id,
+                    newest,
+                    chips,
+                }),
+                EntryKind::Fold(_) => None,
+            }));
+        }
+        hits.sort_by(|a, b| {
+            b.date
+                .cmp(&a.date)
+                .then(a.account.cmp(&b.account))
+                .then(b.conversation.cmp(&a.conversation))
+        });
+        shown.hits = hits;
+        shown.messages = messages;
+        shown.asked.clear();
+        rebuild(shown, &clock, today);
+    }
+
+    /// The pages of the rows on screen, and a screen above and below, not
+    /// asked for yet: read, each account's from its store.
+    fn fill(&mut self) -> Task<Msg> {
+        let generation = self.generation;
+        let Some(shown) = self.shown.as_mut() else {
+            return Task::none();
+        };
+        let Ok(query) = &shown.query else {
+            return Task::none();
+        };
+        let range = shown
+            .heights
+            .range(shown.offset - shown.height, shown.height * 3.0);
+        let mut pages = Vec::new();
+        for item in &shown.items[range] {
+            if let Item::Row(n) = *item
+                && shown.asked.insert(n / PAGE)
+            {
+                pages.push(n / PAGE);
+            }
+        }
+        let mut tasks = Vec::new();
+        for page in pages {
+            let mut by_account: BTreeMap<usize, Vec<&Hit>> = BTreeMap::new();
+            for hit in shown.hits.iter().skip(page * PAGE).take(PAGE) {
+                by_account.entry(hit.account).or_default().push(hit);
+            }
+            for (account, hits) in by_account {
+                let Some(target) = shown.accounts.get(account).map(|a| &a.target) else {
+                    continue;
+                };
+                tasks.push(read_rows(generation, account, target, query.clone(), &hits));
+            }
+        }
+        Task::batch(tasks)
+    }
+
+    fn key(&mut self, key: Key) -> Task<Msg> {
+        let Some(shown) = self.shown.as_mut() else {
+            return Task::none();
+        };
+        match key {
+            Key::Next | Key::Previous => {
+                let rows = |i: &usize| matches!(shown.items.get(*i), Some(Item::Row(_)));
+                let next = match (key, shown.at) {
+                    (Key::Next, None) => (0..shown.items.len()).find(rows),
+                    (Key::Next, Some(at)) => (at + 1..shown.items.len()).find(rows),
+                    (_, None) => None,
+                    (_, Some(at)) => (0..at).rev().find(rows),
+                };
+                let Some(next) = next else {
+                    return Task::none();
+                };
+                shown.at = Some(next);
+                shown.cursor = match shown.items[next] {
+                    Item::Row(n) => shown.hits.get(n).map(Hit::id),
+                    Item::Group(_) => None,
+                };
+                open_cursor(shown);
+                let reveal = reveal(shown, next);
+                Task::batch([reveal, self.fill()])
+            }
+            Key::Open => {
+                open_cursor(shown);
+                Task::none()
+            }
+            Key::Back => {
+                shown.opened = None;
+                Task::none()
+            }
+            Key::Escape => {
+                if shown.opened.take().is_none() {
+                    self.clear();
+                }
+                Task::none()
+            }
+        }
+    }
+}
+
+/// One account's results read on a blocking thread.
+fn read(generation: u64, account: usize, target: &Target, query: Query) -> Task<Msg> {
+    let Some(store) = target.store.clone() else {
+        return Task::done(Msg::Found {
+            generation,
+            account,
+            searched: Err("its store is not open".to_owned()),
+        });
+    };
+    let apart = target.apart.clone();
+    Task::perform(
+        async move {
+            match store
+                .read(move |r| r.searched(&query, apart.as_ref()))
+                .await
+            {
+                Ok(Ok(searched)) => Ok(Arc::new(searched)),
+                Ok(Err(e)) => Err(e.to_string()),
+                Err(e) => Err(e.to_string()),
+            }
+        },
+        move |searched| Msg::Found {
+            generation,
+            account,
+            searched,
+        },
+    )
+}
+
+/// A page's rows of one account, and where their words were found.
+fn read_rows(
+    generation: u64,
+    account: usize,
+    target: &Target,
+    query: Query,
+    hits: &[&Hit],
+) -> Task<Msg> {
+    let Some(store) = target.store.clone() else {
+        return Task::none();
+    };
+    let asked: Vec<(ConversationId, LocalId)> =
+        hits.iter().map(|h| (h.conversation, h.newest)).collect();
+    // Only a row with a third line may have found its words elsewhere.
+    let elsewhere: Vec<LocalId> = hits.iter().filter(|h| h.chips).map(|h| h.newest).collect();
+    let apart = target.apart.clone();
+    Task::perform(
+        async move {
+            let read = store
+                .read(move |r| {
+                    let rows = r.rows(&asked, apart.as_ref())?;
+                    let found = r.found_in(&query, &elsewhere)?;
+                    Ok::<_, owl_store::StoreError>((rows, found))
+                })
+                .await;
+            match read {
+                Ok(Ok(rows)) => Ok(rows),
+                Ok(Err(e)) => Err(e.to_string()),
+                Err(e) => Err(e.to_string()),
+            }
+        },
+        move |rows| Msg::Rows {
+            generation,
+            account,
+            rows,
+        },
+    )
+}
+
+/// The items from the hits, under their groups, and their heights.
+fn rebuild(shown: &mut Shown, clock: &Clock, today: Day) {
+    shown.items.clear();
+    shown.groups.clear();
+    shown.years.clear();
+    let mut group = None;
+    for (n, hit) in shown.hits.iter().enumerate() {
+        let day = clock.local(hit.date).day;
+        let this = if day.year() < today.year() {
+            *shown.years.entry(day.year()).or_insert(0) += 1;
+            Group::Year(day.year())
+        } else {
+            Group::Days(Days::of(day, today))
+        };
+        if group != Some(this) {
+            group = Some(this);
+            shown.groups.push(shown.items.len());
+            shown.items.push(Item::Group(this));
+        }
+        shown.items.push(Item::Row(n));
+    }
+    let hits = &shown.hits;
+    shown.heights = Heights::new(shown.items.iter().map(|item| match item {
+        Item::Group(_) => day_header::HEIGHT,
+        Item::Row(n) if hits.get(*n).is_some_and(|h| h.chips) => row::HEIGHT_CHIPS,
+        Item::Row(_) => row::HEIGHT,
+    }));
+    shown.at = shown
+        .cursor
+        .and_then(|id| find(&shown.items, &shown.hits, id));
+    shown.offset = shown
+        .offset
+        .min(shown.heights.total() - shown.height)
+        .max(0.0);
+}
+
+fn find(items: &[Item], hits: &[Hit], id: HitId) -> Option<usize> {
+    items.iter().position(|item| match item {
+        Item::Row(n) => hits.get(*n).is_some_and(|h| h.id() == id),
+        Item::Group(_) => false,
+    })
+}
+
+/// The cursor's conversation in the reader.
+fn open_cursor(shown: &mut Shown) {
+    let hit = match shown.at.and_then(|at| shown.items.get(at)) {
+        Some(Item::Row(n)) => shown.hits.get(*n).copied(),
+        _ => None,
+    };
+    shown.opened = hit.and_then(|hit| {
+        let account = shown.accounts.get(hit.account)?.target.id.clone();
+        Some((
+            account,
+            Opened {
+                conversation: hit.conversation,
+                message: hit.newest,
+            },
+        ))
+    });
+}
+
+/// Scrolls so that item `at` shows whole, below the sticky header.
+fn reveal(shown: &mut Shown, at: usize) -> Task<Msg> {
+    let top = shown.heights.top(at);
+    let bottom = top + shown.heights.height(at);
+    let offset = if top - day_header::HEIGHT < shown.offset {
+        (top - day_header::HEIGHT).max(0.0)
+    } else if bottom > shown.offset + shown.height {
+        bottom - shown.height
+    } else {
+        return Task::none();
+    };
+    shown.offset = offset.min(shown.heights.total() - shown.height).max(0.0);
+    iced::widget::operation::scroll_to(
+        scrollable_id(),
+        AbsoluteOffset {
+            x: None,
+            y: Some(shown.offset),
+        },
+    )
+}

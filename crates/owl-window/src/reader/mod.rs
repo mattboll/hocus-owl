@@ -13,11 +13,13 @@
 
 pub mod files;
 mod flow;
+mod found;
 mod page;
 pub mod process;
 mod view;
 pub mod web;
 
+pub use found::{Excerpt, Found};
 pub use page::PageEvent;
 pub use view::Cx;
 
@@ -268,6 +270,12 @@ pub enum Msg {
     OpenInGmail,
     /// The window's scale factor.
     Scale(f32),
+    /// The text of the attachment a search's result was found in, cut
+    /// around its words; `None` when it did not come.
+    FoundText {
+        generation: u64,
+        pieces: Option<Vec<crate::search::excerpt::Piece>>,
+    },
     /// A request's answer that changes nothing here; a failure's words
     /// are logged.
     Done,
@@ -295,6 +303,8 @@ pub struct Reader {
     selection: Option<String>,
     reveal: Option<(u64, owl_reader::Rect)>,
     tiles_bytes: usize,
+    /// A search's result found in an attachment's text: its excerpt.
+    found: Option<Excerpt>,
 }
 
 /// What the reader needs of the window when it changes.
@@ -325,6 +335,7 @@ impl Reader {
             selection: None,
             reveal: None,
             tiles_bytes: 0,
+            found: None,
         }
     }
 
@@ -468,6 +479,7 @@ impl Reader {
         self.pressed = None;
         self.selection = None;
         self.reveal = None;
+        self.found = None;
     }
 
     fn scroll_to_top(&self) -> Task<Msg> {
@@ -865,6 +877,10 @@ impl Reader {
                     self.scale = scale;
                     self.reload_all();
                 }
+                Task::none()
+            }
+            Msg::FoundText { generation, pieces } => {
+                self.found_text(generation, pieces);
                 Task::none()
             }
             Msg::Done => Task::none(),
