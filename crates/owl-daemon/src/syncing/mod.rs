@@ -19,13 +19,15 @@ use owl_secrets::{
 };
 use owl_store::{CopyPhase, Pause, StoreState};
 use owl_sync::{
-    Clock, Control, Copy, CopyError, Opener, Outcome, RunSettings, Schedule, Settings, State,
-    Stopped, Storage, SystemClock,
+    Clock, Control, Copy, CopyError, FetchedNow, Opener, Outcome, RunSettings, Schedule, Settings,
+    State, Stopped, Storage, SystemClock, Wanted,
 };
+use owl_types::Words;
 use tokio::sync::{Notify, mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
 
 use crate::adding::Network;
+use crate::finding::GMAIL;
 use crate::writer::Writer;
 
 mod report;
@@ -47,9 +49,6 @@ const DISK_EVERY: Duration = Duration::from_secs(60);
 /// The goodbye after a copy is not waited on longer than this.
 const LOGOUT_WITHIN: Duration = Duration::from_secs(10);
 
-/// Gmail's IMAP server, when nothing says otherwise.
-const GMAIL: (&str, u16) = ("imap.gmail.com", 993);
-
 /// Where an account's runner is: the state the link reports, before the
 /// store's counts are added.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -58,21 +57,38 @@ pub enum Run {
     Starting,
     WaitingToStart,
     /// Signing in; the words of the last failure while trying again.
-    Connecting(Option<String>),
+    Connecting(Option<Words>),
     Copying,
     Paused,
     /// Nothing before `resumes_at` (UTC seconds): the day's budget is spent
     /// (no words), or the server throttles the account (its words).
     Limited {
         resumes_at: i64,
-        words: Option<String>,
+        words: Option<Words>,
     },
     UpToDate,
-    Offline(String),
-    NeedsSignIn(String),
-    Unavailable(String),
+    Offline(Words),
+    NeedsSignIn(Words),
+    Unavailable(Words),
     DiskFull(Pause),
-    Error(String),
+    Error(Words),
+}
+
+/// Where a runner is, and since when (UTC seconds): the state's start,
+/// not the last try's.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Running {
+    pub run: Run,
+    pub since: i64,
+}
+
+impl Running {
+    fn now(run: Run) -> Running {
+        Running {
+            run,
+            since: SystemClock.now(),
+        }
+    }
 }
 
 impl Run {
@@ -120,8 +136,12 @@ impl Spawner {
 #[derive(Debug)]
 pub struct Syncing {
     pub settings: Account,
-    run: watch::Receiver<Run>,
+    run: watch::Receiver<Running>,
     nudge: Arc<Notify>,
+    /// The user opened an account on demand: a catch-up now.
+    catch_up: Arc<Notify>,
+    /// Messages the user wants whole now.
+    wanted: Wanted,
     /// Tells the reporter the store changed in a way its change feed does
     /// not say (the survey, the phase, the pause).
     look_again: Arc<Notify>,
@@ -139,8 +159,10 @@ impl Syncing {
         wire: Wire,
         reports: watch::Sender<Option<SyncStatus>>,
     ) -> Syncing {
-        let (run_tx, run) = watch::channel(Run::Starting);
+        let (run_tx, run) = watch::channel(Running::now(Run::Starting));
         let nudge = Arc::new(Notify::new());
+        let catch_up = Arc::new(Notify::new());
+        let wanted = Wanted::default();
         let (server, server_problem) = match server(&settings, network) {
             Ok(server) => (server, None),
             // Never reached: the runner says why instead.
@@ -155,11 +177,13 @@ impl Syncing {
             ),
             server,
             network: network.clone(),
-            wire,
+            wire: wire.clone(),
             server_problem,
             writer: writer.clone(),
             run: run_tx,
             nudge: nudge.clone(),
+            catch_up: catch_up.clone(),
+            wanted: wanted.clone(),
             limited_for: None,
         };
         let look_again = Arc::new(Notify::new());
@@ -168,6 +192,7 @@ impl Syncing {
             run.clone(),
             look_again.clone(),
             settings.clone(),
+            wire,
             reports,
         ));
         let (started, runner_task) = oneshot::channel();
@@ -178,10 +203,23 @@ impl Syncing {
             settings,
             run,
             nudge,
+            catch_up,
+            wanted,
             look_again,
             runner: runner_task,
             reporter,
         }
+    }
+
+    /// A catch-up now, for an account opened on demand; a copy running
+    /// goes on.
+    pub fn catch_up(&self) {
+        self.catch_up.notify_one();
+    }
+
+    /// Asks for `message` whole, over the session the account holds.
+    pub fn want(&self, message: owl_types::LocalId) -> oneshot::Receiver<FetchedNow> {
+        self.wanted.ask(message)
     }
 
     /// The user did something the runner may be waiting for: started or
@@ -191,7 +229,7 @@ impl Syncing {
         self.look_again.notify_one();
     }
 
-    pub fn run(&self) -> Run {
+    pub fn run(&self) -> Running {
         self.run.borrow().clone()
     }
 
@@ -208,30 +246,8 @@ impl Syncing {
 
 /// The account's server: the tests' one, Gmail's, or the configuration's.
 fn server(settings: &Account, network: &Network) -> Result<Server, String> {
-    if let Some(addr) = network.test_imap {
-        return Server::loopback(addr).map_err(|e| format!("OWL_TEST_IMAP is refused: {e}"));
-    }
-    match settings.provider {
-        Provider::Gmail => Ok(Server::tls(GMAIL.0, GMAIL.1)),
-        Provider::Imap => {
-            let Some(at) = settings.imap.as_deref() else {
-                return Err(format!(
-                    "{} has no IMAP server in its settings (imap = \"host:port\").",
-                    settings.name
-                ));
-            };
-            let (host, port) = at
-                .rsplit_once(':')
-                .and_then(|(host, port)| Some((host, port.parse().ok()?)))
-                .ok_or_else(|| {
-                    format!(
-                        "{}'s IMAP server, \"{at}\", is not a host and a port (imap.example.com:993).",
-                        settings.name
-                    )
-                })?;
-            Ok(Server::tls(host, port))
-        }
-    }
+    let (host, port) = crate::adding::server_of(settings).map_err(|p| p.words)?;
+    network.server_at(&host, port).map_err(|p| p.words)
 }
 
 /// How the account signs in.
@@ -272,8 +288,10 @@ pub struct Runner {
     /// Why the account has no server to reach, from its settings.
     server_problem: Option<String>,
     writer: Arc<Writer>,
-    run: watch::Sender<Run>,
+    run: watch::Sender<Running>,
     nudge: Arc<Notify>,
+    catch_up: Arc<Notify>,
+    wanted: Wanted,
     /// Gmail's last limit, doubled at the next.
     limited_for: Option<Duration>,
 }
@@ -292,8 +310,12 @@ impl Runner {
 
     fn set(&self, run: Run) {
         let changed = self.run.send_if_modified(|now| {
-            let changed = *now != run;
-            *now = run.clone();
+            let changed = now.run != run;
+            if now.run.name() != run.name() {
+                *now = Running::now(run.clone());
+            } else {
+                now.run = run.clone();
+            }
             changed
         });
         if changed {
@@ -362,7 +384,7 @@ impl Runner {
             return Next::Go;
         }
         if let Some(words) = &self.server_problem {
-            self.set(Run::Error(words.clone()));
+            self.set(Run::Error(Words::new(words.clone())));
             self.nudged().await;
             return Next::Go;
         }
@@ -382,9 +404,21 @@ impl Runner {
             budget: self.settings().daily_budget(),
             account: owl_sync::facts_account(self.settings()),
         };
-        let outcome = Copy::new(&*self.writer, &SystemClock, settings)
-            .run(&mut session)
-            .await;
+        let gmail = session.is_gmail();
+        let wanted = self.wanted.clone();
+        let yield_when = move || wanted.is_waiting();
+        let copy = Copy::new(&*self.writer, &SystemClock, settings).yielding(&yield_when);
+        // The copy yields to a message the user wants whole now, served
+        // over this same session (SYNC-51), then goes on.
+        let outcome = loop {
+            if let Err(e) = self.wanted.serve(&copy, &mut session, gmail).await {
+                break Err(e);
+            }
+            match copy.run(&mut session).await {
+                Ok(Outcome::Yielded) if self.wanted.is_waiting() => {}
+                outcome => break outcome,
+            }
+        };
         if outcome.is_ok() {
             match tokio::time::timeout(LOGOUT_WITHIN, session.logout()).await {
                 Ok(Ok(())) => {}
@@ -425,9 +459,7 @@ impl Runner {
             Err(CopyError::Unusable(what)) => {
                 let settings = self.settings();
                 tracing::error!(account = %settings.id, what, "the server's answer is not usable");
-                self.set(Run::Error(
-                    signing::unusable(&settings.name, what).to_string(),
-                ));
+                self.set(Run::Error(signing::unusable(&settings.name, what)));
                 self.wait(SLOW_RETRY).await;
             }
         }
@@ -458,7 +490,8 @@ impl Runner {
                 schedule: Schedule::default(),
                 account: owl_sync::facts_account(&settings),
             },
-        );
+        )
+        .wanting(self.wanted.clone());
         let (controls, received) = mpsc::unbounded_channel();
         let (states, mut state) = watch::channel(State::UpToDate);
         let running = runner.run(received, &states);
@@ -480,6 +513,9 @@ impl Runner {
                         let _ = controls.send(Control::CopyChanged);
                         let _ = controls.send(Control::SignedInAgain);
                     }
+                    () = self.catch_up.notified() => {
+                        let _ = controls.send(Control::CatchUp);
+                    }
                 }
             }
         };
@@ -494,36 +530,36 @@ impl Runner {
         match stopped {
             Stopped::NeedsSignIn { words } => {
                 // Told once; nothing reaches the server until the user acts.
-                self.set(Run::NeedsSignIn(words.to_string()));
+                self.set(Run::NeedsSignIn(words));
                 self.nudged().await;
                 self.opener.signed_in_again();
             }
             Stopped::Unavailable { words } => {
-                self.set(Run::Unavailable(words.to_string()));
+                self.set(Run::Unavailable(words));
                 self.wait(backoff.next()).await;
             }
             Stopped::UserAction { words } => {
-                self.set(Run::Error(words.to_string()));
+                self.set(Run::Error(words));
                 self.wait(SLOW_RETRY).await;
             }
             Stopped::Retry { after, words, .. } => {
-                self.set(Run::Connecting(Some(words.to_string())));
+                self.set(Run::Connecting(Some(words)));
                 self.wait(after.max(backoff.next())).await;
             }
             Stopped::Limited { until, words } => {
                 let left = until.saturating_duration_since(Instant::now());
                 self.set(Run::Limited {
                     resumes_at: SystemClock.now() + left.as_secs() as i64,
-                    words: Some(words.to_string()),
+                    words: Some(words),
                 });
                 tokio::time::sleep(left).await;
             }
             Stopped::Offline { words } => {
-                self.set(Run::Offline(words.to_string()));
+                self.set(Run::Offline(words));
                 self.wait(backoff.next()).await;
             }
             Stopped::Bug { words } => {
-                self.set(Run::Error(words.to_string()));
+                self.set(Run::Error(words));
                 self.nudged().await;
             }
         }
@@ -546,14 +582,11 @@ impl Runner {
                     + chrono::Duration::from_std(wait).unwrap_or(chrono::Duration::MAX);
                 self.set(Run::Limited {
                     resumes_at: SystemClock.now() + wait.as_secs() as i64,
-                    words: Some(
-                        signing::limited(
-                            service,
-                            &settings.address,
-                            &until.format("%H:%M").to_string(),
-                        )
-                        .to_string(),
-                    ),
+                    words: Some(signing::limited(
+                        service,
+                        &settings.address,
+                        &until.format("%H:%M").to_string(),
+                    )),
                 });
                 tokio::time::sleep(wait).await;
             }
@@ -563,22 +596,22 @@ impl Runner {
                 self.wait(backoff.next()).await;
             }
             Class::UserAction(_) => {
-                self.set(Run::Error(signing::imap_off(&settings.address).to_string()));
+                self.set(Run::Error(signing::imap_off(&settings.address)));
                 self.wait(SLOW_RETRY).await;
             }
             Class::Bug => {
-                self.set(Run::Error(
-                    signing::bug(&settings.name, &error.to_string()).to_string(),
-                ));
+                self.set(Run::Error(signing::bug(&settings.name, &error.to_string())));
                 self.nudged().await;
             }
             Class::Retry { after } => {
                 if matches!(error.kind(), Kind::Offline(_)) {
-                    self.set(Run::Offline(signing::offline(&settings.name).to_string()));
+                    self.set(Run::Offline(signing::offline(&settings.name)));
                 } else {
-                    self.set(Run::Connecting(Some(owl_words::status::connection_broke(
-                        owl_words::Lang::English,
-                        &settings.name,
+                    self.set(Run::Connecting(Some(Words::new(
+                        owl_words::status::connection_broke(
+                            owl_words::Lang::English,
+                            &settings.name,
+                        ),
                     ))));
                 }
                 self.wait(after.max(backoff.next())).await;
@@ -610,19 +643,16 @@ fn run_of(state: State) -> Run {
     match state {
         State::WaitingToStart => Run::WaitingToStart,
         State::Connecting => Run::Connecting(None),
-        State::Retrying { words } => Run::Connecting(Some(words.to_string())),
+        State::Retrying { words } => Run::Connecting(Some(words)),
         State::Copying => Run::Copying,
         State::Paused => Run::Paused,
-        State::Limited { resumes_at, words } => Run::Limited {
-            resumes_at,
-            words: words.map(|w| w.to_string()),
-        },
+        State::Limited { resumes_at, words } => Run::Limited { resumes_at, words },
         State::UpToDate => Run::UpToDate,
-        State::Offline { words } => Run::Offline(words.to_string()),
-        State::NeedsSignIn { words } => Run::NeedsSignIn(words.to_string()),
-        State::Unavailable { words } => Run::Unavailable(words.to_string()),
+        State::Offline { words } => Run::Offline(words),
+        State::NeedsSignIn { words } => Run::NeedsSignIn(words),
+        State::Unavailable { words } => Run::Unavailable(words),
         State::DiskFull => Run::DiskFull(Pause::DiskFull),
-        State::Error { words } => Run::Error(words.to_string()),
+        State::Error { words } => Run::Error(words),
     }
 }
 
@@ -657,11 +687,11 @@ fn jittered(d: Duration) -> Duration {
     d.mul_f64(0.8 + 0.4 * draw as f64 / 1_000.0)
 }
 
-fn store_words(name: &str, error: &owl_store::StoreError) -> String {
-    owl_words::status::store_refused(
+fn store_words(name: &str, error: &owl_store::StoreError) -> Words {
+    Words::new(owl_words::status::store_refused(
         owl_words::Lang::English,
         owl_words::status::StoreRefused { error, name },
-    )
+    ))
 }
 
 #[cfg(test)]

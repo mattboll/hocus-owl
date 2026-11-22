@@ -11,8 +11,8 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::path::PathBuf;
 
-use owl_config::{Presence, SignInMethod};
-use owl_types::{AccountId, AgentName, AgentsRead, Gesture, LocalId, Origin};
+use owl_config::{Colour, Presence, SignInMethod};
+use owl_types::{AccountId, AgentName, AgentsRead, Gesture, LocalId, Origin, Reason};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -121,21 +121,12 @@ pub enum Request {
     /// Every file of the account's store hashed, the damaged marked
     /// (`hocus-owl check`): [`CheckAnswer`]. Reads the whole store.
     Check { account: AccountId },
-    /// A new account: signed in, surveyed, then written to the
-    /// configuration (and its app password to the keyring) by the
-    /// background process alone. Nothing is copied before `start_copy`:
-    /// [`AddAccountAnswer`]. Adding an address already there signs in and
-    /// surveys again, its id kept.
-    AddAccount {
-        name: String,
-        address: String,
-        sign_in: SignInMethod,
-        #[serde(default = "notify")]
-        presence: Presence,
-        /// For `sign_in = "app-password"` only.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        app_password: Option<AppPassword>,
-    },
+    /// A new account, written to the configuration (and its app password
+    /// to the keyring) by the background process alone, the store opened
+    /// with the survey's facts. Nothing is copied before `start_copy`:
+    /// [`AddAccountAnswer`]. Adding an address already there keeps its
+    /// id.
+    AddAccount(AddAccount),
     /// The user's go after the survey's facts: [`StartCopyAnswer`].
     StartCopy { account: AccountId },
     /// The copy panel's pause or resume, kept across restarts:
@@ -227,6 +218,131 @@ pub enum Request {
     /// settings): [`AgentsRightsAnswer`](crate::AgentsRightsAnswer). The
     /// user's programs only.
     SetAgentsRights { account: String, read: AgentsRead },
+    /// GNOME's Google accounts with mail, and which are added already:
+    /// [`DesktopAccountsAnswer`](crate::DesktopAccountsAnswer); then
+    /// `desktop_accounts` events as they change. The user's programs only.
+    DesktopAccounts,
+    /// The IMAP server of an address, found from it and tried:
+    /// [`FoundServer`](crate::FoundServer).
+    FindServer { address: String },
+    /// Signs in, writing nothing, and keeps the attempt in memory for
+    /// `add_account`: [`TrySignInAnswer`](crate::TrySignInAnswer), then
+    /// one `survey` event. An attempt is forgotten, its password wiped,
+    /// after 30 minutes or with its connection. A refusal's `code` is its
+    /// [`Reason`] when it has one.
+    TrySignIn {
+        address: String,
+        sign_in: SignInMethod,
+        /// GNOME's id of the account chosen, for `sign_in = "goa"`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        goa_account: Option<String>,
+        /// `host:port`; Gmail's when left out.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        server: Option<String>,
+        /// For `sign_in = "app-password"` only.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        app_password: Option<AppPassword>,
+    },
+    /// An account's settings, those named: written to the configuration
+    /// and applied at once. The answer is the account as the background
+    /// process now has it: [`AccountRights`](crate::AccountRights).
+    SetAccount {
+        account: AccountId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        name: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        colour: Option<Colour>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        presence: Option<Presence>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        set_apart_secrets: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        set_apart_confidential: Option<bool>,
+    },
+    /// The senders whose mail is set apart for agents, the whole list:
+    /// addresses, or `@domain`. [`AccountRights`](crate::AccountRights).
+    SetApartSenders {
+        account: AccountId,
+        senders: Vec<String>,
+    },
+    /// "Les agents (MCP)", in every account:
+    /// [`DoneAnswer`](crate::DoneAnswer).
+    SetAgents { on: bool },
+    /// Remote images always shown, or no longer, for the sender of
+    /// `message` (its `From`): taken only when the account's server says
+    /// its DMARC passes and the mail is not suspect (CONT-07).
+    /// [`AccountRights`](crate::AccountRights).
+    AllowImages {
+        account: AccountId,
+        message: LocalId,
+        on: bool,
+    },
+    /// Signs the account in again, with a new app password when it has
+    /// one; a kept copy is connected again: [`DoneAnswer`](crate::DoneAnswer).
+    Reconnect {
+        account: AccountId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        app_password: Option<AppPassword>,
+    },
+    /// The account removed from hocus-owl: its password leaves the
+    /// keyring, the server and GNOME's accounts are not touched; its copy
+    /// kept, read-only and never connected, or erased:
+    /// [`DoneAnswer`](crate::DoneAnswer).
+    RemoveAccount { account: AccountId, keep: bool },
+    /// A kept copy erased from this computer, its folder and its keyring
+    /// item: [`DoneAnswer`](crate::DoneAnswer).
+    EraseCopy { account: AccountId },
+    /// An account caught up now, as when it is opened on demand:
+    /// [`DoneAnswer`](crate::DoneAnswer).
+    CatchUp { account: AccountId },
+    /// A header-only message fetched whole now, within the budget:
+    /// [`FetchNowAnswer`](crate::FetchNowAnswer).
+    FetchNow {
+        account: AccountId,
+        message: LocalId,
+    },
+    /// The window shown, on `account` when named: the one connected is
+    /// told `show`, else one is started: [`ShowAnswer`](crate::ShowAnswer).
+    ShowWindow {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        account: Option<AccountId>,
+    },
+    /// The background process's report for a bug: states, versions,
+    /// counters, never mail nor an address:
+    /// [`ReportAnswer`](crate::ReportAnswer).
+    Report,
+    /// A message whose file the window found damaged: checked again here,
+    /// and marked when it is: [`DamagedAnswer`](crate::DamagedAnswer).
+    Damaged {
+        account: AccountId,
+        message: LocalId,
+    },
+}
+
+/// `add_account`'s two forms.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum AddAccount {
+    /// After `try_sign_in`, from its attempt: the window's.
+    Attempt {
+        attempt: u64,
+        name: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        colour: Option<Colour>,
+        #[serde(default = "notify")]
+        presence: Presence,
+    },
+    /// Signed in and surveyed at once (`hocus-owl dev add-account`).
+    Direct {
+        name: String,
+        address: String,
+        sign_in: SignInMethod,
+        #[serde(default = "notify")]
+        presence: Presence,
+        /// For `sign_in = "app-password"` only.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        app_password: Option<AppPassword>,
+    },
 }
 
 /// What `copy` asks.
@@ -242,7 +358,7 @@ fn notify() -> Presence {
 }
 
 impl Request {
-    const NAMES: [&str; 17] = [
+    const NAMES: [&str; 32] = [
         "status",
         "gesture",
         "undo",
@@ -260,6 +376,21 @@ impl Request {
         "set_agents_rights",
         "set_apart",
         "set_apart_list",
+        "desktop_accounts",
+        "find_server",
+        "try_sign_in",
+        "set_account",
+        "set_apart_senders",
+        "set_agents",
+        "allow_images",
+        "reconnect",
+        "remove_account",
+        "erase_copy",
+        "catch_up",
+        "fetch_now",
+        "show_window",
+        "report",
+        "damaged",
     ];
 }
 
@@ -307,7 +438,7 @@ pub enum Event {
     /// the subscribers of the account.
     Sync {
         account: AccountId,
-        sync: SyncStatus,
+        sync: Box<SyncStatus>,
     },
     /// To a window: the user asked for it (the tray, a second
     /// `hocus-owl`), so it asks for focus, on `account` when one is named.
@@ -315,10 +446,24 @@ pub enum Event {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         account: Option<AccountId>,
     },
+    /// The accounts' settings changed (the window's, or a hand edit read
+    /// at SIGHUP): to the user's programs that asked `accounts`.
+    Accounts(crate::AccountsAnswer),
+    /// GNOME's accounts changed: to those that asked `desktop_accounts`.
+    DesktopAccounts(crate::DesktopAccountsAnswer),
+    /// An attempt's survey, done: to the client that tried.
+    Survey(Box<crate::SurveyEvent>),
 }
 
 impl Event {
-    const NAMES: [&str; 3] = ["changed", "sync", "show"];
+    const NAMES: [&str; 6] = [
+        "changed",
+        "sync",
+        "show",
+        "accounts",
+        "desktop_accounts",
+        "survey",
+    ];
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -354,7 +499,17 @@ pub struct AccountStatus {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SyncStatus {
     pub state: SyncState,
-    /// The state in plain words.
+    /// Which of copy.md section 5's cases the state is, when it is one:
+    /// the window says it in its own words, the catalogue's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<Reason>,
+    /// When the state began, UTC (RFC 3339): "Hors ligne depuis 8:31".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub since: Option<String>,
+    /// When the server last answered, UTC (RFC 3339).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub checked_at: Option<String>,
+    /// The state in plain words, in English: the CLI's.
     pub words: String,
     pub copy: CopyStatus,
     pub budget: BudgetStatus,

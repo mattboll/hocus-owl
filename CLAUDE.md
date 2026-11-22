@@ -288,6 +288,13 @@ by hand it runs on a sandbox and a bus of its own, never the session's.
 plaintext (loopback only: the tests' proxy); its tests are the daemon's
 `add_account::`.
 
+The window's requests (window-reading.md section 14: `try_sign_in` and
+`add_account` by attempt, the settings, `remove_account`, `fetch_now`…) are
+tested in the daemon's `window::`. `OWL_TEST_DNS=FILE` gives `find_server`
+a test's DNS answers instead of the system's (JSON: `{"srv": {"domain":
+[{"priority", "weight", "port", "target"}]}, "mx": {"domain": ["host."]}}`):
+tests never ask a real DNS.
+
 **Also temporary, removed in Sprint 5** (search-mcp.md section 9; `src/dev/`,
 each saying so in its help and when run): `hocus-owl dev agents ACCOUNT
 [--read all|all-but-set-apart|nothing] [--agent NAME]` asks the background

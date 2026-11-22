@@ -9,7 +9,7 @@
 //! `address` its address, `service` who refused ([`service`], else the
 //! IMAP server's host).
 
-use owl_types::Words;
+use owl_types::{Reason, Words};
 use owl_words::{Lang, sign_in};
 
 /// The background process's language.
@@ -37,58 +37,61 @@ pub fn goa_silent(name: &str) -> Words {
 
 /// No account of GNOME's for the address.
 pub fn goa_missing(address: &str) -> Words {
-    Words::new(sign_in::goa_missing(LANG, address))
+    Words::of(Reason::GoaMissing, sign_in::goa_missing(LANG, address))
 }
 
 pub fn goa_mail_off(address: &str) -> Words {
-    Words::new(sign_in::goa_mail_off(LANG, address))
+    Words::of(Reason::GoaMailOff, sign_in::goa_mail_off(LANG, address))
 }
 
 /// `AttentionNeeded`, or the token refused twice.
 pub fn google_asks_again(address: &str) -> Words {
-    Words::new(sign_in::goa_attention(LANG, address))
+    Words::of(Reason::GoaAttention, sign_in::goa_attention(LANG, address))
 }
 
 pub fn app_password_refused(service: &str, address: &str) -> Words {
-    Words::new(sign_in::password_refused(
-        LANG,
-        sign_in::PasswordRefused { address, service },
-    ))
+    Words::of(
+        Reason::PasswordRefused,
+        sign_in::password_refused(LANG, sign_in::PasswordRefused { address, service }),
+    )
 }
 
 /// "Application-specific password required".
 pub fn app_password_required(service: &str, address: &str) -> Words {
-    Words::new(sign_in::app_password_required(
-        LANG,
-        sign_in::AppPasswordRequired { address, service },
-    ))
+    Words::of(
+        Reason::AppPasswordRequired,
+        sign_in::app_password_required(LANG, sign_in::AppPasswordRequired { address, service }),
+    )
 }
 
 pub fn imap_off(address: &str) -> Words {
-    Words::new(sign_in::imap_off(LANG, address))
+    Words::of(Reason::ImapOff, sign_in::imap_off(LANG, address))
 }
 
 pub fn too_many_connections(service: &str, address: &str) -> Words {
-    Words::new(sign_in::connections(
-        LANG,
-        sign_in::Connections { address, service },
-    ))
+    Words::of(
+        Reason::Connections,
+        sign_in::connections(LANG, sign_in::Connections { address, service }),
+    )
 }
 
 /// `until`: the local time, for people ("14:20").
 pub fn limited(service: &str, address: &str, until: &str) -> Words {
-    Words::new(sign_in::server_limit(
-        LANG,
-        sign_in::ServerLimit {
-            address,
-            service,
-            until,
-        },
-    ))
+    Words::of(
+        Reason::ServerLimit,
+        sign_in::server_limit(
+            LANG,
+            sign_in::ServerLimit {
+                address,
+                service,
+                until,
+            },
+        ),
+    )
 }
 
 pub fn certificate_refused(host: &str) -> Words {
-    Words::new(sign_in::certificate(LANG, host))
+    Words::of(Reason::Certificate, sign_in::certificate(LANG, host))
 }
 
 pub fn offline(name: &str) -> Words {
@@ -106,7 +109,7 @@ pub fn trying_again(host: &str, name: &str) -> Words {
 
 /// A bug of ours: the account stops, in error.
 pub fn bug(name: &str, what: &str) -> Words {
-    Words::new(sign_in::bug(LANG, sign_in::Bug { name, what }))
+    Words::of(Reason::Bug, sign_in::bug(LANG, sign_in::Bug { name, what }))
 }
 
 /// The server's answer leaves out what IMAP requires (`what`): the copy

@@ -1,0 +1,290 @@
+//! The settings sheet's requests (window-reading.md, sections 6 and 9):
+//! each change asked by the user's programs, never an agent's, written to
+//! `config.toml` by this process alone and applied at once; the answer is
+//! the account as it now is, never the window's guess.
+
+use std::sync::Arc;
+
+use owl_config::{Colour, Presence};
+use owl_link::{AccountRights, DoneAnswer, Peer, Problem};
+use owl_store::Reader;
+use owl_types::{AccountId, LocalId, same_identity};
+use serde_json::Value;
+
+use crate::code;
+use crate::daemon::{Daemon, answer, no_such_account, only_the_user};
+
+/// The most senders an account sets apart: a list people read and edit.
+const MOST_SENDERS: usize = 500;
+/// The most senders whose images are always shown.
+const MOST_IMAGES_FROM: usize = 2_000;
+/// An account's name: a line people read.
+const LONGEST_NAME: usize = 100;
+
+const AGENTS_NO: &str = "Agents cannot change hocus-owl's settings: the user does, in its window.";
+
+/// What `set_account` changes: those named.
+#[derive(Debug, Default)]
+pub(crate) struct Change {
+    pub name: Option<String>,
+    pub colour: Option<Colour>,
+    pub presence: Option<Presence>,
+    pub set_apart_secrets: Option<bool>,
+    pub set_apart_confidential: Option<bool>,
+}
+
+/// `set_account`.
+pub(crate) async fn set_account(
+    daemon: &Arc<Daemon>,
+    peer: &Peer,
+    id: &AccountId,
+    change: Change,
+) -> Result<Value, Problem> {
+    only_the_user(peer, AGENTS_NO)?;
+    let name = change.name.as_deref().map(account_name).transpose()?;
+    let settings = daemon
+        .configure_account(id, |entry| {
+            if entry.kept && change.presence.is_some() {
+                return Err(kept(&entry.name));
+            }
+            if let Some(name) = name {
+                entry.name = name;
+            }
+            if let Some(colour) = change.colour {
+                entry.colour = colour;
+            }
+            if let Some(presence) = change.presence {
+                entry.presence = presence;
+            }
+            if let Some(on) = change.set_apart_secrets {
+                entry.set_apart_secrets = on;
+            }
+            if let Some(on) = change.set_apart_confidential {
+                entry.set_apart_confidential = on;
+            }
+            Ok(())
+        })
+        .await?;
+    tracing::info!(account = %settings.id, "account's settings set");
+    account_now(daemon, id).await
+}
+
+/// `set_apart_senders`: the whole list, each an address or `@domain`,
+/// lower case, once.
+pub(crate) async fn set_apart_senders(
+    daemon: &Arc<Daemon>,
+    peer: &Peer,
+    id: &AccountId,
+    senders: Vec<String>,
+) -> Result<Value, Problem> {
+    only_the_user(peer, AGENTS_NO)?;
+    if senders.len() > MOST_SENDERS {
+        return Err(bad(format!(
+            "At most {MOST_SENDERS} senders are set apart in an account."
+        )));
+    }
+    let mut list: Vec<String> = Vec::with_capacity(senders.len());
+    for sender in senders {
+        let sender = sender_of(&sender)?;
+        if !list.contains(&sender) {
+            list.push(sender);
+        }
+    }
+    let settings = daemon
+        .configure_account(id, |entry| {
+            entry.set_apart_senders = list;
+            Ok(())
+        })
+        .await?;
+    tracing::info!(
+        account = %settings.id,
+        senders = settings.set_apart_senders.len(),
+        "senders set apart"
+    );
+    account_now(daemon, id).await
+}
+
+/// `set_agents`: "Les agents (MCP)", in every account.
+pub(crate) async fn set_agents(
+    daemon: &Arc<Daemon>,
+    peer: &Peer,
+    on: bool,
+) -> Result<Value, Problem> {
+    only_the_user(peer, AGENTS_NO)?;
+    daemon
+        .configure(|config| {
+            config.agents.on = on;
+            Ok(())
+        })
+        .await?;
+    tracing::info!(on, "agents turned on or off");
+    let words = if on {
+        "Agents are back on, in every account, as each account's settings allow."
+    } else {
+        "Agents are cut off, in every account: they read nothing until they are back on."
+    };
+    answer(DoneAnswer {
+        words: words.to_owned(),
+    })
+}
+
+/// `allow_images`: the sender of `message` added to the account's
+/// `images-from`, or taken out. Added only when the account's own server
+/// says the mail's DMARC passes for its `From`, and the mail is not
+/// suspect (CONT-07): a forged sender never gets a tracker in.
+pub(crate) async fn allow_images(
+    daemon: &Arc<Daemon>,
+    peer: &Peer,
+    id: &AccountId,
+    message: LocalId,
+    on: bool,
+) -> Result<Value, Problem> {
+    only_the_user(peer, AGENTS_NO)?;
+    let (settings, dir, _) = daemon.readable(id.as_str())?;
+    let account = settings.id.clone();
+    let trust = tokio::task::spawn_blocking(move || {
+        Reader::open(&dir, &account)
+            .map_err(|e| e.to_string())
+            .and_then(|r| r.trust(message).map_err(|e| e.to_string()))
+    })
+    .await
+    .map_err(|e| e.to_string())
+    .and_then(|read| read)
+    .map_err(|e| {
+        tracing::error!(account = %settings.id, error = %e, "reading a message's sender");
+        Problem::new(
+            code::STORE_ERROR,
+            format!("{}'s copy could not be read: {e}.", settings.name),
+        )
+    })?;
+    let Some(trust) = trust else {
+        return Err(Problem::new(
+            code::NOT_FOUND,
+            format!("There is no message {} in {}.", message.0, settings.name),
+        ));
+    };
+    let Some(sender) = trust.from.as_deref().map(str::to_lowercase) else {
+        return Err(Problem::new(
+            code::IMAGES_REFUSED,
+            "This mail names no sender: its images are shown for it alone.",
+        ));
+    };
+    if on {
+        let proven = trust
+            .auth
+            .as_ref()
+            .is_some_and(owl_facts::Auth::dmarc_passes);
+        if !proven || trust.suspect() {
+            tracing::info!(account = %settings.id, "images always: refused, the sender unproven");
+            return Err(Problem::new(
+                code::IMAGES_REFUSED,
+                format!(
+                    "{}'s server does not confirm that this mail comes from {sender}: its images \
+                     are shown for this mail only.",
+                    settings.name
+                ),
+            ));
+        }
+    }
+    daemon
+        .configure_account(id, |entry| {
+            if on {
+                if !entry.images_from.iter().any(|s| same_identity(s, &sender)) {
+                    if entry.images_from.len() >= MOST_IMAGES_FROM {
+                        return Err(bad(format!(
+                            "At most {MOST_IMAGES_FROM} senders have their images always shown."
+                        )));
+                    }
+                    entry.images_from.push(sender.clone());
+                }
+            } else {
+                entry.images_from.retain(|s| !same_identity(s, &sender));
+            }
+            Ok(())
+        })
+        .await?;
+    tracing::info!(account = %settings.id, on, "images always shown for a sender, or no more");
+    account_now(daemon, id).await
+}
+
+/// The account as the user's programs see it now: the sheet's values.
+pub(crate) async fn account_now(daemon: &Arc<Daemon>, id: &AccountId) -> Result<Value, Problem> {
+    let all = crate::reading::accounts(daemon, None).await;
+    let found: Option<AccountRights> = all.accounts.into_iter().find(|a| &a.id == id);
+    match found {
+        Some(account) => answer(account),
+        None => Err(no_such_account(id.as_str())),
+    }
+}
+
+/// A name the user typed: trimmed, one line, not empty, not too long.
+pub(crate) fn account_name(name: &str) -> Result<String, Problem> {
+    let name = name.trim();
+    if name.is_empty() || name.contains(['\n', '\r']) {
+        return Err(bad("An account needs a name, on one line."));
+    }
+    if name.chars().count() > LONGEST_NAME {
+        return Err(bad(format!(
+            "An account's name has at most {LONGEST_NAME} characters."
+        )));
+    }
+    Ok(name.to_owned())
+}
+
+/// A sender as the list keeps it: an address, or `@domain`, lower case.
+fn sender_of(typed: &str) -> Result<String, Problem> {
+    let sender = typed.trim().to_lowercase();
+    let well_formed = match sender.split_once('@') {
+        Some((local, domain)) => {
+            !domain.is_empty()
+                && domain.contains('.')
+                && !domain.starts_with('.')
+                && !domain.ends_with('.')
+                && !domain.contains('@')
+                && !local.contains(char::is_whitespace)
+                && !domain.contains(char::is_whitespace)
+                && !sender.chars().any(char::is_control)
+        }
+        None => false,
+    };
+    if well_formed {
+        Ok(sender)
+    } else {
+        Err(bad(format!(
+            "\"{}\" is neither an address nor @ and a domain (@example.com).",
+            typed.trim()
+        )))
+    }
+}
+
+fn bad(words: impl Into<String>) -> Problem {
+    Problem::new(code::BAD_SETTING, words)
+}
+
+fn kept(name: &str) -> Problem {
+    Problem::new(
+        code::KEPT,
+        format!("{name} is a kept copy: it is never connected. Reconnect it first."),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn senders_are_addresses_or_domains() {
+        assert_eq!(sender_of(" Ada@Example.COM ").unwrap(), "ada@example.com");
+        assert_eq!(sender_of("@example.com").unwrap(), "@example.com");
+        for wrong in [
+            "example.com",
+            "@",
+            "ada@",
+            "ada@example",
+            "a b@example.com",
+            "@.com",
+        ] {
+            assert!(sender_of(wrong).is_err(), "{wrong}");
+        }
+    }
+}

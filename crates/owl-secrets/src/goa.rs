@@ -141,6 +141,104 @@ impl GoaSignIn {
     }
 }
 
+/// A Google account of GNOME's, as the add sheet lists it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GoogleAccount {
+    /// GNOME's own id of the account.
+    pub id: String,
+    /// The address, as the user typed it at Google's sign-in.
+    pub identity: String,
+    pub mail_disabled: bool,
+}
+
+impl GoaSignIn {
+    /// GNOME's Google accounts; `None` when they cannot be asked (no bus,
+    /// GOA not running).
+    pub async fn google_accounts(&self) -> Option<Vec<GoogleAccount>> {
+        let connection = self.connection().await?;
+        let reply = call(&connection, GOA_PATH, OBJECT_MANAGER, "GetManagedObjects")
+            .await
+            .inspect_err(|e| tracing::debug!(error = %e, "GNOME's accounts not listed"))
+            .ok()?;
+        let objects: Objects = reply.body().deserialize().ok()?;
+        Some(
+            google_accounts(&objects)
+                .into_iter()
+                .map(|found| GoogleAccount {
+                    id: found.id,
+                    identity: found.identity,
+                    mail_disabled: found.mail_disabled,
+                })
+                .collect(),
+        )
+    }
+
+    /// What tells that GNOME's accounts changed: an account added or
+    /// removed, its flags, GOA started or stopped. `None` without a bus.
+    pub async fn changes(&self) -> Option<GoaChanges> {
+        let connection = self.connection().await?;
+        let accounts = zbus::MatchRule::builder()
+            .msg_type(zbus::message::Type::Signal)
+            .path_namespace(GOA_PATH)
+            .build()
+            .ok()?;
+        let owner = zbus::MatchRule::builder()
+            .msg_type(zbus::message::Type::Signal)
+            .interface("org.freedesktop.DBus")
+            .member("NameOwnerChanged")
+            .arg(0, GOA)
+            .build()
+            .ok()?;
+        let accounts = zbus::MessageStream::for_match_rule(accounts, &connection, None)
+            .await
+            .inspect_err(|e| tracing::warn!(error = %e, "following GNOME's accounts"))
+            .ok()?;
+        let owner = zbus::MessageStream::for_match_rule(owner, &connection, None)
+            .await
+            .inspect_err(|e| tracing::warn!(error = %e, "following GNOME's accounts"))
+            .ok()?;
+        Some(GoaChanges {
+            accounts,
+            owner,
+            _connection: connection,
+        })
+    }
+}
+
+/// GNOME's accounts' signals, as they come.
+pub struct GoaChanges {
+    accounts: zbus::MessageStream,
+    owner: zbus::MessageStream,
+    _connection: zbus::Connection,
+}
+
+impl std::fmt::Debug for GoaChanges {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("GoaChanges").finish_non_exhaustive()
+    }
+}
+
+impl GoaChanges {
+    /// The next change; false once the bus is gone.
+    pub async fn next(&mut self) -> bool {
+        use zbus::export::futures_core::Stream;
+        std::future::poll_fn(|cx| {
+            let accounts = std::pin::Pin::new(&mut self.accounts).poll_next(cx);
+            let owner = std::pin::Pin::new(&mut self.owner).poll_next(cx);
+            match (accounts, owner) {
+                (std::task::Poll::Ready(Some(_)), _) | (_, std::task::Poll::Ready(Some(_))) => {
+                    std::task::Poll::Ready(true)
+                }
+                (std::task::Poll::Ready(None), _) | (_, std::task::Poll::Ready(None)) => {
+                    std::task::Poll::Ready(false)
+                }
+                _ => std::task::Poll::Pending,
+            }
+        })
+        .await
+    }
+}
+
 impl SignIn for GoaSignIn {
     async fn credentials(&self, who: &Who<'_>) -> SignInOutcome {
         let account = who.account;

@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use owl_types::{AccountId, LocalId};
-use rusqlite::{Connection, OpenFlags};
+use rusqlite::{Connection, OpenFlags, OptionalExtension};
 
 use crate::DATABASE;
 use crate::error::{OpenError, ReadError, StoreError};
@@ -177,5 +177,45 @@ impl Reader {
 
     pub fn last_seq(&self) -> Result<i64, StoreError> {
         journal::last_seq(&self.db)
+    }
+
+    /// Who a message says it is from and what its facts say of that: its
+    /// first `From` address, the account's server's authentication, its
+    /// deceptive links (window-reading.md, section 6). `None` for no such
+    /// message.
+    pub fn trust(&self, id: LocalId) -> Result<Option<Trust>, StoreError> {
+        let err = StoreError::sqlite("reading what a message's sender proves");
+        let row: Option<(Option<String>, Option<String>, Option<String>)> = self
+            .db
+            .query_row(
+                "SELECT (SELECT address FROM addresses WHERE message = m.id AND role = 'from'
+                         ORDER BY rowid LIMIT 1),
+                        m.auth, m.deceptive_links
+                 FROM messages m WHERE m.id = ?1",
+                [id.0],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .optional()
+            .map_err(err)?;
+        Ok(row.map(|(from, auth, deceptive)| Trust {
+            from,
+            auth: auth.as_deref().map(owl_facts::Auth::from_column),
+            deceptive_links: owl_facts::links::from_column(deceptive.as_deref().unwrap_or("")),
+        }))
+    }
+}
+
+/// What a message proves of its sender ([`Reader::trust`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Trust {
+    pub from: Option<String>,
+    pub auth: Option<owl_facts::Auth>,
+    pub deceptive_links: Vec<owl_facts::Deception>,
+}
+
+impl Trust {
+    /// "Suspect" needs both checks (choice 8).
+    pub fn suspect(&self) -> bool {
+        self.auth.as_ref().is_some_and(owl_facts::Auth::fails) && !self.deceptive_links.is_empty()
     }
 }

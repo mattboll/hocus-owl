@@ -13,4 +13,4 @@ pub use acting::{
     Actor, AgentName, AgentsDo, AgentsRead, Gesture, GestureKind, InvalidAgentName, Origin,
 };
 pub use message::{BlobHash, GmMsgId, LocalId, MessageIdentity, Uid, UidValidity};
-pub use words::Words;
+pub use words::{Reason, Words};
