@@ -17,7 +17,7 @@ use std::num::NonZeroU32;
 use owl_imap::{Fetched, Item, Mailbox, ReadSession, Role};
 use owl_store::{
     CopyPhase, Fetch, Listed, NewMessage, PutError, Queued, Store, StoreError, StoreState,
-    TransferId, TransferKind,
+    TransferId, TransferKind, Walk,
 };
 use owl_types::{GmMsgId, LocalId, Uid, UidValidity};
 
@@ -511,7 +511,7 @@ impl<'a, S: Storage, C: Clock> Copy<'a, S, C> {
             // Its places are found again below, under the new one.
             let wire = place.wire.clone();
             self.storage
-                .run(move |s| s.remap(&wire, validity, &[]))
+                .run(move |s| s.remap(&wire, validity, &[], Walk::Again))
                 .await??;
         }
         if examined.exists == 0 {
@@ -603,21 +603,14 @@ impl<'a, S: Storage, C: Clock> Copy<'a, S, C> {
                         match_by_content(&s.placed(&wire)?, &fetched)
                     };
                     let unmatched = fetched.len() - matched.len();
-                    s.remap(&wire, validity, &matched)?;
-                    if unmatched == 0 {
-                        let done = Uid {
-                            mailbox: wire.clone(),
-                            validity,
-                            uid: NonZeroU32::MIN,
-                        };
-                        s.put_headers(&[], Some(&done)).map_err(|e| match e {
-                            PutError::Store(e) => e,
-                            other => StoreError::Corrupt {
-                                doing: "re-mapping",
-                                what: other.to_string(),
-                            },
-                        })?;
-                    }
+                    // The checkpoint with the places: a store paused for
+                    // its disk takes both (#78).
+                    let walk = if unmatched == 0 {
+                        Walk::Done
+                    } else {
+                        Walk::Again
+                    };
+                    s.remap(&wire, validity, &matched, walk)?;
                     Ok((matched.len(), unmatched))
                 },
             )

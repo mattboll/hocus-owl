@@ -26,7 +26,7 @@ pub use apart::{Apart, ByHand, RescanAt, RescanPage, ToRecheck};
 pub use apart_list::{ApartCounts, ApartCursor, ApartList, ApartListed, ApartReason};
 pub use blob::hash_of;
 pub use copy::{
-    Adoptable, CopyPhase, CopyProgress, HeadersFloor, Listed, Placed, Queued, SyncState,
+    Adoptable, CopyPhase, CopyProgress, HeadersFloor, Listed, Placed, Queued, SyncState, Walk,
 };
 pub use error::{OpenError, PutError, ReadError, StoreError};
 pub use faults::Step;

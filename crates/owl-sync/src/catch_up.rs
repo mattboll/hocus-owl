@@ -20,7 +20,9 @@ use std::num::NonZeroU32;
 use std::sync::Mutex;
 
 use owl_imap::{Fetched, Item, ReadSession, Role};
-use owl_store::{CaughtUp, Changed, Checkpoint, NewMessage, Queued, TransferId, TransferKind};
+use owl_store::{
+    CaughtUp, Changed, Checkpoint, NewMessage, Queued, TransferId, TransferKind, Walk,
+};
 use owl_types::{GmMsgId, LocalId, Uid, UidValidity};
 
 use crate::clock::Clock;
@@ -224,7 +226,7 @@ impl<'a, S: Storage, C: Clock> CatchUp<'a, S, C> {
                     let wire = place.wire.clone();
                     self.copy
                         .storage
-                        .run(move |s| s.remap(&wire, validity, &[]))
+                        .run(move |s| s.remap(&wire, validity, &[], Walk::Again))
                         .await??;
                 }
                 (Some(_), _) => {

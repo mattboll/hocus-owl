@@ -234,6 +234,56 @@ async fn mail_that_comes_while_paused_is_caught_up_later() {
     assert_places(&bench, "INBOX").await;
 }
 
+/// SYNC-02 while the store is paused for a full disk (#78): a catch-up
+/// re-maps a mailbox whose UIDVALIDITY changed, every place matched, and
+/// goes on; the pause is not a corrupt store. Once space is back, every
+/// message has its place under the new UIDVALIDITY, none doubled.
+#[tokio::test]
+async fn a_uidvalidity_changed_while_paused_is_re_mapped() {
+    let sandbox = Sandbox::new();
+    let bench = Bench::new(&sandbox, false);
+    bench.seed("INBOX", &mails(1, 4));
+    bench.start();
+    assert_eq!(bench.copy(BUDGET).await, Outcome::Done);
+    catch_up(&bench, Which::All, true).await.unwrap();
+
+    // One writer across both catch-ups, as the runner keeps it: paused by
+    // the first, still paused in the second.
+    let storage = StoreThread::spawn(bench.open());
+    let clock = bench.clock();
+    let catch_up_paused = async || {
+        let mut session = connect(bench.proxy.addr()).await;
+        let caught = CatchUp::new(&storage, &clock, Settings { budget: BUDGET })
+            .run(&mut session, Which::All, false)
+            .await;
+        let _ = session.logout().await;
+        caught
+    };
+    bench.seed("INBOX", &mails(2, 1));
+    arm(Step::Written, Fault::NoSpace, 1);
+    let _ = catch_up_paused().await;
+    bench.dovecot.phone().bump_uid_validity("INBOX");
+    let caught = catch_up_paused().await;
+    assert!(caught.is_ok(), "{caught:?}");
+    drop(storage);
+
+    assert_eq!(bench.copy(BUDGET).await, Outcome::Done);
+    catch_up(&bench, Which::All, false).await.unwrap();
+    assert_places(&bench, "INBOX").await;
+    assert_eq!(count(&bench.store, "SELECT count(*) FROM messages"), 5);
+    let validity = bench.dovecot.uid_validity("INBOX");
+    assert_eq!(
+        count(
+            &bench.store,
+            &format!(
+                "SELECT count(*) FROM locations l JOIN mailboxes b ON b.id = l.mailbox
+                 WHERE b.name = 'INBOX' AND b.uidvalidity = {validity}"
+            )
+        ),
+        5
+    );
+}
+
 /// The child the test below starts: one catch-up, the store's writer
 /// killed (SIGKILL) between its changes and their commit.
 #[test]

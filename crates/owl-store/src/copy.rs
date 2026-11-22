@@ -123,6 +123,15 @@ pub struct SyncState {
     pub warnings: Option<String>,
 }
 
+/// Whether the copy walks a re-mapped mailbox's headers again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Walk {
+    /// Every UID the server shows was matched: nothing to walk.
+    Done,
+    /// UIDs left unmatched, or none looked at: walked again from the top.
+    Again,
+}
+
 impl Store {
     /// A batch of header-only messages (the copy's first phase) and, with
     /// it, the mailbox's checkpoint, in one transaction. Each message's
@@ -406,24 +415,31 @@ impl Store {
 
     /// A mailbox's UIDVALIDITY changed (SYNC-02): its places are replaced
     /// by the ones the sync matched, under the new UIDVALIDITY, its
-    /// HIGHESTMODSEQ and checkpoint forgotten, in one transaction. No
-    /// message is removed nor marked.
+    /// HIGHESTMODSEQ forgotten and its headers' checkpoint set by `walk`,
+    /// in one transaction. No message is removed nor marked. Not a
+    /// message's write: a store paused for its disk takes it.
     pub fn remap(
         &mut self,
         mailbox: &str,
         validity: UidValidity,
         matched: &[(LocalId, NonZeroU32)],
+        walk: Walk,
     ) -> Result<(), StoreError> {
         let err = StoreError::sqlite;
+        let floor = match walk {
+            Walk::Done => Some(1),
+            Walk::Again => None,
+        };
         let tx = self.db.transaction().map_err(err("starting a re-map"))?;
         let id: i64 = tx
             .query_row(
-                "INSERT INTO mailboxes (name, uidvalidity) VALUES (?1, ?2)
+                "INSERT INTO mailboxes (name, uidvalidity, headers_floor) VALUES (?1, ?2, ?3)
                  ON CONFLICT (name) DO UPDATE SET uidvalidity = excluded.uidvalidity,
-                     highestmodseq = NULL, uidnext = NULL, headers_floor = NULL,
+                     highestmodseq = NULL, uidnext = NULL,
+                     headers_floor = excluded.headers_floor,
                      exists_seen = NULL, last_full_read = NULL
                  RETURNING id",
-                params![mailbox, validity.0.get()],
+                params![mailbox, validity.0.get(), floor],
                 |r| r.get(0),
             )
             .map_err(err("re-mapping a mailbox"))?;
