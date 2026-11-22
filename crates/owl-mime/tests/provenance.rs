@@ -31,7 +31,11 @@ fn links_come_with_their_real_targets_and_a_mismatch_is_flagged() {
             link("le devis", "https://ateliers.example/devis/42", false),
             link("https://bank.example", "https://evil.example/login", true),
             link("bank.example", "https://www.bank.example/compte", false),
-            link("www.bank.example", "https://bank.example@evil.example/", true),
+            link(
+                "www.bank.example",
+                "https://bank.example@evil.example/",
+                true
+            ),
             link("support@bank.example", "mailto:evil@x.example", true),
         ]
     );
@@ -128,7 +132,12 @@ fn doubled_fields_and_a_name_showing_another_address_are_warned_of() {
         "{:?}",
         message.warnings
     );
-    assert!(message.warnings.iter().any(|w| w.contains("2 Subject fields")));
+    assert!(
+        message
+            .warnings
+            .iter()
+            .any(|w| w.contains("2 Subject fields"))
+    );
 
     let message = read(&crlf(
         "From: \"support@bank.example\" <evil@x.example>\nSubject: a\n\
@@ -136,8 +145,10 @@ fn doubled_fields_and_a_name_showing_another_address_are_warned_of() {
     ));
     assert_eq!(
         message.warnings,
-        ["The sender's name shows the address support@bank.example, but the mail comes from \
-          evil@x.example."]
+        [
+            "The sender's name shows the address support@bank.example, but the mail comes from \
+          evil@x.example."
+        ]
     );
 
     let message = read(&crlf(

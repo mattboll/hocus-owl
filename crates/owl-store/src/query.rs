@@ -603,10 +603,7 @@ pub(crate) fn build(
             FROM {from} WHERE {})",
         wheres.join(" AND ")
     ));
-    Ok(Built {
-        ctes,
-        bind: bind.0,
-    })
+    Ok(Built { ctes, bind: bind.0 })
 }
 
 pub(crate) fn run(

@@ -222,7 +222,8 @@ fn message_read(
             .optional()
         })
         .map_err(StoreError::sqlite("reading a message"))?;
-    let Some((internal_date, date, subject, sender, state, headers_only, parse_failed)) = row else {
+    let Some((internal_date, date, subject, sender, state, headers_only, parse_failed)) = row
+    else {
         return Ok(None);
     };
     let people = addresses(db, id)?;
@@ -257,7 +258,9 @@ fn message_read(
 /// A message's addresses, by role, in the header's order.
 fn addresses(db: &Connection, id: LocalId) -> Result<Vec<(String, Person)>, StoreError> {
     let mut statement = db
-        .prepare_cached("SELECT role, name, address FROM addresses WHERE message = ?1 ORDER BY rowid")
+        .prepare_cached(
+            "SELECT role, name, address FROM addresses WHERE message = ?1 ORDER BY rowid",
+        )
         .map_err(StoreError::sqlite("reading addresses"))?;
     statement
         .query_map(params![id.0], |r| {
@@ -373,7 +376,9 @@ pub(crate) fn summaries(
                 people.push(from);
             }
             let mut statement = db
-                .prepare_cached("SELECT name FROM attachments WHERE message = ?1 AND name IS NOT NULL")
+                .prepare_cached(
+                    "SELECT name FROM attachments WHERE message = ?1 AND name IS NOT NULL",
+                )
                 .map_err(StoreError::sqlite("listing attachments"))?;
             let rows: Vec<String> = statement
                 .query_map(params![message.0], |r| r.get(0))
@@ -530,7 +535,17 @@ pub(crate) fn attachments(
     let mut statement = db
         .prepare(&sql)
         .map_err(StoreError::sqlite("preparing a list of attachments"))?;
-    type Row = (i64, i64, i64, String, Option<String>, String, i64, String, i64);
+    type Row = (
+        i64,
+        i64,
+        i64,
+        String,
+        Option<String>,
+        String,
+        i64,
+        String,
+        i64,
+    );
     let rows: Vec<Row> = statement
         .query_map(params_from_iter(&bind), |r| {
             Ok((
@@ -549,7 +564,8 @@ pub(crate) fn attachments(
         .map_err(StoreError::sqlite("listing attachments"))?;
     drop(statement);
     let mut page = AttachmentPage::default();
-    for (id, message, key, part, name, mime_type, size, text, date) in rows.into_iter().take(limit + 1)
+    for (id, message, key, part, name, mime_type, size, text, date) in
+        rows.into_iter().take(limit + 1)
     {
         if page.attachments.len() == limit {
             if let Some(last) = page.attachments.last() {

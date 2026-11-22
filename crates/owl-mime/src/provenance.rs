@@ -98,10 +98,7 @@ fn host_of(target: &str) -> Option<String> {
         return (!domain.is_empty()).then_some(domain);
     }
     let rest = rest.strip_prefix("//")?;
-    let authority = rest
-        .split(['/', '?', '#', '\\'])
-        .next()
-        .unwrap_or_default();
+    let authority = rest.split(['/', '?', '#', '\\']).next().unwrap_or_default();
     // `https://bank.example@evil.example/` goes to evil.example.
     let host = authority.rsplit('@').next().unwrap_or_default();
     let host = if host.starts_with('[') {
@@ -134,9 +131,9 @@ fn named_host(text: &str) -> Option<String> {
     let host = host.trim_end_matches('.').to_ascii_lowercase();
     let labels: Vec<&str> = host.split('.').collect();
     let is_domain = labels.len() >= 2
-        && labels.iter().all(|l| {
-            !l.is_empty() && l.chars().all(|c| c.is_alphanumeric() || c == '-')
-        })
+        && labels
+            .iter()
+            .all(|l| !l.is_empty() && l.chars().all(|c| c.is_alphanumeric() || c == '-'))
         && labels
             .last()
             .is_some_and(|tld| tld.len() >= 2 && tld.chars().all(char::is_alphabetic));
