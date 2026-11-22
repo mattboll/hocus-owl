@@ -1,0 +1,18 @@
+[package]
+name = "owl-query"
+description = "The search's query language, no I/O and no dependency: a typed query with spans, or the first problem in plain words."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+# One test program, each file of tests/ a module of it.
+autotests = false
+
+# None, on purpose (search-mcp.md, section 1): the window, the MCP server and
+# the developer command share it, and it must stay that small.
+[dependencies]
+
+[[test]]
+name = "main"
+path = "tests/main.rs"

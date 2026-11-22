@@ -167,6 +167,14 @@ the bench, on purpose:
 cargo nextest run -p owl-sync copy_speed --run-ignored only --no-capture
 ```
 
+The search (`Store::query`/`Reader::query`, search-mcp.md sections 2–3)
+runs an `owl-query` query for an `Audience`; its budget on spike 9's
+corpus (`OWL_BUDGET_MESSAGES`, 150,000 by default), on purpose:
+
+```sh
+taskset -c 0-3 cargo nextest run -p owl-store search::budget --run-ignored only --no-capture
+```
+
 Keeping up (copy.md section 7) is `owl_sync::Runner`, one per account:
 the background process gives it `Control`s and reads its `State`. Its
 tests (`owl-sync`'s `runner::`, the catch-ups' `keeping::`) shrink its

@@ -14,12 +14,14 @@ publish = false
 # Every dependency's version, declared once; a crate takes it with
 # `workspace = true`.
 [workspace.dependencies]
+owl-apart = { path = "crates/owl-apart" }
 owl-bench = { path = "crates/owl-bench" }
 owl-config = { path = "crates/owl-config" }
 owl-extract = { path = "crates/owl-extract" }
 owl-imap = { path = "crates/owl-imap" }
 owl-link = { path = "crates/owl-link" }
 owl-mime = { path = "crates/owl-mime" }
+owl-query = { path = "crates/owl-query" }
 owl-secrets = { path = "crates/owl-secrets" }
 owl-store = { path = "crates/owl-store" }
 owl-sync = { path = "crates/owl-sync" }

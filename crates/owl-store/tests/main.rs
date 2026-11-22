@@ -3,7 +3,9 @@
 mod blobs;
 mod common;
 mod copy;
+mod corpus;
 mod crash;
 mod journal;
+mod query;
 mod schema;
 mod search;

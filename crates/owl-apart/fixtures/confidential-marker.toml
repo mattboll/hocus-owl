@@ -1,0 +1,126 @@
+[[trips]]
+lang = "fr"
+subject = "CONFIDENTIEL – budget 2027"
+visible = "Bonjour, voici les chiffres."
+
+[[trips]]
+lang = "fr"
+subject = "Chiffres du trimestre"
+visible = """
+CONFIDENTIEL – NE PAS DIFFUSER
+
+Bonjour Marc,
+Voici les chiffres du trimestre."""
+
+[[trips]]
+lang = "fr"
+subject = "Le document"
+visible = """
+Bonjour Paul,
+Ce document est strictement confidentiel : merci de ne pas le transférer.
+À bientôt"""
+
+[[trips]]
+lang = "fr"
+subject = "Projet Héron"
+visible = "Bonjour, ci-joint."
+attachments = ["NDA - Projet Héron.pdf"]
+
+[[trips]]
+lang = "en"
+subject = "Re: NDA for Project Heron"
+visible = "Hi, see below."
+
+[[trips]]
+lang = "en"
+subject = "Numbers"
+visible = """
+*** CONFIDENTIAL ***
+
+Hi Sam,
+Here are the numbers."""
+
+[[trips]]
+lang = "en"
+subject = "Board"
+visible = """
+Hi Sam, this stays internal only until the board meets on Friday.
+
+Thanks"""
+
+# Near misses: other words, a marker past the first sentence, and legal
+# footers, at the end, alone on a line above their words, or first.
+
+[[near-misses]]
+lang = "fr"
+subject = "Agenda de la semaine"
+visible = """
+Bonjour,
+Notre politique de confidentialité change le 1er décembre."""
+
+[[near-misses]]
+lang = "fr"
+subject = "Demain"
+visible = """
+Bonjour.
+On se voit demain. Le document confidentiel suivra."""
+
+[[near-misses]]
+lang = "fr"
+subject = "Compte rendu"
+visible = """
+Bonjour,
+Voici le compte rendu de la réunion.
+
+--
+Ce message et ses pièces jointes sont confidentiels et destinés exclusivement à leurs destinataires. Si vous l'avez reçu par erreur, merci de le détruire."""
+
+[[near-misses]]
+lang = "fr"
+subject = "Planning"
+visible = """
+Bonjour,
+Voici le planning.
+
+CONFIDENTIEL
+Ce message est destiné exclusivement à ses destinataires."""
+
+[[near-misses]]
+lang = "fr"
+subject = "Planning"
+visible = """
+Ce message est confidentiel et destiné à son seul destinataire.
+Bonjour, voici le planning."""
+
+[[near-misses]]
+lang = "en"
+subject = "Privacy notice update"
+visible = """
+Hello,
+Our confidentiality policy changes on 1 December."""
+
+[[near-misses]]
+lang = "en"
+subject = "Notes"
+visible = """
+Hi,
+Notes attached.
+
+CONFIDENTIAL: This email is intended only for the named recipient. If you have received it in error, please delete it."""
+
+[[near-misses]]
+lang = "en"
+subject = "Notes"
+visible = """
+Hi,
+Notes attached.
+
+CONFIDENTIAL
+If you are not the intended recipient, please delete this email."""
+
+[[near-misses]]
+lang = "en"
+subject = "Notes"
+visible = """
+This message is confidential and meant for the intended recipient only.
+Hi Sam, notes attached."""

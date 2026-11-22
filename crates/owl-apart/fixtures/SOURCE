@@ -1,0 +1,6 @@
+Written by hocus-owl's maintainers for owl-apart's tests (issue #49): for
+each rule of ../rules.toml, a file named after it with mail that trips it
+(`trips`) and near misses that do not, in French and in English. Invented
+text only: no real mail; every password, code, key and token is made up
+(AKIAIOSFODNN7EXAMPLE is AWS's own documentation example); addresses in
+example.com only.

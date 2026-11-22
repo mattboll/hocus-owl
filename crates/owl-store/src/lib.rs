@@ -11,6 +11,7 @@ mod fold;
 mod journal;
 mod keeping;
 mod ledger;
+mod query;
 mod read;
 mod reader;
 pub mod schema;
@@ -31,13 +32,16 @@ pub use journal::{
 };
 pub use keeping::{Applied, CaughtUp, Changed, Checkpoint};
 pub use ledger::{TransferId, TransferKind, WINDOW_SECS};
+pub use query::{
+    APART_UNSURE, Audience, Conversation, ConversationId, Cursor, MAX_PAGE, PAGE, Results,
+};
 pub use read::MessageState;
 pub use reader::Reader;
 pub use search::{Found, Hit};
 pub use store::{
     Address, AddressRole, AttachmentId, Checked, Content, DEFAULT_RESERVE, DateSource, Fetch,
-    NewAttachment, NewMessage, Options, Parsed, Pause, PendingAttachment, Put, Recovered, Store,
-    StoreState, TextStatus,
+    NewAttachment, NewMessage, Options, Parsed, Pause, PendingAttachment, Put, Recovered,
+    SNIPPET_CHARS, Store, StoreState, TextStatus,
 };
 pub use threads::{Decision, Lookup, Member, SameSubject, ThreadId, Unthreaded};
 

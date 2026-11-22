@@ -2,12 +2,20 @@
 //! is searched (CONT-52), only the visible text, written in the message's
 //! transaction, attachments' text later.
 
+use std::num::NonZeroU32;
 use std::os::unix::process::ExitStatusExt;
+use std::time::{Duration, Instant};
 
-use owl_store::{FOLD_VERSION, NewAttachment, NewMessage, Step, Store, TextStatus, fold};
+use owl_query::{Clock, Day};
+use owl_store::{
+    Address, AddressRole, Audience, Content, FOLD_VERSION, Listed, NewAttachment, NewMessage, Step,
+    Store, TextStatus, fold,
+};
+use owl_types::{AgentsRead, GmMsgId, Uid, UidValidity};
 use unicode_normalization::UnicodeNormalization;
 
 use crate::common::{Bench, Mail, Writer, assert_consistent};
+use crate::corpus::Corpus;
 
 const CONT_52: &str = "Réunion à l’été chez Œuvre & Cie, jusqu’à lundi";
 
@@ -222,4 +230,170 @@ fn the_folding_is_recorded() {
         .query_row("SELECT fold_version FROM meta", [], |r| r.get(0))
         .unwrap();
     assert_eq!(recorded, FOLD_VERSION);
+}
+
+/// The search's budget (search-mcp.md, section 3; decision 0004): a common
+/// word, its counts and first page, under 100 ms at 150,000 messages and
+/// under 300 ms at a million, warm, on spike 9's corpus. A benchmark, run
+/// on purpose, on a quiet machine:
+///
+/// ```sh
+/// OWL_BUDGET_MESSAGES=150000 taskset -c 0-3 cargo nextest run -p owl-store \
+///     search::budget --run-ignored only --no-capture
+/// ```
+#[test]
+#[ignore = "a benchmark, run on purpose"]
+fn budget() {
+    let n: u64 = std::env::var("OWL_BUDGET_MESSAGES")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(150_000);
+    let corpus = Corpus::new();
+    let bench = Bench::new();
+    let mut store = bench.open();
+    store
+        .mailboxes_listed(&[Listed {
+            name: "[Gmail]/All Mail",
+            special_use: Some("\\All"),
+            synced: true,
+        }])
+        .unwrap();
+    let validity = UidValidity(NonZeroU32::new(1).unwrap());
+    let started = Instant::now();
+    let mut first = 1;
+    while first <= n {
+        let last = (first + 1_999).min(n);
+        let mails: Vec<_> = (first..=last).map(|i| corpus.msg(i)).collect();
+        // Their headers and text, one transaction a batch: what the copy's
+        // first phase writes, with the text the second would add.
+        let batch: Vec<NewMessage<'_>> = mails
+            .iter()
+            .map(|m| NewMessage {
+                content: Content::Headers { size: 10_000 },
+                gm_msgid: Some(GmMsgId(m.id)),
+                // Conversations of three.
+                gm_thrid: Some(m.id.div_ceil(3)),
+                internal_date: m.date,
+                subject: m.subject.clone(),
+                sender: m.from_name.clone(),
+                flags: if m.unread {
+                    Vec::new()
+                } else {
+                    vec!["\\Seen".to_owned()]
+                },
+                locations: vec![Uid {
+                    mailbox: "[Gmail]/All Mail".to_owned(),
+                    validity,
+                    uid: NonZeroU32::new(m.id as u32).unwrap(),
+                }],
+                addresses: vec![
+                    Address {
+                        role: AddressRole::From,
+                        name: Some(m.from_name.clone()),
+                        address: m.from_addr.clone(),
+                    },
+                    Address {
+                        role: AddressRole::To,
+                        name: None,
+                        address: m.to.clone(),
+                    },
+                ],
+                attachments: if m.att_names.is_empty() {
+                    Vec::new()
+                } else {
+                    vec![NewAttachment {
+                        part: "2".to_owned(),
+                        name: Some(m.att_names.clone()),
+                        mime_type: "application/pdf".to_owned(),
+                        size: 50_000,
+                    }]
+                },
+                visible_text: m.body.clone(),
+                ..NewMessage::default()
+            })
+            .collect();
+        let puts = store.put_headers(&batch, None).unwrap();
+        for (m, put) in mails.iter().zip(puts) {
+            if !m.att_text.is_empty() {
+                let (attachment, _) = store.attachments_of(put.id()).unwrap().remove(0);
+                store
+                    .set_attachment_text(attachment, TextStatus::Text, Some(&m.att_text))
+                    .unwrap();
+            }
+        }
+        first = last + 1;
+    }
+    let indexed = started.elapsed();
+    // Checked by the rules, one in a hundred set apart: what an agent's
+    // search reads.
+    bench
+        .sql()
+        .execute_batch(
+            "UPDATE meta SET apart_version = 1;
+             UPDATE messages SET apart_version = 1;
+             UPDATE messages SET apart = 1 WHERE id % 100 = 0;
+             PRAGMA wal_checkpoint(TRUNCATE);",
+        )
+        .unwrap();
+    let size = std::fs::metadata(bench.dir.join("store.sqlite"))
+        .unwrap()
+        .len();
+    println!(
+        "{n} messages stored and indexed in {:.1} s; store.sqlite {} MB",
+        indexed.as_secs_f64(),
+        size / 1_000_000
+    );
+
+    let clock = Clock::new(Day::new(2026, 11, 21).unwrap());
+    let agent = Audience::Agent {
+        read: AgentsRead::AllButSetApart,
+        mask: 0b11,
+        senders: Vec::new(),
+    };
+    let rare = corpus.fr_word(100_000).to_owned();
+    let searches: [(&str, &str, &Audience); 8] = [
+        ("one word, common", "facture", &Audience::User),
+        ("one word, rare", &rare, &Audience::User),
+        ("a prefix", "fact*", &Audience::User),
+        ("a phrase", "\"revue de sprint\"", &Audience::User),
+        (
+            "from: before: and a word",
+            "from:lenoir before:2024 devis",
+            &Audience::User,
+        ),
+        ("is:unread and a word", "is:unread facture", &Audience::User),
+        ("no word, a year", "after:2025 before:2026", &Audience::User),
+        ("one word, common, an agent", "facture", &agent),
+    ];
+    let mut common = Duration::ZERO;
+    for (what, input, audience) in searches {
+        let query = owl_query::parse(input, clock).unwrap();
+        let mut times = Vec::new();
+        let mut found = None;
+        // One to warm the cache, then nine.
+        for _ in 0..10 {
+            let start = Instant::now();
+            let results = store.query(&query, audience, 50, None).unwrap();
+            times.push(start.elapsed());
+            assert!(results.page.len() <= 50);
+            found = Some((results.conversations, results.messages));
+        }
+        times.remove(0);
+        times.sort();
+        let (conversations, messages) = found.unwrap();
+        println!(
+            "{what} ({input}): {conversations} conversations, {messages} messages; \
+             p50 {:.1} ms, max {:.1} ms",
+            times[4].as_secs_f64() * 1e3,
+            times[8].as_secs_f64() * 1e3
+        );
+        if what == "one word, common" {
+            common = times[4];
+        }
+    }
+    let bound = if n <= 150_000 { 100 } else { 300 };
+    assert!(
+        common < Duration::from_millis(bound),
+        "a common word took {common:?} at {n} messages: over {bound} ms"
+    );
 }

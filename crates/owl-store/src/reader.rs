@@ -69,6 +69,18 @@ impl Reader {
         search::search(&self.db, query, limit)
     }
 
+    /// A parsed query's conversations, for `audience`, a page of at most
+    /// `limit` (clamped to 1–[`crate::MAX_PAGE`]) from `cursor` on.
+    pub fn query(
+        &self,
+        query: &owl_query::Query,
+        audience: &crate::Audience,
+        limit: u32,
+        cursor: Option<crate::Cursor>,
+    ) -> Result<crate::Results, StoreError> {
+        crate::query::run(&self.db, query, audience, limit, cursor)
+    }
+
     /// The raw bytes, checked against their hash. A damaged message is
     /// only reported: marking it is the writer's.
     pub fn read_raw(&self, id: LocalId) -> Result<Vec<u8>, ReadError> {

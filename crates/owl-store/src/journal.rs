@@ -37,8 +37,8 @@ pub const MAX_PER_MINUTE: usize = 600;
 const MINUTE: Duration = Duration::from_secs(60);
 
 /// The read flag and the inbox label, as Gmail's IMAP gives them.
-const SEEN: &str = "\\Seen";
-const INBOX: &str = "\\Inbox";
+pub(crate) const SEEN: &str = "\\Seen";
+pub(crate) const INBOX: &str = "\\Inbox";
 
 /// A record's number in its account's journal.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -981,26 +981,55 @@ pub(crate) fn views(
             views.insert(*id, View { seen, inbox });
         }
     }
-    let mut pending = db
-        .prepare_cached(
-            "SELECT kind, targets FROM journal WHERE state IN ('waiting', 'sending') ORDER BY id",
-        )
-        .map_err(StoreError::sqlite("reading the waiting records"))?;
-    let rows: Vec<(String, String)> = pending
-        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
-        .and_then(|rows| rows.collect())
-        .map_err(StoreError::sqlite("reading the waiting records"))?;
-    for (kind, targets) in rows {
-        let Some((attribute, value)) = GestureKind::from_name(&kind).and_then(effect) else {
-            continue;
-        };
-        for target in parse_targets(&targets)? {
-            if let Some(view) = views.get_mut(&target.message) {
-                view.set(attribute, value);
+    let waiting = Waiting::read(db)?;
+    for (attribute, values) in [
+        (Attribute::Seen, &waiting.seen),
+        (Attribute::Inbox, &waiting.inbox),
+    ] {
+        for (id, value) in values {
+            if let Some(view) = views.get_mut(id) {
+                view.set(attribute, *value);
             }
         }
     }
     Ok(views)
+}
+
+/// What the records waiting or out change of the view: for each message
+/// they touch, the value its last one gives, by attribute. Few rows: the
+/// search applies them over the server's state.
+#[derive(Debug, Default)]
+pub(crate) struct Waiting {
+    pub(crate) seen: HashMap<LocalId, bool>,
+    pub(crate) inbox: HashMap<LocalId, bool>,
+}
+
+impl Waiting {
+    pub(crate) fn read(db: &Connection) -> Result<Waiting, StoreError> {
+        let mut pending = db
+            .prepare_cached(
+                "SELECT kind, targets FROM journal WHERE state IN ('waiting', 'sending') ORDER BY id",
+            )
+            .map_err(StoreError::sqlite("reading the waiting records"))?;
+        let rows: Vec<(String, String)> = pending
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .and_then(|rows| rows.collect())
+            .map_err(StoreError::sqlite("reading the waiting records"))?;
+        let mut waiting = Waiting::default();
+        for (kind, targets) in rows {
+            let Some((attribute, value)) = GestureKind::from_name(&kind).and_then(effect) else {
+                continue;
+            };
+            let values = match attribute {
+                Attribute::Seen => &mut waiting.seen,
+                Attribute::Inbox => &mut waiting.inbox,
+            };
+            for target in parse_targets(&targets)? {
+                values.insert(target.message, value);
+            }
+        }
+        Ok(waiting)
+    }
 }
 
 pub(crate) fn view_of(db: &Connection, id: LocalId) -> Result<Option<View>, StoreError> {
