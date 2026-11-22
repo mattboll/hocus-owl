@@ -3,12 +3,14 @@
 //! background process from `cargo programs`' build, and the window's link
 //! run in the test's own runtime, against the sandbox only.
 
+use std::collections::VecDeque;
 use std::fs::{self, File};
 use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::{Duration, Instant};
 
+use iced::Task;
 use iced::futures::StreamExt;
 use iced::futures::channel::mpsc;
 use owl_bench::{Helper, Sandbox};
@@ -19,7 +21,11 @@ use owl_link::{
 };
 use owl_store::{Fetch, Options, Store};
 use owl_types::{AccountId, AgentsDo, AgentsRead, GmMsgId, LocalId, Uid, UidValidity};
+use owl_window::clock::Clock;
 use owl_window::link::{self, Daemon, LinkEvent, Setup};
+use owl_window::theme::Scheme;
+use owl_window::{Boot, Message, Window};
+use owl_words::Lang;
 use rustix::process::{Pid, Signal, kill_process};
 
 /// How long the background process has to start, or anything to come.
@@ -60,45 +66,30 @@ impl Bench {
 
     /// The world's mail of `account` in its store, as the copy writes it,
     /// before any background process runs: inbox- in the inbox, sent- in
-    /// Sent. Their local ids, in the files' order.
+    /// Sent; read as the mockup shows them (what was sent or archived, and
+    /// [`READ`]); in conversations by their References. Their local ids, in
+    /// the files' order.
     pub fn seed_world(&self, account: &str, address: &str) -> Vec<LocalId> {
-        let mut store = Store::open(&self.store_dir(account), &id(account), Options::default())
-            .unwrap_or_else(|e| panic!("the store does not open: {e}"));
-        let mail_for = owl_facts::Account {
-            address: address.to_owned(),
-            server: owl_facts::Server::Gmail,
-        };
+        let mut store = self.writer(account);
+        store.set_apart_version(owl_sync::apart::version()).unwrap();
         let mut ids = Vec::new();
         for (n, path) in owl_bench::fixture_messages(&format!("world/{account}"))
             .into_iter()
             .enumerate()
         {
             let raw = fs::read(&path).unwrap();
+            let name = path.file_name().unwrap().to_string_lossy().into_owned();
             let uid = u32::try_from(n + 1).unwrap();
-            let fetch = Fetch {
-                mailbox: "[Gmail]/All Mail".to_owned(),
-                uidvalidity: 7,
-                uid,
-                day: "2026-11-26".to_owned(),
-            };
-            let mut message = owl_sync::whole(&raw, date_of(&raw), fetch, &mail_for);
-            message.gm_msgid = Some(GmMsgId(1_800_000_000_000_000_000 + u64::from(uid)));
-            message.locations = vec![Uid {
-                mailbox: "[Gmail]/All Mail".to_owned(),
-                validity: UidValidity(NonZeroU32::new(7).unwrap()),
-                uid: NonZeroU32::new(uid).unwrap(),
-            }];
-            let name = path.file_name().unwrap().to_string_lossy();
-            message.labels = if name.starts_with("inbox-") {
-                vec!["\\Inbox".to_owned()]
-            } else if name.starts_with("sent-") {
-                vec!["\\Sent".to_owned()]
-            } else {
-                Vec::new()
-            };
-            ids.push(store.put(&message).unwrap().id());
+            ids.push(put_mail(&mut store, address, &raw, uid, &name));
         }
+        owl_sync::threads::thread_new(&mut store).unwrap();
         ids
+    }
+
+    /// `account`'s store, as its writer: what a test seeds it with.
+    pub fn writer(&self, account: &str) -> Store {
+        Store::open(&self.store_dir(account), &id(account), Options::default())
+            .unwrap_or_else(|e| panic!("the store does not open: {e}"))
     }
 
     /// The background process, started by the test, once its socket
@@ -155,6 +146,100 @@ impl Bench {
 
 async fn answers(socket: &Path) -> bool {
     tokio::net::UnixStream::connect(socket).await.is_ok()
+}
+
+/// The world's mail the mockup shows read.
+const READ: &[&str] = &[
+    "inbox-01-lenoir.eml",
+    "inbox-02-lenoir.eml",
+    "inbox-03-vauquois.eml",
+    "inbox-07-nimbus.eml",
+    "inbox-09-rh.eml",
+    "inbox-12-github.eml",
+    "inbox-16-gitlab.eml",
+];
+
+/// `raw` stored as the copy would on `address`'s Gmail account, at `uid`
+/// in All Mail; where and whether it is read by `name`, as the world's
+/// files are named.
+pub fn put_mail(store: &mut Store, address: &str, raw: &[u8], uid: u32, name: &str) -> LocalId {
+    let mail_for = owl_facts::Account {
+        address: address.to_owned(),
+        server: owl_facts::Server::Gmail,
+    };
+    let fetch = Fetch {
+        mailbox: "[Gmail]/All Mail".to_owned(),
+        uidvalidity: 7,
+        uid,
+        day: "2026-11-26".to_owned(),
+    };
+    let mut message = owl_sync::whole(raw, date_of(raw), fetch, &mail_for);
+    message.gm_msgid = Some(GmMsgId(1_800_000_000_000_000_000 + u64::from(uid)));
+    message.locations = vec![Uid {
+        mailbox: "[Gmail]/All Mail".to_owned(),
+        validity: UidValidity(NonZeroU32::new(7).unwrap()),
+        uid: NonZeroU32::new(uid).unwrap(),
+    }];
+    message.labels = if name.starts_with("inbox-") {
+        vec!["\\Inbox".to_owned()]
+    } else if name.starts_with("sent-") {
+        vec!["\\Sent".to_owned()]
+    } else {
+        Vec::new()
+    };
+    if !name.starts_with("inbox-") || READ.contains(&name) {
+        message.flags = vec!["\\Seen".to_owned()];
+    }
+    store.put(&message).unwrap().id()
+}
+
+/// Runs `task` to its end in the test's runtime: each message it gives
+/// goes to `update`, and the task that gives is run in turn. What only
+/// iced's runtime does (scrolling, focus) is left out.
+pub async fn drive<M: Send + 'static>(task: Task<M>, mut update: impl FnMut(M) -> Task<M>) {
+    let mut queue = VecDeque::from([task]);
+    while let Some(task) = queue.pop_front() {
+        let Some(mut actions) = iced_runtime::task::into_stream(task) else {
+            continue;
+        };
+        while let Some(action) = actions.next().await {
+            if let iced_runtime::Action::Output(message) = action {
+                queue.push_back(update(message));
+            }
+        }
+    }
+}
+
+/// The window on the world's Travail, its store seeded in `bench`, opened
+/// and its inbox read: the mockup's now, Travail up to date.
+pub async fn travail_window(bench: &Bench, lang: Lang, scheme: Scheme) -> Window {
+    let boot = Boot {
+        lang,
+        paths: bench.paths.clone(),
+        daemon: Daemon {
+            program: "/nonexistent/hocus-owl-daemon".into(),
+            env: Some(Vec::new()),
+        },
+        account: Some(id("travail")),
+        session_bus: None,
+        clock: Clock::mockup(),
+    };
+    let (mut window, _) = Window::new(boot);
+    let _ = window.update(Message::Scheme(scheme));
+    let opened = window.update(Message::Link(LinkEvent::Event(Box::new(accounts(
+        "#8FB3FF",
+    )))));
+    let _ = window.update(Message::Link(LinkEvent::Event(Box::new(Event::Sync {
+        account: id("travail"),
+        sync: Box::new(up_to_date()),
+    }))));
+    run(&mut window, opened).await;
+    window
+}
+
+/// `task` run against `window`.
+pub async fn run(window: &mut Window, task: Task<Message>) {
+    drive(task, |message| window.update(message)).await;
 }
 
 /// The internal date the copy would take: the `Date` field's.
@@ -261,7 +346,10 @@ pub fn accounts(colour: &str) -> Event {
     Event::Accounts(AccountsAnswer {
         agents_on: true,
         accounts: vec![
-            account("Travail", "alex.martin@ondine.example", colour),
+            AccountRights {
+                agents_read: AgentsRead::AllButSetApart,
+                ..account("Travail", "alex.martin@ondine.example", colour)
+            },
             account("Perso", "alex.martin@example.com", "#E07AB5"),
             account("Léo", "leo.martin@lycee-jean-moulin.example", "#3FB8AF"),
         ],

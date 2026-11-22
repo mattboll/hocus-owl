@@ -367,6 +367,18 @@ mockup does. The background process, the CLI and the MCP server speak
 English (`owl_secrets::words`, the daemon's status, `owl_query`'s
 `Display`); the window, the session's language.
 
+The window's list (window-reading.md section 5, `owl-window/src/list/`)
+reads a list's entries in one store read (`Reader::list`: the inbox's
+automated mail folded by source from two conversations on), then its
+rows on screen a page of 100 at a time (`Reader::rows`), in the kit's
+`VirtualList`. Its tests (`owl-window`'s `list::`) run the window's tasks
+with `common::drive`; its budget (a frame and a `j` over 50,000
+conversations, under 16 ms), on purpose, on lavapipe, never the GPU:
+
+```sh
+OWL_BUDGET_BACKEND=wgpu nogpu cargo nextest run --cargo-profile release -p owl-window budget:: --run-ignored only --no-capture
+```
+
 Paths: configuration `$XDG_CONFIG_HOME/hocus-owl/config.toml`; an
 account's store `$XDG_DATA_HOME/hocus-owl/<account id>/`; the socket
 `$XDG_RUNTIME_DIR/hocus-owl/daemon.sock` (docs/spec/foundations.md).
