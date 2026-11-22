@@ -324,15 +324,22 @@ impl<'a, S: Storage, C: Clock> CatchUp<'a, S, C> {
             if let Some(last) = fetched.iter().map(|f| f.uid).max() {
                 uid_next = Some(uid_next.map_or(last + 1, |n| n.max(last + 1)));
             }
-            let (ids, stored) = self.put_new(&fetched, m).await?;
-            caught.new += stored;
-            changed.extend(fetched.iter().map(|f| Changed {
-                uid: f.uid,
-                flags: f.flags.clone(),
-                labels: f.gm_labels.clone(),
-            }));
-            if m.place.how == How::Whole && !ids.is_empty() {
-                caught.left_headers = self.bodies(session, m, &fetched, ids).await?;
+            match self.put_new(&fetched, m).await? {
+                Some((ids, stored)) => {
+                    caught.new += stored;
+                    changed.extend(fetched.iter().map(|f| Changed {
+                        uid: f.uid,
+                        flags: f.flags.clone(),
+                        labels: f.gm_labels.clone(),
+                    }));
+                    if m.place.how == How::Whole && !ids.is_empty() {
+                        caught.left_headers = self.bodies(session, m, &fetched, ids).await?;
+                    }
+                }
+                // The store is paused (disk full): nothing new is stored,
+                // so the checkpoint stays where this catch-up started and
+                // the next one, once space is back, asks for it again.
+                None => uid_next = Some(baseline),
             }
         }
 
@@ -515,8 +522,12 @@ impl<'a, S: Storage, C: Clock> CatchUp<'a, S, C> {
     /// New messages by their headers: stored, or their new place added to
     /// the message already here (Gmail's ids, SYNC-10), and put in
     /// conversations. The ids of those still header-only, and how many
-    /// rows were new.
-    async fn put_new(&self, fetched: &[Fetched], m: &Mailbox<'_>) -> Result<(Vec<LocalId>, u64)> {
+    /// rows were new; `None` when the store is paused and stored nothing.
+    async fn put_new(
+        &self,
+        fetched: &[Fetched],
+        m: &Mailbox<'_>,
+    ) -> Result<Option<(Vec<LocalId>, u64)>> {
         let wire = m.place.wire.clone();
         let validity = m.validity;
         let fetched = fetched.to_vec();
@@ -553,11 +564,11 @@ impl<'a, S: Storage, C: Clock> CatchUp<'a, S, C> {
             })
             .await?;
         match put {
-            Ok(done) => Ok(done),
-            Err(e) => {
-                put_error(e)?;
-                Ok((Vec::new(), 0))
-            }
+            Ok(done) => Ok(Some(done)),
+            Err(e) => match put_error(e)? {
+                Some(Outcome::DiskFull) => Ok(None),
+                _ => Ok(Some((Vec::new(), 0))),
+            },
         }
     }
 
