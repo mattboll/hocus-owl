@@ -130,9 +130,9 @@ fn agent_of(peer: &Peer) -> Option<&AgentName> {
         .flatten()
 }
 
-/// What the account's settings let `agent` see. The set-apart toggles and
-/// senders are ticket 4.5's: until they are settings, both reasons count
-/// (their defaults) and no sender is named.
+/// What the account's settings let `agent` see. Until the set-apart
+/// toggles and senders are settings (search-mcp.md section 7), both
+/// reasons count, as their defaults say, and no sender is named.
 fn audience(agent: Option<&AgentName>, settings: &owl_config::Account) -> Audience {
     match agent {
         None => Audience::User,

@@ -1,7 +1,7 @@
-//! Reading through the link (search-mcp.md, sections 3, 5 and 6; ticket
-//! 4.6): stores of mail written here, the background process started from
-//! `cargo programs`' build, and its clients: an `mcp` hello gets the
-//! agent's view, a `cli` hello the user's. Rights in their words, agents
+//! Reading through the link (search-mcp.md, sections 3, 5 and 6): stores
+//! of mail written here, the background process started from `cargo
+//! programs`' build, and its clients: an `mcp` hello gets the agent's
+//! view, a `cli` hello the user's. Rights in their words, agents
 //! off at once, limits, hidden text apart, the account server's own
 //! authentication, a long text paged under the line's limit, an
 //! attachment's text read again, and logs without a word of mail.
@@ -83,7 +83,7 @@ impl Seeder {
     }
 
     /// Every message checked under the rules of today, `apart` set apart
-    /// as a secret (what ticket 4.5's writer decides as it stores).
+    /// as a secret (what the writer's check decides as it stores).
     fn verdicts(self, bench: &Bench, account: &str, apart: &[LocalId]) {
         drop(self.store);
         let version = owl_apart::Rules::builtin().unwrap().version();
@@ -226,6 +226,19 @@ fn long_mail() -> Vec<u8> {
          Date: Tue, 22 Sep 2026 08:00:00 +0000\nMessage-ID: <long@example.com>\n\
          Content-Type: text/plain; charset=utf-8\nContent-Transfer-Encoding: 8bit\n\n{body}"
     ))
+}
+
+/// Waits until the attachments' queue has read `n` attachments.
+async fn attachments_read(daemon: &Daemon, n: usize) {
+    let deadline = std::time::Instant::now() + crate::common::WAIT;
+    while daemon.log().matches("attachment read").count() < n {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the queue did not read {n} attachments:\n{}",
+            daemon.log()
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
 }
 
 fn conversation_of(id: LocalId) -> String {
@@ -648,6 +661,9 @@ async fn changes_since_a_cursor_name_the_messages() {
     let scene = scene(&bench, "all-but-set-apart", "nothing", false);
     let daemon = bench.start_with(&[]).await;
     let (agent, user) = clients(&daemon).await;
+    // The attachments' queue writes to the change feed too: once it is
+    // done, only the gesture moves it.
+    attachments_read(&daemon, 2).await;
     let start = agent.changes(Some("travail"), None).await.unwrap();
     assert!(start.changes.is_empty());
     user.gesture(
