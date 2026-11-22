@@ -110,6 +110,9 @@ pub struct Message {
     pub hidden_text: String,
     /// Characters of `hidden_text`, but spaces: the window's indicator.
     pub hidden_chars: u64,
+    /// Every part's `Content-Type` with its parameters, lower case, as
+    /// the set-apart check reads them (encrypted mail is unsure).
+    pub content_types: Vec<String>,
 }
 
 /// Parses `raw` (a whole message, or only its header fields), dated
@@ -182,6 +185,20 @@ fn read(raw: &[u8], internal_date: i64) -> Option<Message> {
         .filter(|c| !c.is_whitespace())
         .count() as u64;
     message.attachments = parts::attachments(&root);
+    message.content_types = parsed
+        .parts()
+        .filter_map(|p| p.content_type())
+        .map(|ct| {
+            let mut text = match ct.subtype() {
+                Some(sub) => format!("{}/{}", ct.ctype(), sub),
+                None => ct.ctype().to_owned(),
+            };
+            for (name, value) in ct.attributes() {
+                text.push_str(&format!("; {name}={value}"));
+            }
+            text.to_lowercase()
+        })
+        .collect();
     Some(message)
 }
 
