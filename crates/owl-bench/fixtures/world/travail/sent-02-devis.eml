@@ -1,0 +1,38 @@
+From: Alex Martin <alex.martin@ondine.example>
+To: Gérard Lenoir <gerard.lenoir@verrieres-lenoir.example>
+Subject: Re: Devis pour la refonte du portail client
+Date: Wed, 25 Nov 2026 11:42:00 +0100
+Message-ID: <devis-2@ondine.example>
+In-Reply-To: <lenoir-1@verrieres-lenoir.example>
+References: <devis-1@ondine.example> <lenoir-1@verrieres-lenoir.example>
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="mixed-sent-02-devis"
+
+--mixed-sent-02-devis
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+Bonjour Gérard,
+
+Voici la version 2, avec la maintenance à part.
+
+Bien à vous,
+Alex
+--mixed-sent-02-devis
+Content-Type: application/pdf; name="devis-portail-v2.pdf"
+Content-Disposition: attachment; filename="devis-portail-v2.pdf"
+Content-Transfer-Encoding: base64
+
+JVBERi0xLjQKMSAwIG9iago8PCAvVHlwZSAvQ2F0YWxvZyAvUGFnZXMgMiAwIFIgPj4KZW5kb2Jq
+CjIgMCBvYmoKPDwgL1R5cGUgL1BhZ2VzIC9LaWRzIFszIDAgUl0gL0NvdW50IDEgPj4KZW5kb2Jq
+CjMgMCBvYmoKPDwgL1R5cGUgL1BhZ2UgL1BhcmVudCAyIDAgUiAvTWVkaWFCb3ggWzAgMCA2MTIg
+NzkyXSAvQ29udGVudHMgNCAwIFIgL1Jlc291cmNlcyA8PCAvRm9udCA8PCAvRjEgNSAwIFIgPj4g
+Pj4gPj4KZW5kb2JqCjQgMCBvYmoKPDwgL0xlbmd0aCAxMDMgPj4Kc3RyZWFtCkJUIC9GMSAxMiBU
+ZiA3MiA3MjAgVGQgMTYgVEwgKERldmlzIDogcmVmb250ZSBkdSBwb3J0YWlsIGNsaWVudCkgJyAo
+VmVyc2lvbiAyLCBtYWludGVuYW5jZSBhIHBhcnQpICcgRVQKZW5kc3RyZWFtCmVuZG9iago1IDAg
+b2JqCjw8IC9UeXBlIC9Gb250IC9TdWJ0eXBlIC9UeXBlMSAvQmFzZUZvbnQgL0hlbHZldGljYSA+
+PgplbmRvYmoKeHJlZgowIDYKMDAwMDAwMDAwMCA2NTUzNSBmIAowMDAwMDAwMDA5IDAwMDAwIG4g
+CjAwMDAwMDAwNTggMDAwMDAgbiAKMDAwMDAwMDExNSAwMDAwMCBuIAowMDAwMDAwMjQxIDAwMDAw
+IG4gCjAwMDAwMDAzOTUgMDAwMDAgbiAKdHJhaWxlcgo8PCAvU2l6ZSA2IC9Sb290IDEgMCBSID4+
+CnN0YXJ0eHJlZgo0NjUKJSVFT0YK
+--mixed-sent-02-devis--

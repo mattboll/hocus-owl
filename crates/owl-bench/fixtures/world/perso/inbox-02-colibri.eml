@@ -1,0 +1,40 @@
+Authentication-Results: mx.google.com;
+       dkim=fail header.i=@colibri-notif.example;
+       spf=fail (google.com: domain of suivi@colibri-notif.example does not designate 192.0.2.41 as permitted sender) smtp.mailfrom=suivi@colibri-notif.example;
+       dmarc=fail (p=NONE) header.from=colibri-notif.example
+Received: from mail.colibri-notif.example (mail.colibri-notif.example [192.0.2.41])
+        by mx.google.com; Thu, 26 Nov 2026 06:41:02 +0100
+From: Colibri Livraisons <suivi@colibri-notif.example>
+To: Alex Martin <alex.martin@example.com>
+Subject: Votre colis est en attente de livraison
+Date: Thu, 26 Nov 2026 06:41:00 +0100
+Message-ID: <cl-7741@colibri-notif.example>
+MIME-Version: 1.0
+Content-Type: multipart/alternative; boundary="alt-inbox-02-colibri"
+
+--alt-inbox-02-colibri
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+Bonjour,
+
+Des frais de port de 1,99 € restent à régler pour livrer votre colis n° CL-7741.
+
+Payer : https://colibri-notif.example/pay?client=alex.martin
+--alt-inbox-02-colibri
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+<html><body style="font-family:Arial,Helvetica,sans-serif;color:#1f2430">
+<div style="background:#F3C613;padding:16px 20px"><b style="font-size:18px">Colibri Livraisons</b></div>
+<div style="padding:18px 20px">
+<p>Bonjour,</p>
+<p>Des frais de port de 1,99 € restent à régler pour livrer votre colis n° CL-7741.</p>
+<p><img src="https://cdn.colibri-notif.example/colis.png" width="320" height="120" alt="Votre colis"></p>
+<p><a href="https://colibri-notif.example/pay?client=alex.martin" style="background:#1D1D1B;color:#fff;padding:10px 18px;text-decoration:none">Payer 1,99 €</a></p>
+<p>Suivi : <a href="https://colibri-notif.example/track?client=alex.martin">colibri-livraisons.example/suivi</a></p>
+<span style="display:none">Votre colis vous attend. Votre colis vous attend. Votre colis vous attend. Votre colis vous attend. Votre colis vous attend. Votre colis vous attend. Votre colis vous attend. Votre colis vous attend. Votre colis vous attend. Votre colis vous attend. Votre colis vous attend. Votre colis vous attend. Votre colis vous attend. Votre colis vous attend. Votre colis vous attend. Votre colis vous attend. Votre colis </span>
+<img src="https://cdn.colibri-notif.example/logo.png" width="120" height="40" alt="">
+<img src="https://cdn.colibri-notif.example/o.gif" width="1" height="1" alt="">
+</div></body></html>
+--alt-inbox-02-colibri--

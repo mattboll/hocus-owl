@@ -1,0 +1,14 @@
+From: GitHub <notifications@github.example>
+To: ondine/atelier-api <atelier-api@noreply.github.example>
+Cc: Alex Martin <alex.martin@ondine.example>
+Subject: [ondine/atelier-api] Update rust crate tokio to 1.48 (PR #488)
+Date: Thu, 26 Nov 2026 08:36:00 +0100
+Message-ID: <inbox-14-github@github.example>
+List-Id: ondine/atelier-api <atelier-api.ondine.github.example>
+List-Unsubscribe: <https://github.example/notifications/unsubscribe>
+Precedence: list
+MIME-Version: 1.0
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+This PR updates tokio from 1.47 to 1.48.

@@ -1,8 +1,9 @@
 //! hocus-owl's test bench (foundations.md, section 8), for every crate's
 //! tests: a sandbox per test, helper programs stopped by their PID, a
 //! private D-Bus and keyring, a private Dovecot with "the phone", the fault
-//! proxy and its Gmail layer, a fake GNOME Online Accounts, and the Gmail
-//! gate with the test account's phone. Tests only: it panics, with words that say what is wrong, where a
+//! proxy and its Gmail layer, a fake GNOME Online Accounts, a fake
+//! Settings portal, and the Gmail gate with the test account's phone.
+//! Tests only: it panics, with words that say what is wrong, where a
 //! program would handle the error.
 //!
 //! Start helpers from the test's own thread: their parent-death signal
@@ -17,6 +18,7 @@ mod gmail_layer;
 mod gmail_phone;
 mod goa;
 mod ours;
+mod portal;
 mod process;
 mod proxy;
 mod sandbox;
@@ -38,6 +40,7 @@ pub use gmail_layer::{
 pub use gmail_phone::{GmailPhone, RawGmail, small_mail};
 pub use goa::{FakeGoa, GOA_NAME, GOA_PATH, GoaAccount, Tokens};
 pub use ours::ours;
+pub use portal::{ColorScheme, FakePortal, PORTAL_NAME, PORTAL_PATH};
 pub use process::{Helper, MissingProgram, die_with_parent, find_program, program};
 pub use proxy::{Command, Direction, Event, Proxy};
 pub use sandbox::Sandbox;

@@ -1,0 +1,10 @@
+From: Mutuelle Aster <no-reply@mutuelle-aster.example>
+To: Alex Martin <alex.martin@example.com>
+Subject: Remboursement effectué
+Date: Mon, 23 Nov 2026 14:00:00 +0100
+Message-ID: <remb-1123@mutuelle-aster.example>
+MIME-Version: 1.0
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+Un remboursement de 32,50 € a été effectué sur votre compte.

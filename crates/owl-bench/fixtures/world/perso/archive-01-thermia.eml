@@ -1,0 +1,37 @@
+From: Cabinet Thermia <contact@thermia-diag.example>
+To: Alex Martin <alex.martin@example.com>
+Subject: Votre dossier du 14 allée des Cerisiers
+Date: Tue, 14 Mar 2023 10:20:00 +0100
+Message-ID: <dossier-cerisiers@thermia-diag.example>
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="mixed-archive-01-thermia"
+
+--mixed-archive-01-thermia
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+Bonjour Monsieur Martin,
+
+Veuillez trouver ci-joint le rapport de notre visite du 9 mars au 14 allée des Cerisiers.
+
+Cabinet Thermia, diagnostics immobiliers
+--mixed-archive-01-thermia
+Content-Type: application/pdf; name="rapport-visite-2023-03.pdf"
+Content-Disposition: attachment; filename="rapport-visite-2023-03.pdf"
+Content-Transfer-Encoding: base64
+
+JVBERi0xLjQKMSAwIG9iago8PCAvVHlwZSAvQ2F0YWxvZyAvUGFnZXMgMiAwIFIgPj4KZW5kb2Jq
+CjIgMCBvYmoKPDwgL1R5cGUgL1BhZ2VzIC9LaWRzIFszIDAgUl0gL0NvdW50IDEgPj4KZW5kb2Jq
+CjMgMCBvYmoKPDwgL1R5cGUgL1BhZ2UgL1BhcmVudCAyIDAgUiAvTWVkaWFCb3ggWzAgMCA2MTIg
+NzkyXSAvQ29udGVudHMgNCAwIFIgL1Jlc291cmNlcyA8PCAvRm9udCA8PCAvRjEgNSAwIFIgPj4g
+Pj4gPj4KZW5kb2JqCjQgMCBvYmoKPDwgL0xlbmd0aCAyMDEgPj4Kc3RyZWFtCkJUIC9GMSAxMiBU
+ZiA3MiA3MjAgVGQgMTYgVEwgKFJhcHBvcnQgZGUgdmlzaXRlKSAnIChEaWFnbm9zdGljIGRlIHBl
+cmZvcm1hbmNlIGVuZXJnZXRpcXVlKSAnIChNYWlzb24gaW5kaXZpZHVlbGxlLCAxNCBhbGxlZSBk
+ZXMgQ2VyaXNpZXJzKSAnIChDbGFzc2UgZW5lcmdpZSBEKSAnIChJc29sYXRpb24gZGVzIGNvbWJs
+ZXMgY29uc2VpbGxlZSkgJyBFVAplbmRzdHJlYW0KZW5kb2JqCjUgMCBvYmoKPDwgL1R5cGUgL0Zv
+bnQgL1N1YnR5cGUgL1R5cGUxIC9CYXNlRm9udCAvSGVsdmV0aWNhID4+CmVuZG9iagp4cmVmCjAg
+NgowMDAwMDAwMDAwIDY1NTM1IGYgCjAwMDAwMDAwMDkgMDAwMDAgbiAKMDAwMDAwMDA1OCAwMDAw
+MCBuIAowMDAwMDAwMTE1IDAwMDAwIG4gCjAwMDAwMDAyNDEgMDAwMDAgbiAKMDAwMDAwMDQ5MyAw
+MDAwMCBuIAp0cmFpbGVyCjw8IC9TaXplIDYgL1Jvb3QgMSAwIFIgPj4Kc3RhcnR4cmVmCjU2Mwol
+JUVPRgo=
+--mixed-archive-01-thermia--
