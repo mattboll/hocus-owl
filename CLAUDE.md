@@ -317,6 +317,22 @@ pause|resume [ACCOUNT]` is the copy panel's button until Sprint 5. Each
 account's `daily-budget-mb` (2000) sets its budget; its tests are the
 daemon's `sync::`.
 
+The words people read (window-reading.md section 3) are `owl-words`'
+catalogue: `words/en.toml` (the reference) and `words/fr.toml`, the same
+keys, compiled by its build script (`src/compile.rs`, ported from
+Hocuspanda's `hocus-words`) into `owl_words::<section>::<KEY>.get(lang)`
+for a text, `owl_words::<section>::<key>(lang, …)` for one with
+placeholders (a struct of named fields when several) or a plural (`{ one
+= "…", other = "…" }`, both forms in both files), and lists. The build
+stops on a key one file lacks, a placeholder the other does not have, or
+a plural without its forms, naming them; French's narrow no-break spaces
+are put by the compiler, so the files have plain ones. `Lang` comes from
+`LC_ALL`, `LC_MESSAGES`, `LANG` (`Lang::from_lookup` in tests);
+`owl_words::when` and `owl_words::number` write dates and numbers as the
+mockup does. The background process, the CLI and the MCP server speak
+English (`owl_secrets::words`, the daemon's status, `owl_query`'s
+`Display`); the window, the session's language.
+
 Paths: configuration `$XDG_CONFIG_HOME/hocus-owl/config.toml`; an
 account's store `$XDG_DATA_HOME/hocus-owl/<account id>/`; the socket
 `$XDG_RUNTIME_DIR/hocus-owl/daemon.sock` (docs/spec/foundations.md).

@@ -255,13 +255,11 @@ impl Daemon {
         }
         self.nudge(id);
         tracing::info!(account = %id, paused, "copy paused or resumed");
+        let lang = owl_words::Lang::English;
         let words = if paused {
-            format!(
-                "{name}'s copy is paused: nothing more is fetched until you resume it, even \
-                 after a restart."
-            )
+            owl_words::status::paused_kept(lang, &name)
         } else {
-            format!("{name}'s copy resumes.")
+            owl_words::status::resumes(lang, &name)
         };
         Ok(CopyAnswer { words })
     }
@@ -514,15 +512,11 @@ fn same_sync(a: &owl_config::Account, b: &owl_config::Account) -> bool {
 }
 
 pub(crate) fn paused_words(pause: Pause) -> &'static str {
-    match pause {
-        Pause::DiskFull => {
-            "The disk is full: no more mail is copied into this account until space is back."
-        }
-        Pause::DiskError => {
-            "The disk refused a write: no more mail is copied into this account until it \
-             takes writes again."
-        }
-    }
+    let words = match pause {
+        Pause::DiskFull => owl_words::status::DISK_FULL,
+        Pause::DiskError => owl_words::status::DISK_ERROR,
+    };
+    words.get(owl_words::Lang::English)
 }
 
 fn who(peer: &Peer) -> Who {
