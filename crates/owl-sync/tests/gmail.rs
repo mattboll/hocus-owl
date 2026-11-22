@@ -531,8 +531,10 @@ fn ledger(store: &Path, kind: &str) -> u64 {
 
 /// The whole copy of the test account under a 20 MB budget, killed twice
 /// and resumed (S30); nothing changed on Gmail, every flag and label as
-/// the server has them. Then keeping up: a mail the phone appends stored
-/// within 10 s, a label it sets seen at the next catch-up.
+/// the server has them. Then keeping up, on the default schedule: a mail
+/// the phone appends stored within 10 s, which only IDLE can do (the
+/// regular catch-up comes every 3 minutes), a label it sets seen at the
+/// latest at that catch-up.
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "on the Gmail test account: OWL_TEST_GMAIL=<its address>, on purpose only"]
 async fn the_copy_killed_twice_resumes_then_keeps_up() {
@@ -623,12 +625,9 @@ async fn the_copy_killed_twice_resumes_then_keeps_up() {
     });
     assert!(wire.counts().refused.is_empty(), "{:?}", wire.counts());
 
-    // Keeping up, on the system's clock: the phone appends a mail, then
-    // labels it.
-    let schedule = Schedule {
-        regular: Duration::from_secs(10),
-        ..Schedule::default()
-    };
+    // Keeping up, on the system's clock and the default schedule: the
+    // phone appends a mail, then labels it.
+    let schedule = Schedule::default();
     // Which catch-up stored the mail, IDLE's (`Inbox`) or the regular one,
     // with its time: the copy's logs only, never zbus's, whose messages
     // carry the token.
@@ -643,10 +642,13 @@ async fn the_copy_killed_twice_resumes_then_keeps_up() {
             .with(only_ours);
         let _ = tracing::subscriber::set_global_default(subscriber);
     }
+    let regular = schedule.regular;
     let mut running = run(&store, &address, &wire, schedule, 2_000_000_000);
     running
         .until("up to date", PATIENCE, |s| *s == State::UpToDate)
         .await;
+    // Up to date right after its first catch-up: the next regular one is
+    // 3 minutes away, so a mail stored within 10 s came by IDLE.
     let (mail, message_id, subject) = small_mail("new mail");
     let mut phone = phone(&address, &all_mail).await;
     phone.append(&mail).await;
@@ -654,11 +656,11 @@ async fn the_copy_killed_twice_resumes_then_keeps_up() {
         stored(&store, &subject) > 0
     })
     .await;
-    println!("the new mail was stored {took:?} after its APPEND");
+    println!("the new mail was stored {took:?} after its APPEND, by IDLE");
     assert!(took < NEW_MAIL_WITHIN, "the new mail took {took:?}");
     phone.label(&message_id).await;
     phone.logout().await;
-    let took = eventually(PATIENCE, "the label seen", || {
+    let took = eventually(regular + PATIENCE, "the label seen", || {
         labelled(&store, &subject) > 0
     })
     .await;
