@@ -188,10 +188,13 @@ set-apart verdicts in SQL.
 
 Set apart (search-mcp.md section 7): each message's verdict
 (`owl_sync::apart`, owl-apart's rules) commits with its index entry, an
-attachment text's with that text; `apart_conversations` (migration 0005,
-kept by triggers) holds each conversation's state, which the account's
-`set-apart-*` settings mask at query time (`owl_sync::apart::audience`,
-read at each request). Messages stored before the rules, or checked under
+attachment text's with that text; each conversation's state (migration
+0005, kept by triggers: `apart_conversations`, and carried on each of its
+messages as `conversation_apart`, set apart by hand included) is masked
+at query time by the account's `set-apart-*` settings
+(`owl_sync::apart::audience`, read at each request). A text that trips a
+rule on its way to an agent sets its message apart there and then
+(`owl_sync::apart::outgoing`, the reading requests). Messages stored before the rules, or checked under
 older ones, are checked again by the background process's rescan
 (`src/rescan.rs`: newest first, small steps on the writer, from the start
 again after a restart; it logs "every message checked again"). The link's

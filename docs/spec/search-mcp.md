@@ -369,8 +369,9 @@ set-apart` use it.
 by referenced id and on `messages (in_reply_to)`;
 `meta` gains `apart_version`; the rescan fills old snippets. Migration
 0005 (#51) keeps each conversation's set-apart state as its messages
-change (`apart_conversations`, by triggers), so an agent's search reads
-the conversations set apart, not every message. The agents'
+change (`apart_conversations`, by triggers) and carries it on each of
+them (`messages.conversation_apart`), so an agent's search reads a column
+of the rows it matches instead of working out what is set apart. The agents'
 filter is one `Audience` (`User`, or `Agent { read, mask, senders }`)
 inside the SQL of `query`, `conversation` and `attachments`, never a
 second pass over results.

@@ -607,6 +607,14 @@ fn a_v4_store_with_verdicts_migrates_to_v5_and_keeps_them() {
     )
     .unwrap();
     let before = dump(&sql);
+    for (table, _) in &before {
+        if !table.starts_with("fts_") {
+            sql.execute_batch(&format!(
+                "CREATE TEMP TABLE {table}_v1_columns AS SELECT * FROM {table} WHERE 0"
+            ))
+            .unwrap();
+        }
+    }
     let one: i64 = sql
         .query_row("SELECT thread FROM messages WHERE id = 1", [], |r| r.get(0))
         .unwrap();
@@ -635,11 +643,15 @@ fn a_v4_store_with_verdicts_migrates_to_v5_and_keeps_them() {
         .query_row("PRAGMA user_version", [], |r| r.get(0))
         .unwrap();
     assert_eq!(version, 5);
-    let after: Vec<_> = dump(&sql)
-        .into_iter()
-        .filter(|(table, _)| before.iter().any(|(t, _)| t == table))
+    assert_eq!(dump_as(&sql, &before), before, "a v4 row changed");
+    let carried: Vec<(i64, i64)> = sql
+        .prepare("SELECT id, conversation_apart FROM messages ORDER BY id")
+        .unwrap()
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+        .unwrap()
+        .map(Result::unwrap)
         .collect();
-    assert_eq!(after, before, "a v4 row changed");
+    assert_eq!(carried, [(1, 1 | 8), (2, 1 | 8), (7, 0)]);
     let kept: Vec<(i64, i64)> = sql
         .prepare("SELECT conversation, reasons FROM apart_conversations ORDER BY conversation")
         .unwrap()

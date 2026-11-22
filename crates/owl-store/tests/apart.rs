@@ -45,8 +45,8 @@ fn agent_finds(store: &Store, word: &str) -> u64 {
         .conversations
 }
 
-/// `apart_conversations` as it is, and as its messages give it: they agree
-/// after every write.
+/// Each conversation's state as kept, as its messages give it, and as
+/// each of them carries it: they agree after every write.
 fn assert_kept(bench: &Bench) {
     let sql = bench.sql();
     let read = |q: &str| -> BTreeMap<i64, i64> {
@@ -63,10 +63,19 @@ fn assert_kept(bench: &Bench) {
                    max(apart & 1) | max(apart & 2) | max(apart & 4)
                    | max(CASE WHEN apart_version = 0
                                 OR apart_version <> (SELECT apart_version FROM meta)
-                              THEN 8 ELSE 0 END) AS r
+                              THEN 8 ELSE 0 END)
+                   | max(CASE WHEN gm_thrid IN (SELECT gm_thrid FROM apart_by_hand)
+                                OR message_id IN (SELECT root FROM apart_by_hand)
+                              THEN 16 ELSE 0 END) AS r
             FROM messages GROUP BY c) WHERE r <> 0",
     );
     assert_eq!(kept, given, "each conversation's state, kept and given");
+    let carried = read(
+        "SELECT id, conversation_apart FROM messages
+         WHERE conversation_apart <> coalesce((SELECT reasons FROM apart_conversations
+                                               WHERE conversation = coalesce(thread, -id)), 0)",
+    );
+    assert_eq!(carried, BTreeMap::new(), "messages carrying another state");
 }
 
 /// Mail `n` in Gmail's conversation `thread`, with `apart`.
@@ -318,6 +327,7 @@ fn set_apart_by_hand_holds_for_messages_that_join_later() {
         ByHand::Done
     );
     put(&mut store, 2, 700, checked(0));
+    assert_kept(&bench);
     assert_eq!(agent_finds(&store, &Mail::new(2).token()), 0);
     assert_eq!(agent_finds(&store, "bonjour"), 0);
     put(&mut store, 3, 800, checked(0));
@@ -338,6 +348,7 @@ fn set_apart_by_hand_holds_for_messages_that_join_later() {
     put_plain(&mut store, 5, &[4], checked(0));
     assert_eq!(agent_finds(&store, &Mail::new(5).token()), 1);
     thread(&mut store);
+    assert_kept(&bench);
     assert_eq!(agent_finds(&store, &Mail::new(5).token()), 0);
     let threaded = ConversationId::Thread(store.thread_of(root).unwrap().unwrap());
     assert_eq!(

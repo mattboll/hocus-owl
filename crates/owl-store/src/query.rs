@@ -18,7 +18,7 @@ use owl_types::{AgentsRead, LocalId};
 use rusqlite::types::Value;
 use rusqlite::{Connection, OptionalExtension, params, params_from_iter};
 
-use crate::apart::UNCHECKED;
+use crate::apart::{BY_HAND, UNCHECKED};
 use crate::error::StoreError;
 use crate::fold::{fold, query_tokens};
 use crate::journal::{INBOX, SEEN, Waiting};
@@ -320,15 +320,16 @@ fn day_start(db: &Connection, day: Day) -> Result<i64, StoreError> {
     .map_err(StoreError::sqlite("reading a day's start"))
 }
 
-/// The conversations set apart for an agent: one of their messages has a
-/// reason the account counts, was never checked or under other rules (each
-/// conversation's state, kept as its messages change: migration 0005), or
-/// is from a sender the user named; or the user set it apart by hand.
-fn apart_cte(mask: u8, senders: &[String], bind: &mut Bind) -> String {
-    let mask = bind.add(i64::from(mask | APART_UNSURE | UNCHECKED));
-    let mut sets = vec![format!(
-        "SELECT conversation FROM apart_conversations WHERE (reasons & {mask}) <> 0"
-    )];
+/// The reasons an agent's search counts in a conversation's state: the
+/// account's toggles, and what always counts (unsure, never checked, by
+/// hand).
+fn counted(mask: u8) -> u8 {
+    mask | APART_UNSURE | UNCHECKED | BY_HAND
+}
+
+/// The conversations of the senders the user named: addresses, or
+/// `@domain`, each by its index. None when there are none.
+fn senders_sets(senders: &[String], bind: &mut Bind) -> Vec<String> {
     let (domains, addresses): (Vec<String>, Vec<String>) = senders
         .iter()
         .map(|s| s.trim().to_lowercase())
@@ -341,7 +342,7 @@ fn apart_cte(mask: u8, senders: &[String], bind: &mut Bind) -> String {
             .collect::<Vec<_>>()
             .join(",")
     };
-    // By their indexes: a sender's mail, never every message.
+    let mut sets = Vec::new();
     if !addresses.is_empty() {
         sets.push(format!(
             "SELECT coalesce(x.thread, -x.id) FROM addresses a JOIN messages x ON x.id = a.message
@@ -356,13 +357,21 @@ fn apart_cte(mask: u8, senders: &[String], bind: &mut Bind) -> String {
             list(domains, bind)
         ));
     }
-    sets.push(
-        "SELECT t.id FROM apart_by_hand h JOIN threads t ON t.gm_thrid = h.gm_thrid".to_owned(),
-    );
-    sets.push(
-        "SELECT coalesce(r.thread, -r.id) FROM apart_by_hand h JOIN messages r ON r.message_id = h.root"
-            .to_owned(),
-    );
+    sets
+}
+
+/// The conversations set apart for an agent, as a set: their state (one
+/// of their messages has a reason the account counts, was never checked
+/// or under other rules, or the user set it apart by hand: migration 0005),
+/// or a sender the user named. The search itself reads the state on the
+/// rows it matches (`messages.conversation_apart`), at no cost; this set
+/// is for a few conversations at a time.
+fn apart_cte(mask: u8, senders: &[String], bind: &mut Bind) -> String {
+    let mut sets = vec![format!(
+        "SELECT conversation FROM apart_conversations WHERE (reasons & {}) <> 0",
+        counted(mask)
+    )];
+    sets.extend(senders_sets(senders, bind));
     format!("apart(c) AS ({})", sets.join(" UNION "))
 }
 
@@ -443,8 +452,14 @@ pub(crate) fn build(
 ) -> Result<Built, StoreError> {
     let mut bind = Bind::default();
     let mut ctes = Vec::new();
+    let mut by_senders = false;
     if let Some((mask, senders)) = apart {
         ctes.push(apart_cte(mask, senders, &mut bind));
+        let sets = senders_sets(senders, &mut bind);
+        if !sets.is_empty() {
+            ctes.push(format!("by_senders(c) AS ({})", sets.join(" UNION ")));
+            by_senders = true;
+        }
     }
     let mut candidates = Vec::new();
     let mut wheres = vec![format!("m.id <= {}", bind.add(snapshot))];
@@ -594,8 +609,14 @@ pub(crate) fn build(
             wheres.push(format!("NOT {}", located(&bins)));
         }
     }
-    if apart.is_some() && query.parts.iter().any(|p| reads_content(&p.term)) {
-        wheres.push("coalesce(m.thread, -m.id) NOT IN apart".to_owned());
+    if let Some((mask, _)) = apart
+        && query.parts.iter().any(|p| reads_content(&p.term))
+    {
+        // The conversation's state, on the row: no lookup per match.
+        wheres.push(format!("(m.conversation_apart & {}) = 0", counted(mask)));
+        if by_senders {
+            wheres.push("coalesce(m.thread, -m.id) NOT IN by_senders".to_owned());
+        }
     }
 
     let from = if candidates.is_empty() {
@@ -605,9 +626,15 @@ pub(crate) fn build(
         // The matches first: FTS5 narrows, the rest filters.
         "cand CROSS JOIN messages m ON m.id = cand.id".to_owned()
     };
+    // The conversation's state, on the row, when set apart applies.
+    let state = if apart.is_some() {
+        ", m.conversation_apart AS a"
+    } else {
+        ""
+    };
     ctes.push(format!(
         "matched AS (
-            SELECT m.id AS id, coalesce(m.thread, -m.id) AS c, m.internal_date AS d
+            SELECT m.id AS id, coalesce(m.thread, -m.id) AS c, m.internal_date AS d{state}
             FROM {from} WHERE {})",
         wheres.join(" AND ")
     ));
@@ -633,12 +660,23 @@ pub(crate) fn run(
         None => snapshot_now(db)?,
     };
     let Built { mut ctes, bind } = build(db, query, apart, snapshot)?;
-    // One max() per group: the bare `id` is then the newest message's.
-    ctes.push(
-        "groups AS (SELECT c, max(d) AS newest, id, count(*) AS matching FROM matched GROUP BY c)"
-            .to_owned(),
-    );
-    let set_apart = if apart.is_some() { "c IN apart" } else { "0" };
+    // One max() per group: the bare `id` is then the newest message's; `a`
+    // is the same on every message of a conversation.
+    let state = if apart.is_some() { ", a" } else { "" };
+    ctes.push(format!(
+        "groups AS (SELECT c, max(d) AS newest, id, count(*) AS matching{state}
+                    FROM matched GROUP BY c)"
+    ));
+    let set_apart = match apart {
+        None => "0".to_owned(),
+        Some((mask, senders)) => {
+            let mut expression = format!("(a & {}) <> 0", counted(mask));
+            if senders.iter().any(|s| !s.trim().is_empty()) {
+                expression.push_str(" OR c IN by_senders");
+            }
+            expression
+        }
+    };
     let sql = format!(
         "WITH {} SELECT c, newest, id, matching,
              CAST(strftime('%Y', newest, 'unixepoch', 'localtime') AS INTEGER), {set_apart}

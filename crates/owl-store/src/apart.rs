@@ -23,9 +23,37 @@ pub struct Apart {
     pub version: u32,
 }
 
-/// In `apart_conversations` only: one of the conversation's messages was
-/// never checked, or under other rules than the store's.
+/// In a conversation's state only: one of its messages was never checked,
+/// or under other rules than the store's.
 pub(crate) const UNCHECKED: u8 = 8;
+/// In a conversation's state only: the user set it apart by hand.
+pub(crate) const BY_HAND: u8 = 16;
+
+/// Every conversation's state worked out again from its messages, and
+/// carried on them (migration 0005's, for the whole store).
+const REBUILD: &str = "
+    DELETE FROM apart_conversations;
+    INSERT INTO apart_conversations (conversation, reasons)
+    SELECT c, r FROM (
+        SELECT c, max(g & 1) | max(g & 2) | max(g & 4) | max(g & 8) | max(g & 16) AS r
+        FROM (
+            SELECT coalesce(m.thread, -m.id) AS c,
+                   (m.apart & 7)
+                   | CASE WHEN m.apart_version = 0
+                            OR m.apart_version <> (SELECT apart_version FROM meta WHERE id = 1)
+                          THEN 8 ELSE 0 END
+                   | CASE WHEN m.gm_thrid IN (SELECT gm_thrid FROM apart_by_hand)
+                            OR m.message_id IN (SELECT root FROM apart_by_hand)
+                          THEN 16 ELSE 0 END AS g
+            FROM messages m)
+        GROUP BY c)
+    WHERE r <> 0;
+    UPDATE messages SET conversation_apart = coalesce((
+        SELECT reasons FROM apart_conversations
+        WHERE conversation = coalesce(messages.thread, -messages.id)), 0)
+    WHERE conversation_apart <> coalesce((
+        SELECT reasons FROM apart_conversations
+        WHERE conversation = coalesce(messages.thread, -messages.id)), 0);";
 
 /// Where the rescan is, newest first: the last message it looked at.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -95,19 +123,8 @@ impl Store {
             .map_err(err("recording the rules' version"))?
             > 0;
         if changed {
-            tx.execute_batch(
-                "DELETE FROM apart_conversations;
-                 INSERT INTO apart_conversations (conversation, reasons)
-                 SELECT c, r FROM (
-                     SELECT coalesce(m.thread, -m.id) AS c,
-                            max(m.apart & 1) | max(m.apart & 2) | max(m.apart & 4)
-                            | max(CASE WHEN m.apart_version = 0
-                                         OR m.apart_version <> (SELECT apart_version FROM meta WHERE id = 1)
-                                       THEN 8 ELSE 0 END) AS r
-                     FROM messages m GROUP BY c)
-                 WHERE r <> 0;",
-            )
-            .map_err(err("setting apart what the new rules must check"))?;
+            tx.execute_batch(REBUILD)
+                .map_err(err("setting apart what the new rules must check"))?;
             tracing::info!(version, "set-apart rules changed: their rescan is due");
         }
         tx.commit().map_err(err("committing the rules' version"))?;
