@@ -219,6 +219,42 @@ fn list_shows_localised_names_that_commands_reach() {
     assert!(examine.last().unwrap().starts_with("e2 NO"), "{examine:#?}");
 }
 
+/// Gmail offers UTF8=ACCEPT after login; once enabled, names travel in
+/// UTF-8 and the modified UTF-7 one is no mailbox's (seen on the test
+/// account).
+#[test]
+fn with_utf8_accept_names_travel_in_utf8() {
+    let sandbox = Sandbox::new();
+    let dovecot = sandbox.gmail_dovecot();
+    let proxy = Proxy::gmail(dovecot.addr(), Gmail::new(Locale::French));
+    let mut raw = Raw::login(proxy.addr());
+    let capability = raw.command("c1", "CAPABILITY").join(" ");
+    assert!(
+        capability.split_whitespace().any(|c| c == "UTF8=ACCEPT"),
+        "{capability}"
+    );
+    let enabled = raw.command("e1", "ENABLE UTF8=ACCEPT CONDSTORE QRESYNC");
+    ok(&enabled, "e1");
+    let words: Vec<&str> = enabled[0].split_whitespace().collect();
+    assert_eq!(words[..2], ["*", "ENABLED"], "{enabled:#?}");
+    assert!(words.contains(&"UTF8=ACCEPT") && words.contains(&"CONDSTORE"));
+
+    let list = raw.command("l1", r#"LIST "" "*" RETURN (SPECIAL-USE)"#);
+    ok(&list, "l1");
+    assert!(
+        list.iter()
+            .any(|l| l.ends_with(r#"(\Sent) "/" "[Gmail]/Messages envoyés""#)),
+        "{list:#?}"
+    );
+    let status = raw.command("s1", r#"STATUS "[Gmail]/Messages envoyés" (MESSAGES)"#);
+    assert_eq!(
+        status[0],
+        r#"* STATUS "[Gmail]/Messages envoyés" (MESSAGES 0)"#
+    );
+    let status = raw.command("s2", r#"STATUS "[Gmail]/Messages envoy&AOk-s" (MESSAGES)"#);
+    assert!(status.last().unwrap().starts_with("s2 NO"), "{status:#?}");
+}
+
 #[test]
 fn german_names_and_gmail_s_capabilities() {
     let sandbox = Sandbox::new();
@@ -234,6 +270,7 @@ fn german_names_and_gmail_s_capabilities() {
     assert!(words.contains(&"X-GM-EXT-1"), "{capability}");
     assert!(words.contains(&"CONDSTORE"), "{capability}");
     assert!(!words.contains(&"QRESYNC"), "{capability}");
+    assert!(words.contains(&"UTF8=ACCEPT"), "{capability}");
 
     let list = raw.command("l1", r#"LIST "" "*" RETURN (SPECIAL-USE)"#);
     for wanted in [

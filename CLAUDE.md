@@ -145,8 +145,9 @@ test's process, between client and server; the test scripts it (`cut`,
 Gmail without a Gmail server (copy.md section 13): `gmail_dovecot()`
 hides QRESYNC and adds All Mail as a virtual mailbox (`ALL_MAIL`), and
 `Proxy::gmail(dovecot.addr(), Gmail::new(Locale::French).tokens(…))`
-puts the Gmail layer between the proxy's faults: `X-GM-EXT-1`, the
-special mailboxes by their localised names, `X-GM-MSGID` from Dovecot's
+puts the Gmail layer between the proxy's faults: `X-GM-EXT-1`,
+`UTF8=ACCEPT` (the layer's own, whatever Dovecot's version), the special
+mailboxes by their localised names, `X-GM-MSGID` from Dovecot's
 GUID (`dovecot.msgid(mailbox, uid)`), `X-GM-THRID` from
 `proxy.gmail_layer().thread(…)`, `X-GM-LABELS` from the keywords "the
 phone" sets and the mailbox, `AUTHENTICATE XOAUTH2` against the tokens,
