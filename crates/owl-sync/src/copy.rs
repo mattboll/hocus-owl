@@ -39,6 +39,8 @@ pub(crate) const LINE_BYTES: u64 = 256;
 pub(crate) const COMMAND_BYTES: u64 = 1_024;
 /// Bodies stored while the next arrives: a kill loses at most these.
 const IN_FLIGHT: usize = 1;
+/// What a server leaves out when its EXAMINE has no UIDVALIDITY.
+const NO_UIDVALIDITY: &str = "EXAMINE gave no UIDVALIDITY";
 
 /// The account's copy settings.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -74,6 +76,8 @@ pub enum CopyError {
     /// The server or the connection: the runner's error classes say what
     /// to do (Gmail's limits included).
     Imap(owl_imap::Error),
+    /// The server's answer leaves out what IMAP requires of it: what.
+    Unusable(&'static str),
     Store(StoreError),
     /// The store's thread has stopped.
     Gone,
@@ -83,6 +87,7 @@ impl std::fmt::Display for CopyError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             CopyError::Imap(e) => write!(f, "the server: {e}"),
+            CopyError::Unusable(what) => write!(f, "the server's answer is not usable: {what}"),
             CopyError::Store(e) => write!(f, "the store: {e}"),
             CopyError::Gone => f.write_str("the store's thread has stopped"),
         }
@@ -658,17 +663,19 @@ impl<'a, S: Storage, C: Clock> Copy<'a, S, C> {
             }
             for group in groups {
                 let examined = session.examine(&group[0].at.mailbox).await?;
-                let validity = examined.uid_validity.and_then(NonZeroU32::new);
-                if validity != Some(group[0].at.validity.0) {
-                    if let Some(validity) = validity {
-                        let place = Place {
-                            wire: group[0].at.mailbox.clone(),
-                            role: None,
-                            how: How::Whole,
-                        };
-                        self.checked_validity(session, &place, UidValidity(validity), gmail)
-                            .await?;
-                    }
+                // Without it, the queue would be read again as it is, for
+                // ever (#77).
+                let Some(validity) = examined.uid_validity.and_then(NonZeroU32::new) else {
+                    return Err(CopyError::Unusable(NO_UIDVALIDITY));
+                };
+                if validity != group[0].at.validity.0 {
+                    let place = Place {
+                        wire: group[0].at.mailbox.clone(),
+                        role: None,
+                        how: How::Whole,
+                    };
+                    self.checked_validity(session, &place, UidValidity(validity), gmail)
+                        .await?;
                     // The queue is read again under what the store now
                     // knows.
                     break;

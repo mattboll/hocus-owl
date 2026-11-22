@@ -421,6 +421,18 @@ impl Runner {
                 self.wait(SLOW_RETRY).await;
             }
             Err(CopyError::Imap(e)) => self.imap_failed(&e, backoff).await,
+            Err(CopyError::Unusable(what)) => {
+                let settings = self.settings();
+                tracing::error!(account = %settings.id, what, "the server's answer is not usable");
+                let service = match settings.provider {
+                    Provider::Gmail => "Gmail",
+                    Provider::Imap => "The server",
+                };
+                self.set(Run::Error(
+                    signing::unusable(service, &settings.name, what).to_string(),
+                ));
+                self.wait(SLOW_RETRY).await;
+            }
         }
         Next::Go
     }

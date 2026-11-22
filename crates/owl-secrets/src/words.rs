@@ -98,6 +98,15 @@ pub fn trying_again(host: &str, name: &str) -> Words {
     ))
 }
 
+/// The server's answer leaves out what IMAP requires (`what`): the copy
+/// stops, in error, and tries again later.
+pub fn unusable(service: &str, name: &str, what: &str) -> Words {
+    Words::new(format!(
+        "{service}'s answer cannot be used ({what}), so {name}'s copy stopped. Trying again in \
+         5 minutes."
+    ))
+}
+
 /// A bug of ours: the account stops, in error.
 pub fn bug(name: &str, what: &str) -> Words {
     Words::new(format!("{name} stopped on a bug of hocus-owl: {what}."))

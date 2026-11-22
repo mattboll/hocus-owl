@@ -139,8 +139,8 @@ fixtures live in `crates/owl-bench/fixtures/<name>/`, each with its
 `SOURCE`. `Proxy::start(dovecot.addr())` puts the fault proxy, in the
 test's process, between client and server; the test scripts it (`cut`,
 `cut_after_answer("UID MOVE")`, `drop_command`, `delay`, `freeze`,
-`refuse`, `limit`, `cut_after_bytes`) and reads what it did (`record`,
-`wait_for`).
+`refuse`, `limit`, `cut_after_bytes`, `hide_in_answers`) and reads what
+it did (`record`, `wait_for`).
 
 Gmail without a Gmail server (copy.md section 13): `gmail_dovecot()`
 hides QRESYNC and adds All Mail as a virtual mailbox (`ALL_MAIL`), and
