@@ -1,0 +1,12 @@
+[package]
+name = "owl-facts"
+description = "What a row says of a message: rules as data, no I/O."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+psl.workspace = true
+url.workspace = true

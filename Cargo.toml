@@ -18,6 +18,7 @@ owl-apart = { path = "crates/owl-apart" }
 owl-bench = { path = "crates/owl-bench" }
 owl-config = { path = "crates/owl-config" }
 owl-extract = { path = "crates/owl-extract" }
+owl-facts = { path = "crates/owl-facts" }
 owl-imap = { path = "crates/owl-imap" }
 owl-link = { path = "crates/owl-link" }
 owl-mcp = { path = "crates/owl-mcp" }
@@ -33,6 +34,9 @@ calamine = "0.38.0"
 pdf-extract = "0.12.1"
 quick-xml = "0.42.0"
 zip = { version = "9.8.1", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+# Registrable domains, for deceptive links (CONT-13).
+psl = "2.1"
+url = "2.5.9"
 async-imap = { version = "0.12.0", default-features = false, features = ["runtime-tokio"] }
 chardetng = "1.0.0"
 # Local time, for the words people read ("until about 14:20").
