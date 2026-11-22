@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use owl_bench::{Proxy, Sandbox};
 use owl_imap::{Class, Idled, Item, Kind, Role, Wire, connect};
 
-use crate::common::{PATIENCE, bench_credentials, server, snapshot};
+use crate::common::{PATIENCE, bench_credentials, server};
 
 /// The verbs a read-only session may send (copy.md section 3), and the end
 /// of IDLE.
@@ -49,7 +49,7 @@ async fn a_session_reads_everything_and_changes_nothing() {
     dovecot.phone().flag("INBOX", flagged, "\\Flagged");
     let proxy = Proxy::start(dovecot.addr());
 
-    let before = snapshot(&dovecot);
+    let before = dovecot.snapshot();
     let unseen = before
         .flags
         .values()
@@ -138,7 +138,7 @@ async fn a_session_reads_everything_and_changes_nothing() {
     session.logout().await.unwrap();
 
     assert_eq!(
-        snapshot(&dovecot),
+        dovecot.snapshot(),
         before,
         "a read-only session changed the server"
     );

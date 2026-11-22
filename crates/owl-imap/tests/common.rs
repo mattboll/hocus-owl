@@ -1,14 +1,13 @@
 //! What the tests share: a server that plays a written conversation, and
-//! a look at the bench's Dovecot that passes by no client of ours.
+//! the bench's credentials.
 
-use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Read, Write};
-use std::net::{Ipv4Addr, Shutdown, SocketAddr, TcpListener, TcpStream};
+use std::net::{Ipv4Addr, Shutdown, SocketAddr, TcpListener};
 use std::path::PathBuf;
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-use owl_bench::{Dovecot, PASSWORD, SPECIAL_USE, USER};
+use owl_bench::{PASSWORD, USER};
 use owl_imap::{Credentials, Server};
 
 /// Long enough under load; a test that waits this long has failed.
@@ -112,68 +111,4 @@ fn play(listener: &TcpListener, text: &str) -> Result<(), String> {
     let mut rest = Vec::new();
     let _ = reader.read_to_end(&mut rest);
     Ok(())
-}
-
-/// Every mailbox of the bench's Dovecot: its HIGHESTMODSEQ, and every
-/// message's flags. Read past the proxy and past our client: `STATUS` on a
-/// connection of its own, flags through `doveadm`.
-#[derive(Debug, PartialEq, Eq)]
-pub struct Snapshot {
-    pub modseqs: BTreeMap<String, u64>,
-    pub flags: BTreeMap<(String, u32), Vec<String>>,
-}
-
-pub fn mailboxes() -> Vec<&'static str> {
-    let mut all = vec!["INBOX"];
-    all.extend(SPECIAL_USE.iter().map(|(name, _)| *name));
-    all
-}
-
-pub fn snapshot(dovecot: &Dovecot<'_>) -> Snapshot {
-    let stream = TcpStream::connect(dovecot.addr()).expect("Dovecot");
-    stream.set_read_timeout(Some(PATIENCE)).unwrap();
-    let mut writer = stream.try_clone().unwrap();
-    let mut reader = BufReader::new(stream);
-    let mut command = |tag: &str, text: &str| -> Vec<String> {
-        writer
-            .write_all(format!("{tag} {text}\r\n").as_bytes())
-            .unwrap();
-        let mut lines = Vec::new();
-        loop {
-            let mut line = String::new();
-            reader.read_line(&mut line).expect("Dovecot answers");
-            let done = line.starts_with(&format!("{tag} "));
-            lines.push(line.trim_end().to_owned());
-            if done {
-                assert!(lines.last().unwrap().contains(" OK"), "{lines:?}");
-                return lines;
-            }
-        }
-    };
-    // The greeting is read with the first answer.
-    command("s0", "NOOP");
-    command("s1", &format!("LOGIN {USER} {PASSWORD}"));
-    let mut modseqs = BTreeMap::new();
-    let mut flags = BTreeMap::new();
-    for (i, mailbox) in mailboxes().into_iter().enumerate() {
-        let lines = command(
-            &format!("m{i}"),
-            &format!("STATUS \"{mailbox}\" (HIGHESTMODSEQ)"),
-        );
-        let modseq = lines
-            .iter()
-            .find_map(|l| {
-                let at = l.find("HIGHESTMODSEQ ")?;
-                l[at + 14..].trim_end_matches(')').parse().ok()
-            })
-            .unwrap_or_else(|| panic!("no HIGHESTMODSEQ for {mailbox}: {lines:?}"));
-        modseqs.insert(mailbox.to_owned(), modseq);
-        for uid in dovecot.uids(mailbox) {
-            let mut f = dovecot.flags(mailbox, uid).unwrap_or_default();
-            f.sort();
-            flags.insert((mailbox.to_owned(), uid), f);
-        }
-    }
-    command("s2", "LOGOUT");
-    Snapshot { modseqs, flags }
 }
