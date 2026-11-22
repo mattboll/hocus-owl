@@ -647,11 +647,21 @@ async fn the_copy_killed_twice_resumes_then_keeps_up() {
     running
         .until("up to date", PATIENCE, |s| *s == State::UpToDate)
         .await;
-    // Up to date right after its first catch-up: the next regular one is
-    // 3 minutes away, so a mail stored within 10 s came by IDLE.
+    // Once the watch connection is in IDLE: the next regular catch-up is
+    // 3 minutes away, so a mail stored within 10 s came by IDLE. (A mail
+    // before it, caught by the watch's first EXAMINE, waits for its
+    // sign-in too: 10.7 s once on the test account.) Once, after IDLE
+    // began, it came 25 s after its APPEND: the trace's IDLE line says
+    // when Gmail told of it (#62).
+    eventually(PATIENCE, "the watch connection in IDLE", || {
+        wire.counts().sent.get("IDLE").is_some_and(|n| *n > 0)
+    })
+    .await;
     let (mail, message_id, subject) = small_mail("new mail");
     let mut phone = phone(&address, &all_mail).await;
     phone.append(&mail).await;
+    // Beside the trace's times: IDLE's wake, and the catch-up's.
+    println!("appended at {}", chrono::Utc::now().to_rfc3339());
     let took = eventually(PATIENCE, "the new mail stored", || {
         stored(&store, &subject) > 0
     })
