@@ -1,0 +1,6 @@
+Written by hocus-owl's maintainers for the test bench (issue #68): the
+mockup's invented world (mockups/index.html, "Au Sprint 5"), Alex Martin's
+three accounts. config.toml sets them up as the mockup shows them (name,
+address, colour, how each notifies); each account's folder holds its mail.
+People, companies and projects are invented; addresses in example.com,
+example.org and .example only. No real mail.

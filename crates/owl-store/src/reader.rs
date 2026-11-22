@@ -29,8 +29,9 @@ pub struct Reader {
 }
 
 impl Reader {
-    /// Refuses a store that is missing, another account's, or at another
-    /// schema version than this program's: only the writer migrates.
+    /// Opened read-only (`SQLITE_OPEN_READ_ONLY`, `query_only`). Refuses a
+    /// store that is missing, another account's, or at another schema
+    /// version than this program's: only the writer migrates.
     pub fn open(dir: &Path, account: &AccountId) -> Result<Reader, OpenError> {
         let path = dir.join(DATABASE);
         if !path.is_file() {
@@ -45,6 +46,9 @@ impl Reader {
         .map_err(StoreError::sqlite("opening the database read-only"))?;
         db.busy_timeout(BUSY)
             .map_err(StoreError::sqlite("setting the busy timeout"))?;
+        // Belt and braces: a statement that would write fails too.
+        db.pragma_update(None, "query_only", true)
+            .map_err(StoreError::sqlite("making the reader query-only"))?;
         let version = schema::version(&db)?;
         if version > LATEST {
             return Err(OpenError::Newer {

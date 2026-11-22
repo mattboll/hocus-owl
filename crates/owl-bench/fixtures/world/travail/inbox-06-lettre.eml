@@ -1,0 +1,43 @@
+From: La Lettre du Bâtiment numérique <lettre@batiment-numerique.example>
+To: Alex Martin <alex.martin@ondine.example>
+Subject: Novembre : BIM, jumeaux numériques et chantiers connectés
+Date: Thu, 26 Nov 2026 06:30:00 +0100
+Message-ID: <novembre-2026@batiment-numerique.example>
+List-Id: La Lettre du Bâtiment numérique <lettre.batiment-numerique.example>
+List-Unsubscribe: <https://batiment-numerique.example/desabonnement>
+Precedence: bulk
+MIME-Version: 1.0
+Content-Type: multipart/alternative; boundary="alt-inbox-06-lettre"
+
+--alt-inbox-06-lettre
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+La Lettre du Bâtiment numérique, novembre.
+
+Au sommaire ce mois-ci : trois retours d'expérience de chantiers connectés, un dossier sur les jumeaux numériques.
+
+Se désabonner : https://batiment-numerique.example/desabonnement
+--alt-inbox-06-lettre
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+<html><body style="margin:0;background:#f4f4f2">
+<div style="max-width:600px;margin:0 auto;background:#ffffff;font-family:Arial,Helvetica,sans-serif;color:#1f2430">
+<div style="padding:14px 22px;border-bottom:3px solid #1f6f5c"><b style="font-family:Georgia,serif;font-size:19px;color:#1f3b34">La Lettre du Bâtiment numérique</b> <span style="font-size:11px;color:#6b7a76">Novembre</span></div>
+<img src="https://img.batiment-numerique.example/une.jpg" width="600" height="220" alt="Un chantier connecté">
+<div style="padding:18px 22px">
+<h3 style="font-family:Georgia,serif;font-size:17px;color:#1f3b34">BIM, jumeaux numériques et chantiers connectés</h3>
+<p>Au sommaire ce mois-ci : trois retours d'expérience de chantiers connectés, un dossier sur les jumeaux numériques, et l'agenda des salons.</p>
+<table width="100%"><tr>
+<td><img src="https://img.batiment-numerique.example/a.jpg" width="270" height="140" alt="Le chantier de Villeurbanne"><p>Villeurbanne : un immeuble suivi capteur par capteur.</p></td>
+<td><img src="https://img.batiment-numerique.example/b.jpg" width="270" height="140" alt="Un jumeau numérique"><p>Le jumeau numérique, pour qui, pour quoi ?</p></td>
+</tr></table>
+<p><a href="https://batiment-numerique.example/novembre" style="color:#1f6f5c;font-weight:bold">Lire la lettre en entier</a></p>
+<img src="https://img.batiment-numerique.example/agenda.png" width="556" height="80" alt="L'agenda">
+<img src="https://img.batiment-numerique.example/partenaires.png" width="556" height="60" alt="Nos partenaires">
+</div>
+<div style="font-size:11px;color:#777;padding:12px 22px 16px;border-top:1px solid #e6e6e6">Vous recevez cette lettre parce que vous y êtes abonné. <a href="https://batiment-numerique.example/desabonnement">Se désabonner</a>
+<img src="https://img.batiment-numerique.example/o.gif" width="1" height="1" alt=""></div>
+</div></body></html>
+--alt-inbox-06-lettre--

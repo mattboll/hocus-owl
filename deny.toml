@@ -55,6 +55,10 @@ ignore = [
     # run only in the confined attachments' worker (CONT-56). Ends when
     # lopdf moves to another font parser.
     { id = "RUSTSEC-2026-0192", reason = "ttf-parser unmaintained, only through pdf-extract in hocus-owl-extract; no vulnerability" },
+    # Unmaintained, no vulnerability: usvg's text shaping, through iced's
+    # SVG widget (the window's icons, which hold no text). Ends when resvg
+    # moves to harfrust.
+    { id = "RUSTSEC-2026-0206", reason = "rustybuzz unmaintained, only through iced's resvg; no vulnerability" },
 ]
 
 [bans]

@@ -1,0 +1,14 @@
+From: GitHub <notifications@github.example>
+To: ondine/atelier-api <atelier-api@noreply.github.example>
+Cc: Alex Martin <alex.martin@ondine.example>
+Subject: [ondine/atelier-api] Run failed: CI - main (a3f9c21)
+Date: Thu, 26 Nov 2026 07:46:00 +0100
+Message-ID: <inbox-12-github@github.example>
+List-Id: ondine/atelier-api <atelier-api.ondine.github.example>
+List-Unsubscribe: <https://github.example/notifications/unsubscribe>
+Precedence: list
+MIME-Version: 1.0
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+CI: Some jobs were not successful. test (stable) failed in 4m 12s.

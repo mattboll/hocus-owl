@@ -1,0 +1,296 @@
+//! What the window's tests share: a sandbox with the mockup's world (its
+//! configuration, its stores seeded as the copy writes them), the
+//! background process from `cargo programs`' build, and the window's link
+//! run in the test's own runtime, against the sandbox only.
+
+use std::fs::{self, File};
+use std::num::NonZeroU32;
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::time::{Duration, Instant};
+
+use iced::futures::StreamExt;
+use iced::futures::channel::mpsc;
+use owl_bench::{Helper, Sandbox};
+use owl_config::{Colour, Paths, Presence, Provider, SignInMethod};
+use owl_link::{
+    AccountRights, AccountSettings, AccountsAnswer, BudgetStatus, CopyStatus, Event, Phase,
+    SyncState, SyncStatus,
+};
+use owl_store::{Fetch, Options, Store};
+use owl_types::{AccountId, AgentsDo, AgentsRead, GmMsgId, LocalId, Uid, UidValidity};
+use owl_window::link::{self, Daemon, LinkEvent, Setup};
+use rustix::process::{Pid, Signal, kill_process};
+
+/// How long the background process has to start, or anything to come.
+pub const WAIT: Duration = Duration::from_secs(15);
+
+pub fn id(name: &str) -> AccountId {
+    AccountId::try_from(name.to_owned()).unwrap()
+}
+
+pub struct Bench {
+    pub sandbox: Sandbox,
+    pub paths: Paths,
+    daemons: u32,
+}
+
+impl Bench {
+    pub fn new() -> Bench {
+        let sandbox = Sandbox::new();
+        let paths = Paths::from_lookup(|name| sandbox.var(name)).unwrap();
+        Bench {
+            sandbox,
+            paths,
+            daemons: 0,
+        }
+    }
+
+    /// The world's configuration (the background process is its one
+    /// writer; the test sets the scene before it runs).
+    pub fn configure_world(&self) {
+        let path = self.paths.config_file();
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::copy(owl_bench::fixture("world").join("config.toml"), &path).unwrap();
+    }
+
+    pub fn store_dir(&self, account: &str) -> PathBuf {
+        self.paths.store_dir(&id(account))
+    }
+
+    /// The world's mail of `account` in its store, as the copy writes it,
+    /// before any background process runs: inbox- in the inbox, sent- in
+    /// Sent. Their local ids, in the files' order.
+    pub fn seed_world(&self, account: &str, address: &str) -> Vec<LocalId> {
+        let mut store = Store::open(&self.store_dir(account), &id(account), Options::default())
+            .unwrap_or_else(|e| panic!("the store does not open: {e}"));
+        let mail_for = owl_facts::Account {
+            address: address.to_owned(),
+            server: owl_facts::Server::Gmail,
+        };
+        let mut ids = Vec::new();
+        for (n, path) in owl_bench::fixture_messages(&format!("world/{account}"))
+            .into_iter()
+            .enumerate()
+        {
+            let raw = fs::read(&path).unwrap();
+            let uid = u32::try_from(n + 1).unwrap();
+            let fetch = Fetch {
+                mailbox: "[Gmail]/All Mail".to_owned(),
+                uidvalidity: 7,
+                uid,
+                day: "2026-11-26".to_owned(),
+            };
+            let mut message = owl_sync::whole(&raw, date_of(&raw), fetch, &mail_for);
+            message.gm_msgid = Some(GmMsgId(1_800_000_000_000_000_000 + u64::from(uid)));
+            message.locations = vec![Uid {
+                mailbox: "[Gmail]/All Mail".to_owned(),
+                validity: UidValidity(NonZeroU32::new(7).unwrap()),
+                uid: NonZeroU32::new(uid).unwrap(),
+            }];
+            let name = path.file_name().unwrap().to_string_lossy();
+            message.labels = if name.starts_with("inbox-") {
+                vec!["\\Inbox".to_owned()]
+            } else if name.starts_with("sent-") {
+                vec!["\\Sent".to_owned()]
+            } else {
+                Vec::new()
+            };
+            ids.push(store.put(&message).unwrap().id());
+        }
+        ids
+    }
+
+    /// The background process, started by the test, once its socket
+    /// answers; stopped by its PID when dropped.
+    pub async fn start_daemon(&mut self) -> Helper {
+        self.daemons += 1;
+        let log = self
+            .sandbox
+            .root()
+            .join(format!("daemon-{}.log", self.daemons));
+        let mut command = self.sandbox.ours("hocus-owl-daemon");
+        command
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(File::create(&log).unwrap());
+        let mut daemon = Helper::spawn("hocus-owl-daemon", command);
+        let deadline = Instant::now() + WAIT;
+        while !answers(&self.paths.socket()).await {
+            if let Some(status) = daemon.ended() {
+                panic!(
+                    "the daemon ended ({status}):\n{}",
+                    fs::read_to_string(&log).unwrap_or_default()
+                );
+            }
+            assert!(Instant::now() < deadline, "the daemon does not answer");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        daemon
+    }
+
+    /// How the window starts the background process here: the sandbox's
+    /// program and environment.
+    pub fn daemon(&self) -> Daemon {
+        Daemon {
+            program: owl_bench::ours("hocus-owl-daemon"),
+            env: Some(
+                self.sandbox
+                    .vars()
+                    .into_iter()
+                    .map(|(k, v)| (k.into(), v))
+                    .collect(),
+            ),
+        }
+    }
+
+    pub fn setup(&self) -> Setup {
+        Setup {
+            socket: self.paths.socket(),
+            daemon: self.daemon(),
+            attempt: 0,
+        }
+    }
+}
+
+async fn answers(socket: &Path) -> bool {
+    tokio::net::UnixStream::connect(socket).await.is_ok()
+}
+
+/// The internal date the copy would take: the `Date` field's.
+fn date_of(raw: &[u8]) -> i64 {
+    let text = String::from_utf8_lossy(raw);
+    let date = text
+        .lines()
+        .find_map(|line| line.strip_prefix("Date: "))
+        .expect("a fixture has a Date");
+    chrono::DateTime::parse_from_rfc2822(date.trim())
+        .expect("a fixture's Date reads")
+        .timestamp()
+}
+
+/// The window's link, run in the test's runtime: its events in order.
+pub struct Linked {
+    events: mpsc::Receiver<LinkEvent>,
+    task: tokio::task::JoinHandle<()>,
+}
+
+impl Linked {
+    pub fn start(setup: Setup) -> Linked {
+        let (tx, events) = mpsc::channel(64);
+        let task = tokio::spawn(link::run(setup, tx));
+        Linked { events, task }
+    }
+
+    /// The next event, within [`WAIT`].
+    pub async fn next(&mut self) -> LinkEvent {
+        tokio::time::timeout(WAIT, self.events.next())
+            .await
+            .expect("no link event in time")
+            .expect("the link ended")
+    }
+
+    /// Events skipped until one `want` takes, within [`WAIT`].
+    pub async fn until<T>(&mut self, mut want: impl FnMut(&LinkEvent) -> Option<T>) -> T {
+        let deadline = tokio::time::Instant::now() + WAIT;
+        loop {
+            let event = tokio::time::timeout_at(deadline, self.events.next())
+                .await
+                .expect("not the event awaited, in time")
+                .expect("the link ended");
+            if let Some(found) = want(&event) {
+                return found;
+            }
+        }
+    }
+}
+
+impl Drop for Linked {
+    fn drop(&mut self) {
+        self.task.abort();
+    }
+}
+
+/// A background process the window started: stopped by its PID when
+/// dropped, as the test would not otherwise.
+pub struct Started(pub u32);
+
+impl Drop for Started {
+    fn drop(&mut self) {
+        let Some(pid) = Pid::from_raw(self.0 as i32) else {
+            return;
+        };
+        let _ = kill_process(pid, Signal::TERM);
+        let deadline = Instant::now() + Duration::from_secs(5);
+        // Not waited for here (tokio reaps it): gone once a zombie.
+        while Instant::now() < deadline {
+            if !owl_bench::alive(self.0) {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let _ = kill_process(pid, Signal::KILL);
+    }
+}
+
+/// The world's accounts as the background process sends them, Travail in
+/// `colour`.
+pub fn accounts(colour: &str) -> Event {
+    let account = |name: &str, address: &str, colour: &str| AccountRights {
+        id: id(&name.to_lowercase().replace('é', "e")),
+        name: name.to_owned(),
+        agents_read: AgentsRead::Nothing,
+        agents_do: AgentsDo::Read,
+        closed: false,
+        messages: None,
+        copy: None,
+        settings: Some(AccountSettings {
+            address: address.to_owned(),
+            colour: Colour::try_from(colour.to_owned()).unwrap(),
+            presence: Presence::Notify,
+            provider: Provider::Gmail,
+            sign_in: SignInMethod::Goa,
+            server: None,
+            kept: false,
+            set_apart_secrets: true,
+            set_apart_confidential: true,
+            set_apart_senders: Vec::new(),
+            images_from: Vec::new(),
+        }),
+    };
+    Event::Accounts(AccountsAnswer {
+        agents_on: true,
+        accounts: vec![
+            account("Travail", "alex.martin@ondine.example", colour),
+            account("Perso", "alex.martin@example.com", "#E07AB5"),
+            account("Léo", "leo.martin@lycee-jean-moulin.example", "#3FB8AF"),
+        ],
+    })
+}
+
+/// An account up to date, its copy done, as the background process says
+/// it.
+pub fn up_to_date() -> SyncStatus {
+    SyncStatus {
+        state: SyncState::UpToDate,
+        reason: None,
+        since: None,
+        checked_at: None,
+        words: String::new(),
+        copy: CopyStatus {
+            phase: Phase::Done,
+            headers: [48_213, 48_213],
+            recent: [1_904, 1_904],
+            rest: [46_309, 46_309],
+            bytes: [21_000_000_000, 21_000_000_000],
+            days_left: None,
+            seconds_left: None,
+        },
+        budget: BudgetStatus {
+            used: 0,
+            of: 2_000_000_000,
+            resumes_at: None,
+        },
+        warnings: Vec::new(),
+    }
+}

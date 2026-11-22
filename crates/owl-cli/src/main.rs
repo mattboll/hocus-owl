@@ -1,19 +1,20 @@
-//! hocus-owl: the command. `status`, `check` and `copy` ask the background
-//! process; `mcp --agent NAME` is the MCP server for an agent, on stdio;
-//! later, without argument, the window. `dev …` are developer commands,
-//! removed in Sprint 5 when the window replaces them.
+//! hocus-owl: the command. Without argument, the window; `status`, `check`
+//! and `copy` ask the background process; `mcp --agent NAME` is the MCP
+//! server for an agent, on stdio. `dev …` are developer commands, removed
+//! in Sprint 5 when the window replaces them.
 
 mod dev;
 mod words;
 
 use std::fmt::Write as _;
 use std::io;
+use std::os::unix::process::CommandExt;
 use std::process::ExitCode;
 
 use owl_config::Paths;
 use owl_link::{
-    AccountStatus, CallError, Client, CopyAction, Hello, LinkError, PROTOCOL, Phase, StatusAnswer,
-    SyncState, SyncStatus, WireStatus,
+    AccountStatus, CallError, Client, CopyAction, Hello, LinkError, PROTOCOL, Phase, Request,
+    ShowAnswer, StatusAnswer, SyncState, SyncStatus, WireStatus,
 };
 use owl_types::{AccountId, AgentName, Origin};
 
@@ -21,7 +22,8 @@ use owl_words::status;
 
 use crate::words::{LANG, duration, grouped, size};
 
-const USAGE: &str = "usage: hocus-owl status [--json] [--wire]
+const USAGE: &str = "usage: hocus-owl                  the window (shown, when it is open already)
+       hocus-owl status [--json] [--wire]
                                   each account's copy, in words; --json as objects;
                                   --wire with the IMAP commands sent and refused
        hocus-owl copy pause|resume [ACCOUNT]
@@ -41,6 +43,7 @@ struct Said {
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let command = match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
+        [] => return window(),
         ["status", ref options @ ..] => {
             let (mut json, mut wire) = (false, false);
             for option in options {
@@ -137,6 +140,77 @@ fn main() -> ExitCode {
     let said = runtime.block_on(run(&paths, command));
     print!("{}", said.out);
     said.code
+}
+
+/// The window's program, beside this one.
+const WINDOW: &str = "hocus-owl-window";
+
+/// The window (window-reading.md, section 2): a background process that
+/// answers shows it, telling the window connected or starting one; with
+/// none, the window runs in this process's place, and starts it.
+fn window() -> ExitCode {
+    let paths = match Paths::from_env() {
+        Ok(paths) => paths,
+        Err(e) => {
+            eprintln!("hocus-owl: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let runtime = match tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+    {
+        Ok(runtime) => runtime,
+        Err(e) => {
+            eprintln!("hocus-owl: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let shown = runtime.block_on(async {
+        let hello = Hello {
+            protocol: PROTOCOL,
+            client: Origin::Cli,
+            agent: None,
+        };
+        let client = match Client::connect(&paths.socket(), hello).await {
+            Ok(client) => client,
+            Err(LinkError::Io(e))
+                if matches!(
+                    e.kind(),
+                    io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused
+                ) =>
+            {
+                return Ok(ShowAnswer::Nothing);
+            }
+            Err(e) => return Err(e.to_string()),
+        };
+        client
+            .typed::<ShowAnswer>(Request::ShowWindow { account: None })
+            .await
+            .map_err(|e| e.to_string())
+    });
+    drop(runtime);
+    match shown {
+        Ok(ShowAnswer::Told | ShowAnswer::Started | ShowAnswer::Starting) => ExitCode::SUCCESS,
+        // No background process, or none with a window to start.
+        Ok(ShowAnswer::Nothing) => {
+            let program = match std::env::current_exe() {
+                Ok(me) => me.with_file_name(WINDOW),
+                Err(e) => {
+                    eprintln!("hocus-owl: {e}");
+                    return ExitCode::FAILURE;
+                }
+            };
+            // Only returns when it could not run.
+            let e = std::process::Command::new(&program).exec();
+            eprintln!("hocus-owl: cannot run {}: {e}", program.display());
+            ExitCode::FAILURE
+        }
+        Err(e) => {
+            eprintln!("hocus-owl: {e}");
+            ExitCode::FAILURE
+        }
+    }
 }
 
 /// The MCP server: stdout is the protocol's, so everything said goes to

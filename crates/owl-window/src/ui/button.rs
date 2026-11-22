@@ -1,0 +1,197 @@
+//! `Button`: the mockup's `.btn`, plain, primary (the account's colour),
+//! ghost, warning; small; with an icon and a key's hint (`kbd`).
+
+use iced::widget::{button as stock, container, row, text};
+use iced::{Alignment, Border, Color, Element, Padding};
+
+use crate::fonts;
+use crate::theme::Look;
+use crate::ui::icon::{Icon, icon};
+
+/// A button's look.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    Plain,
+    /// The account's colour: the one thing a surface asks.
+    Primary,
+    /// No frame until hovered.
+    Ghost,
+    /// The warning's colour on a plain button: "Retirer…".
+    Warning,
+}
+
+pub struct Button<'a, Message> {
+    look: Look,
+    label: String,
+    kind: Kind,
+    small: bool,
+    icon: Option<Icon>,
+    key: Option<&'a str>,
+    on_press: Option<Message>,
+}
+
+/// A plain button; without [`Button::on_press`] it shows disabled.
+pub fn button<'a, Message>(look: Look, label: impl Into<String>) -> Button<'a, Message> {
+    Button {
+        look,
+        label: label.into(),
+        kind: Kind::Plain,
+        small: false,
+        icon: None,
+        key: None,
+        on_press: None,
+    }
+}
+
+impl<'a, Message> Button<'a, Message> {
+    pub fn primary(mut self) -> Self {
+        self.kind = Kind::Primary;
+        self
+    }
+
+    pub fn ghost(mut self) -> Self {
+        self.kind = Kind::Ghost;
+        self
+    }
+
+    pub fn warning(mut self) -> Self {
+        self.kind = Kind::Warning;
+        self
+    }
+
+    pub fn kind(mut self, kind: Kind) -> Self {
+        self.kind = kind;
+        self
+    }
+
+    /// The mockup's `.btn.sm`: banners' and sheets' rows of actions.
+    pub fn small(mut self) -> Self {
+        self.small = true;
+        self
+    }
+
+    pub fn icon(mut self, icon: Icon) -> Self {
+        self.icon = Some(icon);
+        self
+    }
+
+    /// The key that does the same, shown after the label.
+    pub fn key(mut self, key: &'a str) -> Self {
+        self.key = Some(key);
+        self
+    }
+
+    pub fn on_press(mut self, message: Message) -> Self {
+        self.on_press = Some(message);
+        self
+    }
+}
+
+impl<'a, Message: Clone + 'a> From<Button<'a, Message>> for Element<'a, Message> {
+    fn from(b: Button<'a, Message>) -> Self {
+        let t = b.look.t;
+        let acc = b.look.accent.acc;
+        let ink = match b.kind {
+            Kind::Primary => t.on_acc,
+            Kind::Warning => t.stuck_t,
+            Kind::Plain | Kind::Ghost => t.text,
+        };
+        let size = if b.small { 12.0 } else { 12.5 };
+        let mut content = row![].spacing(6).align_y(Alignment::Center);
+        if let Some(i) = b.icon {
+            content = content.push(icon(i, size + 1.5, ink));
+        }
+        content = content.push(
+            text(b.label)
+                .size(size)
+                .line_height(1.2)
+                .font(fonts::MANROPE_BOLD)
+                .color(ink),
+        );
+        if let Some(k) = b.key {
+            content = content.push(key(b.look, k, b.kind == Kind::Primary));
+        }
+        // The mockup's paddings, less its 1 px border, which iced draws
+        // inside.
+        let padding = if b.small {
+            Padding::from([3.0, 7.0])
+        } else {
+            Padding::from([5.0, 10.0])
+        };
+        let kind = b.kind;
+        let disabled = b.on_press.is_none();
+        stock(content)
+            .padding(padding)
+            .on_press_maybe(b.on_press)
+            .style(move |_, status| {
+                let (background, rim) = match kind {
+                    Kind::Primary => (acc, Color::TRANSPARENT),
+                    Kind::Ghost => (Color::TRANSPARENT, Color::TRANSPARENT),
+                    Kind::Plain | Kind::Warning => (t.ctl, t.ctlrim),
+                };
+                let background = match (kind, status) {
+                    (Kind::Primary, stock::Status::Hovered | stock::Status::Pressed) => {
+                        brighter(acc)
+                    }
+                    // `.btn:hover{background:var(--hover)}`.
+                    (_, stock::Status::Hovered | stock::Status::Pressed) => t.hover,
+                    _ => background,
+                };
+                let fade = |c: Color| if disabled { c.scale_alpha(0.45) } else { c };
+                stock::Style {
+                    background: Some(fade(background).into()),
+                    text_color: fade(ink),
+                    border: Border::default().rounded(8.0).color(fade(rim)).width(1.0),
+                    ..stock::Style::default()
+                }
+            })
+            .into()
+    }
+}
+
+/// The mockup's `filter: brightness(1.06)`.
+fn brighter(c: Color) -> Color {
+    Color {
+        r: (c.r * 1.06).min(1.0),
+        g: (c.g * 1.06).min(1.0),
+        b: (c.b * 1.06).min(1.0),
+        a: c.a,
+    }
+}
+
+/// A key's hint, the mockup's `kbd`: on a primary button, in its ink.
+pub fn key<'a, Message: 'a>(look: Look, key: &'a str, on_primary: bool) -> Element<'a, Message> {
+    let t = look.t;
+    let ink_dark = Color::from_rgb8(0x0B, 0x10, 0x20);
+    let (background, rim, ink) = if on_primary {
+        (
+            Color {
+                a: 0.12,
+                ..ink_dark
+            },
+            Color { a: 0.2, ..ink_dark },
+            t.on_acc,
+        )
+    } else {
+        (t.soft, t.ctlrim, t.dim)
+    };
+    container(
+        text(key)
+            .size(10.5)
+            .line_height(1.0)
+            .font(fonts::MANROPE_BOLD)
+            .color(ink),
+    )
+    .padding(Padding {
+        top: 2.0,
+        right: 4.0,
+        bottom: 2.0,
+        left: 4.0,
+    })
+    .style(move |_| container::Style {
+        background: Some(background.into()),
+        border: Border::default().rounded(5.0).color(rim).width(1.0),
+        ..container::Style::default()
+    })
+    .into()
+}
