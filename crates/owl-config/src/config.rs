@@ -61,6 +61,14 @@ pub struct Account {
     /// Senders whose mail is set apart: addresses, or `@domain`.
     #[serde(default)]
     pub set_apart_senders: Vec<String>,
+    /// Senders whose remote images are always shown ("toujours pour
+    /// <adresse>", window-reading.md section 6): addresses.
+    #[serde(default)]
+    pub images_from: Vec<String>,
+    /// Removed from hocus-owl, its copy kept: readable and searchable,
+    /// never connected, its store never written.
+    #[serde(default)]
+    pub kept: bool,
     /// Megabytes the copy may fetch each rolling 24 hours (copy.md
     /// section 6; Gmail allows 2,500).
     #[serde(default = "daily_budget_mb")]
@@ -100,6 +108,8 @@ impl Account {
             set_apart_secrets: true,
             set_apart_confidential: true,
             set_apart_senders: Vec::new(),
+            images_from: Vec::new(),
+            kept: false,
             daily_budget_mb: daily_budget_mb(),
             imap: None,
         }

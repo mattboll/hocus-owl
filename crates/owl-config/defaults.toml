@@ -21,4 +21,6 @@ agents-do = "read"         # read | drafts | tidy
 set-apart-secrets = true        # passwords, codes, keys: set apart for agents
 set-apart-confidential = true   # "confidentiel", "NDA", "ne pas diffuser"…
 set-apart-senders = []          # addresses, or "@domain"
+images-from = []                # senders whose remote images are always shown
+kept = false                    # removed, its copy kept: read-only, never connected
 daily-budget-mb = 2000     # what the copy fetches each rolling 24 hours
