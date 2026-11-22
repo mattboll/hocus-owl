@@ -26,11 +26,13 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: System programs
-        # What the bench starts: a private Dovecot, D-Bus and keyring.
+        # What the bench starts: a private Dovecot, D-Bus and keyring; and
+        # fontconfig's headers, which the reader's fonts (Blitz's fontique)
+        # link against.
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends -o Acquire::Retries=3 \
-            dovecot-core dovecot-imapd dbus-daemon gnome-keyring
+            dovecot-core dovecot-imapd dbus-daemon gnome-keyring libfontconfig-dev
       - uses: Swatinem/rust-cache@v2
         with:
           # Saved by main and the sprint branches only, where the lots land.

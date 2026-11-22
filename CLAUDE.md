@@ -301,6 +301,24 @@ conversation's date, sender and subject) and `dev set-apart ACCOUNT
 CONVERSATION [--off]` (`set_apart`). Their tests are the daemon's `dev::`,
 with a `claude` on the `PATH` that must never run.
 
+The reader (window-reading.md section 6, crate `owl-reader`) is
+`hocus-owl-reader`: Blitz in a process of its own, which first enters user
+and network namespaces (where the system refuses, it says so in its
+`ready` and runs without), cleans every body (ammonia and the CSS step),
+draws it in 512 px tiles, and reports the links it shows (deceptive ones by
+`owl-facts`), the characters it hides (counted for display only) and the
+body's AccessKit subtree, on its standard input and output. The window
+runs it with the library's `Reader`, taking the crate with
+`default-features = false` (no Blitz). `cargo programs` builds it, and its
+tests (`owl-reader`'s `reading::`, `network::`, `process::`) run it from
+there. Its budget (a short mail's first tile under 30 ms, a 300 KB
+newsletter's under 100 ms), on purpose, on a release build:
+
+```sh
+cargo build --release -p owl-reader
+taskset -c 0-3 cargo nextest run --release -p owl-reader process::budget --run-ignored only --no-capture
+```
+
 Each open account has a sync in the background process (`src/syncing.rs`,
 copy.md section 10): a runner signs in and runs owl-sync's copy over the
 account's writer thread (the writer is owl-sync's `Storage`), on the
