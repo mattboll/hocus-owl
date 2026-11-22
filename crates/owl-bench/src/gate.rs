@@ -9,6 +9,11 @@ use std::fmt;
 /// test's own process: the one variable of the developer's a test may read.
 pub const VARIABLE: &str = "OWL_TEST_GMAIL";
 
+/// The Gmail label only the test account has: a test refuses an account
+/// without it (foundations.md, section 8), so a real account cannot be used
+/// by mistake. It is made in Gmail's web page, never by a test.
+pub const TEST_LABEL: &str = "hocus-owl-test-account";
+
 /// A Gmail test run without the account named, or named wrongly.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NoTestAccount(pub String);
@@ -47,6 +52,35 @@ pub fn test_account_from(
     }
 }
 
+/// Whether the account whose mailboxes `LIST` gave is the test account:
+/// one of them is [`TEST_LABEL`].
+pub fn labelled_test_account<'a>(
+    mailboxes: impl IntoIterator<Item = &'a str>,
+) -> Result<(), NoTestAccount> {
+    if mailboxes.into_iter().any(|name| name == TEST_LABEL) {
+        Ok(())
+    } else {
+        Err(NoTestAccount(format!(
+            "the account named by {VARIABLE} has no label `{TEST_LABEL}`: it is not the test \
+             account (the label is made in Gmail's web page, by hand)"
+        )))
+    }
+}
+
+/// The developer's session bus, the value of `DBUS_SESSION_BUS_ADDRESS` in
+/// the test's own process: GNOME's accounts give the test account's token
+/// there. The one exception to [`crate::connect`]'s rule, for the Gmail
+/// tests only, run on purpose: they read that one account's token, in
+/// memory, and change nothing.
+pub fn developer_session_bus() -> String {
+    std::env::var("DBUS_SESSION_BUS_ADDRESS").unwrap_or_else(|_| {
+        panic!(
+            "DBUS_SESSION_BUS_ADDRESS is not set: the Gmail tests take the test account's \
+             token from GNOME's accounts in the developer's session"
+        )
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -59,6 +93,16 @@ mod tests {
         assert_eq!(
             test_account_from(|_| Some(" test@example.com\n".into())),
             Ok("test@example.com".to_owned())
+        );
+    }
+
+    #[test]
+    fn an_account_without_the_label_is_refused() {
+        assert!(labelled_test_account(["INBOX", "[Gmail]/Spam"]).is_err());
+        assert!(labelled_test_account(["INBOX", "hocus-owl-test-account/x"]).is_err());
+        assert_eq!(
+            labelled_test_account(["INBOX", "hocus-owl-test-account"]),
+            Ok(())
         );
     }
 }
