@@ -380,6 +380,7 @@ impl Runner {
         let mut session = opened.session;
         let settings = Settings {
             budget: self.settings().daily_budget(),
+            account: owl_sync::facts_account(self.settings()),
         };
         let outcome = Copy::new(&*self.writer, &SystemClock, settings)
             .run(&mut session)
@@ -455,6 +456,7 @@ impl Runner {
             RunSettings {
                 budget: settings.daily_budget(),
                 schedule: Schedule::default(),
+                account: owl_sync::facts_account(&settings),
             },
         );
         let (controls, received) = mpsc::unbounded_channel();

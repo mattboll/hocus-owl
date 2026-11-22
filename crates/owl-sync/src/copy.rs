@@ -43,10 +43,12 @@ const IN_FLIGHT: usize = 1;
 const NO_UIDVALIDITY: &str = "EXAMINE gave no UIDVALIDITY";
 
 /// The account's copy settings.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Settings {
     /// Bytes per rolling 24 hours (`daily-budget-mb`).
     pub budget: u64,
+    /// Who the mail is for, and its server: each message's facts.
+    pub account: owl_facts::Account,
 }
 
 /// Why a run of the copy stopped.
@@ -342,13 +344,14 @@ impl<'a, S: Storage, C: Clock> Copy<'a, S, C> {
     /// Blobs a kill left after their fetch log's row: their messages made
     /// whole from them, without a fetch.
     async fn adopt(&self) -> Step {
+        let account = self.settings.account.clone();
         let adopted = self
             .storage
-            .run(|s| -> std::result::Result<u64, PutError> {
+            .run(move |s| -> std::result::Result<u64, PutError> {
                 let mut adopted = 0;
                 for a in s.adoptable()? {
-                    let done =
-                        s.complete(a.message, &message::whole(&a.raw, a.internal_date, a.fetch));
+                    let whole = message::whole(&a.raw, a.internal_date, a.fetch, &account);
+                    let done = s.complete(a.message, &whole);
                     paused_or(s, done)?;
                     adopted += 1;
                 }
@@ -460,6 +463,7 @@ impl<'a, S: Storage, C: Clock> Copy<'a, S, C> {
         floor: u32,
     ) -> Step {
         let wire = place.wire.clone();
+        let account = self.settings.account.clone();
         let put = self
             .storage
             .run(move |s| {
@@ -467,14 +471,12 @@ impl<'a, S: Storage, C: Clock> Copy<'a, S, C> {
                     .iter()
                     .filter_map(|f| {
                         let uid = NonZeroU32::new(f.uid)?;
-                        Some(message::headers(
-                            f,
-                            Uid {
-                                mailbox: wire.clone(),
-                                validity,
-                                uid,
-                            },
-                        ))
+                        let at = Uid {
+                            mailbox: wire.clone(),
+                            validity,
+                            uid,
+                        };
+                        Some(message::headers(f, at, &account))
                     })
                     .collect();
                 let floor = NonZeroU32::new(floor).map(|uid| Uid {
@@ -728,10 +730,17 @@ impl<'a, S: Storage, C: Clock> Copy<'a, S, C> {
                     continue;
                 };
                 seen.insert(fetched.uid);
-                let (message, at, date, day) = (q.id, q.at.clone(), q.internal_date, day.clone());
+                let fetch = Fetch {
+                    mailbox: q.at.mailbox.clone(),
+                    uidvalidity: q.at.validity.0.get(),
+                    uid: q.at.uid.get(),
+                    day: day.clone(),
+                };
+                let (message, date) = (q.id, q.internal_date);
+                let account = self.settings.account.clone();
                 pending.push_back(
                     self.storage
-                        .run(move |s| complete(s, message, &raw, date, at, day, gmail)),
+                        .run(move |s| complete(s, message, &raw, date, fetch, gmail, &account)),
                 );
                 while pending.len() > IN_FLIGHT {
                     let Some(done) = pending.pop_front() else {
@@ -814,8 +823,8 @@ impl<'a, S: Storage, C: Clock> Copy<'a, S, C> {
         Ok(budget.saturating_sub(spent))
     }
 
-    pub(crate) fn settings(&self) -> Settings {
-        self.settings
+    pub(crate) fn settings(&self) -> &Settings {
+        &self.settings
     }
 
     async fn limited(&self, need: u64) -> Result<Outcome> {
@@ -908,16 +917,17 @@ fn stored(done: std::result::Result<std::result::Result<(), PutError>, Gone>) ->
     }
 }
 
-/// One whole message, on the store's thread. Off Gmail, bytes that are a
-/// stored message's left without a place by a re-map go back to it.
+/// One whole message, on the store's thread, fetched as `fetch` logs. Off
+/// Gmail, bytes that are a stored message's left without a place by a
+/// re-map go back to it.
 fn complete(
     s: &mut Store,
     id: LocalId,
     raw: &[u8],
     internal_date: i64,
-    at: Uid,
-    day: String,
+    fetch: Fetch,
     gmail: bool,
+    account: &owl_facts::Account,
 ) -> std::result::Result<(), PutError> {
     if !gmail {
         let hash = owl_store::hash_of(raw).to_string();
@@ -928,13 +938,7 @@ fn complete(
             return Ok(());
         }
     }
-    let fetch = Fetch {
-        mailbox: at.mailbox,
-        uidvalidity: at.validity.0.get(),
-        uid: at.uid.get(),
-        day,
-    };
-    let done = s.complete(id, &message::whole(raw, internal_date, fetch));
+    let done = s.complete(id, &message::whole(raw, internal_date, fetch, account));
     paused_or(s, done.map(|_| ()))
 }
 

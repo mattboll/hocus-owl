@@ -112,6 +112,7 @@ fn run<I: SignIn + Send + Sync + 'static>(
         RunSettings {
             budget: BUDGET,
             schedule,
+            account: crate::bench::facts_account(),
         },
     );
     let (controls, receiver) = mpsc::unbounded_channel();
@@ -821,7 +822,7 @@ async fn a_refused_token_stops_the_account_until_it_is_signed_in_again() {
     {
         let storage = StoreThread::spawn(bench.open());
         let clock = bench.clock();
-        let copy = owl_sync::Copy::new(&storage, &clock, owl_sync::Settings { budget: 90_000 });
+        let copy = owl_sync::Copy::new(&storage, &clock, crate::bench::settings(90_000));
         let mut session = crate::bench::connect(bench.proxy.addr()).await;
         let outcome = copy.run(&mut session).await.unwrap();
         assert!(

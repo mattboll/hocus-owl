@@ -533,6 +533,7 @@ impl<'a, S: Storage, C: Clock> CatchUp<'a, S, C> {
         let wire = m.place.wire.clone();
         let validity = m.validity;
         let fetched = fetched.to_vec();
+        let account = self.copy.settings().account.clone();
         let put = self
             .copy
             .storage
@@ -541,14 +542,12 @@ impl<'a, S: Storage, C: Clock> CatchUp<'a, S, C> {
                     .iter()
                     .filter_map(|f| {
                         let uid = NonZeroU32::new(f.uid)?;
-                        Some(message::headers(
-                            f,
-                            Uid {
-                                mailbox: wire.clone(),
-                                validity,
-                                uid,
-                            },
-                        ))
+                        let at = Uid {
+                            mailbox: wire.clone(),
+                            validity,
+                            uid,
+                        };
+                        Some(message::headers(f, at, &account))
                     })
                     .collect();
                 let put = s.put_headers(&batch, None);

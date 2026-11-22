@@ -1,6 +1,7 @@
 //! What the store is given of a message the server sent: its headers in
-//! the copy's first phase, its bytes once whole, through `owl-mime`. Run on
-//! the store's thread, never on the event loop.
+//! the copy's first phase, its bytes once whole, through `owl-mime`, with
+//! its set-apart verdict and its facts. Run on the store's thread, never on
+//! the event loop.
 
 use owl_imap::Fetched;
 use owl_mime::Parsed;
@@ -10,8 +11,10 @@ use owl_types::{GmMsgId, Uid};
 use crate::apart;
 
 /// The header fields phase 1 asks for: about 1 KB a message, enough to
-/// list, count, thread and search mail by person, subject and date.
-pub const HEADER_FIELDS: [&str; 14] = [
+/// list, count, thread and search mail by person, subject and date, and to
+/// tell automated mail and its fold (`Authentication-Results`, a few
+/// hundred bytes each, waits for the whole message).
+pub const HEADER_FIELDS: [&str; 16] = [
     "From",
     "Sender",
     "Reply-To",
@@ -24,12 +27,33 @@ pub const HEADER_FIELDS: [&str; 14] = [
     "In-Reply-To",
     "References",
     "List-Id",
+    "List-Unsubscribe",
     "Auto-Submitted",
+    "Precedence",
     "Content-Type",
 ];
 
-/// A header-only message from phase 1's answer, found at `at`.
-pub fn headers(fetched: &Fetched, at: Uid) -> NewMessage<'static> {
+/// Who an account's mail is for, and its server, as its facts need them.
+pub fn facts_account(settings: &owl_config::Account) -> owl_facts::Account {
+    owl_facts::Account {
+        address: settings.address.clone(),
+        server: match settings.provider {
+            owl_config::Provider::Gmail => owl_facts::Server::Gmail,
+            owl_config::Provider::Imap => owl_facts::Server::Imap {
+                host: settings
+                    .imap
+                    .as_deref()
+                    .map(|at| at.rsplit_once(':').map_or(at, |(host, _)| host))
+                    .unwrap_or_default()
+                    .to_owned(),
+            },
+        },
+    }
+}
+
+/// A header-only message from phase 1's answer, found at `at`, received
+/// in `account`.
+pub fn headers(fetched: &Fetched, at: Uid, account: &owl_facts::Account) -> NewMessage<'static> {
     let internal_date = fetched.internal_date.map_or(0, |d| d.unix);
     let header = fetched.header.as_deref().unwrap_or_default();
     let mut message = NewMessage {
@@ -44,7 +68,7 @@ pub fn headers(fetched: &Fetched, at: Uid) -> NewMessage<'static> {
         labels: fetched.gm_labels.clone().unwrap_or_default(),
         ..NewMessage::default()
     };
-    let read = parsed_into(&mut message, header, internal_date);
+    let read = parsed_into(&mut message, header, internal_date, Some(account));
     // Headers have no body: no text, no attachments yet.
     message.visible_text.clear();
     message.hidden_chars = 0;
@@ -62,21 +86,31 @@ pub fn headers(fetched: &Fetched, at: Uid) -> NewMessage<'static> {
 
 /// A header-only message made whole from `raw`: what parsing finds
 /// replaces what its headers said; `fetch` is the fetch log's row.
-pub fn whole(raw: &[u8], internal_date: i64, fetch: Fetch) -> NewMessage<'_> {
-    let mut message = read_whole(raw, internal_date);
+pub fn whole<'r>(
+    raw: &'r [u8],
+    internal_date: i64,
+    fetch: Fetch,
+    account: &owl_facts::Account,
+) -> NewMessage<'r> {
+    let mut message = read_whole(raw, internal_date, Some(account));
     message.fetch = Some(fetch);
     message
 }
 
-/// What the store keeps of a whole message, its verdict included: the
-/// copy's, and the rescan's from a blob.
-pub(crate) fn read_whole(raw: &[u8], internal_date: i64) -> NewMessage<'_> {
+/// What the store keeps of a whole message, its verdict included, and its
+/// facts as received in `account` (none asked: `None`): the copy's, and
+/// the rescans' from a blob.
+pub(crate) fn read_whole<'r>(
+    raw: &'r [u8],
+    internal_date: i64,
+    account: Option<&owl_facts::Account>,
+) -> NewMessage<'r> {
     let mut message = NewMessage {
         content: Content::Full(raw),
         internal_date,
         ..NewMessage::default()
     };
-    match parsed_into(&mut message, raw, internal_date) {
+    match parsed_into(&mut message, raw, internal_date, account) {
         Some(read) => message.apart = read.whole,
         None => {
             // Kept with what its header says, when even that reads.
@@ -84,7 +118,7 @@ pub(crate) fn read_whole(raw: &[u8], internal_date: i64) -> NewMessage<'_> {
                 .windows(4)
                 .position(|w| w == b"\r\n\r\n")
                 .map_or(raw.len(), |i| i + 4);
-            parsed_into(&mut message, &raw[..end], internal_date);
+            parsed_into(&mut message, &raw[..end], internal_date, account);
             message.visible_text.clear();
             message.attachments.clear();
             message.parsed = owl_store::Parsed::Failed;
@@ -104,14 +138,23 @@ struct Read {
 }
 
 /// Fills `message` with what `raw` parses to; `None` when it did not.
-fn parsed_into(message: &mut NewMessage<'_>, raw: &[u8], internal_date: i64) -> Option<Read> {
+/// Its facts, when an account is given, are worked out either way: a
+/// message that does not parse has none, and no rescan would find more.
+fn parsed_into(
+    message: &mut NewMessage<'_>,
+    raw: &[u8],
+    internal_date: i64,
+    account: Option<&owl_facts::Account>,
+) -> Option<Read> {
     let Parsed::Read(parsed) = owl_mime::parse(raw, internal_date) else {
         message.date = Some(internal_date);
         message.date_source = DateSource::Internal;
         message.parsed = owl_store::Parsed::Failed;
+        message.facts = account.map(|_| owl_facts::Facts::default());
         return None;
     };
     let parsed = *parsed;
+    message.facts = account.map(|account| owl_facts::of_message(&parsed, account));
     let read = Read {
         whole: apart::of_whole(&parsed),
         top_type: parsed.content_types.first().cloned(),

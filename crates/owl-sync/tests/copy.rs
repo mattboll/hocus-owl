@@ -12,7 +12,7 @@ use owl_imap::Class;
 use owl_store::faults::{Fault, arm};
 use owl_store::{CopyPhase, Step};
 use owl_sync::survey::Warning;
-use owl_sync::{Copy, CopyError, Outcome, Settings, StoreThread, set_paused};
+use owl_sync::{Copy, CopyError, Outcome, StoreThread, set_paused};
 
 use crate::bench::{
     Bench, DAY, PATIENCE, T0, body_fetches, connect, count, full_blobs, mail, sha, size_of,
@@ -407,7 +407,7 @@ async fn gmail_s_limit_stops_the_run() {
     bench.proxy.gmail_layer().limit_next("UID FETCH");
     let storage = StoreThread::spawn(bench.open());
     let clock = bench.clock();
-    let copy = Copy::new(&storage, &clock, Settings { budget: BUDGET });
+    let copy = Copy::new(&storage, &clock, crate::bench::settings(BUDGET));
     let mut session = connect(bench.proxy.addr()).await;
     match copy.run(&mut session).await {
         Err(CopyError::Imap(e)) => assert!(matches!(e.class(), Class::Limited { .. }), "{e}"),
@@ -426,7 +426,7 @@ async fn an_examine_without_uidvalidity_stops_the_copy() {
     let storage = StoreThread::spawn(bench.open());
     let clock = bench.clock();
     // The headers fit the budget, not every body.
-    let copy = Copy::new(&storage, &clock, Settings { budget: 14_000 });
+    let copy = Copy::new(&storage, &clock, crate::bench::settings(14_000));
     let mut session = connect(bench.proxy.addr()).await;
     let outcome = copy.run(&mut session).await.unwrap();
     assert!(matches!(outcome, Outcome::Limited { .. }), "{outcome:?}");
@@ -439,7 +439,7 @@ async fn an_examine_without_uidvalidity_stops_the_copy() {
     );
 
     bench.proxy.hide_in_answers("EXAMINE", "[UIDVALIDITY ");
-    let copy = Copy::new(&storage, &clock, Settings { budget: BUDGET });
+    let copy = Copy::new(&storage, &clock, crate::bench::settings(BUDGET));
     let mut session = connect(bench.proxy.addr()).await;
     let ran = tokio::time::timeout(PATIENCE, copy.run(&mut session))
         .await

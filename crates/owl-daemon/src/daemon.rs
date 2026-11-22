@@ -332,6 +332,16 @@ impl Daemon {
             .collect()
     }
 
+    /// Who an account's mail is for, and its server, as its facts need
+    /// them; `None` once it left the configuration.
+    pub(crate) fn facts_account(&self, id: &AccountId) -> Option<owl_facts::Account> {
+        read(&self.config)
+            .accounts
+            .iter()
+            .find(|a| &a.id == id)
+            .map(owl_sync::facts_account)
+    }
+
     pub fn account_count(&self) -> usize {
         read(&self.accounts).len()
     }

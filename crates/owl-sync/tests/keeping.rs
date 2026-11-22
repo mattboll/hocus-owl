@@ -14,7 +14,7 @@ use owl_bench::{DovecotSetup, Gmail, Helper, Locale, Proxy, Sandbox};
 use owl_store::faults::{Fault, arm};
 use owl_store::{Options, Step, Store};
 use owl_sync::clock::TestClock;
-use owl_sync::{CatchUp, Caught, CopyError, Outcome, Settings, StoreThread, Which};
+use owl_sync::{CatchUp, Caught, CopyError, Outcome, StoreThread, Which};
 
 use crate::bench::{
     Bench, DAY, T0, account, assert_matches, assert_places, body_fetches, connect, count, found,
@@ -35,7 +35,7 @@ async fn catch_up(bench: &Bench<'_>, which: Which, full: bool) -> Result<Caught,
     let storage = StoreThread::spawn(bench.open());
     let clock = bench.clock();
     let mut session = connect(bench.proxy.addr()).await;
-    let caught = CatchUp::new(&storage, &clock, Settings { budget: BUDGET })
+    let caught = CatchUp::new(&storage, &clock, crate::bench::settings(BUDGET))
         .run(&mut session, which, full)
         .await;
     let _ = session.logout().await;
@@ -172,7 +172,7 @@ async fn a_cut_enumeration_marks_nothing() {
     let clock = bench.clock();
     let mut session = connect(bench.proxy.addr()).await;
     bench.proxy.cut_after_bytes(Some(14_000));
-    let cut = CatchUp::new(&storage, &clock, Settings { budget: BUDGET })
+    let cut = CatchUp::new(&storage, &clock, crate::bench::settings(BUDGET))
         .run(&mut session, Which::All, true)
         .await;
     assert!(matches!(cut, Err(CopyError::Imap(_))), "{cut:?}");
@@ -216,7 +216,7 @@ async fn mail_that_comes_while_paused_is_caught_up_later() {
     let clock = bench.clock();
     let catch_up_paused = async || {
         let mut session = connect(bench.proxy.addr()).await;
-        let caught = CatchUp::new(&storage, &clock, Settings { budget: BUDGET })
+        let caught = CatchUp::new(&storage, &clock, crate::bench::settings(BUDGET))
             .run(&mut session, Which::Regular, false)
             .await;
         let _ = session.logout().await;
@@ -253,7 +253,7 @@ async fn a_uidvalidity_changed_while_paused_is_re_mapped() {
     let clock = bench.clock();
     let catch_up_paused = async || {
         let mut session = connect(bench.proxy.addr()).await;
-        let caught = CatchUp::new(&storage, &clock, Settings { budget: BUDGET })
+        let caught = CatchUp::new(&storage, &clock, crate::bench::settings(BUDGET))
             .run(&mut session, Which::All, false)
             .await;
         let _ = session.logout().await;
@@ -311,7 +311,7 @@ fn child() {
         let storage = StoreThread::spawn(store);
         owl_store::faults::arm(owl_store::Step::CaughtUp, owl_store::faults::Fault::Kill, 1);
         let mut session = connect(addr).await;
-        let _ = CatchUp::new(&storage, &clock, Settings { budget: BUDGET })
+        let _ = CatchUp::new(&storage, &clock, crate::bench::settings(BUDGET))
             .run(&mut session, Which::Regular, false)
             .await;
     });
