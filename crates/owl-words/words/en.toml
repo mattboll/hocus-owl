@@ -228,6 +228,67 @@ password_title = "A new password for {name}"
 done_title = "{name} is connected again"
 done = "The copy goes on where it was."
 
+# An account's settings (window-reading.md, section 9): its connection,
+# name, colour, what it does, what agents read of it, removing it; a kept
+# copy.
+[settings]
+title = "{name}'s settings"
+by_goa = "through GNOME’s online accounts"
+by_app_password = "with an app password, in the keyring"
+by_password = "with a password, in the keyring"
+agents_read = "What agents (MCP) may read in {name}"
+read_all = "Everything"
+read_all_line = "they search and read all of it"
+read_most = "Everything but what is set apart"
+read_most_line = "of a mail set apart, agents see only its sender and date"
+read_nothing = "Nothing"
+read_nothing_line = "a new account’s choice: agents see its name, and that you closed it, nothing else"
+set_apart = "Set apart from agents"
+secrets = "Passwords, codes and keys"
+secrets_line = "“password:”, “verification code”, a private key, a .kdbx or .pem file…; “code review” or “postcode” do not count"
+confidential = "What is marked confidential"
+confidential_line = "“confidential”, “NDA”, “do not forward” in the subject or on a line of its own; legal footers at the bottom of mail do not count"
+senders = "And everything from these senders"
+sender_placeholder = "an address, or @domain"
+add_sender = "Add"
+apart_count = { one = "In {name}, {count} conversation is set apart", other = "In {name}, {count} conversations are set apart" }
+apart_why = "{counted}: {reasons}."
+apart_alone = "{counted}."
+apart_secret = { one = "{count} password or code", other = "{count} passwords or codes" }
+apart_confidential = { one = "{count} confidential", other = "{count} confidential" }
+apart_sender = "{count} from these senders"
+apart_by_hand = { one = "{count} set apart by hand", other = "{count} set apart by hand" }
+apart_unsure = { one = "{count} that could not be checked", other = "{count} that could not be checked" }
+apart_unchecked = { one = "{count} not checked yet", other = "{count} not checked yet" }
+see_which = "See which"
+agents_on = "Agents, in every account"
+agents_cut = "Agents are cut off, in every account"
+cut_all = "Cut them all off"
+plug_back = "Plug them back"
+remove = "Remove {name} from hocus-owl"
+remove_button = "Remove…"
+remove_title = "Remove {name} from hocus-owl?"
+nothing_deleted = "Nothing changes. No mail is deleted on the server."
+this_computer = "This computer"
+no_longer = "hocus-owl no longer connects to {address}, no longer checks it and no longer tells you."
+stays_in_gnome = "The account stays in GNOME’s online accounts."
+app_password_leaves = "Its app password leaves the keyring."
+password_leaves = "Its password leaves the keyring."
+its_copy = "{name}'s copy ({size})"
+keep = "Keep it, read-only"
+keep_line = "it stays as an archive: you can still search and read it, and erase it later"
+erase = "Erase it from this computer"
+erase_line_gmail = "{size} freed; the mail stays on Gmail"
+erase_line_server = "{size} freed; the mail stays on the server"
+remove_go = "Remove {name}"
+kept_title = "{name}, kept copy"
+kept_gmail = "No longer linked to Gmail: a read-only archive of {address}, {size} on this computer."
+kept_server = "No longer linked to the server: a read-only archive of {address}, {size} on this computer."
+reconnect = "Reconnect the account"
+erase_copy = "Erase the copy"
+erase_title = "Erase {name}'s copy?"
+erased_here = "Its copy and its folder are erased: {size} freed."
+
 # Where the copy is, in the background process's words (copy.md, section
 # 10): `hocus-owl status` and the link's `words`.
 [status]

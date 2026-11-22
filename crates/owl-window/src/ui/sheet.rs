@@ -42,6 +42,14 @@ impl<'a, Message: 'a> Sheet<'a, Message> {
         self
     }
 
+    /// A part when there is one: a refusal under what it refuses.
+    pub fn push_maybe(self, part: Option<impl Into<Element<'a, Message>>>) -> Self {
+        match part {
+            Some(part) => self.push(part),
+            None => self,
+        }
+    }
+
     /// A button at the right, in order; the last is the main one.
     pub fn action(mut self, action: impl Into<Element<'a, Message>>) -> Self {
         self.actions.push(action.into());
