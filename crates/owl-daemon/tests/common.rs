@@ -3,7 +3,9 @@
 //! `cargo programs`' build, and clients on its socket.
 
 use std::cell::Cell;
+use std::ffi::OsStr;
 use std::fs::{self, File};
+use std::io::{Read, Write};
 use std::num::NonZeroU32;
 use std::path::PathBuf;
 use std::process::Stdio;
@@ -12,9 +14,12 @@ use std::time::{Duration, Instant};
 use owl_bench::{Helper, Sandbox};
 use owl_config::Paths;
 use owl_link::{Client, Hello, PROTOCOL};
-use owl_store::{Address, AddressRole, Content, DateSource, NewMessage, Options, Store};
-use owl_types::{AccountId, AgentName, GmMsgId, Origin, Uid, UidValidity};
+use owl_store::{Address, AddressRole, Content, DateSource, Fetch, NewMessage, Options, Store};
+use owl_types::{AccountId, AgentName, GmMsgId, LocalId, Origin, Uid, UidValidity};
 use rustix::process::{Pid, Signal, kill_process};
+
+/// Where the seeded mail is, as on Gmail.
+const ALL_MAIL: &str = "[Gmail]/All Mail";
 
 /// How long a daemon has to start, or to stop.
 pub const WAIT: Duration = Duration::from_secs(10);
@@ -275,4 +280,113 @@ impl Mail {
             ..NewMessage::default()
         }
     }
+}
+
+/// What `hocus-owl` printed, given `input`, and whether it succeeded.
+pub fn hocus_owl(bench: &Bench, args: &[&str], input: &str) -> (String, bool) {
+    hocus_owl_with(bench, args, input, &[])
+}
+
+/// [`hocus_owl`] with these variables added to the sandbox's.
+pub fn hocus_owl_with(
+    bench: &Bench,
+    args: &[&str],
+    input: &str,
+    vars: &[(&str, &OsStr)],
+) -> (String, bool) {
+    let mut command = bench.sandbox.ours("hocus-owl");
+    command
+        .envs(vars.iter().copied())
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut helper = Helper::spawn("hocus-owl", command);
+    let mut stdin = helper.child().stdin.take().expect("piped");
+    stdin.write_all(input.as_bytes()).unwrap();
+    drop(stdin);
+    let deadline = Instant::now() + Duration::from_secs(60);
+    let status = loop {
+        if let Some(status) = helper.ended() {
+            break status;
+        }
+        assert!(Instant::now() < deadline, "hocus-owl did not end");
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    let mut out = String::new();
+    helper
+        .child()
+        .stdout
+        .take()
+        .unwrap()
+        .read_to_string(&mut out)
+        .unwrap();
+    helper
+        .child()
+        .stderr
+        .take()
+        .unwrap()
+        .read_to_string(&mut out)
+        .unwrap();
+    (out, status.success())
+}
+
+/// Mail stored as the copy would, before the background process runs.
+pub struct Seeder {
+    store: Store,
+    n: u32,
+}
+
+impl Seeder {
+    pub fn open(bench: &Bench, account: &str) -> Seeder {
+        let store = Store::open(&bench.store_dir(account), &id(account), Options::default())
+            .unwrap_or_else(|e| panic!("the store does not open: {e}"));
+        Seeder { store, n: 0 }
+    }
+
+    /// `raw` stored as the copy would, alone in its conversation.
+    pub fn put(&mut self, raw: &[u8]) -> LocalId {
+        self.n += 1;
+        let n = self.n;
+        let date = 1_790_000_000 + i64::from(n) * 3_600;
+        let fetch = Fetch {
+            mailbox: ALL_MAIL.to_owned(),
+            uidvalidity: 7,
+            uid: n,
+            day: "2026-09-21".to_owned(),
+        };
+        let mut message = owl_sync::whole(raw, date, fetch);
+        message.gm_msgid = Some(GmMsgId(1_790_000_000_000_000_000 + u64::from(n)));
+        message.gm_thrid = Some(1_790_000_000_000_000_000 + u64::from(n));
+        message.locations = vec![Uid {
+            mailbox: ALL_MAIL.to_owned(),
+            validity: UidValidity(NonZeroU32::new(7).unwrap()),
+            uid: NonZeroU32::new(n).unwrap(),
+        }];
+        message.labels = vec!["\\Inbox".to_owned(), "Clients".to_owned()];
+        self.store.put(&message).unwrap().id()
+    }
+
+    /// Every message checked under the rules of today, `apart` set apart
+    /// as a secret (what the writer's check decides as it stores).
+    pub fn verdicts(self, bench: &Bench, account: &str, apart: &[LocalId]) {
+        drop(self.store);
+        let version = owl_apart::Rules::builtin().unwrap().version();
+        let db = rusqlite::Connection::open(bench.store_dir(account).join("store.sqlite")).unwrap();
+        db.execute_batch(&format!(
+            "UPDATE meta SET apart_version = {version};
+             UPDATE messages SET apart_version = {version}, apart = 0;"
+        ))
+        .unwrap();
+        for id in apart {
+            db.execute("UPDATE messages SET apart = 1 WHERE id = ?1", [id.0])
+                .unwrap();
+        }
+    }
+}
+
+pub fn crlf(text: &str) -> Vec<u8> {
+    text.replace("\r\n", "\n")
+        .replace('\n', "\r\n")
+        .into_bytes()
 }

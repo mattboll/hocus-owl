@@ -5,14 +5,10 @@
 //! and start the copy on "y" only; no password in arguments, output, logs
 //! or the configuration; a missing GNOME account says what to do.
 
-use std::io::{Read, Write};
-use std::process::Stdio;
-use std::time::{Duration, Instant};
-
-use owl_bench::{FakeGoa, Gmail, GoaAccount, Helper, Locale, Proxy};
+use owl_bench::{FakeGoa, Gmail, GoaAccount, Locale, Proxy};
 use owl_secrets::{Keyring, Secret};
 
-use crate::common::{Bench, id};
+use crate::common::{Bench, hocus_owl, id};
 
 const ADDRESS: &str = "adalovelace@gmail.com";
 /// As the user typed it at Google's sign-in: the dots rule finds it.
@@ -22,44 +18,6 @@ const GOA_ID: &str = "account_1763000000_0";
 const PASSWORD: &str = "abcd efgh ijkl mnop";
 const TEMPORARY: &str = "This developer command is temporary: it is removed in Sprint 5, \
                          replaced by the window's \"Ajouter un compte\".";
-
-/// What `hocus-owl` printed, given `input`, and whether it succeeded.
-fn hocus_owl(bench: &Bench, args: &[&str], input: &str) -> (String, bool) {
-    let mut command = bench.sandbox.ours("hocus-owl");
-    command
-        .args(args)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    let mut helper = Helper::spawn("hocus-owl", command);
-    let mut stdin = helper.child().stdin.take().expect("piped");
-    stdin.write_all(input.as_bytes()).unwrap();
-    drop(stdin);
-    let deadline = Instant::now() + Duration::from_secs(60);
-    let status = loop {
-        if let Some(status) = helper.ended() {
-            break status;
-        }
-        assert!(Instant::now() < deadline, "hocus-owl did not end");
-        std::thread::sleep(Duration::from_millis(20));
-    };
-    let mut out = String::new();
-    helper
-        .child()
-        .stdout
-        .take()
-        .unwrap()
-        .read_to_string(&mut out)
-        .unwrap();
-    helper
-        .child()
-        .stderr
-        .take()
-        .unwrap()
-        .read_to_string(&mut out)
-        .unwrap();
-    (out, status.success())
-}
 
 fn config(bench: &Bench) -> String {
     std::fs::read_to_string(bench.paths.config_file()).unwrap_or_default()
