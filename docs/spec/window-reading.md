@@ -174,8 +174,10 @@ gardé ici" (SYNC-01), "trouvé dans le texte de <pièce jointe>".
 **Important, the red dot**: in Sprint 5, a person writes to you
 directly: the account's address (dots rule) in To, the sender not you,
 the message not automated (section 14). The reader says it ("Important :
-Gérard t'écrit directement"). Your rules and the assistant's mark come
-with Sprint 6. An important mail is never folded.
+Gérard t'écrit directement"). A suspect mail (both checks, section 6)
+is never important: no red dot, no line, never red in the tray. Your
+rules and the assistant's mark come with Sprint 6. An important mail is
+never folded.
 
 **Folds** (S8), generic only: nothing is specific to a population of
 senders (no list of known senders, no forge's own headers). In the

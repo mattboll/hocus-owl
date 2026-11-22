@@ -21,7 +21,7 @@ pub use links::Deception;
 /// The rules' version: bumped whenever a rule changes, so every stored
 /// message gets its facts again (the rescan). A test pins the rules' data
 /// files to it.
-pub const VERSION: u32 = 2;
+pub const VERSION: u32 = 3;
 
 /// The account a mail was received in: who "you" are, and whose
 /// `Authentication-Results` count.
@@ -61,7 +61,8 @@ pub struct Facts {
     /// A program or a list sent it.
     pub automated: bool,
     /// A person wrote to you directly: the account's address in To, the
-    /// sender not you, the mail not automated. The red dot (section 5).
+    /// sender not you, the mail not automated, and not suspect (a mail
+    /// failing both checks is never important). The red dot (section 5).
     pub direct: bool,
     /// Automated mail only.
     pub fold: Option<Fold>,
@@ -95,7 +96,27 @@ pub fn of_message(message: &owl_mime::Message, account: &Account) -> Facts {
     let sender = from.first().copied();
     let automated = automated::automated(&message.automation, sender.map(|a| a.address.as_str()));
     let me = |a: &&owl_mime::Address| same_identity(&a.address, &account.address);
-    let direct = !automated
+    let auth = auth::of_message(message, &account.server);
+    let deceptive_links = links::deceptions(
+        message
+            .links
+            .iter()
+            .map(|l| (l.text.as_str(), l.target.as_str())),
+    );
+    let mut facts = Facts {
+        automated,
+        direct: false,
+        fold: if automated {
+            automated::fold(&message.automation, sender)
+        } else {
+            None
+        },
+        auth,
+        deceptive_links,
+    };
+    // One place for it: the list, the reader and the tray read it.
+    facts.direct = !automated
+        && !facts.suspect()
         && !from.is_empty()
         && !from.iter().any(me)
         && message
@@ -103,20 +124,5 @@ pub fn of_message(message: &owl_mime::Message, account: &Account) -> Facts {
             .iter()
             .filter(|a| a.role == Role::To)
             .any(|a| me(&a));
-    Facts {
-        automated,
-        direct,
-        fold: if automated {
-            automated::fold(&message.automation, sender)
-        } else {
-            None
-        },
-        auth: auth::of_message(message, &account.server),
-        deceptive_links: links::deceptions(
-            message
-                .links
-                .iter()
-                .map(|l| (l.text.as_str(), l.target.as_str())),
-        ),
-    }
+    facts
 }

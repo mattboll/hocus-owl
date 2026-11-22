@@ -6,3 +6,5 @@ only: no real mail; addresses in example.com and .example only.
 The authentication fixtures carry Received fields where the rule reads
 them (off Gmail, the server's own result counts only above every
 Received); the IP addresses are documentation ones (RFC 5737).
+direct-suspect (issue #71): written to you, both checks failing: suspect,
+so never direct.

@@ -169,7 +169,30 @@ fn cases() -> Vec<(&'static str, Account, Facts)> {
             },
         ),
         ("deceptive-near-redirector.en.eml", imap(), direct.clone()),
-        ("deceptive-near-same-domain.fr.eml", imap(), direct),
+        ("deceptive-near-same-domain.fr.eml", imap(), direct.clone()),
+        // Both checks fail: suspect, never direct though written to you;
+        // near misses, one check alone (auth-forged-below, deceptive-url
+        // above) stay direct.
+        (
+            "direct-suspect.fr.eml",
+            gmail(),
+            Facts {
+                direct: false,
+                auth: Some(Auth::from_column("spf=fail dkim=fail dmarc=fail")),
+                deceptive_links: vec![deception("colibri-livraisons.example", "example.ru")],
+                ..Facts::default()
+            },
+        ),
+        (
+            "direct-suspect.en.eml",
+            gmail(),
+            Facts {
+                direct: false,
+                auth: Some(Auth::from_column("spf=softfail dkim=none dmarc=fail")),
+                deceptive_links: vec![deception("bank.example", "evil.example")],
+                ..Facts::default()
+            },
+        ),
     ]
 }
 

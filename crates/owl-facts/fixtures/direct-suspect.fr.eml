@@ -1,0 +1,19 @@
+Authentication-Results: mx.google.com;
+       dkim=fail header.i=@colibri-livraisons.example;
+       spf=fail (google.com: domain of suivi@colibri-livraisons.example does not designate 192.0.2.41 as permitted sender) smtp.mailfrom=suivi@colibri-livraisons.example;
+       dmarc=fail (p=NONE) header.from=colibri-livraisons.example
+Received: from mail.colibri-livraison.example.ru (mail.colibri-livraison.example.ru [192.0.2.41])
+        by mx.google.com; Fri, 06 Nov 2026 10:00:02 +0100
+From: Colibri Livraisons <suivi@colibri-livraisons.example>
+To: ada@colibri.example
+Subject: Votre colis est en attente
+Date: Fri, 06 Nov 2026 10:00:00 +0100
+Message-ID: <colis-6@colibri-livraisons.example>
+MIME-Version: 1.0
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+<html><body>
+<p>Votre colis attend un paiement de 1,99 €.</p>
+<p><a href="https://colibri-livraison.example.ru/pay?id=89">https://www.colibri-livraisons.example/suivi</a></p>
+</body></html>
