@@ -204,10 +204,10 @@ struct Group {
 
 /// Bound values, numbered as they are written into the SQL.
 #[derive(Default)]
-struct Bind(Vec<Value>);
+pub(crate) struct Bind(pub(crate) Vec<Value>);
 
 impl Bind {
-    fn add(&mut self, value: impl Into<Value>) -> String {
+    pub(crate) fn add(&mut self, value: impl Into<Value>) -> String {
         self.0.push(value.into());
         format!("?{}", self.0.len())
     }
@@ -323,13 +323,13 @@ fn day_start(db: &Connection, day: Day) -> Result<i64, StoreError> {
 /// The reasons an agent's search counts in a conversation's state: the
 /// account's toggles, and what always counts (unsure, never checked, by
 /// hand).
-fn counted(mask: u8) -> u8 {
+pub(crate) fn counted(mask: u8) -> u8 {
     mask | APART_UNSURE | UNCHECKED | BY_HAND
 }
 
 /// The conversations of the senders the user named: addresses, or
 /// `@domain`, each by its index. None when there are none.
-fn senders_sets(senders: &[String], bind: &mut Bind) -> Vec<String> {
+pub(crate) fn senders_sets(senders: &[String], bind: &mut Bind) -> Vec<String> {
     let (domains, addresses): (Vec<String>, Vec<String>) = senders
         .iter()
         .map(|s| s.trim().to_lowercase())

@@ -1,0 +1,9 @@
+Written by hocus-owl's maintainers for the test bench (issue #54): the
+secretary's end-to-end mail, seeded into the bench's Dovecot and read
+through the MCP server. CONT-18's six ways of hiding text (hidden-N.eml),
+CONT-19's instruction to the assistant with a link whose text names
+another host and a forged Authentication-Results below Gmail's
+(invoice.eml), a password and its reply in one conversation, a
+confidential subject, and a legal footer that sets nothing apart, with an
+attachment. Addresses in example.com, example.org, gmail.com (the test
+account's own) and .example only. No real mail. Lines end in CRLF.

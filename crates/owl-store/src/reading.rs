@@ -276,7 +276,7 @@ fn addresses(db: &Connection, id: LocalId) -> Result<Vec<(String, Person)>, Stor
         .map_err(StoreError::sqlite("reading addresses"))
 }
 
-fn from_of(db: &Connection, id: LocalId) -> Result<Option<Person>, StoreError> {
+pub(crate) fn from_of(db: &Connection, id: LocalId) -> Result<Option<Person>, StoreError> {
     db.prepare_cached(
         "SELECT name, address FROM addresses WHERE message = ?1 AND role = 'from'
          ORDER BY rowid LIMIT 1",

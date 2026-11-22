@@ -3,4 +3,5 @@
 //! programs`, in the bench's sandbox.
 
 mod common;
+mod end_to_end;
 mod mcp;

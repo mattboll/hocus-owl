@@ -151,6 +151,11 @@ impl Daemon {
             .unwrap_or_else(|e| panic!("cannot connect: {e}\n{}", self.log()))
     }
 
+    pub fn signal(&self, signal: Signal) {
+        let pid = Pid::from_raw(self.helper.pid() as i32).unwrap();
+        kill_process(pid, signal).unwrap();
+    }
+
     /// Asked to stop, by its PID; returns once it has.
     pub async fn stop(mut self) {
         let pid = Pid::from_raw(self.helper.pid() as i32).unwrap();

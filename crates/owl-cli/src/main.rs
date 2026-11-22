@@ -1,9 +1,10 @@
 //! hocus-owl: the command. `status`, `check` and `copy` ask the background
 //! process; `mcp --agent NAME` is the MCP server for an agent, on stdio;
-//! later, without argument, the window. `dev add-account` is a developer
-//! command for Sprint 3 only.
+//! later, without argument, the window. `dev …` are developer commands,
+//! removed in Sprint 5 when the window replaces them.
 
 mod dev;
+mod words;
 
 use std::fmt::Write as _;
 use std::io;
@@ -16,6 +17,8 @@ use owl_link::{
 };
 use owl_types::{AccountId, AgentName, Origin};
 
+use crate::words::{duration, grouped, size};
+
 const USAGE: &str = "usage: hocus-owl status [--json] [--wire]
                                   each account's copy, in words; --json as objects;
                                   --wire with the IMAP commands sent and refused
@@ -24,8 +27,8 @@ const USAGE: &str = "usage: hocus-owl status [--json] [--wire]
        hocus-owl check [ACCOUNT]  every file of the stores checked against its hash
        hocus-owl mcp --agent NAME the MCP server, on stdio, for the agent NAME: it reads
                                   what the user lets agents read, and changes nothing
-       hocus-owl dev add-account --name NAME --address ADDRESS [--app-password]
-                                  a developer command, removed in Sprint 5 (--help)";
+       hocus-owl dev add-account|agents|search ...
+                                  developer commands, removed in Sprint 5 (dev --help)";
 
 /// What a command prints, and how it ends.
 struct Said {
@@ -79,17 +82,20 @@ fn main() -> ExitCode {
                 return ExitCode::from(2);
             }
         },
-        ["dev", "add-account", ref rest @ ..] => match dev::parse(rest) {
-            Ok(dev::Parsed::Help) => {
-                print!("{}", dev::HELP);
+        ["dev", ref rest @ ..] => match dev::parse(rest) {
+            Ok(dev::Parsed::Help(help)) => {
+                print!("{help}");
                 return ExitCode::SUCCESS;
             }
-            Ok(dev::Parsed::Add(add)) => {
-                println!("{}\n", dev::TEMPORARY);
-                Command::AddAccount(add)
+            Ok(dev::Parsed::Run(command)) => {
+                println!("{}\n", command.temporary());
+                Command::Dev(command)
             }
-            Err(e) => {
-                eprintln!("hocus-owl dev add-account: {e}\n\n{}", dev::HELP);
+            Err(wrong) => {
+                eprintln!(
+                    "hocus-owl dev {}: {}\n\n{}",
+                    wrong.command, wrong.words, wrong.help
+                );
                 return ExitCode::from(2);
             }
         },
@@ -168,7 +174,7 @@ enum Command {
     Status { json: bool, wire: bool },
     Copy(CopyAction, Option<AccountId>),
     Check(Option<AccountId>),
-    AddAccount(dev::AddAccount),
+    Dev(dev::Command),
 }
 
 async fn run(paths: &Paths, command: Command) -> Said {
@@ -207,9 +213,9 @@ async fn run(paths: &Paths, command: Command) -> Said {
         },
         Command::Copy(action, account) => copy(&client, action, account).await,
         Command::Check(account) => check(&client, account).await,
-        // Interactive: it prints as it goes.
-        Command::AddAccount(add) => Said {
-            code: dev::add_account(&client, add).await,
+        // It prints as it goes: add-account asks the user.
+        Command::Dev(command) => Said {
+            code: dev::run(&client, command).await,
             out: String::new(),
         },
     }
@@ -313,33 +319,6 @@ fn wire_words(wire: Option<&WireStatus>) -> String {
     )
 }
 
-/// An estimate as people read it.
-fn duration(seconds: u64) -> String {
-    const HOUR: u64 = 60 * 60;
-    const DAY: u64 = 24 * HOUR;
-    match seconds {
-        0..HOUR => "under an hour".to_owned(),
-        HOUR..DAY => format!("about {} hours", seconds.div_ceil(HOUR)),
-        _ => match (seconds + DAY / 2) / DAY {
-            1 => "about a day".to_owned(),
-            days => format!("about {days} days"),
-        },
-    }
-}
-
-/// 48213 as "48,213".
-fn grouped(n: u64) -> String {
-    let digits = n.to_string();
-    let mut out = String::new();
-    for (i, c) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i).is_multiple_of(3) {
-            out.push(',');
-        }
-        out.push(c);
-    }
-    out
-}
-
 async fn copy(client: &Client, action: CopyAction, account: Option<AccountId>) -> Said {
     let accounts: Vec<AccountId> = match account {
         Some(id) => vec![id],
@@ -368,28 +347,6 @@ async fn copy(client: &Client, action: CopyAction, account: Option<AccountId>) -
         }
     }
     Said { out, code }
-}
-
-/// Bytes as people read them, in powers of 1000 as GNOME's tools do.
-fn size(bytes: u64) -> String {
-    const UNITS: [&str; 4] = ["kB", "MB", "GB", "TB"];
-    if bytes < 1000 {
-        return format!("{bytes} B");
-    }
-    let mut value = bytes as f64 / 1000.0;
-    let mut unit = 0;
-    while value >= 1000.0 && unit + 1 < UNITS.len() {
-        value /= 1000.0;
-        unit += 1;
-    }
-    if value < 10.0 {
-        // "2 GB", not "2.0 GB".
-        let tenths = format!("{value:.1}");
-        let shown = tenths.strip_suffix(".0").unwrap_or(&tenths);
-        format!("{shown} {}", UNITS[unit])
-    } else {
-        format!("{value:.0} {}", UNITS[unit])
-    }
 }
 
 async fn check(client: &Client, account: Option<AccountId>) -> Said {

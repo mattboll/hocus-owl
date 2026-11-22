@@ -368,3 +368,40 @@ pub struct AgentsRightsAnswer {
     /// What agents may now do, in plain words.
     pub words: String,
 }
+
+/// `set_apart_list`'s answer, for the user only.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SetApartListAnswer {
+    pub account: AccountId,
+    pub counts: SetApartCounts,
+    pub conversations: Vec<SetApartListed>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next_cursor: Option<String>,
+}
+
+/// Conversations set apart, by reason: one may count under several.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SetApartCounts {
+    pub conversations: u64,
+    pub secret: u64,
+    pub confidential: u64,
+    pub sender: u64,
+    pub by_hand: u64,
+    pub unsure: u64,
+    /// Not checked yet under today's rules: the rescan will.
+    pub unchecked: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SetApartListed {
+    pub conversation: String,
+    /// `secret`, `confidential`, `sender`, `by_hand`, `unsure`,
+    /// `unchecked`.
+    pub reasons: Vec<String>,
+    /// Its newest message's date, UTC (RFC 3339).
+    pub date: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<Person>,
+    pub subject: String,
+    pub messages: u64,
+}

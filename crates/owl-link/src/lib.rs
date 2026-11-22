@@ -24,7 +24,7 @@ pub use reading::{
     AccountRights, AccountsAnswer, AgentsRightsAnswer, AttachmentBrief, AttachmentFound,
     AttachmentTextAnswer, AttachmentsAnswer, Authentication, ChangeAnswer, ChangesAnswer,
     ConversationAnswer, Count, Found, FoundConversation, HIDDEN_WARNING, Hidden, LeftOut,
-    LinkAnswer, MessageAnswer, MessageStub, NOTE, Person, Provenance, SearchAnswer, Stub, TextCut,
-    WholeMessage,
+    LinkAnswer, MessageAnswer, MessageStub, NOTE, Person, Provenance, SearchAnswer, SetApartCounts,
+    SetApartListAnswer, SetApartListed, Stub, TextCut, WholeMessage,
 };
 pub use server::{Handler, Peer, Server};

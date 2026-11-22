@@ -155,6 +155,16 @@ pub enum Request {
         conversation: String,
         on: bool,
     },
+    /// What is set apart for agents in an account under its settings,
+    /// counted by reason, then a page of conversations, newest first: for
+    /// the user's review before opening the account (`hocus-owl dev
+    /// set-apart --list`). An agent never reads it:
+    /// [`SetApartListAnswer`](crate::SetApartListAnswer).
+    SetApartList {
+        account: AccountId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cursor: Option<String>,
+    },
     /// Every account, what agents may read and do in each, how complete
     /// its copy is: [`AccountsAnswer`](crate::AccountsAnswer). The
     /// reading requests are answered for the connection's audience: an
@@ -232,7 +242,7 @@ fn notify() -> Presence {
 }
 
 impl Request {
-    const NAMES: [&str; 16] = [
+    const NAMES: [&str; 17] = [
         "status",
         "gesture",
         "undo",
@@ -249,6 +259,7 @@ impl Request {
         "changes",
         "set_agents_rights",
         "set_apart",
+        "set_apart_list",
     ];
 }
 
