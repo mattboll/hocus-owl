@@ -5,7 +5,9 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 use owl_link::{Count, Found, FoundConversation, NOTE, Problem, SearchAnswer, Stub};
-use owl_store::{Audience, Conversation, ConversationId, Cursor, MessageState, Reader, StoreError};
+use owl_store::{
+    Audience, Conversation, ConversationId, Cursor, MessageState, Reader, Results, StoreError,
+};
 use owl_types::{AccountId, AgentName};
 
 use super::{
@@ -14,28 +16,43 @@ use super::{
 };
 use crate::daemon::Daemon;
 
-/// Where each account of an `all` search is: its cursor, or done.
-fn encode_all(cursors: &BTreeMap<AccountId, Option<Cursor>>) -> String {
-    cursors
+/// Where an account of an `all` search stands between two pages.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Standing {
+    /// Its next page starts there.
+    At(Cursor),
+    /// Its results are all given.
+    Done,
+}
+
+impl From<Option<Cursor>> for Standing {
+    fn from(next: Option<Cursor>) -> Standing {
+        next.map_or(Standing::Done, Standing::At)
+    }
+}
+
+/// Where each account of an `all` search stands, in one cursor.
+fn encode_all(standings: &BTreeMap<AccountId, Standing>) -> String {
+    standings
         .iter()
-        .map(|(id, c)| match c {
-            Some(c) => format!("{id}:{}", c.encode()),
-            None => format!("{id}:-"),
+        .map(|(id, standing)| match standing {
+            Standing::At(c) => format!("{id}:{}", c.encode()),
+            Standing::Done => format!("{id}:-"),
         })
         .collect::<Vec<_>>()
         .join(",")
 }
 
-fn decode_all(text: &str) -> Option<BTreeMap<AccountId, Option<Cursor>>> {
+fn decode_all(text: &str) -> Option<BTreeMap<AccountId, Standing>> {
     text.split(',')
         .map(|part| {
             let (id, cursor) = part.split_once(':')?;
             let id = AccountId::try_from(id.to_owned()).ok()?;
-            let cursor = match cursor {
-                "-" => None,
-                c => Some(Cursor::decode(c)?),
+            let standing = match cursor {
+                "-" => Standing::Done,
+                c => Standing::At(Cursor::decode(c)?),
             };
-            Some((id, cursor))
+            Some((id, standing))
         })
         .collect()
 }
@@ -52,11 +69,11 @@ pub(super) async fn search(
     let query = parse_query(query)?;
     if account == "all" {
         let (targets, left_out) = targets(daemon, agent);
-        let cursors = match cursor {
+        let standings = match cursor {
             Some(text) => Some(decode_all(&text).ok_or_else(old_cursor)?),
             None => None,
         };
-        let mut answer = blocking(move || search_all(&targets, &query, limit, cursors)).await?;
+        let mut answer = blocking(move || search_all(&targets, &query, limit, standings)).await?;
         answer.left_out = left_out;
         return Ok(answer);
     }
@@ -91,23 +108,32 @@ fn years(list: &[(i32, u64)]) -> BTreeMap<String, u64> {
     list.iter().map(|(y, n)| (y.to_string(), *n)).collect()
 }
 
+/// One account's page of an `all` search, before the merge.
+struct Searched<'a> {
+    target: &'a Target,
+    reader: Reader,
+    results: Results,
+    /// Where this page started; `None` on the first page.
+    cursor: Option<Cursor>,
+}
+
 /// Every readable account searched under its own rights, their pages
 /// merged newest first; the cursor keeps each account's place.
 fn search_all(
     targets: &[Target],
     query: &owl_query::Query,
     limit: u32,
-    cursors: Option<BTreeMap<AccountId, Option<Cursor>>>,
+    standings: Option<BTreeMap<AccountId, Standing>>,
 ) -> Result<SearchAnswer, Problem> {
     let mut count = Count::default();
     let mut years_all: BTreeMap<String, u64> = BTreeMap::new();
     let mut pages = Vec::new();
-    for (i, target) in targets.iter().enumerate() {
-        let cursor = match &cursors {
+    for target in targets {
+        let cursor = match &standings {
             // An account added since the first page is not in this search.
-            Some(cursors) => match cursors.get(target.id()) {
-                Some(Some(c)) => Some(*c),
-                Some(None) | None => continue,
+            Some(standings) => match standings.get(target.id()) {
+                Some(Standing::At(c)) => Some(*c),
+                Some(Standing::Done) | None => continue,
             },
             None => None,
         };
@@ -120,17 +146,22 @@ fn search_all(
         for (year, n) in years(&results.years) {
             *years_all.entry(year).or_default() += n;
         }
-        pages.push((i, reader, results, cursor));
+        pages.push(Searched {
+            target,
+            reader,
+            results,
+            cursor,
+        });
     }
     // Newest first across accounts; within one, the store's order.
     let mut merged: Vec<(usize, usize)> = pages
         .iter()
         .enumerate()
-        .flat_map(|(p, (_, _, results, _))| (0..results.page.len()).map(move |k| (p, k)))
+        .flat_map(|(p, page)| (0..page.results.page.len()).map(move |k| (p, k)))
         .collect();
     merged.sort_by(|a, b| {
-        let ca = &pages[a.0].2.page[a.1];
-        let cb = &pages[b.0].2.page[b.1];
+        let ca = &pages[a.0].results.page[a.1];
+        let cb = &pages[b.0].results.page[b.1];
         cb.date
             .cmp(&ca.date)
             .then(a.0.cmp(&b.0))
@@ -141,22 +172,27 @@ fn search_all(
     for (p, _) in &merged {
         taken[*p] += 1;
     }
-    let mut next: BTreeMap<AccountId, Option<Cursor>> = BTreeMap::new();
+    let mut next: BTreeMap<AccountId, Standing> = BTreeMap::new();
     let mut more = false;
     let mut shaped: HashMap<(usize, usize), Found> = HashMap::new();
-    for (p, (i, reader, results, cursor)) in pages.iter().enumerate() {
-        let target = &targets[*i];
+    for (p, page) in pages.iter().enumerate() {
+        let results = &page.results;
         let k = taken[p];
-        let place = if k == results.page.len() {
-            results.next
+        let standing = if k == results.page.len() {
+            Standing::from(results.next)
         } else if k == 0 {
-            Some(cursor.unwrap_or(Cursor::start(results.snapshot)))
+            Standing::At(page.cursor.unwrap_or(Cursor::start(results.snapshot)))
         } else {
-            Some(Cursor::after(results.snapshot, &results.page[k - 1]))
+            Standing::At(Cursor::after(results.snapshot, &results.page[k - 1]))
         };
-        more |= place.is_some();
-        next.insert(target.id().clone(), place);
-        let found = shape_results(reader, target, &results.page[..k], results.snapshot)?;
+        more |= standing != Standing::Done;
+        next.insert(page.target.id().clone(), standing);
+        let found = shape_results(
+            &page.reader,
+            page.target,
+            &results.page[..k],
+            results.snapshot,
+        )?;
         for (j, f) in found.into_iter().enumerate() {
             shaped.insert((p, j), f);
         }
@@ -223,4 +259,24 @@ fn shape_results(
             }))
         })
         .collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_all_cursor_reads_back() {
+        let mut standings = BTreeMap::new();
+        standings.insert(
+            AccountId::try_from("perso".to_owned()).unwrap(),
+            Standing::At(Cursor::start(40)),
+        );
+        standings.insert(
+            AccountId::try_from("travail".to_owned()).unwrap(),
+            Standing::Done,
+        );
+        assert_eq!(decode_all(&encode_all(&standings)), Some(standings));
+        assert_eq!(decode_all("perso:x"), None);
+    }
 }

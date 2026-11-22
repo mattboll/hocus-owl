@@ -136,6 +136,11 @@ fn closed(name: &str) -> Problem {
     )
 }
 
+/// The refusal of what an agent may not read because it is set apart.
+fn set_apart(name: &str) -> Problem {
+    Problem::new(code::SET_APART, set_apart_words(name))
+}
+
 fn set_apart_words(name: &str) -> String {
     format!(
         "This conversation is set apart for agents in {name}: only its senders and dates can be \
@@ -298,79 +303,57 @@ pub(crate) async fn read(
     let agent = agent.as_ref();
     let (answered, account, count) = match request {
         Request::Accounts => {
-            let answer = accounts(daemon, agent).await;
-            let n = answer.accounts.len();
-            (self::answer_of(answer), None, n)
+            let (answered, n) = shaped(Ok(accounts(daemon, agent).await), |a| a.accounts.len());
+            (answered, None, n)
         }
         Request::Search {
             account,
             query,
             limit,
             cursor,
-        } => match search::search(daemon, agent, &account, &query, limit, cursor).await {
-            Ok(found) => {
-                let n = found.conversations.len();
-                (self::answer_of(found), Some(account), n)
-            }
-            Err(p) => (Err(p), Some(account), 0),
-        },
+        } => {
+            let found = search::search(daemon, agent, &account, &query, limit, cursor).await;
+            let (answered, n) = shaped(found, |f| f.conversations.len());
+            (answered, Some(account), n)
+        }
         Request::Conversation {
             account,
             conversation,
             cursor,
-        } => match conversation::read_conversation(daemon, agent, &account, &conversation, cursor)
-            .await
-        {
-            Ok(read) => {
-                let n = read.messages.len();
-                (self::answer_of(read), Some(account), n)
-            }
-            Err(p) => (Err(p), Some(account), 0),
-        },
+        } => {
+            let read =
+                conversation::read_conversation(daemon, agent, &account, &conversation, cursor)
+                    .await;
+            let (answered, n) = shaped(read, |r| r.messages.len());
+            (answered, Some(account), n)
+        }
         Request::Attachments {
             account,
             query,
             conversation,
             limit,
             cursor,
-        } => match attachments::attachments(
-            daemon,
-            agent,
-            &account,
-            query,
-            conversation,
-            limit,
-            cursor,
-        )
-        .await
-        {
-            Ok(list) => {
-                let n = list.attachments.len();
-                (self::answer_of(list), Some(account), n)
-            }
-            Err(p) => (Err(p), Some(account), 0),
-        },
+        } => {
+            let scope = attachments::Scope::of(query, conversation);
+            let list =
+                attachments::attachments(daemon, agent, &account, scope, limit, cursor).await;
+            let (answered, n) = shaped(list, |l| l.attachments.len());
+            (answered, Some(account), n)
+        }
         Request::AttachmentText {
             account,
             attachment,
             offset,
         } => {
-            match attachments::attachment_text(daemon, agent, &account, attachment, offset).await {
-                Ok(text) => {
-                    let n = text.text.chars().count();
-                    (self::answer_of(text), Some(account), n)
-                }
-                Err(p) => (Err(p), Some(account), 0),
-            }
+            let text =
+                attachments::attachment_text(daemon, agent, &account, attachment, offset).await;
+            let (answered, n) = shaped(text, |t| t.text.chars().count());
+            (answered, Some(account), n)
         }
         Request::Changes { account, cursor } => {
-            match changes::changes(daemon, agent, account.as_deref(), cursor).await {
-                Ok(changes) => {
-                    let n = changes.changes.len();
-                    (self::answer_of(changes), account, n)
-                }
-                Err(p) => (Err(p), account, 0),
-            }
+            let feed = changes::changes(daemon, agent, account.as_deref(), cursor).await;
+            let (answered, n) = shaped(feed, |c| c.changes.len());
+            (answered, account, n)
         }
         _ => (
             Err(Problem::new(
@@ -405,8 +388,19 @@ pub(crate) async fn read(
     answered
 }
 
-fn answer_of(value: impl serde::Serialize) -> Result<Value, Problem> {
-    answer(value)
+/// A request's answer as the link carries it, and how many things it
+/// holds, for the log.
+fn shaped<T: serde::Serialize>(
+    found: Result<T, Problem>,
+    count: impl FnOnce(&T) -> usize,
+) -> (Result<Value, Problem>, usize) {
+    match found {
+        Ok(found) => {
+            let n = count(&found);
+            (answer(found), n)
+        }
+        Err(p) => (Err(p), 0),
+    }
 }
 
 pub(crate) fn utc(seconds: i64) -> String {

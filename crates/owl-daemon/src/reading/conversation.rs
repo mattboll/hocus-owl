@@ -13,7 +13,7 @@ use owl_types::{AgentName, LocalId};
 
 use super::attachments::brief;
 use super::{
-    DAMAGED, Target, blocking, chars_slice, code, no_conversation, old_cursor, person,
+    DAMAGED, Target, blocking, chars_slice, no_conversation, old_cursor, person, set_apart,
     set_apart_on_the_way, set_apart_words, store_problem, target, utc,
 };
 use crate::daemon::Daemon;
@@ -74,10 +74,7 @@ pub(super) async fn read_conversation(
             Read::Tripped(hits) => set_apart_on_the_way(daemon, &target, hits).await,
         }
     }
-    Err(Problem::new(
-        code::SET_APART,
-        set_apart_words(target.name()),
-    ))
+    Err(set_apart(target.name()))
 }
 
 /// A conversation's page, or the messages whose text tripped a rule on its

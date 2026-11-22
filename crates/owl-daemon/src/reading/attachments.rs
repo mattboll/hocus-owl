@@ -16,7 +16,7 @@ use owl_types::{AccountId, AgentName};
 
 use super::{
     DAMAGED, blocking, chars_slice, code, no_conversation, old_cursor, page_limit, parse_query,
-    person, set_apart_on_the_way, set_apart_words, store_problem, target, utc,
+    person, set_apart, set_apart_on_the_way, store_problem, target, utc,
 };
 use crate::daemon::Daemon;
 
@@ -76,13 +76,29 @@ pub(super) fn brief(a: &AttachmentRead) -> AttachmentBrief {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+/// What an `attachments` call lists: a query's or a conversation's, as the
+/// request asked; anything else is refused once the account is known.
+pub(super) enum Scope {
+    Query(String),
+    Conversation(String),
+    Unclear,
+}
+
+impl Scope {
+    pub(super) fn of(query: Option<String>, conversation: Option<String>) -> Scope {
+        match (query, conversation) {
+            (Some(query), None) => Scope::Query(query),
+            (None, Some(conversation)) => Scope::Conversation(conversation),
+            _ => Scope::Unclear,
+        }
+    }
+}
+
 pub(super) async fn attachments(
     daemon: &Arc<Daemon>,
     agent: Option<&AgentName>,
     account: &str,
-    query: Option<String>,
-    conversation: Option<String>,
+    scope: Scope,
     limit: Option<u32>,
     cursor: Option<String>,
 ) -> Result<AttachmentsAnswer, Problem> {
@@ -92,17 +108,17 @@ pub(super) async fn attachments(
         Some(text) => Some(AttachmentCursor::decode(&text).ok_or_else(old_cursor)?),
         None => None,
     };
-    enum Scope {
+    enum Parsed {
         Query(owl_query::Query),
         Conversation(ConversationId),
     }
-    let scope = match (query, conversation) {
-        (Some(query), None) => Scope::Query(parse_query(&query)?),
-        (None, Some(conversation)) => Scope::Conversation(
+    let scope = match scope {
+        Scope::Query(query) => Parsed::Query(parse_query(&query)?),
+        Scope::Conversation(conversation) => Parsed::Conversation(
             ConversationId::parse(&conversation)
                 .ok_or_else(|| no_conversation(target.name(), &conversation))?,
         ),
-        _ => {
+        Scope::Unclear => {
             return Err(Problem::new(
                 owl_link::code::BAD_REQUEST,
                 "Give either a query or a conversation, not both.",
@@ -112,17 +128,14 @@ pub(super) async fn attachments(
     blocking(move || {
         let reader = target.open()?;
         let scope_ref = match &scope {
-            Scope::Query(q) => AttachmentScope::Query(q),
-            Scope::Conversation(c) => AttachmentScope::Conversation(*c),
+            Parsed::Query(q) => AttachmentScope::Query(q),
+            Parsed::Conversation(c) => AttachmentScope::Conversation(*c),
         };
         let page = reader
             .attachments(scope_ref, &target.audience, limit, cursor)
             .map_err(|e| store_problem(target.name(), e))?;
         if page.set_apart {
-            return Err(Problem::new(
-                code::SET_APART,
-                set_apart_words(target.name()),
-            ));
+            return Err(set_apart(target.name()));
         }
         Ok(AttachmentsAnswer {
             note: NOTE.to_owned(),
@@ -147,6 +160,13 @@ pub(super) async fn attachments(
     })
     .await
 }
+
+/// Why an attachment has no text, whether its index entry or the worker
+/// said so.
+const NO_TEXT: &str =
+    "This attachment has no text to read: an image, or a kind of file hocus-owl does not read.";
+const TOO_LARGE: &str = "This attachment is too large for its text to be read.";
+const UNREADABLE: &str = "This attachment's text could not be read safely on this computer.";
 
 fn no_text(words: &str) -> Problem {
     Problem::new(code::NO_TEXT, words)
@@ -173,23 +193,18 @@ pub(super) async fn attachment_text(
                 format!("There is no attachment {attachment} in {}.", t.name()),
             )
         };
-        let (found, set_apart) = reader
+        let (found, is_apart) = reader
             .attachment(AttachmentId(attachment), &t.audience)
             .map_err(|e| store_problem(t.name(), e))?
             .ok_or_else(missing)?;
-        if set_apart {
-            return Err(Problem::new(code::SET_APART, set_apart_words(t.name())));
+        if is_apart {
+            return Err(set_apart(t.name()));
         }
         let words = match found.text {
             TextStatus::Text | TextStatus::Pending => None,
-            TextStatus::NoText => Some(
-                "This attachment has no text to read: an image, or a kind of file hocus-owl \
-                 does not read.",
-            ),
-            TextStatus::TooLarge => Some("This attachment is too large for its text to be read."),
-            TextStatus::Bomb | TextStatus::WorkerDied | TextStatus::TimedOut => {
-                Some("This attachment's text could not be read safely on this computer.")
-            }
+            TextStatus::NoText => Some(NO_TEXT),
+            TextStatus::TooLarge => Some(TOO_LARGE),
+            TextStatus::Bomb | TextStatus::WorkerDied | TextStatus::TimedOut => Some(UNREADABLE),
         };
         if let Some(words) = words {
             return Err(no_text(words));
@@ -223,10 +238,7 @@ pub(super) async fn attachment_text(
     let hit = owl_sync::apart::counted(&target.audience, owl_sync::apart::outgoing(&text));
     if hit != 0 {
         set_apart_on_the_way(daemon, &target, vec![(found.message, hit)]).await;
-        return Err(Problem::new(
-            code::SET_APART,
-            set_apart_words(target.name()),
-        ));
+        return Err(set_apart(target.name()));
     }
     let (slice, cut) = chars_slice(&text, offset as usize, TEXT_CHARS);
     let chars = cut.map_or(slice.chars().count() as u64, |c| c.of);
@@ -283,16 +295,9 @@ async fn extract(
     };
     match outcome {
         Ok(owl_extract::Outcome::Text(text)) => Ok(Arc::from(text)),
-        Ok(owl_extract::Outcome::NoText) => Err(no_text(
-            "This attachment has no text to read: an image, or a kind of file hocus-owl does \
-             not read.",
-        )),
-        Ok(owl_extract::Outcome::TooLarge) => Err(no_text(
-            "This attachment is too large for its text to be read.",
-        )),
-        Ok(_) => Err(no_text(
-            "This attachment's text could not be read safely on this computer.",
-        )),
+        Ok(owl_extract::Outcome::NoText) => Err(no_text(NO_TEXT)),
+        Ok(owl_extract::Outcome::TooLarge) => Err(no_text(TOO_LARGE)),
+        Ok(_) => Err(no_text(UNREADABLE)),
         Err(e) => {
             tracing::error!(error = %e, "starting the attachments' worker");
             Err(no_text(
