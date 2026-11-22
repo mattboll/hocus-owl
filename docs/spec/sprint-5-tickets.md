@@ -33,22 +33,23 @@ languages.
 ## 2. Facts and migration 0004
 
 **What**: `owl-facts` (section 14): rules as data for automated mail,
-written to you directly, fold source and kind (GitHub, GitLab, Sentry,
-Jira, Bitbucket, Gitea by their own headers, each with its name and
-kinds' words in both languages), authentication from the account's own
+written to you directly, the fold's source and title (generic: the
+`List-Id`, else the sender's address; never a list of known senders),
+authentication from the account's own
 server's `Authentication-Results`, deceptive links with a list of
 tracking redirectors; fixtures of ours with their `SOURCE`. Migration
-0004 (`automated`, `direct`, `fold_source`, `fold_kind`, `auth`,
+0004 (`automated`, `direct`, `fold_source`, `fold_title`, `auth`,
 `deceptive_links`, `facts_version`; the addresses index); facts written
 with each message's index entry; the rescan of stored messages, newest
 first, in small batches on the writer thread.
 **Done when**: each rule trips on its fixture and not on its near miss,
 French and English (a person in To, in Cc, yourself by the dots rule, a
-newsletter, a no-reply invoice, each forge's kinds, a forged
+newsletter, a no-reply invoice, a list's source and title from its
+`List-Id`, a sender's without one, a forged
 `Authentication-Results` under the server's, a redirector); a version-3
 store with rows migrated, every row kept; a kill mid-rescan resumes and
 ends with every message at the new version.
-**Size**: L
+**Size**: M
 
 ## 3. The daemon's requests for the window
 
@@ -164,13 +165,17 @@ opening sends `catch_up`; the screenshots of every state.
 
 **What**: section 5: `VirtualList` over a list's entries with heights
 by kind, rows filled in pages from the store, reloads keeping the
-scroll; `Row`, `DayHeader`, `Fold` (all its mails, opened and closed);
+scroll; `Row`, `DayHeader`, `Fold` (two or more automated
+conversations of one source, its title and count, the newest subject on
+the line kept for Sprint 6's agent detail; all its mails, opened and
+closed);
 the inbox, Envoyés, Tout le courrier, "Pas pour les agents"; the red dot
 from `direct`; j, k, Enter, `o`, →, ←, `u`, Escape; selection opening
 the reader's pane (an empty one until ticket 10).
 **Done when**: the visible range from offsets over 50,000 entries; a
 `changed` while scrolled keeps the first visible row; folds group by
-source and kind and list every mail; an important mail is never folded;
+source only from two conversations on (one alone stays a row) and list
+every mail; an important mail is never folded;
 j/k walk rows and fold items; the ignored budget test's frame and `j`
 numbers are in the merge; screenshots of each list beside the mockup's.
 **Size**: L

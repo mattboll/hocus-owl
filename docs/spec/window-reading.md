@@ -35,7 +35,7 @@ writing, no bubbles: absent, not greyed. The `dev` commands go.
 |---|---|
 | S1, S2, S3 | "Ajouter un compte" (the desktop's accounts or an IMAP server), "Avant de copier", the copy panel; accounts apart; on-demand accounts caught up when opened |
 | S4, in part | Each refused sign-in in words, naming the account, with what to do; reconnecting (the notification is Sprint 8's) |
-| S8, in part | Folds counted by kind, opened, every mail read ("Lire et ranger" is Sprint 6's) |
+| S8, in part | Automated mail folded by source, counted, opened, every mail read ("Lire et ranger" and the detail an agent adds are Sprint 6's) |
 | S21, S22, S23 | Search with chips, scope and years; offline reading and search |
 | S31 | Remote images off, links' real targets, plain text on `t`, hidden text counted, the three checks |
 | S32, S33 | Account settings, agents' read rights, set apart by rule, sender, domain or hand, the kill switch, removing an account |
@@ -164,7 +164,7 @@ conversations, and a `j`, under 16 ms on Mesa's CPU Vulkan (spike 1:
 7–8 ms).
 
 **A row**: the avatar with the unread dot; who (the sender, "À : <nom>"
-in Envoyés, "<nom> · via GitLab" for a forge's comment); the message
+in Envoyés); the message
 count; in an all-accounts search, the account in its colour; "suspect";
 the red dot; the time (`8:31`, `hier`, `mar.`, `19 nov.`, `19 nov.
 2023`). Then the subject in bold and the snippet, or "texte pas encore
@@ -177,14 +177,21 @@ the message not automated (section 14). The reader says it ("Important :
 Gérard t'écrit directement"). Your rules and the assistant's mark come
 with Sprint 6. An important mail is never folded.
 
-**Folds** (S8): in the inbox, mail from a known notification source
-(section 14) gathers into one entry per source and kind, at its newest
-mail: the source's icon and name, the count, and the count by kind as
-the source's headers name it ("12 push, 5 fusionnées, 3 revues
-demandées"). Opened (click, Enter, →) it lists **all** its mails, never
-"et N autres", each opening in the reader. Search, Envoyés and Tout le
-courrier are not folded. Folded unread mail makes the tray blue, never
-red. **Selecting** opens in the reader; there are no checkboxes.
+**Folds** (S8), generic only: nothing is specific to a population of
+senders (no list of known senders, no forge's own headers). In the
+inbox, automated mail (section 14) from the same **source** folds into
+one entry, at its newest mail, as soon as two or more conversations
+share it; one alone stays a row. The source is the `List-Id` when there
+is one, else the sender's address. The fold's title is the source as
+the headers name it: the `List-Id`'s phrase, else the sender's display
+name, else the address; then its count, and under it the newest mail's
+subject. No count by kind: that detail is not in generic headers, so the
+client does not guess it. **An agent may add it** through MCP with
+Sprint 6's gestures (a label or an annotation on the fold's mails); the
+line under the title is kept for it, and shows it then. Opened (click,
+Enter, →) a fold lists **all** its mails, never "et N autres", each
+opening in the reader. Search, Envoyés and Tout le courrier are not
+folded. Folded unread mail makes the tray blue, never red. **Selecting** opens in the reader; there are no checkboxes.
 
 ## 6. The reader
 
@@ -371,8 +378,9 @@ est reconnecté"; the copy resumes where it was.
   reconnecter". **Nom**, **Couleur** (the window follows at once), **"Ce
   compte"** (the three modes).
 - **"Ce que les agents (MCP) peuvent lire dans <compte>"**: "Tout",
-  "Tout, sauf ce qui est mis à part", "Rien" (a new account's). What
-  they may do is not shown before Sprint 6 (it would hold only "read").
+  "Tout, sauf ce qui est mis à part", "Rien" (a new account's). "Ce
+  qu'ils peuvent faire" is absent, not greyed, until Sprint 6 brings
+  agents' gestures (the maintainer's answer).
 - With "Tout, sauf…": "Les mots de passe, codes et clés" and "Ce qui est
   marqué confidentiel", checks with one line each of what counts; "Et
   tout ce qui vient de ces expéditeurs", chips with ✕ and a field ("une
@@ -487,15 +495,13 @@ at once, a hand edit on SIGHUP. New keys per account: `images-from =
 
 **`owl-facts`**, rules as data with fixtures and near misses:
 *automated* (`Auto-Submitted` other than `no`, `List-Id`, `Precedence`
-bulk, list or junk, `List-Unsubscribe`, a no-reply local part, a
-notification source); *direct* (section 5); *fold source and kind*
-(known sources by their own headers: GitHub `X-GitHub-Reason`, GitLab
-`X-GitLab-NotificationReason` and `X-GitLab-Pipeline-Id`, Sentry, Jira…,
-each with its name and kinds' words); *authentication* and *deceptive
-links* (section 6).
+bulk, list or junk, `List-Unsubscribe`, a no-reply local part:
+standard headers only, never a list of known senders); *direct*
+(section 5); the *fold source* and its title (section 5);
+*authentication* and *deceptive links* (section 6).
 
 **Migration 0004** (only adds, tested with rows): `messages` gains
-`automated`, `direct`, `fold_source`, `fold_kind`, `auth`,
+`automated`, `direct`, `fold_source`, `fold_title`, `auth`,
 `deceptive_links`, `facts_version`; `meta.facts_version`; an index on
 normalised addresses for "never seen". Facts commit with the message's
 index entry; older messages get them by a rescan, newest first, in small
@@ -552,7 +558,7 @@ IMAP server; settings changed; the tray's dot; Gmail unchanged.
 
 | What | When |
 |---|---|
-| Triage, checkboxes, "Lire et ranger" a fold, undo and toasts, the Trash; "always" and "never important", the assistant's mark; what agents may do | Sprint 6 |
+| Triage, checkboxes, "Lire et ranger" a fold, an agent's detail on a fold, undo and toasts, the Trash; "always" and "never important", the assistant's mark; what agents may do | Sprint 6 |
 | The composer, replies, drafts, `mailto:`, "Nouveau message", Brouillons | Sprint 7 |
 | Notifications and quiet hours; the bubbles in "Me prévient" | Sprint 8 |
 | "Ce qui attend", Plus tard | with Sprint 6, if chosen |
@@ -561,10 +567,8 @@ IMAP server; settings changed; the tray's dot; Gmail unchanged.
 ## Choices to confirm
 
 1. The inbox is by date only in Sprint 5; "Ce qui attend" is decided later.
-2. Folds come from a list of known notification senders (GitHub, GitLab, Sentry…) recognised by their headers; newsletters and invoices stay in the list.
-3. The index takes the reader's visible text this sprint, as copy.md's choice 6 said: about 40 minutes of idle CPU once for 150,000 mails.
-4. "A sender never seen" means its address is in no other conversation of the account.
-5. Light or dark, French or English: the window follows the desktop, with no setting of its own.
-6. The window draws its own title bar, the mockup's header, rather than the desktop's.
-7. What agents may do stays out of the settings until Sprint 6, rather than greyed.
-8. `hocus-owl copy pause|resume` goes with the `dev` commands.
+2. The index takes the reader's visible text this sprint, as copy.md's choice 6 said: about 40 minutes of idle CPU once for 150,000 mails.
+3. "A sender never seen" means its address is in no other conversation of the account.
+4. Light or dark, French or English: the window follows the desktop, with no setting of its own.
+5. The window draws its own title bar, the mockup's header, rather than the desktop's.
+6. `hocus-owl copy pause|resume` goes with the `dev` commands.
