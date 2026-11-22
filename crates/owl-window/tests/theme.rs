@@ -25,6 +25,7 @@ fn window(sandbox: &Sandbox) -> Window {
         account: None,
         session_bus: None,
         clock: owl_window::clock::Clock::System,
+        desktop: crate::common::Opened::default().desktop(),
     };
     Window::new(boot).0
 }

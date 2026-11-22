@@ -52,12 +52,14 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    let session_bus = std::env::var("DBUS_SESSION_BUS_ADDRESS").ok();
     let boot = Boot {
         lang: Lang::from_env(),
         paths,
         daemon,
         account,
-        session_bus: std::env::var("DBUS_SESSION_BUS_ADDRESS").ok(),
+        desktop: owl_window::desktop::Desktop::session(session_bus.clone()),
+        session_bus,
         clock: owl_window::clock::Clock::System,
     };
     match owl_window::run(boot) {

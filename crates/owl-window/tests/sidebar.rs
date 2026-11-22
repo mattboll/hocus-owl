@@ -1,0 +1,842 @@
+//! The sidebar and the account states (window-reading.md, sections 4 and
+//! 10), through iced's simulator: every state of section 10's table gives
+//! its pill, its room's line and its banner, in both languages; each
+//! action its request to a fake background process, or what it opens of
+//! the desktop (a fake opener: no program is started); an on-demand
+//! account caught up when it is opened; the places' counts; the narrow
+//! layout.
+
+use iced::Size;
+use owl_link::{CopyAction, Phase, Request, SyncState, SyncStatus};
+use owl_types::Reason;
+use owl_window::app::Sheet;
+use owl_window::desktop::{Outside, google};
+use owl_window::link::{Daemon, LinkEvent, Setup};
+use owl_window::states::GmailPage;
+use owl_window::theme::Scheme;
+use owl_window::{Message, Window};
+use owl_words::Lang;
+
+use crate::common::{
+    Bench, FakeDaemon, Linked, Opened, id, press, run, simulator, up_to_date, world_window,
+};
+
+const TRAVAIL: &str = "alex.martin@ondine.example";
+
+/// French as the catalogue writes it: a narrow no-break space before
+/// `:` `;` `%`.
+fn nb(text: &str) -> String {
+    text.replace(" :", "\u{202F}:")
+        .replace(" ;", "\u{202F};")
+        .replace(" %", "\u{202F}%")
+}
+
+/// A state, as the background process says it.
+pub fn sync(state: SyncState, reason: Option<Reason>) -> SyncStatus {
+    SyncStatus {
+        state,
+        reason,
+        ..up_to_date()
+    }
+}
+
+/// The copy under way: its last 30 days, 34 % of its bytes.
+pub fn copying(state: SyncState, reason: Option<Reason>) -> SyncStatus {
+    let mut sync = sync(state, reason);
+    sync.copy.phase = Phase::Recent;
+    sync.copy.recent = [640, 1_904];
+    sync.copy.rest = [0, 46_309];
+    sync.copy.bytes = [7_140_000_000, 21_000_000_000];
+    sync.copy.seconds_left = Some(10 * 86_400);
+    sync.budget.used = 400_000_000;
+    sync
+}
+
+/// What a state shows, in one language: the pill, the room's line, the
+/// banner and its actions.
+pub struct Said {
+    pill: &'static str,
+    line: &'static str,
+    banner: Option<&'static str>,
+    actions: &'static [&'static str],
+}
+
+pub struct Case {
+    pub what: &'static str,
+    pub account: &'static str,
+    pub sync: SyncStatus,
+    fr: Said,
+    en: Said,
+}
+
+const fn said(
+    pill: &'static str,
+    line: &'static str,
+    banner: Option<&'static str>,
+    actions: &'static [&'static str],
+) -> Said {
+    Said {
+        pill,
+        line,
+        banner,
+        actions,
+    }
+}
+
+/// Section 10's table, row by row.
+pub fn table() -> Vec<Case> {
+    let at = |rfc: &str| Some(rfc.to_owned());
+    let mut limited = copying(SyncState::Limited, Some(Reason::Budget));
+    limited.budget.resumes_at = at("2026-11-26T13:20:00Z");
+    let mut server = copying(SyncState::Limited, Some(Reason::ServerLimit));
+    server.budget.resumes_at = at("2026-11-26T13:20:00Z");
+    let mut offline = sync(SyncState::Offline, None);
+    offline.since = at("2026-11-26T07:31:00Z");
+    let mut certificate = sync(SyncState::Connecting, Some(Reason::Certificate));
+    certificate.since = at("2026-11-26T07:52:00Z");
+    let mut hidden = sync(SyncState::UpToDate, None);
+    hidden.warnings = vec!["all_mail_hidden".to_owned()];
+    let mut quota = sync(SyncState::UpToDate, None);
+    quota.warnings = vec!["quota".to_owned()];
+    let mut leo_limited = sync(SyncState::Limited, Some(Reason::ServerLimit));
+    leo_limited.budget.resumes_at = at("2026-11-26T13:20:00Z");
+    let mut leo_checked = up_to_date();
+    leo_checked.checked_at = at("2026-11-26T07:40:00Z");
+    vec![
+        Case {
+            what: "up to date",
+            account: "travail",
+            sync: up_to_date(),
+            fr: said("À jour", TRAVAIL, None, &[]),
+            en: said("Up to date", TRAVAIL, None, &[]),
+        },
+        Case {
+            what: "waiting to start",
+            account: "travail",
+            sync: sync(SyncState::WaitingToStart, None),
+            fr: said(
+                "Attend ton accord",
+                "attend ton accord",
+                Some("La copie de Travail attend ton accord"),
+                &["Voir avant de copier"],
+            ),
+            en: said(
+                "Waiting for your go",
+                "waiting for your go",
+                Some("Travail's copy waits for your go"),
+                &["See before copying"],
+            ),
+        },
+        Case {
+            what: "connecting",
+            account: "travail",
+            sync: sync(SyncState::Connecting, None),
+            fr: said("Connexion…", "connexion…", None, &[]),
+            en: said("Connecting…", "connecting…", None, &[]),
+        },
+        Case {
+            what: "copying",
+            account: "travail",
+            sync: copying(SyncState::Copying, None),
+            fr: said("Copie 34 %", "copie 34 %", None, &["Pause"]),
+            en: said("Copying 34%", "copying 34%", None, &["Pause"]),
+        },
+        Case {
+            what: "paused",
+            account: "travail",
+            sync: copying(SyncState::Paused, None),
+            fr: said("Copie en pause", "copie en pause", None, &["Reprendre"]),
+            en: said("Copy paused", "copy paused", None, &["Resume"]),
+        },
+        Case {
+            what: "our budget",
+            account: "travail",
+            sync: limited,
+            fr: said(
+                "Reprend vers 14:20",
+                "reprend vers 14:20",
+                None,
+                &["2 Go téléchargés en 24 heures : la copie reprend vers 14:20."],
+            ),
+            en: said(
+                "Resumes around 14:20",
+                "resumes around 14:20",
+                None,
+                &["2 GB downloaded in 24 hours: the copy resumes around 14:20."],
+            ),
+        },
+        Case {
+            what: "limited by Gmail",
+            account: "travail",
+            sync: server,
+            fr: said(
+                "Gmail limite jusqu’à 14:20",
+                "Gmail limite jusqu’à 14:20",
+                Some(
+                    "Gmail a suspendu les téléchargements de alex.martin@ondine.example jusque vers 14:20",
+                ),
+                &["Arrêtée : Gmail limite jusqu’à 14:20"],
+            ),
+            en: said(
+                "Gmail limits until 14:20",
+                "Gmail limits until 14:20",
+                Some("Gmail paused downloads for alex.martin@ondine.example until about 14:20"),
+                &["Stopped: Gmail limits until 14:20"],
+            ),
+        },
+        Case {
+            what: "limited by the server",
+            account: "leo",
+            sync: leo_limited,
+            fr: said(
+                "Le serveur limite jusqu’à 14:20",
+                "le serveur limite jusqu’à 14:20",
+                Some(
+                    "Le serveur a suspendu les téléchargements de leo.martin@lycee-jean-moulin.example jusque vers 14:20",
+                ),
+                &[],
+            ),
+            en: said(
+                "The server limits until 14:20",
+                "the server limits until 14:20",
+                Some(
+                    "The server paused downloads for leo.martin@lycee-jean-moulin.example until about 14:20",
+                ),
+                &[],
+            ),
+        },
+        Case {
+            what: "offline",
+            account: "travail",
+            sync: offline,
+            fr: said(
+                "Hors ligne",
+                "hors ligne",
+                Some("Hors ligne depuis 8:31"),
+                &[],
+            ),
+            en: said("Offline", "offline", Some("Offline since 8:31"), &[]),
+        },
+        Case {
+            what: "Google asks",
+            account: "travail",
+            sync: sync(SyncState::NeedsSignIn, Some(Reason::GoaAttention)),
+            fr: said(
+                "À reconnecter",
+                "à reconnecter",
+                Some(
+                    "Google demande de te reconnecter à alex.martin@ondine.example, dans les comptes en ligne de GNOME",
+                ),
+                &["Se reconnecter"],
+            ),
+            en: said(
+                "Sign in again",
+                "sign in again",
+                Some(
+                    "Google asks you to sign in to alex.martin@ondine.example again, in GNOME's online accounts",
+                ),
+                &["Sign in again"],
+            ),
+        },
+        Case {
+            what: "not in GNOME's accounts",
+            account: "travail",
+            sync: sync(SyncState::NeedsSignIn, Some(Reason::GoaMissing)),
+            fr: said(
+                "À reconnecter",
+                "à reconnecter",
+                Some(
+                    "alex.martin@ondine.example n’est plus dans les comptes en ligne de GNOME. Ajoute-le à nouveau, ou connecte-toi autrement",
+                ),
+                &["Ouvrir les comptes en ligne de GNOME", "Un serveur IMAP"],
+            ),
+            en: said(
+                "Sign in again",
+                "sign in again",
+                Some(
+                    "alex.martin@ondine.example is no longer in GNOME's online accounts. Add it again, or sign in another way",
+                ),
+                &["Open GNOME's online accounts", "An IMAP server"],
+            ),
+        },
+        Case {
+            what: "mail off in GNOME's accounts",
+            account: "travail",
+            sync: sync(SyncState::NeedsSignIn, Some(Reason::GoaMailOff)),
+            fr: said(
+                "À reconnecter",
+                "à reconnecter",
+                Some(
+                    "Le courrier est désactivé pour alex.martin@ondine.example dans les comptes en ligne de GNOME",
+                ),
+                &["Ouvrir les comptes en ligne de GNOME"],
+            ),
+            en: said(
+                "Sign in again",
+                "sign in again",
+                Some(
+                    "Mail is turned off for alex.martin@ondine.example in GNOME's online accounts",
+                ),
+                &["Open GNOME's online accounts"],
+            ),
+        },
+        Case {
+            what: "password refused",
+            account: "travail",
+            sync: sync(SyncState::NeedsSignIn, Some(Reason::PasswordRefused)),
+            fr: said(
+                "À reconnecter",
+                "à reconnecter",
+                Some(
+                    "Gmail a refusé le mot de passe d’application de alex.martin@ondine.example. Changer le mot de passe du compte les révoque : crée-en un nouveau",
+                ),
+                &["Créer un mot de passe d’application", "Coller le nouveau"],
+            ),
+            en: said(
+                "Sign in again",
+                "sign in again",
+                Some(
+                    "Gmail refused the app password of alex.martin@ondine.example. Changing the account's password revokes them: create a new one",
+                ),
+                &["Create an app password", "Paste the new one"],
+            ),
+        },
+        Case {
+            what: "app password required",
+            account: "travail",
+            sync: sync(SyncState::NeedsSignIn, Some(Reason::AppPasswordRequired)),
+            fr: said(
+                "À reconnecter",
+                "à reconnecter",
+                Some(
+                    "Gmail veut un mot de passe d’application pour alex.martin@ondine.example, pas le mot de passe du compte",
+                ),
+                &["Créer un mot de passe d’application", "Coller le nouveau"],
+            ),
+            en: said(
+                "Sign in again",
+                "sign in again",
+                Some(
+                    "Gmail wants an app password for alex.martin@ondine.example, not the account's password",
+                ),
+                &["Create an app password", "Paste the new one"],
+            ),
+        },
+        Case {
+            what: "password refused by a server",
+            account: "leo",
+            sync: sync(SyncState::NeedsSignIn, Some(Reason::PasswordRefused)),
+            fr: said(
+                "À reconnecter",
+                "à reconnecter",
+                Some(
+                    "Le serveur a refusé le mot de passe d’application de leo.martin@lycee-jean-moulin.example. Changer le mot de passe du compte les révoque : crée-en un nouveau",
+                ),
+                &["Coller le nouveau"],
+            ),
+            en: said(
+                "Sign in again",
+                "sign in again",
+                Some(
+                    "The server refused the app password of leo.martin@lycee-jean-moulin.example. Changing the account's password revokes them: create a new one",
+                ),
+                &["Paste the new one"],
+            ),
+        },
+        Case {
+            what: "no GNOME accounts here",
+            account: "travail",
+            sync: sync(SyncState::Unavailable, None),
+            fr: said(
+                "Ne peut pas se connecter",
+                "ne peut pas se connecter",
+                Some(
+                    "Les comptes en ligne de GNOME ne sont pas disponibles ici : Travail ne peut pas se connecter",
+                ),
+                &["Un serveur IMAP"],
+            ),
+            en: said(
+                "Cannot connect",
+                "cannot connect",
+                Some("GNOME's online accounts are not available here, so Travail cannot sign in"),
+                &["An IMAP server"],
+            ),
+        },
+        Case {
+            what: "IMAP off in Gmail",
+            account: "travail",
+            sync: sync(SyncState::Error, Some(Reason::ImapOff)),
+            fr: said(
+                "IMAP coupé dans Gmail",
+                "IMAP coupé dans Gmail",
+                Some(
+                    "IMAP est désactivé pour alex.martin@ondine.example dans les réglages de Gmail (Transfert et POP/IMAP)",
+                ),
+                &["Ouvrir les réglages de Gmail"],
+            ),
+            en: said(
+                "IMAP off in Gmail",
+                "IMAP off in Gmail",
+                Some(
+                    "IMAP is turned off for alex.martin@ondine.example in Gmail's settings (Forwarding and POP/IMAP)",
+                ),
+                &["Open Gmail's settings"],
+            ),
+        },
+        Case {
+            what: "too many connections",
+            account: "travail",
+            sync: sync(SyncState::Connecting, Some(Reason::Connections)),
+            fr: said(
+                "Une seule connexion",
+                "une seule connexion",
+                Some(
+                    "Gmail a trop de connexions ouvertes pour alex.martin@ondine.example, celle du téléphone comprise. Nouvel essai avec une seule",
+                ),
+                &[],
+            ),
+            en: said(
+                "One connection only",
+                "one connection only",
+                Some(
+                    "Gmail has too many connections open for alex.martin@ondine.example, the phone's included. Trying again with one",
+                ),
+                &[],
+            ),
+        },
+        Case {
+            what: "certificate refused",
+            account: "travail",
+            sync: certificate,
+            fr: said(
+                "Nouvel essai à 9:22",
+                "nouvel essai à 9:22",
+                Some(
+                    "La connexion à imap.gmail.com n’a pas pu être vérifiée, alors rien n’a été envoyé. Nouvel essai dans 30 minutes",
+                ),
+                &[],
+            ),
+            en: said(
+                "Trying again at 9:22",
+                "trying again at 9:22",
+                Some(
+                    "The connection to imap.gmail.com could not be verified, so nothing was sent. Trying again in 30 minutes",
+                ),
+                &[],
+            ),
+        },
+        Case {
+            what: "disk full",
+            account: "travail",
+            sync: sync(SyncState::DiskFull, None),
+            fr: said(
+                "Disque plein",
+                "disque plein",
+                Some(
+                    "Le disque est plein : plus aucun mail n’est copié dans ce compte tant que la place ne revient pas",
+                ),
+                &["Voir où est la copie"],
+            ),
+            en: said(
+                "Disk full",
+                "disk full",
+                Some(
+                    "The disk is full: no more mail is copied into this account until space is back",
+                ),
+                &["Show where the copy is"],
+            ),
+        },
+        Case {
+            what: "a bug",
+            account: "travail",
+            sync: sync(SyncState::Error, Some(Reason::Bug)),
+            fr: said(
+                "Arrêté",
+                "arrêté",
+                Some("Travail s’est arrêté sur un bug de hocus-owl"),
+                &["Copier le rapport"],
+            ),
+            en: said(
+                "Stopped",
+                "stopped",
+                Some("Travail stopped on a bug of hocus-owl"),
+                &["Copy the report"],
+            ),
+        },
+        Case {
+            what: "All Mail hidden",
+            account: "travail",
+            sync: hidden,
+            fr: said(
+                "Copie incomplète",
+                "copie incomplète",
+                Some(
+                    "Tout ce que le serveur montre de Travail est là, mais Gmail en cache peut-être une partie à IMAP : la copie n’est pas complète tant que ses réglages le font",
+                ),
+                &["Ouvrir les réglages de Gmail"],
+            ),
+            en: said(
+                "Copy incomplete",
+                "copy incomplete",
+                Some(
+                    "Everything the server shows of Travail is here, but Gmail may hide some of it from IMAP: the copy is not complete while its settings do",
+                ),
+                &["Open Gmail's settings"],
+            ),
+        },
+        Case {
+            what: "quota over 90%",
+            account: "travail",
+            sync: quota,
+            fr: said(
+                "À jour",
+                TRAVAIL,
+                Some("Le stockage de Gmail de Travail est plein à plus de 90 %"),
+                &["Ouvrir les réglages de Gmail"],
+            ),
+            en: said(
+                "Up to date",
+                TRAVAIL,
+                Some("Travail's Gmail storage is over 90% full"),
+                &["Open Gmail's settings"],
+            ),
+        },
+        Case {
+            what: "on demand, caught up",
+            account: "leo",
+            sync: leo_checked,
+            fr: said("À jour", "relevé à 8:40", None, &[]),
+            en: said("Up to date", "checked at 8:40", None, &[]),
+        },
+    ]
+}
+
+/// Every action's words, to see none shows where none should.
+const ACTIONS: [&str; 17] = [
+    "Voir avant de copier",
+    "Se reconnecter",
+    "Ouvrir les comptes en ligne de GNOME",
+    "Un serveur IMAP",
+    "Créer un mot de passe d’application",
+    "Coller le nouveau",
+    "Ouvrir les réglages de Gmail",
+    "Voir où est la copie",
+    "Copier le rapport",
+    "See before copying",
+    "Open GNOME's online accounts",
+    "An IMAP server",
+    "Create an app password",
+    "Paste the new one",
+    "Open Gmail's settings",
+    "Show where the copy is",
+    "Copy the report",
+];
+
+#[tokio::test]
+async fn every_state_says_its_pill_its_line_and_its_banner() {
+    let bench = Bench::new();
+    bench.seed_world("travail", TRAVAIL);
+    for lang in Lang::ALL {
+        let mut window =
+            world_window(&bench, lang, Scheme::Light, Opened::default().desktop()).await;
+        for case in table() {
+            let said = match lang {
+                Lang::French => &case.fr,
+                Lang::English => &case.en,
+            };
+            let account = id(case.account);
+            let task = window.update(Message::Link(LinkEvent::Event(Box::new(
+                owl_link::Event::Sync {
+                    account: account.clone(),
+                    sync: Box::new(case.sync.clone()),
+                },
+            ))));
+            run(&mut window, task).await;
+            let n = if case.account == "leo" { 2 } else { 0 };
+            let task = window.update(Message::Nth(n));
+            run(&mut window, task).await;
+            let mut ui = simulator(&window, (1280.0, 800.0));
+            let what = format!("{} ({lang:?})", case.what);
+            let mut shows = |words: &str| {
+                let words = nb(words);
+                assert!(ui.find(words.as_str()).is_ok(), "{what}: no {words:?}");
+            };
+            shows(said.pill);
+            shows(said.line);
+            if let Some(banner) = said.banner {
+                shows(banner);
+            }
+            for action in said.actions {
+                shows(action);
+            }
+            for action in ACTIONS {
+                if !said.actions.contains(&action) {
+                    let action = nb(action);
+                    assert!(
+                        ui.find(action.as_str()).is_err(),
+                        "{what}: {action:?} shows"
+                    );
+                }
+            }
+            drop(ui);
+            // The next case starts on Travail, up to date.
+            for (who, sync) in [("leo", up_to_date()), ("travail", up_to_date())] {
+                let _ = window.update(Message::Link(LinkEvent::Event(Box::new(
+                    owl_link::Event::Sync {
+                        account: id(who),
+                        sync: Box::new(sync),
+                    },
+                ))));
+            }
+            let task = window.update(Message::Nth(0));
+            run(&mut window, task).await;
+        }
+    }
+}
+
+/// The window on the world, linked to a fake background process saying
+/// `states`.
+async fn linked(
+    bench: &Bench,
+    opened: &Opened,
+    states: Vec<(owl_types::AccountId, SyncStatus)>,
+) -> (Window, FakeDaemon, Linked) {
+    let fake = FakeDaemon::start(bench, states);
+    let mut window = world_window(bench, Lang::French, Scheme::Light, opened.desktop()).await;
+    let mut link = Linked::start(Setup {
+        socket: bench.paths.socket(),
+        // Never started: the fake answers.
+        daemon: Daemon {
+            program: "/nonexistent/hocus-owl-daemon".into(),
+            env: Some(Vec::new()),
+        },
+        attempt: 0,
+    });
+    let connection = link
+        .until(|e| match e {
+            LinkEvent::Connected(connection) => Some(connection.clone()),
+            _ => None,
+        })
+        .await;
+    let task = window.update(Message::Link(LinkEvent::Connected(connection)));
+    run(&mut window, task).await;
+    (window, fake, link)
+}
+
+fn state_of(window: &mut Window, account: &str, sync: SyncStatus) {
+    let _ = window.update(Message::Link(LinkEvent::Event(Box::new(
+        owl_link::Event::Sync {
+            account: id(account),
+            sync: Box::new(sync),
+        },
+    ))));
+}
+
+fn sheets(messages: &[Message]) -> Vec<Sheet> {
+    messages
+        .iter()
+        .filter_map(|m| match m {
+            Message::Open(sheet) => Some(sheet.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn each_action_asks_its_request_or_opens_its_page() {
+    let bench = Bench::new();
+    bench.seed_world("travail", TRAVAIL);
+    let opened = Opened::default();
+    let (mut window, fake, _link) =
+        linked(&bench, &opened, vec![(id("travail"), up_to_date())]).await;
+    let travail = id("travail");
+
+    // The copy panel's Pause, then Reprendre.
+    state_of(&mut window, "travail", copying(SyncState::Copying, None));
+    press(&mut window, "Pause").await;
+    state_of(&mut window, "travail", copying(SyncState::Paused, None));
+    press(&mut window, "Reprendre").await;
+    let asked = fake.wait_for(2).await;
+    assert_eq!(
+        asked,
+        vec![
+            Request::Copy {
+                account: travail.clone(),
+                action: CopyAction::Pause
+            },
+            Request::Copy {
+                account: travail.clone(),
+                action: CopyAction::Resume
+            },
+        ]
+    );
+
+    // A bug: the report asked, then copied.
+    state_of(
+        &mut window,
+        "travail",
+        sync(SyncState::Error, Some(Reason::Bug)),
+    );
+    let messages = press(&mut window, "Copier le rapport").await;
+    assert_eq!(fake.wait_for(3).await[2], Request::Report);
+    assert!(
+        messages
+            .iter()
+            .any(|m| matches!(m, Message::Report(Ok(r)) if r == "the report"))
+    );
+
+    // What opens outside: Gmail's pages, GNOME's accounts, the folder.
+    for (state, reason, words) in [
+        (
+            SyncState::Error,
+            Some(Reason::ImapOff),
+            "Ouvrir les réglages de Gmail",
+        ),
+        (
+            SyncState::NeedsSignIn,
+            Some(Reason::PasswordRefused),
+            "Créer un mot de passe d’application",
+        ),
+        (
+            SyncState::NeedsSignIn,
+            Some(Reason::GoaMailOff),
+            "Ouvrir les comptes en ligne de GNOME",
+        ),
+        (SyncState::DiskFull, None, "Voir où est la copie"),
+    ] {
+        state_of(&mut window, "travail", sync(state, reason));
+        press(&mut window, words).await;
+    }
+    state_of(&mut window, "travail", up_to_date());
+    press(&mut window, "Ouvrir Travail dans Gmail").await;
+    assert_eq!(
+        opened.all(),
+        vec![
+            Outside::Page(google::settings(TRAVAIL, GmailPage::Imap)),
+            Outside::Page(google::app_passwords(TRAVAIL)),
+            Outside::OnlineAccounts,
+            Outside::Folder(bench.store_dir("travail")),
+            Outside::Page(google::gmail(TRAVAIL)),
+        ]
+    );
+
+    // The sheets, their own lots': asked for.
+    let mut asked_for = Vec::new();
+    for (state, reason, words) in [
+        (SyncState::WaitingToStart, None, "Voir avant de copier"),
+        (
+            SyncState::NeedsSignIn,
+            Some(Reason::GoaAttention),
+            "Se reconnecter",
+        ),
+        (
+            SyncState::NeedsSignIn,
+            Some(Reason::GoaMissing),
+            "Un serveur IMAP",
+        ),
+        (
+            SyncState::NeedsSignIn,
+            Some(Reason::AppPasswordRequired),
+            "Coller le nouveau",
+        ),
+    ] {
+        state_of(&mut window, "travail", sync(state, reason));
+        asked_for.extend(sheets(&press(&mut window, words).await));
+    }
+    state_of(&mut window, "travail", up_to_date());
+    asked_for.extend(sheets(&press(&mut window, "Régler Travail").await));
+    let reconnect = |password| Sheet::Reconnect {
+        account: travail.clone(),
+        password,
+    };
+    assert_eq!(
+        asked_for,
+        vec![
+            Sheet::BeforeCopying(travail.clone()),
+            reconnect(false),
+            reconnect(true),
+            reconnect(true),
+            Sheet::Settings(travail.clone()),
+        ]
+    );
+    // Nothing else reached the background process.
+    assert_eq!(fake.asked().len(), 3);
+}
+
+#[tokio::test]
+async fn opening_an_on_demand_account_catches_it_up() {
+    let bench = Bench::new();
+    bench.seed_world("travail", TRAVAIL);
+    let opened = Opened::default();
+    let (mut window, fake, _link) = linked(&bench, &opened, Vec::new()).await;
+    // Perso tells: opened, nothing asked.
+    press(&mut window, "Perso").await;
+    assert_eq!(window.current(), Some(&id("perso")));
+    // Léo, on demand, by its room, then by Alt+3 from Travail.
+    press(&mut window, "Léo").await;
+    let task = window.update(Message::Nth(0));
+    run(&mut window, task).await;
+    let task = window.update(Message::Nth(2));
+    run(&mut window, task).await;
+    let catch_up = Request::CatchUp { account: id("leo") };
+    assert_eq!(fake.wait_for(2).await, vec![catch_up.clone(), catch_up]);
+    assert_eq!(window.current(), Some(&id("leo")));
+    assert!(opened.all().is_empty());
+}
+
+#[tokio::test]
+async fn the_places_count_and_a_narrow_window_shows_one_pane() {
+    let bench = Bench::new();
+    bench.seed_world("travail", TRAVAIL);
+    let mut window = world_window(
+        &bench,
+        Lang::French,
+        Scheme::Light,
+        Opened::default().desktop(),
+    )
+    .await;
+    let counts = *window.sidebar().counts(&id("travail")).unwrap();
+    let reader = owl_store::Reader::open(&bench.store_dir("travail"), &id("travail")).unwrap();
+    assert_eq!(counts.inbox, reader.inbox_unread().unwrap());
+    assert!(counts.inbox.unread > 0 && counts.all_mail > 0);
+    {
+        let mut ui = simulator(&window, (1280.0, 800.0));
+        assert!(ui.find(counts.inbox.unread.to_string()).is_ok());
+        assert!(ui.find("Comptes").is_ok());
+    }
+
+    // Narrow: no sidebar, the list fills the window; a conversation
+    // opened, the reader alone, until it goes back.
+    let _ = window.update(Message::Resized(Size::new(700.0, 800.0)));
+    assert!(window.narrow());
+    {
+        let mut ui = simulator(&window, (700.0, 800.0));
+        assert!(ui.find("Comptes").is_err());
+        assert!(ui.find("Boîte de réception").is_ok());
+    }
+    let first = window
+        .list()
+        .listing()
+        .entries
+        .iter()
+        .find_map(|e| match e.kind {
+            owl_store::EntryKind::Conversation { id, .. } => Some(id),
+            owl_store::EntryKind::Fold(_) => None,
+        })
+        .unwrap();
+    let task = window.update(Message::List(owl_window::list::Message::Press(
+        owl_window::list::Spot::Conversation(first),
+    )));
+    run(&mut window, task).await;
+    assert!(window.list().opened().is_some());
+    {
+        let mut ui = simulator(&window, (700.0, 800.0));
+        assert!(ui.find("Boîte de réception").is_err());
+    }
+    let task = window.update(Message::List(owl_window::list::Message::Key(
+        owl_window::list::Key::Back,
+    )));
+    run(&mut window, task).await;
+    let mut ui = simulator(&window, (700.0, 800.0));
+    assert!(ui.find("Boîte de réception").is_ok());
+}
