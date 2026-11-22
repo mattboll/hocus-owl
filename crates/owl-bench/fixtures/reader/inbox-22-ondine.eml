@@ -1,0 +1,37 @@
+Authentication-Results: mx.google.com;
+       dkim=pass header.i=@news.banque-ondine.example;
+       spf=pass (google.com: domain of info@news.banque-ondine.example designates 192.0.2.90 as permitted sender) smtp.mailfrom=info@news.banque-ondine.example;
+       dmarc=pass (p=REJECT) header.from=news.banque-ondine.example
+Received: from out.news.banque-ondine.example (out.news.banque-ondine.example [192.0.2.90])
+        by mx.google.com; Thu, 26 Nov 2026 06:58:02 +0100
+From: Banque Ondine <info@news.banque-ondine.example>
+To: Alex Martin <alex.martin@ondine.example>
+Subject: Votre relevé de novembre est disponible
+Date: Thu, 26 Nov 2026 06:58:00 +0100
+Message-ID: <releve-11@news.banque-ondine.example>
+MIME-Version: 1.0
+Content-Type: multipart/alternative; boundary="alt-inbox-22-ondine"
+
+--alt-inbox-22-ondine
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+Bonjour,
+
+Votre relevé de novembre est disponible dans votre espace client.
+
+Banque Ondine
+--alt-inbox-22-ondine
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+<html><body style="font-family:Arial,Helvetica,sans-serif;color:#1f2430">
+<div style="background:#0e4d6e;color:#ffffff;padding:14px 20px"><b style="font-size:17px">Banque Ondine</b></div>
+<div style="padding:18px 20px">
+<p>Bonjour,</p>
+<p>Votre relevé de novembre est disponible dans votre espace client.</p>
+<p>Consultez-le sur <a href="https://suivi.ondine-releves.example/r?c=8812">www.banque-ondine.example</a></p>
+<p><a href="https://news.banque-ondine.example/aide">Aide en ligne</a></p>
+<img src="https://img.news.banque-ondine.example/pied.png" width="560" height="40" alt="">
+</div></body></html>
+--alt-inbox-22-ondine--
