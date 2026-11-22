@@ -33,17 +33,29 @@ fn writer() {
         };
         arm(step, fault, parts.next().unwrap().parse().unwrap());
     }
+    // Each mail holds a password, and comes with its verdict (`apart::`).
+    let secret = std::env::var("OWL_STORE_SECRET").is_ok();
     let mut store = Store::open(
         std::path::Path::new(&dir),
         &account(&var("OWL_STORE_ACCOUNT")),
         Options::default(),
     )
     .unwrap();
+    if secret {
+        store.set_apart_version(2).unwrap();
+    }
     let (mut stored, mut refused, mut paused) = (0, 0, 0);
     for n in from..from + count {
         let mut mail = Mail::new(n);
         mail.fetch = fetch;
-        match store.put(&mail.message()) {
+        let mut message = mail.message();
+        if secret {
+            message.apart = owl_store::Apart {
+                reasons: 1,
+                version: 2,
+            };
+        }
+        match store.put(&message) {
             Ok(_) => stored += 1,
             Err(PutError::Paused(_)) => paused += 1,
             Err(PutError::Store(_) | PutError::NoSuchMessage(_)) => refused += 1,

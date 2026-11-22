@@ -269,7 +269,7 @@ impl Store {
             "UPDATE messages SET blob = ?2, size = ?3, content = 'full', date = ?4,
                 date_source = ?5, message_id = ?6, subject = ?7, sender = ?8, in_reply_to = ?9,
                 damage = ?10, charset_guess = ?11, hidden_chars = ?12, parsed = ?13,
-                snippet = ?14
+                snippet = ?14, apart = ?15, apart_version = ?16
              WHERE id = ?1",
             params![
                 id.0,
@@ -286,6 +286,8 @@ impl Store {
                 m.hidden_chars as i64,
                 m.parsed.as_str(),
                 crate::store::snippet(m),
+                m.apart.reasons,
+                m.apart.version,
             ],
         )
         .map_err(err("completing a message"))?;

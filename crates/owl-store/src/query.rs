@@ -18,6 +18,7 @@ use owl_types::{AgentsRead, LocalId};
 use rusqlite::types::Value;
 use rusqlite::{Connection, OptionalExtension, params, params_from_iter};
 
+use crate::apart::UNCHECKED;
 use crate::error::StoreError;
 use crate::fold::{fold, query_tokens};
 use crate::journal::{INBOX, SEEN, Waiting};
@@ -87,6 +88,33 @@ pub enum ConversationId {
 }
 
 impl ConversationId {
+    /// As the link carries it: `t1832` for a conversation, `m4512` for a
+    /// message not in one yet.
+    pub fn encode(&self) -> String {
+        match self {
+            ConversationId::Thread(t) => format!("t{}", t.0),
+            ConversationId::Message(m) => format!("m{}", m.0),
+        }
+    }
+
+    /// `None` for anything [`ConversationId::encode`] did not write.
+    pub fn decode(text: &str) -> Option<ConversationId> {
+        let number = |digits: &str| {
+            digits
+                .bytes()
+                .all(|b| b.is_ascii_digit())
+                .then(|| digits.parse::<i64>().ok())
+                .flatten()
+                .filter(|n| *n > 0)
+        };
+        if let Some(digits) = text.strip_prefix('t') {
+            return number(digits).map(|n| ConversationId::Thread(ThreadId(n)));
+        }
+        text.strip_prefix('m')
+            .and_then(number)
+            .map(|n| ConversationId::Message(LocalId(n)))
+    }
+
     /// The SQL's key: a conversation's id, or minus a lone message's.
     fn from_key(key: i64) -> ConversationId {
         if key > 0 {
@@ -266,14 +294,14 @@ fn day_start(db: &Connection, day: Day) -> Result<i64, StoreError> {
 }
 
 /// The conversations set apart for an agent: one of their messages has a
-/// reason the account counts, was never checked or under older rules, or
+/// reason the account counts, was never checked or under other rules (each
+/// conversation's state, kept as its messages change: migration 0005), or
 /// is from a sender the user named; or the user set it apart by hand.
 fn apart_cte(mask: u8, senders: &[String], bind: &mut Bind) -> String {
-    let mask = bind.add(i64::from(mask | APART_UNSURE));
-    let mut message = format!(
-        "(x.apart & {mask}) <> 0 OR x.apart_version = 0
-         OR x.apart_version < (SELECT apart_version FROM meta WHERE id = 1)"
-    );
+    let mask = bind.add(i64::from(mask | APART_UNSURE | UNCHECKED));
+    let mut sets = vec![format!(
+        "SELECT conversation FROM apart_conversations WHERE (reasons & {mask}) <> 0"
+    )];
     let (domains, addresses): (Vec<String>, Vec<String>) = senders
         .iter()
         .map(|s| s.trim().to_lowercase())
@@ -286,22 +314,29 @@ fn apart_cte(mask: u8, senders: &[String], bind: &mut Bind) -> String {
             .collect::<Vec<_>>()
             .join(",")
     };
-    if !addresses.is_empty() || !domains.is_empty() {
-        let addresses = list(addresses, bind);
-        let domains = list(domains, bind);
-        message.push_str(&format!(
-            " OR EXISTS (SELECT 1 FROM addresses a WHERE a.message = x.id AND a.role = 'from'
-                AND (a.normalised IN ({addresses})
-                     OR substr(a.normalised, instr(a.normalised, '@')) IN ({domains})))"
+    // By their indexes: a sender's mail, never every message.
+    if !addresses.is_empty() {
+        sets.push(format!(
+            "SELECT coalesce(x.thread, -x.id) FROM addresses a JOIN messages x ON x.id = a.message
+             WHERE a.normalised IN ({}) AND a.role = 'from'",
+            list(addresses, bind)
         ));
     }
-    format!(
-        "apart(c) AS (
-            SELECT coalesce(x.thread, -x.id) FROM messages x WHERE {message}
-            UNION SELECT t.id FROM threads t JOIN apart_by_hand h ON h.gm_thrid = t.gm_thrid
-            UNION SELECT coalesce(r.thread, -r.id) FROM messages r
-                  JOIN apart_by_hand h ON h.root = r.message_id)"
-    )
+    if !domains.is_empty() {
+        sets.push(format!(
+            "SELECT coalesce(x.thread, -x.id) FROM addresses a JOIN messages x ON x.id = a.message
+             WHERE substr(a.normalised, instr(a.normalised, '@')) IN ({}) AND a.role = 'from'",
+            list(domains, bind)
+        ));
+    }
+    sets.push(
+        "SELECT t.id FROM apart_by_hand h JOIN threads t ON t.gm_thrid = h.gm_thrid".to_owned(),
+    );
+    sets.push(
+        "SELECT coalesce(r.thread, -r.id) FROM apart_by_hand h JOIN messages r ON r.message_id = h.root"
+            .to_owned(),
+    );
+    format!("apart(c) AS ({})", sets.join(" UNION "))
 }
 
 /// The read flag or the inbox as the user sees it: the server's, unless a

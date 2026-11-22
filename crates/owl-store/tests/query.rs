@@ -7,8 +7,8 @@ use std::time::Instant;
 
 use owl_query::{Clock, Day, Query};
 use owl_store::{
-    Address, AddressRole, Audience, Content, ConversationId, Cursor, DateSource, Listed,
-    MessageState, NewAttachment, NewMessage, Pace, Results, Rights, Store, Who,
+    Address, AddressRole, Apart, Audience, ByHand, Content, ConversationId, Cursor, DateSource,
+    Listed, MessageState, NewAttachment, NewMessage, Pace, Results, Rights, Store, Who,
 };
 use owl_types::{
     Actor, AgentsDo, AgentsRead, Gesture, GestureKind, GmMsgId, LocalId, Origin, Uid, UidValidity,
@@ -54,6 +54,8 @@ struct Mail<'a> {
     labels: &'a [&'a str],
     seen: bool,
     mailbox: &'a str,
+    /// Its verdict, as the writer commits it.
+    apart: Apart,
 }
 
 impl Default for Mail<'_> {
@@ -70,6 +72,7 @@ impl Default for Mail<'_> {
             labels: &[],
             seen: true,
             mailbox: ALL_MAIL,
+            apart: Apart::default(),
         }
     }
 }
@@ -124,6 +127,7 @@ fn put(store: &mut Store, mail: &Mail<'_>) -> LocalId {
                 })
                 .collect(),
             visible_text: mail.text.clone(),
+            apart: mail.apart,
             ..NewMessage::default()
         })
         .unwrap()
@@ -655,15 +659,27 @@ fn a_client_s_eight_years_are_found_whole_by_name_and_by_domain() {
     assert_eq!(one_year.years, [(2020, 2)]);
 }
 
-/// Mails for the agents' view: a plain one, one with a password, one never
-/// checked, and a conversation set apart by one of its two messages.
-fn seed_apart(bench: &Bench, store: &mut Store) {
+/// A verdict under the rules' version 2.
+fn checked(reasons: u8) -> Apart {
+    Apart {
+        reasons,
+        version: 2,
+    }
+}
+
+/// Mails for the agents' view, with the verdicts the writer commits
+/// under the rules' version 2: a plain one, one with a password, one never
+/// checked, and a conversation set apart by one of its two messages
+/// (confidential).
+fn seed_apart(store: &mut Store) {
+    store.set_apart_version(2).unwrap();
     let mails = [
         Mail {
             n: 1,
             subject: "Projet Kestrel",
             from: ("Claire", "claire@example.com"),
             text: "Le projet avance.".to_owned(),
+            apart: checked(0),
             ..Mail::default()
         },
         Mail {
@@ -671,6 +687,7 @@ fn seed_apart(bench: &Bench, store: &mut Store) {
             subject: "Accès Kestrel",
             from: ("Inès", "ines@example.com"),
             text: "Projet : mot de passe zanzibar42.".to_owned(),
+            apart: checked(1),
             ..Mail::default()
         },
         Mail {
@@ -686,6 +703,7 @@ fn seed_apart(bench: &Bench, store: &mut Store) {
             subject: "Budget",
             from: ("Léa", "lea@partenaire.example"),
             text: "Le budget du projet, mot pangolin.".to_owned(),
+            apart: checked(0),
             ..Mail::default()
         },
         Mail {
@@ -694,23 +712,13 @@ fn seed_apart(bench: &Bench, store: &mut Store) {
             subject: "Re: Budget",
             from: ("Léa", "lea@partenaire.example"),
             text: "Confidentiel.".to_owned(),
+            apart: checked(2),
             ..Mail::default()
         },
     ];
     for mail in &mails {
         put(store, mail);
     }
-    // The verdicts ticket 5's writer will commit: checked under the rules'
-    // version 2, 2 a secret, 5 confidential, 3 never checked.
-    bench
-        .sql()
-        .execute_batch(
-            "UPDATE meta SET apart_version = 2;
-             UPDATE messages SET apart_version = 2 WHERE id IN (1, 2, 4, 5);
-             UPDATE messages SET apart = 1 WHERE id = 2;
-             UPDATE messages SET apart = 2 WHERE id = 5;",
-        )
-        .unwrap();
 }
 
 fn agent(mask: u8, senders: &[&str]) -> Audience {
@@ -729,7 +737,7 @@ fn counts(r: &Results) -> (u64, u64, &[(i32, u64)]) {
 fn for_an_agent_a_word_only_set_apart_mail_holds_changes_no_count() {
     let bench = Bench::new();
     let mut store = bench.open();
-    seed_apart(&bench, &mut store);
+    seed_apart(&mut store);
     let both = agent(0b11, &[]);
     // The user finds each word.
     for word in ["zanzibar42", "quetzal", "pangolin"] {
@@ -803,7 +811,7 @@ fn for_an_agent_a_word_only_set_apart_mail_holds_changes_no_count() {
 fn toggles_senders_and_by_hand_act_at_the_next_query() {
     let bench = Bench::new();
     let mut store = bench.open();
-    seed_apart(&bench, &mut store);
+    seed_apart(&mut store);
     // Confidential not counted: Léa's conversation is back; a secret is
     // not counted: Inès's too. Never checked stays apart whatever.
     assert_eq!(
@@ -822,24 +830,21 @@ fn toggles_senders_and_by_hand_act_at_the_next_query() {
     let partner = agent(0, &["@partenaire.example"]);
     assert_eq!(search(&store, "pangolin", &partner).conversations, 0);
     // Rules newer than a verdict: unsure until checked again.
-    bench
-        .sql()
-        .execute("UPDATE meta SET apart_version = 3", [])
-        .unwrap();
+    assert!(store.set_apart_version(3).unwrap());
     assert_eq!(search(&store, "projet", &agent(0, &[])).conversations, 0);
-    bench
-        .sql()
-        .execute("UPDATE meta SET apart_version = 2", [])
-        .unwrap();
+    assert!(store.set_apart_version(2).unwrap());
+    assert!(!store.set_apart_version(2).unwrap());
+    assert_eq!(search(&store, "projet", &agent(0, &[])).conversations, 3);
     // By hand: by Gmail's conversation id, then by a root's Message-ID.
-    bench
-        .sql()
-        .execute(
-            "INSERT INTO apart_by_hand (gm_thrid, since) VALUES (1, 1700000000)",
-            [],
-        )
-        .unwrap();
+    let claire = search(&store, "from:claire", &Audience::User).page[0].id;
+    assert_eq!(store.set_apart_by_hand(claire, true).unwrap(), ByHand::Done);
     assert_eq!(search(&store, "projet", &agent(0, &[])).conversations, 2);
+    assert_eq!(
+        store.set_apart_by_hand(claire, false).unwrap(),
+        ByHand::Done
+    );
+    assert_eq!(search(&store, "projet", &agent(0, &[])).conversations, 3);
+    assert_eq!(store.set_apart_by_hand(claire, true).unwrap(), ByHand::Done);
     bench
         .sql()
         .execute_batch(

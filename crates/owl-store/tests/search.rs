@@ -8,8 +8,8 @@ use std::time::{Duration, Instant};
 
 use owl_query::{Clock, Day};
 use owl_store::{
-    Address, AddressRole, Audience, Content, FOLD_VERSION, Listed, NewAttachment, NewMessage, Step,
-    Store, TextStatus, fold,
+    Address, AddressRole, Apart, Audience, Content, FOLD_VERSION, Listed, NewAttachment,
+    NewMessage, Step, Store, TextStatus, fold,
 };
 use owl_types::{AgentsRead, GmMsgId, Uid, UidValidity};
 use unicode_normalization::UnicodeNormalization;
@@ -178,6 +178,7 @@ fn attachment_text_added_later_finds_its_message() {
             attachment,
             TextStatus::Text,
             Some("Bilan thermique, classe énergétique D"),
+            Apart::default(),
         )
         .unwrap();
     let found = store.search("thermique", 10).unwrap();
@@ -189,12 +190,17 @@ fn attachment_text_added_later_finds_its_message() {
 
     // Extracted again: the old text leaves the index.
     store
-        .set_attachment_text(attachment, TextStatus::Text, Some("Autre texte"))
+        .set_attachment_text(
+            attachment,
+            TextStatus::Text,
+            Some("Autre texte"),
+            Apart::default(),
+        )
         .unwrap();
     assert_eq!(store.search("thermique", 10).unwrap().count, 0);
     assert_eq!(store.search("autre", 10).unwrap().count, 1);
     store
-        .set_attachment_text(attachment, TextStatus::Bomb, None)
+        .set_attachment_text(attachment, TextStatus::Bomb, None, Apart::default())
         .unwrap();
     assert_eq!(store.search("autre", 10).unwrap().count, 0);
     assert_eq!(store.search("diagnostic", 10).unwrap().count, 1);
@@ -259,6 +265,9 @@ fn budget() {
         }])
         .unwrap();
     let validity = UidValidity(NonZeroU32::new(1).unwrap());
+    // Checked by the rules as the writer stores them, one in a hundred
+    // set apart: what an agent's search reads.
+    store.set_apart_version(1).unwrap();
     let started = Instant::now();
     let mut first = 1;
     while first <= n {
@@ -309,6 +318,10 @@ fn budget() {
                     }]
                 },
                 visible_text: m.body.clone(),
+                apart: Apart {
+                    reasons: u8::from(m.id % 100 == 0),
+                    version: 1,
+                },
                 ..NewMessage::default()
             })
             .collect();
@@ -316,24 +329,21 @@ fn budget() {
         for (m, put) in mails.iter().zip(puts) {
             if !m.att_text.is_empty() {
                 let (attachment, _) = store.attachments_of(put.id()).unwrap().remove(0);
+                let checked = Apart {
+                    reasons: 0,
+                    version: 1,
+                };
                 store
-                    .set_attachment_text(attachment, TextStatus::Text, Some(&m.att_text))
+                    .set_attachment_text(attachment, TextStatus::Text, Some(&m.att_text), checked)
                     .unwrap();
             }
         }
         first = last + 1;
     }
     let indexed = started.elapsed();
-    // Checked by the rules, one in a hundred set apart: what an agent's
-    // search reads.
     bench
         .sql()
-        .execute_batch(
-            "UPDATE meta SET apart_version = 1;
-             UPDATE messages SET apart_version = 1;
-             UPDATE messages SET apart = 1 WHERE id % 100 = 0;
-             PRAGMA wal_checkpoint(TRUNCATE);",
-        )
+        .execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")
         .unwrap();
     let size = std::fs::metadata(bench.dir.join("store.sqlite"))
         .unwrap()
