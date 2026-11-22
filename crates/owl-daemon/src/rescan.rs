@@ -40,6 +40,21 @@ impl Pass {
             Pass::Apart => "set apart",
         }
     }
+
+    /// The log's words when the pass starts, and when it ends (the tests
+    /// wait for them).
+    fn words(self) -> (&'static str, &'static str) {
+        match self {
+            Pass::Facts => (
+                "giving stored messages their facts",
+                "every message has its facts",
+            ),
+            Pass::Apart => (
+                "checking stored messages again",
+                "every message checked again",
+            ),
+        }
+    }
 }
 
 /// Where an account's pass is.
@@ -105,8 +120,9 @@ pub async fn run(daemon: Arc<Daemon>) {
                     Ok(Ok(None)) => progress.walk = Walk::Done,
                     Ok(Ok(Some(step))) => {
                         stepped = true;
+                        let (starting, ended) = pass.words();
                         if progress.walk == Walk::Start {
-                            tracing::info!(account = %account, pass = pass.name(), "rescanning stored messages");
+                            tracing::info!(account = %account, "{starting}");
                         }
                         progress.done += step.checked;
                         progress.walk = match step.next {
@@ -114,9 +130,8 @@ pub async fn run(daemon: Arc<Daemon>) {
                             None => {
                                 tracing::info!(
                                     account = %account,
-                                    pass = pass.name(),
                                     messages = progress.done,
-                                    "every stored message rescanned"
+                                    "{ended}"
                                 );
                                 Walk::Done
                             }
