@@ -1,0 +1,24 @@
+From: Agence Sud <agence@example.org>
+To: Ada Lovelace <adalovelace@gmail.com>
+Subject: Planning du chantier
+Date: Fri, 25 Sep 2026 08:00:00 +0000
+Message-ID: <planning@example.org>
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="sep"
+
+--sep
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+Bonjour, voici le planning de la semaine.
+
+--
+Ce message est confidentiel et destiné exclusivement à ses destinataires.
+S'il vous a été transmis par erreur, merci de le détruire.
+--sep
+Content-Type: text/plain; charset=utf-8; name="planning.txt"
+Content-Disposition: attachment; filename="planning.txt"
+Content-Transfer-Encoding: 8bit
+
+Lundi : pose du portail. Mardi : clôture.
+--sep--
