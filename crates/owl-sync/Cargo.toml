@@ -16,6 +16,7 @@ test-clock = []
 
 [dependencies]
 chrono.workspace = true
+owl-apart.workspace = true
 owl-config.workspace = true
 owl-imap.workspace = true
 owl-mime.workspace = true

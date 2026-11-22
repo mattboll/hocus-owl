@@ -5,9 +5,11 @@
 //! SIGTERM; SIGHUP reads the configuration again.
 
 mod adding;
+mod apart;
 mod daemon;
 mod extract;
 mod lock;
+mod rescan;
 mod syncing;
 mod writer;
 
@@ -145,6 +147,9 @@ async fn run(paths: Paths, file: ConfigFile, network: Network, spawner: Spawner)
             None
         }
     };
+    // Messages stored before the set-apart rules, or checked under older
+    // ones, checked again: newest first, beside everything else.
+    let rescanning = tokio::spawn(rescan::run(daemon.clone()));
     let why = loop {
         tokio::select! {
             _ = term.recv() => break "SIGTERM",
@@ -161,6 +166,8 @@ async fn run(paths: Paths, file: ConfigFile, network: Network, spawner: Spawner)
         extracting.abort();
         let _ = extracting.await;
     }
+    rescanning.abort();
+    let _ = rescanning.await;
     daemon.stop().await;
     if let Err(e) = std::fs::remove_file(&socket) {
         tracing::warn!(socket = %socket.display(), error = %e, "removing the socket");

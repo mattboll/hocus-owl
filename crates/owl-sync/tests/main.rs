@@ -1,5 +1,6 @@
 //! The crate's integration tests: one program, each test file a module.
 
+mod apart;
 mod bench;
 mod copy;
 mod copy_kills;

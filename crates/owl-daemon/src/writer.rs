@@ -14,8 +14,8 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use owl_store::{
-    AttachmentId, Checked, CopyPhase, GestureError, Options, Pace, PendingAttachment, ReadError,
-    Recorded, Rights, Store, StoreError, StoreState, TextStatus, Undone, Who,
+    Apart, AttachmentId, Checked, CopyPhase, GestureError, Options, Pace, PendingAttachment,
+    ReadError, Recorded, Rights, Store, StoreError, StoreState, TextStatus, Undone, Who,
 };
 use owl_sync::{Gone, Storage};
 use owl_types::{AccountId, AgentsDo, Gesture};
@@ -80,6 +80,8 @@ enum Job {
         id: AttachmentId,
         status: TextStatus,
         text: Option<String>,
+        /// The text's verdict, which joins its message's.
+        apart: Apart,
         reply: oneshot::Sender<Result<(), StoreError>>,
     },
     /// The sync's work on the store (owl-sync's [`Storage`]).
@@ -145,7 +147,7 @@ impl Writer {
             .spawn(move || {
                 let span = tracing::info_span!("writer", account = %id);
                 let _entered = span.enter();
-                let store = match Store::open(&folder, &id, Options::default()) {
+                let mut store = match Store::open(&folder, &id, Options::default()) {
                     Ok(store) => store,
                     Err(e) => {
                         tracing::error!(error = %e, "the store does not open");
@@ -153,6 +155,13 @@ impl Writer {
                         return;
                     }
                 };
+                // Verdicts under other rules than this program's are
+                // unsure from now on, until the rescan checks them again.
+                if let Err(e) = store.set_apart_version(owl_sync::apart::version()) {
+                    tracing::error!(error = %e, "the store does not open");
+                    let _ = opened_tx.send(Err(e.to_string()));
+                    return;
+                }
                 let changed = Changed {
                     seq: &seq_tx,
                     wake: &wake,
@@ -242,14 +251,20 @@ impl Writer {
         id: AttachmentId,
         status: TextStatus,
         text: Option<String>,
+        apart: Apart,
     ) -> Result<Result<(), StoreError>, Stopped> {
         self.ask(|reply| Job::AttachmentText {
             id,
             status,
             text,
+            apart,
             reply,
         })
         .await
+    }
+
+    pub fn account(&self) -> &AccountId {
+        &self.account
     }
 
     async fn ask<T>(&self, job: impl FnOnce(oneshot::Sender<T>) -> Job) -> Result<T, Stopped> {
@@ -387,9 +402,10 @@ fn serve(mut store: Store, jobs: &mpsc::Receiver<Job>, seq: &Changed<'_>, pace: 
                 id,
                 status,
                 text,
+                apart,
                 reply,
             } => {
-                let set = store.set_attachment_text(id, status, text.as_deref());
+                let set = store.set_attachment_text(id, status, text.as_deref(), apart);
                 seq.publish(&store);
                 if let Err(e) = &set {
                     tracing::error!(error = %e, "keeping an attachment's text");
@@ -436,7 +452,12 @@ fn next_attachment(store: &mut Store) -> Result<Option<ToRead>, StoreError> {
             return Ok(None);
         };
         if attachment.size > owl_extract::MAX_IN as u64 {
-            store.set_attachment_text(attachment.id, TextStatus::TooLarge, None)?;
+            store.set_attachment_text(
+                attachment.id,
+                TextStatus::TooLarge,
+                None,
+                Apart::default(),
+            )?;
             continue;
         }
         match store.read_raw(attachment.message) {
@@ -448,7 +469,12 @@ fn next_attachment(store: &mut Store) -> Result<Option<ToRead>, StoreError> {
                     error = %e,
                     "an attachment's message cannot be read: no text"
                 );
-                store.set_attachment_text(attachment.id, TextStatus::NoText, None)?;
+                store.set_attachment_text(
+                    attachment.id,
+                    TextStatus::NoText,
+                    None,
+                    Apart::default(),
+                )?;
             }
         }
     }

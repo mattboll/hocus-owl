@@ -143,6 +143,16 @@ pub enum Request {
         account: AccountId,
         action: CopyAction,
     },
+    /// A conversation set apart for agents by hand, or no longer
+    /// (search-mcp.md, section 7): kept by its stable identity, so new
+    /// messages are apart with it. Local only, the user's alone:
+    /// [`SetApartAnswer`].
+    SetApart {
+        account: AccountId,
+        /// `t1832`, or `m4512` for a message not in a conversation yet.
+        conversation: String,
+        on: bool,
+    },
 }
 
 /// What `copy` asks.
@@ -158,7 +168,7 @@ fn notify() -> Presence {
 }
 
 impl Request {
-    const NAMES: [&str; 8] = [
+    const NAMES: [&str; 9] = [
         "status",
         "gesture",
         "undo",
@@ -167,6 +177,7 @@ impl Request {
         "add_account",
         "start_copy",
         "copy",
+        "set_apart",
     ];
 }
 
@@ -422,6 +433,12 @@ pub struct StartCopyAnswer {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CopyAnswer {
+    /// What happens now, in plain words.
+    pub words: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SetApartAnswer {
     /// What happens now, in plain words.
     pub words: String,
 }

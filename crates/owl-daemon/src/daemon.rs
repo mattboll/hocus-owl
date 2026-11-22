@@ -555,6 +555,11 @@ impl Handler for Link {
             }
             Request::StartCopy { account } => answer(daemon.start_copy(&account).await?),
             Request::Copy { account, action } => answer(daemon.copy(&account, action).await?),
+            Request::SetApart {
+                account,
+                conversation,
+                on,
+            } => answer(daemon.set_apart(peer, &account, &conversation, on).await?),
         }
     }
 }

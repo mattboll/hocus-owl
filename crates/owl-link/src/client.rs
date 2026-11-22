@@ -21,8 +21,8 @@ use tokio::task::JoinHandle;
 use crate::frame::{self, Read};
 use crate::message::{
     AddAccountAnswer, AppPassword, CheckAnswer, ClientLine, CopyAction, CopyAnswer, Event,
-    GestureAnswer, Hello, PROTOCOL, Problem, Request, ServerLine, StartCopyAnswer, StatusAnswer,
-    SubscribeAnswer, UndoAnswer, Welcome, answer_as,
+    GestureAnswer, Hello, PROTOCOL, Problem, Request, ServerLine, SetApartAnswer, StartCopyAnswer,
+    StatusAnswer, SubscribeAnswer, UndoAnswer, Welcome, answer_as,
 };
 
 /// Events waiting to be read; past this, new ones are dropped (the change
@@ -212,6 +212,21 @@ impl Client {
         action: CopyAction,
     ) -> Result<CopyAnswer, CallError> {
         self.typed(Request::Copy { account, action }).await
+    }
+
+    /// Sets `conversation` apart for agents, or brings it back.
+    pub async fn set_apart(
+        &self,
+        account: AccountId,
+        conversation: &str,
+        on: bool,
+    ) -> Result<SetApartAnswer, CallError> {
+        self.typed(Request::SetApart {
+            account,
+            conversation: conversation.to_owned(),
+            on,
+        })
+        .await
     }
 
     /// The next event; `None` once the connection has ended.
