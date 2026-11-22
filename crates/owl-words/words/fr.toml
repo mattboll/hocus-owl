@@ -148,3 +148,35 @@ two_digit_year = "{name}: veut l’année en quatre chiffres, comme 05/03/2024 ;
 important = { one = "{name} : {n} important non lu", other = "{name} : {n} importants non lus" }
 unread = { one = "{name} : {n} non lu", other = "{name} : {n} non lus" }
 all_read = "{name} : tout est lu"
+
+[window]
+search = "Chercher"
+search_in = "Chercher dans {name} : des mots, from:, has:attachment, after:mars 2024…"
+daemon_gone = "Le processus de fond de hocus-owl s’est arrêté"
+reconnecting = "Nouvel essai toutes les 2 secondes."
+daemon_not_started = "Le processus de fond de hocus-owl n’a pas démarré"
+retry = "Réessayer"
+step = "{at} sur {of}"
+
+[refusal]
+protocol = "Le processus de fond de hocus-owl est d’une autre version : redémarre-le."
+no_such_account = "Ce compte n’est plus dans hocus-owl."
+account_error = "La copie de ce compte ne s’ouvre pas."
+store_error = "La copie sur cet ordinateur a refusé."
+stopping = "hocus-owl s’arrête."
+bad_account = "Cette adresse ne peut pas être ajoutée."
+not_signed_in = "La connexion n’a pas abouti."
+survey_failed = "Le serveur n’a pas dit ce que contient son courrier."
+keyring = "Le trousseau a refusé le mot de passe."
+config = "Les réglages n’ont pas pu être écrits."
+no_such_conversation = "Cette conversation n’est plus là."
+kept = "Une copie gardée ne change plus : reconnecte le compte, ou efface la copie."
+not_kept = "Seule une copie gardée s’efface : retire d’abord le compte."
+no_such_attempt = "Cette connexion a expiré : recommence."
+bad_setting = "Ce réglage n’est pas valable."
+images_refused = "Ce mail ne prouve pas qui l’envoie : ses images ne s’affichent pas toujours."
+not_connected = "Ce compte n’est pas connecté pour l’instant."
+erase_failed = "La copie n’a pas pu être effacée."
+not_on_server = "Ce mail n’est plus sur le serveur."
+disk_full = "Le disque est plein."
+other = "hocus-owl n’a pas pu le faire."

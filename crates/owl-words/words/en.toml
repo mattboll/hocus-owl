@@ -165,3 +165,39 @@ two_digit_year = "{name}: needs the year in four digits, such as 05/03/2024; {va
 important = { one = "{name}: {n} important unread", other = "{name}: {n} important unread" }
 unread = { one = "{name}: {n} unread", other = "{name}: {n} unread" }
 all_read = "{name}: all read"
+
+# The window's own words (window-reading.md, sections 2 and 7).
+[window]
+search = "Search"
+search_in = "Search {name}: words, from:, has:attachment, after:march 2024…"
+daemon_gone = "hocus-owl’s background process has stopped"
+reconnecting = "Trying again every 2 seconds."
+daemon_not_started = "hocus-owl’s background process did not start"
+retry = "Try again"
+# A sheet's steps.
+step = "{at} of {of}"
+
+# The background process's refusals, by their code (owl-daemon's code.rs),
+# for the window; a sign-in's refusal is its reason's words (sign_in).
+[refusal]
+protocol = "hocus-owl’s background process is another version: restart it."
+no_such_account = "This account is no longer in hocus-owl."
+account_error = "This account’s copy does not open."
+store_error = "The copy on this computer refused."
+stopping = "hocus-owl is stopping."
+bad_account = "This address cannot be added."
+not_signed_in = "Signing in did not work."
+survey_failed = "The server did not say what its mail holds."
+keyring = "The keyring refused the password."
+config = "The settings could not be written."
+no_such_conversation = "This conversation is no longer here."
+kept = "A kept copy changes no more: reconnect the account, or erase the copy."
+not_kept = "Only a kept copy can be erased: remove the account first."
+no_such_attempt = "This sign-in has expired: start again."
+bad_setting = "This setting is not valid."
+images_refused = "This mail does not prove who sent it: its images are not shown always."
+not_connected = "This account is not connected right now."
+erase_failed = "The copy could not be erased."
+not_on_server = "This mail is no longer on the server."
+disk_full = "The disk is full."
+other = "hocus-owl could not do it."
