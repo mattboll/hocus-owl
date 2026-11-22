@@ -1,0 +1,22 @@
+# Known tracking redirectors (CONT-13): a link whose target is one of these
+# hosts, or under one, is named as a redirector, never called deceptive,
+# whatever its text says. Host suffixes, one a line; generic only: mail
+# services' click trackers and the big shorteners, not a list of senders.
+awstrack.me
+click.convertkit-mail.com
+clicks.mlsend.com
+ct.sendgrid.net
+email.mg.mailgun.net
+exacttarget.com
+hubspotlinks.com
+list-manage.com
+mailchi.mp
+mandrillapp.com
+mjt.lu
+r.sp1-brevo.net
+rs6.net
+safelinks.protection.outlook.com
+sendibt3.com
+sparkpostmail.com
+urldefense.com
+urldefense.proofpoint.com

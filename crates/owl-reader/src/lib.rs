@@ -1,0 +1,18 @@
+//! The reader (docs/spec/window-reading.md, section 6; decision 0003):
+//! every mail body is drawn by `hocus-owl-reader`, Blitz in a process of
+//! its own, in user and network namespaces where the system allows them,
+//! with no network code. As a library, its protocol and the client the
+//! window runs it with; the engine (Blitz, the cleaning step) builds with
+//! the `engine` feature, for the program.
+
+pub mod client;
+pub mod fonts;
+pub mod protocol;
+
+#[cfg(feature = "engine")]
+pub mod engine;
+
+pub use client::{Events, PROGRAM, Reader, Requests};
+pub use protocol::{
+    Body, ErrorCode, Event, Isolation, LaidOut, Link, Load, PointerKind, Rect, Request, Theme, Tile,
+};

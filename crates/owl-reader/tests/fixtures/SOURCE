@@ -1,0 +1,11 @@
+Written for hocus-owl by its maintainers. Licence: MIT (the repository's).
+People, companies and addresses are invented (RFC 2606 domains).
+
+- person-reply.html, wide-table.html, phishing.html: spike 4's corpus
+  (spikes/render/corpus/ours/01, 17 and 18), copied unmodified.
+- remote-vectors.html: spike 4's 20-remote-vectors.html (CONT-06: every
+  known way to load something), its port written PORT for the test's
+  listener.
+- cont-63.html: CONT-63's fixture, a heading, a link, a 2x2 table and an
+  image's text.
+- cerberus/: third-party, see its SOURCE.

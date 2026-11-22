@@ -6,7 +6,7 @@ targets = ["x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu"]
 
 [licenses]
 # Permissive licences only. MPL-2.0 and LGPL are allowed for crates named
-# here one by one, used unmodified (decision 0003); none yet.
+# here one by one, used unmodified (decision 0003).
 allow = [
     "MIT",
     "MIT-0",
@@ -22,7 +22,24 @@ allow = [
 confidence-threshold = 0.9
 # The list is a policy, not an inventory.
 unused-allowed-license = "allow"
-exceptions = []
+# Blitz's style engine and its parts (Firefox's Stylo, through the
+# reader, decision 0003): MPL-2.0, unmodified, their sources on crates.io.
+exceptions = [
+    { name = "app_units", allow = ["MPL-2.0"] },
+    { name = "cssparser", allow = ["MPL-2.0"] },
+    { name = "cssparser-macros", allow = ["MPL-2.0"] },
+    { name = "dtoa-short", allow = ["MPL-2.0"] },
+    { name = "selectors", allow = ["MPL-2.0"] },
+    { name = "stylo", allow = ["MPL-2.0"] },
+    { name = "stylo_atoms", allow = ["MPL-2.0"] },
+    { name = "stylo_derive", allow = ["MPL-2.0"] },
+    { name = "stylo_dom", allow = ["MPL-2.0"] },
+    { name = "stylo_static_prefs", allow = ["MPL-2.0"] },
+    { name = "stylo_traits", allow = ["MPL-2.0"] },
+    { name = "to_shmem", allow = ["MPL-2.0"] },
+    { name = "to_shmem_derive", allow = ["MPL-2.0"] },
+    { name = "uluru", allow = ["MPL-2.0"] },
+]
 
 [advisories]
 yanked = "deny"
