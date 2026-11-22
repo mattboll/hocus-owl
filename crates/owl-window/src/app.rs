@@ -115,6 +115,11 @@ impl Window {
         self.stores.get(account).and_then(|s| s.as_ref().ok())
     }
 
+    /// An account's state, while the background process answers.
+    pub fn state(&self, account: &AccountId) -> Option<&SyncStatus> {
+        self.states.get(account)
+    }
+
     fn rights(&self, account: &AccountId) -> Option<&AccountRights> {
         self.accounts.iter().find(|a| &a.id == account)
     }
@@ -158,7 +163,7 @@ impl Window {
             }
             Message::Retry => {
                 self.setup.attempt += 1;
-                self.link = Link::Starting;
+                self.unlinked(Link::Starting);
                 Task::none()
             }
             Message::Search(words) => {
@@ -172,7 +177,7 @@ impl Window {
     fn on_link(&mut self, event: LinkEvent) -> Task<Message> {
         match event {
             LinkEvent::Started { .. } => {
-                self.link = Link::Starting;
+                self.unlinked(Link::Starting);
                 Task::none()
             }
             LinkEvent::Connected(connection) => {
@@ -196,18 +201,25 @@ impl Window {
             }
             LinkEvent::Event(event) => self.on_event(*event),
             LinkEvent::Gone => {
-                self.link = Link::Gone;
+                self.unlinked(Link::Gone);
                 Task::none()
             }
             LinkEvent::NotStarted => {
-                self.link = Link::NotStarted;
+                self.unlinked(Link::NotStarted);
                 Task::none()
             }
             LinkEvent::Refused(problem) => {
-                self.link = Link::Refused(problem);
+                self.unlinked(Link::Refused(problem));
                 Task::none()
             }
         }
+    }
+
+    /// No background process answers: the window knows no account's
+    /// state (no pill, never a stale one); the banner says why.
+    fn unlinked(&mut self, link: Link) {
+        self.link = link;
+        self.states.clear();
     }
 
     fn on_event(&mut self, event: Event) -> Task<Message> {
@@ -362,7 +374,7 @@ fn header<'a>(w: &'a Window, look: Look) -> Element<'a, Message> {
     };
     let mut right = row![].spacing(6).align_y(Alignment::Center);
     if let Some(account) = account
-        && let Some(sync) = w.states.get(&account.id)
+        && let Some(sync) = w.state(&account.id)
     {
         let gmail = account
             .settings
