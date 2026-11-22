@@ -20,6 +20,7 @@ owl-config = { path = "crates/owl-config" }
 owl-extract = { path = "crates/owl-extract" }
 owl-imap = { path = "crates/owl-imap" }
 owl-link = { path = "crates/owl-link" }
+owl-mcp = { path = "crates/owl-mcp" }
 owl-mime = { path = "crates/owl-mime" }
 owl-query = { path = "crates/owl-query" }
 owl-secrets = { path = "crates/owl-secrets" }
@@ -46,6 +47,10 @@ markup5ever_rcdom = "0.40.1"
 rcgen = { version = "0.14", default-features = false, features = ["crypto", "ring", "pem"] }
 simplecss = "0.2.2"
 rusqlite = { version = "0.43", features = ["bundled"] }
+# The MCP server (decision 0005, spike 11): the official Rust SDK, its
+# stdio transport; its client and child-process transport for the tests.
+rmcp = { version = "3.11", default-features = false, features = ["macros", "server", "transport-io"] }
+schemars = "1.2"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0.145"
 sha2 = "0.11.1"
