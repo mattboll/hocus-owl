@@ -35,7 +35,7 @@ pub async fn run(daemon: Arc<Daemon>, program: PathBuf, wake: Arc<Notify>) {
             match writer.next_attachment().await {
                 Ok(Ok(Some(to_read))) => {
                     read_one = true;
-                    if !read(&writer, &program, to_read).await {
+                    if !read(&writer, &program, &daemon.worker, to_read).await {
                         refused = true;
                     }
                 }
@@ -54,7 +54,12 @@ pub async fn run(daemon: Arc<Daemon>, program: PathBuf, wake: Arc<Notify>) {
 
 /// One attachment read and its status kept; false when the store refused
 /// it.
-async fn read(writer: &Writer, program: &Path, to_read: ToRead) -> bool {
+async fn read(
+    writer: &Writer,
+    program: &Path,
+    worker: &tokio::sync::Mutex<()>,
+    to_read: ToRead,
+) -> bool {
     let ToRead { attachment, raw } = to_read;
     let part = attachment.part.clone();
     let bytes = tokio::task::spawn_blocking(move || owl_mime::attachment_bytes(&raw, &part))
@@ -64,6 +69,7 @@ async fn read(writer: &Writer, program: &Path, to_read: ToRead) -> bool {
     let outcome = match bytes {
         Some(bytes) => {
             let hint = Hint::new(&attachment.mime_type, attachment.name.as_deref());
+            let _one = worker.lock().await;
             match owl_extract::extract(program, &bytes, &hint, &Limits::default()).await {
                 Ok(outcome) => outcome,
                 Err(e) => {
