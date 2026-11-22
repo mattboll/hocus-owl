@@ -4,6 +4,7 @@
 
 mod accounts;
 mod add_account;
+mod apart;
 mod common;
 mod extract;
 mod link;

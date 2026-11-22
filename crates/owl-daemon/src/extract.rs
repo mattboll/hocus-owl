@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use owl_extract::{Hint, Limits, Outcome};
-use owl_store::TextStatus;
+use owl_store::{Apart, TextStatus};
 use tokio::sync::Notify;
 
 use crate::daemon::Daemon;
@@ -94,8 +94,30 @@ async fn read(
         status = ?status,
         "attachment read"
     );
+    // Checked before it is indexed, off the writer: the verdict comes in
+    // the same transaction as the text (search-mcp.md, section 7).
+    let (text, apart) = match text {
+        Some(text) => {
+            let checked = tokio::task::spawn_blocking(move || {
+                let apart = owl_sync::apart::attachment_text(&text);
+                (Some(text), apart)
+            })
+            .await;
+            match checked {
+                Ok(checked) => checked,
+                // Not the file's doing: it stays pending.
+                Err(e) => {
+                    tracing::error!(error = %e, "checking an attachment's text");
+                    return false;
+                }
+            }
+        }
+        None => (None, Apart::default()),
+    };
     matches!(
-        writer.attachment_text(attachment.id, status, text).await,
+        writer
+            .attachment_text(attachment.id, status, text, apart)
+            .await,
         Ok(Ok(()))
     )
 }

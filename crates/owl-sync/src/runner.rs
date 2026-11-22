@@ -17,7 +17,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant, SystemTime};
 
 use owl_config::{Account, Presence};
-use owl_imap::{Class, Idled, Kind, ReadSession};
+use owl_imap::{Class, Examined, Idled, Kind, ReadSession};
 use owl_secrets::SignIn;
 use owl_store::CopyPhase;
 use owl_types::Words;
@@ -561,6 +561,9 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
         let mut stop = sh.stop.subscribe();
         let mut last_used = Instant::now();
         let mut woken_at: Option<Instant> = None;
+        // The UIDNEXT a paused rest last woke for: once, so mail All Mail
+        // never gives cannot keep it from idling.
+        let mut woke_for: Option<u32> = None;
         loop {
             let now = Instant::now();
             let state = match self.storage.run(|s| s.sync_state()).await {
@@ -736,20 +739,27 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
                 // Paused, the account holds this one connection (copy.md
                 // section 7), which idles on INBOX itself: new mail and
                 // changes still come within seconds.
-                let rested = async {
-                    session.examine("INBOX").await?;
-                    let leave = async {
-                        tokio::select! {
-                            c = controls.recv() => control = Some(c.unwrap_or(Control::Stop)),
-                            () = sh.wake.notified() => {}
-                            () = sleep_until(deadline.into()) => {}
-                            () = interrupted(&mut suspends, &mut stop) => {}
-                        }
-                    };
-                    session.idle(sched.idle_renew, leave).await
+                let examined = match session.examine("INBOX").await {
+                    Ok(examined) => examined,
+                    Err(e) => return self.failed(sh, w, CopyError::Imap(e), expires_at, session),
+                };
+                if examined.uid_next != woke_for && self.inbox_moved(&examined).await {
+                    // Mail that came since the last catch-up is in this
+                    // EXAMINE's counts, and IDLE tells only of what comes
+                    // after it: caught up first (#61).
+                    woke_for = examined.uid_next;
+                    woken_at.get_or_insert(now);
+                    continue;
                 }
-                .await;
-                match rested {
+                let leave = async {
+                    tokio::select! {
+                        c = controls.recv() => control = Some(c.unwrap_or(Control::Stop)),
+                        () = sh.wake.notified() => {}
+                        () = sleep_until(deadline.into()) => {}
+                        () = interrupted(&mut suspends, &mut stop) => {}
+                    }
+                };
+                match session.idle(sched.idle_renew, leave).await {
                     Ok(idled) => {
                         // A `DONE` answered: the link is alive.
                         last_used = Instant::now();
@@ -915,6 +925,28 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
         self.clock.now() + at.saturating_duration_since(Instant::now()).as_secs() as i64
     }
 
+    /// Whether INBOX holds mail its last catch-up did not see, by the
+    /// UIDNEXT an EXAMINE just gave. A mailbox not located yet is the
+    /// copy's.
+    async fn inbox_moved(&self, examined: &Examined) -> bool {
+        let Some(next) = examined.uid_next else {
+            return false;
+        };
+        let checkpoint = self.storage.run(|s| s.checkpoint("INBOX")).await;
+        match checkpoint {
+            Ok(Ok(Some(cp))) => {
+                let validity = cp.validity.map(|v| v.0.get());
+                validity.is_some()
+                    && (validity != examined.uid_validity || cp.uid_next.is_none_or(|n| n < next))
+            }
+            Ok(Ok(None)) | Err(Gone) => false,
+            Ok(Err(e)) => {
+                tracing::error!(error = %e, "reading INBOX's checkpoints");
+                false
+            }
+        }
+    }
+
     // --- watch ---
 
     /// The *watch* connection: IDLE on INBOX, renewed every 25 minutes and
@@ -966,18 +998,22 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
                 }
             };
             suspends.mark_unchanged();
-            if let Err(e) = session.examine("INBOX").await {
-                tracing::warn!(error = %e, "the watch connection cannot examine INBOX");
-                drop(session);
-                tokio::select! {
-                    () = tokio::time::sleep(backoff.next(Duration::ZERO)) => {}
-                    () = until_true(&mut stop) => return,
+            let examined = match session.examine("INBOX").await {
+                Ok(examined) => examined,
+                Err(e) => {
+                    tracing::warn!(error = %e, "the watch connection cannot examine INBOX");
+                    drop(session);
+                    tokio::select! {
+                        () = tokio::time::sleep(backoff.next(Duration::ZERO)) => {}
+                        () = until_true(&mut stop) => return,
+                    }
+                    continue;
                 }
-                continue;
-            }
+            };
             backoff.reset();
-            if !first {
-                // What came while it was away.
+            // What came while it was away, or since *work*'s last catch-up:
+            // IDLE tells only of what comes after this EXAMINE (#61).
+            if !first || self.inbox_moved(&examined).await {
                 sh.wake();
             }
             first = false;

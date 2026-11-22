@@ -186,6 +186,22 @@ The answers are the MCP tools' JSON (`owl_link::reading`); their tests,
 the daemon's `reading::`, seed stores with `owl_sync::whole` and set the
 set-apart verdicts in SQL.
 
+Set apart (search-mcp.md section 7): each message's verdict
+(`owl_sync::apart`, owl-apart's rules) commits with its index entry, an
+attachment text's with that text; each conversation's state (migration
+0005, kept by triggers: `apart_conversations`, and carried on each of its
+messages as `conversation_apart`, set apart by hand included) is masked
+at query time by the account's `set-apart-*` settings
+(`owl_sync::apart::audience`, read at each request). A text that trips a
+rule on its way to an agent sets its message apart there and then
+(`owl_sync::apart::outgoing`, in the reading requests). Messages stored
+before the rules, or checked under older ones, are checked again by the
+background process's rescan (`owl_sync::rescan`, run by the daemon's
+`src/rescan.rs`: newest first, small steps on the writer, from the start
+again after a restart; it logs "every message checked again"). The link's
+`set_apart` sets a conversation apart by hand, the user's request alone.
+Their tests: owl-store's and owl-sync's `apart::`, the daemon's `apart::`.
+
 The MCP server (search-mcp.md section 5, crate `owl-mcp`, on rmcp) is
 `hocus-owl mcp --agent NAME`, on stdin and stdout, its logs on stderr: the
 seven reading tools, each one request on the link under an `mcp` hello,

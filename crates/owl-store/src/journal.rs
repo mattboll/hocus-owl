@@ -471,10 +471,14 @@ pub enum ChangeKind {
     Cancelled,
     /// The server answered a record.
     Settled,
+    /// A message found set apart after it was stored (an attachment's
+    /// text, a text checked again on its way to an agent), or its
+    /// conversation set apart by hand, or no longer.
+    Apart,
 }
 
 impl ChangeKind {
-    const ALL: [ChangeKind; 8] = [
+    const ALL: [ChangeKind; 9] = [
         ChangeKind::Message,
         ChangeKind::Attachment,
         ChangeKind::Damaged,
@@ -483,6 +487,7 @@ impl ChangeKind {
         ChangeKind::Gesture,
         ChangeKind::Cancelled,
         ChangeKind::Settled,
+        ChangeKind::Apart,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -495,6 +500,7 @@ impl ChangeKind {
             ChangeKind::Gesture => "gesture",
             ChangeKind::Cancelled => "cancelled",
             ChangeKind::Settled => "settled",
+            ChangeKind::Apart => "apart",
         }
     }
 }

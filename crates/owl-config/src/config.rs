@@ -52,6 +52,15 @@ pub struct Account {
     pub agents_read: AgentsRead,
     #[serde(default = "read_only")]
     pub agents_do: AgentsDo,
+    /// Mail with a password, a code or a key is set apart for agents.
+    #[serde(default = "yes")]
+    pub set_apart_secrets: bool,
+    /// Mail marked "confidentiel", "NDA", "ne pas diffuser"… is set apart.
+    #[serde(default = "yes")]
+    pub set_apart_confidential: bool,
+    /// Senders whose mail is set apart: addresses, or `@domain`.
+    #[serde(default)]
+    pub set_apart_senders: Vec<String>,
     /// Megabytes the copy may fetch each rolling 24 hours (copy.md
     /// section 6; Gmail allows 2,500).
     #[serde(default = "daily_budget_mb")]
@@ -88,6 +97,9 @@ impl Account {
             goa_account: None,
             agents_read: nothing(),
             agents_do: read_only(),
+            set_apart_secrets: true,
+            set_apart_confidential: true,
+            set_apart_senders: Vec::new(),
             daily_budget_mb: daily_budget_mb(),
             imap: None,
         }

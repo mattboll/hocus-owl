@@ -16,6 +16,7 @@ use std::time::{Duration, SystemTime};
 use owl_types::{AccountId, GmMsgId, LocalId, Uid};
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 
+use crate::apart::Apart;
 use crate::blob::{self, Read, hash_named, make_dir};
 use crate::error::{OpenError, PutError, ReadError, StoreError};
 use crate::faults::{self, Step, hook};
@@ -294,6 +295,10 @@ pub struct NewMessage<'a> {
     pub parsed: Parsed,
     /// Only with [`Content::Full`].
     pub fetch: Option<Fetch>,
+    /// The set-apart check's verdict, committed with the index entry: the
+    /// caller's, by `owl-apart`. Left at its default, the message is
+    /// never checked, and set apart for agents until it is.
+    pub apart: Apart,
 }
 
 /// What became of a message given to [`Store::put`].
@@ -665,12 +670,15 @@ impl Store {
     }
 
     /// An attachment's extracted text, or why there is none; its text
-    /// replaces any earlier one in the index.
+    /// replaces any earlier one in the index, and its verdict (`apart`,
+    /// the caller's check of that text) joins its message's in the same
+    /// transaction: nothing is searchable before it is checked.
     pub fn set_attachment_text(
         &mut self,
         id: AttachmentId,
         status: TextStatus,
         text: Option<&str>,
+        apart: Apart,
     ) -> Result<(), StoreError> {
         let tx = self
             .db
@@ -694,6 +702,15 @@ impl Store {
                 params![id.0, fold(text)],
             )
             .map_err(StoreError::sqlite("indexing an attachment"))?;
+            // Checked under other rules than its message, the message is
+            // checked again.
+            tx.execute(
+                "UPDATE messages SET apart = apart | ?2,
+                    apart_version = CASE WHEN apart_version = ?3 THEN apart_version ELSE 0 END
+                 WHERE id = ?1 AND (?2 & ~apart <> 0 OR apart_version <> ?3)",
+                params![message, apart.reasons, apart.version],
+            )
+            .map_err(StoreError::sqlite("setting an attachment's message apart"))?;
         }
         tx.execute(
             "INSERT INTO changes (what, message) VALUES ('attachment', ?1)",
@@ -872,9 +889,10 @@ pub(crate) fn insert_rows(
     tx.execute(
         "INSERT INTO messages (gm_msgid, gm_thrid, blob, size, internal_date, date, date_source,
                                message_id, subject, sender, flags, content, thread, in_reply_to,
-                               damage, charset_guess, hidden_chars, parsed, snippet)
+                               damage, charset_guess, hidden_chars, parsed, snippet, apart,
+                               apart_version)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18,
-                 ?19)",
+                 ?19, ?20, ?21)",
         params![
             m.gm_msgid.map(gm_id),
             m.gm_thrid.map(|t| t as i64),
@@ -895,6 +913,8 @@ pub(crate) fn insert_rows(
             m.hidden_chars as i64,
             m.parsed.as_str(),
             snippet(m),
+            m.apart.reasons,
+            m.apart.version,
         ],
     )
     .map_err(err("storing a message"))?;
@@ -995,7 +1015,7 @@ pub const SNIPPET_CHARS: usize = 160;
 /// What a list of results shows of a message's text: the first
 /// [`SNIPPET_CHARS`] characters of its visible text, each run of white
 /// space as one space. None while only its headers are here.
-pub(crate) fn snippet(m: &NewMessage<'_>) -> Option<String> {
+pub fn snippet(m: &NewMessage<'_>) -> Option<String> {
     match m.content {
         Content::Headers { .. } => None,
         Content::Full(_) => Some(

@@ -27,7 +27,8 @@ use owl_store::{
     ConversationId, Cursor, MAX_PAGE, MessageRead, MessageState, PAGE, ReadError, Reader,
     StoreError, TextStatus,
 };
-use owl_types::{AccountId, AgentName, AgentsRead, Origin};
+use owl_sync::Storage;
+use owl_types::{AccountId, AgentName, AgentsRead, LocalId, Origin};
 use serde_json::Value;
 
 use crate::daemon::{Daemon, answer, code as daemon_code};
@@ -130,23 +131,40 @@ fn agent_of(peer: &Peer) -> Option<&AgentName> {
         .flatten()
 }
 
-/// What the account's settings let `agent` see. Until the set-apart
-/// toggles and senders are settings (search-mcp.md section 7), both
-/// reasons count, as their defaults say, and no sender is named.
+/// What the account's settings let `agent` see, its set-apart toggles
+/// and senders included: read at each request, so a change acts on the
+/// next one.
 fn audience(agent: Option<&AgentName>, settings: &owl_config::Account) -> Audience {
-    match agent {
-        None => Audience::User,
-        Some(_) => Audience::Agent {
-            read: settings.agents_read,
-            mask: SECRET | CONFIDENTIAL,
-            senders: Vec::new(),
-        },
-    }
+    let origin = if agent.is_some() {
+        Origin::Mcp
+    } else {
+        Origin::Cli
+    };
+    owl_sync::apart::audience(origin, settings)
 }
 
-/// owl-apart's bits in `messages.apart`.
-const SECRET: u8 = 1;
-const CONFIDENTIAL: u8 = 2;
+/// Texts that tripped a rule as they left for an agent (search-mcp.md,
+/// section 7): their messages are set apart there and then, in the store,
+/// so the answer, and every one after it, is a stub.
+async fn set_apart_on_the_way(daemon: &Daemon, target: &Target, hits: Vec<(LocalId, u8)>) {
+    let Ok((writer, _)) = daemon.writer(target.id()) else {
+        return;
+    };
+    let account = target.id().clone();
+    let kept = writer
+        .run(move |store| -> Result<(), StoreError> {
+            for (id, reasons) in hits {
+                store.add_apart(id, reasons)?;
+            }
+            Ok(())
+        })
+        .await;
+    match kept {
+        Ok(Ok(())) => tracing::info!(account = %account, "set apart on its way to an agent"),
+        Ok(Err(e)) => tracing::error!(account = %account, error = %e, "setting mail apart"),
+        Err(_) => {}
+    }
+}
 
 fn agents_off() -> Problem {
     Problem::new(
@@ -739,7 +757,7 @@ async fn read_conversation(
     conversation: &str,
     cursor: Option<String>,
 ) -> Result<ConversationAnswer, Problem> {
-    let target = target(daemon, agent, account)?;
+    let target = Arc::new(target(daemon, agent, account)?);
     let Some(id) = ConversationId::parse(conversation) else {
         return Err(no_conversation(target.name(), conversation));
     };
@@ -747,6 +765,33 @@ async fn read_conversation(
         Some(text) => Some(Place::decode(&text).ok_or_else(old_cursor)?),
         None => None,
     };
+    // Twice at most: a text that trips a rule on its way sets its
+    // conversation apart, and the second answer is its stubs.
+    for _ in 0..2 {
+        match read_conversation_once(Arc::clone(&target), id, conversation, place).await? {
+            Read::Answer(answer) => return Ok(answer),
+            Read::Tripped(hits) => set_apart_on_the_way(daemon, &target, hits).await,
+        }
+    }
+    Err(Problem::new(
+        code::SET_APART,
+        set_apart_words(target.name()),
+    ))
+}
+
+/// A conversation's page, or the messages whose text tripped a rule on its
+/// way to an agent.
+enum Read {
+    Answer(ConversationAnswer),
+    Tripped(Vec<(LocalId, u8)>),
+}
+
+async fn read_conversation_once(
+    target: Arc<Target>,
+    id: ConversationId,
+    conversation: &str,
+    place: Option<Place>,
+) -> Result<Read, Problem> {
     let conversation = conversation.to_owned();
     blocking(move || {
         let reader = target.open()?;
@@ -795,6 +840,15 @@ async fn read_conversation(
                 continue;
             }
             let text = message_text(&reader, &target, m);
+            if let Text::Read(parsed) = &text {
+                let hit = owl_sync::apart::counted(
+                    &target.audience,
+                    owl_sync::apart::outgoing_message(parsed),
+                );
+                if hit != 0 {
+                    return Ok(Read::Tripped(vec![(m.id, hit)]));
+                }
+            }
             let mut chars = MESSAGE_CHARS;
             let (shaped, size, cut) = loop {
                 let (shaped, cut) = whole_message(&target, m, &text, offset, chars);
@@ -805,7 +859,7 @@ async fn read_conversation(
                 }
                 if !answer.messages.is_empty() {
                     answer.next_cursor = Some(here.encode());
-                    return Ok(answer);
+                    return Ok(Read::Answer(answer));
                 }
                 chars /= 2;
             };
@@ -823,7 +877,7 @@ async fn read_conversation(
             }
             offset = 0;
         }
-        Ok(answer)
+        Ok(Read::Answer(answer))
     })
     .await
 }
@@ -1135,6 +1189,16 @@ async fn attachment_text(
         }
         (None, None) => return Err(no_text(DAMAGED)),
     };
+    // Checked again on its way: a newer worker may read more than the
+    // one whose text was checked when it was indexed.
+    let hit = owl_sync::apart::counted(&target.audience, owl_sync::apart::outgoing(&text));
+    if hit != 0 {
+        set_apart_on_the_way(daemon, &target, vec![(found.message, hit)]).await;
+        return Err(Problem::new(
+            code::SET_APART,
+            set_apart_words(target.name()),
+        ));
+    }
     let (slice, cut) = chars_slice(&text, offset as usize, TEXT_CHARS);
     let chars = cut.map_or(slice.chars().count() as u64, |c| c.of);
     Ok(AttachmentTextAnswer {
