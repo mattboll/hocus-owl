@@ -63,6 +63,11 @@ gmail_limit = "Gmail paused downloads for {address} until about {at}"
 server_limit = "The server paused downloads for {address} until about {at}"
 offline = "Offline since {at}"
 bug = "{name} stopped on a bug of hocus-owl"
+# Signing in again, when the background process gives no reason (an
+# app password missing from the keyring).
+sign_in = "{name} needs to sign in again"
+quota_gmail = "{name}'s Gmail storage is over 90% full"
+quota_server = "{name}'s storage on the server is over 90% full"
 
 # What a banner offers.
 [state.action]
@@ -75,6 +80,35 @@ paste_new = "Paste the new one"
 open_gmail_settings = "Open Gmail's settings"
 show_copy = "Show where the copy is"
 copy_report = "Copy the report"
+
+# The sidebar (window-reading.md, section 4).
+[sidebar]
+accounts = "Accounts"
+on_demand = "On demand"
+kept = "Kept copies"
+add_account = "Add an account"
+settings = "{name}'s settings"
+open_in_gmail = "Open {name} in Gmail"
+# An on-demand account's line: when it was last caught up.
+checked_at = "checked at {at}"
+# A kept copy's line.
+read_only = "read-only"
+
+# The copy panel (copy.md, section 6): its three steps, the estimate, the
+# rolling 24 hours' budget.
+[copy_panel]
+title = "Copying {name}"
+percent = "{percent}%"
+headers = "The headers of everything"
+recent = "The last 30 days"
+rest = "The rest, newest first"
+mails = { one = "{count} mail", other = "{count} mails" }
+of = "{done} of {of}"
+left = "{duration} left"
+budget = "24 h: {used} of {of}"
+budget_spent = "{budget} downloaded in 24 hours: the copy resumes around {at}."
+pause = "Pause"
+resume = "Resume"
 
 # Signing in (copy.md, section 5), keyed by the sync's reason. Each names
 # the account; `service` is who refused (`service.gmail`, else the IMAP
