@@ -10,12 +10,12 @@ use std::os::unix::process::ExitStatusExt;
 
 use owl_query::{Clock, Day};
 use owl_store::{
-    Apart, Audience, ByHand, Content, ConversationId, Decision, Put, RescanAt, Step, Store,
+    Apart, Audience, ByHand, Content, ConversationId, Decision, Put, Reader, RescanAt, Step, Store,
     TextStatus, ThreadId,
 };
 use owl_types::{AgentsRead, LocalId};
 
-use crate::common::{Bench, Mail, Writer};
+use crate::common::{Bench, Mail, Writer, account};
 
 const RULES: u32 = 2;
 const SECRET: u8 = 1;
@@ -379,4 +379,30 @@ fn set_apart_by_hand_holds_for_messages_that_join_later() {
     assert_eq!(ConversationId::parse("x12"), None);
     assert_eq!(ConversationId::parse("t-1"), None);
     assert_eq!(ConversationId::parse("t"), None);
+}
+
+/// The user's list of what is set apart, page by page: a page that holds
+/// the last conversations says there is no next one.
+#[test]
+fn the_set_apart_list_s_last_page_has_no_next() {
+    let bench = Bench::new();
+    let mut store = bench.open();
+    store.set_apart_version(RULES).unwrap();
+    put(&mut store, 1, 700, checked(SECRET));
+    put(&mut store, 2, 800, checked(CONFIDENTIAL));
+    put(&mut store, 3, 900, checked(0));
+    let reader = Reader::open(&bench.dir, &account("travail")).unwrap();
+    let mask = SECRET | CONFIDENTIAL;
+
+    let whole = reader.set_apart_list(mask, &[], 2, None).unwrap();
+    assert_eq!(whole.listed.len(), 2);
+    assert_eq!(whole.next, None, "both on one page");
+
+    let first = reader.set_apart_list(mask, &[], 1, None).unwrap();
+    assert_eq!(first.listed.len(), 1);
+    let next = first.next.expect("a second page");
+    let last = reader.set_apart_list(mask, &[], 1, Some(next)).unwrap();
+    assert_eq!(last.listed.len(), 1);
+    assert_ne!(last.listed[0].conversation, first.listed[0].conversation);
+    assert_eq!(last.next, None, "nothing after the last");
 }

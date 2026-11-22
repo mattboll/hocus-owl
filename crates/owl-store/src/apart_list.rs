@@ -164,7 +164,8 @@ pub(crate) fn list(
     let (date, key) = cursor.map_or((i64::MAX, i64::MAX), |c| (c.date, c.key));
     let date = bind.add(date);
     let key = bind.add(key);
-    let limit_at = bind.add(i64::from(limit));
+    // One more than the page: whether a next page exists.
+    let limit_at = bind.add(i64::from(limit) + 1);
     let sql = format!(
         "WITH {listed},
          newest(c, r, s, m) AS (
@@ -180,7 +181,7 @@ pub(crate) fn list(
          ORDER BY x.internal_date DESC, n.c DESC LIMIT {limit_at}"
     );
     type Row = (i64, u8, bool, i64, i64, String, i64);
-    let rows: Vec<Row> = db
+    let mut rows: Vec<Row> = db
         .prepare(&sql)
         .and_then(|mut s| {
             s.query_map(params_from_iter(&bind.0), |r| {
@@ -197,14 +198,15 @@ pub(crate) fn list(
             .collect()
         })
         .map_err(err("listing what is set apart"))?;
-    let next = (rows.len() == limit as usize)
-        .then(|| {
-            rows.last().map(|r| ApartCursor {
-                date: r.4,
-                key: r.0,
-            })
+    let next = if rows.len() > limit as usize {
+        rows.truncate(limit as usize);
+        rows.last().map(|r| ApartCursor {
+            date: r.4,
+            key: r.0,
         })
-        .flatten();
+    } else {
+        None
+    };
     let mut listed = Vec::with_capacity(rows.len());
     for (key, state, by_sender, newest, date, subject, messages) in rows {
         listed.push(ApartListed {
