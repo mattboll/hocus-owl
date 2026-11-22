@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use owl_config::{Presence, SignInMethod};
-use owl_types::{AccountId, Gesture};
+use owl_types::{AccountId, AgentsRead, Gesture};
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 use tokio::io::BufReader;
@@ -23,6 +23,10 @@ use crate::message::{
     AddAccountAnswer, AppPassword, CheckAnswer, ClientLine, CopyAction, CopyAnswer, Event,
     GestureAnswer, Hello, PROTOCOL, Problem, Request, ServerLine, StartCopyAnswer, StatusAnswer,
     SubscribeAnswer, UndoAnswer, Welcome, answer_as,
+};
+use crate::reading::{
+    AccountsAnswer, AgentsRightsAnswer, AttachmentTextAnswer, AttachmentsAnswer, ChangesAnswer,
+    ConversationAnswer, SearchAnswer,
 };
 
 /// Events waiting to be read; past this, new ones are dropped (the change
@@ -212,6 +216,98 @@ impl Client {
         action: CopyAction,
     ) -> Result<CopyAnswer, CallError> {
         self.typed(Request::Copy { account, action }).await
+    }
+
+    pub async fn accounts(&self) -> Result<AccountsAnswer, CallError> {
+        self.typed(Request::Accounts).await
+    }
+
+    /// `account` is an id, or `all`.
+    pub async fn search(
+        &self,
+        account: &str,
+        query: &str,
+        limit: Option<u32>,
+        cursor: Option<String>,
+    ) -> Result<SearchAnswer, CallError> {
+        self.typed(Request::Search {
+            account: account.to_owned(),
+            query: query.to_owned(),
+            limit,
+            cursor,
+        })
+        .await
+    }
+
+    pub async fn conversation(
+        &self,
+        account: &str,
+        conversation: &str,
+        cursor: Option<String>,
+    ) -> Result<ConversationAnswer, CallError> {
+        self.typed(Request::Conversation {
+            account: account.to_owned(),
+            conversation: conversation.to_owned(),
+            cursor,
+        })
+        .await
+    }
+
+    /// Of a query's messages, or a conversation's: give one of the two.
+    pub async fn attachments(
+        &self,
+        account: &str,
+        query: Option<&str>,
+        conversation: Option<&str>,
+        limit: Option<u32>,
+        cursor: Option<String>,
+    ) -> Result<AttachmentsAnswer, CallError> {
+        self.typed(Request::Attachments {
+            account: account.to_owned(),
+            query: query.map(str::to_owned),
+            conversation: conversation.map(str::to_owned),
+            limit,
+            cursor,
+        })
+        .await
+    }
+
+    pub async fn attachment_text(
+        &self,
+        account: &str,
+        attachment: i64,
+        offset: u64,
+    ) -> Result<AttachmentTextAnswer, CallError> {
+        self.typed(Request::AttachmentText {
+            account: account.to_owned(),
+            attachment,
+            offset,
+        })
+        .await
+    }
+
+    pub async fn changes(
+        &self,
+        account: Option<&str>,
+        cursor: Option<String>,
+    ) -> Result<ChangesAnswer, CallError> {
+        self.typed(Request::Changes {
+            account: account.map(str::to_owned),
+            cursor,
+        })
+        .await
+    }
+
+    pub async fn set_agents_rights(
+        &self,
+        account: &str,
+        read: AgentsRead,
+    ) -> Result<AgentsRightsAnswer, CallError> {
+        self.typed(Request::SetAgentsRights {
+            account: account.to_owned(),
+            read,
+        })
+        .await
     }
 
     /// The next event; `None` once the connection has ended.
