@@ -1,11 +1,11 @@
 # Sprint 6: triage
 
-Status: **proposed**, for the maintainer's approval; its questions are
-at the end. Tickets: [sprint-6-tickets.md](sprint-6-tickets.md). The
+Status: **proposed**, for the maintainer's approval; his answers of
+2026-11-22 are in "Choices, confirmed" at the end. Tickets: [sprint-6-tickets.md](sprint-6-tickets.md). The
 reference is the approved mockup
 ([mockups/index.html](../../mockups/index.html): its "Complète (v1)"
-view, minus writing and notifications; section 15 lists what its "Au
-Sprint 6" view must add), with the maintainer's words since. Built on
+view, minus writing and notifications, and its "Au Sprint 6" view,
+section 15), with the maintainer's words since. Built on
 decisions [0002](../decisions/0002-sync-protocol.md) (IMAP, deltas,
 the journal) and [0005](../decisions/0005-mcp-server.md) (agents'
 gestures), spikes 6 and 11, and Sprints 2–5
@@ -19,8 +19,9 @@ hocus-owl starts **changing mail on the server**, and only through one
 path: every gesture is a **journal record**, written before anything is
 sent, holding its undo; the background process alone sends it, as
 **deltas** (`+FLAGS`, `-X-GM-LABELS`), on a second, explicit wire guard
-that knows exactly which commands a gesture may send. Nothing deletes,
-nothing expunges, nothing empties.
+that knows exactly which commands a gesture may send. Nothing
+expunges, nothing empties; the two deletions this sprint allows are
+narrow and named (section 12, "Safety").
 
 In the window: **checkboxes** and "Tout cocher" (in the list and in
 search results), a **batch bar** ("Lire et ranger", "Lu", "Plus tard",
@@ -41,7 +42,7 @@ is checked against the server and finished, never done twice (S30).
 
 | Scenario | What this sprint gives it |
 |---|---|
-| S8 | "Lire et ranger" a whole fold; an agent's detail on a fold |
+| S8 | "Lire et ranger" a whole fold; agents' labels counted on its line |
 | S10 | The reason line for each kind of importance; "Toujours important" / "Jamais important" under the subject |
 | S12, S13 | Plus tard: tomorrow 9:00, next week, a date months away; back at the top, unread, "revenu"; late after the computer was off |
 | S14 | Mark unread: kept at the top, unread, no other ceremony |
@@ -93,11 +94,11 @@ without).
 |---|---|---|---|---|
 | **Lu** (`mark_read`) | read | `+FLAGS (\Seen)` | `+FLAGS (\Seen)` | `-FLAGS (\Seen)` where it was unread |
 | **Non lu** (`mark_unread`) | unread, kept at the top until opened | `-FLAGS (\Seen)` on the newest message | the same | `+FLAGS (\Seen)` |
-| **Lire et ranger** (`archive`) | read, out of the inbox | step 1 `+FLAGS (\Seen)`; step 2 `-X-GM-LABELS (\Inbox)` | step 1 `+FLAGS (\Seen)` in INBOX; step 2 `UID MOVE` INBOX → the archive folder (question 2) | `+X-GM-LABELS (\Inbox)`, or `UID MOVE` back to INBOX; `-FLAGS (\Seen)` where it was unread |
+| **Lire et ranger** (`archive`) | read, out of the inbox | step 1 `+FLAGS (\Seen)`; step 2 `-X-GM-LABELS (\Inbox)` | step 1 `+FLAGS (\Seen)` in INBOX; step 2 `UID MOVE` INBOX → the archive folder (below) | `+X-GM-LABELS (\Inbox)`, or `UID MOVE` back to INBOX; `-FLAGS (\Seen)` where it was unread |
 | **Remettre dans la boîte** (`move_to_inbox`) | in the inbox | `+X-GM-LABELS (\Inbox)`, and `-X-GM-LABELS` of a Plus tard label | `UID MOVE` to INBOX from the archive or a Plus tard folder | the reverse |
 | **Plus tard** (`later`) | out of the inbox, in Plus tard, with its time | step 1 `+X-GM-LABELS ("Plus tard/2026-12-03")`; step 2 `-X-GM-LABELS (\Inbox)` | `UID MOVE` INBOX → `Plus tard/2026-12-03` (created when missing) | back to the inbox, the label removed |
 | **Label** (`add_label`, `remove_label`; agents only) | the label | `±X-GM-LABELS ("name")` | not offered (section 10) | the reverse |
-| **Important** (`mark_important`, `unmark_important`; agents only) | the red dot | `±X-GM-LABELS` of the mark's label (question 5) | `±FLAGS ($Important)` (RFC 8457), where the server keeps keywords | the reverse |
+| **Important** (`mark_important`, `unmark_important`; agents only) | the red dot | `±X-GM-LABELS ("Marqué important")` (section 9) | `±FLAGS ($Important)` (RFC 8457), where the server keeps keywords | the reverse |
 | **Corbeille** (`trash`; the user only) | out of every list but `in:trash` | `UID MOVE` `\All` → `\Trash` | `UID MOVE` → `\Trash` | section 11 |
 
 - **Order inside a gesture**: what adds comes before what removes
@@ -117,6 +118,10 @@ without).
   opened or archived: a local mark only (the phone shows it unread at
   its date). It is S14's "two-minute snooze"; the mockup's "Dans 2
   minutes" in the Plus tard picker is not built (choice to confirm).
+- **The archive folder on a plain server**: its `\Archive` folder when
+  announced (RFC 6154), else an existing "Archive" or "Archives", else
+  "Archives", created at the first Ranger. The account's settings say
+  where ("Ranger met dans : Archives"); `archive-folder` keeps it.
 
 ### When the phone acts meanwhile (S29)
 
@@ -242,8 +247,10 @@ mockup's line "Par MCP, comme si tu l'avais fait…" is not built (no
 filler).
 
 **Annuler and `z`** undo the account's most recent record not undone,
-whoever made it, skipping openings and returns (Sprint 2's rule, which
-question 3 asks to keep or to bound to the toast). A record still
+whoever made it, skipping openings and returns: **at any time, one per
+press** (Sprint 2's rule, confirmed), the toast saying what was undone
+("Annulé : 4 conversations rangées par secretaire"), so nothing is
+undone blind. A record still
 waiting is cancelled; one sent is reversed as section 2 says. Undo is
 itself a record, which Annuler never picks (no redo).
 
@@ -283,12 +290,15 @@ conversations the fold lists at that moment: the window sends their
 ids, never "the fold", so mail arriving between the frame and the click
 is not archived unseen. The fold leaves; one toast, one undo (S8).
 
-**An agent's detail on a fold** (window-reading section 5 kept the line
-under the fold's title for it): question 4 chooses between labels
-counted on that line ("revue demandée 3 · CI rouge 2", from the labels
-agents put on the fold's mails) and a short note per fold source
-written by an agent. Without either, the line keeps the newest mail's
-subject.
+**The fold's line stays generic.** Under the title (the list's or the
+sender's name, else its address: Sprint 5), and only when an agent has
+put labels on some of the fold's mails, **those labels' names,
+counted** ("revue demandée 3 · CI rouge 2"). Their text is the agent's
+own; hocus-owl hard-codes no kind and adds no note of its own; without
+labels, nothing more is shown. Labels set by the user or Gmail's
+system labels are not counted: only those an agent's record set, as
+the journal knows them, while they are still on the mail. No per-fold
+note exists.
 
 ## 8. Plus tard
 
@@ -296,16 +306,18 @@ subject.
 "Ce soir" 18:00 (before 17:00 only), "Demain matin" 9:00, "La semaine
 prochaine" Monday 9:00, "Choisir une date…" (a month calendar, at 9:00,
 any day up to five years ahead), each with its key `1`–`5` and its
-date in words. The mockup's "La veille du concert" is question 8. Its
+date in words. No date is read from booking data: "Choisir une date…"
+covers S13. Its
 foot says the one fact the user must know: "Revient quand hocus-owl
 tourne ; si l'ordinateur est éteint à l'heure dite, au démarrage
 suivant, marqué en retard" (SYNC-35).
 
 **On the server** (needs §3: the phone and a reinstall must see it;
 SYNC-35): the conversation leaves the inbox and its messages that were
-in the inbox carry **`Plus tard/<date>`** (the mockup's label; its name
-and its cleanup are questions 1 and 5): a Gmail label, a folder on a
-plain server (with its own hierarchy delimiter). The time of day is
+in the inbox carry **one label per day, `Plus tard/<date>`** (the
+mockup's; named in the account's language at first use, `Later/<date>`
+in English, kept per account, both recognised): a Gmail label, a folder
+on a plain server (with its own hierarchy delimiter). The time of day is
 kept in the store; **the date is the server's**. A label of that form
 that hocus-owl did not set (another computer, a reinstall, the user on
 the phone) is honoured: it comes back that day at 9:00. On Gmail the
@@ -350,6 +362,12 @@ from elsewhere** sorts at the time it came back, with the chip "de
 retour dans la boîte" and "remis ailleurs ; hocus-owl n'y a pas
 touché". No conflict: we hold no record on it.
 
+**Cleanup**: on Gmail, a day's label **hocus-owl created** is removed
+(`DELETE`) once its date is past and `STATUS` says it holds nothing,
+just before: no mail is touched (section 12, "Safety"). On a plain
+server, never: there a folder's `DELETE` deletes its mail, so empty
+folders stay.
+
 **Who brings mail back while the computer is off**: nobody, in v1. A
 script in the user's own Google account is left for later (needs §5).
 
@@ -373,7 +391,11 @@ fold.
   yet: section 15).
 - **The mark** is set by agents only (`mark_important`), on the server
   (needs B1: "a label on the server"), so the phone and a reinstall
-  keep it: question 5. A mark removed on the phone removes the dot.
+  keep it: **a hocus-owl label, `Marqué important`** (named in the
+  account's language at first use, `Marked important` in English), on
+  plain servers the keyword `$Important` (RFC 8457). Never Gmail's own
+  "Important" (`\Important`), which Gmail sets by itself on much mail.
+  A mark removed on the phone removes the dot.
 - **The reason line** (Sprint 5's), the first that holds: "Important :
   <Gérard> t'écrit directement" · "ta règle, toujours pour <adresse>" ·
   "marqué important par <agent>" when this computer's journal holds the
@@ -435,7 +457,8 @@ exactly these sixteen):
 1. **A sheet asks**, with the count: "Mettre <n> conversations à la
    corbeille ?" — "Elles quittent ta boîte et tes recherches, ici et sur
    <Gmail>. Elles restent 30 jours dans la corbeille, puis Gmail les
-   supprime : d'ici là, « Remettre » les rend." (Gmail; on a plain
+   supprime : d'ici là, « Remettre » les rend. Ta copie les garde
+   aussi longtemps qu'elles y sont." (Gmail; on a plain
    server, "dans la corbeille du serveur", without a number of days).
    "Annuler" (default), "Mettre à la corbeille".
 2. **On Gmail**: every message of each conversation, `UID MOVE` from
@@ -451,8 +474,10 @@ exactly these sixteen):
    (`+X-GM-LABELS`); its `X-GM-MSGID` is read again from `COPYUID`'s
    UID (the catalogue's open question 3: does it survive?).
 4. **hocus-owl never empties the Trash** and never deletes from it.
-   What the local copy does once Gmail deletes a trashed mail after 30
-   days is question 6.
+   **When the server purges a mail the user himself put in the Trash**
+   (Gmail after its 30 days), its local copy is erased too: the one
+   narrow exception to "absence is never deletion", section 12,
+   "Safety"; the sheet's last sentence says it.
 
 ## 12. The background process's side
 
@@ -468,14 +493,41 @@ reading verbs and only:
 | `UID MOVE` | to INBOX, `\All`, `\Trash`, the archive folder, a Plus tard folder |
 | `UID COPY`, `UID EXPUNGE` | plain servers without MOVE only, for one move: copy, check `COPYUID`, `+FLAGS (\Deleted)`, `UID EXPUNGE` of exactly those UIDs (SYNC-04) |
 | `CREATE` | a Plus tard folder, the archive folder, the mark's label: names hocus-owl owns |
+| `DELETE` | Gmail only: a `Plus tard/<date>` label hocus-owl created, its date past, `STATUS` 0 just before |
 
-Anything else (`EXPUNGE`, `CLOSE`, `APPEND`, `DELETE`, `RENAME`, a
+Anything else (`EXPUNGE`, `CLOSE`, `APPEND`, another `DELETE`, `RENAME`, a
 `STORE` of another form, a `MOVE` elsewhere) is not written, the account
 goes to `error` as Sprint 3's guard does, and `status --wire` counts it.
 **Moving gestures need UIDPLUS** (Gmail and Dovecot have it): on a
 server without it, Ranger, Plus tard and Corbeille are absent for that
 account and its settings say why (choice to confirm). The watch
 connection uses this guard; the copy's connection keeps Sprint 3's.
+
+### Safety: the two deletions, and nothing else
+
+The hard rules stand (needs §6, `CLAUDE.md`): never delete mail on a
+server, never empty a folder, never send without the user's gesture,
+agents never send nor delete. This sprint allows exactly two deletions,
+both narrow:
+
+1. **On the server: an empty Plus tard label on Gmail** (section 8):
+   only a label hocus-owl created (the store remembers which), its date
+   past, `STATUS` 0 just before. It deletes no mail: a Gmail label is
+   not mail. Never on a plain server, where a folder's `DELETE` deletes
+   its mail.
+2. **On this computer: a mail the user trashed and the server purged**
+   (section 11). **"Absence on a server is never a deletion here"
+   keeps holding for everything else.** The local copy of a message is
+   erased (its rows, its index entry, its blob once no other row names
+   it) only when both hold: **its last journaled gesture is the user's
+   own `trash`** (not undone, not followed by any gesture, and not an
+   agent's: agents cannot trash), and a complete enumeration of
+   `\Trash` (and of `\All` on Gmail; of every synced mailbox elsewhere)
+   ended by a tagged OK finds it nowhere. Any other absence — expunged
+   on the phone, trashed on the phone or in the web page, trashed here
+   then put back and deleted elsewhere, gone for a reason nobody told —
+   leaves the message kept and marked `deleted_on_server` (SYNC-01,
+   CONT-31), as before.
 
 **The link** stays protocol 1: additions only.
 
@@ -491,8 +543,8 @@ connection uses this guard; the copy's connection keeps Sprint 3's.
 
 **Configuration**, per account, in `defaults.toml`: `important-always =
 []`, `important-never = []`, `archive-folder = ""` (plain servers:
-found or created, question 2), `later-label` and `important-label` (the
-names chosen at first use, question 5). `agents-do` (Sprint 2) is now
+section 2), `later-label` and `important-label` (the names chosen at
+first use, sections 8 and 9). `agents-do` (Sprint 2) is now
 honoured.
 
 ## 13. The store: migration 0007
@@ -508,7 +560,12 @@ Under Sprint 2's rules (only adds, every row kept, tested with rows):
   sent to, the MODSEQ answered, words). The JSON `targets` and `undo` of
   older records stay and are read as before.
 - **`later`**: (conversation by stable identity, due instant UTC, label,
-  the record that set it, `late`).
+  the record that set it, `late`); **`own_labels`**: the labels and
+  folders hocus-owl created (the only ones it may ever remove).
+- **Erasing a message** (section 12, "Safety", case 2): a store call,
+  in one transaction (its rows, its index entry, the blob swept once no
+  row names it), that refuses unless the journal shows the user's own
+  `trash` as its last gesture.
 - **`conversation_marks`**: (conversation, `on_top_since`, `back_at`,
   `back_planned`, `back_late`, `back_elsewhere`), the local marks the
   rows show.
@@ -543,8 +600,11 @@ two commands of a gesture, at the proxy's signal.
 | SYNC-35, S12, S13 | Plus tard to T on a test clock; the daemon stopped before T and started at T+2 h: back once, `late`, at the top, unread; two daemons on two stores of one Dovecot account: one effect, no flapping; the label removed by the phone: nothing comes back |
 | SYNC-40, S29 | our "Lu" waiting while the phone archives, stars and labels: all stand; an undo after the phone put the mail back: nothing taken from the phone |
 | SYNC-41 | offline: archive, undo, archive again, Plus tard on one conversation: one final state, sent with the UIDs of the moment |
+| Safety, case 1 | a past, empty `Plus tard/<date>` label hocus-owl created: one `DELETE` after `STATUS` 0; one holding a mail, one of today, one it did not create, any folder on Dovecot: never deleted |
+| Safety, case 2 | the user trashes a conversation and the Gmail layer then purges it from `\Trash`: its rows, index entry and blob gone; **a mail missing without that gesture is kept**: expunged by the phone, trashed by the phone, trashed here then "Remettre" then deleted elsewhere, trashed here while an enumeration is cut: each stays, `deleted_on_server`, found by search |
+| Folds | an agent's labels on three of a fold's mails counted on its line; the user's labels and Gmail's not counted; no labels, no line beyond the source |
 | S15 | an old conversation gets `\Inbox` back from the phone: "de retour dans la boîte", sorted at that time, no record |
-| S27, S28 | ten checked, `e`: the proxy sees the commands within 3 s; `z`: all ten back, unread ones unread |
+| S27, S28 | ten checked, `e`: the proxy sees the commands within 3 s; `z`: all ten back, unread ones unread; an hour and two other gestures later, `z` three times undoes them newest first, each toast naming what |
 | Rights | an agent without `tidy`, on a set-apart conversation, with 201 conversations, at 601 gestures a minute: refused in words; an agent's `trash` cannot be recorded; "Tout couper" cancels an agent's waiting records |
 | MCP | exactly sixteen tools; each tidying tool's answer and refusal through rmcp's child-process client; an agent's gesture shows the `gesture` event with its name |
 | Store | 0007 on a version-6 store with rows and Sprint 2 records: every row kept, old records still undoable |
@@ -557,9 +617,11 @@ archived; mark unread's effect on the conversation in Gmail's web page
 [?: does the newest message suffice]; the Plus tard label created and,
 two minutes later, the return; the mark's label; the Trash and its undo
 (labels back, `X-GM-MSGID` kept or re-read); `UNCHANGEDSINCE` accepted;
-the helper archiving as "the phone" while we mark read; the wire's
-counts (`status --wire`) free of `EXPUNGE` and `CLOSE`. The helper plays the phone and may
-write to the test account; nothing else does.
+the helper archiving as "the phone" while we mark read; a past, empty
+Plus tard label removed; the wire's counts (`status --wire`) free of
+`EXPUNGE` and `CLOSE`. The helper plays the phone and may write to the
+test account; nothing else does. (Gmail's 30-day purge cannot be waited
+for: case 2 of "Safety" is proven on the bench.)
 
 ## 15. The mockup: what its "Au Sprint 6" view adds
 
@@ -573,9 +635,9 @@ shows Sprint 5 plus this spec, and changes:
   only; the drafts choice absent.
 - **The account's settings** gain the rules: "Toujours importants",
   "Jamais importants", chips with ✕; and, for a plain server, where
-  "Ranger" puts mail (question 2).
-- **The Plus tard picker** without "Dans 2 minutes" (and without "La
-  veille du concert" unless question 8 keeps it).
+  "Ranger" puts mail.
+- **The Plus tard picker** without "Dans 2 minutes" nor "La veille du
+  concert".
 - **The reason line** of a mark: "marqué important par secretaire", or
   "(libellé « … »)" when only the label is known.
 - **An agent's toast** without its explaining line.
@@ -583,8 +645,11 @@ shows Sprint 5 plus this spec, and changes:
   attendent ici", the refused chip and the reader's "Réessayer".
 - **A late return** said on its row, without the banner; **after a
   crash** no "Tout est en ordre" banner: only what needs the user.
-- **The fold's line**: as question 4 decides.
-- **The phone panel's labels**: as questions 1 and 5 decide.
+- **The fold's line**: the source, and an agent's labels counted when
+  there are any (no "comptées par sorte").
+- **S28's words**: `z` undoes at any time, one gesture per press.
+- **The phone panel's labels**: `Plus tard/<date>` per day, `Marqué
+  important`.
 - The keys sheet: `#`, `* a`, `* n`.
 
 ## 16. The path to real mail
@@ -606,9 +671,22 @@ shows Sprint 5 plus this spec, and changes:
 | Pruning the journal and the change feed | Sprint 8 |
 | A script in the user's Google account bringing Plus tard back while the computer is off (needs §5) | when asked |
 | Labels for the user in the window (he does not use them); labels on plain servers (keywords) | when asked |
-| "Ce qui attend" | question 7 |
-| A date read from booking data for Plus tard | question 8 |
+| "Ce qui attend" (the inbox stays by date) | when asked |
+| A date read from booking data for Plus tard ("La veille du concert") | when asked |
 | Spam, "Supprimer définitivement", emptying anything | never (needs §6.3) |
+
+## Choices, confirmed
+
+The maintainer's answers of 2026-11-22.
+
+1. **Plus tard**: one label per day (`Plus tard/<date>`); hocus-owl deletes a label it created once its date is past and it is empty, on Gmail only; never a folder on a plain server.
+2. **Ranger on a plain server** without an announced archive: `\Archive`, else an existing "Archive" or "Archives", else "Archives" created at the first Ranger; the account's settings say where.
+3. **Undo**: `z` undoes the account's last gesture not yet undone, at any time, one per press; the toast says what was undone (as foundations built it).
+4. **A fold's line stays generic**: the source's name or address; and, when an agent has labelled some of its mails, those labels' names, counted, in the agent's own words. Nothing hard-coded, nothing without labels, no per-fold note.
+5. **An agent's important mark**: a hocus-owl label, `Marqué important` in the account's language (`$Important` on plain servers); the same language rule names `Plus tard/…`.
+6. **Trash**: when the server purges a mail the user himself put in the Trash, its local copy is erased too; the narrow exception of section 12's "Safety", every other absence still deleting nothing.
+7. **No "Ce qui attend"** in Sprint 6: the inbox stays by date.
+8. **No "La veille du concert"**: "Choisir une date…" covers S13.
 
 ## Choices to confirm
 
@@ -625,115 +703,3 @@ shows Sprint 5 plus this spec, and changes:
 11. On a server without UIDPLUS, Ranger, Plus tard and Corbeille are absent for that account; without `\Trash`, no Corbeille.
 12. Labels through MCP exist on Gmail accounts only in Sprint 6.
 13. Gestures go out on the watch connection (IDLE interrupted), so they never wait for the copy.
-
-## Questions for the maintainer
-
-1. **Plus tard on the server: one label per day, and what becomes of
-   the empty ones?** The mockup's `Plus tard/2026-12-03` tells the phone
-   and a reinstall the date; each day used leaves a label behind.
-   - (a) One label per day; hocus-owl removes a day's label once its
-     date is past and Gmail says it holds nothing (`DELETE` of an empty
-     label: no mail touched; a mail it still held would only lose the
-     label). On a plain server never: there, `DELETE` of a folder
-     deletes its mail, so empty folders stay.
-   - (b) One label per day, never removed: about one label per day of
-     use piles up in the phone's list.
-   - (c) One label `Plus tard`, dates on this computer only: nothing
-     piles up, but a reinstall or a second computer no longer knows
-     when (they come back at once), and the phone does not show when.
-
-   **Recommended: (a)** — the phone and a reinstall keep the date, and
-   the list stays short; it is the only server `DELETE` hocus-owl would
-   send, of a label it made, empty, past.
-
-2. **"Ranger" on an IMAP server that announces no archive folder.**
-   Gmail archives by removing `\Inbox`; a plain server needs a folder.
-   - (a) The `\Archive` folder if announced, else an existing
-     "Archive" or "Archives", else hocus-owl creates "Archives" at the
-     first Ranger; the account's settings show where.
-   - (b) The user picks the folder in the account's settings before
-     Ranger is offered.
-   - (c) No Ranger on such a server (only Lu, Plus tard, Corbeille).
-
-   **Recommended: (a)** — it works without setup (no terminal, no
-   sheet), as Thunderbird's "Archives" does.
-
-3. **How far back does Annuler (`z`) go?**
-   - (a) Only while the toast shows (10 s), as Gmail; afterwards each
-     conversation is put back by hand ("Remettre dans la boîte"). An
-     agent's gestures made while the window was closed are then undone
-     one by one.
-   - (b) `z` undoes the account's latest gesture not yet undone, at any
-     time, one per press, the toast saying what ("Annulé : 4
-     conversations rangées par secretaire"); openings and returns
-     skipped. What Sprint 2 built.
-   - (c) (a), plus one toast when the window comes back to the front
-     summing up the agents' gestures since ("secretaire a rangé 12
-     conversations — Annuler"), undoing them together.
-
-   **Recommended: (b)** — already built, and the only one that undoes an
-   agent's work done while he was away without per-mail clicks; the
-   toast names what was undone, so nothing is undone blind.
-
-4. **An agent's detail on a fold: labels or a note?**
-   - (a) **Labels**: the agent labels the fold's mails ("revue
-     demandée", "CI rouge"); the fold's line counts them ("revue
-     demandée 3 · CI rouge 2"). Always exact as mail comes and goes;
-     on the server (the phone sees the labels); Gmail only; no new tool.
-   - (b) **A note**: one line per fold source, written by an agent
-     (`annotate_fold`), shown under the title and named ("secretaire :
-     3 revues demandées, la CI de main rouge"); on this computer only;
-     goes stale until the agent writes again; every server.
-   - (c) Both.
-
-   **Recommended: (a)** — exact, nothing new to build or to trust, and
-   it uses the tools agents already have.
-
-5. **The assistant's "important" mark on the server: which sign?**
-   - (a) A label of hocus-owl's, named in the account's language at
-     first use (`Marqué important`), on plain servers the keyword
-     `$Important` (RFC 8457).
-   - (b) The star (`\Flagged`): the same on every server and visible on
-     the phone, but every star he puts himself also gives a red dot.
-   - (c) On this computer only: lost on a reinstall, invisible on the
-     phone (against needs B1's "a label on the server").
-
-   Not Gmail's own "Important" (`\Important`): Gmail sets it by itself
-   on much mail, and the dot would mean nothing. **Recommended: (a).**
-   The same rule names Plus tard's labels: in the window's language at
-   first use (`Plus tard/…` or `Later/…`), kept per account, both
-   recognised.
-
-6. **Trashed mail in the local copy once Gmail deletes it (after 30
-   days).**
-   - (a) Kept, like everything gone from the server (SYNC-01, CONT-31),
-     marked "plus sur Gmail · gardé ici", found only with `in:trash` or
-     `in:anywhere`.
-   - (b) Erased from the copy then: the only automatic local erasure,
-     following his own gesture 30 days earlier (the mockup's sheet
-     reads that way: "Ta copie les garde aussi longtemps qu'elles y
-     sont").
-
-   **Recommended: (a)** — the copy is the backup, and a trashed
-   newsletter costs little; erasing can come later as its own gesture.
-
-7. **"Ce qui attend" in Sprint 6?** (Sprint 5's choice 1 left it for
-   later.)
-   - (a) Not in Sprint 6: the inbox stays by date; Plus tard is a
-     sidebar place, returns sit at the top with their chip.
-   - (b) In Sprint 6, as a second view of the inbox (Important,
-     Revient, Replié, Le reste).
-
-   **Recommended: (a)** — triage first; decide after using it daily.
-
-8. **"La veille du concert": a date read from booking data in Plus
-   tard?** The mockup reads the event's date from the mail's structured
-   booking data (needs §3 allows it as a fact) and offers the day
-   before.
-   - (a) Later: "Choisir une date…" covers S13.
-   - (b) In Sprint 6: `owl-facts` reads schema.org reservations
-     (JSON-LD and microdata: events, flights, hotels), and the picker
-     offers "La veille de <l'événement>".
-
-   **Recommended: (a)** — it is a reading feature of its own (fixtures
-   from many senders); triage does not need it.

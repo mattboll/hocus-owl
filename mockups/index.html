@@ -744,6 +744,8 @@ svg{flex:none}
 .sc.s5{border-color:var(--deskacc);color:var(--text)}
 .sc.s5::after,.sc.s5p::after{content:"";position:absolute;top:-3px;right:-3px;width:8px;height:8px;border-radius:50%;background:var(--deskacc);box-shadow:0 0 0 2px var(--page)}
 .sc.s5p::after{background:linear-gradient(90deg,var(--deskacc) 50%,var(--swoff) 50%)}
+.sc.s6{border-color:var(--deskacc);color:var(--text)}
+.sc.s6::after{content:"";position:absolute;top:-3px;right:-3px;width:8px;height:8px;border-radius:50%;background:var(--page);box-shadow:inset 0 0 0 2px var(--deskacc),0 0 0 2px var(--page)}
 .sc.later{opacity:.5;border-style:dashed}
 .sc.later:hover,.sc.later[aria-pressed="true"]{opacity:1}
 .sleg{display:flex;gap:4px 12px;flex-wrap:wrap;font-size:11.5px;color:var(--faint)}
@@ -751,6 +753,7 @@ svg{flex:none}
 .sleg i{width:8px;height:8px;border-radius:50%;background:var(--deskacc);display:inline-block}
 .sleg i.p{background:linear-gradient(90deg,var(--deskacc) 50%,var(--swoff) 50%)}
 .sleg i.l{background:transparent;border:1px dashed var(--faint)}
+.sleg i.s6{background:transparent;box-shadow:inset 0 0 0 2px var(--deskacc)}
 .sprb{font-size:11.5px;font-weight:700;padding:3px 9px;border-radius:20px;white-space:nowrap;background:var(--deskacc);color:var(--onAcc)}
 .sprb.p{background:transparent;color:var(--text2);box-shadow:inset 0 0 0 1.5px var(--deskacc)}
 .sprb.l{background:transparent;color:var(--faint);box-shadow:inset 0 0 0 1px var(--ctlrim)}
@@ -926,12 +929,13 @@ button.mknote:hover{background:rgba(183,156,255,.18)}
 <header class="mk">
   <div class="mk-id">
     <span class="mk-mark">hocus-owl</span>
-    <span class="mk-sub">Maquette 2 · la référence du Sprint 5, « la fenêtre : la lecture » · le nom affiché reste à choisir · rien n'est codé · personnes, sociétés et projets inventés</span>
+    <span class="mk-sub">Maquette 2 · la référence des Sprints 5, « la lecture », et 6, « le tri » · le nom affiché reste à choisir · rien n'est codé · personnes, sociétés et projets inventés</span>
   </div>
   <div class="mk-ctl">
     <div class="seg" id="viewSeg" role="group" aria-label="La fenêtre montrée">
       <span class="seg-l">La fenêtre</span>
       <button type="button" data-view="s5" title="Seulement ce que le Sprint 5 livre : lire, chercher, régler les comptes">Au Sprint 5</button>
+      <button type="button" data-view="s6" title="Le Sprint 5, plus le tri du Sprint 6 : cocher, ranger, plus tard, annuler, l'importance, les gestes des agents ; sans l'écriture ni les bulles">Au Sprint 6</button>
       <button type="button" data-view="full" title="Avec le tri, l'écriture et les notifications des sprints suivants">Complète (v1)</button>
     </div>
     <div class="seg" id="varSeg" role="group" aria-label="La boîte">
@@ -945,7 +949,7 @@ button.mknote:hover{background:rgba(183,156,255,.18)}
       <button type="button" data-theme="light">Clair</button>
     </div>
     <button type="button" class="mk-btn" data-act="keys">Raccourcis <kbd>?</kbd></button>
-    <div class="sleg" aria-label="Légende des scénarios"><span><i></i>Sprint 5, la lecture</span><span><i class="p"></i>Sprint 5 en partie</span><span><i class="l"></i>plus tard : 6 le tri, 7 l'écriture, 8 l'usage quotidien</span></div>
+    <div class="sleg" aria-label="Légende des scénarios"><span><i></i>Sprint 5, la lecture</span><span><i class="p"></i>Sprint 5 en partie</span><span><i class="s6"></i>Sprint 6, le tri</span><span><i class="l"></i>plus tard : 7 l'écriture, 8 l'usage quotidien</span></div>
   </div>
 </header>
 <nav class="scen" id="scen" aria-label="Scénarios"></nav>
@@ -1142,7 +1146,7 @@ function world() {
   // older, read, kept in the box
   C.push(conv({ id: 'w23', acct: 'work', from: 'Inès Caron', subj: 'Re: Accès au serveur de recette', snip: 'C\'est ouvert, tu as les accès jusqu\'au 31 décembre.', at: D(-3, 10, 2), unread: false, cat: 'can', short: 'réponse reçue', why: [['n', 'Elle répond à ton mail ; tu l\'as déjà lue.']], fixes: ['important'], human: true }));
   // forge noise: folded
-  const noise = (fold, k, i, at) => C.push(conv({ id: `n-${fold}-${i}`, acct: 'work', from: BOTS[fold][i % BOTS[fold].length][0], subj: BOTS[fold][i % BOTS[fold].length][1], snip: '', at, fold, cat: 'noise', short: 'replié', why: [['n', FOLDS[fold].whyn]], bot: true, sq: true, av: FOLDS[fold].ic }));
+  const noise = (fold, k, i, at) => C.push(conv({ id: `n-${fold}-${i}`, acct: 'work', from: BOTS[fold][i % BOTS[fold].length][0], subj: BOTS[fold][i % BOTS[fold].length][1], snip: '', at, fold, cat: 'noise', short: 'replié', why: [['n', FOLDS[fold].whyn]], bot: true, sq: true, av: FOLDS[fold].ic, alabels: fold === 'agents' ? ({ 1: ['revue demandée'], 4: ['revue demandée'], 9: ['revue demandée'], 2: ['CI rouge'], 6: ['CI rouge'] })[i] : null }));
   for (let i = 0; i < 23; i++) noise('agents', 0, i, D(0, 8, 48 - i * 2));
   for (let i = 0; i < 9; i++) noise('ci', 0, i, D(0, 8, 40 - i * 5));
   for (let i = 0; i < 8; i++) noise('mrbots', 0, i, D(0, 8, 30 - i * 3));
@@ -1210,7 +1214,7 @@ function base() {
     sync: { work: { phase: 4 }, perso: { phase: 4 }, leo: { phase: 4, checked: D(0, 8, 40) } },
     pop: null, modal: null, comp: null, out: null, toast: null, bubbles: [], phone: null, off: null,
     banners: [], journal: seedJournal(), rules: [], quiet: null, leaving: new Set(), fresh: new Set(), bump: null, pulse: null,
-    asst: 'triage', asstQ: '', story: null, loaded: new Set(), openMsgs: new Set(), linkWarn: null, readOnOpen: true,
+    asst: 'triage', asstQ: '', story: null, loaded: new Set(), openMsgs: new Set(), linkWarn: null, readOnOpen: true, undos: [], pendIds: new Set(),
   };
 }
 function seedJournal() {
@@ -1244,7 +1248,7 @@ const unreadOf = a => inboxOf(a).filter(c => c.unread);
 function impWhy(c) {
   const k = impOf(c);
   if (k === 'direct') return `${c.from.split(' ')[0]} t'écrit directement`;
-  if (k === 'asst') return 'marqué important par l\'agent « secretaire »';
+  if (k === 'asst') return 'marqué important par secretaire';
   return S.imp[c.from] === 'always' ? `ta règle, toujours pour ${c.from}` : `ta règle${c.rule ? ' : ' + c.rule : ''}`;
 }
 
@@ -1261,6 +1265,9 @@ function ago(d) {
 }
 // ================= Sprint 5: what the window shows of each account =================
 const R5 = () => S.view === 's5';
+const R6 = () => S.view === 's6';
+// Writing (Sprint 7) and notifications (Sprint 8): absent from the Sprint 5 and Sprint 6 views.
+const NW = () => S.view !== 'full';
 function stateOf(id) {
   const y = S.sync[id] || {};
   if (S.net === 'offline') return 'offline';
@@ -1365,7 +1372,7 @@ function renderBanners() {
     const I = stateInfo(a.id);
     if (I.title) {
       let text = esc(I.text);
-      if (I.k === 'signin' && !R5()) text += ' 1 brouillon et 2 gestes attendent ici, et partiront après.';
+      if (I.k === 'signin' && !R5()) text += NW() ? ' 2 gestes attendent ici, et partiront après.' : ' 1 brouillon et 2 gestes attendent ici, et partiront après.';
       out.push(bannerHTML(I.kind, I.kind === 'warn' ? ic.warn(18) : ic.info(18), esc(I.title), text, I.acts));
     }
   }
@@ -1427,7 +1434,7 @@ function renderSide() {
   const outN = S.out && !['sent', 'countdown'].includes(S.out.state) ? 1 : 0;
   const apartN = S.ai[id] === 'most' ? inAcct(id).filter(apartOn).length : 0;
   put(el, `<div class="side-s">
-    ${R5() ? '' : `<button type="button" class="newmsg" data-act="newmsg" title="Nouveau message (c)">${ic.pen(16)}<span>Nouveau message</span><kbd>c</kbd></button>`}
+    ${NW() ? '' : `<button type="button" class="newmsg" data-act="newmsg" title="Nouveau message (c)">${ic.pen(16)}<span>Nouveau message</span><kbd>c</kbd></button>`}
     <div class="sh-t">Comptes<button type="button" class="ib" style="width:22px;height:22px" data-act="addacct" title="Ajouter un compte">${ic.plus(14)}</button></div>
     ${main.map(roomHTML).join('')}
     ${dem.length ? `<div class="sh-t">À la demande</div>${dem.map(roomHTML).join('')}` : ''}
@@ -1436,9 +1443,9 @@ function renderSide() {
     <div class="sep"></div>
     ${placeHTML('inbox', ic.inbox(17), 'Boîte de réception', inbN || '', attention(id).length ? 'hot' : '')}
     ${R5() ? '' : placeHTML('later', ic.clock(17), 'Plus tard', laterN || '')}
-    ${R5() ? '' : placeHTML('drafts', ic.pen(17), 'Brouillons', draftsOf(id) || '')}
+    ${NW() ? '' : placeHTML('drafts', ic.pen(17), 'Brouillons', draftsOf(id) || '')}
     ${placeHTML('sent', ic.sent(17), 'Envoyés', '')}
-    ${outN && !R5() ? placeHTML('outbox', ic.out(17), 'Boîte d\'envoi', outN, 'warn') : ''}
+    ${outN && !NW() ? placeHTML('outbox', ic.out(17), 'Boîte d\'envoi', outN, 'warn') : ''}
     ${placeHTML('all', ic.stack(17), 'Tout le courrier', acct(id).total)}
     ${apartN ? placeHTML('apart', ic.shield(17), 'Pas pour les agents', apartN) : ''}
   </div>
@@ -1681,7 +1688,7 @@ function pendingHTML() {
   return out;
 }
 function wrowHTML(c) {
-  return `<div class="wrow${S.sel === c.id ? ' open' : ''}" data-act="waitopen" data-cid="${c.id}" tabindex="0" title="${R5() ? 'Relire ce que tu as envoyé' : 'Écrire une relance'}"><span class="av" style="background:${c.color}">${esc(c.av)}</span><div class="mn"><b>${esc(c.toName)}${c.org ? ` <span style="font-weight:500;color:var(--faint)">· ${esc(c.org)}</span>` : ''}</b><span>${esc(c.subj)}</span></div><span class="d">${waitDays(c)} j sans réponse</span></div>`;
+  return `<div class="wrow${S.sel === c.id ? ' open' : ''}" data-act="waitopen" data-cid="${c.id}" tabindex="0" title="${NW() ? 'Relire ce que tu as envoyé' : 'Écrire une relance'}"><span class="av" style="background:${c.color}">${esc(c.av)}</span><div class="mn"><b>${esc(c.toName)}${c.org ? ` <span style="font-weight:500;color:var(--faint)">· ${esc(c.org)}</span>` : ''}</b><span>${esc(c.subj)}</span></div><span class="d">${waitDays(c)} j sans réponse</span></div>`;
 }
 function rowHTML(c, o = {}) {
   const cls = ['row', c.unread && 'unread', S.sel === c.id && 'open', S.checked.has(c.id) && 'checked', S.leaving.has(c.id) && 'leaving', S.fresh.has(c.id) && 'fresh', S.returning && S.returning.has(c.id) && 'returning'].filter(Boolean).join(' ');
@@ -1692,7 +1699,8 @@ function rowHTML(c, o = {}) {
   if (apartOn(c)) l3.push(`<span class="chip c-can" title="Les agents n'en voient que l'expéditeur et la date">${ic.shield(12)}pas pour les agents</span>${o.why ? `<span class="tagline">${esc(apartWhy(c).join(' · '))}</span>` : ''}`);
   if (c.gone) l3.push(`<span class="chip c-gone" title="Supprimé de Gmail ailleurs ; hocus-owl n'efface rien">plus sur Gmail · gardé ici</span>`);
   if (o.search) { const fa = foundInAtt(c, o.search); if (fa) l3.push(`<span class="tagline">${ic.clip(12)} trouvé dans le texte de ${esc(fa.name)}</span>`); }
-  if (c.draft && !R5()) l3.push(`<button type="button" class="chip c-draft" data-act="opendraft" data-cid="${c.id}">${ic.pen(12)}${c.draft.agent ? 'brouillon d\'un agent' : 'brouillon en cours'}</button><span class="tagline">enregistré ${short(c.draft.saved)} ${hm(c.draft.saved)}</span>`);
+  if (c.draft && !NW()) l3.push(`<button type="button" class="chip c-draft" data-act="opendraft" data-cid="${c.id}">${ic.pen(12)}${c.draft.agent ? 'brouillon d\'un agent' : 'brouillon en cours'}</button><span class="tagline">enregistré ${short(c.draft.saved)} ${hm(c.draft.saved)}</span>`);
+  if (c.refused && !R5()) l3.push(`<span class="chip c-wait">pas fait sur ${srv(acct(c.acct))}</span>`);
   if (c.later) l3.push(`<span class="chip c-later">${ic.clock(12)}revient ${when(c.later.at)}</span>`);
   if (S.out && S.out.cid === c.id && S.out.state !== 'sent') l3.push(`<span class="chip c-wait">${ic.out(12)}${['unknown', 'checking', 'notfound'].includes(S.out.state) ? 'envoi incertain' : 'en attente d\'envoi'}</span>`);
   const tm = short(c.back ? c.back.at : c.at);
@@ -1702,16 +1710,23 @@ function rowHTML(c, o = {}) {
   return `<div class="${cls}" data-cid="${c.id}" data-act="open" role="option" aria-selected="${S.sel === c.id}" tabindex="-1">
     ${R5() ? '' : `<button type="button" class="cbx" data-act="check" data-cid="${c.id}" role="checkbox" aria-checked="${S.checked.has(c.id)}" aria-label="Cocher ${esc(c.from)}"></button>`}
     <span class="av${c.sq ? ' sq' : ''}${c.bot ? ' bot' : ''}${c.unread ? ' dot' : ''}" style="background:${c.color}">${esc(c.av)}</span>
-    <div class="mn"><div class="l1"><span class="who">${esc(who)}</span>${c.n > 1 ? `<span class="n">${c.n}</span>` : ''}<span class="sp"></span>${at}${c.cat === 'susp' ? `<span class="chip c-susp">${ic.shield(12)}suspect</span>` : ''}${impOf(c) ? '<span class="impdot" title="Important"></span>' : ''}<span class="tm">${tm}</span></div>
+    <div class="mn"><div class="l1"><span class="who">${esc(who)}</span>${c.n > 1 ? `<span class="n">${c.n}</span>` : ''}<span class="sp"></span>${at}${c.cat === 'susp' ? `<span class="chip c-susp">${ic.shield(12)}suspect</span>` : ''}${impOf(c) ? '<span class="impdot" title="Important"></span>' : ''}<span class="tm">${!R5() && S.pendIds.has(c.id) ? `<span title="en attente" aria-label="en attente">${ic.clock(11)}</span> ` : ''}${tm}</span></div>
       <div class="l2">${l2}</div>${l3.length ? `<div class="l3">${l3.join('')}</div>` : ''}</div>
     ${R5() ? '' : `<div class="hov">${c.inbox ? `<button type="button" class="ib" data-act="archive" data-cid="${c.id}" title="Lire et ranger (e)">${ic.archive(16)}</button>` : `<button type="button" class="ib" data-act="tobox" data-cid="${c.id}" title="Remettre dans la boîte">${ic.inbox(16)}</button>`}
       <button type="button" class="ib" data-act="later" data-cid="${c.id}" title="Plus tard (b)">${ic.clock(16)}</button>
       <button type="button" class="ib" data-act="${c.unread ? 'read' : 'unread'}" data-cid="${c.id}" title="${c.unread ? 'Marquer lu (Maj+i)' : 'Non lu, garder en haut (Maj+u)'}">${c.unread ? ic.check(16) : ic.unread(16)}</button></div>`}
   </div>`;
 }
+// Sprint 6: the fold's line stays generic: the labels agents put on its mails, counted, in their own words; else its newest mail's subject.
+function foldLine(items) {
+  const n = {};
+  items.forEach(i => (i.alabels || []).forEach(l => { n[l] = (n[l] || 0) + 1; }));
+  const ls = Object.entries(n).sort((a, b) => b[1] - a[1]);
+  return ls.length ? ls.map(([l, k]) => `${l} ${k}`).join(' · ') : items[0].subj;
+}
 function foldHTML(k, items) {
   const f = FOLDS[k], open = S.openFolds.has(k), n = items.length;
-  const sum = verbSum(items);
+  const sum = R5() ? verbSum(items) : foldLine(items);
   return `<div class="fold${open ? ' open' : ''}${S.fresh.has('f-' + k) ? ' fresh' : ''}${S.leaving.has('f-' + k) ? ' leaving' : ''}">
     <div class="fh" data-act="fold" data-k="${k}" role="button" tabindex="0" aria-expanded="${open}"><span class="av sq bot">${f.ic}</span>
       <div class="ft"><b><span class="fn">${f.name}</span><span class="fc${S.bump === k ? ' bump' : ''}">${n}</span></b><span>${esc(sum)}</span></div>
@@ -1878,7 +1893,7 @@ function headersOnlyHTML(c) {
 function readerHTML() {
   if (S.comp && !S.comp.cid) return `<div id="compSlot"></div>`;
   const c = S.sel && cv(S.sel);
-  if (!c) return `<div class="empty"><div><b>Rien d'ouvert</b><kbd>j</kbd> <kbd>k</kbd> pour parcourir, <kbd>Entrée</kbd> pour lire, <kbd>/</kbd> pour chercher${R5() ? '' : ', <kbd>c</kbd> pour écrire'}, <kbd>?</kbd> pour tous les raccourcis.${R5() ? '' : `<br><br><button type="button" class="btn" data-act="newmsg">${ic.pen(14)}Nouveau message</button>`}</div></div>`;
+  if (!c) return `<div class="empty"><div><b>Rien d'ouvert</b><kbd>j</kbd> <kbd>k</kbd> pour parcourir, <kbd>Entrée</kbd> pour lire, <kbd>/</kbd> pour chercher${NW() ? '' : ', <kbd>c</kbd> pour écrire'}, <kbd>?</kbd> pour tous les raccourcis.${NW() ? '' : `<br><br><button type="button" class="btn" data-act="newmsg">${ic.pen(14)}Nouveau message</button>`}</div></div>`;
   const tb = (act, icon, t, k, x = '') => `<button type="button" class="tb" data-act="${act}" data-cid="${c.id}" title="${t}${k ? ' (' + k + ')' : ''}" ${x}>${icon}<span>${t}</span>${k ? `<kbd>${k}</kbd>` : ''}</button>`;
   const hdr = copiedOf(c) === 'headers';
   const thread = (c.thread || [{ from: c.from, email: c.email || '', at: c.at, to: 'toi', body: (c.snip || c.subj) + '\n\n' + (c.bot ? '— Reply to this email directly or view it on the web.' : '') }]);
@@ -1886,15 +1901,17 @@ function readerHTML() {
   const sentNote = S.out && S.out.cid === c.id && S.out.state === 'sent' ? `<div class="pendmsg" style="border-style:solid;border-color:var(--back)">${ic.check(16)}<span><b>Ta réponse est partie</b> à ${hm(S.out.at || S.now)}, une seule fois. Elle est dans Envoyés.</span></div>` : '';
   let compose = '';
   if (S.comp && S.comp.cid === c.id) compose = `<div id="compSlot"></div>`;
-  else if (!R5() && !c.bot && !c.phish && !c.sent && !(S.out && S.out.cid === c.id)) compose = `<button type="button" class="replyhint" data-act="reply" data-cid="${c.id}">${ic.reply(16)}<span>Répondre à ${esc(c.from.split(' ')[0])}…</span><kbd>r</kbd></button>`;
+  else if (!NW() && !c.bot && !c.phish && !c.sent && !(S.out && S.out.cid === c.id)) compose = `<button type="button" class="replyhint" data-act="reply" data-cid="${c.id}">${ic.reply(16)}<span>Répondre à ${esc(c.from.split(' ')[0])}…</span><kbd>r</kbd></button>`;
   const plainBtn = c.html && !hdr ? tb('plain', ic.list(15), 'Texte brut', 't', `aria-pressed="${S.plain.has(c.id)}"`) : '';
   const apartBtn = tb('apart', ic.shield(15), 'Pas pour les agents', '', `aria-pressed="${S.apartHand.has(c.id)}"`);
   const tools = R5() ? `${plainBtn}${apartBtn}`
+    : R6() ? `${tb('later', ic.clock(15), 'Plus tard', 'b')}${c.inbox ? tb('archive', ic.archive(15), 'Ranger', 'e') : tb('tobox', ic.inbox(15), 'Remettre dans la boîte', '')}${tb('unread', ic.unread(15), 'Non lu', '⇧u')}<span class="vsep"></span>${plainBtn}${apartBtn}`
     : `${tb('reply', ic.reply(15), 'Répondre', 'r')}${tb('replyall', ic.replyAll(15), 'À tous', 'a')}<button type="button" class="tb" data-act="fwd" data-cid="${c.id}" title="Transférer (f)" aria-label="Transférer">${ic.fwd(15)}</button><span class="vsep"></span>
       ${tb('later', ic.clock(15), 'Plus tard', 'b')}${c.inbox ? tb('archive', ic.archive(15), 'Ranger', 'e') : tb('tobox', ic.inbox(15), 'Remettre dans la boîte', '')}${tb('unread', ic.unread(15), 'Non lu', '⇧u')}<span class="vsep"></span>${plainBtn}${apartBtn}`;
   const why = apartOn(c) ? apartWhy(c) : [];
   const fa = S.folder === 'search' && S.query ? foundInAtt(c, S.query) : null;
   const rwhy = [
+    c.refused && !R5() ? `<span class="unr"><i></i>${esc(c.refused)}</span><button type="button" class="lk" data-act="retry" data-cid="${c.id}">Réessayer</button><button type="button" class="lk" data-act="dropref" data-cid="${c.id}">Laisser</button>` : '',
     impOf(c) ? `<span class="impm"><i></i>Important : ${esc(impWhy(c))}</span>` : '',
     R5() && c.unread ? `<span class="unr"><i></i>Non lu sur ${srv(acct(c.acct))} : l'ouvrir ici n'y change rien</span>` : '',
     false ? `<span class="waitl">${ic.clock(13)}Pas de réponse depuis ${waitDays(c)} jours</span>` : '',
@@ -1997,11 +2014,12 @@ function renderPhone() {
   const lbl = {};
   inAcct(P.acct).filter(c => c.later && !c.later.gmail).forEach(c => { const l = label(c.later.at); lbl[l] = (lbl[l] || 0) + 1; });
   const snz = inAcct(P.acct).filter(c => c.later && c.later.gmail).length;
+  const mk = R5() ? 0 : inAcct(P.acct).filter(c => c.asstImp).length;
   put(el, `<div class="cap">Le téléphone, avec l'app Gmail</div><div class="scr"><div class="sb"><span>${hm(S.now)}</span><span>5G ▮▮▮</span></div>
     <div class="hd"><div><b>Boîte de réception</b><br><span>${esc(a.addr)}</span></div><button type="button" data-act="phoneclose" aria-label="Masquer le téléphone">✕</button></div>
     <div>${list.map(c => `<div class="pr${c.unread ? ' un' : ''}${(P.swipe || []).includes(c.id) ? ' swipe' : ''}${(P.hl || []).includes(c.id) ? ' hl' : ''}"><span class="a" style="background:${c.color}">${esc(c.av)}</span><span class="m"><b>${esc(c.from)}</b><span>${esc(c.subj)}</span></span><span class="tm">${short(c.back ? c.back.at : c.at)}</span></div>`).join('')}
     ${bots ? `<div class="pr"><span></span><span class="m"><span>+ ${bots} notifications de GitHub et GitLab</span></span><span></span></div>` : ''}</div>
-    <div class="lbls"><span class="t">LIBELLÉS</span>${Object.entries(lbl).map(([l, n]) => `<div class="l${P.newLabel === l ? ' new' : ''}"><span>${l}</span><span>${n}</span></div>`).join('') || '<div class="l"><span>Plus tard/…</span><span>0</span></div>'}${snz ? `<div class="l"><span>En attente (Gmail)</span><span>${snz}</span></div>` : ''}</div></div>`);
+    <div class="lbls"><span class="t">LIBELLÉS</span>${Object.entries(lbl).map(([l, n]) => `<div class="l${P.newLabel === l ? ' new' : ''}"><span>${l}</span><span>${n}</span></div>`).join('') || '<div class="l"><span>Plus tard/…</span><span>0</span></div>'}${mk ? `<div class="l"><span>Marqué important</span><span>${mk}</span></div>` : ''}${snz ? `<div class="l"><span>En attente (Gmail)</span><span>${snz}</span></div>` : ''}</div></div>`);
 }
 function renderOff() {
   const el = $('#off');
@@ -2057,7 +2075,8 @@ function renderPop() {
     const d0 = S.now, mk = (o, h, m) => new Date(d0.getFullYear(), d0.getMonth(), d0.getDate() + o, h, m);
     const toMon = ((8 - d0.getDay()) % 7) || 7;
     const opts = [['two', 'Dans 2 minutes', 'revient en haut', null], ['eve', 'Ce soir', '18:00', mk(0, 18, 0)], ['tom', 'Demain matin', `${DOW[mk(1, 9, 0).getDay()]} 9:00`, mk(1, 9, 0)], ['week', 'La semaine prochaine', `${DOW[1]} ${mk(toMon, 9, 0).getDate()} ${MON[mk(toMon, 9, 0).getMonth()]}, 9:00`, mk(toMon, 9, 0)]];
-    if (c.event && n === 1) { const v = new Date(c.event.getFullYear(), c.event.getMonth(), c.event.getDate() - 1, 9, 0); opts.push(['evt', `La veille ${c.eventName === 'le concert' ? 'du concert' : 'de l\'événement'}`, `${DOW[v.getDay()]} ${v.getDate()} ${MON[v.getMonth()]} ${v.getFullYear()}, 9:00`, v, `Date lue dans le billet (ses données de réservation) : ${longDay(c.event)}.`]); }
+    if (R6()) opts.shift();
+    if (false && c.event && n === 1) { const v = new Date(c.event.getFullYear(), c.event.getMonth(), c.event.getDate() - 1, 9, 0); opts.push(['evt', `La veille ${c.eventName === 'le concert' ? 'du concert' : 'de l\'événement'}`, `${DOW[v.getDay()]} ${v.getDate()} ${MON[v.getMonth()]} ${v.getFullYear()}, 9:00`, v, `Date lue dans le billet (ses données de réservation) : ${longDay(c.event)}.`]); }
     P.opts = opts;
     const pick = P.cal ? calHTML(P, c) : '';
     put(el, `<div class="pop" style="${pos}" role="dialog" aria-label="Plus tard">
@@ -2073,12 +2092,12 @@ function calHTML(P, c) {
   for (let i = 0; i < off; i++) cells += '<i></i>';
   for (let d = 1; d <= days; d++) {
     const dt = new Date(y, m, d, 9, 0);
-    const past = dt < S.now, ev = c.event && dayKey(c.event) === dayKey(dt);
+    const past = dt < S.now, ev = false;
     cells += `<button type="button" data-act="calpick" data-d="${d}" ${past ? 'disabled' : ''} class="${ev ? 'ev' : ''}" title="${ev ? 'la date du mail' : ''}">${d}</button>`;
   }
   return `<div class="cal"><div class="cm"><button type="button" class="ib" data-act="calnav" data-k="-1" aria-label="Mois précédent">${svg('<path d="M15 6l-6 6 6 6"/>', 14, 2)}</button><span>${MONL[m]} ${y}</span><button type="button" class="ib" data-act="calnav" data-k="1" aria-label="Mois suivant">${ic.chev(14)}</button></div>
     <div class="cg">${['L', 'M', 'M', 'J', 'V', 'S', 'D'].map(x => `<span>${x}</span>`).join('')}${cells}</div>
-    <div class="tagline" style="padding:6px 2px 0">À 9:00 le jour choisi.${c.event ? ' Le jour entouré est celui dont parle le mail.' : ''}</div></div>`;
+    <div class="tagline" style="padding:6px 2px 0">À 9:00 le jour choisi.</div></div>`;
 }
 
 // ================= dialogs =================
@@ -2107,7 +2126,7 @@ function linkSheetHTML(M) {
 }
 function reauthHTML(M) {
   const id = M.id || S.acct, a = acct(id), st = `style="--acc:${a.color};--accBg:${a.color}22;--accLine:${a.color}"`;
-  if (M.step === 2) return `<div class="sheet" ${st}><h2>${esc(a.name)} est reconnecté</h2><p>${S.method[id] === 'goa' ? 'Google a accepté.' : 'Gmail a accepté le nouveau mot de passe d\'application.'} La copie reprend où elle en était ; rien n'a été perdu entre-temps.${R5() ? '' : ' Les 2 gestes en attente partent maintenant, et le brouillon s\'enregistre sur Gmail.'}</p><div class="sb"><button type="button" class="btn pri" data-act="reauthdone" data-id="${id}">Fermer</button></div></div>`;
+  if (M.step === 2) return `<div class="sheet" ${st}><h2>${esc(a.name)} est reconnecté</h2><p>${S.method[id] === 'goa' ? 'Google a accepté.' : 'Gmail a accepté le nouveau mot de passe d\'application.'} La copie reprend où elle en était ; rien n'a été perdu entre-temps.${R5() ? '' : NW() ? ' Les 2 gestes en attente partent maintenant.' : ' Les 2 gestes en attente partent maintenant, et le brouillon s\'enregistre sur Gmail.'}</p><div class="sb"><button type="button" class="btn pri" data-act="reauthdone" data-id="${id}">Fermer</button></div></div>`;
   if (S.method[id] === 'app') return `<div class="sheet" ${st}><h2>Un nouveau mot de passe d'application pour ${esc(a.name)}</h2>
     <ol class="howto"><li><div><b>Crée-le sur la page de Google</b><button type="button" class="btn sm" data-act="apppage">${ic.ext(13)}Ouvrir la page des mots de passe d'application</button><small>Dans ton navigateur, connecté à ${esc(a.addr)}. Donne-lui un nom, par exemple « hocus-owl ».</small></div></li>
     <li><div><b>Colle-le ici, une fois</b><label class="pw">${ic.shield(15)}<input type="password" value="abcdabcdabcdabcd" aria-label="Le mot de passe d'application"></label><small>Il remplace l'ancien dans le trousseau de ton bureau. Jamais montré, jamais écrit dans un fichier.</small></div></li></ol>
@@ -2121,7 +2140,7 @@ const MODES = {
   window: ['Dans la fenêtre seulement', 'pas de point sur l\'icône, rien ne t\'interrompt ; il est là quand tu ouvres hocus-owl'],
   demand: ['À la demande', 'copié et cherchable ; relevé quand tu l\'ouvres et toutes les 30 minutes ; ne prévient jamais'],
 };
-const modeCho = (act, cur) => Object.entries(MODES).map(([k, [t, s]]) => `<button type="button" class="cho" role="radio" data-act="${act}" data-k="${k}" aria-checked="${cur === k}"><i></i><b>${t}${k === 'notify' && R5() ? ' <span class="mknote">les bulles : Sprint 8</span>' : ''}</b><span>${s}</span></button>`).join('');
+const modeCho = (act, cur) => Object.entries(MODES).map(([k, [t, s]]) => `<button type="button" class="cho" role="radio" data-act="${act}" data-k="${k}" aria-checked="${cur === k}"><i></i><b>${t}${k === 'notify' && NW() ? ' <span class="mknote">les bulles : Sprint 8</span>' : ''}</b><span>${s}</span></button>`).join('');
 const COLORS = ['#8FB3FF', '#E07AB5', '#3FB8AF', '#9B84F0', '#F5B44A', '#7BC67E'];
 function acctSetHTML(M) {
   const a = acct(M.id), mode = S.modes[M.id], ai = S.ai[M.id];
@@ -2151,8 +2170,9 @@ function acctSetHTML(M) {
     <div class="fld"><label>Couleur</label><div class="sw">${COLORS.map(c => `<button type="button" data-act="acolor" data-c="${c}" style="background:${c}" aria-pressed="${c === a.color}" aria-label="Couleur ${c}"></button>`).join('')}</div></div>
     <div class="choice"><span>Ce compte</span>${modeCho('amode', mode)}</div>
     <div class="choice"><span>Ce que les agents (MCP) peuvent lire dans ${esc(a.name)}</span>${cho('aimode', 'all', ai, 'Tout', 'ils y cherchent et y lisent tout')}${cho('aimode', 'most', ai, 'Tout, sauf ce qui est mis à part', 'd\'un mail mis à part, les agents ne voient que l\'expéditeur et la date (ci-dessous)')}${cho('aimode', 'never', ai, 'Rien', 'le choix d\'un nouveau compte : les agents voient son nom, et que tu l\'as fermé, rien d\'autre')}</div>
-    ${ai !== 'never' ? `<div class="choice"><span>Ce qu'ils peuvent faire</span>${cho('agdo', 'read', S.agDo[M.id], 'Lire seulement', 'chercher et lire, rien d\'autre')}${cho('agdo', 'drafts', S.agDo[M.id], 'Aussi préparer des brouillons', 'qui t\'attendent dans Brouillons, marqués « préparé par un agent » ; c\'est toi qui envoies', later5 && 'arrive avec l\'écriture')}${cho('agdo', 'tidy', S.agDo[M.id], 'Aussi ranger, marquer lu, mettre à plus tard', 'les mêmes gestes que toi, qui s\'annulent pareil', later5 && 'arrive avec le tri')}</div>
+    ${ai !== 'never' ? `<div class="choice"><span>Ce qu'ils peuvent faire</span>${cho('agdo', 'read', S.agDo[M.id], 'Lire seulement', 'chercher et lire, rien d\'autre')}${R6() ? '' : cho('agdo', 'drafts', S.agDo[M.id], 'Aussi préparer des brouillons', 'qui t\'attendent dans Brouillons, marqués « préparé par un agent » ; c\'est toi qui envoies', later5 && 'arrive avec l\'écriture')}${cho('agdo', 'tidy', S.agDo[M.id], 'Aussi ranger, marquer lu, mettre à plus tard', 'les mêmes gestes que toi, qui s\'annulent pareil', later5 && 'arrive avec le tri')}</div>
     <p class="note2">Jamais : envoyer, supprimer. Aucun réglage ne le permet.</p>` : ''}
+    ${R5() ? '' : impRulesHTML()}${!R5() && !isG(a) ? `<div class="choice"><span>Ranger</span><p class="note2">Ranger met dans : Archives</p></div>` : ''}
     ${ai === 'most' ? `<div class="choice"><span>Mis à part pour les agents</span>${tg('pw', 'Les mots de passe, codes et clés', '« mot de passe : », « code de vérification », une clé privée, un fichier .kdbx ou .pem… ; « code review » ou « code postal » ne comptent pas')}${tg('nda', 'Ce qui est marqué confidentiel', '« confidentiel », « NDA », « ne pas diffuser » dans l\'objet ou sur une ligne à part ; les mentions légales en bas des mails ne comptent pas')}</div>
     <div class="choice"><span>Et tout ce qui vient de ces expéditeurs</span><div class="sendr">${S.apartSenders.map(x => `<span class="rc">${esc(x)}<button type="button" data-act="sdrop" data-k="${esc(x)}" aria-label="Retirer ${esc(x)}">${ic.x(11)}</button></span>`).join('')}<input id="s-add" placeholder="une adresse, ou @domaine" aria-label="Ajouter un expéditeur"><button type="button" class="btn sm" data-act="sadd">Ajouter</button></div></div>
     <div class="apartn"><span>Toujours mis à part : ce que tu mets à part à la main (« Pas pour les agents », sur un mail), et ce qui n'a pas pu être vérifié (un mail chiffré ou abîmé). Dans le doute, mis à part. La vérification est simple et se fait sur cet ordinateur.</span>
@@ -2212,13 +2232,19 @@ function setupHTML(M) {
     <div class="choice"><span>${none ? 'Un serveur de courrier' : 'Ou un serveur de courrier'}</span><button type="button" class="cho" data-act="setstep" data-k="other"><i></i><b>Un serveur IMAP</b><span>son adresse et son mot de passe ; le serveur est trouvé depuis l'adresse</span></button></div>
     <div class="sb">${first ? '' : '<button type="button" class="btn" data-act="modalclose">Annuler</button>'}${none ? '' : `<button type="button" class="btn pri" data-act="setupnext" ${canGo ? '' : 'aria-disabled="true"'}>Se connecter</button>`}</div></div>`;
 }
+// Sprint 6: his own importance rules, by sender, on this computer; shown once he has one.
+function impRulesHTML() {
+  const of = k => Object.keys(S.imp).filter(x => S.imp[x] === k);
+  const block = (t, xs) => xs.length ? `<div class="choice"><span>${t}</span><div class="sendr">${xs.map(x => `<span class="rc">${esc(x)}<button type="button" data-act="impdrop" data-k="${esc(x)}" aria-label="Retirer ${esc(x)}">${ic.x(11)}</button></span>`).join('')}</div></div>` : '';
+  return block('Toujours importants', of('always')) + block('Jamais importants', of('never'));
+}
 function keysHTML() {
-  const g = (t, rows, note) => `<div><h3>${t}${note && R5() ? ` <span class="mknote">${note}</span>` : ''}</h3><dl>${rows.map(([k, d]) => `<dt>${k.split(' ').map(x => `<kbd>${x}</kbd>`).join(' ')}</dt><dd>${d}</dd>`).join('')}</dl></div>`;
+  const g = (t, rows, note) => `<div><h3>${t}${note ? ` <span class="mknote">${note}</span>` : ''}</h3><dl>${rows.map(([k, d]) => `<dt>${k.split(' ').map(x => `<kbd>${x}</kbd>`).join(' ')}</dt><dd>${d}</dd>`).join('')}</dl></div>`;
   return `<div class="sheet" style="width:min(820px,100%)" role="dialog" aria-label="Raccourcis"><h2>Raccourcis</h2><p>Ceux de Gmail, quand ils existent : tes doigts les connaissent déjà.</p>
     <div class="keys">${g('Lire', [['j', 'conversation suivante'], ['k', 'précédente'], ['↵', 'ouvrir'], ['t', 'texte brut d\'un mail mis en page, et retour'], ['Échap', 'fermer'], ['Alt+1 Alt+2', 'changer de compte']])}
     ${g('Chercher', [['/', 'chercher'], ['↵', 'lancer la recherche'], ['Échap', 'revenir à la boîte'], ['?', 'ces raccourcis']])}
-    ${g('Trier', [['x', 'cocher'], ['e', 'lire et ranger'], ['⇧i', 'marquer lu'], ['⇧u', 'non lu, gardé en haut'], ['b', 'plus tard'], ['z', 'annuler le dernier geste']], 'Sprint 6')}
-    ${g('Écrire', [['r', 'répondre'], ['a', 'répondre à tous'], ['c', 'nouveau mail'], ['Ctrl+↵', 'envoyer']], 'Sprint 7')}</div>
+    ${g('Trier', [['x', 'cocher'], ['e', 'lire et ranger'], ['⇧i', 'marquer lu'], ['⇧u', 'non lu, gardé en haut'], ['b', 'plus tard'], ['#', 'corbeille, après confirmation'], ['* a', 'tout cocher'], ['* n', 'tout décocher'], ['z', 'annuler le dernier geste, un par appui']], R5() && 'Sprint 6')}
+    ${g('Écrire', [['r', 'répondre'], ['a', 'répondre à tous'], ['c', 'nouveau mail'], ['Ctrl+↵', 'envoyer']], NW() && 'Sprint 7')}</div>
     <div class="sb"><button type="button" class="btn pri" data-act="modalclose">Fermer</button></div></div>`;
 }
 
@@ -2385,7 +2411,7 @@ function later(ms, fn) { const tok = runToken; const t = setTimeout(() => { if (
 function clearRun() { runToken++; timers.forEach(clearTimeout); timers = []; }
 function toast(text, sub, undo, secs = 10) {
   const id = ++uid;
-  if (undo) undoFns[id] = undo;
+  if (undo) { undoFns[id] = undo; if (!R5()) S.undos.push({ id, text }); }
   S.toast = { id, text, sub, undo: !!undo, secs };
   renderToast();
   later(secs * 1000, () => { if (S.toast && S.toast.id === id) { S.toast = null; renderToast(); } });
@@ -2399,6 +2425,12 @@ function renderToast() {
 }
 function undo() {
   if (S.out && S.out.state === 'countdown') { unsend(); return; }
+  if (!R5()) { // z undoes the account's last gesture not yet undone, at any time, one per press; the toast says which (triage.md §5)
+    const u = S.undos.pop(); if (!u) return;
+    const f = undoFns[u.id]; S.toast = null; renderToast(); f && f();
+    toast(`Annulé : ${u.text.charAt(0).toLowerCase()}${u.text.slice(1)}`, '');
+    return;
+  }
   if (!S.toast || !S.toast.undo) return;
   const f = undoFns[S.toast.id]; S.toast = null; renderToast(); f && f();
 }
@@ -2443,13 +2475,14 @@ function archive(ids, o = {}) {
   ids = ids.filter(id => cv(id) && cv(id).inbox);
   if (!ids.length) return;
   const sn = snap(ids), n = ids.length, c0 = cv(ids[0]);
+  if (blocked()) ids.forEach(i => S.pendIds.add(i));
   leaveThen(ids, () => ids.forEach(id => { const c = cv(id); c.inbox = false; c.unread = false; c.top = false; c.back = null; }));
   const j = jadd('Lire et ranger', n > 1 ? `${n} conversations${o.what ? ' ' + o.what : ''}` : title(c0));
   j.undo = () => { restore(sn); };
   settle(j, n > 1 ? `Gmail a confirmé ${n} sur ${n}` : 'Gmail a confirmé');
   phoneSync(1300);
   if (o.quiet) return j;
-  toast(o.by ? `${o.by} a rangé ${n > 1 ? n + ' conversations' : title(c0)}` : n > 1 ? `${n} conversations lues et rangées` : `${title(c0)} lue et rangée`, o.by ? 'Par MCP, comme si tu l\'avais fait : sur Gmail aussi. Ça s\'annule pareil.' : blocked() ? 'Ici seulement pour l\'instant : partira sur Gmail au retour du réseau.' : '', () => {
+  toast(o.by ? `${o.by} a rangé ${n > 1 ? n + ' conversations' : title(c0)}` : n > 1 ? `${n} conversations lues et rangées` : `${title(c0)} lue et rangée`, o.by ? '' : blocked() ? 'Ici seulement pour l\'instant : partira sur Gmail au retour du réseau.' : '', () => {
     restore(sn); slideBack(ids); j.st = 'undone'; j.ans = 'Défait : remises comme avant';
     jadd('Défaire', n > 1 ? `${n} conversations remises dans la boîte` : title(c0), blocked() ? 'pend' : 'done', blocked() ? 'En file' : 'Gmail a confirmé : remises, non lues comme avant');
     phoneSync(1300); renderAll();
@@ -2459,6 +2492,7 @@ function archive(ids, o = {}) {
 function markRead(ids, unread) {
   const sn = snap(ids);
   ids.forEach(id => { const c = cv(id); c.unread = !!unread; if (unread) c.top = true; });
+  if (blocked()) ids.forEach(i => S.pendIds.add(i));
   const j = jadd(unread ? 'Marquer non lu' : 'Marquer lu', ids.length > 1 ? `${ids.length} conversations` : title(cv(ids[0])));
   settle(j, 'Gmail a confirmé');
   S.checked.clear(); renderAll();
@@ -2507,7 +2541,7 @@ function arrive(id, o = {}) {
   const imp = impOf(c) && S.modes[c.acct] === 'notify';
   if (S.quiet && imp) { S.quiet.held.push({ acct: c.acct, id }); renderAll(); return; }
   renderAll();
-  if (!imp || R5()) return;
+  if (!imp || NW()) return;
   const title = c.human ? c.from : (c.bTitle || c.subj), body = c.human ? c.subj.replace(/^Re: /, '') + ' — ' + c.snip : c.subj.replace(/^Re: /, '');
   courrierNotify({ acct: c.acct, conv: id, title, body, icon: c.human ? initials(c.from) : c.av, color: c.human ? c.color : '#C9D0DC', ttl: o.ttl || 9, acts: [['open', 'Ouvrir'], ['later', 'Plus tard'], ['archive', 'Ranger']] });
 }
@@ -2588,7 +2622,7 @@ function autoCopy(id) {
   later(600, tick);
 }
 function netBack() {
-  S.net = 'online'; S.banners = S.banners.filter(b => !b.net);
+  S.net = 'online'; S.pendIds.clear(); S.banners = S.banners.filter(b => !b.net);
   const p = S.journal.filter(j => j.st === 'pend');
   p.forEach(j => { j.st = 'done'; j.ans = j.what === 'Envoyer' ? 'Parti au retour du réseau, une seule fois' : 'Fait au retour du réseau'; });
   if (S.out && S.out.state === 'queued') { S.out.state = 'submitting'; renderAll(); later(1100, () => done(S.out)); }
@@ -2602,9 +2636,9 @@ const LAST = 34;
 // What Sprint 5 delivers (reading) and what comes later (docs/roadmap.md; search-mcp.md §12, copy.md §14 for the window's parts).
 const SPR = { 1: [5], 2: [5], 3: [5], 4: [5, 8], 5: [8], 6: [8], 7: [8], 8: [5, 6], 9: [8], 10: [6], 11: [8], 12: [6], 13: [6], 14: [6], 15: [6], 16: [7], 17: [7], 18: [7], 19: [7], 20: [7], 21: [5], 22: [5], 23: [5], 24: [6], 25: [7], 26: [5, 7], 27: [6], 28: [6], 29: [6], 30: [6], 31: [5], 32: [5], 33: [5], 34: [7] };
 const SPRN = { 5: 'la lecture', 6: 'le tri', 7: 'l\'écriture', 8: 'l\'usage quotidien' };
-const sprOf = n => { const s = SPR[n]; return s[0] === 5 ? (s.length > 1 ? 's5p' : 's5') : 'later'; };
-const sprLabel = n => { const s = SPR[n]; return s[0] === 5 ? (s.length > 1 ? `Sprint 5 en partie · le reste au Sprint ${s[1]}, ${SPRN[s[1]]}` : 'Sprint 5 · la lecture') : `Plus tard · Sprint ${s[0]}, ${SPRN[s[0]]}`; };
-function setView(v) { S.view = v; if (R5()) { if (['later', 'drafts', 'outbox'].includes(S.folder)) S.folder = 'inbox'; if (S.comp) closeComposer(); S.checked.clear(); } renderAll(); renderModal(); renderLook(); }
+const sprOf = n => { const s = SPR[n]; return s[0] === 5 ? (s.length > 1 ? 's5p' : 's5') : s[0] === 6 ? 's6' : 'later'; };
+const sprLabel = n => { const s = SPR[n]; return s[0] === 5 ? (s.length > 1 ? `Sprint 5 en partie · le reste au Sprint ${s[1]}, ${SPRN[s[1]]}` : 'Sprint 5 · la lecture') : s[0] === 6 ? 'Sprint 6 · le tri' : `Plus tard · Sprint ${s[0]}, ${SPRN[s[0]]}`; };
+function setView(v) { S.view = v; if (NW()) { if ((R5() ? ['later', 'drafts', 'outbox'] : ['drafts', 'outbox']).includes(S.folder)) S.folder = 'inbox'; if (S.comp) closeComposer(); if (R5()) S.checked.clear(); } renderAll(); renderModal(); renderLook(); }
 // Scenario helpers: carry the first-run sheet forward, add an account as its sheet would.
 function ensureAdded(id) {
   if (!S.accounts.includes(id)) {
@@ -2660,9 +2694,9 @@ sc(6, 'Les notifications des forges', 'GitHub demande une revue, GitLab mentionn
 sc(7, 'Quelque chose casse', 'La CI de main échoue, un déploiement échoue : deux mails ordinaires, repliés avec leur forge. L\'alerte de sécurité, elle, a le point rouge et une bulle : ton assistante l\'a marquée importante (un libellé sur Gmail, par MCP). Une règle à toi ferait pareil.',
   () => { S.variant = 'date'; hide(['w4', 'w5', 'w6']); later(600, () => arrive('w4')); later(1200, () => arrive('w5')); later(1900, () => arrive('w6', { ttl: 20 })); },
   [['Ouvrir l\'alerte', () => { openConv('w6'); courrierSeen(); renderAll(); }], ['Rejouer', () => choose(7)]]);
-sc(8, 'L\'activité se range d\'un coup', 'Une quarantaine de notifications des forges arrivent : aucune bulle. Elles se regroupent seules, par source, comptées par sorte (« 12 commits poussés, 5 fusionnées… ») ; un lot s\'ouvre d\'un clic, et chaque mail s\'y lit. Un mail important n\'est jamais replié. Le point de l\'icône, à droite, reste bleu tant qu\'il y a du non lu. « Lire et ranger » un lot d\'un geste vient avec le tri (Sprint 6) : le dernier bouton passe à la fenêtre complète pour le montrer.',
+sc(8, 'L\'activité se range d\'un coup', 'Une quarantaine de notifications des forges arrivent : aucune bulle. Elles se regroupent seules, par source, comptées par sorte (« 12 commits poussés, 5 fusionnées… ») ; un lot s\'ouvre d\'un clic, et chaque mail s\'y lit. Un mail important n\'est jamais replié. Le point de l\'icône, à droite, reste bleu tant qu\'il y a du non lu. « Lire et ranger » un lot d\'un geste vient avec le tri (Sprint 6) : le dernier bouton passe à la vue du Sprint 6 pour le montrer.',
   () => { S.variant = 'date'; S.convs.filter(c => impOf(c)).forEach(c => { c.unread = false; }); const ns = S.convs.filter(c => fd(c)); ns.forEach(c => { c.hidden = true; c.inbox = false; }); later(500, () => flood(ns)); },
-  [['Les faire arriver à nouveau', () => choose(8)], ['Ouvrir le lot de GitHub', () => { S.openFolds.add('agents'); renderMain(); }], ['Un mail d\'Hélène arrive', () => { hide(['w9']); renderAll(); later(300, () => arrive('w9')); }], ['Sprint 6 : lire et ranger les 40', () => { setView('full'); later(350, () => noiseArchive()); }]]);
+  [['Les faire arriver à nouveau', () => choose(8)], ['Ouvrir le lot de GitHub', () => { S.openFolds.add('agents'); renderMain(); }], ['Un mail d\'Hélène arrive', () => { hide(['w9']); renderAll(); later(300, () => arrive('w9')); }], ['Sprint 6 : lire et ranger les 40', () => { setView('s6'); later(350, () => noiseArchive()); }]]);
 sc(9, 'Un commentaire sur ta MR', 'Nadia commente ta MR !236 : un mail ordinaire, dans le lot de GitLab, sans étiquette. Ouvre le lot : il est là, et s\'ouvre d\'un clic. S\'il compte, ton assistante peut le marquer important, ou tu poses « Toujours important : Nadia Ferrand ».',
   () => { S.variant = 'date'; S.openFolds.add('mrbots'); S.sel = 'w10'; later(50, () => reveal('.fold.open')); });
 sc(10, 'Important, ou pas', 'Un seul signe : le point rouge. Il vient d\'un fait simple, dit en une ligne dans le mail : quelqu\'un t\'écrit directement, une règle à toi, ou ton assistante l\'a marqué. Pour corriger : « Toujours important » ou « Jamais important », sous l\'objet.',
@@ -2674,9 +2708,9 @@ sc(11, 'En réunion', 'En réunion (la barre le montre), deux mails importants a
 sc(12, 'Demain matin', '« Plus tard » sur le rappel des RH, pour demain 9:00 : il quitte la boîte ici et sur le téléphone, sous un libellé que le téléphone voit. Puis avance l\'horloge : il revient en haut, non lu, marqué « revenu ».',
   () => { S.variant = 'date'; S.sel = 'w16'; cv('w16').unread = false; phoneShow('work'); S.pop = { type: 'picker', ids: ['w16'], anchor: '.row[data-cid="w16"]' }; },
   [['Choisir « Demain matin »', () => { if (cv('w16').inbox) snooze(['w16'], D(1, 9, 0)); }], ['Avancer à demain 9:00', () => { if (cv('w16').inbox) snooze(['w16'], D(1, 9, 0)); later(400, () => advanceTo(D(1, 9, 0))); }]]);
-sc(13, 'Dans six mois', 'Les billets d\'un concert, à plus tard jusqu\'à la veille : hocus-owl a lu la date dans le mail. Éteins l\'ordinateur jusqu\'après l\'heure prévue : au démarrage, le mail revient et dit qu\'il est en retard.',
+sc(13, 'Dans six mois', 'Les billets d\'un concert, à plus tard jusqu\'à la veille, choisie dans « Choisir une date… ». Éteins l\'ordinateur jusqu\'après l\'heure prévue : au démarrage, le mail revient et dit qu\'il est en retard.',
   () => { S.acct = 'perso'; S.variant = 'date'; S.sel = 'p2'; phoneShow('perso'); S.pop = { type: 'picker', ids: ['p2'], anchor: '.row[data-cid="p2"]' }; },
-  [['Choisir « La veille du concert »', () => { if (!cv('p2').later) snooze(['p2'], new Date(2027, 4, 21, 9, 0)); }], ['Éteindre l\'ordinateur', () => sleep13()]]);
+  [['Choisir le 21 mai 2027', () => { if (!cv('p2').later) snooze(['p2'], new Date(2027, 4, 21, 9, 0)); }], ['Éteindre l\'ordinateur', () => sleep13()]]);
 sc(14, 'Deux minutes', 'Après un appel, tu veux revenir à ce mail : « non lu » (Maj+U) le garde en haut, en gras, sans autre cérémonie. « Plus tard » propose aussi « Dans 2 minutes ».',
   () => { S.variant = 'date'; cv('w1').unread = false; S.sel = 'w1'; },
   [['Marquer non lu (Maj+U)', () => markRead(['w1'], true)]]);
@@ -2717,8 +2751,8 @@ sc(26, 'Abandonné : « Tu attends »', 'Retiré : rien dans un mail ne dit qu\'
   () => { S.variant = 'date'; });
 sc(27, 'Le lot du matin', 'Dix mails cochés (le reste), puis un seul geste : « Lire et ranger » (e). Le téléphone montre la même chose quelques secondes après.',
   () => { S.variant = 'date'; CAN10.forEach(id => S.checked.add(id)); phoneShow('work'); },
-  [['Lire et ranger (e)', () => { if (S.checked.size) archive([...S.checked]); }]]);
-sc(28, 'Annuler', 'Juste après le lot, « Annuler » (z) : les dix reviennent comme ils étaient, non lus compris. Passées les 10 secondes, chacun se remet à la main (« Remettre dans la boîte »), ici ou par un agent.',
+  [['Lire et ranger (e)', () => { if (S.checked.size) archive([...S.checked]); }], ['Gmail en refuse une', () => refuseOne()]]);
+sc(28, 'Annuler', 'Juste après le lot, « Annuler » (z) : les dix reviennent comme ils étaient, non lus compris. Plus tard aussi : z annule le dernier geste pas encore annulé, un par appui, et le toast dit lequel.',
   () => { S.variant = 'date'; phoneShow('work'); later(400, () => archive(CAN10, { secs: 40 })); },
   [['Annuler (z)', () => undo()]]);
 sc(29, 'Le téléphone agit en même temps', 'Tu marques lu « Point jeudi » ici pendant que, sur le téléphone, tu le ranges. Les deux gestes sont faits : lu et rangé. Rien ne revient par erreur.',
@@ -2775,7 +2809,8 @@ function wake13() {
   S.off = null; S.now = new Date(2027, 4, 21, 14, 12); S.toast = null; renderToast();
   S.convs.forEach(c => { if (c.id !== 'p2') c.unread = false; });
   bringBack('p2', { late: true }); S.sel = 'p2'; S.folder = 'inbox';
-  S.banners.push({ kind: 'info', title: 'Revenu en retard : « Vos billets : Les Nuits de la Halle »', html: '<span>Il devait revenir ce matin à 9:00. L\'ordinateur était éteint ; il est revenu au démarrage, à 14:12. Le concert est demain.</span>' });
+  // Sprint 6 view: the row says it; no banner unless something needs the user
+  if (!R6()) S.banners.push({ kind: 'info', title: 'Revenu en retard : « Vos billets : Les Nuits de la Halle »', html: '<span>Il devait revenir ce matin à 9:00. L\'ordinateur était éteint ; il est revenu au démarrage, à 14:12. Le concert est demain.</span>' });
   renderAll();
 }
 function play29() {
@@ -2791,6 +2826,12 @@ function play29() {
     toast('« Point jeudi » : rangée ailleurs pendant que tu la marquais lue ici', 'Les deux gestes sont faits : lue et rangée, partout.', null, 12);
   });
 }
+// Sprint 6: a gesture the server refused, said in place (triage.md §4).
+function refuseOne() {
+  const c = CAN10.map(cv).find(x => !x.inbox) || cv(CAN10[0]);
+  c.inbox = true; c.refused = 'Gmail a refusé : trop de commandes à la fois [LIMIT]';
+  S.sel = c.id; renderAll();
+}
 function crash30() {
   const ids = [...S.checked].length ? [...S.checked] : CAN10;
   const j = jadd('Lire et ranger', `${ids.length} conversations`, 'pend', 'Envoyé à Gmail, réponse pas encore reçue');
@@ -2805,7 +2846,8 @@ function restart30() {
   S.checked.clear(); S.off = null; S.now = D(0, 9, 4);
   S.crashJ.st = 'done'; S.crashJ.ans = 'Vérifié au redémarrage : Gmail les a toutes rangées (10 sur 10)';
   S.sync.perso.p3 = 52;
-  S.banners.push({ kind: 'ok', title: 'hocus-owl s\'est arrêté d\'un coup à 8:53. Tout est en ordre.', html: '<ul><li>Le rangement de 10 conversations était parti : hocus-owl a vérifié auprès de Gmail, les 10 sont rangées. Rien à refaire, rien en double.</li><li>La copie de Perso reprend où elle était (52 % de la dernière étape), sans rien télécharger deux fois.</li><li>Ton brouillon « Rapport hebdo » est intact : dernier enregistrement à 8:47.</li></ul>', acts: [['goperso', 'Voir la copie de Perso']] });
+  // Sprint 6 view: the row says it; no banner unless something needs the user
+  if (!R6()) S.banners.push({ kind: 'ok', title: 'hocus-owl s\'est arrêté d\'un coup à 8:53. Tout est en ordre.', html: '<ul><li>Le rangement de 10 conversations était parti : hocus-owl a vérifié auprès de Gmail, les 10 sont rangées. Rien à refaire, rien en double.</li><li>La copie de Perso reprend où elle était (52 % de la dernière étape), sans rien télécharger deux fois.</li><li>Ton brouillon « Rapport hebdo » est intact : dernier enregistrement à 8:47.</li></ul>', acts: [['goperso', 'Voir la copie de Perso']] });
   renderAll();
 }
 function openDraft(cid) {
@@ -2831,14 +2873,14 @@ function renderLook() {
   const s = SC[S.scen];
   const menu = `<select class="scsel" data-k="scsel" aria-label="Choisir un scénario">${GROUPS.map(([g, a, b]) => `<optgroup label="${esc(g)}">${Array.from({ length: b - a + 1 }, (_, i) => a + i).map(n => `<option value="${n}"${n === s.n ? ' selected' : ''}>S${n} · ${esc(SC[n].t)}</option>`).join('')}</optgroup>`).join('')}</select>`;
   const k = sprOf(s.n);
-  put($('#look'), `<div class="lt">${menu}<span class="sprb${k === 's5' ? '' : k === 's5p' ? ' p' : ' l'}">${esc(sprLabel(s.n))}</span></div><div class="lh"><em>À regarder :</em>${esc(s.look)}</div>
+  put($('#look'), `<div class="lt">${menu}<span class="sprb${k === 's5' || k === 's6' ? '' : k === 's5p' ? ' p' : ' l'}">${esc(sprLabel(s.n))}</span></div><div class="lh"><em>À regarder :</em>${esc(s.look)}</div>
     <div class="ls">${s.steps.map(([l], i) => `<button type="button" class="btn sm" data-act="step" data-i="${i}">${esc(l)}</button>`).join('')}<button type="button" class="btn sm ghost" data-act="scen" data-n="${s.n}" title="Remettre ce scénario à son début">Recommencer</button></div>
     <div class="nav"><button type="button" class="btn sm ghost" data-act="scen" data-n="${s.n > 1 ? s.n - 1 : LAST}" aria-label="Scénario précédent">‹</button><button type="button" class="btn sm ghost" data-act="scen" data-n="${s.n < LAST ? s.n + 1 : 1}" aria-label="Scénario suivant">›</button></div>`);
 }
 function choose(n) {
   clearRun();
   const v = S ? S.variant : 'date';
-  S = base(); S.variant = v; S.scen = n; S.view = sprOf(n) === 'later' ? 'full' : 's5';
+  S = base(); S.variant = v; S.scen = n; S.view = { later: 'full', s6: 's6' }[sprOf(n)] || 's5';
   compEl = null; compKey = null;
   $('#toastbox').innerHTML = ''; $('#toastbox').dataset.id = ''; $('#outbox').innerHTML = ''; $('#outbox').dataset.k = ''; $('#bubbles').innerHTML = '';
   Object.keys(scrollMem).forEach(k => delete scrollMem[k]);
@@ -2904,7 +2946,7 @@ const ACT = {
     toast(k === 'always' ? `${c.from} : toujours important` : `${c.from} : jamais important`, k === 'always' ? 'Une règle à toi : ses mails ont le point rouge, et une bulle.' : 'Une règle à toi : ses mails restent ordinaires, sans bulle.', () => { if (was) S.imp[c.from] = was; else delete S.imp[c.from]; renderAll(); });
   },
   snz: t => { const o = S.pop.opts.find(x => x[0] === t.dataset.k); snooze(S.pop.ids, o[3], { two: o[0] === 'two' }); },
-  cal: () => { const c = cv(S.pop.ids[0]); const d = c.event || S.now; S.pop.cal = true; S.pop.cy = d.getFullYear(); S.pop.cm = d.getMonth(); renderPop(); },
+  cal: () => { const c = cv(S.pop.ids[0]); const d = S.scen === 13 ? c.event || S.now : S.now; S.pop.cal = true; S.pop.cy = d.getFullYear(); S.pop.cm = d.getMonth(); renderPop(); },
   calnav: t => { let m = S.pop.cm + +t.dataset.k, y = S.pop.cy; if (m < 0) { m = 11; y--; } if (m > 11) { m = 0; y++; } S.pop.cm = m; S.pop.cy = y; renderPop(); },
   calpick: t => snooze(S.pop.ids, new Date(S.pop.cy, S.pop.cm, +t.dataset.d, 9, 0)),
   fold: (t, e) => { if (e.target.closest('[data-act="foldarch"]')) return; const k = t.dataset.k; S.openFolds.has(k) ? S.openFolds.delete(k) : S.openFolds.add(k); renderMain(); },
@@ -2943,7 +2985,10 @@ const ACT = {
   waitq: () => runSearch('is:waiting older_than:7d newer_than:90d', S.acct),
   gotoconv: t => openConv(t.dataset.cid),
   nudge: t => { const w = cv(t.dataset.cid); S.folder = 'drafts'; S.comp = newComp(null, { key: 'n-' + w.id, acct: w.acct, to: [w.toName], subj: 'Re: ' + w.subj, text: '', first: w.toName.split(' ')[0] }); renderAll(); focusComposer(); },
-  waitopen: t => { if (R5()) openConv(t.dataset.cid); else ACT.nudge(t); },
+  retry: t => { const c = cv(t.dataset.cid); c.refused = null; archive([c.id], { quiet: true }); },
+  dropref: t => { cv(t.dataset.cid).refused = null; renderAll(); },
+  impdrop: t => { delete S.imp[t.dataset.k]; renderAll(); renderModal(); },
+  waitopen: t => { if (NW()) openConv(t.dataset.cid); else ACT.nudge(t); },
   goperso: () => setAcct('perso'),
   bnclose: t => { S.banners.splice(+t.dataset.i, 1); renderAll(); },
   gmail: () => toast('Ouvrirait cette vue dans Gmail, dans ton navigateur', 'Toujours à un clic, en dernier recours. (La maquette n\'ouvre rien.)'),
@@ -2984,7 +3029,7 @@ const ACT = {
     const id = t.dataset.id || S.acct, a = acct(id); S.modal = null; renderModal();
     Object.assign(S.sync[id], { st: null, why: null });
     S.journal.filter(j => j.st === 'pend').forEach(j => { j.st = 'done'; j.ans = 'Fait après la reconnexion'; });
-    S.banners.push({ kind: 'ok', title: `${a.name} est reconnecté`, html: `<span>${R5() ? 'La copie reprend où elle en était.' : 'Les 2 gestes en attente sont faits, et le brouillon est enregistré sur Gmail.'}</span>` });
+    S.banners.push({ kind: 'ok', title: `${a.name} est reconnecté`, html: `<span>${R5() ? 'La copie reprend où elle en était.' : NW() ? 'Les 2 gestes en attente sont faits.' : 'Les 2 gestes en attente sont faits, et le brouillon est enregistré sur Gmail.'}</span>` });
     renderAll();
   },
   addacct: () => {
@@ -3097,7 +3142,8 @@ document.addEventListener('keydown', e => {
   if (field) return;
   if (e.key === 't' && !e.ctrlKey && !e.altKey && S.sel && cv(S.sel).html) { ACT.plain({ dataset: { cid: S.sel } }); return; }
   // Sprint 5's window reads only: the keys of triage and writing come with Sprints 6 and 7
-  if (R5() && 'xeIUbrafcz'.includes(e.key)) return;
+  if (R5() && 'xeIUbrafcz#*'.includes(e.key)) return;
+  if (NW() && 'rafc'.includes(e.key)) return;
   if (e.ctrlKey && e.key.toLowerCase() === 'k') { e.preventDefault(); ACT.search(); return; }
   if (e.altKey && /^[1-3]$/.test(e.key)) { e.preventDefault(); const id = S.accounts[+e.key - 1]; if (id) setAcct(id); return; }
   if (e.ctrlKey || e.metaKey || e.altKey) return;
@@ -3110,6 +3156,7 @@ document.addEventListener('keydown', e => {
   const rows = [...document.querySelectorAll('#main .list .row[data-cid]')].map(r => r.dataset.cid);
   const sel = S.sel;
   const target = () => S.checked.size ? [...S.checked] : sel ? [sel] : [];
+  if (S.star) { S.star = false; if (e.key === 'a') { rows.forEach(id => S.checked.add(id)); renderMain(); return; } if (e.key === 'n') { S.checked.clear(); renderMain(); return; } }
   switch (e.key) {
     case 'j': case 'k': {
       if (!rows.length) return;
@@ -3119,6 +3166,8 @@ document.addEventListener('keydown', e => {
       break;
     }
     case 'x': if (sel) toggleCheck(sel); break;
+    case '*': S.star = true; break;
+    case '#': if (target().length) { S.modal = { type: 'trash', ids: target() }; renderModal(); } break;
     case 'e': if (target().length) archive(target()); break;
     case 'I': if (target().length) markRead(target()); break;
     case 'U': if (target().length) markRead(target(), true); break;
