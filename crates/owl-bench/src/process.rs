@@ -44,6 +44,26 @@ pub fn program(name: &str) -> PathBuf {
     find_program(name).unwrap_or_else(|missing| panic!("{missing}"))
 }
 
+/// `command`'s process is killed when the thread that starts it ends: a
+/// test that dies leaves nothing running. For a program a test starts by
+/// other means than [`Helper`] (an MCP client's child, say).
+pub fn die_with_parent(command: &mut Command) {
+    let parent = getpid();
+    // SAFETY: between fork and exec the closure only makes two system
+    // calls and builds an error from a raw code: nothing allocates or
+    // takes a lock that another thread could hold.
+    unsafe {
+        command.pre_exec(move || {
+            set_parent_process_death_signal(Some(Signal::KILL))?;
+            // The test may have died before the signal was set.
+            if getppid() != Some(parent) {
+                return Err(io::Error::from(rustix::io::Errno::SRCH));
+            }
+            Ok(())
+        });
+    }
+}
+
 /// A program a test started: stopped by its PID when dropped, and killed by
 /// the kernel if the test dies first.
 #[derive(Debug)]
@@ -55,20 +75,7 @@ pub struct Helper {
 impl Helper {
     /// Starts `command`, which gets the parent-death signal.
     pub fn spawn(name: &str, mut command: Command) -> Helper {
-        let parent = getpid();
-        // SAFETY: between fork and exec the closure only makes two system
-        // calls and builds an error from a raw code: nothing allocates or
-        // takes a lock that another thread could hold.
-        unsafe {
-            command.pre_exec(move || {
-                set_parent_process_death_signal(Some(Signal::KILL))?;
-                // The test may have died before the signal was set.
-                if getppid() != Some(parent) {
-                    return Err(io::Error::from(rustix::io::Errno::SRCH));
-                }
-                Ok(())
-            });
-        }
+        die_with_parent(&mut command);
         let child = command
             .spawn()
             .unwrap_or_else(|e| panic!("cannot start {name}: {e}"));

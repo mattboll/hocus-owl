@@ -5,14 +5,12 @@
 //! with JSON arguments.
 
 use std::fs::{self, File};
-use std::io;
 use std::num::NonZeroU32;
-use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
 use std::process::Stdio;
 use std::time::{Duration, Instant};
 
-use owl_bench::{Helper, Sandbox};
+use owl_bench::{Helper, Sandbox, die_with_parent};
 use owl_config::Paths;
 use owl_link::{Client, Hello, PROTOCOL};
 use owl_store::{Fetch, Options, Store};
@@ -21,9 +19,7 @@ use rmcp::model::{CallToolRequestParams, CallToolResult};
 use rmcp::service::RunningService;
 use rmcp::transport::TokioChildProcess;
 use rmcp::{RoleClient, ServiceExt};
-use rustix::process::{
-    Pid, Signal, getpid, getppid, kill_process, set_parent_process_death_signal,
-};
+use rustix::process::{Pid, Signal, kill_process};
 use serde_json::Value;
 
 /// How long a program has to start, or to stop.
@@ -96,19 +92,7 @@ impl Bench {
         let log = self.sandbox.root().join("mcp.log");
         let mut command = self.sandbox.ours("hocus-owl");
         command.args(["mcp", "--agent", "secretary"]);
-        let parent = getpid();
-        // SAFETY: between fork and exec the closure only makes two system
-        // calls and builds an error from a raw code: nothing allocates or
-        // takes a lock that another thread could hold.
-        unsafe {
-            command.pre_exec(move || {
-                set_parent_process_death_signal(Some(Signal::KILL))?;
-                if getppid() != Some(parent) {
-                    return Err(io::Error::from(rustix::io::Errno::SRCH));
-                }
-                Ok(())
-            });
-        }
+        die_with_parent(&mut command);
         let (child, _) = TokioChildProcess::builder(tokio::process::Command::from(command))
             .stderr(File::create(&log).unwrap())
             .spawn()
