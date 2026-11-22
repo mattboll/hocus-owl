@@ -14,3 +14,4 @@ mod reading;
 mod status;
 mod sync;
 mod tray;
+mod window;

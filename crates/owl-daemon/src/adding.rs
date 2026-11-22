@@ -1,26 +1,29 @@
-//! Adding an account (copy.md sections 6 and 11): signed in, surveyed,
-//! then written, the configuration and the keyring by this process alone;
-//! nothing copied before the user's go (`start_copy`). Until the window's
-//! "Ajouter un compte" (Sprint 5), `hocus-owl dev add-account` asks.
+//! Adding an account (copy.md sections 6 and 11, window-reading.md section
+//! 8): signed in, surveyed, then written, the configuration and the
+//! keyring by this process alone; nothing copied before the user's go
+//! (`start_copy`). The window signs in first (`try_sign_in`, an attempt in
+//! memory, [`crate::attempts`]) and adds from the attempt;
+//! `hocus-owl dev add-account` does both at once. Reconnecting signs an
+//! account in again the same way.
 
 use std::net::SocketAddr;
 use std::path::Path;
 use std::sync::Arc;
 
-use owl_config::{Account, Config, SignInMethod};
-use owl_imap::Server;
-use owl_link::{AddAccountAnswer, AppPassword, CopyFacts, Problem, QuotaFacts, StartCopyAnswer};
+use owl_config::{Account, Colour, Config, Presence, Provider, SignInMethod};
+use owl_imap::{ReadSession, Server, Wire};
+use owl_link::StartCopyAnswer;
+use owl_link::{AddAccountAnswer, AppPassword, CopyFacts, DoneAnswer, Peer, Problem, QuotaFacts};
 use owl_secrets::{Credentials, GoaLookup, GoaSignIn, Keyring, Secret, SignIn, SignInOutcome, Who};
 use owl_sync::survey::{self, DAILY_BUDGET};
 use owl_sync::{Opener, Stopped};
-use owl_types::{AccountId, same_identity};
+use owl_types::{AccountId, Reason, same_identity};
+use serde_json::Value;
 
 use crate::code;
-use crate::daemon::{Daemon, read, stopping};
+use crate::daemon::{Daemon, answer, no_such_account, only_the_user, read, stopping};
+use crate::finding::{self, GMAIL, Resolver};
 use crate::writer::Stopped as WriterStopped;
-
-/// Gmail's IMAP server, when GOA says nothing of it.
-const GMAIL: (&str, u16) = ("imap.gmail.com", 993);
 
 /// Where the network is, read once at start.
 #[derive(Debug, Clone, Default)]
@@ -30,26 +33,40 @@ pub struct Network {
     /// `OWL_TEST_IMAP`: every account's server, in plaintext on this
     /// machine (the tests' proxy). Never a real server.
     pub test_imap: Option<SocketAddr>,
+    /// DNS, to find a server from an address: the system's, or a test's
+    /// answers (`OWL_TEST_DNS`).
+    pub resolver: Resolver,
 }
 
 impl Network {
-    fn server(&self) -> Result<Server, Problem> {
+    /// The server at `host:port`, over TLS; the tests' one, when set.
+    pub fn server_at(&self, host: &str, port: u16) -> Result<Server, Problem> {
         match self.test_imap {
             Some(addr) => Server::loopback(addr).map_err(|e| {
                 Problem::new(code::BAD_ACCOUNT, format!("OWL_TEST_IMAP is refused: {e}."))
             }),
-            None => Ok(Server::tls(GMAIL.0, GMAIL.1)),
+            None => Ok(Server::tls(host, port)),
         }
     }
 }
 
-/// The account being added.
-pub struct NewAccount {
-    pub name: String,
+/// How an account signs in, before it is one: what `try_sign_in`, the
+/// direct form of `add_account` and `reconnect` share.
+pub(crate) struct Signing {
     pub address: String,
     pub sign_in: SignInMethod,
-    pub presence: owl_config::Presence,
+    pub goa_account: Option<String>,
+    /// `host:port`; Gmail's when `None`.
+    pub server: Option<String>,
     pub app_password: Option<AppPassword>,
+}
+
+/// Signed in: the account as signing in found it (its provider, its
+/// server, GNOME's id), its password if it has one, and the session.
+pub(crate) struct SignedIn {
+    pub account: Account,
+    pub password: Option<Secret>,
+    pub session: ReadSession,
 }
 
 /// An app password the user just gave, not yet in the keyring: the survey
@@ -65,23 +82,82 @@ impl SignIn for Given {
     }
 }
 
-impl Daemon {
-    /// Signs in, surveys, then writes the account: nothing is written when
-    /// signing in or the survey fails. Its copy waits for `start_copy`.
-    pub async fn add_account(
-        self: &Arc<Self>,
-        new: NewAccount,
-    ) -> Result<AddAccountAnswer, Problem> {
-        let _one_change = self.configuring.lock().await;
-        let name = new.name.trim().to_owned();
-        let address = new.address.trim().to_owned();
-        if name.is_empty() || name.contains(['\n', '\r']) {
-            return Err(bad("An account needs a name, on one line."));
+/// Signs `account` in once, with the password given or as it signs in
+/// (GNOME's accounts, the keyring). Never a retry: the user is there to
+/// read why. A refusal's code is its reason when it has one.
+pub(crate) async fn open_once(
+    network: &Network,
+    account: Account,
+    password: Option<Secret>,
+    wire: Wire,
+) -> Result<SignedIn, Problem> {
+    let (host, port) = server_of(&account)?;
+    let server = network.server_at(&host, port)?;
+    let opened = match &password {
+        Some(password) => {
+            let mut opener = Opener::new(account, server, Given(password.clone()), wire);
+            opener
+                .open()
+                .await
+                .map(|opened| (opened, opener.account().clone()))
         }
-        if !address.contains('@') || address.contains(char::is_whitespace) {
-            return Err(bad(format!("\"{address}\" is not an address.")));
+        None if account.sign_in == SignInMethod::AppPassword => {
+            let keyring = owl_secrets::AppPasswordSignIn::new(Keyring::session());
+            let mut opener = Opener::new(account, server, keyring, wire);
+            opener
+                .open()
+                .await
+                .map(|opened| (opened, opener.account().clone()))
         }
-        let password = match (new.sign_in, new.app_password) {
+        None => {
+            let goa = GoaSignIn::session(network.session_bus.clone());
+            let mut opener = Opener::new(account, server, goa, wire);
+            opener
+                .open()
+                .await
+                .map(|opened| (opened, opener.account().clone()))
+        }
+    };
+    match opened {
+        Ok((opened, account)) => Ok(SignedIn {
+            account,
+            password,
+            session: opened.session,
+        }),
+        Err(stopped) => Err(refused(&stopped)),
+    }
+}
+
+/// A sign-in's refusal, as the link says it.
+fn refused(stopped: &Stopped) -> Problem {
+    let words = stopped.words();
+    let code = words.reason().map_or(code::NOT_SIGNED_IN, Reason::as_str);
+    Problem::new(code, words.to_string())
+}
+
+/// The account's server, by its settings.
+pub(crate) fn server_of(account: &Account) -> Result<(String, u16), Problem> {
+    match (account.provider, account.imap.as_deref()) {
+        (Provider::Gmail, _) => Ok((GMAIL.0.to_owned(), GMAIL.1)),
+        (Provider::Imap, Some(at)) => finding::parse_server(at),
+        (Provider::Imap, None) => Err(bad(format!(
+            "{} has no IMAP server in its settings.",
+            account.name
+        ))),
+    }
+}
+
+impl Signing {
+    /// The account it would be, before its name: checked, the server
+    /// read, GNOME's account found. `id` is provisional until added.
+    pub(crate) async fn account(
+        self,
+        network: &Network,
+        id: AccountId,
+    ) -> Result<(Account, Option<Secret>), Problem> {
+        let address = self.address.trim().to_owned();
+        let domain = finding::domain_of(&address)?;
+        let password = match (self.sign_in, self.app_password) {
             (SignInMethod::AppPassword, Some(password)) if !password.expose().is_empty() => {
                 Some(Secret::new(password.expose()))
             }
@@ -97,55 +173,174 @@ impl Daemon {
                 ));
             }
         };
-        let config = read(&self.config).clone();
-        let id = self.id_for(&config, &name, &address).await?;
-        let mut account = Account::new(id.clone(), &name, &address);
-        account.sign_in = new.sign_in;
-        account.presence = new.presence;
-
-        let server = self.network.server()?;
-        let survey = match password {
-            Some(password) => {
-                let opener = Opener::new(
-                    account.clone(),
-                    server,
-                    Given(password.clone()),
-                    self.wire(&id),
-                );
-                let (survey, _) = surveyed(opener).await?;
-                self.keep_password(&account, &password).await?;
-                survey
+        let (host, port) = match self.server.as_deref() {
+            Some(at) => finding::parse_server(at)?,
+            None if self.sign_in == SignInMethod::Goa || finding::is_gmail_domain(&domain) => {
+                (GMAIL.0.to_owned(), GMAIL.1)
             }
             None => {
-                let goa = GoaSignIn::session(self.network.session_bus.clone());
-                let who = Who {
-                    account: &account.id,
-                    name: &account.name,
-                    address: &account.address,
-                    goa_account: None,
-                };
-                match goa.find(&who).await {
-                    GoaLookup::Found(goa_id) => account.goa_account = Some(goa_id),
-                    GoaLookup::Missing => {
-                        tracing::info!(account = %id, "no account of GNOME's for the address");
-                        return Err(Problem::new(
-                            code::GOA_ACCOUNT_MISSING,
-                            goa_missing(&address),
-                        ));
-                    }
-                    GoaLookup::Unanswered(outcome) => {
-                        let words = outcome.words().map(|w| w.to_string()).unwrap_or_default();
-                        return Err(Problem::new(code::NOT_SIGNED_IN, words));
-                    }
-                }
-                let opener = Opener::new(account.clone(), server, goa, self.wire(&id));
-                let (survey, found) = surveyed(opener).await?;
-                account = found;
-                survey
+                return Err(bad(format!(
+                    "Which server does {address} sign in to? hocus-owl can find it from the \
+                     address."
+                )));
             }
         };
+        let gmail = host == GMAIL.0;
+        if self.sign_in == SignInMethod::Goa && !gmail {
+            return Err(bad(
+                "GNOME's online accounts sign in to Google's servers only: another server takes \
+                 a password.",
+            ));
+        }
+        // Named by its address until it has a name.
+        let mut account = Account::new(id, &address, &address);
+        account.sign_in = self.sign_in;
+        if gmail {
+            account.provider = Provider::Gmail;
+        } else {
+            account.provider = Provider::Imap;
+            account.imap = Some(format!("{host}:{port}"));
+        }
+        if self.sign_in == SignInMethod::Goa {
+            account.goa_account = Some(find_goa(network, &account, self.goa_account).await?);
+        }
+        Ok((account, password))
+    }
+}
 
-        let mut config = config;
+/// GNOME's id of the account for the address: the one named, if it is
+/// that address's, else found by the dots rule.
+async fn find_goa(
+    network: &Network,
+    account: &Account,
+    named: Option<String>,
+) -> Result<String, Problem> {
+    let goa = GoaSignIn::session(network.session_bus.clone());
+    let who = Who {
+        account: &account.id,
+        name: &account.name,
+        address: &account.address,
+        goa_account: named.as_deref(),
+    };
+    match goa.find(&who).await {
+        GoaLookup::Found(goa_id) => Ok(goa_id),
+        GoaLookup::Missing => {
+            tracing::info!(account = %account.id, "no account of GNOME's for the address");
+            Err(Problem::new(
+                Reason::GoaMissing.as_str(),
+                goa_missing(&account.address),
+            ))
+        }
+        GoaLookup::Unanswered(outcome) => {
+            let words = outcome.words().map(|w| w.to_string()).unwrap_or_default();
+            Err(Problem::new(code::NOT_SIGNED_IN, words))
+        }
+    }
+}
+
+/// The survey's facts (S1), over a session just signed in, which is then
+/// logged out. `dir` is where the copy would be.
+pub(crate) async fn survey_facts(
+    mut session: ReadSession,
+    name: &str,
+    dir: &Path,
+) -> Result<CopyFacts, Problem> {
+    let now = chrono::Utc::now().timestamp();
+    let survey = match survey::survey(&mut session, now).await {
+        Ok(survey) => survey,
+        Err(error) => {
+            tracing::warn!(%error, "survey");
+            return Err(Problem::new(
+                code::SURVEY_FAILED,
+                format!("Looking at {name} before copying failed: {error}. Nothing was added."),
+            ));
+        }
+    };
+    if let Err(error) = session.logout().await {
+        tracing::debug!(%error, "logging out after the survey");
+    }
+    let dir = dir.to_owned();
+    let free_disk = tokio::task::spawn_blocking(move || free_space(&dir))
+        .await
+        .ok()
+        .flatten();
+    Ok(CopyFacts {
+        gmail: survey.gmail,
+        messages: survey.messages,
+        bytes: survey.bytes,
+        recent_messages: survey.recent_messages,
+        recent_bytes: survey.recent_bytes,
+        junk_messages: survey.junk_messages,
+        free_disk,
+        budget: DAILY_BUDGET,
+        recent_seconds: survey::estimate(survey.recent_bytes, DAILY_BUDGET).as_secs(),
+        all_seconds: survey::estimate(survey.bytes, DAILY_BUDGET).as_secs(),
+        quota: survey.quota.map(|q| QuotaFacts {
+            used: q.used,
+            limit: q.limit,
+        }),
+        warnings: survey
+            .warnings
+            .iter()
+            .map(|w| w.name().to_owned())
+            .collect(),
+    })
+}
+
+/// What the user chose for a new account (window-reading.md, section 8,
+/// step 2).
+pub(crate) struct Chosen {
+    pub name: String,
+    pub colour: Option<Colour>,
+    pub presence: Presence,
+}
+
+impl Daemon {
+    /// `add_account`'s direct form: signs in, surveys, then writes the
+    /// account; nothing is written when signing in or the survey fails.
+    pub async fn add_directly(
+        self: &Arc<Self>,
+        signing: Signing,
+        chosen: Chosen,
+    ) -> Result<AddAccountAnswer, Problem> {
+        let name = crate::settings::account_name(&chosen.name)?;
+        let config = read(&self.config).clone();
+        let id = self.id_for(&config, &name, signing.address.trim()).await?;
+        let (account, password) = signing.account(&self.network, id.clone()).await?;
+        let signed = open_once(&self.network, account, password, self.wire(&id)).await?;
+        let dir = self.paths.store_dir(&id);
+        let facts = survey_facts(signed.session, &name, &dir).await?;
+        self.write_account(signed.account, signed.password, chosen, facts)
+            .await
+    }
+
+    /// The account written: its app password to the keyring, its settings
+    /// to the configuration, its store opened with the survey's facts.
+    /// `account` is as signing in found it; its id and settings are chosen
+    /// here: the old id, and every other setting, of an address already
+    /// there.
+    pub(crate) async fn write_account(
+        self: &Arc<Self>,
+        found: Account,
+        password: Option<Secret>,
+        chosen: Chosen,
+        facts: CopyFacts,
+    ) -> Result<AddAccountAnswer, Problem> {
+        let name = crate::settings::account_name(&chosen.name)?;
+        let _one_change = self.configuring.lock().await;
+        let mut config = read(&self.config).clone();
+        let id = self.id_for(&config, &name, &found.address).await?;
+        let mut account = found;
+        account.id = id.clone();
+        account.name = name.clone();
+        account.presence = chosen.presence;
+        let coloured = chosen.colour.is_some();
+        if let Some(colour) = chosen.colour {
+            account.colour = colour;
+        }
+        if let Some(password) = &password {
+            self.keep_password(&id, password).await?;
+        }
         match config.accounts.iter_mut().find(|a| a.id == id) {
             // Again: its other settings, the agents' rights among them, kept.
             Some(old) => {
@@ -154,6 +349,12 @@ impl Daemon {
                 old.sign_in = account.sign_in;
                 old.presence = account.presence;
                 old.goa_account = account.goa_account.clone();
+                old.provider = account.provider;
+                old.imap = account.imap.clone();
+                old.kept = false;
+                if coloured {
+                    old.colour = account.colour.clone();
+                }
             }
             None => config.accounts.push(account.clone()),
         }
@@ -166,32 +367,6 @@ impl Daemon {
         self.take(config).await;
 
         let store = self.paths.store_dir(&id);
-        let dir = store.clone();
-        let free_disk = tokio::task::spawn_blocking(move || free_space(&dir))
-            .await
-            .ok()
-            .flatten();
-        let facts = CopyFacts {
-            gmail: survey.gmail,
-            messages: survey.messages,
-            bytes: survey.bytes,
-            recent_messages: survey.recent_messages,
-            recent_bytes: survey.recent_bytes,
-            junk_messages: survey.junk_messages,
-            free_disk,
-            budget: DAILY_BUDGET,
-            recent_seconds: survey::estimate(survey.recent_bytes, DAILY_BUDGET).as_secs(),
-            all_seconds: survey::estimate(survey.bytes, DAILY_BUDGET).as_secs(),
-            quota: survey.quota.map(|q| QuotaFacts {
-                used: q.used,
-                limit: q.limit,
-            }),
-            warnings: survey
-                .warnings
-                .iter()
-                .map(|w| w.name().to_owned())
-                .collect(),
-        };
         let (writer, _) = self.writer(&id)?;
         let json = serde_json::to_string(&facts).unwrap_or_default();
         let started = match writer.survey(json).await {
@@ -271,49 +446,82 @@ impl Daemon {
         })
     }
 
-    async fn keep_password(&self, account: &Account, password: &Secret) -> Result<(), Problem> {
-        let keyring = match &self.network.session_bus {
-            Some(_) => Keyring::session(),
-            None => {
-                return Err(Problem::new(
-                    code::KEYRING,
-                    "No keyring is reachable here (no session bus): the app password cannot be \
-                     kept.",
-                ));
-            }
-        };
-        keyring
-            .store_app_password(&account.id, password)
+    async fn keep_password(&self, id: &AccountId, password: &Secret) -> Result<(), Problem> {
+        if self.network.session_bus.is_none() {
+            return Err(Problem::new(
+                code::KEYRING,
+                "No keyring is reachable here (no session bus): the app password cannot be kept.",
+            ));
+        }
+        Keyring::session()
+            .store_app_password(id, password)
             .await
             .map_err(|e| Problem::new(code::KEYRING, format!("{e}.")))
     }
 }
 
-/// Signs in once and surveys; the account as signing in found it (GNOME's
-/// id). Never a retry: the user is there to read why.
-async fn surveyed<S: SignIn>(mut opener: Opener<S>) -> Result<(survey::Survey, Account), Problem> {
-    let opened = opener.open().await.map_err(|stopped: Stopped| {
-        Problem::new(code::NOT_SIGNED_IN, stopped.words().to_string())
-    })?;
-    let mut session = opened.session;
-    let now = chrono::Utc::now().timestamp();
-    let survey = match survey::survey(&mut session, now).await {
-        Ok(survey) => survey,
-        Err(error) => {
-            tracing::warn!(account = %opener.account().id, %error, "survey");
-            return Err(Problem::new(
-                code::SURVEY_FAILED,
-                format!(
-                    "Looking at {} before copying failed: {error}. Nothing was added.",
-                    opener.account().name
-                ),
+/// `reconnect`: the account signed in again now, with a new app password
+/// when it has one (kept only once it worked); its sync told; a kept copy
+/// connected again. GNOME's accounts are only asked, never changed.
+pub(crate) async fn reconnect(
+    daemon: &Arc<Daemon>,
+    peer: &Peer,
+    id: &AccountId,
+    app_password: Option<AppPassword>,
+) -> Result<Value, Problem> {
+    only_the_user(
+        peer,
+        "Agents cannot sign an account in: the user does, in hocus-owl's window.",
+    )?;
+    let settings = read(&daemon.config)
+        .accounts
+        .iter()
+        .find(|a| &a.id == id)
+        .cloned()
+        .ok_or_else(|| no_such_account(id.as_str()))?;
+    let password = match (settings.sign_in, app_password) {
+        (SignInMethod::AppPassword, Some(p)) if !p.expose().is_empty() => {
+            Some(Secret::new(p.expose()))
+        }
+        (SignInMethod::Goa, Some(_)) => {
+            return Err(bad(
+                "GNOME's online accounts sign in by themselves: no app password is taken.",
             ));
         }
+        _ => None,
     };
+    let signed = open_once(
+        &daemon.network,
+        settings.clone(),
+        password.clone(),
+        daemon.wire(id),
+    )
+    .await?;
+    let session = signed.session;
     if let Err(error) = session.logout().await {
-        tracing::debug!(%error, "logging out after the survey");
+        tracing::debug!(%error, "logging out after signing in again");
     }
-    Ok((survey, opener.account().clone()))
+    if let Some(password) = &password {
+        daemon.keep_password(id, password).await?;
+    }
+    let goa_account = signed.account.goa_account.clone();
+    if settings.kept || goa_account != settings.goa_account {
+        daemon
+            .configure_account(id, |entry| {
+                entry.kept = false;
+                entry.goa_account = goa_account;
+                Ok(())
+            })
+            .await?;
+    }
+    daemon.nudge(id);
+    tracing::info!(account = %id, "signed in again");
+    answer(DoneAnswer {
+        words: format!(
+            "{} is reconnected: its copy goes on where it was.",
+            settings.name
+        ),
+    })
 }
 
 /// What to do when GNOME's accounts have no account for the address.
@@ -330,8 +538,10 @@ fn bad(words: impl Into<String>) -> Problem {
     Problem::new(code::BAD_ACCOUNT, words)
 }
 
-/// Bytes free for this user on the disk holding `dir`.
-fn free_space(dir: &Path) -> Option<u64> {
-    let stat = rustix::fs::statvfs(dir).ok()?;
+/// Bytes free for this user on the disk that holds, or would hold, `dir`:
+/// its nearest folder that exists, nothing created.
+pub(crate) fn free_space(dir: &Path) -> Option<u64> {
+    let existing = dir.ancestors().find(|d| d.exists())?;
+    let stat = rustix::fs::statvfs(existing).ok()?;
     Some(stat.f_bavail.saturating_mul(stat.f_frsize))
 }

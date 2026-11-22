@@ -180,7 +180,8 @@ async fn look(daemon: &Daemon, lang: Lang) -> Look {
     let (accounts, _) = daemon.every_account();
     let notifying: Vec<_> = accounts
         .into_iter()
-        .filter(|(settings, _)| settings.presence == Presence::Notify)
+        // A kept copy is never connected: nothing new to tell.
+        .filter(|(settings, _)| settings.presence == Presence::Notify && !settings.kept)
         .filter_map(|(settings, dir)| Some((settings.id, settings.name, dir.ok()?)))
         .collect();
     let counted = tokio::task::spawn_blocking(move || {

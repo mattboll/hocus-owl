@@ -62,6 +62,9 @@ pub struct AccountRights {
     pub messages: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub copy: Option<CopyStatus>,
+    /// Its settings, for the user's programs only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub settings: Option<crate::AccountSettings>,
 }
 
 /// An account a request for every account left out, and why.

@@ -6,13 +6,20 @@
 
 mod adding;
 mod apart;
+mod attempts;
 mod code;
 mod daemon;
+mod desktop;
+mod diagnosis;
 mod extract;
+mod finding;
 mod lock;
+mod now;
 mod reading;
+mod removing;
 mod rescan;
 mod rights;
+mod settings;
 mod syncing;
 mod tray;
 mod windows;
@@ -95,7 +102,7 @@ fn main() -> ExitCode {
     }))
 }
 
-/// The session's bus, and the tests' IMAP server.
+/// The session's bus, DNS, and the tests' IMAP server and DNS.
 fn network() -> Result<Network, String> {
     let test_imap = match std::env::var("OWL_TEST_IMAP") {
         Ok(addr) => Some(
@@ -104,9 +111,15 @@ fn network() -> Result<Network, String> {
         ),
         Err(_) => None,
     };
+    // A test's DNS answers, never a real lookup in tests.
+    let resolver = match std::env::var_os("OWL_TEST_DNS") {
+        Some(path) => finding::Resolver::table(std::path::Path::new(&path))?,
+        None => finding::Resolver::system(),
+    };
     Ok(Network {
         session_bus: std::env::var("DBUS_SESSION_BUS_ADDRESS").ok(),
         test_imap,
+        resolver,
     })
 }
 

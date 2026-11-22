@@ -14,7 +14,10 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use chrono::{DateTime, SecondsFormat};
-use owl_link::{AccountRights, AccountsAnswer, LeftOut, Peer, Person, Problem, Request, TextCut};
+use owl_link::{
+    AccountRights, AccountSettings, AccountsAnswer, LeftOut, Peer, Person, Problem, Request,
+    TextCut,
+};
 use owl_store::{Audience, MAX_PAGE, PAGE, Reader, StoreError};
 use owl_sync::Storage;
 use owl_types::{AccountId, AgentName, AgentsRead, LocalId, Origin};
@@ -285,6 +288,9 @@ pub(crate) async fn read(
     let agent = agent.as_ref();
     let (answered, account, count) = match request {
         Request::Accounts => {
+            if agent.is_none() {
+                daemon.follow_accounts(peer);
+            }
             let (answered, n) = shaped(Ok(accounts(daemon, agent).await), |a| a.accounts.len());
             (answered, None, n)
         }
@@ -398,7 +404,9 @@ pub(crate) fn person(p: owl_store::Person) -> Person {
     }
 }
 
-async fn accounts(daemon: &Arc<Daemon>, agent: Option<&AgentName>) -> AccountsAnswer {
+/// Every account, for `agent`'s eyes or, without, the user's: their
+/// settings then too.
+pub(crate) async fn accounts(daemon: &Arc<Daemon>, agent: Option<&AgentName>) -> AccountsAnswer {
     let (list, on) = daemon.every_account();
     let mut out = Vec::new();
     for (settings, dir) in list {
@@ -426,11 +434,29 @@ async fn accounts(daemon: &Arc<Daemon>, agent: Option<&AgentName>) -> AccountsAn
             closed,
             messages,
             copy,
+            settings: agent.is_none().then(|| settings_of(&settings)),
         });
     }
     AccountsAnswer {
         agents_on: on,
         accounts: out,
+    }
+}
+
+/// An account's settings as the settings sheet shows them.
+pub(crate) fn settings_of(settings: &owl_config::Account) -> AccountSettings {
+    AccountSettings {
+        address: settings.address.clone(),
+        colour: settings.colour.clone(),
+        presence: settings.presence,
+        provider: settings.provider,
+        sign_in: settings.sign_in,
+        server: settings.imap.clone(),
+        kept: settings.kept,
+        set_apart_secrets: settings.set_apart_secrets,
+        set_apart_confidential: settings.set_apart_confidential,
+        set_apart_senders: settings.set_apart_senders.clone(),
+        images_from: settings.images_from.clone(),
     }
 }
 

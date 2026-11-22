@@ -15,7 +15,10 @@ use tokio::sync::{Notify, watch};
 use owl_words::number::{grouped, size};
 use owl_words::{Lang, status};
 
-use super::Run;
+use owl_imap::Wire;
+use owl_types::Reason;
+
+use super::{Run, Running};
 use crate::writer::Writer;
 
 /// Events about an account's sync, at most this often (copy.md section 10).
@@ -32,16 +35,17 @@ fn days(seconds: u64) -> u64 {
 /// moved, at most once a second.
 pub(super) async fn report(
     writer: Arc<Writer>,
-    mut run: watch::Receiver<Run>,
+    mut run: watch::Receiver<Running>,
     look_again: Arc<Notify>,
     settings: Account,
+    wire: Wire,
     reports: watch::Sender<Option<SyncStatus>>,
 ) {
     let mut seq = writer.seq();
     loop {
         seq.borrow_and_update();
         let now = run.borrow_and_update().clone();
-        let Some((status, took)) = measured_status(&writer, &now, &settings).await else {
+        let Some((status, took)) = measured_status(&writer, &now, &settings, &wire).await else {
             return;
         };
         // On a large account the counts take the writer a while: they
@@ -65,8 +69,13 @@ pub(super) async fn report(
 
 /// The link's `sync` object (copy.md section 10): the runner's state with
 /// the store's counts and the budget. `None` once the writer has stopped.
-pub async fn sync_status(writer: &Writer, run: &Run, settings: &Account) -> Option<SyncStatus> {
-    measured_status(writer, run, settings)
+pub async fn sync_status(
+    writer: &Writer,
+    running: &Running,
+    settings: &Account,
+    wire: &Wire,
+) -> Option<SyncStatus> {
+    measured_status(writer, running, settings, wire)
         .await
         .map(|(status, _)| status)
 }
@@ -74,9 +83,11 @@ pub async fn sync_status(writer: &Writer, run: &Run, settings: &Account) -> Opti
 /// [`sync_status`], and how long its counts took the writer.
 async fn measured_status(
     writer: &Writer,
-    run: &Run,
+    running: &Running,
     settings: &Account,
+    wire: &Wire,
 ) -> Option<(SyncStatus, Duration)> {
+    let run = &running.run;
     let now = SystemClock.now();
     let since = now - RECENT_DAYS * 24 * 60 * 60;
     let ((state, progress, spent), took) = Storage::run(writer, move |s| {
@@ -132,13 +143,15 @@ async fn measured_status(
     let (sync_state, words) = words(run, &copy, &warnings, settings);
     let status = SyncStatus {
         state: sync_state,
+        reason: reason(run),
+        since: rfc3339(running.since),
+        checked_at: wire.counts().last_received.and_then(rfc3339),
         words,
         budget: BudgetStatus {
             used: spent,
             of: budget,
             resumes_at: match run {
-                Run::Limited { resumes_at, .. } => chrono::DateTime::from_timestamp(*resumes_at, 0)
-                    .map(|t| t.to_rfc3339_opts(chrono::SecondsFormat::Secs, true)),
+                Run::Limited { resumes_at, .. } => rfc3339(*resumes_at),
                 _ => None,
             },
         },
@@ -146,6 +159,35 @@ async fn measured_status(
         warnings,
     };
     Some((status, took))
+}
+
+/// UTC seconds as the link writes instants.
+fn rfc3339(at: i64) -> Option<String> {
+    chrono::DateTime::from_timestamp(at, 0)
+        .map(|t| t.to_rfc3339_opts(chrono::SecondsFormat::Secs, true))
+}
+
+/// Which of copy.md section 5's cases the runner is in: its words say it,
+/// but for our own budget, which has no words of the server's.
+fn reason(run: &Run) -> Option<Reason> {
+    match run {
+        Run::Limited { words: None, .. } => Some(Reason::Budget),
+        Run::Limited {
+            words: Some(words), ..
+        }
+        | Run::Connecting(Some(words))
+        | Run::Offline(words)
+        | Run::NeedsSignIn(words)
+        | Run::Unavailable(words)
+        | Run::Error(words) => words.reason(),
+        Run::Starting
+        | Run::WaitingToStart
+        | Run::Connecting(None)
+        | Run::Copying
+        | Run::Paused
+        | Run::UpToDate
+        | Run::DiskFull(_) => None,
+    }
 }
 
 /// How far the copy is: the store's counts, and the survey's while the
@@ -223,7 +265,7 @@ fn words(
         Run::Starting | Run::Connecting(None) => {
             (SyncState::Connecting, status::connecting(LANG, name))
         }
-        Run::Connecting(Some(words)) => (SyncState::Connecting, words.clone()),
+        Run::Connecting(Some(words)) => (SyncState::Connecting, words.to_string()),
         Run::WaitingToStart => (
             SyncState::WaitingToStart,
             status::waiting_to_start(LANG, name),
@@ -245,7 +287,7 @@ fn words(
         Run::Paused => (SyncState::Paused, status::paused(LANG, name)),
         Run::Limited {
             words: Some(words), ..
-        } => (SyncState::Limited, words.clone()),
+        } => (SyncState::Limited, words.to_string()),
         Run::Limited {
             resumes_at,
             words: None,
@@ -269,13 +311,13 @@ fn words(
             (SyncState::UpToDate, status::maybe_hidden(LANG, name))
         }
         Run::UpToDate => (SyncState::UpToDate, status::up_to_date(LANG, name)),
-        Run::Offline(words) => (SyncState::Offline, words.clone()),
-        Run::NeedsSignIn(words) => (SyncState::NeedsSignIn, words.clone()),
-        Run::Unavailable(words) => (SyncState::Unavailable, words.clone()),
+        Run::Offline(words) => (SyncState::Offline, words.to_string()),
+        Run::NeedsSignIn(words) => (SyncState::NeedsSignIn, words.to_string()),
+        Run::Unavailable(words) => (SyncState::Unavailable, words.to_string()),
         Run::DiskFull(pause) => (
             SyncState::DiskFull,
             crate::daemon::paused_words(*pause).to_owned(),
         ),
-        Run::Error(words) => (SyncState::Error, words.clone()),
+        Run::Error(words) => (SyncState::Error, words.to_string()),
     }
 }

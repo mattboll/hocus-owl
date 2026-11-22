@@ -230,7 +230,7 @@ async fn status_follows_a_copy_through_its_phases() {
             Ok(Some(Event::Sync { account, sync })) => {
                 assert_eq!(account, id("travail"));
                 let last = sync.state == SyncState::UpToDate;
-                events.push(sync);
+                events.push(*sync);
                 if last {
                     break;
                 }
