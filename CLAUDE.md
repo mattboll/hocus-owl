@@ -194,12 +194,24 @@ messages as `conversation_apart`, set apart by hand included) is masked
 at query time by the account's `set-apart-*` settings
 (`owl_sync::apart::audience`, read at each request). A text that trips a
 rule on its way to an agent sets its message apart there and then
-(`owl_sync::apart::outgoing`, the reading requests). Messages stored before the rules, or checked under
-older ones, are checked again by the background process's rescan
-(`src/rescan.rs`: newest first, small steps on the writer, from the start
+(`owl_sync::apart::outgoing`, in the reading requests). Messages stored
+before the rules, or checked under older ones, are checked again by the
+background process's rescan (`owl_sync::rescan`, run by the daemon's
+`src/rescan.rs`: newest first, small steps on the writer, from the start
 again after a restart; it logs "every message checked again"). The link's
 `set_apart` sets a conversation apart by hand, the user's request alone.
 Their tests: owl-store's and owl-sync's `apart::`, the daemon's `apart::`.
+
+The MCP server (search-mcp.md section 5, crate `owl-mcp`, on rmcp) is
+`hocus-owl mcp --agent NAME`, on stdin and stdout, its logs on stderr: the
+seven reading tools, each one request on the link under an `mcp` hello,
+its answer one JSON text block, a refusal an `isError` result in the
+background process's words. It opens no store and never starts the
+background process: without one, each tool says so and the next call
+connects again. `wait_for_changes` subscribes to the readable accounts and
+wakes on their `changed` events. Its tests (`owl-mcp`'s `mcp::`) drive it
+with rmcp's client as a child, over a background process they start;
+never run the real `claude` there, nor touch `~/.claude*`.
 
 Keeping up (copy.md section 7) is `owl_sync::Runner`, one per account:
 the background process gives it `Control`s and reads its `State`. Its

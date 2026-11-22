@@ -134,6 +134,12 @@ impl Client {
         &self.welcome
     }
 
+    /// The connection has ended: every call on it fails. A client that
+    /// lives long (the MCP server) connects again instead.
+    pub fn is_closed(&self) -> bool {
+        self.reader.is_finished()
+    }
+
     /// Any request; its `ok` value as it came.
     pub async fn call(&self, request: Request) -> Result<Value, CallError> {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);

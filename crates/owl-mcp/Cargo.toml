@@ -1,0 +1,35 @@
+[package]
+name = "owl-mcp"
+description = "hocus-owl's MCP server: the user's agents read mail through the background process, on stdio."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+# One test program, each file of tests/ a module of it.
+autotests = false
+
+[dependencies]
+owl-link.workspace = true
+owl-types.workspace = true
+rmcp.workspace = true
+schemars.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio = { workspace = true, features = ["rt", "sync", "time"] }
+tracing.workspace = true
+
+[dev-dependencies]
+owl-apart.workspace = true
+owl-bench.workspace = true
+owl-config.workspace = true
+owl-store.workspace = true
+owl-sync.workspace = true
+rmcp = { workspace = true, features = ["client", "transport-child-process"] }
+rusqlite.workspace = true
+rustix = { workspace = true, features = ["process"] }
+tokio = { workspace = true, features = ["macros", "process", "rt", "time"] }
+
+[[test]]
+name = "main"
+path = "tests/main.rs"

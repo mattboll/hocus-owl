@@ -1,6 +1,7 @@
 //! hocus-owl: the command. `status`, `check` and `copy` ask the background
-//! process; later `mcp --agent NAME` and, without argument, the window.
-//! `dev add-account` is a developer command for Sprint 3 only.
+//! process; `mcp --agent NAME` is the MCP server for an agent, on stdio;
+//! later, without argument, the window. `dev add-account` is a developer
+//! command for Sprint 3 only.
 
 mod dev;
 
@@ -13,7 +14,7 @@ use owl_link::{
     AccountStatus, CallError, Client, CopyAction, Hello, LinkError, PROTOCOL, Phase, StatusAnswer,
     SyncState, SyncStatus, WireStatus,
 };
-use owl_types::{AccountId, Origin};
+use owl_types::{AccountId, AgentName, Origin};
 
 const USAGE: &str = "usage: hocus-owl status [--json] [--wire]
                                   each account's copy, in words; --json as objects;
@@ -21,6 +22,8 @@ const USAGE: &str = "usage: hocus-owl status [--json] [--wire]
        hocus-owl copy pause|resume [ACCOUNT]
                                   pause or resume the copy (every account's without one)
        hocus-owl check [ACCOUNT]  every file of the stores checked against its hash
+       hocus-owl mcp --agent NAME the MCP server, on stdio, for the agent NAME: it reads
+                                  what the user lets agents read, and changes nothing
        hocus-owl dev add-account --name NAME --address ADDRESS [--app-password]
                                   a developer command, removed in Sprint 5 (--help)";
 
@@ -90,6 +93,13 @@ fn main() -> ExitCode {
                 return ExitCode::from(2);
             }
         },
+        ["mcp", "--agent", agent] => match AgentName::new(agent) {
+            Ok(agent) => return mcp(agent),
+            Err(e) => {
+                eprintln!("hocus-owl mcp: {e}");
+                return ExitCode::from(2);
+            }
+        },
         ["--version"] => {
             println!("hocus-owl {}", owl_link::VERSION);
             return ExitCode::SUCCESS;
@@ -119,6 +129,39 @@ fn main() -> ExitCode {
     let said = runtime.block_on(run(&paths, command));
     print!("{}", said.out);
     said.code
+}
+
+/// The MCP server: stdout is the protocol's, so everything said goes to
+/// stderr.
+fn mcp(agent: AgentName) -> ExitCode {
+    tracing_subscriber::fmt()
+        .with_writer(io::stderr)
+        .with_max_level(tracing::Level::INFO)
+        .init();
+    let paths = match Paths::from_env() {
+        Ok(paths) => paths,
+        Err(e) => {
+            eprintln!("hocus-owl mcp: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let runtime = match tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+    {
+        Ok(runtime) => runtime,
+        Err(e) => {
+            eprintln!("hocus-owl mcp: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    match runtime.block_on(owl_mcp::serve(paths.socket(), agent)) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("hocus-owl mcp: {e}");
+            ExitCode::FAILURE
+        }
+    }
 }
 
 enum Command {
