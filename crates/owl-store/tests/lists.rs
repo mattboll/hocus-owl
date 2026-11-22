@@ -209,3 +209,35 @@ fn what_agents_do_not_read_is_its_own_list() {
         6
     );
 }
+
+#[test]
+fn the_places_count_what_their_lists_show() {
+    let bench = Bench::new();
+    let ids = seeded(&bench);
+    {
+        let mut store = bench.open();
+        store.add_apart(ids[5], owl_types::apart::SECRET).unwrap();
+    }
+    let reader = reader(&bench);
+    let secrets = AgentsApart {
+        mask: owl_types::apart::SECRET,
+        senders: Vec::new(),
+    };
+    let places = reader.places(Some(&secrets)).unwrap();
+    assert_eq!(places.inbox, reader.inbox_unread().unwrap());
+    assert_eq!(
+        places.all_mail,
+        reader.list(List::AllMail, None).unwrap().entries.len() as u64
+    );
+    assert_eq!(
+        places.set_apart,
+        reader
+            .list(List::SetApart, Some(&secrets))
+            .unwrap()
+            .entries
+            .len() as u64
+    );
+    assert_eq!(places.set_apart, 1);
+    // Agents read everything: nothing is set apart.
+    assert_eq!(reader.places(None).unwrap().set_apart, 0);
+}

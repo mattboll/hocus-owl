@@ -22,6 +22,7 @@ use rusqlite::{Connection, OptionalExtension, params, params_from_iter};
 
 use crate::apart_list::ApartReason;
 use crate::error::StoreError;
+use crate::inbox::InboxUnread;
 use crate::journal::views;
 use crate::query::{Bind, Built, ConversationId, build, counted, senders_sets, snapshot_now};
 use crate::read::MessageState;
@@ -306,6 +307,43 @@ pub(crate) fn listing(
         }
     }
     Ok(listing)
+}
+
+/// What the sidebar counts of an account (window-reading.md, section 4):
+/// the inbox's unread conversations (and the important ones), the
+/// conversations of All Mail, and those set apart for agents when they
+/// read all but that.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Places {
+    pub inbox: InboxUnread,
+    pub all_mail: u64,
+    pub set_apart: u64,
+}
+
+/// The sidebar's counts: the lists' own queries, counted by conversation,
+/// so a place and its list never disagree.
+pub(crate) fn places(db: &Connection, apart: Option<&AgentsApart>) -> Result<Places, StoreError> {
+    let inbox = crate::inbox::inbox_unread(db)?;
+    let snapshot = snapshot_now(db)?;
+    let Built { mut ctes, bind } = build(db, &query_of(List::AllMail), None, snapshot)?;
+    let mut bind = Bind(bind);
+    let set_apart = apart_sql(apart, "g.c", &mut ctes, &mut bind);
+    ctes.push("groups AS (SELECT c, max(d) AS d, id FROM matched GROUP BY c)".to_owned());
+    let sql = format!(
+        "WITH {} SELECT count(*), coalesce(sum(CASE WHEN {set_apart} THEN 1 ELSE 0 END), 0)
+         FROM groups g JOIN messages m ON m.id = g.id",
+        ctes.join(", ")
+    );
+    let (all_mail, set_apart): (i64, i64) = db
+        .query_row(&sql, params_from_iter(&bind.0), |r| {
+            Ok((r.get(0)?, r.get(1)?))
+        })
+        .map_err(StoreError::sqlite("counting the places"))?;
+    Ok(Places {
+        inbox,
+        all_mail: all_mail as u64,
+        set_apart: set_apart as u64,
+    })
 }
 
 /// The mails the list matches of each of `keys`' conversations.
