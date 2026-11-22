@@ -29,6 +29,8 @@ pub(crate) fn subject(message: &MessageRef<'_>) -> String {
 pub(crate) struct Body {
     pub visible: String,
     pub hidden: String,
+    /// The links a reader sees: text and target, as written.
+    pub links: Vec<(String, String)>,
     /// Decoding problems not mended here, by name.
     pub problems: Vec<String>,
     pub charset_guess: Option<String>,
@@ -69,6 +71,7 @@ pub(crate) fn body(message: &MessageRef<'_>) -> Body {
             push_block(&mut body.visible, &subject);
             push_block(&mut body.visible, &inner.visible);
             push_block(&mut body.hidden, &inner.hidden);
+            body.links.extend(inner.links);
             body.problems.extend(inner.problems);
             body.charset_guess = body.charset_guess.or(inner.charset_guess);
         }
@@ -110,8 +113,11 @@ fn add_parts(body: &mut Body, parts: &[MessagePart<'_>]) {
             let seen = visible_text(&decoded.text);
             push_block(&mut body.visible, &seen.visible);
             push_block(&mut body.hidden, &seen.hidden);
+            body.links.extend(seen.links);
         } else {
             push_block(&mut body.visible, decoded.text.trim_end());
+            body.links
+                .extend(crate::provenance::links_in_text(&decoded.text));
         }
     }
 }

@@ -5,4 +5,5 @@ mod common;
 mod headers;
 mod hidden;
 mod jsmime;
+mod provenance;
 mod structure;
