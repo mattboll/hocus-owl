@@ -119,6 +119,9 @@ struct Imap {
     typed: u64,
     signing: bool,
     refusal: Option<String>,
+    /// The refusal asks for a new app password: it carries "Le créer",
+    /// and the line above it goes.
+    create: bool,
 }
 
 impl Default for Imap {
@@ -132,6 +135,7 @@ impl Default for Imap {
             typed: 0,
             signing: false,
             refusal: None,
+            create: false,
         }
     }
 }
@@ -322,7 +326,30 @@ impl Add {
         if !self.closable() {
             return Effect::None;
         }
-        Effect::Close(self.added().map(|a| a.account.clone()))
+        let close = Effect::Close(self.added().map(|a| a.account.clone()));
+        match self.attempt() {
+            // Before "Suivant": the daemon drops the attempt and its
+            // password now.
+            Some(attempt) => Effect::Many(vec![Effect::Ask(Ask::ForgetAttempt(attempt)), close]),
+            None => close,
+        }
+    }
+
+    /// The attempt signed in and not added yet.
+    fn attempt(&self) -> Option<u64> {
+        match &self.step {
+            Step::Naming(n) if n.added.is_none() => Some(n.attempt),
+            _ => None,
+        }
+    }
+
+    /// Signing in, at step 1.
+    fn signing(&self) -> bool {
+        match &self.step {
+            Step::Which(w) => w.signing,
+            Step::Imap(i) => i.signing,
+            _ => false,
+        }
     }
 
     /// The link is up again: an attempt went with the former connection.
@@ -393,6 +420,7 @@ impl Add {
                 imap.address = address;
                 imap.typed += 1;
                 imap.refusal = None;
+                imap.create = false;
                 if !imap.edited {
                     imap.server.clear();
                     imap.finding = Finding::Idle;
@@ -409,11 +437,13 @@ impl Add {
                 imap.server = server;
                 imap.edited = true;
                 imap.refusal = None;
+                imap.create = false;
                 Effect::None
             }
             (Msg::Password(password), Step::Imap(imap)) => {
                 imap.password = password;
                 imap.refusal = None;
+                imap.create = false;
                 Effect::None
             }
             (Msg::CreateAppPassword, Step::Imap(_)) => Effect::Start(Outside::AppPasswords),
@@ -451,6 +481,7 @@ impl Add {
                 }
                 imap.signing = true;
                 imap.refusal = None;
+                imap.create = false;
                 Effect::Ask(Ask::TrySignIn {
                     address: imap.address.trim().to_owned(),
                     sign_in: SignInMethod::AppPassword,
@@ -468,15 +499,15 @@ impl Add {
                 let Some(back) = naming.back.take() else {
                     return Effect::None;
                 };
-                // The attempt is dropped here; the daemon forgets it with
-                // the connection, or after 30 minutes.
+                let attempt = naming.attempt;
                 self.step = *back;
                 match &mut self.step {
                     Step::Which(w) => w.signing = false,
                     Step::Imap(i) => i.signing = false,
                     _ => {}
                 }
-                Effect::None
+                // The attempt dropped, its password wiped.
+                Effect::Ask(Ask::ForgetAttempt(attempt))
             }
             (Msg::Back, Step::Before(before)) => match before.naming.take() {
                 Some(naming) => {
@@ -596,6 +627,10 @@ impl Add {
                 Effect::None
             }
             Answer::Tried(tried) => {
+                if !self.signing() {
+                    // Asked before the user went back: not wanted.
+                    return forget(tried);
+                }
                 let step = self.take();
                 let (address, server, gmail_guess) = match &step {
                     Step::Which(which) => {
@@ -663,6 +698,11 @@ impl Add {
                             Step::Imap(i) => {
                                 i.signing = false;
                                 i.refusal = Some(words);
+                                i.create = gmail_guess
+                                    && matches!(
+                                        problem.code.as_str(),
+                                        "app_password_required" | "password_refused"
+                                    );
                             }
                             _ => {}
                         }
@@ -745,7 +785,10 @@ impl Add {
                 self.set_refusal(words.get(lang).to_owned());
                 Effect::None
             }
-            Answer::Opened(_, Ok(())) | Answer::Reconnected(_) | Answer::Facts(..) => Effect::None,
+            Answer::Opened(_, Ok(()))
+            | Answer::Reconnected(_)
+            | Answer::Forgot(_)
+            | Answer::Facts(..) => Effect::None,
         }
     }
 
@@ -915,11 +958,18 @@ impl Add {
                             .on_input(move |p| on(Msg::Password(AppPassword::new(p))))
                             .on_submit(on(Msg::SignIn)),
                     );
-                if imap.gmail() {
-                    s = s.push(gmail_note(look, lang));
-                }
-                if let Some(note) = refusal(&imap.refusal) {
-                    s = s.push(note);
+                // One statement, one action: a refusal asking for an app
+                // password carries "Le créer" in place of the line.
+                match &imap.refusal {
+                    Some(case) if imap.create => s = s.push(create_refusal(look, lang, case)),
+                    said => {
+                        if imap.gmail() {
+                            s = s.push(gmail_note(look, lang));
+                        }
+                        if let Some(note) = refusal(said) {
+                            s = s.push(note);
+                        }
+                    }
                 }
                 let mut sign_in = ui::button(look, sheet::SIGN_IN.get(lang)).primary();
                 if imap.complete() && !imap.signing {
@@ -1096,6 +1146,14 @@ impl Naming {
     }
 }
 
+/// A sign-in that came when no one wanted it: dropped at once.
+pub(super) fn forget(tried: Result<owl_link::TrySignInAnswer, owl_link::Problem>) -> Effect {
+    match tried {
+        Ok(tried) => Effect::Ask(Ask::ForgetAttempt(tried.attempt)),
+        Err(_) => Effect::None,
+    }
+}
+
 fn survey_of(lang: Lang, event: SurveyEvent) -> Survey {
     match (event.facts, event.problem) {
         (Some(facts), _) => Survey::Done(facts),
@@ -1173,6 +1231,22 @@ fn gmail_note<'a>(look: crate::theme::Look, lang: Lang) -> Element<'a, Message> 
     .line_height(1.5)
     .on_link_click(|message| message)
     .into()
+}
+
+/// A refusal asking for a new app password, "Le créer" after its words.
+fn create_refusal<'a>(look: crate::theme::Look, lang: Lang, case: &str) -> Element<'a, Message> {
+    let t = look.t;
+    let said = rich_text([
+        span(format!("{case} ")).font(fonts::MANROPE).color(t.text),
+        span(words::CREATE_IT.get(lang))
+            .font(fonts::MANROPE_BOLD)
+            .color(look.accent.text)
+            .link(Message::Sheet(SheetMsg::Add(Msg::CreateAppPassword))),
+    ])
+    .size(13.0)
+    .line_height(1.45)
+    .on_link_click(|message| message);
+    ui::note(look, Kind::Refused, "").words(said).into()
 }
 
 /// "Avant de copier"'s facts (S1): what, where, the space, the time of

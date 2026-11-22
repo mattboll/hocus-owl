@@ -19,7 +19,7 @@ use owl_window::sheets::reconnect::At as Again;
 use owl_window::sheets::{Msg, ids};
 use owl_words::{Lang, add as words, reconnect, sheet, sign_in, state};
 
-use crate::common::{Bench, id};
+use crate::common::{Bench, id, run};
 use crate::driven::{Driven, Recorder, noted, noting_desktop, shows};
 
 const FR: Lang = Lang::French;
@@ -33,10 +33,11 @@ const GOA_1: &str = "account_1763000000_0";
 const GOA_2: &str = "account_1763000000_1";
 
 /// What the sheets ask of the background process.
-const SHEETS: [&str; 7] = [
+const SHEETS: [&str; 8] = [
     "desktop_accounts",
     "find_server",
     "try_sign_in",
+    "forget_attempt",
     "add_account",
     "set_account",
     "start_copy",
@@ -293,7 +294,6 @@ async fn an_imap_server_found_refused_then_added_and_a_second_closed_at_step_2()
     );
     w.until("refused", |w| refusal(w).is_some()).await;
     assert_eq!(refusal(&w.window), Some(refused.clone()));
-    assert!(w.shows(&refused));
     layer.refuse_logins(Some(Refusal::AppPasswordRequired));
     password(&mut w, PASSWORD);
     w.click(sheet::SIGN_IN.get(FR));
@@ -308,7 +308,6 @@ async fn an_imap_server_found_refused_then_added_and_a_second_closed_at_step_2()
         refusal(w).as_deref() == Some(required.as_str())
     })
     .await;
-    assert!(w.shows(&required));
     layer.refuse_logins(None);
 
     // Signed in: named, written, copied.
@@ -357,6 +356,14 @@ async fn an_imap_server_found_refused_then_added_and_a_second_closed_at_step_2()
     w.type_into(ids::name(), "Bruno");
     w.click_outside();
     assert!(!w.window.sheets().is_open(), "closed by a click outside");
+    // The attempt dropped at once, its password with it.
+    let forgotten = format!("{}/daemon-1.log", bench.sandbox.root().display());
+    w.until("the attempt forgotten", |_| {
+        fs::read_to_string(&forgotten)
+            .unwrap_or_default()
+            .contains("the user closed it")
+    })
+    .await;
     assert_eq!((config(&bench), stores(&bench)), before);
     assert_eq!(app_password(&keys, "bruno").await, None);
 
@@ -373,6 +380,7 @@ async fn an_imap_server_found_refused_then_added_and_a_second_closed_at_step_2()
             "desktop_accounts",
             "find_server",
             "try_sign_in",
+            "forget_attempt",
         ]
     );
     assert!(!noted(&started).contains("online-accounts"));
@@ -522,4 +530,45 @@ async fn a_refused_sign_in_mended_through_gnome_and_with_a_new_password() {
             "reconnect"
         ]
     );
+}
+
+/// While a sheet is open, the list's keys do not reach the list behind
+/// it; once closed, they do.
+#[tokio::test]
+async fn a_sheet_open_takes_the_keyboard() {
+    use owl_window::list::{self, Key};
+
+    let bench = Bench::new();
+    bench.seed_world("travail", "alex.martin@ondine.example");
+    let mut window =
+        crate::common::travail_window(&bench, FR, owl_window::theme::Scheme::Dark).await;
+    let key = |key| Message::List(list::Message::Key(key));
+    let task = window.update(Message::Sheet(Msg::OpenAdd));
+    run(&mut window, task).await;
+    assert!(window.sheets().is_open());
+    let before = (window.list().cursor().cloned(), window.list().opened());
+    for k in [
+        Key::Next,
+        Key::Next,
+        Key::Open,
+        Key::Expand,
+        Key::Previous,
+        Key::Back,
+    ] {
+        let task = window.update(key(k));
+        run(&mut window, task).await;
+    }
+    assert_eq!(
+        (window.list().cursor().cloned(), window.list().opened()),
+        before,
+        "the list moved under the sheet"
+    );
+    assert!(window.sheets().is_open(), "only Escape closes it");
+
+    let task = window.update(Message::Sheet(Msg::Close));
+    run(&mut window, task).await;
+    assert!(!window.sheets().is_open());
+    let task = window.update(key(Key::Next));
+    run(&mut window, task).await;
+    assert_ne!(window.list().cursor().cloned(), before.0, "j once closed");
 }

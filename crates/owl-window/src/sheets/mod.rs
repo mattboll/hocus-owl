@@ -82,6 +82,7 @@ pub enum Answer {
     Set(Result<AccountRights, Problem>),
     Started(Result<StartCopyAnswer, Problem>),
     Reconnected(Result<DoneAnswer, Problem>),
+    Forgot(Result<DoneAnswer, Problem>),
     /// A program outside started, or why not.
     Opened(Outside, Result<(), String>),
     /// A waiting copy's survey, read back from its store.
@@ -115,6 +116,9 @@ pub enum Ask {
         presence: Presence,
     },
     StartCopy(AccountId),
+    /// The attempt dropped: the sheet closed, or went back, before
+    /// `add_account`.
+    ForgetAttempt(u64),
     Reconnect {
         account: AccountId,
         app_password: Option<AppPassword>,
@@ -312,8 +316,17 @@ impl Sheets {
                 _ => Effect::None,
             },
             Msg::Answer(n, answer) => {
+                let gone = n != self.n || !matches!(self.open, Some(Open::Add(_)));
+                if gone && let Answer::Tried(tried) = *answer {
+                    // A sign-in for a sheet gone: its attempt dropped.
+                    let effect = add::forget(tried);
+                    return (self.run(effect, ctx), None);
+                }
                 if n != self.n {
                     return (Task::none(), None);
+                }
+                if let Answer::Forgot(Err(problem)) = &*answer {
+                    tracing::warn!(code = %problem.code, "forgetting an attempt");
                 }
                 if let Answer::Facts(account, facts) = *answer {
                     if self.open.is_none()
@@ -348,10 +361,7 @@ impl Sheets {
                 Effect::None
             }
         };
-        let show = match &effect {
-            Effect::Close(show) => Some(show.clone()),
-            _ => None,
-        };
+        let show = shown(&effect);
         let task = self.run(effect, ctx);
         (task, show.flatten())
     }
@@ -453,6 +463,15 @@ impl Sheets {
                 .over(under, add.closable().then_some(Message::Sheet(Msg::Close))),
             Some(Open::Reconnect(r)) => r.view(&see).over(under, Some(Message::Sheet(Msg::Close))),
         }
+    }
+}
+
+/// The account a closing effect shows, if it closes the sheet.
+fn shown(effect: &Effect) -> Option<Option<AccountId>> {
+    match effect {
+        Effect::Close(show) => Some(show.clone()),
+        Effect::Many(effects) => effects.iter().find_map(shown),
+        _ => None,
     }
 }
 
@@ -565,6 +584,12 @@ fn asked(client: Option<Arc<Client>>, n: u64, ask: Ask) -> Task<Message> {
             Answer::Set,
         ),
         Ask::StartCopy(account) => call(client, Request::StartCopy { account }, n, Answer::Started),
+        Ask::ForgetAttempt(attempt) => call(
+            client,
+            Request::ForgetAttempt { attempt },
+            n,
+            Answer::Forgot,
+        ),
         Ask::Reconnect {
             account,
             app_password,
