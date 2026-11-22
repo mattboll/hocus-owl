@@ -1,6 +1,5 @@
-//! `hocus-owl dev add-account`: a developer command for Sprint 3 only
-//! (copy.md section 11), removed in Sprint 5 when the window's "Ajouter un
-//! compte" replaces it. It asks the background process, which alone writes
+//! `hocus-owl dev add-account` (copy.md section 11), removed in Sprint 5
+//! when the window's "Ajouter un compte" replaces it. It asks the background process, which alone writes
 //! the configuration and the keyring, through the requests the window will
 //! use: `add_account`, then `start_copy` on the user's go.
 
@@ -13,10 +12,10 @@ use owl_config::{Presence, SignInMethod};
 use owl_link::{AppPassword, CallError, Client, CopyFacts};
 use zeroize::Zeroizing;
 
-use crate::{duration, grouped, size};
+use crate::words::{duration, grouped, size};
 
-pub const TEMPORARY: &str = "This developer command is temporary: it is removed in Sprint 5, \
-replaced by the window's \"Ajouter un compte\".";
+/// What replaces it in Sprint 5.
+pub const REPLACED_BY: &str = "the window's \"Ajouter un compte\"";
 
 pub const HELP: &str =
     "usage: hocus-owl dev add-account --name NAME --address ADDRESS [--app-password]
@@ -46,15 +45,9 @@ pub struct AddAccount {
     pub presence: Presence,
 }
 
-/// What the arguments ask: the help, or an account to add.
-#[derive(Debug, PartialEq, Eq)]
-pub enum Parsed {
-    Help,
-    Add(AddAccount),
-}
-
-/// Reads `add-account`'s arguments. A password is never one: it is asked.
-pub fn parse(args: &[&str]) -> Result<Parsed, String> {
+/// Reads `add-account`'s arguments: the account to add, or `None` for the
+/// help. A password is never one: it is asked.
+pub fn parse(args: &[&str]) -> Result<Option<AddAccount>, String> {
     let mut name = None;
     let mut address = None;
     let mut sign_in = SignInMethod::Goa;
@@ -67,7 +60,7 @@ pub fn parse(args: &[&str]) -> Result<Parsed, String> {
                 .ok_or_else(|| format!("{flag} needs a value"))
         };
         match *arg {
-            "--help" | "-h" => return Ok(Parsed::Help),
+            "--help" | "-h" => return Ok(None),
             "--name" => name = Some(value("--name")?),
             "--address" => address = Some(value("--address")?),
             "--app-password" => sign_in = SignInMethod::AppPassword,
@@ -91,7 +84,7 @@ pub fn parse(args: &[&str]) -> Result<Parsed, String> {
             other => return Err(format!("\"{other}\" is not an option of add-account")),
         }
     }
-    Ok(Parsed::Add(AddAccount {
+    Ok(Some(AddAccount {
         name: name.ok_or("--name is missing")?,
         address: address.ok_or("--address is missing")?,
         sign_in,
@@ -308,24 +301,14 @@ mod tests {
                 "--presence",
                 "on-demand"
             ]),
-            Ok(Parsed::Add(AddAccount {
+            Ok(Some(AddAccount {
                 name: "Perso".to_owned(),
                 address: "ada@example.net".to_owned(),
                 sign_in: SignInMethod::AppPassword,
                 presence: Presence::OnDemand,
             }))
         );
-        assert_eq!(parse(&["--help"]), Ok(Parsed::Help));
+        assert_eq!(parse(&["--help"]), Ok(None));
         assert!(parse(&["--name", "P"]).is_err());
-    }
-
-    #[test]
-    fn numbers_and_durations_read_as_people_read_them() {
-        assert_eq!(grouped(48_213), "48,213");
-        assert_eq!(grouped(999), "999");
-        assert_eq!(grouped(1_000_000), "1,000,000");
-        assert_eq!(duration(500), "under an hour");
-        assert_eq!(duration(5_000), "about 2 hours");
-        assert_eq!(duration(10 * 86_400 + 1_000), "about 10 days");
     }
 }
