@@ -89,6 +89,8 @@ socket2 = "0.6.5"
 tokio = { version = "1.54", default-features = false }
 tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring", "tls12"] }
 zbus = { version = "6.5", default-features = false, features = ["tokio"] }
+# Tests only: the tray's pixmaps as images for the maintainer.
+png = "0.18.1"
 oo7 = { version = "0.7.3", default-features = false, features = ["tokio", "native_crypto"] }
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", default-features = false, features = ["fmt"] }

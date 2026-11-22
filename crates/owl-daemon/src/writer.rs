@@ -19,7 +19,7 @@ use owl_store::{
 };
 use owl_sync::{Gone, Storage};
 use owl_types::{AccountId, AgentsDo, Gesture};
-use tokio::sync::{Notify, oneshot, watch};
+use tokio::sync::{oneshot, watch};
 
 /// How often a paused store looks for space again.
 const RESUME_EVERY: Duration = Duration::from_secs(60);
@@ -136,7 +136,7 @@ impl Writer {
         account: &AccountId,
         dir: &Path,
         pace: Arc<Mutex<Pace>>,
-        wake: Arc<Notify>,
+        wake: watch::Sender<()>,
     ) -> Opening {
         let (jobs, rx) = mpsc::channel();
         let (seq_tx, seq) = watch::channel(0);
@@ -484,7 +484,7 @@ fn next_attachment(store: &mut Store) -> Result<Option<ToRead>, StoreError> {
 /// last `seq`, and the attachments' queue.
 struct Changed<'a> {
     seq: &'a watch::Sender<i64>,
-    wake: &'a Notify,
+    wake: &'a watch::Sender<()>,
 }
 
 impl Changed<'_> {
@@ -498,7 +498,7 @@ impl Changed<'_> {
                     moved
                 });
                 if moved {
-                    self.wake.notify_one();
+                    self.wake.send_replace(());
                 }
             }
             Err(e) => tracing::error!(error = %e, "reading the change feed"),

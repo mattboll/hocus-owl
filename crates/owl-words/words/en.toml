@@ -158,3 +158,10 @@ no_date = "{name}: needs a date such as 2024-03-05, 05/03/2024, mars 2024 or 202
 not_a_date = "{name}: needs a date such as 2024-03-05, 05/03/2024, mars 2024 or 2024; {value} is not a date."
 age = "{name}: needs an age such as 7d (days), 2w (weeks), 3m (months) or 1y (years)."
 two_digit_year = "{name}: needs the year in four digits, such as 05/03/2024; {value} could be more than one date."
+
+# The tray's tooltip (window-reading.md, section 11): a line a notifying
+# account, counted by conversation.
+[tray]
+important = { one = "{name}: {n} important unread", other = "{name}: {n} important unread" }
+unread = { one = "{name}: {n} unread", other = "{name}: {n} unread" }
+all_read = "{name}: all read"

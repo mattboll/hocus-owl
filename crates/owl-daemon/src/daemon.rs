@@ -18,12 +18,13 @@ use owl_store::{GestureError, Pace, Pause, StoreState, Who};
 use owl_types::{AccountId, Actor, Origin};
 use serde::Serialize;
 use serde_json::Value;
-use tokio::sync::{Notify, watch};
+use tokio::sync::watch;
 
 use crate::adding::{Network, NewAccount};
 use crate::code;
 use crate::reading::Reading;
 use crate::syncing::{self, Spawner, Syncing};
+use crate::windows::Windows;
 use crate::writer::{Allowed, Opening, Stopped, Writer, size_on_disk};
 
 /// An account's settings, and its store's folder or why it is not open.
@@ -54,8 +55,11 @@ pub struct Daemon {
     accounts: RwLock<BTreeMap<AccountId, Arc<Account>>>,
     /// Each agent's pace, across every account.
     pace: Arc<Mutex<Pace>>,
-    /// Told when any store changes: the attachments' queue waits on it.
-    pub(crate) wake: Arc<Notify>,
+    /// Told when any store changes, or the accounts do: the attachments'
+    /// queue and the tray follow it.
+    pub(crate) wake: watch::Sender<()>,
+    /// The windows connected, to show one when asked.
+    pub(crate) windows: Windows,
     pub(crate) network: Network,
     /// One change of the configuration at a time (an account added, the
     /// agents' rights set, the file read again at SIGHUP): each is read,
@@ -84,6 +88,7 @@ impl Daemon {
         file: ConfigFile,
         network: Network,
         spawner: Spawner,
+        windows: Windows,
     ) -> Arc<Daemon> {
         let config = file.config().clone();
         let daemon = Arc::new(Daemon {
@@ -92,7 +97,8 @@ impl Daemon {
             config: RwLock::new(Config::default()),
             accounts: RwLock::default(),
             pace: Arc::default(),
-            wake: Arc::default(),
+            wake: watch::Sender::new(()),
+            windows,
             network,
             configuring: tokio::sync::Mutex::new(()),
             syncs: Mutex::default(),
@@ -157,6 +163,7 @@ impl Daemon {
             write(&self.accounts).insert(id, Arc::new(account));
         }
         self.resync(&config, &[]).await;
+        self.wake.send_replace(());
     }
 
     /// Each open account of `config` gets a sync with its settings: one
@@ -573,6 +580,10 @@ impl Handler for Link {
                 store: account.dir().join(owl_store::DATABASE),
             })
             .collect())
+    }
+
+    fn joined(&self, peer: &Peer) {
+        self.0.windows.joined(peer);
     }
 
     async fn request(&self, peer: &Peer, request: Request) -> Result<Value, Problem> {

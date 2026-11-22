@@ -13,3 +13,4 @@ mod lock;
 mod reading;
 mod status;
 mod sync;
+mod tray;
