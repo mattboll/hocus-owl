@@ -101,8 +101,9 @@ the tickets. "He" is the user; "the client" is this program.
 
 The client says one thing about importance: a red dot. A mail is
 important when a person (not an automated sender) writes to him directly
-(he is in To), when one of his rules says so, or when his assistant
-marked it through MCP (a label on the server). Everything else is
+(he is in To), or when his assistant marked it through MCP (a label on
+the server). His own "always/never important" rules were dropped
+(2026-11-22: "complexité inutile, géré avec l'assistant"). Everything else is
 ordinary mail. Rows carry no reason label; why something matters
 ("mentions you", "review requested", "the CI broke") is for his
 assistant to say.
@@ -119,7 +120,7 @@ assistant to say.
   join their source's fold, and the tray dot is blue.
 - **S7. Something breaks.** A CI failure or a failed deployment is
   ordinary mail, folded with its source. It becomes important only by
-  one of his rules or by his assistant's mark (here, a security alert
+  his assistant's mark (here, a security alert
   the assistant flagged): then red dot and a notification.
 - **S8. The activity, archived at once.** Forty automated mails arrive:
   no notification. They are grouped by source and counted ("12
@@ -128,12 +129,12 @@ assistant to say.
   never folded.
 - **S9. A comment on his merge request.** An ordinary mail in its
   source's fold, opened with one click. If it matters, his assistant
-  can mark it, or he sets "always important" for that sender.
+  can mark it.
 - **S10. Important or not.** In an important mail, one plain line says
-  where the dot comes from ("writes to you directly", "your rule",
-  "marked by your assistant"). Under the subject, "Always important:
-  <sender>" or "Never important: <sender>" sets his own rule. No other
-  explanation in the client.
+  where the dot comes from ("writes to you directly", "marked by
+  <agent>"). On a marked mail, "Pas important" removes the mark. No
+  other explanation in the client, and no rules of his own (dropped
+  2026-11-22).
 - **S11. Quiet hours and focus.** During a meeting or a focus time,
   notifications wait and are summed up in one afterwards; the tray dot
   shows the state meanwhile.
@@ -241,8 +242,9 @@ assistant to say.
   without explanations. No "Urgent" level (decided 2026-11-21: too
   specific to a developer). Reason labels removed (2026-11-21): they are
   the assistant's messages.
-- **Rules** (S10): only "always important" and "never important" by
-  sender, set from the mail. Anything finer is the assistant's job.
+- **Rules** (S10): dropped (2026-11-22): importance is "written to
+  you directly" or the assistant's mark; anything finer is the
+  assistant's job.
 - **Notifications** (decided direction 2026-11-21): the client's
   presence in the desktop is a tray icon (StatusNotifierItem) with a dot,
   blue for unread, red for unread important, none when all is read; a

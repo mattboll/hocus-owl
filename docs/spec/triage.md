@@ -29,8 +29,8 @@ search results), a **batch bar** ("Lire et ranger", "Lu", "Plus tard",
 Annuler**, opening a mail **marks it read**, a fold's **"Lire et
 ranger"**, **Plus tard** (a reminder: a label the phone sees, brought
 back by hocus-owl, late if the computer was off), the **Trash** as the
-user's own confirmed gesture, and **importance**: "Toujours important"
-and "Jamais important" by sender, and the assistant's mark. Through
+user's own confirmed gesture, and **importance**: written to you
+directly (Sprint 5), or an agent's mark, which "Pas important" removes. Through
 MCP, **agents tidy** (read, archive, labels, later, important) as the
 user would, with the same undo, under the account's "do" right, never
 on mail set apart; they never send, delete nor trash.
@@ -43,7 +43,7 @@ is checked against the server and finished, never done twice (S30).
 | Scenario | What this sprint gives it |
 |---|---|
 | S8 | "Lire et ranger" a whole fold; agents' labels counted on its line |
-| S10 | The reason line for each kind of importance; "Toujours important" / "Jamais important" under the subject |
+| S10 | The reason line; an agent's mark (a label), and "Pas important" to remove it. His own rules are dropped (2026-11-22): finer importance is the assistant's |
 | S12, S13 | Plus tard: tomorrow 9:00, next week, a date months away; back at the top, unread, "revenu"; late after the computer was off |
 | S14 | Mark unread: kept at the top, unread, no other ceremony |
 | S15 | Gmail's own snooze seen as what it is through IMAP (an archive, then a return), named "de retour dans la boîte" |
@@ -60,10 +60,10 @@ is checked against the server and finished, never done twice (S30).
 | `owl-store` | Migration 0007; the journal's targets, outcomes, steps and replay order; what readers show; Plus tard and the conversations' marks |
 | `owl-imap` | **The gesture session** and its own guard (section 12), beside the read-only `ReadSession`, which does not change |
 | `owl-sync` | **The sender**: each account's records sent in order, checked, settled; the Plus tard clock |
-| `owl-link`, `owl-daemon` | The gesture requests and events, important rules, the new settings |
+| `owl-link`, `owl-daemon` | The gesture requests and events, the new settings |
 | `owl-mcp` | Nine tidying tools (section 10) |
-| `owl-window` | Checkboxes, the batch bar, toasts, the Plus tard picker and place, the Trash sheet, importance's lines and links, "Ce qu'ils peuvent faire" |
-| `owl-words`, `owl-config` | The new words; rules, the archive folder, the labels' names |
+| `owl-window` | Checkboxes, the batch bar, toasts, the Plus tard picker and place, the Trash sheet, importance's line and "Pas important", "Ce qu'ils peuvent faire" |
+| `owl-words`, `owl-config` | The new words; the archive folder, the labels' names |
 | `owl-bench` | The Gmail layer learns `STORE ±X-GM-LABELS` and moves to and from Trash; "the phone" acts during a gesture |
 
 `owl-store` still knows no IMAP: the sender (in `owl-sync`) reads the
@@ -98,7 +98,7 @@ without).
 | **Remettre dans la boîte** (`move_to_inbox`) | in the inbox | `+X-GM-LABELS (\Inbox)`, and `-X-GM-LABELS` of a Plus tard label | `UID MOVE` to INBOX from the archive or a Plus tard folder | the reverse |
 | **Plus tard** (`later`) | out of the inbox, in Plus tard, with its time | step 1 `+X-GM-LABELS ("Plus tard/2026-12-03")`; step 2 `-X-GM-LABELS (\Inbox)` | `UID MOVE` INBOX → `Plus tard/2026-12-03` (created when missing) | back to the inbox, the label removed |
 | **Label** (`add_label`, `remove_label`; agents only) | the label | `±X-GM-LABELS ("name")` | not offered (section 10) | the reverse |
-| **Important** (`mark_important`, `unmark_important`; agents only) | the red dot | `±X-GM-LABELS ("Marqué important")` (section 9) | `±FLAGS ($Important)` (RFC 8457), where the server keeps keywords | the reverse |
+| **Important** (`mark_important` by agents; `unmark_important` by agents or the user's "Pas important") | the red dot | `±X-GM-LABELS ("Marqué important")` (section 9) | `±FLAGS ($Important)` (RFC 8457), where the server keeps keywords | the reverse |
 | **Corbeille** (`trash`; the user only) | out of every list but `in:trash` | `UID MOVE` `\All` → `\Trash` | `UID MOVE` → `\Trash` | section 11 |
 
 - **Order inside a gesture**: what adds comes before what removes
@@ -108,16 +108,16 @@ without).
   (SYNC-06).
 - **"Lire et ranger" reads and archives**, in the window and through
   MCP's `archive` (the mockup's `e`): one gesture, one undo. Archiving
-  without reading is not offered (choice to confirm).
+  without reading is not offered (confirmed).
 - **Opening a conversation marks it read** from this sprint on, at
-  once, `j` and `k` included, as Gmail does (choice to confirm): a `Lu`
+  once, `j` and `k` included, as Gmail does (confirmed): a `Lu`
   record of origin `window`, marked as not undoable (z skips it; "Non
   lu" is its inverse), without a toast. Opening also ends "kept at the
   top" and "revenu".
 - **Non lu keeps the conversation at the top** of the inbox until it is
   opened or archived: a local mark only (the phone shows it unread at
   its date). It is S14's "two-minute snooze"; the mockup's "Dans 2
-  minutes" in the Plus tard picker is not built (choice to confirm).
+  minutes" in the Plus tard picker is not built (confirmed).
 - **The archive folder on a plain server**: its `\Archive` folder when
   announced (RFC 6154), else an existing "Archive" or "Archives", else
   "Archives", created at the first Ranger. The account's settings say
@@ -373,36 +373,32 @@ script in the user's own Google account is left for later (needs §5).
 
 ## 9. Important
 
-The red dot, from this sprint: **(written to you directly, or "Toujours
-important", or the mark) and not "Jamais important"**. A "Jamais" rule
-wins over everything; an important mail is never folded (Sprint 5), so
-"Toujours important" on an automated sender takes its mail out of its
-fold.
+The red dot, from this sprint: **written to you directly (Sprint 5), or
+an agent's mark**. Nothing else: the user's own "always" and "never"
+rules are dropped (the maintainer, 2026-11-22: "complexité inutile,
+géré avec l'assistant"); finer importance is his assistant's, through
+the mark. An important mail is never folded (Sprint 5), so a marked
+automated mail leaves its fold.
 
-- **The rules are his, by sender address** (needs §5: nothing finer;
-  anything finer is the assistant's): `important-always` and
-  `important-never`, per account in `config.toml`, on this computer
-  only (they change nothing on the server; the phone has no red dot).
-  Set by the link under the subject, "Toujours important : <expéditeur>"
-  on an ordinary mail, "Jamais important : <expéditeur>" on an important
-  one; one replaces the other. A toast says it ("<expéditeur> :
-  toujours important"), with Annuler (the rule removed). The account's
-  settings list both, as chips with ✕ (the mockup has no place for them
-  yet: section 15).
-- **The mark** is set by agents only (`mark_important`), on the server
+- **The mark** is set by agents (`mark_important`), on the server
   (needs B1: "a label on the server"), so the phone and a reinstall
   keep it: **a hocus-owl label, `Marqué important`** (named in the
   account's language at first use, `Marked important` in English), on
   plain servers the keyword `$Important` (RFC 8457). Never Gmail's own
   "Important" (`\Important`), which Gmail sets by itself on much mail.
-  A mark removed on the phone removes the dot.
+- **Removing it**: on a marked mail, the reason line ends with **"Pas
+  important"**, the user's `unmark_important` gesture: the label goes,
+  here and on the server, with its toast ("« <objet> » : pas
+  important") and its undo, like any gesture. Removing the label on the
+  phone does the same. A mail written to you directly has no such link:
+  that fact is the mail's.
 - **The reason line** (Sprint 5's), the first that holds: "Important :
-  <Gérard> t'écrit directement" · "ta règle, toujours pour <adresse>" ·
-  "marqué important par <agent>" when this computer's journal holds the
-  agent's record, else "marqué important (libellé « … »)": hocus-owl
-  never says more of where a mark came from than it knows.
-- The tray's dot and the inbox's count follow at once, rules included
-  (Sprint 5's recount after a commit, and after a rule changes).
+  <Gérard> t'écrit directement" · "marqué important par <agent>" when
+  this computer's journal holds the agent's record, else "marqué
+  important (libellé « … »)": hocus-owl never says more of where a mark
+  came from than it knows.
+- The tray's dot and the inbox's count follow at once (Sprint 5's
+  recount after a commit).
 
 ## 10. Agents' gestures through MCP
 
@@ -442,7 +438,7 @@ exactly these sixteen):
   every gesture, so a stub found by `from:` cannot be tidied blind
   (choice to confirm).
 - **Never**: no tool sends, deletes, trashes, empties, changes a
-  setting or a rule. `Trash` is a kind an agent's record cannot hold
+  setting. `Trash` is a kind an agent's record cannot hold
   (`owl-types`), as Sprint 2 made sending and deleting impossible to
   record.
 - **The server's instructions** gain: *"The tidying tools act as the
@@ -537,12 +533,11 @@ both narrow:
 | `opened {account, conversation}` | marks it read by opening (section 2); ends "en haut" and "revenu" |
 | `undo {account}` | Sprint 2's; answers what was undone, in words |
 | `retry {account, record}`, `drop {account, record}` | a refused record sent again, or left |
-| `set_important_rule {account, address, rule: always\|never\|none}` | section 9, written to `config.toml` |
 | `set_account` | gains `agents_do` and `archive_folder` |
 | event `gesture {account, record, kind, who, conversations, state, done, moot, refused, words}` | at each state change: the toasts, the in-place states, an agent's toast |
 
-**Configuration**, per account, in `defaults.toml`: `important-always =
-[]`, `important-never = []`, `archive-folder = ""` (plain servers:
+**Configuration**, per account, in `defaults.toml`: `archive-folder =
+""` (plain servers:
 section 2), `later-label` and `important-label` (the names chosen at
 first use, sections 8 and 9). `agents-do` (Sprint 2) is now
 honoured.
@@ -572,9 +567,6 @@ Under Sprint 2's rules (only adds, every row kept, tested with rows):
 - `mailboxes` gains `writable` (the server's `PERMANENTFLAGS`) and the
   `\Archive` role; `meta` gains the server's MOVE and UIDPLUS as last
   seen.
-
-The inbox's and the tray's queries take the rules as parameters, as
-Sprint 4's agents' filter takes its `Audience`: no second pass.
 
 ## 14. Tests
 
@@ -608,7 +600,7 @@ two commands of a gesture, at the proxy's signal.
 | Rights | an agent without `tidy`, on a set-apart conversation, with 201 conversations, at 601 gestures a minute: refused in words; an agent's `trash` cannot be recorded; "Tout couper" cancels an agent's waiting records |
 | MCP | exactly sixteen tools; each tidying tool's answer and refusal through rmcp's child-process client; an agent's gesture shows the `gesture` event with its name |
 | Store | 0007 on a version-6 store with rows and Sprint 2 records: every row kept, old records still undoable |
-| Window (simulator, a seeded store, a fake link) | checkboxes, Shift range, Tout cocher in the inbox and in a search of three pages, the batch bar, every key; the toast, its countdown, Annuler and `z`; opening sends `opened`; the picker's dates under a fixed clock; the Trash sheet's count; refused and waiting states in place; the reason lines; the rules' links and their chips in the settings |
+| Window (simulator, a seeded store, a fake link) | checkboxes, Shift range, Tout cocher in the inbox and in a search of three pages, the batch bar, every key; the toast, its countdown, Annuler and `z`; opening sends `opened`; the picker's dates under a fixed clock; the Trash sheet's count; refused and waiting states in place; the reason lines; "Pas important" sending `unmark_important` |
 
 **On the Gmail test account, on purpose only** (`gmail::`, ignored,
 the `hocus-owl-test-account` label checked first): each gesture,
@@ -633,9 +625,10 @@ shows Sprint 5 plus this spec, and changes:
   the outbox, bubbles and quiet hours (Sprints 7, 8).
 - **"Ce qu'ils peuvent faire"**: "Lire seulement" and "Aussi ranger…"
   only; the drafts choice absent.
-- **The account's settings** gain the rules: "Toujours importants",
-  "Jamais importants", chips with ✕; and, for a plain server, where
-  "Ranger" puts mail.
+- **The account's settings** gain, for a plain server, where "Ranger"
+  puts mail. No importance rules.
+- **The reason line** of a marked mail ends with "Pas important"; no
+  "Toujours important" / "Jamais important" under the subject.
 - **The Plus tard picker** without "Dans 2 minutes" nor "La veille du
   concert".
 - **The reason line** of a mark: "marqué important par secretaire", or
@@ -687,19 +680,19 @@ The maintainer's answers of 2026-11-22.
 6. **Trash**: when the server purges a mail the user himself put in the Trash, its local copy is erased too; the narrow exception of section 12's "Safety", every other absence still deleting nothing.
 7. **No "Ce qui attend"** in Sprint 6: the inbox stays by date.
 8. **No "La veille du concert"**: "Choisir une date…" covers S13.
+9. **"Lire et ranger" always reads and archives**, in the window and through MCP's `archive`; archiving without reading is not offered.
+10. **Opening a conversation marks it read** at once, `j`/`k` included; `z` does not undo an opening.
+11. **"Non lu" keeps the conversation at the top** until it is opened or archived; the picker has no "Dans 2 minutes".
+12. **No importance rules**: "Toujours important" and "Jamais important" are dropped ("complexité inutile, géré avec l'assistant"). Important = written to you directly, or an agent's `Marqué important`, which "Pas important" removes.
 
 ## Choices to confirm
 
-1. "Lire et ranger" always reads and archives, in the window and through MCP's `archive`; archiving without reading is not offered.
-2. Opening a conversation marks it read at once, `j`/`k` included; `z` does not undo an opening.
-3. "Non lu" keeps the conversation at the top until it is opened or archived; the picker has no "Dans 2 minutes".
-4. A gesture acts on whole conversations, as the phone does; new mail in an archived conversation brings it back.
-5. Plus tard's date lives on the server (the label), its hour on this computer; a label of that form set elsewhere comes back that day at 9:00.
-6. A late return is said on its row ("revenu en retard", "prévu …"), without a banner; after a crash, no banner unless something needs the user.
-7. Important rules are by sender address only, on this computer only, listed in the account's settings.
-8. Agents may not tidy a conversation set apart for them.
-9. "Aussi ranger…" will include drafts once Sprint 7 brings them (Sprint 2's ordered rights).
-10. "Tout couper" also cancels agents' gestures not yet sent.
-11. On a server without UIDPLUS, Ranger, Plus tard and Corbeille are absent for that account; without `\Trash`, no Corbeille.
-12. Labels through MCP exist on Gmail accounts only in Sprint 6.
-13. Gestures go out on the watch connection (IDLE interrupted), so they never wait for the copy.
+1. A gesture acts on whole conversations, as the phone does; new mail in an archived conversation brings it back.
+2. Plus tard's date lives on the server (the label), its hour on this computer; a label of that form set elsewhere comes back that day at 9:00.
+3. A late return is said on its row ("revenu en retard", "prévu …"), without a banner; after a crash, no banner unless something needs the user.
+4. Agents may not tidy a conversation set apart for them.
+5. "Aussi ranger…" will include drafts once Sprint 7 brings them (Sprint 2's ordered rights).
+6. "Tout couper" also cancels agents' gestures not yet sent.
+7. On a server without UIDPLUS, Ranger, Plus tard and Corbeille are absent for that account; without `\Trash`, no Corbeille.
+8. Labels through MCP exist on Gmail accounts only in Sprint 6.
+9. Gestures go out on the watch connection (IDLE interrupted), so they never wait for the copy.

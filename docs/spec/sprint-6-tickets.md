@@ -123,31 +123,31 @@ record; an `mcp` connection's `trash` refused; section 14's "Safety,
 case 2" test, with every kept case.
 **Size**: M
 
-## 7. Importance
+## 7. Importance: the agent's mark
 
-**What**: section 9: `important-always` and `important-never` in
-`owl-config` and `defaults.toml`; `set_important_rule`; the red dot from
-direct, rule and mark, "never" winning, in the inbox's, the folds' and
-the tray's queries (rules as parameters); the mark read from the `Marqué important` label (named in the
-account's language at first use) or `$Important`; the reason's kind and, for a mark, the agent when the
-journal knows it.
-**Done when**: each combination's dot on a seeded store; "Toujours" on
-an automated sender takes its mail out of its fold, "Jamais" on a
-direct writer removes the dot; the tray turns red or blue within a
-second of a rule; a mark set by "the phone" gives the dot with
-"(libellé « … »)".
-**Size**: M
+**What**: section 9: the red dot from "written to you directly" or the
+mark, in the inbox's, the folds' and the tray's queries; the mark read
+from the `Marqué important` label (named in the account's language at
+first use) or `$Important`; the reason's kind and, for a mark, the
+agent when the journal knows it; `unmark_important` allowed from the
+window (the user's "Pas important"). No importance rules (dropped
+2026-11-22).
+**Done when**: on a seeded store, the dot for a direct mail and for a
+marked one, none otherwise; a marked automated mail leaves its fold;
+the tray turns red within a second of a mark; a mark set or removed by
+"the phone" gives or removes the dot, with "(libellé « … »)"; the
+user's `unmark_important` removes the label and is undone by `z`.
+**Size**: S
 
 ## 8. The link: gesture requests and events
 
 **What**: section 12's table in `owl-link` and the daemon: `gesture`
 with conversations and its fields, `opened`, `undo` in words, `retry`,
-`drop`, `set_important_rule`, `set_account`'s `agents_do` and
+`drop`, `set_account`'s `agents_do` and
 `archive_folder`, the `gesture` event at each state change with who and
 counts; `agents-do` honoured; the configuration's new keys.
 **Done when**: each request through the link on the bench, with a
-`window` and an `mcp` hello (an agent's `trash` and `set_important_rule`
-refused); the events in order for a gesture sent, refused, retried,
+`window` and an `mcp` hello (an agent's `trash` refused); the events in order for a gesture sent, refused, retried,
 undone; an unknown field still ignored (protocol 1).
 **Size**: M
 
@@ -198,15 +198,14 @@ sheet's count and its request only after its button; a fold's ids sent
 are those shown; a fold's line with and without agents' labels; screenshots beside the mockup's.
 **Size**: M
 
-## 12. The window: importance and the account's settings
+## 12. The window: the mark and the account's settings
 
-**What**: section 9's reason lines and "Toujours important" / "Jamais
-important" links with their toasts; the settings' rules as chips with
-✕; section 10's "Ce qu'ils peuvent faire" (two choices, the "Jamais"
+**What**: section 9's reason lines and "Pas important" on a marked mail,
+with its toast; section 10's "Ce qu'ils peuvent faire" (two choices, the "Jamais"
 line), shown only when agents may read; a plain server's archive folder
 said in the settings ("Ranger met dans : Archives").
-**Done when**: through the simulator: each link's request and toast,
-Annuler removing the rule; the chips add and remove; the "do" right
+**Done when**: through the simulator: "Pas important" sends
+`unmark_important`, absent on a mail written to you directly; the "do" right
 reaching an MCP client at its next call; screenshots beside the
 mockup's.
 **Size**: M

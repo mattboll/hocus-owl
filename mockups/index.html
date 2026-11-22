@@ -1232,11 +1232,8 @@ const acct = id => (S && S.ax && S.ax[id]) ? Object.assign({}, ACC[id], S.ax[id]
 const cv = id => S.convs.find(c => c.id === id);
 const inAcct = (a = S.acct) => S.convs.filter(c => c.acct === a && !c.hidden);
 const inboxOf = (a = S.acct) => inAcct(a).filter(c => c.inbox);
+// Important: an agent's mark (the "Marqué important" label), or a person writing to you directly. No rules of his own (dropped 2026-11-22).
 function impOf(c) {
-  const r = S.imp[c.from];
-  if (r === 'never') return null;
-  if (r === 'always') return 'rule';
-  if (c.rule && c.cat !== 'can') return 'rule';
   if (c.asstImp) return 'asst';
   if (c.human && !c.bot && !c.viaForge && c.cat === 'you') return 'direct';
   return null;
@@ -1248,8 +1245,7 @@ const unreadOf = a => inboxOf(a).filter(c => c.unread);
 function impWhy(c) {
   const k = impOf(c);
   if (k === 'direct') return `${c.from.split(' ')[0]} t'écrit directement`;
-  if (k === 'asst') return 'marqué important par secretaire';
-  return S.imp[c.from] === 'always' ? `ta règle, toujours pour ${c.from}` : `ta règle${c.rule ? ' : ' + c.rule : ''}`;
+  return 'marqué important par secretaire';
 }
 
 // ================= rendering: the window =================
@@ -1915,7 +1911,7 @@ function readerHTML() {
     impOf(c) ? `<span class="impm"><i></i>Important : ${esc(impWhy(c))}</span>` : '',
     R5() && c.unread ? `<span class="unr"><i></i>Non lu sur ${srv(acct(c.acct))} : l'ouvrir ici n'y change rien</span>` : '',
     false ? `<span class="waitl">${ic.clock(13)}Pas de réponse depuis ${waitDays(c)} jours</span>` : '',
-    R5() || c.sent ? '' : `<button type="button" class="lk" data-act="impset" data-k="${impOf(c) ? 'never' : 'always'}" data-cid="${c.id}">${impOf(c) ? 'Jamais important' : 'Toujours important'} : ${esc(c.from)}</button>`,
+    !R5() && impOf(c) === 'asst' ? `<button type="button" class="lk" data-act="unmark" data-cid="${c.id}">Pas important</button>` : '',
     (isG(acct(c.acct)) ? `<button type="button" class="lk web" data-act="gmail" title="Le dernier recours, toujours à un clic">${ic.ext(13)} Ouvrir dans Gmail</button>` : '')].join('');
   return `<div class="rtool"><button type="button" class="tb back" data-act="back" aria-label="Revenir à la liste">${svg('<path d="M15 6l-6 6 6 6"/>', 15, 2)}</button>${tools}</div>
     <div class="scrollable rscroll" data-scroll="reader-${c.id}"><div class="rin">
@@ -2075,7 +2071,7 @@ function renderPop() {
     const d0 = S.now, mk = (o, h, m) => new Date(d0.getFullYear(), d0.getMonth(), d0.getDate() + o, h, m);
     const toMon = ((8 - d0.getDay()) % 7) || 7;
     const opts = [['two', 'Dans 2 minutes', 'revient en haut', null], ['eve', 'Ce soir', '18:00', mk(0, 18, 0)], ['tom', 'Demain matin', `${DOW[mk(1, 9, 0).getDay()]} 9:00`, mk(1, 9, 0)], ['week', 'La semaine prochaine', `${DOW[1]} ${mk(toMon, 9, 0).getDate()} ${MON[mk(toMon, 9, 0).getMonth()]}, 9:00`, mk(toMon, 9, 0)]];
-    if (R6()) opts.shift();
+    opts.shift(); // no "Dans 2 minutes": "Non lu" keeps it at the top (confirmed 2026-11-22)
     if (false && c.event && n === 1) { const v = new Date(c.event.getFullYear(), c.event.getMonth(), c.event.getDate() - 1, 9, 0); opts.push(['evt', `La veille ${c.eventName === 'le concert' ? 'du concert' : 'de l\'événement'}`, `${DOW[v.getDay()]} ${v.getDate()} ${MON[v.getMonth()]} ${v.getFullYear()}, 9:00`, v, `Date lue dans le billet (ses données de réservation) : ${longDay(c.event)}.`]); }
     P.opts = opts;
     const pick = P.cal ? calHTML(P, c) : '';
@@ -2172,7 +2168,7 @@ function acctSetHTML(M) {
     <div class="choice"><span>Ce que les agents (MCP) peuvent lire dans ${esc(a.name)}</span>${cho('aimode', 'all', ai, 'Tout', 'ils y cherchent et y lisent tout')}${cho('aimode', 'most', ai, 'Tout, sauf ce qui est mis à part', 'd\'un mail mis à part, les agents ne voient que l\'expéditeur et la date (ci-dessous)')}${cho('aimode', 'never', ai, 'Rien', 'le choix d\'un nouveau compte : les agents voient son nom, et que tu l\'as fermé, rien d\'autre')}</div>
     ${ai !== 'never' ? `<div class="choice"><span>Ce qu'ils peuvent faire</span>${cho('agdo', 'read', S.agDo[M.id], 'Lire seulement', 'chercher et lire, rien d\'autre')}${R6() ? '' : cho('agdo', 'drafts', S.agDo[M.id], 'Aussi préparer des brouillons', 'qui t\'attendent dans Brouillons, marqués « préparé par un agent » ; c\'est toi qui envoies', later5 && 'arrive avec l\'écriture')}${cho('agdo', 'tidy', S.agDo[M.id], 'Aussi ranger, marquer lu, mettre à plus tard', 'les mêmes gestes que toi, qui s\'annulent pareil', later5 && 'arrive avec le tri')}</div>
     <p class="note2">Jamais : envoyer, supprimer. Aucun réglage ne le permet.</p>` : ''}
-    ${R5() ? '' : impRulesHTML()}${!R5() && !isG(a) ? `<div class="choice"><span>Ranger</span><p class="note2">Ranger met dans : Archives</p></div>` : ''}
+    ${!R5() && !isG(a) ? `<div class="choice"><span>Ranger</span><p class="note2">Ranger met dans : Archives</p></div>` : ''}
     ${ai === 'most' ? `<div class="choice"><span>Mis à part pour les agents</span>${tg('pw', 'Les mots de passe, codes et clés', '« mot de passe : », « code de vérification », une clé privée, un fichier .kdbx ou .pem… ; « code review » ou « code postal » ne comptent pas')}${tg('nda', 'Ce qui est marqué confidentiel', '« confidentiel », « NDA », « ne pas diffuser » dans l\'objet ou sur une ligne à part ; les mentions légales en bas des mails ne comptent pas')}</div>
     <div class="choice"><span>Et tout ce qui vient de ces expéditeurs</span><div class="sendr">${S.apartSenders.map(x => `<span class="rc">${esc(x)}<button type="button" data-act="sdrop" data-k="${esc(x)}" aria-label="Retirer ${esc(x)}">${ic.x(11)}</button></span>`).join('')}<input id="s-add" placeholder="une adresse, ou @domaine" aria-label="Ajouter un expéditeur"><button type="button" class="btn sm" data-act="sadd">Ajouter</button></div></div>
     <div class="apartn"><span>Toujours mis à part : ce que tu mets à part à la main (« Pas pour les agents », sur un mail), et ce qui n'a pas pu être vérifié (un mail chiffré ou abîmé). Dans le doute, mis à part. La vérification est simple et se fait sur cet ordinateur.</span>
@@ -2231,12 +2227,6 @@ function setupHTML(M) {
     <div class="row2">Ton compte n'y est pas ? <button type="button" class="lk" data-act="goaadd">L'ajouter aux comptes en ligne</button></div>`}
     <div class="choice"><span>${none ? 'Un serveur de courrier' : 'Ou un serveur de courrier'}</span><button type="button" class="cho" data-act="setstep" data-k="other"><i></i><b>Un serveur IMAP</b><span>son adresse et son mot de passe ; le serveur est trouvé depuis l'adresse</span></button></div>
     <div class="sb">${first ? '' : '<button type="button" class="btn" data-act="modalclose">Annuler</button>'}${none ? '' : `<button type="button" class="btn pri" data-act="setupnext" ${canGo ? '' : 'aria-disabled="true"'}>Se connecter</button>`}</div></div>`;
-}
-// Sprint 6: his own importance rules, by sender, on this computer; shown once he has one.
-function impRulesHTML() {
-  const of = k => Object.keys(S.imp).filter(x => S.imp[x] === k);
-  const block = (t, xs) => xs.length ? `<div class="choice"><span>${t}</span><div class="sendr">${xs.map(x => `<span class="rc">${esc(x)}<button type="button" data-act="impdrop" data-k="${esc(x)}" aria-label="Retirer ${esc(x)}">${ic.x(11)}</button></span>`).join('')}</div></div>` : '';
-  return block('Toujours importants', of('always')) + block('Jamais importants', of('never'));
 }
 function keysHTML() {
   const g = (t, rows, note) => `<div><h3>${t}${note ? ` <span class="mknote">${note}</span>` : ''}</h3><dl>${rows.map(([k, d]) => `<dt>${k.split(' ').map(x => `<kbd>${x}</kbd>`).join(' ')}</dt><dd>${d}</dd>`).join('')}</dl></div>`;
@@ -2697,11 +2687,11 @@ sc(7, 'Quelque chose casse', 'La CI de main échoue, un déploiement échoue : d
 sc(8, 'L\'activité se range d\'un coup', 'Une quarantaine de notifications des forges arrivent : aucune bulle. Elles se regroupent seules, par source, comptées par sorte (« 12 commits poussés, 5 fusionnées… ») ; un lot s\'ouvre d\'un clic, et chaque mail s\'y lit. Un mail important n\'est jamais replié. Le point de l\'icône, à droite, reste bleu tant qu\'il y a du non lu. « Lire et ranger » un lot d\'un geste vient avec le tri (Sprint 6) : le dernier bouton passe à la vue du Sprint 6 pour le montrer.',
   () => { S.variant = 'date'; S.convs.filter(c => impOf(c)).forEach(c => { c.unread = false; }); const ns = S.convs.filter(c => fd(c)); ns.forEach(c => { c.hidden = true; c.inbox = false; }); later(500, () => flood(ns)); },
   [['Les faire arriver à nouveau', () => choose(8)], ['Ouvrir le lot de GitHub', () => { S.openFolds.add('agents'); renderMain(); }], ['Un mail d\'Hélène arrive', () => { hide(['w9']); renderAll(); later(300, () => arrive('w9')); }], ['Sprint 6 : lire et ranger les 40', () => { setView('s6'); later(350, () => noiseArchive()); }]]);
-sc(9, 'Un commentaire sur ta MR', 'Nadia commente ta MR !236 : un mail ordinaire, dans le lot de GitLab, sans étiquette. Ouvre le lot : il est là, et s\'ouvre d\'un clic. S\'il compte, ton assistante peut le marquer important, ou tu poses « Toujours important : Nadia Ferrand ».',
+sc(9, 'Un commentaire sur ta MR', 'Nadia commente ta MR !236 : un mail ordinaire, dans le lot de GitLab, sans étiquette. Ouvre le lot : il est là, et s\'ouvre d\'un clic. S\'il compte, ton assistante peut le marquer important.',
   () => { S.variant = 'date'; S.openFolds.add('mrbots'); S.sel = 'w10'; later(50, () => reveal('.fold.open')); });
-sc(10, 'Important, ou pas', 'Un seul signe : le point rouge. Il vient d\'un fait simple, dit en une ligne dans le mail : quelqu\'un t\'écrit directement, une règle à toi, ou ton assistante l\'a marqué. Pour corriger : « Toujours important » ou « Jamais important », sous l\'objet.',
+sc(10, 'Important, ou pas', 'Un seul signe : le point rouge. Il vient d\'un fait simple, dit en une ligne dans le mail : quelqu\'un t\'écrit directement, ou un agent l\'a marqué (un libellé, « Marqué important »). Sur un mail marqué, « Pas important » retire la marque, ici et sur Gmail.',
   () => { S.variant = 'date'; S.sel = 'w1'; },
-  [['Le mail de Malik (en copie)', () => { openConv('w8', { keep: true }); renderAll(); }], ['Toujours important : Malik', () => { S.imp['Malik Benali'] = 'always'; openConv('w8', { keep: true }); renderAll(); }], ['L\'alerte marquée par l\'assistante', () => { openConv('w6', { keep: true }); renderAll(); }]]);
+  [['Le mail de Malik (en copie)', () => { openConv('w8', { keep: true }); renderAll(); }], ['L\'alerte marquée par l\'assistante', () => { openConv('w6', { keep: true }); renderAll(); }], ['Pas important, sur l\'alerte', () => { openConv('w6', { keep: true }); ACT.unmark({ dataset: { cid: 'w6' } }); }]]);
 sc(11, 'En réunion', 'En réunion (la barre le montre), deux mails importants arrivent : pas de bulle, elles attendent. Le point de l\'icône, lui, est déjà rouge. À la fin, une seule bulle les rassemble.',
   () => { S.now = D(0, 9, 20); S.quiet = { held: [] }; hide(['w1', 'w7']); later(700, () => arrive('w1')); later(1300, () => arrive('w7')); },
   [['Fin de la réunion (10:00)', () => endMeeting()]]);
@@ -2711,7 +2701,7 @@ sc(12, 'Demain matin', '« Plus tard » sur le rappel des RH, pour demain 9:00 :
 sc(13, 'Dans six mois', 'Les billets d\'un concert, à plus tard jusqu\'à la veille, choisie dans « Choisir une date… ». Éteins l\'ordinateur jusqu\'après l\'heure prévue : au démarrage, le mail revient et dit qu\'il est en retard.',
   () => { S.acct = 'perso'; S.variant = 'date'; S.sel = 'p2'; phoneShow('perso'); S.pop = { type: 'picker', ids: ['p2'], anchor: '.row[data-cid="p2"]' }; },
   [['Choisir le 21 mai 2027', () => { if (!cv('p2').later) snooze(['p2'], new Date(2027, 4, 21, 9, 0)); }], ['Éteindre l\'ordinateur', () => sleep13()]]);
-sc(14, 'Deux minutes', 'Après un appel, tu veux revenir à ce mail : « non lu » (Maj+U) le garde en haut, en gras, sans autre cérémonie. « Plus tard » propose aussi « Dans 2 minutes ».',
+sc(14, 'Deux minutes', 'Après un appel, tu veux revenir à ce mail : « non lu » (Maj+U) le garde en haut, en gras, sans autre cérémonie.',
   () => { S.variant = 'date'; cv('w1').unread = false; S.sel = 'w1'; },
   [['Marquer non lu (Maj+U)', () => markRead(['w1'], true)]]);
 sc(15, 'Mis en attente ailleurs', 'Un mail mis en attente avec Gmail, sur le téléphone ou dans le navigateur. hocus-owl voit seulement qu\'il est sorti de la boîte : il ne sait pas pourquoi, ni d\'où, et n\'invente rien. Quand Gmail le remet dans la boîte, il revient ici aussi, sans conflit.',
@@ -2809,8 +2799,7 @@ function wake13() {
   S.off = null; S.now = new Date(2027, 4, 21, 14, 12); S.toast = null; renderToast();
   S.convs.forEach(c => { if (c.id !== 'p2') c.unread = false; });
   bringBack('p2', { late: true }); S.sel = 'p2'; S.folder = 'inbox';
-  // Sprint 6 view: the row says it; no banner unless something needs the user
-  if (!R6()) S.banners.push({ kind: 'info', title: 'Revenu en retard : « Vos billets : Les Nuits de la Halle »', html: '<span>Il devait revenir ce matin à 9:00. L\'ordinateur était éteint ; il est revenu au démarrage, à 14:12. Le concert est demain.</span>' });
+  // no banner: the row says it; a banner only when something needs the user (triage.md §8)
   renderAll();
 }
 function play29() {
@@ -2846,8 +2835,7 @@ function restart30() {
   S.checked.clear(); S.off = null; S.now = D(0, 9, 4);
   S.crashJ.st = 'done'; S.crashJ.ans = 'Vérifié au redémarrage : Gmail les a toutes rangées (10 sur 10)';
   S.sync.perso.p3 = 52;
-  // Sprint 6 view: the row says it; no banner unless something needs the user
-  if (!R6()) S.banners.push({ kind: 'ok', title: 'hocus-owl s\'est arrêté d\'un coup à 8:53. Tout est en ordre.', html: '<ul><li>Le rangement de 10 conversations était parti : hocus-owl a vérifié auprès de Gmail, les 10 sont rangées. Rien à refaire, rien en double.</li><li>La copie de Perso reprend où elle était (52 % de la dernière étape), sans rien télécharger deux fois.</li><li>Ton brouillon « Rapport hebdo » est intact : dernier enregistrement à 8:47.</li></ul>', acts: [['goperso', 'Voir la copie de Perso']] });
+  // no banner: the row says it; a banner only when something needs the user (triage.md §8)
   renderAll();
 }
 function openDraft(cid) {
@@ -2940,11 +2928,6 @@ const ACT = {
   later: (t, e) => { e.stopPropagation(); openPicker([t.dataset.cid], t); },
   popclose: () => { S.pop = null; renderPop(); },
   fix: t => applyFix(t.dataset.cid, t.dataset.k),
-  impset: t => {
-    const c = cv(t.dataset.cid), k = t.dataset.k, was = S.imp[c.from];
-    S.imp[c.from] = k; renderAll();
-    toast(k === 'always' ? `${c.from} : toujours important` : `${c.from} : jamais important`, k === 'always' ? 'Une règle à toi : ses mails ont le point rouge, et une bulle.' : 'Une règle à toi : ses mails restent ordinaires, sans bulle.', () => { if (was) S.imp[c.from] = was; else delete S.imp[c.from]; renderAll(); });
-  },
   snz: t => { const o = S.pop.opts.find(x => x[0] === t.dataset.k); snooze(S.pop.ids, o[3], { two: o[0] === 'two' }); },
   cal: () => { const c = cv(S.pop.ids[0]); const d = S.scen === 13 ? c.event || S.now : S.now; S.pop.cal = true; S.pop.cy = d.getFullYear(); S.pop.cm = d.getMonth(); renderPop(); },
   calnav: t => { let m = S.pop.cm + +t.dataset.k, y = S.pop.cy; if (m < 0) { m = 11; y--; } if (m > 11) { m = 0; y++; } S.pop.cm = m; S.pop.cy = y; renderPop(); },
@@ -2987,7 +2970,7 @@ const ACT = {
   nudge: t => { const w = cv(t.dataset.cid); S.folder = 'drafts'; S.comp = newComp(null, { key: 'n-' + w.id, acct: w.acct, to: [w.toName], subj: 'Re: ' + w.subj, text: '', first: w.toName.split(' ')[0] }); renderAll(); focusComposer(); },
   retry: t => { const c = cv(t.dataset.cid); c.refused = null; archive([c.id], { quiet: true }); },
   dropref: t => { cv(t.dataset.cid).refused = null; renderAll(); },
-  impdrop: t => { delete S.imp[t.dataset.k]; renderAll(); renderModal(); },
+  unmark: t => { const c = cv(t.dataset.cid); c.asstImp = false; renderAll(); toast(`${title(c)} : pas important`, '', () => { c.asstImp = true; renderAll(); }); },
   waitopen: t => { if (NW()) openConv(t.dataset.cid); else ACT.nudge(t); },
   goperso: () => setAcct('perso'),
   bnclose: t => { S.banners.splice(+t.dataset.i, 1); renderAll(); },
