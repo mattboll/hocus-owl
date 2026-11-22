@@ -70,6 +70,7 @@ imap_server = "Un serveur IMAP"
 create_app_password = "Créer un mot de passe d’application"
 paste_new = "Coller le nouveau"
 open_gmail_settings = "Ouvrir les réglages de Gmail"
+see_storage = "Voir le stockage Google"
 show_copy = "Voir où est la copie"
 copy_report = "Copier le rapport"
 

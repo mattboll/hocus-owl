@@ -492,13 +492,47 @@ pub fn table() -> Vec<Case> {
                 "À jour",
                 TRAVAIL,
                 Some("Le stockage de Gmail de Travail est plein à plus de 90 %"),
-                &["Ouvrir les réglages de Gmail"],
+                &["Voir le stockage Google"],
             ),
             en: said(
                 "Up to date",
                 TRAVAIL,
                 Some("Travail's Gmail storage is over 90% full"),
-                &["Open Gmail's settings"],
+                &["See Google storage"],
+            ),
+        },
+        Case {
+            what: "sign in again, GNOME's account",
+            account: "travail",
+            sync: sync(SyncState::NeedsSignIn, None),
+            fr: said(
+                "À reconnecter",
+                "à reconnecter",
+                Some("Travail doit se reconnecter"),
+                &["Se reconnecter"],
+            ),
+            en: said(
+                "Sign in again",
+                "sign in again",
+                Some("Travail needs to sign in again"),
+                &["Sign in again"],
+            ),
+        },
+        Case {
+            what: "sign in again, a password",
+            account: "leo",
+            sync: sync(SyncState::NeedsSignIn, None),
+            fr: said(
+                "À reconnecter",
+                "à reconnecter",
+                Some("Léo doit se reconnecter"),
+                &["Coller le nouveau"],
+            ),
+            en: said(
+                "Sign in again",
+                "sign in again",
+                Some("Léo needs to sign in again"),
+                &["Paste the new one"],
             ),
         },
         Case {
@@ -512,7 +546,7 @@ pub fn table() -> Vec<Case> {
 }
 
 /// Every action's words, to see none shows where none should.
-const ACTIONS: [&str; 17] = [
+const ACTIONS: [&str; 19] = [
     "Voir avant de copier",
     "Se reconnecter",
     "Ouvrir les comptes en ligne de GNOME",
@@ -530,6 +564,8 @@ const ACTIONS: [&str; 17] = [
     "Open Gmail's settings",
     "Show where the copy is",
     "Copy the report",
+    "Voir le stockage Google",
+    "See Google storage",
 ];
 
 #[tokio::test]
@@ -717,16 +753,21 @@ async fn each_action_asks_its_request_or_opens_its_page() {
         state_of(&mut window, "travail", sync(state, reason));
         press(&mut window, words).await;
     }
+    let mut quota = up_to_date();
+    quota.warnings = vec!["quota".to_owned()];
+    state_of(&mut window, "travail", quota);
+    press(&mut window, "Voir le stockage Google").await;
     state_of(&mut window, "travail", up_to_date());
     press(&mut window, "Ouvrir Travail dans Gmail").await;
     // No portal here: the programs, each noted in turn.
-    let mut lines = noted_lines(&notes, 5).await;
+    let mut lines = noted_lines(&notes, 6).await;
     lines.sort();
     let mut expected = vec![
         format!("browser {}", google::settings(TRAVAIL, GmailPage::Imap)),
         format!("browser {}", google::app_passwords(TRAVAIL)),
         "online-accounts".to_owned(),
         format!("files {}", bench.store_dir("travail").display()),
+        format!("browser {}", google::storage(TRAVAIL)),
         format!("browser {}", google::gmail(TRAVAIL)),
     ];
     expected.sort();
@@ -747,15 +788,13 @@ async fn each_action_asks_its_request_or_opens_its_page() {
     );
     // Signing in again; another way, the add sheet.
     for (reason, words, reconnecting) in [
-        (Reason::GoaAttention, "Se reconnecter", true),
-        (Reason::GoaMissing, "Un serveur IMAP", false),
-        (Reason::AppPasswordRequired, "Coller le nouveau", true),
+        (Some(Reason::GoaAttention), "Se reconnecter", true),
+        (Some(Reason::GoaMissing), "Un serveur IMAP", false),
+        (Some(Reason::AppPasswordRequired), "Coller le nouveau", true),
+        // No reason, a GNOME account: GNOME's way again.
+        (None, "Se reconnecter", true),
     ] {
-        state_of(
-            &mut window,
-            "travail",
-            sync(SyncState::NeedsSignIn, Some(reason)),
-        );
+        state_of(&mut window, "travail", sync(SyncState::NeedsSignIn, reason));
         press(&mut window, words).await;
         let sheets = window.sheets();
         assert_eq!(sheets.reconnect().is_some(), reconnecting, "{words}");

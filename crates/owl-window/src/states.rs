@@ -85,6 +85,8 @@ pub enum Action {
     /// The reconnecting sheet, for the new app password.
     PasteNew,
     OpenGmailSettings(GmailPage),
+    /// Google's storage page: what fills the account's.
+    SeeStorage,
     /// The copy's folder, in the file manager.
     ShowCopy,
     /// The background process's report, on the clipboard.
@@ -98,8 +100,6 @@ pub enum GmailPage {
     Imap,
     /// "Libellés": All Mail shown in IMAP.
     Labels,
-    /// The general settings: the storage.
-    General,
 }
 
 impl Action {
@@ -112,6 +112,7 @@ impl Action {
             Action::CreateAppPassword => state::action::CREATE_APP_PASSWORD,
             Action::PasteNew => state::action::PASTE_NEW,
             Action::OpenGmailSettings(_) => state::action::OPEN_GMAIL_SETTINGS,
+            Action::SeeStorage => state::action::SEE_STORAGE,
             Action::ShowCopy => state::action::SHOW_COPY,
             Action::CopyReport => state::action::COPY_REPORT,
         };
@@ -129,6 +130,8 @@ pub struct Said<'a> {
     pub gmail: bool,
     /// Its IMAP server's host, for an IMAP account.
     pub host: Option<&'a str>,
+    /// It signs in through GNOME's accounts, not with a password.
+    pub goa: bool,
 }
 
 impl Said<'_> {
@@ -343,10 +346,7 @@ impl AccountState {
                 } else {
                     state::banner::quota_server(lang, name)
                 };
-                (
-                    title,
-                    vec![gmail_only(Action::OpenGmailSettings(GmailPage::General))],
-                )
+                (title, vec![gmail_only(Action::SeeStorage)])
             }
             AccountState::WaitingToStart => (
                 state::banner::waiting_to_start(lang, name),
@@ -407,9 +407,15 @@ impl AccountState {
                         ),
                         app_password.clone(),
                     ),
+                    // As the account signs in: never a password for a
+                    // GNOME account.
                     SignIn::Other => (
                         state::banner::sign_in(lang, name),
-                        vec![one(Action::PasteNew)],
+                        vec![one(if s.goa {
+                            Action::SignInAgain
+                        } else {
+                            Action::PasteNew
+                        })],
                     ),
                 }
             }

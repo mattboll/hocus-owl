@@ -226,9 +226,13 @@ pub mod google {
         let fragment = match page {
             GmailPage::Imap => "settings/fwdandpop",
             GmailPage::Labels => "settings/labels",
-            GmailPage::General => "settings/general",
         };
         with_account("https://mail.google.com/mail/", address, Some(fragment))
+    }
+
+    /// Google's storage, for that account.
+    pub fn storage(address: &str) -> String {
+        with_account("https://one.google.com/storage", address, None)
     }
 
     /// Google's app passwords, for that account.

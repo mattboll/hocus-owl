@@ -366,6 +366,7 @@ impl Window {
             }
             Action::CreateAppPassword => self.page(google::app_passwords(&address)),
             Action::OpenGmailSettings(page) => self.page(google::settings(&address, page)),
+            Action::SeeStorage => self.page(google::storage(&address)),
             Action::ShowCopy => {
                 let dir = self.paths.store_dir(&account);
                 Task::perform(self.desktop.clone().open_folder(dir), opened)
