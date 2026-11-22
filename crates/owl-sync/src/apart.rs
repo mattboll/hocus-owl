@@ -1,16 +1,15 @@
 //! The set-apart check where mail is stored (search-mcp.md, section 7):
 //! `owl-apart`'s rules, read once, give each message its verdict as the
 //! sync stores or completes it, each attachment's text as it is indexed,
-//! and each text again on its way to an agent. The rescan checks again,
-//! from their blobs, the messages stored before the rules or under older
-//! ones: newest first, a few at a time on the store's thread. What an
+//! and each text again on its way to an agent (the rescan,
+//! [`crate::rescan`], checks again what was stored before them). What an
 //! agent sees of an account is its [`audience`].
 
 use std::sync::LazyLock;
 
 use owl_apart::{Message, Parsing, Rules};
 use owl_config::Account;
-use owl_store::{Apart, Audience, ReadError, RescanAt, Store, StoreError};
+use owl_store::{Apart, Audience};
 use owl_types::{AgentsRead, Origin};
 
 /// owl-apart's "unsure": what could not be checked.
@@ -19,7 +18,7 @@ pub const UNSURE: u8 = 4;
 /// Damage that loses text: what was read may not be all the message
 /// says (owl-mime's names). A charset guessed, or a missing blank line,
 /// loses none.
-pub(crate) const TEXT_DAMAGE: [&str; 5] = [
+const TEXT_DAMAGE: [&str; 5] = [
     "malformed_transfer_encoding",
     "unknown_transfer_encoding",
     "malformed_charset",
@@ -42,7 +41,7 @@ pub fn version() -> u32 {
 }
 
 /// A message's verdict.
-pub(crate) fn verdict(message: &Message<'_>) -> Apart {
+fn verdict(message: &Message<'_>) -> Apart {
     match RULES.as_ref() {
         Some(rules) => Apart {
             reasons: rules.check(message).reasons.bits(),
@@ -100,10 +99,9 @@ pub fn audience(origin: Origin, settings: &Account) -> Audience {
     }
 }
 
-/// A whole message's reasons as it leaves for an agent: checked again as
-/// this program parses it, which may not be as the one that stored it.
-/// Unsure when the rules do not read.
-pub fn outgoing_message(m: &owl_mime::Message) -> u8 {
+/// What the check reads of a whole message as owl-mime parsed it, given
+/// to `check`.
+fn as_checked<T>(m: &owl_mime::Message, check: impl FnOnce(&Message<'_>) -> T) -> T {
     let names: Vec<&str> = m
         .attachments
         .iter()
@@ -111,7 +109,7 @@ pub fn outgoing_message(m: &owl_mime::Message) -> u8 {
         .collect();
     let types: Vec<&str> = m.content_types.iter().map(String::as_str).collect();
     let damaged = m.damage.iter().any(|d| TEXT_DAMAGE.contains(&d.as_str()));
-    let message = Message {
+    check(&Message {
         subject: &m.subject,
         visible_text: &m.visible_text,
         hidden_text: &m.hidden_text,
@@ -122,10 +120,49 @@ pub fn outgoing_message(m: &owl_mime::Message) -> u8 {
         } else {
             Parsing::Whole
         },
-    };
-    RULES
-        .as_ref()
-        .map_or(UNSURE, |rules| rules.check(&message).reasons.bits())
+    })
+}
+
+/// A whole message's verdict, as it is stored.
+pub(crate) fn of_whole(m: &owl_mime::Message) -> Apart {
+    as_checked(m, verdict)
+}
+
+/// A message here by its headers only: what there is to search is what
+/// is checked, its subject and its top Content-Type (encrypted mail). The
+/// whole message is checked again when it comes.
+pub(crate) fn of_headers(subject: &str, top_type: Option<&str>, parsed: bool) -> Apart {
+    let types: Vec<&str> = top_type.into_iter().collect();
+    verdict(&Message {
+        subject,
+        content_types: &types,
+        parsing: if parsed {
+            Parsing::Whole
+        } else {
+            Parsing::Failed
+        },
+        ..Message::default()
+    })
+}
+
+/// A whole message owl-mime could not read: unsure, and what its subject
+/// says.
+pub(crate) fn of_unreadable(subject: &str) -> Apart {
+    verdict(&Message {
+        subject,
+        parsing: Parsing::Failed,
+        ..Message::default()
+    })
+}
+
+/// A whole message's reasons as it leaves for an agent: checked again as
+/// this program parses it, which may not be as the one that stored it.
+/// Unsure when the rules do not read.
+pub fn outgoing_message(m: &owl_mime::Message) -> u8 {
+    match RULES.as_ref() {
+        Some(rules) => as_checked(m, |message| rules.check(message).reasons.bits()),
+        None => UNSURE,
+    }
 }
 
 /// The reasons among `reasons` that set mail apart for `audience`: an
@@ -139,71 +176,4 @@ pub fn counted(audience: &Audience, reasons: u8) -> u8 {
         } => reasons & (mask | UNSURE),
         _ => 0,
     }
-}
-
-/// What one step of the rescan did.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Rescanned {
-    /// Messages checked again.
-    pub checked: u64,
-    /// Where the next step starts; `None` once the oldest was looked at.
-    pub next: Option<RescanAt>,
-}
-
-/// Messages looked at in one step: enough to skip what is checked quickly,
-/// few enough that the writer never holds long.
-const SCAN: u32 = 2_000;
-/// Messages checked again in one step, each read from its blob and parsed.
-const CHECK: usize = 25;
-
-/// One step of the rescan, on the store's thread, from `after` (`None`:
-/// the newest message). Nothing is remembered between steps but where
-/// they are: a kill mid-rescan costs the walk down to where it was, the
-/// messages left unchecked staying set apart until it gets there.
-pub fn rescan_step(store: &mut Store, after: Option<RescanAt>) -> Result<Rescanned, StoreError> {
-    let version = version();
-    if version == 0 {
-        // No rules: nothing can be checked, and everything stays unsure.
-        return Ok(Rescanned {
-            checked: 0,
-            next: None,
-        });
-    }
-    let page = store.to_recheck(after, SCAN, CHECK)?;
-    let mut checked = 0;
-    for m in &page.to_check {
-        if m.headers_only {
-            let apart = verdict(&Message {
-                subject: &m.subject,
-                ..Message::default()
-            });
-            store.rechecked(m.id, apart, None)?;
-        } else {
-            match store.read_raw(m.id) {
-                Ok(raw) => {
-                    let message = crate::message::read_whole(&raw, m.internal_date);
-                    let snippet = owl_store::snippet(&message);
-                    store.rechecked(m.id, message.apart, snippet.as_deref())?;
-                }
-                Err(ReadError::Store(e)) => return Err(e),
-                Err(e) => {
-                    // Its file is gone or altered: nothing to check it by.
-                    tracing::warn!(message = m.id.0, error = %e, "a message cannot be read: unsure");
-                    store.rechecked(
-                        m.id,
-                        Apart {
-                            reasons: UNSURE,
-                            version,
-                        },
-                        None,
-                    )?;
-                }
-            }
-        }
-        checked += 1;
-    }
-    Ok(Rescanned {
-        checked,
-        next: page.next,
-    })
 }

@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use owl_store::{RescanAt, StoreError};
 use owl_sync::Storage;
-use owl_sync::apart::{Rescanned, rescan_step};
+use owl_sync::rescan::{Rescanned, rescan_step};
 use owl_types::AccountId;
 
 use crate::daemon::Daemon;
@@ -30,16 +30,27 @@ enum Walk {
     Done,
 }
 
+/// An account's rescan in this process: where it is, and how many it
+/// checked, for the log.
+#[derive(Debug, Clone, Copy)]
+struct Progress {
+    walk: Walk,
+    checked: u64,
+}
+
 /// Runs until the task is dropped.
 pub async fn run(daemon: Arc<Daemon>) {
-    let mut walks: BTreeMap<AccountId, (Walk, u64)> = BTreeMap::new();
+    let mut walks: BTreeMap<AccountId, Progress> = BTreeMap::new();
     loop {
         let mut stepped = false;
         let mut refused = false;
         for writer in daemon.writers() {
             let account = writer.account().clone();
-            let (walk, checked) = walks.entry(account.clone()).or_insert((Walk::Start, 0));
-            let after = match *walk {
+            let progress = walks.entry(account.clone()).or_insert(Progress {
+                walk: Walk::Start,
+                checked: 0,
+            });
+            let after = match progress.walk {
                 Walk::Done => continue,
                 Walk::Start => None,
                 Walk::At(at) => Some(at),
@@ -61,19 +72,19 @@ pub async fn run(daemon: Arc<Daemon>) {
                     tracing::error!(account = %account, error = %e, "checking messages again");
                     refused = true;
                 }
-                Ok(Ok(None)) => *walk = Walk::Done,
+                Ok(Ok(None)) => progress.walk = Walk::Done,
                 Ok(Ok(Some(done))) => {
                     stepped = true;
-                    if *walk == Walk::Start {
+                    if progress.walk == Walk::Start {
                         tracing::info!(account = %account, "checking stored messages again");
                     }
-                    *checked += done.checked;
-                    *walk = match done.next {
+                    progress.checked += done.checked;
+                    progress.walk = match done.next {
                         Some(at) => Walk::At(at),
                         None => {
                             tracing::info!(
                                 account = %account,
-                                messages = *checked,
+                                messages = progress.checked,
                                 "every message checked again"
                             );
                             Walk::Done

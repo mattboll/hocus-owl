@@ -2,7 +2,6 @@
 //! the copy's first phase, its bytes once whole, through `owl-mime`. Run on
 //! the store's thread, never on the event loop.
 
-use owl_apart::Parsing;
 use owl_imap::Fetched;
 use owl_mime::Parsed;
 use owl_store::{Address, AddressRole, Content, DateSource, Fetch, NewAttachment, NewMessage};
@@ -52,21 +51,12 @@ pub fn headers(fetched: &Fetched, at: Uid) -> NewMessage<'static> {
     message.attachments.clear();
     message.damage.clear();
     message.charset_guess = None;
-    // What there is to search is what is checked: the subject, and the
-    // top Content-Type (encrypted mail). The whole message is checked
-    // again when it comes.
-    let types = read.map(|r| r.content_types).unwrap_or_default();
-    let types: Vec<&str> = types.iter().take(1).map(String::as_str).collect();
-    message.apart = apart::verdict(&owl_apart::Message {
-        subject: &message.subject,
-        content_types: &types,
-        parsing: if message.parsed == owl_store::Parsed::Ok {
-            Parsing::Whole
-        } else {
-            Parsing::Failed
-        },
-        ..owl_apart::Message::default()
-    });
+    let top_type = read.and_then(|r| r.top_type);
+    message.apart = apart::of_headers(
+        &message.subject,
+        top_type.as_deref(),
+        message.parsed == owl_store::Parsed::Ok,
+    );
     message
 }
 
@@ -87,30 +77,7 @@ pub(crate) fn read_whole(raw: &[u8], internal_date: i64) -> NewMessage<'_> {
         ..NewMessage::default()
     };
     match parsed_into(&mut message, raw, internal_date) {
-        Some(read) => {
-            let names: Vec<&str> = message
-                .attachments
-                .iter()
-                .filter_map(|a| a.name.as_deref())
-                .collect();
-            let types: Vec<&str> = read.content_types.iter().map(String::as_str).collect();
-            let damaged = message
-                .damage
-                .iter()
-                .any(|d| apart::TEXT_DAMAGE.contains(&d.as_str()));
-            message.apart = apart::verdict(&owl_apart::Message {
-                subject: &message.subject,
-                visible_text: &message.visible_text,
-                hidden_text: &read.hidden_text,
-                attachment_names: &names,
-                content_types: &types,
-                parsing: if damaged {
-                    Parsing::Damaged
-                } else {
-                    Parsing::Whole
-                },
-            });
-        }
+        Some(read) => message.apart = read.whole,
         None => {
             // Kept with what its header says, when even that reads.
             let end = raw
@@ -121,20 +88,19 @@ pub(crate) fn read_whole(raw: &[u8], internal_date: i64) -> NewMessage<'_> {
             message.visible_text.clear();
             message.attachments.clear();
             message.parsed = owl_store::Parsed::Failed;
-            message.apart = apart::verdict(&owl_apart::Message {
-                subject: &message.subject,
-                parsing: Parsing::Failed,
-                ..owl_apart::Message::default()
-            });
+            message.apart = apart::of_unreadable(&message.subject);
         }
     }
     message
 }
 
-/// What the check reads beyond what the store keeps.
+/// What the set-apart check made of a parsed message, before its fields
+/// moved into the store's.
 struct Read {
-    hidden_text: String,
-    content_types: Vec<String>,
+    /// Its verdict as a whole message.
+    whole: owl_store::Apart,
+    /// Its top Content-Type, which a header-only message is checked by.
+    top_type: Option<String>,
 }
 
 /// Fills `message` with what `raw` parses to; `None` when it did not.
@@ -146,6 +112,10 @@ fn parsed_into(message: &mut NewMessage<'_>, raw: &[u8], internal_date: i64) -> 
         return None;
     };
     let parsed = *parsed;
+    let read = Read {
+        whole: apart::of_whole(&parsed),
+        top_type: parsed.content_types.first().cloned(),
+    };
     message.date = Some(parsed.date);
     message.date_source = match parsed.date_source {
         owl_mime::DateSource::Header => DateSource::Header,
@@ -187,8 +157,5 @@ fn parsed_into(message: &mut NewMessage<'_>, raw: &[u8], internal_date: i64) -> 
     message.damage = parsed.damage;
     message.charset_guess = parsed.charset_guess;
     message.parsed = owl_store::Parsed::Ok;
-    Some(Read {
-        hidden_text: parsed.hidden_text,
-        content_types: parsed.content_types,
-    })
+    Some(read)
 }

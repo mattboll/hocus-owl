@@ -6,7 +6,7 @@
 //! commits its verdict with the index entry it covers.
 
 use owl_types::LocalId;
-use rusqlite::{OptionalExtension, params};
+use rusqlite::{OptionalExtension, Transaction, params};
 
 use crate::error::StoreError;
 use crate::query::ConversationId;
@@ -29,24 +29,14 @@ pub(crate) const UNCHECKED: u8 = 8;
 /// In a conversation's state only: the user set it apart by hand.
 pub(crate) const BY_HAND: u8 = 16;
 
-/// Every conversation's state worked out again from its messages, and
-/// carried on them (migration 0005's, for the whole store).
+/// Every conversation's state worked out again from what its messages
+/// give (migration 0005's view), and carried on them.
 const REBUILD: &str = "
     DELETE FROM apart_conversations;
     INSERT INTO apart_conversations (conversation, reasons)
     SELECT c, r FROM (
         SELECT c, max(g & 1) | max(g & 2) | max(g & 4) | max(g & 8) | max(g & 16) AS r
-        FROM (
-            SELECT coalesce(m.thread, -m.id) AS c,
-                   (m.apart & 7)
-                   | CASE WHEN m.apart_version = 0
-                            OR m.apart_version <> (SELECT apart_version FROM meta WHERE id = 1)
-                          THEN 8 ELSE 0 END
-                   | CASE WHEN m.gm_thrid IN (SELECT gm_thrid FROM apart_by_hand)
-                            OR m.message_id IN (SELECT root FROM apart_by_hand)
-                          THEN 16 ELSE 0 END AS g
-            FROM messages m)
-        GROUP BY c)
+        FROM apart_gives GROUP BY c)
     WHERE r <> 0;
     UPDATE messages SET conversation_apart = coalesce((
         SELECT reasons FROM apart_conversations
@@ -94,6 +84,64 @@ pub enum ByHand {
 enum Identity {
     Gmail(i64),
     Root(String),
+}
+
+/// What names a conversation for set apart by hand.
+enum Named {
+    NoSuch,
+    /// There, with nothing stable to name it by.
+    Nameless,
+    By(Identity),
+}
+
+/// The identity of `conversation`: Gmail's conversation id, else the
+/// Message-ID of its oldest message that has one.
+fn identity(tx: &Transaction<'_>, conversation: ConversationId) -> Result<Named, StoreError> {
+    let err = StoreError::sqlite;
+    match conversation {
+        ConversationId::Thread(ThreadId(t)) => {
+            let gm: Option<Option<i64>> = tx
+                .query_row(
+                    "SELECT gm_thrid FROM threads WHERE id = ?1",
+                    params![t],
+                    |r| r.get(0),
+                )
+                .optional()
+                .map_err(err("reading a conversation"))?;
+            let root = || {
+                tx.query_row(
+                    "SELECT message_id FROM messages
+                     WHERE thread = ?1 AND message_id IS NOT NULL
+                     ORDER BY internal_date, id LIMIT 1",
+                    params![t],
+                    |r| r.get(0),
+                )
+                .optional()
+                .map_err(err("reading a conversation's root"))
+            };
+            Ok(match gm {
+                None => Named::NoSuch,
+                Some(Some(gm)) => Named::By(Identity::Gmail(gm)),
+                Some(None) => root()?.map_or(Named::Nameless, |r| Named::By(Identity::Root(r))),
+            })
+        }
+        ConversationId::Message(LocalId(id)) => {
+            let row: Option<(Option<i64>, Option<String>)> = tx
+                .query_row(
+                    "SELECT gm_thrid, message_id FROM messages WHERE id = ?1 AND thread IS NULL",
+                    params![id],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .optional()
+                .map_err(err("reading a message"))?;
+            Ok(match row {
+                None => Named::NoSuch,
+                Some((Some(gm), _)) => Named::By(Identity::Gmail(gm)),
+                Some((None, Some(root))) => Named::By(Identity::Root(root)),
+                Some((None, None)) => Named::Nameless,
+            })
+        }
+    }
 }
 
 impl Store {
@@ -269,57 +317,17 @@ impl Store {
             .db
             .transaction()
             .map_err(err("starting to set a conversation apart"))?;
+        let (gm, root) = match identity(&tx, conversation)? {
+            Named::NoSuch => return Ok(ByHand::NoSuchConversation),
+            Named::Nameless => return Ok(ByHand::NoIdentity),
+            Named::By(Identity::Gmail(gm)) => (Some(gm), None),
+            Named::By(Identity::Root(root)) => (None, Some(root)),
+        };
         let (thread, lone) = match conversation {
-            ConversationId::Thread(t) => (Some(t), None),
-            ConversationId::Message(id) => (None, Some(id)),
+            ConversationId::Thread(t) => (Some(t.0), None),
+            ConversationId::Message(id) => (None, Some(id.0)),
         };
-        let identity: Option<Option<Identity>> = match (thread, lone) {
-            (Some(ThreadId(t)), _) => {
-                let gm: Option<Option<i64>> = tx
-                    .query_row(
-                        "SELECT gm_thrid FROM threads WHERE id = ?1",
-                        params![t],
-                        |r| r.get(0),
-                    )
-                    .optional()
-                    .map_err(err("reading a conversation"))?;
-                match gm {
-                    None => None,
-                    Some(Some(gm)) => Some(Some(Identity::Gmail(gm))),
-                    Some(None) => Some(
-                        tx.query_row(
-                            "SELECT message_id FROM messages
-                             WHERE thread = ?1 AND message_id IS NOT NULL
-                             ORDER BY internal_date, id LIMIT 1",
-                            params![t],
-                            |r| r.get(0),
-                        )
-                        .optional()
-                        .map_err(err("reading a conversation's root"))?
-                        .map(Identity::Root),
-                    ),
-                }
-            }
-            (None, Some(LocalId(id))) => tx
-                .query_row(
-                    "SELECT gm_thrid, message_id FROM messages WHERE id = ?1 AND thread IS NULL",
-                    params![id],
-                    |r| Ok((r.get::<_, Option<i64>>(0)?, r.get::<_, Option<String>>(1)?)),
-                )
-                .optional()
-                .map_err(err("reading a message"))?
-                .map(|(gm, root)| gm.map(Identity::Gmail).or(root.map(Identity::Root))),
-            (None, None) => None,
-        };
-        let identity = match identity {
-            None => return Ok(ByHand::NoSuchConversation),
-            Some(None) => return Ok(ByHand::NoIdentity),
-            Some(Some(identity)) => identity,
-        };
-        let (gm, root) = match identity {
-            Identity::Gmail(gm) => (Some(gm), None),
-            Identity::Root(root) => (None, Some(root)),
-        };
+        // Migration 0005's triggers carry the change to its messages.
         if on {
             tx.execute(
                 "INSERT OR IGNORE INTO apart_by_hand (gm_thrid, root, since) VALUES (?1, ?2, ?3)",
@@ -333,14 +341,14 @@ impl Store {
                 "DELETE FROM apart_by_hand WHERE gm_thrid = ?1 OR root = ?2
                     OR root IN (SELECT message_id FROM messages
                                 WHERE (thread = ?3 OR id = ?4) AND message_id IS NOT NULL)",
-                params![gm, root, thread.map(|t| t.0), lone.map(|l| l.0)],
+                params![gm, root, thread, lone],
             )
             .map_err(err("bringing a conversation back"))?;
         }
         tx.execute(
             "INSERT INTO changes (what, message)
              SELECT 'apart', id FROM messages WHERE thread = ?1 OR (thread IS NULL AND id = ?2)",
-            params![thread.map(|t| t.0), lone.map(|l| l.0)],
+            params![thread, lone],
         )
         .map_err(err("recording a change"))?;
         tx.commit()
