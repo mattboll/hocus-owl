@@ -39,6 +39,9 @@ owl-reader.workspace = true
 owl-store.workspace = true
 owl-types.workspace = true
 owl-words.workspace = true
+# A link's answers, typed; the survey's facts a store keeps (JSON).
+serde.workspace = true
+serde_json.workspace = true
 tokio = { workspace = true, features = ["process", "rt", "sync", "time"] }
 tracing.workspace = true
 tracing-subscriber.workspace = true
@@ -50,6 +53,8 @@ iced_runtime.workspace = true
 iced_test.workspace = true
 owl-bench.workspace = true
 owl-facts.workspace = true
+# The tests read the sandbox's keyring: nothing in it before "Suivant".
+owl-secrets.workspace = true
 # The tests seed stores as the copy writes them; the window itself never
 # depends on the sync.
 owl-sync.workspace = true

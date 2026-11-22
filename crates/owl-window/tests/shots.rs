@@ -81,6 +81,7 @@ fn world_window(lang: Lang, scheme: Scheme) -> Window {
         },
         account: Some(id("travail")),
         session_bus: None,
+        desktop: owl_window::desktop::Desktop::none(),
         clock: owl_window::clock::Clock::System,
     };
     let (mut window, _) = Window::new(boot);
@@ -632,6 +633,453 @@ fn the_window_and_the_kit() {
             look,
             kit_avatar(look),
         );
+    }
+}
+
+mod sheets {
+    //! The sheets that sign accounts in (window-reading.md, sections 8
+    //! and 10): each step of adding one, from the desktop's accounts and
+    //! from an IMAP server, a refusal under the fields, naming and its
+    //! survey, "Avant de copier", the first start without "Annuler", the
+    //! copy waiting with its banner; signing in again through GNOME and
+    //! with a password. The daemon's answers are the test's own.
+
+    use std::path::PathBuf;
+
+    use owl_config::{Colour, Paths, Presence, Provider, SignInMethod};
+    use owl_link::{
+        AccountsAnswer, AddAccountAnswer, CopyFacts, DesktopAccount, DesktopAccountsAnswer, Event,
+        FoundBy, FoundServer, Problem, QuotaFacts, SurveyEvent, SyncState, TrySignInAnswer,
+    };
+    use owl_types::Reason;
+    use owl_window::desktop::Desktop;
+    use owl_window::link::{Daemon, LinkEvent};
+    use owl_window::sheets::{Answer, Msg, add, reconnect};
+    use owl_window::theme::Scheme;
+    use owl_window::{Boot, Message, Window};
+    use owl_words::Lang;
+
+    use super::{scheme_name, shoot, shots};
+    use crate::common::{accounts, id, up_to_date};
+
+    const SIZE: (f32, f32) = (1280.0, 800.0);
+    const PERSO: &str = "alex.martin.perso@gmail.com";
+    const LEO: &str = "leo.martin@lycee-jean-moulin.example";
+
+    fn window(lang: Lang, scheme: Scheme, world: bool) -> Window {
+        let paths = Paths::from_lookup(|name| match name {
+            "HOME" => Some("/home/alex".into()),
+            "XDG_RUNTIME_DIR" => Some("/nonexistent/run".into()),
+            _ => None,
+        })
+        .unwrap();
+        let boot = Boot {
+            lang,
+            paths,
+            daemon: Daemon {
+                program: "/nonexistent/hocus-owl-daemon".into(),
+                env: Some(Vec::new()),
+            },
+            account: Some(id("travail")),
+            session_bus: None,
+            desktop: Desktop {
+                home: Some("/home/alex".into()),
+                ..Desktop::none()
+            },
+            clock: owl_window::clock::Clock::System,
+        };
+        let (mut window, _) = Window::new(boot);
+        let _ = window.update(Message::Scheme(scheme));
+        if world {
+            // Perso signs in with an app password at Gmail, Léo with its
+            // password at its school's server.
+            let Event::Accounts(mut answer) = accounts("#8FB3FF") else {
+                unreachable!("the world's accounts")
+            };
+            for account in &mut answer.accounts {
+                let settings = account.settings.as_mut().unwrap();
+                match account.id.as_str() {
+                    "perso" => {
+                        settings.address = PERSO.to_owned();
+                        settings.sign_in = SignInMethod::AppPassword;
+                    }
+                    "leo" => {
+                        settings.provider = Provider::Imap;
+                        settings.sign_in = SignInMethod::AppPassword;
+                        settings.server = Some("imap.lycee-jean-moulin.example:993".to_owned());
+                        settings.presence = Presence::OnDemand;
+                    }
+                    _ => {}
+                }
+            }
+            send(
+                &mut window,
+                Message::Link(LinkEvent::Event(Box::new(Event::Accounts(answer)))),
+            );
+            send(
+                &mut window,
+                Message::Link(LinkEvent::Event(Box::new(Event::Sync {
+                    account: id("travail"),
+                    sync: Box::new(up_to_date()),
+                }))),
+            );
+        }
+        window
+    }
+
+    fn send(window: &mut Window, message: Message) {
+        let _ = window.update(message);
+    }
+
+    fn sheet(window: &mut Window, msg: Msg) {
+        send(window, Message::Sheet(msg));
+    }
+
+    fn answer(window: &mut Window, answer: Answer) {
+        let msg = window.sheets().answering(answer);
+        sheet(window, msg);
+    }
+
+    fn gnome(added: bool) -> DesktopAccountsAnswer {
+        DesktopAccountsAnswer {
+            available: true,
+            accounts: vec![
+                DesktopAccount {
+                    goa_account: "account_1".to_owned(),
+                    address: "alex.martin@ondine.example".to_owned(),
+                    kind: owl_link::GoogleKind::Workspace,
+                    added: added.then(|| id("travail")),
+                },
+                DesktopAccount {
+                    goa_account: "account_2".to_owned(),
+                    address: PERSO.to_owned(),
+                    kind: owl_link::GoogleKind::Gmail,
+                    added: None,
+                },
+            ],
+        }
+    }
+
+    fn facts(gmail: bool) -> CopyFacts {
+        if gmail {
+            CopyFacts {
+                gmail: true,
+                messages: 12_480,
+                bytes: 3_400_000_000,
+                recent_messages: 312,
+                recent_bytes: 85_000_000,
+                junk_messages: 214,
+                free_disk: Some(318_000_000_000),
+                budget: 2_000_000_000,
+                recent_seconds: 2_400,
+                all_seconds: 2 * 86_400,
+                quota: Some(QuotaFacts {
+                    used: 14_200_000_000,
+                    limit: 15_000_000_000,
+                }),
+                warnings: vec!["all_mail_hidden".to_owned()],
+            }
+        } else {
+            CopyFacts {
+                gmail: false,
+                messages: 2_315,
+                bytes: 640_000_000,
+                recent_messages: 96,
+                recent_bytes: 21_000_000,
+                junk_messages: 40,
+                free_disk: Some(318_000_000_000),
+                budget: 2_000_000_000,
+                recent_seconds: 600,
+                all_seconds: 4 * 3_600,
+                quota: Some(QuotaFacts {
+                    used: 640_000_000,
+                    limit: 5_000_000_000,
+                }),
+                warnings: Vec::new(),
+            }
+        }
+    }
+
+    /// Signed in at `attempt`, named, surveyed (or not yet).
+    fn named(window: &mut Window, attempt: u64, gmail: bool, surveyed: bool) {
+        answer(
+            window,
+            Answer::Tried(Ok(TrySignInAnswer { attempt, gmail })),
+        );
+        if surveyed {
+            sheet(
+                window,
+                Msg::Survey(Box::new(SurveyEvent {
+                    attempt,
+                    facts: Some(facts(gmail)),
+                    problem: None,
+                })),
+            );
+        }
+        let name = if gmail { "Perso" } else { "Léo" };
+        sheet(window, Msg::Add(add::Msg::Name(name.to_owned())));
+        if !gmail {
+            sheet(
+                window,
+                Msg::Add(add::Msg::Colour(
+                    Colour::try_from("#3FB8AF".to_owned()).unwrap(),
+                )),
+            );
+            sheet(window, Msg::Add(add::Msg::Presence(Presence::OnDemand)));
+        } else {
+            sheet(
+                window,
+                Msg::Add(add::Msg::Colour(
+                    Colour::try_from("#E07AB5".to_owned()).unwrap(),
+                )),
+            );
+        }
+    }
+
+    /// Named, then written: "Avant de copier".
+    fn before(window: &mut Window, gmail: bool) {
+        named(window, 1, gmail, true);
+        sheet(window, Msg::Add(add::Msg::Next));
+        let account = if gmail { "perso2" } else { "leo2" };
+        answer(
+            window,
+            Answer::Added(Ok(AddAccountAnswer {
+                account: id(account),
+                store: PathBuf::from(format!("/home/alex/.local/share/hocus-owl/{account}")),
+                facts: facts(gmail),
+                started: false,
+            })),
+        );
+    }
+
+    fn imap(window: &mut Window, address: &str, server: &str, by: FoundBy) {
+        sheet(window, Msg::Add(add::Msg::Imap));
+        sheet(window, Msg::Add(add::Msg::Address(address.to_owned())));
+        answer(
+            window,
+            Answer::Found(
+                address.to_owned(),
+                Ok(FoundServer {
+                    server: server.to_owned(),
+                    found_by: by,
+                    answered: true,
+                }),
+            ),
+        );
+        sheet(
+            window,
+            Msg::Add(add::Msg::Password(owl_link::AppPassword::new(
+                "abcdabcdabcdabcd",
+            ))),
+        );
+    }
+
+    #[test]
+    #[ignore = "the maintainer's screenshots: OWL_SHOTS=<folder> … --run-ignored only"]
+    fn the_sheets_that_sign_accounts_in() {
+        let dir = shots();
+        for scheme in [Scheme::Light, Scheme::Dark] {
+            for lang in Lang::ALL {
+                let suffix = format!("{}-{}", scheme_name(scheme), lang.code());
+                let shot = |name: &str, window: &Window| {
+                    shoot(
+                        &dir,
+                        &format!("{name}-{suffix}"),
+                        SIZE,
+                        window.look(),
+                        window.view(),
+                    );
+                };
+
+                // The first start: no account, no "Annuler".
+                let mut w = window(lang, scheme, false);
+                send(
+                    &mut w,
+                    Message::Link(LinkEvent::Event(Box::new(Event::Accounts(
+                        AccountsAnswer {
+                            agents_on: true,
+                            accounts: Vec::new(),
+                        },
+                    )))),
+                );
+                sheet(&mut w, Msg::OpenAdd);
+                answer(&mut w, Answer::Desktop(Ok(gnome(false))));
+                shot("add-1-first", &w);
+
+                // Another account: one added already, greyed; "Annuler".
+                let mut w = window(lang, scheme, true);
+                sheet(&mut w, Msg::OpenAdd);
+                answer(&mut w, Answer::Desktop(Ok(gnome(true))));
+                shot("add-1-desktop", &w);
+                // Its sign-in refused, under the list.
+                sheet(&mut w, Msg::Add(add::Msg::SignIn));
+                answer(
+                    &mut w,
+                    Answer::Tried(Err(Problem::new(Reason::GoaAttention.as_str(), "x"))),
+                );
+                shot("add-1-desktop-refused", &w);
+                // Not there: GNOME's Settings, waited for.
+                sheet(&mut w, Msg::Add(add::Msg::AddOnline));
+                shot("add-1-gnome", &w);
+
+                // No GNOME accounts here: a mail server only.
+                let mut w = window(lang, scheme, true);
+                sheet(&mut w, Msg::OpenAdd);
+                answer(
+                    &mut w,
+                    Answer::Desktop(Ok(DesktopAccountsAnswer {
+                        available: false,
+                        accounts: Vec::new(),
+                    })),
+                );
+                shot("add-1-no-gnome", &w);
+                // An IMAP server at Gmail: its app password said.
+                imap(&mut w, PERSO, "imap.gmail.com:993", FoundBy::Gmail);
+                shot("add-1-imap-gmail", &w);
+                sheet(&mut w, Msg::Add(add::Msg::SignIn));
+                answer(
+                    &mut w,
+                    Answer::Tried(Err(Problem::new(Reason::AppPasswordRequired.as_str(), "x"))),
+                );
+                shot("add-1-imap-gmail-refused", &w);
+
+                // An IMAP server elsewhere, found, its password refused.
+                let mut w = window(lang, scheme, true);
+                sheet(&mut w, Msg::OpenAdd);
+                answer(&mut w, Answer::Desktop(Ok(gnome(true))));
+                imap(
+                    &mut w,
+                    LEO,
+                    "imap.lycee-jean-moulin.example:993",
+                    FoundBy::Guess,
+                );
+                sheet(&mut w, Msg::Add(add::Msg::SignIn));
+                answer(
+                    &mut w,
+                    Answer::Tried(Err(Problem::new(Reason::PasswordRefused.as_str(), "x"))),
+                );
+                shot("add-1-imap-refused", &w);
+
+                // Naming: while surveyed, then surveyed.
+                let mut w = window(lang, scheme, true);
+                sheet(&mut w, Msg::OpenAdd);
+                answer(&mut w, Answer::Desktop(Ok(gnome(true))));
+                sheet(&mut w, Msg::Add(add::Msg::SignIn));
+                named(&mut w, 1, true, false);
+                shot("add-2-surveying", &w);
+                sheet(
+                    &mut w,
+                    Msg::Survey(Box::new(SurveyEvent {
+                        attempt: 1,
+                        facts: Some(facts(true)),
+                        problem: None,
+                    })),
+                );
+                shot("add-2-named", &w);
+
+                // "Avant de copier": Gmail almost full and hiding All
+                // Mail; a school's server.
+                let mut w = window(lang, scheme, true);
+                sheet(&mut w, Msg::OpenAdd);
+                answer(&mut w, Answer::Desktop(Ok(gnome(true))));
+                sheet(&mut w, Msg::Add(add::Msg::SignIn));
+                before(&mut w, true);
+                shot("add-3-before-gmail", &w);
+                let mut w = window(lang, scheme, true);
+                sheet(&mut w, Msg::OpenAdd);
+                answer(&mut w, Answer::Desktop(Ok(gnome(true))));
+                imap(
+                    &mut w,
+                    LEO,
+                    "imap.lycee-jean-moulin.example:993",
+                    FoundBy::Guess,
+                );
+                sheet(&mut w, Msg::Add(add::Msg::SignIn));
+                before(&mut w, false);
+                shot("add-3-before-server", &w);
+
+                // "Pas maintenant": the copy waits, its banner says so.
+                let mut w = window(lang, scheme, true);
+                let mut waiting = up_to_date();
+                waiting.state = SyncState::WaitingToStart;
+                send(
+                    &mut w,
+                    Message::Link(LinkEvent::Event(Box::new(Event::Sync {
+                        account: id("travail"),
+                        sync: Box::new(waiting),
+                    }))),
+                );
+                shot("add-waiting-banner", &w);
+
+                // Signing in again through GNOME: asked, waited for, a
+                // refusal while it still asks, done.
+                let mut w = window(lang, scheme, true);
+                let mut needs = up_to_date();
+                needs.state = SyncState::NeedsSignIn;
+                needs.reason = Some(Reason::GoaAttention);
+                send(
+                    &mut w,
+                    Message::Link(LinkEvent::Event(Box::new(Event::Sync {
+                        account: id("travail"),
+                        sync: Box::new(needs.clone()),
+                    }))),
+                );
+                sheet(&mut w, Msg::OpenReconnect(id("travail")));
+                shot("reconnect-gnome", &w);
+                sheet(&mut w, Msg::Reconnect(reconnect::Msg::OpenOnlineAccounts));
+                shot("reconnect-gnome-wait", &w);
+                sheet(&mut w, Msg::Focused);
+                answer(
+                    &mut w,
+                    Answer::Reconnected(Err(Problem::new(Reason::GoaAttention.as_str(), "x"))),
+                );
+                shot("reconnect-gnome-still", &w);
+                sheet(&mut w, Msg::Focused);
+                answer(
+                    &mut w,
+                    Answer::Reconnected(Ok(owl_link::DoneAnswer {
+                        words: String::new(),
+                    })),
+                );
+                shot("reconnect-done", &w);
+
+                // With a new password: Gmail's app password, refused;
+                // a school's server.
+                let mut w = window(lang, scheme, true);
+                needs.reason = Some(Reason::PasswordRefused);
+                send(
+                    &mut w,
+                    Message::Link(LinkEvent::Event(Box::new(Event::Sync {
+                        account: id("perso"),
+                        sync: Box::new(needs.clone()),
+                    }))),
+                );
+                sheet(&mut w, Msg::OpenReconnect(id("perso")));
+                shot("reconnect-password-gmail", &w);
+                sheet(
+                    &mut w,
+                    Msg::Reconnect(reconnect::Msg::Password(owl_link::AppPassword::new(
+                        "abcdabcdabcdabcd",
+                    ))),
+                );
+                sheet(&mut w, Msg::Reconnect(reconnect::Msg::SignIn));
+                answer(
+                    &mut w,
+                    Answer::Reconnected(Err(Problem::new(Reason::PasswordRefused.as_str(), "x"))),
+                );
+                shot("reconnect-password-refused", &w);
+                let mut w = window(lang, scheme, true);
+                send(
+                    &mut w,
+                    Message::Link(LinkEvent::Event(Box::new(Event::Sync {
+                        account: id("leo"),
+                        sync: Box::new(needs.clone()),
+                    }))),
+                );
+                sheet(&mut w, Msg::OpenReconnect(id("leo")));
+                shot("reconnect-password-server", &w);
+            }
+        }
     }
 }
 

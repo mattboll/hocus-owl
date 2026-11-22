@@ -5,10 +5,12 @@
 
 pub mod app;
 pub mod clock;
+pub mod desktop;
 pub mod fonts;
 pub mod link;
 pub mod list;
 pub mod portal;
+pub mod sheets;
 pub mod state;
 pub mod stores;
 pub mod theme;

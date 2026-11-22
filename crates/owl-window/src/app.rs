@@ -13,10 +13,12 @@ use owl_types::{AccountId, AgentsRead};
 use owl_words::{Lang, window};
 
 use crate::clock::Clock;
+use crate::desktop::Desktop;
 use crate::fonts;
 use crate::link::{self, Connection, Daemon, LinkEvent, Setup};
 use crate::list::{self, List, Place};
 use crate::portal;
+use crate::sheets::{self, Sheets};
 use crate::state;
 use crate::stores::{Store, StoreFailure};
 use crate::theme::{Accent, Look, Scheme};
@@ -32,6 +34,8 @@ pub struct Boot {
     pub account: Option<AccountId>,
     /// The session's bus, where the Settings portal is.
     pub session_bus: Option<String>,
+    /// What the sheets start outside the window, and the home folder.
+    pub desktop: Desktop,
     /// What time it is here: the system's, or the tests' fixed one.
     pub clock: Clock,
 }
@@ -57,6 +61,8 @@ pub enum Message {
     /// "Réessayer": the background process started again.
     Retry,
     Search(String),
+    /// The sheets that sign accounts in.
+    Sheet(sheets::Msg),
     /// The list's own: its entries and rows, scrolling, keys, clicks.
     List(list::Message),
     /// Another list of the account shown (the sidebar's places).
@@ -80,6 +86,7 @@ pub struct Window {
     /// The account shown; the one asked for until the accounts are known.
     current: Option<AccountId>,
     search: String,
+    sheets: Sheets,
     list: List,
 }
 
@@ -101,6 +108,7 @@ impl Window {
             stores: HashMap::new(),
             current: boot.account,
             search: String::new(),
+            sheets: Sheets::new(boot.desktop),
             list: List::new(boot.clock),
         };
         (window, Task::none())
@@ -125,6 +133,11 @@ impl Window {
     /// The stores open, by account.
     pub fn store(&self, account: &AccountId) -> Option<&Store> {
         self.stores.get(account).and_then(|s| s.as_ref().ok())
+    }
+
+    /// The sheets: adding an account, signing one in again.
+    pub fn sheets(&self) -> &Sheets {
+        &self.sheets
     }
 
     /// The list shown.
@@ -161,7 +174,13 @@ impl Window {
         Subscription::batch([
             Subscription::run_with(self.setup.clone(), link_events).map(Message::Link),
             Subscription::run_with(self.session_bus.clone(), schemes).map(Message::Scheme),
-            iced::keyboard::listen().filter_map(list_key),
+            self.sheets.subscription(),
+            // A sheet open takes the keyboard.
+            if self.sheets.is_open() {
+                Subscription::none()
+            } else {
+                iced::keyboard::listen().filter_map(list_key)
+            },
             iced::time::every(std::time::Duration::from_secs(60)).map(|_| Message::Tick),
         ])
     }
@@ -194,6 +213,10 @@ impl Window {
                 self.search = words;
                 Task::none()
             }
+            Message::Sheet(msg) => self.sheet(msg),
+            // A sheet open takes the keyboard: the list's keys do not
+            // reach the list behind it.
+            Message::List(list::Message::Key(_)) if self.sheets.is_open() => Task::none(),
             Message::List(message) => self.list.update(message).map(Message::List),
             Message::Show(place) => self.show_list(place),
             Message::Tick => {
@@ -201,6 +224,51 @@ impl Window {
                 Task::none()
             }
             Message::Done => Task::none(),
+        }
+    }
+
+    /// A sheet's message; the account it names shown once it closes.
+    fn sheet(&mut self, msg: sheets::Msg) -> Task<Message> {
+        let ctx = sheets::Ctx {
+            lang: self.lang,
+            paths: &self.paths,
+            client: self.client(),
+            accounts: &self.accounts,
+            states: &self.states,
+            stores: &self.stores,
+        };
+        let (task, show) = self.sheets.update(msg, &ctx);
+        match show {
+            Some(account) if self.current.as_ref() != Some(&account) => {
+                self.current = Some(account);
+                Task::batch([task, self.show_list(Place::Inbox)])
+            }
+            _ => task,
+        }
+    }
+
+    /// No account: the first-start sheet; a sheet open follows the link
+    /// that came up.
+    fn sheets_linked(&mut self) -> Task<Message> {
+        let ctx = sheets::Ctx {
+            lang: self.lang,
+            paths: &self.paths,
+            client: self.client(),
+            accounts: &self.accounts,
+            states: &self.states,
+            stores: &self.stores,
+        };
+        if self.accounts.is_empty() && !self.sheets.is_open() {
+            self.sheets.first_start(&ctx)
+        } else {
+            self.sheets.linked(&ctx)
+        }
+    }
+
+    fn client(&self) -> Option<std::sync::Arc<owl_link::Client>> {
+        match &self.link {
+            Link::Up(connection) => Some(connection.client.clone()),
+            _ => None,
         }
     }
 
@@ -251,7 +319,7 @@ impl Window {
                     .map(|(id, dir)| self.open(id, dir))
                     .collect();
                 tasks.push(shown);
-                Task::batch(tasks)
+                Task::batch(tasks).chain(self.sheets_linked())
             }
             LinkEvent::Event(event) => self.on_event(*event),
             LinkEvent::Gone => {
@@ -307,15 +375,17 @@ impl Window {
                 } else {
                     self.show_list(self.list.place())
                 };
+                let first = if self.accounts.is_empty() && !self.sheets.is_open() {
+                    self.sheets_linked()
+                } else {
+                    Task::none()
+                };
                 // A new account: its store, its changes.
                 let new: Vec<AccountId> = known
                     .into_iter()
                     .filter(|id| !self.stores.contains_key(id))
                     .collect();
-                let client = match &self.link {
-                    Link::Up(connection) => Some(connection.client.clone()),
-                    _ => None,
-                };
+                let client = self.client();
                 let opened = new.into_iter().map(|id| {
                     let dir = self.paths.store_dir(&id);
                     let open = self.open(id.clone(), dir);
@@ -336,12 +406,14 @@ impl Window {
                         None => open,
                     }
                 });
-                Task::batch(opened.chain([shown]))
+                Task::batch(opened.chain([shown, first]))
             }
+            Event::DesktopAccounts(list) => self.sheet(sheets::Msg::Desktop(list)),
+            Event::Survey(survey) => self.sheet(sheets::Msg::Survey(survey)),
             Event::Changed { account, .. } if self.current.as_ref() == Some(&account) => {
                 self.list.changed().map(Message::List)
             }
-            Event::Changed { .. } | Event::DesktopAccounts(_) | Event::Survey(_) => Task::none(),
+            Event::Changed { .. } => Task::none(),
         }
     }
 
@@ -373,14 +445,14 @@ impl Window {
         }
         page = page.push(self.panes(look));
         let win = look.t.win;
-        container(page)
+        let page = container(page)
             .width(Length::Fill)
             .height(Length::Fill)
             .style(move |_| container::Style {
                 background: Some(win.into()),
                 ..container::Style::default()
-            })
-            .into()
+            });
+        self.sheets.view(self.lang, self.scheme, page.into())
     }
 
     /// The list and the reader, once an account is shown.
@@ -437,7 +509,16 @@ impl Window {
             Link::Refused(problem) => {
                 vec![ui::banner(look, Tone::Warning, crate::words::refusal(lang, problem)).into()]
             }
-            Link::Starting | Link::Up(_) => Vec::new(),
+            // States are known only while the link is (or was just) up.
+            Link::Starting | Link::Up(_) => self
+                .current
+                .as_ref()
+                .and_then(|id| self.rights(id))
+                .and_then(|account| {
+                    sheets::waiting_banner(look, lang, account, self.state(&account.id))
+                })
+                .into_iter()
+                .collect(),
         }
     }
 }

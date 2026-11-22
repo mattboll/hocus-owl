@@ -100,6 +100,99 @@ unusable = "The server's answer cannot be used ({what}), so {name}'s copy stoppe
 gmail = "Gmail"
 server = "The server"
 
+# A sheet's buttons.
+[sheet]
+cancel = "Cancel"
+back = "Back"
+next = "Next"
+later = "Later"
+close = "Close"
+sign_in = "Sign in"
+
+# An account's settings, as the add sheet and the settings sheet ask them
+# (window-reading.md, sections 8 and 9): each choice says what it does.
+[account]
+name = "Name"
+colour = "Colour"
+presence = "This account"
+notify = "Tells me"
+notify_line = "the icon’s dot says when there is something new, red when it is important"
+window = "In the window only"
+window_line = "no dot on the icon, nothing interrupts you; it is there when you open hocus-owl"
+on_demand = "On demand"
+on_demand_line = "copied and searchable; caught up when you open it and every 30 minutes; never tells you"
+
+# Adding an account (window-reading.md, section 8): which, then its name,
+# then "Before copying".
+[add]
+title_first = "Add an account"
+title = "Add another account"
+desktop = "An account of your desktop’s online accounts"
+desktop_line = "{kind} · in the desktop’s online accounts"
+desktop_added = "{kind} · already in hocus-owl"
+kind_gmail = "Gmail"
+kind_workspace = "Google Workspace"
+desktop_none = "No account yet."
+not_there = "Your account is not there?"
+add_online = "Add it to the online accounts"
+server_or = "Or a mail server"
+server_only = "A mail server"
+imap_line = "its address and its password; the server is found from the address"
+goa_title = "Add your account to GNOME"
+goa_wait = "GNOME’s online accounts are open, in their own window. Choose Google and sign in: your account will show here."
+goa_not_opened = "GNOME’s online accounts could not be opened."
+browser_not_opened = "The browser could not be opened."
+address = "Address"
+server = "Server"
+password = "Password"
+finding = "looking it up from the address…"
+found = "found from the address"
+found_silent = "found from the address, but it does not answer"
+gmail_app_password = "Gmail asks for an app password, not the account’s password (2-Step Verification first)."
+create_it = "Create it"
+password_refused = "The server refused this password."
+connections = "{service} has too many connections open for {address}, the phone’s included: try again in a moment."
+server_limit = "{service} paused downloads for {address} for now: try again later."
+certificate = "The connection to {host} could not be verified, so nothing was sent."
+name_title = "What should it be called?"
+connected = "Connected to {address}"
+name_placeholder = "Work, Personal…"
+surveying = "Looking at what the account holds…"
+mails = { one = "{count} mail", other = "{count} mails" }
+mails_size = { one = "{count} mail, {size}", other = "{count} mails, {size}" }
+before_title = "Before copying {name}"
+what = "What will be copied"
+what_gmail = "All the account’s mail: {mails}, from “All Mail” and the trash, with their attachments and labels. Spam ({junk}): its headers only."
+what_server = "All the account’s mail: {mails}, from all its mailboxes, with their attachments. Junk ({junk}): its headers only."
+location = "Where"
+location_disk = "On this computer only, in {path}, on a disk with {free} left."
+location_only = "On this computer only, in {path}."
+size = "Space"
+size_value = "About {size}."
+time = "Time"
+time_value = "First every mail’s headers, in a few minutes. Then the last 30 days ({recent}): {recent_time}. Then the rest, newest first: {all_time}, at most {budget} every 24 hours."
+on_gmail = "On Gmail"
+on_server = "On the server"
+nothing_changes = "Nothing changes."
+only_reads = "The copy only reads: nothing is marked read, moved or deleted."
+storage = "Its storage"
+storage_value = "{used} used of {limit}."
+storage_full = "{percent}% full ({used} of {limit}): once full, it refuses new mail."
+warning = "Warning"
+all_mail_hidden = "Gmail hides “All Mail” from IMAP (its settings, Labels, “Show in IMAP”): the copy will not be complete while it is hidden."
+folder_limit = "Gmail may limit how many mails a folder shows to IMAP (its settings, Forwarding and POP/IMAP): the copy will not be complete while it does."
+not_now = "Not now"
+start = "Start the copy"
+
+# Signing an account in again (window-reading.md, sections 8 and 10).
+[reconnect]
+title = "Sign {name} in again"
+wait = "GNOME’s online accounts are open, in their own window. Sign {address} in again there, then come back here."
+password_title_gmail = "A new app password for {name}"
+password_title = "A new password for {name}"
+done_title = "{name} is connected again"
+done = "The copy goes on where it was."
+
 # Where the copy is, in the background process's words (copy.md, section
 # 10): `hocus-owl status` and the link's `words`.
 [status]

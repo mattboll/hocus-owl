@@ -478,6 +478,7 @@ a vendored copy, and meanwhile the node's name says them.
 | `desktop_accounts` (+ event) | GNOME's Google accounts with mail: id, address, Gmail or Workspace, already added |
 | `find_server {address}` | `{server, found_by: gmail\|srv\|mx\|guess, answered}` |
 | `try_sign_in {address, sign_in, goa_account?, server?, app_password?}` | `{attempt, gmail}`, then `survey` events; forgotten after 30 minutes or with its connection |
+| `forget_attempt {attempt}` | the attempt dropped and its password wiped at once: the sheet closed, or gone back, before `add_account` (added in #73) |
 | `add_account {attempt, name, colour, presence}` | Sprint 3's answer; the old form stays |
 | `set_account`, `set_apart_senders`, `set_agents {on}`, `allow_images` | sections 6 and 9, written to `config.toml` |
 | `reconnect {account, app_password?}` | signs in again |

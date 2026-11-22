@@ -121,7 +121,7 @@ async fn nothing_is_written_before_add_account_nor_after_a_dropped_attempt() {
     let nothing_written = async || {
         assert_eq!(config(&bench), "", "the configuration");
         assert_eq!(stores(&bench), Vec::<String>::new(), "a store");
-        for account in ["perso", "attempt-1", "attempt-2", "attempt-3"] {
+        for account in ["perso", "attempt-1", "attempt-2", "attempt-3", "attempt-4"] {
             assert_eq!(
                 keys.app_password(&id(account)).await.unwrap(),
                 None,
@@ -169,6 +169,29 @@ async fn nothing_is_written_before_add_account_nor_after_a_dropped_attempt() {
         refused(&stranger, add(tried.attempt)).await.code,
         "no_such_attempt"
     );
+    nothing_written().await;
+
+    // Forgotten by the window (its sheet closed): gone at once, its
+    // password with it.
+    let dropped: TrySignInAnswer = ask(&window, try_with_password(PASSWORD)).await;
+    let _: DoneAnswer = ask(
+        &window,
+        Request::ForgetAttempt {
+            attempt: dropped.attempt,
+        },
+    )
+    .await;
+    assert_eq!(
+        refused(&window, add(dropped.attempt)).await.code,
+        "no_such_attempt"
+    );
+    let _: DoneAnswer = ask(
+        &window,
+        Request::ForgetAttempt {
+            attempt: dropped.attempt,
+        },
+    )
+    .await;
     nothing_written().await;
 
     // Added: only now the configuration, the keyring and the store.

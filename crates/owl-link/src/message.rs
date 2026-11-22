@@ -243,6 +243,10 @@ pub enum Request {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         app_password: Option<AppPassword>,
     },
+    /// The attempt dropped now, its password wiped: the user closed the
+    /// sheet, or went back, before `add_account`. An attempt no longer held
+    /// is forgotten all the same: [`DoneAnswer`](crate::DoneAnswer).
+    ForgetAttempt { attempt: u64 },
     /// An account's settings, those named: written to the configuration
     /// and applied at once. The answer is the account as the background
     /// process now has it: [`AccountRights`](crate::AccountRights).
@@ -358,7 +362,7 @@ fn notify() -> Presence {
 }
 
 impl Request {
-    const NAMES: [&str; 32] = [
+    const NAMES: [&str; 33] = [
         "status",
         "gesture",
         "undo",
@@ -379,6 +383,7 @@ impl Request {
         "desktop_accounts",
         "find_server",
         "try_sign_in",
+        "forget_attempt",
         "set_account",
         "set_apart_senders",
         "set_agents",

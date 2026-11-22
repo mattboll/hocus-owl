@@ -205,6 +205,18 @@ impl Reader {
         journal::last_seq(&self.db)
     }
 
+    /// The survey's facts, as the writer kept them (JSON), for "Avant de
+    /// copier" while the copy waits for the user's go.
+    pub fn survey(&self) -> Result<Option<String>, StoreError> {
+        self.db
+            .query_row("SELECT survey FROM sync_state WHERE id = 1", [], |r| {
+                r.get(0)
+            })
+            .optional()
+            .map(Option::flatten)
+            .map_err(StoreError::sqlite("reading the survey's facts"))
+    }
+
     /// Who a message says it is from and what its facts say of that: its
     /// first `From` address, the account's server's authentication, its
     /// deceptive links (window-reading.md, section 6). `None` for no such

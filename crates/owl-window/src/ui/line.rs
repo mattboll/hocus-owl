@@ -2,12 +2,13 @@
 //! "Important : Gérard t'écrit directement", "Non lu", "Pas pour les
 //! agents : …" with "Régler". A dot or an icon, the words, a link.
 
-use iced::widget::{Space, button, container, row, text};
+use iced::widget::{Space, container, row, text};
 use iced::{Alignment, Border, Color, Element};
 
 use crate::fonts;
 use crate::theme::Look;
 use crate::ui::icon::{Icon, icon};
+use crate::ui::link::link;
 
 /// What leads the line.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -82,18 +83,7 @@ impl<'a, Message: Clone + 'a> From<Line<Message>> for Element<'a, Message> {
                 .color(ink),
         );
         if let Some((label, on_press)) = l.link {
-            let link_ink = l.look.accent.text;
-            content = content.push(
-                button(
-                    text(label)
-                        .size(12.5)
-                        .font(fonts::MANROPE_BOLD)
-                        .color(link_ink),
-                )
-                .padding(0)
-                .on_press_maybe(on_press)
-                .style(|_, _| button::Style::default()),
-            );
+            content = content.push(link(l.look, label).size(12.5).on_press_maybe(on_press));
         }
         content.into()
     }
