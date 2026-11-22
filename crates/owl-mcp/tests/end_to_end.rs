@@ -177,6 +177,29 @@ async fn only(mcp: &Mcp, query: &str) -> Value {
     conversations(&found)[0].clone()
 }
 
+/// Waits on the change feed from `cursor` for the arrival of a mail from
+/// `sender` (a new mail may come as its headers, then whole: each a change);
+/// that change, and the cursor after it.
+async fn arrival(mcp: &Mcp, mut cursor: Value, sender: &str) -> (Value, Value) {
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        let said = mcp
+            .answer("wait_for_changes", json!({"cursor": cursor, "timeout": 10}))
+            .await;
+        assert_eq!(said["note"], NOTE);
+        cursor = said["cursor"].clone();
+        if let Some(change) = said["changes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["from"]["address"] == sender)
+        {
+            return (change.clone(), cursor);
+        }
+        assert!(Instant::now() < deadline, "no mail from {sender}: {said}");
+    }
+}
+
 #[tokio::test(flavor = "current_thread")]
 async fn the_secretary_reads_what_the_user_lets_it_and_changes_nothing() {
     let bench = Bench::new();
@@ -396,13 +419,14 @@ async fn the_secretary_reads_what_the_user_lets_it_and_changes_nothing() {
             .all(|c| c.get("set_apart").is_none()),
         "{portail}"
     );
-    for query in [
-        "from:ines@example.com",
-        "after:2026/09/23 before:2026/09/24",
+    // A stub names its newest match's sender: the reply's, by date.
+    for (query, from) in [
+        ("from:ines@example.com", "ines@example.com"),
+        ("after:2026/09/23 before:2026/09/24", TRAVAIL),
     ] {
         let stub = only(&mcp, query).await;
         assert_eq!(stub["set_apart"], true, "{query}: {stub}");
-        assert_eq!(stub["from"]["address"], "ines@example.com");
+        assert_eq!(stub["from"]["address"], from, "{query}: {stub}");
         for field in ["subject", "snippet", "people", "labels", "attachments"] {
             assert!(stub.get(field).is_none(), "{field}: {stub}");
         }
@@ -468,14 +492,14 @@ async fn the_secretary_reads_what_the_user_lets_it_and_changes_nothing() {
     // The change feed: the phone's mail, then a password, a stub.
     let start = mcp.answer("changes", json!({"account": "travail"})).await;
     let mut cursor = start["cursor"].clone();
-    for (raw, set_apart) in [
+    for (raw, sender) in [
         (
             crlf(
-                "From: Agence Sud <agence@example.org>\nTo: <adalovelace@gmail.com>\n\
+                "From: Livraisons <livraison@example.org>\nTo: <adalovelace@gmail.com>\n\
                  Subject: Livraison des tuiles\nMessage-ID: <tuiles@example.org>\n\
                  Content-Type: text/plain; charset=utf-8\n\nLes tuiles arrivent lundi.\n",
             ),
-            false,
+            "livraison@example.org",
         ),
         (
             crlf(
@@ -483,31 +507,20 @@ async fn the_secretary_reads_what_the_user_lets_it_and_changes_nothing() {
                  Subject: Votre code de connexion\nMessage-ID: <code@example.com>\n\
                  Content-Type: text/plain; charset=utf-8\n\nCode de vérification : 482913\n",
             ),
-            true,
+            "alertes@example.com",
         ),
     ] {
         dovecot.append(INBOX, &[(raw.as_slice(), now())]);
-        let said = mcp
-            .answer("wait_for_changes", json!({"cursor": cursor, "timeout": 30}))
-            .await;
-        assert_eq!(said["note"], NOTE);
-        let changes = said["changes"].as_array().unwrap();
-        let new: Vec<&Value> = changes
-            .iter()
-            .filter(|c| c["what"].as_array().unwrap().contains(&json!("message")))
-            .collect();
-        assert_eq!(new.len(), 1, "{said}");
-        let change = new[0];
+        let (change, next) = arrival(&mcp, cursor, sender).await;
+        cursor = next;
         assert_eq!(change["account"], "travail");
-        if set_apart {
+        if sender == "alertes@example.com" {
             assert_eq!(change["set_apart"], true, "{change}");
             assert!(change.get("subject").is_none(), "{change}");
-            assert_eq!(change["from"]["address"], "alertes@example.com");
         } else {
             assert_eq!(change["subject"], "Livraison des tuiles", "{change}");
             assert!(change.get("set_apart").is_none(), "{change}");
         }
-        cursor = said["cursor"].clone();
     }
     let phoned = dovecot.snapshot();
     for (place, flags) in &seeded.flags {
