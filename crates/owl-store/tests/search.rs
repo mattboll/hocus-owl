@@ -238,9 +238,10 @@ fn the_folding_is_recorded() {
     assert_eq!(recorded, FOLD_VERSION);
 }
 
-/// The search's budget (search-mcp.md, section 3; decision 0004): a common
-/// word, its counts and first page, under 100 ms at 150,000 messages and
-/// under 300 ms at a million, warm, on spike 9's corpus. A benchmark, run
+/// The search's budget (search-mcp.md, section 3; decision 0004), the
+/// user's and an agent's (#51): a common word, its counts and first page,
+/// under 100 ms at 150,000 messages and under 300 ms at a million, warm, on
+/// spike 9's corpus. A benchmark, run
 /// on purpose, on a quiet machine:
 ///
 /// ```sh
@@ -376,6 +377,7 @@ fn budget() {
         ("one word, common, an agent", "facture", &agent),
     ];
     let mut common = Duration::ZERO;
+    let mut agent_time = Duration::ZERO;
     for (what, input, audience) in searches {
         let query = owl_query::parse(input, clock).unwrap();
         let mut times = Vec::new();
@@ -397,13 +399,19 @@ fn budget() {
             times[4].as_secs_f64() * 1e3,
             times[8].as_secs_f64() * 1e3
         );
-        if what == "one word, common" {
-            common = times[4];
+        match what {
+            "one word, common" => common = times[4],
+            "one word, common, an agent" => agent_time = times[4],
+            _ => {}
         }
     }
-    let bound = if n <= 150_000 { 100 } else { 300 };
+    let bound = Duration::from_millis(if n <= 150_000 { 100 } else { 300 });
     assert!(
-        common < Duration::from_millis(bound),
-        "a common word took {common:?} at {n} messages: over {bound} ms"
+        common < bound,
+        "a common word took {common:?} at {n} messages: over {bound:?}"
+    );
+    assert!(
+        agent_time < bound,
+        "an agent's common word took {agent_time:?} at {n} messages: over {bound:?}"
     );
 }
