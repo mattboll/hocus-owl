@@ -7,6 +7,7 @@
 pub mod add_account;
 mod agents;
 mod search;
+mod set_apart;
 
 use std::process::ExitCode;
 
@@ -43,6 +44,7 @@ pub enum Command {
     AddAccount(add_account::AddAccount),
     Agents(agents::Agents),
     Search(search::Search),
+    SetApart(set_apart::SetApart),
 }
 
 impl Command {
@@ -52,6 +54,7 @@ impl Command {
             Command::AddAccount(_) => add_account::REPLACED_BY,
             Command::Agents(_) => agents::REPLACED_BY,
             Command::Search(_) => search::REPLACED_BY,
+            Command::SetApart(_) => set_apart::REPLACED_BY,
         })
     }
 }
@@ -92,6 +95,11 @@ pub fn parse(args: &[&str]) -> Result<Parsed, Wrong> {
                 search::help(),
                 search::parse(rest).map(|a| a.map(Command::Search)),
             ),
+            "set-apart" => (
+                "set-apart",
+                set_apart::help(),
+                set_apart::parse(rest).map(|a| a.map(Command::SetApart)),
+            ),
             "--help" | "-h" | "help" => return Ok(Parsed::Help(HELP.to_owned())),
             other => {
                 return Err(Wrong {
@@ -118,6 +126,7 @@ pub async fn run(client: &Client, command: Command) -> ExitCode {
         Command::AddAccount(add) => add_account::add_account(client, add).await,
         Command::Agents(agents) => agents::run(client, agents).await,
         Command::Search(search) => search::run(client, search).await,
+        Command::SetApart(set_apart) => set_apart::run(client, set_apart).await,
     }
 }
 
@@ -129,13 +138,27 @@ fn said(e: &owl_link::CallError) -> String {
     }
 }
 
+/// `2018-03-02T10:14:00Z` as `2018-03-02 10:14`.
+fn when(date: &str) -> String {
+    date.get(..16)
+        .map(|d| d.replace('T', " "))
+        .unwrap_or_else(|| date.to_owned())
+}
+
+fn person(p: &owl_link::Person) -> String {
+    match &p.name {
+        Some(name) => format!("{name} <{}>", p.address),
+        None => p.address.clone(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn each_command_says_it_is_temporary_in_its_help() {
-        for name in ["add-account", "agents", "search"] {
+        for name in ["add-account", "agents", "search", "set-apart"] {
             let Ok(Parsed::Help(help)) = parse(&[name, "--help"]) else {
                 panic!("{name} has no help");
             };
@@ -143,5 +166,6 @@ mod tests {
         }
         assert!(HELP.contains("removed in Sprint 5"));
         assert!(parse(&["nothing"]).is_err());
+        assert_eq!(when("2018-03-02T10:14:00Z"), "2018-03-02 10:14");
     }
 }

@@ -210,3 +210,76 @@ async fn search_is_the_users_own_view_and_a_bad_query_says_why() {
     assert!(!ok);
     assert!(out.contains("31/02/2024 is not a date."), "{out}");
 }
+
+const SET_APART_TEMPORARY: &str = "This developer command is temporary: it is removed in Sprint \
+                                   5, replaced by the window's account settings and \"Pas pour \
+                                   les agents\" on a conversation.";
+
+#[tokio::test(flavor = "current_thread")]
+async fn set_apart_lists_for_the_user_only_and_sets_apart_by_hand() {
+    let bench = Bench::new();
+    bench.write_config(
+        "version = 1\n\n[[account]]\nid = \"travail\"\nname = \"Travail\"\n\
+         address = \"travail@example.com\"\nagents-read = \"all-but-set-apart\"\n\
+         set-apart-senders = [\"@rh.example\"]\n",
+    );
+    let mut travail = Seeder::open(&bench, "travail");
+    let mail = |from: &str, subject: &str, n: u32| {
+        crlf(&format!(
+            "From: {from}\nTo: <travail@example.com>\nSubject: {subject}\n\
+             Message-ID: <set-apart{n}@example.com>\nContent-Type: text/plain; charset=utf-8\n\n\
+             Bonjour.\n"
+        ))
+    };
+    travail.put(&mail("Agence <agence@example.com>", "Planning", 1));
+    let secret = travail.put(&mail("Inès <ines@example.com>", "Votre code", 2));
+    travail.put(&mail("Paie <paie@rh.example>", "Bulletin de novembre", 3));
+    travail.put(&mail("Agence <agence@example.com>", "Clôture", 4));
+    travail.verdicts(&bench, "travail", &[secret]);
+    let daemon = bench.start_with(&[]).await;
+
+    let (help, ok) = hocus_owl(&bench, &["dev", "set-apart", "--help"], "");
+    assert!(ok && help.contains(SET_APART_TEMPORARY), "{help}");
+
+    let (out, ok) = hocus_owl(&bench, &["dev", "set-apart", "travail", "t4"], "");
+    assert!(ok, "{out}\n{}", daemon.log());
+    assert_eq!(
+        out,
+        format!(
+            "{SET_APART_TEMPORARY}\n\nThis conversation is set apart for agents in Travail, its \
+             new messages too: they see only its senders and dates.\n"
+        )
+    );
+    let (out, ok) = hocus_owl(&bench, &["dev", "set-apart", "travail", "--list"], "");
+    assert!(ok, "{out}\n{}", daemon.log());
+    assert_eq!(
+        out,
+        format!(
+            "{SET_APART_TEMPORARY}\n\n\
+             3 conversations set apart: agents see only their senders and dates.\n        \
+             1  a password, a code or a key\n        \
+             1  from a sender you named\n        \
+             1  set apart by you\n\n\
+             2026-09-21 18:13  t4  Agence <agence@example.com>  [by_hand]\n    Clôture\n\
+             2026-09-21 17:13  t3  Paie <paie@rh.example>  [sender]\n    Bulletin de novembre\n\
+             2026-09-21 16:13  t2  Inès <ines@example.com>  [secret]\n    Votre code\n"
+        )
+    );
+    // Brought back; an agent never reads the list.
+    let (out, ok) = hocus_owl(&bench, &["dev", "set-apart", "travail", "t4", "--off"], "");
+    assert!(ok, "{out}");
+    assert!(
+        out.ends_with("This conversation is no longer set apart by hand in Travail.\n"),
+        "{out}"
+    );
+    let (out, _) = hocus_owl(&bench, &["dev", "set-apart", "travail", "--list"], "");
+    assert!(out.contains("\n2 conversations set apart"), "{out}");
+    let agent = daemon.connect(Origin::Mcp, Some("secretary")).await;
+    match agent.set_apart_list(id("travail"), None).await {
+        Err(owl_link::CallError::Answer(problem)) => assert_eq!(
+            problem.words,
+            "Only the user reviews what is set apart from agents."
+        ),
+        other => panic!("an agent read the list: {other:?}"),
+    }
+}

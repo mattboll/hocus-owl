@@ -6,9 +6,9 @@
 use std::fmt::Write as _;
 use std::process::ExitCode;
 
-use owl_link::{Client, Found, Person, SearchAnswer};
+use owl_link::{Client, Found, SearchAnswer};
 
-use super::{said, temporary};
+use super::{person, said, temporary, when};
 use crate::words::grouped;
 
 pub const REPLACED_BY: &str = "the window's search field";
@@ -168,20 +168,6 @@ fn conversation_words(found: &Found, all: bool) -> String {
     }
 }
 
-/// `2018-03-02T10:14:00Z` as `2018-03-02 10:14`.
-fn when(date: &str) -> String {
-    date.get(..16)
-        .map(|d| d.replace('T', " "))
-        .unwrap_or_else(|| date.to_owned())
-}
-
-fn person(p: &Person) -> String {
-    match &p.name {
-        Some(name) => format!("{name} <{}>", p.address),
-        None => p.address.clone(),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -195,6 +181,5 @@ mod tests {
         assert_eq!(parsed.query, "vauquois -from:noreply");
         assert_eq!(parsed.limit, Some(20));
         assert!(parse(&["travail", "--limit", "many"]).is_err());
-        assert_eq!(when("2018-03-02T10:14:00Z"), "2018-03-02 10:14");
     }
 }
