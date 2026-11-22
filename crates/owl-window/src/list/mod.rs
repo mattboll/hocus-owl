@@ -9,6 +9,7 @@
 mod view;
 
 pub use view::{Context, WIDTH};
+pub(crate) use view::reason;
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;

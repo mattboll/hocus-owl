@@ -1,0 +1,54 @@
+# What an attachment must not be to be opened from the reader
+# (window-reading.md, section 6; CONT-23): a program, a script, a desktop
+# entry or what runs one. Extensions, lower case, one a line; such a file
+# is only saved. Its content is sniffed as well (reader/files.rs).
+app
+appimage
+apk
+bash
+bat
+bin
+cmd
+com
+cpl
+csh
+deb
+desktop
+dll
+dmg
+elf
+exe
+flatpakref
+hta
+inf
+ins
+jar
+js
+jse
+ksh
+lnk
+msc
+msi
+msp
+pif
+pkg
+pl
+ps1
+psm1
+py
+pyc
+rb
+reg
+rpm
+run
+scr
+sh
+so
+url
+vb
+vbe
+vbs
+ws
+wsf
+wsh
+zsh

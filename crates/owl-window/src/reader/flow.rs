@@ -1,0 +1,751 @@
+//! The reader's flows: a conversation read, its mails laid out and
+//! painted, the pointer, the keys, links, images, attachments, "Pas pour
+//! les agents".
+
+use iced::Task;
+use iced::widget::scrollable::AbsoluteOffset;
+use owl_link::{AccountRights, Request as LinkRequest};
+use owl_reader::{Body as ReaderBody, ErrorCode, Event, Load, PointerKind, Request, Theme};
+use owl_types::LocalId;
+use owl_words::reader as words;
+
+use super::page::Tile;
+use super::{
+    Apart, Body, CLICK_SLOP, Ctx, Doc, FIRST_PAINT, FetchNow, Key, LinkSheet, Mail, Msg,
+    PageEvent, Read, Reader, TILES_BYTES, allowed_by_sender, ask, files, scrollable_id,
+};
+use crate::theme::Scheme;
+
+impl Reader {
+    /// The store's answer: the mails as it has them now, those open kept
+    /// open, a mail made whole since read again.
+    pub(super) fn read_came(&mut self, read: Read, cx: &Ctx<'_>) -> Task<Msg> {
+        let Some(shown) = &mut self.shown else {
+            return Task::none();
+        };
+        let last = read.messages.last().map(|m| m.id);
+        let mut old = std::mem::take(&mut shown.mails);
+        let mut to_read = Vec::new();
+        for (n, message) in read.messages.iter().enumerate() {
+            let trust = read.trust.get(n).cloned().flatten();
+            let kept = old
+                .iter()
+                .position(|m| m.read.id == message.id)
+                .map(|at| old.remove(at));
+            let mail = match kept {
+                Some(mut mail) => {
+                    mail.by_sender = false;
+                    let whole_now = mail.read.headers_only && !message.headers_only;
+                    let damaged_now = message.state != mail.read.state;
+                    mail.read = message.clone();
+                    mail.trust = trust;
+                    if (whole_now || damaged_now) && mail.open {
+                        mail.body = Body::Waiting;
+                        mail.fetch_now = FetchNow::Idle;
+                        to_read.push(message.id);
+                    }
+                    mail
+                }
+                None => {
+                    let open = Some(message.id) == last || message.id == shown.chosen;
+                    if open {
+                        to_read.push(message.id);
+                    }
+                    Mail {
+                        read: message.clone(),
+                        trust,
+                        open,
+                        body: Body::Waiting,
+                        plain: false,
+                        images: None,
+                        fetching: false,
+                        images_failed: 0,
+                        remote: 0,
+                        by_sender: false,
+                        fetch_now: super::FetchNow::Idle,
+                        notice: None,
+                    }
+                }
+            };
+            shown.mails.push(mail);
+        }
+        // Mails no longer in it: their layouts dropped.
+        for mail in old {
+            if let Body::Read { doc: Some(doc), .. } = mail.body {
+                self.send(Request::Drop { doc: doc.id });
+            }
+        }
+        if let Some(shown) = &mut self.shown {
+            shown.read = Some(read);
+            for mail in &mut shown.mails {
+                mail.by_sender = allowed_by_sender(mail, cx.account);
+            }
+        }
+        let client = cx.client.clone();
+        Task::batch(
+            to_read
+                .into_iter()
+                .map(|message| self.read_body(message, client.clone())),
+        )
+    }
+
+    /// The reader's theme for our scheme.
+    fn theme(&self) -> Theme {
+        match self.scheme {
+            Scheme::Light => Theme::Light,
+            Scheme::Dark => Theme::Dark,
+        }
+    }
+
+    /// `message` given to the reader, when it has a body to draw and a
+    /// reader is there.
+    pub(super) fn load(&mut self, message: LocalId) {
+        if !matches!(self.process, super::Process::Ready { .. }) {
+            return;
+        }
+        let images_allowed = self.images_allowed(message);
+        let id = self.next_doc;
+        let width = self.width;
+        let (scale, theme) = (self.scale, self.theme());
+        let text_says = words::text_says(self.lang, "{domain}");
+        let Some(mail) = self.mail_mut(message) else {
+            return;
+        };
+        if !mail.open {
+            return;
+        }
+        let plain = mail.plain;
+        let images = if images_allowed {
+            mail.images.clone().unwrap_or_default()
+        } else {
+            Vec::new()
+        };
+        let Body::Read {
+            content,
+            doc,
+            fallback: false,
+        } = &mut mail.body
+        else {
+            return;
+        };
+        let display = &content.display;
+        let body = match (&display.html, &display.text) {
+            _ if display.encrypted => return,
+            (Some(html), _) => ReaderBody::Html(html.clone()),
+            (None, Some(text)) => ReaderBody::Text(text.clone()),
+            (None, None) => return,
+        };
+        let load = Load {
+            doc: id,
+            body,
+            parts: display.parts.clone(),
+            images,
+            width: width.round().max(1.0) as u32,
+            scale,
+            theme,
+            plain,
+            text_says,
+        };
+        let old = doc.replace(Doc {
+            id,
+            width,
+            laid: None,
+            tiles: Default::default(),
+            asked: Default::default(),
+        });
+        self.next_doc += 1;
+        if let Some(old) = old {
+            self.forget_tiles(&old);
+            self.send(Request::Drop { doc: old.id });
+        }
+        self.send(Request::Load(load));
+    }
+
+    /// `message` laid out again: its width, its view or its images changed.
+    pub(super) fn reload(&mut self, message: LocalId) {
+        self.load(message);
+    }
+
+    pub(super) fn reload_all(&mut self) {
+        let laid: Vec<LocalId> = self
+            .shown
+            .iter()
+            .flat_map(|s| s.mails.iter())
+            .filter(|m| matches!(m.body, Body::Read { doc: Some(_), .. }))
+            .map(|m| m.read.id)
+            .collect();
+        for message in laid {
+            self.load(message);
+        }
+    }
+
+    fn forget_tiles(&mut self, doc: &Doc) {
+        let bytes: usize = doc
+            .tiles
+            .values()
+            .map(|t| (t.w * t.h * 4) as usize)
+            .sum();
+        self.tiles_bytes = self.tiles_bytes.saturating_sub(bytes);
+    }
+
+    /// Whether `message`'s remote images show: once, until the window
+    /// closes, or for its sender.
+    pub(super) fn images_allowed(&self, message: LocalId) -> bool {
+        let Some(shown) = &self.shown else {
+            return false;
+        };
+        self.images_once
+            .contains(&(shown.account.clone(), message))
+            || self.mail(message).is_some_and(|m| m.by_sender)
+    }
+
+    /// The images of `message` allowed or no longer: fetched when they
+    /// are and are not here yet, else the mail drawn without them.
+    pub(super) fn images_changed(&mut self, message: LocalId, _cx: &Ctx<'_>) -> Task<Msg> {
+        if !self.images_allowed(message) {
+            self.reload(message);
+            return Task::none();
+        }
+        self.fetch_images(message)
+    }
+
+    /// The remote images the reader left out of `message`, fetched by the
+    /// window's worker: only once they are allowed.
+    fn fetch_images(&mut self, message: LocalId) -> Task<Msg> {
+        if !self.images_allowed(message) {
+            return Task::none();
+        }
+        let generation = self.generation;
+        let web = self.setup.web.clone();
+        let Some(mail) = self.mail_mut(message) else {
+            return Task::none();
+        };
+        if mail.fetching {
+            return Task::none();
+        }
+        if mail.images.is_some() {
+            self.reload(message);
+            return Task::none();
+        }
+        let remote: Vec<String> = match &mail.body {
+            Body::Read { doc: Some(doc), .. } => doc
+                .laid
+                .as_ref()
+                .map(|l| l.remote.clone())
+                .unwrap_or_default(),
+            _ => Vec::new(),
+        };
+        let urls: Vec<String> = remote
+            .into_iter()
+            .filter(|u| {
+                let lower = u.to_ascii_lowercase();
+                lower.starts_with("http://") || lower.starts_with("https://")
+            })
+            .collect();
+        if urls.is_empty() {
+            return Task::none();
+        }
+        mail.fetching = true;
+        Task::perform(
+            async move { web.fetch_all(urls).await },
+            move |images| Msg::Fetched {
+                generation,
+                message,
+                images,
+            },
+        )
+    }
+
+    /// The account's settings changed: images allowed for a sender now
+    /// fetched, those no longer drawn without them.
+    pub fn accounts(&mut self, account: Option<&AccountRights>) -> Task<Msg> {
+        let Some(shown) = &mut self.shown else {
+            return Task::none();
+        };
+        let mut changed = Vec::new();
+        for mail in &mut shown.mails {
+            let now = allowed_by_sender(mail, account);
+            if now != mail.by_sender {
+                mail.by_sender = now;
+                changed.push(mail.read.id);
+            }
+        }
+        let tasks: Vec<Task<Msg>> = changed
+            .into_iter()
+            .map(|message| {
+                if self.images_allowed(message) {
+                    self.fetch_images(message)
+                } else {
+                    if let Some(mail) = self.mail_mut(message) {
+                        mail.images = None;
+                    }
+                    self.reload(message);
+                    Task::none()
+                }
+            })
+            .collect();
+        Task::batch(tasks)
+    }
+
+    pub(super) fn event(&mut self, event: Event) -> Task<Msg> {
+        match event {
+            Event::Ready { .. } => Task::none(),
+            Event::LaidOut(laid) => {
+                let id = laid.doc;
+                let width = self.width;
+                let Some(message) = self.mail_of_doc(id) else {
+                    return Task::none();
+                };
+                let mut stale = false;
+                if let Some(mail) = self.mail_mut(message)
+                    && let Body::Read { doc: Some(doc), .. } = &mut mail.body
+                {
+                    stale = (doc.width - width).abs() > 1.0;
+                    mail.remote = mail.remote.max(laid.remote.len());
+                    doc.laid = Some(laid);
+                    doc.asked.extend(first_tiles());
+                }
+                if stale {
+                    self.reload(message);
+                    return Task::none();
+                }
+                self.send(Request::Paint {
+                    doc: id,
+                    y: 0.0,
+                    height: FIRST_PAINT,
+                });
+                self.fetch_images(message)
+            }
+            Event::Tile(tile) => {
+                let Some(message) = self.mail_of_doc(tile.doc) else {
+                    return Task::none();
+                };
+                let bytes = tile.rgba.len();
+                let image = Tile {
+                    handle: iced::advanced::image::Handle::from_rgba(tile.w, tile.h, tile.rgba),
+                    w: tile.w,
+                    h: tile.h,
+                };
+                let mut added = 0;
+                if let Some(mail) = self.mail_mut(message)
+                    && let Body::Read { doc: Some(doc), .. } = &mut mail.body
+                {
+                    let old = doc.tiles.insert(tile.y, image);
+                    added = bytes.saturating_sub(old.map_or(0, |t| (t.w * t.h * 4) as usize));
+                }
+                self.tiles_bytes += added;
+                self.evict(tile.doc, tile.y);
+                Task::none()
+            }
+            Event::Hover { doc, link, rect } => {
+                self.hover = link.map(|l| (doc, l));
+                if let (Some(rect), Some(_)) = (rect, link) {
+                    self.reveal = Some((doc, rect));
+                }
+                Task::none()
+            }
+            Event::Selection { text, .. } => {
+                self.selection = (!text.trim().is_empty()).then_some(text);
+                Task::none()
+            }
+            Event::Error { doc, code } => {
+                match (doc, code) {
+                    (Some(id), ErrorCode::Render | ErrorCode::UnknownDoc) => {
+                        if let Some(message) = self.mail_of_doc(id)
+                            && let Some(mail) = self.mail_mut(message)
+                            && let Body::Read { doc, fallback, .. } = &mut mail.body
+                        {
+                            tracing::warn!(?code, "the reader could not draw a mail");
+                            *doc = None;
+                            *fallback = true;
+                        }
+                    }
+                    _ => tracing::warn!(?code, "the reader refused a request"),
+                }
+                Task::none()
+            }
+        }
+    }
+
+    /// The tiles over 64 MB dropped: another mail's first, then this
+    /// one's farthest from `near`.
+    fn evict(&mut self, doc: u64, near: u32) {
+        if self.tiles_bytes <= TILES_BYTES {
+            return;
+        }
+        let Some(shown) = &mut self.shown else {
+            return;
+        };
+        let mut docs: Vec<&mut Doc> = shown
+            .mails
+            .iter_mut()
+            .filter_map(|m| match &mut m.body {
+                Body::Read { doc: Some(d), .. } => Some(d),
+                _ => None,
+            })
+            .collect();
+        docs.sort_by_key(|d| d.id == doc);
+        for d in docs {
+            let mut tops: Vec<u32> = d.tiles.keys().copied().collect();
+            tops.sort_by_key(|y| std::cmp::Reverse(y.abs_diff(near)));
+            for y in tops {
+                if self.tiles_bytes <= TILES_BYTES {
+                    return;
+                }
+                if d.id == doc && y == near {
+                    continue;
+                }
+                if let Some(t) = d.tiles.remove(&y) {
+                    d.asked.remove(&y);
+                    self.tiles_bytes = self.tiles_bytes.saturating_sub((t.w * t.h * 4) as usize);
+                }
+            }
+        }
+    }
+
+    pub(super) fn mail_of_doc(&self, id: u64) -> Option<LocalId> {
+        self.shown.as_ref()?.mails.iter().find_map(|m| match &m.body {
+            Body::Read { doc: Some(d), .. } if d.id == id => Some(m.read.id),
+            _ => None,
+        })
+    }
+
+    pub(super) fn page(&mut self, id: u64, event: PageEvent, _cx: &Ctx<'_>) -> Task<Msg> {
+        match event {
+            PageEvent::Paint { y, height } => {
+                let Some(message) = self.mail_of_doc(id) else {
+                    return Task::none();
+                };
+                let tile = owl_reader::protocol::TILE_HEIGHT;
+                let mut wanted = Vec::new();
+                if let Some(mail) = self.mail_mut(message)
+                    && let Body::Read { doc: Some(doc), .. } = &mut mail.body
+                {
+                    let first = (y.max(0.0) as u32) / tile;
+                    let last = ((y + height).max(0.0) as u32).div_ceil(tile);
+                    for n in first..last {
+                        let top = n * tile;
+                        if !doc.tiles.contains_key(&top) && doc.asked.insert(top) {
+                            wanted.push(top);
+                        }
+                    }
+                }
+                if let (Some(first), Some(last)) = (wanted.first(), wanted.last()) {
+                    self.send(Request::Paint {
+                        doc: id,
+                        y: *first as f32,
+                        height: (last - first + tile) as f32,
+                    });
+                }
+                Task::none()
+            }
+            PageEvent::Pointer { x, y, kind } => {
+                self.send(Request::Pointer { doc: id, x, y, kind });
+                match kind {
+                    PointerKind::Down => {
+                        let link = self.hover.filter(|(d, _)| *d == id).map(|(_, l)| l);
+                        self.pressed = Some((id, x, y, link));
+                        self.focus = None;
+                        Task::none()
+                    }
+                    PointerKind::Up => match self.pressed.take() {
+                        Some((doc, px, py, Some(link)))
+                            if doc == id
+                                && (x - px).abs() + (y - py).abs() < CLICK_SLOP
+                                && self.hover == Some((id, link)) =>
+                        {
+                            self.open_link(id, link)
+                        }
+                        _ => Task::none(),
+                    },
+                    PointerKind::Leave => {
+                        if self.hover.is_some_and(|(d, _)| d == id) {
+                            self.hover = None;
+                        }
+                        Task::none()
+                    }
+                    PointerKind::Move => Task::none(),
+                }
+            }
+            PageEvent::Width(width) => {
+                if (width - self.width).abs() > 1.0 {
+                    self.width = width;
+                    // A mail being laid out is laid out again once it is.
+                    let laid: Vec<LocalId> = self
+                        .shown
+                        .iter()
+                        .flat_map(|s| s.mails.iter())
+                        .filter(|m| {
+                            matches!(&m.body, Body::Read { doc: Some(d), .. } if d.laid.is_some())
+                        })
+                        .map(|m| m.read.id)
+                        .collect();
+                    for message in laid {
+                        self.load(message);
+                    }
+                }
+                Task::none()
+            }
+            PageEvent::Reveal(delta) => {
+                self.reveal = None;
+                iced::widget::operation::scroll_by(
+                    scrollable_id(),
+                    AbsoluteOffset { x: 0.0, y: delta },
+                )
+            }
+        }
+    }
+
+    pub(super) fn key(&mut self, key: Key, cx: &Ctx<'_>) -> Task<Msg> {
+        match key {
+            Key::Plain => {
+                let html: Vec<LocalId> = self
+                    .shown
+                    .iter()
+                    .flat_map(|s| s.mails.iter())
+                    .filter(|m| m.open && is_html(m))
+                    .map(|m| m.read.id)
+                    .collect();
+                for message in html {
+                    if let Some(mail) = self.mail_mut(message) {
+                        mail.plain = !mail.plain;
+                    }
+                    self.reload(message);
+                }
+                self.hover = None;
+                self.focus = None;
+                Task::none()
+            }
+            Key::Next | Key::Previous => {
+                let links = self.links();
+                if links.is_empty() {
+                    return Task::none();
+                }
+                let at = self
+                    .focus
+                    .and_then(|f| links.iter().position(|(d, i, _)| (*d, *i) == f));
+                let next = match (key, at) {
+                    (Key::Next, None) => 0,
+                    (Key::Next, Some(at)) => (at + 1) % links.len(),
+                    (_, None) => links.len() - 1,
+                    (_, Some(at)) => (at + links.len() - 1) % links.len(),
+                };
+                let (doc, index, _) = links[next];
+                self.focus = Some((doc, index));
+                self.send(Request::FocusLink { doc, index });
+                Task::none()
+            }
+            Key::Open => match self.focus {
+                Some((doc, index)) => self.open_link(doc, index),
+                None => Task::none(),
+            },
+            Key::Copy => match &self.selection {
+                Some(text) => iced::clipboard::write(text.clone()),
+                None => Task::none(),
+            },
+            Key::Scroll(by) => iced::widget::operation::scroll_by(
+                scrollable_id(),
+                AbsoluteOffset { x: 0.0, y: by },
+            ),
+            Key::Close => {
+                self.sheet = None;
+                self.popover = false;
+                let _ = cx;
+                Task::none()
+            }
+        }
+    }
+
+    /// A link of a mail, clicked or entered: only `http(s)` opens; a
+    /// deceptive one asks first (CONT-13, CONT-14).
+    fn open_link(&mut self, doc: u64, index: usize) -> Task<Msg> {
+        let Some((_, _, link)) = self
+            .links()
+            .into_iter()
+            .find(|(d, i, _)| *d == doc && *i == index)
+        else {
+            return Task::none();
+        };
+        let target = link.target.trim().to_owned();
+        let lower = target.to_ascii_lowercase();
+        if !(lower.starts_with("http://") || lower.starts_with("https://")) {
+            return Task::none();
+        }
+        if link.deceptive {
+            self.sheet = Some(LinkSheet {
+                text: link.text,
+                target,
+            });
+            return Task::none();
+        }
+        self.open_uri(target)
+    }
+
+    pub(super) fn open_uri(&mut self, uri: String) -> Task<Msg> {
+        let portals = self.setup.portals.clone();
+        let generation = self.generation;
+        let lang = self.lang;
+        let message = self.shown.as_ref().map(|s| s.chosen);
+        Task::perform(
+            async move { portals.open_uri(&uri).await },
+            move |opened| match (opened, message) {
+                (Err(e), Some(message)) => {
+                    tracing::warn!(error = %e, "a link did not open");
+                    Msg::Notice {
+                        generation,
+                        message,
+                        words: Some(words::LINK_FAILED.get(lang).to_owned()),
+                    }
+                }
+                _ => Msg::Done,
+            },
+        )
+    }
+
+    /// An attachment opened from a private copy, or saved; a program only
+    /// saved.
+    pub(super) fn attachment(
+        &mut self,
+        message: LocalId,
+        n: usize,
+        save: bool,
+        _cx: &Ctx<'_>,
+    ) -> Task<Msg> {
+        let Some(shown) = &self.shown else {
+            return Task::none();
+        };
+        let Some(mail) = self.mail(message) else {
+            return Task::none();
+        };
+        let Some(attachment) = mail.read.attachments.get(n).cloned() else {
+            return Task::none();
+        };
+        let program = match &mail.body {
+            Body::Read { content, .. } => content.kinds.get(n).is_none_or(|k| k.program),
+            _ => true,
+        };
+        if !save && program {
+            return Task::none();
+        }
+        let store = shown.store.clone();
+        let generation = shown.generation;
+        let portals = self.setup.portals.clone();
+        let open_dir = self.setup.open_dir.clone();
+        let downloads = self.setup.downloads.clone();
+        let lang = self.lang;
+        let name = files::save_name(attachment.name.as_deref().unwrap_or_default(), "attachment");
+        let part = attachment.part.clone();
+        Task::perform(
+            async move {
+                let raw = match crate::stores::raw(&store, None, message).await {
+                    crate::stores::Raw::Whole(raw) => raw,
+                    _ => return Err("the message is not whole".to_owned()),
+                };
+                let bytes = tokio::task::spawn_blocking(move || owl_mime::attachment_bytes(&raw, &part))
+                    .await
+                    .map_err(|e| e.to_string())?
+                    .ok_or_else(|| "no such part".to_owned())?;
+                if save {
+                    let title = words::SAVE.get(lang).to_owned();
+                    let Some(chosen) = portals
+                        .save_file(&title, &name, downloads.as_deref())
+                        .await
+                        .map_err(|e| e.to_string())?
+                    else {
+                        return Ok(None);
+                    };
+                    let saved = tokio::task::spawn_blocking(move || files::save(&chosen, &bytes))
+                        .await
+                        .map_err(|e| e.to_string())?
+                        .map_err(|e| e.to_string())?;
+                    Ok(Some(words::saved(lang, saved.display().to_string())))
+                } else {
+                    let copy = tokio::task::spawn_blocking(move || {
+                        files::private_copy(&open_dir, &name, &bytes)
+                    })
+                    .await
+                    .map_err(|e| e.to_string())?
+                    .map_err(|e| e.to_string())?;
+                    portals.open_file(&copy).await.map_err(|e| e.to_string())?;
+                    Ok(None)
+                }
+            },
+            move |done: Result<Option<String>, String>| {
+                let words = match done {
+                    Ok(words) => words,
+                    Err(e) => {
+                        tracing::warn!(error = %e, "an attachment was not handed over");
+                        Some(
+                            if save {
+                                words::SAVE_FAILED
+                            } else {
+                                words::OPEN_FAILED
+                            }
+                            .get(lang)
+                            .to_owned(),
+                        )
+                    }
+                };
+                Msg::Notice {
+                    generation,
+                    message,
+                    words,
+                }
+            },
+        )
+    }
+
+    /// "Pas pour les agents": the mail by hand (`set_apart`), or its
+    /// sender or domain in the account's list (`set_apart_senders`).
+    pub(super) fn set_apart(&mut self, choice: Apart, on: bool, cx: &Ctx<'_>) -> Task<Msg> {
+        let Some((client, account)) = self.asking(cx) else {
+            return Task::none();
+        };
+        let Some(shown) = &self.shown else {
+            return Task::none();
+        };
+        match choice {
+            Apart::Mail => ask(
+                client,
+                LinkRequest::SetApart {
+                    account,
+                    conversation: shown.conversation.to_string(),
+                    on,
+                },
+            ),
+            Apart::Sender(sender) | Apart::Domain(sender) => {
+                let mut senders = cx
+                    .account
+                    .and_then(|a| a.settings.as_ref())
+                    .map(|s| s.set_apart_senders.clone())
+                    .unwrap_or_default();
+                if !senders.iter().any(|s| s.eq_ignore_ascii_case(&sender)) {
+                    senders.push(sender);
+                }
+                ask(client, LinkRequest::SetApartSenders { account, senders })
+            }
+        }
+    }
+
+    /// The conversation's page in Gmail's web: the last resort, a click
+    /// away.
+    pub(super) fn gmail_page(&self, cx: &Ctx<'_>) -> Option<String> {
+        let address = &cx.account?.settings.as_ref()?.address;
+        Some(format!(
+            "https://mail.google.com/mail/u/?authuser={address}#all/{:x}",
+            self.shown.as_ref()?.read.as_ref()?.gm_thrid?
+        ))
+    }
+}
+
+/// The first tiles, asked as soon as a mail is laid out.
+fn first_tiles() -> [u32; 2] {
+    let tile = owl_reader::protocol::TILE_HEIGHT;
+    [0, tile]
+}
+
+/// An HTML mail: `t` shows its text.
+pub(super) fn is_html(mail: &Mail) -> bool {
+    matches!(&mail.body, Body::Read { content, .. } if content.display.html.is_some())
+}
+

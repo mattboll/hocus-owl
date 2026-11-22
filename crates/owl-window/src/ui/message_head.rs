@@ -1,0 +1,177 @@
+//! `MessageHead`: a message's head in the reader (the mockup's `.mh`),
+//! open: its sender's avatar, name and address, to whom, its date; folded
+//! to one line: the sender, the text's start, a short date and a clip when
+//! it has attachments. A folded head opens its message when pressed.
+
+use iced::widget::{Space, button, column, container, row};
+use iced::{Alignment, Element, Length, Padding};
+
+use crate::fonts;
+use crate::theme::Look;
+use crate::ui::avatar::avatar;
+use crate::ui::icon::{Icon, icon};
+use crate::ui::text::text;
+
+pub struct MessageHead<Message> {
+    look: Look,
+    /// The sender's name as shown ("Toi" for the account's owner).
+    name: String,
+    address: String,
+    me: bool,
+    automated: bool,
+    /// "à toi", "à Gérard Lenoir".
+    to: String,
+    date: String,
+    /// Folded: the text's start, and whether it has attachments.
+    folded: Option<(String, bool)>,
+    on_press: Option<Message>,
+}
+
+/// An open message's head.
+pub fn message_head<Message>(
+    look: Look,
+    name: impl Into<String>,
+    address: impl Into<String>,
+) -> MessageHead<Message> {
+    MessageHead {
+        look,
+        name: name.into(),
+        address: address.into(),
+        me: false,
+        automated: false,
+        to: String::new(),
+        date: String::new(),
+        folded: None,
+        on_press: None,
+    }
+}
+
+impl<Message> MessageHead<Message> {
+    /// The account's owner wrote it: the avatar on the account's colour.
+    pub fn me(mut self) -> Self {
+        self.me = true;
+        self
+    }
+
+    pub fn automated(mut self, automated: bool) -> Self {
+        self.automated = automated;
+        self
+    }
+
+    pub fn to(mut self, to: impl Into<String>) -> Self {
+        self.to = to.into();
+        self
+    }
+
+    pub fn date(mut self, date: impl Into<String>) -> Self {
+        self.date = date.into();
+        self
+    }
+
+    /// Folded to one line: the start of its text; a clip when it has
+    /// attachments.
+    pub fn folded(mut self, start: impl Into<String>, clip: bool) -> Self {
+        self.folded = Some((start.into(), clip));
+        self
+    }
+
+    pub fn on_press(mut self, message: Message) -> Self {
+        self.on_press = Some(message);
+        self
+    }
+}
+
+impl<'a, Message: Clone + 'a> From<MessageHead<Message>> for Element<'a, Message> {
+    fn from(h: MessageHead<Message>) -> Self {
+        let t = h.look.t;
+        let size = if h.folded.is_some() { 26.0 } else { 34.0 };
+        let mut face = avatar(h.look, &h.name).size(size);
+        if h.me {
+            face = face.me();
+        }
+        if h.automated {
+            face = face.automated();
+        }
+        let content: Element<'a, Message> = match h.folded {
+            Some((start, clip)) => {
+                let mut end = row![text(h.date).size(12.0).color(t.faint)]
+                    .spacing(5)
+                    .align_y(Alignment::Center);
+                if clip {
+                    end = end.push(icon(Icon::Clip, 12.0, t.faint));
+                }
+                row![
+                    face,
+                    row![
+                        text(h.name)
+                            .size(13.0)
+                            .font(fonts::MANROPE_BOLD)
+                            .color(t.text),
+                        text(start).size(12.5).color(t.dim).width(Length::Fill),
+                    ]
+                    .spacing(8)
+                    .align_y(Alignment::Center)
+                    .width(Length::Fill),
+                    end,
+                ]
+                .spacing(10)
+                .align_y(Alignment::Center)
+                .padding(Padding::from([8.0, 0.0]))
+                .into()
+            }
+            None => {
+                let mut who = row![
+                    text(h.name)
+                        .size(14.0)
+                        .font(fonts::MANROPE_BOLD)
+                        .color(t.text)
+                ]
+                .spacing(6)
+                .align_y(Alignment::End);
+                if !h.address.is_empty() {
+                    who = who.push(
+                        text(h.address)
+                            .size(12.0)
+                            .font(fonts::MANROPE)
+                            .color(t.faint)
+                            .width(Length::Fill),
+                    );
+                }
+                row![
+                    face,
+                    column![
+                        who,
+                        text(h.to).size(12.5).color(t.dim).width(Length::Fill)
+                    ]
+                    .width(Length::Fill),
+                    text(h.date).size(12.0).color(t.faint),
+                ]
+                .spacing(10)
+                .align_y(Alignment::Center)
+                .padding(Padding::from([10.0, 0.0]))
+                .into()
+            }
+        };
+        match h.on_press {
+            Some(message) => button(content)
+                .padding(0)
+                .on_press(message)
+                .style(|_, _| button::Style::default())
+                .into(),
+            None => container(content).into(),
+        }
+    }
+}
+
+/// The rule between two messages (`.msg { border-top }`).
+pub fn divider<'a, Message: 'a>(look: Look) -> Element<'a, Message> {
+    crate::ui::banner::rule(look.t.div)
+}
+
+/// Room for nothing, at the head's indent: the body's left edge (`44px`).
+pub const INDENT: f32 = 44.0;
+
+/// A spacer of the indent's width.
+pub fn indent<'a, Message: 'a>() -> Element<'a, Message> {
+    Space::new().width(INDENT).into()
+}

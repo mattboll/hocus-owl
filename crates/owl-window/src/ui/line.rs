@@ -1,6 +1,8 @@
-//! `Line`: a one-line fact (the reader's `.rwhy`, `.unr`, `.impm`):
-//! "Important : Gérard t'écrit directement", "Non lu", "Pas pour les
-//! agents : …" with "Régler". A dot or an icon, the words, a link.
+//! `Line`: a one-line fact (the reader's `.rwhy`, `.unr`, `.impm`,
+//! `.rcline`): "Important : Gérard t'écrit directement", "Non lu", "Pas
+//! pour les agents : …" with "Régler", "Images à distance bloquées (6) —
+//! Afficher pour ce mail · toujours pour …". A dot or an icon, the words,
+//! links.
 
 use iced::widget::{Space, container, row, text};
 use iced::{Alignment, Border, Color, Element};
@@ -25,7 +27,9 @@ pub struct Line<Message> {
     look: Look,
     mark: Mark,
     words: String,
-    link: Option<(String, Option<Message>)>,
+    /// After a dash, the words' colour faint (`.rcline`).
+    dash: bool,
+    links: Vec<(String, Option<Message>)>,
 }
 
 pub fn line<Message>(look: Look, words: impl Into<String>) -> Line<Message> {
@@ -33,7 +37,8 @@ pub fn line<Message>(look: Look, words: impl Into<String>) -> Line<Message> {
         look,
         mark: Mark::None,
         words: words.into(),
-        link: None,
+        dash: false,
+        links: Vec::new(),
     }
 }
 
@@ -43,9 +48,17 @@ impl<Message> Line<Message> {
         self
     }
 
-    /// A link after the words: "Régler", "Ouvrir dans Gmail".
+    /// A link after the words: "Régler", "Ouvrir dans Gmail"; another
+    /// after a dot.
     pub fn link(mut self, label: impl Into<String>, on_press: Option<Message>) -> Self {
-        self.link = Some((label.into(), on_press));
+        self.links.push((label.into(), on_press));
+        self
+    }
+
+    /// Its links after a dash, its words faint: a line about the mail
+    /// rather than a fact of it (`.rcline`).
+    pub fn dash(mut self) -> Self {
+        self.dash = true;
         self
     }
 }
@@ -66,6 +79,7 @@ impl<'a, Message: Clone + 'a> From<Line<Message>> for Element<'a, Message> {
         let (size, font, ink) = match l.mark {
             Mark::Important => (13.0, fonts::MANROPE_SEMIBOLD, t.text),
             Mark::Unread => (12.5, fonts::MANROPE, t.faint),
+            _ if l.dash => (12.5, fonts::MANROPE, t.faint),
             Mark::None | Mark::Icon(_) => (13.0, fonts::MANROPE, t.text2),
         };
         let mut content = row![].spacing(7).align_y(Alignment::Center);
@@ -73,7 +87,7 @@ impl<'a, Message: Clone + 'a> From<Line<Message>> for Element<'a, Message> {
             Mark::None => {}
             Mark::Important => content = content.push(dot(t.important, 8.0)),
             Mark::Unread => content = content.push(dot(l.look.accent.acc, 7.0)),
-            Mark::Icon(i) => content = content.push(icon(i, 15.0, t.faint)),
+            Mark::Icon(i) => content = content.push(icon(i, if l.dash { 14.0 } else { 15.0 }, t.faint)),
         }
         content = content.push(
             text(l.words)
@@ -82,9 +96,22 @@ impl<'a, Message: Clone + 'a> From<Line<Message>> for Element<'a, Message> {
                 .font(font)
                 .color(ink),
         );
-        if let Some((label, on_press)) = l.link {
+        let dash = l.dash;
+        for (n, (label, on_press)) in l.links.into_iter().enumerate() {
+            let between = match (n, l.dash) {
+                (0, true) => Some("—"),
+                (0, false) => None,
+                _ => Some("·"),
+            };
+            if let Some(between) = between {
+                content = content.push(text(between).size(size).color(ink));
+            }
             content = content.push(link(l.look, label).size(12.5).on_press_maybe(on_press));
         }
-        content.into()
+        if dash {
+            content.wrap().vertical_spacing(2).into()
+        } else {
+            content.into()
+        }
     }
 }

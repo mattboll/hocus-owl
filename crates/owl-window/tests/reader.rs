@@ -1,0 +1,577 @@
+//! The reader in the window (window-reading.md, section 6; ticket 9),
+//! through the simulator with the reader process running: nothing fetched
+//! before a gesture, "toujours" only for a proven sender, a deceptive
+//! link's sheet and the portal for a plain one, one check a line and both
+//! the box and the chip, a program only saved and a save never over a
+//! file, a killed reader's plain alternative, a header-only message copied
+//! whole on its `changed`.
+
+use std::sync::Arc;
+
+use owl_link::{AddAccount, Hello, PROTOCOL, Request, SyncState};
+use owl_store::{Audience, ConversationId};
+use owl_types::{LocalId, Origin};
+use owl_window::Message;
+use owl_window::desktop::Desktop;
+use owl_window::list::{self, Opened, Spot};
+use owl_window::reader::portals::{Call, FakePortals, Portals};
+use owl_window::reader::web::{FakeWeb, Web};
+use owl_window::reader::{self, Body, Key, Msg};
+use owl_window::stores::Store;
+use owl_words::{Lang, reader as words};
+use rustix::process::{Pid, Signal, kill_process};
+
+use crate::common::{Bench, accounts, id, up_to_date, world_boot};
+use crate::driven::{Driven, Recorder};
+
+const FR: Lang = Lang::French;
+const TRAVAIL: &str = "alex.martin@ondine.example";
+
+/// A PNG of `w`×`h` in a warm gradient: what a remote image stands for.
+pub fn picture(w: u32, h: u32) -> Vec<u8> {
+    let image = image::RgbImage::from_fn(w, h, |x, y| {
+        let t = (x + y) as f32 / (w + h) as f32;
+        image::Rgb([
+            255,
+            (226.0 - 30.0 * t) as u8,
+            (138.0 - 120.0 * t) as u8,
+        ])
+    });
+    let mut bytes = std::io::Cursor::new(Vec::new());
+    image.write_to(&mut bytes, image::ImageFormat::Png).unwrap();
+    bytes.into_inner()
+}
+
+/// The reader from `cargo programs`' build, portals and a web that note
+/// what they are asked, Downloads in the sandbox.
+pub fn reader_desktop(bench: &Bench) -> (Desktop, Arc<FakePortals>, Arc<FakeWeb>) {
+    let portals = FakePortals::new();
+    let web = FakeWeb::new(|_| Some(picture(120, 80)));
+    let downloads = bench.sandbox.home().join("Téléchargements");
+    std::fs::create_dir_all(&downloads).unwrap();
+    let desktop = Desktop {
+        home: Some(bench.sandbox.home()),
+        reader: owl_bench::ours(owl_reader::PROGRAM),
+        portals: Portals::Fake(portals.clone()),
+        web: Web::Fake(web.clone()),
+        downloads: Some(downloads),
+        ..Desktop::none()
+    };
+    (desktop, portals, web)
+}
+
+struct Scene {
+    bench: Bench,
+    w: Driven,
+    portals: Arc<FakePortals>,
+    web: Arc<FakeWeb>,
+    /// The mail seeded in Travail, by file name.
+    mails: Vec<(String, LocalId)>,
+    _daemon: Option<owl_bench::Helper>,
+    recorder: Option<Recorder>,
+}
+
+/// Travail with the world's mail and the reader's fixtures, Benali's
+/// stored by its header only; the window on it, with the background
+/// process when `linked`.
+async fn scene(linked: bool) -> Scene {
+    let mut bench = Bench::new();
+    bench.configure_world();
+    let world = bench.seed_world("travail", TRAVAIL);
+    let mut mails: Vec<(String, LocalId)> = owl_bench::fixture_messages("world/travail")
+        .iter()
+        .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
+        .zip(world)
+        .collect();
+    mails.extend(bench.seed_reader("travail", TRAVAIL, &["inbox-25-benali.eml"]));
+    let (desktop, portals, web) = reader_desktop(&bench);
+    let boot = world_boot(&bench, "travail", FR, desktop);
+    let (daemon, recorder, mut w) = if linked {
+        let daemon = bench.start_daemon().await;
+        let recorder = Recorder::start(
+            bench.sandbox.root().join("recorder.sock"),
+            bench.paths.socket(),
+        );
+        let w = Driven::boot(&bench, Some(recorder.socket()), boot);
+        (Some(daemon), Some(recorder), w)
+    } else {
+        let mut w = Driven::boot(&bench, None, boot);
+        w.update(Message::Link(owl_window::link::LinkEvent::Event(Box::new(
+            accounts("#8FB3FF"),
+        ))));
+        w.update(Message::Link(owl_window::link::LinkEvent::Event(Box::new(
+            owl_link::Event::Sync {
+                account: id("travail"),
+                sync: Box::new(up_to_date()),
+            },
+        ))));
+        (None, None, w)
+    };
+    w.until("Travail's inbox and a reader", |w| {
+        !w.list().listing().entries.is_empty() && w.reader().pid().is_some()
+    })
+    .await;
+    Scene {
+        bench,
+        w,
+        portals,
+        web,
+        mails,
+        _daemon: daemon,
+        recorder,
+    }
+}
+
+impl Scene {
+    fn mail(&self, file: &str) -> LocalId {
+        self.mails
+            .iter()
+            .find(|(name, _)| name == file)
+            .map(|(_, id)| *id)
+            .unwrap_or_else(|| panic!("no {file}"))
+    }
+
+    fn store(&self) -> Store {
+        self.w.window.store(&id("travail")).cloned().unwrap()
+    }
+
+    async fn conversation(&self, message: LocalId) -> ConversationId {
+        self.store()
+            .read(move |r| r.briefs(&[message], &Audience::User).unwrap())
+            .await
+            .unwrap()
+            .first()
+            .map(|b| b.conversation)
+            .unwrap()
+    }
+
+    /// `file`'s conversation pressed in the list, and laid out by the
+    /// reader (or as far as it goes).
+    async fn open(&mut self, file: &str) {
+        let message = self.mail(file);
+        let conversation = self.conversation(message).await;
+        self.w
+            .update(Message::List(list::Message::Press(Spot::Conversation(
+                conversation,
+            ))));
+        self.w
+            .until(&format!("{file} read"), move |w| {
+                w.reader().shown().is_some_and(|s| {
+                    s.conversation == conversation
+                        && s.mails
+                            .iter()
+                            .any(|m| m.read.id == message && settled(&m.body))
+                })
+            })
+            .await;
+    }
+
+    fn body(&self, message: LocalId) -> &Body {
+        &self
+            .w
+            .window
+            .reader()
+            .shown()
+            .and_then(|s| s.mails.iter().find(|m| m.read.id == message))
+            .unwrap()
+            .body
+    }
+}
+
+/// Read, and laid out when it is drawn.
+fn settled(body: &Body) -> bool {
+    match body {
+        Body::Waiting => false,
+        Body::Read { doc: Some(doc), .. } => doc.laid.is_some(),
+        Body::Read { content, .. } => content.display.encrypted,
+        _ => true,
+    }
+}
+
+fn mail_of<'a>(w: &'a owl_window::Window, message: LocalId) -> Option<&'a reader::Mail> {
+    w.reader()
+        .shown()?
+        .mails
+        .iter()
+        .find(|m| m.read.id == message)
+}
+
+fn laid_with_images(w: &owl_window::Window, message: LocalId) -> bool {
+    mail_of(w, message).is_some_and(|m| {
+        m.images.as_ref().is_some_and(|i| !i.is_empty())
+            && matches!(&m.body, Body::Read { doc: Some(d), .. } if d.laid.is_some())
+    })
+}
+
+#[tokio::test]
+async fn images_wait_for_a_gesture_and_always_needs_a_proven_sender() {
+    let mut s = scene(true).await;
+    let newsletter = s.mail("inbox-06-lettre.eml");
+    s.open("inbox-06-lettre.eml").await;
+    let remote = mail_of(&s.w.window, newsletter).unwrap().remote;
+    assert!(remote >= 5, "the newsletter's remote images: {remote}");
+    assert!(s.web.asked().is_empty(), "nothing fetched before a gesture");
+    assert!(s.w.shows(&words::images_blocked(FR, remote as u64)));
+    let always = words::show_always(FR, "lettre@batiment-numerique.example");
+    assert!(s.w.shows(&always), "DMARC passes: \"toujours\" offered");
+
+    // "Afficher pour ce mail": fetched by the worker, drawn with them.
+    s.w.click(words::SHOW_ONCE.get(FR));
+    s.w.until("the newsletter's images fetched and drawn", |w| {
+        laid_with_images(w, newsletter)
+    })
+    .await;
+    assert!(
+        s.web
+            .asked()
+            .iter()
+            .all(|u| u.starts_with("https://img.batiment-numerique.example/"))
+    );
+    assert!(s.w.shows(words::IMAGES_SHOWN_ONCE.get(FR)));
+
+    // The phishing mail, and one whose DMARC fails: blocked, no
+    // "toujours", nothing fetched.
+    let asked = s.web.asked().len();
+    for (file, from) in [
+        ("inbox-02-colibri.eml", "suivi@colibri-notif.example"),
+        ("inbox-21-rivage.eml", "contact@atelier-rivage.example"),
+    ] {
+        s.open(file).await;
+        let message = s.mail(file);
+        let remote = mail_of(&s.w.window, message).unwrap().remote;
+        assert!(remote > 0, "{file}");
+        assert!(s.w.shows(&words::images_blocked(FR, remote as u64)), "{file}");
+        assert!(!s.w.shows(&words::show_always(FR, from)), "{file}");
+    }
+    assert_eq!(s.web.asked().len(), asked);
+
+    // A proven sender, always: the background process adds it to the
+    // account's list, and its images come.
+    let ondine = s.mail("inbox-22-ondine.eml");
+    s.open("inbox-22-ondine.eml").await;
+    assert!(s.web.asked().len() == asked);
+    s.w
+        .click(&words::show_always(FR, "info@news.banque-ondine.example"));
+    s.w.until("the bank's images allowed for its sender", |w| {
+        laid_with_images(w, ondine)
+    })
+    .await;
+    let recorder = s.recorder.as_ref().unwrap();
+    assert!(matches!(
+        recorder.requests("allow_images").as_slice(),
+        [Request::AllowImages { message, on: true, .. }] if *message == ondine
+    ));
+    assert!(
+        s.w
+            .shows(&words::images_shown_for(FR, "info@news.banque-ondine.example"))
+    );
+    drop(s.bench);
+}
+
+#[tokio::test]
+async fn a_deceptive_link_asks_first_and_one_check_is_a_line() {
+    let mut s = scene(false).await;
+    s.open("inbox-22-ondine.eml").await;
+    let deceptive = words::deceptive(
+        FR,
+        words::Deceptive {
+            text: "banque-ondine.example",
+            target: "ondine-releves.example",
+        },
+    );
+    assert!(s.w.shows(&deceptive), "one check: a line");
+    assert!(!s.w.shows(words::CHECKED_HERE.get(FR)), "no box");
+
+    // Tab to the first link, the deceptive one: Enter asks first.
+    s.w.update(Message::Reader(Msg::Key(Key::Next)));
+    s.w.update(Message::List(list::Message::Key(list::Key::Open)));
+    s.w.until("the deceptive link's sheet", |w| w.reader().sheet().is_some())
+        .await;
+    assert!(s.w.shows(words::LINK_TITLE.get(FR)));
+    assert!(s.portals.calls().is_empty());
+    s.w.click(words::DO_NOT_OPEN.get(FR));
+    s.w.until("the sheet closed", |w| w.reader().sheet().is_none())
+        .await;
+    assert!(s.portals.calls().is_empty(), "nothing opened");
+
+    // The next link is plain: to the browser through the portal.
+    s.w.update(Message::Reader(Msg::Key(Key::Next)));
+    s.w.update(Message::List(list::Message::Key(list::Key::Open)));
+    let portals = s.portals.clone();
+    s.w.until("the plain link given to the portal", move |_| {
+        !portals.calls().is_empty()
+    })
+    .await;
+    assert_eq!(
+        s.portals.calls(),
+        [Call::OpenUri(
+            "https://news.banque-ondine.example/aide".to_owned()
+        )]
+    );
+
+    // The deceptive one, opened anyway.
+    s.w.update(Message::Reader(Msg::Key(Key::Previous)));
+    s.w.update(Message::List(list::Message::Key(list::Key::Open)));
+    s.w.until("the sheet again", |w| w.reader().sheet().is_some())
+        .await;
+    s.w.click(words::OPEN_ANYWAY.get(FR));
+    let portals = s.portals.clone();
+    s.w.until("the deceptive link opened anyway", move |_| {
+        portals.calls().len() == 2
+    })
+    .await;
+    assert_eq!(
+        s.portals.calls()[1],
+        Call::OpenUri("https://suivi.ondine-releves.example/r?c=8812".to_owned())
+    );
+
+    // Authentication failing alone: a line, no box, no chip.
+    s.open("inbox-21-rivage.eml").await;
+    let auth = words::auth_gmail(FR, "SPF, DKIM et DMARC");
+    assert!(s.w.shows(&auth), "one check: a line");
+    assert!(!s.w.shows(words::CHECKED_HERE.get(FR)));
+    // Both: the box, and the row's chip.
+    s.open("inbox-02-colibri.eml").await;
+    assert!(s.w.shows(words::CHECKED_HERE.get(FR)), "both: the box");
+    let rows = |file: &str| {
+        let message = s.mail(file);
+        let store = s.store();
+        async move {
+            let conversation = store
+                .read(move |r| r.briefs(&[message], &Audience::User).unwrap())
+                .await
+                .unwrap()[0]
+                .conversation;
+            store
+                .read(move |r| r.rows(&[(conversation, message)], None).unwrap())
+                .await
+                .unwrap()[0]
+                .suspect
+        }
+    };
+    assert!(rows("inbox-02-colibri.eml").await, "both: the chip");
+    assert!(!rows("inbox-21-rivage.eml").await);
+    assert!(!rows("inbox-22-ondine.eml").await);
+    assert!(s.w.shows(owl_words::list::SUSPECT.get(FR)));
+}
+
+#[tokio::test]
+async fn a_program_is_only_saved_and_a_save_never_overwrites() {
+    let mut s = scene(false).await;
+    let dumas = s.mail("inbox-23-dumas.eml");
+    s.open("inbox-23-dumas.eml").await;
+    let Body::Read { content, .. } = s.body(dumas) else {
+        panic!("Claire's mail is read");
+    };
+    let programs: Vec<bool> = content.kinds.iter().map(|k| k.program).collect();
+    assert_eq!(programs, [false, false, true, true]);
+    assert_eq!(content.kinds[2].badge, "EXE");
+    for name in [
+        "planning-lot-2.pdf",
+        "accueil.png",
+        "facture.pdf.exe",
+        "deployer.sh",
+    ] {
+        assert!(s.w.shows(name), "{name}'s card");
+    }
+
+    // A program and a script do not open.
+    s.w.update(Message::Reader(Msg::OpenAttachment(dumas, 2)));
+    s.w.update(Message::Reader(Msg::OpenAttachment(dumas, 3)));
+    // The PDF opens from a private copy.
+    s.w.update(Message::Reader(Msg::OpenAttachment(dumas, 0)));
+    let portals = s.portals.clone();
+    s.w.until("the PDF handed to the portal", move |_| {
+        !portals.calls().is_empty()
+    })
+    .await;
+    let calls = s.portals.calls();
+    let [Call::OpenFile(copy)] = calls.as_slice() else {
+        panic!("only the PDF opened: {calls:?}");
+    };
+    let open_dir = s.bench.paths.runtime_dir().join("open");
+    assert!(copy.starts_with(&open_dir), "{}", copy.display());
+    assert!(std::fs::read(copy).unwrap().starts_with(b"%PDF-"));
+    use std::os::unix::fs::PermissionsExt;
+    let mode = std::fs::metadata(&open_dir).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o700);
+
+    // Saved where a file of that name is: beside it, never over it.
+    let downloads = s.bench.sandbox.home().join("Téléchargements");
+    let there = downloads.join("planning-lot-2.pdf");
+    std::fs::write(&there, b"mine").unwrap();
+    s.portals.save_as(Some(there.clone()));
+    s.w.update(Message::Reader(Msg::SaveAttachment(dumas, 0)));
+    s.w.until("the PDF saved", move |w| {
+        mail_of(w, dumas).is_some_and(|m| m.notice.is_some())
+    })
+    .await;
+    assert_eq!(std::fs::read(&there).unwrap(), b"mine");
+    let beside = downloads.join("planning-lot-2 (2).pdf");
+    assert!(std::fs::read(&beside).unwrap().starts_with(b"%PDF-"));
+    assert!(s.w.shows(&words::saved(FR, beside.display())));
+
+    // The program is saved.
+    s.portals.save_as(Some(downloads.join("facture.pdf.exe")));
+    s.w.update(Message::Reader(Msg::SaveAttachment(dumas, 2)));
+    let saved = downloads.join("facture.pdf.exe");
+    s.w.until("the program saved", move |_| saved.is_file()).await;
+    assert!(
+        s.portals
+            .calls()
+            .iter()
+            .all(|c| !matches!(c, Call::OpenFile(p) if p.ends_with("facture.pdf.exe")))
+    );
+}
+
+#[tokio::test]
+async fn a_killed_reader_shows_the_plain_alternative() {
+    let mut s = scene(false).await;
+    let newsletter = s.mail("inbox-06-lettre.eml");
+    s.open("inbox-06-lettre.eml").await;
+    let pid = s.w.window.reader().pid().unwrap();
+    // The reader the window started, by its PID.
+    kill_process(Pid::from_raw(pid as i32).unwrap(), Signal::KILL).unwrap();
+    s.w.until("the plain alternative shown", move |w| {
+        mail_of(w, newsletter).is_some_and(|m| matches!(m.body, Body::Read { fallback: true, .. }))
+    })
+    .await;
+    let raw = std::fs::read(
+        owl_bench::fixture("world")
+            .join("travail")
+            .join("inbox-06-lettre.eml"),
+    )
+    .unwrap();
+    let plain = owl_mime::display(&raw).unwrap().text.unwrap();
+    assert!(s.w.shows(plain.trim()));
+
+    // Another reader came: the next mail is drawn.
+    s.w.until("another reader", move |w| {
+        w.reader().pid().is_some_and(|p| p != pid)
+    })
+    .await;
+    s.open("inbox-21-rivage.eml").await;
+    let rivage = s.mail("inbox-21-rivage.eml");
+    assert!(matches!(
+        s.body(rivage),
+        Body::Read { doc: Some(_), fallback: false, .. }
+    ));
+}
+
+/// Gmail's spam is copied by its headers only: "Le copier maintenant"
+/// asks `fetch_now`, and the `changed` that follows draws it whole.
+#[tokio::test]
+async fn a_header_only_message_is_copied_now_and_drawn_whole() {
+    use owl_bench::{FakeGoa, Gmail, GoaAccount, Locale, Proxy};
+    const GOA: &str = "account_1763000000_0";
+    const ADDRESS: &str = "ada.lovelace@gmail.com";
+
+    let bench = Bench::new();
+    let bus = bench.sandbox.bus();
+    let dovecot = bench.sandbox.gmail_dovecot();
+    dovecot.seed_fixture("INBOX", "three");
+    dovecot.seed_fixture("Junk", "three");
+    let goa = FakeGoa::start(&bus, [GoaAccount::google(GOA, ADDRESS)]);
+    let proxy = Proxy::gmail(
+        dovecot.addr(),
+        Gmail::new(Locale::French).tokens(goa.tokens()),
+    );
+    let imap = proxy.addr().to_string();
+    let _daemon = bench
+        .start_daemon_with(&[
+            ("DBUS_SESSION_BUS_ADDRESS", bus.address()),
+            ("OWL_TEST_IMAP", &imap),
+        ])
+        .await;
+    // The account added as the sheets would, its copy started.
+    let link = owl_link::Client::connect(
+        &bench.paths.socket(),
+        Hello {
+            protocol: PROTOCOL,
+            client: Origin::Window,
+            agent: None,
+        },
+    )
+    .await
+    .unwrap();
+    let tried: owl_link::TrySignInAnswer = link
+        .typed(Request::TrySignIn {
+            address: ADDRESS.to_owned(),
+            sign_in: owl_config::SignInMethod::Goa,
+            goa_account: Some(GOA.to_owned()),
+            server: None,
+            app_password: None,
+        })
+        .await
+        .unwrap();
+    let _: owl_link::AddAccountAnswer = link
+        .typed(Request::AddAccount(AddAccount::Attempt {
+            attempt: tried.attempt,
+            name: "Travail".to_owned(),
+            colour: None,
+            presence: owl_config::Presence::Notify,
+        }))
+        .await
+        .unwrap();
+    let _: owl_link::StartCopyAnswer = link
+        .typed(Request::StartCopy {
+            account: id("travail"),
+        })
+        .await
+        .unwrap();
+    let recorder = Recorder::start(
+        bench.sandbox.root().join("recorder.sock"),
+        bench.paths.socket(),
+    );
+    let (desktop, _portals, _web) = reader_desktop(&bench);
+    let boot = world_boot(&bench, "travail", FR, desktop);
+    let mut w = Driven::boot(&bench, Some(recorder.socket()), boot);
+    w.until("the copy done, a reader", |w| {
+        w.state(&id("travail"))
+            .is_some_and(|s| s.state == SyncState::UpToDate)
+            && w.store(&id("travail")).is_some()
+            && w.reader().pid().is_some()
+    })
+    .await;
+
+    // A spam's header: shown in the reader as it is.
+    let store = w.window.store(&id("travail")).cloned().unwrap();
+    let junk = store
+        .read(|r| {
+            (1..=20)
+                .map(LocalId)
+                .find(|id| matches!(r.read_raw(*id), Err(owl_store::ReadError::HeadersOnly(_))))
+        })
+        .await
+        .unwrap()
+        .expect("a spam by its header");
+    let conversation = store
+        .read(move |r| r.briefs(&[junk], &Audience::User).unwrap())
+        .await
+        .unwrap()[0]
+        .conversation;
+    w.update(Message::Reader(Msg::Show {
+        account: id("travail"),
+        store: store.clone(),
+        opened: Opened {
+            conversation,
+            message: junk,
+        },
+    }));
+    w.until("the header only", move |w| {
+        mail_of(w, junk).is_some_and(|m| matches!(m.body, Body::HeadersOnly))
+    })
+    .await;
+    assert!(w.shows(words::HEADERS_ONLY.get(FR)));
+
+    w.click(words::FETCH_NOW.get(FR));
+    w.until("copied whole, drawn whole", move |w| {
+        mail_of(w, junk).is_some_and(|m| settled(&m.body) && matches!(m.body, Body::Read { .. }))
+    })
+    .await;
+    assert!(matches!(
+        recorder.requests("fetch_now").as_slice(),
+        [Request::FetchNow { message, .. }] if *message == junk
+    ));
+    assert!(!w.shows(words::HEADERS_ONLY.get(FR)));
+}

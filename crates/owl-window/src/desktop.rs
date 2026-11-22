@@ -1,13 +1,19 @@
 //! What the window starts outside itself, and what it knows of the
-//! desktop (window-reading.md, sections 8 and 10): GNOME's Settings on
+//! desktop (window-reading.md, sections 6, 8 and 10): GNOME's Settings on
 //! their online accounts, a page in the browser, the home folder paths
-//! are shown from. A test replaces the programs: it never starts the real
-//! GNOME Settings nor a browser.
+//! are shown from; the reader process, the portals a mail's links and
+//! attachments go through, the web remote images come from, the
+//! Downloads folder. A test replaces the programs, the portals and the
+//! web: it never starts the real GNOME Settings nor a browser, and
+//! fetches nothing.
 
 use std::ffi::OsString;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
+
+use crate::reader::portals::Portals;
+use crate::reader::web::Web;
 
 /// A program the window starts, detached.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -59,6 +65,12 @@ pub struct Desktop {
     pub online_accounts: Program,
     /// The browser, the page's address after its arguments.
     pub browser: Program,
+    /// `hocus-owl-reader`.
+    pub reader: PathBuf,
+    pub portals: Portals,
+    pub web: Web,
+    /// Where "Enregistrer…" starts.
+    pub downloads: Option<PathBuf>,
 }
 
 impl Desktop {
@@ -67,19 +79,44 @@ impl Desktop {
     pub fn session() -> Desktop {
         let mut online_accounts = Program::named("gnome-control-center", &["online-accounts"]);
         online_accounts.set = vec![("XDG_CURRENT_DESKTOP".into(), "GNOME".into())];
+        let home = std::env::var_os("HOME").map(PathBuf::from);
+        let config_home = std::env::var_os("XDG_CONFIG_HOME")
+            .map(PathBuf::from)
+            .filter(|p| p.is_absolute())
+            .or_else(|| home.as_ref().map(|h| h.join(".config")));
+        let downloads = home
+            .as_deref()
+            .zip(config_home.as_deref())
+            .and_then(|(home, config)| crate::reader::files::downloads(home, config));
+        let browser = Program::named("xdg-open", &[]);
         Desktop {
-            home: std::env::var_os("HOME").map(PathBuf::from),
+            home,
             online_accounts,
-            browser: Program::named("xdg-open", &[]),
+            portals: Portals::Session {
+                bus: std::env::var("DBUS_SESSION_BUS_ADDRESS").ok(),
+                fallback: browser.clone(),
+            },
+            browser,
+            reader: crate::reader::process::beside_me(),
+            web: Web::Http,
+            downloads,
         }
     }
 
     /// Nothing to start: a program that is not there.
     pub fn none() -> Desktop {
+        let browser = Program::named("/nonexistent/xdg-open", &[]);
         Desktop {
             home: None,
             online_accounts: Program::named("/nonexistent/gnome-control-center", &[]),
-            browser: Program::named("/nonexistent/xdg-open", &[]),
+            portals: Portals::Session {
+                bus: None,
+                fallback: browser.clone(),
+            },
+            browser,
+            reader: PathBuf::from("/nonexistent/hocus-owl-reader"),
+            web: Web::Fake(crate::reader::web::FakeWeb::new(|_| None)),
+            downloads: None,
         }
     }
 

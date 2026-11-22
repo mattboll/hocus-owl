@@ -27,9 +27,17 @@ pub enum Icon {
     Chevron,
     /// Points down: an open fold.
     ChevronDown,
+    /// A paper clip: a folded message's attachments.
+    Clip,
+    /// A picture: the remote images' line.
+    Image,
+    /// Lines: the plain text view.
+    List,
+    /// Out of a tray: "Le copier maintenant".
+    Out,
 }
 
-const ICONS: usize = 13;
+const ICONS: usize = 17;
 
 impl Icon {
     const ALL: [Icon; ICONS] = [
@@ -46,6 +54,10 @@ impl Icon {
         Icon::SpinQuarter,
         Icon::Chevron,
         Icon::ChevronDown,
+        Icon::Clip,
+        Icon::Image,
+        Icon::List,
+        Icon::Out,
     ];
 
     /// Its paths and its stroke's width, as the mockup draws it.
@@ -83,6 +95,22 @@ impl Icon {
             Icon::SpinQuarter => (r#"<path d="M4.72 4.72A10.3 10.3 0 0 1 19.28 4.72"/>"#, 3.4),
             Icon::Chevron => (r#"<path d="M9 6l6 6-6 6"/>"#, 2.0),
             Icon::ChevronDown => (r#"<path d="M6 9l6 6 6-6"/>"#, 2.0),
+            Icon::Clip => (
+                r#"<path d="M19.5 11.5l-7.6 7.6a4.6 4.6 0 0 1-6.5-6.5l8-8a3.1 3.1 0 0 1 4.4 4.4l-8 8a1.5 1.5 0 0 1-2.2-2.2l7.3-7.3"/>"#,
+                1.7,
+            ),
+            Icon::Image => (
+                r#"<rect x="3.5" y="5" width="17" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M20.5 16l-5-5-8.5 8"/>"#,
+                1.7,
+            ),
+            Icon::List => (
+                r#"<path d="M9 6.5h11M9 12h11M9 17.5h11"/><circle cx="4.8" cy="6.5" r="1"/><circle cx="4.8" cy="12" r="1"/><circle cx="4.8" cy="17.5" r="1"/>"#,
+                1.7,
+            ),
+            Icon::Out => (
+                r#"<path d="M12 15V4M8 8l4-4 4 4"/><path d="M4.5 14v4a1.5 1.5 0 0 0 1.5 1.5h12a1.5 1.5 0 0 0 1.5-1.5v-4"/>"#,
+                1.7,
+            ),
         }
     }
 
