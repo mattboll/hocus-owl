@@ -92,7 +92,8 @@ pub enum LinkEvent {
     /// tries again every 2 s.
     Gone,
     /// The one started did not answer within 5 s ("Réessayer"); the link
-    /// still tries every 2 s.
+    /// still tries every 2 s. Or the socket's path cannot be used: the
+    /// link waits for "Réessayer".
     NotStarted,
     /// The background process refused this window (another version):
     /// its words. The link tries again every 2 s.
@@ -103,6 +104,9 @@ pub enum LinkEvent {
 enum Failure {
     /// Nothing listens: no background process.
     Absent,
+    /// The socket's path cannot be used (too long for a Unix socket, not
+    /// ours): no background process could listen there either.
+    Unusable(io::Error),
     Refused(Problem),
     Other(String),
 }
@@ -128,6 +132,14 @@ async fn connect(setup: &Setup, seen: &HashMap<AccountId, i64>) -> Result<Connec
             ) =>
         {
             return Err(Failure::Absent);
+        }
+        Err(LinkError::Io(e))
+            if matches!(
+                e.kind(),
+                io::ErrorKind::InvalidInput | io::ErrorKind::PermissionDenied
+            ) =>
+        {
+            return Err(Failure::Unusable(e));
         }
         Err(LinkError::Refused(problem)) => return Err(Failure::Refused(problem)),
         Err(e) => return Err(Failure::Other(e.to_string())),
@@ -230,18 +242,20 @@ pub async fn run(setup: Setup, mut out: Sender<LinkEvent>) {
                 }
                 tokio::time::sleep(POLL).await;
             }
-            Failure::Absent => match waiting_until {
-                Some(until) if Instant::now() < until => tokio::time::sleep(POLL).await,
-                Some(_) => {
-                    waiting_until = None;
-                    tracing::error!("the background process started did not answer within 5 s");
-                    if out.send(LinkEvent::NotStarted).await.is_err() {
-                        return;
-                    }
-                    tokio::time::sleep(RECONNECT_EVERY).await;
+            Failure::Unusable(e) => {
+                tracing::error!(error = %e, "the background process's socket cannot be used");
+                if out.send(LinkEvent::NotStarted).await.is_err() {
+                    return;
                 }
-                None => tokio::time::sleep(RECONNECT_EVERY).await,
-            },
+                // The path stays the same until "Réessayer" makes a new
+                // link: trying it again would fail the same way.
+                std::future::pending::<()>().await;
+            }
+            Failure::Absent => {
+                if !waited(&mut waiting_until, &mut out).await {
+                    return;
+                }
+            }
             Failure::Refused(problem) => {
                 tracing::error!(code = %problem.code, "the background process refused the window");
                 if out.send(LinkEvent::Refused(problem)).await.is_err() {
@@ -251,13 +265,29 @@ pub async fn run(setup: Setup, mut out: Sender<LinkEvent>) {
             }
             Failure::Other(why) => {
                 tracing::warn!(%why, "the link did not come up");
-                tokio::time::sleep(if waiting_until.is_some() {
-                    POLL
-                } else {
-                    RECONNECT_EVERY
-                })
-                .await;
+                if !waited(&mut waiting_until, &mut out).await {
+                    return;
+                }
             }
         }
     }
+}
+
+/// Waits before the next try: briefly while the background process
+/// started has its 5 s, saying it did not start once they are over, else
+/// 2 s. False when `out` is closed.
+async fn waited(waiting_until: &mut Option<Instant>, out: &mut Sender<LinkEvent>) -> bool {
+    match *waiting_until {
+        Some(until) if Instant::now() < until => tokio::time::sleep(POLL).await,
+        Some(_) => {
+            *waiting_until = None;
+            tracing::error!("the background process started did not answer within 5 s");
+            if out.send(LinkEvent::NotStarted).await.is_err() {
+                return false;
+            }
+            tokio::time::sleep(RECONNECT_EVERY).await;
+        }
+        None => tokio::time::sleep(RECONNECT_EVERY).await,
+    }
+    true
 }
