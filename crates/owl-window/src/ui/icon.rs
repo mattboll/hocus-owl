@@ -18,9 +18,14 @@ pub enum Icon {
     X,
     Pause,
     Shield,
+    /// Opens outside: a page in the browser.
+    External,
+    /// A spinner's track, and its turning quarter (the mockup's `.spin`).
+    SpinTrack,
+    SpinQuarter,
 }
 
-const ICONS: usize = 8;
+const ICONS: usize = 11;
 
 impl Icon {
     const ALL: [Icon; ICONS] = [
@@ -32,6 +37,9 @@ impl Icon {
         Icon::X,
         Icon::Pause,
         Icon::Shield,
+        Icon::External,
+        Icon::SpinTrack,
+        Icon::SpinQuarter,
     ];
 
     /// Its paths and its stroke's width, as the mockup draws it.
@@ -60,11 +68,18 @@ impl Icon {
                 r#"<path d="M12 3.5l7.5 3v5.5c0 4.4-3.2 7.6-7.5 8.5-4.3-.9-7.5-4.1-7.5-8.5V6.5z"/><path d="M12 8.5v4M12 15.5v.3"/>"#,
                 1.9,
             ),
+            Icon::External => (
+                r#"<path d="M9 5H6a1.5 1.5 0 0 0-1.5 1.5v11.5A1.5 1.5 0 0 0 6 19.5h11.5A1.5 1.5 0 0 0 19 18v-3M13 4.5h6.5V11M19 5l-8 8"/>"#,
+                1.7,
+            ),
+            // A 14 px circle with a 2 px border: 3.4 units on this grid.
+            Icon::SpinTrack => (r#"<circle cx="12" cy="12" r="10.3"/>"#, 3.4),
+            Icon::SpinQuarter => (r#"<path d="M4.72 4.72A10.3 10.3 0 0 1 19.28 4.72"/>"#, 3.4),
         }
     }
 
     /// Its SVG, parsed once.
-    fn handle(self) -> svg::Handle {
+    pub(crate) fn handle(self) -> svg::Handle {
         static HANDLES: OnceLock<Vec<svg::Handle>> = OnceLock::new();
         let handles = HANDLES.get_or_init(|| {
             Icon::ALL

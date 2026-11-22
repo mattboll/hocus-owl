@@ -2,7 +2,7 @@
 //! its steps' dots, its title, what it asks, its buttons at the bottom
 //! right. A sheet asks; it does not explain.
 
-use iced::widget::{Space, column, container, mouse_area, opaque, row, stack, text};
+use iced::widget::{Space, column, container, mouse_area, opaque, row, scrollable, stack, text};
 use iced::{Alignment, Border, Color, Element, Length, Padding, Shadow, Vector};
 
 use crate::fonts;
@@ -65,22 +65,31 @@ impl<'a, Message: 'a> Sheet<'a, Message> {
         Message: Clone,
     {
         let backdrop = self.look.t.backdrop;
-        let card = self.card();
+        // A click on the card is the card's: only one outside it closes.
+        let card = opaque(self.card());
+        // A sheet taller than the window scrolls (the mockup's
+        // `overflow: auto`).
         let mut veil = mouse_area(
-            container(card)
-                .width(Length::Fill)
-                .height(Length::Fill)
-                .padding(Padding {
-                    top: 20.0,
-                    right: 16.0,
-                    bottom: 16.0,
-                    left: 16.0,
-                })
-                .align_x(Alignment::Center)
-                .style(move |_| container::Style {
-                    background: Some(backdrop.into()),
-                    ..container::Style::default()
-                }),
+            container(
+                scrollable(
+                    container(card)
+                        .width(Length::Fill)
+                        .padding(Padding {
+                            top: 20.0,
+                            right: 16.0,
+                            bottom: 16.0,
+                            left: 16.0,
+                        })
+                        .align_x(Alignment::Center),
+                )
+                .height(Length::Fill),
+            )
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .style(move |_| container::Style {
+                background: Some(backdrop.into()),
+                ..container::Style::default()
+            }),
         );
         if let Some(message) = on_outside {
             veil = veil.on_press(message);
