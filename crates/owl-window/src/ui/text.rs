@@ -33,6 +33,8 @@ pub struct Text {
     color: Option<Color>,
     width: Length,
     cut: Cut,
+    /// Room left to what follows it in a row (a count after a name).
+    reserve: f32,
 }
 
 /// Text in the window's face, 13.5 px, as most of the mockup's.
@@ -45,6 +47,7 @@ pub fn text(content: impl Into<String>) -> Text {
         color: None,
         width: Length::Shrink,
         cut: Cut::End,
+        reserve: 0.0,
     }
 }
 
@@ -74,6 +77,14 @@ impl Text {
     /// `Fill` takes the room, the text at its start.
     pub fn width(mut self, width: impl Into<Length>) -> Self {
         self.width = width.into();
+        self
+    }
+
+    /// Leaves `px` of the room it is given to what follows it: iced lays a
+    /// row's children out in order, so a name before its count would
+    /// otherwise take the count's room.
+    pub fn reserve(mut self, px: f32) -> Self {
+        self.reserve = px;
         self
     }
 
@@ -140,7 +151,7 @@ where
     ) -> layout::Node {
         let state = tree.state.downcast_mut::<State<Renderer::Paragraph>>();
         layout::sized(limits, self.width, Length::Shrink, |limits| {
-            let room = limits.max().width;
+            let room = (limits.max().width - self.reserve).max(0.0);
             // The room in tenths of a pixel: a layout at the same width
             // cuts nothing again.
             let key = (
@@ -206,10 +217,14 @@ where
 }
 
 /// `text` cut at its end with "…" to fit `room` as `width` measures it:
-/// the longest start that fits, found by halving.
+/// the longest start that fits, found by halving; nothing where not even
+/// "…" fits.
 pub fn elide(text: &str, room: f32, mut width: impl FnMut(&str) -> f32) -> String {
     if width(text) <= room {
         return text.to_owned();
+    }
+    if width(ELLIPSIS) > room {
+        return String::new();
     }
     let ends: Vec<usize> = text.char_indices().map(|(i, _)| i).collect();
     let cut = |keep: usize| format!("{}{ELLIPSIS}", text[..ends[keep]].trim_end());
@@ -287,7 +302,9 @@ mod tests {
         );
         // No space before the ellipsis.
         assert_eq!(elide("Gérard Lenoir", 56.0, seven), "Gérard…");
-        assert_eq!(elide("abc", 1.0, seven), "…");
+        assert_eq!(elide("abc", 8.0, seven), "…");
+        // Not even the ellipsis: nothing (a snippet after a long subject).
+        assert_eq!(elide("abc", 1.0, seven), "");
     }
 
     #[test]
