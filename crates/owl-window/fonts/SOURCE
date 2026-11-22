@@ -1,0 +1,16 @@
+Fonts under the SIL Open Font License 1.1, each with its notice beside it
+(the *-OFL.txt files), copied unmodified; only the weights the window uses.
+The window also loads the reader's Manrope Regular and Bold
+(crates/owl-reader/fonts/, with their notice there).
+
+- Manrope-SemiBold.ttf: The Manrope Project Authors,
+  https://github.com/googlefonts/manrope (the static instance Hocuspanda
+  ships in crates/hocus-shell/fonts/, as the reader's Regular and Bold).
+- Manrope-ExtraBold.ttf: The Manrope Project Authors,
+  https://github.com/googlefonts/manrope, commit
+  468c0dbe38efa331b80bfe9448256abe27be44c3, fonts/ttf/manrope-extrabold.ttf.
+  Licence of both: Manrope-OFL.txt.
+- Unbounded-Medium.ttf: The Unbounded Project
+  Authors, https://github.com/googlefonts/unbounded, commit
+  f3ec43228a864a72487e41552e2140efab9884ea, fonts/ttf/. Licence:
+  Unbounded-OFL.txt (the repository's OFL.txt).

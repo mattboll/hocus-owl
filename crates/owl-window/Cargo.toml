@@ -1,0 +1,60 @@
+[package]
+name = "owl-window"
+description = "hocus-owl-window: the window (iced), which reads the stores and asks the background process for every change."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+# One test program, each file of tests/ a module of it.
+autotests = false
+
+[[bin]]
+name = "hocus-owl-window"
+path = "src/main.rs"
+
+[dependencies]
+# wgpu, and tiny-skia where no GPU works (spike 1); Wayland and X11; the
+# mockup's blending (CSS's, in gamma space); tokio, the link's runtime;
+# the mockup's icons as SVG. No theme detection of iced's own: the
+# Settings portal is read here (portal.rs).
+iced = { workspace = true, features = [
+    "wgpu",
+    "tiny-skia",
+    "crisp",
+    "web-colors",
+    "tokio",
+    "wayland",
+    "x11",
+    "advanced",
+    "svg",
+] }
+# Times the background process sends, in the user's time zone.
+chrono.workspace = true
+owl-config.workspace = true
+owl-link.workspace = true
+# The bundled fonts the reader shares; the reader itself comes with the
+# reader's lot.
+owl-reader.workspace = true
+owl-store.workspace = true
+owl-types.workspace = true
+owl-words.workspace = true
+tokio = { workspace = true, features = ["process", "rt", "sync", "time"] }
+tracing.workspace = true
+tracing-subscriber.workspace = true
+# The Settings portal (color-scheme), on the session bus.
+zbus = { workspace = true, features = ["proxy"] }
+
+[dev-dependencies]
+iced_test.workspace = true
+owl-bench.workspace = true
+owl-facts.workspace = true
+# The tests seed stores as the copy writes them; the window itself never
+# depends on the sync.
+owl-sync.workspace = true
+rustix = { workspace = true, features = ["process"] }
+tokio = { workspace = true, features = ["macros", "process", "rt", "time"] }
+
+[[test]]
+name = "main"
+path = "tests/main.rs"

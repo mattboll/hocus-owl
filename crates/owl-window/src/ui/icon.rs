@@ -1,0 +1,93 @@
+//! The mockup's icons (its `ic` table), those the window draws so far:
+//! strokes on a 24-unit grid, drawn by iced's SVG widget in the colour of
+//! what holds them.
+
+use std::sync::OnceLock;
+
+use iced::widget::svg;
+use iced::{Color, Element, Length};
+
+/// An icon of the mockup.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Icon {
+    Owl,
+    Search,
+    Warn,
+    Info,
+    Check,
+    X,
+    Pause,
+    Shield,
+}
+
+const ICONS: usize = 8;
+
+impl Icon {
+    const ALL: [Icon; ICONS] = [
+        Icon::Owl,
+        Icon::Search,
+        Icon::Warn,
+        Icon::Info,
+        Icon::Check,
+        Icon::X,
+        Icon::Pause,
+        Icon::Shield,
+    ];
+
+    /// Its paths and its stroke's width, as the mockup draws it.
+    fn drawing(self) -> (&'static str, f32) {
+        match self {
+            Icon::Owl => (
+                r#"<path d="M5 4l3 3h8l3-3v9a7 7 0 0 1-14 0z"/><circle cx="9" cy="11" r="2.2"/><circle cx="15" cy="11" r="2.2"/><path d="M11 14.5l1 1.2 1-1.2"/>"#,
+                1.7,
+            ),
+            Icon::Search => (
+                r#"<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/>"#,
+                1.7,
+            ),
+            Icon::Warn => (
+                r#"<path d="M12 3.5l9.5 16.5h-19z"/><path d="M12 10v4.5M12 17.2v.3"/>"#,
+                2.0,
+            ),
+            Icon::Info => (
+                r#"<circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.5M12 7.6v.4"/>"#,
+                2.0,
+            ),
+            Icon::Check => (r#"<path d="M5 12.5l4.5 4.5L19 7.5"/>"#, 2.0),
+            Icon::X => (r#"<path d="M6 6l12 12M18 6L6 18"/>"#, 2.0),
+            Icon::Pause => (r#"<path d="M9 6v12M15 6v12"/>"#, 2.2),
+            Icon::Shield => (
+                r#"<path d="M12 3.5l7.5 3v5.5c0 4.4-3.2 7.6-7.5 8.5-4.3-.9-7.5-4.1-7.5-8.5V6.5z"/><path d="M12 8.5v4M12 15.5v.3"/>"#,
+                1.9,
+            ),
+        }
+    }
+
+    /// Its SVG, parsed once.
+    fn handle(self) -> svg::Handle {
+        static HANDLES: OnceLock<Vec<svg::Handle>> = OnceLock::new();
+        let handles = HANDLES.get_or_init(|| {
+            Icon::ALL
+                .iter()
+                .map(|icon| {
+                    let (paths, stroke) = icon.drawing();
+                    let svg = format!(
+                        r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="{stroke}" stroke-linecap="round" stroke-linejoin="round">{paths}</svg>"#
+                    );
+                    svg::Handle::from_memory(svg.into_bytes())
+                })
+                .collect()
+        });
+        let at = Icon::ALL.iter().position(|i| *i == self).unwrap_or(0);
+        handles[at].clone()
+    }
+}
+
+/// `icon` at `size` px, in `color`.
+pub fn icon<'a, Message: 'a>(icon: Icon, size: f32, color: Color) -> Element<'a, Message> {
+    svg(icon.handle())
+        .width(Length::Fixed(size))
+        .height(Length::Fixed(size))
+        .style(move |_, _| svg::Style { color: Some(color) })
+        .into()
+}

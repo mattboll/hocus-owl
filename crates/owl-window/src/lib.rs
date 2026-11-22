@@ -1,0 +1,48 @@
+//! hocus-owl's window (window-reading.md): iced, its kit in [`ui`]. It
+//! only reads: the stores open read-only, every change asked of the
+//! background process over the link; its loop never blocks (SQLite and
+//! files on blocking threads, the link on tokio, results as messages).
+
+pub mod app;
+pub mod fonts;
+pub mod link;
+pub mod portal;
+pub mod state;
+pub mod stores;
+pub mod theme;
+pub mod ui;
+pub mod words;
+
+pub use app::{Boot, Message, Window};
+
+/// The window's title and its application id, as the desktop file names
+/// it.
+pub const APP_ID: &str = "hocus-owl";
+
+/// Runs the window until it is closed: the background process, the copy
+/// and the tray go on.
+pub fn run(boot: Boot) -> iced::Result {
+    let window = iced::window::Settings {
+        size: iced::Size::new(1280.0, 800.0),
+        min_size: Some(iced::Size::new(480.0, 360.0)),
+        platform_specific: iced::window::settings::PlatformSpecific {
+            application_id: APP_ID.to_owned(),
+            ..iced::window::settings::PlatformSpecific::default()
+        },
+        ..iced::window::Settings::default()
+    };
+    let mut application = iced::application(
+        move || Window::new(boot.clone()),
+        Window::update,
+        Window::view,
+    )
+    .title(|_: &Window| APP_ID.to_owned())
+    .subscription(Window::subscription)
+    .theme(Window::theme)
+    .window(window)
+    .default_font(fonts::MANROPE);
+    for font in fonts::all() {
+        application = application.font(font);
+    }
+    application.run()
+}
