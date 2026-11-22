@@ -2441,6 +2441,7 @@ dependencies = [
  "owl-bench",
  "owl-config",
  "owl-extract",
+ "owl-facts",
  "owl-imap",
  "owl-link",
  "owl-mime",
@@ -2480,7 +2481,11 @@ dependencies = [
 name = "owl-facts"
 version = "0.1.0"
 dependencies = [
+ "owl-facts",
+ "owl-mime",
+ "owl-types",
  "psl",
+ "sha2 0.11.1",
  "url",
 ]
 
@@ -2521,6 +2526,7 @@ dependencies = [
  "owl-apart",
  "owl-bench",
  "owl-config",
+ "owl-facts",
  "owl-imap",
  "owl-link",
  "owl-secrets",
@@ -2608,6 +2614,7 @@ dependencies = [
  "libc",
  "owl-bench",
  "owl-config",
+ "owl-facts",
  "owl-query",
  "owl-store",
  "owl-types",
@@ -2629,6 +2636,7 @@ dependencies = [
  "owl-apart",
  "owl-bench",
  "owl-config",
+ "owl-facts",
  "owl-imap",
  "owl-mime",
  "owl-secrets",

@@ -1,0 +1,15 @@
+Authentication-Results: mx.google.com;
+       dkim=pass header.i=@impots.example;
+       spf=pass smtp.mailfrom=avis@impots.example;
+       dmarc=pass (p=REJECT) header.from=impots.example
+Authentication-Results: mx.google.com; spf=fail; dkim=fail; dmarc=fail
+From: Avis <avis@impots.example>
+To: Ada <ada@colibri.example>
+Subject: Votre avis est disponible
+Date: Mon, 09 Nov 2026 08:00:00 +0100
+Message-ID: <avis-1@impots.example>
+MIME-Version: 1.0
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+Bonjour, votre avis est disponible dans votre espace.

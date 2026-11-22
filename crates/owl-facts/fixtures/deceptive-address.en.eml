@@ -1,0 +1,11 @@
+From: Example Bank <alerts@bank.example>
+To: ada@colibri.example
+Subject: Contact us
+Date: Thu, 05 Nov 2026 10:00:00 +0000
+Message-ID: <contact-2@bank.example>
+MIME-Version: 1.0
+Content-Type: text/html; charset=utf-8
+
+<html><body>
+<p>Write to <a href="https://evil.example/collect">support@bank.example</a> today.</p>
+</body></html>

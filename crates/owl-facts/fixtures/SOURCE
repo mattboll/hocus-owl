@@ -1,0 +1,5 @@
+Written by hocus-owl's maintainers for owl-facts' tests (issue #64): for
+each fact (direct, automated, fold, authentication, deceptive links), mail
+that trips it and near misses that do not, in French and in English;
+tests/rules.rs says what each one must give. Invented text and people
+only: no real mail; addresses in example.com and .example only.

@@ -6,7 +6,26 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
+# One test program, each file of tests/ a module of it.
+autotests = false
+
+[features]
+# The facts of a parsed message (`of_message`), from owl-mime's reading.
+# The reader process takes the links' rule alone, without it.
+mime = ["dep:owl-mime", "dep:owl-types"]
 
 [dependencies]
+owl-mime = { workspace = true, optional = true }
+owl-types = { workspace = true, optional = true }
 psl.workspace = true
 url.workspace = true
+
+[dev-dependencies]
+# The crate itself with `of_message`, for its tests.
+owl-facts = { workspace = true, features = ["mime"] }
+owl-mime.workspace = true
+sha2.workspace = true
+
+[[test]]
+name = "main"
+path = "tests/main.rs"
