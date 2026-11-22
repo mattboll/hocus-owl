@@ -160,9 +160,11 @@ async fn view(session: &mut ReadSession) -> View {
 }
 
 /// Every flag and label of what `before` showed is unchanged; a mailbox
-/// whose mail did not move kept its counters, HIGHESTMODSEQ included (mail
-/// may arrive meanwhile: it moves its mailboxes' own). The mailboxes that
-/// moved.
+/// whose mail did not move kept its counters. The mailboxes that moved.
+///
+/// HIGHESTMODSEQ is compared only when no mail moved anywhere: Gmail's is
+/// the account's, one number every mailbox shows, so a mail arriving in
+/// INBOX, or a label set, moves Drafts' too (seen on the test account).
 fn assert_unchanged(before: &View, after: &View) -> Vec<String> {
     for (id, marks) in &before.marks {
         let now = after
@@ -171,13 +173,24 @@ fn assert_unchanged(before: &View, after: &View) -> Vec<String> {
             .unwrap_or_else(|| panic!("message {id} left the server"));
         assert_eq!(now, marks, "message {id}'s flags and labels changed");
     }
-    let mut moved = Vec::new();
+    let moved: Vec<String> = before
+        .status
+        .iter()
+        .filter(|(wire, status)| {
+            let now = after.status.get(*wire).expect("a mailbox left");
+            (now.messages, now.uid_next) != (status.messages, status.uid_next)
+        })
+        .map(|(wire, _)| wire.clone())
+        .collect();
     for (wire, status) in &before.status {
-        let now = after.status.get(wire).expect("a mailbox left");
-        if (now.messages, now.uid_next) == (status.messages, status.uid_next) {
-            assert_eq!(now, status, "{wire}'s counters moved, its mail did not");
+        let now = &after.status[wire];
+        if moved.is_empty() {
+            assert_eq!(now, status, "{wire}'s counters moved, no mail did");
         } else {
-            moved.push(wire.clone());
+            assert_eq!(
+                now.uid_validity, status.uid_validity,
+                "{wire}'s UIDVALIDITY moved"
+            );
         }
     }
     moved
@@ -790,6 +803,20 @@ async fn the_copy_killed_twice_resumes_then_keeps_up() {
         regular: Duration::from_secs(10),
         ..Schedule::default()
     };
+    // Which catch-up stored the mail, IDLE's (`Inbox`) or the regular one,
+    // with its time: the copy's logs only, never zbus's, whose messages
+    // carry the token.
+    {
+        use tracing_subscriber::layer::SubscriberExt;
+        let only_ours = tracing_subscriber::filter::Targets::new()
+            .with_target("owl_sync", tracing::Level::DEBUG);
+        let subscriber = tracing_subscriber::fmt()
+            .with_max_level(tracing::Level::DEBUG)
+            .with_test_writer()
+            .finish()
+            .with(only_ours);
+        let _ = tracing::subscriber::set_global_default(subscriber);
+    }
     let mut running = run(&store, &address, &wire, schedule, 2_000_000_000);
     running
         .until("up to date", PATIENCE, |s| *s == State::UpToDate)
