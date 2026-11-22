@@ -10,6 +10,7 @@ pub mod fonts;
 pub mod link;
 pub mod list;
 pub mod portal;
+pub mod sheets;
 pub mod sidebar;
 pub mod states;
 pub mod stores;
@@ -17,7 +18,7 @@ pub mod theme;
 pub mod ui;
 pub mod words;
 
-pub use app::{Boot, Message, Sheet, Window};
+pub use app::{Boot, Message, Window};
 
 /// The window's title and its application id, as the desktop file names
 /// it.

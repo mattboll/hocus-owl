@@ -1,13 +1,13 @@
 //! What draws a progress, where the look draws (the mockup's `.ring`,
-//! `.spin`, `.prog`): the copy's ring, the connecting spinner on a canvas;
-//! the copy panel's bar from containers.
+//! `.prog`): the copy's ring on a canvas; the copy panel's bar from
+//! containers. The spinner is [`super::spinner`].
 
 use std::f32::consts::PI;
 
 use iced::advanced::mouse;
 use iced::widget::canvas::{self, Frame, Geometry, Path, Stroke, path::Arc};
 use iced::widget::{Space, container, stack};
-use iced::{Border, Color, Element, Length, Point, Radians, Rectangle, Renderer, Theme};
+use iced::{Border, Color, Element, Length, Radians, Rectangle, Renderer, Theme};
 
 /// The ring's circle: the mockup's mask keeps 4.5 to 8 px of a 16 px disc.
 struct Ring {
@@ -64,64 +64,6 @@ pub fn ring<'a, Message: 'a>(
 ) -> Element<'a, Message> {
     canvas::Canvas::new(Ring {
         done: percent.min(100) as f32 / 100.0,
-        colour,
-        track,
-    })
-    .width(size)
-    .height(size)
-    .into()
-}
-
-/// The spinner: a 2 px circle, a quarter of it in the colour, turned by
-/// `turn` (0 to 1).
-struct Spinner {
-    turn: f32,
-    colour: Color,
-    track: Color,
-}
-
-impl<Message> canvas::Program<Message> for Spinner {
-    type State = ();
-
-    fn draw(
-        &self,
-        _state: &(),
-        renderer: &Renderer,
-        _theme: &Theme,
-        bounds: Rectangle,
-        _cursor: mouse::Cursor,
-    ) -> Vec<Geometry> {
-        let mut frame = Frame::new(renderer, bounds.size());
-        let side = bounds.width.min(bounds.height);
-        let center = Point::new(bounds.width / 2.0, bounds.height / 2.0);
-        let radius = side / 2.0 - 1.0;
-        let stroke = |colour| Stroke::default().with_color(colour).with_width(2.0);
-        frame.stroke(&Path::circle(center, radius), stroke(self.track));
-        let start = -3.0 * PI / 4.0 + 2.0 * PI * self.turn;
-        let arc = Path::new(|b| {
-            b.arc(Arc {
-                center,
-                radius,
-                start_angle: Radians(start),
-                end_angle: Radians(start + PI / 2.0),
-            });
-        });
-        frame.stroke(&arc, stroke(self.colour));
-        vec![frame.into_geometry()]
-    }
-}
-
-/// How long the spinner takes to turn once (the mockup's `.8s`).
-pub const SPIN_SECONDS: f32 = 0.8;
-
-pub fn spinner<'a, Message: 'a>(
-    turn: f32,
-    size: f32,
-    colour: Color,
-    track: Color,
-) -> Element<'a, Message> {
-    canvas::Canvas::new(Spinner {
-        turn,
         colour,
         track,
     })

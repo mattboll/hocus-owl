@@ -18,6 +18,11 @@ pub enum Icon {
     X,
     Pause,
     Shield,
+    /// Opens outside: a page in the browser.
+    External,
+    /// A spinner's track, and its turning quarter (the mockup's `.spin`).
+    SpinTrack,
+    SpinQuarter,
     /// Points right: a closed fold.
     Chevron,
     /// Points down: an open fold.
@@ -34,12 +39,10 @@ pub enum Icon {
     CloudOff,
     /// An account that never tells.
     BellOff,
-    /// Out of the window, to the browser.
-    External,
     Play,
 }
 
-const ICONS: usize = 20;
+const ICONS: usize = 22;
 
 impl Icon {
     const ALL: [Icon; ICONS] = [
@@ -51,6 +54,9 @@ impl Icon {
         Icon::X,
         Icon::Pause,
         Icon::Shield,
+        Icon::External,
+        Icon::SpinTrack,
+        Icon::SpinQuarter,
         Icon::Chevron,
         Icon::ChevronDown,
         Icon::ChevronLeft,
@@ -61,7 +67,6 @@ impl Icon {
         Icon::Plus,
         Icon::CloudOff,
         Icon::BellOff,
-        Icon::External,
         Icon::Play,
     ];
 
@@ -91,6 +96,13 @@ impl Icon {
                 r#"<path d="M12 3.5l7.5 3v5.5c0 4.4-3.2 7.6-7.5 8.5-4.3-.9-7.5-4.1-7.5-8.5V6.5z"/><path d="M12 8.5v4M12 15.5v.3"/>"#,
                 1.9,
             ),
+            Icon::External => (
+                r#"<path d="M9 5H6a1.5 1.5 0 0 0-1.5 1.5v11.5A1.5 1.5 0 0 0 6 19.5h11.5A1.5 1.5 0 0 0 19 18v-3M13 4.5h6.5V11M19 5l-8 8"/>"#,
+                1.7,
+            ),
+            // A 14 px circle with a 2 px border: 3.4 units on this grid.
+            Icon::SpinTrack => (r#"<circle cx="12" cy="12" r="10.3"/>"#, 3.4),
+            Icon::SpinQuarter => (r#"<path d="M4.72 4.72A10.3 10.3 0 0 1 19.28 4.72"/>"#, 3.4),
             Icon::Chevron => (r#"<path d="M9 6l6 6-6 6"/>"#, 2.0),
             Icon::ChevronDown => (r#"<path d="M6 9l6 6 6-6"/>"#, 2.0),
             Icon::ChevronLeft => (r#"<path d="M15 6l-6 6 6 6"/>"#, 2.0),
@@ -119,16 +131,12 @@ impl Icon {
                 r#"<path d="M6.5 16.5h11l-1.5-2.2V10a4 4 0 0 0-6.6-3M6.5 9.5v4.8L5 16.5M10 19.5a2 2 0 0 0 4 0M4 4l16 16"/>"#,
                 1.7,
             ),
-            Icon::External => (
-                r#"<path d="M9 5H6a1.5 1.5 0 0 0-1.5 1.5v11.5A1.5 1.5 0 0 0 6 19.5h11.5A1.5 1.5 0 0 0 19 18v-3M13 4.5h6.5V11M19 5l-8 8"/>"#,
-                1.7,
-            ),
             Icon::Play => (r#"<path d="M8 5.5l11 6.5-11 6.5z"/>"#, 1.7),
         }
     }
 
     /// Its SVG, parsed once.
-    fn handle(self) -> svg::Handle {
+    pub(crate) fn handle(self) -> svg::Handle {
         static HANDLES: OnceLock<Vec<svg::Handle>> = OnceLock::new();
         let handles = HANDLES.get_or_init(|| {
             Icon::ALL

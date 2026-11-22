@@ -1,99 +1,132 @@
-//! What the window asks of the desktop, outside hocus-owl (window-reading.md,
-//! sections 4, 8 and 10): a page in the browser (Gmail, its settings,
-//! Google's app passwords) through the OpenURI portal, `xdg-open` without
-//! one; GNOME's Settings on its online accounts; a copy's folder in the
-//! file manager. All behind [`Desktop`], which the tests replace with
-//! their own: a test never starts a real program.
+//! What the window starts outside itself, and what it knows of the
+//! desktop (window-reading.md, sections 4, 8 and 10): GNOME's Settings on
+//! their online accounts; a page in the browser (Gmail, its settings,
+//! Google's app passwords) and a copy's folder in the file manager,
+//! through the OpenURI portal, `xdg-open` without one; the home folder
+//! paths are shown from. A test replaces the programs and has no portal:
+//! it never starts the real GNOME Settings, a browser or a file manager.
 
 use std::collections::HashMap;
-use std::fmt;
-use std::future::Future;
-use std::path::PathBuf;
-use std::pin::Pin;
+use std::ffi::OsString;
+use std::io;
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::sync::Arc;
 
 use zbus::{OwnedObjectPath, Variant};
 
-/// Something outside the window.
+/// A program the window starts, detached.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub enum Outside {
-    /// A web page, in the browser.
-    Page(String),
-    /// GNOME's Settings, on its online accounts.
-    OnlineAccounts,
-    /// A folder, in the file manager.
-    Folder(PathBuf),
+pub struct Program {
+    pub program: OsString,
+    pub args: Vec<OsString>,
+    /// The whole environment to give it, or `None` for the window's own.
+    pub env: Option<Vec<(OsString, OsString)>>,
+    /// Set on top of that environment.
+    pub set: Vec<(OsString, OsString)>,
 }
 
-/// Why it did not open: for the log.
-pub type Failure = String;
-
-/// What opens [`Outside`] things. Its futures run on the window's runtime
-/// and never block it.
-pub trait Opener: Send + Sync + 'static {
-    fn open(&self, what: Outside) -> Pin<Box<dyn Future<Output = Result<(), Failure>> + Send>>;
-}
-
-/// The window's opener: the session's, or a test's.
-#[derive(Clone)]
-pub struct Desktop(Arc<dyn Opener>);
-
-impl fmt::Debug for Desktop {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("Desktop")
+impl Program {
+    fn named(program: &str, args: &[&str]) -> Program {
+        Program {
+            program: program.into(),
+            args: args.iter().map(OsString::from).collect(),
+            env: None,
+            set: Vec::new(),
+        }
     }
+
+    /// Started with `more` after its arguments, in its own process group:
+    /// it outlives the window, and tokio reaps it when it ends.
+    pub fn start(&self, more: &[&str]) -> io::Result<()> {
+        let mut command = tokio::process::Command::new(&self.program);
+        if let Some(env) = &self.env {
+            command.env_clear().envs(env.iter().map(|(k, v)| (k, v)));
+        }
+        command
+            .envs(self.set.iter().map(|(k, v)| (k, v)))
+            .args(&self.args)
+            .args(more)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .process_group(0);
+        command.spawn().map(drop)
+    }
+}
+
+/// Google's page for app passwords, opened in the browser.
+pub const APP_PASSWORDS: &str = "https://myaccount.google.com/apppasswords";
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Desktop {
+    /// Paths under it are shown from `~`.
+    pub home: Option<PathBuf>,
+    /// The session bus, where the OpenURI portal is: pages and folders go
+    /// through it first.
+    pub portal: Option<String>,
+    /// GNOME's Settings, on their online accounts.
+    pub online_accounts: Program,
+    /// The browser, the page's address after its arguments.
+    pub browser: Program,
+    /// The file manager, the folder after its arguments.
+    pub files: Program,
 }
 
 impl Desktop {
-    pub fn new(opener: impl Opener) -> Desktop {
-        Desktop(Arc::new(opener))
-    }
-
-    /// The session's: the portal on the bus at `session_bus`.
+    /// The session's, the portal on the bus at `session_bus`: GNOME's
+    /// Settings start outside GNOME only as GNOME's (spike 12), so they
+    /// are told they are.
     pub fn session(session_bus: Option<String>) -> Desktop {
-        Desktop::new(Session { bus: session_bus })
+        let mut online_accounts = Program::named("gnome-control-center", &["online-accounts"]);
+        online_accounts.set = vec![("XDG_CURRENT_DESKTOP".into(), "GNOME".into())];
+        Desktop {
+            home: std::env::var_os("HOME").map(PathBuf::from),
+            portal: session_bus,
+            online_accounts,
+            browser: Program::named("xdg-open", &[]),
+            files: Program::named("xdg-open", &[]),
+        }
     }
 
-    pub fn open(&self, what: Outside) -> impl Future<Output = Result<(), Failure>> + use<> {
-        self.0.open(what)
+    /// Nothing to start: a program that is not there, no portal.
+    pub fn none() -> Desktop {
+        Desktop {
+            home: None,
+            portal: None,
+            online_accounts: Program::named("/nonexistent/gnome-control-center", &[]),
+            browser: Program::named("/nonexistent/xdg-open", &[]),
+            files: Program::named("/nonexistent/xdg-open", &[]),
+        }
     }
-}
 
-/// The session's desktop.
-struct Session {
-    bus: Option<String>,
-}
+    /// `path` as people read it: `~/.local/share/hocus-owl/perso`.
+    pub fn show(&self, path: &Path) -> String {
+        match self.home.as_deref().and_then(|h| path.strip_prefix(h).ok()) {
+            Some(under) => format!("~/{}", under.display()),
+            None => path.display().to_string(),
+        }
+    }
 
-impl Opener for Session {
-    fn open(&self, what: Outside) -> Pin<Box<dyn Future<Output = Result<(), Failure>> + Send>> {
-        let bus = self.bus.clone();
-        Box::pin(async move {
-            match what {
-                Outside::Page(uri) => match portal(bus, Asked::Uri(uri.clone())).await {
-                    Ok(()) => Ok(()),
-                    Err(e) => {
-                        tracing::info!(error = %e, "no OpenURI portal: xdg-open");
-                        spawn("xdg-open", &[uri.as_str()], &[])
-                    }
-                },
-                Outside::Folder(dir) => match portal(bus, Asked::Folder(dir.clone())).await {
-                    Ok(()) => Ok(()),
-                    Err(e) => {
-                        tracing::info!(error = %e, "no OpenURI portal: xdg-open");
-                        let dir = dir.to_string_lossy().into_owned();
-                        spawn("xdg-open", &[dir.as_str()], &[])
-                    }
-                },
-                // GNOME's Settings shows the online accounts only on a
-                // desktop it takes for GNOME (spike 12).
-                Outside::OnlineAccounts => spawn(
-                    "gnome-control-center",
-                    &["online-accounts"],
-                    &[("XDG_CURRENT_DESKTOP", "GNOME")],
-                ),
+    /// `uri` in the browser: through the portal, else the browser program.
+    pub async fn open_page(self, uri: String) -> Result<(), String> {
+        match portal(self.portal.clone(), Asked::Uri(uri.clone())).await {
+            Ok(()) => Ok(()),
+            Err(e) => {
+                tracing::info!(error = %e, "no OpenURI portal: the browser program");
+                self.browser.start(&[&uri]).map_err(|e| e.to_string())
             }
-        })
+        }
+    }
+
+    /// `dir` in the file manager: through the portal, else the program.
+    pub async fn open_folder(self, dir: PathBuf) -> Result<(), String> {
+        match portal(self.portal.clone(), Asked::Folder(dir.clone())).await {
+            Ok(()) => Ok(()),
+            Err(e) => {
+                tracing::info!(error = %e, "no OpenURI portal: the file manager program");
+                let dir = dir.to_string_lossy().into_owned();
+                self.files.start(&[&dir]).map_err(|e| e.to_string())
+            }
+        }
     }
 }
 
@@ -121,13 +154,14 @@ trait OpenUri {
 
 enum Asked {
     Uri(String),
-    /// The folder shown: the portal opens the one holding the file
-    /// given, so a file of it is given (the store's database).
+    /// The folder shown: the portal opens the one holding the file given,
+    /// so a file of it is given.
     Folder(PathBuf),
 }
 
-/// Asks the portal; its request's answer is the desktop's, not awaited.
-async fn portal(bus: Option<String>, asked: Asked) -> Result<(), Failure> {
+/// Asks the portal on the bus at `bus`; its request's answer is the
+/// desktop's, not awaited.
+async fn portal(bus: Option<String>, asked: Asked) -> Result<(), String> {
     let bus = bus.ok_or("no session bus")?;
     let connection = zbus::connection::Builder::address(bus.as_str())
         .build()
@@ -164,24 +198,6 @@ async fn portal(bus: Option<String>, asked: Asked) -> Result<(), Failure> {
     }
 }
 
-/// Starts `program`, detached: its own process group, nothing of the
-/// window's input or output.
-fn spawn(program: &str, args: &[&str], env: &[(&str, &str)]) -> Result<(), Failure> {
-    let mut command = tokio::process::Command::new(program);
-    command
-        .args(args)
-        .envs(env.iter().copied())
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .process_group(0);
-    // Dropped, the child is not killed; tokio reaps it when it ends.
-    command
-        .spawn()
-        .map(drop)
-        .map_err(|e| format!("{program}: {e}"))
-}
-
 /// Google's pages for an account: `authuser` picks the account among
 /// those the browser is signed in to.
 pub mod google {
@@ -215,16 +231,29 @@ pub mod google {
         with_account("https://mail.google.com/mail/", address, Some(fragment))
     }
 
-    /// Google's app passwords.
+    /// Google's app passwords, for that account.
     pub fn app_passwords(address: &str) -> String {
-        with_account("https://myaccount.google.com/apppasswords", address, None)
+        with_account(super::APP_PASSWORDS, address, None)
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::google;
+    use super::*;
     use crate::states::GmailPage;
+
+    #[test]
+    fn a_path_under_home_is_shown_from_the_tilde() {
+        let desktop = Desktop {
+            home: Some("/home/alex".into()),
+            ..Desktop::none()
+        };
+        assert_eq!(
+            desktop.show(Path::new("/home/alex/.local/share/hocus-owl/perso")),
+            "~/.local/share/hocus-owl/perso"
+        );
+        assert_eq!(desktop.show(Path::new("/srv/mail")), "/srv/mail");
+    }
 
     #[test]
     fn google_s_pages_name_the_account() {

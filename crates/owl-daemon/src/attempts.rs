@@ -13,7 +13,8 @@ use std::time::Duration;
 use owl_config::{Account, Colour, Presence, SignInMethod};
 use owl_imap::Wire;
 use owl_link::{
-    AddAccountAnswer, AppPassword, CopyFacts, Event, Peer, Problem, SurveyEvent, TrySignInAnswer,
+    AddAccountAnswer, AppPassword, CopyFacts, DoneAnswer, Event, Peer, Problem, SurveyEvent,
+    TrySignInAnswer,
 };
 use owl_secrets::Secret;
 use owl_types::AccountId;
@@ -169,6 +170,25 @@ pub(crate) async fn try_sign_in(
     drop(holding);
     tracing::info!(attempt = n, gmail, "signed in, surveying");
     Ok(TrySignInAnswer { attempt: n, gmail })
+}
+
+/// `forget_attempt`: `peer`'s attempt `n` dropped at once, its survey
+/// stopped and its password wiped. One not held (forgotten already,
+/// another's) is answered the same: there is nothing of it to keep.
+pub(crate) fn forget(daemon: &Daemon, peer: &Peer, n: u64) -> Result<DoneAnswer, Problem> {
+    only_the_user(
+        peer,
+        "Agents cannot add an account: the user does, in hocus-owl's window.",
+    )?;
+    if let Some(held) = daemon.attempts.take(n, peer) {
+        held.task.abort();
+        // Dropped here: the password is wiped.
+        drop(held);
+        tracing::info!(attempt = n, why = "the user closed it", "attempt forgotten");
+    }
+    Ok(DoneAnswer {
+        words: "The sign-in is forgotten: nothing was added.".to_owned(),
+    })
 }
 
 /// `add_account` from an attempt: its survey waited for, then the account

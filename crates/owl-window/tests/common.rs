@@ -8,7 +8,6 @@ use std::fs::{self, File};
 use std::future::Future;
 use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
-use std::pin::Pin;
 use std::process::Stdio;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -25,7 +24,7 @@ use owl_link::{
 use owl_store::{Fetch, Options, Store};
 use owl_types::{AccountId, AgentsDo, AgentsRead, GmMsgId, LocalId, Uid, UidValidity};
 use owl_window::clock::Clock;
-use owl_window::desktop::{Desktop, Opener, Outside};
+use owl_window::desktop::Desktop;
 use owl_window::link::{self, Daemon, LinkEvent, Setup};
 use owl_window::theme::Scheme;
 use owl_window::{Boot, Message, Window, fonts};
@@ -42,7 +41,7 @@ pub fn id(name: &str) -> AccountId {
 pub struct Bench {
     pub sandbox: Sandbox,
     pub paths: Paths,
-    daemons: u32,
+    daemons: std::cell::Cell<u32>,
 }
 
 impl Bench {
@@ -52,7 +51,7 @@ impl Bench {
         Bench {
             sandbox,
             paths,
-            daemons: 0,
+            daemons: std::cell::Cell::new(0),
         }
     }
 
@@ -99,13 +98,20 @@ impl Bench {
     /// The background process, started by the test, once its socket
     /// answers; stopped by its PID when dropped.
     pub async fn start_daemon(&mut self) -> Helper {
-        self.daemons += 1;
+        self.start_daemon_with(&[]).await
+    }
+
+    /// The background process with `vars` on top of the sandbox's: the
+    /// bench's bus, its IMAP server.
+    pub async fn start_daemon_with(&self, vars: &[(&str, &str)]) -> Helper {
+        self.daemons.set(self.daemons.get() + 1);
         let log = self
             .sandbox
             .root()
-            .join(format!("daemon-{}.log", self.daemons));
+            .join(format!("daemon-{}.log", self.daemons.get()));
         let mut command = self.sandbox.ours("hocus-owl-daemon");
         command
+            .envs(vars.iter().copied())
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(File::create(&log).unwrap());
@@ -217,7 +223,7 @@ pub async fn drive<M: Send + 'static>(task: Task<M>, mut update: impl FnMut(M) -
 /// The window on the world's Travail, its store seeded in `bench`, opened
 /// and its inbox read: the mockup's now, Travail up to date.
 pub async fn travail_window(bench: &Bench, lang: Lang, scheme: Scheme) -> Window {
-    world_window(bench, lang, scheme, Opened::default().desktop()).await
+    world_window(bench, lang, scheme, Desktop::none()).await
 }
 
 /// The same, what it opens outside asked of `desktop`.
@@ -283,6 +289,11 @@ impl Linked {
             .await
             .expect("no link event in time")
             .expect("the link ended")
+    }
+
+    /// The next event, when it comes; none once the link ended.
+    pub async fn recv(&mut self) -> Option<LinkEvent> {
+        self.events.next().await
     }
 
     /// Events skipped until one `want` takes, within [`WAIT`].
@@ -391,28 +402,6 @@ pub fn accounts_with(edit: impl FnOnce(&mut Vec<AccountRights>)) -> Event {
     Event::Accounts(answer)
 }
 
-/// What the window asked the desktop to open: the tests' opener, which
-/// opens nothing.
-#[derive(Clone, Default)]
-pub struct Opened(Arc<Mutex<Vec<Outside>>>);
-
-impl Opened {
-    pub fn desktop(&self) -> Desktop {
-        Desktop::new(self.clone())
-    }
-
-    pub fn all(&self) -> Vec<Outside> {
-        self.0.lock().unwrap().clone()
-    }
-}
-
-impl Opener for Opened {
-    fn open(&self, what: Outside) -> Pin<Box<dyn Future<Output = Result<(), String>> + Send>> {
-        self.0.lock().unwrap().push(what);
-        Box::pin(async { Ok(()) })
-    }
-}
-
 /// A background process of the test's own, on the sandbox's socket: it
 /// welcomes the window with the world's accounts and their states, and
 /// keeps every request asked.
@@ -505,17 +494,18 @@ impl FakeDaemon {
         }
     }
 
-    /// The requests asked, but those of every connection (hello's
-    /// `accounts`, `status`, `subscribe`).
+    /// The requests the sidebar and the banners send (the copy's pause,
+    /// the report, a catch-up), in order: not those of every connection,
+    /// nor the sheets'.
     pub fn asked(&self) -> Vec<Request> {
         self.asked
             .lock()
             .unwrap()
             .iter()
             .filter(|r| {
-                !matches!(
+                matches!(
                     r,
-                    Request::Accounts | Request::Status | Request::Subscribe { .. }
+                    Request::Copy { .. } | Request::Report | Request::CatchUp { .. }
                 )
             })
             .cloned()

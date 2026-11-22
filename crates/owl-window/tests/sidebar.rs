@@ -9,17 +9,17 @@
 use iced::Size;
 use owl_link::{CopyAction, Phase, Request, SyncState, SyncStatus};
 use owl_types::Reason;
-use owl_window::app::Sheet;
-use owl_window::desktop::{Outside, google};
+use owl_window::desktop::{Desktop, google};
 use owl_window::link::{Daemon, LinkEvent, Setup};
 use owl_window::states::GmailPage;
 use owl_window::theme::Scheme;
-use owl_window::{Message, Window};
+use owl_window::{Message, Window, sheets, sidebar};
 use owl_words::Lang;
 
 use crate::common::{
-    Bench, FakeDaemon, Linked, Opened, id, press, run, simulator, up_to_date, world_window,
+    Bench, FakeDaemon, Linked, id, press, run, simulator, up_to_date, world_window,
 };
+use crate::driven::{noted, noting_desktop};
 
 const TRAVAIL: &str = "alex.martin@ondine.example";
 
@@ -537,8 +537,7 @@ async fn every_state_says_its_pill_its_line_and_its_banner() {
     let bench = Bench::new();
     bench.seed_world("travail", TRAVAIL);
     for lang in Lang::ALL {
-        let mut window =
-            world_window(&bench, lang, Scheme::Light, Opened::default().desktop()).await;
+        let mut window = world_window(&bench, lang, Scheme::Light, Desktop::none()).await;
         for case in table() {
             let said = match lang {
                 Lang::French => &case.fr,
@@ -598,11 +597,11 @@ async fn every_state_says_its_pill_its_line_and_its_banner() {
 /// `states`.
 async fn linked(
     bench: &Bench,
-    opened: &Opened,
+    desktop: Desktop,
     states: Vec<(owl_types::AccountId, SyncStatus)>,
 ) -> (Window, FakeDaemon, Linked) {
     let fake = FakeDaemon::start(bench, states);
-    let mut window = world_window(bench, Lang::French, Scheme::Light, opened.desktop()).await;
+    let mut window = world_window(bench, Lang::French, Scheme::Light, desktop).await;
     let mut link = Linked::start(Setup {
         socket: bench.paths.socket(),
         // Never started: the fake answers.
@@ -632,23 +631,34 @@ fn state_of(window: &mut Window, account: &str, sync: SyncStatus) {
     ))));
 }
 
-fn sheets(messages: &[Message]) -> Vec<Sheet> {
-    messages
-        .iter()
-        .filter_map(|m| match m {
-            Message::Open(sheet) => Some(sheet.clone()),
-            _ => None,
-        })
-        .collect()
+/// The sheet open closed, as "Annuler" does.
+async fn close(window: &mut Window) {
+    let task = window.update(Message::Sheet(sheets::Msg::Close));
+    run(window, task).await;
+    assert!(!window.sheets().is_open());
+}
+
+/// What the noting programs noted, once `n` lines are there.
+async fn noted_lines(path: &std::path::Path, n: usize) -> Vec<String> {
+    let deadline = std::time::Instant::now() + crate::common::WAIT;
+    loop {
+        let lines: Vec<String> = noted(path).lines().map(|l| l.trim().to_owned()).collect();
+        if lines.len() >= n {
+            return lines;
+        }
+        assert!(std::time::Instant::now() < deadline, "noted only {lines:?}");
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
 }
 
 #[tokio::test]
 async fn each_action_asks_its_request_or_opens_its_page() {
     let bench = Bench::new();
     bench.seed_world("travail", TRAVAIL);
-    let opened = Opened::default();
+    let notes = bench.sandbox.root().join("started");
+    let desktop = noting_desktop(&bench, &notes);
     let (mut window, fake, _link) =
-        linked(&bench, &opened, vec![(id("travail"), up_to_date())]).await;
+        linked(&bench, desktop, vec![(id("travail"), up_to_date())]).await;
     let travail = id("travail");
 
     // The copy panel's Pause, then Reprendre.
@@ -709,57 +719,62 @@ async fn each_action_asks_its_request_or_opens_its_page() {
     }
     state_of(&mut window, "travail", up_to_date());
     press(&mut window, "Ouvrir Travail dans Gmail").await;
-    assert_eq!(
-        opened.all(),
-        vec![
-            Outside::Page(google::settings(TRAVAIL, GmailPage::Imap)),
-            Outside::Page(google::app_passwords(TRAVAIL)),
-            Outside::OnlineAccounts,
-            Outside::Folder(bench.store_dir("travail")),
-            Outside::Page(google::gmail(TRAVAIL)),
-        ]
-    );
+    // No portal here: the programs, each noted in turn.
+    let mut lines = noted_lines(&notes, 5).await;
+    lines.sort();
+    let mut expected = vec![
+        format!("browser {}", google::settings(TRAVAIL, GmailPage::Imap)),
+        format!("browser {}", google::app_passwords(TRAVAIL)),
+        "online-accounts".to_owned(),
+        format!("files {}", bench.store_dir("travail").display()),
+        format!("browser {}", google::gmail(TRAVAIL)),
+    ];
+    expected.sort();
+    assert_eq!(lines, expected);
 
-    // The sheets, their own lots': asked for.
-    let mut asked_for = Vec::new();
-    for (state, reason, words) in [
-        (SyncState::WaitingToStart, None, "Voir avant de copier"),
-        (
-            SyncState::NeedsSignIn,
-            Some(Reason::GoaAttention),
-            "Se reconnecter",
-        ),
-        (
-            SyncState::NeedsSignIn,
-            Some(Reason::GoaMissing),
-            "Un serveur IMAP",
-        ),
-        (
-            SyncState::NeedsSignIn,
-            Some(Reason::AppPasswordRequired),
-            "Coller le nouveau",
-        ),
+    // "Avant de copier" asked of the sheets (which read the survey the
+    // store keeps: the world's has none).
+    state_of(
+        &mut window,
+        "travail",
+        sync(SyncState::WaitingToStart, None),
+    );
+    let messages = press(&mut window, "Voir avant de copier").await;
+    assert!(
+        messages
+            .iter()
+            .any(|m| matches!(m, Message::Sheet(sheets::Msg::SeeBefore(a)) if *a == travail))
+    );
+    // Signing in again; another way, the add sheet.
+    for (reason, words, reconnecting) in [
+        (Reason::GoaAttention, "Se reconnecter", true),
+        (Reason::GoaMissing, "Un serveur IMAP", false),
+        (Reason::AppPasswordRequired, "Coller le nouveau", true),
     ] {
-        state_of(&mut window, "travail", sync(state, reason));
-        asked_for.extend(sheets(&press(&mut window, words).await));
+        state_of(
+            &mut window,
+            "travail",
+            sync(SyncState::NeedsSignIn, Some(reason)),
+        );
+        press(&mut window, words).await;
+        let sheets = window.sheets();
+        assert_eq!(sheets.reconnect().is_some(), reconnecting, "{words}");
+        assert_eq!(sheets.add().is_some(), !reconnecting, "{words}");
+        close(&mut window).await;
     }
     state_of(&mut window, "travail", up_to_date());
-    asked_for.extend(sheets(&press(&mut window, "Régler Travail").await));
-    let reconnect = |password| Sheet::Reconnect {
-        account: travail.clone(),
-        password,
-    };
-    assert_eq!(
-        asked_for,
-        vec![
-            Sheet::BeforeCopying(travail.clone()),
-            reconnect(false),
-            reconnect(true),
-            reconnect(true),
-            Sheet::Settings(travail.clone()),
-        ]
+    let task = window.update(Message::Sidebar(sidebar::Message::AddAccount));
+    run(&mut window, task).await;
+    assert!(window.sheets().add().is_some());
+    close(&mut window).await;
+    // "Régler", the settings sheet's lot.
+    let messages = press(&mut window, "Régler Travail").await;
+    assert!(
+        messages
+            .iter()
+            .any(|m| matches!(m, Message::Settings(a) if *a == travail))
     );
-    // Nothing else reached the background process.
+    // Nothing else of the sidebar's reached the background process.
     assert_eq!(fake.asked().len(), 3);
 }
 
@@ -767,8 +782,9 @@ async fn each_action_asks_its_request_or_opens_its_page() {
 async fn opening_an_on_demand_account_catches_it_up() {
     let bench = Bench::new();
     bench.seed_world("travail", TRAVAIL);
-    let opened = Opened::default();
-    let (mut window, fake, _link) = linked(&bench, &opened, Vec::new()).await;
+    let notes = bench.sandbox.root().join("started");
+    let (mut window, fake, _link) =
+        linked(&bench, noting_desktop(&bench, &notes), Vec::new()).await;
     // Perso tells: opened, nothing asked.
     press(&mut window, "Perso").await;
     assert_eq!(window.current(), Some(&id("perso")));
@@ -781,20 +797,20 @@ async fn opening_an_on_demand_account_catches_it_up() {
     let catch_up = Request::CatchUp { account: id("leo") };
     assert_eq!(fake.wait_for(2).await, vec![catch_up.clone(), catch_up]);
     assert_eq!(window.current(), Some(&id("leo")));
-    assert!(opened.all().is_empty());
+    // A sheet open takes the keyboard: Alt+1 does nothing.
+    let task = window.update(Message::Sheet(sheets::Msg::OpenAdd));
+    run(&mut window, task).await;
+    let task = window.update(Message::Nth(0));
+    run(&mut window, task).await;
+    assert_eq!(window.current(), Some(&id("leo")));
+    assert!(noted(&notes).is_empty());
 }
 
 #[tokio::test]
 async fn the_places_count_and_a_narrow_window_shows_one_pane() {
     let bench = Bench::new();
     bench.seed_world("travail", TRAVAIL);
-    let mut window = world_window(
-        &bench,
-        Lang::French,
-        Scheme::Light,
-        Opened::default().desktop(),
-    )
-    .await;
+    let mut window = world_window(&bench, Lang::French, Scheme::Light, Desktop::none()).await;
     let counts = *window.sidebar().counts(&id("travail")).unwrap();
     let reader = owl_store::Reader::open(&bench.store_dir("travail"), &id("travail")).unwrap();
     assert_eq!(counts.inbox, reader.inbox_unread().unwrap());

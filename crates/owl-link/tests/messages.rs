@@ -78,6 +78,7 @@ fn requests() -> Vec<Request> {
             server: Some("imap.example.net:993".to_owned()),
             app_password: Some(AppPassword::new("abcd efgh ijkl mnop")),
         },
+        Request::ForgetAttempt { attempt: 3 },
         Request::AddAccount(AddAccount::Attempt {
             attempt: 3,
             name: "Perso".to_owned(),

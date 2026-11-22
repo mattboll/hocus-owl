@@ -1,7 +1,8 @@
 //! `Field`: a labelled input (the mockup's `.fld`), plain or for a
-//! password, as iced's text input in the mockup's frame.
+//! password, as iced's text input in the mockup's frame; a hint under it
+//! when there is a fact to say ("trouvé depuis l'adresse").
 
-use iced::widget::{row, text, text_input};
+use iced::widget::{Id, column, row, text, text_input};
 use iced::{Alignment, Border, Element, Length};
 
 use crate::fonts;
@@ -13,6 +14,8 @@ pub struct Field<'a, Message> {
     value: &'a str,
     placeholder: String,
     password: bool,
+    id: Option<Id>,
+    hint: Option<String>,
     on_input: Option<Box<dyn Fn(String) -> Message + 'a>>,
     on_submit: Option<Message>,
 }
@@ -29,6 +32,8 @@ pub fn field<'a, Message>(
         value,
         placeholder: String::new(),
         password: false,
+        id: None,
+        hint: None,
         on_input: None,
         on_submit: None,
     }
@@ -43,6 +48,18 @@ impl<'a, Message> Field<'a, Message> {
     /// Its characters hidden: an app password.
     pub fn password(mut self) -> Self {
         self.password = true;
+        self
+    }
+
+    /// Its widget's id: what focuses it, what a test types into.
+    pub fn id(mut self, id: impl Into<Id>) -> Self {
+        self.id = Some(id.into());
+        self
+    }
+
+    /// A line under the input, in small words.
+    pub fn hint(mut self, hint: impl Into<String>) -> Self {
+        self.hint = Some(hint.into());
         self
     }
 
@@ -82,22 +99,41 @@ impl<'a, Message: Clone + 'a> From<Field<'a, Message>> for Element<'a, Message> 
                     selection: accent.bg,
                 }
             });
+        if let Some(id) = f.id {
+            input = input.id(id);
+        }
         if let Some(on_input) = f.on_input {
             input = input.on_input(on_input);
         }
         if let Some(message) = f.on_submit {
             input = input.on_submit(message);
         }
-        row![
-            text(f.label)
-                .size(12.5)
-                .font(fonts::MANROPE_SEMIBOLD)
-                .color(t.dim)
-                .width(110),
-            input,
-        ]
-        .spacing(10)
-        .align_y(Alignment::Center)
-        .into()
+        let label = text(f.label)
+            .size(12.5)
+            .font(fonts::MANROPE_SEMIBOLD)
+            .color(t.dim)
+            .width(110);
+        match f.hint {
+            None => row![label, input]
+                .spacing(10)
+                .align_y(Alignment::Center)
+                .into(),
+            // The label stays across from the input, the hint under it.
+            Some(hint) => row![
+                column![label.height(34).align_y(Alignment::Center)],
+                column![
+                    input,
+                    text(hint)
+                        .size(12.0)
+                        .line_height(1.45)
+                        .font(fonts::MANROPE)
+                        .color(t.faint),
+                ]
+                .spacing(4)
+                .width(Length::Fill),
+            ]
+            .spacing(10)
+            .into(),
+        }
     }
 }

@@ -9,8 +9,8 @@ use iced::{Alignment, Border, Color, Element, Length, Shadow, Vector};
 use crate::fonts;
 use crate::theme::{Accent, Look};
 use crate::ui::icon::{Icon, icon};
-use crate::ui::progress;
 use crate::ui::text as cut;
+use crate::ui::{progress, spinner};
 
 /// What a room shows at its right.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -188,7 +188,13 @@ impl<'a, Message: Clone + 'a> From<Room<Message>> for Element<'a, Message> {
             Side::Ring(percent) => progress::ring(percent, 16.0, own.acc, t.sel),
             Side::Pause => icon(Icon::Pause, 14.0, t.faint),
             Side::Offline => icon(Icon::CloudOff, 15.0, t.faint),
-            Side::Spinner(turn) => progress::spinner(turn, 14.0, own.acc, t.sel),
+            Side::Spinner(turn) => spinner::spinner(
+                Look {
+                    accent: own,
+                    ..look
+                },
+                turn,
+            ),
             Side::BellOff => icon(Icon::BellOff, 15.0, t.faint),
             Side::Important(n) => count(n, t.important, Color::WHITE, 6.0),
             Side::Unread => dot(UNREAD),

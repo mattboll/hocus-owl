@@ -184,8 +184,7 @@ impl Sidebar {
             }
             Message::Frame(at) => {
                 let from = *self.spun_from.get_or_insert(at);
-                let seconds = at.duration_since(from).as_secs_f32();
-                self.turn = (seconds / ui::progress::SPIN_SECONDS).fract();
+                self.turn = ui::spinner::phase(at.duration_since(from).as_millis());
                 Task::none()
             }
             _ => Task::none(),

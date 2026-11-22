@@ -164,6 +164,8 @@ struct Held {
 enum Command {
     /// An account's flags changed: `PropertiesChanged`.
     Changed(String),
+    /// The user added an account in GNOME's Settings.
+    Add(String),
     Remove(String),
 }
 
@@ -291,6 +293,21 @@ impl<'b> FakeGoa<'b> {
         self.change(id, |a| a.attention_needed = false);
     }
 
+    /// The user added `account` in GNOME's Settings: served from now on,
+    /// its interfaces announced.
+    pub fn add(&self, account: GoaAccount) {
+        let id = account.id.clone();
+        self.shared
+            .accounts
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push(Held {
+                account,
+                current: None,
+            });
+        self.send(Command::Add(id));
+    }
+
     /// The user removed the account.
     pub fn remove(&self, id: &str) {
         self.send(Command::Remove(id.to_owned()));
@@ -373,6 +390,16 @@ async fn serve(
                 let account = account.get().await;
                 let _ = account.attention_needed_changed(emitter).await;
                 let _ = account.mail_disabled_changed(emitter).await;
+            }
+            Command::Add(id) => {
+                let path = account_path(&id);
+                let object = |id: &str| Object {
+                    shared: Arc::clone(&shared),
+                    id: id.to_owned(),
+                };
+                let _ = server.at(path.as_str(), Account(object(&id))).await;
+                let _ = server.at(path.as_str(), OAuth2Based(object(&id))).await;
+                let _ = server.at(path.as_str(), Mail(object(&id))).await;
             }
             Command::Remove(id) => {
                 let path = account_path(&id);
