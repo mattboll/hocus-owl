@@ -7,12 +7,10 @@
 use owl_bench::Sandbox;
 use owl_config::Account;
 use owl_store::{Audience, Content, NewMessage, Options, Store};
-use owl_sync::apart::{UNSURE, audience, outgoing, version};
+use owl_sync::apart::{audience, outgoing, version};
 use owl_sync::rescan::rescan_step;
+use owl_types::apart::{CONFIDENTIAL, SECRET, UNSURE};
 use owl_types::{AccountId, AgentsRead, LocalId, Origin};
-
-const SECRET: u8 = 1;
-const CONFIDENTIAL: u8 = 2;
 
 fn plain(subject: &str, body: &str) -> Vec<u8> {
     format!(

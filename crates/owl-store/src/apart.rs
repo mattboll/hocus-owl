@@ -6,6 +6,7 @@
 //! commits its verdict with the index entry it covers.
 
 use owl_types::LocalId;
+use owl_types::apart::UNCHECKED;
 use rusqlite::{OptionalExtension, Transaction, params};
 
 use crate::error::StoreError;
@@ -22,12 +23,6 @@ pub struct Apart {
     pub reasons: u8,
     pub version: u32,
 }
-
-/// In a conversation's state only: one of its messages was never checked,
-/// or under other rules than the store's.
-pub(crate) const UNCHECKED: u8 = 8;
-/// In a conversation's state only: the user set it apart by hand.
-pub(crate) const BY_HAND: u8 = 16;
 
 /// Every conversation's state worked out again from what its messages
 /// give (migration 0005's view), and carried on them.

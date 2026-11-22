@@ -13,13 +13,12 @@ use owl_store::{
     Apart, Audience, ByHand, Content, ConversationId, Decision, Put, Reader, RescanAt, Step, Store,
     TextStatus, ThreadId,
 };
+use owl_types::apart::{CONFIDENTIAL, SECRET};
 use owl_types::{AgentsRead, LocalId};
 
 use crate::common::{Bench, Mail, Writer, account};
 
 const RULES: u32 = 2;
-const SECRET: u8 = 1;
-const CONFIDENTIAL: u8 = 2;
 
 fn checked(reasons: u8) -> Apart {
     Apart {

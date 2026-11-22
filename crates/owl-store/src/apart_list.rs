@@ -6,14 +6,10 @@
 use owl_types::LocalId;
 use rusqlite::{Connection, params_from_iter};
 
-use crate::apart::{BY_HAND, UNCHECKED};
 use crate::error::StoreError;
-use crate::query::{APART_UNSURE, Bind, ConversationId, counted, senders_sets};
+use crate::query::{Bind, ConversationId, counted, senders_sets};
 use crate::reading::{Person, from_of};
-
-/// owl-apart's bits in a conversation's state.
-const SECRET: u8 = 1;
-const CONFIDENTIAL: u8 = 2;
+use owl_types::apart::{BY_HAND, CONFIDENTIAL, SECRET, UNCHECKED, UNSURE};
 
 /// Why a conversation is set apart.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -37,7 +33,7 @@ impl ApartReason {
             (state & CONFIDENTIAL != 0, ApartReason::Confidential),
             (by_sender, ApartReason::Sender),
             (state & BY_HAND != 0, ApartReason::ByHand),
-            (state & APART_UNSURE != 0, ApartReason::Unsure),
+            (state & UNSURE != 0, ApartReason::Unsure),
             (state & UNCHECKED != 0, ApartReason::Unchecked),
         ]
         .into_iter()
@@ -141,7 +137,7 @@ pub(crate) fn list(
                  coalesce(sum((r & {CONFIDENTIAL}) <> 0), 0),
                  coalesce(sum(s), 0),
                  coalesce(sum((r & {BY_HAND}) <> 0), 0),
-                 coalesce(sum((r & {APART_UNSURE}) <> 0), 0),
+                 coalesce(sum((r & {UNSURE}) <> 0), 0),
                  coalesce(sum((r & {UNCHECKED}) <> 0), 0)
              FROM listed"
         ))

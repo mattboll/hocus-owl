@@ -1,6 +1,8 @@
 //! The shared vocabulary of hocus-owl, no I/O: account ids, message
 //! identities, gestures, rights and who acts (foundations.md, section 1).
 
+pub mod apart;
+
 mod account;
 mod acting;
 mod message;

@@ -12,6 +12,7 @@ use owl_config::{Presence, SignInMethod};
 use owl_link::{CallError, Client, SyncState};
 use owl_query::{Clock, Day};
 use owl_store::{Audience, Content, NewMessage, Options, Reader, Store};
+use owl_types::apart::SECRET;
 use owl_types::{AgentsRead, Origin};
 use rustix::process::Signal;
 
@@ -19,7 +20,6 @@ use crate::common::{Bench, Daemon, account, id};
 
 const IDENTITY: &str = "Ada.Lovelace@gmail.com";
 const GOA_ID: &str = "account_1763000000_0";
-const SECRET: u8 = 1;
 /// Long enough under load.
 const PATIENCE: Duration = Duration::from_secs(90);
 
