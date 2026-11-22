@@ -56,6 +56,8 @@ struct Mail<'a> {
     mailbox: &'a str,
     /// Its verdict, as the writer commits it.
     apart: Apart,
+    /// Its facts say a person wrote to the account directly.
+    direct: bool,
 }
 
 impl Default for Mail<'_> {
@@ -73,6 +75,7 @@ impl Default for Mail<'_> {
             seen: true,
             mailbox: ALL_MAIL,
             apart: Apart::default(),
+            direct: false,
         }
     }
 }
@@ -128,6 +131,10 @@ fn put(store: &mut Store, mail: &Mail<'_>) -> LocalId {
                 .collect(),
             visible_text: mail.text.clone(),
             apart: mail.apart,
+            facts: mail.direct.then(|| owl_facts::Facts {
+                direct: true,
+                ..owl_facts::Facts::default()
+            }),
             ..NewMessage::default()
         })
         .unwrap()
@@ -959,13 +966,32 @@ fn the_tray_counts_unread_conversations_in_the_inbox_as_the_user_sees_it() {
             seen: false,
             ..Mail::default()
         },
+        // A person writes directly, in a conversation already unread; and
+        // a direct mail already read.
+        Mail {
+            n: 7,
+            thread: 1,
+            labels: inbox,
+            seen: false,
+            direct: true,
+            ..Mail::default()
+        },
+        Mail {
+            n: 8,
+            labels: inbox,
+            direct: true,
+            ..Mail::default()
+        },
     ];
     for mail in &mails {
         put(&mut store, mail);
     }
     let reader = owl_store::Reader::open(&bench.dir, &bench.account).unwrap();
-    let unread = || reader.inbox_unread().unwrap().unread;
-    assert_eq!(unread(), 2);
+    let counts = || {
+        let inbox = reader.inbox_unread().unwrap();
+        (inbox.unread, inbox.important)
+    };
+    assert_eq!(counts(), (2, 1));
 
     let user = Who {
         actor: Actor::User,
@@ -993,11 +1019,18 @@ fn the_tray_counts_unread_conversations_in_the_inbox_as_the_user_sees_it() {
     // Gestures not sent yet count: the conversation stays while one of
     // its mails is unread.
     record(GestureKind::MarkRead, 1);
-    assert_eq!(unread(), 2);
+    assert_eq!(counts(), (2, 1));
     record(GestureKind::MarkRead, 2);
-    assert_eq!(unread(), 1);
+    assert_eq!(counts(), (2, 1));
+    // The direct mail read: the conversation is no longer important, nor
+    // unread.
+    record(GestureKind::MarkRead, 7);
+    assert_eq!(counts(), (1, 0));
     record(GestureKind::Archive, 6);
-    assert_eq!(unread(), 0);
+    assert_eq!(counts(), (0, 0));
     record(GestureKind::MarkUnread, 3);
-    assert_eq!(unread(), 1);
+    assert_eq!(counts(), (1, 0));
+    // Unread again, the direct mail is important again.
+    record(GestureKind::MarkUnread, 8);
+    assert_eq!(counts(), (2, 1));
 }
