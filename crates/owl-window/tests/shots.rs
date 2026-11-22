@@ -666,7 +666,7 @@ mod sheets {
     const PERSO: &str = "alex.martin.perso@gmail.com";
     const LEO: &str = "leo.martin@lycee-jean-moulin.example";
 
-    fn window(lang: Lang, scheme: Scheme, world: bool) -> Window {
+    pub(super) fn window(lang: Lang, scheme: Scheme, world: bool) -> Window {
         let paths = Paths::from_lookup(|name| match name {
             "HOME" => Some("/home/alex".into()),
             "XDG_RUNTIME_DIR" => Some("/nonexistent/run".into()),
@@ -727,15 +727,15 @@ mod sheets {
         window
     }
 
-    fn send(window: &mut Window, message: Message) {
+    pub(super) fn send(window: &mut Window, message: Message) {
         let _ = window.update(message);
     }
 
-    fn sheet(window: &mut Window, msg: Msg) {
+    pub(super) fn sheet(window: &mut Window, msg: Msg) {
         send(window, Message::Sheet(msg));
     }
 
-    fn answer(window: &mut Window, answer: Answer) {
+    pub(super) fn answer(window: &mut Window, answer: Answer) {
         let msg = window.sheets().answering(answer);
         sheet(window, msg);
     }
@@ -1078,6 +1078,185 @@ mod sheets {
                 );
                 sheet(&mut w, Msg::OpenReconnect(id("leo")));
                 shot("reconnect-password-server", &w);
+            }
+        }
+    }
+}
+
+mod settings {
+    //! An account's settings (window-reading.md, section 9): the sheet in
+    //! each agents' reading, the set-apart part with its senders, its
+    //! counts and "Voir lesquelles", a refusal, the agents cut off;
+    //! removing, its copy kept or erased, at Gmail and at a server; a kept
+    //! copy's own sheet and its erasing. The daemon's answers are the
+    //! test's own.
+
+    use owl_link::{AccountRights, AccountStatus, AccountsAnswer, Event, Problem, StatusAnswer};
+    use owl_store::ApartCounts;
+    use owl_types::AgentsRead;
+    use owl_window::link::LinkEvent;
+    use owl_window::sheets::{Answer, Msg, Setting, settings};
+    use owl_window::theme::Scheme;
+    use owl_window::{Message, Window};
+    use owl_words::Lang;
+
+    use super::sheets::{answer, send, sheet, window};
+    use super::{scheme_name, shoot, shots};
+    use crate::common::id;
+
+    /// Tall enough for the whole sheet.
+    const SIZE: (f32, f32) = (1280.0, 1500.0);
+
+    /// The world's accounts, `edit` applied, as the daemon tells them;
+    /// agents on or cut off.
+    fn told(window: &mut Window, agents_on: bool, edit: impl FnOnce(&mut [AccountRights])) {
+        let mut accounts = window.accounts().to_vec();
+        edit(&mut accounts);
+        send(
+            window,
+            Message::Link(LinkEvent::Event(Box::new(Event::Accounts(
+                AccountsAnswer {
+                    agents_on,
+                    accounts,
+                },
+            )))),
+        );
+    }
+
+    fn of<'a>(accounts: &'a mut [AccountRights], account: &str) -> &'a mut AccountRights {
+        accounts.iter_mut().find(|a| a.id == id(account)).unwrap()
+    }
+
+    /// The settings of `account` open, its size and what is set apart as
+    /// the daemon and the store would say.
+    fn open(window: &mut Window, account: &str) {
+        sheet(window, Msg::OpenSettings(id(account)));
+        let status = StatusAnswer {
+            accounts: ["travail", "perso", "leo"]
+                .into_iter()
+                .map(|a| AccountStatus {
+                    id: id(a),
+                    name: a.to_owned(),
+                    state: "ready".to_owned(),
+                    words: None,
+                    messages: 48_213,
+                    size: 21_400_000_000,
+                    address: None,
+                    sync: None,
+                    wire: None,
+                })
+                .collect(),
+        };
+        answer(window, Answer::Status(Ok(status)));
+        let settings = window
+            .accounts()
+            .iter()
+            .find(|a| a.id == id(account))
+            .and_then(|a| a.settings.as_ref())
+            .unwrap();
+        let apart = owl_window::app::apart_of(settings);
+        answer(
+            window,
+            Answer::Counted(
+                id(account),
+                apart,
+                Some(ApartCounts {
+                    conversations: 6,
+                    secret: 2,
+                    confidential: 1,
+                    sender: 2,
+                    by_hand: 1,
+                    unsure: 0,
+                    unchecked: 0,
+                }),
+            ),
+        );
+    }
+
+    fn senders(accounts: &mut [AccountRights]) {
+        of(accounts, "travail")
+            .settings
+            .as_mut()
+            .unwrap()
+            .set_apart_senders = vec![
+            "@verrieres-lenoir.example".to_owned(),
+            "rh@ondine.example".to_owned(),
+        ];
+    }
+
+    #[test]
+    #[ignore = "the maintainer's screenshots: OWL_SHOTS=<folder> … --run-ignored only"]
+    fn the_settings_sheet() {
+        let dir = shots();
+        for scheme in [Scheme::Light, Scheme::Dark] {
+            for lang in Lang::ALL {
+                let suffix = format!("{}-{}", scheme_name(scheme), lang.code());
+                let shot = |name: &str, window: &Window| {
+                    shoot(
+                        &dir,
+                        &format!("settings-{name}-{suffix}"),
+                        SIZE,
+                        window.look(),
+                        window.view(),
+                    );
+                };
+
+                // Travail, all but what is set apart: its checks, its
+                // senders, its counts and "Voir lesquelles".
+                let mut w = window(lang, scheme, true);
+                told(&mut w, true, senders);
+                open(&mut w, "travail");
+                shot("read-most", &w);
+                // A sender the daemon refuses, under the field.
+                sheet(
+                    &mut w,
+                    Msg::Settings(settings::Msg::Sender("pas une adresse".to_owned())),
+                );
+                sheet(&mut w, Msg::Settings(settings::Msg::AddSender));
+                answer(
+                    &mut w,
+                    Answer::Setting(
+                        Setting::Senders(Vec::new()),
+                        Err(Problem::new("bad_setting", "x")),
+                    ),
+                );
+                shot("sender-refused", &w);
+
+                // Everything; nothing (a new account's), the agents cut.
+                let mut w = window(lang, scheme, true);
+                told(&mut w, true, |a| {
+                    of(a, "travail").agents_read = AgentsRead::All;
+                });
+                open(&mut w, "travail");
+                shot("read-all", &w);
+                let mut w = window(lang, scheme, true);
+                open(&mut w, "perso");
+                shot("read-nothing", &w);
+                told(&mut w, false, |_| {});
+                shot("agents-cut", &w);
+
+                // Removing Travail (GNOME's): kept, then erased.
+                let mut w = window(lang, scheme, true);
+                open(&mut w, "travail");
+                sheet(&mut w, Msg::Settings(settings::Msg::Remove));
+                shot("remove-keep", &w);
+                sheet(&mut w, Msg::Settings(settings::Msg::Keep(false)));
+                shot("remove-erase", &w);
+                // Léo, at its school's server with a password.
+                let mut w = window(lang, scheme, true);
+                open(&mut w, "leo");
+                sheet(&mut w, Msg::Settings(settings::Msg::Remove));
+                shot("remove-server", &w);
+
+                // Travail kept: "Copies gardées", its sheet, its erasing.
+                let mut w = window(lang, scheme, true);
+                told(&mut w, true, |a| {
+                    of(a, "travail").settings.as_mut().unwrap().kept = true;
+                });
+                open(&mut w, "travail");
+                shot("kept", &w);
+                sheet(&mut w, Msg::Settings(settings::Msg::Erase));
+                shot("kept-erase", &w);
             }
         }
     }

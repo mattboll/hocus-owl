@@ -1,39 +1,45 @@
-//! The sheets that sign accounts in (window-reading.md, sections 8 and
-//! 10): adding an account ([`add`]), and signing one in again
-//! ([`reconnect`]). Each is a state machine of its steps; what it asks the
-//! background process, what it starts outside (GNOME's Settings, the
-//! browser) and what it reads back come out as an [`Effect`], which
-//! [`Sheets`] turns into a task. The window writes nothing: the daemon
-//! writes the configuration, the keyring and the store, and only at
-//! "Suivant".
+//! The window's sheets over accounts (window-reading.md, sections 8, 9
+//! and 10): adding an account ([`add`]), signing one in again
+//! ([`reconnect`]), its settings and its removal ([`settings`]). Each is
+//! a state machine of its steps; what it asks the background process,
+//! what it starts outside (GNOME's Settings, the browser) and what it
+//! reads back come out as an [`Effect`], which [`Sheets`] turns into a
+//! task. The window writes nothing: the daemon writes the configuration,
+//! the keyring and the store, and a sheet shows what it answers.
 
 pub mod add;
 pub mod reconnect;
+pub mod settings;
 
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use iced::widget::Id;
-use iced::{Element, Subscription, Task};
+use iced::widget::{Id, row, text};
+use iced::{Alignment, Element, Subscription, Task};
 use owl_config::{Colour, Presence, SignInMethod};
 use owl_link::{
-    AccountRights, AddAccount, AddAccountAnswer, AppPassword, CallError, Client, CopyFacts,
-    DesktopAccountsAnswer, DoneAnswer, FoundServer, Problem, Request, StartCopyAnswer, SurveyEvent,
-    SyncStatus, TrySignInAnswer,
+    AccountRights, AddAccount, AddAccountAnswer, AgentsRightsAnswer, AppPassword, CallError,
+    Client, CopyFacts, DesktopAccountsAnswer, DoneAnswer, FoundServer, Problem, Request,
+    StartCopyAnswer, StatusAnswer, SurveyEvent, SyncStatus, TrySignInAnswer,
 };
-use owl_types::{AccountId, Reason};
-use owl_words::{Lang, add as words, sign_in};
+use owl_store::{AgentsApart, ApartCounts};
+use owl_types::{AccountId, AgentsRead, Reason};
+use owl_words::{Lang, account as account_words, add as words, sign_in};
 use serde::de::DeserializeOwned;
 
 use crate::app::Message;
+use crate::clock::Clock;
 use crate::desktop::Desktop;
+use crate::fonts;
+use crate::list::Place;
 use crate::stores::{Store, StoreFailure};
-use crate::theme::{Accent, Look, Scheme};
+use crate::theme::{Accent, Look, Scheme, parse};
 use crate::ui;
 
 pub use add::Add;
 pub use reconnect::Reconnect;
+pub use settings::Settings;
 
 /// What the window holds of the accounts, for a sheet.
 pub struct Ctx<'a> {
@@ -56,10 +62,13 @@ pub enum Msg {
     OpenReconnect(AccountId),
     /// "Voir avant de copier", on a copy waiting for the user's go.
     SeeBefore(AccountId),
+    /// "Régler <compte>".
+    OpenSettings(AccountId),
     /// "Annuler", "Plus tard", Escape, a click outside.
     Close,
     Add(add::Msg),
     Reconnect(reconnect::Msg),
+    Settings(settings::Msg),
     /// The answer to what sheet `n` asked or started.
     Answer(u64, Box<Answer>),
     /// GNOME's accounts changed (the `desktop_accounts` event).
@@ -87,6 +96,33 @@ pub enum Answer {
     Opened(Outside, Result<(), String>),
     /// A waiting copy's survey, read back from its store.
     Facts(AccountId, Option<CopyFacts>),
+    /// A setting of the settings sheet, as the daemon now has the account
+    /// (none for agents' rights, whose answer is theirs).
+    Setting(Setting, Result<Option<Box<AccountRights>>, Problem>),
+    /// "Tout couper", "Rebrancher".
+    Agents(bool, Result<DoneAnswer, Problem>),
+    /// Removed, its copy kept or not.
+    Removed(bool, Result<DoneAnswer, Problem>),
+    /// A kept copy erased.
+    Erased(Result<DoneAnswer, Problem>),
+    /// The accounts' sizes, as the daemon counts them.
+    Status(Result<StatusAnswer, Problem>),
+    /// What is set apart in an account under these settings, counted from
+    /// its store.
+    Counted(AccountId, AgentsApart, Option<ApartCounts>),
+}
+
+/// A setting the settings sheet asks for an account.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Setting {
+    Name(String),
+    Colour(Colour),
+    Presence(Presence),
+    Read(AgentsRead),
+    Secrets(bool),
+    Confidential(bool),
+    /// The whole list.
+    Senders(Vec<String>),
 }
 
 /// What a sheet asks of the background process.
@@ -123,6 +159,17 @@ pub enum Ask {
         account: AccountId,
         app_password: Option<AppPassword>,
     },
+    Setting(AccountId, Setting),
+    /// "Les agents (MCP)", in every account.
+    Agents(bool),
+    Remove {
+        account: AccountId,
+        keep: bool,
+    },
+    /// A kept copy erased.
+    Erase(AccountId),
+    /// Each account's size on disk.
+    Status,
 }
 
 /// What a sheet starts outside the window.
@@ -144,6 +191,14 @@ pub enum Effect {
     FindLater(u64),
     /// The sheet closes; the account is shown when one is named.
     Close(Option<AccountId>),
+    /// The sheet closes on a list of an account: "Voir lesquelles".
+    Show(AccountId, Place),
+    /// The sheet that signs `account` in again in place of this one; why
+    /// it needs it, when the daemon just said.
+    Reconnect(AccountId, Option<Reason>),
+    /// What is set apart in `account` under these settings, counted from
+    /// its store.
+    Count(AccountId, AgentsApart),
     Many(Vec<Effect>),
 }
 
@@ -151,6 +206,7 @@ pub enum Effect {
 enum Open {
     Add(Box<Add>),
     Reconnect(Reconnect),
+    Settings(Box<Settings>),
 }
 
 pub struct Sheets {
@@ -209,6 +265,24 @@ impl Sheets {
         }
     }
 
+    /// The settings sheet's state, for the tests.
+    pub fn settings(&self) -> Option<&Settings> {
+        match &self.open {
+            Some(Open::Settings(s)) => Some(s),
+            _ => None,
+        }
+    }
+
+    /// The accounts changed: a settings sheet whose account went closes;
+    /// one still there counts what is set apart again.
+    pub fn accounts(&mut self, ctx: &Ctx<'_>) -> Task<Message> {
+        let effect = match &mut self.open {
+            Some(Open::Settings(s)) => s.accounts(ctx),
+            _ => Effect::None,
+        };
+        self.run(effect, ctx)
+    }
+
     /// No account yet: the first-start sheet, which cannot be closed
     /// before an account is added.
     pub fn first_start(&mut self, ctx: &Ctx<'_>) -> Task<Message> {
@@ -224,7 +298,7 @@ impl Sheets {
         let effect = match &mut self.open {
             Some(Open::Add(add)) => add.linked(ctx.lang),
             Some(Open::Reconnect(r)) => r.linked(),
-            None => Effect::None,
+            Some(Open::Settings(_)) | None => Effect::None,
         };
         self.run(effect, ctx)
     }
@@ -246,7 +320,13 @@ impl Sheets {
         self.run(Effect::Ask(Ask::DesktopAccounts), ctx)
     }
 
-    pub fn update(&mut self, msg: Msg, ctx: &Ctx<'_>) -> (Task<Message>, Option<AccountId>) {
+    /// `msg` handled; once the sheet closes, the account and the list it
+    /// names, to show.
+    pub fn update(
+        &mut self,
+        msg: Msg,
+        ctx: &Ctx<'_>,
+    ) -> (Task<Message>, Option<(AccountId, Place)>) {
         let effect = match msg {
             Msg::OpenAdd => {
                 if self.open.is_some() {
@@ -302,9 +382,21 @@ impl Sheets {
                     None,
                 );
             }
+            Msg::OpenSettings(account) => {
+                if self.open.is_some() {
+                    return (Task::none(), None);
+                }
+                let Some((settings, effect)) = Settings::open(&account, ctx) else {
+                    return (Task::none(), None);
+                };
+                self.n += 1;
+                self.open = Some(Open::Settings(Box::new(settings)));
+                effect
+            }
             Msg::Close => match &mut self.open {
                 Some(Open::Add(add)) => add.close(),
                 Some(Open::Reconnect(r)) => r.close(),
+                Some(Open::Settings(s)) => s.close(ctx),
                 None => Effect::None,
             },
             Msg::Add(msg) => match &mut self.open {
@@ -313,6 +405,10 @@ impl Sheets {
             },
             Msg::Reconnect(msg) => match &mut self.open {
                 Some(Open::Reconnect(r)) => r.update(msg, ctx.lang),
+                _ => Effect::None,
+            },
+            Msg::Settings(msg) => match &mut self.open {
+                Some(Open::Settings(s)) => s.update(msg, ctx),
                 _ => Effect::None,
             },
             Msg::Answer(n, answer) => {
@@ -339,13 +435,14 @@ impl Sheets {
                 match &mut self.open {
                     Some(Open::Add(add)) => add.answered(*answer, ctx.lang),
                     Some(Open::Reconnect(r)) => r.answered(*answer, ctx.lang),
+                    Some(Open::Settings(s)) => s.answered(*answer, ctx),
                     None => Effect::None,
                 }
             }
             Msg::Desktop(list) => match &mut self.open {
                 Some(Open::Add(add)) => add.answered(Answer::Desktop(Ok(list)), ctx.lang),
                 Some(Open::Reconnect(r)) => r.answered(Answer::Desktop(Ok(list)), ctx.lang),
-                None => Effect::None,
+                Some(Open::Settings(_)) | None => Effect::None,
             },
             Msg::Survey(survey) => match &mut self.open {
                 Some(Open::Add(add)) => add.surveyed(*survey, ctx.lang),
@@ -410,10 +507,50 @@ impl Sheets {
                     Message::Sheet(Msg::Add(add::Msg::Find(typed)))
                 })
             }
-            Effect::Close(_) => {
+            Effect::Close(_) | Effect::Show(..) => {
                 // The attempt and its password, if any, go with the sheet.
                 self.open = None;
                 Task::none()
+            }
+            Effect::Reconnect(account, reason) => {
+                match Reconnect::of(&account, ctx) {
+                    Some(reconnect) => {
+                        self.n += 1;
+                        self.open = Some(Open::Reconnect(reconnect.because(reason)));
+                    }
+                    None => self.open = None,
+                }
+                Task::none()
+            }
+            Effect::Count(account, apart) => {
+                let Some(Ok(store)) = ctx.stores.get(&account) else {
+                    return Task::none();
+                };
+                let store = store.clone();
+                let asked = apart.clone();
+                Task::perform(
+                    async move {
+                        let counted = store
+                            .read(move |r| r.set_apart_list(apart.mask, &apart.senders, 0, None))
+                            .await;
+                        let counts = match counted {
+                            Ok(Ok(list)) => Some(list.counts),
+                            Ok(Err(e)) => {
+                                tracing::warn!(error = %e, "counting what is set apart");
+                                None
+                            }
+                            Err(e) => {
+                                tracing::warn!(error = %e, "counting what is set apart");
+                                None
+                            }
+                        };
+                        (account, counts)
+                    },
+                    move |(account, counts)| {
+                        let counted = Answer::Counted(account, asked, counts);
+                        Message::Sheet(Msg::Answer(n, Box::new(counted)))
+                    },
+                )
             }
         }
     }
@@ -427,6 +564,7 @@ impl Sheets {
         let spinning = match open {
             Open::Add(add) => add.spinning(),
             Open::Reconnect(r) => r.spinning(),
+            Open::Settings(_) => false,
         };
         let events = iced::event::listen_with(|event, _, _| match event {
             iced::Event::Window(iced::window::Event::Focused) => Some(Message::Sheet(Msg::Focused)),
@@ -450,33 +588,54 @@ impl Sheets {
     /// The open sheet over `under`.
     pub fn view<'a>(
         &'a self,
-        lang: Lang,
-        scheme: Scheme,
+        around: Around<'a>,
         under: Element<'a, Message>,
     ) -> Element<'a, Message> {
         let see = Seen {
-            lang,
-            scheme,
+            lang: around.lang,
+            scheme: around.scheme,
             phase: self.phase,
             desktop: &self.desktop,
+            around,
         };
+        let close = Some(Message::Sheet(Msg::Close));
         match &self.open {
             None => under,
             Some(Open::Add(add)) => add
                 .view(&see)
                 .over(under, add.closable().then_some(Message::Sheet(Msg::Close))),
-            Some(Open::Reconnect(r)) => r.view(&see).over(under, Some(Message::Sheet(Msg::Close))),
+            Some(Open::Reconnect(r)) => r.view(&see).over(under, close),
+            Some(Open::Settings(s)) => match s.view(&see) {
+                Some(sheet) => sheet.over(under, close),
+                // Its account gone: nothing to set.
+                None => under,
+            },
         }
     }
 }
 
-/// The account a closing effect shows, if it closes the sheet.
-fn shown(effect: &Effect) -> Option<Option<AccountId>> {
+/// The account and the list a closing effect shows, if it closes the
+/// sheet: an account named, its inbox.
+fn shown(effect: &Effect) -> Option<Option<(AccountId, Place)>> {
     match effect {
-        Effect::Close(show) => Some(show.clone()),
+        Effect::Close(show) => Some(show.clone().map(|a| (a, Place::Inbox))),
+        Effect::Show(account, place) => Some(Some((account.clone(), *place))),
         Effect::Many(effects) => effects.iter().find_map(shown),
         _ => None,
     }
+}
+
+/// What the window shows that a sheet's view reads: the daemon's accounts,
+/// their states, and the agents' switch, as last told.
+#[derive(Clone, Copy)]
+pub struct Around<'a> {
+    pub lang: Lang,
+    pub scheme: Scheme,
+    pub accounts: &'a [AccountRights],
+    pub states: &'a HashMap<AccountId, SyncStatus>,
+    pub clock: Clock,
+    /// "Les agents (MCP)", in every account.
+    pub agents_on: bool,
 }
 
 /// What a sheet's view is drawn with.
@@ -485,6 +644,7 @@ pub struct Seen<'a> {
     pub scheme: Scheme,
     pub phase: f32,
     pub desktop: &'a Desktop,
+    pub around: Around<'a>,
 }
 
 impl Seen<'_> {
@@ -492,6 +652,64 @@ impl Seen<'_> {
     pub fn look(&self, colour: &Colour) -> Look {
         Look::new(self.scheme, Accent::of_colour(colour, self.scheme))
     }
+}
+
+/// "Couleur": the six colours as swatches, `chosen` ringed.
+pub(super) fn colours<'a>(
+    look: Look,
+    lang: Lang,
+    chosen: &Colour,
+    on: impl Fn(Colour) -> Message,
+) -> Element<'a, Message> {
+    let swatches = COLOURS.iter().filter_map(|hex| {
+        let colour = Colour::try_from((*hex).to_owned()).ok()?;
+        Some((parse(hex)?, on(colour)))
+    });
+    row![
+        text(account_words::COLOUR.get(lang))
+            .size(12.5)
+            .font(fonts::MANROPE_SEMIBOLD)
+            .color(look.t.dim)
+            .width(110),
+        ui::swatches(look, swatches, parse(chosen.as_str())),
+    ]
+    .spacing(10)
+    .align_y(Alignment::Center)
+    .into()
+}
+
+/// "Ce compte": the three presences, `chosen` checked.
+pub(super) fn presences<'a>(
+    look: Look,
+    lang: Lang,
+    chosen: Presence,
+    on: impl Fn(Presence) -> Message,
+) -> Element<'a, Message> {
+    let cards = [
+        (
+            Presence::Notify,
+            account_words::NOTIFY,
+            account_words::NOTIFY_LINE,
+        ),
+        (
+            Presence::Window,
+            account_words::WINDOW,
+            account_words::WINDOW_LINE,
+        ),
+        (
+            Presence::OnDemand,
+            account_words::ON_DEMAND,
+            account_words::ON_DEMAND_LINE,
+        ),
+    ]
+    .into_iter()
+    .map(|(presence, title, line)| {
+        ui::choice(look, title.get(lang), chosen == presence)
+            .line(line.get(lang))
+            .on_press(on(presence))
+            .into()
+    });
+    ui::choices(look, account_words::PRESENCE.get(lang), cards)
 }
 
 fn default_colour() -> Colour {
@@ -606,6 +824,66 @@ fn asked(client: Option<Arc<Client>>, n: u64, ask: Ask) -> Task<Message> {
             n,
             Answer::Reconnected,
         ),
+        Ask::Setting(account, setting) => {
+            let asked = setting.clone();
+            let rights = move |r: Result<AccountRights, Problem>| {
+                Answer::Setting(asked.clone(), r.map(|r| Some(Box::new(r))))
+            };
+            let set = |name, colour, presence, secrets, confidential| Request::SetAccount {
+                account: account.clone(),
+                name,
+                colour,
+                presence,
+                set_apart_secrets: secrets,
+                set_apart_confidential: confidential,
+            };
+            match setting {
+                Setting::Name(name) => {
+                    call(client, set(Some(name), None, None, None, None), n, rights)
+                }
+                Setting::Colour(c) => call(client, set(None, Some(c), None, None, None), n, rights),
+                Setting::Presence(p) => {
+                    call(client, set(None, None, Some(p), None, None), n, rights)
+                }
+                Setting::Secrets(on) => {
+                    call(client, set(None, None, None, Some(on), None), n, rights)
+                }
+                Setting::Confidential(on) => {
+                    call(client, set(None, None, None, None, Some(on)), n, rights)
+                }
+                Setting::Senders(senders) => call(
+                    client,
+                    Request::SetApartSenders {
+                        account: account.clone(),
+                        senders,
+                    },
+                    n,
+                    rights,
+                ),
+                Setting::Read(read) => call(
+                    client,
+                    Request::SetAgentsRights {
+                        account: account.to_string(),
+                        read,
+                    },
+                    n,
+                    move |r: Result<AgentsRightsAnswer, Problem>| {
+                        Answer::Setting(Setting::Read(read), r.map(|_| None))
+                    },
+                ),
+            }
+        }
+        Ask::Agents(on) => call(client, Request::SetAgents { on }, n, move |r| {
+            Answer::Agents(on, r)
+        }),
+        Ask::Remove { account, keep } => call(
+            client,
+            Request::RemoveAccount { account, keep },
+            n,
+            move |r| Answer::Removed(keep, r),
+        ),
+        Ask::Erase(account) => call(client, Request::EraseCopy { account }, n, Answer::Erased),
+        Ask::Status => call(client, Request::Status, n, Answer::Status),
     }
 }
 
@@ -697,6 +975,14 @@ pub mod ids {
 
     pub fn new_password() -> Id {
         Id::new("reconnect-password")
+    }
+
+    pub fn account_name() -> Id {
+        Id::new("settings-name")
+    }
+
+    pub fn sender() -> Id {
+        Id::new("settings-sender")
     }
 }
 
