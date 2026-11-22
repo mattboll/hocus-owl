@@ -1,0 +1,645 @@
+//! The reader's protocol (docs/spec/window-reading.md, section 6), on its
+//! standard input and output: frames of a length, a kind and a payload.
+//!
+//! A frame is its length (`u32`, little-endian, of what follows), its kind
+//! (one byte), then its payload. A [`MESSAGE`] frame's payload is a JSON
+//! object; a [`WITH_BYTES`] frame's is the JSON object's length (`u32`), the
+//! object, then raw bytes whose lengths the object gives: a tile's pixels,
+//! a load's body, parts and images. Coordinates are the window's logical
+//! pixels on the page (the mail laid out and fitted), its top at 0; a
+//! tile's pixels are the device's (`scale` times as many).
+
+use std::io::{self, Read, Write};
+
+use serde::{Deserialize, Serialize};
+use tokio::io::{AsyncRead, AsyncReadExt};
+
+/// A frame holding a JSON object.
+pub const MESSAGE: u8 = 1;
+/// A frame holding a JSON object, then raw bytes.
+pub const WITH_BYTES: u8 = 2;
+
+/// No frame is longer: a load's parts and images included.
+pub const MAX_FRAME: usize = 256 << 20;
+
+/// A tile's height, in the window's logical pixels.
+pub const TILE_HEIGHT: u32 = 512;
+
+/// What the window asks of the reader.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Request {
+    /// Lays a mail out; answered with `laid_out`, or `error`.
+    Load(Load),
+    /// The tiles covering `y..y + height`.
+    Paint { doc: u64, y: f32, height: f32 },
+    /// The pointer over the page: a link under it (`hover`), a drag
+    /// selecting (new tiles, then `selection` when it ends).
+    Pointer {
+        doc: u64,
+        x: f32,
+        y: f32,
+        kind: PointerKind,
+    },
+    /// A link focused from the keyboard: its ring drawn, `hover` with its
+    /// box.
+    FocusLink { doc: u64, index: usize },
+    /// Forgets a mail.
+    Drop { doc: u64 },
+}
+
+/// A mail to lay out.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Load {
+    /// The window's number for it, used by every later request and event.
+    pub doc: u64,
+    pub body: Body,
+    /// The message's own parts a `cid:` URL may name, by Content-ID
+    /// (without its angle brackets).
+    pub parts: Vec<(String, Vec<u8>)>,
+    /// Remote images the user allowed, fetched by the window, by URL as the
+    /// mail wrote it. Never sent before the user's gesture.
+    pub images: Vec<(String, Vec<u8>)>,
+    /// The pane's width, in logical pixels.
+    pub width: u32,
+    /// Device pixels per logical pixel.
+    pub scale: f32,
+    pub theme: Theme,
+    /// The `t` view of an HTML mail: its text, links numbered and listed.
+    pub plain: bool,
+    /// The plain view's words after a deceptive link's number, `{domain}`
+    /// standing for the domain its text names; the window's catalogue.
+    pub text_says: String,
+}
+
+/// A mail's body, as the window decoded it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Body {
+    /// HTML as sent: the reader cleans it.
+    Html(String),
+    /// Plain text: the reader draws it as HTML it generates.
+    Text(String),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Theme {
+    Light,
+    Dark,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PointerKind {
+    Move,
+    Down,
+    Up,
+    Leave,
+}
+
+/// What the reader tells the window.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Event {
+    /// First, once: whether it entered its namespaces.
+    Ready {
+        isolation: Isolation,
+    },
+    LaidOut(Box<LaidOut>),
+    Tile(Tile),
+    /// The link under the pointer or focused, by its index in `links`;
+    /// `rect` for a focused one, to scroll it into view.
+    Hover {
+        doc: u64,
+        link: Option<usize>,
+        rect: Option<Rect>,
+    },
+    /// A drag's text, at its end.
+    Selection {
+        doc: u64,
+        text: String,
+    },
+    /// A request that failed; `doc` is none when it could not be read.
+    Error {
+        doc: Option<u64>,
+        code: ErrorCode,
+    },
+}
+
+/// Whether the reader runs in user and network namespaces of its own. Where
+/// the system refuses them it runs without: no network code and the
+/// cleaning step remain (section 6).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "isolation", rename_all = "snake_case")]
+pub enum Isolation {
+    Namespaces,
+    Refused { errno: i32 },
+}
+
+/// A laid-out mail.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LaidOut {
+    pub doc: u64,
+    /// The page's size, in logical pixels: wider than the pane when a mail
+    /// fitted at 0.6 is still wider (scrolled sideways, CONT-60).
+    pub width: f32,
+    pub height: f32,
+    /// How much a wider mail was scaled down to fit, 0.6 to 1.
+    pub zoom: f32,
+    /// The remote images left out, by URL as the mail wrote them.
+    pub remote: Vec<String>,
+    /// Characters the layout hides from the reader (CONT-18), for display
+    /// only.
+    pub hidden_chars: usize,
+    /// Every link the reader sees, in the page's order.
+    pub links: Vec<Link>,
+    /// The body's AccessKit subtree, its own tree id per mail.
+    pub tree: accesskit::TreeUpdate,
+}
+
+/// A link as the reader sees it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Link {
+    /// Its visible text.
+    pub text: String,
+    /// Its real target.
+    pub target: String,
+    /// Its text names a domain other than its target's (CONT-13).
+    pub deceptive: bool,
+}
+
+/// A tile of the page, `y` its top, `w` by `h` device pixels, RGBA.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Tile {
+    pub doc: u64,
+    pub y: u32,
+    pub w: u32,
+    pub h: u32,
+    pub rgba: Vec<u8>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Rect {
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ErrorCode {
+    /// A frame that does not parse.
+    BadRequest,
+    /// A mail the reader does not hold.
+    UnknownDoc,
+    /// The engine failed on this mail: the window shows its text.
+    Render,
+}
+
+// The JSON heads of frames; bytes follow those that carry `len`s.
+
+#[derive(Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+enum RequestHead {
+    Load {
+        doc: u64,
+        body: BodyKind,
+        body_len: usize,
+        parts: Vec<Named>,
+        images: Vec<Named>,
+        width: u32,
+        scale: f32,
+        theme: Theme,
+        plain: bool,
+        text_says: String,
+    },
+    Paint {
+        doc: u64,
+        y: f32,
+        height: f32,
+    },
+    Pointer {
+        doc: u64,
+        x: f32,
+        y: f32,
+        kind: PointerKind,
+    },
+    FocusLink {
+        doc: u64,
+        index: usize,
+    },
+    Drop {
+        doc: u64,
+    },
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum BodyKind {
+    Html,
+    Text,
+}
+
+#[derive(Serialize, Deserialize)]
+struct Named {
+    name: String,
+    len: usize,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+enum EventHead {
+    Ready {
+        #[serde(flatten)]
+        isolation: Isolation,
+    },
+    LaidOut(Box<LaidOut>),
+    Tile {
+        doc: u64,
+        y: u32,
+        w: u32,
+        h: u32,
+    },
+    Hover {
+        doc: u64,
+        link: Option<usize>,
+        rect: Option<Rect>,
+    },
+    Selection {
+        doc: u64,
+        text: String,
+    },
+    Error {
+        doc: Option<u64>,
+        code: ErrorCode,
+    },
+}
+
+fn bad(why: &str) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, why.to_owned())
+}
+
+/// One frame of `head` and the `bytes` after it.
+fn frame(head: &impl Serialize, bytes: &[&[u8]]) -> io::Result<Vec<u8>> {
+    let json = serde_json::to_vec(head).map_err(io::Error::other)?;
+    let raw: usize = bytes.iter().map(|b| b.len()).sum();
+    let (kind, payload_len) = if bytes.is_empty() {
+        (MESSAGE, json.len())
+    } else {
+        (WITH_BYTES, 4 + json.len() + raw)
+    };
+    let len = 1 + payload_len;
+    if len > MAX_FRAME {
+        return Err(bad("frame too long"));
+    }
+    let mut out = Vec::with_capacity(4 + len);
+    out.extend_from_slice(&(len as u32).to_le_bytes());
+    out.push(kind);
+    if kind == WITH_BYTES {
+        out.extend_from_slice(&(json.len() as u32).to_le_bytes());
+    }
+    out.extend_from_slice(&json);
+    for b in bytes {
+        out.extend_from_slice(b);
+    }
+    Ok(out)
+}
+
+/// A frame's JSON head and its raw bytes.
+fn split<T: serde::de::DeserializeOwned>(kind: u8, payload: &[u8]) -> io::Result<(T, &[u8])> {
+    let (json, raw) = match kind {
+        MESSAGE => (payload, &[][..]),
+        WITH_BYTES => {
+            let len = payload
+                .get(..4)
+                .map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as usize)
+                .ok_or_else(|| bad("short frame"))?;
+            let json = payload.get(4..4 + len).ok_or_else(|| bad("short frame"))?;
+            (json, &payload[4 + len..])
+        }
+        _ => return Err(bad("unknown frame kind")),
+    };
+    let head = serde_json::from_slice(json).map_err(|e| bad(&e.to_string()))?;
+    Ok((head, raw))
+}
+
+/// Takes `len` bytes from the front of `raw`.
+fn take<'a>(raw: &mut &'a [u8], len: usize) -> io::Result<&'a [u8]> {
+    if raw.len() < len {
+        return Err(bad("short frame"));
+    }
+    let (taken, rest) = raw.split_at(len);
+    *raw = rest;
+    Ok(taken)
+}
+
+impl Request {
+    pub fn encode(&self) -> io::Result<Vec<u8>> {
+        match self {
+            Request::Load(load) => {
+                let (kind, body) = match &load.body {
+                    Body::Html(html) => (BodyKind::Html, html),
+                    Body::Text(text) => (BodyKind::Text, text),
+                };
+                let named = |list: &[(String, Vec<u8>)]| {
+                    list.iter()
+                        .map(|(name, bytes)| Named {
+                            name: name.clone(),
+                            len: bytes.len(),
+                        })
+                        .collect()
+                };
+                let head = RequestHead::Load {
+                    doc: load.doc,
+                    body: kind,
+                    body_len: body.len(),
+                    parts: named(&load.parts),
+                    images: named(&load.images),
+                    width: load.width,
+                    scale: load.scale,
+                    theme: load.theme,
+                    plain: load.plain,
+                    text_says: load.text_says.clone(),
+                };
+                let mut bytes: Vec<&[u8]> = vec![body.as_bytes()];
+                bytes.extend(load.parts.iter().map(|(_, b)| b.as_slice()));
+                bytes.extend(load.images.iter().map(|(_, b)| b.as_slice()));
+                frame(&head, &bytes)
+            }
+            Request::Paint { doc, y, height } => frame(
+                &RequestHead::Paint {
+                    doc: *doc,
+                    y: *y,
+                    height: *height,
+                },
+                &[],
+            ),
+            Request::Pointer { doc, x, y, kind } => frame(
+                &RequestHead::Pointer {
+                    doc: *doc,
+                    x: *x,
+                    y: *y,
+                    kind: *kind,
+                },
+                &[],
+            ),
+            Request::FocusLink { doc, index } => frame(
+                &RequestHead::FocusLink {
+                    doc: *doc,
+                    index: *index,
+                },
+                &[],
+            ),
+            Request::Drop { doc } => frame(&RequestHead::Drop { doc: *doc }, &[]),
+        }
+    }
+
+    pub fn decode(kind: u8, payload: &[u8]) -> io::Result<Request> {
+        let (head, mut raw) = split::<RequestHead>(kind, payload)?;
+        Ok(match head {
+            RequestHead::Load {
+                doc,
+                body,
+                body_len,
+                parts,
+                images,
+                width,
+                scale,
+                theme,
+                plain,
+                text_says,
+            } => {
+                let text = std::str::from_utf8(take(&mut raw, body_len)?)
+                    .map_err(|_| bad("a body that is not UTF-8"))?
+                    .to_owned();
+                let body = match body {
+                    BodyKind::Html => Body::Html(text),
+                    BodyKind::Text => Body::Text(text),
+                };
+                let mut named = |list: Vec<Named>| -> io::Result<Vec<(String, Vec<u8>)>> {
+                    list.into_iter()
+                        .map(|n| Ok((n.name, take(&mut raw, n.len)?.to_vec())))
+                        .collect()
+                };
+                let parts = named(parts)?;
+                let images = named(images)?;
+                if !(0.5..=8.0).contains(&scale) || !(1..=10_000).contains(&width) {
+                    return Err(bad("a width or a scale out of range"));
+                }
+                Request::Load(Load {
+                    doc,
+                    body,
+                    parts,
+                    images,
+                    width,
+                    scale,
+                    theme,
+                    plain,
+                    text_says,
+                })
+            }
+            RequestHead::Paint { doc, y, height } => Request::Paint { doc, y, height },
+            RequestHead::Pointer { doc, x, y, kind } => Request::Pointer { doc, x, y, kind },
+            RequestHead::FocusLink { doc, index } => Request::FocusLink { doc, index },
+            RequestHead::Drop { doc } => Request::Drop { doc },
+        })
+    }
+}
+
+impl Event {
+    pub fn encode(&self) -> io::Result<Vec<u8>> {
+        match self {
+            Event::Ready { isolation } => frame(
+                &EventHead::Ready {
+                    isolation: *isolation,
+                },
+                &[],
+            ),
+            Event::LaidOut(laid_out) => frame(&EventHead::LaidOut(laid_out.clone()), &[]),
+            Event::Tile(tile) => frame(
+                &EventHead::Tile {
+                    doc: tile.doc,
+                    y: tile.y,
+                    w: tile.w,
+                    h: tile.h,
+                },
+                &[&tile.rgba],
+            ),
+            Event::Hover { doc, link, rect } => frame(
+                &EventHead::Hover {
+                    doc: *doc,
+                    link: *link,
+                    rect: *rect,
+                },
+                &[],
+            ),
+            Event::Selection { doc, text } => frame(
+                &EventHead::Selection {
+                    doc: *doc,
+                    text: text.clone(),
+                },
+                &[],
+            ),
+            Event::Error { doc, code } => frame(
+                &EventHead::Error {
+                    doc: *doc,
+                    code: *code,
+                },
+                &[],
+            ),
+        }
+    }
+
+    pub fn decode(kind: u8, payload: &[u8]) -> io::Result<Event> {
+        let (head, raw) = split::<EventHead>(kind, payload)?;
+        Ok(match head {
+            EventHead::Ready { isolation } => Event::Ready { isolation },
+            EventHead::LaidOut(laid_out) => Event::LaidOut(laid_out),
+            EventHead::Tile { doc, y, w, h } => {
+                if raw.len() as u64 != u64::from(w) * u64::from(h) * 4 {
+                    return Err(bad("a tile's pixels do not match its size"));
+                }
+                Event::Tile(Tile {
+                    doc,
+                    y,
+                    w,
+                    h,
+                    rgba: raw.to_vec(),
+                })
+            }
+            EventHead::Hover { doc, link, rect } => Event::Hover { doc, link, rect },
+            EventHead::Selection { doc, text } => Event::Selection { doc, text },
+            EventHead::Error { doc, code } => Event::Error { doc, code },
+        })
+    }
+}
+
+/// The next frame's kind and payload; none at the end of the stream.
+pub fn read_frame(input: &mut impl Read) -> io::Result<Option<(u8, Vec<u8>)>> {
+    let mut len = [0u8; 4];
+    match input.read_exact(&mut len) {
+        Ok(()) => {}
+        Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => return Ok(None),
+        Err(e) => return Err(e),
+    }
+    let len = checked_len(len)?;
+    let mut kind = [0u8; 1];
+    input.read_exact(&mut kind)?;
+    let mut payload = vec![0u8; len - 1];
+    input.read_exact(&mut payload)?;
+    Ok(Some((kind[0], payload)))
+}
+
+/// The same, read without blocking a thread.
+pub async fn read_frame_async(
+    input: &mut (impl AsyncRead + Unpin),
+) -> io::Result<Option<(u8, Vec<u8>)>> {
+    let mut len = [0u8; 4];
+    match input.read_exact(&mut len).await {
+        Ok(_) => {}
+        Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => return Ok(None),
+        Err(e) => return Err(e),
+    }
+    let len = checked_len(len)?;
+    let mut kind = [0u8; 1];
+    input.read_exact(&mut kind).await?;
+    let mut payload = vec![0u8; len - 1];
+    input.read_exact(&mut payload).await?;
+    Ok(Some((kind[0], payload)))
+}
+
+fn checked_len(len: [u8; 4]) -> io::Result<usize> {
+    let len = u32::from_le_bytes(len) as usize;
+    if len == 0 || len > MAX_FRAME {
+        return Err(bad("a frame's length out of range"));
+    }
+    Ok(len)
+}
+
+/// Writes one encoded frame.
+pub fn write_frame(output: &mut impl Write, frame: &[u8]) -> io::Result<()> {
+    output.write_all(frame)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn round_trip_request(request: Request) {
+        let bytes = request.encode().unwrap();
+        let (kind, payload) = read_frame(&mut bytes.as_slice()).unwrap().unwrap();
+        assert_eq!(Request::decode(kind, &payload).unwrap(), request);
+    }
+
+    #[test]
+    fn requests_and_events_survive_their_frames() {
+        round_trip_request(Request::Load(Load {
+            doc: 7,
+            body: Body::Html("<p>Lunch at noon?</p>".into()),
+            parts: vec![("logo@x".into(), vec![1, 2, 3])],
+            images: vec![("https://x.example/a.png".into(), vec![9; 10])],
+            width: 656,
+            scale: 2.0,
+            theme: Theme::Dark,
+            plain: true,
+            text_says: "le texte dit {domain}".into(),
+        }));
+        round_trip_request(Request::Pointer {
+            doc: 7,
+            x: 1.5,
+            y: 2.0,
+            kind: PointerKind::Down,
+        });
+        round_trip_request(Request::Drop { doc: 7 });
+        let tile = Event::Tile(Tile {
+            doc: 7,
+            y: 512,
+            w: 2,
+            h: 1,
+            rgba: vec![1, 2, 3, 4, 5, 6, 7, 8],
+        });
+        let bytes = tile.encode().unwrap();
+        let (kind, payload) = read_frame(&mut bytes.as_slice()).unwrap().unwrap();
+        assert_eq!(Event::decode(kind, &payload).unwrap(), tile);
+        let ready = Event::Ready {
+            isolation: Isolation::Refused { errno: 1 },
+        };
+        let bytes = ready.encode().unwrap();
+        let (kind, payload) = read_frame(&mut bytes.as_slice()).unwrap().unwrap();
+        assert_eq!(Event::decode(kind, &payload).unwrap(), ready);
+    }
+
+    #[test]
+    fn a_short_or_lying_frame_is_refused() {
+        let bytes = Request::Load(Load {
+            doc: 1,
+            body: Body::Text("abc".into()),
+            parts: vec![("p".into(), vec![0; 100])],
+            images: vec![],
+            width: 600,
+            scale: 1.0,
+            theme: Theme::Light,
+            plain: false,
+            text_says: String::new(),
+        })
+        .encode()
+        .unwrap();
+        // The frame's own length cut: the stream ends inside it.
+        assert!(read_frame(&mut &bytes[..bytes.len() - 10]).is_err());
+        // A tile whose pixels are fewer than its size says.
+        let mut tile = Event::Tile(Tile {
+            doc: 1,
+            y: 0,
+            w: 2,
+            h: 2,
+            rgba: vec![0; 16],
+        })
+        .encode()
+        .unwrap();
+        tile.truncate(tile.len() - 4);
+        let len = (tile.len() - 4) as u32;
+        tile[..4].copy_from_slice(&len.to_le_bytes());
+        let (kind, payload) = read_frame(&mut tile.as_slice()).unwrap().unwrap();
+        assert!(Event::decode(kind, &payload).is_err());
+        assert!(read_frame(&mut [0u8, 0, 0, 0].as_slice()).is_err());
+    }
+}
