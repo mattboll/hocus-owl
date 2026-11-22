@@ -22,7 +22,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use mail_parser::{AddressList, MessageParser, MessageRef};
 
 pub use params::parameter;
-pub use provenance::{Authentication, Link};
+pub use provenance::{Authentication, Link, authentication_where};
 pub use visible::{Visible, visible_text};
 pub use words::decode_words;
 
@@ -81,6 +81,19 @@ pub struct Attachment {
     pub size: u64,
 }
 
+/// The header fields that say a program or a list sent a mail, each the
+/// last of its name as the parser reads one, decoded (RFC 3834, RFC 2919, RFC 2369, and the
+/// older `Precedence`), as `owl-facts` reads them.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Automation {
+    pub auto_submitted: Option<String>,
+    /// `List-Id` as written: a phrase, then the list's id in angle
+    /// brackets.
+    pub list_id: Option<String>,
+    pub list_unsubscribe: bool,
+    pub precedence: Option<String>,
+}
+
 /// What the store keeps of a message.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Message {
@@ -120,6 +133,8 @@ pub struct Message {
     /// Each `Authentication-Results` field, unfolded, topmost first: see
     /// [`Message::authentication`].
     pub authentication_results: Vec<String>,
+    /// The fields that say a program or a list sent it.
+    pub automation: Automation,
     /// CONT-15's warnings, in plain words: doubled From, Sender, Date or
     /// Subject fields, several senders, a name showing another address.
     pub warnings: Vec<String>,
@@ -210,6 +225,17 @@ fn read(raw: &[u8], internal_date: i64) -> Option<Message> {
     message.links = links;
     message.links_dropped = dropped;
     message.authentication_results = provenance::authentication_results(&root);
+    let field = |name: &str| {
+        let raw = raw_header(&root, name);
+        let value = decode_words(raw);
+        (!value.is_empty()).then_some(value)
+    };
+    message.automation = Automation {
+        auto_submitted: field("Auto-Submitted"),
+        list_id: field("List-Id"),
+        list_unsubscribe: field("List-Unsubscribe").is_some(),
+        precedence: field("Precedence"),
+    };
     let from: Vec<Address> = message
         .addresses
         .iter()

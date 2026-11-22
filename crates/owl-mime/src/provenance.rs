@@ -158,11 +158,21 @@ pub(crate) fn authentication_results(message: &MessageRef<'_>) -> Vec<String> {
 /// What the topmost field of `authserv_id` says; every other field is
 /// ignored, being forgeable by whoever sent the mail.
 pub fn authentication(fields: &[String], authserv_id: &str) -> Option<Authentication> {
+    authentication_where(fields, |by| by.eq_ignore_ascii_case(authserv_id))
+}
+
+/// What the topmost field whose authserv-id `ours` accepts says: the
+/// account's own server's, found by its name (`owl-facts`); every other
+/// field is ignored, being forgeable by whoever sent the mail.
+pub fn authentication_where(
+    fields: &[String],
+    ours: impl Fn(&str) -> bool,
+) -> Option<Authentication> {
     fields.iter().find_map(|field| {
         let field = without_comments(field);
         let mut parts = field.split(';');
         let by = parts.next()?.split_whitespace().next()?;
-        if !by.eq_ignore_ascii_case(authserv_id) {
+        if !ours(by) {
             return None;
         }
         let mut found = Authentication {
