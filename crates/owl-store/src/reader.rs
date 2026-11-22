@@ -131,6 +131,20 @@ impl Reader {
         crate::reading::briefs(&self.db, ids, audience)
     }
 
+    /// What is set apart for agents under the account's toggles (`mask`,
+    /// as `messages.apart`'s bits) and `senders`, for the user's review: the
+    /// counts by reason, and a page of at most `limit` conversations,
+    /// newest first.
+    pub fn set_apart_list(
+        &self,
+        mask: u8,
+        senders: &[String],
+        limit: u32,
+        cursor: Option<crate::ApartCursor>,
+    ) -> Result<crate::ApartList, StoreError> {
+        crate::apart_list::list(&self.db, mask, senders, limit, cursor)
+    }
+
     /// The raw bytes, checked against their hash. A damaged message is
     /// only reported: marking it is the writer's.
     pub fn read_raw(&self, id: LocalId) -> Result<Vec<u8>, ReadError> {

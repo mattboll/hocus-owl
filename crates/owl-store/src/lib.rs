@@ -4,6 +4,7 @@
 //! process writes it ([`Store`]), readers open it read-only ([`Reader`]).
 
 mod apart;
+mod apart_list;
 mod blob;
 mod copy;
 mod error;
@@ -22,6 +23,7 @@ mod store;
 mod threads;
 
 pub use apart::{Apart, ByHand, RescanAt, RescanPage, ToRecheck};
+pub use apart_list::{ApartCounts, ApartCursor, ApartList, ApartListed, ApartReason};
 pub use blob::hash_of;
 pub use copy::{
     Adoptable, CopyCounts, CopyPhase, CopyProgress, HeadersFloor, Listed, Placed, Queued, SyncState,
