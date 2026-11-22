@@ -4,14 +4,14 @@ From [window-reading.md](window-reading.md), in the order to build them.
 Each is one agent's lot on a branch `<type>/<name>` from `sprint/5`,
 merged into it once its tests pass (each new test 20 times in a row
 under load). Sizes: S (an hour or two), M (half a day), L (a day).
-Written as issues once the spec is approved, and built once Sprint 4 is
+The spec is approved (2026-11-22); written as issues, and built once Sprint 4 is
 on `main` (the query language, the store's search, set apart, the
 reading requests). Every visible lot's merge shows its screenshots
-beside the mockup's (ticket 7's command) for the maintainer to judge.
+beside the mockup's (ticket 6's command) for the maintainer to judge.
 
 Tickets 1, 2, 4 and 5 need nothing of each other and can run side by
-side; 3 needs 2; 6 needs 2 and 5; 7 needs 1 and 3; 8, 9 and 12 need 7;
-10 needs 5 and 9; 11 needs 9; 13 needs 12; 14 comes last.
+side; 3 needs 2; 6 needs 1 and 3; 7, 8 and 11 need 6; 9 needs 5 and 8;
+10 needs 8; 12 needs 11; 13 comes last.
 
 ## 1. The words catalogue
 
@@ -30,23 +30,24 @@ plural without its forms, naming them; both files have the same keys;
 languages.
 **Size**: M
 
-## 2. Facts and migration 0004
+## 2. Facts and migration 0005
 
 **What**: `owl-facts` (section 14): rules as data for automated mail,
 written to you directly, the fold's source and title (generic: the
 `List-Id`, else the sender's address; never a list of known senders),
 authentication from the account's own
 server's `Authentication-Results`, deceptive links with a list of
-tracking redirectors; fixtures of ours with their `SOURCE`. Migration
-0004 (`automated`, `direct`, `fold_source`, `fold_title`, `auth`,
-`deceptive_links`, `facts_version`; the addresses index); facts written
+tracking redirectors, both from Sprint 3's visible text and links;
+fixtures of ours with their `SOURCE`. Migration 0005 (`automated`,
+`direct`, `fold_source`, `fold_title`, `auth`, `deceptive_links`,
+`facts_version`); facts written
 with each message's index entry; the rescan of stored messages, newest
 first, in small batches on the writer thread.
 **Done when**: each rule trips on its fixture and not on its near miss,
 French and English (a person in To, in Cc, yourself by the dots rule, a
 newsletter, a no-reply invoice, a list's source and title from its
 `List-Id`, a sender's without one, a forged
-`Authentication-Results` under the server's, a redirector); a version-3
+`Authentication-Results` under the server's, a redirector); a version-4
 store with rows migrated, every row kept; a kill mid-rescan resumes and
 ends with every message at the new version.
 **Size**: M
@@ -98,41 +99,29 @@ merge); our fonts and the Arial and Helvetica aliases; the paper card
 and declared dark styles; fit to width down to 0.6; the protocol (`load`,
 `paint`, `pointer`, `focus_link`, `drop`; `laid_out`, `tile`, `hover`,
 `selection`, `error`), the plain view with footnotes, plain text drawn
-as generated HTML, hidden characters counted from the layout, links
+as generated HTML, hidden characters counted from the layout for
+display (the index keeps Sprint 3's visible text), links
 with `deceptive`, the AccessKit subtree; the client library. Blitz's
 other defects seen in spike 4 (inline padding, `border-collapse`, list
 markers) reported upstream with their fixtures.
 **Done when**: CONT-06's vectors fetch nothing, and the reader's network
 namespace differs from the test's whenever it reports one; a click on a
 link's spot gives its target, a drag its text; CONT-18's six fixtures
-give "Lunch at noon?" and count the rest; CONT-12's escaping boxes stay
+show "Lunch at noon?" and count the rest; CONT-12's escaping boxes stay
 in their tiles; the 700 px table fits; the plain view lists real targets
 and flags the phishing link; CONT-63's fixture's subtree holds the
 heading's level, the link's target, the table's counts, the image's
 text; the ignored budget test's numbers are in the merge.
 **Size**: L
 
-## 6. The visible text from the reader's layout
-
-**What**: section 14: the daemon runs `hocus-owl-reader --visible` as a
-worker, one at a time, at idle priority; `visible_version` 2 redoes
-every HTML message newest first (index entry, snippet, facts, set-apart
-verdict in one transaction); new mail takes the same path; the worker's
-death only marks the message for another try.
-**Done when**: CONT-18's fixtures stored through the daemon find
-"lunch" and never a hidden word; a stylesheet-hidden password sets the
-mail apart as hidden text; a kill mid-rescan resumes; the reader killed
-mid-message leaves the message with its old text and retried; the time
-for 1,000 HTML fixtures is in the merge.
-**Size**: M
-
-## 7. The window's shell and the kit
+## 6. The window's shell and the kit
 
 **What**: `owl-window` (sections 2 and 3): `hocus-owl` without argument
 runs it; the daemon started when absent; one window through
 `show_window`; the hello, subscriptions, reconnection, the daemon-gone
 banner; read-only stores and blobs on blocking threads (hash checked,
-`damaged`); our title bar with drag and resize; the theme from the
+`damaged`); the header strip under the desktop's title bar (no window
+controls); the theme from the
 Settings portal, the account's accent; the bundled fonts with their
 notices; the kit's base components (`Text` with ellipsis, `Avatar`,
 `Button`, `Banner`, `Pill`, `Line`, `Chip`, `Seg`, `Sheet`, `Choice`,
@@ -146,7 +135,7 @@ disk is reported; theme and accent follow a fake portal; the screenshot
 test writes the empty window and each base component in both themes.
 **Size**: L
 
-## 8. The sidebar and the account states
+## 7. The sidebar and the account states
 
 **What**: sections 4 and 10: rooms in their three groups, their right
 side and line; places with their counts; "Régler"; the copy panel
@@ -161,7 +150,7 @@ languages, and each action its request or its portal call; on-demand
 opening sends `catch_up`; the screenshots of every state.
 **Size**: M
 
-## 9. The list
+## 8. The list
 
 **What**: section 5: `VirtualList` over a list's entries with heights
 by kind, rows filled in pages from the store, reloads keeping the
@@ -171,7 +160,7 @@ the line kept for Sprint 6's agent detail; all its mails, opened and
 closed);
 the inbox, Envoyés, Tout le courrier, "Pas pour les agents"; the red dot
 from `direct`; j, k, Enter, `o`, →, ←, `u`, Escape; selection opening
-the reader's pane (an empty one until ticket 10).
+the reader's pane (an empty one until ticket 9).
 **Done when**: the visible range from offsets over 50,000 entries; a
 `changed` while scrolled keeps the first visible row; folds group by
 source only from two conversations on (one alone stays a row) and list
@@ -180,7 +169,7 @@ j/k walk rows and fold items; the ignored budget test's frame and `j`
 numbers are in the merge; screenshots of each list beside the mockup's.
 **Size**: L
 
-## 10. The reader in the window
+## 9. The reader in the window
 
 **What**: section 6 on the window's side: the conversation (subject,
 lines of fact, messages open and folded, `MessageHead`), the reader's
@@ -188,22 +177,22 @@ tiles in a scrollable, its restart and fallback; the status line;
 deceptive links' sheet and the OpenURI portal; Tab through links;
 selection and Ctrl+C; `t`; remote images once (until the window
 closes) and per sender (`allow_images`, only with DMARC pass and not
-suspect), fetched by the window's worker; hidden text's line; the three
-checks, the box and the lines; attachments' cards, "Ouvrir" and
+suspect), fetched by the window's worker; hidden text's line; the two
+checks: both give the box and the chip, one a plain line; attachments' cards, "Ouvrir" and
 "Enregistrer…" through the portals; header-only messages and "Le copier
 maintenant"; damaged and encrypted mail; "Pas pour les agents" and its
 popover.
 **Done when**: through the simulator with the reader running: nothing
 fetched before a gesture; "toujours" absent without DMARC pass and on
 the phishing fixture; a deceptive link opens the sheet, a plain one
-calls the fake portal; one check gives a line, two the box and the
+calls the fake portal; one check gives a line, both the box and the
 chip; an executable attachment only saves, and a save never overwrites;
 `fetch_now` sent and the message redrawn whole on `changed`; a killed
 reader shows the plain alternative; screenshots of S31's mails and the
 newsletter in both themes.
 **Size**: L
 
-## 11. Search
+## 10. Search
 
 **What**: section 7: the header's field, `/`, Enter, Escape; queries
 run per account through `owl-store` on blocking threads, all accounts
@@ -219,7 +208,7 @@ their words and spans; offline (the proxy refusing all) searches the
 same.
 **Size**: M
 
-## 12. Adding an account, and reconnecting
+## 11. Adding an account, and reconnecting
 
 **What**: section 8: the three-step sheet (the desktop's accounts, GNOME's
 Settings started and waited for, "Un serveur IMAP" with the server found
@@ -235,7 +224,7 @@ maintenant" leaves the copy waiting with its banner; a refused sign-in
 reconnected both ways; screenshots of each step.
 **Size**: M
 
-## 13. Account settings
+## 12. Account settings
 
 **What**: section 9: the settings sheet (connection, name, colour, mode,
 agents' read rights, the set-apart checks, senders and counts with "Voir
@@ -249,7 +238,7 @@ connection; erasing removes the folder after the second step only;
 screenshots of the sheet in each rights setting.
 **Size**: M
 
-## 14. Accessibility, the dev commands removed, acceptance
+## 13. Accessibility, the dev commands removed, acceptance
 
 **What**: section 13: the AccessKit tree across the window (rooms,
 places, the list's size and positions, folds, the reader's subtree

@@ -1,6 +1,6 @@
 # Sprint 5: the window, reading
 
-Status: **proposed**, for the maintainer's approval. Tickets:
+Status: **approved** by the maintainer (2026-11-22). Tickets:
 [sprint-5-tickets.md](sprint-5-tickets.md). The reference is the
 approved mockup ([mockups/index.html](../../mockups/index.html): its "Au
 Sprint 5" view and the scenarios it marks), with the maintainer's
@@ -23,8 +23,7 @@ and **set** accounts; every account state is said in plain words with
 what to do. The background process gains a **tray icon** with a blue or
 red dot, the requests the window needs, the **facts** a row shows
 (automated, written to you, its fold, its authentication, its deceptive
-links), and the index's **visible text from the reader's layout**
-(copy.md, choice 6).
+links). The index keeps Sprint 3's visible text (from styles).
 
 The window **only reads**: it opens the stores read-only, asks the
 background process for everything else, and changes nothing on any
@@ -37,7 +36,7 @@ writing, no bubbles: absent, not greyed. The `dev` commands go.
 | S4, in part | Each refused sign-in in words, naming the account, with what to do; reconnecting (the notification is Sprint 8's) |
 | S8, in part | Automated mail folded by source, counted, opened, every mail read ("Lire et ranger" and the detail an agent adds are Sprint 6's) |
 | S21, S22, S23 | Search with chips, scope and years; offline reading and search |
-| S31 | Remote images off, links' real targets, plain text on `t`, hidden text counted, the three checks |
+| S31 | Remote images off, links' real targets, plain text on `t`, hidden text counted, the two checks |
 | S32, S33 | Account settings, agents' read rights, set apart by rule, sender, domain or hand, the kill switch, removing an account |
 
 ## 1. Programs and crates
@@ -48,8 +47,8 @@ writing, no bubbles: absent, not greyed. The `dev` commands go.
 | `owl-reader` | `hocus-owl-reader`, lib | **New.** The reader process (Blitz); as a library, its protocol and client |
 | `owl-words` | lib | **New.** The words, French and English; `Lang` |
 | `owl-facts` | lib | **New.** What a row says of a message: rules as data, no I/O |
-| `owl-store` | lib | Migration 0004; the read-only API the window uses |
-| `owl-link`, `owl-daemon` | | The window's requests and events, the tray, live settings, two background passes |
+| `owl-store` | lib | Migration 0005; the read-only API the window uses |
+| `owl-link`, `owl-daemon` | | The window's requests and events, the tray, live settings, the facts' rescan |
 | `owl-cli` | `hocus-owl` | Without argument, the window; `dev` and `copy` removed |
 
 The window never depends on `owl-sync`, `owl-imap` or `owl-secrets`;
@@ -67,10 +66,11 @@ daemon runs the reader as a program).
 - **One window.** A second `hocus-owl` asks the daemon `show_window`,
   which tells the window (`show`: it asks for focus), or starts one when
   none is connected; the tray does the same.
-- **Its frame.** Title and app id `hocus-owl`. The header is the title
-  bar, ours as the mockup's (the owl on the account's colour, name and
-  address, search, the state's pill, the window's buttons), with iced's
-  drag and edge resize.
+- **Its frame.** Title and app id `hocus-owl`. The desktop's own title
+  bar (server-side decorations) stays above the window. Under it,
+  hocus-owl's header strip, as the mockup's: the owl on the account's
+  colour, the account's name and address, the search field, the state's
+  pill; it draws no window controls.
 - **Reading.** Each store is opened read-only (`mode=ro`, `query_only`)
   on blocking threads, through `owl-store`'s reader API: Sprint 4's
   queries with the user's audience (agents go through the link, where
@@ -271,25 +271,23 @@ opens "Ce lien ne va pas où il le dit" (what the text shows, where it
 leads; "Ouvrir quand même", "Ne pas ouvrir" by default); other links
 open in the browser through the OpenURI portal (`xdg-open` without one).
 Only `http(s)` is clickable; `mailto:` waits for Sprint 7 (CONT-14).
-**Hidden text** (CONT-18): "Texte caché : 412 caractères", from the
-layout; never shown, never searched.
+**Hidden text** (CONT-18): "Texte caché : 412 caractères", counted
+from the reader's layout for display; never shown. The index keeps
+Sprint 3's visible text (from styles).
 
-**A suspicious mail** (S31): three local checks, no model.
+**A suspicious mail** (S31): two local checks, no model.
 
-1. *A sender never seen*: its From address is in no other conversation
-   of the account, as sender or recipient.
-2. *Authentication failing*: SPF, DKIM or DMARC failing in the account's
+1. *Authentication failing*: SPF, DKIM or DMARC failing in the account's
    own server's `Authentication-Results` (Gmail: the topmost with
    authserv-id `mx.google.com`; elsewhere the topmost naming the IMAP
    server's domain; any other copy ignored).
-3. *A deceptive link*: its visible text is an address or a domain, its
+2. *A deceptive link*: its visible text is an address or a domain, its
    target's registrable domain differs (redirectors excepted).
 
-Two or more: the row's "suspect" chip and, above the body, a box listing
-those that hold with their facts (the address, the failing results, the
-text's and the target's domains). One alone: that fact as a line. Checks
-2 and 3 are stored with the message (section 14); check 1 changes as
-mail arrives, so it is an indexed query.
+Both: the row's "suspect" chip and, above the body, a box with the two
+facts (the failing results; the text's and the target's domains). One
+alone: that fact as a plain line in the mail. Both are stored with the
+message (section 14).
 
 **Attachments**: a card each (CONT-23's display name, a badge from the
 extension and the content, the size, Sprint 3's text status in the
@@ -498,23 +496,15 @@ at once, a hand edit on SIGHUP. New keys per account: `images-from =
 bulk, list or junk, `List-Unsubscribe`, a no-reply local part:
 standard headers only, never a list of known senders); *direct*
 (section 5); the *fold source* and its title (section 5);
-*authentication* and *deceptive links* (section 6).
+*authentication* and *deceptive links* (section 6), from Sprint 3's
+visible text and links.
 
-**Migration 0004** (only adds, tested with rows): `messages` gains
+**Migration 0005** (only adds, tested with rows): `messages` gains
 `automated`, `direct`, `fold_source`, `fold_title`, `auth`,
-`deceptive_links`, `facts_version`; `meta.facts_version`; an index on
-normalised addresses for "never seen". Facts commit with the message's
+`deceptive_links`, `facts_version`; `meta.facts_version`. Facts commit with the message's
 index entry; older messages get them by a rescan, newest first, in small
 batches on the writer thread (Sprint 4's way); a header-only message
 gets what its headers allow, the rest when completed.
-
-**The visible text from the layout** (copy.md choice 6): the daemon runs
-`hocus-owl-reader --visible` as a worker, one at a time, at idle
-priority (an HTML part in; its visible text, hidden text and links out,
-at the reader's 656 px). `visible_version` 2 redoes each HTML message,
-newest first: index entry, snippet, facts and set-apart verdict in one
-transaction; a kill resumes. About 15 ms a message (spike 4): some 40
-minutes of idle CPU for 150,000.
 
 ## 15. What Sprint 5 removes
 
@@ -536,11 +526,11 @@ under load before its merge.
 |---|---|
 | Words | the build refuses a missing key, a stray placeholder, a missing plural; `Lang` from the locale |
 | `owl-facts` | each rule's fixtures and near misses, French and English; a forged `Authentication-Results` below the server's ignored; a redirector not deceptive |
-| Store | migration 0004 keeps every row; facts in the write's transaction; both rescans resume after a kill |
+| Store | migration 0005 keeps every row; facts in the write's transaction; the rescan resumes after a kill |
 | Daemon | each request through the link on the bench (Dovecot, the Gmail layer, the fake GOA, the private keyring): nothing written before `add_account`; an attempt dropped with its connection; removing with the copy kept or erased (folder gone, GOA untouched, keyring item gone); `fetch_now` in the ledger; `find_server` with the test's resolver; every `reason` |
 | Tray | a fake watcher on the bench's bus: registration and re-registration, the dot per presence, the tooltip, Activate sending `show` or starting the test's program |
-| Reader | CONT-06's vectors fetch nothing, and its network namespace is not the test's when it reports one; a click gives a link's target, a drag the selection; CONT-18's fixtures give "Lunch at noon?" with the rest counted hidden; CONT-12's boxes stay in their tiles; a 700 px table scaled; the plain view's footnotes; CONT-63's subtree holds the heading's level, the link's target, the table's counts, the image's text; a killed reader restarted |
-| Window (iced's test simulator, a seeded store, a fake link) | the virtual list's range, a reload keeping the scroll; j/k; folds listing all their mails; each state's pill, line and banner; chips, their removal, the scope, errors; each sheet's requests in order; no image fetched before the gesture, "toujours" absent without DMARC or on a suspect mail; a deceptive link's sheet; the 2-of-3 rule; the AccessKit tree's names, positions, live regions |
+| Reader | CONT-06's vectors fetch nothing, and its network namespace is not the test's when it reports one; a click gives a link's target, a drag the selection; CONT-18's fixtures count their hidden characters; CONT-12's boxes stay in their tiles; a 700 px table scaled; the plain view's footnotes; CONT-63's subtree holds the heading's level, the link's target, the table's counts, the image's text; a killed reader restarted |
+| Window (iced's test simulator, a seeded store, a fake link) | the virtual list's range, a reload keeping the scroll; j/k; folds listing all their mails; each state's pill, line and banner; chips, their removal, the scope, errors; each sheet's requests in order; no image fetched before the gesture, "toujours" absent without DMARC or on a suspect mail; a deceptive link's sheet; one check a line, both the box and the chip; the AccessKit tree's names, positions, live regions |
 | Read-only | the window's flows over Dovecot: every HIGHESTMODSEQ and flag unchanged, the journal empty |
 | CLI | the usage; `hocus-owl` starting the window, or showing the one running |
 
@@ -564,11 +554,15 @@ IMAP server; settings changed; the tray's dot; Gmail unchanged.
 | "Ce qui attend", Plus tard | with Sprint 6, if chosen |
 | Adapted colours per sender (CONT-59), invitation cards (CONT-28), linked files (CONT-27), signed mail (CONT-17), find in a mail, printing | when asked |
 
-## Choices to confirm
+## Choices, confirmed
+
+Approved with the spec by the maintainer on 2026-11-22.
 
 1. The inbox is by date only in Sprint 5; "Ce qui attend" is decided later.
-2. The index takes the reader's visible text this sprint, as copy.md's choice 6 said: about 40 minutes of idle CPU once for 150,000 mails.
-3. "A sender never seen" means its address is in no other conversation of the account.
-4. Light or dark, French or English: the window follows the desktop, with no setting of its own.
-5. The window draws its own title bar, the mockup's header, rather than the desktop's.
-6. `hocus-owl copy pause|resume` goes with the `dev` commands.
+2. Light or dark, French or English: the window follows the desktop, with no setting of its own.
+3. The desktop's title bar stays; hocus-owl's header strip sits under it, with no window controls.
+4. The index keeps Sprint 3's visible text (from styles); the reader counts hidden text for display only.
+5. `hocus-owl copy pause|resume` goes with the `dev` commands.
+6. Folds are generic: automated mail of one source (`List-Id`, else the sender's address), from two conversations on; no list of known senders; an agent may add detail through MCP from Sprint 6.
+7. What agents may do is absent from the settings until Sprint 6, not greyed.
+8. "Suspect" needs both checks (authentication failing, a deceptive link); one alone is a plain line.
