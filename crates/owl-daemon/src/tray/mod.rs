@@ -26,14 +26,15 @@ use pixmap::{Dot, Pixmap};
 
 /// The item's object, as hosts look for it.
 const PATH: &str = "/StatusNotifierItem";
-/// The name hosts know it by: one an item, by process.
-fn bus_name() -> String {
-    format!("org.kde.StatusNotifierItem-{}-1", std::process::id())
-}
 /// The application's name, on the item and its tooltip.
 const APP: &str = "hocus-owl";
 /// The dot is read again at most this often.
 const EVERY: Duration = Duration::from_secs(1);
+
+/// The name hosts know the item by: one an item, by process.
+fn bus_name() -> String {
+    format!("org.kde.StatusNotifierItem-{}-1", std::process::id())
+}
 
 /// What the icon says.
 #[derive(Debug, Clone, PartialEq, Eq)]
