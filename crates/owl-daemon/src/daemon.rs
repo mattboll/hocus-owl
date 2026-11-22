@@ -67,8 +67,10 @@ pub struct Daemon {
     /// Told when any store changes: the attachments' queue waits on it.
     pub(crate) wake: Arc<Notify>,
     pub(crate) network: Network,
-    /// One account added at a time: its id is chosen against the others.
-    pub(crate) adding: tokio::sync::Mutex<()>,
+    /// One change of the configuration at a time (an account added, the
+    /// agents' rights set, the file read again at SIGHUP): each is read,
+    /// written and taken whole, so no two take a new account's store.
+    pub(crate) configuring: tokio::sync::Mutex<()>,
     /// Each open account's sync.
     syncs: Mutex<BTreeMap<AccountId, Syncing>>,
     /// What each account's connections sent, across its syncs' restarts.
@@ -102,7 +104,7 @@ impl Daemon {
             pace: Arc::default(),
             wake: Arc::default(),
             network,
-            adding: tokio::sync::Mutex::new(()),
+            configuring: tokio::sync::Mutex::new(()),
             syncs: Mutex::default(),
             wires: Mutex::default(),
             reports: Mutex::default(),
@@ -117,6 +119,7 @@ impl Daemon {
     /// Takes `config`: opens the stores of accounts new to it, stops the
     /// writers of accounts gone from it (their stores stay on disk), and
     /// starts or restarts each account's sync whose settings changed.
+    /// Called under `configuring`, but at start.
     pub(crate) async fn take(&self, config: Config) {
         let (new, gone): (Vec<AccountId>, Vec<Arc<Account>>) = {
             let mut accounts = write(&self.accounts);
@@ -276,6 +279,7 @@ impl Daemon {
     /// SIGHUP: the configuration read again; an invalid file leaves the
     /// last good configuration in use.
     pub async fn reload(self: &Arc<Self>) {
+        let _one_change = self.configuring.lock().await;
         let daemon = Arc::clone(self);
         let read = tokio::task::spawn_blocking(move || {
             let mut file = daemon.file.lock().unwrap_or_else(|e| e.into_inner());

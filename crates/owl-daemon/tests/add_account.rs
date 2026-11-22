@@ -5,8 +5,13 @@
 //! and start the copy on "y" only; no password in arguments, output, logs
 //! or the configuration; a missing GNOME account says what to do.
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+
 use owl_bench::{FakeGoa, Gmail, GoaAccount, Locale, Proxy};
 use owl_secrets::{Keyring, Secret};
+use rustix::process::{Pid, Signal, kill_process};
 
 use crate::common::{Bench, hocus_owl, id};
 
@@ -265,4 +270,61 @@ async fn a_missing_gnome_account_says_what_to_do() {
     assert!(!out.contains("Start the copy?"), "{out}");
     assert_eq!(config(&bench), "", "nothing written");
     assert!(!daemon.log().contains("copy started"));
+}
+
+/// One writer a store: the configuration read again (SIGHUP, here many
+/// times a millisecond) while an account is added never opens its store
+/// a second time, nor drops the account it is adding.
+#[tokio::test]
+async fn reading_the_configuration_again_while_adding_opens_the_store_once() {
+    let bench = Bench::new();
+    let bus = bench.sandbox.bus();
+    let dovecot = bench.sandbox.gmail_dovecot();
+    dovecot.seed_fixture("INBOX", "three");
+    let goa = FakeGoa::start(&bus, [GoaAccount::google(GOA_ID, IDENTITY)]);
+    let proxy = Proxy::gmail(
+        dovecot.addr(),
+        Gmail::new(Locale::French).tokens(goa.tokens()),
+    );
+    let imap = proxy.addr().to_string();
+    let daemon = bench
+        .start_with(&[
+            ("DBUS_SESSION_BUS_ADDRESS", bus.address()),
+            ("OWL_TEST_IMAP", &imap),
+        ])
+        .await;
+    let pid = Pid::from_raw(daemon.pid() as i32).unwrap();
+    let adding = Arc::new(AtomicBool::new(true));
+    let hangups = {
+        let adding = Arc::clone(&adding);
+        std::thread::spawn(move || {
+            while adding.load(Ordering::Relaxed) {
+                kill_process(pid, Signal::HUP).unwrap();
+                std::thread::sleep(Duration::from_micros(500));
+            }
+        })
+    };
+    let add = [
+        "dev",
+        "add-account",
+        "--name",
+        "Travail",
+        "--address",
+        ADDRESS,
+    ];
+    let (out, ok) = hocus_owl(&bench, &add, "n\n");
+    adding.store(false, Ordering::Relaxed);
+    hangups.join().unwrap();
+    assert!(ok, "{out}\n{}", daemon.log());
+
+    daemon.logged("configuration read again").await;
+    let log = daemon.log();
+    let opened = log
+        .lines()
+        .filter(|l| l.contains("store open") && l.contains("account=travail"))
+        .count();
+    assert_eq!(opened, 1, "{log}");
+    let client = daemon.connect(owl_types::Origin::Cli, None).await;
+    let status = client.status().await.unwrap();
+    assert_eq!(status.accounts.len(), 1, "{log}");
 }

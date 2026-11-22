@@ -517,8 +517,7 @@ pub(crate) async fn set_agents_rights(
         ));
     }
     let (settings, _, _) = daemon.readable(account)?;
-    // One change of the configuration at a time.
-    let _adding = daemon.adding.lock().await;
+    let _one_change = daemon.configuring.lock().await;
     let mut config = crate::daemon::read(&daemon.config).clone();
     let Some(entry) = config.accounts.iter_mut().find(|a| a.id == settings.id) else {
         return Err(Problem::new(

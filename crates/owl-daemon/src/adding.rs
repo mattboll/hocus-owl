@@ -81,7 +81,7 @@ impl Daemon {
         self: &Arc<Self>,
         new: NewAccount,
     ) -> Result<AddAccountAnswer, Problem> {
-        let _one_at_a_time = self.adding.lock().await;
+        let _one_change = self.configuring.lock().await;
         let name = new.name.trim().to_owned();
         let address = new.address.trim().to_owned();
         if name.is_empty() || name.contains(['\n', '\r']) {
