@@ -26,7 +26,7 @@ use crate::message::{
 };
 use crate::reading::{
     AccountsAnswer, AgentsRightsAnswer, AttachmentTextAnswer, AttachmentsAnswer, ChangesAnswer,
-    ConversationAnswer, SearchAnswer,
+    ConversationAnswer, SearchAnswer, SetApartListAnswer,
 };
 
 /// Events waiting to be read; past this, new ones are dropped (the change
@@ -237,6 +237,15 @@ impl Client {
             on,
         })
         .await
+    }
+
+    /// What is set apart for agents in `account`, a page from `cursor` on.
+    pub async fn set_apart_list(
+        &self,
+        account: AccountId,
+        cursor: Option<String>,
+    ) -> Result<SetApartListAnswer, CallError> {
+        self.typed(Request::SetApartList { account, cursor }).await
     }
 
     pub async fn accounts(&self) -> Result<AccountsAnswer, CallError> {

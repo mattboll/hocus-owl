@@ -65,6 +65,10 @@ fn requests() -> Vec<Request> {
             conversation: "t2210".to_owned(),
             on: true,
         },
+        Request::SetApartList {
+            account: account("travail"),
+            cursor: Some("1790007200:2".to_owned()),
+        },
     ]
 }
 
