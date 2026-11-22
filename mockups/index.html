@@ -1054,21 +1054,22 @@ const ACC = {
   leo: { id: 'leo', name: 'Léo', addr: 'leo.martin@lycee-jean-moulin.example', color: '#3FB8AF', who: 'Léo Martin', total: '1 204', msgs: 1204, size: '0,6 Go', since: 'septembre 2024', recent: 86, recentSize: '12 Mo', days: 'moins d\'une heure', spam: 12, kind: 'IMAP', imap: 'imap.lycee-jean-moulin.example:993', dir: 'leo' },
 };
 const grp = n => Math.round(n).toLocaleString('fr-FR');
+// A fold is generic (window-reading.md §5): its source is the List-Id, else the sender's address; its title the List-Id's phrase,
+// else the sender's display name, else the address; under it, the list's id (or the sender's address). No count by kind, no
+// reason of its own: those are not in generic headers.
 const FOLDS = {
-  agents: { name: 'Activité des dépôts, GitHub', ic: 'GH', whyn: 'De l\'activité sur des dépôts que tu suis : rien ne te concerne directement. Qui l\'a faite, personne ou agent, ne change rien.' },
-  ci: { name: 'Pipelines réussis, GitLab', ic: 'GL', whyn: 'Un pipeline vert : rien à faire.' },
-  mrbots: { name: 'Commentaires sur ce que tu suis, GitLab', ic: 'GL', whyn: 'Un commentaire sur une MR que tu suis sans l\'avoir ouverte, et qui ne te demande rien.' },
+  agents: { name: 'ondine/atelier-api', addr: 'atelier-api.ondine.github.com', ic: 'AA' },
+  ci: { name: 'portail-client', addr: 'portail-client.gitlab.ondine.example', ic: 'PC' },
+  mrbots: { name: 'infra', addr: 'infra.gitlab.ondine.example', ic: 'IN' },
 };
-const VERB = { merged: 'fusionnées', pushed: 'commits poussés', opened: 'ouvertes', commented: 'commentaires', resolved: 'fils résolus', Pipeline: 'pipelines verts' };
-const verbSum = items => { const n = {}; items.forEach(i => { const v = VERB[i.subj.split(' ')[0]] || 'autres'; n[v] = (n[v] || 0) + 1; }); return Object.entries(n).sort((a, b) => b[1] - a[1]).map(([v, k]) => `${k} ${v === 'autres' && k === 1 ? 'autre' : v}`).join(', '); };
 const BOTS = {
   agents: [['Ninon Roy', 'merged #479 Export CSV des devis'], ['pagination-exports-agent', 'pushed 2 commits to #482 Paginate exports'], ['renovate[bot]', 'opened #488 Update rust crate tokio to 1.48'], ['Inès Caron', 'merged #485 Fix timezone in invoices'], ['docs-agent', 'merged #476 Document the export API'], ['Malik Benali', 'pushed 3 commits to main'], ['dependabot[bot]', 'opened #490 Bump serde_json from 1.0.132 to 1.0.133'], ['infra-certs-agent', 'merged #489 Rotate staging certificates']],
-  ci: [['GitLab', 'Pipeline #8812 passed for main | portail-client'], ['GitLab', 'Pipeline #8809 passed for feat/sso | portail-client'], ['GitLab', 'Pipeline #8807 passed for main | infra']],
+  ci: [['GitLab', 'Pipeline #8812 passed for main | portail-client'], ['GitLab', 'Pipeline #8809 passed for feat/sso | portail-client'], ['GitLab', 'Pipeline #8807 passed for main | portail-client']],
   mrbots: [['review-agent', 'commented on !241 Cache des sessions'], ['Inès Caron', 'commented on !241: on peut fusionner ?'], ['sonar-bot', 'commented on !238: quality gate passed'], ['Malik Benali', 'commented on !238 Migration Postgres 17'], ['review-agent', 'resolved 2 threads on !241'], ['changelog-bot', 'commented on !238']],
 };
 
 function conv(o) {
-  const c = Object.assign({ unread: true, inbox: true, cat: 'can', why: [], n: 1, chips: [], thread: null, attach: [] }, o);
+  const c = Object.assign({ unread: true, inbox: true, cat: 'can', n: 1, chips: [], thread: null, attach: [] }, o);
   if (!c.av) c.av = initials(c.from);
   if (!c.color) c.color = colorOf(c.from);
   return c;
@@ -1079,37 +1080,27 @@ const GERARD = { from: 'Gérard Lenoir', email: 'gerard.lenoir@verrieres-lenoir.
 function world() {
   const C = [];
   // ---------- Travail ----------
-  C.push(conv({ id: 'w1', acct: 'work', from: 'Gérard Lenoir', email: GERARD.email, subj: 'Re: Devis pour la refonte du portail client', snip: 'Merci pour la v2, elle nous convient sur le fond. Deux questions avant de signer…', at: D(0, 8, 31), n: 4, cat: 'you', short: 'répond à ton mail', notified: true, human: true, tu: false, cc: ['Claire Dumas'],
-    why: [['y', 'Gérard Lenoir t\'écrit directement (tu es en « À »).'], ['y', 'Il répond à ton mail de mercredi.'], ['y', 'Bulle montrée à 8:31.']],
-    fixes: ['always', 'notnow', 'neverthread'], attach: [['calendrier-validation.pdf', '86 Ko', 'PDF']],
+  C.push(conv({ id: 'w1', acct: 'work', from: 'Gérard Lenoir', email: GERARD.email, subj: 'Re: Devis pour la refonte du portail client', snip: 'Merci pour la v2, elle nous convient sur le fond. Deux questions avant de signer…', at: D(0, 8, 31), n: 4, cat: 'you', notified: true, human: true, tu: false, cc: ['Claire Dumas'], attach: [['calendrier-validation.pdf', '86 Ko', 'PDF']],
     thread: [
       { ...ME_W, at: D(-3, 10, 5), to: 'Gérard Lenoir', body: 'Bonjour Gérard,\n\nComme convenu, voici notre proposition pour la refonte du portail client : maquettes, développement et mise en ligne en huit semaines.\n\nBien à vous,\nAlex', attach: [['devis-portail-v1.pdf', '1,1 Mo', 'PDF']] },
       { ...GERARD, at: D(-2, 16, 20), to: 'toi', body: 'Merci Alex. Pouvez-vous séparer la maintenance du forfait ? Notre direction préfère deux lignes.\n\nGérard' },
       { ...ME_W, at: D(-1, 11, 42), to: 'Gérard Lenoir', body: 'Bonjour Gérard,\n\nVoici la version 2, avec la maintenance à part.\n\nBien à vous,\nAlex', attach: [['devis-portail-v2.pdf', '1,2 Mo', 'PDF']] },
       { ...GERARD, at: D(0, 8, 31), to: 'toi', body: 'Bonjour Alex,\n\nMerci pour la v2, elle nous convient sur le fond. Deux questions avant de signer :\n\n1. Le délai de huit semaines tient-il si nous validons les maquettes avant le 15 décembre ?\n2. La maintenance de la première année peut-elle commencer à la mise en ligne plutôt qu\'à la signature ?\n\nJe dois présenter le projet à notre direction lundi.\n\nBien cordialement,\n~Gérard Lenoir\n~Directeur général, Verrières Lenoir', attach: [['calendrier-validation.pdf', '86 Ko', 'PDF']] },
     ] }));
-  C.push(conv({ id: 'w2', fold: 'agents', bTitle: 'Ninon Roy te demande une revue', acct: 'work', from: 'GitHub', bot: true, av: 'GH', sq: true, subj: 'Re: [ondine/atelier-api] Paginate exports (PR #482)', snip: '@ninon-roy requested your review on: ondine/atelier-api#482 Paginate exports.', at: D(0, 8, 20), cat: 'you', short: 'revue demandée', notified: true, forge: 'GitHub · ondine/atelier-api · PR #482 · demandée par Ninon Roy',
-    why: [['y', 'GitHub dit : revue demandée, par Ninon Roy.'], ['y', 'Tu es dans les relecteurs demandés de #482.'], ['n', 'Les commits poussés sur la même PR sont repliés avec l\'activité.']], fixes: ['neverrepo', 'noreview'] }));
-  C.push(conv({ id: 'w3', fold: 'mrbots', bTitle: 'Thomas Vidal te mentionne', acct: 'work', from: 'GitLab', bot: true, av: 'GL', sq: true, subj: 'Re: ondine/infra | Certificats wildcard : rotation automatique (!231)', snip: 'Thomas Vidal mentioned you: @alex peux-tu confirmer la fenêtre de maintenance de mardi ?', at: D(0, 8, 14), cat: 'you', short: 'te mentionne', notified: true, forge: 'GitLab · ondine/infra · MR !231 · Thomas Vidal te mentionne',
-    why: [['y', 'GitLab dit : tu es mentionné (@alex), par Thomas Vidal.']], fixes: ['neverrepo', 'notnow'] }));
-  C.push(conv({ id: 'w4', fold: 'agents', bTitle: 'main casse sur ondine/atelier-api', acct: 'work', from: 'GitHub', bot: true, av: 'GH', sq: true, subj: '[ondine/atelier-api] Run failed: CI - main (a3f9c21)', snip: 'CI: Some jobs were not successful. test (stable) failed in 4m 12s.', at: D(0, 7, 46), cat: 'break', short: 'main casse', notified: true, forge: 'GitHub Actions · ondine/atelier-api · branche main',
-    why: [['y', 'La CI échoue sur main, la branche principale.'], ['n', 'Les échecs sur les autres branches ne sont pas montrés.']], fixes: ['onlymain', 'neverrepo'] }));
-  C.push(conv({ id: 'w5', fold: 'ci', bTitle: 'Le déploiement de portail-client a échoué', acct: 'work', from: 'GitLab', bot: true, av: 'GL', sq: true, subj: 'Failed pipeline for main | portail-client | deploy:production', snip: 'Job deploy:production failed: health check timed out after 120 s.', at: D(0, 7, 31), cat: 'break', short: 'déploiement échoué', notified: true, forge: 'GitLab · portail-client · déploiement en production',
-    why: [['y', 'Un déploiement en production a échoué.']], fixes: ['neverrepo'] }));
-  C.push(conv({ id: 'w6', asstImp: true, bTitle: 'Alerte de sécurité critique sur ondine/atelier-web', acct: 'work', from: 'GitHub', bot: true, av: 'GH', sq: true, subj: '[ondine/atelier-web] Critical severity alert: xml-parse < 4.2.1', snip: 'A critical vulnerability was found in a dependency of ondine/atelier-web.', at: D(0, 6, 58), cat: 'break', short: 'alerte de sécurité', notified: true, forge: 'GitHub · alerte de sécurité critique · ondine/atelier-web',
-    why: [['y', 'GitHub dit : alerte de sécurité « critique », envoyée aux responsables du dépôt.']], fixes: ['neverrepo'] }));
-  C.push(conv({ id: 'w10', fold: 'mrbots', acct: 'work', from: 'Nadia Ferrand', viaForge: 'GitLab', email: 'gitlab@gitlab.ondine.example', subj: 'Re: ondine/infra | Proxy : limite de débit par client (!236)', snip: 'Nadia Ferrand commented: Je ne suis pas d\'accord avec le seuil que propose review-agent, 200 requêtes c\'est trop bas pour…', at: D(0, 8, 12), n: 3, cat: 'you', short: 'sur ta MR', notified: false, forge: 'GitLab · ondine/infra · MR !236, que tu as ouverte · 3 commentaires',
-    why: [['y', 'GitLab dit : activité sur ta MR !236 (tu l\'as ouverte).'], ['n', 'Qui écrit ne compte pas, personne ou agent : c\'est ta MR, donc c\'est dans ta boîte.'], ['n', 'Pas de bulle : personne ne te demande rien directement.']], fixes: ['mymr', 'neverthread'],
+  C.push(conv({ id: 'w2', fold: 'agents', acct: 'work', from: 'GitHub', bot: true, av: 'GH', sq: true, subj: 'Re: [ondine/atelier-api] Paginate exports (PR #482)', snip: '@ninon-roy requested your review on: ondine/atelier-api#482 Paginate exports.', at: D(0, 8, 20), cat: 'you', notified: true, forge: 'GitHub · ondine/atelier-api · PR #482 · demandée par Ninon Roy' }));
+  C.push(conv({ id: 'w3', fold: 'mrbots', acct: 'work', from: 'GitLab', bot: true, av: 'GL', sq: true, subj: 'Re: ondine/infra | Certificats wildcard : rotation automatique (!231)', snip: 'Thomas Vidal mentioned you: @alex peux-tu confirmer la fenêtre de maintenance de mardi ?', at: D(0, 8, 14), cat: 'you', notified: true, forge: 'GitLab · ondine/infra · MR !231 · Thomas Vidal te mentionne' }));
+  C.push(conv({ id: 'w4', fold: 'agents', acct: 'work', from: 'GitHub', bot: true, av: 'GH', sq: true, subj: '[ondine/atelier-api] Run failed: CI - main (a3f9c21)', snip: 'CI: Some jobs were not successful. test (stable) failed in 4m 12s.', at: D(0, 7, 46), cat: 'break', notified: true, forge: 'GitHub Actions · ondine/atelier-api · branche main' }));
+  C.push(conv({ id: 'w5', fold: 'ci', acct: 'work', from: 'GitLab', bot: true, av: 'GL', sq: true, subj: 'Failed pipeline for main | portail-client | deploy:production', snip: 'Job deploy:production failed: health check timed out after 120 s.', at: D(0, 7, 31), cat: 'break', notified: true, forge: 'GitLab · portail-client · déploiement en production' }));
+  C.push(conv({ id: 'w6', asstImp: true, acct: 'work', from: 'GitHub', bot: true, av: 'GH', sq: true, subj: '[ondine/atelier-web] Critical severity alert: xml-parse < 4.2.1', snip: 'A critical vulnerability was found in a dependency of ondine/atelier-web.', at: D(0, 6, 58), cat: 'break', notified: true, forge: 'GitHub · alerte de sécurité critique · ondine/atelier-web' }));
+  C.push(conv({ id: 'w10', fold: 'mrbots', acct: 'work', from: 'Nadia Ferrand', viaForge: 'GitLab', email: 'gitlab@gitlab.ondine.example', subj: 'Re: ondine/infra | Proxy : limite de débit par client (!236)', snip: 'Nadia Ferrand commented: Je ne suis pas d\'accord avec le seuil que propose review-agent, 200 requêtes c\'est trop bas pour…', at: D(0, 8, 12), n: 3, cat: 'you', notified: false, forge: 'GitLab · ondine/infra · MR !236, que tu as ouverte · 3 commentaires',
     thread: [
       { from: 'review-agent', email: 'gitlab@gitlab.ondine.example', at: D(0, 7, 50), to: 'toi', body: 'review-agent commented:\n\nSuggested 3 changes. The main one: lower the default limit to 200 requests per minute per client.' },
       { from: 'danger-bot', email: 'gitlab@gitlab.ondine.example', at: D(0, 7, 52), to: 'toi', body: 'danger-bot commented:\n\n2 warnings: CHANGELOG not updated; the description is short.' },
       { from: 'Nadia Ferrand', email: 'gitlab@gitlab.ondine.example', at: D(0, 8, 12), to: 'toi', body: 'Nadia Ferrand commented:\n\nJe ne suis pas d\'accord avec le seuil que propose review-agent : 200 requêtes c\'est trop bas pour les imports du lundi matin. Je mettrais 600.' },
     ] }));
-  C.push(conv({ id: 'w9', acct: 'work', from: 'Hélène Vauquois', email: 'helene@ateliers-vauquois.example', subj: 'Vous souvenez-vous de nous ?', snip: 'Cela fait longtemps ! Vous aviez réalisé en 2017 l\'application de gestion des stocks de nos trois boutiques…', at: D(0, 7, 58), cat: 'you', short: 't\'écrit directement', notified: true, human: true,
-    why: [['y', 'Hélène Vauquois t\'écrit directement (tu es en « À »).'], ['y', 'Vous avez échangé 46 mails en 2016–2018 ; aucun depuis.']], fixes: ['always', 'notnow'],
+  C.push(conv({ id: 'w9', acct: 'work', from: 'Hélène Vauquois', email: 'helene@ateliers-vauquois.example', subj: 'Vous souvenez-vous de nous ?', snip: 'Cela fait longtemps ! Vous aviez réalisé en 2017 l\'application de gestion des stocks de nos trois boutiques…', at: D(0, 7, 58), cat: 'you', notified: true, human: true,
     thread: [{ from: 'Hélène Vauquois', email: 'helene@ateliers-vauquois.example', at: D(0, 7, 58), to: 'toi', body: 'Bonjour Alex,\n\nCela fait longtemps ! Vous aviez réalisé en 2017 l\'application de gestion des stocks de nos trois boutiques. Elle tourne toujours, mais nous ouvrons une quatrième boutique à Annecy et nous aimerions la faire évoluer.\n\nSeriez-vous disponible pour en parler en décembre ?\n\nBien à vous,\n~Hélène Vauquois\n~Les Ateliers Vauquois' }] }));
-  C.push(conv({ id: 'w7', acct: 'work', from: 'Sophie Garnier', email: 'sophie.garnier@ondine.example', subj: 'Planning de décembre : tes dispos ?', snip: 'Peux-tu me dire avant lundi quels jours tu poses, et si tu peux couvrir l\'astreinte du 21 au 23 ?', at: D(-1, 16, 10), unread: false, cat: 'you', short: 't\'écrit directement', human: true, notified: true, tu: true,
-    why: [['y', 'Sophie Garnier t\'écrit directement (tu es en « À »).'], ['y', 'Tu lui écris souvent : 38 mails cette année.']], fixes: ['always', 'notnow'],
+  C.push(conv({ id: 'w7', acct: 'work', from: 'Sophie Garnier', email: 'sophie.garnier@ondine.example', subj: 'Planning de décembre : tes dispos ?', snip: 'Peux-tu me dire avant lundi quels jours tu poses, et si tu peux couvrir l\'astreinte du 21 au 23 ?', at: D(-1, 16, 10), unread: false, cat: 'you', human: true, notified: true, tu: true,
     draft: { text: 'Salut Sophie,\n\nPour décembre je pose le 24 et le 31. Pour l\'astreinte du 21 au 23, ', saved: D(-1, 17, 48) },
     thread: [{ from: 'Sophie Garnier', email: 'sophie.garnier@ondine.example', at: D(-1, 16, 10), to: 'toi', body: 'Salut Alex,\n\nJe boucle le planning de décembre. Peux-tu me dire avant lundi quels jours tu poses, et si tu peux couvrir l\'astreinte du 21 au 23 ?\n\nMerci !\nSophie' }] }));
   const CAN = [
@@ -1128,8 +1119,7 @@ function world() {
   // the newsletter, an HTML mail drawn by the reader (Blitz), remote images off
   Object.assign(C.find(c => c.id === 'w13'), { html: 'newsletter', email: 'lettre@batiment-numerique.example', remote: 6 });
   Object.assign(C.find(c => c.id === 'w14'), { email: 'no-reply@nimbus-hebergement.example', attach: [['facture-2026-11.pdf', '64 Ko', 'PDF', 'ok']] });
-  C.push(conv({ id: 'w24', acct: 'work', from: 'Inès Caron', email: 'ines.caron@ondine.example', subj: 'Accès à la recette Lenoir', snip: 'Voici les accès à la recette de Verrières Lenoir : utilisateur recette-lenoir, mot de passe…', at: D(0, 7, 20), cat: 'can', short: 'en copie', human: true, secret: 'il contient un mot de passe', conf: true,
-    why: [['n', 'Tu es en copie : envoyé à l\'équipe recette.'], ['n', 'Pas de bulle.']], fixes: ['important'],
+  C.push(conv({ id: 'w24', acct: 'work', from: 'Inès Caron', email: 'ines.caron@ondine.example', subj: 'Accès à la recette Lenoir', snip: 'Voici les accès à la recette de Verrières Lenoir : utilisateur recette-lenoir, mot de passe…', at: D(0, 7, 20), cat: 'can', human: true, secret: 'il contient un mot de passe', conf: true,
     thread: [{ from: 'Inès Caron', email: 'ines.caron@ondine.example', at: D(0, 7, 20), to: 'toi', body: 'Salut Alex,\n\nVoici les accès à la recette de Verrières Lenoir :\nutilisateur : recette-lenoir\nmot de passe : ••••••••••••\n\nLe cahier des charges est sous accord de confidentialité, ne le transfère pas.\n\nInès' }] }));
   [[2018, 5, 14, 'Paul Ritter', 'paul.ritter@ateliers-vauquois.example', 'Maintenance : nous ne renouvelons pas', 'Bonjour, après réflexion nous ne renouvellerons pas le contrat de maintenance.', []],
    [2018, 0, 3, 'moi, Hélène Vauquois', '', 'Facture de maintenance, 2e semestre', 'Veuillez trouver la facture du second semestre.', [['facture-2018-002.pdf', '96 Ko', 'PDF']]],
@@ -1139,40 +1129,39 @@ function world() {
    [2017, 0, 16, 'Hélène Vauquois', 'helene@ateliers-vauquois.example', 'Recette de la v1 : nos remarques', 'Nos remarques sur la première version, dans le tableau joint.', [['recette-v1.xlsx', '48 Ko', 'XLSX']]],
    [2016, 8, 12, 'moi, Hélène Vauquois', '', 'Devis : application des stocks', 'Voici notre devis pour l\'application de gestion des stocks.', [['devis-stocks.pdf', '1,0 Mo', 'PDF']]],
    [2016, 7, 22, 'Hélène Vauquois', 'helene@ateliers-vauquois.example', 'Une application pour nos stocks ?', 'Nous avons trois boutiques et nous perdons le compte de nos stocks.', []],
-  ].forEach(([y, mo, d, from, email, subj, snip, attach], i) => C.push(conv({ id: 'v' + i, acct: 'work', from, email, with: 'helene@ateliers-vauquois.example ateliers-vauquois.example', subj, snip, at: new Date(y, mo, d, 10, 0), inbox: false, unread: false, cat: 'can', short: 'rangé', why: [['n', 'Rangé depuis longtemps.']], fixes: [], attach, human: true, labels: ['Clients'], n: [3, 2, 4, 2, 5, 3, 6, 2][i], gone: i === 0 })));
+  ].forEach(([y, mo, d, from, email, subj, snip, attach], i) => C.push(conv({ id: 'v' + i, acct: 'work', from, email, with: 'helene@ateliers-vauquois.example ateliers-vauquois.example', subj, snip, at: new Date(y, mo, d, 10, 0), inbox: false, unread: false, cat: 'can', attach, human: true, labels: ['Clients'], n: [3, 2, 4, 2, 5, 3, 6, 2][i], gone: i === 0 })));
   // set apart for agents: a confidential specification, an encrypted contract
   C.push(conv({ id: 'w25', acct: 'work', from: 'Claire Dumas', email: 'claire.dumas@ondine.example', subj: 'CONFIDENTIEL : cahier des charges Lenoir, v3', snip: 'La version 3 du cahier des charges, sous accord de confidentialité avec Verrières Lenoir.', at: D(-5, 14, 30), inbox: false, unread: false, cat: 'can', human: true, conf: true, attach: [['cahier-des-charges-lenoir-v3.pdf', '2,8 Mo', 'PDF', 'ok']] }));
   C.push(conv({ id: 'w26', acct: 'work', from: 'Bastien Roux', email: 'bastien.roux@ondine.example', subj: 'Contrat de maintenance 2027, signé', snip: 'Message chiffré.', at: D(-6, 9, 12), inbox: false, unread: false, cat: 'can', human: true, unsure: 'un mail chiffré : hocus-owl ne peut pas le vérifier', attach: [['contrat-2027.pdf.gpg', '410 Ko', 'GPG', 'enc']] }));
   // older, read, kept in the box
-  C.push(conv({ id: 'w23', acct: 'work', from: 'Inès Caron', subj: 'Re: Accès au serveur de recette', snip: 'C\'est ouvert, tu as les accès jusqu\'au 31 décembre.', at: D(-3, 10, 2), unread: false, cat: 'can', short: 'réponse reçue', why: [['n', 'Elle répond à ton mail ; tu l\'as déjà lue.']], fixes: ['important'], human: true }));
+  C.push(conv({ id: 'w23', acct: 'work', from: 'Inès Caron', subj: 'Re: Accès au serveur de recette', snip: 'C\'est ouvert, tu as les accès jusqu\'au 31 décembre.', at: D(-3, 10, 2), unread: false, cat: 'can', human: true }));
   // forge noise: folded
-  const noise = (fold, k, i, at) => C.push(conv({ id: `n-${fold}-${i}`, acct: 'work', from: BOTS[fold][i % BOTS[fold].length][0], subj: BOTS[fold][i % BOTS[fold].length][1], snip: '', at, fold, cat: 'noise', short: 'replié', why: [['n', FOLDS[fold].whyn]], bot: true, sq: true, av: FOLDS[fold].ic, alabels: fold === 'agents' ? ({ 1: ['revue demandée'], 4: ['revue demandée'], 9: ['revue demandée'], 2: ['CI rouge'], 6: ['CI rouge'] })[i] : null }));
+  const noise = (fold, k, i, at) => C.push(conv({ id: `n-${fold}-${i}`, acct: 'work', from: BOTS[fold][i % BOTS[fold].length][0], subj: BOTS[fold][i % BOTS[fold].length][1], snip: '', at, fold, cat: 'noise', bot: true, sq: true, av: initials(BOTS[fold][i % BOTS[fold].length][0].replace(/\W+/g, ' ')), alabels: fold === 'agents' ? ({ 1: ['revue demandée'], 4: ['revue demandée'], 9: ['revue demandée'], 2: ['CI rouge'], 6: ['CI rouge'] })[i] : null }));
   for (let i = 0; i < 23; i++) noise('agents', 0, i, D(0, 8, 48 - i * 2));
   for (let i = 0; i < 9; i++) noise('ci', 0, i, D(0, 8, 40 - i * 5));
   for (let i = 0; i < 8; i++) noise('mrbots', 0, i, D(0, 8, 30 - i * 3));
   // later
-  C.push(conv({ id: 'w20', acct: 'work', from: 'Zéphyr Cloud', subj: 'Renouvellement du certificat *.ondine.example', snip: 'Votre certificat expire le 14 décembre.', at: D(-6, 10, 0), inbox: false, unread: false, cat: 'can', short: 'envoi automatique', later: { at: D(4, 9, 0) }, why: [['n', 'Envoyé automatiquement par un service (adresse no-reply).']], fixes: ['sender'] }));
-  C.push(conv({ id: 'w21', acct: 'work', from: 'Conférence Libre Lyon', subj: 'Appel à orateurs : dernier délai le 15 décembre', snip: 'Proposez votre sujet en 300 mots.', at: D(-4, 18, 0), inbox: false, unread: false, cat: 'can', short: 'lettre d\'info', why: [['n', 'Une liste de diffusion.']], fixes: ['sender'] }));
+  C.push(conv({ id: 'w20', acct: 'work', from: 'Zéphyr Cloud', subj: 'Renouvellement du certificat *.ondine.example', snip: 'Votre certificat expire le 14 décembre.', at: D(-6, 10, 0), inbox: false, unread: false, cat: 'can', later: { at: D(4, 9, 0) } }));
+  C.push(conv({ id: 'w21', acct: 'work', from: 'Conférence Libre Lyon', subj: 'Appel à orateurs : dernier délai le 15 décembre', snip: 'Proposez votre sujet en 300 mots.', at: D(-4, 18, 0), inbox: false, unread: false, cat: 'can' }));
 
   // ---------- Perso ----------
-  C.push(conv({ id: 'p1', acct: 'perso', from: 'Françoise Martin', subj: 'Noël chez nous ?', snip: 'On aimerait vous avoir le 24 au soir. Dis-moi vite pour Léo et pour toi.', at: D(0, 7, 12), cat: 'you', short: 't\'écrit', human: true, notified: true, why: [['y', 'Françoise Martin t\'écrit directement (tu es en « À »).'], ['y', 'Tu lui écris souvent.']], fixes: ['always', 'notnow'],
+  C.push(conv({ id: 'p1', acct: 'perso', from: 'Françoise Martin', subj: 'Noël chez nous ?', snip: 'On aimerait vous avoir le 24 au soir. Dis-moi vite pour Léo et pour toi.', at: D(0, 7, 12), cat: 'you', human: true, notified: true,
     thread: [{ from: 'Françoise Martin', email: 'f.martin@example.org', at: D(0, 7, 12), to: 'toi', body: 'Bonjour mon grand,\n\nOn aimerait vous avoir le 24 au soir. Dis-moi vite pour Léo et pour toi, que je prévoie.\n\nBises,\nMaman' }] }));
-  C.push(conv({ id: 'p3', acct: 'perso', from: 'Colibri Livraisons', email: 'suivi@colibri-notif.click', subj: 'Votre colis est en attente de livraison', snip: 'Des frais de port de 1,99 € restent à régler pour livrer votre colis n° CL-7741…', at: D(0, 6, 41), cat: 'susp', short: 'suspect', phish: true, html: 'phish', remote: 3, hiddenChars: 412, why: [['y', 'Il se présente comme Colibri Livraisons mais vient de colibri-notif.click, une adresse jamais vue dans ton courrier.'], ['y', 'Son bouton affiche une adresse et mène à une autre.'], ['n', 'Pas de bulle : un mail suspect ne t\'interrompt jamais.']], fixes: ['sender'] }));
-  C.push(conv({ id: 'p4', acct: 'perso', from: 'École Jules-Verne', subj: 'Sortie au musée le 4 décembre : autorisation à signer', snip: 'Merci de signer l\'autorisation dans le carnet avant lundi.', at: D(-1, 18, 30), cat: 'you', short: 't\'écrit directement', why: [['y', 'L\'École Jules-Verne t\'écrit directement (tu es en « À »).'], ['y', 'Ta règle : toujours me prévenir pour l\'école.']], fixes: ['notnow'], unread: true }));
-  C.push(conv({ id: 'p2', acct: 'perso', from: 'Billetterie Halle Sud', subj: 'Vos billets : Les Nuits de la Halle, samedi 22 mai 2027', snip: 'Merci pour votre commande n° HS-48213. Vos 2 billets sont joints à ce mail.', at: D(-1, 12, 4), cat: 'can', short: 'billets, le 22 mai 2027', event: new Date(2027, 4, 22, 20, 30), eventName: 'le concert', unread: false,
-    why: [['n', 'Envoyé automatiquement par la billetterie.'], ['y', 'Le mail contient une réservation en données structurées : un événement le samedi 22 mai 2027. « Plus tard » propose la veille.']], fixes: ['sender'], attach: [['billets-nuits-de-la-halle.pdf', '412 Ko', 'PDF']],
+  C.push(conv({ id: 'p3', acct: 'perso', from: 'Colibri Livraisons', email: 'suivi@colibri-notif.click', subj: 'Votre colis est en attente de livraison', snip: 'Des frais de port de 1,99 € restent à régler pour livrer votre colis n° CL-7741…', at: D(0, 6, 41), cat: 'susp', phish: true, html: 'phish', remote: 3, hiddenChars: 412 }));
+  C.push(conv({ id: 'p4', acct: 'perso', from: 'École Jules-Verne', subj: 'Sortie au musée le 4 décembre : autorisation à signer', snip: 'Merci de signer l\'autorisation dans le carnet avant lundi.', at: D(-1, 18, 30), cat: 'you', unread: true }));
+  C.push(conv({ id: 'p2', acct: 'perso', from: 'Billetterie Halle Sud', subj: 'Vos billets : Les Nuits de la Halle, samedi 22 mai 2027', snip: 'Merci pour votre commande n° HS-48213. Vos 2 billets sont joints à ce mail.', at: D(-1, 12, 4), cat: 'can', event: new Date(2027, 4, 22, 20, 30), eventName: 'le concert', unread: false, attach: [['billets-nuits-de-la-halle.pdf', '412 Ko', 'PDF']],
     thread: [{ from: 'Billetterie Halle Sud', email: 'billets@halle-sud.example', at: D(-1, 12, 4), to: 'toi', body: 'Bonjour Alex,\n\nMerci pour votre commande n° HS-48213. Vos 2 billets pour Les Nuits de la Halle, samedi 22 mai 2027 à 20:30 (ouverture des portes à 19:30), sont joints à ce mail.\n\nPlacement : balcon, rang C, places 14 et 15.\n\nÀ bientôt,\n~La billetterie de la Halle Sud', attach: [['billets-nuits-de-la-halle.pdf', '412 Ko', 'PDF']] }] }));
-  C.push(conv({ id: 'p5', acct: 'perso', from: 'Hôtel des Sorbiers', subj: 'Réservation confirmée : 19 au 21 février', snip: 'Code de la porte d\'entrée : il vous sera envoyé la veille.', at: D(-2, 9, 50), cat: 'can', short: 'réservation', unread: false, why: [['n', 'Le mail contient une réservation en données structurées.']], fixes: ['sender'] }));
-  C.push(conv({ id: 'p6', acct: 'perso', from: 'Club de voile du Lac', subj: 'Assemblée générale le 12 décembre', snip: 'Ordre du jour et pouvoir en pièce jointe.', at: D(-2, 8, 0), cat: 'can', short: 'lettre d\'info', why: [['n', 'Envoyé à une liste de diffusion (adherents@).']], fixes: ['sender'] }));
-  C.push(conv({ id: 'p7', acct: 'perso', from: 'Mutuelle Aster', subj: 'Remboursement effectué', snip: 'Un remboursement de 32,50 € a été effectué sur votre compte.', at: D(-3, 14, 0), cat: 'can', short: 'envoi automatique', unread: false, why: [['n', 'Envoyé automatiquement (adresse no-reply).']], fixes: ['sender'] }));
+  C.push(conv({ id: 'p5', acct: 'perso', from: 'Hôtel des Sorbiers', subj: 'Réservation confirmée : 19 au 21 février', snip: 'Code de la porte d\'entrée : il vous sera envoyé la veille.', at: D(-2, 9, 50), cat: 'can', unread: false }));
+  C.push(conv({ id: 'p6', acct: 'perso', from: 'Club de voile du Lac', subj: 'Assemblée générale le 12 décembre', snip: 'Ordre du jour et pouvoir en pièce jointe.', at: D(-2, 8, 0), cat: 'can' }));
+  C.push(conv({ id: 'p7', acct: 'perso', from: 'Mutuelle Aster', subj: 'Remboursement effectué', snip: 'Un remboursement de 32,50 € a été effectué sur votre compte.', at: D(-3, 14, 0), cat: 'can', unread: false }));
   // old mail, the memory
-  C.push(conv({ id: 'p8', acct: 'perso', from: 'Cabinet Thermia', email: 'contact@thermia-diag.example', subj: 'Votre dossier du 14 allée des Cerisiers', snip: 'Veuillez trouver ci-joint le rapport de notre visite du 9 mars.', at: new Date(2023, 2, 14, 10, 20), inbox: false, unread: false, cat: 'can', short: 'service', why: [], fixes: [], attach: [['rapport-visite-2023-03.pdf', '2,1 Mo', 'PDF', 'ok', 'Rapport de visite · diagnostic de performance énergétique · maison individuelle, 14 allée des Cerisiers · classe énergie D · isolation des combles conseillée']],
+  C.push(conv({ id: 'p8', acct: 'perso', from: 'Cabinet Thermia', email: 'contact@thermia-diag.example', subj: 'Votre dossier du 14 allée des Cerisiers', snip: 'Veuillez trouver ci-joint le rapport de notre visite du 9 mars.', at: new Date(2023, 2, 14, 10, 20), inbox: false, unread: false, cat: 'can', attach: [['rapport-visite-2023-03.pdf', '2,1 Mo', 'PDF', 'ok', 'Rapport de visite · diagnostic de performance énergétique · maison individuelle, 14 allée des Cerisiers · classe énergie D · isolation des combles conseillée']],
     thread: [{ from: 'Cabinet Thermia', email: 'contact@thermia-diag.example', at: new Date(2023, 2, 14, 10, 20), to: 'toi', body: 'Bonjour Monsieur Martin,\n\nVeuillez trouver ci-joint le rapport de notre visite du 9 mars au 14 allée des Cerisiers.\n\nNous restons à votre disposition.\n\n~Cabinet Thermia, diagnostics immobiliers', attach: [['rapport-visite-2023-03.pdf', '2,1 Mo', 'PDF', 'ok', 'Rapport de visite · diagnostic de performance énergétique · maison individuelle, 14 allée des Cerisiers · classe énergie D · isolation des combles conseillée']] }] }));
-  C.push(conv({ id: 'p9', acct: 'perso', from: 'Isolations Moreau', subj: 'Facture n° 2023-118', snip: 'Isolation des combles, 14 allée des Cerisiers. Merci de votre confiance.', at: new Date(2023, 5, 2, 16, 5), inbox: false, unread: false, cat: 'can', short: 'facture', why: [], fixes: [], attach: [['facture-2023-118.pdf', '180 Ko', 'PDF', 'ok'], ['photo-combles.jpg', '3,4 Mo', 'IMG', 'img']] }));
+  C.push(conv({ id: 'p9', acct: 'perso', from: 'Isolations Moreau', subj: 'Facture n° 2023-118', snip: 'Isolation des combles, 14 allée des Cerisiers. Merci de votre confiance.', at: new Date(2023, 5, 2, 16, 5), inbox: false, unread: false, cat: 'can', attach: [['facture-2023-118.pdf', '180 Ko', 'PDF', 'ok'], ['photo-combles.jpg', '3,4 Mo', 'IMG', 'img']] }));
   // ---------- Léo (on demand) ----------
-  C.push(conv({ id: 'l1', acct: 'leo', from: 'Les Aiglons Handball', subj: 'Convocation : tournoi du samedi 5 décembre', snip: 'Rendez-vous au gymnase à 8:30, maillot bleu.', at: D(0, 7, 2), cat: 'can', short: 'à la demande', why: [['n', 'Compte « à la demande » : rien ne te prévient.']], fixes: [] }));
-  C.push(conv({ id: 'l2', acct: 'leo', from: 'Collège Jean-Moulin', subj: 'Bulletin du premier trimestre disponible', snip: 'Le bulletin est en ligne sur l\'espace des familles.', at: D(-1, 17, 0), cat: 'can', short: 'à la demande', why: [['n', 'Compte « à la demande » : rien ne te prévient.']], fixes: [] }));
-  C.push(conv({ id: 'l3', acct: 'leo', from: 'Plateforme Lumio', subj: 'Ton code de vérification', snip: 'Ton code est 418 207. Il expire dans 10 minutes.', at: D(-2, 20, 14), cat: 'can', short: 'à la demande', unread: false, why: [], fixes: [], secret: 'il contient un code de vérification' }));
+  C.push(conv({ id: 'l1', acct: 'leo', from: 'Les Aiglons Handball', subj: 'Convocation : tournoi du samedi 5 décembre', snip: 'Rendez-vous au gymnase à 8:30, maillot bleu.', at: D(0, 7, 2), cat: 'can' }));
+  C.push(conv({ id: 'l2', acct: 'leo', from: 'Collège Jean-Moulin', subj: 'Bulletin du premier trimestre disponible', snip: 'Le bulletin est en ligne sur l\'espace des familles.', at: D(-1, 17, 0), cat: 'can' }));
+  C.push(conv({ id: 'l3', acct: 'leo', from: 'Plateforme Lumio', subj: 'Ton code de vérification', snip: 'Ton code est 418 207. Il expire dans 10 minutes.', at: D(-2, 20, 14), cat: 'can', unread: false, secret: 'il contient un code de vérification' }));
   // sent mail (Sprint 4 dropped "Tu attends": the agent follows up, not the client)
   [['s3', 'work', 'Bastien Roux', 'bastien.roux@ondine.example', '', 'Contrat de maintenance 2027 : tes remarques', D(-12, 9, 30), 'Salut Bastien,\n\nTu peux relire le contrat de maintenance 2027 avant vendredi ? Surtout l\'article 4, sur les délais.\n\nMerci,\nAlex'],
    ['s1', 'work', 'Laurent Petit', 'laurent@maison-petit.example', 'Maison Petit', 'Devis signé ?', D(-9, 10, 14), 'Bonjour Laurent,\n\nAvez-vous pu signer le devis ? Nous pourrions commencer le 7 décembre.\n\nBien à vous,\nAlex'],
@@ -1700,7 +1689,7 @@ function rowHTML(c, o = {}) {
   if (c.later) l3.push(`<span class="chip c-later">${ic.clock(12)}revient ${when(c.later.at)}</span>`);
   if (S.out && S.out.cid === c.id && S.out.state !== 'sent') l3.push(`<span class="chip c-wait">${ic.out(12)}${['unknown', 'checking', 'notfound'].includes(S.out.state) ? 'envoi incertain' : 'en attente d\'envoi'}</span>`);
   const tm = short(c.back ? c.back.at : c.at);
-  const who = c.sent ? 'À : ' + c.toName : c.from + (c.viaForge ? ' · via ' + c.viaForge : '');
+  const who = c.sent ? 'À : ' + c.toName : c.from + (c.viaForge && c.email ? ' · via ' + c.email.split('@')[1] : '');
   const at = o.all ? `<span class="acctg" style="color:var(--${c.acct}T)"><i style="background:${acct(c.acct).color}"></i>${esc(acct(c.acct).name)}</span>` : '';
   const l2 = hdr ? `<b>${esc(c.subj)}</b> <span class="c-hdr">· texte pas encore copié</span>` : `<b>${esc(c.subj)}</b>${c.snip ? ' — ' + esc(c.snip) : ''}`;
   return `<div class="${cls}" data-cid="${c.id}" data-act="open" role="option" aria-selected="${S.sel === c.id}" tabindex="-1">
@@ -1713,16 +1702,15 @@ function rowHTML(c, o = {}) {
       <button type="button" class="ib" data-act="${c.unread ? 'read' : 'unread'}" data-cid="${c.id}" title="${c.unread ? 'Marquer lu (Maj+i)' : 'Non lu, garder en haut (Maj+u)'}">${c.unread ? ic.check(16) : ic.unread(16)}</button></div>`}
   </div>`;
 }
-// Sprint 6: the fold's line stays generic: the labels agents put on its mails, counted, in their own words; else its newest mail's subject.
-function foldLine(items) {
+// Sprint 6: before the source's id, the labels agents put on the fold's mails, counted, in their own words; nothing without labels.
+function foldLabels(items) {
   const n = {};
   items.forEach(i => (i.alabels || []).forEach(l => { n[l] = (n[l] || 0) + 1; }));
-  const ls = Object.entries(n).sort((a, b) => b[1] - a[1]);
-  return ls.length ? ls.map(([l, k]) => `${l} ${k}`).join(' · ') : items[0].subj;
+  return Object.entries(n).sort((a, b) => b[1] - a[1]).map(([l, k]) => `${l} ${k}`);
 }
 function foldHTML(k, items) {
   const f = FOLDS[k], open = S.openFolds.has(k), n = items.length;
-  const sum = R5() ? verbSum(items) : foldLine(items);
+  const sum = [...(R5() ? [] : foldLabels(items)), f.addr].join(' · ');
   return `<div class="fold${open ? ' open' : ''}${S.fresh.has('f-' + k) ? ' fresh' : ''}${S.leaving.has('f-' + k) ? ' leaving' : ''}">
     <div class="fh" data-act="fold" data-k="${k}" role="button" tabindex="0" aria-expanded="${open}"><span class="av sq bot">${f.ic}</span>
       <div class="ft"><b><span class="fn">${f.name}</span><span class="fc${S.bump === k ? ' bump' : ''}">${n}</span></b><span>${esc(sum)}</span></div>
@@ -1811,7 +1799,7 @@ const lk = (k, inner, cls = '') => `<span class="${cls}" data-href="${k}" data-a
 function rcLine(c) {
   const n = c.remote || 0; if (!n) return '';
   if (imgsShown(c)) return `<div class="rcline">${ic.img(14)}<span>Images à distance affichées ${S.imgSenders.has(c.email) ? `pour tout ce qui vient de ${esc(c.email)}` : 'pour ce mail'}</span><span>—</span><button type="button" class="lk" data-act="imgoff" data-cid="${c.id}">Les bloquer à nouveau</button></div>`;
-  return `<div class="rcline">${ic.img(14)}<span>Images à distance bloquées${c.html === 'newsletter' ? ' (6, dont un pixel de suivi)' : ''}</span><span>—</span><button type="button" class="lk" data-act="imgonce" data-cid="${c.id}">Afficher pour ce mail</button>${c.phish ? '' : `<span>·</span><button type="button" class="lk" data-act="imgalways" data-cid="${c.id}">toujours pour cet expéditeur</button>`}</div>`;
+  return `<div class="rcline">${ic.img(14)}<span>Images à distance bloquées${c.html === 'newsletter' ? ' (6)' : ''}</span><span>—</span><button type="button" class="lk" data-act="imgonce" data-cid="${c.id}">Afficher pour ce mail</button>${c.phish ? '' : `<span>·</span><button type="button" class="lk" data-act="imgalways" data-cid="${c.id}">toujours pour cet expéditeur</button>`}</div>`;
 }
 function newsletterHTML(c) {
   return `<div class="html nl"><div class="nlh"><b>La Lettre du Bâtiment numérique</b><span>Novembre 2026</span></div>
@@ -2014,7 +2002,7 @@ function renderPhone() {
   put(el, `<div class="cap">Le téléphone, avec l'app Gmail</div><div class="scr"><div class="sb"><span>${hm(S.now)}</span><span>5G ▮▮▮</span></div>
     <div class="hd"><div><b>Boîte de réception</b><br><span>${esc(a.addr)}</span></div><button type="button" data-act="phoneclose" aria-label="Masquer le téléphone">✕</button></div>
     <div>${list.map(c => `<div class="pr${c.unread ? ' un' : ''}${(P.swipe || []).includes(c.id) ? ' swipe' : ''}${(P.hl || []).includes(c.id) ? ' hl' : ''}"><span class="a" style="background:${c.color}">${esc(c.av)}</span><span class="m"><b>${esc(c.from)}</b><span>${esc(c.subj)}</span></span><span class="tm">${short(c.back ? c.back.at : c.at)}</span></div>`).join('')}
-    ${bots ? `<div class="pr"><span></span><span class="m"><span>+ ${bots} notifications de GitHub et GitLab</span></span><span></span></div>` : ''}</div>
+    ${bots ? `<div class="pr"><span></span><span class="m"><span>+ ${bots} autres</span></span><span></span></div>` : ''}</div>
     <div class="lbls"><span class="t">LIBELLÉS</span>${Object.entries(lbl).map(([l, n]) => `<div class="l${P.newLabel === l ? ' new' : ''}"><span>${l}</span><span>${n}</span></div>`).join('') || '<div class="l"><span>Plus tard/…</span><span>0</span></div>'}${mk ? `<div class="l"><span>Marqué important</span><span>${mk}</span></div>` : ''}${snz ? `<div class="l"><span>En attente (Gmail)</span><span>${snz}</span></div>` : ''}</div></div>`);
 }
 function renderOff() {
@@ -2033,24 +2021,6 @@ function anchorPos(el, w = 340) {
   let x = Math.min(Math.max(8, r.left - W.left - 8), W.width - w - 12);
   let y = r.bottom - W.top + 6;
   return { x, y, up: y > W.height - 330 ? r.top - W.top - 6 : null };
-}
-const FIX = {
-  always: c => [`Toujours me prévenir pour ${c.from.split(' ')[0]}`, 'you', `toujours pour ${c.from.split(' ')[0]}`],
-  notnow: () => ['Pas important cette fois', 'can', 'pas important, d\'après toi'],
-  neverthread: () => ['Plus jamais pour cette conversation', 'can', 'conversation coupée'],
-  neverrepo: c => { const r = (c.subj.match(/ondine\/[a-z-]+/) || [])[0] || (c.subj.match(/\| ([a-z-]+) \|/) || [])[1]; return [r ? `Jamais pour ${r}` : 'Jamais pour ce dépôt', 'can', 'dépôt coupé']; },
-  noreview: () => ['Les revues : dans la barre, sans bulle', 'you', 'revue, sans bulle'],
-  onlymain: () => ['Aussi les autres branches', 'break', 'toutes les branches'],
-  mymr: () => ['Une bulle à chaque commentaire sur mes MR', 'you', 'tes MR, avec bulle'],
-  important: c => [`C'est important : me prévenir pour ${c.from.split(' ')[0]}`, 'you', `important pour toi`],
-  cc: c => [`Me prévenir aussi quand je suis en copie de ${c.from.split(' ')[0]}`, 'you', 'copie de ' + c.from.split(' ')[0]],
-  sender: c => [`Me prévenir pour ${c.from}`, 'you', `${c.from} compte`],
-};
-function whySrc(c, t) {
-  if (/bulle/i.test(t)) return null;
-  if (c.rule || /^Ta règle/.test(t)) return ['me', 'ta règle'];
-  if (c.bot || c.viaForge || c.fold) return ['forge', 'la forge le dit'];
-  return ['mail', 'd\'après le mail'];
 }
 function renderPop() {
   const el = $('#popl');
@@ -2515,15 +2485,6 @@ function advanceTo(d) {
   S.convs.filter(c => c.later && !c.later.gmail && c.later.at <= d).forEach(c => bringBack(c.id));
   renderAll();
 }
-function applyFix(cid, k) {
-  const c = cv(cid), [lbl, cat, rule] = FIX[k](c);
-  const sn = { cat: c.cat, rule: c.rule };
-  c.cat = cat; c.rule = rule; S.rules.push(lbl);
-  S.pop = null;
-  jadd('Règle', lbl, 'done', 'Gardée sur cet ordinateur : rien ne change sur Gmail');
-  renderAll();
-  toast(`Règle ajoutée : ${lbl.charAt(0).toLowerCase() + lbl.slice(1)}`, 'Elle vaut aussi pour les prochains mails. Elle choisit ce qui t\'interrompt, elle ne range rien.', () => { Object.assign(c, sn); S.rules.pop(); renderAll(); });
-}
 function arrive(id, o = {}) {
   const c = cv(id); if (!c) return;
   c.hidden = false; c.inbox = true; c.unread = true; c.at = new Date(S.now);
@@ -2532,7 +2493,7 @@ function arrive(id, o = {}) {
   if (S.quiet && imp) { S.quiet.held.push({ acct: c.acct, id }); renderAll(); return; }
   renderAll();
   if (!imp || NW()) return;
-  const title = c.human ? c.from : (c.bTitle || c.subj), body = c.human ? c.subj.replace(/^Re: /, '') + ' — ' + c.snip : c.subj.replace(/^Re: /, '');
+  const title = c.from, body = c.human ? c.subj.replace(/^Re: /, '') + ' — ' + c.snip : c.subj.replace(/^Re: /, '');
   courrierNotify({ acct: c.acct, conv: id, title, body, icon: c.human ? initials(c.from) : c.av, color: c.human ? c.color : '#C9D0DC', ttl: o.ttl || 9, acts: [['open', 'Ouvrir'], ['later', 'Plus tard'], ['archive', 'Ranger']] });
 }
 function courrierNotify(b) {
@@ -2681,13 +2642,13 @@ sc(5, 'Une personne t\'écrit', 'Gérard t\'écrit directement : son mail a le p
 sc(6, 'Les notifications des forges', 'GitHub demande une revue, GitLab mentionne Alex : ce sont des mails comme les autres. Pas de bulle, pas d\'étiquette : ils rejoignent leur lot replié, et l\'icône de la barre a un point bleu. « Revue demandée », « on te mentionne », c\'est ton assistante qui te le dira, par MCP.',
   () => { S.variant = 'date'; S.convs.filter(c => impOf(c)).forEach(c => { c.unread = false; }); hide(['w2', 'w3']); later(600, () => arrive('w2')); later(1200, () => arrive('w3')); },
   [['Rejouer', () => choose(6)]]);
-sc(7, 'Quelque chose casse', 'La CI de main échoue, un déploiement échoue : deux mails ordinaires, repliés avec leur forge. L\'alerte de sécurité, elle, a le point rouge et une bulle : ton assistante l\'a marquée importante (un libellé sur Gmail, par MCP). Une règle à toi ferait pareil.',
+sc(7, 'Quelque chose casse', 'La CI de main échoue, un déploiement échoue : deux mails ordinaires, repliés avec leur projet. L\'alerte de sécurité, elle, a le point rouge et une bulle : ton assistante l\'a marquée importante (un libellé sur Gmail, par MCP).',
   () => { S.variant = 'date'; hide(['w4', 'w5', 'w6']); later(600, () => arrive('w4')); later(1200, () => arrive('w5')); later(1900, () => arrive('w6', { ttl: 20 })); },
   [['Ouvrir l\'alerte', () => { openConv('w6'); courrierSeen(); renderAll(); }], ['Rejouer', () => choose(7)]]);
-sc(8, 'L\'activité se range d\'un coup', 'Une quarantaine de notifications des forges arrivent : aucune bulle. Elles se regroupent seules, par source, comptées par sorte (« 12 commits poussés, 5 fusionnées… ») ; un lot s\'ouvre d\'un clic, et chaque mail s\'y lit. Un mail important n\'est jamais replié. Le point de l\'icône, à droite, reste bleu tant qu\'il y a du non lu. « Lire et ranger » un lot d\'un geste vient avec le tri (Sprint 6) : le dernier bouton passe à la vue du Sprint 6 pour le montrer.',
+sc(8, 'L\'activité se range d\'un coup', 'Une quarantaine de notifications des forges arrivent : aucune bulle. Elles se regroupent seules, par source : la liste qui les envoie (son List-Id), sinon l\'expéditeur ; chaque lot porte son nom et son nombre de mails, rien de plus ; un lot s\'ouvre d\'un clic, et chaque mail s\'y lit. Un mail important n\'est jamais replié. Le point de l\'icône, à droite, reste bleu tant qu\'il y a du non lu. « Lire et ranger » un lot d\'un geste vient avec le tri (Sprint 6) : le dernier bouton passe à la vue du Sprint 6 pour le montrer.',
   () => { S.variant = 'date'; S.convs.filter(c => impOf(c)).forEach(c => { c.unread = false; }); const ns = S.convs.filter(c => fd(c)); ns.forEach(c => { c.hidden = true; c.inbox = false; }); later(500, () => flood(ns)); },
-  [['Les faire arriver à nouveau', () => choose(8)], ['Ouvrir le lot de GitHub', () => { S.openFolds.add('agents'); renderMain(); }], ['Un mail d\'Hélène arrive', () => { hide(['w9']); renderAll(); later(300, () => arrive('w9')); }], ['Sprint 6 : lire et ranger les 40', () => { setView('s6'); later(350, () => noiseArchive()); }]]);
-sc(9, 'Un commentaire sur ta MR', 'Nadia commente ta MR !236 : un mail ordinaire, dans le lot de GitLab, sans étiquette. Ouvre le lot : il est là, et s\'ouvre d\'un clic. S\'il compte, ton assistante peut le marquer important.',
+  [['Les faire arriver à nouveau', () => choose(8)], ['Ouvrir le lot ondine/atelier-api', () => { S.openFolds.add('agents'); renderMain(); }], ['Un mail d\'Hélène arrive', () => { hide(['w9']); renderAll(); later(300, () => arrive('w9')); }], ['Sprint 6 : lire et ranger les 40', () => { setView('s6'); later(350, () => noiseArchive()); }]]);
+sc(9, 'Un commentaire sur ta MR', 'Nadia commente ta MR !236 : un mail ordinaire, dans le lot de son projet, infra, sans étiquette. Ouvre le lot : il est là, et s\'ouvre d\'un clic. S\'il compte, ton assistante peut le marquer important.',
   () => { S.variant = 'date'; S.openFolds.add('mrbots'); S.sel = 'w10'; later(50, () => reveal('.fold.open')); });
 sc(10, 'Important, ou pas', 'Un seul signe : le point rouge. Il vient d\'un fait simple, dit en une ligne dans le mail : quelqu\'un t\'écrit directement, ou un agent l\'a marqué (un libellé, « Marqué important »). Sur un mail marqué, « Pas important » retire la marque, ici et sur Gmail.',
   () => { S.variant = 'date'; S.sel = 'w1'; },
@@ -2769,7 +2730,7 @@ sc(34, 'Un nouveau mail', '« Nouveau message » est en haut à gauche partout, 
 function flood(ns) {
   let i = 0;
   const step = () => {
-    if (i >= ns.length) { S.noiseNote = `${ns.length} notifications des forges, aucune bulle`; renderBubbles(); return; }
+    if (i >= ns.length) { S.noiseNote = `${ns.length} mails repliés, aucune bulle`; renderBubbles(); return; }
     const c = ns[i++]; c.hidden = false; c.inbox = true; c.at = new Date(S.now);
     S.bump = c.fold; renderMain(); renderSide();
     later(70, step);
@@ -2780,7 +2741,7 @@ function noiseArchive() {
   const ids = inboxOf().filter(c => fd(c)).map(c => c.id);
   if (!ids.length) return;
   foldsOf().forEach(f => S.leaving.add('f-' + f.k));
-  archive(ids, { what: 'de l\'activité des dépôts' });
+  archive(ids, { what: 'repliées' });
   S.noiseNote = null; renderBubbles();
 }
 function endMeeting() {
@@ -2927,7 +2888,6 @@ const ACT = {
   unread: (t, e) => { e.stopPropagation(); markRead([t.dataset.cid], true); },
   later: (t, e) => { e.stopPropagation(); openPicker([t.dataset.cid], t); },
   popclose: () => { S.pop = null; renderPop(); },
-  fix: t => applyFix(t.dataset.cid, t.dataset.k),
   snz: t => { const o = S.pop.opts.find(x => x[0] === t.dataset.k); snooze(S.pop.ids, o[3], { two: o[0] === 'two' }); },
   cal: () => { const c = cv(S.pop.ids[0]); const d = S.scen === 13 ? c.event || S.now : S.now; S.pop.cal = true; S.pop.cy = d.getFullYear(); S.pop.cm = d.getMonth(); renderPop(); },
   calnav: t => { let m = S.pop.cm + +t.dataset.k, y = S.pop.cy; if (m < 0) { m = 11; y--; } if (m > 11) { m = 0; y++; } S.pop.cm = m; S.pop.cy = y; renderPop(); },

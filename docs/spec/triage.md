@@ -290,10 +290,11 @@ conversations the fold lists at that moment: the window sends their
 ids, never "the fold", so mail arriving between the frame and the click
 is not archived unseen. The fold leaves; one toast, one undo (S8).
 
-**The fold's line stays generic.** Under the title (the list's or the
-sender's name, else its address: Sprint 5), and only when an agent has
-put labels on some of the fold's mails, **those labels' names,
-counted** ("revue demandée 3 · CI rouge 2"). Their text is the agent's
+**The fold's line stays generic.** The title is Sprint 5's (the
+`List-Id`'s phrase, else the sender's display name, else the address);
+under it, the list's id (or the sender's address), and, only when an
+agent has put labels on some of the fold's mails, **those labels'
+names, counted** ("revue demandée 3 · CI rouge 2"). Their text is the agent's
 own; hocus-owl hard-codes no kind and adds no note of its own; without
 labels, nothing more is shown. Labels set by the user or Gmail's
 system labels are not counted: only those an agent's record set, as
