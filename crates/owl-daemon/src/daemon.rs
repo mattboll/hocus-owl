@@ -636,6 +636,9 @@ impl Handler for Link {
                 conversation,
                 on,
             } => answer(daemon.set_apart(peer, &account, &conversation, on).await?),
+            Request::SetApartList { account, cursor } => {
+                answer(daemon.set_apart_list(peer, &account, cursor).await?)
+            }
             Request::SetAgentsRights { account, read } => {
                 crate::reading::set_agents_rights(daemon, peer, &account, read).await
             }

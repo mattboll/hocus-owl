@@ -443,13 +443,13 @@ fn answer_of(value: impl serde::Serialize) -> Result<Value, Problem> {
     answer(value)
 }
 
-fn utc(seconds: i64) -> String {
+pub(crate) fn utc(seconds: i64) -> String {
     DateTime::from_timestamp(seconds, 0)
         .unwrap_or_default()
         .to_rfc3339_opts(SecondsFormat::Secs, true)
 }
 
-fn person(p: owl_store::Person) -> Person {
+pub(crate) fn person(p: owl_store::Person) -> Person {
     Person {
         name: p.name,
         address: p.address,
