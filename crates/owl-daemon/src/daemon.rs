@@ -21,12 +21,13 @@ use serde_json::Value;
 use tokio::sync::{Notify, watch};
 
 use crate::adding::{Network, NewAccount};
+use crate::reading::Reading;
 use crate::syncing::{self, Spawner, Syncing};
 use crate::writer::{Allowed, Opening, Stopped, Writer, size_on_disk};
 
 /// The codes of the background process's own problems; the journal's
 /// refusals bring theirs (`not_allowed`, `nothing_to_undo`…).
-mod code {
+pub(crate) mod code {
     pub const NO_SUCH_ACCOUNT: &str = "no_such_account";
     /// The account's store would not open: the account alone is out.
     pub const ACCOUNT_ERROR: &str = "account_error";
@@ -34,6 +35,9 @@ mod code {
     pub const STOPPING: &str = "stopping";
     pub const AGENT_UNNAMED: &str = "agent_unnamed";
 }
+
+/// An account's settings, and its store's folder or why it is not open.
+pub(crate) type Listed = (owl_config::Account, Result<PathBuf, String>);
 
 /// One account: its writer, or why its store would not open.
 #[derive(Debug)]
@@ -73,6 +77,11 @@ pub struct Daemon {
     /// its syncs' restarts.
     reports: Mutex<BTreeMap<AccountId, watch::Sender<Option<SyncStatus>>>>,
     spawner: Spawner,
+    /// What the reading requests keep: each agent's pace, the last
+    /// attachments' texts.
+    pub(crate) reading: Reading,
+    /// One attachments' worker at a time, the queue's or a reader's.
+    pub(crate) worker: tokio::sync::Mutex<()>,
 }
 
 impl Daemon {
@@ -98,6 +107,8 @@ impl Daemon {
             wires: Mutex::default(),
             reports: Mutex::default(),
             spawner,
+            reading: Reading::default(),
+            worker: tokio::sync::Mutex::new(()),
         });
         daemon.take(config).await;
         daemon
@@ -336,6 +347,71 @@ impl Daemon {
         }
     }
 
+    /// The account a reading request names, by its id: its settings and
+    /// its store's folder; or why it cannot be read, in words that list
+    /// the accounts.
+    pub(crate) fn readable(
+        &self,
+        id: &str,
+    ) -> Result<(owl_config::Account, PathBuf, bool), Problem> {
+        let config = read(&self.config);
+        let accounts = read(&self.accounts);
+        let settings = config.accounts.iter().find(|a| a.id.as_str() == id);
+        match settings.and_then(|s| accounts.get(&s.id).map(|a| (s, a))) {
+            Some((settings, account)) => match &**account {
+                Account::Open(writer) => {
+                    Ok((settings.clone(), writer.dir().to_owned(), config.agents.on))
+                }
+                Account::Broken { words, .. } => Err(Problem::new(
+                    code::ACCOUNT_ERROR,
+                    format!("{} cannot be read: {words}", settings.name),
+                )),
+            },
+            None => {
+                let list: Vec<String> = config
+                    .accounts
+                    .iter()
+                    .map(|a| format!("{} ({})", a.name, a.id))
+                    .collect();
+                Err(Problem::new(
+                    code::NO_SUCH_ACCOUNT,
+                    format!(
+                        "There is no account \"{id}\". Accounts: {}.",
+                        if list.is_empty() {
+                            "none yet".to_owned()
+                        } else {
+                            list.join(", ")
+                        }
+                    ),
+                ))
+            }
+        }
+    }
+
+    /// Every account of the configuration, in its order, with its store's
+    /// folder when it is open, or why not; and whether agents are on.
+    pub(crate) fn every_account(&self) -> (Vec<Listed>, bool) {
+        let config = read(&self.config);
+        let accounts = read(&self.accounts);
+        let list = config
+            .accounts
+            .iter()
+            .filter_map(|settings| {
+                let found = match &**accounts.get(&settings.id)? {
+                    Account::Open(writer) => Ok(writer.dir().to_owned()),
+                    Account::Broken { words, .. } => Err(words.clone()),
+                };
+                Some((settings.clone(), found))
+            })
+            .collect();
+        (list, config.agents.on)
+    }
+
+    /// The account's last `sync` object: how complete its copy is.
+    pub(crate) fn last_sync(&self, id: &AccountId) -> Option<SyncStatus> {
+        self.reports_of(id).borrow().clone()
+    }
+
     /// The account's writer, or why it takes no request.
     pub(crate) fn writer(&self, id: &AccountId) -> Result<(Arc<Writer>, Allowed), Problem> {
         let (account, allowed) = self.account(id)?;
@@ -560,6 +636,10 @@ impl Handler for Link {
                 conversation,
                 on,
             } => answer(daemon.set_apart(peer, &account, &conversation, on).await?),
+            Request::SetAgentsRights { account, read } => {
+                crate::reading::set_agents_rights(daemon, peer, &account, read).await
+            }
+            request => crate::reading::read(daemon, peer, request).await,
         }
     }
 }
@@ -616,7 +696,7 @@ async fn follow(
     }
 }
 
-fn answer(value: impl Serialize) -> Result<Value, Problem> {
+pub(crate) fn answer(value: impl Serialize) -> Result<Value, Problem> {
     serde_json::to_value(value).map_err(|e| {
         tracing::error!(error = %e, "writing an answer");
         Problem::new(code::STORE_ERROR, "The answer could not be written.")

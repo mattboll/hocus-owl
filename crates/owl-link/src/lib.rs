@@ -8,6 +8,7 @@
 pub mod client;
 mod frame;
 pub mod message;
+pub mod reading;
 pub mod server;
 
 pub use client::{CallError, Client, LinkError};
@@ -18,5 +19,12 @@ pub use message::{
     Phase, Problem, QuotaFacts, Request, ServerLine, SetApartAnswer, StartCopyAnswer, StatusAnswer,
     StoreAt, SubscribeAnswer, SyncState, SyncStatus, UndoAnswer, Unread, VERSION, Welcome,
     WireStatus, answer_as, code,
+};
+pub use reading::{
+    AccountRights, AccountsAnswer, AgentsRightsAnswer, AttachmentBrief, AttachmentFound,
+    AttachmentTextAnswer, AttachmentsAnswer, Authentication, ChangeAnswer, ChangesAnswer,
+    ConversationAnswer, Count, Found, FoundConversation, HIDDEN_WARNING, Hidden, LeftOut,
+    LinkAnswer, MessageAnswer, MessageStub, NOTE, Person, Provenance, SearchAnswer, Stub, TextCut,
+    WholeMessage,
 };
 pub use server::{Handler, Peer, Server};

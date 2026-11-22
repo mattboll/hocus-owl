@@ -176,6 +176,16 @@ corpus (`OWL_BUDGET_MESSAGES`, 150,000 by default), on purpose:
 taskset -c 0-3 cargo nextest run -p owl-store search::budget --run-ignored only --no-capture
 ```
 
+Reading goes through the link (search-mcp.md sections 3, 5, 6):
+`accounts`, `search`, `conversation`, `attachments`, `attachment_text`,
+`changes`, and `set_agents_rights` (the read right, written by the
+background process). The audience is the hello's: an `mcp` hello's agent
+sees what the account's `agents-read` lets it, under `[agents] on` and 300
+reading calls a minute per agent name; `window` and `cli` see everything.
+The answers are the MCP tools' JSON (`owl_link::reading`); their tests,
+the daemon's `reading::`, seed stores with `owl_sync::whole` and set the
+set-apart verdicts in SQL.
+
 Set apart (search-mcp.md section 7): each message's verdict
 (`owl_sync::apart`, owl-apart's rules) commits with its index entry, an
 attachment text's with that text; `apart_conversations` (migration 0005,

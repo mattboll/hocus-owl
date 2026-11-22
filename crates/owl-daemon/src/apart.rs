@@ -40,7 +40,7 @@ impl Daemon {
                 format!("There is no conversation \"{conversation}\" in {name}."),
             )
         };
-        let id = ConversationId::decode(conversation).ok_or_else(unknown)?;
+        let id = ConversationId::parse(conversation).ok_or_else(unknown)?;
         let done = writer
             .run(move |store| -> Result<ByHand, StoreError> { store.set_apart_by_hand(id, on) })
             .await

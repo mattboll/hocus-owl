@@ -9,6 +9,7 @@ mod apart;
 mod daemon;
 mod extract;
 mod lock;
+mod reading;
 mod rescan;
 mod syncing;
 mod writer;

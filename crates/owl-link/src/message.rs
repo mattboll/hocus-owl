@@ -12,7 +12,7 @@ use std::fmt;
 use std::path::PathBuf;
 
 use owl_config::{Presence, SignInMethod};
-use owl_types::{AccountId, AgentName, Gesture, LocalId, Origin};
+use owl_types::{AccountId, AgentName, AgentsRead, Gesture, LocalId, Origin};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -39,6 +39,8 @@ pub mod code {
     pub const UNKNOWN_REQUEST: &str = "unknown_request";
     /// A known request whose fields do not read.
     pub const BAD_REQUEST: &str = "bad_request";
+    /// An answer that would not fit in a line.
+    pub const ANSWER_TOO_LONG: &str = "answer_too_long";
 }
 
 /// A refusal or an error: a stable `code` for programs, plain `words` for
@@ -153,6 +155,68 @@ pub enum Request {
         conversation: String,
         on: bool,
     },
+    /// Every account, what agents may read and do in each, how complete
+    /// its copy is: [`AccountsAnswer`](crate::AccountsAnswer). The
+    /// reading requests are answered for the connection's audience: an
+    /// `mcp` hello's agent under the account's rights, the user's
+    /// programs unfiltered (search-mcp.md, section 6).
+    Accounts,
+    /// A query's conversations, newest first, with exact counts:
+    /// [`SearchAnswer`](crate::SearchAnswer). `account` is an id, or `all`.
+    Search {
+        account: String,
+        query: String,
+        /// 1 to 200; 50 when left out.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        limit: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cursor: Option<String>,
+    },
+    /// A conversation's messages, oldest first, a page at a time:
+    /// [`ConversationAnswer`](crate::ConversationAnswer).
+    Conversation {
+        account: String,
+        conversation: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cursor: Option<String>,
+    },
+    /// The attachments of a query's messages, or of a conversation:
+    /// [`AttachmentsAnswer`](crate::AttachmentsAnswer).
+    Attachments {
+        account: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        query: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        conversation: Option<String>,
+        /// 1 to 200; 50 when left out.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        limit: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cursor: Option<String>,
+    },
+    /// An attachment's text, extracted again on this computer, 100,000
+    /// characters from `offset`:
+    /// [`AttachmentTextAnswer`](crate::AttachmentTextAnswer).
+    AttachmentText {
+        account: String,
+        attachment: i64,
+        #[serde(default)]
+        offset: u64,
+    },
+    /// What arrived, changed or left the server since `cursor`, in one
+    /// account or every readable one; without a cursor, the cursor now:
+    /// [`ChangesAnswer`](crate::ChangesAnswer).
+    Changes {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        account: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cursor: Option<String>,
+    },
+    /// What agents may read of an account, written to the configuration by
+    /// the background process (`hocus-owl dev agents`, then the window's
+    /// settings): [`AgentsRightsAnswer`](crate::AgentsRightsAnswer). The
+    /// user's programs only.
+    SetAgentsRights { account: String, read: AgentsRead },
 }
 
 /// What `copy` asks.
@@ -168,7 +232,7 @@ fn notify() -> Presence {
 }
 
 impl Request {
-    const NAMES: [&str; 9] = [
+    const NAMES: [&str; 16] = [
         "status",
         "gesture",
         "undo",
@@ -177,6 +241,13 @@ impl Request {
         "add_account",
         "start_copy",
         "copy",
+        "accounts",
+        "search",
+        "conversation",
+        "attachments",
+        "attachment_text",
+        "changes",
+        "set_agents_rights",
         "set_apart",
     ];
 }

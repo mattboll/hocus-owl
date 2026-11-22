@@ -9,5 +9,6 @@ mod common;
 mod extract;
 mod link;
 mod lock;
+mod reading;
 mod status;
 mod sync;

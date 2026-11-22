@@ -20,6 +20,7 @@ owl-extract.workspace = true
 owl-imap.workspace = true
 owl-link.workspace = true
 owl-mime.workspace = true
+owl-query.workspace = true
 owl-secrets.workspace = true
 owl-store.workspace = true
 owl-sync.workspace = true
@@ -32,6 +33,7 @@ tracing.workspace = true
 tracing-subscriber.workspace = true
 
 [dev-dependencies]
+owl-apart.workspace = true
 owl-bench.workspace = true
 owl-query.workspace = true
 rusqlite.workspace = true

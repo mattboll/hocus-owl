@@ -462,6 +462,9 @@ pub enum ChangeKind {
     /// A message put in a conversation, or its conversation merged into
     /// another.
     Thread,
+    /// A message's places on the server changed: it left a mailbox, or
+    /// the server altogether (kept here, marked; SYNC-01).
+    Place,
     /// A record shown on its messages.
     Gesture,
     /// A waiting record cancelled: its messages are back as they were.
@@ -475,23 +478,25 @@ pub enum ChangeKind {
 }
 
 impl ChangeKind {
-    const ALL: [ChangeKind; 8] = [
+    const ALL: [ChangeKind; 9] = [
         ChangeKind::Message,
         ChangeKind::Attachment,
         ChangeKind::Damaged,
         ChangeKind::Thread,
+        ChangeKind::Place,
         ChangeKind::Gesture,
         ChangeKind::Cancelled,
         ChangeKind::Settled,
         ChangeKind::Apart,
     ];
 
-    fn as_str(self) -> &'static str {
+    pub fn as_str(self) -> &'static str {
         match self {
             ChangeKind::Message => "message",
             ChangeKind::Attachment => "attachment",
             ChangeKind::Damaged => "damaged",
             ChangeKind::Thread => "thread",
+            ChangeKind::Place => "place",
             ChangeKind::Gesture => "gesture",
             ChangeKind::Cancelled => "cancelled",
             ChangeKind::Settled => "settled",

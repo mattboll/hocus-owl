@@ -21,7 +21,7 @@ pub mod threads;
 pub use catch_up::{CatchUp, Caught, Which};
 pub use clock::{Clock, SystemClock};
 pub use copy::{Copy, CopyError, Outcome, Settings, YieldWhen, set_paused};
-pub use message::HEADER_FIELDS;
+pub use message::{HEADER_FIELDS, whole};
 pub use open::{Opened, Opener, Stopped};
 pub use runner::{Control, RunSettings, Runner, Schedule, State};
 pub use storage::{Gone, Storage, StoreThread};

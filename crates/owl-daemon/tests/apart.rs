@@ -46,7 +46,7 @@ fn found(reader: &Reader, query: &str, audience: &Audience) -> Vec<String> {
     let mut cursor = None;
     loop {
         let results = reader.query(&query, audience, 200, cursor).unwrap();
-        ids.extend(results.page.iter().map(|c| c.id.encode()));
+        ids.extend(results.page.iter().map(|c| c.id.to_string()));
         match results.next {
             Some(next) => cursor = Some(next),
             None => return ids,

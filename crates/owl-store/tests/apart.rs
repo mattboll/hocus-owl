@@ -310,7 +310,7 @@ fn set_apart_by_hand_holds_for_messages_that_join_later() {
     let first = put(&mut store, 1, 700, checked(0));
     let conversation = ConversationId::Thread(store.thread_of(first).unwrap().unwrap());
     assert_eq!(
-        ConversationId::decode(&conversation.encode()),
+        ConversationId::parse(&conversation.to_string()),
         Some(conversation)
     );
     assert_eq!(
@@ -365,7 +365,7 @@ fn set_apart_by_hand_holds_for_messages_that_join_later() {
             .unwrap(),
         ByHand::NoIdentity
     );
-    assert_eq!(ConversationId::decode("x12"), None);
-    assert_eq!(ConversationId::decode("t-1"), None);
-    assert_eq!(ConversationId::decode("t"), None);
+    assert_eq!(ConversationId::parse("x12"), None);
+    assert_eq!(ConversationId::parse("t-1"), None);
+    assert_eq!(ConversationId::parse("t"), None);
 }
