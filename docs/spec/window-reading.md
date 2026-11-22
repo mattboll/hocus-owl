@@ -47,7 +47,7 @@ writing, no bubbles: absent, not greyed. The `dev` commands go.
 | `owl-reader` | `hocus-owl-reader`, lib | **New.** The reader process (Blitz); as a library, its protocol and client |
 | `owl-words` | lib | **New.** The words, French and English; `Lang` |
 | `owl-facts` | lib | **New.** What a row says of a message: rules as data, no I/O |
-| `owl-store` | lib | Migration 0005; the read-only API the window uses |
+| `owl-store` | lib | Migration 0006; the read-only API the window uses |
 | `owl-link`, `owl-daemon` | | The window's requests and events, the tray, live settings, the facts' rescan |
 | `owl-cli` | `hocus-owl` | Without argument, the window; `dev` and `copy` removed |
 
@@ -499,7 +499,7 @@ standard headers only, never a list of known senders); *direct*
 *authentication* and *deceptive links* (section 6), from Sprint 3's
 visible text and links.
 
-**Migration 0005** (only adds, tested with rows): `messages` gains
+**Migration 0006** (only adds, tested with rows): `messages` gains
 `automated`, `direct`, `fold_source`, `fold_title`, `auth`,
 `deceptive_links`, `facts_version`; `meta.facts_version`. Facts commit with the message's
 index entry; older messages get them by a rescan, newest first, in small
@@ -526,7 +526,7 @@ under load before its merge.
 |---|---|
 | Words | the build refuses a missing key, a stray placeholder, a missing plural; `Lang` from the locale |
 | `owl-facts` | each rule's fixtures and near misses, French and English; a forged `Authentication-Results` below the server's ignored; a redirector not deceptive |
-| Store | migration 0005 keeps every row; facts in the write's transaction; the rescan resumes after a kill |
+| Store | migration 0006 keeps every row; facts in the write's transaction; the rescan resumes after a kill |
 | Daemon | each request through the link on the bench (Dovecot, the Gmail layer, the fake GOA, the private keyring): nothing written before `add_account`; an attempt dropped with its connection; removing with the copy kept or erased (folder gone, GOA untouched, keyring item gone); `fetch_now` in the ledger; `find_server` with the test's resolver; every `reason` |
 | Tray | a fake watcher on the bench's bus: registration and re-registration, the dot per presence, the tooltip, Activate sending `show` or starting the test's program |
 | Reader | CONT-06's vectors fetch nothing, and its network namespace is not the test's when it reports one; a click gives a link's target, a drag the selection; CONT-18's fixtures count their hidden characters; CONT-12's boxes stay in their tiles; a 700 px table scaled; the plain view's footnotes; CONT-63's subtree holds the heading's level, the link's target, the table's counts, the image's text; a killed reader restarted |

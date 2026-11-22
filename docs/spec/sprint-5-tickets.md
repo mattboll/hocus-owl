@@ -30,7 +30,7 @@ plural without its forms, naming them; both files have the same keys;
 languages.
 **Size**: M
 
-## 2. Facts and migration 0005
+## 2. Facts and migration 0006
 
 **What**: `owl-facts` (section 14): rules as data for automated mail,
 written to you directly, the fold's source and title (generic: the
@@ -38,7 +38,7 @@ written to you directly, the fold's source and title (generic: the
 authentication from the account's own
 server's `Authentication-Results`, deceptive links with a list of
 tracking redirectors, both from Sprint 3's visible text and links;
-fixtures of ours with their `SOURCE`. Migration 0005 (`automated`,
+fixtures of ours with their `SOURCE`. Migration 0006 (`automated`,
 `direct`, `fold_source`, `fold_title`, `auth`, `deceptive_links`,
 `facts_version`); facts written
 with each message's index entry; the rescan of stored messages, newest
