@@ -3,3 +3,6 @@ each fact (direct, automated, fold, authentication, deceptive links), mail
 that trips it and near misses that do not, in French and in English;
 tests/rules.rs says what each one must give. Invented text and people
 only: no real mail; addresses in example.com and .example only.
+The authentication fixtures carry Received fields where the rule reads
+them (off Gmail, the server's own result counts only above every
+Received); the IP addresses are documentation ones (RFC 5737).

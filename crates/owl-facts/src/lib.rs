@@ -21,7 +21,7 @@ pub use links::Deception;
 /// The rules' version: bumped whenever a rule changes, so every stored
 /// message gets its facts again (the rescan). A test pins the rules' data
 /// files to it.
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
 
 /// The account a mail was received in: who "you" are, and whose
 /// `Authentication-Results` count.
@@ -111,7 +111,7 @@ pub fn of_message(message: &owl_mime::Message, account: &Account) -> Facts {
         } else {
             None
         },
-        auth: auth::of_fields(&message.authentication_results, &account.server),
+        auth: auth::of_message(message, &account.server),
         deceptive_links: links::deceptions(
             message
                 .links

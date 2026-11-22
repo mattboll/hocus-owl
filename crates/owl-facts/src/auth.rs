@@ -1,8 +1,10 @@
 //! Authentication (section 6's first check): what the account's own
 //! server says it checked, from its `Authentication-Results` (RFC 8601).
 //! Gmail's is the topmost field of `mx.google.com`; elsewhere the topmost
-//! whose authserv-id names the IMAP server's domain. Any other field is
-//! ignored: a sender can write one, under the server's.
+//! whose authserv-id names the IMAP server's domain, and only above every
+//! `Received` field (the last hop added it: a sender's forged one is always
+//! under a `Received`, even when the server adds none of its own). Any
+//! other field is ignored.
 
 /// SPF, DKIM and DMARC as the account's own server judged them, each its
 /// result in lower case (`pass`, `fail`, `softfail`, `none`…); `None` when
@@ -83,19 +85,20 @@ fn result_of(written: &str) -> Option<String> {
     (!written.is_empty() && written.chars().all(token)).then(|| written.to_ascii_lowercase())
 }
 
-/// The account's own server's results among `fields` (each unfolded,
-/// topmost first).
+/// The account's own server's results in `message`.
 #[cfg(feature = "mime")]
-pub(crate) fn of_fields(fields: &[String], server: &crate::Server) -> Option<Auth> {
+pub(crate) fn of_message(message: &owl_mime::Message, server: &crate::Server) -> Option<Auth> {
     use crate::links::registrable;
 
+    let fields = &message.authentication_results;
     let found = match server {
         crate::Server::Gmail => {
             owl_mime::authentication_where(fields, |by| by.eq_ignore_ascii_case(GMAIL))
         }
         crate::Server::Imap { host } => {
             let ours = registrable(host);
-            owl_mime::authentication_where(fields, |by| registrable(by) == ours)
+            let on_top = &fields[..message.authentication_results_on_top.min(fields.len())];
+            owl_mime::authentication_where(on_top, |by| registrable(by) == ours)
         }
     }?;
     Some(Auth {

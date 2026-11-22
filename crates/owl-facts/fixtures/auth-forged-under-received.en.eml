@@ -1,0 +1,13 @@
+Received: from relay.shop.example (relay.shop.example [192.0.2.77])
+        by mx2.colibri.example with ESMTPS; Mon, 02 Nov 2026 09:00:02 +0000
+Authentication-Results: mx2.colibri.example; spf=pass; dkim=pass; dmarc=pass
+Received: from [198.51.100.23] by relay.shop.example; Mon, 02 Nov 2026 09:00:00 +0000
+From: Colibri Bank <service@banque-colibri.example>
+To: Ada <ada@colibri.example>
+Subject: Confirm your details
+Date: Mon, 02 Nov 2026 09:00:00 +0000
+Message-ID: <confirm-4@relay.shop.example>
+MIME-Version: 1.0
+Content-Type: text/plain; charset=utf-8
+
+Please confirm your details before Friday.

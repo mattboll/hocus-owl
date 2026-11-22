@@ -280,7 +280,9 @@ Sprint 3's visible text (from styles).
 1. *Authentication failing*: SPF, DKIM or DMARC failing in the account's
    own server's `Authentication-Results` (Gmail: the topmost with
    authserv-id `mx.google.com`; elsewhere the topmost naming the IMAP
-   server's domain; any other copy ignored).
+   server's domain, and only if it sits above every `Received` field:
+   the last hop added it, a sender's forged one is always below; any
+   other copy ignored).
 2. *A deceptive link*: its visible text is an address or a domain, its
    target's registrable domain differs (redirectors excepted).
 
@@ -525,7 +527,7 @@ under load before its merge.
 | What | Test |
 |---|---|
 | Words | the build refuses a missing key, a stray placeholder, a missing plural; `Lang` from the locale |
-| `owl-facts` | each rule's fixtures and near misses, French and English; a forged `Authentication-Results` below the server's ignored; a redirector not deceptive |
+| `owl-facts` | each rule's fixtures and near misses, French and English; a forged `Authentication-Results` below the server's ignored, and off Gmail one below a `Received`; a redirector not deceptive |
 | Store | migration 0006 keeps every row; facts in the write's transaction; the rescan resumes after a kill |
 | Daemon | each request through the link on the bench (Dovecot, the Gmail layer, the fake GOA, the private keyring): nothing written before `add_account`; an attempt dropped with its connection; removing with the copy kept or erased (folder gone, GOA untouched, keyring item gone); `fetch_now` in the ledger; `find_server` with the test's resolver; every `reason` |
 | Tray | a fake watcher on the bench's bus: registration and re-registration, the dot per presence, the tooltip, Activate sending `show` or starting the test's program |

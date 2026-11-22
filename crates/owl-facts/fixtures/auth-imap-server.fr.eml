@@ -2,7 +2,10 @@ Authentication-Results: mx2.colibri.example;
        spf=fail smtp.mailfrom=service@banque-colibri.example;
        dkim=none;
        dmarc=fail header.from=banque-colibri.example
+Received: from relay.banque-colibri.example (relay.banque-colibri.example [192.0.2.40])
+        by mx2.colibri.example with ESMTPS; Sun, 08 Nov 2026 22:00:03 +0100
 Authentication-Results: mx.forwarder.example; spf=pass; dkim=pass; dmarc=pass
+Received: from [198.51.100.9] by relay.banque-colibri.example; Sun, 08 Nov 2026 22:00:01 +0100
 From: Banque Colibri <service@banque-colibri.example>
 To: Ada <ada@colibri.example>
 Subject: =?utf-8?q?V=C3=A9rifiez_votre_compte?=

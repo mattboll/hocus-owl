@@ -133,6 +133,10 @@ pub struct Message {
     /// Each `Authentication-Results` field, unfolded, topmost first: see
     /// [`Message::authentication`].
     pub authentication_results: Vec<String>,
+    /// How many of `authentication_results`, the first ones, sit above
+    /// every `Received` field (all of them when there is none): only the
+    /// last hop can have added them.
+    pub authentication_results_on_top: usize,
     /// The fields that say a program or a list sent it.
     pub automation: Automation,
     /// CONT-15's warnings, in plain words: doubled From, Sender, Date or
@@ -224,7 +228,10 @@ fn read(raw: &[u8], internal_date: i64) -> Option<Message> {
     let (links, dropped) = provenance::classify(body.links);
     message.links = links;
     message.links_dropped = dropped;
-    message.authentication_results = provenance::authentication_results(&root);
+    (
+        message.authentication_results,
+        message.authentication_results_on_top,
+    ) = provenance::authentication_results(&root);
     let field = |name: &str| {
         let raw = raw_header(&root, name);
         let value = decode_words(raw);
