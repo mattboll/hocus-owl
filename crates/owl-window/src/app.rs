@@ -9,12 +9,14 @@ use iced::widget::{Space, column, container, row, stack, text_input};
 use iced::{Alignment, Background, Border, Color, Element, Length, Subscription, Task};
 use owl_config::{Paths, Provider};
 use owl_link::{AccountRights, Event, Problem, SyncStatus};
-use owl_types::AccountId;
+use owl_types::{AccountId, AgentsRead};
 use owl_words::{Lang, window};
 
+use crate::clock::Clock;
 use crate::desktop::Desktop;
 use crate::fonts;
 use crate::link::{self, Connection, Daemon, LinkEvent, Setup};
+use crate::list::{self, List, Place};
 use crate::portal;
 use crate::sheets::{self, Sheets};
 use crate::state;
@@ -34,6 +36,8 @@ pub struct Boot {
     pub session_bus: Option<String>,
     /// What the sheets start outside the window, and the home folder.
     pub desktop: Desktop,
+    /// What time it is here: the system's, or the tests' fixed one.
+    pub clock: Clock,
 }
 
 /// Where the link stands.
@@ -59,6 +63,12 @@ pub enum Message {
     Search(String),
     /// The sheets that sign accounts in.
     Sheet(sheets::Msg),
+    /// The list's own: its entries and rows, scrolling, keys, clicks.
+    List(list::Message),
+    /// Another list of the account shown (the sidebar's places).
+    Show(Place),
+    /// A minute went by.
+    Tick,
     /// A request's answer that changes nothing on screen.
     Done,
 }
@@ -77,6 +87,7 @@ pub struct Window {
     current: Option<AccountId>,
     search: String,
     sheets: Sheets,
+    list: List,
 }
 
 impl Window {
@@ -98,6 +109,7 @@ impl Window {
             current: boot.account,
             search: String::new(),
             sheets: Sheets::new(boot.desktop),
+            list: List::new(boot.clock),
         };
         (window, Task::none())
     }
@@ -126,6 +138,11 @@ impl Window {
     /// The sheets: adding an account, signing one in again.
     pub fn sheets(&self) -> &Sheets {
         &self.sheets
+    }
+
+    /// The list shown.
+    pub fn list(&self) -> &List {
+        &self.list
     }
 
     /// An account's state, while the background process answers.
@@ -158,6 +175,13 @@ impl Window {
             Subscription::run_with(self.setup.clone(), link_events).map(Message::Link),
             Subscription::run_with(self.session_bus.clone(), schemes).map(Message::Scheme),
             self.sheets.subscription(),
+            // A sheet open takes the keyboard.
+            if self.sheets.is_open() {
+                Subscription::none()
+            } else {
+                iced::keyboard::listen().filter_map(list_key)
+            },
+            iced::time::every(std::time::Duration::from_secs(60)).map(|_| Message::Tick),
         ])
     }
 
@@ -172,8 +196,13 @@ impl Window {
                 if let Err(e) = &store {
                     tracing::error!(%account, error = %e, "a store does not open");
                 }
+                let current = self.current.as_ref() == Some(&account);
                 self.stores.insert(account, store);
-                Task::none()
+                if current {
+                    self.show_list(self.list.place())
+                } else {
+                    Task::none()
+                }
             }
             Message::Retry => {
                 self.setup.attempt += 1;
@@ -185,6 +214,15 @@ impl Window {
                 Task::none()
             }
             Message::Sheet(msg) => self.sheet(msg),
+            // A sheet open takes the keyboard: the list's keys do not
+            // reach the list behind it.
+            Message::List(list::Message::Key(_)) if self.sheets.is_open() => Task::none(),
+            Message::List(message) => self.list.update(message).map(Message::List),
+            Message::Show(place) => self.show_list(place),
+            Message::Tick => {
+                self.list.tick();
+                Task::none()
+            }
             Message::Done => Task::none(),
         }
     }
@@ -200,10 +238,13 @@ impl Window {
             stores: &self.stores,
         };
         let (task, show) = self.sheets.update(msg, &ctx);
-        if let Some(account) = show {
-            self.current = Some(account);
+        match show {
+            Some(account) if self.current.as_ref() != Some(&account) => {
+                self.current = Some(account);
+                Task::batch([task, self.show_list(Place::Inbox)])
+            }
+            _ => task,
         }
-        task
     }
 
     /// No account: the first-start sheet; a sheet open follows the link
@@ -231,6 +272,21 @@ impl Window {
         }
     }
 
+    /// The current account's `place`, once its store is open.
+    fn show_list(&mut self, place: Place) -> Task<Message> {
+        let Some(account) = self.current.clone() else {
+            self.list.clear();
+            return Task::none();
+        };
+        let Some(store) = self.store(&account).cloned() else {
+            return Task::none();
+        };
+        let apart = self.rights(&account).and_then(agents_apart);
+        self.list
+            .show(account, store, apart, place)
+            .map(Message::List)
+    }
+
     fn on_link(&mut self, event: LinkEvent) -> Task<Message> {
         match event {
             LinkEvent::Started { .. } => {
@@ -253,12 +309,17 @@ impl Window {
                     .map(|at| (at.id.clone(), at.store.clone()))
                     .collect();
                 self.link = Link::Up(connection);
-                self.choose_current();
-                let opened: Vec<_> = stores
+                let shown = if self.choose_current() {
+                    self.show_list(Place::Inbox)
+                } else {
+                    Task::none()
+                };
+                let mut tasks: Vec<Task<Message>> = stores
                     .into_iter()
                     .map(|(id, dir)| self.open(id, dir))
                     .collect();
-                Task::batch(opened).chain(self.sheets_linked())
+                tasks.push(shown);
+                Task::batch(tasks).chain(self.sheets_linked())
             }
             LinkEvent::Event(event) => self.on_event(*event),
             LinkEvent::Gone => {
@@ -290,18 +351,30 @@ impl Window {
                 Task::none()
             }
             Event::Show { account } => {
+                let mut shown = Task::none();
                 if let Some(account) = account
                     && self.rights(&account).is_some()
+                    && self.current.as_ref() != Some(&account)
                 {
                     self.current = Some(account);
+                    shown = self.show_list(Place::Inbox);
                 }
-                iced::window::latest().and_then(iced::window::gain_focus)
+                Task::batch([
+                    shown,
+                    iced::window::latest().and_then(iced::window::gain_focus),
+                ])
             }
             Event::Accounts(answer) => {
                 self.accounts = answer.accounts;
                 let known: Vec<AccountId> = self.accounts.iter().map(|a| a.id.clone()).collect();
                 self.stores.retain(|id, _| known.contains(id));
-                self.choose_current();
+                // Another account, its inbox; the same, read again: its
+                // rights may have changed what is set apart.
+                let shown = if self.choose_current() {
+                    self.show_list(Place::Inbox)
+                } else {
+                    self.show_list(self.list.place())
+                };
                 let first = if self.accounts.is_empty() && !self.sheets.is_open() {
                     self.sheets_linked()
                 } else {
@@ -313,7 +386,7 @@ impl Window {
                     .filter(|id| !self.stores.contains_key(id))
                     .collect();
                 let client = self.client();
-                let followed = Task::batch(new.into_iter().map(|id| {
+                let opened = new.into_iter().map(|id| {
                     let dir = self.paths.store_dir(&id);
                     let open = self.open(id.clone(), dir);
                     match &client {
@@ -332,20 +405,21 @@ impl Window {
                         }
                         None => open,
                     }
-                }));
-                Task::batch([followed, first])
+                });
+                Task::batch(opened.chain([shown, first]))
             }
             Event::DesktopAccounts(list) => self.sheet(sheets::Msg::Desktop(list)),
             Event::Survey(survey) => self.sheet(sheets::Msg::Survey(survey)),
-            // What is on screen reloads with the lots that show the
-            // stores' contents.
+            Event::Changed { account, .. } if self.current.as_ref() == Some(&account) => {
+                self.list.changed().map(Message::List)
+            }
             Event::Changed { .. } => Task::none(),
         }
     }
 
     /// The account asked for if it is one, else the one shown if it still
-    /// is, else the first.
-    fn choose_current(&mut self) {
+    /// is, else the first. Whether it changed.
+    fn choose_current(&mut self) -> bool {
         let still = self
             .current
             .as_ref()
@@ -353,6 +427,7 @@ impl Window {
         if !still {
             self.current = self.accounts.first().map(|a| a.id.clone());
         }
+        !still
     }
 
     fn open(&self, account: AccountId, dir: std::path::PathBuf) -> Task<Message> {
@@ -368,7 +443,7 @@ impl Window {
         for banner in self.banners(look) {
             page = page.push(banner);
         }
-        page = page.push(Space::new().width(Length::Fill).height(Length::Fill));
+        page = page.push(self.panes(look));
         let win = look.t.win;
         let page = container(page)
             .width(Length::Fill)
@@ -378,6 +453,37 @@ impl Window {
                 ..container::Style::default()
             });
         self.sheets.view(self.lang, self.scheme, page.into())
+    }
+
+    /// The list and the reader, once an account is shown.
+    fn panes(&self, look: Look) -> Element<'_, Message> {
+        let paper = look.t.paper;
+        let reader = container(Space::new().width(Length::Fill).height(Length::Fill))
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .style(move |_| container::Style {
+                background: Some(paper.into()),
+                ..container::Style::default()
+            });
+        let Some(account) = self.current.as_ref().and_then(|id| self.rights(id)) else {
+            return Space::new().width(Length::Fill).height(Length::Fill).into();
+        };
+        if self.store(&account.id).is_none() {
+            return Space::new().width(Length::Fill).height(Length::Fill).into();
+        }
+        let gmail = account
+            .settings
+            .as_ref()
+            .is_none_or(|s| s.provider == Provider::Gmail);
+        let cx = list::Context {
+            look,
+            lang: self.lang,
+            account: account.name.as_str(),
+            gmail,
+        };
+        row![self.list.view(cx).map(Message::List), reader]
+            .height(Length::Fill)
+            .into()
     }
 
     /// The link's banners: the background process gone, not started, of
@@ -561,4 +667,46 @@ fn link_events(setup: &Setup) -> impl iced::futures::Stream<Item = LinkEvent> + 
 fn schemes(bus: &Option<String>) -> impl iced::futures::Stream<Item = Scheme> + use<> {
     let bus = bus.clone();
     iced::stream::channel(4, async move |out| portal::run(bus, out).await)
+}
+
+/// What agents do not read of `account`, when they read all but what is
+/// set apart: its toggles and senders (search-mcp.md, section 7).
+fn agents_apart(account: &AccountRights) -> Option<owl_store::AgentsApart> {
+    if account.agents_read != AgentsRead::AllButSetApart {
+        return None;
+    }
+    let settings = account.settings.as_ref()?;
+    let mut mask = 0;
+    if settings.set_apart_secrets {
+        mask |= owl_types::apart::SECRET;
+    }
+    if settings.set_apart_confidential {
+        mask |= owl_types::apart::CONFIDENTIAL;
+    }
+    Some(owl_store::AgentsApart {
+        mask,
+        senders: settings.set_apart_senders.clone(),
+    })
+}
+
+/// The list's keys (section 12), without a modifier, when no field has
+/// them.
+fn list_key(event: iced::keyboard::Event) -> Option<Message> {
+    use iced::keyboard::{Event, Key, key::Named};
+    let Event::KeyPressed { key, modifiers, .. } = event else {
+        return None;
+    };
+    if modifiers.control() || modifiers.alt() || modifiers.logo() {
+        return None;
+    }
+    let key = match key.as_ref() {
+        Key::Character("j") => list::Key::Next,
+        Key::Character("k") => list::Key::Previous,
+        Key::Character("o") | Key::Named(Named::Enter) => list::Key::Open,
+        Key::Named(Named::ArrowRight) => list::Key::Expand,
+        Key::Named(Named::ArrowLeft) => list::Key::Collapse,
+        Key::Character("u") | Key::Named(Named::Escape) => list::Key::Back,
+        _ => return None,
+    };
+    Some(Message::List(list::Message::Key(key)))
 }

@@ -245,6 +245,30 @@ daemon_not_started = "Le processus de fond de hocus-owl n’a pas démarré"
 retry = "Réessayer"
 step = "{at} sur {of}"
 
+# Les listes (window-reading.md, section 5) : leurs noms (aussi les
+# places de la barre de côté) et ce que dit une ligne.
+[list]
+inbox = "Boîte de réception"
+sent = "Envoyés"
+all_mail = "Tout le courrier"
+set_apart = "Pas pour les agents"
+to = "À : {name}"
+not_copied = "texte pas encore copié"
+suspect = "suspect"
+apart = "pas pour les agents"
+gone_gmail = "plus sur Gmail · gardé ici"
+gone_server = "plus sur le serveur · gardé ici"
+
+# Pourquoi les agents ne lisent pas une conversation (search-mcp.md,
+# section 7).
+[apart]
+secret = "il contient un mot de passe ou un code"
+confidential = "il est marqué confidentiel"
+sender = "son expéditeur est dans ta liste"
+by_hand = "tu l’as mis à part à la main"
+unsure = "il n’a pas pu être vérifié"
+unchecked = "pas encore vérifié"
+
 [refusal]
 protocol = "Le processus de fond de hocus-owl est d’une autre version : redémarre-le."
 no_such_account = "Ce compte n’est plus dans hocus-owl."

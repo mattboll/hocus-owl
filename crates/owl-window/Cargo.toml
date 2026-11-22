@@ -49,6 +49,7 @@ tracing-subscriber.workspace = true
 zbus = { workspace = true, features = ["proxy"] }
 
 [dev-dependencies]
+iced_runtime.workspace = true
 iced_test.workspace = true
 owl-bench.workspace = true
 owl-facts.workspace = true

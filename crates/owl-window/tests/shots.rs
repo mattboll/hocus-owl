@@ -1,6 +1,7 @@
 //! The maintainer's screenshots (window-reading.md, section 16), on the
 //! mockup's invented world: the empty window and each base component of
-//! the kit, in both themes, in both languages where words show. Never an
+//! the kit, then each list on Travail's store, in both themes, in both
+//! languages where words show. Never an
 //! assertion on the look: the maintainer judges them beside the mockup's.
 //!
 //! ```sh
@@ -22,7 +23,7 @@ use owl_window::ui::{self, Icon, Tone};
 use owl_window::{Boot, Message, Window, fonts};
 use owl_words::{Lang, state, window};
 
-use crate::common::{accounts, id, up_to_date};
+use crate::common::{Bench, accounts, id, run, up_to_date};
 
 fn shots() -> PathBuf {
     let dir = std::env::var_os("OWL_SHOTS")
@@ -81,6 +82,7 @@ fn world_window(lang: Lang, scheme: Scheme) -> Window {
         account: Some(id("travail")),
         session_bus: None,
         desktop: owl_window::desktop::Desktop::none(),
+        clock: owl_window::clock::Clock::System,
     };
     let (mut window, _) = Window::new(boot);
     let _ = window.update(Message::Scheme(scheme));
@@ -684,6 +686,7 @@ mod sheets {
                 home: Some("/home/alex".into()),
                 ..Desktop::none()
             },
+            clock: owl_window::clock::Clock::System,
         };
         let (mut window, _) = Window::new(boot);
         let _ = window.update(Message::Scheme(scheme));
@@ -1075,6 +1078,91 @@ mod sheets {
                 );
                 sheet(&mut w, Msg::OpenReconnect(id("leo")));
                 shot("reconnect-password-server", &w);
+            }
+        }
+    }
+}
+
+#[tokio::test]
+#[ignore = "the maintainer's screenshots: OWL_SHOTS=<folder> … --run-ignored only"]
+async fn the_lists() {
+    use owl_window::list::{self, Place, Spot};
+
+    let dir = shots();
+    let bench = Bench::new();
+    bench.configure_world();
+    bench.seed_world("travail", "alex.martin@ondine.example");
+    let size = (1280.0, 800.0);
+    for scheme in [Scheme::Light, Scheme::Dark] {
+        for lang in Lang::ALL {
+            let suffix = format!("{}-{}", scheme_name(scheme), lang.code());
+            let mut window = crate::common::travail_window(&bench, lang, scheme).await;
+            let look = window.look();
+            shoot(
+                &dir,
+                &format!("list-inbox-{suffix}"),
+                size,
+                look,
+                window.view(),
+            );
+
+            // GitHub's fold, opened.
+            let github = window
+                .list()
+                .listing()
+                .folds
+                .iter()
+                .find(|f| f.mails.len() == 4)
+                .map(|f| f.source.clone())
+                .unwrap();
+            let task = window.update(Message::List(list::Message::Press(Spot::Fold(github))));
+            run(&mut window, task).await;
+            shoot(
+                &dir,
+                &format!("list-fold-open-{suffix}"),
+                size,
+                look,
+                window.view(),
+            );
+
+            // Gérard's conversation selected: the reader's pane, empty
+            // until ticket 9.
+            let gerard = window
+                .list()
+                .listing()
+                .entries
+                .iter()
+                .find_map(|e| match e.kind {
+                    owl_store::EntryKind::Conversation { id, .. } => Some(id),
+                    owl_store::EntryKind::Fold(_) => None,
+                })
+                .unwrap();
+            let task = window.update(Message::List(list::Message::Press(Spot::Conversation(
+                gerard,
+            ))));
+            run(&mut window, task).await;
+            shoot(
+                &dir,
+                &format!("list-selected-{suffix}"),
+                size,
+                look,
+                window.view(),
+            );
+
+            for (place, name) in [
+                (Place::Sent, "sent"),
+                (Place::AllMail, "all-mail"),
+                (Place::SetApart, "set-apart"),
+            ] {
+                let task = window.update(Message::Show(place));
+                run(&mut window, task).await;
+                shoot(
+                    &dir,
+                    &format!("list-{name}-{suffix}"),
+                    size,
+                    look,
+                    window.view(),
+                );
             }
         }
     }

@@ -23,9 +23,13 @@ pub enum Icon {
     /// A spinner's track, and its turning quarter (the mockup's `.spin`).
     SpinTrack,
     SpinQuarter,
+    /// Points right: a closed fold.
+    Chevron,
+    /// Points down: an open fold.
+    ChevronDown,
 }
 
-const ICONS: usize = 11;
+const ICONS: usize = 13;
 
 impl Icon {
     const ALL: [Icon; ICONS] = [
@@ -40,6 +44,8 @@ impl Icon {
         Icon::External,
         Icon::SpinTrack,
         Icon::SpinQuarter,
+        Icon::Chevron,
+        Icon::ChevronDown,
     ];
 
     /// Its paths and its stroke's width, as the mockup draws it.
@@ -75,6 +81,8 @@ impl Icon {
             // A 14 px circle with a 2 px border: 3.4 units on this grid.
             Icon::SpinTrack => (r#"<circle cx="12" cy="12" r="10.3"/>"#, 3.4),
             Icon::SpinQuarter => (r#"<path d="M4.72 4.72A10.3 10.3 0 0 1 19.28 4.72"/>"#, 3.4),
+            Icon::Chevron => (r#"<path d="M9 6l6 6-6 6"/>"#, 2.0),
+            Icon::ChevronDown => (r#"<path d="M6 9l6 6 6-6"/>"#, 2.0),
         }
     }
 

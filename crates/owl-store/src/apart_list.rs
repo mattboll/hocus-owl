@@ -27,7 +27,7 @@ pub enum ApartReason {
 
 impl ApartReason {
     /// The reasons of a conversation's state, in this order.
-    fn of(state: u8, by_sender: bool) -> Vec<ApartReason> {
+    pub(crate) fn of(state: u8, by_sender: bool) -> Vec<ApartReason> {
         [
             (state & SECRET != 0, ApartReason::Secret),
             (state & CONFIDENTIAL != 0, ApartReason::Confidential),

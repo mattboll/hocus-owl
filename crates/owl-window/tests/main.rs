@@ -2,9 +2,11 @@
 //! judged on screenshots (`shots::`, run on purpose), never asserted.
 
 mod accounts;
+mod budget;
 mod common;
 mod driven;
 mod link;
+mod list;
 mod reading;
 mod shots;
 mod theme;

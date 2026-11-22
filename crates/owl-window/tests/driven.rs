@@ -186,6 +186,7 @@ impl Driven {
             account: None,
             session_bus: None,
             desktop,
+            clock: owl_window::clock::Clock::System,
         };
         let (window, _) = Window::new(boot);
         let mut setup = bench.setup();
