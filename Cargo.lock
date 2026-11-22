@@ -1523,6 +1523,7 @@ dependencies = [
  "libc",
  "owl-bench",
  "owl-config",
+ "owl-query",
  "owl-store",
  "owl-types",
  "rusqlite",

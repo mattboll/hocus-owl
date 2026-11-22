@@ -28,7 +28,7 @@ impl MessageState {
         }
     }
 
-    fn parse(s: &str) -> Option<MessageState> {
+    pub(crate) fn parse(s: &str) -> Option<MessageState> {
         [
             MessageState::Present,
             MessageState::DeletedOnServer,

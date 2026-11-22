@@ -815,6 +815,18 @@ impl Store {
         search::search(&self.db, query, limit)
     }
 
+    /// A parsed query's conversations, for `audience`, a page of at most
+    /// `limit` (clamped to 1–[`crate::MAX_PAGE`]) from `cursor` on.
+    pub fn query(
+        &self,
+        query: &owl_query::Query,
+        audience: &crate::Audience,
+        limit: u32,
+        cursor: Option<crate::Cursor>,
+    ) -> Result<crate::Results, StoreError> {
+        crate::query::run(&self.db, query, audience, limit, cursor)
+    }
+
     pub fn count(&self) -> Result<u64, StoreError> {
         read::count(&self.db)
     }
@@ -845,8 +857,9 @@ pub(crate) fn insert_rows(
     tx.execute(
         "INSERT INTO messages (gm_msgid, gm_thrid, blob, size, internal_date, date, date_source,
                                message_id, subject, sender, flags, content, thread, in_reply_to,
-                               damage, charset_guess, hidden_chars, parsed)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)",
+                               damage, charset_guess, hidden_chars, parsed, snippet)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18,
+                 ?19)",
         params![
             m.gm_msgid.map(gm_id),
             m.gm_thrid.map(|t| t as i64),
@@ -866,6 +879,7 @@ pub(crate) fn insert_rows(
             m.charset_guess,
             m.hidden_chars as i64,
             m.parsed.as_str(),
+            snippet(m),
         ],
     )
     .map_err(err("storing a message"))?;
@@ -958,6 +972,27 @@ pub(crate) fn add_parsed(
         .map_err(err("storing an attachment"))?;
     }
     Ok(())
+}
+
+/// The longest snippet, in characters (search-mcp.md, section 3).
+pub const SNIPPET_CHARS: usize = 160;
+
+/// What a list of results shows of a message's text: the first
+/// [`SNIPPET_CHARS`] characters of its visible text, each run of white
+/// space as one space. None while only its headers are here.
+pub(crate) fn snippet(m: &NewMessage<'_>) -> Option<String> {
+    match m.content {
+        Content::Headers { .. } => None,
+        Content::Full(_) => Some(
+            m.visible_text
+                .split_whitespace()
+                .flat_map(|word| [" ", word])
+                .skip(1)
+                .flat_map(str::chars)
+                .take(SNIPPET_CHARS)
+                .collect(),
+        ),
+    }
 }
 
 /// The message's index entry; the caller has removed any earlier one.

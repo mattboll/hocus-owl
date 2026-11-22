@@ -5,5 +5,6 @@ mod common;
 mod copy;
 mod crash;
 mod journal;
+mod query;
 mod schema;
 mod search;

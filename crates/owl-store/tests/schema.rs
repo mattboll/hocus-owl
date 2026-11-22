@@ -6,7 +6,8 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
 use owl_store::schema::{LATEST, MIGRATIONS, migrate};
-use owl_store::{FOLD_VERSION, OpenError, Options, Reader, Store};
+use owl_store::{Audience, FOLD_VERSION, OpenError, Options, Reader, Store};
+use owl_types::AgentsRead;
 
 use crate::common::{Bench, Mail, account};
 
@@ -39,6 +40,7 @@ fn a_fresh_store_has_every_table() {
         tables(&sql),
         [
             "addresses",
+            "apart_by_hand",
             "attachments",
             "changes",
             "fetches",
@@ -466,7 +468,7 @@ fn a_v2_store_with_rows_migrates_to_v3_and_keeps_them() {
     let version: i64 = sql
         .query_row("PRAGMA user_version", [], |r| r.get(0))
         .unwrap();
-    assert_eq!(version, 3);
+    assert_eq!(version, LATEST);
     assert_eq!(dump_as(&sql, &before), before, "a v2 row changed");
     let new: Vec<(i64, Option<i64>, Option<String>)> = sql
         .prepare("SELECT id, thread, base_subject FROM messages ORDER BY id")
@@ -479,6 +481,105 @@ fn a_v2_store_with_rows_migrates_to_v3_and_keeps_them() {
         new,
         [(1, Some(1), None), (2, Some(1), None), (7, None, None)]
     );
+    let check: String = sql
+        .query_row("PRAGMA integrity_check", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(check, "ok");
+    drop(sql);
+    Reader::open(&bench.dir, &bench.account).unwrap();
+}
+
+/// Migration 0004 on a v3 store with rows in every table: every row kept;
+/// each message never checked (agents see it as set apart until the
+/// rescan), without a snippet yet; the new indexes there; and the search
+/// finds the old rows.
+#[test]
+fn a_v3_store_with_rows_migrates_to_v4_and_keeps_them() {
+    let bench = Bench::new();
+    let mut sql = v1_store(&bench);
+    assert_eq!(migrate(&mut sql, &MIGRATIONS[..3]).unwrap(), 3);
+    sql.execute_batch(
+        "INSERT INTO refs (message, position, referenced) VALUES (7, 0, 'parent@example.com');
+         INSERT INTO transfers (at, kind, reserved, received) VALUES (1700000000, 'headers', 10, 9);
+         INSERT INTO threads (gm_thrid) VALUES (NULL);
+         UPDATE messages SET thread = 2, base_subject = 'message 50' WHERE id = 7;
+         UPDATE sync_state SET phase = 'done', survey = '{}';",
+    )
+    .unwrap();
+    let before = dump(&sql);
+    for (table, rows) in &before {
+        assert!(
+            !rows.is_empty(),
+            "no row in {table}: the test proves nothing there"
+        );
+    }
+    for (table, _) in &before {
+        if !table.starts_with("fts_") {
+            sql.execute_batch(&format!(
+                "CREATE TEMP TABLE {table}_v1_columns AS SELECT * FROM {table} WHERE 0"
+            ))
+            .unwrap();
+        }
+    }
+
+    let mut store = Store::open(&bench.dir, &bench.account, Options::default()).unwrap();
+    assert_eq!(store.check().unwrap().damaged.len(), 0);
+    let clock = owl_query::Clock::new(owl_query::Day::new(2026, 11, 22).unwrap());
+    let query = |q: &str| owl_query::parse(q, clock).unwrap();
+    let found = store
+        .query(&query("energetique"), &Audience::User, 50, None)
+        .unwrap();
+    assert_eq!((found.conversations, found.page[0].newest.0), (1, 7));
+    let all = store
+        .query(&query("after:2000"), &Audience::User, 50, None)
+        .unwrap();
+    assert_eq!((all.conversations, all.messages), (2, 3));
+    // Never checked: an agent sees each as a stub, and no word finds it.
+    let agent = Audience::Agent {
+        read: AgentsRead::AllButSetApart,
+        mask: 0b11,
+        senders: Vec::new(),
+    };
+    let stubs = store.query(&query("after:2000"), &agent, 50, None).unwrap();
+    assert_eq!(stubs.conversations, 2);
+    assert!(
+        stubs
+            .page
+            .iter()
+            .all(|c| c.set_apart && c.subject.is_none())
+    );
+    let words = store.query(&query("bonjour"), &agent, 50, None).unwrap();
+    assert_eq!(words.conversations, 0);
+    drop(store);
+
+    let version: i64 = sql
+        .query_row("PRAGMA user_version", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(version, 4);
+    assert_eq!(dump_as(&sql, &before), before, "a v3 row changed");
+    let new: Vec<(i64, i64, i64, Option<String>)> = sql
+        .prepare("SELECT id, apart, apart_version, snippet FROM messages ORDER BY id")
+        .unwrap()
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    assert_eq!(new, [(1, 0, 0, None), (2, 0, 0, None), (7, 0, 0, None)]);
+    let meta: i64 = sql
+        .query_row("SELECT apart_version FROM meta", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(meta, 0);
+    let indexes: Vec<String> = sql
+        .prepare(
+            "SELECT name FROM sqlite_schema WHERE type = 'index'
+             AND name IN ('messages_thread_date', 'messages_in_reply_to') ORDER BY name",
+        )
+        .unwrap()
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    assert_eq!(indexes, ["messages_in_reply_to", "messages_thread_date"]);
     let check: String = sql
         .query_row("PRAGMA integrity_check", [], |r| r.get(0))
         .unwrap();
