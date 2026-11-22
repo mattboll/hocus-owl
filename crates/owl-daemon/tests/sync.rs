@@ -248,6 +248,15 @@ async fn status_follows_a_copy_through_its_phases() {
         events.iter().any(|s| s.state == SyncState::Copying),
         "{events:#?}"
     );
+    // Up to date from the copy's end on: keeping up's first connection, a
+    // planned one, is not told as "connecting" (#76).
+    assert!(
+        events
+            .iter()
+            .skip_while(|s| s.state != SyncState::Copying)
+            .all(|s| s.state != SyncState::Connecting),
+        "{events:#?}"
+    );
     assert!(
         events.len() as u64 <= took.as_secs() + 3,
         "{} events in {took:?}",

@@ -351,14 +351,14 @@ impl Runner {
         }
         if state.phase == CopyPhase::Done {
             self.set(Run::UpToDate);
-            self.keep_up().await;
+            self.keep_up(Handover::Connecting).await;
             return Next::Go;
         }
         if state.paused {
             // Pause stops the copy only (copy.md section 7): new mail and
             // changes keep coming, through owl-sync's runner, which takes
             // the copy up again when it is resumed.
-            self.keep_up().await;
+            self.keep_up(Handover::Connecting).await;
             return Next::Go;
         }
         if let Some(words) = &self.server_problem {
@@ -406,7 +406,7 @@ impl Runner {
             Ok(Outcome::Done | Outcome::Incomplete(_)) => {
                 self.limited_for = None;
                 self.set(Run::UpToDate);
-                self.keep_up().await;
+                self.keep_up(Handover::UpToDate).await;
             }
             // The store says so at the next turn.
             Ok(
@@ -430,8 +430,9 @@ impl Runner {
     /// sweeps, reconnections and suspends, and the copy's queue for what
     /// new mail leaves to it, over `self.writer`, for as long as the
     /// account runs. A nudge (resumed, signed in again) is told to it; its
-    /// states are the link's.
-    async fn keep_up(&mut self) {
+    /// states are the link's, but for its first connection after a copy
+    /// that just ended (`handover`).
+    async fn keep_up(&mut self, handover: Handover) {
         let settings = self.settings().clone();
         let opener = Opener::new(
             settings.clone(),
@@ -451,6 +452,7 @@ impl Runner {
         let (controls, received) = mpsc::unbounded_channel();
         let (states, mut state) = watch::channel(State::UpToDate);
         let running = runner.run(received, &states);
+        let mut first = Some(handover);
         let follow = async {
             loop {
                 tokio::select! {
@@ -459,6 +461,9 @@ impl Runner {
                             return;
                         }
                         let now = state.borrow_and_update().clone();
+                        if first.take() == Some(Handover::UpToDate) && now == State::Connecting {
+                            continue;
+                        }
                         self.set(run_of(now));
                     }
                     () = self.nudged() => {
@@ -579,6 +584,20 @@ impl Runner {
     }
 }
 
+/// How keeping up starts, as the account shows it while the runner
+/// connects the first time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Handover {
+    /// The copy just fetched everything: the account is up to date, and
+    /// the runner's first connection is a planned one, untold, as its
+    /// renewals are. Told, it would show "connecting" for the seconds of
+    /// its first catch-up between two "up to date" (#76).
+    UpToDate,
+    /// Started over a store already copied, or paused: the runner says it
+    /// connects.
+    Connecting,
+}
+
 /// What owl-sync's runner says, as the link says it.
 fn run_of(state: State) -> Run {
     match state {
@@ -644,13 +663,14 @@ async fn report(
     loop {
         seq.borrow_and_update();
         let now = run.borrow_and_update().clone();
-        let measuring = Instant::now();
-        let Some(status) = sync_status(&writer, &now, &settings).await else {
+        let Some((status, took)) = measured_status(&writer, &now, &settings).await else {
             return;
         };
         // On a large account the counts take the writer a while: they
-        // never take it more than a tenth of its time.
-        let rest = REPORT_EVERY.max(measuring.elapsed() * 10);
+        // never take it more than a tenth of its time. Their own time, not
+        // their wait behind the copy's writes, nor the machine's load: that
+        // would space the reports by seconds for nothing.
+        let rest = REPORT_EVERY.max(took * 10);
         reports.send_if_modified(|told| {
             let changed = told.as_ref() != Some(&status);
             *told = Some(status);
@@ -668,10 +688,23 @@ async fn report(
 /// The link's `sync` object (copy.md section 10): the runner's state with
 /// the store's counts and the budget. `None` once the writer has stopped.
 pub async fn sync_status(writer: &Writer, run: &Run, settings: &Account) -> Option<SyncStatus> {
+    measured_status(writer, run, settings)
+        .await
+        .map(|(status, _)| status)
+}
+
+/// [`sync_status`], and how long its counts took the writer.
+async fn measured_status(
+    writer: &Writer,
+    run: &Run,
+    settings: &Account,
+) -> Option<(SyncStatus, Duration)> {
     let now = SystemClock.now();
     let since = now - RECENT_DAYS * 24 * 60 * 60;
-    let (state, progress, spent) = Storage::run(writer, move |s| {
-        (s.sync_state(), s.copy_progress(since), s.spent_bytes(now))
+    let ((state, progress, spent), took) = Storage::run(writer, move |s| {
+        let counting = Instant::now();
+        let counts = (s.sync_state(), s.copy_progress(since), s.spent_bytes(now));
+        (counts, counting.elapsed())
     })
     .await
     .ok()?;
@@ -719,7 +752,7 @@ pub async fn sync_status(writer: &Writer, run: &Run, settings: &Account) -> Opti
         (run, _) => run,
     };
     let (sync_state, words) = words(run, &copy, &warnings, settings);
-    Some(SyncStatus {
+    let status = SyncStatus {
         state: sync_state,
         words,
         budget: BudgetStatus {
@@ -733,7 +766,8 @@ pub async fn sync_status(writer: &Writer, run: &Run, settings: &Account) -> Opti
         },
         copy,
         warnings,
-    })
+    };
+    Some((status, took))
 }
 
 /// How far the copy is: the store's counts, and the survey's while the
