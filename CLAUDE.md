@@ -186,6 +186,17 @@ The answers are the MCP tools' JSON (`owl_link::reading`); their tests,
 the daemon's `reading::`, seed stores with `owl_sync::whole` and set the
 set-apart verdicts in SQL.
 
+The MCP server (search-mcp.md section 5, crate `owl-mcp`, on rmcp) is
+`hocus-owl mcp --agent NAME`, on stdin and stdout, its logs on stderr: the
+seven reading tools, each one request on the link under an `mcp` hello,
+its answer one JSON text block, a refusal an `isError` result in the
+background process's words. It opens no store and never starts the
+background process: without one, each tool says so and the next call
+connects again. `wait_for_changes` subscribes to the readable accounts and
+wakes on their `changed` events. Its tests (`owl-mcp`'s `mcp::`) drive it
+with rmcp's client as a child, over a background process they start;
+never run the real `claude` there, nor touch `~/.claude*`.
+
 Keeping up (copy.md section 7) is `owl_sync::Runner`, one per account:
 the background process gives it `Control`s and reads its `State`. Its
 tests (`owl-sync`'s `runner::`, the catch-ups' `keeping::`) shrink its
