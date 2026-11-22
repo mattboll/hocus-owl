@@ -13,12 +13,11 @@ use std::time::{Duration, Instant};
 
 use owl_config::{Account, Provider, SignInMethod};
 use owl_imap::{Class, Kind, Server, Wire};
-use owl_link::{BudgetStatus, CopyFacts, CopyStatus, Phase, SyncState, SyncStatus};
+use owl_link::SyncStatus;
 use owl_secrets::{
     AppPasswordSignIn, GoaSignIn, Keyring, SignIn, SignInOutcome, Who, words as signing,
 };
-use owl_store::{CopyPhase, CopyProgress, Pause, StoreState};
-use owl_sync::survey::{self, RECENT_DAYS};
+use owl_store::{CopyPhase, Pause, StoreState};
 use owl_sync::{
     Clock, Control, Copy, CopyError, Opener, Outcome, RunSettings, Schedule, Settings, State,
     Stopped, Storage, SystemClock,
@@ -29,8 +28,11 @@ use tokio::task::JoinHandle;
 use crate::adding::Network;
 use crate::writer::Writer;
 
-/// Events about an account's sync, at most this often (copy.md section 10).
-const REPORT_EVERY: Duration = Duration::from_secs(1);
+mod report;
+
+use report::report;
+pub(crate) use report::sync_status;
+
 /// After a failure, the next try waits this long, doubling to
 /// [`BACKOFF_MOST`], give or take a fifth (copy.md section 7).
 const BACKOFF_FIRST: Duration = Duration::from_secs(2);
@@ -44,8 +46,6 @@ const LIMITED_MOST: Duration = Duration::from_secs(24 * 60 * 60);
 const DISK_EVERY: Duration = Duration::from_secs(60);
 /// The goodbye after a copy is not waited on longer than this.
 const LOGOUT_WITHIN: Duration = Duration::from_secs(10);
-
-const DAY: u64 = 24 * 60 * 60;
 
 /// Gmail's IMAP server, when nothing says otherwise.
 const GMAIL: (&str, u16) = ("imap.gmail.com", 993);
@@ -631,286 +631,13 @@ fn jittered(d: Duration) -> Duration {
     d.mul_f64(0.8 + 0.4 * draw as f64 / 1_000.0)
 }
 
-/// Tells `reports` the account's sync whenever its runner or its store
-/// moved, at most once a second.
-async fn report(
-    writer: Arc<Writer>,
-    mut run: watch::Receiver<Run>,
-    look_again: Arc<Notify>,
-    settings: Account,
-    reports: watch::Sender<Option<SyncStatus>>,
-) {
-    let mut seq = writer.seq();
-    loop {
-        seq.borrow_and_update();
-        let now = run.borrow_and_update().clone();
-        let measuring = Instant::now();
-        let Some(status) = sync_status(&writer, &now, &settings).await else {
-            return;
-        };
-        // On a large account the counts take the writer a while: they
-        // never take it more than a tenth of its time.
-        let rest = REPORT_EVERY.max(measuring.elapsed() * 10);
-        reports.send_if_modified(|told| {
-            let changed = told.as_ref() != Some(&status);
-            *told = Some(status);
-            changed
-        });
-        tokio::time::sleep(rest).await;
-        tokio::select! {
-            changed = run.changed() => if changed.is_err() { return },
-            changed = seq.changed() => if changed.is_err() { return },
-            () = look_again.notified() => {}
-        }
-    }
-}
-
-/// The link's `sync` object (copy.md section 10): the runner's state with
-/// the store's counts and the budget. `None` once the writer has stopped.
-pub async fn sync_status(writer: &Writer, run: &Run, settings: &Account) -> Option<SyncStatus> {
-    let now = SystemClock.now();
-    let since = now - RECENT_DAYS * 24 * 60 * 60;
-    let (state, progress, spent) = Storage::run(writer, move |s| {
-        (s.sync_state(), s.copy_progress(since), s.spent_bytes(now))
-    })
-    .await
-    .ok()?;
-    let account = &settings.id;
-    let state = state
-        .inspect_err(|e| tracing::error!(%account, error = %e, "reading the copy's state"))
-        .unwrap_or_default();
-    let progress = progress
-        .inspect_err(|e| tracing::error!(%account, error = %e, "measuring the copy"))
-        .unwrap_or_default();
-    let spent = spent
-        .inspect_err(|e| tracing::error!(%account, error = %e, "reading the budget's ledger"))
-        .unwrap_or(0);
-    let facts: Option<CopyFacts> = state
-        .survey
-        .as_deref()
-        .and_then(|json| serde_json::from_str(json).ok());
-    let budget = settings.daily_budget();
-    let mut copy = copy_status(state.phase, &progress, facts.as_ref(), budget);
-    if let Run::Limited { resumes_at, .. } = run
-        && let Some(left) = copy.seconds_left.as_mut()
-    {
-        // The estimate starts from a fresh window; this one opens later.
-        *left += resumes_at.saturating_sub(now).max(0) as u64;
-        copy.days_left = Some((*left + DAY / 2) / DAY);
-    }
-    let mut warnings: Vec<String> = match state.warnings.as_deref() {
-        Some(json) => serde_json::from_str(json).unwrap_or_default(),
-        None => facts
-            .as_ref()
-            .map(|f| f.warnings.clone())
-            .unwrap_or_default(),
-    };
-    if let Some(quota) = facts.as_ref().and_then(|f| f.quota)
-        && quota.limit > 0
-        && quota.used.saturating_mul(10) > quota.limit.saturating_mul(9)
-    {
-        warnings.push("quota".to_owned());
-    }
-    // Before the runner looked, the store says enough.
-    let run = match (run, state.phase) {
-        (Run::Starting, CopyPhase::NotStarted) => &Run::WaitingToStart,
-        (Run::Starting, CopyPhase::Done) => &Run::UpToDate,
-        (Run::Starting, _) => &Run::Connecting(None),
-        (run, _) => run,
-    };
-    let (sync_state, words) = words(run, &copy, &warnings, settings);
-    Some(SyncStatus {
-        state: sync_state,
-        words,
-        budget: BudgetStatus {
-            used: spent,
-            of: budget,
-            resumes_at: match run {
-                Run::Limited { resumes_at, .. } => chrono::DateTime::from_timestamp(*resumes_at, 0)
-                    .map(|t| t.to_rfc3339_opts(chrono::SecondsFormat::Secs, true)),
-                _ => None,
-            },
-        },
-        copy,
-        warnings,
-    })
-}
-
-/// How far the copy is: the store's counts, and the survey's while the
-/// headers are still coming.
-fn copy_status(
-    phase: CopyPhase,
-    progress: &CopyProgress,
-    facts: Option<&CopyFacts>,
-    budget: u64,
-) -> CopyStatus {
-    let phase = match phase {
-        CopyPhase::NotStarted => Phase::NotStarted,
-        CopyPhase::Headers => Phase::Headers,
-        CopyPhase::Recent => Phase::Recent,
-        CopyPhase::Rest => Phase::Rest,
-        CopyPhase::Done => Phase::Done,
-    };
-    let listing = matches!(phase, Phase::NotStarted | Phase::Headers);
-    // While the headers come, the survey knows more than the store.
-    let survey = |of_store: u64, of_survey: Option<u64>| {
-        if listing {
-            of_store.max(of_survey.unwrap_or(0))
-        } else {
-            of_store
-        }
-    };
-    let headers = survey(progress.listed, facts.map(|f| f.messages + f.junk_messages));
-    let recent = survey(
-        progress.recent_full + progress.recent_waiting,
-        facts.map(|f| f.recent_messages),
-    );
-    let rest = survey(
-        progress.rest_full + progress.rest_waiting,
-        facts.map(|f| f.messages.saturating_sub(f.recent_messages)),
-    );
-    let bytes = survey(
-        progress.full_bytes + progress.waiting_bytes,
-        facts.map(|f| f.bytes),
-    );
-    let left = bytes.saturating_sub(progress.full_bytes);
-    let seconds_left =
-        (phase != Phase::Done && left > 0).then(|| survey::estimate(left, budget).as_secs());
-    const DAY: u64 = 24 * 60 * 60;
-    CopyStatus {
-        phase,
-        headers: [progress.listed, headers],
-        recent: [progress.recent_full, recent],
-        rest: [progress.rest_full, rest],
-        bytes: [progress.full_bytes, bytes],
-        days_left: seconds_left.map(|s| (s + DAY / 2) / DAY),
-        seconds_left,
-    }
-}
-
-/// The state, and its plain words.
-fn words(
-    run: &Run,
-    copy: &CopyStatus,
-    warnings: &[String],
-    settings: &Account,
-) -> (SyncState, String) {
-    let name = &settings.name;
-    match run {
-        Run::Starting | Run::Connecting(None) => (
-            SyncState::Connecting,
-            format!("{name} is connecting to its server."),
-        ),
-        Run::Connecting(Some(words)) => (SyncState::Connecting, words.clone()),
-        Run::WaitingToStart => (
-            SyncState::WaitingToStart,
-            format!("{name}'s copy waits for your go: nothing is copied before it."),
-        ),
-        Run::Copying => {
-            let [done, of] = match copy.phase {
-                Phase::Headers | Phase::NotStarted => copy.headers,
-                Phase::Recent => copy.recent,
-                Phase::Rest | Phase::Done => copy.rest,
-            };
-            let what = match copy.phase {
-                Phase::Headers | Phase::NotStarted => "the headers",
-                Phase::Recent => "the last 30 days",
-                Phase::Rest | Phase::Done => "the rest, newest first",
-            };
-            (
-                SyncState::Copying,
-                format!("Copying {what}: {} of {}.", grouped(done), grouped(of)),
-            )
-        }
-        Run::Paused => (
-            SyncState::Paused,
-            format!("{name}'s copy is paused: nothing more is fetched until you resume it."),
-        ),
-        Run::Limited {
-            words: Some(words), ..
-        } => (SyncState::Limited, words.clone()),
-        Run::Limited {
-            resumes_at,
-            words: None,
-        } => {
-            let at = chrono::DateTime::from_timestamp(*resumes_at, 0)
-                .map(|t| t.with_timezone(&chrono::Local).format("%H:%M").to_string())
-                .unwrap_or_default();
-            (
-                SyncState::Limited,
-                format!(
-                    "{name}'s copy fetched its {} of the last 24 hours: it resumes at about {at}.",
-                    budget_size(settings.daily_budget())
-                ),
-            )
-        }
-        Run::UpToDate if warnings.iter().any(|w| w != "quota") => (
-            SyncState::UpToDate,
-            format!(
-                "Everything the server shows of {name} is here, but Gmail may hide some of it \
-                 from IMAP: the copy is not complete while its settings do."
-            ),
-        ),
-        Run::UpToDate => (
-            SyncState::UpToDate,
-            format!("{name} is up to date: every message is here."),
-        ),
-        Run::Offline(words) => (SyncState::Offline, words.clone()),
-        Run::NeedsSignIn(words) => (SyncState::NeedsSignIn, words.clone()),
-        Run::Unavailable(words) => (SyncState::Unavailable, words.clone()),
-        Run::DiskFull(pause) => (
-            SyncState::DiskFull,
-            crate::daemon::paused_words(*pause).to_owned(),
-        ),
-        Run::Error(words) => (SyncState::Error, words.clone()),
-    }
-}
-
 fn store_words(name: &str, error: &owl_store::StoreError) -> String {
     format!("{name}'s copy stopped: its store refused ({error}). Trying again in 5 minutes.")
-}
-
-/// 48213 as "48,213".
-pub fn grouped(n: u64) -> String {
-    let digits = n.to_string();
-    let mut out = String::new();
-    for (i, c) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i).is_multiple_of(3) {
-            out.push(',');
-        }
-        out.push(c);
-    }
-    out
-}
-
-/// A budget as people read it: "2 GB", "500 MB".
-fn budget_size(bytes: u64) -> String {
-    const UNITS: [(u64, &str); 3] = [(1_000_000_000, "GB"), (1_000_000, "MB"), (1_000, "kB")];
-    for (unit, name) in UNITS {
-        if bytes >= unit {
-            let whole = bytes / unit;
-            let tenth = (bytes % unit) * 10 / unit;
-            return if tenth == 0 {
-                format!("{whole} {name}")
-            } else {
-                format!("{whole}.{tenth} {name}")
-            };
-        }
-    }
-    format!("{bytes} B")
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn budgets_and_counts_read_as_people_read_them() {
-        assert_eq!(budget_size(2_000_000_000), "2 GB");
-        assert_eq!(budget_size(1_500_000_000), "1.5 GB");
-        assert_eq!(budget_size(1_000_000), "1 MB");
-        assert_eq!(grouped(1_904), "1,904");
-    }
 
     #[test]
     fn the_backoff_doubles_to_five_minutes_give_or_take_a_fifth() {
