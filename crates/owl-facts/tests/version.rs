@@ -4,10 +4,18 @@
 use sha2::{Digest, Sha256};
 
 /// The data files' hash at each version.
-const PINNED: &[(u32, &str)] = &[(
-    1,
-    "74df06aa820dff2995ef049d299ccbdce7fbe5cbdd3fc0614310508121dbec40",
-)];
+const PINNED: &[(u32, &str)] = &[
+    (
+        1,
+        "74df06aa820dff2995ef049d299ccbdce7fbe5cbdd3fc0614310508121dbec40",
+    ),
+    // Off Gmail, the server's results only above every Received (#64's
+    // follow-up): the data files did not change, the rule did.
+    (
+        2,
+        "74df06aa820dff2995ef049d299ccbdce7fbe5cbdd3fc0614310508121dbec40",
+    ),
+];
 
 #[test]
 fn the_version_is_bumped_with_the_rules() {

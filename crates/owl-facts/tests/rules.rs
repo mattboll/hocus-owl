@@ -127,7 +127,8 @@ fn cases() -> Vec<(&'static str, Account, Facts)> {
         ("automated-near-no.fr.eml", imap(), direct.clone()),
         // Authentication: the server's own field, a forged one under it
         // ignored, whichever way it lies; off Gmail, the field naming the
-        // IMAP server's domain, another server's ignored, even topmost.
+        // IMAP server's domain above every Received, another server's
+        // ignored.
         (
             "auth-forged-below.en.eml",
             gmail(),
@@ -144,6 +145,9 @@ fn cases() -> Vec<(&'static str, Account, Facts)> {
             auth("spf=fail dkim=none dmarc=fail"),
         ),
         ("auth-another-server.en.eml", imap(), direct.clone()),
+        // Off Gmail, a field naming the server's domain under a Received
+        // was written before the last hop: the sender's, ignored.
+        ("auth-forged-under-received.en.eml", imap(), direct.clone()),
         // On Gmail, a field of the IMAP server's domain is not Gmail's.
         ("auth-imap-server.fr.eml", gmail(), direct.clone()),
         // Deceptive links: a web address, an e-mail address; near misses:
