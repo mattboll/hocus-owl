@@ -406,7 +406,8 @@ async fn offline_it_searches_the_same() {
     assert_eq!(online.len(), 7);
 
     // The laptop off and on again in the train: the background process
-    // starts with every connection refused.
+    // starts with every connection refused. (Cut while up to date and
+    // idle, it stays "à jour": issue #84.)
     drop(client);
     drop(daemon);
     proxy.refuse(true);
@@ -421,4 +422,102 @@ async fn offline_it_searches_the_same() {
     w.until("the search offline", |w| results(w).is_some())
         .await;
     assert_eq!(results(&w.window).unwrap(), online);
+}
+
+/// Under "Tous les comptes", a result of another account opens in the
+/// reader with its own account.
+#[tokio::test]
+async fn a_result_of_another_account_opens_in_the_reader() {
+    let bench = Bench::new();
+    bench.seed_search_world();
+    let mut window = travail_window(&bench, FR, Scheme::Light).await;
+    search(&mut window, "devis").await;
+    send(&mut window, Msg::Scope(Scope::All)).await;
+    let s = shown(&window);
+    let perso = *s
+        .hits()
+        .iter()
+        .find(|h| s.account(h).is_some_and(|t| t.id == id("perso")))
+        .expect("Perso's quote");
+    send(&mut window, Msg::Press(perso.id())).await;
+    let (account, opened) = window.opened().expect("a result open");
+    assert_eq!(account, id("perso"));
+    assert_eq!(opened.conversation, perso.conversation);
+    assert_eq!(
+        window.current(),
+        Some(&id("travail")),
+        "the account shown stays"
+    );
+    let shown = window
+        .reader()
+        .shown()
+        .expect("the reader follows the search");
+    assert_eq!(
+        (shown.account.clone(), shown.conversation),
+        (id("perso"), perso.conversation)
+    );
+}
+
+/// A result found only in its PDF's text: the reader shows the text
+/// around the word, asked of the background process, the word marked.
+#[tokio::test]
+async fn a_result_found_in_a_pdf_shows_its_excerpt_in_the_reader() {
+    use crate::common::world_boot;
+    use crate::reader::reader_desktop;
+
+    let mut bench = Bench::new();
+    bench.seed_search_world();
+    let _daemon = bench.start_daemon().await;
+    let (desktop, _, _) = reader_desktop(&bench);
+    let boot = world_boot(&bench, "travail", FR, desktop);
+    let socket = bench.paths.socket();
+    let mut w = Driven::boot(&bench, Some(&socket), boot);
+    w.until("Travail's store and a reader", |w| {
+        w.store(&id("travail")).is_some() && w.reader().pid().is_some()
+    })
+    .await;
+    // The background process reads the attachments' text again as it
+    // starts (its extractor's, not the seeded one): the search waits.
+    let query =
+        owl_query::parse("inventaire", Clock::new(Day::new(2026, 11, 26).unwrap())).unwrap();
+    let deadline = std::time::Instant::now() + crate::driven::PATIENCE;
+    loop {
+        let store = owl_store::Reader::open(&bench.store_dir("travail"), &id("travail")).unwrap();
+        if !store.searched(&query, None).unwrap().entries.is_empty() {
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the PDF's text never read"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    w.update(Message::Search(Msg::Input("inventaire".to_owned())));
+    w.update(Message::Search(Msg::Run));
+    let found = |w: &Window| {
+        let s = w.search().shown()?;
+        let hit = *s.hits().first()?;
+        s.found(&hit).map(|_| hit)
+    };
+    w.until("the quote found in its PDF", |w| found(w).is_some())
+        .await;
+    let hit = found(&w.window).unwrap();
+    w.update(Message::Search(Msg::Press(hit.id())));
+    w.until("its excerpt", |w| {
+        w.reader().excerpt().is_some_and(|e| e.pieces.is_some())
+    })
+    .await;
+    let excerpt = w.window.reader().excerpt().unwrap();
+    assert_eq!(excerpt.name, "devis-stocks.pdf");
+    let pieces = excerpt.pieces.as_ref().unwrap();
+    let marked: Vec<&str> = pieces
+        .iter()
+        .filter(|p| p.marked)
+        .map(|p| p.text.as_str())
+        .collect();
+    assert_eq!(marked, ["Inventaire"]);
+    assert!(
+        pieces.iter().any(|p| p.text.contains("temps reel")),
+        "{pieces:?}"
+    );
 }

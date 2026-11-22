@@ -1,0 +1,46 @@
+From: Claire Dumas <claire.dumas@ondine.example>
+To: Alex Martin <alex.martin@ondine.example>
+Subject: Les fichiers du lot 2
+Date: Thu, 26 Nov 2026 06:20:00 +0100
+Message-ID: <lot-2@ondine.example>
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="mixed-inbox-23-dumas"
+
+--mixed-inbox-23-dumas
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+Alex,
+
+Voici les fichiers du lot 2 : le planning, la capture de l'écran d'accueil, et l'outil de déploiement que Malik a préparé.
+
+Claire
+--mixed-inbox-23-dumas
+Content-Type: application/pdf; name="planning-lot-2.pdf"
+Content-Disposition: attachment; filename="planning-lot-2.pdf"
+Content-Transfer-Encoding: base64
+
+JVBERi0xLjQKMSAwIG9iaiA8PCAvVHlwZSAvQ2F0YWxvZyA+PiBlbmRvYmoKdHJhaWxlciA8PCAv
+Um9vdCAxIDAgUiA+PgolJUVPRgo=
+--mixed-inbox-23-dumas
+Content-Type: image/png; name="accueil.png"
+Content-Disposition: attachment; filename="accueil.png"
+Content-Transfer-Encoding: base64
+
+iVBORw0KGgoAAAANSUhEUgAAAAgAAAAGCAIAAABxZ0isAAAAEUlEQVR4nGPo3/wfK2IYSAkAn3ds
+MWXT4MsAAAAASUVORK5CYII=
+--mixed-inbox-23-dumas
+Content-Type: application/pdf; name="facture.pdf.exe"
+Content-Disposition: attachment; filename="facture.pdf.exe"
+Content-Transfer-Encoding: base64
+
+TVqQAAMAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+AAAAAAAAAA==
+--mixed-inbox-23-dumas
+Content-Type: text/plain; name="deployer.sh"
+Content-Disposition: attachment; filename="deployer.sh"
+Content-Transfer-Encoding: 8bit
+
+#!/bin/sh
+echo "lot 2"
+--mixed-inbox-23-dumas--

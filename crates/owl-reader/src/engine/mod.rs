@@ -143,13 +143,12 @@ fn handle(docs: &mut HashMap<u64, Doc>, fonts: &FontContext, request: Request) -
     }
 }
 
-/// The colour around the page: a mail's card sits on the reader's grey,
-/// our pages are the theme's own.
-fn background(theme: Theme, source: Source) -> Color {
-    match (theme, source) {
-        (Theme::Light, Source::Generated) => Color::from_rgb8(0xff, 0xff, 0xff),
-        (Theme::Light, Source::Mail) => Color::from_rgb8(0xf4, 0xf5, 0xf8),
-        (Theme::Dark, _) => Color::from_rgb8(0x16, 0x1a, 0x26),
+/// The colour around the page: the window's reading pane's (`--paper`),
+/// a mail's card on it, our pages in it.
+fn background(theme: Theme, _source: Source) -> Color {
+    match theme {
+        Theme::Light => Color::from_rgb8(0xff, 0xff, 0xff),
+        Theme::Dark => Color::from_rgb8(0x18, 0x1d, 0x2b),
     }
 }
 

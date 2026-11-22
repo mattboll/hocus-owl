@@ -42,7 +42,8 @@ pub fn excerpt(text: &str, query: &Query) -> Option<Vec<Piece>> {
         .map_or(end, |(_, e)| *e);
     let mut pieces = Vec::new();
     let mut plain = String::new();
-    if from > 0 {
+    // Cut only where words were left out, not white space.
+    if !text[..from].trim().is_empty() {
         plain.push('…');
     }
     let mut at = from;
@@ -67,7 +68,7 @@ pub fn excerpt(text: &str, query: &Query) -> Option<Vec<Piece>> {
         }
     }
     plain.push_str(&text[at..to]);
-    if to < text.trim_end().len() {
+    if !text[to..].trim().is_empty() {
         plain.push('…');
     }
     if !plain.is_empty() {
@@ -186,7 +187,11 @@ mod tests {
     #[test]
     fn the_words_found_are_marked_folded_and_the_text_cut_around_them() {
         let text = "Rapport de visite\nDiagnostic de performance énergétique\nClasse énergie D";
-        let pieces = excerpt(text, &query("energetique has:attachment")).unwrap();
+        let pieces = excerpt(
+            &format!("\n\n{text}\n"),
+            &query("energetique has:attachment"),
+        )
+        .unwrap();
         assert_eq!(
             shown(&pieces),
             "Rapport de visite Diagnostic de performance [énergétique] Classe énergie D"

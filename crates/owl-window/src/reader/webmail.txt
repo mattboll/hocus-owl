@@ -1,0 +1,47 @@
+# Public webmail domains (window-reading.md, section 6): "Tout ce qui
+# vient de @<domaine>" is not offered for them, since their senders are
+# anyone. Lower case, one a line.
+126.com
+163.com
+aol.com
+bluewin.ch
+free.fr
+gmail.com
+gmx.com
+gmx.de
+gmx.fr
+gmx.net
+googlemail.com
+hey.com
+hotmail.com
+hotmail.fr
+icloud.com
+laposte.net
+libero.it
+live.com
+live.fr
+mac.com
+mail.com
+mail.ru
+me.com
+msn.com
+naver.com
+neuf.fr
+orange.fr
+outlook.com
+outlook.fr
+pm.me
+proton.me
+protonmail.com
+qq.com
+sfr.fr
+t-online.de
+tuta.io
+tutanota.com
+wanadoo.fr
+web.de
+yahoo.com
+yahoo.fr
+yandex.com
+yandex.ru
+zoho.com

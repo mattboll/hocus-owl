@@ -1,7 +1,8 @@
 //! The bundled fonts (SIL OFL 1.1, with their notices; window-reading.md,
 //! section 3), the weights the window draws only: Manrope the interface,
-//! Unbounded counts. Manrope Regular and Bold are the reader's own bytes;
-//! Literata comes with the reader's pane (subjects).
+//! Unbounded counts, Literata subjects and plain text the reader could
+//! not draw. Manrope Regular and Bold, and Literata, are the reader's own
+//! bytes.
 
 use std::borrow::Cow;
 
@@ -30,6 +31,8 @@ pub const MANROPE_BOLD: Font = face("Manrope", Weight::Bold);
 pub const MANROPE_EXTRABOLD: Font = face("Manrope", Weight::ExtraBold);
 /// Counts (500).
 pub const UNBOUNDED: Font = face("Unbounded", Weight::Medium);
+/// A conversation's subject, a mail's text (400).
+pub const LITERATA: Font = face("Literata", Weight::Normal);
 
 /// Every face's bytes, to load before the first frame.
 pub fn all() -> Vec<Cow<'static, [u8]>> {
@@ -39,6 +42,7 @@ pub fn all() -> Vec<Cow<'static, [u8]>> {
         owl_reader::fonts::MANROPE_BOLD,
         MANROPE_EXTRABOLD_TTF,
         UNBOUNDED_MEDIUM_TTF,
+        owl_reader::fonts::LITERATA_REGULAR,
     ]
     .into_iter()
     .map(Cow::Borrowed)

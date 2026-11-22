@@ -1,3 +1,9 @@
+Authentication-Results: mx.google.com;
+       dkim=pass header.i=@batiment-numerique.example;
+       spf=pass (google.com: domain of lettre@batiment-numerique.example designates 192.0.2.30 as permitted sender) smtp.mailfrom=lettre@batiment-numerique.example;
+       dmarc=pass (p=QUARANTINE) header.from=batiment-numerique.example
+Received: from out.batiment-numerique.example (out.batiment-numerique.example [192.0.2.30])
+        by mx.google.com; Thu, 26 Nov 2026 06:30:02 +0100
 From: La Lettre du Bâtiment numérique <lettre@batiment-numerique.example>
 To: Alex Martin <alex.martin@ondine.example>
 Subject: Novembre : BIM, jumeaux numériques et chantiers connectés

@@ -174,7 +174,7 @@ pub fn notes(notes: &[Note]) -> String {
 pub fn page(body: &str, theme: Theme) -> String {
     let (bg, fg, dim, line, link) = match theme {
         Theme::Light => ("#ffffff", "#1d2230", "#5d6478", "#d5d9e3", "#2f5bd3"),
-        Theme::Dark => ("#161a26", "#e7e9f0", "#a3a9bc", "#3a4157", "#8fb3ff"),
+        Theme::Dark => ("#181d2b", "#e7e9f0", "#a3a9bc", "#3a4157", "#8fb3ff"),
     };
     format!(
         "<!doctype html><html><head><meta charset=\"utf-8\"><style>\

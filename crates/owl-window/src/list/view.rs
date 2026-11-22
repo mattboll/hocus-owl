@@ -45,7 +45,7 @@ impl Days {
     }
 }
 
-fn reason(lang: Lang, reason: ApartReason) -> &'static str {
+pub(crate) fn reason(lang: Lang, reason: ApartReason) -> &'static str {
     match reason {
         ApartReason::Secret => apart::SECRET.get(lang),
         ApartReason::Confidential => apart::CONFIDENTIAL.get(lang),

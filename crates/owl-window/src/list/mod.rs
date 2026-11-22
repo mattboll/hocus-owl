@@ -8,6 +8,7 @@
 
 mod view;
 
+pub(crate) use view::reason;
 pub use view::{Context, WIDTH};
 pub(crate) use view::{Shown, conversation_row};
 

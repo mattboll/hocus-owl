@@ -1345,6 +1345,215 @@ async fn the_sidebar_and_the_states() {
     }
 }
 
+/// The reader on the world's mail and the reader's fixtures (ticket 9):
+/// S31's mails (both checks and the deceptive link's sheet, one check
+/// alone of each kind, images blocked and shown, the plain view), the
+/// newsletter, a conversation and its popover, attachments, a
+/// header-only, a damaged and an encrypted mail, the reader killed. The
+/// reader process runs; the remote images are the test's own.
+#[tokio::test]
+#[ignore = "the maintainer's screenshots: OWL_SHOTS=<folder> … --run-ignored only"]
+async fn the_reader() {
+    use owl_store::Audience;
+    use owl_types::LocalId;
+    use owl_window::list::{self, Spot};
+    use owl_window::reader::{Body, Key, Msg};
+    use rustix::process::{Pid, Signal, kill_process};
+
+    use crate::common::{put_headers_only, world_boot};
+    use crate::driven::Driven;
+    use crate::reader::{mail_of, reader_desktop, settled};
+
+    let dir = shots();
+    let size = (1280.0, 800.0);
+    for scheme in [Scheme::Light, Scheme::Dark] {
+        for lang in Lang::ALL {
+            let suffix = format!("{}-{}", scheme_name(scheme), lang.code());
+            let bench = Bench::new();
+            bench.configure_world();
+            let world = bench.seed_world("travail", "alex.martin@ondine.example");
+            let mut mails: Vec<(String, LocalId)> = owl_bench::fixture_messages("world/travail")
+                .iter()
+                .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
+                .zip(world)
+                .collect();
+            mails.extend(bench.seed_reader("travail", "alex.martin@ondine.example", &[]));
+            // A mail copied by its header only.
+            let college = std::fs::read(
+                owl_bench::fixture("world")
+                    .join("leo")
+                    .join("inbox-02-college.eml"),
+            )
+            .unwrap();
+            let mut store = bench.writer("travail");
+            mails.push((
+                "header-only".to_owned(),
+                put_headers_only(&mut store, "alex.martin@ondine.example", &college, 2000),
+            ));
+            owl_sync::threads::thread_new(&mut store).unwrap();
+            drop(store);
+            let perso = bench.seed_world("perso", "alex.martin@example.com");
+            let (desktop, _started, _web) = reader_desktop(&bench);
+            let boot = world_boot(&bench, "travail", lang, desktop);
+            let mut w = Driven::boot(&bench, None, boot);
+            w.update(Message::Scheme(scheme));
+            w.update(Message::Reader(Msg::Scale(2.0)));
+            w.update(Message::Link(LinkEvent::Event(Box::new(accounts(
+                "#8FB3FF",
+            )))));
+            for account in ["travail", "perso"] {
+                w.update(Message::Link(LinkEvent::Event(Box::new(Event::Sync {
+                    account: id(account),
+                    sync: Box::new(up_to_date()),
+                }))));
+            }
+            w.until("Travail's inbox and a reader", |w| {
+                !w.list().listing().entries.is_empty() && w.reader().pid().is_some()
+            })
+            .await;
+            let look = w.window.look();
+
+            // Opens `message` of the account shown, and waits for its
+            // first tiles.
+            async fn open(w: &mut Driven, account: &str, message: LocalId) {
+                let store = w.window.store(&id(account)).cloned().unwrap();
+                let conversation = store
+                    .read(move |r| r.briefs(&[message], &Audience::User).unwrap())
+                    .await
+                    .unwrap()[0]
+                    .conversation;
+                w.update(Message::List(list::Message::Press(Spot::Conversation(
+                    conversation,
+                ))));
+                w.until("the mail drawn", move |w| drawn(w, message)).await;
+            }
+            fn drawn(w: &Window, message: LocalId) -> bool {
+                mail_of(w, message).is_some_and(|m| {
+                    settled(&m.body)
+                        && match &m.body {
+                            Body::Read { doc: Some(doc), .. } => !doc.tiles.is_empty(),
+                            _ => true,
+                        }
+                })
+            }
+            let mail = |name: &str| {
+                mails
+                    .iter()
+                    .find(|(n, _)| n == name)
+                    .map(|(_, id)| *id)
+                    .unwrap()
+            };
+            let shot = |w: &Driven, name: &str| {
+                shoot(
+                    &dir,
+                    &format!("reader-{name}-{suffix}"),
+                    size,
+                    look,
+                    w.window.view(),
+                );
+            };
+
+            // Gérard's conversation: its earlier mails folded.
+            open(&mut w, "travail", mail("inbox-01-lenoir.eml")).await;
+            shot(&w, "conversation");
+            w.update(Message::Reader(Msg::Apart));
+            shot(&w, "not-for-agents");
+            w.update(Message::Reader(Msg::ClosePopover));
+
+            // The newsletter: images blocked, then shown for this mail.
+            let newsletter = mail("inbox-06-lettre.eml");
+            open(&mut w, "travail", newsletter).await;
+            shot(&w, "newsletter");
+            w.update(Message::Reader(Msg::ImagesOnce(newsletter)));
+            w.until("the newsletter with its images", move |w| {
+                mail_of(w, newsletter).is_some_and(|m| {
+                    m.images.is_some()
+                        && matches!(&m.body, Body::Read { doc: Some(d), .. } if !d.tiles.is_empty())
+                })
+            })
+            .await;
+            shot(&w, "newsletter-images");
+            w.update(Message::Reader(Msg::Key(Key::Plain)));
+            w.until("the newsletter's plain text", move |w| drawn(w, newsletter))
+                .await;
+            shot(&w, "newsletter-plain");
+            w.update(Message::Reader(Msg::Key(Key::Plain)));
+
+            // One check alone, each kind.
+            open(&mut w, "travail", mail("inbox-21-rivage.eml")).await;
+            shot(&w, "one-check-auth");
+            open(&mut w, "travail", mail("inbox-22-ondine.eml")).await;
+            shot(&w, "one-check-link");
+
+            // Attachments, one saved.
+            let dumas = mail("inbox-23-dumas.eml");
+            open(&mut w, "travail", dumas).await;
+            shot(&w, "attachments");
+            w.update(Message::Reader(Msg::SaveAttachment(dumas, 0)));
+            w.until("saved", move |w| {
+                mail_of(w, dumas).is_some_and(|m| m.notice.is_some())
+            })
+            .await;
+            shot(&w, "attachments-saved");
+
+            // Damaged, encrypted, by its header only.
+            open(&mut w, "travail", mail("inbox-25-benali.eml")).await;
+            shot(&w, "damaged");
+            open(&mut w, "travail", mail("inbox-24-roux.eml")).await;
+            shot(&w, "encrypted");
+            open(&mut w, "travail", mail("header-only")).await;
+            shot(&w, "header-only");
+
+            // The reader killed: the newsletter's plain alternative.
+            open(&mut w, "travail", newsletter).await;
+            let pid = w.window.reader().pid().unwrap();
+            kill_process(Pid::from_raw(pid as i32).unwrap(), Signal::KILL).unwrap();
+            w.until("the plain alternative", move |w| {
+                mail_of(w, newsletter)
+                    .is_some_and(|m| matches!(m.body, Body::Read { fallback: true, .. }))
+            })
+            .await;
+            shot(&w, "killed");
+            w.until("another reader", move |w| {
+                w.reader().pid().is_some_and(|p| p != pid)
+            })
+            .await;
+
+            // Perso's phishing mail: both checks, its link's target, its
+            // sheet, its plain text.
+            w.update(Message::Link(LinkEvent::Event(Box::new(Event::Show {
+                account: Some(id("perso")),
+            }))));
+            w.until("Perso's inbox", |w| {
+                w.current() == Some(&id("perso")) && !w.list().listing().entries.is_empty()
+            })
+            .await;
+            let colibri = owl_bench::fixture_messages("world/perso")
+                .iter()
+                .position(|p| p.ends_with("inbox-02-colibri.eml"))
+                .map(|n| perso[n])
+                .unwrap();
+            open(&mut w, "perso", colibri).await;
+            shot(&w, "phishing");
+            let links = w.window.reader().links();
+            let deceptive = links.iter().position(|(_, _, l)| l.deceptive).unwrap();
+            for _ in 0..=deceptive {
+                w.update(Message::Reader(Msg::Key(Key::Next)));
+            }
+            w.until("the link's target", |w| w.reader().link_focused())
+                .await;
+            shot(&w, "phishing-status");
+            w.update(Message::List(list::Message::Key(list::Key::Open)));
+            w.until("the sheet", |w| w.reader().sheet().is_some()).await;
+            shot(&w, "phishing-sheet");
+            w.update(Message::Reader(Msg::CloseSheet));
+            w.update(Message::Reader(Msg::Key(Key::Plain)));
+            w.until("its plain text", move |w| drawn(w, colibri)).await;
+            shot(&w, "phishing-plain");
+        }
+    }
+}
+
 /// Search (window-reading.md, section 7) on the world: S21's query in
 /// Perso, its PDF's text found; S22's client in Travail by year; chips of
 /// every kind; all accounts, each row naming its own; an error with its
@@ -1425,6 +1634,116 @@ async fn the_search() {
                 size,
                 look,
                 window.view(),
+            );
+        }
+    }
+}
+
+/// A search's result found in its PDF's text, open in the reader: the
+/// excerpt around the word, asked of the background process; and Perso's
+/// quote opened from "Tous les comptes" while Travail is shown.
+#[tokio::test]
+#[ignore = "the maintainer's screenshots: OWL_SHOTS=<folder> … --run-ignored only"]
+async fn the_search_in_the_reader() {
+    use owl_window::reader::Body;
+    use owl_window::search::{Msg, Scope};
+
+    use crate::common::world_boot;
+    use crate::driven::Driven;
+    use crate::reader::{mail_of, reader_desktop, settled};
+
+    let dir = shots();
+    let size = (1280.0, 800.0);
+    for scheme in [Scheme::Light, Scheme::Dark] {
+        for lang in Lang::ALL {
+            let suffix = format!("{}-{}", scheme_name(scheme), lang.code());
+            let mut bench = Bench::new();
+            bench.seed_search_world();
+            let _daemon = bench.start_daemon().await;
+            let (desktop, _, _) = reader_desktop(&bench);
+            let boot = world_boot(&bench, "travail", lang, desktop);
+            let socket = bench.paths.socket();
+            let mut w = Driven::boot(&bench, Some(&socket), boot);
+            w.update(Message::Scheme(scheme));
+            w.update(Message::Reader(owl_window::reader::Msg::Scale(2.0)));
+            w.until("Travail's store and a reader", |w| {
+                w.store(&id("travail")).is_some() && w.reader().pid().is_some()
+            })
+            .await;
+            // The PDFs' text, read again by the background process.
+            let query = owl_query::parse(
+                "inventaire",
+                owl_query::Clock::new(owl_query::Day::new(2026, 11, 26).unwrap()),
+            )
+            .unwrap();
+            loop {
+                let store =
+                    owl_store::Reader::open(&bench.store_dir("travail"), &id("travail")).unwrap();
+                if !store.searched(&query, None).unwrap().entries.is_empty() {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            }
+            let look = w.window.look();
+            let drawn = |w: &Window| {
+                let Some(shown) = w.reader().shown() else {
+                    return false;
+                };
+                mail_of(w, shown.chosen).is_some_and(|m| {
+                    settled(&m.body)
+                        && match &m.body {
+                            Body::Read { doc: Some(doc), .. } => !doc.tiles.is_empty(),
+                            _ => true,
+                        }
+                })
+            };
+            let first = |w: &Window| {
+                let s = w.search().shown()?;
+                s.done().then(|| s.hits().first().map(|h| h.id())).flatten()
+            };
+
+            for msg in [Msg::Input("inventaire".to_owned()), Msg::Run] {
+                w.update(Message::Search(msg));
+            }
+            w.until("the quote found", |w| {
+                w.search()
+                    .shown()
+                    .and_then(|s| s.hits().first().and_then(|h| s.found(h)))
+                    .is_some()
+            })
+            .await;
+            let hit = first(&w.window).unwrap();
+            w.update(Message::Search(Msg::Press(hit)));
+            w.until("the quote and its excerpt", |w| {
+                drawn(w) && w.reader().excerpt().is_some_and(|e| e.pieces.is_some())
+            })
+            .await;
+            shoot(
+                &dir,
+                &format!("search-reader-excerpt-{suffix}"),
+                size,
+                look,
+                w.window.view(),
+            );
+
+            for msg in [
+                Msg::Clear,
+                Msg::Input("gouttière".to_owned()),
+                Msg::Run,
+                Msg::Scope(Scope::All),
+            ] {
+                w.update(Message::Search(msg));
+            }
+            w.until("Perso's quote found", |w| first(w).is_some()).await;
+            let hit = first(&w.window).unwrap();
+            w.update(Message::Search(Msg::Press(hit)));
+            w.until("Perso's quote drawn", |w| drawn(w)).await;
+            shoot(
+                &dir,
+                &format!("search-reader-other-account-{suffix}"),
+                size,
+                look,
+                w.window.view(),
             );
         }
     }
