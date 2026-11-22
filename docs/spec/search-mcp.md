@@ -47,7 +47,7 @@ read the test account, then one real account, read-only.
 | `owl-query` | lib | **New.** The query language: a parser to a typed query with spans, plain-word errors. No I/O |
 | `owl-apart` | lib | **New.** The set-apart check: rules as data, a verdict per message. No I/O |
 | `owl-mcp` | lib | **New.** The MCP server on rmcp 3.11 (Apache-2.0), a client of the local link only |
-| `owl-store` | lib | Migration 0003; queries as SQL; conversations, counts, paging; the agents' filter |
+| `owl-store` | lib | Migration 0004; queries as SQL; conversations, counts, paging; the agents' filter |
 | `owl-mime` | lib | Links with their real targets; hidden text returned, not only counted; the authentication result |
 | `owl-daemon`, `owl-link` | | The reading requests; rights, set apart, kill switch, limits; the rescan |
 | `owl-cli` | `hocus-owl` | `mcp --agent NAME`; temporary `dev search`, `dev agents`, `dev set-apart` |
@@ -107,8 +107,8 @@ operator, value as typed, negation and span, for the mockup's chips) or
 the first problem with its span and plain words (English until Sprint
 5's catalogue):
 *"before: needs a date such as 2024-03-05, 05/03/2024, mars 2024 or
-2024; 31/02/2024 is not a date."*, *"is: takes unread, read or
-waiting."*, *"Type a word or a filter."*
+2024; 31/02/2024 is not a date."*, *"is: takes unread or read."*,
+*"Type a word or a filter."*
 
 **Run by the store**: words, phrases and prefixes go to FTS5 through
 Sprint 2's `terms` (every token quoted: nothing typed is FTS5 syntax);
@@ -134,7 +134,7 @@ summaries stay the secretary's (needs §3): no stemming, no ranking.
 - **Header-only messages** (a copy still in phase 1) match by their
   headers and say `copied: "headers"`.
 - **A snippet**: the first 160 characters of the visible text, stored by
-  migration 0003, so a page of results reads no blob.
+  migration 0004, so a page of results reads no blob.
 
 **Budgets** (warm cache, an ignored benchmark on spike 9's corpus run on
 purpose): a common word, its count and first page, under 100 ms at
@@ -344,7 +344,7 @@ to reach an agent is checked again as it leaves (a newer worker could
 extract differently); a hit sets the conversation apart there and then,
 and the answer becomes a stub.
 
-**The rescan**: migration 0003 gives every stored message `apart_version
+**The rescan**: migration 0004 gives every stored message `apart_version
 = 0`, so agents see it as set apart until the background process checks
 it again from its blob: newest first, in small batches on the writer
 thread, as an index rebuild does (foundations). New rules bump the
@@ -361,9 +361,9 @@ label (choice to confirm), and not a journal gesture: nothing changes on
 the server. The window's "Pas pour les agents" (Sprint 5) and `dev
 set-apart` use it.
 
-## 8. The store: migration 0003
+## 8. The store: migration 0004
 
-Under Sprint 2's rules (only adds; tested with rows): `messages` gains `apart` (the reasons' bits), `apart_version` and
+(Numbered 0004: Sprint 3's threads took 0003.) Under Sprint 2's rules (only adds; tested with rows): `messages` gains `apart` (the reasons' bits), `apart_version` and
 `snippet`; a table `apart_by_hand` (identity, since); indexes on
 `messages (thread, internal_date)` for grouping, on Sprint 3's `refs`
 by referenced id and on `messages (in_reply_to)`;
