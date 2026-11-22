@@ -119,8 +119,6 @@ svg{flex:none}
 .wbtn{all:unset;cursor:pointer;height:30px;padding:0 9px;border-radius:8px;display:inline-flex;align-items:center;gap:6px;font-size:12.5px;font-weight:600;color:var(--text2)}
 .wbtn:hover{background:var(--hover)}
 .wbtn[aria-pressed="true"]{background:var(--accBg);color:var(--accT)}
-.wctl{display:flex;gap:4px;margin-left:6px}
-.wctl i{width:12px;height:12px;border-radius:50%;background:var(--swoff)}
 
 .banners{display:flex;flex-direction:column;flex:none}
 .bn{display:flex;gap:12px;align-items:flex-start;padding:10px 16px;border-bottom:1px solid var(--div);font-size:13px;line-height:1.45;animation:fadein .2s ease-out}
@@ -1351,7 +1349,7 @@ function renderWH() {
   put($('#wh'), `
     <div class="wh-id" title="hocus-owl"><span class="logo owl" aria-label="hocus-owl">${ic.owl(18)}</span>${a ? `<span class="wh-acct"><strong>${esc(a.name)}</strong> ${esc(a.addr)}</span>` : ''}</div>
     <label class="srch-in">${ic.search(15)}<input id="hq" data-k="hq" value="${esc(S.qDraft ?? S.query ?? '')}" placeholder="${a ? `Chercher dans ${esc(a.name)} : des mots, from:, has:attachment, after:mars 2024…` : 'Chercher'}" autocomplete="off" ${a ? '' : 'disabled'}><kbd>/</kbd></label>
-    <div class="wh-r">${net}<span class="wctl" aria-hidden="true"><i></i><i></i><i></i></span></div>`);
+    <div class="wh-r">${net}</div>`);
 }
 
 function bannerHTML(kind, icon, title, text, acts = [], close = null) {
@@ -1864,9 +1862,8 @@ ${fn(2, 'phtxt')}</div>`;
 function htmlMailHTML(c) {
   const m = { from: c.from, email: c.email || 'suivi@colibri-notif.click', at: c.at, to: 'toi', i: 0 };
   const plain = S.plain.has(c.id);
-  const susp = c.phish ? `<div class="susp">${ic.shield(20)}<div><b>Trois choses vérifiées sur cet ordinateur</b>Rien n'a été chargé, et rien ne le sera sans toi.
-      <ul><li>Il se présente comme Colibri Livraisons, mais il vient de <code>colibri-notif.click</code>, une adresse jamais vue dans ton courrier.</li>
-      <li>Gmail n'a pas pu vérifier cet expéditeur : DKIM et DMARC en échec.</li>
+  const susp = c.phish ? `<div class="susp">${ic.shield(20)}<div><b>Deux choses vérifiées sur cet ordinateur</b>Rien n'a été chargé, et rien ne le sera sans toi.
+      <ul><li>Gmail n'a pas pu vérifier cet expéditeur : DKIM et DMARC en échec.</li>
       <li>Son bouton affiche <code>colibri-livraisons.fr</code> et mène à <code>secure-paiement.top</code>.</li></ul></div></div>` : '';
   const hidden = c.hiddenChars ? `<div class="hidden-note">${ic.info(14)}<span>Ce mail cache aussi ${c.hiddenChars} caractères de texte (blanc sur blanc, taille zéro). Ils ne sont ni montrés ni cherchés ; un agent les reçoit à part, signalés comme cachés.</span></div>` : '';
   return `${susp}<div class="msg">${msgHead(m, c, true)}${plain ? '' : rcLine(c)}${hidden}${plain ? plainHTML(c) : c.html === 'newsletter' ? newsletterHTML(c) : phishBodyHTML(c)}</div>`;
