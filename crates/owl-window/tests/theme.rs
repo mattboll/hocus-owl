@@ -24,6 +24,7 @@ fn window(sandbox: &Sandbox) -> Window {
         },
         account: None,
         session_bus: None,
+        desktop: owl_window::desktop::Desktop::none(),
     };
     Window::new(boot).0
 }

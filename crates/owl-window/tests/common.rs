@@ -32,7 +32,7 @@ pub fn id(name: &str) -> AccountId {
 pub struct Bench {
     pub sandbox: Sandbox,
     pub paths: Paths,
-    daemons: u32,
+    daemons: std::cell::Cell<u32>,
 }
 
 impl Bench {
@@ -42,7 +42,7 @@ impl Bench {
         Bench {
             sandbox,
             paths,
-            daemons: 0,
+            daemons: std::cell::Cell::new(0),
         }
     }
 
@@ -104,13 +104,20 @@ impl Bench {
     /// The background process, started by the test, once its socket
     /// answers; stopped by its PID when dropped.
     pub async fn start_daemon(&mut self) -> Helper {
-        self.daemons += 1;
+        self.start_daemon_with(&[]).await
+    }
+
+    /// The background process with `vars` on top of the sandbox's: the
+    /// bench's bus, its IMAP server.
+    pub async fn start_daemon_with(&self, vars: &[(&str, &str)]) -> Helper {
+        self.daemons.set(self.daemons.get() + 1);
         let log = self
             .sandbox
             .root()
-            .join(format!("daemon-{}.log", self.daemons));
+            .join(format!("daemon-{}.log", self.daemons.get()));
         let mut command = self.sandbox.ours("hocus-owl-daemon");
         command
+            .envs(vars.iter().copied())
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(File::create(&log).unwrap());
@@ -188,6 +195,11 @@ impl Linked {
             .await
             .expect("no link event in time")
             .expect("the link ended")
+    }
+
+    /// The next event, when it comes; none once the link ended.
+    pub async fn recv(&mut self) -> Option<LinkEvent> {
+        self.events.next().await
     }
 
     /// Events skipped until one `want` takes, within [`WAIT`].

@@ -4,9 +4,11 @@
 //! files on blocking threads, the link on tokio, results as messages).
 
 pub mod app;
+pub mod desktop;
 pub mod fonts;
 pub mod link;
 pub mod portal;
+pub mod sheets;
 pub mod state;
 pub mod stores;
 pub mod theme;

@@ -58,6 +58,7 @@ fn main() -> ExitCode {
         daemon,
         account,
         session_bus: std::env::var("DBUS_SESSION_BUS_ADDRESS").ok(),
+        desktop: owl_window::desktop::Desktop::session(),
     };
     match owl_window::run(boot) {
         Ok(()) => ExitCode::SUCCESS,
