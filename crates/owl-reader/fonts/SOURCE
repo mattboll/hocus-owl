@@ -1,0 +1,10 @@
+Fonts under the SIL Open Font License 1.1, each with its notice beside it
+(the *-OFL.txt files), copied unmodified; only the weights the reader uses.
+
+- Literata-Regular.ttf, Literata-Italic.ttf: The Literata Project Authors,
+  https://github.com/googlefonts/literata, commit
+  0c2761b727a1b3a7cffd313c37f0f5163dfc7a63, fonts/ttf/. Licence:
+  Literata-OFL.txt (the repository's OFL.txt).
+- Manrope-Regular.ttf, Manrope-Bold.ttf: The Manrope Project Authors,
+  https://github.com/googlefonts/manrope (the static instances Hocuspanda
+  ships in crates/hocus-shell/fonts/). Licence: Manrope-OFL.txt.
