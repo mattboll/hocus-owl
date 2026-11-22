@@ -3,6 +3,7 @@
 mod bench;
 mod copy;
 mod copy_kills;
+mod gmail;
 mod keeping;
 mod runner;
 mod sign_in;

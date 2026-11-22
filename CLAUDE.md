@@ -145,8 +145,9 @@ test's process, between client and server; the test scripts it (`cut`,
 Gmail without a Gmail server (copy.md section 13): `gmail_dovecot()`
 hides QRESYNC and adds All Mail as a virtual mailbox (`ALL_MAIL`), and
 `Proxy::gmail(dovecot.addr(), Gmail::new(Locale::French).tokens(…))`
-puts the Gmail layer between the proxy's faults: `X-GM-EXT-1`, the
-special mailboxes by their localised names, `X-GM-MSGID` from Dovecot's
+puts the Gmail layer between the proxy's faults: `X-GM-EXT-1`,
+`UTF8=ACCEPT` (the layer's own, whatever Dovecot's version), the special
+mailboxes by their localised names, `X-GM-MSGID` from Dovecot's
 GUID (`dovecot.msgid(mailbox, uid)`), `X-GM-THRID` from
 `proxy.gmail_layer().thread(…)`, `X-GM-LABELS` from the keywords "the
 phone" sets and the mailbox, `AUTHENTICATE XOAUTH2` against the tokens,
@@ -191,8 +192,15 @@ cargo nextest run -p owl-sync new_mail_is_stored --no-capture
 
 Tests on the Gmail **test** account are `#[ignore]`d, named `gmail::…`,
 take the account from `owl_bench::gmail_test_account()`, and never run in
-CI (`[profile.ci]`'s default filter leaves them out); run them on purpose
-only:
+CI (`[profile.ci]`'s default filter leaves them out). They take its token
+from GNOME's accounts on the developer's session bus
+(`owl_bench::developer_session_bus()`, their one exception), for that
+address only, and refuse an account without the label
+`hocus-owl-test-account` (`owl_bench::labelled_test_account`), made by
+hand in Gmail's web page. `owl-sync`'s (`tests/gmail.rs`) copy into the
+test's sandbox; their "phone", a raw IMAP client, appends a small mail
+and sets the test label on it, as copy.md section 13 allows. Run them on
+purpose only (about an hour):
 
 ```sh
 OWL_TEST_GMAIL=<the test account's address> cargo nextest run --run-ignored only gmail::

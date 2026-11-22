@@ -26,7 +26,10 @@ pub use dovecot::{
     ALL_MAIL, Dovecot, DovecotSetup, PASSWORD, Phone, SPECIAL_USE, USER, alive, fixture,
     fixture_messages,
 };
-pub use gate::{NoTestAccount, gmail_test_account, test_account_from};
+pub use gate::{
+    NoTestAccount, TEST_LABEL, developer_session_bus, gmail_test_account, labelled_test_account,
+    test_account_from,
+};
 pub use gmail_layer::{
     Gmail, GmailControl, LIMITED, Locale, Refusal, XOAUTH2_CHALLENGE, XOAUTH2_REFUSED,
     base64_decode, base64_encode, gmail_msgid,

@@ -2,11 +2,17 @@
 //! own, but the bench's Dovecot seen through what Gmail's IMAP does
 //! differently (spike 6), as much as this sprint's tests need.
 //!
-//! - `CAPABILITY` gains `X-GM-EXT-1` (and `AUTH=XOAUTH2` before login);
-//!   QRESYNC is hidden by Dovecot itself ([`crate::Sandbox::gmail_dovecot`]).
+//! - `CAPABILITY` gains `X-GM-EXT-1` (and `AUTH=XOAUTH2` before login,
+//!   `UTF8=ACCEPT` after); QRESYNC is hidden by Dovecot itself
+//!   ([`crate::Sandbox::gmail_dovecot`]).
+//! - `ENABLE UTF8=ACCEPT` is the layer's, whatever Dovecot's version: names
+//!   then travel in UTF-8, as Gmail's do once a client enabled it (ours
+//!   does).
 //! - Special mailboxes get the account's localised names in `LIST` and
-//!   `STATUS`, and their Dovecot names back in commands; `\All` is
-//!   Dovecot's virtual [`ALL_MAIL`], left out on demand.
+//!   `STATUS`, in UTF-8 or modified UTF-7 as the client enabled, and their
+//!   Dovecot names back in commands; `\All` is Dovecot's virtual
+//!   [`ALL_MAIL`], left out on demand. Other names go through as Dovecot
+//!   gives them: the bench's are ASCII.
 //! - `X-GM-MSGID`, `X-GM-THRID` and `X-GM-LABELS` in a `FETCH` become
 //!   `X-GUID`, `FLAGS` and `X-MAILBOX`, and come back in the answer: the
 //!   message id from the GUID ([`gmail_msgid`]), the thread from the test's
@@ -41,42 +47,74 @@ pub enum Locale {
 }
 
 impl Locale {
-    /// Each Dovecot mailbox and Gmail's name for it, in modified UTF-7.
-    fn names(self) -> [(&'static str, &'static str); 6] {
+    /// Each Dovecot mailbox and Gmail's name for it, in UTF-8 and in
+    /// modified UTF-7.
+    fn names(self) -> [(&'static str, &'static str, &'static str); 6] {
         match self {
             Locale::English => [
-                ("Virtual", "[Gmail]"),
-                (ALL_MAIL, "[Gmail]/All Mail"),
-                ("Drafts", "[Gmail]/Drafts"),
-                ("Sent", "[Gmail]/Sent Mail"),
-                ("Junk", "[Gmail]/Spam"),
-                ("Trash", "[Gmail]/Trash"),
+                ("Virtual", "[Gmail]", "[Gmail]"),
+                (ALL_MAIL, "[Gmail]/All Mail", "[Gmail]/All Mail"),
+                ("Drafts", "[Gmail]/Drafts", "[Gmail]/Drafts"),
+                ("Sent", "[Gmail]/Sent Mail", "[Gmail]/Sent Mail"),
+                ("Junk", "[Gmail]/Spam", "[Gmail]/Spam"),
+                ("Trash", "[Gmail]/Trash", "[Gmail]/Trash"),
             ],
             Locale::French => [
-                ("Virtual", "[Gmail]"),
-                (ALL_MAIL, "[Gmail]/Tous les messages"),
-                ("Drafts", "[Gmail]/Brouillons"),
-                ("Sent", "[Gmail]/Messages envoy&AOk-s"),
-                ("Junk", "[Gmail]/Spam"),
-                ("Trash", "[Gmail]/Corbeille"),
+                ("Virtual", "[Gmail]", "[Gmail]"),
+                (
+                    ALL_MAIL,
+                    "[Gmail]/Tous les messages",
+                    "[Gmail]/Tous les messages",
+                ),
+                ("Drafts", "[Gmail]/Brouillons", "[Gmail]/Brouillons"),
+                (
+                    "Sent",
+                    "[Gmail]/Messages envoyés",
+                    "[Gmail]/Messages envoy&AOk-s",
+                ),
+                ("Junk", "[Gmail]/Spam", "[Gmail]/Spam"),
+                ("Trash", "[Gmail]/Corbeille", "[Gmail]/Corbeille"),
             ],
             Locale::German => [
-                ("Virtual", "[Google Mail]"),
-                (ALL_MAIL, "[Google Mail]/Alle Nachrichten"),
-                ("Drafts", "[Google Mail]/Entw&APw-rfe"),
-                ("Sent", "[Google Mail]/Gesendet"),
-                ("Junk", "[Google Mail]/Spam"),
-                ("Trash", "[Google Mail]/Papierkorb"),
+                ("Virtual", "[Google Mail]", "[Google Mail]"),
+                (
+                    ALL_MAIL,
+                    "[Google Mail]/Alle Nachrichten",
+                    "[Google Mail]/Alle Nachrichten",
+                ),
+                (
+                    "Drafts",
+                    "[Google Mail]/Entwürfe",
+                    "[Google Mail]/Entw&APw-rfe",
+                ),
+                ("Sent", "[Google Mail]/Gesendet", "[Google Mail]/Gesendet"),
+                ("Junk", "[Google Mail]/Spam", "[Google Mail]/Spam"),
+                (
+                    "Trash",
+                    "[Google Mail]/Papierkorb",
+                    "[Google Mail]/Papierkorb",
+                ),
             ],
         }
     }
 
-    /// Gmail's name for Dovecot's `mailbox`, when it is a special one.
+    /// Gmail's name for Dovecot's `mailbox`, when it is a special one, as a
+    /// client that enabled `UTF8=ACCEPT` reads it: ours does, Gmail
+    /// offering it.
     pub fn name(self, mailbox: &str) -> Option<&'static str> {
         self.names()
             .into_iter()
-            .find(|(dovecot, _)| *dovecot == mailbox)
-            .map(|(_, gmail)| gmail)
+            .find(|(dovecot, _, _)| *dovecot == mailbox)
+            .map(|(_, utf8, _)| utf8)
+    }
+
+    /// [`Locale::name`] in modified UTF-7, as a client that did not enable
+    /// `UTF8=ACCEPT` reads it.
+    pub fn name_utf7(self, mailbox: &str) -> Option<&'static str> {
+        self.names()
+            .into_iter()
+            .find(|(dovecot, _, _)| *dovecot == mailbox)
+            .map(|(_, _, utf7)| utf7)
     }
 
     /// Gmail's name for All Mail in this language.
@@ -164,9 +202,11 @@ pub const LIMITED: &str = "[ALERT] Account exceeded command or bandwidth limits.
 const LIMITED_BYE: &str = "* BYE [ALERT] Account exceeded command or bandwidth limits.";
 
 /// What Gmail's XOAUTH2 challenge to a refused token holds, base64 on the
-/// wire, as Google documents it. The client answers it with an empty line.
+/// wire, as Gmail answered the test account (not the older words of its
+/// documentation, `"401"` and `"bearer mac"`). The client answers it with
+/// an empty line.
 pub const XOAUTH2_CHALLENGE: &str =
-    r#"{"status":"401","schemes":"bearer mac","scope":"https://mail.google.com/"}"#;
+    r#"{"status":"400","schemes":"Bearer","scope":"https://mail.google.com/"}"#;
 /// Then `NO` with these words.
 pub const XOAUTH2_REFUSED: &str = "[AUTHENTICATIONFAILED] Invalid credentials (Failure)";
 
@@ -258,6 +298,8 @@ pub(crate) struct Session {
     /// Who signed in with which token, by XOAUTH2: Gmail ends the session
     /// when the token does.
     token: Option<(String, String)>,
+    /// Names travel in UTF-8: the client enabled `UTF8=ACCEPT`.
+    utf8: bool,
 }
 
 #[derive(Debug, Default)]
@@ -277,6 +319,12 @@ enum Pending {
     Select(String),
     Unselect,
     Fetch(Ask),
+    /// An `ENABLE` that asked for `UTF8=ACCEPT` too, which Dovecot is not
+    /// asked: the layer adds it to Dovecot's `* ENABLED`, or says it
+    /// before the tagged answer when Dovecot gave none.
+    Enable {
+        announced: bool,
+    },
 }
 
 /// What a client's `FETCH` asked for.
@@ -306,14 +354,26 @@ impl Ask {
 }
 
 impl Settings {
-    /// Dovecot's name for Gmail's `name`, when it is a special mailbox
-    /// shown.
-    fn dovecot_name(&self, name: &str) -> Option<&'static str> {
+    /// Dovecot's name for Gmail's `name`, in UTF-8 or not, when it is a
+    /// special mailbox shown. In UTF-8, the modified UTF-7 name is no
+    /// mailbox's, as on Gmail.
+    fn dovecot_name(&self, name: &str, utf8: bool) -> Option<&'static str> {
         self.locale
             .names()
             .into_iter()
-            .find(|(dovecot, gmail)| *gmail == name && !self.hidden(dovecot))
-            .map(|(dovecot, _)| dovecot)
+            .find(|(dovecot, in_utf8, in_utf7)| {
+                (if utf8 { *in_utf8 } else { *in_utf7 }) == name && !self.hidden(dovecot)
+            })
+            .map(|(dovecot, _, _)| dovecot)
+    }
+
+    /// Gmail's name for Dovecot's `mailbox`, as the client reads names.
+    fn gmail_name(&self, mailbox: &str, utf8: bool) -> Option<&'static str> {
+        if utf8 {
+            self.locale.name(mailbox)
+        } else {
+            self.locale.name_utf7(mailbox)
+        }
     }
 
     fn hidden(&self, dovecot: &str) -> bool {
@@ -321,7 +381,7 @@ impl Settings {
     }
 
     /// A command line with Gmail's mailbox names put back to Dovecot's.
-    fn to_dovecot(&self, line: &[u8]) -> Vec<u8> {
+    fn to_dovecot(&self, line: &[u8], utf8: bool) -> Vec<u8> {
         let mut out = Vec::with_capacity(line.len());
         let mut at = 0;
         while at < line.len() {
@@ -338,7 +398,7 @@ impl Settings {
             }
             .unwrap_or(line.len());
             let token = &line[at..end];
-            match astring(token).and_then(|name| self.dovecot_name(&name)) {
+            match astring(token).and_then(|name| self.dovecot_name(&name, utf8)) {
                 Some(dovecot) => out.extend_from_slice(&quote(dovecot)),
                 None => out.extend_from_slice(token),
             }
@@ -355,7 +415,7 @@ pub(crate) fn up(settings: &mut Settings, session: &mut Session, piece: Piece) -
         return vec![Out::Server(piece.bytes)];
     }
     if !piece.starts_line {
-        return vec![Out::Server(settings.to_dovecot(&piece.bytes))];
+        return vec![Out::Server(settings.to_dovecot(&piece.bytes, session.utf8))];
     }
     match std::mem::take(&mut session.sasl) {
         Sasl::None => {}
@@ -366,7 +426,7 @@ pub(crate) fn up(settings: &mut Settings, session: &mut Session, piece: Piece) -
         Sasl::Refused { tag } => return vec![answer(&tag, "NO", XOAUTH2_REFUSED)],
     }
     let Some((tag, command)) = crate::proxy::command(&piece.bytes) else {
-        return vec![Out::Server(settings.to_dovecot(&piece.bytes))];
+        return vec![Out::Server(settings.to_dovecot(&piece.bytes, session.utf8))];
     };
     if let Some(i) = settings.limited.iter().position(|c| *c == command) {
         settings.limited.remove(i);
@@ -397,13 +457,34 @@ pub(crate) fn up(settings: &mut Settings, session: &mut Session, piece: Piece) -
             }
         }
         ("SELECT" | "EXAMINE", _) => {
-            let bytes = settings.to_dovecot(&piece.bytes);
+            let bytes = settings.to_dovecot(&piece.bytes, session.utf8);
             // A failed SELECT leaves none selected.
             session.selected = None;
             if let Some(name) = mailbox_argument(&bytes) {
                 session.pending.push((tag, Pending::Select(name)));
             }
             vec![Out::Server(bytes)]
+        }
+        ("ENABLE", _) => {
+            let (utf8, others): (Vec<&str>, Vec<&str>) = words[2..]
+                .iter()
+                .partition(|w| w.eq_ignore_ascii_case("UTF8=ACCEPT"));
+            if utf8.is_empty() {
+                return vec![Out::Server(piece.bytes)];
+            }
+            session.utf8 = true;
+            if others.is_empty() {
+                let mut bytes = line("* ENABLED UTF8=ACCEPT");
+                bytes.extend(line(&format!("{tag} OK Success")));
+                return vec![Out::Client(bytes)];
+            }
+            session
+                .pending
+                .push((tag.clone(), Pending::Enable { announced: false }));
+            vec![Out::Server(line(&format!(
+                "{tag} ENABLE {}",
+                others.join(" ")
+            )))]
         }
         ("UNSELECT" | "CLOSE", _) => {
             session.pending.push((tag, Pending::Unselect));
@@ -419,7 +500,7 @@ pub(crate) fn up(settings: &mut Settings, session: &mut Session, piece: Piece) -
                 None => vec![Out::Server(piece.bytes)],
             }
         }
-        _ => vec![Out::Server(settings.to_dovecot(&piece.bytes))],
+        _ => vec![Out::Server(settings.to_dovecot(&piece.bytes, session.utf8))],
     }
 }
 
@@ -519,23 +600,40 @@ fn rewrite(settings: &Settings, session: &mut Session, answer: Vec<u8>) -> Optio
         return Some(answer);
     }
     if first != "*" {
+        let mut before = Vec::new();
         if let Some(i) = session.pending.iter().position(|(tag, _)| tag == first) {
             let (_, pending) = session.pending.remove(i);
             let ok = second == "OK";
             match pending {
                 Pending::Select(name) => session.selected = ok.then_some(name),
                 Pending::Unselect if ok => session.selected = None,
-                Pending::Unselect | Pending::Fetch(_) => {}
+                Pending::Enable { announced: false } => before = line("* ENABLED UTF8=ACCEPT"),
+                Pending::Unselect | Pending::Fetch(_) | Pending::Enable { .. } => {}
             }
         }
-        return Some(capabilities(answer));
+        before.extend(capabilities(answer));
+        return Some(before);
     }
     match (second.as_str(), third.as_str()) {
         ("LIST" | "LSUB", _) => {
             let name = list_name(&answer);
-            rename(settings, answer, name)
+            rename(settings, answer, name, session.utf8)
         }
-        ("STATUS", _) => rename(settings, answer, Some("* STATUS ".len())),
+        ("STATUS", _) => rename(settings, answer, Some("* STATUS ".len()), session.utf8),
+        ("ENABLED", _) => {
+            let enable = session.pending.iter_mut().find_map(|(_, p)| match p {
+                Pending::Enable { announced } => Some(announced),
+                _ => None,
+            });
+            match enable {
+                Some(announced) => {
+                    *announced = true;
+                    let text = String::from_utf8_lossy(&answer);
+                    Some(line(&format!("{} UTF8=ACCEPT", text.trim_end())))
+                }
+                None => Some(answer),
+            }
+        }
         ("FLAGS", _) => Some(without_labels(answer, "* FLAGS (")),
         ("OK", _) => Some(capabilities(without_labels(answer, "[PERMANENTFLAGS ("))),
         (number, "FETCH") if number.parse::<u32>().is_ok() => {
@@ -554,7 +652,8 @@ fn rewrite(settings: &Settings, session: &mut Session, answer: Vec<u8>) -> Optio
 }
 
 /// `X-GM-EXT-1` in a capability list, whether `* CAPABILITY …` or a
-/// `[CAPABILITY …]` code; `AUTH=XOAUTH2` too before login.
+/// `[CAPABILITY …]` code; `AUTH=XOAUTH2` too before login (a list with
+/// `AUTH=` mechanisms), `UTF8=ACCEPT` after it only, as Gmail lists them.
 fn capabilities(answer: Vec<u8>) -> Vec<u8> {
     let Ok(text) = std::str::from_utf8(&answer) else {
         return answer;
@@ -575,8 +674,14 @@ fn capabilities(answer: Vec<u8>) -> Vec<u8> {
     if !list.contains(&"X-GM-EXT-1") {
         list.push("X-GM-EXT-1");
     }
-    if list.iter().any(|c| c.starts_with("AUTH=")) && !list.contains(&"AUTH=XOAUTH2") {
-        list.push("AUTH=XOAUTH2");
+    let before_login = list.iter().any(|c| c.starts_with("AUTH="));
+    list.retain(|c| !c.eq_ignore_ascii_case("UTF8=ACCEPT"));
+    if before_login {
+        if !list.contains(&"AUTH=XOAUTH2") {
+            list.push("AUTH=XOAUTH2");
+        }
+    } else {
+        list.push("UTF8=ACCEPT");
     }
     format!("{}{}{}", &text[..start], list.join(" "), &text[end..]).into_bytes()
 }
@@ -616,7 +721,7 @@ fn list_name(answer: &[u8]) -> Option<usize> {
 /// The answer with the mailbox name at `at` in Gmail's words; `None` when
 /// that mailbox is hidden. An answer the layer cannot read goes on as it
 /// is.
-fn rename(settings: &Settings, answer: Vec<u8>, at: Option<usize>) -> Option<Vec<u8>> {
+fn rename(settings: &Settings, answer: Vec<u8>, at: Option<usize>, utf8: bool) -> Option<Vec<u8>> {
     let Some((at, end, name)) = at.and_then(|at| {
         let end = value_end(&answer, at)?;
         Some((at, end, astring(&answer[at..end])?))
@@ -626,7 +731,7 @@ fn rename(settings: &Settings, answer: Vec<u8>, at: Option<usize>) -> Option<Vec
     if settings.hidden(&name) {
         return None;
     }
-    let Some(gmail) = settings.locale.name(&name) else {
+    let Some(gmail) = settings.gmail_name(&name, utf8) else {
         return Some(answer);
     };
     let mut out = answer[..at].to_vec();
@@ -1020,7 +1125,7 @@ mod tests {
     #[test]
     fn mailbox_names_go_back_to_dovecot() {
         let s = settings();
-        let back = |line: &str| String::from_utf8(s.to_dovecot(line.as_bytes())).unwrap();
+        let back = |line: &str| String::from_utf8(s.to_dovecot(line.as_bytes(), false)).unwrap();
         assert_eq!(
             back("a1 EXAMINE \"[Gmail]/Tous les messages\"\r\n"),
             "a1 EXAMINE \"Virtual/All\"\r\n"
@@ -1034,6 +1139,65 @@ mod tests {
             "a3 STATUS \"Sent\" (UIDNEXT)\r\n"
         );
         assert_eq!(back("a4 EXAMINE INBOX\r\n"), "a4 EXAMINE INBOX\r\n");
+        // In UTF-8, as Gmail: the name in UTF-8 reaches Sent, the modified
+        // UTF-7 one no mailbox.
+        let back = |line: &str| String::from_utf8(s.to_dovecot(line.as_bytes(), true)).unwrap();
+        assert_eq!(
+            back("a5 STATUS \"[Gmail]/Messages envoyés\" (UIDNEXT)\r\n"),
+            "a5 STATUS \"Sent\" (UIDNEXT)\r\n"
+        );
+        assert_eq!(
+            back("a6 STATUS \"[Gmail]/Messages envoy&AOk-s\" (UIDNEXT)\r\n"),
+            "a6 STATUS \"[Gmail]/Messages envoy&AOk-s\" (UIDNEXT)\r\n"
+        );
+    }
+
+    #[test]
+    fn utf8_accept_is_the_layer_s() {
+        let mut s = settings();
+        let mut session = Session::default();
+        // Dovecot enables the rest; the layer adds UTF8=ACCEPT to its words.
+        assert_eq!(
+            sent(up(
+                &mut s,
+                &mut session,
+                piece("e1 ENABLE UTF8=ACCEPT CONDSTORE QRESYNC\r\n")
+            )),
+            "e1 ENABLE CONDSTORE QRESYNC\r\n"
+        );
+        assert!(session.utf8);
+        let out = rewrite(&s, &mut session, b"* ENABLED CONDSTORE\r\n".to_vec()).unwrap();
+        assert_eq!(out, b"* ENABLED CONDSTORE UTF8=ACCEPT\r\n");
+        let out = rewrite(&s, &mut session, b"e1 OK Enabled.\r\n".to_vec()).unwrap();
+        assert_eq!(out, b"e1 OK Enabled.\r\n");
+        let out = rewrite(
+            &s,
+            &mut session,
+            b"* LIST (\\HasNoChildren \\Sent) \"/\" Sent\r\n".to_vec(),
+        )
+        .unwrap();
+        assert_eq!(
+            String::from_utf8(out).unwrap(),
+            "* LIST (\\HasNoChildren \\Sent) \"/\" \"[Gmail]/Messages envoyés\"\r\n"
+        );
+        // Asked alone, the layer answers it.
+        let mut session = Session::default();
+        let outs = up(&mut s, &mut session, piece("e2 ENABLE UTF8=ACCEPT\r\n"));
+        assert_eq!(
+            outs,
+            [Out::Client(
+                b"* ENABLED UTF8=ACCEPT\r\ne2 OK Success\r\n".to_vec()
+            )]
+        );
+        // Dovecot said no `* ENABLED`: the layer says it before the end.
+        let mut session = Session::default();
+        sent(up(
+            &mut s,
+            &mut session,
+            piece("e3 ENABLE UTF8=ACCEPT CONDSTORE\r\n"),
+        ));
+        let out = rewrite(&s, &mut session, b"e3 OK Enabled.\r\n".to_vec()).unwrap();
+        assert_eq!(out, b"* ENABLED UTF8=ACCEPT\r\ne3 OK Enabled.\r\n");
     }
 
     #[test]
@@ -1121,6 +1285,17 @@ mod tests {
             b"* OK [CAPABILITY IMAP4rev1 SASL-IR AUTH=PLAIN X-GM-EXT-1 AUTH=XOAUTH2] ready\r\n"
         );
         let out = capabilities(b"* CAPABILITY IMAP4rev1 CONDSTORE\r\n".to_vec());
-        assert_eq!(out, b"* CAPABILITY IMAP4rev1 CONDSTORE X-GM-EXT-1\r\n");
+        assert_eq!(
+            out,
+            b"* CAPABILITY IMAP4rev1 CONDSTORE X-GM-EXT-1 UTF8=ACCEPT\r\n"
+        );
+        // Dovecot 2.4's own UTF8=ACCEPT: not before login, once after.
+        let out = capabilities(b"* CAPABILITY IMAP4rev1 UTF8=ACCEPT AUTH=PLAIN\r\n".to_vec());
+        assert_eq!(
+            out,
+            b"* CAPABILITY IMAP4rev1 AUTH=PLAIN X-GM-EXT-1 AUTH=XOAUTH2\r\n"
+        );
+        let out = capabilities(b"* CAPABILITY IMAP4rev1 UTF8=ACCEPT\r\n".to_vec());
+        assert_eq!(out, b"* CAPABILITY IMAP4rev1 X-GM-EXT-1 UTF8=ACCEPT\r\n");
     }
 }
