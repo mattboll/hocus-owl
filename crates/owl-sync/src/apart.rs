@@ -8,10 +8,10 @@
 
 use std::sync::LazyLock;
 
-use owl_apart::{Message, Rules};
+use owl_apart::{Message, Parsing, Rules};
 use owl_config::Account;
 use owl_store::{Apart, Audience, ReadError, RescanAt, Store, StoreError};
-use owl_types::Origin;
+use owl_types::{AgentsRead, Origin};
 
 /// owl-apart's "unsure": what could not be checked.
 pub const UNSURE: u8 = 4;
@@ -97,6 +97,47 @@ pub fn audience(origin: Origin, settings: &Account) -> Audience {
         read: settings.agents_read,
         mask,
         senders: settings.set_apart_senders.clone(),
+    }
+}
+
+/// A whole message's reasons as it leaves for an agent: checked again as
+/// this program parses it, which may not be as the one that stored it.
+/// Unsure when the rules do not read.
+pub fn outgoing_message(m: &owl_mime::Message) -> u8 {
+    let names: Vec<&str> = m
+        .attachments
+        .iter()
+        .filter_map(|a| a.name.as_deref())
+        .collect();
+    let types: Vec<&str> = m.content_types.iter().map(String::as_str).collect();
+    let damaged = m.damage.iter().any(|d| TEXT_DAMAGE.contains(&d.as_str()));
+    let message = Message {
+        subject: &m.subject,
+        visible_text: &m.visible_text,
+        hidden_text: &m.hidden_text,
+        attachment_names: &names,
+        content_types: &types,
+        parsing: if damaged {
+            Parsing::Damaged
+        } else {
+            Parsing::Whole
+        },
+    };
+    RULES
+        .as_ref()
+        .map_or(UNSURE, |rules| rules.check(&message).reasons.bits())
+}
+
+/// The reasons among `reasons` that set mail apart for `audience`: an
+/// agent's under `all-but-set-apart`, by its toggles, unsure always.
+pub fn counted(audience: &Audience, reasons: u8) -> u8 {
+    match audience {
+        Audience::Agent {
+            read: AgentsRead::AllButSetApart,
+            mask,
+            ..
+        } => reasons & (mask | UNSURE),
+        _ => 0,
     }
 }
 

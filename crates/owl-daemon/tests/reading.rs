@@ -758,3 +758,83 @@ async fn no_log_line_holds_a_fixtures_words() {
         assert!(!log.contains(words), "the log holds \"{words}\":\n{log}");
     }
 }
+
+/// A text that trips a rule on its way to an agent, though its stored
+/// verdict is clear (rules, or a worker, newer than its check), sets its
+/// conversation apart there and then (search-mcp.md section 7): the answer
+/// becomes stubs, and the store keeps it so.
+#[tokio::test(flavor = "current_thread")]
+async fn a_text_that_trips_a_rule_on_its_way_is_set_apart_there_and_then() {
+    let bench = Bench::new();
+    bench.write_config(&config("all-but-set-apart", "nothing", true));
+    let mut seeder = Seeder::open(&bench, "travail");
+    let leak = seeder.put(&crlf(
+        "From: Inès <ines@example.com>\nTo: <travail@example.com>\nSubject: Accès\n\
+         Date: Mon, 21 Sep 2026 10:00:00 +0000\nMessage-ID: <leak@example.com>\n\
+         Content-Type: text/plain; charset=utf-8\n\nTon mot de passe : Zebra-4821\n",
+    ));
+    let file = seeder.put(&mail_with(
+        "Le fichier",
+        "Inès <ines@example.com>",
+        "notes.txt",
+        "text/plain",
+        b"mdp: Kx81!pq9",
+    ));
+    // Stored as if checked clear, its attachment's text read then.
+    seeder.verdicts(&bench, "travail", &[]);
+    let db = rusqlite::Connection::open(bench.store_dir("travail").join("store.sqlite")).unwrap();
+    db.execute("UPDATE attachments SET text_status = 'text'", [])
+        .unwrap();
+    let attachment: i64 = db
+        .query_row(
+            "SELECT id FROM attachments WHERE message = ?1",
+            [file.0],
+            |r| r.get(0),
+        )
+        .unwrap();
+    let apart = |id: LocalId| -> u8 {
+        db.query_row("SELECT apart FROM messages WHERE id = ?1", [id.0], |r| {
+            r.get(0)
+        })
+        .unwrap()
+    };
+    let daemon = bench.start_with(&[]).await;
+    let (agent, user) = clients(&daemon).await;
+
+    let read = agent
+        .conversation("travail", &conversation_of(leak), None)
+        .await
+        .unwrap();
+    assert!(read.set_apart, "{read:?}");
+    assert!(
+        read.messages
+            .iter()
+            .all(|m| matches!(m, MessageAnswer::Apart(_)))
+    );
+    assert_eq!(apart(leak), 1);
+    let again = agent
+        .conversation("travail", &conversation_of(leak), None)
+        .await
+        .unwrap();
+    assert!(again.set_apart);
+
+    let problem = refused(agent.attachment_text("travail", attachment, 0).await);
+    assert_eq!(
+        (problem.code.as_str(), problem.words.as_str()),
+        ("set_apart", APART)
+    );
+    assert_eq!(apart(file), 1);
+    // The user still reads both whole.
+    let theirs = user
+        .conversation("travail", &conversation_of(leak), None)
+        .await
+        .unwrap();
+    assert!(!theirs.set_apart);
+    assert!(
+        user.attachment_text("travail", attachment, 0)
+            .await
+            .unwrap()
+            .text
+            .contains("Kx81")
+    );
+}
