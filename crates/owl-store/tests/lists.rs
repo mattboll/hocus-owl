@@ -241,3 +241,89 @@ fn the_places_count_what_their_lists_show() {
     // Agents read everything: nothing is set apart.
     assert_eq!(reader.places(None).unwrap().set_apart, 0);
 }
+
+/// A search's list (window-reading.md, section 7): every matching
+/// conversation newest first with the messages counted, and a row's third
+/// line when a word was found only in an attachment's text, which names
+/// it.
+#[test]
+fn a_search_s_list_and_where_its_words_were_found() {
+    use owl_query::{Clock, Day};
+    use owl_store::{NewAttachment, NewMessage, TextStatus};
+
+    let bench = Bench::new();
+    let mut store = bench.open();
+    let mut put = |date: i64, subject: &str, visible: &str, attachment: Option<&str>| {
+        store
+            .put(&NewMessage {
+                content: owl_store::Content::Full(b"raw"),
+                internal_date: date,
+                subject: subject.to_owned(),
+                visible_text: visible.to_owned(),
+                attachments: attachment
+                    .map(|name| NewAttachment {
+                        part: "2".to_owned(),
+                        name: Some(name.to_owned()),
+                        mime_type: "application/pdf".to_owned(),
+                        size: 1_000,
+                    })
+                    .into_iter()
+                    .collect(),
+                ..NewMessage::default()
+            })
+            .unwrap()
+            .id()
+    };
+    let in_text = put(100, "Le diagnostic", "classe énergétique D", None);
+    let in_pdf = put(
+        200,
+        "Votre dossier",
+        "le rapport ci-joint",
+        Some("rapport.pdf"),
+    );
+    let neither = put(300, "Autre chose", "rien à voir", Some("autre.pdf"));
+    let (attachment, _) = store.attachments_of(in_pdf).unwrap().remove(0);
+    store
+        .set_attachment_text(
+            attachment,
+            TextStatus::Text,
+            Some("Diagnostic de performance énergétique"),
+            Apart::default(),
+        )
+        .unwrap();
+    drop(store);
+
+    let reader = reader(&bench);
+    let clock = Clock::new(Day::new(2026, 11, 26).unwrap());
+    let query = owl_query::parse("energetique", clock).unwrap();
+    let searched = reader.searched(&query, None).unwrap();
+    assert_eq!(searched.messages, 2);
+    let entries: Vec<(LocalId, bool)> = searched
+        .entries
+        .iter()
+        .map(|e| match e.kind {
+            EntryKind::Conversation { newest, chips, .. } => (newest, chips),
+            EntryKind::Fold(_) => panic!("a search does not fold"),
+        })
+        .collect();
+    assert_eq!(entries, [(in_pdf, true), (in_text, false)]);
+
+    let found = reader
+        .found_in(&query, &[in_pdf, in_text, neither])
+        .unwrap();
+    assert_eq!(found.len(), 1);
+    assert_eq!(
+        (
+            found[0].message,
+            found[0].attachment,
+            found[0].name.as_deref()
+        ),
+        (in_pdf, attachment, Some("rapport.pdf"))
+    );
+    // A word the mail holds itself, beside one only its PDF holds: the PDF
+    // is still where that one was found; excluded words say nothing.
+    let both = owl_query::parse("rapport performance", clock).unwrap();
+    assert_eq!(reader.found_in(&both, &[in_pdf]).unwrap().len(), 1);
+    let not = owl_query::parse("rapport -performance", clock).unwrap();
+    assert!(reader.found_in(&not, &[in_pdf]).unwrap().is_empty());
+}

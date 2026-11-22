@@ -24,9 +24,12 @@ use crate::apart_list::ApartReason;
 use crate::error::StoreError;
 use crate::inbox::InboxUnread;
 use crate::journal::views;
-use crate::query::{Bind, Built, ConversationId, build, counted, senders_sets, snapshot_now};
+use crate::query::{
+    Bind, Built, ConversationId, build, counted, fts_term, senders_sets, snapshot_now,
+};
 use crate::read::MessageState;
 use crate::reading::members;
+use crate::store::AttachmentId;
 
 /// A list of the window's.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -307,6 +310,158 @@ pub(crate) fn listing(
         }
     }
     Ok(listing)
+}
+
+/// A search's list (window-reading.md, section 7): its conversations by
+/// their newest matching message, newest first, never folded; a row's
+/// third line also says when a word was found only in an attachment's
+/// text. The user's audience: everything matches.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Searched {
+    /// The newest message it could see.
+    pub snapshot: i64,
+    /// The matching messages, exact.
+    pub messages: u64,
+    pub entries: Vec<Entry>,
+}
+
+pub(crate) fn searched(
+    db: &Connection,
+    query: &Query,
+    apart: Option<&AgentsApart>,
+) -> Result<Searched, StoreError> {
+    let snapshot = snapshot_now(db)?;
+    let Built { mut ctes, bind } = build(db, query, None, snapshot)?;
+    let mut bind = Bind(bind);
+    let set_apart = apart_sql(apart, "g.c", &mut ctes, &mut bind);
+    // A word the message's own text lacks matched in an attachment's.
+    let elsewhere: Vec<String> = text_terms(query)
+        .map(|term| {
+            format!(
+                "m.id NOT IN (SELECT rowid FROM fts_messages WHERE fts_messages MATCH {})",
+                bind.add(term)
+            )
+        })
+        .collect();
+    let in_attachments = if elsewhere.is_empty() {
+        "0".to_owned()
+    } else {
+        elsewhere.join(" OR ")
+    };
+    ctes.push(
+        "groups AS (SELECT c, max(d) AS d, id, count(*) AS n FROM matched GROUP BY c)".to_owned(),
+    );
+    let sql = format!(
+        "WITH {} SELECT g.c, g.d, g.id, g.n,
+                 m.state = 'deleted_on_server' OR ({set_apart}) OR ({in_attachments})
+         FROM groups g JOIN messages m ON m.id = g.id",
+        ctes.join(", ")
+    );
+    let mut groups: Vec<(i64, i64, i64, i64, bool)> = db
+        .prepare(&sql)
+        .and_then(|mut s| {
+            s.query_map(params_from_iter(&bind.0), |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
+            })?
+            .collect()
+        })
+        .map_err(StoreError::sqlite("searching for the window"))?;
+    groups.sort_unstable_by_key(|(key, date, ..)| std::cmp::Reverse((*date, *key)));
+    Ok(Searched {
+        snapshot,
+        messages: groups.iter().map(|g| g.3 as u64).sum(),
+        entries: groups
+            .into_iter()
+            .map(|(key, date, newest, _, chips)| Entry {
+                date,
+                kind: EntryKind::Conversation {
+                    id: ConversationId::from_key(key),
+                    newest: LocalId(newest),
+                    chips,
+                },
+            })
+            .collect(),
+    })
+}
+
+/// The FTS5 terms of a query's words, phrases and prefixes that must
+/// match: those searched in attachments' text too.
+fn text_terms(query: &Query) -> impl Iterator<Item = String> + '_ {
+    query.parts.iter().filter_map(|p| match &p.term {
+        Term::Text(text) if !p.negated => fts_term(text),
+        _ => None,
+    })
+}
+
+/// Where a search's word was found when a message's own text lacks it:
+/// an attachment's extracted text ("trouvé dans le texte de…").
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FoundIn {
+    pub message: LocalId,
+    pub attachment: AttachmentId,
+    /// The attachment's name, when it has one.
+    pub name: Option<String>,
+    pub mime_type: String,
+}
+
+/// For each of `messages`, the first attachment whose text holds a word of
+/// `query` that the message's own text does not; none for a message whose
+/// text holds them all.
+pub(crate) fn found_in(
+    db: &Connection,
+    query: &Query,
+    messages: &[LocalId],
+) -> Result<Vec<FoundIn>, StoreError> {
+    let terms: Vec<String> = text_terms(query).collect();
+    if terms.is_empty() {
+        return Ok(Vec::new());
+    }
+    let err = || StoreError::sqlite("finding where a search's words are");
+    let mut own = db
+        .prepare_cached("SELECT 1 FROM fts_messages WHERE fts_messages MATCH ?1 AND rowid = ?2")
+        .map_err(err())?;
+    let mut attached = db
+        .prepare_cached(
+            "SELECT 1 FROM fts_attachments WHERE fts_attachments MATCH ?1 AND rowid = ?2",
+        )
+        .map_err(err())?;
+    let mut attachments = db
+        .prepare_cached("SELECT id, name, type FROM attachments WHERE message = ?1 ORDER BY id")
+        .map_err(err())?;
+    let mut found = Vec::new();
+    for message in messages {
+        let lacking: Vec<&String> = terms
+            .iter()
+            .map(|term| Ok((term, own.exists(params![term, message.0])?)))
+            .collect::<Result<Vec<_>, rusqlite::Error>>()
+            .map_err(err())?
+            .into_iter()
+            .filter_map(|(term, holds)| (!holds).then_some(term))
+            .collect();
+        if lacking.is_empty() {
+            continue;
+        }
+        let candidates: Vec<(i64, Option<String>, String)> = attachments
+            .query_map(params![message.0], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+            })
+            .and_then(|rows| rows.collect())
+            .map_err(err())?;
+        'attachments: for (id, name, mime_type) in candidates {
+            for term in &lacking {
+                if attached.exists(params![term, id]).map_err(err())? {
+                    found.push(FoundIn {
+                        message: *message,
+                        attachment: AttachmentId(id),
+                        name,
+                        mime_type,
+                    });
+                    break 'attachments;
+                }
+            }
+        }
+    }
+    Ok(found)
 }
 
 /// What the sidebar counts of an account (window-reading.md, section 4):

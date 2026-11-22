@@ -43,7 +43,10 @@ pub use journal::{
 };
 pub use keeping::{Applied, CaughtUp, Changed, Checkpoint};
 pub use ledger::{TransferId, TransferKind, WINDOW_SECS};
-pub use lists::{AgentsApart, Entry, EntryKind, Fold, FoldMail, List, Listing, Places, RowRead};
+pub use lists::{
+    AgentsApart, Entry, EntryKind, Fold, FoldMail, FoundIn, List, Listing, Places, RowRead,
+    Searched,
+};
 pub use query::{Audience, Conversation, ConversationId, Cursor, MAX_PAGE, PAGE, Results};
 pub use read::MessageState;
 pub use reader::{Reader, Trust};
