@@ -12,7 +12,7 @@ use owl_bench::Helper;
 use owl_store::faults::{Fault, arm};
 use owl_store::{
     Content, CopyPhase, MessageState, NewMessage, Put, ReadError, Step, Store, SyncState,
-    TransferKind, WINDOW_SECS,
+    TransferKind, WINDOW_SECS, Walk,
 };
 use owl_types::{LocalId, Uid, UidValidity};
 
@@ -273,7 +273,7 @@ fn a_header_only_row_whose_bytes_are_stored_merges_into_them() {
     // Still placed: not taken for one left without a place.
     assert_eq!(store.placeless_with_blob(&hash).unwrap(), None);
     let validity = UidValidity(NonZeroU32::new(8).unwrap());
-    store.remap(ALL_MAIL, validity, &[]).unwrap();
+    store.remap(ALL_MAIL, validity, &[], Walk::Again).unwrap();
     assert_eq!(store.placeless_with_blob(&hash).unwrap(), Some(stored));
 
     let at = Uid {
@@ -326,6 +326,7 @@ fn a_place_gone_or_re_mapped_keeps_its_message() {
             ALL_MAIL,
             validity,
             &[(ids[1], NonZeroU32::new(20).unwrap())],
+            Walk::Again,
         )
         .unwrap();
     assert_eq!(store.mark_gone(&floor(2)).unwrap(), None);

@@ -1,0 +1,20 @@
+[package]
+name = "owl-words"
+description = "The words people read, in French and English: one catalogue file a language, compiled into typed keys; dates and numbers as the mockup writes them."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# None at run time, on purpose: the window, the background process, the CLI
+# and the query language share it.
+[dependencies]
+
+[build-dependencies]
+# The catalogue's files, read at build time only.
+toml.workspace = true
+
+[dev-dependencies]
+# The tests feed the compiler faulty files.
+toml.workspace = true

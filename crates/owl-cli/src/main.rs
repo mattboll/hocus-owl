@@ -17,7 +17,9 @@ use owl_link::{
 };
 use owl_types::{AccountId, AgentName, Origin};
 
-use crate::words::{duration, grouped, size};
+use owl_words::status;
+
+use crate::words::{LANG, duration, grouped, size};
 
 const USAGE: &str = "usage: hocus-owl status [--json] [--wire]
                                   each account's copy, in words; --json as objects;
@@ -237,7 +239,7 @@ fn as_json(status: &StatusAnswer) -> String {
 /// days left.", then what is here.
 fn status_words(accounts: &[AccountStatus], wire: bool) -> String {
     if accounts.is_empty() {
-        return "The background process runs, with no account yet.\n".to_owned();
+        return format!("{}\n", status::cli::NO_ACCOUNT.get(LANG));
     }
     let mut out = String::new();
     for account in accounts {
@@ -250,13 +252,23 @@ fn status_words(accounts: &[AccountStatus], wire: bool) -> String {
             (None, Some(words)) => words.clone(),
             (None, None) => account.state.clone(),
         };
-        let _ = writeln!(out, "{who}: {said}");
         let _ = writeln!(
             out,
-            "  {}: {} messages here, {} on disk.",
-            account.id,
-            grouped(account.messages),
-            size(account.size)
+            "{}",
+            status::cli::account(LANG, status::cli::Account { said, who })
+        );
+        let _ = writeln!(
+            out,
+            "  {}",
+            status::cli::held(
+                LANG,
+                status::cli::Held {
+                    n: account.messages,
+                    id: &account.id,
+                    messages: grouped(account.messages),
+                    size: size(account.size),
+                }
+            )
         );
         if wire {
             out.push_str(&wire_words(account.wire.as_ref()));
@@ -266,26 +278,34 @@ fn status_words(accounts: &[AccountStatus], wire: bool) -> String {
 }
 
 fn sync_words(sync: &SyncStatus) -> String {
-    let budget = format!(
-        "{} of today's {}",
-        size(sync.budget.used),
-        size(sync.budget.of)
+    let budget = status::cli::budget(
+        LANG,
+        status::cli::Budget {
+            of: size(sync.budget.of),
+            used: size(sync.budget.used),
+        },
     );
     match sync.state {
         SyncState::Copying => {
             let copy = &sync.copy;
             let (what, [done, of]) = match copy.phase {
-                Phase::NotStarted | Phase::Headers => ("the headers", copy.headers),
-                Phase::Recent => ("the last 30 days", copy.recent),
-                Phase::Rest | Phase::Done => ("the rest, newest first", copy.rest),
+                Phase::NotStarted | Phase::Headers => {
+                    (status::phase::HEADERS.get(LANG), copy.headers)
+                }
+                Phase::Recent => (status::phase::RECENT.get(LANG), copy.recent),
+                Phase::Rest | Phase::Done => (status::phase::REST.get(LANG), copy.rest),
             };
-            let mut said = format!(
-                "copying {what}, {} of {}; {budget}",
-                grouped(done),
-                grouped(of)
+            let mut said = status::cli::copying(
+                LANG,
+                status::cli::Copying {
+                    budget,
+                    done: grouped(done),
+                    of: grouped(of),
+                    what,
+                },
             );
             if let Some(left) = copy.seconds_left {
-                let _ = write!(said, "; {} left", duration(left));
+                said.push_str(&status::cli::left(LANG, duration(left)));
             }
             said.push('.');
             said
@@ -298,11 +318,11 @@ fn sync_words(sync: &SyncStatus) -> String {
 /// The IMAP commands sent and refused (copy.md section 3): verbs only.
 fn wire_words(wire: Option<&WireStatus>) -> String {
     let Some(wire) = wire else {
-        return "  Wire: nothing sent.\n".to_owned();
+        return format!("  {}\n", status::cli::NOTHING_SENT.get(LANG));
     };
     let list = |verbs: &std::collections::BTreeMap<String, u64>| {
         if verbs.is_empty() {
-            "none".to_owned()
+            status::cli::NONE.get(LANG).to_owned()
         } else {
             verbs
                 .iter()
@@ -312,10 +332,10 @@ fn wire_words(wire: Option<&WireStatus>) -> String {
         }
     };
     format!(
-        "  Sent: {}.\n  Refused: {}.\n  Received: {}.\n",
-        list(&wire.sent),
-        list(&wire.refused),
-        size(wire.received)
+        "  {}\n  {}\n  {}\n",
+        status::cli::sent(LANG, list(&wire.sent)),
+        status::cli::refused(LANG, list(&wire.refused)),
+        status::cli::received(LANG, size(wire.received))
     )
 }
 

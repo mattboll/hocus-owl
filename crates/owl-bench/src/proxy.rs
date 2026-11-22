@@ -138,6 +138,9 @@ struct State {
     drop_command: Vec<String>,
     /// Commands answered `NO` with these words, by the proxy.
     answer_no: Vec<(String, String)>,
+    /// Untagged lines answering a command that hold these words, never
+    /// passed on.
+    hide: Vec<(String, String)>,
     /// The budget a new connection gets, while one is armed.
     budget: Option<u64>,
     /// The Gmail layer's settings, when it is on.
@@ -268,6 +271,22 @@ impl Proxy {
                 .answer_no
                 .push((command.to_ascii_uppercase(), words.to_owned()));
         }
+    }
+
+    /// From now on, an untagged line answering `command` (`"EXAMINE"`…)
+    /// that holds `words` (`"[UIDVALIDITY "`) never reaches the client, on
+    /// any connection: a server that leaves out what it must. Until
+    /// [`Proxy::show_all`].
+    pub fn hide_in_answers(&self, command: &str, words: &str) {
+        self.shared
+            .lock()
+            .hide
+            .push((command.to_ascii_uppercase(), words.to_owned()));
+    }
+
+    /// Every answer passed whole again.
+    pub fn show_all(&self) {
+        self.shared.lock().hide.clear();
     }
 
     /// Holds each piece of what goes `direction` for `by` before passing
@@ -753,6 +772,7 @@ fn judge(shared: &Shared, conn: u64, direction: Direction, piece: Piece) -> (Ver
         cut_after_answer,
         drop_command,
         answer_no,
+        hide,
         delay_to_server,
         delay_to_client,
         ..
@@ -806,6 +826,20 @@ fn judge(shared: &Shared, conn: u64, direction: Direction, piece: Piece) -> (Ver
         }
         Direction::ToClient => {
             let delay = *delay_to_client;
+            if piece.starts_line
+                && piece.ends
+                && piece.bytes.starts_with(b"* ")
+                && let Some(current) = c.current
+                && hide.iter().any(|(command, words)| {
+                    commands[current].verb == *command
+                        && piece
+                            .bytes
+                            .windows(words.len())
+                            .any(|w| w == words.as_bytes())
+                })
+            {
+                return (Verdict::Answer(Vec::new()), delay);
+            }
             if let Some(current) = c.current {
                 commands[current].to_client += piece.bytes.len() as u64;
             }

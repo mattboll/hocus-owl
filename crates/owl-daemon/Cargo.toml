@@ -25,6 +25,7 @@ owl-secrets.workspace = true
 owl-store.workspace = true
 owl-sync.workspace = true
 owl-types.workspace = true
+owl-words.workspace = true
 rustix = { workspace = true, features = ["fs"] }
 serde.workspace = true
 serde_json.workspace = true

@@ -14,7 +14,9 @@ use owl_store::{CopyPhase, Step};
 use owl_sync::survey::Warning;
 use owl_sync::{Copy, CopyError, Outcome, Settings, StoreThread, set_paused};
 
-use crate::bench::{Bench, DAY, T0, body_fetches, connect, count, full_blobs, mail, sha, size_of};
+use crate::bench::{
+    Bench, DAY, PATIENCE, T0, body_fetches, connect, count, full_blobs, mail, sha, size_of,
+};
 
 const BUDGET: u64 = 2_000_000_000;
 
@@ -409,6 +411,43 @@ async fn gmail_s_limit_stops_the_run() {
     let mut session = connect(bench.proxy.addr()).await;
     match copy.run(&mut session).await {
         Err(CopyError::Imap(e)) => assert!(matches!(e.class(), Class::Limited { .. }), "{e}"),
+        other => panic!("{other:?}"),
+    }
+}
+
+/// A server whose EXAMINE leaves out UIDVALIDITY once headers are stored
+/// (#77): the copy stops with its answer unusable, never loops.
+#[tokio::test]
+async fn an_examine_without_uidvalidity_stops_the_copy() {
+    let sandbox = Sandbox::new();
+    let bench = Bench::new(&sandbox, false);
+    bench.seed("INBOX", &mails(1, 5));
+    bench.start();
+    let storage = StoreThread::spawn(bench.open());
+    let clock = bench.clock();
+    // The headers fit the budget, not every body.
+    let copy = Copy::new(&storage, &clock, Settings { budget: 14_000 });
+    let mut session = connect(bench.proxy.addr()).await;
+    let outcome = copy.run(&mut session).await.unwrap();
+    assert!(matches!(outcome, Outcome::Limited { .. }), "{outcome:?}");
+    let _ = session.logout().await;
+    assert!(
+        count(
+            &bench.store,
+            "SELECT count(*) FROM messages WHERE content = 'headers'"
+        ) > 0
+    );
+
+    bench.proxy.hide_in_answers("EXAMINE", "[UIDVALIDITY ");
+    let copy = Copy::new(&storage, &clock, Settings { budget: BUDGET });
+    let mut session = connect(bench.proxy.addr()).await;
+    let ran = tokio::time::timeout(PATIENCE, copy.run(&mut session))
+        .await
+        .expect("the copy ends");
+    match ran {
+        Err(e @ CopyError::Unusable(_)) => {
+            assert!(e.to_string().contains("UIDVALIDITY"), "{e}");
+        }
         other => panic!("{other:?}"),
     }
 }

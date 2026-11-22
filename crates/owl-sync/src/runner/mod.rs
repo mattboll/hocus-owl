@@ -840,6 +840,14 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
                 w.reconnect_at = Some(now + sched.retry_error);
                 return End::Again;
             }
+            CopyError::Unusable(what) => {
+                tracing::error!(what, "the server's answer is not usable");
+                sh.set(State::Error {
+                    words: Words::new(format!("The server's answer is not usable: {what}.")),
+                });
+                w.reconnect_at = Some(now + sched.retry_error);
+                return End::Again;
+            }
             CopyError::Imap(e) => e,
         };
         if planned_close(&e, expires_at) {
