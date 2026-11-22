@@ -18,9 +18,13 @@ pub enum Icon {
     X,
     Pause,
     Shield,
+    /// Points right: a closed fold.
+    Chevron,
+    /// Points down: an open fold.
+    ChevronDown,
 }
 
-const ICONS: usize = 8;
+const ICONS: usize = 10;
 
 impl Icon {
     const ALL: [Icon; ICONS] = [
@@ -32,6 +36,8 @@ impl Icon {
         Icon::X,
         Icon::Pause,
         Icon::Shield,
+        Icon::Chevron,
+        Icon::ChevronDown,
     ];
 
     /// Its paths and its stroke's width, as the mockup draws it.
@@ -60,6 +66,8 @@ impl Icon {
                 r#"<path d="M12 3.5l7.5 3v5.5c0 4.4-3.2 7.6-7.5 8.5-4.3-.9-7.5-4.1-7.5-8.5V6.5z"/><path d="M12 8.5v4M12 15.5v.3"/>"#,
                 1.9,
             ),
+            Icon::Chevron => (r#"<path d="M9 6l6 6-6 6"/>"#, 2.0),
+            Icon::ChevronDown => (r#"<path d="M6 9l6 6 6-6"/>"#, 2.0),
         }
     }
 

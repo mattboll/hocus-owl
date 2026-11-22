@@ -36,6 +36,9 @@ owl-words = { path = "crates/owl-words" }
 # headless simulator draws the tests' screenshots, on the CPU.
 iced = { version = "=0.14.0", default-features = false }
 iced_test = "=0.14.0"
+# The window's tests run its tasks (`task::into_stream`), which iced keeps to
+# its runtime.
+iced_runtime = "=0.14.0"
 # The attachments' text worker's readers (decision 0004, CONT-56).
 calamine = "0.38.0"
 pdf-extract = "0.12.1"

@@ -1,0 +1,333 @@
+//! `Row`: a conversation in a list (the mockup's `.row`): the avatar with
+//! the unread dot; who, the message count, "suspect", the red dot, the
+//! time; the subject in bold and the snippet; then, when one applies, its
+//! chips and their line. Open, it takes the account's wash and its bar.
+
+use iced::widget::{Space, button, column, container, row};
+use iced::{Alignment, Border, Color, Element, Length, Padding};
+
+use crate::fonts;
+use crate::theme::Look;
+use crate::ui::avatar::avatar;
+use crate::ui::chip::{self, chip};
+use crate::ui::text;
+
+/// Its height in a list, two lines: 7 + 19.6 + 1 + 18.9 + 7, rounded.
+pub const HEIGHT: f32 = 54.0;
+/// With its third line (3 + 19 more, and the gap).
+pub const HEIGHT_CHIPS: f32 = 76.0;
+/// The open row's bar, left of it (`.row.open::before`).
+pub const BAR: f32 = 3.0;
+
+/// What a row's third line holds.
+pub struct Chip {
+    pub kind: chip::Kind,
+    pub words: String,
+}
+
+pub struct Row<Message> {
+    look: Look,
+    who: String,
+    avatar: String,
+    automated: bool,
+    count: u64,
+    time: String,
+    subject: String,
+    snippet: Option<String>,
+    not_copied: Option<String>,
+    unread: bool,
+    important: bool,
+    suspect: Option<String>,
+    chips: Vec<Chip>,
+    tagline: Option<String>,
+    open: bool,
+    cursor: bool,
+    on_press: Option<Message>,
+}
+
+/// A row for `who`, its avatar theirs.
+pub fn conversation_row<Message>(
+    look: Look,
+    who: impl Into<String>,
+    time: impl Into<String>,
+) -> Row<Message> {
+    let who = who.into();
+    Row {
+        look,
+        avatar: who.clone(),
+        who,
+        automated: false,
+        count: 1,
+        time: time.into(),
+        subject: String::new(),
+        snippet: None,
+        not_copied: None,
+        unread: false,
+        important: false,
+        suspect: None,
+        chips: Vec::new(),
+        tagline: None,
+        open: false,
+        cursor: false,
+        on_press: None,
+    }
+}
+
+impl<Message> Row<Message> {
+    /// Whose avatar it shows: Sent's rows show the recipient's.
+    pub fn avatar(mut self, name: impl Into<String>) -> Self {
+        self.avatar = name.into();
+        self
+    }
+
+    /// Automated mail: a square, grey avatar.
+    pub fn automated(mut self, automated: bool) -> Self {
+        self.automated = automated;
+        self
+    }
+
+    /// The conversation's messages, shown from two.
+    pub fn count(mut self, count: u64) -> Self {
+        self.count = count;
+        self
+    }
+
+    pub fn subject(mut self, subject: impl Into<String>) -> Self {
+        self.subject = subject.into();
+        self
+    }
+
+    pub fn snippet(mut self, snippet: Option<String>) -> Self {
+        self.snippet = snippet;
+        self
+    }
+
+    /// Only the headers are here: these words instead of the snippet.
+    pub fn not_copied(mut self, words: impl Into<String>) -> Self {
+        self.not_copied = Some(words.into());
+        self
+    }
+
+    pub fn unread(mut self, unread: bool) -> Self {
+        self.unread = unread;
+        self
+    }
+
+    /// The red dot.
+    pub fn important(mut self, important: bool) -> Self {
+        self.important = important;
+        self
+    }
+
+    /// The "suspect" chip, in these words.
+    pub fn suspect(mut self, words: Option<String>) -> Self {
+        self.suspect = words;
+        self
+    }
+
+    pub fn chip(mut self, kind: chip::Kind, words: impl Into<String>) -> Self {
+        self.chips.push(Chip {
+            kind,
+            words: words.into(),
+        });
+        self
+    }
+
+    /// A line after the chips: why it is set apart.
+    pub fn tagline(mut self, words: Option<String>) -> Self {
+        self.tagline = words;
+        self
+    }
+
+    /// In the reader.
+    pub fn open(mut self, open: bool) -> Self {
+        self.open = open;
+        self
+    }
+
+    /// Where the keys are, not in the reader.
+    pub fn cursor(mut self, cursor: bool) -> Self {
+        self.cursor = cursor;
+        self
+    }
+
+    pub fn on_press(mut self, message: Message) -> Self {
+        self.on_press = Some(message);
+        self
+    }
+
+    /// Its height in a list.
+    pub fn height(&self) -> f32 {
+        if self.chips.is_empty() && self.tagline.is_none() {
+            HEIGHT
+        } else {
+            HEIGHT_CHIPS
+        }
+    }
+}
+
+/// The red dot of an important mail, with its halo (`.impdot`).
+pub fn important_dot<'a, Message: 'a>(look: Look) -> Element<'a, Message> {
+    let red = look.t.important;
+    let halo = Color { a: 0.16, ..red };
+    container(
+        container(Space::new().width(8).height(8)).style(move |_| container::Style {
+            background: Some(red.into()),
+            border: Border::default().rounded(4.0),
+            ..container::Style::default()
+        }),
+    )
+    .padding(3)
+    .style(move |_| container::Style {
+        background: Some(halo.into()),
+        border: Border::default().rounded(7.0),
+        ..container::Style::default()
+    })
+    .into()
+}
+
+/// The digits' width at 11.5 px, and the gap before them: what a name
+/// leaves to its count.
+fn count_room(count: u64) -> f32 {
+    count.to_string().len() as f32 * 7.0 + 6.0
+}
+
+impl<'a, Message: Clone + 'a> From<Row<Message>> for Element<'a, Message> {
+    fn from(r: Row<Message>) -> Self {
+        let look = r.look;
+        let t = look.t;
+        let height = r.height();
+        let (who_font, who_ink, time_font, time_ink, subject_font, subject_ink) = if r.unread {
+            (
+                fonts::MANROPE_EXTRABOLD,
+                t.text,
+                fonts::MANROPE_BOLD,
+                t.text2,
+                fonts::MANROPE_BOLD,
+                t.text,
+            )
+        } else {
+            (
+                fonts::MANROPE_SEMIBOLD,
+                t.text2,
+                fonts::MANROPE,
+                t.faint,
+                fonts::MANROPE_SEMIBOLD,
+                t.text2,
+            )
+        };
+
+        let mut face = avatar(look, &r.avatar).unread(r.unread);
+        if r.automated {
+            face = face.automated();
+        }
+        // The dot overhangs the avatar's left: the slot keeps the faces in
+        // one column, read or not.
+        let face = container(face).width(35).align_x(Alignment::End);
+
+        let shows_count = r.count > 1;
+        let mut who = text(r.who.clone()).size(13.5).font(who_font).color(who_ink);
+        if shows_count {
+            who = who.reserve(count_room(r.count));
+        }
+        let mut l1 = row![who].spacing(6).align_y(Alignment::Center);
+        if shows_count {
+            l1 = l1.push(text(r.count.to_string()).size(11.5).color(t.faint));
+        }
+        l1 = l1.push(Space::new().width(Length::Fill));
+        if let Some(words) = r.suspect {
+            l1 = l1.push(chip(look, chip::Kind::Suspect, words));
+        }
+        if r.important {
+            l1 = l1.push(important_dot(look));
+        }
+        l1 = l1.push(text(r.time).size(12.0).font(time_font).color(time_ink));
+        let l1 = container(l1).width(Length::Fill);
+
+        let after = match (&r.not_copied, &r.snippet) {
+            (Some(words), _) => Some((format!(" · {words}"), t.faint)),
+            (None, Some(snippet)) if !snippet.is_empty() => Some((format!(" — {snippet}"), t.dim)),
+            _ => None,
+        };
+        let mut l2 = row![
+            text(r.subject)
+                .size(13.0)
+                .font(subject_font)
+                .color(subject_ink)
+        ];
+        if let Some((words, ink)) = after {
+            l2 = l2.push(text(words).size(13.0).color(ink).width(Length::Fill));
+        }
+
+        let mut lines = column![l1, l2].spacing(1).width(Length::Fill);
+        if !r.chips.is_empty() || r.tagline.is_some() {
+            let mut l3 = row![].spacing(5).align_y(Alignment::Center);
+            for c in r.chips {
+                l3 = l3.push(chip(look, c.kind, c.words));
+            }
+            if let Some(line) = r.tagline {
+                l3 = l3.push(text(line).size(11.5).color(t.faint).width(Length::Fill));
+            }
+            lines = lines.push(container(l3).padding(Padding::default().top(3.0)));
+        }
+
+        let content = row![face, lines]
+            .spacing(9)
+            .align_y(Alignment::Center)
+            .height(Length::Fill);
+        let (open, cursor) = (r.open, r.cursor);
+        let wash = look.accent.bg;
+        let (hover, sel) = (t.hover, t.sel);
+        let mut body = button(content)
+            .padding(Padding {
+                top: 7.0,
+                right: 8.0,
+                bottom: 7.0,
+                left: 1.0,
+            })
+            .width(Length::Fill)
+            .height(height)
+            .style(move |_, status| {
+                let background = if open {
+                    Some(wash)
+                } else if cursor {
+                    Some(sel)
+                } else if matches!(status, button::Status::Hovered | button::Status::Pressed) {
+                    Some(hover)
+                } else {
+                    None
+                };
+                button::Style {
+                    background: background.map(Into::into),
+                    border: Border::default().rounded(10.0),
+                    ..button::Style::default()
+                }
+            });
+        if let Some(message) = r.on_press {
+            body = body.on_press(message);
+        }
+        row![bar(look, open, height), body].into()
+    }
+}
+
+/// The open row's bar: 3 px of the account's colour, 10 px from its top
+/// and bottom; room kept when closed.
+pub fn bar<'a, Message: 'a>(look: Look, open: bool, height: f32) -> Element<'a, Message> {
+    let colour = look.accent.acc;
+    let slot = container(Space::new().width(BAR).height(Length::Fill))
+        .padding(Padding::default().top(10.0).bottom(10.0))
+        .height(height);
+    if !open {
+        return slot.into();
+    }
+    container(
+        container(Space::new().width(BAR).height(Length::Fill)).style(move |_| container::Style {
+            background: Some(colour.into()),
+            border: Border::default().rounded(2.0),
+            ..container::Style::default()
+        }),
+    )
+    .padding(Padding::default().top(10.0).bottom(10.0))
+    .height(height)
+    .into()
+}

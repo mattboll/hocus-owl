@@ -1,0 +1,503 @@
+//! The window's lists (window-reading.md, section 5): the inbox, Sent, All
+//! Mail and what is set apart for agents, newest first. A list comes in two
+//! steps, as the window virtualises it: its entries first, a few bytes each
+//! (a conversation, its newest date, whether a chip shows; or a fold), then
+//! the rows on screen, a page at a time ([`rows`]).
+//!
+//! **Folds** (S8) are generic: in the inbox, automated mail of one source
+//! (owl-facts' `fold_source`: the `List-Id`, else the sender's address)
+//! folds into one entry, at its newest mail, once two conversations or
+//! more share it; one alone stays a row. A conversation with an important
+//! mail is never folded. A fold lists every mail of its conversations.
+//!
+//! What the user sees: no audience but theirs; the inbox and the read flag
+//! as the user sees them (a gesture not sent yet counts).
+
+use std::collections::{HashMap, HashSet};
+
+use owl_query::{Part, Place, Query, Term};
+use owl_types::LocalId;
+use rusqlite::types::Value;
+use rusqlite::{Connection, OptionalExtension, params, params_from_iter};
+
+use crate::apart_list::ApartReason;
+use crate::error::StoreError;
+use crate::journal::views;
+use crate::query::{Bind, Built, ConversationId, build, counted, senders_sets, snapshot_now};
+use crate::read::MessageState;
+use crate::reading::members;
+
+/// A list of the window's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum List {
+    /// `\Inbox`, or INBOX: folded.
+    Inbox,
+    /// `\Sent`.
+    Sent,
+    /// Everything but the trash and spam.
+    AllMail,
+    /// What agents do not read ("Pas pour les agents").
+    SetApart,
+}
+
+/// What agents may not read of an account where they read all but what
+/// is set apart: the toggles the account counts (`messages.apart`'s bits)
+/// and its senders (addresses, or `@domain`).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct AgentsApart {
+    pub mask: u8,
+    pub senders: Vec<String>,
+}
+
+/// An entry of a list, newest first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Entry {
+    /// Its newest mail's INTERNALDATE, seconds since the epoch.
+    pub date: i64,
+    pub kind: EntryKind,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EntryKind {
+    Conversation {
+        id: ConversationId,
+        /// Its newest message in the list: the row shows it.
+        newest: LocalId,
+        /// A third line shows: set apart for agents, or gone from the
+        /// server and kept here. Its row is taller.
+        chips: bool,
+    },
+    /// The listing's `folds[n]`.
+    Fold(usize),
+}
+
+/// Automated mail of one source, folded.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Fold {
+    /// As owl-facts keeps it: the `List-Id`'s id, else the address.
+    pub source: String,
+    /// As the headers name it: the `List-Id`'s phrase, else the sender's
+    /// name, else the address.
+    pub title: String,
+    /// The newest mail's subject: the line under the title.
+    pub subject: String,
+    pub date: i64,
+    /// Every mail, newest first.
+    pub mails: Vec<FoldMail>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FoldMail {
+    pub message: LocalId,
+    pub conversation: ConversationId,
+    pub date: i64,
+}
+
+/// A list's entries.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Listing {
+    /// The newest message it could see.
+    pub snapshot: i64,
+    pub entries: Vec<Entry>,
+    pub folds: Vec<Fold>,
+}
+
+/// What a row shows of a conversation by one of its messages.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RowRead {
+    pub conversation: ConversationId,
+    pub message: LocalId,
+    /// The sender as lists show it.
+    pub who: String,
+    /// The first `To`'s name, else its address: Sent's rows.
+    pub to: Option<String>,
+    /// A program or a list sent it: a square avatar.
+    pub automated: bool,
+    /// The conversation's messages.
+    pub messages: u64,
+    pub subject: String,
+    /// `None` until it is written (a message here by its headers only).
+    pub snippet: Option<String>,
+    pub headers_only: bool,
+    /// The `Date` header's, else INTERNALDATE (SYNC-90).
+    pub date: i64,
+    /// One of the conversation's messages is unread, as the user sees it.
+    pub unread: bool,
+    /// One of them is important: in Sprint 5, a person wrote to the user
+    /// directly.
+    pub important: bool,
+    /// Gone from the server, kept here (SYNC-01).
+    pub gone: bool,
+    /// Both checks failed (choice 8).
+    pub suspect: bool,
+    /// Why agents do not read it; empty when they do (or when the account
+    /// gives them nothing to read apart).
+    pub apart: Vec<ApartReason>,
+}
+
+fn query_of(list: List) -> Query {
+    let place = |place| Part {
+        span: 0..0,
+        negated: false,
+        operator: None,
+        value: String::new(),
+        term: Term::In(place),
+    };
+    Query {
+        parts: match list {
+            List::Inbox => vec![place(Place::Inbox)],
+            List::Sent => vec![place(Place::Sent)],
+            List::AllMail | List::SetApart => Vec::new(),
+        },
+    }
+}
+
+/// The SQL saying a conversation `key` (its newest message `m`) is set
+/// apart, its `by_senders` CTE pushed when the account names senders.
+fn apart_sql(
+    apart: Option<&AgentsApart>,
+    key: &str,
+    ctes: &mut Vec<String>,
+    bind: &mut Bind,
+) -> String {
+    let Some(apart) = apart else {
+        return "0".to_owned();
+    };
+    let mut sql = format!("(m.conversation_apart & {}) <> 0", counted(apart.mask));
+    let sets = senders_sets(&apart.senders, bind);
+    if !sets.is_empty() {
+        ctes.push(format!("by_senders(c) AS ({})", sets.join(" UNION ")));
+        sql.push_str(&format!(" OR {key} IN by_senders"));
+    }
+    sql
+}
+
+/// One conversation of a list, before folding.
+struct Group {
+    key: i64,
+    date: i64,
+    newest: i64,
+    source: Option<String>,
+    gone: bool,
+    apart: bool,
+    important: bool,
+}
+
+pub(crate) fn listing(
+    db: &Connection,
+    list: List,
+    apart: Option<&AgentsApart>,
+) -> Result<Listing, StoreError> {
+    let snapshot = snapshot_now(db)?;
+    if list == List::SetApart && apart.is_none() {
+        return Ok(Listing {
+            snapshot,
+            ..Listing::default()
+        });
+    }
+    let Built { mut ctes, bind } = build(db, &query_of(list), None, snapshot)?;
+    let mut bind = Bind(bind);
+    let set_apart = apart_sql(apart, "g.c", &mut ctes, &mut bind);
+    // One max() a group: the bare `id` is then the newest message's.
+    ctes.push("groups AS (SELECT c, max(d) AS d, id FROM matched GROUP BY c)".to_owned());
+    let only = if list == List::SetApart {
+        format!("WHERE {set_apart}")
+    } else {
+        String::new()
+    };
+    // Only a foldable conversation asks whether it is important.
+    let folding = list == List::Inbox;
+    let source = if folding { "m.fold_source" } else { "NULL" };
+    let sql = format!(
+        "WITH {} SELECT g.c, g.d, g.id, {source}, m.state = 'deleted_on_server', {set_apart},
+                 CASE WHEN {source} IS NULL THEN 0
+                      WHEN g.c > 0 THEN EXISTS (SELECT 1 FROM messages x
+                                                WHERE x.thread = g.c AND x.direct = 1)
+                      ELSE m.direct END
+         FROM groups g JOIN messages m ON m.id = g.id {only}",
+        ctes.join(", ")
+    );
+    let err = StoreError::sqlite("listing");
+    let mut groups: Vec<Group> = db
+        .prepare(&sql)
+        .and_then(|mut s| {
+            s.query_map(params_from_iter(&bind.0), |r| {
+                Ok(Group {
+                    key: r.get(0)?,
+                    date: r.get(1)?,
+                    newest: r.get(2)?,
+                    source: r.get(3)?,
+                    gone: r.get(4)?,
+                    apart: r.get(5)?,
+                    important: r.get(6)?,
+                })
+            })?
+            .collect()
+        })
+        .map_err(err)?;
+    groups.sort_unstable_by_key(|g| std::cmp::Reverse((g.date, g.key)));
+
+    // Sources shared by two conversations or more fold; their order is
+    // their newest conversation's.
+    let mut by_source: HashMap<&str, Vec<i64>> = HashMap::new();
+    for g in &groups {
+        if let Some(source) = g.source.as_deref().filter(|_| !g.important) {
+            by_source.entry(source).or_default().push(g.key);
+        }
+    }
+    by_source.retain(|_, keys| keys.len() >= 2);
+    let folded: HashMap<i64, String> = by_source
+        .iter()
+        .flat_map(|(source, keys)| keys.iter().map(|k| (*k, (*source).to_owned())))
+        .collect();
+    let mails = if folded.is_empty() {
+        HashMap::new()
+    } else {
+        fold_mails(db, &ctes, &bind.0, folded.keys().copied())?
+    };
+
+    let mut listing = Listing {
+        snapshot,
+        ..Listing::default()
+    };
+    let mut fold_at: HashMap<String, usize> = HashMap::new();
+    for g in &groups {
+        let Some(source) = folded.get(&g.key) else {
+            listing.entries.push(Entry {
+                date: g.date,
+                kind: EntryKind::Conversation {
+                    id: ConversationId::from_key(g.key),
+                    newest: LocalId(g.newest),
+                    chips: g.apart || g.gone,
+                },
+            });
+            continue;
+        };
+        let at = match fold_at.get(source) {
+            Some(at) => *at,
+            None => {
+                let at = listing.folds.len();
+                fold_at.insert(source.clone(), at);
+                listing.folds.push(Fold {
+                    source: source.clone(),
+                    title: String::new(),
+                    subject: String::new(),
+                    date: g.date,
+                    mails: Vec::new(),
+                });
+                listing.entries.push(Entry {
+                    date: g.date,
+                    kind: EntryKind::Fold(at),
+                });
+                at
+            }
+        };
+        listing.folds[at]
+            .mails
+            .extend(mails.get(&g.key).into_iter().flatten().copied());
+    }
+    for fold in &mut listing.folds {
+        fold.mails
+            .sort_unstable_by_key(|m| std::cmp::Reverse((m.date, m.message.0)));
+        if let Some(newest) = fold.mails.first() {
+            let (title, subject) = title_of(db, newest.message)?;
+            fold.title = title.unwrap_or_else(|| fold.source.clone());
+            fold.subject = subject;
+        }
+    }
+    Ok(listing)
+}
+
+/// The mails the list matches of each of `keys`' conversations.
+fn fold_mails(
+    db: &Connection,
+    ctes: &[String],
+    bind: &[Value],
+    keys: impl Iterator<Item = i64>,
+) -> Result<HashMap<i64, Vec<FoldMail>>, StoreError> {
+    let keys: Vec<String> = keys.map(|k| k.to_string()).collect();
+    let sql = format!(
+        "WITH {} SELECT id, c, d FROM matched WHERE c IN ({})",
+        ctes.join(", "),
+        keys.join(",")
+    );
+    let rows: Vec<(i64, i64, i64)> = db
+        .prepare(&sql)
+        .and_then(|mut s| {
+            s.query_map(params_from_iter(bind), |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+            })?
+            .collect()
+        })
+        .map_err(StoreError::sqlite("listing a fold's mails"))?;
+    let mut mails: HashMap<i64, Vec<FoldMail>> = HashMap::new();
+    for (id, c, d) in rows {
+        mails.entry(c).or_default().push(FoldMail {
+            message: LocalId(id),
+            conversation: ConversationId::from_key(c),
+            date: d,
+        });
+    }
+    Ok(mails)
+}
+
+fn title_of(db: &Connection, id: LocalId) -> Result<(Option<String>, String), StoreError> {
+    db.prepare_cached("SELECT fold_title, subject FROM messages WHERE id = ?1")
+        .and_then(|mut s| s.query_row(params![id.0], |r| Ok((r.get(0)?, r.get(1)?))))
+        .map_err(StoreError::sqlite("reading a fold's title"))
+}
+
+/// The rows of `asked` (a conversation and the message it shows), in that
+/// order; one gone since is left out.
+pub(crate) fn rows(
+    db: &Connection,
+    asked: &[(ConversationId, LocalId)],
+    apart: Option<&AgentsApart>,
+) -> Result<Vec<RowRead>, StoreError> {
+    let err = StoreError::sqlite;
+    let conversations: Vec<ConversationId> = {
+        let mut seen = HashSet::new();
+        asked
+            .iter()
+            .map(|(c, _)| *c)
+            .filter(|c| seen.insert(*c))
+            .collect()
+    };
+    // Read and unread as the user sees them, the waiting gestures read
+    // once.
+    let mut members_of = HashMap::with_capacity(conversations.len());
+    for c in &conversations {
+        members_of.insert(*c, members(db, *c)?);
+    }
+    let all: Vec<LocalId> = members_of.values().flatten().copied().collect();
+    let views = views(db, &all)?;
+    let by_sender = match apart {
+        Some(apart) if !conversations.is_empty() => by_sender(db, apart, &conversations)?,
+        _ => HashSet::new(),
+    };
+    let mut statement = db
+        .prepare_cached(
+            "SELECT m.sender, m.automated, m.subject, m.snippet, m.content = 'headers',
+                    coalesce(m.date, m.internal_date), m.state, m.auth, m.deceptive_links,
+                    m.conversation_apart,
+                    CASE WHEN m.thread IS NULL THEN m.direct
+                         ELSE EXISTS (SELECT 1 FROM messages x
+                                      WHERE x.thread = m.thread AND x.direct = 1) END,
+                    (SELECT coalesce(a.name, a.address) FROM addresses a
+                     WHERE a.message = m.id AND a.role = 'to' ORDER BY a.rowid LIMIT 1)
+             FROM messages m WHERE m.id = ?1",
+        )
+        .map_err(err("reading a row"))?;
+    let mut out = Vec::with_capacity(asked.len());
+    for (conversation, message) in asked {
+        type Fields = (
+            String,
+            bool,
+            String,
+            Option<String>,
+            bool,
+            i64,
+            String,
+            Option<String>,
+            String,
+            u8,
+            bool,
+            Option<String>,
+        );
+        let row: Option<Fields> = statement
+            .query_row(params![message.0], |r| {
+                Ok((
+                    r.get(0)?,
+                    r.get(1)?,
+                    r.get(2)?,
+                    r.get(3)?,
+                    r.get(4)?,
+                    r.get(5)?,
+                    r.get(6)?,
+                    r.get(7)?,
+                    r.get(8)?,
+                    r.get(9)?,
+                    r.get(10)?,
+                    r.get(11)?,
+                ))
+            })
+            .optional()
+            .map_err(err("reading a row"))?;
+        let Some((
+            who,
+            automated,
+            subject,
+            snippet,
+            headers_only,
+            date,
+            state,
+            auth,
+            deceptive,
+            state_apart,
+            important,
+            to,
+        )) = row
+        else {
+            continue;
+        };
+        let members = members_of.get(conversation).map_or(&[][..], Vec::as_slice);
+        let unread = members
+            .iter()
+            .any(|id| views.get(id).is_some_and(|v| !v.seen));
+        let suspect = auth
+            .as_deref()
+            .map(owl_facts::Auth::from_column)
+            .is_some_and(|a| a.fails())
+            && !owl_facts::links::from_column(&deceptive).is_empty();
+        let apart = match apart {
+            Some(apart) => ApartReason::of(
+                state_apart & counted(apart.mask),
+                by_sender.contains(&conversation.key()),
+            ),
+            None => Vec::new(),
+        };
+        out.push(RowRead {
+            conversation: *conversation,
+            message: *message,
+            who,
+            to,
+            automated,
+            messages: members.len().max(1) as u64,
+            subject,
+            snippet,
+            headers_only,
+            date,
+            unread,
+            important,
+            gone: MessageState::parse(&state) == Some(MessageState::DeletedOnServer),
+            suspect,
+            apart,
+        });
+    }
+    Ok(out)
+}
+
+/// Which of `conversations` a sender the account names sets apart.
+fn by_sender(
+    db: &Connection,
+    apart: &AgentsApart,
+    conversations: &[ConversationId],
+) -> Result<HashSet<i64>, StoreError> {
+    let mut bind = Bind::default();
+    let sets = senders_sets(&apart.senders, &mut bind);
+    if sets.is_empty() {
+        return Ok(HashSet::new());
+    }
+    let keys: Vec<String> = conversations.iter().map(|c| c.key().to_string()).collect();
+    let sql = format!(
+        "WITH by_senders(c) AS ({}) SELECT c FROM by_senders WHERE c IN ({})",
+        sets.join(" UNION "),
+        keys.join(",")
+    );
+    db.prepare(&sql)
+        .and_then(|mut s| {
+            s.query_map(params_from_iter(&bind.0), |r| r.get(0))?
+                .collect()
+        })
+        .map_err(StoreError::sqlite("reading which senders set apart"))
+}

@@ -8,6 +8,7 @@ mod corpus;
 mod crash;
 mod facts;
 mod journal;
+mod lists;
 mod query;
 mod schema;
 mod search;

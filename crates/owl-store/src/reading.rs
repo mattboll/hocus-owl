@@ -179,7 +179,7 @@ pub(crate) fn conversation(
 }
 
 /// A conversation's messages, oldest first.
-fn members(db: &Connection, id: ConversationId) -> Result<Vec<LocalId>, StoreError> {
+pub(crate) fn members(db: &Connection, id: ConversationId) -> Result<Vec<LocalId>, StoreError> {
     let sql = match id {
         ConversationId::Thread(_) => {
             "SELECT id FROM messages WHERE thread = ?1 ORDER BY internal_date, id"

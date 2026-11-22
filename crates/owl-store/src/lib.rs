@@ -15,6 +15,7 @@ mod inbox;
 mod journal;
 mod keeping;
 mod ledger;
+mod lists;
 mod query;
 mod read;
 mod reader;
@@ -42,6 +43,7 @@ pub use journal::{
 };
 pub use keeping::{Applied, CaughtUp, Changed, Checkpoint};
 pub use ledger::{TransferId, TransferKind, WINDOW_SECS};
+pub use lists::{AgentsApart, Entry, EntryKind, Fold, FoldMail, List, Listing, RowRead};
 pub use query::{Audience, Conversation, ConversationId, Cursor, MAX_PAGE, PAGE, Results};
 pub use read::MessageState;
 pub use reader::{Reader, Trust};

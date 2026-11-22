@@ -177,6 +177,29 @@ retry = "Try again"
 # A sheet's steps.
 step = "{at} of {of}"
 
+# The lists (window-reading.md, section 5): their names (the sidebar's
+# places too) and what a row says.
+[list]
+inbox = "Inbox"
+sent = "Sent"
+all_mail = "All mail"
+set_apart = "Not for agents"
+to = "To: {name}"
+not_copied = "text not copied yet"
+suspect = "suspicious"
+apart = "not for agents"
+gone_gmail = "gone from Gmail · kept here"
+gone_server = "gone from the server · kept here"
+
+# Why agents do not read a conversation (search-mcp.md, section 7).
+[apart]
+secret = "it holds a password or a code"
+confidential = "it is marked confidential"
+sender = "its sender is on your list"
+by_hand = "you set it apart by hand"
+unsure = "it could not be checked"
+unchecked = "not checked yet"
+
 # The background process's refusals, by their code (owl-daemon's code.rs),
 # for the window; a sign-in's refusal is its reason's words (sign_in).
 [refusal]
