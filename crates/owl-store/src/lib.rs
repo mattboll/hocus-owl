@@ -8,6 +8,7 @@ mod apart_list;
 mod blob;
 mod copy;
 mod error;
+mod facts;
 pub mod faults;
 mod fold;
 mod journal;
@@ -17,12 +18,13 @@ mod query;
 mod read;
 mod reader;
 mod reading;
+mod rescan;
 pub mod schema;
 mod search;
 mod store;
 mod threads;
 
-pub use apart::{Apart, ByHand, RescanAt, RescanPage, ToRecheck};
+pub use apart::{Apart, ByHand};
 pub use apart_list::{ApartCounts, ApartCursor, ApartList, ApartListed, ApartReason};
 pub use blob::hash_of;
 pub use copy::{
@@ -44,6 +46,7 @@ pub use reading::{
     AttachmentCursor, AttachmentPage, AttachmentRead, AttachmentScope, Brief, ConversationRead,
     MAX_ATTACHMENTS, MessageRead, Person, Summary,
 };
+pub use rescan::{RescanAt, RescanPage, ToRecheck};
 pub use search::{Found, Hit};
 pub use store::{
     Address, AddressRole, AttachmentId, Checked, Content, DEFAULT_RESERVE, DateSource, Fetch,

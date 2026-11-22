@@ -13,12 +13,14 @@ use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
+use owl_facts::Facts;
 use owl_types::{AccountId, GmMsgId, LocalId, Uid};
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 
 use crate::apart::Apart;
 use crate::blob::{self, Read, hash_named, make_dir};
 use crate::error::{OpenError, PutError, ReadError, StoreError};
+use crate::facts::Columns;
 use crate::faults::{self, Step, hook};
 use crate::fold::{FOLD_VERSION, fold};
 use crate::read::{self, MessageState};
@@ -299,6 +301,10 @@ pub struct NewMessage<'a> {
     /// caller's, by `owl-apart`. Left at its default, the message is
     /// never checked, and set apart for agents until it is.
     pub apart: Apart,
+    /// What a row says of it (owl-facts), committed with the index entry
+    /// under the rules' version. `None`: not worked out, left to the
+    /// rescan.
+    pub facts: Option<Facts>,
 }
 
 /// What became of a message given to [`Store::put`].
@@ -886,13 +892,16 @@ pub(crate) fn insert_rows(
         Some(thrid) => Some(gm_thread(tx, thrid)?),
         None => None,
     };
+    let facts = Columns::of(m.facts.as_ref());
+    let [automated, direct, source, title, auth, deceptive] = facts.values();
     tx.execute(
         "INSERT INTO messages (gm_msgid, gm_thrid, blob, size, internal_date, date, date_source,
                                message_id, subject, sender, flags, content, thread, in_reply_to,
                                damage, charset_guess, hidden_chars, parsed, snippet, apart,
-                               apart_version)
+                               apart_version, automated, direct, fold_source, fold_title, auth,
+                               deceptive_links, facts_version)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18,
-                 ?19, ?20, ?21)",
+                 ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28)",
         params![
             m.gm_msgid.map(gm_id),
             m.gm_thrid.map(|t| t as i64),
@@ -915,6 +924,13 @@ pub(crate) fn insert_rows(
             snippet(m),
             m.apart.reasons,
             m.apart.version,
+            automated,
+            direct,
+            source,
+            title,
+            auth,
+            deceptive,
+            facts.version,
         ],
     )
     .map_err(err("storing a message"))?;

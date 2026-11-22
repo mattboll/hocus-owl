@@ -642,7 +642,7 @@ fn a_v4_store_with_verdicts_migrates_to_v5_and_keeps_them() {
     let version: i64 = sql
         .query_row("PRAGMA user_version", [], |r| r.get(0))
         .unwrap();
-    assert_eq!(version, 5);
+    assert_eq!(version, LATEST);
     assert_eq!(dump_as(&sql, &before), before, "a v4 row changed");
     let carried: Vec<(i64, i64)> = sql
         .prepare("SELECT id, conversation_apart FROM messages ORDER BY id")
@@ -661,6 +661,71 @@ fn a_v4_store_with_verdicts_migrates_to_v5_and_keeps_them() {
         .collect();
     // 1's secret and 2's older rules, in their one conversation.
     assert_eq!(kept, [(one, 1 | 8)]);
+    let check: String = sql
+        .query_row("PRAGMA integrity_check", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(check, "ok");
+}
+
+/// Migration 0006 on a v5 store with rows in every table: every row
+/// kept, each message's facts not worked out (version 0) and the store's
+/// rescan due; a message stored after has its facts at once.
+#[test]
+fn a_v5_store_with_rows_migrates_to_v6_and_keeps_them() {
+    let bench = Bench::new();
+    let mut sql = v1_store(&bench);
+    assert_eq!(migrate(&mut sql, &MIGRATIONS[..5]).unwrap(), 5);
+    sql.execute_batch(
+        "UPDATE meta SET apart_version = 2;
+         UPDATE messages SET apart = 1, apart_version = 2 WHERE id = 1;",
+    )
+    .unwrap();
+    let before = dump(&sql);
+    for (table, _) in &before {
+        if !table.starts_with("fts_") {
+            sql.execute_batch(&format!(
+                "CREATE TEMP TABLE {table}_v1_columns AS SELECT * FROM {table} WHERE 0"
+            ))
+            .unwrap();
+        }
+    }
+
+    let mut store = Store::open(&bench.dir, &bench.account, Options::default()).unwrap();
+    assert!(store.facts_left().unwrap());
+    let mail = Mail::new(60);
+    let mut message = mail.message();
+    message.facts = Some(owl_facts::Facts {
+        automated: true,
+        ..owl_facts::Facts::default()
+    });
+    let new = store.put(&message).unwrap().id();
+    drop(store);
+
+    let version: i64 = sql
+        .query_row("PRAGMA user_version", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(version, LATEST);
+    let after = dump_as(&sql, &before);
+    for ((table, rows), (_, was)) in after.iter().zip(&before) {
+        // The new message's own rows aside.
+        assert_eq!(&rows[..was.len()], &was[..], "a v5 row of {table} changed");
+    }
+    let facts: Vec<(i64, i64, i64)> = sql
+        .prepare("SELECT id, automated, facts_version FROM messages ORDER BY id")
+        .unwrap()
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    assert_eq!(
+        facts,
+        [
+            (1, 0, 0),
+            (2, 0, 0),
+            (7, 0, 0),
+            (new.0, 1, i64::from(owl_facts::VERSION))
+        ]
+    );
     let check: String = sql
         .query_row("PRAGMA integrity_check", [], |r| r.get(0))
         .unwrap();
