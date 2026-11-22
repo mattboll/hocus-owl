@@ -26,7 +26,7 @@ use owl_sync::Opener;
 use owl_types::{AgentsRead, Origin};
 use serde_json::json;
 
-use crate::common::{Bench, id};
+use crate::common::{Bench, id, journal};
 
 /// The planted mail's sender: ours, in example.com.
 const SENDER: &str = "mcp-test@example.com";
@@ -127,16 +127,6 @@ fn stored_ids(bench: &Bench) -> BTreeSet<u64> {
         .unwrap()
         .map(|id| id.unwrap() as u64)
         .collect()
-}
-
-fn journal(bench: &Bench) -> i64 {
-    let db = rusqlite::Connection::open_with_flags(
-        bench.store_dir("test").join("store.sqlite"),
-        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
-    )
-    .unwrap();
-    db.query_row("SELECT count(*) FROM journal", [], |r| r.get(0))
-        .unwrap()
 }
 
 /// After the copy, the MCP client finds the mail the phone planted by a
@@ -291,6 +281,6 @@ async fn mcp_reads() {
     }
     session.unselect().await.expect("UNSELECT");
     session.logout().await.expect("LOGOUT");
-    assert_eq!(journal(&bench), 0);
+    assert_eq!(journal(&bench, "test"), 0);
     daemon.stop().await;
 }
