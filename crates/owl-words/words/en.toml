@@ -287,6 +287,75 @@ not_a_date = "{name}: needs a date such as 2024-03-05, 05/03/2024, mars 2024 or 
 age = "{name}: needs an age such as 7d (days), 2w (weeks), 3m (months) or 1y (years)."
 two_digit_year = "{name}: needs the year in four digits, such as 05/03/2024; {value} could be more than one date."
 
+# Search in the window (window-reading.md, section 7): its head, its
+# errors, the operators' list, what a row says.
+[search]
+not_run = "Not run"
+conversations = { one = "{n} conversation", other = "{n} conversations" }
+messages = { one = "{n} message", other = "{n} messages" }
+all_accounts = "All accounts"
+# Beside the head's count.
+everywhere = "all accounts"
+clear = "Clear"
+nothing = "Nothing for “{query}”"
+found_in = "found in the text of {name}"
+filters = "Filters are written in English; dates in words or digits, the day before the month."
+bins = "Trash and spam only with in:trash, in:spam or in:anywhere. Not yet: OR, parentheses."
+
+# The operators' list, under an error or no result: what is typed, then
+# what it does.
+[search.operators]
+phrase = "\"a phrase\""
+phrase_does = "these words, in this order"
+prefix = "invo*"
+prefix_does = "the start of a word"
+except = "-word"
+except_does = "except this word (or -from:…)"
+people = "from: to: subject:"
+people_does = "from, to, the subject"
+attachment = "has:attachment filename:pdf"
+attachment_does = "with an attachment, by its name"
+unread = "is:unread"
+unread_does = "unread"
+place = "in:sent label:clients"
+place_does = "a folder, a Gmail label"
+dates = "before: after:"
+dates_does = "2024-03-05, 05/03/2024, march 2024, 2024, yesterday"
+ages = "older_than: newer_than:"
+ages_does = "7d, 2w, 6m, 1y"
+
+# A query's part in a chip: its operator's word, then its value.
+[search.chip]
+except = "except"
+from = "from"
+to = "to"
+subject = "subject"
+filename = "file"
+label = "label"
+attachment = "with attachment"
+unread = "unread"
+read = "read"
+inbox = "in the inbox"
+sent = "sent"
+drafts = "drafts"
+trash = "trash"
+spam = "spam"
+anywhere = "anywhere"
+before = "before"
+after = "since"
+older_than = "older than"
+newer_than = "newer than"
+prefix = "{stem}…"
+phrase = "“{words}”"
+today = "today"
+yesterday = "yesterday"
+day = "{day} {month} {year}"
+month = "{month} {year}"
+days = { one = "{n} day", other = "{n} days" }
+weeks = { one = "{n} week", other = "{n} weeks" }
+months = { one = "{n} month", other = "{n} months" }
+years = { one = "{n} year", other = "{n} years" }
+
 # The tray's tooltip (window-reading.md, section 11): a line a notifying
 # account, counted by conversation.
 [tray]
