@@ -1640,6 +1640,9 @@ dependencies = [
 [[package]]
 name = "owl-query"
 version = "0.1.0"
+dependencies = [
+ "owl-words",
+]
 
 [[package]]
 name = "owl-secrets"
