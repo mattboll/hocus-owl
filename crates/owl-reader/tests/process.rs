@@ -95,7 +95,7 @@ fn nonsense_is_answered_and_the_reader_goes_on() {
     child.wait().unwrap();
 }
 
-/// Spike 9's 300 KB newsletter: Cerberus's body nine times.
+/// Spike 5's 300 KB newsletter: Cerberus's body nine times.
 fn newsletter() -> String {
     let hybrid = fixture("cerberus/cerberus-hybrid.html");
     let (head, rest) = hybrid.split_once("<body").unwrap();
