@@ -5,7 +5,9 @@
 
 use owl_store::{Apart, ReadError, RescanAt, Store, StoreError};
 
-use crate::apart::{UNSURE, of_headers, version};
+use owl_types::apart::UNSURE;
+
+use crate::apart::{of_headers, version};
 
 /// What one step of the rescan did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

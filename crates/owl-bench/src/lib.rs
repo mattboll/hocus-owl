@@ -38,7 +38,7 @@ pub use gmail_layer::{
 pub use gmail_phone::{GmailPhone, RawGmail, small_mail};
 pub use goa::{FakeGoa, GOA_NAME, GOA_PATH, GoaAccount, Tokens};
 pub use ours::ours;
-pub use process::{Helper, MissingProgram, find_program, program};
+pub use process::{Helper, MissingProgram, die_with_parent, find_program, program};
 pub use proxy::{Command, Direction, Event, Proxy};
 pub use sandbox::Sandbox;
 pub use seed::Snapshot;

@@ -80,15 +80,29 @@ impl fmt::Display for CallError {
 
 impl std::error::Error for CallError {}
 
-type Pending = Arc<Mutex<HashMap<u64, oneshot::Sender<Result<Value, Problem>>>>>;
+type Waiting = HashMap<u64, oneshot::Sender<Result<Value, Problem>>>;
+
+/// The calls waiting for their answer, until the connection ends: then
+/// every call fails at once, with why when the server said it.
+#[derive(Debug)]
+enum Calls {
+    Open(Waiting),
+    Ended(Option<Problem>),
+}
+
+impl Default for Calls {
+    fn default() -> Calls {
+        Calls::Open(Waiting::new())
+    }
+}
+
+type Pending = Arc<Mutex<Calls>>;
 
 pub struct Client {
     write: tokio::sync::Mutex<OwnedWriteHalf>,
     next_id: AtomicU64,
     pending: Pending,
     events: tokio::sync::Mutex<mpsc::Receiver<Event>>,
-    /// Why the connection ended, once it has.
-    ended: Arc<Mutex<Option<Problem>>>,
     reader: JoinHandle<()>,
     welcome: Welcome,
 }
@@ -116,15 +130,13 @@ impl Client {
             return Err(LinkError::Refused(Problem::protocol()));
         }
         let pending: Pending = Arc::default();
-        let ended = Arc::default();
         let (tx, rx) = mpsc::channel(EVENTS);
-        let reader = tokio::spawn(read_all(reader, pending.clone(), tx, Arc::clone(&ended)));
+        let reader = tokio::spawn(read_all(reader, pending.clone(), tx));
         Ok(Client {
             write: tokio::sync::Mutex::new(write),
             next_id: AtomicU64::new(1),
             pending,
             events: tokio::sync::Mutex::new(rx),
-            ended,
             reader,
             welcome,
         })
@@ -144,20 +156,27 @@ impl Client {
     pub async fn call(&self, request: Request) -> Result<Value, CallError> {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
         let (tx, rx) = oneshot::channel();
-        lock(&self.pending).insert(id, tx);
+        match &mut *lock(&self.pending) {
+            Calls::Open(waiting) => {
+                waiting.insert(id, tx);
+            }
+            Calls::Ended(why) => return Err(ended(why.clone())),
+        }
         let line = ClientLine::Request { id, request }.to_line();
         let sent = frame::write_line(&mut *self.write.lock().await, &line).await;
         if let Err(e) = sent {
-            lock(&self.pending).remove(&id);
+            if let Calls::Open(waiting) = &mut *lock(&self.pending) {
+                waiting.remove(&id);
+            }
             return Err(CallError::Link(LinkError::Io(e)));
         }
         match rx.await {
             Ok(Ok(value)) => Ok(value),
             Ok(Err(problem)) => Err(CallError::Answer(problem)),
-            Err(_) => Err(CallError::Link(match lock(&self.ended).clone() {
-                Some(problem) => LinkError::Refused(problem),
-                None => LinkError::Closed,
-            })),
+            Err(_) => Err(match &*lock(&self.pending) {
+                Calls::Ended(why) => ended(why.clone()),
+                Calls::Open(_) => ended(None),
+            }),
         }
     }
 
@@ -375,30 +394,37 @@ async fn read_all(
     mut reader: BufReader<OwnedReadHalf>,
     pending: Pending,
     events: mpsc::Sender<Event>,
-    ended: Arc<Mutex<Option<Problem>>>,
 ) {
     let mut buf = Vec::new();
-    loop {
+    let why = loop {
         match read_server_line(&mut reader, &mut buf).await {
             Ok(Some(ServerLine::Answer(answer))) => {
-                if let Some(tx) = lock(&pending).remove(&answer.id) {
+                if let Calls::Open(waiting) = &mut *lock(&pending)
+                    && let Some(tx) = waiting.remove(&answer.id)
+                {
                     let _ = tx.send(answer.outcome);
                 }
             }
             Ok(Some(ServerLine::Event(event))) => {
                 let _ = events.try_send(event);
             }
-            Ok(Some(ServerLine::Refused(problem))) => {
-                *lock(&ended) = Some(problem);
-                break;
-            }
+            Ok(Some(ServerLine::Refused(problem))) => break Some(problem),
             Ok(Some(ServerLine::Welcome(_)) | None) => {}
             Err(e) => {
                 tracing::debug!(error = %e, "the link ended");
-                break;
+                break None;
             }
         }
-    }
-    // Every call still waiting learns the connection ended.
-    lock(&pending).clear();
+    };
+    // Every call still waiting learns the connection ended, and every
+    // call after it fails at once.
+    *lock(&pending) = Calls::Ended(why);
+}
+
+/// A call on a connection that has ended.
+fn ended(why: Option<Problem>) -> CallError {
+    CallError::Link(match why {
+        Some(problem) => LinkError::Refused(problem),
+        None => LinkError::Closed,
+    })
 }

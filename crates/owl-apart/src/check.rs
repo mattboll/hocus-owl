@@ -3,6 +3,7 @@
 
 use std::ops::Range;
 
+use owl_types::apart;
 use serde::Deserialize;
 
 use crate::fold::fold;
@@ -23,9 +24,9 @@ pub enum Reason {
 impl Reason {
     fn bit(self) -> u8 {
         match self {
-            Reason::Secret => 1,
-            Reason::Confidential => 2,
-            Reason::Unsure => 4,
+            Reason::Secret => apart::SECRET,
+            Reason::Confidential => apart::CONFIDENTIAL,
+            Reason::Unsure => apart::UNSURE,
         }
     }
 }

@@ -11,7 +11,8 @@
 use std::process::{Command, Stdio};
 
 use owl_bench::{DovecotSetup, Gmail, Helper, Locale, Proxy, Sandbox};
-use owl_store::{Options, Store};
+use owl_store::faults::{Fault, arm};
+use owl_store::{Options, Step, Store};
 use owl_sync::clock::TestClock;
 use owl_sync::{CatchUp, Caught, CopyError, Outcome, Settings, StoreThread, Which};
 
@@ -190,6 +191,47 @@ async fn a_cut_enumeration_marks_nothing() {
     assert_eq!(found(&bench.store, "word7 \"message 7 of 3\""), 1);
     assert_matches(&bench, "INBOX").await;
     assert_eq!(bench.snapshot(), before);
+}
+
+/// SYNC-08 while keeping up: the disk refuses a new mail's body and the
+/// store pauses; mail that comes while it is paused is not stored, and
+/// the catch-up must not move its UIDNEXT past it: once space is back,
+/// every message of the server has its place.
+#[tokio::test]
+async fn mail_that_comes_while_paused_is_caught_up_later() {
+    let sandbox = Sandbox::new();
+    let dovecot = sandbox.dovecot_with(DovecotSetup {
+        hide_qresync: false,
+    });
+    let proxy = Proxy::start(dovecot.addr());
+    let bench = Bench::with(&sandbox, dovecot, proxy);
+    bench.seed("INBOX", &mails(1, 3));
+    bench.start();
+    assert_eq!(bench.copy(BUDGET).await, Outcome::Done);
+    catch_up(&bench, Which::All, true).await.unwrap();
+
+    // One writer across both catch-ups, as the runner keeps it: its
+    // pause lasts until the copy finds space again.
+    let storage = StoreThread::spawn(bench.open());
+    let clock = bench.clock();
+    let catch_up_paused = async || {
+        let mut session = connect(bench.proxy.addr()).await;
+        let caught = CatchUp::new(&storage, &clock, Settings { budget: BUDGET })
+            .run(&mut session, Which::Regular, false)
+            .await;
+        let _ = session.logout().await;
+        caught
+    };
+    bench.seed("INBOX", &mails(2, 2));
+    arm(Step::Written, Fault::NoSpace, 1);
+    let _ = catch_up_paused().await;
+    bench.seed("INBOX", &mails(3, 1));
+    let _ = catch_up_paused().await;
+    drop(storage);
+
+    assert_eq!(bench.copy(BUDGET).await, Outcome::Done);
+    catch_up(&bench, Which::Regular, false).await.unwrap();
+    assert_places(&bench, "INBOX").await;
 }
 
 /// The child the test below starts: one catch-up, the store's writer

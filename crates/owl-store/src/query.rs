@@ -18,21 +18,17 @@ use owl_types::{AgentsRead, LocalId};
 use rusqlite::types::Value;
 use rusqlite::{Connection, OptionalExtension, params, params_from_iter};
 
-use crate::apart::{BY_HAND, UNCHECKED};
 use crate::error::StoreError;
 use crate::fold::{fold, query_tokens};
 use crate::journal::{INBOX, SEEN, Waiting};
 use crate::read::MessageState;
 use crate::threads::ThreadId;
+use owl_types::apart::{BY_HAND, UNCHECKED, UNSURE};
 
 /// Conversations a page holds unless asked otherwise (decision 0005).
 pub const PAGE: u32 = 50;
 /// The most a page holds.
 pub const MAX_PAGE: u32 = 200;
-/// owl-apart's bit for "unsure" in `messages.apart`: it always counts,
-/// whatever the account's toggles.
-pub const APART_UNSURE: u8 = 4;
-
 /// Who the results are for (search-mcp.md, section 6). The audience comes
 /// from the connection, never from a request: deciding it is the
 /// background process's.
@@ -324,7 +320,7 @@ fn day_start(db: &Connection, day: Day) -> Result<i64, StoreError> {
 /// account's toggles, and what always counts (unsure, never checked, by
 /// hand).
 pub(crate) fn counted(mask: u8) -> u8 {
-    mask | APART_UNSURE | UNCHECKED | BY_HAND
+    mask | UNSURE | UNCHECKED | BY_HAND
 }
 
 /// The conversations of the senders the user named: addresses, or

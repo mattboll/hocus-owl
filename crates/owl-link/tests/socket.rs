@@ -300,3 +300,48 @@ async fn another_user_s_process_is_refused() {
     assert_eq!(refused["refused"]["code"], "not_yours");
     assert_eq!(raw.line().await, None);
 }
+
+/// A line the client cannot read ends its connection, though the server
+/// is still there: a call made after fails at once, rather than waiting
+/// for an answer nothing reads.
+#[tokio::test(flavor = "current_thread")]
+async fn a_call_after_the_link_ended_fails_at_once() {
+    let sandbox = Sandbox::new();
+    let socket = Paths::from_lookup(|name| sandbox.var(name))
+        .unwrap()
+        .socket();
+    std::fs::create_dir_all(socket.parent().unwrap()).unwrap();
+    let listener = tokio::net::UnixListener::bind(&socket).unwrap();
+    let server = tokio::spawn(async move {
+        let (stream, _) = listener.accept().await.unwrap();
+        let (read, mut write) = stream.into_split();
+        let mut reader = BufReader::new(read);
+        let mut buf = Vec::new();
+        read_line(&mut reader, &mut buf).await.unwrap();
+        let welcome =
+            json!({"welcome": {"protocol": PROTOCOL, "version": VERSION, "accounts": []}});
+        write_line(&mut write, &welcome.to_string()).await.unwrap();
+        write_line(&mut write, "not a line of ours").await.unwrap();
+        // Reads what comes, never answers, never closes.
+        while let Ok(Read::Line(_)) = read_line(&mut reader, &mut buf).await {}
+        write
+    });
+    let client = Client::connect(&socket, hello(Origin::Cli, None))
+        .await
+        .unwrap();
+    timeout(WAIT, async {
+        while !client.is_closed() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("the connection ends at the line it cannot read");
+    let call = timeout(WAIT, client.status())
+        .await
+        .expect("the call fails at once");
+    assert!(
+        matches!(call, Err(CallError::Link(LinkError::Closed))),
+        "{call:?}"
+    );
+    server.abort();
+}

@@ -10,10 +10,8 @@ use std::sync::LazyLock;
 use owl_apart::{Message, Parsing, Rules};
 use owl_config::Account;
 use owl_store::{Apart, Audience};
+use owl_types::apart::{CONFIDENTIAL, SECRET, UNSURE};
 use owl_types::{AgentsRead, Origin};
-
-/// owl-apart's "unsure": what could not be checked.
-pub const UNSURE: u8 = 4;
 
 /// Damage that loses text: what was read may not be all the message
 /// says (owl-mime's names). A charset guessed, or a missing blank line,
@@ -71,10 +69,6 @@ pub fn outgoing(text: &str) -> u8 {
         rules.check_attachment_text(text).reasons.bits()
     })
 }
-
-/// owl-apart's bits the account's toggles count.
-const SECRET: u8 = 1;
-const CONFIDENTIAL: u8 = 2;
 
 /// Who a connection's results are for (search-mcp.md, section 6): the user
 /// sees everything; an agent sees the account under its rights, its

@@ -213,6 +213,8 @@ impl Daemon {
 pub struct Mail {
     raw: Vec<u8>,
     n: u64,
+    /// As its header says it: an account's own.
+    message_id: String,
     subject: String,
     sender: String,
 }
@@ -236,9 +238,10 @@ impl Mail {
     pub fn new(account: &str, n: u64) -> Mail {
         let subject = format!("{} ({n})", SUBJECTS[n as usize % SUBJECTS.len()]);
         let sender = SENDERS[n as usize % SENDERS.len()].to_owned();
+        let message_id = format!("<{account}.{n}@owl.example>");
         let raw = format!(
             "From: {sender} <sender{n}@example.com>\r\nTo: <{account}@example.com>\r\n\
-             Subject: {subject}\r\nMessage-ID: <{account}.{n}@owl.example>\r\n\
+             Subject: {subject}\r\nMessage-ID: {message_id}\r\n\
              Date: Tue, 14 Nov 2023 22:13:20 +0000\r\nMIME-Version: 1.0\r\n\
              Content-Type: text/plain; charset=utf-8\r\n\r\nBonjour,\r\n\r\n{}\r\n",
             "Un message inventé pour les tests de hocus-owl. ".repeat(40)
@@ -246,6 +249,7 @@ impl Mail {
         Mail {
             raw: raw.into_bytes(),
             n,
+            message_id,
             subject,
             sender,
         }
@@ -259,7 +263,7 @@ impl Mail {
             internal_date: 1_700_000_000 + self.n as i64 * 60,
             date: Some(1_700_000_000),
             date_source: DateSource::Header,
-            message_id: Some(format!("<{}@owl.example>", self.n)),
+            message_id: Some(self.message_id.clone()),
             subject: self.subject.clone(),
             sender: self.sender.clone(),
             flags: Vec::new(),

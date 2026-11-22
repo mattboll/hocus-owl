@@ -6,11 +6,13 @@
 
 mod adding;
 mod apart;
+mod code;
 mod daemon;
 mod extract;
 mod lock;
 mod reading;
 mod rescan;
+mod rights;
 mod syncing;
 mod writer;
 

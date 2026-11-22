@@ -26,7 +26,7 @@ pub use apart::{Apart, ByHand, RescanAt, RescanPage, ToRecheck};
 pub use apart_list::{ApartCounts, ApartCursor, ApartList, ApartListed, ApartReason};
 pub use blob::hash_of;
 pub use copy::{
-    Adoptable, CopyCounts, CopyPhase, CopyProgress, HeadersFloor, Listed, Placed, Queued, SyncState,
+    Adoptable, CopyPhase, CopyProgress, HeadersFloor, Listed, Placed, Queued, SyncState,
 };
 pub use error::{OpenError, PutError, ReadError, StoreError};
 pub use faults::Step;
@@ -37,9 +37,7 @@ pub use journal::{
 };
 pub use keeping::{Applied, CaughtUp, Changed, Checkpoint};
 pub use ledger::{TransferId, TransferKind, WINDOW_SECS};
-pub use query::{
-    APART_UNSURE, Audience, Conversation, ConversationId, Cursor, MAX_PAGE, PAGE, Results,
-};
+pub use query::{Audience, Conversation, ConversationId, Cursor, MAX_PAGE, PAGE, Results};
 pub use read::MessageState;
 pub use reader::Reader;
 pub use reading::{
