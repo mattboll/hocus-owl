@@ -913,3 +913,91 @@ fn snippets_are_written_with_each_message() {
         (Some("Le texte entier."), false)
     );
 }
+
+#[test]
+fn the_tray_counts_unread_conversations_in_the_inbox_as_the_user_sees_it() {
+    let bench = Bench::new();
+    let mut store = bench.open();
+    gmail_mailboxes(&mut store);
+    let inbox = &["\\Inbox"][..];
+    let mails = [
+        // One conversation, two unread mails in the inbox.
+        Mail {
+            n: 1,
+            labels: inbox,
+            seen: false,
+            ..Mail::default()
+        },
+        Mail {
+            n: 2,
+            thread: 1,
+            labels: inbox,
+            seen: false,
+            ..Mail::default()
+        },
+        // Read; unread but archived; unread but in the trash.
+        Mail {
+            n: 3,
+            labels: inbox,
+            ..Mail::default()
+        },
+        Mail {
+            n: 4,
+            seen: false,
+            ..Mail::default()
+        },
+        Mail {
+            n: 5,
+            labels: inbox,
+            seen: false,
+            mailbox: TRASH,
+            ..Mail::default()
+        },
+        Mail {
+            n: 6,
+            labels: inbox,
+            seen: false,
+            ..Mail::default()
+        },
+    ];
+    for mail in &mails {
+        put(&mut store, mail);
+    }
+    let reader = owl_store::Reader::open(&bench.dir, &bench.account).unwrap();
+    let unread = || reader.inbox_unread().unwrap().unread;
+    assert_eq!(unread(), 2);
+
+    let user = Who {
+        actor: Actor::User,
+        origin: Origin::Window,
+    };
+    let rights = Rights {
+        account: "Travail",
+        agents_on: true,
+        agents_do: AgentsDo::Tidy,
+    };
+    let mut record = |kind, n: i64| {
+        store
+            .record(
+                &user,
+                &Gesture {
+                    kind,
+                    messages: vec![LocalId(n)],
+                },
+                &rights,
+                &mut Pace::new(),
+                Instant::now(),
+            )
+            .unwrap();
+    };
+    // Gestures not sent yet count: the conversation stays while one of
+    // its mails is unread.
+    record(GestureKind::MarkRead, 1);
+    assert_eq!(unread(), 2);
+    record(GestureKind::MarkRead, 2);
+    assert_eq!(unread(), 1);
+    record(GestureKind::Archive, 6);
+    assert_eq!(unread(), 0);
+    record(GestureKind::MarkUnread, 3);
+    assert_eq!(unread(), 1);
+}

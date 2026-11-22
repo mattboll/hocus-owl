@@ -10,6 +10,7 @@ use rusqlite::{Connection, OpenFlags};
 
 use crate::DATABASE;
 use crate::error::{OpenError, ReadError, StoreError};
+use crate::inbox::{self, InboxUnread};
 use crate::journal::{self, Change, View};
 use crate::read::{self, MessageState};
 use crate::schema::{self, LATEST};
@@ -152,6 +153,12 @@ impl Reader {
 
     pub fn count(&self) -> Result<u64, StoreError> {
         read::count(&self.db)
+    }
+
+    /// The inbox's unread conversations, and the important ones among
+    /// them: the tray's dot.
+    pub fn inbox_unread(&self) -> Result<InboxUnread, StoreError> {
+        inbox::inbox_unread(&self.db)
     }
 
     pub fn message_state(&self, id: LocalId) -> Result<Option<MessageState>, StoreError> {

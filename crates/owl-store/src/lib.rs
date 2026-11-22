@@ -10,6 +10,7 @@ mod copy;
 mod error;
 pub mod faults;
 mod fold;
+mod inbox;
 mod journal;
 mod keeping;
 mod ledger;
@@ -31,6 +32,7 @@ pub use copy::{
 pub use error::{OpenError, PutError, ReadError, StoreError};
 pub use faults::Step;
 pub use fold::{FOLD_VERSION, fold};
+pub use inbox::InboxUnread;
 pub use journal::{
     Change, ChangeKind, GestureError, MAX_CONVERSATIONS, MAX_PER_MINUTE, Pace, Record, RecordId,
     RecordState, Recorded, Refusal, Rights, Settled, Undone, UndoneHow, View, Who,
