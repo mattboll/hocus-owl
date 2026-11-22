@@ -873,6 +873,7 @@ impl Handler for Link {
                 };
                 answer(attempts::try_sign_in(daemon, peer, trying).await?)
             }
+            Request::ForgetAttempt { attempt } => answer(attempts::forget(daemon, peer, attempt)?),
             Request::FindServer { address } => {
                 only_the_user(peer, "Agents do not add accounts.")?;
                 answer(crate::finding::find_server(&daemon.network, &address).await?)
