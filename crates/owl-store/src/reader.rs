@@ -217,6 +217,19 @@ impl Reader {
             .map_err(StoreError::sqlite("reading the survey's facts"))
     }
 
+    /// Gmail's conversation id of a message (`X-GM-THRID`): its page in
+    /// Gmail's web. `None` off Gmail, or for no such message.
+    pub fn gm_thrid(&self, id: LocalId) -> Result<Option<u64>, StoreError> {
+        let thrid: Option<Option<i64>> = self
+            .db
+            .query_row("SELECT gm_thrid FROM messages WHERE id = ?1", [id.0], |r| {
+                r.get(0)
+            })
+            .optional()
+            .map_err(StoreError::sqlite("reading a message's Gmail conversation"))?;
+        Ok(thrid.flatten().map(|t| t as u64))
+    }
+
     /// Who a message says it is from and what its facts say of that: its
     /// first `From` address, the account's server's authentication, its
     /// deceptive links (window-reading.md, section 6). `None` for no such

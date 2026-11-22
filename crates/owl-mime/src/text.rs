@@ -82,7 +82,7 @@ pub(crate) fn body(message: &MessageRef<'_>) -> Body {
 }
 
 /// A message's own leaf parts, in order, not those of messages in it.
-fn leaves<'m>(message: &MessageRef<'m>) -> Vec<MessagePart<'m>> {
+pub(crate) fn leaves<'m>(message: &MessageRef<'m>) -> Vec<MessagePart<'m>> {
     let mut out = Vec::new();
     let mut stack = vec![message.root_part()];
     while let Some(part) = stack.pop() {
@@ -130,6 +130,11 @@ fn push_block(out: &mut String, text: &str) {
         out.push_str("\n\n");
     }
     out.push_str(text);
+}
+
+/// A text or HTML part's text in its right charset: the reader's.
+pub(crate) fn decoded(part: &MessagePart<'_>, html: bool) -> Option<String> {
+    decode(part, html).map(|d| d.text.into_owned())
 }
 
 struct Decoded<'m> {
