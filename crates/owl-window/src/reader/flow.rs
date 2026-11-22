@@ -647,14 +647,14 @@ impl Reader {
                         .ok_or_else(|| "no such part".to_owned())?;
                 if save {
                     let title = words::SAVE.get(lang).to_owned();
-                    let Some(chosen) = desktop.save_as(title, name).await? else {
+                    let Some(chosen) = desktop.clone().save_as(title, name).await? else {
                         return Ok(None);
                     };
                     let saved = tokio::task::spawn_blocking(move || files::save(&chosen, &bytes))
                         .await
                         .map_err(|e| e.to_string())?
                         .map_err(|e| e.to_string())?;
-                    Ok(Some(words::saved(lang, saved.display().to_string())))
+                    Ok(Some(words::saved(lang, desktop.show(&saved))))
                 } else {
                     let copy = tokio::task::spawn_blocking(move || {
                         files::private_copy(&open_dir, &name, &bytes)

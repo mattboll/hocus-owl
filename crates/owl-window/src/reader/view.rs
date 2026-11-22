@@ -44,7 +44,7 @@ impl Cx<'_> {
 }
 
 /// The conversation's column, at most (`.rin`).
-const COLUMN: f32 = 720.0;
+pub(super) const COLUMN: f32 = 720.0;
 
 impl Reader {
     pub fn view<'a>(&'a self, cx: Cx<'a>) -> Element<'a, Msg> {

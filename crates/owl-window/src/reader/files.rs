@@ -4,7 +4,7 @@
 //! content, never the Content-Type; programs only saved; a private copy
 //! to open; a save that never writes over a file.
 
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
@@ -107,12 +107,12 @@ fn extension(name: &str) -> Option<String> {
 pub fn kind(name: &str, bytes: &[u8]) -> Kind {
     let ext = extension(name);
     let sniffed = sniff(bytes);
-    let program = sniffed == Some(Sniffed::Program)
+    let program = matches!(sniffed, Some(Sniffed::Program | Sniffed::Script))
         || ext
             .as_deref()
             .is_some_and(|e| listed(PROGRAMS).any(|p| p == e));
     let image = sniffed == Some(Sniffed::Image);
-    let badge = if program && sniffed == Some(Sniffed::Program) {
+    let badge = if sniffed == Some(Sniffed::Program) {
         "EXE".to_owned()
     } else if image {
         "IMG".to_owned()
@@ -134,7 +134,10 @@ pub fn kind(name: &str, bytes: &[u8]) -> Kind {
 enum Sniffed {
     Pdf,
     Image,
+    /// Machine code: its badge says so, whatever its name.
     Program,
+    /// A script or a desktop entry: its own extension's badge.
+    Script,
 }
 
 fn sniff(bytes: &[u8]) -> Option<Sniffed> {
@@ -150,13 +153,13 @@ fn sniff(bytes: &[u8]) -> Option<Sniffed> {
         Some(Sniffed::Image)
     } else if starts(b"MZ")
         || starts(b"\x7fELF")
-        || starts(b"#!")
         || starts(b"\xcf\xfa\xed\xfe")
         || starts(b"\xfe\xed\xfa\xcf")
         || starts(b"\xca\xfe\xba\xbe")
-        || starts(b"[Desktop Entry]")
     {
         Some(Sniffed::Program)
+    } else if starts(b"#!") || starts(b"[Desktop Entry]") {
+        Some(Sniffed::Script)
     } else {
         None
     }
@@ -240,14 +243,6 @@ pub fn downloads(home: &Path, config_home: &Path) -> Option<PathBuf> {
     named.or_else(|| Some(home.join("Downloads")).filter(|p| p.is_dir()))
 }
 
-/// Nothing written there yet: made by the caller.
-pub fn touch_dir(dir: &Path) -> io::Result<()> {
-    if !dir.is_dir() {
-        fs::create_dir_all(dir)?;
-    }
-    File::open(dir).map(drop)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -279,6 +274,9 @@ mod tests {
         assert!(kind("photo.jpg", b"\xff\xd8\xff\xe0").image);
         assert!(kind("lanceur.desktop", b"[Desktop Entry]").program);
         assert!(kind("run.sh", b"echo").program);
+        let script = kind("notes.txt", b"#!/bin/sh");
+        assert!(script.program);
+        assert_eq!(script.badge, "TXT");
         assert_eq!(kind("notes", b"plain").badge, "?");
     }
 

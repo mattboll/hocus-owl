@@ -47,9 +47,14 @@ pub const TILES_BYTES: usize = 64 << 20;
 const FIRST_PAINT: f32 = 2.0 * owl_reader::protocol::TILE_HEIGHT as f32;
 /// A press and release this close is a click, not a drag.
 const CLICK_SLOP: f32 = 4.0;
-/// The body's width before the pane says it: the mockup's 720 px column
-/// less its margins and the head's indent.
-const FIRST_WIDTH: f32 = 612.0;
+/// The body's width before the pane says it: a 1280 px window's.
+const FIRST_WIDTH: f32 = 540.0;
+
+/// A body's width in a pane this wide: the conversation's column (720 px
+/// at most, 32 px margins), less the heads' indent.
+fn body_width(pane: f32) -> f32 {
+    (pane.min(view::COLUMN) - 64.0 - crate::ui::message_head::INDENT).max(120.0)
+}
 
 /// The conversation's scrollable.
 pub fn scrollable_id() -> Id {
@@ -388,6 +393,16 @@ impl Reader {
             .collect()
     }
 
+    /// The reading pane is `width` wide: the body's width follows (the
+    /// page says it exactly once drawn).
+    pub fn pane(&mut self, width: f32) {
+        let body = body_width(width);
+        if (body - self.width).abs() > 1.0 {
+            self.width = body;
+            self.reload_all();
+        }
+    }
+
     pub fn set_scheme(&mut self, scheme: Scheme) -> Task<Msg> {
         if self.scheme == scheme {
             return Task::none();
@@ -683,7 +698,7 @@ impl Reader {
                 let Some((client, account)) = self.asking(cx) else {
                     return Task::none();
                 };
-                if !self.mail(message).is_some_and(|m| always_offered(m)) {
+                if !self.mail(message).is_some_and(always_offered) {
                     return Task::none();
                 }
                 ask(

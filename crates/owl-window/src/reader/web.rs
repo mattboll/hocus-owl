@@ -66,10 +66,13 @@ impl std::hash::Hash for Web {
     }
 }
 
+/// What a test's web answers for an address.
+type Answering = Box<dyn Fn(&str) -> Option<Vec<u8>> + Send + Sync>;
+
 /// A test's web: what it was asked, in order, and what it answers.
 pub struct FakeWeb {
     asked: Mutex<Vec<String>>,
-    answer: Box<dyn Fn(&str) -> Option<Vec<u8>> + Send + Sync>,
+    answer: Answering,
 }
 
 impl FakeWeb {

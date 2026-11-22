@@ -346,6 +346,12 @@ impl Window {
             },
             Message::Resized(size) => {
                 self.width = size.width;
+                let pane = if self.narrow() {
+                    size.width
+                } else {
+                    size.width - sidebar::WIDTH - list::WIDTH
+                };
+                self.reader.pane(pane);
                 Task::none()
             }
         }

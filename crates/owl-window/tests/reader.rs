@@ -174,7 +174,7 @@ impl Scene {
 }
 
 /// Read, and laid out when it is drawn.
-fn settled(body: &Body) -> bool {
+pub fn settled(body: &Body) -> bool {
     match body {
         Body::Waiting => false,
         Body::Read { doc: Some(doc), .. } => doc.laid.is_some(),
@@ -183,7 +183,7 @@ fn settled(body: &Body) -> bool {
     }
 }
 
-fn mail_of<'a>(w: &'a owl_window::Window, message: LocalId) -> Option<&'a reader::Mail> {
+pub fn mail_of(w: &owl_window::Window, message: LocalId) -> Option<&reader::Mail> {
     w.reader()
         .shown()?
         .mails
@@ -407,7 +407,10 @@ async fn a_program_is_only_saved_and_a_save_never_overwrites() {
     assert_eq!(std::fs::read(&there).unwrap(), b"mine");
     let beside = downloads.join("planning-lot-2 (2).pdf");
     assert!(std::fs::read(&beside).unwrap().starts_with(b"%PDF-"));
-    assert!(s.w.shows(&words::saved(FR, beside.display())));
+    assert!(s.w.shows(&words::saved(
+        FR,
+        "~/Téléchargements/planning-lot-2 (2).pdf"
+    )));
 
     // The program is saved, and only saved.
     s.w.update(Message::Reader(Msg::SaveAttachment(dumas, 2)));

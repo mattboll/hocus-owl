@@ -41,8 +41,8 @@ owl-facts.workspace = true
 owl-link.workspace = true
 # A mail's bodies and parts for the reader, its attachments' bytes.
 owl-mime.workspace = true
-# The bundled fonts the reader shares; the reader itself comes with the
-# reader's lot.
+# The reader's client and protocol (not its engine: it runs as a program
+# of its own), and the bundled fonts it shares.
 owl-reader.workspace = true
 owl-store.workspace = true
 owl-types.workspace = true

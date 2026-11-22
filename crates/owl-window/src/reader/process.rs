@@ -110,11 +110,14 @@ pub async fn run(program: PathBuf, mut out: Sender<Hosted>) {
         if out.send(Hosted::Gone).await.is_err() {
             return;
         }
-        wait = if started.elapsed() > STEADY {
+        // A reader that ran a while is started again soon; one that keeps
+        // dying, less and less often.
+        let pause = if started.elapsed() > STEADY {
             FIRST
         } else {
-            (wait * 2).min(MOST)
+            wait
         };
-        tokio::time::sleep(wait).await;
+        wait = (pause * 2).min(MOST);
+        tokio::time::sleep(pause).await;
     }
 }
