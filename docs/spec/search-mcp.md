@@ -367,7 +367,10 @@ set-apart` use it.
 `snippet`; a table `apart_by_hand` (identity, since); indexes on
 `messages (thread, internal_date)` for grouping, on Sprint 3's `refs`
 by referenced id and on `messages (in_reply_to)`;
-`meta` gains `apart_version`; the rescan fills old snippets. The agents'
+`meta` gains `apart_version`; the rescan fills old snippets. Migration
+0005 (#51) keeps each conversation's set-apart state as its messages
+change (`apart_conversations`, by triggers), so an agent's search reads
+the conversations set apart, not every message. The agents'
 filter is one `Audience` (`User`, or `Agent { read, mask, senders }`)
 inside the SQL of `query`, `conversation` and `attachments`, never a
 second pass over results.

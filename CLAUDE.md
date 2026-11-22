@@ -176,6 +176,18 @@ corpus (`OWL_BUDGET_MESSAGES`, 150,000 by default), on purpose:
 taskset -c 0-3 cargo nextest run -p owl-store search::budget --run-ignored only --no-capture
 ```
 
+Set apart (search-mcp.md section 7): each message's verdict
+(`owl_sync::apart`, owl-apart's rules) commits with its index entry, an
+attachment text's with that text; `apart_conversations` (migration 0005,
+kept by triggers) holds each conversation's state, which the account's
+`set-apart-*` settings mask at query time (`owl_sync::apart::audience`,
+read at each request). Messages stored before the rules, or checked under
+older ones, are checked again by the background process's rescan
+(`src/rescan.rs`: newest first, small steps on the writer, from the start
+again after a restart; it logs "every message checked again"). The link's
+`set_apart` sets a conversation apart by hand, the user's request alone.
+Their tests: owl-store's and owl-sync's `apart::`, the daemon's `apart::`.
+
 Keeping up (copy.md section 7) is `owl_sync::Runner`, one per account:
 the background process gives it `Control`s and reads its `State`. Its
 tests (`owl-sync`'s `runner::`, the catch-ups' `keeping::`) shrink its
