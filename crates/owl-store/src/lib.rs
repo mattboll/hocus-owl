@@ -30,6 +30,7 @@ pub use apart_list::{ApartCounts, ApartCursor, ApartList, ApartListed, ApartReas
 pub use blob::hash_of;
 pub use copy::{
     Adoptable, CopyPhase, CopyProgress, HeadersFloor, Listed, Placed, Queued, SyncState, Walk,
+    WantedAt,
 };
 pub use error::{OpenError, PutError, ReadError, StoreError};
 pub use faults::Step;
@@ -43,7 +44,7 @@ pub use keeping::{Applied, CaughtUp, Changed, Checkpoint};
 pub use ledger::{TransferId, TransferKind, WINDOW_SECS};
 pub use query::{Audience, Conversation, ConversationId, Cursor, MAX_PAGE, PAGE, Results};
 pub use read::MessageState;
-pub use reader::Reader;
+pub use reader::{Reader, Trust};
 pub use reading::{
     AttachmentCursor, AttachmentPage, AttachmentRead, AttachmentScope, Brief, ConversationRead,
     MAX_ATTACHMENTS, MessageRead, Person, Summary,

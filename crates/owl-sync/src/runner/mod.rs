@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 
 use owl_config::{Account, Presence};
 use owl_imap::{Class, Examined, Idled, Kind, ReadSession};
-use owl_secrets::SignIn;
+use owl_secrets::{SignIn, words};
 use owl_store::CopyPhase;
 use owl_types::Words;
 use tokio::sync::{Mutex, Notify, mpsc, watch};
@@ -29,6 +29,7 @@ use crate::clock::Clock;
 use crate::copy::{Copy, CopyError, Outcome, Settings};
 use crate::open::{Opened, Opener, Stopped};
 use crate::storage::{Gone, Storage};
+use crate::wanted::Wanted;
 
 mod timing;
 
@@ -166,8 +167,13 @@ pub struct Runner<S, C, I> {
     clock: C,
     settings: RunSettings,
     presence: Presence,
+    /// The account's name and address, for the words of its states.
+    name: String,
+    address: String,
     /// The user signed in again: the opener is told at its next try.
     signed_in_again: AtomicBool,
+    /// Messages the user wants whole now, served by *work*'s session.
+    wanted: Wanted,
 }
 
 impl<S, C, I> std::fmt::Debug for Runner<S, C, I> {
@@ -285,14 +291,28 @@ enum Waited {
 impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
     pub fn new(opener: Opener<I>, storage: S, clock: C, settings: RunSettings) -> Self {
         let presence = opener.account().presence;
+        let (name, address) = (
+            opener.account().name.clone(),
+            opener.account().address.clone(),
+        );
         Runner {
             opener: Mutex::new(opener),
             storage,
             clock,
             settings,
             presence,
+            name,
+            address,
             signed_in_again: AtomicBool::new(false),
+            wanted: Wanted::default(),
         }
+    }
+
+    /// Serves `wanted`, the queue the background process asks on, instead
+    /// of a queue of its own.
+    pub fn wanting(mut self, wanted: Wanted) -> Self {
+        self.wanted = wanted;
+        self
     }
 
     /// A new session, the opener told first if the user signed in again.
@@ -440,7 +460,12 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
                 }
                 w.reconnect_at = None;
             }
-            if self.on_demand() && !w.full && w.due.all > Instant::now() && !w.copy_more {
+            if self.on_demand()
+                && !w.full
+                && w.due.all > Instant::now()
+                && !w.copy_more
+                && !self.wanted.is_waiting()
+            {
                 // Nothing to do before the next catch-up: no connection.
                 sh.set(self.resting(&w, state.paused));
                 let at = w.due.all;
@@ -613,6 +638,23 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
             if sh.woken.swap(false, Ordering::SeqCst) {
                 woken_at.get_or_insert(now);
             }
+            if self.wanted.is_waiting() {
+                let copy = Copy::new(&self.storage, &self.clock, self.copy_settings());
+                let served = tokio::select! {
+                    served = self.wanted.serve(&copy, &mut session, gmail) => Some(served),
+                    () = interrupted(&mut suspends, &mut stop) => None,
+                };
+                match served {
+                    None => {
+                        drop(session);
+                        w.full = true;
+                        return End::Again;
+                    }
+                    Some(Err(e)) => return self.failed(sh, w, e, expires_at, session),
+                    Some(Ok(())) => last_used = Instant::now(),
+                }
+                continue;
+            }
 
             let which = w.due.pick(
                 now,
@@ -678,6 +720,7 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
 
                 let yield_when = || {
                     sh.woken.load(Ordering::SeqCst)
+                        || self.wanted.is_waiting()
                         || Instant::now() >= next_due
                         || renew_at.is_some_and(|r| Instant::now() >= r)
                         || *sh.stop.borrow()
@@ -760,6 +803,7 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
                     tokio::select! {
                         c = controls.recv() => control = Some(c.unwrap_or(Control::Stop)),
                         () = sh.wake.notified() => {}
+                        () = self.wanted.asked() => {}
                         () = sleep_until(deadline.into()) => {}
                         () = interrupted(&mut suspends, &mut stop) => {}
                     }
@@ -778,6 +822,7 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
                 tokio::select! {
                     c = controls.recv() => control = Some(c.unwrap_or(Control::Stop)),
                     () = sh.wake.notified() => {}
+                    () = self.wanted.asked() => {}
                     () = sleep_until(deadline.into()) => {}
                     () = sleep_until_utc(&self.clock, copy_at) => {}
                     () = interrupted(&mut suspends, &mut stop) => {}
@@ -877,9 +922,11 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
                 w.full = true;
             }
             Class::UserAction(_) | Class::Bug => {
-                sh.set(State::Error {
-                    words: Words::new(format!("The connection to the server failed: {e}")),
-                });
+                let words = match e.class() {
+                    Class::UserAction(_) => words::imap_off(&self.address),
+                    _ => words::bug(&self.name, &e.to_string()),
+                };
+                sh.set(State::Error { words });
                 w.full = true;
                 w.reconnect_at = Some(now + sched.retry_error);
             }
@@ -921,6 +968,8 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
                 c = controls.recv() => Some(c.unwrap_or(Control::Stop)),
                 () = sleep_until_instant(until) => None,
                 () = until_true(&mut stop) => Some(Control::Stop),
+                // A message wanted whole: a session for it, if one may be.
+                () = self.wanted.asked() => return Waited::Control,
             };
             let Some(control) = control else {
                 return Waited::Time;

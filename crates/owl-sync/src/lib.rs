@@ -4,7 +4,8 @@
 //! survey before the first copy ([`survey`]); the first copy itself
 //! ([`Copy`]), under the budget of its store's ledger; keeping up
 //! ([`CatchUp`]); one account's whole sync, kept running ([`Runner`]); and
-//! conversations ([`threads`]); and the set-apart check and the facts
+//! conversations ([`threads`]); the messages the user wants whole now
+//! ([`Wanted`]); and the set-apart check and the facts
 //! where mail is stored ([`apart`], `owl-facts`), with their rescans
 //! ([`rescan`]).
 
@@ -19,6 +20,7 @@ mod runner;
 mod storage;
 pub mod survey;
 pub mod threads;
+mod wanted;
 
 pub use catch_up::{CatchUp, Caught, Which};
 pub use clock::{Clock, SystemClock};
@@ -28,3 +30,4 @@ pub use open::{Opened, Opener, Stopped};
 pub use runner::{Control, RunSettings, Runner, Schedule, State};
 pub use storage::{Gone, Storage, StoreThread};
 pub use survey::{Survey, survey};
+pub use wanted::{FetchedNow, Wanted};

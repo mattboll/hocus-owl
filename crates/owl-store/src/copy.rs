@@ -41,6 +41,20 @@ pub struct Queued {
     pub internal_date: i64,
 }
 
+/// Where a message the user wants whole now is (`fetch_now`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WantedAt {
+    /// Whole already.
+    Whole,
+    /// Header-only, at this place.
+    At(Queued),
+    /// Header-only, at no place the copy knows: gone from the server, or
+    /// in a mailbox not located yet.
+    Nowhere,
+    /// No such message.
+    Missing,
+}
+
 /// A mailbox as LIST gave it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Listed<'a> {
@@ -532,6 +546,58 @@ impl Store {
             });
         }
         Ok(queue)
+    }
+
+    /// Where the message `id` is, for fetching it whole now: any synced
+    /// place, Junk's included (the user opened it).
+    pub fn wanted_at(&self, id: LocalId) -> Result<WantedAt, StoreError> {
+        let err = StoreError::sqlite("finding a message to fetch whole");
+        let content: Option<String> = self
+            .db
+            .query_row(
+                "SELECT content FROM messages WHERE id = ?1",
+                params![id.0],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(err)?;
+        match content.as_deref() {
+            None => return Ok(WantedAt::Missing),
+            Some("headers") => {}
+            Some(_) => return Ok(WantedAt::Whole),
+        }
+        let found: Option<(i64, i64, String, u32, u32)> = self
+            .db
+            .query_row(
+                "SELECT m.size, m.internal_date, b.name, b.uidvalidity, l.uid
+                 FROM messages m
+                 JOIN locations l ON l.message = m.id
+                 JOIN mailboxes b ON b.id = l.mailbox
+                 WHERE m.id = ?1 AND m.state = 'present'
+                   AND b.synced = 1 AND b.uidvalidity IS NOT NULL
+                 ORDER BY coalesce(b.special_use, '') = '\\Junk', b.id
+                 LIMIT 1",
+                params![id.0],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+            )
+            .optional()
+            .map_err(StoreError::sqlite("finding a message to fetch whole"))?;
+        let Some((size, internal_date, mailbox, validity, uid)) = found else {
+            return Ok(WantedAt::Nowhere);
+        };
+        let (Some(validity), Some(uid)) = (NonZeroU32::new(validity), NonZeroU32::new(uid)) else {
+            return Ok(WantedAt::Nowhere);
+        };
+        Ok(WantedAt::At(Queued {
+            id,
+            at: Uid {
+                mailbox,
+                validity: UidValidity(validity),
+                uid,
+            },
+            size: size as u64,
+            internal_date,
+        }))
     }
 
     pub fn sync_state(&self) -> Result<SyncState, StoreError> {

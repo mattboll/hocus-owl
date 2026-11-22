@@ -50,6 +50,9 @@ pub struct WireCounts {
     /// account at most).
     pub open: u64,
     pub most_open: u64,
+    /// When a server last sent anything, UTC seconds: for people ("checked
+    /// at 9:41"), never for timing.
+    pub last_received: Option<i64>,
 }
 
 impl Wire {
@@ -82,7 +85,12 @@ impl Wire {
     }
 
     pub(crate) fn received(&self, bytes: usize) {
-        self.lock().received += bytes as u64;
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs() as i64);
+        let mut counts = self.lock();
+        counts.received += bytes as u64;
+        counts.last_received = Some(now);
     }
 }
 

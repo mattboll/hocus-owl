@@ -110,6 +110,43 @@ pub async fn connect(
     credentials: &Credentials<'_>,
     wire: &Wire,
 ) -> Result<ReadSession> {
+    let client = greeted(server, wire).await?;
+    let within = server.timeouts.connect;
+    let session = match credentials {
+        Credentials::Password { user, password } => timeout(within, client.login(user, password))
+            .await
+            .map_err(|_| Error::new(Kind::DeadLink, "LOGIN"))?
+            .map_err(|(e, client)| library_error(e, client.get_ref(), true, "LOGIN"))?,
+        Credentials::XOAuth2 { user, token } => {
+            let xoauth2 = XOAuth2 {
+                response: Some(format!("user={user}\x01auth=Bearer {token}\x01\x01")),
+            };
+            timeout(within, client.authenticate("XOAUTH2", xoauth2))
+                .await
+                .map_err(|_| Error::new(Kind::DeadLink, "AUTHENTICATE"))?
+                .map_err(|(e, client)| library_error(e, client.get_ref(), true, "AUTHENTICATE"))?
+        }
+    };
+    ReadSession::start(session, server.timeouts).await
+}
+
+/// Whether `server` answers as an IMAP server: TLS (verified), the
+/// greeting, `CAPABILITY`, then `LOGOUT`. Nothing is signed in.
+pub async fn probe(server: &Server, wire: &Wire) -> Result<()> {
+    const DURING: &str = "CAPABILITY";
+    let mut client = greeted(server, wire).await?;
+    let within = server.timeouts.connect;
+    timeout(within, client.run_command_and_check_ok("CAPABILITY", None))
+        .await
+        .map_err(|_| Error::new(Kind::DeadLink, DURING))?
+        .map_err(|e| library_error(e, client.get_ref(), false, DURING))?;
+    // The goodbye is a courtesy: the answer above is what counted.
+    let _ = timeout(within, client.run_command_and_check_ok("LOGOUT", None)).await;
+    Ok(())
+}
+
+/// A connection to `server` that greeted us, not signed in.
+async fn greeted(server: &Server, wire: &Wire) -> Result<Client<Guarded>> {
     const DURING: &str = "connect";
     let within = server.timeouts.connect;
     let tcp = timeout(within, dial(&server.host, server.port))
@@ -148,22 +185,7 @@ pub async fn connect(
     };
     let mut client = Client::new(Guarded::new(transport, wire.clone()));
     greeting(&mut client, within).await?;
-    let session = match credentials {
-        Credentials::Password { user, password } => timeout(within, client.login(user, password))
-            .await
-            .map_err(|_| Error::new(Kind::DeadLink, "LOGIN"))?
-            .map_err(|(e, client)| library_error(e, client.get_ref(), true, "LOGIN"))?,
-        Credentials::XOAuth2 { user, token } => {
-            let xoauth2 = XOAuth2 {
-                response: Some(format!("user={user}\x01auth=Bearer {token}\x01\x01")),
-            };
-            timeout(within, client.authenticate("XOAUTH2", xoauth2))
-                .await
-                .map_err(|_| Error::new(Kind::DeadLink, "AUTHENTICATE"))?
-                .map_err(|(e, client)| library_error(e, client.get_ref(), true, "AUTHENTICATE"))?
-        }
-    };
-    ReadSession::start(session, server.timeouts).await
+    Ok(client)
 }
 
 /// What the socket may hold that the session has not read yet. Small, so
