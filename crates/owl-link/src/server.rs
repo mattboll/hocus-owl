@@ -33,6 +33,10 @@ pub trait Handler: Send + Sync + 'static {
     /// why it is refused.
     fn welcome(&self, hello: &Hello) -> impl Future<Output = Result<Vec<StoreAt>, Problem>> + Send;
 
+    /// A client welcomed: a handler that pushes to clients unasked (a
+    /// window told to show itself) keeps it.
+    fn joined(&self, _peer: &Peer) {}
+
     /// A request's answer: its `ok` value, or an error.
     fn request(
         &self,
@@ -213,6 +217,7 @@ async fn converse<H: Handler>(
         pid,
         outbox: tx.downgrade(),
     };
+    handler.joined(&peer);
     loop {
         let line = match next(&mut reader, &mut buf).await {
             Ok(Some(line)) => line,
