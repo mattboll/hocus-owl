@@ -421,6 +421,14 @@ impl Runner {
                 self.wait(SLOW_RETRY).await;
             }
             Err(CopyError::Imap(e)) => self.imap_failed(&e, backoff).await,
+            Err(CopyError::Unusable(what)) => {
+                let settings = self.settings();
+                tracing::error!(account = %settings.id, what, "the server's answer is not usable");
+                self.set(Run::Error(
+                    signing::unusable(&settings.name, what).to_string(),
+                ));
+                self.wait(SLOW_RETRY).await;
+            }
         }
         Next::Go
     }
@@ -523,10 +531,7 @@ impl Runner {
     async fn imap_failed(&mut self, error: &owl_imap::Error, backoff: &mut Backoff) {
         let settings = self.settings().clone();
         tracing::warn!(account = %settings.id, %error, "the copy stopped");
-        let service = match settings.provider {
-            Provider::Gmail => "Gmail",
-            Provider::Imap => "The server",
-        };
+        let service = signing::service(settings.provider == Provider::Gmail);
         match error.class() {
             Class::Limited { at_least } => {
                 // Gmail's limit stops the whole account: an hour, doubling.
@@ -569,9 +574,9 @@ impl Runner {
                 if matches!(error.kind(), Kind::Offline(_)) {
                     self.set(Run::Offline(signing::offline(&settings.name).to_string()));
                 } else {
-                    self.set(Run::Connecting(Some(format!(
-                        "The connection broke while {} was copying. Trying again.",
-                        settings.name
+                    self.set(Run::Connecting(Some(owl_words::status::connection_broke(
+                        owl_words::Lang::English,
+                        &settings.name,
                     ))));
                 }
                 self.wait(after.max(backoff.next())).await;
@@ -651,7 +656,10 @@ fn jittered(d: Duration) -> Duration {
 }
 
 fn store_words(name: &str, error: &owl_store::StoreError) -> String {
-    format!("{name}'s copy stopped: its store refused ({error}). Trying again in 5 minutes.")
+    owl_words::status::store_refused(
+        owl_words::Lang::English,
+        owl_words::status::StoreRefused { error, name },
+    )
 }
 
 #[cfg(test)]

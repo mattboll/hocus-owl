@@ -217,7 +217,7 @@ impl<S: SignIn> Opener<S> {
         let name = &self.account.name;
         let host = self.server.host();
         let service = match self.account.provider {
-            Provider::Gmail => "Gmail",
+            Provider::Gmail => words::service(true),
             Provider::Imap => host,
         };
         let stopped = match (error.class(), credentials) {

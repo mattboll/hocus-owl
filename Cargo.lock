@@ -1507,6 +1507,7 @@ dependencies = [
  "owl-link",
  "owl-mcp",
  "owl-types",
+ "owl-words",
  "rustix",
  "serde_json",
  "tokio",
@@ -1543,6 +1544,7 @@ dependencies = [
  "owl-store",
  "owl-sync",
  "owl-types",
+ "owl-words",
  "rusqlite",
  "rustix",
  "serde",
@@ -1640,6 +1642,9 @@ dependencies = [
 [[package]]
 name = "owl-query"
 version = "0.1.0"
+dependencies = [
+ "owl-words",
+]
 
 [[package]]
 name = "owl-secrets"
@@ -1648,6 +1653,7 @@ dependencies = [
  "oo7",
  "owl-bench",
  "owl-types",
+ "owl-words",
  "sha2 0.11.1",
  "tokio",
  "tracing",
@@ -1707,6 +1713,13 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "unicode-normalization",
+]
+
+[[package]]
+name = "owl-words"
+version = "0.1.0"
+dependencies = [
+ "toml",
 ]
 
 [[package]]

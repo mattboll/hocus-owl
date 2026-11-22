@@ -1,0 +1,145 @@
+# Français : les mêmes clés que en.toml, les mêmes paramètres. Écrit avec
+# des espaces simples : le catalogue met les espaces fines insécables
+# (avant : ; ! ? » %, après «).
+
+[date]
+weekdays = ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"]
+short_weekdays = ["lun.", "mar.", "mer.", "jeu.", "ven.", "sam.", "dim."]
+months = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"]
+short_months = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."]
+time = "{hour}:{minute:02}"
+yesterday = "hier"
+day_month = "{day} {month}"
+day_month_year = "{day} {month} {year}"
+weekday_day_month = "{weekday} {day} {month}"
+weekday_day_month_year = "{weekday} {day} {month} {year}"
+
+[date.header]
+today = "Aujourd’hui"
+yesterday = "Hier"
+this_week = "Cette semaine"
+earlier = "Plus tôt"
+
+[units]
+thousands = " "
+decimal = ","
+size = "{value} {unit}"
+size_units = ["o", "ko", "Mo", "Go", "To"]
+
+[duration]
+under_an_hour = "moins d’une heure"
+hours = { one = "environ {n} heure", other = "environ {n} heures" }
+a_day = "environ un jour"
+days = { one = "environ {n} jour", other = "environ {n} jours" }
+
+[state]
+up_to_date = "À jour"
+waiting_to_start = "Attend ton accord"
+connecting = "Connexion…"
+copying = "Copie {percent} %"
+paused = "Copie en pause"
+limited = "Reprend vers {at}"
+gmail_limit = "Gmail limite jusqu’à {at}"
+server_limit = "Le serveur limite jusqu’à {at}"
+offline = "Hors ligne"
+needs_sign_in = "À reconnecter"
+unavailable = "Ne peut pas se connecter"
+imap_off = "IMAP coupé dans Gmail"
+connections = "Une seule connexion"
+retry_at = "Nouvel essai à {at}"
+disk_full = "Disque plein"
+error = "Arrêté"
+incomplete = "Copie incomplète"
+stopped = "Arrêtée : {state}"
+
+[state.banner]
+waiting_to_start = "La copie de {name} attend ton accord"
+gmail_limit = "Gmail a suspendu les téléchargements de {address} jusque vers {at}"
+server_limit = "Le serveur a suspendu les téléchargements de {address} jusque vers {at}"
+offline = "Hors ligne depuis {at}"
+bug = "{name} s’est arrêté sur un bug de hocus-owl"
+
+[state.action]
+see_before_copying = "Voir avant de copier"
+sign_in_again = "Se reconnecter"
+open_online_accounts = "Ouvrir les comptes en ligne de GNOME"
+imap_server = "Un serveur IMAP"
+create_app_password = "Créer un mot de passe d’application"
+paste_new = "Coller le nouveau"
+open_gmail_settings = "Ouvrir les réglages de Gmail"
+show_copy = "Voir où est la copie"
+copy_report = "Copier le rapport"
+
+[sign_in]
+goa_unavailable = "Les comptes en ligne de GNOME ne sont pas disponibles ici : {name} ne peut pas se connecter."
+goa_silent = "Les comptes en ligne de GNOME n’ont pas répondu : {name} ne peut pas se connecter pour l’instant. Nouvel essai."
+goa_missing = "{address} n’est plus dans les comptes en ligne de GNOME. Ajoute-le à nouveau, ou connecte-toi autrement."
+goa_mail_off = "Le courrier est désactivé pour {address} dans les comptes en ligne de GNOME."
+goa_attention = "Google demande de te reconnecter à {address}, dans les comptes en ligne de GNOME."
+password_refused = "{service} a refusé le mot de passe d’application de {address}. Changer le mot de passe du compte les révoque : crée-en un nouveau."
+app_password_required = "{service} veut un mot de passe d’application pour {address}, pas le mot de passe du compte."
+imap_off = "IMAP est désactivé pour {address} dans les réglages de Gmail (Transfert et POP/IMAP)."
+connections = "{service} a trop de connexions ouvertes pour {address}, celle du téléphone comprise. Nouvel essai avec une seule."
+server_limit = "{service} a suspendu les téléchargements de {address} jusque vers {until} ; le téléphone l’est peut-être aussi."
+certificate = "La connexion à {host} n’a pas pu être vérifiée, alors rien n’a été envoyé. Nouvel essai dans 30 minutes."
+offline = "Hors ligne : la copie de {name} se lit et se cherche ici."
+trying_again = "La connexion à {host} a échoué pendant que {name} se connectait. Nouvel essai."
+bug = "{name} s’est arrêté sur un bug de hocus-owl : {what}."
+unusable = "La réponse du serveur est inutilisable ({what}) : la copie de {name} s’est arrêtée. Nouvel essai dans 5 minutes."
+
+[sign_in.service]
+gmail = "Gmail"
+server = "Le serveur"
+
+[status]
+connecting = "{name} se connecte à son serveur."
+waiting_to_start = "La copie de {name} attend ton accord : rien n’est copié avant."
+copying = "Copie {what} : {done} sur {of}."
+paused = "La copie de {name} est en pause : plus rien n’est téléchargé avant que tu la reprennes."
+paused_kept = "La copie de {name} est en pause : plus rien n’est téléchargé avant que tu la reprennes, même après un redémarrage."
+resumes = "La copie de {name} reprend."
+budget_spent = "La copie de {name} a téléchargé ses {budget} des dernières 24 heures : elle reprend vers {at}."
+maybe_hidden = "Tout ce que le serveur montre de {name} est là, mais Gmail en cache peut-être une partie à IMAP : la copie n’est pas complète tant que ses réglages le font."
+up_to_date = "{name} est à jour : chaque mail est là."
+disk_full = "Le disque est plein : plus aucun mail n’est copié dans ce compte tant que la place ne revient pas."
+disk_error = "Le disque a refusé une écriture : plus aucun mail n’est copié dans ce compte tant qu’il refuse."
+connection_broke = "La connexion a coupé pendant la copie de {name}. Nouvel essai."
+store_refused = "La copie de {name} s’est arrêtée : sa copie locale a refusé ({error}). Nouvel essai dans 5 minutes."
+
+[status.phase]
+headers = "des en-têtes"
+recent = "des 30 derniers jours"
+rest = "du reste, du plus récent au plus ancien"
+
+[status.cli]
+no_account = "Le processus de fond tourne, sans compte pour l’instant."
+account = "{who} : {said}"
+copying = "copie {what}, {done} sur {of} ; {budget}"
+left = " ; encore {left}"
+budget = "{used} des {of} du jour"
+held = { one = "{id} : {messages} mail ici, {size} sur le disque.", other = "{id} : {messages} mails ici, {size} sur le disque." }
+nothing_sent = "Réseau : rien d’envoyé."
+sent = "Envoyées : {verbs}."
+refused = "Refusées : {verbs}."
+received = "Reçu : {size}."
+none = "aucune"
+
+[query]
+empty = "Tape un mot ou un filtre."
+too_long = "Une recherche tient en {max} caractères au plus."
+too_many_parts = "Une recherche tient en {max} mots et filtres au plus."
+or = "OR n’est pas encore pris en charge : chaque mot doit correspondre."
+parentheses = "Les parenthèses ne sont pas encore prises en charge : chaque mot doit correspondre."
+braces = "Les accolades {{ }} ne sont pas encore prises en charge : chaque mot doit correspondre."
+from = "from: veut un nom ou une adresse, comme from:helene ou from:ateliers-vauquois.example."
+to = "to: veut un nom ou une adresse, comme to:helene."
+subject = "subject: veut un mot, ou des mots entre guillemets, comme subject:\"compte rendu\"."
+filename = "filename: veut un nom ou une extension, comme filename:pdf."
+label = "label: veut un libellé, comme label:projets/ete."
+has = "has: prend attachment."
+is = "is: prend unread ou read."
+in = "in: prend inbox, sent, drafts, trash, spam ou anywhere."
+no_date = "{name}: veut une date comme 2024-03-05, 05/03/2024, mars 2024 ou 2024."
+not_a_date = "{name}: veut une date comme 2024-03-05, 05/03/2024, mars 2024 ou 2024 ; {value} n’est pas une date."
+age = "{name}: veut un âge comme 7d (jours), 2w (semaines), 3m (mois) ou 1y (années)."
+two_digit_year = "{name}: veut l’année en quatre chiffres, comme 05/03/2024 ; {value} peut être plus d’une date."

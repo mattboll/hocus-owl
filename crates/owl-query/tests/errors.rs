@@ -173,3 +173,27 @@ fn a_thirty_third_part_is_refused() {
         )
     );
 }
+
+/// The window says them in the session's language: the catalogue's words,
+/// keyed by the problem.
+#[test]
+fn every_problem_has_its_french_words() {
+    let french = |input: &str| match owl_query::parse(input, clock()) {
+        Ok(query) => panic!("{input:?} parsed: {query:?}"),
+        Err(e) => e.problem.words(owl_words::Lang::French),
+    };
+    assert_eq!(french(""), "Tape un mot ou un filtre.");
+    assert_eq!(
+        french(&"é".repeat(1001)),
+        "Une recherche tient en 1\u{202F}000 caractères au plus."
+    );
+    assert_eq!(
+        french("devis before:31/02/2024"),
+        "before: veut une date comme 2024-03-05, 05/03/2024, mars 2024 ou 2024\u{202F}; \
+         31/02/2024 n’est pas une date."
+    );
+    assert_eq!(
+        french("devis OR facture"),
+        "OR n’est pas encore pris en charge\u{202F}: chaque mot doit correspondre."
+    );
+}

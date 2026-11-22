@@ -4,98 +4,22 @@
 //! resolve to local calendar days against the caller's clock; turning a
 //! local day into an instant (time zone, summer time) is the store's.
 
-use std::fmt;
+pub use owl_words::when::Day;
+use owl_words::when::days_in_month;
 
-/// A calendar day, in the user's local time.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct Day {
-    year: i32,
-    month: u8,
-    day: u8,
+/// `days` before `day`.
+fn minus_days(day: Day, days: i64) -> Day {
+    Day::from_days(day.to_days() - days)
 }
 
-impl Day {
-    /// `None` for a day that does not exist (31 February).
-    pub fn new(year: i32, month: u8, day: u8) -> Option<Day> {
-        (1..=12).contains(&month).then_some(())?;
-        (1..=days_in_month(year, month))
-            .contains(&day)
-            .then_some(Day { year, month, day })
-    }
-
-    pub fn year(self) -> i32 {
-        self.year
-    }
-
-    pub fn month(self) -> u8 {
-        self.month
-    }
-
-    pub fn day(self) -> u8 {
-        self.day
-    }
-
-    /// Days since 1970-01-01 (Howard Hinnant's `days_from_civil`).
-    fn to_days(self) -> i64 {
-        let y = i64::from(self.year) - i64::from(self.month <= 2);
-        let era = y.div_euclid(400);
-        let yoe = y - era * 400;
-        let m = i64::from(self.month);
-        let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + i64::from(self.day) - 1;
-        let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-        era * 146_097 + doe - 719_468
-    }
-
-    /// The day `days` after 1970-01-01 (Hinnant's `civil_from_days`).
-    fn from_days(days: i64) -> Day {
-        let z = days + 719_468;
-        let era = z.div_euclid(146_097);
-        let doe = z - era * 146_097;
-        let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-        let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-        let mp = (5 * doy + 2) / 153;
-        let day = doy - (153 * mp + 2) / 5 + 1;
-        let month = if mp < 10 { mp + 3 } else { mp - 9 };
-        let year = yoe + era * 400 + i64::from(month <= 2);
-        // In range by construction: a day of a month, a month of a year,
-        // and a year from an i32 a few thousand years away at most.
-        Day {
-            year: year as i32,
-            month: month as u8,
-            day: day as u8,
-        }
-    }
-
-    fn minus_days(self, days: i64) -> Day {
-        Day::from_days(self.to_days() - days)
-    }
-
-    /// The same day `months` earlier, or that month's last day.
-    fn minus_months(self, months: i64) -> Day {
-        let index = i64::from(self.year) * 12 + i64::from(self.month) - 1 - months;
-        let year = index.div_euclid(12) as i32;
-        let month = (index.rem_euclid(12) + 1) as u8;
-        Day {
-            year,
-            month,
-            day: self.day.min(days_in_month(year, month)),
-        }
-    }
-}
-
-impl fmt::Display for Day {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{:04}-{:02}-{:02}", self.year, self.month, self.day)
-    }
-}
-
-fn days_in_month(year: i32, month: u8) -> u8 {
-    match month {
-        2 if year % 4 == 0 && (year % 100 != 0 || year % 400 == 0) => 29,
-        2 => 28,
-        4 | 6 | 9 | 11 => 30,
-        _ => 31,
-    }
+/// The same day `months` earlier, or that month's last day.
+fn minus_months(day: Day, months: i64) -> Day {
+    let index = i64::from(day.year()) * 12 + i64::from(day.month()) - 1 - months;
+    let year = index.div_euclid(12) as i32;
+    let month = (index.rem_euclid(12) + 1) as u8;
+    let last = days_in_month(year, month);
+    // A month of a year, and a day of it: it exists.
+    Day::new(year, month, day.day().min(last)).unwrap_or(day)
 }
 
 /// What "today" is for the query: the caller's local day.
@@ -131,7 +55,7 @@ pub(crate) fn parse_date(text: &str, clock: Clock) -> Result<Day, DateError> {
     let folded = fold(text);
     match folded.as_str() {
         "today" | "aujourd'hui" => return Ok(clock.today),
-        "yesterday" | "hier" => return Ok(clock.today.minus_days(1)),
+        "yesterday" | "hier" => return Ok(minus_days(clock.today, 1)),
         _ => {}
     }
     let words: Vec<&str> = folded.split_whitespace().collect();
@@ -234,10 +158,10 @@ pub(crate) fn parse_age(text: &str, clock: Clock) -> Option<Day> {
     let n: i64 = digits.parse().ok()?;
     let today = clock.today;
     match unit {
-        'd' | 'j' => Some(today.minus_days(n)),
-        'w' => Some(today.minus_days(7 * n)),
-        'm' => Some(today.minus_months(n)),
-        'y' | 'a' => Some(today.minus_months(12 * n)),
+        'd' | 'j' => Some(minus_days(today, n)),
+        'w' => Some(minus_days(today, 7 * n)),
+        'm' => Some(minus_months(today, n)),
+        'y' | 'a' => Some(minus_months(today, 12 * n)),
         _ => None,
     }
 }

@@ -1,104 +1,116 @@
-//! Section 5's table of words (copy.md), in one place: what the user reads
-//! when an account cannot sign in. In English until the catalogue (Sprint
-//! 5); each names the account, by its name or its address.
+//! Section 5's table of words (copy.md): what the user reads when an
+//! account cannot sign in. The words are the catalogue's (`owl-words`,
+//! section `sign_in`, keyed by the sync's reason); the background process
+//! says them in English, as the CLI and the MCP server do, and the window
+//! in the session's language. Each names the account, by its name or its
+//! address.
 //!
 //! `name` is the account's name in the configuration ("Travail"),
-//! `address` its address, `service` who refused ("Gmail", else the IMAP
-//! server's host).
+//! `address` its address, `service` who refused ([`service`], else the
+//! IMAP server's host).
 
 use owl_types::Words;
+use owl_words::{Lang, sign_in};
+
+/// The background process's language.
+const LANG: Lang = Lang::English;
+
+/// Who refused, when it is not a host: "Gmail" for a Gmail account (and
+/// only for one), else "The server".
+pub fn service(gmail: bool) -> &'static str {
+    if gmail {
+        sign_in::service::GMAIL.get(LANG)
+    } else {
+        sign_in::service::SERVER.get(LANG)
+    }
+}
 
 /// No session bus, or GNOME's accounts absent.
 pub fn goa_unavailable(name: &str) -> Words {
-    Words::new(format!(
-        "GNOME's online accounts are not available here, so {name} cannot sign in."
-    ))
+    Words::new(sign_in::goa_unavailable(LANG, name))
 }
 
 /// GNOME's accounts answered with an error of their own, not a refusal.
 pub fn goa_silent(name: &str) -> Words {
-    Words::new(format!(
-        "GNOME's online accounts did not answer, so {name} cannot sign in for now. Trying again."
-    ))
+    Words::new(sign_in::goa_silent(LANG, name))
 }
 
 /// No account of GNOME's for the address.
 pub fn goa_missing(address: &str) -> Words {
-    Words::new(format!(
-        "{address} is no longer in GNOME's online accounts. Add it again, or sign in another way."
-    ))
+    Words::new(sign_in::goa_missing(LANG, address))
 }
 
 pub fn goa_mail_off(address: &str) -> Words {
-    Words::new(format!(
-        "Mail is turned off for {address} in GNOME's online accounts."
-    ))
+    Words::new(sign_in::goa_mail_off(LANG, address))
 }
 
 /// `AttentionNeeded`, or the token refused twice.
 pub fn google_asks_again(address: &str) -> Words {
-    Words::new(format!(
-        "Google asks you to sign in to {address} again, in GNOME's online accounts."
-    ))
+    Words::new(sign_in::goa_attention(LANG, address))
 }
 
 pub fn app_password_refused(service: &str, address: &str) -> Words {
-    Words::new(format!(
-        "{service} refused the app password of {address}. Changing the account's password \
-         revokes them: create a new one."
+    Words::new(sign_in::password_refused(
+        LANG,
+        sign_in::PasswordRefused { address, service },
     ))
 }
 
 /// "Application-specific password required".
 pub fn app_password_required(service: &str, address: &str) -> Words {
-    Words::new(format!(
-        "{service} wants an app password for {address}, not the account's password."
+    Words::new(sign_in::app_password_required(
+        LANG,
+        sign_in::AppPasswordRequired { address, service },
     ))
 }
 
 pub fn imap_off(address: &str) -> Words {
-    Words::new(format!(
-        "IMAP is turned off for {address} in Gmail's settings (Forwarding and POP/IMAP)."
-    ))
+    Words::new(sign_in::imap_off(LANG, address))
 }
 
 pub fn too_many_connections(service: &str, address: &str) -> Words {
-    Words::new(format!(
-        "{service} has too many connections open for {address}, the phone's included. \
-         Trying again with one."
+    Words::new(sign_in::connections(
+        LANG,
+        sign_in::Connections { address, service },
     ))
 }
 
 /// `until`: the local time, for people ("14:20").
 pub fn limited(service: &str, address: &str, until: &str) -> Words {
-    Words::new(format!(
-        "{service} paused downloads for {address} until about {until}; the phone may be \
-         paused too."
+    Words::new(sign_in::server_limit(
+        LANG,
+        sign_in::ServerLimit {
+            address,
+            service,
+            until,
+        },
     ))
 }
 
 pub fn certificate_refused(host: &str) -> Words {
-    Words::new(format!(
-        "The connection to {host} could not be verified, so nothing was sent. Trying again in \
-         30 minutes."
-    ))
+    Words::new(sign_in::certificate(LANG, host))
 }
 
 pub fn offline(name: &str) -> Words {
-    Words::new(format!(
-        "Offline: {name}'s copy is readable and searchable here."
-    ))
+    Words::new(sign_in::offline(LANG, name))
 }
 
 /// A passing failure that the table does not name: the connection broke,
 /// or the server is busy.
 pub fn trying_again(host: &str, name: &str) -> Words {
-    Words::new(format!(
-        "The connection to {host} failed while {name} was signing in. Trying again."
+    Words::new(sign_in::trying_again(
+        LANG,
+        sign_in::TryingAgain { host, name },
     ))
 }
 
 /// A bug of ours: the account stops, in error.
 pub fn bug(name: &str, what: &str) -> Words {
-    Words::new(format!("{name} stopped on a bug of hocus-owl: {what}."))
+    Words::new(sign_in::bug(LANG, sign_in::Bug { name, what }))
+}
+
+/// The server's answer leaves out what IMAP requires (`what`): the copy
+/// stops, in error, and tries again later.
+pub fn unusable(name: &str, what: &str) -> Words {
+    Words::new(sign_in::unusable(LANG, sign_in::Unusable { name, what }))
 }

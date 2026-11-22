@@ -27,6 +27,7 @@ owl-secrets = { path = "crates/owl-secrets" }
 owl-store = { path = "crates/owl-store" }
 owl-sync = { path = "crates/owl-sync" }
 owl-types = { path = "crates/owl-types" }
+owl-words = { path = "crates/owl-words" }
 
 # The attachments' text worker's readers (decision 0004, CONT-56).
 calamine = "0.38.0"

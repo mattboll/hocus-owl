@@ -1,0 +1,160 @@
+# English, the reference: every key here is in fr.toml, with the same
+# placeholders. docs: crates/owl-words/src/lib.rs.
+
+[date]
+weekdays = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+short_weekdays = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+months = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
+short_months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+time = "{hour}:{minute:02}"
+yesterday = "yesterday"
+day_month = "{month} {day}"
+day_month_year = "{month} {day}, {year}"
+weekday_day_month = "{weekday}, {month} {day}"
+weekday_day_month_year = "{weekday}, {month} {day}, {year}"
+
+# The list's day headers (section 5).
+[date.header]
+today = "Today"
+yesterday = "Yesterday"
+this_week = "This week"
+earlier = "Earlier"
+
+[units]
+thousands = ","
+decimal = "."
+size = "{value} {unit}"
+size_units = ["B", "kB", "MB", "GB", "TB"]
+
+[duration]
+under_an_hour = "under an hour"
+hours = { one = "about {n} hour", other = "about {n} hours" }
+a_day = "about a day"
+days = { one = "about {n} day", other = "about {n} days" }
+
+# An account's state, short: the header's pill and the room's line
+# (window-reading.md, section 10), keyed by the state.
+[state]
+up_to_date = "Up to date"
+waiting_to_start = "Waiting for your go"
+connecting = "Connecting…"
+copying = "Copying {percent}%"
+paused = "Copy paused"
+limited = "Resumes around {at}"
+gmail_limit = "Gmail limits until {at}"
+server_limit = "The server limits until {at}"
+offline = "Offline"
+needs_sign_in = "Sign in again"
+unavailable = "Cannot connect"
+imap_off = "IMAP off in Gmail"
+connections = "One connection only"
+retry_at = "Trying again at {at}"
+disk_full = "Disk full"
+error = "Stopped"
+incomplete = "Copy incomplete"
+# The copy panel, when the copy is stopped: the pill after it.
+stopped = "Stopped: {state}"
+
+# A state's banner, for the current account, when there is something to
+# do or know.
+[state.banner]
+waiting_to_start = "{name}'s copy waits for your go"
+gmail_limit = "Gmail paused downloads for {address} until about {at}"
+server_limit = "The server paused downloads for {address} until about {at}"
+offline = "Offline since {at}"
+bug = "{name} stopped on a bug of hocus-owl"
+
+# What a banner offers.
+[state.action]
+see_before_copying = "See before copying"
+sign_in_again = "Sign in again"
+open_online_accounts = "Open GNOME's online accounts"
+imap_server = "An IMAP server"
+create_app_password = "Create an app password"
+paste_new = "Paste the new one"
+open_gmail_settings = "Open Gmail's settings"
+show_copy = "Show where the copy is"
+copy_report = "Copy the report"
+
+# Signing in (copy.md, section 5), keyed by the sync's reason. Each names
+# the account; `service` is who refused (`service.gmail`, else the IMAP
+# server's host).
+[sign_in]
+goa_unavailable = "GNOME's online accounts are not available here, so {name} cannot sign in."
+goa_silent = "GNOME's online accounts did not answer, so {name} cannot sign in for now. Trying again."
+goa_missing = "{address} is no longer in GNOME's online accounts. Add it again, or sign in another way."
+goa_mail_off = "Mail is turned off for {address} in GNOME's online accounts."
+goa_attention = "Google asks you to sign in to {address} again, in GNOME's online accounts."
+password_refused = "{service} refused the app password of {address}. Changing the account's password revokes them: create a new one."
+app_password_required = "{service} wants an app password for {address}, not the account's password."
+imap_off = "IMAP is turned off for {address} in Gmail's settings (Forwarding and POP/IMAP)."
+connections = "{service} has too many connections open for {address}, the phone's included. Trying again with one."
+server_limit = "{service} paused downloads for {address} until about {until}; the phone may be paused too."
+certificate = "The connection to {host} could not be verified, so nothing was sent. Trying again in 30 minutes."
+offline = "Offline: {name}'s copy is readable and searchable here."
+trying_again = "The connection to {host} failed while {name} was signing in. Trying again."
+bug = "{name} stopped on a bug of hocus-owl: {what}."
+unusable = "The server's answer cannot be used ({what}), so {name}'s copy stopped. Trying again in 5 minutes."
+
+[sign_in.service]
+gmail = "Gmail"
+server = "The server"
+
+# Where the copy is, in the background process's words (copy.md, section
+# 10): `hocus-owl status` and the link's `words`.
+[status]
+connecting = "{name} is connecting to its server."
+waiting_to_start = "{name}'s copy waits for your go: nothing is copied before it."
+copying = "Copying {what}: {done} of {of}."
+paused = "{name}'s copy is paused: nothing more is fetched until you resume it."
+paused_kept = "{name}'s copy is paused: nothing more is fetched until you resume it, even after a restart."
+resumes = "{name}'s copy resumes."
+budget_spent = "{name}'s copy fetched its {budget} of the last 24 hours: it resumes at about {at}."
+maybe_hidden = "Everything the server shows of {name} is here, but Gmail may hide some of it from IMAP: the copy is not complete while its settings do."
+up_to_date = "{name} is up to date: every message is here."
+disk_full = "The disk is full: no more mail is copied into this account until space is back."
+disk_error = "The disk refused a write: no more mail is copied into this account until it takes writes again."
+connection_broke = "The connection broke while {name} was copying. Trying again."
+store_refused = "{name}'s copy stopped: its store refused ({error}). Trying again in 5 minutes."
+
+# The copy's three steps, as `status.copying` names them.
+[status.phase]
+headers = "the headers"
+recent = "the last 30 days"
+rest = "the rest, newest first"
+
+# `hocus-owl status`, line by line.
+[status.cli]
+no_account = "The background process runs, with no account yet."
+account = "{who}: {said}"
+copying = "copying {what}, {done} of {of}; {budget}"
+left = "; {left} left"
+budget = "{used} of today's {of}"
+held = { one = "{id}: {messages} message here, {size} on disk.", other = "{id}: {messages} messages here, {size} on disk." }
+nothing_sent = "Wire: nothing sent."
+sent = "Sent: {verbs}."
+refused = "Refused: {verbs}."
+received = "Received: {size}."
+none = "none"
+
+# The search's problems (search-mcp.md, section 2), keyed by the query's
+# problem; `name` is the operator's.
+[query]
+empty = "Type a word or a filter."
+too_long = "A search holds at most {max} characters."
+too_many_parts = "A search holds at most {max} words and filters."
+or = "OR is not supported yet: every word must match."
+parentheses = "Parentheses are not supported yet: every word must match."
+braces = "Braces {{ }} are not supported yet: every word must match."
+from = "from: needs a name or an address, such as from:helene or from:ateliers-vauquois.example."
+to = "to: needs a name or an address, such as to:helene."
+subject = "subject: needs a word, or words in quotes, such as subject:\"compte rendu\"."
+filename = "filename: needs a name or an extension, such as filename:pdf."
+label = "label: needs a label, such as label:projets/ete."
+has = "has: takes attachment."
+is = "is: takes unread or read."
+in = "in: takes inbox, sent, drafts, trash, spam or anywhere."
+no_date = "{name}: needs a date such as 2024-03-05, 05/03/2024, mars 2024 or 2024."
+not_a_date = "{name}: needs a date such as 2024-03-05, 05/03/2024, mars 2024 or 2024; {value} is not a date."
+age = "{name}: needs an age such as 7d (days), 2w (weeks), 3m (months) or 1y (years)."
+two_digit_year = "{name}: needs the year in four digits, such as 05/03/2024; {value} could be more than one date."

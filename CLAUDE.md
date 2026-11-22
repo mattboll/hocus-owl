@@ -139,8 +139,8 @@ fixtures live in `crates/owl-bench/fixtures/<name>/`, each with its
 `SOURCE`. `Proxy::start(dovecot.addr())` puts the fault proxy, in the
 test's process, between client and server; the test scripts it (`cut`,
 `cut_after_answer("UID MOVE")`, `drop_command`, `delay`, `freeze`,
-`refuse`, `limit`, `cut_after_bytes`) and reads what it did (`record`,
-`wait_for`).
+`refuse`, `limit`, `cut_after_bytes`, `hide_in_answers`) and reads what
+it did (`record`, `wait_for`).
 
 Gmail without a Gmail server (copy.md section 13): `gmail_dovecot()`
 hides QRESYNC and adds All Mail as a virtual mailbox (`ALL_MAIL`), and
@@ -240,8 +240,8 @@ address only, and refuse an account without the label
 `hocus-owl-test-account` (`owl_bench::labelled_test_account`), made by
 hand in Gmail's web page. `owl-sync`'s (`tests/gmail.rs`) copy into the
 test's sandbox, and keep up on the default schedule (a new mail within
-10 s is IDLE's); `owl-mcp`'s `gmail::mcp_reads` has the background
-process copy it (on the developer's session bus, for GNOME's accounts
+a minute is IDLE's, the delay printed); `owl-mcp`'s `gmail::mcp_reads`
+has the background process copy it (on the developer's session bus, for GNOME's accounts
 only), then reads it through `hocus-owl mcp`. Their "phone"
 (`owl_bench::GmailPhone`, a raw IMAP client) appends a small mail and
 sets the test label on it, as copy.md section 13 allows. Run them on
@@ -316,6 +316,22 @@ a second. `hocus-owl status` says it in words (`--json` as objects,
 pause|resume [ACCOUNT]` is the copy panel's button until Sprint 5. Each
 account's `daily-budget-mb` (2000) sets its budget; its tests are the
 daemon's `sync::`.
+
+The words people read (window-reading.md section 3) are `owl-words`'
+catalogue: `words/en.toml` (the reference) and `words/fr.toml`, the same
+keys, compiled by its build script (`src/compile.rs`, ported from
+Hocuspanda's `hocus-words`) into `owl_words::<section>::<KEY>.get(lang)`
+for a text, `owl_words::<section>::<key>(lang, …)` for one with
+placeholders (a struct of named fields when several) or a plural (`{ one
+= "…", other = "…" }`, both forms in both files), and lists. The build
+stops on a key one file lacks, a placeholder the other does not have, or
+a plural without its forms, naming them; French's narrow no-break spaces
+are put by the compiler, so the files have plain ones. `Lang` comes from
+`LC_ALL`, `LC_MESSAGES`, `LANG` (`Lang::from_lookup` in tests);
+`owl_words::when` and `owl_words::number` write dates and numbers as the
+mockup does. The background process, the CLI and the MCP server speak
+English (`owl_secrets::words`, the daemon's status, `owl_query`'s
+`Display`); the window, the session's language.
 
 Paths: configuration `$XDG_CONFIG_HOME/hocus-owl/config.toml`; an
 account's store `$XDG_DATA_HOME/hocus-owl/<account id>/`; the socket
