@@ -1,7 +1,9 @@
 //! `Row`: a conversation in a list (the mockup's `.row`): the avatar with
 //! the unread dot; who, the message count, "suspect", the red dot, the
 //! time; the subject in bold and the snippet; then, when one applies, its
-//! chips and their line. Open, it takes the account's wash and its bar.
+//! chips and their line. Open, it takes the account's wash and its bar. In
+//! an all-accounts search, its account in its colour; in a search, where
+//! a word was found when only an attachment's text holds it.
 
 use iced::widget::{Space, button, column, container, row};
 use iced::{Alignment, Border, Color, Element, Length, Padding};
@@ -10,6 +12,7 @@ use crate::fonts;
 use crate::theme::Look;
 use crate::ui::avatar::avatar;
 use crate::ui::chip::{self, chip};
+use crate::ui::icon::{Icon, icon};
 use crate::ui::text;
 
 /// Its height in a list, two lines: 7 + 19.6 + 1 + 18.9 + 7, rounded.
@@ -40,6 +43,8 @@ pub struct Row<Message> {
     suspect: Option<String>,
     chips: Vec<Chip>,
     tagline: Option<String>,
+    found: Option<String>,
+    account: Option<(String, Color)>,
     open: bool,
     cursor: bool,
     on_press: Option<Message>,
@@ -67,6 +72,8 @@ pub fn conversation_row<Message>(
         suspect: None,
         chips: Vec::new(),
         tagline: None,
+        found: None,
+        account: None,
         open: false,
         cursor: false,
         on_press: None,
@@ -139,6 +146,20 @@ impl<Message> Row<Message> {
         self
     }
 
+    /// Where a search's word was found, after a clip: "trouvé dans le
+    /// texte de devis.pdf".
+    pub fn found(mut self, words: Option<String>) -> Self {
+        self.found = words;
+        self
+    }
+
+    /// Its account, named in its colour (`.acctg`): an all-accounts
+    /// search's.
+    pub fn account(mut self, name: impl Into<String>, colour: Color) -> Self {
+        self.account = Some((name.into(), colour));
+        self
+    }
+
     /// In the reader.
     pub fn open(mut self, open: bool) -> Self {
         self.open = open;
@@ -158,12 +179,36 @@ impl<Message> Row<Message> {
 
     /// Its height in a list.
     pub fn height(&self) -> f32 {
-        if self.chips.is_empty() && self.tagline.is_none() {
+        if !self.third_line() {
             HEIGHT
         } else {
             HEIGHT_CHIPS
         }
     }
+}
+
+impl<Message> Row<Message> {
+    fn third_line(&self) -> bool {
+        !self.chips.is_empty() || self.tagline.is_some() || self.found.is_some()
+    }
+}
+
+/// An account's name after a square of its colour (`.acctg`).
+fn account_tag<'a, Message: 'a>(name: String, colour: Color) -> Element<'a, Message> {
+    row![
+        container(Space::new().width(8).height(8)).style(move |_| container::Style {
+            background: Some(colour.into()),
+            border: Border::default().rounded(2.0),
+            ..container::Style::default()
+        }),
+        text(name)
+            .size(11.0)
+            .font(fonts::MANROPE_BOLD)
+            .color(colour),
+    ]
+    .spacing(4)
+    .align_y(Alignment::Center)
+    .into()
 }
 
 /// The red dot of an important mail, with its halo (`.impdot`).
@@ -197,6 +242,7 @@ impl<'a, Message: Clone + 'a> From<Row<Message>> for Element<'a, Message> {
         let look = r.look;
         let t = look.t;
         let height = r.height();
+        let third = r.third_line();
         let (who_font, who_ink, time_font, time_ink, subject_font, subject_ink) = if r.unread {
             (
                 fonts::MANROPE_EXTRABOLD,
@@ -235,6 +281,9 @@ impl<'a, Message: Clone + 'a> From<Row<Message>> for Element<'a, Message> {
             l1 = l1.push(text(r.count.to_string()).size(11.5).color(t.faint));
         }
         l1 = l1.push(Space::new().width(Length::Fill));
+        if let Some((name, colour)) = r.account {
+            l1 = l1.push(account_tag(name, colour));
+        }
         if let Some(words) = r.suspect {
             l1 = l1.push(chip(look, chip::Kind::Suspect, words));
         }
@@ -260,13 +309,23 @@ impl<'a, Message: Clone + 'a> From<Row<Message>> for Element<'a, Message> {
         }
 
         let mut lines = column![l1, l2].spacing(1).width(Length::Fill);
-        if !r.chips.is_empty() || r.tagline.is_some() {
+        if third {
             let mut l3 = row![].spacing(5).align_y(Alignment::Center);
             for c in r.chips {
                 l3 = l3.push(chip(look, c.kind, c.words));
             }
             if let Some(line) = r.tagline {
                 l3 = l3.push(text(line).size(11.5).color(t.faint).width(Length::Fill));
+            }
+            if let Some(found) = r.found {
+                l3 = l3.push(
+                    row![
+                        icon(Icon::Clip, 12.0, t.faint),
+                        text(found).size(11.5).color(t.faint).width(Length::Fill),
+                    ]
+                    .spacing(4)
+                    .align_y(Alignment::Center),
+                );
             }
             lines = lines.push(container(l3).padding(Padding::default().top(3.0)));
         }

@@ -8,6 +8,7 @@ mod driven;
 mod link;
 mod list;
 mod reading;
+mod search;
 mod shots;
 mod sidebar;
 mod theme;

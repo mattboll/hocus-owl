@@ -27,6 +27,8 @@ pub enum Icon {
     Chevron,
     /// Points down: an open fold.
     ChevronDown,
+    /// A paper clip: an attachment.
+    Clip,
     /// Points left: back to the list.
     ChevronLeft,
     Inbox,
@@ -42,7 +44,7 @@ pub enum Icon {
     Play,
 }
 
-const ICONS: usize = 22;
+const ICONS: usize = 23;
 
 impl Icon {
     const ALL: [Icon; ICONS] = [
@@ -59,6 +61,7 @@ impl Icon {
         Icon::SpinQuarter,
         Icon::Chevron,
         Icon::ChevronDown,
+        Icon::Clip,
         Icon::ChevronLeft,
         Icon::Inbox,
         Icon::Sent,
@@ -105,6 +108,10 @@ impl Icon {
             Icon::SpinQuarter => (r#"<path d="M4.72 4.72A10.3 10.3 0 0 1 19.28 4.72"/>"#, 3.4),
             Icon::Chevron => (r#"<path d="M9 6l6 6-6 6"/>"#, 2.0),
             Icon::ChevronDown => (r#"<path d="M6 9l6 6 6-6"/>"#, 2.0),
+            Icon::Clip => (
+                r#"<path d="M19.5 11.5l-7.6 7.6a4.6 4.6 0 0 1-6.5-6.5l8-8a3.1 3.1 0 0 1 4.4 4.4l-8 8a1.5 1.5 0 0 1-2.2-2.2l7.3-7.3"/>"#,
+                1.7,
+            ),
             Icon::ChevronLeft => (r#"<path d="M15 6l-6 6 6 6"/>"#, 2.0),
             Icon::Inbox => (
                 r#"<path d="M3.5 13.5l2.6-7.2A2 2 0 0 1 8 5h8a2 2 0 0 1 1.9 1.3l2.6 7.2V18a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 18z"/><path d="M3.5 13.5h4.5l1.5 2.5h5l1.5-2.5h4.5"/>"#,

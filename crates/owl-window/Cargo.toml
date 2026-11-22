@@ -35,6 +35,9 @@ iced = { workspace = true, features = [
 chrono.workspace = true
 owl-config.workspace = true
 owl-link.workspace = true
+# The search's query language: its parts and spans for the chips, its
+# errors' words.
+owl-query.workspace = true
 # The bundled fonts the reader shares; the reader itself comes with the
 # reader's lot.
 owl-reader.workspace = true

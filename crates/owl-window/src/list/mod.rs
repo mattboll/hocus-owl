@@ -9,6 +9,7 @@
 mod view;
 
 pub use view::{Context, WIDTH};
+pub(crate) use view::{Shown, conversation_row};
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -76,7 +77,7 @@ pub enum Days {
 }
 
 impl Days {
-    fn of(day: Day, today: Day) -> Days {
+    pub(crate) fn of(day: Day, today: Day) -> Days {
         match today.to_days() - day.to_days() {
             ..=0 => Days::Today,
             1 => Days::Yesterday,

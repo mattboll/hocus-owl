@@ -1344,3 +1344,88 @@ async fn the_sidebar_and_the_states() {
         }
     }
 }
+
+/// Search (window-reading.md, section 7) on the world: S21's query in
+/// Perso, its PDF's text found; S22's client in Travail by year; chips of
+/// every kind; all accounts, each row naming its own; an error with its
+/// span and the operators' list, `OR` refused; no result.
+#[tokio::test]
+#[ignore = "the maintainer's screenshots: OWL_SHOTS=<folder> … --run-ignored only"]
+async fn the_search() {
+    use owl_window::search::{Msg, Scope};
+
+    let dir = shots();
+    let bench = Bench::new();
+    bench.seed_search_world();
+    let size = (1280.0, 800.0);
+    for scheme in [Scheme::Light, Scheme::Dark] {
+        for lang in Lang::ALL {
+            let suffix = format!("{}-{}", scheme_name(scheme), lang.code());
+            let mut window = crate::common::travail_window(&bench, lang, scheme).await;
+            let look = window.look();
+            let shot = async |window: &mut Window, name: &str, msgs: Vec<Msg>| {
+                for msg in msgs {
+                    let task = window.update(Message::Search(msg));
+                    run(window, task).await;
+                }
+                shoot(
+                    &dir,
+                    &format!("search-{name}-{suffix}"),
+                    size,
+                    look,
+                    window.view(),
+                );
+            };
+            let query = |text: &str| vec![Msg::Input(text.to_owned()), Msg::Run];
+
+            shot(
+                &mut window,
+                "typed",
+                vec![Msg::Input("vauquois has:attach".to_owned())],
+            )
+            .await;
+            shot(&mut window, "client-by-year", query("vauquois")).await;
+            shot(
+                &mut window,
+                "chips",
+                query("vauquois has:attachment -from:ritter after:mars 2016 before:2018 \"application des stocks\" appli*"),
+            )
+            .await;
+            shot(&mut window, "found-in-pdf", query("inventaire")).await;
+            shot(&mut window, "all-accounts", {
+                let mut msgs = query("devis");
+                msgs.push(Msg::Scope(Scope::All));
+                msgs
+            })
+            .await;
+            shot(
+                &mut window,
+                "error-date",
+                query("facture before:31/02/2024"),
+            )
+            .await;
+            shot(&mut window, "error-or", query("devis OR facture")).await;
+            shot(&mut window, "nothing", query("zeppelin")).await;
+
+            // S21 in Perso: the 2023 report found in its PDF's text.
+            let task = window.update(Message::Search(Msg::Clear));
+            run(&mut window, task).await;
+            let task = window.update(Message::Sidebar(owl_window::sidebar::Message::Room(id(
+                "perso",
+            ))));
+            run(&mut window, task).await;
+            let look = window.look();
+            for msg in query("énergétique has:attachment before:2024") {
+                let task = window.update(Message::Search(msg));
+                run(&mut window, task).await;
+            }
+            shoot(
+                &dir,
+                &format!("search-perso-energie-{suffix}"),
+                size,
+                look,
+                window.view(),
+            );
+        }
+    }
+}
