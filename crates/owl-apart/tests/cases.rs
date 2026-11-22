@@ -81,6 +81,8 @@ fn reasons_add_up_and_keep_the_store_s_bits() {
     assert!(secret.contains(Reason::Secret) && !secret.contains(Reason::Unsure));
     assert!(Reasons::from_bits(2).contains(Reason::Confidential));
     assert!(Reasons::from_bits(4).contains(Reason::Unsure));
+    // The store counts unsure whatever the toggles say, by this bit.
+    assert!(Reasons::from_bits(owl_store::APART_UNSURE).contains(Reason::Unsure));
     assert!(Reasons::default().is_empty());
 }
 
