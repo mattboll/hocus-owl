@@ -2,7 +2,7 @@
 //! tests: a sandbox per test, helper programs stopped by their PID, a
 //! private D-Bus and keyring, a private Dovecot with "the phone", the fault
 //! proxy and its Gmail layer, a fake GNOME Online Accounts, and the Gmail
-//! gate. Tests only: it panics, with words that say what is wrong, where a
+//! gate with the test account's phone. Tests only: it panics, with words that say what is wrong, where a
 //! program would handle the error.
 //!
 //! Start helpers from the test's own thread: their parent-death signal
@@ -14,6 +14,7 @@ mod dbus;
 mod dovecot;
 mod gate;
 mod gmail_layer;
+mod gmail_phone;
 mod goa;
 mod ours;
 mod process;
@@ -34,6 +35,7 @@ pub use gmail_layer::{
     Gmail, GmailControl, LIMITED, Locale, Refusal, XOAUTH2_CHALLENGE, XOAUTH2_REFUSED,
     base64_decode, base64_encode, gmail_msgid,
 };
+pub use gmail_phone::{GmailPhone, RawGmail, small_mail};
 pub use goa::{FakeGoa, GOA_NAME, GOA_PATH, GoaAccount, Tokens};
 pub use ours::ours;
 pub use process::{Helper, MissingProgram, find_program, program};
