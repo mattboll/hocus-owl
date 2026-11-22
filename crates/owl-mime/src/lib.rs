@@ -12,6 +12,7 @@
 mod ids;
 mod params;
 mod parts;
+mod provenance;
 mod text;
 mod visible;
 mod words;
@@ -21,6 +22,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use mail_parser::{AddressList, MessageParser, MessageRef};
 
 pub use params::parameter;
+pub use provenance::{Authentication, Link};
 pub use visible::{Visible, visible_text};
 pub use words::decode_words;
 
@@ -110,6 +112,26 @@ pub struct Message {
     pub hidden_text: String,
     /// Characters of `hidden_text`, but spaces: the window's indicator.
     pub hidden_chars: u64,
+    /// The links of the visible text, with their real targets: `http`,
+    /// `https` and `mailto` only (CONT-13).
+    pub links: Vec<Link>,
+    /// Links of any other scheme, or relative, left out.
+    pub links_dropped: u64,
+    /// Each `Authentication-Results` field, unfolded, topmost first: see
+    /// [`Message::authentication`].
+    pub authentication_results: Vec<String>,
+    /// CONT-15's warnings, in plain words: doubled From, Sender, Date or
+    /// Subject fields, several senders, a name showing another address.
+    pub warnings: Vec<String>,
+}
+
+impl Message {
+    /// What the account's own server checked: the topmost
+    /// `Authentication-Results` of its `authserv_id` (`mx.google.com` on
+    /// Gmail); any other is ignored, being forgeable.
+    pub fn authentication(&self, authserv_id: &str) -> Option<Authentication> {
+        provenance::authentication(&self.authentication_results, authserv_id)
+    }
 }
 
 /// Parses `raw` (a whole message, or only its header fields), dated
@@ -181,6 +203,17 @@ fn read(raw: &[u8], internal_date: i64) -> Option<Message> {
         .chars()
         .filter(|c| !c.is_whitespace())
         .count() as u64;
+    let (links, dropped) = provenance::classify(body.links);
+    message.links = links;
+    message.links_dropped = dropped;
+    message.authentication_results = provenance::authentication_results(&root);
+    let from: Vec<Address> = message
+        .addresses
+        .iter()
+        .filter(|a| a.role == Role::From)
+        .cloned()
+        .collect();
+    message.warnings = provenance::warnings(&root, &from);
     message.attachments = parts::attachments(&root);
     Some(message)
 }

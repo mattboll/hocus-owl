@@ -52,6 +52,9 @@ const BLOCKS: [&str; 16] = [
 pub struct Visible {
     pub visible: String,
     pub hidden: String,
+    /// The links a reader sees, as written: each anchor's visible text and
+    /// its `href`. A link hidden whole is not one of them.
+    pub links: Vec<(String, String)>,
 }
 
 /// The visible and the hidden text of an HTML document.
@@ -71,6 +74,7 @@ pub fn visible_text(html: &str) -> Visible {
     for node in &walked.removed {
         detach(node);
     }
+    let links = links(&dom.document);
     let visible = if walked.depth <= MAX_DEPTH {
         render(&dom.document).unwrap_or(walked.visible)
     } else {
@@ -79,7 +83,31 @@ pub fn visible_text(html: &str) -> Visible {
     Visible {
         visible: tidy(&visible),
         hidden: tidy(&walked.hidden),
+        links,
     }
+}
+
+/// Each `<a href>` left once hidden text is gone, with its text, in
+/// document order.
+fn links(document: &Handle) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    let mut stack = vec![document.clone()];
+    while let Some(node) = stack.pop() {
+        if !matches!(node.data, NodeData::Element { .. } | NodeData::Document) {
+            continue;
+        }
+        if name_of(&node).as_deref() == Some("a")
+            && let Some(href) = attribute(&node, "href")
+        {
+            let mut text = String::new();
+            text_of(&node, &mut text);
+            let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+            out.push((text, href.trim().to_owned()));
+            continue;
+        }
+        stack.extend(node.children.borrow().iter().rev().cloned());
+    }
+    out
 }
 
 fn render(document: &Handle) -> Option<String> {
@@ -245,7 +273,7 @@ fn walk(document: &Handle, sheet: &StyleSheet<'_>) -> Walked {
                 }
                 stack.push(Visit::Leave(BLOCKS.contains(&name.as_str())));
                 if seen.gone {
-                    collect_hidden(&node, &mut out.hidden);
+                    text_of(&node, &mut out.hidden);
                     continue;
                 }
                 seen
@@ -263,8 +291,9 @@ fn walk(document: &Handle, sheet: &StyleSheet<'_>) -> Walked {
     out
 }
 
-/// The text of a subtree nothing of which shows.
-fn collect_hidden(node: &Handle, out: &mut String) {
+/// The text of a subtree, scripts and styles left out: all of it hidden
+/// when nothing of it shows, all of it seen once the hidden is detached.
+fn text_of(node: &Handle, out: &mut String) {
     let mut stack = vec![node.clone()];
     while let Some(node) = stack.pop() {
         match &node.data {

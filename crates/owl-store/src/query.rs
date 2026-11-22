@@ -61,6 +61,30 @@ pub struct Cursor {
 }
 
 impl Cursor {
+    /// A first page's cursor that keeps `snapshot`: what pages after it
+    /// see, without skipping anything.
+    pub fn start(snapshot: i64) -> Cursor {
+        Cursor {
+            snapshot,
+            newest: i64::MAX,
+            conversation: i64::MAX,
+        }
+    }
+
+    /// The next page starts after `last`, a conversation of a page read
+    /// under `snapshot`: how pages of several accounts are merged.
+    pub fn after(snapshot: i64, last: &Conversation) -> Cursor {
+        Cursor {
+            snapshot,
+            newest: last.date,
+            conversation: last.id.key(),
+        }
+    }
+
+    pub fn snapshot(&self) -> i64 {
+        self.snapshot
+    }
+
     /// As the link carries it.
     pub fn encode(&self) -> String {
         format!("{}.{}.{}", self.snapshot, self.newest, self.conversation)
@@ -88,11 +112,39 @@ pub enum ConversationId {
 
 impl ConversationId {
     /// The SQL's key: a conversation's id, or minus a lone message's.
-    fn from_key(key: i64) -> ConversationId {
+    pub(crate) fn from_key(key: i64) -> ConversationId {
         if key > 0 {
             ConversationId::Thread(ThreadId(key))
         } else {
             ConversationId::Message(LocalId(-key))
+        }
+    }
+
+    pub(crate) fn key(self) -> i64 {
+        match self {
+            ConversationId::Thread(ThreadId(id)) => id,
+            ConversationId::Message(LocalId(id)) => -id,
+        }
+    }
+
+    /// As [`ConversationId`]'s `Display` writes it: `t1832`, or `m4512`
+    /// for a message not in a conversation yet.
+    pub fn parse(text: &str) -> Option<ConversationId> {
+        let (kind, number) = text.split_at_checked(1)?;
+        let number: i64 = number.parse().ok().filter(|n| *n > 0)?;
+        match kind {
+            "t" => Some(ConversationId::Thread(ThreadId(number))),
+            "m" => Some(ConversationId::Message(LocalId(number))),
+            _ => None,
+        }
+    }
+}
+
+impl std::fmt::Display for ConversationId {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            ConversationId::Thread(ThreadId(id)) => write!(f, "t{id}"),
+            ConversationId::Message(LocalId(id)) => write!(f, "m{id}"),
         }
     }
 }
@@ -126,6 +178,8 @@ pub struct Conversation {
 /// What a search found.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Results {
+    /// The newest message this search could see: the next pages keep it.
+    pub snapshot: i64,
     /// Matching conversations and messages, exact.
     pub conversations: u64,
     pub messages: u64,
@@ -323,48 +377,69 @@ fn view(waiting: &std::collections::HashMap<LocalId, bool>, server: String) -> S
     format!("{expression} ELSE ({server}) END")
 }
 
-pub(crate) fn run(
+/// What an audience's results are filtered by.
+pub(crate) enum Filter<'a> {
+    /// Nothing is set apart: the user, or an agent reading everything.
+    Everything,
+    /// Set-apart conversations are stubs, and no content part finds them.
+    Apart { mask: u8, senders: &'a [String] },
+    /// An account closed to agents: nothing is found.
+    Closed,
+}
+
+impl Audience {
+    pub(crate) fn filter(&self) -> Filter<'_> {
+        match self {
+            Audience::User
+            | Audience::Agent {
+                read: AgentsRead::All,
+                ..
+            } => Filter::Everything,
+            Audience::Agent {
+                read: AgentsRead::AllButSetApart,
+                mask,
+                senders,
+            } => Filter::Apart {
+                mask: *mask,
+                senders,
+            },
+            Audience::Agent {
+                read: AgentsRead::Nothing,
+                ..
+            } => Filter::Closed,
+        }
+    }
+}
+
+/// The newest message a first page could see: a cursor keeps it.
+pub(crate) fn snapshot_now(db: &Connection) -> Result<i64, StoreError> {
+    db.query_row("SELECT coalesce(max(id), 0) FROM messages", [], |r| {
+        r.get(0)
+    })
+    .map_err(StoreError::sqlite("reading the newest message"))
+}
+
+/// A query's SQL up to `matched (id, c, d)`: every message the query
+/// matches, its conversation's key and its date; `apart (c)` too when set
+/// apart applies.
+pub(crate) struct Built {
+    pub ctes: Vec<String>,
+    pub bind: Vec<Value>,
+}
+
+pub(crate) fn build(
     db: &Connection,
     query: &Query,
-    audience: &Audience,
-    limit: u32,
-    cursor: Option<Cursor>,
-) -> Result<Results, StoreError> {
-    let (mask, senders) = match audience {
-        Audience::User
-        | Audience::Agent {
-            read: AgentsRead::All,
-            ..
-        } => (None, &[][..]),
-        Audience::Agent {
-            read: AgentsRead::AllButSetApart,
-            mask,
-            senders,
-        } => (Some(*mask), &senders[..]),
-        // Refused before it gets here, in words; here, nothing is found.
-        Audience::Agent {
-            read: AgentsRead::Nothing,
-            ..
-        } => return Ok(Results::default()),
-    };
-    let limit = limit.clamp(1, MAX_PAGE) as usize;
-    let snapshot = match cursor {
-        Some(c) => c.snapshot,
-        None => db
-            .query_row("SELECT coalesce(max(id), 0) FROM messages", [], |r| {
-                r.get(0)
-            })
-            .map_err(StoreError::sqlite("reading the newest message"))?,
-    };
-
+    apart: Option<(u8, &[String])>,
+    snapshot: i64,
+) -> Result<Built, StoreError> {
     let mut bind = Bind::default();
     let mut ctes = Vec::new();
-    if let Some(mask) = mask {
+    if let Some((mask, senders)) = apart {
         ctes.push(apart_cte(mask, senders, &mut bind));
     }
     let mut candidates = Vec::new();
     let mut wheres = vec![format!("m.id <= {}", bind.add(snapshot))];
-
     let needs = |f: fn(&Term) -> bool| query.parts.iter().any(|p| f(&p.term));
     let mailboxes = Mailboxes::read(db)?;
     let waiting = if needs(|t| matches!(t, Term::Is(_) | Term::In(Place::Inbox))) {
@@ -511,7 +586,7 @@ pub(crate) fn run(
             wheres.push(format!("NOT {}", located(&bins)));
         }
     }
-    if mask.is_some() && query.parts.iter().any(|p| reads_content(&p.term)) {
+    if apart.is_some() && query.parts.iter().any(|p| reads_content(&p.term)) {
         wheres.push("coalesce(m.thread, -m.id) NOT IN apart".to_owned());
     }
 
@@ -528,12 +603,34 @@ pub(crate) fn run(
             FROM {from} WHERE {})",
         wheres.join(" AND ")
     ));
+    Ok(Built { ctes, bind: bind.0 })
+}
+
+pub(crate) fn run(
+    db: &Connection,
+    query: &Query,
+    audience: &Audience,
+    limit: u32,
+    cursor: Option<Cursor>,
+) -> Result<Results, StoreError> {
+    let apart = match audience.filter() {
+        Filter::Everything => None,
+        Filter::Apart { mask, senders } => Some((mask, senders)),
+        // Refused before it gets here, in words; here, nothing is found.
+        Filter::Closed => return Ok(Results::default()),
+    };
+    let limit = limit.clamp(1, MAX_PAGE) as usize;
+    let snapshot = match cursor {
+        Some(c) => c.snapshot,
+        None => snapshot_now(db)?,
+    };
+    let Built { mut ctes, bind } = build(db, query, apart, snapshot)?;
     // One max() per group: the bare `id` is then the newest message's.
     ctes.push(
         "groups AS (SELECT c, max(d) AS newest, id, count(*) AS matching FROM matched GROUP BY c)"
             .to_owned(),
     );
-    let set_apart = if mask.is_some() { "c IN apart" } else { "0" };
+    let set_apart = if apart.is_some() { "c IN apart" } else { "0" };
     let sql = format!(
         "WITH {} SELECT c, newest, id, matching,
              CAST(strftime('%Y', newest, 'unixepoch', 'localtime') AS INTEGER), {set_apart}
@@ -544,7 +641,7 @@ pub(crate) fn run(
         .prepare(&sql)
         .map_err(StoreError::sqlite("preparing a search"))?;
     let mut groups: Vec<Group> = statement
-        .query_map(params_from_iter(&bind.0), |r| {
+        .query_map(params_from_iter(&bind), |r| {
             Ok(Group {
                 key: r.get(0)?,
                 newest: r.get(1)?,
@@ -559,6 +656,7 @@ pub(crate) fn run(
     drop(statement);
 
     let mut results = Results {
+        snapshot,
         conversations: groups.len() as u64,
         messages: groups.iter().map(|g| g.matching).sum(),
         ..Results::default()
@@ -626,4 +724,34 @@ pub(crate) fn run(
         });
     }
     Ok(results)
+}
+
+/// Which of the conversations `keys` are set apart for `audience`: none
+/// for the user, all of them for an account closed to agents.
+pub(crate) fn apart_among(
+    db: &Connection,
+    audience: &Audience,
+    keys: &[i64],
+) -> Result<std::collections::HashSet<i64>, StoreError> {
+    let (mask, senders) = match audience.filter() {
+        Filter::Everything => return Ok(Default::default()),
+        Filter::Closed => return Ok(keys.iter().copied().collect()),
+        Filter::Apart { mask, senders } => (mask, senders),
+    };
+    if keys.is_empty() {
+        return Ok(Default::default());
+    }
+    let mut bind = Bind::default();
+    let cte = apart_cte(mask, senders, &mut bind);
+    let sql = format!(
+        "WITH {cte} SELECT c FROM apart WHERE c IN ({})",
+        ids(keys.iter().copied())
+    );
+    let mut statement = db
+        .prepare(&sql)
+        .map_err(StoreError::sqlite("preparing what is set apart"))?;
+    statement
+        .query_map(params_from_iter(&bind.0), |r| r.get(0))
+        .and_then(|rows| rows.collect())
+        .map_err(StoreError::sqlite("reading what is set apart"))
 }

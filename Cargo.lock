@@ -1418,12 +1418,14 @@ name = "owl-daemon"
 version = "0.1.0"
 dependencies = [
  "chrono",
+ "owl-apart",
  "owl-bench",
  "owl-config",
  "owl-extract",
  "owl-imap",
  "owl-link",
  "owl-mime",
+ "owl-query",
  "owl-secrets",
  "owl-store",
  "owl-sync",

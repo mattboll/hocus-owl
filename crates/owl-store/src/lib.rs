@@ -14,6 +14,7 @@ mod ledger;
 mod query;
 mod read;
 mod reader;
+mod reading;
 pub mod schema;
 mod search;
 mod store;
@@ -37,6 +38,10 @@ pub use query::{
 };
 pub use read::MessageState;
 pub use reader::Reader;
+pub use reading::{
+    AttachmentCursor, AttachmentPage, AttachmentRead, AttachmentScope, Brief, ConversationRead,
+    MAX_ATTACHMENTS, MessageRead, Person, Summary,
+};
 pub use search::{Found, Hit};
 pub use store::{
     Address, AddressRole, AttachmentId, Checked, Content, DEFAULT_RESERVE, DateSource, Fetch,

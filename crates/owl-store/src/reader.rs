@@ -81,6 +81,56 @@ impl Reader {
         crate::query::run(&self.db, query, audience, limit, cursor)
     }
 
+    /// A conversation's messages, oldest first, and whether it is set
+    /// apart for `audience`; `None` when there is none such.
+    pub fn conversation_for(
+        &self,
+        id: crate::ConversationId,
+        audience: &crate::Audience,
+    ) -> Result<Option<crate::ConversationRead>, StoreError> {
+        crate::reading::conversation(&self.db, id, audience)
+    }
+
+    /// What each of a search's results says of its conversation, from its
+    /// messages up to the search's snapshot.
+    pub fn summaries(
+        &self,
+        conversations: &[crate::ConversationId],
+        snapshot: i64,
+    ) -> Result<Vec<crate::Summary>, StoreError> {
+        crate::reading::summaries(&self.db, conversations, snapshot)
+    }
+
+    /// A page of attachments, of a query's messages or a conversation's,
+    /// for `audience`: at most `limit` (clamped to 1–200).
+    pub fn attachments(
+        &self,
+        scope: crate::AttachmentScope<'_>,
+        audience: &crate::Audience,
+        limit: u32,
+        cursor: Option<crate::AttachmentCursor>,
+    ) -> Result<crate::AttachmentPage, StoreError> {
+        crate::reading::attachments(&self.db, scope, audience, limit, cursor)
+    }
+
+    /// One attachment, and whether it is set apart for `audience`.
+    pub fn attachment(
+        &self,
+        id: crate::AttachmentId,
+        audience: &crate::Audience,
+    ) -> Result<Option<(crate::AttachmentRead, bool)>, StoreError> {
+        crate::reading::attachment(&self.db, id, audience)
+    }
+
+    /// The messages a change feed names that are still here, briefly.
+    pub fn briefs(
+        &self,
+        ids: &[LocalId],
+        audience: &crate::Audience,
+    ) -> Result<Vec<crate::Brief>, StoreError> {
+        crate::reading::briefs(&self.db, ids, audience)
+    }
+
     /// The raw bytes, checked against their hash. A damaged message is
     /// only reported: marking it is the writer's.
     pub fn read_raw(&self, id: LocalId) -> Result<Vec<u8>, ReadError> {

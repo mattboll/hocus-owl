@@ -57,9 +57,9 @@ impl Handler for Toy {
                 "nothing_to_undo",
                 "Nothing to undo in Travail.",
             )),
-            Request::AddAccount { .. } | Request::StartCopy { .. } | Request::Copy { .. } => {
-                Err(Problem::new("not_here", "Not in this test."))
-            }
+            // An answer no line can hold.
+            Request::Accounts => Ok(json!({"accounts": "x".repeat(2 << 20)})),
+            _ => Err(Problem::new("not_here", "Not in this test.")),
         }
     }
 }
@@ -252,6 +252,21 @@ async fn an_over_long_line_closes_that_client_only() {
     raw.send(&format!(r#"{{"id":5,"req":"status","pad":"{padding}"}}"#))
         .await;
     assert_eq!(raw.line().await.unwrap()["id"], 5);
+}
+
+/// The background process never sends a line its clients would refuse:
+/// an answer over 1 MiB becomes an error, and the connection goes on.
+#[tokio::test(flavor = "current_thread")]
+async fn an_answer_over_a_mib_is_an_error_not_a_line() {
+    let bench = serve(None);
+    let client = Client::connect(&bench.socket, hello(Origin::Cli, None))
+        .await
+        .unwrap();
+    let Err(CallError::Answer(problem)) = client.accounts().await else {
+        panic!("the error is not an answer");
+    };
+    assert_eq!(problem.code, "answer_too_long");
+    assert_eq!(client.status().await.unwrap().accounts[0].name, "Travail");
 }
 
 #[tokio::test(flavor = "current_thread")]

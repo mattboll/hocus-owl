@@ -176,6 +176,16 @@ corpus (`OWL_BUDGET_MESSAGES`, 150,000 by default), on purpose:
 taskset -c 0-3 cargo nextest run -p owl-store search::budget --run-ignored only --no-capture
 ```
 
+Reading goes through the link (search-mcp.md sections 3, 5, 6):
+`accounts`, `search`, `conversation`, `attachments`, `attachment_text`,
+`changes`, and `set_agents_rights` (the read right, written by the
+background process). The audience is the hello's: an `mcp` hello's agent
+sees what the account's `agents-read` lets it, under `[agents] on` and 300
+reading calls a minute per agent name; `window` and `cli` see everything.
+The answers are the MCP tools' JSON (`owl_link::reading`); their tests,
+the daemon's `reading::`, seed stores with `owl_sync::whole` and set the
+set-apart verdicts in SQL.
+
 Keeping up (copy.md section 7) is `owl_sync::Runner`, one per account:
 the background process gives it `Control`s and reads its `State`. Its
 tests (`owl-sync`'s `runner::`, the catch-ups' `keeping::`) shrink its

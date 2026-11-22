@@ -8,6 +8,7 @@ mod adding;
 mod daemon;
 mod extract;
 mod lock;
+mod reading;
 mod syncing;
 mod writer;
 
