@@ -38,13 +38,14 @@ pub(super) async fn report(
     loop {
         seq.borrow_and_update();
         let now = run.borrow_and_update().clone();
-        let measuring = Instant::now();
-        let Some(status) = sync_status(&writer, &now, &settings).await else {
+        let Some((status, took)) = measured_status(&writer, &now, &settings).await else {
             return;
         };
         // On a large account the counts take the writer a while: they
-        // never take it more than a tenth of its time.
-        let rest = REPORT_EVERY.max(measuring.elapsed() * 10);
+        // never take it more than a tenth of its time. Their own time, not
+        // their wait behind the copy's writes, nor the machine's load: that
+        // would space the reports by seconds for nothing.
+        let rest = REPORT_EVERY.max(took * 10);
         reports.send_if_modified(|told| {
             let changed = told.as_ref() != Some(&status);
             *told = Some(status);
@@ -62,10 +63,23 @@ pub(super) async fn report(
 /// The link's `sync` object (copy.md section 10): the runner's state with
 /// the store's counts and the budget. `None` once the writer has stopped.
 pub async fn sync_status(writer: &Writer, run: &Run, settings: &Account) -> Option<SyncStatus> {
+    measured_status(writer, run, settings)
+        .await
+        .map(|(status, _)| status)
+}
+
+/// [`sync_status`], and how long its counts took the writer.
+async fn measured_status(
+    writer: &Writer,
+    run: &Run,
+    settings: &Account,
+) -> Option<(SyncStatus, Duration)> {
     let now = SystemClock.now();
     let since = now - RECENT_DAYS * 24 * 60 * 60;
-    let (state, progress, spent) = Storage::run(writer, move |s| {
-        (s.sync_state(), s.copy_progress(since), s.spent_bytes(now))
+    let ((state, progress, spent), took) = Storage::run(writer, move |s| {
+        let counting = Instant::now();
+        let counts = (s.sync_state(), s.copy_progress(since), s.spent_bytes(now));
+        (counts, counting.elapsed())
     })
     .await
     .ok()?;
@@ -113,7 +127,7 @@ pub async fn sync_status(writer: &Writer, run: &Run, settings: &Account) -> Opti
         (run, _) => run,
     };
     let (sync_state, words) = words(run, &copy, &warnings, settings);
-    Some(SyncStatus {
+    let status = SyncStatus {
         state: sync_state,
         words,
         budget: BudgetStatus {
@@ -127,7 +141,8 @@ pub async fn sync_status(writer: &Writer, run: &Run, settings: &Account) -> Opti
         },
         copy,
         warnings,
-    })
+    };
+    Some((status, took))
 }
 
 /// How far the copy is: the store's counts, and the survey's while the

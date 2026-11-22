@@ -351,14 +351,14 @@ impl Runner {
         }
         if state.phase == CopyPhase::Done {
             self.set(Run::UpToDate);
-            self.keep_up().await;
+            self.keep_up(Handover::Connecting).await;
             return Next::Go;
         }
         if state.paused {
             // Pause stops the copy only (copy.md section 7): new mail and
             // changes keep coming, through owl-sync's runner, which takes
             // the copy up again when it is resumed.
-            self.keep_up().await;
+            self.keep_up(Handover::Connecting).await;
             return Next::Go;
         }
         if let Some(words) = &self.server_problem {
@@ -406,7 +406,7 @@ impl Runner {
             Ok(Outcome::Done | Outcome::Incomplete(_)) => {
                 self.limited_for = None;
                 self.set(Run::UpToDate);
-                self.keep_up().await;
+                self.keep_up(Handover::UpToDate).await;
             }
             // The store says so at the next turn.
             Ok(
@@ -430,8 +430,9 @@ impl Runner {
     /// sweeps, reconnections and suspends, and the copy's queue for what
     /// new mail leaves to it, over `self.writer`, for as long as the
     /// account runs. A nudge (resumed, signed in again) is told to it; its
-    /// states are the link's.
-    async fn keep_up(&mut self) {
+    /// states are the link's, but for its first connection after a copy
+    /// that just ended (`handover`).
+    async fn keep_up(&mut self, handover: Handover) {
         let settings = self.settings().clone();
         let opener = Opener::new(
             settings.clone(),
@@ -451,6 +452,7 @@ impl Runner {
         let (controls, received) = mpsc::unbounded_channel();
         let (states, mut state) = watch::channel(State::UpToDate);
         let running = runner.run(received, &states);
+        let mut first = Some(handover);
         let follow = async {
             loop {
                 tokio::select! {
@@ -459,6 +461,9 @@ impl Runner {
                             return;
                         }
                         let now = state.borrow_and_update().clone();
+                        if first.take() == Some(Handover::UpToDate) && now == State::Connecting {
+                            continue;
+                        }
                         self.set(run_of(now));
                     }
                     () = self.nudged() => {
@@ -577,6 +582,20 @@ impl Runner {
             }
         }
     }
+}
+
+/// How keeping up starts, as the account shows it while the runner
+/// connects the first time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Handover {
+    /// The copy just fetched everything: the account is up to date, and
+    /// the runner's first connection is a planned one, untold, as its
+    /// renewals are. Told, it would show "connecting" for the seconds of
+    /// its first catch-up between two "up to date" (#76).
+    UpToDate,
+    /// Started over a store already copied, or paused: the runner says it
+    /// connects.
+    Connecting,
 }
 
 /// What owl-sync's runner says, as the link says it.

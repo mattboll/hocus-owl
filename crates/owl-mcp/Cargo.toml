@@ -24,6 +24,9 @@ chrono.workspace = true
 owl-apart.workspace = true
 owl-bench.workspace = true
 owl-config.workspace = true
+# The Gmail test's own read-only session, its gate and its phone's token.
+owl-imap.workspace = true
+owl-secrets.workspace = true
 owl-store.workspace = true
 owl-sync.workspace = true
 rmcp = { workspace = true, features = ["client", "transport-child-process"] }
