@@ -158,7 +158,22 @@ pub enum TextStatus {
 }
 
 impl TextStatus {
-    fn as_str(self) -> &'static str {
+    const ALL: [TextStatus; 7] = [
+        TextStatus::Pending,
+        TextStatus::Text,
+        TextStatus::NoText,
+        TextStatus::TooLarge,
+        TextStatus::Bomb,
+        TextStatus::WorkerDied,
+        TextStatus::TimedOut,
+    ];
+
+    pub(crate) fn parse(s: &str) -> Option<TextStatus> {
+        TextStatus::ALL.into_iter().find(|t| t.as_str() == s)
+    }
+
+    /// As the store keeps it: `pending`, `text`, `none`, `too_large`…
+    pub fn as_str(self) -> &'static str {
         match self {
             TextStatus::Pending => "pending",
             TextStatus::Text => "text",
