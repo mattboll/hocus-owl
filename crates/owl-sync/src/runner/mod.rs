@@ -14,7 +14,7 @@
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, Instant};
 
 use owl_config::{Account, Presence};
 use owl_imap::{Class, Examined, Idled, Kind, ReadSession};
@@ -29,6 +29,13 @@ use crate::clock::Clock;
 use crate::copy::{Copy, CopyError, Outcome, Settings};
 use crate::open::{Opened, Opener, Stopped};
 use crate::storage::{Gone, Storage};
+
+mod timing;
+
+use timing::{
+    Backoff, Due, SUSPEND_SLACK, interrupted, planned_close, sleep_until_instant, sleep_until_utc,
+    until_false, until_true,
+};
 
 /// When things happen (copy.md section 7). Tests shrink it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1100,202 +1107,5 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
             }
             last = now;
         }
-    }
-}
-
-/// The boot-time clock may lead the monotonic one by this much without a
-/// suspend.
-const SUSPEND_SLACK: Duration = Duration::from_millis(500);
-
-/// How close to its token's end a session closed by the server counts as
-/// Gmail closing it then (copy.md section 7: planned).
-const EXPIRY_SLACK: Duration = Duration::from_secs(30);
-
-fn planned_close(e: &owl_imap::Error, expires_at: Option<Instant>) -> bool {
-    matches!(e.kind(), Kind::Closed | Kind::Offline(_))
-        && expires_at.is_some_and(|x| Instant::now() + EXPIRY_SLACK >= x)
-}
-
-/// When the catch-ups are due.
-#[derive(Debug, Clone, Copy)]
-struct Due {
-    regular: Instant,
-    others: Instant,
-    /// Every mailbox: an account on demand only.
-    all: Instant,
-    /// "Too many connections": INBOX polled.
-    inbox: Instant,
-}
-
-/// Far enough to never come.
-const FAR: Duration = Duration::from_secs(100 * 365 * 24 * 3600);
-
-impl Due {
-    fn start(now: Instant, sched: &Schedule, on_demand: bool) -> Due {
-        Due {
-            regular: now + sched.regular.min(sched.sweep),
-            others: now + sched.others,
-            all: if on_demand { now } else { now + FAR },
-            inbox: now + sched.crowded_poll,
-        }
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn pick(
-        &self,
-        now: Instant,
-        woken_at: Option<Instant>,
-        sched: &Schedule,
-        gmail: bool,
-        on_demand: bool,
-        crowded: bool,
-        full: bool,
-    ) -> Option<Which> {
-        if full || self.all <= now {
-            return Some(Which::All);
-        }
-        if on_demand {
-            return None;
-        }
-        if woken_at.is_some_and(|t| now >= t + sched.gather) {
-            return Some(Which::Inbox);
-        }
-        if self.regular <= now {
-            return Some(Which::Regular);
-        }
-        if gmail && self.others <= now {
-            return Some(Which::Others);
-        }
-        if crowded && self.inbox <= now {
-            return Some(Which::Inbox);
-        }
-        None
-    }
-
-    fn next(
-        &self,
-        woken_at: Option<Instant>,
-        sched: &Schedule,
-        gmail: bool,
-        on_demand: bool,
-        crowded: bool,
-    ) -> Instant {
-        let mut next = self.all;
-        if on_demand {
-            return next;
-        }
-        next = next.min(self.regular);
-        if gmail {
-            next = next.min(self.others);
-        }
-        if crowded {
-            next = next.min(self.inbox);
-        }
-        if let Some(t) = woken_at {
-            next = next.min(t + sched.gather);
-        }
-        next
-    }
-
-    fn done(&mut self, which: Which, now: Instant, sched: &Schedule, gmail: bool, on_demand: bool) {
-        let regular = if gmail { sched.regular } else { sched.sweep };
-        match which {
-            Which::All => {
-                self.regular = now + regular;
-                self.others = now + sched.others;
-                self.inbox = now + sched.crowded_poll;
-                self.all = if on_demand {
-                    now + sched.on_demand
-                } else {
-                    now + FAR
-                };
-            }
-            Which::Regular => {
-                self.regular = now + regular;
-                self.inbox = now + sched.crowded_poll;
-            }
-            Which::Inbox => self.inbox = now + sched.crowded_poll,
-            Which::Others => self.others = now + sched.others,
-        }
-    }
-}
-
-/// Reconnection's delays: doubling from the first to the ceiling, ±20%
-/// jitter, on the monotonic clock.
-#[derive(Debug)]
-struct Backoff {
-    next: Duration,
-    first: Duration,
-    max: Duration,
-    seed: u64,
-}
-
-impl Backoff {
-    fn new(sched: &Schedule) -> Backoff {
-        let seed = SystemTime::now()
-            .duration_since(SystemTime::UNIX_EPOCH)
-            .map_or(0x9e37_79b9, |d| d.as_nanos() as u64)
-            | 1;
-        Backoff {
-            next: sched.backoff_first,
-            first: sched.backoff_first,
-            max: sched.backoff_max,
-            seed,
-        }
-    }
-
-    /// The next delay, at least `at_least`.
-    fn next(&mut self, at_least: Duration) -> Duration {
-        // xorshift64: jitter needs no more.
-        self.seed ^= self.seed << 13;
-        self.seed ^= self.seed >> 7;
-        self.seed ^= self.seed << 17;
-        let factor = 0.8 + (self.seed % 1_000) as f64 / 1_000.0 * 0.4;
-        let delay = self.next.mul_f64(factor);
-        self.next = (self.next * 2).min(self.max);
-        delay.max(at_least)
-    }
-
-    fn reset(&mut self) {
-        self.next = self.first;
-    }
-}
-
-/// Resolves once a stop or a resume from suspend is heard.
-async fn interrupted(suspends: &mut watch::Receiver<u64>, stop: &mut watch::Receiver<bool>) {
-    tokio::select! {
-        _ = suspends.changed() => {}
-        () = until_true(stop) => {}
-    }
-}
-
-/// Resolves once the value is true; never when its sender is gone.
-async fn until_true(rx: &mut watch::Receiver<bool>) {
-    while !*rx.borrow_and_update() {
-        if rx.changed().await.is_err() {
-            std::future::pending::<()>().await;
-        }
-    }
-}
-
-async fn until_false(rx: &mut watch::Receiver<bool>) {
-    while *rx.borrow_and_update() {
-        if rx.changed().await.is_err() {
-            std::future::pending::<()>().await;
-        }
-    }
-}
-
-async fn sleep_until_instant(until: Option<Instant>) {
-    match until {
-        Some(at) => sleep_until(at.into()).await,
-        None => std::future::pending().await,
-    }
-}
-
-async fn sleep_until_utc<C: Clock>(clock: &C, at: Option<i64>) {
-    match at {
-        Some(at) => clock.sleep_until(at).await,
-        None => std::future::pending().await,
     }
 }
