@@ -5,9 +5,11 @@
 
 use std::collections::VecDeque;
 use std::fs::{self, File};
+use std::future::Future;
 use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use iced::Task;
@@ -16,8 +18,8 @@ use iced::futures::channel::mpsc;
 use owl_bench::{Helper, Sandbox};
 use owl_config::{Colour, Paths, Presence, Provider, SignInMethod};
 use owl_link::{
-    AccountRights, AccountSettings, AccountsAnswer, BudgetStatus, CopyStatus, Event, Phase,
-    SyncState, SyncStatus,
+    AccountRights, AccountSettings, AccountStatus, AccountsAnswer, BudgetStatus, CopyStatus, Event,
+    Hello, Peer, Phase, Problem, Request, StatusAnswer, StoreAt, SyncState, SyncStatus,
 };
 use owl_store::{Fetch, Options, Store};
 use owl_types::{AccountId, AgentsDo, AgentsRead, GmMsgId, LocalId, Uid, UidValidity};
@@ -25,7 +27,7 @@ use owl_window::clock::Clock;
 use owl_window::desktop::Desktop;
 use owl_window::link::{self, Daemon, LinkEvent, Setup};
 use owl_window::theme::Scheme;
-use owl_window::{Boot, Message, Window};
+use owl_window::{Boot, Message, Window, fonts};
 use owl_words::Lang;
 use rustix::process::{Pid, Signal, kill_process};
 
@@ -305,7 +307,12 @@ pub fn world_boot(bench: &Bench, account: &str, lang: Lang, desktop: Desktop) ->
 /// The window on the world's Travail, its store seeded in `bench`, opened
 /// and its inbox read: the mockup's now, Travail up to date.
 pub async fn travail_window(bench: &Bench, lang: Lang, scheme: Scheme) -> Window {
-    let boot = world_boot(bench, "travail", lang, Desktop::none());
+    world_window(bench, lang, scheme, Desktop::none()).await
+}
+
+/// The same, what it opens outside asked of `desktop`.
+pub async fn world_window(bench: &Bench, lang: Lang, scheme: Scheme, desktop: Desktop) -> Window {
+    let boot = world_boot(bench, "travail", lang, desktop);
     let (mut window, _) = Window::new(boot);
     let _ = window.update(Message::Scheme(scheme));
     let opened = window.update(Message::Link(LinkEvent::Event(Box::new(accounts(
@@ -438,9 +445,198 @@ pub fn accounts(colour: &str) -> Event {
                 ..account("Travail", "alex.martin@ondine.example", colour)
             },
             account("Perso", "alex.martin@example.com", "#E07AB5"),
-            account("Léo", "leo.martin@lycee-jean-moulin.example", "#3FB8AF"),
+            leo(account(
+                "Léo",
+                "leo.martin@lycee-jean-moulin.example",
+                "#3FB8AF",
+            )),
         ],
     })
+}
+
+/// Léo as the world has it: on demand, on its school's IMAP server, with
+/// an app password.
+fn leo(mut account: AccountRights) -> AccountRights {
+    if let Some(settings) = account.settings.as_mut() {
+        settings.presence = Presence::OnDemand;
+        settings.provider = Provider::Imap;
+        settings.sign_in = SignInMethod::AppPassword;
+        settings.server = Some("imap.lycee-jean-moulin.example:993".to_owned());
+    }
+    account
+}
+
+/// The world's accounts, `edit` applied to them.
+pub fn accounts_with(edit: impl FnOnce(&mut Vec<AccountRights>)) -> Event {
+    let Event::Accounts(mut answer) = accounts("#8FB3FF") else {
+        unreachable!("accounts() gives accounts");
+    };
+    edit(&mut answer.accounts);
+    Event::Accounts(answer)
+}
+
+/// A background process of the test's own, on the sandbox's socket: it
+/// welcomes the window with the world's accounts and their states, and
+/// keeps every request asked.
+pub struct FakeDaemon {
+    asked: Arc<Mutex<Vec<Request>>>,
+    task: tokio::task::JoinHandle<()>,
+}
+
+struct Fake {
+    stores: Vec<StoreAt>,
+    accounts: Event,
+    states: Vec<(AccountId, SyncStatus)>,
+    asked: Arc<Mutex<Vec<Request>>>,
+}
+
+impl owl_link::Handler for Fake {
+    fn welcome(
+        &self,
+        _hello: &Hello,
+    ) -> impl Future<Output = Result<Vec<StoreAt>, Problem>> + Send {
+        let stores = self.stores.clone();
+        async move { Ok(stores) }
+    }
+
+    fn request(
+        &self,
+        _peer: &Peer,
+        request: Request,
+    ) -> impl Future<Output = Result<serde_json::Value, Problem>> + Send {
+        self.asked.lock().unwrap().push(request.clone());
+        let Event::Accounts(accounts) = &self.accounts else {
+            unreachable!("the fake's accounts are accounts");
+        };
+        let answer = match request {
+            Request::Accounts => serde_json::to_value(accounts),
+            Request::Status => serde_json::to_value(StatusAnswer {
+                accounts: self
+                    .states
+                    .iter()
+                    .map(|(id, sync)| AccountStatus {
+                        id: id.clone(),
+                        name: id.to_string(),
+                        state: String::new(),
+                        words: None,
+                        messages: 0,
+                        size: 0,
+                        address: None,
+                        sync: Some(sync.clone()),
+                        wire: None,
+                    })
+                    .collect(),
+            }),
+            Request::Subscribe { .. } => Ok(serde_json::json!({ "seq": 0 })),
+            Request::Report => Ok(serde_json::json!({ "report": "the report" })),
+            Request::CatchUp { .. } | Request::Copy { .. } | Request::Reconnect { .. } => {
+                Ok(serde_json::json!({ "words": "done" }))
+            }
+            _ => return std::future::ready(Err(Problem::new("other", "not the fake's"))),
+        };
+        std::future::ready(answer.map_err(|e| Problem::new("other", e.to_string())))
+    }
+}
+
+impl FakeDaemon {
+    /// Listening on `bench`'s socket, with the world's accounts and
+    /// `states`; the stores those of `bench`.
+    pub fn start(bench: &Bench, states: Vec<(AccountId, SyncStatus)>) -> FakeDaemon {
+        let Event::Accounts(answer) = accounts("#8FB3FF") else {
+            unreachable!("accounts() gives accounts");
+        };
+        let stores = answer
+            .accounts
+            .iter()
+            .map(|a| StoreAt {
+                id: a.id.clone(),
+                store: bench.paths.store_dir(&a.id),
+            })
+            .collect();
+        let asked = Arc::new(Mutex::new(Vec::new()));
+        let fake = Fake {
+            stores,
+            accounts: Event::Accounts(answer),
+            states,
+            asked: Arc::clone(&asked),
+        };
+        let server = owl_link::Server::bind(&bench.paths.socket(), fake).unwrap();
+        FakeDaemon {
+            asked,
+            task: tokio::spawn(server.run()),
+        }
+    }
+
+    /// The requests the sidebar and the banners send (the copy's pause,
+    /// the report, a catch-up), in order: not those of every connection,
+    /// nor the sheets'.
+    pub fn asked(&self) -> Vec<Request> {
+        self.asked
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|r| {
+                matches!(
+                    r,
+                    Request::Copy { .. } | Request::Report | Request::CatchUp { .. }
+                )
+            })
+            .cloned()
+            .collect()
+    }
+
+    /// Waits until `n` requests are asked, within [`WAIT`].
+    pub async fn wait_for(&self, n: usize) -> Vec<Request> {
+        let deadline = Instant::now() + WAIT;
+        loop {
+            let asked = self.asked();
+            if asked.len() >= n {
+                return asked;
+            }
+            assert!(Instant::now() < deadline, "asked only {asked:?}");
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }
+}
+
+impl Drop for FakeDaemon {
+    fn drop(&mut self) {
+        self.task.abort();
+    }
+}
+
+/// The window drawn at `size`, to find and press what it shows.
+pub fn simulator(window: &Window, size: (f32, f32)) -> iced_test::Simulator<'_, Message> {
+    let settings = iced::Settings {
+        fonts: fonts::all(),
+        default_font: fonts::MANROPE,
+        default_text_size: iced::Pixels(14.0),
+        ..iced::Settings::default()
+    };
+    iced_test::Simulator::with_size(settings, size, window.view())
+}
+
+/// Presses what shows `words` in `window`, and runs what it asks: every
+/// message it gave, in order.
+pub async fn press(window: &mut Window, words: &str) -> Vec<Message> {
+    let messages: Vec<Message> = {
+        let mut ui = simulator(window, (1280.0, 800.0));
+        ui.click(words)
+            .unwrap_or_else(|e| panic!("nothing shows {words:?}: {e}"));
+        ui.into_messages().collect()
+    };
+    assert!(!messages.is_empty(), "pressing {words:?} did nothing");
+    let mut seen = Vec::new();
+    for message in messages {
+        seen.push(message.clone());
+        let task = window.update(message);
+        drive(task, |m| {
+            seen.push(m.clone());
+            window.update(m)
+        })
+        .await;
+    }
+    seen
 }
 
 /// An account up to date, its copy done, as the background process says

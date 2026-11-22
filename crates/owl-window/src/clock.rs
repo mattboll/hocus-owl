@@ -51,6 +51,14 @@ impl Clock {
     }
 }
 
+impl Clock {
+    /// An instant the background process sends (RFC 3339, UTC), here.
+    pub fn parse(&self, rfc3339: &str) -> Option<Moment> {
+        let at = DateTime::parse_from_rfc3339(rfc3339).ok()?;
+        Some(self.local(at.timestamp()))
+    }
+}
+
 fn moment<Z: TimeZone>(at: Option<DateTime<Z>>) -> Option<Moment> {
     let at = at?;
     Some(Moment {

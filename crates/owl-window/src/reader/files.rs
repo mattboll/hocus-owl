@@ -204,7 +204,10 @@ pub fn private_copy(open_dir: &Path, name: &str, bytes: &[u8]) -> io::Result<Pat
         .mode(0o700)
         .create(open_dir)?;
     // A folder made before with looser rights is tightened.
-    fs::set_permissions(open_dir, std::os::unix::fs::PermissionsExt::from_mode(0o700))?;
+    fs::set_permissions(
+        open_dir,
+        std::os::unix::fs::PermissionsExt::from_mode(0o700),
+    )?;
     write_new(open_dir, name, bytes, 0o400)
 }
 

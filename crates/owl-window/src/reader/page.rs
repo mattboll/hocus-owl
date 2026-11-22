@@ -29,8 +29,15 @@ pub struct Tile {
 #[derive(Debug, Clone, PartialEq)]
 pub enum PageEvent {
     /// The tiles covering `y..y + height` are on screen and missing.
-    Paint { y: f32, height: f32 },
-    Pointer { x: f32, y: f32, kind: PointerKind },
+    Paint {
+        y: f32,
+        height: f32,
+    },
+    Pointer {
+        x: f32,
+        y: f32,
+        kind: PointerKind,
+    },
     /// The page's width now: the mail is laid out again when it changed.
     Width(f32),
     /// Scroll the conversation by this much, for a focused link.
@@ -216,7 +223,8 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Page<'_, Message>
                 state.shift = modifiers.shift();
             }
             Event::Mouse(mouse::Event::CursorMoved { .. }) => {
-                let position = cursor.position_over(bounds.intersection(viewport).unwrap_or(bounds));
+                let position =
+                    cursor.position_over(bounds.intersection(viewport).unwrap_or(bounds));
                 match (position, state.pressed) {
                     (Some(p), _) => {
                         state.inside = true;

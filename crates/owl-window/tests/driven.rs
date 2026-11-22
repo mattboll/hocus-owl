@@ -17,7 +17,10 @@ use iced_test::runtime::task::into_stream;
 use owl_config::Paths;
 use owl_link::{ClientLine, Request};
 use owl_window::desktop::{Desktop, Program};
-use owl_window::reader::{self, process::{self, Hosted}};
+use owl_window::reader::{
+    self,
+    process::{self, Hosted},
+};
 use owl_window::{Boot, Message, Window, fonts};
 use owl_words::Lang;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -149,8 +152,11 @@ pub fn noting_desktop(bench: &Bench, noted: &Path) -> Desktop {
     };
     Desktop {
         home: Some(bench.sandbox.home()),
+        portal: None,
         online_accounts: note("online-accounts"),
         browser: note("browser"),
+        files: note("files"),
+        opener: note("opener"),
         ..Desktop::none()
     }
 }

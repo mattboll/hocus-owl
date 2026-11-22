@@ -8,8 +8,8 @@
 
 mod view;
 
-pub use view::{Context, WIDTH};
 pub(crate) use view::reason;
+pub use view::{Context, WIDTH};
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;

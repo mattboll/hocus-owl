@@ -20,17 +20,17 @@ use owl_config::{Colour, Presence, SignInMethod};
 use owl_link::{
     AccountRights, AddAccount, AddAccountAnswer, AppPassword, CallError, Client, CopyFacts,
     DesktopAccountsAnswer, DoneAnswer, FoundServer, Problem, Request, StartCopyAnswer, SurveyEvent,
-    SyncState, SyncStatus, TrySignInAnswer,
+    SyncStatus, TrySignInAnswer,
 };
 use owl_types::{AccountId, Reason};
-use owl_words::{Lang, add as words, sign_in, state};
+use owl_words::{Lang, add as words, sign_in};
 use serde::de::DeserializeOwned;
 
 use crate::app::Message;
-use crate::desktop::{Desktop, Program};
+use crate::desktop::Desktop;
 use crate::stores::{Store, StoreFailure};
 use crate::theme::{Accent, Look, Scheme};
-use crate::ui::{self, Tone};
+use crate::ui;
 
 pub use add::Add;
 pub use reconnect::Reconnect;
@@ -379,19 +379,23 @@ impl Sheets {
                     .collect::<Vec<_>>(),
             ),
             Effect::Start(outside) => {
-                let (program, more): (Program, Vec<String>) = match outside {
-                    Outside::OnlineAccounts => (self.desktop.online_accounts.clone(), Vec::new()),
-                    Outside::AppPasswords => (
-                        self.desktop.browser.clone(),
-                        vec![crate::desktop::APP_PASSWORDS.to_owned()],
-                    ),
-                };
+                let desktop = self.desktop.clone();
                 Task::perform(
                     async move {
-                        let more: Vec<&str> = more.iter().map(String::as_str).collect();
-                        program.start(&more).map_err(|e| {
+                        let started = match outside {
+                            Outside::OnlineAccounts => desktop
+                                .online_accounts
+                                .start(&[])
+                                .map_err(|e| e.to_string()),
+                            // Through the portal, else the browser.
+                            Outside::AppPasswords => {
+                                desktop
+                                    .open_page(crate::desktop::APP_PASSWORDS.to_owned())
+                                    .await
+                            }
+                        };
+                        started.inspect_err(|e| {
                             tracing::warn!(error = %e, "starting a program outside");
-                            e.to_string()
                         })
                     },
                     move |started| {
@@ -669,34 +673,6 @@ pub fn is_gmail_address(address: &str) -> bool {
     address.rsplit_once('@').is_some_and(|(_, d)| {
         d.eq_ignore_ascii_case("gmail.com") || d.eq_ignore_ascii_case("googlemail.com")
     })
-}
-
-/// The banner of a copy waiting for the user's go, on the account shown
-/// (window-reading.md, section 10): "Voir avant de copier" opens "Avant
-/// de copier" again.
-pub fn waiting_banner<'a>(
-    look: Look,
-    lang: Lang,
-    account: &AccountRights,
-    sync: Option<&SyncStatus>,
-) -> Option<Element<'a, Message>> {
-    if sync?.state != SyncState::WaitingToStart {
-        return None;
-    }
-    Some(
-        ui::banner(
-            look,
-            Tone::Info,
-            state::banner::waiting_to_start(lang, &account.name),
-        )
-        .action(
-            ui::button(look, state::action::SEE_BEFORE_COPYING.get(lang))
-                .primary()
-                .small()
-                .on_press(Message::Sheet(Msg::SeeBefore(account.id.clone()))),
-        )
-        .into(),
-    )
 }
 
 /// The ids a test types into.

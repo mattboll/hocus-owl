@@ -115,6 +115,7 @@ fn frame<'a>(list: &'a List, look: Look) -> Element<'a, Message> {
         lang: Lang::French,
         account: "Travail",
         gmail: true,
+        fill: false,
     };
     let paper = look.t.paper;
     row![

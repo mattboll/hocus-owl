@@ -13,8 +13,16 @@ use crate::theme::Look;
 use crate::ui::text::text;
 
 /// The emphasised domain's colour, and the second line's (the mockup's).
-const DOMAIN: Color = Color::from_rgb(0xF7 as f32 / 255.0, 0xB9 as f32 / 255.0, 0x8A as f32 / 255.0);
-const NOTE: Color = Color::from_rgb(0xA9 as f32 / 255.0, 0xB2 as f32 / 255.0, 0xC2 as f32 / 255.0);
+const DOMAIN: Color = Color::from_rgb(
+    0xF7 as f32 / 255.0,
+    0xB9 as f32 / 255.0,
+    0x8A as f32 / 255.0,
+);
+const NOTE: Color = Color::from_rgb(
+    0xA9 as f32 / 255.0,
+    0xB2 as f32 / 255.0,
+    0xC2 as f32 / 255.0,
+);
 
 pub struct StatusLine {
     look: Look,
@@ -24,11 +32,7 @@ pub struct StatusLine {
 }
 
 /// `target`, its `domain` (its registrable one) emphasised where it is.
-pub fn status_line(
-    look: Look,
-    target: impl Into<String>,
-    domain: impl Into<String>,
-) -> StatusLine {
+pub fn status_line(look: Look, target: impl Into<String>, domain: impl Into<String>) -> StatusLine {
     StatusLine {
         look,
         target: target.into(),

@@ -10,4 +10,5 @@ mod list;
 mod reader;
 mod reading;
 mod shots;
+mod sidebar;
 mod theme;

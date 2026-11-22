@@ -14,7 +14,6 @@
 pub mod files;
 mod flow;
 mod page;
-pub mod portals;
 pub mod process;
 mod view;
 pub mod web;
@@ -40,9 +39,7 @@ use crate::list::Opened;
 use crate::stores::{self, Raw, Store};
 use crate::theme::Scheme;
 use page::Tile;
-use portals::Portals;
 use process::Hosted;
-use web::Web;
 
 /// Tiles kept, all mails together (section 6).
 pub const TILES_BYTES: usize = 64 << 20;
@@ -60,16 +57,12 @@ pub fn scrollable_id() -> Id {
 }
 
 /// What the reader is given from outside the window.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone)]
 pub struct Setup {
-    /// `hocus-owl-reader`.
-    pub program: PathBuf,
-    pub web: Web,
-    pub portals: Portals,
+    /// The reader process, the web, the portals and Downloads.
+    pub desktop: crate::desktop::Desktop,
     /// Where an attachment's private copy goes to be opened.
     pub open_dir: PathBuf,
-    /// Where "Enregistrer…" starts.
-    pub downloads: Option<PathBuf>,
 }
 
 /// The reader process, as the window holds it.
@@ -331,7 +324,7 @@ impl Reader {
     }
 
     pub fn subscription(&self) -> Subscription<Msg> {
-        Subscription::run_with(self.setup.program.clone(), |program| {
+        Subscription::run_with(self.setup.desktop.reader.clone(), |program| {
             let program = program.clone();
             iced::stream::channel(64, async move |out| process::run(program, out).await)
         })
@@ -598,7 +591,9 @@ impl Reader {
     }
 
     fn generation_is(&self, generation: u64) -> bool {
-        self.shown.as_ref().is_some_and(|s| s.generation == generation)
+        self.shown
+            .as_ref()
+            .is_some_and(|s| s.generation == generation)
     }
 
     fn mail_mut(&mut self, message: LocalId) -> Option<&mut Mail> {
@@ -691,11 +686,14 @@ impl Reader {
                 if !self.mail(message).is_some_and(|m| always_offered(m)) {
                     return Task::none();
                 }
-                ask(client, LinkRequest::AllowImages {
-                    account,
-                    message,
-                    on: true,
-                })
+                ask(
+                    client,
+                    LinkRequest::AllowImages {
+                        account,
+                        message,
+                        on: true,
+                    },
+                )
             }
             Msg::ImagesOff(message) => {
                 let mut tasks = Vec::new();
@@ -706,11 +704,14 @@ impl Reader {
                         .mail(message)
                         .is_some_and(|m| allowed_by_sender(m, cx.account));
                     if by_sender && let Some(client) = cx.client.clone() {
-                        tasks.push(ask(client, LinkRequest::AllowImages {
-                            account,
-                            message,
-                            on: false,
-                        }));
+                        tasks.push(ask(
+                            client,
+                            LinkRequest::AllowImages {
+                                account,
+                                message,
+                                on: false,
+                            },
+                        ));
                     }
                 }
                 if let Some(mail) = self.mail_mut(message) {
@@ -771,9 +772,7 @@ impl Reader {
                             CallError::Answer(problem) => {
                                 crate::words::refusal(lang, &problem).to_owned()
                             }
-                            CallError::Link(_) => {
-                                owl_words::refusal::OTHER.get(lang).to_owned()
-                            }
+                            CallError::Link(_) => owl_words::refusal::OTHER.get(lang).to_owned(),
                         }),
                     },
                 )
@@ -908,7 +907,6 @@ impl Reader {
             }
         }
     }
-
 }
 
 /// `request` sent; its answer only logged when it is a refusal.
@@ -941,7 +939,11 @@ fn allowed_by_sender(mail: &Mail, account: Option<&AccountRights>) -> bool {
 
 /// DMARC passes for its From, and it is not suspect.
 fn proves_sender(trust: &Trust) -> bool {
-    trust.auth.as_ref().is_some_and(owl_facts::Auth::dmarc_passes) && !trust.suspect()
+    trust
+        .auth
+        .as_ref()
+        .is_some_and(owl_facts::Auth::dmarc_passes)
+        && !trust.suspect()
 }
 
 /// "toujours pour <adresse>" is offered.

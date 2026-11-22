@@ -35,9 +35,22 @@ pub enum Icon {
     List,
     /// Out of a tray: "Le copier maintenant".
     Out,
+    /// Points left: back to the list.
+    ChevronLeft,
+    Inbox,
+    Sent,
+    /// All Mail.
+    Stack,
+    Gear,
+    Plus,
+    /// Offline.
+    CloudOff,
+    /// An account that never tells.
+    BellOff,
+    Play,
 }
 
-const ICONS: usize = 17;
+const ICONS: usize = 26;
 
 impl Icon {
     const ALL: [Icon; ICONS] = [
@@ -58,6 +71,15 @@ impl Icon {
         Icon::Image,
         Icon::List,
         Icon::Out,
+        Icon::ChevronLeft,
+        Icon::Inbox,
+        Icon::Sent,
+        Icon::Stack,
+        Icon::Gear,
+        Icon::Plus,
+        Icon::CloudOff,
+        Icon::BellOff,
+        Icon::Play,
     ];
 
     /// Its paths and its stroke's width, as the mockup draws it.
@@ -111,6 +133,33 @@ impl Icon {
                 r#"<path d="M12 15V4M8 8l4-4 4 4"/><path d="M4.5 14v4a1.5 1.5 0 0 0 1.5 1.5h12a1.5 1.5 0 0 0 1.5-1.5v-4"/>"#,
                 1.7,
             ),
+            Icon::ChevronLeft => (r#"<path d="M15 6l-6 6 6 6"/>"#, 2.0),
+            Icon::Inbox => (
+                r#"<path d="M3.5 13.5l2.6-7.2A2 2 0 0 1 8 5h8a2 2 0 0 1 1.9 1.3l2.6 7.2V18a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 18z"/><path d="M3.5 13.5h4.5l1.5 2.5h5l1.5-2.5h4.5"/>"#,
+                1.7,
+            ),
+            Icon::Sent => (
+                r#"<path d="M20.5 3.5L10 14M20.5 3.5l-6.5 17-4-6.5-6.5-4z"/>"#,
+                1.7,
+            ),
+            Icon::Stack => (
+                r#"<path d="M12 4l8.5 4.5L12 13 3.5 8.5z"/><path d="M3.5 12.5L12 17l8.5-4.5M3.5 16.5L12 21l8.5-4.5"/>"#,
+                1.7,
+            ),
+            Icon::Gear => (
+                r#"<circle cx="12" cy="12" r="3"/><path d="M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.5 5.5l1.7 1.7M16.8 16.8l1.7 1.7M5.5 18.5l1.7-1.7M16.8 7.2l1.7-1.7"/><circle cx="12" cy="12" r="6.2"/>"#,
+                1.7,
+            ),
+            Icon::Plus => (r#"<path d="M12 5v14M5 12h14"/>"#, 2.0),
+            Icon::CloudOff => (
+                r#"<path d="M7 18.5h10.5a3.5 3.5 0 0 0 1-6.85M15.5 7.2A5.5 5.5 0 0 0 6.6 10 4.3 4.3 0 0 0 7 18.5M4 4l16 16"/>"#,
+                1.7,
+            ),
+            Icon::BellOff => (
+                r#"<path d="M6.5 16.5h11l-1.5-2.2V10a4 4 0 0 0-6.6-3M6.5 9.5v4.8L5 16.5M10 19.5a2 2 0 0 0 4 0M4 4l16 16"/>"#,
+                1.7,
+            ),
+            Icon::Play => (r#"<path d="M8 5.5l11 6.5-11 6.5z"/>"#, 1.7),
         }
     }
 

@@ -1,7 +1,7 @@
-//! `Tool`: a button of the reader's toolbar (the mockup's `.tb`): an
+//! `ToolButton`: a button of the reader's toolbar (the mockup's `.tb`): an
 //! icon, its words and its key, without a frame until hovered; pressed,
 //! on the account's tint ("Texte brut" on, "Pas pour les agents" set by
-//! hand).
+//! hand). Without words, [`tool`](crate::ui::tool).
 
 use iced::widget::{button, row, text};
 use iced::{Alignment, Border, Color, Element};
@@ -11,7 +11,7 @@ use crate::theme::Look;
 use crate::ui::button::key;
 use crate::ui::icon::{Icon, icon};
 
-pub struct Tool<'a, Message> {
+pub struct ToolButton<'a, Message> {
     look: Look,
     icon: Icon,
     label: String,
@@ -20,8 +20,12 @@ pub struct Tool<'a, Message> {
     on_press: Option<Message>,
 }
 
-pub fn tool<'a, Message>(look: Look, icon: Icon, label: impl Into<String>) -> Tool<'a, Message> {
-    Tool {
+pub fn tool_button<'a, Message>(
+    look: Look,
+    icon: Icon,
+    label: impl Into<String>,
+) -> ToolButton<'a, Message> {
+    ToolButton {
         look,
         icon,
         label: label.into(),
@@ -31,7 +35,7 @@ pub fn tool<'a, Message>(look: Look, icon: Icon, label: impl Into<String>) -> To
     }
 }
 
-impl<'a, Message> Tool<'a, Message> {
+impl<'a, Message> ToolButton<'a, Message> {
     pub fn key(mut self, key: &'a str) -> Self {
         self.key = Some(key);
         self
@@ -48,8 +52,8 @@ impl<'a, Message> Tool<'a, Message> {
     }
 }
 
-impl<'a, Message: Clone + 'a> From<Tool<'a, Message>> for Element<'a, Message> {
-    fn from(b: Tool<'a, Message>) -> Self {
+impl<'a, Message: Clone + 'a> From<ToolButton<'a, Message>> for Element<'a, Message> {
+    fn from(b: ToolButton<'a, Message>) -> Self {
         let t = b.look.t;
         let accent = b.look.accent;
         let ink = if b.pressed { accent.text } else { t.text2 };

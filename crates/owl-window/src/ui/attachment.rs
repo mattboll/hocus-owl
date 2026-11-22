@@ -79,7 +79,11 @@ impl<Message> Attachment<Message> {
 impl<'a, Message: Clone + 'a> From<Attachment<Message>> for Element<'a, Message> {
     fn from(a: Attachment<Message>) -> Self {
         let t = a.look.t;
-        let badge_ink = if a.image { a.look.accent.text } else { t.stuck_t };
+        let badge_ink = if a.image {
+            a.look.accent.text
+        } else {
+            t.stuck_t
+        };
         let fade = Linear::new(iced::Degrees(180.0))
             .add_stop(0.0, t.sel)
             .add_stop(1.0, t.soft);

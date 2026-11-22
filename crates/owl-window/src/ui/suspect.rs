@@ -81,9 +81,12 @@ impl<'a, Message: 'a> From<Suspect> for Element<'a, Message> {
         }
         let background = t.stuck_bg;
         container(
-            row![icon(Icon::Shield, 20.0, t.stuck_t), facts.width(Length::Fill)]
-                .spacing(12)
-                .align_y(Alignment::Start),
+            row![
+                icon(Icon::Shield, 20.0, t.stuck_t),
+                facts.width(Length::Fill)
+            ]
+            .spacing(12)
+            .align_y(Alignment::Start),
         )
         .width(Length::Fill)
         .padding([12, 14])

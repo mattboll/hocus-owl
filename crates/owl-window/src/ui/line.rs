@@ -87,7 +87,9 @@ impl<'a, Message: Clone + 'a> From<Line<Message>> for Element<'a, Message> {
             Mark::None => {}
             Mark::Important => content = content.push(dot(t.important, 8.0)),
             Mark::Unread => content = content.push(dot(l.look.accent.acc, 7.0)),
-            Mark::Icon(i) => content = content.push(icon(i, if l.dash { 14.0 } else { 15.0 }, t.faint)),
+            Mark::Icon(i) => {
+                content = content.push(icon(i, if l.dash { 14.0 } else { 15.0 }, t.faint))
+            }
         }
         content = content.push(
             text(l.words)

@@ -161,6 +161,12 @@ impl Reader {
         crate::lists::listing(&self.db, list, apart)
     }
 
+    /// The sidebar's counts of the account's places; `apart` as for
+    /// [`Reader::list`].
+    pub fn places(&self, apart: Option<&crate::AgentsApart>) -> Result<crate::Places, StoreError> {
+        crate::lists::places(&self.db, apart)
+    }
+
     /// The rows of `asked` (a conversation and the message it shows), in
     /// that order: a page of a list.
     pub fn rows(

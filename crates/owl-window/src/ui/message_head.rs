@@ -139,11 +139,8 @@ impl<'a, Message: Clone + 'a> From<MessageHead<Message>> for Element<'a, Message
                 }
                 row![
                     face,
-                    column![
-                        who,
-                        text(h.to).size(12.5).color(t.dim).width(Length::Fill)
-                    ]
-                    .width(Length::Fill),
+                    column![who, text(h.to).size(12.5).color(t.dim).width(Length::Fill)]
+                        .width(Length::Fill),
                     text(h.date).size(12.0).color(t.faint),
                 ]
                 .spacing(10)

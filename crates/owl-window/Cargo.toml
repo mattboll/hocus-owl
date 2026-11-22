@@ -16,7 +16,8 @@ path = "src/main.rs"
 [dependencies]
 # wgpu, and tiny-skia where no GPU works (spike 1); Wayland and X11; the
 # mockup's blending (CSS's, in gamma space); tokio, the link's runtime;
-# the mockup's icons as SVG. No theme detection of iced's own: the
+# the mockup's icons as SVG; a canvas where the look draws (the copy's
+# ring, the spinner). No theme detection of iced's own: the
 # Settings portal is read here (portal.rs).
 iced = { workspace = true, features = [
     "wgpu",
@@ -28,6 +29,7 @@ iced = { workspace = true, features = [
     "x11",
     "advanced",
     "svg",
+    "canvas",
     # The reader's tiles, raw RGBA: the window decodes no image.
     "image-without-codecs",
 ] }
@@ -55,7 +57,8 @@ tokio = { workspace = true, features = ["fs", "net", "process", "rt", "sync", "t
 tokio-rustls.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
-# Remote images' and the file chooser's addresses.
+# Google's pages for an account, remote images' and the file chooser's
+# addresses.
 url.workspace = true
 # The Settings portal (color-scheme), on the session bus.
 zbus = { workspace = true, features = ["proxy"] }

@@ -7,7 +7,7 @@ use iced::widget::{
     Space, button, column, container, mouse_area, opaque, row, scrollable, stack, text,
 };
 use iced::{Alignment, Border, Element, Length, Padding, Shadow, Vector};
-use owl_link::{AccountRights, SyncState, SyncStatus};
+use owl_link::{AccountRights, SyncStatus};
 use owl_store::{AttachmentRead, TextStatus};
 use owl_words::{Lang, number, reader as words, when, window};
 
@@ -15,6 +15,7 @@ use super::page::{PageEvent, page};
 use super::{Body, FetchNow, Mail, Msg, Reader, always_offered, files, flow::is_html};
 use crate::clock::Clock;
 use crate::fonts;
+use crate::states::{AccountState, Said};
 use crate::theme::Look;
 use crate::ui::{self, Icon, line::Mark, message_head::INDENT, suspect::CODE};
 
@@ -131,23 +132,20 @@ impl Reader {
             .collect();
         if !html.is_empty() {
             tools = tools.push(
-                ui::tool(cx.look, Icon::List, words::PLAIN_TEXT.get(cx.lang))
+                ui::tool_button(cx.look, Icon::List, words::PLAIN_TEXT.get(cx.lang))
                     .key("t")
                     .pressed(html.iter().any(|m| m.plain))
                     .on_press(Msg::Key(super::Key::Plain)),
             );
         }
         let by_hand = shown.read.as_ref().is_some_and(|r| r.by_hand);
-        let mut apart = ui::tool(cx.look, Icon::Shield, words::NOT_FOR_AGENTS.get(cx.lang))
+        let mut apart = ui::tool_button(cx.look, Icon::Shield, words::NOT_FOR_AGENTS.get(cx.lang))
             .pressed(by_hand || self.popover);
         if cx.linked {
             apart = apart.on_press(Msg::Apart);
         }
         tools = tools.push(apart);
-        container(tools)
-            .width(Length::Fill)
-            .padding([8, 12])
-            .into()
+        container(tools).width(Length::Fill).padding([8, 12]).into()
     }
 
     /// The conversation's lines of fact (`.rwhy`, `.forge`).
@@ -260,19 +258,21 @@ impl Reader {
             return head.into();
         }
         let to = match m.to.first() {
-            Some(to) if cx.address().is_some_and(|a| to.address.eq_ignore_ascii_case(a)) => {
+            Some(to)
+                if cx
+                    .address()
+                    .is_some_and(|a| to.address.eq_ignore_ascii_case(a)) =>
+            {
                 words::TO_YOU.get(lang).to_owned()
             }
             Some(to) => words::to(lang, to.name.clone().unwrap_or_else(|| to.address.clone())),
             None => String::new(),
         };
-        let mut head = ui::message_head(look, name, address)
-            .to(to)
-            .date(format!(
-                "{}, {}",
-                when::day(lang, moment.day, today),
-                when::time(lang, moment)
-            ));
+        let mut head = ui::message_head(look, name, address).to(to).date(format!(
+            "{}, {}",
+            when::day(lang, moment.day, today),
+            when::time(lang, moment)
+        ));
         if me {
             head = head.me();
         }
@@ -373,10 +373,7 @@ impl Reader {
                     && cx.linked
                     && let Some(from) = mail.trust.as_ref().and_then(|t| t.from.clone())
                 {
-                    line = line.link(
-                        words::show_always(lang, from),
-                        Some(Msg::ImagesAlways(id)),
-                    );
+                    line = line.link(words::show_always(lang, from), Some(Msg::ImagesAlways(id)));
                 }
                 line
             };
@@ -451,10 +448,7 @@ impl Reader {
                 };
                 let doc_id = doc.id;
                 let on_link = self.hover.is_some_and(|(d, _)| d == doc_id);
-                let reveal = self
-                    .reveal
-                    .filter(|(d, _)| *d == doc_id)
-                    .map(|(_, r)| r);
+                let reveal = self.reveal.filter(|(d, _)| *d == doc_id).map(|(_, r)| r);
                 page(
                     laid.width,
                     laid.height,
@@ -536,11 +530,8 @@ impl Reader {
                 .padding([7, 8])
                 .on_press(msg)
                 .style(move |_, status| button::Style {
-                    background: matches!(
-                        status,
-                        button::Status::Hovered | button::Status::Pressed
-                    )
-                    .then_some(t.sel.into()),
+                    background: matches!(status, button::Status::Hovered | button::Status::Pressed)
+                        .then_some(t.sel.into()),
                     border: Border::default().rounded(9.0),
                     ..button::Style::default()
                 })
@@ -695,21 +686,29 @@ fn headers_only<'a>(cx: Cx<'a>, mail: &'a Mail) -> Element<'a, Msg> {
             .color(t.text)
     ]
     .spacing(8);
-    let stopped = cx.state.filter(|s| {
-        matches!(
-            s.state,
-            SyncState::Limited
-                | SyncState::Offline
-                | SyncState::NeedsSignIn
-                | SyncState::Unavailable
-                | SyncState::DiskFull
-                | SyncState::Error
-                | SyncState::WaitingToStart
-        )
-    });
+    // Stopped, waiting for its go or its budget: nothing comes now.
+    let stopped = cx
+        .state
+        .map(|sync| AccountState::of(sync, &cx.clock))
+        .filter(|s| {
+            s.stops_copy()
+                || matches!(
+                    s,
+                    AccountState::WaitingToStart | AccountState::Budget { .. }
+                )
+        });
     match (stopped, &mail.fetch_now) {
         (Some(state), _) => {
-            let (_, words) = crate::state::pill(lang, state, cx.gmail());
+            let settings = cx.account.and_then(|a| a.settings.as_ref());
+            let said = Said {
+                lang,
+                name: cx.account.map(|a| a.name.as_str()).unwrap_or_default(),
+                address: cx.address().unwrap_or_default(),
+                gmail: cx.gmail(),
+                host: settings.and_then(|s| s.server.as_deref()),
+                goa: settings.is_some_and(|s| s.sign_in == owl_config::SignInMethod::Goa),
+            };
+            let (_, words) = state.pill(&said);
             parts = parts.push(text(words).size(12.5).color(t.faint));
         }
         (None, FetchNow::Asking) => {
@@ -749,7 +748,9 @@ fn attachments<'a>(cx: Cx<'a>, mail: &'a Mail) -> Element<'a, Msg> {
     let cards = mail.read.attachments.iter().enumerate().map(|(n, a)| {
         let kind = kinds.and_then(|k| k.get(n));
         let name = files::display_name(a.name.as_deref().unwrap_or_default());
-        let badge = kind.map(|k| k.badge.clone()).unwrap_or_else(|| "…".to_owned());
+        let badge = kind
+            .map(|k| k.badge.clone())
+            .unwrap_or_else(|| "…".to_owned());
         let (status, said) = text_status(lang, a, kind);
         let mut card = ui::attachment(look, badge, name, number::size(lang, a.size))
             .image(kind.is_some_and(|k| k.image))

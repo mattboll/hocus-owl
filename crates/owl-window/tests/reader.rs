@@ -14,7 +14,6 @@ use owl_types::{LocalId, Origin};
 use owl_window::Message;
 use owl_window::desktop::Desktop;
 use owl_window::list::{self, Opened, Spot};
-use owl_window::reader::portals::{Call, FakePortals, Portals};
 use owl_window::reader::web::{FakeWeb, Web};
 use owl_window::reader::{self, Body, Key, Msg};
 use owl_window::stores::Store;
@@ -22,7 +21,7 @@ use owl_words::{Lang, reader as words};
 use rustix::process::{Pid, Signal, kill_process};
 
 use crate::common::{Bench, accounts, id, up_to_date, world_boot};
-use crate::driven::{Driven, Recorder};
+use crate::driven::{Driven, Recorder, noted, noting_desktop};
 
 const FR: Lang = Lang::French;
 const TRAVAIL: &str = "alex.martin@ondine.example";
@@ -31,39 +30,35 @@ const TRAVAIL: &str = "alex.martin@ondine.example";
 pub fn picture(w: u32, h: u32) -> Vec<u8> {
     let image = image::RgbImage::from_fn(w, h, |x, y| {
         let t = (x + y) as f32 / (w + h) as f32;
-        image::Rgb([
-            255,
-            (226.0 - 30.0 * t) as u8,
-            (138.0 - 120.0 * t) as u8,
-        ])
+        image::Rgb([255, (226.0 - 30.0 * t) as u8, (138.0 - 120.0 * t) as u8])
     });
     let mut bytes = std::io::Cursor::new(Vec::new());
     image.write_to(&mut bytes, image::ImageFormat::Png).unwrap();
     bytes.into_inner()
 }
 
-/// The reader from `cargo programs`' build, portals and a web that note
-/// what they are asked, Downloads in the sandbox.
-pub fn reader_desktop(bench: &Bench) -> (Desktop, Arc<FakePortals>, Arc<FakeWeb>) {
-    let portals = FakePortals::new();
+/// The reader from `cargo programs`' build, programs that note what they
+/// are given (no portal: what goes to the desktop starts them), a web
+/// that notes what it is asked, Downloads in the sandbox.
+pub fn reader_desktop(bench: &Bench) -> (Desktop, std::path::PathBuf, Arc<FakeWeb>) {
     let web = FakeWeb::new(|_| Some(picture(120, 80)));
     let downloads = bench.sandbox.home().join("Téléchargements");
     std::fs::create_dir_all(&downloads).unwrap();
+    let started = bench.sandbox.root().join("started");
     let desktop = Desktop {
-        home: Some(bench.sandbox.home()),
         reader: owl_bench::ours(owl_reader::PROGRAM),
-        portals: Portals::Fake(portals.clone()),
         web: Web::Fake(web.clone()),
         downloads: Some(downloads),
-        ..Desktop::none()
+        ..noting_desktop(bench, &started)
     };
-    (desktop, portals, web)
+    (desktop, started, web)
 }
 
 struct Scene {
     bench: Bench,
     w: Driven,
-    portals: Arc<FakePortals>,
+    /// Where the noting programs note what the desktop was given.
+    started: std::path::PathBuf,
     web: Arc<FakeWeb>,
     /// The mail seeded in Travail, by file name.
     mails: Vec<(String, LocalId)>,
@@ -84,7 +79,7 @@ async fn scene(linked: bool) -> Scene {
         .zip(world)
         .collect();
     mails.extend(bench.seed_reader("travail", TRAVAIL, &["inbox-25-benali.eml"]));
-    let (desktop, portals, web) = reader_desktop(&bench);
+    let (desktop, started, web) = reader_desktop(&bench);
     let boot = world_boot(&bench, "travail", FR, desktop);
     let (daemon, recorder, mut w) = if linked {
         let daemon = bench.start_daemon().await;
@@ -114,7 +109,7 @@ async fn scene(linked: bool) -> Scene {
     Scene {
         bench,
         w,
-        portals,
+        started,
         web,
         mails,
         _daemon: daemon,
@@ -240,7 +235,10 @@ async fn images_wait_for_a_gesture_and_always_needs_a_proven_sender() {
         let message = s.mail(file);
         let remote = mail_of(&s.w.window, message).unwrap().remote;
         assert!(remote > 0, "{file}");
-        assert!(s.w.shows(&words::images_blocked(FR, remote as u64)), "{file}");
+        assert!(
+            s.w.shows(&words::images_blocked(FR, remote as u64)),
+            "{file}"
+        );
         assert!(!s.w.shows(&words::show_always(FR, from)), "{file}");
     }
     assert_eq!(s.web.asked().len(), asked);
@@ -250,8 +248,7 @@ async fn images_wait_for_a_gesture_and_always_needs_a_proven_sender() {
     let ondine = s.mail("inbox-22-ondine.eml");
     s.open("inbox-22-ondine.eml").await;
     assert!(s.web.asked().len() == asked);
-    s.w
-        .click(&words::show_always(FR, "info@news.banque-ondine.example"));
+    s.w.click(&words::show_always(FR, "info@news.banque-ondine.example"));
     s.w.until("the bank's images allowed for its sender", |w| {
         laid_with_images(w, ondine)
     })
@@ -261,10 +258,10 @@ async fn images_wait_for_a_gesture_and_always_needs_a_proven_sender() {
         recorder.requests("allow_images").as_slice(),
         [Request::AllowImages { message, on: true, .. }] if *message == ondine
     ));
-    assert!(
-        s.w
-            .shows(&words::images_shown_for(FR, "info@news.banque-ondine.example"))
-    );
+    assert!(s.w.shows(&words::images_shown_for(
+        FR,
+        "info@news.banque-ondine.example"
+    )));
     drop(s.bench);
 }
 
@@ -285,28 +282,28 @@ async fn a_deceptive_link_asks_first_and_one_check_is_a_line() {
     // Tab to the first link, the deceptive one: Enter asks first.
     s.w.update(Message::Reader(Msg::Key(Key::Next)));
     s.w.update(Message::List(list::Message::Key(list::Key::Open)));
-    s.w.until("the deceptive link's sheet", |w| w.reader().sheet().is_some())
-        .await;
+    s.w.until("the deceptive link's sheet", |w| {
+        w.reader().sheet().is_some()
+    })
+    .await;
     assert!(s.w.shows(words::LINK_TITLE.get(FR)));
-    assert!(s.portals.calls().is_empty());
+    assert_eq!(noted(&s.started), "");
     s.w.click(words::DO_NOT_OPEN.get(FR));
     s.w.until("the sheet closed", |w| w.reader().sheet().is_none())
         .await;
-    assert!(s.portals.calls().is_empty(), "nothing opened");
+    assert_eq!(noted(&s.started), "", "nothing opened");
 
-    // The next link is plain: to the browser through the portal.
+    // The next link is plain: to the browser (the portal's, else this).
     s.w.update(Message::Reader(Msg::Key(Key::Next)));
     s.w.update(Message::List(list::Message::Key(list::Key::Open)));
-    let portals = s.portals.clone();
-    s.w.until("the plain link given to the portal", move |_| {
-        !portals.calls().is_empty()
+    let started = s.started.clone();
+    s.w.until("the plain link in the browser", move |_| {
+        !noted(&started).is_empty()
     })
     .await;
     assert_eq!(
-        s.portals.calls(),
-        [Call::OpenUri(
-            "https://news.banque-ondine.example/aide".to_owned()
-        )]
+        noted(&s.started),
+        "browser https://news.banque-ondine.example/aide\n"
     );
 
     // The deceptive one, opened anyway.
@@ -315,14 +312,14 @@ async fn a_deceptive_link_asks_first_and_one_check_is_a_line() {
     s.w.until("the sheet again", |w| w.reader().sheet().is_some())
         .await;
     s.w.click(words::OPEN_ANYWAY.get(FR));
-    let portals = s.portals.clone();
+    let started = s.started.clone();
     s.w.until("the deceptive link opened anyway", move |_| {
-        portals.calls().len() == 2
+        noted(&started).lines().count() == 2
     })
     .await;
     assert_eq!(
-        s.portals.calls()[1],
-        Call::OpenUri("https://suivi.ondine-releves.example/r?c=8812".to_owned())
+        noted(&s.started).lines().nth(1),
+        Some("browser https://suivi.ondine-releves.example/r?c=8812")
     );
 
     // Authentication failing alone: a line, no box, no chip.
@@ -380,18 +377,20 @@ async fn a_program_is_only_saved_and_a_save_never_overwrites() {
     s.w.update(Message::Reader(Msg::OpenAttachment(dumas, 3)));
     // The PDF opens from a private copy.
     s.w.update(Message::Reader(Msg::OpenAttachment(dumas, 0)));
-    let portals = s.portals.clone();
-    s.w.until("the PDF handed to the portal", move |_| {
-        !portals.calls().is_empty()
+    let started = s.started.clone();
+    s.w.until("the PDF handed to its application", move |_| {
+        !noted(&started).is_empty()
     })
     .await;
-    let calls = s.portals.calls();
-    let [Call::OpenFile(copy)] = calls.as_slice() else {
-        panic!("only the PDF opened: {calls:?}");
+    let opened = noted(&s.started);
+    let lines: Vec<&str> = opened.lines().collect();
+    let [line] = lines.as_slice() else {
+        panic!("only the PDF opened: {opened}");
     };
+    let copy = std::path::PathBuf::from(line.strip_prefix("opener ").unwrap());
     let open_dir = s.bench.paths.runtime_dir().join("open");
     assert!(copy.starts_with(&open_dir), "{}", copy.display());
-    assert!(std::fs::read(copy).unwrap().starts_with(b"%PDF-"));
+    assert!(std::fs::read(&copy).unwrap().starts_with(b"%PDF-"));
     use std::os::unix::fs::PermissionsExt;
     let mode = std::fs::metadata(&open_dir).unwrap().permissions().mode();
     assert_eq!(mode & 0o777, 0o700);
@@ -400,7 +399,6 @@ async fn a_program_is_only_saved_and_a_save_never_overwrites() {
     let downloads = s.bench.sandbox.home().join("Téléchargements");
     let there = downloads.join("planning-lot-2.pdf");
     std::fs::write(&there, b"mine").unwrap();
-    s.portals.save_as(Some(there.clone()));
     s.w.update(Message::Reader(Msg::SaveAttachment(dumas, 0)));
     s.w.until("the PDF saved", move |w| {
         mail_of(w, dumas).is_some_and(|m| m.notice.is_some())
@@ -411,17 +409,12 @@ async fn a_program_is_only_saved_and_a_save_never_overwrites() {
     assert!(std::fs::read(&beside).unwrap().starts_with(b"%PDF-"));
     assert!(s.w.shows(&words::saved(FR, beside.display())));
 
-    // The program is saved.
-    s.portals.save_as(Some(downloads.join("facture.pdf.exe")));
+    // The program is saved, and only saved.
     s.w.update(Message::Reader(Msg::SaveAttachment(dumas, 2)));
     let saved = downloads.join("facture.pdf.exe");
-    s.w.until("the program saved", move |_| saved.is_file()).await;
-    assert!(
-        s.portals
-            .calls()
-            .iter()
-            .all(|c| !matches!(c, Call::OpenFile(p) if p.ends_with("facture.pdf.exe")))
-    );
+    s.w.until("the program saved", move |_| saved.is_file())
+        .await;
+    assert_eq!(noted(&s.started).lines().count(), 1);
 }
 
 #[tokio::test]
@@ -454,7 +447,11 @@ async fn a_killed_reader_shows_the_plain_alternative() {
     let rivage = s.mail("inbox-21-rivage.eml");
     assert!(matches!(
         s.body(rivage),
-        Body::Read { doc: Some(_), fallback: false, .. }
+        Body::Read {
+            doc: Some(_),
+            fallback: false,
+            ..
+        }
     ));
 }
 
@@ -523,7 +520,7 @@ async fn a_header_only_message_is_copied_now_and_drawn_whole() {
         bench.sandbox.root().join("recorder.sock"),
         bench.paths.socket(),
     );
-    let (desktop, _portals, _web) = reader_desktop(&bench);
+    let (desktop, _started, _web) = reader_desktop(&bench);
     let boot = world_boot(&bench, "travail", FR, desktop);
     let mut w = Driven::boot(&bench, Some(recorder.socket()), boot);
     w.until("the copy done, a reader", |w| {

@@ -342,7 +342,9 @@ fn public(ip: IpAddr) -> bool {
                 || v6.is_multicast()
                 || (first & 0xFE00) == 0xFC00
                 || (first & 0xFFC0) == 0xFE80
-                || v6.to_ipv4_mapped().is_some_and(|v4| !public(IpAddr::V4(v4))))
+                || v6
+                    .to_ipv4_mapped()
+                    .is_some_and(|v4| !public(IpAddr::V4(v4))))
         }
     }
 }
@@ -406,6 +408,8 @@ mod tests {
             assert!(!public(ip.parse().unwrap()), "{ip}");
         }
         assert!(public("93.184.215.14".parse().unwrap()));
-        assert!(public("2606:2800:21f:cb07:6820:80da:af6b:8b2c".parse().unwrap()));
+        assert!(public(
+            "2606:2800:21f:cb07:6820:80da:af6b:8b2c".parse().unwrap()
+        ));
     }
 }

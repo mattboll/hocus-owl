@@ -11,8 +11,8 @@ use owl_words::reader as words;
 
 use super::page::Tile;
 use super::{
-    Apart, Body, CLICK_SLOP, Ctx, Doc, FIRST_PAINT, FetchNow, Key, LinkSheet, Mail, Msg,
-    PageEvent, Read, Reader, TILES_BYTES, allowed_by_sender, ask, files, scrollable_id,
+    Apart, Body, CLICK_SLOP, Ctx, Doc, FIRST_PAINT, FetchNow, Key, LinkSheet, Mail, Msg, PageEvent,
+    Read, Reader, TILES_BYTES, allowed_by_sender, ask, files, scrollable_id,
 };
 use crate::theme::Scheme;
 
@@ -180,11 +180,7 @@ impl Reader {
     }
 
     fn forget_tiles(&mut self, doc: &Doc) {
-        let bytes: usize = doc
-            .tiles
-            .values()
-            .map(|t| (t.w * t.h * 4) as usize)
-            .sum();
+        let bytes: usize = doc.tiles.values().map(|t| (t.w * t.h * 4) as usize).sum();
         self.tiles_bytes = self.tiles_bytes.saturating_sub(bytes);
     }
 
@@ -194,15 +190,15 @@ impl Reader {
         let Some(shown) = &self.shown else {
             return false;
         };
-        self.images_once
-            .contains(&(shown.account.clone(), message))
+        self.images_once.contains(&(shown.account.clone(), message))
             || self.mail(message).is_some_and(|m| m.by_sender)
     }
 
     /// The images of `message` allowed or no longer: fetched when they
     /// are and are not here yet, else the mail drawn without them.
     pub(super) fn images_changed(&mut self, message: LocalId, _cx: &Ctx<'_>) -> Task<Msg> {
-        if !self.images_allowed(message) {
+        let fetched = self.mail(message).is_some_and(|m| m.images.is_some());
+        if !self.images_allowed(message) || fetched {
             self.reload(message);
             return Task::none();
         }
@@ -216,15 +212,12 @@ impl Reader {
             return Task::none();
         }
         let generation = self.generation;
-        let web = self.setup.web.clone();
+        let web = self.setup.desktop.web.clone();
         let Some(mail) = self.mail_mut(message) else {
             return Task::none();
         };
-        if mail.fetching {
-            return Task::none();
-        }
-        if mail.images.is_some() {
-            self.reload(message);
+        // Fetched already: drawn with them when the layout lacks them.
+        if mail.fetching || mail.images.is_some() {
             return Task::none();
         }
         let remote: Vec<String> = match &mail.body {
@@ -246,14 +239,13 @@ impl Reader {
             return Task::none();
         }
         mail.fetching = true;
-        Task::perform(
-            async move { web.fetch_all(urls).await },
-            move |images| Msg::Fetched {
+        Task::perform(async move { web.fetch_all(urls).await }, move |images| {
+            Msg::Fetched {
                 generation,
                 message,
                 images,
-            },
-        )
+            }
+        })
     }
 
     /// The account's settings changed: images allowed for a sender now
@@ -404,10 +396,14 @@ impl Reader {
     }
 
     pub(super) fn mail_of_doc(&self, id: u64) -> Option<LocalId> {
-        self.shown.as_ref()?.mails.iter().find_map(|m| match &m.body {
-            Body::Read { doc: Some(d), .. } if d.id == id => Some(m.read.id),
-            _ => None,
-        })
+        self.shown
+            .as_ref()?
+            .mails
+            .iter()
+            .find_map(|m| match &m.body {
+                Body::Read { doc: Some(d), .. } if d.id == id => Some(m.read.id),
+                _ => None,
+            })
     }
 
     pub(super) fn page(&mut self, id: u64, event: PageEvent, _cx: &Ctx<'_>) -> Task<Msg> {
@@ -440,7 +436,12 @@ impl Reader {
                 Task::none()
             }
             PageEvent::Pointer { x, y, kind } => {
-                self.send(Request::Pointer { doc: id, x, y, kind });
+                self.send(Request::Pointer {
+                    doc: id,
+                    x,
+                    y,
+                    kind,
+                });
                 match kind {
                     PointerKind::Down => {
                         let link = self.hover.filter(|(d, _)| *d == id).map(|(_, l)| l);
@@ -582,13 +583,12 @@ impl Reader {
     }
 
     pub(super) fn open_uri(&mut self, uri: String) -> Task<Msg> {
-        let portals = self.setup.portals.clone();
+        let desktop = self.setup.desktop.clone();
         let generation = self.generation;
         let lang = self.lang;
         let message = self.shown.as_ref().map(|s| s.chosen);
-        Task::perform(
-            async move { portals.open_uri(&uri).await },
-            move |opened| match (opened, message) {
+        Task::perform(desktop.open_page(uri), move |opened| {
+            match (opened, message) {
                 (Err(e), Some(message)) => {
                     tracing::warn!(error = %e, "a link did not open");
                     Msg::Notice {
@@ -598,8 +598,8 @@ impl Reader {
                     }
                 }
                 _ => Msg::Done,
-            },
-        )
+            }
+        })
     }
 
     /// An attachment opened from a private copy, or saved; a program only
@@ -629,9 +629,8 @@ impl Reader {
         }
         let store = shown.store.clone();
         let generation = shown.generation;
-        let portals = self.setup.portals.clone();
+        let desktop = self.setup.desktop.clone();
         let open_dir = self.setup.open_dir.clone();
-        let downloads = self.setup.downloads.clone();
         let lang = self.lang;
         let name = files::save_name(attachment.name.as_deref().unwrap_or_default(), "attachment");
         let part = attachment.part.clone();
@@ -641,17 +640,14 @@ impl Reader {
                     crate::stores::Raw::Whole(raw) => raw,
                     _ => return Err("the message is not whole".to_owned()),
                 };
-                let bytes = tokio::task::spawn_blocking(move || owl_mime::attachment_bytes(&raw, &part))
-                    .await
-                    .map_err(|e| e.to_string())?
-                    .ok_or_else(|| "no such part".to_owned())?;
-                if save {
-                    let title = words::SAVE.get(lang).to_owned();
-                    let Some(chosen) = portals
-                        .save_file(&title, &name, downloads.as_deref())
+                let bytes =
+                    tokio::task::spawn_blocking(move || owl_mime::attachment_bytes(&raw, &part))
                         .await
                         .map_err(|e| e.to_string())?
-                    else {
+                        .ok_or_else(|| "no such part".to_owned())?;
+                if save {
+                    let title = words::SAVE.get(lang).to_owned();
+                    let Some(chosen) = desktop.save_as(title, name).await? else {
                         return Ok(None);
                     };
                     let saved = tokio::task::spawn_blocking(move || files::save(&chosen, &bytes))
@@ -666,7 +662,7 @@ impl Reader {
                     .await
                     .map_err(|e| e.to_string())?
                     .map_err(|e| e.to_string())?;
-                    portals.open_file(&copy).await.map_err(|e| e.to_string())?;
+                    desktop.open_file(copy).await?;
                     Ok(None)
                 }
             },
@@ -731,10 +727,8 @@ impl Reader {
     /// away.
     pub(super) fn gmail_page(&self, cx: &Ctx<'_>) -> Option<String> {
         let address = &cx.account?.settings.as_ref()?.address;
-        Some(format!(
-            "https://mail.google.com/mail/u/?authuser={address}#all/{:x}",
-            self.shown.as_ref()?.read.as_ref()?.gm_thrid?
-        ))
+        let thrid = self.shown.as_ref()?.read.as_ref()?.gm_thrid?;
+        Some(crate::desktop::google::conversation(address, thrid))
     }
 }
 
@@ -748,4 +742,3 @@ fn first_tiles() -> [u32; 2] {
 pub(super) fn is_html(mail: &Mail) -> bool {
     matches!(&mail.body, Body::Read { content, .. } if content.display.html.is_some())
 }
-

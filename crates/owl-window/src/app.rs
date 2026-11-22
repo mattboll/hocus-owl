@@ -1,29 +1,36 @@
 //! The window's state, its messages and its frame (window-reading.md,
-//! sections 2 and 3): the link to the background process and its banners,
-//! the stores opened read-only, the scheme from the portal and the
-//! account's accent, the header strip under the desktop's title bar.
+//! sections 2, 3, 4 and 10): the link to the background process and its
+//! banners, the stores opened read-only, the scheme from the portal and
+//! the account's accent, the header strip under the desktop's title bar,
+//! the sidebar and the account's state, the narrow layout.
 
 use std::collections::HashMap;
+use std::path::Path;
 
 use iced::widget::{Space, column, container, row, stack, text_input};
-use iced::{Alignment, Background, Border, Color, Element, Length, Subscription, Task};
-use owl_config::{Paths, Provider};
-use owl_link::{AccountRights, Event, Problem, SyncStatus};
+use iced::{Alignment, Background, Border, Color, Element, Length, Size, Subscription, Task};
+use owl_config::Paths;
+use owl_link::{AccountRights, Event, Problem, ReportAnswer, Request, SyncStatus};
 use owl_types::{AccountId, AgentsRead};
 use owl_words::{Lang, window};
 
 use crate::clock::Clock;
-use crate::desktop::Desktop;
+use crate::desktop::{Desktop, google};
 use crate::fonts;
 use crate::link::{self, Connection, Daemon, LinkEvent, Setup};
 use crate::list::{self, List, Place};
 use crate::portal;
 use crate::reader::{self, Reader};
 use crate::sheets::{self, Sheets};
-use crate::state;
+use crate::sidebar::{self, Sidebar};
+use crate::states::{AccountState, Action};
 use crate::stores::{Store, StoreFailure};
 use crate::theme::{Accent, Look, Scheme};
 use crate::ui::{self, Icon, Tone};
+
+/// Under this width the sidebar goes, and the list or the reader fills
+/// the window (section 4).
+pub const NARROW: f32 = 860.0;
 
 /// What the window starts with.
 #[derive(Debug, Clone)]
@@ -35,7 +42,8 @@ pub struct Boot {
     pub account: Option<AccountId>,
     /// The session's bus, where the Settings portal is.
     pub session_bus: Option<String>,
-    /// What the sheets start outside the window, and the home folder.
+    /// What the window starts outside itself (GNOME's Settings, pages,
+    /// folders), and the home folder: the session's, or the tests' own.
     pub desktop: Desktop,
     /// What time it is here: the system's, or the tests' fixed one.
     pub clock: Clock,
@@ -76,6 +84,17 @@ pub enum Message {
     Tick,
     /// A request's answer that changes nothing on screen.
     Done,
+    Sidebar(sidebar::Message),
+    /// Alt+1…9: the n-th account of the sidebar (from 0).
+    Nth(usize),
+    /// A banner's action for an account.
+    Act(AccountId, Action),
+    /// "Régler <compte>": the settings sheet, its own lot's.
+    Settings(AccountId),
+    /// The background process's report, to copy.
+    Report(Result<String, String>),
+    /// The window's new size.
+    Resized(Size),
 }
 
 pub struct Window {
@@ -93,10 +112,13 @@ pub struct Window {
     search: String,
     sheets: Sheets,
     list: List,
+    sidebar: Sidebar,
+    clock: Clock,
+    desktop: Desktop,
+    width: f32,
     reader: Reader,
     /// What the list had opened when the reader last followed it.
     followed: Option<(Option<AccountId>, Option<list::Opened>)>,
-    clock: Clock,
 }
 
 impl Window {
@@ -104,11 +126,8 @@ impl Window {
         let reader = Reader::new(
             boot.lang,
             reader::Setup {
-                program: boot.desktop.reader.clone(),
-                web: boot.desktop.web.clone(),
-                portals: boot.desktop.portals.clone(),
+                desktop: boot.desktop.clone(),
                 open_dir: boot.paths.runtime_dir().join("open"),
-                downloads: boot.desktop.downloads.clone(),
             },
         );
         let window = Window {
@@ -127,11 +146,14 @@ impl Window {
             stores: HashMap::new(),
             current: boot.account,
             search: String::new(),
-            sheets: Sheets::new(boot.desktop),
+            sheets: Sheets::new(boot.desktop.clone()),
             list: List::new(boot.clock),
+            sidebar: Sidebar::new(boot.clock),
+            clock: boot.clock,
+            desktop: boot.desktop,
+            width: 1280.0,
             reader,
             followed: None,
-            clock: boot.clock,
         };
         (window, Task::none())
     }
@@ -177,6 +199,16 @@ impl Window {
         self.states.get(account)
     }
 
+    /// The sidebar, and what it counted.
+    pub fn sidebar(&self) -> &Sidebar {
+        &self.sidebar
+    }
+
+    /// Whether the window is narrow: no sidebar, the list or the reader.
+    pub fn narrow(&self) -> bool {
+        self.width < NARROW
+    }
+
     fn rights(&self, account: &AccountId) -> Option<&AccountRights> {
         self.accounts.iter().find(|a| &a.id == account)
     }
@@ -198,23 +230,36 @@ impl Window {
     }
 
     pub fn subscription(&self) -> Subscription<Message> {
-        Subscription::batch([
+        let mut all = vec![
             Subscription::run_with(self.setup.clone(), link_events).map(Message::Link),
             Subscription::run_with(self.session_bus.clone(), schemes).map(Message::Scheme),
             self.sheets.subscription(),
             self.reader.subscription().map(Message::Reader),
             iced::window::open_events().map(Message::WindowOpened),
-            // A sheet open takes the keyboard.
-            if self.sheets.is_open() {
-                Subscription::none()
-            } else {
-                iced::keyboard::listen().filter_map(key)
-            },
             iced::time::every(std::time::Duration::from_secs(60)).map(|_| Message::Tick),
-        ])
+            iced::window::resize_events().map(|(_, size)| Message::Resized(size)),
+        ];
+        // A sheet open takes the keyboard, Alt+1…9 included.
+        if !self.sheets.is_open() {
+            all.push(iced::keyboard::listen().filter_map(key));
+            all.push(iced::keyboard::listen().filter_map(account_key));
+        }
+        // Frames only while a spinner turns.
+        if !self.narrow() && self.sidebar.spinning(&self.side_context(self.look())) {
+            all.push(
+                iced::window::frames().map(|at| Message::Sidebar(sidebar::Message::Frame(at))),
+            );
+        }
+        Subscription::batch(all)
     }
 
+    /// `message` handled; the reader then follows what the list opened.
     pub fn update(&mut self, message: Message) -> Task<Message> {
+        let task = self.step(message);
+        Task::batch([task, self.follow_list()])
+    }
+
+    fn step(&mut self, message: Message) -> Task<Message> {
         match message {
             Message::Link(event) => self.on_link(event),
             Message::Scheme(scheme) => {
@@ -226,11 +271,12 @@ impl Window {
                     tracing::error!(%account, error = %e, "a store does not open");
                 }
                 let current = self.current.as_ref() == Some(&account);
-                self.stores.insert(account, store);
+                self.stores.insert(account.clone(), store);
+                let counted = self.recount(&account);
                 if current {
-                    self.show_list(self.list.place())
+                    Task::batch([self.show_list(self.list.place()), counted])
                 } else {
-                    Task::none()
+                    counted
                 }
             }
             Message::Retry => {
@@ -263,22 +309,45 @@ impl Window {
             Message::List(list::Message::Key(list::Key::Open)) if self.reader.link_focused() => {
                 self.reader_update(reader::Msg::Key(reader::Key::Open))
             }
-            Message::List(message) => {
-                let task = self.list.update(message).map(Message::List);
-                Task::batch([task, self.follow_list()])
-            }
+            Message::List(message) => self.list.update(message).map(Message::List),
             Message::Reader(msg) => self.reader_update(msg),
             Message::WindowOpened(id) => iced::window::scale_factor(id)
                 .map(|scale| Message::Reader(reader::Msg::Scale(scale))),
-            Message::Show(place) => {
-                let task = self.show_list(place);
-                Task::batch([task, self.follow_list()])
-            }
+            Message::Show(place) => self.show_list(place),
             Message::Tick => {
                 self.list.tick();
                 Task::none()
             }
             Message::Done => Task::none(),
+            Message::Sidebar(message) => self.on_sidebar(message),
+            // A sheet open takes the keyboard.
+            Message::Nth(_) if self.sheets.is_open() => Task::none(),
+            Message::Nth(n) => {
+                let account = sidebar::in_order(&self.accounts)
+                    .get(n)
+                    .map(|a| a.id.clone());
+                match account {
+                    Some(account) => self.select(account),
+                    None => Task::none(),
+                }
+            }
+            Message::Act(account, action) => self.act(account, action),
+            Message::Settings(account) => {
+                // The settings sheet is its own lot's (section 9).
+                tracing::debug!(%account, "the settings asked for");
+                Task::none()
+            }
+            Message::Report(report) => match report {
+                Ok(report) => iced::clipboard::write(report),
+                Err(e) => {
+                    tracing::warn!(error = %e, "the report did not come");
+                    Task::none()
+                }
+            },
+            Message::Resized(size) => {
+                self.width = size.width;
+                Task::none()
+            }
         }
     }
 
@@ -303,6 +372,124 @@ impl Window {
         self.reader.show(opened, &cx).map(Message::Reader)
     }
 
+    fn on_sidebar(&mut self, message: sidebar::Message) -> Task<Message> {
+        match message {
+            sidebar::Message::Room(account) => self.select(account),
+            sidebar::Message::Place(place) => self.show_list(place),
+            sidebar::Message::Settings(account) => Task::done(Message::Settings(account)),
+            sidebar::Message::AddAccount => Task::done(Message::Sheet(sheets::Msg::OpenAdd)),
+            sidebar::Message::OpenInGmail(account) => match self.address(&account) {
+                Some(address) => self.page(google::gmail(&address)),
+                None => Task::none(),
+            },
+            sidebar::Message::Copy(account, action) => self.ask(Request::Copy { account, action }),
+            message @ (sidebar::Message::Counted(..) | sidebar::Message::Frame(_)) => {
+                self.sidebar.update(message).map(Message::Sidebar)
+            }
+        }
+    }
+
+    /// `account` shown: its inbox; an on-demand one caught up.
+    fn select(&mut self, account: AccountId) -> Task<Message> {
+        if self.current.as_ref() == Some(&account) || self.rights(&account).is_none() {
+            return Task::none();
+        }
+        self.current = Some(account);
+        Task::batch([self.show_list(Place::Inbox), self.caught_up()])
+    }
+
+    /// The account shown, when it is on demand: caught up now, as when it
+    /// is opened (section 8).
+    fn caught_up(&self) -> Task<Message> {
+        let Some(account) = self.current.as_ref().and_then(|id| self.rights(id)) else {
+            return Task::none();
+        };
+        if !sidebar::on_demand(account) {
+            return Task::none();
+        }
+        self.ask(Request::CatchUp {
+            account: account.id.clone(),
+        })
+    }
+
+    fn address(&self, account: &AccountId) -> Option<String> {
+        self.rights(account)
+            .and_then(|a| a.settings.as_ref())
+            .map(|s| s.address.clone())
+    }
+
+    /// A banner's action.
+    fn act(&mut self, account: AccountId, action: Action) -> Task<Message> {
+        let address = self.address(&account).unwrap_or_default();
+        match action {
+            Action::SeeBeforeCopying => Task::done(Message::Sheet(sheets::Msg::SeeBefore(account))),
+            Action::SignInAgain | Action::PasteNew => {
+                Task::done(Message::Sheet(sheets::Msg::OpenReconnect(account)))
+            }
+            // Signing in another way: the add sheet's "Un serveur IMAP";
+            // the same address keeps its account.
+            Action::ImapServer => Task::done(Message::Sheet(sheets::Msg::OpenAdd)),
+            Action::OpenOnlineAccounts => {
+                let program = self.desktop.online_accounts.clone();
+                Task::perform(
+                    async move { program.start(&[]).map_err(|e| e.to_string()) },
+                    opened,
+                )
+            }
+            Action::CreateAppPassword => self.page(google::app_passwords(&address)),
+            Action::OpenGmailSettings(page) => self.page(google::settings(&address, page)),
+            Action::SeeStorage => self.page(google::storage(&address)),
+            Action::ShowCopy => {
+                let dir = self.paths.store_dir(&account);
+                Task::perform(self.desktop.clone().open_folder(dir), opened)
+            }
+            Action::CopyReport => {
+                let Link::Up(connection) = &self.link else {
+                    return Task::none();
+                };
+                let client = connection.client.clone();
+                Task::perform(
+                    async move { client.typed::<ReportAnswer>(Request::Report).await },
+                    |answer| Message::Report(answer.map(|a| a.report).map_err(|e| e.to_string())),
+                )
+            }
+        }
+    }
+
+    /// A page in the browser.
+    fn page(&self, uri: String) -> Task<Message> {
+        Task::perform(self.desktop.clone().open_page(uri), opened)
+    }
+
+    /// A request to the background process, when the link is up, whose
+    /// answer changes nothing on screen (its events do); a refusal logged.
+    fn ask(&self, request: Request) -> Task<Message> {
+        let Link::Up(connection) = &self.link else {
+            return Task::none();
+        };
+        let client = connection.client.clone();
+        Task::perform(
+            async move { client.call(request).await.map(drop) },
+            |done| {
+                if let Err(e) = done {
+                    tracing::warn!(error = %e, "a request was refused");
+                }
+                Message::Done
+            },
+        )
+    }
+
+    /// The counts of `account` read again.
+    fn recount(&mut self, account: &AccountId) -> Task<Message> {
+        let Some(store) = self.store(account).cloned() else {
+            return Task::none();
+        };
+        let apart = self.rights(account).and_then(agents_apart);
+        self.sidebar
+            .count(account.clone(), store, apart)
+            .map(Message::Sidebar)
+    }
+
     /// A sheet's message; the account it names shown once it closes.
     fn sheet(&mut self, msg: sheets::Msg) -> Task<Message> {
         let ctx = sheets::Ctx {
@@ -315,12 +502,8 @@ impl Window {
         };
         let (task, show) = self.sheets.update(msg, &ctx);
         match show {
-            Some(account) if self.current.as_ref() != Some(&account) => {
-                self.current = Some(account);
-                let shown = self.show_list(Place::Inbox);
-                Task::batch([task, shown, self.follow_list()])
-            }
-            _ => task,
+            Some(account) => Task::batch([task, self.select(account)]),
+            None => task,
         }
     }
 
@@ -383,7 +566,15 @@ impl Window {
                     .accounts
                     .iter()
                     .filter(|at| self.store(&at.id).is_none())
-                    .map(|at| (at.id.clone(), at.store.clone()))
+                    // The welcome names each store's database: its folder
+                    // is the store.
+                    .map(|at| {
+                        let dir = at
+                            .store
+                            .parent()
+                            .map_or_else(|| self.paths.store_dir(&at.id), Path::to_owned);
+                        (at.id.clone(), dir)
+                    })
                     .collect();
                 self.link = Link::Up(connection);
                 let shown = if self.choose_current() {
@@ -391,11 +582,13 @@ impl Window {
                 } else {
                     Task::none()
                 };
-                let mut tasks: Vec<Task<Message>> = stores
-                    .into_iter()
-                    .map(|(id, dir)| self.open(id, dir))
-                    .collect();
+                // The stores open counted again: changes came meanwhile.
+                let open: Vec<AccountId> = self.stores.keys().cloned().collect();
+                let mut tasks: Vec<Task<Message>> =
+                    open.iter().map(|id| self.recount(id)).collect();
+                tasks.extend(stores.into_iter().map(|(id, dir)| self.open(id, dir)));
                 tasks.push(shown);
+                tasks.push(self.caught_up());
                 Task::batch(tasks).chain(self.sheets_linked())
             }
             LinkEvent::Event(event) => self.on_event(*event),
@@ -428,15 +621,10 @@ impl Window {
                 Task::none()
             }
             Event::Show { account } => {
-                let mut shown = Task::none();
-                if let Some(account) = account
-                    && self.rights(&account).is_some()
-                    && self.current.as_ref() != Some(&account)
-                {
-                    self.current = Some(account);
-                    let list = self.show_list(Place::Inbox);
-                    shown = Task::batch([list, self.follow_list()]);
-                }
+                let shown = match account {
+                    Some(account) => self.select(account),
+                    None => Task::none(),
+                };
                 Task::batch([
                     shown,
                     iced::window::latest().and_then(iced::window::gain_focus),
@@ -446,12 +634,12 @@ impl Window {
                 self.accounts = answer.accounts;
                 let known: Vec<AccountId> = self.accounts.iter().map(|a| a.id.clone()).collect();
                 self.stores.retain(|id, _| known.contains(id));
+                self.sidebar.keep_only(&known);
                 // Another account, its inbox; the same, read again: its
                 // rights may have changed what is set apart, and which
                 // senders' images show.
                 let shown = if self.choose_current() {
-                    let shown = self.show_list(Place::Inbox);
-                    Task::batch([shown, self.follow_list()])
+                    Task::batch([self.show_list(Place::Inbox), self.caught_up()])
                 } else {
                     let shown = self.show_list(self.list.place());
                     let cx = reader_cx(self.lang, &self.link, &self.accounts, &self.current);
@@ -459,6 +647,7 @@ impl Window {
                     let again = self.reader.changed(&cx).map(Message::Reader);
                     Task::batch([shown, images, again])
                 };
+                let counted: Vec<Task<Message>> = known.iter().map(|id| self.recount(id)).collect();
                 let first = if self.accounts.is_empty() && !self.sheets.is_open() {
                     self.sheets_linked()
                 } else {
@@ -490,17 +679,21 @@ impl Window {
                         None => open,
                     }
                 });
-                Task::batch(opened.chain([shown, first]))
+                let opened: Vec<Task<Message>> = opened.collect();
+                Task::batch(opened.into_iter().chain(counted).chain([shown, first]))
+            }
+            Event::Changed { account, .. } => {
+                let counted = self.recount(&account);
+                if self.current.as_ref() == Some(&account) {
+                    let cx = reader_cx(self.lang, &self.link, &self.accounts, &self.current);
+                    let reader = self.reader.changed(&cx).map(Message::Reader);
+                    Task::batch([self.list.changed().map(Message::List), counted, reader])
+                } else {
+                    counted
+                }
             }
             Event::DesktopAccounts(list) => self.sheet(sheets::Msg::Desktop(list)),
             Event::Survey(survey) => self.sheet(sheets::Msg::Survey(survey)),
-            Event::Changed { account, .. } if self.current.as_ref() == Some(&account) => {
-                let list = self.list.changed().map(Message::List);
-                let cx = reader_cx(self.lang, &self.link, &self.accounts, &self.current);
-                let reader = self.reader.changed(&cx).map(Message::Reader);
-                Task::batch([list, reader])
-            }
-            Event::Changed { .. } => Task::none(),
         }
     }
 
@@ -530,7 +723,15 @@ impl Window {
         for banner in self.banners(look) {
             page = page.push(banner);
         }
-        page = page.push(self.panes(look));
+        let mut panes = row![].height(Length::Fill);
+        if !self.narrow() {
+            panes = panes.push(
+                self.sidebar
+                    .view(self.side_context(look))
+                    .map(Message::Sidebar),
+            );
+        }
+        page = page.push(panes.push(self.panes(look)));
         let win = look.t.win;
         let page: Element<'_, Message> = container(page)
             .width(Length::Fill)
@@ -547,47 +748,87 @@ impl Window {
         self.sheets.view(self.lang, self.scheme, page)
     }
 
-    /// The list and the reader, once an account is shown.
+    fn side_context(&self, look: Look) -> sidebar::Context<'_> {
+        sidebar::Context {
+            look,
+            lang: self.lang,
+            accounts: &self.accounts,
+            states: &self.states,
+            current: self.current.as_ref(),
+            place: self.list.place(),
+        }
+    }
+
+    /// The current account's state, while the background process says it.
+    fn current_state(&self) -> Option<(&AccountRights, AccountState)> {
+        let account = self.current.as_ref().and_then(|id| self.rights(id))?;
+        if sidebar::group_of(account) == sidebar::Group::Kept {
+            return None;
+        }
+        let sync = self.state(&account.id)?;
+        Some((account, AccountState::of(sync, &self.clock)))
+    }
+
+    /// The list and the reader, once an account is shown; narrow, the
+    /// list, or the reader with its way back.
     fn panes(&self, look: Look) -> Element<'_, Message> {
         let paper = look.t.paper;
+        let narrow = self.narrow();
         let Some(account) = self.current.as_ref().and_then(|id| self.rights(id)) else {
             return Space::new().width(Length::Fill).height(Length::Fill).into();
         };
         if self.store(&account.id).is_none() {
             return Space::new().width(Length::Fill).height(Length::Fill).into();
         }
-        let gmail = account
-            .settings
-            .as_ref()
-            .is_none_or(|s| s.provider == Provider::Gmail);
+        let reader = |top: Option<Element<'static, Message>>| {
+            let mut inside = column![];
+            if let Some(top) = top {
+                inside = inside.push(top);
+            }
+            let read = reader::Cx {
+                look,
+                lang: self.lang,
+                clock: self.clock,
+                account: Some(account),
+                state: self.state(&account.id),
+                linked: matches!(self.link, Link::Up(_)),
+            };
+            container(inside.push(self.reader.view(read).map(Message::Reader)))
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .style(move |_| container::Style {
+                    background: Some(paper.into()),
+                    ..container::Style::default()
+                })
+        };
+        if narrow && self.list.opened().is_some() {
+            let back = container(row![ui::tool(
+                look,
+                Icon::ChevronLeft,
+                30.0,
+                Message::List(list::Message::Key(list::Key::Back))
+            )])
+            .padding([8, 12])
+            .width(Length::Fill);
+            let top = column![back, ui::banner::rule(look.t.div)];
+            return reader(Some(top.into())).into();
+        }
         let cx = list::Context {
             look,
             lang: self.lang,
             account: account.name.as_str(),
-            gmail,
+            gmail: sidebar::gmail(account),
+            fill: narrow,
         };
-        let read = reader::Cx {
-            look,
-            lang: self.lang,
-            clock: self.clock,
-            account: Some(account),
-            state: self.state(&account.id),
-            linked: matches!(self.link, Link::Up(_)),
-        };
-        let reader = container(self.reader.view(read).map(Message::Reader))
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .style(move |_| container::Style {
-                background: Some(paper.into()),
-                ..container::Style::default()
-            });
-        row![self.list.view(cx).map(Message::List), reader]
-            .height(Length::Fill)
-            .into()
+        let list = self.list.view(cx).map(Message::List);
+        if narrow {
+            return list;
+        }
+        row![list, reader(None)].height(Length::Fill).into()
     }
 
-    /// The link's banners: the background process gone, not started, of
-    /// another version.
+    /// The link's banners (the background process gone, not started, of
+    /// another version), else the current account's state's.
     fn banners(&self, look: Look) -> Vec<Element<'_, Message>> {
         let lang = self.lang;
         match &self.link {
@@ -609,16 +850,27 @@ impl Window {
             Link::Refused(problem) => {
                 vec![ui::banner(look, Tone::Warning, crate::words::refusal(lang, problem)).into()]
             }
-            // States are known only while the link is (or was just) up.
-            Link::Starting | Link::Up(_) => self
-                .current
-                .as_ref()
-                .and_then(|id| self.rights(id))
-                .and_then(|account| {
-                    sheets::waiting_banner(look, lang, account, self.state(&account.id))
-                })
-                .into_iter()
-                .collect(),
+            // The states are the background process's: none until it
+            // answered, none once it went.
+            Link::Starting | Link::Up(_) => {
+                let Some((account, state)) = self.current_state() else {
+                    return Vec::new();
+                };
+                let Some(said) = state.banner(&sidebar::said(lang, account)) else {
+                    return Vec::new();
+                };
+                let mut banner = ui::banner(look, said.tone, said.title);
+                for (action, primary) in said.actions {
+                    let mut button = ui::button(look, action.words(lang))
+                        .small()
+                        .on_press(Message::Act(account.id.clone(), action));
+                    if primary {
+                        button = button.primary();
+                    }
+                    banner = banner.action(button);
+                }
+                vec![banner.into()]
+            }
         }
     }
 }
@@ -638,7 +890,7 @@ fn header<'a>(w: &'a Window, look: Look) -> Element<'a, Message> {
         });
     let account = w.current.as_ref().and_then(|id| w.rights(id));
     let mut id = row![owl].spacing(9).align_y(Alignment::Center);
-    if let Some(account) = account {
+    if let Some(account) = account.filter(|_| !w.narrow()) {
         id = id.push(
             ui::text(account.name.clone())
                 .size(12.5)
@@ -654,14 +906,10 @@ fn header<'a>(w: &'a Window, look: Look) -> Element<'a, Message> {
         None => window::SEARCH.get(w.lang).to_owned(),
     };
     let mut right = row![].spacing(6).align_y(Alignment::Center);
-    if let Some(account) = account
-        && let Some(sync) = w.state(&account.id)
-    {
-        let gmail = account
-            .settings
-            .as_ref()
-            .is_none_or(|s| s.provider == Provider::Gmail);
-        let (dot, words) = state::pill(w.lang, sync, gmail);
+    // Narrow, the mockup keeps the field alone with the owl.
+    let narrow = w.narrow();
+    if !narrow && let Some((account, state)) = w.current_state() {
+        let (dot, words) = state.pill(&sidebar::said(w.lang, account));
         right = right.push(ui::pill(look, dot, words));
     }
     // The account at its width (cut past 340 px), the field growing to
@@ -851,3 +1099,57 @@ fn key(event: iced::keyboard::Event) -> Option<Message> {
 /// Space and Page Down scroll the reader this far; an arrow, a line.
 const PAGE: f32 = 560.0;
 const LINE: f32 = 48.0;
+
+/// Something started outside the window; a failure logged.
+fn opened(started: Result<(), String>) -> Message {
+    if let Err(e) = started {
+        tracing::warn!(error = %e, "the desktop did not open it");
+    }
+    Message::Done
+}
+
+/// Alt+1…9: the accounts, in the sidebar's order (section 12).
+fn account_key(event: iced::keyboard::Event) -> Option<Message> {
+    use iced::keyboard::{Event, Key};
+    let Event::KeyPressed { key, modifiers, .. } = event else {
+        return None;
+    };
+    if !modifiers.alt() || modifiers.control() || modifiers.logo() {
+        return None;
+    }
+    let Key::Character(c) = key.as_ref() else {
+        return None;
+    };
+    let n = c.parse::<usize>().ok().filter(|n| (1..=9).contains(n))?;
+    Some(Message::Nth(n - 1))
+}
+
+#[cfg(test)]
+mod tests {
+    use iced::keyboard::{Event, Key, Location, Modifiers, key};
+
+    use super::*;
+
+    fn pressed(c: &str, modifiers: Modifiers) -> Event {
+        Event::KeyPressed {
+            key: Key::Character(c.into()),
+            modified_key: Key::Character(c.into()),
+            physical_key: key::Physical::Unidentified(key::NativeCode::Unidentified),
+            location: Location::Standard,
+            modifiers,
+            text: None,
+            repeat: false,
+        }
+    }
+
+    #[test]
+    fn alt_and_a_digit_choose_an_account() {
+        assert!(matches!(
+            account_key(pressed("3", Modifiers::ALT)),
+            Some(Message::Nth(2))
+        ));
+        assert!(account_key(pressed("0", Modifiers::ALT)).is_none());
+        assert!(account_key(pressed("3", Modifiers::empty())).is_none());
+        assert!(account_key(pressed("3", Modifiers::ALT | Modifiers::CTRL)).is_none());
+    }
+}
