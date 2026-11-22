@@ -195,7 +195,11 @@ background process: without one, each tool says so and the next call
 connects again. `wait_for_changes` subscribes to the readable accounts and
 wakes on their `changed` events. Its tests (`owl-mcp`'s `mcp::`) drive it
 with rmcp's client as a child, over a background process they start;
-never run the real `claude` there, nor touch `~/.claude*`.
+never run the real `claude` there, nor touch `~/.claude*`. The whole
+chain (`owl-mcp`'s `end_to_end::`): two accounts copied from the bench's
+Dovecot through the Gmail layer, seeded with `fixtures/secretary` and
+S22's client, read by rmcp's client over `hocus-owl mcp`; it ends with
+every HIGHESTMODSEQ and flag on Dovecot unchanged and the journals empty.
 
 Keeping up (copy.md section 7) is `owl_sync::Runner`, one per account:
 the background process gives it `Control`s and reads its `State`. Its
@@ -263,6 +267,19 @@ by hand it runs on a sandbox and a bus of its own, never the session's.
 `OWL_TEST_IMAP=127.0.0.1:PORT` sends every account to that server in
 plaintext (loopback only: the tests' proxy); its tests are the daemon's
 `add_account::`.
+
+**Also temporary, removed in Sprint 5** (search-mcp.md section 9; `src/dev/`,
+each saying so in its help and when run): `hocus-owl dev agents ACCOUNT
+[--read all|all-but-set-apart|nothing] [--agent NAME]` asks the background
+process (`set_agents_rights`, which alone writes `config.toml`), then prints,
+never runs, the `claude mcp add hocus-owl --scope project -- <absolute
+path>/hocus-owl mcp --agent NAME` line for the user to run in the agent's own
+folder; `hocus-owl dev search ACCOUNT|all QUERY` is the user's own search
+(`search` under a `cli` hello); `hocus-owl dev set-apart ACCOUNT --list`
+(`set_apart_list`, the user's alone: counts by reason, then each
+conversation's date, sender and subject) and `dev set-apart ACCOUNT
+CONVERSATION [--off]` (`set_apart`). Their tests are the daemon's `dev::`,
+with a `claude` on the `PATH` that must never run.
 
 Each open account has a sync in the background process (`src/syncing.rs`,
 copy.md section 10): a runner signs in and runs owl-sync's copy over the
