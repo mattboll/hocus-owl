@@ -561,3 +561,60 @@ fn only_past_unused_days_hocus_owl_created_are_offered_for_removal() {
     store.forget_own("Plus tard/2026-11-19").unwrap();
     assert!(store.own_later_past("2026-11-21").unwrap().is_empty());
 }
+
+/// The window's "Plus tard" place (ticket 6.11): soonest first, each
+/// entry at its due time with its row's line, the root of its labels
+/// said; rows tell when one comes back, and how one came back.
+#[test]
+fn the_plus_tard_place_lists_by_due_time_and_rows_say_when() {
+    let bench = Bench::new();
+    let mut store = seed(&bench);
+    later(&mut store, NEWER, UNTIL2, DAY2);
+    later(&mut store, ARCHIVED, UNTIL, DAY);
+    let listing = reader(&bench).list(List::Later, None).unwrap();
+    let entries: Vec<(ConversationId, i64, bool)> = listing
+        .entries
+        .iter()
+        .filter_map(|e| match e.kind {
+            EntryKind::Conversation { id, chips, .. } => Some((id, e.date, chips)),
+            EntryKind::Fold(_) => None,
+        })
+        .collect();
+    assert_eq!(entries, [(ARCHIVED, UNTIL, true), (NEWER, UNTIL2, true)]);
+    assert_eq!(listing.later_root.as_deref(), Some("Plus tard"));
+    assert_eq!(reader(&bench).places(None).unwrap().later, 2);
+    let rows = reader(&bench)
+        .rows(&[(NEWER, owl_types::LocalId(5))], None)
+        .unwrap();
+    assert_eq!((rows[0].later, rows[0].back), (Some(UNTIL2), None));
+
+    // Back from elsewhere: its row says it, and has its third line.
+    bench
+        .sql()
+        .execute(
+            "INSERT INTO conversation_marks (gm_thrid, back_at, back_elsewhere) VALUES (500, 400, 1)",
+            [],
+        )
+        .unwrap();
+    let rows = reader(&bench)
+        .rows(&[(THREE, owl_types::LocalId(2))], None)
+        .unwrap();
+    assert_eq!(
+        rows[0].back,
+        Some(owl_store::Back {
+            at: 400,
+            planned: None,
+            late: false,
+            elsewhere: true,
+        })
+    );
+    let inbox = reader(&bench).list(List::Inbox, None).unwrap();
+    assert!(inbox.entries.iter().any(|e| matches!(
+        e.kind,
+        EntryKind::Conversation {
+            id: THREE,
+            chips: true,
+            ..
+        }
+    )));
+}
