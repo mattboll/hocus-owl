@@ -2,8 +2,8 @@
 //! 8): signed in, surveyed, then written, the configuration and the
 //! keyring by this process alone; nothing copied before the user's go
 //! (`start_copy`). The window signs in first (`try_sign_in`, an attempt in
-//! memory, [`crate::attempts`]) and adds from the attempt;
-//! `hocus-owl dev add-account` does both at once. Reconnecting signs an
+//! memory, [`crate::attempts`]) and adds from the attempt; the request's
+//! older form (Sprint 3's) does both at once. Reconnecting signs an
 //! account in again the same way.
 
 use std::net::SocketAddr;

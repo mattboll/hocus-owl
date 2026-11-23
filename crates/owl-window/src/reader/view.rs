@@ -32,13 +32,13 @@ pub struct Cx<'a> {
 }
 
 impl Cx<'_> {
-    fn gmail(&self) -> bool {
+    pub(super) fn gmail(&self) -> bool {
         self.account
             .and_then(|a| a.settings.as_ref())
             .is_none_or(|s| s.provider == owl_config::Provider::Gmail)
     }
 
-    fn address(&self) -> Option<&str> {
+    pub(super) fn address(&self) -> Option<&str> {
         Some(self.account?.settings.as_ref()?.address.as_str())
     }
 }
@@ -220,8 +220,58 @@ impl Reader {
     /// A message: its head, folded or open; open, what the window says of
     /// it, its body, its attachments.
     fn message<'a>(&'a self, cx: Cx<'a>, mail: &'a Mail, last: bool) -> Element<'a, Msg> {
-        let lang = cx.lang;
         let look = cx.look;
+        let m = &mail.read;
+        let Head {
+            name,
+            address,
+            me,
+            to,
+            date,
+            start,
+        } = self.head(cx, mail);
+        if !mail.open {
+            let mut head = ui::message_head(look, name, address)
+                .folded(start, !m.attachments.is_empty())
+                .date(date)
+                .on_press(Msg::Toggle(m.id));
+            if me {
+                head = head.me();
+            }
+            return head.into();
+        }
+        let mut head = ui::message_head(look, name, address).to(to).date(date);
+        if me {
+            head = head.me();
+        }
+        if !last {
+            head = head.on_press(Msg::Toggle(m.id));
+        }
+        let mut inside = column![].spacing(8);
+        for line in self.lines(cx, mail) {
+            inside = inside.push(line);
+        }
+        inside = inside.push(self.body(cx, mail));
+        if !m.attachments.is_empty() && !m.headers_only {
+            inside = inside.push(attachments(cx, mail));
+        }
+        if let Some(notice) = &mail.notice {
+            inside = inside.push(ui::line(look, notice.clone()).mark(Mark::Icon(Icon::Info)));
+        }
+        column![
+            head,
+            row![
+                Space::new().width(INDENT),
+                container(inside.width(Length::Fill)).padding(Padding::default().bottom(18.0))
+            ]
+        ]
+        .into()
+    }
+
+    /// What a message's head says: who, to whom, when; folded, the start
+    /// of its text and a short date.
+    pub(super) fn head(&self, cx: Cx<'_>, mail: &Mail) -> Head {
+        let lang = cx.lang;
         let m = &mail.read;
         let from = m.from.first();
         let me = from
@@ -251,14 +301,14 @@ impl Reader {
                     r.snippets.get(at).cloned().flatten()
                 })
                 .unwrap_or_default();
-            let mut head = ui::message_head(look, name, address)
-                .folded(start, !m.attachments.is_empty())
-                .date(when::short(lang, moment, today))
-                .on_press(Msg::Toggle(m.id));
-            if me {
-                head = head.me();
-            }
-            return head.into();
+            return Head {
+                name,
+                address,
+                me,
+                to: String::new(),
+                date: when::short(lang, moment, today),
+                start,
+            };
         }
         let to = match m.to.first() {
             Some(to)
@@ -271,79 +321,70 @@ impl Reader {
             Some(to) => words::to(lang, to.name.clone().unwrap_or_else(|| to.address.clone())),
             None => String::new(),
         };
-        let mut head = ui::message_head(look, name, address).to(to).date(format!(
-            "{}, {}",
-            when::day(lang, moment.day, today),
-            when::time(lang, moment)
-        ));
-        if me {
-            head = head.me();
+        Head {
+            name,
+            address,
+            me,
+            to,
+            date: format!(
+                "{}, {}",
+                when::day(lang, moment.day, today),
+                when::time(lang, moment)
+            ),
+            start: String::new(),
         }
-        if !last {
-            head = head.on_press(Msg::Toggle(m.id));
-        }
-        let mut inside = column![].spacing(8);
-        for line in self.lines(cx, mail) {
-            inside = inside.push(line);
-        }
-        inside = inside.push(self.body(cx, mail));
-        if !m.attachments.is_empty() && !m.headers_only {
-            inside = inside.push(attachments(cx, mail));
-        }
-        if let Some(notice) = &mail.notice {
-            inside = inside.push(ui::line(look, notice.clone()).mark(Mark::Icon(Icon::Info)));
-        }
-        column![
-            head,
-            row![
-                Space::new().width(INDENT),
-                container(inside.width(Length::Fill)).padding(Padding::default().bottom(18.0))
-            ]
-        ]
-        .into()
+    }
+
+    /// What the window says of a mail, above its body, as lines.
+    fn lines<'a>(&'a self, cx: Cx<'a>, mail: &'a Mail) -> Vec<Element<'a, Msg>> {
+        self.said_lines(cx, mail)
+            .into_iter()
+            .map(|said| {
+                let mut line = ui::line(cx.look, said.words).mark(Mark::Icon(said.icon));
+                if said.dash {
+                    line = line.dash();
+                }
+                for (label, on_press) in said.links {
+                    line = line.link(label, on_press);
+                }
+                line.into()
+            })
+            .collect()
     }
 
     /// What the window says of a mail, above its body: one check alone,
-    /// its damage, its remote images, its hidden text.
-    fn lines<'a>(&'a self, cx: Cx<'a>, mail: &'a Mail) -> Vec<Element<'a, Msg>> {
-        let (lang, look) = (cx.lang, cx.look);
-        let mut out: Vec<Element<'a, Msg>> = Vec::new();
+    /// its damage, its remote images, its hidden text. The lines' words
+    /// and links, for the view and for screen readers.
+    pub(super) fn said_lines(&self, cx: Cx<'_>, mail: &Mail) -> Vec<SaidLine> {
+        let lang = cx.lang;
+        let mut out = Vec::new();
         if let Some(trust) = &mail.trust
             && !trust.suspect()
         {
             if let Some(auth) = trust.auth.as_ref().filter(|a| a.fails()) {
-                out.push(
-                    ui::line(look, auth_words(cx, auth).replace(CODE, ""))
-                        .mark(Mark::Icon(Icon::Shield))
-                        .into(),
-                );
+                out.push(SaidLine::new(
+                    Icon::Shield,
+                    auth_words(cx, auth).replace(CODE, ""),
+                ));
             }
             for d in &trust.deceptive_links {
-                out.push(
-                    ui::line(
-                        look,
-                        words::deceptive(
-                            lang,
-                            words::Deceptive {
-                                text: d.text_domain.clone(),
-                                target: d.target_domain.clone(),
-                            },
-                        ),
-                    )
-                    .mark(Mark::Icon(Icon::Shield))
-                    .into(),
-                );
+                out.push(SaidLine::new(
+                    Icon::Shield,
+                    words::deceptive(
+                        lang,
+                        words::Deceptive {
+                            text: d.text_domain.clone(),
+                            target: d.target_domain.clone(),
+                        },
+                    ),
+                ));
             }
         }
         let damaged = matches!(mail.body, Body::Damaged)
             || mail.read.state == owl_store::MessageState::Damaged
             || matches!(&mail.body, Body::Read { content, .. } if content.display.damaged);
         if damaged {
-            out.push(
-                ui::line(look, words::DAMAGED.get(lang))
-                    .mark(Mark::Icon(Icon::Warn))
-                    .into(),
-            );
+            out.push(SaidLine::new(Icon::Warn, words::DAMAGED.get(lang)));
         }
         let laid = match &mail.body {
             Body::Read { doc: Some(doc), .. } => doc.laid.as_deref(),
@@ -352,7 +393,7 @@ impl Reader {
         if mail.remote > 0 && !mail.plain {
             let allowed = self.images_allowed(mail.read.id);
             let id = mail.read.id;
-            let line = if allowed {
+            let mut line = if allowed {
                 let words = if mail.by_sender {
                     let from = mail
                         .trust
@@ -363,15 +404,12 @@ impl Reader {
                 } else {
                     words::IMAGES_SHOWN_ONCE.get(lang).to_owned()
                 };
-                ui::line(look, words)
-                    .mark(Mark::Icon(Icon::Image))
-                    .dash()
+                SaidLine::new(Icon::Image, words)
                     .link(words::BLOCK_AGAIN.get(lang), Some(Msg::ImagesOff(id)))
             } else {
-                let mut line = ui::line(look, words::images_blocked(lang, mail.remote as u64))
-                    .mark(Mark::Icon(Icon::Image))
-                    .dash()
-                    .link(words::SHOW_ONCE.get(lang), Some(Msg::ImagesOnce(id)));
+                let mut line =
+                    SaidLine::new(Icon::Image, words::images_blocked(lang, mail.remote as u64))
+                        .link(words::SHOW_ONCE.get(lang), Some(Msg::ImagesOnce(id)));
                 if always_offered(mail)
                     && cx.linked
                     && let Some(from) = mail.trust.as_ref().and_then(|t| t.from.clone())
@@ -380,25 +418,26 @@ impl Reader {
                 }
                 line
             };
-            out.push(line.into());
+            line.dash = true;
+            out.push(line);
             if allowed && mail.images_failed > 0 {
-                out.push(
-                    ui::line(look, words::images_failed(lang, mail.images_failed as u64))
-                        .mark(Mark::Icon(Icon::Image))
-                        .dash()
-                        .into(),
+                let mut failed = SaidLine::new(
+                    Icon::Image,
+                    words::images_failed(lang, mail.images_failed as u64),
                 );
+                failed.dash = true;
+                out.push(failed);
             }
         }
         if let Some(laid) = laid
             && laid.hidden_chars > 0
         {
-            out.push(
-                ui::line(look, words::hidden_text(lang, laid.hidden_chars as u64))
-                    .mark(Mark::Icon(Icon::Info))
-                    .dash()
-                    .into(),
+            let mut hidden = SaidLine::new(
+                Icon::Info,
+                words::hidden_text(lang, laid.hidden_chars as u64),
             );
+            hidden.dash = true;
+            out.push(hidden);
         }
         out
     }
@@ -615,6 +654,43 @@ impl Reader {
     }
 }
 
+/// A message's head in words.
+pub(super) struct Head {
+    pub name: String,
+    /// Empty for the user's own mail.
+    pub address: String,
+    pub me: bool,
+    pub to: String,
+    pub date: String,
+    /// Folded, the start of its text.
+    pub start: String,
+}
+
+/// A line the window says of a mail: its words, its mark, its links.
+pub(super) struct SaidLine {
+    pub icon: Icon,
+    pub words: String,
+    /// Dashed above (`.line.dash`): what the window did to the mail.
+    pub dash: bool,
+    pub links: Vec<(String, Option<Msg>)>,
+}
+
+impl SaidLine {
+    fn new(icon: Icon, words: impl Into<String>) -> SaidLine {
+        SaidLine {
+            icon,
+            words: words.into(),
+            dash: false,
+            links: Vec::new(),
+        }
+    }
+
+    fn link(mut self, label: impl Into<String>, on_press: Option<Msg>) -> SaidLine {
+        self.links.push((label.into(), on_press));
+        self
+    }
+}
+
 /// A fact in a tinted box (`.forge`): "Pas pour les agents : …", "Plus
 /// sur Gmail : …".
 fn forge<'a>(look: Look, mark: Icon, words: String) -> Element<'a, Msg> {
@@ -639,7 +715,7 @@ fn forge<'a>(look: Look, mark: Icon, words: String) -> Element<'a, Msg> {
 }
 
 /// The failing methods in words, their names as code.
-fn auth_words(cx: Cx<'_>, auth: &owl_facts::Auth) -> String {
+pub(super) fn auth_words(cx: Cx<'_>, auth: &owl_facts::Auth) -> String {
     let names: Vec<String> = auth
         .failing()
         .into_iter()
@@ -770,7 +846,7 @@ fn attachments<'a>(cx: Cx<'a>, mail: &'a Mail) -> Element<'a, Msg> {
 }
 
 /// What became of an attachment's text, in the mockup's words.
-fn text_status(
+pub(super) fn text_status(
     lang: Lang,
     a: &AttachmentRead,
     kind: Option<&files::Kind>,

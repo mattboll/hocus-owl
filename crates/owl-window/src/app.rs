@@ -14,6 +14,7 @@ use owl_link::{AccountRights, Event, Problem, ReportAnswer, Request, SyncStatus}
 use owl_types::{AccountId, AgentsRead};
 use owl_words::{Lang, window};
 
+use crate::a11y::{self, Acts, Node, Role, join};
 use crate::clock::Clock;
 use crate::desktop::{Desktop, google};
 use crate::fonts;
@@ -97,6 +98,27 @@ pub enum Message {
     Report(Result<String, String>),
     /// The window's new size.
     Resized(Size),
+    /// Screen readers: their bridge, and what they ask.
+    A11y(A11yMsg),
+}
+
+/// What comes of the accessibility bridge.
+#[derive(Debug, Clone)]
+pub enum A11yMsg {
+    /// The channel AccessKit's thread tells the window through: the
+    /// bridge can start.
+    Ready(iced::futures::channel::mpsc::UnboundedSender<a11y::Event>),
+    Event(a11y::Event),
+    /// The window has the keyboard, or lost it.
+    Focused(bool),
+}
+
+/// The window on AT-SPI, once its bridge started.
+struct Accessible {
+    bridge: a11y::Bridge,
+    listening: bool,
+    /// What a screen reader's click on each node gives.
+    acts: HashMap<String, Message>,
 }
 
 pub struct Window {
@@ -124,6 +146,13 @@ pub struct Window {
     /// What the list or the search had opened when the reader last
     /// followed it.
     followed: Option<Option<(AccountId, list::Opened)>>,
+    /// The system refused the reader namespaces of its own (`errno`):
+    /// told to the background process, for `hocus-owl status`, at each
+    /// connection.
+    reader_refused: Option<i32>,
+    /// Screen readers are offered the window ([`Window::accessible`]).
+    describes: bool,
+    accessible: Option<Accessible>,
 }
 
 impl Window {
@@ -160,8 +189,19 @@ impl Window {
             width: 1280.0,
             reader,
             followed: None,
+            reader_refused: None,
+            describes: false,
+            accessible: None,
         };
         (window, Task::none())
+    }
+
+    /// The window offered to screen readers, on the session's
+    /// accessibility bus: the program's, never the tests' (they read
+    /// [`Window::accessible`], or run the bridge on a private bus).
+    pub fn describing(mut self) -> Window {
+        self.describes = true;
+        self
     }
 
     pub fn lang(&self) -> Lang {
@@ -280,6 +320,18 @@ impl Window {
             all.push(iced::keyboard::listen().filter_map(slash_key));
             all.push(iced::keyboard::listen().filter_map(account_key));
         }
+        if self.describes {
+            all.push(Subscription::run(a11y_events).map(Message::A11y));
+            all.push(iced::event::listen_with(|event, _, _| match event {
+                iced::Event::Window(iced::window::Event::Focused) => {
+                    Some(Message::A11y(A11yMsg::Focused(true)))
+                }
+                iced::Event::Window(iced::window::Event::Unfocused) => {
+                    Some(Message::A11y(A11yMsg::Focused(false)))
+                }
+                _ => None,
+            }));
+        }
         // Frames only while a spinner turns.
         if !self.narrow() && self.sidebar.spinning(&self.side_context(self.look())) {
             all.push(
@@ -289,10 +341,68 @@ impl Window {
         Subscription::batch(all)
     }
 
-    /// `message` handled; the reader then follows what the list opened.
+    /// `message` handled; the reader then follows what the list opened;
+    /// a screen reader listening is told what changed.
     pub fn update(&mut self, message: Message) -> Task<Message> {
         let task = self.step(message);
-        Task::batch([task, self.follow_list()])
+        let task = Task::batch([task, self.follow_list()]);
+        self.describe();
+        task
+    }
+
+    /// The tree handed to the bridge, while a screen reader listens.
+    fn describe(&mut self) {
+        if !self.accessible.as_ref().is_some_and(|a| a.listening) {
+            return;
+        }
+        let (tree, acts) = self.accessible();
+        if let Some(accessible) = &mut self.accessible {
+            accessible.acts = acts.on.into_iter().collect();
+            accessible.bridge.show(tree);
+        }
+    }
+
+    fn on_a11y(&mut self, msg: A11yMsg) -> Task<Message> {
+        match msg {
+            A11yMsg::Ready(tell) => {
+                let bridge = a11y::Bridge::new(move |event| {
+                    let _ = tell.unbounded_send(event);
+                });
+                self.accessible = Some(Accessible {
+                    bridge,
+                    listening: false,
+                    acts: HashMap::new(),
+                });
+                if let Some(accessible) = &mut self.accessible {
+                    accessible.bridge.focused(true);
+                }
+                Task::none()
+            }
+            A11yMsg::Event(a11y::Event::Listening(on)) => {
+                if let Some(accessible) = &mut self.accessible {
+                    accessible.listening = on;
+                    accessible.bridge.forget();
+                }
+                Task::none()
+            }
+            A11yMsg::Event(a11y::Event::Asked { key, act }) => {
+                let asked = self
+                    .accessible
+                    .as_ref()
+                    .filter(|_| act == a11y::Act::Click)
+                    .and_then(|a| a.acts.get(&key).cloned());
+                match asked {
+                    Some(message) => Task::done(message),
+                    None => Task::none(),
+                }
+            }
+            A11yMsg::Focused(on) => {
+                if let Some(accessible) = &mut self.accessible {
+                    accessible.bridge.focused(on);
+                }
+                Task::none()
+            }
+        }
     }
 
     fn step(&mut self, message: Message) -> Task<Message> {
@@ -358,7 +468,10 @@ impl Window {
                 self.step(Message::Search(search::Msg::Key(key)))
             }
             Message::List(message) => self.list.update(message).map(Message::List),
-            Message::Reader(msg) => self.reader_update(msg),
+            Message::Reader(msg) => {
+                let told = self.refused(&msg);
+                Task::batch([told, self.reader_update(msg)])
+            }
             Message::WindowOpened(id) => iced::window::scale_factor(id)
                 .map(|scale| Message::Reader(reader::Msg::Scale(scale))),
             Message::Show(place) => {
@@ -391,6 +504,7 @@ impl Window {
                     Task::none()
                 }
             },
+            Message::A11y(msg) => self.on_a11y(msg),
             Message::Resized(size) => {
                 self.width = size.width;
                 let pane = if self.narrow() {
@@ -402,6 +516,22 @@ impl Window {
                 Task::none()
             }
         }
+    }
+
+    /// A reader started without namespaces of its own: the background
+    /// process told, once.
+    fn refused(&mut self, msg: &reader::Msg) -> Task<Message> {
+        let reader::Msg::Hosted(reader::process::Hosted::Ready {
+            isolation: owl_reader::Isolation::Refused { errno },
+            ..
+        }) = msg
+        else {
+            return Task::none();
+        };
+        if self.reader_refused.replace(*errno).is_some() {
+            return Task::none();
+        }
+        self.ask(Request::ReaderRefused { errno: *errno })
     }
 
     fn reader_update(&mut self, msg: reader::Msg) -> Task<Message> {
@@ -716,6 +846,10 @@ impl Window {
                 tasks.extend(stores.into_iter().map(|(id, dir)| self.open(id, dir)));
                 tasks.push(shown);
                 tasks.push(self.caught_up());
+                // A background process started since knows nothing of it.
+                if let Some(errno) = self.reader_refused {
+                    tasks.push(self.ask(Request::ReaderRefused { errno }));
+                }
                 Task::batch(tasks).chain(self.sheets_linked())
             }
             LinkEvent::Event(event) => self.on_event(*event),
@@ -899,6 +1033,7 @@ impl Window {
         };
         let around = sheets::Around {
             lang: self.lang,
+            current: self.current.as_ref(),
             scheme: self.scheme,
             accounts: &self.accounts,
             states: &self.states,
@@ -1006,25 +1141,45 @@ impl Window {
     /// The link's banners (the background process gone, not started, of
     /// another version), else the current account's state's.
     fn banners(&self, look: Look) -> Vec<Element<'_, Message>> {
+        self.banners_said()
+            .into_iter()
+            .map(|said| {
+                let mut banner = ui::banner(look, said.tone, said.title);
+                if let Some(line) = said.line {
+                    banner = banner.line(line);
+                }
+                for (words, message, primary) in said.actions {
+                    let mut button = ui::button(look, words).small().on_press(message);
+                    if primary {
+                        button = button.primary();
+                    }
+                    banner = banner.action(button);
+                }
+                banner.into()
+            })
+            .collect()
+    }
+
+    /// What the banners say and offer, for the view and screen readers.
+    fn banners_said(&self) -> Vec<BannerSaid> {
         let lang = self.lang;
+        let said = |tone, title: &str| BannerSaid {
+            tone,
+            title: title.to_owned(),
+            line: None,
+            actions: Vec::new(),
+        };
         match &self.link {
-            Link::Gone => vec![
-                ui::banner(look, Tone::Warning, window::DAEMON_GONE.get(lang))
-                    .line(window::RECONNECTING.get(lang))
-                    .into(),
-            ],
-            Link::NotStarted => vec![
-                ui::banner(look, Tone::Warning, window::DAEMON_NOT_STARTED.get(lang))
-                    .action(
-                        ui::button(look, window::RETRY.get(lang))
-                            .primary()
-                            .small()
-                            .on_press(Message::Retry),
-                    )
-                    .into(),
-            ],
+            Link::Gone => vec![BannerSaid {
+                line: Some(window::RECONNECTING.get(lang).to_owned()),
+                ..said(Tone::Warning, window::DAEMON_GONE.get(lang))
+            }],
+            Link::NotStarted => vec![BannerSaid {
+                actions: vec![(window::RETRY.get(lang).to_owned(), Message::Retry, true)],
+                ..said(Tone::Warning, window::DAEMON_NOT_STARTED.get(lang))
+            }],
             Link::Refused(problem) => {
-                vec![ui::banner(look, Tone::Warning, crate::words::refusal(lang, problem)).into()]
+                vec![said(Tone::Warning, crate::words::refusal(lang, problem))]
             }
             // The states are the background process's: none until it
             // answered, none once it went.
@@ -1032,23 +1187,141 @@ impl Window {
                 let Some((account, state)) = self.current_state() else {
                     return Vec::new();
                 };
-                let Some(said) = state.banner(&sidebar::said(lang, account)) else {
+                let Some(banner) = state.banner(&sidebar::said(lang, account)) else {
                     return Vec::new();
                 };
-                let mut banner = ui::banner(look, said.tone, said.title);
-                for (action, primary) in said.actions {
-                    let mut button = ui::button(look, action.words(lang))
-                        .small()
-                        .on_press(Message::Act(account.id.clone(), action));
-                    if primary {
-                        button = button.primary();
-                    }
-                    banner = banner.action(button);
-                }
-                vec![banner.into()]
+                vec![BannerSaid {
+                    tone: banner.tone,
+                    title: banner.title,
+                    line: None,
+                    actions: banner
+                        .actions
+                        .into_iter()
+                        .map(|(action, primary)| {
+                            (
+                                action.words(lang).to_owned(),
+                                Message::Act(account.id.clone(), action),
+                                primary,
+                            )
+                        })
+                        .collect(),
+                }]
             }
         }
     }
+
+    /// The window for screen readers (section 13), built from what it
+    /// shows: its name, the banners (polite), the search field, the
+    /// sidebar, the list or the search, the reader, and a sheet open as a
+    /// modal dialog; with what each node's click gives.
+    pub fn accessible(&self) -> (a11y::Tree, Acts<Message>) {
+        let lang = self.lang;
+        let look = self.look();
+        let mut acts: Acts<Message> = Acts::default();
+        let account = self.current.as_ref().and_then(|id| self.rights(id));
+        let mut tree = a11y::Tree::new(join(&[
+            crate::APP_ID,
+            account.map(|a| a.name.as_str()).unwrap_or_default(),
+        ]));
+        for (n, said) in self.banners_said().into_iter().enumerate() {
+            let mut banner = Node::new(format!("banner:{n}"), Role::Status, said.title).polite();
+            if let Some(line) = said.line {
+                banner = banner.describe(line);
+            }
+            for (a, (words, message, _)) in said.actions.into_iter().enumerate() {
+                let button = Node::new(format!("banner:{n}:{a}"), Role::Button, words);
+                banner = banner.child(acts.click(button, message));
+            }
+            tree.nodes.push(banner);
+        }
+        let placeholder = match account {
+            Some(a) => window::search_in(lang, a.name.as_str()),
+            None => window::SEARCH.get(lang).to_owned(),
+        };
+        tree.nodes.push(
+            Node::new("search-field", Role::TextField, placeholder).value(self.search.draft()),
+        );
+        if let Some((account, state)) = self.current_state() {
+            let (_, words) = state.pill(&sidebar::said(lang, account));
+            tree.nodes
+                .push(Node::new("state", Role::Status, words).polite());
+        }
+        if !self.narrow() {
+            let mut side = Acts::default();
+            tree.nodes
+                .push(self.sidebar.accessible(self.side_context(look), &mut side));
+            acts.extend(side.map(Message::Sidebar));
+        }
+        let mut focus = None;
+        if let Some(account) = account.filter(|a| self.store(&a.id).is_some()) {
+            if self.search.is_shown() {
+                let mut found = Acts::default();
+                if let Some(node) = self.search.accessible(lang, &mut found) {
+                    tree.nodes.push(node);
+                }
+                acts.extend(found.map(Message::Search));
+                focus = self.search.cursor_key();
+            } else {
+                let mut listed = Acts::default();
+                tree.nodes.push(self.list.accessible(
+                    lang,
+                    account.name.as_str(),
+                    sidebar::gmail(account),
+                    &mut listed,
+                ));
+                acts.extend(listed.map(Message::List));
+                focus = self.list.cursor_key();
+            }
+            let reading = self
+                .reader
+                .shown()
+                .and_then(|shown| self.rights(&shown.account))
+                .unwrap_or(account);
+            let cx = reader::Cx {
+                look,
+                lang,
+                clock: self.clock,
+                account: Some(reading),
+                state: self.state(&reading.id),
+                linked: matches!(self.link, Link::Up(_)),
+            };
+            let mut read = Acts::default();
+            if let Some(described) = self.reader.accessible(cx, &mut read) {
+                tree.nodes.push(described.node);
+                tree.subtrees = described.subtrees;
+                focus = described.focus.or(focus);
+            }
+            if let Some(sheet) = self.reader.link_sheet_accessible(lang, &mut read) {
+                focus = Some(sheet.key.clone());
+                tree.nodes.push(sheet);
+            }
+            acts.extend(read.map(Message::Reader));
+        }
+        let around = sheets::Around {
+            lang,
+            current: self.current.as_ref(),
+            scheme: self.scheme,
+            accounts: &self.accounts,
+            states: &self.states,
+            clock: self.clock,
+            agents_on: self.agents_on,
+        };
+        if let Some(sheet) = self.sheets.accessible(around, &mut acts) {
+            focus = Some(sheet.key.clone());
+            tree.nodes.push(sheet);
+        }
+        tree.focus = focus;
+        (tree, acts)
+    }
+}
+
+/// A banner's words and actions.
+struct BannerSaid {
+    tone: Tone,
+    title: String,
+    line: Option<String>,
+    /// Each button's words, what it gives, whether it is the main one.
+    actions: Vec<(String, Message, bool)>,
 }
 
 /// The header strip (the mockup's `.wh`): the owl on the account's
@@ -1191,6 +1464,23 @@ fn underline<'a>(look: Look) -> Element<'a, Message> {
     .into()
 }
 
+/// The accessibility bridge's channel: its sender given to the window,
+/// then what AccessKit's thread tells.
+fn a11y_events() -> impl iced::futures::Stream<Item = A11yMsg> {
+    use iced::futures::{SinkExt, StreamExt};
+    iced::stream::channel(16, async |mut out| {
+        let (tell, mut told) = iced::futures::channel::mpsc::unbounded();
+        if out.send(A11yMsg::Ready(tell)).await.is_err() {
+            return;
+        }
+        while let Some(event) = told.next().await {
+            if out.send(A11yMsg::Event(event)).await.is_err() {
+                return;
+            }
+        }
+    })
+}
+
 fn link_events(setup: &Setup) -> impl iced::futures::Stream<Item = LinkEvent> + use<> {
     let setup = setup.clone();
     iced::stream::channel(64, async move |out| link::run(setup, out).await)
@@ -1269,6 +1559,9 @@ fn key(event: iced::keyboard::Event) -> Option<Message> {
         Key::Named(Named::ArrowDown) => return reader(reader::Key::Scroll(LINE)),
         Key::Named(Named::ArrowUp) => return reader(reader::Key::Scroll(-LINE)),
         _ => {}
+    }
+    if let Key::Character("?") = key.as_ref() {
+        return Some(Message::Sheet(sheets::Msg::OpenKeys));
     }
     let key = match key.as_ref() {
         Key::Character("j") => list::Key::Next,
@@ -1387,6 +1680,15 @@ mod tests {
             Some(Message::Search(search::Msg::Clear))
         ));
         assert!(escape(iced::event::Status::Ignored).is_none());
+    }
+
+    #[test]
+    fn a_question_mark_opens_the_keyboard_sheet() {
+        assert!(matches!(
+            key(pressed("?", Modifiers::SHIFT)),
+            Some(Message::Sheet(sheets::Msg::OpenKeys))
+        ));
+        assert!(key(pressed("?", Modifiers::CTRL)).is_none());
     }
 
     #[test]

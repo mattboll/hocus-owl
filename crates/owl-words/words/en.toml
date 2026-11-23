@@ -325,6 +325,7 @@ sent = "Sent: {verbs}."
 refused = "Refused: {verbs}."
 received = "Received: {size}."
 none = "none"
+reader_refused = "The window's reader runs without namespaces of its own: the system refused them (errno {errno}). It still holds no network code."
 
 # The search's problems (search-mcp.md, section 2), keyed by the query's
 # problem; `name` is the operator's.
@@ -543,3 +544,44 @@ erase_failed = "The copy could not be erased."
 not_on_server = "This mail is no longer on the server."
 disk_full = "The disk is full."
 other = "hocus-owl could not do it."
+
+# What the window says to screen readers beyond what it shows
+# (window-reading.md, section 13).
+[a11y]
+reader = "Reading"
+unread = "unread"
+important = "important"
+unread_n = { one = "{n} unread", other = "{n} unread" }
+important_n = { one = "{n} important", other = "{n} important" }
+folded = { one = "{n} mail folded", other = "{n} mails folded" }
+# Said in the name while AT-SPI drops the level and the counts
+# (spike 3's two gaps, AccessKit's).
+level = "heading level {level}"
+table = "table"
+rows = { one = "{n} row", other = "{n} rows" }
+columns = { one = "{n} column", other = "{n} columns" }
+attachment = "attachment {name}"
+enter = "Enter"
+escape = "Escape"
+space = "Space"
+
+# The keyboard sheet, on `?` (window-reading.md, section 12): its groups,
+# then each key's line. Sprints 6 and 7's keys are not in it.
+[keys]
+title = "Keyboard shortcuts"
+read = "Reading"
+search = "Searching"
+next = "next conversation"
+previous = "previous one"
+open = "open"
+fold = "open or close a fold"
+back = "back to the list"
+plain = "an HTML mail's plain text, and back"
+scroll = "scroll the mail"
+links = "next or previous link"
+copy = "copy the selection"
+accounts = "switch account"
+find = "search"
+run = "run the search"
+leave = "back to the inbox"
+keys = "these shortcuts"

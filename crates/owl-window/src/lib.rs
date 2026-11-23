@@ -3,6 +3,7 @@
 //! background process over the link; its loop never blocks (SQLite and
 //! files on blocking threads, the link on tokio, results as messages).
 
+pub mod a11y;
 pub mod app;
 pub mod clock;
 pub mod desktop;
@@ -39,7 +40,10 @@ pub fn run(boot: Boot) -> iced::Result {
         ..iced::window::Settings::default()
     };
     let mut application = iced::application(
-        move || Window::new(boot.clone()),
+        move || {
+            let (window, task) = Window::new(boot.clone());
+            (window.describing(), task)
+        },
         Window::update,
         Window::view,
     )

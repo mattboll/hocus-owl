@@ -572,6 +572,7 @@ impl owl_link::Handler for Fake {
                         wire: None,
                     })
                     .collect(),
+                reader_refused: None,
             }),
             Request::Subscribe { .. } => Ok(serde_json::json!({ "seq": 0 })),
             Request::Report => Ok(serde_json::json!({ "report": "the report" })),

@@ -10,6 +10,7 @@
 //! nothing of the background process, so it works the same offline.
 
 mod chips;
+mod described;
 pub mod excerpt;
 mod view;
 

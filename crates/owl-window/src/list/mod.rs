@@ -6,8 +6,10 @@
 //! rows, folds and a fold's mails; selecting a conversation opens it in the
 //! reader. Opening never marks it read (Sprint 6).
 
+mod described;
 mod view;
 
+pub(crate) use described::row_words;
 pub(crate) use view::reason;
 pub use view::{Context, WIDTH};
 pub(crate) use view::{Shown, conversation_row};

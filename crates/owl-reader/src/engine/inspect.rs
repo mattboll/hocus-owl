@@ -396,7 +396,8 @@ impl Walker<'_> {
             None => parent,
         };
         if role == Some(Role::Heading) {
-            self.items[item].level = tag[1..].parse().ok();
+            // AccessKit counts levels from 0: an `h1` is 0.
+            self.items[item].level = tag[1..].parse::<usize>().ok().map(|l| l.saturating_sub(1));
         }
         // Headings as paragraphs: html2text would mark them with `#`.
         let structural =

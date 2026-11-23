@@ -11,6 +11,7 @@
 //! (CONT-07). Every read, every file and every fetch runs off the loop;
 //! its result comes back as a [`Msg`].
 
+mod described;
 pub mod files;
 mod flow;
 mod found;
@@ -19,6 +20,7 @@ pub mod process;
 mod view;
 pub mod web;
 
+pub use described::Described;
 pub use found::{Excerpt, Found};
 pub use page::PageEvent;
 pub use view::Cx;

@@ -1,12 +1,13 @@
 //! What the user hands over when hocus-owl stops on a bug
 //! (window-reading.md, section 10): the report, states, versions and
 //! counters, never mail, a name or an address; and a message whose file
-//! the window found damaged, checked here and marked.
+//! the window found damaged, checked here and marked; a reader the
+//! system keeps out of namespaces of its own, kept for `status`.
 
 use std::fmt::Write as _;
 use std::sync::Arc;
 
-use owl_link::{DamagedAnswer, Peer, Problem, ReportAnswer};
+use owl_link::{DamagedAnswer, DoneAnswer, Peer, Problem, ReportAnswer};
 use owl_store::ReadError;
 use owl_sync::Storage;
 use owl_types::{AccountId, LocalId};
@@ -88,6 +89,12 @@ pub(crate) async fn report(daemon: &Arc<Daemon>, peer: &Peer) -> Result<Value, P
         }
         text.push('\n');
     }
+    if let Some(errno) = status.reader_refused {
+        let _ = writeln!(
+            text,
+            "\nreader: without namespaces of its own (errno {errno})"
+        );
+    }
     tracing::info!("report asked");
     answer(ReportAnswer { report: text })
 }
@@ -124,4 +131,26 @@ pub(crate) async fn damaged(
     };
     tracing::info!(account = %id, message = message.0, damaged, "a damaged file reported");
     answer(DamagedAnswer { damaged })
+}
+
+/// `reader_refused`: a window's reader runs without user and network
+/// namespaces of its own, the system having refused them; `status` says
+/// so until this process stops (the window logs it once, which nobody
+/// reads).
+pub(crate) fn reader_refused(daemon: &Daemon, peer: &Peer, errno: i32) -> Result<Value, Problem> {
+    only_the_user(peer, "Only the user's window runs the reader.")?;
+    let before = daemon
+        .reader_refused
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .replace(errno);
+    if before.is_none() {
+        tracing::warn!(
+            errno,
+            "the window's reader runs without namespaces of its own"
+        );
+    }
+    answer(DoneAnswer {
+        words: "The reader's confinement is noted for hocus-owl status.".to_owned(),
+    })
 }

@@ -1,9 +1,8 @@
-//! hocus-owl: the command. Without argument, the window; `status`, `check`
-//! and `copy` ask the background process; `mcp --agent NAME` is the MCP
-//! server for an agent, on stdio. `dev …` are developer commands, removed
-//! in Sprint 5 when the window replaces them.
+//! hocus-owl: the command. Without argument, the window; `status` and
+//! `check` ask the background process; `mcp --agent NAME` is the MCP
+//! server for an agent, on stdio. Everything else is the window's
+//! (window-reading.md, section 15).
 
-mod dev;
 mod words;
 
 use std::fmt::Write as _;
@@ -13,8 +12,8 @@ use std::process::ExitCode;
 
 use owl_config::Paths;
 use owl_link::{
-    AccountStatus, CallError, Client, CopyAction, Hello, LinkError, PROTOCOL, Phase, Request,
-    ShowAnswer, StatusAnswer, SyncState, SyncStatus, WireStatus,
+    CallError, Client, Hello, LinkError, PROTOCOL, Phase, Request, ShowAnswer, StatusAnswer,
+    SyncState, SyncStatus, WireStatus,
 };
 use owl_types::{AccountId, AgentName, Origin};
 
@@ -26,13 +25,9 @@ const USAGE: &str = "usage: hocus-owl                  the window (shown, when i
        hocus-owl status [--json] [--wire]
                                   each account's copy, in words; --json as objects;
                                   --wire with the IMAP commands sent and refused
-       hocus-owl copy pause|resume [ACCOUNT]
-                                  pause or resume the copy (every account's without one)
        hocus-owl check [ACCOUNT]  every file of the stores checked against its hash
        hocus-owl mcp --agent NAME the MCP server, on stdio, for the agent NAME: it reads
-                                  what the user lets agents read, and changes nothing
-       hocus-owl dev add-account|agents|search ...
-                                  developer commands, removed in Sprint 5 (dev --help)";
+                                  what the user lets agents read, and changes nothing";
 
 /// What a command prints, and how it ends.
 struct Said {
@@ -58,49 +53,11 @@ fn main() -> ExitCode {
             }
             Command::Status { json, wire }
         }
-        ["copy", action, ref account @ ..] if account.len() <= 1 => {
-            let action = match action {
-                "pause" => CopyAction::Pause,
-                "resume" => CopyAction::Resume,
-                _ => {
-                    eprintln!("{USAGE}");
-                    return ExitCode::from(2);
-                }
-            };
-            match account
-                .first()
-                .map(|a| AccountId::try_from((*a).to_owned()))
-            {
-                None => Command::Copy(action, None),
-                Some(Ok(id)) => Command::Copy(action, Some(id)),
-                Some(Err(e)) => {
-                    eprintln!("hocus-owl: {e}");
-                    return ExitCode::from(2);
-                }
-            }
-        }
         ["check"] => Command::Check(None),
         ["check", account] => match AccountId::try_from(account.to_owned()) {
             Ok(id) => Command::Check(Some(id)),
             Err(e) => {
                 eprintln!("hocus-owl: {e}");
-                return ExitCode::from(2);
-            }
-        },
-        ["dev", ref rest @ ..] => match dev::parse(rest) {
-            Ok(dev::Parsed::Help(help)) => {
-                print!("{help}");
-                return ExitCode::SUCCESS;
-            }
-            Ok(dev::Parsed::Run(command)) => {
-                println!("{}\n", command.temporary());
-                Command::Dev(command)
-            }
-            Err(wrong) => {
-                eprintln!(
-                    "hocus-owl dev {}: {}\n\n{}",
-                    wrong.command, wrong.words, wrong.help
-                );
                 return ExitCode::from(2);
             }
         },
@@ -248,9 +205,7 @@ fn mcp(agent: AgentName) -> ExitCode {
 
 enum Command {
     Status { json: bool, wire: bool },
-    Copy(CopyAction, Option<AccountId>),
     Check(Option<AccountId>),
-    Dev(dev::Command),
 }
 
 async fn run(paths: &Paths, command: Command) -> Said {
@@ -282,18 +237,12 @@ async fn run(paths: &Paths, command: Command) -> Said {
                 code: ExitCode::SUCCESS,
             },
             Ok(status) => Said {
-                out: status_words(&status.accounts, wire),
+                out: status_words(&status, wire),
                 code: ExitCode::SUCCESS,
             },
             Err(e) => failed(format!("hocus-owl: {e}\n")),
         },
-        Command::Copy(action, account) => copy(&client, action, account).await,
         Command::Check(account) => check(&client, account).await,
-        // It prints as it goes: add-account asks the user.
-        Command::Dev(command) => Said {
-            code: dev::run(&client, command).await,
-            out: String::new(),
-        },
     }
 }
 
@@ -311,12 +260,12 @@ fn as_json(status: &StatusAnswer) -> String {
 /// Each account in words (copy.md section 10): "Travail, ada@example.com:
 /// copying the last 30 days, 812 of 1,904; 1.2 GB of today's 2 GB; about 9
 /// days left.", then what is here.
-fn status_words(accounts: &[AccountStatus], wire: bool) -> String {
-    if accounts.is_empty() {
-        return format!("{}\n", status::cli::NO_ACCOUNT.get(LANG));
-    }
+fn status_words(status: &StatusAnswer, wire: bool) -> String {
     let mut out = String::new();
-    for account in accounts {
+    if status.accounts.is_empty() {
+        let _ = writeln!(out, "{}", status::cli::NO_ACCOUNT.get(LANG));
+    }
+    for account in &status.accounts {
         let who = match &account.address {
             Some(address) => format!("{}, {address}", account.name),
             None => account.name.clone(),
@@ -347,6 +296,10 @@ fn status_words(accounts: &[AccountStatus], wire: bool) -> String {
         if wire {
             out.push_str(&wire_words(account.wire.as_ref()));
         }
+    }
+    // Section 6: a reader outside its namespaces is said, not only logged.
+    if let Some(errno) = status.reader_refused {
+        let _ = writeln!(out, "{}", status::cli::reader_refused(LANG, errno));
     }
     out
 }
@@ -411,36 +364,6 @@ fn wire_words(wire: Option<&WireStatus>) -> String {
         status::cli::refused(LANG, list(&wire.refused)),
         status::cli::received(LANG, size(wire.received))
     )
-}
-
-async fn copy(client: &Client, action: CopyAction, account: Option<AccountId>) -> Said {
-    let accounts: Vec<AccountId> = match account {
-        Some(id) => vec![id],
-        None => client
-            .welcome()
-            .accounts
-            .iter()
-            .map(|a| a.id.clone())
-            .collect(),
-    };
-    if accounts.is_empty() {
-        return failed("No account: there is no copy to pause or resume.\n".to_owned());
-    }
-    let mut out = String::new();
-    let mut code = ExitCode::SUCCESS;
-    for id in accounts {
-        match client.copy(id.clone(), action).await {
-            Ok(answer) => {
-                let _ = writeln!(out, "{}", answer.words);
-            }
-            Err(CallError::Answer(problem)) => {
-                code = ExitCode::FAILURE;
-                let _ = writeln!(out, "{id}: {problem}");
-            }
-            Err(e) => return failed(format!("{out}hocus-owl: {e}\n")),
-        }
-    }
-    Said { out, code }
 }
 
 async fn check(client: &Client, account: Option<AccountId>) -> Said {

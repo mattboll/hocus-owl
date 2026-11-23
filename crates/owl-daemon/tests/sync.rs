@@ -304,12 +304,16 @@ async fn a_paused_copy_stays_paused_then_resumes_and_goes_offline() {
     let mut seen = Vec::new();
     until(&client, &daemon, &mut seen, is(SyncState::Copying)).await;
 
-    let (ok, said) = hocus_owl(&bench, &["copy", "pause", "travail"]);
-    assert!(ok, "{said}");
+    // The copy panel's "Pause", as the window asks it.
+    let said = client
+        .copy(id("travail"), CopyAction::Pause)
+        .await
+        .unwrap()
+        .words;
     assert_eq!(
         said,
         "Travail's copy is paused: nothing more is fetched until you resume it, even after a \
-         restart.\n"
+         restart."
     );
     let paused = until(&client, &daemon, &mut seen, is(SyncState::Paused)).await;
     assert_eq!(
