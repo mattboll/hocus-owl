@@ -677,6 +677,19 @@ impl Store {
             .map_err(StoreError::sqlite("listing the special mailboxes"))
     }
 
+    /// The mailbox with the special use `special` (`\All`), by the name the
+    /// server lists it under; `None` before the copy listed one.
+    pub fn mailbox_of_use(&self, special: &str) -> Result<Option<String>, StoreError> {
+        self.db
+            .query_row(
+                "SELECT name FROM mailboxes WHERE special_use = ?1 ORDER BY name LIMIT 1",
+                params![special],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(StoreError::sqlite("finding a special mailbox"))
+    }
+
     /// The UIDVALIDITY the store knows `mailbox` under, set to `seen` when
     /// it knew none. Another one than `seen` means the server changed it:
     /// the caller re-maps ([`Store::remap`]), never wipes (SYNC-02).

@@ -36,6 +36,9 @@ pub enum Step {
     /// A step of a record sent is committed, the next not yet sent
     /// (SYNC-06). Its `nth` counts steps.
     GestureStep,
+    /// An outbox entry's move is committed (writing.md section 11, S30).
+    /// Its `nth` counts moves.
+    OutboxMoved,
 }
 
 impl Step {
@@ -66,6 +69,7 @@ impl Step {
             Step::GestureRecorded => "gesture-recorded",
             Step::CaughtUp => "caught-up",
             Step::GestureStep => "gesture-step",
+            Step::OutboxMoved => "outbox-moved",
         }
     }
 
@@ -100,6 +104,7 @@ mod armed {
     static GESTURES: AtomicU64 = AtomicU64::new(0);
     static CATCH_UPS: AtomicU64 = AtomicU64::new(0);
     static STEPS: AtomicU64 = AtomicU64::new(0);
+    static MOVES: AtomicU64 = AtomicU64::new(0);
 
     /// `fault` at `step` of the `nth` write (or gesture) from now, counted
     /// from 1.
@@ -109,6 +114,7 @@ mod armed {
         GESTURES.store(0, Ordering::Relaxed);
         CATCH_UPS.store(0, Ordering::Relaxed);
         STEPS.store(0, Ordering::Relaxed);
+        MOVES.store(0, Ordering::Relaxed);
     }
 
     pub(crate) fn next_put() {
@@ -127,12 +133,17 @@ mod armed {
         STEPS.fetch_add(1, Ordering::Relaxed);
     }
 
+    pub(crate) fn next_move() {
+        MOVES.fetch_add(1, Ordering::Relaxed);
+    }
+
     pub(crate) fn hook(step: Step) -> io::Result<()> {
         let armed = *ARMED.lock().unwrap_or_else(|e| e.into_inner());
         let count = match step {
             Step::GestureRecorded => &GESTURES,
             Step::CaughtUp => &CATCH_UPS,
             Step::GestureStep => &STEPS,
+            Step::OutboxMoved => &MOVES,
             _ => &PUTS,
         };
         match armed {
@@ -158,7 +169,7 @@ mod armed {
 }
 
 #[cfg(feature = "faults")]
-pub(crate) use armed::{hook, next_catch_up, next_gesture, next_put, next_step};
+pub(crate) use armed::{hook, next_catch_up, next_gesture, next_move, next_put, next_step};
 
 #[cfg(not(feature = "faults"))]
 #[inline(always)]
@@ -181,3 +192,7 @@ pub(crate) fn next_catch_up() {}
 #[cfg(not(feature = "faults"))]
 #[inline(always)]
 pub(crate) fn next_step() {}
+
+#[cfg(not(feature = "faults"))]
+#[inline(always)]
+pub(crate) fn next_move() {}

@@ -264,8 +264,8 @@ fn new_message(store: &mut Store) -> DraftId {
 
 /// Every move the outbox's graph does not hold is refused, the entry left
 /// as it was; those it holds are made. Envoyer twice finds nothing the
-/// second time; sent, the draft's versions go by a record of origin
-/// `send`, which Annuler never picks; a send cut by a stop is uncertain.
+/// second time; sent, the draft is sent and no record is made (its
+/// versions stay here); a send cut by a stop is uncertain.
 #[test]
 fn the_outbox_s_transitions_are_refused_when_not_in_its_graph() {
     let bench = Bench::new();
@@ -306,8 +306,8 @@ fn the_outbox_s_transitions_are_refused_when_not_in_its_graph() {
         }
     }
 
-    // Held, queued, submitted, accepted, sent: the draft's versions go to
-    // the Trash by a record no Annuler picks.
+    // Held, queued, submitted, accepted, sent: the draft is sent, and no
+    // record is made (MVP: its versions are here only).
     let draft = new_message(&mut store);
     let (entry, _) = store
         .enqueue(draft, &send(&f, b"other bytes", &recipients))
@@ -322,12 +322,10 @@ fn the_outbox_s_transitions_are_refused_when_not_in_its_graph() {
     ] {
         store.outbox_move(entry, to, None).unwrap();
     }
+    let records = store.to_send().unwrap();
     let sent = store.outbox_move(entry, OutboxState::Sent, None).unwrap();
-    let discard = store.record_of(sent.discard.unwrap()).unwrap().unwrap();
-    assert_eq!(discard.kind, GestureKind::DiscardDraft);
-    assert_eq!(discard.who.origin, Origin::Send);
-    assert_eq!(discard.state, RecordState::Waiting);
-    assert!(!discard.undoable);
+    assert_eq!(sent.from, OutboxState::Accepted);
+    assert_eq!(store.to_send().unwrap(), records);
     assert_eq!(store.draft(draft).unwrap().unwrap().state, DraftState::Sent);
     let entry_now = store.outbox_entry(entry).unwrap().unwrap();
     assert_eq!(entry_now.attempts, 1);
