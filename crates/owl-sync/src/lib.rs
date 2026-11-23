@@ -13,6 +13,7 @@ pub mod apart;
 mod catch_up;
 pub mod clock;
 mod copy;
+mod ledger;
 mod message;
 mod open;
 pub mod rescan;

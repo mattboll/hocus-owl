@@ -17,11 +17,12 @@ use std::num::NonZeroU32;
 use owl_imap::{Fetched, Item, Mailbox, ReadSession, Role};
 use owl_store::{
     CopyPhase, Fetch, Listed, NewMessage, PutError, Queued, Store, StoreError, StoreState,
-    TransferId, TransferKind, Walk,
+    TransferKind, Walk,
 };
 use owl_types::{GmMsgId, LocalId, Uid, UidValidity};
 
 use crate::clock::Clock;
+use crate::ledger::Ledger;
 use crate::message::{self, HEADER_FIELDS};
 use crate::storage::{Gone, Storage};
 use crate::survey::{FOLDER_LIMITS, RECENT_DAYS, Warning};
@@ -438,7 +439,8 @@ impl<'a, S: Storage, C: Clock> Copy<'a, S, C> {
                 need = count(lo) * HEADER_BYTES + COMMAND_BYTES;
             }
             let fetched = self
-                .fetch_counted(
+                .ledger()
+                .fetch(
                     session,
                     TransferKind::Headers,
                     need,
@@ -529,7 +531,8 @@ impl<'a, S: Storage, C: Clock> Copy<'a, S, C> {
             return Ok(Some(self.limited(need).await?));
         }
         let fetched = self
-            .fetch_counted(
+            .ledger()
+            .fetch(
                 session,
                 TransferKind::Headers,
                 need,
@@ -597,7 +600,8 @@ impl<'a, S: Storage, C: Clock> Copy<'a, S, C> {
         // Charged to the ledger like the headers, reserved generously.
         let need = 4 * HEADER_BYTES * 64 + COMMAND_BYTES;
         let fetched = self
-            .fetch_counted(session, TransferKind::Headers, need, "1:*", &items)
+            .ledger()
+            .fetch(session, TransferKind::Headers, need, "1:*", &items)
             .await?;
         let wire = place.wire.clone();
         let (matched, unmatched) = self
@@ -712,11 +716,8 @@ impl<'a, S: Storage, C: Clock> Copy<'a, S, C> {
             .unwrap_or_default();
         let mut by_uid: HashMap<u32, Queued> =
             group.into_iter().map(|q| (q.at.uid.get(), q)).collect();
-        let at = self.clock.now();
-        let id = self
-            .storage
-            .run(move |s| s.reserve_bytes(kind, need, at))
-            .await??;
+        let ledger = self.ledger();
+        let id = ledger.reserve(kind, need).await?;
         let before = session.received();
         let mut outcome = None;
         let mut seen = HashSet::new();
@@ -762,10 +763,7 @@ impl<'a, S: Storage, C: Clock> Copy<'a, S, C> {
             Ok(true)
         }
         .await;
-        let received = session.received() - before;
-        self.storage
-            .run(move |s| s.settle_bytes(id, received))
-            .await??;
+        ledger.settle(id, session.received() - before).await?;
         let whole = read?;
         if !whole {
             return Ok(outcome);
@@ -786,41 +784,15 @@ impl<'a, S: Storage, C: Clock> Copy<'a, S, C> {
         Ok(None)
     }
 
-    /// A `UID FETCH` charged to the ledger: `need` reserved and committed
-    /// before it is sent, then settled to the bytes that came, whatever its
-    /// end.
-    pub(crate) async fn fetch_counted(
-        &self,
-        session: &mut ReadSession,
-        kind: TransferKind,
-        need: u64,
-        set: &str,
-        items: &[Item],
-    ) -> Result<Vec<Fetched>> {
-        let at = self.clock.now();
-        let id: TransferId = self
-            .storage
-            .run(move |s| s.reserve_bytes(kind, need, at))
-            .await??;
-        let before = session.received();
-        let result = session.uid_fetch(set, items, None).await;
-        let received = session.received() - before;
-        self.storage
-            .run(move |s| s.settle_bytes(id, received))
-            .await??;
-        Ok(result?)
+    /// The store's ledger, which every command that downloads is charged
+    /// to.
+    pub(crate) fn ledger(&self) -> Ledger<'a, S, C> {
+        Ledger::new(self.storage, self.clock)
     }
 
     /// Bytes the rolling window still allows.
     async fn free(&self) -> Result<u64> {
-        self.free_under(self.settings.budget).await
-    }
-
-    /// Bytes the rolling window still allows under `budget`.
-    pub(crate) async fn free_under(&self, budget: u64) -> Result<u64> {
-        let now = self.clock.now();
-        let spent = self.storage.run(move |s| s.spent_bytes(now)).await??;
-        Ok(budget.saturating_sub(spent))
+        self.ledger().free(self.settings.budget).await
     }
 
     pub(crate) fn settings(&self) -> &Settings {
@@ -828,15 +800,8 @@ impl<'a, S: Storage, C: Clock> Copy<'a, S, C> {
     }
 
     async fn limited(&self, need: u64) -> Result<Outcome> {
-        let (now, budget) = (self.clock.now(), self.settings.budget);
-        let resumes_at = self
-            .storage
-            .run(move |s| s.budget_frees_at(now, need, budget))
-            .await??;
-        // A need above the whole budget goes alone in an empty window.
-        Ok(Outcome::Limited {
-            resumes_at: resumes_at.max(now + 1),
-        })
+        let resumes_at = self.ledger().frees_at(need, self.settings.budget).await?;
+        Ok(Outcome::Limited { resumes_at })
     }
 
     async fn paused(&self) -> Result<bool> {
