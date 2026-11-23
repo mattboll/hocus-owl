@@ -133,6 +133,8 @@ pub struct GestureSession {
     rules: Rules,
     /// The account's own Plus tard root for people, with the delimiter.
     later_root: Option<String>,
+    /// The server's hierarchy delimiter, when it has one.
+    delimiter: Option<String>,
     /// The archive folder on a plain server, on the wire and for people,
     /// and whether the server listed it.
     archive: Option<Archive>,
@@ -219,6 +221,7 @@ impl GestureSession {
             read,
             rules,
             later_root,
+            delimiter,
             archive,
         })
     }
@@ -250,6 +253,18 @@ impl GestureSession {
     pub fn later_name(&self, day: &str) -> Option<String> {
         let root = self.later_root.as_ref()?;
         is_day(day).then(|| format!("{root}{day}"))
+    }
+
+    /// The folder of a Plus tard day's label (`Plus tard/2026-12-03`) on a
+    /// plain server, for people: its root and day joined by the server's
+    /// delimiter (`Plus tard.2026-12-03`). `None` for another name, a root
+    /// the account does not own, or a server without a delimiter.
+    pub fn later_folder(&self, label: &str) -> Option<String> {
+        let day = is_later_label(label)?;
+        let root = &label[..label.len() - day.len() - 1];
+        let folder = format!("{root}{}{day}", self.delimiter.as_deref()?);
+        let wire = self.read.wire_form(&folder, "later_folder").ok()?;
+        self.rules.later_day(&wire).map(|_| folder)
     }
 
     /// A Plus tard label hocus-owl created since this session began (a
@@ -641,6 +656,12 @@ fn uid_set_of(uids: &[u32], during: &'static str) -> Result<String> {
         i += 1;
     }
     Ok(parts.join(","))
+}
+
+/// The day of a Plus tard label by the journal's name (`root/day`).
+fn is_later_label(label: &str) -> Option<&str> {
+    let (_, day) = label.rsplit_once('/')?;
+    is_day(day).then_some(day)
 }
 
 #[cfg(test)]
