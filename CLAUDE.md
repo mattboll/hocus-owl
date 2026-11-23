@@ -371,6 +371,53 @@ conversations, under 16 ms), on purpose, on lavapipe, never the GPU:
 OWL_BUDGET_BACKEND=wgpu nogpu cargo nextest run --cargo-profile release -p owl-window budget:: --run-ignored only --no-capture
 ```
 
+The window (window-reading.md, crate `owl-window`) is
+`hocus-owl-window`, which `hocus-owl` runs without argument (or tells the
+one open to show itself, through the background process's
+`show_window`). It opens the stores read-only, asks the background
+process for every change, and starts it from beside itself when none
+answers; it runs the reader from beside itself too. Build everything
+(`cargo build`) before running it by hand, always on a sandbox of its
+own: a short folder (`mktemp -d /tmp/owl-XXXX`: a socket's path stops at
+108 bytes, the scratchpad's is too long), and the compositor's socket
+named by its absolute path (the sandbox's `XDG_RUNTIME_DIR` is not the
+session's). Without a session bus it is dark, has no GNOME accounts and
+no screen reader; stop it, and the daemon it started, by their PIDs:
+
+```sh
+d=$(mktemp -d /tmp/owl-XXXX); mkdir -m 700 "$d/run"
+env -i PATH=/usr/bin:/bin HOME=$d XDG_RUNTIME_DIR=$d/run LANG=fr_FR.UTF-8 \
+    WAYLAND_DISPLAY=$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY target/debug/hocus-owl &
+```
+
+Its tests drive it headless (iced's simulator, tiny-skia), on seeded
+stores, against a fake or the bench's background process; the look is
+judged on screenshots, both themes and languages, on the mockup's world:
+
+```sh
+OWL_SHOTS=/tmp/shots cargo nextest run -p owl-window shots:: --run-ignored only
+```
+
+Screen readers (section 13, `src/a11y/`) get our own AccessKit tree,
+built from the model by each part (`Window::accessible`), handed to
+AT-SPI by `accesskit_unix` while an assistive technology listens; the
+reader's subtrees are grafted under their messages. AT-SPI's adapter
+drops a heading's level and a table's counts (AccessKit's issues 843,
+854, 871): the names say them meanwhile. The tree's tests are
+`accessible::`; through AT-SPI itself, on a bench bus with its own
+accessibility bus and registry (python3-gi and gir1.2-atspi-2.0
+needed), on purpose:
+
+```sh
+cargo nextest run -p owl-window atspi:: --run-ignored only --no-capture
+```
+
+`read_only::` runs every flow of the window over the bench's Dovecot and
+ends with each HIGHESTMODSEQ and flag unchanged and the journals empty.
+The reader process runs under the window; one that cannot enter its
+namespaces is said by `hocus-owl status` once a window told the
+background process (`reader_refused`).
+
 Paths: configuration `$XDG_CONFIG_HOME/hocus-owl/config.toml`; an
 account's store `$XDG_DATA_HOME/hocus-owl/<account id>/`; the socket
 `$XDG_RUNTIME_DIR/hocus-owl/daemon.sock` (docs/spec/foundations.md).
