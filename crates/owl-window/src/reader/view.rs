@@ -9,6 +9,7 @@ use iced::widget::{
 use iced::{Alignment, Border, Element, Length, Padding, Shadow, Vector};
 use owl_link::{AccountRights, SyncStatus};
 use owl_store::{AttachmentRead, Important, TextStatus};
+use owl_types::IMPORTANT_KEYWORD;
 use owl_words::{Lang, number, reader as words, triage, when, window};
 
 use super::page::{PageEvent, page};
@@ -65,6 +66,10 @@ pub(super) fn important_said(lang: Lang, important: &Important) -> (String, bool
         Important::Marked {
             by: Some(agent), ..
         } => (words::marked_by(lang, agent.as_str()), true),
+        // On a plain server the mark is a keyword, and said as one.
+        Important::Marked { by: None, label } if label == IMPORTANT_KEYWORD => {
+            (words::marked_keyword(lang, label), true)
+        }
         Important::Marked { by: None, label } => (words::marked_label(lang, label), true),
     }
 }
@@ -917,4 +922,50 @@ pub(super) fn text_status(
         TextStatus::WorkerDied | TextStatus::TimedOut => (words::TEXT_FAILED, Said::Not),
     };
     (words.get(lang).to_owned(), said)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Section 9's line says what hocus-owl knows of a mark: the agent, a
+    /// Gmail label, or a plain server's keyword.
+    #[test]
+    fn a_mark_is_said_as_what_it_is() {
+        let fr = Lang::French;
+        let label = |label: &str| Important::Marked {
+            by: None,
+            label: label.to_owned(),
+        };
+        assert_eq!(
+            important_said(fr, &label("Marqué important")),
+            (
+                "Important\u{202F}: marqué important (libellé «\u{202F}Marqué important\u{202F}»)"
+                    .to_owned(),
+                true
+            )
+        );
+        assert_eq!(
+            important_said(fr, &label(IMPORTANT_KEYWORD)),
+            (
+                "Important\u{202F}: marqué important (mot-clé «\u{202F}$Important\u{202F}»)"
+                    .to_owned(),
+                true
+            )
+        );
+        assert_eq!(
+            important_said(Lang::English, &label(IMPORTANT_KEYWORD)).0,
+            "Important: marked important (keyword “$Important”)"
+        );
+        let direct = Important::Direct {
+            sender: "Sophie Garnier".to_owned(),
+        };
+        assert_eq!(
+            important_said(fr, &direct),
+            (
+                "Important\u{202F}: Sophie t’écrit directement".to_owned(),
+                false
+            )
+        );
+    }
 }

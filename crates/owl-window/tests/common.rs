@@ -118,6 +118,41 @@ impl Bench {
         .unwrap();
     }
 
+    /// Léo's world mail as its school's plain server keeps it, in INBOX,
+    /// without Gmail's ids; Lumio's automated code, not written to Léo
+    /// directly, marked by the keyword `$Important` alone, as the phone or
+    /// another client would leave it.
+    pub fn seed_plain_leo(&self) {
+        let mut store = self.writer("leo");
+        store.set_apart_version(owl_sync::apart::version()).unwrap();
+        for (n, path) in owl_bench::fixture_messages("world/leo")
+            .into_iter()
+            .enumerate()
+        {
+            let raw = fs::read(&path).unwrap();
+            let uid = 1 + u32::try_from(n).unwrap();
+            let mut message = in_all_mail(
+                &raw,
+                date_of(&raw),
+                "leo.martin@lycee-jean-moulin.example",
+                uid,
+            );
+            message.gm_msgid = None;
+            message.gm_thrid = None;
+            message.labels = Vec::new();
+            message.locations = vec![Uid {
+                mailbox: "INBOX".to_owned(),
+                validity: UidValidity(NonZeroU32::new(3).unwrap()),
+                uid: NonZeroU32::new(uid).unwrap(),
+            }];
+            if path.to_string_lossy().contains("lumio") {
+                message.flags = vec![owl_types::IMPORTANT_KEYWORD.to_owned()];
+            }
+            store.put(&message).unwrap();
+        }
+        owl_sync::threads::thread_new(&mut store).unwrap();
+    }
+
     /// `gesture` of `who`'s recorded in Travail's journal and done on the
     /// server, as the sender would leave it.
     pub fn done(&self, who: &owl_store::Who, gesture: &owl_types::Gesture) {

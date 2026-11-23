@@ -2238,6 +2238,35 @@ async fn the_mark() {
         }
     }
 
+    // On Léo's school's server the mark is a keyword, said as one.
+    bench.seed_plain_leo();
+    for scheme in [Scheme::Light, Scheme::Dark] {
+        for lang in Lang::ALL {
+            let suffix = format!("{}-{}", scheme_name(scheme), lang.code());
+            let boot = crate::common::world_boot(
+                &bench,
+                "leo",
+                lang,
+                owl_window::desktop::Desktop::none(),
+            );
+            let (mut window, _) = Window::new(boot);
+            let _ = window.update(Message::Scheme(scheme));
+            let opened = window.update(Message::Link(LinkEvent::Event(Box::new(accounts(
+                "#8FB3FF",
+            )))));
+            run(&mut window, opened).await;
+            let look = window.look();
+            open(&mut window, "Ton code de vérification").await;
+            shoot(
+                &dir,
+                &format!("mark-keyword-{suffix}"),
+                size,
+                look,
+                window.view(),
+            );
+        }
+    }
+
     // "Pas important" on the CI run, open, done on the server: the line
     // goes, the toast says it, a third of its time gone. A world of its
     // own each time, marked again.
