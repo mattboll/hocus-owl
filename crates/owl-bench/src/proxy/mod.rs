@@ -154,8 +154,9 @@ struct State {
     /// connection.
     cut_after_answer: Vec<String>,
     drop_command: Vec<String>,
-    /// Commands answered `NO` with these words, by the proxy.
-    answer_no: Vec<(String, String)>,
+    /// Commands answered `NO` with these words, by the proxy: the verb,
+    /// what its line holds (`""` for any), the words.
+    answer_no: Vec<(String, String, String)>,
     /// Untagged lines answering a command that hold these words, never
     /// passed on.
     hide: Vec<(String, String)>,
@@ -288,11 +289,20 @@ impl Proxy {
     /// server: the proxy answers each `tag NO words` (`[UNAVAILABLE]…`,
     /// SYNC-52), and the connection goes on.
     pub fn answer_no(&self, command: &str, words: &str, times: usize) {
+        self.answer_no_where(command, "", words, times);
+    }
+
+    /// As [`Proxy::answer_no`], for the next `times` `command`s whose line
+    /// holds `holding` (`"UID STORE 7 "`), in any case: one message of a
+    /// gesture refused, the others not.
+    pub fn answer_no_where(&self, command: &str, holding: &str, words: &str, times: usize) {
         let mut state = self.shared.lock();
         for _ in 0..times {
-            state
-                .answer_no
-                .push((command.to_ascii_uppercase(), words.to_owned()));
+            state.answer_no.push((
+                command.to_ascii_uppercase(),
+                holding.to_ascii_uppercase(),
+                words.to_owned(),
+            ));
         }
     }
 

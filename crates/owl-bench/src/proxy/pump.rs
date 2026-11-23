@@ -377,8 +377,12 @@ fn judge(shared: &Shared, conn: u64, direction: Direction, piece: Piece) -> (Ver
             if piece.starts_line
                 && let Some((tag, command)) = command(&piece.bytes)
             {
-                if let Some(i) = answer_no.iter().position(|(d, _)| *d == command) {
-                    let (_, words) = answer_no.remove(i);
+                let upper = String::from_utf8_lossy(&piece.bytes).to_ascii_uppercase();
+                if let Some(i) = answer_no
+                    .iter()
+                    .position(|(d, holding, _)| *d == command && upper.contains(holding.as_str()))
+                {
+                    let (_, _, words) = answer_no.remove(i);
                     record.push(Event::AnsweredNo {
                         conn,
                         tag: tag.clone(),
