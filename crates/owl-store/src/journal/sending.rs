@@ -248,8 +248,10 @@ impl Store {
 
     /// [`Store::settle`], with what the server said of each target written
     /// as its word in the same transaction: flags, Gmail's labels, a move's
-    /// places. The checkpoints do not move: the catch-up still reads those
-    /// messages.
+    /// places; of a target done, and of one moot that the sender read (the
+    /// phone dealt with it: the store learns how at once, and a Plus tard
+    /// return is not made again from what the store still believed). The
+    /// checkpoints do not move: the catch-up still reads those messages.
     pub fn settle_answered(
         &mut self,
         id: RecordId,
@@ -266,7 +268,8 @@ impl Store {
             .map_err(StoreError::sqlite("starting a settle"))?;
         super::send::settle_in(&tx, &record, &outcomes)?;
         for a in answered {
-            if a.outcome.result == TargetResult::Done
+            let read = matches!(a.outcome.result, TargetResult::Done | TargetResult::Moot);
+            if read
                 && record.targets.iter().any(|t| {
                     t.message == a.outcome.message && t.state == super::TargetState::Waiting
                 })

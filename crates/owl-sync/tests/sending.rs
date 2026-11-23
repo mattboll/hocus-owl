@@ -1108,13 +1108,13 @@ async fn without_uidplus_ranger_is_refused_in_words() {
 
 /// An account's runner over the lot's store, sending what `outbox` rings
 /// for, under what `owned` names.
-struct Running {
+pub(crate) struct Running {
     controls: tokio::sync::mpsc::UnboundedSender<owl_sync::Control>,
-    state: tokio::sync::watch::Receiver<owl_sync::State>,
+    pub(crate) state: tokio::sync::watch::Receiver<owl_sync::State>,
     task: tokio::task::JoinHandle<()>,
 }
 
-fn run(
+pub(crate) fn run(
     lot: &Lot<'_>,
     presence: owl_config::Presence,
     outbox: &Outbox,
@@ -1143,7 +1143,7 @@ fn run(
 }
 
 impl Running {
-    async fn stop(self) {
+    pub(crate) async fn stop(self) {
         let _ = self.controls.send(owl_sync::Control::Stop);
         tokio::time::timeout(Duration::from_secs(30), self.task)
             .await
@@ -1156,7 +1156,7 @@ fn no_owned() -> tokio::sync::watch::Receiver<Owned> {
     tokio::sync::watch::channel(Owned::default()).1
 }
 
-async fn until_state(lot: &Lot<'_>, id: RecordId, state: RecordState, within: Duration) {
+pub(crate) async fn until_state(lot: &Lot<'_>, id: RecordId, state: RecordState, within: Duration) {
     let start = Instant::now();
     loop {
         if lot.record_of(id).await.state == state {

@@ -8,7 +8,7 @@
 //! (owl-facts' `fold_source`: the `List-Id`, else the sender's address)
 //! folds into one entry, at its newest mail, once two conversations or
 //! more share it; one alone stays a row. A conversation with an important
-//! mail is never folded. A fold lists every mail of its conversations.
+//! mail is never folded: a marked automated mail leaves its fold. A fold lists every mail of its conversations.
 //!
 //! What the user sees: no audience but theirs; the inbox and the read flag
 //! as the user sees them (a gesture not sent yet counts).
@@ -22,6 +22,7 @@ use rusqlite::{Connection, OptionalExtension, params, params_from_iter};
 
 use crate::apart_list::ApartReason;
 use crate::error::StoreError;
+use crate::important::Mark;
 use crate::inbox::InboxUnread;
 use crate::journal::{Pending, Refused, not_done, refused_conversations, views_and_refused};
 use crate::query::{Bind, Built, build, counted, fts_term, senders_sets, snapshot_now};
@@ -54,7 +55,8 @@ pub struct AgentsApart {
 /// An entry of a list, newest first.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Entry {
-    /// Its newest mail's INTERNALDATE, seconds since the epoch.
+    /// Its newest mail's INTERNALDATE, seconds since the epoch; in the
+    /// inbox, when it came back there, if later (section 8's "revenu").
     pub date: i64,
     pub kind: EntryKind,
 }
@@ -125,8 +127,8 @@ pub struct RowRead {
     pub date: i64,
     /// One of the conversation's messages is unread, as the user sees it.
     pub unread: bool,
-    /// One of them is important: in Sprint 5, a person wrote to the user
-    /// directly.
+    /// One of them is important: a person wrote to the user directly, or
+    /// the mark is on and it is not suspect ([`crate::Important`]).
     pub important: bool,
     /// Gone from the server, kept here (SYNC-01).
     pub gone: bool,
@@ -182,6 +184,16 @@ fn apart_sql(
     sql
 }
 
+/// When conversations came back to the inbox, by key: the local marks
+/// name them by their stable identity (Gmail's conversation id, else a
+/// Message-ID of theirs).
+const BACK: &str = "back (c, at) AS MATERIALIZED (
+    SELECT coalesce(m.thread, -m.id), k.back_at FROM conversation_marks k
+    JOIN messages m ON m.gm_thrid = k.gm_thrid WHERE k.back_at IS NOT NULL
+    UNION ALL
+    SELECT coalesce(m.thread, -m.id), k.back_at FROM conversation_marks k
+    JOIN messages m ON m.message_id = k.root WHERE k.back_at IS NOT NULL)";
+
 /// One conversation of a list, before folding.
 struct Group {
     key: i64,
@@ -210,6 +222,14 @@ pub(crate) fn listing(
     let set_apart = apart_sql(apart, "g.c", &mut ctes, &mut bind);
     // One max() a group: the bare `id` is then the newest message's.
     ctes.push("groups AS (SELECT c, max(d) AS d, id FROM matched GROUP BY c)".to_owned());
+    // Back in the inbox (from Plus tard, or elsewhere: S12, S15): at the
+    // time it came back, until opened or archived.
+    let back = if list == List::Inbox {
+        ctes.push(BACK.to_owned());
+        "max(g.d, coalesce((SELECT max(at) FROM back WHERE back.c = g.c), g.d))"
+    } else {
+        "g.d"
+    };
     let only = if list == List::SetApart {
         format!("WHERE {set_apart}")
     } else {
@@ -218,12 +238,10 @@ pub(crate) fn listing(
     // Only a foldable conversation asks whether it is important.
     let folding = list == List::Inbox;
     let source = if folding { "m.fold_source" } else { "NULL" };
+    let important = Mark::read(db)?.conversation("g.c");
     let sql = format!(
-        "WITH {} SELECT g.c, g.d, g.id, {source}, m.state = 'deleted_on_server', {set_apart},
-                 CASE WHEN {source} IS NULL THEN 0
-                      WHEN g.c > 0 THEN EXISTS (SELECT 1 FROM messages x
-                                                WHERE x.thread = g.c AND x.direct = 1)
-                      ELSE m.direct END
+        "WITH {} SELECT g.c, {back}, g.id, {source}, m.state = 'deleted_on_server', {set_apart},
+                 CASE WHEN {source} IS NULL THEN 0 ELSE {important} END
          FROM groups g JOIN messages m ON m.id = g.id {only}",
         ctes.join(", ")
     );
@@ -579,18 +597,16 @@ pub(crate) fn rows(
         Some(apart) if !conversations.is_empty() => by_sender(db, apart, &conversations)?,
         _ => HashSet::new(),
     };
+    let important = Mark::read(db)?.conversation("coalesce(m.thread, -m.id)");
     let mut statement = db
-        .prepare_cached(
+        .prepare(&format!(
             "SELECT m.sender, m.automated, m.subject, m.snippet, m.content = 'headers',
                     coalesce(m.date, m.internal_date), m.state, m.auth, m.deceptive_links,
-                    m.conversation_apart,
-                    CASE WHEN m.thread IS NULL THEN m.direct
-                         ELSE EXISTS (SELECT 1 FROM messages x
-                                      WHERE x.thread = m.thread AND x.direct = 1) END,
+                    m.conversation_apart, {important},
                     (SELECT coalesce(a.name, a.address) FROM addresses a
                      WHERE a.message = m.id AND a.role = 'to' ORDER BY a.rowid LIMIT 1)
-             FROM messages m WHERE m.id = ?1",
-        )
+             FROM messages m WHERE m.id = ?1"
+        ))
         .map_err(err("reading a row"))?;
     let mut out = Vec::with_capacity(asked.len());
     for (conversation, message) in asked {

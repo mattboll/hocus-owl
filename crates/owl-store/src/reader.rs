@@ -208,6 +208,15 @@ impl Reader {
         inbox::inbox_unread(&self.db)
     }
 
+    /// Why a conversation is important, the first reason that holds
+    /// (triage.md, section 9); `None` when it is not.
+    pub fn important(
+        &self,
+        conversation: owl_types::ConversationId,
+    ) -> Result<Option<crate::Important>, StoreError> {
+        crate::important::why(&self.db, conversation)
+    }
+
     pub fn message_state(&self, id: LocalId) -> Result<Option<MessageState>, StoreError> {
         read::state(&self.db, id)
     }
@@ -220,6 +229,16 @@ impl Reader {
 
     pub fn changes_since(&self, after: i64, limit: u32) -> Result<Vec<Change>, StoreError> {
         journal::changes_since(&self.db, after, limit)
+    }
+
+    /// A conversation's local marks: kept at the top, back from Plus tard
+    /// (late or not), or back in the inbox from elsewhere (triage.md,
+    /// section 8).
+    pub fn marks(
+        &self,
+        conversation: owl_types::ConversationId,
+    ) -> Result<Option<journal::Marks>, StoreError> {
+        journal::marks_of(&self.db, conversation)
     }
 
     pub fn last_seq(&self) -> Result<i64, StoreError> {

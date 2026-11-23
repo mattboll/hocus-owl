@@ -7,7 +7,7 @@
 
 use owl_types::apart::UNCHECKED;
 use owl_types::{ConversationId, LocalId, ThreadId};
-use rusqlite::{OptionalExtension, Transaction, params};
+use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::error::StoreError;
 use crate::rescan::{Pass, RescanAt, RescanPage, walk};
@@ -65,7 +65,7 @@ enum Named {
 
 /// The identity of `conversation`: Gmail's conversation id, else the
 /// Message-ID of its oldest message that has one.
-fn identity(tx: &Transaction<'_>, conversation: ConversationId) -> Result<Named, StoreError> {
+fn identity(tx: &Connection, conversation: ConversationId) -> Result<Named, StoreError> {
     let err = StoreError::sqlite;
     match conversation {
         ConversationId::Thread(ThreadId(t)) => {
@@ -129,7 +129,7 @@ impl Identity {
 /// A conversation's stable identity, in its columns. `None` when it has
 /// none, or is not there.
 pub(crate) fn stable_identity(
-    tx: &Transaction<'_>,
+    tx: &Connection,
     conversation: ConversationId,
 ) -> Result<Option<Columns>, StoreError> {
     Ok(match identity(tx, conversation)? {

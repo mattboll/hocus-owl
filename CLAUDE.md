@@ -146,8 +146,12 @@ not `cargo test`. Tests run with `TZ=UTC` and `LANG=C.UTF-8`
 (`.cargo/config.toml`). A test fails, never skips, when a program it
 needs is missing (ours: `cargo programs`; the system's: Dovecot,
 `dbus-daemon`, `gnome-keyring-daemon`). A test that fails by chance gets
-an issue and a root fix, never a rerun; a new test runs 20 times in a row
-under load (`--stress-count 20`) before it is merged.
+an issue and a root fix, never a rerun. Before a merge, each new test
+runs in a row under load, on eight cores (`taskset -c 0-7`): 20 times
+(`--stress-count 20`) when it depends on time or concurrency (a timeout,
+a clock, a kill, a cut, IDLE, several connections or processes), 5 times
+otherwise. While working, run the tests of the crates you change; the
+full suite runs once, at the end of a lot.
 
 The test bench (`crates/owl-bench`) starts, per test, a private Dovecot,
 a fault-injecting proxy and a private keyring. A test's own process runs
