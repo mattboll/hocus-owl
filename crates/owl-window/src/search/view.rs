@@ -8,7 +8,7 @@ use iced::widget::{
     Space, column, container, rich_text, row, scrollable, sensor, span, stack, text as wrapped,
 };
 use iced::{Alignment, Border, Element, Length, Padding};
-use owl_words::{Lang, search as words, when};
+use owl_words::{Lang, search as words, triage, when};
 
 use super::{Group, Hit, Item, Msg, Scope, Search, Shown};
 use crate::fonts;
@@ -34,6 +34,7 @@ impl Search {
         let look = cx.look;
         let t = look.t;
         let mut parts: Vec<Element<'_, Msg>> = vec![head(cx, shown)];
+        let checked = shown.checked();
         let body: Element<'_, Msg> = match &shown.query {
             Err(error) => {
                 parts.push(fault(cx, &shown.text, error));
@@ -69,6 +70,19 @@ impl Search {
                         .into(),
                 );
                 parts.push(scope(cx, shown));
+                if !checked.is_empty() {
+                    let rows: Vec<&owl_store::RowRead> =
+                        checked.iter().filter_map(|h| shown.row(h)).collect();
+                    let out_of_inbox = !rows.is_empty() && rows.iter().all(|r| !r.inbox);
+                    parts.push(list::batch_bar(
+                        look,
+                        cx.lang,
+                        checked.len() as u64,
+                        out_of_inbox,
+                        |act| Msg::Act(act, None),
+                        Msg::Uncheck,
+                    ));
+                }
                 if shown.hits.is_empty() && shown.done() {
                     nothing(cx, &shown.text)
                 } else {
@@ -190,8 +204,15 @@ impl Search {
         let open = shown.opened.as_ref().is_some_and(|(account, o)| {
             o.conversation == hit.conversation && target.is_some_and(|t| &t.id == account)
         });
-        r.open(open)
-            .cursor(shown.cursor == Some(id))
+        let r = r.open(open).cursor(shown.cursor == Some(id)).check(
+            shown.is_checked(id),
+            !shown.checked.is_empty(),
+            Msg::Check {
+                hit: id,
+                range: false,
+            },
+        );
+        list::with_actions(r, row, |act| Msg::Act(act, Some(id)))
             .on_press(Msg::Press(id))
             .into()
     }
@@ -227,14 +248,29 @@ fn head<'a>(cx: Context, shown: &Shown) -> Element<'a, Msg> {
             .font(fonts::MANROPE_SEMIBOLD)
             .color(t.faint),
         Space::new().width(Length::Fill),
+    ]
+    .spacing(6)
+    .align_y(Alignment::Center);
+    let mut line = line;
+    if !shown.hits.is_empty() {
+        let all = shown.all_checked();
+        if all && shown.over_most() {
+            line = line.push(ui::text(triage::NEWEST.get(lang)).size(12.0).color(t.faint));
+        }
+        let said = if all {
+            triage::UNCHECK_ALL
+        } else {
+            triage::CHECK_ALL
+        };
+        line = line.push(ui::check_all(cx.look, said.get(lang), all, Msg::CheckAll));
+    }
+    let line = line.push(
         ui::button(cx.look, words::CLEAR.get(lang))
             .ghost()
             .small()
             .icon(Icon::X)
             .on_press(Msg::Clear),
-    ]
-    .spacing(6)
-    .align_y(Alignment::Center);
+    );
     container(line)
         .padding(Padding {
             top: 10.0,

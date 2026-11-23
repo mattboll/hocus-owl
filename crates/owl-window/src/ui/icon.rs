@@ -48,9 +48,19 @@ pub enum Icon {
     /// An account that never tells.
     BellOff,
     Play,
+    /// A box with its lid: "Lire et ranger".
+    Archive,
+    /// Plus tard; a gesture waiting.
+    Clock,
+    /// An envelope with a dot: "Non lu".
+    Unread,
+    /// Back along an arrow: "Annuler".
+    Undo,
+    /// A checkbox's tick, bold.
+    Tick,
 }
 
-const ICONS: usize = 26;
+const ICONS: usize = 31;
 
 impl Icon {
     const ALL: [Icon; ICONS] = [
@@ -80,6 +90,11 @@ impl Icon {
         Icon::CloudOff,
         Icon::BellOff,
         Icon::Play,
+        Icon::Archive,
+        Icon::Clock,
+        Icon::Unread,
+        Icon::Undo,
+        Icon::Tick,
     ];
 
     /// Its paths and its stroke's width, as the mockup draws it.
@@ -160,6 +175,24 @@ impl Icon {
                 1.7,
             ),
             Icon::Play => (r#"<path d="M8 5.5l11 6.5-11 6.5z"/>"#, 1.7),
+            Icon::Archive => (
+                r#"<rect x="3.5" y="4.5" width="17" height="4" rx="1"/><path d="M5 8.5v9a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-9M10 12.5h4"/>"#,
+                1.7,
+            ),
+            Icon::Clock => (
+                r#"<circle cx="12" cy="12.5" r="7.5"/><path d="M12 8.5v4.2l2.8 1.8"/>"#,
+                1.7,
+            ),
+            Icon::Unread => (
+                r#"<rect x="3" y="5.5" width="15" height="13" rx="2.5"/><path d="M4 7.5l7 5 7-5"/><circle cx="19.5" cy="5.5" r="2.5" fill="black"/>"#,
+                1.7,
+            ),
+            Icon::Undo => (
+                r#"<path d="M9 14L4.5 9.5 9 5"/><path d="M5 9.5h9.5a5 5 0 0 1 0 10H11"/>"#,
+                1.7,
+            ),
+            // The mockup's `.cbx` tick: 2 px at 14 px.
+            Icon::Tick => (r#"<path d="M6.5 12.5l3.5 3.5 7.5-7.5"/>"#, 3.4),
         }
     }
 

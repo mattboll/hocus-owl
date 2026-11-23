@@ -17,3 +17,4 @@ mod settings;
 mod shots;
 mod sidebar;
 mod theme;
+mod triage;

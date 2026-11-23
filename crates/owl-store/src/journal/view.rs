@@ -8,9 +8,9 @@ use std::collections::HashMap;
 use owl_types::LocalId;
 use rusqlite::{Connection, OptionalExtension, params};
 
-use super::RecordState;
 use super::targets::{Attribute, TargetState, parse_before};
 use super::{INBOX, SEEN, bad_row};
+use super::{RecordId, RecordState};
 use crate::error::StoreError;
 
 /// A message as readers show it.
@@ -50,6 +50,17 @@ pub(crate) struct Waiting {
     pub(crate) trash: HashMap<LocalId, bool>,
     pub(crate) labels: HashMap<LocalId, Vec<(String, bool)>>,
     pub(crate) pending: HashMap<LocalId, Pending>,
+    /// The refused record each refused message shows, newest last.
+    pub(crate) refused: HashMap<LocalId, Refused>,
+}
+
+/// A record the server refused, as a row shows it until the user sends it
+/// again or leaves it: what "Réessayer" and "Laisser" name, and the
+/// server's words.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Refused {
+    pub record: RecordId,
+    pub words: Option<String>,
 }
 
 impl Waiting {
@@ -61,7 +72,7 @@ impl Waiting {
     pub(crate) fn read(db: &Connection) -> Result<Waiting, StoreError> {
         let mut statement = db
             .prepare_cached(
-                "SELECT j.state, t.message, t.before, t.state
+                "SELECT j.state, t.message, t.before, t.state, j.id, coalesce(t.words, j.words)
                  FROM journal j JOIN journal_targets t ON t.record = j.id
                  WHERE (j.state IN ('waiting', 'sending', 'checking') AND t.state = 'waiting')
                     OR (j.state = 'refused' AND t.state = 'refused'
@@ -73,12 +84,22 @@ impl Waiting {
                  ORDER BY j.id",
             )
             .map_err(StoreError::sqlite("reading the waiting records"))?;
-        let rows: Vec<(String, i64, String, String)> = statement
-            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
+        type Fields = (String, i64, String, String, i64, Option<String>);
+        let rows: Vec<Fields> = statement
+            .query_map([], |r| {
+                Ok((
+                    r.get(0)?,
+                    r.get(1)?,
+                    r.get(2)?,
+                    r.get(3)?,
+                    r.get(4)?,
+                    r.get(5)?,
+                ))
+            })
             .and_then(|rows| rows.collect())
             .map_err(StoreError::sqlite("reading the waiting records"))?;
         let mut waiting = Waiting::default();
-        for (state, message, before, target) in rows {
+        for (state, message, before, target, record, words) in rows {
             let bad = bad_row("reading the waiting records");
             let state = RecordState::parse(&state).ok_or_else(|| bad(state.clone()))?;
             let target = TargetState::parse(&target).ok_or_else(|| bad(target.clone()))?;
@@ -90,6 +111,17 @@ impl Waiting {
                 _ => Pending::Waiting,
             };
             waiting.pending.insert(message, pending);
+            if pending == Pending::Refused {
+                waiting.refused.insert(
+                    message,
+                    Refused {
+                        record: RecordId(record),
+                        words,
+                    },
+                );
+            } else {
+                waiting.refused.remove(&message);
+            }
             for (attribute, was) in parse_before(&before)? {
                 let value = !was;
                 match attribute {
@@ -114,6 +146,9 @@ impl Waiting {
     }
 }
 
+/// Messages' views, by message.
+pub(crate) type Views = HashMap<LocalId, View>;
+
 /// Each message's view: the server's state (`\Seen`; `\Inbox` or a place
 /// in INBOX; `\Trash` or a place in the Trash), then every record not yet
 /// done, oldest first.
@@ -121,6 +156,15 @@ pub(crate) fn views(
     db: &Connection,
     messages: &[LocalId],
 ) -> Result<HashMap<LocalId, View>, StoreError> {
+    Ok(views_and_refused(db, messages)?.0)
+}
+
+/// The views of `messages`, and the refused record each refused one
+/// shows: a row's chip and the reader's "Réessayer".
+pub(crate) fn views_and_refused(
+    db: &Connection,
+    messages: &[LocalId],
+) -> Result<(Views, HashMap<LocalId, Refused>), StoreError> {
     let mut statement = db
         .prepare_cached(
             "SELECT m.flags,
@@ -168,9 +212,51 @@ pub(crate) fn views(
         }
         view.pending = waiting.pending.get(id).copied();
     }
-    Ok(views)
+    let refused = waiting
+        .refused
+        .into_iter()
+        .filter(|(id, _)| views.contains_key(id))
+        .collect();
+    Ok((views, refused))
 }
 
 pub(crate) fn view_of(db: &Connection, id: LocalId) -> Result<Option<View>, StoreError> {
     Ok(views(db, &[id])?.remove(&id))
+}
+
+/// The conversations (by key) a refused record shows in: their rows take
+/// a third line for its chip.
+pub(crate) fn refused_conversations(
+    db: &Connection,
+) -> Result<std::collections::HashSet<i64>, StoreError> {
+    let waiting = Waiting::read(db)?;
+    let mut statement = db
+        .prepare_cached("SELECT coalesce(thread, -id) FROM messages WHERE id = ?1")
+        .map_err(StoreError::sqlite(
+            "reading a refused message's conversation",
+        ))?;
+    let mut keys = std::collections::HashSet::new();
+    for message in waiting.refused.keys() {
+        let key: Option<i64> = statement
+            .query_row(params![message.0], |r| r.get(0))
+            .optional()
+            .map_err(StoreError::sqlite(
+                "reading a refused message's conversation",
+            ))?;
+        keys.extend(key);
+    }
+    Ok(keys)
+}
+
+/// The records not done yet, whoever made them: what waits here to be
+/// sent ("<n> gestes attendent ici").
+pub(crate) fn not_done(db: &Connection) -> Result<u64, StoreError> {
+    db.query_row(
+        "SELECT count(*) FROM journal
+         WHERE state IN ('recorded', 'waiting', 'sending', 'checking')",
+        [],
+        |r| r.get::<_, i64>(0),
+    )
+    .map(|n| n.max(0) as u64)
+    .map_err(StoreError::sqlite("counting the records not done"))
 }

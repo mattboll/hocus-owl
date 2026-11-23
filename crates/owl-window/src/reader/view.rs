@@ -9,7 +9,7 @@ use iced::widget::{
 use iced::{Alignment, Border, Element, Length, Padding, Shadow, Vector};
 use owl_link::{AccountRights, SyncStatus};
 use owl_store::{AttachmentRead, TextStatus};
-use owl_words::{Lang, number, reader as words, when, window};
+use owl_words::{Lang, number, reader as words, triage, when, window};
 
 use super::page::{PageEvent, page};
 use super::{Body, FetchNow, Images, Mail, Msg, Reader, always_offered, files, flow::is_html};
@@ -17,6 +17,7 @@ use crate::clock::Clock;
 use crate::fonts;
 use crate::states::{AccountState, Said};
 use crate::theme::Look;
+use crate::triage::Act;
 use crate::ui::{self, Icon, line::Mark, message_head::INDENT, suspect::CODE};
 
 /// What the view reads besides the reader.
@@ -40,6 +41,15 @@ impl Cx<'_> {
 
     pub(super) fn address(&self) -> Option<&str> {
         Some(self.account?.settings.as_ref()?.address.as_str())
+    }
+}
+
+/// A refused gesture's line: "Gmail a refusé : <ses mots>".
+pub(super) fn refused_said(cx: Cx<'_>, words: &str) -> String {
+    if cx.gmail() {
+        triage::said_gmail(cx.lang, words)
+    } else {
+        triage::said_server(cx.lang, words)
     }
 }
 
@@ -121,13 +131,43 @@ impl Reader {
             .into()
     }
 
-    /// The toolbar (`.rtool`): "Texte brut" for an HTML mail, "Pas pour
-    /// les agents", pressed when set apart by hand.
+    /// The toolbar (`.rtool`): "Ranger" (or "Remettre dans la boîte" out
+    /// of the inbox) and "Non lu" (Plus tard joins them with its picker),
+    /// then "Texte brut" for an HTML mail, "Pas pour les agents", pressed
+    /// when set apart by hand.
     fn toolbar<'a>(&'a self, cx: Cx<'a>) -> Element<'a, Msg> {
         let Some(shown) = &self.shown else {
             return Space::new().into();
         };
         let mut tools = row![].spacing(2).align_y(Alignment::Center);
+        if let Some(row) = shown.read.as_ref().and_then(|r| r.row.as_ref()) {
+            let lang = cx.lang;
+            let first = if row.inbox {
+                ui::tool_button(cx.look, Icon::Archive, triage::ARCHIVE.get(lang))
+                    .key("e")
+                    .on_press_maybe(cx.linked.then_some(Msg::Act(Act::Archive)))
+            } else {
+                ui::tool_button(cx.look, Icon::Inbox, triage::TO_INBOX.get(lang))
+                    .on_press_maybe(cx.linked.then_some(Msg::Act(Act::ToInbox)))
+            };
+            tools = tools.push(first);
+            tools = tools.push(
+                ui::tool_button(cx.look, Icon::Unread, triage::UNREAD.get(lang))
+                    .key("⇧u")
+                    .on_press_maybe(cx.linked.then_some(Msg::Act(Act::Unread))),
+            );
+            // `.vsep`: 1 px, 4 px of room each side.
+            let div = cx.look.t.div;
+            tools = tools.push(
+                container(container(Space::new().width(1).height(18)).style(move |_| {
+                    container::Style {
+                        background: Some(div.into()),
+                        ..container::Style::default()
+                    }
+                }))
+                .padding([0, 4]),
+            );
+        }
         let html: Vec<&Mail> = shown
             .mails
             .iter()
@@ -159,25 +199,36 @@ impl Reader {
         let Some(read) = self.shown.as_ref().and_then(|s| s.read.as_ref()) else {
             return out.into();
         };
+        // A gesture the server refused, until sent again or left: its own
+        // line, before the others (`.rwhy` wraps it there in the mockup).
+        if let Some(refused) = read.row.as_ref().and_then(|r| r.refused.as_ref()) {
+            let said = refused_said(cx, refused.words.as_deref().unwrap_or_default());
+            let record = refused.record.0;
+            let mut line = row![ui::line(look, said).mark(Mark::Unread)]
+                .spacing(8)
+                .align_y(Alignment::Center);
+            for (words, retry) in [(triage::RETRY, true), (triage::LEAVE, false)] {
+                line = line.push(
+                    ui::link(look, words.get(lang))
+                        .size(12.5)
+                        .on_press_maybe(cx.linked.then_some(Msg::Refused { retry, record })),
+                );
+            }
+            let more = read.row.as_ref().is_some_and(|r| r.important)
+                || (cx.gmail() && read.gm_thrid.is_some());
+            let below = if more { 8.0 } else { 18.0 };
+            out = out.push(container(line).padding(Padding::default().bottom(below)));
+        }
         let mut facts = row![].spacing(8).align_y(Alignment::Center);
         let mut any = false;
-        if let Some(row) = &read.row {
-            if row.important {
-                let name = row.who.split_whitespace().next().unwrap_or(&row.who);
-                facts = facts.push(
-                    ui::line(look, words::important(lang, name.to_owned())).mark(Mark::Important),
-                );
-                any = true;
-            }
-            if row.unread {
-                let words = if cx.gmail() {
-                    words::UNREAD_GMAIL
-                } else {
-                    words::UNREAD_SERVER
-                };
-                facts = facts.push(ui::line(look, words.get(lang)).mark(Mark::Unread));
-                any = true;
-            }
+        if let Some(row) = &read.row
+            && row.important
+        {
+            let name = row.who.split_whitespace().next().unwrap_or(&row.who);
+            facts = facts.push(
+                ui::line(look, words::important(lang, name.to_owned())).mark(Mark::Important),
+            );
+            any = true;
         }
         facts = facts.push(Space::new().width(Length::Fill));
         if cx.gmail() && read.gm_thrid.is_some() {
