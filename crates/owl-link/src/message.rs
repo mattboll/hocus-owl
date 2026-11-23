@@ -10,6 +10,7 @@
 use std::collections::BTreeMap;
 use std::fmt;
 use std::path::PathBuf;
+use std::sync::LazyLock;
 
 use owl_config::{Colour, Presence, SignInMethod};
 use owl_types::{AccountId, AgentName, AgentsRead, Gesture, LocalId, Origin, Reason};
@@ -362,41 +363,13 @@ fn notify() -> Presence {
 }
 
 impl Request {
-    const NAMES: [&str; 33] = [
-        "status",
-        "gesture",
-        "undo",
-        "subscribe",
-        "check",
-        "add_account",
-        "start_copy",
-        "copy",
-        "accounts",
-        "search",
-        "conversation",
-        "attachments",
-        "attachment_text",
-        "changes",
-        "set_agents_rights",
-        "set_apart",
-        "set_apart_list",
-        "desktop_accounts",
-        "find_server",
-        "try_sign_in",
-        "forget_attempt",
-        "set_account",
-        "set_apart_senders",
-        "set_agents",
-        "allow_images",
-        "reconnect",
-        "remove_account",
-        "erase_copy",
-        "catch_up",
-        "fetch_now",
-        "show_window",
-        "report",
-        "damaged",
-    ];
+    /// Whether `name` is a request this program knows: every variant's
+    /// name, as serde reads it.
+    fn known(name: &str) -> bool {
+        static NAMES: LazyLock<&[&str]> =
+            LazyLock::new(|| crate::names::variants::<Request>("req"));
+        NAMES.contains(&name)
+    }
 }
 
 /// An app password on its way to the keyring: never printed (its `Debug`
@@ -461,14 +434,13 @@ pub enum Event {
 }
 
 impl Event {
-    const NAMES: [&str; 6] = [
-        "changed",
-        "sync",
-        "show",
-        "accounts",
-        "desktop_accounts",
-        "survey",
-    ];
+    /// Whether `name` is an event this program knows: every variant's
+    /// name, as serde reads it.
+    fn known(name: &str) -> bool {
+        static NAMES: LazyLock<&[&str]> =
+            LazyLock::new(|| crate::names::variants::<Event>("event"));
+        NAMES.contains(&name)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -772,7 +744,7 @@ impl ClientLine {
             .and_then(Value::as_str)
             .unwrap_or("")
             .to_owned();
-        if !Request::NAMES.contains(&name.as_str()) {
+        if !Request::known(&name) {
             return Err(Unread::Answer {
                 id,
                 problem: Problem::new(
@@ -826,7 +798,7 @@ impl ServerLine {
             return from(problem.clone()).map(|p| Some(ServerLine::Refused(p)));
         }
         if let Some(name) = object.get("event") {
-            if !name.as_str().is_some_and(|n| Event::NAMES.contains(&n)) {
+            if !name.as_str().is_some_and(Event::known) {
                 return Ok(None);
             }
             return from(Value::Object(object.clone())).map(|e| Some(ServerLine::Event(e)));

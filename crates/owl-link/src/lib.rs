@@ -8,6 +8,7 @@
 pub mod client;
 mod frame;
 pub mod message;
+mod names;
 pub mod reading;
 pub mod server;
 pub mod window;
