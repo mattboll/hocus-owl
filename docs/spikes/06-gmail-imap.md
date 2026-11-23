@@ -35,8 +35,15 @@ caps`, `labels-timing`, `snap`, `diff`, `fill`, `probe`) · transcript:
 - **Gmail's snooze, seen through IMAP, is an archive**: the mail loses
   `\Inbox` (only `\Sent` left), no label, flag or mailbox says it is
   snoozed. Our client cannot tell a snooze from an archive, and must not
-  try (needs S15). Its return tomorrow at 8:00 is checked by a user timer
-  (`owl-snooze-check`, 8:10); this report is completed with it.
+  try (needs S15).
+- **Its return is the inbox's label given back, nothing more** (22
+  November's snapshot, 8:10): `\Inbox` again beside `\Sent`, the same
+  All Mail UID and Gmail ids, a new MODSEQ, its flags as they were, no
+  label, flag or mailbox added. INBOX lists it under a new UID, after
+  every other: a client keeping only INBOX would take it for a new mail;
+  ours, which follows All Mail by `X-GM-MSGID`, sees a label set
+  elsewhere, and says "de retour dans la boîte" (S15, triage.md section
+  8), never a new mail.
 
 ## Labels' timing
 
@@ -75,4 +82,11 @@ the mailbox list. `gmail diff A B` compares two snapshots. Snapshot
 |---|---|
 | 1, label "owl-web" set in the web tab | X-GM-LABELS gains `owl-web`; MODSEQ 11805 → 41305 in All Mail and in INBOX; mailbox `owl-web` appears |
 | 2, snooze until tomorrow 8:00 | the mail leaves INBOX; in All Mail its labels go from `\Inbox \Sent` to `\Sent`; MODSEQ moves; no new label, flag or mailbox |
-| 2, after 8:00 | to be completed: `owl-snooze-check` writes `spike-data/gmail/snooze-diff.txt` at 8:10 |
+| 2, after 8:00 (snapshot of 22 November, 8:10) | in All Mail its labels go from `\Sent` back to `\Inbox \Sent`, its UID kept (351), MODSEQ 41951 → 42715; in INBOX it is back under a new UID (100), after the mail that came while it was away; its flags unchanged (it was unread, and is); no new label, flag or mailbox for it |
+
+The mail was unread when snoozed, so the snapshot cannot say whether
+Gmail marks a returning mail unread: Plus tard's return (triage.md
+section 8) marks its newest message unread itself, whatever Gmail would
+do. The same snapshot shows the draft `owl-draft-test` gone from Drafts
+(spike 7 worked on it meanwhile) and the label `hocus-owl-test-account`,
+made by hand for the Gmail tests; neither is the snooze's.
