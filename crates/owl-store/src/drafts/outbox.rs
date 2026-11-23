@@ -1,0 +1,311 @@
+//! The outbox (writing.md, section 6): an entry written before anything
+//! leaves, by the window's `send` only (the background process's check:
+//! no gesture kind sends), its state moved along its enum's graph alone,
+//! persisted at every change. The SMTP session is `owl-sync`'s.
+
+use owl_types::{
+    Actor, ConversationId, DraftId, DraftState, GestureKind, LocalId, Origin, OutboxId,
+    OutboxState, SentCopy, SentCopyBy,
+};
+use rusqlite::{Connection, OptionalExtension, params};
+
+use super::{DraftError, DraftFields, check_text, live, supersede, write_fields};
+use crate::error::StoreError;
+use crate::journal::{RecordId, Undoable, Who, add_outbox_change, insert_draft_record, last_seq};
+use crate::store::{Store, now};
+
+/// What [`Store::enqueue`] writes: the draft as sent, and the exact bytes
+/// built from it (section 5).
+#[derive(Debug, Clone, Copy)]
+pub struct NewSend<'a> {
+    pub fields: &'a DraftFields,
+    /// Without angle brackets, kept for good (SYNC-20).
+    pub message_id: &'a str,
+    pub bytes: &'a [u8],
+    /// The same with its `Bcc:` field, for a plain server's copy.
+    pub with_bcc: Option<&'a [u8]>,
+    /// The envelope: the account's address, and every recipient, Bcc
+    /// included.
+    pub from: &'a str,
+    pub recipients: &'a [String],
+    pub sent_copy: SentCopy,
+}
+
+/// An outbox entry, as kept.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OutboxEntry {
+    pub id: OutboxId,
+    pub draft: DraftId,
+    pub message_id: String,
+    pub blob: String,
+    pub blob_with_bcc: Option<String>,
+    pub size: u64,
+    pub from: String,
+    pub recipients: Vec<String>,
+    pub state: OutboxState,
+    pub attempts: u32,
+    /// The server's words.
+    pub words: Option<String>,
+    /// Seconds since the epoch, UTC.
+    pub held_at: i64,
+    pub accepted_at: Option<i64>,
+    pub sent_at: Option<i64>,
+    pub sent_copy: SentCopy,
+    /// The message found in Envoyés: from then on readers show it.
+    pub sent_message: Option<LocalId>,
+    /// Its draft's conversation: "Ta réponse · <état>" shows there.
+    pub conversation: Option<ConversationId>,
+}
+
+/// What a move did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OutboxMoved {
+    pub from: OutboxState,
+    /// Sent: the record that moves the draft's versions to the Trash
+    /// (origin `send`, not undoable; SYNC-12).
+    pub discard: Option<RecordId>,
+    pub seq: i64,
+}
+
+/// What the server allows, as last seen (`meta`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ServerLimits {
+    /// IMAP's `APPENDLIMIT`.
+    pub append_limit: Option<u64>,
+    /// SMTP's `SIZE`.
+    pub smtp_size: Option<u64>,
+    pub sent_copy: Option<SentCopyBy>,
+}
+
+impl Store {
+    /// Envoyer (SYNC-21): in one transaction, the draft saved as sent, the
+    /// entry written `held` with its bytes and envelope, the draft
+    /// `sending`. A second send of the draft finds nothing to send. Only an
+    /// open or closed draft goes: one in conflict waits for its answer.
+    pub fn enqueue(
+        &mut self,
+        draft: DraftId,
+        send: &NewSend<'_>,
+    ) -> Result<(OutboxId, i64), DraftError> {
+        check_text(send.fields)?;
+        let sendable = |db: &Connection| -> Result<(), DraftError> {
+            let row = live(db, draft)?;
+            match row.state {
+                DraftState::Open | DraftState::Closed => Ok(()),
+                state => Err(DraftError::NotNow { draft, state }),
+            }
+        };
+        sendable(&self.db)?;
+        let blob = self.write_draft_blob(send.bytes)?;
+        let with_bcc = send
+            .with_bcc
+            .map(|bytes| self.write_draft_blob(bytes))
+            .transpose()?;
+        let err = StoreError::sqlite;
+        let tx = self.db.transaction().map_err(err("starting a send"))?;
+        sendable(&tx)?;
+        write_fields(&tx, draft, send.fields, true)?;
+        supersede(&tx, draft)?;
+        super::set_draft_state(&tx, draft, DraftState::Sending)?;
+        tx.execute(
+            "INSERT INTO outbox (draft, message_id, blob, blob_with_bcc, size, envelope_from,
+                                 recipients, held_at, sent_copy)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            params![
+                draft.0,
+                send.message_id.trim_matches(['<', '>', ' ']),
+                blob,
+                with_bcc,
+                send.bytes.len() as i64,
+                send.from,
+                super::json(&send.recipients)?,
+                now(),
+                send.sent_copy.as_str(),
+            ],
+        )
+        .map_err(err("writing a send"))?;
+        let entry = OutboxId(tx.last_insert_rowid());
+        add_outbox_change(&tx, entry, draft)?;
+        tx.commit().map_err(err("committing a send"))?;
+        tracing::info!(entry = entry.0, draft = draft.0, "send held");
+        Ok((entry, last_seq(&self.db)?))
+    }
+
+    /// Moves an entry along its graph, and refuses any other move. `words`
+    /// are the server's, kept with the state (a refusal, a deferral).
+    /// Cancelled, its draft is back in Brouillons; sent, its versions go
+    /// to the Trash by a record of origin `send`.
+    pub fn outbox_move(
+        &mut self,
+        entry: OutboxId,
+        to: OutboxState,
+        words: Option<&str>,
+    ) -> Result<OutboxMoved, DraftError> {
+        let err = StoreError::sqlite;
+        let tx = self
+            .db
+            .transaction()
+            .map_err(err("starting an outbox move"))?;
+        let (from, draft) = state_of(&tx, entry)?;
+        if !from.may_become(to) {
+            return Err(DraftError::Transition { entry, from, to });
+        }
+        tx.execute(
+            "UPDATE outbox SET state = ?2, words = ?3,
+                    attempts = attempts + (?2 = 'submitting'),
+                    accepted_at = CASE WHEN ?2 = 'accepted' THEN ?4 ELSE accepted_at END,
+                    sent_at = CASE WHEN ?2 = 'sent' THEN ?4 ELSE sent_at END
+             WHERE id = ?1",
+            params![entry.0, to.as_str(), words, now()],
+        )
+        .map_err(err("moving an outbox entry"))?;
+        let discard = match to {
+            OutboxState::Sent => {
+                super::set_draft_state(&tx, draft, DraftState::Sent)?;
+                let who = Who {
+                    actor: Actor::User,
+                    origin: Origin::Send,
+                };
+                Some(insert_draft_record(
+                    &tx,
+                    &who,
+                    GestureKind::DiscardDraft,
+                    draft,
+                    None,
+                    Undoable::No,
+                )?)
+            }
+            OutboxState::Cancelled => {
+                super::set_draft_state(&tx, draft, DraftState::Closed)?;
+                None
+            }
+            _ => None,
+        };
+        add_outbox_change(&tx, entry, draft)?;
+        tx.commit().map_err(err("committing an outbox move"))?;
+        tracing::info!(entry = entry.0, from = %from, to = %to, "outbox entry moved");
+        let seq = match discard {
+            Some(record) => self.show(record)?,
+            None => last_seq(&self.db)?,
+        };
+        Ok(OutboxMoved { from, discard, seq })
+    }
+
+    /// Where the entry's copy in Envoyés stands.
+    pub fn set_sent_copy(&mut self, entry: OutboxId, copy: SentCopy) -> Result<i64, DraftError> {
+        let err = StoreError::sqlite;
+        let tx = self.db.transaction().map_err(err("starting a sent copy"))?;
+        let (_, draft) = state_of(&tx, entry)?;
+        tx.execute(
+            "UPDATE outbox SET sent_copy = ?2 WHERE id = ?1",
+            params![entry.0, copy.as_str()],
+        )
+        .map_err(err("keeping a sent copy's state"))?;
+        add_outbox_change(&tx, entry, draft)?;
+        tx.commit().map_err(err("committing a sent copy"))?;
+        Ok(last_seq(&self.db)?)
+    }
+
+    pub fn outbox_entry(&self, entry: OutboxId) -> Result<Option<OutboxEntry>, StoreError> {
+        Ok(super::read::outbox(&self.db, Some(entry))?.pop())
+    }
+
+    /// The entries still going, oldest first.
+    pub fn outbox(&self) -> Result<Vec<OutboxEntry>, StoreError> {
+        super::read::outbox(&self.db, None)
+    }
+
+    pub fn server_limits(&self) -> Result<ServerLimits, StoreError> {
+        server_limits(&self.db)
+    }
+
+    /// The server's `APPENDLIMIT` and SMTP `SIZE`, as seen now; `None`
+    /// leaves what was known.
+    pub fn set_server_limits(
+        &mut self,
+        append_limit: Option<u64>,
+        smtp_size: Option<u64>,
+    ) -> Result<(), StoreError> {
+        self.db
+            .execute(
+                "UPDATE meta SET append_limit = coalesce(?1, append_limit),
+                                 smtp_size = coalesce(?2, smtp_size) WHERE id = 1",
+                params![append_limit.map(|n| n as i64), smtp_size.map(|n| n as i64)],
+            )
+            .map(|_| ())
+            .map_err(StoreError::sqlite("keeping the server's limits"))
+    }
+
+    /// Who files the sent copy, as last seen: a plain server seen filing
+    /// its own becomes `server` (section 6).
+    pub fn set_sent_copy_by(&mut self, by: SentCopyBy) -> Result<(), StoreError> {
+        self.db
+            .execute(
+                "UPDATE meta SET sent_copy = ?1 WHERE id = 1",
+                params![by.as_str()],
+            )
+            .map(|_| ())
+            .map_err(StoreError::sqlite("keeping who files the sent copy"))
+    }
+
+    /// After a stop: an entry left `submitting` may have reached the
+    /// server; `unknown`, never sent again by itself (SYNC-20). A `held`
+    /// one is held again by the sender, from the start of its delay.
+    pub(crate) fn resume_sends(&mut self) -> Result<u64, StoreError> {
+        let err = StoreError::sqlite;
+        let tx = self
+            .db
+            .transaction()
+            .map_err(err("starting the sends' resume"))?;
+        let left: Vec<(i64, i64)> = tx
+            .prepare("SELECT id, draft FROM outbox WHERE state = 'submitting' ORDER BY id")
+            .and_then(|mut s| s.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect())
+            .map_err(err("listing the sends left out"))?;
+        // `submitting` → `unknown` is in the graph: no check to make.
+        for (entry, draft) in &left {
+            tx.execute(
+                "UPDATE outbox SET state = 'unknown' WHERE id = ?1",
+                params![entry],
+            )
+            .map_err(err("resuming a send"))?;
+            add_outbox_change(&tx, OutboxId(*entry), DraftId(*draft))?;
+        }
+        tx.commit().map_err(err("committing the sends' resume"))?;
+        if !left.is_empty() {
+            tracing::warn!(sends = left.len(), "sends cut by a stop: uncertain");
+        }
+        Ok(left.len() as u64)
+    }
+}
+
+fn state_of(db: &Connection, entry: OutboxId) -> Result<(OutboxState, DraftId), DraftError> {
+    let row: Option<(String, i64)> = db
+        .query_row(
+            "SELECT state, draft FROM outbox WHERE id = ?1",
+            params![entry.0],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()
+        .map_err(StoreError::sqlite("reading an outbox entry"))?;
+    let (state, draft) = row.ok_or(DraftError::NoSuchEntry(entry))?;
+    let state = OutboxState::parse(&state).ok_or_else(|| StoreError::Corrupt {
+        doing: "reading an outbox entry",
+        what: state,
+    })?;
+    Ok((state, DraftId(draft)))
+}
+
+pub(crate) fn server_limits(db: &Connection) -> Result<ServerLimits, StoreError> {
+    let (append, size, by): (Option<i64>, Option<i64>, Option<String>) = db
+        .query_row(
+            "SELECT append_limit, smtp_size, sent_copy FROM meta WHERE id = 1",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .map_err(StoreError::sqlite("reading the server's limits"))?;
+    Ok(ServerLimits {
+        append_limit: append.map(|n| n as u64),
+        smtp_size: size.map(|n| n as u64),
+        sent_copy: by.as_deref().and_then(SentCopyBy::parse),
+    })
+}

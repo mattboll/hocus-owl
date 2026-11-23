@@ -647,11 +647,12 @@ fn fold_mails(
     Ok(mails)
 }
 
-/// The conversations whose row shows a third line for Plus tard: set
-/// aside, or back in the inbox.
+/// The conversations whose row shows a third line: set aside or back in
+/// the inbox (Plus tard), or holding a draft ("brouillon en cours").
 fn marked_conversations(db: &Connection) -> Result<HashSet<i64>, StoreError> {
     let mut keys: HashSet<i64> = later_by_key(db)?.into_iter().map(|(k, ..)| k).collect();
     keys.extend(back_by_key(db)?.into_keys());
+    keys.extend(crate::drafts::drafted_conversations(db)?);
     Ok(keys)
 }
 

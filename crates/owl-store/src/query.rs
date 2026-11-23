@@ -430,6 +430,7 @@ pub(crate) fn build(
         }
     }
     wheres.extend(bins_out(query, &known.mailboxes));
+    wheres.extend(drafts_out(query).map(str::to_owned));
     if let Some((mask, _)) = apart
         && query.parts.iter().any(|p| reads_content(&p.term))
     {
@@ -565,8 +566,9 @@ fn condition(
                 labelled("\\Sent", bind),
                 located(&mailboxes.sent)
             ),
+            // A `\Draft` by its flag too (migration 0009), off Gmail.
             Place::Drafts => format!(
-                "{} OR {}",
+                "m.draft = 1 OR {} OR {}",
                 labelled("\\Draft", bind),
                 located(&mailboxes.drafts)
             ),
@@ -603,6 +605,16 @@ fn labelled(name: &str, bind: &mut Bind) -> String {
         "EXISTS (SELECT 1 FROM labels g WHERE g.message = m.id AND g.label = {})",
         bind.add(name.to_owned())
     )
+}
+
+/// Drafts are not a conversation's messages (writing.md, section 4): out
+/// unless `in:drafts` asks for them.
+fn drafts_out(query: &Query) -> Option<&'static str> {
+    let asks = query
+        .parts
+        .iter()
+        .any(|p| !p.negated && matches!(p.term, Term::In(Place::Drafts)));
+    (!asks).then_some("m.draft = 0")
 }
 
 /// Trash and spam stay out unless asked for, as in Gmail.
@@ -716,7 +728,8 @@ pub(crate) fn run(
             "SELECT m.subject, m.snippet, m.sender, m.state, m.content = 'headers',
                     CASE WHEN m.thread IS NULL THEN 1
                          ELSE (SELECT count(*) FROM messages x
-                               WHERE x.thread = m.thread AND x.id <= ?2) END
+                               WHERE x.thread = m.thread AND x.id <= ?2 AND x.draft = 0)
+                    END
              FROM messages m WHERE m.id = ?1",
         )
         .map_err(StoreError::sqlite("reading a result"))?;

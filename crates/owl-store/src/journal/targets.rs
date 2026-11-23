@@ -622,7 +622,11 @@ pub(super) fn select(
                 targets.extend(m.target(before));
             }
         }
-        GestureKind::CreateDraft | GestureKind::UpdateDraft => {}
+        // A draft's records name a draft, never messages.
+        GestureKind::CreateDraft
+        | GestureKind::UpdateDraft
+        | GestureKind::SaveDraft
+        | GestureKind::DiscardDraft => {}
     }
     Ok(targets)
 }
