@@ -38,6 +38,12 @@ pub struct Rules {
     /// The Plus tard labels hocus-owl created: the only names `DELETE` may
     /// remove.
     pub created: BTreeSet<String>,
+    /// The `\Trash` mailboxes.
+    pub trash: BTreeSet<String>,
+    /// A plain server's mailboxes mail may go back to out of the Trash,
+    /// besides the destinations: the user's folders, `\Sent`, `\Archive`
+    /// (what a Trash gesture took it from). Only from a `\Trash` selected.
+    pub returns: BTreeSet<String>,
 }
 
 impl Rules {
@@ -49,10 +55,12 @@ impl Rules {
         })
     }
 
-    fn is_destination(&self, name: &str) -> bool {
+    /// Whether a move or a copy from `selected` may go to `name`.
+    fn is_destination(&self, selected: Option<&str>, name: &str) -> bool {
         name.eq_ignore_ascii_case("INBOX")
             || self.destinations.contains(name)
             || self.later_day(name).is_some()
+            || (selected.is_some_and(|s| self.trash.contains(s)) && self.returns.contains(name))
     }
 }
 
@@ -86,6 +94,10 @@ pub(super) struct State {
     /// The UIDs a `+FLAGS (\Deleted)` just marked: the next line expunges
     /// exactly them, or takes the mark back.
     deleted: Option<String>,
+    /// The mailbox the last `SELECT` opened, until `UNSELECT` or `EXAMINE`:
+    /// mail goes back to where a Trash gesture took it from only out of the
+    /// Trash.
+    selected: Option<String>,
 }
 
 impl State {
@@ -118,6 +130,9 @@ impl State {
                 if verb == "STATUS" {
                     self.status = status_name(text);
                 }
+                if matches!(verb.as_str(), "UNSELECT" | "EXAMINE") {
+                    self.selected = None;
+                }
                 return Ok(verb);
             }
             Err(refusal) => refusal,
@@ -139,12 +154,15 @@ impl State {
             return Err(refuse("a literal in a changing command"));
         }
         let mut args = Args(command.args);
+        let selected = self.selected.as_deref();
+        let mut opened = None;
         match command.verb.as_str() {
             "SELECT" => {
-                args.name().ok_or(refuse("an unreadable mailbox"))?;
+                let name = args.name().ok_or(refuse("an unreadable mailbox"))?;
                 if !args.done() && !args.rest_is(b"(CONDSTORE)") {
                     return Err(refuse("a SELECT with other parameters"));
                 }
+                opened = Some(name);
             }
             "CREATE" => {
                 let name = args.name().ok_or(refuse("an unreadable mailbox"))?;
@@ -179,7 +197,7 @@ impl State {
                 if !rules.moves {
                     return Err(refuse("a MOVE on a server without it"));
                 }
-                if !rules.is_destination(&to) {
+                if !rules.is_destination(selected, &to) {
                     return Err(refuse("a MOVE elsewhere"));
                 }
             }
@@ -192,7 +210,7 @@ impl State {
                 if rules.gmail || rules.moves || !rules.uidplus {
                     return Err(refuse("a COPY where it is not a move without MOVE"));
                 }
-                if !rules.is_destination(&to) {
+                if !rules.is_destination(selected, &to) {
                     return Err(refuse("a COPY elsewhere"));
                 }
             }
@@ -204,6 +222,9 @@ impl State {
             }
             // `UID EXPUNGE` comes only right after its `\Deleted`.
             _ => return Err(refuse("a changing verb")),
+        }
+        if opened.is_some() {
+            self.selected = opened;
         }
         Ok(command.verb)
     }
