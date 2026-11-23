@@ -1,8 +1,6 @@
 //! The workspace's own programs, which `cargo programs` builds beside the
 //! test binaries: a test binary does not build them. A test fails, naming
-//! the program, when one is missing or older than its sources. Their build
-//! script (`program-build.rs`, beside this crate's manifest) makes cargo
-//! rebuild them whenever such a source is touched, so the check holds.
+//! the program, when one is missing or older than its sources.
 
 use std::fs;
 use std::path::{Path, PathBuf};

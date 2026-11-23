@@ -6,9 +6,6 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
-# Rebuilt whenever a file of a workspace crate it uses is touched: the
-# tests start it and refuse it older than its sources.
-build = "../owl-bench/program-build.rs"
 autotests = false
 
 [[bin]]
