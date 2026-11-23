@@ -153,6 +153,15 @@ pub fn scrollable_id() -> Id {
     Id::new("list")
 }
 
+/// Where the read of the list's entries stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Read {
+    Idle,
+    Running,
+    /// A `changed` came while it ran: read again after.
+    Again,
+}
+
 pub struct List {
     clock: Clock,
     account: Option<AccountId>,
@@ -163,9 +172,7 @@ pub struct List {
     /// Bumped by each read of the entries: answers of another are
     /// dropped.
     generation: u64,
-    loading: bool,
-    /// A `changed` came while reading: read again after.
-    again: bool,
+    reading: Read,
     today: Day,
     items: Vec<Item>,
     heights: Heights,
@@ -194,8 +201,7 @@ impl List {
             apart: None,
             listing: Arc::default(),
             generation: 0,
-            loading: false,
-            again: false,
+            reading: Read::Idle,
             today: clock.today(),
             items: Vec::new(),
             heights: Heights::default(),
@@ -269,7 +275,7 @@ impl List {
         }
         self.store = Some(store);
         self.apart = apart;
-        self.loading = false;
+        self.reading = Read::Idle;
         let read = self.read();
         if same {
             read
@@ -280,8 +286,8 @@ impl List {
 
     /// The account's store changed: read again, once at a time.
     pub fn changed(&mut self) -> Task<Message> {
-        if self.loading {
-            self.again = true;
+        if self.reading != Read::Idle {
+            self.reading = Read::Again;
             return Task::none();
         }
         self.read()
@@ -306,8 +312,7 @@ impl List {
             return Task::none();
         };
         self.generation += 1;
-        self.loading = true;
-        self.again = false;
+        self.reading = Read::Running;
         let generation = self.generation;
         let list = self.place.list();
         let apart = self.apart.clone();
@@ -334,13 +339,14 @@ impl List {
                 if generation != self.generation {
                     return Task::none();
                 }
-                self.loading = false;
+                let again = self.reading == Read::Again;
+                self.reading = Read::Idle;
                 let mut tasks = Vec::new();
                 match listing {
                     Ok(listing) => tasks.push(self.loaded(listing)),
                     Err(e) => tracing::error!(error = %e, "a list does not read"),
                 }
-                if self.again {
+                if again {
                     tasks.push(self.read());
                 }
                 Task::batch(tasks)
