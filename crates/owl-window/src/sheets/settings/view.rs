@@ -1,0 +1,368 @@
+//! The settings sheet as the window draws it, a step at a time.
+
+use iced::widget::{Space, column, rich_text, row, span};
+use iced::{Alignment, Element, Font, Length};
+use owl_config::Provider;
+use owl_link::{AccountRights, AccountSettings};
+use owl_store::ApartCounts;
+use owl_types::AgentsRead;
+use owl_words::{Lang, account as account_words, number, settings as words, sheet, state};
+
+use super::{
+    At, Msg, Part, READS, Settings, apart_said, erase_line, kept_said, leaves, on, on_server_key,
+    sign_in_words,
+};
+use crate::app::Message;
+use crate::fonts;
+use crate::sheets::{Seen, add, colours, ids, presences};
+use crate::sidebar;
+use crate::states::AccountState;
+use crate::theme::Look;
+use crate::ui::{self, Icon, facts::Tone, note::Kind, sheet::Sheet, strip};
+
+impl Settings {
+    /// The sheet, while its account is there.
+    pub(in crate::sheets) fn view<'a>(&'a self, see: &Seen<'a>) -> Option<Sheet<'a, Message>> {
+        let rights = self.rights(see.around.accounts).or(self.held.as_deref())?;
+        let settings = rights.settings.as_ref()?;
+        let looks = Looks {
+            look: see.look(&settings.colour),
+            lang: see.lang,
+            name: rights.name.as_str(),
+            gmail: settings.provider == Provider::Gmail,
+            size: self
+                .size
+                .map(|(_, bytes)| number::size(see.lang, bytes))
+                .unwrap_or_else(|| "…".to_owned()),
+        };
+        Some(match self.at {
+            At::Settings => self.settings(see, &looks, rights, settings),
+            At::Remove { keep } => self.removing(&looks, settings, keep),
+            At::Kept => self.kept(&looks, settings),
+            At::Erase => self.erasing(&looks),
+        })
+    }
+
+    fn refused<'a>(&self, looks: &Looks<'_>, part: Part) -> Option<Element<'a, Message>> {
+        let (at, words) = self.refusal.as_ref()?;
+        (*at == part).then(|| ui::note(looks.look, Kind::Refused, words.clone()).into())
+    }
+
+    fn settings<'a>(
+        &'a self,
+        see: &Seen<'a>,
+        looks: &Looks<'_>,
+        rights: &'a AccountRights,
+        settings: &'a AccountSettings,
+    ) -> Sheet<'a, Message> {
+        let (look, lang) = (looks.look, looks.lang);
+        let mut s = ui::sheet(look, words::title(lang, looks.name))
+            .push(self.connection(see, looks, rights, settings))
+            .push(
+                ui::field(look, account_words::NAME.get(lang), &self.name)
+                    .id(ids::account_name())
+                    .on_input(move |n| on(Msg::Name(n)))
+                    .on_submit(on(Msg::SubmitName)),
+            )
+            .push(colours(look, lang, &settings.colour, move |c| {
+                on(Msg::Colour(c))
+            }))
+            .push(presences(look, lang, settings.presence, move |p| {
+                on(Msg::Presence(p))
+            }));
+        s = s.push_maybe(self.refused(looks, Part::Account));
+        let reads = READS.into_iter().map(|(read, title, line)| {
+            ui::choice(look, title.get(lang), rights.agents_read == read)
+                .line(line.get(lang))
+                .on_press(on(Msg::Read(read)))
+                .into()
+        });
+        s = s.push(ui::choices(
+            look,
+            words::agents_read(lang, looks.name),
+            reads,
+        ));
+        s = s.push_maybe(self.refused(looks, Part::Read));
+        if rights.agents_read == AgentsRead::AllButSetApart {
+            s = self.set_apart(s, looks, settings);
+        }
+        let on_switch = see.around.agents_on;
+        let switch = if on_switch {
+            ui::strip(look, strip::Tone::Plain, words::AGENTS_ON.get(lang))
+                .action(ui::button(look, words::CUT_ALL.get(lang)).on_press(on(Msg::Agents(false))))
+        } else {
+            ui::strip(look, strip::Tone::Cut, words::AGENTS_CUT.get(lang)).action(
+                ui::button(look, words::PLUG_BACK.get(lang))
+                    .primary()
+                    .on_press(on(Msg::Agents(true))),
+            )
+        };
+        s = s.push(switch);
+        s = s.push_maybe(self.refused(looks, Part::Switch));
+        s.push(
+            ui::strip(look, strip::Tone::Danger, words::remove(lang, looks.name))
+                .action(ui::button(look, words::REMOVE_BUTTON.get(lang)).on_press(on(Msg::Remove))),
+        )
+        .action(
+            ui::button(look, sheet::CLOSE.get(lang))
+                .primary()
+                .on_press(on(Msg::Done)),
+        )
+    }
+
+    /// The connection: the address, its state, how it signs in, its
+    /// size; "Se reconnecter".
+    fn connection<'a>(
+        &self,
+        see: &Seen<'a>,
+        looks: &Looks<'_>,
+        rights: &'a AccountRights,
+        settings: &'a AccountSettings,
+    ) -> Element<'a, Message> {
+        let (look, lang) = (looks.look, looks.lang);
+        let t = look.t;
+        let mut top = row![
+            ui::text(settings.address.clone())
+                .size(13.0)
+                .font(fonts::MANROPE_BOLD)
+                .color(t.text)
+        ]
+        .spacing(8)
+        .align_y(Alignment::Center);
+        if let Some(sync) = see.around.states.get(&rights.id) {
+            let (dot, words) =
+                AccountState::of(sync, &see.around.clock).pill(&sidebar::said(lang, rights));
+            top = top.push(ui::pill(look, dot, words));
+        }
+        top = top.push(Space::new().width(Length::Fill)).push(
+            ui::link(look, state::action::SIGN_IN_AGAIN.get(lang)).on_press(on(Msg::Reconnect)),
+        );
+        let mut line = sign_in_words(settings, looks.gmail).get(lang).to_owned();
+        if let Some((messages, bytes)) = self.size {
+            line.push_str(" · ");
+            line.push_str(&add::mails_size(lang, messages, bytes));
+        }
+        column![
+            top,
+            ui::text(line)
+                .size(13.0)
+                .font(fonts::MANROPE)
+                .color(t.text2)
+        ]
+        .spacing(4)
+        .into()
+    }
+
+    /// With "Tout, sauf ce qui est mis à part": the two checks, the
+    /// senders, the count by reason and "Voir lesquelles".
+    fn set_apart<'a>(
+        &'a self,
+        mut s: Sheet<'a, Message>,
+        looks: &Looks<'_>,
+        settings: &'a AccountSettings,
+    ) -> Sheet<'a, Message> {
+        let (look, lang) = (looks.look, looks.lang);
+        let checks = [
+            ui::choice(look, words::SECRETS.get(lang), settings.set_apart_secrets)
+                .line(words::SECRETS_LINE.get(lang))
+                .on_press(on(Msg::Secrets(!settings.set_apart_secrets)))
+                .into(),
+            ui::choice(
+                look,
+                words::CONFIDENTIAL.get(lang),
+                settings.set_apart_confidential,
+            )
+            .line(words::CONFIDENTIAL_LINE.get(lang))
+            .on_press(on(Msg::Confidential(!settings.set_apart_confidential)))
+            .into(),
+        ];
+        s = s.push(ui::choices(look, words::SET_APART.get(lang), checks));
+        s = s.push_maybe(self.refused(looks, Part::Apart));
+        let mut senders = row![].spacing(6).align_y(Alignment::Center).extend(
+            settings.set_apart_senders.iter().map(|sender| {
+                ui::chip::removable(look, sender.clone(), on(Msg::DropSender(sender.clone())))
+            }),
+        );
+        senders = senders
+            .push(
+                iced::widget::container(
+                    ui::field(look, "", &self.sender)
+                        .bare()
+                        .id(ids::sender())
+                        .placeholder(words::SENDER_PLACEHOLDER.get(lang))
+                        .on_input(move |s| on(Msg::Sender(s)))
+                        .on_submit(on(Msg::AddSender)),
+                )
+                .width(240),
+            )
+            .push({
+                let mut add = ui::button(look, words::ADD_SENDER.get(lang)).small();
+                if !self.sender.trim().is_empty() {
+                    add = add.on_press(on(Msg::AddSender));
+                }
+                add
+            });
+        s = s.push(
+            column![
+                ui::text(words::SENDERS.get(lang))
+                    .size(12.5)
+                    .font(fonts::MANROPE_BOLD)
+                    .color(look.t.dim),
+                senders.wrap().vertical_spacing(6),
+            ]
+            .spacing(6),
+        );
+        s = s.push_maybe(self.refused(looks, Part::Senders));
+        if let Some(counts) = &self.counts {
+            s = s.push(counted(looks, counts));
+        }
+        s
+    }
+
+    fn removing<'a>(
+        &self,
+        looks: &Looks<'_>,
+        settings: &'a AccountSettings,
+        keep: bool,
+    ) -> Sheet<'a, Message> {
+        let (look, lang) = (looks.look, looks.lang);
+        let here = leaves(lang, settings, looks.gmail);
+        let copies = [
+            ui::choice(look, words::KEEP.get(lang), keep)
+                .line(words::KEEP_LINE.get(lang))
+                .on_press(on(Msg::Keep(true)))
+                .into(),
+            ui::choice(look, words::ERASE.get(lang), !keep)
+                .line(erase_line(lang, looks.gmail, &looks.size))
+                .on_press(on(Msg::Keep(false)))
+                .into(),
+        ];
+        let mut s = ui::sheet(look, words::remove_title(lang, looks.name))
+            .push(ui::facts(
+                look,
+                [
+                    looks.on_server(),
+                    ui::fact(look, words::THIS_COMPUTER.get(lang), here),
+                ],
+            ))
+            .push(ui::choices(
+                look,
+                words::its_copy(
+                    lang,
+                    words::ItsCopy {
+                        name: looks.name,
+                        size: &looks.size,
+                    },
+                ),
+                copies,
+            ));
+        s = s.push_maybe(self.refused(looks, Part::Step));
+        let mut go = ui::button(look, words::remove_go(lang, looks.name)).danger();
+        if !self.asking {
+            go = go.on_press(on(Msg::RemoveNow));
+        }
+        s.action(ui::button(look, sheet::CANCEL.get(lang)).on_press(on(Msg::Back)))
+            .action(go)
+    }
+
+    fn kept<'a>(&self, looks: &Looks<'_>, settings: &'a AccountSettings) -> Sheet<'a, Message> {
+        let (look, lang) = (looks.look, looks.lang);
+        let mut s = ui::sheet(look, words::kept_title(lang, looks.name));
+        if self.size.is_some() {
+            s = s.push(ui::paragraph(
+                look,
+                kept_said(lang, settings, looks.gmail, &looks.size),
+            ));
+        }
+        s = s.push_maybe(self.refused(looks, Part::Step));
+        let mut reconnect = ui::button(look, words::RECONNECT.get(lang));
+        let mut erase = ui::button(look, words::ERASE_COPY.get(lang)).danger();
+        if !self.asking {
+            reconnect = reconnect.on_press(on(Msg::Reconnect));
+            erase = erase.on_press(on(Msg::Erase));
+        }
+        s.action(reconnect).action(erase).action(
+            ui::button(look, sheet::CLOSE.get(lang))
+                .primary()
+                .on_press(on(Msg::Done)),
+        )
+    }
+
+    fn erasing<'a>(&self, looks: &Looks<'_>) -> Sheet<'a, Message> {
+        let (look, lang) = (looks.look, looks.lang);
+        let mut s = ui::sheet(look, words::erase_title(lang, looks.name)).push(ui::facts(
+            look,
+            [
+                looks.on_server(),
+                ui::fact(
+                    look,
+                    words::THIS_COMPUTER.get(lang),
+                    words::erased_here(lang, &looks.size),
+                ),
+            ],
+        ));
+        s = s.push_maybe(self.refused(looks, Part::Step));
+        let mut go = ui::button(look, words::ERASE_COPY.get(lang)).danger();
+        if !self.asking {
+            go = go.on_press(on(Msg::EraseNow));
+        }
+        s.action(ui::button(look, sheet::CANCEL.get(lang)).on_press(on(Msg::Back)))
+            .action(go)
+    }
+}
+
+/// What every step reads of the account.
+struct Looks<'a> {
+    look: Look,
+    lang: Lang,
+    name: &'a str,
+    /// "Gmail" is said of a Gmail account only.
+    gmail: bool,
+    /// Its size on disk, in words; "…" until the daemon said it.
+    size: String,
+}
+
+impl Looks<'_> {
+    /// "Sur Gmail" (or the server): nothing changes there.
+    fn on_server<'a>(&self) -> ui::facts::Fact<'a, Message> {
+        ui::fact(
+            self.look,
+            on_server_key(self.gmail).get(self.lang),
+            words::NOTHING_DELETED.get(self.lang),
+        )
+        .tone(Tone::Safe)
+    }
+}
+
+/// "Dans Travail, 4 conversations sont mises à part : …", and "Voir
+/// lesquelles" when there are some.
+fn counted<'a>(looks: &Looks<'_>, counts: &ApartCounts) -> Element<'a, Message> {
+    let (look, lang) = (looks.look, looks.lang);
+    let n = counts.conversations;
+    let (head, said) = apart_said(lang, looks.name, counts);
+    // The count in bold, its reasons after it.
+    let rest = said.strip_prefix(head.as_str()).unwrap_or(&said).to_owned();
+    let bold = Font {
+        weight: iced::font::Weight::Bold,
+        ..fonts::MANROPE
+    };
+    let t = look.t;
+    let mut inside = column![
+        rich_text::<(), _, _, _>([
+            span(head).font(bold).color(t.text),
+            span(rest).font(fonts::MANROPE).color(t.text2),
+        ])
+        .size(12.5)
+        .line_height(1.55)
+    ]
+    .spacing(8);
+    if n > 0 {
+        inside = inside.push(
+            ui::button(look, words::SEE_WHICH.get(lang))
+                .small()
+                .icon(Icon::Shield)
+                .on_press(on(Msg::SeeWhich)),
+        );
+    }
+    ui::note(look, Kind::Plain, "").words(inside).into()
+}

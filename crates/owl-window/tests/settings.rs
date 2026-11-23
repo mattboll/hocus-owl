@@ -6,8 +6,6 @@
 //! copy readable and searchable that never connects, and erasing takes
 //! the folder only at the second step.
 
-use std::fs;
-
 use owl_config::{Colour, Presence};
 use owl_link::{Client, Hello, Speaker};
 use owl_types::{AgentName, AgentsRead};
@@ -34,10 +32,6 @@ const ASKED: [&str; 7] = [
     "erase_copy",
     "reconnect",
 ];
-
-fn config(bench: &Bench) -> String {
-    fs::read_to_string(bench.paths.config_file()).unwrap_or_default()
-}
 
 /// The world's Travail and Perso seeded, its background process started,
 /// the window on Travail through a recorder.
@@ -140,7 +134,8 @@ async fn each_control_asks_its_request_and_shows_the_answer() {
     })
     .await;
     assert!(
-        config(&s.bench)
+        s.bench
+            .config()
             .to_lowercase()
             .contains("colour = \"#7bc67e\"")
     );
@@ -206,7 +201,7 @@ async fn each_control_asks_its_request_and_shows_the_answer() {
     })
     .await;
     assert!(!w.shows(words::SET_APART.get(FR)));
-    assert!(config(&s.bench).contains("agents-read = \"all\""));
+    assert!(s.bench.config().contains("agents-read = \"all\""));
 
     // The switch, in every account.
     w.click(words::CUT_ALL.get(FR));
@@ -300,7 +295,7 @@ async fn a_kept_copy_stays_readable_and_erasing_waits_for_its_second_step() {
             && w.current() == Some(&id("perso"))
     })
     .await;
-    assert!(config(&s.bench).contains("kept = true"));
+    assert!(s.bench.config().contains("kept = true"));
     assert!(travail.join("store.sqlite").is_file());
     assert!(w.shows(owl_words::sidebar::KEPT.get(FR)));
     w.update(Message::Sidebar(sidebar::Message::Room(id("travail"))));
@@ -345,7 +340,7 @@ async fn a_kept_copy_stays_readable_and_erasing_waits_for_its_second_step() {
     })
     .await;
     assert!(!perso.exists());
-    assert!(!config(&s.bench).contains("perso"));
+    assert!(!s.bench.config().contains("perso"));
     assert_eq!(
         s.recorder.asked(&["remove_account", "erase_copy"]),
         ["remove_account", "erase_copy", "remove_account"]

@@ -18,6 +18,34 @@ pub const WIDTH: f32 = 400.0;
 /// Its title's height.
 const HEAD: f32 = 41.0;
 
+/// The list's pane, or the search's in its place: `content` at the list's
+/// width, or filling a narrow window, and its line at the right.
+pub fn pane<'a, M: 'a>(
+    look: Look,
+    fill: bool,
+    content: impl Into<Element<'a, M>>,
+) -> Element<'a, M> {
+    let (win, div) = (look.t.win, look.t.div);
+    row![
+        container(content)
+            .width(if fill {
+                Length::Fill
+            } else {
+                Length::Fixed(WIDTH)
+            })
+            .height(Length::Fill)
+            .style(move |_| container::Style {
+                background: Some(win.into()),
+                ..container::Style::default()
+            }),
+        container(Space::new().width(1).height(Length::Fill)).style(move |_| container::Style {
+            background: Some(div.into()),
+            ..container::Style::default()
+        }),
+    ]
+    .into()
+}
+
 impl Place {
     /// Its name: the list's title, the sidebar's place.
     pub fn title(self, lang: Lang) -> &'static str {
@@ -109,27 +137,7 @@ impl List {
         if let Some(sticky) = self.sticky(cx) {
             list = list.push(sticky);
         }
-        let (win, div) = (t.win, t.div);
-        row![
-            container(column![head, list])
-                .width(if cx.fill {
-                    Length::Fill
-                } else {
-                    Length::Fixed(WIDTH)
-                })
-                .height(Length::Fill)
-                .style(move |_| container::Style {
-                    background: Some(win.into()),
-                    ..container::Style::default()
-                }),
-            container(Space::new().width(1).height(Length::Fill)).style(move |_| {
-                container::Style {
-                    background: Some(div.into()),
-                    ..container::Style::default()
-                }
-            }),
-        ]
-        .into()
+        pane(cx.look, cx.fill, column![head, list])
     }
 
     /// The group of the first item on screen, over the list's top; pushed
@@ -138,27 +146,12 @@ impl List {
         if self.offset <= 0.0 {
             return None;
         }
-        let first = self.heights.at(self.offset);
-        let at = self.days.partition_point(|d| *d <= first).checked_sub(1)?;
-        let Item::Day(days) = self.items[self.days[at]] else {
+        let (item, room) = day_header::sticky_at(&self.heights, &self.days, self.offset)?;
+        let Item::Day(days) = self.items[item] else {
             return None;
         };
-        let room = match self.days.get(at + 1) {
-            Some(next) => (self.heights.top(*next) - self.offset).min(day_header::HEIGHT),
-            None => day_header::HEIGHT,
-        };
-        if room <= 0.0 {
-            return None;
-        }
         let (title, aside) = days.words(cx.lang, self.today);
-        Some(
-            container(ui::day_header(cx.look, title, aside))
-                .padding(Padding::default().left(6.0).right(12.0))
-                .height(room)
-                .align_y(Alignment::End)
-                .clip(true)
-                .into(),
-        )
+        Some(day_header::sticky(cx.look, title, aside, room))
     }
 
     fn item<'a>(&'a self, cx: Context<'a>, i: usize) -> Element<'a, Message> {
@@ -167,9 +160,7 @@ impl List {
         let content: Element<'a, Message> = match self.items[i] {
             Item::Day(days) => {
                 let (title, aside) = days.words(cx.lang, self.today);
-                return container(ui::day_header(look, title, aside))
-                    .padding(Padding::default().left(6.0).right(6.0))
-                    .into();
+                return day_header::in_list(look, title, aside);
             }
             Item::Row(n) => {
                 let row = match self.listing.entries.get(n).map(|e| e.kind) {

@@ -12,7 +12,7 @@ use owl_store::{AttachmentRead, TextStatus};
 use owl_words::{Lang, number, reader as words, when, window};
 
 use super::page::{PageEvent, page};
-use super::{Body, FetchNow, Mail, Msg, Reader, always_offered, files, flow::is_html};
+use super::{Body, FetchNow, Images, Mail, Msg, Reader, always_offered, files, flow::is_html};
 use crate::clock::Clock;
 use crate::fonts;
 use crate::states::{AccountState, Said};
@@ -420,11 +420,12 @@ impl Reader {
             };
             line.dash = true;
             out.push(line);
-            if allowed && mail.images_failed > 0 {
-                let mut failed = SaidLine::new(
-                    Icon::Image,
-                    words::images_failed(lang, mail.images_failed as u64),
-                );
+            if allowed
+                && let Images::Fetched { failed, .. } = mail.images
+                && failed > 0
+            {
+                let mut failed =
+                    SaidLine::new(Icon::Image, words::images_failed(lang, failed as u64));
                 failed.dash = true;
                 out.push(failed);
             }
@@ -579,30 +580,8 @@ impl Reader {
                 })
                 .into()
         };
-        options = options.push(option(
-            words::THIS_MAIL.get(lang).to_owned(),
-            Msg::ApartChosen(super::Apart::Mail),
-        ));
-        let from = self
-            .shown
-            .as_ref()
-            .and_then(|s| s.mails.last())
-            .and_then(|m| m.read.from.first())
-            .map(|f| f.address.to_ascii_lowercase());
-        if let Some(from) = from {
-            options = options.push(option(
-                words::all_from(lang, from.clone()),
-                Msg::ApartChosen(super::Apart::Sender(from.clone())),
-            ));
-            if let Some((_, domain)) = from.rsplit_once('@')
-                && !files::webmail(domain)
-            {
-                let domain = format!("@{domain}");
-                options = options.push(option(
-                    words::all_from(lang, domain.clone()),
-                    Msg::ApartChosen(super::Apart::Domain(domain)),
-                ));
-            }
+        for (_, label, apart) in self.apart_choices(lang) {
+            options = options.push(option(label, Msg::ApartChosen(apart)));
         }
         let (menu, rim, shadow) = (t.menu, t.ctlrim, t.shadow);
         container(options)

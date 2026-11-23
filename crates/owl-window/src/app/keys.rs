@@ -1,0 +1,167 @@
+//! The window's keys (window-reading.md, section 12): the list's and the
+//! reader's, `/` for the search's field, Alt+1…9 for the accounts.
+
+use super::Message;
+use crate::{list, reader, search, sheets};
+
+/// The list's and the reader's keys (section 12), without a modifier but
+/// Ctrl+C and Shift+Tab, when no field has them.
+pub(super) fn key(event: iced::keyboard::Event) -> Option<Message> {
+    use iced::keyboard::{Event, Key, key::Named};
+    let Event::KeyPressed { key, modifiers, .. } = event else {
+        return None;
+    };
+    let reader = |key| Some(Message::Reader(reader::Msg::Key(key)));
+    if modifiers.control() && !modifiers.alt() && !modifiers.logo() {
+        return match key.as_ref() {
+            Key::Character("c") => reader(reader::Key::Copy),
+            _ => None,
+        };
+    }
+    if modifiers.control() || modifiers.alt() || modifiers.logo() {
+        return None;
+    }
+    match key.as_ref() {
+        Key::Named(Named::Tab) if modifiers.shift() => return reader(reader::Key::Previous),
+        Key::Named(Named::Tab) => return reader(reader::Key::Next),
+        Key::Character("t") => return reader(reader::Key::Plain),
+        Key::Named(Named::Space | Named::PageDown) => return reader(reader::Key::Scroll(PAGE)),
+        Key::Named(Named::PageUp) => return reader(reader::Key::Scroll(-PAGE)),
+        Key::Named(Named::ArrowDown) => return reader(reader::Key::Scroll(LINE)),
+        Key::Named(Named::ArrowUp) => return reader(reader::Key::Scroll(-LINE)),
+        _ => {}
+    }
+    if let Key::Character("?") = key.as_ref() {
+        return Some(Message::Sheet(sheets::Msg::OpenKeys));
+    }
+    let key = match key.as_ref() {
+        Key::Character("j") => list::Key::Next,
+        Key::Character("k") => list::Key::Previous,
+        Key::Character("o") | Key::Named(Named::Enter) => list::Key::Open,
+        Key::Named(Named::ArrowRight) => list::Key::Expand,
+        Key::Named(Named::ArrowLeft) => list::Key::Collapse,
+        Key::Character("u") | Key::Named(Named::Escape) => list::Key::Back,
+        _ => return None,
+    };
+    Some(Message::List(list::Message::Key(key)))
+}
+
+/// Space and Page Down scroll the reader this far; an arrow, a line.
+const PAGE: f32 = 560.0;
+const LINE: f32 = 48.0;
+
+/// Escape in the search's field, which takes it: back to the inbox.
+pub(super) fn escape_from_field(
+    event: iced::Event,
+    status: iced::event::Status,
+    _: iced::window::Id,
+) -> Option<Message> {
+    use iced::keyboard::{Event, Key, key::Named};
+    match (event, status) {
+        (
+            iced::Event::Keyboard(Event::KeyPressed {
+                key: Key::Named(Named::Escape),
+                ..
+            }),
+            iced::event::Status::Captured,
+        ) => Some(Message::Search(search::Msg::Clear)),
+        _ => None,
+    }
+}
+
+/// `/`, when no field has it: the search's field.
+pub(super) fn slash_key(event: iced::keyboard::Event) -> Option<Message> {
+    use iced::keyboard::{Event, Key};
+    let Event::KeyPressed { key, modifiers, .. } = event else {
+        return None;
+    };
+    if modifiers.control() || modifiers.alt() || modifiers.logo() {
+        return None;
+    }
+    matches!(key.as_ref(), Key::Character("/")).then_some(Message::Search(search::Msg::Focus))
+}
+
+/// Alt+1…9: the accounts, in the sidebar's order (section 12).
+pub(super) fn account_key(event: iced::keyboard::Event) -> Option<Message> {
+    use iced::keyboard::{Event, Key};
+    let Event::KeyPressed { key, modifiers, .. } = event else {
+        return None;
+    };
+    if !modifiers.alt() || modifiers.control() || modifiers.logo() {
+        return None;
+    }
+    let Key::Character(c) = key.as_ref() else {
+        return None;
+    };
+    let n = c.parse::<usize>().ok().filter(|n| (1..=9).contains(n))?;
+    Some(Message::Nth(n - 1))
+}
+
+#[cfg(test)]
+mod tests {
+    use iced::keyboard::{Event, Key, Location, Modifiers, key};
+
+    use super::*;
+
+    fn pressed(c: &str, modifiers: Modifiers) -> Event {
+        Event::KeyPressed {
+            key: Key::Character(c.into()),
+            modified_key: Key::Character(c.into()),
+            physical_key: key::Physical::Unidentified(key::NativeCode::Unidentified),
+            location: Location::Standard,
+            modifiers,
+            text: None,
+            repeat: false,
+        }
+    }
+
+    #[test]
+    fn slash_finds_the_field_and_escape_leaves_the_search() {
+        assert!(matches!(
+            slash_key(pressed("/", Modifiers::SHIFT)),
+            Some(Message::Search(search::Msg::Focus))
+        ));
+        assert!(slash_key(pressed("/", Modifiers::CTRL)).is_none());
+        let escape = |status| {
+            escape_from_field(
+                iced::Event::Keyboard(Event::KeyPressed {
+                    key: Key::Named(key::Named::Escape),
+                    modified_key: Key::Named(key::Named::Escape),
+                    physical_key: key::Physical::Unidentified(key::NativeCode::Unidentified),
+                    location: Location::Standard,
+                    modifiers: Modifiers::empty(),
+                    text: None,
+                    repeat: false,
+                }),
+                status,
+                iced::window::Id::unique(),
+            )
+        };
+        // From the field, which takes it; else the results' key does.
+        assert!(matches!(
+            escape(iced::event::Status::Captured),
+            Some(Message::Search(search::Msg::Clear))
+        ));
+        assert!(escape(iced::event::Status::Ignored).is_none());
+    }
+
+    #[test]
+    fn a_question_mark_opens_the_keyboard_sheet() {
+        assert!(matches!(
+            key(pressed("?", Modifiers::SHIFT)),
+            Some(Message::Sheet(sheets::Msg::OpenKeys))
+        ));
+        assert!(key(pressed("?", Modifiers::CTRL)).is_none());
+    }
+
+    #[test]
+    fn alt_and_a_digit_choose_an_account() {
+        assert!(matches!(
+            account_key(pressed("3", Modifiers::ALT)),
+            Some(Message::Nth(2))
+        ));
+        assert!(account_key(pressed("0", Modifiers::ALT)).is_none());
+        assert!(account_key(pressed("3", Modifiers::empty())).is_none());
+        assert!(account_key(pressed("3", Modifiers::ALT | Modifiers::CTRL)).is_none());
+    }
+}

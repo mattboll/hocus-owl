@@ -15,7 +15,7 @@ use owl_window::Message;
 use owl_window::desktop::Desktop;
 use owl_window::list::{self, Opened, Spot};
 use owl_window::reader::web::{FakeWeb, Web};
-use owl_window::reader::{self, Body, Key, Msg};
+use owl_window::reader::{self, Body, Images, Key, Msg};
 use owl_window::stores::Store;
 use owl_words::{Lang, reader as words};
 use rustix::process::{Pid, Signal, kill_process};
@@ -193,7 +193,7 @@ pub fn mail_of(w: &owl_window::Window, message: LocalId) -> Option<&reader::Mail
 
 fn laid_with_images(w: &owl_window::Window, message: LocalId) -> bool {
     mail_of(w, message).is_some_and(|m| {
-        m.images.as_ref().is_some_and(|i| !i.is_empty())
+        matches!(&m.images, Images::Fetched { images, .. } if !images.is_empty())
             && matches!(&m.body, Body::Read { doc: Some(d), .. } if d.laid.is_some())
     })
 }
@@ -476,13 +476,7 @@ async fn a_header_only_message_is_copied_now_and_drawn_whole() {
         dovecot.addr(),
         Gmail::new(Locale::French).tokens(goa.tokens()),
     );
-    let imap = proxy.addr().to_string();
-    let _daemon = bench
-        .start_daemon_with(&[
-            ("DBUS_SESSION_BUS_ADDRESS", bus.address()),
-            ("OWL_TEST_IMAP", &imap),
-        ])
-        .await;
+    let _daemon = bench.start_daemon_on(&bus, &proxy).await;
     // The account added as the sheets would, its copy started.
     let link = owl_link::Client::connect(&bench.paths.socket(), Hello::new(Speaker::Window))
         .await

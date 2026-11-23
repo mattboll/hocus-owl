@@ -76,6 +76,19 @@ impl Store {
         .await
         .map_err(|_| StoreFailure::Gone)
     }
+
+    /// A fallible `read`, as [`Store::read`]: its failure and the
+    /// thread's in words, for the window to show or log.
+    pub async fn try_read<T, E, F>(&self, read: F) -> Result<T, String>
+    where
+        T: Send + 'static,
+        E: fmt::Display,
+        F: FnOnce(&Reader) -> Result<T, E> + Send + 'static,
+    {
+        self.read(move |reader| read(reader).map_err(|e| e.to_string()))
+            .await
+            .map_err(|e| e.to_string())?
+    }
 }
 
 /// A message's raw bytes, as the window gets them.

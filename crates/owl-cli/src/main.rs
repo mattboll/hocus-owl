@@ -77,26 +77,37 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    let paths = match Paths::from_env() {
-        Ok(paths) => paths,
-        Err(e) => {
-            eprintln!("hocus-owl: {e}");
-            return ExitCode::FAILURE;
-        }
-    };
-    let runtime = match tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-    {
-        Ok(runtime) => runtime,
-        Err(e) => {
-            eprintln!("hocus-owl: {e}");
-            return ExitCode::FAILURE;
-        }
+    let (paths, runtime) = match ready("hocus-owl") {
+        Ok(ready) => ready,
+        Err(code) => return code,
     };
     let said = runtime.block_on(run(&paths, command));
     print!("{}", said.out);
     said.code
+}
+
+/// The paths and a runtime of one thread; `who` says why not.
+fn ready(who: &str) -> Result<(Paths, tokio::runtime::Runtime), ExitCode> {
+    let paths = Paths::from_env().map_err(|e| {
+        eprintln!("{who}: {e}");
+        ExitCode::FAILURE
+    })?;
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|e| {
+            eprintln!("{who}: {e}");
+            ExitCode::FAILURE
+        })?;
+    Ok((paths, runtime))
+}
+
+/// No background process listens on the socket.
+fn nobody_answers(e: &LinkError) -> bool {
+    matches!(e, LinkError::Io(e) if matches!(
+        e.kind(),
+        io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused
+    ))
 }
 
 /// The window's program, beside this one.
@@ -106,35 +117,15 @@ const WINDOW: &str = "hocus-owl-window";
 /// answers shows it, telling the window connected or starting one; with
 /// none, the window runs in this process's place, and starts it.
 fn window() -> ExitCode {
-    let paths = match Paths::from_env() {
-        Ok(paths) => paths,
-        Err(e) => {
-            eprintln!("hocus-owl: {e}");
-            return ExitCode::FAILURE;
-        }
-    };
-    let runtime = match tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-    {
-        Ok(runtime) => runtime,
-        Err(e) => {
-            eprintln!("hocus-owl: {e}");
-            return ExitCode::FAILURE;
-        }
+    let (paths, runtime) = match ready("hocus-owl") {
+        Ok(ready) => ready,
+        Err(code) => return code,
     };
     let shown = runtime.block_on(async {
         let hello = Hello::new(Speaker::Cli);
         let client = match Client::connect(&paths.socket(), hello).await {
             Ok(client) => client,
-            Err(LinkError::Io(e))
-                if matches!(
-                    e.kind(),
-                    io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused
-                ) =>
-            {
-                return Ok(ShowAnswer::Nothing);
-            }
+            Err(e) if nobody_answers(&e) => return Ok(ShowAnswer::Nothing),
             Err(e) => return Err(e.to_string()),
         };
         client
@@ -173,22 +164,9 @@ fn mcp(agent: AgentName) -> ExitCode {
         .with_writer(io::stderr)
         .with_max_level(tracing::Level::INFO)
         .init();
-    let paths = match Paths::from_env() {
-        Ok(paths) => paths,
-        Err(e) => {
-            eprintln!("hocus-owl mcp: {e}");
-            return ExitCode::FAILURE;
-        }
-    };
-    let runtime = match tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-    {
-        Ok(runtime) => runtime,
-        Err(e) => {
-            eprintln!("hocus-owl mcp: {e}");
-            return ExitCode::FAILURE;
-        }
+    let (paths, runtime) = match ready("hocus-owl mcp") {
+        Ok(ready) => ready,
+        Err(code) => return code,
     };
     match runtime.block_on(owl_mcp::serve(paths.socket(), agent)) {
         Ok(()) => ExitCode::SUCCESS,
@@ -209,12 +187,7 @@ async fn run(paths: &Paths, command: Command) -> Said {
     let socket = paths.socket();
     let client = match Client::connect(&socket, hello).await {
         Ok(client) => client,
-        Err(LinkError::Io(e))
-            if matches!(
-                e.kind(),
-                io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused
-            ) =>
-        {
+        Err(e) if nobody_answers(&e) => {
             return failed(format!(
                 "No background process runs (nothing answers at {}): start hocus-owl-daemon.\n",
                 socket.display()
