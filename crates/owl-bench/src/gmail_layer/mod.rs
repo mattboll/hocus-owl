@@ -603,6 +603,19 @@ pub(crate) fn up(settings: &mut Settings, session: &mut Session, piece: Piece) -
                 }
             }
         }
+        ("UID SEARCH", _) if words.len() == 5 && words[3].eq_ignore_ascii_case("X-GM-MSGID") => {
+            match (words[4].parse(), session.selected.clone()) {
+                (Ok(msgid), Some(mailbox)) => vec![Out::Act(Job {
+                    tag,
+                    what: writes::What::Search { msgid, mailbox },
+                    set: String::new(),
+                    back: Vec::new(),
+                    utf8: session.utf8,
+                    condstore: session.condstore,
+                })],
+                _ => vec![Out::Server(piece.bytes)],
+            }
+        }
         ("UID MOVE", _) => {
             let bytes = settings.to_dovecot(&piece.bytes, session.utf8);
             let to = writes::move_destination(&bytes);

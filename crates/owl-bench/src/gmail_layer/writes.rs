@@ -15,6 +15,8 @@
 //!   does; Dovecot's `COPYUID` then names All Mail's UIDs, as Gmail's does.
 //!   From Trash to All Mail, the message goes to Archive, and `COPYUID`
 //!   names its new UID in All Mail.
+//! - `UID SEARCH X-GM-MSGID n` in any mailbox: the UIDs of the messages
+//!   whose Dovecot GUID gives that id, read on the layer's connection.
 //!
 //! What Gmail does and Dovecot cannot: a message keeps its All Mail UID
 //! when it leaves or enters INBOX on Gmail; here it gets a new one (All
@@ -60,6 +62,8 @@ pub(super) enum What {
     Trash,
     /// `UID MOVE` from Trash to All Mail.
     Untrash,
+    /// `UID SEARCH X-GM-MSGID msgid` in Dovecot's `mailbox`.
+    Search { msgid: u64, mailbox: String },
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -326,13 +330,14 @@ pub(crate) fn act(job: Job, target: SocketAddr) -> Acted {
         What::Labels(labels) => store_labels(&mut stage, &job, labels),
         What::Trash => trash(&mut stage, &job),
         What::Untrash => untrash(&mut stage, &job),
+        What::Search { msgid, mailbox } => search(&mut stage, &job.tag, *msgid, mailbox),
     });
     done.unwrap_or_else(|why| {
         let words = format!("{tag} NO [SERVERBUG] The bench's Gmail layer: {why}");
         match job.what {
             // Nothing sent to Dovecot yet: the client's answer is the
             // layer's.
-            What::Trash => Acted {
+            What::Trash | What::Search { .. } => Acted {
                 client: line(&words),
                 ..Acted::default()
             },
@@ -481,6 +486,24 @@ fn trash(stage: &mut Backstage, job: &Job) -> Result<Acted, String> {
     Ok(Acted {
         server: line(&format!("{} UID MOVE {} \"Trash\"", job.tag, job.set)),
         pending: Some((job.tag.clone(), Pending::Move(job.back.clone()))),
+        ..Acted::default()
+    })
+}
+
+/// The messages of `mailbox` whose Gmail id is `msgid`: Gmail's search by
+/// `X-GM-MSGID`, answered by the layer, nothing changed.
+fn search(stage: &mut Backstage, tag: &str, msgid: u64, mailbox: &str) -> Result<Acted, String> {
+    let (_, messages) = stage.select(mailbox)?;
+    let mut uids: Vec<u32> = messages
+        .iter()
+        .filter(|m| super::gmail_msgid(&m.guid) == msgid)
+        .map(|m| m.uid)
+        .collect();
+    uids.sort_unstable();
+    let found: String = uids.iter().map(|uid| format!(" {uid}")).collect();
+    let found = line(&format!("* SEARCH{found}"));
+    Ok(Acted {
+        client: [found, line(&format!("{tag} OK SEARCH completed (Success)"))].concat(),
         ..Acted::default()
     })
 }
