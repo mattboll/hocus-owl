@@ -183,6 +183,9 @@ pub struct RunSettings {
 /// One account's sync.
 pub struct Runner<S, C, I> {
     opener: Mutex<Opener<I>>,
+    /// The opener's account as its last sign-in left it, read without
+    /// waiting for a sign-in in progress.
+    signed_in_as: std::sync::Mutex<Account>,
     storage: S,
     clock: C,
     settings: RunSettings,
@@ -414,6 +417,7 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
             opener.account().address.clone(),
         );
         Runner {
+            signed_in_as: std::sync::Mutex::new(opener.account().clone()),
             opener: Mutex::new(opener),
             storage,
             clock,
@@ -465,8 +469,16 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
             if self.signed_in_again.swap(false, Ordering::SeqCst) {
                 opener.signed_in_again();
             }
-            opener.open().await
+            let opened = opener.open().await;
+            self.note_account(&opener);
+            opened
         })
+    }
+
+    /// What a sign-in found (GNOME's id) kept where [`Runner::account`]
+    /// reads it.
+    fn note_account(&self, opener: &Opener<I>) {
+        *self.signed_in_as.lock().unwrap_or_else(|e| e.into_inner()) = opener.account().clone();
     }
 
     /// A new gesture session, as [`Runner::open`] opens a reading one, with
@@ -482,8 +494,9 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
                 opener.signed_in_again();
             }
             let owned = self.owned.borrow().clone();
-            let opened = opener.open_gestures(&owned).await?;
-            Ok((opened, owned))
+            let opened = opener.open_gestures(&owned).await;
+            self.note_account(&opener);
+            Ok((opened?, owned))
         })
     }
 
@@ -592,13 +605,14 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
     }
 
     /// The account as last signed in, GNOME's id as found (copy.md
-    /// section 5), for the configuration; `None` while it signs in, which
-    /// is not waited for.
-    pub fn account(&self) -> Option<Account> {
-        self.opener
-            .try_lock()
-            .ok()
-            .map(|opener| opener.account().clone())
+    /// section 5), for the configuration. A sign-in in progress (the watch
+    /// connection's, often just as the copy turns up to date) is not waited
+    /// for, nor does it hide what the last one found.
+    pub fn account(&self) -> Account {
+        self.signed_in_as
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
     }
 
     /// Runs until [`Control::Stop`] (or the controls' sender is dropped),

@@ -694,17 +694,17 @@ async fn three_suspends_never_hold_more_than_two_connections() {
         fast(),
     );
     running.up_to_date().await;
-    let idles = || {
+    let idles = |conns: &[u64]| {
         bench
             .proxy
             .commands()
             .iter()
-            .filter(|c| c.verb == "IDLE")
-            .map(|c| c.conn)
-            .collect::<BTreeSet<_>>()
-            .len()
+            .any(|c| c.verb == "IDLE" && conns.contains(&c.conn))
     };
-    eventually(Duration::from_secs(10), "IDLE", || idles() >= 1).await;
+    eventually(Duration::from_secs(10), "IDLE", || {
+        idles(&open_conns(&bench.proxy.record()))
+    })
+    .await;
     for n in 1..=3 {
         // The proxy hears a close on its own threads: a moment later.
         eventually(Duration::from_secs(5), "two connections open", || {
@@ -714,8 +714,13 @@ async fn three_suspends_never_hold_more_than_two_connections() {
         let before = accepted(&bench.proxy);
         let open: Vec<u64> = open_conns(&bench.proxy.record());
         bench.clock().suspend(3_600);
+        // Two connections opened since, one of them watching. (IDLEs
+        // counted over the whole run let the next suspend land while the
+        // watch was still signing in: a connection opened once the resume
+        // was heard rightly stays, and the count never came.)
         eventually(Duration::from_secs(15), "both connections again", || {
-            accepted(&bench.proxy) >= before + 2 && idles() > n
+            let since = accepted_since(&bench.proxy, before);
+            since.len() >= 2 && idles(&since)
         })
         .await;
         // The old ones were closed, never logged out. (Whether the proxy
@@ -757,6 +762,19 @@ async fn three_suspends_never_hold_more_than_two_connections() {
     })
     .await;
     assert_eq!(bench.snapshot(), snapshot);
+}
+
+/// The connections the proxy accepted after its first `before`.
+fn accepted_since(proxy: &Proxy, before: usize) -> Vec<u64> {
+    proxy
+        .record()
+        .iter()
+        .filter_map(|e| match e {
+            Event::Accepted { conn } => Some(*conn),
+            _ => None,
+        })
+        .skip(before)
+        .collect()
 }
 
 /// Connections of ours still open, by the proxy's record.
