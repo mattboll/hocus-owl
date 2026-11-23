@@ -1928,3 +1928,28 @@ async fn the_search_in_the_reader() {
         }
     }
 }
+
+#[tokio::test]
+#[ignore = "the maintainer's screenshots: OWL_SHOTS=<folder> … --run-ignored only"]
+async fn the_keyboard_sheet() {
+    let dir = shots();
+    let bench = Bench::new();
+    bench.configure_world();
+    bench.seed_world("travail", "alex.martin@ondine.example");
+    for scheme in [Scheme::Light, Scheme::Dark] {
+        for lang in Lang::ALL {
+            let suffix = format!("{}-{}", scheme_name(scheme), lang.code());
+            let mut window = crate::common::travail_window(&bench, lang, scheme).await;
+            let task = window.update(Message::Sheet(owl_window::sheets::Msg::OpenKeys));
+            run(&mut window, task).await;
+            let look = window.look();
+            shoot(
+                &dir,
+                &format!("keys-{suffix}"),
+                (1280.0, 800.0),
+                look,
+                window.view(),
+            );
+        }
+    }
+}
