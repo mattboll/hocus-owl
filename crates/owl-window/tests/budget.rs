@@ -66,6 +66,9 @@ fn listing() -> (Listing, Vec<RowRead>) {
         } else {
             Vec::new()
         },
+        inbox: true,
+        pending: None,
+        refused: None,
     };
     for n in 1..=CONVERSATIONS as i64 {
         let date = now - n * 300;

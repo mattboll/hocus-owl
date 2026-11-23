@@ -50,8 +50,10 @@ pub use rights::{
 pub use send::{Outcome, Requeued, ServerState, TargetResult};
 pub use sending::{Answer, Answered, Place};
 pub use targets::{Attribute, Before, Target, TargetState};
-pub use view::{Pending, View};
-pub(crate) use view::{Waiting, view_of, views};
+pub use view::{Pending, Refused, View};
+pub(crate) use view::{
+    Waiting, not_done, refused_conversations, view_of, views, views_and_refused,
+};
 
 /// The read flag and the inbox label, as Gmail's IMAP gives them.
 pub(crate) const SEEN: &str = "\\Seen";

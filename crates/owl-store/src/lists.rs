@@ -23,7 +23,7 @@ use rusqlite::{Connection, OptionalExtension, params, params_from_iter};
 use crate::apart_list::ApartReason;
 use crate::error::StoreError;
 use crate::inbox::InboxUnread;
-use crate::journal::views;
+use crate::journal::{Pending, Refused, not_done, refused_conversations, views_and_refused};
 use crate::query::{Bind, Built, build, counted, fts_term, senders_sets, snapshot_now};
 use crate::read::MessageState;
 use crate::reading::members;
@@ -135,6 +135,14 @@ pub struct RowRead {
     /// Why agents do not read it; empty when they do (or when the account
     /// gives them nothing to read apart).
     pub apart: Vec<ApartReason>,
+    /// One of its messages is in the inbox, as the user sees it: its row
+    /// offers "Lire et ranger", else "Remettre dans la boîte".
+    pub inbox: bool,
+    /// Where its gestures not done are (triage.md, section 4): refused
+    /// first, then waiting (the row's clock), then on their way.
+    pub pending: Option<Pending>,
+    /// The record the server refused that its row shows, while it does.
+    pub refused: Option<Refused>,
 }
 
 fn query_of(list: List) -> Query {
@@ -258,6 +266,7 @@ pub(crate) fn listing(
         fold_mails(db, &ctes, &bind.0, folded.keys().copied())?
     };
 
+    let refused = refused_conversations(db)?;
     let mut listing = Listing {
         snapshot,
         ..Listing::default()
@@ -270,7 +279,7 @@ pub(crate) fn listing(
                 kind: EntryKind::Conversation {
                     id: ConversationId::from_key(g.key),
                     newest: LocalId(g.newest),
-                    chips: g.apart || g.gone,
+                    chips: g.apart || g.gone || refused.contains(&g.key),
                 },
             });
             continue;
@@ -365,6 +374,7 @@ pub(crate) fn searched(
         })
         .map_err(StoreError::sqlite("searching for the window"))?;
     groups.sort_unstable_by_key(|(key, date, ..)| std::cmp::Reverse((*date, *key)));
+    let refused = refused_conversations(db)?;
     Ok(Searched {
         snapshot,
         messages: groups.iter().map(|g| g.3 as u64).sum(),
@@ -375,7 +385,7 @@ pub(crate) fn searched(
                 kind: EntryKind::Conversation {
                     id: ConversationId::from_key(key),
                     newest: LocalId(newest),
-                    chips,
+                    chips: chips || refused.contains(&key),
                 },
             })
             .collect(),
@@ -471,6 +481,8 @@ pub struct Places {
     pub inbox: InboxUnread,
     pub all_mail: u64,
     pub set_apart: u64,
+    /// The gestures not done yet, waiting here to be sent.
+    pub waiting: u64,
 }
 
 /// The sidebar's counts: the lists' own queries, counted by conversation,
@@ -496,6 +508,7 @@ pub(crate) fn places(db: &Connection, apart: Option<&AgentsApart>) -> Result<Pla
         inbox,
         all_mail: all_mail as u64,
         set_apart: set_apart as u64,
+        waiting: not_done(db)?,
     })
 }
 
@@ -561,7 +574,7 @@ pub(crate) fn rows(
         members_of.insert(*c, members(db, *c)?);
     }
     let all: Vec<LocalId> = members_of.values().flatten().copied().collect();
-    let views = views(db, &all)?;
+    let (views, refused_of) = views_and_refused(db, &all)?;
     let by_sender = match apart {
         Some(apart) if !conversations.is_empty() => by_sender(db, apart, &conversations)?,
         _ => HashSet::new(),
@@ -635,6 +648,21 @@ pub(crate) fn rows(
         let unread = members
             .iter()
             .any(|id| views.get(id).is_some_and(|v| !v.seen));
+        let inbox = members
+            .iter()
+            .any(|id| views.get(id).is_some_and(|v| v.inbox));
+        let pendings = members.iter().filter_map(|id| views.get(id)?.pending);
+        let pending = pendings.max_by_key(|p| match p {
+            Pending::Refused => 3,
+            Pending::Waiting => 2,
+            Pending::Sending => 1,
+            Pending::Checking => 0,
+        });
+        let refused = members
+            .iter()
+            .filter_map(|id| refused_of.get(id))
+            .max_by_key(|r| r.record)
+            .cloned();
         let suspect = auth
             .as_deref()
             .map(owl_facts::Auth::from_column)
@@ -663,6 +691,9 @@ pub(crate) fn rows(
             gone: MessageState::parse(&state) == Some(MessageState::DeletedOnServer),
             suspect,
             apart,
+            inbox,
+            pending,
+            refused,
         });
     }
     Ok(out)
