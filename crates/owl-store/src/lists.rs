@@ -54,7 +54,8 @@ pub struct AgentsApart {
 /// An entry of a list, newest first.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Entry {
-    /// Its newest mail's INTERNALDATE, seconds since the epoch.
+    /// Its newest mail's INTERNALDATE, seconds since the epoch; in the
+    /// inbox, when it came back there, if later (section 8's "revenu").
     pub date: i64,
     pub kind: EntryKind,
 }
@@ -174,6 +175,16 @@ fn apart_sql(
     sql
 }
 
+/// When conversations came back to the inbox, by key: the local marks
+/// name them by their stable identity (Gmail's conversation id, else a
+/// Message-ID of theirs).
+const BACK: &str = "back (c, at) AS MATERIALIZED (
+    SELECT coalesce(m.thread, -m.id), k.back_at FROM conversation_marks k
+    JOIN messages m ON m.gm_thrid = k.gm_thrid WHERE k.back_at IS NOT NULL
+    UNION ALL
+    SELECT coalesce(m.thread, -m.id), k.back_at FROM conversation_marks k
+    JOIN messages m ON m.message_id = k.root WHERE k.back_at IS NOT NULL)";
+
 /// One conversation of a list, before folding.
 struct Group {
     key: i64,
@@ -202,6 +213,14 @@ pub(crate) fn listing(
     let set_apart = apart_sql(apart, "g.c", &mut ctes, &mut bind);
     // One max() a group: the bare `id` is then the newest message's.
     ctes.push("groups AS (SELECT c, max(d) AS d, id FROM matched GROUP BY c)".to_owned());
+    // Back in the inbox (from Plus tard, or elsewhere: S12, S15): at the
+    // time it came back, until opened or archived.
+    let back = if list == List::Inbox {
+        ctes.push(BACK.to_owned());
+        "max(g.d, coalesce((SELECT max(at) FROM back WHERE back.c = g.c), g.d))"
+    } else {
+        "g.d"
+    };
     let only = if list == List::SetApart {
         format!("WHERE {set_apart}")
     } else {
@@ -211,7 +230,7 @@ pub(crate) fn listing(
     let folding = list == List::Inbox;
     let source = if folding { "m.fold_source" } else { "NULL" };
     let sql = format!(
-        "WITH {} SELECT g.c, g.d, g.id, {source}, m.state = 'deleted_on_server', {set_apart},
+        "WITH {} SELECT g.c, {back}, g.id, {source}, m.state = 'deleted_on_server', {set_apart},
                  CASE WHEN {source} IS NULL THEN 0
                       WHEN g.c > 0 THEN EXISTS (SELECT 1 FROM messages x
                                                 WHERE x.thread = g.c AND x.direct = 1)

@@ -34,6 +34,7 @@ use crate::store::Store;
 
 mod erase;
 mod feed;
+mod later;
 mod refused;
 mod rights;
 mod send;
@@ -44,6 +45,8 @@ mod view;
 pub use erase::{EraseError, Erased, Kept};
 pub use feed::{Change, ChangeKind};
 pub(crate) use feed::{add_change, changes_since, last_seq};
+pub use later::{LATE_AFTER, Later, Marks, Tick};
+pub(crate) use later::{mark_elsewhere, marks_of};
 pub use rights::{
     CurrentRights, GestureError, MAX_CONVERSATIONS, MAX_PER_MINUTE, Pace, Refusal, Rights,
 };
@@ -382,6 +385,16 @@ impl Store {
         next_gesture();
         let id = insert_record(&tx, who, kind, &args, undoable)?;
         targets::insert_targets(&tx, id, &targets)?;
+        if let (GestureKind::Later, Some(until), Some(label)) = (kind, args.until, label) {
+            later::keep(&tx, id, until, label, &conversations)?;
+        }
+        if matches!(
+            kind,
+            GestureKind::Archive | GestureKind::Later | GestureKind::Trash
+        ) {
+            // Out of the inbox: "kept at the top" and "revenu" end there.
+            later::end_marks(&tx, &conversations)?;
+        }
         tx.commit()
             .map_err(StoreError::sqlite("committing a record"))?;
         tracing::info!(

@@ -222,6 +222,16 @@ impl Reader {
         journal::changes_since(&self.db, after, limit)
     }
 
+    /// A conversation's local marks: kept at the top, back from Plus tard
+    /// (late or not), or back in the inbox from elsewhere (triage.md,
+    /// section 8).
+    pub fn marks(
+        &self,
+        conversation: owl_types::ConversationId,
+    ) -> Result<Option<journal::Marks>, StoreError> {
+        journal::marks_of(&self.db, conversation)
+    }
+
     pub fn last_seq(&self) -> Result<i64, StoreError> {
         journal::last_seq(&self.db)
     }

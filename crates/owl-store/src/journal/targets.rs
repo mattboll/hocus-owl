@@ -6,7 +6,9 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt;
 use std::num::NonZeroU32;
 
-use owl_types::{ConversationId, GestureKind, GmMsgId, LocalId, Uid, UidValidity, later_day};
+use owl_types::{
+    ConversationId, GestureKind, GmMsgId, LocalId, Uid, UidValidity, later_day, later_label,
+};
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde_json::{Map, Value};
 
@@ -246,18 +248,19 @@ pub(super) struct Member {
     pub gm_msgid: Option<GmMsgId>,
     /// Its conversation's key, `coalesce(thread, -id)`.
     pub conversation: i64,
-    date: i64,
+    pub(super) date: i64,
     /// Gone from the server, kept here (SYNC-01): nothing to send it.
     gone: bool,
-    seen: bool,
-    inbox: bool,
+    pub(super) seen: bool,
+    pub(super) inbox: bool,
     trash: bool,
     spam: bool,
-    sent: bool,
+    pub(super) sent: bool,
     draft: bool,
     /// The names it carries: Gmail's labels, keywords and folders, but the
-    /// system's (`\Inbox`, `\Sent`…), which the fields above say.
-    labels: BTreeSet<String>,
+    /// system's (`\Inbox`, `\Sent`…), which the fields above say. A Plus
+    /// tard folder by its label's name ([`later_label`]).
+    pub(super) labels: BTreeSet<String>,
 }
 
 impl Member {
@@ -277,7 +280,7 @@ impl Member {
     }
 
     /// Mail a gesture other than the Trash's acts on: out of the Trash.
-    fn live(&self) -> bool {
+    pub(super) fn live(&self) -> bool {
         self.usable() && !self.trash
     }
 
@@ -415,7 +418,7 @@ pub(super) fn snapshot(db: &Connection, ids: &[LocalId]) -> Result<Vec<Member>, 
                 Some(_) => {}
                 None if name.eq_ignore_ascii_case("INBOX") => m.inbox = true,
                 None => {
-                    m.labels.insert(name);
+                    m.labels.insert(later_label(&name).unwrap_or(name));
                 }
             }
         }
@@ -587,7 +590,7 @@ pub(super) fn select(
 }
 
 /// The Plus tard labels a message carries, each to remove.
-fn later_labels(m: &Member) -> Before {
+pub(super) fn later_labels(m: &Member) -> Before {
     m.labels
         .iter()
         .filter(|l| later_day(l).is_some())
