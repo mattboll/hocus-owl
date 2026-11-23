@@ -300,14 +300,8 @@ pub(super) fn named_back(answer: &[u8], back: &[(u32, u32)]) -> Option<Vec<u8>> 
         return None;
     }
     let text = std::str::from_utf8(answer).ok()?;
-    let old = |uid: u32| {
-        back.iter()
-            .find(|(new, _)| *new == uid)
-            .map_or(uid, |(_, old)| *old)
-    };
-    if let Some(open) = text.find("[COPYUID ") {
-        let start = open + "[COPYUID ".len();
-        let end = start + text[start..].find(']')?;
+    let old = |uid: u32| as_named(back, uid);
+    if let Some((start, end)) = copyuid_at(text) {
         let words: Vec<&str> = text[start..end].split(' ').collect();
         let [validity, src, dst] = words[..] else {
             return None;
@@ -321,6 +315,21 @@ pub(super) fn named_back(answer: &[u8], back: &[(u32, u32)]) -> Option<Vec<u8>> 
     let end = start + text[start..].find(']')?;
     let uids: Vec<u32> = expand(&text[start..end])?.into_iter().map(old).collect();
     Some(format!("{}{}{}", &text[..start], sorted(uids), &text[end..]).into_bytes())
+}
+
+/// A UID as the client named it: a message the layer gave a new All Mail
+/// UID is told under its former one.
+pub(super) fn as_named(back: &[(u32, u32)], uid: u32) -> u32 {
+    back.iter()
+        .find(|(new, _)| *new == uid)
+        .map_or(uid, |(_, old)| *old)
+}
+
+/// Where a `[COPYUID …]` code's words start and end in `text`.
+fn copyuid_at(text: &str) -> Option<(usize, usize)> {
+    let start = text.find("[COPYUID ")? + "[COPYUID ".len();
+    let end = start + text[start..].find(']')?;
+    Some((start, end))
 }
 
 /// Runs `job` on the layer's own connection to `target`.
@@ -357,12 +366,7 @@ fn answered_after_noop(tag: &str, answer: Vec<u8>) -> Acted {
 
 fn store_labels(stage: &mut Backstage, job: &Job, labels: &Labels) -> Result<Acted, String> {
     let (_, before) = stage.select(ALL_MAIL)?;
-    let named = |m: &Message| {
-        job.back
-            .iter()
-            .find(|(new, _)| *new == m.uid)
-            .map_or(m.uid, |(_, old)| *old)
-    };
+    let named = |m: &Message| as_named(&job.back, m.uid);
     let (modified, go): (Vec<&Message>, Vec<&Message>) = before
         .iter()
         .filter(|m| in_set(&job.set, m.uid))
@@ -512,8 +516,8 @@ fn untrash(stage: &mut Backstage, job: &Job) -> Result<Acted, String> {
     stage.select("Trash")?;
     let answer = stage.run(&format!("UID MOVE {} \"{ARCHIVE}\"", job.set))?;
     let copied = answer.iter().find_map(|l| {
-        let rest = l.split("[COPYUID ").nth(1)?;
-        let mut words = rest.split(']').next()?.split(' ');
+        let (start, end) = copyuid_at(l)?;
+        let mut words = l[start..end].split(' ');
         let (_, src, dst) = (words.next()?, words.next()?, words.next()?);
         Some((expand(src)?, expand(dst)?))
     });

@@ -346,7 +346,7 @@ impl List {
 
     /// A gesture took `conversations` out of the list: once it is read
     /// again without the open one, the next one down opens (the previous
-    /// at its end), as the mockup does. The checks go.
+    /// at its end), as the mockup does.
     pub fn leave(&mut self, conversations: &[ConversationId]) {
         if let (Some(opened), Some(at)) = (self.opened, self.at)
             && conversations.contains(&opened.conversation)

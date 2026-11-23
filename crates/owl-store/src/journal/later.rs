@@ -315,7 +315,7 @@ pub(super) fn keep(
 
 /// The conversations whose local marks a gesture taking them out of the
 /// inbox ends: "kept at the top", "revenu", "de retour dans la boîte".
-pub(super) fn end_marks(
+pub(super) fn drop_marks(
     tx: &Transaction<'_>,
     conversations: &BTreeSet<i64>,
 ) -> Result<(), StoreError> {
@@ -575,10 +575,7 @@ fn record_return(
     let back: Vec<Target> = labelled
         .iter()
         .filter_map(|m| {
-            let mut before: Before = targets::later_labels(m);
-            if !m.inbox && !m.sent {
-                before.insert(Attribute::Inbox, false);
-            }
+            let mut before: Before = targets::back_to_inbox(m);
             if Some(m.id) == newest && m.seen {
                 before.insert(Attribute::Seen, true);
             }

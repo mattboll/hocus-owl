@@ -317,7 +317,7 @@ impl<'a, Message: Clone + 'a> From<Row<Message>> for Element<'a, Message> {
             None => (face.into(), None),
             Some(check) => {
                 let always = check.shown || check.checked;
-                let toggle = ui_checkbox(look, check.checked, check.on_toggle);
+                let toggle = super::checkbox::checkbox(look, check.checked, check.on_toggle);
                 let (inside, floating) = if always {
                     (toggle, None)
                 } else {
@@ -461,14 +461,6 @@ impl<'a, Message: Clone + 'a> From<Row<Message>> for Element<'a, Message> {
         };
         row![bar(look, open, height), body].into()
     }
-}
-
-fn ui_checkbox<'a, Message: Clone + 'a>(
-    look: Look,
-    checked: bool,
-    on_toggle: Message,
-) -> Element<'a, Message> {
-    super::checkbox::checkbox(look, checked, on_toggle)
 }
 
 /// A row's actions on hover (`.hov`): 28 px tools on the menu's ground.

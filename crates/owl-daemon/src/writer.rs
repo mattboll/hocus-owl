@@ -392,7 +392,7 @@ impl Writer {
     }
 }
 
-fn serve(mut store: Store, jobs: &mpsc::Receiver<Job>, seq: &Changed<'_>, pace: &Mutex<Pace>) {
+fn serve(mut store: Store, jobs: &mpsc::Receiver<Job>, changed: &Changed<'_>, pace: &Mutex<Pace>) {
     loop {
         let job = match jobs.recv_timeout(RESUME_EVERY) {
             Ok(job) => job,
@@ -422,9 +422,9 @@ fn serve(mut store: Store, jobs: &mpsc::Receiver<Job>, seq: &Changed<'_>, pace: 
                 let recorded =
                     store.record(&who, &gesture, &Now(&settings), &mut pace, Instant::now());
                 drop(pace);
-                seq.publish(&store);
+                changed.publish(&store);
                 if recorded.is_ok() {
-                    seq.outbox.ring();
+                    changed.outbox.ring();
                 }
                 match &recorded {
                     Ok(r) => tracing::info!(
@@ -453,9 +453,9 @@ fn serve(mut store: Store, jobs: &mpsc::Receiver<Job>, seq: &Changed<'_>, pace: 
                 reply,
             } => {
                 let undone = store.undo(&who, &Now(&settings));
-                seq.publish(&store);
+                changed.publish(&store);
                 if undone.is_ok() {
-                    seq.outbox.ring();
+                    changed.outbox.ring();
                 }
                 match &undone {
                     Ok(u) => tracing::info!(record = u.record.0, who = %who.actor, "undone"),
@@ -466,7 +466,7 @@ fn serve(mut store: Store, jobs: &mpsc::Receiver<Job>, seq: &Changed<'_>, pace: 
             }
             Job::Check(reply) => {
                 let checked = store.check();
-                seq.publish(&store);
+                changed.publish(&store);
                 match &checked {
                     Ok(c) => tracing::info!(
                         messages = c.messages,
@@ -503,7 +503,7 @@ fn serve(mut store: Store, jobs: &mpsc::Receiver<Job>, seq: &Changed<'_>, pace: 
             }
             Job::NextAttachment(reply) => {
                 let next = next_attachment(&mut store);
-                seq.publish(&store);
+                changed.publish(&store);
                 if let Err(e) = &next {
                     tracing::error!(error = %e, "finding an attachment to read");
                 }
@@ -517,7 +517,7 @@ fn serve(mut store: Store, jobs: &mpsc::Receiver<Job>, seq: &Changed<'_>, pace: 
                 reply,
             } => {
                 let set = store.set_attachment_text(id, status, text.as_deref(), apart);
-                seq.publish(&store);
+                changed.publish(&store);
                 if let Err(e) = &set {
                     tracing::error!(error = %e, "keeping an attachment's text");
                 }
@@ -525,7 +525,7 @@ fn serve(mut store: Store, jobs: &mpsc::Receiver<Job>, seq: &Changed<'_>, pace: 
             }
             Job::Run(job) => {
                 job(&mut store);
-                seq.publish(&store);
+                changed.publish(&store);
             }
             Job::Stop => return,
         }
@@ -672,7 +672,7 @@ impl Changed<'_> {
 }
 
 /// A record as its `gesture` event says it.
-pub(crate) fn gesture_event(account: &AccountId, record: &Record) -> GestureEvent {
+fn gesture_event(account: &AccountId, record: &Record) -> GestureEvent {
     let state = match record.state {
         RecordState::Recorded => GestureState::Recorded,
         RecordState::Waiting => GestureState::Waiting,

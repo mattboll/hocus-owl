@@ -1,6 +1,8 @@
 //! The store's side of sending a record (triage.md, section 3): the sender
 //! (`owl-sync`) takes a record out, decides an undo or a return from the
-//! server's state, and hands back each target's outcome. Only records out
+//! server's state, and hands back each target's outcome
+//! ([`Store::settle_answered`], in `sending.rs`; [`Store::decide`] and
+//! [`Store::settle`] here put the same rules for the store's tests). Only records out
 //! (`sending`, `checking`) are settled: one cancelled never left, and
 //! nothing of it is ever written as the server's.
 
@@ -389,7 +391,6 @@ fn finish(tx: &Transaction<'_>, id: RecordId) -> Result<(), StoreError> {
 /// Trash is the sender's to write, from the server's answer.
 fn write_server(tx: &Transaction<'_>, target: &Target) -> Result<(), StoreError> {
     let gmail = target.gm_msgid.is_some();
-    let err = || StoreError::sqlite("writing the server's state");
     for (attribute, was) in &target.before {
         let value = !*was;
         match attribute {
@@ -400,13 +401,7 @@ fn write_server(tx: &Transaction<'_>, target: &Target) -> Result<(), StoreError>
             Attribute::Inbox if gmail => {
                 set_label(tx, target.message, INBOX, value)?;
                 if !value {
-                    tx.execute(
-                        "DELETE FROM locations WHERE message = ?1 AND mailbox IN
-                             (SELECT id FROM mailboxes
-                              WHERE special_use IS NULL AND upper(name) = 'INBOX')",
-                        params![target.message.0],
-                    )
-                    .map_err(err())?;
+                    drop_inbox_place(tx, target.message)?;
                 }
             }
             Attribute::Label(name) if gmail => set_label(tx, target.message, name, value)?,
@@ -463,4 +458,17 @@ fn set_label(
     tx.execute(sql, params![message.0, label])
         .map(|_| ())
         .map_err(StoreError::sqlite("writing the server's state"))
+}
+
+/// The message's place in INBOX forgotten: on Gmail, out of the inbox is
+/// out of INBOX, which the next catch-up would otherwise read back.
+pub(super) fn drop_inbox_place(tx: &Transaction<'_>, message: LocalId) -> Result<(), StoreError> {
+    tx.execute(
+        "DELETE FROM locations WHERE message = ?1 AND mailbox IN
+             (SELECT id FROM mailboxes
+              WHERE special_use IS NULL AND upper(name) = 'INBOX')",
+        params![message.0],
+    )
+    .map_err(StoreError::sqlite("forgetting a message's place in INBOX"))?;
+    Ok(())
 }

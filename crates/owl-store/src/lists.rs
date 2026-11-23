@@ -593,13 +593,7 @@ pub(crate) fn places(db: &Connection, apart: Option<&AgentsApart>) -> Result<Pla
         waiting: not_done(db)?,
         later: later_listing(db)?.entries.len() as u64,
         moves: server_moves(db)?,
-        trash: db
-            .query_row(
-                "SELECT EXISTS (SELECT 1 FROM mailboxes WHERE special_use = '\\Trash')",
-                [],
-                |r| r.get(0),
-            )
-            .map_err(StoreError::sqlite("finding the trash"))?,
+        trash: crate::journal::has_trash(db)?,
     })
 }
 
@@ -681,13 +675,9 @@ fn later_listing(db: &Connection) -> Result<Listing, StoreError> {
                 .collect()
         })
         .map_err(StoreError::sqlite("listing Plus tard"))?;
-    let later_roots: Vec<String> = later
+    let later_root = later
         .iter()
-        .filter_map(|(_, _, label)| {
-            let day = owl_types::later_day(label)?;
-            Some(label[..label.len() - day.len() - 1].to_owned())
-        })
-        .collect();
+        .find_map(|(_, _, label)| owl_types::later_root(label).map(str::to_owned));
     let entries = later
         .into_iter()
         .filter_map(|(key, due, _)| {
@@ -702,7 +692,6 @@ fn later_listing(db: &Connection) -> Result<Listing, StoreError> {
             })
         })
         .collect();
-    let later_root = later_roots.into_iter().next();
     Ok(Listing {
         snapshot,
         entries,

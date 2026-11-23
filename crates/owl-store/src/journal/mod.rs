@@ -16,8 +16,10 @@
 //! holds the messages each kind touches, by stable identity, each with the
 //! attributes it changes as they were ([`Target`]). Sending is the
 //! sender's (`owl-sync`): it takes a record out ([`Store::begin`]), decides
-//! an undo from the server's state ([`Store::decide`]) and hands each
-//! target's outcome back ([`Store::settle`]).
+//! an undo from the server's state itself, and writes each target's
+//! outcome and the server's answers back ([`Store::settle_answered`]).
+//! [`Store::decide`] and [`Store::settle`] say the same rules for the
+//! store's own tests.
 
 use std::collections::BTreeSet;
 use std::fmt;
@@ -314,13 +316,14 @@ impl Store {
         &mut self,
         conversation: owl_types::ConversationId,
     ) -> Result<Recorded, GestureError> {
-        const NONE: Audience = Audience::User;
-        self.end_marks(conversation)?;
+        // The user's own gesture: no agent's right is checked.
+        const UNCHECKED: Audience = Audience::User;
+        self.end_marks_on_opening(conversation)?;
         let rights = Rights {
             account: "",
             agents_on: false,
             agents_do: owl_types::AgentsDo::Read,
-            agents_read: &NONE,
+            agents_read: &UNCHECKED,
         };
         self.record_as(
             &Who::user(),
@@ -402,7 +405,7 @@ impl Store {
             GestureKind::Archive | GestureKind::Later | GestureKind::Trash
         ) {
             // Out of the inbox: "kept at the top" and "revenu" end there.
-            later::end_marks(&tx, &conversations)?;
+            later::drop_marks(&tx, &conversations)?;
         }
         tx.commit()
             .map_err(StoreError::sqlite("committing a record"))?;
@@ -644,7 +647,10 @@ impl Store {
     /// The conversation's local marks that an opening ends: "kept at the
     /// top" (Non lu) and "revenu" (section 2). "De retour dans la boîte"
     /// is the server's fact, and stays.
-    fn end_marks(&mut self, conversation: owl_types::ConversationId) -> Result<(), StoreError> {
+    fn end_marks_on_opening(
+        &mut self,
+        conversation: owl_types::ConversationId,
+    ) -> Result<(), StoreError> {
         let err = StoreError::sqlite;
         let tx = self
             .db
@@ -730,7 +736,7 @@ fn fields(db: &Connection, gesture: &Gesture) -> Result<Args, GestureError> {
 
 /// Whether the server has a `\Trash` mailbox, as the copy listed it:
 /// without one, no Corbeille (section 11).
-fn has_trash(db: &Connection) -> Result<bool, StoreError> {
+pub(crate) fn has_trash(db: &Connection) -> Result<bool, StoreError> {
     db.query_row(
         "SELECT EXISTS (SELECT 1 FROM mailboxes WHERE special_use = '\\Trash')",
         [],
@@ -789,7 +795,7 @@ fn claim(tx: &Transaction<'_>, kind: GestureKind, label: &str) -> Result<(), Sto
 /// as it set them, put back. A record done or refused is `undone` now; one
 /// out stays as it is until the server answers it, then ends `undone` (its
 /// undo exists). The sender decides the undo again from the server's state
-/// before sending it ([`Store::decide`]). The new record is to apply.
+/// before sending it. The new record is to apply.
 fn reverse(tx: Transaction<'_>, who: &Who, record: &Record) -> Result<UndoneHow, StoreError> {
     let out = record.state.out();
     let candidates: Vec<&Target> = record
@@ -878,12 +884,16 @@ fn leaf(name: &str) -> &str {
 
 /// The special-use folders' names (`[Gmail]/Corbeille`…), with `role`
 /// only when given.
-fn special_names(db: &Connection, role: Option<&str>) -> Result<Vec<String>, StoreError> {
+pub(crate) fn special_names(
+    db: &Connection,
+    role: Option<&str>,
+) -> Result<Vec<String>, StoreError> {
     let err = StoreError::sqlite("reading the special folders");
     let mut statement = db
         .prepare_cached(
             "SELECT name FROM mailboxes
-             WHERE special_use IS NOT NULL AND (?1 IS NULL OR special_use = ?1)",
+             WHERE special_use IS NOT NULL AND (?1 IS NULL OR special_use = ?1)
+             ORDER BY name",
         )
         .map_err(err)?;
     statement

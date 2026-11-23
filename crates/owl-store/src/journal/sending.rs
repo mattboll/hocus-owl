@@ -112,16 +112,13 @@ impl Store {
                 .map_err(StoreError::sqlite("reading a message's places"))?;
             let mut places = Vec::with_capacity(rows.len());
             for (mailbox, validity, uid, special_use) in rows {
-                let bad = bad_row("reading a message's places");
-                let validity =
-                    NonZeroU32::new(validity as u32).ok_or_else(|| bad(validity.to_string()))?;
-                let uid = NonZeroU32::new(uid as u32).ok_or_else(|| bad(uid.to_string()))?;
                 places.push(Place {
-                    uid: Uid {
+                    uid: super::targets::uid_of(
                         mailbox,
-                        validity: UidValidity(validity),
+                        validity,
                         uid,
-                    },
+                        "reading a message's places",
+                    )?,
                     special_use,
                 });
             }
@@ -402,13 +399,7 @@ fn write_answer(tx: &Transaction<'_>, message: LocalId, answer: &Answer) -> Resu
             .map_err(err())?;
         }
         if !labels.iter().any(|l| l == super::INBOX) {
-            tx.execute(
-                "DELETE FROM locations WHERE message = ?1 AND mailbox IN
-                     (SELECT id FROM mailboxes
-                      WHERE special_use IS NULL AND upper(name) = 'INBOX')",
-                params![message.0],
-            )
-            .map_err(err())?;
+            super::send::drop_inbox_place(tx, message)?;
         }
     }
     if let Some((from, to)) = &answer.moved {

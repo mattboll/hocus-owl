@@ -208,8 +208,13 @@ pub fn later_day(label: &str) -> Option<&str> {
 /// then compare equal. `None` for any other name.
 pub fn later_label(name: &str) -> Option<String> {
     let day = later_day(name)?;
-    let root = &name[..name.len() - day.len() - 1];
-    Some(format!("{root}/{day}"))
+    Some(format!("{}/{day}", later_root(name)?))
+}
+
+/// A Plus tard label's or folder's root (`Plus tard`), before its day.
+pub fn later_root(name: &str) -> Option<&str> {
+    let day = later_day(name)?;
+    Some(&name[..name.len() - day.len() - 1])
 }
 
 /// An agent's name, as its MCP server was started with (`--agent NAME`).

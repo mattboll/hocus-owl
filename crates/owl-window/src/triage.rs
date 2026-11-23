@@ -125,8 +125,6 @@ impl Offers {
 /// The triage keys (section 6), when no field has them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Key {
-    /// `x`: the cursor's row checked or not.
-    Check,
     /// `e`.
     Archive,
     /// `⇧I`.
@@ -208,6 +206,11 @@ pub struct Toast {
 }
 
 impl Toast {
+    /// A toast that only says: no second line, nothing to undo.
+    pub fn said(words: String) -> Toast {
+        Toast::new(words, None, Vec::new())
+    }
+
     pub fn new(words: String, line: Option<String>, undo: Vec<AccountId>) -> Toast {
         Toast {
             words,

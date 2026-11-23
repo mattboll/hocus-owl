@@ -215,23 +215,21 @@ pub(super) fn read_targets(db: &Connection, record: RecordId) -> Result<Vec<Targ
     rows.into_iter()
         .map(
             |(message, gm, before, state, mailbox, validity, uid, modseq, words)| {
-                let bad = bad_row("reading a record's targets");
                 let sent_to = match (mailbox, validity, uid) {
-                    (Some(mailbox), Some(validity), Some(uid)) => Some(Uid {
+                    (Some(mailbox), Some(validity), Some(uid)) => Some(uid_of(
                         mailbox,
-                        validity: UidValidity(
-                            NonZeroU32::new(validity as u32)
-                                .ok_or_else(|| bad(validity.to_string()))?,
-                        ),
-                        uid: NonZeroU32::new(uid as u32).ok_or_else(|| bad(uid.to_string()))?,
-                    }),
+                        validity,
+                        uid,
+                        "reading a record's targets",
+                    )?),
                     _ => None,
                 };
                 Ok(Target {
                     message: LocalId(message),
                     gm_msgid: gm.map(|g| GmMsgId(g as u64)),
                     before: parse_before(&before)?,
-                    state: TargetState::parse(&state).ok_or_else(|| bad(state.clone()))?,
+                    state: TargetState::parse(&state)
+                        .ok_or_else(|| bad_row("reading a record's targets")(state.clone()))?,
                     sent_to,
                     modseq: modseq.map(|m| m as u64),
                     words,
@@ -520,11 +518,7 @@ pub(super) fn select(
         }
         GestureKind::MoveToInbox => {
             for m in members.iter().filter(|m| m.live()) {
-                let mut before = later_labels(m);
-                if !m.inbox && !m.sent {
-                    before.insert(Attribute::Inbox, false);
-                }
-                targets.extend(m.target(before));
+                targets.extend(m.target(back_to_inbox(m)));
             }
         }
         GestureKind::Later => {
@@ -639,6 +633,16 @@ fn mark_names(db: &Connection, given: Option<&str>) -> Result<Vec<String>, Store
 }
 
 /// The Plus tard labels a message carries, each to remove.
+/// What a message back in the inbox changes: its Plus tard labels off,
+/// `\Inbox` on unless it is there or only sent.
+pub(super) fn back_to_inbox(m: &Member) -> Before {
+    let mut before = later_labels(m);
+    if !m.inbox && !m.sent {
+        before.insert(Attribute::Inbox, false);
+    }
+    before
+}
+
 pub(super) fn later_labels(m: &Member) -> Before {
     m.labels
         .iter()
@@ -662,4 +666,21 @@ fn trashed_from(db: &Connection, message: LocalId) -> Result<Before, StoreError>
         .optional()
         .map_err(StoreError::sqlite("reading what a trash found"))?;
     before.map_or(Ok(Before::new()), |b| parse_before(&b))
+}
+
+/// A UID from its row's columns; a zero one is a damaged row.
+pub(super) fn uid_of(
+    mailbox: String,
+    validity: i64,
+    uid: i64,
+    doing: &'static str,
+) -> Result<Uid, StoreError> {
+    let bad = bad_row(doing);
+    Ok(Uid {
+        mailbox,
+        validity: UidValidity(
+            NonZeroU32::new(validity as u32).ok_or_else(|| bad(validity.to_string()))?,
+        ),
+        uid: NonZeroU32::new(uid as u32).ok_or_else(|| bad(uid.to_string()))?,
+    })
 }

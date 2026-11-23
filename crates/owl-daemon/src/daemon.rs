@@ -561,10 +561,7 @@ impl Daemon {
         let account = read(&self.accounts).get(id).cloned();
         match (allowed, account) {
             (Some(allowed), Some(account)) => Ok((account, allowed)),
-            _ => Err(Problem::new(
-                code::NO_SUCH_ACCOUNT,
-                format!("There is no account \"{id}\" in hocus-owl."),
-            )),
+            _ => Err(no_such_account(&id.to_string())),
         }
     }
 
@@ -911,7 +908,7 @@ impl Handler for Link {
                 gestures::retry(daemon, peer, &account, record).await
             }
             Request::Drop { account, record } => {
-                gestures::drop(daemon, peer, &account, record).await
+                gestures::drop_refused(daemon, peer, &account, record).await
             }
             Request::Subscribe { account: id, after } => {
                 let (writer, _) = daemon.writer(&id)?;
