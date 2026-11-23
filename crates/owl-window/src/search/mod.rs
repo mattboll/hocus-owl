@@ -73,6 +73,8 @@ pub struct Target {
     pub store: Option<Store>,
     /// What agents do not read of it: the rows' chip.
     pub apart: Option<AgentsApart>,
+    /// What its server lets the window offer.
+    pub offers: crate::triage::Offers,
 }
 
 /// What the window gives a search: its accounts in the sidebar's order,
@@ -294,6 +296,16 @@ impl Shown {
 
     /// A gesture took `hits` out of the results: once they are read
     /// again without the open one, the next one down opens.
+    /// What every account of the results checked lets the window offer.
+    pub(crate) fn offers_checked(&self) -> crate::triage::Offers {
+        self.checked()
+            .iter()
+            .filter_map(|hit| self.account(hit))
+            .fold(crate::triage::Offers::ALL, |offers, target| {
+                offers.and(target.offers)
+            })
+    }
+
     pub(crate) fn leave(&mut self, hits: &[HitId]) {
         let open = self.opened.as_ref().and_then(|(account, opened)| {
             let index = self.accounts.iter().position(|a| &a.target.id == account)?;

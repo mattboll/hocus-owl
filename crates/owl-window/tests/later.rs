@@ -609,3 +609,126 @@ async fn a_fold_s_line_counts_only_the_labels_agents_put() {
         named(&window, &format!("fold:{source}"))
     );
 }
+
+/// Léo's school server (a plain IMAP account) as its store last saw it:
+/// with or without UIDPLUS, with or without a `\Trash` mailbox.
+async fn leo_window(bench: &Bench, uidplus: bool, trash: bool) -> (Window, FakeDaemon, Linked) {
+    {
+        let db = bench.sql("leo");
+        db.execute("UPDATE meta SET server_uidplus = ?1", [uidplus])
+            .unwrap();
+        db.execute("DELETE FROM mailboxes WHERE special_use = '\\Trash'", [])
+            .unwrap();
+        if trash {
+            db.execute(
+                "INSERT INTO mailboxes (name, special_use, uidvalidity) VALUES ('Trash', '\\Trash', 3)",
+                [],
+            )
+            .unwrap();
+        }
+    }
+    let (mut window, fake, link) = linked_at(
+        bench,
+        owl_window::desktop::Desktop::none(),
+        vec![(id("travail"), up_to_date()), (id("leo"), up_to_date())],
+        Clock::mockup(),
+    )
+    .await;
+    update(
+        &mut window,
+        Message::Sidebar(owl_window::sidebar::Message::Room(id("leo"))),
+    )
+    .await;
+    assert_eq!(window.current(), Some(&id("leo")));
+    (window, fake, link)
+}
+
+/// What a row's tools and the batch bar offer, by their keys' ends.
+fn offered(window: &Window, row: ConversationId) -> (Vec<String>, Vec<String>) {
+    let (tree, _) = window.accessible();
+    let row_key = format!("row:{row}");
+    let tools = tree
+        .find(&row_key)
+        .unwrap()
+        .children
+        .iter()
+        .map(|n| n.key.trim_start_matches(&format!("{row_key}:")).to_owned())
+        .collect();
+    let bar = tree
+        .find("list:batch")
+        .map(|bar| {
+            bar.children
+                .iter()
+                .map(|n| n.key.trim_start_matches("list:batch:").to_owned())
+                .collect()
+        })
+        .unwrap_or_default();
+    (tools, bar)
+}
+
+#[tokio::test]
+async fn a_plain_server_offers_only_what_it_can_do() {
+    let bench = Bench::new();
+    bench.configure_world();
+    bench.seed_world("travail", TRAVAIL);
+    bench.seed_world("leo", "leo.martin@lycee-jean-moulin.example");
+
+    // Without UIDPLUS: no Ranger, no Plus tard, no Corbeille; Lu stays.
+    let (mut window, fake, _link) = leo_window(&bench, false, true).await;
+    let rows = conversations(&window);
+    assert!(!rows.is_empty());
+    update(
+        &mut window,
+        Message::List(list::Message::Check {
+            conversation: rows[0],
+            range: false,
+        }),
+    )
+    .await;
+    let (tools, bar) = offered(&window, rows[0]);
+    assert!(
+        tools.iter().all(|t| t != "archive" && t != "later"),
+        "{tools:?}"
+    );
+    assert_eq!(bar, ["read", "uncheck"]);
+    for key in [Key::Archive, Key::Later, Key::Trash] {
+        update(&mut window, Message::Triage(Msg::Key(key))).await;
+    }
+    assert!(window.picker().is_none() && window.trash_ask().is_none());
+    assert!(gestures(&fake).is_empty(), "nothing it cannot do is asked");
+    drop(window);
+    drop(fake);
+
+    // UIDPLUS, no `\Trash`: Ranger and Plus tard, no Corbeille.
+    let (mut window, fake, _link) = leo_window(&bench, true, false).await;
+    update(
+        &mut window,
+        Message::List(list::Message::Check {
+            conversation: rows[0],
+            range: false,
+        }),
+    )
+    .await;
+    let (tools, bar) = offered(&window, rows[0]);
+    assert!(tools.iter().any(|t| t == "later"), "{tools:?}");
+    assert_eq!(bar, ["archive", "read", "later", "uncheck"]);
+    update(&mut window, Message::Triage(Msg::Key(Key::Trash))).await;
+    assert!(window.trash_ask().is_none());
+    drop(window);
+    drop(fake);
+
+    // And a `\Trash` mailbox: everything.
+    let (mut window, _fake, _link) = leo_window(&bench, true, true).await;
+    update(
+        &mut window,
+        Message::List(list::Message::Check {
+            conversation: rows[0],
+            range: false,
+        }),
+    )
+    .await;
+    assert_eq!(
+        offered(&window, rows[0]).1,
+        ["archive", "read", "later", "trash", "uncheck"]
+    );
+}

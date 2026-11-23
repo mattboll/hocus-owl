@@ -124,6 +124,7 @@ fn frame<'a>(list: &'a List, look: Look) -> Element<'a, Message> {
         gmail: true,
         fill: false,
         picker: None,
+        offers: owl_window::triage::Offers::ALL,
     };
     let paper = look.t.paper;
     row![

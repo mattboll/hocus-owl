@@ -93,6 +93,7 @@ impl Search {
                             uncheck: Msg::Uncheck,
                             picker,
                             close: Msg::Later(later::Msg::Close),
+                            offers: shown.offers_checked(),
                         },
                     ));
                 }
@@ -236,6 +237,7 @@ impl Search {
             row,
             |act| Msg::Act(act, Some(id)),
             Msg::Later(later::Msg::Open(From::Hit(id))),
+            target.map_or(crate::triage::Offers::ALL, |t| t.offers),
         )
         .on_press(Msg::Press(id));
         match cx.picker.filter(|p| p.from == From::Hit(id)) {

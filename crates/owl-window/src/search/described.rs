@@ -54,6 +54,7 @@ impl Search {
                     Msg::Trash,
                     Msg::Uncheck,
                 ],
+                shown.offers_checked(),
                 acts,
             ));
         }
@@ -109,6 +110,7 @@ impl Search {
                     },
                     |act| Msg::Act(act, Some(id)),
                     Msg::Later(crate::later::Msg::Open(crate::later::From::Hit(id))),
+                    target.map_or(crate::triage::Offers::ALL, |t| t.offers),
                     acts,
                 ));
             }

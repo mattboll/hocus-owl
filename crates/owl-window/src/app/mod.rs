@@ -650,6 +650,7 @@ impl Window {
                     kept: settings.kept,
                     store: self.store(&account.id).cloned(),
                     apart: agents_apart(account),
+                    offers: self.offers(&account.id),
                 })
             })
             .collect();
@@ -833,6 +834,20 @@ impl Window {
                 .picker
                 .as_ref()
                 .filter(|p| p.from == crate::later::From::Reader),
+            offers: self.offers(&reading.id),
+        }
+    }
+
+    /// What `account`'s server lets the window offer (triage.md, section
+    /// 12, choice 7): Gmail everything; a plain server no Ranger, Plus
+    /// tard nor Corbeille without UIDPLUS, no Corbeille without `\Trash`,
+    /// as its store last saw it.
+    pub fn offers(&self, account: &AccountId) -> crate::triage::Offers {
+        use crate::triage::Offers;
+        let gmail = self.rights(account).is_none_or(sidebar::gmail);
+        match self.sidebar.counts(account) {
+            Some(counts) => Offers::of(counts.moves, gmail || counts.trash),
+            None => Offers::ALL,
         }
     }
 

@@ -30,6 +30,8 @@ pub struct Cx<'a> {
     pub linked: bool,
     /// The Plus tard picker, when open from the toolbar or `b`.
     pub picker: Option<&'a crate::later::Picker>,
+    /// What the account's server lets the window offer.
+    pub offers: crate::triage::Offers,
 }
 
 impl Cx<'_> {
@@ -142,7 +144,7 @@ impl Reader {
         let mut tools = row![].spacing(2).align_y(Alignment::Center);
         if let Some(row) = shown.read.as_ref().and_then(|r| r.row.as_ref()) {
             let lang = cx.lang;
-            if !row.trashed {
+            if !row.trashed && cx.offers.later {
                 let later =
                     ui::tool_button(cx.look, Icon::Clock, owl_words::later::TITLE.get(lang))
                         .key("b")
@@ -160,17 +162,27 @@ impl Reader {
                 ));
             }
             let first = if row.trashed {
-                ui::tool_button(cx.look, Icon::Inbox, triage::UNTRASH.get(lang))
-                    .on_press_maybe(cx.linked.then_some(Msg::Act(Act::Untrash)))
-            } else if row.inbox {
-                ui::tool_button(cx.look, Icon::Archive, triage::ARCHIVE.get(lang))
-                    .key("e")
-                    .on_press_maybe(cx.linked.then_some(Msg::Act(Act::Archive)))
+                Some(
+                    ui::tool_button(cx.look, Icon::Inbox, triage::UNTRASH.get(lang))
+                        .on_press_maybe(cx.linked.then_some(Msg::Act(Act::Untrash))),
+                )
+            } else if !row.inbox {
+                Some(
+                    ui::tool_button(cx.look, Icon::Inbox, triage::TO_INBOX.get(lang))
+                        .on_press_maybe(cx.linked.then_some(Msg::Act(Act::ToInbox))),
+                )
+            } else if cx.offers.archive {
+                Some(
+                    ui::tool_button(cx.look, Icon::Archive, triage::ARCHIVE.get(lang))
+                        .key("e")
+                        .on_press_maybe(cx.linked.then_some(Msg::Act(Act::Archive))),
+                )
             } else {
-                ui::tool_button(cx.look, Icon::Inbox, triage::TO_INBOX.get(lang))
-                    .on_press_maybe(cx.linked.then_some(Msg::Act(Act::ToInbox)))
+                None
             };
-            tools = tools.push(first);
+            if let Some(first) = first {
+                tools = tools.push(first);
+            }
             tools = tools.push(
                 ui::tool_button(cx.look, Icon::Unread, triage::UNREAD.get(lang))
                     .key("⇧u")

@@ -13,7 +13,7 @@ use crate::clock::Clock;
 use crate::fonts;
 use crate::later::{self, From, Picker};
 use crate::theme::Look;
-use crate::triage::{Act, grouped};
+use crate::triage::{Act, Offers, grouped};
 use crate::ui::{self, Icon, chip, day_header};
 
 /// The list's width (section 4).
@@ -112,6 +112,8 @@ pub struct Context<'a> {
     /// The Plus tard picker, when open: hung under its row or the batch
     /// bar's button.
     pub picker: Option<&'a Picker>,
+    /// What the account's server lets the window offer.
+    pub offers: Offers,
 }
 
 impl List {
@@ -198,6 +200,7 @@ impl List {
                     uncheck: Message::Uncheck,
                     picker,
                     close: Message::Later(later::Msg::Close),
+                    offers: cx.offers,
                 },
             ));
         }
@@ -246,11 +249,15 @@ impl List {
                     ui::fold_head(look, &fold.title, fold.mails.len() as u64, fold_line(fold))
                         .open(self.open_folds.contains(&fold.source))
                         .cursor(self.cursor.as_ref() == Some(&spot))
-                        .on_press(Message::Press(spot))
-                        .archive(
-                            triage::READ_AND_ARCHIVE.get(cx.lang),
-                            Message::ArchiveFold(fold.source.clone()),
-                        );
+                        .on_press(Message::Press(spot));
+                let piece = if cx.offers.archive {
+                    piece.archive(
+                        triage::READ_AND_ARCHIVE.get(cx.lang),
+                        Message::ArchiveFold(fold.source.clone()),
+                    )
+                } else {
+                    piece
+                };
                 return container(piece)
                     .padding(Padding::default().left(8.0).right(8.0))
                     .into();
@@ -323,6 +330,7 @@ impl List {
             row,
             |act| Message::Act(act, Some(row.conversation)),
             Message::Later(later::Msg::Open(From::Row(row.conversation))),
+            cx.offers,
         );
         let r = r.on_press(Message::Press(spot));
         match cx.picker.filter(|p| p.from == From::Row(row.conversation)) {
@@ -378,16 +386,20 @@ pub(crate) fn with_actions<Message>(
     row: &RowRead,
     act: impl Fn(Act) -> Message,
     later: Message,
+    offers: Offers,
 ) -> ui::row::Row<Message> {
-    let r = if row.trashed {
+    let mut r = if row.trashed {
         r.action(Icon::Inbox, act(Act::Untrash))
-    } else if row.inbox {
-        r.action(Icon::Archive, act(Act::Archive))
-            .action(Icon::Clock, later)
-    } else {
+    } else if !row.inbox {
         r.action(Icon::Inbox, act(Act::ToInbox))
-            .action(Icon::Clock, later)
+    } else if offers.archive {
+        r.action(Icon::Archive, act(Act::Archive))
+    } else {
+        r
     };
+    if !row.trashed && offers.later {
+        r = r.action(Icon::Clock, later);
+    }
     if row.unread {
         r.action(Icon::Check, act(Act::Read))
     } else {
@@ -405,6 +417,8 @@ pub(crate) struct Batch<'a, Message> {
     /// The picker, open from the bar: hung under "Plus tard".
     pub picker: Option<Element<'a, Message>>,
     pub close: Message,
+    /// What the accounts checked let the window offer.
+    pub offers: Offers,
 }
 
 /// The bar over a list while conversations are checked (section 6): how
@@ -418,23 +432,31 @@ pub(crate) fn batch_bar<'a, Message: Clone + 'a>(
     act: impl Fn(Act) -> Message,
     more: Batch<'a, Message>,
 ) -> Element<'a, Message> {
+    let offers = more.offers;
     let first = match first {
-        Act::Untrash => ui::button(look, triage::UNTRASH.get(lang))
-            .small()
-            .primary()
-            .icon(Icon::Inbox)
-            .on_press(act(Act::Untrash)),
-        Act::ToInbox => ui::button(look, triage::TO_INBOX.get(lang))
-            .small()
-            .primary()
-            .icon(Icon::Inbox)
-            .on_press(act(Act::ToInbox)),
-        _ => ui::button(look, triage::READ_AND_ARCHIVE.get(lang))
-            .small()
-            .primary()
-            .icon(Icon::Archive)
-            .key("e")
-            .on_press(act(Act::Archive)),
+        Act::Untrash => Some(
+            ui::button(look, triage::UNTRASH.get(lang))
+                .small()
+                .primary()
+                .icon(Icon::Inbox)
+                .on_press(act(Act::Untrash)),
+        ),
+        Act::ToInbox => Some(
+            ui::button(look, triage::TO_INBOX.get(lang))
+                .small()
+                .primary()
+                .icon(Icon::Inbox)
+                .on_press(act(Act::ToInbox)),
+        ),
+        _ if !offers.archive => None,
+        _ => Some(
+            ui::button(look, triage::READ_AND_ARCHIVE.get(lang))
+                .small()
+                .primary()
+                .icon(Icon::Archive)
+                .key("e")
+                .on_press(act(Act::Archive)),
+        ),
     };
     let later = ui::button(look, owl_words::later::TITLE.get(lang))
         .small()
@@ -444,29 +466,35 @@ pub(crate) fn batch_bar<'a, Message: Clone + 'a>(
         Some(picker) => ui::anchored(later, Some(picker), more.close).into(),
         None => later.into(),
     };
-    ui::batch(look, triage::checked(lang, grouped(lang, n)))
-        .action(first)
-        .action(
-            ui::button(look, triage::READ.get(lang))
-                .small()
-                .key("⇧i")
-                .on_press(act(Act::Read)),
-        )
-        .action(later)
-        .action(
+    let mut bar = ui::batch(look, triage::checked(lang, grouped(lang, n)));
+    if let Some(first) = first {
+        bar = bar.action(first);
+    }
+    bar = bar.action(
+        ui::button(look, triage::READ.get(lang))
+            .small()
+            .key("⇧i")
+            .on_press(act(Act::Read)),
+    );
+    if offers.later {
+        bar = bar.action(later);
+    }
+    if offers.trash {
+        bar = bar.action(
             ui::button(look, triage::TRASH.get(lang))
                 .small()
                 .kind(ui::button::Kind::GhostWarning)
                 .key("#")
                 .on_press(more.trash),
-        )
-        .action(
-            ui::button(look, triage::UNCHECK.get(lang))
-                .small()
-                .ghost()
-                .on_press(more.uncheck),
-        )
-        .into()
+        );
+    }
+    bar.action(
+        ui::button(look, triage::UNCHECK.get(lang))
+            .small()
+            .ghost()
+            .on_press(more.uncheck),
+    )
+    .into()
 }
 
 /// How a list shows its rows.

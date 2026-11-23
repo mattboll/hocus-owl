@@ -73,6 +73,52 @@ impl Act {
     }
 }
 
+/// The gestures an account's server lets the window offer (section 12,
+/// choice 7): without UIDPLUS, no Ranger, Plus tard nor Corbeille;
+/// without a `\Trash` mailbox, no Corbeille.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Offers {
+    pub archive: bool,
+    pub later: bool,
+    pub trash: bool,
+}
+
+impl Offers {
+    /// Everything: Gmail, or a server not known to lack anything.
+    pub const ALL: Offers = Offers {
+        archive: true,
+        later: true,
+        trash: true,
+    };
+
+    /// What `moves` (UIDPLUS) and `trash` (a `\Trash` mailbox) allow.
+    pub fn of(moves: bool, trash: bool) -> Offers {
+        Offers {
+            archive: moves,
+            later: moves,
+            trash: moves && trash,
+        }
+    }
+
+    pub fn allows(self, act: Act) -> bool {
+        match act {
+            Act::Archive => self.archive,
+            Act::Later { .. } => self.later,
+            Act::Trash => self.trash,
+            Act::Read | Act::Unread | Act::ToInbox | Act::Untrash => true,
+        }
+    }
+
+    /// What both offer: a batch over several accounts.
+    pub fn and(self, other: Offers) -> Offers {
+        Offers {
+            archive: self.archive && other.archive,
+            later: self.later && other.later,
+            trash: self.trash && other.trash,
+        }
+    }
+}
+
 /// The triage keys (section 6), when no field has them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Key {

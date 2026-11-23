@@ -195,6 +195,9 @@ impl Window {
         let clock = self.clock;
         match msg {
             later::Msg::Open(from) => {
+                if !self.offered(from, |o| o.later) {
+                    return Task::none();
+                }
                 let n = match from {
                     From::Batch => self.checked_count(),
                     From::Row(_) | From::Hit(_) | From::Reader => 1,
@@ -277,10 +280,30 @@ impl Window {
         }
     }
 
+    /// Whether what `from` names lets the window offer `what`.
+    fn offered(&self, from: From, what: impl Fn(crate::triage::Offers) -> bool) -> bool {
+        let offers = match from {
+            From::Row(_) => self.list.account().map(|a| self.offers(a)),
+            From::Hit(id) => self.search.shown().and_then(|shown| {
+                let hit = shown.hit(id)?;
+                shown.account(hit).map(|target| target.offers)
+            }),
+            From::Batch => Some(match self.search.shown() {
+                Some(shown) => shown.offers_checked(),
+                None => self
+                    .list
+                    .account()
+                    .map_or(crate::triage::Offers::ALL, |a| self.offers(a)),
+            }),
+            From::Reader => self.opened().map(|(account, _)| self.offers(&account)),
+        };
+        offers.is_some_and(what)
+    }
+
     /// "Corbeille", `#`: its sheet asks first, for what is checked.
     pub(super) fn ask_trash(&mut self) -> Task<Message> {
         let n = self.checked_count();
-        if n == 0 {
+        if n == 0 || !self.offered(From::Batch, |o| o.trash) {
             return Task::none();
         }
         let gmail = |account: &AccountId| self.rights(account).is_none_or(crate::sidebar::gmail);
@@ -482,6 +505,15 @@ impl Window {
         let Some(client) = self.link.client() else {
             return Task::none();
         };
+        // A gesture the account's server does not allow is never asked,
+        // whatever asked it (a key, a stale view).
+        let targets: Vec<(AccountId, Vec<ConversationId>)> = targets
+            .into_iter()
+            .filter(|(account, _)| self.offers(account).allows(act))
+            .collect();
+        if targets.is_empty() {
+            return Task::none();
+        }
         let n: u64 = targets.iter().map(|(_, c)| c.len() as u64).sum();
         let words = triage::done(self.lang, act, n, subject.as_deref(), &self.clock);
         // Offline: it shows here, and leaves when the network is back.

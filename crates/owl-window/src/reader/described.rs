@@ -33,7 +33,7 @@ impl Reader {
         // The toolbar.
         let mut tools = Node::new("reader:tools", Role::Toolbar, "");
         if let Some(row) = shown.read.as_ref().and_then(|r| r.row.as_ref()) {
-            if !row.trashed {
+            if !row.trashed && cx.offers.later {
                 let node = Node::new(
                     "reader:later",
                     Role::Button,
@@ -60,6 +60,9 @@ impl Reader {
                 (key, words, act),
                 ("reader:unread", triage::UNREAD, Act::Unread),
             ] {
+                if !cx.offers.allows(act) {
+                    continue;
+                }
                 let node = Node::new(key, Role::Button, words.get(lang)).disabled(!cx.linked);
                 tools = tools.child(if cx.linked {
                     acts.click(node, Msg::Act(act))

@@ -10,7 +10,7 @@ use super::{Item, List, Message, Place, Spot};
 use crate::a11y::{Acts, Node, Role, join};
 use crate::clock::Clock;
 use crate::later::{self, From};
-use crate::triage::{Act, grouped};
+use crate::triage::{Act, Offers, grouped};
 
 impl List {
     /// The key of the node the keys are on, for the screen reader's focus.
@@ -29,6 +29,7 @@ impl List {
         lang: Lang,
         account: &str,
         gmail: bool,
+        offers: Offers,
         acts: &mut Acts<Message>,
     ) -> Node {
         let entries = self.listing.entries.len();
@@ -62,6 +63,7 @@ impl List {
                     Message::Trash,
                     Message::Uncheck,
                 ],
+                offers,
                 acts,
             ));
         }
@@ -77,9 +79,9 @@ impl List {
         let mut mails: Option<Node> = None;
         for i in self.on_screen() {
             let node = match self.items.get(i).copied() {
-                Some(Item::Row(n)) => self.conversation(lang, gmail, n, entries, acts),
+                Some(Item::Row(n)) => self.conversation(lang, gmail, offers, n, entries, acts),
                 Some(Item::Head(f)) => {
-                    fold_at(f).and_then(|at| self.fold(lang, f, at, entries, acts))
+                    fold_at(f).and_then(|at| self.fold(lang, f, at, entries, offers, acts))
                 }
                 Some(Item::Mail(f, m)) => {
                     let (Some(fold), Some(mail)) =
@@ -118,6 +120,7 @@ impl List {
         &self,
         lang: Lang,
         gmail: bool,
+        offers: Offers,
         n: usize,
         entries: usize,
         acts: &mut Acts<Message>,
@@ -160,6 +163,7 @@ impl List {
                 },
                 |act| Message::Act(act, Some(id)),
                 Message::Later(later::Msg::Open(From::Row(id))),
+                offers,
                 acts,
             ));
         }
@@ -172,6 +176,7 @@ impl List {
         f: usize,
         at: usize,
         entries: usize,
+        offers: Offers,
         acts: &mut Acts<Message>,
     ) -> Option<Node> {
         let fold = self.listing.folds.get(f)?;
@@ -188,11 +193,13 @@ impl List {
             triage::READ_AND_ARCHIVE.get(lang),
         );
         let archive = acts.click(archive, Message::ArchiveFold(fold.source.clone()));
-        let node = Node::new(key, Role::Row, name)
+        let mut node = Node::new(key, Role::Row, name)
             .expanded(self.open_folds.contains(&fold.source))
             .selected(self.cursor.as_ref() == Some(&spot))
-            .set(at + 1, entries)
-            .child(archive);
+            .set(at + 1, entries);
+        if offers.archive {
+            node = node.child(archive);
+        }
         Some(acts.click(node, Message::Press(spot)))
     }
 
@@ -286,6 +293,7 @@ pub(crate) fn row_tools<M: Clone>(
     check: M,
     act: impl Fn(Act) -> M,
     later: M,
+    offers: Offers,
     acts: &mut Acts<M>,
 ) -> Vec<Node> {
     let mut out = Vec::new();
@@ -309,9 +317,11 @@ pub(crate) fn row_tools<M: Clone>(
         (Act::Unread, triage::KEEP_UNREAD, "unread")
     };
     let (a, words, name) = first;
-    let node = Node::new(format!("{key}:{name}"), Role::Button, words.get(lang));
-    out.push(acts.click(node, act(a)));
-    if !row.trashed {
+    if offers.allows(a) {
+        let node = Node::new(format!("{key}:{name}"), Role::Button, words.get(lang));
+        out.push(acts.click(node, act(a)));
+    }
+    if !row.trashed && offers.later {
         let node = Node::new(
             format!("{key}:later"),
             Role::Button,
@@ -326,6 +336,7 @@ pub(crate) fn row_tools<M: Clone>(
 }
 
 /// The batch bar, for screen readers: a toolbar named by its count.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn batch_bar<M: Clone>(
     lang: Lang,
     key: &str,
@@ -333,6 +344,7 @@ pub(crate) fn batch_bar<M: Clone>(
     first: Act,
     act: impl Fn(Act) -> M,
     [later, trash, uncheck]: [M; 3],
+    offers: Offers,
     acts: &mut Acts<M>,
 ) -> Node {
     let mut bar = Node::new(key, Role::Toolbar, triage::checked(lang, grouped(lang, n)));
@@ -342,14 +354,25 @@ pub(crate) fn batch_bar<M: Clone>(
         _ => (Act::Archive, triage::READ_AND_ARCHIVE, "archive"),
     };
     for (a, words, name) in [first, (Act::Read, triage::READ, "read")] {
+        if !offers.allows(a) {
+            continue;
+        }
         let node = Node::new(format!("{key}:{name}"), Role::Button, words.get(lang));
         bar = bar.child(acts.click(node, act(a)));
     }
-    for (name, words, message) in [
-        ("later", owl_words::later::TITLE.get(lang), later),
-        ("trash", triage::TRASH.get(lang), trash),
-        ("uncheck", triage::UNCHECK.get(lang), uncheck),
+    for (name, words, message, offered) in [
+        (
+            "later",
+            owl_words::later::TITLE.get(lang),
+            later,
+            offers.later,
+        ),
+        ("trash", triage::TRASH.get(lang), trash, offers.trash),
+        ("uncheck", triage::UNCHECK.get(lang), uncheck, true),
     ] {
+        if !offered {
+            continue;
+        }
         let node = Node::new(format!("{key}:{name}"), Role::Button, words);
         bar = bar.child(acts.click(node, message));
     }

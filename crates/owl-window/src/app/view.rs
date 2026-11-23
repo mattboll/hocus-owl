@@ -167,6 +167,7 @@ impl Window {
                 picker: self
                     .picker()
                     .filter(|p| p.from != crate::later::From::Reader),
+                offers: self.offers(&account.id),
             };
             self.list.view(cx).map(Message::List)
         };
