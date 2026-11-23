@@ -83,13 +83,7 @@ async fn an_account_added_from_gnome_s_accounts_waits_for_the_go() {
         dovecot.addr(),
         Gmail::new(Locale::French).tokens(goa.tokens()),
     );
-    let imap = proxy.addr().to_string();
-    let _daemon = bench
-        .start_daemon_with(&[
-            ("DBUS_SESSION_BUS_ADDRESS", bus.address()),
-            ("OWL_TEST_IMAP", &imap),
-        ])
-        .await;
+    let _daemon = bench.start_daemon_on(bus, &proxy).await;
     let recorder = Recorder::start(
         bench.sandbox.root().join("recorder.sock"),
         bench.paths.socket(),
@@ -235,14 +229,8 @@ async fn an_imap_server_found_refused_then_added_and_a_second_closed_at_step_2()
             .app_password(BRUNO, BRUNO_PASSWORD),
     );
     let layer = proxy.gmail_layer();
-    let imap = proxy.addr().to_string();
     // No GNOME accounts on this bus.
-    let _daemon = bench
-        .start_daemon_with(&[
-            ("DBUS_SESSION_BUS_ADDRESS", bus.address()),
-            ("OWL_TEST_IMAP", &imap),
-        ])
-        .await;
+    let _daemon = bench.start_daemon_on(bus, &proxy).await;
     let recorder = Recorder::start(
         bench.sandbox.root().join("recorder.sock"),
         bench.paths.socket(),
@@ -410,7 +398,6 @@ async fn a_refused_sign_in_mended_through_gnome_and_with_a_new_password() {
             .tokens(goa.tokens())
             .app_password(BRUNO, BRUNO_PASSWORD),
     );
-    let imap = proxy.addr().to_string();
     let path = bench.paths.config_file();
     fs::create_dir_all(path.parent().unwrap()).unwrap();
     fs::write(
@@ -430,12 +417,7 @@ async fn a_refused_sign_in_mended_through_gnome_and_with_a_new_password() {
     keys.store_app_password(&id("perso"), &Secret::new("an-old-app-password"))
         .await
         .unwrap();
-    let _daemon = bench
-        .start_daemon_with(&[
-            ("DBUS_SESSION_BUS_ADDRESS", bus.address()),
-            ("OWL_TEST_IMAP", &imap),
-        ])
-        .await;
+    let _daemon = bench.start_daemon_on(bus, &proxy).await;
     let recorder = Recorder::start(
         bench.sandbox.root().join("recorder.sock"),
         bench.paths.socket(),

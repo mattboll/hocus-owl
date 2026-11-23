@@ -90,13 +90,7 @@ async fn every_flow_of_the_window_leaves_the_server_as_it_was() {
             .tokens(goa.tokens())
             .app_password(PERSO, PASSWORD),
     );
-    let imap = proxy.addr().to_string();
-    let _daemon = bench
-        .start_daemon_with(&[
-            ("DBUS_SESSION_BUS_ADDRESS", bus.address()),
-            ("OWL_TEST_IMAP", &imap),
-        ])
-        .await;
+    let _daemon = bench.start_daemon_on(bus, &proxy).await;
     let (desktop, _, _) = reader_desktop(&bench);
     let mut w = Driven::start(&bench, &bench.paths.socket(), desktop);
 

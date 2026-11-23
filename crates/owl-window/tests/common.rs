@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 use iced::Task;
 use iced::futures::StreamExt;
 use iced::futures::channel::mpsc;
-use owl_bench::{Helper, Sandbox};
+use owl_bench::{Helper, PrivateBus, Proxy, Sandbox};
 use owl_config::{Colour, Paths, Presence, Provider, SignInMethod};
 use owl_link::{
     AccountRights, AccountSettings, AccountStatus, AccountsAnswer, BudgetStatus, CopyStatus, Event,
@@ -189,6 +189,17 @@ impl Bench {
 
     /// The background process with `vars` on top of the sandbox's: the
     /// bench's bus, its IMAP server.
+    /// The background process on `bus` (GNOME's accounts, the keyring),
+    /// its IMAP through `proxy`.
+    pub async fn start_daemon_on(&self, bus: &PrivateBus<'_>, proxy: &Proxy) -> Helper {
+        let imap = proxy.addr().to_string();
+        self.start_daemon_with(&[
+            ("DBUS_SESSION_BUS_ADDRESS", bus.address()),
+            ("OWL_TEST_IMAP", &imap),
+        ])
+        .await
+    }
+
     pub async fn start_daemon_with(&self, vars: &[(&str, &str)]) -> Helper {
         self.daemons.set(self.daemons.get() + 1);
         let log = self

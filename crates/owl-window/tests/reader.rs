@@ -476,13 +476,7 @@ async fn a_header_only_message_is_copied_now_and_drawn_whole() {
         dovecot.addr(),
         Gmail::new(Locale::French).tokens(goa.tokens()),
     );
-    let imap = proxy.addr().to_string();
-    let _daemon = bench
-        .start_daemon_with(&[
-            ("DBUS_SESSION_BUS_ADDRESS", bus.address()),
-            ("OWL_TEST_IMAP", &imap),
-        ])
-        .await;
+    let _daemon = bench.start_daemon_on(&bus, &proxy).await;
     // The account added as the sheets would, its copy started.
     let link = owl_link::Client::connect(&bench.paths.socket(), Hello::new(Speaker::Window))
         .await
