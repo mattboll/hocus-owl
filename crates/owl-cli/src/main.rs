@@ -13,10 +13,10 @@ use std::process::ExitCode;
 
 use owl_config::Paths;
 use owl_link::{
-    AccountStatus, CallError, Client, CopyAction, Hello, LinkError, PROTOCOL, Phase, Request,
-    ShowAnswer, StatusAnswer, SyncState, SyncStatus, WireStatus,
+    AccountStatus, CallError, Client, CopyAction, Hello, LinkError, Phase, Request, ShowAnswer,
+    Speaker, StatusAnswer, SyncState, SyncStatus, WireStatus,
 };
-use owl_types::{AccountId, AgentName, Origin};
+use owl_types::{AccountId, AgentName};
 
 use owl_words::status;
 
@@ -167,11 +167,7 @@ fn window() -> ExitCode {
         }
     };
     let shown = runtime.block_on(async {
-        let hello = Hello {
-            protocol: PROTOCOL,
-            client: Origin::Cli,
-            agent: None,
-        };
+        let hello = Hello::new(Speaker::Cli);
         let client = match Client::connect(&paths.socket(), hello).await {
             Ok(client) => client,
             Err(LinkError::Io(e))
@@ -254,11 +250,7 @@ enum Command {
 }
 
 async fn run(paths: &Paths, command: Command) -> Said {
-    let hello = Hello {
-        protocol: PROTOCOL,
-        client: Origin::Cli,
-        agent: None,
-    };
+    let hello = Hello::new(Speaker::Cli);
     let socket = paths.socket();
     let client = match Client::connect(&socket, hello).await {
         Ok(client) => client,

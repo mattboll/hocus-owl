@@ -8,9 +8,9 @@
 
 use std::sync::Arc;
 
-use owl_link::{AddAccount, Hello, PROTOCOL, Request, SyncState};
+use owl_link::{AddAccount, Hello, Request, Speaker, SyncState};
 use owl_store::{Audience, ConversationId};
-use owl_types::{LocalId, Origin};
+use owl_types::LocalId;
 use owl_window::Message;
 use owl_window::desktop::Desktop;
 use owl_window::list::{self, Opened, Spot};
@@ -484,16 +484,9 @@ async fn a_header_only_message_is_copied_now_and_drawn_whole() {
         ])
         .await;
     // The account added as the sheets would, its copy started.
-    let link = owl_link::Client::connect(
-        &bench.paths.socket(),
-        Hello {
-            protocol: PROTOCOL,
-            client: Origin::Window,
-            agent: None,
-        },
-    )
-    .await
-    .unwrap();
+    let link = owl_link::Client::connect(&bench.paths.socket(), Hello::new(Speaker::Window))
+        .await
+        .unwrap();
     let tried: owl_link::TrySignInAnswer = link
         .typed(Request::TrySignIn {
             address: ADDRESS.to_owned(),

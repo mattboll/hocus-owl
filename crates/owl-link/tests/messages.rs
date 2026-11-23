@@ -7,11 +7,11 @@ use owl_config::{Colour, Presence, SignInMethod};
 use owl_link::{
     AccountStatus, AddAccount, Answer, AppPassword, BudgetStatus, ClientLine, CopyAction,
     CopyStatus, Event, GestureAnswer, Hello, PROTOCOL, Phase, Problem, Request, ServerLine,
-    StatusAnswer, StoreAt, SubscribeAnswer, SyncState, SyncStatus, UndoAnswer, Unread, VERSION,
-    Welcome, WireStatus, answer_as,
+    Speaker, StatusAnswer, StoreAt, SubscribeAnswer, SyncState, SyncStatus, UndoAnswer, Unread,
+    VERSION, Welcome, WireStatus, answer_as, code,
 };
 use owl_link::{DesktopAccount, DesktopAccountsAnswer, GoogleKind, SurveyEvent};
-use owl_types::{AccountId, AgentName, Gesture, GestureKind, LocalId, Origin, Reason};
+use owl_types::{AccountId, AgentName, Gesture, GestureKind, LocalId, Reason};
 use serde_json::{Value, json};
 
 fn account(id: &str) -> AccountId {
@@ -19,15 +19,12 @@ fn account(id: &str) -> AccountId {
 }
 
 fn hello(agent: Option<&str>) -> Hello {
-    Hello {
-        protocol: PROTOCOL,
-        client: if agent.is_some() {
-            Origin::Mcp
-        } else {
-            Origin::Window
+    Hello::new(match agent {
+        Some(agent) => Speaker::Mcp {
+            agent: AgentName::new(agent).unwrap(),
         },
-        agent: agent.map(|a| AgentName::new(a).unwrap()),
-    }
+        None => Speaker::Window,
+    })
 }
 
 fn requests() -> Vec<Request> {
@@ -282,6 +279,22 @@ fn the_spec_s_example_lines_read() {
             r#"{"hello": {"protocol": 1, "client": "mcp", "agent": "secretaire"}}"#
         ),
         Ok(hello(Some("secretaire")))
+    );
+    // An MCP server names its agent; the user's programs never do (an
+    // agent beside them is not read).
+    assert_eq!(
+        ClientLine::parse_hello(r#"{"hello": {"protocol": 1, "client": "mcp"}}"#)
+            .unwrap_err()
+            .code,
+        code::AGENT_UNNAMED
+    );
+    assert_eq!(
+        ClientLine::parse_hello(r#"{"hello": {"protocol": 1, "client": "window"}}"#),
+        Ok(hello(None))
+    );
+    assert_eq!(
+        serde_json::to_value(hello(Some("secretaire"))).unwrap(),
+        json!({"protocol": 1, "client": "mcp", "agent": "secretaire"})
     );
     assert_eq!(
         ServerLine::parse(

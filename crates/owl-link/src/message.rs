@@ -35,6 +35,8 @@ pub mod code {
     pub const LINE_TOO_LONG: &str = "line_too_long";
     /// A first line that is not a hello.
     pub const HELLO_FIRST: &str = "hello_first";
+    /// An MCP server's hello that names no agent.
+    pub const AGENT_UNNAMED: &str = "agent_unnamed";
     /// A line that is not a JSON object with a request's `id`.
     pub const BAD_LINE: &str = "bad_line";
     pub const UNKNOWN_REQUEST: &str = "unknown_request";
@@ -78,10 +80,47 @@ impl std::fmt::Display for Problem {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Hello {
     pub protocol: u32,
-    pub client: Origin,
+    /// Who speaks: on the line, `client`, and `agent` for an MCP server.
+    #[serde(flatten)]
+    pub speaker: Speaker,
+}
+
+/// Who says hello: one of the user's programs, or an MCP server for the
+/// agent it speaks for. An MCP server always names one; the user's
+/// programs never do.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "client", rename_all = "snake_case")]
+pub enum Speaker {
+    Window,
+    Cli,
+    Mcp { agent: AgentName },
+}
+
+impl Hello {
+    /// `speaker`'s hello, in this protocol.
+    pub fn new(speaker: Speaker) -> Hello {
+        Hello {
+            protocol: PROTOCOL,
+            speaker,
+        }
+    }
+
+    /// The program that speaks.
+    pub fn origin(&self) -> Origin {
+        match self.speaker {
+            Speaker::Window => Origin::Window,
+            Speaker::Cli => Origin::Cli,
+            Speaker::Mcp { .. } => Origin::Mcp,
+        }
+    }
+
     /// The agent an MCP server speaks for.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub agent: Option<AgentName>,
+    pub fn agent(&self) -> Option<&AgentName> {
+        match &self.speaker {
+            Speaker::Mcp { agent } => Some(agent),
+            Speaker::Window | Speaker::Cli => None,
+        }
+    }
 }
 
 /// The background process's answer to a hello.
@@ -722,8 +761,17 @@ impl ClientLine {
         if hello.get("protocol").and_then(Value::as_u64) != Some(u64::from(PROTOCOL)) {
             return Err(Problem::protocol());
         }
-        serde_json::from_value(hello.clone())
-            .map_err(|e| Problem::new(code::HELLO_FIRST, format!("The hello does not read: {e}.")))
+        serde_json::from_value(hello.clone()).map_err(|e| {
+            if hello.get("client").and_then(Value::as_str) == Some("mcp")
+                && hello.get("agent").is_none_or(Value::is_null)
+            {
+                return Problem::new(
+                    code::AGENT_UNNAMED,
+                    "An MCP server names the agent it speaks for (hocus-owl mcp --agent NAME).",
+                );
+            }
+            Problem::new(code::HELLO_FIRST, format!("The hello does not read: {e}."))
+        })
     }
 
     /// A line after the hello: a request, or why it is not one.

@@ -9,7 +9,6 @@ pub const NO_SUCH_ACCOUNT: &str = "no_such_account";
 pub const ACCOUNT_ERROR: &str = "account_error";
 pub const STORE_ERROR: &str = "store_error";
 pub const STOPPING: &str = "stopping";
-pub const AGENT_UNNAMED: &str = "agent_unnamed";
 /// What only the user may do, asked by an agent.
 pub const NOT_ALLOWED: &str = "not_allowed";
 

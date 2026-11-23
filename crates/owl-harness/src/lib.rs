@@ -14,7 +14,7 @@ mod seed;
 
 use std::time::Duration;
 
-use owl_link::{Hello, PROTOCOL};
+use owl_link::{Hello, Speaker};
 use owl_types::{AccountId, AgentName, Origin};
 
 pub use bench::{Bench, Setting, account};
@@ -31,11 +31,15 @@ pub fn id(name: &str) -> AccountId {
 }
 
 /// A client's hello: the user's program `client`, or an MCP server
-/// speaking for `agent`.
+/// speaking for `agent` (which only an MCP server names).
 pub fn hello(client: Origin, agent: Option<&str>) -> Hello {
-    Hello {
-        protocol: PROTOCOL,
-        client,
-        agent: agent.map(|a| AgentName::new(a).unwrap()),
-    }
+    let speaker = match (client, agent) {
+        (Origin::Window, None) => Speaker::Window,
+        (Origin::Cli, None) => Speaker::Cli,
+        (Origin::Mcp, Some(agent)) => Speaker::Mcp {
+            agent: AgentName::new(agent).unwrap(),
+        },
+        _ => panic!("a hello says an agent if and only if it is an MCP server's"),
+    };
+    Hello::new(speaker)
 }

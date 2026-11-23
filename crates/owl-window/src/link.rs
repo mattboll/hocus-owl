@@ -16,10 +16,10 @@ use std::time::Duration;
 use iced::futures::SinkExt;
 use iced::futures::channel::mpsc::Sender;
 use owl_link::{
-    AccountsAnswer, CallError, Client, Event, Hello, LinkError, PROTOCOL, Problem, StatusAnswer,
+    AccountsAnswer, CallError, Client, Event, Hello, LinkError, Problem, Speaker, StatusAnswer,
     Welcome,
 };
-use owl_types::{AccountId, Origin};
+use owl_types::AccountId;
 use tokio::time::Instant;
 
 /// How long a background process just started has to answer.
@@ -112,11 +112,7 @@ enum Failure {
 }
 
 fn hello() -> Hello {
-    Hello {
-        protocol: PROTOCOL,
-        client: Origin::Window,
-        agent: None,
-    }
+    Hello::new(Speaker::Window)
 }
 
 /// Connects, says hello as the window, reads the accounts (which
