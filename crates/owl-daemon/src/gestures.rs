@@ -97,11 +97,19 @@ pub(crate) async fn undo(
 ) -> Result<Value, Problem> {
     let (writer, allowed) = daemon.writer(id)?;
     let name = allowed.name.clone();
+    // A send still held is the most recent thing to undo (writing.md,
+    // section 10); an agent's Annuler never touches one.
+    if who(peer).actor == Actor::User
+        && let Some(cancelled) = crate::drafts::undo_held(&writer, &name).await?
+    {
+        return answer(cancelled);
+    }
     let settings = daemon.settings(id, allowed);
     match writer.undo(who(peer), settings).await {
         Err(Stopped) => Err(stopping(&name)),
         Ok(Ok(undone)) => answer(UndoAnswer {
             undone: undone.record.0,
+            entry: None,
             words: undone.to_string(),
             kind: Some(undone.kind),
             by: Some(undone.by),
@@ -291,7 +299,7 @@ async fn own_name(
 
 /// The account's language: its special mailboxes' names say it on Gmail
 /// (`[Gmail]/Tous les messages`), and on many servers; else the user's.
-async fn account_lang(writer: &Writer) -> Lang {
+pub(crate) async fn account_lang(writer: &Writer) -> Lang {
     let names = match writer.special_mailboxes().await {
         Ok(Ok(names)) => names,
         Ok(Err(e)) => {

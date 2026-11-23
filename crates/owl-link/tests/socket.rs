@@ -279,7 +279,7 @@ async fn an_unknown_request_is_answered_and_unknown_fields_ignored() {
     raw.send(r#"{"hello": {"protocol": 1, "client": "cli", "theme": "dark"}, "sent": 1}"#)
         .await;
     assert!(raw.line().await.unwrap().get("welcome").is_some());
-    raw.send(r#"{"id": 3, "req": "send", "account": "travail"}"#)
+    raw.send(r#"{"id": 3, "req": "send_later", "account": "travail"}"#)
         .await;
     let answer = raw.line().await.unwrap();
     assert_eq!(answer["id"], 3);

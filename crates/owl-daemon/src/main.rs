@@ -11,6 +11,7 @@ mod code;
 mod daemon;
 mod desktop;
 mod diagnosis;
+mod drafts;
 mod extract;
 mod finding;
 mod gestures;

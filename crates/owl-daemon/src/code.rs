@@ -52,3 +52,22 @@ pub const ERASE_FAILED: &str = "erase_failed";
 /// A message no longer where the server had it.
 pub const NOT_ON_SERVER: &str = "not_on_server";
 pub const DISK_FULL: &str = "disk_full";
+
+// Drafts and the outbox (writing.md, section 12).
+pub const NO_SUCH_DRAFT: &str = "no_such_draft";
+pub const NO_SUCH_ATTACHMENT: &str = "no_such_attachment";
+/// The draft or the entry is not where the request needs it: sent,
+/// discarded, in the outbox, past its hold.
+pub const NOT_NOW: &str = "not_now";
+/// A draft's text over 512 KiB, a file over what Gmail takes.
+pub const TOO_LARGE: &str = "too_large";
+/// A file to attach that cannot be read.
+pub const BAD_FILE: &str = "bad_file";
+/// The message answered is only headers here yet.
+pub const NOT_COPIED: &str = "not_copied";
+/// The draft cannot go as it is: no recipient, an address that does not
+/// parse, too large.
+pub const CANNOT_SEND: &str = "cannot_send";
+pub const NO_SUCH_ENTRY: &str = "no_such_entry";
+/// Sending from a server other than Gmail comes later (the MVP cut).
+pub const GMAIL_ONLY: &str = "gmail_only";

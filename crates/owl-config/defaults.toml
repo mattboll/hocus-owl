@@ -12,6 +12,7 @@ on = true
 # `sign-in = "goa"`, and `imap = "host:port"` only for `provider = "imap"`
 # (Gmail's server comes from GNOME's accounts, else imap.gmail.com:993).
 [account]
+display-name = ""         # the name mail sent shows beside the address; empty, the address alone
 colour = "#3b6ea8"
 presence = "notify"        # notify | window | on-demand
 provider = "gmail"         # gmail | imap

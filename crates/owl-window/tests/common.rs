@@ -748,6 +748,7 @@ pub fn accounts(colour: &str) -> Event {
         copy: None,
         settings: Some(AccountSettings {
             address: address.to_owned(),
+            display_name: String::new(),
             colour: Colour::try_from(colour.to_owned()).unwrap(),
             presence: Presence::Notify,
             provider: Provider::Gmail,

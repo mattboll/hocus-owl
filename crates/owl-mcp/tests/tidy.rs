@@ -219,6 +219,7 @@ async fn each_tool_acts_as_the_user_and_the_window_undoes_it() {
         set_apart_confidential: None,
         agents_do: Some(AgentsDo::Tidy),
         archive_folder: None,
+        display_name: None,
     })
     .await
     .unwrap();
@@ -586,6 +587,7 @@ async fn the_do_right_reaches_an_agent_at_its_next_call() {
         set_apart_confidential: None,
         agents_do: Some(agents_do),
         archive_folder: None,
+        display_name: None,
     };
     let one = json!({"account": "travail", "conversations": [conversation(&mcp, 1).await]});
     let read_only = "In \"Travail\", the user allows agents to read only; tidying needs \"Aussi \
