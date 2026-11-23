@@ -293,9 +293,12 @@ impl Writer {
         &self,
         conversation: owl_types::ConversationId,
     ) -> Result<Result<Recorded, GestureError>, Stopped> {
-        self.run(move |store| store.record_opening(conversation))
+        let opened = self
+            .run(move |store| store.record_opening(conversation))
             .await
-            .map_err(|Gone| Stopped)
+            .map_err(|Gone| Stopped);
+        self.outbox.ring();
+        opened
     }
 
     /// "Réessayer" on a refused record.
@@ -304,9 +307,12 @@ impl Writer {
         record: RecordId,
         settings: Settings,
     ) -> Result<Result<(), GestureError>, Stopped> {
-        self.run(move |store| store.retry(record, &Now(&settings)))
+        let retried = self
+            .run(move |store| store.retry(record, &Now(&settings)))
             .await
-            .map_err(|Gone| Stopped)
+            .map_err(|Gone| Stopped);
+        self.outbox.ring();
+        retried
     }
 
     /// "Laisser" on a refused record.

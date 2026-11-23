@@ -562,3 +562,77 @@ async fn a_new_gnome_id_found_signing_in_is_written_to_the_configuration() {
     );
     assert_eq!(sync_of(&client).await.state, SyncState::UpToDate);
 }
+
+/// Triage's budget (section 3): while the copy runs, a gesture the window
+/// asks for reaches the server within 3 s, on the watch connection beside
+/// the copy, and the copy goes on.
+#[tokio::test]
+async fn a_gesture_reaches_the_server_within_3_s_while_the_copy_runs() {
+    let bench = Bench::new();
+    let bus = bench.sandbox.bus();
+    let dovecot = bench.sandbox.gmail_dovecot();
+    seed(&dovecot, 10, 400, 2_000);
+    let goa = FakeGoa::start(&bus, [GoaAccount::google(GOA_ID, IDENTITY)]);
+    let proxy = Proxy::gmail(
+        dovecot.addr(),
+        Gmail::new(Locale::French).tokens(goa.tokens()),
+    );
+    let imap = proxy.addr().to_string();
+    let vars = [
+        ("DBUS_SESSION_BUS_ADDRESS", bus.address()),
+        ("OWL_TEST_IMAP", imap.as_str()),
+    ];
+    let daemon = bench.start_with(&vars).await;
+    let client = daemon.connect(Origin::Cli, None).await;
+    add(&client, &daemon).await;
+    // The rest's bodies take a while.
+    proxy.delay(Direction::ToClient, Duration::from_millis(10));
+    client.start_copy(id("travail")).await.unwrap();
+    let mut seen = Vec::new();
+    until(&client, &daemon, &mut seen, |s| {
+        s.state == SyncState::Copying && s.copy.phase == Phase::Rest
+    })
+    .await;
+    let message: i64 = rusqlite::Connection::open_with_flags(
+        bench.store_dir("travail").join(owl_store::DATABASE),
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )
+    .unwrap()
+    .query_row(
+        "SELECT id FROM messages WHERE message_id LIKE '%m1.sync@%'",
+        [],
+        |r| r.get(0),
+    )
+    .unwrap();
+    let window = daemon.connect(Origin::Window, None).await;
+    let from = proxy.commands().len();
+    let asked = Instant::now();
+    window
+        .gesture(
+            id("travail"),
+            owl_types::Gesture::on_messages(
+                owl_types::GestureKind::MarkRead,
+                vec![owl_types::LocalId(message)],
+            ),
+        )
+        .await
+        .unwrap();
+    loop {
+        let reached = proxy.commands()[from..]
+            .iter()
+            .any(|c| c.verb == "UID STORE" && c.line.ends_with("+FLAGS (\\Seen)"));
+        if reached {
+            break;
+        }
+        assert!(
+            asked.elapsed() < Duration::from_secs(3),
+            "not at the server within 3 s\n{}",
+            daemon.log()
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    println!("at the server {:?} after the request", asked.elapsed());
+    let sync = sync_of(&client).await;
+    assert_eq!(sync.state, SyncState::Copying, "{sync:?}");
+    proxy.delay(Direction::ToClient, Duration::ZERO);
+}
