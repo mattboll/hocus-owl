@@ -1,5 +1,12 @@
 # Sprint 7: writing
 
+> **MVP cut (2026-11-23).** Sprint 7 is built without drafts on Gmail,
+> agents' drafts, servers other than Gmail for sending, recipients'
+> suggestions, the signature, the attachment-word check, dropped files,
+> `mailto:` and the lines that say why a recipient is there: see
+> [sprint-7-tickets.md](sprint-7-tickets.md#the-mvp-cut-2026-11-23).
+> Those sections stay as the design for when they are built.
+
 Status: **proposed**, for the maintainer's approval; his answers of
 2026-11-23 are in "Choices, confirmed" at the end. Tickets:
 [sprint-7-tickets.md](sprint-7-tickets.md). The reference is the
