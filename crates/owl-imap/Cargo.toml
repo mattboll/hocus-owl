@@ -9,8 +9,14 @@ publish.workspace = true
 # One test program, each file of tests/ a module of it.
 autotests = false
 
+[features]
+# `ReadSession::raw`: any command line, through the guard alone. Only the
+# crate's own tests turn it on, to show what the guard never writes.
+raw = []
+
 [dependencies]
 async-imap.workspace = true
+owl-types.workspace = true
 rustls.workspace = true
 rustls-native-certs.workspace = true
 socket2.workspace = true
@@ -19,6 +25,8 @@ tokio-rustls.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
+# The crate itself with `raw`, for its tests only.
+owl-imap = { workspace = true, features = ["raw"] }
 owl-bench.workspace = true
 tokio = { workspace = true, features = ["io-util", "macros", "net", "rt", "time"] }
 

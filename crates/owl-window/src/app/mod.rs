@@ -9,6 +9,7 @@
 mod described;
 mod keys;
 mod linked;
+mod triaging;
 mod view;
 
 use std::collections::HashMap;
@@ -116,6 +117,8 @@ pub enum Message {
     Resized(Size),
     /// Screen readers: their bridge, and what they ask.
     A11y(A11yMsg),
+    /// Triage: its keys, its gestures' answers, the toast.
+    Triage(crate::triage::Msg),
 }
 
 /// What comes of the accessibility bridge.
@@ -143,6 +146,10 @@ pub struct Window {
     stores: HashMap<AccountId, Result<Store, StoreFailure>>,
     /// The account shown; the one asked for until the accounts are known.
     current: Option<AccountId>,
+    /// An account asked for before the daemon told of it (the add sheet
+    /// closes on its account before the accounts' event comes): shown
+    /// once it is told.
+    asked: Option<AccountId>,
     search: Search,
     sheets: Sheets,
     list: List,
@@ -161,6 +168,7 @@ pub struct Window {
     /// Screen readers are offered the window ([`Window::accessible`]).
     describes: bool,
     accessible: Option<Accessible>,
+    triage: triaging::Triaging,
 }
 
 impl Window {
@@ -188,6 +196,7 @@ impl Window {
             states: HashMap::new(),
             stores: HashMap::new(),
             current: boot.account,
+            asked: None,
             search: Search::new(boot.clock),
             sheets: Sheets::new(boot.desktop.clone()),
             list: List::new(boot.clock),
@@ -200,6 +209,7 @@ impl Window {
             reader_refused: None,
             describes: false,
             accessible: None,
+            triage: triaging::Triaging::default(),
         };
         (window, Task::none())
     }
@@ -318,6 +328,18 @@ impl Window {
             iced::time::every(std::time::Duration::from_secs(60)).map(|_| Message::Tick),
             iced::window::resize_events().map(|(_, size)| Message::Resized(size)),
         ];
+        all.push(iced::event::listen_with(|event, _, _| match event {
+            iced::Event::Keyboard(iced::keyboard::Event::ModifiersChanged(modifiers)) => Some(
+                Message::Triage(crate::triage::Msg::Shift(modifiers.shift())),
+            ),
+            _ => None,
+        }));
+        if self.triage.toast.is_some() {
+            all.push(
+                iced::time::every(crate::triage::TICK)
+                    .map(|at| Message::Triage(crate::triage::Msg::Tick(at))),
+            );
+        }
         // A sheet open takes the keyboard, Alt+1…9 included; a search
         // shown takes the list's keys, and Escape from its field.
         if !self.sheets.is_open() {
@@ -353,7 +375,7 @@ impl Window {
     /// a screen reader listening is told what changed.
     pub fn update(&mut self, message: Message) -> Task<Message> {
         let task = self.step(message);
-        let task = Task::batch([task, self.follow_list()]);
+        let task = Task::batch([task, self.follow_list(), self.send_opening()]);
         self.describe();
         task
     }
@@ -383,6 +405,18 @@ impl Window {
                 self.unlinked(Link::Starting);
                 Task::none()
             }
+            Message::Search(search::Msg::Act(act, hit)) => self.act_on_search(act, hit),
+            Message::Search(search::Msg::Later(msg)) => {
+                self.on_triage(crate::triage::Msg::Later(msg))
+            }
+            Message::Search(search::Msg::Trash) => self.ask_trash(),
+            Message::Search(search::Msg::Check { hit, .. }) => {
+                let range = self.shift();
+                let ctx = self.search_ctx();
+                self.search
+                    .update(search::Msg::Check { hit, range }, &ctx)
+                    .map(Message::Search)
+            }
             Message::Search(msg) => {
                 let ctx = self.search_ctx();
                 self.search.update(msg, &ctx).map(Message::Search)
@@ -390,11 +424,31 @@ impl Window {
             Message::Sheet(msg) => self.sheet(msg),
             // A sheet open takes the keyboard: the list's keys do not
             // reach the list behind it.
-            Message::List(list::Message::Key(_)) | Message::Reader(reader::Msg::Key(_))
-                if self.sheets.is_open() =>
+            Message::List(list::Message::Key(_))
+            | Message::Reader(reader::Msg::Key(_))
+            | Message::Triage(crate::triage::Msg::Key(_))
+                if self.sheets.is_open() || self.reader.modal() =>
             {
                 Task::none()
             }
+            // The Plus tard picker and the Trash's sheet take the keyboard:
+            // the picker its keys, Escape closes either.
+            Message::List(list::Message::Key(list::Key::Back)) if self.triage_modal() => {
+                self.triage_escape();
+                Task::none()
+            }
+            Message::List(list::Message::Key(_))
+            | Message::Reader(reader::Msg::Key(_))
+            | Message::Triage(crate::triage::Msg::Key(_))
+                if self.triage_modal() =>
+            {
+                Task::none()
+            }
+            Message::List(list::Message::Later(msg)) | Message::Reader(reader::Msg::Later(msg)) => {
+                self.on_triage(crate::triage::Msg::Later(msg))
+            }
+            Message::List(list::Message::Trash) => self.ask_trash(),
+            Message::List(list::Message::ArchiveFold(source)) => self.archive_fold(&source),
             // The reader's sheet or popover first: Escape closes it.
             Message::List(list::Message::Key(list::Key::Back)) if self.reader.modal() => {
                 self.reader_update(reader::Msg::Key(reader::Key::Close))
@@ -416,18 +470,37 @@ impl Window {
                     list::Key::Previous => search::Key::Previous,
                     list::Key::Open => search::Key::Open,
                     list::Key::Back => search::Key::Escape,
+                    list::Key::Check => search::Key::Check,
                     list::Key::Expand | list::Key::Collapse => return Task::none(),
                 };
                 self.step(Message::Search(search::Msg::Key(key)))
             }
+            Message::List(list::Message::Act(act, row)) => self.act_on_list(act, row),
+            Message::List(list::Message::Check { conversation, .. }) => {
+                let range = self.shift();
+                self.list
+                    .update(list::Message::Check {
+                        conversation,
+                        range,
+                    })
+                    .map(Message::List)
+            }
             Message::List(message) => self.list.update(message).map(Message::List),
+            Message::Reader(reader::Msg::Act(act)) => self.act_on_open(act),
+            Message::Reader(reader::Msg::Refused { retry, record }) => {
+                self.refused_choice(retry, record)
+            }
+            Message::Triage(msg) => self.on_triage(msg),
             Message::Reader(msg) => {
                 let told = self.refused(&msg);
                 Task::batch([told, self.reader_update(msg)])
             }
             Message::WindowOpened(id) => iced::window::scale_factor(id)
                 .map(|scale| Message::Reader(reader::Msg::Scale(scale))),
-            Message::Show(place) => self.show_place(place),
+            Message::Show(place) => {
+                self.triage_escape();
+                self.show_place(place)
+            }
             Message::Tick => {
                 self.list.tick();
                 Task::none()
@@ -542,7 +615,15 @@ impl Window {
                 None => Task::none(),
             },
             sidebar::Message::Copy(account, action) => self.ask(Request::Copy { account, action }),
-            message @ (sidebar::Message::Counted(..) | sidebar::Message::Frame(_)) => {
+            sidebar::Message::Counted(account, counts) => {
+                let task = self
+                    .sidebar
+                    .update(sidebar::Message::Counted(account.clone(), counts))
+                    .map(Message::Sidebar);
+                self.counted(&account);
+                task
+            }
+            message @ sidebar::Message::Frame(_) => {
                 self.sidebar.update(message).map(Message::Sidebar)
             }
         }
@@ -550,7 +631,12 @@ impl Window {
 
     /// `account` shown: its inbox; an on-demand one caught up.
     fn select(&mut self, account: AccountId) -> Task<Message> {
-        if self.current.as_ref() == Some(&account) || self.rights(&account).is_none() {
+        if self.rights(&account).is_none() {
+            self.asked = Some(account);
+            return Task::none();
+        }
+        self.asked = None;
+        if self.current.as_ref() == Some(&account) {
             return Task::none();
         }
         self.current = Some(account);
@@ -574,6 +660,7 @@ impl Window {
                     kept: settings.kept,
                     store: self.store(&account.id).cloned(),
                     apart: agents_apart(account),
+                    offers: self.offers(&account.id),
                 })
             })
             .collect();
@@ -752,6 +839,31 @@ impl Window {
             account: Some(reading),
             state: self.state(&reading.id),
             linked: matches!(self.link, Link::Up(_)),
+            picker: self
+                .triage
+                .picker
+                .as_ref()
+                .filter(|p| p.from == crate::later::From::Reader),
+            offers: self.offers(&reading.id),
+        }
+    }
+
+    /// Whether `account` is on Gmail; one not told yet counts as Gmail,
+    /// which offers everything until its rights say otherwise.
+    pub(super) fn is_gmail(&self, account: &AccountId) -> bool {
+        self.rights(account).is_none_or(sidebar::gmail)
+    }
+
+    /// What `account`'s server lets the window offer (triage.md, section
+    /// 12, choice 7): Gmail everything; a plain server no Ranger, Plus
+    /// tard nor Corbeille without UIDPLUS, no Corbeille without `\Trash`,
+    /// as its store last saw it.
+    pub fn offers(&self, account: &AccountId) -> crate::triage::Offers {
+        use crate::triage::Offers;
+        let gmail = self.is_gmail(account);
+        match self.sidebar.counts(account) {
+            Some(counts) => Offers::of(counts.moves, gmail || counts.trash),
+            None => Offers::ALL,
         }
     }
 

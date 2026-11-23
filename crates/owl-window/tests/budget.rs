@@ -66,6 +66,12 @@ fn listing() -> (Listing, Vec<RowRead>) {
         } else {
             Vec::new()
         },
+        inbox: true,
+        pending: None,
+        refused: None,
+        later: None,
+        back: None,
+        trashed: false,
     };
     for n in 1..=CONVERSATIONS as i64 {
         let date = now - n * 300;
@@ -88,6 +94,7 @@ fn listing() -> (Listing, Vec<RowRead>) {
                 subject: "Pipeline #8812 passed for main".to_owned(),
                 date,
                 mails,
+                labels: Vec::new(),
             });
             listing.entries.push(Entry {
                 date,
@@ -116,6 +123,8 @@ fn frame<'a>(list: &'a List, look: Look) -> Element<'a, Message> {
         account: "Travail",
         gmail: true,
         fill: false,
+        picker: None,
+        offers: owl_window::triage::Offers::ALL,
     };
     let paper = look.t.paper;
     row![

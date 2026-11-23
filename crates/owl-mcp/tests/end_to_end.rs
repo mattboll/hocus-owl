@@ -223,19 +223,35 @@ async fn the_secretary_reads_what_the_user_lets_it_and_changes_nothing() {
     assert_eq!(set.agents_read, AgentsRead::AllButSetApart);
     let mcp = start_mcp(&bench).await;
 
-    // No tool can act on what a mail asks: the seven read only.
+    // Travail's "do" right is read only: the seven reading tools answer,
+    // the nine tidying ones are refused (`tidy` holds their acts).
     let tools = mcp.client().list_all_tools().await.unwrap();
-    assert_eq!(tools.len(), 7);
-    assert!(tools.iter().all(|t| {
-        t.annotations
-            .as_ref()
-            .is_some_and(|a| a.read_only_hint == Some(true))
-    }));
+    assert_eq!(tools.len(), 16);
+    assert_eq!(
+        tools
+            .iter()
+            .filter(|t| t
+                .annotations
+                .as_ref()
+                .is_some_and(|a| a.read_only_hint == Some(true)))
+            .count(),
+        7
+    );
 
     let accounts = mcp.answer("list_accounts", json!({})).await;
     let list = accounts["accounts"].as_array().unwrap();
     let travail = list.iter().find(|a| a["id"] == "travail").unwrap();
     assert_eq!(travail["agents_read"], "all-but-set-apart", "{accounts}");
+    assert_eq!(travail["agents_do"], "read", "{accounts}");
+    assert_eq!(
+        mcp.refused(
+            "archive",
+            json!({"account": "travail", "conversations": ["t1"]})
+        )
+        .await,
+        "In \"Travail\", the user allows agents to read only; tidying needs \"Aussi ranger…\" \
+         in the account's settings."
+    );
     let perso = list.iter().find(|a| a["id"] == "perso").unwrap();
     assert_eq!(perso["closed"], true, "{accounts}");
 

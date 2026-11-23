@@ -25,7 +25,7 @@ use crate::gmail_layer::{self, Gmail, GmailControl};
 mod frame;
 mod pump;
 
-pub(crate) use frame::{Piece, command};
+pub(crate) use frame::{Piece, command, is_tagged};
 use pump::accept_loop;
 
 /// Which way bytes go.
@@ -95,6 +95,16 @@ pub enum Event {
         tag: String,
         command: String,
     },
+    /// The command waits before the server, on cue ([`Proxy::hold`]).
+    Held {
+        conn: u64,
+        tag: String,
+        command: String,
+    },
+    /// The command held goes on ([`Proxy::release`]).
+    Released {
+        conn: u64,
+    },
     /// Both ways ended.
     Closed {
         conn: u64,
@@ -144,11 +154,14 @@ struct State {
     /// connection.
     cut_after_answer: Vec<String>,
     drop_command: Vec<String>,
-    /// Commands answered `NO` with these words, by the proxy.
-    answer_no: Vec<(String, String)>,
+    /// Commands answered `NO` with these words, by the proxy: the verb,
+    /// what its line holds (`""` for any), the words.
+    answer_no: Vec<(String, String, String)>,
     /// Untagged lines answering a command that hold these words, never
     /// passed on.
     hide: Vec<(String, String)>,
+    /// Cues: a command, and words its line holds.
+    hold: Vec<(String, String)>,
     /// The budget a new connection gets, while one is armed.
     budget: Option<u64>,
     /// The Gmail layer's settings, when it is on.
@@ -164,6 +177,9 @@ struct Conn {
     client: TcpStream,
     server: TcpStream,
     frozen: bool,
+    /// Its command waits on cue, until released: its index in
+    /// [`State::commands`].
+    held: Option<usize>,
     cut: bool,
     /// Tags whose tagged answer must not reach the client, with their
     /// command.
@@ -273,11 +289,20 @@ impl Proxy {
     /// server: the proxy answers each `tag NO words` (`[UNAVAILABLE]…`,
     /// SYNC-52), and the connection goes on.
     pub fn answer_no(&self, command: &str, words: &str, times: usize) {
+        self.answer_no_where(command, "", words, times);
+    }
+
+    /// As [`Proxy::answer_no`], for the next `times` `command`s whose line
+    /// holds `holding` (`"UID STORE 7 "`), in any case: one message of a
+    /// gesture refused, the others not.
+    pub fn answer_no_where(&self, command: &str, holding: &str, words: &str, times: usize) {
         let mut state = self.shared.lock();
         for _ in 0..times {
-            state
-                .answer_no
-                .push((command.to_ascii_uppercase(), words.to_owned()));
+            state.answer_no.push((
+                command.to_ascii_uppercase(),
+                holding.to_ascii_uppercase(),
+                words.to_owned(),
+            ));
         }
     }
 
@@ -305,6 +330,40 @@ impl Proxy {
             Direction::ToServer => state.delay_to_server = by,
             Direction::ToClient => state.delay_to_client = by,
         }
+    }
+
+    /// A cue: the next `command` (`"UID STORE"`…), on any connection,
+    /// whose line holds `words` (`"X-GM-LABELS"`, `""` for any), waits
+    /// before it reaches the server, until [`Proxy::release`]. Meanwhile
+    /// "the phone" acts: between two commands of a gesture, the first
+    /// answered, the second not yet sent on ([`Proxy::held`]). The
+    /// faults armed for that command meet it once released.
+    pub fn hold(&self, command: &str, words: &str) {
+        self.shared
+            .lock()
+            .hold
+            .push((command.to_ascii_uppercase(), words.to_ascii_uppercase()));
+    }
+
+    /// Waits until a command is held on cue, and gives it; fails the test
+    /// after 10 s.
+    pub fn held(&self) -> Command {
+        self.wait_until(|state| {
+            let held = state.conns.values().find_map(|c| c.held)?;
+            Some(state.commands[held].clone())
+        })
+    }
+
+    /// Every command held on cue goes on.
+    pub fn release(&self) {
+        let mut state = self.shared.lock();
+        let State { conns, record, .. } = &mut *state;
+        for (conn, c) in conns.iter_mut() {
+            if c.held.take().is_some() {
+                record.push(Event::Released { conn: *conn });
+            }
+        }
+        self.shared.changed.notify_all();
     }
 
     /// Every open connection stays open and passes nothing, either way,
@@ -414,11 +473,17 @@ impl Proxy {
     /// Waits until the record satisfies `done`, and gives it; fails the test
     /// after 10 s.
     pub fn wait_for(&self, done: impl Fn(&[Event]) -> bool) -> Vec<Event> {
+        self.wait_until(|state| done(&state.record).then(|| state.record.clone()))
+    }
+
+    /// Waits until `found` finds something in the proxy's state; fails the
+    /// test after 10 s.
+    fn wait_until<T>(&self, found: impl Fn(&State) -> Option<T>) -> T {
         let deadline = Instant::now() + Duration::from_secs(10);
         let mut state = self.shared.lock();
         loop {
-            if done(&state.record) {
-                return state.record.clone();
+            if let Some(found) = found(&state) {
+                return found;
             }
             let left = deadline.saturating_duration_since(Instant::now());
             assert!(

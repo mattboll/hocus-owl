@@ -1,7 +1,7 @@
 //! The keyboard sheet, on `?` (window-reading.md, section 12; the
-//! mockup's "Raccourcis"): the keys Sprint 5 has, in two groups, Gmail's
-//! where Gmail has them. Sprints 6 and 7's keys do nothing yet and are not
-//! in it.
+//! mockup's "Raccourcis"): reading, searching and, from Sprint 6,
+//! triage (triage.md, section 6), Gmail's keys where Gmail has them.
+//! Sprint 7's keys do nothing yet and are not in it.
 
 use iced::widget::{column, container, row, text};
 use iced::{Alignment, Element, Length};
@@ -21,7 +21,7 @@ struct Line {
 }
 
 /// The two groups, their titles and lines.
-fn groups(lang: Lang) -> [(&'static str, Vec<Line>); 2] {
+fn groups(lang: Lang) -> [(&'static str, Vec<Line>); 3] {
     let line = |keys: &[&'static str], does: owl_words::Text| Line {
         keys: keys.to_vec(),
         does: does.get(lang),
@@ -51,6 +51,20 @@ fn groups(lang: Lang) -> [(&'static str, Vec<Line>); 2] {
                 line(&["↵"], words::RUN),
                 line(&[escape], words::LEAVE),
                 line(&["?"], words::KEYS),
+            ],
+        ),
+        (
+            words::SORT.get(lang),
+            vec![
+                line(&["x"], words::CHECK),
+                line(&["e"], words::ARCHIVE),
+                line(&["⇧i"], words::MARK_READ),
+                line(&["⇧u"], words::MARK_UNREAD),
+                line(&["b"], words::LATER),
+                line(&["#"], words::TRASH),
+                line(&["* a"], words::CHECK_ALL),
+                line(&["* n"], words::UNCHECK_ALL),
+                line(&["z"], words::UNDO),
             ],
         ),
     ]

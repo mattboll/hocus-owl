@@ -36,6 +36,18 @@ fn shots() -> PathBuf {
 /// `view` drawn at `width`×`height` in `look`'s theme, written as
 /// `<name>-tiny-skia.png` in `dir`.
 fn shoot(dir: &Path, name: &str, size: (f32, f32), look: Look, view: Element<'_, Message>) {
+    shoot_at(dir, name, size, look, view, None);
+}
+
+/// The same, the pointer at `pointer`: what shows on hover.
+fn shoot_at(
+    dir: &Path,
+    name: &str,
+    size: (f32, f32),
+    look: Look,
+    view: Element<'_, Message>,
+    pointer: Option<iced::Point>,
+) {
     let settings = iced::Settings {
         fonts: fonts::all(),
         default_font: fonts::MANROPE,
@@ -44,6 +56,9 @@ fn shoot(dir: &Path, name: &str, size: (f32, f32), look: Look, view: Element<'_,
         ..iced::Settings::default()
     };
     let mut simulator = iced_test::Simulator::with_size(settings, size, view);
+    if let Some(at) = pointer {
+        simulator.point_at(at);
+    }
     let snapshot = simulator.snapshot(&look.theme()).unwrap();
     // `matches_image` writes the file when it is not there.
     let written = dir.join(format!("{name}-tiny-skia.png"));
@@ -1236,6 +1251,19 @@ mod settings {
                 told(&mut w, false, |_| {});
                 shot("agents-cut", &w);
 
+                // Agents may tidy Travail.
+                let mut w = window(lang, scheme, true);
+                told(&mut w, true, |a| {
+                    of(a, "travail").agents_do = owl_types::AgentsDo::Tidy;
+                });
+                open(&mut w, "travail");
+                shot("do-tidy", &w);
+                // Léo, on its school's server: where Ranger puts its mail.
+                let mut w = window(lang, scheme, true);
+                open(&mut w, "leo");
+                answer(&mut w, Answer::ArchiveFolder(id("leo"), None));
+                shot("server-archive", &w);
+
                 // Removing Travail (GNOME's): kept, then erased.
                 let mut w = window(lang, scheme, true);
                 open(&mut w, "travail");
@@ -1947,6 +1975,547 @@ async fn the_keyboard_sheet() {
                 &dir,
                 &format!("keys-{suffix}"),
                 (1280.0, 800.0),
+                look,
+                window.view(),
+            );
+        }
+    }
+}
+
+/// Triage (triage.md, sections 4, 5 and 6), beside the mockup's "Au
+/// Sprint 6" view: three rows checked with the batch bar; a row's box and
+/// actions on hover; a toast; a gesture waiting offline, its clock and
+/// the banner's count; a refused one, its chip and the reader's line.
+#[tokio::test]
+#[ignore = "the maintainer's screenshots: OWL_SHOTS=<folder> … --run-ignored only"]
+async fn the_triage() {
+    use std::time::Instant;
+
+    use owl_link::GestureAnswer;
+    use owl_store::{Outcome, Pace, Rights, TargetResult, Who};
+    use owl_types::{AgentsDo, Gesture, GestureKind};
+    use owl_window::list::{self, Spot};
+    use owl_window::triage::Msg;
+
+    let dir = shots();
+    let size = (1280.0, 800.0);
+    let bench = Bench::new();
+    bench.configure_world();
+    bench.seed_world("travail", "alex.martin@ondine.example");
+    static USER: owl_store::Audience = owl_store::Audience::User;
+    let rights = Rights {
+        account: "Travail",
+        agents_on: false,
+        agents_do: AgentsDo::Read,
+        agents_read: &USER,
+    };
+    let conversations = |window: &Window| -> Vec<owl_types::ConversationId> {
+        window
+            .list()
+            .listing()
+            .entries
+            .iter()
+            .filter_map(|e| match e.kind {
+                owl_store::EntryKind::Conversation { id, .. } => Some(id),
+                owl_store::EntryKind::Fold(_) => None,
+            })
+            .collect()
+    };
+    for scheme in [Scheme::Light, Scheme::Dark] {
+        for lang in Lang::ALL {
+            let suffix = format!("{}-{}", scheme_name(scheme), lang.code());
+            let mut window = crate::common::travail_window(&bench, lang, scheme).await;
+            let look = window.look();
+            let rows = conversations(&window);
+
+            // A row hovered: its box and its actions.
+            shoot_at(
+                &dir,
+                &format!("triage-hover-{suffix}"),
+                size,
+                look,
+                window.view(),
+                Some(iced::Point::new(500.0, 262.0)),
+            );
+
+            // Three checked, the second open: the batch bar.
+            for (n, conversation) in rows.iter().take(3).enumerate() {
+                let task = window.update(Message::List(list::Message::Check {
+                    conversation: *conversation,
+                    range: false,
+                }));
+                run(&mut window, task).await;
+                if n == 1 {
+                    let task = window.update(Message::List(list::Message::Press(
+                        Spot::Conversation(*conversation),
+                    )));
+                    run(&mut window, task).await;
+                }
+            }
+            shoot(
+                &dir,
+                &format!("triage-checked-{suffix}"),
+                size,
+                look,
+                window.view(),
+            );
+
+            // A toast, its countdown a third gone.
+            let _ = window.update(Message::List(list::Message::Uncheck));
+            let words = owl_window::triage::done(
+                lang,
+                owl_window::triage::Act::Archive,
+                3,
+                None,
+                &owl_window::clock::Clock::mockup(),
+            );
+            let _ = window.update(Message::Triage(Msg::Answered {
+                words,
+                line: None,
+                answers: vec![(
+                    id("travail"),
+                    Ok(GestureAnswer {
+                        journal: 1,
+                        state: None,
+                        conversations: 3,
+                        messages: 3,
+                    }),
+                )],
+            }));
+            let _ = window.update(Message::Triage(Msg::Tick(
+                Instant::now() + std::time::Duration::from_millis(3300),
+            )));
+            shoot(
+                &dir,
+                &format!("triage-toast-{suffix}"),
+                size,
+                look,
+                window.view(),
+            );
+        }
+    }
+
+    // Offline: one gesture waits on Malik's row, the banner counts it, the
+    // toast of a gesture offline says it leaves later; a refused one shows
+    // its chip on Gérard's, and the reader its line.
+    let rows = {
+        let window = crate::common::travail_window(&bench, Lang::French, Scheme::Light).await;
+        conversations(&window)
+    };
+    {
+        let mut store = bench.writer("travail");
+        let record = |store: &mut owl_store::Store, kind, conversation| {
+            store
+                .record(
+                    &Who::user(),
+                    &Gesture::on(kind, vec![conversation]),
+                    &rights,
+                    &mut Pace::new(),
+                    Instant::now(),
+                )
+                .unwrap()
+                .id
+        };
+        // In order: the refused one was sent first.
+        let refused = record(&mut store, GestureKind::MarkUnread, rows[0]);
+        let begun = store.begin(refused).unwrap().unwrap();
+        let outcomes: Vec<Outcome> = begun
+            .targets
+            .iter()
+            .map(|t| Outcome {
+                message: t.message,
+                result: TargetResult::Refused("[LIMIT] Too many commands".to_owned()),
+                sent_to: None,
+                modseq: None,
+            })
+            .collect();
+        store.settle(refused, &outcomes).unwrap().unwrap();
+        record(&mut store, GestureKind::MarkRead, rows[1]);
+    }
+    let mut offline = up_to_date();
+    offline.state = owl_link::SyncState::Offline;
+    offline.since = Some("2026-11-26T07:31:00Z".to_owned());
+    for scheme in [Scheme::Light, Scheme::Dark] {
+        for lang in Lang::ALL {
+            let suffix = format!("{}-{}", scheme_name(scheme), lang.code());
+            let mut window = crate::common::travail_window(&bench, lang, scheme).await;
+            let _ = window.update(Message::Link(LinkEvent::Event(Box::new(Event::Sync {
+                account: id("travail"),
+                sync: Box::new(offline.clone()),
+            }))));
+            let task = window.update(Message::List(list::Message::Press(Spot::Conversation(
+                rows[0],
+            ))));
+            run(&mut window, task).await;
+            let line = match lang {
+                Lang::French => owl_words::toast::OFFLINE_GMAIL,
+                Lang::English => owl_words::toast::OFFLINE_GMAIL,
+            };
+            let _ = window.update(Message::Triage(Msg::Answered {
+                words: owl_window::triage::done(
+                    lang,
+                    owl_window::triage::Act::Read,
+                    1,
+                    None,
+                    &owl_window::clock::Clock::mockup(),
+                ),
+                line: Some(line.get(lang).to_owned()),
+                answers: vec![(
+                    id("travail"),
+                    Ok(GestureAnswer {
+                        journal: 2,
+                        state: None,
+                        conversations: 1,
+                        messages: 1,
+                    }),
+                )],
+            }));
+            let look = window.look();
+            shoot(
+                &dir,
+                &format!("triage-waiting-refused-{suffix}"),
+                size,
+                look,
+                window.view(),
+            );
+        }
+    }
+}
+
+/// Section 9's reason lines (ticket 6.12): an agent's mark with "Pas
+/// important", a mark known by its label only, then "Pas important" done
+/// with its toast, beside the mockup's scene 10.
+#[tokio::test]
+#[ignore = "the maintainer's screenshots: OWL_SHOTS=<folder> … --run-ignored only"]
+async fn the_mark() {
+    use std::time::Instant;
+
+    use owl_link::GestureAnswer;
+    use owl_types::{Gesture, GestureKind};
+    use owl_window::list::{self, Spot};
+    use owl_window::triage::{Act, Msg};
+
+    let dir = shots();
+    let size = (1280.0, 800.0);
+    let bench = Bench::new();
+    bench.configure_world();
+    let ids = bench.seed_world("travail", "alex.martin@ondine.example");
+    bench.mark_world(&ids);
+    let find = |window: &Window, start: &str| {
+        window
+            .list()
+            .listing()
+            .entries
+            .iter()
+            .find_map(|e| match e.kind {
+                owl_store::EntryKind::Conversation { id, .. } => window
+                    .list()
+                    .row_of(id)
+                    .is_some_and(|r| r.subject.starts_with(start))
+                    .then_some(id),
+                owl_store::EntryKind::Fold(_) => None,
+            })
+            .unwrap()
+    };
+    const CI: &str = "[ondine/atelier-api] Run failed";
+    let open = async |window: &mut Window, start: &str| {
+        let conversation = find(window, start);
+        let task = window.update(Message::List(list::Message::Press(Spot::Conversation(
+            conversation,
+        ))));
+        run(window, task).await;
+        conversation
+    };
+    for scheme in [Scheme::Light, Scheme::Dark] {
+        for lang in Lang::ALL {
+            let suffix = format!("{}-{}", scheme_name(scheme), lang.code());
+            let mut window = crate::common::travail_window(&bench, lang, scheme).await;
+            let look = window.look();
+            open(&mut window, CI).await;
+            shoot(
+                &dir,
+                &format!("mark-agent-{suffix}"),
+                size,
+                look,
+                window.view(),
+            );
+            open(&mut window, "Rappel : entretiens annuels").await;
+            shoot(
+                &dir,
+                &format!("mark-label-{suffix}"),
+                size,
+                look,
+                window.view(),
+            );
+        }
+    }
+
+    // On Léo's school's server the mark is a keyword, said as one.
+    bench.seed_plain_leo();
+    for scheme in [Scheme::Light, Scheme::Dark] {
+        for lang in Lang::ALL {
+            let suffix = format!("{}-{}", scheme_name(scheme), lang.code());
+            let boot = crate::common::world_boot(
+                &bench,
+                "leo",
+                lang,
+                owl_window::desktop::Desktop::none(),
+            );
+            let (mut window, _) = Window::new(boot);
+            let _ = window.update(Message::Scheme(scheme));
+            let opened = window.update(Message::Link(LinkEvent::Event(Box::new(accounts(
+                "#8FB3FF",
+            )))));
+            run(&mut window, opened).await;
+            let look = window.look();
+            open(&mut window, "Ton code de vérification").await;
+            shoot(
+                &dir,
+                &format!("mark-keyword-{suffix}"),
+                size,
+                look,
+                window.view(),
+            );
+        }
+    }
+
+    // "Pas important" on the CI run, open, done on the server: the line
+    // goes, the toast says it, a third of its time gone. A world of its
+    // own each time, marked again.
+    for scheme in [Scheme::Light, Scheme::Dark] {
+        for lang in Lang::ALL {
+            let suffix = format!("{}-{}", scheme_name(scheme), lang.code());
+            let bench = Bench::new();
+            bench.configure_world();
+            let ids = bench.seed_world("travail", "alex.martin@ondine.example");
+            bench.mark_world(&ids);
+            let mut window = crate::common::travail_window(&bench, lang, scheme).await;
+            let look = window.look();
+            let ci = open(&mut window, CI).await;
+            let subject = window.list().row_of(ci).unwrap().subject.clone();
+            bench.done(
+                &owl_store::Who::user(),
+                &Gesture::on(GestureKind::UnmarkImportant, vec![ci])
+                    .with_label(owl_types::IMPORTANT_LABELS[0]),
+            );
+            let task = window.update(Message::Link(LinkEvent::Event(Box::new(Event::Changed {
+                account: id("travail"),
+                seq: 1,
+            }))));
+            run(&mut window, task).await;
+            let _ = window.update(Message::Triage(Msg::Answered {
+                words: owl_window::triage::done(
+                    lang,
+                    Act::Unimportant,
+                    1,
+                    Some(&subject),
+                    &owl_window::clock::Clock::mockup(),
+                ),
+                line: None,
+                answers: vec![(
+                    id("travail"),
+                    Ok(GestureAnswer {
+                        journal: 2,
+                        state: None,
+                        conversations: 1,
+                        messages: 1,
+                    }),
+                )],
+            }));
+            let _ = window.update(Message::Triage(Msg::Tick(
+                Instant::now() + std::time::Duration::from_millis(3300),
+            )));
+            shoot(
+                &dir,
+                &format!("mark-undone-{suffix}"),
+                size,
+                look,
+                window.view(),
+            );
+        }
+    }
+}
+
+#[tokio::test]
+#[ignore = "the maintainer's screenshots: OWL_SHOTS=<folder> … --run-ignored only"]
+async fn the_later_the_trash_and_the_folds() {
+    use chrono::{FixedOffset, TimeZone};
+    use owl_window::later::{self, From};
+    use owl_window::list::{self, Place, Spot};
+    use owl_window::triage::{Key, Msg};
+
+    let dir = shots();
+    let size = (1280.0, 800.0);
+    let bench = Bench::new();
+    bench.configure_world();
+    bench.seed_world("travail", "alex.martin@ondine.example");
+    let at = |m: u32, d: u32, h: u32| {
+        FixedOffset::east_opt(3600)
+            .unwrap()
+            .with_ymd_and_hms(2026, m, d, h, 0, 0)
+            .unwrap()
+            .timestamp()
+    };
+    let (rows, rh, fold_mails) = {
+        let window = crate::common::travail_window(&bench, Lang::French, Scheme::Light).await;
+        let rows: Vec<owl_types::ConversationId> = window
+            .list()
+            .listing()
+            .entries
+            .iter()
+            .filter_map(|e| match e.kind {
+                owl_store::EntryKind::Conversation { id, .. } => Some(id),
+                owl_store::EntryKind::Fold(_) => None,
+            })
+            .collect();
+        let rh = *rows
+            .iter()
+            .find(|c| {
+                window
+                    .list()
+                    .row_of(**c)
+                    .is_some_and(|r| r.who.starts_with("RH"))
+            })
+            .unwrap();
+        let fold = window.list().listing().folds[0].clone();
+        let mails: Vec<owl_types::LocalId> = fold.mails.iter().map(|m| m.message).collect();
+        (rows, rh, mails)
+    };
+    // Set aside: Kanbo's summary until tomorrow, Nimbus's invoice until
+    // Monday, the newsletter until next week's Thursday.
+    let aside = [rows[6], rows[5], rows[4]];
+    for (conversation, due, label) in [
+        (aside[0], at(11, 27, 9), "Plus tard/2026-11-27"),
+        (aside[1], at(11, 30, 9), "Plus tard/2026-11-30"),
+        (aside[2], at(12, 3, 9), "Plus tard/2026-12-03"),
+    ] {
+        bench.set_aside("travail", conversation, due, label);
+    }
+    // Back: Malik's at 9:00 as planned (the mockup's now is 8:52: an
+    // hour before), Hélène's late from yesterday, Inès's put back on the
+    // phone.
+    bench.mark_back(
+        "travail",
+        rows[1],
+        at(11, 26, 8),
+        Some(at(11, 26, 8)),
+        false,
+        false,
+    );
+    bench.mark_back(
+        "travail",
+        rows[2],
+        at(11, 26, 8),
+        Some(at(11, 25, 9)),
+        true,
+        false,
+    );
+    bench.mark_back("travail", rows[3], at(11, 26, 7), None, false, true);
+    // The agent's labels on the first fold's mails.
+    bench.agent_label("travail", "secretaire", &fold_mails[..3], "revue demandée");
+    bench.agent_label("travail", "secretaire", &fold_mails[3..4], "CI rouge");
+
+    for scheme in [Scheme::Light, Scheme::Dark] {
+        for lang in Lang::ALL {
+            let suffix = format!("{}-{}", scheme_name(scheme), lang.code());
+            let mut window = crate::common::travail_window(&bench, lang, scheme).await;
+            let look = window.look();
+            let send = |window: &mut Window, message| {
+                let _ = window.update(message);
+            };
+
+            // The inbox: the folds' lines and buttons, the returns' chips.
+            shoot(
+                &dir,
+                &format!("later-inbox-{suffix}"),
+                size,
+                look,
+                window.view(),
+            );
+
+            // The picker, from RH's row.
+            send(
+                &mut window,
+                Message::Triage(Msg::Later(later::Msg::Open(From::Row(rh)))),
+            );
+            shoot(
+                &dir,
+                &format!("later-picker-row-{suffix}"),
+                size,
+                look,
+                window.view(),
+            );
+            send(&mut window, Message::Triage(Msg::Later(later::Msg::Close)));
+
+            // Three checked: the batch bar, its picker.
+            for conversation in &rows[..3] {
+                send(
+                    &mut window,
+                    Message::List(list::Message::Check {
+                        conversation: *conversation,
+                        range: false,
+                    }),
+                );
+            }
+            send(&mut window, Message::Triage(Msg::Key(Key::Later)));
+            shoot(
+                &dir,
+                &format!("later-picker-batch-{suffix}"),
+                size,
+                look,
+                window.view(),
+            );
+            send(&mut window, Message::Triage(Msg::Later(later::Msg::Close)));
+
+            // The Trash's sheet for them.
+            send(&mut window, Message::Triage(Msg::Key(Key::Trash)));
+            shoot(
+                &dir,
+                &format!("trash-sheet-{suffix}"),
+                size,
+                look,
+                window.view(),
+            );
+            send(&mut window, Message::Triage(Msg::TrashCancel));
+            send(&mut window, Message::List(list::Message::Uncheck));
+
+            // A conversation open, `b`, then "Choisir une date…".
+            let task = window.update(Message::List(list::Message::Press(Spot::Conversation(
+                rows[1],
+            ))));
+            run(&mut window, task).await;
+            send(&mut window, Message::Triage(Msg::Key(Key::Later)));
+            shoot(
+                &dir,
+                &format!("later-picker-reader-{suffix}"),
+                size,
+                look,
+                window.view(),
+            );
+            send(
+                &mut window,
+                Message::Triage(Msg::Later(later::Msg::Calendar)),
+            );
+            shoot(
+                &dir,
+                &format!("later-calendar-{suffix}"),
+                size,
+                look,
+                window.view(),
+            );
+            send(&mut window, Message::Triage(Msg::Later(later::Msg::Close)));
+
+            // The Plus tard place, its first open.
+            let task = window.update(Message::Show(Place::Later));
+            run(&mut window, task).await;
+            let task = window.update(Message::List(list::Message::Press(Spot::Conversation(
+                aside[0],
+            ))));
+            run(&mut window, task).await;
+            shoot(
+                &dir,
+                &format!("later-place-{suffix}"),
+                size,
                 look,
                 window.view(),
             );

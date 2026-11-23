@@ -5,15 +5,13 @@
 //! asks. The check itself is `owl-apart`'s, run by the caller; the store
 //! commits its verdict with the index entry it covers.
 
-use owl_types::LocalId;
 use owl_types::apart::UNCHECKED;
-use rusqlite::{OptionalExtension, Transaction, params};
+use owl_types::{ConversationId, LocalId, ThreadId};
+use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::error::StoreError;
-use crate::query::ConversationId;
 use crate::rescan::{Pass, RescanAt, RescanPage, walk};
 use crate::store::{NewMessage, Store, index, now, snippet};
-use crate::threads::ThreadId;
 
 /// A message's set-apart verdict as the store keeps it: owl-apart's
 /// reasons as bits, and the version of the rules that gave them. The
@@ -67,7 +65,7 @@ enum Named {
 
 /// The identity of `conversation`: Gmail's conversation id, else the
 /// Message-ID of its oldest message that has one.
-fn identity(tx: &Transaction<'_>, conversation: ConversationId) -> Result<Named, StoreError> {
+fn identity(tx: &Connection, conversation: ConversationId) -> Result<Named, StoreError> {
     let err = StoreError::sqlite;
     match conversation {
         ConversationId::Thread(ThreadId(t)) => {
@@ -113,6 +111,31 @@ fn identity(tx: &Transaction<'_>, conversation: ConversationId) -> Result<Named,
             })
         }
     }
+}
+
+/// A stable identity as the tables keyed by it hold it, in two columns:
+/// `gm_thrid`, `root`; one of them set.
+pub(crate) type Columns = (Option<i64>, Option<String>);
+
+impl Identity {
+    fn columns(self) -> Columns {
+        match self {
+            Identity::Gmail(gm) => (Some(gm), None),
+            Identity::Root(root) => (None, Some(root)),
+        }
+    }
+}
+
+/// A conversation's stable identity, in its columns. `None` when it has
+/// none, or is not there.
+pub(crate) fn stable_identity(
+    tx: &Connection,
+    conversation: ConversationId,
+) -> Result<Option<Columns>, StoreError> {
+    Ok(match identity(tx, conversation)? {
+        Named::By(identity) => Some(identity.columns()),
+        Named::NoSuch | Named::Nameless => None,
+    })
 }
 
 impl Store {
@@ -300,8 +323,7 @@ impl Store {
         let (gm, root) = match identity(&tx, conversation)? {
             Named::NoSuch => return Ok(ByHand::NoSuchConversation),
             Named::Nameless => return Ok(ByHand::NoIdentity),
-            Named::By(Identity::Gmail(gm)) => (Some(gm), None),
-            Named::By(Identity::Root(root)) => (None, Some(root)),
+            Named::By(identity) => identity.columns(),
         };
         let (thread, lone) = match conversation {
             ConversationId::Thread(t) => (Some(t.0), None),

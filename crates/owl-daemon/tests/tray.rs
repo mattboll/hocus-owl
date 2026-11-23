@@ -140,10 +140,7 @@ async fn shows(item: &ItemProxy<'_>, want: (&str, &str, &str)) {
 }
 
 fn gesture(kind: GestureKind, messages: &[i64]) -> Gesture {
-    Gesture {
-        kind,
-        messages: messages.iter().copied().map(LocalId).collect(),
-    }
+    Gesture::on_messages(kind, messages.iter().copied().map(LocalId).collect())
 }
 
 #[tokio::test(flavor = "current_thread")]
@@ -388,4 +385,84 @@ async fn a_person_writing_directly_makes_it_red_and_a_click_opens_their_account(
     // A click opens the window on the account the person wrote to.
     item.activate(0, 0).await.unwrap();
     assert_eq!(started(&log).await, "started --account travail\n");
+}
+
+/// Triage's section 9: an agent's mark turns the dot red within a second,
+/// as the tray reads the store at most once a second; the user's "Pas
+/// important" takes it back, and its undo brings it again.
+#[tokio::test(flavor = "current_thread")]
+async fn an_agent_s_mark_turns_it_red_within_a_second() {
+    let bench = Bench::new();
+    // The mark's label already named: naming it at first use writes the
+    // configuration, a change the tray reads too, and its next read would
+    // wait for the second after that one.
+    bench.write_config(
+        "version = 1\n\
+         [[account]]\nid = \"travail\"\nname = \"Travail\"\naddress = \"owl@owl.example\"\n\
+         agents-read = \"all\"\nagents-do = \"tidy\"\nimportant-label = \"Marked important\"\n",
+    );
+    // Three newsletters of one list, unread: folded, blue.
+    let mut seeder = Seeder::open(&bench, "travail");
+    let newsletters: Vec<LocalId> = (1..=3)
+        .map(|n| {
+            seeder.put(&crlf(&format!(
+                "From: La Gazette <news@gazette.example>\n\
+                 To: owl@owl.example\n\
+                 List-Id: La Gazette <gazette.example>\n\
+                 Subject: La Gazette, numéro {n}\n\
+                 Message-ID: <gazette-{n}@gazette.example>\n\
+                 Date: Mon, 21 Sep 2026 08:00:00 +0000\n\n\
+                 Les nouvelles de la semaine.\n"
+            )))
+        })
+        .collect();
+    drop(seeder);
+    let bus = bench.sandbox.bus();
+    let mut watcher = Watcher::start(&bus).await;
+    let daemon = bench
+        .start_with(&[("DBUS_SESSION_BUS_ADDRESS", bus.address())])
+        .await;
+    let connection = bus.connection().await;
+    let item = item(&connection, &watcher.next().await).await;
+    let blue = ("blue", "Active", "Travail: 3 unread");
+    let red = ("red", "NeedsAttention", "Travail: 1 important unread");
+    shows(&item, blue).await;
+
+    // Past the last read's second, so the next commit is read at once.
+    tokio::time::sleep(Duration::from_millis(1_100)).await;
+    let agent = daemon.connect(Origin::Mcp, Some("secretaire")).await;
+    let asked = Instant::now();
+    agent
+        .gesture(
+            id("travail"),
+            gesture(GestureKind::MarkImportant, &[newsletters[1].0]),
+        )
+        .await
+        .unwrap();
+    while dot(&item).await != "red" {
+        assert!(
+            asked.elapsed() < Duration::from_secs(1),
+            "not red within a second\n{}",
+            daemon.log()
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    println!("red {:?} after the request", asked.elapsed());
+    shows(&item, red).await;
+
+    let window = daemon.connect(Origin::Window, None).await;
+    window
+        .gesture(
+            id("travail"),
+            gesture(GestureKind::UnmarkImportant, &[newsletters[1].0]),
+        )
+        .await
+        .unwrap();
+    shows(&item, blue).await;
+    let undone = window.undo(id("travail")).await.unwrap();
+    assert_eq!(
+        undone.words,
+        "Undone: 1 conversation marked as not important"
+    );
+    shows(&item, red).await;
 }

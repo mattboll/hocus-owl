@@ -182,13 +182,18 @@ pub(crate) fn insert_rows(
     };
     let facts = Columns::of(m.facts.as_ref());
     let [automated, direct, source, title, auth, deceptive] = facts.values();
+    // The id after every message's and every journal target's: an erased
+    // message's id, which its records still name, is never given again
+    // (SQLite would reuse the highest rowid once it is deleted).
     tx.execute(
-        "INSERT INTO messages (gm_msgid, gm_thrid, blob, size, internal_date, date, date_source,
-                               message_id, subject, sender, flags, content, thread, in_reply_to,
-                               damage, charset_guess, hidden_chars, parsed, snippet, apart,
-                               apart_version, automated, direct, fold_source, fold_title, auth,
-                               deceptive_links, facts_version)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18,
+        "INSERT INTO messages (id, gm_msgid, gm_thrid, blob, size, internal_date, date,
+                               date_source, message_id, subject, sender, flags, content, thread,
+                               in_reply_to, damage, charset_guess, hidden_chars, parsed, snippet,
+                               apart, apart_version, automated, direct, fold_source, fold_title,
+                               auth, deceptive_links, facts_version)
+         VALUES (max(coalesce((SELECT max(id) FROM messages), 0),
+                     coalesce((SELECT max(message) FROM journal_targets), 0)) + 1,
+                 ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18,
                  ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28)",
         params![
             m.gm_msgid.map(gm_id),

@@ -4302,6 +4302,8 @@ version = "0.1.0"
 dependencies = [
  "async-imap",
  "owl-bench",
+ "owl-imap",
+ "owl-types",
  "rustls",
  "rustls-native-certs",
  "socket2",

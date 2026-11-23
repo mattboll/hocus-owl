@@ -2,9 +2,13 @@
 //! store's SQLite write connection; the rest sends it jobs through a
 //! channel and gets owned answers back. After each job that writes, and
 //! before its answer, it publishes the change feed's last `seq`, which
-//! subscribers wake on. The account's sync reaches its store through it
-//! too, as owl-sync's [`Storage`].
+//! subscribers wake on, and a `gesture` event for each record whose state
+//! or counts the job changed (triage.md, section 12), whoever changed it:
+//! a request, the sync's sender, the kill switch. The account's sync
+//! reaches its store through it too, as owl-sync's [`Storage`].
 
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -13,16 +17,24 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+use owl_link::{GestureEvent, GestureState};
 use owl_store::{
-    Apart, AttachmentId, Checked, CopyPhase, GestureError, Options, Pace, PendingAttachment,
-    ReadError, Recorded, Rights, Store, StoreError, StoreState, TextStatus, Undone, Who,
+    Apart, AttachmentId, Audience, Checked, CopyPhase, CurrentRights, GestureError, Options, Pace,
+    PendingAttachment, ReadError, Record, RecordId, RecordState, Recorded, Rights, Store,
+    StoreError, StoreState, TargetState, TextStatus, Undone, Who,
 };
-use owl_sync::{Gone, Storage};
+use owl_sync::{Gone, Outbox, Storage};
 use owl_types::{AccountId, AgentsDo, Gesture};
-use tokio::sync::{oneshot, watch};
+use tokio::sync::{broadcast, oneshot, watch};
 
 /// How often a paused store looks for space again.
 const RESUME_EVERY: Duration = Duration::from_secs(60);
+/// `gesture` events kept for a subscriber slow to read them; past this it
+/// misses the oldest, and reads the rows' states from the store anyway.
+const GESTURE_EVENTS: usize = 1024;
+/// Records whose last event is remembered, so a job that leaves one as it
+/// was tells nothing; past this the memory starts again.
+const REMEMBERED: usize = 4096;
 
 /// The account's settings a gesture is checked against, owned: the
 /// configuration may change between a job's sending and its turn.
@@ -31,6 +43,24 @@ pub struct Allowed {
     pub name: String,
     pub agents_on: bool,
     pub agents_do: AgentsDo,
+    /// What agents read of the account: what is set apart for them is
+    /// refused to their gestures too.
+    pub agents_read: Audience,
+}
+
+/// An account's settings as they are now: a gesture's job reads them when
+/// it writes, not when it was sent, so a change made meanwhile (the kill
+/// switch first) wins.
+pub type Settings = Box<dyn Fn() -> Allowed + Send>;
+
+/// [`Settings`] read inside the record's transaction.
+struct Now<'a>(&'a Settings);
+
+impl CurrentRights for Now<'_> {
+    fn with<T>(&self, f: impl FnOnce(&Rights<'_>) -> T) -> T {
+        let allowed = (self.0)();
+        f(&allowed.rights())
+    }
 }
 
 impl Allowed {
@@ -39,6 +69,7 @@ impl Allowed {
             account: &self.name,
             agents_on: self.agents_on,
             agents_do: self.agents_do,
+            agents_read: &self.agents_read,
         }
     }
 }
@@ -55,12 +86,12 @@ enum Job {
     Gesture {
         who: Who,
         gesture: Gesture,
-        allowed: Allowed,
+        settings: Settings,
         reply: oneshot::Sender<Result<Recorded, GestureError>>,
     },
     Undo {
         who: Who,
-        allowed: Allowed,
+        settings: Settings,
         reply: oneshot::Sender<Result<Undone, GestureError>>,
     },
     Check(oneshot::Sender<Result<Checked, StoreError>>),
@@ -109,6 +140,9 @@ pub struct Writer {
     jobs: mpsc::Sender<Job>,
     thread: Mutex<Option<JoinHandle<()>>>,
     seq: watch::Receiver<i64>,
+    /// Rung once a record is made or undone: the account's sender sends it.
+    outbox: Outbox,
+    gestures: broadcast::Sender<GestureEvent>,
 }
 
 /// A writer whose store is opening.
@@ -141,7 +175,10 @@ impl Writer {
         let (jobs, rx) = mpsc::channel();
         let (seq_tx, seq) = watch::channel(0);
         let (opened_tx, opened) = oneshot::channel();
-        let (id, folder) = (account.clone(), dir.to_owned());
+        let outbox = Outbox::default();
+        let ring = outbox.clone();
+        let gestures = broadcast::Sender::new(GESTURE_EVENTS);
+        let (id, folder, events) = (account.clone(), dir.to_owned(), gestures.clone());
         let thread = std::thread::Builder::new()
             .name(format!("writer {account}"))
             .spawn(move || {
@@ -168,8 +205,12 @@ impl Writer {
                     return;
                 }
                 let changed = Changed {
+                    account: &id,
                     seq: &seq_tx,
                     wake: &wake,
+                    outbox: &ring,
+                    gestures: &events,
+                    told: RefCell::default(),
                 };
                 changed.publish(&store);
                 let _ = opened_tx.send(Ok(()));
@@ -189,6 +230,8 @@ impl Writer {
                 jobs,
                 thread: Mutex::new(thread),
                 seq,
+                outbox,
+                gestures,
             },
             opened,
         }
@@ -203,6 +246,16 @@ impl Writer {
         self.seq.clone()
     }
 
+    /// What the account's sender hears records by.
+    pub fn outbox(&self) -> Outbox {
+        self.outbox.clone()
+    }
+
+    /// The `gesture` events from now on.
+    pub fn gestures(&self) -> broadcast::Receiver<GestureEvent> {
+        self.gestures.subscribe()
+    }
+
     pub async fn status(&self) -> Result<Shape, Stopped> {
         self.ask(Job::Status).await
     }
@@ -211,12 +264,12 @@ impl Writer {
         &self,
         who: Who,
         gesture: Gesture,
-        allowed: Allowed,
+        settings: Settings,
     ) -> Result<Result<Recorded, GestureError>, Stopped> {
         self.ask(|reply| Job::Gesture {
             who,
             gesture,
-            allowed,
+            settings,
             reply,
         })
         .await
@@ -225,14 +278,60 @@ impl Writer {
     pub async fn undo(
         &self,
         who: Who,
-        allowed: Allowed,
+        settings: Settings,
     ) -> Result<Result<Undone, GestureError>, Stopped> {
         self.ask(|reply| Job::Undo {
             who,
-            allowed,
+            settings,
             reply,
         })
         .await
+    }
+
+    /// The window opened `conversation`: read, Annuler skipping it.
+    pub async fn opened(
+        &self,
+        conversation: owl_types::ConversationId,
+    ) -> Result<Result<Recorded, GestureError>, Stopped> {
+        let opened = self
+            .run(move |store| store.record_opening(conversation))
+            .await
+            .map_err(|Gone| Stopped);
+        self.outbox.ring();
+        opened
+    }
+
+    /// "Réessayer" on a refused record.
+    pub async fn retry(
+        &self,
+        record: RecordId,
+        settings: Settings,
+    ) -> Result<Result<(), GestureError>, Stopped> {
+        let retried = self
+            .run(move |store| store.retry(record, &Now(&settings)))
+            .await
+            .map_err(|Gone| Stopped);
+        self.outbox.ring();
+        retried
+    }
+
+    /// "Laisser" on a refused record.
+    pub async fn drop_refused(
+        &self,
+        record: RecordId,
+        settings: Settings,
+    ) -> Result<Result<(), GestureError>, Stopped> {
+        self.run(move |store| store.drop_refused(record, &Now(&settings)))
+            .await
+            .map_err(|Gone| Stopped)
+    }
+
+    /// The names of the store's special mailboxes: the account's language
+    /// on Gmail.
+    pub async fn special_mailboxes(&self) -> Result<Result<Vec<String>, StoreError>, Stopped> {
+        self.run(|store| store.special_mailboxes())
+            .await
+            .map_err(|Gone| Stopped)
     }
 
     pub async fn check(&self) -> Result<Result<Checked, StoreError>, Stopped> {
@@ -293,7 +392,7 @@ impl Writer {
     }
 }
 
-fn serve(mut store: Store, jobs: &mpsc::Receiver<Job>, seq: &Changed<'_>, pace: &Mutex<Pace>) {
+fn serve(mut store: Store, jobs: &mpsc::Receiver<Job>, changed: &Changed<'_>, pace: &Mutex<Pace>) {
     loop {
         let job = match jobs.recv_timeout(RESUME_EVERY) {
             Ok(job) => job,
@@ -314,21 +413,25 @@ fn serve(mut store: Store, jobs: &mpsc::Receiver<Job>, seq: &Changed<'_>, pace: 
             Job::Gesture {
                 who,
                 gesture,
-                allowed,
+                settings,
                 reply,
             } => {
                 // One pace for every account: an agent's limit is its own,
                 // whichever account it acts on.
                 let mut pace = pace.lock().unwrap_or_else(|e| e.into_inner());
                 let recorded =
-                    store.record(&who, &gesture, &allowed.rights(), &mut pace, Instant::now());
+                    store.record(&who, &gesture, &Now(&settings), &mut pace, Instant::now());
                 drop(pace);
-                seq.publish(&store);
+                changed.publish(&store);
+                if recorded.is_ok() {
+                    changed.outbox.ring();
+                }
                 match &recorded {
                     Ok(r) => tracing::info!(
                         record = r.id.0,
                         kind = gesture.kind.name(),
-                        messages = gesture.messages.len(),
+                        conversations = r.conversations,
+                        messages = r.messages,
                         who = %who.actor,
                         "gesture recorded"
                     ),
@@ -346,11 +449,14 @@ fn serve(mut store: Store, jobs: &mpsc::Receiver<Job>, seq: &Changed<'_>, pace: 
             }
             Job::Undo {
                 who,
-                allowed,
+                settings,
                 reply,
             } => {
-                let undone = store.undo(&who, &allowed.rights());
-                seq.publish(&store);
+                let undone = store.undo(&who, &Now(&settings));
+                changed.publish(&store);
+                if undone.is_ok() {
+                    changed.outbox.ring();
+                }
                 match &undone {
                     Ok(u) => tracing::info!(record = u.record.0, who = %who.actor, "undone"),
                     Err(GestureError::Store(e)) => tracing::error!(error = %e, "undoing"),
@@ -360,7 +466,7 @@ fn serve(mut store: Store, jobs: &mpsc::Receiver<Job>, seq: &Changed<'_>, pace: 
             }
             Job::Check(reply) => {
                 let checked = store.check();
-                seq.publish(&store);
+                changed.publish(&store);
                 match &checked {
                     Ok(c) => tracing::info!(
                         messages = c.messages,
@@ -397,7 +503,7 @@ fn serve(mut store: Store, jobs: &mpsc::Receiver<Job>, seq: &Changed<'_>, pace: 
             }
             Job::NextAttachment(reply) => {
                 let next = next_attachment(&mut store);
-                seq.publish(&store);
+                changed.publish(&store);
                 if let Err(e) = &next {
                     tracing::error!(error = %e, "finding an attachment to read");
                 }
@@ -411,7 +517,7 @@ fn serve(mut store: Store, jobs: &mpsc::Receiver<Job>, seq: &Changed<'_>, pace: 
                 reply,
             } => {
                 let set = store.set_attachment_text(id, status, text.as_deref(), apart);
-                seq.publish(&store);
+                changed.publish(&store);
                 if let Err(e) = &set {
                     tracing::error!(error = %e, "keeping an attachment's text");
                 }
@@ -419,7 +525,7 @@ fn serve(mut store: Store, jobs: &mpsc::Receiver<Job>, seq: &Changed<'_>, pace: 
             }
             Job::Run(job) => {
                 job(&mut store);
-                seq.publish(&store);
+                changed.publish(&store);
             }
             Job::Stop => return,
         }
@@ -486,10 +592,24 @@ fn next_attachment(store: &mut Store) -> Result<Option<ToRead>, StoreError> {
 }
 
 /// Who hears of the store's changes: subscribers, by the change feed's
-/// last `seq`, and the attachments' queue.
+/// last `seq` and by `gesture` events, and the attachments' queue.
 struct Changed<'a> {
+    account: &'a AccountId,
     seq: &'a watch::Sender<i64>,
     wake: &'a watch::Sender<()>,
+    outbox: &'a Outbox,
+    gestures: &'a broadcast::Sender<GestureEvent>,
+    told: RefCell<Told>,
+}
+
+/// What the `gesture` events have said: from which `seq` on the feed is
+/// still to read, and each record's last event.
+#[derive(Default)]
+struct Told {
+    /// `None` until the store's first publish: what happened before this
+    /// process is no news.
+    seq: Option<i64>,
+    records: HashMap<RecordId, GestureEvent>,
 }
 
 impl Changed<'_> {
@@ -505,9 +625,76 @@ impl Changed<'_> {
                 if moved {
                     self.wake.send_replace(());
                 }
+                self.tell_gestures(store, last);
             }
             Err(e) => tracing::error!(error = %e, "reading the change feed"),
         }
+    }
+
+    /// A `gesture` event for each record the feed names since the last
+    /// publish, when its state or its counts are not what was last told.
+    fn tell_gestures(&self, store: &Store, last: i64) {
+        let mut told = self.told.borrow_mut();
+        let Some(after) = told.seq.replace(last) else {
+            return;
+        };
+        if last <= after {
+            return;
+        }
+        let records = match store.records_changed_since(after) {
+            Ok(records) => records,
+            Err(e) => {
+                tracing::error!(error = %e, "reading the records changed");
+                return;
+            }
+        };
+        for id in records {
+            let record = match store.record_of(id) {
+                Ok(Some(record)) => record,
+                Ok(None) => continue,
+                Err(e) => {
+                    tracing::error!(record = id.0, error = %e, "reading a record changed");
+                    continue;
+                }
+            };
+            let event = gesture_event(self.account, &record);
+            if told.records.get(&id) == Some(&event) {
+                continue;
+            }
+            if told.records.len() >= REMEMBERED {
+                told.records.clear();
+            }
+            told.records.insert(id, event.clone());
+            // Nobody following is no error: the rows read the store.
+            let _ = self.gestures.send(event);
+        }
+    }
+}
+
+/// A record as its `gesture` event says it.
+fn gesture_event(account: &AccountId, record: &Record) -> GestureEvent {
+    let state = match record.state {
+        RecordState::Recorded => GestureState::Recorded,
+        RecordState::Waiting => GestureState::Waiting,
+        RecordState::Sending => GestureState::Sending,
+        RecordState::Checking => GestureState::Checking,
+        RecordState::Done => GestureState::Done,
+        RecordState::Refused => GestureState::Refused,
+        RecordState::Cancelled => GestureState::Cancelled,
+        RecordState::Undone => GestureState::Undone,
+    };
+    let count = |state| record.count(state) as u64;
+    GestureEvent {
+        account: account.clone(),
+        record: record.id.0,
+        kind: record.kind,
+        who: record.who.actor.clone(),
+        conversations: record.conversations as u64,
+        state,
+        done: count(TargetState::Done),
+        moot: count(TargetState::Moot),
+        refused: count(TargetState::Refused),
+        words: record.words.clone(),
     }
 }
 
@@ -529,4 +716,138 @@ pub fn size_on_disk(dir: &Path) -> io::Result<u64> {
         }
     }
     Ok(total)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use owl_harness::Bench;
+    use owl_store::{Outcome, TargetResult};
+    use owl_types::{Actor, GestureKind, LocalId};
+
+    use super::*;
+
+    fn settings() -> Settings {
+        Box::new(|| Allowed {
+            name: "Travail".to_owned(),
+            agents_on: true,
+            agents_do: AgentsDo::Tidy,
+            agents_read: Audience::User,
+        })
+    }
+
+    /// The sender's work through the writer, as owl-sync's will be: each
+    /// job a `gesture` event when it moved the record.
+    async fn sender(writer: &Writer, record: RecordId, result: Option<TargetResult>) {
+        writer
+            .run(move |store| {
+                store.begin(record).unwrap().unwrap();
+                if let Some(result) = result {
+                    let outcome = Outcome {
+                        message: LocalId(1),
+                        result,
+                        sent_to: None,
+                        modseq: None,
+                    };
+                    store.settle(record, &[outcome]).unwrap().unwrap();
+                }
+            })
+            .await
+            .unwrap();
+    }
+
+    async fn next(events: &mut broadcast::Receiver<GestureEvent>) -> GestureEvent {
+        tokio::time::timeout(Duration::from_secs(10), events.recv())
+            .await
+            .expect("an event in time")
+            .expect("the writer's events")
+    }
+
+    /// Triage.md, section 12: a gesture's events in order, sent, refused,
+    /// sent again, done, then undone, each with who and its counts; a job
+    /// that changes no record tells nothing.
+    #[tokio::test(flavor = "current_thread")]
+    async fn a_gesture_s_events_follow_its_states_in_order() {
+        let bench = Bench::new();
+        bench.seed("travail", 2);
+        let account = owl_harness::id("travail");
+        let (wake, _) = watch::channel(());
+        let writer = Writer::start(&account, &bench.store_dir("travail"), Arc::default(), wake)
+            .ready()
+            .await
+            .unwrap();
+        let mut events = writer.gestures();
+        let archive = Gesture::on_messages(GestureKind::Archive, vec![LocalId(1)]);
+        let recorded = writer
+            .gesture(Who::user(), archive, settings())
+            .await
+            .unwrap()
+            .unwrap();
+        let id = recorded.id;
+        let states = |e: &GestureEvent| (e.record, e.state, e.done, e.moot, e.refused);
+
+        let e = next(&mut events).await;
+        assert_eq!(
+            (e.kind, e.who.clone(), e.conversations, e.account.clone()),
+            (GestureKind::Archive, Actor::User, 1, account.clone())
+        );
+        assert_eq!(states(&e), (id.0, GestureState::Waiting, 0, 0, 0));
+        // Sent, then refused in the server's words.
+        sender(&writer, id, None).await;
+        assert_eq!(
+            states(&next(&mut events).await),
+            (id.0, GestureState::Sending, 0, 0, 0)
+        );
+        let refused = TargetResult::Refused("[CANNOT] Not now".to_owned());
+        writer
+            .run(move |store| {
+                let outcome = Outcome {
+                    message: LocalId(1),
+                    result: refused,
+                    sent_to: None,
+                    modseq: None,
+                };
+                store.settle(id, &[outcome]).unwrap().unwrap();
+            })
+            .await
+            .unwrap();
+        let e = next(&mut events).await;
+        assert_eq!(states(&e), (id.0, GestureState::Refused, 0, 0, 1));
+        assert_eq!(e.words.as_deref(), Some("[CANNOT] Not now"));
+        // A job that moves no record says nothing.
+        writer.check().await.unwrap().unwrap();
+        // Réessayer: waiting again, then sent and done.
+        writer.retry(id, settings()).await.unwrap().unwrap();
+        let e = next(&mut events).await;
+        assert_eq!(
+            (states(&e), e.words),
+            ((id.0, GestureState::Waiting, 0, 0, 0), None)
+        );
+        sender(&writer, id, Some(TargetResult::Done)).await;
+        assert_eq!(
+            states(&next(&mut events).await),
+            (id.0, GestureState::Done, 1, 0, 0),
+            "begin and settle in one job: one event, the state it ends in"
+        );
+        // Annuler: the record undone, then its undo, waiting.
+        let undone = writer.undo(Who::user(), settings()).await.unwrap().unwrap();
+        assert_eq!(undone.record, id);
+        assert_eq!(
+            states(&next(&mut events).await),
+            (id.0, GestureState::Undone, 1, 0, 0)
+        );
+        let e = next(&mut events).await;
+        assert_eq!(
+            (e.kind, e.state, e.conversations),
+            (GestureKind::MoveToInbox, GestureState::Waiting, 1)
+        );
+        assert!(e.record > id.0);
+        assert!(
+            events.try_recv().is_err(),
+            "nothing more: {:?}",
+            events.try_recv()
+        );
+        writer.stop().await;
+    }
 }

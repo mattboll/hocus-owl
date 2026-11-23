@@ -2,15 +2,19 @@
 //! identities, gestures, rights and who acts (foundations.md, section 1).
 
 pub mod apart;
+pub mod utf7;
 
 mod account;
 mod acting;
+mod conversation;
 mod message;
 mod words;
 
 pub use account::{AccountId, InvalidAccountId, same_identity, slug};
 pub use acting::{
-    Actor, AgentName, AgentsDo, AgentsRead, Gesture, GestureKind, InvalidAgentName, Origin,
+    ARCHIVE_NAMES, Actor, AgentName, AgentsDo, AgentsRead, Gesture, GestureKind, IMPORTANT_KEYWORD,
+    IMPORTANT_LABELS, InvalidAgentName, LATER_LABELS, Origin, later_day, later_label, later_root,
 };
+pub use conversation::{ConversationId, InvalidConversationId, ThreadId};
 pub use message::{BlobHash, GmMsgId, LocalId, MessageIdentity, Uid, UidValidity};
 pub use words::{Reason, Words};

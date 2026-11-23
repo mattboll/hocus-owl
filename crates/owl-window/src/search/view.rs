@@ -8,32 +8,37 @@ use iced::widget::{
     Space, column, container, rich_text, row, scrollable, sensor, span, stack, text as wrapped,
 };
 use iced::{Alignment, Border, Element, Length, Padding};
-use owl_words::{Lang, search as words, when};
+use owl_words::{Lang, search as words, triage, when};
 
 use super::{Group, Hit, Item, Msg, Scope, Search, Shown};
 use crate::fonts;
+use crate::later::{self, From};
 use crate::list;
 use crate::theme::{Accent, Look};
 use crate::ui::{self, Icon, day_header};
 
 /// What the search's view reads besides the search.
 #[derive(Debug, Clone, Copy)]
-pub struct Context {
+pub struct Context<'a> {
     pub look: Look,
     pub lang: Lang,
     /// The window is narrow: the results fill it (section 4).
     pub fill: bool,
+    /// The Plus tard picker, when open: hung under its result or the
+    /// batch bar's button.
+    pub picker: Option<&'a crate::later::Picker>,
 }
 
 impl Search {
     /// The search in the list's place; nothing when none is shown.
-    pub fn view(&self, cx: Context) -> Element<'_, Msg> {
+    pub fn view<'a>(&'a self, cx: Context<'a>) -> Element<'a, Msg> {
         let Some(shown) = &self.shown else {
             return Space::new().into();
         };
         let look = cx.look;
         let t = look.t;
         let mut parts: Vec<Element<'_, Msg>> = vec![head(cx, shown)];
+        let checked = shown.checked();
         let body: Element<'_, Msg> = match &shown.query {
             Err(error) => {
                 parts.push(fault(cx, &shown.text, error));
@@ -69,6 +74,29 @@ impl Search {
                         .into(),
                 );
                 parts.push(scope(cx, shown));
+                if !checked.is_empty() {
+                    let rows: Vec<&owl_store::RowRead> =
+                        checked.iter().filter_map(|h| shown.row(h)).collect();
+                    let picker = cx
+                        .picker
+                        .filter(|p| p.from == From::Batch)
+                        .map(|p| p.view(look, cx.lang, &self.clock, Msg::Later));
+                    parts.push(list::batch_bar(
+                        look,
+                        cx.lang,
+                        checked.len() as u64,
+                        list::first_act(&rows),
+                        |act| Msg::Act(act, None),
+                        list::Batch {
+                            later: Msg::Later(later::Msg::Open(From::Batch)),
+                            trash: Msg::Trash,
+                            uncheck: Msg::Uncheck,
+                            picker,
+                            close: Msg::Later(later::Msg::Close),
+                            offers: shown.offers_checked(),
+                        },
+                    ));
+                }
                 if shown.hits.is_empty() && shown.done() {
                     nothing(cx, &shown.text)
                 } else {
@@ -81,7 +109,7 @@ impl Search {
     }
 
     /// The results, virtualised, the group on screen kept at the top.
-    fn results<'a>(&'a self, cx: Context, shown: &'a Shown) -> Element<'a, Msg> {
+    fn results<'a>(&'a self, cx: Context<'_>, shown: &'a Shown) -> Element<'a, Msg> {
         let range = shown.heights.range(
             shown.offset - ui::row::HEIGHT,
             shown.height + 2.0 * ui::row::HEIGHT,
@@ -105,10 +133,15 @@ impl Search {
         results.into()
     }
 
-    fn group_words(&self, cx: Context, shown: &Shown, group: Group) -> (String, Option<String>) {
+    fn group_words(
+        &self,
+        cx: Context<'_>,
+        shown: &Shown,
+        group: Group,
+    ) -> (String, Option<String>) {
         match group {
             Group::Days(days) => {
-                let (title, aside) = days.words(cx.lang, self.clock.today());
+                let (title, aside) = days.words(cx.lang, self.clock.today(), None);
                 (title.to_owned(), aside)
             }
             Group::Year(year) => (
@@ -123,7 +156,7 @@ impl Search {
 
     /// The group of the first item on screen, over the results' top;
     /// pushed up by the next header as it comes.
-    fn sticky<'a>(&'a self, cx: Context, shown: &'a Shown) -> Option<Element<'a, Msg>> {
+    fn sticky<'a>(&'a self, cx: Context<'_>, shown: &'a Shown) -> Option<Element<'a, Msg>> {
         if shown.offset <= 0.0 {
             return None;
         }
@@ -135,7 +168,7 @@ impl Search {
         Some(day_header::sticky(cx.look, title, aside, room))
     }
 
-    fn item<'a>(&'a self, cx: Context, shown: &'a Shown, i: usize) -> Element<'a, Msg> {
+    fn item<'a>(&'a self, cx: Context<'_>, shown: &'a Shown, i: usize) -> Element<'a, Msg> {
         let height = shown.heights.height(i);
         let hit = match shown.items[i] {
             Item::Group(group) => {
@@ -158,7 +191,7 @@ impl Search {
 
     fn row<'a>(
         &'a self,
-        cx: Context,
+        cx: Context<'_>,
         shown: &'a Shown,
         hit: &Hit,
         row: &'a owl_store::RowRead,
@@ -175,6 +208,7 @@ impl Search {
                 gmail: target.is_some_and(|t| t.gmail),
                 ..list::Shown::default()
             },
+            &self.clock,
         );
         if shown.scope == Scope::All
             && let Some(target) = target
@@ -190,15 +224,36 @@ impl Search {
         let open = shown.opened.as_ref().is_some_and(|(account, o)| {
             o.conversation == hit.conversation && target.is_some_and(|t| &t.id == account)
         });
-        r.open(open)
-            .cursor(shown.cursor == Some(id))
-            .on_press(Msg::Press(id))
-            .into()
+        let r = r.open(open).cursor(shown.cursor == Some(id)).check(
+            shown.is_checked(id),
+            !shown.checked.is_empty(),
+            Msg::Check {
+                hit: id,
+                range: false,
+            },
+        );
+        let r = list::with_actions(
+            r,
+            row,
+            |act| Msg::Act(act, Some(id)),
+            Msg::Later(later::Msg::Open(From::Hit(id))),
+            target.map_or(crate::triage::Offers::ALL, |t| t.offers),
+        )
+        .on_press(Msg::Press(id));
+        match cx.picker.filter(|p| p.from == From::Hit(id)) {
+            Some(picker) => ui::anchored(
+                r,
+                Some(picker.view(cx.look, lang, &self.clock, Msg::Later)),
+                Msg::Later(later::Msg::Close),
+            )
+            .into(),
+            None => r.into(),
+        }
     }
 }
 
 /// The head (`.lhead`): the count and where, or "Pas lancée"; "Effacer".
-fn head<'a>(cx: Context, shown: &Shown) -> Element<'a, Msg> {
+fn head<'a>(cx: Context<'_>, shown: &Shown) -> Element<'a, Msg> {
     let lang = cx.lang;
     let t = cx.look.t;
     let title = match &shown.query {
@@ -227,14 +282,29 @@ fn head<'a>(cx: Context, shown: &Shown) -> Element<'a, Msg> {
             .font(fonts::MANROPE_SEMIBOLD)
             .color(t.faint),
         Space::new().width(Length::Fill),
+    ]
+    .spacing(6)
+    .align_y(Alignment::Center);
+    let mut line = line;
+    if !shown.hits.is_empty() {
+        let all = shown.all_checked();
+        if all && shown.over_most() {
+            line = line.push(ui::text(triage::NEWEST.get(lang)).size(12.0).color(t.faint));
+        }
+        let said = if all {
+            triage::UNCHECK_ALL
+        } else {
+            triage::CHECK_ALL
+        };
+        line = line.push(ui::check_all(cx.look, said.get(lang), all, Msg::CheckAll));
+    }
+    let line = line.push(
         ui::button(cx.look, words::CLEAR.get(lang))
             .ghost()
             .small()
             .icon(Icon::X)
             .on_press(Msg::Clear),
-    ]
-    .spacing(6)
-    .align_y(Alignment::Center);
+    );
     container(line)
         .padding(Padding {
             top: 10.0,
@@ -247,7 +317,7 @@ fn head<'a>(cx: Context, shown: &Shown) -> Element<'a, Msg> {
 
 /// The scope (`Seg`): the accounts, the one shown first, and "Tous les
 /// comptes".
-fn scope<'a>(cx: Context, shown: &Shown) -> Element<'a, Msg> {
+fn scope<'a>(cx: Context<'_>, shown: &Shown) -> Element<'a, Msg> {
     let mut options: Vec<(String, Scope)> = shown
         .options
         .iter()
@@ -261,7 +331,7 @@ fn scope<'a>(cx: Context, shown: &Shown) -> Element<'a, Msg> {
 
 /// A refused query (`.qerr`): the query, its faulty span underlined in the
 /// warning's colour, and the parser's words.
-fn fault<'a>(cx: Context, text: &str, error: &owl_query::Error) -> Element<'a, Msg> {
+fn fault<'a>(cx: Context<'_>, text: &str, error: &owl_query::Error) -> Element<'a, Msg> {
     let t = cx.look.t;
     let start = floor(text, error.span.start);
     let end = floor(text, error.span.end).max(start);
@@ -323,7 +393,7 @@ fn floor(text: &str, at: usize) -> usize {
 }
 
 /// No result (`.empty`), then the operators' list.
-fn nothing<'a>(cx: Context, text: &str) -> Element<'a, Msg> {
+fn nothing<'a>(cx: Context<'_>, text: &str) -> Element<'a, Msg> {
     let t = cx.look.t;
     let said = container(
         wrapped(words::nothing(cx.lang, text))
@@ -340,13 +410,13 @@ fn nothing<'a>(cx: Context, text: &str) -> Element<'a, Msg> {
 }
 
 /// The operators' list alone, under an error.
-fn help<'a>(cx: Context) -> Element<'a, Msg> {
+fn help<'a>(cx: Context<'_>) -> Element<'a, Msg> {
     scrollable(operators(cx)).height(Length::Fill).into()
 }
 
 /// The operators' list (`.qhelp`): how filters and dates are written, what
 /// each form does, where the trash and spam are.
-fn operators<'a>(cx: Context) -> Element<'a, Msg> {
+fn operators<'a>(cx: Context<'_>) -> Element<'a, Msg> {
     use words::operators as op;
     let lang = cx.lang;
     let t = cx.look.t;

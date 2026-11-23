@@ -18,6 +18,9 @@ pub enum Kind {
     Ghost,
     /// The warning's colour on a plain button.
     Warning,
+    /// The warning's colour, no frame until hovered (`.btn.ghost.trash`):
+    /// "Corbeille".
+    GhostWarning,
     /// Filled with the warning's colour (`.btn.warnb`): what cannot be
     /// undone, "Retirer Travail", "Effacer la copie".
     Danger,
@@ -104,7 +107,7 @@ impl<'a, Message: Clone + 'a> From<Button<'a, Message>> for Element<'a, Message>
             // The mockup's white is unreadable on the dark scheme's light
             // warning: the window's own colour reads on both.
             Kind::Danger => t.win,
-            Kind::Warning => t.stuck_t,
+            Kind::Warning | Kind::GhostWarning => t.stuck_t,
             Kind::Plain | Kind::Ghost => t.text,
         };
         let size = if b.small { 12.0 } else { 12.5 };
@@ -138,7 +141,7 @@ impl<'a, Message: Clone + 'a> From<Button<'a, Message>> for Element<'a, Message>
                 let (background, rim) = match kind {
                     Kind::Primary => (acc, Color::TRANSPARENT),
                     Kind::Danger => (t.stuck_t, Color::TRANSPARENT),
-                    Kind::Ghost => (Color::TRANSPARENT, Color::TRANSPARENT),
+                    Kind::Ghost | Kind::GhostWarning => (Color::TRANSPARENT, Color::TRANSPARENT),
                     Kind::Plain | Kind::Warning => (t.ctl, t.ctlrim),
                 };
                 let background = match (kind, status) {

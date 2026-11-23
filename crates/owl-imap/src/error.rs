@@ -97,6 +97,11 @@ impl Error {
         Error { kind, during }
     }
 
+    /// A use of a session that cannot be right, found by its caller.
+    pub fn misuse(what: &'static str, during: &'static str) -> Error {
+        Error::new(Kind::Misuse(what), during)
+    }
+
     pub fn kind(&self) -> &Kind {
         &self.kind
     }

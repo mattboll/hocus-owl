@@ -12,6 +12,7 @@ use crate::list;
 use crate::reader;
 use crate::search;
 use crate::sidebar;
+use crate::states::AccountState;
 use crate::theme::Look;
 use crate::ui::{self, Icon, Tone};
 
@@ -40,11 +41,72 @@ impl Window {
                 ..container::Style::default()
             })
             .into();
+        let page = match self.toast_view(look) {
+            Some(toast) => stack![page, toast].into(),
+            None => page,
+        };
+        let page = match self.trash_sheet(look) {
+            Some(sheet) => sheet.over(page, Some(Message::Triage(crate::triage::Msg::TrashCancel))),
+            None => page,
+        };
         let page = match self.reader.link_sheet(look, self.lang, Message::Reader) {
             Some(sheet) => sheet.over(page, Some(Message::Reader(reader::Msg::CloseSheet))),
             None => page,
         };
         self.sheets.view(self.around(), page)
+    }
+
+    /// The toast at the window's foot (`.wfoot`): 560 px at most, 16 px
+    /// from the bottom and the sides.
+    fn toast_view(&self, look: Look) -> Option<Element<'_, Message>> {
+        use crate::triage::Msg;
+        let toast = self.triage.toast.as_ref()?;
+        let lang = self.lang;
+        let mut card = ui::toast(look, toast.words.clone())
+            .line(toast.line.clone())
+            .left(toast.left)
+            .on_close(Message::Triage(Msg::Close));
+        if !toast.undo.is_empty() {
+            card = card.undo(owl_words::toast::UNDO.get(lang), Message::Triage(Msg::Undo));
+        }
+        let width = ui::toast::WIDTH.min(self.width - 32.0).max(0.0);
+        Some(
+            container(container(card).width(width))
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .padding(iced::Padding::default().bottom(16.0))
+                .align_x(Alignment::Center)
+                .align_y(Alignment::End)
+                .into(),
+        )
+    }
+
+    /// The Trash's sheet (triage.md, section 11), while it asks: how many,
+    /// what happens to them; "Annuler", then "Mettre à la corbeille".
+    fn trash_sheet(&self, look: Look) -> Option<ui::sheet::Sheet<'_, Message>> {
+        use crate::triage::{Msg, grouped};
+        use owl_words::triage as words;
+        let ask = self.triage.trash.as_ref()?;
+        let lang = self.lang;
+        let n = grouped(lang, ask.n);
+        let said = if ask.gmail {
+            words::trash_gmail(lang, n)
+        } else {
+            words::trash_server(lang, n)
+        };
+        Some(
+            ui::sheet(look, words::trash_title(lang, n))
+                .push(ui::paragraph(look, said))
+                .action(
+                    ui::button(look, words::CANCEL.get(lang))
+                        .on_press(Message::Triage(Msg::TrashCancel)),
+                )
+                .action(
+                    ui::button(look, words::TRASH_GO.get(lang))
+                        .primary()
+                        .on_press(Message::Triage(Msg::TrashGo)),
+                ),
+        )
     }
 
     /// The list and the reader, once an account is shown; narrow, the
@@ -90,6 +152,9 @@ impl Window {
                 look,
                 lang: self.lang,
                 fill: narrow,
+                picker: self
+                    .picker()
+                    .filter(|p| p.from != crate::later::From::Reader),
             };
             self.search.view(cx).map(Message::Search)
         } else {
@@ -99,6 +164,10 @@ impl Window {
                 account: account.name.as_str(),
                 gmail: sidebar::gmail(account),
                 fill: narrow,
+                picker: self
+                    .picker()
+                    .filter(|p| p.from != crate::later::From::Reader),
+                offers: self.offers(&account.id),
             };
             self.list.view(cx).map(Message::List)
         };
@@ -160,10 +229,25 @@ impl Window {
                 let Some(banner) = state.banner(&sidebar::said(lang, account)) else {
                     return Vec::new();
                 };
+                // Gestures recorded meanwhile wait here (triage.md,
+                // section 4).
+                let waiting = self.waiting(&account.id);
+                let line = match state {
+                    _ if waiting == 0 => None,
+                    AccountState::Offline { .. } => Some(owl_words::triage::waiting_network(
+                        lang,
+                        crate::triage::grouped(lang, waiting),
+                    )),
+                    AccountState::SignIn(_) => Some(owl_words::triage::waiting_sign_in(
+                        lang,
+                        crate::triage::grouped(lang, waiting),
+                    )),
+                    _ => None,
+                };
                 vec![BannerSaid {
                     tone: banner.tone,
                     title: banner.title,
-                    line: None,
+                    line,
                     actions: banner
                         .actions
                         .into_iter()

@@ -91,7 +91,9 @@ impl Window {
     pub(super) fn on_event(&mut self, event: Event) -> Task<Message> {
         match event {
             Event::Sync { account, sync } => {
-                self.states.insert(account, *sync);
+                let was_offline = self.offline(&account);
+                self.states.insert(account.clone(), *sync);
+                self.state_changed(&account, was_offline);
                 Task::none()
             }
             Event::Show { account } => {
@@ -186,12 +188,27 @@ impl Window {
             }
             Event::DesktopAccounts(list) => self.sheet(sheets::Msg::Desktop(list)),
             Event::Survey(survey) => self.sheet(sheets::Msg::Survey(survey)),
+            // An agent's gesture is toasted; the rows follow the store
+            // through `changed`.
+            Event::Gesture(gesture) => {
+                self.on_gesture(&gesture);
+                Task::none()
+            }
         }
     }
 
     /// The account asked for if it is one, else the one shown if it still
     /// is, else the first. Whether it changed.
     fn choose_current(&mut self) -> bool {
+        let accounts = &self.accounts;
+        if let Some(asked) = self
+            .asked
+            .take_if(|id| accounts.iter().any(|a| a.id == *id))
+        {
+            let changed = self.current.as_ref() != Some(&asked);
+            self.current = Some(asked);
+            return changed;
+        }
         let still = self
             .current
             .as_ref()

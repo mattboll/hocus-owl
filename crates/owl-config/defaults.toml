@@ -24,3 +24,6 @@ set-apart-senders = []          # addresses, or "@domain"
 images-from = []                # senders whose remote images are always shown
 kept = false                    # removed, its copy kept: read-only, never connected
 daily-budget-mb = 2000     # what the copy fetches each rolling 24 hours
+archive-folder = ""        # plain servers: where "Lire et ranger" puts mail; found at first use
+later-label = ""           # Plus tard's labels, "Plus tard" or "Later": named at first use
+important-label = ""       # the agents' mark, "Marqué important" or "Marked important": at first use

@@ -5,10 +5,11 @@
 
 use std::sync::Arc;
 
-use owl_config::{Colour, Presence};
+use owl_config::{Colour, Presence, Provider};
 use owl_link::{AccountRights, DoneAnswer, Peer, Problem};
 use owl_store::Reader;
-use owl_types::{AccountId, LocalId, same_identity};
+use owl_sync::Storage;
+use owl_types::{AccountId, AgentsDo, LocalId, same_identity};
 use serde_json::Value;
 
 use crate::code;
@@ -31,6 +32,10 @@ pub(crate) struct Change {
     pub presence: Option<Presence>,
     pub set_apart_secrets: Option<bool>,
     pub set_apart_confidential: Option<bool>,
+    /// What agents may do: read, or also tidy (triage.md, section 10).
+    pub agents_do: Option<AgentsDo>,
+    /// Where "Lire et ranger" puts mail on a plain server.
+    pub archive_folder: Option<String>,
 }
 
 /// `set_account`.
@@ -42,10 +47,34 @@ pub(crate) async fn set_account(
 ) -> Result<Value, Problem> {
     only_the_user(peer, AGENTS_NO)?;
     let name = change.name.as_deref().map(account_name).transpose()?;
+    if change.agents_do == Some(AgentsDo::Drafts) {
+        return Err(bad(
+            "Agents do not prepare drafts in this version: they read only, or also tidy.",
+        ));
+    }
+    let archive_folder = change
+        .archive_folder
+        .as_deref()
+        .map(folder_name)
+        .transpose()?;
+    let mut reduced = false;
     let settings = daemon
         .configure_account(id, |entry| {
             if entry.kept && change.presence.is_some() {
                 return Err(kept(&entry.name));
+            }
+            if let Some(folder) = archive_folder {
+                if entry.provider == Provider::Gmail {
+                    return Err(bad(
+                        "Gmail archives by taking the inbox's label away: there is no archive \
+                         folder to choose.",
+                    ));
+                }
+                entry.archive_folder = folder;
+            }
+            if let Some(agents_do) = change.agents_do {
+                reduced = agents_do < entry.agents_do;
+                entry.agents_do = agents_do;
             }
             if let Some(name) = name {
                 entry.name = name;
@@ -66,6 +95,9 @@ pub(crate) async fn set_account(
         })
         .await?;
     tracing::info!(account = %settings.id, "account's settings set");
+    if reduced {
+        cancel_agents_in(daemon, id).await;
+    }
     account_now(daemon, id).await
 }
 
@@ -104,7 +136,9 @@ pub(crate) async fn set_apart_senders(
     account_now(daemon, id).await
 }
 
-/// `set_agents`: "Les agents (MCP)", in every account.
+/// `set_agents`: "Les agents (MCP)", in every account. Off is the kill
+/// switch ("Tout couper"): every agent's record not yet sent is cancelled
+/// too (triage.md, section 3).
 pub(crate) async fn set_agents(
     daemon: &Arc<Daemon>,
     peer: &Peer,
@@ -118,6 +152,11 @@ pub(crate) async fn set_agents(
         })
         .await?;
     tracing::info!(on, "agents turned on or off");
+    if !on {
+        for writer in daemon.writers() {
+            cancel_agents(&writer).await;
+        }
+    }
     let words = if on {
         "Agents are back on, in every account, as each account's settings allow."
     } else {
@@ -126,6 +165,28 @@ pub(crate) async fn set_agents(
     answer(DoneAnswer {
         words: words.to_owned(),
     })
+}
+
+/// A right taken back stops what it allowed: the account's agents'
+/// records not yet sent are cancelled, as the kill switch does (triage.md,
+/// section 3).
+pub(crate) async fn cancel_agents_in(daemon: &Arc<Daemon>, id: &AccountId) {
+    if let Ok((writer, _)) = daemon.writer(id) {
+        cancel_agents(&writer).await;
+    }
+}
+
+async fn cancel_agents(writer: &crate::writer::Writer) {
+    match writer.run(|store| store.cancel_agents()).await {
+        Ok(Ok(_)) => {}
+        Ok(Err(e)) => tracing::error!(
+            account = %writer.account(),
+            error = %e,
+            "cancelling agents' records"
+        ),
+        // Its store is closing: nothing of it is sent.
+        Err(_) => {}
+    }
 }
 
 /// `allow_images`: the sender of `message` added to the account's
@@ -226,6 +287,25 @@ pub(crate) fn account_name(name: &str) -> Result<String, Problem> {
     if name.chars().count() > LONGEST_NAME {
         return Err(bad(format!(
             "An account's name has at most {LONGEST_NAME} characters."
+        )));
+    }
+    Ok(name.to_owned())
+}
+
+/// An archive folder the user named: trimmed, one line, not the inbox,
+/// nor a role's attribute (`\Trash`); empty for the one found.
+fn folder_name(name: &str) -> Result<String, Problem> {
+    let name = name.trim();
+    if name.chars().any(char::is_control) || name.starts_with('\\') {
+        return Err(bad("An archive folder's name is one line of plain text."));
+    }
+    if name.eq_ignore_ascii_case("INBOX") {
+        return Err(bad("The archive folder cannot be the inbox."));
+    }
+    if name.chars().count() > LONGEST_NAME * 2 {
+        return Err(bad(format!(
+            "An archive folder's name has at most {} characters.",
+            LONGEST_NAME * 2
         )));
     }
     Ok(name.to_owned())

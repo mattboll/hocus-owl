@@ -50,6 +50,12 @@ impl<'a, Message> ToolButton<'a, Message> {
         self.on_press = Some(message);
         self
     }
+
+    /// Pressable only with a message: the background process answers.
+    pub fn on_press_maybe(mut self, message: Option<Message>) -> Self {
+        self.on_press = message;
+        self
+    }
 }
 
 impl<'a, Message: Clone + 'a> From<ToolButton<'a, Message>> for Element<'a, Message> {

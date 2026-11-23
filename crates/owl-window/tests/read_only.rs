@@ -1,7 +1,9 @@
-//! The window only reads (window-reading.md, section 16): every flow it
-//! has, against the background process copying from the bench's Dovecot
-//! through the Gmail layer, leaves each HIGHESTMODSEQ and flag on the
-//! server as the seed left them, and the journal empty. Two accounts,
+//! The window only reads but for what the user reads (window-reading.md,
+//! section 16; triage.md, section 2): every flow it has, against the
+//! background process copying from the bench's Dovecot through the Gmail
+//! layer, leaves each flag on the server as the seed left them but the
+//! `\Seen` of the conversations opened, and the journal holds nothing but
+//! those openings, which Annuler skips. Two accounts,
 //! one added through GNOME's accounts, one through an IMAP server with an
 //! app password; then the list, its folds and keys, every conversation in
 //! the reader (images shown once, the plain text, a link focused), the
@@ -30,15 +32,36 @@ const TRAVAIL: &str = "alex.martin@gmail.com";
 const PERSO: &str = "alex.perso@gmail.com";
 const PASSWORD: &str = "abcd efgh ijkl mnop";
 
-/// The journal's records in `account`'s store.
+/// The journal's records in `account`'s store that are not openings: a
+/// `mark_read` of the window's that Annuler skips.
 fn journal(bench: &Bench, account: &str) -> i64 {
     let db = rusqlite::Connection::open_with_flags(
         bench.store_dir(account).join(owl_store::DATABASE),
         rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
     )
     .unwrap();
-    db.query_row("SELECT count(*) FROM journal", [], |r| r.get(0))
-        .unwrap()
+    db.query_row(
+        "SELECT count(*) FROM journal
+         WHERE NOT (kind = 'mark_read' AND origin = 'window' AND undoable = 0)",
+        [],
+        |r| r.get(0),
+    )
+    .unwrap()
+}
+
+/// The records not done yet in the store at `dir`.
+fn not_done(dir: &std::path::Path) -> i64 {
+    let db = rusqlite::Connection::open_with_flags(
+        dir.join(owl_store::DATABASE),
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )
+    .unwrap();
+    db.query_row(
+        "SELECT count(*) FROM journal WHERE state NOT IN ('done', 'cancelled', 'undone')",
+        [],
+        |r| r.get(0),
+    )
+    .unwrap()
 }
 
 /// `account`'s copy done, the account up to date.
@@ -235,14 +258,42 @@ async fn every_flow_of_the_window_leaves_the_server_as_it_was() {
     w.update(Message::Sheet(Msg::OpenKeys));
     w.update(Message::Sheet(Msg::Close));
 
-    // Whatever is still on its way is done.
+    // Whatever is still on its way is done: the copy, the openings.
     w.until("Travail up to date again", |w| copied(w, "travail"))
         .await;
+    for account in ["travail", "perso"] {
+        let dir = bench.store_dir(account);
+        w.until("the openings sent", move |_| not_done(&dir) == 0)
+            .await;
+    }
+    // Opening read the unread conversations: `\Seen` added, nothing
+    // else on any message, nothing removed.
+    let now = dovecot.snapshot();
     assert_eq!(
-        dovecot.snapshot(),
-        seeded,
-        "the window's flows changed the server"
+        now.flags.keys().collect::<Vec<_>>(),
+        seeded.flags.keys().collect::<Vec<_>>(),
+        "the window's flows moved mail"
     );
+    let mut read = 0;
+    for (at, flags) in &now.flags {
+        let before = &seeded.flags[at];
+        let mut without: Vec<&String> = flags.iter().filter(|f| *f != "\\Seen").collect();
+        let mut was: Vec<&String> = before.iter().filter(|f| *f != "\\Seen").collect();
+        without.sort();
+        was.sort();
+        assert_eq!(
+            without, was,
+            "{at:?}: the window's flows changed the server"
+        );
+        assert!(
+            flags.contains(&"\\Seen".to_owned()) || !before.contains(&"\\Seen".to_owned()),
+            "{at:?}: read here, unread there"
+        );
+        if flags != before {
+            read += 1;
+        }
+    }
+    assert!(read > 0, "opening marks read");
     assert_eq!(journal(&bench, "travail"), 0);
     assert_eq!(journal(&bench, "perso"), 0);
 }

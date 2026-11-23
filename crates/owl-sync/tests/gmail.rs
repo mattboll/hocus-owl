@@ -35,6 +35,8 @@ use tokio::sync::{mpsc, watch};
 
 use crate::bench::{DAY, T0, account, assert_windows_under, count, db, eventually};
 
+mod gestures;
+
 const HOST: &str = "imap.gmail.com";
 const PORT: u16 = 993;
 /// The copy's budget here (copy.md section 13): 20 MB a day of the test

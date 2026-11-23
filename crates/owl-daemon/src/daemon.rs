@@ -11,23 +11,23 @@ use std::sync::{Arc, Mutex, RwLock, Weak};
 use owl_config::{Config, ConfigError, ConfigFile, Paths};
 use owl_imap::Wire;
 use owl_link::{
-    AccountStatus, AddAccount, CheckAnswer, CopyAction, CopyAnswer, Event, GestureAnswer, Handler,
+    AccountStatus, AddAccount, CheckAnswer, CopyAction, CopyAnswer, Event, GestureEvent, Handler,
     Hello, Peer, Problem, Request, ShowAnswer, StatusAnswer, StoreAt, SubscribeAnswer, SyncStatus,
-    UndoAnswer, WireStatus,
+    WireStatus,
 };
 use owl_store::{GestureError, Pace, Pause, StoreState, Who};
 use owl_types::{AccountId, Actor, Origin};
 use serde::Serialize;
 use serde_json::Value;
-use tokio::sync::{mpsc, watch};
+use tokio::sync::{broadcast, mpsc, watch};
 
 use crate::adding::{Chosen, Network, Signing};
 use crate::code;
 use crate::reading::Reading;
 use crate::syncing::{self, GoaFound, Spawner, Syncing};
 use crate::windows::{Shown, Windows};
-use crate::writer::{Allowed, Opening, Stopped, Writer, size_on_disk};
-use crate::{attempts, settings};
+use crate::writer::{Allowed, Opening, Settings, Stopped, Writer, size_on_disk};
+use crate::{attempts, gestures, settings};
 
 /// An account's settings, and its store's folder or why it is not open.
 pub(crate) type Listed = (owl_config::Account, Result<PathBuf, String>);
@@ -276,7 +276,9 @@ impl Daemon {
             let Some(writer) = writers.get(&settings.id) else {
                 continue;
             };
-            if syncs.contains_key(&settings.id) {
+            if let Some(sync) = syncs.get(&settings.id) {
+                // What hocus-owl owns is read when a record is sent.
+                sync.follow(settings);
                 continue;
             }
             let wire = lock(&self.wires)
@@ -555,22 +557,11 @@ impl Daemon {
     }
 
     fn account(&self, id: &AccountId) -> Result<(Arc<Account>, Allowed), Problem> {
-        let config = read(&self.config);
-        let settings = config.accounts.iter().find(|a| &a.id == id);
+        let allowed = self.allowed(id);
         let account = read(&self.accounts).get(id).cloned();
-        match (settings, account) {
-            (Some(settings), Some(account)) => Ok((
-                account,
-                Allowed {
-                    name: settings.name.clone(),
-                    agents_on: config.agents.on,
-                    agents_do: settings.agents_do,
-                },
-            )),
-            _ => Err(Problem::new(
-                code::NO_SUCH_ACCOUNT,
-                format!("There is no account \"{id}\" in hocus-owl."),
-            )),
+        match (allowed, account) {
+            (Some(allowed), Some(account)) => Ok((account, allowed)),
+            _ => Err(no_such_account(&id.to_string())),
         }
     }
 
@@ -639,6 +630,37 @@ impl Daemon {
     /// The account's last `sync` object: how complete its copy is.
     pub(crate) fn last_sync(&self, id: &AccountId) -> Option<SyncStatus> {
         self.reports_of(id).borrow().clone()
+    }
+
+    /// What the account's settings allow agents now; `None` once it left
+    /// the configuration.
+    fn allowed(&self, id: &AccountId) -> Option<Allowed> {
+        let config = read(&self.config);
+        let settings = config.accounts.iter().find(|a| &a.id == id)?;
+        Some(Allowed {
+            name: settings.name.clone(),
+            agents_on: config.agents.on,
+            agents_do: crate::rights::in_effect(settings.agents_do),
+            agents_read: owl_sync::apart::audience(Origin::Mcp, settings),
+        })
+    }
+
+    /// The account's settings as a gesture's job reads them when it
+    /// writes: the configuration then, so the kill switch wins over a
+    /// request made before it. An account gone meanwhile, or a daemon
+    /// stopping, lets agents do nothing.
+    pub(crate) fn settings(self: &Arc<Self>, id: &AccountId, asked: Allowed) -> Settings {
+        let daemon = Arc::downgrade(self);
+        let id = id.clone();
+        Box::new(move || {
+            daemon
+                .upgrade()
+                .and_then(|d| d.allowed(&id))
+                .unwrap_or_else(|| Allowed {
+                    agents_on: false,
+                    ..asked.clone()
+                })
+        })
     }
 
     /// The account's writer, or why it takes no request.
@@ -809,7 +831,7 @@ pub(crate) fn paused_words(pause: Pause) -> &'static str {
     words.get(owl_words::Lang::English)
 }
 
-fn who(peer: &Peer) -> Who {
+pub(crate) fn who(peer: &Peer) -> Who {
     let hello = peer.hello();
     Who {
         actor: match hello.agent() {
@@ -842,7 +864,7 @@ pub(crate) fn stopping(name: &str) -> Problem {
     )
 }
 
-fn gesture_problem(name: &str, error: GestureError) -> Problem {
+pub(crate) fn gesture_problem(name: &str, error: GestureError) -> Problem {
     match error {
         GestureError::Refused(refusal) => Problem::new(refusal.code(), refusal.to_string()),
         GestureError::Store(e) => Problem::new(
@@ -875,34 +897,30 @@ impl Handler for Link {
         match request {
             Request::Status => answer(daemon.status().await),
             Request::Gesture { account, gesture } => {
-                let (writer, allowed) = daemon.writer(&account)?;
-                let name = allowed.name.clone();
-                match writer.gesture(who(peer), gesture, allowed).await {
-                    Err(Stopped) => Err(stopping(&name)),
-                    Ok(Ok(recorded)) => answer(GestureAnswer {
-                        journal: recorded.id.0,
-                    }),
-                    Ok(Err(e)) => Err(gesture_problem(&name, e)),
-                }
+                gestures::gesture(daemon, peer, &account, gesture).await
             }
-            Request::Undo { account } => {
-                let (writer, allowed) = daemon.writer(&account)?;
-                let name = allowed.name.clone();
-                match writer.undo(who(peer), allowed).await {
-                    Err(Stopped) => Err(stopping(&name)),
-                    Ok(Ok(undone)) => answer(UndoAnswer {
-                        undone: undone.record.0,
-                        words: undone.to_string(),
-                    }),
-                    Ok(Err(e)) => Err(gesture_problem(&name, e)),
-                }
+            Request::Opened {
+                account,
+                conversation,
+            } => gestures::opened(daemon, peer, &account, conversation).await,
+            Request::Undo { account } => gestures::undo(daemon, peer, &account).await,
+            Request::Retry { account, record } => {
+                gestures::retry(daemon, peer, &account, record).await
+            }
+            Request::Drop { account, record } => {
+                gestures::drop_refused(daemon, peer, &account, record).await
             }
             Request::Subscribe { account: id, after } => {
                 let (writer, _) = daemon.writer(&id)?;
                 let seq = writer.seq();
                 let now = *seq.borrow();
                 let reports = daemon.reports_of(&id).subscribe();
-                tokio::spawn(follow(peer.clone(), id, seq, after, reports));
+                let followed = Followed {
+                    seq,
+                    reports,
+                    gestures: writer.gestures(),
+                };
+                tokio::spawn(follow(peer.clone(), id, after, followed));
                 answer(SubscribeAnswer { seq: now })
             }
             Request::Check { account } => {
@@ -983,6 +1001,8 @@ impl Handler for Link {
                 presence,
                 set_apart_secrets,
                 set_apart_confidential,
+                agents_do,
+                archive_folder,
             } => {
                 let change = settings::Change {
                     name,
@@ -990,6 +1010,8 @@ impl Handler for Link {
                     presence,
                     set_apart_secrets,
                     set_apart_confidential,
+                    agents_do,
+                    archive_folder,
                 };
                 settings::set_account(daemon, peer, &account, change).await
             }
@@ -1051,22 +1073,29 @@ impl Handler for Link {
     }
 }
 
+/// What a subscriber follows of an account.
+struct Followed {
+    seq: watch::Receiver<i64>,
+    reports: watch::Receiver<Option<SyncStatus>>,
+    gestures: broadcast::Receiver<GestureEvent>,
+}
+
 /// Pushes `changed` to `peer` each time the account's change feed moves
-/// past what it was told, and `sync` each time the account's sync changes
-/// (its reporter keeps those to one a second), until it leaves or the
-/// writer stops. Changes close together make one event: the reader reads
-/// the feed from its last `seq` anyway.
-async fn follow(
-    peer: Peer,
-    account: AccountId,
-    mut seq: watch::Receiver<i64>,
-    after: i64,
-    mut reports: watch::Receiver<Option<SyncStatus>>,
-) {
+/// past what it was told, `sync` each time the account's sync changes
+/// (its reporter keeps those to one a second), and each `gesture` event,
+/// until it leaves or the writer stops. Changes close together make one
+/// event: the reader reads the feed from its last `seq` anyway.
+async fn follow(peer: Peer, account: AccountId, after: i64, followed: Followed) {
+    let Followed {
+        mut seq,
+        mut reports,
+        mut gestures,
+    } = followed;
     let mut told = after;
     // The account's sync as it is now, then as it changes.
     let mut due = true;
     let mut reporting = true;
+    let mut gesturing = true;
     loop {
         let last = *seq.borrow_and_update();
         if last > told {
@@ -1098,6 +1127,17 @@ async fn follow(
             changed = reports.changed(), if reporting => match changed {
                 Ok(()) => due = true,
                 Err(_) => reporting = false,
+            },
+            event = gestures.recv(), if gesturing => match event {
+                Ok(event) => {
+                    if !peer.push(Event::Gesture(Box::new(event))) && peer.is_gone() {
+                        return;
+                    }
+                }
+                Err(broadcast::error::RecvError::Lagged(missed)) => {
+                    tracing::warn!(account = %account, missed, "a subscriber missed gesture events");
+                }
+                Err(broadcast::error::RecvError::Closed) => gesturing = false,
             },
         }
     }

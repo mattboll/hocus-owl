@@ -223,6 +223,14 @@ read_most = "Tout, sauf ce qui est mis à part"
 read_most_line = "d’un mail mis à part, les agents ne voient que l’expéditeur et la date"
 read_nothing = "Rien"
 read_nothing_line = "le choix d’un nouveau compte : les agents voient son nom, et que tu l’as fermé, rien d’autre"
+agents_do = "Ce qu’ils peuvent faire"
+do_read = "Lire seulement"
+do_read_line = "chercher et lire, rien d’autre"
+do_tidy = "Aussi ranger, marquer lu, mettre à plus tard"
+do_tidy_line = "les mêmes gestes que toi, qui s’annulent pareil"
+never = "Jamais : envoyer, supprimer. Aucun réglage ne le permet."
+archive = "Ranger"
+archive_in = "Ranger met dans : {folder}"
 set_apart = "Mis à part pour les agents"
 secrets = "Les mots de passe, codes et clés"
 secrets_line = "« mot de passe : », « code de vérification », une clé privée, un fichier .kdbx ou .pem… ; « code review » ou « code postal » ne comptent pas"
@@ -445,6 +453,12 @@ me = "Toi"
 to = "à {who}"
 to_you = "à toi"
 important = "Important : {name} t’écrit directement"
+# Le libellé des agents (triage.md, section 9) : par qui, quand ce journal le sait.
+marked_by = "Important : marqué important par {agent}"
+marked_label = "Important : marqué important (libellé « {label} »)"
+# Sur un serveur simple, la marque est un mot-clé (RFC 8457).
+marked_keyword = "Important : marqué important (mot-clé « {keyword} »)"
+not_important = "Pas important"
 unread_gmail = "Non lu sur Gmail"
 unread_server = "Non lu sur le serveur"
 apart = "Pas pour les agents : {reasons}"
@@ -512,6 +526,8 @@ not_connected = "Ce compte n’est pas connecté pour l’instant."
 erase_failed = "La copie n’a pas pu être effacée."
 not_on_server = "Ce mail n’est plus sur le serveur."
 disk_full = "Le disque est plein."
+nothing_to_undo = "Rien à annuler."
+no_messages = "Rien à changer là."
 other = "hocus-owl n’a pas pu le faire."
 
 # Ce que la fenêtre dit aux lecteurs d’écran au-delà de ce qu’elle montre
@@ -535,7 +551,7 @@ escape = "Échap"
 space = "Espace"
 
 # La feuille des raccourcis, sur `?` (window-reading.md, section 12) : ses
-# groupes, puis une ligne par touche. Pas les touches des sprints 6 et 7.
+# groupes, puis une ligne par touche. Pas les touches du sprint 7.
 [keys]
 title = "Raccourcis"
 read = "Lire"
@@ -554,3 +570,116 @@ find = "chercher"
 run = "lancer la recherche"
 leave = "revenir à la boîte"
 keys = "ces raccourcis"
+# Le tri (triage.md, sections 4 et 6).
+sort = "Trier"
+check = "cocher"
+archive = "lire et ranger"
+mark_read = "marquer lu"
+mark_unread = "non lu, gardé en haut"
+later = "plus tard"
+trash = "corbeille, après confirmation"
+check_all = "tout cocher"
+uncheck_all = "tout décocher"
+undo = "annuler le dernier geste, un par appui"
+
+# Le tri dans la fenêtre (triage.md, sections 4 et 6) : les cases, la
+# barre du lot, les outils d’une ligne et du lecteur, les états sur place.
+[triage]
+check = "Cocher {who}"
+check_all = "Tout cocher"
+uncheck_all = "Tout décocher"
+newest = "les 10 000 plus récentes"
+checked = { one = "{n} cochée", other = "{n} cochées" }
+read_and_archive = "Lire et ranger"
+read = "Lu"
+uncheck = "Décocher"
+to_inbox = "Remettre dans la boîte"
+archive = "Ranger"
+unread = "Non lu"
+mark_read = "Marquer lu"
+keep_unread = "Non lu, garder en haut"
+waiting = "en attente"
+refused_gmail = "pas fait sur Gmail"
+refused_server = "pas fait sur le serveur"
+said_gmail = "Gmail a refusé : {words}"
+said_server = "Le serveur a refusé : {words}"
+retry = "Réessayer"
+leave = "Laisser"
+waiting_network = { one = "{n} geste attend ici et partira au retour du réseau", other = "{n} gestes attendent ici et partiront au retour du réseau" }
+waiting_sign_in = { one = "{n} geste attend ici et partira après la reconnexion", other = "{n} gestes attendent ici et partiront après la reconnexion" }
+trash = "Corbeille"
+untrash = "Remettre"
+trash_title = { one = "Mettre {n} conversation à la corbeille ?", other = "Mettre {n} conversations à la corbeille ?" }
+trash_gmail = { one = "Elle quitte ta boîte et tes recherches, ici et sur Gmail. Elle reste 30 jours dans la corbeille, puis Gmail la supprime : d’ici là, « Remettre » la rend. Ta copie la garde aussi longtemps qu’elle y est.", other = "Elles quittent ta boîte et tes recherches, ici et sur Gmail. Elles restent 30 jours dans la corbeille, puis Gmail les supprime : d’ici là, « Remettre » les rend. Ta copie les garde aussi longtemps qu’elles y sont." }
+trash_server = { one = "Elle quitte ta boîte et tes recherches, ici et sur le serveur. Elle reste dans la corbeille du serveur : « Remettre » la rend. Ta copie la garde aussi longtemps qu’elle y est.", other = "Elles quittent ta boîte et tes recherches, ici et sur le serveur. Elles restent dans la corbeille du serveur : « Remettre » les rend. Ta copie les garde aussi longtemps qu’elles y sont." }
+trash_go = "Mettre à la corbeille"
+cancel = "Annuler"
+
+# Les toasts (triage.md, section 5) : ce qu’un geste a fait, Annuler, ce
+# qui a été annulé ; celui d’un agent, nommé comme il s’est connecté.
+[toast]
+undo = "Annuler"
+close = "Fermer"
+archived_one = "« {subject} » lue et rangée"
+archived = { one = "{n} conversation lue et rangée", other = "{n} conversations lues et rangées" }
+read_one = "Lue"
+read = { one = "{n} conversation lue", other = "{n} conversations lues" }
+unread = "Non lu, gardé en haut"
+unread_n = { one = "{n} conversation non lue, gardée en haut", other = "{n} conversations non lues, gardées en haut" }
+to_inbox_one = "Remise dans la boîte"
+to_inbox = { one = "{n} conversation remise dans la boîte", other = "{n} conversations remises dans la boîte" }
+later = { one = "{n} conversation mise à plus tard", other = "{n} conversations mises à plus tard" }
+label = { one = "un libellé sur {n} conversation", other = "un libellé sur {n} conversations" }
+unlabel = { one = "un libellé retiré de {n} conversation", other = "un libellé retiré de {n} conversations" }
+important = { one = "{n} conversation marquée importante", other = "{n} conversations marquées importantes" }
+unimportant = { one = "{n} conversation pas importante", other = "{n} conversations pas importantes" }
+unimportant_one = "« {subject} » : pas important"
+trash = { one = "{n} conversation à la corbeille", other = "{n} conversations à la corbeille" }
+untrash = { one = "{n} conversation sortie de la corbeille", other = "{n} conversations sorties de la corbeille" }
+offline_gmail = "Ici seulement pour l’instant : partira sur Gmail au retour du réseau"
+offline_server = "Ici seulement pour l’instant : partira sur le serveur au retour du réseau"
+undone = "Annulé : {what}"
+by = "{what} par {agent}"
+agent_archived = { one = "{agent} a rangé {n} conversation", other = "{agent} a rangé {n} conversations" }
+agent_read = { one = "{agent} a marqué lue {n} conversation", other = "{agent} a marqué lues {n} conversations" }
+agent_unread = { one = "{agent} a marqué non lue {n} conversation", other = "{agent} a marqué non lues {n} conversations" }
+agent_to_inbox = { one = "{agent} a remis {n} conversation dans la boîte", other = "{agent} a remis {n} conversations dans la boîte" }
+agent_later = { one = "{agent} a mis {n} conversation à plus tard", other = "{agent} a mis {n} conversations à plus tard" }
+agent_label = { one = "{agent} a mis un libellé sur {n} conversation", other = "{agent} a mis un libellé sur {n} conversations" }
+agent_unlabel = { one = "{agent} a retiré un libellé de {n} conversation", other = "{agent} a retiré un libellé de {n} conversations" }
+agent_important = { one = "{agent} a marqué importante {n} conversation", other = "{agent} a marqué importantes {n} conversations" }
+agent_unimportant = { one = "{agent} a marqué pas importante {n} conversation", other = "{agent} a marqué pas importantes {n} conversations" }
+network_back_gmail = { one = "Réseau revenu : {n} geste fait sur Gmail", other = "Réseau revenu : {n} gestes faits sur Gmail" }
+network_back_server = { one = "Réseau revenu : {n} geste fait sur le serveur", other = "Réseau revenu : {n} gestes faits sur le serveur" }
+later_one = "Revient {when}"
+later_n = { one = "{n} conversation : revient {when}", other = "{n} conversations : reviennent {when}" }
+untrash_one = "Sortie de la corbeille"
+
+# Plus tard (triage.md, section 8) : le choix de l’heure, son calendrier,
+# sa place, et ce que disent les lignes de ce qui revient.
+[later]
+title = "Plus tard"
+title_n = { one = "Plus tard · {n} conversation", other = "Plus tard · {n} conversations" }
+tonight = "Ce soir"
+tomorrow = "Demain matin"
+next_week = "La semaine prochaine"
+pick = "Choisir une date…"
+foot = "Revient quand hocus-owl tourne ; si l’ordinateur est éteint à l’heure dite, au démarrage suivant, marqué en retard"
+at_nine = "À 9:00 le jour choisi."
+previous_month = "Mois précédent"
+next_month = "Mois suivant"
+day_letters = ["L", "M", "M", "J", "V", "S", "D"]
+month_year = "{month} {year}"
+today_at = "aujourd’hui {time}"
+tomorrow_at = "demain {time}"
+day_at = "{day}, {time}"
+weekday_at = "{weekday} {time}"
+comes_back = "revient {when}"
+back = "revenu"
+back_late = "revenu en retard"
+back_elsewhere = "de retour dans la boîte"
+planned = "prévu {time}"
+planned_off = "prévu {when} ; l’ordinateur était éteint"
+elsewhere = "remis ailleurs ; hocus-owl n’y a pas touché"
+set_aside = "Mis à plus tard ici"
+label = "libellé {root}/…"

@@ -385,7 +385,7 @@ impl Sidebar {
     }
 
     /// The account's places: the inbox (its unread, red when an important
-    /// one is), Envoyés, Tout le courrier (its count), "Pas pour les
+    /// one is), Plus tard (its count), Envoyés, Tout le courrier (its count), "Pas pour les
     /// agents" when agents read all but that and something is.
     fn places<'a>(
         &'a self,
@@ -409,7 +409,14 @@ impl Sidebar {
             };
             inbox = inbox.count(grouped(lang, counts.inbox.unread), tone);
         }
-        column = column.push(inbox).push(entry(Place::Sent, Icon::Sent));
+        let mut later = entry(Place::Later, Icon::Clock);
+        if counts.later > 0 {
+            later = later.count(grouped(lang, counts.later), ui::place::Count::Plain);
+        }
+        column = column
+            .push(inbox)
+            .push(later)
+            .push(entry(Place::Sent, Icon::Sent));
         let mut all = entry(Place::AllMail, Icon::Stack);
         if counts.all_mail > 0 {
             all = all.count(grouped(lang, counts.all_mail), ui::place::Count::Plain);

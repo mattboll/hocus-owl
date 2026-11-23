@@ -10,6 +10,20 @@
 //! The background process starts one per account ([`Runner::run`]), tells
 //! it what the user did through [`Control`], and reads what it is doing as
 //! a [`State`].
+//!
+//! Gestures leave on *watch*, a gesture session (triage.md section 3):
+//! `DONE`, the records sent, IDLE again, so a gesture never waits for a
+//! copy batch. An account holding one connection (on demand, paused,
+//! crowded, a server without IDLE) sends on *work*'s, then opened as a
+//! gesture session; otherwise *work* keeps the read-only guard. One sends
+//! at a time.
+//!
+//! The Plus tard clock (triage.md section 8) looks at the account's store
+//! at start, before anything is sent, then every minute and on each resume
+//! from suspend: what is due comes back, a record the sender sends like
+//! any other. Due times are instants people chose, on the wall clock: each
+//! look reads it afresh, so a suspend or a clock set otherwise is seen at
+//! the next look; the looks themselves are paced on the monotonic clock.
 
 use std::future::Future;
 use std::pin::Pin;
@@ -17,7 +31,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use owl_config::{Account, Presence};
-use owl_imap::{Class, Examined, Idled, Kind, ReadSession};
+use owl_imap::{Class, Examined, GestureSession, Idled, Kind, Owned, ReadSession};
 use owl_secrets::{SignIn, words};
 use owl_store::CopyPhase;
 use owl_types::Words;
@@ -26,6 +40,7 @@ use tokio::sync::{Mutex, Notify, mpsc, watch};
 use crate::clock::Clock;
 use crate::copy::{CopyError, Settings};
 use crate::open::{Opened, Opener, Stopped};
+use crate::send::{Outbox, Sender};
 use crate::storage::{Gone, Storage};
 use crate::wanted::Wanted;
 
@@ -74,6 +89,8 @@ pub struct Schedule {
     pub retry_error: Duration,
     /// The disk refused: the copy tried again this late.
     pub disk_retry: Duration,
+    /// The Plus tard clock looks at what is due this often.
+    pub later_check: Duration,
 }
 
 impl Default for Schedule {
@@ -96,6 +113,7 @@ impl Default for Schedule {
             suspend_check: Duration::from_secs(5),
             retry_error: Duration::from_secs(30 * MIN),
             disk_retry: Duration::from_secs(5 * MIN),
+            later_check: Duration::from_secs(MIN),
         }
     }
 }
@@ -165,6 +183,9 @@ pub struct RunSettings {
 /// One account's sync.
 pub struct Runner<S, C, I> {
     opener: Mutex<Opener<I>>,
+    /// The opener's account as its last sign-in left it, read without
+    /// waiting for a sign-in in progress.
+    signed_in_as: std::sync::Mutex<Account>,
     storage: S,
     clock: C,
     settings: RunSettings,
@@ -176,6 +197,51 @@ pub struct Runner<S, C, I> {
     signed_in_again: AtomicBool,
     /// Messages the user wants whole now, served by *work*'s session.
     wanted: Wanted,
+    /// Rings when a record waits to be sent.
+    outbox: Outbox,
+    /// What hocus-owl owns on the account, as the settings say it now: the
+    /// gesture sessions' rules. A session opened under other names is opened
+    /// again before it sends.
+    owned: watch::Receiver<Owned>,
+    /// The Plus tard clock's memory between its looks.
+    later: std::sync::Mutex<LaterClock>,
+}
+
+/// What the Plus tard clock keeps between its looks.
+#[derive(Debug, Default)]
+struct LaterClock {
+    /// The change feed's seq it read labels up to; `None`: all of them.
+    cursor: Option<i64>,
+    /// When it last looked, in this run: a time before it was missed.
+    looked: Option<i64>,
+    /// Today, here, at its last look.
+    day: Option<String>,
+    /// The day the past Plus tard labels were last tidied.
+    tidied: Option<String>,
+}
+
+/// *Work*'s connection: read-only beside *watch*, or, when the account holds
+/// one connection, a gesture session that also sends.
+pub(super) enum Conn {
+    Read(Box<ReadSession>),
+    /// With what hocus-owl owned when it opened.
+    Gestures(Box<GestureSession>, Owned),
+}
+
+impl Conn {
+    pub(super) fn read(&mut self) -> &mut ReadSession {
+        match self {
+            Conn::Read(session) => session,
+            Conn::Gestures(session, _) => session.read(),
+        }
+    }
+
+    pub(super) async fn logout(self) -> owl_imap::Result<()> {
+        match self {
+            Conn::Read(session) => session.logout().await,
+            Conn::Gestures(session, _) => session.logout().await,
+        }
+    }
 }
 
 impl<S, C, I> std::fmt::Debug for Runner<S, C, I> {
@@ -186,7 +252,8 @@ impl<S, C, I> std::fmt::Debug for Runner<S, C, I> {
     }
 }
 
-/// What the runner's three parts share, in one task.
+/// What the runner's four parts (*work*, *watch*, the monitor, the Plus tard
+/// clock) share, in one task.
 struct Shared<'a> {
     state: &'a watch::Sender<State>,
     stop: watch::Sender<bool>,
@@ -202,6 +269,11 @@ struct Shared<'a> {
     /// When *watch* last found the link dead: *work*'s connection, idle
     /// since, is taken as dead too (#84).
     link_lost: watch::Sender<Option<Instant>>,
+    /// Held while records are sent: one sender at a time.
+    sending: Mutex<()>,
+    /// What stopped *watch*'s sending that only *work* can say: a guard's
+    /// refusal or the store's (the account in `error`).
+    failed: std::sync::Mutex<Option<CopyError>>,
 }
 
 impl Shared<'_> {
@@ -254,6 +326,22 @@ struct Work {
     reconnect_at: Option<Instant>,
     limit: Limit,
     crowded_until: Option<Instant>,
+    /// The server had no IDLE at the last session: *work* alone.
+    no_idle: bool,
+    /// The outbox, as *work* hears it, and whether it is to send.
+    outbox: watch::Receiver<u64>,
+    send_due: bool,
+}
+
+impl Work {
+    /// Whether records may wait for *work* to send.
+    pub(super) fn outbox_due(&mut self) -> bool {
+        if self.outbox.has_changed().unwrap_or(false) {
+            self.outbox.mark_unchanged();
+            self.send_due = true;
+        }
+        self.send_due
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -289,6 +377,23 @@ impl Limit {
     }
 }
 
+/// How *watch*'s IDLE ended.
+enum Watched {
+    /// The outbox rang: send, then IDLE again.
+    Send,
+    /// Log out, and connect again (its token's renewal, or no longer
+    /// watched).
+    Renew,
+    /// The machine slept: closed, never a LOGOUT.
+    Suspended,
+    /// The server closed it at its token's end, as planned.
+    Closed,
+    /// Broken: connect again after the backoff, not before this.
+    Broke(Duration),
+    /// The account is limited: not before this long.
+    Limited(Duration),
+}
+
 /// How a session ended.
 enum End {
     /// Connect again (after `Work::reconnect_at`, if set).
@@ -313,6 +418,7 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
             opener.account().address.clone(),
         );
         Runner {
+            signed_in_as: std::sync::Mutex::new(opener.account().clone()),
             opener: Mutex::new(opener),
             storage,
             clock,
@@ -322,7 +428,31 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
             address,
             signed_in_again: AtomicBool::new(false),
             wanted: Wanted::default(),
+            outbox: Outbox::default(),
+            owned: watch::channel(Owned::default()).1,
+            later: std::sync::Mutex::new(LaterClock::default()),
         }
+    }
+
+    /// Sends the records `outbox` rings for (the background process rings
+    /// it when one is made), instead of an outbox of its own.
+    pub fn sending(mut self, outbox: Outbox) -> Self {
+        self.outbox = outbox;
+        self
+    }
+
+    /// What hocus-owl owns on the account (Plus tard's roots, the archive
+    /// folder, the mark's label), followed as the settings change without
+    /// a restart: the gesture sessions' rules.
+    pub fn owning(mut self, owned: watch::Receiver<Owned>) -> Self {
+        self.owned = owned;
+        self
+    }
+
+    /// Whether a gesture session opened under `opened` must be opened again
+    /// before it sends: the settings named what hocus-owl owns since.
+    pub(super) fn owned_since(&self, opened: &Owned) -> bool {
+        *self.owned.borrow() != *opened
     }
 
     /// Serves `wanted`, the queue the background process asks on, instead
@@ -340,18 +470,150 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
             if self.signed_in_again.swap(false, Ordering::SeqCst) {
                 opener.signed_in_again();
             }
-            opener.open().await
+            let opened = opener.open().await;
+            self.note_account(&opener);
+            opened
         })
     }
 
+    /// What a sign-in found (GNOME's id) kept where [`Runner::account`]
+    /// reads it.
+    fn note_account(&self, opener: &Opener<I>) {
+        *self.signed_in_as.lock().unwrap_or_else(|e| e.into_inner()) = opener.account().clone();
+    }
+
+    /// A new gesture session, as [`Runner::open`] opens a reading one, with
+    /// what hocus-owl owns as the settings say it now.
+    #[allow(clippy::type_complexity)]
+    fn open_gestures(
+        &self,
+    ) -> Pin<Box<dyn Future<Output = Result<(Opened<GestureSession>, Owned), Stopped>> + Send + '_>>
+    {
+        Box::pin(async move {
+            let mut opener = self.opener.lock().await;
+            if self.signed_in_again.swap(false, Ordering::SeqCst) {
+                opener.signed_in_again();
+            }
+            let owned = self.owned.borrow().clone();
+            let opened = opener.open_gestures(&owned).await;
+            self.note_account(&opener);
+            Ok((opened?, owned))
+        })
+    }
+
+    /// *Work*'s session: a gesture session when the account holds this one
+    /// connection alone.
+    async fn open_work(&self, alone: bool) -> Result<Opened<Conn>, Stopped> {
+        if alone {
+            let (opened, owned) = self.open_gestures().await?;
+            Ok(Opened {
+                session: Conn::Gestures(Box::new(opened.session), owned),
+                renew_at: opened.renew_at,
+                expires_at: opened.expires_at,
+            })
+        } else {
+            let opened = self.open().await?;
+            Ok(Opened {
+                session: Conn::Read(Box::new(opened.session)),
+                renew_at: opened.renew_at,
+                expires_at: opened.expires_at,
+            })
+        }
+    }
+
+    /// Sends what waits over `session`, opened under `owned`, one sender
+    /// at a time; it stops when the settings name what hocus-owl owns anew.
+    async fn send_over(
+        &self,
+        sh: &Shared<'_>,
+        session: &mut GestureSession,
+        owned: &Owned,
+    ) -> Result<crate::send::Sent, CopyError> {
+        let _one = sh.sending.lock().await;
+        let fresh = || !self.owned_since(owned);
+        // The past days' labels, once a day.
+        let today = local_day(self.clock.now());
+        let tidy = today
+            .clone()
+            .filter(|t| self.later_clock().tidied.as_ref() != Some(t));
+        let sent = Sender::new(&self.storage)
+            .while_fresh(&fresh)
+            .tidying(tidy)
+            .send(session)
+            .await;
+        if let Ok(crate::send::Sent::All) = sent {
+            self.later_clock().tidied = today;
+        }
+        sent
+    }
+
+    fn later_clock(&self) -> std::sync::MutexGuard<'_, LaterClock> {
+        self.later.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// One look of the Plus tard clock: what is due recorded, and the
+    /// outbox rung for it; on a new day, rung too, so the past days'
+    /// labels are tidied.
+    async fn later_tick(&self) {
+        let now = self.clock.now();
+        let (since, last) = {
+            let clock = self.later_clock();
+            (clock.cursor, clock.looked)
+        };
+        let looked = self
+            .storage
+            .run(move |s| s.later_tick(now, since, last, &nine_on))
+            .await;
+        let ring = match looked {
+            Ok(Ok(tick)) => {
+                let mut clock = self.later_clock();
+                clock.cursor = Some(tick.cursor);
+                clock.looked = Some(now);
+                !tick.returned.is_empty()
+            }
+            Ok(Err(e)) => {
+                tracing::error!(error = %e, "the Plus tard clock could not look");
+                false
+            }
+            Err(Gone) => return,
+        };
+        let today = local_day(now);
+        let new_day = {
+            let mut clock = self.later_clock();
+            let new = clock.day != today;
+            clock.day = today;
+            new
+        };
+        if ring || new_day {
+            self.outbox.ring();
+        }
+    }
+
+    /// The Plus tard clock: every `later_check`, and at once on a resume
+    /// from suspend.
+    async fn later(&self, sh: &Shared<'_>) {
+        let every = self.schedule().later_check;
+        let mut stop = sh.stop.subscribe();
+        let mut suspends = sh.suspends.subscribe();
+        loop {
+            tokio::select! {
+                () = tokio::time::sleep(every) => {}
+                Ok(()) = suspends.changed() => {}
+                () = until_true(&mut stop) => return,
+            }
+            self.later_tick().await;
+        }
+    }
+
     /// The account as last signed in, GNOME's id as found (copy.md
-    /// section 5), for the configuration; `None` while it signs in, which
-    /// is not waited for.
-    pub fn account(&self) -> Option<Account> {
-        self.opener
-            .try_lock()
-            .ok()
-            .map(|opener| opener.account().clone())
+    /// section 5), for the configuration. A sign-in in progress (the watch
+    /// connection's, often just as the copy turns up to date) is not waited
+    /// for, nor does it hide what the last one found.
+    pub fn account(&self) -> Account {
+        self.signed_in_as
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
     }
 
     /// Runs until [`Control::Stop`] (or the controls' sender is dropped),
@@ -370,13 +632,22 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
             wake: Notify::new(),
             crowded: AtomicBool::new(false),
             link_lost: watch::Sender::new(None),
+            sending: Mutex::new(()),
+            failed: std::sync::Mutex::new(None),
         };
+        // Overdue returns first, before anything is sent (section 8).
+        self.later_tick().await;
         let work = async {
             self.work(&shared, &mut controls).await;
             shared.watching.send_replace(false);
             shared.stop.send_replace(true);
         };
-        tokio::join!(work, self.watch(&shared), self.monitor(&shared));
+        tokio::join!(
+            work,
+            self.watch(&shared),
+            self.monitor(&shared),
+            self.later(&shared)
+        );
         tracing::info!("sync stopped");
     }
 
@@ -423,6 +694,10 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
                 max: sched.limited_max,
             },
             crowded_until: None,
+            no_idle: false,
+            outbox: self.outbox.listen(),
+            // Records left from before (offline, a stop) go first.
+            send_due: true,
         };
         loop {
             if sh.stopping() {
@@ -487,6 +762,7 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
                 && w.due.all > Instant::now()
                 && !w.copy_more
                 && !self.wanted.is_waiting()
+                && !w.outbox_due()
             {
                 // Nothing to do before the next catch-up: no connection.
                 sh.set(self.resting(&w, state.paused));
@@ -499,7 +775,9 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
             if !w.planned {
                 sh.set(State::Connecting);
             }
-            let opened = self.open().await;
+            let crowded = w.crowded_until.is_some_and(|t| t > Instant::now());
+            let alone = self.on_demand() || state.paused || crowded || w.no_idle;
+            let opened = self.open_work(alone).await;
             match opened {
                 Ok(opened) => {
                     w.planned = false;
@@ -609,7 +887,7 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
         w: &mut Work,
         error: CopyError,
         expires_at: Option<Instant>,
-        session: ReadSession,
+        session: Conn,
     ) -> End {
         let sched = *self.schedule();
         let now = Instant::now();
@@ -700,6 +978,7 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
         until: Option<Instant>,
     ) -> Pin<Box<dyn Future<Output = Waited> + Send + 'a>> {
         let mut stop = sh.stop.subscribe();
+        let on_demand = self.on_demand();
         Box::pin(async move {
             let control = tokio::select! {
                 c = controls.recv() => Some(c.unwrap_or(Control::Stop)),
@@ -707,6 +986,11 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
                 () = until_true(&mut stop) => Some(Control::Stop),
                 // A message wanted whole: a session for it, if one may be.
                 () = self.wanted.asked() => return Waited::Control,
+                // A gesture, on an account resting without a connection.
+                Ok(()) = w.outbox.changed(), if on_demand => {
+                    w.send_due = true;
+                    return Waited::Control;
+                }
             };
             let Some(control) = control else {
                 return Waited::Time;
@@ -750,13 +1034,16 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
 
     /// The *watch* connection: IDLE on INBOX, left and taken again every
     /// `idle_renew` to prove the link, and renewed before its token ends;
-    /// each change wakes *work*, and a dead link closes *work*'s too.
+    /// each change wakes *work*, and a dead link closes *work*'s too. A
+    /// gesture session: the records waiting go first, then each time the
+    /// outbox rings (`DONE`, the records, IDLE again).
     async fn watch(&self, sh: &Shared<'_>) {
         let sched = *self.schedule();
         let mut backoff = Backoff::new(&sched);
         let mut watching = sh.watching.subscribe();
         let mut stop = sh.stop.subscribe();
         let mut suspends = sh.suspends.subscribe();
+        let mut outbox = self.outbox.listen();
         let mut first = true;
         loop {
             tokio::select! {
@@ -767,15 +1054,18 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
                 return;
             }
             let opened = tokio::select! {
-                opened = async { self.open().await } => Some(opened),
+                opened = async { self.open_gestures().await } => Some(opened),
                 () = until_true(&mut stop) => None,
             };
             let Some(opened) = opened else { return };
-            let Opened {
-                mut session,
-                renew_at,
-                expires_at,
-            } = match opened {
+            let (
+                Opened {
+                    mut session,
+                    renew_at,
+                    expires_at,
+                },
+                owned,
+            ) = match opened {
                 Ok(opened) => opened,
                 Err(stopped) => {
                     if matches!(stopped, Stopped::Retry { crowded: true, .. }) {
@@ -798,93 +1088,182 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
                 }
             };
             suspends.mark_unchanged();
-            let examined = match session.examine("INBOX").await {
-                Ok(examined) => examined,
-                Err(e) => {
-                    tracing::warn!(error = %e, "the watch connection cannot examine INBOX");
-                    drop(session);
-                    if link_broke(&e) {
-                        sh.lose_link();
-                    }
-                    tokio::select! {
-                        () = tokio::time::sleep(backoff.next(Duration::ZERO)) => {}
-                        () = until_true(&mut stop) => return,
-                    }
-                    continue;
+            // Records left waiting (offline, signed out, a stop) go first.
+            let mut send = true;
+            let mut fresh = true;
+            let ended = loop {
+                if send && self.owned_since(&owned) {
+                    // Named otherwise since it opened: opened again, and
+                    // what waits is sent there.
+                    break Watched::Renew;
                 }
-            };
-            backoff.reset();
-            // What came while it was away, or since *work*'s last catch-up:
-            // IDLE tells only of what comes after this EXAMINE (#61).
-            if !first || self.inbox_moved(&examined).await {
-                sh.wake();
-            }
-            first = false;
-            loop {
-                let left = renew_at.map_or(sched.idle_renew, |r| {
-                    r.saturating_duration_since(Instant::now())
-                });
-                let max = sched.idle_renew.min(left);
-                let mut watching_now = sh.watching.subscribe();
-                let mut stop_now = sh.stop.subscribe();
-                let leave = async {
-                    tokio::select! {
-                        () = until_false(&mut watching_now) => {}
-                        () = until_true(&mut stop_now) => {}
-                    }
-                };
-                let idled = tokio::select! {
-                    idled = session.idle(max, leave) => Some(idled),
-                    // The socket may be dead: closed, never a LOGOUT.
-                    _ = suspends.changed() => None,
-                };
-                match idled {
-                    None => {
-                        drop(session);
-                        break;
-                    }
-                    Some(Ok(Idled::Changed(_))) => {
-                        tracing::debug!("IDLE: INBOX changed");
-                        sh.wake();
-                    }
-                    Some(Ok(Idled::TimedOut)) => {
-                        if renew_at.is_some_and(|r| Instant::now() >= r) {
-                            tracing::info!("renewing the watch connection before its token ends");
-                            let _ = session.logout().await;
-                            break;
+                if std::mem::take(&mut send) {
+                    outbox.mark_unchanged();
+                    match self.send_over(sh, &mut session, &owned).await {
+                        Err(e) => {
+                            self.watch_failed(sh, e);
+                            break Watched::Broke(Duration::ZERO);
                         }
+                        Ok(crate::send::Sent::Stale) => break Watched::Renew,
+                        Ok(_) => {}
                     }
-                    Some(Ok(Idled::Stopped)) => {
-                        let _ = session.logout().await;
-                        break;
-                    }
-                    Some(Err(e)) => {
-                        drop(session);
-                        if planned_close(&e, expires_at) {
-                            tracing::info!(
-                                "the server closed the watch at its token's end, as planned"
-                            );
-                            break;
-                        }
-                        tracing::warn!(error = %e, "the watch connection ended");
+                }
+                let examined = match session.read().examine("INBOX").await {
+                    Ok(examined) => examined,
+                    Err(e) => {
+                        tracing::warn!(error = %e, "the watch connection cannot examine INBOX");
                         if link_broke(&e) {
                             sh.lose_link();
                         }
-                        if *e.kind() == Kind::TooManyConnections {
-                            sh.crowded.store(true, Ordering::SeqCst);
-                            sh.wake.notify_one();
-                        }
-                        let delay = match e.class() {
-                            Class::Retry { after } => backoff.next(after),
-                            Class::Limited { at_least } => at_least,
-                            _ => backoff.next(Duration::ZERO),
-                        };
-                        tokio::select! {
-                            () = tokio::time::sleep(delay) => {}
-                            () = until_true(&mut stop) => return,
-                        }
-                        break;
+                        break Watched::Broke(Duration::ZERO);
                     }
+                };
+                backoff.reset();
+                // What came while it was away, or since *work*'s last
+                // catch-up: IDLE tells only of what comes after this EXAMINE
+                // (#61).
+                if (fresh && !first) || self.inbox_moved(&examined).await {
+                    sh.wake();
+                }
+                first = false;
+                fresh = false;
+                match self
+                    .idle_watch(
+                        sh,
+                        &mut session,
+                        &mut outbox,
+                        &mut suspends,
+                        renew_at,
+                        expires_at,
+                    )
+                    .await
+                {
+                    Watched::Send => send = true,
+                    other => break other,
+                }
+            };
+            let delay = match ended {
+                Watched::Send | Watched::Renew => {
+                    if suspends.has_changed().unwrap_or(true) {
+                        // The machine slept meanwhile: never a LOGOUT.
+                        drop(session);
+                    } else {
+                        let _ = session.logout().await;
+                    }
+                    continue;
+                }
+                // The socket may be dead: closed, never a LOGOUT.
+                Watched::Suspended | Watched::Closed => {
+                    drop(session);
+                    continue;
+                }
+                Watched::Broke(after) => backoff.next(after),
+                Watched::Limited(at_least) => at_least,
+            };
+            drop(session);
+            // *Work* says when to watch again, once it has a session of
+            // its own: one backoff paces the account's tries (SYNC-52).
+            sh.watching.send_replace(false);
+            sh.wake.notify_one();
+            tokio::select! {
+                () = tokio::time::sleep(delay) => {}
+                () = until_true(&mut stop) => return,
+            }
+        }
+    }
+
+    /// *Watch*'s sending failed: what only *work* can say is told to it (a
+    /// guard's refusal, the store); the connection ends either way.
+    fn watch_failed(&self, sh: &Shared<'_>, error: CopyError) {
+        match &error {
+            CopyError::Imap(e) if e.class() != Class::Bug => {
+                tracing::warn!(error = %e, "the watch connection ended while sending");
+                if link_broke(e) {
+                    sh.lose_link();
+                }
+                if *e.kind() == Kind::TooManyConnections {
+                    sh.crowded.store(true, Ordering::SeqCst);
+                }
+                // A limit or a sign-in is *work*'s to meet and say.
+                sh.wake();
+            }
+            _ => {
+                tracing::error!(error = %error, "sending stopped");
+                *sh.failed.lock().unwrap_or_else(|e| e.into_inner()) = Some(error);
+                sh.wake();
+            }
+        }
+    }
+
+    /// IDLE on the examined INBOX until something ends it: renewed every
+    /// `idle_renew`, left when the outbox rings.
+    async fn idle_watch(
+        &self,
+        sh: &Shared<'_>,
+        session: &mut GestureSession,
+        outbox: &mut watch::Receiver<u64>,
+        suspends: &mut watch::Receiver<u64>,
+        renew_at: Option<Instant>,
+        expires_at: Option<Instant>,
+    ) -> Watched {
+        let sched = *self.schedule();
+        loop {
+            let left = renew_at.map_or(sched.idle_renew, |r| {
+                r.saturating_duration_since(Instant::now())
+            });
+            let max = sched.idle_renew.min(left);
+            let mut watching_now = sh.watching.subscribe();
+            let mut stop_now = sh.stop.subscribe();
+            let mut rung = false;
+            let leave = async {
+                tokio::select! {
+                    () = until_false(&mut watching_now) => {}
+                    () = until_true(&mut stop_now) => {}
+                    Ok(()) = outbox.changed() => rung = true,
+                }
+            };
+            let idled = tokio::select! {
+                idled = session.read().idle(max, leave) => Some(idled),
+                // The socket may be dead: closed, never a LOGOUT.
+                _ = suspends.changed() => None,
+            };
+            match idled {
+                None => return Watched::Suspended,
+                Some(Ok(Idled::Changed(_))) => {
+                    tracing::debug!("IDLE: INBOX changed");
+                    sh.wake();
+                    if rung {
+                        return Watched::Send;
+                    }
+                }
+                Some(Ok(Idled::TimedOut)) => {
+                    if renew_at.is_some_and(|r| Instant::now() >= r) {
+                        tracing::info!("renewing the watch connection before its token ends");
+                        return Watched::Renew;
+                    }
+                }
+                Some(Ok(Idled::Stopped)) if rung => return Watched::Send,
+                Some(Ok(Idled::Stopped)) => return Watched::Renew,
+                Some(Err(e)) => {
+                    if planned_close(&e, expires_at) {
+                        tracing::info!(
+                            "the server closed the watch at its token's end, as planned"
+                        );
+                        return Watched::Closed;
+                    }
+                    tracing::warn!(error = %e, "the watch connection ended");
+                    if link_broke(&e) {
+                        sh.lose_link();
+                    }
+                    if *e.kind() == Kind::TooManyConnections {
+                        sh.crowded.store(true, Ordering::SeqCst);
+                        sh.wake.notify_one();
+                    }
+                    return match e.class() {
+                        Class::Retry { after } => Watched::Broke(after),
+                        Class::Limited { at_least } => Watched::Limited(at_least),
+                        _ => Watched::Broke(Duration::ZERO),
+                    };
                 }
             }
         }
@@ -915,4 +1294,24 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
             last = now;
         }
     }
+}
+
+/// The day `at` (seconds since the epoch, UTC) falls on here, as Plus
+/// tard's labels name days (triage.md section 8: the date is the server's
+/// label, the time of day this computer's).
+pub fn local_day(at: i64) -> Option<String> {
+    let at = chrono::DateTime::from_timestamp(at, 0)?;
+    Some(
+        at.with_timezone(&chrono::Local)
+            .format("%Y-%m-%d")
+            .to_string(),
+    )
+}
+
+/// When a day (`YYYY-MM-DD`) is at 9:00 here: when a Plus tard label set
+/// elsewhere comes back (triage.md section 8).
+fn nine_on(day: &str) -> Option<i64> {
+    let date = chrono::NaiveDate::parse_from_str(day, "%Y-%m-%d").ok()?;
+    let at = date.and_hms_opt(9, 0, 0)?;
+    Some(at.and_local_timezone(chrono::Local).earliest()?.timestamp())
 }

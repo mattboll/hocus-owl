@@ -5,15 +5,11 @@
 //! decision, merges included, in one transaction per batch. The rules
 //! themselves are the sync's (`owl_sync::threads`).
 
-use owl_types::LocalId;
+use owl_types::{LocalId, ThreadId};
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 
 use crate::error::StoreError;
 use crate::store::Store;
-
-/// A conversation's row.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct ThreadId(pub i64);
 
 /// A message not in a conversation yet, as threading reads it.
 #[derive(Debug, Clone, PartialEq, Eq)]

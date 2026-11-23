@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use super::frame::{Framer, Piece, command, is_tagged};
 use super::{Budget, Command, Conn, Direction, Event, Shared, State};
-use crate::gmail_layer::{self, Out};
+use crate::gmail_layer::{self, Job, Out};
 
 pub(super) fn accept_loop(listener: &TcpListener, target: SocketAddr, shared: &Arc<Shared>) {
     for client in listener.incoming() {
@@ -65,6 +65,7 @@ pub(super) fn accept_loop(listener: &TcpListener, target: SocketAddr, shared: &A
                 client,
                 server,
                 frozen: false,
+                held: None,
                 cut: false,
                 watched: Vec::new(),
                 budget,
@@ -77,9 +78,11 @@ pub(super) fn accept_loop(listener: &TcpListener, target: SocketAddr, shared: &A
         shared.changed.notify_all();
         drop(state);
 
-        // Both ways write to the client: the layer's own answers go up the
-        // way commands come. One whole piece at a time.
+        // Both ways write to both ends: the layer's own answers go up the
+        // way commands come, and its writes' commands down the way answers
+        // do. One whole piece at a time.
         let client = Arc::new(Mutex::new(down_to));
+        let server = Arc::new(Mutex::new(up_to));
         let mut pumps = shared.pumps.lock().unwrap_or_else(|e| e.into_inner());
         for (direction, from) in [
             (Direction::ToServer, up_from),
@@ -87,8 +90,9 @@ pub(super) fn accept_loop(listener: &TcpListener, target: SocketAddr, shared: &A
         ] {
             let shared = Arc::clone(shared);
             let ends = Ends {
-                server: up_to.try_clone().ok(),
+                server: Arc::clone(&server),
                 client: Arc::clone(&client),
+                target,
             };
             let pump = std::thread::Builder::new()
                 .name(format!("proxy-{conn}"))
@@ -111,14 +115,16 @@ enum Verdict {
     Stop,
 }
 
-/// Where a way writes.
+/// Where a way writes, and the server the Gmail layer's own connection
+/// reaches.
 struct Ends {
-    server: Option<TcpStream>,
+    server: Arc<Mutex<TcpStream>>,
     client: Arc<Mutex<TcpStream>>,
+    target: SocketAddr,
 }
 
 /// One way of one connection.
-fn pump(shared: &Shared, conn: u64, direction: Direction, mut from: TcpStream, mut ends: Ends) {
+fn pump(shared: &Shared, conn: u64, direction: Direction, mut from: TcpStream, ends: Ends) {
     let mut framer = Framer::default();
     let mut buf = vec![0u8; 16 * 1024];
     let mut pieces = Vec::new();
@@ -139,10 +145,14 @@ fn pump(shared: &Shared, conn: u64, direction: Direction, mut from: TcpStream, m
         framer.push(&buf[..n], &mut pieces);
         for piece in pieces.drain(..) {
             let go_on = match direction {
-                Direction::ToServer => to_server(shared, conn, piece, &mut ends),
-                Direction::ToClient => layer_down(shared, conn, piece)
-                    .into_iter()
-                    .all(|piece| to_client(shared, conn, piece, &ends.client)),
+                Direction::ToServer => to_server(shared, conn, piece, &ends),
+                Direction::ToClient => {
+                    let down = layer_down(shared, conn, piece);
+                    down.pieces
+                        .into_iter()
+                        .all(|piece| to_client(shared, conn, piece, &ends.client))
+                        && down.act.is_none_or(|job| act(shared, conn, job, &ends))
+                }
             };
             if !go_on {
                 break 'read;
@@ -153,9 +163,8 @@ fn pump(shared: &Shared, conn: u64, direction: Direction, mut from: TcpStream, m
     // connections. What was written still reaches the other side.
     match direction {
         Direction::ToServer => {
-            if let Some(server) = &ends.server {
-                let _ = server.shutdown(Shutdown::Write);
-            }
+            let server = ends.server.lock().unwrap_or_else(|e| e.into_inner());
+            let _ = server.shutdown(Shutdown::Write);
         }
         Direction::ToClient => {
             let client = ends.client.lock().unwrap_or_else(|e| e.into_inner());
@@ -188,7 +197,7 @@ fn pump(shared: &Shared, conn: u64, direction: Direction, mut from: TcpStream, m
 /// A piece of a command: the faults judge it as the client wrote it, then
 /// the layer, if on, makes it what Dovecot gets and may answer itself.
 /// Whether the way goes on.
-fn to_server(shared: &Shared, conn: u64, piece: Piece, ends: &mut Ends) -> bool {
+fn to_server(shared: &Shared, conn: u64, piece: Piece, ends: &Ends) -> bool {
     let (verdict, delay) = judge(shared, conn, Direction::ToServer, piece);
     if !delay.is_zero() {
         std::thread::sleep(delay);
@@ -205,33 +214,54 @@ fn to_server(shared: &Shared, conn: u64, piece: Piece, ends: &mut Ends) -> bool 
         }
     };
     for out in layer_up(shared, conn, piece) {
-        match out {
-            Out::Server(bytes) => {
-                if shared.lock().conns.get(&conn).is_none_or(|c| c.cut) {
-                    return false;
-                }
-                let Some(server) = &mut ends.server else {
-                    return false;
-                };
-                if server.write_all(&bytes).is_err() {
-                    return false;
-                }
-            }
-            Out::Client(bytes) => {
-                if !to_client(shared, conn, Piece::whole(bytes), &ends.client) {
-                    return false;
-                }
-            }
+        let go_on = match out {
+            Out::Server(bytes) => to_server_as_is(shared, conn, &bytes, &ends.server),
+            Out::Client(bytes) => to_client(shared, conn, Piece::whole(bytes), &ends.client),
+            Out::Act(job) => act(shared, conn, job, ends),
             Out::Close => {
                 cut(shared, conn);
-                return false;
+                false
             }
+        };
+        if !go_on {
+            return false;
         }
     }
     if then_stop {
         cut(shared, conn);
     }
     !then_stop
+}
+
+/// Bytes the faults and the layer are done with, to the server. Whether
+/// the way goes on.
+fn to_server_as_is(shared: &Shared, conn: u64, bytes: &[u8], server: &Mutex<TcpStream>) -> bool {
+    if shared.lock().conns.get(&conn).is_none_or(|c| c.cut) {
+        return false;
+    }
+    let mut server = server.lock().unwrap_or_else(|e| e.into_inner());
+    server.write_all(bytes).is_ok()
+}
+
+/// The Gmail layer's write, out of the lock (it waits on Dovecot): its
+/// lines to the client, then its command to the server, the layer told
+/// first how to read the answer. Whether the way goes on.
+fn act(shared: &Shared, conn: u64, job: Job, ends: &Ends) -> bool {
+    let acted = gmail_layer::act(job, ends.target);
+    {
+        let mut state = shared.lock();
+        let State { conns, gmail, .. } = &mut *state;
+        if let Some(settings) = gmail {
+            settings.moved(&acted.moved);
+        }
+        if let Some((tag, pending)) = acted.pending
+            && let Some(session) = conns.get_mut(&conn).and_then(|c| c.gmail.as_mut())
+        {
+            session.expect(tag, pending);
+        }
+    }
+    (acted.client.is_empty() || to_client(shared, conn, Piece::whole(acted.client), &ends.client))
+        && (acted.server.is_empty() || to_server_as_is(shared, conn, &acted.server, &ends.server))
 }
 
 /// A piece of an answer, the layer's or the server's past the layer: the
@@ -280,12 +310,15 @@ fn layer_up(shared: &Shared, conn: u64, piece: Piece) -> Vec<Out> {
 
 /// The whole answers the Gmail layer makes of a piece from the server; the
 /// piece as it is without the layer.
-fn layer_down(shared: &Shared, conn: u64, piece: Piece) -> Vec<Piece> {
+fn layer_down(shared: &Shared, conn: u64, piece: Piece) -> gmail_layer::Down {
     let mut state = shared.lock();
     let State { conns, gmail, .. } = &mut *state;
     match (gmail, conns.get_mut(&conn).and_then(|c| c.gmail.as_mut())) {
         (Some(settings), Some(session)) => gmail_layer::down(settings, session, piece),
-        _ => vec![piece],
+        _ => gmail_layer::Down {
+            pieces: vec![piece],
+            act: None,
+        },
     }
 }
 
@@ -296,21 +329,33 @@ fn cut(shared: &Shared, conn: u64) {
     shared.changed.notify_all();
 }
 
-/// Decides on a piece, under the lock, after waiting out a freeze; gives
-/// the delay to keep before acting on it.
+/// Decides on a piece, under the lock, after waiting out a freeze and a
+/// cue; gives the delay to keep before acting on it.
 fn judge(shared: &Shared, conn: u64, direction: Direction, piece: Piece) -> (Verdict, Duration) {
     let mut state = shared.lock();
+    let mut recorded = false;
     loop {
         match state.conns.get(&conn) {
             None => return (Verdict::Stop, Duration::ZERO),
             Some(c) if c.cut => return (Verdict::Stop, Duration::ZERO),
-            Some(c) if c.frozen => {
+            Some(c) if c.frozen || (direction == Direction::ToServer && c.held.is_some()) => {
                 state = shared
                     .changed
                     .wait(state)
                     .unwrap_or_else(|e| e.into_inner());
             }
-            Some(_) => break,
+            Some(_) if recorded => break,
+            Some(_) => {
+                // A command is recorded once, then may wait on cue.
+                recorded = true;
+                if direction == Direction::ToServer
+                    && piece.starts_line
+                    && let Some((tag, command)) = command(&piece.bytes)
+                    && record_command(&mut state, conn, &piece.bytes, tag, command)
+                {
+                    shared.changed.notify_all();
+                }
+            }
         }
     }
     let State {
@@ -332,22 +377,12 @@ fn judge(shared: &Shared, conn: u64, direction: Direction, piece: Piece) -> (Ver
             if piece.starts_line
                 && let Some((tag, command)) = command(&piece.bytes)
             {
-                let line = if matches!(command.as_str(), "LOGIN" | "AUTHENTICATE") {
-                    format!("{tag} {command}")
-                } else {
-                    String::from_utf8_lossy(&piece.bytes).trim_end().to_owned()
-                };
-                c.current = Some(commands.len());
-                commands.push(Command {
-                    conn,
-                    tag: tag.clone(),
-                    verb: command.clone(),
-                    line,
-                    at: Instant::now(),
-                    to_client: 0,
-                });
-                if let Some(i) = answer_no.iter().position(|(d, _)| *d == command) {
-                    let (_, words) = answer_no.remove(i);
+                let upper = String::from_utf8_lossy(&piece.bytes).to_ascii_uppercase();
+                if let Some(i) = answer_no
+                    .iter()
+                    .position(|(d, holding, _)| *d == command && upper.contains(holding.as_str()))
+                {
+                    let (_, _, words) = answer_no.remove(i);
                     record.push(Event::AnsweredNo {
                         conn,
                         tag: tag.clone(),
@@ -423,4 +458,51 @@ fn judge(shared: &Shared, conn: u64, direction: Direction, piece: Piece) -> (Ver
             (Verdict::Pass(piece), delay)
         }
     }
+}
+
+/// Records a client's command as the connection's current one; holds it
+/// when a cue names it. Whether it is held.
+fn record_command(
+    state: &mut State,
+    conn: u64,
+    bytes: &[u8],
+    tag: String,
+    command: String,
+) -> bool {
+    let State {
+        conns,
+        record,
+        commands,
+        hold,
+        ..
+    } = state;
+    let Some(c) = conns.get_mut(&conn) else {
+        return false;
+    };
+    let text = String::from_utf8_lossy(bytes);
+    let line = if matches!(command.as_str(), "LOGIN" | "AUTHENTICATE") {
+        format!("{tag} {command}")
+    } else {
+        text.trim_end().to_owned()
+    };
+    c.current = Some(commands.len());
+    commands.push(Command {
+        conn,
+        tag: tag.clone(),
+        verb: command.clone(),
+        line,
+        at: Instant::now(),
+        to_client: 0,
+    });
+    let upper = text.to_ascii_uppercase();
+    let Some(i) = hold
+        .iter()
+        .position(|(verb, words)| *verb == command && upper.contains(words.as_str()))
+    else {
+        return false;
+    };
+    hold.remove(i);
+    c.held = c.current;
+    record.push(Event::Held { conn, tag, command });
+    true
 }

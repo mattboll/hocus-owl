@@ -8,6 +8,7 @@ pub mod app;
 pub mod clock;
 pub mod desktop;
 pub mod fonts;
+pub mod later;
 pub mod link;
 pub mod list;
 pub mod portal;
@@ -18,6 +19,7 @@ pub mod sidebar;
 pub mod states;
 pub mod stores;
 pub mod theme;
+pub mod triage;
 pub mod ui;
 pub mod words;
 

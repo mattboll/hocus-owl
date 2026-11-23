@@ -33,6 +33,7 @@ use owl_words::when::Day;
 use crate::clock::Clock;
 use crate::list::{Days, Opened};
 use crate::stores::Store;
+use crate::triage::{Act, MOST};
 use crate::ui::{Heights, day_header, row};
 
 /// Rows read from a store at once.
@@ -72,6 +73,8 @@ pub struct Target {
     pub store: Option<Store>,
     /// What agents do not read of it: the rows' chip.
     pub apart: Option<AgentsApart>,
+    /// What its server lets the window offer.
+    pub offers: crate::triage::Offers,
 }
 
 /// What the window gives a search: its accounts in the sidebar's order,
@@ -138,6 +141,8 @@ pub enum Key {
     Back,
     /// Escape: back to the results, else to the inbox.
     Escape,
+    /// `x`: the cursor's result checked, or not.
+    Check,
 }
 
 #[derive(Debug, Clone)]
@@ -170,6 +175,22 @@ pub enum Msg {
     Resized(Size),
     Press(HitId),
     Key(Key),
+    /// A result's box; with Shift, the results from the last one checked.
+    Check {
+        hit: HitId,
+        range: bool,
+    },
+    /// "Tout cocher": every result of every page; "Tout décocher".
+    CheckAll,
+    /// "Décocher", `* n`.
+    Uncheck,
+    /// A gesture on a result (its hover's), or on the checked ones (the
+    /// batch bar's): the window sends it.
+    Act(Act, Option<HitId>),
+    /// The Plus tard picker: the window keeps it.
+    Later(crate::later::Msg),
+    /// The batch bar's "Corbeille": the window asks first.
+    Trash,
 }
 
 /// An account searched, and what it found.
@@ -206,9 +227,120 @@ pub struct Shown {
     opened: Option<(AccountId, Opened)>,
     offset: f32,
     height: f32,
+    checked: HashSet<HitId>,
+    anchor: Option<HitId>,
+    /// A gesture of this window takes these out of the results: when the
+    /// open one is among them, the next one down opens, at this item.
+    leaving: Option<(HashSet<HitId>, usize)>,
 }
 
 impl Shown {
+    /// The results checked, newest first, at most [`MOST`].
+    pub fn checked(&self) -> Vec<Hit> {
+        if self.checked.is_empty() {
+            return Vec::new();
+        }
+        self.hits
+            .iter()
+            .filter(|h| self.checked.contains(&h.id()))
+            .take(MOST)
+            .copied()
+            .collect()
+    }
+
+    pub fn is_checked(&self, hit: HitId) -> bool {
+        self.checked.contains(&hit)
+    }
+
+    /// Every result "Tout cocher" takes is checked.
+    pub fn all_checked(&self) -> bool {
+        !self.checked.is_empty()
+            && self
+                .hits
+                .iter()
+                .take(MOST)
+                .all(|h| self.checked.contains(&h.id()))
+    }
+
+    /// More results than a gesture takes: "les 10 000 plus récentes".
+    pub fn over_most(&self) -> bool {
+        self.hits.len() > MOST
+    }
+
+    /// A result by its id.
+    pub fn hit(&self, id: HitId) -> Option<&Hit> {
+        self.hits.iter().find(|h| h.id() == id)
+    }
+
+    fn check(&mut self, hit: HitId, range: bool) {
+        let at = |id: HitId| self.hits.iter().position(|h| h.id() == id);
+        match (range, self.anchor.and_then(at), at(hit)) {
+            (true, Some(from), Some(to)) => {
+                let (a, b) = (from.min(to), from.max(to));
+                let ids: Vec<HitId> = self.hits[a..=b].iter().map(Hit::id).collect();
+                self.checked.extend(ids);
+            }
+            _ => {
+                if !self.checked.remove(&hit) {
+                    self.checked.insert(hit);
+                }
+            }
+        }
+        self.anchor = Some(hit);
+    }
+
+    pub(crate) fn uncheck(&mut self) {
+        self.checked.clear();
+        self.anchor = None;
+    }
+
+    /// What every account of the results checked lets the window offer.
+    pub(crate) fn offers_checked(&self) -> crate::triage::Offers {
+        self.checked()
+            .iter()
+            .filter_map(|hit| self.account(hit))
+            .fold(crate::triage::Offers::ALL, |offers, target| {
+                offers.and(target.offers)
+            })
+    }
+
+    /// A gesture took `hits` out of the results: once they are read
+    /// again without the open one, the next one down opens.
+    pub(crate) fn leave(&mut self, hits: &[HitId]) {
+        let open = self.opened.as_ref().and_then(|(account, opened)| {
+            let index = self.accounts.iter().position(|a| &a.target.id == account)?;
+            Some(HitId {
+                account: index,
+                conversation: opened.conversation,
+            })
+        });
+        if let (Some(open), Some(at)) = (open, self.at)
+            && hits.contains(&open)
+        {
+            self.leaving = Some((hits.iter().copied().collect(), at));
+        }
+    }
+
+    /// The open result left the results through this window's gesture:
+    /// the result now where it was opens, else the one before.
+    fn next_after_leaving(&mut self) {
+        let Some((gone, at)) = self.leaving.take() else {
+            return;
+        };
+        if self.at.is_some() || !self.cursor.is_some_and(|c| gone.contains(&c)) {
+            return;
+        }
+        let row = |i: &usize| matches!(self.items.get(*i), Some(Item::Row(_)));
+        let next = (at..self.items.len())
+            .find(row)
+            .or_else(|| (0..at.min(self.items.len())).rev().find(row));
+        self.at = next;
+        self.cursor = next.and_then(|i| match self.items[i] {
+            Item::Row(n) => self.hits.get(n).map(Hit::id),
+            Item::Group(_) => None,
+        });
+        open_cursor(self);
+    }
     /// Every account searched has answered.
     pub fn done(&self) -> bool {
         self.accounts.iter().all(|a| a.searched.is_some())
@@ -444,7 +576,36 @@ impl Search {
                 Task::none()
             }
             Msg::Key(key) => self.key(key),
+            Msg::Check { hit, range } => {
+                if let Some(shown) = self.shown.as_mut() {
+                    shown.check(hit, range);
+                }
+                Task::none()
+            }
+            Msg::CheckAll => {
+                if let Some(shown) = self.shown.as_mut() {
+                    if shown.all_checked() {
+                        shown.uncheck();
+                    } else {
+                        shown.checked = shown.hits.iter().take(MOST).map(Hit::id).collect();
+                    }
+                }
+                Task::none()
+            }
+            Msg::Uncheck => {
+                if let Some(shown) = self.shown.as_mut() {
+                    shown.uncheck();
+                }
+                Task::none()
+            }
+            // The window sends it.
+            Msg::Act(..) | Msg::Later(_) | Msg::Trash => Task::none(),
         }
+    }
+
+    /// The search shown, to act on: its checks, what leaves.
+    pub fn shown_mut(&mut self) -> Option<&mut Shown> {
+        self.shown.as_mut()
     }
 
     /// Back to the list: nothing searched, the field emptied.
@@ -525,6 +686,9 @@ impl Search {
             opened: None,
             offset: 0.0,
             height: FIRST_HEIGHT,
+            checked: HashSet::new(),
+            anchor: None,
+            leaving: None,
         });
         let top = iced::widget::operation::scroll_to(
             scrollable_id(),
@@ -568,10 +732,13 @@ impl Search {
                 .then(a.account.cmp(&b.account))
                 .then(b.conversation.cmp(&a.conversation))
         });
+        let present: HashSet<HitId> = hits.iter().map(Hit::id).collect();
+        shown.checked.retain(|id| present.contains(id));
         shown.hits = hits;
         shown.messages = messages;
         shown.asked.clear();
         rebuild(shown, &clock, today);
+        shown.next_after_leaving();
     }
 
     /// The pages of the rows on screen, and a screen above and below, not
@@ -647,6 +814,12 @@ impl Search {
             Key::Escape => {
                 if shown.opened.take().is_none() {
                     self.clear();
+                }
+                Task::none()
+            }
+            Key::Check => {
+                if let Some(cursor) = shown.cursor {
+                    shown.check(cursor, false);
                 }
                 Task::none()
             }

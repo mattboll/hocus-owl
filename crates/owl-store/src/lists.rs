@@ -8,7 +8,7 @@
 //! (owl-facts' `fold_source`: the `List-Id`, else the sender's address)
 //! folds into one entry, at its newest mail, once two conversations or
 //! more share it; one alone stays a row. A conversation with an important
-//! mail is never folded. A fold lists every mail of its conversations.
+//! mail is never folded: a marked automated mail leaves its fold. A fold lists every mail of its conversations.
 //!
 //! What the user sees: no audience but theirs; the inbox and the read flag
 //! as the user sees them (a gesture not sent yet counts).
@@ -16,17 +16,19 @@
 use std::collections::{HashMap, HashSet};
 
 use owl_query::{Part, Place, Query, Term};
-use owl_types::LocalId;
+use owl_types::{ConversationId, LocalId};
 use rusqlite::types::Value;
 use rusqlite::{Connection, OptionalExtension, params, params_from_iter};
 
 use crate::apart_list::ApartReason;
 use crate::error::StoreError;
+use crate::important::Mark;
 use crate::inbox::InboxUnread;
-use crate::journal::views;
-use crate::query::{
-    Bind, Built, ConversationId, build, counted, fts_term, senders_sets, snapshot_now,
+use crate::journal::{
+    Pending, Refused, Waiting, back_by_key, later_by_key, not_done, refused_conversations,
+    views_and_refused,
 };
+use crate::query::{Bind, Built, build, counted, fts_term, senders_sets, snapshot_now};
 use crate::read::MessageState;
 use crate::reading::members;
 use crate::store::AttachmentId;
@@ -42,6 +44,9 @@ pub enum List {
     AllMail,
     /// What agents do not read ("Pas pour les agents").
     SetApart,
+    /// Set aside until a time ("Plus tard", triage.md section 8): soonest
+    /// first, each entry's date its due time.
+    Later,
 }
 
 /// What agents may not read of an account where they read all but what
@@ -56,7 +61,8 @@ pub struct AgentsApart {
 /// An entry of a list, newest first.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Entry {
-    /// Its newest mail's INTERNALDATE, seconds since the epoch.
+    /// Its newest mail's INTERNALDATE, seconds since the epoch; in the
+    /// inbox, when it came back there, if later (section 8's "revenu").
     pub date: i64,
     pub kind: EntryKind,
 }
@@ -88,6 +94,10 @@ pub struct Fold {
     pub date: i64,
     /// Every mail, newest first.
     pub mails: Vec<FoldMail>,
+    /// The labels agents put on its mails, still there, and how many
+    /// mails carry each, most first (triage.md, section 7): in the
+    /// agents' own words; none set by the user or the server.
+    pub labels: Vec<(String, u64)>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -104,6 +114,9 @@ pub struct Listing {
     pub snapshot: i64,
     pub entries: Vec<Entry>,
     pub folds: Vec<Fold>,
+    /// Plus tard's: the root of its labels (`Plus tard`, `Later`), as the
+    /// phone shows them.
+    pub later_root: Option<String>,
 }
 
 /// What a row shows of a conversation by one of its messages.
@@ -127,8 +140,8 @@ pub struct RowRead {
     pub date: i64,
     /// One of the conversation's messages is unread, as the user sees it.
     pub unread: bool,
-    /// One of them is important: in Sprint 5, a person wrote to the user
-    /// directly.
+    /// One of them is important: a person wrote to the user directly, or
+    /// the mark is on and it is not suspect ([`crate::Important`]).
     pub important: bool,
     /// Gone from the server, kept here (SYNC-01).
     pub gone: bool,
@@ -137,6 +150,45 @@ pub struct RowRead {
     /// Why agents do not read it; empty when they do (or when the account
     /// gives them nothing to read apart).
     pub apart: Vec<ApartReason>,
+    /// One of its messages is in the inbox, as the user sees it: its row
+    /// offers "Lire et ranger", else "Remettre dans la boîte".
+    pub inbox: bool,
+    /// Where its gestures not done are (triage.md, section 4): refused
+    /// first, then waiting (the row's clock), then on their way.
+    pub pending: Option<Pending>,
+    /// The record the server refused that its row shows, while it does.
+    pub refused: Option<Refused>,
+    /// Set aside: when it comes back (triage.md, section 8).
+    pub later: Option<i64>,
+    /// Back in the inbox, until opened or archived.
+    pub back: Option<Back>,
+    /// In the trash: its row offers "Remettre" (section 11).
+    pub trashed: bool,
+}
+
+/// A conversation back in the inbox, as its row says it (triage.md,
+/// section 8): "revenu", "revenu en retard", "de retour dans la boîte".
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Back {
+    /// When it came back, seconds since the epoch.
+    pub at: i64,
+    /// When it was due: "prévu 9:00"; none when put back elsewhere.
+    pub planned: Option<i64>,
+    /// hocus-owl missed its time (off or asleep).
+    pub late: bool,
+    /// Put back elsewhere, hocus-owl holding no record on it (S15).
+    pub elsewhere: bool,
+}
+
+impl Back {
+    fn of(marks: &crate::journal::Marks) -> Option<Back> {
+        Some(Back {
+            at: marks.back_at?,
+            planned: marks.back_planned,
+            late: marks.back_late,
+            elsewhere: marks.back_elsewhere,
+        })
+    }
 }
 
 fn query_of(list: List) -> Query {
@@ -151,7 +203,7 @@ fn query_of(list: List) -> Query {
         parts: match list {
             List::Inbox => vec![place(Place::Inbox)],
             List::Sent => vec![place(Place::Sent)],
-            List::AllMail | List::SetApart => Vec::new(),
+            List::AllMail | List::SetApart | List::Later => Vec::new(),
         },
     }
 }
@@ -176,6 +228,16 @@ fn apart_sql(
     sql
 }
 
+/// When conversations came back to the inbox, by key: the local marks
+/// name them by their stable identity (Gmail's conversation id, else a
+/// Message-ID of theirs).
+const BACK: &str = "back (c, at) AS MATERIALIZED (
+    SELECT coalesce(m.thread, -m.id), k.back_at FROM conversation_marks k
+    JOIN messages m ON m.gm_thrid = k.gm_thrid WHERE k.back_at IS NOT NULL
+    UNION ALL
+    SELECT coalesce(m.thread, -m.id), k.back_at FROM conversation_marks k
+    JOIN messages m ON m.message_id = k.root WHERE k.back_at IS NOT NULL)";
+
 /// One conversation of a list, before folding.
 struct Group {
     key: i64,
@@ -192,6 +254,9 @@ pub(crate) fn listing(
     list: List,
     apart: Option<&AgentsApart>,
 ) -> Result<Listing, StoreError> {
+    if list == List::Later {
+        return later_listing(db);
+    }
     let snapshot = snapshot_now(db)?;
     if list == List::SetApart && apart.is_none() {
         return Ok(Listing {
@@ -204,6 +269,14 @@ pub(crate) fn listing(
     let set_apart = apart_sql(apart, "g.c", &mut ctes, &mut bind);
     // One max() a group: the bare `id` is then the newest message's.
     ctes.push("groups AS (SELECT c, max(d) AS d, id FROM matched GROUP BY c)".to_owned());
+    // Back in the inbox (from Plus tard, or elsewhere: S12, S15): at the
+    // time it came back, until opened or archived.
+    let back = if list == List::Inbox {
+        ctes.push(BACK.to_owned());
+        "max(g.d, coalesce((SELECT max(at) FROM back WHERE back.c = g.c), g.d))"
+    } else {
+        "g.d"
+    };
     let only = if list == List::SetApart {
         format!("WHERE {set_apart}")
     } else {
@@ -212,12 +285,10 @@ pub(crate) fn listing(
     // Only a foldable conversation asks whether it is important.
     let folding = list == List::Inbox;
     let source = if folding { "m.fold_source" } else { "NULL" };
+    let important = Mark::read(db)?.conversation("g.c");
     let sql = format!(
-        "WITH {} SELECT g.c, g.d, g.id, {source}, m.state = 'deleted_on_server', {set_apart},
-                 CASE WHEN {source} IS NULL THEN 0
-                      WHEN g.c > 0 THEN EXISTS (SELECT 1 FROM messages x
-                                                WHERE x.thread = g.c AND x.direct = 1)
-                      ELSE m.direct END
+        "WITH {} SELECT g.c, {back}, g.id, {source}, m.state = 'deleted_on_server', {set_apart},
+                 CASE WHEN {source} IS NULL THEN 0 ELSE {important} END
          FROM groups g JOIN messages m ON m.id = g.id {only}",
         ctes.join(", ")
     );
@@ -260,6 +331,8 @@ pub(crate) fn listing(
         fold_mails(db, &ctes, &bind.0, folded.keys().copied())?
     };
 
+    let refused = refused_conversations(db)?;
+    let marked = marked_conversations(db)?;
     let mut listing = Listing {
         snapshot,
         ..Listing::default()
@@ -272,7 +345,7 @@ pub(crate) fn listing(
                 kind: EntryKind::Conversation {
                     id: ConversationId::from_key(g.key),
                     newest: LocalId(g.newest),
-                    chips: g.apart || g.gone,
+                    chips: g.apart || g.gone || refused.contains(&g.key) || marked.contains(&g.key),
                 },
             });
             continue;
@@ -288,6 +361,7 @@ pub(crate) fn listing(
                     subject: String::new(),
                     date: g.date,
                     mails: Vec::new(),
+                    labels: Vec::new(),
                 });
                 listing.entries.push(Entry {
                     date: g.date,
@@ -300,9 +374,15 @@ pub(crate) fn listing(
             .mails
             .extend(mails.get(&g.key).into_iter().flatten().copied());
     }
+    let waiting = if listing.folds.is_empty() {
+        Waiting::default()
+    } else {
+        Waiting::read(db)?
+    };
     for fold in &mut listing.folds {
         fold.mails
             .sort_unstable_by_key(|m| std::cmp::Reverse((m.date, m.message.0)));
+        fold.labels = agents_labels(db, &fold.mails, &waiting)?;
         if let Some(newest) = fold.mails.first() {
             let (title, subject) = title_of(db, newest.message)?;
             fold.title = title.unwrap_or_else(|| fold.source.clone());
@@ -367,6 +447,8 @@ pub(crate) fn searched(
         })
         .map_err(StoreError::sqlite("searching for the window"))?;
     groups.sort_unstable_by_key(|(key, date, ..)| std::cmp::Reverse((*date, *key)));
+    let refused = refused_conversations(db)?;
+    let marked = marked_conversations(db)?;
     Ok(Searched {
         snapshot,
         messages: groups.iter().map(|g| g.3 as u64).sum(),
@@ -377,7 +459,7 @@ pub(crate) fn searched(
                 kind: EntryKind::Conversation {
                     id: ConversationId::from_key(key),
                     newest: LocalId(newest),
-                    chips,
+                    chips: chips || refused.contains(&key) || marked.contains(&key),
                 },
             })
             .collect(),
@@ -473,6 +555,16 @@ pub struct Places {
     pub inbox: InboxUnread,
     pub all_mail: u64,
     pub set_apart: u64,
+    /// The gestures not done yet, waiting here to be sent.
+    pub waiting: u64,
+    /// The conversations set aside ("Plus tard").
+    pub later: u64,
+    /// The server moves with UIDPLUS, or has not said otherwise yet:
+    /// Ranger, Plus tard and Corbeille may be offered (triage.md, section
+    /// 12, choice 7).
+    pub moves: bool,
+    /// A `\Trash` mailbox is known: Corbeille may be offered.
+    pub trash: bool,
 }
 
 /// The sidebar's counts: the lists' own queries, counted by conversation,
@@ -498,7 +590,22 @@ pub(crate) fn places(db: &Connection, apart: Option<&AgentsApart>) -> Result<Pla
         inbox,
         all_mail: all_mail as u64,
         set_apart: set_apart as u64,
+        waiting: not_done(db)?,
+        later: later_listing(db)?.entries.len() as u64,
+        moves: server_moves(db)?,
+        trash: crate::journal::has_trash(db)?,
     })
+}
+
+/// Whether the server moves with UIDPLUS: unknown until it was seen
+/// (Gmail and most servers do), refused only once it said it does not.
+fn server_moves(db: &Connection) -> Result<bool, StoreError> {
+    let uidplus: Option<bool> = db
+        .query_row("SELECT server_uidplus FROM meta WHERE id = 1", [], |r| {
+            r.get(0)
+        })
+        .map_err(StoreError::sqlite("reading the server's capabilities"))?;
+    Ok(uidplus != Some(false))
 }
 
 /// The mails the list matches of each of `keys`' conversations.
@@ -534,6 +641,117 @@ fn fold_mails(
     Ok(mails)
 }
 
+/// The conversations whose row shows a third line for Plus tard: set
+/// aside, or back in the inbox.
+fn marked_conversations(db: &Connection) -> Result<HashSet<i64>, StoreError> {
+    let mut keys: HashSet<i64> = later_by_key(db)?.into_iter().map(|(k, ..)| k).collect();
+    keys.extend(back_by_key(db)?.into_keys());
+    Ok(keys)
+}
+
+/// "Plus tard": the conversations set aside that All Mail holds, soonest
+/// first, never folded; an entry's date is when it comes back.
+fn later_listing(db: &Connection) -> Result<Listing, StoreError> {
+    let snapshot = snapshot_now(db)?;
+    let later = later_by_key(db)?;
+    if later.is_empty() {
+        return Ok(Listing {
+            snapshot,
+            ..Listing::default()
+        });
+    }
+    let Built { mut ctes, bind } = build(db, &query_of(List::AllMail), None, snapshot)?;
+    ctes.push("groups AS (SELECT c, max(d) AS d, id FROM matched GROUP BY c)".to_owned());
+    let keys: Vec<String> = later.iter().map(|(k, ..)| k.to_string()).collect();
+    let sql = format!(
+        "WITH {} SELECT g.c, g.id FROM groups g WHERE g.c IN ({})",
+        ctes.join(", "),
+        keys.join(",")
+    );
+    let newest: HashMap<i64, i64> = db
+        .prepare(&sql)
+        .and_then(|mut s| {
+            s.query_map(params_from_iter(&bind), |r| Ok((r.get(0)?, r.get(1)?)))?
+                .collect()
+        })
+        .map_err(StoreError::sqlite("listing Plus tard"))?;
+    let later_root = later
+        .iter()
+        .find_map(|(_, _, label)| owl_types::later_root(label).map(str::to_owned));
+    let entries = later
+        .into_iter()
+        .filter_map(|(key, due, _)| {
+            Some(Entry {
+                date: due,
+                kind: EntryKind::Conversation {
+                    id: ConversationId::from_key(key),
+                    newest: LocalId(*newest.get(&key)?),
+                    // Its chip says when it comes back.
+                    chips: true,
+                },
+            })
+        })
+        .collect();
+    Ok(Listing {
+        snapshot,
+        entries,
+        folds: Vec::new(),
+        later_root,
+    })
+}
+
+/// The labels agents put on `mails` that are still there, by how many
+/// mails carry each, most first: an agent's `add_label` record not
+/// undone, the label on the mail as the user sees it.
+fn agents_labels(
+    db: &Connection,
+    mails: &[FoldMail],
+    waiting: &Waiting,
+) -> Result<Vec<(String, u64)>, StoreError> {
+    if mails.is_empty() {
+        return Ok(Vec::new());
+    }
+    let ids: Vec<String> = mails.iter().map(|m| m.message.0.to_string()).collect();
+    let sql = format!(
+        "SELECT DISTINCT json_extract(j.args, '$.label'), t.message,
+                EXISTS (SELECT 1 FROM labels l
+                        WHERE l.message = t.message
+                          AND l.label = json_extract(j.args, '$.label'))
+         FROM journal j JOIN journal_targets t ON t.record = j.id
+         WHERE j.kind = 'add_label' AND j.actor LIKE 'agent:%'
+           AND j.state NOT IN ('cancelled', 'undone', 'refused')
+           AND t.state IN ('waiting', 'done')
+           AND json_extract(j.args, '$.label') IS NOT NULL
+           AND t.message IN ({})",
+        ids.join(",")
+    );
+    let found: Vec<(String, i64, bool)> = db
+        .prepare(&sql)
+        .and_then(|mut s| {
+            s.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+                .collect()
+        })
+        .map_err(StoreError::sqlite("counting the agents' labels"))?;
+    let mut counts: HashMap<String, HashSet<i64>> = HashMap::new();
+    for (label, message, on_server) in found {
+        // A gesture not sent yet counts as the user sees it.
+        let on = waiting
+            .labels
+            .get(&LocalId(message))
+            .and_then(|labels| labels.iter().rev().find(|(name, _)| *name == label))
+            .map_or(on_server, |(_, on)| *on);
+        if on {
+            counts.entry(label).or_default().insert(message);
+        }
+    }
+    let mut out: Vec<(String, u64)> = counts
+        .into_iter()
+        .map(|(label, mails)| (label, mails.len() as u64))
+        .collect();
+    out.sort_unstable_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    Ok(out)
+}
+
 fn title_of(db: &Connection, id: LocalId) -> Result<(Option<String>, String), StoreError> {
     db.prepare_cached("SELECT fold_title, subject FROM messages WHERE id = ?1")
         .and_then(|mut s| s.query_row(params![id.0], |r| Ok((r.get(0)?, r.get(1)?))))
@@ -563,23 +781,26 @@ pub(crate) fn rows(
         members_of.insert(*c, members(db, *c)?);
     }
     let all: Vec<LocalId> = members_of.values().flatten().copied().collect();
-    let views = views(db, &all)?;
+    let (views, refused_of) = views_and_refused(db, &all)?;
     let by_sender = match apart {
         Some(apart) if !conversations.is_empty() => by_sender(db, apart, &conversations)?,
         _ => HashSet::new(),
     };
+    let important = Mark::read(db)?.conversation("coalesce(m.thread, -m.id)");
+    let later: HashMap<i64, i64> = later_by_key(db)?
+        .into_iter()
+        .map(|(key, due, _)| (key, due))
+        .collect();
+    let back = back_by_key(db)?;
     let mut statement = db
-        .prepare_cached(
+        .prepare(&format!(
             "SELECT m.sender, m.automated, m.subject, m.snippet, m.content = 'headers',
                     coalesce(m.date, m.internal_date), m.state, m.auth, m.deceptive_links,
-                    m.conversation_apart,
-                    CASE WHEN m.thread IS NULL THEN m.direct
-                         ELSE EXISTS (SELECT 1 FROM messages x
-                                      WHERE x.thread = m.thread AND x.direct = 1) END,
+                    m.conversation_apart, {important},
                     (SELECT coalesce(a.name, a.address) FROM addresses a
                      WHERE a.message = m.id AND a.role = 'to' ORDER BY a.rowid LIMIT 1)
-             FROM messages m WHERE m.id = ?1",
-        )
+             FROM messages m WHERE m.id = ?1"
+        ))
         .map_err(err("reading a row"))?;
     let mut out = Vec::with_capacity(asked.len());
     for (conversation, message) in asked {
@@ -637,6 +858,24 @@ pub(crate) fn rows(
         let unread = members
             .iter()
             .any(|id| views.get(id).is_some_and(|v| !v.seen));
+        let inbox = members
+            .iter()
+            .any(|id| views.get(id).is_some_and(|v| v.inbox));
+        let trashed = members
+            .iter()
+            .any(|id| views.get(id).is_some_and(|v| v.trashed));
+        let pendings = members.iter().filter_map(|id| views.get(id)?.pending);
+        let pending = pendings.max_by_key(|p| match p {
+            Pending::Refused => 3,
+            Pending::Waiting => 2,
+            Pending::Sending => 1,
+            Pending::Checking => 0,
+        });
+        let refused = members
+            .iter()
+            .filter_map(|id| refused_of.get(id))
+            .max_by_key(|r| r.record)
+            .cloned();
         let suspect = auth
             .as_deref()
             .map(owl_facts::Auth::from_column)
@@ -665,6 +904,12 @@ pub(crate) fn rows(
             gone: MessageState::parse(&state) == Some(MessageState::DeletedOnServer),
             suspect,
             apart,
+            inbox,
+            pending,
+            refused,
+            later: later.get(&conversation.key()).copied(),
+            back: back.get(&conversation.key()).and_then(Back::of),
+            trashed,
         });
     }
     Ok(out)

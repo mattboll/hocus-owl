@@ -43,10 +43,13 @@ pub enum ChangeKind {
     /// Messages' facts worked out again by their rescan, naming no
     /// message: readers reload what they show.
     Facts,
+    /// A message the user trashed and the server purged, erased here
+    /// (triage.md, section 12, "Safety", case 2): readers drop it.
+    Erased,
 }
 
 impl ChangeKind {
-    const ALL: [ChangeKind; 10] = [
+    const ALL: [ChangeKind; 11] = [
         ChangeKind::Message,
         ChangeKind::Attachment,
         ChangeKind::Damaged,
@@ -57,6 +60,7 @@ impl ChangeKind {
         ChangeKind::Settled,
         ChangeKind::Apart,
         ChangeKind::Facts,
+        ChangeKind::Erased,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -71,6 +75,7 @@ impl ChangeKind {
             ChangeKind::Settled => "settled",
             ChangeKind::Apart => "apart",
             ChangeKind::Facts => "facts",
+            ChangeKind::Erased => "erased",
         }
     }
 }

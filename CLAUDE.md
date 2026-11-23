@@ -106,10 +106,51 @@ cargo machete                                 # dependencies no source uses
 
 The store's step hooks (a kill or "no space left" at each step of a
 message's write, and between a gesture's record and its showing) exist
-only with `owl-store`'s `faults` feature, which only its own tests turn
-on. `owl-sync`'s `test-clock` feature (its tests only) gives the copy a
-clock kept in a file, which jumps where the copy waits for its budget:
-days of budget pass at once, across the kills of S30's tests.
+only with `owl-store`'s `faults` feature, which the store's and the
+copy's tests turn on. `owl-sync`'s `test-clock` feature (for its tests)
+gives the copy a clock kept in a file, which jumps where the copy waits
+for its budget: days of budget pass at once, across the kills of S30's
+tests. `owl-imap`'s `raw` feature (`ReadSession::raw`: any command line,
+only the guard between it and the server) is for its own tests, which
+show what the guard never writes. Cargo unifies features over what one
+command builds: the full suite's build (`--workspace`) compiles all three
+into the programs it builds too; they add code only, which the programs
+never call.
+
+The gesture path (triage.md): the window's or an agent's request on the
+link (`gesture`, `opened`, `undo`, `retry`, `drop`; `trash` and `untrash`
+the user's alone), then the daemon's writer records it in the store's
+journal (`Store::record`: its targets, each message's attributes as they
+were, the agent's `agents-do` right and pace checked in the same
+transaction, never on a set-apart conversation) and rings the sender,
+which alone sends it. The store shows a record at once (`Store::view`,
+and the search's waiting view: `is:`, `in:inbox`, the Trash); undo
+writes a new record from what is still ours. Its tests: owl-store's
+`gestures::`, `later::`, `erase::`, `important::`; the daemon's
+`gestures::`; owl-mcp's `tidy::` (the nine tidying tools); the window's
+`triage::` and `later::`.
+
+Gestures reach a server only through `owl-imap`'s `GestureSession`
+(`connect_gestures`), used by the sender alone: its connection's guard
+reads each changing command's arguments, in every build, and refuses
+any form section 12 of docs/spec/triage.md does not name (a refusal is a
+bug: the account in `error`). The copy's connection keeps the read-only
+guard. `hocus-owl status --wire` counts the verbs each sent and refused.
+
+The sender (`owl_sync::Sender`, triage.md section 3) sends each account's
+records in order over that session: the server read first, deltas in
+chunks of 500, each step committed (`Store::step_done`), the answers
+written as the server's word (`Store::settle_answered`), a cut leaving
+the record `checking`. It runs on the runner's *watch* connection (a
+gesture session: `DONE`, the records, IDLE), or on *work*'s when the
+account holds one connection; the writer rings its `Outbox` after each
+gesture, undo, opening and retry. The names hocus-owl owns (archive
+folder, Plus tard's root, the mark) reach it through `Runner::owning`,
+followed without a restart. Its tests are `owl-sync`'s `sending::`
+(`proxy.answer_no_where(command, holding, words, n)` refuses one line of
+a command, `dovecot.message_id(mailbox, uid)` finds a plain server's
+mail after a move; the bench's Dovecot has `Archive` as `\Archive`);
+`sending::sync_06…` kill a child at each step (`Step::GestureStep`).
 
 A crate's integration tests are one program, `tests/main.rs`, each test
 file a module of it: a test is named `FILE::TEST`; select by name, never
@@ -118,8 +159,12 @@ not `cargo test`. Tests run with `TZ=UTC` and `LANG=C.UTF-8`
 (`.cargo/config.toml`). A test fails, never skips, when a program it
 needs is missing (ours: `cargo programs`; the system's: Dovecot,
 `dbus-daemon`, `gnome-keyring-daemon`). A test that fails by chance gets
-an issue and a root fix, never a rerun; a new test runs 20 times in a row
-under load (`--stress-count 20`) before it is merged.
+an issue and a root fix, never a rerun. Before a merge, each new test
+runs in a row under load, on eight cores (`taskset -c 0-7`): 20 times
+(`--stress-count 20`) when it depends on time or concurrency (a timeout,
+a clock, a kill, a cut, IDLE, several connections or processes), 5 times
+otherwise. While working, run the tests of the crates you change; the
+full suite runs once, at the end of a lot.
 
 The test bench (`crates/owl-bench`) starts, per test, a private Dovecot,
 a fault-injecting proxy and a private keyring. A test's own process runs
@@ -132,15 +177,22 @@ bus the bench did not start. Start helpers from the test's own thread
 `Sandbox::dovecot()` runs Dovecot unprivileged on 127.0.0.1 at a free
 port (user `owl`, password `owl-bench`), its files in the sandbox, with a
 2.3 or 2.4 configuration chosen from `dovecot --version`;
-`dovecot_with(DovecotSetup { hide_qresync: true })` hides QRESYNC as Gmail
-does. Mail is seeded and "the phone" acts through `doveadm`
-(`seed_fixture("INBOX", "three")`, `phone().flag(…)`, `uids`, `flags`);
+`dovecot_with(DovecotSetup { hide_qresync: true, ..Default::default() })`
+hides QRESYNC as Gmail does; `hide_move` and `hide_uidplus` play the
+plain servers without MOVE or UIDPLUS (the capability only: Dovecot
+still takes `MOVE` and answers `COPYUID`, so check the proxy's
+`commands()`, or `answer_no` the verb). Mail is seeded and "the phone"
+acts through `doveadm` (`seed_fixture("INBOX", "three")`,
+`phone().flag(…)`, `phone().label(…)`, `uids`, `flags`);
 fixtures live in `crates/owl-bench/fixtures/<name>/`, each with its
 `SOURCE`. `Proxy::start(dovecot.addr())` puts the fault proxy, in the
 test's process, between client and server; the test scripts it (`cut`,
 `cut_after_answer("UID MOVE")`, `drop_command`, `delay`, `freeze`,
 `refuse`, `limit`, `cut_after_bytes`, `hide_in_answers`) and reads what
-it did (`record`, `wait_for`).
+it did (`record`, `wait_for`, `commands`). A cue lets "the phone" act
+between two commands of a gesture: `proxy.hold("UID STORE",
+"X-GM-LABELS")` makes the next such command wait before the server,
+`proxy.held()` waits for it, the phone acts, `proxy.release()`.
 
 Gmail without a Gmail server (copy.md section 13): `gmail_dovecot()`
 hides QRESYNC and adds All Mail as a virtual mailbox (`ALL_MAIL`), and
@@ -151,7 +203,17 @@ mailboxes by their localised names, `X-GM-MSGID` from Dovecot's
 GUID (`dovecot.msgid(mailbox, uid)`), `X-GM-THRID` from
 `proxy.gmail_layer().thread(…)`, `X-GM-LABELS` from the keywords "the
 phone" sets and the mailbox, `AUTHENTICATE XOAUTH2` against the tokens,
-and on demand `hide_all_mail`, `refuse_logins`, `limit_next`.
+and on demand `hide_all_mail`, `refuse_logins`, `limit_next`. Its writes
+(triage.md section 14): in All Mail, `UID STORE ±X-GM-LABELS` with
+`UNCHANGEDSINCE` and `[MODIFIED]`, a label being a keyword
+(`label_keyword("Plus tard/2026-12-03")`, any text) and `\Inbox` the
+message's place in INBOX (removed: moved to Archive); `UID MOVE` to Trash
+strips the labels, `COPYUID` naming All Mail's UIDs; from Trash to All
+Mail it archives. Not Gmail's: a message entering or leaving INBOX gets a
+new All Mail UID (the client hears `EXPUNGE`, `EXISTS`); the layer still
+takes the former UID in `UID FETCH`, `STORE` and `MOVE`. Find messages by
+`X-GM-MSGID` (`dovecot.msgid`), not by an All Mail UID kept across such a
+change.
 `FakeGoa::start(&bus, [GoaAccount::google(id, identity)])` serves
 `org.gnome.OnlineAccounts` on a private bus only (`set_mail_disabled`,
 `set_attention_needed`, `revoke`, `sign_in_again`, `remove`); its
@@ -204,7 +266,8 @@ Their tests: owl-store's and owl-sync's `apart::`, the daemon's `apart::`.
 
 The MCP server (search-mcp.md section 5, crate `owl-mcp`, on rmcp) is
 `hocus-owl mcp --agent NAME`, on stdin and stdout, its logs on stderr: the
-seven reading tools, each one request on the link under an `mcp` hello,
+seven reading tools and the nine tidying ones (triage.md section 10, under
+the account's `agents-do`), each one request on the link under an `mcp` hello,
 its answer one JSON text block, a refusal an `isError` result in the
 background process's words. It opens no store and never starts the
 background process: without one, each tool says so and the next call
@@ -247,10 +310,18 @@ hand in Gmail's web page. `owl-sync`'s (`tests/gmail.rs`) copy into the
 test's sandbox, and keep up on the default schedule (a new mail within
 a minute is IDLE's, the delay printed); `owl-mcp`'s `gmail::mcp_reads`
 has the background process copy it (on the developer's session bus, for GNOME's accounts
-only), then reads it through `hocus-owl mcp`. Their "phone"
-(`owl_bench::GmailPhone`, a raw IMAP client) appends a small mail and
-sets the test label on it, as copy.md section 13 allows. Run them on
-purpose only (about an hour):
+only), then reads it through `hocus-owl mcp`. `owl-sync`'s
+`gmail::gestures::` (triage.md section 14) send each gesture with the
+sender on mails the phone appends, read each back from a second
+connection, and end with the wire's counts free of `EXPUNGE` and `CLOSE`:
+a whole conversation, Non lu, Plus tard back in two minutes then its
+label removed, the mark, the Trash and back, `UNCHANGEDSINCE`, the phone
+archiving while we mark read, the runner sending on its watch
+connection. Their "phone" (`owl_bench::GmailPhone`, a raw IMAP client)
+appends a small mail, sets the test label on it, or archives it, as
+copy.md section 13 and triage.md section 14 allow. Run them on purpose
+only (about an hour; the gestures alone, `gmail::gestures::`, about ten
+minutes):
 
 ```sh
 OWL_TEST_GMAIL=<the test account's address> cargo nextest run --run-ignored only gmail::
@@ -275,8 +346,10 @@ It reads its configuration at start and again on SIGHUP, and stops on
 SIGTERM once the gestures in progress are done. `hocus-owl check
 [ACCOUNT]` hashes every file of the stores (on demand only: it reads them
 all). Tests start both programs from `cargo programs`' build with
-`Sandbox::ours` (a test fails when one is missing or older than its
-sources), in the sandbox, and stop them by PID.
+`Sandbox::ours` (a test fails when one is missing), in the sandbox, and
+stop them by PID. After changing a program's sources, run `cargo
+programs` before the tests that start it; the full suite's command
+(`--workspace`) builds the programs itself.
 
 Adding an account is the background process's (copy.md section 11,
 window-reading.md section 8): `add_account`, signed in, surveyed, then
@@ -332,13 +405,13 @@ watcher on the bench's bus; the owl's pixmaps as PNG files, to look at:
 --run-ignored only`.
 
 Each open account has a sync in the background process (`src/syncing.rs`,
-copy.md section 10): a runner signs in and runs owl-sync's copy over the
-account's writer thread (the writer is owl-sync's `Storage`), on the
-event loop's own thread (`LocalSet`); once the copy is done, or paused
-(pause stops the copy only: new mail keeps coming, on the one connection
-a paused account holds), `Runner::keep_up` hands the account to
-owl-sync's `Runner`, whose
-`State` becomes the link's and to which a nudge is a `Control`. `status`
+copy.md section 10): from the user's go (`start_copy`), `Runner::keep_up`
+hands the account to owl-sync's `Runner`, on the event loop's own thread
+(`LocalSet`), which copies, keeps up and sends the gestures over the
+account's writer thread (the writer is owl-sync's `Storage`); pause
+stops the copy only (new mail and gestures keep going, on the one
+connection a paused account holds). Its `State` becomes the link's and a
+nudge is a `Control` to it. `status`
 carries each
 account's `sync` object, and subscribers get a `sync` event at most once
 a second. `hocus-owl status` says it in words (`--json` as objects,

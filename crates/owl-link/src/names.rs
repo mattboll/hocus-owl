@@ -145,7 +145,8 @@ mod tests {
                 "show",
                 "accounts",
                 "desktop_accounts",
-                "survey"
+                "survey",
+                "gesture"
             ]
         );
         each_known::<Event>("event", events);

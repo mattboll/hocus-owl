@@ -25,6 +25,8 @@
 //!   `NO`. A `LOGIN` as an address given an app password
 //!   ([`Gmail::app_password`]) is checked against it the same way.
 //! - Gmail's refusals and its bandwidth limit, on demand.
+//! - Gmail's writes: labels stored on All Mail's UIDs, the Trash and back
+//!   ([`writes`]).
 //!
 //! The layer sits between the faults: a command meets the faults first, as
 //! the client wrote it; an answer meets them last, as the client reads it.
@@ -37,13 +39,18 @@ use crate::goa::Tokens;
 use crate::proxy::{Piece, Proxy};
 
 mod answers;
+mod backstage;
 mod codec;
+mod labels;
 mod lexer;
+mod writes;
 
 use answers::rewrite;
 
 pub use codec::{base64_decode, base64_encode, gmail_msgid};
+pub use labels::{keyword_label, label_keyword};
 use lexer::{astring, quote, quoted_end, split_items, value_end, word_end};
+pub(crate) use writes::{Job, act};
 
 /// The account's language, which names Gmail's special mailboxes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -176,6 +183,7 @@ impl Gmail {
             hide_all_mail: false,
             refusal: None,
             limited: Vec::new(),
+            moved: HashMap::new(),
         }
     }
 }
@@ -232,6 +240,9 @@ pub(crate) struct Settings {
     refusal: Option<Refusal>,
     /// Commands to answer with the bandwidth limit, once each.
     limited: Vec<String>,
+    /// All Mail's UIDs the layer's own moves made former, and the current
+    /// one of each message ([`writes`]).
+    moved: HashMap<u32, u32>,
 }
 
 /// The test's hold on a running proxy's layer ([`Proxy::gmail_layer`]).
@@ -290,6 +301,17 @@ pub(crate) enum Out {
     Client(Vec<u8>),
     /// The connection ends, as Gmail closes it.
     Close,
+    /// A write the layer does on its own connection ([`act`]), out of the
+    /// proxy's lock; then what it gives goes on.
+    Act(Job),
+}
+
+/// What the layer makes of a piece of an answer: whole answers for the
+/// client, and a write to do ([`act`]) once they are sent.
+#[derive(Debug, Default)]
+pub(crate) struct Down {
+    pub(crate) pieces: Vec<Piece>,
+    pub(crate) act: Option<Job>,
 }
 
 /// One connection's state in the layer.
@@ -309,6 +331,15 @@ pub(crate) struct Session {
     token: Option<(String, String)>,
     /// Names travel in UTF-8: the client enabled `UTF8=ACCEPT`.
     utf8: bool,
+    /// The client uses CONDSTORE: answers to a `STORE` give `MODSEQ`.
+    condstore: bool,
+}
+
+impl Session {
+    /// The answer to a command the layer sent is read as `pending` says.
+    pub(crate) fn expect(&mut self, tag: String, pending: Pending) {
+        self.pending.push((tag, pending));
+    }
 }
 
 #[derive(Debug, Default)]
@@ -324,10 +355,21 @@ enum Sasl {
 }
 
 #[derive(Debug)]
-enum Pending {
+pub(crate) enum Pending {
     Select(String),
     Unselect,
-    Fetch(Ask),
+    /// A `FETCH`, or a `STORE` whose answers are `FETCH`es, with All Mail's
+    /// current UIDs to give back as the client named them (current,
+    /// former).
+    Fetch(Ask, Vec<(u32, u32)>),
+    /// A `NOOP` in a write's place: once answered, the layer does the write
+    /// ([`act`]).
+    Sync(Job),
+    /// The answer replaced by the layer's own.
+    Replace(Vec<u8>),
+    /// A `UID MOVE`, the UIDs of its `COPYUID` to give back (current,
+    /// former).
+    Move(Vec<(u32, u32)>),
     /// An `ENABLE` that asked for `UTF8=ACCEPT` too, which Dovecot is not
     /// asked: the layer adds it to Dovecot's `* ENABLED`, or says it
     /// before the tagged answer when Dovecot gave none.
@@ -338,7 +380,7 @@ enum Pending {
 
 /// What a client's `FETCH` asked for.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-struct Ask {
+pub(crate) struct Ask {
     msgid: bool,
     thrid: bool,
     labels: bool,
@@ -387,6 +429,18 @@ impl Settings {
 
     fn hidden(&self, dovecot: &str) -> bool {
         self.hide_all_mail && dovecot == ALL_MAIL
+    }
+
+    /// The layer's own moves gave All Mail's message `old` the UID `new`.
+    pub(crate) fn moved(&mut self, moves: &[(u32, u32)]) {
+        for (old, new) in moves {
+            for current in self.moved.values_mut() {
+                if current == old {
+                    *current = *new;
+                }
+            }
+            self.moved.insert(*old, *new);
+        }
     }
 
     /// A command line with Gmail's mailbox names put back to Dovecot's.
@@ -445,6 +499,14 @@ pub(crate) fn up(settings: &mut Settings, session: &mut Session, piece: Piece) -
     }
     let text = String::from_utf8_lossy(&piece.bytes).into_owned();
     let words: Vec<&str> = text.split_ascii_whitespace().collect();
+    let upper = text.to_ascii_uppercase();
+    if ["CONDSTORE", "QRESYNC", "MODSEQ", "CHANGEDSINCE"]
+        .iter()
+        .any(|w| upper.contains(w))
+    {
+        session.condstore = true;
+    }
+    let all_mail = session.selected.as_deref() == Some(ALL_MAIL);
     match (command.as_str(), settings.refusal) {
         ("LOGIN" | "AUTHENTICATE", Some(refusal)) => vec![answer(&tag, "NO", refusal.text())],
         ("LOGIN", None) => match login(settings, &piece.bytes) {
@@ -500,13 +562,76 @@ pub(crate) fn up(settings: &mut Settings, session: &mut Session, piece: Piece) -
             vec![Out::Server(piece.bytes)]
         }
         ("FETCH" | "UID FETCH", _) => {
-            let all_mail = session.selected.as_deref() == Some(ALL_MAIL);
-            match fetch_command(&piece.bytes, all_mail) {
+            let (bytes, back) = if all_mail && command == "UID FETCH" {
+                current_uids(settings, &piece.bytes)
+            } else {
+                (piece.bytes, Vec::new())
+            };
+            match fetch_command(&bytes, all_mail) {
                 Some((bytes, ask)) => {
-                    session.pending.push((tag, Pending::Fetch(ask)));
+                    session.pending.push((tag, Pending::Fetch(ask, back)));
                     vec![Out::Server(bytes)]
                 }
-                None => vec![Out::Server(piece.bytes)],
+                None => vec![Out::Server(bytes)],
+            }
+        }
+        ("UID STORE", _) => {
+            let store = writes::store_command(&piece.bytes, session.utf8);
+            if !all_mail {
+                if let writes::Store::Labels(_) = store {
+                    let words = "[CANNOT] The bench's Gmail layer stores labels in All Mail only";
+                    return vec![answer(&tag, "NO", words)];
+                }
+                return vec![Out::Server(piece.bytes)];
+            }
+            let (bytes, back) = current_uids(settings, &piece.bytes);
+            match store {
+                writes::Store::Labels(labels) => {
+                    let what = writes::What::Labels(labels);
+                    let Some(job) = job(session, &tag, what, &bytes, back) else {
+                        return vec![Out::Server(bytes)];
+                    };
+                    session.pending.push((tag.clone(), Pending::Sync(job)));
+                    vec![Out::Server(line(&format!("{tag} NOOP")))]
+                }
+                writes::Store::Refused(words) => vec![answer(&tag, "NO", &words)],
+                writes::Store::Dovecot => {
+                    session
+                        .pending
+                        .push((tag, Pending::Fetch(Ask::UNSOLICITED, back)));
+                    vec![Out::Server(bytes)]
+                }
+            }
+        }
+        ("UID SEARCH", _) if words.len() == 5 && words[3].eq_ignore_ascii_case("X-GM-MSGID") => {
+            match (words[4].parse(), session.selected.clone()) {
+                (Ok(msgid), Some(mailbox)) => vec![Out::Act(Job {
+                    tag,
+                    what: writes::What::Search { msgid, mailbox },
+                    set: String::new(),
+                    back: Vec::new(),
+                    utf8: session.utf8,
+                    condstore: session.condstore,
+                })],
+                _ => vec![Out::Server(piece.bytes)],
+            }
+        }
+        ("UID MOVE", _) => {
+            let bytes = settings.to_dovecot(&piece.bytes, session.utf8);
+            let to = writes::move_destination(&bytes);
+            let what = match (session.selected.as_deref(), to.as_deref()) {
+                (Some(ALL_MAIL), Some("Trash")) => writes::What::Trash,
+                (Some("Trash"), Some(ALL_MAIL)) => writes::What::Untrash,
+                _ => return vec![Out::Server(bytes)],
+            };
+            let (bytes, back) = if all_mail {
+                current_uids(settings, &bytes)
+            } else {
+                (bytes, Vec::new())
+            };
+            match job(session, &tag, what, &bytes, back) {
+                Some(job) => vec![Out::Act(job)],
+                None => vec![Out::Server(bytes)],
             }
         }
         _ => vec![Out::Server(settings.to_dovecot(&piece.bytes, session.utf8))],
@@ -514,17 +639,61 @@ pub(crate) fn up(settings: &mut Settings, session: &mut Session, piece: Piece) -
 }
 
 /// A piece of an answer from Dovecot: what the client gets, whole answers
-/// only.
-pub(crate) fn down(settings: &Settings, session: &mut Session, piece: Piece) -> Vec<Piece> {
+/// only, and a write to do when the answer is to a write's first `NOOP`.
+pub(crate) fn down(settings: &Settings, session: &mut Session, piece: Piece) -> Down {
     session.gathering.extend_from_slice(&piece.bytes);
     if !piece.ends {
-        return Vec::new();
+        return Down::default();
     }
     let answer = std::mem::take(&mut session.gathering);
-    rewrite(settings, session, answer)
-        .map(Piece::whole)
-        .into_iter()
-        .collect()
+    let synced = session.pending.iter().position(|(tag, pending)| {
+        matches!(pending, Pending::Sync(_)) && crate::proxy::is_tagged(&answer, tag)
+    });
+    if let Some(i) = synced
+        && let (_, Pending::Sync(job)) = session.pending.remove(i)
+    {
+        return Down {
+            pieces: Vec::new(),
+            act: Some(job),
+        };
+    }
+    Down {
+        pieces: rewrite(settings, session, answer)
+            .map(Piece::whole)
+            .into_iter()
+            .collect(),
+        act: None,
+    }
+}
+
+/// A write for the layer to do on the UIDs of `line`, a `UID` command.
+fn job(
+    session: &Session,
+    tag: &str,
+    what: writes::What,
+    line: &[u8],
+    back: Vec<(u32, u32)>,
+) -> Option<Job> {
+    let (start, end) = writes::uid_set(line)?;
+    Some(Job {
+        tag: tag.to_owned(),
+        what,
+        set: String::from_utf8_lossy(&line[start..end]).into_owned(),
+        back,
+        utf8: session.utf8,
+        condstore: session.condstore,
+    })
+}
+
+/// A `UID` command in All Mail with the current UIDs of the former ones it
+/// names ([`writes::substitute`]), and each current UID with the former.
+fn current_uids(settings: &Settings, line: &[u8]) -> (Vec<u8>, Vec<(u32, u32)>) {
+    let Some((start, end)) = writes::uid_set(line) else {
+        return (line.to_vec(), Vec::new());
+    };
+    let set = String::from_utf8_lossy(&line[start..end]);
+    let (set, back) = writes::substitute(&set, &settings.moved);
+    (writes::with_set(line, &set), back)
 }
 
 fn xoauth2(settings: &Settings, session: &mut Session, tag: &str, initial: &str) -> Vec<Out> {
@@ -802,7 +971,7 @@ mod tests {
         let answer = b"* 2 FETCH (UID 4 MODSEQ (7) BODY[HEADER.FIELDS (SUBJECT)] {12}\r\n\
             Subject: x\r\n X-GUID 17.M1.host,S=2 FLAGS (\\Seen Projets/&AMk-t&AOk- $Forwarded) \
             X-MAILBOX INBOX)\r\n";
-        let out = fetch_answer(&s, &session, ask, answer).unwrap();
+        let out = fetch_answer(&s, &session, ask, &[], answer).unwrap();
         let id = gmail_msgid("17.M1.host,S=2");
         assert_eq!(
             String::from_utf8(out).unwrap(),

@@ -3,13 +3,12 @@
 //! status line at its bottom left, the "Pas pour les agents" popover; and
 //! the deceptive link's sheet over the window.
 
-use iced::widget::{
-    Space, button, column, container, mouse_area, opaque, row, scrollable, stack, text,
-};
-use iced::{Alignment, Border, Element, Length, Padding, Shadow, Vector};
+use iced::widget::{Space, column, container, mouse_area, opaque, row, scrollable, stack, text};
+use iced::{Alignment, Border, Element, Length, Padding};
 use owl_link::{AccountRights, SyncStatus};
-use owl_store::{AttachmentRead, TextStatus};
-use owl_words::{Lang, number, reader as words, when, window};
+use owl_store::{AttachmentRead, Important, TextStatus};
+use owl_types::IMPORTANT_KEYWORD;
+use owl_words::{Lang, number, reader as words, triage, when, window};
 
 use super::page::{PageEvent, page};
 use super::{Body, FetchNow, Images, Mail, Msg, Reader, always_offered, files, flow::is_html};
@@ -17,6 +16,7 @@ use crate::clock::Clock;
 use crate::fonts;
 use crate::states::{AccountState, Said};
 use crate::theme::Look;
+use crate::triage::Act;
 use crate::ui::{self, Icon, line::Mark, message_head::INDENT, suspect::CODE};
 
 /// What the view reads besides the reader.
@@ -29,6 +29,10 @@ pub struct Cx<'a> {
     pub state: Option<&'a SyncStatus>,
     /// The background process answers: "Le copier maintenant" can ask.
     pub linked: bool,
+    /// The Plus tard picker, when open from the toolbar or `b`.
+    pub picker: Option<&'a crate::later::Picker>,
+    /// What the account's server lets the window offer.
+    pub offers: crate::triage::Offers,
 }
 
 impl Cx<'_> {
@@ -40,6 +44,35 @@ impl Cx<'_> {
 
     pub(super) fn address(&self) -> Option<&str> {
         Some(self.account?.settings.as_ref()?.address.as_str())
+    }
+}
+
+/// A refused gesture's line: "Gmail a refusé : <ses mots>".
+pub(super) fn refused_said(cx: Cx<'_>, words: &str) -> String {
+    if cx.gmail() {
+        triage::said_gmail(cx.lang, words)
+    } else {
+        triage::said_server(cx.lang, words)
+    }
+}
+
+/// Why the conversation is important, as its line says it (triage.md,
+/// section 9), and whether "Pas important" follows: on a mark only, the
+/// fact of a mail written to you directly being the mail's own.
+pub(super) fn important_said(lang: Lang, important: &Important) -> (String, bool) {
+    match important {
+        Important::Direct { sender } => {
+            let name = sender.split_whitespace().next().unwrap_or(sender);
+            (words::important(lang, name), false)
+        }
+        Important::Marked {
+            by: Some(agent), ..
+        } => (words::marked_by(lang, agent.as_str()), true),
+        // On a plain server the mark is a keyword, and said as one.
+        Important::Marked { by: None, label } if label == IMPORTANT_KEYWORD => {
+            (words::marked_keyword(lang, label), true)
+        }
+        Important::Marked { by: None, label } => (words::marked_label(lang, label), true),
     }
 }
 
@@ -121,13 +154,73 @@ impl Reader {
             .into()
     }
 
-    /// The toolbar (`.rtool`): "Texte brut" for an HTML mail, "Pas pour
-    /// les agents", pressed when set apart by hand.
+    /// The toolbar (`.rtool`): "Plus tard" (its picker hangs under it),
+    /// "Ranger" (or "Remettre dans la boîte" out of the inbox, "Remettre"
+    /// out of the trash) and "Non lu", then "Texte brut" for an HTML mail,
+    /// "Pas pour les agents", pressed when set apart by hand.
     fn toolbar<'a>(&'a self, cx: Cx<'a>) -> Element<'a, Msg> {
         let Some(shown) = &self.shown else {
             return Space::new().into();
         };
         let mut tools = row![].spacing(2).align_y(Alignment::Center);
+        if let Some(row) = shown.read.as_ref().and_then(|r| r.row.as_ref()) {
+            let lang = cx.lang;
+            if !row.trashed && cx.offers.later {
+                let later =
+                    ui::tool_button(cx.look, Icon::Clock, owl_words::later::TITLE.get(lang))
+                        .key("b")
+                        .pressed(cx.picker.is_some())
+                        .on_press_maybe(cx.linked.then_some(Msg::Later(crate::later::Msg::Open(
+                            crate::later::From::Reader,
+                        ))));
+                let picker = cx
+                    .picker
+                    .map(|p| p.view(cx.look, lang, &cx.clock, Msg::Later));
+                tools = tools.push(ui::anchored(
+                    later,
+                    picker,
+                    Msg::Later(crate::later::Msg::Close),
+                ));
+            }
+            let first = if row.trashed {
+                Some(
+                    ui::tool_button(cx.look, Icon::Inbox, triage::UNTRASH.get(lang))
+                        .on_press_maybe(cx.linked.then_some(Msg::Act(Act::Untrash))),
+                )
+            } else if !row.inbox {
+                Some(
+                    ui::tool_button(cx.look, Icon::Inbox, triage::TO_INBOX.get(lang))
+                        .on_press_maybe(cx.linked.then_some(Msg::Act(Act::ToInbox))),
+                )
+            } else if cx.offers.archive {
+                Some(
+                    ui::tool_button(cx.look, Icon::Archive, triage::ARCHIVE.get(lang))
+                        .key("e")
+                        .on_press_maybe(cx.linked.then_some(Msg::Act(Act::Archive))),
+                )
+            } else {
+                None
+            };
+            if let Some(first) = first {
+                tools = tools.push(first);
+            }
+            tools = tools.push(
+                ui::tool_button(cx.look, Icon::Unread, triage::UNREAD.get(lang))
+                    .key("⇧u")
+                    .on_press_maybe(cx.linked.then_some(Msg::Act(Act::Unread))),
+            );
+            // `.vsep`: 1 px, 4 px of room each side.
+            let div = cx.look.t.div;
+            tools = tools.push(
+                container(container(Space::new().width(1).height(18)).style(move |_| {
+                    container::Style {
+                        background: Some(div.into()),
+                        ..container::Style::default()
+                    }
+                }))
+                .padding([0, 4]),
+            );
+        }
         let html: Vec<&Mail> = shown
             .mails
             .iter()
@@ -159,25 +252,44 @@ impl Reader {
         let Some(read) = self.shown.as_ref().and_then(|s| s.read.as_ref()) else {
             return out.into();
         };
+        // A gesture the server refused, until sent again or left: its own
+        // line, before the others (`.rwhy` wraps it there in the mockup).
+        if let Some(refused) = read.row.as_ref().and_then(|r| r.refused.as_ref()) {
+            let said = refused_said(cx, refused.words.as_deref().unwrap_or_default());
+            let record = refused.record.0;
+            let mut line = row![ui::line(look, said).mark(Mark::Unread)]
+                .spacing(8)
+                .align_y(Alignment::Center);
+            for (words, retry) in [(triage::RETRY, true), (triage::LEAVE, false)] {
+                line = line.push(
+                    ui::link(look, words.get(lang))
+                        .size(12.5)
+                        .on_press_maybe(cx.linked.then_some(Msg::Refused { retry, record })),
+                );
+            }
+            let more = (read.row.as_ref().is_some_and(|r| r.important) && read.important.is_some())
+                || (cx.gmail() && read.gm_thrid.is_some());
+            let below = if more { 8.0 } else { 18.0 };
+            out = out.push(container(line).padding(Padding::default().bottom(below)));
+        }
         let mut facts = row![].spacing(8).align_y(Alignment::Center);
         let mut any = false;
-        if let Some(row) = &read.row {
-            if row.important {
-                let name = row.who.split_whitespace().next().unwrap_or(&row.who);
+        // The row's dot decides (a suspect mail is never important); the
+        // store's reason words it.
+        if let Some(row) = &read.row
+            && row.important
+            && let Some(important) = &read.important
+        {
+            let (said, mark) = important_said(lang, important);
+            facts = facts.push(ui::line(look, said).mark(Mark::Important));
+            if mark {
                 facts = facts.push(
-                    ui::line(look, words::important(lang, name.to_owned())).mark(Mark::Important),
+                    ui::link(look, words::NOT_IMPORTANT.get(lang))
+                        .size(12.5)
+                        .on_press_maybe(cx.linked.then_some(Msg::Act(Act::Unimportant))),
                 );
-                any = true;
             }
-            if row.unread {
-                let words = if cx.gmail() {
-                    words::UNREAD_GMAIL
-                } else {
-                    words::UNREAD_SERVER
-                };
-                facts = facts.push(ui::line(look, words.get(lang)).mark(Mark::Unread));
-                any = true;
-            }
+            any = true;
         }
         facts = facts.push(Space::new().width(Length::Fill));
         if cx.gmail() && read.gm_thrid.is_some() {
@@ -545,59 +657,11 @@ impl Reader {
     /// its domain (not a public webmail's).
     fn popover_card<'a>(&'a self, cx: Cx<'a>) -> Element<'a, Msg> {
         let (lang, look) = (cx.lang, cx.look);
-        let t = look.t;
-        let mut options = column![
-            row![
-                text(words::NOT_FOR_AGENTS.get(lang))
-                    .size(13.0)
-                    .font(fonts::MANROPE_EXTRABOLD)
-                    .color(t.text)
-                    .width(Length::Fill),
-                button(ui::icon(Icon::X, 13.0, t.dim))
-                    .padding(5)
-                    .on_press(Msg::ClosePopover)
-                    .style(|_, _| button::Style::default()),
-            ]
-            .align_y(Alignment::Center)
-            .padding(Padding {
-                top: 6.0,
-                right: 8.0,
-                bottom: 2.0,
-                left: 8.0,
-            }),
-        ]
-        .spacing(2);
-        let option = |label: String, msg: Msg| -> Element<'a, Msg> {
-            button(text(label).size(13.5).font(fonts::MANROPE).color(t.text))
-                .width(Length::Fill)
-                .padding([7, 8])
-                .on_press(msg)
-                .style(move |_, status| button::Style {
-                    background: matches!(status, button::Status::Hovered | button::Status::Pressed)
-                        .then_some(t.sel.into()),
-                    border: Border::default().rounded(9.0),
-                    ..button::Style::default()
-                })
-                .into()
-        };
+        let mut card = ui::popover(look, words::NOT_FOR_AGENTS.get(lang), Msg::ClosePopover);
         for (_, label, apart) in self.apart_choices(lang) {
-            options = options.push(option(label, Msg::ApartChosen(apart)));
+            card = card.push(ui::popover::choice(look, label, Msg::ApartChosen(apart)));
         }
-        let (menu, rim, shadow) = (t.menu, t.ctlrim, t.shadow);
-        container(options)
-            .width(340)
-            .padding(8)
-            .style(move |_| container::Style {
-                background: Some(menu.into()),
-                border: Border::default().rounded(14.0).color(rim).width(1.0),
-                shadow: Shadow {
-                    color: shadow,
-                    offset: Vector::new(0.0, 18.0),
-                    blur_radius: 50.0,
-                },
-                ..container::Style::default()
-            })
-            .into()
+        card.into()
     }
 
     /// The deceptive link's sheet (the mockup's "Ce lien ne va pas où il
@@ -842,4 +906,50 @@ pub(super) fn text_status(
         TextStatus::WorkerDied | TextStatus::TimedOut => (words::TEXT_FAILED, Said::Not),
     };
     (words.get(lang).to_owned(), said)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Section 9's line says what hocus-owl knows of a mark: the agent, a
+    /// Gmail label, or a plain server's keyword.
+    #[test]
+    fn a_mark_is_said_as_what_it_is() {
+        let fr = Lang::French;
+        let label = |label: &str| Important::Marked {
+            by: None,
+            label: label.to_owned(),
+        };
+        assert_eq!(
+            important_said(fr, &label("Marqué important")),
+            (
+                "Important\u{202F}: marqué important (libellé «\u{202F}Marqué important\u{202F}»)"
+                    .to_owned(),
+                true
+            )
+        );
+        assert_eq!(
+            important_said(fr, &label(IMPORTANT_KEYWORD)),
+            (
+                "Important\u{202F}: marqué important (mot-clé «\u{202F}$Important\u{202F}»)"
+                    .to_owned(),
+                true
+            )
+        );
+        assert_eq!(
+            important_said(Lang::English, &label(IMPORTANT_KEYWORD)).0,
+            "Important: marked important (keyword “$Important”)"
+        );
+        let direct = Important::Direct {
+            sender: "Sophie Garnier".to_owned(),
+        };
+        assert_eq!(
+            important_said(fr, &direct),
+            (
+                "Important\u{202F}: Sophie t’écrit directement".to_owned(),
+                false
+            )
+        );
+    }
 }

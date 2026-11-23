@@ -44,15 +44,19 @@ fn a_fresh_store_has_every_table() {
             "apart_conversations",
             "attachments",
             "changes",
+            "conversation_marks",
             "fetches",
             "fts_attachments",
             "fts_messages",
             "journal",
+            "journal_targets",
             "labels",
+            "later",
             "locations",
             "mailboxes",
             "messages",
             "meta",
+            "own_labels",
             "refs",
             "sync_state",
             "threads",
@@ -726,6 +730,171 @@ fn a_v5_store_with_rows_migrates_to_v6_and_keeps_them() {
             (new.0, 1, i64::from(owl_facts::VERSION))
         ]
     );
+    let check: String = sql
+        .query_row("PRAGMA integrity_check", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(check, "ok");
+}
+
+/// Migration 0007 on a v6 store with rows in every table and Sprint 2's
+/// records as its program wrote them (a done agent's "Non lu", a waiting
+/// record cancelled, an archive waiting): every row kept, each record's
+/// targets as rows, the one never sent cancelled (nothing old reaches a
+/// server without a fresh gesture), and the old records still undone by
+/// Annuler.
+#[test]
+fn a_v6_store_with_sprint_2_records_migrates_to_v7_and_keeps_them() {
+    let bench = Bench::new();
+    let mut sql = v1_store(&bench);
+    assert_eq!(migrate(&mut sql, &MIGRATIONS[..6]).unwrap(), 6);
+    let gm = |n: u64| Mail::new(n).message().gm_msgid.unwrap().0;
+    sql.execute_batch(&format!(
+        r#"UPDATE messages SET flags = '' WHERE id = 7;
+           INSERT INTO journal (at, actor, origin, kind, args, targets, undo, state)
+           VALUES (1700000100, 'agent:secretaire', 'mcp', 'mark_unread', '{{}}',
+                   '[{{"message":7}}]',
+                   '{{"attribute":"seen","before":[{{"message":7,"was":true}}]}}', 'done'),
+                  (1700000200, 'user', 'window', 'archive', '{{}}',
+                   '[{{"message":7}}]',
+                   '{{"attribute":"inbox","before":[{{"message":7,"was":true}}]}}', 'undone'),
+                  (1700000300, 'user', 'window', 'archive', '{{}}',
+                   '[{{"message":1,"gm_msgid":{one}}},{{"message":2,"gm_msgid":{two}}}]',
+                   '{{"attribute":"inbox","before":[{{"message":1,"was":true}},
+                                                   {{"message":2,"was":false}}]}}',
+                   'waiting');"#,
+        one = gm(1),
+        two = gm(2),
+    ))
+    .unwrap();
+    let before = dump(&sql);
+    for (table, _) in &before {
+        if !table.starts_with("fts_") {
+            sql.execute_batch(&format!(
+                "CREATE TEMP TABLE {table}_v1_columns AS SELECT * FROM {table} WHERE 0"
+            ))
+            .unwrap();
+        }
+    }
+
+    let mut store = Store::open(&bench.dir, &bench.account, Options::default()).unwrap();
+    let version: i64 = sql
+        .query_row("PRAGMA user_version", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(version, LATEST);
+    let after = dump_as(&sql, &before);
+    let mut expected = before.clone();
+    let journal = &mut expected.iter_mut().find(|(t, _)| t == "journal").unwrap().1;
+    assert!(journal[3].contains("Text(\"waiting\")"), "{}", journal[3]);
+    journal[3] = journal[3].replace("Text(\"waiting\")", "Text(\"cancelled\")");
+    assert_eq!(
+        after, expected,
+        "a v6 row changed, but the record never sent"
+    );
+    let targets: Vec<(i64, i64, Option<i64>, String, String)> = sql
+        .prepare(
+            "SELECT record, message, gm_msgid, before, state FROM journal_targets
+             ORDER BY record, message",
+        )
+        .unwrap()
+        .query_map([], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
+        })
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    let gm1 = gm(1) as i64;
+    let gm2 = gm(2) as i64;
+    assert_eq!(
+        targets,
+        [
+            // v1's record named its target by a bare number: kept, no row.
+            (2, 7, None, r#"{"seen":true}"#.to_owned(), "done".to_owned()),
+            (
+                3,
+                7,
+                None,
+                r#"{"inbox":true}"#.to_owned(),
+                "waiting".to_owned()
+            ),
+            (
+                4,
+                1,
+                Some(gm1),
+                r#"{"inbox":true}"#.to_owned(),
+                "waiting".to_owned()
+            ),
+            // Out of the inbox already: the archive changed nothing of it.
+            (4, 2, Some(gm2), "{}".to_owned(), "waiting".to_owned()),
+        ]
+    );
+    // Neither the archive never sent nor the record cancelled by Sprint 2
+    // shows, nor waits to be sent.
+    let inbox = |store: &Store, id| store.view(owl_types::LocalId(id)).unwrap().unwrap().inbox;
+    assert!(inbox(&store, 1));
+    assert!(inbox(&store, 7));
+    assert!(store.waiting().unwrap().is_empty());
+
+    // Annuler: the agent's done "Non lu" reversed.
+    let rights = owl_store::Rights {
+        account: "Travail",
+        agents_on: true,
+        agents_do: owl_types::AgentsDo::Tidy,
+        agents_read: &Audience::User,
+    };
+    let undone = store.undo(&owl_store::Who::user(), &rights).unwrap();
+    assert_eq!(undone.record, owl_store::RecordId(2));
+    assert_eq!(
+        undone.to_string(),
+        "Undone: 1 conversation marked as unread by secretaire"
+    );
+    let owl_store::UndoneHow::Reversed(back) = undone.how else {
+        panic!("{:?}", undone.how);
+    };
+    let back = store.record_of(back).unwrap().unwrap();
+    assert_eq!(back.kind, owl_types::GestureKind::MarkRead);
+    assert_eq!(back.messages, [owl_types::LocalId(7)]);
+    assert!(store.view(owl_types::LocalId(7)).unwrap().unwrap().seen);
+
+    // A message stored after takes an id past every record's.
+    let new = store.put(&Mail::new(60).message()).unwrap().id();
+    assert_eq!(new, owl_types::LocalId(8));
+    drop(store);
+    let check: String = sql
+        .query_row("PRAGMA integrity_check", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(check, "ok");
+}
+
+/// Migration 0008 on a v7 store with rows in every table: every row kept,
+/// no place's MODSEQ known yet.
+#[test]
+fn a_v7_store_with_rows_migrates_to_v8_and_keeps_them() {
+    let bench = Bench::new();
+    let mut sql = v1_store(&bench);
+    assert_eq!(migrate(&mut sql, &MIGRATIONS[..7]).unwrap(), 7);
+    let before = dump(&sql);
+    for (table, _) in &before {
+        if !table.starts_with("fts_") {
+            sql.execute_batch(&format!(
+                "CREATE TEMP TABLE {table}_v1_columns AS SELECT * FROM {table} WHERE 0"
+            ))
+            .unwrap();
+        }
+    }
+
+    drop(Store::open(&bench.dir, &bench.account, Options::default()).unwrap());
+    let version: i64 = sql
+        .query_row("PRAGMA user_version", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(version, LATEST);
+    assert_eq!(dump_as(&sql, &before), before, "a v7 row changed");
+    let (places, known): (i64, i64) = sql
+        .query_row("SELECT count(*), count(modseq) FROM locations", [], |r| {
+            Ok((r.get(0)?, r.get(1)?))
+        })
+        .unwrap();
+    assert!(places > 0);
+    assert_eq!(known, 0);
     let check: String = sql
         .query_row("PRAGMA integrity_check", [], |r| r.get(0))
         .unwrap();

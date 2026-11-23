@@ -22,7 +22,9 @@ use owl_link::{
     Hello, Peer, Phase, Problem, Request, StatusAnswer, StoreAt, SyncState, SyncStatus,
 };
 use owl_store::{Fetch, NewMessage, Options, Store};
-use owl_types::{AccountId, AgentsDo, AgentsRead, GmMsgId, LocalId, Uid, UidValidity};
+use owl_types::{
+    AccountId, AgentsDo, AgentsRead, ConversationId, GmMsgId, LocalId, Uid, UidValidity,
+};
 use owl_window::clock::Clock;
 use owl_window::desktop::Desktop;
 use owl_window::link::{self, Daemon, LinkEvent, Setup};
@@ -81,6 +83,111 @@ impl Bench {
     /// the files' order.
     pub fn seed_world(&self, account: &str, address: &str) -> Vec<LocalId> {
         self.seed_folder(account, address, &format!("world/{account}"), 1)
+    }
+
+    /// Travail's seeded mail marked important (triage.md, section 9): the
+    /// failed CI run by the agent `secretaire`, its record done on the
+    /// server; HR's reminder by the label alone, as the phone shows a mark
+    /// this computer has no record of. `ids` as [`Bench::seed_world`]
+    /// gave them.
+    pub fn mark_world(&self, ids: &[LocalId]) {
+        let at = |name: &str| {
+            owl_bench::fixture_messages("world/travail")
+                .iter()
+                .position(|p| p.file_name().unwrap().to_string_lossy().starts_with(name))
+                .map(|n| ids[n])
+                .unwrap()
+        };
+        let secretaire = owl_store::Who {
+            actor: owl_types::Actor::Agent(owl_types::AgentName::new("secretaire").unwrap()),
+            origin: owl_types::Origin::Mcp,
+        };
+        let mark = owl_types::IMPORTANT_LABELS[0];
+        self.done(
+            &secretaire,
+            &owl_types::Gesture::on_messages(
+                owl_types::GestureKind::MarkImportant,
+                vec![at("inbox-12-")],
+            )
+            .with_label(mark),
+        );
+        let db = rusqlite::Connection::open(self.store_dir("travail").join(owl_store::DATABASE))
+            .unwrap();
+        db.execute(
+            "INSERT INTO labels (message, label) VALUES (?1, ?2)",
+            rusqlite::params![at("inbox-09-").0, mark],
+        )
+        .unwrap();
+    }
+
+    /// Léo's world mail as its school's plain server keeps it, in INBOX,
+    /// without Gmail's ids; Lumio's automated code, not written to Léo
+    /// directly, marked by the keyword `$Important` alone, as the phone or
+    /// another client would leave it.
+    pub fn seed_plain_leo(&self) {
+        let mut store = self.writer("leo");
+        store.set_apart_version(owl_sync::apart::version()).unwrap();
+        for (n, path) in owl_bench::fixture_messages("world/leo")
+            .into_iter()
+            .enumerate()
+        {
+            let raw = fs::read(&path).unwrap();
+            let uid = 1 + u32::try_from(n).unwrap();
+            let mut message = in_all_mail(
+                &raw,
+                date_of(&raw),
+                "leo.martin@lycee-jean-moulin.example",
+                uid,
+            );
+            message.gm_msgid = None;
+            message.gm_thrid = None;
+            message.labels = Vec::new();
+            message.locations = vec![Uid {
+                mailbox: "INBOX".to_owned(),
+                validity: UidValidity(NonZeroU32::new(3).unwrap()),
+                uid: NonZeroU32::new(uid).unwrap(),
+            }];
+            if path.to_string_lossy().contains("lumio") {
+                message.flags = vec![owl_types::IMPORTANT_KEYWORD.to_owned()];
+            }
+            store.put(&message).unwrap();
+        }
+        owl_sync::threads::thread_new(&mut store).unwrap();
+    }
+
+    /// `gesture` of `who`'s recorded in Travail's journal and done on the
+    /// server, as the sender would leave it.
+    pub fn done(&self, who: &owl_store::Who, gesture: &owl_types::Gesture) {
+        static READ_ALL: owl_store::Audience = owl_store::Audience::User;
+        let rights = owl_store::Rights {
+            account: "Travail",
+            agents_on: true,
+            agents_do: AgentsDo::Tidy,
+            agents_read: &READ_ALL,
+        };
+        let mut store = self.writer("travail");
+        let record = store
+            .record(
+                who,
+                gesture,
+                &rights,
+                &mut owl_store::Pace::new(),
+                Instant::now(),
+            )
+            .unwrap()
+            .id;
+        let begun = store.begin(record).unwrap().unwrap();
+        let done: Vec<owl_store::Outcome> = begun
+            .targets
+            .iter()
+            .map(|t| owl_store::Outcome {
+                message: t.message,
+                result: owl_store::TargetResult::Done,
+                sent_to: None,
+                modseq: None,
+            })
+            .collect();
+        store.settle(record, &done).unwrap().unwrap();
     }
 
     /// The mail of fixture `folder` in `account`'s store as
@@ -173,6 +280,110 @@ impl Bench {
         }
         owl_sync::threads::thread_new(&mut store).unwrap();
         ids
+    }
+
+    /// `account`'s store's database, for what a test sets that no
+    /// request of the window's makes: a return's marks, a time set aside
+    /// long past.
+    pub fn sql(&self, account: &str) -> rusqlite::Connection {
+        rusqlite::Connection::open(self.store_dir(account).join(owl_store::DATABASE)).unwrap()
+    }
+
+    /// `conversation` set aside until `due` under `label`, as a Plus tard
+    /// sent and done leaves it: out of the inbox, labelled.
+    pub fn set_aside(&self, account: &str, conversation: ConversationId, due: i64, label: &str) {
+        let db = self.sql(account);
+        let (gm, root) = identity(&db, conversation);
+        db.execute(
+            "INSERT INTO later (gm_thrid, root, due, label) VALUES (?1, ?2, ?3, ?4)",
+            rusqlite::params![gm, root, due, label],
+        )
+        .unwrap();
+        for message in members(&db, conversation) {
+            db.execute(
+                "DELETE FROM labels WHERE message = ?1 AND label = '\\Inbox'",
+                [message],
+            )
+            .unwrap();
+            db.execute(
+                "INSERT OR IGNORE INTO labels (message, label) VALUES (?1, ?2)",
+                rusqlite::params![message, label],
+            )
+            .unwrap();
+        }
+    }
+
+    /// `conversation` back in the inbox at `at`, as the Plus tard clock or
+    /// a catch-up marks it: due at `planned`, late, or put back elsewhere.
+    pub fn mark_back(
+        &self,
+        account: &str,
+        conversation: ConversationId,
+        at: i64,
+        planned: Option<i64>,
+        late: bool,
+        elsewhere: bool,
+    ) {
+        let db = self.sql(account);
+        let (gm, root) = identity(&db, conversation);
+        db.execute(
+            "INSERT INTO conversation_marks (gm_thrid, root, back_at, back_planned, back_late,
+                                             back_elsewhere)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            rusqlite::params![gm, root, at, planned, late, elsewhere],
+        )
+        .unwrap();
+    }
+
+    /// `label` put on `messages` by `agent`'s gesture, sent and done: its
+    /// record in the journal, the label on the messages.
+    pub fn agent_label(&self, account: &str, agent: &str, messages: &[LocalId], label: &str) {
+        let mut store = self.writer(account);
+        let who = owl_store::Who {
+            actor: owl_types::Actor::Agent(owl_types::AgentName::new(agent).unwrap()),
+            origin: owl_types::Origin::Mcp,
+        };
+        static ALL: owl_store::Audience = owl_store::Audience::User;
+        let rights = owl_store::Rights {
+            account: "Travail",
+            agents_on: true,
+            agents_do: AgentsDo::Tidy,
+            agents_read: &ALL,
+        };
+        let gesture =
+            owl_types::Gesture::on_messages(owl_types::GestureKind::AddLabel, messages.to_vec())
+                .with_label(label);
+        let id = store
+            .record(
+                &who,
+                &gesture,
+                &rights,
+                &mut owl_store::Pace::new(),
+                Instant::now(),
+            )
+            .unwrap()
+            .id;
+        let begun = store.begin(id).unwrap().unwrap();
+        let outcomes: Vec<owl_store::Outcome> = begun
+            .targets
+            .iter()
+            .map(|t| owl_store::Outcome {
+                message: t.message,
+                result: owl_store::TargetResult::Done,
+                sent_to: None,
+                modseq: None,
+            })
+            .collect();
+        store.settle(id, &outcomes).unwrap().unwrap();
+        drop(store);
+        let db = self.sql(account);
+        for message in messages {
+            db.execute(
+                "INSERT OR IGNORE INTO labels (message, label) VALUES (?1, ?2)",
+                rusqlite::params![message.0, label],
+            )
+            .unwrap();
+        }
     }
 
     /// `account`'s store, as its writer: what a test seeds it with.
@@ -331,6 +542,44 @@ fn in_all_mail<'r>(raw: &'r [u8], date: i64, address: &str, uid: u32) -> NewMess
     message
 }
 
+/// A conversation's stable identity as the store keeps it: Gmail's
+/// conversation id, else its first message's Message-ID.
+fn identity(
+    db: &rusqlite::Connection,
+    conversation: ConversationId,
+) -> (Option<i64>, Option<String>) {
+    let gm: Option<i64> = members(db, conversation).into_iter().find_map(|m| {
+        db.query_row("SELECT gm_thrid FROM messages WHERE id = ?1", [m], |r| {
+            r.get(0)
+        })
+        .unwrap()
+    });
+    match gm {
+        Some(gm) => (Some(gm), None),
+        None => {
+            let root = db
+                .query_row(
+                    "SELECT message_id FROM messages WHERE coalesce(thread, -id) = ?1
+                     AND message_id IS NOT NULL ORDER BY internal_date, id LIMIT 1",
+                    [conversation.key()],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            (None, Some(root))
+        }
+    }
+}
+
+/// A conversation's messages.
+fn members(db: &rusqlite::Connection, conversation: ConversationId) -> Vec<i64> {
+    db.prepare("SELECT id FROM messages WHERE coalesce(thread, -id) = ?1")
+        .unwrap()
+        .query_map([conversation.key()], |r| r.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap()
+}
+
 /// Runs `task` to its end in the test's runtime: each message it gives
 /// goes to `update`, and the task that gives is run in turn. What only
 /// iced's runtime does (scrolling, focus) is left out.
@@ -372,7 +621,21 @@ pub async fn travail_window(bench: &Bench, lang: Lang, scheme: Scheme) -> Window
 
 /// The same, what it opens outside asked of `desktop`.
 pub async fn world_window(bench: &Bench, lang: Lang, scheme: Scheme, desktop: Desktop) -> Window {
-    let boot = world_boot(bench, "travail", lang, desktop);
+    world_window_at(bench, lang, scheme, desktop, Clock::mockup()).await
+}
+
+/// The same, at `clock`'s time.
+pub async fn world_window_at(
+    bench: &Bench,
+    lang: Lang,
+    scheme: Scheme,
+    desktop: Desktop,
+    clock: Clock,
+) -> Window {
+    let boot = Boot {
+        clock,
+        ..world_boot(bench, "travail", lang, desktop)
+    };
     let (mut window, _) = Window::new(boot);
     let _ = window.update(Message::Scheme(scheme));
     let opened = window.update(Message::Link(LinkEvent::Event(Box::new(accounts(
@@ -495,6 +758,7 @@ pub fn accounts(colour: &str) -> Event {
             set_apart_confidential: true,
             set_apart_senders: Vec::new(),
             images_from: Vec::new(),
+            archive_folder: String::new(),
         }),
     };
     Event::Accounts(AccountsAnswer {
@@ -548,7 +812,14 @@ struct Fake {
     accounts: Event,
     states: Vec<(AccountId, SyncStatus)>,
     asked: Arc<Mutex<Vec<Request>>>,
+    /// The gestures it recorded, newest last: its journal's ids, kinds
+    /// and conversations; Annuler takes the last.
+    journal: Mutex<Vec<(i64, owl_types::GestureKind, u64)>>,
 }
+
+/// The record a fake's Annuler answers when it recorded nothing itself:
+/// an agent's, as a test tells the window of it.
+pub const AGENT_RECORD: i64 = 999;
 
 impl owl_link::Handler for Fake {
     fn welcome(
@@ -593,6 +864,31 @@ impl owl_link::Handler for Fake {
             Request::CatchUp { .. } | Request::Copy { .. } | Request::Reconnect { .. } => {
                 Ok(serde_json::json!({ "words": "done" }))
             }
+            Request::Gesture { gesture, .. } => {
+                let mut journal = self.journal.lock().unwrap();
+                let id = journal.len() as i64 + 1;
+                let n = gesture.conversations.len() as u64;
+                journal.push((id, gesture.kind, n));
+                Ok(serde_json::json!({
+                    "journal": id, "state": "waiting", "conversations": n, "messages": n
+                }))
+            }
+            Request::Opened { .. } => {
+                Ok(serde_json::json!({ "journal": 500, "state": "waiting", "conversations": 1 }))
+            }
+            Request::Undo { .. } => Ok(match self.journal.lock().unwrap().pop() {
+                Some((id, kind, n)) => serde_json::json!({
+                    "undone": id, "words": "Undone.", "kind": kind.name(),
+                    "by": "user", "conversations": n
+                }),
+                None => serde_json::json!({
+                    "undone": AGENT_RECORD, "words": "Undone.", "kind": "archive",
+                    "by": "agent:secretaire", "conversations": 4
+                }),
+            }),
+            Request::Retry { .. } | Request::Drop { .. } => {
+                Ok(serde_json::json!({ "words": "done" }))
+            }
             _ => return std::future::ready(Err(Problem::new("other", "not the fake's"))),
         };
         std::future::ready(answer.map_err(|e| Problem::new("other", e.to_string())))
@@ -621,6 +917,7 @@ impl FakeDaemon {
             accounts: Event::Accounts(answer),
             states,
             asked: Arc::clone(&asked),
+            journal: Mutex::new(Vec::new()),
         };
         let server = owl_link::Server::bind(&bench.paths.socket(), fake).unwrap();
         FakeDaemon {
@@ -641,6 +938,27 @@ impl FakeDaemon {
                 matches!(
                     r,
                     Request::Copy { .. } | Request::Report | Request::CatchUp { .. }
+                )
+            })
+            .cloned()
+            .collect()
+    }
+
+    /// The gestures' requests asked, in order: gestures, openings,
+    /// Annuler, "Réessayer" and "Laisser".
+    pub fn gestures(&self) -> Vec<Request> {
+        self.asked
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|r| {
+                matches!(
+                    r,
+                    Request::Gesture { .. }
+                        | Request::Opened { .. }
+                        | Request::Undo { .. }
+                        | Request::Retry { .. }
+                        | Request::Drop { .. }
                 )
             })
             .cloned()
@@ -726,4 +1044,50 @@ pub fn up_to_date() -> SyncStatus {
         },
         warnings: Vec::new(),
     }
+}
+
+/// The window on the world, linked to a fake background process saying
+/// `states`.
+pub async fn linked(
+    bench: &Bench,
+    desktop: Desktop,
+    states: Vec<(owl_types::AccountId, SyncStatus)>,
+) -> (Window, FakeDaemon, Linked) {
+    linked_at(bench, desktop, states, Clock::mockup()).await
+}
+
+/// The same, at `clock`'s time.
+pub async fn linked_at(
+    bench: &Bench,
+    desktop: Desktop,
+    states: Vec<(owl_types::AccountId, SyncStatus)>,
+    clock: Clock,
+) -> (Window, FakeDaemon, Linked) {
+    let fake = FakeDaemon::start(bench, states);
+    let mut window = world_window_at(
+        bench,
+        Lang::French,
+        owl_window::theme::Scheme::Light,
+        desktop,
+        clock,
+    )
+    .await;
+    let mut link = Linked::start(Setup {
+        socket: bench.paths.socket(),
+        // Never started: the fake answers.
+        daemon: Daemon {
+            program: "/nonexistent/hocus-owl-daemon".into(),
+            env: Some(Vec::new()),
+        },
+        attempt: 0,
+    });
+    let connection = link
+        .until(|e| match e {
+            LinkEvent::Connected(connection) => Some(connection.clone()),
+            _ => None,
+        })
+        .await;
+    let task = window.update(Message::Link(LinkEvent::Connected(connection)));
+    run(&mut window, task).await;
+    (window, fake, link)
 }

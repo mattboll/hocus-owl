@@ -208,6 +208,15 @@ impl Reader {
         inbox::inbox_unread(&self.db)
     }
 
+    /// Why a conversation is important, the first reason that holds
+    /// (triage.md, section 9); `None` when it is not.
+    pub fn important(
+        &self,
+        conversation: owl_types::ConversationId,
+    ) -> Result<Option<crate::Important>, StoreError> {
+        crate::important::why(&self.db, conversation)
+    }
+
     pub fn message_state(&self, id: LocalId) -> Result<Option<MessageState>, StoreError> {
         read::state(&self.db, id)
     }
@@ -220,6 +229,16 @@ impl Reader {
 
     pub fn changes_since(&self, after: i64, limit: u32) -> Result<Vec<Change>, StoreError> {
         journal::changes_since(&self.db, after, limit)
+    }
+
+    /// A conversation's local marks: kept at the top, back from Plus tard
+    /// (late or not), or back in the inbox from elsewhere (triage.md,
+    /// section 8).
+    pub fn marks(
+        &self,
+        conversation: owl_types::ConversationId,
+    ) -> Result<Option<journal::Marks>, StoreError> {
+        journal::marks_of(&self.db, conversation)
     }
 
     pub fn last_seq(&self) -> Result<i64, StoreError> {
@@ -249,6 +268,30 @@ impl Reader {
             .optional()
             .map_err(StoreError::sqlite("reading a message's Gmail conversation"))?;
         Ok(thrid.flatten().map(|t| t as u64))
+    }
+
+    /// A plain server's archive folder as the copy last listed it, by its
+    /// name for people (triage.md, section 2): its `\Archive`, else an
+    /// "Archive" or "Archives" of no special use. `None` when there is
+    /// none: the first Ranger creates "Archives". The account's own
+    /// setting, when it has one, comes before both.
+    pub fn archive_folder(&self) -> Result<Option<String>, StoreError> {
+        let [first, second] = owl_types::ARCHIVE_NAMES;
+        let wire: Option<String> = self
+            .db
+            .query_row(
+                "SELECT name FROM mailboxes
+                 WHERE special_use = '\\Archive'
+                    OR (special_use IS NULL AND name IN (?1, ?2))
+                 ORDER BY special_use IS NULL, name <> ?1, name
+                 LIMIT 1",
+                [first, second],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(StoreError::sqlite("reading the archive folder"))?;
+        // The copy keeps names as the server sends them.
+        Ok(wire.map(|wire| owl_types::utf7::decode(&wire).unwrap_or(wire)))
     }
 
     /// Who a message says it is from and what its facts say of that: its

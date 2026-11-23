@@ -8,7 +8,7 @@ use std::fmt;
 use std::time::{Duration, Instant};
 
 use owl_config::{Account, Provider};
-use owl_imap::{Action, Class, Error, Kind, ReadSession, Server, Wire};
+use owl_imap::{Action, Class, Error, GestureSession, Kind, Owned, ReadSession, Server, Wire};
 use owl_secrets::{Credentials, SignIn, SignInOutcome, Who, words};
 use owl_types::Words;
 
@@ -54,15 +54,29 @@ impl Stopped {
 }
 
 /// A signed-in session, and when its token must be renewed: a new session
-/// opened before then, so that none dies with its token.
-pub struct Opened {
-    pub session: ReadSession,
+/// opened before then, so that none dies with its token. A reading session,
+/// or the sender's [`GestureSession`].
+pub struct Opened<T = ReadSession> {
+    pub session: T,
     pub renew_at: Option<Instant>,
     /// When the token ends: Gmail closes the session then, as planned.
     pub expires_at: Option<Instant>,
 }
 
-impl fmt::Debug for Opened {
+/// Which session a sign-in opens.
+enum Mode<'o> {
+    Read,
+    /// The gesture session, its guard's rules from what hocus-owl owns.
+    Gestures(&'o Owned),
+}
+
+/// A session either way, until its caller takes the one it asked for.
+enum Either {
+    Read(Box<ReadSession>),
+    Gestures(Box<GestureSession>),
+}
+
+impl<T> fmt::Debug for Opened<T> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Opened")
             .field("renew_at", &self.renew_at)
@@ -123,15 +137,49 @@ impl<S: SignIn> Opener<S> {
     /// A new signed-in session, or why there is none. At most two sign-ins:
     /// the second only with a new token after the first was refused.
     pub async fn open(&mut self) -> Result<Opened, Stopped> {
+        let opened = self.open_as(&Mode::Read).await?;
+        match opened.session {
+            Either::Read(session) => Ok(Opened {
+                session: *session,
+                renew_at: opened.renew_at,
+                expires_at: opened.expires_at,
+            }),
+            Either::Gestures(_) => Err(Stopped::Bug {
+                words: words::bug(&self.account.name, "a gesture session where none was asked"),
+            }),
+        }
+    }
+
+    /// A new signed-in gesture session (triage.md section 12), the guard's
+    /// rules set from the server and `owned`, as [`Opener::open`] does
+    /// otherwise.
+    pub async fn open_gestures(
+        &mut self,
+        owned: &Owned,
+    ) -> Result<Opened<GestureSession>, Stopped> {
+        let opened = self.open_as(&Mode::Gestures(owned)).await?;
+        match opened.session {
+            Either::Gestures(session) => Ok(Opened {
+                session: *session,
+                renew_at: opened.renew_at,
+                expires_at: opened.expires_at,
+            }),
+            Either::Read(_) => Err(Stopped::Bug {
+                words: words::bug(&self.account.name, "a reading session where gestures go"),
+            }),
+        }
+    }
+
+    async fn open_as(&mut self, mode: &Mode<'_>) -> Result<Opened<Either>, Stopped> {
         if let SignInState::NeedsSignIn(words) = &self.state {
             return Err(Stopped::NeedsSignIn {
                 words: words.clone(),
             });
         }
-        let result = match self.attempt().await {
+        let result = match self.attempt(mode).await {
             Err(Failure::TokenRefused) => {
                 tracing::info!(account = %self.account.id, "token refused: one new token");
-                match self.attempt().await {
+                match self.attempt(mode).await {
                     Err(Failure::TokenRefused) => Err(Stopped::NeedsSignIn {
                         words: words::google_asks_again(&self.account.address),
                     }),
@@ -154,7 +202,7 @@ impl<S: SignIn> Opener<S> {
         result
     }
 
-    async fn attempt(&mut self) -> Result<Opened, Failure> {
+    async fn attempt(&mut self, mode: &Mode<'_>) -> Result<Opened<Either>, Failure> {
         let who = Who {
             account: &self.account.id,
             name: &self.account.name,
@@ -187,7 +235,17 @@ impl<S: SignIn> Opener<S> {
                 password: password.expose(),
             },
         };
-        match owl_imap::connect(&self.server, &imap, &self.wire).await {
+        let connected = match mode {
+            Mode::Read => owl_imap::connect(&self.server, &imap, &self.wire)
+                .await
+                .map(|session| Either::Read(Box::new(session))),
+            Mode::Gestures(owned) => {
+                owl_imap::connect_gestures(&self.server, &imap, &self.wire, owned)
+                    .await
+                    .map(|session| Either::Gestures(Box::new(session)))
+            }
+        };
+        match connected {
             Ok(session) => {
                 if let Credentials::OAuth2 { goa_account, .. } = &credentials
                     && self.account.goa_account.as_deref() != Some(goa_account)

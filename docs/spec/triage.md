@@ -93,7 +93,7 @@ without).
 | Gesture | Locally, at once | Gmail | Plain IMAP | Its undo |
 |---|---|---|---|---|
 | **Lu** (`mark_read`) | read | `+FLAGS (\Seen)` | `+FLAGS (\Seen)` | `-FLAGS (\Seen)` where it was unread |
-| **Non lu** (`mark_unread`) | unread, kept at the top until opened | `-FLAGS (\Seen)` on the newest message | the same | `+FLAGS (\Seen)` |
+| **Non lu** (`mark_unread`) | unread, kept at the top until opened | `-FLAGS (\Seen)` on the newest message received: never a reply the user sent nor a draft, so a plain server's INBOX shows it unread too (the maintainer, 2026-11-23) | the same | `+FLAGS (\Seen)` |
 | **Lire et ranger** (`archive`) | read, out of the inbox | step 1 `+FLAGS (\Seen)`; step 2 `-X-GM-LABELS (\Inbox)` | step 1 `+FLAGS (\Seen)` in INBOX; step 2 `UID MOVE` INBOX → the archive folder (below) | `+X-GM-LABELS (\Inbox)`, or `UID MOVE` back to INBOX; `-FLAGS (\Seen)` where it was unread |
 | **Remettre dans la boîte** (`move_to_inbox`) | in the inbox | `+X-GM-LABELS (\Inbox)`, and `-X-GM-LABELS` of a Plus tard label | `UID MOVE` to INBOX from the archive or a Plus tard folder | the reverse |
 | **Plus tard** (`later`) | out of the inbox, in Plus tard, with its time | step 1 `+X-GM-LABELS ("Plus tard/2026-12-03")`; step 2 `-X-GM-LABELS (\Inbox)` | `UID MOVE` INBOX → `Plus tard/2026-12-03` (created when missing) | back to the inbox, the label removed |
@@ -197,7 +197,8 @@ never half, never twice.
 "do" right, 200 conversations a call, 600 gestures a minute per agent)
 and, from this sprint, refused on a conversation set apart for agents
 (section 10). **"Tout couper"** (the kill switch) also cancels every
-agent's record not yet sent.
+agent's record not yet sent; so does taking a right back in one account
+("do" from "tidy" back to "read", or "read" to nothing), for that account.
 
 Records are kept for diagnosis and never shown as a list (needs §6.2);
 pruning them is Sprint 8's.
@@ -337,7 +338,9 @@ effect and no flapping (SYNC-35).
   the user chose; the clock is checked every minute, at start and on
   resume from suspend. **At start**, before anything else is sent,
   every overdue return runs; one more than 10 minutes after its time is
-  **late** (S13).
+  **late** (S13). Late means hocus-owl missed the time (off or asleep):
+  a day's label set elsewhere after its 9:00 comes back at the next look
+  as plain "revenu" (the maintainer, 2026-11-23).
 - **In the window**: back at the top of the inbox until opened or
   archived, unread, chip **"revenu"** with "prévu 9:00", or **"revenu
   en retard"** with "prévu jeu. 26 nov., 9:00 ; l'ordinateur était
@@ -361,7 +364,9 @@ written into its report). hocus-owl tells it from nothing else and does
 not try: **any conversation without new mail that gets `\Inbox` back
 from elsewhere** sorts at the time it came back, with the chip "de
 retour dans la boîte" and "remis ailleurs ; hocus-owl n'y a pas
-touché". No conflict: we hold no record on it.
+touché". No conflict: we hold no record on it. On Gmail only: on a plain
+server a message the phone moves into INBOX is a new copy to the store,
+and is not marked (accepted 2026-11-23).
 
 **Cleanup**: on Gmail, a day's label **hocus-owl created** is removed
 (`DELETE`) once its date is past and `STATUS` says it holds nothing,
@@ -398,6 +403,10 @@ automated mail leaves its fold.
   this computer's journal holds the agent's record, else "marqué
   important (libellé « … »)": hocus-owl never says more of where a mark
   came from than it knows.
+- **A suspect mail is never important**, even marked (Sprint 5's rule;
+  the maintainer, 2026-11-23): an agent fooled by a phishing mail does
+  not make it red. The tray counts by conversation, as rows show the dot:
+  a new reply in a marked conversation counts red.
 - The tray's dot and the inbox's count follow at once (Sprint 5's
   recount after a commit).
 
@@ -487,7 +496,7 @@ reading verbs and only:
 |---|---|
 | `SELECT`, `UNSELECT` | any synced mailbox; never `CLOSE` |
 | `UID STORE` | items `+FLAGS`, `-FLAGS`, `+X-GM-LABELS`, `-X-GM-LABELS` (never the bare forms, which replace: SYNC-40), optionally `(UNCHANGEDSINCE n)`; `\Deleted` only on a plain server, inside a move without MOVE (below); never `\Deleted` on Gmail |
-| `UID MOVE` | to INBOX, `\All`, `\Trash`, the archive folder, a Plus tard folder |
+| `UID MOVE` | to INBOX, `\All`, `\Trash`, the archive folder, a Plus tard folder; on a plain server, out of `\Trash` (selected) also to a listed folder, `\Sent` or `\Archive`: back where the Trash took it from (section 11) |
 | `UID COPY`, `UID EXPUNGE` | plain servers without MOVE only, for one move: copy, check `COPYUID`, `+FLAGS (\Deleted)`, `UID EXPUNGE` of exactly those UIDs (SYNC-04) |
 | `CREATE` | a Plus tard folder, the archive folder, the mark's label: names hocus-owl owns |
 | `DELETE` | Gmail only: a `Plus tard/<date>` label hocus-owl created, its date past, `STATUS` 0 just before |

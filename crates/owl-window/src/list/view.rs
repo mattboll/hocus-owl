@@ -4,14 +4,17 @@
 
 use iced::widget::{Space, column, container, row, sensor, stack};
 use iced::{Alignment, Element, Length, Padding};
-use owl_store::{ApartReason, EntryKind, RowRead};
+use owl_store::{ApartReason, EntryKind, Pending, RowRead};
 use owl_words::when::Day;
-use owl_words::{Lang, apart, date, list as words, when};
+use owl_words::{Lang, apart, date, list as words, triage, when};
 
 use super::{Days, Item, List, Message, Place, Spot, scrollable_id};
+use crate::clock::Clock;
 use crate::fonts;
+use crate::later::{self, From, Picker};
 use crate::theme::Look;
-use crate::ui::{self, chip, day_header};
+use crate::triage::{Act, Offers, grouped};
+use crate::ui::{self, Icon, chip, day_header};
 
 /// The list's width (section 4).
 pub const WIDTH: f32 = 400.0;
@@ -54,14 +57,25 @@ impl Place {
             Place::Sent => words::SENT.get(lang),
             Place::AllMail => words::ALL_MAIL.get(lang),
             Place::SetApart => words::SET_APART.get(lang),
+            Place::Later => owl_words::later::TITLE.get(lang),
         }
     }
 }
 
 impl Days {
-    /// Its header's title, and what shows at its right: today's date.
-    pub fn words(self, lang: Lang, today: Day) -> (&'static str, Option<String>) {
+    /// Its header's title, and what shows at its right: today's date;
+    /// Plus tard's label (`root`, as the store names it).
+    pub fn words(
+        self,
+        lang: Lang,
+        today: Day,
+        root: Option<&str>,
+    ) -> (&'static str, Option<String>) {
         match self {
+            Days::Later => (
+                owl_words::later::SET_ASIDE.get(lang),
+                root.map(|root| owl_words::later::label(lang, root)),
+            ),
             Days::Today => (
                 date::header::TODAY.get(lang),
                 Some(when::long_day(lang, today, today)),
@@ -95,6 +109,11 @@ pub struct Context<'a> {
     pub gmail: bool,
     /// The window is narrow: the list fills it (section 4).
     pub fill: bool,
+    /// The Plus tard picker, when open: hung under its row or the batch
+    /// bar's button.
+    pub picker: Option<&'a Picker>,
+    /// What the account's server lets the window offer.
+    pub offers: Offers,
 }
 
 impl List {
@@ -113,6 +132,30 @@ impl List {
         ]
         .spacing(6)
         .align_y(Alignment::Center);
+        let mut title = row![title, Space::new().width(Length::Fill)]
+            .spacing(8)
+            .align_y(Alignment::Center);
+        if self.conversations().next().is_some() {
+            let all = self.all_checked();
+            if all && self.over_most() {
+                title = title.push(
+                    ui::text(triage::NEWEST.get(cx.lang))
+                        .size(12.0)
+                        .color(t.faint),
+                );
+            }
+            let words = if all {
+                triage::UNCHECK_ALL
+            } else {
+                triage::CHECK_ALL
+            };
+            title = title.push(ui::check_all(
+                look,
+                words.get(cx.lang),
+                all,
+                Message::CheckAll,
+            ));
+        }
         // 10 + 23.2 + 8, rounded: the list below starts on a whole pixel,
         // where the folds' pieces meet without a seam.
         let head = container(title)
@@ -137,7 +180,31 @@ impl List {
         if let Some(sticky) = self.sticky(cx) {
             list = list.push(sticky);
         }
-        pane(cx.look, cx.fill, column![head, list])
+        let checked = self.checked();
+        let mut parts = column![head];
+        if !checked.is_empty() {
+            let rows: Vec<&RowRead> = checked.iter().filter_map(|id| self.row_of(*id)).collect();
+            let picker = cx
+                .picker
+                .filter(|p| p.from == From::Batch)
+                .map(|p| p.view(look, cx.lang, &self.clock, Message::Later));
+            parts = parts.push(batch_bar(
+                look,
+                cx.lang,
+                checked.len() as u64,
+                first_act(&rows),
+                |act| Message::Act(act, None),
+                Batch {
+                    later: Message::Later(later::Msg::Open(From::Batch)),
+                    trash: Message::Trash,
+                    uncheck: Message::Uncheck,
+                    picker,
+                    close: Message::Later(later::Msg::Close),
+                    offers: cx.offers,
+                },
+            ));
+        }
+        pane(cx.look, cx.fill, parts.push(list))
     }
 
     /// The group of the first item on screen, over the list's top; pushed
@@ -150,7 +217,7 @@ impl List {
         let Item::Day(days) = self.items[item] else {
             return None;
         };
-        let (title, aside) = days.words(cx.lang, self.today);
+        let (title, aside) = days.words(cx.lang, self.today, self.listing.later_root.as_deref());
         Some(day_header::sticky(cx.look, title, aside, room))
     }
 
@@ -159,7 +226,8 @@ impl List {
         let height = self.heights.height(i);
         let content: Element<'a, Message> = match self.items[i] {
             Item::Day(days) => {
-                let (title, aside) = days.words(cx.lang, self.today);
+                let (title, aside) =
+                    days.words(cx.lang, self.today, self.listing.later_root.as_deref());
                 return day_header::in_list(look, title, aside);
             }
             Item::Row(n) => {
@@ -178,10 +246,18 @@ impl List {
                 };
                 let spot = Spot::Fold(fold.source.clone());
                 let piece =
-                    ui::fold_head(look, &fold.title, fold.mails.len() as u64, &fold.subject)
+                    ui::fold_head(look, &fold.title, fold.mails.len() as u64, fold_line(fold))
                         .open(self.open_folds.contains(&fold.source))
                         .cursor(self.cursor.as_ref() == Some(&spot))
                         .on_press(Message::Press(spot));
+                let piece = if cx.offers.archive {
+                    piece.archive(
+                        triage::READ_AND_ARCHIVE.get(cx.lang),
+                        Message::ArchiveFold(fold.source.clone()),
+                    )
+                } else {
+                    piece
+                };
                 return container(piece)
                     .padding(Padding::default().left(8.0).right(8.0))
                     .into();
@@ -222,9 +298,9 @@ impl List {
     }
 
     fn row<'a>(&'a self, cx: Context<'a>, row: &'a RowRead) -> Element<'a, Message> {
-        let time = when::short(cx.lang, self.clock.local(row.date), self.today);
+        let time = when::short(cx.lang, self.clock.local(shown_at(row)), self.today);
         let spot = Spot::Conversation(row.conversation);
-        conversation_row(
+        let r = conversation_row(
             cx.look,
             cx.lang,
             row,
@@ -234,15 +310,191 @@ impl List {
                 gmail: cx.gmail,
                 reasons: self.place == Place::SetApart,
             },
+            &self.clock,
         )
         .open(
             self.opened
                 .is_some_and(|o| o.conversation == row.conversation),
         )
         .cursor(self.cursor.as_ref() == Some(&spot))
-        .on_press(Message::Press(spot))
-        .into()
+        .check(
+            self.is_checked(row.conversation),
+            !self.checked.is_empty(),
+            Message::Check {
+                conversation: row.conversation,
+                range: false,
+            },
+        );
+        let r = with_actions(
+            r,
+            row,
+            |act| Message::Act(act, Some(row.conversation)),
+            Message::Later(later::Msg::Open(From::Row(row.conversation))),
+            cx.offers,
+        );
+        let r = r.on_press(Message::Press(spot));
+        match cx.picker.filter(|p| p.from == From::Row(row.conversation)) {
+            Some(picker) => ui::anchored(
+                r,
+                Some(picker.view(cx.look, cx.lang, &self.clock, Message::Later)),
+                Message::Later(later::Msg::Close),
+            )
+            .into(),
+            None => r.into(),
+        }
     }
+}
+
+/// When a row says it came: back in the inbox, when it came back (the
+/// mockup's), else its newest mail's date.
+pub(crate) fn shown_at(row: &RowRead) -> i64 {
+    row.back.map_or(row.date, |back| back.at)
+}
+
+/// A fold's line under its title (triage.md, section 7): the labels
+/// agents put on its mails, counted, in their own words, then its source.
+pub(crate) fn fold_line(fold: &owl_store::Fold) -> String {
+    let mut parts: Vec<String> = fold
+        .labels
+        .iter()
+        .map(|(label, n)| format!("{label} {n}"))
+        .collect();
+    parts.push(fold.source.clone());
+    parts.join(" · ")
+}
+
+/// The first gesture of the batch bar for `rows` checked: "Remettre"
+/// when all are in the trash, "Remettre dans la boîte" when none is in
+/// the inbox, else "Lire et ranger".
+pub(crate) fn first_act(rows: &[&RowRead]) -> Act {
+    if rows.is_empty() {
+        Act::Archive
+    } else if rows.iter().all(|r| r.trashed) {
+        Act::Untrash
+    } else if rows.iter().all(|r| !r.inbox) {
+        Act::ToInbox
+    } else {
+        Act::Archive
+    }
+}
+
+/// A row's actions on hover (section 6): "Lire et ranger", or "Remettre
+/// dans la boîte" out of the inbox, or "Remettre" out of the trash; Plus
+/// tard (its picker), but in the trash; "Lu", or "Non lu" once read.
+pub(crate) fn with_actions<Message>(
+    r: ui::row::Row<Message>,
+    row: &RowRead,
+    act: impl Fn(Act) -> Message,
+    later: Message,
+    offers: Offers,
+) -> ui::row::Row<Message> {
+    let mut r = if row.trashed {
+        r.action(Icon::Inbox, act(Act::Untrash))
+    } else if !row.inbox {
+        r.action(Icon::Inbox, act(Act::ToInbox))
+    } else if offers.archive {
+        r.action(Icon::Archive, act(Act::Archive))
+    } else {
+        r
+    };
+    if !row.trashed && offers.later {
+        r = r.action(Icon::Clock, later);
+    }
+    if row.unread {
+        r.action(Icon::Check, act(Act::Read))
+    } else {
+        r.action(Icon::Unread, act(Act::Unread))
+    }
+}
+
+/// What the batch bar offers besides the gestures sent at once.
+pub(crate) struct Batch<'a, Message> {
+    /// "Plus tard": its picker.
+    pub later: Message,
+    /// "Corbeille": its sheet.
+    pub trash: Message,
+    pub uncheck: Message,
+    /// The picker, open from the bar: hung under "Plus tard".
+    pub picker: Option<Element<'a, Message>>,
+    pub close: Message,
+    /// What the accounts checked let the window offer.
+    pub offers: Offers,
+}
+
+/// The bar over a list while conversations are checked (section 6): how
+/// many, `first` ("Lire et ranger", "Remettre dans la boîte" or
+/// "Remettre"), "Lu", "Plus tard", "Corbeille", "Décocher".
+pub(crate) fn batch_bar<'a, Message: Clone + 'a>(
+    look: Look,
+    lang: Lang,
+    n: u64,
+    first: Act,
+    act: impl Fn(Act) -> Message,
+    more: Batch<'a, Message>,
+) -> Element<'a, Message> {
+    let offers = more.offers;
+    let first = match first {
+        Act::Untrash => Some(
+            ui::button(look, triage::UNTRASH.get(lang))
+                .small()
+                .primary()
+                .icon(Icon::Inbox)
+                .on_press(act(Act::Untrash)),
+        ),
+        Act::ToInbox => Some(
+            ui::button(look, triage::TO_INBOX.get(lang))
+                .small()
+                .primary()
+                .icon(Icon::Inbox)
+                .on_press(act(Act::ToInbox)),
+        ),
+        _ if !offers.archive => None,
+        _ => Some(
+            ui::button(look, triage::READ_AND_ARCHIVE.get(lang))
+                .small()
+                .primary()
+                .icon(Icon::Archive)
+                .key("e")
+                .on_press(act(Act::Archive)),
+        ),
+    };
+    let later = ui::button(look, owl_words::later::TITLE.get(lang))
+        .small()
+        .key("b")
+        .on_press(more.later);
+    let later: Element<'a, Message> = match more.picker {
+        Some(picker) => ui::anchored(later, Some(picker), more.close).into(),
+        None => later.into(),
+    };
+    let mut bar = ui::batch(look, triage::checked(lang, grouped(lang, n)));
+    if let Some(first) = first {
+        bar = bar.action(first);
+    }
+    bar = bar.action(
+        ui::button(look, triage::READ.get(lang))
+            .small()
+            .key("⇧i")
+            .on_press(act(Act::Read)),
+    );
+    if offers.later {
+        bar = bar.action(later);
+    }
+    if offers.trash {
+        bar = bar.action(
+            ui::button(look, triage::TRASH.get(lang))
+                .small()
+                .kind(ui::button::Kind::GhostWarning)
+                .key("#")
+                .on_press(more.trash),
+        );
+    }
+    bar.action(
+        ui::button(look, triage::UNCHECK.get(lang))
+            .small()
+            .ghost()
+            .on_press(more.uncheck),
+    )
+    .into()
 }
 
 /// How a list shows its rows.
@@ -265,6 +517,7 @@ pub(crate) fn conversation_row<Message>(
     row: &RowRead,
     time: String,
     shown: Shown,
+    clock: &Clock,
 ) -> ui::row::Row<Message> {
     let (who, face) = match (&row.to, shown.sent) {
         (Some(to), true) => (words::to(lang, to), to.as_str()),
@@ -282,6 +535,16 @@ pub(crate) fn conversation_row<Message>(
     if row.headers_only {
         r = r.not_copied(words::NOT_COPIED.get(lang));
     }
+    // Back first, its line after it, as the mockup; "Pas pour les agents"
+    // keeps its reasons' line where it shows them.
+    let reasons = shown.reasons && !row.apart.is_empty();
+    if let Some(back) = row.back {
+        let (words, line) = back_words(lang, back, clock);
+        r = r.chip(chip::Kind::Back, words);
+        if !reasons {
+            r = r.tagline(Some(line));
+        }
+    }
     if !row.apart.is_empty() {
         r = r.chip(chip::Kind::Apart, words::APART.get(lang));
         if shown.reasons {
@@ -297,5 +560,48 @@ pub(crate) fn conversation_row<Message>(
         };
         r = r.chip(chip::Kind::Gone, words.get(lang));
     }
-    r
+    if row.pending == Some(Pending::Refused) {
+        r = r.chip(chip::Kind::Refused, refused_words(lang, shown.gmail));
+    }
+    if let Some(due) = row.later {
+        let when = later::said(lang, clock.local(due), clock.today());
+        r = r.chip(chip::Kind::Later, owl_words::later::comes_back(lang, when));
+    }
+    r.waiting(row.pending == Some(Pending::Waiting))
+}
+
+/// A conversation back in the inbox, its chip and the line after it:
+/// "revenu" and "prévu 9:00", "revenu en retard" and when it was due, or
+/// "de retour dans la boîte" and where it came from.
+pub(crate) fn back_words(lang: Lang, back: owl_store::Back, clock: &Clock) -> (String, String) {
+    use owl_words::later as w;
+    let today = clock.today();
+    if back.elsewhere {
+        return (
+            w::BACK_ELSEWHERE.get(lang).to_owned(),
+            w::ELSEWHERE.get(lang).to_owned(),
+        );
+    }
+    let planned = back.planned.unwrap_or(back.at);
+    let at = clock.local(planned);
+    if back.late {
+        (
+            w::BACK_LATE.get(lang).to_owned(),
+            w::planned_off(lang, later::said(lang, at, today)),
+        )
+    } else {
+        (
+            w::BACK.get(lang).to_owned(),
+            w::planned(lang, when::time(lang, at)),
+        )
+    }
+}
+
+/// A refused gesture's chip: "pas fait sur Gmail".
+pub(crate) fn refused_words(lang: Lang, gmail: bool) -> &'static str {
+    if gmail {
+        triage::REFUSED_GMAIL.get(lang)
+    } else {
+        triage::REFUSED_SERVER.get(lang)
+    }
 }

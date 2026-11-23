@@ -605,10 +605,7 @@ async fn changes_since_a_cursor_name_the_messages() {
     assert!(start.changes.is_empty());
     user.gesture(
         id("travail"),
-        Gesture {
-            kind: GestureKind::MarkRead,
-            messages: vec![scene.devis, scene.secret],
-        },
+        Gesture::on_messages(GestureKind::MarkRead, vec![scene.devis, scene.secret]),
     )
     .await
     .unwrap();

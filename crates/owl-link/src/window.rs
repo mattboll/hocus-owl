@@ -33,6 +33,10 @@ pub struct AccountSettings {
     pub set_apart_senders: Vec<String>,
     /// Senders whose remote images are always shown.
     pub images_from: Vec<String>,
+    /// Where "Lire et ranger" puts mail on a plain server, once found or
+    /// chosen ("Ranger met dans : Archives").
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub archive_folder: String,
 }
 
 /// `desktop_accounts`: GNOME's Google accounts with mail.

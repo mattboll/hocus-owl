@@ -35,7 +35,9 @@ use iced::widget::scrollable::AbsoluteOffset;
 use iced::{Subscription, Task};
 use owl_link::{AccountRights, Client, FetchNowAnswer, Request as LinkRequest};
 use owl_reader::{LaidOut, Request};
-use owl_store::{AgentsApart, ApartReason, Audience, ConversationId, MessageRead, RowRead, Trust};
+use owl_store::{
+    AgentsApart, ApartReason, Audience, ConversationId, Important, MessageRead, RowRead, Trust,
+};
 use owl_types::{AccountId, LocalId};
 use owl_words::Lang;
 use tokio::sync::mpsc;
@@ -98,6 +100,9 @@ pub struct Read {
     pub by_hand: bool,
     /// Gmail's id of it: its page in Gmail's web.
     pub gm_thrid: Option<u64>,
+    /// Why it is important, the first reason that holds (triage.md,
+    /// section 9): its line, and "Pas important" on a mark.
+    pub important: Option<Important>,
     /// Each message's text's start, for its folded head.
     pub snippets: Vec<Option<String>>,
 }
@@ -241,7 +246,8 @@ pub enum Msg {
     },
     Read {
         generation: u64,
-        read: Result<Read, String>,
+        /// Boxed: the other messages stay small.
+        read: Result<Box<Read>, String>,
     },
     Body {
         generation: u64,
@@ -294,6 +300,17 @@ pub enum Msg {
     /// A request's answer that changes nothing here; a failure's words
     /// are logged.
     Done,
+    /// A gesture of the toolbar on the conversation shown: the window
+    /// sends it.
+    Act(crate::triage::Act),
+    /// The Plus tard picker, from the toolbar: the window keeps it.
+    Later(crate::later::Msg),
+    /// "Réessayer" (`retry`) or "Laisser" on the refused record the
+    /// conversation shows: the window sends it.
+    Refused {
+        retry: bool,
+        record: i64,
+    },
 }
 
 pub struct Reader {
@@ -547,6 +564,7 @@ impl Reader {
                             .pop()
                             .is_some_and(|row| row.apart.contains(&ApartReason::ByHand));
                         let gm_thrid = r.gm_thrid(newest).map_err(|e| e.to_string())?;
+                        let important = r.important(id).map_err(|e| e.to_string())?;
                         let each: Vec<_> =
                             conversation.messages.iter().map(|m| (id, m.id)).collect();
                         let snippets = r
@@ -566,12 +584,16 @@ impl Reader {
                             row,
                             by_hand,
                             gm_thrid,
+                            important,
                             snippets,
                         })
                     })
                     .await
             },
-            move |read| Msg::Read { generation, read },
+            move |read| Msg::Read {
+                generation,
+                read: read.map(Box::new),
+            },
         )
     }
 
@@ -680,7 +702,7 @@ impl Reader {
                     return Task::none();
                 }
                 match read {
-                    Ok(read) => self.read_came(read, cx),
+                    Ok(read) => self.read_came(*read, cx),
                     Err(e) => {
                         tracing::warn!(error = %e, "a conversation does not read");
                         Task::none()
@@ -797,6 +819,8 @@ impl Reader {
                 Task::none()
             }
             Msg::Done => Task::none(),
+            // The window's.
+            Msg::Act(_) | Msg::Later(_) | Msg::Refused { .. } => Task::none(),
         }
     }
 

@@ -11,6 +11,7 @@ mod error;
 mod facts;
 pub mod faults;
 mod fold;
+mod important;
 mod inbox;
 mod journal;
 mod keeping;
@@ -35,18 +36,23 @@ pub use copy::{
 pub use error::{OpenError, PutError, ReadError, StoreError};
 pub use faults::Step;
 pub use fold::{FOLD_VERSION, fold};
+pub use important::Important;
 pub use inbox::InboxUnread;
 pub use journal::{
-    Change, ChangeKind, GestureError, MAX_CONVERSATIONS, MAX_PER_MINUTE, Pace, Record, RecordId,
-    RecordState, Recorded, Refusal, Rights, Settled, Undone, UndoneHow, View, Who,
+    Answer, Answered, Attribute, Before, Change, ChangeKind, CurrentRights, EraseError, Erased,
+    GestureError, Kept, LATE_AFTER, Later, MAX_CONVERSATIONS, MAX_PER_MINUTE, Marks, Outcome, Pace,
+    Pending, Place, Record, RecordId, RecordState, Recorded, Refusal, Refused, Requeued, Rights,
+    ServerState, Target, TargetResult, TargetState, Tick, TrashedAndGone, Undone, UndoneHow, View,
+    Who,
 };
 pub use keeping::{Applied, CaughtUp, Changed, Checkpoint};
 pub use ledger::{TransferId, TransferKind, WINDOW_SECS};
 pub use lists::{
-    AgentsApart, Entry, EntryKind, Fold, FoldMail, FoundIn, List, Listing, Places, RowRead,
+    AgentsApart, Back, Entry, EntryKind, Fold, FoldMail, FoundIn, List, Listing, Places, RowRead,
     Searched,
 };
-pub use query::{Audience, Conversation, ConversationId, Cursor, MAX_PAGE, PAGE, Results};
+pub use owl_types::{ConversationId, ThreadId};
+pub use query::{Audience, Conversation, Cursor, MAX_PAGE, PAGE, Results};
 pub use read::MessageState;
 pub use reader::{Reader, Trust};
 pub use reading::{
@@ -59,7 +65,7 @@ pub use store::{
     NewAttachment, NewMessage, Options, Parsed, Pause, PendingAttachment, Put, Recovered,
     SNIPPET_CHARS, Store, StoreState, TextStatus, snippet,
 };
-pub use threads::{Decision, Lookup, Member, SameSubject, ThreadId, Unthreaded};
+pub use threads::{Decision, Lookup, Member, SameSubject, Unthreaded};
 
 /// The store's database under its folder: readers open it (the link's
 /// welcome gives its path).

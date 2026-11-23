@@ -45,10 +45,7 @@ async fn a_daemon_killed_9_is_replaced_at_once() {
     client
         .call(Request::Gesture {
             account: id("travail"),
-            gesture: Gesture {
-                kind: GestureKind::Archive,
-                messages: vec![LocalId(1)],
-            },
+            gesture: Gesture::on_messages(GestureKind::Archive, vec![LocalId(1)]),
         })
         .await
         .unwrap();
@@ -68,5 +65,5 @@ async fn a_daemon_killed_9_is_replaced_at_once() {
     assert_eq!(status.accounts[0].messages, 3);
     // The gesture recorded before the kill is still the last to undo.
     let undone = client.undo(id("travail")).await.unwrap();
-    assert_eq!(undone.words, "Undone: archive");
+    assert_eq!(undone.words, "Undone: 1 conversation read and archived");
 }

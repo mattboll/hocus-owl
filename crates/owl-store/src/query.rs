@@ -14,7 +14,7 @@
 use std::collections::BTreeMap;
 
 use owl_query::{Day, Field, Place, Query, State, Term, Text};
-use owl_types::{AgentsRead, LocalId};
+use owl_types::{AgentsRead, ConversationId, LocalId};
 use rusqlite::types::Value;
 use rusqlite::{Connection, OptionalExtension, params, params_from_iter};
 
@@ -22,7 +22,6 @@ use crate::error::StoreError;
 use crate::fold::{fold, query_tokens};
 use crate::journal::{INBOX, SEEN, Waiting};
 use crate::read::MessageState;
-use crate::threads::ThreadId;
 use owl_types::apart::{BY_HAND, UNCHECKED, UNSURE};
 
 /// Conversations a page holds unless asked otherwise (decision 0005).
@@ -96,53 +95,6 @@ impl Cursor {
             conversation: parts.next()?.ok()?,
         };
         parts.next().is_none().then_some(cursor)
-    }
-}
-
-/// A conversation, or a message not in one yet (off Gmail, before the sync
-/// threads it).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum ConversationId {
-    Thread(ThreadId),
-    Message(LocalId),
-}
-
-impl ConversationId {
-    /// The SQL's key: a conversation's id, or minus a lone message's.
-    pub(crate) fn from_key(key: i64) -> ConversationId {
-        if key > 0 {
-            ConversationId::Thread(ThreadId(key))
-        } else {
-            ConversationId::Message(LocalId(-key))
-        }
-    }
-
-    pub(crate) fn key(self) -> i64 {
-        match self {
-            ConversationId::Thread(ThreadId(id)) => id,
-            ConversationId::Message(LocalId(id)) => -id,
-        }
-    }
-
-    /// As [`ConversationId`]'s `Display` writes it: `t1832`, or `m4512`
-    /// for a message not in a conversation yet.
-    pub fn parse(text: &str) -> Option<ConversationId> {
-        let (kind, number) = text.split_at_checked(1)?;
-        let number: i64 = number.parse().ok().filter(|n| *n > 0)?;
-        match kind {
-            "t" => Some(ConversationId::Thread(ThreadId(number))),
-            "m" => Some(ConversationId::Message(LocalId(number))),
-            _ => None,
-        }
-    }
-}
-
-impl std::fmt::Display for ConversationId {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            ConversationId::Thread(ThreadId(id)) => write!(f, "t{id}"),
-            ConversationId::Message(LocalId(id)) => write!(f, "m{id}"),
-        }
     }
 }
 
@@ -371,7 +323,7 @@ fn apart_cte(mask: u8, senders: &[String], bind: &mut Bind) -> String {
     format!("apart(c) AS ({})", sets.join(" UNION "))
 }
 
-/// The read flag or the inbox as the user sees it: the server's, unless a
+/// The read flag, the inbox or the Trash as the user sees it: the server's, unless a
 /// waiting gesture says otherwise (foundations, rule 9).
 fn view(waiting: &std::collections::HashMap<LocalId, bool>, server: String) -> String {
     if waiting.is_empty() {
@@ -477,7 +429,7 @@ pub(crate) fn build(
             });
         }
     }
-    wheres.extend(bins_out(query, &known.mailboxes));
+    wheres.extend(bins_out(query, &known));
     if let Some((mask, _)) = apart
         && query.parts.iter().any(|p| reads_content(&p.term))
     {
@@ -514,7 +466,8 @@ pub(crate) fn build(
 /// what its parts need.
 struct Known {
     mailboxes: Mailboxes,
-    /// The gestures waiting to be sent, for `is:` and `in:inbox`.
+    /// The gestures waiting to be sent, for `is:`, `in:inbox` and the
+    /// Trash.
     waiting: Waiting,
     /// Every label, by its key, for `label:`.
     labels: Vec<(String, String)>,
@@ -524,7 +477,14 @@ impl Known {
     fn read(db: &Connection, query: &Query) -> Result<Known, StoreError> {
         let needs = |f: fn(&Term) -> bool| query.parts.iter().any(|p| f(&p.term));
         let mailboxes = Mailboxes::read(db)?;
-        let waiting = if needs(|t| matches!(t, Term::Is(_) | Term::In(Place::Inbox))) {
+        // The Trash is the view too: a conversation trashed here and not
+        // yet sent is in it, and out of every other search (triage.md
+        // section 4), so the waiting gestures count whenever the Trash is
+        // asked for or left out.
+        let waiting = if needs(|t| matches!(t, Term::Is(_) | Term::In(Place::Inbox)))
+            || asks_for(query, Place::Trash)
+            || !asks_for_bins(query)
+        {
             Waiting::read(db)?
         } else {
             Waiting::default()
@@ -618,7 +578,7 @@ fn condition(
                 labelled("\\Draft", bind),
                 located(&mailboxes.drafts)
             ),
-            Place::Trash => located(&mailboxes.trash),
+            Place::Trash => view(&known.waiting.trash, located(&mailboxes.trash)),
             Place::Spam => located(&mailboxes.spam),
             Place::Anywhere => "1".to_owned(),
         },
@@ -653,22 +613,38 @@ fn labelled(name: &str, bind: &mut Bind) -> String {
     )
 }
 
-/// Trash and spam stay out unless asked for, as in Gmail.
-fn bins_out(query: &Query, mailboxes: &Mailboxes) -> Option<String> {
-    let asks_for_bins = query.parts.iter().any(|p| {
+/// Whether the query asks for the Trash or spam (or anywhere): else they
+/// stay out, as in Gmail.
+fn asks_for_bins(query: &Query) -> bool {
+    query.parts.iter().any(|p| {
         !p.negated
             && matches!(
                 p.term,
                 Term::In(Place::Trash | Place::Spam | Place::Anywhere)
             )
-    });
-    let bins: Vec<i64> = mailboxes
-        .trash
+    })
+}
+
+/// Whether some part of the query names `place`, negated or not.
+fn asks_for(query: &Query, place: Place) -> bool {
+    query
+        .parts
         .iter()
-        .chain(&mailboxes.spam)
-        .copied()
-        .collect();
-    (!asks_for_bins && !bins.is_empty()).then(|| format!("NOT {}", located(&bins)))
+        .any(|p| matches!(&p.term, Term::In(named) if *named == place))
+}
+
+/// Trash and spam stay out unless asked for, as in Gmail; the Trash as the
+/// waiting gestures leave it.
+fn bins_out(query: &Query, known: &Known) -> Option<String> {
+    let mailboxes = &known.mailboxes;
+    let trashing = &known.waiting.trash;
+    if asks_for_bins(query)
+        || (mailboxes.trash.is_empty() && mailboxes.spam.is_empty() && trashing.is_empty())
+    {
+        return None;
+    }
+    let trash = view(trashing, located(&mailboxes.trash));
+    Some(format!("NOT (({trash}) OR {})", located(&mailboxes.spam)))
 }
 
 pub(crate) fn run(

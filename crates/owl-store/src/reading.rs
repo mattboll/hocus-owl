@@ -8,13 +8,13 @@
 use std::collections::{BTreeSet, HashMap};
 
 use owl_query::Query;
-use owl_types::LocalId;
+use owl_types::{ConversationId, LocalId};
 use rusqlite::types::Value;
 use rusqlite::{Connection, OptionalExtension, params, params_from_iter};
 
 use crate::error::StoreError;
 use crate::journal::{View, views};
-use crate::query::{self, Audience, Built, ConversationId, Filter};
+use crate::query::{self, Audience, Built, Filter};
 use crate::read::MessageState;
 use crate::store::{AttachmentId, TextStatus};
 
@@ -244,10 +244,7 @@ fn message_read(
         to: role("to"),
         cc: role("cc"),
         labels: labels(db, &[id])?,
-        view: views.get(&id).copied().unwrap_or(View {
-            seen: false,
-            inbox: false,
-        }),
+        view: views.get(&id).copied().unwrap_or_default(),
         state: MessageState::parse(&state).unwrap_or(MessageState::Present),
         headers_only,
         parse_failed,

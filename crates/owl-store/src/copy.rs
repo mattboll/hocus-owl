@@ -663,6 +663,13 @@ impl Store {
         tx.commit().map_err(err("committing the mailboxes' list"))
     }
 
+    /// The names of the mailboxes with a special use (`\All`, `\Sent`…),
+    /// as the server lists them: on Gmail they follow the account's
+    /// language (spike 6).
+    pub fn special_mailboxes(&self) -> Result<Vec<String>, StoreError> {
+        crate::journal::special_names(&self.db, None)
+    }
+
     /// The UIDVALIDITY the store knows `mailbox` under, set to `seen` when
     /// it knew none. Another one than `seen` means the server changed it:
     /// the caller re-maps ([`Store::remap`]), never wipes (SYNC-02).

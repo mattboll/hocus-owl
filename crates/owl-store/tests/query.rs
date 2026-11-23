@@ -470,15 +470,13 @@ fn unread_is_the_view_with_waiting_gestures() {
         account: "Travail",
         agents_on: true,
         agents_do: AgentsDo::Tidy,
+        agents_read: &Audience::User,
     };
     let mut record = |kind, messages: &[i64]| {
         store
             .record(
                 &user,
-                &Gesture {
-                    kind,
-                    messages: messages.iter().map(|m| LocalId(*m)).collect(),
-                },
+                &Gesture::on_messages(kind, messages.iter().map(|m| LocalId(*m)).collect()),
                 &rights,
                 &mut Pace::new(),
                 Instant::now(),
@@ -493,6 +491,47 @@ fn unread_is_the_view_with_waiting_gestures() {
     assert_eq!(found(&store, "is:read"), set(&[1, 2, 5, 8]));
     assert_eq!(found(&store, "in:inbox"), set(&[1, 4]));
     assert_eq!(found(&store, "-in:inbox"), set(&[2, 3, 5, 8]));
+}
+
+/// The Trash is the view too (triage.md section 4): a mail trashed here and
+/// not yet sent is found by `in:trash` and by no other search; one put back
+/// here, though still in the server's Trash, is found as any other.
+#[test]
+fn the_trash_is_the_view_with_waiting_gestures() {
+    let bench = Bench::new();
+    let mut store = bench.open();
+    seed_operators(&mut store);
+    assert_eq!(found(&store, "in:trash"), set(&[6]));
+    assert_eq!(found(&store, "facture"), set(&[4]));
+    let user = Who {
+        actor: Actor::User,
+        origin: Origin::Window,
+    };
+    let rights = Rights {
+        account: "Travail",
+        agents_on: true,
+        agents_do: AgentsDo::Tidy,
+        agents_read: &Audience::User,
+    };
+    let mut record = |kind, messages: &[i64]| {
+        store
+            .record(
+                &user,
+                &Gesture::on_messages(kind, messages.iter().map(|m| LocalId(*m)).collect()),
+                &rights,
+                &mut Pace::new(),
+                Instant::now(),
+            )
+            .unwrap();
+    };
+    record(GestureKind::Trash, &[4]);
+    record(GestureKind::Untrash, &[6]);
+    assert_eq!(found(&store, "in:trash"), set(&[4]));
+    assert_eq!(found(&store, "facture"), set(&[]));
+    assert_eq!(found(&store, "facture in:trash"), set(&[4]));
+    assert_eq!(found(&store, "-in:trash devis"), set(&[1, 2, 6, 8]));
+    assert_eq!(found(&store, "devis"), set(&[1, 2, 6, 8]));
+    assert_eq!(found(&store, "in:anywhere facture"), set(&[4]));
 }
 
 #[test]
@@ -1001,15 +1040,13 @@ fn the_tray_counts_unread_conversations_in_the_inbox_as_the_user_sees_it() {
         account: "Travail",
         agents_on: true,
         agents_do: AgentsDo::Tidy,
+        agents_read: &Audience::User,
     };
     let mut record = |kind, n: i64| {
         store
             .record(
                 &user,
-                &Gesture {
-                    kind,
-                    messages: vec![LocalId(n)],
-                },
+                &Gesture::on_messages(kind, vec![LocalId(n)]),
                 &rights,
                 &mut Pace::new(),
                 Instant::now(),

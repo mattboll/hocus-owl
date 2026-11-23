@@ -5,11 +5,18 @@
 //! server. A refused line is never written, and nothing after it: the
 //! connection is done.
 //!
-//! It knows only what this sprint sends. Sprint 6's changing commands go
-//! through a separate, explicit path, never through here.
+//! A gesture connection's guard ([`Guard::gestures`], triage.md section 12)
+//! lets through, besides, the few changing commands a gesture sends, read
+//! argument by argument ([`Rules`]); the copy's connection keeps the
+//! read-only one.
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, MutexGuard};
+
+mod gestures;
+
+pub use gestures::Rules;
+pub(crate) use gestures::is_day;
 
 /// A line longer than this, still without its end, is refused: no command
 /// of ours comes near it, and a guard must not buffer without bound.
@@ -126,15 +133,44 @@ pub struct Guard {
     line: Vec<u8>,
     /// Once refused, nothing more is written.
     refused: Option<Refusal>,
+    /// A gesture connection's: `None` on a read-only one.
+    gestures: Option<gestures::State>,
 }
 
 impl Guard {
+    /// A read-only connection's guard (copy.md section 3).
     pub fn new(wire: Wire) -> Guard {
         Guard {
             wire,
             expect: Expect::Command,
             line: Vec::new(),
             refused: None,
+            gestures: None,
+        }
+    }
+
+    /// A gesture connection's guard: the read-only verbs, and the changing
+    /// commands its [`Rules`] allow once they are set.
+    pub fn gestures(wire: Wire) -> Guard {
+        Guard {
+            gestures: Some(gestures::State::default()),
+            ..Guard::new(wire)
+        }
+    }
+
+    /// Sets a gesture guard's rules, once: `false` on a read-only guard, or
+    /// when they were set already.
+    pub fn set_rules(&mut self, rules: Rules) -> bool {
+        self.gestures
+            .as_mut()
+            .is_some_and(|gestures| gestures.set_rules(rules))
+    }
+
+    /// A Plus tard label hocus-owl created since the rules were set: one
+    /// `DELETE` may remove.
+    pub(crate) fn own(&mut self, wire_name: &str) {
+        if let Some(gestures) = &mut self.gestures {
+            gestures.own(wire_name);
         }
     }
 
@@ -204,7 +240,8 @@ impl Guard {
         match self.expect {
             Expect::Continuation => {
                 // Only commands whose arguments need no reading carry
-                // literals (`check`), so the rest is skipped like them.
+                // literals (`check`; never a changing one), so the rest is
+                // skipped like them.
                 self.expect = after_literal(text, Expect::Command)?;
                 Ok(())
             }
@@ -224,7 +261,10 @@ impl Guard {
                 Ok(())
             }
             _ => {
-                let verb = check(text)?;
+                let verb = match &mut self.gestures {
+                    None => check(text)?,
+                    Some(gestures) => gestures.check(text)?,
+                };
                 let next = match verb.as_str() {
                     "AUTHENTICATE" => Expect::Sasl,
                     "IDLE" => Expect::Done,

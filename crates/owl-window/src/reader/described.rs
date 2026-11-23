@@ -6,11 +6,12 @@
 //! dialog.
 
 use accesskit::{NodeId, TreeUpdate};
-use owl_words::{Lang, a11y as said, number, reader as words};
+use owl_words::{Lang, a11y as said, number, reader as words, triage};
 
-use super::view::{Cx, auth_words, text_status};
+use super::view::{Cx, auth_words, important_said, refused_said, text_status};
 use super::{Body, FetchNow, Key, Mail, Msg, Reader, files, flow::is_html};
 use crate::a11y::{self, Acts, Node, Role, join};
+use crate::triage::Act;
 use crate::ui::suspect::CODE;
 
 /// The reader described: its node, the subtrees its grafts name, and the
@@ -31,6 +32,45 @@ impl Reader {
 
         // The toolbar.
         let mut tools = Node::new("reader:tools", Role::Toolbar, "");
+        if let Some(row) = shown.read.as_ref().and_then(|r| r.row.as_ref()) {
+            if !row.trashed && cx.offers.later {
+                let node = Node::new(
+                    "reader:later",
+                    Role::Button,
+                    owl_words::later::TITLE.get(lang),
+                )
+                .disabled(!cx.linked);
+                tools = tools.child(if cx.linked {
+                    acts.click(
+                        node,
+                        Msg::Later(crate::later::Msg::Open(crate::later::From::Reader)),
+                    )
+                } else {
+                    node
+                });
+            }
+            let (key, words, act) = if row.trashed {
+                ("reader:untrash", triage::UNTRASH, Act::Untrash)
+            } else if row.inbox {
+                ("reader:archive", triage::ARCHIVE, Act::Archive)
+            } else {
+                ("reader:to-inbox", triage::TO_INBOX, Act::ToInbox)
+            };
+            for (key, words, act) in [
+                (key, words, act),
+                ("reader:unread", triage::UNREAD, Act::Unread),
+            ] {
+                if !cx.offers.allows(act) {
+                    continue;
+                }
+                let node = Node::new(key, Role::Button, words.get(lang)).disabled(!cx.linked);
+                tools = tools.child(if cx.linked {
+                    acts.click(node, Msg::Act(act))
+                } else {
+                    node
+                });
+            }
+        }
         let html: Vec<&Mail> = shown
             .mails
             .iter()
@@ -128,21 +168,40 @@ impl Reader {
             return out;
         };
         if let Some(row) = &read.row {
-            if row.important {
-                let name = row.who.split_whitespace().next().unwrap_or(&row.who);
-                out.push(Node::new(
-                    "reader:important",
-                    Role::Label,
-                    words::important(lang, name.to_owned()),
-                ));
+            if let Some(refused) = &row.refused {
+                let said = refused_said(cx, refused.words.as_deref().unwrap_or_default());
+                let record = refused.record.0;
+                out.push(Node::new("reader:refused", Role::Label, said));
+                for (key, words, retry) in [
+                    ("reader:retry", triage::RETRY, true),
+                    ("reader:leave", triage::LEAVE, false),
+                ] {
+                    let node = Node::new(key, Role::Button, words.get(lang)).disabled(!cx.linked);
+                    out.push(if cx.linked {
+                        acts.click(node, Msg::Refused { retry, record })
+                    } else {
+                        node
+                    });
+                }
             }
-            if row.unread {
-                let words = if cx.gmail() {
-                    words::UNREAD_GMAIL
-                } else {
-                    words::UNREAD_SERVER
-                };
-                out.push(Node::new("reader:unread", Role::Label, words.get(lang)));
+            if row.important
+                && let Some(important) = &read.important
+            {
+                let (said, mark) = important_said(lang, important);
+                out.push(Node::new("reader:important", Role::Label, said));
+                if mark {
+                    let node = Node::new(
+                        "reader:not-important",
+                        Role::Button,
+                        words::NOT_IMPORTANT.get(lang),
+                    )
+                    .disabled(!cx.linked);
+                    out.push(if cx.linked {
+                        acts.click(node, Msg::Act(Act::Unimportant))
+                    } else {
+                        node
+                    });
+                }
             }
         }
         if cx.gmail() && read.gm_thrid.is_some() {

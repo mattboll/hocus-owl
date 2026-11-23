@@ -9,8 +9,8 @@ use owl_types::AgentsRead;
 use owl_words::{Lang, account as account_words, number, settings as words, sheet, state};
 
 use super::{
-    At, Msg, Part, READS, Settings, apart_said, erase_line, kept_said, leaves, on, on_server_key,
-    sign_in_words,
+    At, DOES, Msg, Part, READS, Settings, apart_said, doing, erase_line, kept_said, leaves, on,
+    on_server_key, sign_in_words,
 };
 use crate::app::Message;
 use crate::fonts;
@@ -83,6 +83,13 @@ impl Settings {
             reads,
         ));
         s = s.push_maybe(self.refused(looks, Part::Read));
+        if rights.agents_read != AgentsRead::Nothing {
+            s = s.push(self.does(looks, rights));
+            s = s.push_maybe(self.refused(looks, Part::Do));
+        }
+        if let Some(folder) = self.archive_folder(settings) {
+            s = s.push(archive_in(looks, folder));
+        }
         if rights.agents_read == AgentsRead::AllButSetApart {
             s = self.set_apart(s, looks, settings);
         }
@@ -108,6 +115,25 @@ impl Settings {
                 .primary()
                 .on_press(on(Msg::Done)),
         )
+    }
+
+    /// "Ce qu'ils peuvent faire": its two choices, and what no setting
+    /// allows (`.note2`, 10 px under them).
+    fn does<'a>(&self, looks: &Looks<'_>, rights: &AccountRights) -> Element<'a, Message> {
+        let (look, lang) = (looks.look, looks.lang);
+        let doing = doing(rights.agents_do);
+        let does = DOES.into_iter().map(|(agents_do, title, line)| {
+            ui::choice(look, title.get(lang), doing == agents_do)
+                .line(line.get(lang))
+                .on_press(on(Msg::Do(agents_do)))
+                .into()
+        });
+        column![
+            ui::choices(look, words::AGENTS_DO.get(lang), does),
+            note2(look, words::NEVER.get(lang)),
+        ]
+        .spacing(10)
+        .into()
     }
 
     /// The connection: the address, its state, how it signs in, its
@@ -332,6 +358,29 @@ impl Looks<'_> {
         )
         .tone(Tone::Safe)
     }
+}
+
+/// A small line under what it qualifies (`.note2`).
+fn note2<'a>(look: Look, words: impl Into<String>) -> Element<'a, Message> {
+    ui::text(words.into())
+        .size(12.5)
+        .line_height(1.5)
+        .font(fonts::MANROPE)
+        .color(look.t.text2)
+        .into()
+}
+
+/// "Ranger", and where it puts a plain server's mail.
+fn archive_in<'a>(looks: &Looks<'_>, folder: String) -> Element<'a, Message> {
+    let (look, lang) = (looks.look, looks.lang);
+    column![
+        ui::text(words::ARCHIVE.get(lang))
+            .size(12.5)
+            .font(fonts::MANROPE_BOLD)
+            .color(look.t.dim),
+        note2(look, words::archive_in(lang, folder)),
+    ]
+    .into()
 }
 
 /// "Dans Travail, 4 conversations sont mises à part : …", and "Voir
