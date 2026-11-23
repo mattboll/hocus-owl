@@ -502,6 +502,13 @@ impl Phone<'_> {
         ]);
     }
 
+    /// Creates `mailbox`, as another client would (through the Gmail layer,
+    /// a label's own mailbox: what `STATUS` and `DELETE` name).
+    pub fn create(&self, mailbox: &str) {
+        self.dovecot
+            .doveadm(&["mailbox", "create", "-u", USER, mailbox]);
+    }
+
     /// Gives `mailbox` a new UIDVALIDITY, one above its own, as a server
     /// that rebuilt it would (SYNC-02).
     pub fn bump_uid_validity(&self, mailbox: &str) {
