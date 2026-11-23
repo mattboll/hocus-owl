@@ -13,6 +13,7 @@ use crate::fonts;
 use crate::theme::{Look, over};
 use crate::ui::avatar::avatar;
 use crate::ui::icon::{Icon, icon};
+use crate::ui::row::ground;
 use crate::ui::text;
 
 /// The card's margin above and below (`.fold{margin:4px 2px 6px}`).
@@ -211,7 +212,6 @@ impl<'a, Message: Clone + 'a> From<Head<Message>> for Element<'a, Message> {
         ]
         .spacing(9)
         .align_y(Alignment::Center);
-        let (hover, sel) = (t.hover, t.sel);
         let cursor = h.cursor;
         let radius = if h.open {
             Radius::new(0.0)
@@ -224,22 +224,13 @@ impl<'a, Message: Clone + 'a> From<Head<Message>> for Element<'a, Message> {
             .padding(8)
             .width(Length::Fill)
             .height(HEAD)
-            .style(move |_, status| {
-                let background = if cursor {
-                    Some(sel)
-                } else if matches!(status, button::Status::Hovered | button::Status::Pressed) {
-                    Some(hover)
-                } else {
-                    None
-                };
-                button::Style {
-                    background: background.map(Into::into),
-                    border: Border {
-                        radius,
-                        ..Border::default()
-                    },
-                    ..button::Style::default()
-                }
+            .style(move |_, status| button::Style {
+                background: ground(look, false, cursor, status).map(Into::into),
+                border: Border {
+                    radius,
+                    ..Border::default()
+                },
+                ..button::Style::default()
             });
         if let Some(message) = h.on_press {
             head = head.on_press(message);
@@ -350,27 +341,15 @@ impl<'a, Message: Clone + 'a> From<Mail<Message>> for Element<'a, Message> {
         .spacing(8)
         .align_y(Alignment::Center)
         .height(Length::Fill);
-        let (hover, sel, wash) = (t.hover, t.sel, look.accent.bg);
         let (open, cursor) = (m.open, m.cursor);
         let mut line = button(content)
             .padding(Padding::from([0.0, 4.0]).left(0.0))
             .width(Length::Fill)
             .height(MAIL)
-            .style(move |_, status| {
-                let background = if open {
-                    Some(wash)
-                } else if cursor {
-                    Some(sel)
-                } else if matches!(status, button::Status::Hovered | button::Status::Pressed) {
-                    Some(hover)
-                } else {
-                    None
-                };
-                button::Style {
-                    background: background.map(Into::into),
-                    border: Border::default().rounded(6.0),
-                    ..button::Style::default()
-                }
+            .style(move |_, status| button::Style {
+                background: ground(look, open, cursor, status).map(Into::into),
+                border: Border::default().rounded(6.0),
+                ..button::Style::default()
             });
         if let Some(message) = m.on_press {
             line = line.on_press(message);

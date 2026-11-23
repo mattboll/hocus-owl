@@ -335,8 +335,6 @@ impl<'a, Message: Clone + 'a> From<Row<Message>> for Element<'a, Message> {
             .align_y(Alignment::Center)
             .height(Length::Fill);
         let (open, cursor) = (r.open, r.cursor);
-        let wash = look.accent.bg;
-        let (hover, sel) = (t.hover, t.sel);
         let mut body = button(content)
             .padding(Padding {
                 top: 7.0,
@@ -346,26 +344,29 @@ impl<'a, Message: Clone + 'a> From<Row<Message>> for Element<'a, Message> {
             })
             .width(Length::Fill)
             .height(height)
-            .style(move |_, status| {
-                let background = if open {
-                    Some(wash)
-                } else if cursor {
-                    Some(sel)
-                } else if matches!(status, button::Status::Hovered | button::Status::Pressed) {
-                    Some(hover)
-                } else {
-                    None
-                };
-                button::Style {
-                    background: background.map(Into::into),
-                    border: Border::default().rounded(10.0),
-                    ..button::Style::default()
-                }
+            .style(move |_, status| button::Style {
+                background: ground(look, open, cursor, status).map(Into::into),
+                border: Border::default().rounded(10.0),
+                ..button::Style::default()
             });
         if let Some(message) = r.on_press {
             body = body.on_press(message);
         }
         row![bar(look, open, height), body].into()
+    }
+}
+
+/// A line's ground in a list: the account's wash when open, else the
+/// cursor's, else the pointer's over it.
+pub fn ground(look: Look, open: bool, cursor: bool, status: button::Status) -> Option<Color> {
+    if open {
+        Some(look.accent.bg)
+    } else if cursor {
+        Some(look.t.sel)
+    } else if matches!(status, button::Status::Hovered | button::Status::Pressed) {
+        Some(look.t.hover)
+    } else {
+        None
     }
 }
 
