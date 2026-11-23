@@ -23,17 +23,26 @@
 //! On a plain server, leaving the inbox is a move (`UID MOVE`, or without
 //! MOVE a copy checked by `COPYUID`, then `\Deleted` and `UID EXPUNGE` of
 //! exactly those UIDs: SYNC-04) to the archive folder, which the first
-//! Ranger creates when the server has none; moves need UIDPLUS.
+//! Ranger creates when the server has none, or to a Plus tard day's
+//! folder, created when missing; moves need UIDPLUS.
+//!
+//! A Plus tard return (a record of origin `later`) is decided as an undo,
+//! and more: a message whose Plus tard labels are all gone from the server
+//! is left alone, whatever else changed (the phone dealt with it). Once
+//! nothing waits, on Gmail, the past days' labels hocus-owl created are
+//! removed where `STATUS` says they are empty ([`Sender::tidying`]).
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Arc, Mutex};
 
-use owl_imap::{Archive, Delta, Fetched, Flag, GestureSession, Item, Kind, Label, uid_set};
+use owl_imap::{
+    Archive, Deleted, Delta, Fetched, Flag, GestureSession, Item, Kind, Label, uid_set,
+};
 use owl_store::{
     Answer, Answered, Attribute, Outcome, Place, Record, RecordId, RecordState, StoreError,
     TargetResult, TargetState,
 };
-use owl_types::{GestureKind, LocalId, Origin, Uid, UidValidity, later_day};
+use owl_types::{GestureKind, LocalId, Origin, Uid, UidValidity, later_day, later_label};
 use tokio::sync::watch;
 
 use crate::copy::CopyError;
@@ -88,6 +97,12 @@ pub struct Sender<'s, S> {
     selected: Mutex<Option<String>>,
     /// The archive folder was created in this sending.
     archive_made: Mutex<bool>,
+    /// The Plus tard folders made or found in this sending: their names on
+    /// the wire, by label.
+    later_made: Mutex<BTreeMap<String, String>>,
+    /// Today, here (`YYYY-MM-DD`): the past days' labels hocus-owl created
+    /// are removed once nothing waits. `None`: not in this sending.
+    today: Option<String>,
     /// Whether the session's rules are still the settings', asked before
     /// each record.
     fresh: Option<&'s (dyn Fn() -> bool + Sync)>,
@@ -233,8 +248,18 @@ impl<'s, S: Storage> Sender<'s, S> {
             storage,
             selected: Mutex::new(None),
             archive_made: Mutex::new(false),
+            later_made: Mutex::new(BTreeMap::new()),
+            today: None,
             fresh: None,
         }
+    }
+
+    /// Once nothing waits, on Gmail, removes the Plus tard labels hocus-owl
+    /// created for days before `today` (`YYYY-MM-DD`, here) that `STATUS`
+    /// says are empty (triage.md section 12, "Safety", case 1).
+    pub fn tidying(mut self, today: Option<String>) -> Self {
+        self.today = today;
+        self
     }
 
     /// Asks `fresh` before each record whether the session still holds the
@@ -287,6 +312,9 @@ impl<'s, S: Storage> Sender<'s, S> {
         loop {
             let list = self.store(|s| s.to_send()).await?;
             if list.is_empty() {
+                if let (true, Some(today)) = (server.gmail, &self.today) {
+                    self.tidy(session, today).await?;
+                }
                 return Ok(Sent::All);
             }
             for (id, state) in list {
@@ -299,7 +327,7 @@ impl<'s, S: Storage> Sender<'s, S> {
                 if !matches!(record.state, RecordState::Waiting | RecordState::Checking) {
                     continue;
                 }
-                if !sendable(&record, &server) {
+                if !sendable(&record) {
                     tracing::info!(
                         record = id.0,
                         kind = record.kind.name(),
@@ -438,10 +466,11 @@ impl<'s, S: Storage> Sender<'s, S> {
             .collect();
         // An undo, or a return, decides from the server's state: what is no
         // longer as the record found it is the phone's (section 2).
-        let undo = record.undoes.is_some() || record.who.origin == Origin::Later;
+        let returning = record.who.origin == Origin::Later;
+        let undo = record.undoes.is_some() || returning;
         let deciding = undo && record.state == RecordState::Sending;
         let mut step = 0u32;
-        self.read(session, server, &mut runs, deciding)
+        self.read(session, server, &mut runs, deciding, returning)
             .await
             .map_err(|f| self.stop(f, false))?;
         if server.gmail {
@@ -515,6 +544,7 @@ impl<'s, S: Storage> Sender<'s, S> {
         server: &Server,
         runs: &mut [Run],
         deciding: bool,
+        returning: bool,
     ) -> Result<(), Failure> {
         *self.selected() = None;
         let now = if server.gmail {
@@ -539,8 +569,8 @@ impl<'s, S: Storage> Sender<'s, S> {
             run.answer.flags.clone_from(&now.flags);
             run.answer.labels.clone_from(&now.labels);
             if !server.gmail
-                && run.before.contains_key(&Attribute::Inbox)
-                && !run.want.contains_key(&Attribute::Inbox)
+                && destination(&intent(&run.before)).is_some()
+                && destination(&run.want).is_none()
             {
                 // Moved already (by this record before a cut, or the
                 // phone): the place it left is no longer its own.
@@ -563,6 +593,9 @@ impl<'s, S: Storage> Sender<'s, S> {
                 } else {
                     TargetResult::Done
                 });
+            } else if returning && later_gone(&run.before, now) {
+                // The phone dealt with it (section 8): nothing comes back.
+                run.result = Some(TargetResult::Moot);
             }
         }
         Ok(())
@@ -816,7 +849,7 @@ impl<'s, S: Storage> Sender<'s, S> {
         // Flags first, where the message is now: a stop before its move
         // leaves it read in the inbox, or unread in the archive.
         let mut flags: BTreeMap<(bool, Attribute), Vec<usize>> = BTreeMap::new();
-        let mut moving = Vec::new();
+        let mut moving: BTreeMap<Dest, Vec<usize>> = BTreeMap::new();
         for (i, run) in runs.iter().enumerate() {
             if run.result.is_some() {
                 continue;
@@ -835,11 +868,12 @@ impl<'s, S: Storage> Sender<'s, S> {
                             .or_default()
                             .push(i);
                     }
-                    Attribute::Inbox => moving.push(i),
-                    // Plus tard's folders come with its own lot; checked by
-                    // `sendable`.
-                    Attribute::Label(_) | Attribute::Trash => {}
+                    // The inbox and Plus tard's days are places: below.
+                    Attribute::Inbox | Attribute::Label(_) | Attribute::Trash => {}
                 }
+            }
+            if let Some(dest) = destination(&run.want) {
+                moving.entry(dest).or_default().push(i);
             }
         }
         for ((remove, attribute), members) in flags {
@@ -849,27 +883,109 @@ impl<'s, S: Storage> Sender<'s, S> {
             )
             .await?;
         }
-        let (into, out): (Vec<usize>, Vec<usize>) = moving
-            .into_iter()
-            .filter(|i| runs[*i].result.is_none())
-            .partition(|i| runs[*i].want.get(&Attribute::Inbox) == Some(&true));
-        if !out.is_empty() {
-            let Some(archive) = server.archive.clone() else {
-                return Err(Stop::Bug(owl_imap_misuse(
-                    "no archive folder on a plain server",
-                )));
-            };
-            let made = *self.archive_made.lock().unwrap_or_else(|e| e.into_inner());
-            if !archive.listed && !made {
-                self.create_archive(session, &archive).await?;
-                *self.archive_made.lock().unwrap_or_else(|e| e.into_inner()) = true;
+        for (dest, members) in moving {
+            let members: Vec<usize> = members
+                .into_iter()
+                .filter(|i| runs[*i].result.is_none())
+                .collect();
+            if members.is_empty() {
+                continue;
             }
-            self.move_op(session, server, id, runs, &out, &archive.wire, step)
+            let to = match &dest {
+                Dest::Inbox => "INBOX".to_owned(),
+                Dest::Archive => {
+                    let Some(archive) = server.archive.clone() else {
+                        return Err(Stop::Bug(owl_imap_misuse(
+                            "no archive folder on a plain server",
+                        )));
+                    };
+                    let made = *self.archive_made.lock().unwrap_or_else(|e| e.into_inner());
+                    if !archive.listed && !made {
+                        self.create_archive(session, &archive).await?;
+                        *self.archive_made.lock().unwrap_or_else(|e| e.into_inner()) = true;
+                    }
+                    archive.wire
+                }
+                Dest::Later(label) => match self.later_folder(session, label).await? {
+                    Some(wire) => wire,
+                    None => {
+                        for i in &members {
+                            runs[*i].result = Some(TargetResult::Refused(
+                                "hocus-owl cannot name this day's folder on this server".to_owned(),
+                            ));
+                        }
+                        continue;
+                    }
+                },
+            };
+            self.move_op(session, server, id, runs, &members, &to, step)
                 .await?;
         }
-        if !into.is_empty() {
-            self.move_op(session, server, id, runs, &into, "INBOX", step)
-                .await?;
+        Ok(())
+    }
+
+    /// A Plus tard day's folder on a plain server, on the wire: made when
+    /// missing (`CREATE`, which says so when it exists), once a sending.
+    /// `None` when the server cannot name it.
+    async fn later_folder(
+        &self,
+        session: &mut GestureSession,
+        label: &str,
+    ) -> Result<Option<String>, Stop> {
+        let known = self
+            .later_made
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(label)
+            .cloned();
+        if let Some(wire) = known {
+            return Ok(Some(wire));
+        }
+        let Some(name) = session.later_folder(label) else {
+            return Ok(None);
+        };
+        let created = session
+            .create(&name)
+            .await
+            .map_err(|e| self.stop(failure(e, None), false))?;
+        if !created.existed {
+            tracing::info!("a Plus tard day's folder created");
+        }
+        self.later_made
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(label.to_owned(), created.wire.clone());
+        Ok(Some(created.wire))
+    }
+
+    /// The past days' Plus tard labels hocus-owl created, removed on Gmail
+    /// where `STATUS`, just before, says they are empty: a label is not
+    /// mail, and no mail is touched. One the server no longer has is
+    /// forgotten; one holding mail stays.
+    async fn tidy(&self, session: &mut GestureSession, today: &str) -> Result<(), CopyError> {
+        let day = today.to_owned();
+        let names = self.store(move |s| s.own_later_past(&day)).await?;
+        for name in names {
+            if let Err(e) = session.own(&name) {
+                tracing::warn!(error = %e, "a Plus tard label not of this account's roots");
+                continue;
+            }
+            let gone = match session.delete_later(&name, today).await {
+                Ok(Deleted::Deleted) => {
+                    tracing::info!("a past, empty Plus tard label removed");
+                    true
+                }
+                Ok(Deleted::Gone) => true,
+                Ok(Deleted::NotEmpty) => false,
+                Err(e) if matches!(e.kind(), Kind::Misuse(_)) => {
+                    tracing::warn!(error = %e, "a Plus tard label left");
+                    false
+                }
+                Err(e) => return Err(CopyError::Imap(e)),
+            };
+            if gone {
+                self.store(move |s| s.forget_own(&name)).await?;
+            }
         }
         Ok(())
     }
@@ -913,20 +1029,28 @@ impl<'s, S: Storage> Sender<'s, S> {
             }
             return Ok(());
         }
-        let into = to.eq_ignore_ascii_case("INBOX");
         let mut by_mailbox: BTreeMap<String, Vec<(usize, Uid)>> = BTreeMap::new();
         for &i in members {
-            let from = runs[i].places.iter().find(|p| {
-                let inbox = is_inbox(p);
-                folder(p) && if into { !inbox } else { inbox }
-            });
+            // From the inbox first, else the folder it is in (the archive,
+            // a Plus tard day's), never where it goes.
+            let from = {
+                let places = || {
+                    runs[i]
+                        .places
+                        .iter()
+                        .filter(|p| folder(p) && p.uid.mailbox != to)
+                };
+                places().find(|p| is_inbox(p)).or_else(|| places().next())
+            };
             match from {
                 Some(p) => by_mailbox
                     .entry(p.uid.mailbox.clone())
                     .or_default()
                     .push((i, p.uid.clone())),
                 // Not where it had to be: the phone moved it (SYNC-05).
-                None => drop(runs[i].want.remove(&Attribute::Inbox)),
+                None => runs[i]
+                    .want
+                    .retain(|a, _| !matches!(a, Attribute::Inbox) && !is_later(a)),
             }
         }
         for (mailbox, members) in by_mailbox {
@@ -1072,22 +1196,70 @@ impl<'s, S: Storage> Sender<'s, S> {
     }
 }
 
-/// Whether the sender sends this record now: Plus tard on a plain server
-/// and the Trash come with their own lots (tickets 5 and 6).
-fn sendable(record: &Record, server: &Server) -> bool {
-    match record.kind {
+/// Whether the sender sends this record now: the Trash comes with its own
+/// lot (ticket 6), drafts with Sprint 7.
+fn sendable(record: &Record) -> bool {
+    !matches!(
+        record.kind,
         GestureKind::Trash
-        | GestureKind::Untrash
-        | GestureKind::CreateDraft
-        | GestureKind::UpdateDraft => false,
-        _ if server.gmail => true,
-        _ => !record.targets.iter().any(|t| {
-            t.state == TargetState::Waiting
-                && t.before
-                    .keys()
-                    .any(|a| matches!(a, Attribute::Label(name) if later_day(name).is_some()))
-        }),
+            | GestureKind::Untrash
+            | GestureKind::CreateDraft
+            | GestureKind::UpdateDraft
+    )
+}
+
+/// Where a plain server's message goes for what is still to send: a Plus
+/// tard day's folder; the inbox; out of the inbox, or out of Plus tard
+/// without going back to the inbox (an undo from Tout le courrier), the
+/// archive. `None`: it stays where it is.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+enum Dest {
+    Inbox,
+    Archive,
+    /// By the day's label (`Plus tard/2026-12-03`).
+    Later(String),
+}
+
+fn destination(want: &BTreeMap<Attribute, bool>) -> Option<Dest> {
+    let later = want.iter().find_map(|(a, value)| match a {
+        Attribute::Label(name) if *value && later_day(name).is_some() => Some(name.clone()),
+        _ => None,
+    });
+    if let Some(label) = later {
+        return Some(Dest::Later(label));
     }
+    match want.get(&Attribute::Inbox) {
+        Some(true) => Some(Dest::Inbox),
+        Some(false) => Some(Dest::Archive),
+        None if want.iter().any(|(a, value)| !*value && is_later(a)) => Some(Dest::Archive),
+        None => None,
+    }
+}
+
+/// What a record wants of a target: each attribute it changes, set.
+fn intent(before: &BTreeMap<Attribute, bool>) -> BTreeMap<Attribute, bool> {
+    before.iter().map(|(a, was)| (a.clone(), !*was)).collect()
+}
+
+fn is_later(attribute: &Attribute) -> bool {
+    matches!(attribute, Attribute::Label(name) if later_day(name).is_some())
+}
+
+/// A return's target whose Plus tard labels are all gone from the server:
+/// the phone dealt with it, and nothing comes back (section 8).
+fn later_gone(before: &BTreeMap<Attribute, bool>, now: &Now) -> bool {
+    let labels: Vec<&Attribute> = before
+        .iter()
+        .filter(|(a, was)| **was && is_later(a))
+        .map(|(a, _)| a)
+        .collect();
+    !labels.is_empty() && labels.iter().all(|a| !now.get(a))
+}
+
+/// A plain server's folder as the journal names it: a Plus tard day's by
+/// its label, whatever the server's delimiter.
+fn folder_name(mailbox: &str) -> String {
+    later_label(mailbox).unwrap_or_else(|| mailbox.to_owned())
 }
 
 /// A folder a plain server's gesture moves mail in and out of: INBOX, the
@@ -1281,16 +1453,22 @@ async fn find_moved(
         .iter()
         .filter(|r| r.result.is_none() && !now.contains_key(&r.message))
     {
-        let (Some(was), Some(id)) = (run.before.get(&Attribute::Inbox), &run.message_id) else {
+        let Some(id) = &run.message_id else {
             continue;
         };
-        let to = if *was {
-            match &server.archive {
+        let to = match destination(&intent(&run.before)) {
+            Some(Dest::Inbox) => "INBOX".to_owned(),
+            Some(Dest::Archive) => match &server.archive {
                 Some(archive) if archive.listed => archive.wire.clone(),
                 _ => continue,
-            }
-        } else {
-            "INBOX".to_owned()
+            },
+            // A day's folder: its name on the wire is its name, Plus
+            // tard's roots being ASCII.
+            Some(Dest::Later(label)) => match session.later_folder(&label) {
+                Some(folder) => folder,
+                None => continue,
+            },
+            None => continue,
         };
         by_mailbox
             .entry(to)
@@ -1339,7 +1517,7 @@ async fn find_moved(
             let mut found = now_of(&f, false, &at);
             found.inbox = mailbox.eq_ignore_ascii_case("INBOX");
             if !found.inbox {
-                found.names.insert(mailbox.clone());
+                found.names.insert(folder_name(&mailbox));
             }
             now.insert(message, found);
         }
@@ -1382,7 +1560,7 @@ async fn fetch_in(
                     if !gmail {
                         now.inbox = inbox;
                         if !inbox {
-                            now.names.insert(at.mailbox.clone());
+                            now.names.insert(folder_name(&at.mailbox));
                         }
                     }
                     out.insert(*message, now);
@@ -1395,7 +1573,7 @@ async fn fetch_in(
                         seen.flags = now.flags;
                         seen.modseq = now.modseq;
                     } else {
-                        seen.names.insert(at.mailbox.clone());
+                        seen.names.insert(folder_name(&at.mailbox));
                     }
                 }
             }
