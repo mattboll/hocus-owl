@@ -8,39 +8,46 @@
 //! the keyring and the store, and a sheet shows what it answers.
 
 pub mod add;
+mod asked;
 pub mod keys;
+mod parts;
 pub mod reconnect;
+mod refused;
 pub mod settings;
 
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use iced::widget::{Id, row, text};
-use iced::{Alignment, Element, Subscription, Task};
+use iced::widget::Id;
+use iced::{Element, Subscription, Task};
 use owl_config::{Colour, Presence, SignInMethod};
 use owl_link::{
-    AccountRights, AddAccount, AddAccountAnswer, AgentsRightsAnswer, AppPassword, CallError,
-    Client, CopyFacts, DesktopAccountsAnswer, DoneAnswer, FoundServer, Problem, Request,
-    StartCopyAnswer, StatusAnswer, SurveyEvent, SyncStatus, TrySignInAnswer,
+    AccountRights, AddAccountAnswer, AppPassword, Client, CopyFacts, DesktopAccountsAnswer,
+    DoneAnswer, FoundServer, Problem, StartCopyAnswer, StatusAnswer, SurveyEvent, SyncStatus,
+    TrySignInAnswer,
 };
 use owl_store::{AgentsApart, ApartCounts};
 use owl_types::{AccountId, AgentsRead, Reason};
-use owl_words::{Lang, Text, account as account_words, add as words, sign_in};
-use serde::de::DeserializeOwned;
+use owl_words::Lang;
 
-use crate::a11y::{Acts, Node, Role, join};
+use crate::a11y::{Acts, Node};
 use crate::app::Message;
 use crate::clock::Clock;
 use crate::desktop::Desktop;
-use crate::fonts;
 use crate::list::Place;
 use crate::stores::{Store, StoreFailure};
-use crate::theme::{Accent, Look, Scheme, parse};
+use crate::theme::{Accent, Look, Scheme};
 use crate::ui;
 
 pub use add::Add;
+use asked::asked;
+use parts::{
+    button_described, colours, colours_described, field_described, note_described, presences,
+    presences_described,
+};
 pub use reconnect::Reconnect;
+pub use refused::{Signing, is_gmail_address, is_gmail_server, refused};
 pub use settings::Settings;
 
 /// What the window holds of the accounts, for a sheet.
@@ -689,388 +696,8 @@ impl Seen<'_> {
     }
 }
 
-/// "Couleur": the six colours as swatches, `chosen` ringed.
-pub(super) fn colours<'a>(
-    look: Look,
-    lang: Lang,
-    chosen: &Colour,
-    on: impl Fn(Colour) -> Message,
-) -> Element<'a, Message> {
-    let swatches = COLOURS.iter().filter_map(|hex| {
-        let colour = Colour::try_from((*hex).to_owned()).ok()?;
-        Some((parse(hex)?, on(colour)))
-    });
-    row![
-        text(account_words::COLOUR.get(lang))
-            .size(12.5)
-            .font(fonts::MANROPE_SEMIBOLD)
-            .color(look.t.dim)
-            .width(110),
-        ui::swatches(look, swatches, parse(chosen.as_str())),
-    ]
-    .spacing(10)
-    .align_y(Alignment::Center)
-    .into()
-}
-
-/// The three presences, each its words.
-const PRESENCES: [(Presence, Text, Text); 3] = [
-    (
-        Presence::Notify,
-        account_words::NOTIFY,
-        account_words::NOTIFY_LINE,
-    ),
-    (
-        Presence::Window,
-        account_words::WINDOW,
-        account_words::WINDOW_LINE,
-    ),
-    (
-        Presence::OnDemand,
-        account_words::ON_DEMAND,
-        account_words::ON_DEMAND_LINE,
-    ),
-];
-
-/// "Ce compte": the three presences, `chosen` checked.
-pub(super) fn presences<'a>(
-    look: Look,
-    lang: Lang,
-    chosen: Presence,
-    on: impl Fn(Presence) -> Message,
-) -> Element<'a, Message> {
-    let cards = PRESENCES.into_iter().map(|(presence, title, line)| {
-        ui::choice(look, title.get(lang), chosen == presence)
-            .line(line.get(lang))
-            .on_press(on(presence))
-            .into()
-    });
-    ui::choices(look, account_words::PRESENCE.get(lang), cards)
-}
-
-/// "Couleur" for screen readers: the six swatches, `chosen` checked.
-fn colours_described(
-    lang: Lang,
-    key: &str,
-    chosen: &Colour,
-    on: impl Fn(Colour) -> Message,
-    acts: &mut Acts<Message>,
-) -> Node {
-    let name = account_words::COLOUR.get(lang);
-    let mut group = Node::new(format!("{key}:colour"), Role::RadioGroup, name);
-    for (n, hex) in COLOURS.iter().enumerate() {
-        let Ok(colour) = Colour::try_from((*hex).to_owned()) else {
-            continue;
-        };
-        let swatch = Node::new(
-            format!("{key}:colour:{n}"),
-            Role::RadioButton,
-            join(&[name, &(n + 1).to_string()]),
-        )
-        .checked(chosen.as_str().eq_ignore_ascii_case(hex))
-        .set(n + 1, COLOURS.len());
-        group = group.child(acts.click(swatch, on(colour)));
-    }
-    group
-}
-
-/// "Ce compte" for screen readers: the three presences, `chosen` checked.
-fn presences_described(
-    lang: Lang,
-    key: &str,
-    chosen: Presence,
-    on: impl Fn(Presence) -> Message,
-    acts: &mut Acts<Message>,
-) -> Node {
-    let mut group = Node::new(
-        format!("{key}:presence"),
-        Role::RadioGroup,
-        account_words::PRESENCE.get(lang),
-    );
-    for (n, (presence, title, line)) in PRESENCES.into_iter().enumerate() {
-        let card = Node::new(
-            format!("{key}:presence:{n}"),
-            Role::RadioButton,
-            title.get(lang),
-        )
-        .describe(line.get(lang))
-        .checked(chosen == presence)
-        .set(n + 1, PRESENCES.len());
-        group = group.child(acts.click(card, on(presence)));
-    }
-    group
-}
-
-/// A sheet's button for screen readers: pressed as by the pointer, or
-/// shown disabled when it cannot be yet.
-fn button_described(
-    acts: &mut Acts<Message>,
-    key: impl Into<String>,
-    label: impl Into<String>,
-    on_press: Option<Message>,
-) -> Node {
-    let node = Node::new(key, Role::Button, label);
-    match on_press {
-        Some(message) => acts.click(node, message),
-        None => node.disabled(true),
-    }
-}
-
-/// A field for screen readers: its label and what it holds; a password's
-/// never.
-fn field_described(key: impl Into<String>, label: &str, value: &str, password: bool) -> Node {
-    if password {
-        Node::new(key, Role::PasswordField, label)
-    } else {
-        Node::new(key, Role::TextField, label).value(value)
-    }
-}
-
-/// What a sheet says as it changes (a refusal, a wait, what was found):
-/// read out politely.
-fn note_described(key: impl Into<String>, words: impl Into<String>) -> Node {
-    Node::new(key, Role::Status, words).polite()
-}
-
 fn default_colour() -> Colour {
     Colour::try_from(COLOURS[0].to_owned()).unwrap_or_else(|_| unreachable!("a colour"))
-}
-
-/// The link's failure as a refusal.
-fn problem_of(error: CallError) -> Problem {
-    match error {
-        CallError::Answer(problem) => problem,
-        CallError::Link(e) => Problem::new("link", e.to_string()),
-    }
-}
-
-/// `ask` of the background process; its answer back to sheet `n`.
-fn asked(client: Option<Arc<Client>>, n: u64, ask: Ask) -> Task<Message> {
-    fn call<T: DeserializeOwned + Send + 'static>(
-        client: Option<Arc<Client>>,
-        request: Request,
-        n: u64,
-        answer: impl Fn(Result<T, Problem>) -> Answer + Send + 'static,
-    ) -> Task<Message> {
-        Task::perform(
-            async move {
-                match client {
-                    Some(client) => client.typed::<T>(request).await.map_err(problem_of),
-                    None => Err(Problem::new(
-                        "link",
-                        "The background process does not answer.",
-                    )),
-                }
-            },
-            move |result| Message::Sheet(Msg::Answer(n, Box::new(answer(result)))),
-        )
-    }
-    match ask {
-        Ask::DesktopAccounts => call(client, Request::DesktopAccounts, n, Answer::Desktop),
-        Ask::FindServer(address) => {
-            let asked = address.clone();
-            call(client, Request::FindServer { address }, n, move |r| {
-                Answer::Found(asked.clone(), r)
-            })
-        }
-        Ask::TrySignIn {
-            address,
-            sign_in,
-            goa_account,
-            server,
-            app_password,
-        } => call(
-            client,
-            Request::TrySignIn {
-                address,
-                sign_in,
-                goa_account,
-                server,
-                app_password,
-            },
-            n,
-            Answer::Tried,
-        ),
-        Ask::AddAccount {
-            attempt,
-            name,
-            colour,
-            presence,
-        } => call(
-            client,
-            Request::AddAccount(AddAccount::Attempt {
-                attempt,
-                name,
-                colour: Some(colour),
-                presence,
-            }),
-            n,
-            Answer::Added,
-        ),
-        Ask::SetAccount {
-            account,
-            name,
-            colour,
-            presence,
-        } => call(
-            client,
-            Request::SetAccount {
-                account,
-                name: Some(name),
-                colour: Some(colour),
-                presence: Some(presence),
-                set_apart_secrets: None,
-                set_apart_confidential: None,
-            },
-            n,
-            Answer::Set,
-        ),
-        Ask::StartCopy(account) => call(client, Request::StartCopy { account }, n, Answer::Started),
-        Ask::ForgetAttempt(attempt) => call(
-            client,
-            Request::ForgetAttempt { attempt },
-            n,
-            Answer::Forgot,
-        ),
-        Ask::Reconnect {
-            account,
-            app_password,
-        } => call(
-            client,
-            Request::Reconnect {
-                account,
-                app_password,
-            },
-            n,
-            Answer::Reconnected,
-        ),
-        Ask::Setting(account, setting) => {
-            let asked = setting.clone();
-            let rights = move |r: Result<AccountRights, Problem>| {
-                Answer::Setting(asked.clone(), r.map(|r| Some(Box::new(r))))
-            };
-            let set = |name, colour, presence, secrets, confidential| Request::SetAccount {
-                account: account.clone(),
-                name,
-                colour,
-                presence,
-                set_apart_secrets: secrets,
-                set_apart_confidential: confidential,
-            };
-            match setting {
-                Setting::Name(name) => {
-                    call(client, set(Some(name), None, None, None, None), n, rights)
-                }
-                Setting::Colour(c) => call(client, set(None, Some(c), None, None, None), n, rights),
-                Setting::Presence(p) => {
-                    call(client, set(None, None, Some(p), None, None), n, rights)
-                }
-                Setting::Secrets(on) => {
-                    call(client, set(None, None, None, Some(on), None), n, rights)
-                }
-                Setting::Confidential(on) => {
-                    call(client, set(None, None, None, None, Some(on)), n, rights)
-                }
-                Setting::Senders(senders) => call(
-                    client,
-                    Request::SetApartSenders {
-                        account: account.clone(),
-                        senders,
-                    },
-                    n,
-                    rights,
-                ),
-                Setting::Read(read) => call(
-                    client,
-                    Request::SetAgentsRights {
-                        account: account.to_string(),
-                        read,
-                    },
-                    n,
-                    move |r: Result<AgentsRightsAnswer, Problem>| {
-                        Answer::Setting(Setting::Read(read), r.map(|_| None))
-                    },
-                ),
-            }
-        }
-        Ask::Agents(on) => call(client, Request::SetAgents { on }, n, move |r| {
-            Answer::Agents(on, r)
-        }),
-        Ask::Remove { account, keep } => call(
-            client,
-            Request::RemoveAccount { account, keep },
-            n,
-            move |r| Answer::Removed(keep, r),
-        ),
-        Ask::Erase(account) => call(client, Request::EraseCopy { account }, n, Answer::Erased),
-        Ask::Status => call(client, Request::Status, n, Answer::Status),
-    }
-}
-
-/// Who a refused sign-in was: its address, and its server.
-#[derive(Debug, Clone, Copy)]
-pub struct Signing<'a> {
-    pub address: &'a str,
-    /// `host:port`, or none for GNOME's accounts (Gmail's).
-    pub server: Option<&'a str>,
-    /// The server is Gmail's: "Gmail" is said, else "le serveur".
-    pub gmail: bool,
-}
-
-/// A refused sign-in in the catalogue's words (copy.md section 5),
-/// naming the address: its reason's, said for a sheet (no "trying
-/// again": nothing is tried again until the user asks); another refusal
-/// by its code.
-pub fn refused(lang: Lang, problem: &Problem, who: Signing<'_>) -> String {
-    let service = if who.gmail {
-        sign_in::service::GMAIL.get(lang)
-    } else {
-        sign_in::service::SERVER.get(lang)
-    };
-    let address = who.address;
-    let reason = Reason::ALL.into_iter().find(|r| r.as_str() == problem.code);
-    match reason {
-        Some(Reason::GoaAttention) => sign_in::goa_attention(lang, address),
-        Some(Reason::GoaMissing) => sign_in::goa_missing(lang, address),
-        Some(Reason::GoaMailOff) => sign_in::goa_mail_off(lang, address),
-        Some(Reason::PasswordRefused) if who.gmail => {
-            sign_in::password_refused(lang, sign_in::PasswordRefused { address, service })
-        }
-        Some(Reason::PasswordRefused) => words::PASSWORD_REFUSED.get(lang).to_owned(),
-        Some(Reason::AppPasswordRequired) => {
-            sign_in::app_password_required(lang, sign_in::AppPasswordRequired { address, service })
-        }
-        Some(Reason::ImapOff) => sign_in::imap_off(lang, address),
-        Some(Reason::Connections) => {
-            words::connections(lang, words::Connections { address, service })
-        }
-        Some(Reason::ServerLimit) => {
-            words::server_limit(lang, words::ServerLimit { address, service })
-        }
-        Some(Reason::Certificate) => {
-            let host = who
-                .server
-                .and_then(|s| s.rsplit_once(':').map(|(h, _)| h))
-                .unwrap_or("imap.gmail.com");
-            words::certificate(lang, host)
-        }
-        Some(Reason::Budget | Reason::Bug) | None => {
-            crate::words::refusal(lang, problem).to_owned()
-        }
-    }
-}
-
-/// The server's host is Gmail's.
-pub fn is_gmail_server(server: &str) -> bool {
-    let host = server.rsplit_once(':').map_or(server, |(h, _)| h);
-    host.eq_ignore_ascii_case("imap.gmail.com")
-}
-
-/// An address at Gmail itself.
-pub fn is_gmail_address(address: &str) -> bool {
-    address.rsplit_once('@').is_some_and(|(_, d)| {
-        d.eq_ignore_ascii_case("gmail.com") || d.eq_ignore_ascii_case("googlemail.com")
-    })
 }
 
 /// The ids a test types into.
@@ -1103,66 +730,5 @@ pub mod ids {
 
     pub fn sender() -> Id {
         Id::new("settings-sender")
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn each_sign_in_refusal_has_its_words_naming_the_address() {
-        let gmail = Signing {
-            address: "ada@gmail.com",
-            server: Some("imap.gmail.com:993"),
-            gmail: true,
-        };
-        let elsewhere = Signing {
-            address: "leo@lycee.example",
-            server: Some("imap.lycee.example:993"),
-            gmail: false,
-        };
-        for lang in Lang::ALL {
-            let other = crate::words::refusal(lang, &Problem::new("other", "x"));
-            let mut said = Vec::new();
-            for reason in Reason::ALL {
-                let problem = Problem::new(reason.as_str(), "English words");
-                let words = refused(lang, &problem, gmail);
-                match reason {
-                    Reason::Budget | Reason::Bug => assert_eq!(words, other, "{reason:?}"),
-                    Reason::Certificate => assert!(words.contains("imap.gmail.com"), "{words}"),
-                    _ => assert!(words.contains("ada@gmail.com"), "{reason:?}: {words}"),
-                }
-                assert!(!words.contains("English"), "{words}");
-                said.push(words);
-            }
-            let distinct: std::collections::BTreeSet<_> = said.iter().collect();
-            assert_eq!(distinct.len(), Reason::ALL.len() - 1, "{said:?}");
-            // Off Gmail, the server refuses its own password.
-            let problem = Problem::new("password_refused", "x");
-            assert_eq!(
-                refused(lang, &problem, elsewhere),
-                words::PASSWORD_REFUSED.get(lang)
-            );
-            assert!(!refused(lang, &Problem::new("connections", "x"), elsewhere).contains("Gmail"));
-        }
-        assert_eq!(
-            refused(
-                Lang::French,
-                &Problem::new("app_password_required", "x"),
-                gmail
-            ),
-            "Gmail veut un mot de passe d’application pour ada@gmail.com, pas le mot de passe du \
-             compte."
-        );
-    }
-
-    #[test]
-    fn gmail_is_told_by_its_server_or_its_address() {
-        assert!(is_gmail_server("imap.gmail.com:993"));
-        assert!(is_gmail_server("IMAP.gmail.com"));
-        assert!(!is_gmail_server("imap.lycee.example:993"));
-        assert!(is_gmail_address("Ada@GoogleMail.com"));
-        assert!(!is_gmail_address("ada@workspace.example"));
     }
 }
