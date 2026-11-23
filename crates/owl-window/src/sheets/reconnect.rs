@@ -191,6 +191,15 @@ impl Reconnect {
         }
     }
 
+    /// The password step's title: Gmail's app password, or the server's.
+    fn password_title(&self, lang: Lang) -> String {
+        if self.gmail {
+            reconnect::password_title_gmail(lang, &self.name)
+        } else {
+            reconnect::password_title(lang, &self.name)
+        }
+    }
+
     /// Back from GNOME's Settings: the daemon asked to sign in again.
     pub(super) fn focused(&mut self) -> Effect {
         match &mut self.step {
@@ -291,11 +300,7 @@ impl Reconnect {
                 asking,
                 refusal: said,
             } => {
-                let title = if self.gmail {
-                    reconnect::password_title_gmail(lang, &self.name)
-                } else {
-                    reconnect::password_title(lang, &self.name)
-                };
+                let title = self.password_title(lang);
                 let mut s = ui::sheet(look, title);
                 // The case, until a refusal under the field says the
                 // latest one.
@@ -388,11 +393,7 @@ impl Reconnect {
                 asking,
                 refusal: said,
             } => {
-                let title = if self.gmail {
-                    reconnect::password_title_gmail(lang, &self.name)
-                } else {
-                    reconnect::password_title(lang, &self.name)
-                };
+                let title = self.password_title(lang);
                 let mut d = Node::new("reconnect", Role::Dialog, title);
                 if let Some(case) = case.filter(|_| said.is_none()) {
                     d = d.child(Node::new("reconnect:case", Role::Label, case));
