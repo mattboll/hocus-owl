@@ -137,7 +137,8 @@ zbus on the session bus (in tests, the bench's bus only):
    then `EnsureCredentials`.
 3. `GetAccessToken` on `OAuth2Based`, for each connection and 5 minutes
    before expiry (GOA refreshes it): in memory only, its expiry on the
-   monotonic clock, logged as 8 hex digits of its SHA-256.
+   monotonic clock, logged as 8 hex digits of its SHA-256. A token GOA
+   gives no lifetime (`expires_in` 0) is taken as good for 50 minutes.
 4. `AUTHENTICATE XOAUTH2`. On Gmail's refusal (a base64 JSON challenge,
    answered with an empty line, then `NO`), one new token, tried once; a
    second refusal is *needs sign-in*. Never a loop (SYNC-70).
