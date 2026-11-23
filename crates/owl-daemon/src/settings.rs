@@ -57,6 +57,7 @@ pub(crate) async fn set_account(
         .as_deref()
         .map(folder_name)
         .transpose()?;
+    let mut reduced = false;
     let settings = daemon
         .configure_account(id, |entry| {
             if entry.kept && change.presence.is_some() {
@@ -72,6 +73,7 @@ pub(crate) async fn set_account(
                 entry.archive_folder = folder;
             }
             if let Some(agents_do) = change.agents_do {
+                reduced = agents_do < entry.agents_do;
                 entry.agents_do = agents_do;
             }
             if let Some(name) = name {
@@ -93,6 +95,9 @@ pub(crate) async fn set_account(
         })
         .await?;
     tracing::info!(account = %settings.id, "account's settings set");
+    if reduced {
+        cancel_agents_in(daemon, id).await;
+    }
     account_now(daemon, id).await
 }
 
@@ -149,16 +154,7 @@ pub(crate) async fn set_agents(
     tracing::info!(on, "agents turned on or off");
     if !on {
         for writer in daemon.writers() {
-            match writer.run(|store| store.cancel_agents()).await {
-                Ok(Ok(_)) => {}
-                Ok(Err(e)) => tracing::error!(
-                    account = %writer.account(),
-                    error = %e,
-                    "cancelling agents' records"
-                ),
-                // Its store is closing: nothing of it is sent.
-                Err(_) => {}
-            }
+            cancel_agents(&writer).await;
         }
     }
     let words = if on {
@@ -169,6 +165,28 @@ pub(crate) async fn set_agents(
     answer(DoneAnswer {
         words: words.to_owned(),
     })
+}
+
+/// A right taken back stops what it allowed: the account's agents'
+/// records not yet sent are cancelled, as the kill switch does (triage.md,
+/// section 3).
+pub(crate) async fn cancel_agents_in(daemon: &Arc<Daemon>, id: &AccountId) {
+    if let Ok((writer, _)) = daemon.writer(id) {
+        cancel_agents(&writer).await;
+    }
+}
+
+async fn cancel_agents(writer: &crate::writer::Writer) {
+    match writer.run(|store| store.cancel_agents()).await {
+        Ok(Ok(_)) => {}
+        Ok(Err(e)) => tracing::error!(
+            account = %writer.account(),
+            error = %e,
+            "cancelling agents' records"
+        ),
+        // Its store is closing: nothing of it is sent.
+        Err(_) => {}
+    }
 }
 
 /// `allow_images`: the sender of `message` added to the account's

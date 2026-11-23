@@ -399,3 +399,90 @@ fn day_of(at: i64) -> String {
         .format("%Y-%m-%d")
         .to_string()
 }
+
+/// The state a record is in, as the journal keeps it.
+fn state_of(bench: &Bench, account: &str, record: i64) -> String {
+    let db = rusqlite::Connection::open_with_flags(
+        bench.store_dir(account).join("store.sqlite"),
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )
+    .unwrap();
+    db.query_row("SELECT state FROM journal WHERE id = ?1", [record], |r| {
+        r.get(0)
+    })
+    .unwrap()
+}
+
+/// A right taken back stops what it allowed: in that account, the agents'
+/// records not yet sent are cancelled, as "Tout couper" does; the user's
+/// stay, and so do the agents' in another account.
+#[tokio::test(flavor = "current_thread")]
+async fn taking_a_right_back_cancels_the_agents_waiting_records() {
+    let mut bench = Bench::new();
+    let perso = Setting {
+        id: "perso",
+        name: "Perso",
+        agents_read: "all",
+        agents_do: "tidy",
+    };
+    bench.configure(&[travail("tidy"), perso]);
+    bench.seed("travail", 3);
+    bench.seed("perso", 1);
+    let c = conversations(&bench);
+    let daemon = bench.start().await;
+    let window = daemon.connect(Origin::Window, None).await;
+    let agent = daemon.connect(Origin::Mcp, Some("secretaire")).await;
+    let archive = |at: usize| Gesture::on(GestureKind::Archive, vec![c[at]]);
+    let users = window
+        .gesture(
+            id("travail"),
+            Gesture::on(GestureKind::MarkRead, vec![c[1]]),
+        )
+        .await
+        .unwrap()
+        .journal;
+    let agents = agent
+        .gesture(id("travail"), archive(0))
+        .await
+        .unwrap()
+        .journal;
+    let elsewhere = agent
+        .gesture(
+            id("perso"),
+            Gesture::on_messages(GestureKind::MarkRead, vec![LocalId(1)]),
+        )
+        .await
+        .unwrap()
+        .journal;
+
+    // "Do" from tidy back to read.
+    let _: AccountRights = window
+        .typed(set_agents_do(Some(AgentsDo::Read), None))
+        .await
+        .unwrap();
+    assert_eq!(state_of(&bench, "travail", agents), "cancelled");
+    assert_eq!(state_of(&bench, "travail", users), "waiting");
+    assert_eq!(state_of(&bench, "perso", elsewhere), "waiting");
+
+    // "Read" to nothing, the "do" right given back first.
+    let _: AccountRights = window
+        .typed(set_agents_do(Some(AgentsDo::Tidy), None))
+        .await
+        .unwrap();
+    let again = agent
+        .gesture(id("travail"), archive(2))
+        .await
+        .unwrap()
+        .journal;
+    let _: owl_link::AgentsRightsAnswer = window
+        .typed(Request::SetAgentsRights {
+            account: "travail".to_owned(),
+            read: owl_types::AgentsRead::Nothing,
+        })
+        .await
+        .unwrap();
+    assert_eq!(state_of(&bench, "travail", again), "cancelled");
+    assert_eq!(state_of(&bench, "travail", users), "waiting");
+    assert_eq!(state_of(&bench, "perso", elsewhere), "waiting");
+    daemon.stop().await;
+}
