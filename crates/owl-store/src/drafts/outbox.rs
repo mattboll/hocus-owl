@@ -4,14 +4,14 @@
 //! persisted at every change. The SMTP session is `owl-sync`'s.
 
 use owl_types::{
-    Actor, ConversationId, DraftId, DraftState, GestureKind, LocalId, Origin, OutboxId,
-    OutboxState, SentCopy, SentCopyBy,
+    ConversationId, DraftId, DraftState, LocalId, OutboxId, OutboxState, SentCopy, SentCopyBy,
 };
 use rusqlite::{Connection, OptionalExtension, params};
 
 use super::{DraftError, DraftFields, check_text, live, supersede, write_fields};
 use crate::error::StoreError;
-use crate::journal::{RecordId, Undoable, Who, add_outbox_change, insert_draft_record, last_seq};
+use crate::faults::{Step, hook, next_move};
+use crate::journal::{add_outbox_change, last_seq};
 use crate::store::{Store, now};
 
 /// What [`Store::enqueue`] writes: the draft as sent, and the exact bytes
@@ -61,9 +61,6 @@ pub struct OutboxEntry {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct OutboxMoved {
     pub from: OutboxState,
-    /// Sent: the record that moves the draft's versions to the Trash
-    /// (origin `send`, not undoable; SYNC-12).
-    pub discard: Option<RecordId>,
     pub seq: i64,
 }
 
@@ -133,8 +130,9 @@ impl Store {
 
     /// Moves an entry along its graph, and refuses any other move. `words`
     /// are the server's, kept with the state (a refusal, a deferral).
-    /// Cancelled, its draft is back in Brouillons; sent, its versions go
-    /// to the Trash by a record of origin `send`.
+    /// Cancelled, its draft is back in Brouillons; sent, it is `sent`, its
+    /// versions kept here (MVP: no draft is on the server, so none goes to
+    /// the Trash).
     pub fn outbox_move(
         &mut self,
         entry: OutboxId,
@@ -159,36 +157,21 @@ impl Store {
             params![entry.0, to.as_str(), words, now()],
         )
         .map_err(err("moving an outbox entry"))?;
-        let discard = match to {
-            OutboxState::Sent => {
-                super::set_draft_state(&tx, draft, DraftState::Sent)?;
-                let who = Who {
-                    actor: Actor::User,
-                    origin: Origin::Send,
-                };
-                Some(insert_draft_record(
-                    &tx,
-                    &who,
-                    GestureKind::DiscardDraft,
-                    draft,
-                    None,
-                    Undoable::No,
-                )?)
-            }
-            OutboxState::Cancelled => {
-                super::set_draft_state(&tx, draft, DraftState::Closed)?;
-                None
-            }
-            _ => None,
-        };
+        match to {
+            OutboxState::Sent => super::set_draft_state(&tx, draft, DraftState::Sent)?,
+            OutboxState::Cancelled => super::set_draft_state(&tx, draft, DraftState::Closed)?,
+            _ => {}
+        }
         add_outbox_change(&tx, entry, draft)?;
         tx.commit().map_err(err("committing an outbox move"))?;
         tracing::info!(entry = entry.0, from = %from, to = %to, "outbox entry moved");
-        let seq = match discard {
-            Some(record) => self.apply(record)?,
-            None => last_seq(&self.db)?,
-        };
-        Ok(OutboxMoved { from, discard, seq })
+        next_move();
+        hook(Step::OutboxMoved)
+            .map_err(|e| StoreError::io("moving an outbox entry", &self.dir, e))?;
+        Ok(OutboxMoved {
+            from,
+            seq: last_seq(&self.db)?,
+        })
     }
 
     /// Where the entry's copy in Envoyés stands.
@@ -213,6 +196,18 @@ impl Store {
     /// The entries still going, oldest first.
     pub fn outbox(&self) -> Result<Vec<OutboxEntry>, StoreError> {
         super::read::outbox(&self.db, None)
+    }
+
+    /// Whether an entry was written or moved since the change feed's
+    /// `after`: the outbox's sender looks again.
+    pub fn outbox_changed_since(&self, after: i64) -> Result<bool, StoreError> {
+        self.db
+            .query_row(
+                "SELECT EXISTS (SELECT 1 FROM changes WHERE seq > ?1 AND outbox IS NOT NULL)",
+                params![after],
+                |r| r.get(0),
+            )
+            .map_err(StoreError::sqlite("reading the outbox's changes"))
     }
 
     pub fn server_limits(&self) -> Result<ServerLimits, StoreError> {
@@ -251,7 +246,7 @@ impl Store {
     /// After a stop: an entry left `submitting` may have reached the
     /// server; `unknown`, never sent again by itself (SYNC-20). A `held`
     /// one is held again by the sender, from the start of its delay.
-    pub(crate) fn resume_sends(&mut self) -> Result<u64, StoreError> {
+    pub fn resume_sends(&mut self) -> Result<u64, StoreError> {
         let err = StoreError::sqlite;
         let tx = self
             .db

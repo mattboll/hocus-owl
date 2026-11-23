@@ -33,12 +33,31 @@ pub struct Network {
     /// `OWL_TEST_IMAP`: every account's server, in plaintext on this
     /// machine (the tests' proxy). Never a real server.
     pub test_imap: Option<SocketAddr>,
+    /// `OWL_TEST_SMTP` and `OWL_TEST_SMTP_CERT`: every Gmail account's
+    /// submission server, on this machine, trusted by that certificate
+    /// alone (the tests' responder). Never a real server.
+    pub test_smtp: Option<owl_smtp::Server>,
     /// DNS, to find a server from an address: the system's, or a test's
     /// answers (`OWL_TEST_DNS`).
     pub resolver: Resolver,
 }
 
 impl Network {
+    /// Where `account` submits its outbox (writing.md section 6): Gmail's
+    /// server, or the tests' responder. None for other servers (MVP), and
+    /// none under `OWL_TEST_IMAP` without the tests' responder: a test
+    /// never reaches Gmail.
+    pub fn submission(&self, account: &Account) -> Option<owl_smtp::Server> {
+        if account.provider != Provider::Gmail {
+            return None;
+        }
+        match (&self.test_smtp, self.test_imap) {
+            (Some(server), _) => Some(server.clone()),
+            (None, Some(_)) => None,
+            (None, None) => Some(owl_smtp::Server::gmail()),
+        }
+    }
+
     /// The server at `host:port`, over TLS; the tests' one, when set.
     pub fn server_at(&self, host: &str, port: u16) -> Result<Server, Problem> {
         match self.test_imap {
