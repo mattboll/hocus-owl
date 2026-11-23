@@ -27,6 +27,10 @@
 //! - Gmail's refusals and its bandwidth limit, on demand.
 //! - Gmail's writes: labels stored on All Mail's UIDs, the Trash and back
 //!   ([`writes`]).
+//! - Drafts ([`drafts`]): an `APPEND` to Drafts threaded by its
+//!   references, `UID SEARCH X-GM-RAW "rfc822msgid:…"`, an expunge in
+//!   Drafts that leaves the draft, "the phone" replacing a draft as Gmail's
+//!   web page does.
 //!
 //! The layer sits between the faults: a command meets the faults first, as
 //! the client wrote it; an answer meets them last, as the client reads it.
@@ -34,20 +38,24 @@
 
 use std::collections::HashMap;
 
-use crate::dovecot::{ALL_MAIL, PASSWORD, USER};
+use crate::dovecot::{ALL_MAIL, Dovecot, PASSWORD, USER};
 use crate::goa::Tokens;
 use crate::proxy::{Piece, Proxy};
 
 mod answers;
 mod backstage;
 mod codec;
+mod drafts;
 mod labels;
 mod lexer;
 mod writes;
 
 use answers::rewrite;
 
+pub use answers::APPENDLIMIT;
+pub(crate) use codec::xoauth2_identity;
 pub use codec::{base64_decode, base64_encode, gmail_msgid};
+pub(crate) use drafts::file;
 pub use labels::{keyword_label, label_keyword};
 use lexer::{astring, quote, quoted_end, split_items, value_end, word_end};
 pub(crate) use writes::{Job, act};
@@ -184,6 +192,7 @@ impl Gmail {
             refusal: None,
             limited: Vec::new(),
             moved: HashMap::new(),
+            holds: Vec::new(),
         }
     }
 }
@@ -243,6 +252,22 @@ pub(crate) struct Settings {
     /// All Mail's UIDs the layer's own moves made former, and the current
     /// one of each message ([`writes`]).
     moved: HashMap<u32, u32>,
+    /// New messages whose thread is not set yet: answers wait meanwhile.
+    holds: Vec<Hold>,
+}
+
+/// Who holds the layer's answers back while a new message's thread is set
+/// (Gmail sets it as it stores the message; the layer can only after
+/// Dovecot did). A connection's own answers never wait on its own hold: it
+/// is waiting for its `APPEND`'s answer, which releases it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Hold {
+    /// The connection's `APPEND` to Drafts, from its last byte sent to
+    /// Dovecot until its answer.
+    Conn(u64),
+    /// The bench's own filing: the SMTP responder's copy in Sent, "the
+    /// phone"'s draft.
+    Bench,
 }
 
 /// The test's hold on a running proxy's layer ([`Proxy::gmail_layer`]).
@@ -258,6 +283,21 @@ impl GmailControl<'_> {
         self.proxy.with_gmail(|s| {
             s.threads.insert(msgid, thrid);
         });
+    }
+
+    /// The `X-GM-THRID` the layer gives the message `msgid`.
+    pub fn thread_of(&self, msgid: u64) -> u64 {
+        self.proxy.with_gmail(|s| s.thread_of(msgid))
+    }
+
+    /// "The phone" replaces the draft `uid` of Drafts with `message`, as
+    /// Gmail's web page did in spike 7: a new message, `\Draft \Seen`,
+    /// with a new `X-GM-MSGID` in the old one's thread, and the old one
+    /// gone (expunged). Its UID in Drafts. No answer tells of the new one
+    /// before its thread is set.
+    pub fn replace_draft(&self, dovecot: &Dovecot<'_>, uid: u32, message: &[u8]) -> u32 {
+        drafts::replace(&self.proxy.layer(), &dovecot.doveadm_handle(), uid, message)
+            .unwrap_or_else(|e| panic!("the phone could not replace draft {uid}: {e}"))
     }
 
     /// All Mail left out of `LIST` and `STATUS`, and unknown by its name,
@@ -317,6 +357,8 @@ pub(crate) struct Down {
 /// One connection's state in the layer.
 #[derive(Debug, Default)]
 pub(crate) struct Session {
+    /// The proxy's number for the connection.
+    conn: u64,
     sasl: Sasl,
     /// Commands sent whose answer the layer reads, by tag.
     pending: Vec<(String, Pending)>,
@@ -333,9 +375,19 @@ pub(crate) struct Session {
     utf8: bool,
     /// The client uses CONDSTORE: answers to a `STORE` give `MODSEQ`.
     condstore: bool,
+    /// The tag of an `APPEND` to Drafts whose message is still being
+    /// sent.
+    appending: Option<String>,
 }
 
 impl Session {
+    pub(crate) fn new(conn: u64) -> Session {
+        Session {
+            conn,
+            ..Session::default()
+        }
+    }
+
     /// The answer to a command the layer sent is read as `pending` says.
     pub(crate) fn expect(&mut self, tag: String, pending: Pending) {
         self.pending.push((tag, pending));
@@ -375,6 +427,12 @@ pub(crate) enum Pending {
     /// before the tagged answer when Dovecot gave none.
     Enable {
         announced: bool,
+    },
+    /// An `APPEND` to Drafts: once answered, the layer threads the new
+    /// draft by its references ([`drafts`]). `holding` once its message
+    /// is all sent ([`Hold::Conn`]).
+    Append {
+        holding: bool,
     },
 }
 
@@ -431,6 +489,37 @@ impl Settings {
         self.hide_all_mail && dovecot == ALL_MAIL
     }
 
+    fn thread_of(&self, msgid: u64) -> u64 {
+        self.threads.get(&msgid).copied().unwrap_or(msgid)
+    }
+
+    /// The message `new` joins the thread of `reference`.
+    pub(crate) fn join(&mut self, new: u64, reference: u64) {
+        let thrid = self.thread_of(reference);
+        self.threads.insert(new, thrid);
+    }
+
+    pub(crate) fn hold(&mut self, hold: Hold) {
+        self.holds.push(hold);
+    }
+
+    /// One `hold` released.
+    pub(crate) fn release(&mut self, hold: Hold) {
+        if let Some(i) = self.holds.iter().position(|h| *h == hold) {
+            self.holds.remove(i);
+        }
+    }
+
+    /// Every `hold` released: its connection ended.
+    pub(crate) fn release_all(&mut self, hold: Hold) {
+        self.holds.retain(|h| *h != hold);
+    }
+
+    /// Whether answers to `conn` wait: someone else holds them.
+    pub(crate) fn waits(&self, conn: u64) -> bool {
+        !self.holds.is_empty() && !self.holds.contains(&Hold::Conn(conn))
+    }
+
     /// The layer's own moves gave All Mail's message `old` the UID `new`.
     pub(crate) fn moved(&mut self, moves: &[(u32, u32)]) {
         for (old, new) in moves {
@@ -478,6 +567,9 @@ pub(crate) fn up(settings: &mut Settings, session: &mut Session, piece: Piece) -
         return vec![Out::Server(piece.bytes)];
     }
     if !piece.starts_line {
+        if piece.ends {
+            drafts::append_sent(settings, session);
+        }
         return vec![Out::Server(settings.to_dovecot(&piece.bytes, session.utf8))];
     }
     match std::mem::take(&mut session.sasl) {
@@ -557,9 +649,33 @@ pub(crate) fn up(settings: &mut Settings, session: &mut Session, piece: Piece) -
                 others.join(" ")
             )))]
         }
+        // Gmail keeps a draft expunged from Drafts, `\Deleted` (spike 7).
+        ("EXPUNGE" | "UID EXPUNGE", _) if session.selected.as_deref() == Some("Drafts") => {
+            vec![answer(&tag, "OK", "Success")]
+        }
+        ("CLOSE", _) if session.selected.as_deref() == Some("Drafts") => {
+            session.pending.push((tag.clone(), Pending::Unselect));
+            vec![Out::Server(line(&format!("{tag} UNSELECT")))]
+        }
         ("UNSELECT" | "CLOSE", _) => {
             session.pending.push((tag, Pending::Unselect));
             vec![Out::Server(piece.bytes)]
+        }
+        ("APPEND", _) => {
+            let bytes = settings.to_dovecot(&piece.bytes, session.utf8);
+            if mailbox_argument(&bytes).as_deref() == Some("Drafts") {
+                session
+                    .pending
+                    .push((tag.clone(), Pending::Append { holding: false }));
+                session.appending = Some(tag);
+            }
+            vec![Out::Server(bytes)]
+        }
+        ("SEARCH" | "UID SEARCH", _) if upper.contains("X-GM-RAW") => {
+            match drafts::raw_search(&piece.bytes) {
+                Ok(bytes) => vec![Out::Server(settings.to_dovecot(&bytes, session.utf8))],
+                Err(words) => vec![answer(&tag, "NO", &words)],
+            }
         }
         ("FETCH" | "UID FETCH", _) => {
             let (bytes, back) = if all_mail && command == "UID FETCH" {
@@ -640,12 +756,21 @@ pub(crate) fn up(settings: &mut Settings, session: &mut Session, piece: Piece) -
 
 /// A piece of an answer from Dovecot: what the client gets, whole answers
 /// only, and a write to do when the answer is to a write's first `NOOP`.
-pub(crate) fn down(settings: &Settings, session: &mut Session, piece: Piece) -> Down {
+pub(crate) fn down(settings: &mut Settings, session: &mut Session, piece: Piece) -> Down {
     session.gathering.extend_from_slice(&piece.bytes);
     if !piece.ends {
         return Down::default();
     }
     let answer = std::mem::take(&mut session.gathering);
+    let answer = match drafts::answered(settings, session, answer) {
+        Ok(job) => {
+            return Down {
+                pieces: Vec::new(),
+                act: Some(job),
+            };
+        }
+        Err(answer) => answer,
+    };
     let synced = session.pending.iter().position(|(tag, pending)| {
         matches!(pending, Pending::Sync(_)) && crate::proxy::is_tagged(&answer, tag)
     });
@@ -697,21 +822,8 @@ fn current_uids(settings: &Settings, line: &[u8]) -> (Vec<u8>, Vec<(u32, u32)>) 
 }
 
 fn xoauth2(settings: &Settings, session: &mut Session, tag: &str, initial: &str) -> Vec<Out> {
-    let accepted = base64_decode(initial)
-        .and_then(|bytes| {
-            let text = String::from_utf8(bytes).ok()?;
-            let mut user = None;
-            let mut token = None;
-            for field in text.split('\x01') {
-                if let Some(u) = field.strip_prefix("user=") {
-                    user = Some(u.to_owned());
-                } else if let Some(t) = field.strip_prefix("auth=Bearer ") {
-                    token = Some(t.to_owned());
-                }
-            }
-            Some((user?, token?))
-        })
-        .filter(|(user, token)| settings.tokens.accepts(user, token));
+    let accepted =
+        xoauth2_identity(initial).filter(|(user, token)| settings.tokens.accepts(user, token));
     if let Some(signed_in) = accepted {
         session.token = Some(signed_in);
         vec![Out::Server(line(&format!("{tag} LOGIN {USER} {PASSWORD}")))]
@@ -1024,7 +1136,7 @@ mod tests {
         let out = capabilities(b"* CAPABILITY IMAP4rev1 CONDSTORE\r\n".to_vec());
         assert_eq!(
             out,
-            b"* CAPABILITY IMAP4rev1 CONDSTORE X-GM-EXT-1 UTF8=ACCEPT\r\n"
+            b"* CAPABILITY IMAP4rev1 CONDSTORE X-GM-EXT-1 UTF8=ACCEPT APPENDLIMIT=35651584\r\n"
         );
         // Dovecot 2.4's own UTF8=ACCEPT: not before login, once after.
         let out = capabilities(b"* CAPABILITY IMAP4rev1 UTF8=ACCEPT AUTH=PLAIN\r\n".to_vec());
@@ -1032,7 +1144,12 @@ mod tests {
             out,
             b"* CAPABILITY IMAP4rev1 AUTH=PLAIN X-GM-EXT-1 AUTH=XOAUTH2\r\n"
         );
-        let out = capabilities(b"* CAPABILITY IMAP4rev1 UTF8=ACCEPT\r\n".to_vec());
-        assert_eq!(out, b"* CAPABILITY IMAP4rev1 X-GM-EXT-1 UTF8=ACCEPT\r\n");
+        // Dovecot's own APPENDLIMIT gives way to Gmail's.
+        let out =
+            capabilities(b"* CAPABILITY IMAP4rev1 UTF8=ACCEPT APPENDLIMIT=2147483647\r\n".to_vec());
+        assert_eq!(
+            out,
+            b"* CAPABILITY IMAP4rev1 X-GM-EXT-1 UTF8=ACCEPT APPENDLIMIT=35651584\r\n"
+        );
     }
 }

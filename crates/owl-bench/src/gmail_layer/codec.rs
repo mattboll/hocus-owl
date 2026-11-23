@@ -1,5 +1,6 @@
-//! Gmail's message ids from Dovecot's GUIDs, and base64 (SASL's
-//! XOAUTH2, the attachments' files), without a dependency.
+//! Gmail's message ids from Dovecot's GUIDs, base64 (SASL's XOAUTH2, the
+//! attachments' files) without a dependency, and XOAUTH2's initial
+//! response.
 
 /// The `X-GM-MSGID` of a message whose Dovecot GUID is `guid`: the same in
 /// every mailbox and across a UIDVALIDITY change, as Gmail's. FNV-1a, kept
@@ -56,4 +57,20 @@ pub fn base64_decode(text: &str) -> Option<Vec<u8>> {
         }
     }
     Some(out)
+}
+
+/// The user and the token of an XOAUTH2 initial response, base64 of
+/// `user=…\x01auth=Bearer …\x01\x01`: IMAP's and SMTP's alike.
+pub(crate) fn xoauth2_identity(initial: &str) -> Option<(String, String)> {
+    let text = String::from_utf8(base64_decode(initial)?).ok()?;
+    let mut user = None;
+    let mut token = None;
+    for field in text.split('\x01') {
+        if let Some(u) = field.strip_prefix("user=") {
+            user = Some(u.to_owned());
+        } else if let Some(t) = field.strip_prefix("auth=Bearer ") {
+            token = Some(t.to_owned());
+        }
+    }
+    Some((user?, token?))
 }
