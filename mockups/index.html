@@ -432,6 +432,7 @@ svg{flex:none}
 .fromc span{color:var(--dim);font-weight:500}
 .c-f .lock{font-size:11.5px;color:var(--faint);margin-left:auto;white-space:nowrap}
 .c-bw{display:flex;min-height:0;flex:1}
+.c-bw>div:first-child{overflow-y:auto}
 .c-body{position:relative;flex:1;min-width:0;padding:4px 0}
 .c-body textarea,.c-mirror{font-family:var(--f-read);font-size:16px;line-height:1.65;padding:12px 16px;margin:0;border:0;white-space:pre-wrap;overflow-wrap:break-word;word-break:normal;letter-spacing:normal;tab-size:4}
 .c-body textarea{position:relative;z-index:1;display:block;width:100%;min-height:200px;background:transparent;resize:none;outline:none;overflow:hidden;color:var(--text);caret-color:var(--accT)}
@@ -443,7 +444,7 @@ svg{flex:none}
 .c-qt{margin:0 16px 10px;padding-left:12px;border-left:2px solid var(--ctlrim);font-family:var(--f-read);font-size:14px;color:var(--dim);white-space:pre-wrap}
 .c-att{display:flex;gap:6px;flex-wrap:wrap;padding:0 16px 10px;align-items:center}
 .c-thr{margin:0 16px 10px;font-size:12px;color:var(--faint);display:flex;gap:6px;align-items:center}
-.c-foot{display:flex;align-items:center;gap:8px;padding:10px 14px;border-top:1px solid var(--div);flex-wrap:wrap}
+.c-foot{display:flex;align-items:center;gap:8px;padding:10px 14px;border-top:1px solid var(--div);flex-wrap:wrap;position:relative;z-index:2;background:var(--win)}
 .c-saved{font-size:12px;color:var(--faint);margin-right:auto;display:flex;gap:6px;align-items:center}
 .c-saved i{width:6px;height:6px;border-radius:50%;background:var(--back)}
 .c-saved.ing i{background:var(--wait)}
@@ -746,6 +747,8 @@ svg{flex:none}
 .sc.s5p::after{background:linear-gradient(90deg,var(--deskacc) 50%,var(--swoff) 50%)}
 .sc.s6{border-color:var(--deskacc);color:var(--text)}
 .sc.s6::after{content:"";position:absolute;top:-3px;right:-3px;width:8px;height:8px;border-radius:50%;background:var(--page);box-shadow:inset 0 0 0 2px var(--deskacc),0 0 0 2px var(--page)}
+.sc.s7{border-color:var(--deskacc);color:var(--text)}
+.sc.s7::after{content:"";position:absolute;top:-3px;right:-3px;width:8px;height:8px;border-radius:2px;background:var(--page);box-shadow:inset 0 0 0 2px var(--deskacc),0 0 0 2px var(--page)}
 .sc.later{opacity:.5;border-style:dashed}
 .sc.later:hover,.sc.later[aria-pressed="true"]{opacity:1}
 .sleg{display:flex;gap:4px 12px;flex-wrap:wrap;font-size:11.5px;color:var(--faint)}
@@ -754,6 +757,7 @@ svg{flex:none}
 .sleg i.p{background:linear-gradient(90deg,var(--deskacc) 50%,var(--swoff) 50%)}
 .sleg i.l{background:transparent;border:1px dashed var(--faint)}
 .sleg i.s6{background:transparent;box-shadow:inset 0 0 0 2px var(--deskacc)}
+.sleg i.s7{background:transparent;border-radius:2px;box-shadow:inset 0 0 0 2px var(--deskacc)}
 .sprb{font-size:11.5px;font-weight:700;padding:3px 9px;border-radius:20px;white-space:nowrap;background:var(--deskacc);color:var(--onAcc)}
 .sprb.p{background:transparent;color:var(--text2);box-shadow:inset 0 0 0 1.5px var(--deskacc)}
 .sprb.l{background:transparent;color:var(--faint);box-shadow:inset 0 0 0 1px var(--ctlrim)}
@@ -929,13 +933,14 @@ button.mknote:hover{background:rgba(183,156,255,.18)}
 <header class="mk">
   <div class="mk-id">
     <span class="mk-mark">hocus-owl</span>
-    <span class="mk-sub">Maquette 2 · la référence des Sprints 5, « la lecture », et 6, « le tri » · le nom affiché reste à choisir · rien n'est codé · personnes, sociétés et projets inventés</span>
+    <span class="mk-sub">Maquette 2 · la référence des Sprints 5, « la lecture », 6, « le tri », et 7, « l'écriture » · le nom affiché reste à choisir · rien n'est codé · personnes, sociétés et projets inventés</span>
   </div>
   <div class="mk-ctl">
     <div class="seg" id="viewSeg" role="group" aria-label="La fenêtre montrée">
       <span class="seg-l">La fenêtre</span>
       <button type="button" data-view="s5" title="Seulement ce que le Sprint 5 livre : lire, chercher, régler les comptes">Au Sprint 5</button>
       <button type="button" data-view="s6" title="Le Sprint 5, plus le tri du Sprint 6 : cocher, ranger, plus tard, annuler, l'importance, les gestes des agents ; sans l'écriture ni les bulles">Au Sprint 6</button>
+      <button type="button" data-view="s7" title="Le Sprint 6, plus l'écriture du Sprint 7 : nouveau message, réponses, brouillons, envoyer sans risque, les brouillons des agents ; sans les bulles">Au Sprint 7</button>
       <button type="button" data-view="full" title="Avec le tri, l'écriture et les notifications des sprints suivants">Complète (v1)</button>
     </div>
     <div class="seg" id="varSeg" role="group" aria-label="La boîte">
@@ -949,7 +954,7 @@ button.mknote:hover{background:rgba(183,156,255,.18)}
       <button type="button" data-theme="light">Clair</button>
     </div>
     <button type="button" class="mk-btn" data-act="keys">Raccourcis <kbd>?</kbd></button>
-    <div class="sleg" aria-label="Légende des scénarios"><span><i></i>Sprint 5, la lecture</span><span><i class="p"></i>Sprint 5 en partie</span><span><i class="s6"></i>Sprint 6, le tri</span><span><i class="l"></i>plus tard : 7 l'écriture, 8 l'usage quotidien</span></div>
+    <div class="sleg" aria-label="Légende des scénarios"><span><i></i>Sprint 5, la lecture</span><span><i class="p"></i>Sprint 5 en partie</span><span><i class="s6"></i>Sprint 6, le tri</span><span><i class="s7"></i>Sprint 7, l'écriture</span><span><i class="l"></i>plus tard : 8 l'usage quotidien</span></div>
   </div>
 </header>
 <nav class="scen" id="scen" aria-label="Scénarios"></nav>
@@ -1251,8 +1256,11 @@ function ago(d) {
 // ================= Sprint 5: what the window shows of each account =================
 const R5 = () => S.view === 's5';
 const R6 = () => S.view === 's6';
-// Writing (Sprint 7) and notifications (Sprint 8): absent from the Sprint 5 and Sprint 6 views.
-const NW = () => S.view !== 'full';
+const R7 = () => S.view === 's7';
+// Writing (Sprint 7): absent from the Sprint 5 and Sprint 6 views.
+const NW = () => S.view === 's5' || S.view === 's6';
+// Notifications (Sprint 8): absent from every view but the full one.
+const NN = () => S.view !== 'full';
 function stateOf(id) {
   const y = S.sync[id] || {};
   if (S.net === 'offline') return 'offline';
@@ -1734,7 +1742,7 @@ function folderHTML(f) {
     const rep = S.acct === 'work' && S.report !== 'sent';
     return head('Brouillons', 'Un brouillon n\'existe qu\'une fois, sur Gmail, et chaque version reste ici 30 jours.', `<button type="button" class="btn sm" data-act="newmsg">${ic.pen(13)}Nouveau message</button>`) + `<div class="scrollable lscroll" data-scroll="drafts">
       ${rep ? `<div class="row${S.comp && S.comp.key === 'report' ? ' open' : ''}" data-act="openreport"><span></span><span class="av" style="background:var(--acc)">${ic.pen(14)}</span><div class="mn"><div class="l1"><span class="who">À : l'équipe</span><span class="sp"></span><span class="chip c-draft">5 versions</span><span class="tm">8:47</span></div><div class="l2"><b>Rapport hebdo, semaine 48</b> — commencé lundi, repris ici et une fois ailleurs</div></div></div>` : ''}
-      ${ds.map(c => `<div class="row" data-act="opendraft" data-cid="${c.id}"><span></span><span class="av" style="background:${c.color}">${esc(c.av)}</span><div class="mn"><div class="l1"><span class="who">À : ${esc(c.from)}</span><span class="sp"></span><span class="chip c-draft">${c.draft.agent ? 'préparé par un agent (MCP)' : 'accroché à sa conversation'}</span><span class="tm">${short(c.draft.saved)}</span></div><div class="l2"><b>Re: ${esc(c.subj)}</b> — ${esc(c.draft.text.replace(/\n+/g, ' '))}</div></div></div>`).join('')}
+      ${ds.map(c => `<div class="row" data-act="opendraft" data-cid="${c.id}"><span></span><span class="av" style="background:${c.color}">${esc(c.av)}</span><div class="mn"><div class="l1"><span class="who">À : ${esc(c.from)}</span><span class="sp"></span><span class="chip c-draft">${c.draft.agent ? (R7() ? 'brouillon d\'un agent' : 'préparé par un agent (MCP)') : 'accroché à sa conversation'}</span><span class="tm">${short(c.draft.saved)}</span></div><div class="l2"><b>Re: ${esc(c.subj.replace(/^Re: /, ''))}</b> — ${esc(c.draft.text.replace(/\n+/g, ' '))}</div></div></div>`).join('')}
       ${nd.map(d => `<div class="row${S.comp && S.comp.key === d.key ? ' open' : ''}" data-act="opennew" data-k="${d.key}"><span></span><span class="av" style="background:var(--acc)">${ic.pen(14)}</span><div class="mn"><div class="l1"><span class="who">À : ${esc(d.to.join(', ') || 'personne encore')}</span><span class="sp"></span><span class="chip c-draft">nouveau message</span><span class="tm">${hm(d.saved)}</span></div><div class="l2"><b>${esc(d.subj || '(sans objet)')}</b>${d.text ? ' — ' + esc(d.text.replace(/\n+/g, ' ')) : ''}</div></div></div>`).join('')}
       ${!rep && !ds.length && !nd.length ? '<div class="empty"><div><b>Aucun brouillon</b>Un message pas encore envoyé reste ici, enregistré à chaque mot, jusqu\'à ce que tu l\'envoies ou le supprimes.</div></div>' : ''}</div>`;
   }
@@ -2106,7 +2114,7 @@ const MODES = {
   window: ['Dans la fenêtre seulement', 'pas de point sur l\'icône, rien ne t\'interrompt ; il est là quand tu ouvres hocus-owl'],
   demand: ['À la demande', 'copié et cherchable ; relevé quand tu l\'ouvres et toutes les 30 minutes ; ne prévient jamais'],
 };
-const modeCho = (act, cur) => Object.entries(MODES).map(([k, [t, s]]) => `<button type="button" class="cho" role="radio" data-act="${act}" data-k="${k}" aria-checked="${cur === k}"><i></i><b>${t}${k === 'notify' && NW() ? ' <span class="mknote">les bulles : Sprint 8</span>' : ''}</b><span>${s}</span></button>`).join('');
+const modeCho = (act, cur) => Object.entries(MODES).map(([k, [t, s]]) => `<button type="button" class="cho" role="radio" data-act="${act}" data-k="${k}" aria-checked="${cur === k}"><i></i><b>${t}${k === 'notify' && NN() ? ' <span class="mknote">les bulles : Sprint 8</span>' : ''}</b><span>${s}</span></button>`).join('');
 const COLORS = ['#8FB3FF', '#E07AB5', '#3FB8AF', '#9B84F0', '#F5B44A', '#7BC67E'];
 function acctSetHTML(M) {
   const a = acct(M.id), mode = S.modes[M.id], ai = S.ai[M.id];
@@ -2225,7 +2233,7 @@ function savedHTML(C) {
   if (C.saving) return `<span class="c-saved ing"><i></i>Enregistrement…</span>`;
   const local = S.net === 'offline' || stateOf(C.acct) === 'signin';
   if (local) return `<span class="c-saved loc"><i></i>Gardé ici ; ira sur Gmail au retour ${S.net === 'offline' ? 'du réseau' : 'de la connexion'}</span>`;
-  return `<span class="c-saved"><i></i>Brouillon enregistré, ${hm(C.saved || S.now)}</span>`;
+  return `<span class="c-saved"><i></i>${R7() ? 'Enregistré sur Gmail' : 'Brouillon enregistré'}, ${hm(C.saved || S.now)}</span>`;
 }
 function buildComposer() {
   const C = S.comp, a = acct(C.acct);
@@ -2235,7 +2243,7 @@ function buildComposer() {
   const parent = C.cid && cv(C.cid);
   const v = C.viewing != null ? VERSIONS[C.viewing] : null;
   el.innerHTML = fr(`
-    ${C.agent ? `<div class="c-asst">${ic.pen(16)}<span><b>Préparé par un agent (${esc(C.agent)}, par MCP)</b>, ${hm(C.resumed || S.now)}. C'est un brouillon comme un autre : relis, change ce que tu veux. Envoyer, c'est toi : un agent ne peut pas.</span></div>` : ''}
+    ${C.agent ? (R7() ? `<div class="c-asst">${ic.pen(16)}<span><b>Préparé par ${esc(C.agent)} (MCP)</b>, à ${hm(C.resumed || S.now)}</span></div>` : `<div class="c-asst">${ic.pen(16)}<span><b>Préparé par un agent (${esc(C.agent)}, par MCP)</b>, ${hm(C.resumed || S.now)}. C'est un brouillon comme un autre : relis, change ce que tu veux. Envoyer, c'est toi : un agent ne peut pas.</span></div>`) : ''}
     ${v ? `<div class="c-note">${ic.hist(14)}<span>Tu relis la version du ${longDay(v.at)}, ${hm(v.at)}, écrite sur ${v.dev}.</span><button type="button" class="btn sm" data-act="vback">Revenir à la dernière</button></div>` : ''}
     ${!C.cid && C.key !== 'report' ? `<div class="c-new">Nouveau message · ${esc(a.name)}</div>` : ''}
     <div class="c-f"><span class="lab">De</span><div class="vals"><span class="fromc"><i></i>${esc(a.who)} <span>${esc(a.addr)}</span></span><span class="lock">part seulement de ${esc(a.name)}</span></div></div>
@@ -2245,8 +2253,8 @@ function buildComposer() {
     <div class="c-bw"><div style="flex:1;min-width:0;display:flex;flex-direction:column"><div class="c-body"><div class="c-mirror" aria-hidden="true"></div><textarea id="cbody" aria-label="Le message" spellcheck="false" placeholder="${'Ton message'}"></textarea></div>
       ${parent ? (C.quote ? `<div class="c-qt">Le ${longDay(parent.at)} à ${hm(parent.at)}, ${esc(parent.from)} a écrit :\n${esc((parent.thread ? parent.thread[parent.thread.length - 1].body : parent.snip).replace(/~/g, ''))}</div>` : `<button type="button" class="c-quote" data-act="quote">${ic.chev(12)}Le ${longDay(parent.at)}, ${esc(parent.from)} a écrit… (cité sous ta réponse, replié)</button>`) : ''}
       ${C.attach.length ? `<div class="c-att">${C.attach.map(([n, s]) => `<span class="rc" style="padding-left:8px">${ic.clip(13)}${esc(n)} <span style="color:var(--faint);font-weight:500">${s}</span></span>`).join('')}</div>` : ''}
-      ${C.mode === 'all' ? `<div class="c-thr">${ic.info(13)}Ta réponse arrivera dans la même conversation chez eux, qu'ils lisent sur Gmail ou sur Outlook ; tous les destinataires du mail de Gérard y sont.</div>` : ''}</div>
-      ${C.hist ? `<aside class="c-hist"><h4>Versions de ce brouillon</h4>${VERSIONS.map((x, i) => `<button type="button" class="ver" data-act="ver" data-i="${i}" aria-current="${(C.viewing ?? VERSIONS.length - 1) === i}"><i class="${x.phone ? 'ph' : ''}"></i><b>${DOW[x.at.getDay()]} ${hm(x.at)}</b><em>${x.words} mots</em><span>${x.dev}${i === VERSIONS.length - 1 ? ', la dernière' : ''}</span></button>`).join('')}<p>Un seul brouillon sur Gmail, mis à jour à chaque fois. Les versions restent ici 30 jours.</p></aside>` : ''}</div>
+      ${C.mode === 'all' && !R7() ? `<div class="c-thr">${ic.info(13)}Ta réponse arrivera dans la même conversation chez eux, qu'ils lisent sur Gmail ou sur Outlook ; tous les destinataires du mail de Gérard y sont.</div>` : ''}</div>
+      ${C.hist ? `<aside class="c-hist"><h4>Versions de ce brouillon</h4>${VERSIONS.map((x, i) => `<button type="button" class="ver" data-act="ver" data-i="${i}" aria-current="${(C.viewing ?? VERSIONS.length - 1) === i}"><i class="${x.phone ? 'ph' : ''}"></i><b>${DOW[x.at.getDay()]} ${hm(x.at)}</b><em>${x.words} mots</em><span>${x.dev}${i === VERSIONS.length - 1 ? ', la dernière' : ''}</span></button>`).join('')}${R7() ? '' : '<p>Un seul brouillon sur Gmail, mis à jour à chaque fois. Les versions restent ici 30 jours.</p>'}</aside>` : ''}</div>
     <div class="c-foot">${savedHTML(C)}${C.hist ? '' : `<button type="button" class="btn sm ghost" data-act="attachadd">${ic.clip(14)}Joindre</button>`}<button type="button" class="btn sm ghost" data-act="compdel" title="Supprimer ce brouillon, ici et sur Gmail (s'annule quelques secondes)">${ic.x(14)}Supprimer</button><button type="button" class="btn sm ghost" data-act="compclose" title="${C.cid ? 'Le brouillon reste, accroché à sa conversation' : 'Le brouillon reste dans Brouillons'}">Fermer</button><button type="button" class="btn pri" data-act="send">${ic.sent(14)}Envoyer <kbd>Ctrl ↵</kbd></button></div>`);
   const ta = el.querySelector('textarea');
   ta.value = v ? REPORT.slice(0, v.cut) : C.text;
@@ -2319,7 +2327,7 @@ function outWord() {
 function send(path = 'ok') {
   const C = S.comp; if (!C) return;
   if (C.viewing != null) return;
-  S.out = { cid: C.cid, to: C.to.join(', '), subj: C.subj, state: 'countdown', secs: 5, path, comp: C, id: ++uid };
+  S.out = { cid: C.cid, to: C.to.join(', '), subj: C.subj, state: 'countdown', secs: R7() ? 10 : 5, path, comp: C, id: ++uid };
   S.comp = null; compEl = null;
   renderAll();
   const id = S.out.id;
@@ -2492,7 +2500,7 @@ function arrive(id, o = {}) {
   const imp = impOf(c) && S.modes[c.acct] === 'notify';
   if (S.quiet && imp) { S.quiet.held.push({ acct: c.acct, id }); renderAll(); return; }
   renderAll();
-  if (!imp || NW()) return;
+  if (!imp || NN()) return;
   const title = c.from, body = c.human ? c.subj.replace(/^Re: /, '') + ' — ' + c.snip : c.subj.replace(/^Re: /, '');
   courrierNotify({ acct: c.acct, conv: id, title, body, icon: c.human ? initials(c.from) : c.av, color: c.human ? c.color : '#C9D0DC', ttl: o.ttl || 9, acts: [['open', 'Ouvrir'], ['later', 'Plus tard'], ['archive', 'Ranger']] });
 }
@@ -2587,8 +2595,8 @@ const LAST = 34;
 // What Sprint 5 delivers (reading) and what comes later (docs/roadmap.md; search-mcp.md §12, copy.md §14 for the window's parts).
 const SPR = { 1: [5], 2: [5], 3: [5], 4: [5, 8], 5: [8], 6: [8], 7: [8], 8: [5, 6], 9: [8], 10: [6], 11: [8], 12: [6], 13: [6], 14: [6], 15: [6], 16: [7], 17: [7], 18: [7], 19: [7], 20: [7], 21: [5], 22: [5], 23: [5], 24: [6], 25: [7], 26: [5, 7], 27: [6], 28: [6], 29: [6], 30: [6], 31: [5], 32: [5], 33: [5], 34: [7] };
 const SPRN = { 5: 'la lecture', 6: 'le tri', 7: 'l\'écriture', 8: 'l\'usage quotidien' };
-const sprOf = n => { const s = SPR[n]; return s[0] === 5 ? (s.length > 1 ? 's5p' : 's5') : s[0] === 6 ? 's6' : 'later'; };
-const sprLabel = n => { const s = SPR[n]; return s[0] === 5 ? (s.length > 1 ? `Sprint 5 en partie · le reste au Sprint ${s[1]}, ${SPRN[s[1]]}` : 'Sprint 5 · la lecture') : s[0] === 6 ? 'Sprint 6 · le tri' : `Plus tard · Sprint ${s[0]}, ${SPRN[s[0]]}`; };
+const sprOf = n => { const s = SPR[n]; return s[0] === 5 ? (s.length > 1 ? 's5p' : 's5') : s[0] === 6 ? 's6' : s[0] === 7 ? 's7' : 'later'; };
+const sprLabel = n => { const s = SPR[n]; return s[0] === 5 ? (s.length > 1 ? `Sprint 5 en partie · le reste au Sprint ${s[1]}, ${SPRN[s[1]]}` : 'Sprint 5 · la lecture') : s[0] === 6 ? 'Sprint 6 · le tri' : s[0] === 7 ? 'Sprint 7 · l\'écriture' : `Plus tard · Sprint ${s[0]}, ${SPRN[s[0]]}`; };
 function setView(v) { S.view = v; if (NW()) { if ((R5() ? ['later', 'drafts', 'outbox'] : ['drafts', 'outbox']).includes(S.folder)) S.folder = 'inbox'; if (S.comp) closeComposer(); if (R5()) S.checked.clear(); } renderAll(); renderModal(); renderLook(); }
 // Scenario helpers: carry the first-run sheet forward, add an account as its sheet would.
 function ensureAdded(id) {
@@ -2680,7 +2688,7 @@ sc(18, 'Pas de complétion', 'Pas de suggestion grise pendant la frappe : soit u
 sc(19, 'Répondre à tous, avec un PDF', 'Répondre à tous avec un PDF : les destinataires, la citation (repliée) et la place de la réponse dans la conversation se voient avant d\'envoyer.',
   () => { S.variant = 'date'; S.sel = 'w1'; S.comp = newComp(cv('w1'), { mode: 'all', cc: ['Claire Dumas', 'Sophie Garnier'], attach: [['devis-portail-v3.pdf', '1,2 Mo']], text: 'Bonjour Gérard,\n\nVoici la version 3 du devis : la maintenance commence à la mise en ligne, et le planning part d\'une validation des maquettes au 15 décembre.\n\nBien à vous,\nAlex' }); },
   [['Déplier la citation', () => { if (S.comp) { S.comp.quote = true; renderMain(); } }]]);
-sc(20, 'Envoyer sans risque', 'Envoie : 5 secondes pour annuler. Essaie sans réseau (« en attente d\'envoi »), ou avec une coupure pendant l\'envoi (« envoi incertain », vérifié dans Envoyés avant toute chose). Jamais perdu, jamais envoyé deux fois.',
+sc(20, 'Envoyer sans risque', 'Envoie : quelques secondes pour annuler (10 au Sprint 7). Essaie sans réseau (« en attente d\'envoi »), ou avec une coupure pendant l\'envoi (« envoi incertain », vérifié dans Envoyés avant toute chose). Jamais perdu, jamais envoyé deux fois.',
   () => { S.variant = 'date'; s20comp(); },
   [['Envoyer', () => { ensureComp(); send('ok'); }], ['Sans réseau', () => { ensureComp(); send('offline'); }], ['Rétablir le réseau', () => netBack()], ['Coupure pendant l\'envoi', () => { ensureComp(); send('unknown'); }], ['… et Gmail ne l\'a pas reçu', () => { ensureComp(); send('notfound'); }]]);
 sc(21, 'Chercher, simplement', 'Une seule case, comme celle de Gmail : des mots et des filtres, lancés avec Entrée. « énergétique has:attachment before:2024 » dans Perso : le diagnostic de 2023, trouvé dans le texte de son PDF, lu sur cet ordinateur. Chaque morceau devient une étiquette, qu\'on retire d\'un clic ; les dates se disent en français ou en chiffres. OR et les parenthèses sont refusés, en mots simples. Échap revient à la boîte. Chercher par le sens (« le rapport énergie de la maison »), c\'est ton assistante, par MCP.',
@@ -2822,14 +2830,14 @@ function renderLook() {
   const s = SC[S.scen];
   const menu = `<select class="scsel" data-k="scsel" aria-label="Choisir un scénario">${GROUPS.map(([g, a, b]) => `<optgroup label="${esc(g)}">${Array.from({ length: b - a + 1 }, (_, i) => a + i).map(n => `<option value="${n}"${n === s.n ? ' selected' : ''}>S${n} · ${esc(SC[n].t)}</option>`).join('')}</optgroup>`).join('')}</select>`;
   const k = sprOf(s.n);
-  put($('#look'), `<div class="lt">${menu}<span class="sprb${k === 's5' || k === 's6' ? '' : k === 's5p' ? ' p' : ' l'}">${esc(sprLabel(s.n))}</span></div><div class="lh"><em>À regarder :</em>${esc(s.look)}</div>
+  put($('#look'), `<div class="lt">${menu}<span class="sprb${k === 's5' || k === 's6' || k === 's7' ? '' : k === 's5p' ? ' p' : ' l'}">${esc(sprLabel(s.n))}</span></div><div class="lh"><em>À regarder :</em>${esc(s.look)}</div>
     <div class="ls">${s.steps.map(([l], i) => `<button type="button" class="btn sm" data-act="step" data-i="${i}">${esc(l)}</button>`).join('')}<button type="button" class="btn sm ghost" data-act="scen" data-n="${s.n}" title="Remettre ce scénario à son début">Recommencer</button></div>
     <div class="nav"><button type="button" class="btn sm ghost" data-act="scen" data-n="${s.n > 1 ? s.n - 1 : LAST}" aria-label="Scénario précédent">‹</button><button type="button" class="btn sm ghost" data-act="scen" data-n="${s.n < LAST ? s.n + 1 : 1}" aria-label="Scénario suivant">›</button></div>`);
 }
 function choose(n) {
   clearRun();
   const v = S ? S.variant : 'date';
-  S = base(); S.variant = v; S.scen = n; S.view = { later: 'full', s6: 's6' }[sprOf(n)] || 's5';
+  S = base(); S.variant = v; S.scen = n; S.view = { later: 'full', s6: 's6', s7: 's7' }[sprOf(n)] || 's5';
   compEl = null; compKey = null;
   $('#toastbox').innerHTML = ''; $('#toastbox').dataset.id = ''; $('#outbox').innerHTML = ''; $('#outbox').dataset.k = ''; $('#bubbles').innerHTML = '';
   Object.keys(scrollMem).forEach(k => delete scrollMem[k]);
