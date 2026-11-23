@@ -9,10 +9,10 @@ use std::sync::Arc;
 
 use owl_config::Provider;
 use owl_link::{DoneAnswer, GestureAnswer, GestureState, Peer, Problem, UndoAnswer};
-use owl_store::{RecordId, Recorded};
+use owl_store::{Audience, RecordId, Recorded, Refusal};
 use owl_types::{
-    AccountId, Actor, ConversationId, Gesture, GestureKind, IMPORTANT_KEYWORD, IMPORTANT_LABELS,
-    LATER_LABELS,
+    AccountId, Actor, AgentsRead, ConversationId, Gesture, GestureKind, IMPORTANT_KEYWORD,
+    IMPORTANT_LABELS, LATER_LABELS,
 };
 use owl_words::Lang;
 use serde_json::Value;
@@ -30,16 +30,36 @@ pub(crate) async fn gesture(
     let (writer, allowed) = daemon.writer(id)?;
     let name = allowed.name.clone();
     let who = who(peer);
-    // A gesture the account's settings refuse an agent names nothing: its
+    // A gesture the account's settings refuse an agent (agents off, the
+    // "do" right short, the account closed to them) names nothing: its
     // request writes nothing to the configuration. The store refuses it,
     // in words.
     let may = match who.actor {
         Actor::User => true,
         Actor::Agent(_) => {
-            allowed.agents_on && gesture.kind.needs().is_some_and(|n| allowed.agents_do >= n)
+            let closed = matches!(
+                allowed.agents_read,
+                Audience::Agent {
+                    read: AgentsRead::Nothing,
+                    ..
+                }
+            );
+            allowed.agents_on
+                && !closed
+                && gesture.kind.needs().is_some_and(|n| allowed.agents_do >= n)
         }
     };
     if may {
+        // Labels are Gmail's: a plain server's keywords are not offered
+        // (triage.md, section 10).
+        if matches!(
+            gesture.kind,
+            GestureKind::AddLabel | GestureKind::RemoveLabel
+        ) && !on_gmail(daemon, id)
+        {
+            let refused = Refusal::LabelsOffGmail { account: name };
+            return Err(gesture_problem(&allowed.name, refused.into()));
+        }
         name_labels(daemon, id, &writer, &mut gesture).await?;
     }
     let settings = daemon.settings(id, allowed);
@@ -178,11 +198,7 @@ async fn name_labels(
             };
         }
         GestureKind::MarkImportant | GestureKind::UnmarkImportant => {
-            let gmail = read(&daemon.config)
-                .accounts
-                .iter()
-                .any(|a| &a.id == id && a.provider == Provider::Gmail);
-            gesture.label = Some(if gmail {
+            gesture.label = Some(if on_gmail(daemon, id) {
                 own_name(daemon, id, writer, Own::Mark).await?
             } else {
                 IMPORTANT_KEYWORD.to_owned()
@@ -191,6 +207,14 @@ async fn name_labels(
         _ => {}
     }
     Ok(())
+}
+
+/// Whether the account is on Gmail, as its configuration says.
+fn on_gmail(daemon: &Daemon, id: &AccountId) -> bool {
+    read(&daemon.config)
+        .accounts
+        .iter()
+        .any(|a| &a.id == id && a.provider == Provider::Gmail)
 }
 
 /// The date `until` (seconds since the epoch) falls on, here: the day the

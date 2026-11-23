@@ -6,7 +6,8 @@
 use iced::widget::{Space, column, container, mouse_area, opaque, row, scrollable, stack, text};
 use iced::{Alignment, Border, Element, Length, Padding};
 use owl_link::{AccountRights, SyncStatus};
-use owl_store::{AttachmentRead, TextStatus};
+use owl_store::{AttachmentRead, Important, TextStatus};
+use owl_types::IMPORTANT_KEYWORD;
 use owl_words::{Lang, number, reader as words, triage, when, window};
 
 use super::page::{PageEvent, page};
@@ -52,6 +53,26 @@ pub(super) fn refused_said(cx: Cx<'_>, words: &str) -> String {
         triage::said_gmail(cx.lang, words)
     } else {
         triage::said_server(cx.lang, words)
+    }
+}
+
+/// Why the conversation is important, as its line says it (triage.md,
+/// section 9), and whether "Pas important" follows: on a mark only, the
+/// fact of a mail written to you directly being the mail's own.
+pub(super) fn important_said(lang: Lang, important: &Important) -> (String, bool) {
+    match important {
+        Important::Direct { sender } => {
+            let name = sender.split_whitespace().next().unwrap_or(sender);
+            (words::important(lang, name), false)
+        }
+        Important::Marked {
+            by: Some(agent), ..
+        } => (words::marked_by(lang, agent.as_str()), true),
+        // On a plain server the mark is a keyword, and said as one.
+        Important::Marked { by: None, label } if label == IMPORTANT_KEYWORD => {
+            (words::marked_keyword(lang, label), true)
+        }
+        Important::Marked { by: None, label } => (words::marked_label(lang, label), true),
     }
 }
 
@@ -246,20 +267,28 @@ impl Reader {
                         .on_press_maybe(cx.linked.then_some(Msg::Refused { retry, record })),
                 );
             }
-            let more = read.row.as_ref().is_some_and(|r| r.important)
+            let more = (read.row.as_ref().is_some_and(|r| r.important) && read.important.is_some())
                 || (cx.gmail() && read.gm_thrid.is_some());
             let below = if more { 8.0 } else { 18.0 };
             out = out.push(container(line).padding(Padding::default().bottom(below)));
         }
         let mut facts = row![].spacing(8).align_y(Alignment::Center);
         let mut any = false;
+        // The row's dot decides (a suspect mail is never important); the
+        // store's reason words it.
         if let Some(row) = &read.row
             && row.important
+            && let Some(important) = &read.important
         {
-            let name = row.who.split_whitespace().next().unwrap_or(&row.who);
-            facts = facts.push(
-                ui::line(look, words::important(lang, name.to_owned())).mark(Mark::Important),
-            );
+            let (said, mark) = important_said(lang, important);
+            facts = facts.push(ui::line(look, said).mark(Mark::Important));
+            if mark {
+                facts = facts.push(
+                    ui::link(look, words::NOT_IMPORTANT.get(lang))
+                        .size(12.5)
+                        .on_press_maybe(cx.linked.then_some(Msg::Act(Act::Unimportant))),
+                );
+            }
             any = true;
         }
         facts = facts.push(Space::new().width(Length::Fill));
@@ -877,4 +906,50 @@ pub(super) fn text_status(
         TextStatus::WorkerDied | TextStatus::TimedOut => (words::TEXT_FAILED, Said::Not),
     };
     (words.get(lang).to_owned(), said)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Section 9's line says what hocus-owl knows of a mark: the agent, a
+    /// Gmail label, or a plain server's keyword.
+    #[test]
+    fn a_mark_is_said_as_what_it_is() {
+        let fr = Lang::French;
+        let label = |label: &str| Important::Marked {
+            by: None,
+            label: label.to_owned(),
+        };
+        assert_eq!(
+            important_said(fr, &label("Marqué important")),
+            (
+                "Important\u{202F}: marqué important (libellé «\u{202F}Marqué important\u{202F}»)"
+                    .to_owned(),
+                true
+            )
+        );
+        assert_eq!(
+            important_said(fr, &label(IMPORTANT_KEYWORD)),
+            (
+                "Important\u{202F}: marqué important (mot-clé «\u{202F}$Important\u{202F}»)"
+                    .to_owned(),
+                true
+            )
+        );
+        assert_eq!(
+            important_said(Lang::English, &label(IMPORTANT_KEYWORD)).0,
+            "Important: marked important (keyword “$Important”)"
+        );
+        let direct = Important::Direct {
+            sender: "Sophie Garnier".to_owned(),
+        };
+        assert_eq!(
+            important_said(fr, &direct),
+            (
+                "Important\u{202F}: Sophie t’écrit directement".to_owned(),
+                false
+            )
+        );
+    }
 }

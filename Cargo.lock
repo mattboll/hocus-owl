@@ -4303,6 +4303,7 @@ dependencies = [
  "async-imap",
  "owl-bench",
  "owl-imap",
+ "owl-types",
  "rustls",
  "rustls-native-certs",
  "socket2",

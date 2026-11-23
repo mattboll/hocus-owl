@@ -270,6 +270,30 @@ impl Reader {
         Ok(thrid.flatten().map(|t| t as u64))
     }
 
+    /// A plain server's archive folder as the copy last listed it, by its
+    /// name for people (triage.md, section 2): its `\Archive`, else an
+    /// "Archive" or "Archives" of no special use. `None` when there is
+    /// none: the first Ranger creates "Archives". The account's own
+    /// setting, when it has one, comes before both.
+    pub fn archive_folder(&self) -> Result<Option<String>, StoreError> {
+        let [first, second] = owl_types::ARCHIVE_NAMES;
+        let wire: Option<String> = self
+            .db
+            .query_row(
+                "SELECT name FROM mailboxes
+                 WHERE special_use = '\\Archive'
+                    OR (special_use IS NULL AND name IN (?1, ?2))
+                 ORDER BY special_use IS NULL, name <> ?1, name
+                 LIMIT 1",
+                [first, second],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(StoreError::sqlite("reading the archive folder"))?;
+        // The copy keeps names as the server sends them.
+        Ok(wire.map(|wire| owl_types::utf7::decode(&wire).unwrap_or(wire)))
+    }
+
     /// Who a message says it is from and what its facts say of that: its
     /// first `From` address, the account's server's authentication, its
     /// deceptive links (window-reading.md, section 6). `None` for no such

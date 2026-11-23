@@ -28,7 +28,7 @@ use owl_link::{
     TrySignInAnswer,
 };
 use owl_store::{AgentsApart, ApartCounts};
-use owl_types::{AccountId, AgentsRead, Reason};
+use owl_types::{AccountId, AgentsDo, AgentsRead, Reason};
 use owl_words::Lang;
 
 use crate::a11y::{Acts, Node};
@@ -121,6 +121,9 @@ pub enum Answer {
     /// What is set apart in an account under these settings, counted from
     /// its store.
     Counted(AccountId, AgentsApart, Option<ApartCounts>),
+    /// A plain server's archive folder found in its store (none: the first
+    /// Ranger creates "Archives").
+    ArchiveFolder(AccountId, Option<String>),
 }
 
 /// A setting the settings sheet asks for an account.
@@ -134,6 +137,8 @@ pub enum Setting {
     Confidential(bool),
     /// The whole list.
     Senders(Vec<String>),
+    /// What agents may do ("Ce qu'ils peuvent faire").
+    Do(AgentsDo),
 }
 
 /// What a sheet asks of the background process.
@@ -210,6 +215,8 @@ pub enum Effect {
     /// What is set apart in `account` under these settings, counted from
     /// its store.
     Count(AccountId, AgentsApart),
+    /// A plain server's archive folder, as its store last listed it.
+    ArchiveFolder(AccountId),
     Many(Vec<Effect>),
 }
 
@@ -562,6 +569,29 @@ impl Sheets {
                     move |(account, counts)| {
                         let counted = Answer::Counted(account, asked, counts);
                         Message::Sheet(Msg::Answer(n, Box::new(counted)))
+                    },
+                )
+            }
+            Effect::ArchiveFolder(account) => {
+                let Some(Ok(store)) = ctx.stores.get(&account) else {
+                    return Task::none();
+                };
+                let store = store.clone();
+                Task::perform(
+                    async move {
+                        let found = store
+                            .try_read(|r| r.archive_folder())
+                            .await
+                            .inspect_err(|e| {
+                                tracing::warn!(error = %e, "reading the archive folder");
+                            })
+                            .ok()
+                            .flatten();
+                        (account, found)
+                    },
+                    move |(account, found)| {
+                        let found = Answer::ArchiveFolder(account, found);
+                        Message::Sheet(Msg::Answer(n, Box::new(found)))
                     },
                 )
             }

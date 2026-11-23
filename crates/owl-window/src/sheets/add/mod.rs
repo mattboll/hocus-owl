@@ -719,7 +719,8 @@ impl Add {
             | Answer::Removed(..)
             | Answer::Erased(_)
             | Answer::Status(_)
-            | Answer::Counted(..) => Effect::None,
+            | Answer::Counted(..)
+            | Answer::ArchiveFolder(..) => Effect::None,
         }
     }
 

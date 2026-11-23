@@ -8,7 +8,7 @@
 use accesskit::{NodeId, TreeUpdate};
 use owl_words::{Lang, a11y as said, number, reader as words, triage};
 
-use super::view::{Cx, auth_words, refused_said, text_status};
+use super::view::{Cx, auth_words, important_said, refused_said, text_status};
 use super::{Body, FetchNow, Key, Mail, Msg, Reader, files, flow::is_html};
 use crate::a11y::{self, Acts, Node, Role, join};
 use crate::triage::Act;
@@ -184,13 +184,24 @@ impl Reader {
                     });
                 }
             }
-            if row.important {
-                let name = row.who.split_whitespace().next().unwrap_or(&row.who);
-                out.push(Node::new(
-                    "reader:important",
-                    Role::Label,
-                    words::important(lang, name.to_owned()),
-                ));
+            if row.important
+                && let Some(important) = &read.important
+            {
+                let (said, mark) = important_said(lang, important);
+                out.push(Node::new("reader:important", Role::Label, said));
+                if mark {
+                    let node = Node::new(
+                        "reader:not-important",
+                        Role::Button,
+                        words::NOT_IMPORTANT.get(lang),
+                    )
+                    .disabled(!cx.linked);
+                    out.push(if cx.linked {
+                        acts.click(node, Msg::Act(Act::Unimportant))
+                    } else {
+                        node
+                    });
+                }
             }
         }
         if cx.gmail() && read.gm_thrid.is_some() {

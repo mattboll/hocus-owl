@@ -243,6 +243,14 @@ read_most = "Everything but what is set apart"
 read_most_line = "of a mail set apart, agents see only its sender and date"
 read_nothing = "Nothing"
 read_nothing_line = "a new account’s choice: agents see its name, and that you closed it, nothing else"
+agents_do = "What they may do"
+do_read = "Read only"
+do_read_line = "search and read, nothing else"
+do_tidy = "Also archive, mark read, set for later"
+do_tidy_line = "the same gestures as yours, undone the same way"
+never = "Never: send, delete. No setting allows it."
+archive = "Archive"
+archive_in = "Archive puts mail in: {folder}"
 set_apart = "Set apart from agents"
 secrets = "Passwords, codes and keys"
 secrets_line = "“password:”, “verification code”, a private key, a .kdbx or .pem file…; “code review” or “postcode” do not count"
@@ -473,6 +481,12 @@ me = "You"
 to = "to {who}"
 to_you = "to you"
 important = "Important: {name} wrote to you directly"
+# The agents’ label (triage.md, section 9): by whom, when this journal knows.
+marked_by = "Important: marked important by {agent}"
+marked_label = "Important: marked important (label “{label}”)"
+# On a plain server the mark is a keyword (RFC 8457).
+marked_keyword = "Important: marked important (keyword “{keyword}”)"
+not_important = "Not important"
 unread_gmail = "Unread on Gmail"
 unread_server = "Unread on the server"
 apart = "Not for agents: {reasons}"
@@ -650,6 +664,7 @@ label = { one = "a label on {n} conversation", other = "a label on {n} conversat
 unlabel = { one = "a label off {n} conversation", other = "a label off {n} conversations" }
 important = { one = "{n} conversation marked important", other = "{n} conversations marked important" }
 unimportant = { one = "{n} conversation not important", other = "{n} conversations not important" }
+unimportant_one = "“{subject}”: not important"
 trash = { one = "{n} conversation in the trash", other = "{n} conversations in the trash" }
 untrash = { one = "{n} conversation out of the trash", other = "{n} conversations out of the trash" }
 offline_gmail = "Here only for now: it will go to Gmail when the network is back"

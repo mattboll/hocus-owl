@@ -643,7 +643,7 @@ impl Daemon {
         Some(Allowed {
             name: settings.name.clone(),
             agents_on: config.agents.on,
-            agents_do: settings.agents_do,
+            agents_do: crate::rights::in_effect(settings.agents_do),
             agents_read: owl_sync::apart::audience(Origin::Mcp, settings),
         })
     }

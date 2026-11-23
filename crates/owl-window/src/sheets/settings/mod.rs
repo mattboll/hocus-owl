@@ -14,10 +14,10 @@
 mod described;
 mod view;
 
-use owl_config::{Colour, Presence, SignInMethod};
+use owl_config::{Colour, Presence, Provider, SignInMethod};
 use owl_link::{AccountRights, AccountSettings, Problem};
 use owl_store::ApartCounts;
-use owl_types::{AccountId, AgentsRead, Reason, same_identity};
+use owl_types::{AccountId, AgentsDo, AgentsRead, Reason, same_identity};
 use owl_words::{Lang, Text, add, number, settings as words};
 
 use super::{Answer, Ask, Ctx, Effect, Msg as SheetMsg, Setting};
@@ -34,6 +34,8 @@ pub enum Msg {
     Colour(Colour),
     Presence(Presence),
     Read(AgentsRead),
+    /// "Lire seulement", "Aussi ranger…".
+    Do(AgentsDo),
     Secrets(bool),
     Confidential(bool),
     /// The sender being typed.
@@ -83,6 +85,7 @@ enum Part {
     /// Its name, colour or presence.
     Account,
     Read,
+    Do,
     Apart,
     Senders,
     Switch,
@@ -109,6 +112,9 @@ pub struct Settings {
     size: Option<(u64, u64)>,
     /// What is set apart, by reason, under the account's settings.
     counts: Option<ApartCounts>,
+    /// A plain server's archive folder found in its store, once read: none
+    /// found, the first Ranger creates "Archives".
+    archive: Option<Option<String>>,
     /// Leaving once the name is taken.
     leaving: Option<Leave>,
     /// Removing, erasing or reconnecting asked: its answer awaited.
@@ -138,6 +144,7 @@ impl Settings {
             sender: String::new(),
             size: None,
             counts: None,
+            archive: None,
             leaving: None,
             asking: false,
             held: None,
@@ -169,13 +176,37 @@ impl Settings {
         accounts.iter().find(|a| a.id == self.account)
     }
 
-    /// What is set apart under `settings`, read again: only an open
-    /// account's, whose agents may read it.
+    /// What is set apart under `settings`, and a plain server's archive
+    /// folder, read again: only an open account's.
     fn count(&self, settings: &AccountSettings) -> Effect {
         if settings.kept {
             return Effect::None;
         }
-        Effect::Count(self.account.clone(), apart_of(settings))
+        let count = Effect::Count(self.account.clone(), apart_of(settings));
+        if settings.provider == Provider::Gmail {
+            return count;
+        }
+        Effect::Many(vec![count, Effect::ArchiveFolder(self.account.clone())])
+    }
+
+    /// Where Ranger puts mail, on a plain server: the account's setting,
+    /// else the folder its store lists, else "Archives", which the first
+    /// Ranger creates (triage.md, section 2). `None` on Gmail, and until
+    /// the store was read.
+    fn archive_folder(&self, settings: &AccountSettings) -> Option<String> {
+        if settings.provider == Provider::Gmail {
+            return None;
+        }
+        let set = settings.archive_folder.trim();
+        if !set.is_empty() {
+            return Some(set.to_owned());
+        }
+        let found = self.archive.as_ref()?;
+        Some(
+            found
+                .clone()
+                .unwrap_or_else(|| owl_types::ARCHIVE_NAMES[1].to_owned()),
+        )
     }
 
     /// The accounts changed (after each setting, a hand edit, another
@@ -278,6 +309,7 @@ impl Settings {
                 self.ask(Setting::Presence(presence))
             }
             Msg::Read(asked) if asked != read => self.ask(Setting::Read(asked)),
+            Msg::Do(asked) if asked != doing(rights.agents_do) => self.ask(Setting::Do(asked)),
             Msg::Secrets(on) => self.ask(Setting::Secrets(on)),
             Msg::Confidential(on) => self.ask(Setting::Confidential(on)),
             Msg::Sender(typed) => {
@@ -387,6 +419,10 @@ impl Settings {
                 }
                 Effect::None
             }
+            Answer::ArchiveFolder(account, found) if account == self.account => {
+                self.archive = Some(found);
+                Effect::None
+            }
             Answer::Setting(setting, Ok(now)) => {
                 if self.refusal.as_ref().is_some_and(|(p, _)| *p != Part::Step) {
                     self.refusal = None;
@@ -412,6 +448,7 @@ impl Settings {
                 let part = match setting {
                     Setting::Name(_) | Setting::Colour(_) | Setting::Presence(_) => Part::Account,
                     Setting::Read(_) => Part::Read,
+                    Setting::Do(_) => Part::Do,
                     Setting::Secrets(_) | Setting::Confidential(_) => Part::Apart,
                     Setting::Senders(_) => Part::Senders,
                 };
@@ -496,6 +533,23 @@ const READS: [(AgentsRead, Text, Text); 3] = [
         words::READ_NOTHING_LINE,
     ),
 ];
+
+/// What agents may do of an account: each choice, its words. "Aussi
+/// préparer des brouillons" comes with Sprint 7, absent until then.
+const DOES: [(AgentsDo, Text, Text); 2] = [
+    (AgentsDo::Read, words::DO_READ, words::DO_READ_LINE),
+    (AgentsDo::Tidy, words::DO_TIDY, words::DO_TIDY_LINE),
+];
+
+/// The choice `agents_do` shows: drafts count as reading only until
+/// Sprint 7 brings them.
+fn doing(agents_do: AgentsDo) -> AgentsDo {
+    if agents_do >= AgentsDo::Tidy {
+        AgentsDo::Tidy
+    } else {
+        AgentsDo::Read
+    }
+}
 
 /// How the account signs in.
 fn sign_in_words(settings: &AccountSettings, gmail: bool) -> Text {

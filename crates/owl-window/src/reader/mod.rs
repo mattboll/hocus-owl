@@ -35,7 +35,9 @@ use iced::widget::scrollable::AbsoluteOffset;
 use iced::{Subscription, Task};
 use owl_link::{AccountRights, Client, FetchNowAnswer, Request as LinkRequest};
 use owl_reader::{LaidOut, Request};
-use owl_store::{AgentsApart, ApartReason, Audience, ConversationId, MessageRead, RowRead, Trust};
+use owl_store::{
+    AgentsApart, ApartReason, Audience, ConversationId, Important, MessageRead, RowRead, Trust,
+};
 use owl_types::{AccountId, LocalId};
 use owl_words::Lang;
 use tokio::sync::mpsc;
@@ -98,6 +100,9 @@ pub struct Read {
     pub by_hand: bool,
     /// Gmail's id of it: its page in Gmail's web.
     pub gm_thrid: Option<u64>,
+    /// Why it is important, the first reason that holds (triage.md,
+    /// section 9): its line, and "Pas important" on a mark.
+    pub important: Option<Important>,
     /// Each message's text's start, for its folded head.
     pub snippets: Vec<Option<String>>,
 }
@@ -559,6 +564,7 @@ impl Reader {
                             .pop()
                             .is_some_and(|row| row.apart.contains(&ApartReason::ByHand));
                         let gm_thrid = r.gm_thrid(newest).map_err(|e| e.to_string())?;
+                        let important = r.important(id).map_err(|e| e.to_string())?;
                         let each: Vec<_> =
                             conversation.messages.iter().map(|m| (id, m.id)).collect();
                         let snippets = r
@@ -578,6 +584,7 @@ impl Reader {
                             row,
                             by_hand,
                             gm_thrid,
+                            important,
                             snippets,
                         })
                     })

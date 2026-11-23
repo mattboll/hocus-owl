@@ -1251,6 +1251,19 @@ mod settings {
                 told(&mut w, false, |_| {});
                 shot("agents-cut", &w);
 
+                // Agents may tidy Travail.
+                let mut w = window(lang, scheme, true);
+                told(&mut w, true, |a| {
+                    of(a, "travail").agents_do = owl_types::AgentsDo::Tidy;
+                });
+                open(&mut w, "travail");
+                shot("do-tidy", &w);
+                // Léo, on its school's server: where Ranger puts its mail.
+                let mut w = window(lang, scheme, true);
+                open(&mut w, "leo");
+                answer(&mut w, Answer::ArchiveFolder(id("leo"), None));
+                shot("server-archive", &w);
+
                 // Removing Travail (GNOME's): kept, then erased.
                 let mut w = window(lang, scheme, true);
                 open(&mut w, "travail");
@@ -2161,6 +2174,160 @@ async fn the_triage() {
             shoot(
                 &dir,
                 &format!("triage-waiting-refused-{suffix}"),
+                size,
+                look,
+                window.view(),
+            );
+        }
+    }
+}
+
+/// Section 9's reason lines (ticket 6.12): an agent's mark with "Pas
+/// important", a mark known by its label only, then "Pas important" done
+/// with its toast, beside the mockup's scene 10.
+#[tokio::test]
+#[ignore = "the maintainer's screenshots: OWL_SHOTS=<folder> … --run-ignored only"]
+async fn the_mark() {
+    use std::time::Instant;
+
+    use owl_link::GestureAnswer;
+    use owl_types::{Gesture, GestureKind};
+    use owl_window::list::{self, Spot};
+    use owl_window::triage::{Act, Msg};
+
+    let dir = shots();
+    let size = (1280.0, 800.0);
+    let bench = Bench::new();
+    bench.configure_world();
+    let ids = bench.seed_world("travail", "alex.martin@ondine.example");
+    bench.mark_world(&ids);
+    let find = |window: &Window, start: &str| {
+        window
+            .list()
+            .listing()
+            .entries
+            .iter()
+            .find_map(|e| match e.kind {
+                owl_store::EntryKind::Conversation { id, .. } => window
+                    .list()
+                    .row_of(id)
+                    .is_some_and(|r| r.subject.starts_with(start))
+                    .then_some(id),
+                owl_store::EntryKind::Fold(_) => None,
+            })
+            .unwrap()
+    };
+    const CI: &str = "[ondine/atelier-api] Run failed";
+    let open = async |window: &mut Window, start: &str| {
+        let conversation = find(window, start);
+        let task = window.update(Message::List(list::Message::Press(Spot::Conversation(
+            conversation,
+        ))));
+        run(window, task).await;
+        conversation
+    };
+    for scheme in [Scheme::Light, Scheme::Dark] {
+        for lang in Lang::ALL {
+            let suffix = format!("{}-{}", scheme_name(scheme), lang.code());
+            let mut window = crate::common::travail_window(&bench, lang, scheme).await;
+            let look = window.look();
+            open(&mut window, CI).await;
+            shoot(
+                &dir,
+                &format!("mark-agent-{suffix}"),
+                size,
+                look,
+                window.view(),
+            );
+            open(&mut window, "Rappel : entretiens annuels").await;
+            shoot(
+                &dir,
+                &format!("mark-label-{suffix}"),
+                size,
+                look,
+                window.view(),
+            );
+        }
+    }
+
+    // On Léo's school's server the mark is a keyword, said as one.
+    bench.seed_plain_leo();
+    for scheme in [Scheme::Light, Scheme::Dark] {
+        for lang in Lang::ALL {
+            let suffix = format!("{}-{}", scheme_name(scheme), lang.code());
+            let boot = crate::common::world_boot(
+                &bench,
+                "leo",
+                lang,
+                owl_window::desktop::Desktop::none(),
+            );
+            let (mut window, _) = Window::new(boot);
+            let _ = window.update(Message::Scheme(scheme));
+            let opened = window.update(Message::Link(LinkEvent::Event(Box::new(accounts(
+                "#8FB3FF",
+            )))));
+            run(&mut window, opened).await;
+            let look = window.look();
+            open(&mut window, "Ton code de vérification").await;
+            shoot(
+                &dir,
+                &format!("mark-keyword-{suffix}"),
+                size,
+                look,
+                window.view(),
+            );
+        }
+    }
+
+    // "Pas important" on the CI run, open, done on the server: the line
+    // goes, the toast says it, a third of its time gone. A world of its
+    // own each time, marked again.
+    for scheme in [Scheme::Light, Scheme::Dark] {
+        for lang in Lang::ALL {
+            let suffix = format!("{}-{}", scheme_name(scheme), lang.code());
+            let bench = Bench::new();
+            bench.configure_world();
+            let ids = bench.seed_world("travail", "alex.martin@ondine.example");
+            bench.mark_world(&ids);
+            let mut window = crate::common::travail_window(&bench, lang, scheme).await;
+            let look = window.look();
+            let ci = open(&mut window, CI).await;
+            let subject = window.list().row_of(ci).unwrap().subject.clone();
+            bench.done(
+                &owl_store::Who::user(),
+                &Gesture::on(GestureKind::UnmarkImportant, vec![ci])
+                    .with_label(owl_types::IMPORTANT_LABELS[0]),
+            );
+            let task = window.update(Message::Link(LinkEvent::Event(Box::new(Event::Changed {
+                account: id("travail"),
+                seq: 1,
+            }))));
+            run(&mut window, task).await;
+            let _ = window.update(Message::Triage(Msg::Answered {
+                words: owl_window::triage::done(
+                    lang,
+                    Act::Unimportant,
+                    1,
+                    Some(&subject),
+                    &owl_window::clock::Clock::mockup(),
+                ),
+                line: None,
+                answers: vec![(
+                    id("travail"),
+                    Ok(GestureAnswer {
+                        journal: 2,
+                        state: None,
+                        conversations: 1,
+                        messages: 1,
+                    }),
+                )],
+            }));
+            let _ = window.update(Message::Triage(Msg::Tick(
+                Instant::now() + std::time::Duration::from_millis(3300),
+            )));
+            shoot(
+                &dir,
+                &format!("mark-undone-{suffix}"),
                 size,
                 look,
                 window.view(),

@@ -36,6 +36,8 @@ pub enum Act {
     Trash,
     /// "Remettre", out of the trash.
     Untrash,
+    /// "Pas important", on a mail an agent marked (section 9).
+    Unimportant,
 }
 
 impl Act {
@@ -48,6 +50,7 @@ impl Act {
             Act::Later { .. } => GestureKind::Later,
             Act::Trash => GestureKind::Trash,
             Act::Untrash => GestureKind::Untrash,
+            Act::Unimportant => GestureKind::UnmarkImportant,
         }
     }
 
@@ -68,7 +71,7 @@ impl Act {
             Act::Later { .. } => place == Place::Inbox,
             Act::ToInbox => place == Place::Later,
             Act::Trash => true,
-            Act::Untrash | Act::Read | Act::Unread => false,
+            Act::Untrash | Act::Read | Act::Unread | Act::Unimportant => false,
         }
     }
 }
@@ -105,7 +108,7 @@ impl Offers {
             Act::Archive => self.archive,
             Act::Later { .. } => self.later,
             Act::Trash => self.trash,
-            Act::Read | Act::Unread | Act::ToInbox | Act::Untrash => true,
+            Act::Read | Act::Unread | Act::ToInbox | Act::Untrash | Act::Unimportant => true,
         }
     }
 
@@ -258,6 +261,8 @@ pub fn done(lang: Lang, act: Act, n: u64, subject: Option<&str>, clock: &Clock) 
         (Act::Unread, ..) => words::UNREAD.get(lang).to_owned(),
         (Act::ToInbox, 1, _) => words::TO_INBOX_ONE.get(lang).to_owned(),
         (Act::ToInbox, ..) => words::to_inbox(lang, n_),
+        (Act::Unimportant, 1, Some(subject)) => words::unimportant_one(lang, quoted(subject)),
+        (Act::Unimportant, ..) => words::unimportant(lang, n_),
     }
 }
 
@@ -362,6 +367,20 @@ mod tests {
         assert_eq!(
             done(Lang::English, Act::Archive, 2, None, &Clock::mockup()),
             "2 conversations read and archived"
+        );
+        assert_eq!(
+            done(fr, Act::Unimportant, 1, Some("Alerte"), &Clock::mockup()),
+            "«\u{202F}Alerte\u{202F}»\u{202F}: pas important"
+        );
+        assert_eq!(
+            done(
+                Lang::English,
+                Act::Unimportant,
+                1,
+                Some("Alert"),
+                &Clock::mockup()
+            ),
+            "“Alert”: not important"
         );
         let secretaire = Actor::Agent(owl_types::AgentName::new("secretaire").unwrap());
         assert_eq!(

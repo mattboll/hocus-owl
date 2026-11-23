@@ -142,6 +142,11 @@ pub enum Refusal {
         kind: GestureKind,
         label: String,
     },
+    /// A label on an account off Gmail: labels are Gmail's (triage.md,
+    /// section 10).
+    LabelsOffGmail {
+        account: String,
+    },
     /// `later` without its time.
     NeedsUntil,
     /// `later` to a time already past.
@@ -182,6 +187,7 @@ impl Refusal {
             Refusal::NoSuchConversation(_) => "no_such_conversation",
             Refusal::NeedsLabel(_) => "needs_label",
             Refusal::NotALabel { .. } => "not_a_label",
+            Refusal::LabelsOffGmail { .. } => "gmail_only",
             Refusal::NeedsUntil => "needs_until",
             Refusal::PastUntil => "past_until",
             Refusal::NothingToUndo { .. } => "nothing_to_undo",
@@ -236,7 +242,7 @@ impl fmt::Display for Refusal {
             ),
             Refusal::SetApart { account } => write!(
                 f,
-                "This conversation is set apart for agents in \"{account}\": it can be neither \
+                "This conversation is set apart for agents in {account}: it can be neither \
                  read nor tidied."
             ),
             Refusal::ClosedToAgents { account } => write!(
@@ -267,6 +273,10 @@ impl fmt::Display for Refusal {
                 f,
                 "\"{label}\" is not a label this gesture may set or remove: system labels, \
                  Gmail's own folders and hocus-owl's own labels are done by other gestures."
+            ),
+            Refusal::LabelsOffGmail { account } => write!(
+                f,
+                "Labels exist on Gmail accounts only; {account} is on another server."
             ),
             Refusal::NeedsUntil => f.write_str("\"later\" needs until: when they come back."),
             Refusal::PastUntil => f.write_str("until is in the past."),

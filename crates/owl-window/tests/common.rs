@@ -85,6 +85,111 @@ impl Bench {
         self.seed_folder(account, address, &format!("world/{account}"), 1)
     }
 
+    /// Travail's seeded mail marked important (triage.md, section 9): the
+    /// failed CI run by the agent `secretaire`, its record done on the
+    /// server; HR's reminder by the label alone, as the phone shows a mark
+    /// this computer has no record of. `ids` as [`Bench::seed_world`]
+    /// gave them.
+    pub fn mark_world(&self, ids: &[LocalId]) {
+        let at = |name: &str| {
+            owl_bench::fixture_messages("world/travail")
+                .iter()
+                .position(|p| p.file_name().unwrap().to_string_lossy().starts_with(name))
+                .map(|n| ids[n])
+                .unwrap()
+        };
+        let secretaire = owl_store::Who {
+            actor: owl_types::Actor::Agent(owl_types::AgentName::new("secretaire").unwrap()),
+            origin: owl_types::Origin::Mcp,
+        };
+        let mark = owl_types::IMPORTANT_LABELS[0];
+        self.done(
+            &secretaire,
+            &owl_types::Gesture::on_messages(
+                owl_types::GestureKind::MarkImportant,
+                vec![at("inbox-12-")],
+            )
+            .with_label(mark),
+        );
+        let db = rusqlite::Connection::open(self.store_dir("travail").join(owl_store::DATABASE))
+            .unwrap();
+        db.execute(
+            "INSERT INTO labels (message, label) VALUES (?1, ?2)",
+            rusqlite::params![at("inbox-09-").0, mark],
+        )
+        .unwrap();
+    }
+
+    /// Léo's world mail as its school's plain server keeps it, in INBOX,
+    /// without Gmail's ids; Lumio's automated code, not written to Léo
+    /// directly, marked by the keyword `$Important` alone, as the phone or
+    /// another client would leave it.
+    pub fn seed_plain_leo(&self) {
+        let mut store = self.writer("leo");
+        store.set_apart_version(owl_sync::apart::version()).unwrap();
+        for (n, path) in owl_bench::fixture_messages("world/leo")
+            .into_iter()
+            .enumerate()
+        {
+            let raw = fs::read(&path).unwrap();
+            let uid = 1 + u32::try_from(n).unwrap();
+            let mut message = in_all_mail(
+                &raw,
+                date_of(&raw),
+                "leo.martin@lycee-jean-moulin.example",
+                uid,
+            );
+            message.gm_msgid = None;
+            message.gm_thrid = None;
+            message.labels = Vec::new();
+            message.locations = vec![Uid {
+                mailbox: "INBOX".to_owned(),
+                validity: UidValidity(NonZeroU32::new(3).unwrap()),
+                uid: NonZeroU32::new(uid).unwrap(),
+            }];
+            if path.to_string_lossy().contains("lumio") {
+                message.flags = vec![owl_types::IMPORTANT_KEYWORD.to_owned()];
+            }
+            store.put(&message).unwrap();
+        }
+        owl_sync::threads::thread_new(&mut store).unwrap();
+    }
+
+    /// `gesture` of `who`'s recorded in Travail's journal and done on the
+    /// server, as the sender would leave it.
+    pub fn done(&self, who: &owl_store::Who, gesture: &owl_types::Gesture) {
+        static READ_ALL: owl_store::Audience = owl_store::Audience::User;
+        let rights = owl_store::Rights {
+            account: "Travail",
+            agents_on: true,
+            agents_do: AgentsDo::Tidy,
+            agents_read: &READ_ALL,
+        };
+        let mut store = self.writer("travail");
+        let record = store
+            .record(
+                who,
+                gesture,
+                &rights,
+                &mut owl_store::Pace::new(),
+                Instant::now(),
+            )
+            .unwrap()
+            .id;
+        let begun = store.begin(record).unwrap().unwrap();
+        let done: Vec<owl_store::Outcome> = begun
+            .targets
+            .iter()
+            .map(|t| owl_store::Outcome {
+                message: t.message,
+                result: owl_store::TargetResult::Done,
+                sent_to: None,
+                modseq: None,
+            })
+            .collect();
+        store.settle(record, &done).unwrap().unwrap();
+    }
+
     /// The mail of fixture `folder` in `account`'s store as
     /// [`Bench::seed_world`] puts it, from UID `first` on: Travail's older
     /// mail with its client (S22) is `world/travail-vauquois`.
