@@ -45,6 +45,24 @@ caps`, `labels-timing`, `snap`, `diff`, `fill`, `probe`) · transcript:
   elsewhere, and says "de retour dans la boîte" (S15, triage.md section
   8), never a new mail.
 
+## Seen since, by the gestures' tests (Sprint 6)
+
+`owl-sync`'s `gmail::gestures::` on the test account, 2026-11-23:
+
+- **A trashed message keeps its labels.** `UID MOVE` to `[Gmail]/Corbeille`
+  takes `\Inbox` away, but a user label (`hocus-owl-test-account`) stays
+  on the message in the Trash. The bench's Gmail layer strips them; the
+  Trash's undo puts back what its record kept either way.
+- **`[MODIFIED]` names sequence numbers.** A `UID STORE` whose
+  `UNCHANGEDSINCE` failed is answered `* 3030 FETCH (FLAGS (\Seen) MODSEQ
+  (43774) UID 3123)` then `OK [MODIFIED 3030] Conditional Store Failed
+  (Success)`: 3030 is the message's sequence number, not its UID as RFC
+  7162 asks. owl-imap reads it through the `FETCH` beside it.
+- Everything else the bench's layer imitates held: `+FLAGS`, `±X-GM-LABELS`
+  (`\Inbox`, a nested `Plus tard/<day>` made at first use, `Marqué
+  important`), `COPYUID` on the way to and from the Trash, the
+  same `X-GM-MSGID` after it, `DELETE` of an empty label after `STATUS`.
+
 ## Labels' timing
 
 All Mail holding about 1,080 messages (the account filled through
