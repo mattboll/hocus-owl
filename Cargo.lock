@@ -4227,7 +4227,7 @@ dependencies = [
  "mail-builder",
  "mail-parser",
  "owl-mime",
- "owl-reader",
+ "owl-sanitize",
  "owl-words",
 ]
 
@@ -4401,7 +4401,6 @@ name = "owl-reader"
 version = "0.1.0"
 dependencies = [
  "accesskit",
- "ammonia",
  "anyrender",
  "anyrender_vello_cpu",
  "base64 0.22.1",
@@ -4409,18 +4408,26 @@ dependencies = [
  "blitz-html",
  "blitz-paint",
  "blitz-traits",
- "cssparser",
  "html2text",
  "image",
  "libc",
  "owl-bench",
  "owl-facts",
+ "owl-sanitize",
  "parley",
  "peniko",
  "serde",
  "serde_json",
  "stylo",
  "tokio",
+]
+
+[[package]]
+name = "owl-sanitize"
+version = "0.1.0"
+dependencies = [
+ "ammonia",
+ "cssparser",
 ]
 
 [[package]]

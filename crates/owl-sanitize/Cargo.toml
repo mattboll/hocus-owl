@@ -1,0 +1,12 @@
+[package]
+name = "owl-sanitize"
+description = "The sanitizer every mail's HTML goes through: ammonia's lists and the CSS step. No I/O; the reader and the composer each add their own URL filter."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+ammonia.workspace = true
+cssparser.workspace = true

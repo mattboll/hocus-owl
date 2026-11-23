@@ -1,8 +1,10 @@
 //! The sanitizer every mail's HTML goes through (decision 0003, "Always";
 //! CONT-06 to CONT-12): ammonia's lists for the structure, the CSS step
 //! for styles. The reader's engine adds its own treatment of URLs (images
-//! as `data:` or placeholders); a reply's quote adds its own (writing.md,
-//! section 5, CONT-33, CONT-34): each sets the builder's attribute filter.
+//! as `data:` or placeholders); a reply's quote, in owl-compose, adds its
+//! own (writing.md, section 5, CONT-33, CONT-34): each sets the builder's
+//! attribute filter. Its own crate so that the composer, in the background
+//! process, takes neither Blitz nor the reader's client.
 
 pub mod css;
 

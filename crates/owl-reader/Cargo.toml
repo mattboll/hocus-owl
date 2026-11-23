@@ -18,7 +18,6 @@ default = ["engine"]
 # The engine: Blitz and the cleaning step. The window takes the client
 # alone (`default-features = false`).
 engine = [
-    "sanitize",
     "dep:anyrender",
     "dep:anyrender_vello_cpu",
     "dep:base64",
@@ -29,13 +28,11 @@ engine = [
     "dep:html2text",
     "dep:image",
     "dep:owl-facts",
+    "dep:owl-sanitize",
     "dep:parley",
     "dep:peniko",
     "dep:style",
 ]
-# The sanitizer's lists and its CSS step, without Blitz: what owl-compose
-# quotes a reply's HTML through.
-sanitize = ["dep:ammonia", "dep:cssparser"]
 
 [dependencies]
 accesskit.workspace = true
@@ -43,7 +40,6 @@ libc.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tokio = { workspace = true, features = ["io-util", "process"] }
-ammonia = { workspace = true, optional = true }
 anyrender = { workspace = true, optional = true }
 anyrender_vello_cpu = { workspace = true, optional = true }
 base64 = { workspace = true, optional = true }
@@ -51,10 +47,10 @@ blitz-dom = { workspace = true, optional = true }
 blitz-html = { workspace = true, optional = true }
 blitz-paint = { workspace = true, optional = true }
 blitz-traits = { workspace = true, optional = true }
-cssparser = { workspace = true, optional = true }
 html2text = { workspace = true, optional = true }
 image = { workspace = true, optional = true }
 owl-facts = { workspace = true, optional = true }
+owl-sanitize = { workspace = true, optional = true }
 parley = { workspace = true, optional = true }
 peniko = { workspace = true, optional = true }
 style = { workspace = true, optional = true }

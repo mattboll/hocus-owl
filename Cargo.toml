@@ -27,6 +27,7 @@ owl-mcp = { path = "crates/owl-mcp" }
 owl-mime = { path = "crates/owl-mime" }
 owl-query = { path = "crates/owl-query" }
 owl-reader = { path = "crates/owl-reader", default-features = false }
+owl-sanitize = { path = "crates/owl-sanitize" }
 owl-secrets = { path = "crates/owl-secrets" }
 owl-store = { path = "crates/owl-store" }
 owl-sync = { path = "crates/owl-sync" }

@@ -1,5 +1,5 @@
 //! The cleaning step every body goes through (decision 0003, "Always";
-//! CONT-06 to CONT-12): the sanitizer (`crate::sanitize`: ammonia's lists,
+//! CONT-06 to CONT-12): the sanitizer (`owl-sanitize`: ammonia's lists,
 //! the CSS step), every URL a renderer could fetch rewritten. `cid:` images become `data:`
 //! URLs from the parts the window sends; remote images stand as grey boxes
 //! of their declared shape unless the window sent their bytes; links keep
@@ -19,7 +19,7 @@ use std::sync::{Arc, Mutex};
 use base64::Engine as _;
 
 use crate::protocol::Theme;
-use crate::sanitize::{self, css};
+use owl_sanitize::{self as sanitize, css};
 
 /// The card's class: the mail's own selectors are scoped under it.
 pub const SCOPE: &str = ".hm";

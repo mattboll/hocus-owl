@@ -9,7 +9,7 @@ use std::borrow::Cow;
 use std::collections::HashSet;
 
 use chrono::{Datelike, Timelike};
-use owl_reader::sanitize::{self, css};
+use owl_sanitize::{self as sanitize, css};
 use owl_words::Lang;
 
 use crate::body::escape;
