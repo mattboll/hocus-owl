@@ -150,6 +150,8 @@ impl Store {
                 what: "a mailbox not known under that UIDVALIDITY".to_owned(),
             })?;
         let mut applied = Applied::default();
+        // Messages here already that got `\Inbox` back (S15).
+        let mut back: Vec<i64> = Vec::new();
         for changed in c.changed {
             let message: Option<i64> = tx
                 .query_row(
@@ -185,6 +187,11 @@ impl Store {
                 now.sort();
                 now.dedup();
                 if stored != now {
+                    let inbox =
+                        |labels: &[String]| labels.iter().any(|l| l == crate::journal::INBOX);
+                    if !inbox(&stored) && inbox(&now) {
+                        back.push(message);
+                    }
                     tx.execute("DELETE FROM labels WHERE message = ?1", params![message])
                         .map_err(err("replacing a message's labels"))?;
                     for label in &now {
@@ -212,6 +219,7 @@ impl Store {
                 .map_err(err("recording a change"))?;
             }
         }
+        back_elsewhere(&tx, &back)?;
         for uid in c.gone {
             let message: Option<i64> = tx
                 .query_row(
@@ -253,4 +261,42 @@ impl Store {
         tx.commit().map_err(err("committing a catch-up"))?;
         Ok(applied)
     }
+}
+
+/// Conversations put back in the inbox elsewhere (S15): Gmail's own snooze
+/// returning, the phone's "move to inbox". hocus-owl holds no record on
+/// them: a message a gesture of ours not settled yet changes the inbox of
+/// is ours, and so is one the last of our records on its inbox put back
+/// (a catch-up that read the server before our answer may have written
+/// it out again meanwhile). A message new here is new mail, not a return:
+/// only messages stored before get here.
+fn back_elsewhere(tx: &rusqlite::Transaction<'_>, messages: &[i64]) -> Result<(), StoreError> {
+    let err = StoreError::sqlite;
+    let mut seen = std::collections::BTreeSet::new();
+    for message in messages {
+        let (key, ours): (i64, bool) = tx
+            .query_row(
+                "SELECT coalesce(m.thread, -m.id),
+                        EXISTS (SELECT 1 FROM journal_targets t JOIN journal j ON j.id = t.record
+                                WHERE t.message = m.id
+                                  AND j.state IN ('recorded', 'waiting', 'sending', 'checking')
+                                  AND json_type(t.before, '$.inbox') IS NOT NULL)
+                        OR coalesce((SELECT NOT json_extract(t.before, '$.inbox')
+                                     FROM journal_targets t JOIN journal j ON j.id = t.record
+                                     WHERE t.message = m.id AND t.state = 'done'
+                                       AND json_type(t.before, '$.inbox') IS NOT NULL
+                                     ORDER BY j.id DESC LIMIT 1), 0)
+                 FROM messages m WHERE m.id = ?1",
+                params![message],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .map_err(err("reading a message back in the inbox"))?;
+        if ours || !seen.insert(key) {
+            continue;
+        }
+        let conversation = owl_types::ConversationId::from_key(key);
+        crate::journal::mark_elsewhere(tx, conversation, crate::store::now())?;
+        tracing::info!(conversation = key, "back in the inbox from elsewhere");
+    }
+    Ok(())
 }

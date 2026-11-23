@@ -338,7 +338,9 @@ effect and no flapping (SYNC-35).
   the user chose; the clock is checked every minute, at start and on
   resume from suspend. **At start**, before anything else is sent,
   every overdue return runs; one more than 10 minutes after its time is
-  **late** (S13).
+  **late** (S13). Late means hocus-owl missed the time (off or asleep):
+  a day's label set elsewhere after its 9:00 comes back at the next look
+  as plain "revenu" (the maintainer, 2026-11-23).
 - **In the window**: back at the top of the inbox until opened or
   archived, unread, chip **"revenu"** with "prévu 9:00", or **"revenu
   en retard"** with "prévu jeu. 26 nov., 9:00 ; l'ordinateur était
@@ -362,7 +364,9 @@ written into its report). hocus-owl tells it from nothing else and does
 not try: **any conversation without new mail that gets `\Inbox` back
 from elsewhere** sorts at the time it came back, with the chip "de
 retour dans la boîte" and "remis ailleurs ; hocus-owl n'y a pas
-touché". No conflict: we hold no record on it.
+touché". No conflict: we hold no record on it. On Gmail only: on a plain
+server a message the phone moves into INBOX is a new copy to the store,
+and is not marked (accepted 2026-11-23).
 
 **Cleanup**: on Gmail, a day's label **hocus-owl created** is removed
 (`DELETE`) once its date is past and `STATUS` says it holds nothing,
