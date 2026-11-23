@@ -27,21 +27,39 @@ const ARCHIVED: ConversationId = ConversationId::Thread(ThreadId(2));
 /// One mail in the inbox, unread, newer than all the others.
 const NEWER: ConversationId = ConversationId::Thread(ThreadId(3));
 
+// The days' names are the test's own: `nine` gives each its time, from a
+// day a year after the run, so a gesture's time is always to come
+// whatever the date (the store refuses a `later` in the past).
 const DAY: &str = "Plus tard/2026-12-03";
-/// 3 December 2026, 9:00 UTC: far enough ahead for every run.
-const UNTIL: i64 = 1_796_288_400;
 const DAY2: &str = "Plus tard/2026-12-04";
-const UNTIL2: i64 = UNTIL + 24 * 3600 + 9 * 3600;
-/// 5 December 2026, 9:00 UTC.
-const NINE5: i64 = UNTIL + 2 * 24 * 3600;
+
+/// "2026-12-03" at 9:00 UTC: a day a year after the run.
+fn until() -> i64 {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64;
+    let day = 24 * 3600;
+    (now / day + 365) * day + 9 * 3600
+}
+
+/// "2026-12-04", at 18:00.
+fn until2() -> i64 {
+    until() + 24 * 3600 + 9 * 3600
+}
+
+/// "2026-12-05", at 9:00.
+fn nine5() -> i64 {
+    until() + 2 * 24 * 3600
+}
 
 /// 9:00 of the days the tests name, in UTC.
 fn nine(day: &str) -> Option<i64> {
     match day {
-        "2026-12-03" => Some(UNTIL),
-        "2026-12-05" => Some(NINE5),
-        "2026-12-06" => Some(NINE5 + 24 * 3600),
-        "2026-12-07" => Some(NINE5 + 2 * 24 * 3600),
+        "2026-12-03" => Some(until()),
+        "2026-12-05" => Some(nine5()),
+        "2026-12-06" => Some(nine5() + 24 * 3600),
+        "2026-12-07" => Some(nine5() + 2 * 24 * 3600),
         _ => None,
     }
 }
@@ -154,12 +172,12 @@ fn a_return_comes_due_unread_at_the_top_and_annuler_skips_it() {
     let mut store = seed(&bench);
     let read = record(&mut store, &Gesture::on(GestureKind::MarkRead, vec![THREE]));
     send(&mut store, read);
-    let id = later(&mut store, THREE, UNTIL, DAY);
+    let id = later(&mut store, THREE, until(), DAY);
     assert_eq!(
         store.later().unwrap(),
         [Later {
             conversation: THREE,
-            due: UNTIL,
+            due: until(),
             label: DAY.to_owned(),
             record: Some(id),
         }]
@@ -167,9 +185,9 @@ fn a_return_comes_due_unread_at_the_top_and_annuler_skips_it() {
     send(&mut store, id);
     assert_eq!(inbox(&bench), [NEWER]);
 
-    let early = tick(&mut store, UNTIL - 60, None);
+    let early = tick(&mut store, until() - 60, None);
     assert!(early.returned.is_empty(), "{early:?}");
-    let due = tick(&mut store, UNTIL + 30, Some(early.cursor));
+    let due = tick(&mut store, until() + 30, Some(early.cursor));
     assert_eq!((due.returned.len(), due.late), (1, 0), "{due:?}");
     let back = due.returned[0];
     let record = store.record_of(back).unwrap().unwrap();
@@ -197,8 +215,8 @@ fn a_return_comes_due_unread_at_the_top_and_annuler_skips_it() {
     assert_eq!(
         store.marks(THREE).unwrap(),
         Some(Marks {
-            back_at: Some(UNTIL + 30),
-            back_planned: Some(UNTIL),
+            back_at: Some(until() + 30),
+            back_planned: Some(until()),
             ..Marks::default()
         })
     );
@@ -208,7 +226,7 @@ fn a_return_comes_due_unread_at_the_top_and_annuler_skips_it() {
     assert!(view.inbox && !view.seen, "{view:?}");
     // Once: the next look finds nothing due.
     assert!(
-        tick(&mut store, UNTIL + 90, Some(due.cursor))
+        tick(&mut store, until() + 90, Some(due.cursor))
             .returned
             .is_empty()
     );
@@ -221,20 +239,20 @@ fn a_return_comes_due_unread_at_the_top_and_annuler_skips_it() {
 fn a_return_more_than_ten_minutes_late_is_late() {
     let bench = Bench::new();
     let mut store = seed(&bench);
-    let id = later(&mut store, THREE, UNTIL, DAY);
+    let id = later(&mut store, THREE, until(), DAY);
     send(&mut store, id);
     // The computer was off at 9:00; the first look is at 11:00.
-    let due = tick(&mut store, UNTIL + 2 * 3600, None);
+    let due = tick(&mut store, until() + 2 * 3600, None);
     assert_eq!((due.returned.len(), due.late), (1, 1), "{due:?}");
     let marks = store.marks(THREE).unwrap().unwrap();
     assert!(marks.back_late, "{marks:?}");
-    assert_eq!(marks.back_planned, Some(UNTIL));
+    assert_eq!(marks.back_planned, Some(until()));
     // Ten minutes is not late yet.
     let bench = Bench::new();
     let mut store = seed(&bench);
-    let id = later(&mut store, THREE, UNTIL, DAY);
+    let id = later(&mut store, THREE, until(), DAY);
     send(&mut store, id);
-    assert_eq!(tick(&mut store, UNTIL + 600, None).late, 0);
+    assert_eq!(tick(&mut store, until() + 600, None).late, 0);
 }
 
 #[test]
@@ -247,13 +265,13 @@ fn a_label_set_elsewhere_comes_back_that_day_at_nine() {
         "INSERT INTO labels (message, label) VALUES (4, 'Later/2026-12-05')",
         &[4],
     );
-    let first = tick(&mut store, UNTIL, None);
+    let first = tick(&mut store, until(), None);
     assert!(first.returned.is_empty());
     assert_eq!(
         store.later().unwrap(),
         [Later {
             conversation: ARCHIVED,
-            due: NINE5,
+            due: nine5(),
             label: "Later/2026-12-05".to_owned(),
             record: None,
         }]
@@ -265,7 +283,7 @@ fn a_label_set_elsewhere_comes_back_that_day_at_nine() {
          INSERT INTO labels (message, label) VALUES (5, 'Plus tard/2026-12-06')",
         &[5],
     );
-    let second = tick(&mut store, UNTIL + 60, Some(first.cursor));
+    let second = tick(&mut store, until() + 60, Some(first.cursor));
     assert_eq!(
         store
             .later()
@@ -273,9 +291,9 @@ fn a_label_set_elsewhere_comes_back_that_day_at_nine() {
             .iter()
             .map(|l| (l.conversation, l.due))
             .collect::<Vec<_>>(),
-        [(ARCHIVED, NINE5), (NEWER, NINE5 + 24 * 3600)]
+        [(ARCHIVED, nine5()), (NEWER, nine5() + 24 * 3600)]
     );
-    let due = tick(&mut store, NINE5 + 60, Some(second.cursor));
+    let due = tick(&mut store, nine5() + 60, Some(second.cursor));
     assert_eq!((due.returned.len(), due.late), (1, 0));
     assert_eq!(
         targets(&store, due.returned[0]),
@@ -306,21 +324,21 @@ fn a_label_set_elsewhere_is_late_only_when_its_time_was_missed() {
     let bench = Bench::new();
     let mut store = seed(&bench);
     let before = store
-        .later_tick(NINE5 + 2 * 3600, None, Some(NINE5 - 60), &nine)
+        .later_tick(nine5() + 2 * 3600, None, Some(nine5() - 60), &nine)
         .unwrap();
     label_later(&bench);
     let back = store
         .later_tick(
-            NINE5 + 2 * 3600 + 60,
+            nine5() + 2 * 3600 + 60,
             Some(before.cursor),
-            Some(NINE5 + 2 * 3600),
+            Some(nine5() + 2 * 3600),
             &nine,
         )
         .unwrap();
     assert_eq!((back.returned.len(), back.late), (1, 0), "{back:?}");
     let marks = store.marks(ARCHIVED).unwrap().unwrap();
     assert!(
-        !marks.back_late && marks.back_planned == Some(NINE5),
+        !marks.back_late && marks.back_planned == Some(nine5()),
         "{marks:?}"
     );
 
@@ -329,7 +347,7 @@ fn a_label_set_elsewhere_is_late_only_when_its_time_was_missed() {
     let mut store = seed(&bench);
     label_later(&bench);
     let back = store
-        .later_tick(NINE5 + 2 * 3600, None, None, &nine)
+        .later_tick(nine5() + 2 * 3600, None, None, &nine)
         .unwrap();
     assert_eq!((back.returned.len(), back.late), (1, 1), "{back:?}");
     assert!(store.marks(ARCHIVED).unwrap().unwrap().back_late);
@@ -338,13 +356,13 @@ fn a_label_set_elsewhere_is_late_only_when_its_time_was_missed() {
     let bench = Bench::new();
     let mut store = seed(&bench);
     label_later(&bench);
-    let seen = store.later_tick(NINE5 - 3600, None, None, &nine).unwrap();
+    let seen = store.later_tick(nine5() - 3600, None, None, &nine).unwrap();
     assert!(seen.returned.is_empty());
     let back = store
         .later_tick(
-            NINE5 + 2 * 3600,
+            nine5() + 2 * 3600,
             Some(seen.cursor),
-            Some(NINE5 - 1800),
+            Some(nine5() - 1800),
             &nine,
         )
         .unwrap();
@@ -355,22 +373,22 @@ fn a_label_set_elsewhere_is_late_only_when_its_time_was_missed() {
 fn the_phone_removing_or_moving_the_label_is_followed() {
     let bench = Bench::new();
     let mut store = seed(&bench);
-    let id = later(&mut store, THREE, UNTIL, DAY);
+    let id = later(&mut store, THREE, until(), DAY);
     send(&mut store, id);
-    let first = tick(&mut store, UNTIL - 3600, None);
+    let first = tick(&mut store, until() - 3600, None);
     // The phone moves it to another day: that day at 9:00.
     phone(
         &bench,
         "UPDATE labels SET label = 'Plus tard/2026-12-07' WHERE label = 'Plus tard/2026-12-03'",
         &[1, 2],
     );
-    let moved = tick(&mut store, UNTIL - 1800, Some(first.cursor));
+    let moved = tick(&mut store, until() - 1800, Some(first.cursor));
     assert!(moved.returned.is_empty());
     let kept = store.later().unwrap();
     assert_eq!(kept.len(), 1);
     assert_eq!(
         (kept[0].due, kept[0].label.as_str(), kept[0].record),
-        (NINE5 + 2 * 24 * 3600, "Plus tard/2026-12-07", None)
+        (nine5() + 2 * 24 * 3600, "Plus tard/2026-12-07", None)
     );
     // Then dealt with on the phone: the label gone, nothing comes back.
     phone(
@@ -378,11 +396,11 @@ fn the_phone_removing_or_moving_the_label_is_followed() {
         "DELETE FROM labels WHERE label = 'Plus tard/2026-12-07'",
         &[1, 2],
     );
-    let gone = tick(&mut store, UNTIL + 60, Some(moved.cursor));
+    let gone = tick(&mut store, until() + 60, Some(moved.cursor));
     assert!(gone.returned.is_empty());
     assert!(store.later().unwrap().is_empty());
     assert!(
-        tick(&mut store, NINE5 + 3 * 24 * 3600, None)
+        tick(&mut store, nine5() + 3 * 24 * 3600, None)
             .returned
             .is_empty()
     );
@@ -392,10 +410,10 @@ fn the_phone_removing_or_moving_the_label_is_followed() {
 fn a_snooze_replaced_comes_back_at_its_new_time_only() {
     let bench = Bench::new();
     let mut store = seed(&bench);
-    let first = later(&mut store, THREE, UNTIL, DAY);
+    let first = later(&mut store, THREE, until(), DAY);
     send(&mut store, first);
     // From the Plus tard place: the day's label replaced.
-    let again = later(&mut store, THREE, UNTIL2, DAY2);
+    let again = later(&mut store, THREE, until2(), DAY2);
     assert_eq!(
         targets(&store, again),
         [
@@ -410,11 +428,11 @@ fn a_snooze_replaced_comes_back_at_its_new_time_only() {
             .iter()
             .map(|l| (l.due, l.label.as_str(), l.record))
             .collect::<Vec<_>>(),
-        [(UNTIL2, DAY2, Some(again))]
+        [(until2(), DAY2, Some(again))]
     );
     send(&mut store, again);
-    assert!(tick(&mut store, UNTIL + 60, None).returned.is_empty());
-    let due = tick(&mut store, UNTIL2 + 60, None);
+    assert!(tick(&mut store, until() + 60, None).returned.is_empty());
+    let due = tick(&mut store, until2() + 60, None);
     assert_eq!(due.returned.len(), 1);
     assert!(
         targets(&store, due.returned[0])
@@ -429,7 +447,7 @@ fn a_plus_tard_undone_brings_nothing_back() {
     for sent in [false, true] {
         let bench = Bench::new();
         let mut store = seed(&bench);
-        let id = later(&mut store, THREE, UNTIL, DAY);
+        let id = later(&mut store, THREE, until(), DAY);
         if sent {
             send(&mut store, id);
         }
@@ -439,10 +457,10 @@ fn a_plus_tard_undone_brings_nothing_back() {
             UndoneHow::Reversed(_) => assert!(sent),
             other => panic!("{other:?}"),
         }
-        let look = tick(&mut store, UNTIL - 60, None);
+        let look = tick(&mut store, until() - 60, None);
         assert!(store.later().unwrap().is_empty(), "sent {sent}");
         assert!(
-            tick(&mut store, UNTIL + 60, Some(look.cursor))
+            tick(&mut store, until() + 60, Some(look.cursor))
                 .returned
                 .is_empty()
         );
@@ -502,9 +520,9 @@ fn a_conversation_put_back_elsewhere_is_marked_and_sorted_then() {
 fn our_own_return_read_late_by_a_catch_up_is_not_from_elsewhere() {
     let bench = Bench::new();
     let mut store = seed(&bench);
-    let id = later(&mut store, THREE, UNTIL, DAY);
+    let id = later(&mut store, THREE, until(), DAY);
     send(&mut store, id);
-    let due = tick(&mut store, UNTIL + 2 * 3600, None);
+    let due = tick(&mut store, until() + 2 * 3600, None);
     send(&mut store, due.returned[0]);
     let catch_up = |store: &mut Store, labels: &[&str]| {
         let changed: Vec<Changed> = [11, 12]
@@ -534,7 +552,11 @@ fn our_own_return_read_late_by_a_catch_up_is_not_from_elsewhere() {
     assert!(marks.back_late && !marks.back_elsewhere, "{marks:?}");
     // Nor does the stale label make it come back again.
     catch_up(&mut store, &[DAY]);
-    assert!(tick(&mut store, UNTIL + 3 * 3600, None).returned.is_empty());
+    assert!(
+        tick(&mut store, until() + 3 * 3600, None)
+            .returned
+            .is_empty()
+    );
 }
 
 /// Only a past day's label hocus-owl created, that nothing here carries
@@ -553,7 +575,7 @@ fn only_past_unused_days_hocus_owl_created_are_offered_for_removal() {
         )
         .unwrap();
     // A record still waiting names another past day.
-    later(&mut store, NEWER, UNTIL, "Plus tard/2026-11-20");
+    later(&mut store, NEWER, until(), "Plus tard/2026-11-20");
     assert_eq!(
         store.own_later_past("2026-11-21").unwrap(),
         ["Plus tard/2026-11-19"]
@@ -569,8 +591,8 @@ fn only_past_unused_days_hocus_owl_created_are_offered_for_removal() {
 fn the_plus_tard_place_lists_by_due_time_and_rows_say_when() {
     let bench = Bench::new();
     let mut store = seed(&bench);
-    later(&mut store, NEWER, UNTIL2, DAY2);
-    later(&mut store, ARCHIVED, UNTIL, DAY);
+    later(&mut store, NEWER, until2(), DAY2);
+    later(&mut store, ARCHIVED, until(), DAY);
     let listing = reader(&bench).list(List::Later, None).unwrap();
     let entries: Vec<(ConversationId, i64, bool)> = listing
         .entries
@@ -580,13 +602,16 @@ fn the_plus_tard_place_lists_by_due_time_and_rows_say_when() {
             EntryKind::Fold(_) => None,
         })
         .collect();
-    assert_eq!(entries, [(ARCHIVED, UNTIL, true), (NEWER, UNTIL2, true)]);
+    assert_eq!(
+        entries,
+        [(ARCHIVED, until(), true), (NEWER, until2(), true)]
+    );
     assert_eq!(listing.later_root.as_deref(), Some("Plus tard"));
     assert_eq!(reader(&bench).places(None).unwrap().later, 2);
     let rows = reader(&bench)
         .rows(&[(NEWER, owl_types::LocalId(5))], None)
         .unwrap();
-    assert_eq!((rows[0].later, rows[0].back), (Some(UNTIL2), None));
+    assert_eq!((rows[0].later, rows[0].back), (Some(until2()), None));
 
     // Back from elsewhere: its row says it, and has its third line.
     bench
