@@ -74,7 +74,7 @@ side, not here. **The user sends; no tool can.**
 | `owl-sanitize` | **New**, taken out of `owl-reader`: the sanitizer (ammonia's lists, the CSS step) the reader and a reply's HTML quote both go through, without Blitz or the reader's client |
 | `owl-smtp` | **New**: the SMTP connection (lettre's), its steps driven one by one, and its wire guard |
 | `owl-types` | Drafts, the outbox's states; `DiscardDraft` as a user-only kind; still no kind that sends |
-| `owl-store` | Migration 0008: drafts, their versions and attachments, the outbox; drafts kept out of conversations' messages |
+| `owl-store` | Migration 0009: drafts, their versions and attachments, the outbox; drafts kept out of conversations' messages |
 | `owl-imap` | The gesture session gains `append` to Drafts (and to Sent on a plain server) and its guard's forms (section 12) |
 | `owl-sync` | The sender uploads, replaces and discards drafts; **the outbox's sender** submits through `owl-smtp` and settles the sent copy |
 | `owl-link`, `owl-daemon` | The drafts' and the outbox's requests and events; `send` refused on any connection but the window's |
@@ -778,7 +778,7 @@ and a held send.
 ""`, `signature = ""`, `smtp = ""` (found when empty, plain servers
 only). The undo delay is not a setting (10 seconds, confirmed).
 
-## 13. The store: migration 0008
+## 13. The store: migration 0009
 
 Under Sprint 2's rules (only adds, every row kept, tested with rows):
 
@@ -863,7 +863,7 @@ depends on time or concurrency, 5 otherwise: `CLAUDE.md`).
 | S30, for writing | a kill at each step of a draft's upload and of a send: each ends done once (one draft, one submission) |
 | MCP | exactly eighteen tools; `create_draft` (reply, reply-all, new, with attachments) and `update_draft` through rmcp's child-process client; each refusal's words; `z` in the window removes the agent's draft |
 | Suggestions (CONT-57) | the catalogue's fixture: "jea" at work gives `jean@…` first, on the personal account `jeanne@…`; `news@` and the list never offered |
-| Store | 0008 on a version-7 store with rows and Sprint 6 records: every row kept; our version, coming back through the copy, linked and kept out of the conversation's counts |
+| Store | 0009 on a version-8 store (0008 is Sprint 6's place modseq) with rows and Sprint 6 records: every row kept; our version, coming back through the copy, linked and kept out of the conversation's counts |
 | Window (simulator, a seeded store, a fake link) | the composer's lines for each mode; chips from a pasted list; an incomplete address blocking Envoyer; Ctrl+Z and redo by word; `draft_save` at most once a second, at once on Fermer; the quote folded and unfolded; the outbox bar's states and Annuler; `z` during the hold; Brouillons' chips; the conflict sheet's requests; `r a f c` and `Ctrl ↵` |
 
 **On the Gmail test account, on purpose only** (`gmail::`, ignored,

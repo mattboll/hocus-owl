@@ -46,7 +46,7 @@ signature's block, never twice; `mailto:` read
 CONT-14, CONT-32, CONT-35 tests on our fixtures.
 **Size**: M
 
-## 3. Drafts and the outbox in the store: migration 0008
+## 3. Drafts and the outbox in the store: migration 0009
 
 **What**: section 13 in `owl-store` and `owl-types`: `drafts`,
 `draft_versions`, `draft_attachments`, `outbox` and its state enum,
@@ -59,7 +59,7 @@ size); drafts kept out of conversations' counts, snippets, newest
 dates, unread, search (but `in:drafts`) and MCP's `messages`; the
 view with drafts and the outbox applied; the undo of a discard and of
 an agent's `create_draft`.
-**Done when**: a version-7 store with rows and Sprint 6 records
+**Done when**: a version-8 store with rows and Sprint 6 records
 migrated, every row kept; a seeded conversation with a draft version
 counts as before; the outbox's transitions refused when not in the
 enum's graph; `discard_draft` unrecordable for an agent.
