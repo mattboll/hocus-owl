@@ -841,14 +841,27 @@ depends on time or concurrency, 5 otherwise: `CLAUDE.md`).
   the message kept or not**; it records every line and message. A kept
   message is filed by `doveadm save` into the Dovecot account's Sent
   (Gmail mode, `ServerSaves`) or not (plain mode). It delivers nowhere
-  else: no mail leaves the machine.
+  else: no mail leaves the machine. As built: TLS from the first byte
+  (465) or after `STARTTLS` (587); a script may target one session by
+  words its lines hold (a recipient); in Gmail mode the copy in Sent is
+  threaded by its references through the Gmail layer, as Gmail puts a
+  reply sent in its conversation. The fault proxy sits in front of it
+  without reading SMTP (`Proxy::smtp`: TLS from the first byte), so only
+  its faults on bytes and connections apply there; SMTP's own steps are
+  the responder's script.
 - **The Gmail layer** learns drafts: `APPEND` to Drafts gives a message
   in All Mail labelled `\Draft`, `APPENDUID` in Gmail's form, a thread
   from `In-Reply-To`/`References` (the layer's `thread()`); `UID SEARCH
   X-GM-RAW "rfc822msgid:…"`; `\Deleted` + `EXPUNGE` in Drafts leaving
   the message in place (spike 7, for the guard's tests); "the phone"
   replaces a draft as Gmail's web page did (a new `X-GM-MSGID`, the
-  same thread, the old one gone).
+  same thread, the old one gone). As built, also: `UID EXPUNGE` and
+  `CLOSE` in Drafts leave it too; any other `X-GM-RAW` is refused `NO
+  [CANNOT]`; a draft moved to the Trash keeps its `\Draft` label (spike
+  7); `APPENDLIMIT=35651584` after login (spike 6's capture). Gmail sets
+  a thread as it stores a message, the layer only once Dovecot has: until
+  then the layer's answers to every other connection wait, so no client
+  sees a new draft (or a sent copy) outside its thread.
 
 | Pitfall or scenario | Test |
 |---|---|
