@@ -185,12 +185,8 @@ impl GestureSession {
         let archive = if rules.gmail {
             None
         } else {
-            Some(archive_of(
-                &read,
-                &mailboxes,
-                owned.archive.as_deref(),
-                DURING,
-            )?)
+            let wire = |name: &str| read.wire_form(name, DURING);
+            Some(archive_of(&mailboxes, owned.archive.as_deref(), wire)?)
         };
         if let Some(archive) = &archive {
             rules.destinations.insert(archive.wire.clone());
@@ -539,13 +535,12 @@ impl GestureSession {
 /// The archive folder: the setting's, the server's `\\Archive`, an existing
 /// "Archive" or "Archives", else "Archives" to create.
 fn archive_of(
-    read: &ReadSession,
     mailboxes: &[crate::session::Mailbox],
     configured: Option<&str>,
-    during: &'static str,
+    wire_form: impl Fn(&str) -> Result<String>,
 ) -> Result<Archive> {
     if let Some(name) = configured.map(str::trim).filter(|n| !n.is_empty()) {
-        let wire = read.wire_form(name, during)?;
+        let wire = wire_form(name)?;
         let listed = mailboxes.iter().any(|m| m.wire == wire);
         return Ok(Archive {
             wire,
@@ -570,7 +565,7 @@ fn archive_of(
             listed: true,
         },
         None => Archive {
-            wire: read.wire_form(ARCHIVE_NAMES[1], during)?,
+            wire: wire_form(ARCHIVE_NAMES[1])?,
             name: ARCHIVE_NAMES[1].to_owned(),
             listed: false,
         },
@@ -767,6 +762,45 @@ mod tests {
         assert_eq!(ends("[MODIFIED"), None);
         assert_eq!(ends("Success"), None);
         assert_eq!(ends("[NOMODSEQ] x"), None);
+    }
+
+    #[test]
+    fn the_archive_folder_is_found_as_section_2_says() {
+        use crate::session::Mailbox;
+        let mailbox = |name: &str, role: Option<Role>| Mailbox {
+            wire: crate::utf7::encode(name),
+            name: name.to_owned(),
+            delimiter: Some("/".to_owned()),
+            role,
+            selectable: true,
+        };
+        let wire = |name: &str| Ok(crate::utf7::encode(name));
+        let found = |boxes: &[Mailbox], configured: Option<&str>| {
+            let a = archive_of(boxes, configured, wire).unwrap();
+            (a.name, a.listed)
+        };
+        let inbox = mailbox("INBOX", Some(Role::Inbox));
+        let all = [
+            inbox.clone(),
+            mailbox("Archives", None),
+            mailbox("Classement", Some(Role::Archive)),
+        ];
+        // `\Archive` first, whatever its name.
+        assert_eq!(found(&all, None), ("Classement".to_owned(), true));
+        // Then an existing "Archive" or "Archives".
+        assert_eq!(found(&all[..2], None), ("Archives".to_owned(), true));
+        let one = [inbox.clone(), mailbox("Archive", None)];
+        assert_eq!(found(&one, None), ("Archive".to_owned(), true));
+        // Else "Archives", which the first Ranger creates.
+        assert_eq!(
+            found(std::slice::from_ref(&inbox), None),
+            ("Archives".to_owned(), false)
+        );
+        // The setting wins, listed or not, in the server's wire form.
+        assert_eq!(found(&all, Some("Rangées")), ("Rangées".to_owned(), false));
+        let a = archive_of(&all, Some("Rangées"), wire).unwrap();
+        assert_eq!(a.wire, "Rang&AOk-es");
+        assert_eq!(found(&all, Some(" ")), ("Classement".to_owned(), true));
     }
 
     #[test]
