@@ -37,8 +37,8 @@ tracing-subscriber.workspace = true
 zbus = { workspace = true, features = ["proxy", "service"] }
 
 [dev-dependencies]
-owl-apart.workspace = true
 owl-bench.workspace = true
+owl-harness.workspace = true
 owl-query.workspace = true
 png.workspace = true
 rusqlite.workspace = true

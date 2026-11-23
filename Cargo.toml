@@ -19,6 +19,7 @@ owl-bench = { path = "crates/owl-bench" }
 owl-config = { path = "crates/owl-config" }
 owl-extract = { path = "crates/owl-extract" }
 owl-facts = { path = "crates/owl-facts" }
+owl-harness = { path = "crates/owl-harness" }
 owl-imap = { path = "crates/owl-imap" }
 owl-link = { path = "crates/owl-link" }
 owl-mcp = { path = "crates/owl-mcp" }

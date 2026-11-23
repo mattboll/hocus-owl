@@ -231,6 +231,11 @@ new mail to the store:
 cargo nextest run -p owl-sync new_mail_is_stored --no-capture
 ```
 
+The tests of the background process and of the MCP server share
+`crates/owl-harness`: the bench's sandbox with a configuration, stores
+seeded before the daemon runs, the daemon started and stopped by its PID,
+clients on its socket, `hocus-owl` run as a person would.
+
 Tests on the Gmail **test** account are `#[ignore]`d, named `gmail::…`,
 take the account from `owl_bench::gmail_test_account()`, and never run in
 CI (`[profile.ci]`'s default filter leaves them out). They take its token
