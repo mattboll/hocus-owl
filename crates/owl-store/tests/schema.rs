@@ -739,7 +739,9 @@ fn a_v5_store_with_rows_migrates_to_v6_and_keeps_them() {
 /// Migration 0007 on a v6 store with rows in every table and Sprint 2's
 /// records as its program wrote them (a done agent's "Non lu", a waiting
 /// record cancelled, an archive waiting): every row kept, each record's
-/// targets as rows, and the old records still undone by Annuler.
+/// targets as rows, the one never sent cancelled (nothing old reaches a
+/// server without a fresh gesture), and the old records still undone by
+/// Annuler.
 #[test]
 fn a_v6_store_with_sprint_2_records_migrates_to_v7_and_keeps_them() {
     let bench = Bench::new();
@@ -780,7 +782,14 @@ fn a_v6_store_with_sprint_2_records_migrates_to_v7_and_keeps_them() {
         .unwrap();
     assert_eq!(version, LATEST);
     let after = dump_as(&sql, &before);
-    assert_eq!(after, before, "a v6 row changed");
+    let mut expected = before.clone();
+    let journal = &mut expected.iter_mut().find(|(t, _)| t == "journal").unwrap().1;
+    assert!(journal[3].contains("Text(\"waiting\")"), "{}", journal[3]);
+    journal[3] = journal[3].replace("Text(\"waiting\")", "Text(\"cancelled\")");
+    assert_eq!(
+        after, expected,
+        "a v6 row changed, but the record never sent"
+    );
     let targets: Vec<(i64, i64, Option<i64>, String, String)> = sql
         .prepare(
             "SELECT record, message, gm_msgid, before, state FROM journal_targets
@@ -818,23 +827,20 @@ fn a_v6_store_with_sprint_2_records_migrates_to_v7_and_keeps_them() {
             (4, 2, Some(gm2), "{}".to_owned(), "waiting".to_owned()),
         ]
     );
-    // The waiting archive shows; the record cancelled by Sprint 2 does not.
+    // Neither the archive never sent nor the record cancelled by Sprint 2
+    // shows, nor waits to be sent.
     let inbox = |store: &Store, id| store.view(owl_types::LocalId(id)).unwrap().unwrap().inbox;
-    assert!(!inbox(&store, 1));
+    assert!(inbox(&store, 1));
     assert!(inbox(&store, 7));
+    assert!(store.waiting().unwrap().is_empty());
 
-    // Annuler: the waiting archive is cancelled, then the agent's done
-    // "Non lu" reversed.
+    // Annuler: the agent's done "Non lu" reversed.
     let rights = owl_store::Rights {
         account: "Travail",
         agents_on: true,
         agents_do: owl_types::AgentsDo::Tidy,
         agents_read: &Audience::User,
     };
-    let undone = store.undo(&owl_store::Who::user(), &rights).unwrap();
-    assert_eq!(undone.record, owl_store::RecordId(4));
-    assert_eq!(undone.how, owl_store::UndoneHow::Cancelled);
-    assert!(inbox(&store, 1));
     let undone = store.undo(&owl_store::Who::user(), &rights).unwrap();
     assert_eq!(undone.record, owl_store::RecordId(2));
     assert_eq!(undone.to_string(), "Undone: mark as unread by secretaire");

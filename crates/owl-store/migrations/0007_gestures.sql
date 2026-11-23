@@ -101,6 +101,11 @@ SELECT j.id,
 FROM journal j, json_each(CASE WHEN json_valid(j.targets) THEN j.targets ELSE '[]' END) t
 WHERE t.type = 'object' AND json_type(t.value, '$.message') = 'integer';
 
+-- Mail safety: nothing old goes to a server without a fresh gesture.
+-- Sprint 2's records were never sent (it had no sender): those not done
+-- are cancelled, and readers show the server's state again.
+UPDATE journal SET state = 'cancelled' WHERE state IN ('recorded', 'waiting', 'sending');
+
 -- Plus tard (section 8): a conversation by its stable identity (X-GM-THRID,
 -- else the Message-ID of its first message, as `apart_by_hand`), when it
 -- comes back (seconds since the epoch, UTC: the time of day is this
