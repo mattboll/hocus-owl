@@ -1,10 +1,11 @@
 //! What the tray's dot reads of an account (window-reading.md, section
-//! 11): its unread conversations in the inbox, and those with an unread
-//! important mail. The inbox and the read flag are Sprint 4's `in:inbox
-//! is:unread`, as the user sees them (a gesture not sent yet counts), so
-//! the dot and the window's inbox never disagree; an important one is an
-//! unread inbox mail a person wrote to the user directly, or one the mark
-//! is on (triage.md, section 9).
+//! 11): its unread conversations in the inbox, and those among them whose
+//! row shows the red dot (triage.md, section 9: a mail written to the
+//! user directly, or marked, never a suspect one; by conversation, so a
+//! new reply in a marked conversation counts red as its row is). The inbox
+//! and the read flag are Sprint 4's `in:inbox is:unread`, as the user sees
+//! them (a gesture not sent yet counts), so the dot and the window's inbox
+//! never disagree.
 
 use owl_query::{Part, Place, Query, State, Term};
 use rusqlite::{Connection, params_from_iter};
@@ -18,8 +19,7 @@ use crate::query::{Built, build, snapshot_now};
 pub struct InboxUnread {
     /// Conversations with an unread message in the inbox.
     pub unread: u64,
-    /// Of those, the ones whose unread inbox message is important: a
-    /// person wrote to the user directly, or the mark is on.
+    /// Of those, the ones whose row shows the red dot.
     pub important: u64,
 }
 
@@ -35,11 +35,10 @@ pub(crate) fn inbox_unread(db: &Connection) -> Result<InboxUnread, StoreError> {
         parts: vec![part(Term::In(Place::Inbox)), part(Term::Is(State::Unread))],
     };
     let Built { ctes, bind } = build(db, &query, None, snapshot_now(db)?)?;
-    let important = Mark::read(db)?.important("m");
+    let important = Mark::read(db)?.conversation("u.c");
     let sql = format!(
-        "WITH {} SELECT count(DISTINCT x.c),
-                        count(DISTINCT CASE WHEN {important} THEN x.c END)
-         FROM matched x JOIN messages m ON m.id = x.id",
+        "WITH {}, unread (c) AS (SELECT DISTINCT c FROM matched)
+         SELECT count(*), coalesce(sum({important}), 0) FROM unread u",
         ctes.join(", ")
     );
     db.query_row(&sql, params_from_iter(&bind), |r| {

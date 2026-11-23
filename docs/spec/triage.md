@@ -403,6 +403,10 @@ automated mail leaves its fold.
   this computer's journal holds the agent's record, else "marqué
   important (libellé « … »)": hocus-owl never says more of where a mark
   came from than it knows.
+- **A suspect mail is never important**, even marked (Sprint 5's rule;
+  the maintainer, 2026-11-23): an agent fooled by a phishing mail does
+  not make it red. The tray counts by conversation, as rows show the dot:
+  a new reply in a marked conversation counts red.
 - The tray's dot and the inbox's count follow at once (Sprint 5's
   recount after a commit).
 

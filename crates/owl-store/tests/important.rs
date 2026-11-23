@@ -7,7 +7,7 @@
 use std::num::NonZeroU32;
 use std::time::Instant;
 
-use owl_facts::{Facts, Fold};
+use owl_facts::{Auth, Deception, Facts, Fold};
 use owl_store::{
     Apart, Attribute, ConversationId, EntryKind, Important, List, Pace, Reader, RecordId, Store,
     UndoneHow, Who,
@@ -29,6 +29,10 @@ struct Kind<'a> {
     flags: &'a [&'a str],
     /// A plain server's: no X-GM-MSGID, in INBOX (or `folder`).
     plain: Option<&'a str>,
+    /// Both checks failed (Sprint 5's "suspect").
+    suspect: bool,
+    /// In the Gmail conversation of this mail number, not its own.
+    thread_of: Option<u64>,
 }
 
 const PLAIN: Kind<'static> = Kind {
@@ -37,12 +41,17 @@ const PLAIN: Kind<'static> = Kind {
     labels: &[],
     flags: &[],
     plain: None,
+    suspect: false,
+    thread_of: None,
 };
 
-/// Mail number `n`, unread, in its own conversation.
+/// Mail number `n`, in its own conversation unless `thread_of` says.
 fn put(store: &mut Store, n: u64, kind: Kind<'_>) -> LocalId {
     let mail = Mail::new(n);
     let mut message = mail.message();
+    if let Some(first) = kind.thread_of {
+        message.gm_thrid = Mail::new(first).message().gm_thrid;
+    }
     message.flags = kind.flags.iter().map(|f| (*f).to_owned()).collect();
     if let Some(folder) = kind.plain {
         message.gm_msgid = None;
@@ -71,7 +80,19 @@ fn put(store: &mut Store, n: u64, kind: Kind<'_>) -> LocalId {
             source: s.to_owned(),
             title: format!("Title of {s}"),
         }),
-        ..Facts::default()
+        auth: kind.suspect.then(|| Auth {
+            spf: Some("fail".to_owned()),
+            dkim: Some("fail".to_owned()),
+            dmarc: Some("fail".to_owned()),
+        }),
+        deceptive_links: if kind.suspect {
+            vec![Deception {
+                text_domain: "banque.example".to_owned(),
+                target_domain: "voleur.example".to_owned(),
+            }]
+        } else {
+            Vec::new()
+        },
     });
     store.put(&message).unwrap().id()
 }
@@ -339,4 +360,95 @@ fn a_marked_automated_mail_leaves_its_fold_until_the_user_says_pas_important() {
         assert_eq!(folded(&reader), (vec![ids[1]], vec![ids[0], ids[2]]));
         assert_eq!(reader.important(second).unwrap(), by_agent);
     }
+}
+
+/// Sprint 5's rule holds for the mark: a suspect mail is never important,
+/// even marked (an agent fooled by a phishing mail does not make it red).
+/// In the row, the fold, the tray's count and the reason alike.
+#[test]
+fn a_suspect_mail_is_never_important_even_marked() {
+    let bench = Bench::new();
+    let mut store = bench.open();
+    store.set_apart_version(1).unwrap();
+    let list = Kind {
+        source: Some("banque.example"),
+        ..PLAIN
+    };
+    let ids: Vec<LocalId> = (1..=3).map(|n| put(&mut store, n, list)).collect();
+    let phishing = put(
+        &mut store,
+        4,
+        Kind {
+            suspect: true,
+            ..list
+        },
+    );
+    let reader = reader(&bench);
+    let suspect = conversation(&reader, phishing);
+    let marked = record(&mut store, &agent(), GestureKind::MarkImportant, suspect);
+    for sent in [false, true] {
+        if sent {
+            send(&mut store, marked);
+        }
+        assert_eq!(dots(&reader, &[ids[0], phishing]), [false, false]);
+        assert_eq!(
+            reader.inbox_unread().unwrap(),
+            owl_store::InboxUnread {
+                unread: 4,
+                important: 0
+            }
+        );
+        assert_eq!(reader.important(suspect).unwrap(), None);
+        let inbox = reader.list(List::Inbox, None).unwrap();
+        assert_eq!(inbox.entries.len(), 1, "all four in the fold");
+        assert_eq!(inbox.folds[0].mails.len(), 4);
+    }
+}
+
+/// The tray counts by conversation, as rows show the dot: a new reply,
+/// unlabelled and unread, in a conversation marked earlier counts red.
+#[test]
+fn a_new_reply_in_a_marked_conversation_counts_red() {
+    let bench = Bench::new();
+    let mut store = bench.open();
+    store.set_apart_version(1).unwrap();
+    let first = put(
+        &mut store,
+        1,
+        Kind {
+            labels: &[MARK],
+            flags: &["\\Seen"],
+            ..PLAIN
+        },
+    );
+    let reader = reader(&bench);
+    assert_eq!(
+        reader.inbox_unread().unwrap(),
+        owl_store::InboxUnread {
+            unread: 0,
+            important: 0
+        }
+    );
+    let reply = put(
+        &mut store,
+        2,
+        Kind {
+            thread_of: Some(1),
+            ..PLAIN
+        },
+    );
+    let c = conversation(&reader, reply);
+    let rows = reader.rows(&[(c, reply)], None).unwrap();
+    assert_eq!((rows[0].messages, rows[0].important), (2, true));
+    assert!(
+        reader.view(first).unwrap().unwrap().seen,
+        "the marked one read"
+    );
+    assert_eq!(
+        reader.inbox_unread().unwrap(),
+        owl_store::InboxUnread {
+            unread: 1,
+            important: 1
+        }
+    );
 }

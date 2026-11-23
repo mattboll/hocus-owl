@@ -128,7 +128,7 @@ pub struct RowRead {
     /// One of the conversation's messages is unread, as the user sees it.
     pub unread: bool,
     /// One of them is important: a person wrote to the user directly, or
-    /// the mark is on ([`crate::Important`]).
+    /// the mark is on and it is not suspect ([`crate::Important`]).
     pub important: bool,
     /// Gone from the server, kept here (SYNC-01).
     pub gone: bool,
@@ -230,14 +230,10 @@ pub(crate) fn listing(
     // Only a foldable conversation asks whether it is important.
     let folding = list == List::Inbox;
     let source = if folding { "m.fold_source" } else { "NULL" };
-    let mark = Mark::read(db)?;
-    let (x, m) = (mark.important("x"), mark.important("m"));
+    let important = Mark::read(db)?.conversation("g.c");
     let sql = format!(
         "WITH {} SELECT g.c, {back}, g.id, {source}, m.state = 'deleted_on_server', {set_apart},
-                 CASE WHEN {source} IS NULL THEN 0
-                      WHEN g.c > 0 THEN EXISTS (SELECT 1 FROM messages x
-                                                WHERE x.thread = g.c AND {x})
-                      ELSE {m} END
+                 CASE WHEN {source} IS NULL THEN 0 ELSE {important} END
          FROM groups g JOIN messages m ON m.id = g.id {only}",
         ctes.join(", ")
     );
@@ -588,16 +584,12 @@ pub(crate) fn rows(
         Some(apart) if !conversations.is_empty() => by_sender(db, apart, &conversations)?,
         _ => HashSet::new(),
     };
-    let mark = Mark::read(db)?;
-    let (x, m) = (mark.important("x"), mark.important("m"));
+    let important = Mark::read(db)?.conversation("coalesce(m.thread, -m.id)");
     let mut statement = db
         .prepare(&format!(
             "SELECT m.sender, m.automated, m.subject, m.snippet, m.content = 'headers',
                     coalesce(m.date, m.internal_date), m.state, m.auth, m.deceptive_links,
-                    m.conversation_apart,
-                    CASE WHEN m.thread IS NULL THEN {m}
-                         ELSE EXISTS (SELECT 1 FROM messages x
-                                      WHERE x.thread = m.thread AND {x}) END,
+                    m.conversation_apart, {important},
                     (SELECT coalesce(a.name, a.address) FROM addresses a
                      WHERE a.message = m.id AND a.role = 'to' ORDER BY a.rowid LIMIT 1)
              FROM messages m WHERE m.id = ?1"

@@ -5,10 +5,14 @@
 //! named in the account's language at first use), on a plain server the
 //! keyword `$Important` (RFC 8457). Never Gmail's own `\Important`.
 //!
+//! A suspect mail (both checks failed, Sprint 5) is never important, even
+//! marked: an agent fooled by a phishing mail must not make it red.
+//!
 //! One rule for every reader (the inbox's rows and folds, the tray's dot,
-//! the reason line), as the user sees it: the server's labels with the
-//! gestures not done yet applied over them (foundations' rule 9), so "Pas
-//! important" takes the dot away the moment it is recorded.
+//! the reason line), by conversation, as the user sees it: the server's
+//! labels with the gestures not done yet applied over them (foundations'
+//! rule 9), so "Pas important" takes the dot away the moment it is
+//! recorded.
 
 use std::collections::{HashMap, HashSet};
 
@@ -95,11 +99,44 @@ impl Mark {
         format!("{expression} ELSE ({server}) END")
     }
 
-    /// SQL: the message `x` is important: written to the user directly, or
-    /// marked.
+    /// SQL: the message `x` is important: written to the user directly
+    /// (a fact never true of a suspect mail), or marked and not suspect.
     pub(crate) fn important(&self, x: &str) -> String {
-        format!("({x}.direct = 1 OR {})", self.on(x))
+        format!(
+            "({x}.direct = 1 OR (({}) AND NOT ({})))",
+            self.on(x),
+            suspect(x)
+        )
     }
+
+    /// SQL: the conversation of key `c` (`coalesce(thread, -id)`) has an
+    /// important mail: what a row's dot, a fold and the tray's count say.
+    pub(crate) fn conversation(&self, c: &str) -> String {
+        let i = self.important("i");
+        format!(
+            "CASE WHEN {c} > 0 THEN EXISTS (SELECT 1 FROM messages i
+                                            WHERE i.thread = {c} AND {i})
+                  ELSE EXISTS (SELECT 1 FROM messages i WHERE i.id = -({c}) AND {i}) END"
+        )
+    }
+}
+
+/// SQL: the message `x` is suspect, as [`owl_facts::Auth::fails`] and
+/// [`owl_facts::links::from_column`] read its columns: a check failed
+/// (`fail`, `softfail`) and it has a deceptive link.
+fn suspect(x: &str) -> String {
+    format!(
+        "(instr(' ' || coalesce({x}.auth, '') || ' ', '=fail ') > 0
+          OR instr(' ' || coalesce({x}.auth, '') || ' ', '=softfail ') > 0)
+         AND instr(coalesce({x}.deceptive_links, ''), ' ') > 0"
+    )
+}
+
+/// The same, in Rust, for one message's columns.
+fn is_suspect(auth: Option<&str>, deceptive: Option<&str>) -> bool {
+    auth.map(owl_facts::Auth::from_column)
+        .is_some_and(|a| a.fails())
+        && !owl_facts::links::from_column(deceptive.unwrap_or("")).is_empty()
 }
 
 /// A string as an SQL literal: the mark's names may be the user's words.
@@ -179,20 +216,29 @@ pub(crate) fn why(
     Ok(Some(Important::Marked { by, label }))
 }
 
-/// The mark's name one of `ids` carries as the user sees it, if any.
+/// The mark's name one of `ids` carries as the user sees it, if any; a
+/// suspect mail's is not.
 fn carried(db: &Connection, ids: &[LocalId]) -> Result<Option<String>, StoreError> {
     let labels = mark_labels(db)?;
     let waiting = Waiting::read(db)?;
     let mut row = db
-        .prepare_cached("SELECT gm_msgid IS NOT NULL, flags FROM messages WHERE id = ?1")
+        .prepare_cached(
+            "SELECT gm_msgid IS NOT NULL, flags, auth, deceptive_links FROM messages WHERE id = ?1",
+        )
         .map_err(StoreError::sqlite("reading a message's mark"))?;
     let mut labelled = db
         .prepare_cached("SELECT label FROM labels WHERE message = ?1")
         .map_err(StoreError::sqlite("reading a message's mark"))?;
     for id in ids {
-        let (gmail, flags): (bool, String) = row
-            .query_row(params![id.0], |r| Ok((r.get(0)?, r.get(1)?)))
+        type Row = (bool, String, Option<String>, Option<String>);
+        let (gmail, flags, auth, deceptive): Row = row
+            .query_row(params![id.0], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+            })
             .map_err(StoreError::sqlite("reading a message's mark"))?;
+        if is_suspect(auth.as_deref(), deceptive.as_deref()) {
+            continue;
+        }
         let mut names: HashSet<String> = if gmail {
             labelled
                 .query_map(params![id.0], |r| r.get::<_, String>(0))
@@ -220,4 +266,44 @@ fn carried(db: &Connection, ids: &[LocalId]) -> Result<Option<String>, StoreErro
         }
     }
     Ok(None)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The SQL reads the columns as owl-facts does.
+    #[test]
+    fn suspect_in_sql_is_owl_facts_rule() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch("CREATE TABLE m (auth TEXT, deceptive_links TEXT)")
+            .unwrap();
+        let link = Some("bank.example evil.example");
+        let cases = [
+            (Some("spf=pass dkim=fail dmarc=none"), link),
+            (Some("spf=softfail"), link),
+            (Some("spf=softfail dkim=pass"), Some("")),
+            (Some("spf=pass dkim=pass dmarc=pass"), link),
+            (Some("spf=failure"), link),
+            (None, link),
+            (Some("dmarc=fail"), None),
+            (
+                Some("dkim=fail"),
+                Some("a.example b.example\nc.example d.example"),
+            ),
+        ];
+        for (auth, deceptive) in cases {
+            let sql: bool = db
+                .query_row(
+                    &format!(
+                        "SELECT {} FROM (SELECT ?1 AS auth, ?2 AS deceptive_links) m",
+                        suspect("m")
+                    ),
+                    params![auth, deceptive],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            assert_eq!(sql, is_suspect(auth, deceptive), "{auth:?} {deceptive:?}");
+        }
+    }
 }
