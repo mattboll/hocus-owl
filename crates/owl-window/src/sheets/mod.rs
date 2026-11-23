@@ -361,18 +361,14 @@ impl Sheets {
                 return (
                     Task::perform(
                         async move {
-                            let json = store.read(|r| r.survey()).await;
+                            let json = store.try_read(|r| r.survey()).await;
                             let facts = match json {
-                                Ok(Ok(Some(json))) => serde_json::from_str(&json)
+                                Ok(Some(json)) => serde_json::from_str(&json)
                                     .inspect_err(|e| {
                                         tracing::warn!(error = %e, "a survey's facts do not read");
                                     })
                                     .ok(),
-                                Ok(Ok(None)) => None,
-                                Ok(Err(e)) => {
-                                    tracing::warn!(error = %e, "reading a survey's facts");
-                                    None
-                                }
+                                Ok(None) => None,
                                 Err(e) => {
                                     tracing::warn!(error = %e, "reading a survey's facts");
                                     None
@@ -544,20 +540,16 @@ impl Sheets {
                 let asked = apart.clone();
                 Task::perform(
                     async move {
-                        let counted = store
-                            .read(move |r| r.set_apart_list(apart.mask, &apart.senders, 0, None))
-                            .await;
-                        let counts = match counted {
-                            Ok(Ok(list)) => Some(list.counts),
-                            Ok(Err(e)) => {
+                        let counts = store
+                            .try_read(move |r| {
+                                r.set_apart_list(apart.mask, &apart.senders, 0, None)
+                            })
+                            .await
+                            .map(|list| list.counts)
+                            .inspect_err(|e| {
                                 tracing::warn!(error = %e, "counting what is set apart");
-                                None
-                            }
-                            Err(e) => {
-                                tracing::warn!(error = %e, "counting what is set apart");
-                                None
-                            }
-                        };
+                            })
+                            .ok();
                         (account, counts)
                     },
                     move |(account, counts)| {

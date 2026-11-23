@@ -666,14 +666,10 @@ fn read(generation: u64, account: usize, target: &Target, query: Query) -> Task<
     let apart = target.apart.clone();
     Task::perform(
         async move {
-            match store
-                .read(move |r| r.searched(&query, apart.as_ref()))
+            store
+                .try_read(move |r| r.searched(&query, apart.as_ref()))
                 .await
-            {
-                Ok(Ok(searched)) => Ok(Arc::new(searched)),
-                Ok(Err(e)) => Err(e.to_string()),
-                Err(e) => Err(e.to_string()),
-            }
+                .map(Arc::new)
         },
         move |searched| Msg::Found {
             generation,
@@ -701,18 +697,13 @@ fn read_rows(
     let apart = target.apart.clone();
     Task::perform(
         async move {
-            let read = store
-                .read(move |r| {
+            store
+                .try_read(move |r| {
                     let rows = r.rows(&asked, apart.as_ref())?;
                     let found = r.found_in(&query, &elsewhere)?;
                     Ok::<_, owl_store::StoreError>((rows, found))
                 })
-                .await;
-            match read {
-                Ok(Ok(rows)) => Ok(rows),
-                Ok(Err(e)) => Err(e.to_string()),
-                Err(e) => Err(e.to_string()),
-            }
+                .await
         },
         move |rows| Msg::Rows {
             generation,

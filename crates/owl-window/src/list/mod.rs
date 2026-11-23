@@ -313,11 +313,10 @@ impl List {
         let apart = self.apart.clone();
         Task::perform(
             async move {
-                match store.read(move |r| r.list(list, apart.as_ref())).await {
-                    Ok(Ok(listing)) => Ok(Arc::new(listing)),
-                    Ok(Err(e)) => Err(e.to_string()),
-                    Err(e) => Err(e.to_string()),
-                }
+                store
+                    .try_read(move |r| r.list(list, apart.as_ref()))
+                    .await
+                    .map(Arc::new)
             },
             move |listing| Message::Loaded {
                 generation,
@@ -562,11 +561,9 @@ impl List {
         let generation = self.generation;
         Task::perform(
             async move {
-                match store.read(move |r| r.rows(&asked, apart.as_ref())).await {
-                    Ok(Ok(rows)) => Ok(rows),
-                    Ok(Err(e)) => Err(e.to_string()),
-                    Err(e) => Err(e.to_string()),
-                }
+                store
+                    .try_read(move |r| r.rows(&asked, apart.as_ref()))
+                    .await
             },
             move |rows| Message::Rows { generation, rows },
         )

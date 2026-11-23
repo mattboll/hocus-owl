@@ -153,11 +153,7 @@ impl Sidebar {
         self.reading.insert(account.clone(), None);
         Task::perform(
             async move {
-                let counted = match store.read(move |r| r.places(apart.as_ref())).await {
-                    Ok(Ok(places)) => Ok(places),
-                    Ok(Err(e)) => Err(e.to_string()),
-                    Err(e) => Err(e.to_string()),
-                };
+                let counted = store.try_read(move |r| r.places(apart.as_ref())).await;
                 (account, counted)
             },
             |(account, counted)| Message::Counted(account, counted),
