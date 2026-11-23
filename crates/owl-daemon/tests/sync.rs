@@ -636,3 +636,103 @@ async fn a_gesture_reaches_the_server_within_3_s_while_the_copy_runs() {
     assert_eq!(sync.state, SyncState::Copying, "{sync:?}");
     proxy.delay(Direction::ToClient, Duration::ZERO);
 }
+
+/// Triage's section 9: on a mail the phone marked important, the user's
+/// "Pas important" takes hocus-owl's label off on the server, and the
+/// link's `undo` (the window's `z`) puts it back; readers follow each.
+#[tokio::test]
+async fn pas_important_takes_the_mark_off_the_server_and_undo_puts_it_back() {
+    const MARK: &str = "Marqué important";
+    let bench = Bench::new();
+    let bus = bench.sandbox.bus();
+    let dovecot = bench.sandbox.gmail_dovecot();
+    seed(&dovecot, 2, 0, 2_000);
+    let uid = dovecot.uids("INBOX")[0];
+    dovecot.phone().label("INBOX", uid, MARK);
+    let goa = FakeGoa::start(&bus, [GoaAccount::google(GOA_ID, IDENTITY)]);
+    let proxy = Proxy::gmail(
+        dovecot.addr(),
+        Gmail::new(Locale::French).tokens(goa.tokens()),
+    );
+    let imap = proxy.addr().to_string();
+    let daemon = bench
+        .start_with(&[
+            ("DBUS_SESSION_BUS_ADDRESS", bus.address()),
+            ("OWL_TEST_IMAP", &imap),
+        ])
+        .await;
+    let client = daemon.connect(Origin::Cli, None).await;
+    add(&client, &daemon).await;
+    client.start_copy(id("travail")).await.unwrap();
+    let mut seen = Vec::new();
+    until(&client, &daemon, &mut seen, is(SyncState::UpToDate)).await;
+
+    let reader = owl_store::Reader::open(&bench.store_dir("travail"), &id("travail")).unwrap();
+    let key: i64 = rusqlite::Connection::open_with_flags(
+        bench.store_dir("travail").join(owl_store::DATABASE),
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )
+    .unwrap()
+    .query_row(
+        "SELECT coalesce(thread, -id) FROM messages WHERE gm_msgid = ?1",
+        [dovecot.msgid("INBOX", uid) as i64],
+        |r| r.get(0),
+    )
+    .unwrap();
+    let conversation = owl_types::ConversationId::from_key(key);
+    let phone_s = Some(owl_store::Important::Marked {
+        by: None,
+        label: MARK.to_owned(),
+    });
+    assert_eq!(reader.important(conversation).unwrap(), phone_s);
+    let window = daemon.connect(Origin::Window, None).await;
+    let from = proxy.commands().len();
+    window
+        .gesture(
+            id("travail"),
+            owl_types::Gesture::on(owl_types::GestureKind::UnmarkImportant, vec![conversation]),
+        )
+        .await
+        .unwrap();
+    assert_eq!(reader.important(conversation).unwrap(), None, "at once");
+    marked_on_the_server(&dovecot, uid, MARK, false, &daemon).await;
+    assert!(
+        proxy.commands()[from..]
+            .iter()
+            .any(|c| c.verb == "UID STORE"
+                && c.line.ends_with("-X-GM-LABELS (\"Marqué important\")")),
+        "{:?}",
+        proxy.commands()[from..]
+            .iter()
+            .map(|c| &c.line)
+            .collect::<Vec<_>>()
+    );
+
+    let undone = window.undo(id("travail")).await.unwrap();
+    assert_eq!(
+        undone.words,
+        "Undone: 1 conversation marked as not important"
+    );
+    marked_on_the_server(&dovecot, uid, MARK, true, &daemon).await;
+    assert_eq!(reader.important(conversation).unwrap(), phone_s);
+}
+
+/// Waits until the server's `uid` in INBOX carries the label `mark`, or not.
+async fn marked_on_the_server(
+    dovecot: &owl_bench::Dovecot<'_>,
+    uid: u32,
+    mark: &str,
+    want: bool,
+    daemon: &Daemon,
+) {
+    let keyword = owl_bench::label_keyword(mark);
+    let deadline = Instant::now() + PATIENCE;
+    while dovecot.flags("INBOX", uid).unwrap().contains(&keyword) != want {
+        assert!(
+            Instant::now() < deadline,
+            "the mark is not {want} on the server\n{}",
+            daemon.log()
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
