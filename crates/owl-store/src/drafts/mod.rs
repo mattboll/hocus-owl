@@ -487,7 +487,7 @@ impl Store {
         tx.commit().map_err(err("committing a draft"))?;
         tracing::info!(draft = draft.0, actor = %who.actor, "draft created");
         if let Some(record) = record {
-            self.show(record)?;
+            self.apply(record)?;
         }
         Ok(DraftCreated {
             draft,
@@ -555,7 +555,7 @@ impl Store {
         )?;
         tx.commit()
             .map_err(StoreError::sqlite("committing a draft's update"))?;
-        let seq = self.show(record)?;
+        let seq = self.apply(record)?;
         Ok(DraftRecorded { record, seq })
     }
 
@@ -577,7 +577,7 @@ impl Store {
             insert_draft_record(&tx, who, GestureKind::SaveDraft, draft, None, Undoable::No)?;
         tx.commit()
             .map_err(StoreError::sqlite("committing a draft's upload"))?;
-        let seq = self.show(record)?;
+        let seq = self.apply(record)?;
         Ok(DraftRecorded { record, seq })
     }
 
@@ -612,7 +612,7 @@ impl Store {
         tx.commit()
             .map_err(StoreError::sqlite("committing a discard"))?;
         tracing::info!(draft = draft.0, record = record.0, "draft discarded");
-        let seq = self.show(record)?;
+        let seq = self.apply(record)?;
         Ok(DraftRecorded { record, seq })
     }
 

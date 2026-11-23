@@ -185,7 +185,7 @@ impl Store {
         tx.commit().map_err(err("committing an outbox move"))?;
         tracing::info!(entry = entry.0, from = %from, to = %to, "outbox entry moved");
         let seq = match discard {
-            Some(record) => self.show(record)?,
+            Some(record) => self.apply(record)?,
             None => last_seq(&self.db)?,
         };
         Ok(OutboxMoved { from, discard, seq })

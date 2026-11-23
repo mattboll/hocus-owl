@@ -446,7 +446,7 @@ impl Store {
     /// Shows a `recorded` record: `waiting`, or `done` at once when it
     /// touches nothing, and its messages in the change feed. A record
     /// already past `recorded` is left: nothing twice.
-    fn apply(&mut self, id: RecordId) -> Result<i64, StoreError> {
+    pub(crate) fn apply(&mut self, id: RecordId) -> Result<i64, StoreError> {
         let tx = self
             .db
             .transaction()
@@ -635,12 +635,6 @@ impl Store {
             );
         }
         Ok(ids)
-    }
-
-    /// Shows a `recorded` record: [`Store::apply`]'s, for the drafts'
-    /// writes.
-    pub(crate) fn show(&mut self, id: RecordId) -> Result<i64, StoreError> {
-        self.apply(id)
     }
 
     /// A record, as kept.
@@ -1001,9 +995,8 @@ pub(crate) fn refuse_apart(
 }
 
 /// A record still waiting, cancelled: nothing of it reaches the server,
-/// and readers show its messages, or its draft, as they were. Whether it
-/// was waiting.
-pub(crate) fn cancel(tx: &Transaction<'_>, id: RecordId) -> Result<bool, StoreError> {
+/// and readers show its messages, or its draft, as they were.
+pub(crate) fn cancel(tx: &Transaction<'_>, id: RecordId) -> Result<(), StoreError> {
     let cancelled = tx
         .execute(
             "UPDATE journal SET state = 'cancelled'
@@ -1019,7 +1012,7 @@ pub(crate) fn cancel(tx: &Transaction<'_>, id: RecordId) -> Result<bool, StoreEr
             crate::drafts::cancelled(tx, id, draft)?;
         }
     }
-    Ok(cancelled > 0)
+    Ok(())
 }
 
 /// The draft a draft's record names.
