@@ -2,6 +2,7 @@
 //! identities, gestures, rights and who acts (foundations.md, section 1).
 
 pub mod apart;
+pub mod subject;
 pub mod utf7;
 pub mod wire;
 

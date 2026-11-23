@@ -721,3 +721,9 @@ label = "label {root}/…"
 # Over a reply's quote: "On Thu, 26 Nov 2026 at 08:31, Gérard Lenoir
 # <gerard@example.com> wrote:".
 attribution = "On {weekday}, {day} {month} {year} at {hour:02}:{minute:02}, {who} wrote:"
+# A forward's header block, over the original's text, as Gmail writes it.
+forwarded = "---------- Forwarded message ---------"
+forwarded_from = "From: {who}"
+forwarded_date = "Date: {weekday}, {day} {month} {year} at {hour:02}:{minute:02}"
+forwarded_subject = "Subject: {subject}"
+forwarded_to = "To: {who}"

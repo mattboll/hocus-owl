@@ -2,7 +2,7 @@
 //! sanitizer, in Gmail's markup, nothing in it that takes the reply over
 //! or fetches.
 
-use owl_compose::{Mailbox, Quote};
+use owl_compose::{Heading, Mailbox, Quote};
 use owl_words::Lang;
 
 use crate::common::{assert_seven_bit_and_short, build, draft, paris, parse};
@@ -26,6 +26,7 @@ fn reply(lang: Lang) -> String {
     d.lang = lang;
     d.text = "Merci !\n".to_owned();
     d.quote = Some(Quote {
+        heading: Heading::Reply,
         author: Mailbox::new(Some("Gérard Lenoir"), "gerard@client.example"),
         date: paris(2026, 11, 26, 8, 31),
         text: "X\nVoici le compte rendu.".to_owned(),

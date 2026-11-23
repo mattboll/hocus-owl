@@ -2,7 +2,7 @@
 
 use chrono::TimeZone;
 use mail_parser::MessagePart;
-use owl_compose::{Attachment, Inline, Mailbox, Quote};
+use owl_compose::{Attachment, Heading, Inline, Mailbox, Quote};
 
 use crate::common::{assert_seven_bit_and_short, build, draft, paris, parse, text};
 
@@ -16,6 +16,7 @@ fn cont_40_a_long_paragraph_goes_whole_and_the_quote_is_marked() {
     let mut d = draft();
     d.text = format!("{paragraph}\n\nFrom now on, see below.\n");
     d.quote = Some(Quote {
+        heading: Heading::Reply,
         author: Mailbox::new(Some("Gérard Lenoir"), "gerard@client.example"),
         date: paris(2026, 11, 26, 8, 31),
         text: "Bonjour,\n\n> Ce que tu disais\n>> et avant\nFin".to_owned(),
@@ -92,6 +93,7 @@ fn mixed_and_related_around_the_text() {
         bytes: b"\x89PNG\r\n\x1a\n....".to_vec(),
     }];
     d.quote = Some(Quote {
+        heading: Heading::Reply,
         author: Mailbox::new(None, "gerard@client.example"),
         date: chrono::FixedOffset::east_opt(0)
             .unwrap()

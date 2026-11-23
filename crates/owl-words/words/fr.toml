@@ -686,3 +686,8 @@ label = "libellé {root}/…"
 
 [compose]
 attribution = "Le {weekday} {day} {month} {year} à {hour:02}:{minute:02}, {who} a écrit :"
+forwarded = "---------- Message transféré ---------"
+forwarded_from = "De : {who}"
+forwarded_date = "Date : {weekday} {day} {month} {year} à {hour:02}:{minute:02}"
+forwarded_subject = "Objet : {subject}"
+forwarded_to = "À : {who}"

@@ -1,0 +1,25 @@
+# The reply and forward prefixes a subject's base drops (CONT-50), and a
+# reply's subject before its one "Re: " (CONT-32), one a line. Compared
+# case- and accent-insensitively; each is followed by ":" or "：", with an
+# optional space and an optional "[n]" before it. Leading "[list]" tags
+# are read by the code.
+re
+ré
+réf
+ref
+fw
+fwd
+tr
+aw
+wg
+sv
+vs
+antw
+rif
+r
+i
+enc
+res
+odp
+回复
+转发

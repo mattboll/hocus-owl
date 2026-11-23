@@ -6,8 +6,8 @@
 //! or that names it, the conversations it links merge, and a loop costs
 //! nothing since membership is a set. Only a message without references
 //! may be joined by its subject, and only to another without references,
-//! with the same base subject (CONT-50's prefixes, kept as data) of 4
-//! characters or more and not on a stop-list, people in common, and
+//! with the same base subject (CONT-50's prefixes, `owl_types::subject`'s)
+//! of 4 characters or more and not on a stop-list, people in common, and
 //! within 30 days. The tree a conversation shows, with placeholders for
 //! missing parents, is built when it is read ([`tree`]).
 
@@ -16,6 +16,7 @@ use std::sync::OnceLock;
 
 use owl_store::{Decision, Lookup, Member, Store, StoreError, Unthreaded, fold};
 use owl_types::LocalId;
+use owl_types::subject::{strip_prefix, strip_tag};
 
 /// How far apart two messages joined by their subject may be.
 pub const SUBJECT_WINDOW_SECS: i64 = 30 * 24 * 3600;
@@ -26,7 +27,6 @@ const SHORTEST_SUBJECT: usize = 4;
 /// Messages threaded per transaction.
 const BATCH: u32 = 500;
 
-const PREFIXES: &str = include_str!("threads/prefixes.txt");
 const STOP_LIST: &str = include_str!("threads/stop-list.txt");
 
 /// A data file's entries, folded: one a line, `#` comments and blank
@@ -37,11 +37,6 @@ fn entries(text: &str) -> Vec<String> {
         .filter(|l| !l.is_empty() && !l.starts_with('#'))
         .map(|l| words(&fold(l)))
         .collect()
-}
-
-fn prefixes() -> &'static [String] {
-    static LIST: OnceLock<Vec<String>> = OnceLock::new();
-    LIST.get_or_init(|| entries(PREFIXES))
 }
 
 fn stop_list() -> &'static [String] {
@@ -102,45 +97,16 @@ fn joins_by_subject(base: &str) -> bool {
 pub fn base_subject(subject: &str) -> String {
     let mut rest = subject.trim();
     loop {
-        if let Some(after) = strip_tag(rest).or_else(|| strip_prefix(rest)) {
+        if let Some(after) = strip_tag(rest)
+            .map(|(_, after)| after)
+            .or_else(|| strip_prefix(rest))
+        {
             rest = after.trim_start();
             continue;
         }
         break;
     }
     words(&fold(rest))
-}
-
-/// A leading `[list]` tag, unless nothing would be left.
-fn strip_tag(s: &str) -> Option<&str> {
-    let inner = s.strip_prefix('[')?;
-    let end = inner.find(']')?;
-    if inner[..end].contains('[') {
-        return None;
-    }
-    let after = &inner[end + 1..];
-    (!after.trim().is_empty()).then_some(after)
-}
-
-/// A leading prefix of the list, then an optional space and `[n]`, then
-/// its colon.
-fn strip_prefix(s: &str) -> Option<&str> {
-    let word_end = s
-        .char_indices()
-        .find(|(_, c)| !c.is_alphabetic())
-        .map_or(s.len(), |(i, _)| i);
-    if word_end == 0 || !prefixes().contains(&fold(&s[..word_end])) {
-        return None;
-    }
-    let mut after = s[word_end..].trim_start();
-    if let Some(inner) = after.strip_prefix('[')
-        && let Some(end) = inner.find(']')
-        && end > 0
-        && inner[..end].chars().all(|c| c.is_ascii_digit())
-    {
-        after = inner[end + 1..].trim_start();
-    }
-    after.strip_prefix(':').or_else(|| after.strip_prefix('：'))
 }
 
 /// A conversation's message, or a placeholder for a parent that is not

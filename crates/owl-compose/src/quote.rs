@@ -1,19 +1,20 @@
-//! The message answered, under the new text (CONT-33, CONT-34): its
-//! attribution line in the account's language, and its HTML through the
-//! reader's sanitizer, minus what would take the reply over (`<style>`,
-//! `position`, the offsets, `z-index`, the body's colours) or fetch
-//! (`<link>`, resource hints, remote images the user did not load, which
-//! become their `alt` text). Nothing here fetches anything.
+//! The message answered or forwarded, under the new text (CONT-33,
+//! CONT-34): a reply's attribution line or a forward's header block in the
+//! account's language, and its HTML through the reader's sanitizer, minus
+//! what would take the reply over (`<style>`, `position`, the offsets,
+//! `z-index`, the body's colours) or fetch (`<link>`, resource hints,
+//! remote images the user did not load, which become their `alt` text).
+//! Nothing here fetches anything.
 
 use std::borrow::Cow;
 use std::collections::HashSet;
 
-use chrono::{Datelike, Timelike};
+use chrono::{DateTime, Datelike, FixedOffset, Timelike};
 use owl_sanitize::{self as sanitize, css};
 use owl_words::Lang;
 
 use crate::body::escape;
-use crate::{Inline, Quote};
+use crate::{Inline, Mailbox, Quote};
 
 /// What a quoted style loses beyond the reader's own filter: what moves a
 /// box out of its place, over the new text.
@@ -30,10 +31,9 @@ pub(crate) fn attribution(lang: Lang, quote: &Quote) -> (String, String) {
         owl_words::compose::attribution(
             lang,
             owl_words::compose::Attribution {
-                weekday: owl_words::date::SHORT_WEEKDAYS.get(lang)
-                    [date.weekday().num_days_from_monday() as usize],
+                weekday: weekday(lang, &date),
                 day: date.day(),
-                month: owl_words::date::SHORT_MONTHS.get(lang)[date.month0() as usize],
+                month: month(lang, &date),
                 year: date.year(),
                 hour: date.hour(),
                 minute: date.minute(),
@@ -41,24 +41,90 @@ pub(crate) fn attribution(lang: Lang, quote: &Quote) -> (String, String) {
             },
         )
     };
-    let address = &quote.author.address;
-    let name = quote
-        .author
-        .name
-        .as_deref()
-        .map(str::trim)
-        .filter(|n| !n.is_empty());
-    let who = match name {
-        Some(name) => format!("{name} <{address}>"),
-        None => address.clone(),
-    };
-    let link = format!("<a href=\"mailto:{0}\">{0}</a>", escape(address));
-    let who_html = match name {
-        Some(name) => format!("{} &lt;{link}&gt;", escape(name)),
-        None => link,
-    };
-    let html = escape(&words(WHO)).replace(WHO, &who_html);
-    (words(&who), html)
+    let (who, who_html) = who(std::slice::from_ref(&quote.author));
+    (words(&who), placed(&words(WHO), &who_html))
+}
+
+/// A forward's header block (De, Date, Objet, À), each line as text and as
+/// HTML, as Gmail writes it: the names and addresses as in [`attribution`].
+pub(crate) fn header_block(
+    lang: Lang,
+    quote: &Quote,
+    subject: &str,
+    to: &[Mailbox],
+) -> (Vec<String>, Vec<String>) {
+    use owl_words::compose as words;
+    let date = quote.date;
+    let date = words::forwarded_date(
+        lang,
+        words::ForwardedDate {
+            weekday: weekday(lang, &date),
+            day: date.day(),
+            month: month(lang, &date),
+            year: date.year(),
+            hour: date.hour(),
+            minute: date.minute(),
+        },
+    );
+    let (author, author_html) = who(std::slice::from_ref(&quote.author));
+    let mut text = vec![
+        words::FORWARDED.get(lang).to_owned(),
+        words::forwarded_from(lang, &author),
+        date.clone(),
+        words::forwarded_subject(lang, subject),
+    ];
+    let mut html = vec![
+        escape(words::FORWARDED.get(lang)),
+        placed(&words::forwarded_from(lang, WHO), &author_html),
+        escape(&date),
+        escape(&words::forwarded_subject(lang, subject)),
+    ];
+    if !to.is_empty() {
+        let (to, to_html) = who(to);
+        text.push(words::forwarded_to(lang, &to));
+        html.push(placed(&words::forwarded_to(lang, WHO), &to_html));
+    }
+    (text, html)
+}
+
+fn weekday(lang: Lang, date: &DateTime<FixedOffset>) -> &'static str {
+    owl_words::date::SHORT_WEEKDAYS.get(lang)[date.weekday().num_days_from_monday() as usize]
+}
+
+fn month(lang: Lang, date: &DateTime<FixedOffset>) -> &'static str {
+    owl_words::date::SHORT_MONTHS.get(lang)[date.month0() as usize]
+}
+
+/// Words escaped for HTML, with `who_html` in place of [`WHO`].
+fn placed(words: &str, who_html: &str) -> String {
+    escape(words).replace(WHO, who_html)
+}
+
+/// People as text, `Gérard Lenoir <gerard@…>, paul@…`, and as HTML, each
+/// address a `mailto:` link.
+fn who(people: &[Mailbox]) -> (String, String) {
+    let mut text = Vec::new();
+    let mut html = Vec::new();
+    for person in people {
+        let address = &person.address;
+        let name = person
+            .name
+            .as_deref()
+            .map(str::trim)
+            .filter(|n| !n.is_empty());
+        let link = format!("<a href=\"mailto:{0}\">{0}</a>", escape(address));
+        match name {
+            Some(name) => {
+                text.push(format!("{name} <{address}>"));
+                html.push(format!("{} &lt;{link}&gt;", escape(name)));
+            }
+            None => {
+                text.push(address.clone());
+                html.push(link);
+            }
+        }
+    }
+    (text.join(", "), html.join(", "))
 }
 
 /// The original's HTML, cleaned for quoting. `loaded` are the remote
