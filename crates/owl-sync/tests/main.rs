@@ -11,3 +11,4 @@ mod runner;
 mod sending;
 mod sign_in;
 mod threads;
+mod trash;

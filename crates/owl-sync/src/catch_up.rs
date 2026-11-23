@@ -14,13 +14,21 @@
 //! searchable; gone from a label, it loses the label; a cut enumeration
 //! changes nothing. While Gmail may hide mail (All Mail hidden, a folder
 //! size limit), nothing is taken as gone.
+//!
+//! One exception, narrow and named (triage.md section 12, "Safety", case
+//! 2): mail the user himself put in the Trash here, which a complete
+//! enumeration of the Trash then finds gone (Gmail purges it after 30
+//! days), is looked for in every mailbox the copy takes and, found nowhere,
+//! erased from the copy. Any other absence stays `deleted_on_server`.
 
 use std::collections::BTreeSet;
 use std::num::NonZeroU32;
 use std::sync::Mutex;
 
 use owl_imap::{Fetched, Item, ReadSession, Role};
-use owl_store::{CaughtUp, Changed, Checkpoint, NewMessage, Queued, TransferKind, Walk};
+use owl_store::{
+    CaughtUp, Changed, Checkpoint, EraseError, NewMessage, Queued, TransferKind, Walk,
+};
 use owl_types::{GmMsgId, LocalId, Uid, UidValidity};
 
 use crate::clock::Clock;
@@ -73,6 +81,12 @@ pub struct Caught {
     /// A mailbox the copy has not walked yet (new, or re-mapped with UIDs
     /// left unmatched): the copy takes it.
     pub unwalked: bool,
+    /// The Trash was enumerated whole, ended by a tagged OK, and what left
+    /// it is trusted gone.
+    pub trash_read: bool,
+    /// Messages the user trashed here that the server purged, erased
+    /// (section 12, "Safety", case 2).
+    pub erased: u64,
 }
 
 impl Caught {
@@ -82,6 +96,8 @@ impl Caught {
         self.gone += other.gone;
         self.left_headers |= other.left_headers;
         self.unwalked |= other.unwalked;
+        self.trash_read |= other.trash_read;
+        self.erased += other.erased;
     }
 }
 
@@ -130,18 +146,84 @@ impl<'a, S: Storage, C: Clock> CatchUp<'a, S, C> {
         let (places, warnings) = self.places(session, which, gmail).await?;
         let hiding = gmail && !warnings.is_empty();
         let mut caught = Caught::default();
-        for place in places {
-            if !takes(which, &place, gmail) {
+        for place in &places {
+            if !takes(which, place, gmail) {
                 continue;
             }
-            if which == Which::Regular && !gmail && !full && !self.moved(session, &place).await? {
+            if which == Which::Regular && !gmail && !full && !self.moved(session, place).await? {
                 continue;
             }
-            let one = self.mailbox(session, &place, gmail, full, hiding).await?;
+            let one = self.mailbox(session, place, gmail, full, hiding).await?;
             caught.add(one);
+        }
+        if caught.trash_read && !hiding {
+            caught.erased = self.erase_purged(session, &places, gmail).await?;
         }
         session.unselect().await?;
         Ok(caught)
+    }
+
+    /// Section 12, "Safety", case 2: each message the user trashed here,
+    /// its trash done, that the server no longer shows (`deleted_on_server`
+    /// after a complete enumeration of the Trash) is looked for, by its
+    /// Gmail id or its Message-ID, in every mailbox the copy takes; found
+    /// nowhere, each search ended by a tagged OK, it is erased. One that
+    /// cannot be looked for is kept. How many were erased.
+    async fn erase_purged(
+        &self,
+        session: &mut ReadSession,
+        places: &[Place],
+        gmail: bool,
+    ) -> Result<u64> {
+        let candidates = self.copy.storage.run(|s| s.trashed_and_gone()).await??;
+        let mut looked: Vec<(LocalId, String)> = candidates
+            .into_iter()
+            .filter_map(|c| {
+                let criteria = match (gmail, c.gm_msgid, c.message_id) {
+                    (true, Some(id), _) => format!("X-GM-MSGID {}", id.0),
+                    (false, _, Some(id)) if !id.contains(['"', '\\']) && id.is_ascii() => {
+                        format!("HEADER Message-ID \"{id}\"")
+                    }
+                    _ => {
+                        tracing::info!(
+                            message = c.message.0,
+                            "trashed here and purged, but it cannot be looked for: kept"
+                        );
+                        return None;
+                    }
+                };
+                Some((c.message, criteria))
+            })
+            .collect();
+        for place in places.iter().filter(|p| p.how != How::Located) {
+            if looked.is_empty() {
+                break;
+            }
+            session.examine(&place.wire).await?;
+            let mut nowhere = Vec::with_capacity(looked.len());
+            for (message, criteria) in looked {
+                if session.uid_search(&criteria).await?.is_empty() {
+                    nowhere.push((message, criteria));
+                } else {
+                    tracing::info!(
+                        message = message.0,
+                        "trashed here and gone from the Trash, but on the server still: kept"
+                    );
+                }
+            }
+            looked = nowhere;
+        }
+        let mut erased = 0;
+        for (message, _) in looked {
+            match self.copy.storage.run(move |s| s.erase(message)).await? {
+                Ok(_) => erased += 1,
+                Err(EraseError::Kept(why)) => {
+                    tracing::info!(message = message.0, why = %why, "not erased");
+                }
+                Err(EraseError::Store(e)) => return Err(e.into()),
+            }
+        }
+        Ok(erased)
     }
 
     /// The mailboxes to take, in the copy's order (All Mail before INBOX,
@@ -392,7 +474,31 @@ impl<'a, S: Storage, C: Clock> CatchUp<'a, S, C> {
             }
         }
         if !enumerated {
-            gone.extend(self.enumerated(session, m, &gone).await?);
+            let (more, listed) = self.enumerated(session, m, &gone).await?;
+            gone.extend(more);
+            enumerated = listed;
+        }
+        // What leaves the Trash may be erased (section 12, "Safety", case
+        // 2): only on a complete enumeration, so `VANISHED` there is checked
+        // by one, and a full catch-up enumerates it even when the store has
+        // nothing there (what an earlier one left to erase is looked at
+        // again).
+        let trash = m.place.role == Some(Role::Trash);
+        if trash && !enumerated && (m.full || !gone.is_empty()) {
+            // An empty Trash, as `EXAMINE` ended by its tagged OK said: known
+            // whole without a search.
+            let seen = if m.examined.exists == 0 {
+                BTreeSet::new()
+            } else {
+                self.every_uid(session, m.examined.exists).await?
+            };
+            gone = self
+                .places_of(wire)
+                .await?
+                .into_iter()
+                .filter(|u| !seen.contains(u))
+                .collect();
+            enumerated = true;
         }
         if !m.trust_gone {
             gone.clear();
@@ -402,18 +508,20 @@ impl<'a, S: Storage, C: Clock> CatchUp<'a, S, C> {
             .await?;
         caught.changed += applied.changed;
         caught.gone += applied.gone;
+        caught.trash_read = trash && enumerated && m.trust_gone;
         Ok(caught)
     }
 
     /// When EXISTS is not what the store expects, a UID enumeration finds
     /// what left (no ESEARCH: the library's parser cannot read its
-    /// answers). The places gone, beyond `known`.
+    /// answers). The places gone, beyond `known`, and whether the mailbox
+    /// was enumerated.
     async fn enumerated(
         &self,
         session: &mut ReadSession,
         m: &Mailbox<'_>,
         known: &[u32],
-    ) -> Result<Vec<u32>> {
+    ) -> Result<(Vec<u32>, bool)> {
         let places = self.places_of(&m.place.wire).await?;
         let below_next = |u: &&u32| m.examined.uid_next.is_none_or(|n| **u < n);
         let expected = places
@@ -422,13 +530,14 @@ impl<'a, S: Storage, C: Clock> CatchUp<'a, S, C> {
             .filter(|u| !known.contains(u))
             .count();
         if expected == m.examined.exists as usize {
-            return Ok(Vec::new());
+            return Ok((Vec::new(), false));
         }
         let seen = self.every_uid(session, m.examined.exists).await?;
-        Ok(places
+        let gone = places
             .into_iter()
             .filter(|u| !seen.contains(u) && !known.contains(u))
-            .collect())
+            .collect();
+        Ok((gone, true))
     }
 
     /// Gmail's INBOX and Drafts: where All Mail's messages are found there.
@@ -512,7 +621,7 @@ impl<'a, S: Storage, C: Clock> CatchUp<'a, S, C> {
                 .filter(|u| !seen.contains(u))
                 .collect();
         } else {
-            gone.extend(self.enumerated(session, m, &[]).await?);
+            gone.extend(self.enumerated(session, m, &[]).await?.0);
         }
         if !m.trust_gone {
             gone.clear();

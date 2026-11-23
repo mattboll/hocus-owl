@@ -34,16 +34,55 @@ fn count(bench: &Bench, sql: &str, id: LocalId) -> i64 {
     bench.sql().query_row(sql, [id.0], |r| r.get(0)).unwrap()
 }
 
+/// The server's Trash, as the copy lists it: without one, no Corbeille.
+fn with_trash(bench: &Bench) {
+    bench
+        .sql()
+        .execute(
+            "INSERT INTO mailboxes (name, uidvalidity, special_use)
+             VALUES ('[Gmail]/Trash', 10, '\\Trash')",
+            [],
+        )
+        .unwrap();
+}
+
+/// What a complete enumeration of the server's mailboxes leaves of a
+/// message no longer there: no place, `deleted_on_server`.
+fn purged(bench: &Bench, id: LocalId) {
+    bench
+        .sql()
+        .execute_batch(&format!(
+            "DELETE FROM locations WHERE message = {0};
+             UPDATE messages SET state = 'deleted_on_server' WHERE id = {0};",
+            id.0
+        ))
+        .unwrap();
+}
+
 #[test]
 fn a_message_the_user_trashed_and_the_server_purged_is_erased() {
     let bench = Bench::new();
     let mut store = bench.open();
+    with_trash(&bench);
     let kept = stored(&mut store, 1);
     // The 50th has an attachment, and is the newest.
     let gone = stored(&mut store, 50);
     let files = blob_files(&bench.dir);
     let trash = record(&mut store, GestureKind::Trash, gone);
     send(&mut store, trash);
+    // Still on the server: kept.
+    assert!(matches!(
+        store.erase(gone),
+        Err(EraseError::Kept(Kept::OnServer))
+    ));
+    assert!(store.trashed_and_gone().unwrap().is_empty());
+    purged(&bench, gone);
+    let candidates = store.trashed_and_gone().unwrap();
+    assert_eq!(
+        candidates.iter().map(|c| c.message).collect::<Vec<_>>(),
+        [gone]
+    );
+    assert!(candidates[0].message_id.is_some());
     let seq = store.last_seq().unwrap();
 
     let erased = store.erase(gone).unwrap();
@@ -112,15 +151,27 @@ fn a_message_is_kept_unless_the_users_own_trash_is_its_last_gesture() {
     let [never, archived, elsewhere, put_back, waiting] = ids[..] else {
         unreachable!()
     };
+    // No Corbeille without the server's Trash.
+    let refused = store.record(
+        &Who::user(),
+        &Gesture::on_messages(GestureKind::Trash, vec![never]),
+        &TIDY,
+        &mut Pace::new(),
+        Instant::now(),
+    );
+    assert!(
+        matches!(&refused, Err(owl_store::GestureError::Refused(r)) if r.code() == "no_trash"),
+        "{refused:?}"
+    );
     // Archived here, never trashed.
     let archive = record(&mut store, GestureKind::Archive, archived);
     send(&mut store, archive);
     // Trashed on the phone: in the Trash, by nobody here.
+    with_trash(&bench);
     bench
         .sql()
         .execute_batch(&format!(
-            "INSERT INTO mailboxes (name, special_use) VALUES ('[Gmail]/Trash', '\\Trash');
-             UPDATE locations SET mailbox = (SELECT id FROM mailboxes WHERE name = '[Gmail]/Trash')
+            "UPDATE locations SET mailbox = (SELECT id FROM mailboxes WHERE name = '[Gmail]/Trash')
              WHERE message = {};",
             elsewhere.0
         ))
@@ -132,6 +183,11 @@ fn a_message_is_kept_unless_the_users_own_trash_is_its_last_gesture() {
     assert!(matches!(undone.how, UndoneHow::Reversed(_)), "{undone:?}");
     // Trashed here, not yet on the server.
     record(&mut store, GestureKind::Trash, waiting);
+    // Each gone from the server since: still kept.
+    for id in &ids {
+        purged(&bench, *id);
+    }
+    assert!(store.trashed_and_gone().unwrap().is_empty());
 
     for (id, why) in [
         (never, Kept::NotTrashedHere),

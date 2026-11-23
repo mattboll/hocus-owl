@@ -88,6 +88,19 @@ fn copyuid(answer: &[String]) -> (u32, Vec<u32>, Vec<u32>) {
     )
 }
 
+/// `UID SEARCH X-GM-MSGID`'s answer in the mailbox selected.
+fn search_msgid(raw: &mut Raw, msgid: u64) -> Vec<u32> {
+    let lines = raw.command("q1", &format!("UID SEARCH X-GM-MSGID {msgid}"));
+    ok(&lines, "q1");
+    let found: Vec<&String> = lines.iter().filter(|l| l.starts_with("* SEARCH")).collect();
+    assert_eq!(found.len(), 1, "{lines:#?}");
+    found[0]
+        .trim_start_matches("* SEARCH")
+        .split_ascii_whitespace()
+        .map(|uid| uid.parse().unwrap())
+        .collect()
+}
+
 /// The labels Dovecot holds for `uid` of `mailbox`, as keywords read
 /// back.
 fn dovecot_labels(dovecot: &owl_bench::Dovecot<'_>, mailbox: &str, uid: u32) -> Vec<String> {
@@ -339,7 +352,8 @@ fn unchangedsince_leaves_what_changed_and_names_it() {
 /// The Trash as Gmail's: a move from All Mail strips the labels and
 /// answers `COPYUID` with All Mail's UIDs; out of the Trash to All Mail,
 /// the message is archived and `COPYUID` names its new All Mail UID; to
-/// INBOX, it is back in the inbox. One Gmail id throughout.
+/// INBOX, it is back in the inbox. One Gmail id throughout, by which
+/// `UID SEARCH X-GM-MSGID` finds it where it is.
 #[test]
 fn the_trash_strips_labels_and_gives_back() {
     let sandbox = Sandbox::new();
@@ -387,9 +401,16 @@ fn the_trash_strips_labels_and_gives_back() {
         "flags stay"
     );
     assert_eq!(dovecot.uids("INBOX"), [inbox[2]]);
+    // Found by its Gmail id in the Trash only.
+    assert!(search_msgid(&mut raw, first).is_empty());
+    assert_eq!(
+        search_msgid(&mut raw, dovecot.msgid("INBOX", inbox[2])).len(),
+        1
+    );
 
     // Out of the Trash, to All Mail.
     ok(&raw.command("s2", &format!("SELECT \"{trash}\"")), "s2");
+    assert_eq!(search_msgid(&mut raw, first), [*trashed]);
     let all_mail = Locale::French.all_mail();
     let answer = raw.command("m2", &format!("UID MOVE {trashed} \"{all_mail}\""));
     ok(&answer, "m2");
@@ -407,6 +428,7 @@ fn the_trash_strips_labels_and_gives_back() {
         back,
         "COPYUID's UID is All Mail's"
     );
+    assert_eq!(search_msgid(&mut raw, first), [back]);
     assert_eq!(read(&mut raw, back).0, "()", "archived, its labels gone");
     // Its labels back, as the client puts them.
     ok(

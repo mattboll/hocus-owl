@@ -24,6 +24,8 @@
 //! MOVE a copy checked by `COPYUID`, then `\Deleted` and `UID EXPUNGE` of
 //! exactly those UIDs: SYNC-04) to the archive folder, which the first
 //! Ranger creates when the server has none; moves need UIDPLUS.
+//!
+//! The Trash has its own path ([`trash`]): moves to and from `\Trash`.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Arc, Mutex};
@@ -38,6 +40,8 @@ use tokio::sync::watch;
 
 use crate::copy::CopyError;
 use crate::storage::{Gone, Storage};
+
+mod trash;
 
 /// At most this many UIDs in one command (section 3).
 pub const CHUNK: usize = 500;
@@ -101,6 +105,9 @@ struct Server {
     condstore: bool,
     /// The archive folder on a plain server.
     archive: Option<Archive>,
+    /// `\Trash` and Gmail's `\All`, on the wire.
+    trash: Option<String>,
+    all: Option<String>,
     /// Gmail, or "the server": hocus-owl's own words say who.
     service: &'static str,
 }
@@ -136,6 +143,7 @@ struct Run {
 struct Now {
     seen: bool,
     inbox: bool,
+    trash: bool,
     /// Gmail's labels (system ones but `\Inbox` left as they are), or a
     /// plain server's keywords and the folders it is in.
     names: BTreeSet<String>,
@@ -151,7 +159,7 @@ impl Now {
         match attribute {
             Attribute::Seen => self.seen,
             Attribute::Inbox => self.inbox,
-            Attribute::Trash => false,
+            Attribute::Trash => self.trash,
             Attribute::Label(name) => self.names.contains(name),
         }
     }
@@ -276,6 +284,8 @@ impl<'s, S: Storage> Sender<'s, S> {
             uidplus: session.read().has("UIDPLUS"),
             condstore: session.read().condstore(),
             archive: session.archive().cloned(),
+            trash: session.trash().map(str::to_owned),
+            all: session.all_mail().map(str::to_owned),
             service: if session.read().is_gmail() {
                 "Gmail"
             } else {
@@ -441,15 +451,20 @@ impl<'s, S: Storage> Sender<'s, S> {
         let undo = record.undoes.is_some() || record.who.origin == Origin::Later;
         let deciding = undo && record.state == RecordState::Sending;
         let mut step = 0u32;
-        self.read(session, server, &mut runs, deciding)
-            .await
-            .map_err(|f| self.stop(f, false))?;
-        if server.gmail {
-            self.gmail(session, server, id, &mut runs, undo, &mut step)
+        if matches!(record.kind, GestureKind::Trash | GestureKind::Untrash) {
+            self.trash(session, server, record, &mut runs, deciding, &mut step)
                 .await?;
         } else {
-            self.plain(session, server, id, &mut runs, undo, &mut step)
-                .await?;
+            self.read(session, server, &mut runs, deciding)
+                .await
+                .map_err(|f| self.stop(f, false))?;
+            if server.gmail {
+                self.gmail(session, server, id, &mut runs, undo, &mut step)
+                    .await?;
+            } else {
+                self.plain(session, server, id, &mut runs, undo, &mut step)
+                    .await?;
+            }
         }
         let answered: Vec<Answered> = runs
             .into_iter()
@@ -1073,13 +1088,11 @@ impl<'s, S: Storage> Sender<'s, S> {
 }
 
 /// Whether the sender sends this record now: Plus tard on a plain server
-/// and the Trash come with their own lots (tickets 5 and 6).
+/// comes with its own lot (ticket 5).
 fn sendable(record: &Record, server: &Server) -> bool {
     match record.kind {
-        GestureKind::Trash
-        | GestureKind::Untrash
-        | GestureKind::CreateDraft
-        | GestureKind::UpdateDraft => false,
+        GestureKind::CreateDraft | GestureKind::UpdateDraft => false,
+        GestureKind::Trash | GestureKind::Untrash => true,
         _ if server.gmail => true,
         _ => !record.targets.iter().any(|t| {
             t.state == TargetState::Waiting
@@ -1128,7 +1141,7 @@ fn gmail_delta(attribute: &Attribute, value: bool) -> Delta {
         (Attribute::Inbox, false) => Delta::RemoveLabels(vec![Label::Inbox]),
         (Attribute::Label(name), true) => Delta::AddLabels(vec![Label::Named(name.clone())]),
         (Attribute::Label(name), false) => Delta::RemoveLabels(vec![Label::Named(name.clone())]),
-        // Never reached: the Trash is not sent here (`sendable`).
+        // Never reached: the Trash is a move ([`trash`]).
         (Attribute::Trash, _) => Delta::AddLabels(Vec::new()),
     }
 }
