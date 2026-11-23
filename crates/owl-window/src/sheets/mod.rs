@@ -26,7 +26,7 @@ use owl_link::{
 };
 use owl_store::{AgentsApart, ApartCounts};
 use owl_types::{AccountId, AgentsRead, Reason};
-use owl_words::{Lang, account as account_words, add as words, sign_in};
+use owl_words::{Lang, Text, account as account_words, add as words, sign_in};
 use serde::de::DeserializeOwned;
 
 use crate::a11y::{Acts, Node, Role, join};
@@ -713,6 +713,25 @@ pub(super) fn colours<'a>(
     .into()
 }
 
+/// The three presences, each its words.
+const PRESENCES: [(Presence, Text, Text); 3] = [
+    (
+        Presence::Notify,
+        account_words::NOTIFY,
+        account_words::NOTIFY_LINE,
+    ),
+    (
+        Presence::Window,
+        account_words::WINDOW,
+        account_words::WINDOW_LINE,
+    ),
+    (
+        Presence::OnDemand,
+        account_words::ON_DEMAND,
+        account_words::ON_DEMAND_LINE,
+    ),
+];
+
 /// "Ce compte": the three presences, `chosen` checked.
 pub(super) fn presences<'a>(
     look: Look,
@@ -720,25 +739,7 @@ pub(super) fn presences<'a>(
     chosen: Presence,
     on: impl Fn(Presence) -> Message,
 ) -> Element<'a, Message> {
-    let cards = [
-        (
-            Presence::Notify,
-            account_words::NOTIFY,
-            account_words::NOTIFY_LINE,
-        ),
-        (
-            Presence::Window,
-            account_words::WINDOW,
-            account_words::WINDOW_LINE,
-        ),
-        (
-            Presence::OnDemand,
-            account_words::ON_DEMAND,
-            account_words::ON_DEMAND_LINE,
-        ),
-    ]
-    .into_iter()
-    .map(|(presence, title, line)| {
+    let cards = PRESENCES.into_iter().map(|(presence, title, line)| {
         ui::choice(look, title.get(lang), chosen == presence)
             .line(line.get(lang))
             .on_press(on(presence))
@@ -786,24 +787,7 @@ fn presences_described(
         Role::RadioGroup,
         account_words::PRESENCE.get(lang),
     );
-    let cards = [
-        (
-            Presence::Notify,
-            account_words::NOTIFY,
-            account_words::NOTIFY_LINE,
-        ),
-        (
-            Presence::Window,
-            account_words::WINDOW,
-            account_words::WINDOW_LINE,
-        ),
-        (
-            Presence::OnDemand,
-            account_words::ON_DEMAND,
-            account_words::ON_DEMAND_LINE,
-        ),
-    ];
-    for (n, (presence, title, line)) in cards.into_iter().enumerate() {
+    for (n, (presence, title, line)) in PRESENCES.into_iter().enumerate() {
         let card = Node::new(
             format!("{key}:presence:{n}"),
             Role::RadioButton,
@@ -811,7 +795,7 @@ fn presences_described(
         )
         .describe(line.get(lang))
         .checked(chosen == presence)
-        .set(n + 1, 3);
+        .set(n + 1, PRESENCES.len());
         group = group.child(acts.click(card, on(presence)));
     }
     group
