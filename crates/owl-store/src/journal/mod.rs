@@ -16,8 +16,10 @@
 //! holds the messages each kind touches, by stable identity, each with the
 //! attributes it changes as they were ([`Target`]). Sending is the
 //! sender's (`owl-sync`): it takes a record out ([`Store::begin`]), decides
-//! an undo from the server's state ([`Store::decide`]) and hands each
-//! target's outcome back ([`Store::settle`]).
+//! an undo from the server's state itself, and writes each target's
+//! outcome and the server's answers back ([`Store::settle_answered`]).
+//! [`Store::decide`] and [`Store::settle`] say the same rules for the
+//! store's own tests.
 
 use std::collections::BTreeSet;
 use std::fmt;
@@ -789,7 +791,7 @@ fn claim(tx: &Transaction<'_>, kind: GestureKind, label: &str) -> Result<(), Sto
 /// as it set them, put back. A record done or refused is `undone` now; one
 /// out stays as it is until the server answers it, then ends `undone` (its
 /// undo exists). The sender decides the undo again from the server's state
-/// before sending it ([`Store::decide`]). The new record is to apply.
+/// before sending it. The new record is to apply.
 fn reverse(tx: Transaction<'_>, who: &Who, record: &Record) -> Result<UndoneHow, StoreError> {
     let out = record.state.out();
     let candidates: Vec<&Target> = record

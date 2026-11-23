@@ -1,6 +1,8 @@
 //! The store's side of sending a record (triage.md, section 3): the sender
 //! (`owl-sync`) takes a record out, decides an undo or a return from the
-//! server's state, and hands back each target's outcome. Only records out
+//! server's state, and hands back each target's outcome
+//! ([`Store::settle_answered`], in `sending.rs`; [`Store::decide`] and
+//! [`Store::settle`] here put the same rules for the store's tests). Only records out
 //! (`sending`, `checking`) are settled: one cancelled never left, and
 //! nothing of it is ever written as the server's.
 

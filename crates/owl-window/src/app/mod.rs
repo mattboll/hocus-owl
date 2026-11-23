@@ -328,8 +328,6 @@ impl Window {
             iced::time::every(std::time::Duration::from_secs(60)).map(|_| Message::Tick),
             iced::window::resize_events().map(|(_, size)| Message::Resized(size)),
         ];
-        // A sheet open takes the keyboard, Alt+1…9 included; a search
-        // shown takes the list's keys, and Escape from its field.
         all.push(iced::event::listen_with(|event, _, _| match event {
             iced::Event::Keyboard(iced::keyboard::Event::ModifiersChanged(modifiers)) => Some(
                 Message::Triage(crate::triage::Msg::Shift(modifiers.shift())),
@@ -342,6 +340,8 @@ impl Window {
                     .map(|at| Message::Triage(crate::triage::Msg::Tick(at))),
             );
         }
+        // A sheet open takes the keyboard, Alt+1…9 included; a search
+        // shown takes the list's keys, and Escape from its field.
         if !self.sheets.is_open() {
             all.push(iced::keyboard::listen().filter_map(key));
             if self.search.is_shown() {

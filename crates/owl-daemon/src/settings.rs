@@ -293,7 +293,7 @@ pub(crate) fn account_name(name: &str) -> Result<String, Problem> {
 }
 
 /// An archive folder the user named: trimmed, one line, not the inbox,
-/// nor a name the server gives a role; empty for the one found.
+/// nor a role's attribute (`\Trash`); empty for the one found.
 fn folder_name(name: &str) -> Result<String, Problem> {
     let name = name.trim();
     if name.chars().any(char::is_control) || name.starts_with('\\') {

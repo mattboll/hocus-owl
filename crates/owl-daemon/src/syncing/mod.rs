@@ -394,7 +394,8 @@ impl Runner {
         }
     }
 
-    /// One turn: what the store says, then signing in and copying.
+    /// One turn: what the store says, then owl-sync's runner for as long
+    /// as the account runs.
     async fn once(&mut self) -> Next {
         let looked = self
             .writer

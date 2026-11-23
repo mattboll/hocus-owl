@@ -94,7 +94,8 @@ pub struct Stored {
 pub struct Moved {
     /// `COPYUID`: each source UID and its UID in the destination. `None`
     /// when the server gave none, or one naming other UIDs than ours: the
-    /// destination is then read to find them.
+    /// sender then leaves a move's new place to the next catch-up, and
+    /// refuses a copy rather than expunge what it cannot find again.
     pub copied: Option<CopyUid>,
 }
 
