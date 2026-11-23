@@ -13,7 +13,7 @@ fn header_fields() -> Item {
 
 #[tokio::test]
 async fn gmail_s_items_and_labels_parse() {
-    let transcript = Transcript::play("labels-mutf7");
+    let transcript = Transcript::play("x-gm/labels-mutf7");
     let wire = Wire::default();
     let mut session = connect(&server(transcript.addr()), &bench_credentials(), &wire)
         .await
@@ -103,7 +103,7 @@ async fn gmail_s_items_and_labels_parse() {
 
 #[tokio::test]
 async fn with_utf8_accept_names_and_labels_travel_in_utf8() {
-    let transcript = Transcript::play("labels-utf8");
+    let transcript = Transcript::play("x-gm/labels-utf8");
     let mut session = connect(
         &server(transcript.addr()),
         &bench_credentials(),
@@ -139,7 +139,7 @@ async fn with_utf8_accept_names_and_labels_travel_in_utf8() {
 
 #[tokio::test]
 async fn a_label_list_the_parser_cannot_read_is_an_error_not_no_labels() {
-    let transcript = Transcript::play("labels-literal");
+    let transcript = Transcript::play("x-gm/labels-literal");
     let mut session = connect(
         &server(transcript.addr()),
         &bench_credentials(),
@@ -160,7 +160,7 @@ async fn a_label_list_the_parser_cannot_read_is_an_error_not_no_labels() {
 
 #[tokio::test]
 async fn a_refused_token_is_answered_once_then_needs_sign_in() {
-    let transcript = Transcript::play("xoauth2-refused");
+    let transcript = Transcript::play("x-gm/xoauth2-refused");
     let credentials = Credentials::XOAuth2 {
         user: "owl@example.com",
         token: "ya29.not-a-real-token",
@@ -180,7 +180,7 @@ async fn a_refused_token_is_answered_once_then_needs_sign_in() {
 
 #[tokio::test]
 async fn too_many_connections_at_the_greeting_is_a_slow_retry() {
-    let transcript = Transcript::play("crowded");
+    let transcript = Transcript::play("x-gm/crowded");
     let error = connect(
         &server(transcript.addr()),
         &bench_credentials(),
@@ -198,7 +198,7 @@ async fn too_many_connections_at_the_greeting_is_a_slow_retry() {
 
 #[tokio::test]
 async fn the_bandwidth_limit_stops_for_an_hour_at_least() {
-    let transcript = Transcript::play("bandwidth");
+    let transcript = Transcript::play("x-gm/bandwidth");
     let mut session = connect(
         &server(transcript.addr()),
         &bench_credentials(),
