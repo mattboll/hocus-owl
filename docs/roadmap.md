@@ -37,8 +37,8 @@ window and the MCP server read it and ask that process for gestures.
 | 5. The window: reading | Accounts, list, folds, reader, search, the tray dot, account settings | S2, S8, S31, S32 | read every account in the window; triage still in Gmail |
 | 6. Triage | Read, archive, folds archived at once, later, undo, important, agents' gestures | S8, S10, S12–S15, S24, S27–S29 | triage in the window, or have the assistant do it, with undo |
 | 7. Writing (MVP) | New message, replies, forwards, local drafts, sending safely on Gmail with a 10 s undo | S17, S19, S20, S34 (drafts kept here, not on the server) | write and send from the window |
+| — Pause | The maintainer uses it every day, run from the repository, before more is built (decided 2026-11-24: right after Sprint 7) | — | — |
 | 8. Daily use | Notifications that close themselves, quiet hours, sign-in expiry, the package | S4, S5–S7, S9, S11 | **v1: use it every day** |
-| — Pause | The maintainer uses it every day before more is built (decided 2026-11-23) | — | — |
 | 9. Opening | Google's verification, the public repository, Flatpak, other providers, motion and polish | — | let others install it |
 | 10. Richer writing | What Sprint 7's MVP cut deferred (drafts on two devices, agents' drafts, recipients' suggestions, signatures, other servers for sending), then signatures with an image or HTML, Gmail's send-as aliases, rich text in the mails written (#102, #103, #104) | — | write as in Gmail's page: formatting, his real signature, his aliases |
 

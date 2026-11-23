@@ -17,7 +17,8 @@ side; 2 needs 1; 5 needs 3 and 4; 6 needs 1, 3, 4 and 5; 7 needs 1, 3,
 ## The MVP cut (2026-11-23)
 
 The maintainer cut Sprint 7 to the minimum that lets him write and send
-every day; the rest waits until after the pause that follows Sprint 8.
+every day; the rest waits until after the pause that follows Sprint 7
+(moved from after Sprint 8 on 2026-11-24).
 Where this section and a ticket below disagree, this section wins.
 
 **Deferred** (to Sprint 10, Richer writing):
