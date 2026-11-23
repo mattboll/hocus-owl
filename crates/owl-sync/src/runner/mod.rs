@@ -40,10 +40,12 @@ use tokio::sync::{Mutex, Notify, mpsc, watch};
 use crate::clock::Clock;
 use crate::copy::{CopyError, Settings};
 use crate::open::{Opened, Opener, Stopped};
+use crate::post::{Lookups, Post};
 use crate::send::{Outbox, Sender};
 use crate::storage::{Gone, Storage};
 use crate::wanted::Wanted;
 
+mod posting;
 mod session;
 mod timing;
 
@@ -91,6 +93,16 @@ pub struct Schedule {
     pub disk_retry: Duration,
     /// The Plus tard clock looks at what is due this often.
     pub later_check: Duration,
+    /// Envoyer's undo delay: the entry is held this long (writing.md
+    /// section 6), from the start again after a restart.
+    pub hold: Duration,
+    /// A deferred message is rejected after this long.
+    pub deferred_for: Duration,
+    /// A message sent, or perhaps sent, is looked for in All Mail this
+    /// often…
+    pub check_every: Duration,
+    /// …and, perhaps sent, is not found after this long.
+    pub check_for: Duration,
 }
 
 impl Default for Schedule {
@@ -114,6 +126,10 @@ impl Default for Schedule {
             retry_error: Duration::from_secs(30 * MIN),
             disk_retry: Duration::from_secs(5 * MIN),
             later_check: Duration::from_secs(MIN),
+            hold: Duration::from_secs(10),
+            deferred_for: Duration::from_secs(24 * 60 * MIN),
+            check_every: Duration::from_secs(30),
+            check_for: Duration::from_secs(5 * MIN),
         }
     }
 }
@@ -199,6 +215,13 @@ pub struct Runner<S, C, I> {
     wanted: Wanted,
     /// Rings when a record waits to be sent.
     outbox: Outbox,
+    /// Where the account's mail is submitted: its outbox is sent only with
+    /// one (Gmail's, in Sprint 7).
+    submit_to: Option<owl_smtp::Server>,
+    /// Rings when an outbox entry was written or moved by the user.
+    post: Post,
+    /// Message-IDs looked for in All Mail, served by *work*.
+    lookups: Lookups,
     /// What hocus-owl owns on the account, as the settings say it now: the
     /// gesture sessions' rules. A session opened under other names is opened
     /// again before it sends.
@@ -428,6 +451,9 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
             signed_in_again: AtomicBool::new(false),
             wanted: Wanted::default(),
             outbox: Outbox::default(),
+            submit_to: None,
+            post: Post::default(),
+            lookups: Lookups::default(),
             owned: watch::channel(Owned::default()).1,
             later: std::sync::Mutex::new(LaterClock::default()),
         }
@@ -437,6 +463,14 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
     /// it when one is made), instead of an outbox of its own.
     pub fn sending(mut self, outbox: Outbox) -> Self {
         self.outbox = outbox;
+        self
+    }
+
+    /// Sends the account's outbox to `server` (writing.md section 6),
+    /// hearing of new entries by `post`.
+    pub fn submitting(mut self, server: owl_smtp::Server, post: Post) -> Self {
+        self.submit_to = Some(server);
+        self.post = post;
         self
     }
 
@@ -645,7 +679,8 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
             work,
             self.watch(&shared),
             self.monitor(&shared),
-            self.later(&shared)
+            self.later(&shared),
+            self.posting(&shared)
         );
         tracing::info!("sync stopped");
     }
@@ -761,6 +796,7 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
                 && w.due.all > Instant::now()
                 && !w.copy_more
                 && !self.wanted.is_waiting()
+                && !self.lookups.is_waiting()
                 && !w.outbox_due()
             {
                 // Nothing to do before the next catch-up: no connection.
@@ -910,6 +946,20 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
                 w.reconnect_at = Some(now + sched.retry_error);
                 return End::Again;
             }
+            CopyError::Smtp(e) => {
+                sh.watching.send_replace(false);
+                w.full = true;
+                if e.is_bug() {
+                    sh.set(State::Error {
+                        words: words::bug(&self.name, &e.to_string()),
+                    });
+                    w.reconnect_at = Some(now + sched.retry_error);
+                } else {
+                    // A sign-in refused: the opener says so from now on.
+                    w.reconnect_at = None;
+                }
+                return End::Again;
+            }
             CopyError::Imap(e) => e,
         };
         if planned_close(&e, expires_at) {
@@ -983,8 +1033,10 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
                 c = controls.recv() => Some(c.unwrap_or(Control::Stop)),
                 () = sleep_until_instant(until) => None,
                 () = until_true(&mut stop) => Some(Control::Stop),
-                // A message wanted whole: a session for it, if one may be.
+                // A message wanted whole, or a sent one looked for: a
+                // session for it, if one may be.
                 () = self.wanted.asked() => return Waited::Control,
+                () = self.lookups.asked() => return Waited::Control,
                 // A gesture, on an account resting without a connection.
                 Ok(()) = w.outbox.changed(), if on_demand => {
                     w.send_due = true;

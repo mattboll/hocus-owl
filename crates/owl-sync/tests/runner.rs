@@ -52,6 +52,10 @@ pub(crate) fn fast() -> Schedule {
         retry_error: ms(3_000),
         disk_retry: ms(1_000),
         later_check: ms(200),
+        hold: ms(500),
+        deferred_for: ms(6_000),
+        check_every: ms(300),
+        check_for: ms(2_000),
     }
 }
 

@@ -465,6 +465,10 @@ impl Runner {
         .wanting(self.wanted.clone())
         .sending(self.writer.outbox())
         .owning(self.owned.clone());
+        let runner = match self.network.submission(&settings) {
+            Some(server) => runner.submitting(server, self.writer.post()),
+            None => runner,
+        };
         let (controls, received) = mpsc::unbounded_channel();
         let (states, mut state) = watch::channel(State::UpToDate);
         let running = runner.run(received, &states);

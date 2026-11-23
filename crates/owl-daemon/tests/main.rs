@@ -10,6 +10,7 @@ mod extract;
 mod gestures;
 mod link;
 mod lock;
+mod outbox;
 mod reading;
 mod status;
 mod sync;

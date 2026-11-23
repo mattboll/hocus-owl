@@ -103,7 +103,7 @@ fn main() -> ExitCode {
     }))
 }
 
-/// The session's bus, DNS, and the tests' IMAP server and DNS.
+/// The session's bus, DNS, and the tests' IMAP and SMTP servers and DNS.
 fn network() -> Result<Network, String> {
     let test_imap = match std::env::var("OWL_TEST_IMAP") {
         Ok(addr) => Some(
@@ -120,8 +120,30 @@ fn network() -> Result<Network, String> {
     Ok(Network {
         session_bus: std::env::var("DBUS_SESSION_BUS_ADDRESS").ok(),
         test_imap,
+        test_smtp: test_smtp()?,
         resolver,
     })
+}
+
+/// `OWL_TEST_SMTP=127.0.0.1:PORT`, trusted by the certificate (DER) in
+/// `OWL_TEST_SMTP_CERT`: the tests' responder, on this machine only.
+fn test_smtp() -> Result<Option<owl_smtp::Server>, String> {
+    let Ok(addr) = std::env::var("OWL_TEST_SMTP") else {
+        return Ok(None);
+    };
+    let addr: std::net::SocketAddr = addr
+        .parse()
+        .map_err(|e| format!("OWL_TEST_SMTP is not an address and port: {e}"))?;
+    if !addr.ip().is_loopback() {
+        return Err("OWL_TEST_SMTP is refused: not on this machine".to_owned());
+    }
+    let certificate =
+        std::env::var_os("OWL_TEST_SMTP_CERT").ok_or("OWL_TEST_SMTP needs OWL_TEST_SMTP_CERT")?;
+    let der = std::fs::read(&certificate)
+        .map_err(|e| format!("OWL_TEST_SMTP_CERT cannot be read: {e}"))?;
+    Ok(Some(
+        owl_smtp::Server::tls(addr.ip().to_string(), addr.port()).trusting(der),
+    ))
 }
 
 async fn run(paths: Paths, file: ConfigFile, network: Network, spawner: Spawner) -> ExitCode {

@@ -23,7 +23,7 @@ use owl_store::{
     PendingAttachment, ReadError, Record, RecordId, RecordState, Recorded, Rights, Store,
     StoreError, StoreState, TargetState, TextStatus, Undone, Who,
 };
-use owl_sync::{Gone, Outbox, Storage};
+use owl_sync::{Gone, Outbox, Post, Storage};
 use owl_types::{AccountId, AgentsDo, Gesture};
 use tokio::sync::{broadcast, oneshot, watch};
 
@@ -142,6 +142,9 @@ pub struct Writer {
     seq: watch::Receiver<i64>,
     /// Rung once a record is made or undone: the account's sender sends it.
     outbox: Outbox,
+    /// Rung once an outbox entry is written or moved: the outbox's sender
+    /// looks again.
+    post: Post,
     gestures: broadcast::Sender<GestureEvent>,
 }
 
@@ -177,6 +180,8 @@ impl Writer {
         let (opened_tx, opened) = oneshot::channel();
         let outbox = Outbox::default();
         let ring = outbox.clone();
+        let post = Post::default();
+        let posted = post.clone();
         let gestures = broadcast::Sender::new(GESTURE_EVENTS);
         let (id, folder, events) = (account.clone(), dir.to_owned(), gestures.clone());
         let thread = std::thread::Builder::new()
@@ -209,6 +214,7 @@ impl Writer {
                     seq: &seq_tx,
                     wake: &wake,
                     outbox: &ring,
+                    post: &posted,
                     gestures: &events,
                     told: RefCell::default(),
                 };
@@ -231,6 +237,7 @@ impl Writer {
                 thread: Mutex::new(thread),
                 seq,
                 outbox,
+                post,
                 gestures,
             },
             opened,
@@ -249,6 +256,11 @@ impl Writer {
     /// What the account's sender hears records by.
     pub fn outbox(&self) -> Outbox {
         self.outbox.clone()
+    }
+
+    /// What the account's outbox's sender hears entries by.
+    pub fn post(&self) -> Post {
+        self.post.clone()
     }
 
     /// The `gesture` events from now on.
@@ -598,6 +610,7 @@ struct Changed<'a> {
     seq: &'a watch::Sender<i64>,
     wake: &'a watch::Sender<()>,
     outbox: &'a Outbox,
+    post: &'a Post,
     gestures: &'a broadcast::Sender<GestureEvent>,
     told: RefCell<Told>,
 }
@@ -613,10 +626,12 @@ struct Told {
 }
 
 impl Changed<'_> {
-    /// Tells them, when the feed moved.
+    /// Tells them, when the feed moved; the outbox's sender, when it
+    /// names an outbox entry.
     fn publish(&self, store: &Store) {
         match store.last_seq() {
             Ok(last) => {
+                let before = *self.seq.borrow();
                 let moved = self.seq.send_if_modified(|s| {
                     let moved = *s != last;
                     *s = last;
@@ -624,6 +639,11 @@ impl Changed<'_> {
                 });
                 if moved {
                     self.wake.send_replace(());
+                    match store.outbox_changed_since(before) {
+                        Ok(true) => self.post.ring(),
+                        Ok(false) => {}
+                        Err(e) => tracing::error!(error = %e, "reading the outbox's changes"),
+                    }
                 }
                 self.tell_gestures(store, last);
             }

@@ -188,6 +188,9 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
         if self.wanted.is_waiting() {
             return self.serve_wanted(w, live).await;
         }
+        if self.lookups.is_waiting() {
+            return self.serve_lookups(w, live).await;
+        }
         let which = w.due.pick(
             now,
             live.woken_at,
@@ -325,6 +328,23 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
         }
     }
 
+    /// The sent messages looked for in All Mail.
+    async fn serve_lookups(&self, w: &mut Work, live: &mut Live<'_, S, C>) -> Next {
+        let served = tokio::select! {
+            served = self.lookups.serve(&self.storage, live.session.read()) => Some(served),
+            () = interrupted(&mut live.suspends, &mut live.stop) => None,
+            () = link_lost(&mut live.lost, live.last_used, &live.heard, live.silence) => None,
+        };
+        match served {
+            None => broken(w),
+            Some(Err(e)) => Next::Failed(e),
+            Some(Ok(())) => {
+                live.last_used = Instant::now();
+                Next::Turn
+            }
+        }
+    }
+
     /// The catch-up `which`, due now.
     async fn catch_up(&self, w: &mut Work, live: &mut Live<'_, S, C>, which: Which) -> Next {
         let sched = *self.schedule();
@@ -384,6 +404,7 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
         let yield_when = || {
             sh.woken.load(Ordering::SeqCst)
                 || self.wanted.is_waiting()
+                || self.lookups.is_waiting()
                 || Instant::now() >= next_due
                 || renew_at.is_some_and(|r| Instant::now() >= r)
                 || *sh.stop.borrow()
@@ -459,6 +480,7 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
                 c = controls.recv() => control = Some(c.unwrap_or(Control::Stop)),
                 () = sh.wake.notified() => {}
                 () = self.wanted.asked() => {}
+                () = self.lookups.asked() => {}
                 () = sleep_until(deadline.into()) => {}
                 () = sleep_until_utc(&self.clock, copy_at) => {}
                 () = interrupted(&mut live.suspends, &mut live.stop) => {}
@@ -506,6 +528,7 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
                     c = controls.recv() => control = Some(c.unwrap_or(Control::Stop)),
                     () = sh.wake.notified() => {}
                     () = self.wanted.asked() => {}
+                    () = self.lookups.asked() => {}
                     () = sleep_until(deadline.into()) => {}
                     () = interrupted(&mut live.suspends, &mut live.stop) => {}
                     Ok(()) = w.outbox.changed() => w.send_due = true,

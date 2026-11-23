@@ -134,6 +134,43 @@ impl<S: SignIn> Opener<S> {
         self.state = SignInState::Ready;
     }
 
+    /// What counts the verbs the account's sessions send, its SMTP
+    /// session's too (`hocus-owl status --wire`).
+    pub fn wire(&self) -> &Wire {
+        &self.wire
+    }
+
+    /// The account's credentials now, for its submission server (writing.md
+    /// section 6), or why there are none: nothing is asked while the
+    /// account waits for the user to sign in again (SYNC-70).
+    pub async fn credentials(&self) -> Result<Credentials, Stopped> {
+        if let SignInState::NeedsSignIn(words) = &self.state {
+            return Err(Stopped::NeedsSignIn {
+                words: words.clone(),
+            });
+        }
+        self.ask().await
+    }
+
+    /// The submission server refused the account's sign-in twice, a new
+    /// token the second time: the account needs the user to sign in again,
+    /// as when its IMAP server refuses (S4). The account's state.
+    pub fn submission_refused(&mut self, credentials: &Credentials) -> Stopped {
+        let words = match credentials {
+            Credentials::OAuth2 { .. } => words::google_asks_again(&self.account.address),
+            Credentials::AppPassword { .. } => {
+                let service = match self.account.provider {
+                    Provider::Gmail => words::service(true),
+                    Provider::Imap => self.server.host(),
+                };
+                words::app_password_refused(service, &self.account.address)
+            }
+        };
+        tracing::info!(account = %self.account.id, "the submission server refused the sign-in");
+        self.state = SignInState::NeedsSignIn(words.clone());
+        Stopped::NeedsSignIn { words }
+    }
+
     /// A new signed-in session, or why there is none. At most two sign-ins:
     /// the second only with a new token after the first was refused.
     pub async fn open(&mut self) -> Result<Opened, Stopped> {
@@ -202,29 +239,28 @@ impl<S: SignIn> Opener<S> {
         result
     }
 
-    async fn attempt(&mut self, mode: &Mode<'_>) -> Result<Opened<Either>, Failure> {
+    /// The sign-in interface's credentials for the account, or why none.
+    async fn ask(&self) -> Result<Credentials, Stopped> {
         let who = Who {
             account: &self.account.id,
             name: &self.account.name,
             address: &self.account.address,
             goa_account: self.account.goa_account.as_deref(),
         };
-        let credentials = match self.sign_in.credentials(&who).await {
-            SignInOutcome::Credentials(credentials) => credentials,
-            SignInOutcome::NeedsSignIn { words } => {
-                return Err(Failure::Stopped(Stopped::NeedsSignIn { words }));
-            }
-            SignInOutcome::Unavailable { words } => {
-                return Err(Failure::Stopped(Stopped::Unavailable { words }));
-            }
-            SignInOutcome::TryLater { words } => {
-                return Err(Failure::Stopped(Stopped::Retry {
-                    after: Duration::ZERO,
-                    crowded: false,
-                    words,
-                }));
-            }
-        };
+        match self.sign_in.credentials(&who).await {
+            SignInOutcome::Credentials(credentials) => Ok(credentials),
+            SignInOutcome::NeedsSignIn { words } => Err(Stopped::NeedsSignIn { words }),
+            SignInOutcome::Unavailable { words } => Err(Stopped::Unavailable { words }),
+            SignInOutcome::TryLater { words } => Err(Stopped::Retry {
+                after: Duration::ZERO,
+                crowded: false,
+                words,
+            }),
+        }
+    }
+
+    async fn attempt(&mut self, mode: &Mode<'_>) -> Result<Opened<Either>, Failure> {
+        let credentials = self.ask().await.map_err(Failure::Stopped)?;
         let imap = match &credentials {
             Credentials::OAuth2 { user, token, .. } => owl_imap::Credentials::XOAuth2 {
                 user,
