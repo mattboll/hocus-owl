@@ -9,6 +9,7 @@ mod crash;
 mod erase;
 mod facts;
 mod gestures;
+mod important;
 mod journal;
 mod later;
 mod lists;

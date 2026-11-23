@@ -7,7 +7,8 @@ use std::fmt;
 use std::num::NonZeroU32;
 
 use owl_types::{
-    ConversationId, GestureKind, GmMsgId, LocalId, Uid, UidValidity, later_day, later_label,
+    ConversationId, GestureKind, GmMsgId, IMPORTANT_KEYWORD, LocalId, Uid, UidValidity, later_day,
+    later_label,
 };
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde_json::{Map, Value};
@@ -279,6 +280,19 @@ impl Member {
         !self.gone && !self.spam && !self.draft
     }
 
+    /// The mark's names it carries: on Gmail (an X-GM-MSGID) its labels
+    /// among `labels`, elsewhere the keyword `$Important`; never a plain
+    /// server's folder of that name.
+    fn mark<'a>(&'a self, labels: &'a [String]) -> impl Iterator<Item = &'a str> + 'a {
+        let gmail = self.gm_msgid.is_some();
+        labels
+            .iter()
+            .map(String::as_str)
+            .filter(move |_| gmail)
+            .chain((!gmail).then_some(IMPORTANT_KEYWORD))
+            .filter(|name| self.labels.contains(*name))
+    }
+
     /// Mail a gesture other than the Trash's acts on: out of the Trash.
     pub(super) fn live(&self) -> bool {
         self.usable() && !self.trash
@@ -543,18 +557,42 @@ pub(super) fn select(
                 targets.extend(m.target(before));
             }
         }
-        GestureKind::AddLabel | GestureKind::MarkImportant => {
+        GestureKind::AddLabel => {
             if let Some(label) = label() {
                 for m in members.iter().filter(|m| m.live() && !m.get(&label)) {
                     targets.extend(m.target(BTreeMap::from([(label.clone(), false)])));
                 }
             }
         }
-        GestureKind::RemoveLabel | GestureKind::UnmarkImportant => {
+        GestureKind::RemoveLabel => {
             if let Some(label) = label() {
                 for m in members.iter().filter(|m| m.live() && m.get(&label)) {
                     targets.extend(m.target(BTreeMap::from([(label.clone(), true)])));
                 }
+            }
+        }
+        // The mark's name is the account's; a message carrying the mark
+        // under another of its names (the other language's, after a
+        // reinstall) is marked already, and "Pas important" takes every
+        // one away, or the dot would stay (section 9).
+        GestureKind::MarkImportant => {
+            if let Some(label) = label() {
+                let names = mark_names(db, fields.label)?;
+                for m in members.iter().filter(|m| m.live()) {
+                    if m.mark(&names).next().is_none() {
+                        targets.extend(m.target(BTreeMap::from([(label.clone(), false)])));
+                    }
+                }
+            }
+        }
+        GestureKind::UnmarkImportant => {
+            let names = mark_names(db, fields.label)?;
+            for m in members.iter().filter(|m| m.live()) {
+                let before: Before = m
+                    .mark(&names)
+                    .map(|name| (Attribute::Label(name.to_owned()), true))
+                    .collect();
+                targets.extend(m.target(before));
             }
         }
         GestureKind::Trash => {
@@ -587,6 +625,17 @@ pub(super) fn select(
         GestureKind::CreateDraft | GestureKind::UpdateDraft => {}
     }
     Ok(targets)
+}
+
+/// The mark's names on Gmail ([`crate::important::mark_labels`]) and the
+/// one a record gives.
+fn mark_names(db: &Connection, given: Option<&str>) -> Result<Vec<String>, StoreError> {
+    let mut names = crate::important::mark_labels(db)?;
+    if let Some(given) = given.filter(|g| *g != IMPORTANT_KEYWORD && !names.iter().any(|n| n == g))
+    {
+        names.push(given.to_owned());
+    }
+    Ok(names)
 }
 
 /// The Plus tard labels a message carries, each to remove.
