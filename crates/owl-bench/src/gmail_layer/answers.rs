@@ -5,7 +5,7 @@
 use super::codec::gmail_msgid;
 use super::labels::{gmail_labels, is_flag};
 use super::lexer::{astring, flag_list, quote, value_end, word_end};
-use super::writes::named_back;
+use super::writes::{as_named, named_back};
 use super::{Ask, Pending, Session, Settings, line};
 
 /// A whole answer from Dovecot as Gmail would give it; `None` to leave it
@@ -242,11 +242,7 @@ pub(super) fn fetch_answer(
             "X-MAILBOX" if !ask.mailbox => {}
             "UID" => {
                 let uid: u32 = std::str::from_utf8(value).ok()?.parse().ok()?;
-                let named = back
-                    .iter()
-                    .find(|(new, _)| *new == uid)
-                    .map_or(uid, |(_, old)| *old);
-                parts.push(format!("UID {named}").into_bytes());
+                parts.push(format!("UID {}", as_named(back, uid)).into_bytes());
             }
             "FLAGS" => {
                 let flags = flag_list(value)?;
