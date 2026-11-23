@@ -1136,3 +1136,57 @@ fn a_row_says_where_its_gestures_are() {
     let r = row(&reader);
     assert_eq!((r.inbox, r.pending, r.refused), (true, None, None));
 }
+
+/// Where Ranger puts a plain server's mail, as the settings say it
+/// (triage.md, section 2): its `\Archive`, else an "Archive" or
+/// "Archives" of no special use, by its name for people; else none, and
+/// the first Ranger creates "Archives".
+#[test]
+fn a_plain_server_s_archive_folder_as_the_copy_listed_it() {
+    use owl_store::{Listed, Reader};
+
+    let bench = Bench::new();
+    let mut store = bench.open();
+    let reader = Reader::open(&bench.dir, &bench.account).unwrap();
+    let list = |store: &mut Store, mailboxes: &[(&str, Option<&str>)]| {
+        let listed: Vec<Listed<'_>> = mailboxes
+            .iter()
+            .map(|(name, special_use)| Listed {
+                name,
+                special_use: *special_use,
+                synced: true,
+            })
+            .collect();
+        store.mailboxes_listed(&listed).unwrap();
+    };
+    assert_eq!(reader.archive_folder().unwrap(), None);
+    list(&mut store, &[("INBOX", None), ("Sent", Some("\\Sent"))]);
+    assert_eq!(reader.archive_folder().unwrap(), None);
+    list(&mut store, &[("INBOX", None), ("Archives", None)]);
+    assert_eq!(
+        reader.archive_folder().unwrap().as_deref(),
+        Some("Archives")
+    );
+    list(&mut store, &[("Archives", None), ("Archive", None)]);
+    assert_eq!(reader.archive_folder().unwrap().as_deref(), Some("Archive"));
+    // An "Archive" with another use is not one.
+    list(
+        &mut store,
+        &[("Archive", Some("\\Junk")), ("Archives", None)],
+    );
+    assert_eq!(
+        reader.archive_folder().unwrap().as_deref(),
+        Some("Archives")
+    );
+    list(
+        &mut store,
+        &[
+            ("Archive", None),
+            ("&AMk-l&AOk-ments class&AOk-s", Some("\\Archive")),
+        ],
+    );
+    assert_eq!(
+        reader.archive_folder().unwrap().as_deref(),
+        Some("Éléments classés")
+    );
+}
