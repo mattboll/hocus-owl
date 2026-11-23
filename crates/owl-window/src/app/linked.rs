@@ -1,0 +1,211 @@
+//! The link to the background process as the window follows it
+//! (window-reading.md, sections 2 and 3): connected, its accounts and
+//! their stores opened; gone, no state shown; its events, each account's
+//! state, its accounts, its changes.
+
+use std::path::Path;
+
+use iced::Task;
+use owl_link::{Event, Request};
+use owl_types::AccountId;
+
+use super::{Link, Message, Window, reader_cx};
+use crate::link::LinkEvent;
+use crate::list::Place;
+use crate::sheets;
+use crate::stores::Store;
+
+impl Window {
+    pub(super) fn on_link(&mut self, event: LinkEvent) -> Task<Message> {
+        match event {
+            LinkEvent::Started { .. } => {
+                self.unlinked(Link::Starting);
+                Task::none()
+            }
+            LinkEvent::Connected(connection) => {
+                self.accounts = connection.accounts.accounts.clone();
+                self.agents_on = connection.accounts.agents_on;
+                for account in &connection.status.accounts {
+                    if let Some(sync) = &account.sync {
+                        self.states.insert(account.id.clone(), sync.clone());
+                    }
+                }
+                // Reconnected, the stores open stay as they are.
+                let stores: Vec<_> = connection
+                    .welcome
+                    .accounts
+                    .iter()
+                    .filter(|at| self.store(&at.id).is_none())
+                    // The welcome names each store's database: its folder
+                    // is the store.
+                    .map(|at| {
+                        let dir = at
+                            .store
+                            .parent()
+                            .map_or_else(|| self.paths.store_dir(&at.id), Path::to_owned);
+                        (at.id.clone(), dir)
+                    })
+                    .collect();
+                self.link = Link::Up(connection);
+                let shown = if self.choose_current() {
+                    self.show_list(Place::Inbox)
+                } else {
+                    Task::none()
+                };
+                // The stores open counted again: changes came meanwhile.
+                let open: Vec<AccountId> = self.stores.keys().cloned().collect();
+                let mut tasks: Vec<Task<Message>> =
+                    open.iter().map(|id| self.recount(id)).collect();
+                tasks.extend(stores.into_iter().map(|(id, dir)| self.open(id, dir)));
+                tasks.push(shown);
+                tasks.push(self.caught_up());
+                // A background process started since knows nothing of it.
+                if let Some(errno) = self.reader_refused {
+                    tasks.push(self.ask(Request::ReaderRefused { errno }));
+                }
+                Task::batch(tasks).chain(self.sheets_linked())
+            }
+            LinkEvent::Event(event) => self.on_event(*event),
+            LinkEvent::Gone => {
+                self.unlinked(Link::Gone);
+                Task::none()
+            }
+            LinkEvent::NotStarted => {
+                self.unlinked(Link::NotStarted);
+                Task::none()
+            }
+            LinkEvent::Refused(problem) => {
+                self.unlinked(Link::Refused(problem));
+                Task::none()
+            }
+        }
+    }
+
+    /// No background process answers: the window knows no account's
+    /// state (no pill, never a stale one); the banner says why.
+    pub(super) fn unlinked(&mut self, link: Link) {
+        self.link = link;
+        self.states.clear();
+    }
+
+    pub(super) fn on_event(&mut self, event: Event) -> Task<Message> {
+        match event {
+            Event::Sync { account, sync } => {
+                self.states.insert(account, *sync);
+                Task::none()
+            }
+            Event::Show { account } => {
+                let shown = match account {
+                    Some(account) => self.select(account),
+                    None => Task::none(),
+                };
+                Task::batch([
+                    shown,
+                    iced::window::latest().and_then(iced::window::gain_focus),
+                ])
+            }
+            Event::Accounts(answer) => {
+                self.accounts = answer.accounts;
+                self.agents_on = answer.agents_on;
+                let known: Vec<AccountId> = self.accounts.iter().map(|a| a.id.clone()).collect();
+                self.stores.retain(|id, _| known.contains(id));
+                self.sidebar.keep_only(&known);
+                // Another account, its inbox; the same, read again: its
+                // rights may have changed what is set apart, and which
+                // senders' images show.
+                let shown = if self.choose_current() {
+                    Task::batch([self.show_list(Place::Inbox), self.caught_up()])
+                } else {
+                    let shown = self.show_list(self.list.place());
+                    let account = self.reader_account();
+                    let cx = reader_cx(self.lang, &self.link, &self.accounts, account.as_ref());
+                    let images = self.reader.accounts(cx.account).map(Message::Reader);
+                    let again = self.reader.changed(&cx).map(Message::Reader);
+                    Task::batch([shown, images, again])
+                };
+                let counted: Vec<Task<Message>> = known.iter().map(|id| self.recount(id)).collect();
+                let first = if self.accounts.is_empty() && !self.sheets.is_open() {
+                    self.sheets_linked()
+                } else {
+                    Task::none()
+                };
+                // A new account: its store, its changes.
+                let new: Vec<AccountId> = known
+                    .into_iter()
+                    .filter(|id| !self.stores.contains_key(id))
+                    .collect();
+                let client = self.link.client();
+                let opened = new.into_iter().map(|id| {
+                    let dir = self.paths.store_dir(&id);
+                    let open = self.open(id.clone(), dir);
+                    match &client {
+                        Some(client) => {
+                            let client = client.clone();
+                            let subscribed = Task::perform(
+                                async move { client.subscribe(id, 0).await.map(drop) },
+                                |answer| {
+                                    if let Err(e) = answer {
+                                        tracing::warn!(error = %e, "following a new account");
+                                    }
+                                    Message::Done
+                                },
+                            );
+                            Task::batch([open, subscribed])
+                        }
+                        None => open,
+                    }
+                });
+                let opened: Vec<Task<Message>> = opened.collect();
+                let sheet = {
+                    let (sheets, ctx) = self.sheets_with_ctx();
+                    sheets.accounts(&ctx)
+                };
+                Task::batch(
+                    opened
+                        .into_iter()
+                        .chain(counted)
+                        .chain([shown, first, sheet]),
+                )
+            }
+            Event::Changed { account, .. } => {
+                let counted = self.recount(&account);
+                let searched = self.search.changed(&account).map(Message::Search);
+                let listed = if self.current.as_ref() == Some(&account) {
+                    self.list.changed().map(Message::List)
+                } else {
+                    Task::none()
+                };
+                // What the reader shows may be another account's.
+                let read = if self.reader_account().as_ref() == Some(&account) {
+                    let cx = reader_cx(self.lang, &self.link, &self.accounts, Some(&account));
+                    self.reader.changed(&cx).map(Message::Reader)
+                } else {
+                    Task::none()
+                };
+                Task::batch([listed, counted, read, searched])
+            }
+            Event::DesktopAccounts(list) => self.sheet(sheets::Msg::Desktop(list)),
+            Event::Survey(survey) => self.sheet(sheets::Msg::Survey(survey)),
+        }
+    }
+
+    /// The account asked for if it is one, else the one shown if it still
+    /// is, else the first. Whether it changed.
+    fn choose_current(&mut self) -> bool {
+        let still = self
+            .current
+            .as_ref()
+            .is_some_and(|id| self.rights(id).is_some());
+        if !still {
+            self.current = self.accounts.first().map(|a| a.id.clone());
+        }
+        !still
+    }
+
+    fn open(&self, account: AccountId, dir: std::path::PathBuf) -> Task<Message> {
+        let id = account.clone();
+        Task::perform(Store::open(account, dir), move |store| {
+            Message::Opened(id.clone(), store)
+        })
+    }
+}

@@ -143,7 +143,7 @@ impl Reconnect {
         }
     }
 
-    pub(super) fn update(&mut self, msg: Msg, _lang: Lang) -> Effect {
+    pub(super) fn update(&mut self, msg: Msg) -> Effect {
         match (msg, &mut self.step) {
             (Msg::OpenOnlineAccounts, Step::Gnome) => {
                 self.step = Step::Waiting {
@@ -188,6 +188,15 @@ impl Reconnect {
             }
             (Msg::Done, Step::Done) => Effect::Close(Some(self.account.clone())),
             _ => Effect::None,
+        }
+    }
+
+    /// The password step's title: Gmail's app password, or the server's.
+    fn password_title(&self, lang: Lang) -> String {
+        if self.gmail {
+            reconnect::password_title_gmail(lang, &self.name)
+        } else {
+            reconnect::password_title(lang, &self.name)
         }
     }
 
@@ -291,11 +300,7 @@ impl Reconnect {
                 asking,
                 refusal: said,
             } => {
-                let title = if self.gmail {
-                    reconnect::password_title_gmail(lang, &self.name)
-                } else {
-                    reconnect::password_title(lang, &self.name)
-                };
+                let title = self.password_title(lang);
                 let mut s = ui::sheet(look, title);
                 // The case, until a refusal under the field says the
                 // latest one.
@@ -388,11 +393,7 @@ impl Reconnect {
                 asking,
                 refusal: said,
             } => {
-                let title = if self.gmail {
-                    reconnect::password_title_gmail(lang, &self.name)
-                } else {
-                    reconnect::password_title(lang, &self.name)
-                };
+                let title = self.password_title(lang);
                 let mut d = Node::new("reconnect", Role::Dialog, title);
                 if let Some(case) = case.filter(|_| said.is_none()) {
                     d = d.child(Node::new("reconnect:case", Role::Label, case));

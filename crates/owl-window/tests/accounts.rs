@@ -19,7 +19,7 @@ use owl_window::sheets::reconnect::At as Again;
 use owl_window::sheets::{Msg, ids};
 use owl_words::{Lang, add as words, reconnect, sheet, sign_in, state};
 
-use crate::common::{Bench, id, run};
+use crate::common::{Bench, add_at, id, run};
 use crate::driven::{Driven, Recorder, noted, noting_desktop, shows};
 
 const FR: Lang = Lang::French;
@@ -44,10 +44,6 @@ const SHEETS: [&str; 8] = [
     "reconnect",
 ];
 
-fn config(bench: &Bench) -> String {
-    fs::read_to_string(bench.paths.config_file()).unwrap_or_default()
-}
-
 /// The stores on disk, by folder.
 fn stores(bench: &Bench) -> Vec<String> {
     let Ok(entries) = fs::read_dir(bench.paths.data_dir()) else {
@@ -64,10 +60,6 @@ fn stores(bench: &Bench) -> Vec<String> {
 
 async fn app_password(keys: &Keyring, account: &str) -> Option<Secret> {
     keys.app_password(&id(account)).await.unwrap()
-}
-
-fn add_at(window: &owl_window::Window) -> Option<At> {
-    window.sheets().add().map(add::Add::at)
 }
 
 fn refusal(window: &owl_window::Window) -> Option<String> {
@@ -91,13 +83,7 @@ async fn an_account_added_from_gnome_s_accounts_waits_for_the_go() {
         dovecot.addr(),
         Gmail::new(Locale::French).tokens(goa.tokens()),
     );
-    let imap = proxy.addr().to_string();
-    let _daemon = bench
-        .start_daemon_with(&[
-            ("DBUS_SESSION_BUS_ADDRESS", bus.address()),
-            ("OWL_TEST_IMAP", &imap),
-        ])
-        .await;
+    let _daemon = bench.start_daemon_on(bus, &proxy).await;
     let recorder = Recorder::start(
         bench.sandbox.root().join("recorder.sock"),
         bench.paths.socket(),
@@ -139,7 +125,7 @@ async fn an_account_added_from_gnome_s_accounts_waits_for_the_go() {
     assert!(w.shows(&words::connected(FR, BRUNO)));
     assert_eq!(refusal(&w.window), None, "the survey");
     let keys = Keyring::on(bus.connection().await);
-    assert_eq!(config(&bench), "", "the configuration before Suivant");
+    assert_eq!(bench.config(), "", "the configuration before Suivant");
     assert_eq!(
         stores(&bench),
         Vec::<String>::new(),
@@ -153,7 +139,7 @@ async fn an_account_added_from_gnome_s_accounts_waits_for_the_go() {
     w.until("Avant de copier", |w| add_at(w) == Some(At::Before))
         .await;
     assert!(w.shows(&words::before_title(FR, "Perso")));
-    let written = config(&bench);
+    let written = bench.config();
     for line in [
         "id = \"perso\"",
         "name = \"Perso\"",
@@ -243,14 +229,8 @@ async fn an_imap_server_found_refused_then_added_and_a_second_closed_at_step_2()
             .app_password(BRUNO, BRUNO_PASSWORD),
     );
     let layer = proxy.gmail_layer();
-    let imap = proxy.addr().to_string();
     // No GNOME accounts on this bus.
-    let _daemon = bench
-        .start_daemon_with(&[
-            ("DBUS_SESSION_BUS_ADDRESS", bus.address()),
-            ("OWL_TEST_IMAP", &imap),
-        ])
-        .await;
+    let _daemon = bench.start_daemon_on(bus, &proxy).await;
     let recorder = Recorder::start(
         bench.sandbox.root().join("recorder.sock"),
         bench.paths.socket(),
@@ -316,7 +296,7 @@ async fn an_imap_server_found_refused_then_added_and_a_second_closed_at_step_2()
         w.sheets().add().is_some_and(add::Add::surveyed_now)
     })
     .await;
-    assert_eq!(config(&bench), "", "the configuration before Suivant");
+    assert_eq!(bench.config(), "", "the configuration before Suivant");
     assert_eq!(
         app_password(&keys, "travail").await,
         None,
@@ -326,7 +306,7 @@ async fn an_imap_server_found_refused_then_added_and_a_second_closed_at_step_2()
     w.click(sheet::NEXT.get(FR));
     w.until("Avant de copier", |w| add_at(w) == Some(At::Before))
         .await;
-    assert!(config(&bench).contains("sign-in = \"app-password\""));
+    assert!(bench.config().contains("sign-in = \"app-password\""));
     assert_eq!(
         app_password(&keys, "travail").await,
         Some(Secret::new(PASSWORD))
@@ -335,7 +315,7 @@ async fn an_imap_server_found_refused_then_added_and_a_second_closed_at_step_2()
     w.until("closed", |w| !w.sheets().is_open()).await;
 
     // Another, closed at step 2: no trace.
-    let before = (config(&bench), stores(&bench));
+    let before = (bench.config(), stores(&bench));
     w.update(Message::Sheet(Msg::OpenAdd));
     w.until("the add sheet", |w| shows(w, words::TITLE.get(FR)))
         .await;
@@ -364,7 +344,7 @@ async fn an_imap_server_found_refused_then_added_and_a_second_closed_at_step_2()
             .contains("the user closed it")
     })
     .await;
-    assert_eq!((config(&bench), stores(&bench)), before);
+    assert_eq!((bench.config(), stores(&bench)), before);
     assert_eq!(app_password(&keys, "bruno").await, None);
 
     assert_eq!(
@@ -418,7 +398,6 @@ async fn a_refused_sign_in_mended_through_gnome_and_with_a_new_password() {
             .tokens(goa.tokens())
             .app_password(BRUNO, BRUNO_PASSWORD),
     );
-    let imap = proxy.addr().to_string();
     let path = bench.paths.config_file();
     fs::create_dir_all(path.parent().unwrap()).unwrap();
     fs::write(
@@ -438,12 +417,7 @@ async fn a_refused_sign_in_mended_through_gnome_and_with_a_new_password() {
     keys.store_app_password(&id("perso"), &Secret::new("an-old-app-password"))
         .await
         .unwrap();
-    let _daemon = bench
-        .start_daemon_with(&[
-            ("DBUS_SESSION_BUS_ADDRESS", bus.address()),
-            ("OWL_TEST_IMAP", &imap),
-        ])
-        .await;
+    let _daemon = bench.start_daemon_on(bus, &proxy).await;
     let recorder = Recorder::start(
         bench.sandbox.root().join("recorder.sock"),
         bench.paths.socket(),

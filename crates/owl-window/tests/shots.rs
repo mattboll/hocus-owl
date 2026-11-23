@@ -1647,7 +1647,7 @@ async fn the_reader() {
             w.update(Message::Reader(Msg::ImagesOnce(newsletter)));
             w.until("the newsletter with its images", move |w| {
                 mail_of(w, newsletter).is_some_and(|m| {
-                    m.images.is_some()
+                    matches!(m.images, owl_window::reader::Images::Fetched { .. })
                         && matches!(&m.body, Body::Read { doc: Some(d), .. } if !d.tiles.is_empty())
                 })
             })

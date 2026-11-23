@@ -15,6 +15,7 @@ mod described;
 pub mod files;
 mod flow;
 mod found;
+mod images;
 mod page;
 pub mod process;
 mod view;
@@ -32,7 +33,7 @@ use std::sync::Arc;
 use iced::widget::Id;
 use iced::widget::scrollable::AbsoluteOffset;
 use iced::{Subscription, Task};
-use owl_link::{AccountRights, CallError, Client, FetchNowAnswer, Request as LinkRequest};
+use owl_link::{AccountRights, Client, FetchNowAnswer, Request as LinkRequest};
 use owl_reader::{LaidOut, Request};
 use owl_store::{AgentsApart, ApartReason, Audience, ConversationId, MessageRead, RowRead, Trust};
 use owl_types::{AccountId, LocalId};
@@ -148,6 +149,20 @@ pub enum FetchNow {
     Said(String),
 }
 
+/// A mail's remote images, as the window's worker fetched them.
+#[derive(Debug, Clone, Default)]
+pub enum Images {
+    /// None asked, or no longer shown.
+    #[default]
+    None,
+    Fetching,
+    /// By URL as the mail wrote them; how many did not come.
+    Fetched {
+        images: Vec<(String, Vec<u8>)>,
+        failed: usize,
+    },
+}
+
 /// A message of the conversation.
 #[derive(Debug, Clone)]
 pub struct Mail {
@@ -157,10 +172,8 @@ pub struct Mail {
     pub body: Body,
     /// The `t` view.
     pub plain: bool,
-    /// Remote images fetched, by URL as the mail wrote them.
-    pub images: Option<Vec<(String, Vec<u8>)>>,
-    pub fetching: bool,
-    pub images_failed: usize,
+    /// Its remote images, as the window's worker fetched them.
+    pub images: Images,
     /// The remote images its layout left out, at most: the line's count.
     pub remote: usize,
     /// Its images show for its sender: the account allows them and the
@@ -512,8 +525,8 @@ impl Reader {
         let apart = cx.account.and_then(crate::app::agents_apart);
         Task::perform(
             async move {
-                let read = store
-                    .read(move |r| -> Result<Read, String> {
+                store
+                    .try_read(move |r| -> Result<Read, String> {
                         let conversation = r
                             .conversation_for(id, &Audience::User)
                             .map_err(|e| e.to_string())?
@@ -556,8 +569,7 @@ impl Reader {
                             snippets,
                         })
                     })
-                    .await;
-                read.map_err(|e| e.to_string()).and_then(|r| r)
+                    .await
             },
             move |read| Msg::Read { generation, read },
         )
@@ -689,7 +701,7 @@ impl Reader {
                 self.load(message);
                 Task::none()
             }
-            Msg::Page(doc, event) => self.page(doc, event, cx),
+            Msg::Page(doc, event) => self.page(doc, event),
             Msg::Toggle(message) => {
                 let open = self.mail(message).is_some_and(|m| m.open);
                 if open {
@@ -702,75 +714,14 @@ impl Reader {
                 }
             }
             Msg::Key(key) => self.key(key, cx),
-            Msg::ImagesOnce(message) => {
-                if let Some(shown) = &self.shown {
-                    self.images_once.insert((shown.account.clone(), message));
-                }
-                self.images_changed(message, cx)
-            }
-            Msg::ImagesAlways(message) => {
-                let Some((client, account)) = self.asking(cx) else {
-                    return Task::none();
-                };
-                if !self.mail(message).is_some_and(always_offered) {
-                    return Task::none();
-                }
-                ask(
-                    client,
-                    LinkRequest::AllowImages {
-                        account,
-                        message,
-                        on: true,
-                    },
-                )
-            }
-            Msg::ImagesOff(message) => {
-                let mut tasks = Vec::new();
-                if let Some(shown) = &self.shown {
-                    let account = shown.account.clone();
-                    self.images_once.remove(&(account.clone(), message));
-                    let by_sender = self
-                        .mail(message)
-                        .is_some_and(|m| allowed_by_sender(m, cx.account));
-                    if by_sender && let Some(client) = cx.client.clone() {
-                        tasks.push(ask(
-                            client,
-                            LinkRequest::AllowImages {
-                                account,
-                                message,
-                                on: false,
-                            },
-                        ));
-                    }
-                }
-                if let Some(mail) = self.mail_mut(message) {
-                    mail.images = None;
-                    mail.images_failed = 0;
-                }
-                self.reload(message);
-                Task::batch(tasks)
-            }
+            Msg::ImagesOnce(message) => self.allow_once(message),
+            Msg::ImagesAlways(message) => self.allow_always(message, cx),
+            Msg::ImagesOff(message) => self.images_off(message, cx),
             Msg::Fetched {
                 generation,
                 message,
                 images,
-            } => {
-                if !self.generation_is(generation) {
-                    return Task::none();
-                }
-                if let Some(mail) = self.mail_mut(message) {
-                    mail.fetching = false;
-                    mail.images_failed = images.iter().filter(|(_, b)| b.is_none()).count();
-                    mail.images = Some(
-                        images
-                            .into_iter()
-                            .filter_map(|(url, bytes)| Some((url, bytes?)))
-                            .collect(),
-                    );
-                }
-                self.reload(message);
-                Task::none()
-            }
+            } => self.fetched(generation, message, images),
             Msg::OpenAnyway => match self.sheet.take() {
                 Some(sheet) => self.open_uri(sheet.target),
                 None => Task::none(),
@@ -779,52 +730,12 @@ impl Reader {
                 self.sheet = None;
                 Task::none()
             }
-            Msg::FetchNow(message) => {
-                let Some((client, account)) = self.asking(cx) else {
-                    return Task::none();
-                };
-                let generation = self.generation;
-                if let Some(mail) = self.mail_mut(message) {
-                    mail.fetch_now = FetchNow::Asking;
-                }
-                let lang = cx.lang;
-                Task::perform(
-                    async move {
-                        client
-                            .typed::<FetchNowAnswer>(LinkRequest::FetchNow { account, message })
-                            .await
-                    },
-                    move |answer| Msg::FetchedNow {
-                        generation,
-                        message,
-                        answer: answer.map_err(|e| match e {
-                            CallError::Answer(problem) => {
-                                crate::words::refusal(lang, &problem).to_owned()
-                            }
-                            CallError::Link(_) => owl_words::refusal::OTHER.get(lang).to_owned(),
-                        }),
-                    },
-                )
-            }
+            Msg::FetchNow(message) => self.fetch_now(message, cx),
             Msg::FetchedNow {
                 generation,
                 message,
                 answer,
-            } => {
-                if !self.generation_is(generation) {
-                    return Task::none();
-                }
-                let Some(mail) = self.mail_mut(message) else {
-                    return Task::none();
-                };
-                mail.fetch_now = match answer {
-                    // Whole: a `changed` redraws it; until then, asked.
-                    Ok(answer) if answer.whole => FetchNow::Asking,
-                    Ok(answer) => FetchNow::Said(answer.words),
-                    Err(words) => FetchNow::Said(words),
-                };
-                Task::none()
-            }
+            } => self.fetched_now(generation, message, answer),
             Msg::OpenAttachment(message, n) => self.attachment(message, n, false, cx),
             Msg::SaveAttachment(message, n) => self.attachment(message, n, true, cx),
             Msg::Notice {

@@ -1,0 +1,387 @@
+//! The settings sheet for screen readers, a step at a time as
+//! [`Settings::view`] draws it: a modal dialog of its controls.
+
+use owl_config::Provider;
+use owl_link::{AccountRights, AccountSettings};
+use owl_types::AgentsRead;
+use owl_words::{Lang, account as account_words, number, settings as words, sheet, state};
+
+use super::{
+    At, Msg, Part, READS, Settings, apart_said, erase_line, kept_said, leaves, on, on_server_key,
+    sign_in_words,
+};
+use crate::a11y::{Acts, Node, Role, join};
+use crate::app::Message;
+use crate::sheets::{
+    Around, button_described, colours_described, field_described, note_described,
+    presences_described,
+};
+use crate::sidebar;
+use crate::states::AccountState;
+
+/// What every step says of the account.
+struct Said<'a> {
+    lang: Lang,
+    rights: &'a AccountRights,
+    settings: &'a AccountSettings,
+    /// "Gmail" is said of a Gmail account only.
+    gmail: bool,
+    /// Its size on disk, in words; "…" until the daemon said it.
+    size: String,
+}
+
+impl Said<'_> {
+    fn name(&self) -> &str {
+        self.rights.name.as_str()
+    }
+
+    /// "Sur Gmail" (or the server): nothing changes there.
+    fn on_server(&self) -> Node {
+        Node::new(
+            "settings:server",
+            Role::Label,
+            join(&[
+                on_server_key(self.gmail).get(self.lang),
+                words::NOTHING_DELETED.get(self.lang),
+            ]),
+        )
+    }
+}
+
+impl Settings {
+    pub(in crate::sheets) fn accessible(
+        &self,
+        around: Around<'_>,
+        acts: &mut Acts<Message>,
+    ) -> Option<Node> {
+        let rights = self.rights(around.accounts).or(self.held.as_deref())?;
+        let settings = rights.settings.as_ref()?;
+        let lang = around.lang;
+        let said = Said {
+            lang,
+            rights,
+            settings,
+            gmail: settings.provider == Provider::Gmail,
+            size: self
+                .size
+                .map(|(_, bytes)| number::size(lang, bytes))
+                .unwrap_or_else(|| "…".to_owned()),
+        };
+        Some(match self.at {
+            At::Settings => self.settings_described(&said, around, acts),
+            At::Remove { keep } => self.removing_described(&said, keep, acts),
+            At::Kept => self.kept_described(&said, acts),
+            At::Erase => self.erasing_described(&said, acts),
+        })
+    }
+
+    /// The refusal said under `part`, if any.
+    fn refused_described(&self, part: Part) -> Option<Node> {
+        let (at, words) = self.refusal.as_ref()?;
+        (*at == part).then(|| note_described("settings:refusal", words.clone()))
+    }
+
+    /// The dialog with the refusal said under `part`, if any.
+    fn with_refused(&self, dialog: Node, part: Part) -> Node {
+        match self.refused_described(part) {
+            Some(note) => dialog.child(note),
+            None => dialog,
+        }
+    }
+
+    /// A step's button, shown disabled while its answer is awaited.
+    fn can(&self, msg: Msg) -> Option<Message> {
+        (!self.asking).then(|| on(msg))
+    }
+
+    fn settings_described(
+        &self,
+        said: &Said<'_>,
+        around: Around<'_>,
+        acts: &mut Acts<Message>,
+    ) -> Node {
+        let Said {
+            lang,
+            rights,
+            settings,
+            gmail,
+            ..
+        } = *said;
+        let name = said.name();
+        let state = around.states.get(&rights.id).map(|sync| {
+            AccountState::of(sync, &around.clock)
+                .pill(&sidebar::said(lang, rights))
+                .1
+        });
+        let mut d = Node::new("settings", Role::Dialog, words::title(lang, name))
+            .child(Node::new(
+                "settings:connection",
+                Role::Label,
+                join(&[
+                    &settings.address,
+                    state.as_deref().unwrap_or_default(),
+                    sign_in_words(settings, gmail).get(lang),
+                ]),
+            ))
+            .child(button_described(
+                acts,
+                "settings:reconnect",
+                state::action::SIGN_IN_AGAIN.get(lang),
+                Some(on(Msg::Reconnect)),
+            ))
+            .child(field_described(
+                "settings:name",
+                account_words::NAME.get(lang),
+                &self.name,
+                false,
+            ))
+            .child(colours_described(
+                lang,
+                "settings",
+                &settings.colour,
+                |c| on(Msg::Colour(c)),
+                acts,
+            ))
+            .child(presences_described(
+                lang,
+                "settings",
+                settings.presence,
+                |p| on(Msg::Presence(p)),
+                acts,
+            ));
+        d = self.with_refused(d, Part::Account);
+        let mut reads = Node::new(
+            "settings:read",
+            Role::RadioGroup,
+            words::agents_read(lang, name),
+        );
+        for (n, (read, title, line)) in READS.into_iter().enumerate() {
+            let card = Node::new(
+                format!("settings:read:{n}"),
+                Role::RadioButton,
+                title.get(lang),
+            )
+            .describe(line.get(lang))
+            .checked(rights.agents_read == read)
+            .set(n + 1, READS.len());
+            reads = reads.child(acts.click(card, on(Msg::Read(read))));
+        }
+        d = self.with_refused(d.child(reads), Part::Read);
+        if rights.agents_read == AgentsRead::AllButSetApart {
+            d = d.child(self.set_apart_described(lang, name, settings, acts));
+            d = self.with_refused(d, Part::Apart);
+            d = self.with_refused(d, Part::Senders);
+        }
+        let (agents, button, on_switch) = if around.agents_on {
+            (words::AGENTS_ON, words::CUT_ALL, false)
+        } else {
+            (words::AGENTS_CUT, words::PLUG_BACK, true)
+        };
+        d = d
+            .child(Node::new("settings:agents", Role::Label, agents.get(lang)))
+            .child(button_described(
+                acts,
+                "settings:switch",
+                button.get(lang),
+                Some(on(Msg::Agents(on_switch))),
+            ));
+        self.with_refused(d, Part::Switch)
+            .child(Node::new(
+                "settings:remove-why",
+                Role::Label,
+                words::remove(lang, name),
+            ))
+            .child(button_described(
+                acts,
+                "settings:remove",
+                words::REMOVE_BUTTON.get(lang),
+                Some(on(Msg::Remove)),
+            ))
+            .child(button_described(
+                acts,
+                "settings:close",
+                sheet::CLOSE.get(lang),
+                Some(on(Msg::Done)),
+            ))
+    }
+
+    fn removing_described(&self, said: &Said<'_>, keep: bool, acts: &mut Acts<Message>) -> Node {
+        let Said {
+            lang,
+            settings,
+            gmail,
+            ..
+        } = *said;
+        let name = said.name();
+        let size = said.size.as_str();
+        let keep_card = Node::new("settings:keep", Role::RadioButton, words::KEEP.get(lang))
+            .describe(words::KEEP_LINE.get(lang))
+            .checked(keep)
+            .set(1, 2);
+        let erase_card = Node::new("settings:erase", Role::RadioButton, words::ERASE.get(lang))
+            .describe(erase_line(lang, gmail, size))
+            .checked(!keep)
+            .set(2, 2);
+        let d = Node::new("settings", Role::Dialog, words::remove_title(lang, name))
+            .child(said.on_server())
+            .child(Node::new(
+                "settings:here",
+                Role::Label,
+                join(&[
+                    words::THIS_COMPUTER.get(lang),
+                    &leaves(lang, settings, gmail),
+                ]),
+            ))
+            .child(
+                Node::new(
+                    "settings:copy",
+                    Role::RadioGroup,
+                    words::its_copy(lang, words::ItsCopy { name, size }),
+                )
+                .child(acts.click(keep_card, on(Msg::Keep(true))))
+                .child(acts.click(erase_card, on(Msg::Keep(false)))),
+            );
+        self.with_refused(d, Part::Step)
+            .child(button_described(
+                acts,
+                "settings:cancel",
+                sheet::CANCEL.get(lang),
+                Some(on(Msg::Back)),
+            ))
+            .child(button_described(
+                acts,
+                "settings:remove-now",
+                words::remove_go(lang, name),
+                self.can(Msg::RemoveNow),
+            ))
+    }
+
+    fn kept_described(&self, said: &Said<'_>, acts: &mut Acts<Message>) -> Node {
+        let lang = said.lang;
+        let mut d = Node::new(
+            "settings",
+            Role::Dialog,
+            words::kept_title(lang, said.name()),
+        );
+        if self.size.is_some() {
+            d = d.child(Node::new(
+                "settings:kept",
+                Role::Label,
+                kept_said(lang, said.settings, said.gmail, &said.size),
+            ));
+        }
+        self.with_refused(d, Part::Step)
+            .child(button_described(
+                acts,
+                "settings:reconnect",
+                words::RECONNECT.get(lang),
+                self.can(Msg::Reconnect),
+            ))
+            .child(button_described(
+                acts,
+                "settings:erase-copy",
+                words::ERASE_COPY.get(lang),
+                self.can(Msg::Erase),
+            ))
+            .child(button_described(
+                acts,
+                "settings:close",
+                sheet::CLOSE.get(lang),
+                Some(on(Msg::Done)),
+            ))
+    }
+
+    fn erasing_described(&self, said: &Said<'_>, acts: &mut Acts<Message>) -> Node {
+        let lang = said.lang;
+        let d = Node::new(
+            "settings",
+            Role::Dialog,
+            words::erase_title(lang, said.name()),
+        )
+        .child(said.on_server())
+        .child(Node::new(
+            "settings:here",
+            Role::Label,
+            join(&[
+                words::THIS_COMPUTER.get(lang),
+                &words::erased_here(lang, &said.size),
+            ]),
+        ));
+        self.with_refused(d, Part::Step)
+            .child(button_described(
+                acts,
+                "settings:cancel",
+                sheet::CANCEL.get(lang),
+                Some(on(Msg::Back)),
+            ))
+            .child(button_described(
+                acts,
+                "settings:erase-now",
+                words::ERASE_COPY.get(lang),
+                self.can(Msg::EraseNow),
+            ))
+    }
+    /// "Mis à part pour les agents": the two checks, the senders (each
+    /// removable), the field for another, the counts and "Voir
+    /// lesquelles".
+    fn set_apart_described(
+        &self,
+        lang: Lang,
+        name: &str,
+        settings: &AccountSettings,
+        acts: &mut Acts<Message>,
+    ) -> Node {
+        let secrets = Node::new("settings:secrets", Role::CheckBox, words::SECRETS.get(lang))
+            .describe(words::SECRETS_LINE.get(lang))
+            .checked(settings.set_apart_secrets);
+        let confidential = Node::new(
+            "settings:confidential",
+            Role::CheckBox,
+            words::CONFIDENTIAL.get(lang),
+        )
+        .describe(words::CONFIDENTIAL_LINE.get(lang))
+        .checked(settings.set_apart_confidential);
+        let mut group = Node::new("settings:apart", Role::Group, words::SET_APART.get(lang))
+            .child(acts.click(secrets, on(Msg::Secrets(!settings.set_apart_secrets))))
+            .child(acts.click(
+                confidential,
+                on(Msg::Confidential(!settings.set_apart_confidential)),
+            ));
+        let mut senders = Node::new("settings:senders", Role::Group, words::SENDERS.get(lang));
+        for (n, sender) in settings.set_apart_senders.iter().enumerate() {
+            senders = senders.child(button_described(
+                acts,
+                format!("settings:sender:{n}"),
+                format!("{sender} ✕"),
+                Some(on(Msg::DropSender(sender.clone()))),
+            ));
+        }
+        senders = senders
+            .child(field_described(
+                "settings:sender",
+                words::SENDER_PLACEHOLDER.get(lang),
+                &self.sender,
+                false,
+            ))
+            .child(button_described(
+                acts,
+                "settings:add-sender",
+                words::ADD_SENDER.get(lang),
+                (!self.sender.trim().is_empty()).then(|| on(Msg::AddSender)),
+            ));
+        group = group.child(senders);
+        if let Some(counts) = &self.counts {
+            let (_, said) = apart_said(lang, name, counts);
+            group = group.child(Node::new("settings:counted", Role::Label, said));
+            if counts.conversations > 0 {
+                group = group.child(button_described(
+                    acts,
+                    "settings:see-which",
+                    words::SEE_WHICH.get(lang),
+                    Some(on(Msg::SeeWhich)),
+                ));
+            }
+        }
+        group
+    }
+}

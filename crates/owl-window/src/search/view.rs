@@ -12,7 +12,7 @@ use owl_words::{Lang, search as words, when};
 
 use super::{Group, Hit, Item, Msg, Scope, Search, Shown};
 use crate::fonts;
-use crate::list::{self, WIDTH};
+use crate::list;
 use crate::theme::{Accent, Look};
 use crate::ui::{self, Icon, day_header};
 
@@ -77,27 +77,7 @@ impl Search {
             }
         };
         parts.push(body);
-        let (win, div) = (t.win, t.div);
-        row![
-            container(column(parts))
-                .width(if cx.fill {
-                    Length::Fill
-                } else {
-                    Length::Fixed(WIDTH)
-                })
-                .height(Length::Fill)
-                .style(move |_| container::Style {
-                    background: Some(win.into()),
-                    ..container::Style::default()
-                }),
-            container(Space::new().width(1).height(Length::Fill)).style(move |_| {
-                container::Style {
-                    background: Some(div.into()),
-                    ..container::Style::default()
-                }
-            }),
-        ]
-        .into()
+        list::pane(cx.look, cx.fill, column(parts))
     }
 
     /// The results, virtualised, the group on screen kept at the top.
@@ -147,30 +127,12 @@ impl Search {
         if shown.offset <= 0.0 {
             return None;
         }
-        let first = shown.heights.at(shown.offset);
-        let at = shown
-            .groups
-            .partition_point(|g| *g <= first)
-            .checked_sub(1)?;
-        let Item::Group(group) = shown.items[shown.groups[at]] else {
+        let (item, room) = day_header::sticky_at(&shown.heights, &shown.groups, shown.offset)?;
+        let Item::Group(group) = shown.items[item] else {
             return None;
         };
-        let room = match shown.groups.get(at + 1) {
-            Some(next) => (shown.heights.top(*next) - shown.offset).min(day_header::HEIGHT),
-            None => day_header::HEIGHT,
-        };
-        if room <= 0.0 {
-            return None;
-        }
         let (title, aside) = self.group_words(cx, shown, group);
-        Some(
-            container(ui::day_header(cx.look, title, aside))
-                .padding(Padding::default().left(6.0).right(12.0))
-                .height(room)
-                .align_y(Alignment::End)
-                .clip(true)
-                .into(),
-        )
+        Some(day_header::sticky(cx.look, title, aside, room))
     }
 
     fn item<'a>(&'a self, cx: Context, shown: &'a Shown, i: usize) -> Element<'a, Msg> {
@@ -178,9 +140,7 @@ impl Search {
         let hit = match shown.items[i] {
             Item::Group(group) => {
                 let (title, aside) = self.group_words(cx, shown, group);
-                return container(ui::day_header(cx.look, title, aside))
-                    .padding(Padding::default().left(6.0).right(6.0))
-                    .into();
+                return day_header::in_list(cx.look, title, aside);
             }
             Item::Row(n) => shown.hits.get(n),
         };

@@ -336,12 +336,7 @@ async fn offline_it_searches_the_same() {
         dovecot.addr(),
         Gmail::new(Locale::French).tokens(goa.tokens()),
     );
-    let imap = proxy.addr().to_string();
-    let vars = [
-        ("DBUS_SESSION_BUS_ADDRESS", bus.address()),
-        ("OWL_TEST_IMAP", imap.as_str()),
-    ];
-    let _daemon = bench.start_daemon_with(&vars).await;
+    let _daemon = bench.start_daemon_on(&bus, &proxy).await;
     let hello = Hello::new(Speaker::Cli);
     let client = Client::connect(&bench.paths.socket(), hello).await.unwrap();
     client

@@ -1,0 +1,173 @@
+//! The window for screen readers (window-reading.md, section 13): the
+//! tree built from what it shows, handed to the AT-SPI bridge while a
+//! screen reader listens, and what a screen reader's click gives.
+
+use std::collections::HashMap;
+
+use iced::Task;
+
+use super::{A11yMsg, Message, Window};
+use crate::a11y::{self, Acts, Node, Role, join};
+use crate::sidebar;
+
+/// The window on AT-SPI, once its bridge started.
+pub(super) struct Accessible {
+    bridge: a11y::Bridge,
+    listening: bool,
+    /// What a screen reader's click on each node gives.
+    acts: HashMap<String, Message>,
+}
+
+impl Window {
+    /// The tree handed to the bridge, while a screen reader listens.
+    pub(super) fn describe(&mut self) {
+        if !self.accessible.as_ref().is_some_and(|a| a.listening) {
+            return;
+        }
+        let (tree, acts) = self.accessible();
+        if let Some(accessible) = &mut self.accessible {
+            accessible.acts = acts.on.into_iter().collect();
+            accessible.bridge.show(tree);
+        }
+    }
+
+    pub(super) fn on_a11y(&mut self, msg: A11yMsg) -> Task<Message> {
+        match msg {
+            A11yMsg::Ready(tell) => {
+                let bridge = a11y::Bridge::new(move |event| {
+                    let _ = tell.unbounded_send(event);
+                });
+                self.accessible = Some(Accessible {
+                    bridge,
+                    listening: false,
+                    acts: HashMap::new(),
+                });
+                if let Some(accessible) = &mut self.accessible {
+                    accessible.bridge.focused(true);
+                }
+                Task::none()
+            }
+            A11yMsg::Event(a11y::Event::Listening(on)) => {
+                if let Some(accessible) = &mut self.accessible {
+                    accessible.listening = on;
+                    accessible.bridge.forget();
+                }
+                Task::none()
+            }
+            A11yMsg::Event(a11y::Event::Asked { key, act }) => {
+                let asked = self
+                    .accessible
+                    .as_ref()
+                    .filter(|_| act == a11y::Act::Click)
+                    .and_then(|a| a.acts.get(&key).cloned());
+                match asked {
+                    Some(message) => Task::done(message),
+                    None => Task::none(),
+                }
+            }
+            A11yMsg::Focused(on) => {
+                if let Some(accessible) = &mut self.accessible {
+                    accessible.bridge.focused(on);
+                }
+                Task::none()
+            }
+        }
+    }
+
+    /// The window for screen readers (section 13), built from what it
+    /// shows: its name, the banners (polite), the search field, the
+    /// sidebar, the list or the search, the reader, and a sheet open as a
+    /// modal dialog; with what each node's click gives.
+    pub fn accessible(&self) -> (a11y::Tree, Acts<Message>) {
+        let lang = self.lang;
+        let look = self.look();
+        let mut acts: Acts<Message> = Acts::default();
+        let account = self.current.as_ref().and_then(|id| self.rights(id));
+        let mut tree = a11y::Tree::new(join(&[
+            crate::APP_ID,
+            account.map(|a| a.name.as_str()).unwrap_or_default(),
+        ]));
+        for (n, said) in self.banners_said().into_iter().enumerate() {
+            let mut banner = Node::new(format!("banner:{n}"), Role::Status, said.title).polite();
+            if let Some(line) = said.line {
+                banner = banner.describe(line);
+            }
+            for (a, (words, message, _)) in said.actions.into_iter().enumerate() {
+                let button = Node::new(format!("banner:{n}:{a}"), Role::Button, words);
+                banner = banner.child(acts.click(button, message));
+            }
+            tree.nodes.push(banner);
+        }
+        tree.nodes.push(
+            Node::new("search-field", Role::TextField, self.placeholder(account))
+                .value(self.search.draft()),
+        );
+        if let Some((account, state)) = self.current_state() {
+            let (_, words) = state.pill(&sidebar::said(lang, account));
+            tree.nodes
+                .push(Node::new("state", Role::Status, words).polite());
+        }
+        if !self.narrow() {
+            let mut side = Acts::default();
+            tree.nodes
+                .push(self.sidebar.accessible(self.side_context(look), &mut side));
+            acts.extend(side.map(Message::Sidebar));
+        }
+        let mut focus = None;
+        if let Some(account) = account.filter(|a| self.store(&a.id).is_some()) {
+            if self.search.is_shown() {
+                let mut found = Acts::default();
+                if let Some(node) = self.search.accessible(lang, &mut found) {
+                    tree.nodes.push(node);
+                }
+                acts.extend(found.map(Message::Search));
+                focus = self.search.cursor_key();
+            } else {
+                let mut listed = Acts::default();
+                tree.nodes.push(self.list.accessible(
+                    lang,
+                    account.name.as_str(),
+                    sidebar::gmail(account),
+                    &mut listed,
+                ));
+                acts.extend(listed.map(Message::List));
+                focus = self.list.cursor_key();
+            }
+            let cx = self.reader_view_cx(look, account);
+            let mut read = Acts::default();
+            if let Some(described) = self.reader.accessible(cx, &mut read) {
+                tree.nodes.push(described.node);
+                tree.subtrees = described.subtrees;
+                focus = described.focus.or(focus);
+            }
+            if let Some(sheet) = self.reader.link_sheet_accessible(lang, &mut read) {
+                focus = Some(sheet.key.clone());
+                tree.nodes.push(sheet);
+            }
+            acts.extend(read.map(Message::Reader));
+        }
+        if let Some(sheet) = self.sheets.accessible(self.around(), &mut acts) {
+            focus = Some(sheet.key.clone());
+            tree.nodes.push(sheet);
+        }
+        tree.focus = focus;
+        (tree, acts)
+    }
+}
+
+/// The accessibility bridge's channel: its sender given to the window,
+/// then what AccessKit's thread tells.
+pub(super) fn a11y_events() -> impl iced::futures::Stream<Item = A11yMsg> {
+    use iced::futures::{SinkExt, StreamExt};
+    iced::stream::channel(16, async |mut out| {
+        let (tell, mut told) = iced::futures::channel::mpsc::unbounded();
+        if out.send(A11yMsg::Ready(tell)).await.is_err() {
+            return;
+        }
+        while let Some(event) = told.next().await {
+            if out.send(A11yMsg::Event(event)).await.is_err() {
+                return;
+            }
+        }
+    })
+}

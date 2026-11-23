@@ -328,36 +328,9 @@ impl Reader {
             Role::Group,
             words::NOT_FOR_AGENTS.get(lang),
         );
-        let mut choice = |key: &str, words: String, msg: Msg| {
-            acts.click(Node::new(key.to_owned(), Role::Button, words), msg)
-        };
-        group = group.child(choice(
-            "apart:mail",
-            words::THIS_MAIL.get(lang).to_owned(),
-            Msg::ApartChosen(super::Apart::Mail),
-        ));
-        let from = self
-            .shown
-            .as_ref()
-            .and_then(|s| s.mails.last())
-            .and_then(|m| m.read.from.first())
-            .map(|f| f.address.to_ascii_lowercase());
-        if let Some(from) = from {
-            group = group.child(choice(
-                "apart:sender",
-                words::all_from(lang, from.clone()),
-                Msg::ApartChosen(super::Apart::Sender(from.clone())),
-            ));
-            if let Some((_, domain)) = from.rsplit_once('@')
-                && !files::webmail(domain)
-            {
-                let domain = format!("@{domain}");
-                group = group.child(choice(
-                    "apart:domain",
-                    words::all_from(lang, domain.clone()),
-                    Msg::ApartChosen(super::Apart::Domain(domain)),
-                ));
-            }
+        for (key, label, apart) in self.apart_choices(lang) {
+            let choice = Node::new(key, Role::Button, label);
+            group = group.child(acts.click(choice, Msg::ApartChosen(apart)));
         }
         group
     }
