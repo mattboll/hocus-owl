@@ -1,12 +1,16 @@
 //! The shared vocabulary of hocus-owl, no I/O: account ids, message
 //! identities, gestures, rights and who acts (foundations.md, section 1).
 
+pub mod apart;
+
 mod account;
 mod acting;
 mod message;
+mod words;
 
 pub use account::{AccountId, InvalidAccountId, same_identity, slug};
 pub use acting::{
     Actor, AgentName, AgentsDo, AgentsRead, Gesture, GestureKind, InvalidAgentName, Origin,
 };
 pub use message::{BlobHash, GmMsgId, LocalId, MessageIdentity, Uid, UidValidity};
+pub use words::Words;

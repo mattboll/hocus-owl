@@ -1,0 +1,497 @@
+//! The background process syncs, and says so (copy.md section 10; ticket
+//! 3.9): an account added through the link, then copied by its sync over
+//! the account's writer, against Dovecot behind the proxy's Gmail layer and
+//! the fake GNOME accounts. `status` follows the copy through each state
+//! with its words; a subscriber gets `sync` events, at most once a second;
+//! `hocus-owl status --wire` shows no refused command.
+
+use std::process::Stdio;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use owl_bench::{Direction, FakeGoa, Gmail, GoaAccount, Locale, Proxy};
+use owl_config::{Presence, SignInMethod};
+use owl_link::{Client, CopyAction, Event, Phase, SyncState, SyncStatus};
+use owl_types::Origin;
+use rustix::process::Signal;
+
+use crate::common::{Bench, Daemon, id};
+
+const ADDRESS: &str = "adalovelace@gmail.com";
+const IDENTITY: &str = "Ada.Lovelace@gmail.com";
+const GOA_ID: &str = "account_1763000000_0";
+const DAY: i64 = 24 * 60 * 60;
+/// Long enough under load for a copy of a few hundred kilobytes, slowed.
+const PATIENCE: Duration = Duration::from_secs(90);
+
+fn now() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64
+}
+
+/// Invented message `n`, of about `size` bytes, addresses in example.com.
+fn mail(n: u32, size: usize) -> Vec<u8> {
+    let mut raw = format!(
+        "From: Person {p} <person{p}@example.com>\r\nTo: Ada Lovelace <ada@example.com>\r\n\
+         Subject: Message {n}\r\nMessage-ID: <m{n}.sync@example.com>\r\n\
+         Content-Type: text/plain; charset=utf-8\r\n\r\nWord{n} in message {n}.\r\n",
+        p = n % 7
+    )
+    .into_bytes();
+    let mut line = 0;
+    while raw.len() < size {
+        line += 1;
+        raw.extend_from_slice(format!("line {line} of message {n}: lorem ipsum\r\n").as_bytes());
+    }
+    raw
+}
+
+/// `recent` messages of the last 30 days and `old` ones before, in INBOX.
+fn seed(dovecot: &owl_bench::Dovecot<'_>, recent: u32, old: u32, size: usize) {
+    let t = now();
+    let mails: Vec<(Vec<u8>, i64)> = (1..=recent)
+        .map(|n| (mail(n, size), t - i64::from(n) * 3_600))
+        .chain((1..=old).map(|n| (mail(1_000 + n, size), t - 40 * DAY - i64::from(n) * DAY)))
+        .collect();
+    let refs: Vec<(&[u8], i64)> = mails.iter().map(|(m, d)| (m.as_slice(), *d)).collect();
+    dovecot.append("INBOX", &refs);
+}
+
+async fn sync_of(client: &Client) -> SyncStatus {
+    let status = client.status().await.expect("a status");
+    status.accounts[0].sync.clone().expect("a sync object")
+}
+
+/// Polls `status` until `done`; every state seen on the way, in order.
+async fn until(
+    client: &Client,
+    daemon: &Daemon,
+    seen: &mut Vec<SyncStatus>,
+    done: impl Fn(&SyncStatus) -> bool,
+) -> SyncStatus {
+    let deadline = Instant::now() + PATIENCE;
+    loop {
+        let sync = sync_of(client).await;
+        if seen
+            .last()
+            .is_none_or(|last| (last.state, last.copy.phase) != (sync.state, sync.copy.phase))
+        {
+            seen.push(sync.clone());
+        }
+        if done(&sync) {
+            return sync;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the sync never came to what the test waits for: {:#?}\n{}",
+            seen.iter()
+                .map(|s| (s.state, s.copy.phase, s.words.as_str()))
+                .collect::<Vec<_>>(),
+            daemon.log()
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+fn is(state: SyncState) -> impl Fn(&SyncStatus) -> bool {
+    move |s| s.state == state
+}
+
+/// What `hocus-owl` printed, and whether it succeeded.
+fn hocus_owl(bench: &Bench, args: &[&str]) -> (bool, String) {
+    let out = bench
+        .sandbox
+        .ours("hocus-owl")
+        .args(args)
+        .stdin(Stdio::null())
+        .output()
+        .expect("hocus-owl runs");
+    (
+        out.status.success(),
+        String::from_utf8_lossy(&out.stdout).into_owned(),
+    )
+}
+
+async fn add(client: &Client, daemon: &Daemon) {
+    client
+        .add_account(
+            "Travail",
+            ADDRESS,
+            SignInMethod::Goa,
+            Presence::Notify,
+            None,
+        )
+        .await
+        .unwrap_or_else(|e| panic!("not added: {e}\n{}", daemon.log()));
+}
+
+#[tokio::test]
+async fn status_follows_a_copy_through_its_phases() {
+    let bench = Bench::new();
+    let bus = bench.sandbox.bus();
+    let dovecot = bench.sandbox.gmail_dovecot();
+    seed(&dovecot, 12, 24, 12_000);
+    let before = dovecot.snapshot();
+    let goa = FakeGoa::start(&bus, [GoaAccount::google(GOA_ID, IDENTITY)]);
+    let proxy = Proxy::gmail(
+        dovecot.addr(),
+        Gmail::new(Locale::French).tokens(goa.tokens()),
+    );
+    let imap = proxy.addr().to_string();
+    let daemon = bench
+        .start_with(&[
+            ("DBUS_SESSION_BUS_ADDRESS", bus.address()),
+            ("OWL_TEST_IMAP", &imap),
+        ])
+        .await;
+    let client = daemon.connect(Origin::Cli, None).await;
+    add(&client, &daemon).await;
+    let mut seen = Vec::new();
+    let waiting = until(&client, &daemon, &mut seen, is(SyncState::WaitingToStart)).await;
+    assert_eq!(
+        waiting.words,
+        "Travail's copy waits for your go: nothing is copied before it."
+    );
+    assert_eq!(waiting.copy.phase, Phase::NotStarted);
+    assert_eq!(waiting.copy.headers, [0, 36], "the survey's count");
+    assert_eq!(waiting.copy.recent, [0, 12]);
+    assert_eq!(waiting.copy.rest, [0, 24]);
+    assert_eq!(waiting.budget.of, 2_000_000_000);
+
+    let subscriber = daemon.connect(Origin::Window, None).await;
+    subscriber.subscribe(id("travail"), 0).await.unwrap();
+    // Slowed, so that each phase lasts long enough to be seen.
+    proxy.delay(Direction::ToClient, Duration::from_millis(60));
+    let started = Instant::now();
+    client.start_copy(id("travail")).await.unwrap();
+
+    // Mid-copy, as people read it.
+    until(&client, &daemon, &mut seen, |s| {
+        (s.state, s.copy.phase) == (SyncState::Copying, Phase::Rest)
+    })
+    .await;
+    let (ok, said) = hocus_owl(&bench, &["status"]);
+    println!("$ hocus-owl status\n{said}");
+    assert!(ok, "{said}");
+    assert!(
+        said.starts_with("Travail, adalovelace@gmail.com: copying the rest, newest first, "),
+        "{said}"
+    );
+    assert!(said.contains(" of today's 2 GB; "), "{said}");
+    let (ok, said) = hocus_owl(&bench, &["status", "--json"]);
+    assert!(ok, "{said}");
+    let json: serde_json::Value = serde_json::from_str(&said).unwrap();
+    assert_eq!(
+        json["accounts"][0]["sync"]["copy"]["phase"], "rest",
+        "{said}"
+    );
+
+    let done = until(&client, &daemon, &mut seen, is(SyncState::UpToDate)).await;
+    let took = started.elapsed();
+    let path: Vec<(SyncState, Phase)> = seen.iter().map(|s| (s.state, s.copy.phase)).collect();
+    let copying = |phase| path.contains(&(SyncState::Copying, phase));
+    assert!(
+        copying(Phase::Headers) && copying(Phase::Recent) && copying(Phase::Rest),
+        "{path:?}"
+    );
+    for s in &seen {
+        if s.state != SyncState::Copying {
+            continue;
+        }
+        let what = match s.copy.phase {
+            Phase::Headers => "Copying the headers: ",
+            Phase::Recent => "Copying the last 30 days: ",
+            _ => "Copying the rest, newest first: ",
+        };
+        assert!(s.words.starts_with(what), "{s:?}");
+    }
+    let order: Vec<SyncState> = {
+        let mut order: Vec<SyncState> = path.iter().map(|(s, _)| *s).collect();
+        order.dedup();
+        order
+    };
+    assert_eq!(order.first(), Some(&SyncState::WaitingToStart), "{path:?}");
+    assert_eq!(order.last(), Some(&SyncState::UpToDate), "{path:?}");
+    assert_eq!(done.words, "Travail is up to date: every message is here.");
+    assert_eq!(done.copy.phase, Phase::Done);
+    assert_eq!(done.copy.headers, [36, 36]);
+    assert_eq!(done.copy.recent, [12, 12]);
+    assert_eq!(done.copy.rest, [24, 24]);
+    assert_eq!(done.copy.bytes[0], done.copy.bytes[1]);
+    assert!(done.budget.used >= done.copy.bytes[0], "{done:?}");
+    assert_eq!(done.copy.days_left, None);
+
+    // The subscriber was told, no more than once a second.
+    let mut events = Vec::new();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        match tokio::time::timeout(Duration::from_millis(200), subscriber.next_event()).await {
+            Ok(Some(Event::Sync { account, sync })) => {
+                assert_eq!(account, id("travail"));
+                let last = sync.state == SyncState::UpToDate;
+                events.push(sync);
+                if last {
+                    break;
+                }
+            }
+            Ok(Some(_)) => {}
+            Ok(None) => panic!("the subscriber's link ended"),
+            Err(_) => assert!(
+                Instant::now() < deadline,
+                "no up_to_date event: {events:#?}\n{}",
+                daemon.log()
+            ),
+        }
+    }
+    assert!(
+        events.iter().any(|s| s.state == SyncState::Copying),
+        "{events:#?}"
+    );
+    // Up to date from the copy's end on: keeping up's first connection, a
+    // planned one, is not told as "connecting" (#76).
+    assert!(
+        events
+            .iter()
+            .skip_while(|s| s.state != SyncState::Copying)
+            .all(|s| s.state != SyncState::Connecting),
+        "{events:#?}"
+    );
+    assert!(
+        events.len() as u64 <= took.as_secs() + 3,
+        "{} events in {took:?}",
+        events.len()
+    );
+
+    // Nothing refused; and nothing changed on the server.
+    let (ok, said) = hocus_owl(&bench, &["status", "--wire"]);
+    println!("$ hocus-owl status --wire\n{said}");
+    assert!(ok, "{said}");
+    assert!(
+        said.starts_with(
+            "Travail, adalovelace@gmail.com: Travail is up to date: every message is here.\n"
+        ),
+        "{said}"
+    );
+    assert!(said.contains("  Refused: none.\n"), "{said}");
+    assert!(said.contains("UID FETCH "), "{said}");
+    assert_eq!(dovecot.snapshot(), before, "the server changed");
+    assert!(!daemon.log().contains(ADDRESS), "{}", daemon.log());
+}
+
+#[tokio::test]
+async fn a_paused_copy_stays_paused_then_resumes_and_goes_offline() {
+    let bench = Bench::new();
+    let bus = bench.sandbox.bus();
+    let dovecot = bench.sandbox.gmail_dovecot();
+    seed(&dovecot, 10, 30, 12_000);
+    let goa = FakeGoa::start(&bus, [GoaAccount::google(GOA_ID, IDENTITY)]);
+    let proxy = Proxy::gmail(
+        dovecot.addr(),
+        Gmail::new(Locale::French).tokens(goa.tokens()),
+    );
+    let imap = proxy.addr().to_string();
+    let vars = [
+        ("DBUS_SESSION_BUS_ADDRESS", bus.address()),
+        ("OWL_TEST_IMAP", imap.as_str()),
+    ];
+    let mut daemon = bench.start_with(&vars).await;
+    let client = daemon.connect(Origin::Cli, None).await;
+    add(&client, &daemon).await;
+    proxy.delay(Direction::ToClient, Duration::from_millis(60));
+    client.start_copy(id("travail")).await.unwrap();
+    let mut seen = Vec::new();
+    until(&client, &daemon, &mut seen, is(SyncState::Copying)).await;
+
+    let (ok, said) = hocus_owl(&bench, &["copy", "pause", "travail"]);
+    assert!(ok, "{said}");
+    assert_eq!(
+        said,
+        "Travail's copy is paused: nothing more is fetched until you resume it, even after a \
+         restart.\n"
+    );
+    let paused = until(&client, &daemon, &mut seen, is(SyncState::Paused)).await;
+    assert_eq!(
+        paused.words,
+        "Travail's copy is paused: nothing more is fetched until you resume it."
+    );
+    let (ok, said) = hocus_owl(&bench, &["status"]);
+    assert!(ok, "{said}");
+    assert!(
+        said.starts_with(
+            "Travail, adalovelace@gmail.com: Travail's copy is paused: nothing more is fetched \
+             until you resume it. ("
+        ),
+        "{said}"
+    );
+
+    // Across a restart.
+    drop(client);
+    daemon.signal(Signal::TERM);
+    assert!(daemon.ended().await.success(), "{}", daemon.log());
+    let daemon = bench.start_with(&vars).await;
+    let client = daemon.connect(Origin::Cli, None).await;
+    until(&client, &daemon, &mut seen, is(SyncState::Paused)).await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(sync_of(&client).await.state, SyncState::Paused);
+
+    // Resumed, then the network goes.
+    client
+        .copy(id("travail"), CopyAction::Resume)
+        .await
+        .unwrap();
+    until(&client, &daemon, &mut seen, is(SyncState::Copying)).await;
+    proxy.refuse(true);
+    proxy.cut();
+    let offline = until(&client, &daemon, &mut seen, is(SyncState::Offline)).await;
+    assert_eq!(
+        offline.words,
+        "Offline: Travail's copy is readable and searchable here."
+    );
+    proxy.refuse(false);
+    proxy.delay(Direction::ToClient, Duration::ZERO);
+    let done = until(&client, &daemon, &mut seen, is(SyncState::UpToDate)).await;
+    assert_eq!(done.copy.headers, [40, 40]);
+    assert_eq!(done.copy.rest, [30, 30]);
+}
+
+/// Pause stops the copy only (copy.md section 7): an account paused
+/// between two batches of its copy still stores a new mail within seconds,
+/// and its copy fetches nothing more. The mail lands between the paused
+/// account's last catch-up and its IDLE, which tells only of what comes
+/// after its EXAMINE (#61): the commands are held a second on their way,
+/// and the mail appended while they are.
+#[tokio::test]
+async fn a_copy_paused_midway_still_takes_new_mail() {
+    let bench = Bench::new();
+    let bus = bench.sandbox.bus();
+    let dovecot = bench.sandbox.gmail_dovecot();
+    // The rest's 400 come in two batches of 200 (copy.md section 6).
+    seed(&dovecot, 10, 400, 2_000);
+    let goa = FakeGoa::start(&bus, [GoaAccount::google(GOA_ID, IDENTITY)]);
+    let proxy = Proxy::gmail(
+        dovecot.addr(),
+        Gmail::new(Locale::French).tokens(goa.tokens()),
+    );
+    let imap = proxy.addr().to_string();
+    let vars = [
+        ("DBUS_SESSION_BUS_ADDRESS", bus.address()),
+        ("OWL_TEST_IMAP", imap.as_str()),
+    ];
+    let daemon = bench.start_with(&vars).await;
+    let client = daemon.connect(Origin::Cli, None).await;
+    add(&client, &daemon).await;
+    // A batch of 200 takes seconds: the pause lands in the first.
+    proxy.delay(Direction::ToClient, Duration::from_millis(10));
+    client.start_copy(id("travail")).await.unwrap();
+    let mut seen = Vec::new();
+    until(&client, &daemon, &mut seen, |s| {
+        s.state == SyncState::Copying && s.copy.phase == Phase::Rest
+    })
+    .await;
+    client.copy(id("travail"), CopyAction::Pause).await.unwrap();
+    proxy.delay(Direction::ToServer, Duration::from_secs(1));
+    let paused = until(&client, &daemon, &mut seen, is(SyncState::Paused)).await;
+    // Shown paused, the account's EXAMINE INBOX is on its way, held: the
+    // mail reaches the server before it.
+    let mail = mail(9_999, 2_000);
+    let arrived = Instant::now();
+    dovecot.append("INBOX", &[(mail.as_slice(), now())]);
+    proxy.delay(Direction::ToServer, Duration::ZERO);
+    proxy.delay(Direction::ToClient, Duration::ZERO);
+    let copied = paused.copy.rest[0];
+    assert!(copied < 400, "{paused:?}");
+    assert_eq!(paused.copy.headers, [410, 410], "{paused:?}");
+    assert_eq!(paused.copy.recent, [10, 10], "{paused:?}");
+
+    let taken = until(&client, &daemon, &mut seen, |s| s.copy.recent[0] == 11).await;
+    let took = arrived.elapsed();
+    assert!(
+        took < Duration::from_secs(10),
+        "the new mail took {took:?}\n{}",
+        daemon.log()
+    );
+    assert_eq!(taken.state, SyncState::Paused, "{taken:?}");
+    assert_eq!(taken.copy.headers, [411, 411], "{taken:?}");
+
+    // The copy itself fetches nothing more.
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    let later = sync_of(&client).await;
+    assert_eq!(later.state, SyncState::Paused, "{later:?}");
+    assert_eq!(later.copy.recent[0], 11, "{later:?}");
+    assert_eq!(later.copy.rest[0], copied, "{later:?}");
+}
+
+#[tokio::test]
+async fn needs_sign_in_then_limited_by_the_budget() {
+    let bench = Bench::new();
+    let bus = bench.sandbox.bus();
+    let dovecot = bench.sandbox.gmail_dovecot();
+    // About 1.8 MB, over a budget of 1 MB.
+    seed(&dovecot, 50, 100, 12_000);
+    let goa = FakeGoa::start(&bus, [GoaAccount::google(GOA_ID, IDENTITY)]);
+    let proxy = Proxy::gmail(
+        dovecot.addr(),
+        Gmail::new(Locale::French).tokens(goa.tokens()),
+    );
+    let imap = proxy.addr().to_string();
+    let vars = [
+        ("DBUS_SESSION_BUS_ADDRESS", bus.address()),
+        ("OWL_TEST_IMAP", imap.as_str()),
+    ];
+    let mut daemon = bench.start_with(&vars).await;
+    let client = daemon.connect(Origin::Cli, None).await;
+    add(&client, &daemon).await;
+
+    // The budget lowered by hand, as a person editing the file would.
+    let config = bench.paths.config_file();
+    let text = std::fs::read_to_string(&config).unwrap();
+    assert!(text.contains("daily-budget-mb = 2000\n"), "{text}");
+    std::fs::write(
+        &config,
+        text.replace("daily-budget-mb = 2000\n", "daily-budget-mb = 1\n"),
+    )
+    .unwrap();
+    daemon.signal(Signal::HUP);
+    daemon.logged("configuration read again").await;
+
+    // Google wants the user again: told once, nothing more sent.
+    goa.set_attention_needed(GOA_ID, true);
+    client.start_copy(id("travail")).await.unwrap();
+    let mut seen = Vec::new();
+    let needs = until(&client, &daemon, &mut seen, is(SyncState::NeedsSignIn)).await;
+    assert_eq!(
+        needs.words,
+        "Google asks you to sign in to adalovelace@gmail.com again, in GNOME's online accounts."
+    );
+    let logins = proxy.commands().len();
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    assert_eq!(proxy.commands().len(), logins, "tried again");
+    assert_eq!(sync_of(&client).await.state, SyncState::NeedsSignIn);
+
+    // Signed in again, and the account added again: the copy goes, to the
+    // budget.
+    goa.sign_in_again(GOA_ID);
+    add(&client, &daemon).await;
+    let limited = until(&client, &daemon, &mut seen, is(SyncState::Limited)).await;
+    assert_eq!(limited.budget.of, 1_000_000);
+    assert!(limited.budget.used <= 1_000_000, "{limited:?}");
+    let resumes_at = limited.budget.resumes_at.clone().expect("when it resumes");
+    let at = chrono::DateTime::parse_from_rfc3339(&resumes_at).unwrap();
+    assert!(at.timestamp() > now() + 20 * 60 * 60, "{resumes_at}");
+    assert!(at.timestamp() <= now() + DAY + 60, "{resumes_at}");
+    let words = format!(
+        "Travail's copy fetched its 1 MB of the last 24 hours: it resumes at about {}.",
+        at.format("%H:%M")
+    );
+    assert_eq!(limited.words, words);
+    assert!(limited.copy.bytes[0] < limited.copy.bytes[1], "{limited:?}");
+    assert!(
+        limited.copy.days_left.is_some_and(|d| d >= 1),
+        "{limited:?}"
+    );
+    let path: Vec<SyncState> = seen.iter().map(|s| s.state).collect();
+    assert!(path.contains(&SyncState::Copying), "{path:?}");
+    daemon.signal(Signal::TERM);
+    assert!(daemon.ended().await.success(), "{}", daemon.log());
+}

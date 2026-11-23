@@ -12,6 +12,7 @@ autotests = false
 [dependencies]
 oo7.workspace = true
 owl-types.workspace = true
+sha2.workspace = true
 tracing.workspace = true
 zeroize.workspace = true
 

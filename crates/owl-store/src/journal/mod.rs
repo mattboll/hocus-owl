@@ -16,11 +16,11 @@
 //! Gmail's model: read is the `\Seen` flag, the inbox the `\Inbox` label.
 //! Nothing is sent: [`Store::settle`] is what Sprint 6's sender will call.
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{HashMap, HashSet};
 use std::fmt;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
-use owl_types::{Actor, AgentName, AgentsDo, Gesture, GestureKind, GmMsgId, LocalId, Origin};
+use owl_types::{Actor, Gesture, GestureKind, GmMsgId, LocalId, Origin};
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde::{Deserialize, Serialize};
 
@@ -28,17 +28,17 @@ use crate::error::StoreError;
 use crate::faults::{Step, hook, next_gesture};
 use crate::store::Store;
 
-/// An agent's gesture acts on at most this many conversations (decision
-/// 0005).
-pub const MAX_CONVERSATIONS: usize = 200;
-/// An agent acts on at most this many conversations a minute (decision
-/// 0005; counted per conversation, as spike 11 did).
-pub const MAX_PER_MINUTE: usize = 600;
-const MINUTE: Duration = Duration::from_secs(60);
+mod feed;
+mod rights;
+
+use feed::add_change;
+pub use feed::{Change, ChangeKind};
+pub(crate) use feed::{changes_since, last_seq};
+pub use rights::{GestureError, MAX_CONVERSATIONS, MAX_PER_MINUTE, Pace, Refusal, Rights};
 
 /// The read flag and the inbox label, as Gmail's IMAP gives them.
-const SEEN: &str = "\\Seen";
-const INBOX: &str = "\\Inbox";
+pub(crate) const SEEN: &str = "\\Seen";
+pub(crate) const INBOX: &str = "\\Inbox";
 
 /// A record's number in its account's journal.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -207,194 +207,6 @@ pub struct Record {
     pub server_answer: Option<String>,
 }
 
-/// What the account's settings allow agents, and its name for the words.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Rights<'a> {
-    /// The account's name, as the user named it.
-    pub account: &'a str,
-    /// "Les agents (MCP)": off stops every agent at once.
-    pub agents_on: bool,
-    pub agents_do: AgentsDo,
-}
-
-impl Rights<'_> {
-    fn allow(&self, kind: GestureKind) -> Result<(), Refusal> {
-        if !self.agents_on {
-            return Err(Refusal::AgentsOff);
-        }
-        let needs = kind.needs();
-        if self.agents_do < needs {
-            return Err(Refusal::NotAllowed {
-                account: self.account.to_owned(),
-                may: self.agents_do,
-                needs,
-            });
-        }
-        Ok(())
-    }
-}
-
-/// Each agent's gestures over the last minute, on the monotonic clock. The
-/// background process keeps one for all its accounts.
-#[derive(Debug, Default)]
-pub struct Pace {
-    recent: HashMap<AgentName, VecDeque<(Instant, usize)>>,
-}
-
-impl Pace {
-    pub fn new() -> Pace {
-        Pace::default()
-    }
-
-    /// Counts `n` more for `agent` at `now`, unless that makes more than
-    /// [`MAX_PER_MINUTE`] within a minute.
-    fn take(&mut self, agent: &AgentName, n: usize, now: Instant) -> Result<(), Refusal> {
-        let recent = self.recent.entry(agent.clone()).or_default();
-        while recent
-            .front()
-            .is_some_and(|(at, _)| now.saturating_duration_since(*at) >= MINUTE)
-        {
-            recent.pop_front();
-        }
-        let used: usize = recent.iter().map(|(_, n)| n).sum();
-        if used + n > MAX_PER_MINUTE {
-            return Err(Refusal::TooFast);
-        }
-        recent.push_back((now, n));
-        Ok(())
-    }
-}
-
-/// Why a gesture or an undo was not recorded: a stable `code` for programs
-/// and plain words for people, which say what to change (spike 11).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Refusal {
-    /// "Les agents (MCP)" is off.
-    AgentsOff,
-    /// The account's "do" right is short of what the gesture needs.
-    NotAllowed {
-        account: String,
-        may: AgentsDo,
-        needs: AgentsDo,
-    },
-    /// An agent's gesture on more than [`MAX_CONVERSATIONS`].
-    TooMany {
-        conversations: usize,
-    },
-    /// More than [`MAX_PER_MINUTE`] in a minute.
-    TooFast,
-    /// A kind of a later sprint.
-    NotYet(GestureKind),
-    NoMessages,
-    NoSuchMessage(LocalId),
-    NothingToUndo {
-        account: String,
-    },
-}
-
-impl Refusal {
-    pub fn code(&self) -> &'static str {
-        match self {
-            Refusal::AgentsOff => "agents_off",
-            Refusal::NotAllowed { .. } => "not_allowed",
-            Refusal::TooMany { .. } => "too_many",
-            Refusal::TooFast => "too_fast",
-            Refusal::NotYet(_) => "not_yet",
-            Refusal::NoMessages => "no_messages",
-            Refusal::NoSuchMessage(_) => "no_such_message",
-            Refusal::NothingToUndo { .. } => "nothing_to_undo",
-        }
-    }
-}
-
-impl fmt::Display for Refusal {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Refusal::AgentsOff => f.write_str(
-                "Agents are off: the user turned off \"Les agents (MCP)\" in hocus-owl's settings.",
-            ),
-            Refusal::NotAllowed {
-                account,
-                may,
-                needs,
-            } => {
-                let may = match may {
-                    AgentsDo::Read => "only read",
-                    AgentsDo::Drafts => "read and prepare drafts only",
-                    AgentsDo::Tidy => "tidy",
-                };
-                let needs = match needs {
-                    AgentsDo::Read => "read",
-                    AgentsDo::Drafts => "prepare drafts",
-                    AgentsDo::Tidy => "tidy",
-                };
-                write!(
-                    f,
-                    "In \"{account}\", the user allows agents to {may}; this gesture needs \
-                     \"{needs}\" in the account's settings."
-                )
-            }
-            Refusal::TooMany { conversations } => write!(
-                f,
-                "Too many at once: at most {MAX_CONVERSATIONS} conversations a gesture; this \
-                 one has {conversations}."
-            ),
-            Refusal::TooFast => write!(
-                f,
-                "Too many gestures: at most {MAX_PER_MINUTE} conversations a minute. Slow down \
-                 and try again in a minute."
-            ),
-            Refusal::NotYet(kind) => write!(
-                f,
-                "\"{}\" is not available yet in this version of hocus-owl.",
-                kind.name()
-            ),
-            Refusal::NoMessages => f.write_str("The gesture names no message."),
-            Refusal::NoSuchMessage(id) => {
-                write!(f, "There is no message {} in this account.", id.0)
-            }
-            Refusal::NothingToUndo { account } => write!(f, "Nothing to undo in {account}."),
-        }
-    }
-}
-
-/// Why [`Store::record`] or [`Store::undo`] did nothing.
-#[derive(Debug)]
-pub enum GestureError {
-    Refused(Refusal),
-    Store(StoreError),
-}
-
-impl fmt::Display for GestureError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            GestureError::Refused(r) => r.fmt(f),
-            GestureError::Store(e) => write!(f, "the gesture could not be recorded: {e}"),
-        }
-    }
-}
-
-impl std::error::Error for GestureError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            GestureError::Refused(_) => None,
-            GestureError::Store(e) => Some(e),
-        }
-    }
-}
-
-impl From<Refusal> for GestureError {
-    fn from(r: Refusal) -> Self {
-        GestureError::Refused(r)
-    }
-}
-
-impl From<StoreError> for GestureError {
-    fn from(e: StoreError) -> Self {
-        GestureError::Store(e)
-    }
-}
-
 /// A gesture recorded and shown: its record, and the change feed's `seq`
 /// readers wake on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -440,53 +252,6 @@ pub enum Settled {
     Done,
     /// With the server's words.
     Refused(String),
-}
-
-/// One entry of the change feed.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Change {
-    pub seq: i64,
-    pub what: ChangeKind,
-    pub message: Option<LocalId>,
-    pub record: Option<RecordId>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ChangeKind {
-    /// A message stored.
-    Message,
-    /// An attachment's text found, or why there is none.
-    Attachment,
-    /// A message's file found missing or altered.
-    Damaged,
-    /// A record shown on its messages.
-    Gesture,
-    /// A waiting record cancelled: its messages are back as they were.
-    Cancelled,
-    /// The server answered a record.
-    Settled,
-}
-
-impl ChangeKind {
-    const ALL: [ChangeKind; 6] = [
-        ChangeKind::Message,
-        ChangeKind::Attachment,
-        ChangeKind::Damaged,
-        ChangeKind::Gesture,
-        ChangeKind::Cancelled,
-        ChangeKind::Settled,
-    ];
-
-    fn as_str(self) -> &'static str {
-        match self {
-            ChangeKind::Message => "message",
-            ChangeKind::Attachment => "attachment",
-            ChangeKind::Damaged => "damaged",
-            ChangeKind::Gesture => "gesture",
-            ChangeKind::Cancelled => "cancelled",
-            ChangeKind::Settled => "settled",
-        }
-    }
 }
 
 impl Store {
@@ -976,26 +741,55 @@ pub(crate) fn views(
             views.insert(*id, View { seen, inbox });
         }
     }
-    let mut pending = db
-        .prepare_cached(
-            "SELECT kind, targets FROM journal WHERE state IN ('waiting', 'sending') ORDER BY id",
-        )
-        .map_err(StoreError::sqlite("reading the waiting records"))?;
-    let rows: Vec<(String, String)> = pending
-        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
-        .and_then(|rows| rows.collect())
-        .map_err(StoreError::sqlite("reading the waiting records"))?;
-    for (kind, targets) in rows {
-        let Some((attribute, value)) = GestureKind::from_name(&kind).and_then(effect) else {
-            continue;
-        };
-        for target in parse_targets(&targets)? {
-            if let Some(view) = views.get_mut(&target.message) {
-                view.set(attribute, value);
+    let waiting = Waiting::read(db)?;
+    for (attribute, values) in [
+        (Attribute::Seen, &waiting.seen),
+        (Attribute::Inbox, &waiting.inbox),
+    ] {
+        for (id, value) in values {
+            if let Some(view) = views.get_mut(id) {
+                view.set(attribute, *value);
             }
         }
     }
     Ok(views)
+}
+
+/// What the records waiting or out change of the view: for each message
+/// they touch, the value its last one gives, by attribute. Few rows: the
+/// search applies them over the server's state.
+#[derive(Debug, Default)]
+pub(crate) struct Waiting {
+    pub(crate) seen: HashMap<LocalId, bool>,
+    pub(crate) inbox: HashMap<LocalId, bool>,
+}
+
+impl Waiting {
+    pub(crate) fn read(db: &Connection) -> Result<Waiting, StoreError> {
+        let mut pending = db
+            .prepare_cached(
+                "SELECT kind, targets FROM journal WHERE state IN ('waiting', 'sending') ORDER BY id",
+            )
+            .map_err(StoreError::sqlite("reading the waiting records"))?;
+        let rows: Vec<(String, String)> = pending
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .and_then(|rows| rows.collect())
+            .map_err(StoreError::sqlite("reading the waiting records"))?;
+        let mut waiting = Waiting::default();
+        for (kind, targets) in rows {
+            let Some((attribute, value)) = GestureKind::from_name(&kind).and_then(effect) else {
+                continue;
+            };
+            let values = match attribute {
+                Attribute::Seen => &mut waiting.seen,
+                Attribute::Inbox => &mut waiting.inbox,
+            };
+            for target in parse_targets(&targets)? {
+                values.insert(target.message, value);
+            }
+        }
+        Ok(waiting)
+    }
 }
 
 pub(crate) fn view_of(db: &Connection, id: LocalId) -> Result<Option<View>, StoreError> {
@@ -1048,57 +842,4 @@ fn set_server(
         }
     }
     Ok(())
-}
-
-fn add_change(
-    tx: &Transaction<'_>,
-    what: ChangeKind,
-    message: Option<LocalId>,
-    record: Option<RecordId>,
-) -> Result<(), StoreError> {
-    tx.execute(
-        "INSERT INTO changes (what, message, journal) VALUES (?1, ?2, ?3)",
-        params![what.as_str(), message.map(|m| m.0), record.map(|r| r.0)],
-    )
-    .map(|_| ())
-    .map_err(StoreError::sqlite("recording a change"))
-}
-
-pub(crate) fn last_seq(db: &Connection) -> Result<i64, StoreError> {
-    db.query_row("SELECT coalesce(max(seq), 0) FROM changes", [], |r| {
-        r.get(0)
-    })
-    .map_err(StoreError::sqlite("reading the change feed"))
-}
-
-pub(crate) fn changes_since(
-    db: &Connection,
-    after: i64,
-    limit: u32,
-) -> Result<Vec<Change>, StoreError> {
-    let mut statement = db
-        .prepare_cached(
-            "SELECT seq, what, message, journal FROM changes WHERE seq > ?1 ORDER BY seq LIMIT ?2",
-        )
-        .map_err(StoreError::sqlite("reading the change feed"))?;
-    let rows: Vec<(i64, String, Option<i64>, Option<i64>)> = statement
-        .query_map(params![after, limit], |r| {
-            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
-        })
-        .and_then(|rows| rows.collect())
-        .map_err(StoreError::sqlite("reading the change feed"))?;
-    rows.into_iter()
-        .map(|(seq, what, message, record)| {
-            let what = ChangeKind::ALL
-                .into_iter()
-                .find(|k| k.as_str() == what)
-                .ok_or_else(|| bad_row("reading the change feed")(what))?;
-            Ok(Change {
-                seq,
-                what,
-                message: message.map(LocalId),
-                record: record.map(RecordId),
-            })
-        })
-        .collect()
 }

@@ -1,0 +1,25 @@
+[package]
+name = "owl-apart"
+description = "The set-apart check, no I/O: rules as data, a verdict of reasons per message."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+# One test program, each file of tests/ a module of it.
+autotests = false
+
+[dependencies]
+owl-types.workspace = true
+serde.workspace = true
+toml.workspace = true
+unicode-normalization.workspace = true
+
+[dev-dependencies]
+# Its folding is held to the store's, letter for letter.
+owl-store.workspace = true
+sha2.workspace = true
+
+[[test]]
+name = "main"
+path = "tests/main.rs"

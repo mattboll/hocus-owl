@@ -10,7 +10,8 @@ use std::process::{Command, Stdio};
 use owl_bench::{Helper, Sandbox};
 use owl_config::Paths;
 use owl_store::{
-    Address, AddressRole, DateSource, Fetch, NewAttachment, NewMessage, Options, Recovered, Store,
+    Address, AddressRole, Content, DateSource, Fetch, NewAttachment, NewMessage, Options,
+    Recovered, Store,
 };
 use owl_types::{AccountId, GmMsgId, Uid, UidValidity};
 
@@ -95,7 +96,7 @@ impl Mail {
         let uid = NonZeroU32::new(self.n as u32).unwrap();
         let validity = UidValidity(NonZeroU32::new(7).unwrap());
         NewMessage {
-            raw: &self.raw,
+            content: Content::Full(&self.raw),
             gm_msgid: Some(GmMsgId(1_780_000_000_000_000_000 + self.n)),
             gm_thrid: Some(1_780_000_000_000_000_000 + self.n),
             internal_date: 1_700_000_000 + self.n as i64 * 60,
@@ -140,6 +141,7 @@ impl Mail {
                 uid: self.n as u32,
                 day: "2026-11-21".to_owned(),
             }),
+            ..NewMessage::default()
         }
     }
 
@@ -211,6 +213,10 @@ impl Writer<'_> {
     /// The test binary itself, running `crash::writer`, in the sandbox's
     /// environment, killed by the kernel if the test dies.
     pub fn spawn(&self) -> Helper {
+        self.spawn_with(&[])
+    }
+
+    fn spawn_with(&self, vars: &[(&str, &str)]) -> Helper {
         let mut command = Command::new(std::env::current_exe().unwrap());
         command
             .args(["crash::writer", "--exact", "--ignored", "--nocapture"])
@@ -221,6 +227,7 @@ impl Writer<'_> {
             .env("OWL_STORE_FROM", self.from.to_string())
             .env("OWL_STORE_COUNT", self.count.to_string())
             .env("OWL_STORE_FETCH", if self.fetch { "1" } else { "0" })
+            .envs(vars.iter().copied())
             .stdout(Stdio::piped())
             .stderr(Stdio::null());
         if let Some(fault) = &self.fault {
@@ -250,7 +257,12 @@ impl Writer<'_> {
 
     /// Runs it to its end; what it said it did.
     pub fn run(&self) -> (std::process::ExitStatus, String) {
-        let mut helper = self.spawn();
+        self.run_with(&[])
+    }
+
+    /// The same, with more of the child's environment.
+    pub fn run_with(&self, vars: &[(&str, &str)]) -> (std::process::ExitStatus, String) {
+        let mut helper = self.spawn_with(vars);
         let out = std::mem::take(&mut helper.child().stdout).unwrap();
         let said = std::io::read_to_string(out).unwrap();
         let status = helper.child().wait().unwrap();

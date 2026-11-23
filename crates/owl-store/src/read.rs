@@ -28,7 +28,7 @@ impl MessageState {
         }
     }
 
-    fn parse(s: &str) -> Option<MessageState> {
+    pub(crate) fn parse(s: &str) -> Option<MessageState> {
         [
             MessageState::Present,
             MessageState::DeletedOnServer,
@@ -39,7 +39,9 @@ impl MessageState {
     }
 }
 
-pub(crate) fn blob_of(db: &Connection, id: LocalId) -> Result<Option<String>, StoreError> {
+/// The message's blob: `None` when there is no such message,
+/// `Some(None)` while only its headers are here.
+pub(crate) fn blob_of(db: &Connection, id: LocalId) -> Result<Option<Option<String>>, StoreError> {
     db.query_row(
         "SELECT blob FROM messages WHERE id = ?1",
         params![id.0],
@@ -52,7 +54,9 @@ pub(crate) fn blob_of(db: &Connection, id: LocalId) -> Result<Option<String>, St
 /// The raw bytes, if they hash to their name. `Err(Damaged)` otherwise:
 /// the writer marks the message, a reader only says so.
 pub(crate) fn raw(db: &Connection, store: &Path, id: LocalId) -> Result<Vec<u8>, ReadError> {
-    let hash = blob_of(db, id)?.ok_or(ReadError::NoSuchMessage(id))?;
+    let hash = blob_of(db, id)?
+        .ok_or(ReadError::NoSuchMessage(id))?
+        .ok_or(ReadError::HeadersOnly(id))?;
     let blobs = store.join(crate::BLOBS);
     match blob::read(&blobs, &hash) {
         Ok(Read::Good(raw)) => Ok(raw),

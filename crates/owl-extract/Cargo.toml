@@ -1,0 +1,34 @@
+[package]
+name = "owl-extract"
+description = "hocus-owl-extract: an attachment's text, read in a confined worker process; and running it."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+# One test program, each file of tests/ a module of it.
+autotests = false
+
+[[bin]]
+name = "hocus-owl-extract"
+path = "src/main.rs"
+
+[dependencies]
+calamine.workspace = true
+chardetng.workspace = true
+encoding_rs.workspace = true
+libc.workspace = true
+owl-mime.workspace = true
+pdf-extract.workspace = true
+quick-xml.workspace = true
+tokio = { workspace = true, features = ["io-util", "macros", "process", "time"] }
+tracing.workspace = true
+zip.workspace = true
+
+[dev-dependencies]
+owl-bench.workspace = true
+tokio = { workspace = true, features = ["rt"] }
+
+[[test]]
+name = "main"
+path = "tests/main.rs"

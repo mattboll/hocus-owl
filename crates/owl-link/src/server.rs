@@ -18,8 +18,8 @@ use tokio::sync::mpsc;
 
 use crate::frame::{self, Read};
 use crate::message::{
-    Answer, ClientLine, Event, Hello, PROTOCOL, Problem, Request, ServerLine, StoreAt, Unread,
-    VERSION, Welcome, code,
+    Answer, ClientLine, Event, Hello, MAX_LINE, PROTOCOL, Problem, Request, ServerLine, StoreAt,
+    Unread, VERSION, Welcome, code,
 };
 
 /// Lines waiting to be written to one client. Answers wait for room;
@@ -230,7 +230,22 @@ async fn converse<H: Handler>(
             },
             Err(Unread::Fatal(problem)) => return Some(problem),
         };
-        if tx.send(ServerLine::Answer(answer).to_line()).await.is_err() {
+        let id = answer.id;
+        let mut line = ServerLine::Answer(answer).to_line();
+        if line.len() > MAX_LINE {
+            // Never a line the client would refuse: the answer is the
+            // background process's bug, said as one.
+            tracing::error!(bytes = line.len(), "an answer over 1 MiB, not sent");
+            line = ServerLine::Answer(Answer {
+                id,
+                outcome: Err(Problem::new(
+                    code::ANSWER_TOO_LONG,
+                    "The answer would be longer than 1 MiB: ask for fewer.",
+                )),
+            })
+            .to_line();
+        }
+        if tx.send(line).await.is_err() {
             return None;
         }
     }

@@ -1,0 +1,39 @@
+# Base subjects too common to join two messages by (CONT-50), one a line,
+# compared case- and accent-insensitively with the whole base subject.
+# Shorter than 4 characters needs no line: the rule refuses those already.
+bonjour
+bonsoir
+coucou
+facture
+factures
+devis
+question
+questions
+demande
+information
+informations
+infos
+rappel
+relance
+urgent
+merci
+document
+documents
+photo
+photos
+contact
+reunion
+rendez vous
+sans objet
+pas d objet
+hello
+invoice
+invoices
+reminder
+update
+thanks
+thank you
+meeting
+test
+info
+no subject

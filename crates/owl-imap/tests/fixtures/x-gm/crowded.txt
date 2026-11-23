@@ -1,0 +1,1 @@
+S: * BYE [ALERT] Too many simultaneous connections. (Failure)

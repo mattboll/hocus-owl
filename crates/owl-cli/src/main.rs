@@ -1,16 +1,34 @@
-//! hocus-owl: the command. `status` and `check` ask the background
-//! process; later `mcp --agent NAME` and, without argument, the window.
+//! hocus-owl: the command. `status`, `check` and `copy` ask the background
+//! process; `mcp --agent NAME` is the MCP server for an agent, on stdio;
+//! later, without argument, the window. `dev …` are developer commands,
+//! removed in Sprint 5 when the window replaces them.
+
+mod dev;
+mod words;
 
 use std::fmt::Write as _;
 use std::io;
 use std::process::ExitCode;
 
 use owl_config::Paths;
-use owl_link::{AccountStatus, CallError, Client, Hello, LinkError, PROTOCOL};
-use owl_types::{AccountId, Origin};
+use owl_link::{
+    AccountStatus, CallError, Client, CopyAction, Hello, LinkError, PROTOCOL, Phase, StatusAnswer,
+    SyncState, SyncStatus, WireStatus,
+};
+use owl_types::{AccountId, AgentName, Origin};
 
-const USAGE: &str = "usage: hocus-owl status          each account's state, messages and size
-       hocus-owl check [ACCOUNT]  every file of the stores checked against its hash";
+use crate::words::{duration, grouped, size};
+
+const USAGE: &str = "usage: hocus-owl status [--json] [--wire]
+                                  each account's copy, in words; --json as objects;
+                                  --wire with the IMAP commands sent and refused
+       hocus-owl copy pause|resume [ACCOUNT]
+                                  pause or resume the copy (every account's without one)
+       hocus-owl check [ACCOUNT]  every file of the stores checked against its hash
+       hocus-owl mcp --agent NAME the MCP server, on stdio, for the agent NAME: it reads
+                                  what the user lets agents read, and changes nothing
+       hocus-owl dev add-account|agents|search ...
+                                  developer commands, removed in Sprint 5 (dev --help)";
 
 /// What a command prints, and how it ends.
 struct Said {
@@ -21,12 +39,70 @@ struct Said {
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let command = match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
-        ["status"] => Command::Status,
+        ["status", ref options @ ..] => {
+            let (mut json, mut wire) = (false, false);
+            for option in options {
+                match *option {
+                    "--json" => json = true,
+                    "--wire" => wire = true,
+                    _ => {
+                        eprintln!("{USAGE}");
+                        return ExitCode::from(2);
+                    }
+                }
+            }
+            Command::Status { json, wire }
+        }
+        ["copy", action, ref account @ ..] if account.len() <= 1 => {
+            let action = match action {
+                "pause" => CopyAction::Pause,
+                "resume" => CopyAction::Resume,
+                _ => {
+                    eprintln!("{USAGE}");
+                    return ExitCode::from(2);
+                }
+            };
+            match account
+                .first()
+                .map(|a| AccountId::try_from((*a).to_owned()))
+            {
+                None => Command::Copy(action, None),
+                Some(Ok(id)) => Command::Copy(action, Some(id)),
+                Some(Err(e)) => {
+                    eprintln!("hocus-owl: {e}");
+                    return ExitCode::from(2);
+                }
+            }
+        }
         ["check"] => Command::Check(None),
         ["check", account] => match AccountId::try_from(account.to_owned()) {
             Ok(id) => Command::Check(Some(id)),
             Err(e) => {
                 eprintln!("hocus-owl: {e}");
+                return ExitCode::from(2);
+            }
+        },
+        ["dev", ref rest @ ..] => match dev::parse(rest) {
+            Ok(dev::Parsed::Help(help)) => {
+                print!("{help}");
+                return ExitCode::SUCCESS;
+            }
+            Ok(dev::Parsed::Run(command)) => {
+                println!("{}\n", command.temporary());
+                Command::Dev(command)
+            }
+            Err(wrong) => {
+                eprintln!(
+                    "hocus-owl dev {}: {}\n\n{}",
+                    wrong.command, wrong.words, wrong.help
+                );
+                return ExitCode::from(2);
+            }
+        },
+        ["mcp", "--agent", agent] => match AgentName::new(agent) {
+            Ok(agent) => return mcp(agent),
+            Err(e) => {
+                eprintln!("hocus-owl mcp: {e}");
                 return ExitCode::from(2);
             }
         },
@@ -61,9 +137,44 @@ fn main() -> ExitCode {
     said.code
 }
 
+/// The MCP server: stdout is the protocol's, so everything said goes to
+/// stderr.
+fn mcp(agent: AgentName) -> ExitCode {
+    tracing_subscriber::fmt()
+        .with_writer(io::stderr)
+        .with_max_level(tracing::Level::INFO)
+        .init();
+    let paths = match Paths::from_env() {
+        Ok(paths) => paths,
+        Err(e) => {
+            eprintln!("hocus-owl mcp: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let runtime = match tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+    {
+        Ok(runtime) => runtime,
+        Err(e) => {
+            eprintln!("hocus-owl mcp: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    match runtime.block_on(owl_mcp::serve(paths.socket(), agent)) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("hocus-owl mcp: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
 enum Command {
-    Status,
+    Status { json: bool, wire: bool },
+    Copy(CopyAction, Option<AccountId>),
     Check(Option<AccountId>),
+    Dev(dev::Command),
 }
 
 async fn run(paths: &Paths, command: Command) -> Said {
@@ -89,14 +200,24 @@ async fn run(paths: &Paths, command: Command) -> Said {
         Err(e) => return failed(format!("hocus-owl: {e}\n")),
     };
     match command {
-        Command::Status => match client.status().await {
+        Command::Status { json, wire } => match client.status().await {
+            Ok(status) if json => Said {
+                out: format!("{}\n", as_json(&status)),
+                code: ExitCode::SUCCESS,
+            },
             Ok(status) => Said {
-                out: status_table(&status.accounts),
+                out: status_words(&status.accounts, wire),
                 code: ExitCode::SUCCESS,
             },
             Err(e) => failed(format!("hocus-owl: {e}\n")),
         },
+        Command::Copy(action, account) => copy(&client, action, account).await,
         Command::Check(account) => check(&client, account).await,
+        // It prints as it goes: add-account asks the user.
+        Command::Dev(command) => Said {
+            code: dev::run(&client, command).await,
+            out: String::new(),
+        },
     }
 }
 
@@ -107,74 +228,125 @@ fn failed(out: String) -> Said {
     }
 }
 
-fn status_table(accounts: &[AccountStatus]) -> String {
+fn as_json(status: &StatusAnswer) -> String {
+    serde_json::to_string_pretty(status).unwrap_or_else(|e| format!("{{\"error\": \"{e}\"}}"))
+}
+
+/// Each account in words (copy.md section 10): "Travail, ada@example.com:
+/// copying the last 30 days, 812 of 1,904; 1.2 GB of today's 2 GB; about 9
+/// days left.", then what is here.
+fn status_words(accounts: &[AccountStatus], wire: bool) -> String {
     if accounts.is_empty() {
         return "The background process runs, with no account yet.\n".to_owned();
     }
-    let rows: Vec<[String; 5]> = accounts
-        .iter()
-        .map(|a| {
-            [
-                a.id.to_string(),
-                a.name.clone(),
-                a.state.clone(),
-                a.messages.to_string(),
-                size(a.size),
-            ]
-        })
-        .collect();
-    let header = ["ACCOUNT", "NAME", "STATE", "MESSAGES", "SIZE"].map(str::to_owned);
-    let widths: Vec<usize> = (0..5)
-        .map(|i| {
-            std::iter::once(&header)
-                .chain(&rows)
-                .map(|row| row[i].chars().count())
-                .max()
-                .unwrap_or(0)
-        })
-        .collect();
-    let line = |row: &[String; 5]| {
-        format!(
-            "{:<w0$}  {:<w1$}  {:<w2$}  {:>w3$}  {:>w4$}\n",
-            row[0],
-            row[1],
-            row[2],
-            row[3],
-            row[4],
-            w0 = widths[0],
-            w1 = widths[1],
-            w2 = widths[2],
-            w3 = widths[3],
-            w4 = widths[4],
-        )
-    };
-    let mut out = line(&header);
-    for (row, account) in rows.iter().zip(accounts) {
-        out.push_str(&line(row));
-        if let Some(words) = &account.words {
-            let _ = writeln!(out, "  {words}");
+    let mut out = String::new();
+    for account in accounts {
+        let who = match &account.address {
+            Some(address) => format!("{}, {address}", account.name),
+            None => account.name.clone(),
+        };
+        let said = match (&account.sync, &account.words) {
+            (Some(sync), _) => sync_words(sync),
+            (None, Some(words)) => words.clone(),
+            (None, None) => account.state.clone(),
+        };
+        let _ = writeln!(out, "{who}: {said}");
+        let _ = writeln!(
+            out,
+            "  {}: {} messages here, {} on disk.",
+            account.id,
+            grouped(account.messages),
+            size(account.size)
+        );
+        if wire {
+            out.push_str(&wire_words(account.wire.as_ref()));
         }
     }
     out
 }
 
-/// Bytes as people read them, in powers of 1000 as GNOME's tools do.
-fn size(bytes: u64) -> String {
-    const UNITS: [&str; 4] = ["kB", "MB", "GB", "TB"];
-    if bytes < 1000 {
-        return format!("{bytes} B");
+fn sync_words(sync: &SyncStatus) -> String {
+    let budget = format!(
+        "{} of today's {}",
+        size(sync.budget.used),
+        size(sync.budget.of)
+    );
+    match sync.state {
+        SyncState::Copying => {
+            let copy = &sync.copy;
+            let (what, [done, of]) = match copy.phase {
+                Phase::NotStarted | Phase::Headers => ("the headers", copy.headers),
+                Phase::Recent => ("the last 30 days", copy.recent),
+                Phase::Rest | Phase::Done => ("the rest, newest first", copy.rest),
+            };
+            let mut said = format!(
+                "copying {what}, {} of {}; {budget}",
+                grouped(done),
+                grouped(of)
+            );
+            if let Some(left) = copy.seconds_left {
+                let _ = write!(said, "; {} left", duration(left));
+            }
+            said.push('.');
+            said
+        }
+        SyncState::Paused | SyncState::Limited => format!("{} ({budget}.)", sync.words),
+        _ => sync.words.clone(),
     }
-    let mut value = bytes as f64 / 1000.0;
-    let mut unit = 0;
-    while value >= 1000.0 && unit + 1 < UNITS.len() {
-        value /= 1000.0;
-        unit += 1;
+}
+
+/// The IMAP commands sent and refused (copy.md section 3): verbs only.
+fn wire_words(wire: Option<&WireStatus>) -> String {
+    let Some(wire) = wire else {
+        return "  Wire: nothing sent.\n".to_owned();
+    };
+    let list = |verbs: &std::collections::BTreeMap<String, u64>| {
+        if verbs.is_empty() {
+            "none".to_owned()
+        } else {
+            verbs
+                .iter()
+                .map(|(verb, n)| format!("{verb} {n}"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        }
+    };
+    format!(
+        "  Sent: {}.\n  Refused: {}.\n  Received: {}.\n",
+        list(&wire.sent),
+        list(&wire.refused),
+        size(wire.received)
+    )
+}
+
+async fn copy(client: &Client, action: CopyAction, account: Option<AccountId>) -> Said {
+    let accounts: Vec<AccountId> = match account {
+        Some(id) => vec![id],
+        None => client
+            .welcome()
+            .accounts
+            .iter()
+            .map(|a| a.id.clone())
+            .collect(),
+    };
+    if accounts.is_empty() {
+        return failed("No account: there is no copy to pause or resume.\n".to_owned());
     }
-    if value < 10.0 {
-        format!("{value:.1} {}", UNITS[unit])
-    } else {
-        format!("{value:.0} {}", UNITS[unit])
+    let mut out = String::new();
+    let mut code = ExitCode::SUCCESS;
+    for id in accounts {
+        match client.copy(id.clone(), action).await {
+            Ok(answer) => {
+                let _ = writeln!(out, "{}", answer.words);
+            }
+            Err(CallError::Answer(problem)) => {
+                code = ExitCode::FAILURE;
+                let _ = writeln!(out, "{id}: {problem}");
+            }
+            Err(e) => return failed(format!("{out}hocus-owl: {e}\n")),
+        }
     }
+    Said { out, code }
 }
 
 async fn check(client: &Client, account: Option<AccountId>) -> Said {

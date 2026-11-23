@@ -107,7 +107,9 @@ cargo machete                                 # dependencies no source uses
 The store's step hooks (a kill or "no space left" at each step of a
 message's write, and between a gesture's record and its showing) exist
 only with `owl-store`'s `faults` feature, which only its own tests turn
-on.
+on. `owl-sync`'s `test-clock` feature (its tests only) gives the copy a
+clock kept in a file, which jumps where the copy waits for its budget:
+days of budget pass at once, across the kills of S30's tests.
 
 A crate's integration tests are one program, `tests/main.rs`, each test
 file a module of it: a test is named `FILE::TEST`; select by name, never
@@ -140,14 +142,120 @@ test's process, between client and server; the test scripts it (`cut`,
 `refuse`, `limit`, `cut_after_bytes`) and reads what it did (`record`,
 `wait_for`).
 
+Gmail without a Gmail server (copy.md section 13): `gmail_dovecot()`
+hides QRESYNC and adds All Mail as a virtual mailbox (`ALL_MAIL`), and
+`Proxy::gmail(dovecot.addr(), Gmail::new(Locale::French).tokens(…))`
+puts the Gmail layer between the proxy's faults: `X-GM-EXT-1`,
+`UTF8=ACCEPT` (the layer's own, whatever Dovecot's version), the special
+mailboxes by their localised names, `X-GM-MSGID` from Dovecot's
+GUID (`dovecot.msgid(mailbox, uid)`), `X-GM-THRID` from
+`proxy.gmail_layer().thread(…)`, `X-GM-LABELS` from the keywords "the
+phone" sets and the mailbox, `AUTHENTICATE XOAUTH2` against the tokens,
+and on demand `hide_all_mail`, `refuse_logins`, `limit_next`.
+`FakeGoa::start(&bus, [GoaAccount::google(id, identity)])` serves
+`org.gnome.OnlineAccounts` on a private bus only (`set_mail_disabled`,
+`set_attention_needed`, `revoke`, `sign_in_again`, `remove`); its
+`tokens()` are the layer's.
+
+For the copy's tests: `dovecot.append(mailbox, &[(bytes, date)])` seeds
+thousands of messages with their INTERNALDATE in one connection,
+`dovecot.snapshot()` reads every HIGHESTMODSEQ and flag (both must be
+unchanged after a copy), and `proxy.commands()` lists the commands
+clients wrote with the bytes each was answered with. The copy's rate on
+the bench, on purpose:
+
+```sh
+cargo nextest run -p owl-sync copy_speed --run-ignored only --no-capture
+```
+
+The search (`Store::query`/`Reader::query`, search-mcp.md sections 2–3)
+runs an `owl-query` query for an `Audience`; its budget on spike 9's
+corpus (`OWL_BUDGET_MESSAGES`, 150,000 by default), on purpose:
+
+```sh
+taskset -c 0-3 cargo nextest run -p owl-store search::budget --run-ignored only --no-capture
+```
+
+Reading goes through the link (search-mcp.md sections 3, 5, 6):
+`accounts`, `search`, `conversation`, `attachments`, `attachment_text`,
+`changes`, and `set_agents_rights` (the read right, written by the
+background process). The audience is the hello's: an `mcp` hello's agent
+sees what the account's `agents-read` lets it, under `[agents] on` and 300
+reading calls a minute per agent name; `window` and `cli` see everything.
+The answers are the MCP tools' JSON (`owl_link::reading`); their tests,
+the daemon's `reading::`, seed stores with `owl_sync::whole` and set the
+set-apart verdicts in SQL.
+
+Set apart (search-mcp.md section 7): each message's verdict
+(`owl_sync::apart`, owl-apart's rules) commits with its index entry, an
+attachment text's with that text; each conversation's state (migration
+0005, kept by triggers: `apart_conversations`, and carried on each of its
+messages as `conversation_apart`, set apart by hand included) is masked
+at query time by the account's `set-apart-*` settings
+(`owl_sync::apart::audience`, read at each request). A text that trips a
+rule on its way to an agent sets its message apart there and then
+(`owl_sync::apart::outgoing`, in the reading requests). Messages stored
+before the rules, or checked under older ones, are checked again by the
+background process's rescan (`owl_sync::rescan`, run by the daemon's
+`src/rescan.rs`: newest first, small steps on the writer, from the start
+again after a restart; it logs "every message checked again"). The link's
+`set_apart` sets a conversation apart by hand, the user's request alone.
+Their tests: owl-store's and owl-sync's `apart::`, the daemon's `apart::`.
+
+The MCP server (search-mcp.md section 5, crate `owl-mcp`, on rmcp) is
+`hocus-owl mcp --agent NAME`, on stdin and stdout, its logs on stderr: the
+seven reading tools, each one request on the link under an `mcp` hello,
+its answer one JSON text block, a refusal an `isError` result in the
+background process's words. It opens no store and never starts the
+background process: without one, each tool says so and the next call
+connects again. `wait_for_changes` subscribes to the readable accounts and
+wakes on their `changed` events. Its tests (`owl-mcp`'s `mcp::`) drive it
+with rmcp's client as a child, over a background process they start;
+never run the real `claude` there, nor touch `~/.claude*`. The whole
+chain (`owl-mcp`'s `end_to_end::`): two accounts copied from the bench's
+Dovecot through the Gmail layer, seeded with `fixtures/secretary` and
+S22's client, read by rmcp's client over `hocus-owl mcp`; it ends with
+every HIGHESTMODSEQ and flag on Dovecot unchanged and the journals empty.
+
+Keeping up (copy.md section 7) is `owl_sync::Runner`, one per account:
+the background process gives it `Control`s and reads its `State`. Its
+tests (`owl-sync`'s `runner::`, the catch-ups' `keeping::`) shrink its
+`Schedule` so minutes pass in a second, and script the rest:
+`proxy.answer_no(command, words, n)` answers `NO` without the server,
+`proxy.gmail_layer().close_expired()` ends the sessions whose token ended
+as Gmail does, `TestClock::suspend(secs)` plays a suspend and resume, and
+each `Command` carries the instant it was sent (`at`). The delay from a
+new mail to the store:
+
+```sh
+cargo nextest run -p owl-sync new_mail_is_stored --no-capture
+```
+
 Tests on the Gmail **test** account are `#[ignore]`d, named `gmail::…`,
 take the account from `owl_bench::gmail_test_account()`, and never run in
-CI (`[profile.ci]`'s default filter leaves them out); run them on purpose
-only:
+CI (`[profile.ci]`'s default filter leaves them out). They take its token
+from GNOME's accounts on the developer's session bus
+(`owl_bench::developer_session_bus()`, their one exception), for that
+address only, and refuse an account without the label
+`hocus-owl-test-account` (`owl_bench::labelled_test_account`), made by
+hand in Gmail's web page. `owl-sync`'s (`tests/gmail.rs`) copy into the
+test's sandbox, and keep up on the default schedule (a new mail within
+10 s is IDLE's); `owl-mcp`'s `gmail::mcp_reads` has the background
+process copy it (on the developer's session bus, for GNOME's accounts
+only), then reads it through `hocus-owl mcp`. Their "phone"
+(`owl_bench::GmailPhone`, a raw IMAP client) appends a small mail and
+sets the test label on it, as copy.md section 13 allows. Run them on
+purpose only (about an hour):
 
 ```sh
 OWL_TEST_GMAIL=<the test account's address> cargo nextest run --run-ignored only gmail::
 ```
+
+The background process reads attachments' text with `hocus-owl-extract`
+(crate `owl-extract`, copy.md section 8), started from beside its own
+program, one at a time, under spike 10's limits; `cargo programs` builds
+it, and its tests run it from there (`owl-extract`'s `worker::`, the
+daemon's `extract::`). Spike 10's files are made by `owl_bench::attachments`.
 
 The background process, by hand, always on a sandbox of its own:
 
@@ -164,6 +272,50 @@ SIGTERM once the gestures in progress are done. `hocus-owl check
 all). Tests start both programs from `cargo programs`' build with
 `Sandbox::ours` (a test fails when one is missing or older than its
 sources), in the sandbox, and stop them by PID.
+
+**Temporary, removed in Sprint 5** (copy.md section 11): `hocus-owl dev
+add-account --name NAME --address ADDRESS [--app-password] [--presence
+notify|window|on-demand]`, the developer command that adds an account until
+the window's "Ajouter un compte" replaces it. It asks the background process
+(`add_account`: signed in, surveyed, then the configuration and the keyring
+written by it alone, the survey kept in the store's `sync_state`;
+`start_copy` on "y", which moves its phase from `not_started` to
+`headers` and starts the copy); an app password is read from
+standard input, without echo at a terminal, never an argument. The daemon
+reaches GNOME's accounts and the keyring on `DBUS_SESSION_BUS_ADDRESS`, so
+by hand it runs on a sandbox and a bus of its own, never the session's.
+`OWL_TEST_IMAP=127.0.0.1:PORT` sends every account to that server in
+plaintext (loopback only: the tests' proxy); its tests are the daemon's
+`add_account::`.
+
+**Also temporary, removed in Sprint 5** (search-mcp.md section 9; `src/dev/`,
+each saying so in its help and when run): `hocus-owl dev agents ACCOUNT
+[--read all|all-but-set-apart|nothing] [--agent NAME]` asks the background
+process (`set_agents_rights`, which alone writes `config.toml`), then prints,
+never runs, the `claude mcp add hocus-owl --scope project -- <absolute
+path>/hocus-owl mcp --agent NAME` line for the user to run in the agent's own
+folder; `hocus-owl dev search ACCOUNT|all QUERY` is the user's own search
+(`search` under a `cli` hello); `hocus-owl dev set-apart ACCOUNT --list`
+(`set_apart_list`, the user's alone: counts by reason, then each
+conversation's date, sender and subject) and `dev set-apart ACCOUNT
+CONVERSATION [--off]` (`set_apart`). Their tests are the daemon's `dev::`,
+with a `claude` on the `PATH` that must never run.
+
+Each open account has a sync in the background process (`src/syncing.rs`,
+copy.md section 10): a runner signs in and runs owl-sync's copy over the
+account's writer thread (the writer is owl-sync's `Storage`), on the
+event loop's own thread (`LocalSet`); once the copy is done, or paused
+(pause stops the copy only: new mail keeps coming, on the one connection
+a paused account holds), `Runner::keep_up` hands the account to
+owl-sync's `Runner`, whose
+`State` becomes the link's and to which a nudge is a `Control`. `status`
+carries each
+account's `sync` object, and subscribers get a `sync` event at most once
+a second. `hocus-owl status` says it in words (`--json` as objects,
+`--wire` with the IMAP verbs sent and refused); `hocus-owl copy
+pause|resume [ACCOUNT]` is the copy panel's button until Sprint 5. Each
+account's `daily-budget-mb` (2000) sets its budget; its tests are the
+daemon's `sync::`.
 
 Paths: configuration `$XDG_CONFIG_HOME/hocus-owl/config.toml`; an
 account's store `$XDG_DATA_HOME/hocus-owl/<account id>/`; the socket

@@ -7,9 +7,12 @@
 //! fields are ignored, an unknown request is answered `unknown_request`,
 //! an unknown event is skipped. Anything else bumps it.
 
+use std::collections::BTreeMap;
+use std::fmt;
 use std::path::PathBuf;
 
-use owl_types::{AccountId, AgentName, Gesture, LocalId, Origin};
+use owl_config::{Presence, SignInMethod};
+use owl_types::{AccountId, AgentName, AgentsRead, Gesture, LocalId, Origin};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -36,6 +39,8 @@ pub mod code {
     pub const UNKNOWN_REQUEST: &str = "unknown_request";
     /// A known request whose fields do not read.
     pub const BAD_REQUEST: &str = "bad_request";
+    /// An answer that would not fit in a line.
+    pub const ANSWER_TOO_LONG: &str = "answer_too_long";
 }
 
 /// A refusal or an error: a stable `code` for programs, plain `words` for
@@ -116,10 +121,180 @@ pub enum Request {
     /// Every file of the account's store hashed, the damaged marked
     /// (`hocus-owl check`): [`CheckAnswer`]. Reads the whole store.
     Check { account: AccountId },
+    /// A new account: signed in, surveyed, then written to the
+    /// configuration (and its app password to the keyring) by the
+    /// background process alone. Nothing is copied before `start_copy`:
+    /// [`AddAccountAnswer`]. Adding an address already there signs in and
+    /// surveys again, its id kept.
+    AddAccount {
+        name: String,
+        address: String,
+        sign_in: SignInMethod,
+        #[serde(default = "notify")]
+        presence: Presence,
+        /// For `sign_in = "app-password"` only.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        app_password: Option<AppPassword>,
+    },
+    /// The user's go after the survey's facts: [`StartCopyAnswer`].
+    StartCopy { account: AccountId },
+    /// The copy panel's pause or resume, kept across restarts:
+    /// [`CopyAnswer`]. New mail and changes keep coming (copy.md, choice
+    /// 4).
+    Copy {
+        account: AccountId,
+        action: CopyAction,
+    },
+    /// A conversation set apart for agents by hand, or no longer
+    /// (search-mcp.md, section 7): kept by its stable identity, so new
+    /// messages are apart with it. Local only, the user's alone:
+    /// [`SetApartAnswer`].
+    SetApart {
+        account: AccountId,
+        /// `t1832`, or `m4512` for a message not in a conversation yet.
+        conversation: String,
+        on: bool,
+    },
+    /// What is set apart for agents in an account under its settings,
+    /// counted by reason, then a page of conversations, newest first: for
+    /// the user's review before opening the account (`hocus-owl dev
+    /// set-apart --list`). An agent never reads it:
+    /// [`SetApartListAnswer`](crate::SetApartListAnswer).
+    SetApartList {
+        account: AccountId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cursor: Option<String>,
+    },
+    /// Every account, what agents may read and do in each, how complete
+    /// its copy is: [`AccountsAnswer`](crate::AccountsAnswer). The
+    /// reading requests are answered for the connection's audience: an
+    /// `mcp` hello's agent under the account's rights, the user's
+    /// programs unfiltered (search-mcp.md, section 6).
+    Accounts,
+    /// A query's conversations, newest first, with exact counts:
+    /// [`SearchAnswer`](crate::SearchAnswer). `account` is an id, or `all`.
+    Search {
+        account: String,
+        query: String,
+        /// 1 to 200; 50 when left out.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        limit: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cursor: Option<String>,
+    },
+    /// A conversation's messages, oldest first, a page at a time:
+    /// [`ConversationAnswer`](crate::ConversationAnswer).
+    Conversation {
+        account: String,
+        conversation: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cursor: Option<String>,
+    },
+    /// The attachments of a query's messages, or of a conversation:
+    /// [`AttachmentsAnswer`](crate::AttachmentsAnswer).
+    Attachments {
+        account: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        query: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        conversation: Option<String>,
+        /// 1 to 200; 50 when left out.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        limit: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cursor: Option<String>,
+    },
+    /// An attachment's text, extracted again on this computer, 100,000
+    /// characters from `offset`:
+    /// [`AttachmentTextAnswer`](crate::AttachmentTextAnswer).
+    AttachmentText {
+        account: String,
+        attachment: i64,
+        #[serde(default)]
+        offset: u64,
+    },
+    /// What arrived, changed or left the server since `cursor`, in one
+    /// account or every readable one; without a cursor, the cursor now:
+    /// [`ChangesAnswer`](crate::ChangesAnswer).
+    Changes {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        account: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cursor: Option<String>,
+    },
+    /// What agents may read of an account, written to the configuration by
+    /// the background process (`hocus-owl dev agents`, then the window's
+    /// settings): [`AgentsRightsAnswer`](crate::AgentsRightsAnswer). The
+    /// user's programs only.
+    SetAgentsRights { account: String, read: AgentsRead },
+}
+
+/// What `copy` asks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CopyAction {
+    Pause,
+    Resume,
+}
+
+fn notify() -> Presence {
+    Presence::Notify
 }
 
 impl Request {
-    const NAMES: [&str; 5] = ["status", "gesture", "undo", "subscribe", "check"];
+    const NAMES: [&str; 17] = [
+        "status",
+        "gesture",
+        "undo",
+        "subscribe",
+        "check",
+        "add_account",
+        "start_copy",
+        "copy",
+        "accounts",
+        "search",
+        "conversation",
+        "attachments",
+        "attachment_text",
+        "changes",
+        "set_agents_rights",
+        "set_apart",
+        "set_apart_list",
+    ];
+}
+
+/// An app password on its way to the keyring: never printed (its `Debug`
+/// says nothing of it), wiped from memory when dropped.
+#[derive(Clone, PartialEq, Eq)]
+pub struct AppPassword(zeroize::Zeroizing<String>);
+
+impl Serialize for AppPassword {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(&self.0)
+    }
+}
+
+impl<'de> Deserialize<'de> for AppPassword {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        String::deserialize(deserializer).map(AppPassword::new)
+    }
+}
+
+impl AppPassword {
+    pub fn new(password: impl Into<String>) -> AppPassword {
+        AppPassword(zeroize::Zeroizing::new(password.into()))
+    }
+
+    /// The password itself, for the one place that keeps it.
+    pub fn expose(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Debug for AppPassword {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("AppPassword(…)")
+    }
 }
 
 /// What the background process pushes, between answers.
@@ -128,10 +303,16 @@ impl Request {
 pub enum Event {
     /// A commit readers would see: the change feed is at `seq`.
     Changed { account: AccountId, seq: i64 },
+    /// The account's sync, when it changed: at most once a second, to
+    /// the subscribers of the account.
+    Sync {
+        account: AccountId,
+        sync: SyncStatus,
+    },
 }
 
 impl Event {
-    const NAMES: [&str; 1] = ["changed"];
+    const NAMES: [&str; 2] = ["changed", "sync"];
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -151,6 +332,101 @@ pub struct AccountStatus {
     pub messages: u64,
     /// Bytes on disk.
     pub size: u64,
+    /// For people: `hocus-owl status` names the account by it. Logs never
+    /// hold it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub address: Option<String>,
+    /// Its sync, when its store is open.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sync: Option<SyncStatus>,
+    /// What its connections sent, for `hocus-owl status --wire`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wire: Option<WireStatus>,
+}
+
+/// An account's sync (copy.md section 10): the copy panel's facts.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SyncStatus {
+    pub state: SyncState,
+    /// The state in plain words.
+    pub words: String,
+    pub copy: CopyStatus,
+    pub budget: BudgetStatus,
+    /// `all_mail_hidden`, `folder_limit`, `quota`.
+    #[serde(default)]
+    pub warnings: Vec<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SyncState {
+    /// Surveyed; nothing is copied before the user's go.
+    WaitingToStart,
+    Connecting,
+    Copying,
+    /// By the user: kept across restarts.
+    Paused,
+    /// The day's budget is spent, or the server throttles the account.
+    Limited,
+    UpToDate,
+    Offline,
+    NeedsSignIn,
+    /// What signs in is not there (GNOME's accounts, the keyring).
+    Unavailable,
+    DiskFull,
+    Error,
+}
+
+/// The copy's phase.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Phase {
+    NotStarted,
+    Headers,
+    /// The last 30 days, whole.
+    Recent,
+    /// The rest, newest first.
+    Rest,
+    Done,
+}
+
+/// How far the copy is: each pair is done, then of how many.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CopyStatus {
+    pub phase: Phase,
+    /// Messages listed by their headers.
+    pub headers: [u64; 2],
+    /// Messages whole, of the last 30 days, then older.
+    pub recent: [u64; 2],
+    pub rest: [u64; 2],
+    /// Bytes whole, by the server's sizes.
+    pub bytes: [u64; 2],
+    /// About how long the rest takes under the budget, while copying.
+    #[serde(default)]
+    pub days_left: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seconds_left: Option<u64>,
+}
+
+/// The rolling 24 hours' budget (copy.md section 6).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BudgetStatus {
+    /// Bytes fetched in the last 24 hours, and the budget.
+    pub used: u64,
+    pub of: u64,
+    /// When `limited`: when the copy resumes, UTC (RFC 3339), for people.
+    #[serde(default)]
+    pub resumes_at: Option<String>,
+}
+
+/// The IMAP commands an account's connections wrote, by verb, and those
+/// the wire guard refused (copy.md section 3): never an argument.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WireStatus {
+    pub sent: BTreeMap<String, u64>,
+    pub refused: BTreeMap<String, u64>,
+    /// Bytes read from the server.
+    pub received: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -182,6 +458,71 @@ pub struct CheckAnswer {
     pub altered_files: u64,
     /// The messages whose file is missing or altered, now marked damaged.
     pub damaged: Vec<LocalId>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AddAccountAnswer {
+    pub account: AccountId,
+    /// Where its copy will be.
+    pub store: PathBuf,
+    pub facts: CopyFacts,
+    /// Its copy has started already: added again, nothing to ask.
+    #[serde(default)]
+    pub started: bool,
+}
+
+/// The survey's facts, before the copy (S1, "Avant de copier"): what,
+/// where, how much space, how long. Bytes are the server's sizes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CopyFacts {
+    /// The server is Gmail.
+    pub gmail: bool,
+    /// Messages copied whole, and their bytes.
+    pub messages: u64,
+    pub bytes: u64,
+    /// Of those, the last 30 days'.
+    pub recent_messages: u64,
+    pub recent_bytes: u64,
+    /// Junk's, copied by their headers only.
+    pub junk_messages: u64,
+    /// Bytes free on the store's disk, where it says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub free_disk: Option<u64>,
+    /// Bytes the copy takes each rolling 24 hours.
+    pub budget: u64,
+    /// About how long the last 30 days take, and everything, in seconds.
+    pub recent_seconds: u64,
+    pub all_seconds: u64,
+    /// The account's storage on the server, where it says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quota: Option<QuotaFacts>,
+    /// `all_mail_hidden`, `folder_limit` (copy.md section 10).
+    #[serde(default)]
+    pub warnings: Vec<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QuotaFacts {
+    pub used: u64,
+    pub limit: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StartCopyAnswer {
+    /// What happens now, in plain words.
+    pub words: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CopyAnswer {
+    /// What happens now, in plain words.
+    pub words: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SetApartAnswer {
+    /// What happens now, in plain words.
+    pub words: String,
 }
 
 /// An answer to the request of the same `id`.

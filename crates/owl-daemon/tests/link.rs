@@ -27,7 +27,7 @@ async fn a_subscriber_is_woken_within_100_ms_of_a_commit() {
     let writer = daemon.connect(Origin::Window, None).await;
     let from = reader.subscribe(id("travail"), 0).await.unwrap().seq;
     // Told at once where the feed is: five messages stored.
-    let Some(Event::Changed { seq, .. }) = timeout(Duration::from_secs(5), reader.next_event())
+    let Some(Event::Changed { seq, .. }) = timeout(Duration::from_secs(5), changed(&reader))
         .await
         .unwrap()
     else {
@@ -50,7 +50,7 @@ async fn a_subscriber_is_woken_within_100_ms_of_a_commit() {
             .unwrap();
         // The commit is done when the answer comes.
         let committed = Instant::now();
-        let event = timeout(Duration::from_millis(100), reader.next_event())
+        let event = timeout(Duration::from_millis(100), changed(&reader))
             .await
             .unwrap_or_else(|_| panic!("not woken within 100 ms of gesture {i}"));
         let Some(Event::Changed { account, seq }) = event else {
@@ -190,5 +190,15 @@ async fn sigterm_during_gestures_leaves_each_done_or_not_done() {
     );
     for journal in &answered {
         assert!(states.iter().any(|(id, _)| id == journal), "{journal} lost");
+    }
+}
+
+/// The next `changed` event: the account's `sync` events come too.
+async fn changed(reader: &owl_link::Client) -> Option<Event> {
+    loop {
+        match reader.next_event().await? {
+            Event::Sync { .. } => continue,
+            event => return Some(event),
+        }
     }
 }

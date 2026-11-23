@@ -14,15 +14,43 @@ publish = false
 # Every dependency's version, declared once; a crate takes it with
 # `workspace = true`.
 [workspace.dependencies]
+owl-apart = { path = "crates/owl-apart" }
 owl-bench = { path = "crates/owl-bench" }
 owl-config = { path = "crates/owl-config" }
+owl-extract = { path = "crates/owl-extract" }
+owl-imap = { path = "crates/owl-imap" }
 owl-link = { path = "crates/owl-link" }
+owl-mcp = { path = "crates/owl-mcp" }
+owl-mime = { path = "crates/owl-mime" }
+owl-query = { path = "crates/owl-query" }
 owl-secrets = { path = "crates/owl-secrets" }
 owl-store = { path = "crates/owl-store" }
+owl-sync = { path = "crates/owl-sync" }
 owl-types = { path = "crates/owl-types" }
 
+# The attachments' text worker's readers (decision 0004, CONT-56).
+calamine = "0.38.0"
+pdf-extract = "0.12.1"
+quick-xml = "0.42.0"
+zip = { version = "9.8.1", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+async-imap = { version = "0.12.0", default-features = false, features = ["runtime-tokio"] }
+chardetng = "1.0.0"
+# Local time, for the words people read ("until about 14:20").
+chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
+encoding_rs = "0.8.35"
+html2text = "0.17.4"
+html5ever = "0.40.1"
 libc = "0.2.191"
+mail-parser = { version = "1.0.1", features = ["full_encoding"] }
+markup5ever_rcdom = "0.40.1"
+# Tests only: a certificate no system trusts.
+rcgen = { version = "0.14", default-features = false, features = ["crypto", "ring", "pem"] }
+simplecss = "0.2.2"
 rusqlite = { version = "0.43", features = ["bundled"] }
+# The MCP server (decision 0005, spike 11): the official Rust SDK, its
+# stdio transport; its client and child-process transport for the tests.
+rmcp = { version = "3.11", default-features = false, features = ["macros", "server", "transport-io"] }
+schemars = "1.2"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0.145"
 sha2 = "0.11.1"
@@ -30,7 +58,11 @@ unicode-normalization = "0.1.26"
 tempfile = "3.27"
 toml = "1.2"
 rustix = { version = "1.1", features = ["process", "std"] }
+rustls = { version = "0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
+rustls-native-certs = "0.8.5"
+socket2 = "0.6.5"
 tokio = { version = "1.54", default-features = false }
+tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring", "tls12"] }
 zbus = { version = "6.5", default-features = false, features = ["tokio"] }
 oo7 = { version = "0.7.3", default-features = false, features = ["tokio", "native_crypto"] }
 tracing = "0.1.44"

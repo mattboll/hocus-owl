@@ -8,7 +8,8 @@ use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
-use owl_types::{AccountId, Gesture};
+use owl_config::{Presence, SignInMethod};
+use owl_types::{AccountId, AgentsRead, Gesture};
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 use tokio::io::BufReader;
@@ -19,8 +20,13 @@ use tokio::task::JoinHandle;
 
 use crate::frame::{self, Read};
 use crate::message::{
-    CheckAnswer, ClientLine, Event, GestureAnswer, Hello, PROTOCOL, Problem, Request, ServerLine,
+    AddAccountAnswer, AppPassword, CheckAnswer, ClientLine, CopyAction, CopyAnswer, Event,
+    GestureAnswer, Hello, PROTOCOL, Problem, Request, ServerLine, SetApartAnswer, StartCopyAnswer,
     StatusAnswer, SubscribeAnswer, UndoAnswer, Welcome, answer_as,
+};
+use crate::reading::{
+    AccountsAnswer, AgentsRightsAnswer, AttachmentTextAnswer, AttachmentsAnswer, ChangesAnswer,
+    ConversationAnswer, SearchAnswer, SetApartListAnswer,
 };
 
 /// Events waiting to be read; past this, new ones are dropped (the change
@@ -74,15 +80,29 @@ impl fmt::Display for CallError {
 
 impl std::error::Error for CallError {}
 
-type Pending = Arc<Mutex<HashMap<u64, oneshot::Sender<Result<Value, Problem>>>>>;
+type Waiting = HashMap<u64, oneshot::Sender<Result<Value, Problem>>>;
+
+/// The calls waiting for their answer, until the connection ends: then
+/// every call fails at once, with why when the server said it.
+#[derive(Debug)]
+enum Calls {
+    Open(Waiting),
+    Ended(Option<Problem>),
+}
+
+impl Default for Calls {
+    fn default() -> Calls {
+        Calls::Open(Waiting::new())
+    }
+}
+
+type Pending = Arc<Mutex<Calls>>;
 
 pub struct Client {
     write: tokio::sync::Mutex<OwnedWriteHalf>,
     next_id: AtomicU64,
     pending: Pending,
     events: tokio::sync::Mutex<mpsc::Receiver<Event>>,
-    /// Why the connection ended, once it has.
-    ended: Arc<Mutex<Option<Problem>>>,
     reader: JoinHandle<()>,
     welcome: Welcome,
 }
@@ -110,15 +130,13 @@ impl Client {
             return Err(LinkError::Refused(Problem::protocol()));
         }
         let pending: Pending = Arc::default();
-        let ended = Arc::default();
         let (tx, rx) = mpsc::channel(EVENTS);
-        let reader = tokio::spawn(read_all(reader, pending.clone(), tx, Arc::clone(&ended)));
+        let reader = tokio::spawn(read_all(reader, pending.clone(), tx));
         Ok(Client {
             write: tokio::sync::Mutex::new(write),
             next_id: AtomicU64::new(1),
             pending,
             events: tokio::sync::Mutex::new(rx),
-            ended,
             reader,
             welcome,
         })
@@ -128,24 +146,37 @@ impl Client {
         &self.welcome
     }
 
+    /// The connection has ended: every call on it fails. A client that
+    /// lives long (the MCP server) connects again instead.
+    pub fn is_closed(&self) -> bool {
+        self.reader.is_finished()
+    }
+
     /// Any request; its `ok` value as it came.
     pub async fn call(&self, request: Request) -> Result<Value, CallError> {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
         let (tx, rx) = oneshot::channel();
-        lock(&self.pending).insert(id, tx);
+        match &mut *lock(&self.pending) {
+            Calls::Open(waiting) => {
+                waiting.insert(id, tx);
+            }
+            Calls::Ended(why) => return Err(ended(why.clone())),
+        }
         let line = ClientLine::Request { id, request }.to_line();
         let sent = frame::write_line(&mut *self.write.lock().await, &line).await;
         if let Err(e) = sent {
-            lock(&self.pending).remove(&id);
+            if let Calls::Open(waiting) = &mut *lock(&self.pending) {
+                waiting.remove(&id);
+            }
             return Err(CallError::Link(LinkError::Io(e)));
         }
         match rx.await {
             Ok(Ok(value)) => Ok(value),
             Ok(Err(problem)) => Err(CallError::Answer(problem)),
-            Err(_) => Err(CallError::Link(match lock(&self.ended).clone() {
-                Some(problem) => LinkError::Refused(problem),
-                None => LinkError::Closed,
-            })),
+            Err(_) => Err(match &*lock(&self.pending) {
+                Calls::Ended(why) => ended(why.clone()),
+                Calls::Open(_) => ended(None),
+            }),
         }
     }
 
@@ -180,6 +211,152 @@ impl Client {
 
     pub async fn check(&self, account: AccountId) -> Result<CheckAnswer, CallError> {
         self.typed(Request::Check { account }).await
+    }
+
+    pub async fn add_account(
+        &self,
+        name: &str,
+        address: &str,
+        sign_in: SignInMethod,
+        presence: Presence,
+        app_password: Option<AppPassword>,
+    ) -> Result<AddAccountAnswer, CallError> {
+        self.typed(Request::AddAccount {
+            name: name.to_owned(),
+            address: address.to_owned(),
+            sign_in,
+            presence,
+            app_password,
+        })
+        .await
+    }
+
+    pub async fn start_copy(&self, account: AccountId) -> Result<StartCopyAnswer, CallError> {
+        self.typed(Request::StartCopy { account }).await
+    }
+
+    pub async fn copy(
+        &self,
+        account: AccountId,
+        action: CopyAction,
+    ) -> Result<CopyAnswer, CallError> {
+        self.typed(Request::Copy { account, action }).await
+    }
+
+    /// Sets `conversation` apart for agents, or brings it back.
+    pub async fn set_apart(
+        &self,
+        account: AccountId,
+        conversation: &str,
+        on: bool,
+    ) -> Result<SetApartAnswer, CallError> {
+        self.typed(Request::SetApart {
+            account,
+            conversation: conversation.to_owned(),
+            on,
+        })
+        .await
+    }
+
+    /// What is set apart for agents in `account`, a page from `cursor` on.
+    pub async fn set_apart_list(
+        &self,
+        account: AccountId,
+        cursor: Option<String>,
+    ) -> Result<SetApartListAnswer, CallError> {
+        self.typed(Request::SetApartList { account, cursor }).await
+    }
+
+    pub async fn accounts(&self) -> Result<AccountsAnswer, CallError> {
+        self.typed(Request::Accounts).await
+    }
+
+    /// `account` is an id, or `all`.
+    pub async fn search(
+        &self,
+        account: &str,
+        query: &str,
+        limit: Option<u32>,
+        cursor: Option<String>,
+    ) -> Result<SearchAnswer, CallError> {
+        self.typed(Request::Search {
+            account: account.to_owned(),
+            query: query.to_owned(),
+            limit,
+            cursor,
+        })
+        .await
+    }
+
+    pub async fn conversation(
+        &self,
+        account: &str,
+        conversation: &str,
+        cursor: Option<String>,
+    ) -> Result<ConversationAnswer, CallError> {
+        self.typed(Request::Conversation {
+            account: account.to_owned(),
+            conversation: conversation.to_owned(),
+            cursor,
+        })
+        .await
+    }
+
+    /// Of a query's messages, or a conversation's: give one of the two.
+    pub async fn attachments(
+        &self,
+        account: &str,
+        query: Option<&str>,
+        conversation: Option<&str>,
+        limit: Option<u32>,
+        cursor: Option<String>,
+    ) -> Result<AttachmentsAnswer, CallError> {
+        self.typed(Request::Attachments {
+            account: account.to_owned(),
+            query: query.map(str::to_owned),
+            conversation: conversation.map(str::to_owned),
+            limit,
+            cursor,
+        })
+        .await
+    }
+
+    pub async fn attachment_text(
+        &self,
+        account: &str,
+        attachment: i64,
+        offset: u64,
+    ) -> Result<AttachmentTextAnswer, CallError> {
+        self.typed(Request::AttachmentText {
+            account: account.to_owned(),
+            attachment,
+            offset,
+        })
+        .await
+    }
+
+    pub async fn changes(
+        &self,
+        account: Option<&str>,
+        cursor: Option<String>,
+    ) -> Result<ChangesAnswer, CallError> {
+        self.typed(Request::Changes {
+            account: account.map(str::to_owned),
+            cursor,
+        })
+        .await
+    }
+
+    pub async fn set_agents_rights(
+        &self,
+        account: &str,
+        read: AgentsRead,
+    ) -> Result<AgentsRightsAnswer, CallError> {
+        self.typed(Request::SetAgentsRights {
+            account: account.to_owned(),
+            read,
+        })
+        .await
     }
 
     /// The next event; `None` once the connection has ended.
@@ -217,30 +394,37 @@ async fn read_all(
     mut reader: BufReader<OwnedReadHalf>,
     pending: Pending,
     events: mpsc::Sender<Event>,
-    ended: Arc<Mutex<Option<Problem>>>,
 ) {
     let mut buf = Vec::new();
-    loop {
+    let why = loop {
         match read_server_line(&mut reader, &mut buf).await {
             Ok(Some(ServerLine::Answer(answer))) => {
-                if let Some(tx) = lock(&pending).remove(&answer.id) {
+                if let Calls::Open(waiting) = &mut *lock(&pending)
+                    && let Some(tx) = waiting.remove(&answer.id)
+                {
                     let _ = tx.send(answer.outcome);
                 }
             }
             Ok(Some(ServerLine::Event(event))) => {
                 let _ = events.try_send(event);
             }
-            Ok(Some(ServerLine::Refused(problem))) => {
-                *lock(&ended) = Some(problem);
-                break;
-            }
+            Ok(Some(ServerLine::Refused(problem))) => break Some(problem),
             Ok(Some(ServerLine::Welcome(_)) | None) => {}
             Err(e) => {
                 tracing::debug!(error = %e, "the link ended");
-                break;
+                break None;
             }
         }
-    }
-    // Every call still waiting learns the connection ended.
-    lock(&pending).clear();
+    };
+    // Every call still waiting learns the connection ended, and every
+    // call after it fails at once.
+    *lock(&pending) = Calls::Ended(why);
+}
+
+/// A call on a connection that has ended.
+fn ended(why: Option<Problem>) -> CallError {
+    CallError::Link(match why {
+        Some(problem) => LinkError::Refused(problem),
+        None => LinkError::Closed,
+    })
 }

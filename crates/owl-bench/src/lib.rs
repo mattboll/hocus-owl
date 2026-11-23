@@ -1,27 +1,44 @@
 //! hocus-owl's test bench (foundations.md, section 8), for every crate's
 //! tests: a sandbox per test, helper programs stopped by their PID, a
 //! private D-Bus and keyring, a private Dovecot with "the phone", the fault
-//! proxy, and the Gmail gate. Tests only: it panics, with words that say
-//! what is wrong, where a program would handle the error.
+//! proxy and its Gmail layer, a fake GNOME Online Accounts, and the Gmail
+//! gate with the test account's phone. Tests only: it panics, with words that say what is wrong, where a
+//! program would handle the error.
 //!
 //! Start helpers from the test's own thread: their parent-death signal
 //! follows the thread that started them, so one started from a thread that
 //! ends early would die with it.
 
+pub mod attachments;
 mod dbus;
 mod dovecot;
 mod gate;
+mod gmail_layer;
+mod gmail_phone;
+mod goa;
 mod ours;
 mod process;
 mod proxy;
 mod sandbox;
+mod seed;
 
 pub use dbus::{ForeignBus, PrivateBus, PrivateKeyring, connect};
 pub use dovecot::{
-    Dovecot, DovecotSetup, PASSWORD, Phone, SPECIAL_USE, USER, alive, fixture, fixture_messages,
+    ALL_MAIL, Dovecot, DovecotSetup, PASSWORD, Phone, SPECIAL_USE, USER, alive, fixture,
+    fixture_messages,
 };
-pub use gate::{NoTestAccount, gmail_test_account, test_account_from};
+pub use gate::{
+    NoTestAccount, TEST_LABEL, developer_session_bus, gmail_test_account, labelled_test_account,
+    test_account_from,
+};
+pub use gmail_layer::{
+    Gmail, GmailControl, LIMITED, Locale, Refusal, XOAUTH2_CHALLENGE, XOAUTH2_REFUSED,
+    base64_decode, base64_encode, gmail_msgid,
+};
+pub use gmail_phone::{GmailPhone, RawGmail, small_mail};
+pub use goa::{FakeGoa, GOA_NAME, GOA_PATH, GoaAccount, Tokens};
 pub use ours::ours;
-pub use process::{Helper, MissingProgram, find_program, program};
-pub use proxy::{Direction, Event, Proxy};
+pub use process::{Helper, MissingProgram, die_with_parent, find_program, program};
+pub use proxy::{Command, Direction, Event, Proxy};
 pub use sandbox::Sandbox;
+pub use seed::Snapshot;

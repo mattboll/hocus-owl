@@ -1,0 +1,728 @@
+{
+ "parameters": [
+  {
+   "input": "attachment;",
+   "value": "attachment",
+   "params": {}
+  },
+  {
+   "input": "attachment; filename=basic",
+   "value": "attachment",
+   "params": {
+    "filename": "basic"
+   }
+  },
+  {
+   "input": "attachment; filename=\"\\\"\"",
+   "value": "attachment",
+   "params": {
+    "filename": "\""
+   }
+  },
+  {
+   "input": "attachment; filename=\"\\x\"",
+   "value": "attachment",
+   "params": {
+    "filename": "x"
+   }
+  },
+  {
+   "input": "attachment; filename=\"\"",
+   "value": "attachment",
+   "params": {
+    "filename": ""
+   }
+  },
+  {
+   "input": "attachment; filename=",
+   "value": "attachment",
+   "params": {
+    "filename": ""
+   }
+  },
+  {
+   "input": "attachment; filename X",
+   "value": "attachment",
+   "params": {}
+  },
+  {
+   "input": "attachment; filename = foo-A.html",
+   "value": "attachment",
+   "params": {
+    "filename": "foo-A.html"
+   }
+  },
+  {
+   "input": "attachment; filename=\"",
+   "value": "attachment",
+   "params": {
+    "filename": ""
+   }
+  },
+  {
+   "input": "attachment; filename=foo; trouble",
+   "value": "attachment",
+   "params": {
+    "filename": "foo"
+   }
+  },
+  {
+   "input": "attachment; filename=foo; trouble ",
+   "value": "attachment",
+   "params": {
+    "filename": "foo"
+   }
+  },
+  {
+   "input": "attachment",
+   "value": "attachment",
+   "params": {}
+  },
+  {
+   "input": "attachment; filename=foo",
+   "value": "attachment",
+   "params": {
+    "filename": "foo"
+   }
+  },
+  {
+   "input": "attachment; filename=\"foo\"",
+   "value": "attachment",
+   "params": {
+    "filename": "foo"
+   }
+  },
+  {
+   "input": "attachment; filename='foo'",
+   "value": "attachment",
+   "params": {
+    "filename": "'foo'"
+   }
+  },
+  {
+   "input": "attachment; filename=\"=?UTF-8?Q?foo?=\"",
+   "value": "attachment",
+   "params": {
+    "filename": "foo"
+   }
+  },
+  {
+   "input": "attachment; filename==?UTF-8?Q?foo?=",
+   "value": "attachment",
+   "params": {
+    "filename": "foo"
+   }
+  },
+  {
+   "input": "attachment; filename*=UTF-8''extended",
+   "value": "attachment",
+   "params": {
+    "filename": "extended"
+   }
+  },
+  {
+   "input": "attachment; filename=basic; filename*=UTF-8''extended",
+   "value": "attachment",
+   "params": {
+    "filename": "extended"
+   }
+  },
+  {
+   "input": "attachment; filename*=UTF-8''extended; filename=basic",
+   "value": "attachment",
+   "params": {
+    "filename": "extended"
+   }
+  },
+  {
+   "input": "attachment; filename*0=foo; filename*1=bar",
+   "value": "attachment",
+   "params": {
+    "filename": "foobar"
+   }
+  },
+  {
+   "input": "attachment; filename*0=first; filename*0=wrong; filename=basic",
+   "value": "attachment",
+   "params": {
+    "filename": "first"
+   }
+  },
+  {
+   "input": "attachment; filename*0=first; filename*1=second; filename*0=wrong",
+   "value": "attachment",
+   "params": {
+    "filename": "firstsecond"
+   }
+  },
+  {
+   "input": "attachment; filename=basic; filename*0=foo; filename*1=bar",
+   "value": "attachment",
+   "params": {
+    "filename": "foobar"
+   }
+  },
+  {
+   "input": "attachment; filename=basic; filename*0=first; filename*0=wrong; filename*=UTF-8''extended",
+   "value": "attachment",
+   "params": {
+    "filename": "extended"
+   }
+  },
+  {
+   "input": "attachment; filename=basic; filename*=UTF-8''extended; filename*0=foo; filename*1=bar",
+   "value": "attachment",
+   "params": {
+    "filename": "extended"
+   }
+  },
+  {
+   "input": "attachment; filename*0=foo; filename*2=bar",
+   "value": "attachment",
+   "params": {
+    "filename": "foo"
+   }
+  },
+  {
+   "input": "attachment; filename*0=foo; filename*01=bar",
+   "value": "attachment",
+   "params": {
+    "filename": "foo"
+   }
+  },
+  {
+   "input": "attachment; filename=basic; filename*0*=UTF-8''multi; filename*1=line; filename*2*=%20extended",
+   "value": "attachment",
+   "params": {
+    "filename": "multiline extended"
+   }
+  },
+  {
+   "input": "attachment; filename=basic; filename*0*=UTF-8''multi; filename*1=line; filename*3*=%20extended",
+   "value": "attachment",
+   "params": {
+    "filename": "multiline"
+   }
+  },
+  {
+   "input": "attachment; filename=basic; filename*0*=UTF-8''multi; filename*1=line; filename*0*=UTF-8''wrong; filename*1=bad; filename*2=evil",
+   "value": "attachment",
+   "params": {
+    "filename": "multiline"
+   }
+  },
+  {
+   "input": "attachment; filename=basic; filename*0=UTF-8''multi; filename*=UTF-8''extended; filename*1=line; filename*2*=%20extended",
+   "value": "attachment",
+   "params": {
+    "filename": "extended"
+   }
+  },
+  {
+   "input": "attachment; filename*0=UTF-8''unescaped; filename*1*=%20so%20includes%20UTF-8''%20in%20value",
+   "value": "attachment",
+   "params": {
+    "filename": "UTF-8''unescaped so includes UTF-8'' in value"
+   }
+  },
+  {
+   "input": "attachment; filename=basic; filename*0*=UTF-8''multi; filename*1=line; filename*0*=UTF-8''wrong; filename*1=bad; filename*2=evil",
+   "value": "attachment",
+   "params": {
+    "filename": "multiline"
+   }
+  },
+  {
+   "input": "attachment; filename=basic; filename*1=foo; filename*2=bar",
+   "value": "attachment",
+   "params": {
+    "filename": "basic"
+   }
+  },
+  {
+   "input": "attachment; filename=basic; filename*0*=UTF-8''0; filename*1=1; filename*2=2;filename*3=3;filename*4=4;filename*5=5;filename*6=6;filename*7=7;filename*8=8;filename*9=9;filename*10=a;filename*11=b;filename*12=c;filename*13=d;filename*14=e;filename*15=f",
+   "value": "attachment",
+   "params": {
+    "filename": "0123456789abcdef"
+   }
+  },
+  {
+   "input": "attachment; filename=basic; filename*0*=UTF-8''0; filename*1=1; filename*2=2;filename*3=3;filename*4=4;filename*5=5;filename*6=6;filename*7=7;filename*8=8;filename*9=9;filename*10=a;filename*11=b;filename*12=c;filename*14=e",
+   "value": "attachment",
+   "params": {
+    "filename": "0123456789abc"
+   }
+  },
+  {
+   "input": "attachment; filename*1=multi; filename*2=line; filename*3*=%20extended",
+   "value": "attachment",
+   "params": {}
+  },
+  {
+   "input": "attachment; filename=basic; filename*0*=UTF-8''0; filename*1=1; filename*2=2;filename*3=3;filename*4=4;filename*5=5;filename*6=6;filename*7=7;filename*8=8;filename*9=9;filename*10=a;filename*11=b;filename*12=c;filename*13=d;filename*15=f;filename*14=e",
+   "value": "attachment",
+   "params": {
+    "filename": "0123456789abcdef"
+   }
+  },
+  {
+   "input": "attachment; filename=basic; filename*0*=UTF-8''0; filename*1a=1",
+   "value": "attachment",
+   "params": {
+    "filename": "0"
+   }
+  },
+  {
+   "input": "attachment; filename=basic; filename*0*=UTF-8''0; filename*11111111111111111111111111111111111=1",
+   "value": "attachment",
+   "params": {
+    "filename": "0"
+   }
+  },
+  {
+   "input": "attachment; filename=basic; filename*0*=UTF-8''0; filename*-1=1",
+   "value": "attachment",
+   "params": {
+    "filename": "0"
+   }
+  },
+  {
+   "input": "attachment; filename=basic; filename*0=\"0\"; filename*1=1; filename*2*=%32",
+   "value": "attachment",
+   "params": {
+    "filename": "012"
+   }
+  },
+  {
+   "input": "attachment; filename=basic; filename**=UTF-8''0;",
+   "value": "attachment",
+   "params": {
+    "filename": "basic"
+   }
+  },
+  {
+   "input": "attachment; filename=IT839\u0004µ(m8)2.pdf;",
+   "value": "attachment",
+   "params": {
+    "filename": "IT839µ(m8)2.pdf"
+   }
+  },
+  {
+   "input": "attachment; filename*=utf-8''%41",
+   "value": "attachment",
+   "params": {
+    "filename": "A"
+   }
+  },
+  {
+   "input": "attachment; filename*=\"utf-8''%41\"",
+   "value": "attachment",
+   "params": {
+    "filename": "A"
+   }
+  },
+  {
+   "input": "attachment; filename *=utf-8''foo-%41",
+   "value": "attachment",
+   "params": {}
+  },
+  {
+   "input": "attachment; filename*=''foo",
+   "value": "attachment",
+   "params": {}
+  },
+  {
+   "input": "attachment; filename*=a''foo",
+   "value": "attachment",
+   "params": {}
+  },
+  {
+   "input": "attachment; filename*=UTF-8'foo-%41",
+   "value": "attachment",
+   "params": {
+    "filename": "foo-A"
+   }
+  },
+  {
+   "input": "attachment; filename*=foo-%41",
+   "value": "attachment",
+   "params": {}
+  },
+  {
+   "input": "attachment; filename*=UTF-8'foo-%41; filename=bar",
+   "value": "attachment",
+   "params": {
+    "filename": "foo-A"
+   }
+  },
+  {
+   "input": "attachment; filename*=ISO-8859-1''%c3%a4",
+   "value": "attachment",
+   "params": {
+    "filename": "Ã¤"
+   }
+  },
+  {
+   "input": "attachment; filename*=ISO-8859-1''%e2%82%ac",
+   "value": "attachment",
+   "params": {
+    "filename": "â‚¬"
+   }
+  },
+  {
+   "input": "attachment; filename*=UTF-8''A%e4B",
+   "value": "attachment",
+   "params": {}
+  },
+  {
+   "input": "attachment; filename*=UTF-8''A%e4B; filename=fallback",
+   "value": "attachment",
+   "params": {
+    "filename": "fallback"
+   }
+  },
+  {
+   "input": "attachment; filename*0*=UTF-8''A%e4B; filename=fallback",
+   "value": "attachment",
+   "params": {
+    "filename": "fallback"
+   }
+  },
+  {
+   "input": "attachment; filename*0*=ISO-8859-15''euro-sign%3d%a4; filename*=ISO-8859-1''currency-sign%3d%a4",
+   "value": "attachment",
+   "params": {
+    "filename": "currency-sign=¤"
+   }
+  },
+  {
+   "input": "attachment; filename*=ISO-8859-1''currency-sign%3d%a4; filename*0*=ISO-8859-15''euro-sign%3d%a4",
+   "value": "attachment",
+   "params": {
+    "filename": "currency-sign=¤"
+   }
+  },
+  {
+   "input": "attachment; filename=basic; filename*0=\"foo\"; filename*1=\"\\b\\a\\r\"",
+   "value": "attachment",
+   "params": {
+    "filename": "foobar"
+   }
+  },
+  {
+   "input": "attachment; filename=basic; filename*0=\"foo\"; filename*1=\"\\b\\a\\",
+   "value": "attachment",
+   "params": {
+    "filename": "fooba"
+   }
+  },
+  {
+   "input": "attachment; filename=\"\\b\\a\\",
+   "value": "attachment",
+   "params": {
+    "filename": "ba"
+   }
+  },
+  {
+   "input": "attachment; extension=bla filename=foo",
+   "value": "attachment",
+   "params": {
+    "extension": "bla"
+   }
+  },
+  {
+   "input": "attachment; filename==?ISO-8859-1?Q?foo-=E4.html?=",
+   "value": "attachment",
+   "params": {
+    "filename": "foo-ä.html"
+   }
+  },
+  {
+   "input": "attachment; filename=\"=?ISO-8859-1?Q?foo-=E4.html?=\"",
+   "value": "attachment",
+   "params": {
+    "filename": "foo-ä.html"
+   }
+  },
+  {
+   "input": "attachment; filename=\"=?ISO-8859-1?Q?foo-=E4.html?=\"; filename*=UTF-8''5987",
+   "value": "attachment",
+   "params": {
+    "filename": "5987"
+   }
+  },
+  {
+   "input": "attachment; filename*=UTF-8''%41%42%43%E2%80%AE%2E%74%78%74%2E%7A%69%70",
+   "value": "attachment",
+   "params": {
+    "filename": "ABC .txt.zip"
+   }
+  }
+ ],
+ "rfc2047_words": [
+  {
+   "input": "Test",
+   "expected": "Test"
+  },
+  {
+   "input": "Test 2",
+   "expected": "Test 2"
+  },
+  {
+   "input": "Basic  words",
+   "expected": "Basic  words"
+  },
+  {
+   "input": "Not a =? word",
+   "expected": "Not a =? word"
+  },
+  {
+   "input": "=?UTF-8?Q?Encoded?=",
+   "expected": "Encoded"
+  },
+  {
+   "input": "=?utf-8?Q??=",
+   "expected": ""
+  },
+  {
+   "input": "=?utf-8?Q??=  ",
+   "expected": ""
+  },
+  {
+   "input": "=?UTF-8?q?Encoded?=",
+   "expected": "Encoded"
+  },
+  {
+   "input": " =?UTF-8?q?EncodedFWS?= ",
+   "expected": "EncodedFWS"
+  },
+  {
+   "input": "=?ISO-8859-1?Q?oxyg=e8ne?=",
+   "expected": "oxygène"
+  },
+  {
+   "input": "=?UTF-8?B?QmFzZTY0?=",
+   "expected": "Base64"
+  },
+  {
+   "input": "=?UTF-8?b?QmFzZTY0?=",
+   "expected": "Base64"
+  },
+  {
+   "input": "=?UTF-8?Q?A_space?=",
+   "expected": "A space"
+  },
+  {
+   "input": "=?UTF-8?Q?A space?=",
+   "expected": "A space"
+  },
+  {
+   "input": "A =?UTF-8?Q?B?= C",
+   "expected": "A B C"
+  },
+  {
+   "input": "=?UTF-8?Q?A?= =?UTF-8?Q?B?=",
+   "expected": "AB"
+  },
+  {
+   "input": "=?UTF-8?Q?oxyg=c3=a8ne?=",
+   "expected": "oxygène"
+  },
+  {
+   "input": "=?utf-8?Q?oxyg=C3=A8ne?=",
+   "expected": "oxygène"
+  },
+  {
+   "input": "=?UTF-8?B?b3h5Z8OobmU=?=",
+   "expected": "oxygène"
+  },
+  {
+   "input": "=?UTF-8*fr?B?b3h5Z8OobmU=?=",
+   "expected": "oxygène"
+  },
+  {
+   "input": "=?BIG5?Q?=B9=CF=AE=D1=C0]SSCI=A4=CEJCR=B8=EA=AE=C6=AEw=C1=BF=B2=DF=A1A=A8=F3=A7U=B1z=A1u=B4=A3=A4=C9=AC=E3=A8s=AF=C0=BD=E8=BBP=AE=C4=B2v=A5H=A4=CE=A7=EB=BDZ=B5=A6=B2=A4=AA=BA=B9B=A5=CE=A1v=A1A=C5w=AA=EF=B3=F8=A6W=B0=D1=A5[=A1C?=",
+   "expected": "圖書館SSCI及JCR資料庫講習，協助您「提升研究素質與效率以及投稿策略的運用」，歡迎報名參加。"
+  },
+  {
+   "input": "=?UTF-8?Q?=f0ab?=",
+   "expected": "�ab"
+  },
+  {
+   "input": "=?UTF-8?Q?=f0?= ab",
+   "expected": "� ab"
+  },
+  {
+   "input": "=?UTF-8?Q?=ed=a0=bd=ed=b2=a9?=",
+   "expected": "������"
+  },
+  {
+   "input": "=?NoSuchCharset?Q?ab?=",
+   "expected": "=?NoSuchCharset?Q?ab?="
+  },
+  {
+   "input": "=?UTF-8?U?Encoded?=",
+   "expected": "=?UTF-8?U?Encoded?="
+  },
+  {
+   "input": "=?UTF-8?Q?Almost",
+   "expected": "=?UTF-8?Q?Almost"
+  },
+  {
+   "input": "=?UTF-8?B?8J+SqQ==?=",
+   "expected": "💩"
+  },
+  {
+   "input": "=?GB18030?B?lDnaMw==?=",
+   "expected": "💩"
+  },
+  {
+   "input": "=?UTF-8?Q?=f0=9f?= =?UTF-8?Q?=92=a9?=",
+   "expected": "💩"
+  },
+  {
+   "input": "=?UTF-8?B?8J+S?= =?UTF-8?B?qQ==?=",
+   "expected": "💩"
+  },
+  {
+   "input": "=?UTF-8?B?8J+S?= =?UTF-8?Q?=a9?=",
+   "expected": "💩"
+  },
+  {
+   "input": "=?UTF-8?B?8J+S?= =?ISO-8859-1?B?qQ==?=",
+   "expected": "�©"
+  },
+  {
+   "input": "=?UTF-8?Q?=f0?= =?UTF-8?Q?ab?=",
+   "expected": "�ab"
+  },
+  {
+   "input": "=?UTF-8?B?YfCfkqnwn5Kp8J+SqfCfkqnwn5Kp8J+SqfCfkqnvv70=?= =?UTF-8?B?77+9?=",
+   "expected": "a💩💩💩💩💩💩💩��"
+  },
+  {
+   "input": "=?UTF-8?Q?Invalid token?=",
+   "expected": "Invalid token"
+  },
+  {
+   "input": "AAA =?UTF-8?Q?bbb?= CCC =?UTF-8?Q?ddd?= EEE =?UTF-8?Q?fff?= GGG",
+   "expected": "AAA bbb CCC ddd EEE fff GGG"
+  },
+  {
+   "input": "=?UTF-8?B?4oiAICDiiIEgIOKIgiAg4oiDICDiiIQgIOKIhSAg4oiGICDiiIcgIOKIiCAg?=\n =?UTF-8?B?4oiJICDiiIogIOKIiyAg4oiMICDiiI0gIOKIjiAg4oiP?=",
+   "expected": "∀  ∁  ∂  ∃  ∄  ∅  ∆  ∇  ∈  ∉  ∊  ∋  ∌  ∍  ∎  ∏"
+  },
+  {
+   "input": "=?utf-8?Q?=E2=88=80__=E2=88=81__=E2=88=82__=E2=88=83__=E2=88=84__=E2?=\n =?utf-8?Q?=88=85__=E2=88=86__=E2=88=87__=E2=88=88__=E2=88=89__=E2=88?=\n =?utf-8?Q?=8A__=E2=88=8B__=E2=88=8C__=E2=88=8D__=E2=88=8E__=E2=88=8F?=",
+   "expected": "∀  ∁  ∂  ∃  ∄  ∅  ∆  ∇  ∈  ∉  ∊  ∋  ∌  ∍  ∎  ∏"
+  },
+  {
+   "input": "=?UTF-8?B?4oiAICDiiIEgIOKIgiAg4oiDICDiiIQgIOKIhSAg4oiGICDiiIcgIOKIiA==?=\n =?UTF-8?B?ICDiiIkgIOKIiiAg4oiLICDiiIwgIOKIjSAg4oiOICDiiI8=?=",
+   "expected": "∀  ∁  ∂  ∃  ∄  ∅  ∆  ∇  ∈  ∉  ∊  ∋  ∌  ∍  ∎  ∏"
+  },
+  {
+   "input": "=?UTF-8?b?4oiAICDiiIEgIOKIgiAg4oiDICDiiIQgIOKIhSAg4oiGICDiiIcgIOKIiA==?=\n =?UTF-8?b?ICDiiIkgIOKIiiAg4oiLICDiiIwgIOKIjSAg4oiOICDiiI8=?=",
+   "expected": "∀  ∁  ∂  ∃  ∄  ∅  ∆  ∇  ∈  ∉  ∊  ∋  ∌  ∍  ∎  ∏"
+  },
+  {
+   "input": "=?utf-8?Q?=E2=88=80__=E2=88=81__=E2=88=82__=E2=88=83__=E2=88=84__?=\n =?utf-8?Q?=E2=88=85__=E2=88=86__=E2=88=87__=E2=88=88__=E2=88=89__?=\n =?utf-8?Q?=E2=88=8A__=E2=88=8B__=E2=88=8C__=E2=88=8D__=E2=88=8E__?=\n =?utf-8?Q?=E2=88=8F?=",
+   "expected": "∀  ∁  ∂  ∃  ∄  ∅  ∆  ∇  ∈  ∉  ∊  ∋  ∌  ∍  ∎  ∏"
+  },
+  {
+   "input": "=?utf-8?q?=E2=88=80__=E2=88=81__=E2=88=82__=E2=88=83__=E2=88=84__?=\n =?utf-8?q?=E2=88=85__=E2=88=86__=E2=88=87__=E2=88=88__=E2=88=89__?=\n =?utf-8?q?=E2=88=8A__=E2=88=8B__=E2=88=8C__=E2=88=8D__=E2=88=8E__?=\n =?utf-8?q?=E2=88=8F?=",
+   "expected": "∀  ∁  ∂  ∃  ∄  ∅  ∆  ∇  ∈  ∉  ∊  ∋  ∌  ∍  ∎  ∏"
+  },
+  {
+   "input": "=?UTF-8?B?4oiAICDiiIEgIOKIgiAg4oiDICDiiIQgIOKIhSAg4oiGICDiiIcgIOKIiA===?=\n =?UTF-8?B?ICDiiIkgIOKIiiAg4oiLICDiiIwgIOKIjSAg4oiOICDiiI8=?=",
+   "expected": "∀  ∁  ∂  ∃  ∄  ∅  ∆  ∇  ∈  ∉  ∊  ∋  ∌  ∍  ∎  ∏"
+  },
+  {
+   "input": "=?UTF-8?B?Q29uc2lndW Ug dG9kbyBlbCBmw7p0Ym9sIA==?= =?iso-8859-1?B?Y2 9uI EZVU0nTTiBjb24g?= =?windows-1252?B?ZX N 0ZSBvZmVydPNu?=",
+   "expected": "Consigue todo el fútbol con FUSIÓN con este ofertón"
+  },
+  {
+   "input": "=?us-ascii?Q?=09Edward_Rosten?=",
+   "expected": "\tEdward Rosten"
+  },
+  {
+   "input": "=?us-ascii?Q?=3D=3FUTF-8=3FQ=3Ff=3DC3=3DBCr=3F=3D?=",
+   "expected": "=?UTF-8?Q?f=C3=BCr?="
+  },
+  {
+   "input": "=??B?Sy4gSC4gdm9uIFLDvGRlbg==?=",
+   "expected": "=??B?Sy4gSC4gdm9uIFLDvGRlbg==?="
+  },
+  {
+   "input": "=?ISO-2022-JP?B?GyRCJCIbKEI=?==?ISO-2022-JP?B?GyRCJCIbKEI=?=",
+   "expected": "ああ"
+  },
+  {
+   "input": "Split =?UTF-8?Q?=E2?= =?UTF-8?Q?=82=AC?= after first byte",
+   "expected": "Split € after first byte"
+  },
+  {
+   "input": "Split =?UTF-8?Q?=E2=82?= =?UTF-8?Q?=AC?= after second byte",
+   "expected": "Split € after second byte"
+  },
+  {
+   "input": "Byte missing =?UTF-8?Q?=E2=82?=",
+   "expected": "Byte missing �"
+  },
+  {
+   "input": "=?us-ascii?B?YWJjZA==?=",
+   "expected": "abcd"
+  },
+  {
+   "input": "=?us-ascii?B?YWJjZA=?=",
+   "expected": "abc"
+  },
+  {
+   "input": "=?us-ascii?B?Y=WJjZA==?=",
+   "expected": "abcd"
+  },
+  {
+   "input": "=?us-ascii?B?Y=WJj==ZA==?=",
+   "expected": "abcd"
+  },
+  {
+   "input": "=?us-ascii?B?YWJjZA===?=",
+   "expected": "abcd"
+  },
+  {
+   "input": "=?us-ascii?B?VGVzdA==?=",
+   "expected": "Test"
+  },
+  {
+   "input": "=?us-ascii?B?VGVzdA===?=",
+   "expected": "Test"
+  },
+  {
+   "input": "=?us-ascii?B?VGVzdA====?=",
+   "expected": "Test"
+  },
+  {
+   "input": "=?us-ascii?B?VGVzdA=====?=",
+   "expected": "Test"
+  },
+  {
+   "input": "=?us-ascii?B?VGVzdA======?=",
+   "expected": "Test"
+  },
+  {
+   "input": "=?us-ascii?B?VGVzdA========?=",
+   "expected": "Test"
+  },
+  {
+   "input": "=?us-ascii?B?VGVzdA=========?=",
+   "expected": "Test"
+  },
+  {
+   "input": "=?us-ascii?B?VGVzdA==========?=",
+   "expected": "Test"
+  },
+  {
+   "input": "=?us-ascii?B?VGVzdA===========?=",
+   "expected": "Test"
+  }
+ ]
+}

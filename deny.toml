@@ -26,7 +26,19 @@ exceptions = []
 
 [advisories]
 yanked = "deny"
-ignore = []
+# Each ignored advisory says why it does not apply, and what would end it.
+ignore = [
+    # Unmaintained, no vulnerability: async-imap's dates (owl-imap reads
+    # INTERNALDATE itself). Ends when async-imap leaves chrono.
+    { id = "RUSTSEC-2026-0543", reason = "chrono unmaintained, only through async-imap; no vulnerability" },
+    # Unmaintained, no vulnerability: async-imap's pin macros. Ends when
+    # async-imap moves to core::pin and pin-project.
+    { id = "RUSTSEC-2026-0441", reason = "pin-utils unmaintained, only through async-imap; no vulnerability" },
+    # Unmaintained, no vulnerability: lopdf's fonts, through pdf-extract,
+    # run only in the confined attachments' worker (CONT-56). Ends when
+    # lopdf moves to another font parser.
+    { id = "RUSTSEC-2026-0192", reason = "ttf-parser unmaintained, only through pdf-extract in hocus-owl-extract; no vulnerability" },
+]
 
 [bans]
 multiple-versions = "warn"

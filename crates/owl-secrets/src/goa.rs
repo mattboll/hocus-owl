@@ -1,0 +1,280 @@
+//! GNOME Online Accounts (decision 0006, spike 12, copy.md section 5): the
+//! account found by its id, else by its address; its flags checked; a token
+//! asked for each connection, held in memory only.
+
+use std::collections::HashMap;
+use std::time::{Duration, Instant};
+
+use oo7::zbus;
+use oo7::zbus::{OwnedObjectPath, OwnedVariant, Variant};
+use owl_types::same_identity;
+use sha2::{Digest, Sha256};
+
+use crate::keyring::is_absent;
+use crate::sign_in::{Credentials, SignIn, SignInOutcome, Who};
+use crate::{Secret, words};
+
+const GOA: &str = "org.gnome.OnlineAccounts";
+const GOA_PATH: &str = "/org/gnome/OnlineAccounts";
+const ACCOUNT: &str = "org.gnome.OnlineAccounts.Account";
+const OAUTH2_BASED: &str = "org.gnome.OnlineAccounts.OAuth2Based";
+/// GOA's refusal: the user must sign in again in GNOME's Settings.
+const NOT_AUTHORIZED: &str = "org.gnome.OnlineAccounts.Error.NotAuthorized";
+/// GOA asks Google over the network: a slow answer is not a dead one.
+const PATIENCE: Duration = Duration::from_secs(30);
+
+/// Signing in through GNOME's accounts.
+#[derive(Debug, Clone)]
+pub struct GoaSignIn {
+    bus: Bus,
+}
+
+#[derive(Debug, Clone)]
+enum Bus {
+    /// No session bus: GNOME's accounts cannot be reached.
+    None,
+    /// The session bus, at this address, connected to for each ask: GOA
+    /// may have come up, or been restarted, since the last one.
+    Session(String),
+    /// A test's private bus.
+    Private(zbus::Connection),
+}
+
+/// GOA's managed objects: interfaces and their properties, by path.
+type Objects = HashMap<OwnedObjectPath, HashMap<String, HashMap<String, OwnedVariant>>>;
+
+/// A Google account GOA has.
+struct Found {
+    path: OwnedObjectPath,
+    id: String,
+    identity: String,
+    mail_disabled: bool,
+    attention_needed: bool,
+}
+
+impl GoaSignIn {
+    /// GNOME's accounts on the session bus at `address`, the value of
+    /// `DBUS_SESSION_BUS_ADDRESS`; none when it is unset.
+    pub fn session(address: Option<String>) -> GoaSignIn {
+        GoaSignIn {
+            bus: address.map_or(Bus::None, Bus::Session),
+        }
+    }
+
+    /// GNOME's accounts on `connection`: a test's private bus.
+    pub fn on(connection: zbus::Connection) -> GoaSignIn {
+        GoaSignIn {
+            bus: Bus::Private(connection),
+        }
+    }
+
+    async fn connection(&self) -> Option<zbus::Connection> {
+        match &self.bus {
+            Bus::None => None,
+            Bus::Private(connection) => Some(connection.clone()),
+            Bus::Session(address) => zbus::connection::Builder::address(address.as_str())
+                .method_timeout(PATIENCE)
+                .build()
+                .await
+                .inspect_err(|error| tracing::warn!(%error, "no session bus"))
+                .ok(),
+        }
+    }
+}
+
+/// Whether GNOME's accounts have a Google account for an address.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum GoaLookup {
+    /// GNOME's id of the account.
+    Found(String),
+    /// GNOME's accounts answered, with no Google account for the address.
+    Missing,
+    /// They could not be asked: why, as signing in would say it.
+    Unanswered(SignInOutcome),
+}
+
+impl GoaSignIn {
+    /// The Google account GNOME's accounts have for `who`: by its id, else
+    /// by the dots rule. Its flags are not looked at: signing in does.
+    pub async fn find(&self, who: &Who<'_>) -> GoaLookup {
+        match self.lookup(who).await {
+            Ok((_, found)) => GoaLookup::Found(found.id),
+            Err(None) => GoaLookup::Missing,
+            Err(Some(outcome)) => GoaLookup::Unanswered(outcome),
+        }
+    }
+
+    /// The bus and the account; `Err(None)` when there is none for the
+    /// address.
+    async fn lookup(
+        &self,
+        who: &Who<'_>,
+    ) -> Result<(zbus::Connection, Found), Option<SignInOutcome>> {
+        let Some(connection) = self.connection().await else {
+            return Err(Some(SignInOutcome::Unavailable {
+                words: words::goa_unavailable(who.name),
+            }));
+        };
+        let objects = match call(&connection, GOA_PATH, OBJECT_MANAGER, "GetManagedObjects").await {
+            Ok(reply) => reply.body().deserialize::<Objects>(),
+            Err(e) => Err(e),
+        };
+        let objects = match objects {
+            Ok(objects) => objects,
+            Err(error) => return Err(Some(refused(who, &error))),
+        };
+        let mut found = google_accounts(&objects);
+        let by_id = who.goa_account.and_then(|id| {
+            found
+                .iter()
+                .position(|f| f.id == id && same_identity(&f.identity, who.address))
+        });
+        let at = by_id.or_else(|| {
+            found
+                .iter()
+                .position(|f| same_identity(&f.identity, who.address))
+        });
+        match at {
+            Some(at) => Ok((connection, found.swap_remove(at))),
+            None => Err(None),
+        }
+    }
+}
+
+impl SignIn for GoaSignIn {
+    async fn credentials(&self, who: &Who<'_>) -> SignInOutcome {
+        let account = who.account;
+        let (connection, found) = match self.lookup(who).await {
+            Ok(found) => found,
+            Err(Some(outcome)) => return outcome,
+            Err(None) => {
+                tracing::info!(%account, "no account of GNOME's for the address");
+                return SignInOutcome::NeedsSignIn {
+                    words: words::goa_missing(who.address),
+                };
+            }
+        };
+        if found.mail_disabled {
+            tracing::info!(%account, goa = found.id, "mail is off in GNOME's accounts");
+            return SignInOutcome::NeedsSignIn {
+                words: words::goa_mail_off(who.address),
+            };
+        }
+        if found.attention_needed {
+            tracing::info!(%account, goa = found.id, "GNOME's accounts need the user");
+            return SignInOutcome::NeedsSignIn {
+                words: words::google_asks_again(who.address),
+            };
+        }
+        let asked = Instant::now();
+        let token = async {
+            call(
+                &connection,
+                found.path.as_str(),
+                ACCOUNT,
+                "EnsureCredentials",
+            )
+            .await?;
+            let reply = call(
+                &connection,
+                found.path.as_str(),
+                OAUTH2_BASED,
+                "GetAccessToken",
+            )
+            .await?;
+            reply.body().deserialize::<(String, i32)>()
+        }
+        .await;
+        let (token, expires_in) = match token {
+            Ok(token) => token,
+            Err(error) => return refused(who, &error),
+        };
+        let lifetime = Duration::from_secs(u64::try_from(expires_in).unwrap_or(0));
+        tracing::debug!(
+            %account,
+            goa = found.id,
+            token = fingerprint(&token),
+            expires_in,
+            "token from GNOME's accounts"
+        );
+        SignInOutcome::Credentials(Credentials::oauth2(
+            who.address,
+            Secret::new(token),
+            asked,
+            lifetime,
+            &found.id,
+        ))
+    }
+}
+
+const OBJECT_MANAGER: &str = "org.freedesktop.DBus.ObjectManager";
+
+async fn call(
+    connection: &zbus::Connection,
+    path: &str,
+    interface: &str,
+    method: &str,
+) -> zbus::Result<zbus::Message> {
+    connection
+        .call_method(Some(GOA), path, Some(interface), method, &())
+        .await
+}
+
+/// GOA's error, as an outcome: absent, the user needed, or a passing
+/// failure. Its text is not logged: GOA's can name the account.
+fn refused(who: &Who<'_>, error: &zbus::Error) -> SignInOutcome {
+    let account = who.account;
+    let name = match error {
+        zbus::Error::MethodError(name, _, _) => Some(name.as_str()),
+        _ => None,
+    };
+    if is_absent(error) {
+        tracing::info!(%account, "GNOME's accounts are not running");
+        SignInOutcome::Unavailable {
+            words: words::goa_unavailable(who.name),
+        }
+    } else if name == Some(NOT_AUTHORIZED) {
+        tracing::info!(%account, "GNOME's accounts refused a token: the user must sign in");
+        SignInOutcome::NeedsSignIn {
+            words: words::google_asks_again(who.address),
+        }
+    } else {
+        tracing::warn!(%account, error = name.unwrap_or("not a D-Bus error"), "GNOME's accounts");
+        SignInOutcome::TryLater {
+            words: words::goa_silent(who.name),
+        }
+    }
+}
+
+fn google_accounts(objects: &Objects) -> Vec<Found> {
+    let mut found: Vec<Found> = objects
+        .iter()
+        .filter_map(|(path, interfaces)| {
+            let account = interfaces.get(ACCOUNT)?;
+            let text = |name: &str| match account.get(name).map(|v| &**v) {
+                Some(Variant::Str(s)) => Some(s.as_str().to_owned()),
+                _ => None,
+            };
+            let flag =
+                |name: &str| matches!(account.get(name).map(|v| &**v), Some(Variant::Bool(true)));
+            (text("ProviderType")? == "google").then(|| Found {
+                path: path.clone(),
+                id: text("Id").unwrap_or_default(),
+                identity: text("Identity").unwrap_or_default(),
+                mail_disabled: flag("MailDisabled"),
+                attention_needed: flag("AttentionNeeded"),
+            })
+        })
+        .collect();
+    // The same answer whatever order the bus gave them in.
+    found.sort_by(|a, b| a.id.cmp(&b.id));
+    found
+}
+
+/// What logs show of a token: the first 8 hex digits of its SHA-256.
+fn fingerprint(token: &str) -> String {
+    Sha256::digest(token.as_bytes())[..4]
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}

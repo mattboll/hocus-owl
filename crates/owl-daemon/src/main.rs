@@ -4,8 +4,16 @@
 //! in a writer thread of its own, then serves the local socket until
 //! SIGTERM; SIGHUP reads the configuration again.
 
+mod adding;
+mod apart;
+mod code;
 mod daemon;
+mod extract;
 mod lock;
+mod reading;
+mod rescan;
+mod rights;
+mod syncing;
 mod writer;
 
 use std::process::ExitCode;
@@ -14,8 +22,10 @@ use owl_config::{ConfigFile, Paths};
 use owl_link::Server;
 use tokio::signal::unix::{SignalKind, signal};
 
+use crate::adding::Network;
 use crate::daemon::{Daemon, Link};
 use crate::lock::Lock;
+use crate::syncing::Spawner;
 
 fn main() -> ExitCode {
     tracing_subscriber::fmt()
@@ -52,6 +62,13 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    let network = match network() {
+        Ok(network) => network,
+        Err(e) => {
+            tracing::error!("{e}");
+            return ExitCode::FAILURE;
+        }
+    };
     let (file, problem) = ConfigFile::open(&paths.config_file());
     if let Some(problem) = problem {
         tracing::error!(error = %problem, "the configuration does not read: no account");
@@ -66,10 +83,31 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    runtime.block_on(run(paths, file))
+    // The accounts' syncs run on the loop's own thread (`syncing::Spawner`).
+    let local = tokio::task::LocalSet::new();
+    runtime.block_on(local.run_until(async move {
+        let (spawner, spawning) = Spawner::new();
+        tokio::task::spawn_local(spawning);
+        run(paths, file, network, spawner).await
+    }))
 }
 
-async fn run(paths: Paths, file: ConfigFile) -> ExitCode {
+/// The session's bus, and the tests' IMAP server.
+fn network() -> Result<Network, String> {
+    let test_imap = match std::env::var("OWL_TEST_IMAP") {
+        Ok(addr) => Some(
+            addr.parse()
+                .map_err(|e| format!("OWL_TEST_IMAP is not an address and port: {e}"))?,
+        ),
+        Err(_) => None,
+    };
+    Ok(Network {
+        session_bus: std::env::var("DBUS_SESSION_BUS_ADDRESS").ok(),
+        test_imap,
+    })
+}
+
+async fn run(paths: Paths, file: ConfigFile, network: Network, spawner: Spawner) -> ExitCode {
     // Taken first: a signal during the stores' opening waits for the loop.
     let signals = (
         signal(SignalKind::terminate()),
@@ -80,7 +118,7 @@ async fn run(paths: Paths, file: ConfigFile) -> ExitCode {
         tracing::error!("cannot listen for signals");
         return ExitCode::FAILURE;
     };
-    let daemon = Daemon::start(paths.clone(), file).await;
+    let daemon = Daemon::start(paths.clone(), file, network, spawner).await;
     let socket = paths.socket();
     let server = match Server::bind(&socket, Link(daemon.clone())) {
         Ok(server) => server,
@@ -97,6 +135,24 @@ async fn run(paths: Paths, file: ConfigFile) -> ExitCode {
         "serving"
     );
     let serving = tokio::spawn(server.run());
+    // The attachments' text, one worker at a time, beside everything else.
+    let extracting = match extract::worker_program() {
+        Some(program) => Some(tokio::spawn(extract::run(
+            daemon.clone(),
+            program,
+            daemon.wake.clone(),
+        ))),
+        None => {
+            tracing::error!(
+                program = owl_extract::PROGRAM,
+                "the attachments' worker is not beside this program: their text stays unread"
+            );
+            None
+        }
+    };
+    // Messages stored before the set-apart rules, or checked under older
+    // ones, checked again: newest first, beside everything else.
+    let rescanning = tokio::spawn(rescan::run(daemon.clone()));
     let why = loop {
         tokio::select! {
             _ = term.recv() => break "SIGTERM",
@@ -108,6 +164,13 @@ async fn run(paths: Paths, file: ConfigFile) -> ExitCode {
     // No new client; a request already read is done before the writer
     // stops, or answered `stopping`.
     serving.abort();
+    // A worker running is killed with its task.
+    if let Some(extracting) = extracting {
+        extracting.abort();
+        let _ = extracting.await;
+    }
+    rescanning.abort();
+    let _ = rescanning.await;
     daemon.stop().await;
     if let Err(e) = std::fs::remove_file(&socket) {
         tracing::warn!(socket = %socket.display(), error = %e, "removing the socket");

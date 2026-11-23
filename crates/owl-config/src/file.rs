@@ -102,7 +102,7 @@ impl ConfigFile {
         let dir = self
             .path
             .parent()
-            .expect("the configuration file is in a folder");
+            .ok_or_else(|| write_error(io::Error::other("the file names no folder")))?;
         DirBuilder::new()
             .recursive(true)
             .mode(0o700)

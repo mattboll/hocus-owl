@@ -28,9 +28,9 @@ spans; dates under `TZ=UTC` and `TZ=Europe/Paris` with a fixed clock;
 and `Re:` read as words.
 **Size**: M
 
-## 2. Store: migration 0003 and the search
+## 2. Store: migration 0004 and the search
 
-**What**: migration 0003 (section 8): `apart`, `apart_version`,
+**What**: migration 0004 (section 8): `apart`, `apart_version`,
 `snippet` on `messages`, `apart_by_hand`, the grouping and reply indexes,
 `meta.apart_version`, with its test (a version-2 store with rows,
 migrated, every row kept). `owl-store` runs an `owl-query` query: FTS5

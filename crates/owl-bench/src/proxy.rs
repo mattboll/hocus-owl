@@ -7,6 +7,9 @@
 //! A test scripts it through its methods, at any moment, and reads back what
 //! it did ([`Proxy::record`]). Plain threads and blocking sockets: it works
 //! under any test, with or without a runtime.
+//!
+//! [`Proxy::gmail`] starts it with the Gmail layer ([`crate::gmail_layer`])
+//! between its faults.
 
 use std::collections::BTreeMap;
 use std::io::{ErrorKind, Read, Write};
@@ -14,6 +17,8 @@ use std::net::{Ipv4Addr, Shutdown, SocketAddr, TcpListener, TcpStream};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
+
+use crate::gmail_layer::{self, Gmail, GmailControl, Out};
 
 /// Which way bytes go.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -70,10 +75,39 @@ pub enum Event {
         conn: u64,
         bytes: u64,
     },
+    /// The client closed its side, or its socket died, while the server's
+    /// was open.
+    ClientClosed {
+        conn: u64,
+    },
+    /// The command never reached the server: the proxy answered `NO` (see
+    /// [`Proxy::answer_no`]).
+    AnsweredNo {
+        conn: u64,
+        tag: String,
+        command: String,
+    },
     /// Both ways ended.
     Closed {
         conn: u64,
     },
+}
+
+/// A command a client wrote, as it wrote it (before the Gmail layer), and
+/// the bytes the client was sent while it was the connection's last: our
+/// client sends one command at a time, so they are its answer's.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Command {
+    pub conn: u64,
+    pub tag: String,
+    /// `UID FETCH`, `EXAMINE`…
+    pub verb: String,
+    /// The line without its CRLF; a sign-in's verb only, never its
+    /// secrets.
+    pub line: String,
+    /// When the proxy read it.
+    pub at: Instant,
+    pub to_client: u64,
 }
 
 /// The fault proxy. Stopped, its connections cut, when dropped.
@@ -102,11 +136,16 @@ struct State {
     /// connection.
     cut_after_answer: Vec<String>,
     drop_command: Vec<String>,
+    /// Commands answered `NO` with these words, by the proxy.
+    answer_no: Vec<(String, String)>,
     /// The budget a new connection gets, while one is armed.
     budget: Option<u64>,
+    /// The Gmail layer's settings, when it is on.
+    gmail: Option<gmail_layer::Settings>,
     next: u64,
     conns: BTreeMap<u64, Conn>,
     record: Vec<Event>,
+    commands: Vec<Command>,
 }
 
 #[derive(Debug)]
@@ -121,6 +160,10 @@ struct Conn {
     budget: Option<Budget>,
     /// Ways still running, of two.
     ways: u8,
+    /// Its state in the Gmail layer, when it is on.
+    gmail: Option<gmail_layer::Session>,
+    /// Its last command, in [`State::commands`].
+    current: Option<usize>,
 }
 
 /// Bytes from the server a connection may carry.
@@ -147,10 +190,21 @@ impl Conn {
 impl Proxy {
     /// A proxy on a free port of 127.0.0.1, to `target`.
     pub fn start(target: SocketAddr) -> Proxy {
+        Proxy::launch(target, None)
+    }
+
+    /// A proxy to `target`, the Dovecot of [`crate::Sandbox::gmail_dovecot`],
+    /// that speaks as Gmail does.
+    pub fn gmail(target: SocketAddr, layer: Gmail) -> Proxy {
+        Proxy::launch(target, Some(layer.settings()))
+    }
+
+    fn launch(target: SocketAddr, gmail: Option<gmail_layer::Settings>) -> Proxy {
         let listener =
             TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).expect("a port on 127.0.0.1 for the proxy");
         let addr = listener.local_addr().expect("the proxy's address");
         let shared = Arc::new(Shared::default());
+        shared.lock().gmail = gmail;
         let accept = {
             let shared = Arc::clone(&shared);
             std::thread::Builder::new()
@@ -202,6 +256,18 @@ impl Proxy {
             .lock()
             .drop_command
             .push(command.to_ascii_uppercase());
+    }
+
+    /// The next `times` `command`s, on any connection, never reach the
+    /// server: the proxy answers each `tag NO words` (`[UNAVAILABLE]…`,
+    /// SYNC-52), and the connection goes on.
+    pub fn answer_no(&self, command: &str, words: &str, times: usize) {
+        let mut state = self.shared.lock();
+        for _ in 0..times {
+            state
+                .answer_no
+                .push((command.to_ascii_uppercase(), words.to_owned()));
+        }
     }
 
     /// Holds each piece of what goes `direction` for `by` before passing
@@ -263,9 +329,59 @@ impl Proxy {
         }
     }
 
+    /// The Gmail layer, to script; the test fails if the proxy has none.
+    pub fn gmail_layer(&self) -> GmailControl<'_> {
+        assert!(
+            self.shared.lock().gmail.is_some(),
+            "this proxy has no Gmail layer: start it with Proxy::gmail"
+        );
+        GmailControl { proxy: self }
+    }
+
+    pub(crate) fn with_gmail(&self, f: impl FnOnce(&mut gmail_layer::Settings)) {
+        f(self.shared.lock().gmail.as_mut().expect("a Gmail layer"));
+    }
+
+    /// Cuts each open connection whose Gmail layer's session `cut` names;
+    /// how many.
+    pub(crate) fn cut_where(
+        &self,
+        cut: impl Fn(&gmail_layer::Settings, &gmail_layer::Session) -> bool,
+    ) -> usize {
+        let mut state = self.shared.lock();
+        let State {
+            conns,
+            gmail,
+            record,
+            ..
+        } = &mut *state;
+        let Some(settings) = gmail.as_ref() else {
+            return 0;
+        };
+        let mut n = 0;
+        for (id, c) in conns.iter_mut() {
+            if !c.cut
+                && c.gmail
+                    .as_ref()
+                    .is_some_and(|session| cut(settings, session))
+            {
+                c.cut();
+                record.push(Event::Cut { conn: *id });
+                n += 1;
+            }
+        }
+        self.shared.changed.notify_all();
+        n
+    }
+
     /// What it did, so far.
     pub fn record(&self) -> Vec<Event> {
         self.shared.lock().record.clone()
+    }
+
+    /// The commands clients wrote, so far, with what each was answered.
+    pub fn commands(&self) -> Vec<Command> {
+        self.shared.lock().commands.clone()
     }
 
     /// Waits until the record satisfies `done`, and gives it; fails the test
@@ -355,6 +471,10 @@ fn accept_loop(listener: &TcpListener, target: SocketAddr, shared: &Arc<Shared>)
             continue;
         };
         let _ = client.set_nodelay(true);
+        // What the proxy counts as sent is what it wrote: little may wait
+        // in its own socket, so a client killed costs what it had been
+        // sent, near enough (S30's tests).
+        let _ = rustix::net::sockopt::set_socket_send_buffer_size(&client, 16 * 1024);
         let _ = server.set_nodelay(true);
         let streams = (|| {
             Some((
@@ -368,6 +488,10 @@ fn accept_loop(listener: &TcpListener, target: SocketAddr, shared: &Arc<Shared>)
             continue;
         };
         let budget = Budget::new(state.budget);
+        let gmail = state
+            .gmail
+            .as_ref()
+            .map(|_| gmail_layer::Session::default());
         state.conns.insert(
             conn,
             Conn {
@@ -378,21 +502,30 @@ fn accept_loop(listener: &TcpListener, target: SocketAddr, shared: &Arc<Shared>)
                 watched: Vec::new(),
                 budget,
                 ways: 2,
+                gmail,
+                current: None,
             },
         );
         state.record.push(Event::Accepted { conn });
         shared.changed.notify_all();
         drop(state);
 
+        // Both ways write to the client: the layer's own answers go up the
+        // way commands come. One whole piece at a time.
+        let client = Arc::new(Mutex::new(down_to));
         let mut pumps = shared.pumps.lock().unwrap_or_else(|e| e.into_inner());
-        for (direction, from, to) in [
-            (Direction::ToServer, up_from, up_to),
-            (Direction::ToClient, down_from, down_to),
+        for (direction, from) in [
+            (Direction::ToServer, up_from),
+            (Direction::ToClient, down_from),
         ] {
             let shared = Arc::clone(shared);
+            let ends = Ends {
+                server: up_to.try_clone().ok(),
+                client: Arc::clone(&client),
+            };
             let pump = std::thread::Builder::new()
                 .name(format!("proxy-{conn}"))
-                .spawn(move || pump(&shared, conn, direction, from, to))
+                .spawn(move || pump(&shared, conn, direction, from, ends))
                 .expect("cannot start a proxy thread");
             pumps.push(pump);
         }
@@ -401,57 +534,78 @@ fn accept_loop(listener: &TcpListener, target: SocketAddr, shared: &Arc<Shared>)
 
 /// What to do with a piece of the stream.
 enum Verdict {
-    /// Pass these bytes, then go on.
-    Pass(Vec<u8>),
-    /// Pass these bytes, then cut.
-    PassThenStop(Vec<u8>),
+    /// Pass it, then go on.
+    Pass(Piece),
+    /// Pass nothing: answer the client this instead, then go on.
+    Answer(Vec<u8>),
+    /// Pass it, then cut.
+    PassThenStop(Piece),
     /// Pass nothing more.
     Stop,
 }
 
+/// Where a way writes.
+struct Ends {
+    server: Option<TcpStream>,
+    client: Arc<Mutex<TcpStream>>,
+}
+
 /// One way of one connection.
-fn pump(shared: &Shared, conn: u64, direction: Direction, mut from: TcpStream, mut to: TcpStream) {
+fn pump(shared: &Shared, conn: u64, direction: Direction, mut from: TcpStream, mut ends: Ends) {
     let mut framer = Framer::default();
     let mut buf = vec![0u8; 16 * 1024];
     let mut pieces = Vec::new();
+    let mut ended_by_client = false;
     'read: loop {
         let n = match from.read(&mut buf) {
-            Ok(0) => break,
+            Ok(0) => {
+                ended_by_client = direction == Direction::ToServer;
+                break;
+            }
             Ok(n) => n,
             Err(e) if e.kind() == ErrorKind::Interrupted => continue,
-            Err(_) => break,
+            Err(_) => {
+                ended_by_client = direction == Direction::ToServer;
+                break;
+            }
         };
         framer.push(&buf[..n], &mut pieces);
         for piece in pieces.drain(..) {
-            let (verdict, delay) = judge(shared, conn, direction, piece);
-            if !delay.is_zero() {
-                std::thread::sleep(delay);
-            }
-            match verdict {
-                Verdict::Pass(bytes) => {
-                    if shared.lock().conns.get(&conn).is_none_or(|c| c.cut) {
-                        break 'read;
-                    }
-                    if to.write_all(&bytes).is_err() {
-                        break 'read;
-                    }
-                }
-                Verdict::PassThenStop(bytes) => {
-                    let _ = to.write_all(&bytes);
-                    cut(shared, conn);
-                    break 'read;
-                }
-                Verdict::Stop => {
-                    cut(shared, conn);
-                    break 'read;
-                }
+            let go_on = match direction {
+                Direction::ToServer => to_server(shared, conn, piece, &mut ends),
+                Direction::ToClient => layer_down(shared, conn, piece)
+                    .into_iter()
+                    .all(|piece| to_client(shared, conn, piece, &ends.client)),
+            };
+            if !go_on {
+                break 'read;
             }
         }
     }
     // One side gone, the connection is over: IMAP has no half-closed
     // connections. What was written still reaches the other side.
-    let _ = to.shutdown(Shutdown::Write);
+    match direction {
+        Direction::ToServer => {
+            if let Some(server) = &ends.server {
+                let _ = server.shutdown(Shutdown::Write);
+            }
+        }
+        Direction::ToClient => {
+            let client = ends.client.lock().unwrap_or_else(|e| e.into_inner());
+            let _ = client.shutdown(Shutdown::Write);
+        }
+    }
     let mut state = shared.lock();
+    // Only when the client went first: after the server's end, its close
+    // is the answer to it.
+    if ended_by_client
+        && state
+            .conns
+            .get(&conn)
+            .is_some_and(|c| !c.cut && c.ways == 2)
+    {
+        state.record.push(Event::ClientClosed { conn });
+    }
     if let Some(c) = state.conns.get_mut(&conn) {
         let _ = c.client.shutdown(Shutdown::Both);
         let _ = c.server.shutdown(Shutdown::Both);
@@ -462,6 +616,110 @@ fn pump(shared: &Shared, conn: u64, direction: Direction, mut from: TcpStream, m
         }
     }
     shared.changed.notify_all();
+}
+
+/// A piece of a command: the faults judge it as the client wrote it, then
+/// the layer, if on, makes it what Dovecot gets and may answer itself.
+/// Whether the way goes on.
+fn to_server(shared: &Shared, conn: u64, piece: Piece, ends: &mut Ends) -> bool {
+    let (verdict, delay) = judge(shared, conn, Direction::ToServer, piece);
+    if !delay.is_zero() {
+        std::thread::sleep(delay);
+    }
+    let (piece, then_stop) = match verdict {
+        Verdict::Pass(piece) => (piece, false),
+        Verdict::PassThenStop(piece) => (piece, true),
+        Verdict::Answer(bytes) => {
+            return to_client(shared, conn, Piece::whole(bytes), &ends.client);
+        }
+        Verdict::Stop => {
+            cut(shared, conn);
+            return false;
+        }
+    };
+    for out in layer_up(shared, conn, piece) {
+        match out {
+            Out::Server(bytes) => {
+                if shared.lock().conns.get(&conn).is_none_or(|c| c.cut) {
+                    return false;
+                }
+                let Some(server) = &mut ends.server else {
+                    return false;
+                };
+                if server.write_all(&bytes).is_err() {
+                    return false;
+                }
+            }
+            Out::Client(bytes) => {
+                if !to_client(shared, conn, Piece::whole(bytes), &ends.client) {
+                    return false;
+                }
+            }
+            Out::Close => {
+                cut(shared, conn);
+                return false;
+            }
+        }
+    }
+    if then_stop {
+        cut(shared, conn);
+    }
+    !then_stop
+}
+
+/// A piece of an answer, the layer's or the server's past the layer: the
+/// faults judge it as the client would read it. Whether the way goes on.
+fn to_client(shared: &Shared, conn: u64, piece: Piece, client: &Mutex<TcpStream>) -> bool {
+    let (verdict, delay) = judge(shared, conn, Direction::ToClient, piece);
+    if !delay.is_zero() {
+        std::thread::sleep(delay);
+    }
+    match verdict {
+        Verdict::Pass(piece) => {
+            if shared.lock().conns.get(&conn).is_none_or(|c| c.cut) {
+                return false;
+            }
+            let mut client = client.lock().unwrap_or_else(|e| e.into_inner());
+            client.write_all(&piece.bytes).is_ok()
+        }
+        Verdict::PassThenStop(piece) => {
+            let mut client = client.lock().unwrap_or_else(|e| e.into_inner());
+            let _ = client.write_all(&piece.bytes);
+            drop(client);
+            cut(shared, conn);
+            false
+        }
+        Verdict::Answer(bytes) => {
+            let mut client = client.lock().unwrap_or_else(|e| e.into_inner());
+            client.write_all(&bytes).is_ok()
+        }
+        Verdict::Stop => {
+            cut(shared, conn);
+            false
+        }
+    }
+}
+
+/// What the Gmail layer makes of a piece of a command; the piece as it is
+/// without the layer.
+fn layer_up(shared: &Shared, conn: u64, piece: Piece) -> Vec<Out> {
+    let mut state = shared.lock();
+    let State { conns, gmail, .. } = &mut *state;
+    match (gmail, conns.get_mut(&conn).and_then(|c| c.gmail.as_mut())) {
+        (Some(settings), Some(session)) => gmail_layer::up(settings, session, piece),
+        _ => vec![Out::Server(piece.bytes)],
+    }
+}
+
+/// The whole answers the Gmail layer makes of a piece from the server; the
+/// piece as it is without the layer.
+fn layer_down(shared: &Shared, conn: u64, piece: Piece) -> Vec<Piece> {
+    let mut state = shared.lock();
+    let State { conns, gmail, .. } = &mut *state;
+    match (gmail, conns.get_mut(&conn).and_then(|c| c.gmail.as_mut())) {
+        (Some(settings), Some(session)) => gmail_layer::down(settings, session, piece),
+        _ => vec![piece],
+    }
 }
 
 fn cut(shared: &Shared, conn: u64) {
@@ -491,8 +749,10 @@ fn judge(shared: &Shared, conn: u64, direction: Direction, piece: Piece) -> (Ver
     let State {
         conns,
         record,
+        commands,
         cut_after_answer,
         drop_command,
+        answer_no,
         delay_to_server,
         delay_to_client,
         ..
@@ -504,6 +764,32 @@ fn judge(shared: &Shared, conn: u64, direction: Direction, piece: Piece) -> (Ver
             if piece.starts_line
                 && let Some((tag, command)) = command(&piece.bytes)
             {
+                let line = if matches!(command.as_str(), "LOGIN" | "AUTHENTICATE") {
+                    format!("{tag} {command}")
+                } else {
+                    String::from_utf8_lossy(&piece.bytes).trim_end().to_owned()
+                };
+                c.current = Some(commands.len());
+                commands.push(Command {
+                    conn,
+                    tag: tag.clone(),
+                    verb: command.clone(),
+                    line,
+                    at: Instant::now(),
+                    to_client: 0,
+                });
+                if let Some(i) = answer_no.iter().position(|(d, _)| *d == command) {
+                    let (_, words) = answer_no.remove(i);
+                    record.push(Event::AnsweredNo {
+                        conn,
+                        tag: tag.clone(),
+                        command,
+                    });
+                    return (
+                        Verdict::Answer(format!("{tag} NO {words}\r\n").into_bytes()),
+                        delay,
+                    );
+                }
                 if let Some(i) = drop_command.iter().position(|d| *d == command) {
                     drop_command.remove(i);
                     record.push(Event::Dropped { conn, tag, command });
@@ -516,10 +802,13 @@ fn judge(shared: &Shared, conn: u64, direction: Direction, piece: Piece) -> (Ver
                     c.watched.push((tag, command));
                 }
             }
-            (Verdict::Pass(piece.bytes), delay)
+            (Verdict::Pass(piece), delay)
         }
         Direction::ToClient => {
             let delay = *delay_to_client;
+            if let Some(current) = c.current {
+                commands[current].to_client += piece.bytes.len() as u64;
+            }
             if piece.starts_line
                 && let Some(i) = c
                     .watched
@@ -539,24 +828,24 @@ fn judge(shared: &Shared, conn: u64, direction: Direction, piece: Piece) -> (Ver
             if let Some(budget) = &mut c.budget {
                 let len = piece.bytes.len() as u64;
                 if len >= budget.left {
-                    let mut bytes = piece.bytes;
-                    bytes.truncate(budget.left as usize);
+                    let mut piece = piece;
+                    piece.bytes.truncate(budget.left as usize);
                     record.push(Event::BudgetSpent {
                         conn,
                         bytes: budget.bytes,
                     });
-                    return (Verdict::PassThenStop(bytes), delay);
+                    return (Verdict::PassThenStop(piece), delay);
                 }
                 budget.left -= len;
             }
-            (Verdict::Pass(piece.bytes), delay)
+            (Verdict::Pass(piece), delay)
         }
     }
 }
 
 /// A command line's tag and command, the command in capitals with `UID`'s
 /// own: `("a3", "UID MOVE")`.
-fn command(line: &[u8]) -> Option<(String, String)> {
+pub(crate) fn command(line: &[u8]) -> Option<(String, String)> {
     let line = std::str::from_utf8(line).ok()?;
     let mut words = line.split_ascii_whitespace();
     let tag = words.next()?.to_owned();
@@ -576,11 +865,28 @@ fn is_tagged(line: &[u8], tag: &str) -> bool {
 
 /// A piece of one way's stream: a whole line, or a part of a literal.
 #[derive(Debug, PartialEq, Eq)]
-struct Piece {
-    bytes: Vec<u8>,
+pub(crate) struct Piece {
+    pub(crate) bytes: Vec<u8>,
     /// A line that begins a command or an answer, not one that goes on
     /// after a literal, nor a literal's bytes.
-    starts_line: bool,
+    pub(crate) starts_line: bool,
+    /// A literal's bytes.
+    pub(crate) literal: bool,
+    /// A line that announces no literal: the command or answer ends with
+    /// it.
+    pub(crate) ends: bool,
+}
+
+impl Piece {
+    /// A whole command or answer, literals and all.
+    pub(crate) fn whole(bytes: Vec<u8>) -> Piece {
+        Piece {
+            bytes,
+            starts_line: true,
+            literal: false,
+            ends: true,
+        }
+    }
 }
 
 /// Cuts a way's stream into lines and literals (`{N}`, `{N+}`, `~{N}`), so
@@ -611,6 +917,8 @@ impl Framer {
                 out.push(Piece {
                     bytes: data[..take].to_vec(),
                     starts_line: false,
+                    literal: true,
+                    ends: false,
                 });
                 self.literal -= take as u64;
                 data = &data[take..];
@@ -625,6 +933,8 @@ impl Framer {
                     out.push(Piece {
                         bytes: line,
                         starts_line: self.starts_line,
+                        literal: false,
+                        ends: literal.is_none(),
                     });
                     match literal {
                         Some(len) => {

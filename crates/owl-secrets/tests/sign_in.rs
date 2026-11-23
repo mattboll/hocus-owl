@@ -2,13 +2,21 @@ use std::io::Write;
 use std::sync::{Arc, Mutex};
 
 use owl_bench::Sandbox;
-use owl_secrets::{
-    AppPasswordSignIn, Credentials, GoaSignIn, Keyring, Secret, SignIn, SignInOutcome,
-};
+use owl_secrets::{AppPasswordSignIn, Credentials, Keyring, Secret, SignIn, SignInOutcome, Who};
+use owl_types::AccountId;
 
 use crate::account;
 
 const ADDRESS: &str = "ada@example.com";
+
+fn who(account: &AccountId) -> Who<'_> {
+    Who {
+        account,
+        name: "Travail",
+        address: ADDRESS,
+        goa_account: None,
+    }
+}
 
 #[tokio::test]
 async fn a_missing_secret_service_is_unavailable() {
@@ -16,15 +24,14 @@ async fn a_missing_secret_service_is_unavailable() {
     // A bus, and no keyring on it.
     let bus = sandbox.bus();
     let sign_in = AppPasswordSignIn::new(Keyring::on(bus.connection().await));
-    let outcome = sign_in.credentials(&account("travail"), ADDRESS).await;
+    let outcome = sign_in.credentials(&who(&account("travail"))).await;
     let SignInOutcome::Unavailable { words } = outcome else {
         panic!("{outcome:?}")
     };
-    assert!(words.starts_with("No keyring is running"), "{words}");
-
-    // GNOME's accounts wait for Sprint 3, and say so.
-    let outcome = GoaSignIn.credentials(&account("travail"), ADDRESS).await;
-    assert!(matches!(outcome, SignInOutcome::Unavailable { words } if words.contains("Sprint 3")));
+    assert!(
+        words.as_str().starts_with("No keyring is running"),
+        "{words}"
+    );
 }
 
 #[tokio::test]
@@ -39,7 +46,7 @@ async fn a_removed_secret_needs_sign_in() {
         .store_app_password(&travail, &Secret::new("an-app-password"))
         .await
         .unwrap();
-    let outcome = sign_in.credentials(&travail, ADDRESS).await;
+    let outcome = sign_in.credentials(&who(&travail)).await;
     let SignInOutcome::Credentials(Credentials::AppPassword { user, password }) = outcome else {
         panic!("{outcome:?}")
     };
@@ -49,7 +56,7 @@ async fn a_removed_secret_needs_sign_in() {
     );
 
     keyring.remove_app_password(&travail).await.unwrap();
-    let outcome = sign_in.credentials(&travail, ADDRESS).await;
+    let outcome = sign_in.credentials(&who(&travail)).await;
     assert!(
         matches!(outcome, SignInOutcome::NeedsSignIn { .. }),
         "{outcome:?}"
@@ -82,10 +89,10 @@ async fn no_secret_appears_in_logs() {
         .store_app_password(&travail, &Secret::new(secret))
         .await
         .unwrap();
-    let found = sign_in.credentials(&travail, ADDRESS).await;
+    let found = sign_in.credentials(&who(&travail)).await;
     tracing::info!(?found, "outcome");
     keyring.remove_app_password(&travail).await.unwrap();
-    let gone = sign_in.credentials(&travail, ADDRESS).await;
+    let gone = sign_in.credentials(&who(&travail)).await;
     tracing::info!(?gone, "outcome");
 
     let logs = String::from_utf8(logs.lock().unwrap().clone()).unwrap();
