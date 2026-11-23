@@ -18,7 +18,7 @@ default = ["engine"]
 # The engine: Blitz and the cleaning step. The window takes the client
 # alone (`default-features = false`).
 engine = [
-    "dep:ammonia",
+    "sanitize",
     "dep:anyrender",
     "dep:anyrender_vello_cpu",
     "dep:base64",
@@ -26,7 +26,6 @@ engine = [
     "dep:blitz-html",
     "dep:blitz-paint",
     "dep:blitz-traits",
-    "dep:cssparser",
     "dep:html2text",
     "dep:image",
     "dep:owl-facts",
@@ -34,6 +33,9 @@ engine = [
     "dep:peniko",
     "dep:style",
 ]
+# The sanitizer's lists and its CSS step, without Blitz: what owl-compose
+# quotes a reply's HTML through.
+sanitize = ["dep:ammonia", "dep:cssparser"]
 
 [dependencies]
 accesskit.workspace = true

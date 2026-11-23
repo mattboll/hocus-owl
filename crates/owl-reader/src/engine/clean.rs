@@ -1,6 +1,6 @@
 //! The cleaning step every body goes through (decision 0003, "Always";
-//! CONT-06 to CONT-12): ammonia for the structure, the CSS step for styles,
-//! every URL a renderer could fetch rewritten. `cid:` images become `data:`
+//! CONT-06 to CONT-12): the sanitizer (`crate::sanitize`: ammonia's lists,
+//! the CSS step), every URL a renderer could fetch rewritten. `cid:` images become `data:`
 //! URLs from the parts the window sends; remote images stand as grey boxes
 //! of their declared shape unless the window sent their bytes; links keep
 //! their targets (never loaded here).
@@ -12,15 +12,14 @@
 //! bytes.
 
 use std::borrow::Cow;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::io::Cursor;
 use std::sync::{Arc, Mutex};
 
-use ammonia::{Builder, UrlRelative};
 use base64::Engine as _;
 
-use super::css;
 use crate::protocol::Theme;
+use crate::sanitize::{self, css};
 
 /// The card's class: the mail's own selectors are scoped under it.
 pub const SCOPE: &str = ".hm";
@@ -167,120 +166,48 @@ pub fn clean(
         .filter_map(|(url, bytes)| Some((url.clone(), data_url(sniff(bytes)?, bytes))))
         .collect();
     let (remote_f, sizes_f) = (Arc::clone(&remote), Arc::clone(&sizes));
-    let mut builder = Builder::default();
-    builder
-        .add_tags(&[
-            "center",
-            "font",
-            "span",
-            "div",
-            "table",
-            "thead",
-            "tbody",
-            "tfoot",
-            "tr",
-            "td",
-            "th",
-            "caption",
-            "colgroup",
-            "col",
-            "img",
-            "hr",
-            "big",
-            "small",
-            "u",
-            "s",
-            "strike",
-            "sup",
-            "sub",
-            "h1",
-            "h2",
-            "h3",
-            "h4",
-            "h5",
-            "h6",
-            "blockquote",
-            "pre",
-            "code",
-            "ul",
-            "ol",
-            "li",
-            "dl",
-            "dt",
-            "dd",
-        ])
-        .add_generic_attributes(&[
-            "style",
-            "class",
-            "align",
-            "valign",
-            "width",
-            "height",
-            "bgcolor",
-            "border",
-            "cellpadding",
-            "cellspacing",
-            "color",
-            "face",
-            "size",
-            "dir",
-            "lang",
-            "colspan",
-            "rowspan",
-            "nowrap",
-        ])
-        .add_tag_attributes("img", &["src", "alt", "width", "height"])
-        .add_tag_attributes("a", &["href"])
-        .url_schemes(HashSet::from([
-            "http", "https", "mailto", "tel", "cid", "data",
-        ]))
-        .url_relative(UrlRelative::Deny)
-        .add_clean_content_tags(&[
-            "title", "form", "iframe", "object", "embed", "audio", "video", "svg", "math",
-            "noscript", "xml",
-        ])
-        .strip_comments(true)
-        .attribute_filter(move |element, attribute, value| {
-            let v = value.trim();
-            let lv = v.to_ascii_lowercase();
-            match (element, attribute) {
-                (_, "style") => {
-                    let kept = css::filter_declarations(value);
-                    (!kept.is_empty()).then_some(Cow::Owned(kept))
-                }
-                ("img", "src") => {
-                    let size = sizes_f.get(v).copied().unwrap_or((None, None));
-                    if let Some(cid) = lv.strip_prefix("cid:") {
-                        let found = parts.get(&v[4..]).or_else(|| parts.get(cid));
-                        Some(Cow::Owned(
-                            found
-                                .cloned()
-                                .unwrap_or_else(|| placeholder(size.0, size.1)),
-                        ))
-                    } else if lv.starts_with("data:image/") && !lv.starts_with("data:image/svg") {
-                        Some(Cow::Borrowed(value))
-                    } else if lv.starts_with("http:") || lv.starts_with("https:") {
-                        if let Some(bytes) = allowed.get(v) {
-                            return Some(Cow::Owned(bytes.clone()));
-                        }
-                        if let Ok(mut list) = remote_f.lock() {
-                            list.push(v.to_owned());
-                        }
-                        Some(Cow::Owned(placeholder(size.0, size.1)))
-                    } else {
-                        Some(Cow::Owned(placeholder(size.0, size.1)))
-                    }
-                }
-                ("a", "href") => {
-                    let web = ["http:", "https:", "mailto:", "tel:"];
-                    web.iter()
-                        .any(|s| lv.starts_with(s))
-                        .then_some(Cow::Borrowed(value))
-                }
-                (_, "background") => None,
-                _ => Some(Cow::Borrowed(value)),
+    let mut builder = sanitize::builder();
+    builder.attribute_filter(move |element, attribute, value| {
+        let v = value.trim();
+        let lv = v.to_ascii_lowercase();
+        match (element, attribute) {
+            (_, "style") => {
+                let kept = css::filter_declarations(value);
+                (!kept.is_empty()).then_some(Cow::Owned(kept))
             }
-        });
+            ("img", "src") => {
+                let size = sizes_f.get(v).copied().unwrap_or((None, None));
+                if let Some(cid) = lv.strip_prefix("cid:") {
+                    let found = parts.get(&v[4..]).or_else(|| parts.get(cid));
+                    Some(Cow::Owned(
+                        found
+                            .cloned()
+                            .unwrap_or_else(|| placeholder(size.0, size.1)),
+                    ))
+                } else if lv.starts_with("data:image/") && !lv.starts_with("data:image/svg") {
+                    Some(Cow::Borrowed(value))
+                } else if lv.starts_with("http:") || lv.starts_with("https:") {
+                    if let Some(bytes) = allowed.get(v) {
+                        return Some(Cow::Owned(bytes.clone()));
+                    }
+                    if let Ok(mut list) = remote_f.lock() {
+                        list.push(v.to_owned());
+                    }
+                    Some(Cow::Owned(placeholder(size.0, size.1)))
+                } else {
+                    Some(Cow::Owned(placeholder(size.0, size.1)))
+                }
+            }
+            ("a", "href") => {
+                let web = ["http:", "https:", "mailto:", "tel:"];
+                web.iter()
+                    .any(|s| lv.starts_with(s))
+                    .then_some(Cow::Borrowed(value))
+            }
+            (_, "background") => None,
+            _ => Some(Cow::Borrowed(value)),
+        }
+    });
     let body = builder.clean(raw).to_string();
     drop(builder);
     let remote = remote.lock().map(|l| l.clone()).unwrap_or_default();

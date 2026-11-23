@@ -171,15 +171,16 @@ fn fetches(p: &mut Parser) -> bool {
     found
 }
 
-/// One `name: value` declaration, or none when it must go.
-fn declaration(raw: &str) -> Option<String> {
+/// One `name: value` declaration, or none when it must go, as must every
+/// property `removed` names.
+fn declaration(raw: &str, removed: &[&str]) -> Option<String> {
     let (name_raw, value) = raw.split_once(':')?;
     let value = value.trim();
     let name = match Parser::new(name_raw).next() {
         Ok(Token::Ident(n)) => n.to_ascii_lowercase(),
         _ => return None,
     };
-    if !ALLOWED.contains(&name.as_str()) {
+    if !ALLOWED.contains(&name.as_str()) || removed.contains(&name.as_str()) {
         return None;
     }
     if fetches(&mut Parser::new(value)) {
@@ -235,11 +236,18 @@ fn split_top(s: &str, sep: char) -> Vec<&str> {
 
 /// A `style` attribute's value, filtered.
 pub fn filter_declarations(block: &str) -> String {
+    filter_declarations_except(block, &[])
+}
+
+/// A `style` attribute's value, filtered, without the properties
+/// `removed` names (lower case): a reply's quote loses `position`, the
+/// offsets and `z-index` (CONT-33).
+pub fn filter_declarations_except(block: &str, removed: &[&str]) -> String {
     split_top(block, ';')
         .into_iter()
         .map(str::trim)
         .filter(|d| !d.is_empty())
-        .filter_map(declaration)
+        .filter_map(|d| declaration(d, removed))
         .collect::<Vec<_>>()
         .join(";")
 }
