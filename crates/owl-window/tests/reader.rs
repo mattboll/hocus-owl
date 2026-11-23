@@ -54,14 +54,14 @@ pub fn reader_desktop(bench: &Bench) -> (Desktop, std::path::PathBuf, Arc<FakeWe
     (desktop, started, web)
 }
 
-struct Scene {
-    bench: Bench,
-    w: Driven,
+pub struct Scene {
+    pub bench: Bench,
+    pub w: Driven,
     /// Where the noting programs note what the desktop was given.
     started: std::path::PathBuf,
     web: Arc<FakeWeb>,
     /// The mail seeded in Travail, by file name.
-    mails: Vec<(String, LocalId)>,
+    pub mails: Vec<(String, LocalId)>,
     _daemon: Option<owl_bench::Helper>,
     recorder: Option<Recorder>,
 }
@@ -69,7 +69,7 @@ struct Scene {
 /// Travail with the world's mail and the reader's fixtures, Benali's
 /// stored by its header only; the window on it, with the background
 /// process when `linked`.
-async fn scene(linked: bool) -> Scene {
+pub async fn scene(linked: bool) -> Scene {
     let mut bench = Bench::new();
     bench.configure_world();
     let world = bench.seed_world("travail", TRAVAIL);
@@ -118,7 +118,7 @@ async fn scene(linked: bool) -> Scene {
 }
 
 impl Scene {
-    fn mail(&self, file: &str) -> LocalId {
+    pub fn mail(&self, file: &str) -> LocalId {
         self.mails
             .iter()
             .find(|(name, _)| name == file)
@@ -142,7 +142,7 @@ impl Scene {
 
     /// `file`'s conversation pressed in the list, and laid out by the
     /// reader (or as far as it goes).
-    async fn open(&mut self, file: &str) {
+    pub async fn open(&mut self, file: &str) {
         let message = self.mail(file);
         let conversation = self.conversation(message).await;
         self.w

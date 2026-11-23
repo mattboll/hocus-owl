@@ -1,0 +1,295 @@
+//! The window as screen readers get it (window-reading.md, section 13):
+//! the tree's names, roles, positions and live regions for the inbox, a
+//! fold, the phishing mail and the sheets, built from the model; a
+//! screen reader's click giving the pointer's gesture. Through AT-SPI
+//! itself, `atspi::` (ignored, run on purpose).
+
+use owl_window::Message;
+use owl_window::a11y::{Act, Node, Role, Tree};
+use owl_window::list::{self, Spot};
+use owl_window::reader::{Key, Msg};
+use owl_window::sheets;
+use owl_window::theme::Scheme;
+use owl_words::Lang;
+
+use crate::common::{Bench, run, travail_window};
+use crate::reader::scene;
+
+const FR: Lang = Lang::French;
+const TRAVAIL: &str = "alex.martin@ondine.example";
+
+fn find<'t>(tree: &'t Tree, key: &str) -> &'t Node {
+    tree.find(key)
+        .unwrap_or_else(|| panic!("no node {key} in:\n{}", tree.dump()))
+}
+
+/// The nodes under `node` whose key starts with `prefix`.
+fn under<'n>(node: &'n Node, prefix: &str) -> Vec<&'n Node> {
+    node.children
+        .iter()
+        .filter(|c| c.key.starts_with(prefix))
+        .collect()
+}
+
+#[tokio::test]
+async fn the_inbox_and_a_fold_say_their_rows_and_positions() {
+    let bench = Bench::new();
+    bench.configure_world();
+    bench.seed_world("travail", TRAVAIL);
+    let mut window = travail_window(&bench, FR, Scheme::Light).await;
+    let (tree, _) = window.accessible();
+    assert_eq!(tree.name, "hocus-owl, Travail");
+
+    let entries = window.list().listing().entries.len();
+    let list = find(&tree, "list");
+    assert_eq!(list.role, Role::ListBox);
+    assert_eq!(
+        list.name,
+        format!("Boîte de réception, Travail, {entries} conversations")
+    );
+    let rows = under(list, "row:");
+    assert!(!rows.is_empty(), "{}", tree.dump());
+    for (n, row) in rows.iter().enumerate() {
+        assert_eq!(row.role, Role::Row);
+        assert_eq!(row.selected, Some(false));
+        assert!(row.acts.contains(&Act::Click));
+        let (position, size) = row.set.expect("a row's place");
+        assert_eq!(size, entries);
+        assert!(position > n, "{}", tree.dump());
+    }
+    // A row says who, the subject, "non lu", "important", the time: the
+    // list's first row is Hélène's unread quote (the mockup's world).
+    let unread: Vec<&&Node> = rows
+        .iter()
+        .filter(|r| r.name.contains(", non lu"))
+        .collect();
+    assert!(!unread.is_empty(), "{}", tree.dump());
+    assert!(
+        rows.iter().any(|r| r.name.contains(", important")),
+        "{}",
+        tree.dump()
+    );
+    // The account's state, said politely; the search field named by the
+    // account it searches.
+    let state = find(&tree, "state");
+    assert_eq!((state.role, state.polite), (Role::Status, true));
+    assert_eq!(state.name, "À jour");
+    assert_eq!(
+        find(&tree, "search-field").role,
+        Role::TextField,
+        "{}",
+        tree.dump()
+    );
+    // The rooms, as buttons with their place among them.
+    let travail = find(&tree, "room:travail");
+    assert_eq!(travail.role, Role::Button);
+    assert_eq!(travail.selected, Some(true));
+    assert_eq!(travail.set, Some((1, 3)));
+    assert!(travail.name.starts_with("Travail, "), "{}", travail.name);
+
+    // A fold: its title, its subject and its mails, closed.
+    let fold = *under(list, "fold:").first().expect("a fold in the inbox");
+    assert_eq!(fold.expanded, Some(false));
+    assert!(fold.name.ends_with(" mails repliés"), "{}", fold.name);
+    let source = fold.key.trim_start_matches("fold:").to_owned();
+    let (at, _) = fold.set.unwrap();
+
+    // j: the first row selected, the screen reader's focus on it.
+    let task = window.update(Message::List(list::Message::Key(list::Key::Next)));
+    run(&mut window, task).await;
+    let (tree, _) = window.accessible();
+    let first = &find(&tree, "list").children[0];
+    assert_eq!(first.selected, Some(true));
+    assert_eq!(tree.focus.as_deref(), Some(first.key.as_str()));
+
+    // The fold opened: its mails follow it, each with its place in it.
+    let task = window.update(Message::List(list::Message::Press(Spot::Fold(
+        source.clone(),
+    ))));
+    run(&mut window, task).await;
+    let (tree, _) = window.accessible();
+    let fold = find(&tree, &format!("fold:{source}"));
+    assert_eq!(fold.expanded, Some(true));
+    assert_eq!(fold.set, Some((at, entries)));
+    // Its mails in a group of their own, their places among them.
+    let mails = under(find(&tree, &format!("mails:{source}")), "mail:");
+    let count = window
+        .list()
+        .listing()
+        .folds
+        .iter()
+        .find(|f| f.source == source)
+        .unwrap()
+        .mails
+        .len();
+    assert_eq!(mails.len(), count.min(mails.len()));
+    assert_eq!(mails[0].set, Some((1, count)), "{}", tree.dump());
+    assert!(!mails[0].name.is_empty(), "{}", tree.dump());
+}
+
+#[tokio::test]
+async fn the_phishing_mail_says_both_checks_and_its_links_real_targets() {
+    let mut s = scene(false).await;
+    let phishing = s.mail("inbox-02-colibri.eml");
+    s.open("inbox-02-colibri.eml").await;
+    let (tree, _) = s.w.window.accessible();
+
+    // Its row says it is suspect.
+    let list = find(&tree, "list");
+    assert!(
+        list.children.iter().any(
+            |r| r.name.contains("Votre colis est en attente de livraison")
+                && r.name.contains(", suspect")
+        ),
+        "{}",
+        tree.dump()
+    );
+    let reader = find(&tree, "reader");
+    assert_eq!(
+        (reader.role, reader.name.as_str()),
+        (Role::Group, "Lecture")
+    );
+    let subject = find(&tree, "reader:subject");
+    assert_eq!(subject.role, Role::Heading);
+    assert_eq!(subject.level, Some(1));
+    assert_eq!(
+        subject.name,
+        "Votre colis est en attente de livraison, titre de niveau 1"
+    );
+    // Both checks, in the box above the mail.
+    let suspect = find(&tree, &format!("suspect:{}", phishing.0));
+    assert_eq!(suspect.name, "Deux choses vérifiées sur cet ordinateur");
+    assert_eq!(suspect.children.len(), 2, "{}", tree.dump());
+    assert!(
+        suspect.children[0]
+            .name
+            .contains("Gmail n’a pas pu vérifier cet expéditeur"),
+        "{}",
+        tree.dump()
+    );
+    // The message, a group holding the reader's subtree, grafted.
+    let message = find(&tree, &format!("message:{}", phishing.0));
+    assert_eq!(message.role, Role::Group);
+    assert!(message.name.starts_with("Colibri"), "{}", message.name);
+    let body = find(&tree, &format!("body:{}", phishing.0));
+    let graft = body.graft.expect("the body grafted");
+    assert!(body.children.is_empty());
+    let subtree = tree
+        .subtrees
+        .iter()
+        .find(|t| t.tree_id == graft)
+        .expect("its subtree");
+    assert!(
+        subtree.tree.is_some(),
+        "a subtree's first update says its root"
+    );
+    let targets: Vec<&str> = subtree
+        .nodes
+        .iter()
+        .filter(|(_, n)| n.role() == accesskit::Role::Link)
+        .filter_map(|(_, n)| n.url())
+        .collect();
+    assert!(
+        targets.contains(&"https://colibri-notif.example/track?client=alex.martin"),
+        "{targets:?}"
+    );
+
+    // Tab: the first link focused, in the subtree; its real target said
+    // politely by the status line.
+    s.w.update(Message::Reader(Msg::Key(Key::Next)));
+    s.w.until("a link focused", |w| w.reader().link_focused())
+        .await;
+    let (tree, _) = s.w.window.accessible();
+    assert_eq!(tree.focus.as_deref(), Some(body.key.as_str()));
+    let subtree = tree.subtrees.iter().find(|t| t.tree_id == graft).unwrap();
+    let focused = subtree
+        .nodes
+        .iter()
+        .find(|(id, _)| *id == subtree.focus)
+        .map(|(_, n)| n)
+        .unwrap();
+    assert_eq!(focused.role(), accesskit::Role::Link);
+    let status = find(&tree, "reader:status");
+    assert_eq!((status.role, status.polite), (Role::Status, true));
+    assert_eq!(Some(status.name.as_str()), focused.url());
+}
+
+#[tokio::test]
+async fn sheets_are_modal_dialogs_and_a_screen_reader_presses_their_buttons() {
+    let bench = Bench::new();
+    bench.configure_world();
+    bench.seed_world("travail", TRAVAIL);
+    let mut window = travail_window(&bench, FR, Scheme::Light).await;
+
+    // `?`: the keyboard sheet, its groups and lines.
+    let task = window.update(Message::Sheet(sheets::Msg::OpenKeys));
+    run(&mut window, task).await;
+    let (tree, acts) = window.accessible();
+    let keys = find(&tree, "keys");
+    assert_eq!(
+        (keys.role, keys.name.as_str()),
+        (Role::Dialog, "Raccourcis")
+    );
+    assert_eq!(tree.focus.as_deref(), Some("keys"));
+    let headings: Vec<(&str, Option<usize>)> = keys
+        .children
+        .iter()
+        .filter(|n| n.role == Role::Heading)
+        .map(|n| (n.name.as_str(), n.level))
+        .collect();
+    assert_eq!(
+        headings,
+        [
+            ("Lire, titre de niveau 2", Some(2)),
+            ("Chercher, titre de niveau 2", Some(2))
+        ]
+    );
+    assert!(
+        keys.children
+            .iter()
+            .any(|n| n.name == "j, conversation suivante"),
+        "{}",
+        tree.dump()
+    );
+    assert!(keys.children.iter().any(|n| n.name == "?, ces raccourcis"));
+    // "Fermer", pressed by a screen reader.
+    let close = acts
+        .on
+        .iter()
+        .find(|(k, _)| k == "keys:close")
+        .map(|(_, m)| m.clone())
+        .unwrap();
+    let task = window.update(close);
+    run(&mut window, task).await;
+    assert!(!window.sheets().is_open());
+
+    // Adding an account: the first step, its choices and buttons; the
+    // IMAP server's pressed through the tree, the next step's fields.
+    let task = window.update(Message::Sheet(sheets::Msg::OpenAdd));
+    run(&mut window, task).await;
+    let (tree, acts) = window.accessible();
+    let add = find(&tree, "add");
+    assert_eq!(add.role, Role::Dialog);
+    assert_eq!(add.name, "Ajouter un autre compte");
+    assert_eq!(add.description.as_deref(), Some("1 sur 3"));
+    let imap = acts
+        .on
+        .iter()
+        .find(|(k, _)| k == "add:imap")
+        .map(|(_, m)| m.clone())
+        .expect("the IMAP server's choice");
+    let task = window.update(imap);
+    run(&mut window, task).await;
+    let (tree, _) = window.accessible();
+    let add = find(&tree, "add");
+    assert_eq!(add.name, "Un serveur IMAP");
+    assert_eq!(find(&tree, "add:address").role, Role::TextField);
+    let password = find(&tree, "add:password");
+    assert_eq!(
+        (password.role, password.value.as_deref()),
+        (Role::PasswordField, None)
+    );
+    let sign_in = find(&tree, "add:sign-in");
+    assert!(sign_in.disabled, "nothing typed yet");
+    assert_eq!(tree.focus.as_deref(), Some("add"));
+}

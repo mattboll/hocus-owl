@@ -292,6 +292,17 @@ impl Node {
         self.children.iter().find_map(|c| c.find(key))
     }
 
+    /// The size its children's places share, when they share one: the
+    /// container's, which AccessKit's AT-SPI adapter reads them from.
+    fn shared_size(&self) -> Option<usize> {
+        let mut sizes = self
+            .children
+            .iter()
+            .filter_map(|c| c.set.map(|(_, size)| size));
+        let first = sizes.next()?;
+        sizes.all(|size| size == first).then_some(first)
+    }
+
     fn kit(&self, children: Vec<NodeId>) -> accesskit::Node {
         let mut node = accesskit::Node::new(self.role.kit());
         node.set_label(self.name.clone());
@@ -322,6 +333,9 @@ impl Node {
         // AccessKit counts positions from 0; AT-SPI says them from 1.
         if let Some((position, size)) = self.set {
             node.set_position_in_set(position.saturating_sub(1));
+            node.set_size_of_set(size);
+        }
+        if let Some(size) = self.shared_size() {
             node.set_size_of_set(size);
         }
         // From 0 too: an `h1` is level 0.
@@ -650,6 +664,14 @@ mod tests {
             .map(|(_, n)| n)
             .expect("the heading");
         assert_eq!(heading.level(), Some(0));
+        // The size on the list box too: AT-SPI's adapter reads it there.
+        let list = update
+            .nodes
+            .iter()
+            .find(|(_, n)| n.role() == accesskit::Role::ListBox)
+            .map(|(_, n)| n)
+            .expect("the list");
+        assert_eq!(list.size_of_set(), Some(48_213));
     }
 
     fn graft_id(update: &TreeUpdate) -> Option<NodeId> {

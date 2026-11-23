@@ -42,18 +42,44 @@ impl List {
                 .iter()
                 .position(|e| e.kind == EntryKind::Fold(f))
         };
+        // An open fold's mails, in a group of their own: their places are
+        // among them.
+        let mut mails: Option<Node> = None;
         for i in self.on_screen() {
             let node = match self.items.get(i).copied() {
                 Some(Item::Row(n)) => self.conversation(lang, gmail, n, entries, acts),
                 Some(Item::Head(f)) => {
                     fold_at(f).and_then(|at| self.fold(lang, f, at, entries, acts))
                 }
-                Some(Item::Mail(f, m)) => self.fold_mail(lang, f, m, acts),
+                Some(Item::Mail(f, m)) => {
+                    let (Some(fold), Some(mail)) =
+                        (self.listing.folds.get(f), self.fold_mail(lang, f, m, acts))
+                    else {
+                        continue;
+                    };
+                    mails
+                        .get_or_insert_with(|| {
+                            Node::new(
+                                format!("mails:{}", fold.source),
+                                Role::Group,
+                                fold.title.clone(),
+                            )
+                        })
+                        .children
+                        .push(mail);
+                    continue;
+                }
                 Some(Item::Day(_) | Item::End(_)) | None => None,
             };
+            if let Some(group) = mails.take() {
+                list = list.child(group);
+            }
             if let Some(node) = node {
                 list = list.child(node);
             }
+        }
+        if let Some(group) = mails.take() {
+            list = list.child(group);
         }
         list
     }

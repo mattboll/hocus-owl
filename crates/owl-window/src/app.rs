@@ -1683,6 +1683,15 @@ mod tests {
     }
 
     #[test]
+    fn a_question_mark_opens_the_keyboard_sheet() {
+        assert!(matches!(
+            key(pressed("?", Modifiers::SHIFT)),
+            Some(Message::Sheet(sheets::Msg::OpenKeys))
+        ));
+        assert!(key(pressed("?", Modifiers::CTRL)).is_none());
+    }
+
+    #[test]
     fn alt_and_a_digit_choose_an_account() {
         assert!(matches!(
             account_key(pressed("3", Modifiers::ALT)),
