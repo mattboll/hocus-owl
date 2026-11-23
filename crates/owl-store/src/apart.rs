@@ -12,7 +12,7 @@ use rusqlite::{OptionalExtension, Transaction, params};
 use crate::error::StoreError;
 use crate::query::ConversationId;
 use crate::rescan::{Pass, RescanAt, RescanPage, walk};
-use crate::store::{Store, now};
+use crate::store::{NewMessage, Store, index, now, snippet};
 use crate::threads::ThreadId;
 
 /// A message's set-apart verdict as the store keeps it: owl-apart's
@@ -175,15 +175,51 @@ impl Store {
         walk(&self.db, Pass::Apart, version, after, scan, limit)
     }
 
-    /// A message checked again by the rescan: its verdict, and the snippet
-    /// a message stored before them lacks. Its attachments' texts were
-    /// never checked under these rules: they leave the index and wait for
-    /// the worker again, checked as they come back.
+    /// Holds the index to the program's way of deciding visible text
+    /// (`owl_mime::VISIBLE_VERSION`): when it changes, every whole message
+    /// is unchecked from this commit on, and the set-apart rescan reads it
+    /// again from its blob, its index entry worked out again with its
+    /// verdict (copy.md section 8). Whether it changed.
+    pub fn set_visible_version(&mut self, version: i64) -> Result<bool, StoreError> {
+        let err = StoreError::sqlite;
+        let tx = self
+            .db
+            .transaction()
+            .map_err(err("starting the visible text's version"))?;
+        let changed = tx
+            .execute(
+                "UPDATE meta SET visible_version = ?1 WHERE id = 1 AND visible_version <> ?1",
+                params![version],
+            )
+            .map_err(err("recording the visible text's version"))?
+            > 0;
+        if changed {
+            // Migration 0005's triggers set their conversations apart.
+            tx.execute(
+                "UPDATE messages SET apart_version = 0
+                 WHERE content = 'full' AND apart_version <> 0",
+                [],
+            )
+            .map_err(err("setting apart what the new visible text must check"))?;
+            tracing::info!(version, "visible text's method changed: its rescan is due");
+        }
+        tx.commit()
+            .map_err(err("committing the visible text's version"))?;
+        Ok(changed)
+    }
+
+    /// A message checked again by the rescan: its verdict, and, when it is
+    /// whole, what its blob gives now: its index entry, snippet and hidden
+    /// characters, worked out again in the verdict's transaction (a new
+    /// way of deciding visible text, or a message stored before the
+    /// snippets). Its attachments' texts were never checked under these
+    /// rules: they leave the index and wait for the worker again, checked
+    /// as they come back.
     pub fn rechecked(
         &mut self,
         id: LocalId,
         apart: Apart,
-        snippet: Option<&str>,
+        whole: Option<&NewMessage<'_>>,
     ) -> Result<(), StoreError> {
         let err = StoreError::sqlite;
         let tx = self
@@ -191,11 +227,21 @@ impl Store {
             .transaction()
             .map_err(err("starting a message's check"))?;
         tx.execute(
-            "UPDATE messages SET apart = ?2, apart_version = ?3, snippet = coalesce(?4, snippet)
-             WHERE id = ?1",
-            params![id.0, apart.reasons, apart.version, snippet],
+            "UPDATE messages SET apart = ?2, apart_version = ?3 WHERE id = ?1",
+            params![id.0, apart.reasons, apart.version],
         )
         .map_err(err("keeping a message's verdict"))?;
+        if let Some(m) = whole {
+            tx.execute(
+                "UPDATE messages SET snippet = coalesce(?2, snippet), hidden_chars = ?3
+                 WHERE id = ?1",
+                params![id.0, snippet(m), m.hidden_chars as i64],
+            )
+            .map_err(err("keeping a message's snippet"))?;
+            tx.execute("DELETE FROM fts_messages WHERE rowid = ?1", params![id.0])
+                .map_err(err("unindexing a message checked again"))?;
+            index(&tx, id.0, m)?;
+        }
         tx.execute(
             "DELETE FROM fts_attachments WHERE rowid IN
                 (SELECT id FROM attachments WHERE message = ?1 AND text_status = 'text')",

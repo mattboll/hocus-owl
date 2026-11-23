@@ -315,8 +315,8 @@ rest turned to text by html2text (MIT). With both parts, the HTML's
 visible text wins, being what the reader shows; hidden characters are
 counted, for the window's indicator. Spike 11's method, extended to
 style sheets; the renderer's layout replaces it in Sprint 5, when a
-`visible_version` (like `fold_version`) rebuilds the index from the
-blobs.
+new `visible_version` has every whole message checked again from its
+blob by the set-apart rescan, indexed anew with its verdict.
 
 **Attachments' text** (decision 0004, CONT-56, spike 10): `pending`
 until read, the mail indexed before. One `hocus-owl-extract` at a time,

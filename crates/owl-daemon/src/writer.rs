@@ -155,9 +155,14 @@ impl Writer {
                         return;
                     }
                 };
-                // Verdicts under other rules than this program's are
-                // unsure from now on, until the rescan checks them again.
-                if let Err(e) = store.set_apart_version(owl_sync::apart::version()) {
+                // Verdicts under other rules than this program's, or given
+                // to text another way of deciding what is visible found,
+                // are unsure from now on, until the rescan checks them
+                // again and indexes them anew.
+                let held = store
+                    .set_visible_version(owl_mime::VISIBLE_VERSION)
+                    .and_then(|_| store.set_apart_version(owl_sync::apart::version()));
+                if let Err(e) = held {
                     tracing::error!(error = %e, "the store does not open");
                     let _ = opened_tx.send(Err(e.to_string()));
                     return;
