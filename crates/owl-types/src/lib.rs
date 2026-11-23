@@ -5,12 +5,15 @@ pub mod apart;
 
 mod account;
 mod acting;
+mod conversation;
 mod message;
 mod words;
 
 pub use account::{AccountId, InvalidAccountId, same_identity, slug};
 pub use acting::{
-    Actor, AgentName, AgentsDo, AgentsRead, Gesture, GestureKind, InvalidAgentName, Origin,
+    Actor, AgentName, AgentsDo, AgentsRead, Gesture, GestureKind, InvalidAgentName, LATER_LABELS,
+    Origin, later_day,
 };
+pub use conversation::{ConversationId, InvalidConversationId, ThreadId};
 pub use message::{BlobHash, GmMsgId, LocalId, MessageIdentity, Uid, UidValidity};
 pub use words::{Reason, Words};

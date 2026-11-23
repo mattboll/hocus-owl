@@ -3,11 +3,11 @@
 //! reason, then each conversation's sender, date and subject, newest
 //! first. An agent never reads it.
 
-use owl_types::LocalId;
+use owl_types::{ConversationId, LocalId};
 use rusqlite::{Connection, params_from_iter};
 
 use crate::error::StoreError;
-use crate::query::{Bind, ConversationId, counted, senders_sets};
+use crate::query::{Bind, counted, senders_sets};
 use crate::reading::{Person, from_of};
 use owl_types::apart::{BY_HAND, CONFIDENTIAL, SECRET, UNCHECKED, UNSURE};
 

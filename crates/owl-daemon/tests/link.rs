@@ -13,10 +13,7 @@ use tokio::time::timeout;
 use crate::common::{Bench, Setting, account, id};
 
 fn gesture(kind: GestureKind, messages: &[i64]) -> Gesture {
-    Gesture {
-        kind,
-        messages: messages.iter().copied().map(LocalId).collect(),
-    }
+    Gesture::on_messages(kind, messages.iter().copied().map(LocalId).collect())
 }
 
 #[tokio::test(flavor = "current_thread")]
@@ -71,6 +68,7 @@ async fn two_clients_gestures_are_one_journal() {
     bench.configure(&[Setting {
         id: "travail",
         name: "Travail",
+        agents_read: "all",
         agents_do: "tidy",
     }]);
     bench.seed("travail", 4);
@@ -117,6 +115,37 @@ async fn two_clients_gestures_are_one_journal() {
         panic!("an unnamed agent was let in: {line}");
     };
     assert_eq!(problem.code, "agent_unnamed");
+}
+
+/// "Tout couper": an agent's gesture not yet sent is cancelled with the
+/// switch; the user's stays.
+#[tokio::test(flavor = "current_thread")]
+async fn the_kill_switch_cancels_an_agent_s_waiting_gestures() {
+    let mut bench = Bench::new();
+    bench.configure(&[Setting {
+        id: "travail",
+        name: "Travail",
+        agents_read: "all",
+        agents_do: "tidy",
+    }]);
+    bench.seed("travail", 3);
+    let daemon = bench.start().await;
+    let window = daemon.connect(Origin::Window, None).await;
+    let agent = daemon.connect(Origin::Mcp, Some("secretaire")).await;
+    let users = window
+        .gesture(id("travail"), gesture(GestureKind::MarkRead, &[1]))
+        .await
+        .unwrap();
+    agent
+        .gesture(id("travail"), gesture(GestureKind::Archive, &[2]))
+        .await
+        .unwrap();
+
+    let off = owl_link::Request::SetAgents { on: false };
+    let _: owl_link::DoneAnswer = window.typed(off).await.unwrap();
+    // Annuler finds the user's: the agent's is no longer there to undo.
+    let undone = window.undo(id("travail")).await.unwrap();
+    assert_eq!(undone.undone, users.journal);
 }
 
 #[tokio::test(flavor = "current_thread")]
@@ -188,8 +217,11 @@ async fn sigterm_during_gestures_leaves_each_done_or_not_done() {
         .unwrap()
         .collect::<Result<_, _>>()
         .unwrap();
+    // Done at once: a gesture that changed nothing (unread already).
     assert!(
-        states.iter().all(|(_, state)| state == "waiting"),
+        states
+            .iter()
+            .all(|(_, state)| state == "waiting" || state == "done"),
         "{states:?}"
     );
     for journal in &answered {

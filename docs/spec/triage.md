@@ -93,7 +93,7 @@ without).
 | Gesture | Locally, at once | Gmail | Plain IMAP | Its undo |
 |---|---|---|---|---|
 | **Lu** (`mark_read`) | read | `+FLAGS (\Seen)` | `+FLAGS (\Seen)` | `-FLAGS (\Seen)` where it was unread |
-| **Non lu** (`mark_unread`) | unread, kept at the top until opened | `-FLAGS (\Seen)` on the newest message | the same | `+FLAGS (\Seen)` |
+| **Non lu** (`mark_unread`) | unread, kept at the top until opened | `-FLAGS (\Seen)` on the newest message received: never a reply the user sent nor a draft, so a plain server's INBOX shows it unread too (the maintainer, 2026-11-23) | the same | `+FLAGS (\Seen)` |
 | **Lire et ranger** (`archive`) | read, out of the inbox | step 1 `+FLAGS (\Seen)`; step 2 `-X-GM-LABELS (\Inbox)` | step 1 `+FLAGS (\Seen)` in INBOX; step 2 `UID MOVE` INBOX → the archive folder (below) | `+X-GM-LABELS (\Inbox)`, or `UID MOVE` back to INBOX; `-FLAGS (\Seen)` where it was unread |
 | **Remettre dans la boîte** (`move_to_inbox`) | in the inbox | `+X-GM-LABELS (\Inbox)`, and `-X-GM-LABELS` of a Plus tard label | `UID MOVE` to INBOX from the archive or a Plus tard folder | the reverse |
 | **Plus tard** (`later`) | out of the inbox, in Plus tard, with its time | step 1 `+X-GM-LABELS ("Plus tard/2026-12-03")`; step 2 `-X-GM-LABELS (\Inbox)` | `UID MOVE` INBOX → `Plus tard/2026-12-03` (created when missing) | back to the inbox, the label removed |

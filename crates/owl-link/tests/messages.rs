@@ -32,10 +32,7 @@ fn requests() -> Vec<Request> {
         Request::Status,
         Request::Gesture {
             account: account("travail"),
-            gesture: Gesture {
-                kind: GestureKind::Archive,
-                messages: vec![LocalId(4512), LocalId(4513)],
-            },
+            gesture: Gesture::on_messages(GestureKind::Archive, vec![LocalId(4512), LocalId(4513)]),
         },
         Request::Undo {
             account: account("perso"),

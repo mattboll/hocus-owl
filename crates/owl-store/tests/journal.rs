@@ -10,10 +10,10 @@ use std::time::{Duration, Instant};
 use owl_bench::Helper;
 use owl_store::faults::{Fault, arm};
 use owl_store::{
-    ChangeKind, GestureError, Pace, Reader, RecordState, Refusal, Rights, Settled, Step, Store,
-    UndoneHow, View, Who,
+    Audience, ChangeKind, GestureError, Outcome, Pace, Reader, RecordId, RecordState, Refusal,
+    Rights, Step, Store, TargetResult, TargetState, UndoneHow, View, Who,
 };
-use owl_types::{Actor, AgentName, AgentsDo, Gesture, GestureKind, LocalId, Origin};
+use owl_types::{Actor, AgentName, AgentsDo, AgentsRead, Gesture, GestureKind, LocalId, Origin};
 
 use crate::common::{Bench, account};
 
@@ -31,17 +31,40 @@ fn agent(name: &str) -> Who {
     }
 }
 
-const TIDY: Rights<'static> = Rights {
+/// Agents read everything in the account.
+pub const READ_ALL: Audience = Audience::Agent {
+    read: AgentsRead::All,
+    mask: 0,
+    senders: Vec::new(),
+};
+
+pub const TIDY: Rights<'static> = Rights {
     account: "Travail",
     agents_on: true,
     agents_do: AgentsDo::Tidy,
+    agents_read: &READ_ALL,
 };
 
 fn gesture(kind: GestureKind, messages: &[i64]) -> Gesture {
-    Gesture {
-        kind,
-        messages: messages.iter().map(|m| LocalId(*m)).collect(),
-    }
+    Gesture::on_messages(kind, messages.iter().map(|m| LocalId(*m)).collect())
+}
+
+/// The sender's work, as the server took it: the record out, then every
+/// target done.
+pub fn send(store: &mut Store, id: RecordId) {
+    let record = store.begin(id).unwrap().expect("the record is waiting");
+    let outcomes: Vec<Outcome> = record
+        .targets
+        .iter()
+        .filter(|t| t.state == TargetState::Waiting)
+        .map(|t| Outcome {
+            message: t.message,
+            result: TargetResult::Done,
+            sent_to: None,
+            modseq: None,
+        })
+        .collect();
+    store.settle(id, &outcomes).unwrap().unwrap();
 }
 
 /// Messages as the server would have said them, one conversation each:
@@ -91,19 +114,26 @@ fn phone(bench: &Bench, message: i64, view: View) {
 const INBOX_READ: View = View {
     seen: true,
     inbox: true,
+    trashed: false,
+    pending: None,
 };
 const INBOX_UNREAD: View = View {
     seen: false,
-    inbox: true,
+    ..INBOX_READ
 };
 const ARCHIVED_READ: View = View {
-    seen: true,
     inbox: false,
+    ..INBOX_READ
 };
 
+/// What readers show of messages 1 to `n`, where their gestures are
+/// aside.
 fn views(store: &Store, n: i64) -> Vec<View> {
     (1..=n)
-        .map(|m| store.view(LocalId(m)).unwrap().unwrap())
+        .map(|m| View {
+            pending: None,
+            ..store.view(LocalId(m)).unwrap().unwrap()
+        })
         .collect()
 }
 
@@ -144,7 +174,7 @@ fn archive_then_undo_puts_back_exactly_what_it_changed() {
     // Readers see it at once, before anything is sent.
     let reader = Reader::open(&bench.dir, &bench.account).unwrap();
     assert!(!reader.view(LocalId(1)).unwrap().unwrap().inbox);
-    store.settle(archive, Settled::Done).unwrap().unwrap();
+    send(&mut store, archive);
     assert!(store.waiting().unwrap().is_empty());
 
     let undone = store.undo(&user(), &TIDY).unwrap();
@@ -169,7 +199,7 @@ fn archive_then_undo_puts_back_exactly_what_it_changed() {
         RecordState::Undone
     );
     // Once the server took the undo, its state is the one before.
-    store.settle(back.id, Settled::Done).unwrap().unwrap();
+    send(&mut store, back.id);
     assert_eq!(views(&store, 3), before);
     drop(store);
     let flags: Vec<String> = {
@@ -200,7 +230,7 @@ fn a_change_in_between_survives_the_undo() {
     let mut store = bench.open();
     seed(&bench, &[INBOX_READ, INBOX_READ]);
     let archive = record(&mut store, &user(), GestureKind::Archive, &[1, 2]);
-    store.settle(archive, Settled::Done).unwrap();
+    send(&mut store, archive);
     // The phone marks the first unread, and puts the second back in the
     // inbox itself.
     phone(
@@ -208,7 +238,7 @@ fn a_change_in_between_survives_the_undo() {
         1,
         View {
             seen: false,
-            inbox: false,
+            ..ARCHIVED_READ
         },
     );
     phone(&bench, 2, INBOX_READ);
@@ -250,7 +280,8 @@ fn an_undone_waiting_record_leaves_nothing_to_send() {
     assert_eq!(views(&store, 2), before);
     assert_eq!(
         store.record_of(read).unwrap().unwrap().state,
-        RecordState::Undone
+        RecordState::Cancelled,
+        "cancelled, not undone: nothing of it reached the server"
     );
     let journal: i64 = bench
         .sql()
@@ -374,8 +405,8 @@ fn agents_are_refused_in_plain_words_naming_the_setting() {
 
     let read_only = Rights {
         account: "Perso",
-        agents_on: true,
         agents_do: AgentsDo::Read,
+        ..TIDY
     };
     let r = refusal(store.record(
         &secretaire,

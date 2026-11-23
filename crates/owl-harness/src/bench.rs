@@ -22,10 +22,12 @@ pub struct Bench {
     daemons: Cell<u32>,
 }
 
-/// An account of the configuration: its id, name, and what agents may do.
+/// An account of the configuration: its id, name, and what agents may
+/// read and do.
 pub struct Setting<'a> {
     pub id: &'a str,
     pub name: &'a str,
+    pub agents_read: &'a str,
     pub agents_do: &'a str,
 }
 
@@ -33,6 +35,7 @@ pub fn account<'a>(id: &'a str, name: &'a str) -> Setting<'a> {
     Setting {
         id,
         name,
+        agents_read: "nothing",
         agents_do: "read",
     }
 }
@@ -62,8 +65,8 @@ impl Bench {
         for a in accounts {
             text.push_str(&format!(
                 "\n[[account]]\nid = \"{}\"\nname = \"{}\"\naddress = \"{}@example.com\"\n\
-                 agents-do = \"{}\"\n",
-                a.id, a.name, a.id, a.agents_do
+                 agents-read = \"{}\"\nagents-do = \"{}\"\n",
+                a.id, a.name, a.id, a.agents_read, a.agents_do
             ));
         }
         self.write_config(&text);

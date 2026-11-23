@@ -5,15 +5,13 @@
 //! asks. The check itself is `owl-apart`'s, run by the caller; the store
 //! commits its verdict with the index entry it covers.
 
-use owl_types::LocalId;
 use owl_types::apart::UNCHECKED;
+use owl_types::{ConversationId, LocalId, ThreadId};
 use rusqlite::{OptionalExtension, Transaction, params};
 
 use crate::error::StoreError;
-use crate::query::ConversationId;
 use crate::rescan::{Pass, RescanAt, RescanPage, walk};
 use crate::store::{NewMessage, Store, index, now, snippet};
-use crate::threads::ThreadId;
 
 /// A message's set-apart verdict as the store keeps it: owl-apart's
 /// reasons as bits, and the version of the rules that gave them. The

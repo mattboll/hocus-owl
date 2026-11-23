@@ -14,7 +14,7 @@
 use std::collections::BTreeMap;
 
 use owl_query::{Day, Field, Place, Query, State, Term, Text};
-use owl_types::{AgentsRead, LocalId};
+use owl_types::{AgentsRead, ConversationId, LocalId};
 use rusqlite::types::Value;
 use rusqlite::{Connection, OptionalExtension, params, params_from_iter};
 
@@ -22,7 +22,6 @@ use crate::error::StoreError;
 use crate::fold::{fold, query_tokens};
 use crate::journal::{INBOX, SEEN, Waiting};
 use crate::read::MessageState;
-use crate::threads::ThreadId;
 use owl_types::apart::{BY_HAND, UNCHECKED, UNSURE};
 
 /// Conversations a page holds unless asked otherwise (decision 0005).
@@ -96,53 +95,6 @@ impl Cursor {
             conversation: parts.next()?.ok()?,
         };
         parts.next().is_none().then_some(cursor)
-    }
-}
-
-/// A conversation, or a message not in one yet (off Gmail, before the sync
-/// threads it).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum ConversationId {
-    Thread(ThreadId),
-    Message(LocalId),
-}
-
-impl ConversationId {
-    /// The SQL's key: a conversation's id, or minus a lone message's.
-    pub(crate) fn from_key(key: i64) -> ConversationId {
-        if key > 0 {
-            ConversationId::Thread(ThreadId(key))
-        } else {
-            ConversationId::Message(LocalId(-key))
-        }
-    }
-
-    pub(crate) fn key(self) -> i64 {
-        match self {
-            ConversationId::Thread(ThreadId(id)) => id,
-            ConversationId::Message(LocalId(id)) => -id,
-        }
-    }
-
-    /// As [`ConversationId`]'s `Display` writes it: `t1832`, or `m4512`
-    /// for a message not in a conversation yet.
-    pub fn parse(text: &str) -> Option<ConversationId> {
-        let (kind, number) = text.split_at_checked(1)?;
-        let number: i64 = number.parse().ok().filter(|n| *n > 0)?;
-        match kind {
-            "t" => Some(ConversationId::Thread(ThreadId(number))),
-            "m" => Some(ConversationId::Message(LocalId(number))),
-            _ => None,
-        }
-    }
-}
-
-impl std::fmt::Display for ConversationId {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            ConversationId::Thread(ThreadId(id)) => write!(f, "t{id}"),
-            ConversationId::Message(LocalId(id)) => write!(f, "m{id}"),
-        }
     }
 }
 

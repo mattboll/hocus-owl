@@ -37,8 +37,10 @@ pub use faults::Step;
 pub use fold::{FOLD_VERSION, fold};
 pub use inbox::InboxUnread;
 pub use journal::{
-    Change, ChangeKind, GestureError, MAX_CONVERSATIONS, MAX_PER_MINUTE, Pace, Record, RecordId,
-    RecordState, Recorded, Refusal, Rights, Settled, Undone, UndoneHow, View, Who,
+    Attribute, Before, Change, ChangeKind, CurrentRights, EraseError, Erased, GestureError, Kept,
+    MAX_CONVERSATIONS, MAX_PER_MINUTE, Outcome, Pace, Pending, Record, RecordId, RecordState,
+    Recorded, Refusal, Requeued, Rights, ServerState, Target, TargetResult, TargetState, Undone,
+    UndoneHow, View, Who,
 };
 pub use keeping::{Applied, CaughtUp, Changed, Checkpoint};
 pub use ledger::{TransferId, TransferKind, WINDOW_SECS};
@@ -46,7 +48,8 @@ pub use lists::{
     AgentsApart, Entry, EntryKind, Fold, FoldMail, FoundIn, List, Listing, Places, RowRead,
     Searched,
 };
-pub use query::{Audience, Conversation, ConversationId, Cursor, MAX_PAGE, PAGE, Results};
+pub use owl_types::{ConversationId, ThreadId};
+pub use query::{Audience, Conversation, Cursor, MAX_PAGE, PAGE, Results};
 pub use read::MessageState;
 pub use reader::{Reader, Trust};
 pub use reading::{
@@ -59,7 +62,7 @@ pub use store::{
     NewAttachment, NewMessage, Options, Parsed, Pause, PendingAttachment, Put, Recovered,
     SNIPPET_CHARS, Store, StoreState, TextStatus, snippet,
 };
-pub use threads::{Decision, Lookup, Member, SameSubject, ThreadId, Unthreaded};
+pub use threads::{Decision, Lookup, Member, SameSubject, Unthreaded};
 
 /// The store's database under its folder: readers open it (the link's
 /// welcome gives its path).

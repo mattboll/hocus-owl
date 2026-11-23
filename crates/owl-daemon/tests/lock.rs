@@ -45,10 +45,7 @@ async fn a_daemon_killed_9_is_replaced_at_once() {
     client
         .call(Request::Gesture {
             account: id("travail"),
-            gesture: Gesture {
-                kind: GestureKind::Archive,
-                messages: vec![LocalId(1)],
-            },
+            gesture: Gesture::on_messages(GestureKind::Archive, vec![LocalId(1)]),
         })
         .await
         .unwrap();

@@ -159,10 +159,10 @@ async fn the_handshake_then_requests_answers_and_events() {
 
     let status = client.status().await.unwrap();
     assert_eq!(status.accounts[0].name, "Travail");
-    let gesture = owl_types::Gesture {
-        kind: owl_types::GestureKind::Archive,
-        messages: vec![owl_types::LocalId(1)],
-    };
+    let gesture = owl_types::Gesture::on_messages(
+        owl_types::GestureKind::Archive,
+        vec![owl_types::LocalId(1)],
+    );
     assert_eq!(
         client.gesture(travail(), gesture).await.unwrap().journal,
         88

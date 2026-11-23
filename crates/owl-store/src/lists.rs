@@ -16,7 +16,7 @@
 use std::collections::{HashMap, HashSet};
 
 use owl_query::{Part, Place, Query, Term};
-use owl_types::LocalId;
+use owl_types::{ConversationId, LocalId};
 use rusqlite::types::Value;
 use rusqlite::{Connection, OptionalExtension, params, params_from_iter};
 
@@ -24,9 +24,7 @@ use crate::apart_list::ApartReason;
 use crate::error::StoreError;
 use crate::inbox::InboxUnread;
 use crate::journal::views;
-use crate::query::{
-    Bind, Built, ConversationId, build, counted, fts_term, senders_sets, snapshot_now,
-};
+use crate::query::{Bind, Built, build, counted, fts_term, senders_sets, snapshot_now};
 use crate::read::MessageState;
 use crate::reading::members;
 use crate::store::AttachmentId;
