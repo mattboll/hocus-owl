@@ -115,6 +115,10 @@ pub struct Settings {
     leaving: Option<Leave>,
     /// Removing, erasing or reconnecting asked: its answer awaited.
     asking: bool,
+    /// The account as it was when its removal or erasing was asked: the
+    /// daemon tells it gone before its folder is, and the sheet waits for
+    /// its answer, a refusal included.
+    held: Option<Box<AccountRights>>,
     refusal: Option<(Part, String)>,
 }
 
@@ -138,6 +142,7 @@ impl Settings {
             counts: None,
             leaving: None,
             asking: false,
+            held: None,
             refusal: None,
         };
         let effect = Effect::Many(vec![Effect::Ask(Ask::Status), sheet.count(settings)]);
@@ -179,6 +184,10 @@ impl Settings {
     /// window): gone, the sheet closes; else what is set apart is counted
     /// again under their settings.
     pub(super) fn accounts(&mut self, ctx: &Ctx<'_>) -> Effect {
+        // Removing or erasing: its answer closes the sheet, or says why not.
+        if self.asking {
+            return Effect::None;
+        }
         match self.rights(ctx.accounts).and_then(|r| r.settings.as_ref()) {
             None => Effect::Close(None),
             Some(settings) => {
@@ -319,6 +328,7 @@ impl Settings {
             Msg::RemoveNow if !self.asking => match self.at {
                 At::Remove { keep } => {
                     self.asking = true;
+                    self.held = Some(Box::new(rights.clone()));
                     self.refusal = None;
                     Effect::Ask(Ask::Remove {
                         account: self.account.clone(),
@@ -334,6 +344,7 @@ impl Settings {
             }
             Msg::EraseNow if self.at == At::Erase && !self.asking => {
                 self.asking = true;
+                self.held = Some(Box::new(rights.clone()));
                 self.refusal = None;
                 Effect::Ask(Ask::Erase(self.account.clone()))
             }
@@ -469,7 +480,7 @@ impl Settings {
 
     /// The sheet, while its account is there.
     pub(super) fn view<'a>(&'a self, see: &Seen<'a>) -> Option<Sheet<'a, Message>> {
-        let rights = self.rights(see.around.accounts)?;
+        let rights = self.rights(see.around.accounts).or(self.held.as_deref())?;
         let settings = rights.settings.as_ref()?;
         let looks = Looks {
             look: see.look(&settings.colour),

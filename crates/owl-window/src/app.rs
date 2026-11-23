@@ -21,6 +21,7 @@ use crate::link::{self, Connection, Daemon, LinkEvent, Setup};
 use crate::list::{self, List, Place};
 use crate::portal;
 use crate::reader::{self, Reader};
+use crate::search::{self, Search};
 use crate::sheets::{self, Sheets};
 use crate::sidebar::{self, Sidebar};
 use crate::states::{AccountState, Action};
@@ -69,7 +70,8 @@ pub enum Message {
     Opened(AccountId, Result<Store, StoreFailure>),
     /// "Réessayer": the background process started again.
     Retry,
-    Search(String),
+    /// The header's field and the search in the list's place.
+    Search(search::Msg),
     /// The sheets that sign accounts in.
     Sheet(sheets::Msg),
     /// The list's own: its entries and rows, scrolling, keys, clicks.
@@ -111,7 +113,7 @@ pub struct Window {
     stores: HashMap<AccountId, Result<Store, StoreFailure>>,
     /// The account shown; the one asked for until the accounts are known.
     current: Option<AccountId>,
-    search: String,
+    search: Search,
     sheets: Sheets,
     list: List,
     sidebar: Sidebar,
@@ -119,8 +121,9 @@ pub struct Window {
     desktop: Desktop,
     width: f32,
     reader: Reader,
-    /// What the list had opened when the reader last followed it.
-    followed: Option<(Option<AccountId>, Option<list::Opened>)>,
+    /// What the list or the search had opened when the reader last
+    /// followed it.
+    followed: Option<Option<(AccountId, list::Opened)>>,
 }
 
 impl Window {
@@ -148,7 +151,7 @@ impl Window {
             states: HashMap::new(),
             stores: HashMap::new(),
             current: boot.account,
-            search: String::new(),
+            search: Search::new(boot.clock),
             sheets: Sheets::new(boot.desktop.clone()),
             list: List::new(boot.clock),
             sidebar: Sidebar::new(boot.clock),
@@ -207,6 +210,21 @@ impl Window {
         &self.accounts
     }
 
+    /// The search: the header's field, and the results in the list's
+    /// place while one is shown.
+    pub fn search(&self) -> &Search {
+        &self.search
+    }
+
+    /// What the reader shows: a search's result, else the list's
+    /// conversation, with its account.
+    pub fn opened(&self) -> Option<(AccountId, list::Opened)> {
+        if self.search.is_shown() {
+            return self.search.opened().cloned();
+        }
+        Some((self.current.clone()?, self.list.opened()?))
+    }
+
     /// An account's state, while the background process answers.
     pub fn state(&self, account: &AccountId) -> Option<&SyncStatus> {
         self.states.get(account)
@@ -252,9 +270,14 @@ impl Window {
             iced::time::every(std::time::Duration::from_secs(60)).map(|_| Message::Tick),
             iced::window::resize_events().map(|(_, size)| Message::Resized(size)),
         ];
-        // A sheet open takes the keyboard, Alt+1…9 included.
+        // A sheet open takes the keyboard, Alt+1…9 included; a search
+        // shown takes the list's keys, and Escape from its field.
         if !self.sheets.is_open() {
             all.push(iced::keyboard::listen().filter_map(key));
+            if self.search.is_shown() {
+                all.push(iced::event::listen_with(escape_from_field));
+            }
+            all.push(iced::keyboard::listen().filter_map(slash_key));
             all.push(iced::keyboard::listen().filter_map(account_key));
         }
         // Frames only while a spinner turns.
@@ -297,9 +320,9 @@ impl Window {
                 self.unlinked(Link::Starting);
                 Task::none()
             }
-            Message::Search(words) => {
-                self.search = words;
-                Task::none()
+            Message::Search(msg) => {
+                let ctx = self.search_ctx();
+                self.search.update(msg, &ctx).map(Message::Search)
             }
             Message::Sheet(msg) => self.sheet(msg),
             // A sheet open takes the keyboard: the list's keys do not
@@ -322,11 +345,26 @@ impl Window {
             Message::List(list::Message::Key(list::Key::Open)) if self.reader.link_focused() => {
                 self.reader_update(reader::Msg::Key(reader::Key::Open))
             }
+            // A search shown takes the list's keys; `u` and Escape close
+            // the conversation shown, then the search.
+            Message::List(list::Message::Key(key)) if self.search.is_shown() => {
+                let key = match key {
+                    list::Key::Next => search::Key::Next,
+                    list::Key::Previous => search::Key::Previous,
+                    list::Key::Open => search::Key::Open,
+                    list::Key::Back => search::Key::Escape,
+                    list::Key::Expand | list::Key::Collapse => return Task::none(),
+                };
+                self.step(Message::Search(search::Msg::Key(key)))
+            }
             Message::List(message) => self.list.update(message).map(Message::List),
             Message::Reader(msg) => self.reader_update(msg),
             Message::WindowOpened(id) => iced::window::scale_factor(id)
                 .map(|scale| Message::Reader(reader::Msg::Scale(scale))),
-            Message::Show(place) => self.show_list(place),
+            Message::Show(place) => {
+                self.search.clear();
+                self.show_list(place)
+            }
             Message::Tick => {
                 self.list.tick();
                 Task::none()
@@ -367,30 +405,59 @@ impl Window {
     }
 
     fn reader_update(&mut self, msg: reader::Msg) -> Task<Message> {
-        let cx = reader_cx(self.lang, &self.link, &self.accounts, &self.current);
+        let account = self.reader_account();
+        let cx = reader_cx(self.lang, &self.link, &self.accounts, account.as_ref());
         self.reader.update(msg, &cx).map(Message::Reader)
     }
 
-    /// The reader shows what the list opened, when that changed.
+    /// The account of what the reader shows (a search's result may be
+    /// another's), else the one shown: its rights are the reader's.
+    fn reader_account(&self) -> Option<AccountId> {
+        self.reader
+            .shown()
+            .map(|shown| shown.account.clone())
+            .or_else(|| self.current.clone())
+    }
+
+    /// The reader shows what the list or the search opened, when that
+    /// changed; a search's result found in an attachment, its excerpt.
     fn follow_list(&mut self) -> Task<Message> {
-        let now = (self.current.clone(), self.list.opened());
+        let now = self.opened();
         if self.followed.as_ref() == Some(&now) {
             return Task::none();
         }
-        self.followed = Some(now);
-        let opened = self.list.opened().and_then(|opened| {
-            let account = self.current.clone()?;
+        self.followed = Some(now.clone());
+        let opened = now.and_then(|(account, opened)| {
             let store = self.store(&account)?.clone();
             Some((account, store, opened))
         });
-        let cx = reader_cx(self.lang, &self.link, &self.accounts, &self.current);
-        self.reader.show(opened, &cx).map(Message::Reader)
+        let found = match (&opened, self.search.opened_found()) {
+            (Some((account, _, _)), Some((query, found))) => Some(reader::Found {
+                account: account.clone(),
+                message: found.message,
+                attachment: found.attachment,
+                name: found
+                    .name
+                    .clone()
+                    .unwrap_or_else(|| found.mime_type.clone()),
+                query: query.clone(),
+            }),
+            _ => None,
+        };
+        let account = opened.as_ref().map(|(account, _, _)| account.clone());
+        let cx = reader_cx(self.lang, &self.link, &self.accounts, account.as_ref());
+        let shown = self.reader.show(opened, &cx).map(Message::Reader);
+        let found = self.reader.find(found, &cx).map(Message::Reader);
+        Task::batch([shown, found])
     }
 
     fn on_sidebar(&mut self, message: sidebar::Message) -> Task<Message> {
         match message {
             sidebar::Message::Room(account) => self.select(account),
-            sidebar::Message::Place(place) => self.show_list(place),
+            sidebar::Message::Place(place) => {
+                self.search.clear();
+                self.show_list(place)
+            }
             sidebar::Message::Settings(account) => Task::done(Message::Settings(account)),
             sidebar::Message::AddAccount => Task::done(Message::Sheet(sheets::Msg::OpenAdd)),
             sidebar::Message::OpenInGmail(account) => match self.address(&account) {
@@ -410,7 +477,33 @@ impl Window {
             return Task::none();
         }
         self.current = Some(account);
-        Task::batch([self.show_list(Place::Inbox), self.caught_up()])
+        let ctx = self.search_ctx();
+        let searched = self.search.follow(&ctx).map(Message::Search);
+        Task::batch([self.show_list(Place::Inbox), self.caught_up(), searched])
+    }
+
+    /// The accounts a search may look in, in the sidebar's order, with
+    /// their stores.
+    fn search_ctx(&self) -> search::Ctx {
+        let targets = sidebar::in_order(&self.accounts)
+            .into_iter()
+            .filter_map(|account| {
+                let settings = account.settings.as_ref()?;
+                Some(search::Target {
+                    id: account.id.clone(),
+                    name: account.name.clone(),
+                    colour: settings.colour.clone(),
+                    gmail: sidebar::gmail(account),
+                    kept: settings.kept,
+                    store: self.store(&account.id).cloned(),
+                    apart: agents_apart(account),
+                })
+            })
+            .collect();
+        search::Ctx {
+            targets,
+            current: self.current.clone(),
+        }
     }
 
     /// The account shown, when it is on demand: caught up now, as when it
@@ -516,17 +609,23 @@ impl Window {
             states: &self.states,
             stores: &self.stores,
         };
+        let settings = self.sheets.settings().is_some();
         let (task, show) = self.sheets.update(msg, &ctx);
         let shown = match show {
             Some((account, Place::Inbox)) => self.select(account),
+            // "Voir lesquelles": that list, as the sidebar's place would.
             Some((account, place)) => {
                 let selected = self.select(account);
+                self.search.clear();
                 Task::batch([selected, self.show_list(place)])
             }
             None => Task::none(),
         };
+        // The settings sheet closed on the last account's removal: the
+        // accounts' event came while it waited for its answer. (The add
+        // sheet closes before its account is told: never then.)
         let linked = matches!(self.link, Link::Up(_));
-        let first = if linked && self.accounts.is_empty() && !self.sheets.is_open() {
+        let first = if settings && linked && self.accounts.is_empty() && !self.sheets.is_open() {
             self.sheets_linked()
         } else {
             Task::none()
@@ -671,7 +770,8 @@ impl Window {
                     Task::batch([self.show_list(Place::Inbox), self.caught_up()])
                 } else {
                     let shown = self.show_list(self.list.place());
-                    let cx = reader_cx(self.lang, &self.link, &self.accounts, &self.current);
+                    let account = self.reader_account();
+                    let cx = reader_cx(self.lang, &self.link, &self.accounts, account.as_ref());
                     let images = self.reader.accounts(cx.account).map(Message::Reader);
                     let again = self.reader.changed(&cx).map(Message::Reader);
                     Task::batch([shown, images, again])
@@ -729,13 +829,20 @@ impl Window {
             }
             Event::Changed { account, .. } => {
                 let counted = self.recount(&account);
-                if self.current.as_ref() == Some(&account) {
-                    let cx = reader_cx(self.lang, &self.link, &self.accounts, &self.current);
-                    let reader = self.reader.changed(&cx).map(Message::Reader);
-                    Task::batch([self.list.changed().map(Message::List), counted, reader])
+                let searched = self.search.changed(&account).map(Message::Search);
+                let listed = if self.current.as_ref() == Some(&account) {
+                    self.list.changed().map(Message::List)
                 } else {
-                    counted
-                }
+                    Task::none()
+                };
+                // What the reader shows may be another account's.
+                let read = if self.reader_account().as_ref() == Some(&account) {
+                    let cx = reader_cx(self.lang, &self.link, &self.accounts, Some(&account));
+                    self.reader.changed(&cx).map(Message::Reader)
+                } else {
+                    Task::none()
+                };
+                Task::batch([listed, counted, read, searched])
             }
             Event::DesktopAccounts(list) => self.sheet(sheets::Msg::Desktop(list)),
             Event::Survey(survey) => self.sheet(sheets::Msg::Survey(survey)),
@@ -838,12 +945,18 @@ impl Window {
             if let Some(top) = top {
                 inside = inside.push(top);
             }
+            // A search's result may be another account's.
+            let reading = self
+                .reader
+                .shown()
+                .and_then(|shown| self.rights(&shown.account))
+                .unwrap_or(account);
             let read = reader::Cx {
                 look,
                 lang: self.lang,
                 clock: self.clock,
-                account: Some(account),
-                state: self.state(&account.id),
+                account: Some(reading),
+                state: self.state(&reading.id),
                 linked: matches!(self.link, Link::Up(_)),
             };
             container(inside.push(self.reader.view(read).map(Message::Reader)))
@@ -854,26 +967,36 @@ impl Window {
                     ..container::Style::default()
                 })
         };
-        if narrow && self.list.opened().is_some() {
-            let back = container(row![ui::tool(
-                look,
-                Icon::ChevronLeft,
-                30.0,
+        let searching = self.search.is_shown();
+        if narrow && self.opened().is_some() {
+            let back = if searching {
+                Message::Search(search::Msg::Key(search::Key::Back))
+            } else {
                 Message::List(list::Message::Key(list::Key::Back))
-            )])
-            .padding([8, 12])
-            .width(Length::Fill);
+            };
+            let back = container(row![ui::tool(look, Icon::ChevronLeft, 30.0, back)])
+                .padding([8, 12])
+                .width(Length::Fill);
             let top = column![back, ui::banner::rule(look.t.div)];
             return reader(Some(top.into())).into();
         }
-        let cx = list::Context {
-            look,
-            lang: self.lang,
-            account: account.name.as_str(),
-            gmail: sidebar::gmail(account),
-            fill: narrow,
+        let list = if searching {
+            let cx = search::Context {
+                look,
+                lang: self.lang,
+                fill: narrow,
+            };
+            self.search.view(cx).map(Message::Search)
+        } else {
+            let cx = list::Context {
+                look,
+                lang: self.lang,
+                account: account.name.as_str(),
+                gmail: sidebar::gmail(account),
+                fill: narrow,
+            };
+            self.list.view(cx).map(Message::List)
         };
-        let list = self.list.view(cx).map(Message::List);
         if narrow {
             return list;
         }
@@ -971,7 +1094,13 @@ fn header<'a>(w: &'a Window, look: Look) -> Element<'a, Message> {
     // container.
     let strip = row![
         container(id).max_width(340),
-        container(search(look, placeholder, &w.search, account.is_some())).width(Length::Fill),
+        container(search_field(
+            look,
+            placeholder,
+            w.search.draft(),
+            account.is_some()
+        ))
+        .width(Length::Fill),
         right,
     ]
     .spacing(12)
@@ -992,9 +1121,8 @@ fn header<'a>(w: &'a Window, look: Look) -> Element<'a, Message> {
     .into()
 }
 
-/// The header's field (`.srch-in`): what Sprint 4's search runs, with its
-/// own lot; here, its place and its words.
-fn search<'a>(
+/// The header's field (`.srch-in`): `/` focuses it, Enter runs it.
+fn search_field<'a>(
     look: Look,
     placeholder: String,
     value: &'a str,
@@ -1002,6 +1130,7 @@ fn search<'a>(
 ) -> Element<'a, Message> {
     let t = look.t;
     let mut input = text_input(&placeholder, value)
+        .id(search::field_id())
         .size(13.5)
         .font(fonts::MANROPE)
         .padding(0)
@@ -1015,7 +1144,9 @@ fn search<'a>(
             selection: look.accent.bg,
         });
     if enabled {
-        input = input.on_input(Message::Search);
+        input = input
+            .on_input(|words| Message::Search(search::Msg::Input(words)))
+            .on_submit(Message::Search(search::Msg::Run));
     }
     let (background, rim) = (t.seg, t.rim);
     container(
@@ -1100,7 +1231,7 @@ fn reader_cx<'a>(
     lang: Lang,
     link: &Link,
     accounts: &'a [AccountRights],
-    current: &Option<AccountId>,
+    current: Option<&AccountId>,
 ) -> reader::Ctx<'a> {
     reader::Ctx {
         lang,
@@ -1108,9 +1239,7 @@ fn reader_cx<'a>(
             Link::Up(connection) => Some(connection.client.clone()),
             _ => None,
         },
-        account: current
-            .as_ref()
-            .and_then(|id| accounts.iter().find(|a| &a.id == id)),
+        account: current.and_then(|id| accounts.iter().find(|a| &a.id == id)),
     }
 }
 
@@ -1157,6 +1286,37 @@ fn key(event: iced::keyboard::Event) -> Option<Message> {
 const PAGE: f32 = 560.0;
 const LINE: f32 = 48.0;
 
+/// Escape in the search's field, which takes it: back to the inbox.
+fn escape_from_field(
+    event: iced::Event,
+    status: iced::event::Status,
+    _: iced::window::Id,
+) -> Option<Message> {
+    use iced::keyboard::{Event, Key, key::Named};
+    match (event, status) {
+        (
+            iced::Event::Keyboard(Event::KeyPressed {
+                key: Key::Named(Named::Escape),
+                ..
+            }),
+            iced::event::Status::Captured,
+        ) => Some(Message::Search(search::Msg::Clear)),
+        _ => None,
+    }
+}
+
+/// `/`, when no field has it: the search's field.
+fn slash_key(event: iced::keyboard::Event) -> Option<Message> {
+    use iced::keyboard::{Event, Key};
+    let Event::KeyPressed { key, modifiers, .. } = event else {
+        return None;
+    };
+    if modifiers.control() || modifiers.alt() || modifiers.logo() {
+        return None;
+    }
+    matches!(key.as_ref(), Key::Character("/")).then_some(Message::Search(search::Msg::Focus))
+}
+
 /// Something started outside the window; a failure logged.
 fn opened(started: Result<(), String>) -> Message {
     if let Err(e) = started {
@@ -1197,6 +1357,36 @@ mod tests {
             text: None,
             repeat: false,
         }
+    }
+
+    #[test]
+    fn slash_finds_the_field_and_escape_leaves_the_search() {
+        assert!(matches!(
+            slash_key(pressed("/", Modifiers::SHIFT)),
+            Some(Message::Search(search::Msg::Focus))
+        ));
+        assert!(slash_key(pressed("/", Modifiers::CTRL)).is_none());
+        let escape = |status| {
+            escape_from_field(
+                iced::Event::Keyboard(Event::KeyPressed {
+                    key: Key::Named(key::Named::Escape),
+                    modified_key: Key::Named(key::Named::Escape),
+                    physical_key: key::Physical::Unidentified(key::NativeCode::Unidentified),
+                    location: Location::Standard,
+                    modifiers: Modifiers::empty(),
+                    text: None,
+                    repeat: false,
+                }),
+                status,
+                iced::window::Id::unique(),
+            )
+        };
+        // From the field, which takes it; else the results' key does.
+        assert!(matches!(
+            escape(iced::event::Status::Captured),
+            Some(Message::Search(search::Msg::Clear))
+        ));
+        assert!(escape(iced::event::Status::Ignored).is_none());
     }
 
     #[test]

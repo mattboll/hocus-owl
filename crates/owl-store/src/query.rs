@@ -266,7 +266,7 @@ fn ids(list: impl IntoIterator<Item = i64>) -> String {
 /// The FTS5 term for a word, a phrase or a prefix: its tokens folded as
 /// the index is, quoted, so nothing typed is FTS5 syntax. `None` when
 /// nothing is left to look for (`l'` alone).
-fn fts_term(text: &Text) -> Option<String> {
+pub(crate) fn fts_term(text: &Text) -> Option<String> {
     let (value, prefix) = match text {
         Text::Word(v) | Text::Phrase(v) => (v, false),
         Text::Prefix(v) => (v, true),

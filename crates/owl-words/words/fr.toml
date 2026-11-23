@@ -322,6 +322,79 @@ not_a_date = "{name}: veut une date comme 2024-03-05, 05/03/2024, mars 2024 ou 2
 age = "{name}: veut un âge comme 7d (jours), 2w (semaines), 3m (mois) ou 1y (années)."
 two_digit_year = "{name}: veut l’année en quatre chiffres, comme 05/03/2024 ; {value} peut être plus d’une date."
 
+# La recherche dans la fenêtre (window-reading.md, section 7) : sa tête,
+# ses erreurs, la liste des opérateurs, ce que dit une ligne.
+[search]
+not_run = "Pas lancée"
+conversations = { one = "{n} conversation", other = "{n} conversations" }
+messages = { one = "{n} message", other = "{n} messages" }
+all_accounts = "Tous les comptes"
+# À côté du compte de la tête.
+everywhere = "tous les comptes"
+clear = "Effacer"
+nothing = "Rien pour « {query} »"
+found_in = "trouvé dans le texte de {name}"
+# La ligne du lecteur, puis le texte autour des mots.
+found_text = "Trouvé dans le texte de {name} :"
+excerpt = "« {excerpt} »"
+filters = "Les filtres s’écrivent en anglais ; les dates en français ou en chiffres, le jour avant le mois."
+bins = "La corbeille et le spam seulement avec in:trash, in:spam ou in:anywhere. Pas encore : OR, les parenthèses."
+
+# La liste des opérateurs, sous une erreur ou rien de trouvé : ce qui
+# s'écrit, puis ce que ça fait.
+[search.operators]
+phrase = "\"une phrase\""
+phrase_does = "ces mots, dans cet ordre"
+prefix = "fact*"
+prefix_does = "le début d’un mot"
+except = "-mot"
+except_does = "sauf ce mot (ou -from:…)"
+people = "from: to: subject:"
+people_does = "de, à, l’objet"
+attachment = "has:attachment filename:pdf"
+attachment_does = "avec pièce jointe, par son nom"
+unread = "is:unread"
+unread_does = "non lus"
+place = "in:sent label:clients"
+place_does = "un dossier, un libellé de Gmail"
+dates = "before: after:"
+dates_does = "2024-03-05, 05/03/2024, mars 2024, 2024, hier"
+ages = "older_than: newer_than:"
+ages_does = "7d, 2w, 6m, 1y"
+
+# Un morceau de la requête dans une étiquette : le mot de son opérateur,
+# puis sa valeur.
+[search.chip]
+except = "sauf"
+from = "de"
+to = "à"
+subject = "objet"
+filename = "fichier"
+label = "libellé"
+attachment = "avec pièce jointe"
+unread = "non lus"
+read = "lus"
+inbox = "dans la boîte"
+sent = "envoyés"
+drafts = "brouillons"
+trash = "corbeille"
+spam = "spam"
+anywhere = "partout"
+before = "avant"
+after = "depuis"
+older_than = "il y a plus de"
+newer_than = "depuis moins de"
+prefix = "{stem}…"
+phrase = "« {words} »"
+today = "aujourd’hui"
+yesterday = "hier"
+day = "le {day} {month} {year}"
+month = "{month} {year}"
+days = { one = "{n} jour", other = "{n} jours" }
+weeks = { one = "{n} semaine", other = "{n} semaines" }
+months = { one = "{n} mois", other = "{n} mois" }
+years = { one = "{n} an", other = "{n} ans" }
+
 [tray]
 important = { one = "{name} : {n} important non lu", other = "{name} : {n} importants non lus" }
 unread = { one = "{name} : {n} non lu", other = "{name} : {n} non lus" }

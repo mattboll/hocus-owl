@@ -69,6 +69,9 @@ impl Reader {
             .padding(Padding::default().bottom(10.0)),
         );
         content = content.push(self.facts(cx));
+        if let Some(found) = self.found_view(cx) {
+            content = content.push(found);
+        }
         let last = shown.mails.len().saturating_sub(1);
         for (n, mail) in shown.mails.iter().enumerate() {
             if let Some(suspect) = suspect_box(cx, mail) {

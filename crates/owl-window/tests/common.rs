@@ -73,20 +73,66 @@ impl Bench {
     /// [`READ`]); in conversations by their References. Their local ids, in
     /// the files' order.
     pub fn seed_world(&self, account: &str, address: &str) -> Vec<LocalId> {
+        self.seed_folder(account, address, &format!("world/{account}"), 1)
+    }
+
+    /// The mail of fixture `folder` in `account`'s store as
+    /// [`Bench::seed_world`] puts it, from UID `first` on: Travail's older
+    /// mail with its client (S22) is `world/travail-vauquois`.
+    pub fn seed_folder(
+        &self,
+        account: &str,
+        address: &str,
+        folder: &str,
+        first: u32,
+    ) -> Vec<LocalId> {
         let mut store = self.writer(account);
         store.set_apart_version(owl_sync::apart::version()).unwrap();
         let mut ids = Vec::new();
-        for (n, path) in owl_bench::fixture_messages(&format!("world/{account}"))
-            .into_iter()
-            .enumerate()
-        {
+        for (n, path) in owl_bench::fixture_messages(folder).into_iter().enumerate() {
             let raw = fs::read(&path).unwrap();
             let name = path.file_name().unwrap().to_string_lossy().into_owned();
-            let uid = u32::try_from(n + 1).unwrap();
+            let uid = first + u32::try_from(n).unwrap();
             ids.push(put_mail(&mut store, address, &raw, uid, &name));
         }
         owl_sync::threads::thread_new(&mut store).unwrap();
         ids
+    }
+
+    /// The world for search: its configuration; Travail with its client's
+    /// older mail (S22) and its quote's PDF read; Perso with its 2023
+    /// report's PDF read.
+    pub fn seed_search_world(&self) {
+        const TRAVAIL: &str = "alex.martin@ondine.example";
+        self.configure_world();
+        self.seed_world("travail", TRAVAIL);
+        let older = self.seed_folder("travail", TRAVAIL, "world/travail-vauquois", 100);
+        self.give_text(
+            "travail",
+            older[3],
+            "Devis 2016-031\nApplication de gestion des stocks\nInventaire en temps reel",
+        );
+        let perso = self.seed_world("perso", "alex.martin@example.com");
+        self.give_text(
+            "perso",
+            perso[0],
+            "Rapport de visite\nDiagnostic de performance energetique\nClasse energie D",
+        );
+    }
+
+    /// `message`'s first attachment's text, as the background process's
+    /// extractor writes it.
+    pub fn give_text(&self, account: &str, message: LocalId, text: &str) {
+        let mut store = self.writer(account);
+        let (attachment, _) = store.attachments_of(message).unwrap().remove(0);
+        store
+            .set_attachment_text(
+                attachment,
+                owl_store::TextStatus::Text,
+                Some(text),
+                owl_store::Apart::default(),
+            )
+            .unwrap();
     }
 
     /// The reader's fixtures (owl-bench's `reader/`) in `account`'s store
@@ -550,7 +596,8 @@ impl FakeDaemon {
             .iter()
             .map(|a| StoreAt {
                 id: a.id.clone(),
-                store: bench.paths.store_dir(&a.id),
+                // As the background process says it: the database's path.
+                store: bench.paths.store_dir(&a.id).join(owl_store::DATABASE),
             })
             .collect();
         let asked = Arc::new(Mutex::new(Vec::new()));

@@ -161,6 +161,26 @@ impl Reader {
         crate::lists::listing(&self.db, list, apart)
     }
 
+    /// A search's list for the window, its entries newest first (rows
+    /// come by [`Reader::rows`]); `apart` as for [`Reader::list`].
+    pub fn searched(
+        &self,
+        query: &owl_query::Query,
+        apart: Option<&crate::AgentsApart>,
+    ) -> Result<crate::Searched, StoreError> {
+        crate::lists::searched(&self.db, query, apart)
+    }
+
+    /// Where `query`'s words were found in `messages` when only an
+    /// attachment's text holds them.
+    pub fn found_in(
+        &self,
+        query: &owl_query::Query,
+        messages: &[LocalId],
+    ) -> Result<Vec<crate::FoundIn>, StoreError> {
+        crate::lists::found_in(&self.db, query, messages)
+    }
+
     /// The sidebar's counts of the account's places; `apart` as for
     /// [`Reader::list`].
     pub fn places(&self, apart: Option<&crate::AgentsApart>) -> Result<crate::Places, StoreError> {

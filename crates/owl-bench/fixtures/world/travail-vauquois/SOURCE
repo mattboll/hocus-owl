@@ -1,0 +1,9 @@
+Written by hocus-owl's maintainers for the test bench (issue #72): the
+older mail of "Travail" with an invented client, Les Ateliers Vauquois,
+from 2016 to 2018 (needs.md, S22), as the mockup lists it (mockups/
+index.html, "Au Sprint 5"): a quote, a project's mail, an invoice, the
+contract not renewed. Seeded into Travail beside ../travail/, whose
+2016 request and 2026 return complete it. A file's name says where the
+mail is, as in ../travail/. The PDFs are minimal ones written here, their
+text in plain ASCII. Addresses in .example only; no real mail. Lines end
+in CRLF.
