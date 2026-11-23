@@ -71,6 +71,7 @@ side, not here. **The user sends; no tool can.**
 | Crate | In Sprint 7 |
 |---|---|
 | `owl-compose` | **New**, no I/O: a message built from a draft (headers, encodings, MIME), replies' recipients, subjects, threading headers and quotes |
+| `owl-sanitize` | **New**, taken out of `owl-reader`: the sanitizer (ammonia's lists, the CSS step) the reader and a reply's HTML quote both go through, without Blitz or the reader's client |
 | `owl-smtp` | **New**: the SMTP connection (lettre's), its steps driven one by one, and its wire guard |
 | `owl-types` | Drafts, the outbox's states; `DiscardDraft` as a user-only kind; still no kind that sends |
 | `owl-store` | Migration 0008: drafts, their versions and attachments, the outbox; drafts kept out of conversations' messages |
@@ -396,7 +397,9 @@ headers set by hand where the brick's defaults are wrong (CONT-39):
   <gerard@…> a écrit :" / "On Thu, 26 Nov 2026 at 08:31, … wrote:".
 
 **Checked before it may go** (refused in the composer, in words, never
-after the hold): at least one recipient, every address parsed; at most
+after the hold): at least one recipient, every address parsed (in
+Sprint 7, an address with non-ASCII characters or a quoted local part
+is refused rather than written wrong: it would need SMTPUTF8); at most
 100 recipients (Gmail's limit, SYNC-23); the message's size under the
 server's SMTP `SIZE` (Gmail: 25 MB with encoding, CONT-27, SYNC-95):
 "Trop lourd pour <Gmail> : 31 Mo, 25 au plus. Retire une pièce jointe."
