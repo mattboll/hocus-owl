@@ -8,6 +8,7 @@ use std::sync::Arc;
 use owl_config::{Colour, Presence};
 use owl_link::{AccountRights, DoneAnswer, Peer, Problem};
 use owl_store::Reader;
+use owl_sync::Storage;
 use owl_types::{AccountId, LocalId, same_identity};
 use serde_json::Value;
 
@@ -104,7 +105,9 @@ pub(crate) async fn set_apart_senders(
     account_now(daemon, id).await
 }
 
-/// `set_agents`: "Les agents (MCP)", in every account.
+/// `set_agents`: "Les agents (MCP)", in every account. Off is the kill
+/// switch ("Tout couper"): every agent's record not yet sent is cancelled
+/// too (triage.md, section 3).
 pub(crate) async fn set_agents(
     daemon: &Arc<Daemon>,
     peer: &Peer,
@@ -118,6 +121,20 @@ pub(crate) async fn set_agents(
         })
         .await?;
     tracing::info!(on, "agents turned on or off");
+    if !on {
+        for writer in daemon.writers() {
+            match writer.run(|store| store.cancel_agents()).await {
+                Ok(Ok(_)) => {}
+                Ok(Err(e)) => tracing::error!(
+                    account = %writer.account(),
+                    error = %e,
+                    "cancelling agents' records"
+                ),
+                // Its store is closing: nothing of it is sent.
+                Err(_) => {}
+            }
+        }
+    }
     let words = if on {
         "Agents are back on, in every account, as each account's settings allow."
     } else {

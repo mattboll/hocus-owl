@@ -117,6 +117,37 @@ async fn two_clients_gestures_are_one_journal() {
     assert_eq!(problem.code, "agent_unnamed");
 }
 
+/// "Tout couper": an agent's gesture not yet sent is cancelled with the
+/// switch; the user's stays.
+#[tokio::test(flavor = "current_thread")]
+async fn the_kill_switch_cancels_an_agent_s_waiting_gestures() {
+    let mut bench = Bench::new();
+    bench.configure(&[Setting {
+        id: "travail",
+        name: "Travail",
+        agents_read: "all",
+        agents_do: "tidy",
+    }]);
+    bench.seed("travail", 3);
+    let daemon = bench.start().await;
+    let window = daemon.connect(Origin::Window, None).await;
+    let agent = daemon.connect(Origin::Mcp, Some("secretaire")).await;
+    let users = window
+        .gesture(id("travail"), gesture(GestureKind::MarkRead, &[1]))
+        .await
+        .unwrap();
+    agent
+        .gesture(id("travail"), gesture(GestureKind::Archive, &[2]))
+        .await
+        .unwrap();
+
+    let off = owl_link::Request::SetAgents { on: false };
+    let _: owl_link::DoneAnswer = window.typed(off).await.unwrap();
+    // Annuler finds the user's: the agent's is no longer there to undo.
+    let undone = window.undo(id("travail")).await.unwrap();
+    assert_eq!(undone.undone, users.journal);
+}
+
 #[tokio::test(flavor = "current_thread")]
 async fn an_agent_is_held_to_the_account_s_rights() {
     let mut bench = Bench::new();
