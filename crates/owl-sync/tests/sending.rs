@@ -32,7 +32,7 @@ use crate::bench::{BUDGET, Bench, PATIENCE, T0, account, db, eventually, mail, s
 
 /// What a test's server is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Kind {
+pub(crate) enum Kind {
     Gmail,
     Plain,
     /// A plain server without MOVE: a move is a copy, then `UID EXPUNGE`.
@@ -40,14 +40,14 @@ enum Kind {
 }
 
 /// A bench, its store on a thread the test shares with the sender.
-struct Lot<'s> {
-    bench: Bench<'s>,
-    storage: Arc<StoreThread>,
-    kind: Kind,
+pub(crate) struct Lot<'s> {
+    pub(crate) bench: Bench<'s>,
+    pub(crate) storage: Arc<StoreThread>,
+    pub(crate) kind: Kind,
 }
 
 /// The rights the user's own gestures are recorded under.
-fn user_rights() -> Rights<'static> {
+pub(crate) fn user_rights() -> Rights<'static> {
     const USER_AUDIENCE: Audience = Audience::User;
     Rights {
         account: "Travail",
@@ -57,14 +57,14 @@ fn user_rights() -> Rights<'static> {
     }
 }
 
-fn server(addr: std::net::SocketAddr) -> Server {
+pub(crate) fn server(addr: std::net::SocketAddr) -> Server {
     let mut server = Server::loopback(addr).expect("a loopback address");
     server.timeouts.connect = PATIENCE;
     server.timeouts.answer = PATIENCE;
     server
 }
 
-fn credentials() -> Credentials<'static> {
+pub(crate) fn credentials() -> Credentials<'static> {
     Credentials::Password {
         user: USER,
         password: PASSWORD,
@@ -72,7 +72,7 @@ fn credentials() -> Credentials<'static> {
 }
 
 impl<'s> Lot<'s> {
-    fn new(sandbox: &'s Sandbox, kind: Kind) -> Lot<'s> {
+    pub(crate) fn new(sandbox: &'s Sandbox, kind: Kind) -> Lot<'s> {
         let _ = tracing_subscriber::fmt()
             .with_max_level(tracing::Level::DEBUG)
             .with_test_writer()
@@ -103,7 +103,7 @@ impl<'s> Lot<'s> {
     }
 
     /// `n` mails of `seed` in INBOX, unread; their UIDs there.
-    fn seed(&self, seed: u32, n: u32) -> Vec<u32> {
+    pub(crate) fn seed(&self, seed: u32, n: u32) -> Vec<u32> {
         let mails: Vec<(Vec<u8>, i64)> = (1..=n)
             .map(|i| (mail(seed, i, 600, None), T0 - i64::from(i) * 60))
             .collect();
@@ -111,7 +111,7 @@ impl<'s> Lot<'s> {
     }
 
     /// The mails of `uids` in INBOX made one Gmail conversation.
-    fn thread(&self, uids: &[u32]) -> u64 {
+    pub(crate) fn thread(&self, uids: &[u32]) -> u64 {
         let msgids: Vec<u64> = uids
             .iter()
             .map(|uid| self.bench.dovecot.msgid("INBOX", *uid))
@@ -122,7 +122,7 @@ impl<'s> Lot<'s> {
         msgids[0]
     }
 
-    async fn reading(&self) -> ReadSession {
+    pub(crate) async fn reading(&self) -> ReadSession {
         owl_imap::connect(
             &server(self.bench.proxy.addr()),
             &credentials(),
@@ -144,7 +144,7 @@ impl<'s> Lot<'s> {
     }
 
     /// The copy, until done, then conversations.
-    async fn copy(&self) {
+    pub(crate) async fn copy(&self) {
         let clock = self.bench.clock();
         let copy = Copy::new(&*self.storage, &clock, settings(BUDGET));
         let mut session = self.reading().await;
@@ -154,7 +154,7 @@ impl<'s> Lot<'s> {
         self.threads().await;
     }
 
-    async fn threads(&self) {
+    pub(crate) async fn threads(&self) {
         self.storage
             .run(owl_sync::threads::thread_new)
             .await
@@ -163,7 +163,7 @@ impl<'s> Lot<'s> {
     }
 
     /// Every mailbox caught up, then conversations.
-    async fn catch_up(&self) {
+    pub(crate) async fn catch_up(&self) {
         let clock = self.bench.clock();
         let catch = CatchUp::new(&*self.storage, &clock, settings(BUDGET));
         let mut session = self.reading().await;
@@ -175,7 +175,7 @@ impl<'s> Lot<'s> {
         self.threads().await;
     }
 
-    async fn record(&self, gesture: Gesture) -> RecordId {
+    pub(crate) async fn record(&self, gesture: Gesture) -> RecordId {
         self.storage
             .run(move |s| {
                 s.record(
@@ -192,7 +192,7 @@ impl<'s> Lot<'s> {
             .id
     }
 
-    async fn undo(&self) -> owl_store::UndoneHow {
+    pub(crate) async fn undo(&self) -> owl_store::UndoneHow {
         self.storage
             .run(|s| s.undo(&Who::user(), &user_rights()))
             .await
@@ -215,7 +215,7 @@ impl<'s> Lot<'s> {
         assert_eq!(self.send().await.expect("sent"), Sent::All);
     }
 
-    async fn record_of(&self, id: RecordId) -> owl_store::Record {
+    pub(crate) async fn record_of(&self, id: RecordId) -> owl_store::Record {
         self.storage
             .run(move |s| s.record_of(id))
             .await
@@ -225,7 +225,7 @@ impl<'s> Lot<'s> {
     }
 
     /// The conversation of the mail `n` of `seed`.
-    fn conversation(&self, seed: u32, n: u32) -> ConversationId {
+    pub(crate) fn conversation(&self, seed: u32, n: u32) -> ConversationId {
         let key: i64 = db(&self.bench.store)
             .query_row(
                 "SELECT coalesce(thread, -id) FROM messages WHERE message_id LIKE ?1",
@@ -236,7 +236,7 @@ impl<'s> Lot<'s> {
         ConversationId::from_key(key)
     }
 
-    fn local(&self, seed: u32, n: u32) -> LocalId {
+    pub(crate) fn local(&self, seed: u32, n: u32) -> LocalId {
         db(&self.bench.store)
             .query_row(
                 "SELECT id FROM messages WHERE message_id LIKE ?1",
@@ -248,7 +248,7 @@ impl<'s> Lot<'s> {
 
     /// Gmail: each message of All Mail by its `X-GM-MSGID`, with its flags
     /// and labels, read through the layer.
-    async fn gmail_state(&self) -> HashMap<u64, (Vec<String>, Vec<String>)> {
+    pub(crate) async fn gmail_state(&self) -> HashMap<u64, (Vec<String>, Vec<String>)> {
         let mut session = self.reading().await;
         session
             .examine(Locale::French.all_mail())
@@ -272,7 +272,7 @@ impl<'s> Lot<'s> {
 
     /// A plain server's mail by Message-ID's number: the mailbox it is in,
     /// its flags.
-    fn plain_state(
+    pub(crate) fn plain_state(
         &self,
         seed: u32,
         mailboxes: &[&str],
@@ -297,12 +297,12 @@ impl<'s> Lot<'s> {
         out
     }
 
-    fn commands_since(&self, from: usize) -> Vec<Command> {
+    pub(crate) fn commands_since(&self, from: usize) -> Vec<Command> {
         self.bench.proxy.commands().split_off(from)
     }
 }
 
-fn changing(commands: &[Command]) -> Vec<String> {
+pub(crate) fn changing(commands: &[Command]) -> Vec<String> {
     commands
         .iter()
         .filter(|c| {
@@ -1108,13 +1108,13 @@ async fn without_uidplus_ranger_is_refused_in_words() {
 
 /// An account's runner over the lot's store, sending what `outbox` rings
 /// for, under what `owned` names.
-struct Running {
+pub(crate) struct Running {
     controls: tokio::sync::mpsc::UnboundedSender<owl_sync::Control>,
-    state: tokio::sync::watch::Receiver<owl_sync::State>,
+    pub(crate) state: tokio::sync::watch::Receiver<owl_sync::State>,
     task: tokio::task::JoinHandle<()>,
 }
 
-fn run(
+pub(crate) fn run(
     lot: &Lot<'_>,
     presence: owl_config::Presence,
     outbox: &Outbox,
@@ -1143,7 +1143,7 @@ fn run(
 }
 
 impl Running {
-    async fn stop(self) {
+    pub(crate) async fn stop(self) {
         let _ = self.controls.send(owl_sync::Control::Stop);
         tokio::time::timeout(Duration::from_secs(30), self.task)
             .await
@@ -1156,7 +1156,7 @@ fn no_owned() -> tokio::sync::watch::Receiver<Owned> {
     tokio::sync::watch::channel(Owned::default()).1
 }
 
-async fn until_state(lot: &Lot<'_>, id: RecordId, state: RecordState, within: Duration) {
+pub(crate) async fn until_state(lot: &Lot<'_>, id: RecordId, state: RecordState, within: Duration) {
     let start = Instant::now();
     loop {
         if lot.record_of(id).await.state == state {
