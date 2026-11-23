@@ -1,8 +1,12 @@
 //! The wire guard's table (copy.md section 3): every changing verb refused,
 //! in lowercase, after a literal, after SASL and IDLE; the read-only ones
-//! let through, byte for byte.
+//! let through, byte for byte. A gesture connection's guard (triage.md
+//! section 12): the forms gestures send let through, every other refused,
+//! on Gmail, on a plain server, and on one without MOVE.
 
-use owl_imap::guard::Guard;
+use std::collections::BTreeSet;
+
+use owl_imap::guard::{Guard, Rules};
 use owl_imap::{Wire, WireCounts};
 
 const ALLOWED: &[&str] = &[
@@ -190,4 +194,394 @@ fn the_counts_hold_verbs_only() {
         !words.contains("secret") && !words.contains("Projets"),
         "{words}"
     );
+}
+
+// --- a gesture connection's guard (triage.md section 12) ---
+
+fn names(names: &[&str]) -> BTreeSet<String> {
+    names.iter().map(|n| (*n).to_owned()).collect()
+}
+
+/// Gmail in French, as `connect_gestures` sets it from LIST and the
+/// account: one Plus tard label created, the mark's label creatable.
+fn gmail() -> Rules {
+    Rules {
+        gmail: true,
+        moves: true,
+        uidplus: true,
+        destinations: names(&["[Gmail]/Tous les messages", "[Gmail]/Corbeille"]),
+        special: names(&[
+            "[Gmail]/Tous les messages",
+            "[Gmail]/Corbeille",
+            "[Gmail]/Spam",
+            "[Gmail]/Brouillons",
+            "[Gmail]/Messages envoy&AOk-s",
+            "[Gmail]/Important",
+        ]),
+        later: vec!["Plus tard/".to_owned(), "Later/".to_owned()],
+        creatable: names(&["Marqu&AOk- important"]),
+        created: names(&["Plus tard/2026-11-20"]),
+    }
+}
+
+/// A plain server with MOVE; a day's folder created, which `DELETE` must
+/// still never remove there.
+fn plain() -> Rules {
+    Rules {
+        gmail: false,
+        moves: true,
+        uidplus: true,
+        destinations: names(&["Archives", "Trash"]),
+        special: names(&["Archives", "Trash", "Junk", "Sent", "Drafts"]),
+        later: vec!["Plus tard/".to_owned()],
+        creatable: names(&["Archives"]),
+        created: names(&["Plus tard/2026-11-20"]),
+    }
+}
+
+fn plain_without_move() -> Rules {
+    Rules {
+        moves: false,
+        ..plain()
+    }
+}
+
+fn gesture_guard(rules: Rules, wire: &Wire) -> Guard {
+    let mut guard = Guard::gestures(wire.clone());
+    assert!(guard.set_rules(rules.clone()));
+    // Once only.
+    assert!(!guard.set_rules(rules));
+    guard
+}
+
+/// What a gesture may send on Gmail, as `GestureSession` writes it.
+const GMAIL_ALLOWED: &[&str] = &[
+    "a1 SELECT \"[Gmail]/Tous les messages\" (CONDSTORE)\r\n",
+    "a1 select \"INBOX\"\r\n",
+    "a1 UID STORE 3:5,7 +FLAGS (\\Seen)\r\n",
+    "a1 UID STORE 3 (UNCHANGEDSINCE 41305) -FLAGS (\\Seen)\r\n",
+    "a1 uid store 3 +x-gm-labels (\\Inbox \"Plus tard/2026-12-03\")\r\n",
+    "a1 UID STORE 3 -X-GM-LABELS (\\Inbox)\r\n",
+    "a1 UID STORE 3 (UNCHANGEDSINCE 7) -X-GM-LABELS (\"Later/2026-12-03\")\r\n",
+    "a1 UID STORE 3 +X-GM-LABELS (\"Marqu&AOk- important\" \"Projets/\\\"\\\\x\\\"\")\r\n",
+    "a1 UID MOVE 3,9 \"[Gmail]/Corbeille\"\r\n",
+    "a1 UID MOVE 3 \"INBOX\"\r\n",
+    "a1 uid move 3 \"[Gmail]/Tous les messages\"\r\n",
+    "a1 CREATE \"Plus tard/2026-12-03\"\r\n",
+    "a1 CREATE \"Marqu&AOk- important\"\r\n",
+    "a1 STATUS \"Plus tard/2026-11-20\" (MESSAGES UIDNEXT UIDVALIDITY HIGHESTMODSEQ)\r\na2 DELETE \"Plus tard/2026-11-20\"\r\n",
+    "a1 SELECT \"INBOX\"\r\na2 UID STORE 1 +FLAGS (\\Seen)\r\na3 IDLE\r\nDONE\r\na4 UNSELECT\r\n",
+];
+
+/// What a gesture may send on a plain server without MOVE: the move by
+/// copy, ended by exactly its UIDs.
+const PLAIN_WITHOUT_MOVE_ALLOWED: &[&str] = &[
+    "a1 UID COPY 3:5 \"Archives\"\r\n",
+    "a1 UID COPY 3 \"Plus tard/2026-12-03\"\r\n",
+    "a1 UID STORE 3:5 +FLAGS (\\Deleted)\r\na2 UID EXPUNGE 3:5\r\n",
+    "a1 uid store 3,8 +flags (\\deleted)\r\na2 uid expunge 3,8\r\n",
+    "a1 UID STORE 3:5 +FLAGS (\\Deleted)\r\na2 UID STORE 3:5 -FLAGS (\\Deleted)\r\n",
+    "a1 UID STORE 3 +FLAGS ($Important)\r\n",
+    "a1 UID STORE 3 -FLAGS (\\Seen $Important)\r\n",
+    "a1 CREATE \"Archives\"\r\n",
+];
+
+const PLAIN_ALLOWED: &[&str] = &[
+    "a1 UID MOVE 3 \"Archives\"\r\n",
+    "a1 UID MOVE 3 \"Plus tard/2026-12-03\"\r\n",
+    "a1 UID MOVE 3 \"inbox\"\r\n",
+    "a1 UID STORE 3 +FLAGS (\\Seen $Important)\r\n",
+];
+
+/// Refused on Gmail, with the verb counted.
+const GMAIL_REFUSED: &[(&str, &str)] = &[
+    ("a1 EXPUNGE\r\n", "EXPUNGE"),
+    ("a1 expunge\r\n", "EXPUNGE"),
+    ("a1 CLOSE\r\n", "CLOSE"),
+    ("a1 close\r\n", "CLOSE"),
+    // The bare forms, which replace.
+    ("a1 UID STORE 3 FLAGS (\\Seen)\r\n", "UID STORE"),
+    ("a1 uid store 3 flags (\\seen)\r\n", "UID STORE"),
+    ("a1 UID STORE 3 X-GM-LABELS (\\Inbox)\r\n", "UID STORE"),
+    ("a1 UID STORE 3 +FLAGS.SILENT (\\Seen)\r\n", "UID STORE"),
+    ("a1 STORE 3 +FLAGS (\\Seen)\r\n", "STORE"),
+    // `\Deleted` on Gmail, in any form.
+    ("a1 UID STORE 3 +FLAGS (\\Deleted)\r\n", "UID STORE"),
+    ("a1 uid store 3 +flags (\\deleted)\r\n", "UID STORE"),
+    ("a1 UID STORE 3 +FLAGS (\\Seen \\Deleted)\r\n", "UID STORE"),
+    ("a1 UID STORE 3 -FLAGS (\\Deleted)\r\n", "UID STORE"),
+    ("a1 UID STORE 3 +FLAGS \\Deleted\r\n", "UID STORE"),
+    // Flags and labels gestures do not set; every UID at once.
+    ("a1 UID STORE 1:* +FLAGS (\\Seen)\r\n", "UID STORE"),
+    ("a1 UID STORE 3 +FLAGS (\\Flagged)\r\n", "UID STORE"),
+    ("a1 UID STORE 3 +FLAGS ($Important)\r\n", "UID STORE"),
+    ("a1 UID STORE 3 +X-GM-LABELS (\\Trash)\r\n", "UID STORE"),
+    ("a1 uid store 3 +x-gm-labels (\\spam)\r\n", "UID STORE"),
+    (
+        "a1 UID STORE 3 +X-GM-LABELS (\"\\\\Trash\")\r\n",
+        "UID STORE",
+    ),
+    (
+        "a1 UID STORE 3 +X-GM-LABELS (\"[Gmail]/Corbeille\")\r\n",
+        "UID STORE",
+    ),
+    (
+        "a1 UID STORE 3 -X-GM-LABELS (\"[Gmail]/Tous les messages\")\r\n",
+        "UID STORE",
+    ),
+    ("a1 UID STORE 3 +X-GM-LABELS ()\r\n", "UID STORE"),
+    (
+        "a1 UID STORE 3 (UNCHANGEDSINCE x) +FLAGS (\\Seen)\r\n",
+        "UID STORE",
+    ),
+    ("a1 UID STORE 3 +FLAGS (\\Seen) extra\r\n", "UID STORE"),
+    // Around literals.
+    ("a1 UID STORE 3 +X-GM-LABELS ({6}\r\n", "UID STORE"),
+    ("a1 uid store 3 +flags {7}\r\n", "UID STORE"),
+    ("a1 APPEND \"INBOX\" {3}\r\n", "APPEND"),
+    ("a1 append INBOX (\\Seen) {3}\r\n", "APPEND"),
+    ("a1 CREATE {9}\r\n", "CREATE"),
+    ("a1 DELETE {20}\r\n", "DELETE"),
+    ("a1 UID MOVE 3 {5}\r\n", "UID MOVE"),
+    ("a1 SELECT {5}\r\n", "SELECT"),
+    (
+        "a1 LIST \"\" {1}\r\n*\r\na2 UID STORE 3 FLAGS (\\Seen)\r\n",
+        "UID STORE",
+    ),
+    (
+        "a1 UID SEARCH SUBJECT {5}\r\nhello\r\na2 expunge\r\n",
+        "EXPUNGE",
+    ),
+    ("a1 IDLE\r\nDONE\r\na2 CLOSE\r\n", "CLOSE"),
+    ("a1 IDLE\r\na2 UID EXPUNGE 3\r\n", "UID EXPUNGE"),
+    // `DELETE` of another name, or without its `STATUS` just before.
+    ("a1 DELETE \"Projets\"\r\n", "DELETE"),
+    ("a1 DELETE \"Plus tard/2026-11-21\"\r\n", "DELETE"),
+    ("a1 DELETE \"Plus tard/2026-11-20\"\r\n", "DELETE"),
+    (
+        "a1 STATUS \"Plus tard/2026-11-21\" (MESSAGES)\r\na2 DELETE \"Plus tard/2026-11-20\"\r\n",
+        "DELETE",
+    ),
+    (
+        "a1 STATUS \"Plus tard/2026-11-20\" (MESSAGES)\r\na2 NOOP\r\na3 DELETE \"Plus tard/2026-11-20\"\r\n",
+        "DELETE",
+    ),
+    (
+        "a1 STATUS \"Plus tard/2026-11-20\" (MESSAGES)\r\na2 delete \"Plus tard/2026-11-20\" x\r\n",
+        "DELETE",
+    ),
+    // `CREATE` of another name.
+    ("a1 CREATE \"Projets\"\r\n", "CREATE"),
+    ("a1 create \"Plus tard/2026-13-03\"\r\n", "CREATE"),
+    ("a1 CREATE \"Plus tard/demain\"\r\n", "CREATE"),
+    ("a1 CREATE \"Plus tard\"\r\n", "CREATE"),
+    ("a1 CREATE \"[Gmail]/Corbeille\"\r\n", "CREATE"),
+    // A `MOVE` elsewhere, or not by UID.
+    ("a1 UID MOVE 3 \"Projets\"\r\n", "UID MOVE"),
+    ("a1 uid move 3 \"[Gmail]/Spam\"\r\n", "UID MOVE"),
+    ("a1 UID MOVE 1:* \"[Gmail]/Corbeille\"\r\n", "UID MOVE"),
+    ("a1 UID MOVE 3 INBOX\r\n", "UID MOVE"),
+    ("a1 MOVE 3 \"INBOX\"\r\n", "MOVE"),
+    // The move by copy is not Gmail's.
+    ("a1 UID COPY 3 \"INBOX\"\r\n", "UID COPY"),
+    ("a1 UID EXPUNGE 3\r\n", "UID EXPUNGE"),
+    ("a1 RENAME \"a\" \"b\"\r\n", "RENAME"),
+    ("a1 SUBSCRIBE \"a\"\r\n", "SUBSCRIBE"),
+    ("a1 SELECT \"INBOX\" (QRESYNC (1 2))\r\n", "SELECT"),
+    ("a1 SELECT INBOX\r\n", "SELECT"),
+    // What the read-only guard refuses still is.
+    ("a1 UID FETCH 1 BODY[]\r\n", "UID FETCH"),
+];
+
+const PLAIN_REFUSED: &[(&str, &str)] = &[
+    // `\Deleted` where MOVE is offered.
+    ("a1 UID STORE 3 +FLAGS (\\Deleted)\r\n", "UID STORE"),
+    ("a1 UID COPY 3 \"Archives\"\r\n", "UID COPY"),
+    ("a1 UID STORE 3 +X-GM-LABELS (\\Inbox)\r\n", "UID STORE"),
+    // `DELETE` on a plain server, even of a day's folder of ours.
+    (
+        "a1 STATUS \"Plus tard/2026-11-20\" (MESSAGES)\r\na2 DELETE \"Plus tard/2026-11-20\"\r\n",
+        "DELETE",
+    ),
+    ("a1 UID MOVE 3 \"Projets\"\r\n", "UID MOVE"),
+    ("a1 UID MOVE 3 \"Junk\"\r\n", "UID MOVE"),
+    ("a1 EXPUNGE\r\n", "EXPUNGE"),
+];
+
+const PLAIN_WITHOUT_MOVE_REFUSED: &[(&str, &str)] = &[
+    ("a1 UID EXPUNGE 3:5\r\n", "UID EXPUNGE"),
+    (
+        "a1 UID STORE 3:5 +FLAGS (\\Deleted)\r\na2 UID EXPUNGE 3:6\r\n",
+        "UID EXPUNGE",
+    ),
+    (
+        "a1 UID STORE 3:5 +FLAGS (\\Deleted)\r\na2 UID EXPUNGE 3:5 x\r\n",
+        "UID EXPUNGE",
+    ),
+    ("a1 UID STORE 3:5 +FLAGS (\\Deleted)\r\na2 NOOP\r\n", "NOOP"),
+    (
+        "a1 UID STORE 3:5 +FLAGS (\\Deleted)\r\na2 EXPUNGE\r\n",
+        "EXPUNGE",
+    ),
+    (
+        "a1 UID STORE 3:5 +FLAGS (\\Deleted)\r\na2 CLOSE\r\n",
+        "CLOSE",
+    ),
+    (
+        "a1 UID STORE 3:5 +FLAGS (\\Deleted)\r\na2 UID EXPUNGE 3:5\r\na3 UID EXPUNGE 3:5\r\n",
+        "UID EXPUNGE",
+    ),
+    ("a1 UID STORE 1:* +FLAGS (\\Deleted)\r\n", "UID STORE"),
+    (
+        "a1 UID STORE 3 (UNCHANGEDSINCE 5) +FLAGS (\\Deleted)\r\n",
+        "UID STORE",
+    ),
+    ("a1 UID STORE 3 +FLAGS (\\Deleted \\Seen)\r\n", "UID STORE"),
+    ("a1 UID STORE 3 -FLAGS (\\Deleted)\r\n", "UID STORE"),
+    ("a1 UID MOVE 3 \"Archives\"\r\n", "UID MOVE"),
+    ("a1 UID COPY 3 \"Projets\"\r\n", "UID COPY"),
+    ("a1 UID COPY 1:* \"Archives\"\r\n", "UID COPY"),
+];
+
+fn passes(rules: &Rules, lines: &[&str]) {
+    for one_by_one in [false, true] {
+        for line in lines {
+            let wire = Wire::default();
+            let mut guard = gesture_guard(rules.clone(), &wire);
+            let out = feed(&mut guard, line.as_bytes(), one_by_one);
+            assert_eq!(
+                out.as_deref(),
+                Ok(line.as_bytes()),
+                "{line:?} (one byte at a time: {one_by_one})"
+            );
+            assert!(wire.counts().refused.is_empty(), "{line:?}");
+        }
+    }
+}
+
+fn refuses(rules: &Rules, lines: &[(&str, &str)]) {
+    for one_by_one in [false, true] {
+        for (line, verb) in lines {
+            let wire = Wire::default();
+            let mut guard = gesture_guard(rules.clone(), &wire);
+            let out = feed(&mut guard, line.as_bytes(), one_by_one);
+            assert_eq!(
+                out,
+                Err((*verb).to_owned()),
+                "{line:?} (one byte at a time: {one_by_one})"
+            );
+            assert_eq!(wire.counts().refused.get(*verb), Some(&1), "{line:?}");
+            assert!(guard.write(b"a9 NOOP\r\n").is_err(), "{line:?}");
+        }
+    }
+}
+
+#[test]
+fn a_gesture_guard_lets_through_what_gestures_send_byte_for_byte() {
+    passes(&gmail(), GMAIL_ALLOWED);
+    passes(&gmail(), ALLOWED);
+    passes(&plain(), PLAIN_ALLOWED);
+    passes(&plain_without_move(), PLAIN_WITHOUT_MOVE_ALLOWED);
+    passes(&plain_without_move(), ALLOWED);
+}
+
+#[test]
+fn a_gesture_guard_refuses_every_other_form() {
+    refuses(&gmail(), GMAIL_REFUSED);
+    refuses(&plain(), PLAIN_REFUSED);
+    refuses(&plain_without_move(), PLAIN_WITHOUT_MOVE_REFUSED);
+    // Each server's forms are refused on the others.
+    let gmail_only: Vec<(&str, &str)> = GMAIL_ALLOWED[..]
+        .iter()
+        .filter(|l| l.contains("X-GM-LABELS") || l.contains("x-gm-labels") || l.contains("DELETE"))
+        .map(|l| {
+            (
+                *l,
+                if l.contains("DELETE") {
+                    "DELETE"
+                } else {
+                    "UID STORE"
+                },
+            )
+        })
+        .collect();
+    refuses(&plain(), &gmail_only);
+    refuses(&plain_without_move(), &gmail_only);
+    let by_copy: Vec<(&str, &str)> = PLAIN_WITHOUT_MOVE_ALLOWED[..3]
+        .iter()
+        .map(|l| {
+            (
+                *l,
+                if l.contains("COPY") {
+                    "UID COPY"
+                } else {
+                    "UID STORE"
+                },
+            )
+        })
+        .collect();
+    refuses(&gmail(), &by_copy);
+    refuses(&plain(), &by_copy);
+}
+
+#[test]
+fn a_gesture_guard_refuses_every_change_before_its_rules() {
+    for line in GMAIL_ALLOWED.iter().chain(PLAIN_WITHOUT_MOVE_ALLOWED) {
+        let mut guard = Guard::gestures(Wire::default());
+        assert!(
+            feed(&mut guard, line.as_bytes(), false).is_err(),
+            "{line:?}"
+        );
+    }
+    // Reading needs none.
+    for line in ALLOWED {
+        let mut guard = Guard::gestures(Wire::default());
+        assert_eq!(
+            feed(&mut guard, line.as_bytes(), false).as_deref(),
+            Ok(line.as_bytes())
+        );
+    }
+    // A read-only guard takes no rules.
+    assert!(!Guard::new(Wire::default()).set_rules(gmail()));
+}
+
+#[test]
+fn the_read_only_guard_still_refuses_every_changing_form() {
+    for line in GMAIL_ALLOWED
+        .iter()
+        .chain(PLAIN_ALLOWED)
+        .chain(PLAIN_WITHOUT_MOVE_ALLOWED)
+    {
+        let wire = Wire::default();
+        let mut guard = Guard::new(wire.clone());
+        assert!(
+            feed(&mut guard, line.as_bytes(), false).is_err(),
+            "{line:?}"
+        );
+        assert_eq!(wire.counts().refused.values().sum::<u64>(), 1, "{line:?}");
+    }
+}
+
+#[test]
+fn a_gesture_guard_counts_its_changing_verbs() {
+    let wire = Wire::default();
+    let mut guard = gesture_guard(gmail(), &wire);
+    let lines = "a1 SELECT \"INBOX\"\r\na2 UID STORE 3 +FLAGS (\\Seen)\r\n\
+                 a3 UID STORE 3 -X-GM-LABELS (\\Inbox)\r\na4 UID MOVE 3 \"[Gmail]/Corbeille\"\r\n\
+                 a5 CREATE \"Plus tard/2026-12-03\"\r\na6 UNSELECT\r\n";
+    feed(&mut guard, lines.as_bytes(), false).unwrap();
+    assert!(feed(&mut guard, b"a7 EXPUNGE\r\n", false).is_err());
+    let counts = wire.counts();
+    let sent: Vec<(&str, u64)> = counts.sent.iter().map(|(v, n)| (v.as_str(), *n)).collect();
+    assert_eq!(
+        sent,
+        [
+            ("CREATE", 1),
+            ("SELECT", 1),
+            ("UID MOVE", 1),
+            ("UID STORE", 2),
+            ("UNSELECT", 1)
+        ]
+    );
+    assert_eq!(counts.refused.keys().collect::<Vec<_>>(), ["EXPUNGE"]);
 }

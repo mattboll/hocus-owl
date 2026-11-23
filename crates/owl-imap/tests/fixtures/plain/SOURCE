@@ -1,0 +1,10 @@
+Written by us for owl-imap's tests: no real mail, no addresses.
+
+A plain IMAP server's lines, after Dovecot's (the bench's) and the RFCs'
+examples: UIDPLUS's COPYUID and UID EXPUNGE (RFC 4315), CONDSTORE's
+MODSEQ and QRESYNC's VANISHED (RFC 7162), SPECIAL-USE (RFC 6154), the
+keyword $Important (RFC 8457). Without MOVE (RFC 6851): a move there is a
+copy, then \Deleted and UID EXPUNGE of exactly the copied UIDs. Numbers
+and names are made up.
+
+Each file is one conversation, written as x-gm/SOURCE says.

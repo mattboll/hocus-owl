@@ -1,0 +1,542 @@
+//! The gesture connection's half of the guard (triage.md section 12): on
+//! top of Sprint 3's reading verbs, the few changing commands a gesture
+//! sends, each read argument by argument against what the server and the
+//! account allow. A form not named here is refused.
+//!
+//! Changing commands never carry a literal: ours quote every name, so a
+//! literal there is not ours.
+
+use std::collections::BTreeSet;
+
+use super::{Refusal, literal, split_word, verb_of};
+
+/// What a gesture connection may change, known once its server answered
+/// `CAPABILITY` and `LIST`. Names are on the wire: in modified UTF-7, or
+/// in UTF-8 once UTF8=ACCEPT is enabled.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Rules {
+    /// `X-GM-EXT-1`: labels by `X-GM-LABELS`, never `\Deleted`; `DELETE` of
+    /// an empty Plus tard label.
+    pub gmail: bool,
+    /// The server's `MOVE`. Without it (and on a plain server only), a move
+    /// is a copy, then `\Deleted` and `UID EXPUNGE` of exactly the same UIDs.
+    pub moves: bool,
+    /// UIDPLUS: `UID EXPUNGE` and `COPYUID`.
+    pub uidplus: bool,
+    /// Where `UID MOVE` and `UID COPY` may go besides INBOX and Plus tard:
+    /// `\All`, `\Trash`, `\Archive`, the archive folder.
+    pub destinations: BTreeSet<String>,
+    /// The special-use mailboxes but INBOX (`\Trash`, `\Junk`, `\All`…): a
+    /// label of one of their names would move mail there.
+    pub special: BTreeSet<String>,
+    /// Plus tard's roots with the server's delimiter (`Plus tard/`): a name
+    /// of one of them followed by a day (`2026-12-03`) is Plus tard's.
+    pub later: Vec<String>,
+    /// Names besides Plus tard's that `CREATE` may make: the archive folder,
+    /// the mark's label.
+    pub creatable: BTreeSet<String>,
+    /// The Plus tard labels hocus-owl created: the only names `DELETE` may
+    /// remove.
+    pub created: BTreeSet<String>,
+}
+
+impl Rules {
+    /// The day a Plus tard name holds (`2026-12-03`), if it is one.
+    pub fn later_day<'n>(&self, name: &'n str) -> Option<&'n str> {
+        self.later.iter().find_map(|root| {
+            let day = name.strip_prefix(root.as_str())?;
+            is_day(day).then_some(day)
+        })
+    }
+
+    fn is_destination(&self, name: &str) -> bool {
+        name.eq_ignore_ascii_case("INBOX")
+            || self.destinations.contains(name)
+            || self.later_day(name).is_some()
+    }
+}
+
+/// `YYYY-MM-DD`, a real month and a day it could have.
+pub(crate) fn is_day(text: &str) -> bool {
+    let b = text.as_bytes();
+    if b.len() != 10 || b[4] != b'-' || b[7] != b'-' {
+        return false;
+    }
+    let digits = |r: std::ops::Range<usize>| -> Option<u32> {
+        let part = &text[r];
+        part.bytes()
+            .all(|c| c.is_ascii_digit())
+            .then(|| part.parse().ok())
+            .flatten()
+    };
+    match (digits(0..4), digits(5..7), digits(8..10)) {
+        (Some(_), Some(month), Some(day)) => (1..=12).contains(&month) && (1..=31).contains(&day),
+        _ => false,
+    }
+}
+
+/// One gesture connection's state, beside the guard's.
+#[derive(Debug, Default)]
+pub(super) struct State {
+    /// `None` until the server is known: every changing command refused.
+    rules: Option<Rules>,
+    /// The name the line just before asked `STATUS` of: a `DELETE` comes
+    /// right after its `STATUS`.
+    status: Option<String>,
+    /// The UIDs a `+FLAGS (\Deleted)` just marked: the next line expunges
+    /// exactly them, or takes the mark back.
+    deleted: Option<String>,
+}
+
+impl State {
+    /// Sets the rules, once.
+    pub(super) fn set_rules(&mut self, rules: Rules) -> bool {
+        if self.rules.is_some() {
+            return false;
+        }
+        self.rules = Some(rules);
+        true
+    }
+
+    /// A Plus tard label hocus-owl created since the rules were set.
+    pub(super) fn own(&mut self, name: &str) {
+        if let Some(rules) = &mut self.rules
+            && rules.later_day(name).is_some()
+        {
+            rules.created.insert(name.to_owned());
+        }
+    }
+
+    /// Checks one command line: its verb, or why it may not go.
+    pub(super) fn check(&mut self, text: &[u8]) -> Result<String, Refusal> {
+        let status = self.status.take();
+        if let Some(uids) = self.deleted.take() {
+            return self.end_of_move(text, &uids);
+        }
+        let read = match super::check(text) {
+            Ok(verb) => {
+                if verb == "STATUS" {
+                    self.status = status_name(text);
+                }
+                return Ok(verb);
+            }
+            Err(refusal) => refusal,
+        };
+        let Some(command) = Command::read(text) else {
+            return Err(read);
+        };
+        if !command.changing() {
+            return Err(read);
+        }
+        let refuse = |why| Refusal {
+            verb: verb_of(text),
+            why,
+        };
+        let Some(rules) = &self.rules else {
+            return Err(refuse("a changing command before the server is known"));
+        };
+        if literal(text).is_some() {
+            return Err(refuse("a literal in a changing command"));
+        }
+        let mut args = Args(command.args);
+        match command.verb.as_str() {
+            "SELECT" => {
+                args.name().ok_or(refuse("an unreadable mailbox"))?;
+                if !args.done() && !args.rest_is(b"(CONDSTORE)") {
+                    return Err(refuse("a SELECT with other parameters"));
+                }
+            }
+            "CREATE" => {
+                let name = args.name().ok_or(refuse("an unreadable mailbox"))?;
+                if !args.done() {
+                    return Err(refuse("a CREATE with parameters"));
+                }
+                if !rules.creatable.contains(&name) && rules.later_day(&name).is_none() {
+                    return Err(refuse("a CREATE of a name hocus-owl does not own"));
+                }
+            }
+            "DELETE" => {
+                let name = args.name().ok_or(refuse("an unreadable mailbox"))?;
+                if !args.done() {
+                    return Err(refuse("a DELETE with parameters"));
+                }
+                if !rules.gmail {
+                    return Err(refuse("a DELETE on a plain server, where it deletes mail"));
+                }
+                if rules.later_day(&name).is_none() || !rules.created.contains(&name) {
+                    return Err(refuse("a DELETE of a label hocus-owl did not create"));
+                }
+                if status.as_deref() != Some(name.as_str()) {
+                    return Err(refuse("a DELETE without its STATUS just before"));
+                }
+            }
+            "UID MOVE" => {
+                args.uids().ok_or(refuse("not a UID set of ours"))?;
+                let to = args.name().ok_or(refuse("an unreadable mailbox"))?;
+                if !args.done() {
+                    return Err(refuse("a MOVE with something after"));
+                }
+                if !rules.moves {
+                    return Err(refuse("a MOVE on a server without it"));
+                }
+                if !rules.is_destination(&to) {
+                    return Err(refuse("a MOVE elsewhere"));
+                }
+            }
+            "UID COPY" => {
+                args.uids().ok_or(refuse("not a UID set of ours"))?;
+                let to = args.name().ok_or(refuse("an unreadable mailbox"))?;
+                if !args.done() {
+                    return Err(refuse("a COPY with something after"));
+                }
+                if rules.gmail || rules.moves || !rules.uidplus {
+                    return Err(refuse("a COPY where it is not a move without MOVE"));
+                }
+                if !rules.is_destination(&to) {
+                    return Err(refuse("a COPY elsewhere"));
+                }
+            }
+            "UID STORE" => {
+                let store = Store::read(&mut args).ok_or(refuse("an unreadable STORE"))?;
+                if let Some(uids) = store.check(rules).map_err(refuse)? {
+                    self.deleted = Some(uids);
+                }
+            }
+            // `UID EXPUNGE` comes only right after its `\Deleted`.
+            _ => return Err(refuse("a changing verb")),
+        }
+        Ok(command.verb)
+    }
+
+    /// The line after a `+FLAGS (\Deleted)`: `UID EXPUNGE` of exactly those
+    /// UIDs, or the mark taken back from them.
+    fn end_of_move(&mut self, text: &[u8], uids: &str) -> Result<String, Refusal> {
+        let refuse = || Refusal {
+            verb: verb_of(text),
+            why: "not the end of the move its \\Deleted began",
+        };
+        let command = Command::read(text).ok_or_else(refuse)?;
+        if literal(text).is_some() {
+            return Err(refuse());
+        }
+        let mut args = Args(command.args);
+        let ends = match command.verb.as_str() {
+            "UID EXPUNGE" => args.uids().as_deref() == Some(uids) && args.done(),
+            "UID STORE" => Store::read(&mut args).is_some_and(|store| {
+                store.uids == uids
+                    && store.unchanged_since.is_none()
+                    && store.item == Item::RemoveFlags
+                    && store.list.len() == 1
+                    && store.list[0].is_flag("\\Deleted")
+            }),
+            _ => false,
+        };
+        if ends {
+            Ok(command.verb)
+        } else {
+            Err(refuse())
+        }
+    }
+}
+
+/// A command line read: its verb (`UID`'s joined to it) and arguments.
+struct Command<'t> {
+    verb: String,
+    args: &'t [u8],
+}
+
+impl<'t> Command<'t> {
+    fn read(text: &'t [u8]) -> Option<Command<'t>> {
+        let (_tag, rest) = split_word(text)?;
+        let (verb, args) = split_word(rest).unwrap_or((rest, &[]));
+        let mut verb = String::from_utf8_lossy(verb).to_ascii_uppercase();
+        let mut args = args;
+        if verb == "UID" {
+            let (sub, rest) = split_word(args).unwrap_or((args, &[]));
+            verb = format!("UID {}", String::from_utf8_lossy(sub).to_ascii_uppercase());
+            args = rest;
+        }
+        Some(Command { verb, args })
+    }
+
+    fn changing(&self) -> bool {
+        matches!(
+            self.verb.as_str(),
+            "SELECT" | "CREATE" | "DELETE" | "UID STORE" | "UID MOVE" | "UID COPY" | "UID EXPUNGE"
+        )
+    }
+}
+
+/// A `UID STORE`'s arguments.
+struct Store {
+    uids: String,
+    unchanged_since: Option<u64>,
+    item: Item,
+    list: Vec<Value>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Item {
+    AddFlags,
+    RemoveFlags,
+    AddLabels,
+    RemoveLabels,
+}
+
+impl Store {
+    fn read(args: &mut Args<'_>) -> Option<Store> {
+        let uids = args.uids()?;
+        let mut unchanged_since = None;
+        if args.peek() == Some(b'(') {
+            let inner = args.parenthesised()?;
+            let (word, n) = split_word(inner)?;
+            if !word.eq_ignore_ascii_case(b"UNCHANGEDSINCE")
+                || n.is_empty()
+                || !n.iter().all(u8::is_ascii_digit)
+            {
+                return None;
+            }
+            unchanged_since = Some(std::str::from_utf8(n).ok()?.parse().ok()?);
+            args.space()?;
+        }
+        let item = args.word()?;
+        let item = match item.to_ascii_uppercase().as_slice() {
+            b"+FLAGS" => Item::AddFlags,
+            b"-FLAGS" => Item::RemoveFlags,
+            b"+X-GM-LABELS" => Item::AddLabels,
+            b"-X-GM-LABELS" => Item::RemoveLabels,
+            // The bare forms replace (SYNC-40); `.SILENT` is not ours.
+            _ => return None,
+        };
+        args.space()?;
+        let list = args.list()?;
+        if !args.done() || list.is_empty() {
+            return None;
+        }
+        Some(Store {
+            uids,
+            unchanged_since,
+            item,
+            list,
+        })
+    }
+
+    /// Whether the rules let it go: `Some(uids)` when it marks them
+    /// `\Deleted`, the first half of a move without MOVE.
+    fn check(&self, rules: &Rules) -> Result<Option<String>, &'static str> {
+        match self.item {
+            Item::AddFlags | Item::RemoveFlags => {
+                if self.list.iter().any(|v| v.is_flag("\\Deleted")) {
+                    let move_end = self.item == Item::AddFlags
+                        && self.list.len() == 1
+                        && self.unchanged_since.is_none()
+                        && !rules.gmail
+                        && !rules.moves
+                        && rules.uidplus;
+                    return if move_end {
+                        Ok(Some(self.uids.clone()))
+                    } else {
+                        Err("\\Deleted outside a move without MOVE")
+                    };
+                }
+                for value in &self.list {
+                    let ok =
+                        value.is_flag("\\Seen") || (!rules.gmail && value.is_flag("$Important"));
+                    if !ok {
+                        return Err("a flag gestures do not set");
+                    }
+                }
+                Ok(None)
+            }
+            Item::AddLabels | Item::RemoveLabels => {
+                if !rules.gmail {
+                    return Err("labels on a plain server");
+                }
+                for value in &self.list {
+                    let ok = match value {
+                        Value::Atom(atom) => atom.eq_ignore_ascii_case("\\Inbox"),
+                        Value::Quoted(name) => {
+                            !name.is_empty()
+                                && !name.starts_with('\\')
+                                && !rules.special.contains(name)
+                        }
+                    };
+                    if !ok {
+                        return Err("a label gestures do not set");
+                    }
+                }
+                Ok(None)
+            }
+        }
+    }
+}
+
+/// One value of a parenthesised list: a bare atom (`\Seen`, `\Inbox`) or a
+/// quoted string, unescaped.
+#[derive(Debug)]
+enum Value {
+    Atom(String),
+    Quoted(String),
+}
+
+impl Value {
+    fn is_flag(&self, flag: &str) -> bool {
+        matches!(self, Value::Atom(atom) if atom.eq_ignore_ascii_case(flag))
+    }
+}
+
+/// A command's arguments, read from the left: each value is followed by
+/// the end, or by one space and more.
+struct Args<'t>(&'t [u8]);
+
+impl<'t> Args<'t> {
+    fn peek(&self) -> Option<u8> {
+        self.0.first().copied()
+    }
+
+    fn done(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    fn rest_is(&self, rest: &[u8]) -> bool {
+        self.0.eq_ignore_ascii_case(rest)
+    }
+
+    /// One space, then more.
+    fn space(&mut self) -> Option<()> {
+        let rest = self.0.strip_prefix(b" ")?;
+        (!rest.is_empty()).then(|| self.0 = rest)
+    }
+
+    /// After a value: the end, or one space then more.
+    fn after_value(&mut self) -> Option<()> {
+        if self.done() { Some(()) } else { self.space() }
+    }
+
+    /// The next word, up to a space or the end.
+    fn word(&mut self) -> Option<&'t [u8]> {
+        let end = self
+            .0
+            .iter()
+            .position(|&b| b == b' ')
+            .unwrap_or(self.0.len());
+        let word = &self.0[..end];
+        self.0 = &self.0[end..];
+        (!word.is_empty()).then_some(word)
+    }
+
+    /// A UID set of ours: numbers and ranges, never `*` nor 0.
+    fn uids(&mut self) -> Option<String> {
+        let word = self.word()?;
+        let number = |n: &[u8]| {
+            !n.is_empty() && n.iter().all(u8::is_ascii_digit) && n.iter().any(|&b| b != b'0')
+        };
+        let ok = word.split(|&b| b == b',').all(|part| {
+            let mut ends = part.split(|&b| b == b':');
+            let first = ends.next().is_some_and(number);
+            let second = ends.next().is_none_or(number);
+            first && second && ends.next().is_none()
+        });
+        if !ok {
+            return None;
+        }
+        self.after_value()?;
+        Some(String::from_utf8_lossy(word).into_owned())
+    }
+
+    /// A quoted name, unescaped.
+    fn name(&mut self) -> Option<String> {
+        let end = quoted_end(self.0)?;
+        let name = unquote(&self.0[..end])?;
+        self.0 = &self.0[end..];
+        self.after_value()?;
+        Some(name)
+    }
+
+    /// `(…)`'s inside, without nesting nor quotes.
+    fn parenthesised(&mut self) -> Option<&'t [u8]> {
+        let rest = self.0.strip_prefix(b"(")?;
+        let close = rest.iter().position(|&b| b == b')')?;
+        let inner = &rest[..close];
+        if inner.contains(&b'(') || inner.contains(&b'"') {
+            return None;
+        }
+        self.0 = &rest[close + 1..];
+        Some(inner)
+    }
+
+    /// A list of atoms and quoted strings, never empty: `(\Seen)`,
+    /// `(\Inbox "Plus tard/2026-12-03")`.
+    fn list(&mut self) -> Option<Vec<Value>> {
+        let mut rest = self.0.strip_prefix(b"(")?;
+        let mut values = Vec::new();
+        loop {
+            let end = if rest.first() == Some(&b'"') {
+                let end = quoted_end(rest)?;
+                values.push(Value::Quoted(unquote(&rest[..end])?));
+                end
+            } else {
+                let end = rest.iter().position(|&b| b == b' ' || b == b')')?;
+                let atom = &rest[..end];
+                let ok = atom.len() >= 2
+                    && atom.iter().enumerate().all(|(i, &b)| {
+                        b.is_ascii_alphanumeric() || (i == 0 && (b == b'\\' || b == b'$'))
+                    });
+                if !ok {
+                    return None;
+                }
+                values.push(Value::Atom(String::from_utf8_lossy(atom).into_owned()));
+                end
+            };
+            match rest.get(end)? {
+                b')' => {
+                    self.0 = &rest[end + 1..];
+                    return self.after_value().map(|()| values);
+                }
+                b' ' => rest = &rest[end + 1..],
+                _ => return None,
+            }
+        }
+    }
+}
+
+/// Where the quoted string at the start of `text` ends (past its closing
+/// quote).
+fn quoted_end(text: &[u8]) -> Option<usize> {
+    if text.first() != Some(&b'"') {
+        return None;
+    }
+    let mut i = 1;
+    loop {
+        match *text.get(i)? {
+            b'"' => return Some(i + 1),
+            b'\\' => i += 2,
+            _ => i += 1,
+        }
+    }
+}
+
+/// A whole quoted string's text: only `\\` and `\"` escape, and no line
+/// ends.
+fn unquote(quoted: &[u8]) -> Option<String> {
+    let inner = quoted.strip_prefix(b"\"")?.strip_suffix(b"\"")?;
+    let mut out = Vec::with_capacity(inner.len());
+    let mut bytes = inner.iter();
+    while let Some(&b) = bytes.next() {
+        match b {
+            b'\\' => match bytes.next()? {
+                &next @ (b'\\' | b'"') => out.push(next),
+                _ => return None,
+            },
+            b'\r' | b'\n' | 0 => return None,
+            b => out.push(b),
+        }
+    }
+    String::from_utf8(out).ok()
+}
+
+/// The name a `STATUS` line asks of, when quoted.
+fn status_name(text: &[u8]) -> Option<String> {
+    let command = Command::read(text)?;
+    Args(command.args).name()
+}

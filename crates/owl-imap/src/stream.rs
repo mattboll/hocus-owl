@@ -70,11 +70,13 @@ pub struct Guarded {
 }
 
 impl Guarded {
-    pub(crate) fn new(inner: Transport, wire: Wire) -> Guarded {
+    /// `guard` counts in `wire` too: the read-only one, or a gesture
+    /// connection's.
+    pub(crate) fn new(inner: Transport, guard: Guard, wire: Wire) -> Guarded {
         wire.opened();
         Guarded {
             inner,
-            guard: Guard::new(wire.clone()),
+            guard,
             wire,
             out: Vec::new(),
             heard: Heard::new(),
@@ -96,6 +98,10 @@ impl Guarded {
 
     pub(crate) fn refusal(&self) -> Option<&Refusal> {
         self.guard.refusal()
+    }
+
+    pub(crate) fn guard_mut(&mut self) -> &mut Guard {
+        &mut self.guard
     }
 
     fn poll_drain(&mut self, cx: &mut Context<'_>) -> Poll<io::Result<()>> {

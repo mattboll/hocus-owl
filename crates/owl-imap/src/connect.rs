@@ -15,7 +15,8 @@ use tokio::time::timeout;
 use tokio_rustls::TlsConnector;
 
 use crate::error::{Error, Kind, Result};
-use crate::guard::Wire;
+use crate::gesture::{GestureSession, Owned};
+use crate::guard::{Guard, Wire};
 use crate::session::{ReadSession, library_error};
 use crate::stream::{Guarded, Transport};
 
@@ -112,9 +113,35 @@ pub async fn connect(
     credentials: &Credentials<'_>,
     wire: &Wire,
 ) -> Result<ReadSession> {
-    let client = greeted(server, wire).await?;
+    let session = signed_in(server, credentials, Guard::new(wire.clone()), wire).await?;
+    ReadSession::start(session, server.timeouts).await
+}
+
+/// Connects as [`connect`] does, with a gesture connection's guard, then
+/// reads the mailboxes (`LIST`) and sets the guard's rules from what the
+/// server and `owned` say (triage.md section 12): the gesture session,
+/// which only the sender uses.
+pub async fn connect_gestures(
+    server: &Server,
+    credentials: &Credentials<'_>,
+    wire: &Wire,
+    owned: &Owned,
+) -> Result<GestureSession> {
+    let session = signed_in(server, credentials, Guard::gestures(wire.clone()), wire).await?;
+    let read = ReadSession::start(session, server.timeouts).await?;
+    GestureSession::start(read, owned).await
+}
+
+/// A connection to `server`, `guard` on what it writes, signed in.
+async fn signed_in(
+    server: &Server,
+    credentials: &Credentials<'_>,
+    guard: Guard,
+    wire: &Wire,
+) -> Result<async_imap::Session<Guarded>> {
+    let client = greeted(server, guard, wire).await?;
     let within = server.timeouts.connect;
-    let session = match credentials {
+    Ok(match credentials {
         Credentials::Password { user, password } => timeout(within, client.login(user, password))
             .await
             .map_err(|_| Error::new(Kind::DeadLink, "LOGIN"))?
@@ -128,15 +155,14 @@ pub async fn connect(
                 .map_err(|_| Error::new(Kind::DeadLink, "AUTHENTICATE"))?
                 .map_err(|(e, client)| library_error(e, client.get_ref(), true, "AUTHENTICATE"))?
         }
-    };
-    ReadSession::start(session, server.timeouts).await
+    })
 }
 
 /// Whether `server` answers as an IMAP server: TLS (verified), the
 /// greeting, `CAPABILITY`, then `LOGOUT`. Nothing is signed in.
 pub async fn probe(server: &Server, wire: &Wire) -> Result<()> {
     const DURING: &str = "CAPABILITY";
-    let mut client = greeted(server, wire).await?;
+    let mut client = greeted(server, Guard::new(wire.clone()), wire).await?;
     let within = server.timeouts.connect;
     timeout(within, client.run_command_and_check_ok("CAPABILITY", None))
         .await
@@ -148,7 +174,7 @@ pub async fn probe(server: &Server, wire: &Wire) -> Result<()> {
 }
 
 /// A connection to `server` that greeted us, not signed in.
-async fn greeted(server: &Server, wire: &Wire) -> Result<Client<Guarded>> {
+async fn greeted(server: &Server, guard: Guard, wire: &Wire) -> Result<Client<Guarded>> {
     const DURING: &str = "connect";
     let within = server.timeouts.connect;
     let tcp = timeout(within, dial(&server.host, server.port))
@@ -185,7 +211,7 @@ async fn greeted(server: &Server, wire: &Wire) -> Result<Client<Guarded>> {
             Transport::Tls(Box::new(tls))
         }
     };
-    let mut client = Client::new(Guarded::new(transport, wire.clone()));
+    let mut client = Client::new(Guarded::new(transport, guard, wire.clone()));
     greeting(&mut client, within).await?;
     Ok(client)
 }

@@ -110,6 +110,16 @@ only with `owl-store`'s `faults` feature, which only its own tests turn
 on. `owl-sync`'s `test-clock` feature (its tests only) gives the copy a
 clock kept in a file, which jumps where the copy waits for its budget:
 days of budget pass at once, across the kills of S30's tests.
+`owl-imap`'s `raw` feature (`ReadSession::raw`: any command line, only
+the guard between it and the server) is on in its own tests only, which
+show what the guard never writes.
+
+Gestures reach a server only through `owl-imap`'s `GestureSession`
+(`connect_gestures`), used by the sender alone: its connection's guard
+reads each changing command's arguments, in every build, and refuses
+any form section 12 of docs/spec/triage.md does not name (a refusal is a
+bug: the account in `error`). The copy's connection keeps the read-only
+guard. `hocus-owl status --wire` counts the verbs each sent and refused.
 
 A crate's integration tests are one program, `tests/main.rs`, each test
 file a module of it: a test is named `FILE::TEST`; select by name, never
