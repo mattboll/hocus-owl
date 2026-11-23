@@ -125,8 +125,6 @@ impl Offers {
 /// The triage keys (section 6), when no field has them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Key {
-    /// `x`: the cursor's row checked or not.
-    Check,
     /// `e`.
     Archive,
     /// `⇧I`.

@@ -30,7 +30,7 @@ pub use copy::{Copy, CopyError, Outcome, Settings, YieldWhen, set_paused};
 pub use message::{HEADER_FIELDS, facts_account, whole};
 pub use open::{Opened, Opener, Stopped};
 pub use runner::{Control, RunSettings, Runner, Schedule, State};
-pub use send::{CHUNK, Outbox, Sender, Sent};
+pub use send::{Outbox, Sender, Sent};
 pub use storage::{Gone, Storage, StoreThread};
 pub use survey::{Survey, survey};
 pub use wanted::{FetchedNow, Wanted};

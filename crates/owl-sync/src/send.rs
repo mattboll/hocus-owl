@@ -53,7 +53,7 @@ use crate::storage::{Gone, Storage};
 mod trash;
 
 /// At most this many UIDs in one command (section 3).
-pub const CHUNK: usize = 500;
+pub(crate) const CHUNK: usize = 500;
 
 /// Rounds without an answer before hocus-owl gives up knowing (section 3).
 const ROUNDS: u32 = 3;

@@ -352,7 +352,6 @@ impl Window {
             Key::All | Key::None if !star => Task::none(),
             Key::All => self.check_all(true),
             Key::None => self.check_all(false),
-            Key::Check => self.step(Message::List(list::Message::Key(list::Key::Check))),
             Key::Archive => self.act_on_target(Act::Archive),
             Key::Read => self.act_on_target(Act::Read),
             Key::Unread => self.act_on_target(Act::Unread),
@@ -722,10 +721,5 @@ impl Window {
     /// The gestures waiting on `account`, as the store last counted them.
     pub(super) fn waiting(&self, account: &AccountId) -> u64 {
         self.sidebar.counts(account).map_or(0, |p| p.waiting)
-    }
-
-    /// The opening's request, for tests: the conversation last marked read.
-    pub fn opening(&self) -> Option<&(AccountId, ConversationId)> {
-        self.triage.opening.as_ref()
     }
 }
