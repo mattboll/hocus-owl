@@ -129,16 +129,10 @@ async fn fetch<S: Storage, C: Clock>(
     };
     let group = vec![queued];
     let need = batch_bytes(&group);
-    let free = copy.free_under(copy.settings().budget).await?;
-    if need > free {
-        let (now, budget) = (copy.clock.now(), copy.settings().budget);
-        let resumes_at = copy
-            .storage
-            .run(move |s| s.budget_frees_at(now, need, budget))
-            .await??;
-        return Ok(FetchedNow::Limited {
-            resumes_at: resumes_at.max(now + 1),
-        });
+    let (ledger, budget) = (copy.ledger(), copy.settings().budget);
+    if need > ledger.free(budget).await? {
+        let resumes_at = ledger.frees_at(need, budget).await?;
+        return Ok(FetchedNow::Limited { resumes_at });
     }
     let examined = session.examine(&group[0].at.mailbox).await?;
     let validity = examined.uid_validity.and_then(NonZeroU32::new);

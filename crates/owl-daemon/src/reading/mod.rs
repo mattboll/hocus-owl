@@ -65,10 +65,7 @@ impl Reading {
 
 /// Who a connection reads for: its agent, or the user.
 fn agent_of(peer: &Peer) -> Option<&AgentName> {
-    let hello = peer.hello();
-    (hello.client == Origin::Mcp)
-        .then_some(hello.agent.as_ref())
-        .flatten()
+    peer.hello().agent()
 }
 
 /// What the account's settings let `agent` see, its set-apart toggles

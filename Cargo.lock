@@ -4225,11 +4225,11 @@ version = "0.1.0"
 dependencies = [
  "chrono",
  "hickory-resolver",
- "owl-apart",
  "owl-bench",
  "owl-config",
  "owl-extract",
  "owl-facts",
+ "owl-harness",
  "owl-imap",
  "owl-link",
  "owl-mime",
@@ -4280,6 +4280,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "owl-harness"
+version = "0.1.0"
+dependencies = [
+ "owl-apart",
+ "owl-bench",
+ "owl-config",
+ "owl-facts",
+ "owl-link",
+ "owl-store",
+ "owl-sync",
+ "owl-types",
+ "rusqlite",
+ "rustix 1.1.6",
+ "tokio",
+]
+
+[[package]]
 name = "owl-imap"
 version = "0.1.0"
 dependencies = [
@@ -4313,14 +4330,12 @@ name = "owl-mcp"
 version = "0.1.0"
 dependencies = [
  "chrono",
- "owl-apart",
  "owl-bench",
  "owl-config",
- "owl-facts",
+ "owl-harness",
  "owl-imap",
  "owl-link",
  "owl-secrets",
- "owl-store",
  "owl-sync",
  "owl-types",
  "rmcp",
@@ -4429,6 +4444,7 @@ dependencies = [
  "owl-facts",
  "owl-imap",
  "owl-mime",
+ "owl-query",
  "owl-secrets",
  "owl-store",
  "owl-sync",

@@ -5,9 +5,8 @@
 
 use owl_bench::{FakeGoa, Gmail, GoaAccount, Locale, Proxy};
 use owl_config::{Presence, SignInMethod};
-use owl_link::{Client, Hello, PROTOCOL, SyncState};
+use owl_link::{Client, Hello, Speaker, SyncState};
 use owl_query::{Clock, Day};
-use owl_types::Origin;
 use owl_window::desktop::Desktop;
 use owl_window::search::{self, Group, Item, Msg, Scope};
 use owl_window::theme::Scheme;
@@ -343,11 +342,7 @@ async fn offline_it_searches_the_same() {
         ("OWL_TEST_IMAP", imap.as_str()),
     ];
     let _daemon = bench.start_daemon_with(&vars).await;
-    let hello = Hello {
-        protocol: PROTOCOL,
-        client: Origin::Cli,
-        agent: None,
-    };
+    let hello = Hello::new(Speaker::Cli);
     let client = Client::connect(&bench.paths.socket(), hello).await.unwrap();
     client
         .add_account(

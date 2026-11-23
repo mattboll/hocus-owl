@@ -1,9 +1,11 @@
 //! The socket served: changes pushed to subscribers, two clients in one
 //! journal, and SIGTERM in the middle of gestures.
 
+use std::io::{BufRead, BufReader, Write};
+use std::os::unix::net::UnixStream;
 use std::time::{Duration, Instant};
 
-use owl_link::{CallError, Event, LinkError};
+use owl_link::{CallError, Event, ServerLine};
 use owl_types::{Gesture, GestureKind, LocalId, Origin};
 use rustix::process::Signal;
 use tokio::time::timeout;
@@ -103,14 +105,16 @@ async fn two_clients_gestures_are_one_journal() {
     assert_eq!(problem.code, "nothing_to_undo");
     assert_eq!(problem.words, "Nothing to undo in Travail.");
 
-    // An MCP server that names no agent is refused at its hello.
-    let unnamed = owl_link::Client::connect(
-        &bench.paths.socket(),
-        crate::common::hello(Origin::Mcp, None),
-    )
-    .await;
-    let Err(LinkError::Refused(problem)) = unnamed else {
-        panic!("an unnamed agent was let in");
+    // An MCP server that names no agent is refused at its hello: a line
+    // ours cannot write.
+    let mut unnamed = UnixStream::connect(bench.paths.socket()).unwrap();
+    unnamed
+        .write_all(b"{\"hello\": {\"protocol\": 1, \"client\": \"mcp\"}}\n")
+        .unwrap();
+    let mut line = String::new();
+    BufReader::new(unnamed).read_line(&mut line).unwrap();
+    let Ok(Some(ServerLine::Refused(problem))) = ServerLine::parse(&line) else {
+        panic!("an unnamed agent was let in: {line}");
     };
     assert_eq!(problem.code, "agent_unnamed");
 }

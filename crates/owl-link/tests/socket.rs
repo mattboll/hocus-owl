@@ -9,7 +9,7 @@ use owl_bench::Sandbox;
 use owl_config::Paths;
 use owl_link::{
     CallError, Client, Event, Handler, Hello, LinkError, MAX_LINE, PROTOCOL, Peer, Problem, Read,
-    Request, Server, StoreAt, VERSION, read_line, write_line,
+    Request, Server, Speaker, StoreAt, VERSION, read_line, write_line,
 };
 use owl_types::{AccountId, AgentName, Origin};
 use serde_json::{Value, json};
@@ -90,11 +90,14 @@ fn serve(uid: Option<u32>) -> Bench {
 }
 
 fn hello(client: Origin, agent: Option<&str>) -> Hello {
-    Hello {
-        protocol: PROTOCOL,
-        client,
-        agent: agent.map(|a| AgentName::new(a).unwrap()),
-    }
+    Hello::new(match (client, agent) {
+        (Origin::Mcp, Some(agent)) => Speaker::Mcp {
+            agent: AgentName::new(agent).unwrap(),
+        },
+        (Origin::Window, None) => Speaker::Window,
+        (Origin::Cli, None) => Speaker::Cli,
+        _ => panic!("only an MCP server names an agent"),
+    })
 }
 
 /// A client speaking raw lines, to send what ours never would.
@@ -173,7 +176,7 @@ async fn the_handshake_then_requests_answers_and_events() {
     assert_eq!(client.subscribe(travail(), 0).await.unwrap().seq, 7);
     let peer = bench.toy.subscribers.lock().unwrap()[0].clone();
     assert_eq!(
-        peer.hello().agent.as_ref().map(AgentName::as_str),
+        peer.hello().agent().map(AgentName::as_str),
         Some("secretaire")
     );
     let changed = Event::Changed {

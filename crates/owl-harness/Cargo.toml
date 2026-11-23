@@ -1,0 +1,24 @@
+[package]
+name = "owl-harness"
+description = "Tests only: the background process from `cargo programs`' build in a bench sandbox, its clients, and stores seeded before it runs; shared by the daemon's and the MCP server's tests."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# Its own crate, not a feature of owl-bench: it needs the store, the link
+# and the configuration, whose own tests use owl-bench (no dev-dependency
+# cycle).
+[dependencies]
+owl-apart.workspace = true
+owl-bench.workspace = true
+owl-config.workspace = true
+owl-facts.workspace = true
+owl-link.workspace = true
+owl-store.workspace = true
+owl-sync.workspace = true
+owl-types.workspace = true
+rusqlite.workspace = true
+rustix = { workspace = true, features = ["process"] }
+tokio = { workspace = true, features = ["time"] }

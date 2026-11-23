@@ -14,7 +14,7 @@ use owl_link::{Event, HIDDEN_WARNING, NOTE, SyncState};
 use owl_types::{AgentsRead, Origin};
 use serde_json::{Value, json};
 
-use crate::common::{Bench, Seeder, crlf, id};
+use crate::common::{Bench, Seeder, crlf, id, start_mcp};
 
 const TOOLS: [&str; 7] = [
     "changes",
@@ -81,7 +81,7 @@ fn scene(bench: &Bench) {
 #[tokio::test(flavor = "current_thread")]
 async fn the_tools_are_the_seven_that_read() {
     let bench = Bench::new();
-    let mcp = bench.mcp().await;
+    let mcp = start_mcp(&bench).await;
     let info = mcp.client().peer_info().expect("the server's info");
     assert_eq!(info.instructions.as_deref(), Some(owl_mcp::INSTRUCTIONS));
     let tools = mcp.client().list_all_tools().await.unwrap();
@@ -133,8 +133,8 @@ async fn the_tools_are_the_seven_that_read() {
 async fn each_tool_answers_in_its_shape_and_refuses_in_words() {
     let bench = Bench::new();
     scene(&bench);
-    let daemon = bench.daemon(1, &[]).await;
-    let mcp = bench.mcp().await;
+    let daemon = bench.start_with(&[]).await;
+    let mcp = start_mcp(&bench).await;
 
     let accounts = mcp.answer("list_accounts", json!({})).await;
     assert_eq!(accounts["agents_on"], true);
@@ -308,7 +308,7 @@ async fn each_tool_answers_in_its_shape_and_refuses_in_words() {
 async fn a_lost_background_process_is_said_then_found_again() {
     let bench = Bench::new();
     scene(&bench);
-    let mcp = bench.mcp().await;
+    let mcp = start_mcp(&bench).await;
     // None yet: every tool says so, in words.
     for (tool, args) in [
         ("list_accounts", json!({})),
@@ -318,7 +318,7 @@ async fn a_lost_background_process_is_said_then_found_again() {
         assert_eq!(mcp.refused(tool, args).await, owl_mcp::NOT_RUNNING);
     }
     // Started: the next call works.
-    let daemon = bench.daemon(1, &[]).await;
+    let daemon = bench.start_with(&[]).await;
     let found = mcp
         .answer("search", json!({"account": "travail", "query": "devis"}))
         .await;
@@ -329,7 +329,7 @@ async fn a_lost_background_process_is_said_then_found_again() {
         mcp.refused("list_accounts", json!({})).await,
         owl_mcp::NOT_RUNNING
     );
-    let _daemon = bench.daemon(2, &[]).await;
+    let _daemon = bench.start_with(&[]).await;
     let accounts = mcp.answer("list_accounts", json!({})).await;
     assert_eq!(accounts["accounts"].as_array().unwrap().len(), 2);
 }
@@ -377,15 +377,12 @@ async fn wait_for_changes_wakes_on_a_stored_mail_or_ends_empty() {
     );
     let imap = proxy.addr().to_string();
     let daemon = bench
-        .daemon(
-            1,
-            &[
-                ("DBUS_SESSION_BUS_ADDRESS", bus.address()),
-                ("OWL_TEST_IMAP", &imap),
-            ],
-        )
+        .start_with(&[
+            ("DBUS_SESSION_BUS_ADDRESS", bus.address()),
+            ("OWL_TEST_IMAP", &imap),
+        ])
         .await;
-    let user = daemon.connect(Origin::Cli).await;
+    let user = daemon.connect(Origin::Cli, None).await;
     user.add_account(
         "Travail",
         "adalovelace@gmail.com",
@@ -416,7 +413,7 @@ async fn wait_for_changes_wakes_on_a_stored_mail_or_ends_empty() {
     user.set_agents_rights("travail", AgentsRead::All)
         .await
         .unwrap();
-    let mcp = bench.mcp().await;
+    let mcp = start_mcp(&bench).await;
     let start = mcp.answer("changes", json!({})).await;
     let cursor = start["cursor"].clone();
 

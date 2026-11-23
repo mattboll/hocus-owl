@@ -9,8 +9,8 @@
 use std::fs;
 
 use owl_config::{Colour, Presence};
-use owl_link::{Client, Hello, PROTOCOL};
-use owl_types::{AgentName, AgentsRead, Origin};
+use owl_link::{Client, Hello, Speaker};
+use owl_types::{AgentName, AgentsRead};
 use owl_window::sheets::settings::{self, At};
 use owl_window::sheets::{Msg, ids};
 use owl_window::theme::{Accent, Scheme};
@@ -96,11 +96,9 @@ async fn open_settings(w: &mut Driven, account: &str) {
 async fn agent(bench: &Bench) -> Client {
     Client::connect(
         &bench.paths.socket(),
-        Hello {
-            protocol: PROTOCOL,
-            client: Origin::Mcp,
-            agent: Some(AgentName::new("secretary").unwrap()),
-        },
+        Hello::new(Speaker::Mcp {
+            agent: AgentName::new("secretary").unwrap(),
+        }),
     )
     .await
     .unwrap()
@@ -310,16 +308,9 @@ async fn a_kept_copy_stays_readable_and_erasing_waits_for_its_second_step() {
         w.current() == Some(&id("travail")) && !w.list().listing().entries.is_empty()
     })
     .await;
-    let user = Client::connect(
-        &s.bench.paths.socket(),
-        Hello {
-            protocol: PROTOCOL,
-            client: Origin::Window,
-            agent: None,
-        },
-    )
-    .await
-    .unwrap();
+    let user = Client::connect(&s.bench.paths.socket(), Hello::new(Speaker::Window))
+        .await
+        .unwrap();
     let found = user.search("travail", "devis", None, None).await.unwrap();
     assert!(found.count.messages > 0, "searchable");
     let status = user.status().await.unwrap();

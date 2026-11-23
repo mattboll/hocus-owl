@@ -16,7 +16,7 @@ use owl_store::{
 };
 use owl_types::{LocalId, Uid, UidValidity};
 
-use crate::common::{Bench, Mail, account, assert_consistent, blob_files};
+use crate::common::{Bench, Mail, account, assert_consistent, blob_files, search};
 
 const ALL_MAIL: &str = "[Gmail]/All Mail";
 
@@ -59,11 +59,11 @@ fn a_header_only_message_is_found_then_completed_once() {
     // Listed, counted, found by its headers; its words are not here yet.
     assert_eq!(store.count().unwrap(), 3);
     for query in ["Message 2", "ada2", "Lovelace ada2"] {
-        let found = store.search(query, 10).unwrap();
-        assert_eq!(found.count, 1, "{query}");
-        assert_eq!(found.hits[0].id, id, "{query}");
+        let found = search(&store, query, 10);
+        assert_eq!(found.messages, 1, "{query}");
+        assert_eq!(found.page[0].newest, id, "{query}");
     }
-    assert_eq!(store.search("jeton2", 10).unwrap().count, 0);
+    assert_eq!(search(&store, "jeton2", 10).messages, 0);
     assert!(matches!(store.read_raw(id), Err(ReadError::HeadersOnly(_))));
     // The same headers again: known, nothing doubled.
     let again = store.put_headers(&batch[1..2], None).unwrap();
@@ -86,9 +86,9 @@ fn a_header_only_message_is_found_then_completed_once() {
     let whole = mails[1].with_fetch_message();
     assert_eq!(store.complete(id, &whole).unwrap(), Put::Stored(id));
     for query in ["jeton2", "Message 2", "ada2"] {
-        let found = store.search(query, 10).unwrap();
-        assert_eq!(found.count, 1, "{query}");
-        assert_eq!(found.hits[0].id, id, "{query}");
+        let found = search(&store, query, 10);
+        assert_eq!(found.messages, 1, "{query}");
+        assert_eq!(found.page[0].newest, id, "{query}");
     }
     assert_eq!(store.read_raw(id).unwrap(), mails[1].raw);
     assert_eq!(store.complete(id, &whole).unwrap(), Put::Known(id));
@@ -179,7 +179,7 @@ fn a_blob_fetch_logged_before_its_completion_is_adopted() {
     let adopted = &adoptable[0];
     assert_eq!(adopted.fetch.uid, 2);
     let id = adopted.message;
-    assert_eq!(store.search("jeton2", 5).unwrap().count, 0);
+    assert_eq!(search(&store, "jeton2", 5).messages, 0);
 
     // Completed from the bytes on disk: no fetch, no second log row, no
     // second blob.
@@ -191,7 +191,7 @@ fn a_blob_fetch_logged_before_its_completion_is_adopted() {
         ..mail.message()
     };
     assert_eq!(store.complete(id, &message).unwrap(), Put::Stored(id));
-    assert_eq!(store.search("jeton2", 5).unwrap().count, 1);
+    assert_eq!(search(&store, "jeton2", 5).messages, 1);
     assert_eq!(store.adoptable().unwrap(), []);
     drop(store);
     let fetches: i64 = bench
@@ -294,7 +294,7 @@ fn a_header_only_row_whose_bytes_are_stored_merges_into_them() {
     store.merge_headers_into(row, stored).unwrap();
     assert_eq!(store.count().unwrap(), 1);
     assert_eq!(store.placeless_with_blob(&hash).unwrap(), None);
-    assert_eq!(store.search("Message 1", 5).unwrap().count, 1);
+    assert_eq!(search(&store, "Message 1", 5).messages, 1);
     assert_eq!(
         store.message_state(stored).unwrap(),
         Some(MessageState::Present)
@@ -315,7 +315,7 @@ fn a_place_gone_or_re_mapped_keeps_its_message() {
         store.message_state(ids[0]).unwrap(),
         Some(MessageState::DeletedOnServer)
     );
-    assert_eq!(store.search("jeton1", 5).unwrap().count, 1);
+    assert_eq!(search(&store, "jeton1", 5).messages, 1);
     assert_eq!(store.mark_gone(&floor(1)).unwrap(), None);
 
     // A new UIDVALIDITY: the matched places under it, the old ones gone,

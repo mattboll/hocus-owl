@@ -55,7 +55,7 @@ impl Windows {
 
     /// A client welcomed: kept when it is a window.
     pub fn joined(&self, peer: &Peer) {
-        if peer.hello().client == Origin::Window {
+        if peer.hello().origin() == Origin::Window {
             let mut peers = lock(&self.peers);
             peers.retain(|p| !p.is_gone());
             peers.push(peer.clone());

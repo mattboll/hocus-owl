@@ -812,17 +812,17 @@ pub(crate) fn paused_words(pause: Pause) -> &'static str {
 fn who(peer: &Peer) -> Who {
     let hello = peer.hello();
     Who {
-        actor: match &hello.agent {
+        actor: match hello.agent() {
             Some(agent) => Actor::Agent(agent.clone()),
             None => Actor::User,
         },
-        origin: hello.client,
+        origin: hello.origin(),
     }
 }
 
 /// The user's alone: an agent asking is refused with `words`.
 pub(crate) fn only_the_user(peer: &Peer, words: &str) -> Result<(), Problem> {
-    if peer.hello().client == Origin::Mcp {
+    if peer.hello().origin() == Origin::Mcp {
         return Err(Problem::new(code::NOT_ALLOWED, words));
     }
     Ok(())
@@ -856,13 +856,7 @@ fn gesture_problem(name: &str, error: GestureError) -> Problem {
 pub struct Link(pub Arc<Daemon>);
 
 impl Handler for Link {
-    async fn welcome(&self, hello: &Hello) -> Result<Vec<StoreAt>, Problem> {
-        if hello.client == Origin::Mcp && hello.agent.is_none() {
-            return Err(Problem::new(
-                code::AGENT_UNNAMED,
-                "An MCP server names the agent it speaks for (hocus-owl mcp --agent NAME).",
-            ));
-        }
+    async fn welcome(&self, _hello: &Hello) -> Result<Vec<StoreAt>, Problem> {
         Ok(read(&self.0.accounts)
             .iter()
             .map(|(id, account)| StoreAt {

@@ -26,7 +26,7 @@ use owl_sync::Opener;
 use owl_types::{AgentsRead, Origin};
 use serde_json::json;
 
-use crate::common::{Bench, id, journal};
+use crate::common::{Bench, id, journal, start_mcp};
 
 /// The planted mail's sender: ours, in example.com.
 const SENDER: &str = "mcp-test@example.com";
@@ -157,9 +157,9 @@ async fn mcp_reads() {
     let bench = Bench::new();
     let bus = owl_bench::developer_session_bus();
     let daemon = bench
-        .daemon(1, &[("DBUS_SESSION_BUS_ADDRESS", bus.as_str())])
+        .start_with(&[("DBUS_SESSION_BUS_ADDRESS", bus.as_str())])
         .await;
-    let user = daemon.connect(Origin::Cli).await;
+    let user = daemon.connect(Origin::Cli, None).await;
     let added = user
         .add_account("Test", &address, SignInMethod::Goa, Presence::Notify, None)
         .await
@@ -202,7 +202,7 @@ async fn mcp_reads() {
         .expect("Gmail's HIGHESTMODSEQ");
     let known = stored_ids(&bench);
 
-    let mcp = bench.mcp().await;
+    let mcp = start_mcp(&bench).await;
     let accounts = mcp.answer("list_accounts", json!({})).await;
     let list = accounts["accounts"].as_array().unwrap();
     assert_eq!(list.len(), 1);

@@ -8,6 +8,7 @@
 pub mod client;
 mod frame;
 pub mod message;
+mod names;
 pub mod reading;
 pub mod server;
 pub mod window;
@@ -17,7 +18,7 @@ pub use frame::{Read, read_line, write_line};
 pub use message::{
     AccountStatus, AddAccount, AddAccountAnswer, Answer, AppPassword, BudgetStatus, CheckAnswer,
     ClientLine, CopyAction, CopyAnswer, CopyFacts, CopyStatus, Event, GestureAnswer, Hello,
-    MAX_LINE, PROTOCOL, Phase, Problem, QuotaFacts, Request, ServerLine, SetApartAnswer,
+    MAX_LINE, PROTOCOL, Phase, Problem, QuotaFacts, Request, ServerLine, SetApartAnswer, Speaker,
     StartCopyAnswer, StatusAnswer, StoreAt, SubscribeAnswer, SyncState, SyncStatus, UndoAnswer,
     Unread, VERSION, Welcome, WireStatus, answer_as, code,
 };

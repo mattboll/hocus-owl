@@ -15,17 +15,9 @@ use owl_sync::survey::Warning;
 use owl_sync::{Copy, CopyError, Outcome, StoreThread, set_paused};
 
 use crate::bench::{
-    Bench, DAY, PATIENCE, T0, body_fetches, connect, count, full_blobs, mail, sha, size_of,
+    BUDGET, Bench, DAY, PATIENCE, T0, body_fetches, connect, count, full_blobs, mail, mails, sha,
+    size_of,
 };
-
-const BUDGET: u64 = 2_000_000_000;
-
-/// `n` mails of `seed` dated back from T0, a day apart.
-fn mails(seed: u32, n: u32) -> Vec<(Vec<u8>, i64)> {
-    (1..=n)
-        .map(|i| (mail(seed, i, size_of(i) / 4, None), T0 - i64::from(i) * DAY))
-        .collect()
-}
 
 fn hashes(mails: &[(Vec<u8>, i64)]) -> BTreeMap<String, u64> {
     let mut out = BTreeMap::new();
@@ -42,9 +34,9 @@ fn hashes(mails: &[(Vec<u8>, i64)]) -> BTreeMap<String, u64> {
 async fn gmail_labels_and_places_fetch_each_body_once() {
     let sandbox = Sandbox::new();
     let bench = Bench::new(&sandbox, true);
-    let inbox = mails(1, 30);
-    let archive = mails(2, 15);
-    let drafts = mails(3, 5);
+    let inbox = mails(1, 30, |i| size_of(i) / 4);
+    let archive = mails(2, 15, |i| size_of(i) / 4);
+    let drafts = mails(3, 5, |i| size_of(i) / 4);
     let inbox_uids = bench.seed("INBOX", &inbox);
     bench.seed("Archive", &archive);
     bench.seed("Drafts", &drafts);
@@ -126,8 +118,8 @@ async fn gmail_labels_and_places_fetch_each_body_once() {
 async fn hidden_mail_is_warned_and_never_complete() {
     let sandbox = Sandbox::new();
     let bench = Bench::new(&sandbox, true);
-    bench.seed("INBOX", &mails(1, 8));
-    bench.seed("Archive", &mails(2, 4));
+    bench.seed("INBOX", &mails(1, 8, |i| size_of(i) / 4));
+    bench.seed("Archive", &mails(2, 4, |i| size_of(i) / 4));
     let before = bench.snapshot();
     bench.start();
     bench.proxy.gmail_layer().hide_all_mail(true);
@@ -194,8 +186,8 @@ async fn an_all_mail_of_exactly_1000_is_a_folder_limit() {
 async fn gmail_uidvalidity_bumped_fetches_no_body_again() {
     let sandbox = Sandbox::new();
     let bench = Bench::new(&sandbox, true);
-    bench.seed("INBOX", &mails(1, 6));
-    bench.seed("Trash", &mails(2, 6));
+    bench.seed("INBOX", &mails(1, 6, |i| size_of(i) / 4));
+    bench.seed("Trash", &mails(2, 6, |i| size_of(i) / 4));
     bench.start();
     assert_eq!(bench.copy(BUDGET).await, Outcome::Done);
     let fetched = body_fetches(&bench.proxy.commands()).len();
@@ -236,7 +228,7 @@ async fn gmail_uidvalidity_bumped_fetches_no_body_again() {
 async fn plain_uidvalidity_bumped_rematches_by_content() {
     let sandbox = Sandbox::new();
     let bench = Bench::new(&sandbox, false);
-    let mut inbox = mails(1, 10);
+    let mut inbox = mails(1, 10, |i| size_of(i) / 4);
     inbox.push((mail(1, 101, 3_000, Some("same@example.com")), T0 - DAY));
     inbox.push((mail(1, 102, 5_000, Some("same@example.com")), T0 - DAY));
     let uids = bench.seed("INBOX", &inbox);
@@ -291,7 +283,7 @@ async fn plain_uidvalidity_bumped_rematches_by_content() {
 async fn checkpoints_erased(gmail: bool) {
     let sandbox = Sandbox::new();
     let bench = Bench::new(&sandbox, gmail);
-    let inbox = mails(1, 20);
+    let inbox = mails(1, 20, |i| size_of(i) / 4);
     bench.seed("INBOX", &inbox);
     let before = bench.snapshot();
     bench.start();
@@ -335,7 +327,7 @@ async fn checkpoints_erased_gmail() {
 async fn disk_refused(gmail: bool) {
     let sandbox = Sandbox::new();
     let bench = Bench::new(&sandbox, gmail);
-    let inbox = mails(1, 20);
+    let inbox = mails(1, 20, |i| size_of(i) / 4);
     bench.seed("INBOX", &inbox);
     let before = bench.snapshot();
     bench.start();
@@ -371,7 +363,7 @@ async fn disk_refused_gmail() {
 async fn a_pause_is_kept_across_restarts() {
     let sandbox = Sandbox::new();
     let bench = Bench::new(&sandbox, false);
-    bench.seed("INBOX", &mails(1, 5));
+    bench.seed("INBOX", &mails(1, 5, |i| size_of(i) / 4));
     bench.start();
     {
         let storage = StoreThread::spawn(bench.open());
@@ -391,7 +383,7 @@ async fn a_pause_is_kept_across_restarts() {
 async fn nothing_is_copied_before_the_go() {
     let sandbox = Sandbox::new();
     let bench = Bench::new(&sandbox, true);
-    bench.seed("INBOX", &mails(1, 3));
+    bench.seed("INBOX", &mails(1, 3, |i| size_of(i) / 4));
     assert_eq!(bench.copy(BUDGET).await, Outcome::WaitingToStart);
     assert!(bench.proxy.commands().iter().all(|c| c.verb != "UID FETCH"));
 }
@@ -402,7 +394,7 @@ async fn nothing_is_copied_before_the_go() {
 async fn gmail_s_limit_stops_the_run() {
     let sandbox = Sandbox::new();
     let bench = Bench::new(&sandbox, true);
-    bench.seed("INBOX", &mails(1, 3));
+    bench.seed("INBOX", &mails(1, 3, |i| size_of(i) / 4));
     bench.start();
     bench.proxy.gmail_layer().limit_next("UID FETCH");
     let storage = StoreThread::spawn(bench.open());
@@ -421,7 +413,7 @@ async fn gmail_s_limit_stops_the_run() {
 async fn an_examine_without_uidvalidity_stops_the_copy() {
     let sandbox = Sandbox::new();
     let bench = Bench::new(&sandbox, false);
-    bench.seed("INBOX", &mails(1, 5));
+    bench.seed("INBOX", &mails(1, 5, |i| size_of(i) / 4));
     bench.start();
     let storage = StoreThread::spawn(bench.open());
     let clock = bench.clock();

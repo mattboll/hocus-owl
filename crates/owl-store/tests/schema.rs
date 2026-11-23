@@ -9,7 +9,7 @@ use owl_store::schema::{LATEST, MIGRATIONS, migrate};
 use owl_store::{Audience, FOLD_VERSION, OpenError, Options, Reader, Store};
 use owl_types::AgentsRead;
 
-use crate::common::{Bench, Mail, account};
+use crate::common::{Bench, Mail, account, query, search};
 
 fn tables(sql: &rusqlite::Connection) -> Vec<String> {
     let mut s = sql
@@ -385,15 +385,15 @@ fn a_v1_store_with_rows_migrates_to_v2_and_keeps_them() {
     let checked = store.check().unwrap();
     assert_eq!((checked.messages, checked.damaged.len()), (3, 0));
     for (n, id) in [(1, 1), (2, 2), (50, 7)] {
-        let found = store.search(&Mail::new(n).token(), 5).unwrap();
-        assert_eq!(found.count, 1, "message {n}'s index entry");
-        assert_eq!(found.hits[0].id, owl_types::LocalId(id));
+        let found = search(&store, &Mail::new(n).token(), 5);
+        assert_eq!(found.messages, 1, "message {n}'s index entry");
+        assert_eq!(found.page[0].newest, owl_types::LocalId(id));
         assert_eq!(
             store.read_raw(owl_types::LocalId(id)).unwrap(),
             Mail::new(n).raw
         );
     }
-    assert_eq!(store.search("energetique", 5).unwrap().count, 1);
+    assert_eq!(search(&store, "energetique", 5).messages, 1);
     assert_eq!(store.visible_version().unwrap(), 1);
     drop(store);
 
@@ -463,7 +463,7 @@ fn a_v2_store_with_rows_migrates_to_v3_and_keeps_them() {
 
     let mut store = Store::open(&bench.dir, &bench.account, Options::default()).unwrap();
     assert_eq!(store.check().unwrap().damaged.len(), 0);
-    assert_eq!(store.search("energetique", 5).unwrap().count, 1);
+    assert_eq!(search(&store, "energetique", 5).messages, 1);
     drop(store);
 
     let version: i64 = sql
@@ -751,9 +751,11 @@ fn a_reader_opens_while_the_writer_writes() {
         assert!(count >= seen, "the count went back from {seen} to {count}");
         seen = count;
         if count > 0 {
-            let found = reader.search(&Mail::new(1).token(), 5).unwrap();
-            assert_eq!(found.count, 1);
-            reader.read_raw(found.hits[0].id).unwrap();
+            let found = reader
+                .query(&query(&Mail::new(1).token()), &Audience::User, 5, None)
+                .unwrap();
+            assert_eq!(found.messages, 1);
+            reader.read_raw(found.page[0].newest).unwrap();
         }
         if done {
             break;

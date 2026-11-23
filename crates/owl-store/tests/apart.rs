@@ -16,7 +16,7 @@ use owl_store::{
 use owl_types::apart::{CONFIDENTIAL, SECRET};
 use owl_types::{AgentsRead, LocalId};
 
-use crate::common::{Bench, Mail, Writer, account};
+use crate::common::{Bench, Mail, Writer, account, search};
 
 const RULES: u32 = 2;
 
@@ -225,8 +225,8 @@ fn a_password_is_never_searchable_before_its_verdict() {
         let store = bench.open();
         let committed = step == Step::Committed;
         // The user finds it once committed; an agent never does.
-        let user = store.search(&Mail::new(3).token(), 10).unwrap();
-        assert_eq!(user.count, committed as u64, "{step:?}");
+        let user = search(&store, &Mail::new(3).token(), 10);
+        assert_eq!(user.messages, committed as u64, "{step:?}");
         assert_eq!(agent_finds(&store, &Mail::new(3).token()), 0, "{step:?}");
         let verdict: Option<(u8, u32)> = bench
             .sql()
@@ -296,7 +296,7 @@ fn the_rescan_walks_newest_first_in_bounded_steps() {
     assert_kept(&bench);
     assert_eq!(agent_finds(&store, "bonjour"), 11);
     // Its attachment's text left the index, to be read and checked again.
-    assert_eq!(store.search("annexe lue", 10).unwrap().count, 0);
+    assert_eq!(search(&store, "annexe lue", 10).messages, 0);
     let pending = store.next_pending_attachment().unwrap().unwrap();
     assert_eq!(pending.id, attachment);
     // An empty store has nothing to do.
