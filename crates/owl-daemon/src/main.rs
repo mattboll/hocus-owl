@@ -13,6 +13,7 @@ mod desktop;
 mod diagnosis;
 mod extract;
 mod finding;
+mod gestures;
 mod lock;
 mod now;
 mod reading;

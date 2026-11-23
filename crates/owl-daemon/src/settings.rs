@@ -5,11 +5,11 @@
 
 use std::sync::Arc;
 
-use owl_config::{Colour, Presence};
+use owl_config::{Colour, Presence, Provider};
 use owl_link::{AccountRights, DoneAnswer, Peer, Problem};
 use owl_store::Reader;
 use owl_sync::Storage;
-use owl_types::{AccountId, LocalId, same_identity};
+use owl_types::{AccountId, AgentsDo, LocalId, same_identity};
 use serde_json::Value;
 
 use crate::code;
@@ -32,6 +32,10 @@ pub(crate) struct Change {
     pub presence: Option<Presence>,
     pub set_apart_secrets: Option<bool>,
     pub set_apart_confidential: Option<bool>,
+    /// What agents may do: read, or also tidy (triage.md, section 10).
+    pub agents_do: Option<AgentsDo>,
+    /// Where "Lire et ranger" puts mail on a plain server.
+    pub archive_folder: Option<String>,
 }
 
 /// `set_account`.
@@ -43,10 +47,32 @@ pub(crate) async fn set_account(
 ) -> Result<Value, Problem> {
     only_the_user(peer, AGENTS_NO)?;
     let name = change.name.as_deref().map(account_name).transpose()?;
+    if change.agents_do == Some(AgentsDo::Drafts) {
+        return Err(bad(
+            "Agents do not prepare drafts in this version: they read only, or also tidy.",
+        ));
+    }
+    let archive_folder = change
+        .archive_folder
+        .as_deref()
+        .map(folder_name)
+        .transpose()?;
     let settings = daemon
         .configure_account(id, |entry| {
             if entry.kept && change.presence.is_some() {
                 return Err(kept(&entry.name));
+            }
+            if let Some(folder) = archive_folder {
+                if entry.provider == Provider::Gmail {
+                    return Err(bad(
+                        "Gmail archives by taking the inbox's label away: there is no archive \
+                         folder to choose.",
+                    ));
+                }
+                entry.archive_folder = folder;
+            }
+            if let Some(agents_do) = change.agents_do {
+                entry.agents_do = agents_do;
             }
             if let Some(name) = name {
                 entry.name = name;
@@ -243,6 +269,25 @@ pub(crate) fn account_name(name: &str) -> Result<String, Problem> {
     if name.chars().count() > LONGEST_NAME {
         return Err(bad(format!(
             "An account's name has at most {LONGEST_NAME} characters."
+        )));
+    }
+    Ok(name.to_owned())
+}
+
+/// An archive folder the user named: trimmed, one line, not the inbox,
+/// nor a name the server gives a role; empty for the one found.
+fn folder_name(name: &str) -> Result<String, Problem> {
+    let name = name.trim();
+    if name.chars().any(char::is_control) || name.starts_with('\\') {
+        return Err(bad("An archive folder's name is one line of plain text."));
+    }
+    if name.eq_ignore_ascii_case("INBOX") {
+        return Err(bad("The archive folder cannot be the inbox."));
+    }
+    if name.chars().count() > LONGEST_NAME * 2 {
+        return Err(bad(format!(
+            "An archive folder's name has at most {} characters.",
+            LONGEST_NAME * 2
         )));
     }
     Ok(name.to_owned())

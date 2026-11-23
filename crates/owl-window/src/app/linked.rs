@@ -186,6 +186,9 @@ impl Window {
             }
             Event::DesktopAccounts(list) => self.sheet(sheets::Msg::Desktop(list)),
             Event::Survey(survey) => self.sheet(sheets::Msg::Survey(survey)),
+            // The toasts and the rows' states are ticket 10's; the rows
+            // follow the store through `changed` meanwhile.
+            Event::Gesture(_) => Task::none(),
         }
     }
 
