@@ -171,6 +171,14 @@ impl Gesture {
 /// server's hierarchy delimiter (`/` on Gmail, often `.` elsewhere).
 pub const LATER_LABELS: [&str; 2] = ["Plus tard", "Later"];
 
+/// The names the agents' mark takes on Gmail (triage.md, section 9), in
+/// the account's language at first use, in [`LATER_LABELS`]' order. On a
+/// plain server the mark is the keyword [`IMPORTANT_KEYWORD`].
+pub const IMPORTANT_LABELS: [&str; 2] = ["Marqué important", "Marked important"];
+
+/// The mark on a plain server (RFC 8457).
+pub const IMPORTANT_KEYWORD: &str = "$Important";
+
 /// The day a Plus tard label names, `YYYY-MM-DD`; `None` for any other
 /// label.
 pub fn later_day(label: &str) -> Option<&str> {
