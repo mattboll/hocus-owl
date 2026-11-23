@@ -22,18 +22,13 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use owl_bench::{
-    ALL_MAIL, Command, DovecotSetup, Gmail, Helper, Locale, PASSWORD, Proxy, Sandbox, USER,
-};
+use owl_bench::{Command, DovecotSetup, Helper, Locale, PASSWORD, Proxy, Sandbox, USER};
 use owl_imap::{Credentials, GestureSession, Item, Owned, ReadSession, Server, Wire};
 use owl_store::{Audience, Pace, RecordId, RecordState, Rights, TargetState, Who};
-use owl_sync::clock::TestClock;
 use owl_sync::{CatchUp, Copy, CopyError, Outbox, Sender, Sent, Storage, StoreThread, Which};
 use owl_types::{AgentsDo, ConversationId, Gesture, GestureKind, LocalId};
 
 use crate::bench::{BUDGET, Bench, PATIENCE, T0, account, db, eventually, mail, settings};
-
-const DAY: i64 = 24 * 60 * 60;
 
 /// What a test's server is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
