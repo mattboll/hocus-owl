@@ -730,9 +730,10 @@ async fn find_one(
     let [uid] = found[..] else {
         return Ok(None);
     };
+    let items = super::askable(session, items);
     let fetched = session
         .read()
-        .uid_fetch(&uid.to_string(), items, None)
+        .uid_fetch(&uid.to_string(), &items, None)
         .await
         .map_err(|e| failure(e, None))?;
     let (Some(f), Some(nz)) = (

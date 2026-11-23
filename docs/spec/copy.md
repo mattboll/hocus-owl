@@ -252,7 +252,12 @@ and the catch-ups, which pass before the next copy batch.
   MODSEQ, spike 6; SYNC-31, SYNC-32); when EXISTS differs from what the
   store expects, a UID enumeration (ESEARCH where offered) finds what
   left; `VANISHED` replaces it where QRESYNC exists. The checkpoint
-  commits with the changes.
+  commits with the changes. A catch-up never writes a message's state
+  older than the store's (#99): each place keeps the MODSEQ its state was
+  read at (a catch-up's or the sender's answer), and a read below it is
+  dropped; without MODSEQ, a message the sender settled since the
+  catch-up began reading keeps the answer, and HIGHESTMODSEQ does not
+  move, so the next catch-up reads it again.
 - **When**: `\All` on each IDLE wake (gathered over 2 s) and every 3
   minutes; Trash, Junk, Drafts every 10 (SYNC-61); on a plain server a
   STATUS sweep every 5 minutes, examining only mailboxes whose counters

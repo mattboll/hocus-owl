@@ -37,6 +37,8 @@ pub struct DovecotSetup {
     pub hide_move: bool,
     /// UIDPLUS left out: no `COPYUID` to trust, no `UID EXPUNGE`.
     pub hide_uidplus: bool,
+    /// CONDSTORE left out, and QRESYNC with it: no MODSEQ is asked.
+    pub hide_condstore: bool,
 }
 
 impl DovecotSetup {
@@ -46,6 +48,8 @@ impl DovecotSetup {
             (self.hide_qresync, "QRESYNC"),
             (self.hide_move, "MOVE"),
             (self.hide_uidplus, "UIDPLUS"),
+            (self.hide_condstore, "CONDSTORE"),
+            (self.hide_condstore && !self.hide_qresync, "QRESYNC"),
         ]
         .into_iter()
         .filter_map(|(hide, name)| hide.then_some(name))
