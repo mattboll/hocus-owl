@@ -1,0 +1,12 @@
+From: =?UTF-8?Q?G=C3=A9rard_Lenoir?= <gerard@client.example>
+To: Alice Martin <a@x.example>
+Cc: b@y.example
+Subject: Le devis
+Date: Thu, 26 Nov 2026 08:31:00 +0100
+Message-ID: <devis-1@client.example>
+MIME-Version: 1.0
+Content-Type: text/plain; charset=utf-8
+
+Bonjour,
+
+Voici le devis.

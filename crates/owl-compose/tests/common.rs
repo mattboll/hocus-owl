@@ -84,3 +84,24 @@ pub fn part_field(bytes: &[u8], marker: &str, field: &str) -> String {
         .unwrap()
         .to_owned()
 }
+
+/// A message of `tests/fixtures`, as the store keeps it.
+pub fn fixture(name: &str) -> Vec<u8> {
+    let path = format!("{}/tests/fixtures/{name}", env!("CARGO_MANIFEST_DIR"));
+    std::fs::read(&path).unwrap_or_else(|e| panic!("{path}: {e}"))
+}
+
+/// The account answering, ana@work.example.
+pub fn ana() -> Mailbox {
+    Mailbox::new(Some("Ana Lima"), "ana@work.example")
+}
+
+/// The user's addresses: the work account's and the personal one's.
+pub fn me() -> owl_compose::Me {
+    owl_compose::Me::new(["ana@work.example", "ana@perso.example"])
+}
+
+/// The addresses of a list of mailboxes.
+pub fn addresses(list: &[Mailbox]) -> Vec<&str> {
+    list.iter().map(|m| m.address.as_str()).collect()
+}

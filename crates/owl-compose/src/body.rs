@@ -1,10 +1,11 @@
 //! The two bodies (writing.md, section 5): the plain text as typed, the
-//! quote under it with `> ` per depth; and its HTML twin, made from the
-//! same text (paragraphs, line breaks, `http(s)` addresses as links,
-//! nothing else) with the quote in Gmail's markup, so that Gmail and
-//! Outlook show a normal mail and fold the quote (CONT-33).
+//! quote under it with `> ` per depth (a forward's original under its
+//! header block, as it was); and its HTML twin, made from the same text
+//! (paragraphs, line breaks, `http(s)` addresses as links, nothing else)
+//! with the quote in Gmail's markup, so that Gmail and Outlook show a
+//! normal mail and fold the quote (CONT-33).
 
-use crate::{Draft, quote};
+use crate::{Draft, Heading, quote};
 
 /// Gmail's quote: its container, its attribution, its blockquote, plus
 /// `type="cite"` (CONT-33).
@@ -13,6 +14,9 @@ const BLOCKQUOTE: &str = "<br></div><blockquote class=\"gmail_quote\" \
      style=\"margin:0px 0px 0px 0.8ex;border-left:1px solid rgb(204,204,204);padding-left:1ex\" \
      type=\"cite\">";
 const QUOTE_CLOSE: &str = "</blockquote></div>";
+/// Gmail's forward: the same container and header, the original after it.
+const FORWARD_OPEN: &str = "<br></div><br><br>";
+const FORWARD_CLOSE: &str = "</div>";
 
 /// The plain body and the HTML body.
 pub(crate) fn bodies(draft: &Draft) -> (String, String) {
@@ -20,7 +24,6 @@ pub(crate) fn bodies(draft: &Draft) -> (String, String) {
     let mut plain = text.clone();
     let mut html = format!("<div dir=\"ltr\">{}</div>", text_html(&text));
     if let Some(q) = &draft.quote {
-        let (said, said_html) = quote::attribution(draft.lang, q);
         let quoted = q.text.replace("\r\n", "\n");
         let quoted = quoted.trim_end_matches('\n');
         let kept = plain.trim_end_matches('\n').len();
@@ -28,28 +31,45 @@ pub(crate) fn bodies(draft: &Draft) -> (String, String) {
         if !plain.is_empty() {
             plain.push_str("\n\n");
         }
-        plain.push_str(&said);
-        plain.push_str("\n\n");
-        for (i, line) in quoted.split('\n').enumerate() {
-            if i > 0 {
-                plain.push('\n');
-            }
-            // An empty line takes no space after its `>`: a trailing
-            // space would only be escaped.
-            plain.push_str(if line.is_empty() { ">" } else { "> " });
-            plain.push_str(line);
-        }
-        plain.push('\n');
         let inner = match &q.html {
             Some(raw) => quote::sanitize(raw, &q.loaded_images, &draft.inline),
             None => text_html(quoted),
         };
         html.push_str("<br>");
         html.push_str(QUOTE_OPEN);
-        html.push_str(&said_html);
-        html.push_str(BLOCKQUOTE);
-        html.push_str(&inner);
-        html.push_str(QUOTE_CLOSE);
+        match &q.heading {
+            Heading::Reply => {
+                let (said, said_html) = quote::attribution(draft.lang, q);
+                plain.push_str(&said);
+                plain.push_str("\n\n");
+                for (i, line) in quoted.split('\n').enumerate() {
+                    if i > 0 {
+                        plain.push('\n');
+                    }
+                    // An empty line takes no space after its `>`: a
+                    // trailing space would only be escaped.
+                    plain.push_str(if line.is_empty() { ">" } else { "> " });
+                    plain.push_str(line);
+                }
+                html.push_str(&said_html);
+                html.push_str(BLOCKQUOTE);
+                html.push_str(&inner);
+                html.push_str(QUOTE_CLOSE);
+            }
+            // Gmail's inline forward: the block, then the original as it
+            // was, neither prefixed nor in a blockquote.
+            Heading::Forward { subject, to } => {
+                let (block, block_html) = quote::header_block(draft.lang, q, subject, to);
+                plain.push_str(&block.join("\n"));
+                plain.push_str("\n\n");
+                plain.push_str(quoted);
+                html.push_str(&block_html.join("<br>"));
+                html.push_str(FORWARD_OPEN);
+                html.push_str(&inner);
+                html.push_str(FORWARD_CLOSE);
+            }
+        }
+        plain.push('\n');
     }
     (plain, html)
 }

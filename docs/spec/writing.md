@@ -216,6 +216,50 @@ all others become attachments. A signed or encrypted mail is forwarded
 as an attachment (`message/rfc822`). Forwarding a mail set apart for
 agents is the user's own gesture: no restriction.
 
+**As built in Sprint 7** (`owl_compose::reply` and `forward`, from the
+original's bytes and its INTERNALDATE, giving a `Draft` with its text
+empty; the MVP cut leaves out the lines that say why, so nothing is said
+yet of an address removed, a Bcc or a Reply-To):
+
+- **"Me"** is `owl_compose::Me`, built from every account's address and
+  alias: case-blind, the local part's `+tag` ignored on every domain,
+  dots on gmail.com and googlemail.com only (`owl_types::same_identity`).
+  A plain Répondre keeps an address of the user's (the window will warn,
+  CONT-04); Répondre à tous removes them all, and each address comes
+  once, with the first name it came with; Cc never repeats To.
+- **Bcc'd** is decided only for a mail the user did not send and that
+  did not come through a list (`List-Id` or `List-Post`): a list's member
+  is in neither To nor Cc without being in Bcc, and reply-all keeps the
+  list.
+- **Reply-To is the list's** when every Reply-To address is a `mailto:`
+  of `List-Post`. Answering the user's own sent message goes to its To
+  only when neither `Mail-Reply-To` nor `Reply-To` names someone (CONT-04:
+  "From me, To me, Reply-To client" goes to the client).
+- **References** start from `owl-mime`'s list (References, then any
+  In-Reply-To id it lacks), then the Message-ID once. Trimming keeps, in
+  this order, the last id, the one before, the first, then the latest
+  ones as long as they fit: the line `References: <…> <…>` is at most 998
+  characters; an id alone over the line is dropped.
+- **The subject** drops the leading run of CONT-50's prefixes (the list
+  is data in `owl-types`, `src/subject/prefixes.txt`, which the copy's
+  threading reads too) and keeps leading list tags after the one "Re: ":
+  "[dev] Re: Bug" gives "Re: [dev] Bug". A forward's drops them too and
+  takes "Fwd: ".
+- **A forward's body** is Gmail's: the header block ("---------- Message
+  transféré ---------", De, Date, Objet, then À when the original had a
+  To; English "Forwarded message", From, Date, Subject, To), then the
+  original as it was, without `> ` in the text and without a blockquote
+  in the HTML (the header in `div.gmail_attr`, the original after it in
+  `div.gmail_quote`). Its HTML goes through the same sanitizer as a
+  reply's quote. A nested message is carried as `<Subject>.eml`; a
+  signed or encrypted mail (`multipart/signed`, `multipart/encrypted`,
+  `application/pkcs7-mime`) goes whole as `<Subject>.eml`, without a
+  quote. Parts keep their names as the reader reads them (CONT-22); one
+  without a name stays without.
+- The remote images the user loaded in the reader are the caller's to
+  add to the quote (`Quote::loaded_images`); the window picks the message
+  answered.
+
 ## 4. Drafts
 
 ### Here first

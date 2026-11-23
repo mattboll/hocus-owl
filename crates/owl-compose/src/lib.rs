@@ -10,10 +10,18 @@
 //! never 7- or 8-bit. No `Bcc:` field is ever written (CONT-02): the Bcc
 //! recipients are in the [`Envelope`] only. Nothing that tells two
 //! accounts are one person: no `User-Agent`, `X-Mailer` or hostname.
+//!
+//! A reply or a forward starts from the original's bytes (section 3):
+//! [`reply`] resolves who it goes to against the user's addresses ([`Me`]),
+//! its subject and its threading headers; [`forward`] carries the
+//! original's parts once.
 
 mod body;
 mod encode;
+mod forward;
+mod original;
 mod quote;
+mod reply;
 
 use std::fmt;
 
@@ -27,6 +35,10 @@ use mail_builder::headers::raw::Raw;
 use mail_builder::headers::text::Text;
 use mail_builder::mime::MimePart;
 use owl_words::Lang;
+
+pub use forward::forward;
+pub use original::Original;
+pub use reply::{Answer, Me, reply};
 
 /// A name and an address, as a header shows them.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -72,9 +84,25 @@ pub struct Inline {
     pub bytes: Vec<u8>,
 }
 
-/// The message answered, quoted under the new text.
+/// What heads a quote.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Heading {
+    /// A reply's attribution line, the original under it with `> `.
+    Reply,
+    /// A forward's header block (De, Date, Objet, À), the original under
+    /// it as it was (section 3).
+    Forward {
+        /// The original's.
+        subject: String,
+        /// The original's.
+        to: Vec<Mailbox>,
+    },
+}
+
+/// The message answered or forwarded, quoted under the new text.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Quote {
+    pub heading: Heading,
     /// Who wrote it, for the attribution line.
     pub author: Mailbox,
     /// When, in the offset the attribution shows (the computer's).

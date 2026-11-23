@@ -4254,6 +4254,7 @@ dependencies = [
  "mail-parser",
  "owl-mime",
  "owl-sanitize",
+ "owl-types",
  "owl-words",
 ]
 

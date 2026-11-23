@@ -1,0 +1,41 @@
+From: =?UTF-8?Q?G=C3=A9rard_Lenoir?= <gerard@client.example>
+To: Ana Lima <ana@work.example>, paul@client.example
+Subject: TR: Le devis
+Date: Thu, 26 Nov 2026 08:31:00 +0100
+Message-ID: <forward-1@client.example>
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="mixed"
+
+--mixed
+Content-Type: multipart/related; boundary="related"
+
+--related
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+
+<html><body><p>Bonjour,</p><p>Le devis est joint.</p>=
+<p><img src=3D"cid:logo@client.example" alt=3D"Client"></p></body></html>
+--related
+Content-Type: image/png; name="logo.png"
+Content-Transfer-Encoding: base64
+Content-ID: <logo@client.example>
+
+iVBORw0KGgpsb2dvIG9mIENsaWVudCwgbWFkZSB1cGxvZ28gb2YgQ2xpZW50LCBtYWRlIHVwbG9n
+byBvZiBDbGllbnQsIG1hZGUgdXA=
+--related--
+
+--mixed
+Content-Type: image/png
+Content-Disposition: inline
+Content-Transfer-Encoding: base64
+Content-ID: <photo@client.example>
+
+iVBORw0KGgpwaG90byBvZiB0aGUgc2l0ZSwgbWFkZSB1cHBob3RvIG9mIHRoZSBzaXRlLCBtYWRl
+IHVwcGhvdG8gb2YgdGhlIHNpdGUsIG1hZGUgdXA=
+--mixed
+Content-Type: application/pdf; name="devis.pdf"
+Content-Disposition: attachment; filename="devis.pdf"
+Content-Transfer-Encoding: base64
+
+JVBERi0xLjQKJSBkZXZpcyBtYWRlIHVwIGZvciBhIHRlc3QKJSVFT0YK
+--mixed--

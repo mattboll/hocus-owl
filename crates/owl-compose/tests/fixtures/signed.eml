@@ -1,0 +1,21 @@
+From: =?UTF-8?Q?G=C3=A9rard_Lenoir?= <gerard@client.example>
+To: Ana Lima <ana@work.example>
+Subject: Contrat
+Date: Thu, 26 Nov 2026 08:31:00 +0100
+Message-ID: <signed-1@client.example>
+MIME-Version: 1.0
+Content-Type: multipart/signed; micalg=pgp-sha256;
+ protocol="application/pgp-signature"; boundary="signed"
+
+--signed
+Content-Type: text/plain; charset=utf-8
+
+Le contrat, signé.
+--signed
+Content-Type: application/pgp-signature; name="signature.asc"
+
+-----BEGIN PGP SIGNATURE-----
+
+bWFkZSB1cCBmb3IgYSB0ZXN0LCBub3QgYSBzaWduYXR1cmU=
+-----END PGP SIGNATURE-----
+--signed--
