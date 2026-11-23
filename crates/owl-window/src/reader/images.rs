@@ -8,7 +8,7 @@ use iced::Task;
 use owl_link::{AccountRights, Request as LinkRequest};
 use owl_types::LocalId;
 
-use super::{Body, Ctx, Msg, Reader, allowed_by_sender, always_offered, ask};
+use super::{Body, Ctx, Images, Msg, Reader, allowed_by_sender, always_offered, ask};
 
 impl Reader {
     /// "Afficher pour ce mail": its images, until the window closes.
@@ -59,8 +59,7 @@ impl Reader {
             }
         }
         if let Some(mail) = self.mail_mut(message) {
-            mail.images = None;
-            mail.images_failed = 0;
+            mail.images.forget();
         }
         self.reload(message);
         Task::batch(tasks)
@@ -78,14 +77,14 @@ impl Reader {
             return Task::none();
         }
         if let Some(mail) = self.mail_mut(message) {
-            mail.fetching = false;
-            mail.images_failed = images.iter().filter(|(_, b)| b.is_none()).count();
-            mail.images = Some(
-                images
+            let failed = images.iter().filter(|(_, b)| b.is_none()).count();
+            mail.images = Images::Fetched {
+                images: images
                     .into_iter()
                     .filter_map(|(url, bytes)| Some((url, bytes?)))
                     .collect(),
-            );
+                failed,
+            };
         }
         self.reload(message);
         Task::none()
@@ -104,7 +103,9 @@ impl Reader {
     /// The images of `message` allowed or no longer: fetched when they
     /// are and are not here yet, else the mail drawn without them.
     pub(super) fn images_changed(&mut self, message: LocalId) -> Task<Msg> {
-        let fetched = self.mail(message).is_some_and(|m| m.images.is_some());
+        let fetched = self
+            .mail(message)
+            .is_some_and(|m| matches!(m.images, Images::Fetched { .. }));
         if !self.images_allowed(message) || fetched {
             self.reload(message);
             return Task::none();
@@ -124,7 +125,7 @@ impl Reader {
             return Task::none();
         };
         // Fetched already: drawn with them when the layout lacks them.
-        if mail.fetching || mail.images.is_some() {
+        if !matches!(mail.images, Images::None) {
             return Task::none();
         }
         let remote: Vec<String> = match &mail.body {
@@ -145,7 +146,7 @@ impl Reader {
         if urls.is_empty() {
             return Task::none();
         }
-        mail.fetching = true;
+        mail.images = Images::Fetching;
         Task::perform(async move { web.fetch_all(urls).await }, move |images| {
             Msg::Fetched {
                 generation,
@@ -176,7 +177,7 @@ impl Reader {
                     self.fetch_images(message)
                 } else {
                     if let Some(mail) = self.mail_mut(message) {
-                        mail.images = None;
+                        mail.images.forget();
                     }
                     self.reload(message);
                     Task::none()
@@ -184,5 +185,15 @@ impl Reader {
             })
             .collect();
         Task::batch(tasks)
+    }
+}
+
+impl Images {
+    /// No longer shown: those fetched dropped; a fetch under way left to
+    /// end, so that a gesture meanwhile does not fetch them twice.
+    fn forget(&mut self) {
+        if matches!(self, Images::Fetched { .. }) {
+            *self = Images::None;
+        }
     }
 }

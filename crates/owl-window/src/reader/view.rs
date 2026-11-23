@@ -12,7 +12,7 @@ use owl_store::{AttachmentRead, TextStatus};
 use owl_words::{Lang, number, reader as words, when, window};
 
 use super::page::{PageEvent, page};
-use super::{Body, FetchNow, Mail, Msg, Reader, always_offered, files, flow::is_html};
+use super::{Body, FetchNow, Images, Mail, Msg, Reader, always_offered, files, flow::is_html};
 use crate::clock::Clock;
 use crate::fonts;
 use crate::states::{AccountState, Said};
@@ -420,11 +420,12 @@ impl Reader {
             };
             line.dash = true;
             out.push(line);
-            if allowed && mail.images_failed > 0 {
-                let mut failed = SaidLine::new(
-                    Icon::Image,
-                    words::images_failed(lang, mail.images_failed as u64),
-                );
+            if allowed
+                && let Images::Fetched { failed, .. } = mail.images
+                && failed > 0
+            {
+                let mut failed =
+                    SaidLine::new(Icon::Image, words::images_failed(lang, failed as u64));
                 failed.dash = true;
                 out.push(failed);
             }

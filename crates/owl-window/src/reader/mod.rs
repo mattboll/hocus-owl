@@ -149,6 +149,20 @@ pub enum FetchNow {
     Said(String),
 }
 
+/// A mail's remote images, as the window's worker fetched them.
+#[derive(Debug, Clone, Default)]
+pub enum Images {
+    /// None asked, or no longer shown.
+    #[default]
+    None,
+    Fetching,
+    /// By URL as the mail wrote them; how many did not come.
+    Fetched {
+        images: Vec<(String, Vec<u8>)>,
+        failed: usize,
+    },
+}
+
 /// A message of the conversation.
 #[derive(Debug, Clone)]
 pub struct Mail {
@@ -158,10 +172,8 @@ pub struct Mail {
     pub body: Body,
     /// The `t` view.
     pub plain: bool,
-    /// Remote images fetched, by URL as the mail wrote them.
-    pub images: Option<Vec<(String, Vec<u8>)>>,
-    pub fetching: bool,
-    pub images_failed: usize,
+    /// Its remote images, as the window's worker fetched them.
+    pub images: Images,
     /// The remote images its layout left out, at most: the line's count.
     pub remote: usize,
     /// Its images show for its sender: the account allows them and the

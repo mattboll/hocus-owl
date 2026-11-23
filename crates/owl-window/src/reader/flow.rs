@@ -11,8 +11,8 @@ use owl_words::{Lang, reader as words};
 
 use super::page::Tile;
 use super::{
-    Apart, Body, CLICK_SLOP, Ctx, Doc, FIRST_PAINT, FetchNow, Key, LinkSheet, Mail, Msg, PageEvent,
-    Read, Reader, TILES_BYTES, allowed_by_sender, ask, files, scrollable_id,
+    Apart, Body, CLICK_SLOP, Ctx, Doc, FIRST_PAINT, FetchNow, Images, Key, LinkSheet, Mail, Msg,
+    PageEvent, Read, Reader, TILES_BYTES, allowed_by_sender, ask, files, scrollable_id,
 };
 use crate::theme::Scheme;
 
@@ -57,9 +57,7 @@ impl Reader {
                         open,
                         body: Body::Waiting,
                         plain: false,
-                        images: None,
-                        fetching: false,
-                        images_failed: 0,
+                        images: Images::None,
                         remote: 0,
                         by_sender: false,
                         fetch_now: super::FetchNow::Idle,
@@ -115,10 +113,9 @@ impl Reader {
             return;
         }
         let plain = mail.plain;
-        let images = if images_allowed {
-            mail.images.clone().unwrap_or_default()
-        } else {
-            Vec::new()
+        let images = match &mail.images {
+            Images::Fetched { images, .. } if images_allowed => images.clone(),
+            _ => Vec::new(),
         };
         let Body::Read {
             content,
