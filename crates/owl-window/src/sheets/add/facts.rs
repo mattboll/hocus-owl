@@ -8,7 +8,7 @@ use crate::desktop::Desktop;
 use crate::ui::facts::Tone;
 
 /// "48 213 mails, 21 Go".
-pub(super) fn mails_size(lang: Lang, messages: u64, bytes: u64) -> String {
+pub(in crate::sheets) fn mails_size(lang: Lang, messages: u64, bytes: u64) -> String {
     words::mails_size(
         lang,
         words::MailsSize {

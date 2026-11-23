@@ -25,7 +25,8 @@ use super::{
     refused,
 };
 use crate::app::Message;
-use facts::{before_said, mails_size};
+use facts::before_said;
+pub(super) use facts::mails_size;
 
 /// The user's gestures on the add sheet.
 #[derive(Debug, Clone)]
