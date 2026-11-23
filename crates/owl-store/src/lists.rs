@@ -559,6 +559,12 @@ pub struct Places {
     pub waiting: u64,
     /// The conversations set aside ("Plus tard").
     pub later: u64,
+    /// The server moves with UIDPLUS, or has not said otherwise yet:
+    /// Ranger, Plus tard and Corbeille may be offered (triage.md, section
+    /// 12, choice 7).
+    pub moves: bool,
+    /// A `\Trash` mailbox is known: Corbeille may be offered.
+    pub trash: bool,
 }
 
 /// The sidebar's counts: the lists' own queries, counted by conversation,
@@ -586,7 +592,26 @@ pub(crate) fn places(db: &Connection, apart: Option<&AgentsApart>) -> Result<Pla
         set_apart: set_apart as u64,
         waiting: not_done(db)?,
         later: later_listing(db)?.entries.len() as u64,
+        moves: server_moves(db)?,
+        trash: db
+            .query_row(
+                "SELECT EXISTS (SELECT 1 FROM mailboxes WHERE special_use = '\\Trash')",
+                [],
+                |r| r.get(0),
+            )
+            .map_err(StoreError::sqlite("finding the trash"))?,
     })
+}
+
+/// Whether the server moves with UIDPLUS: unknown until it was seen
+/// (Gmail and most servers do), refused only once it said it does not.
+fn server_moves(db: &Connection) -> Result<bool, StoreError> {
+    let uidplus: Option<bool> = db
+        .query_row("SELECT server_uidplus FROM meta WHERE id = 1", [], |r| {
+            r.get(0)
+        })
+        .map_err(StoreError::sqlite("reading the server's capabilities"))?;
+    Ok(uidplus != Some(false))
 }
 
 /// The mails the list matches of each of `keys`' conversations.
