@@ -575,10 +575,7 @@ fn record_return(
     let back: Vec<Target> = labelled
         .iter()
         .filter_map(|m| {
-            let mut before: Before = targets::later_labels(m);
-            if !m.inbox && !m.sent {
-                before.insert(Attribute::Inbox, false);
-            }
+            let mut before: Before = targets::back_to_inbox(m);
             if Some(m.id) == newest && m.seen {
                 before.insert(Attribute::Seen, true);
             }

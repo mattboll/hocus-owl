@@ -736,7 +736,7 @@ fn fields(db: &Connection, gesture: &Gesture) -> Result<Args, GestureError> {
 
 /// Whether the server has a `\Trash` mailbox, as the copy listed it:
 /// without one, no Corbeille (section 11).
-fn has_trash(db: &Connection) -> Result<bool, StoreError> {
+pub(crate) fn has_trash(db: &Connection) -> Result<bool, StoreError> {
     db.query_row(
         "SELECT EXISTS (SELECT 1 FROM mailboxes WHERE special_use = '\\Trash')",
         [],
@@ -884,12 +884,16 @@ fn leaf(name: &str) -> &str {
 
 /// The special-use folders' names (`[Gmail]/Corbeille`…), with `role`
 /// only when given.
-fn special_names(db: &Connection, role: Option<&str>) -> Result<Vec<String>, StoreError> {
+pub(crate) fn special_names(
+    db: &Connection,
+    role: Option<&str>,
+) -> Result<Vec<String>, StoreError> {
     let err = StoreError::sqlite("reading the special folders");
     let mut statement = db
         .prepare_cached(
             "SELECT name FROM mailboxes
-             WHERE special_use IS NOT NULL AND (?1 IS NULL OR special_use = ?1)",
+             WHERE special_use IS NOT NULL AND (?1 IS NULL OR special_use = ?1)
+             ORDER BY name",
         )
         .map_err(err)?;
     statement
