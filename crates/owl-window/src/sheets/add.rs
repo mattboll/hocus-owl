@@ -18,9 +18,10 @@ use owl_types::AccountId;
 use owl_words::{Lang, account, add as words, number, refusal, sheet, state, window};
 
 use super::{
-    Answer, Ask, Ctx, Effect, Msg as SheetMsg, Outside, Seen, Signing, ids, is_gmail_address,
-    is_gmail_server, refused,
+    Answer, Ask, Ctx, Effect, Msg as SheetMsg, Outside, Seen, Signing, button_described,
+    field_described, ids, is_gmail_address, is_gmail_server, note_described, refused,
 };
+use crate::a11y::{Acts, Node, Role, join};
 use crate::app::Message;
 use crate::fonts;
 use crate::ui::{self, facts::Tone, note::Kind, sheet::Sheet};
@@ -1052,6 +1053,265 @@ impl Add {
     }
 }
 
+impl Add {
+    /// The sheet for screen readers, step by step as [`Add::view`] draws
+    /// it: a modal dialog named by its title, its step said, its choices,
+    /// fields, notes and buttons.
+    pub(super) fn accessible(
+        &self,
+        lang: Lang,
+        desktop: &crate::desktop::Desktop,
+        acts: &mut Acts<Message>,
+    ) -> Node {
+        let on = |m: Msg| Message::Sheet(SheetMsg::Add(m));
+        let steps = |at: usize| window::step(lang, window::Step { at, of: 3 });
+        let dialog =
+            |title: String, at: usize| Node::new("add", Role::Dialog, title).describe(steps(at));
+        let back = |acts: &mut Acts<Message>| {
+            button_described(acts, "add:back", sheet::BACK.get(lang), Some(on(Msg::Back)))
+        };
+        let refusal = |said: &Option<String>| {
+            said.as_ref()
+                .map(|w| note_described("add:refusal", w.clone()))
+        };
+        match &self.step {
+            Step::Which(which) => {
+                let title = if self.first {
+                    words::TITLE_FIRST
+                } else {
+                    words::TITLE
+                };
+                let mut d = dialog(title.get(lang).to_owned(), 1);
+                if let Listing::Listed(accounts) = &self.listing {
+                    let mut group =
+                        Node::new("add:desktop", Role::RadioGroup, words::DESKTOP.get(lang));
+                    if accounts.is_empty() {
+                        group = group.child(Node::new(
+                            "add:desktop:none",
+                            Role::Label,
+                            words::DESKTOP_NONE.get(lang),
+                        ));
+                    }
+                    let count = accounts.len();
+                    for (n, account) in accounts.iter().enumerate() {
+                        let kind = match account.kind {
+                            GoogleKind::Gmail => words::KIND_GMAIL,
+                            GoogleKind::Workspace => words::KIND_WORKSPACE,
+                        }
+                        .get(lang);
+                        let line = match &account.added {
+                            Some(_) => words::desktop_added(lang, kind),
+                            None => words::desktop_line(lang, kind),
+                        };
+                        let picked = account.added.is_none()
+                            && which.picked.as_deref() == Some(account.goa_account.as_str());
+                        let card = Node::new(
+                            format!("add:desktop:{n}"),
+                            Role::RadioButton,
+                            account.address.clone(),
+                        )
+                        .describe(line)
+                        .checked(picked)
+                        .set(n + 1, count);
+                        group = group.child(match &account.added {
+                            Some(_) => card.disabled(true),
+                            None => acts.click(card, on(Msg::Pick(account.goa_account.clone()))),
+                        });
+                    }
+                    d = d.child(group).child(button_described(
+                        acts,
+                        "add:online",
+                        join(&[words::NOT_THERE.get(lang), words::ADD_ONLINE.get(lang)]),
+                        Some(on(Msg::AddOnline)),
+                    ));
+                }
+                if let Some(note) = refusal(&which.refusal) {
+                    d = d.child(note);
+                }
+                let listed = matches!(self.listing, Listing::Listed(_));
+                let label = if listed {
+                    words::SERVER_OR
+                } else {
+                    words::SERVER_ONLY
+                };
+                d = d.child(
+                    button_described(
+                        acts,
+                        "add:imap",
+                        state::action::IMAP_SERVER.get(lang),
+                        Some(on(Msg::Imap)),
+                    )
+                    .describe(join(&[label.get(lang), words::IMAP_LINE.get(lang)])),
+                );
+                if !self.first {
+                    d = d.child(button_described(
+                        acts,
+                        "add:cancel",
+                        sheet::CANCEL.get(lang),
+                        Some(Message::Sheet(SheetMsg::Close)),
+                    ));
+                }
+                if listed {
+                    let can = which.picked.is_some() && !which.signing;
+                    d = d.child(button_described(
+                        acts,
+                        "add:sign-in",
+                        sheet::SIGN_IN.get(lang),
+                        can.then(|| on(Msg::SignIn)),
+                    ));
+                }
+                d
+            }
+            Step::Gnome(gnome) => {
+                let mut d = dialog(words::GOA_TITLE.get(lang).to_owned(), 1)
+                    .child(note_described("add:wait", words::GOA_WAIT.get(lang)));
+                if let Some(note) = refusal(&gnome.refusal) {
+                    d = d.child(note);
+                }
+                d.child(back(acts))
+            }
+            Step::Imap(imap) => {
+                let mut d = dialog(state::action::IMAP_SERVER.get(lang).to_owned(), 1)
+                    .child(field_described(
+                        "add:address",
+                        words::ADDRESS.get(lang),
+                        &imap.address,
+                        false,
+                    ))
+                    .child(field_described(
+                        "add:server",
+                        words::SERVER.get(lang),
+                        &imap.server,
+                        false,
+                    ))
+                    .child(field_described(
+                        "add:password",
+                        words::PASSWORD.get(lang),
+                        "",
+                        true,
+                    ));
+                match &imap.refusal {
+                    Some(case) if imap.create => {
+                        d = d.child(note_described("add:refusal", case.clone())).child(
+                            button_described(
+                                acts,
+                                "add:create",
+                                words::CREATE_IT.get(lang),
+                                Some(on(Msg::CreateAppPassword)),
+                            ),
+                        );
+                    }
+                    said => {
+                        if imap.gmail() {
+                            d = d
+                                .child(Node::new(
+                                    "add:gmail",
+                                    Role::Label,
+                                    words::GMAIL_APP_PASSWORD.get(lang),
+                                ))
+                                .child(button_described(
+                                    acts,
+                                    "add:create",
+                                    words::CREATE_IT.get(lang),
+                                    Some(on(Msg::CreateAppPassword)),
+                                ));
+                        }
+                        if let Some(note) = refusal(said) {
+                            d = d.child(note);
+                        }
+                    }
+                }
+                let can = imap.complete() && !imap.signing;
+                d.child(back(acts)).child(button_described(
+                    acts,
+                    "add:sign-in",
+                    sheet::SIGN_IN.get(lang),
+                    can.then(|| on(Msg::SignIn)),
+                ))
+            }
+            Step::Naming(naming) => {
+                let survey = match &naming.survey {
+                    Survey::Running => words::SURVEYING.get(lang).to_owned(),
+                    Survey::Done(facts) => mails_size(lang, facts.messages, facts.bytes),
+                    Survey::Failed(why) => why.clone(),
+                };
+                let mut d = dialog(words::NAME_TITLE.get(lang).to_owned(), 2)
+                    .child(Node::new(
+                        "add:connected",
+                        Role::Label,
+                        words::connected(lang, &naming.address),
+                    ))
+                    .child(field_described(
+                        "add:name",
+                        account::NAME.get(lang),
+                        &naming.name,
+                        false,
+                    ))
+                    .child(super::colours_described(
+                        lang,
+                        "add",
+                        &naming.colour,
+                        |c| on(Msg::Colour(c)),
+                        acts,
+                    ))
+                    .child(super::presences_described(
+                        lang,
+                        "add",
+                        naming.presence,
+                        |p| on(Msg::Presence(p)),
+                        acts,
+                    ))
+                    .child(note_described("add:survey", survey));
+                if let Some(note) = refusal(&naming.refusal) {
+                    d = d.child(note);
+                }
+                if naming.back.is_some() {
+                    d = d.child(back(acts));
+                }
+                d.child(button_described(
+                    acts,
+                    "add:next",
+                    sheet::NEXT.get(lang),
+                    naming.can_go_on().then(|| on(Msg::Next)),
+                ))
+            }
+            Step::Before(before) => {
+                let added = &before.added;
+                let mut d = dialog(words::before_title(lang, &added.name), 3);
+                for (n, fact) in before_said(lang, desktop, added).into_iter().enumerate() {
+                    let value = match &fact.lead {
+                        Some(lead) => join(&[lead, &fact.value]),
+                        None => fact.value,
+                    };
+                    d = d.child(Node::new(
+                        format!("add:fact:{n}"),
+                        Role::Label,
+                        join(&[&fact.key, &value]),
+                    ));
+                }
+                if let Some(note) = refusal(&before.refusal) {
+                    d = d.child(note);
+                }
+                if before.naming.is_some() {
+                    d = d.child(back(acts));
+                }
+                d.child(button_described(
+                    acts,
+                    "add:not-now",
+                    words::NOT_NOW.get(lang),
+                    Some(on(Msg::NotNow)),
+                ))
+                .child(button_described(
+                    acts,
+                    "add:start",
+                    words::START.get(lang),
+                    (!before.starting).then(|| on(Msg::Start)),
+                ))
+            }
+        }
+    }
+}
+
 impl Imap {
     /// Its server looked up now, unless the user wrote one.
     fn find(&mut self) -> Effect {
@@ -1226,17 +1486,27 @@ fn create_refusal<'a>(look: crate::theme::Look, lang: Lang, case: &str) -> Eleme
     ui::note(look, Kind::Refused, "").words(said).into()
 }
 
+/// One of "Avant de copier"'s facts: its key, its value, its tone; the
+/// one saying nothing changes on the server, in two weights.
+struct BeforeFact {
+    key: String,
+    value: String,
+    tone: Option<Tone>,
+    /// The value's bold lead ("Rien ne change"), before `value`.
+    lead: Option<String>,
+}
+
 /// "Avant de copier"'s facts (S1): what, where, the space, the time of
 /// each phase under the budget, nothing changes on the server, its
-/// storage, what Gmail hides.
-fn before_facts<'a>(
-    look: crate::theme::Look,
-    see: &Seen<'_>,
-    added: &Added,
-) -> Element<'a, Message> {
-    let lang = see.lang;
-    let t = look.t;
+/// storage, what Gmail hides; for the view and for screen readers.
+fn before_said(lang: Lang, desktop: &crate::desktop::Desktop, added: &Added) -> Vec<BeforeFact> {
     let facts = &added.facts;
+    let fact = |key: &str, value: String| BeforeFact {
+        key: key.to_owned(),
+        value,
+        tone: None,
+        lead: None,
+    };
     let what = if facts.gmail {
         words::what_gmail(
             lang,
@@ -1254,7 +1524,7 @@ fn before_facts<'a>(
             },
         )
     };
-    let path = see.desktop.show(&added.store);
+    let path = desktop.show(&added.store);
     let location = match facts.free_disk {
         Some(free) => words::location_disk(
             lang,
@@ -1279,29 +1549,19 @@ fn before_facts<'a>(
     } else {
         words::ON_SERVER
     };
-    let safe = rich_text::<(), _, _, _>([
-        span(format!("{} ", words::NOTHING_CHANGES.get(lang)))
-            .font(fonts::MANROPE_BOLD)
-            .color(t.back_t),
-        span(words::ONLY_READS.get(lang))
-            .font(fonts::MANROPE)
-            .color(t.back_t),
-    ])
-    .size(13.5)
-    .line_height(1.5)
-    .width(Length::Fill);
     let mut rows = vec![
-        ui::fact(look, words::WHAT.get(lang), what),
-        ui::fact(look, words::LOCATION.get(lang), location),
-        ui::fact(
-            look,
+        fact(words::WHAT.get(lang), what),
+        fact(words::LOCATION.get(lang), location),
+        fact(
             words::SIZE.get(lang),
             words::size_value(lang, number::size(lang, facts.bytes)),
         ),
-        ui::fact(look, words::TIME.get(lang), time),
-        ui::fact(look, safe_key.get(lang), "")
-            .value(safe)
-            .tone(Tone::Safe),
+        fact(words::TIME.get(lang), time),
+        BeforeFact {
+            tone: Some(Tone::Safe),
+            lead: Some(words::NOTHING_CHANGES.get(lang).to_owned()),
+            ..fact(safe_key.get(lang), words::ONLY_READS.get(lang).to_owned())
+        },
     ];
     if let Some(quota) = facts.quota
         && quota.limit > 0
@@ -1309,29 +1569,28 @@ fn before_facts<'a>(
         let used = number::size(lang, quota.used);
         let limit = number::size(lang, quota.limit);
         let full = quota.used.saturating_mul(10) > quota.limit.saturating_mul(9);
-        let fact = if full {
+        rows.push(if full {
             let percent = (quota.used.saturating_mul(100) / quota.limit).min(100);
-            ui::fact(
-                look,
-                words::STORAGE.get(lang),
-                words::storage_full(
-                    lang,
-                    words::StorageFull {
-                        percent,
-                        used,
-                        limit,
-                    },
-                ),
-            )
-            .tone(Tone::Warning)
+            BeforeFact {
+                tone: Some(Tone::Warning),
+                ..fact(
+                    words::STORAGE.get(lang),
+                    words::storage_full(
+                        lang,
+                        words::StorageFull {
+                            percent,
+                            used,
+                            limit,
+                        },
+                    ),
+                )
+            }
         } else {
-            ui::fact(
-                look,
+            fact(
                 words::STORAGE.get(lang),
                 words::storage_value(lang, words::StorageValue { used, limit }),
             )
-        };
-        rows.push(fact);
+        });
     }
     for warning in &facts.warnings {
         let said = match warning.as_str() {
@@ -1339,7 +1598,43 @@ fn before_facts<'a>(
             "folder_limit" => words::FOLDER_LIMIT,
             _ => continue,
         };
-        rows.push(ui::fact(look, words::WARNING.get(lang), said.get(lang)).tone(Tone::Warning));
+        rows.push(BeforeFact {
+            tone: Some(Tone::Warning),
+            ..fact(words::WARNING.get(lang), said.get(lang).to_owned())
+        });
     }
+    rows
+}
+
+/// "Avant de copier"'s facts, drawn.
+fn before_facts<'a>(
+    look: crate::theme::Look,
+    see: &Seen<'_>,
+    added: &Added,
+) -> Element<'a, Message> {
+    let t = look.t;
+    let rows: Vec<ui::facts::Fact<'a, Message>> = before_said(see.lang, see.desktop, added)
+        .into_iter()
+        .map(|said| {
+            let mut fact = match said.lead {
+                Some(lead) => ui::fact(look, said.key, "").value(
+                    rich_text::<(), _, _, _>([
+                        span(format!("{lead} "))
+                            .font(fonts::MANROPE_BOLD)
+                            .color(t.back_t),
+                        span(said.value).font(fonts::MANROPE).color(t.back_t),
+                    ])
+                    .size(13.5)
+                    .line_height(1.5)
+                    .width(Length::Fill),
+                ),
+                None => ui::fact(look, said.key, said.value),
+            };
+            if let Some(tone) = said.tone {
+                fact = fact.tone(tone);
+            }
+            fact
+        })
+        .collect();
     column![ui::facts(look, rows)].into()
 }

@@ -100,6 +100,7 @@ fn requests() -> Vec<Request> {
         },
         Request::ShowWindow { account: None },
         Request::Report,
+        Request::ReaderRefused { errno: 1 },
     ]
 }
 
@@ -145,6 +146,7 @@ fn answers() -> Vec<Value> {
                 ..WireStatus::default()
             }),
         }],
+        reader_refused: Some(1),
     };
     vec![
         serde_json::to_value(&status).unwrap(),

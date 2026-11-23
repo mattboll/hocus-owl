@@ -10,7 +10,11 @@ use owl_link::AppPassword;
 use owl_types::{AccountId, Reason};
 use owl_words::{Lang, add as words, reconnect, sheet, state};
 
-use super::{Answer, Ask, Ctx, Effect, Msg as SheetMsg, Outside, Seen, Signing, ids, refused};
+use super::{
+    Answer, Ask, Ctx, Effect, Msg as SheetMsg, Outside, Seen, Signing, button_described,
+    field_described, ids, note_described, refused,
+};
+use crate::a11y::{Acts, Node, Role};
 use crate::app::Message;
 use crate::ui::{self, Icon, note::Kind, sheet::Sheet};
 
@@ -329,6 +333,112 @@ impl Reconnect {
                         .primary()
                         .on_press(on(Msg::Done)),
                 ),
+        }
+    }
+
+    /// The sheet for screen readers, as [`Reconnect::view`] draws it.
+    pub(super) fn accessible(&self, lang: Lang, acts: &mut Acts<Message>) -> Node {
+        let on = |m: Msg| Message::Sheet(SheetMsg::Reconnect(m));
+        let later = |acts: &mut Acts<Message>| {
+            button_described(
+                acts,
+                "reconnect:later",
+                sheet::LATER.get(lang),
+                Some(Message::Sheet(SheetMsg::Close)),
+            )
+        };
+        let case = self.reason.map(|reason| {
+            refused(
+                lang,
+                &owl_link::Problem::new(reason.as_str(), ""),
+                self.signing(),
+            )
+        });
+        let title = reconnect::title(lang, &self.name);
+        let refusal = |said: &Option<String>| {
+            said.as_ref()
+                .map(|w| note_described("reconnect:refusal", w.clone()))
+        };
+        match &self.step {
+            Step::Gnome => {
+                let mut d = Node::new("reconnect", Role::Dialog, title);
+                if let Some(case) = case {
+                    d = d.child(Node::new("reconnect:case", Role::Label, case));
+                }
+                let open = button_described(
+                    acts,
+                    "reconnect:open",
+                    state::action::OPEN_ONLINE_ACCOUNTS.get(lang),
+                    Some(on(Msg::OpenOnlineAccounts)),
+                );
+                d.child(later(acts)).child(open)
+            }
+            Step::Waiting { refusal: said, .. } => {
+                let mut d = Node::new("reconnect", Role::Dialog, title).child(note_described(
+                    "reconnect:wait",
+                    reconnect::wait(lang, &self.address),
+                ));
+                if let Some(note) = refusal(said) {
+                    d = d.child(note);
+                }
+                d.child(later(acts))
+            }
+            Step::Password {
+                password,
+                asking,
+                refusal: said,
+            } => {
+                let title = if self.gmail {
+                    reconnect::password_title_gmail(lang, &self.name)
+                } else {
+                    reconnect::password_title(lang, &self.name)
+                };
+                let mut d = Node::new("reconnect", Role::Dialog, title);
+                if let Some(case) = case.filter(|_| said.is_none()) {
+                    d = d.child(Node::new("reconnect:case", Role::Label, case));
+                }
+                if self.gmail {
+                    d = d.child(button_described(
+                        acts,
+                        "reconnect:create",
+                        state::action::CREATE_APP_PASSWORD.get(lang),
+                        Some(on(Msg::CreateAppPassword)),
+                    ));
+                }
+                d = d.child(field_described(
+                    "reconnect:password",
+                    words::PASSWORD.get(lang),
+                    "",
+                    true,
+                ));
+                if let Some(note) = refusal(said) {
+                    d = d.child(note);
+                }
+                let can = !*asking && !password.expose().is_empty();
+                let sign_in = button_described(
+                    acts,
+                    "reconnect:sign-in",
+                    sheet::SIGN_IN.get(lang),
+                    can.then(|| on(Msg::SignIn)),
+                );
+                d.child(later(acts)).child(sign_in)
+            }
+            Step::Done => Node::new(
+                "reconnect",
+                Role::Dialog,
+                reconnect::done_title(lang, &self.name),
+            )
+            .child(Node::new(
+                "reconnect:done",
+                Role::Label,
+                reconnect::DONE.get(lang),
+            ))
+            .child(button_described(
+                acts,
+                "reconnect:close",
+                sheet::CLOSE.get(lang),
+                Some(on(Msg::Done)),
+            )),
         }
     }
 }

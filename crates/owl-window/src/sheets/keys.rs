@@ -1,0 +1,138 @@
+//! The keyboard sheet, on `?` (window-reading.md, section 12; the
+//! mockup's "Raccourcis"): the keys Sprint 5 has, in two groups, Gmail's
+//! where Gmail has them. Sprints 6 and 7's keys do nothing yet and are not
+//! in it.
+
+use iced::widget::{column, container, row, text};
+use iced::{Alignment, Element, Length};
+use owl_words::{Lang, a11y, keys as words, sheet};
+
+use super::{Msg, Seen};
+use crate::a11y::{Acts, Node, Role, join};
+use crate::app::Message;
+use crate::fonts;
+use crate::theme::Look;
+use crate::ui::{self, sheet::Sheet};
+
+/// A key's line: its keys, one after the other, and what they do.
+struct Line {
+    keys: Vec<&'static str>,
+    does: &'static str,
+}
+
+/// The two groups, their titles and lines.
+fn groups(lang: Lang) -> [(&'static str, Vec<Line>); 2] {
+    let line = |keys: &[&'static str], does: owl_words::Text| Line {
+        keys: keys.to_vec(),
+        does: does.get(lang),
+    };
+    let escape = a11y::ESCAPE.get(lang);
+    let space = a11y::SPACE.get(lang);
+    [
+        (
+            words::READ.get(lang),
+            vec![
+                line(&["j"], words::NEXT),
+                line(&["k"], words::PREVIOUS),
+                line(&["↵", "o"], words::OPEN),
+                line(&["→", "←"], words::FOLD),
+                line(&["u", escape], words::BACK),
+                line(&["t"], words::PLAIN),
+                line(&[space, "↑", "↓"], words::SCROLL),
+                line(&["Tab", "⇧Tab"], words::LINKS),
+                line(&["Ctrl+C"], words::COPY),
+                line(&["Alt+1", "Alt+2"], words::ACCOUNTS),
+            ],
+        ),
+        (
+            words::SEARCH.get(lang),
+            vec![
+                line(&["/"], words::FIND),
+                line(&["↵"], words::RUN),
+                line(&[escape], words::LEAVE),
+                line(&["?"], words::KEYS),
+            ],
+        ),
+    ]
+}
+
+pub(super) fn view<'a>(see: &Seen<'_>) -> Sheet<'a, Message> {
+    let lang = see.lang;
+    let look = see.current_look();
+    let groups = groups(lang).map(|(title, lines)| group(look, title, lines));
+    ui::sheet(look, words::TITLE.get(lang))
+        .push(row(groups).spacing(24).wrap().vertical_spacing(14))
+        .action(
+            ui::button(look, sheet::CLOSE.get(lang))
+                .primary()
+                .on_press(Message::Sheet(Msg::Close)),
+        )
+}
+
+/// A group (`.keys > div`): its title, then each line, the keys at the
+/// right of a column of their own.
+fn group<'a>(look: Look, title: &'static str, lines: Vec<Line>) -> Element<'a, Message> {
+    let t = look.t;
+    let mut part = column![
+        text(title)
+            .size(13.0)
+            .font(fonts::MANROPE_EXTRABOLD)
+            .color(t.text)
+    ]
+    .spacing(6)
+    .width(270);
+    for line in lines {
+        let keys = row(line.keys.into_iter().map(|k| ui::key(look, k, false)))
+            .spacing(4)
+            .align_y(Alignment::Center);
+        part = part.push(
+            row![
+                container(keys).width(96).align_x(Alignment::End),
+                text(line.does)
+                    .size(13.0)
+                    .font(fonts::MANROPE)
+                    .color(t.text2)
+                    .width(Length::Fill),
+            ]
+            .spacing(12)
+            .align_y(Alignment::Center),
+        );
+    }
+    part.into()
+}
+
+/// The sheet for screen readers: a modal dialog, each group a heading and
+/// each line its keys and what they do.
+pub(super) fn accessible(lang: Lang, acts: &mut Acts<Message>) -> Node {
+    let mut dialog = Node::new("keys", Role::Dialog, words::TITLE.get(lang));
+    for (g, (title, lines)) in groups(lang).into_iter().enumerate() {
+        dialog = dialog.child(
+            Node::new(
+                format!("keys:{g}"),
+                Role::Heading,
+                join(&[title, &a11y::level(lang, 2)]),
+            )
+            .level(2),
+        );
+        for (n, line) in lines.into_iter().enumerate() {
+            let keys: Vec<&str> = line
+                .keys
+                .iter()
+                .map(|k| {
+                    if *k == "↵" {
+                        a11y::ENTER.get(lang)
+                    } else {
+                        k
+                    }
+                })
+                .collect();
+            dialog = dialog.child(Node::new(
+                format!("keys:{g}:{n}"),
+                Role::Label,
+                join(&[&keys.join(" "), line.does]),
+            ));
+        }
+    }
+    let close = Node::new("keys:close", Role::Button, sheet::CLOSE.get(lang));
+    dialog.child(acts.click(close, Message::Sheet(Msg::Close)))
+}

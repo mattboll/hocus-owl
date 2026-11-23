@@ -8,6 +8,7 @@
 //! the keyring and the store, and a sheet shows what it answers.
 
 pub mod add;
+pub mod keys;
 pub mod reconnect;
 pub mod settings;
 
@@ -28,6 +29,7 @@ use owl_types::{AccountId, AgentsRead, Reason};
 use owl_words::{Lang, account as account_words, add as words, sign_in};
 use serde::de::DeserializeOwned;
 
+use crate::a11y::{Acts, Node, Role, join};
 use crate::app::Message;
 use crate::clock::Clock;
 use crate::desktop::Desktop;
@@ -64,6 +66,8 @@ pub enum Msg {
     SeeBefore(AccountId),
     /// "Régler <compte>".
     OpenSettings(AccountId),
+    /// `?`: the keyboard sheet.
+    OpenKeys,
     /// "Annuler", "Plus tard", Escape, a click outside.
     Close,
     Add(add::Msg),
@@ -207,6 +211,7 @@ enum Open {
     Add(Box<Add>),
     Reconnect(Reconnect),
     Settings(Box<Settings>),
+    Keys,
 }
 
 pub struct Sheets {
@@ -298,7 +303,7 @@ impl Sheets {
         let effect = match &mut self.open {
             Some(Open::Add(add)) => add.linked(ctx.lang),
             Some(Open::Reconnect(r)) => r.linked(),
-            Some(Open::Settings(_)) | None => Effect::None,
+            Some(Open::Settings(_) | Open::Keys) | None => Effect::None,
         };
         self.run(effect, ctx)
     }
@@ -382,6 +387,14 @@ impl Sheets {
                     None,
                 );
             }
+            Msg::OpenKeys => {
+                if self.open.is_some() {
+                    return (Task::none(), None);
+                }
+                self.n += 1;
+                self.open = Some(Open::Keys);
+                Effect::None
+            }
             Msg::OpenSettings(account) => {
                 if self.open.is_some() {
                     return (Task::none(), None);
@@ -397,6 +410,7 @@ impl Sheets {
                 Some(Open::Add(add)) => add.close(),
                 Some(Open::Reconnect(r)) => r.close(),
                 Some(Open::Settings(s)) => s.close(ctx),
+                Some(Open::Keys) => Effect::Close(None),
                 None => Effect::None,
             },
             Msg::Add(msg) => match &mut self.open {
@@ -436,13 +450,13 @@ impl Sheets {
                     Some(Open::Add(add)) => add.answered(*answer, ctx.lang),
                     Some(Open::Reconnect(r)) => r.answered(*answer, ctx.lang),
                     Some(Open::Settings(s)) => s.answered(*answer, ctx),
-                    None => Effect::None,
+                    Some(Open::Keys) | None => Effect::None,
                 }
             }
             Msg::Desktop(list) => match &mut self.open {
                 Some(Open::Add(add)) => add.answered(Answer::Desktop(Ok(list)), ctx.lang),
                 Some(Open::Reconnect(r)) => r.answered(Answer::Desktop(Ok(list)), ctx.lang),
-                Some(Open::Settings(_)) | None => Effect::None,
+                Some(Open::Settings(_) | Open::Keys) | None => Effect::None,
             },
             Msg::Survey(survey) => match &mut self.open {
                 Some(Open::Add(add)) => add.surveyed(*survey, ctx.lang),
@@ -564,7 +578,7 @@ impl Sheets {
         let spinning = match open {
             Open::Add(add) => add.spinning(),
             Open::Reconnect(r) => r.spinning(),
-            Open::Settings(_) => false,
+            Open::Settings(_) | Open::Keys => false,
         };
         let events = iced::event::listen_with(|event, _, _| match event {
             iced::Event::Window(iced::window::Event::Focused) => Some(Message::Sheet(Msg::Focused)),
@@ -610,6 +624,18 @@ impl Sheets {
                 // Its account gone: nothing to set.
                 None => under,
             },
+            Some(Open::Keys) => keys::view(&see).over(under, close),
+        }
+    }
+
+    /// The sheet open, for screen readers: a modal dialog.
+    pub fn accessible(&self, around: Around<'_>, acts: &mut Acts<Message>) -> Option<Node> {
+        let lang = around.lang;
+        match self.open.as_ref()? {
+            Open::Add(add) => Some(add.accessible(lang, &self.desktop, acts)),
+            Open::Reconnect(r) => Some(r.accessible(lang, acts)),
+            Open::Settings(s) => s.accessible(around, acts),
+            Open::Keys => Some(keys::accessible(lang, acts)),
         }
     }
 }
@@ -630,6 +656,8 @@ fn shown(effect: &Effect) -> Option<Option<(AccountId, Place)>> {
 #[derive(Clone, Copy)]
 pub struct Around<'a> {
     pub lang: Lang,
+    /// The account shown: the colour of sheets that are no account's.
+    pub current: Option<&'a AccountId>,
     pub scheme: Scheme,
     pub accounts: &'a [AccountRights],
     pub states: &'a HashMap<AccountId, SyncStatus>,
@@ -651,6 +679,21 @@ impl Seen<'_> {
     /// The look of an account in `colour`.
     pub fn look(&self, colour: &Colour) -> Look {
         Look::new(self.scheme, Accent::of_colour(colour, self.scheme))
+    }
+
+    /// The look of the account shown, as the window has it.
+    pub fn current_look(&self) -> Look {
+        let colour = self.around.current.and_then(|id| {
+            self.around
+                .accounts
+                .iter()
+                .find(|a| &a.id == id)
+                .and_then(|a| a.settings.as_ref())
+        });
+        match colour {
+            Some(settings) => self.look(&settings.colour),
+            None => Look::new(self.scheme, Accent::none(self.scheme)),
+        }
     }
 }
 
@@ -710,6 +753,107 @@ pub(super) fn presences<'a>(
             .into()
     });
     ui::choices(look, account_words::PRESENCE.get(lang), cards)
+}
+
+/// "Couleur" for screen readers: the six swatches, `chosen` checked.
+fn colours_described(
+    lang: Lang,
+    key: &str,
+    chosen: &Colour,
+    on: impl Fn(Colour) -> Message,
+    acts: &mut Acts<Message>,
+) -> Node {
+    let name = account_words::COLOUR.get(lang);
+    let mut group = Node::new(format!("{key}:colour"), Role::RadioGroup, name);
+    for (n, hex) in COLOURS.iter().enumerate() {
+        let Ok(colour) = Colour::try_from((*hex).to_owned()) else {
+            continue;
+        };
+        let swatch = Node::new(
+            format!("{key}:colour:{n}"),
+            Role::RadioButton,
+            join(&[name, &(n + 1).to_string()]),
+        )
+        .checked(chosen.as_str().eq_ignore_ascii_case(hex))
+        .set(n + 1, COLOURS.len());
+        group = group.child(acts.click(swatch, on(colour)));
+    }
+    group
+}
+
+/// "Ce compte" for screen readers: the three presences, `chosen` checked.
+fn presences_described(
+    lang: Lang,
+    key: &str,
+    chosen: Presence,
+    on: impl Fn(Presence) -> Message,
+    acts: &mut Acts<Message>,
+) -> Node {
+    let mut group = Node::new(
+        format!("{key}:presence"),
+        Role::RadioGroup,
+        account_words::PRESENCE.get(lang),
+    );
+    let cards = [
+        (
+            Presence::Notify,
+            account_words::NOTIFY,
+            account_words::NOTIFY_LINE,
+        ),
+        (
+            Presence::Window,
+            account_words::WINDOW,
+            account_words::WINDOW_LINE,
+        ),
+        (
+            Presence::OnDemand,
+            account_words::ON_DEMAND,
+            account_words::ON_DEMAND_LINE,
+        ),
+    ];
+    for (n, (presence, title, line)) in cards.into_iter().enumerate() {
+        let card = Node::new(
+            format!("{key}:presence:{n}"),
+            Role::RadioButton,
+            title.get(lang),
+        )
+        .describe(line.get(lang))
+        .checked(chosen == presence)
+        .set(n + 1, 3);
+        group = group.child(acts.click(card, on(presence)));
+    }
+    group
+}
+
+/// A sheet's button for screen readers: pressed as by the pointer, or
+/// shown disabled when it cannot be yet.
+fn button_described(
+    acts: &mut Acts<Message>,
+    key: impl Into<String>,
+    label: impl Into<String>,
+    on_press: Option<Message>,
+) -> Node {
+    let node = Node::new(key, Role::Button, label);
+    match on_press {
+        Some(message) => acts.click(node, message),
+        None => node.disabled(true),
+    }
+}
+
+/// A field for screen readers: its label and what it holds; a password's
+/// never.
+fn field_described(key: impl Into<String>, label: &str, value: &str, password: bool) -> Node {
+    if password {
+        Node::new(key, Role::PasswordField, label)
+    } else {
+        Node::new(key, Role::TextField, label).value(value)
+    }
+}
+
+/// What a sheet says as it changes (a refusal, a wait, what was found):
+/// read out politely.
+fn note_described(key: impl Into<String>, words: impl Into<String>) -> Node {
+    Node::new(key, Role::Status, words).polite()
 }
 
 fn default_colour() -> Colour {

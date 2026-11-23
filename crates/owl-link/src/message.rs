@@ -254,8 +254,8 @@ pub enum Request {
         cursor: Option<String>,
     },
     /// What agents may read of an account, written to the configuration by
-    /// the background process (`hocus-owl dev agents`, then the window's
-    /// settings): [`AgentsRightsAnswer`](crate::AgentsRightsAnswer). The
+    /// the background process (the window's account settings):
+    /// [`AgentsRightsAnswer`](crate::AgentsRightsAnswer). The
     /// user's programs only.
     SetAgentsRights { account: String, read: AgentsRead },
     /// GNOME's Google accounts with mail, and which are added already:
@@ -361,6 +361,11 @@ pub enum Request {
         account: AccountId,
         message: LocalId,
     },
+    /// The window's reader runs without user and network namespaces of
+    /// its own: the system refused them with `errno`. Kept until the
+    /// background process stops, for `hocus-owl status`:
+    /// [`DoneAnswer`](crate::DoneAnswer).
+    ReaderRefused { errno: i32 },
 }
 
 /// `add_account`'s two forms.
@@ -376,7 +381,8 @@ pub enum AddAccount {
         #[serde(default = "notify")]
         presence: Presence,
     },
-    /// Signed in and surveyed at once (`hocus-owl dev add-account`).
+    /// Signed in and surveyed at once: Sprint 3's form, which the link
+    /// keeps (protocol 1 only adds).
     Direct {
         name: String,
         address: String,
@@ -485,6 +491,10 @@ impl Event {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StatusAnswer {
     pub accounts: Vec<AccountStatus>,
+    /// A window's reader ran without namespaces of its own since the
+    /// background process started: the system's refusal, its `errno`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reader_refused: Option<i32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
