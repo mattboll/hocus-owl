@@ -273,6 +273,9 @@ impl<'a, S: Storage, C: Clock> CatchUp<'a, S, C> {
         hiding: bool,
     ) -> Result<Caught> {
         let mut caught = Caught::default();
+        // Before anything is read: an answer the sender writes after it may
+        // be newer than this catch-up's read (#99).
+        let began = self.copy.storage.run(|s| s.last_seq()).await??;
         let examined = session.examine(&place.wire).await?;
         let Some(validity) = examined
             .uid_validity
@@ -330,8 +333,10 @@ impl<'a, S: Storage, C: Clock> CatchUp<'a, S, C> {
             validity,
             examined,
             gmail,
+            condstore: session.condstore(),
             full,
             trust_gone,
+            began,
         };
         match place.how {
             How::Located => self.located(session, &ctx, cp).await,
@@ -383,6 +388,9 @@ impl<'a, S: Storage, C: Clock> CatchUp<'a, S, C> {
             if m.gmail {
                 items.extend([Item::GmMsgId, Item::GmThrId, Item::GmLabels]);
             }
+            if m.condstore {
+                items.push(Item::ModSeq);
+            }
             items.push(Item::HeaderFields(
                 HEADER_FIELDS.iter().map(|f| (*f).to_owned()).collect(),
             ));
@@ -414,6 +422,7 @@ impl<'a, S: Storage, C: Clock> CatchUp<'a, S, C> {
                         uid: f.uid,
                         flags: f.flags.clone(),
                         labels: f.gm_labels.clone(),
+                        modseq: f.modseq,
                     }));
                     if m.place.how == How::Whole && !ids.is_empty() {
                         caught.left_headers = self.bodies(session, m, &fetched, ids).await?;
@@ -436,10 +445,12 @@ impl<'a, S: Storage, C: Clock> CatchUp<'a, S, C> {
             if m.gmail {
                 items.push(Item::GmLabels);
             }
+            if m.condstore {
+                items.push(Item::ModSeq);
+            }
             let set = format!("1:{}", baseline - 1);
-            let condstore = session.condstore()
-                && cp.highest_modseq.is_some()
-                && m.examined.highest_modseq.is_some();
+            let condstore =
+                m.condstore && cp.highest_modseq.is_some() && m.examined.highest_modseq.is_some();
             if m.full || !condstore {
                 let need = old.len() as u64 * FLAGS_BYTES + COMMAND_BYTES;
                 let fetched = self
@@ -453,6 +464,7 @@ impl<'a, S: Storage, C: Clock> CatchUp<'a, S, C> {
                     uid: f.uid,
                     flags: f.flags,
                     labels: f.gm_labels,
+                    modseq: f.modseq,
                 }));
                 full_read_at = Some(self.copy.clock.now());
                 enumerated = true;
@@ -470,6 +482,7 @@ impl<'a, S: Storage, C: Clock> CatchUp<'a, S, C> {
                     uid: f.uid,
                     flags: f.flags,
                     labels: f.gm_labels,
+                    modseq: f.modseq,
                 }));
             }
         }
@@ -485,6 +498,9 @@ impl<'a, S: Storage, C: Clock> CatchUp<'a, S, C> {
         // again).
         let trash = m.place.role == Some(Role::Trash);
         if trash && !enumerated && (m.full || !gone.is_empty()) {
+            // The store's places before the server's: one the sender adds
+            // meanwhile is not taken as gone.
+            let stored = self.places_of(wire).await?;
             // An empty Trash, as `EXAMINE` ended by its tagged OK said: known
             // whole without a search.
             let seen = if m.examined.exists == 0 {
@@ -492,12 +508,7 @@ impl<'a, S: Storage, C: Clock> CatchUp<'a, S, C> {
             } else {
                 self.every_uid(session, m.examined.exists).await?
             };
-            gone = self
-                .places_of(wire)
-                .await?
-                .into_iter()
-                .filter(|u| !seen.contains(u))
-                .collect();
+            gone = stored.into_iter().filter(|u| !seen.contains(u)).collect();
             enumerated = true;
         }
         if !m.trust_gone {
@@ -613,13 +624,9 @@ impl<'a, S: Storage, C: Clock> CatchUp<'a, S, C> {
         }
         let mut gone = Vec::new();
         if m.full {
+            let stored = self.places_of(&wire).await?;
             let seen = self.every_uid(session, m.examined.exists).await?;
-            gone = self
-                .places_of(&wire)
-                .await?
-                .into_iter()
-                .filter(|u| !seen.contains(u))
-                .collect();
+            gone = stored.into_iter().filter(|u| !seen.contains(u)).collect();
         } else {
             gone.extend(self.enumerated(session, m, &[]).await?.0);
         }
@@ -781,6 +788,7 @@ impl<'a, S: Storage, C: Clock> CatchUp<'a, S, C> {
         let wire = m.place.wire.clone();
         let validity = m.validity;
         let examined = m.examined;
+        let began = m.began;
         let applied = self
             .copy
             .storage
@@ -794,6 +802,7 @@ impl<'a, S: Storage, C: Clock> CatchUp<'a, S, C> {
                     uid_next,
                     exists: Some(examined.exists),
                     full_read_at,
+                    began: Some(began),
                 })
             })
             .await??;
@@ -802,6 +811,12 @@ impl<'a, S: Storage, C: Clock> CatchUp<'a, S, C> {
                 changed = applied.changed,
                 gone = applied.gone,
                 "caught up with the server"
+            );
+        }
+        if applied.older > 0 {
+            tracing::info!(
+                messages = applied.older,
+                "a read older than the store's state, not written"
             );
         }
         Ok(applied)
@@ -826,8 +841,12 @@ struct Mailbox<'p> {
     validity: UidValidity,
     examined: owl_imap::Examined,
     gmail: bool,
+    /// MODSEQs can be asked.
+    condstore: bool,
     full: bool,
     trust_gone: bool,
+    /// The change feed's last seq before the mailbox was read.
+    began: i64,
 }
 
 /// Whether a catch-up of `which` takes `place`.

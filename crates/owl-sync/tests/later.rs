@@ -267,9 +267,8 @@ async fn sync_35_s13_off_at_its_time_back_once_late_at_the_top() {
     tokio::time::sleep(Duration::from_millis(1_500)).await;
     running.stop().await;
     assert_eq!(returns(&lot), 1, "back once");
-    // A catch-up may have read the server just before the return and
-    // written it after: the next one, as the runner would, sets it right.
-    lot.catch_up().await;
+    // No catch-up after the runner's: one that read the server before the
+    // return's answer never wrote over it (#99).
     let (flags, labels) = gmail_of(&lot, msgid).await;
     assert!(has(&labels, "\\Inbox") && !has(&labels, DAY), "{labels:?}");
     assert!(!has(&flags, "\\Seen"), "back unread: {flags:?}");

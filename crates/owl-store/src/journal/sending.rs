@@ -36,6 +36,10 @@ pub struct Answer {
     pub labels: Option<Vec<String>>,
     /// A move: the place it left, and the one `COPYUID` gave, if any.
     pub moved: Option<(Uid, Option<Uid>)>,
+    /// The place the flags and labels were read at, and the MODSEQ the
+    /// server gave with them there (CONDSTORE): a catch-up's older read of
+    /// that place is never written over them (#99).
+    pub modseq: Option<(Uid, u64)>,
 }
 
 /// One target's outcome and what the server said of it.
@@ -358,16 +362,36 @@ impl Store {
 
 /// What the server said of a target done, written as its state: its flags,
 /// its labels (an INBOX place gone with `\Inbox`), and a move's places.
+/// Flags and labels a catch-up has since read at a higher MODSEQ are left
+/// as that read said: newer than the answer.
 fn write_answer(tx: &Transaction<'_>, message: LocalId, answer: &Answer) -> Result<(), StoreError> {
     let err = || StoreError::sqlite("writing the server's answer");
-    if let Some(flags) = &answer.flags {
+    let at = answer.modseq.as_ref();
+    let stored: Option<i64> = match at {
+        Some((at, _)) => tx
+            .query_row(
+                "SELECT l.modseq FROM locations l JOIN mailboxes b ON b.id = l.mailbox
+                 WHERE l.message = ?1 AND b.name = ?2 AND b.uidvalidity = ?3 AND l.uid = ?4",
+                params![message.0, at.mailbox, at.validity.0.get(), at.uid.get()],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(err())?
+            .flatten(),
+        None => None,
+    };
+    let newer_here = at
+        .zip(stored)
+        .is_some_and(|((_, answered), stored)| stored as u64 > *answered);
+    let states = !newer_here && (answer.flags.is_some() || answer.labels.is_some());
+    if let Some(flags) = answer.flags.as_ref().filter(|_| states) {
         tx.execute(
             "UPDATE messages SET flags = ?2 WHERE id = ?1",
             params![message.0, flags.join(" ")],
         )
         .map_err(err())?;
     }
-    if let Some(labels) = &answer.labels {
+    if let Some(labels) = answer.labels.as_ref().filter(|_| states) {
         tx.execute("DELETE FROM labels WHERE message = ?1", params![message.0])
             .map_err(err())?;
         for label in labels {
@@ -414,6 +438,28 @@ fn write_answer(tx: &Transaction<'_>, message: LocalId, answer: &Answer) -> Resu
             )
             .map_err(err())?;
         }
+    }
+    if states {
+        // The message's state is now the answer's: the MODSEQ it came with
+        // at its place, none known at its other places.
+        let (mailbox, validity, uid, modseq) = match at {
+            Some((at, modseq)) => (
+                Some(at.mailbox.as_str()),
+                Some(at.validity.0.get()),
+                Some(at.uid.get()),
+                Some(*modseq as i64),
+            ),
+            None => (None, None, None, None),
+        };
+        tx.execute(
+            "UPDATE locations SET modseq = CASE
+                 WHEN uid = ?4 AND mailbox =
+                     (SELECT id FROM mailboxes WHERE name = ?2 AND uidvalidity = ?3)
+                 THEN ?5 END
+             WHERE message = ?1",
+            params![message.0, mailbox, validity, uid, modseq],
+        )
+        .map_err(err())?;
     }
     add_change(tx, ChangeKind::Settled, Some(message), None)
 }

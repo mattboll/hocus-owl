@@ -865,6 +865,42 @@ fn a_v6_store_with_sprint_2_records_migrates_to_v7_and_keeps_them() {
     assert_eq!(check, "ok");
 }
 
+/// Migration 0008 on a v7 store with rows in every table: every row kept,
+/// no place's MODSEQ known yet.
+#[test]
+fn a_v7_store_with_rows_migrates_to_v8_and_keeps_them() {
+    let bench = Bench::new();
+    let mut sql = v1_store(&bench);
+    assert_eq!(migrate(&mut sql, &MIGRATIONS[..7]).unwrap(), 7);
+    let before = dump(&sql);
+    for (table, _) in &before {
+        if !table.starts_with("fts_") {
+            sql.execute_batch(&format!(
+                "CREATE TEMP TABLE {table}_v1_columns AS SELECT * FROM {table} WHERE 0"
+            ))
+            .unwrap();
+        }
+    }
+
+    drop(Store::open(&bench.dir, &bench.account, Options::default()).unwrap());
+    let version: i64 = sql
+        .query_row("PRAGMA user_version", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(version, LATEST);
+    assert_eq!(dump_as(&sql, &before), before, "a v7 row changed");
+    let (places, known): (i64, i64) = sql
+        .query_row("SELECT count(*), count(modseq) FROM locations", [], |r| {
+            Ok((r.get(0)?, r.get(1)?))
+        })
+        .unwrap();
+    assert!(places > 0);
+    assert_eq!(known, 0);
+    let check: String = sql
+        .query_row("PRAGMA integrity_check", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(check, "ok");
+}
+
 #[test]
 fn a_reader_opens_while_the_writer_writes() {
     let bench = Bench::new();

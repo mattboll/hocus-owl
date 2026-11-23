@@ -37,6 +37,8 @@ pub(crate) enum Kind {
     Plain,
     /// A plain server without MOVE: a move is a copy, then `UID EXPUNGE`.
     NoMove,
+    /// A plain server without CONDSTORE: no MODSEQ.
+    NoCondstore,
 }
 
 /// A bench, its store on a thread the test shares with the sender.
@@ -80,9 +82,10 @@ impl<'s> Lot<'s> {
         let bench = match kind {
             Kind::Gmail => Bench::new(sandbox, true),
             Kind::Plain => Bench::new(sandbox, false),
-            Kind::NoMove => {
+            Kind::NoMove | Kind::NoCondstore => {
                 let dovecot = sandbox.dovecot_with(DovecotSetup {
-                    hide_move: true,
+                    hide_move: kind == Kind::NoMove,
+                    hide_condstore: kind == Kind::NoCondstore,
                     ..DovecotSetup::default()
                 });
                 let proxy = Proxy::start(dovecot.addr());
@@ -1102,6 +1105,86 @@ async fn without_uidplus_ranger_is_refused_in_words() {
         "{sent:?}"
     );
     assert_eq!(lot.bench.dovecot.uids("INBOX").len(), 1);
+}
+
+// --- A catch-up's older read and the sender's answer (#99) ---
+
+/// The flags the store holds as the server's word for `message`.
+fn stored_flags(lot: &Lot<'_>, message: LocalId) -> String {
+    db(&lot.bench.store)
+        .query_row(
+            "SELECT flags FROM messages WHERE id = ?1",
+            [message.0],
+            |r| r.get(0),
+        )
+        .unwrap()
+}
+
+/// A catch-up reads new mail by its headers, unread, then waits on its
+/// body; meanwhile the user's "Lu" on it reaches the server and the
+/// answer is written. The catch-up goes on and commits its older read:
+/// the store keeps the answer.
+async fn a_catch_up_read_before_a_gesture_keeps_its_answer(kind: Kind) {
+    let sandbox = Sandbox::new();
+    let lot = Lot::new(&sandbox, kind);
+    lot.seed(99, 1);
+    lot.copy().await;
+    lot.catch_up().await;
+    lot.seed(98, 1);
+    lot.bench.proxy.hold("UID FETCH", "BODY.PEEK[]");
+    let catching = {
+        let storage = Arc::clone(&lot.storage);
+        let clock = lot.bench.clock();
+        let addr = lot.bench.proxy.addr();
+        tokio::spawn(async move {
+            let mut session = owl_imap::connect(&server(addr), &credentials(), &Wire::default())
+                .await
+                .unwrap();
+            let caught = CatchUp::new(&*storage, &clock, settings(BUDGET))
+                .run(&mut session, Which::Inbox, false)
+                .await;
+            let _ = session.logout().await;
+            caught.map(drop)
+        })
+    };
+    tokio::task::block_in_place(|| lot.bench.proxy.held());
+    let message = lot.local(98, 1);
+    assert_eq!(
+        stored_flags(&lot, message),
+        "",
+        "stored unread, by its headers"
+    );
+    lot.record(Gesture::on(
+        GestureKind::MarkRead,
+        vec![lot.conversation(98, 1)],
+    ))
+    .await;
+    lot.sent().await;
+    assert!(
+        stored_flags(&lot, message).contains("\\Seen"),
+        "the answer written"
+    );
+    lot.bench.proxy.release();
+    catching.await.unwrap().expect("caught up");
+    let flags = stored_flags(&lot, message);
+    assert!(flags.contains("\\Seen"), "the answer kept: {flags:?}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_catch_up_read_before_a_gesture_keeps_its_answer_on_gmail() {
+    a_catch_up_read_before_a_gesture_keeps_its_answer(Kind::Gmail).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_catch_up_read_before_a_gesture_keeps_its_answer_on_a_plain_server() {
+    a_catch_up_read_before_a_gesture_keeps_its_answer(Kind::Plain).await;
+}
+
+/// Without MODSEQ, the message the sender settled meanwhile is left as
+/// the answer said.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_catch_up_read_before_a_gesture_keeps_its_answer_without_condstore() {
+    a_catch_up_read_before_a_gesture_keeps_its_answer(Kind::NoCondstore).await;
 }
 
 // --- Over the runner: the watch connection sends ---

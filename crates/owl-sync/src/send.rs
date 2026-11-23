@@ -165,6 +165,8 @@ struct Now {
     flags: Option<Vec<String>>,
     labels: Option<Vec<String>>,
     modseq: Option<u64>,
+    /// The place `flags`, `labels` and `modseq` were read at.
+    read_at: Option<Uid>,
     /// Where it was found.
     at: Vec<Uid>,
 }
@@ -583,6 +585,7 @@ impl<'s, S: Storage> Sender<'s, S> {
             run.modseq = now.modseq;
             run.answer.flags.clone_from(&now.flags);
             run.answer.labels.clone_from(&now.labels);
+            run.answer.modseq = now.read_at.clone().zip(now.modseq);
             if !server.gmail
                 && destination(&intent(&run.before)).is_some()
                 && destination(&run.want).is_none()
@@ -778,6 +781,7 @@ impl<'s, S: Storage> Sender<'s, S> {
         } else {
             vec![Item::Flags, Item::ModSeq]
         };
+        let items = askable(session, &items);
         let fetched = session
             .read()
             .uid_fetch(&set, &items, None)
@@ -801,6 +805,7 @@ impl<'s, S: Storage> Sender<'s, S> {
             } else {
                 runs[*i].answer.flags.clone_from(&now.flags);
                 runs[*i].answer.labels.clone_from(&now.labels);
+                runs[*i].answer.modseq = now.read_at.clone().zip(now.modseq);
             }
         }
         if still.is_empty() {
@@ -1351,7 +1356,7 @@ fn attribute_of(delta: &Delta) -> Option<(Attribute, bool)> {
 /// A `STORE`'s untagged answers, as the server's word on each member.
 fn take_answers(runs: &mut [Run], chunk: &[(usize, Uid)], fetched: &[Fetched]) {
     for f in fetched {
-        let Some((i, _)) = chunk.iter().find(|(_, at)| at.uid.get() == f.uid) else {
+        let Some((i, at)) = chunk.iter().find(|(_, at)| at.uid.get() == f.uid) else {
             continue;
         };
         let run = &mut runs[*i];
@@ -1361,8 +1366,9 @@ fn take_answers(runs: &mut [Run], chunk: &[(usize, Uid)], fetched: &[Fetched]) {
         if f.gm_labels.is_some() {
             run.answer.labels.clone_from(&f.gm_labels);
         }
-        if f.modseq.is_some() {
-            run.modseq = f.modseq;
+        if let Some(modseq) = f.modseq {
+            run.modseq = Some(modseq);
+            run.answer.modseq = Some((at.clone(), modseq));
         }
     }
 }
@@ -1374,6 +1380,7 @@ fn now_of(f: &Fetched, gmail: bool, at: &Uid) -> Now {
         flags: f.flags.clone(),
         labels: f.gm_labels.clone(),
         modseq: f.modseq,
+        read_at: Some(at.clone()),
         at: vec![at.clone()],
         ..Now::default()
     };
@@ -1509,9 +1516,10 @@ async fn find_moved(
                 .map_err(|e| failure(e, None))?;
             let [uid] = found[..] else { continue };
             let set = uid.to_string();
+            let items = askable(session, &[Item::Flags, Item::ModSeq]);
             let fetched = session
                 .read()
-                .uid_fetch(&set, &[Item::Flags, Item::ModSeq], None)
+                .uid_fetch(&set, &items, None)
                 .await
                 .map_err(|e| failure(e, None))?;
             let Some(f) = fetched.into_iter().find(|f| f.uid == uid) else {
@@ -1551,12 +1559,13 @@ async fn fetch_in(
         .select(mailbox)
         .await
         .map_err(|e| failure(e, None))?;
+    let items = askable(session, items);
     for chunk in members.chunks(CHUNK) {
         let uids: Vec<u32> = chunk.iter().map(|(_, u)| u.uid.get()).collect();
         let set = uid_set(&uids).map_err(Failure::Bug)?;
         let fetched = session
             .read()
-            .uid_fetch(&set, items, None)
+            .uid_fetch(&set, &items, None)
             .await
             .map_err(|e| failure(e, None))?;
         for (message, at) in chunk {
@@ -1583,6 +1592,7 @@ async fn fetch_in(
                         seen.seen = now.seen;
                         seen.flags = now.flags;
                         seen.modseq = now.modseq;
+                        seen.read_at = now.read_at;
                     } else {
                         seen.names.insert(folder_name(&at.mailbox));
                     }
@@ -1591,6 +1601,16 @@ async fn fetch_in(
         }
     }
     Ok(())
+}
+
+/// `items` as the server can give them: MODSEQ only with CONDSTORE.
+fn askable(session: &mut GestureSession, items: &[Item]) -> Vec<Item> {
+    let condstore = session.read().condstore();
+    items
+        .iter()
+        .filter(|i| condstore || **i != Item::ModSeq)
+        .cloned()
+        .collect()
 }
 
 fn owl_imap_misuse(what: &'static str) -> owl_imap::Error {
