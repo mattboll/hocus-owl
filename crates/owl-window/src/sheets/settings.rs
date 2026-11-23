@@ -19,7 +19,11 @@ use owl_store::ApartCounts;
 use owl_types::{AccountId, AgentsRead, Reason, same_identity};
 use owl_words::{Lang, account as account_words, add, number, settings as words, sheet, state};
 
-use super::{Answer, Ask, Ctx, Effect, Msg as SheetMsg, Seen, Setting, ids};
+use super::{
+    Answer, Around, Ask, Ctx, Effect, Msg as SheetMsg, Seen, Setting, button_described,
+    field_described, ids, note_described,
+};
+use crate::a11y::{Acts, Node, Role, join};
 use crate::app::{Message, apart_of};
 use crate::fonts;
 use crate::list::Place;
@@ -816,6 +820,376 @@ impl Settings {
         }
         s.action(ui::button(look, sheet::CANCEL.get(lang)).on_press(on(Msg::Back)))
             .action(go)
+    }
+}
+
+impl Settings {
+    /// The sheet for screen readers, as [`Settings::view`] draws it, step
+    /// by step: a modal dialog of its controls.
+    pub(super) fn accessible(&self, around: Around<'_>, acts: &mut Acts<Message>) -> Option<Node> {
+        let rights = self.rights(around.accounts).or(self.held.as_deref())?;
+        let settings = rights.settings.as_ref()?;
+        let lang = around.lang;
+        let name = rights.name.as_str();
+        let gmail = settings.provider == Provider::Gmail;
+        let size = self
+            .size
+            .map(|(_, bytes)| number::size(lang, bytes))
+            .unwrap_or_else(|| "…".to_owned());
+        let on = |m: Msg| Message::Sheet(SheetMsg::Settings(m));
+        let can = |m: Msg| (!self.asking).then(|| on(m));
+        let refused = |part: Part| {
+            let (at, words) = self.refusal.as_ref()?;
+            (*at == part).then(|| note_described("settings:refusal", words.clone()))
+        };
+        let on_server = join(&[
+            if gmail { add::ON_GMAIL } else { add::ON_SERVER }.get(lang),
+            words::NOTHING_DELETED.get(lang),
+        ]);
+        let mut d;
+        match self.at {
+            At::Settings => {
+                d = Node::new("settings", Role::Dialog, words::title(lang, name));
+                let state = around.states.get(&rights.id).map(|sync| {
+                    AccountState::of(sync, &around.clock)
+                        .pill(&sidebar::said(lang, rights))
+                        .1
+                });
+                let by = match (settings.sign_in, gmail) {
+                    (SignInMethod::Goa, _) => words::BY_GOA,
+                    (SignInMethod::AppPassword, true) => words::BY_APP_PASSWORD,
+                    (SignInMethod::AppPassword, false) => words::BY_PASSWORD,
+                };
+                d = d
+                    .child(Node::new(
+                        "settings:connection",
+                        Role::Label,
+                        join(&[
+                            &settings.address,
+                            state.as_deref().unwrap_or_default(),
+                            by.get(lang),
+                        ]),
+                    ))
+                    .child(button_described(
+                        acts,
+                        "settings:reconnect",
+                        state::action::SIGN_IN_AGAIN.get(lang),
+                        Some(on(Msg::Reconnect)),
+                    ))
+                    .child(field_described(
+                        "settings:name",
+                        account_words::NAME.get(lang),
+                        &self.name,
+                        false,
+                    ))
+                    .child(super::colours_described(
+                        lang,
+                        "settings",
+                        &settings.colour,
+                        |c| on(Msg::Colour(c)),
+                        acts,
+                    ))
+                    .child(super::presences_described(
+                        lang,
+                        "settings",
+                        settings.presence,
+                        |p| on(Msg::Presence(p)),
+                        acts,
+                    ));
+                if let Some(note) = refused(Part::Account) {
+                    d = d.child(note);
+                }
+                let mut reads = Node::new(
+                    "settings:read",
+                    Role::RadioGroup,
+                    words::agents_read(lang, name),
+                );
+                for (n, (read, title, line)) in [
+                    (AgentsRead::All, words::READ_ALL, words::READ_ALL_LINE),
+                    (
+                        AgentsRead::AllButSetApart,
+                        words::READ_MOST,
+                        words::READ_MOST_LINE,
+                    ),
+                    (
+                        AgentsRead::Nothing,
+                        words::READ_NOTHING,
+                        words::READ_NOTHING_LINE,
+                    ),
+                ]
+                .into_iter()
+                .enumerate()
+                {
+                    let card = Node::new(
+                        format!("settings:read:{n}"),
+                        Role::RadioButton,
+                        title.get(lang),
+                    )
+                    .describe(line.get(lang))
+                    .checked(rights.agents_read == read)
+                    .set(n + 1, 3);
+                    reads = reads.child(acts.click(card, on(Msg::Read(read))));
+                }
+                d = d.child(reads);
+                if let Some(note) = refused(Part::Read) {
+                    d = d.child(note);
+                }
+                if rights.agents_read == AgentsRead::AllButSetApart {
+                    d = d.child(self.set_apart_described(lang, name, settings, acts));
+                    for part in [Part::Apart, Part::Senders] {
+                        if let Some(note) = refused(part) {
+                            d = d.child(note);
+                        }
+                    }
+                }
+                let (said, button, on_switch) = if around.agents_on {
+                    (words::AGENTS_ON, words::CUT_ALL, false)
+                } else {
+                    (words::AGENTS_CUT, words::PLUG_BACK, true)
+                };
+                d = d
+                    .child(Node::new("settings:agents", Role::Label, said.get(lang)))
+                    .child(button_described(
+                        acts,
+                        "settings:switch",
+                        button.get(lang),
+                        Some(on(Msg::Agents(on_switch))),
+                    ));
+                if let Some(note) = refused(Part::Switch) {
+                    d = d.child(note);
+                }
+                d = d
+                    .child(Node::new(
+                        "settings:remove-why",
+                        Role::Label,
+                        words::remove(lang, name),
+                    ))
+                    .child(button_described(
+                        acts,
+                        "settings:remove",
+                        words::REMOVE_BUTTON.get(lang),
+                        Some(on(Msg::Remove)),
+                    ))
+                    .child(button_described(
+                        acts,
+                        "settings:close",
+                        sheet::CLOSE.get(lang),
+                        Some(on(Msg::Done)),
+                    ));
+            }
+            At::Remove { keep } => {
+                let leaves = match (settings.sign_in, gmail) {
+                    (SignInMethod::Goa, _) => words::STAYS_IN_GNOME,
+                    (SignInMethod::AppPassword, true) => words::APP_PASSWORD_LEAVES,
+                    (SignInMethod::AppPassword, false) => words::PASSWORD_LEAVES,
+                };
+                let erase_line = if gmail {
+                    words::erase_line_gmail(lang, &size)
+                } else {
+                    words::erase_line_server(lang, &size)
+                };
+                let keep_card =
+                    Node::new("settings:keep", Role::RadioButton, words::KEEP.get(lang))
+                        .describe(words::KEEP_LINE.get(lang))
+                        .checked(keep)
+                        .set(1, 2);
+                let erase_card =
+                    Node::new("settings:erase", Role::RadioButton, words::ERASE.get(lang))
+                        .describe(erase_line)
+                        .checked(!keep)
+                        .set(2, 2);
+                d = Node::new("settings", Role::Dialog, words::remove_title(lang, name))
+                    .child(Node::new("settings:server", Role::Label, on_server.clone()))
+                    .child(Node::new(
+                        "settings:here",
+                        Role::Label,
+                        join(&[
+                            words::THIS_COMPUTER.get(lang),
+                            &format!(
+                                "{} {}",
+                                words::no_longer(lang, &settings.address),
+                                leaves.get(lang)
+                            ),
+                        ]),
+                    ))
+                    .child(
+                        Node::new(
+                            "settings:copy",
+                            Role::RadioGroup,
+                            words::its_copy(lang, words::ItsCopy { name, size: &size }),
+                        )
+                        .child(acts.click(keep_card, on(Msg::Keep(true))))
+                        .child(acts.click(erase_card, on(Msg::Keep(false)))),
+                    );
+                if let Some(note) = refused(Part::Step) {
+                    d = d.child(note);
+                }
+                d = d
+                    .child(button_described(
+                        acts,
+                        "settings:cancel",
+                        sheet::CANCEL.get(lang),
+                        Some(on(Msg::Back)),
+                    ))
+                    .child(button_described(
+                        acts,
+                        "settings:remove-now",
+                        words::remove_go(lang, name),
+                        can(Msg::RemoveNow),
+                    ));
+            }
+            At::Kept => {
+                d = Node::new("settings", Role::Dialog, words::kept_title(lang, name));
+                if self.size.is_some() {
+                    let (address, size) = (settings.address.as_str(), size.as_str());
+                    d = d.child(Node::new(
+                        "settings:kept",
+                        Role::Label,
+                        if gmail {
+                            words::kept_gmail(lang, words::KeptGmail { address, size })
+                        } else {
+                            words::kept_server(lang, words::KeptServer { address, size })
+                        },
+                    ));
+                }
+                if let Some(note) = refused(Part::Step) {
+                    d = d.child(note);
+                }
+                d = d
+                    .child(button_described(
+                        acts,
+                        "settings:reconnect",
+                        words::RECONNECT.get(lang),
+                        can(Msg::Reconnect),
+                    ))
+                    .child(button_described(
+                        acts,
+                        "settings:erase-copy",
+                        words::ERASE_COPY.get(lang),
+                        can(Msg::Erase),
+                    ))
+                    .child(button_described(
+                        acts,
+                        "settings:close",
+                        sheet::CLOSE.get(lang),
+                        Some(on(Msg::Done)),
+                    ));
+            }
+            At::Erase => {
+                d = Node::new("settings", Role::Dialog, words::erase_title(lang, name))
+                    .child(Node::new("settings:server", Role::Label, on_server))
+                    .child(Node::new(
+                        "settings:here",
+                        Role::Label,
+                        join(&[
+                            words::THIS_COMPUTER.get(lang),
+                            &words::erased_here(lang, &size),
+                        ]),
+                    ));
+                if let Some(note) = refused(Part::Step) {
+                    d = d.child(note);
+                }
+                d = d
+                    .child(button_described(
+                        acts,
+                        "settings:cancel",
+                        sheet::CANCEL.get(lang),
+                        Some(on(Msg::Back)),
+                    ))
+                    .child(button_described(
+                        acts,
+                        "settings:erase-now",
+                        words::ERASE_COPY.get(lang),
+                        can(Msg::EraseNow),
+                    ));
+            }
+        }
+        Some(d)
+    }
+
+    /// "Mis à part pour les agents": the two checks, the senders (each
+    /// removable), the field for another, the counts and "Voir
+    /// lesquelles".
+    fn set_apart_described(
+        &self,
+        lang: Lang,
+        name: &str,
+        settings: &AccountSettings,
+        acts: &mut Acts<Message>,
+    ) -> Node {
+        let on = |m: Msg| Message::Sheet(SheetMsg::Settings(m));
+        let secrets = Node::new("settings:secrets", Role::CheckBox, words::SECRETS.get(lang))
+            .describe(words::SECRETS_LINE.get(lang))
+            .checked(settings.set_apart_secrets);
+        let confidential = Node::new(
+            "settings:confidential",
+            Role::CheckBox,
+            words::CONFIDENTIAL.get(lang),
+        )
+        .describe(words::CONFIDENTIAL_LINE.get(lang))
+        .checked(settings.set_apart_confidential);
+        let mut group = Node::new("settings:apart", Role::Group, words::SET_APART.get(lang))
+            .child(acts.click(secrets, on(Msg::Secrets(!settings.set_apart_secrets))))
+            .child(acts.click(
+                confidential,
+                on(Msg::Confidential(!settings.set_apart_confidential)),
+            ));
+        let mut senders = Node::new("settings:senders", Role::Group, words::SENDERS.get(lang));
+        for (n, sender) in settings.set_apart_senders.iter().enumerate() {
+            senders = senders.child(button_described(
+                acts,
+                format!("settings:sender:{n}"),
+                format!("{sender} ✕"),
+                Some(on(Msg::DropSender(sender.clone()))),
+            ));
+        }
+        senders = senders
+            .child(field_described(
+                "settings:sender",
+                words::SENDER_PLACEHOLDER.get(lang),
+                &self.sender,
+                false,
+            ))
+            .child(button_described(
+                acts,
+                "settings:add-sender",
+                words::ADD_SENDER.get(lang),
+                (!self.sender.trim().is_empty()).then(|| on(Msg::AddSender)),
+            ));
+        group = group.child(senders);
+        if let Some(counts) = &self.counts {
+            let n = counts.conversations;
+            let head = words::apart_count(
+                lang,
+                words::ApartCount {
+                    n,
+                    count: number::grouped(lang, n),
+                    name,
+                },
+            );
+            let reasons = by_reason(lang, counts);
+            let said = if reasons.is_empty() {
+                words::apart_alone(lang, &head)
+            } else {
+                words::apart_why(
+                    lang,
+                    words::ApartWhy {
+                        counted: &head,
+                        reasons: &reasons.join(", "),
+                    },
+                )
+            };
+            group = group.child(Node::new("settings:counted", Role::Label, said));
+            if n > 0 {
+                group = group.child(button_described(
+                    acts,
+                    "settings:see-which",
+                    words::SEE_WHICH.get(lang),
+                    Some(on(Msg::SeeWhich)),
+                ));
+            }
+        }
+        group
     }
 }
 

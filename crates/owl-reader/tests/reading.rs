@@ -273,7 +273,8 @@ fn the_body_reaches_accessibility_with_its_structure() {
     let laid_out = session.load(html(1, &fixture("cont-63.html")));
     let tree = &laid_out.tree;
     let heading = nodes(tree, Role::Heading)[0];
-    assert_eq!(heading.level(), Some(1));
+    // From 0, as AccessKit counts: an `h1`.
+    assert_eq!(heading.level(), Some(0));
     assert_eq!(
         heading.label(),
         Some("Re: Devis pour la refonte du portail client")

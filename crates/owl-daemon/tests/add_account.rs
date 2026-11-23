@@ -59,7 +59,13 @@ async fn add(
         None => SignInMethod::Goa,
     };
     client
-        .add_account(name, ADDRESS, sign_in, presence, app_password.map(AppPassword::new))
+        .add_account(
+            name,
+            ADDRESS,
+            sign_in,
+            presence,
+            app_password.map(AppPassword::new),
+        )
         .await
 }
 
@@ -119,7 +125,9 @@ async fn through_gnome_s_accounts_nothing_is_copied_before_start_copy() {
     assert_eq!(sync_state(&bench, "travail").0, "not_started");
 
     // Added again: the same account. Then the user's go.
-    let again = add(&client, "Travail", Presence::Notify, None).await.unwrap();
+    let again = add(&client, "Travail", Presence::Notify, None)
+        .await
+        .unwrap();
     assert_eq!(again.account, id("travail"));
     let started = client.start_copy(id("travail")).await.unwrap();
     assert_eq!(
@@ -135,7 +143,9 @@ async fn through_gnome_s_accounts_nothing_is_copied_before_start_copy() {
     assert_eq!(config(&bench).matches("[[account]]").count(), 1);
 
     // Once more: nothing to ask.
-    let again = add(&client, "Travail", Presence::Notify, None).await.unwrap();
+    let again = add(&client, "Travail", Presence::Notify, None)
+        .await
+        .unwrap();
     assert!(again.started);
     let status = client.status().await.unwrap();
     assert_eq!(status.accounts.len(), 1);

@@ -168,15 +168,21 @@ async fn search_is_the_users_own_view_and_a_bad_query_says_why() {
         })
         .collect();
     accounts.sort();
-    assert_eq!(accounts, ["perso/Devis cuisine", "travail/Devis portail v2"]);
+    assert_eq!(
+        accounts,
+        ["perso/Devis cuisine", "travail/Devis portail v2"]
+    );
     // A bad query, in the parser's words.
     assert_eq!(
         refused(user.search("travail", "devis OR facture", None, None).await),
         "OR is not supported yet: every word must match."
     );
     assert!(
-        refused(user.search("travail", "before:31/02/2024", None, None).await)
-            .contains("31/02/2024 is not a date."),
+        refused(
+            user.search("travail", "before:31/02/2024", None, None)
+                .await
+        )
+        .contains("31/02/2024 is not a date."),
     );
 }
 
@@ -219,7 +225,13 @@ async fn set_apart_by_hand_and_its_list_are_the_users_alone() {
     let listed: Vec<(&str, &str, Vec<String>)> = list
         .conversations
         .iter()
-        .map(|c| (c.conversation.as_str(), c.subject.as_str(), c.reasons.clone()))
+        .map(|c| {
+            (
+                c.conversation.as_str(),
+                c.subject.as_str(),
+                c.reasons.clone(),
+            )
+        })
         .collect();
     assert_eq!(
         listed,

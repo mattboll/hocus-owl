@@ -513,3 +513,44 @@ erase_failed = "La copie n’a pas pu être effacée."
 not_on_server = "Ce mail n’est plus sur le serveur."
 disk_full = "Le disque est plein."
 other = "hocus-owl n’a pas pu le faire."
+
+# Ce que la fenêtre dit aux lecteurs d’écran au-delà de ce qu’elle montre
+# (window-reading.md, section 13).
+[a11y]
+reader = "Lecture"
+unread = "non lu"
+important = "important"
+unread_n = { one = "{n} non lu", other = "{n} non lus" }
+important_n = { one = "{n} important", other = "{n} importants" }
+folded = { one = "{n} mail replié", other = "{n} mails repliés" }
+# Dits dans le nom tant qu’AT-SPI perd le niveau et les comptes (les deux
+# manques du spike 3, ceux d’AccessKit).
+level = "titre de niveau {level}"
+table = "tableau"
+rows = { one = "{n} ligne", other = "{n} lignes" }
+columns = { one = "{n} colonne", other = "{n} colonnes" }
+attachment = "pièce jointe {name}"
+enter = "Entrée"
+escape = "Échap"
+space = "Espace"
+
+# La feuille des raccourcis, sur `?` (window-reading.md, section 12) : ses
+# groupes, puis une ligne par touche. Pas les touches des sprints 6 et 7.
+[keys]
+title = "Raccourcis"
+read = "Lire"
+search = "Chercher"
+next = "conversation suivante"
+previous = "précédente"
+open = "ouvrir"
+fold = "déplier ou replier un pli"
+back = "revenir à la liste"
+plain = "texte brut d’un mail mis en page, et retour"
+scroll = "faire défiler le mail"
+links = "lien suivant ou précédent"
+copy = "copier la sélection"
+accounts = "changer de compte"
+find = "chercher"
+run = "lancer la recherche"
+leave = "revenir à la boîte"
+keys = "ces raccourcis"

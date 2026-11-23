@@ -48,6 +48,7 @@ zip = { version = "9.8.1", default-features = false, features = ["deflate-flate2
 # spike 5 used; MPL-2.0 underneath (stylo, cssparser, selectors), each
 # crate unmodified and named in deny.toml.
 accesskit = { version = "0.25.2", features = ["serde"] }
+accesskit_unix = "0.24.1"
 ammonia = "4.2.5"
 anyrender = "0.14.0"
 anyrender_vello_cpu = "0.18.0"

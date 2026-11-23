@@ -90,7 +90,10 @@ pub(crate) async fn report(daemon: &Arc<Daemon>, peer: &Peer) -> Result<Value, P
         text.push('\n');
     }
     if let Some(errno) = status.reader_refused {
-        let _ = writeln!(text, "\nreader: without namespaces of its own (errno {errno})");
+        let _ = writeln!(
+            text,
+            "\nreader: without namespaces of its own (errno {errno})"
+        );
     }
     tracing::info!("report asked");
     answer(ReportAnswer { report: text })
@@ -142,7 +145,10 @@ pub(crate) fn reader_refused(daemon: &Daemon, peer: &Peer, errno: i32) -> Result
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .replace(errno);
     if before.is_none() {
-        tracing::warn!(errno, "the window's reader runs without namespaces of its own");
+        tracing::warn!(
+            errno,
+            "the window's reader runs without namespaces of its own"
+        );
     }
     answer(DoneAnswer {
         words: "The reader's confinement is noted for hocus-owl status.".to_owned(),

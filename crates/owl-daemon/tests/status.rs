@@ -49,10 +49,19 @@ fn the_usage_is_the_window_status_check_and_mcp() {
         .map(|l| l.strip_prefix("usage: ").unwrap_or(l))
         .filter_map(|l| l.strip_prefix("hocus-owl "))
         // The window's line: the command alone, then what it does.
-        .map(|l| if l.starts_with("  ") { "" } else { l.split(' ').next().unwrap_or(l) })
+        .map(|l| {
+            if l.starts_with("  ") {
+                ""
+            } else {
+                l.split(' ').next().unwrap_or(l)
+            }
+        })
         .collect();
     assert_eq!(commands, ["", "status", "check", "mcp"], "{usage}");
-    assert!(!usage.contains("dev") && !usage.contains("pause"), "{usage}");
+    assert!(
+        !usage.contains("dev") && !usage.contains("pause"),
+        "{usage}"
+    );
     for gone in [
         &["dev", "search", "travail", "devis"][..],
         &["dev", "add-account", "--help"],

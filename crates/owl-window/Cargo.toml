@@ -14,6 +14,9 @@ name = "hocus-owl-window"
 path = "src/main.rs"
 
 [dependencies]
+# Our own accessibility tree, handed to AT-SPI (decision 0001, spike 3).
+accesskit.workspace = true
+accesskit_unix.workspace = true
 # wgpu, and tiny-skia where no GPU works (spike 1); Wayland and X11; the
 # mockup's blending (CSS's, in gamma space); tokio, the link's runtime;
 # the mockup's icons as SVG; a canvas where the look draws (the copy's

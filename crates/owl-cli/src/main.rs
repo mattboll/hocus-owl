@@ -12,8 +12,8 @@ use std::process::ExitCode;
 
 use owl_config::Paths;
 use owl_link::{
-    CallError, Client, Hello, LinkError, PROTOCOL, Phase, Request,
-    ShowAnswer, StatusAnswer, SyncState, SyncStatus, WireStatus,
+    CallError, Client, Hello, LinkError, PROTOCOL, Phase, Request, ShowAnswer, StatusAnswer,
+    SyncState, SyncStatus, WireStatus,
 };
 use owl_types::{AccountId, AgentName, Origin};
 
