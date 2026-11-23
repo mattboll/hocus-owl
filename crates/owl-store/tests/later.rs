@@ -433,6 +433,48 @@ fn a_conversation_put_back_elsewhere_is_marked_and_sorted_then() {
     assert_eq!(store.marks(ARCHIVED).unwrap(), None);
 }
 
+/// A catch-up that read the server before our return's answer writes the
+/// conversation out of the inbox again; the next one finds it back: ours,
+/// not "from elsewhere", and still "revenu en retard".
+#[test]
+fn our_own_return_read_late_by_a_catch_up_is_not_from_elsewhere() {
+    let bench = Bench::new();
+    let mut store = seed(&bench);
+    let id = later(&mut store, THREE, UNTIL, DAY);
+    send(&mut store, id);
+    let due = tick(&mut store, UNTIL + 2 * 3600, None);
+    send(&mut store, due.returned[0]);
+    let catch_up = |store: &mut Store, labels: &[&str]| {
+        let changed: Vec<Changed> = [11, 12]
+            .into_iter()
+            .map(|uid| Changed {
+                uid,
+                flags: None,
+                labels: Some(labels.iter().map(|l| (*l).to_owned()).collect()),
+            })
+            .collect();
+        store
+            .caught_up(&CaughtUp {
+                mailbox: "[Gmail]/All Mail",
+                validity: UidValidity(NonZeroU32::new(7).unwrap()),
+                changed: &changed,
+                gone: &[],
+                highest_modseq: None,
+                uid_next: None,
+                exists: None,
+                full_read_at: None,
+            })
+            .unwrap();
+    };
+    catch_up(&mut store, &[DAY]);
+    catch_up(&mut store, &["\\Inbox"]);
+    let marks = store.marks(THREE).unwrap().unwrap();
+    assert!(marks.back_late && !marks.back_elsewhere, "{marks:?}");
+    // Nor does the stale label make it come back again.
+    catch_up(&mut store, &[DAY]);
+    assert!(tick(&mut store, UNTIL + 3 * 3600, None).returned.is_empty());
+}
+
 /// Only a past day's label hocus-owl created, that nothing here carries
 /// nor names, is offered for removal.
 #[test]

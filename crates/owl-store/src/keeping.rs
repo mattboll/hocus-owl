@@ -265,10 +265,11 @@ impl Store {
 
 /// Conversations put back in the inbox elsewhere (S15): Gmail's own snooze
 /// returning, the phone's "move to inbox". hocus-owl holds no record on
-/// them: a message a gesture of ours not settled yet puts back is ours,
-/// and our returns write the server's answer before any catch-up reads it.
-/// A message new here is new mail, not a return: only messages stored
-/// before get here.
+/// them: a message a gesture of ours not settled yet changes the inbox of
+/// is ours, and so is one the last of our records on its inbox put back
+/// (a catch-up that read the server before our answer may have written
+/// it out again meanwhile). A message new here is new mail, not a return:
+/// only messages stored before get here.
 fn back_elsewhere(tx: &rusqlite::Transaction<'_>, messages: &[i64]) -> Result<(), StoreError> {
     let err = StoreError::sqlite;
     let mut seen = std::collections::BTreeSet::new();
@@ -280,6 +281,11 @@ fn back_elsewhere(tx: &rusqlite::Transaction<'_>, messages: &[i64]) -> Result<()
                                 WHERE t.message = m.id
                                   AND j.state IN ('recorded', 'waiting', 'sending', 'checking')
                                   AND json_type(t.before, '$.inbox') IS NOT NULL)
+                        OR coalesce((SELECT NOT json_extract(t.before, '$.inbox')
+                                     FROM journal_targets t JOIN journal j ON j.id = t.record
+                                     WHERE t.message = m.id AND t.state = 'done'
+                                       AND json_type(t.before, '$.inbox') IS NOT NULL
+                                     ORDER BY j.id DESC LIMIT 1), 0)
                  FROM messages m WHERE m.id = ?1",
                 params![message],
                 |r| Ok((r.get(0)?, r.get(1)?)),
