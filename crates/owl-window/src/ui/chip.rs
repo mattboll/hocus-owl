@@ -20,6 +20,10 @@ pub enum Kind {
     Gone,
     /// A gesture the server refused ("pas fait sur Gmail"): `.c-wait`.
     Refused,
+    /// Back in the inbox ("revenu", "de retour dans la boîte"): `.c-back`.
+    Back,
+    /// Set aside ("revient demain 9:00"): `.c-later`.
+    Later,
 }
 
 pub fn chip<'a, Message: 'a>(
@@ -59,6 +63,22 @@ pub fn chip<'a, Message: 'a>(
             Some(t.you_bg),
             None,
             None,
+            7.0,
+        ),
+        Kind::Back => (
+            t.back_t,
+            fonts::MANROPE_BOLD,
+            Some(t.back_bg),
+            None,
+            Some(Icon::Clock),
+            7.0,
+        ),
+        Kind::Later => (
+            t.text2,
+            fonts::MANROPE_SEMIBOLD,
+            Some(t.soft),
+            None,
+            Some(Icon::Clock),
             7.0,
         ),
     };

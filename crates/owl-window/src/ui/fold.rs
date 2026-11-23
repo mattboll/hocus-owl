@@ -128,8 +128,8 @@ fn piece<'a, Message: 'a>(
     .into()
 }
 
-/// A fold's head: its source's title and count, the line under it (the
-/// newest mail's subject; an agent's detail from Sprint 6), the chevron.
+/// A fold's head: its source's title and count, the line under it (what
+/// agents counted, its source), "Lire et ranger", the chevron.
 pub struct Head<Message> {
     look: Look,
     title: String,
@@ -138,6 +138,7 @@ pub struct Head<Message> {
     open: bool,
     cursor: bool,
     on_press: Option<Message>,
+    archive: Option<(String, Message)>,
 }
 
 pub fn fold_head<Message>(
@@ -154,10 +155,17 @@ pub fn fold_head<Message>(
         open: false,
         cursor: false,
         on_press: None,
+        archive: None,
     }
 }
 
 impl<Message> Head<Message> {
+    /// Its button before the chevron (`.fa .btn`): every mail it lists.
+    pub fn archive(mut self, words: impl Into<String>, message: Message) -> Self {
+        self.archive = Some((words.into(), message));
+        self
+    }
+
     pub fn open(mut self, open: bool) -> Self {
         self.open = open;
         self
@@ -205,13 +213,19 @@ impl<'a, Message: Clone + 'a> From<Head<Message>> for Element<'a, Message> {
         } else {
             Icon::Chevron
         };
-        let content = row![
-            avatar(look, &h.title).automated(),
-            lines,
-            icon(chevron, 14.0, t.faint),
-        ]
-        .spacing(9)
-        .align_y(Alignment::Center);
+        let mut tail = row![].spacing(4).align_y(Alignment::Center);
+        if let Some((words, message)) = h.archive {
+            tail = tail.push(
+                crate::ui::button(look, words)
+                    .small()
+                    .icon(Icon::Archive)
+                    .on_press(message),
+            );
+        }
+        tail = tail.push(icon(chevron, 14.0, t.faint));
+        let content = row![avatar(look, &h.title).automated(), lines, tail]
+            .spacing(9)
+            .align_y(Alignment::Center);
         let cursor = h.cursor;
         let radius = if h.open {
             Radius::new(0.0)
