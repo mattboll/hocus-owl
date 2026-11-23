@@ -159,6 +159,11 @@ pub enum Refusal {
         record: i64,
         dropped: bool,
     },
+    /// `trash` in an account whose server has no `\Trash` mailbox: no
+    /// Corbeille there (triage.md section 11).
+    NoTrash {
+        account: String,
+    },
 }
 
 impl Refusal {
@@ -182,6 +187,7 @@ impl Refusal {
             Refusal::NothingToUndo { .. } => "nothing_to_undo",
             Refusal::NoSuchRecord { .. } => "no_such_record",
             Refusal::NotRefused { .. } => "not_refused",
+            Refusal::NoTrash { .. } => "no_trash",
         }
     }
 }
@@ -278,6 +284,11 @@ impl fmt::Display for Refusal {
                     "Gesture {record} was not refused: there is nothing to send again."
                 )
             }
+            Refusal::NoTrash { account } => write!(
+                f,
+                "The server of \"{account}\" has no Trash: hocus-owl puts nothing in a Trash \
+                 there, and deletes nothing."
+            ),
         }
     }
 }
