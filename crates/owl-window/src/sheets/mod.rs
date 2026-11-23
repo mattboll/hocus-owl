@@ -414,7 +414,7 @@ impl Sheets {
                 _ => Effect::None,
             },
             Msg::Reconnect(msg) => match &mut self.open {
-                Some(Open::Reconnect(r)) => r.update(msg, ctx.lang),
+                Some(Open::Reconnect(r)) => r.update(msg),
                 _ => Effect::None,
             },
             Msg::Settings(msg) => match &mut self.open {

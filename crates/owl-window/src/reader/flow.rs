@@ -196,7 +196,7 @@ impl Reader {
 
     /// The images of `message` allowed or no longer: fetched when they
     /// are and are not here yet, else the mail drawn without them.
-    pub(super) fn images_changed(&mut self, message: LocalId, _cx: &Ctx<'_>) -> Task<Msg> {
+    pub(super) fn images_changed(&mut self, message: LocalId) -> Task<Msg> {
         let fetched = self.mail(message).is_some_and(|m| m.images.is_some());
         if !self.images_allowed(message) || fetched {
             self.reload(message);
@@ -406,7 +406,7 @@ impl Reader {
             })
     }
 
-    pub(super) fn page(&mut self, id: u64, event: PageEvent, _cx: &Ctx<'_>) -> Task<Msg> {
+    pub(super) fn page(&mut self, id: u64, event: PageEvent) -> Task<Msg> {
         match event {
             PageEvent::Paint { y, height } => {
                 let Some(message) = self.mail_of_doc(id) else {

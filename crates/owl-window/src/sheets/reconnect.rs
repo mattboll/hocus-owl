@@ -143,7 +143,7 @@ impl Reconnect {
         }
     }
 
-    pub(super) fn update(&mut self, msg: Msg, _lang: Lang) -> Effect {
+    pub(super) fn update(&mut self, msg: Msg) -> Effect {
         match (msg, &mut self.step) {
             (Msg::OpenOnlineAccounts, Step::Gnome) => {
                 self.step = Step::Waiting {

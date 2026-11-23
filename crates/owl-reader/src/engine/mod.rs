@@ -145,7 +145,7 @@ fn handle(docs: &mut HashMap<u64, Doc>, fonts: &FontContext, request: Request) -
 
 /// The colour around the page: the window's reading pane's (`--paper`),
 /// a mail's card on it, our pages in it.
-fn background(theme: Theme, _source: Source) -> Color {
+fn background(theme: Theme) -> Color {
     match theme {
         Theme::Light => Color::from_rgb8(0xff, 0xff, 0xff),
         Theme::Dark => Color::from_rgb8(0x18, 0x1d, 0x2b),
@@ -208,7 +208,7 @@ fn lay_out(load: Load, fonts: &FontContext) -> (Doc, LaidOut) {
                 Source::Generated,
                 &pane,
                 theme,
-                background(theme, Source::Generated),
+                background(theme),
             );
             let links = links_of(&found);
             let result = laid_out(&doc, Vec::new(), 0, links, inspection.tree);
@@ -224,14 +224,8 @@ fn lay_out(load: Load, fonts: &FontContext) -> (Doc, LaidOut) {
             } else {
                 Theme::Light
             };
-            let (mail, mail_view) = Doc::new(
-                id,
-                &page,
-                Source::Mail,
-                &pane,
-                paper,
-                background(theme, Source::Mail),
-            );
+            let (mail, mail_view) =
+                Doc::new(id, &page, Source::Mail, &pane, paper, background(theme));
             let links = links_of(&mail_view.links);
             if !plain {
                 let result = laid_out(
@@ -269,7 +263,7 @@ fn lay_out(load: Load, fonts: &FontContext) -> (Doc, LaidOut) {
                 Source::Generated,
                 &pane,
                 theme,
-                background(theme, Source::Generated),
+                background(theme),
             );
             let result = laid_out(
                 &doc,

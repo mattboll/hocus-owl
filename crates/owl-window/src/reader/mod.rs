@@ -688,7 +688,7 @@ impl Reader {
                 self.load(message);
                 Task::none()
             }
-            Msg::Page(doc, event) => self.page(doc, event, cx),
+            Msg::Page(doc, event) => self.page(doc, event),
             Msg::Toggle(message) => {
                 let open = self.mail(message).is_some_and(|m| m.open);
                 if open {
@@ -705,7 +705,7 @@ impl Reader {
                 if let Some(shown) = &self.shown {
                     self.images_once.insert((shown.account.clone(), message));
                 }
-                self.images_changed(message, cx)
+                self.images_changed(message)
             }
             Msg::ImagesAlways(message) => {
                 let Some((client, account)) = self.asking(cx) else {
