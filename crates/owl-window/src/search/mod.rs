@@ -776,13 +776,7 @@ fn open_cursor(shown: &mut Shown) {
 
 /// Scrolls so that item `at` shows whole, below the sticky header.
 fn reveal(shown: &mut Shown, at: usize) -> Task<Msg> {
-    let top = shown.heights.top(at);
-    let bottom = top + shown.heights.height(at);
-    let offset = if top - day_header::HEIGHT < shown.offset {
-        (top - day_header::HEIGHT).max(0.0)
-    } else if bottom > shown.offset + shown.height {
-        bottom - shown.height
-    } else {
+    let Some(offset) = day_header::reveal(&shown.heights, at, shown.offset, shown.height) else {
         return Task::none();
     };
     shown.offset = offset.min(shown.heights.total() - shown.height).max(0.0);

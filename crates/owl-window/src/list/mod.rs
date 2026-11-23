@@ -11,7 +11,7 @@ mod view;
 
 pub(crate) use described::row_words;
 pub(crate) use view::reason;
-pub use view::{Context, WIDTH};
+pub use view::{Context, WIDTH, pane};
 pub(crate) use view::{Shown, conversation_row};
 
 use std::collections::{HashMap, HashSet};
@@ -688,13 +688,7 @@ impl List {
 
     /// Scrolls so that item `at` shows whole, below the sticky header.
     fn reveal(&mut self, at: usize) -> Task<Message> {
-        let top = self.heights.top(at);
-        let bottom = top + self.heights.height(at);
-        let offset = if top - day_header::HEIGHT < self.offset {
-            (top - day_header::HEIGHT).max(0.0)
-        } else if bottom > self.offset + self.height {
-            bottom - self.height
-        } else {
+        let Some(offset) = day_header::reveal(&self.heights, at, self.offset, self.height) else {
             return Task::none();
         };
         self.offset = self.clamp(offset);
