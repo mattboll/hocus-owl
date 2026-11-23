@@ -1,0 +1,188 @@
+//! A mail's remote images (window-reading.md, section 6; CONT-07): none
+//! before a gesture; "Afficher pour ce mail" until the window closes, or
+//! always for a sender the account allows, asked of the background
+//! process; fetched by the window's worker, the mail laid out again with
+//! them.
+
+use iced::Task;
+use owl_link::{AccountRights, Request as LinkRequest};
+use owl_types::LocalId;
+
+use super::{Body, Ctx, Msg, Reader, allowed_by_sender, always_offered, ask};
+
+impl Reader {
+    /// "Afficher pour ce mail": its images, until the window closes.
+    pub(super) fn allow_once(&mut self, message: LocalId) -> Task<Msg> {
+        if let Some(shown) = &self.shown {
+            self.images_once.insert((shown.account.clone(), message));
+        }
+        self.images_changed(message)
+    }
+
+    /// "Toujours pour <adresse>": asked of the background process,
+    /// whose accounts' event then shows them.
+    pub(super) fn allow_always(&mut self, message: LocalId, cx: &Ctx<'_>) -> Task<Msg> {
+        let Some((client, account)) = self.asking(cx) else {
+            return Task::none();
+        };
+        if !self.mail(message).is_some_and(always_offered) {
+            return Task::none();
+        }
+        ask(
+            client,
+            LinkRequest::AllowImages {
+                account,
+                message,
+                on: true,
+            },
+        )
+    }
+
+    /// Its images no longer shown: neither once nor for its sender.
+    pub(super) fn images_off(&mut self, message: LocalId, cx: &Ctx<'_>) -> Task<Msg> {
+        let mut tasks = Vec::new();
+        if let Some(shown) = &self.shown {
+            let account = shown.account.clone();
+            self.images_once.remove(&(account.clone(), message));
+            let by_sender = self
+                .mail(message)
+                .is_some_and(|m| allowed_by_sender(m, cx.account));
+            if by_sender && let Some(client) = cx.client.clone() {
+                tasks.push(ask(
+                    client,
+                    LinkRequest::AllowImages {
+                        account,
+                        message,
+                        on: false,
+                    },
+                ));
+            }
+        }
+        if let Some(mail) = self.mail_mut(message) {
+            mail.images = None;
+            mail.images_failed = 0;
+        }
+        self.reload(message);
+        Task::batch(tasks)
+    }
+
+    /// The worker's images for `message`: the mail laid out with those
+    /// that came, the others counted.
+    pub(super) fn fetched(
+        &mut self,
+        generation: u64,
+        message: LocalId,
+        images: Vec<(String, Option<Vec<u8>>)>,
+    ) -> Task<Msg> {
+        if !self.generation_is(generation) {
+            return Task::none();
+        }
+        if let Some(mail) = self.mail_mut(message) {
+            mail.fetching = false;
+            mail.images_failed = images.iter().filter(|(_, b)| b.is_none()).count();
+            mail.images = Some(
+                images
+                    .into_iter()
+                    .filter_map(|(url, bytes)| Some((url, bytes?)))
+                    .collect(),
+            );
+        }
+        self.reload(message);
+        Task::none()
+    }
+
+    /// Whether `message`'s remote images show: once, until the window
+    /// closes, or for its sender.
+    pub(super) fn images_allowed(&self, message: LocalId) -> bool {
+        let Some(shown) = &self.shown else {
+            return false;
+        };
+        self.images_once.contains(&(shown.account.clone(), message))
+            || self.mail(message).is_some_and(|m| m.by_sender)
+    }
+
+    /// The images of `message` allowed or no longer: fetched when they
+    /// are and are not here yet, else the mail drawn without them.
+    pub(super) fn images_changed(&mut self, message: LocalId) -> Task<Msg> {
+        let fetched = self.mail(message).is_some_and(|m| m.images.is_some());
+        if !self.images_allowed(message) || fetched {
+            self.reload(message);
+            return Task::none();
+        }
+        self.fetch_images(message)
+    }
+
+    /// The remote images the reader left out of `message`, fetched by the
+    /// window's worker: only once they are allowed.
+    pub(super) fn fetch_images(&mut self, message: LocalId) -> Task<Msg> {
+        if !self.images_allowed(message) {
+            return Task::none();
+        }
+        let generation = self.generation;
+        let web = self.setup.desktop.web.clone();
+        let Some(mail) = self.mail_mut(message) else {
+            return Task::none();
+        };
+        // Fetched already: drawn with them when the layout lacks them.
+        if mail.fetching || mail.images.is_some() {
+            return Task::none();
+        }
+        let remote: Vec<String> = match &mail.body {
+            Body::Read { doc: Some(doc), .. } => doc
+                .laid
+                .as_ref()
+                .map(|l| l.remote.clone())
+                .unwrap_or_default(),
+            _ => Vec::new(),
+        };
+        let urls: Vec<String> = remote
+            .into_iter()
+            .filter(|u| {
+                let lower = u.to_ascii_lowercase();
+                lower.starts_with("http://") || lower.starts_with("https://")
+            })
+            .collect();
+        if urls.is_empty() {
+            return Task::none();
+        }
+        mail.fetching = true;
+        Task::perform(async move { web.fetch_all(urls).await }, move |images| {
+            Msg::Fetched {
+                generation,
+                message,
+                images,
+            }
+        })
+    }
+
+    /// The account's settings changed: images allowed for a sender now
+    /// fetched, those no longer drawn without them.
+    pub fn accounts(&mut self, account: Option<&AccountRights>) -> Task<Msg> {
+        let Some(shown) = &mut self.shown else {
+            return Task::none();
+        };
+        let mut changed = Vec::new();
+        for mail in &mut shown.mails {
+            let now = allowed_by_sender(mail, account);
+            if now != mail.by_sender {
+                mail.by_sender = now;
+                changed.push(mail.read.id);
+            }
+        }
+        let tasks: Vec<Task<Msg>> = changed
+            .into_iter()
+            .map(|message| {
+                if self.images_allowed(message) {
+                    self.fetch_images(message)
+                } else {
+                    if let Some(mail) = self.mail_mut(message) {
+                        mail.images = None;
+                    }
+                    self.reload(message);
+                    Task::none()
+                }
+            })
+            .collect();
+        Task::batch(tasks)
+    }
+}

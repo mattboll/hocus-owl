@@ -1,10 +1,10 @@
 //! The reader's flows: a conversation read, its mails laid out and
-//! painted, the pointer, the keys, links, images, attachments, "Pas pour
+//! painted, the pointer, the keys, links, attachments, "Pas pour
 //! les agents".
 
 use iced::Task;
 use iced::widget::scrollable::AbsoluteOffset;
-use owl_link::{AccountRights, Request as LinkRequest};
+use owl_link::{CallError, FetchNowAnswer, Request as LinkRequest};
 use owl_reader::{Body as ReaderBody, ErrorCode, Event, Load, PointerKind, Request, Theme};
 use owl_types::LocalId;
 use owl_words::{Lang, reader as words};
@@ -182,101 +182,6 @@ impl Reader {
     fn forget_tiles(&mut self, doc: &Doc) {
         let bytes: usize = doc.tiles.values().map(|t| (t.w * t.h * 4) as usize).sum();
         self.tiles_bytes = self.tiles_bytes.saturating_sub(bytes);
-    }
-
-    /// Whether `message`'s remote images show: once, until the window
-    /// closes, or for its sender.
-    pub(super) fn images_allowed(&self, message: LocalId) -> bool {
-        let Some(shown) = &self.shown else {
-            return false;
-        };
-        self.images_once.contains(&(shown.account.clone(), message))
-            || self.mail(message).is_some_and(|m| m.by_sender)
-    }
-
-    /// The images of `message` allowed or no longer: fetched when they
-    /// are and are not here yet, else the mail drawn without them.
-    pub(super) fn images_changed(&mut self, message: LocalId) -> Task<Msg> {
-        let fetched = self.mail(message).is_some_and(|m| m.images.is_some());
-        if !self.images_allowed(message) || fetched {
-            self.reload(message);
-            return Task::none();
-        }
-        self.fetch_images(message)
-    }
-
-    /// The remote images the reader left out of `message`, fetched by the
-    /// window's worker: only once they are allowed.
-    fn fetch_images(&mut self, message: LocalId) -> Task<Msg> {
-        if !self.images_allowed(message) {
-            return Task::none();
-        }
-        let generation = self.generation;
-        let web = self.setup.desktop.web.clone();
-        let Some(mail) = self.mail_mut(message) else {
-            return Task::none();
-        };
-        // Fetched already: drawn with them when the layout lacks them.
-        if mail.fetching || mail.images.is_some() {
-            return Task::none();
-        }
-        let remote: Vec<String> = match &mail.body {
-            Body::Read { doc: Some(doc), .. } => doc
-                .laid
-                .as_ref()
-                .map(|l| l.remote.clone())
-                .unwrap_or_default(),
-            _ => Vec::new(),
-        };
-        let urls: Vec<String> = remote
-            .into_iter()
-            .filter(|u| {
-                let lower = u.to_ascii_lowercase();
-                lower.starts_with("http://") || lower.starts_with("https://")
-            })
-            .collect();
-        if urls.is_empty() {
-            return Task::none();
-        }
-        mail.fetching = true;
-        Task::perform(async move { web.fetch_all(urls).await }, move |images| {
-            Msg::Fetched {
-                generation,
-                message,
-                images,
-            }
-        })
-    }
-
-    /// The account's settings changed: images allowed for a sender now
-    /// fetched, those no longer drawn without them.
-    pub fn accounts(&mut self, account: Option<&AccountRights>) -> Task<Msg> {
-        let Some(shown) = &mut self.shown else {
-            return Task::none();
-        };
-        let mut changed = Vec::new();
-        for mail in &mut shown.mails {
-            let now = allowed_by_sender(mail, account);
-            if now != mail.by_sender {
-                mail.by_sender = now;
-                changed.push(mail.read.id);
-            }
-        }
-        let tasks: Vec<Task<Msg>> = changed
-            .into_iter()
-            .map(|message| {
-                if self.images_allowed(message) {
-                    self.fetch_images(message)
-                } else {
-                    if let Some(mail) = self.mail_mut(message) {
-                        mail.images = None;
-                    }
-                    self.reload(message);
-                    Task::none()
-                }
-            })
-            .collect();
-        Task::batch(tasks)
     }
 
     pub(super) fn event(&mut self, event: Event) -> Task<Msg> {
@@ -600,6 +505,56 @@ impl Reader {
                 _ => Msg::Done,
             }
         })
+    }
+
+    /// "Le copier maintenant": a mail whose body is not copied yet, asked
+    /// of the background process.
+    pub(super) fn fetch_now(&mut self, message: LocalId, cx: &Ctx<'_>) -> Task<Msg> {
+        let Some((client, account)) = self.asking(cx) else {
+            return Task::none();
+        };
+        let generation = self.generation;
+        if let Some(mail) = self.mail_mut(message) {
+            mail.fetch_now = FetchNow::Asking;
+        }
+        let lang = cx.lang;
+        Task::perform(
+            async move {
+                client
+                    .typed::<FetchNowAnswer>(LinkRequest::FetchNow { account, message })
+                    .await
+            },
+            move |answer| Msg::FetchedNow {
+                generation,
+                message,
+                answer: answer.map_err(|e| match e {
+                    CallError::Answer(problem) => crate::words::refusal(lang, &problem).to_owned(),
+                    CallError::Link(_) => owl_words::refusal::OTHER.get(lang).to_owned(),
+                }),
+            },
+        )
+    }
+
+    /// What the background process answered "Le copier maintenant".
+    pub(super) fn fetched_now(
+        &mut self,
+        generation: u64,
+        message: LocalId,
+        answer: Result<FetchNowAnswer, String>,
+    ) -> Task<Msg> {
+        if !self.generation_is(generation) {
+            return Task::none();
+        }
+        let Some(mail) = self.mail_mut(message) else {
+            return Task::none();
+        };
+        mail.fetch_now = match answer {
+            // Whole: a `changed` redraws it; until then, asked.
+            Ok(answer) if answer.whole => FetchNow::Asking,
+            Ok(answer) => FetchNow::Said(answer.words),
+            Err(words) => FetchNow::Said(words),
+        };
+        Task::none()
     }
 
     /// An attachment opened from a private copy, or saved; a program only
