@@ -138,6 +138,9 @@ pub struct GestureSession {
     /// The archive folder on a plain server, on the wire and for people,
     /// and whether the server listed it.
     archive: Option<Archive>,
+    /// The `\Trash` and `\All` mailboxes, on the wire.
+    trash: Option<String>,
+    all: Option<String>,
 }
 
 /// A plain server's archive folder.
@@ -173,6 +176,7 @@ impl GestureSession {
             uidplus: read.has("UIDPLUS"),
             ..Rules::default()
         };
+        let (mut trash, mut all) = (None, None);
         for mailbox in &mailboxes {
             match mailbox.role {
                 None | Some(Role::Inbox) => {}
@@ -182,6 +186,21 @@ impl GestureSession {
                     }
                     rules.special.insert(mailbox.wire.clone());
                 }
+            }
+            match mailbox.role {
+                Some(Role::Trash) if mailbox.selectable => {
+                    rules.trash.insert(mailbox.wire.clone());
+                    trash.get_or_insert_with(|| mailbox.wire.clone());
+                }
+                Some(Role::All) if mailbox.selectable => {
+                    all.get_or_insert_with(|| mailbox.wire.clone());
+                }
+                // Back out of the Trash to where a gesture took it from: a
+                // plain server's folders (section 11).
+                None | Some(Role::Sent | Role::Archive) if !rules.gmail && mailbox.selectable => {
+                    rules.returns.insert(mailbox.wire.clone());
+                }
+                _ => {}
             }
         }
         let archive = if rules.gmail {
@@ -223,7 +242,29 @@ impl GestureSession {
             later_root,
             delimiter,
             archive,
+            trash,
+            all,
         })
+    }
+
+    /// The `\Trash` mailbox on the wire: without one, no Corbeille
+    /// (triage.md section 11).
+    pub fn trash(&self) -> Option<&str> {
+        self.trash.as_deref()
+    }
+
+    /// Gmail's `\All` on the wire.
+    pub fn all_mail(&self) -> Option<&str> {
+        self.all.as_deref()
+    }
+
+    /// Whether mail may go back out of the Trash to `wire`, where a Trash
+    /// gesture took it from: INBOX, `\All`, the archive folder, and on a
+    /// plain server its own folders, `\Sent` and `\Archive`.
+    pub fn returns_to(&self, wire: &str) -> bool {
+        wire.eq_ignore_ascii_case("INBOX")
+            || self.rules.destinations.contains(wire)
+            || self.rules.returns.contains(wire)
     }
 
     /// A plain server's archive folder, on the wire (section 2): the
@@ -336,7 +377,8 @@ impl GestureSession {
     }
 
     /// `UID MOVE` of `uids` to INBOX, `\All`, `\Trash`, the archive folder
-    /// or a Plus tard folder (`to`, on the wire).
+    /// or a Plus tard folder (`to`, on the wire); out of the Trash, on a
+    /// plain server, also to the folder a Trash gesture took them from.
     pub async fn uid_move(&mut self, uids: &[u32], to: &str) -> Result<Moved> {
         const DURING: &str = "UID MOVE";
         self.need_writable(DURING)?;

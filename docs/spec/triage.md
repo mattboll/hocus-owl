@@ -492,7 +492,7 @@ reading verbs and only:
 |---|---|
 | `SELECT`, `UNSELECT` | any synced mailbox; never `CLOSE` |
 | `UID STORE` | items `+FLAGS`, `-FLAGS`, `+X-GM-LABELS`, `-X-GM-LABELS` (never the bare forms, which replace: SYNC-40), optionally `(UNCHANGEDSINCE n)`; `\Deleted` only on a plain server, inside a move without MOVE (below); never `\Deleted` on Gmail |
-| `UID MOVE` | to INBOX, `\All`, `\Trash`, the archive folder, a Plus tard folder |
+| `UID MOVE` | to INBOX, `\All`, `\Trash`, the archive folder, a Plus tard folder; on a plain server, out of `\Trash` (selected) also to a listed folder, `\Sent` or `\Archive`: back where the Trash took it from (section 11) |
 | `UID COPY`, `UID EXPUNGE` | plain servers without MOVE only, for one move: copy, check `COPYUID`, `+FLAGS (\Deleted)`, `UID EXPUNGE` of exactly those UIDs (SYNC-04) |
 | `CREATE` | a Plus tard folder, the archive folder, the mark's label: names hocus-owl owns |
 | `DELETE` | Gmail only: a `Plus tard/<date>` label hocus-owl created, its date past, `STATUS` 0 just before |

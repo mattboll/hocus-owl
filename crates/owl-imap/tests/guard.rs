@@ -221,6 +221,8 @@ fn gmail() -> Rules {
         later: vec!["Plus tard/".to_owned(), "Later/".to_owned()],
         creatable: names(&["Marqu&AOk- important"]),
         created: names(&["Plus tard/2026-11-20"]),
+        trash: names(&["[Gmail]/Corbeille"]),
+        returns: BTreeSet::new(),
     }
 }
 
@@ -236,6 +238,8 @@ fn plain() -> Rules {
         later: vec!["Plus tard/".to_owned()],
         creatable: names(&["Archives"]),
         created: names(&["Plus tard/2026-11-20"]),
+        trash: names(&["Trash"]),
+        returns: names(&["Projets", "Sent", "Archives"]),
     }
 }
 
@@ -284,9 +288,14 @@ const PLAIN_WITHOUT_MOVE_ALLOWED: &[&str] = &[
     "a1 UID STORE 3 +FLAGS ($Important)\r\n",
     "a1 UID STORE 3 -FLAGS (\\Seen $Important)\r\n",
     "a1 CREATE \"Archives\"\r\n",
+    // Out of the Trash, back to the folder a Trash gesture took it from.
+    "a1 SELECT \"Trash\"\r\na2 UID COPY 3 \"Projets\"\r\na3 UID STORE 3 +FLAGS (\\Deleted)\r\na4 UID EXPUNGE 3\r\n",
 ];
 
 const PLAIN_ALLOWED: &[&str] = &[
+    // Out of the Trash, back to the folder a Trash gesture took it from.
+    "a1 SELECT \"Trash\" (CONDSTORE)\r\na2 UID MOVE 3 \"Projets\"\r\n",
+    "a1 SELECT \"Trash\"\r\na2 uid move 3:4 \"Sent\"\r\na3 UID MOVE 5 \"Projets\"\r\n",
     "a1 UID MOVE 3 \"Archives\"\r\n",
     "a1 UID MOVE 3 \"Plus tard/2026-12-03\"\r\n",
     "a1 UID MOVE 3 \"inbox\"\r\n",
@@ -382,6 +391,15 @@ const GMAIL_REFUSED: &[(&str, &str)] = &[
     ("a1 UID MOVE 1:* \"[Gmail]/Corbeille\"\r\n", "UID MOVE"),
     ("a1 UID MOVE 3 INBOX\r\n", "UID MOVE"),
     ("a1 MOVE 3 \"INBOX\"\r\n", "MOVE"),
+    // Gmail's way out of the Trash is INBOX or All Mail, never a label.
+    (
+        "a1 SELECT \"[Gmail]/Corbeille\"\r\na2 UID MOVE 3 \"Projets\"\r\n",
+        "UID MOVE",
+    ),
+    (
+        "a1 SELECT \"[Gmail]/Corbeille\"\r\na2 UID MOVE 3 \"[Gmail]/Messages envoy&AOk-s\"\r\n",
+        "UID MOVE",
+    ),
     // The move by copy is not Gmail's.
     ("a1 UID COPY 3 \"INBOX\"\r\n", "UID COPY"),
     ("a1 UID EXPUNGE 3\r\n", "UID EXPUNGE"),
@@ -406,6 +424,47 @@ const PLAIN_REFUSED: &[(&str, &str)] = &[
     ("a1 UID MOVE 3 \"Projets\"\r\n", "UID MOVE"),
     ("a1 UID MOVE 3 \"Junk\"\r\n", "UID MOVE"),
     ("a1 EXPUNGE\r\n", "EXPUNGE"),
+    // To a folder only out of the Trash, and only to the folders listed.
+    (
+        "a1 SELECT \"INBOX\"\r\na2 UID MOVE 3 \"Projets\"\r\n",
+        "UID MOVE",
+    ),
+    (
+        "a1 SELECT \"Archives\"\r\na2 UID MOVE 3 \"Sent\"\r\n",
+        "UID MOVE",
+    ),
+    (
+        "a1 SELECT \"Trash\"\r\na2 UNSELECT\r\na3 UID MOVE 3 \"Projets\"\r\n",
+        "UID MOVE",
+    ),
+    (
+        "a1 SELECT \"Trash\"\r\na2 EXAMINE \"Sent\"\r\na3 UID MOVE 3 \"Projets\"\r\n",
+        "UID MOVE",
+    ),
+    (
+        "a1 SELECT \"Trash\"\r\na2 SELECT \"Sent\"\r\na3 UID MOVE 3 \"Projets\"\r\n",
+        "UID MOVE",
+    ),
+    (
+        "a1 SELECT \"Trash\"\r\na2 UID MOVE 3 \"Junk\"\r\n",
+        "UID MOVE",
+    ),
+    (
+        "a1 SELECT \"Trash\"\r\na2 UID MOVE 3 \"Drafts\"\r\n",
+        "UID MOVE",
+    ),
+    (
+        "a1 SELECT \"Trash\"\r\na2 UID MOVE 3 \"Inconnu\"\r\n",
+        "UID MOVE",
+    ),
+    (
+        "a1 SELECT \"Trash\"\r\na2 UID MOVE 1:* \"Projets\"\r\n",
+        "UID MOVE",
+    ),
+    (
+        "a1 SELECT \"Trash\"\r\na2 UID COPY 3 \"Projets\"\r\n",
+        "UID COPY",
+    ),
 ];
 
 const PLAIN_WITHOUT_MOVE_REFUSED: &[(&str, &str)] = &[
@@ -441,6 +500,14 @@ const PLAIN_WITHOUT_MOVE_REFUSED: &[(&str, &str)] = &[
     ("a1 UID MOVE 3 \"Archives\"\r\n", "UID MOVE"),
     ("a1 UID COPY 3 \"Projets\"\r\n", "UID COPY"),
     ("a1 UID COPY 1:* \"Archives\"\r\n", "UID COPY"),
+    (
+        "a1 SELECT \"INBOX\"\r\na2 UID COPY 3 \"Projets\"\r\n",
+        "UID COPY",
+    ),
+    (
+        "a1 SELECT \"Trash\"\r\na2 UID MOVE 3 \"Projets\"\r\n",
+        "UID MOVE",
+    ),
 ];
 
 fn passes(rules: &Rules, lines: &[&str]) {

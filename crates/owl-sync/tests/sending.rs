@@ -98,7 +98,7 @@ impl<'s> Lot<'s> {
         }
     }
 
-    fn gmail(&self) -> bool {
+    pub(crate) fn gmail(&self) -> bool {
         self.kind == Kind::Gmail
     }
 
@@ -132,7 +132,7 @@ impl<'s> Lot<'s> {
         .expect("signed in")
     }
 
-    async fn gestures(&self) -> GestureSession {
+    pub(crate) async fn gestures(&self) -> GestureSession {
         owl_imap::connect_gestures(
             &server(self.bench.proxy.addr()),
             &credentials(),
@@ -202,7 +202,7 @@ impl<'s> Lot<'s> {
     }
 
     /// Sends what waits over a new gesture session.
-    async fn send(&self) -> Result<Sent, CopyError> {
+    pub(crate) async fn send(&self) -> Result<Sent, CopyError> {
         let mut session = self.gestures().await;
         let sent = Sender::new(&*self.storage).send(&mut session).await;
         if sent.is_ok() {
@@ -211,7 +211,7 @@ impl<'s> Lot<'s> {
         sent
     }
 
-    async fn sent(&self) {
+    pub(crate) async fn sent(&self) {
         assert_eq!(self.send().await.expect("sent"), Sent::All);
     }
 
@@ -330,7 +330,7 @@ pub(crate) fn changing(commands: &[Command]) -> Vec<String> {
         .collect()
 }
 
-fn targets(record: &owl_store::Record, state: TargetState) -> usize {
+pub(crate) fn targets(record: &owl_store::Record, state: TargetState) -> usize {
     record.targets.iter().filter(|t| t.state == state).count()
 }
 
@@ -1386,7 +1386,7 @@ fn child() {
 
 /// The gestures a test's process sends, its store on a thread for the
 /// time of each.
-async fn with_store<T: Send + 'static>(
+pub(crate) async fn with_store<T: Send + 'static>(
     bench: &Bench<'_>,
     job: impl FnOnce(&mut owl_store::Store) -> T + Send + 'static,
 ) -> T {

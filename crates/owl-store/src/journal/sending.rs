@@ -8,7 +8,7 @@
 use std::collections::HashMap;
 use std::num::NonZeroU32;
 
-use owl_types::{LocalId, Uid, UidValidity};
+use owl_types::{GmMsgId, LocalId, Uid, UidValidity};
 use rusqlite::{OptionalExtension, Transaction, params};
 
 use super::send::{Outcome, TargetResult};
@@ -280,6 +280,54 @@ impl Store {
         tx.commit()
             .map_err(StoreError::sqlite("committing a settle"))?;
         Ok(Some(super::last_seq(&self.db)?))
+    }
+
+    /// Where the user's last `trash` done took `message` from (section 11):
+    /// the place it was sent from, where "Remettre" and Annuler put it
+    /// back on a plain server.
+    pub fn trash_source(&self, message: LocalId) -> Result<Option<Uid>, StoreError> {
+        let row: Option<(Option<String>, Option<i64>, Option<i64>)> = self
+            .db
+            .query_row(
+                "SELECT t.mailbox, t.uidvalidity, t.uid
+                 FROM journal_targets t JOIN journal j ON j.id = t.record
+                 WHERE t.message = ?1 AND j.kind = 'trash' AND j.actor = 'user'
+                   AND j.state IN ('done', 'undone') AND t.state = 'done'
+                 ORDER BY j.id DESC LIMIT 1",
+                params![message.0],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .optional()
+            .map_err(StoreError::sqlite(
+                "reading where a trash took a message from",
+            ))?;
+        let Some((Some(mailbox), Some(validity), Some(uid))) = row else {
+            return Ok(None);
+        };
+        let place = NonZeroU32::new(validity as u32)
+            .zip(NonZeroU32::new(uid as u32))
+            .map(|(validity, uid)| Uid {
+                mailbox,
+                validity: UidValidity(validity),
+                uid,
+            });
+        Ok(place)
+    }
+
+    /// Gmail gave `message` another `X-GM-MSGID` after a round trip through
+    /// the Trash (sync pitfalls, open question 3): the store follows, unless
+    /// another message already holds that id. Whether it took it.
+    pub fn renumbered(&mut self, message: LocalId, gm: GmMsgId) -> Result<bool, StoreError> {
+        let changed = self
+            .db
+            .execute(
+                "UPDATE messages SET gm_msgid = ?2
+                 WHERE id = ?1 AND gm_msgid IS NOT ?2
+                   AND NOT EXISTS (SELECT 1 FROM messages WHERE gm_msgid = ?2)",
+                params![message.0, gm.0 as i64],
+            )
+            .map_err(StoreError::sqlite("writing a message's Gmail id"))?;
+        Ok(changed > 0)
     }
 
     /// A folder hocus-owl created on the server: the archive folder (section

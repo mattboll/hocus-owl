@@ -42,7 +42,7 @@ mod sending;
 mod targets;
 mod view;
 
-pub use erase::{EraseError, Erased, Kept};
+pub use erase::{EraseError, Erased, Kept, TrashedAndGone};
 pub use feed::{Change, ChangeKind};
 pub(crate) use feed::{add_change, changes_since, last_seq};
 pub use later::{LATE_AFTER, Later, Marks, Tick};
@@ -350,6 +350,11 @@ impl Store {
                 rights.allow(kind)?;
             }
             let args = fields(&tx, gesture)?;
+            if kind == GestureKind::Trash && !has_trash(&tx)? {
+                return Err(GestureError::from(Refusal::NoTrash {
+                    account: rights.account.to_owned(),
+                }));
+            }
             if gesture.messages.is_empty() && gesture.conversations.is_empty() {
                 return Err(GestureError::from(Refusal::NoMessages));
             }
@@ -713,6 +718,17 @@ fn fields(db: &Connection, gesture: &Gesture) -> Result<Args, GestureError> {
         _ => {}
     }
     Ok(args)
+}
+
+/// Whether the server has a `\Trash` mailbox, as the copy listed it:
+/// without one, no Corbeille (section 11).
+fn has_trash(db: &Connection) -> Result<bool, StoreError> {
+    db.query_row(
+        "SELECT EXISTS (SELECT 1 FROM mailboxes WHERE special_use = '\\Trash')",
+        [],
+        |r| r.get(0),
+    )
+    .map_err(StoreError::sqlite("finding the Trash"))
 }
 
 /// A label or folder hocus-owl created (Plus tard's days, the mark, the
