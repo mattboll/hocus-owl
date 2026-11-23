@@ -185,10 +185,10 @@ impl Picker {
         let Some((year, month)) = self.month else {
             return;
         };
-        let index = year * 12 + i32::from(month) - 1 + by;
+        let index = month_index(year, month) + by;
         let (first, last) = reach(clock);
-        let low = first.year() * 12 + i32::from(first.month()) - 1;
-        let high = last.year() * 12 + i32::from(last.month()) - 1;
+        let low = month_index(first.year(), first.month());
+        let high = month_index(last.year(), last.month());
         let index = index.clamp(low, high);
         self.month = Some((index.div_euclid(12), (index.rem_euclid(12) + 1) as u8));
     }
@@ -230,9 +230,9 @@ impl Picker {
             }
             Some((year, month)) => {
                 let (first, last) = reach(clock);
-                let at = |y: i32, m: u8| y * 12 + i32::from(m);
-                let earlier = at(year, month) > at(first.year(), first.month());
-                let later = at(year, month) < at(last.year(), last.month());
+                let at = month_index(year, month);
+                let earlier = at > month_index(first.year(), first.month());
+                let later = at < month_index(last.year(), last.month());
                 let initials = words::DAY_LETTERS.get(lang);
                 let initials: [&str; 7] =
                     std::array::from_fn(|i| initials.get(i).copied().unwrap_or_default());
@@ -267,6 +267,12 @@ pub fn month_title(lang: Lang, year: i32, month: u8) -> String {
         .copied()
         .unwrap_or_default();
     words::month_year(lang, words::MonthYear { month: name, year })
+}
+
+/// Months counted from year 0, January 0: a month's place among the
+/// picker's, to move by and compare.
+fn month_index(year: i32, month: u8) -> i32 {
+    year * 12 + i32::from(month) - 1
 }
 
 #[cfg(test)]

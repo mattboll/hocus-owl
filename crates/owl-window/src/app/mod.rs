@@ -848,13 +848,19 @@ impl Window {
         }
     }
 
+    /// Whether `account` is on Gmail; one not told yet counts as Gmail,
+    /// which offers everything until its rights say otherwise.
+    pub(super) fn is_gmail(&self, account: &AccountId) -> bool {
+        self.rights(account).is_none_or(sidebar::gmail)
+    }
+
     /// What `account`'s server lets the window offer (triage.md, section
     /// 12, choice 7): Gmail everything; a plain server no Ranger, Plus
     /// tard nor Corbeille without UIDPLUS, no Corbeille without `\Trash`,
     /// as its store last saw it.
     pub fn offers(&self, account: &AccountId) -> crate::triage::Offers {
         use crate::triage::Offers;
-        let gmail = self.rights(account).is_none_or(sidebar::gmail);
+        let gmail = self.is_gmail(account);
         match self.sidebar.counts(account) {
             Some(counts) => Offers::of(counts.moves, gmail || counts.trash),
             None => Offers::ALL,

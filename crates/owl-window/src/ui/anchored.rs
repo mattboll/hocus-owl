@@ -21,7 +21,7 @@ pub struct Anchored<'a, Message, Theme = iced::Theme, Renderer = iced::Renderer>
     /// Always a child, so the tree keeps its shape open or closed.
     popover: Element<'a, Message, Theme, Renderer>,
     open: bool,
-    on_outside: Option<Message>,
+    on_outside: Message,
 }
 
 /// `anchor`, with `popover` hanging under it when there is one; a press
@@ -41,7 +41,7 @@ where
         anchor: anchor.into(),
         popover: popover.unwrap_or_else(|| Space::new().into()),
         open,
-        on_outside: Some(on_outside),
+        on_outside,
     }
 }
 
@@ -190,7 +190,7 @@ struct Hanging<'a, 'b, Message, Theme, Renderer> {
     anchor: Rectangle,
     popover: &'b mut Element<'a, Message, Theme, Renderer>,
     tree: &'b mut Tree,
-    on_outside: Option<Message>,
+    on_outside: Message,
 }
 
 impl<Message, Theme, Renderer> overlay::Overlay<Message, Theme, Renderer>
@@ -266,11 +266,8 @@ where
             return;
         };
         let outside = !cursor.is_over(card.bounds());
-        if outside
-            && let Event::Mouse(mouse::Event::ButtonPressed(_)) = event
-            && let Some(message) = self.on_outside.clone()
-        {
-            shell.publish(message);
+        if outside && let Event::Mouse(mouse::Event::ButtonPressed(_)) = event {
+            shell.publish(self.on_outside.clone());
             shell.capture_event();
             return;
         }
