@@ -868,6 +868,48 @@ and a held send.
 ""`, `signature = ""`, `smtp = ""` (found when empty, plain servers
 only). The undo delay is not a setting (10 seconds, confirmed).
 
+As built (MVP, 2026-11-23: drafts stay here, Gmail sends, agents write
+no draft):
+
+- Not built: `draft_attach_bytes`, `draft_attach_mail`, `draft_resolve`,
+  `mailto`, the lines ("tu étais en copie cachée"…), `set_account`'s
+  `signature` and `smtp`, the agents' drafts in `undo`. Only
+  `display-name` joins the configuration (empty: the address alone in
+  `From`).
+- **Who**: an `mcp` hello is refused every draft request and `outbox`
+  (`not_allowed`: agents' drafts are deferred); `draft_discard`, `send`
+  and `outbox`'s `resend` need a `window` hello; the CLI does the rest.
+- `draft_open` also takes `draft` (a draft opened again: Brouillons, its
+  row's chip). A reply or a forward names its `conversation`; the message
+  answered is `message`, else the conversation's newest not from the
+  user (every account's address), read whole (headers only: refused,
+  `not_copied`). A forward's files are copied into the draft at once; its
+  quote and the parts its HTML names are built again from the message
+  answered at Envoyer (not kept in the draft; gone or not whole by then,
+  the mail goes without its quote). The remote images the reader loaded
+  are not carried: they become their `alt` text. Its answer is the draft
+  (fields, files, `answered`, `saved_at`); the window reads the quote's
+  line from the message answered.
+- `draft_save` takes the fields only; its `attachments` is not read
+  (files change through `draft_attach` and `draft_detach`). The pace of
+  once a second is the window's.
+- `draft_attach` reads a regular file by its absolute path, 25 MB at
+  most, its type from its extension. `draft_close` uploads nothing.
+- `send` refuses a plain server's account (`gmail_only`); in one job on
+  the store's writer it builds the bytes (`owl-compose`, Gmail's limits or
+  the SMTP `SIZE` last seen) and writes the entry `held`. `outbox` moves
+  an entry only from the states its button shows in: `cancel` from
+  `held`, `resend` from `not_found` and `unknown`, `keep_as_draft` from
+  `queued`, `deferred`, `not_found`, `unknown`, `reopen` from `rejected`.
+- `undo` from the user's programs cancels the newest entry still `held`
+  first: its answer's `entry` names it, `undone` is 0.
+- A discard of a draft never on the server is recorded `done` at once
+  (nothing to move to a Trash), so no record waits behind it; Annuler
+  then cancels it and brings the draft back.
+- The events, per writer job: `gesture`, then `draft`, then `outbox`,
+  each when it differs from the last told; `outbox` also names its
+  `draft`, and `hold_ms` (10,000) is on `held` only.
+
 ## 13. The store: migration 0009
 
 Under Sprint 2's rules (only adds, every row kept, tested with rows;

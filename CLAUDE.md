@@ -275,6 +275,22 @@ responder; under `OWL_TEST_IMAP` without it, nothing is submitted. Its
 tests: `owl-sync`'s `outbox::` (`outbox::child` killed after each move,
 `Step::OutboxMoved`), the daemon's `outbox::`.
 
+The link's drafts and outbox (writing.md section 12, the daemon's
+`src/drafts.rs`; drafts stay local, MVP): `draft_open` (a `draft` again,
+the conversation's own, or a new one whose fields `owl-compose` resolves
+from the message answered, a forward's files copied in), `draft_save`,
+`draft_attach` (a path the user's program names, read whole, 25 MB at
+most), `draft_detach`, `draft_close`; `draft_discard`, `send` and
+`outbox`'s Renvoyer on a `window` hello only, and no draft request at all
+on an `mcp` one. `send` builds the bytes and holds the entry in one writer
+job (Gmail accounts only); `undo` from the user's programs cancels the
+newest send still held first (`UndoAnswer::entry`, `undone: 0`). A draft
+never on the server is discarded by a record `done` at once, so nothing
+waits behind it (#112). The writer's events are one channel
+(`Writer::events`): `gesture`, then `draft`, then `outbox`, each when it
+changed. Its tests: the daemon's `drafts::` (on the Gmail bench with the
+responder).
+
 For the copy's tests: `dovecot.append(mailbox, &[(bytes, date)])` seeds
 thousands of messages with their INTERNALDATE in one connection,
 `dovecot.snapshot()` reads every HIGHESTMODSEQ and flag (both must be
