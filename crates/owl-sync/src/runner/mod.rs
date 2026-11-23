@@ -17,6 +17,13 @@
 //! crowded, a server without IDLE) sends on *work*'s, then opened as a
 //! gesture session; otherwise *work* keeps the read-only guard. One sends
 //! at a time.
+//!
+//! The Plus tard clock (triage.md section 8) looks at the account's store
+//! at start, before anything is sent, then every minute and on each resume
+//! from suspend: what is due comes back, a record the sender sends like
+//! any other. Due times are instants people chose, on the wall clock: each
+//! look reads it afresh, so a suspend or a clock set otherwise is seen at
+//! the next look; the looks themselves are paced on the monotonic clock.
 
 use std::future::Future;
 use std::pin::Pin;
@@ -82,6 +89,8 @@ pub struct Schedule {
     pub retry_error: Duration,
     /// The disk refused: the copy tried again this late.
     pub disk_retry: Duration,
+    /// The Plus tard clock looks at what is due this often.
+    pub later_check: Duration,
 }
 
 impl Default for Schedule {
@@ -104,6 +113,7 @@ impl Default for Schedule {
             suspend_check: Duration::from_secs(5),
             retry_error: Duration::from_secs(30 * MIN),
             disk_retry: Duration::from_secs(5 * MIN),
+            later_check: Duration::from_secs(MIN),
         }
     }
 }
@@ -190,6 +200,19 @@ pub struct Runner<S, C, I> {
     /// gesture sessions' rules. A session opened under other names is opened
     /// again before it sends.
     owned: watch::Receiver<Owned>,
+    /// The Plus tard clock's memory between its looks.
+    later: std::sync::Mutex<LaterClock>,
+}
+
+/// What the Plus tard clock keeps between its looks.
+#[derive(Debug, Default)]
+struct LaterClock {
+    /// The change feed's seq it read labels up to; `None`: all of them.
+    cursor: Option<i64>,
+    /// Today, here, at its last look.
+    day: Option<String>,
+    /// The day the past Plus tard labels were last tidied.
+    tidied: Option<String>,
 }
 
 /// *Work*'s connection: read-only beside *watch*, or, when the account holds
@@ -400,6 +423,7 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
             wanted: Wanted::default(),
             outbox: Outbox::default(),
             owned: watch::channel(Owned::default()).1,
+            later: std::sync::Mutex::new(LaterClock::default()),
         }
     }
 
@@ -491,10 +515,73 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
     ) -> Result<crate::send::Sent, CopyError> {
         let _one = sh.sending.lock().await;
         let fresh = || !self.owned_since(owned);
-        Sender::new(&self.storage)
+        // The past days' labels, once a day.
+        let today = local_day(self.clock.now());
+        let tidy = today
+            .clone()
+            .filter(|t| self.later_clock().tidied.as_ref() != Some(t));
+        let sent = Sender::new(&self.storage)
             .while_fresh(&fresh)
+            .tidying(tidy)
             .send(session)
-            .await
+            .await;
+        if let Ok(crate::send::Sent::All) = sent {
+            self.later_clock().tidied = today;
+        }
+        sent
+    }
+
+    fn later_clock(&self) -> std::sync::MutexGuard<'_, LaterClock> {
+        self.later.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// One look of the Plus tard clock: what is due recorded, and the
+    /// outbox rung for it; on a new day, rung too, so the past days'
+    /// labels are tidied.
+    async fn later_tick(&self) {
+        let now = self.clock.now();
+        let since = self.later_clock().cursor;
+        let looked = self
+            .storage
+            .run(move |s| s.later_tick(now, since, &nine_on))
+            .await;
+        let ring = match looked {
+            Ok(Ok(tick)) => {
+                self.later_clock().cursor = Some(tick.cursor);
+                !tick.returned.is_empty()
+            }
+            Ok(Err(e)) => {
+                tracing::error!(error = %e, "the Plus tard clock could not look");
+                false
+            }
+            Err(Gone) => return,
+        };
+        let today = local_day(now);
+        let new_day = {
+            let mut clock = self.later_clock();
+            let new = clock.day != today;
+            clock.day = today;
+            new
+        };
+        if ring || new_day {
+            self.outbox.ring();
+        }
+    }
+
+    /// The Plus tard clock: every `later_check`, and at once on a resume
+    /// from suspend.
+    async fn later(&self, sh: &Shared<'_>) {
+        let every = self.schedule().later_check;
+        let mut stop = sh.stop.subscribe();
+        let mut suspends = sh.suspends.subscribe();
+        loop {
+            tokio::select! {
+                () = tokio::time::sleep(every) => {}
+                Ok(()) = suspends.changed() => {}
+                () = until_true(&mut stop) => return,
+            }
+            self.later_tick().await;
+        }
     }
 
     /// The account as last signed in, GNOME's id as found (copy.md
@@ -526,12 +613,19 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
             sending: Mutex::new(()),
             failed: std::sync::Mutex::new(None),
         };
+        // Overdue returns first, before anything is sent (section 8).
+        self.later_tick().await;
         let work = async {
             self.work(&shared, &mut controls).await;
             shared.watching.send_replace(false);
             shared.stop.send_replace(true);
         };
-        tokio::join!(work, self.watch(&shared), self.monitor(&shared));
+        tokio::join!(
+            work,
+            self.watch(&shared),
+            self.monitor(&shared),
+            self.later(&shared)
+        );
         tracing::info!("sync stopped");
     }
 
@@ -1178,4 +1272,23 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
             last = now;
         }
     }
+}
+
+/// The day `at` (seconds since the epoch, UTC) falls on here, as Plus
+/// tard's labels name days.
+fn local_day(at: i64) -> Option<String> {
+    let at = chrono::DateTime::from_timestamp(at, 0)?;
+    Some(
+        at.with_timezone(&chrono::Local)
+            .format("%Y-%m-%d")
+            .to_string(),
+    )
+}
+
+/// When a day (`YYYY-MM-DD`) is at 9:00 here: when a Plus tard label set
+/// elsewhere comes back (triage.md section 8).
+fn nine_on(day: &str) -> Option<i64> {
+    let date = chrono::NaiveDate::parse_from_str(day, "%Y-%m-%d").ok()?;
+    let at = date.and_hms_opt(9, 0, 0)?;
+    Some(at.and_local_timezone(chrono::Local).earliest()?.timestamp())
 }
