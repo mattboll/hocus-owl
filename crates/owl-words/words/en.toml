@@ -593,6 +593,8 @@ check = "check"
 archive = "read and archive"
 mark_read = "mark read"
 mark_unread = "unread, kept at the top"
+later = "for later"
+trash = "trash, once confirmed"
 check_all = "check all"
 uncheck_all = "uncheck all"
 undo = "undo the last gesture, one per press"
@@ -622,6 +624,13 @@ retry = "Try again"
 leave = "Leave it"
 waiting_network = { one = "{n} gesture waits here and will go when the network is back", other = "{n} gestures wait here and will go when the network is back" }
 waiting_sign_in = { one = "{n} gesture waits here and will go once signed in again", other = "{n} gestures wait here and will go once signed in again" }
+trash = "Trash"
+untrash = "Put back"
+trash_title = { one = "Move {n} conversation to the trash?", other = "Move {n} conversations to the trash?" }
+trash_gmail = { one = "It leaves your inbox and your searches, here and on Gmail. It stays 30 days in the trash, then Gmail deletes it: until then, “Put back” brings it back. Your copy keeps it as long as it is there.", other = "They leave your inbox and your searches, here and on Gmail. They stay 30 days in the trash, then Gmail deletes them: until then, “Put back” brings them back. Your copy keeps them as long as they are there." }
+trash_server = { one = "It leaves your inbox and your searches, here and on the server. It stays in the server’s trash: “Put back” brings it back. Your copy keeps it as long as it is there.", other = "They leave your inbox and your searches, here and on the server. They stay in the server’s trash: “Put back” brings them back. Your copy keeps them as long as they are there." }
+trash_go = "Move to the trash"
+cancel = "Cancel"
 
 # The toasts (triage.md, section 5): what a gesture did, Annuler, what
 # was undone; an agent's, named as it connected.
@@ -658,3 +667,36 @@ agent_important = { one = "{agent} marked {n} conversation important", other = "
 agent_unimportant = { one = "{agent} marked {n} conversation not important", other = "{agent} marked {n} conversations not important" }
 network_back_gmail = { one = "Network back: {n} gesture done on Gmail", other = "Network back: {n} gestures done on Gmail" }
 network_back_server = { one = "Network back: {n} gesture done on the server", other = "Network back: {n} gestures done on the server" }
+later_one = "Back {when}"
+later_n = { one = "{n} conversation: back {when}", other = "{n} conversations: back {when}" }
+untrash_one = "Out of the trash"
+
+# Later (triage.md, section 8): choosing the time, its calendar, its
+# place, and what the rows of what comes back say.
+[later]
+title = "Later"
+title_n = { one = "Later · {n} conversation", other = "Later · {n} conversations" }
+tonight = "This evening"
+tomorrow = "Tomorrow morning"
+next_week = "Next week"
+pick = "Pick a date…"
+pick_range = "even a year away"
+foot = "Comes back while hocus-owl runs; if the computer is off at that time, at the next start, marked late"
+at_nine = "At 9:00 on the day chosen."
+previous_month = "Previous month"
+next_month = "Next month"
+day_letters = ["M", "T", "W", "T", "F", "S", "S"]
+month_year = "{month} {year}"
+today_at = "today {time}"
+tomorrow_at = "tomorrow {time}"
+day_at = "{day}, {time}"
+weekday_at = "{weekday} {time}"
+comes_back = "back {when}"
+back = "back"
+back_late = "back late"
+back_elsewhere = "back in the inbox"
+planned = "due {time}"
+planned_off = "due {when}; the computer was off"
+elsewhere = "put back elsewhere; hocus-owl did not touch it"
+set_aside = "Set aside here"
+label = "label {root}/…"

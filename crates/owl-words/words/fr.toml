@@ -562,6 +562,8 @@ check = "cocher"
 archive = "lire et ranger"
 mark_read = "marquer lu"
 mark_unread = "non lu, gardé en haut"
+later = "plus tard"
+trash = "corbeille, après confirmation"
 check_all = "tout cocher"
 uncheck_all = "tout décocher"
 undo = "annuler le dernier geste, un par appui"
@@ -591,6 +593,13 @@ retry = "Réessayer"
 leave = "Laisser"
 waiting_network = { one = "{n} geste attend ici et partira au retour du réseau", other = "{n} gestes attendent ici et partiront au retour du réseau" }
 waiting_sign_in = { one = "{n} geste attend ici et partira après la reconnexion", other = "{n} gestes attendent ici et partiront après la reconnexion" }
+trash = "Corbeille"
+untrash = "Remettre"
+trash_title = { one = "Mettre {n} conversation à la corbeille ?", other = "Mettre {n} conversations à la corbeille ?" }
+trash_gmail = { one = "Elle quitte ta boîte et tes recherches, ici et sur Gmail. Elle reste 30 jours dans la corbeille, puis Gmail la supprime : d’ici là, « Remettre » la rend. Ta copie la garde aussi longtemps qu’elle y est.", other = "Elles quittent ta boîte et tes recherches, ici et sur Gmail. Elles restent 30 jours dans la corbeille, puis Gmail les supprime : d’ici là, « Remettre » les rend. Ta copie les garde aussi longtemps qu’elles y sont." }
+trash_server = { one = "Elle quitte ta boîte et tes recherches, ici et sur le serveur. Elle reste dans la corbeille du serveur : « Remettre » la rend. Ta copie la garde aussi longtemps qu’elle y est.", other = "Elles quittent ta boîte et tes recherches, ici et sur le serveur. Elles restent dans la corbeille du serveur : « Remettre » les rend. Ta copie les garde aussi longtemps qu’elles y sont." }
+trash_go = "Mettre à la corbeille"
+cancel = "Annuler"
 
 # Les toasts (triage.md, section 5) : ce qu’un geste a fait, Annuler, ce
 # qui a été annulé ; celui d’un agent, nommé comme il s’est connecté.
@@ -627,3 +636,36 @@ agent_important = { one = "{agent} a marqué importante {n} conversation", other
 agent_unimportant = { one = "{agent} a marqué pas importante {n} conversation", other = "{agent} a marqué pas importantes {n} conversations" }
 network_back_gmail = { one = "Réseau revenu : {n} geste fait sur Gmail", other = "Réseau revenu : {n} gestes faits sur Gmail" }
 network_back_server = { one = "Réseau revenu : {n} geste fait sur le serveur", other = "Réseau revenu : {n} gestes faits sur le serveur" }
+later_one = "Revient {when}"
+later_n = { one = "{n} conversation : revient {when}", other = "{n} conversations : reviennent {when}" }
+untrash_one = "Sortie de la corbeille"
+
+# Plus tard (triage.md, section 8) : le choix de l’heure, son calendrier,
+# sa place, et ce que disent les lignes de ce qui revient.
+[later]
+title = "Plus tard"
+title_n = { one = "Plus tard · {n} conversation", other = "Plus tard · {n} conversations" }
+tonight = "Ce soir"
+tomorrow = "Demain matin"
+next_week = "La semaine prochaine"
+pick = "Choisir une date…"
+pick_range = "même dans un an"
+foot = "Revient quand hocus-owl tourne ; si l’ordinateur est éteint à l’heure dite, au démarrage suivant, marqué en retard"
+at_nine = "À 9:00 le jour choisi."
+previous_month = "Mois précédent"
+next_month = "Mois suivant"
+day_letters = ["L", "M", "M", "J", "V", "S", "D"]
+month_year = "{month} {year}"
+today_at = "aujourd’hui {time}"
+tomorrow_at = "demain {time}"
+day_at = "{day}, {time}"
+weekday_at = "{weekday} {time}"
+comes_back = "revient {when}"
+back = "revenu"
+back_late = "revenu en retard"
+back_elsewhere = "de retour dans la boîte"
+planned = "prévu {time}"
+planned_off = "prévu {when} ; l’ordinateur était éteint"
+elsewhere = "remis ailleurs ; hocus-owl n’y a pas touché"
+set_aside = "Mis à plus tard ici"
+label = "libellé {root}/…"
