@@ -354,11 +354,12 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
         w.limit.passed();
         w.backoff.reset();
         live.last_used = Instant::now();
-        if caught.new > 0 || caught.changed > 0 || caught.gone > 0 {
+        if caught.new > 0 || caught.changed > 0 || caught.gone > 0 || caught.erased > 0 {
             tracing::info!(
                 new = caught.new,
                 changed = caught.changed,
                 gone = caught.gone,
+                erased = caught.erased,
                 "caught up"
             );
         }
