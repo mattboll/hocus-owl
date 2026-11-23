@@ -872,6 +872,62 @@ fn an_agents_trash_cannot_be_recorded() {
     assert_eq!(r.code(), "never_for_agents");
 }
 
+/// Section 10: a label agents may not set or remove, however it is
+/// written: the Trash by any of its names, Gmail's own folders in the
+/// account's language, hocus-owl's own labels in either.
+#[test]
+fn the_labels_agents_may_not_touch_in_any_spelling() {
+    let bench = Bench::new();
+    let mut store = seed(&bench);
+    bench
+        .sql()
+        .execute_batch(
+            r"UPDATE mailboxes SET name = '[Gmail]/Corbeille' WHERE id = 4;
+              UPDATE mailboxes SET name = '[Gmail]/Tous les messages' WHERE id = 1;",
+        )
+        .unwrap();
+    let mut label = |name: &str| {
+        record_as(
+            &mut store,
+            &agent(),
+            &gesture(GestureKind::AddLabel, THREE).with_label(name),
+        )
+    };
+    for trash in [
+        "Corbeille",
+        "corbeille",
+        "[Gmail]/Corbeille",
+        "Trash",
+        "bin",
+    ] {
+        let r = refusal(label(trash));
+        assert_eq!(
+            r.to_string(),
+            "\\Trash is not a label agents may set: no tool deletes or trashes.",
+            "{trash}"
+        );
+    }
+    for name in [
+        "INBOX",
+        "Inbox",
+        "Important",
+        "starred",
+        "Tous les messages",
+        "Plus tard",
+        "Later/2026-12-03",
+        "Plus tard/Projets",
+        "Marked important",
+        "Marqué important",
+    ] {
+        let r = refusal(label(name));
+        assert_eq!(r.code(), "not_a_label", "{name}");
+        assert!(r.to_string().starts_with(&format!("\"{name}\"")), "{r}");
+    }
+    for name in ["Clients", "Plus tardif", "Corbeilles à papier"] {
+        label(name).unwrap_or_else(|e| panic!("{name}: {e}"));
+    }
+}
+
 #[test]
 fn a_set_apart_conversation_is_refused_to_an_agent_and_allowed_to_the_user() {
     let bench = Bench::new();
@@ -901,7 +957,7 @@ fn a_set_apart_conversation_is_refused_to_an_agent_and_allowed_to_the_user() {
     assert_eq!(r.code(), "set_apart");
     assert_eq!(
         r.to_string(),
-        "This conversation is set apart for agents in \"Travail\": it can be neither read nor \
+        "This conversation is set apart for agents in Travail: it can be neither read nor \
          tidied."
     );
     try_as(&agent(), ARCHIVED).unwrap();

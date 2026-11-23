@@ -23,7 +23,9 @@ use std::collections::BTreeSet;
 use std::fmt;
 use std::time::Instant;
 
-use owl_types::{Actor, Gesture, GestureKind, LocalId, Origin, later_day};
+use owl_types::{
+    Actor, Gesture, GestureKind, IMPORTANT_LABELS, LATER_LABELS, LocalId, Origin, later_day,
+};
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde::{Deserialize, Serialize};
 
@@ -705,7 +707,11 @@ fn fields(db: &Connection, gesture: &Gesture) -> Result<Args, GestureError> {
         }
         GestureKind::AddLabel | GestureKind::RemoveLabel => {
             let label = label()?;
-            if system_label(label) || later_day(label).is_some() || own_label(db, label)? {
+            // Whatever its name, the Trash is refused in the Trash's words.
+            if names_the_trash(db, label)? {
+                return Err(not_a_label("\\Trash").into());
+            }
+            if system_label(label) || gmail_s_own(db, label)? || hocus_owl_s_own(db, label)? {
                 return Err(not_a_label(label).into());
             }
             args.label = Some(label.to_owned());
@@ -840,7 +846,88 @@ fn reverse(tx: Transaction<'_>, who: &Who, record: &Record) -> Result<UndoneHow,
 /// A label no gesture sets or removes as a label: the system's (`\Inbox`,
 /// `\Trash`…) and Gmail's own folders.
 fn system_label(label: &str) -> bool {
-    label.starts_with('\\') || label.starts_with("[Gmail]") || label.starts_with("[Google Mail]")
+    label.starts_with('\\')
+        || label.starts_with("[Gmail]")
+        || label.starts_with("[Google Mail]")
+        || label.eq_ignore_ascii_case("INBOX")
+}
+
+/// Names Gmail keeps for its own labels, which a user's label cannot take
+/// (in English; the account's own language is read from its folders).
+const GMAIL_RESERVED: [&str; 14] = [
+    "Inbox",
+    "Sent",
+    "Sent Mail",
+    "Draft",
+    "Drafts",
+    "Important",
+    "Starred",
+    "Spam",
+    "Junk",
+    "All Mail",
+    "Chats",
+    "Snoozed",
+    "Scheduled",
+    "Outbox",
+];
+
+/// The leaf of a folder's name: `Corbeille` of `[Gmail]/Corbeille`.
+fn leaf(name: &str) -> &str {
+    name.rsplit(['/', '.']).next().unwrap_or(name)
+}
+
+/// The special-use folders' names (`[Gmail]/Corbeille`…), with `role`
+/// only when given.
+fn special_names(db: &Connection, role: Option<&str>) -> Result<Vec<String>, StoreError> {
+    let err = StoreError::sqlite("reading the special folders");
+    let mut statement = db
+        .prepare_cached(
+            "SELECT name FROM mailboxes
+             WHERE special_use IS NOT NULL AND (?1 IS NULL OR special_use = ?1)",
+        )
+        .map_err(err)?;
+    statement
+        .query_map(params![role], |r| r.get(0))
+        .and_then(|rows| rows.collect())
+        .map_err(StoreError::sqlite("reading the special folders"))
+}
+
+/// Whether `label` names the Trash, in any of the ways it can be written:
+/// `\Trash`, the account's Trash folder or its leaf (`Corbeille`), or
+/// English's names for it.
+fn names_the_trash(db: &Connection, label: &str) -> Result<bool, StoreError> {
+    if ["\\Trash", "Trash", "Bin"]
+        .iter()
+        .any(|t| label.eq_ignore_ascii_case(t))
+    {
+        return Ok(true);
+    }
+    Ok(special_names(db, Some("\\Trash"))?
+        .iter()
+        .any(|name| label == name || label.eq_ignore_ascii_case(leaf(name))))
+}
+
+/// Whether `label` is one of Gmail's own: a name it reserves, or the leaf
+/// of one of the account's special folders (`Tous les messages`).
+fn gmail_s_own(db: &Connection, label: &str) -> Result<bool, StoreError> {
+    if GMAIL_RESERVED.iter().any(|r| label.eq_ignore_ascii_case(r)) {
+        return Ok(true);
+    }
+    Ok(special_names(db, None)?
+        .iter()
+        .any(|name| label.eq_ignore_ascii_case(leaf(name))))
+}
+
+/// Whether `label` is hocus-owl's own: one it created, a Plus tard day or
+/// root, the agents' mark in either language. Other gestures set those.
+fn hocus_owl_s_own(db: &Connection, label: &str) -> Result<bool, StoreError> {
+    let later = LATER_LABELS.iter().any(|root| {
+        label == *root
+            || label
+                .strip_prefix(root)
+                .is_some_and(|rest| rest.starts_with(['/', '.']))
+    });
+    Ok(later || IMPORTANT_LABELS.contains(&label) || own_label(db, label)?)
 }
 
 /// Refuses an agent's gesture on a conversation set apart for agents, or in
