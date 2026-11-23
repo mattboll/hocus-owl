@@ -188,9 +188,8 @@ pub enum Request {
     },
     /// What is set apart for agents in an account under its settings,
     /// counted by reason, then a page of conversations, newest first: for
-    /// the user's review before opening the account (`hocus-owl dev
-    /// set-apart --list`). An agent never reads it:
-    /// [`SetApartListAnswer`](crate::SetApartListAnswer).
+    /// the user's review before opening the account. An agent never reads
+    /// it: [`SetApartListAnswer`](crate::SetApartListAnswer).
     SetApartList {
         account: AccountId,
         #[serde(default, skip_serializing_if = "Option::is_none")]
