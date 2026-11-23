@@ -1,8 +1,8 @@
 use std::os::unix::fs::PermissionsExt;
 
 use owl_bench::Sandbox;
-use owl_config::{ConfigError, ConfigFile, Presence, SignInMethod};
-use owl_types::{AgentsDo, AgentsRead};
+use owl_config::{Account, ConfigError, ConfigFile, Presence, SignInMethod};
+use owl_types::{AccountId, AgentsDo, AgentsRead};
 
 /// The example of foundations.md, section 7.
 const EXAMPLE: &str = r##"version = 1
@@ -111,4 +111,65 @@ fn a_duplicate_id_and_another_version_are_named_by_line() {
     std::fs::write(&path, EXAMPLE.replace("version = 1", "version = 2")).unwrap();
     let (_, problem) = ConfigFile::open(&path);
     assert!(problem.unwrap().to_string().contains("line 1: version 2"));
+}
+
+/// A person edits the file while the background process runs, then the
+/// process changes a setting from what it read before: the change is made
+/// in the file as it is now, so their edits (a setting, an account,
+/// comments, order) stay, and so do the spec's comments.
+#[test]
+fn a_change_keeps_what_a_person_wrote_since() {
+    let sandbox = Sandbox::new();
+    let path = sandbox.root().join("config.toml");
+    std::fs::write(&path, EXAMPLE).unwrap();
+    let (mut file, _) = ConfigFile::open(&path);
+    let read = file.config().clone();
+
+    // By hand, and no SIGHUP: a name, a comment, an account.
+    let edited = EXAMPLE.replace("name = \"Travail\"", "name = \"Boulot\"       # mine")
+        + "\n# Home, added by hand.\n[[account]]\nid = \"perso\"\nname = \"Perso\"\n\
+           address = \"ines@example.org\"\n";
+    std::fs::write(&path, &edited).unwrap();
+
+    let mut changed = read.clone();
+    changed.accounts[0].agents_do = AgentsDo::Tidy;
+    let written = file.change(&read, changed).unwrap();
+    assert_eq!(
+        std::fs::read_to_string(&path).unwrap(),
+        edited.replace("agents-do = \"read\"", "agents-do = \"tidy\""),
+        "the one change, and nothing else"
+    );
+    let names: Vec<&str> = written.accounts.iter().map(|a| a.name.as_str()).collect();
+    assert_eq!(names, ["Boulot", "Perso"]);
+    assert_eq!(written.accounts[0].agents_do, AgentsDo::Tidy);
+    assert_eq!(file.config(), &written);
+
+    // An account removed and its comment with it, one added after the
+    // others, a setting gone; the rest as the person left it.
+    let base = file.current().unwrap();
+    let mut next = base.clone();
+    next.accounts.retain(|a| a.id.as_str() != "perso");
+    next.accounts[0].goa_account = None;
+    let atelier = AccountId::try_from("atelier".to_owned()).unwrap();
+    next.accounts
+        .push(Account::new(atelier, "Atelier", "carla@atelier.example"));
+    file.change(&base, next.clone()).unwrap();
+    let text = std::fs::read_to_string(&path).unwrap();
+    for kept in [
+        "on = true                  # \"Les agents (MCP)\": off stops every agent at once",
+        "name = \"Boulot\"       # mine",
+        "agents-do = \"tidy\"         # read | drafts | tidy",
+    ] {
+        assert!(text.contains(kept), "{kept}:\n{text}");
+    }
+    for gone in ["perso", "Home, added by hand", "goa-account"] {
+        assert!(!text.contains(gone), "{gone}:\n{text}");
+    }
+    assert!(
+        text.find("id = \"travail\"") < text.find("id = \"atelier\""),
+        "{text}"
+    );
+    let (again, problem) = ConfigFile::open(&path);
+    assert!(problem.is_none(), "{problem:?}");
+    assert_eq!(again.config(), &next);
 }

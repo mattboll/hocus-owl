@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, RwLock};
 
-use owl_config::{Config, ConfigFile, Paths};
+use owl_config::{Config, ConfigError, ConfigFile, Paths};
 use owl_imap::Wire;
 use owl_link::{
     AccountStatus, AddAccount, CheckAnswer, CopyAction, CopyAnswer, Event, GestureAnswer, Handler,
@@ -372,19 +372,24 @@ impl Daemon {
     /// Changes the configuration by `change`, writes it and takes it, one
     /// change at a time: the settings each request names, written by this
     /// process alone and applied at once (window-reading.md, section 9).
+    /// The change starts from the file as it is now and is made in its
+    /// text: a person's edits since the last reading are kept, and taken
+    /// with it. A file that no longer reads is not written.
     pub(crate) async fn configure(
         self: &Arc<Self>,
         change: impl FnOnce(&mut Config) -> Result<(), Problem>,
     ) -> Result<Config, Problem> {
         let _one_change = self.configuring.lock().await;
-        let mut config = read(&self.config).clone();
-        change(&mut config)?;
-        self.save_config(config.clone()).await.map_err(|e| {
+        let problem = |e: String| {
             Problem::new(
                 code::CONFIG,
                 format!("The setting could not be written: {e}."),
             )
-        })?;
+        };
+        let base = self.config_now().await.map_err(problem)?;
+        let mut config = base.clone();
+        change(&mut config)?;
+        let config = self.write_config(base, config).await.map_err(problem)?;
         self.take(config.clone()).await;
         Ok(config)
     }
@@ -411,21 +416,27 @@ impl Daemon {
             .ok_or_else(|| no_such_account(id.as_str()))
     }
 
-    /// Writes `config` in place of the file, off the event loop; what went
-    /// wrong, in words, for the caller's problem. Under `configuring`.
-    pub(crate) async fn save_config(self: &Arc<Self>, config: Config) -> Result<(), String> {
+    /// The file's configuration as it is now, off the event loop: what a
+    /// change starts from. What went wrong, in words, for the caller's
+    /// problem. Under `configuring`.
+    pub(crate) async fn config_now(self: &Arc<Self>) -> Result<Config, String> {
         let daemon = Arc::clone(self);
-        match tokio::task::spawn_blocking(move || lock(&daemon.file).save(config)).await {
-            Ok(Ok(())) => Ok(()),
-            Ok(Err(e)) => {
-                tracing::error!(error = %e, "writing the configuration");
-                Err(e.to_string())
-            }
-            Err(e) => {
-                tracing::error!(error = %e, "writing the configuration: its thread ended badly");
-                Err(e.to_string())
-            }
-        }
+        let read = tokio::task::spawn_blocking(move || lock(&daemon.file).current()).await;
+        settled(read, "reading the configuration")
+    }
+
+    /// The change from `base` to `config` made in the file as it is now,
+    /// off the event loop: the configuration the file then says. Under
+    /// `configuring`.
+    pub(crate) async fn write_config(
+        self: &Arc<Self>,
+        base: Config,
+        config: Config,
+    ) -> Result<Config, String> {
+        let daemon = Arc::clone(self);
+        let written =
+            tokio::task::spawn_blocking(move || lock(&daemon.file).change(&base, config)).await;
+        settled(written, "writing the configuration")
     }
 
     /// SIGHUP: the configuration read again; an invalid file leaves the
@@ -686,6 +697,34 @@ impl Daemon {
 
 /// Whether two settings of an account sync it the same way: its agents'
 /// rights and its colour are not the sync's.
+/// A configuration file's work, done on a blocking thread: logged when it
+/// failed, and said in words for the caller's problem.
+fn settled<T>(
+    done: Result<Result<T, ConfigError>, tokio::task::JoinError>,
+    doing: &str,
+) -> Result<T, String> {
+    match done {
+        Ok(Ok(done)) => Ok(done),
+        Ok(Err(e @ ConfigError::Invalid { .. })) => {
+            tracing::error!(
+                error = %e,
+                "{doing}: the file does not read, so it is not written; kept the last good one"
+            );
+            Err(format!(
+                "{e}. The file is left as it is, and the last good configuration stays in use"
+            ))
+        }
+        Ok(Err(e)) => {
+            tracing::error!(error = %e, "{doing}");
+            Err(e.to_string())
+        }
+        Err(e) => {
+            tracing::error!(error = %e, "{doing}: its thread ended badly");
+            Err(e.to_string())
+        }
+    }
+}
+
 fn same_sync(a: &owl_config::Account, b: &owl_config::Account) -> bool {
     a.id == b.id
         && a.name == b.name
