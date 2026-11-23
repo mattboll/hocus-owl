@@ -225,8 +225,7 @@ impl Picker {
                 }
                 card = card.push(
                     ui::popover::choice(look, words::PICK.get(lang), wrap(Msg::Calendar))
-                        .key(KEYS[n])
-                        .value(words::PICK_RANGE.get(lang)),
+                        .key(KEYS[n]),
                 );
             }
             Some((year, month)) => {
