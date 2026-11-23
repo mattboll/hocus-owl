@@ -4277,6 +4277,7 @@ dependencies = [
  "chrono",
  "hickory-resolver",
  "owl-bench",
+ "owl-compose",
  "owl-config",
  "owl-extract",
  "owl-facts",

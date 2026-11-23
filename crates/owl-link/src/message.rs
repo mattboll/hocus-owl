@@ -14,8 +14,8 @@ use std::sync::LazyLock;
 
 use owl_config::{Colour, Presence, SignInMethod};
 use owl_types::{
-    AccountId, Actor, AgentName, AgentsDo, AgentsRead, ConversationId, Gesture, GestureKind,
-    LocalId, Origin, Reason,
+    AccountId, Actor, AgentName, AgentsDo, AgentsRead, ConversationId, DraftId, DraftMode, Gesture,
+    GestureKind, LocalId, Origin, OutboxId, Reason,
 };
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -330,6 +330,9 @@ pub enum Request {
         /// the one found (triage.md, section 2).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         archive_folder: Option<String>,
+        /// The name mail sent shows beside the address; empty for none.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        display_name: Option<String>,
     },
     /// The senders whose mail is set apart for agents, the whole list:
     /// addresses, or `@domain`. [`AccountRights`](crate::AccountRights).
@@ -394,6 +397,64 @@ pub enum Request {
     /// background process stops, for `hocus-owl status`:
     /// [`DoneAnswer`](crate::DoneAnswer).
     ReaderRefused { errno: i32 },
+    /// The composer opens (writing.md, section 12): the draft named, or
+    /// the conversation's own; else a new one, its fields resolved from
+    /// the message answered (`message`, else the conversation's newest not
+    /// from the user). Drafts stay on this computer. The user's programs
+    /// only: [`DraftAnswer`](crate::DraftAnswer).
+    DraftOpen {
+        account: AccountId,
+        mode: DraftMode,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        conversation: Option<ConversationId>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        message: Option<LocalId>,
+        /// A draft opened again (Brouillons, its row's chip).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        draft: Option<DraftId>,
+    },
+    /// The whole draft, committed before the answer; the window sends it
+    /// at most once a second while it changes, and at once on Fermer and
+    /// Envoyer: [`DraftSavedAnswer`](crate::DraftSavedAnswer).
+    DraftSave {
+        account: AccountId,
+        draft: DraftId,
+        #[serde(flatten)]
+        fields: crate::DraftFieldsLine,
+    },
+    /// A file the user chose, its bytes copied into the store at once.
+    /// Never on an MCP connection: the background process opens no path
+    /// an agent names. [`DraftFile`](crate::DraftFile).
+    DraftAttach {
+        account: AccountId,
+        draft: DraftId,
+        path: PathBuf,
+    },
+    /// A file taken off the draft:
+    /// [`DraftSavedAnswer`](crate::DraftSavedAnswer).
+    DraftDetach {
+        account: AccountId,
+        draft: DraftId,
+        attachment: i64,
+    },
+    /// The composer closed; the draft stays:
+    /// [`DraftSavedAnswer`](crate::DraftSavedAnswer).
+    DraftClose { account: AccountId, draft: DraftId },
+    /// Supprimer, which Annuler undoes. The window's alone:
+    /// [`DiscardAnswer`](crate::DiscardAnswer).
+    DraftDiscard { account: AccountId, draft: DraftId },
+    /// Envoyer: the draft as saved, built and held in the outbox. The
+    /// window's alone, and nothing else sends:
+    /// [`SendAnswer`](crate::SendAnswer).
+    Send { account: AccountId, draft: DraftId },
+    /// The outbox's bar: Annuler, Renvoyer, Garder en brouillon, Rouvrir
+    /// en brouillon. [`OutboxAnswer`](crate::OutboxAnswer).
+    Outbox {
+        account: AccountId,
+        entry: OutboxId,
+        #[serde(rename = "do")]
+        action: crate::OutboxAction,
+    },
 }
 
 /// `add_account`'s two forms.
@@ -508,6 +569,10 @@ pub enum Event {
     /// answered, undone. To the account's subscribers: the toasts, the
     /// rows' states, an agent's toast.
     Gesture(Box<GestureEvent>),
+    /// A draft changed: the composer's foot, the rows' chips.
+    Draft(Box<crate::DraftEvent>),
+    /// An outbox entry moved: the bar, Boîte d'envoi.
+    Outbox(Box<crate::OutboxEvent>),
 }
 
 /// A record's state and counts, at one of its changes (triage.md, section
@@ -705,8 +770,13 @@ pub struct GestureAnswer {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UndoAnswer {
-    /// The record undone.
+    /// The record undone; 0 for a send cancelled during its hold, which
+    /// `entry` names.
     pub undone: i64,
+    /// The outbox's entry Annuler cancelled: a send still held is the
+    /// account's most recent thing to undo (writing.md, section 10).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub entry: Option<i64>,
     /// "Undone: 4 conversations archived by secretaire".
     pub words: String,
     /// What was undone, and whose, for the window's own words.

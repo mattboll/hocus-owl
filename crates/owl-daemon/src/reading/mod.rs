@@ -449,6 +449,7 @@ pub(crate) async fn accounts(daemon: &Arc<Daemon>, agent: Option<&AgentName>) ->
 pub(crate) fn settings_of(settings: &owl_config::Account) -> AccountSettings {
     AccountSettings {
         address: settings.address.clone(),
+        display_name: settings.display_name.clone(),
         colour: settings.colour.clone(),
         presence: settings.presence,
         provider: settings.provider,

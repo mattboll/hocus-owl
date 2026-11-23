@@ -36,6 +36,10 @@ pub struct Account {
     pub id: AccountId,
     pub name: String,
     pub address: String,
+    /// The name mail sent from it shows beside its address (`From`);
+    /// empty, the address alone (writing.md, section 5).
+    #[serde(default)]
+    pub display_name: String,
     #[serde(default = "Colour::default_colour")]
     pub colour: Colour,
     #[serde(default = "Presence::default_presence")]
@@ -111,6 +115,7 @@ impl Account {
             id,
             name: name.to_owned(),
             address: address.to_owned(),
+            display_name: String::new(),
             colour: Colour::default_colour(),
             presence: Presence::default_presence(),
             provider: Provider::default_provider(),

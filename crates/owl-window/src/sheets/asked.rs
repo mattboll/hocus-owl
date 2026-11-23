@@ -99,6 +99,7 @@ pub(super) fn asked(client: Option<Arc<Client>>, n: u64, ask: Ask) -> Task<Messa
                 set_apart_confidential: None,
                 agents_do: None,
                 archive_folder: None,
+                display_name: None,
             },
             n,
             Answer::Set,
@@ -136,6 +137,7 @@ pub(super) fn asked(client: Option<Arc<Client>>, n: u64, ask: Ask) -> Task<Messa
                 set_apart_confidential: confidential,
                 agents_do: None,
                 archive_folder: None,
+                display_name: None,
             };
             match setting {
                 Setting::Name(name) => {
@@ -171,6 +173,7 @@ pub(super) fn asked(client: Option<Arc<Client>>, n: u64, ask: Ask) -> Task<Messa
                         set_apart_confidential: None,
                         agents_do: Some(agents_do),
                         archive_folder: None,
+                        display_name: None,
                     },
                     n,
                     rights,

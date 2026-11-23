@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use owl_config::{Presence, SignInMethod};
-use owl_types::{AccountId, AgentsRead, ConversationId, Gesture};
+use owl_types::{AccountId, AgentsRead, ConversationId, DraftId, DraftMode, Gesture, OutboxId};
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 use tokio::io::BufReader;
@@ -18,6 +18,10 @@ use tokio::net::unix::{OwnedReadHalf, OwnedWriteHalf};
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinHandle;
 
+use crate::drafts::{
+    DiscardAnswer, DraftAnswer, DraftFieldsLine, DraftFile, DraftSavedAnswer, OutboxAction,
+    OutboxAnswer, SendAnswer,
+};
 use crate::frame::{self, Read};
 use crate::message::{
     AddAccount, AddAccountAnswer, AppPassword, CheckAnswer, ClientLine, CopyAction, CopyAnswer,
@@ -227,6 +231,105 @@ impl Client {
         record: i64,
     ) -> Result<DoneAnswer, CallError> {
         self.typed(Request::Drop { account, record }).await
+    }
+
+    /// The composer opens: `draft` again, or the conversation's, or a new
+    /// one in `mode`.
+    pub async fn draft_open(
+        &self,
+        account: AccountId,
+        mode: DraftMode,
+        conversation: Option<ConversationId>,
+        draft: Option<DraftId>,
+    ) -> Result<DraftAnswer, CallError> {
+        self.typed(Request::DraftOpen {
+            account,
+            mode,
+            conversation,
+            message: None,
+            draft,
+        })
+        .await
+    }
+
+    pub async fn draft_save(
+        &self,
+        account: AccountId,
+        draft: DraftId,
+        fields: DraftFieldsLine,
+    ) -> Result<DraftSavedAnswer, CallError> {
+        self.typed(Request::DraftSave {
+            account,
+            draft,
+            fields,
+        })
+        .await
+    }
+
+    pub async fn draft_attach(
+        &self,
+        account: AccountId,
+        draft: DraftId,
+        path: &Path,
+    ) -> Result<DraftFile, CallError> {
+        let path = path.to_owned();
+        self.typed(Request::DraftAttach {
+            account,
+            draft,
+            path,
+        })
+        .await
+    }
+
+    pub async fn draft_detach(
+        &self,
+        account: AccountId,
+        draft: DraftId,
+        attachment: i64,
+    ) -> Result<DraftSavedAnswer, CallError> {
+        self.typed(Request::DraftDetach {
+            account,
+            draft,
+            attachment,
+        })
+        .await
+    }
+
+    pub async fn draft_close(
+        &self,
+        account: AccountId,
+        draft: DraftId,
+    ) -> Result<DraftSavedAnswer, CallError> {
+        self.typed(Request::DraftClose { account, draft }).await
+    }
+
+    /// Supprimer.
+    pub async fn draft_discard(
+        &self,
+        account: AccountId,
+        draft: DraftId,
+    ) -> Result<DiscardAnswer, CallError> {
+        self.typed(Request::DraftDiscard { account, draft }).await
+    }
+
+    /// Envoyer.
+    pub async fn send(&self, account: AccountId, draft: DraftId) -> Result<SendAnswer, CallError> {
+        self.typed(Request::Send { account, draft }).await
+    }
+
+    /// The outbox's bar.
+    pub async fn outbox(
+        &self,
+        account: AccountId,
+        entry: OutboxId,
+        action: OutboxAction,
+    ) -> Result<OutboxAnswer, CallError> {
+        self.typed(Request::Outbox {
+            account,
+            entry,
+            action,
+        })
+        .await
     }
 
     pub async fn subscribe(

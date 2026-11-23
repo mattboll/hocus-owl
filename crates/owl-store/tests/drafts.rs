@@ -543,8 +543,9 @@ fn mark_done(bench: &Bench, record: RecordId) {
         .unwrap();
 }
 
-/// Supprimer: the draft gone at once. Annuler before it was sent: the
-/// record cancelled, the draft back. After: the draft back without its
+/// Supprimer: the draft gone at once; never on the server, its record done
+/// at once. Annuler then: the record cancelled, the draft back. On the
+/// server, after its record was sent: the draft back without its
 /// base, its last version uploaded again as a new draft.
 #[test]
 fn a_discard_undone_brings_the_draft_back() {
@@ -560,6 +561,13 @@ fn a_discard_undone_brings_the_draft_back() {
         DraftState::Discarded
     );
     assert!(store.drafts().unwrap().is_empty());
+    // Never on the server: done at once, holding back no record after it
+    // (#112).
+    assert_eq!(
+        store.record_of(discarded.record).unwrap().unwrap().state,
+        RecordState::Done
+    );
+    assert!(store.waiting().unwrap().is_empty());
     let undone = store.undo(&user, &tidy).unwrap();
     assert_eq!(undone.how, UndoneHow::Cancelled);
     assert_eq!(undone.to_string(), "Undone: a draft discarded");
@@ -595,6 +603,7 @@ fn a_discard_undone_brings_the_draft_back() {
     let base = store.draft(draft).unwrap().unwrap();
     assert!(base.base.is_some() && !base.changed_since_base);
     let discarded = store.discard_draft(&user, draft, &tidy).unwrap();
+    assert_eq!(store.waiting().unwrap(), [discarded.record]);
     mark_done(&bench, discarded.record);
     let undone = store.undo(&user, &tidy).unwrap();
     let UndoneHow::Reversed(upload) = undone.how else {

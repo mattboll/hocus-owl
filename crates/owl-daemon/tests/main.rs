@@ -6,6 +6,7 @@ mod accounts;
 mod add_account;
 mod apart;
 mod common;
+mod drafts;
 mod extract;
 mod gestures;
 mod link;

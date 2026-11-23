@@ -1,0 +1,610 @@
+//! Drafts and the outbox through the link (writing.md, section 12; ticket
+//! 7.8, under the MVP cut): a Gmail account copied through the proxy's
+//! Gmail layer, its sends submitted to the tests' responder. Each request
+//! with a `window`, a `cli` and an `mcp` hello: an agent writes no draft,
+//! only the window sends and discards. The `draft` and `outbox` events in
+//! order for a draft saved, a send held, cancelled (by Annuler and by the
+//! bar) and sent once; a discard holds back no gesture after it (#112); an
+//! unknown field still ignored.
+
+use std::io::{BufRead, BufReader, Write};
+use std::os::unix::net::UnixStream;
+use std::time::{Duration, Instant};
+
+use owl_bench::{FakeGoa, Gmail, GoaAccount, Locale, Proxy, Smtp, SmtpSetup};
+use owl_config::{Presence, SignInMethod};
+use owl_link::{
+    CallError, Client, DraftFieldsLine, Event, GestureState, OutboxAction, Person, Problem,
+    Request, ServerLine, SyncState,
+};
+use owl_types::{
+    ConversationId, DraftId, DraftMode, DraftState, Gesture, GestureKind, LocalId, Origin,
+    OutboxId, OutboxState,
+};
+
+use crate::common::{Bench, Daemon, id};
+
+const ADDRESS: &str = "adalovelace@gmail.com";
+const IDENTITY: &str = "Ada.Lovelace@gmail.com";
+const GOA_ID: &str = "account_1763000000_0";
+const BOB: &str = "bob@example.org";
+/// Envoyer's undo delay, which the background process does not shorten.
+const HOLD: Duration = Duration::from_secs(10);
+const PATIENCE: Duration = Duration::from_secs(90);
+
+/// The daemon started with `vars`, the Gmail account added and copied.
+async fn copied(bench: &Bench, vars: &[(&str, &str)]) -> Daemon {
+    let daemon = bench.start_with(vars).await;
+    let client = daemon.connect(Origin::Cli, None).await;
+    client
+        .add_account(
+            "Travail",
+            ADDRESS,
+            SignInMethod::Goa,
+            Presence::Notify,
+            None,
+        )
+        .await
+        .unwrap_or_else(|e| panic!("not added: {e}\n{}", daemon.log()));
+    client.start_copy(id("travail")).await.unwrap();
+    let deadline = Instant::now() + PATIENCE;
+    loop {
+        let status = client.status().await.unwrap();
+        if status.accounts[0].sync.as_ref().map(|s| s.state) == Some(SyncState::UpToDate) {
+            return daemon;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "never up to date\n{}",
+            daemon.log()
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+/// A copied message's local id and conversation, by its Message-ID.
+fn message(bench: &Bench, message_id: &str) -> (LocalId, ConversationId) {
+    let db = rusqlite::Connection::open_with_flags(
+        bench.store_dir("travail").join(owl_store::DATABASE),
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )
+    .unwrap();
+    db.query_row(
+        "SELECT id, coalesce(thread, -id) FROM messages WHERE message_id LIKE ?1",
+        [format!("%{message_id}%")],
+        |r| Ok((LocalId(r.get(0)?), ConversationId::from_key(r.get(1)?))),
+    )
+    .unwrap()
+}
+
+async fn refused(client: &Client, request: Request) -> Problem {
+    match client.call(request).await {
+        Err(CallError::Answer(problem)) => problem,
+        other => panic!("not refused: {other:?}"),
+    }
+}
+
+fn person(address: &str) -> Person {
+    Person {
+        name: None,
+        address: address.to_owned(),
+    }
+}
+
+fn fields(to: &str, subject: &str, text: &str) -> DraftFieldsLine {
+    DraftFieldsLine {
+        to: vec![person(to)],
+        subject: subject.to_owned(),
+        text: text.to_owned(),
+        ..DraftFieldsLine::default()
+    }
+}
+
+/// What a `draft` or `outbox` event says, for comparing their order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Said {
+    Draft(i64, DraftState),
+    Outbox(i64, OutboxState),
+}
+
+/// The `draft` and `outbox` events until `done` holds of those read, each
+/// state once in a row; the others skipped.
+async fn said_until(client: &Client, said: &mut Vec<Said>, done: impl Fn(&[Said]) -> bool) {
+    let deadline = Instant::now() + PATIENCE;
+    while !done(said) {
+        let left = deadline.saturating_duration_since(Instant::now());
+        let event = match tokio::time::timeout(left, client.next_event()).await {
+            Ok(Some(event)) => event,
+            Ok(None) => panic!("the link ended"),
+            Err(_) => panic!("not said in time: {said:?}"),
+        };
+        let next = match event {
+            Event::Draft(e) => Said::Draft(e.draft, e.state),
+            Event::Outbox(e) => {
+                if e.state == OutboxState::Held {
+                    assert_eq!(e.hold_ms, Some(10_000), "{e:?}");
+                }
+                Said::Outbox(e.entry, e.state)
+            }
+            _ => continue,
+        };
+        if said.last() != Some(&next) {
+            said.push(next);
+        }
+    }
+}
+
+#[tokio::test]
+async fn each_draft_request_through_the_link_with_each_hello() {
+    let bench = Bench::new();
+    let bus = bench.sandbox.bus();
+    let dovecot = bench.sandbox.gmail_dovecot();
+    dovecot.seed_fixture("INBOX", "three");
+    let goa = FakeGoa::start(&bus, [GoaAccount::google(GOA_ID, IDENTITY)]);
+    let proxy = Proxy::gmail(
+        dovecot.addr(),
+        Gmail::new(Locale::French).tokens(goa.tokens()),
+    );
+    let imap = proxy.addr().to_string();
+    let vars = [
+        ("DBUS_SESSION_BUS_ADDRESS", bus.address()),
+        ("OWL_TEST_IMAP", imap.as_str()),
+    ];
+    let daemon = copied(&bench, &vars).await;
+    let account = id("travail");
+    let window = daemon.connect(Origin::Window, None).await;
+    let cli = daemon.connect(Origin::Cli, None).await;
+    let agent = daemon.connect(Origin::Mcp, Some("secretaire")).await;
+    window.subscribe(account.clone(), 0).await.unwrap();
+    let (lunch, c1) = message(&bench, "three-1@example.com");
+    let (_, c2) = message(&bench, "three-2@example.org");
+
+    // Répondre: the fields resolved by owl-compose from Alice's message,
+    // the account's address as From.
+    let reply = window
+        .draft_open(account.clone(), DraftMode::Reply, Some(c1), None)
+        .await
+        .unwrap();
+    assert!(reply.created);
+    assert_eq!(
+        (reply.mode, reply.state, reply.answered, reply.conversation),
+        (DraftMode::Reply, DraftState::Open, Some(lunch), Some(c1))
+    );
+    assert_eq!(reply.from.address, ADDRESS);
+    assert_eq!(
+        reply.fields.to,
+        [Person {
+            name: Some("Alice Martin".to_owned()),
+            address: "alice@example.com".to_owned(),
+        }]
+    );
+    assert_eq!(reply.fields.subject, "Re: Lunch on Friday?");
+    assert!(reply.fields.text.is_empty() && reply.attachments.is_empty());
+    let draft = DraftId(reply.draft);
+    // The conversation's draft, not a second one.
+    let again = window
+        .draft_open(account.clone(), DraftMode::ReplyAll, Some(c1), None)
+        .await
+        .unwrap();
+    assert_eq!((again.draft, again.created), (draft.0, false));
+
+    // Saved, a file attached and taken off, closed, opened again.
+    let saved = window
+        .draft_save(
+            account.clone(),
+            draft,
+            fields("alice@example.com", "Re: Lunch on Friday?", "Avec plaisir."),
+        )
+        .await
+        .unwrap();
+    assert_eq!((saved.draft, saved.state), (draft.0, DraftState::Open));
+    let file = bench.sandbox.root().join("Compte rendu.pdf");
+    std::fs::write(&file, b"%PDF-1.4 le compte rendu").unwrap();
+    let attached = window
+        .draft_attach(account.clone(), draft, &file)
+        .await
+        .unwrap();
+    assert_eq!(
+        (
+            attached.name.as_str(),
+            attached.mime_type.as_str(),
+            attached.size
+        ),
+        ("Compte rendu.pdf", "application/pdf", 24)
+    );
+    // The store keeps its own copy: the file may go.
+    std::fs::remove_file(&file).unwrap();
+    window
+        .draft_detach(account.clone(), draft, attached.id)
+        .await
+        .unwrap();
+    let closed = window.draft_close(account.clone(), draft).await.unwrap();
+    assert_eq!(closed.state, DraftState::Closed);
+    let reopened = window
+        .draft_open(account.clone(), DraftMode::Reply, None, Some(draft))
+        .await
+        .unwrap();
+    assert_eq!(
+        (
+            reopened.created,
+            reopened.state,
+            reopened.fields.text.as_str()
+        ),
+        (false, DraftState::Open, "Avec plaisir.")
+    );
+    assert!(reopened.attachments.is_empty());
+
+    // Supprimer, then Annuler: the draft back.
+    let discarded = window.draft_discard(account.clone(), draft).await.unwrap();
+    let undone = window.undo(account.clone()).await.unwrap();
+    assert_eq!(
+        (undone.undone, undone.words.as_str()),
+        (discarded.journal, "Undone: a draft discarded")
+    );
+    let back = window
+        .draft_open(account.clone(), DraftMode::Reply, None, Some(draft))
+        .await
+        .unwrap();
+    assert_eq!(back.state, DraftState::Open);
+    // Deleted again, for good: never on the server, its record holds back
+    // no gesture after it (#112). The next gesture is sent.
+    window.draft_discard(account.clone(), draft).await.unwrap();
+    let archived = window
+        .gesture(account.clone(), Gesture::on(GestureKind::Archive, vec![c2]))
+        .await
+        .unwrap();
+    let deadline = Instant::now() + PATIENCE;
+    loop {
+        let left = deadline.saturating_duration_since(Instant::now());
+        match tokio::time::timeout(left, window.next_event()).await {
+            Ok(Some(Event::Gesture(e))) if e.record == archived.journal => {
+                if e.state == GestureState::Done {
+                    break;
+                }
+            }
+            Ok(Some(_)) => {}
+            Ok(None) => panic!("the link ended"),
+            Err(_) => panic!("the gesture after a discard was not sent\n{}", daemon.log()),
+        }
+    }
+    let gone = refused(
+        &window,
+        Request::DraftOpen {
+            account: account.clone(),
+            mode: DraftMode::Reply,
+            conversation: None,
+            message: None,
+            draft: Some(draft),
+        },
+    )
+    .await;
+    assert_eq!(gone.code, "not_now", "{}", gone.words);
+
+    // The CLI writes drafts, and neither sends nor discards.
+    let new = cli
+        .draft_open(account.clone(), DraftMode::New, None, None)
+        .await
+        .unwrap();
+    assert_eq!(
+        (new.created, new.mode, new.conversation, new.answered),
+        (true, DraftMode::New, None, None)
+    );
+    let note = DraftId(new.draft);
+    cli.draft_save(
+        account.clone(),
+        note,
+        fields(BOB, "Le point", "Rien de neuf."),
+    )
+    .await
+    .unwrap();
+    let file = bench.sandbox.root().join("notes");
+    std::fs::write(&file, b"des notes").unwrap();
+    let attached = cli
+        .draft_attach(account.clone(), note, &file)
+        .await
+        .unwrap();
+    assert_eq!(attached.mime_type, "application/octet-stream");
+    cli.draft_close(account.clone(), note).await.unwrap();
+    let send = Request::Send {
+        account: account.clone(),
+        draft: note,
+    };
+    let discard = Request::DraftDiscard {
+        account: account.clone(),
+        draft: note,
+    };
+    let resend = Request::Outbox {
+        account: account.clone(),
+        entry: OutboxId(1),
+        action: OutboxAction::Resend,
+    };
+    for request in [send.clone(), discard.clone(), resend.clone()] {
+        let problem = refused(&cli, request.clone()).await;
+        assert_eq!(
+            problem.code, "not_allowed",
+            "{request:?}: {}",
+            problem.words
+        );
+    }
+
+    // An agent writes no draft (the MVP cut), opens no path, sends nothing.
+    let agents = [
+        Request::DraftOpen {
+            account: account.clone(),
+            mode: DraftMode::New,
+            conversation: None,
+            message: None,
+            draft: None,
+        },
+        Request::DraftSave {
+            account: account.clone(),
+            draft: note,
+            fields: fields(BOB, "Le point", "Autre chose."),
+        },
+        Request::DraftAttach {
+            account: account.clone(),
+            draft: note,
+            path: file.clone(),
+        },
+        Request::DraftDetach {
+            account: account.clone(),
+            draft: note,
+            attachment: attached.id,
+        },
+        Request::DraftClose {
+            account: account.clone(),
+            draft: note,
+        },
+        Request::Outbox {
+            account: account.clone(),
+            entry: OutboxId(1),
+            action: OutboxAction::Cancel,
+        },
+        send,
+        discard,
+        resend,
+    ];
+    for request in agents {
+        let problem = refused(&agent, request.clone()).await;
+        assert_eq!(
+            problem.code, "not_allowed",
+            "{request:?}: {}",
+            problem.words
+        );
+    }
+    // Nothing the agent asked changed the draft.
+    let kept = cli
+        .draft_open(account.clone(), DraftMode::New, None, Some(note))
+        .await
+        .unwrap();
+    assert_eq!(
+        (kept.fields.text.as_str(), kept.attachments.len()),
+        ("Rien de neuf.", 1)
+    );
+
+    // Protocol 1: a field this version does not know is ignored.
+    let mut raw = UnixStream::connect(bench.paths.socket()).unwrap();
+    raw.write_all(
+        format!(
+            "{{\"hello\": {{\"protocol\": 1, \"client\": \"window\", \"theme\": \"dark\"}}}}\n\
+             {{\"id\": 1, \"req\": \"draft_close\", \"account\": \"travail\", \"draft\": {}, \
+             \"caret\": 12}}\n",
+            note.0
+        )
+        .as_bytes(),
+    )
+    .unwrap();
+    let mut lines = BufReader::new(raw).lines();
+    let welcome = lines.next().unwrap().unwrap();
+    assert!(
+        matches!(
+            ServerLine::parse(&welcome),
+            Ok(Some(ServerLine::Welcome(_)))
+        ),
+        "{welcome}"
+    );
+    let answer = lines.next().unwrap().unwrap();
+    let Ok(Some(ServerLine::Answer(answer))) = ServerLine::parse(&answer) else {
+        panic!("{answer}");
+    };
+    assert!(answer.outcome.is_ok(), "{answer:?}");
+    assert!(
+        !daemon.log().contains("alice@example.com"),
+        "{}",
+        daemon.log()
+    );
+    daemon.stop().await;
+}
+
+#[tokio::test]
+async fn a_send_held_cancelled_then_sent_once_with_its_events_in_order() {
+    let bench = Bench::new();
+    let bus = bench.sandbox.bus();
+    let dovecot = bench.sandbox.gmail_dovecot();
+    let goa = FakeGoa::start(&bus, [GoaAccount::google(GOA_ID, IDENTITY)]);
+    let proxy = Proxy::gmail(
+        dovecot.addr(),
+        Gmail::new(Locale::French).tokens(goa.tokens()),
+    );
+    let smtp = Smtp::gmail(
+        SmtpSetup {
+            tokens: goa.tokens().clone(),
+            ..SmtpSetup::default()
+        },
+        &proxy,
+        &dovecot,
+    );
+    let certificate = bench.sandbox.root().join("smtp.der");
+    std::fs::write(&certificate, smtp.certificate_der()).unwrap();
+    let (imap, submission) = (proxy.addr().to_string(), smtp.addr().to_string());
+    let certificate = certificate.to_string_lossy().into_owned();
+    let vars = [
+        ("DBUS_SESSION_BUS_ADDRESS", bus.address()),
+        ("OWL_TEST_IMAP", imap.as_str()),
+        ("OWL_TEST_SMTP", submission.as_str()),
+        ("OWL_TEST_SMTP_CERT", certificate.as_str()),
+    ];
+    let daemon = copied(&bench, &vars).await;
+    let account = id("travail");
+    let window = daemon.connect(Origin::Window, None).await;
+    window.subscribe(account.clone(), 0).await.unwrap();
+    let mut said = Vec::new();
+
+    // The name the account's mail shows, set by the window.
+    let set = window
+        .call(Request::SetAccount {
+            account: account.clone(),
+            name: None,
+            colour: None,
+            presence: None,
+            set_apart_secrets: None,
+            set_apart_confidential: None,
+            agents_do: None,
+            archive_folder: None,
+            display_name: Some(" Ada Lovelace ".to_owned()),
+        })
+        .await
+        .unwrap();
+    assert_eq!(set["settings"]["display_name"], "Ada Lovelace", "{set}");
+
+    // Nouveau message, saved.
+    let opened = window
+        .draft_open(account.clone(), DraftMode::New, None, None)
+        .await
+        .unwrap();
+    let draft = DraftId(opened.draft);
+    let d = draft.0;
+    window
+        .draft_save(
+            account.clone(),
+            draft,
+            fields(BOB, "Compte rendu", "Le point de la semaine."),
+        )
+        .await
+        .unwrap();
+    said_until(&window, &mut said, |s| {
+        s.contains(&Said::Draft(d, DraftState::Open))
+    })
+    .await;
+
+    // Envoyer, then Annuler (z) during the hold: nothing reaches a server.
+    let first = window.send(account.clone(), draft).await.unwrap();
+    assert_eq!((first.state, first.hold_ms), (OutboxState::Held, 10_000));
+    let undone = window.undo(account.clone()).await.unwrap();
+    assert_eq!((undone.undone, undone.entry), (0, Some(first.entry)));
+    said_until(&window, &mut said, |s| {
+        s.contains(&Said::Outbox(first.entry, OutboxState::Cancelled))
+    })
+    .await;
+
+    // Envoyer again, then the bar's Annuler.
+    let second = window.send(account.clone(), draft).await.unwrap();
+    assert_ne!(second.entry, first.entry);
+    window
+        .outbox(
+            account.clone(),
+            OutboxId(second.entry),
+            OutboxAction::Cancel,
+        )
+        .await
+        .unwrap();
+    said_until(&window, &mut said, |s| {
+        s.contains(&Said::Outbox(second.entry, OutboxState::Cancelled))
+    })
+    .await;
+
+    // Envoyer a third time: a second click finds nothing to send; held
+    // for the whole delay, then sent once.
+    let sent_at = Instant::now();
+    let third = window.send(account.clone(), draft).await.unwrap();
+    let twice = refused(
+        &window,
+        Request::Send {
+            account: account.clone(),
+            draft,
+        },
+    )
+    .await;
+    assert_eq!(twice.code, "not_now", "{}", twice.words);
+    said_until(&window, &mut said, |s| {
+        s.contains(&Said::Outbox(third.entry, OutboxState::Sent))
+            && s.contains(&Said::Draft(d, DraftState::Sent))
+    })
+    .await;
+    // Past its hold, Annuler leaves it: there is nothing more to undo.
+    let late = refused(
+        &window,
+        Request::Undo {
+            account: account.clone(),
+        },
+    )
+    .await;
+    assert_eq!(late.code, "nothing_to_undo", "{}", late.words);
+
+    // A job's draft is said before its entry.
+    let expected = [
+        Said::Draft(d, DraftState::Open),
+        Said::Draft(d, DraftState::Sending),
+        Said::Outbox(first.entry, OutboxState::Held),
+        Said::Draft(d, DraftState::Closed),
+        Said::Outbox(first.entry, OutboxState::Cancelled),
+        Said::Draft(d, DraftState::Sending),
+        Said::Outbox(second.entry, OutboxState::Held),
+        Said::Draft(d, DraftState::Closed),
+        Said::Outbox(second.entry, OutboxState::Cancelled),
+        Said::Draft(d, DraftState::Sending),
+        Said::Outbox(third.entry, OutboxState::Held),
+    ];
+    // The draft's saves may each say it again: the order is what counts.
+    let mut said_once = said.clone();
+    said_once.dedup();
+    assert_eq!(said_once[..expected.len()], expected, "{said:#?}");
+    // Then the third entry along the outbox's graph, to `sent`, and the
+    // draft sent.
+    let third_states: Vec<OutboxState> = said_once[expected.len()..]
+        .iter()
+        .filter_map(|s| match s {
+            Said::Outbox(e, state) if *e == third.entry => Some(*state),
+            _ => None,
+        })
+        .collect();
+    let mut state = OutboxState::Held;
+    for next in &third_states {
+        assert!(state.may_become(*next), "{state} → {next}: {said:#?}");
+        state = *next;
+    }
+    assert_eq!(state, OutboxState::Sent, "{said:#?}");
+    let rest = &said_once[expected.len()..];
+    assert_eq!(
+        rest.iter()
+            .filter(|s| matches!(s, Said::Draft(..)))
+            .collect::<Vec<_>>(),
+        [&Said::Draft(d, DraftState::Sent)],
+        "{said:#?}"
+    );
+
+    let received = smtp.messages();
+    assert_eq!(received.len(), 1, "{received:#?}");
+    assert!(
+        received[0].at >= sent_at + HOLD,
+        "not held for the whole delay"
+    );
+    assert_eq!(
+        (received[0].from.as_str(), received[0].to.clone()),
+        (ADDRESS, vec![BOB.to_owned()])
+    );
+    let text = String::from_utf8_lossy(&received[0].bytes);
+    let from = text.lines().find(|l| l.starts_with("From:")).unwrap();
+    assert!(
+        from.contains("Ada Lovelace") && from.contains(ADDRESS),
+        "{from}"
+    );
+    assert!(text.contains("Subject: Compte rendu"), "{text}");
+    assert!(text.contains("Le point de la semaine."), "{text}");
+    assert!(
+        !proxy.commands().iter().any(|c| c.verb == "APPEND"),
+        "an APPEND on Gmail"
+    );
+    assert!(!daemon.log().contains(BOB), "{}", daemon.log());
+    daemon.stop().await;
+}

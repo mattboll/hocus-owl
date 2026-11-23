@@ -2,10 +2,12 @@
 //! store's SQLite write connection; the rest sends it jobs through a
 //! channel and gets owned answers back. After each job that writes, and
 //! before its answer, it publishes the change feed's last `seq`, which
-//! subscribers wake on, and a `gesture` event for each record whose state
-//! or counts the job changed (triage.md, section 12), whoever changed it:
-//! a request, the sync's sender, the kill switch. The account's sync
-//! reaches its store through it too, as owl-sync's [`Storage`].
+//! subscribers wake on, then a `gesture` event for each record whose state
+//! or counts the job changed (triage.md, section 12), a `draft` event for
+//! each draft and an `outbox` event for each entry it changed (writing.md,
+//! section 12), whoever changed them: a request, the sync's senders, the
+//! kill switch. The account's sync reaches its store through it too, as
+//! owl-sync's [`Storage`].
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -17,23 +19,25 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use owl_link::{GestureEvent, GestureState};
+use owl_link::{DraftEvent, Event, GestureEvent, GestureState, OutboxEvent};
 use owl_store::{
     Apart, AttachmentId, Audience, Checked, CopyPhase, CurrentRights, GestureError, Options, Pace,
     PendingAttachment, ReadError, Record, RecordId, RecordState, Recorded, Rights, Store,
     StoreError, StoreState, TargetState, TextStatus, Undone, Who,
 };
 use owl_sync::{Gone, Outbox, Post, Storage};
-use owl_types::{AccountId, AgentsDo, Gesture};
+use owl_types::{AccountId, AgentsDo, DraftId, Gesture, OutboxId, OutboxState};
 use tokio::sync::{broadcast, oneshot, watch};
 
 /// How often a paused store looks for space again.
 const RESUME_EVERY: Duration = Duration::from_secs(60);
-/// `gesture` events kept for a subscriber slow to read them; past this it
-/// misses the oldest, and reads the rows' states from the store anyway.
-const GESTURE_EVENTS: usize = 1024;
-/// Records whose last event is remembered, so a job that leaves one as it
-/// was tells nothing; past this the memory starts again.
+/// `gesture`, `draft` and `outbox` events kept for a subscriber slow to
+/// read them; past this it misses the oldest, and reads the rows' states
+/// from the store anyway.
+const STORE_EVENTS: usize = 1024;
+/// Records, drafts and entries whose last event is remembered, so a job
+/// that leaves one as it was tells nothing; past this the memory starts
+/// again.
 const REMEMBERED: usize = 4096;
 
 /// The account's settings a gesture is checked against, owned: the
@@ -145,7 +149,9 @@ pub struct Writer {
     /// Rung once an outbox entry is written or moved: the outbox's sender
     /// looks again.
     post: Post,
-    gestures: broadcast::Sender<GestureEvent>,
+    /// `gesture`, `draft` and `outbox` events, in the order of the
+    /// changes.
+    events: broadcast::Sender<Event>,
 }
 
 /// A writer whose store is opening.
@@ -182,8 +188,8 @@ impl Writer {
         let ring = outbox.clone();
         let post = Post::default();
         let posted = post.clone();
-        let gestures = broadcast::Sender::new(GESTURE_EVENTS);
-        let (id, folder, events) = (account.clone(), dir.to_owned(), gestures.clone());
+        let events = broadcast::Sender::new(STORE_EVENTS);
+        let (id, folder, told) = (account.clone(), dir.to_owned(), events.clone());
         let thread = std::thread::Builder::new()
             .name(format!("writer {account}"))
             .spawn(move || {
@@ -215,7 +221,7 @@ impl Writer {
                     wake: &wake,
                     outbox: &ring,
                     post: &posted,
-                    gestures: &events,
+                    events: &told,
                     told: RefCell::default(),
                 };
                 changed.publish(&store);
@@ -238,7 +244,7 @@ impl Writer {
                 seq,
                 outbox,
                 post,
-                gestures,
+                events,
             },
             opened,
         }
@@ -263,9 +269,9 @@ impl Writer {
         self.post.clone()
     }
 
-    /// The `gesture` events from now on.
-    pub fn gestures(&self) -> broadcast::Receiver<GestureEvent> {
-        self.gestures.subscribe()
+    /// The `gesture`, `draft` and `outbox` events from now on.
+    pub fn events(&self) -> broadcast::Receiver<Event> {
+        self.events.subscribe()
     }
 
     pub async fn status(&self) -> Result<Shape, Stopped> {
@@ -604,25 +610,51 @@ fn next_attachment(store: &mut Store) -> Result<Option<ToRead>, StoreError> {
 }
 
 /// Who hears of the store's changes: subscribers, by the change feed's
-/// last `seq` and by `gesture` events, and the attachments' queue.
+/// last `seq` and by `gesture`, `draft` and `outbox` events, and the
+/// attachments' queue.
 struct Changed<'a> {
     account: &'a AccountId,
     seq: &'a watch::Sender<i64>,
     wake: &'a watch::Sender<()>,
     outbox: &'a Outbox,
     post: &'a Post,
-    gestures: &'a broadcast::Sender<GestureEvent>,
+    events: &'a broadcast::Sender<Event>,
     told: RefCell<Told>,
 }
 
-/// What the `gesture` events have said: from which `seq` on the feed is
-/// still to read, and each record's last event.
+/// What the events have said: from which `seq` on the feed is still to
+/// read, and each record's, draft's and entry's last event.
 #[derive(Default)]
 struct Told {
     /// `None` until the store's first publish: what happened before this
     /// process is no news.
     seq: Option<i64>,
-    records: HashMap<RecordId, GestureEvent>,
+    records: Remembered<RecordId, GestureEvent>,
+    drafts: Remembered<DraftId, DraftEvent>,
+    entries: Remembered<OutboxId, OutboxEvent>,
+}
+
+/// Each one's last event.
+struct Remembered<K, E>(HashMap<K, E>);
+
+impl<K, E> Default for Remembered<K, E> {
+    fn default() -> Self {
+        Remembered(HashMap::new())
+    }
+}
+
+impl<K: std::hash::Hash + Eq, E: PartialEq + Clone> Remembered<K, E> {
+    /// Whether `event` is news: not what `key` last told.
+    fn news(&mut self, key: K, event: &E) -> bool {
+        if self.0.get(&key) == Some(event) {
+            return false;
+        }
+        if self.0.len() >= REMEMBERED {
+            self.0.clear();
+        }
+        self.0.insert(key, event.clone());
+        true
+    }
 }
 
 impl Changed<'_> {
@@ -645,15 +677,16 @@ impl Changed<'_> {
                         Err(e) => tracing::error!(error = %e, "reading the outbox's changes"),
                     }
                 }
-                self.tell_gestures(store, last);
+                self.tell(store, last);
             }
             Err(e) => tracing::error!(error = %e, "reading the change feed"),
         }
     }
 
-    /// A `gesture` event for each record the feed names since the last
-    /// publish, when its state or its counts are not what was last told.
-    fn tell_gestures(&self, store: &Store, last: i64) {
+    /// The events of what the feed names since the last publish: records,
+    /// then drafts, then the outbox's entries, each when it is not what
+    /// was last told of it.
+    fn tell(&self, store: &Store, last: i64) {
         let mut told = self.told.borrow_mut();
         let Some(after) = told.seq.replace(last) else {
             return;
@@ -661,6 +694,18 @@ impl Changed<'_> {
         if last <= after {
             return;
         }
+        self.tell_gestures(store, after, &mut told.records);
+        self.tell_drafts(store, after, &mut told);
+    }
+
+    /// A `gesture` event for each record the feed names after `after`,
+    /// when its state or its counts are not what was last told.
+    fn tell_gestures(
+        &self,
+        store: &Store,
+        after: i64,
+        told: &mut Remembered<RecordId, GestureEvent>,
+    ) {
         let records = match store.records_changed_since(after) {
             Ok(records) => records,
             Err(e) => {
@@ -678,16 +723,72 @@ impl Changed<'_> {
                 }
             };
             let event = gesture_event(self.account, &record);
-            if told.records.get(&id) == Some(&event) {
-                continue;
+            if told.news(id, &event) {
+                // Nobody following is no error: the rows read the store.
+                let _ = self.events.send(Event::Gesture(Box::new(event)));
             }
-            if told.records.len() >= REMEMBERED {
-                told.records.clear();
-            }
-            told.records.insert(id, event.clone());
-            // Nobody following is no error: the rows read the store.
-            let _ = self.gestures.send(event);
         }
+    }
+
+    /// A `draft` event for each draft, and an `outbox` event for each
+    /// entry, the feed names after `after`, when not what was last told.
+    fn tell_drafts(&self, store: &Store, after: i64, told: &mut Told) {
+        let (drafts, entries) = match store.drafts_changed_since(after) {
+            Ok(changed) => changed,
+            Err(e) => {
+                tracing::error!(error = %e, "reading the drafts changed");
+                return;
+            }
+        };
+        for id in drafts {
+            match store.draft(id) {
+                Ok(Some(draft)) => {
+                    let event = draft_event(self.account, &draft);
+                    if told.drafts.news(id, &event) {
+                        let _ = self.events.send(Event::Draft(Box::new(event)));
+                    }
+                }
+                Ok(None) => {}
+                Err(e) => tracing::error!(draft = id.0, error = %e, "reading a draft changed"),
+            }
+        }
+        for id in entries {
+            match store.outbox_entry(id) {
+                Ok(Some(entry)) => {
+                    let event = outbox_event(self.account, &entry);
+                    if told.entries.news(id, &event) {
+                        let _ = self.events.send(Event::Outbox(Box::new(event)));
+                    }
+                }
+                Ok(None) => {}
+                Err(e) => tracing::error!(entry = id.0, error = %e, "reading an entry changed"),
+            }
+        }
+    }
+}
+
+/// A draft as its `draft` event says it.
+fn draft_event(account: &AccountId, draft: &owl_store::Draft) -> DraftEvent {
+    DraftEvent {
+        account: account.clone(),
+        draft: draft.id.0,
+        state: draft.state,
+        saved_at: crate::reading::utc(draft.saved_at),
+        on_server_at: draft.uploaded_at.map(crate::reading::utc),
+        base_changed: draft.changed_since_base,
+        words: None,
+    }
+}
+
+/// An entry as its `outbox` event says it: held, with the undo delay.
+fn outbox_event(account: &AccountId, entry: &owl_store::OutboxEntry) -> OutboxEvent {
+    OutboxEvent {
+        account: account.clone(),
+        entry: entry.id.0,
+        draft: entry.draft.0,
+        state: entry.state,
+        hold_ms: (entry.state == OutboxState::Held).then(crate::drafts::hold_ms),
+        words: entry.words.clone(),
     }
 }
 
@@ -777,11 +878,15 @@ mod tests {
             .unwrap();
     }
 
-    async fn next(events: &mut broadcast::Receiver<GestureEvent>) -> GestureEvent {
-        tokio::time::timeout(Duration::from_secs(10), events.recv())
+    async fn next(events: &mut broadcast::Receiver<Event>) -> GestureEvent {
+        let event = tokio::time::timeout(Duration::from_secs(10), events.recv())
             .await
             .expect("an event in time")
-            .expect("the writer's events")
+            .expect("the writer's events");
+        match event {
+            Event::Gesture(event) => *event,
+            other => panic!("not a gesture's event: {other:?}"),
+        }
     }
 
     /// Triage.md, section 12: a gesture's events in order, sent, refused,
@@ -797,7 +902,7 @@ mod tests {
             .ready()
             .await
             .unwrap();
-        let mut events = writer.gestures();
+        let mut events = writer.events();
         let archive = Gesture::on_messages(GestureKind::Archive, vec![LocalId(1)]);
         let recorded = writer
             .gesture(Who::user(), archive, settings())

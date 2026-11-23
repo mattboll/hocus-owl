@@ -16,6 +16,7 @@ path = "src/main.rs"
 [dependencies]
 chrono.workspace = true
 hickory-resolver.workspace = true
+owl-compose.workspace = true
 owl-config.workspace = true
 owl-extract.workspace = true
 owl-facts.workspace = true

@@ -93,6 +93,7 @@ fn set_agents_do(agents_do: Option<AgentsDo>, archive_folder: Option<&str>) -> R
         set_apart_confidential: None,
         agents_do,
         archive_folder: archive_folder.map(str::to_owned),
+        display_name: None,
     }
 }
 

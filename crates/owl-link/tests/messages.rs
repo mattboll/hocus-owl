@@ -11,9 +11,10 @@ use owl_link::{
     UndoAnswer, Unread, VERSION, Welcome, WireStatus, answer_as, code,
 };
 use owl_link::{DesktopAccount, DesktopAccountsAnswer, GoogleKind, SurveyEvent};
+use owl_link::{DraftEvent, DraftFieldsLine, OutboxAction, OutboxEvent, Person};
 use owl_types::{
-    AccountId, Actor, AgentName, AgentsDo, ConversationId, Gesture, GestureKind, LocalId, Reason,
-    ThreadId,
+    AccountId, Actor, AgentName, AgentsDo, ConversationId, DraftId, DraftMode, DraftState, Gesture,
+    GestureKind, LocalId, OutboxId, OutboxState, Reason, ThreadId,
 };
 use serde_json::{Value, json};
 
@@ -91,6 +92,7 @@ fn requests() -> Vec<Request> {
             set_apart_confidential: None,
             agents_do: None,
             archive_folder: None,
+            display_name: None,
         },
         // Sprint 6's (triage.md, section 12).
         Request::Gesture {
@@ -133,6 +135,7 @@ fn requests() -> Vec<Request> {
             set_apart_confidential: None,
             agents_do: Some(AgentsDo::Tidy),
             archive_folder: Some("Archives".to_owned()),
+            display_name: Some("Ada Lovelace".to_owned()),
         },
         Request::RemoveAccount {
             account: account("perso"),
@@ -145,6 +148,54 @@ fn requests() -> Vec<Request> {
         Request::ShowWindow { account: None },
         Request::Report,
         Request::ReaderRefused { errno: 1 },
+        // Sprint 7's (writing.md, section 12).
+        Request::DraftOpen {
+            account: account("travail"),
+            mode: DraftMode::ReplyAll,
+            conversation: Some(ConversationId::Thread(ThreadId(1832))),
+            message: Some(LocalId(4512)),
+            draft: None,
+        },
+        Request::DraftSave {
+            account: account("travail"),
+            draft: DraftId(12),
+            fields: DraftFieldsLine {
+                to: vec![Person {
+                    name: Some("Gérard Lenoir".to_owned()),
+                    address: "gerard@example.com".to_owned(),
+                }],
+                subject: "Re: Compte rendu".to_owned(),
+                text: "Merci, je regarde.".to_owned(),
+                ..DraftFieldsLine::default()
+            },
+        },
+        Request::DraftAttach {
+            account: account("travail"),
+            draft: DraftId(12),
+            path: PathBuf::from("/run/user/1000/doc/4f2a/rapport.pdf"),
+        },
+        Request::DraftDetach {
+            account: account("travail"),
+            draft: DraftId(12),
+            attachment: 3,
+        },
+        Request::DraftClose {
+            account: account("travail"),
+            draft: DraftId(12),
+        },
+        Request::DraftDiscard {
+            account: account("travail"),
+            draft: DraftId(12),
+        },
+        Request::Send {
+            account: account("travail"),
+            draft: DraftId(12),
+        },
+        Request::Outbox {
+            account: account("travail"),
+            entry: OutboxId(5),
+            action: OutboxAction::KeepAsDraft,
+        },
     ]
 }
 
@@ -203,6 +254,7 @@ fn answers() -> Vec<Value> {
         .unwrap(),
         serde_json::to_value(UndoAnswer {
             undone: 88,
+            entry: None,
             words: "Undone: 4 conversations read and archived by secretaire".to_owned(),
             kind: Some(GestureKind::Archive),
             by: Some(Actor::Agent(AgentName::new("secretaire").unwrap())),
@@ -306,6 +358,23 @@ fn every_server_line_reads_back() {
             moot: 1,
             refused: 1,
             words: Some("[CANNOT] Not now".to_owned()),
+        }))),
+        ServerLine::Event(Event::Draft(Box::new(DraftEvent {
+            account: account("travail"),
+            draft: 12,
+            state: DraftState::Open,
+            saved_at: "2026-11-23T08:52:00Z".to_owned(),
+            on_server_at: None,
+            base_changed: true,
+            words: None,
+        }))),
+        ServerLine::Event(Event::Outbox(Box::new(OutboxEvent {
+            account: account("travail"),
+            entry: 5,
+            draft: 12,
+            state: OutboxState::Held,
+            hold_ms: Some(10_000),
+            words: None,
         }))),
         ServerLine::Event(Event::DesktopAccounts(DesktopAccountsAnswer {
             available: true,
@@ -570,6 +639,44 @@ fn unknown_fields_are_ignored() {
         ServerLine::parse(r#"{"event": "changed", "account": "travail", "seq": 5, "by": "sync"}"#),
         Ok(Some(ServerLine::Event(_)))
     ));
+    // Sprint 7's lines too.
+    let Ok((4, Request::DraftSave { fields, .. })) = ClientLine::parse_request(
+        r#"{"id": 4, "req": "draft_save", "account": "travail", "draft": 12, "to": [],
+            "subject": "Re: Compte rendu", "text": "Merci", "attachments": [3], "caret": 5}"#,
+    ) else {
+        panic!("a draft's save with an unknown field was not read");
+    };
+    assert_eq!(
+        (fields.subject.as_str(), fields.text.as_str()),
+        ("Re: Compte rendu", "Merci")
+    );
+    assert!(matches!(
+        ClientLine::parse_request(
+            r#"{"id": 5, "req": "draft_open", "account": "travail", "mode": "new",
+                "mailto": "mailto:ada@example.com"}"#
+        ),
+        Ok((
+            5,
+            Request::DraftOpen {
+                mode: DraftMode::New,
+                ..
+            }
+        ))
+    ));
+    assert!(matches!(
+        ServerLine::parse(
+            r#"{"event": "outbox", "account": "travail", "entry": 5, "draft": 12,
+                "state": "sent", "copy": "found"}"#
+        ),
+        Ok(Some(ServerLine::Event(Event::Outbox(_))))
+    ));
+    assert!(matches!(
+        ServerLine::parse(
+            r#"{"event": "draft", "account": "travail", "draft": 12, "state": "closed",
+                "saved_at": "2026-11-23T08:52:00Z", "versions": 3}"#
+        ),
+        Ok(Some(ServerLine::Event(Event::Draft(_))))
+    ));
     // An event of a newer version is skipped, not an error.
     assert_eq!(ServerLine::parse(r#"{"event": "tray_clicked"}"#), Ok(None));
 }
@@ -577,13 +684,17 @@ fn unknown_fields_are_ignored() {
 #[test]
 fn an_unknown_request_is_answered_unknown_request() {
     let Err(Unread::Answer { id, problem }) =
-        ClientLine::parse_request(r#"{"id": 9, "req": "send", "account": "travail"}"#)
+        ClientLine::parse_request(r#"{"id": 9, "req": "send_later", "account": "travail"}"#)
     else {
         panic!("not answered");
     };
     assert_eq!(id, 9);
     assert_eq!(problem.code, "unknown_request");
-    assert!(problem.words.contains("\"send\""), "{}", problem.words);
+    assert!(
+        problem.words.contains("\"send_later\""),
+        "{}",
+        problem.words
+    );
     // A known request whose fields do not read is answered too.
     let Err(Unread::Answer { problem, .. }) =
         ClientLine::parse_request(r#"{"id": 10, "req": "undo"}"#)

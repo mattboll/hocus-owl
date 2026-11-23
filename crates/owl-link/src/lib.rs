@@ -6,6 +6,7 @@
 //! SQLite.
 
 pub mod client;
+pub mod drafts;
 mod frame;
 pub mod message;
 mod names;
@@ -14,6 +15,10 @@ pub mod server;
 pub mod window;
 
 pub use client::{CallError, Client, LinkError};
+pub use drafts::{
+    DiscardAnswer, DraftAnswer, DraftEvent, DraftFieldsLine, DraftFile, DraftSavedAnswer,
+    OutboxAction, OutboxAnswer, OutboxEvent, SendAnswer,
+};
 pub use frame::{Read, read_line, write_line};
 pub use message::{
     AccountStatus, AddAccount, AddAccountAnswer, Answer, AppPassword, BudgetStatus, CheckAnswer,

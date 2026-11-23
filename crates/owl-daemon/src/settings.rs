@@ -36,6 +36,8 @@ pub(crate) struct Change {
     pub agents_do: Option<AgentsDo>,
     /// Where "Lire et ranger" puts mail on a plain server.
     pub archive_folder: Option<String>,
+    /// The name mail sent shows beside the address.
+    pub display_name: Option<String>,
 }
 
 /// `set_account`.
@@ -56,6 +58,11 @@ pub(crate) async fn set_account(
         .archive_folder
         .as_deref()
         .map(folder_name)
+        .transpose()?;
+    let display_name = change
+        .display_name
+        .as_deref()
+        .map(display_name)
         .transpose()?;
     let mut reduced = false;
     let settings = daemon
@@ -78,6 +85,9 @@ pub(crate) async fn set_account(
             }
             if let Some(name) = name {
                 entry.name = name;
+            }
+            if let Some(display_name) = display_name {
+                entry.display_name = display_name;
             }
             if let Some(colour) = change.colour {
                 entry.colour = colour;
@@ -306,6 +316,21 @@ fn folder_name(name: &str) -> Result<String, Problem> {
         return Err(bad(format!(
             "An archive folder's name has at most {} characters.",
             LONGEST_NAME * 2
+        )));
+    }
+    Ok(name.to_owned())
+}
+
+/// The name beside the account's address in mail sent: one line, or
+/// empty for the address alone.
+fn display_name(name: &str) -> Result<String, Problem> {
+    let name = name.trim();
+    if name.chars().any(char::is_control) {
+        return Err(bad("The name shown is one line of plain text."));
+    }
+    if name.chars().count() > LONGEST_NAME {
+        return Err(bad(format!(
+            "The name shown has at most {LONGEST_NAME} characters."
         )));
     }
     Ok(name.to_owned())
