@@ -90,12 +90,15 @@ async fn two_clients_gestures_are_one_journal() {
     let undone = window.undo(id("travail")).await.unwrap();
     assert_eq!(
         (undone.undone, undone.words.as_str()),
-        (second.journal, "Undone: archive by secretaire")
+        (
+            second.journal,
+            "Undone: 1 conversation read and archived by secretaire"
+        )
     );
     let undone = agent.undo(id("travail")).await.unwrap();
     assert_eq!(
         (undone.undone, undone.words.as_str()),
-        (first.journal, "Undone: mark as read")
+        (first.journal, "Undone: 2 conversations marked as read")
     );
     let Err(CallError::Answer(problem)) = window.undo(id("travail")).await else {
         panic!("undone again");
@@ -229,11 +232,12 @@ async fn sigterm_during_gestures_leaves_each_done_or_not_done() {
     }
 }
 
-/// The next `changed` event: the account's `sync` events come too.
+/// The next `changed` event: the account's `sync` and `gesture` events
+/// come too.
 async fn changed(reader: &owl_link::Client) -> Option<Event> {
     loop {
         match reader.next_event().await? {
-            Event::Sync { .. } => continue,
+            Event::Sync { .. } | Event::Gesture(_) => continue,
             event => return Some(event),
         }
     }

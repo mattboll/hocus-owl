@@ -120,6 +120,18 @@ fn phone(bench: &Bench, sql: &str) {
     bench.sql().execute_batch(sql).unwrap();
 }
 
+/// The labels hocus-owl owns, and why.
+fn own_labels(bench: &Bench) -> Vec<(String, String)> {
+    bench
+        .sql()
+        .prepare("SELECT name, kind FROM own_labels ORDER BY name")
+        .unwrap()
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect()
+}
+
 #[test]
 fn each_kind_records_the_messages_it_touches_as_they_were() {
     let cases: Vec<(Gesture, Targets)> = vec![
@@ -261,6 +273,8 @@ fn a_later_record_keeps_its_time_and_its_label() {
     );
     let r = store.record_of(later).unwrap().unwrap();
     assert_eq!((r.until, r.label.as_deref()), (Some(UNTIL), Some(DAY)));
+    // A day the server did not know: hocus-owl's own from now on.
+    assert_eq!(own_labels(&bench), [(DAY.to_owned(), "later".to_owned())]);
     // Done: the day's label is the server's, the inbox's gone.
     send(&mut store, later);
     let labels: Vec<String> = bench
@@ -285,6 +299,31 @@ fn a_later_record_keeps_its_time_and_its_label() {
         [
             (1, was([(label(DAY), true), (label(next), false)])),
             (2, was([(label(DAY), true), (label(next), false)])),
+        ]
+    );
+    // A day the phone made first is not hocus-owl's: never removed.
+    let phones = "Plus tard/2026-12-17";
+    phone(
+        &bench,
+        &format!("INSERT INTO labels (message, label) VALUES (4, '{phones}');"),
+    );
+    record(
+        &mut store,
+        &gesture(GestureKind::Later, THREE)
+            .with_label(phones)
+            .until(UNTIL + 14 * 86_400),
+    );
+    // The mark's label is its own whatever the server knows.
+    record(
+        &mut store,
+        &gesture(GestureKind::MarkImportant, THREE).with_label("Marqué important"),
+    );
+    assert_eq!(
+        own_labels(&bench),
+        [
+            ("Marqué important".to_owned(), "mark".to_owned()),
+            (DAY.to_owned(), "later".to_owned()),
+            (next.to_owned(), "later".to_owned()),
         ]
     );
     let refused = |store: &mut Store, g: Gesture| match record_as(store, &Who::user(), &g) {
@@ -338,7 +377,8 @@ fn the_view_shows_each_state() {
     // Offline while checking: it stays so, till the server is read.
     assert_eq!(store.requeue(read).unwrap(), Requeued::NotSending);
     assert_eq!(view(&store).pending, Some(Pending::Checking));
-    // Refused: the server's state again, and the row says so.
+    // Refused: what the gesture asked, and the row says it was not done
+    // there (section 4).
     store
         .settle(
             read,
@@ -353,12 +393,15 @@ fn the_view_shows_each_state() {
         .unwrap();
     assert_eq!(
         (view(&store).seen, view(&store).pending),
-        (false, Some(Pending::Refused))
+        (true, Some(Pending::Refused))
     );
     let r = store.record_of(read).unwrap().unwrap();
     assert_eq!(r.state, RecordState::Refused);
     assert_eq!(r.words.as_deref(), Some("[CANNOT] Not now"));
     assert_eq!(r.targets[0].state, TargetState::Refused);
+    // Left ("Laisser"): the server's state again, no chip.
+    store.drop_refused(read, &TIDY).unwrap();
+    assert_eq!((view(&store).seen, view(&store).pending), (false, None));
 
     // Done: the server's state, nothing pending.
     let again = record(&mut store, &gesture(GestureKind::MarkRead, THREE));
@@ -368,6 +411,130 @@ fn the_view_shows_each_state() {
     record(&mut store, &gesture(GestureKind::Trash, THREE));
     let v = view(&store);
     assert_eq!((v.trashed, v.inbox), (true, false));
+}
+
+/// Section 4: a refused record's row shows the intent with its chip until
+/// "Laisser"; "Réessayer" puts it back to waiting, its refused targets
+/// only.
+#[test]
+fn a_refused_record_shows_its_intent_until_it_is_left() {
+    let bench = Bench::new();
+    let mut store = seed(&bench);
+    let view = |store: &Store, id: i64| store.view(LocalId(id)).unwrap().unwrap();
+    let archive = record(&mut store, &gesture(GestureKind::Archive, THREE));
+    let refuse = |store: &mut Store| {
+        store.begin(archive).unwrap().unwrap();
+        store
+            .settle(
+                archive,
+                &[
+                    Outcome {
+                        message: LocalId(1),
+                        result: TargetResult::Done,
+                        sent_to: None,
+                        modseq: None,
+                    },
+                    Outcome {
+                        message: LocalId(2),
+                        result: TargetResult::Refused("[CANNOT] Not now".to_owned()),
+                        sent_to: None,
+                        modseq: None,
+                    },
+                ],
+            )
+            .unwrap()
+            .unwrap();
+    };
+    refuse(&mut store);
+    let v = view(&store, 2);
+    assert_eq!(
+        (v.inbox, v.seen, v.pending),
+        (false, true, Some(Pending::Refused)),
+        "as asked, with the chip"
+    );
+    assert_eq!(
+        (view(&store, 1).inbox, view(&store, 1).pending),
+        (false, None)
+    );
+
+    // Réessayer: waiting again, the refused target only, its words gone.
+    let seq = store.last_seq().unwrap();
+    store.retry(archive, &TIDY).unwrap();
+    let r = store.record_of(archive).unwrap().unwrap();
+    assert_eq!((r.state, r.words), (RecordState::Waiting, None));
+    assert_eq!(
+        r.targets.iter().map(|t| t.state).collect::<Vec<_>>(),
+        [TargetState::Done, TargetState::Waiting]
+    );
+    assert_eq!(view(&store, 2).pending, Some(Pending::Waiting));
+    assert_eq!(store.records_changed_since(seq).unwrap(), [archive]);
+
+    // Refused again, then left: the server's state shows again.
+    refuse(&mut store);
+    let seq = store.last_seq().unwrap();
+    store.drop_refused(archive, &TIDY).unwrap();
+    let v = view(&store, 2);
+    assert_eq!((v.inbox, v.seen, v.pending), (true, false, None));
+    let r = store.record_of(archive).unwrap().unwrap();
+    assert_eq!((r.state, r.dropped), (RecordState::Refused, true));
+    assert_eq!(store.records_changed_since(seq).unwrap(), [archive]);
+    // Left twice is left; left is not sent again.
+    store.drop_refused(archive, &TIDY).unwrap();
+    let refusal = |result: Result<(), GestureError>| match result {
+        Err(GestureError::Refused(r)) => r,
+        other => panic!("not refused: {other:?}"),
+    };
+    let r = refusal(store.retry(archive, &TIDY));
+    assert_eq!(r.code(), "not_refused");
+    assert_eq!(
+        r.to_string(),
+        format!("Gesture {} was left as the server refused it.", archive.0)
+    );
+    let done = record(&mut store, &gesture(GestureKind::MarkRead, THREE));
+    send(&mut store, done);
+    assert_eq!(
+        refusal(store.drop_refused(done, &TIDY)).code(),
+        "not_refused"
+    );
+    let r = refusal(store.retry(RecordId(999), &TIDY));
+    assert_eq!(
+        (r.code(), r.to_string().as_str()),
+        ("no_such_record", "There is no gesture 999 in Travail.")
+    );
+}
+
+/// An agent's refused record, sent again by the user, is held to the
+/// account's settings now: the kill switch wins.
+#[test]
+fn an_agent_s_record_is_retried_under_the_settings_now() {
+    let bench = Bench::new();
+    let mut store = seed(&bench);
+    let archive = record_as(&mut store, &agent(), &gesture(GestureKind::Archive, THREE)).unwrap();
+    store.begin(archive).unwrap().unwrap();
+    let refused = |m| Outcome {
+        message: LocalId(m),
+        result: TargetResult::Refused("[CANNOT] Not now".to_owned()),
+        sent_to: None,
+        modseq: None,
+    };
+    store.settle(archive, &[refused(1), refused(2)]).unwrap();
+    let off = Rights {
+        agents_on: false,
+        ..TIDY
+    };
+    let Err(GestureError::Refused(r)) = store.retry(archive, &off) else {
+        panic!("an agent's record sent again with agents off");
+    };
+    assert_eq!(r.code(), "agents_off");
+    assert_eq!(
+        store.record_of(archive).unwrap().unwrap().state,
+        RecordState::Refused
+    );
+    store.retry(archive, &TIDY).unwrap();
+    assert_eq!(
+        store.record_of(archive).unwrap().unwrap().state,
+        RecordState::Waiting
+    );
 }
 
 #[test]
@@ -593,7 +760,29 @@ fn an_opening_marks_read_and_undo_skips_it() {
     let bench = Bench::new();
     let mut store = seed(&bench);
     let archive = record(&mut store, &gesture(GestureKind::Archive, ARCHIVED));
+    // Kept at the top (Non lu) and back from Plus tard; another one put
+    // back in the inbox elsewhere.
+    phone(
+        &bench,
+        "INSERT INTO conversation_marks (gm_thrid, on_top_since, back_at, back_planned)
+             VALUES (500, 10, 20, 15);
+         INSERT INTO conversation_marks (gm_thrid, back_at, back_elsewhere) VALUES (600, 30, 1);",
+    );
     let opening = store.record_opening(THREE).unwrap();
+    store.record_opening(ARCHIVED).unwrap();
+    let marks: Vec<(i64, Option<i64>, Option<i64>, bool)> = bench
+        .sql()
+        .prepare("SELECT gm_thrid, on_top_since, back_at, back_elsewhere FROM conversation_marks")
+        .unwrap()
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    assert_eq!(
+        marks,
+        [(600, None, None, true)],
+        "opening ends the top and the return; back from elsewhere stays"
+    );
     let r = store.record_of(opening.id).unwrap().unwrap();
     assert_eq!(
         (r.kind, r.undoable, r.who.clone()),

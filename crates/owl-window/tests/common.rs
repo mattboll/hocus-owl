@@ -495,6 +495,7 @@ pub fn accounts(colour: &str) -> Event {
             set_apart_confidential: true,
             set_apart_senders: Vec::new(),
             images_from: Vec::new(),
+            archive_folder: String::new(),
         }),
     };
     Event::Accounts(AccountsAnswer {

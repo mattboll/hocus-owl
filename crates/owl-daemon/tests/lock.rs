@@ -65,5 +65,5 @@ async fn a_daemon_killed_9_is_replaced_at_once() {
     assert_eq!(status.accounts[0].messages, 3);
     // The gesture recorded before the kill is still the last to undo.
     let undone = client.undo(id("travail")).await.unwrap();
-    assert_eq!(undone.words, "Undone: archive");
+    assert_eq!(undone.words, "Undone: 1 conversation read and archived");
 }

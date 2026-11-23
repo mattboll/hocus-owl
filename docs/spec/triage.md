@@ -197,7 +197,8 @@ never half, never twice.
 "do" right, 200 conversations a call, 600 gestures a minute per agent)
 and, from this sprint, refused on a conversation set apart for agents
 (section 10). **"Tout couper"** (the kill switch) also cancels every
-agent's record not yet sent.
+agent's record not yet sent; so does taking a right back in one account
+("do" from "tidy" back to "read", or "read" to nothing), for that account.
 
 Records are kept for diagnosis and never shown as a list (needs §6.2);
 pruning them is Sprint 8's.

@@ -34,6 +34,7 @@ use crate::store::Store;
 
 mod erase;
 mod feed;
+mod refused;
 mod rights;
 mod send;
 mod sending;
@@ -159,20 +160,20 @@ fn inverse(kind: GestureKind) -> GestureKind {
     }
 }
 
-/// A gesture in the words Annuler says.
+/// What a gesture did to conversations, in the words Annuler says.
 fn words(kind: GestureKind) -> &'static str {
     match kind {
-        GestureKind::MarkRead => "mark as read",
-        GestureKind::MarkUnread => "mark as unread",
-        GestureKind::Archive => "archive",
-        GestureKind::MoveToInbox => "back to the inbox",
-        GestureKind::AddLabel => "add a label",
-        GestureKind::RemoveLabel => "remove a label",
-        GestureKind::Later => "later",
-        GestureKind::MarkImportant => "mark as important",
-        GestureKind::UnmarkImportant => "mark as not important",
-        GestureKind::CreateDraft => "new draft",
-        GestureKind::UpdateDraft => "draft changed",
+        GestureKind::MarkRead => "marked as read",
+        GestureKind::MarkUnread => "marked as unread",
+        GestureKind::Archive => "read and archived",
+        GestureKind::MoveToInbox => "put back in the inbox",
+        GestureKind::AddLabel => "labelled",
+        GestureKind::RemoveLabel => "unlabelled",
+        GestureKind::Later => "set for later",
+        GestureKind::MarkImportant => "marked as important",
+        GestureKind::UnmarkImportant => "marked as not important",
+        GestureKind::CreateDraft => "drafted",
+        GestureKind::UpdateDraft => "redrafted",
         GestureKind::Trash => "put in the Trash",
         GestureKind::Untrash => "taken out of the Trash",
     }
@@ -189,6 +190,13 @@ struct Args {
     until: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     label: Option<String>,
+    /// The conversations it named, as the gesture's answer counts them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    conversations: Option<usize>,
+    /// A refused record the user left ("Laisser"): it ends refused, and
+    /// readers show the server's state again (section 4).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    dropped: bool,
 }
 
 /// A record, as kept.
@@ -212,6 +220,17 @@ pub struct Record {
     pub server_answer: Option<String>,
     /// A refusal, in the server's words.
     pub words: Option<String>,
+    /// The conversations it named when it was recorded.
+    pub conversations: usize,
+    /// Refused, and left so by the user: no longer shown.
+    pub dropped: bool,
+}
+
+impl Record {
+    /// Its targets in `state`.
+    pub fn count(&self, state: TargetState) -> usize {
+        self.targets.iter().filter(|t| t.state == state).count()
+    }
 }
 
 /// A gesture recorded and shown: its record, the change feed's `seq`
@@ -231,6 +250,8 @@ pub struct Undone {
     pub record: RecordId,
     pub kind: GestureKind,
     pub by: Actor,
+    /// The conversations it named.
+    pub conversations: usize,
     pub how: UndoneHow,
     pub seq: i64,
 }
@@ -246,9 +267,13 @@ pub enum UndoneHow {
     AlreadyAsBefore,
 }
 
+/// "Undone: 4 conversations read and archived by secretaire": what was
+/// undone, so nothing is undone blind (section 5).
 impl fmt::Display for Undone {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "Undone: {}", words(self.kind))?;
+        let n = self.conversations;
+        let many = if n == 1 { "" } else { "s" };
+        write!(f, "Undone: {n} conversation{many} {}", words(self.kind))?;
         match &self.by {
             Actor::User => Ok(()),
             Actor::Agent(name) => write!(f, " by {name}"),
@@ -276,12 +301,14 @@ impl Store {
     }
 
     /// Opening a conversation marks it read (section 2): the user's, from
-    /// the window, a record Annuler skips ("Non lu" is its inverse).
+    /// the window, a record Annuler skips ("Non lu" is its inverse). It
+    /// also ends the conversation's "kept at the top" and "revenu".
     pub fn record_opening(
         &mut self,
         conversation: owl_types::ConversationId,
     ) -> Result<Recorded, GestureError> {
         const NONE: Audience = Audience::User;
+        self.end_marks(conversation)?;
         let rights = Rights {
             account: "",
             agents_on: false,
@@ -315,7 +342,7 @@ impl Store {
             .db
             .transaction()
             .map_err(StoreError::sqlite("starting a record"))?;
-        let (args, members, conversations) = rights.with(|rights| {
+        let (mut args, members, conversations) = rights.with(|rights| {
             if let Actor::Agent(_) = who.actor {
                 rights.allow(kind)?;
             }
@@ -346,8 +373,12 @@ impl Store {
             }
             Ok((args, members, conversations))
         })?;
+        args.conversations = Some(conversations.len());
         let label = args.label.as_deref();
         let targets = targets::select(&tx, kind, targets::Fields { label }, &members)?;
+        if let (Some(label), false) = (label, targets.is_empty()) {
+            claim(&tx, kind, label)?;
+        }
         next_gesture();
         let id = insert_record(&tx, who, kind, &args, undoable)?;
         targets::insert_targets(&tx, id, &targets)?;
@@ -508,6 +539,7 @@ impl Store {
             record: record.id,
             kind: record.kind,
             by: record.who.actor,
+            conversations: record.conversations,
             how,
             seq: last_seq(&self.db)?,
         })
@@ -569,6 +601,50 @@ impl Store {
 
     pub fn changes_since(&self, after: i64, limit: u32) -> Result<Vec<Change>, StoreError> {
         changes_since(&self.db, after, limit)
+    }
+
+    /// The records the change feed names after `after`, each once, in the
+    /// order of their first change there: whose state may have moved.
+    pub fn records_changed_since(&self, after: i64) -> Result<Vec<RecordId>, StoreError> {
+        let mut statement = self
+            .db
+            .prepare_cached(
+                "SELECT journal FROM changes WHERE seq > ?1 AND journal IS NOT NULL
+                 GROUP BY journal ORDER BY min(seq)",
+            )
+            .map_err(StoreError::sqlite("reading the records changed"))?;
+        statement
+            .query_map(params![after], |r| Ok(RecordId(r.get(0)?)))
+            .and_then(|rows| rows.collect())
+            .map_err(StoreError::sqlite("reading the records changed"))
+    }
+
+    /// The conversation's local marks that an opening ends: "kept at the
+    /// top" (Non lu) and "revenu" (section 2). "De retour dans la boîte"
+    /// is the server's fact, and stays.
+    fn end_marks(&mut self, conversation: owl_types::ConversationId) -> Result<(), StoreError> {
+        let err = StoreError::sqlite;
+        let tx = self
+            .db
+            .transaction()
+            .map_err(err("starting to end a conversation's marks"))?;
+        if let Some((gm, root)) = crate::apart::stable_identity(&tx, conversation)? {
+            tx.execute(
+                "UPDATE conversation_marks
+                 SET on_top_since = NULL, back_at = NULL, back_planned = NULL, back_late = 0
+                 WHERE gm_thrid = ?1 OR root = ?2",
+                params![gm, root],
+            )
+            .map_err(err("ending a conversation's marks"))?;
+            tx.execute(
+                "DELETE FROM conversation_marks
+                 WHERE (gm_thrid = ?1 OR root = ?2) AND back_elsewhere = 0",
+                params![gm, root],
+            )
+            .map_err(err("ending a conversation's marks"))?;
+        }
+        tx.commit()
+            .map_err(err("committing a conversation's marks"))
     }
 
     pub fn last_seq(&self) -> Result<i64, StoreError> {
@@ -637,6 +713,40 @@ fn own_label(db: &Connection, label: &str) -> Result<bool, StoreError> {
     .map_err(StoreError::sqlite("reading hocus-owl's own labels"))
 }
 
+/// The label a Plus tard or a mark sets, kept among hocus-owl's own the
+/// first time a record sets it (triage.md, section 13): the mark's always
+/// (no gesture but the mark's sets or removes it), a day's only when the
+/// server knows no such label yet, since hocus-owl may one day remove the
+/// days it created (section 12, "Safety"). A keyword (`$Important`) is no
+/// label to own.
+fn claim(tx: &Transaction<'_>, kind: GestureKind, label: &str) -> Result<(), StoreError> {
+    let err = StoreError::sqlite("keeping hocus-owl's own labels");
+    let owned = match kind {
+        GestureKind::Later => "later",
+        GestureKind::MarkImportant if !label.starts_with('$') => "mark",
+        _ => return Ok(()),
+    };
+    if owned == "later" {
+        let known: bool = tx
+            .query_row(
+                "SELECT EXISTS (SELECT 1 FROM labels WHERE label = ?1)
+                     OR EXISTS (SELECT 1 FROM mailboxes WHERE name = ?1)",
+                params![label],
+                |r| r.get(0),
+            )
+            .map_err(err)?;
+        if known {
+            return Ok(());
+        }
+    }
+    tx.execute(
+        "INSERT OR IGNORE INTO own_labels (name, kind, created_at) VALUES (?1, ?2, ?3)",
+        params![label, owned, crate::store::now()],
+    )
+    .map(|_| ())
+    .map_err(StoreError::sqlite("keeping hocus-owl's own labels"))
+}
+
 /// The undo of a record sent or on its way, written in `tx`: for each
 /// target it changed (or may have, while it is out), the attributes still
 /// as it set them, put back. A record done or refused is `undone` now; one
@@ -667,6 +777,11 @@ fn reverse(tx: Transaction<'_>, who: &Who, record: &Record) -> Result<UndoneHow,
         .collect();
     if !out {
         set_state(&tx, record.id, RecordState::Undone)?;
+        // Its readers and its followers hear of it: a refused record's
+        // intent, shown till now, is not any more.
+        for message in &record.messages {
+            add_change(&tx, ChangeKind::Settled, Some(*message), Some(record.id))?;
+        }
         if back.is_empty() {
             tx.commit()
                 .map_err(StoreError::sqlite("committing an undo"))?;
@@ -674,8 +789,14 @@ fn reverse(tx: Transaction<'_>, who: &Who, record: &Record) -> Result<UndoneHow,
         }
     }
     next_gesture();
+    let conversations: BTreeSet<i64> = back
+        .iter()
+        .filter_map(|t| members.iter().find(|m| m.id == t.message))
+        .map(|m| m.conversation)
+        .collect();
     let args = Args {
         undoes: Some(record.id),
+        conversations: Some(conversations.len()),
         ..Args::default()
     };
     let new = insert_record(&tx, who, inverse(record.kind), &args, Undoable::Yes)?;
@@ -845,6 +966,20 @@ fn read_record(db: &Connection, id: RecordId) -> Result<Record, StoreError> {
     let state = RecordState::parse(&state).ok_or_else(|| bad(state.clone()))?;
     let args: Args = serde_json::from_str(&args).map_err(|e| bad(e.to_string()))?;
     let targets = targets::read_targets(db, id)?;
+    let conversations = match args.conversations {
+        Some(n) => n,
+        // Sprint 2's records: the conversations of their messages.
+        None => {
+            db.query_row(
+                "SELECT count(DISTINCT coalesce(m.thread, -t.message))
+                 FROM journal_targets t LEFT JOIN messages m ON m.id = t.message
+                 WHERE t.record = ?1",
+                params![id.0],
+                |r| r.get::<_, i64>(0),
+            )
+            .map_err(StoreError::sqlite("counting a record's conversations"))? as usize
+        }
+    };
     Ok(Record {
         id,
         at,
@@ -859,5 +994,7 @@ fn read_record(db: &Connection, id: RecordId) -> Result<Record, StoreError> {
         label: args.label,
         server_answer,
         words,
+        conversations,
+        dropped: args.dropped,
     })
 }

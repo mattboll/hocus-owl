@@ -77,6 +77,19 @@ pub struct Account {
     /// comes from its provider.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub imap: Option<String>,
+    /// Where "Lire et ranger" puts mail on a plain server (triage.md,
+    /// section 2); empty until found or chosen. Gmail archives by taking
+    /// the inbox's label away.
+    #[serde(default)]
+    pub archive_folder: String,
+    /// Plus tard's labels' root (`Plus tard`, `Later`), named in the
+    /// account's language at first use (section 8); empty until then.
+    #[serde(default)]
+    pub later_label: String,
+    /// The agents' mark's label (`Marqué important`), named the same way
+    /// (section 9); empty until then.
+    #[serde(default)]
+    pub important_label: String,
 }
 
 fn daily_budget_mb() -> u64 {
@@ -112,6 +125,9 @@ impl Account {
             kept: false,
             daily_budget_mb: daily_budget_mb(),
             imap: None,
+            archive_folder: String::new(),
+            later_label: String::new(),
+            important_label: String::new(),
         }
     }
 

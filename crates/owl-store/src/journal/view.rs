@@ -34,8 +34,9 @@ pub enum Pending {
     /// Sent without an answer seen: the server is read before anything is
     /// sent again.
     Checking,
-    /// The server refused it: the row shows the server's state, and its
-    /// chip says so.
+    /// The server refused it: the row shows what the gesture asked, and
+    /// its chip says it was not done there, until the user sends it again
+    /// or leaves it (then the server's state shows again).
     Refused,
 }
 
@@ -54,8 +55,9 @@ pub(crate) struct Waiting {
 impl Waiting {
     /// The targets still waiting of records waiting, out or checked, in
     /// the order they were made; and the refused targets of records
-    /// refused, which change nothing but their row's chip, until a later
-    /// gesture on the message.
+    /// refused, shown as the gesture asked with their row's chip until the
+    /// user leaves them ("Laisser") or a later gesture acts on the message
+    /// (section 4).
     pub(crate) fn read(db: &Connection) -> Result<Waiting, StoreError> {
         let mut statement = db
             .prepare_cached(
@@ -63,6 +65,7 @@ impl Waiting {
                  FROM journal j JOIN journal_targets t ON t.record = j.id
                  WHERE (j.state IN ('waiting', 'sending', 'checking') AND t.state = 'waiting')
                     OR (j.state = 'refused' AND t.state = 'refused'
+                        AND coalesce(json_extract(j.args, '$.dropped'), 0) = 0
                         AND NOT EXISTS (SELECT 1 FROM journal_targets n
                                         JOIN journal l ON l.id = n.record
                                         WHERE n.message = t.message AND l.id > j.id
@@ -87,9 +90,6 @@ impl Waiting {
                 _ => Pending::Waiting,
             };
             waiting.pending.insert(message, pending);
-            if pending == Pending::Refused {
-                continue;
-            }
             for (attribute, was) in parse_before(&before)? {
                 let value = !was;
                 match attribute {

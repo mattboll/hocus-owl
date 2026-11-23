@@ -399,6 +399,8 @@ async fn each_setting_is_in_the_configuration_and_the_accounts_event() {
             presence: Some(Presence::OnDemand),
             set_apart_secrets: Some(false),
             set_apart_confidential: None,
+            agents_do: None,
+            archive_folder: None,
         },
     )
     .await;
@@ -503,6 +505,8 @@ async fn each_setting_is_in_the_configuration_and_the_accounts_event() {
             presence: None,
             set_apart_secrets: None,
             set_apart_confidential: None,
+            agents_do: None,
+            archive_folder: None,
         },
     )
     .await;

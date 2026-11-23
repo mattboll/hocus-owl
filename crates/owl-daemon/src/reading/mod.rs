@@ -454,6 +454,7 @@ pub(crate) fn settings_of(settings: &owl_config::Account) -> AccountSettings {
         set_apart_confidential: settings.set_apart_confidential,
         set_apart_senders: settings.set_apart_senders.clone(),
         images_from: settings.images_from.clone(),
+        archive_folder: settings.archive_folder.clone(),
     }
 }
 

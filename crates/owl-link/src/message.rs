@@ -13,7 +13,10 @@ use std::path::PathBuf;
 use std::sync::LazyLock;
 
 use owl_config::{Colour, Presence, SignInMethod};
-use owl_types::{AccountId, AgentName, AgentsRead, Gesture, LocalId, Origin, Reason};
+use owl_types::{
+    AccountId, Actor, AgentName, AgentsDo, AgentsRead, ConversationId, Gesture, GestureKind,
+    LocalId, Origin, Reason,
+};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -144,13 +147,31 @@ pub struct StoreAt {
 pub enum Request {
     /// Each account's state: [`StatusAnswer`].
     Status,
-    /// A change, recorded in the journal: [`GestureAnswer`].
+    /// A change, recorded in the journal: [`GestureAnswer`]. It names
+    /// conversations (or messages); the background process records the
+    /// messages each kind touches, and names the labels of `later` and of
+    /// the mark itself. `trash` and `untrash` are the user's alone.
     Gesture {
         account: AccountId,
         gesture: Gesture,
     },
-    /// Annuler, the account's last gesture: [`UndoAnswer`].
+    /// The window opened a conversation: marked read, a gesture Annuler
+    /// skips; its "kept at the top" and "revenu" end (triage.md, section
+    /// 2). The user's programs only: [`GestureAnswer`].
+    Opened {
+        account: AccountId,
+        conversation: ConversationId,
+    },
+    /// Annuler, the account's last gesture: [`UndoAnswer`], which says
+    /// what was undone.
     Undo { account: AccountId },
+    /// "Réessayer": a record the server refused waits to be sent again.
+    /// The user's programs only: [`DoneAnswer`](crate::DoneAnswer).
+    Retry { account: AccountId, record: i64 },
+    /// "Laisser": a record the server refused is left; the server's state
+    /// shows again. The user's programs only:
+    /// [`DoneAnswer`](crate::DoneAnswer).
+    Drop { account: AccountId, record: i64 },
     /// `changed` events for the account, from the first after `after`:
     /// [`SubscribeAnswer`].
     Subscribe {
@@ -301,6 +322,14 @@ pub enum Request {
         set_apart_secrets: Option<bool>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         set_apart_confidential: Option<bool>,
+        /// What agents may do: `read` or `tidy` ("Aussi ranger, marquer
+        /// lu, mettre à plus tard"); `drafts` comes with writing.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        agents_do: Option<AgentsDo>,
+        /// Where "Lire et ranger" puts mail on a plain server; empty for
+        /// the one found (triage.md, section 2).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        archive_folder: Option<String>,
     },
     /// The senders whose mail is set apart for agents, the whole list:
     /// addresses, or `@domain`. [`AccountRights`](crate::AccountRights).
@@ -475,6 +504,51 @@ pub enum Event {
     DesktopAccounts(crate::DesktopAccountsAnswer),
     /// An attempt's survey, done: to the client that tried.
     Survey(Box<crate::SurveyEvent>),
+    /// A gesture's record changed state: recorded and shown, sent,
+    /// answered, undone. To the account's subscribers: the toasts, the
+    /// rows' states, an agent's toast.
+    Gesture(Box<GestureEvent>),
+}
+
+/// A record's state and counts, at one of its changes (triage.md, section
+/// 12).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GestureEvent {
+    pub account: AccountId,
+    pub record: i64,
+    pub kind: GestureKind,
+    /// `user`, or `agent:NAME` as the agent's MCP server named it.
+    pub who: Actor,
+    /// The conversations it named.
+    pub conversations: u64,
+    pub state: GestureState,
+    /// Its messages done, moot (nothing to do there) and refused.
+    pub done: u64,
+    pub moot: u64,
+    pub refused: u64,
+    /// A refusal, in the server's words.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub words: Option<String>,
+}
+
+/// A record's state (triage.md, section 3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GestureState {
+    Recorded,
+    /// Shown here, not sent yet: offline, signed out, limited, or next.
+    Waiting,
+    Sending,
+    /// Sent without an answer seen: the server is read before anything
+    /// is sent again.
+    Checking,
+    Done,
+    /// Some messages refused, in the server's words.
+    Refused,
+    /// Undone before it was sent: nothing reached the server.
+    Cancelled,
+    /// A later record put it back.
+    Undone,
 }
 
 impl Event {
@@ -619,14 +693,29 @@ pub struct WireStatus {
 pub struct GestureAnswer {
     /// The gesture's record.
     pub journal: i64,
+    /// `waiting`, or `done` when it changed nothing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub state: Option<GestureState>,
+    /// The conversations it named, and the messages it changes.
+    #[serde(default)]
+    pub conversations: u64,
+    #[serde(default)]
+    pub messages: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UndoAnswer {
     /// The record undone.
     pub undone: i64,
-    /// "Undone: archive by secretaire".
+    /// "Undone: 4 conversations archived by secretaire".
     pub words: String,
+    /// What was undone, and whose, for the window's own words.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<GestureKind>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by: Option<Actor>,
+    #[serde(default)]
+    pub conversations: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -848,17 +937,19 @@ impl ServerLine {
     pub fn parse(line: &str) -> Result<Option<ServerLine>, String> {
         let object = parse_object(line).ok_or("not a JSON object")?;
         let read = |key: &str| object.get(key).cloned().ok_or(key.to_owned());
-        if let Some(welcome) = object.get("welcome") {
-            return from(welcome.clone()).map(|w| Some(ServerLine::Welcome(w)));
-        }
-        if let Some(problem) = object.get("refused") {
-            return from(problem.clone()).map(|p| Some(ServerLine::Refused(p)));
-        }
+        // An event first: its fields may bear any name, `refused` among
+        // them (a `gesture` event's count).
         if let Some(name) = object.get("event") {
             if !name.as_str().is_some_and(Event::known) {
                 return Ok(None);
             }
             return from(Value::Object(object.clone())).map(|e| Some(ServerLine::Event(e)));
+        }
+        if let Some(welcome) = object.get("welcome") {
+            return from(welcome.clone()).map(|w| Some(ServerLine::Welcome(w)));
+        }
+        if let Some(problem) = object.get("refused") {
+            return from(problem.clone()).map(|p| Some(ServerLine::Refused(p)));
         }
         let id = read("id")?
             .as_u64()
