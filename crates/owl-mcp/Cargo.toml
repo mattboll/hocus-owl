@@ -10,6 +10,7 @@ publish.workspace = true
 autotests = false
 
 [dependencies]
+chrono.workspace = true
 owl-link.workspace = true
 owl-types.workspace = true
 rmcp.workspace = true
@@ -20,7 +21,6 @@ tokio = { workspace = true, features = ["rt", "sync", "time"] }
 tracing.workspace = true
 
 [dev-dependencies]
-chrono.workspace = true
 owl-bench.workspace = true
 owl-config.workspace = true
 owl-harness.workspace = true

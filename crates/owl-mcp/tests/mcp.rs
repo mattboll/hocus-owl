@@ -1,7 +1,8 @@
 //! The MCP server at the protocol level (search-mcp.md section 5, ticket
 //! 4.7): `hocus-owl mcp` run as a child by rmcp's client, over a
-//! background process this test started. Exactly the seven reading tools;
-//! each one's answer; refusals in the background process's words; a lost
+//! background process this test started. Exactly the seven reading tools
+//! and the nine tidying ones (triage.md section 10; their acts are
+//! `tidy`'s); each reading tool's answer; refusals in the background process's words; a lost
 //! background process said, then found again; `wait_for_changes` woken by
 //! a stored mail, or empty at its timeout.
 
@@ -16,7 +17,7 @@ use serde_json::{Value, json};
 
 use crate::common::{Bench, Seeder, crlf, id, start_mcp};
 
-const TOOLS: [&str; 7] = [
+const READING: [&str; 7] = [
     "changes",
     "list_accounts",
     "list_attachments",
@@ -24,6 +25,17 @@ const TOOLS: [&str; 7] = [
     "read_conversation",
     "search",
     "wait_for_changes",
+];
+const TIDYING: [&str; 9] = [
+    "add_label",
+    "archive",
+    "later",
+    "mark_important",
+    "mark_read",
+    "mark_unread",
+    "move_to_inbox",
+    "remove_label",
+    "unmark_important",
 ];
 const CLOSED: &str = "The account \"Perso\" is closed to agents: in its settings, the user chose \
                       that agents read nothing of it.";
@@ -79,18 +91,42 @@ fn scene(bench: &Bench) {
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn the_tools_are_the_seven_that_read() {
+async fn the_tools_are_sixteen_none_that_sends_deletes_or_trashes() {
     let bench = Bench::new();
     let mcp = start_mcp(&bench).await;
     let info = mcp.client().peer_info().expect("the server's info");
     assert_eq!(info.instructions.as_deref(), Some(owl_mcp::INSTRUCTIONS));
+    assert!(
+        owl_mcp::INSTRUCTIONS.ends_with(
+            "The tidying tools act as the user's own gestures: the window and the phone \
+             follow, and the user can undo them."
+        ),
+        "{}",
+        owl_mcp::INSTRUCTIONS
+    );
     let tools = mcp.client().list_all_tools().await.unwrap();
     let mut names: Vec<&str> = tools.iter().map(|t| t.name.as_ref()).collect();
     names.sort_unstable();
-    assert_eq!(names, TOOLS);
+    let mut sixteen: Vec<&str> = READING.iter().chain(&TIDYING).copied().collect();
+    sixteen.sort_unstable();
+    assert_eq!(names, sixteen);
+    for name in &names {
+        for never in ["send", "delete", "trash", "empty", "setting", "rights"] {
+            assert!(!name.contains(never), "{name}");
+        }
+    }
     for tool in &tools {
         let annotations = tool.annotations.as_ref().expect("annotations");
-        assert_eq!(annotations.read_only_hint, Some(true), "{}", tool.name);
+        let reads = READING.contains(&tool.name.as_ref());
+        assert_eq!(annotations.read_only_hint, Some(reads), "{}", tool.name);
+        if !reads {
+            assert_eq!(annotations.destructive_hint, Some(false), "{}", tool.name);
+            let schema = &tool.input_schema["properties"]["conversations"];
+            assert_eq!(schema["minItems"], json!(1), "{}: {schema}", tool.name);
+            assert_eq!(schema["maxItems"], json!(200), "{}: {schema}", tool.name);
+            let description = tool.description.as_deref().unwrap_or_default();
+            assert!(description.contains("the user can undo"), "{description}");
+        }
         assert!(
             tool.description.as_ref().is_some_and(|d| d.len() > 40),
             "{}",
@@ -126,6 +162,22 @@ async fn the_tools_are_the_seven_that_read() {
     assert_eq!(
         search.input_schema["properties"]["limit"]["maximum"],
         json!(200)
+    );
+    // What later and the labels take, as the agent reads it.
+    let later = tools.iter().find(|t| t.name == "later").unwrap();
+    let until = later.input_schema["properties"]["until"]["description"]
+        .as_str()
+        .unwrap();
+    assert!(until.contains("9:00"), "{until}");
+    assert_eq!(
+        later.input_schema["required"],
+        json!(["account", "conversations", "until"])
+    );
+    let label = tools.iter().find(|t| t.name == "add_label").unwrap();
+    let description = label.description.as_deref().unwrap();
+    assert!(
+        description.contains("System labels (\\Inbox, \\Trash…)"),
+        "{description}"
     );
 }
 
