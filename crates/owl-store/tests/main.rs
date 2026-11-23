@@ -7,6 +7,7 @@ mod copy;
 mod corpus;
 mod crash;
 mod facts;
+mod gestures;
 mod journal;
 mod lists;
 mod query;

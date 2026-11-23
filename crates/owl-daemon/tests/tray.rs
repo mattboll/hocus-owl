@@ -140,10 +140,7 @@ async fn shows(item: &ItemProxy<'_>, want: (&str, &str, &str)) {
 }
 
 fn gesture(kind: GestureKind, messages: &[i64]) -> Gesture {
-    Gesture {
-        kind,
-        messages: messages.iter().copied().map(LocalId).collect(),
-    }
+    Gesture::on_messages(kind, messages.iter().copied().map(LocalId).collect())
 }
 
 #[tokio::test(flavor = "current_thread")]

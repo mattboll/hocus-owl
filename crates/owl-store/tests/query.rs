@@ -470,15 +470,13 @@ fn unread_is_the_view_with_waiting_gestures() {
         account: "Travail",
         agents_on: true,
         agents_do: AgentsDo::Tidy,
+        agents_read: &Audience::User,
     };
     let mut record = |kind, messages: &[i64]| {
         store
             .record(
                 &user,
-                &Gesture {
-                    kind,
-                    messages: messages.iter().map(|m| LocalId(*m)).collect(),
-                },
+                &Gesture::on_messages(kind, messages.iter().map(|m| LocalId(*m)).collect()),
                 &rights,
                 &mut Pace::new(),
                 Instant::now(),
@@ -1001,15 +999,13 @@ fn the_tray_counts_unread_conversations_in_the_inbox_as_the_user_sees_it() {
         account: "Travail",
         agents_on: true,
         agents_do: AgentsDo::Tidy,
+        agents_read: &Audience::User,
     };
     let mut record = |kind, n: i64| {
         store
             .record(
                 &user,
-                &Gesture {
-                    kind,
-                    messages: vec![LocalId(n)],
-                },
+                &Gesture::on_messages(kind, vec![LocalId(n)]),
                 &rights,
                 &mut Pace::new(),
                 Instant::now(),

@@ -14,8 +14,9 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use owl_store::{
-    Apart, AttachmentId, Checked, CopyPhase, GestureError, Options, Pace, PendingAttachment,
-    ReadError, Recorded, Rights, Store, StoreError, StoreState, TextStatus, Undone, Who,
+    Apart, AttachmentId, Audience, Checked, CopyPhase, GestureError, Options, Pace,
+    PendingAttachment, ReadError, Recorded, Rights, Store, StoreError, StoreState, TextStatus,
+    Undone, Who,
 };
 use owl_sync::{Gone, Storage};
 use owl_types::{AccountId, AgentsDo, Gesture};
@@ -31,6 +32,9 @@ pub struct Allowed {
     pub name: String,
     pub agents_on: bool,
     pub agents_do: AgentsDo,
+    /// What agents read of the account: what is set apart for them is
+    /// refused to their gestures too.
+    pub agents_read: Audience,
 }
 
 impl Allowed {
@@ -39,6 +43,7 @@ impl Allowed {
             account: &self.name,
             agents_on: self.agents_on,
             agents_do: self.agents_do,
+            agents_read: &self.agents_read,
         }
     }
 }
@@ -328,7 +333,8 @@ fn serve(mut store: Store, jobs: &mpsc::Receiver<Job>, seq: &Changed<'_>, pace: 
                     Ok(r) => tracing::info!(
                         record = r.id.0,
                         kind = gesture.kind.name(),
-                        messages = gesture.messages.len(),
+                        conversations = r.conversations,
+                        messages = r.messages,
                         who = %who.actor,
                         "gesture recorded"
                     ),

@@ -43,6 +43,10 @@ pub const MIGRATIONS: &[Migration] = &[
         version: 6,
         sql: include_str!("../migrations/0006_facts.sql"),
     },
+    Migration {
+        version: 7,
+        sql: include_str!("../migrations/0007_gestures.sql"),
+    },
 ];
 
 /// The version this program reads and writes.

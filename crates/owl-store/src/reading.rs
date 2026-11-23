@@ -244,10 +244,7 @@ fn message_read(
         to: role("to"),
         cc: role("cc"),
         labels: labels(db, &[id])?,
-        view: views.get(&id).copied().unwrap_or(View {
-            seen: false,
-            inbox: false,
-        }),
+        view: views.get(&id).copied().unwrap_or_default(),
         state: MessageState::parse(&state).unwrap_or(MessageState::Present),
         headers_only,
         parse_failed,

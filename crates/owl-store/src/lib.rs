@@ -37,8 +37,9 @@ pub use faults::Step;
 pub use fold::{FOLD_VERSION, fold};
 pub use inbox::InboxUnread;
 pub use journal::{
-    Change, ChangeKind, GestureError, MAX_CONVERSATIONS, MAX_PER_MINUTE, Pace, Record, RecordId,
-    RecordState, Recorded, Refusal, Rights, Settled, Undone, UndoneHow, View, Who,
+    Attribute, Before, Change, ChangeKind, GestureError, MAX_CONVERSATIONS, MAX_PER_MINUTE,
+    Outcome, Pace, Pending, Record, RecordId, RecordState, Recorded, Refusal, Requeued, Rights,
+    ServerState, Target, TargetResult, TargetState, Undone, UndoneHow, View, Who,
 };
 pub use keeping::{Applied, CaughtUp, Changed, Checkpoint};
 pub use ledger::{TransferId, TransferKind, WINDOW_SECS};

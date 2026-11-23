@@ -13,10 +13,7 @@ use tokio::time::timeout;
 use crate::common::{Bench, Setting, account, id};
 
 fn gesture(kind: GestureKind, messages: &[i64]) -> Gesture {
-    Gesture {
-        kind,
-        messages: messages.iter().copied().map(LocalId).collect(),
-    }
+    Gesture::on_messages(kind, messages.iter().copied().map(LocalId).collect())
 }
 
 #[tokio::test(flavor = "current_thread")]
@@ -71,6 +68,7 @@ async fn two_clients_gestures_are_one_journal() {
     bench.configure(&[Setting {
         id: "travail",
         name: "Travail",
+        agents_read: "all",
         agents_do: "tidy",
     }]);
     bench.seed("travail", 4);
@@ -188,8 +186,11 @@ async fn sigterm_during_gestures_leaves_each_done_or_not_done() {
         .unwrap()
         .collect::<Result<_, _>>()
         .unwrap();
+    // Done at once: a gesture that changed nothing (unread already).
     assert!(
-        states.iter().all(|(_, state)| state == "waiting"),
+        states
+            .iter()
+            .all(|(_, state)| state == "waiting" || state == "done"),
         "{states:?}"
     );
     for journal in &answered {

@@ -35,10 +35,7 @@ async fn a_broken_store_leaves_the_other_account_working() {
     let words = perso.words.as_deref().unwrap();
     assert!(words.starts_with("The store could not open"), "{words}");
 
-    let archive = |messages| Gesture {
-        kind: GestureKind::Archive,
-        messages,
-    };
+    let archive = |messages| Gesture::on_messages(GestureKind::Archive, messages);
     client
         .gesture(id("travail"), archive(vec![LocalId(1)]))
         .await

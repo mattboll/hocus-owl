@@ -565,6 +565,7 @@ impl Daemon {
                     name: settings.name.clone(),
                     agents_on: config.agents.on,
                     agents_do: settings.agents_do,
+                    agents_read: owl_sync::apart::audience(Origin::Mcp, settings),
                 },
             )),
             _ => Err(Problem::new(
