@@ -486,11 +486,12 @@ async fn each_setting_is_in_the_configuration_and_the_accounts_event() {
         "set-apart-secrets = false",
         "set-apart-senders = [\n    \"notaire@etude.example\",\n    \"@banque.example\",\n]",
         "images-from = [\"news@ateliers.example\"]",
-        "kept = false",
         "on = false",
     ] {
         assert!(written.contains(line), "\"{line}\" not in:\n{written}");
     }
+    // What the file left to its default, and nothing changed, stays out.
+    assert!(!written.contains("kept"), "{written}");
 
     // An agent changes nothing.
     let problem = refused(

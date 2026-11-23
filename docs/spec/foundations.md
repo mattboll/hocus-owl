@@ -323,6 +323,9 @@ agents-do = "read"         # read | drafts | tidy
   case: GOA keeps the address as typed (spike 12).
 - An invalid file is never overwritten: the process names the wrong line
   and keeps the last good configuration.
+- A change is made in the file as it is then, read again first: what a
+  person wrote there since (settings, comments, order) stays, and is
+  taken with it (toml_edit).
 
 **Secrets** go through oo7, one Secret Service item per account
 (principle 9; attributes `application = hocus-owl`, `account = <id>`,

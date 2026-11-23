@@ -3,7 +3,8 @@
 //! the account's writer, against Dovecot behind the proxy's Gmail layer and
 //! the fake GNOME accounts. `status` follows the copy through each state
 //! with its words; a subscriber gets `sync` events, at most once a second;
-//! `hocus-owl status --wire` shows no refused command.
+//! `hocus-owl status --wire` shows no refused command; a new id of GNOME's
+//! for the account is written to the configuration.
 
 use std::process::Stdio;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -498,4 +499,66 @@ async fn needs_sign_in_then_limited_by_the_budget() {
     assert!(path.contains(&SyncState::Copying), "{path:?}");
     daemon.signal(Signal::TERM);
     assert!(daemon.ended().await.success(), "{}", daemon.log());
+}
+
+/// GNOME's accounts gave the account a new id (removed and added again in
+/// GNOME's Settings): its sync finds it by its address and signs in, and
+/// the background process writes the new id to the configuration (copy.md
+/// section 5), the copy going on to its end.
+#[tokio::test]
+async fn a_new_gnome_id_found_signing_in_is_written_to_the_configuration() {
+    const NEW_ID: &str = "account_1764000000_0";
+    let bench = Bench::new();
+    let bus = bench.sandbox.bus();
+    let dovecot = bench.sandbox.gmail_dovecot();
+    seed(&dovecot, 3, 2, 2_000);
+    let goa = FakeGoa::start(&bus, [GoaAccount::google(GOA_ID, IDENTITY)]);
+    let proxy = Proxy::gmail(
+        dovecot.addr(),
+        Gmail::new(Locale::French).tokens(goa.tokens()),
+    );
+    let imap = proxy.addr().to_string();
+    let daemon = bench
+        .start_with(&[
+            ("DBUS_SESSION_BUS_ADDRESS", bus.address()),
+            ("OWL_TEST_IMAP", &imap),
+        ])
+        .await;
+    let client = daemon.connect(Origin::Cli, None).await;
+    add(&client, &daemon).await;
+    let config = || std::fs::read_to_string(bench.paths.config_file()).unwrap();
+    assert!(config().contains(&format!("goa-account = \"{GOA_ID}\"")));
+
+    goa.remove(GOA_ID);
+    goa.add(GoaAccount::google(NEW_ID, IDENTITY));
+    // The removal reaches the bus on the fake's own thread.
+    let gnome = owl_secrets::GoaSignIn::on(bus.connection().await);
+    let deadline = Instant::now() + PATIENCE;
+    loop {
+        let ids: Vec<String> = gnome
+            .google_accounts()
+            .await
+            .expect("GNOME's accounts answer")
+            .into_iter()
+            .map(|a| a.id)
+            .collect();
+        if ids == [NEW_ID] {
+            break;
+        }
+        assert!(Instant::now() < deadline, "{ids:?}");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+
+    client.start_copy(id("travail")).await.unwrap();
+    let mut seen = Vec::new();
+    until(&client, &daemon, &mut seen, is(SyncState::UpToDate)).await;
+    daemon
+        .logged("GNOME's account id written to the configuration")
+        .await;
+    let written = config();
+    assert!(
+        written.contains(&format!("goa-account = \"{NEW_ID}\"")) && !written.contains(GOA_ID),
+        "{written}"
+    );
+    assert_eq!(sync_of(&client).await.state, SyncState::UpToDate);
 }
