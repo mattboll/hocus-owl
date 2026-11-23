@@ -1,7 +1,6 @@
 //! The keyboard sheet, on `?` (window-reading.md, section 12; the
 //! mockup's "Raccourcis"): reading, searching and, from Sprint 6,
 //! triage (triage.md, section 6), Gmail's keys where Gmail has them.
-//! Plus tard's `b` and the Trash's `#` join with their picker and sheet;
 //! Sprint 7's keys do nothing yet and are not in it.
 
 use iced::widget::{column, container, row, text};
@@ -61,6 +60,8 @@ fn groups(lang: Lang) -> [(&'static str, Vec<Line>); 3] {
                 line(&["e"], words::ARCHIVE),
                 line(&["⇧i"], words::MARK_READ),
                 line(&["⇧u"], words::MARK_UNREAD),
+                line(&["b"], words::LATER),
+                line(&["#"], words::TRASH),
                 line(&["* a"], words::CHECK_ALL),
                 line(&["* n"], words::UNCHECK_ALL),
                 line(&["z"], words::UNDO),

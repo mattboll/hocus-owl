@@ -246,6 +246,7 @@ pub enum Msg {
     },
     Read {
         generation: u64,
+        /// Boxed: the other messages stay small.
         read: Result<Box<Read>, String>,
     },
     Body {
@@ -304,6 +305,8 @@ pub enum Msg {
     Act(crate::triage::Act),
     /// "Réessayer" (`retry`) or "Laisser" on the refused record the
     /// conversation shows: the window sends it.
+    /// The Plus tard picker, from the toolbar: the window keeps it.
+    Later(crate::later::Msg),
     Refused {
         retry: bool,
         record: i64,
@@ -817,7 +820,7 @@ impl Reader {
             }
             Msg::Done => Task::none(),
             // The window's.
-            Msg::Act(_) | Msg::Refused { .. } => Task::none(),
+            Msg::Act(_) | Msg::Later(_) | Msg::Refused { .. } => Task::none(),
         }
     }
 

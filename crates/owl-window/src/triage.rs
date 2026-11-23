@@ -9,6 +9,8 @@ use owl_link::{CallError, GestureAnswer, Problem, UndoAnswer};
 use owl_types::{AccountId, Actor, GestureKind};
 use owl_words::{Count, Lang, number, toast as words};
 
+use crate::clock::Clock;
+
 /// At most this many conversations a gesture (section 6).
 pub const MOST: usize = 10_000;
 /// How long a toast shows.
@@ -16,8 +18,7 @@ pub const TOAST: Duration = Duration::from_secs(10);
 /// How often its countdown moves.
 pub const TICK: Duration = Duration::from_millis(40);
 
-/// A gesture the window offers. Plus tard and the Trash come with their
-/// picker and their sheet (ticket 11).
+/// A gesture the window offers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Act {
     /// "Lire et ranger", `e`.
@@ -28,6 +29,13 @@ pub enum Act {
     Unread,
     /// "Remettre dans la boîte".
     ToInbox,
+    /// "Plus tard", `b`: back at `until` (seconds since the epoch), as the
+    /// picker chose.
+    Later { until: i64 },
+    /// "Corbeille", `#`, once its sheet asked.
+    Trash,
+    /// "Remettre", out of the trash.
+    Untrash,
     /// "Pas important", on a mail an agent marked (section 9).
     Unimportant,
 }
@@ -39,7 +47,77 @@ impl Act {
             Act::Read => GestureKind::MarkRead,
             Act::Unread => GestureKind::MarkUnread,
             Act::ToInbox => GestureKind::MoveToInbox,
+            Act::Later { .. } => GestureKind::Later,
+            Act::Trash => GestureKind::Trash,
+            Act::Untrash => GestureKind::Untrash,
             Act::Unimportant => GestureKind::UnmarkImportant,
+        }
+    }
+
+    /// The gesture asked of the background process.
+    pub fn gesture(self, conversations: Vec<owl_types::ConversationId>) -> owl_types::Gesture {
+        let gesture = owl_types::Gesture::on(self.kind(), conversations);
+        match self {
+            Act::Later { until } => gesture.until(until),
+            _ => gesture,
+        }
+    }
+
+    /// It takes conversations out of the list that shows them.
+    pub fn leaves(self, place: crate::list::Place) -> bool {
+        use crate::list::Place;
+        match self {
+            Act::Archive => place == Place::Inbox,
+            Act::Later { .. } => place == Place::Inbox,
+            Act::ToInbox => place == Place::Later,
+            Act::Trash => true,
+            Act::Untrash | Act::Read | Act::Unread | Act::Unimportant => false,
+        }
+    }
+}
+
+/// The gestures an account's server lets the window offer (section 12,
+/// choice 7): without UIDPLUS, no Ranger, Plus tard nor Corbeille;
+/// without a `\Trash` mailbox, no Corbeille.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Offers {
+    pub archive: bool,
+    pub later: bool,
+    pub trash: bool,
+}
+
+impl Offers {
+    /// Everything: Gmail, or a server not known to lack anything.
+    pub const ALL: Offers = Offers {
+        archive: true,
+        later: true,
+        trash: true,
+    };
+
+    /// What `moves` (UIDPLUS) and `trash` (a `\Trash` mailbox) allow.
+    pub fn of(moves: bool, trash: bool) -> Offers {
+        Offers {
+            archive: moves,
+            later: moves,
+            trash: moves && trash,
+        }
+    }
+
+    pub fn allows(self, act: Act) -> bool {
+        match act {
+            Act::Archive => self.archive,
+            Act::Later { .. } => self.later,
+            Act::Trash => self.trash,
+            Act::Read | Act::Unread | Act::ToInbox | Act::Untrash | Act::Unimportant => true,
+        }
+    }
+
+    /// What both offer: a batch over several accounts.
+    pub fn and(self, other: Offers) -> Offers {
+        Offers {
+            archive: self.archive && other.archive,
+            later: self.later && other.later,
+            trash: self.trash && other.trash,
         }
     }
 }
@@ -57,6 +135,10 @@ pub enum Key {
     Unread,
     /// `z`: the last gesture undone.
     Undo,
+    /// `b`: the Plus tard picker.
+    Later,
+    /// `#`: the Trash's sheet, for what is checked.
+    Trash,
     /// `*`, then `a` (all) or `n` (none).
     Star,
     All,
@@ -84,6 +166,11 @@ pub enum Msg {
     Shift(bool),
     /// "Réessayer", "Laisser" or an opening answered: a refusal said.
     Done(Result<(), Problem>),
+    /// The Plus tard picker.
+    Later(crate::later::Msg),
+    /// The Trash's sheet: "Mettre à la corbeille", or "Annuler".
+    TrashGo,
+    TrashCancel,
 }
 
 /// A count as people read it: "10 000" in French.
@@ -151,10 +238,22 @@ pub fn quoted(subject: &str) -> String {
 }
 
 /// What a gesture of the user's did, as its toast says it: one
-/// conversation by its subject where the mockup names it.
-pub fn done(lang: Lang, act: Act, n: u64, subject: Option<&str>) -> String {
+/// conversation by its subject where the mockup names it; a time to come
+/// back as `clock` says it.
+pub fn done(lang: Lang, act: Act, n: u64, subject: Option<&str>, clock: &Clock) -> String {
     let n_ = grouped(lang, n);
     match (act, n, subject) {
+        (Act::Later { until }, ..) => {
+            let when = crate::later::said(lang, clock.local(until), clock.today());
+            if n == 1 {
+                words::later_one(lang, when)
+            } else {
+                words::later_n(lang, words::LaterN { n: n_, when })
+            }
+        }
+        (Act::Trash, ..) => words::trash(lang, n_),
+        (Act::Untrash, 1, _) => words::UNTRASH_ONE.get(lang).to_owned(),
+        (Act::Untrash, ..) => words::untrash(lang, n_),
         (Act::Archive, 1, Some(subject)) => words::archived_one(lang, quoted(subject)),
         (Act::Archive, ..) => words::archived(lang, n_),
         (Act::Read, 1, _) => words::READ_ONE.get(lang).to_owned(),
@@ -249,26 +348,38 @@ mod tests {
     fn a_toast_says_what_was_done_in_both_languages() {
         let fr = Lang::French;
         assert_eq!(
-            done(fr, Act::Archive, 1, Some("Point jeudi")),
+            done(fr, Act::Archive, 1, Some("Point jeudi"), &Clock::mockup()),
             "«\u{202F}Point jeudi\u{202F}» lue et rangée"
         );
         assert_eq!(
-            done(fr, Act::Archive, 10_000, None),
+            done(fr, Act::Archive, 10_000, None, &Clock::mockup()),
             "10\u{202F}000 conversations lues et rangées"
         );
-        assert_eq!(done(fr, Act::Read, 1, Some("x")), "Lue");
-        assert_eq!(done(fr, Act::Read, 4, None), "4 conversations lues");
-        assert_eq!(done(fr, Act::Unread, 3, None), "Non lu, gardé en haut");
+        assert_eq!(done(fr, Act::Read, 1, Some("x"), &Clock::mockup()), "Lue");
         assert_eq!(
-            done(Lang::English, Act::Archive, 2, None),
+            done(fr, Act::Read, 4, None, &Clock::mockup()),
+            "4 conversations lues"
+        );
+        assert_eq!(
+            done(fr, Act::Unread, 3, None, &Clock::mockup()),
+            "Non lu, gardé en haut"
+        );
+        assert_eq!(
+            done(Lang::English, Act::Archive, 2, None, &Clock::mockup()),
             "2 conversations read and archived"
         );
         assert_eq!(
-            done(fr, Act::Unimportant, 1, Some("Alerte")),
+            done(fr, Act::Unimportant, 1, Some("Alerte"), &Clock::mockup()),
             "«\u{202F}Alerte\u{202F}»\u{202F}: pas important"
         );
         assert_eq!(
-            done(Lang::English, Act::Unimportant, 1, Some("Alert")),
+            done(
+                Lang::English,
+                Act::Unimportant,
+                1,
+                Some("Alert"),
+                &Clock::mockup()
+            ),
             "“Alert”: not important"
         );
         let secretaire = Actor::Agent(owl_types::AgentName::new("secretaire").unwrap());

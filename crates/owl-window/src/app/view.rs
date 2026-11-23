@@ -45,6 +45,10 @@ impl Window {
             Some(toast) => stack![page, toast].into(),
             None => page,
         };
+        let page = match self.trash_sheet(look) {
+            Some(sheet) => sheet.over(page, Some(Message::Triage(crate::triage::Msg::TrashCancel))),
+            None => page,
+        };
         let page = match self.reader.link_sheet(look, self.lang, Message::Reader) {
             Some(sheet) => sheet.over(page, Some(Message::Reader(reader::Msg::CloseSheet))),
             None => page,
@@ -74,6 +78,34 @@ impl Window {
                 .align_x(Alignment::Center)
                 .align_y(Alignment::End)
                 .into(),
+        )
+    }
+
+    /// The Trash's sheet (triage.md, section 11), while it asks: how many,
+    /// what happens to them; "Annuler", then "Mettre à la corbeille".
+    fn trash_sheet(&self, look: Look) -> Option<ui::sheet::Sheet<'_, Message>> {
+        use crate::triage::{Msg, grouped};
+        use owl_words::triage as words;
+        let ask = self.triage.trash.as_ref()?;
+        let lang = self.lang;
+        let n = grouped(lang, ask.n);
+        let said = if ask.gmail {
+            words::trash_gmail(lang, n)
+        } else {
+            words::trash_server(lang, n)
+        };
+        Some(
+            ui::sheet(look, words::trash_title(lang, n))
+                .push(ui::paragraph(look, said))
+                .action(
+                    ui::button(look, words::CANCEL.get(lang))
+                        .on_press(Message::Triage(Msg::TrashCancel)),
+                )
+                .action(
+                    ui::button(look, words::TRASH_GO.get(lang))
+                        .primary()
+                        .on_press(Message::Triage(Msg::TrashGo)),
+                ),
         )
     }
 
@@ -120,6 +152,9 @@ impl Window {
                 look,
                 lang: self.lang,
                 fill: narrow,
+                picker: self
+                    .picker()
+                    .filter(|p| p.from != crate::later::From::Reader),
             };
             self.search.view(cx).map(Message::Search)
         } else {
@@ -129,6 +164,10 @@ impl Window {
                 account: account.name.as_str(),
                 gmail: sidebar::gmail(account),
                 fill: narrow,
+                picker: self
+                    .picker()
+                    .filter(|p| p.from != crate::later::From::Reader),
+                offers: self.offers(&account.id),
             };
             self.list.view(cx).map(Message::List)
         };

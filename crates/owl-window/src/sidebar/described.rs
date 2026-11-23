@@ -59,6 +59,7 @@ impl Sidebar {
         let counts = self.counts.get(&account.id).copied().unwrap_or_default();
         let mut places = vec![
             (Place::Inbox, counts.inbox.unread, true),
+            (Place::Later, counts.later, false),
             (Place::Sent, 0, false),
             (Place::AllMail, counts.all_mail, false),
         ];

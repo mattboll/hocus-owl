@@ -48,7 +48,7 @@ pub use journal::{
 pub use keeping::{Applied, CaughtUp, Changed, Checkpoint};
 pub use ledger::{TransferId, TransferKind, WINDOW_SECS};
 pub use lists::{
-    AgentsApart, Entry, EntryKind, Fold, FoldMail, FoundIn, List, Listing, Places, RowRead,
+    AgentsApart, Back, Entry, EntryKind, Fold, FoldMail, FoundIn, List, Listing, Places, RowRead,
     Searched,
 };
 pub use owl_types::{ConversationId, ThreadId};

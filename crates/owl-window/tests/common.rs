@@ -22,7 +22,9 @@ use owl_link::{
     Hello, Peer, Phase, Problem, Request, StatusAnswer, StoreAt, SyncState, SyncStatus,
 };
 use owl_store::{Fetch, NewMessage, Options, Store};
-use owl_types::{AccountId, AgentsDo, AgentsRead, GmMsgId, LocalId, Uid, UidValidity};
+use owl_types::{
+    AccountId, AgentsDo, AgentsRead, ConversationId, GmMsgId, LocalId, Uid, UidValidity,
+};
 use owl_window::clock::Clock;
 use owl_window::desktop::Desktop;
 use owl_window::link::{self, Daemon, LinkEvent, Setup};
@@ -280,6 +282,110 @@ impl Bench {
         ids
     }
 
+    /// `account`'s store's database, for what a test sets that no
+    /// request of the window's makes: a return's marks, a time set aside
+    /// long past.
+    pub fn sql(&self, account: &str) -> rusqlite::Connection {
+        rusqlite::Connection::open(self.store_dir(account).join(owl_store::DATABASE)).unwrap()
+    }
+
+    /// `conversation` set aside until `due` under `label`, as a Plus tard
+    /// sent and done leaves it: out of the inbox, labelled.
+    pub fn set_aside(&self, account: &str, conversation: ConversationId, due: i64, label: &str) {
+        let db = self.sql(account);
+        let (gm, root) = identity(&db, conversation);
+        db.execute(
+            "INSERT INTO later (gm_thrid, root, due, label) VALUES (?1, ?2, ?3, ?4)",
+            rusqlite::params![gm, root, due, label],
+        )
+        .unwrap();
+        for message in members(&db, conversation) {
+            db.execute(
+                "DELETE FROM labels WHERE message = ?1 AND label = '\\Inbox'",
+                [message],
+            )
+            .unwrap();
+            db.execute(
+                "INSERT OR IGNORE INTO labels (message, label) VALUES (?1, ?2)",
+                rusqlite::params![message, label],
+            )
+            .unwrap();
+        }
+    }
+
+    /// `conversation` back in the inbox at `at`, as the Plus tard clock or
+    /// a catch-up marks it: due at `planned`, late, or put back elsewhere.
+    pub fn mark_back(
+        &self,
+        account: &str,
+        conversation: ConversationId,
+        at: i64,
+        planned: Option<i64>,
+        late: bool,
+        elsewhere: bool,
+    ) {
+        let db = self.sql(account);
+        let (gm, root) = identity(&db, conversation);
+        db.execute(
+            "INSERT INTO conversation_marks (gm_thrid, root, back_at, back_planned, back_late,
+                                             back_elsewhere)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            rusqlite::params![gm, root, at, planned, late, elsewhere],
+        )
+        .unwrap();
+    }
+
+    /// `label` put on `messages` by `agent`'s gesture, sent and done: its
+    /// record in the journal, the label on the messages.
+    pub fn agent_label(&self, account: &str, agent: &str, messages: &[LocalId], label: &str) {
+        let mut store = self.writer(account);
+        let who = owl_store::Who {
+            actor: owl_types::Actor::Agent(owl_types::AgentName::new(agent).unwrap()),
+            origin: owl_types::Origin::Mcp,
+        };
+        static ALL: owl_store::Audience = owl_store::Audience::User;
+        let rights = owl_store::Rights {
+            account: "Travail",
+            agents_on: true,
+            agents_do: AgentsDo::Tidy,
+            agents_read: &ALL,
+        };
+        let gesture =
+            owl_types::Gesture::on_messages(owl_types::GestureKind::AddLabel, messages.to_vec())
+                .with_label(label);
+        let id = store
+            .record(
+                &who,
+                &gesture,
+                &rights,
+                &mut owl_store::Pace::new(),
+                Instant::now(),
+            )
+            .unwrap()
+            .id;
+        let begun = store.begin(id).unwrap().unwrap();
+        let outcomes: Vec<owl_store::Outcome> = begun
+            .targets
+            .iter()
+            .map(|t| owl_store::Outcome {
+                message: t.message,
+                result: owl_store::TargetResult::Done,
+                sent_to: None,
+                modseq: None,
+            })
+            .collect();
+        store.settle(id, &outcomes).unwrap().unwrap();
+        drop(store);
+        let db = self.sql(account);
+        for message in messages {
+            db.execute(
+                "INSERT OR IGNORE INTO labels (message, label) VALUES (?1, ?2)",
+                rusqlite::params![message.0, label],
+            )
+            .unwrap();
+        }
+    }
+
     /// `account`'s store, as its writer: what a test seeds it with.
     pub fn writer(&self, account: &str) -> Store {
         Store::open(&self.store_dir(account), &id(account), Options::default())
@@ -436,6 +542,44 @@ fn in_all_mail<'r>(raw: &'r [u8], date: i64, address: &str, uid: u32) -> NewMess
     message
 }
 
+/// A conversation's stable identity as the store keeps it: Gmail's
+/// conversation id, else its first message's Message-ID.
+fn identity(
+    db: &rusqlite::Connection,
+    conversation: ConversationId,
+) -> (Option<i64>, Option<String>) {
+    let gm: Option<i64> = members(db, conversation).into_iter().find_map(|m| {
+        db.query_row("SELECT gm_thrid FROM messages WHERE id = ?1", [m], |r| {
+            r.get(0)
+        })
+        .unwrap()
+    });
+    match gm {
+        Some(gm) => (Some(gm), None),
+        None => {
+            let root = db
+                .query_row(
+                    "SELECT message_id FROM messages WHERE coalesce(thread, -id) = ?1
+                     AND message_id IS NOT NULL ORDER BY internal_date, id LIMIT 1",
+                    [conversation.key()],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            (None, Some(root))
+        }
+    }
+}
+
+/// A conversation's messages.
+fn members(db: &rusqlite::Connection, conversation: ConversationId) -> Vec<i64> {
+    db.prepare("SELECT id FROM messages WHERE coalesce(thread, -id) = ?1")
+        .unwrap()
+        .query_map([conversation.key()], |r| r.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap()
+}
+
 /// Runs `task` to its end in the test's runtime: each message it gives
 /// goes to `update`, and the task that gives is run in turn. What only
 /// iced's runtime does (scrolling, focus) is left out.
@@ -477,7 +621,21 @@ pub async fn travail_window(bench: &Bench, lang: Lang, scheme: Scheme) -> Window
 
 /// The same, what it opens outside asked of `desktop`.
 pub async fn world_window(bench: &Bench, lang: Lang, scheme: Scheme, desktop: Desktop) -> Window {
-    let boot = world_boot(bench, "travail", lang, desktop);
+    world_window_at(bench, lang, scheme, desktop, Clock::mockup()).await
+}
+
+/// The same, at `clock`'s time.
+pub async fn world_window_at(
+    bench: &Bench,
+    lang: Lang,
+    scheme: Scheme,
+    desktop: Desktop,
+    clock: Clock,
+) -> Window {
+    let boot = Boot {
+        clock,
+        ..world_boot(bench, "travail", lang, desktop)
+    };
     let (mut window, _) = Window::new(boot);
     let _ = window.update(Message::Scheme(scheme));
     let opened = window.update(Message::Link(LinkEvent::Event(Box::new(accounts(
@@ -895,12 +1053,23 @@ pub async fn linked(
     desktop: Desktop,
     states: Vec<(owl_types::AccountId, SyncStatus)>,
 ) -> (Window, FakeDaemon, Linked) {
+    linked_at(bench, desktop, states, Clock::mockup()).await
+}
+
+/// The same, at `clock`'s time.
+pub async fn linked_at(
+    bench: &Bench,
+    desktop: Desktop,
+    states: Vec<(owl_types::AccountId, SyncStatus)>,
+    clock: Clock,
+) -> (Window, FakeDaemon, Linked) {
     let fake = FakeDaemon::start(bench, states);
-    let mut window = world_window(
+    let mut window = world_window_at(
         bench,
         Lang::French,
         owl_window::theme::Scheme::Light,
         desktop,
+        clock,
     )
     .await;
     let mut link = Linked::start(Setup {
