@@ -442,6 +442,91 @@ async fn a_frozen_link_is_found_and_the_new_mail_shown() {
     assert_eq!(bench.snapshot(), snapshot);
 }
 
+/// #84: up to date and idling when the network goes. Nothing else is due
+/// for ten minutes: only IDLE's check of the link can tell.
+async fn idling_then_cut_off(frozen: bool) {
+    let sandbox = Sandbox::new();
+    let bench = Bench::new(&sandbox, false);
+    bench.seed("INBOX", &mails(1, 10));
+    bench.start();
+    let renew = Duration::from_millis(1_000);
+    let schedule = Schedule {
+        idle_renew: renew,
+        regular: Duration::from_secs(600),
+        sweep: Duration::from_secs(600),
+        others: Duration::from_secs(600),
+        heartbeat: Duration::from_secs(600),
+        ..fast()
+    };
+    let server = server(bench.proxy.addr());
+    let done = server.timeouts.done;
+    let opener = Opener::new(
+        the_account(Presence::Notify),
+        server,
+        scripted_password(),
+        Wire::default(),
+    );
+    let mut running = run(&bench, opener, schedule);
+    running.up_to_date().await;
+    // *Work* at rest: the catch-up IDLE's start woke done, nothing sent
+    // on its connection for half a second.
+    eventually(Duration::from_secs(10), "work at rest", || {
+        let commands = bench.proxy.commands();
+        let Some(watch) = commands.iter().find(|c| c.verb == "IDLE").map(|c| c.conn) else {
+            return false;
+        };
+        commands
+            .iter()
+            .rfind(|c| c.conn != watch)
+            .is_some_and(|c| c.at.elapsed() > Duration::from_millis(500))
+    })
+    .await;
+    let snapshot = bench.snapshot();
+
+    // New connections refused, as without a network; the open ones cut,
+    // or silent (a black hole: no reset, nothing either way).
+    bench.proxy.refuse(true);
+    let cut_at = Instant::now();
+    let bound = if frozen {
+        bench.proxy.freeze();
+        // copy.md section 7: IDLE's check, then `DONE`'s timeout; then
+        // the first reconnection, refused.
+        renew + done + fast().backoff_first + Duration::from_secs(1)
+    } else {
+        bench.proxy.cut();
+        fast().backoff_first + Duration::from_secs(1)
+    };
+    running
+        .until("offline", bound, |s| matches!(s, State::Offline { .. }))
+        .await;
+    println!(
+        "{}: offline after {} ms (bound {} ms)",
+        if frozen { "frozen" } else { "cut" },
+        cut_at.elapsed().as_millis(),
+        bound.as_millis()
+    );
+
+    bench.proxy.thaw();
+    bench.proxy.refuse(false);
+    running.up_to_date().await;
+    running.stop().await;
+    assert_eq!(bench.snapshot(), snapshot);
+}
+
+/// #84: the connections cut while idling: offline at once, not at the
+/// next catch-up.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_idle_account_cut_off_turns_offline_at_once() {
+    idling_then_cut_off(false).await;
+}
+
+/// #84: the connections silent while idling (SYNC-60's black hole):
+/// offline within IDLE's check and `DONE`'s timeout.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_idle_account_frozen_turns_offline_within_the_check() {
+    idling_then_cut_off(true).await;
+}
+
 fn scripted_password() -> ScriptedSignIn {
     let sign_in = ScriptedSignIn::default();
     sign_in.set(

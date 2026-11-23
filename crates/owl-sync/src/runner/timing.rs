@@ -4,7 +4,7 @@
 
 use std::time::{Duration, Instant, SystemTime};
 
-use owl_imap::Kind;
+use owl_imap::{Heard, Kind};
 use tokio::sync::watch;
 use tokio::time::sleep_until;
 
@@ -23,6 +23,14 @@ const EXPIRY_SLACK: Duration = Duration::from_secs(30);
 pub(super) fn planned_close(e: &owl_imap::Error, expires_at: Option<Instant>) -> bool {
     matches!(e.kind(), Kind::Closed | Kind::Offline(_))
         && expires_at.is_some_and(|x| Instant::now() + EXPIRY_SLACK >= x)
+}
+
+/// Whether `e` says the link to the server failed (nothing came in time,
+/// the socket broke, the connection closed without a reason we know), not
+/// the server refusing something: the account's other connection shares
+/// that link.
+pub(super) fn link_broke(e: &owl_imap::Error) -> bool {
+    matches!(e.kind(), Kind::DeadLink | Kind::Closed | Kind::Offline(_))
 }
 
 /// When the catch-ups are due.
@@ -185,6 +193,39 @@ pub(super) async fn interrupted(
     tokio::select! {
         _ = suspends.changed() => {}
         () = until_true(stop) => {}
+    }
+}
+
+/// Resolves once *watch* has found the link dead after `since` and this
+/// connection, by `heard`, has been silent for `silence` (the time a live
+/// server answers `DONE` in): its link is taken as dead too, whatever its
+/// command's own timeout (#84). A connection still hearing is let be.
+pub(super) async fn link_lost(
+    lost: &mut watch::Receiver<Option<Instant>>,
+    since: Instant,
+    heard: &Heard,
+    silence: Duration,
+) {
+    loop {
+        let found = (*lost.borrow_and_update()).is_some_and(|at| at >= since);
+        if found {
+            let quiet_until = heard.last() + silence;
+            if Instant::now() >= quiet_until {
+                tracing::info!(
+                    "the watch connection found the link dead, and this one hears nothing: \
+                     reconnecting"
+                );
+                return;
+            }
+            tokio::select! {
+                () = sleep_until(quiet_until.into()) => {}
+                changed = lost.changed() => if changed.is_err() {
+                    std::future::pending::<()>().await;
+                },
+            }
+        } else if lost.changed().await.is_err() {
+            std::future::pending::<()>().await;
+        }
     }
 }
 

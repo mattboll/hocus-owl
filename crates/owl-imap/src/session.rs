@@ -16,7 +16,7 @@ use tokio::time::{Instant, sleep_until, timeout};
 use crate::connect::Timeouts;
 use crate::error::{Error, Kind, Result};
 use crate::fetch::{self, Fetched, Item, unescape};
-use crate::stream::Guarded;
+use crate::stream::{Guarded, Heard};
 use crate::utf7;
 
 /// A signed-in connection that can only read.
@@ -409,6 +409,17 @@ impl ReadSession {
         self.session.get_ref().received()
     }
 
+    /// When this connection last heard from the server, to read while a
+    /// command runs.
+    pub fn heard(&self) -> Heard {
+        self.session.get_ref().heard().clone()
+    }
+
+    /// How long each step may take before the link counts as dead.
+    pub fn timeouts(&self) -> Timeouts {
+        self.timeouts
+    }
+
     /// `UID SEARCH` in the examined mailbox: the UIDs, ascending.
     ///
     /// ESEARCH's answers are not asked for: the parser under the library
@@ -474,8 +485,10 @@ impl ReadSession {
     }
 
     /// IDLE in the examined mailbox, until the server tells of a change,
-    /// `max` passes (renew it every 25 minutes, SYNC-60) or `stop` ends. A
-    /// `DONE` unanswered in time is a dead link.
+    /// `max` passes or `stop` ends. A go-ahead or a `DONE` unanswered
+    /// within [`Timeouts::done`](crate::Timeouts::done) is a dead link: the
+    /// caller bounds how long a dead link goes unnoticed by `max` (copy.md
+    /// section 7, SYNC-60).
     pub async fn idle(&mut self, max: Duration, stop: impl Future<Output = ()>) -> Result<Idled> {
         const DURING: &str = "IDLE";
         self.need_selected(DURING)?;
@@ -487,9 +500,9 @@ impl ReadSession {
         }
         let tag = self.send(DURING, "IDLE").await?;
         let mut notices = Notices::default();
-        // Up to the server's go-ahead.
+        // Up to the server's go-ahead, as quick to come as `DONE`'s answer.
         loop {
-            let within = self.timeouts.answer;
+            let within = self.timeouts.done;
             let step = self
                 .next(DURING, within, |r| match r {
                     Response::Continue { .. } => Step::Untagged(true),

@@ -235,9 +235,16 @@ stays paused across restarts.
 shared with the phone): *watch*, in IDLE on INBOX; *work*, for the copy
 and the catch-ups, which pass before the next copy batch.
 
-- **IDLE** (SYNC-60): renewed every 25 minutes; a `DONE` unanswered
-  within 30 s is a dead link. Any `EXISTS`, `EXPUNGE` or `FETCH` wakes a
-  catch-up (spike 8: mail seen 1 to 4 s after it was sent).
+- **IDLE** (SYNC-60): left with `DONE` and taken again after 30 s
+  without a change, which proves the link (two short lines each way, no
+  mailbox examined again); a go-ahead or a `DONE` unanswered within 15 s
+  is a dead link. **A dead link under IDLE is found within 45 s** (#84):
+  *work*'s connection, idle since or hearing nothing for 15 s, is then
+  closed too (both share the network), and the account reconnects:
+  "offline" at once when the network is gone, after the 30 s connect
+  timeout when nothing answers ("connecting" meanwhile). TCP keepalive
+  stays, for the system's own view. Any `EXISTS`, `EXPUNGE` or `FETCH`
+  wakes a catch-up (spike 8: mail seen 1 to 4 s after it was sent).
 - **A catch-up** on *work*: `EXAMINE … (CONDSTORE)`; UIDs above the
   stored UIDNEXT fetched whole; `UID FETCH 1:* (FLAGS X-GM-LABELS)
   (CHANGEDSINCE m)` for flags and labels (a label set elsewhere bumps
@@ -452,7 +459,7 @@ reserve and settle; the copy's queue.
 | SYNC-50, S30 | 2,000 messages, a scaled budget, a test clock: every rolling window under budget; 20 random kills: every message byte-identical, total bytes ≤ 1.05 × the mailbox, no durable message fetched twice |
 | SYNC-51 | the proxy's limit of 3 and three suspends: never more than 2 connections from us, none left open |
 | SYNC-52, S2 | `NO [UNAVAILABLE]` three times: growing delays, then done; a second account syncs meanwhile |
-| SYNC-60 | the watch connection frozen: the dead link found within the timeout, the new mail shown; the session closed at the token's expiry: no visible error |
+| SYNC-60 | the watch connection frozen: the dead link found within the timeout, the new mail shown; the session closed at the token's expiry: no visible error; up to date and idling, every connection cut: `offline` at once; frozen: `offline` within IDLE's check and `DONE`'s timeout (#84) |
 | SYNC-61, S3 | a change in Trash seen within its sweep; an on-demand account opens no IDLE and ends complete |
 | SYNC-70 | the token refused: one new token, then *needs sign-in*, no more logins, search still works; signed in again, the copy resumes |
 | SYNC-80, CONT-46 | German `[Google Mail]`, `[Gmail]/Tous les messages`, labels `Projets/Été` and `a/b/c`: roles by flags, labels intact; a renamed label: no tombstone |

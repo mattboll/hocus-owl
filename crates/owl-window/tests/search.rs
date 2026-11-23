@@ -322,9 +322,10 @@ const IDENTITY: &str = "Ada.Lovelace@gmail.com";
 const ADDRESS: &str = "adalovelace@gmail.com";
 const GOA_ID: &str = "account_1763000000_0";
 
-/// Offline (S23): the account's copy done on the bench, then the
-/// background process started again with the proxy refusing every
-/// connection; the window searches its store the same.
+/// Offline (S23): the account's copy done on the bench, up to date and
+/// idling, then the network gone (every connection cut, new ones
+/// refused): the account says so (#84), and the window searches its store
+/// the same.
 #[tokio::test]
 async fn offline_it_searches_the_same() {
     let bench = Bench::new();
@@ -341,7 +342,7 @@ async fn offline_it_searches_the_same() {
         ("DBUS_SESSION_BUS_ADDRESS", bus.address()),
         ("OWL_TEST_IMAP", imap.as_str()),
     ];
-    let daemon = bench.start_daemon_with(&vars).await;
+    let _daemon = bench.start_daemon_with(&vars).await;
     let hello = Hello {
         protocol: PROTOCOL,
         client: Origin::Cli,
@@ -405,17 +406,26 @@ async fn offline_it_searches_the_same() {
     let online = results(&w.window).unwrap();
     assert_eq!(online.len(), 7);
 
-    // The laptop off and on again in the train: the background process
-    // starts with every connection refused. (Cut while up to date and
-    // idle, it stays "à jour": issue #84.)
+    // In the train: the network goes while the account idles.
     drop(client);
-    drop(daemon);
+    let deadline = std::time::Instant::now() + crate::driven::PATIENCE;
+    while !proxy.commands().iter().any(|c| c.verb == "IDLE") {
+        assert!(std::time::Instant::now() < deadline, "never idling");
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
     proxy.refuse(true);
-    let _daemon = bench.start_daemon_with(&vars).await;
+    proxy.cut();
+    let cut_at = std::time::Instant::now();
     w.until("Travail offline", |w| {
         state(w).is_some_and(|(s, _)| s == SyncState::Offline)
     })
     .await;
+    // At once, not at the next catch-up (#84).
+    assert!(
+        cut_at.elapsed() < std::time::Duration::from_secs(5),
+        "offline after {:?}",
+        cut_at.elapsed()
+    );
     w.update(Message::Search(Msg::Clear));
     w.update(Message::Search(Msg::Input("vauquois".to_owned())));
     w.update(Message::Search(Msg::Run));

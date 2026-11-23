@@ -26,7 +26,9 @@ pub struct Timeouts {
     pub connect: Duration,
     /// Between two pieces of an answer (copy.md section 7: 60 s).
     pub answer: Duration,
-    /// For IDLE's `DONE` to be answered (copy.md section 7: 30 s).
+    /// For IDLE's go-ahead, and its `DONE`, to be answered (copy.md
+    /// section 7: 15 s). A live server answers them at once: this bounds
+    /// how long a dead link under IDLE goes unnoticed (#84).
     pub done: Duration,
 }
 
@@ -35,7 +37,7 @@ impl Default for Timeouts {
         Timeouts {
             connect: Duration::from_secs(30),
             answer: Duration::from_secs(60),
-            done: Duration::from_secs(30),
+            done: Duration::from_secs(15),
         }
     }
 }
