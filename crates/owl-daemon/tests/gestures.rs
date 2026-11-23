@@ -208,6 +208,11 @@ async fn each_gesture_request_through_the_link() {
         panic!("an agent trashed");
     };
     assert_eq!(problem.code, "never_for_agents");
+    let untrash = Gesture::on(GestureKind::Untrash, vec![c[3]]);
+    let Err(CallError::Answer(problem)) = agent.gesture(id("travail"), untrash).await else {
+        panic!("an agent took mail out of the Trash");
+    };
+    assert_eq!(problem.code, "never_for_agents");
     let Err(CallError::Answer(problem)) = agent.opened(id("travail"), c[3]).await else {
         panic!("an agent opened");
     };
