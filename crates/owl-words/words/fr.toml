@@ -223,6 +223,14 @@ read_most = "Tout, sauf ce qui est mis à part"
 read_most_line = "d’un mail mis à part, les agents ne voient que l’expéditeur et la date"
 read_nothing = "Rien"
 read_nothing_line = "le choix d’un nouveau compte : les agents voient son nom, et que tu l’as fermé, rien d’autre"
+agents_do = "Ce qu’ils peuvent faire"
+do_read = "Lire seulement"
+do_read_line = "chercher et lire, rien d’autre"
+do_tidy = "Aussi ranger, marquer lu, mettre à plus tard"
+do_tidy_line = "les mêmes gestes que toi, qui s’annulent pareil"
+never = "Jamais : envoyer, supprimer. Aucun réglage ne le permet."
+archive = "Ranger"
+archive_in = "Ranger met dans : {folder}"
 set_apart = "Mis à part pour les agents"
 secrets = "Les mots de passe, codes et clés"
 secrets_line = "« mot de passe : », « code de vérification », une clé privée, un fichier .kdbx ou .pem… ; « code review » ou « code postal » ne comptent pas"
@@ -445,6 +453,10 @@ me = "Toi"
 to = "à {who}"
 to_you = "à toi"
 important = "Important : {name} t’écrit directement"
+# Le libellé des agents (triage.md, section 9) : par qui, quand ce journal le sait.
+marked_by = "Important : marqué important par {agent}"
+marked_label = "Important : marqué important (libellé « {label} »)"
+not_important = "Pas important"
 unread_gmail = "Non lu sur Gmail"
 unread_server = "Non lu sur le serveur"
 apart = "Pas pour les agents : {reasons}"
@@ -610,6 +622,7 @@ label = { one = "un libellé sur {n} conversation", other = "un libellé sur {n}
 unlabel = { one = "un libellé retiré de {n} conversation", other = "un libellé retiré de {n} conversations" }
 important = { one = "{n} conversation marquée importante", other = "{n} conversations marquées importantes" }
 unimportant = { one = "{n} conversation pas importante", other = "{n} conversations pas importantes" }
+unimportant_one = "« {subject} » : pas important"
 trash = { one = "{n} conversation à la corbeille", other = "{n} conversations à la corbeille" }
 untrash = { one = "{n} conversation sortie de la corbeille", other = "{n} conversations sorties de la corbeille" }
 offline_gmail = "Ici seulement pour l’instant : partira sur Gmail au retour du réseau"
