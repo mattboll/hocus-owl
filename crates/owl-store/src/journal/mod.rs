@@ -316,13 +316,14 @@ impl Store {
         &mut self,
         conversation: owl_types::ConversationId,
     ) -> Result<Recorded, GestureError> {
-        const NONE: Audience = Audience::User;
-        self.end_marks(conversation)?;
+        // The user's own gesture: no agent's right is checked.
+        const UNCHECKED: Audience = Audience::User;
+        self.end_marks_on_opening(conversation)?;
         let rights = Rights {
             account: "",
             agents_on: false,
             agents_do: owl_types::AgentsDo::Read,
-            agents_read: &NONE,
+            agents_read: &UNCHECKED,
         };
         self.record_as(
             &Who::user(),
@@ -404,7 +405,7 @@ impl Store {
             GestureKind::Archive | GestureKind::Later | GestureKind::Trash
         ) {
             // Out of the inbox: "kept at the top" and "revenu" end there.
-            later::end_marks(&tx, &conversations)?;
+            later::drop_marks(&tx, &conversations)?;
         }
         tx.commit()
             .map_err(StoreError::sqlite("committing a record"))?;
@@ -646,7 +647,10 @@ impl Store {
     /// The conversation's local marks that an opening ends: "kept at the
     /// top" (Non lu) and "revenu" (section 2). "De retour dans la boîte"
     /// is the server's fact, and stays.
-    fn end_marks(&mut self, conversation: owl_types::ConversationId) -> Result<(), StoreError> {
+    fn end_marks_on_opening(
+        &mut self,
+        conversation: owl_types::ConversationId,
+    ) -> Result<(), StoreError> {
         let err = StoreError::sqlite;
         let tx = self
             .db

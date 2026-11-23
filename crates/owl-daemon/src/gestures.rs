@@ -134,8 +134,8 @@ pub(crate) async fn retry(
     }
 }
 
-/// `drop`: "Laisser" on a refused record.
-pub(crate) async fn drop(
+/// `drop` on the link: "Laisser" on a refused record.
+pub(crate) async fn drop_refused(
     daemon: &Arc<Daemon>,
     peer: &Peer,
     id: &AccountId,

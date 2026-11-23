@@ -315,7 +315,7 @@ pub(super) fn keep(
 
 /// The conversations whose local marks a gesture taking them out of the
 /// inbox ends: "kept at the top", "revenu", "de retour dans la boîte".
-pub(super) fn end_marks(
+pub(super) fn drop_marks(
     tx: &Transaction<'_>,
     conversations: &BTreeSet<i64>,
 ) -> Result<(), StoreError> {

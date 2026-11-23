@@ -299,7 +299,7 @@ impl GestureSession {
     /// delimiter (`Plus tard.2026-12-03`). `None` for another name, a root
     /// the account does not own, or a server without a delimiter.
     pub fn later_folder(&self, label: &str) -> Option<String> {
-        let day = is_later_label(label)?;
+        let day = later_label_day(label)?;
         let root = &label[..label.len() - day.len() - 1];
         let folder = format!("{root}{}{day}", self.delimiter.as_deref()?);
         let wire = self.read.wire_form(&folder, "later_folder").ok()?;
@@ -699,7 +699,7 @@ fn uid_set_of(uids: &[u32], during: &'static str) -> Result<String> {
 }
 
 /// The day of a Plus tard label by the journal's name (`root/day`).
-fn is_later_label(label: &str) -> Option<&str> {
+fn later_label_day(label: &str) -> Option<&str> {
     let (_, day) = label.rsplit_once('/')?;
     is_day(day).then_some(day)
 }
