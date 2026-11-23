@@ -34,6 +34,9 @@ pub struct ReadSession {
     bye: Option<Kind>,
     /// Once the connection broke, nothing more is sent on it.
     broken: Option<Kind>,
+    /// The text of the last tagged `NO`: the journal keeps it as the
+    /// server's words. Never in an [`Error`], which logs may print.
+    said: Option<String>,
 }
 
 /// A mailbox, as LIST gives it.
@@ -222,6 +225,7 @@ impl ReadSession {
             opened: Opened::None,
             bye: None,
             broken: None,
+            said: None,
         };
         this.capability().await?;
         let wanted: Vec<&str> = WANTED.into_iter().filter(|c| this.has(c)).collect();
@@ -694,6 +698,12 @@ impl ReadSession {
         self.command("raw", text, |_| Ok(())).await.map(drop)
     }
 
+    /// The text of the last command's tagged `NO`, taken: the server's own
+    /// words, for the journal only, never for logs.
+    pub(crate) fn take_said(&mut self) -> Option<String> {
+        self.said.take()
+    }
+
     // --- the commands' machinery ---
 
     /// Sends one command and reads up to its tagged answer, giving each
@@ -706,13 +716,29 @@ impl ReadSession {
         mut each: impl FnMut(&Response<'_>) -> Result<()>,
     ) -> Result<Tagged> {
         let tag = self.send(during, text).await?;
+        self.said = None;
         let mut failed = None;
         loop {
             let within = self.timeouts.answer;
-            match self
-                .next(during, within, |r| step(r, &tag, during, &mut each))
-                .await?
-            {
+            let mut said = None;
+            let stepped = self
+                .next(during, within, |r| {
+                    if let Response::Done {
+                        tag: done,
+                        status: Status::No,
+                        outcome,
+                    } = r
+                        && *done == tag
+                    {
+                        said = outcome.information.as_deref().map(str::to_owned);
+                    }
+                    step(r, &tag, during, &mut each)
+                })
+                .await?;
+            if said.is_some() {
+                self.said = said;
+            }
+            match stepped {
                 Step::Untagged(Ok(())) => {}
                 Step::Untagged(Err(e)) => {
                     failed.get_or_insert(e);
