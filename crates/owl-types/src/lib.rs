@@ -3,6 +3,7 @@
 
 pub mod apart;
 pub mod utf7;
+pub mod wire;
 
 mod account;
 mod acting;
@@ -22,4 +23,5 @@ pub use drafts::{
     Written,
 };
 pub use message::{BlobHash, GmMsgId, LocalId, MessageIdentity, Uid, UidValidity};
+pub use wire::{Wire, WireCounts};
 pub use words::{Reason, Words};
