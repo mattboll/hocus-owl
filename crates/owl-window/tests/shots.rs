@@ -2062,7 +2062,13 @@ async fn the_triage() {
 
             // A toast, its countdown a third gone.
             let _ = window.update(Message::List(list::Message::Uncheck));
-            let words = owl_window::triage::done(lang, owl_window::triage::Act::Archive, 3, None);
+            let words = owl_window::triage::done(
+                lang,
+                owl_window::triage::Act::Archive,
+                3,
+                None,
+                &owl_window::clock::Clock::mockup(),
+            );
             let _ = window.update(Message::Triage(Msg::Answered {
                 words,
                 line: None,
@@ -2146,7 +2152,13 @@ async fn the_triage() {
                 Lang::English => owl_words::toast::OFFLINE_GMAIL,
             };
             let _ = window.update(Message::Triage(Msg::Answered {
-                words: owl_window::triage::done(lang, owl_window::triage::Act::Read, 1, None),
+                words: owl_window::triage::done(
+                    lang,
+                    owl_window::triage::Act::Read,
+                    1,
+                    None,
+                    &owl_window::clock::Clock::mockup(),
+                ),
                 line: Some(line.get(lang).to_owned()),
                 answers: vec![(
                     id("travail"),
@@ -2292,7 +2304,13 @@ async fn the_mark() {
             }))));
             run(&mut window, task).await;
             let _ = window.update(Message::Triage(Msg::Answered {
-                words: owl_window::triage::done(lang, Act::Unimportant, 1, Some(&subject)),
+                words: owl_window::triage::done(
+                    lang,
+                    Act::Unimportant,
+                    1,
+                    Some(&subject),
+                    &owl_window::clock::Clock::mockup(),
+                ),
                 line: None,
                 answers: vec![(
                     id("travail"),
@@ -2310,6 +2328,193 @@ async fn the_mark() {
             shoot(
                 &dir,
                 &format!("mark-undone-{suffix}"),
+                size,
+                look,
+                window.view(),
+            );
+        }
+    }
+}
+
+#[tokio::test]
+#[ignore = "the maintainer's screenshots: OWL_SHOTS=<folder> … --run-ignored only"]
+async fn the_later_the_trash_and_the_folds() {
+    use chrono::{FixedOffset, TimeZone};
+    use owl_window::later::{self, From};
+    use owl_window::list::{self, Place, Spot};
+    use owl_window::triage::{Key, Msg};
+
+    let dir = shots();
+    let size = (1280.0, 800.0);
+    let bench = Bench::new();
+    bench.configure_world();
+    bench.seed_world("travail", "alex.martin@ondine.example");
+    let at = |m: u32, d: u32, h: u32| {
+        FixedOffset::east_opt(3600)
+            .unwrap()
+            .with_ymd_and_hms(2026, m, d, h, 0, 0)
+            .unwrap()
+            .timestamp()
+    };
+    let (rows, rh, fold_mails) = {
+        let window = crate::common::travail_window(&bench, Lang::French, Scheme::Light).await;
+        let rows: Vec<owl_types::ConversationId> = window
+            .list()
+            .listing()
+            .entries
+            .iter()
+            .filter_map(|e| match e.kind {
+                owl_store::EntryKind::Conversation { id, .. } => Some(id),
+                owl_store::EntryKind::Fold(_) => None,
+            })
+            .collect();
+        let rh = *rows
+            .iter()
+            .find(|c| {
+                window
+                    .list()
+                    .row_of(**c)
+                    .is_some_and(|r| r.who.starts_with("RH"))
+            })
+            .unwrap();
+        let fold = window.list().listing().folds[0].clone();
+        let mails: Vec<owl_types::LocalId> = fold.mails.iter().map(|m| m.message).collect();
+        (rows, rh, mails)
+    };
+    // Set aside: Kanbo's summary until tomorrow, Nimbus's invoice until
+    // Monday, the newsletter until next week's Thursday.
+    let aside = [rows[6], rows[5], rows[4]];
+    for (conversation, due, label) in [
+        (aside[0], at(11, 27, 9), "Plus tard/2026-11-27"),
+        (aside[1], at(11, 30, 9), "Plus tard/2026-11-30"),
+        (aside[2], at(12, 3, 9), "Plus tard/2026-12-03"),
+    ] {
+        bench.set_aside("travail", conversation, due, label);
+    }
+    // Back: Malik's at 9:00 as planned (the mockup's now is 8:52: an
+    // hour before), Hélène's late from yesterday, Inès's put back on the
+    // phone.
+    bench.mark_back(
+        "travail",
+        rows[1],
+        at(11, 26, 8),
+        Some(at(11, 26, 8)),
+        false,
+        false,
+    );
+    bench.mark_back(
+        "travail",
+        rows[2],
+        at(11, 26, 8),
+        Some(at(11, 25, 9)),
+        true,
+        false,
+    );
+    bench.mark_back("travail", rows[3], at(11, 26, 7), None, false, true);
+    // The agent's labels on the first fold's mails.
+    bench.agent_label("travail", "secretaire", &fold_mails[..3], "revue demandée");
+    bench.agent_label("travail", "secretaire", &fold_mails[3..4], "CI rouge");
+
+    for scheme in [Scheme::Light, Scheme::Dark] {
+        for lang in Lang::ALL {
+            let suffix = format!("{}-{}", scheme_name(scheme), lang.code());
+            let mut window = crate::common::travail_window(&bench, lang, scheme).await;
+            let look = window.look();
+            let send = |window: &mut Window, message| {
+                let _ = window.update(message);
+            };
+
+            // The inbox: the folds' lines and buttons, the returns' chips.
+            shoot(
+                &dir,
+                &format!("later-inbox-{suffix}"),
+                size,
+                look,
+                window.view(),
+            );
+
+            // The picker, from RH's row.
+            send(
+                &mut window,
+                Message::Triage(Msg::Later(later::Msg::Open(From::Row(rh)))),
+            );
+            shoot(
+                &dir,
+                &format!("later-picker-row-{suffix}"),
+                size,
+                look,
+                window.view(),
+            );
+            send(&mut window, Message::Triage(Msg::Later(later::Msg::Close)));
+
+            // Three checked: the batch bar, its picker.
+            for conversation in &rows[..3] {
+                send(
+                    &mut window,
+                    Message::List(list::Message::Check {
+                        conversation: *conversation,
+                        range: false,
+                    }),
+                );
+            }
+            send(&mut window, Message::Triage(Msg::Key(Key::Later)));
+            shoot(
+                &dir,
+                &format!("later-picker-batch-{suffix}"),
+                size,
+                look,
+                window.view(),
+            );
+            send(&mut window, Message::Triage(Msg::Later(later::Msg::Close)));
+
+            // The Trash's sheet for them.
+            send(&mut window, Message::Triage(Msg::Key(Key::Trash)));
+            shoot(
+                &dir,
+                &format!("trash-sheet-{suffix}"),
+                size,
+                look,
+                window.view(),
+            );
+            send(&mut window, Message::Triage(Msg::TrashCancel));
+            send(&mut window, Message::List(list::Message::Uncheck));
+
+            // A conversation open, `b`, then "Choisir une date…".
+            let task = window.update(Message::List(list::Message::Press(Spot::Conversation(
+                rows[1],
+            ))));
+            run(&mut window, task).await;
+            send(&mut window, Message::Triage(Msg::Key(Key::Later)));
+            shoot(
+                &dir,
+                &format!("later-picker-reader-{suffix}"),
+                size,
+                look,
+                window.view(),
+            );
+            send(
+                &mut window,
+                Message::Triage(Msg::Later(later::Msg::Calendar)),
+            );
+            shoot(
+                &dir,
+                &format!("later-calendar-{suffix}"),
+                size,
+                look,
+                window.view(),
+            );
+            send(&mut window, Message::Triage(Msg::Later(later::Msg::Close)));
+
+            // The Plus tard place, its first open.
+            let task = window.update(Message::Show(Place::Later));
+            run(&mut window, task).await;
+            let task = window.update(Message::List(list::Message::Press(Spot::Conversation(
+                aside[0],
+            ))));
+            run(&mut window, task).await;
+            shoot(
+                &dir,
+                &format!("later-place-{suffix}"),
                 size,
                 look,
                 window.view(),

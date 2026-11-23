@@ -3,10 +3,8 @@
 //! status line at its bottom left, the "Pas pour les agents" popover; and
 //! the deceptive link's sheet over the window.
 
-use iced::widget::{
-    Space, button, column, container, mouse_area, opaque, row, scrollable, stack, text,
-};
-use iced::{Alignment, Border, Element, Length, Padding, Shadow, Vector};
+use iced::widget::{Space, column, container, mouse_area, opaque, row, scrollable, stack, text};
+use iced::{Alignment, Border, Element, Length, Padding};
 use owl_link::{AccountRights, SyncStatus};
 use owl_store::{AttachmentRead, Important, TextStatus};
 use owl_types::IMPORTANT_KEYWORD;
@@ -31,6 +29,10 @@ pub struct Cx<'a> {
     pub state: Option<&'a SyncStatus>,
     /// The background process answers: "Le copier maintenant" can ask.
     pub linked: bool,
+    /// The Plus tard picker, when open from the toolbar or `b`.
+    pub picker: Option<&'a crate::later::Picker>,
+    /// What the account's server lets the window offer.
+    pub offers: crate::triage::Offers,
 }
 
 impl Cx<'_> {
@@ -152,10 +154,10 @@ impl Reader {
             .into()
     }
 
-    /// The toolbar (`.rtool`): "Ranger" (or "Remettre dans la boîte" out
-    /// of the inbox) and "Non lu" (Plus tard joins them with its picker),
-    /// then "Texte brut" for an HTML mail, "Pas pour les agents", pressed
-    /// when set apart by hand.
+    /// The toolbar (`.rtool`): "Plus tard" (its picker hangs under it),
+    /// "Ranger" (or "Remettre dans la boîte" out of the inbox, "Remettre"
+    /// out of the trash) and "Non lu", then "Texte brut" for an HTML mail,
+    /// "Pas pour les agents", pressed when set apart by hand.
     fn toolbar<'a>(&'a self, cx: Cx<'a>) -> Element<'a, Msg> {
         let Some(shown) = &self.shown else {
             return Space::new().into();
@@ -163,15 +165,45 @@ impl Reader {
         let mut tools = row![].spacing(2).align_y(Alignment::Center);
         if let Some(row) = shown.read.as_ref().and_then(|r| r.row.as_ref()) {
             let lang = cx.lang;
-            let first = if row.inbox {
-                ui::tool_button(cx.look, Icon::Archive, triage::ARCHIVE.get(lang))
-                    .key("e")
-                    .on_press_maybe(cx.linked.then_some(Msg::Act(Act::Archive)))
+            if !row.trashed && cx.offers.later {
+                let later =
+                    ui::tool_button(cx.look, Icon::Clock, owl_words::later::TITLE.get(lang))
+                        .key("b")
+                        .pressed(cx.picker.is_some())
+                        .on_press_maybe(cx.linked.then_some(Msg::Later(crate::later::Msg::Open(
+                            crate::later::From::Reader,
+                        ))));
+                let picker = cx
+                    .picker
+                    .map(|p| p.view(cx.look, lang, &cx.clock, Msg::Later));
+                tools = tools.push(ui::anchored(
+                    later,
+                    picker,
+                    Msg::Later(crate::later::Msg::Close),
+                ));
+            }
+            let first = if row.trashed {
+                Some(
+                    ui::tool_button(cx.look, Icon::Inbox, triage::UNTRASH.get(lang))
+                        .on_press_maybe(cx.linked.then_some(Msg::Act(Act::Untrash))),
+                )
+            } else if !row.inbox {
+                Some(
+                    ui::tool_button(cx.look, Icon::Inbox, triage::TO_INBOX.get(lang))
+                        .on_press_maybe(cx.linked.then_some(Msg::Act(Act::ToInbox))),
+                )
+            } else if cx.offers.archive {
+                Some(
+                    ui::tool_button(cx.look, Icon::Archive, triage::ARCHIVE.get(lang))
+                        .key("e")
+                        .on_press_maybe(cx.linked.then_some(Msg::Act(Act::Archive))),
+                )
             } else {
-                ui::tool_button(cx.look, Icon::Inbox, triage::TO_INBOX.get(lang))
-                    .on_press_maybe(cx.linked.then_some(Msg::Act(Act::ToInbox)))
+                None
             };
-            tools = tools.push(first);
+            if let Some(first) = first {
+                tools = tools.push(first);
+            }
             tools = tools.push(
                 ui::tool_button(cx.look, Icon::Unread, triage::UNREAD.get(lang))
                     .key("⇧u")
@@ -625,59 +657,11 @@ impl Reader {
     /// its domain (not a public webmail's).
     fn popover_card<'a>(&'a self, cx: Cx<'a>) -> Element<'a, Msg> {
         let (lang, look) = (cx.lang, cx.look);
-        let t = look.t;
-        let mut options = column![
-            row![
-                text(words::NOT_FOR_AGENTS.get(lang))
-                    .size(13.0)
-                    .font(fonts::MANROPE_EXTRABOLD)
-                    .color(t.text)
-                    .width(Length::Fill),
-                button(ui::icon(Icon::X, 13.0, t.dim))
-                    .padding(5)
-                    .on_press(Msg::ClosePopover)
-                    .style(|_, _| button::Style::default()),
-            ]
-            .align_y(Alignment::Center)
-            .padding(Padding {
-                top: 6.0,
-                right: 8.0,
-                bottom: 2.0,
-                left: 8.0,
-            }),
-        ]
-        .spacing(2);
-        let option = |label: String, msg: Msg| -> Element<'a, Msg> {
-            button(text(label).size(13.5).font(fonts::MANROPE).color(t.text))
-                .width(Length::Fill)
-                .padding([7, 8])
-                .on_press(msg)
-                .style(move |_, status| button::Style {
-                    background: matches!(status, button::Status::Hovered | button::Status::Pressed)
-                        .then_some(t.sel.into()),
-                    border: Border::default().rounded(9.0),
-                    ..button::Style::default()
-                })
-                .into()
-        };
+        let mut card = ui::popover(look, words::NOT_FOR_AGENTS.get(lang), Msg::ClosePopover);
         for (_, label, apart) in self.apart_choices(lang) {
-            options = options.push(option(label, Msg::ApartChosen(apart)));
+            card = card.push(ui::popover::choice(look, label, Msg::ApartChosen(apart)));
         }
-        let (menu, rim, shadow) = (t.menu, t.ctlrim, t.shadow);
-        container(options)
-            .width(340)
-            .padding(8)
-            .style(move |_| container::Style {
-                background: Some(menu.into()),
-                border: Border::default().rounded(14.0).color(rim).width(1.0),
-                shadow: Shadow {
-                    color: shadow,
-                    offset: Vector::new(0.0, 18.0),
-                    blur_radius: 50.0,
-                },
-                ..container::Style::default()
-            })
-            .into()
+        card.into()
     }
 
     /// The deceptive link's sheet (the mockup's "Ce lien ne va pas où il

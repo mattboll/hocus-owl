@@ -215,6 +215,55 @@ impl Store {
     }
 }
 
+/// Every conversation set aside, by its key: when it comes back and its
+/// day's label, soonest first (the "Plus tard" place, its rows' chip).
+pub(crate) fn later_by_key(db: &Connection) -> Result<Vec<(i64, i64, String)>, StoreError> {
+    let mut out = Vec::new();
+    for row in rows(db, None)? {
+        if let Some(key) = conversation_of(db, &row.identity)? {
+            out.push((key, row.due, row.label));
+        }
+    }
+    Ok(out)
+}
+
+/// The conversations back in the inbox ("revenu", late or not, or "de
+/// retour dans la boîte"), by key: few rows, until opened or archived.
+pub(crate) fn back_by_key(
+    db: &Connection,
+) -> Result<std::collections::HashMap<i64, Marks>, StoreError> {
+    let err = StoreError::sqlite("reading the conversations back");
+    let mut statement = db
+        .prepare_cached(
+            "SELECT gm_thrid, root, on_top_since, back_at, back_planned, back_late,
+                    back_elsewhere
+             FROM conversation_marks WHERE back_at IS NOT NULL",
+        )
+        .map_err(err)?;
+    let marks: Vec<(Columns, Marks)> = statement
+        .query_map([], |r| {
+            Ok((
+                (r.get(0)?, r.get(1)?),
+                Marks {
+                    on_top_since: r.get(2)?,
+                    back_at: r.get(3)?,
+                    back_planned: r.get(4)?,
+                    back_late: r.get(5)?,
+                    back_elsewhere: r.get(6)?,
+                },
+            ))
+        })
+        .and_then(|rows| rows.collect())
+        .map_err(StoreError::sqlite("reading the conversations back"))?;
+    let mut out = std::collections::HashMap::new();
+    for (identity, marks) in marks {
+        if let Some(key) = conversation_of(db, &identity)? {
+            out.insert(key, marks);
+        }
+    }
+    Ok(out)
+}
+
 pub(crate) fn marks_of(
     db: &Connection,
     conversation: ConversationId,

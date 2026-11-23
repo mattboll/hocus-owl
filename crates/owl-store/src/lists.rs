@@ -24,7 +24,10 @@ use crate::apart_list::ApartReason;
 use crate::error::StoreError;
 use crate::important::Mark;
 use crate::inbox::InboxUnread;
-use crate::journal::{Pending, Refused, not_done, refused_conversations, views_and_refused};
+use crate::journal::{
+    Pending, Refused, Waiting, back_by_key, later_by_key, not_done, refused_conversations,
+    views_and_refused,
+};
 use crate::query::{Bind, Built, build, counted, fts_term, senders_sets, snapshot_now};
 use crate::read::MessageState;
 use crate::reading::members;
@@ -41,6 +44,9 @@ pub enum List {
     AllMail,
     /// What agents do not read ("Pas pour les agents").
     SetApart,
+    /// Set aside until a time ("Plus tard", triage.md section 8): soonest
+    /// first, each entry's date its due time.
+    Later,
 }
 
 /// What agents may not read of an account where they read all but what
@@ -88,6 +94,10 @@ pub struct Fold {
     pub date: i64,
     /// Every mail, newest first.
     pub mails: Vec<FoldMail>,
+    /// The labels agents put on its mails, still there, and how many
+    /// mails carry each, most first (triage.md, section 7): in the
+    /// agents' own words; none set by the user or the server.
+    pub labels: Vec<(String, u64)>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -104,6 +114,9 @@ pub struct Listing {
     pub snapshot: i64,
     pub entries: Vec<Entry>,
     pub folds: Vec<Fold>,
+    /// Plus tard's: the root of its labels (`Plus tard`, `Later`), as the
+    /// phone shows them.
+    pub later_root: Option<String>,
 }
 
 /// What a row shows of a conversation by one of its messages.
@@ -145,6 +158,37 @@ pub struct RowRead {
     pub pending: Option<Pending>,
     /// The record the server refused that its row shows, while it does.
     pub refused: Option<Refused>,
+    /// Set aside: when it comes back (triage.md, section 8).
+    pub later: Option<i64>,
+    /// Back in the inbox, until opened or archived.
+    pub back: Option<Back>,
+    /// In the trash: its row offers "Remettre" (section 11).
+    pub trashed: bool,
+}
+
+/// A conversation back in the inbox, as its row says it (triage.md,
+/// section 8): "revenu", "revenu en retard", "de retour dans la boîte".
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Back {
+    /// When it came back, seconds since the epoch.
+    pub at: i64,
+    /// When it was due: "prévu 9:00"; none when put back elsewhere.
+    pub planned: Option<i64>,
+    /// hocus-owl missed its time (off or asleep).
+    pub late: bool,
+    /// Put back elsewhere, hocus-owl holding no record on it (S15).
+    pub elsewhere: bool,
+}
+
+impl Back {
+    fn of(marks: &crate::journal::Marks) -> Option<Back> {
+        Some(Back {
+            at: marks.back_at?,
+            planned: marks.back_planned,
+            late: marks.back_late,
+            elsewhere: marks.back_elsewhere,
+        })
+    }
 }
 
 fn query_of(list: List) -> Query {
@@ -159,7 +203,7 @@ fn query_of(list: List) -> Query {
         parts: match list {
             List::Inbox => vec![place(Place::Inbox)],
             List::Sent => vec![place(Place::Sent)],
-            List::AllMail | List::SetApart => Vec::new(),
+            List::AllMail | List::SetApart | List::Later => Vec::new(),
         },
     }
 }
@@ -210,6 +254,9 @@ pub(crate) fn listing(
     list: List,
     apart: Option<&AgentsApart>,
 ) -> Result<Listing, StoreError> {
+    if list == List::Later {
+        return later_listing(db);
+    }
     let snapshot = snapshot_now(db)?;
     if list == List::SetApart && apart.is_none() {
         return Ok(Listing {
@@ -285,6 +332,7 @@ pub(crate) fn listing(
     };
 
     let refused = refused_conversations(db)?;
+    let marked = marked_conversations(db)?;
     let mut listing = Listing {
         snapshot,
         ..Listing::default()
@@ -297,7 +345,7 @@ pub(crate) fn listing(
                 kind: EntryKind::Conversation {
                     id: ConversationId::from_key(g.key),
                     newest: LocalId(g.newest),
-                    chips: g.apart || g.gone || refused.contains(&g.key),
+                    chips: g.apart || g.gone || refused.contains(&g.key) || marked.contains(&g.key),
                 },
             });
             continue;
@@ -313,6 +361,7 @@ pub(crate) fn listing(
                     subject: String::new(),
                     date: g.date,
                     mails: Vec::new(),
+                    labels: Vec::new(),
                 });
                 listing.entries.push(Entry {
                     date: g.date,
@@ -325,9 +374,15 @@ pub(crate) fn listing(
             .mails
             .extend(mails.get(&g.key).into_iter().flatten().copied());
     }
+    let waiting = if listing.folds.is_empty() {
+        Waiting::default()
+    } else {
+        Waiting::read(db)?
+    };
     for fold in &mut listing.folds {
         fold.mails
             .sort_unstable_by_key(|m| std::cmp::Reverse((m.date, m.message.0)));
+        fold.labels = agents_labels(db, &fold.mails, &waiting)?;
         if let Some(newest) = fold.mails.first() {
             let (title, subject) = title_of(db, newest.message)?;
             fold.title = title.unwrap_or_else(|| fold.source.clone());
@@ -393,6 +448,7 @@ pub(crate) fn searched(
         .map_err(StoreError::sqlite("searching for the window"))?;
     groups.sort_unstable_by_key(|(key, date, ..)| std::cmp::Reverse((*date, *key)));
     let refused = refused_conversations(db)?;
+    let marked = marked_conversations(db)?;
     Ok(Searched {
         snapshot,
         messages: groups.iter().map(|g| g.3 as u64).sum(),
@@ -403,7 +459,7 @@ pub(crate) fn searched(
                 kind: EntryKind::Conversation {
                     id: ConversationId::from_key(key),
                     newest: LocalId(newest),
-                    chips: chips || refused.contains(&key),
+                    chips: chips || refused.contains(&key) || marked.contains(&key),
                 },
             })
             .collect(),
@@ -501,6 +557,14 @@ pub struct Places {
     pub set_apart: u64,
     /// The gestures not done yet, waiting here to be sent.
     pub waiting: u64,
+    /// The conversations set aside ("Plus tard").
+    pub later: u64,
+    /// The server moves with UIDPLUS, or has not said otherwise yet:
+    /// Ranger, Plus tard and Corbeille may be offered (triage.md, section
+    /// 12, choice 7).
+    pub moves: bool,
+    /// A `\Trash` mailbox is known: Corbeille may be offered.
+    pub trash: bool,
 }
 
 /// The sidebar's counts: the lists' own queries, counted by conversation,
@@ -527,7 +591,27 @@ pub(crate) fn places(db: &Connection, apart: Option<&AgentsApart>) -> Result<Pla
         all_mail: all_mail as u64,
         set_apart: set_apart as u64,
         waiting: not_done(db)?,
+        later: later_listing(db)?.entries.len() as u64,
+        moves: server_moves(db)?,
+        trash: db
+            .query_row(
+                "SELECT EXISTS (SELECT 1 FROM mailboxes WHERE special_use = '\\Trash')",
+                [],
+                |r| r.get(0),
+            )
+            .map_err(StoreError::sqlite("finding the trash"))?,
     })
+}
+
+/// Whether the server moves with UIDPLUS: unknown until it was seen
+/// (Gmail and most servers do), refused only once it said it does not.
+fn server_moves(db: &Connection) -> Result<bool, StoreError> {
+    let uidplus: Option<bool> = db
+        .query_row("SELECT server_uidplus FROM meta WHERE id = 1", [], |r| {
+            r.get(0)
+        })
+        .map_err(StoreError::sqlite("reading the server's capabilities"))?;
+    Ok(uidplus != Some(false))
 }
 
 /// The mails the list matches of each of `keys`' conversations.
@@ -561,6 +645,122 @@ fn fold_mails(
         });
     }
     Ok(mails)
+}
+
+/// The conversations whose row shows a third line for Plus tard: set
+/// aside, or back in the inbox.
+fn marked_conversations(db: &Connection) -> Result<HashSet<i64>, StoreError> {
+    let mut keys: HashSet<i64> = later_by_key(db)?.into_iter().map(|(k, ..)| k).collect();
+    keys.extend(back_by_key(db)?.into_keys());
+    Ok(keys)
+}
+
+/// "Plus tard": the conversations set aside that All Mail holds, soonest
+/// first, never folded; an entry's date is when it comes back.
+fn later_listing(db: &Connection) -> Result<Listing, StoreError> {
+    let snapshot = snapshot_now(db)?;
+    let later = later_by_key(db)?;
+    if later.is_empty() {
+        return Ok(Listing {
+            snapshot,
+            ..Listing::default()
+        });
+    }
+    let Built { mut ctes, bind } = build(db, &query_of(List::AllMail), None, snapshot)?;
+    ctes.push("groups AS (SELECT c, max(d) AS d, id FROM matched GROUP BY c)".to_owned());
+    let keys: Vec<String> = later.iter().map(|(k, ..)| k.to_string()).collect();
+    let sql = format!(
+        "WITH {} SELECT g.c, g.id FROM groups g WHERE g.c IN ({})",
+        ctes.join(", "),
+        keys.join(",")
+    );
+    let newest: HashMap<i64, i64> = db
+        .prepare(&sql)
+        .and_then(|mut s| {
+            s.query_map(params_from_iter(&bind), |r| Ok((r.get(0)?, r.get(1)?)))?
+                .collect()
+        })
+        .map_err(StoreError::sqlite("listing Plus tard"))?;
+    let later_roots: Vec<String> = later
+        .iter()
+        .filter_map(|(_, _, label)| {
+            let day = owl_types::later_day(label)?;
+            Some(label[..label.len() - day.len() - 1].to_owned())
+        })
+        .collect();
+    let entries = later
+        .into_iter()
+        .filter_map(|(key, due, _)| {
+            Some(Entry {
+                date: due,
+                kind: EntryKind::Conversation {
+                    id: ConversationId::from_key(key),
+                    newest: LocalId(*newest.get(&key)?),
+                    // Its chip says when it comes back.
+                    chips: true,
+                },
+            })
+        })
+        .collect();
+    let later_root = later_roots.into_iter().next();
+    Ok(Listing {
+        snapshot,
+        entries,
+        folds: Vec::new(),
+        later_root,
+    })
+}
+
+/// The labels agents put on `mails` that are still there, by how many
+/// mails carry each, most first: an agent's `add_label` record not
+/// undone, the label on the mail as the user sees it.
+fn agents_labels(
+    db: &Connection,
+    mails: &[FoldMail],
+    waiting: &Waiting,
+) -> Result<Vec<(String, u64)>, StoreError> {
+    if mails.is_empty() {
+        return Ok(Vec::new());
+    }
+    let ids: Vec<String> = mails.iter().map(|m| m.message.0.to_string()).collect();
+    let sql = format!(
+        "SELECT DISTINCT json_extract(j.args, '$.label'), t.message,
+                EXISTS (SELECT 1 FROM labels l
+                        WHERE l.message = t.message
+                          AND l.label = json_extract(j.args, '$.label'))
+         FROM journal j JOIN journal_targets t ON t.record = j.id
+         WHERE j.kind = 'add_label' AND j.actor LIKE 'agent:%'
+           AND j.state NOT IN ('cancelled', 'undone', 'refused')
+           AND t.state IN ('waiting', 'done')
+           AND json_extract(j.args, '$.label') IS NOT NULL
+           AND t.message IN ({})",
+        ids.join(",")
+    );
+    let found: Vec<(String, i64, bool)> = db
+        .prepare(&sql)
+        .and_then(|mut s| {
+            s.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+                .collect()
+        })
+        .map_err(StoreError::sqlite("counting the agents' labels"))?;
+    let mut counts: HashMap<String, HashSet<i64>> = HashMap::new();
+    for (label, message, on_server) in found {
+        // A gesture not sent yet counts as the user sees it.
+        let on = waiting
+            .labels
+            .get(&LocalId(message))
+            .and_then(|labels| labels.iter().rev().find(|(name, _)| *name == label))
+            .map_or(on_server, |(_, on)| *on);
+        if on {
+            counts.entry(label).or_default().insert(message);
+        }
+    }
+    let mut out: Vec<(String, u64)> = counts
+        .into_iter()
+        .map(|(label, mails)| (label, mails.len() as u64))
+        .collect();
+    out.sort_unstable_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    Ok(out)
 }
 
 fn title_of(db: &Connection, id: LocalId) -> Result<(Option<String>, String), StoreError> {
@@ -598,6 +798,11 @@ pub(crate) fn rows(
         _ => HashSet::new(),
     };
     let important = Mark::read(db)?.conversation("coalesce(m.thread, -m.id)");
+    let later: HashMap<i64, i64> = later_by_key(db)?
+        .into_iter()
+        .map(|(key, due, _)| (key, due))
+        .collect();
+    let back = back_by_key(db)?;
     let mut statement = db
         .prepare(&format!(
             "SELECT m.sender, m.automated, m.subject, m.snippet, m.content = 'headers',
@@ -667,6 +872,9 @@ pub(crate) fn rows(
         let inbox = members
             .iter()
             .any(|id| views.get(id).is_some_and(|v| v.inbox));
+        let trashed = members
+            .iter()
+            .any(|id| views.get(id).is_some_and(|v| v.trashed));
         let pendings = members.iter().filter_map(|id| views.get(id)?.pending);
         let pending = pendings.max_by_key(|p| match p {
             Pending::Refused => 3,
@@ -710,6 +918,9 @@ pub(crate) fn rows(
             inbox,
             pending,
             refused,
+            later: later.get(&conversation.key()).copied(),
+            back: back.get(&conversation.key()).and_then(Back::of),
+            trashed,
         });
     }
     Ok(out)

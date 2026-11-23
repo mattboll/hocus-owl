@@ -25,8 +25,18 @@ const SEEN: Attribute = Attribute::Seen;
 const INBOX: Attribute = Attribute::Inbox;
 const TRASH: Attribute = Attribute::Trash;
 const DAY: &str = "Plus tard/2026-12-03";
-/// 3 December 2026, 9:00 UTC: far enough ahead for every run.
-const UNTIL: i64 = 1_796_288_400;
+
+/// The time `DAY` names, at 9:00 UTC: a day a year after the run, so it
+/// is always to come whatever the date (the store refuses a `later` in
+/// the past). The day's name is the test's own.
+fn until() -> i64 {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64;
+    let day = 24 * 3600;
+    (now / day + 365) * day + 9 * 3600
+}
 
 fn label(name: &str) -> Attribute {
     Attribute::Label(name.to_owned())
@@ -161,7 +171,7 @@ fn each_kind_records_the_messages_it_touches_as_they_were() {
         (
             gesture(GestureKind::Later, THREE)
                 .with_label(DAY)
-                .until(UNTIL),
+                .until(until()),
             vec![
                 (1, was([(INBOX, true), (label(DAY), false)])),
                 (2, was([(INBOX, true), (label(DAY), false)])),
@@ -171,7 +181,7 @@ fn each_kind_records_the_messages_it_touches_as_they_were() {
         (
             gesture(GestureKind::Later, ARCHIVED)
                 .with_label(DAY)
-                .until(UNTIL),
+                .until(until()),
             vec![(4, was([(label(DAY), false)]))],
         ),
         (
@@ -269,10 +279,10 @@ fn a_later_record_keeps_its_time_and_its_label() {
         &mut store,
         &gesture(GestureKind::Later, THREE)
             .with_label(DAY)
-            .until(UNTIL),
+            .until(until()),
     );
     let r = store.record_of(later).unwrap().unwrap();
-    assert_eq!((r.until, r.label.as_deref()), (Some(UNTIL), Some(DAY)));
+    assert_eq!((r.until, r.label.as_deref()), (Some(until()), Some(DAY)));
     // A day the server did not know: hocus-owl's own from now on.
     assert_eq!(own_labels(&bench), [(DAY.to_owned(), "later".to_owned())]);
     // Done: the day's label is the server's, the inbox's gone.
@@ -292,7 +302,7 @@ fn a_later_record_keeps_its_time_and_its_label() {
         &mut store,
         &gesture(GestureKind::Later, THREE)
             .with_label(next)
-            .until(UNTIL + 7 * 86_400),
+            .until(until() + 7 * 86_400),
     );
     assert_eq!(
         targets(&store, again),
@@ -311,7 +321,7 @@ fn a_later_record_keeps_its_time_and_its_label() {
         &mut store,
         &gesture(GestureKind::Later, THREE)
             .with_label(phones)
-            .until(UNTIL + 14 * 86_400),
+            .until(until() + 14 * 86_400),
     );
     // The mark's label is its own whatever the server knows.
     record(
@@ -344,7 +354,7 @@ fn a_later_record_keeps_its_time_and_its_label() {
         &mut store,
         gesture(GestureKind::Later, THREE)
             .with_label("Projets")
-            .until(UNTIL),
+            .until(until()),
     );
     assert_eq!(r.code(), "not_a_label");
 }

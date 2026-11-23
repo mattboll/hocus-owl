@@ -13,8 +13,10 @@ mod view;
 
 pub(crate) use described::{batch_bar as batch_described, row_tools, row_words};
 pub(crate) use view::reason;
+pub(crate) use view::{
+    Batch, Shown, batch_bar, conversation_row, first_act, refused_words, with_actions,
+};
 pub use view::{Context, WIDTH, pane};
-pub(crate) use view::{Shown, batch_bar, conversation_row, refused_words, with_actions};
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -44,6 +46,8 @@ pub enum Place {
     Sent,
     AllMail,
     SetApart,
+    /// "Plus tard": what is set aside, soonest first.
+    Later,
 }
 
 impl Place {
@@ -53,6 +57,7 @@ impl Place {
             Place::Sent => owl_store::List::Sent,
             Place::AllMail => owl_store::List::AllMail,
             Place::SetApart => owl_store::List::SetApart,
+            Place::Later => owl_store::List::Later,
         }
     }
 }
@@ -80,6 +85,8 @@ pub enum Days {
     Yesterday,
     ThisWeek,
     Earlier,
+    /// Plus tard's one header: what hocus-owl set aside, and its label.
+    Later,
 }
 
 impl Days {
@@ -164,6 +171,13 @@ pub enum Message {
     /// A gesture on a row (its hover's), or on the checked ones (the
     /// batch bar's): the window sends it.
     Act(Act, Option<ConversationId>),
+    /// A fold's "Lire et ranger", by its source: the window sends its
+    /// conversations as the list shows them.
+    ArchiveFold(String),
+    /// The Plus tard picker: the window keeps it.
+    Later(crate::later::Msg),
+    /// The batch bar's "Corbeille": the window asks first.
+    Trash,
 }
 
 /// The list's scrollable, for the keys to scroll it.
@@ -314,6 +328,20 @@ impl List {
             }
             _ => None,
         })
+    }
+
+    /// The conversations a fold lists as shown, newest first: what its
+    /// "Lire et ranger" takes, never mail come since.
+    pub fn fold_conversations(&self, source: &str) -> Vec<ConversationId> {
+        let Some(fold) = self.listing.folds.iter().find(|f| f.source == source) else {
+            return Vec::new();
+        };
+        let mut seen = HashSet::new();
+        fold.mails
+            .iter()
+            .map(|m| m.conversation)
+            .filter(|c| seen.insert(*c))
+            .collect()
     }
 
     /// A gesture took `conversations` out of the list: once it is read
@@ -511,8 +539,10 @@ impl List {
                 self.uncheck();
                 Task::none()
             }
-            // The window sends it.
-            Message::Act(..) => Task::none(),
+            // The window sends them, keeps the picker, asks for the Trash.
+            Message::Act(..) | Message::ArchiveFold(_) | Message::Later(_) | Message::Trash => {
+                Task::none()
+            }
         }
     }
 
@@ -622,7 +652,12 @@ impl List {
         self.days.clear();
         let mut group = None;
         for (n, entry) in listing.entries.iter().enumerate() {
-            let days = Days::of(self.clock.local(entry.date).day, self.today);
+            // Plus tard is by due time: one header over all.
+            let days = if self.place == Place::Later {
+                Days::Later
+            } else {
+                Days::of(self.clock.local(entry.date).day, self.today)
+            };
             if group != Some(days) {
                 group = Some(days);
                 self.days.push(self.items.len());

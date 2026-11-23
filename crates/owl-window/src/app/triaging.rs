@@ -8,10 +8,11 @@ use std::collections::{HashMap, HashSet};
 
 use iced::Task;
 use owl_link::{GestureEvent, GestureState};
-use owl_types::{AccountId, Actor, ConversationId, Gesture};
+use owl_types::{AccountId, Actor, ConversationId};
 
 use super::{Message, Window};
-use crate::list::{self, Place};
+use crate::later::{self, From, Picker};
+use crate::list;
 use crate::search;
 use crate::states::AccountState;
 use crate::triage::{self, Act, Key, Msg, Toast};
@@ -31,12 +32,47 @@ pub(super) struct Triaging {
     back: HashMap<AccountId, u64>,
     /// The conversation last marked read by opening it.
     opening: Option<(AccountId, ConversationId)>,
+    /// The Plus tard picker, open.
+    pub(super) picker: Option<Picker>,
+    /// The Trash's sheet, asking.
+    pub(super) trash: Option<TrashAsk>,
+}
+
+/// The Trash's sheet (section 11): what it puts in the trash, and where.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TrashAsk {
+    /// The search's results checked, else the list's.
+    pub search: bool,
+    pub n: u64,
+    /// Every account of them is a Gmail account: "30 jours, puis Gmail".
+    pub gmail: bool,
 }
 
 impl Window {
     /// The toast shown, with its words.
     pub fn toast(&self) -> Option<&Toast> {
         self.triage.toast.as_ref()
+    }
+
+    /// The Plus tard picker, when open.
+    pub fn picker(&self) -> Option<&Picker> {
+        self.triage.picker.as_ref()
+    }
+
+    /// The Trash's sheet, when it asks.
+    pub fn trash_ask(&self) -> Option<&TrashAsk> {
+        self.triage.trash.as_ref()
+    }
+
+    /// The picker or the Trash's sheet takes the keyboard.
+    pub(super) fn triage_modal(&self) -> bool {
+        self.triage.picker.is_some() || self.triage.trash.is_some()
+    }
+
+    /// Escape: the picker or the sheet closed.
+    pub(super) fn triage_escape(&mut self) {
+        self.triage.picker = None;
+        self.triage.trash = None;
     }
 
     pub(super) fn on_triage(&mut self, msg: Msg) -> Task<Message> {
@@ -140,7 +176,165 @@ impl Window {
                 }
                 Task::none()
             }
+            Msg::Later(msg) => self.on_later(msg),
+            Msg::TrashCancel => {
+                self.triage.trash = None;
+                Task::none()
+            }
+            Msg::TrashGo => match self.triage.trash.take() {
+                Some(ask) if ask.search => self.act_on_search(Act::Trash, None),
+                Some(_) => self.act_on_list(Act::Trash, None),
+                None => Task::none(),
+            },
         }
+    }
+
+    /// The picker: opened where it was asked, a choice sent as the
+    /// gesture of where it was opened.
+    fn on_later(&mut self, msg: later::Msg) -> Task<Message> {
+        let clock = self.clock;
+        match msg {
+            later::Msg::Open(from) => {
+                if !self.offered(from, |o| o.later) {
+                    return Task::none();
+                }
+                let n = match from {
+                    From::Batch => self.checked_count(),
+                    From::Row(_) | From::Hit(_) | From::Reader => 1,
+                };
+                if n > 0 {
+                    self.triage.picker = Some(Picker::new(from, n));
+                }
+                Task::none()
+            }
+            later::Msg::Close => {
+                self.triage.picker = None;
+                Task::none()
+            }
+            later::Msg::Choose(pick) => {
+                match later::choices(&clock).into_iter().find(|(p, _)| *p == pick) {
+                    Some((_, at)) => self.later_at(clock.instant(at)),
+                    None => Task::none(),
+                }
+            }
+            later::Msg::Calendar => {
+                if let Some(picker) = &mut self.triage.picker {
+                    let (first, _) = later::reach(&clock);
+                    picker.month = Some((first.year(), first.month()));
+                }
+                Task::none()
+            }
+            later::Msg::Month(by) => {
+                if let Some(picker) = &mut self.triage.picker {
+                    picker.move_month(by, &clock);
+                }
+                Task::none()
+            }
+            later::Msg::Day(day) => {
+                let (first, last) = later::reach(&clock);
+                if day < first || day > last {
+                    return Task::none();
+                }
+                self.later_at(clock.instant(later::at_nine(day)))
+            }
+            later::Msg::Key(k) => {
+                let Some(picker) = &self.triage.picker else {
+                    return Task::none();
+                };
+                if picker.month.is_some() {
+                    return Task::none();
+                }
+                let timed = later::choices(&clock);
+                match timed.get(k) {
+                    Some((pick, _)) => self.on_later(later::Msg::Choose(*pick)),
+                    None if k == timed.len() => self.on_later(later::Msg::Calendar),
+                    None => Task::none(),
+                }
+            }
+        }
+    }
+
+    /// The picker's time chosen: Plus tard on what it was opened for.
+    fn later_at(&mut self, until: Option<i64>) -> Task<Message> {
+        let Some(picker) = self.triage.picker.take() else {
+            return Task::none();
+        };
+        let Some(until) = until else {
+            return Task::none();
+        };
+        let act = Act::Later { until };
+        match picker.from {
+            From::Row(id) => self.act_on_list(act, Some(id)),
+            From::Hit(id) => self.act_on_search(act, Some(id)),
+            From::Batch if self.search.is_shown() => self.act_on_search(act, None),
+            From::Batch => self.act_on_list(act, None),
+            From::Reader => self.act_on_open(act),
+        }
+    }
+
+    /// The conversations checked in the list or the search shown.
+    fn checked_count(&self) -> u64 {
+        match self.search.shown() {
+            Some(shown) => shown.checked().len() as u64,
+            None => self.list.checked().len() as u64,
+        }
+    }
+
+    /// Whether what `from` names lets the window offer `what`.
+    fn offered(&self, from: From, what: impl Fn(crate::triage::Offers) -> bool) -> bool {
+        let offers = match from {
+            From::Row(_) => self.list.account().map(|a| self.offers(a)),
+            From::Hit(id) => self.search.shown().and_then(|shown| {
+                let hit = shown.hit(id)?;
+                shown.account(hit).map(|target| target.offers)
+            }),
+            From::Batch => Some(match self.search.shown() {
+                Some(shown) => shown.offers_checked(),
+                None => self
+                    .list
+                    .account()
+                    .map_or(crate::triage::Offers::ALL, |a| self.offers(a)),
+            }),
+            From::Reader => self.opened().map(|(account, _)| self.offers(&account)),
+        };
+        offers.is_some_and(what)
+    }
+
+    /// "Corbeille", `#`: its sheet asks first, for what is checked.
+    pub(super) fn ask_trash(&mut self) -> Task<Message> {
+        let n = self.checked_count();
+        if n == 0 || !self.offered(From::Batch, |o| o.trash) {
+            return Task::none();
+        }
+        let gmail = |account: &AccountId| self.rights(account).is_none_or(crate::sidebar::gmail);
+        let (search, gmail) = match self.search.shown() {
+            Some(shown) => (
+                true,
+                shown
+                    .checked()
+                    .iter()
+                    .filter_map(|hit| shown.account(hit))
+                    .all(|target| target.gmail),
+            ),
+            None => (false, self.list.account().is_none_or(gmail)),
+        };
+        self.triage.picker = None;
+        self.triage.trash = Some(TrashAsk { search, n, gmail });
+        Task::none()
+    }
+
+    /// A fold's "Lire et ranger": its conversations as the list shows
+    /// them, in one gesture (section 7).
+    pub(super) fn archive_fold(&mut self, source: &str) -> Task<Message> {
+        let Some(account) = self.list.account().cloned() else {
+            return Task::none();
+        };
+        let conversations = self.list.fold_conversations(source);
+        if conversations.is_empty() {
+            return Task::none();
+        }
+        self.list.leave(&conversations);
+        self.send(Act::Archive, vec![(account, conversations)], None)
     }
 
     /// Whether Shift is held: a box pressed checks a range.
@@ -163,6 +357,17 @@ impl Window {
             Key::Read => self.act_on_target(Act::Read),
             Key::Unread => self.act_on_target(Act::Unread),
             Key::Undo => self.undo(),
+            Key::Later => {
+                let from = if self.checked_count() > 0 {
+                    From::Batch
+                } else if self.opened().is_some() {
+                    From::Reader
+                } else {
+                    return Task::none();
+                };
+                self.on_later(later::Msg::Open(from))
+            }
+            Key::Trash => self.ask_trash(),
         }
     }
 
@@ -216,7 +421,7 @@ impl Window {
             [one] => self.list.row_of(*one).map(|r| r.subject.clone()),
             _ => None,
         };
-        if act == Act::Archive && self.list.place() == Place::Inbox {
+        if act.leaves(self.list.place()) {
             self.list.leave(&conversations);
         }
         if row.is_none() {
@@ -252,7 +457,10 @@ impl Window {
                 None => targets.push((target.id.clone(), vec![hit.conversation])),
             }
         }
-        if matches!(act, Act::Archive | Act::ToInbox) {
+        if matches!(
+            act,
+            Act::Archive | Act::ToInbox | Act::Later { .. } | Act::Trash | Act::Untrash
+        ) {
             let ids: Vec<search::HitId> = hits.iter().map(search::Hit::id).collect();
             shown.leave(&ids);
         }
@@ -280,7 +488,7 @@ impl Window {
             .and_then(|s| s.read.as_ref())
             .and_then(|r| r.row.as_ref())
             .map(|r| r.subject.clone());
-        if act == Act::Archive && self.list.place() == Place::Inbox {
+        if act.leaves(self.list.place()) {
             self.list.leave(&[opened.conversation]);
         }
         self.send(act, vec![(account, vec![opened.conversation])], subject)
@@ -297,8 +505,17 @@ impl Window {
         let Some(client) = self.link.client() else {
             return Task::none();
         };
+        // A gesture the account's server does not allow is never asked,
+        // whatever asked it (a key, a stale view).
+        let targets: Vec<(AccountId, Vec<ConversationId>)> = targets
+            .into_iter()
+            .filter(|(account, _)| self.offers(account).allows(act))
+            .collect();
+        if targets.is_empty() {
+            return Task::none();
+        }
         let n: u64 = targets.iter().map(|(_, c)| c.len() as u64).sum();
-        let words = triage::done(self.lang, act, n, subject.as_deref());
+        let words = triage::done(self.lang, act, n, subject.as_deref(), &self.clock);
         // Offline: it shows here, and leaves when the network is back.
         let line = targets
             .iter()
@@ -319,13 +536,12 @@ impl Window {
                 };
                 said.get(self.lang).to_owned()
             });
-        let kind = act.kind();
         Task::perform(
             async move {
                 let mut answers = Vec::new();
                 for (account, conversations) in targets {
                     let answer = client
-                        .gesture(account.clone(), Gesture::on(kind, conversations))
+                        .gesture(account.clone(), act.gesture(conversations))
                         .await
                         .map_err(triage::problem);
                     answers.push((account, answer));

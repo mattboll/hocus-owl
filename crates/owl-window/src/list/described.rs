@@ -8,7 +8,9 @@ use owl_words::{Lang, a11y as said, list as words, search, triage, when};
 
 use super::{Item, List, Message, Place, Spot};
 use crate::a11y::{Acts, Node, Role, join};
-use crate::triage::{Act, grouped};
+use crate::clock::Clock;
+use crate::later::{self, From};
+use crate::triage::{Act, Offers, grouped};
 
 impl List {
     /// The key of the node the keys are on, for the screen reader's focus.
@@ -27,6 +29,7 @@ impl List {
         lang: Lang,
         account: &str,
         gmail: bool,
+        offers: Offers,
         acts: &mut Acts<Message>,
     ) -> Node {
         let entries = self.listing.entries.len();
@@ -48,17 +51,19 @@ impl List {
         }
         let checked = self.checked();
         if !checked.is_empty() {
-            let out_of_inbox = !checked
-                .iter()
-                .any(|id| self.row_of(*id).is_some_and(|r| r.inbox))
-                && checked.iter().any(|id| self.row_of(*id).is_some());
+            let rows: Vec<&RowRead> = checked.iter().filter_map(|id| self.row_of(*id)).collect();
             list = list.child(batch_bar(
                 lang,
                 "list:batch",
                 checked.len() as u64,
-                out_of_inbox,
+                super::view::first_act(&rows),
                 |act| Message::Act(act, None),
-                Message::Uncheck,
+                [
+                    Message::Later(later::Msg::Open(From::Batch)),
+                    Message::Trash,
+                    Message::Uncheck,
+                ],
+                offers,
                 acts,
             ));
         }
@@ -74,9 +79,9 @@ impl List {
         let mut mails: Option<Node> = None;
         for i in self.on_screen() {
             let node = match self.items.get(i).copied() {
-                Some(Item::Row(n)) => self.conversation(lang, gmail, n, entries, acts),
+                Some(Item::Row(n)) => self.conversation(lang, gmail, offers, n, entries, acts),
                 Some(Item::Head(f)) => {
-                    fold_at(f).and_then(|at| self.fold(lang, f, at, entries, acts))
+                    fold_at(f).and_then(|at| self.fold(lang, f, at, entries, offers, acts))
                 }
                 Some(Item::Mail(f, m)) => {
                     let (Some(fold), Some(mail)) =
@@ -115,6 +120,7 @@ impl List {
         &self,
         lang: Lang,
         gmail: bool,
+        offers: Offers,
         n: usize,
         entries: usize,
         acts: &mut Acts<Message>,
@@ -126,8 +132,19 @@ impl List {
         // Not read yet: said by its place only.
         let name = match self.rows.get(&newest) {
             Some(row) => {
-                let time = when::short(lang, self.clock.local(row.date), self.today);
-                row_words(lang, row, &time, self.place == Place::Sent, gmail)
+                let time = when::short(
+                    lang,
+                    self.clock.local(super::view::shown_at(row)),
+                    self.today,
+                );
+                row_words(
+                    lang,
+                    row,
+                    &time,
+                    self.place == Place::Sent,
+                    gmail,
+                    &self.clock,
+                )
             }
             None => String::new(),
         };
@@ -145,6 +162,8 @@ impl List {
                     range: false,
                 },
                 |act| Message::Act(act, Some(id)),
+                Message::Later(later::Msg::Open(From::Row(id))),
+                offers,
                 acts,
             ));
         }
@@ -157,19 +176,30 @@ impl List {
         f: usize,
         at: usize,
         entries: usize,
+        offers: Offers,
         acts: &mut Acts<Message>,
     ) -> Option<Node> {
         let fold = self.listing.folds.get(f)?;
         let spot = Spot::Fold(fold.source.clone());
         let name = join(&[
             &fold.title,
-            &fold.subject,
+            &super::view::fold_line(fold),
             &said::folded(lang, fold.mails.len() as u64),
         ]);
-        let node = Node::new(format!("fold:{}", fold.source), Role::Row, name)
+        let key = format!("fold:{}", fold.source);
+        let archive = Node::new(
+            format!("{key}:archive"),
+            Role::Button,
+            triage::READ_AND_ARCHIVE.get(lang),
+        );
+        let archive = acts.click(archive, Message::ArchiveFold(fold.source.clone()));
+        let mut node = Node::new(key, Role::Row, name)
             .expanded(self.open_folds.contains(&fold.source))
             .selected(self.cursor.as_ref() == Some(&spot))
             .set(at + 1, entries);
+        if offers.archive {
+            node = node.child(archive);
+        }
         Some(acts.click(node, Message::Press(spot)))
     }
 
@@ -198,7 +228,14 @@ impl List {
 
 /// A conversation's row in words, as it shows: who (or to whom, in
 /// Envoyés), its subject, unread, important, suspect, its chips, when.
-pub(crate) fn row_words(lang: Lang, row: &RowRead, time: &str, sent: bool, gmail: bool) -> String {
+pub(crate) fn row_words(
+    lang: Lang,
+    row: &RowRead,
+    time: &str,
+    sent: bool,
+    gmail: bool,
+    clock: &Clock,
+) -> String {
     let who = match (&row.to, sent) {
         (Some(to), true) => words::to(lang, to),
         _ => row.who.clone(),
@@ -209,6 +246,19 @@ pub(crate) fn row_words(lang: Lang, row: &RowRead, time: &str, sent: bool, gmail
     } else {
         words::GONE_SERVER
     };
+    let back = row
+        .back
+        .map(|back| {
+            let (chip, line) = super::view::back_words(lang, back, clock);
+            join(&[&chip, &line])
+        })
+        .unwrap_or_default();
+    let comes_back = row
+        .later
+        .map(|due| {
+            owl_words::later::comes_back(lang, later::said(lang, clock.local(due), clock.today()))
+        })
+        .unwrap_or_default();
     join(&[
         &who,
         &row.subject,
@@ -226,12 +276,15 @@ pub(crate) fn row_words(lang: Lang, row: &RowRead, time: &str, sent: bool, gmail
             row.pending == Some(Pending::Waiting),
             triage::WAITING.get(lang),
         ),
+        &back,
+        &comes_back,
         time,
     ])
 }
 
 /// A row's box and its actions, for screen readers: "Cocher <qui>",
 /// then what its hover offers.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn row_tools<M: Clone>(
     lang: Lang,
     key: &str,
@@ -239,6 +292,8 @@ pub(crate) fn row_tools<M: Clone>(
     checked: bool,
     check: M,
     act: impl Fn(Act) -> M,
+    later: M,
+    offers: Offers,
     acts: &mut Acts<M>,
 ) -> Vec<Node> {
     let mut out = Vec::new();
@@ -249,7 +304,9 @@ pub(crate) fn row_tools<M: Clone>(
     )
     .checked(checked);
     out.push(acts.click(node, check));
-    let first = if row.inbox {
+    let first = if row.trashed {
+        (Act::Untrash, triage::UNTRASH, "untrash")
+    } else if row.inbox {
         (Act::Archive, triage::READ_AND_ARCHIVE, "archive")
     } else {
         (Act::ToInbox, triage::TO_INBOX, "to-inbox")
@@ -259,37 +316,65 @@ pub(crate) fn row_tools<M: Clone>(
     } else {
         (Act::Unread, triage::KEEP_UNREAD, "unread")
     };
-    for (a, words, name) in [first, second] {
+    let (a, words, name) = first;
+    if offers.allows(a) {
         let node = Node::new(format!("{key}:{name}"), Role::Button, words.get(lang));
         out.push(acts.click(node, act(a)));
     }
+    if !row.trashed && offers.later {
+        let node = Node::new(
+            format!("{key}:later"),
+            Role::Button,
+            owl_words::later::TITLE.get(lang),
+        );
+        out.push(acts.click(node, later));
+    }
+    let (a, words, name) = second;
+    let node = Node::new(format!("{key}:{name}"), Role::Button, words.get(lang));
+    out.push(acts.click(node, act(a)));
     out
 }
 
 /// The batch bar, for screen readers: a toolbar named by its count.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn batch_bar<M: Clone>(
     lang: Lang,
     key: &str,
     n: u64,
-    out_of_inbox: bool,
+    first: Act,
     act: impl Fn(Act) -> M,
-    uncheck: M,
+    [later, trash, uncheck]: [M; 3],
+    offers: Offers,
     acts: &mut Acts<M>,
 ) -> Node {
     let mut bar = Node::new(key, Role::Toolbar, triage::checked(lang, grouped(lang, n)));
-    let first = if out_of_inbox {
-        (Act::ToInbox, triage::TO_INBOX, "to-inbox")
-    } else {
-        (Act::Archive, triage::READ_AND_ARCHIVE, "archive")
+    let first = match first {
+        Act::Untrash => (Act::Untrash, triage::UNTRASH, "untrash"),
+        Act::ToInbox => (Act::ToInbox, triage::TO_INBOX, "to-inbox"),
+        _ => (Act::Archive, triage::READ_AND_ARCHIVE, "archive"),
     };
     for (a, words, name) in [first, (Act::Read, triage::READ, "read")] {
+        if !offers.allows(a) {
+            continue;
+        }
         let node = Node::new(format!("{key}:{name}"), Role::Button, words.get(lang));
         bar = bar.child(acts.click(node, act(a)));
     }
-    let node = Node::new(
-        format!("{key}:uncheck"),
-        Role::Button,
-        triage::UNCHECK.get(lang),
-    );
-    bar.child(acts.click(node, uncheck))
+    for (name, words, message, offered) in [
+        (
+            "later",
+            owl_words::later::TITLE.get(lang),
+            later,
+            offers.later,
+        ),
+        ("trash", triage::TRASH.get(lang), trash, offers.trash),
+        ("uncheck", triage::UNCHECK.get(lang), uncheck, true),
+    ] {
+        if !offered {
+            continue;
+        }
+        let node = Node::new(format!("{key}:{name}"), Role::Button, words);
+        bar = bar.child(acts.click(node, message));
+    }
+    bar
 }

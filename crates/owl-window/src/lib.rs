@@ -8,6 +8,7 @@ pub mod app;
 pub mod clock;
 pub mod desktop;
 pub mod fonts;
+pub mod later;
 pub mod link;
 pub mod list;
 pub mod portal;

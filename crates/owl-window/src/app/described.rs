@@ -128,6 +128,7 @@ impl Window {
                     lang,
                     account.name.as_str(),
                     sidebar::gmail(account),
+                    self.offers(&account.id),
                     &mut listed,
                 ));
                 acts.extend(listed.map(Message::List));

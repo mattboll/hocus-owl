@@ -43,14 +43,18 @@ impl Search {
         if !checked.is_empty() {
             let rows: Vec<&owl_store::RowRead> =
                 checked.iter().filter_map(|h| shown.row(h)).collect();
-            let out_of_inbox = !rows.is_empty() && rows.iter().all(|r| !r.inbox);
             results = results.child(list::batch_described(
                 lang,
                 "search:batch",
                 checked.len() as u64,
-                out_of_inbox,
+                list::first_act(&rows),
                 |act| Msg::Act(act, None),
-                Msg::Uncheck,
+                [
+                    Msg::Later(crate::later::Msg::Open(crate::later::From::Batch)),
+                    Msg::Trash,
+                    Msg::Uncheck,
+                ],
+                shown.offers_checked(),
                 acts,
             ));
         }
@@ -83,7 +87,7 @@ impl Search {
                         .unwrap_or_default();
                     join(&[
                         account,
-                        &list::row_words(lang, row, &time, false, gmail),
+                        &list::row_words(lang, row, &time, false, gmail, &self.clock),
                         &found,
                     ])
                 }
@@ -105,6 +109,8 @@ impl Search {
                         range: false,
                     },
                     |act| Msg::Act(act, Some(id)),
+                    Msg::Later(crate::later::Msg::Open(crate::later::From::Hit(id))),
+                    target.map_or(crate::triage::Offers::ALL, |t| t.offers),
                     acts,
                 ));
             }
