@@ -17,7 +17,9 @@ mod gesture;
 pub mod guard;
 mod session;
 mod stream;
-pub mod utf7;
+
+/// Modified UTF-7, shared with the store's readers: [`owl_types::utf7`].
+pub use owl_types::utf7;
 
 pub use connect::{Credentials, Server, Timeouts, connect, connect_gestures, probe};
 pub use error::{Action, Class, Error, Kind, Result};

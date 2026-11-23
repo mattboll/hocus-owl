@@ -12,6 +12,7 @@
 
 use async_imap::imap_proto::rfc4315::UidSetMember;
 use async_imap::imap_proto::{Response, ResponseCode, Status};
+use owl_types::ARCHIVE_NAMES;
 
 use crate::error::{Error, Kind, Result};
 use crate::fetch::{self, Fetched};
@@ -153,10 +154,6 @@ pub struct Archive {
     /// The server listed it: no `CREATE` before the first move.
     pub listed: bool,
 }
-
-/// The names a plain server's archive folder is found by, after its
-/// `\Archive` (triage.md section 2); the last is the one created.
-const ARCHIVE_NAMES: [&str; 2] = ["Archive", "Archives"];
 
 impl GestureSession {
     /// Reads the mailboxes and sets the guard's rules: until then, the

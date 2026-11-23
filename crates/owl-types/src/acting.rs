@@ -176,6 +176,11 @@ pub const LATER_LABELS: [&str; 2] = ["Plus tard", "Later"];
 /// plain server the mark is the keyword [`IMPORTANT_KEYWORD`].
 pub const IMPORTANT_LABELS: [&str; 2] = ["Marqué important", "Marked important"];
 
+/// The names a plain server's archive folder is found by, after its
+/// `\Archive` (triage.md, section 2); the last is the one the first
+/// Ranger creates when there is none.
+pub const ARCHIVE_NAMES: [&str; 2] = ["Archive", "Archives"];
+
 /// The mark on a plain server (RFC 8457).
 pub const IMPORTANT_KEYWORD: &str = "$Important";
 
