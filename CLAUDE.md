@@ -233,6 +233,20 @@ UID `filed` in Sent), `wait_for`. `Proxy::smtp(smtp.addr())` puts the
 fault proxy in front, reading nothing of SMTP: its byte and connection
 faults only.
 
+Sending (writing.md sections 6 and 12) is `owl-smtp`: `connect(&Server,
+&Credentials, Submission, &Wire)` opens one session for one outbox record
+(implicit TLS only, `Server::gmail()`, or `Server::tls(host,
+port).trusting(der)` in tests; `AUTH XOAUTH2` or `PLAIN`), lettre's
+`AsyncSmtpConnection` over our own stream, its steps driven one by one
+(`mail`, `rcpt`, `data`, `message`, `quit`; `raw` for its own tests). Its
+guard (`owl_smtp::guard`) reads every line and answer against the
+`Submission` (from, recipients, size, blob hash): a refused line is never
+written, the error `is_bug()`, counted as `SMTP <VERB>` in the account's
+`Wire` (now `owl_types::Wire`); `Error::after_dot` tells a failure after
+the final dot (SYNC-20). Its tests: `owl-smtp`'s `guard::` (the table)
+and `session::` (on the bench's responder). The gesture session still
+has no `APPEND` (deferred, MVP).
+
 For the copy's tests: `dovecot.append(mailbox, &[(bytes, date)])` seeds
 thousands of messages with their INTERNALDATE in one connection,
 `dovecot.snapshot()` reads every HIGHESTMODSEQ and flag (both must be

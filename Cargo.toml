@@ -29,6 +29,7 @@ owl-query = { path = "crates/owl-query" }
 owl-reader = { path = "crates/owl-reader", default-features = false }
 owl-sanitize = { path = "crates/owl-sanitize" }
 owl-secrets = { path = "crates/owl-secrets" }
+owl-smtp = { path = "crates/owl-smtp" }
 owl-store = { path = "crates/owl-store" }
 owl-sync = { path = "crates/owl-sync" }
 owl-types = { path = "crates/owl-types" }
@@ -95,6 +96,10 @@ markup5ever_rcdom = "0.40.1"
 rcgen = { version = "0.14", default-features = false, features = ["crypto", "ring", "pem"] }
 simplecss = "0.2.2"
 rusqlite = { version = "0.43", features = ["bundled"] }
+# The SMTP connection (writing.md, sections 6 and 12): lettre's
+# `AsyncSmtpConnection` over owl-smtp's own guarded stream, its steps
+# driven one by one; neither its TLS, its pool nor its message builder.
+lettre = { version = "0.11.24", default-features = false, features = ["smtp-transport", "tokio1"] }
 # The MCP server (decision 0005, spike 11): the official Rust SDK, its
 # stdio transport; its client and child-process transport for the tests.
 rmcp = { version = "3.11", default-features = false, features = ["macros", "server", "transport-io"] }
