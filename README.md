@@ -38,3 +38,16 @@ mockup and its spec are approved.
 - **Safety before features.** Read-only first; reversible actions only;
   never delete on the server (except a draft the user discards); never
   send without the user's gesture.
+
+## Your agents
+
+hocus-owl's MCP server is `hocus-owl mcp --agent NAME`: it reads what
+each account's settings let agents read (in "Régler <compte>"), and
+changes nothing. To plug an agent in, run this line
+yourself, in the agent's own folder (project scope: no other Claude Code
+session gets the tools), with the absolute path of `hocus-owl`.
+hocus-owl never runs it, and never writes Claude Code's files.
+
+```sh
+claude mcp add hocus-owl --scope project -- /…/hocus-owl mcp --agent secretary
+```

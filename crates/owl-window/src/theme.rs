@@ -1,0 +1,411 @@
+//! The mockup's tokens as constants (window-reading.md, section 3), light
+//! and dark, and the account's accent: its colour, and a text variant of
+//! it that reads at 4.5:1 on what it is drawn on.
+
+use iced::Color;
+use owl_config::Colour;
+
+/// Light or dark: the desktop's, through the Settings portal; dark when
+/// there is no portal.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum Scheme {
+    Light,
+    #[default]
+    Dark,
+}
+
+/// The mockup's tokens (`:root` and `[data-theme="dark"]`), by their CSS
+/// names: what every component is drawn with.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Tokens {
+    pub text: Color,
+    pub text2: Color,
+    pub dim: Color,
+    pub faint: Color,
+    pub win: Color,
+    pub side: Color,
+    pub paper: Color,
+    pub card: Color,
+    pub rim: Color,
+    pub div: Color,
+    pub ctl: Color,
+    pub ctlrim: Color,
+    pub menu: Color,
+    pub hover: Color,
+    pub sel: Color,
+    pub soft: Color,
+    pub seg: Color,
+    pub segon: Color,
+    pub swoff: Color,
+    pub shadow: Color,
+    pub toast: Color,
+    pub toast_text: Color,
+    pub wait: Color,
+    pub wait_t: Color,
+    pub wait_bg: Color,
+    pub stuck: Color,
+    pub stuck_t: Color,
+    pub stuck_bg: Color,
+    pub back: Color,
+    pub back_t: Color,
+    pub back_bg: Color,
+    pub you: Color,
+    pub you_t: Color,
+    pub you_bg: Color,
+    /// Text on an accent: avatars' initials, a primary button's label.
+    pub on_acc: Color,
+    pub mail_paper: Color,
+    pub mail_text: Color,
+    /// The red of an important mail: its dot, its count.
+    pub important: Color,
+    /// Behind a sheet.
+    pub backdrop: Color,
+}
+
+const fn rgb(hex: u32) -> Color {
+    Color::from_rgb8((hex >> 16) as u8, (hex >> 8) as u8, hex as u8)
+}
+
+const fn rgba(hex: u32, alpha: f32) -> Color {
+    Color::from_rgba8((hex >> 16) as u8, (hex >> 8) as u8, hex as u8, alpha)
+}
+
+/// The mockup's light tokens.
+pub const LIGHT: Tokens = Tokens {
+    text: rgb(0x141926),
+    text2: rgb(0x2A3142),
+    dim: rgb(0x4A5466),
+    faint: rgb(0x5C6678),
+    win: rgb(0xF5F6F9),
+    side: rgb(0xE9ECF2),
+    paper: rgb(0xFFFFFF),
+    card: rgb(0xFFFFFF),
+    rim: rgba(0x141926, 0.09),
+    div: rgba(0x141926, 0.08),
+    ctl: rgb(0xFFFFFF),
+    ctlrim: rgba(0x141926, 0.16),
+    menu: rgb(0xFFFFFF),
+    hover: rgba(0x141926, 0.07),
+    sel: rgba(0x141926, 0.10),
+    soft: rgba(0x141926, 0.05),
+    seg: rgba(0x141926, 0.06),
+    segon: rgb(0xFFFFFF),
+    swoff: rgba(0x141926, 0.22),
+    shadow: rgba(0x141926, 0.16),
+    toast: rgb(0x262C3C),
+    toast_text: rgb(0xEEF1F6),
+    wait: rgb(0xF5B44A),
+    wait_t: rgb(0x8F5E0A),
+    wait_bg: rgba(0xF5B44A, 0.20),
+    stuck: rgb(0xF2945B),
+    stuck_t: rgb(0xA84A14),
+    stuck_bg: rgba(0xF2945B, 0.16),
+    back: rgb(0x6CC287),
+    back_t: rgb(0x2E7D4A),
+    back_bg: rgba(0x6CC287, 0.18),
+    you: rgb(0x9B84F0),
+    you_t: rgb(0x5B45B8),
+    you_bg: rgba(0x9B84F0, 0.15),
+    on_acc: rgb(0x0B1020),
+    mail_paper: rgb(0xFFFFFF),
+    mail_text: rgb(0x1F2430),
+    important: rgb(0xEF5B5B),
+    backdrop: rgba(0x080B14, 0.42),
+};
+
+/// The mockup's dark tokens.
+pub const DARK: Tokens = Tokens {
+    text: rgb(0xEEF1F6),
+    text2: rgb(0xD5DBE5),
+    dim: rgb(0xA9B2C2),
+    faint: rgb(0x8C96A8),
+    win: rgb(0x141926),
+    side: rgb(0x0F131C),
+    paper: rgb(0x181D2B),
+    card: rgba(0xFFFFFF, 0.035),
+    rim: rgba(0xFFFFFF, 0.07),
+    div: rgba(0xFFFFFF, 0.06),
+    ctl: rgba(0xFFFFFF, 0.06),
+    ctlrim: rgba(0xFFFFFF, 0.12),
+    menu: rgb(0x1F2534),
+    hover: rgba(0xFFFFFF, 0.055),
+    sel: rgba(0xFFFFFF, 0.08),
+    soft: rgba(0xFFFFFF, 0.04),
+    seg: rgba(0xFFFFFF, 0.05),
+    segon: rgba(0xFFFFFF, 0.13),
+    swoff: rgba(0xFFFFFF, 0.18),
+    shadow: rgba(0x000000, 0.42),
+    toast: rgb(0x262C3C),
+    toast_text: rgb(0xEEF1F6),
+    wait: rgb(0xF5B44A),
+    wait_t: rgb(0xF5B44A),
+    wait_bg: rgba(0xF5B44A, 0.13),
+    stuck: rgb(0xF2945B),
+    stuck_t: rgb(0xF7B98A),
+    stuck_bg: rgba(0xE5793F, 0.16),
+    back: rgb(0x6CC287),
+    back_t: rgb(0x7EE0A0),
+    back_bg: rgba(0x6CC287, 0.13),
+    you: rgb(0x9B84F0),
+    you_t: rgb(0xC3B4FF),
+    you_bg: rgba(0x9B84F0, 0.16),
+    on_acc: rgb(0x0B1020),
+    mail_paper: rgb(0xF7F7F5),
+    mail_text: rgb(0x1F2430),
+    important: rgb(0xEF5B5B),
+    backdrop: rgba(0x080B14, 0.42),
+};
+
+impl Scheme {
+    pub fn tokens(self) -> &'static Tokens {
+        match self {
+            Scheme::Light => &LIGHT,
+            Scheme::Dark => &DARK,
+        }
+    }
+}
+
+/// The contrast a text variant reads at, at least (WCAG's AA for text).
+pub const READABLE: f32 = 4.5;
+
+/// The window's colour: the account's, or the mockup's grey with no
+/// account.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Accent {
+    /// The account's colour: the owl's tile, a primary button, the
+    /// selected row's bar.
+    pub acc: Color,
+    /// Its text variant: links, the account's name, counts.
+    pub text: Color,
+    /// A wash of it: the open row, a pressed tool, a checked card.
+    pub bg: Color,
+    /// Its line: the header's underline, a hovered field.
+    pub line: Color,
+}
+
+/// No account: the mockup's `data-acct="none"`.
+const NONE: Color = rgb(0x8C96A8);
+
+impl Accent {
+    /// The accent of `colour` on `scheme`.
+    pub fn of(colour: Color, scheme: Scheme) -> Accent {
+        let tokens = scheme.tokens();
+        let bg = Color { a: 0.15, ..colour };
+        Accent {
+            acc: colour,
+            text: readable(colour, &backgrounds(tokens, bg), scheme),
+            bg,
+            line: Color { a: 0.7, ..colour },
+        }
+    }
+
+    /// The accent of an account's colour, as the configuration keeps it.
+    pub fn of_colour(colour: &Colour, scheme: Scheme) -> Accent {
+        Accent::of(parse(colour.as_str()).unwrap_or(NONE), scheme)
+    }
+
+    /// No account to show.
+    pub fn none(scheme: Scheme) -> Accent {
+        let tokens = scheme.tokens();
+        Accent {
+            acc: NONE,
+            text: tokens.dim,
+            bg: tokens.sel,
+            line: tokens.ctlrim,
+        }
+    }
+}
+
+/// What an accent's text is drawn on: the window, the reader's paper, the
+/// sidebar, and the accent's own wash over the window.
+fn backgrounds(tokens: &Tokens, wash: Color) -> [Color; 4] {
+    [
+        tokens.win,
+        tokens.paper,
+        tokens.side,
+        over(wash, tokens.win),
+    ]
+}
+
+/// `colour`, darkened (light scheme) or lightened (dark) along its
+/// lightness, hue and saturation kept, until it reads at [`READABLE`] on
+/// each of `on`.
+fn readable(colour: Color, on: &[Color], scheme: Scheme) -> Color {
+    let reads = |c: Color| on.iter().all(|b| c.relative_contrast(*b) >= READABLE);
+    if reads(colour) {
+        return colour;
+    }
+    let (h, s, l) = hsl(colour);
+    let step = match scheme {
+        Scheme::Light => -0.01,
+        Scheme::Dark => 0.01,
+    };
+    let mut lightness = l;
+    for _ in 0..100 {
+        lightness = (lightness + step).clamp(0.0, 1.0);
+        let candidate = from_hsl(h, s, lightness);
+        if reads(candidate) || lightness <= 0.0 || lightness >= 1.0 {
+            return candidate;
+        }
+    }
+    from_hsl(h, s, lightness)
+}
+
+/// `top` laid over an opaque `under`, as the screen shows it.
+pub fn over(top: Color, under: Color) -> Color {
+    let a = top.a;
+    Color::from_rgb(
+        top.r * a + under.r * (1.0 - a),
+        top.g * a + under.g * (1.0 - a),
+        top.b * a + under.b * (1.0 - a),
+    )
+}
+
+/// `#rrggbb`.
+pub fn parse(hex: &str) -> Option<Color> {
+    let digits = hex.strip_prefix('#')?;
+    if digits.len() != 6 {
+        return None;
+    }
+    let value = u32::from_str_radix(digits, 16).ok()?;
+    Some(rgb(value))
+}
+
+fn hsl(c: Color) -> (f32, f32, f32) {
+    let max = c.r.max(c.g).max(c.b);
+    let min = c.r.min(c.g).min(c.b);
+    let l = (max + min) / 2.0;
+    if max == min {
+        return (0.0, 0.0, l);
+    }
+    let d = max - min;
+    let s = if l > 0.5 {
+        d / (2.0 - max - min)
+    } else {
+        d / (max + min)
+    };
+    let h = if max == c.r {
+        (c.g - c.b) / d + if c.g < c.b { 6.0 } else { 0.0 }
+    } else if max == c.g {
+        (c.b - c.r) / d + 2.0
+    } else {
+        (c.r - c.g) / d + 4.0
+    };
+    (h / 6.0, s, l)
+}
+
+fn from_hsl(h: f32, s: f32, l: f32) -> Color {
+    if s == 0.0 {
+        return Color::from_rgb(l, l, l);
+    }
+    let q = if l < 0.5 {
+        l * (1.0 + s)
+    } else {
+        l + s - l * s
+    };
+    let p = 2.0 * l - q;
+    let channel = |mut t: f32| {
+        if t < 0.0 {
+            t += 1.0;
+        }
+        if t > 1.0 {
+            t -= 1.0;
+        }
+        if t < 1.0 / 6.0 {
+            p + (q - p) * 6.0 * t
+        } else if t < 0.5 {
+            q
+        } else if t < 2.0 / 3.0 {
+            p + (q - p) * (2.0 / 3.0 - t) * 6.0
+        } else {
+            p
+        }
+    };
+    Color::from_rgb(channel(h + 1.0 / 3.0), channel(h), channel(h - 1.0 / 3.0))
+}
+
+/// What every component is drawn with: the scheme's tokens and the
+/// account's accent. Small and `Copy`: styles capture it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Look {
+    pub scheme: Scheme,
+    pub t: &'static Tokens,
+    pub accent: Accent,
+}
+
+impl Look {
+    pub fn new(scheme: Scheme, accent: Accent) -> Look {
+        Look {
+            scheme,
+            t: scheme.tokens(),
+            accent,
+        }
+    }
+
+    /// iced's own theme for what the kit does not style: the window's
+    /// background, the default text colour, scrollbars.
+    pub fn theme(&self) -> iced::Theme {
+        let name = match self.scheme {
+            Scheme::Light => "hocus-owl light",
+            Scheme::Dark => "hocus-owl dark",
+        };
+        iced::Theme::custom(
+            name,
+            iced::theme::Palette {
+                background: self.t.win,
+                text: self.t.text,
+                primary: self.accent.acc,
+                success: self.t.back,
+                warning: self.t.wait,
+                danger: self.t.stuck,
+            },
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The mockup's six colours for an account (the add sheet's), and the
+    /// configuration's default.
+    const COLOURS: [&str; 7] = [
+        "#8FB3FF", "#E07AB5", "#3FB8AF", "#9B84F0", "#F5B44A", "#7BC67E", "#3b6ea8",
+    ];
+
+    #[test]
+    fn every_accent_text_reads_at_four_and_a_half_to_one() {
+        for scheme in [Scheme::Light, Scheme::Dark] {
+            let tokens = scheme.tokens();
+            for colour in COLOURS {
+                let accent = Accent::of(parse(colour).unwrap(), scheme);
+                for on in backgrounds(tokens, accent.bg) {
+                    let ratio = accent.text.relative_contrast(on);
+                    assert!(
+                        ratio >= READABLE,
+                        "{colour} on {scheme:?}: {ratio} against {on:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_light_colour_keeps_its_hue_when_darkened() {
+        let accent = Accent::of(parse("#8FB3FF").unwrap(), Scheme::Light);
+        let (h0, _, l0) = hsl(accent.acc);
+        let (h1, _, l1) = hsl(accent.text);
+        assert!((h0 - h1).abs() < 0.01, "{h0} {h1}");
+        assert!(l1 < l0);
+        // Dark already reads it as it is.
+        let dark = Accent::of(parse("#8FB3FF").unwrap(), Scheme::Dark);
+        assert_eq!(dark.text, dark.acc);
+    }
+
+    #[test]
+    fn colours_parse_as_the_configuration_writes_them() {
+        assert_eq!(parse("#3b6ea8"), Some(rgb(0x3B6EA8)));
+        assert_eq!(parse("3b6ea8"), None);
+        assert_eq!(parse("#3b6ea"), None);
+    }
+}

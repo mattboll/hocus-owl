@@ -18,7 +18,7 @@ use owl_types::{AgentsRead, Origin};
 use rustix::process::Signal;
 use serde_json::{Value, json};
 
-use crate::common::{Bench, Daemon, Mcp, crlf, journal};
+use crate::common::{Bench, Daemon, Mcp, crlf, journal, start_mcp};
 
 const TRAVAIL: &str = "adalovelace@gmail.com";
 const PERSO: &str = "grace.hopper@gmail.com";
@@ -209,22 +209,19 @@ async fn the_secretary_reads_what_the_user_lets_it_and_changes_nothing() {
     let seeded = dovecot.snapshot();
     let imap = proxy.addr().to_string();
     let daemon = bench
-        .daemon(
-            1,
-            &[
-                ("DBUS_SESSION_BUS_ADDRESS", bus.address()),
-                ("OWL_TEST_IMAP", &imap),
-            ],
-        )
+        .start_with(&[
+            ("DBUS_SESSION_BUS_ADDRESS", bus.address()),
+            ("OWL_TEST_IMAP", &imap),
+        ])
         .await;
-    let user = daemon.connect(Origin::Cli).await;
+    let user = daemon.connect(Origin::Cli, None).await;
     copy_both(&daemon, &user).await;
     let set = user
         .set_agents_rights("travail", AgentsRead::AllButSetApart)
         .await
         .unwrap();
     assert_eq!(set.agents_read, AgentsRead::AllButSetApart);
-    let mcp = bench.mcp().await;
+    let mcp = start_mcp(&bench).await;
 
     // No tool can act on what a mail asks: the seven read only.
     let tools = mcp.client().list_all_tools().await.unwrap();

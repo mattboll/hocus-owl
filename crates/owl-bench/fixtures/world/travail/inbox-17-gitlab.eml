@@ -1,0 +1,12 @@
+From: GitLab <gitlab@gitlab.ondine.example>
+To: Alex Martin <alex.martin@ondine.example>
+Subject: Failed pipeline for main | portail-client | deploy:production
+Date: Thu, 26 Nov 2026 07:31:00 +0100
+Message-ID: <inbox-17-gitlab@gitlab.ondine.example>
+List-Id: portail-client <portail-client.gitlab.ondine.example>
+Auto-Submitted: auto-generated
+MIME-Version: 1.0
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+Job deploy:production failed: health check timed out after 120 s.

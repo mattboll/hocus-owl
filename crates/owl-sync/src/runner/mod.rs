@@ -18,29 +18,32 @@ use std::time::{Duration, Instant};
 
 use owl_config::{Account, Presence};
 use owl_imap::{Class, Examined, Idled, Kind, ReadSession};
-use owl_secrets::SignIn;
+use owl_secrets::{SignIn, words};
 use owl_store::CopyPhase;
 use owl_types::Words;
 use tokio::sync::{Mutex, Notify, mpsc, watch};
-use tokio::time::sleep_until;
 
-use crate::catch_up::{CatchUp, Which};
 use crate::clock::Clock;
-use crate::copy::{Copy, CopyError, Outcome, Settings};
+use crate::copy::{CopyError, Settings};
 use crate::open::{Opened, Opener, Stopped};
 use crate::storage::{Gone, Storage};
+use crate::wanted::Wanted;
 
+mod session;
 mod timing;
 
 use timing::{
-    Backoff, Due, SUSPEND_SLACK, interrupted, planned_close, sleep_until_instant, sleep_until_utc,
-    until_false, until_true,
+    Backoff, Due, SUSPEND_SLACK, link_broke, planned_close, sleep_until_instant, until_false,
+    until_true,
 };
 
 /// When things happen (copy.md section 7). Tests shrink it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Schedule {
-    /// IDLE renewed this often (SYNC-60).
+    /// IDLE left (`DONE`) and taken again after this long without a
+    /// change: `DONE`'s answer proves the link, so a dead one is found
+    /// within this and the `DONE`'s timeout (copy.md section 7, SYNC-60,
+    /// #84).
     pub idle_renew: Duration,
     /// IDLE's wakes gathered this long before a catch-up.
     pub gather: Duration,
@@ -77,7 +80,7 @@ impl Default for Schedule {
     fn default() -> Schedule {
         const MIN: u64 = 60;
         Schedule {
-            idle_renew: Duration::from_secs(25 * MIN),
+            idle_renew: Duration::from_secs(30),
             gather: Duration::from_secs(2),
             regular: Duration::from_secs(3 * MIN),
             sweep: Duration::from_secs(5 * MIN),
@@ -150,11 +153,13 @@ pub enum State {
 }
 
 /// A runner's settings.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RunSettings {
     /// Bytes per rolling 24 hours (`daily-budget-mb`).
     pub budget: u64,
     pub schedule: Schedule,
+    /// Who the mail is for, and its server: each message's facts.
+    pub account: owl_facts::Account,
 }
 
 /// One account's sync.
@@ -164,8 +169,13 @@ pub struct Runner<S, C, I> {
     clock: C,
     settings: RunSettings,
     presence: Presence,
+    /// The account's name and address, for the words of its states.
+    name: String,
+    address: String,
     /// The user signed in again: the opener is told at its next try.
     signed_in_again: AtomicBool,
+    /// Messages the user wants whole now, served by *work*'s session.
+    wanted: Wanted,
 }
 
 impl<S, C, I> std::fmt::Debug for Runner<S, C, I> {
@@ -189,6 +199,9 @@ struct Shared<'a> {
     wake: Notify,
     /// *Watch* was refused for too many connections.
     crowded: AtomicBool,
+    /// When *watch* last found the link dead: *work*'s connection, idle
+    /// since, is taken as dead too (#84).
+    link_lost: watch::Sender<Option<Instant>>,
 }
 
 impl Shared<'_> {
@@ -210,6 +223,18 @@ impl Shared<'_> {
     fn wake(&self) {
         self.woken.store(true, Ordering::SeqCst);
         self.wake.notify_one();
+    }
+
+    /// *Watch* found the link dead: *work* is told, wherever it rests.
+    fn lose_link(&self) {
+        self.link_lost.send_replace(Some(Instant::now()));
+        self.wake.notify_one();
+    }
+
+    /// Whether *watch* found the link dead after `last_used`, when *work*'s
+    /// connection last answered.
+    fn link_lost_since(&self, last_used: Instant) -> bool {
+        self.link_lost.borrow().is_some_and(|at| at >= last_used)
     }
 }
 
@@ -283,14 +308,28 @@ enum Waited {
 impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
     pub fn new(opener: Opener<I>, storage: S, clock: C, settings: RunSettings) -> Self {
         let presence = opener.account().presence;
+        let (name, address) = (
+            opener.account().name.clone(),
+            opener.account().address.clone(),
+        );
         Runner {
             opener: Mutex::new(opener),
             storage,
             clock,
             settings,
             presence,
+            name,
+            address,
             signed_in_again: AtomicBool::new(false),
+            wanted: Wanted::default(),
         }
+    }
+
+    /// Serves `wanted`, the queue the background process asks on, instead
+    /// of a queue of its own.
+    pub fn wanting(mut self, wanted: Wanted) -> Self {
+        self.wanted = wanted;
+        self
     }
 
     /// A new session, the opener told first if the user signed in again.
@@ -305,10 +344,14 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
         })
     }
 
-    /// The account as last signed in: GNOME's id may have been found
-    /// (copy.md section 5), for the configuration.
-    pub async fn account(&self) -> Account {
-        self.opener.lock().await.account().clone()
+    /// The account as last signed in, GNOME's id as found (copy.md
+    /// section 5), for the configuration; `None` while it signs in, which
+    /// is not waited for.
+    pub fn account(&self) -> Option<Account> {
+        self.opener
+            .try_lock()
+            .ok()
+            .map(|opener| opener.account().clone())
     }
 
     /// Runs until [`Control::Stop`] (or the controls' sender is dropped),
@@ -326,6 +369,7 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
             woken: AtomicBool::new(false),
             wake: Notify::new(),
             crowded: AtomicBool::new(false),
+            link_lost: watch::Sender::new(None),
         };
         let work = async {
             self.work(&shared, &mut controls).await;
@@ -347,6 +391,7 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
     fn copy_settings(&self) -> Settings {
         Settings {
             budget: self.settings.budget,
+            account: self.settings.account.clone(),
         }
     }
 
@@ -437,7 +482,12 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
                 }
                 w.reconnect_at = None;
             }
-            if self.on_demand() && !w.full && w.due.all > Instant::now() && !w.copy_more {
+            if self.on_demand()
+                && !w.full
+                && w.due.all > Instant::now()
+                && !w.copy_more
+                && !self.wanted.is_waiting()
+            {
                 // Nothing to do before the next catch-up: no connection.
                 sh.set(self.resting(&w, state.paused));
                 let at = w.due.all;
@@ -539,271 +589,6 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
         }
     }
 
-    /// One *work* session, until it ends.
-    async fn session(
-        &self,
-        sh: &Shared<'_>,
-        controls: &mut mpsc::UnboundedReceiver<Control>,
-        w: &mut Work,
-        opened: Opened,
-    ) -> End {
-        let Opened {
-            mut session,
-            renew_at,
-            expires_at,
-        } = opened;
-        let sched = *self.schedule();
-        let gmail = session.is_gmail();
-        let idle = session.has("IDLE");
-        let catch = CatchUp::new(&self.storage, &self.clock, self.copy_settings());
-        let mut suspends = sh.suspends.subscribe();
-        // The resumes counted when the session began: one more, and its
-        // sockets may be dead.
-        let resumed = *suspends.borrow_and_update();
-        let mut stop = sh.stop.subscribe();
-        let mut last_used = Instant::now();
-        let mut woken_at: Option<Instant> = None;
-        // The UIDNEXT a paused rest last woke for: once, so mail All Mail
-        // never gives cannot keep it from idling.
-        let mut woke_for: Option<u32> = None;
-        loop {
-            let now = Instant::now();
-            let state = match self.storage.run(|s| s.sync_state()).await {
-                Ok(Ok(state)) => state,
-                Ok(Err(e)) => {
-                    tracing::error!(error = %e, "reading the copy's state");
-                    let _ = session.logout().await;
-                    w.reconnect_at = Some(now + sched.retry_error);
-                    return End::Again;
-                }
-                Err(Gone) => return End::Gone,
-            };
-            if state.phase == CopyPhase::NotStarted {
-                let _ = session.logout().await;
-                return End::Again;
-            }
-            if sh.crowded.swap(false, Ordering::SeqCst) {
-                w.crowded_until = Some(now + sched.crowded_for);
-            }
-            let crowded = w.crowded_until.is_some_and(|t| t > now);
-            // A paused or on-demand account holds one connection at most.
-            let watching = !self.on_demand() && !state.paused && !crowded && idle;
-            sh.watching
-                .send_if_modified(|on| std::mem::replace(on, watching) != watching);
-
-            if sh.stopping() {
-                let _ = session.logout().await;
-                return End::Stop;
-            }
-            if *sh.suspends.borrow() != resumed {
-                // The sockets may be dead: closed, never a LOGOUT.
-                drop(session);
-                w.full = true;
-                return End::Again;
-            }
-            if renew_at.is_some_and(|r| now >= r) {
-                tracing::info!("renewing the work connection before its token ends");
-                let _ = session.logout().await;
-                w.planned = true;
-                return End::Again;
-            }
-            if sh.woken.swap(false, Ordering::SeqCst) {
-                woken_at.get_or_insert(now);
-            }
-
-            let which = w.due.pick(
-                now,
-                woken_at,
-                &sched,
-                gmail,
-                self.on_demand(),
-                crowded,
-                w.full,
-            );
-            if let Some(which) = which {
-                let full = w.full;
-                let ran = tokio::select! {
-                    ran = catch.run(&mut session, which, full) => Some(ran),
-                    () = interrupted(&mut suspends, &mut stop) => None,
-                };
-                let Some(ran) = ran else {
-                    drop(session);
-                    w.full = true;
-                    return End::Again;
-                };
-                match ran {
-                    Ok(caught) => {
-                        tracing::debug!(?which, ?caught, "catch-up done");
-                        if which == Which::All {
-                            w.full = false;
-                        }
-                        if caught.left_headers || caught.unwalked {
-                            w.copy_more = true;
-                        }
-                        if which != Which::Others {
-                            woken_at = None;
-                        }
-                        w.due
-                            .done(which, Instant::now(), &sched, gmail, self.on_demand());
-                        w.limit.passed();
-                        w.backoff.reset();
-                        last_used = Instant::now();
-                        if caught.new > 0 || caught.changed > 0 || caught.gone > 0 {
-                            tracing::info!(
-                                new = caught.new,
-                                changed = caught.changed,
-                                gone = caught.gone,
-                                "caught up"
-                            );
-                        }
-                    }
-                    Err(e) => return self.failed(sh, w, e, expires_at, session),
-                }
-                continue;
-            }
-
-            let copy_ready = match w.copy_wait {
-                CopyWait::None => true,
-                CopyWait::Budget(at) | CopyWait::Disk(at) => self.clock.now() >= at,
-            };
-            if w.copy_more && !state.paused && copy_ready {
-                w.copy_wait = CopyWait::None;
-                sh.set(State::Copying);
-                let next_due = w
-                    .due
-                    .next(woken_at, &sched, gmail, self.on_demand(), crowded);
-
-                let yield_when = || {
-                    sh.woken.load(Ordering::SeqCst)
-                        || Instant::now() >= next_due
-                        || renew_at.is_some_and(|r| Instant::now() >= r)
-                        || *sh.stop.borrow()
-                        || *sh.suspends.borrow() != resumed
-                };
-                let copy = Copy::new(&self.storage, &self.clock, self.copy_settings())
-                    .yielding(&yield_when);
-                let ran = tokio::select! {
-                    ran = copy.run(&mut session) => Some(ran),
-                    () = interrupted(&mut suspends, &mut stop) => None,
-                };
-                let Some(ran) = ran else {
-                    drop(session);
-                    w.full = true;
-                    return End::Again;
-                };
-                last_used = Instant::now();
-                if ran.is_ok() {
-                    w.backoff.reset();
-                }
-                match ran {
-                    Ok(Outcome::Yielded) => {}
-                    Ok(Outcome::Done | Outcome::Incomplete(_)) => {
-                        tracing::info!("the copy has nothing more to fetch");
-                        w.copy_more = false;
-                    }
-                    Ok(Outcome::Paused | Outcome::WaitingToStart) => w.copy_more = false,
-                    Ok(Outcome::Limited { resumes_at }) => {
-                        w.copy_wait = CopyWait::Budget(resumes_at);
-                    }
-                    Ok(Outcome::DiskFull) => {
-                        w.copy_wait =
-                            CopyWait::Disk(self.clock.now() + sched.disk_retry.as_secs() as i64);
-                    }
-                    Err(e) => return self.failed(sh, w, e, expires_at, session),
-                }
-                continue;
-            }
-
-            if self.on_demand() {
-                // Nothing more to do: the connection is closed until the
-                // next catch-up.
-                let _ = session.logout().await;
-                w.planned = true;
-                sh.set(self.resting(w, state.paused));
-                return End::Again;
-            }
-
-            // At rest, until something is due.
-            sh.set(self.resting(w, state.paused));
-            let mut deadline = w.due.next(woken_at, &sched, gmail, false, crowded);
-            deadline = deadline.min(last_used + sched.heartbeat);
-            if let Some(r) = renew_at {
-                deadline = deadline.min(r);
-            }
-            let copy_at = match w.copy_wait {
-                CopyWait::Budget(at) | CopyWait::Disk(at) if w.copy_more && !state.paused => {
-                    Some(at)
-                }
-                _ => None,
-            };
-            let mut control = None;
-            if state.paused && idle && !crowded {
-                // Paused, the account holds this one connection (copy.md
-                // section 7), which idles on INBOX itself: new mail and
-                // changes still come within seconds.
-                let examined = match session.examine("INBOX").await {
-                    Ok(examined) => examined,
-                    Err(e) => return self.failed(sh, w, CopyError::Imap(e), expires_at, session),
-                };
-                if examined.uid_next != woke_for && self.inbox_moved(&examined).await {
-                    // Mail that came since the last catch-up is in this
-                    // EXAMINE's counts, and IDLE tells only of what comes
-                    // after it: caught up first (#61).
-                    woke_for = examined.uid_next;
-                    woken_at.get_or_insert(now);
-                    continue;
-                }
-                let leave = async {
-                    tokio::select! {
-                        c = controls.recv() => control = Some(c.unwrap_or(Control::Stop)),
-                        () = sh.wake.notified() => {}
-                        () = sleep_until(deadline.into()) => {}
-                        () = interrupted(&mut suspends, &mut stop) => {}
-                    }
-                };
-                match session.idle(sched.idle_renew, leave).await {
-                    Ok(idled) => {
-                        // A `DONE` answered: the link is alive.
-                        last_used = Instant::now();
-                        if let Idled::Changed(_) = idled {
-                            sh.woken.store(true, Ordering::SeqCst);
-                        }
-                    }
-                    Err(e) => return self.failed(sh, w, CopyError::Imap(e), expires_at, session),
-                }
-            } else {
-                tokio::select! {
-                    c = controls.recv() => control = Some(c.unwrap_or(Control::Stop)),
-                    () = sh.wake.notified() => {}
-                    () = sleep_until(deadline.into()) => {}
-                    () = sleep_until_utc(&self.clock, copy_at) => {}
-                    () = interrupted(&mut suspends, &mut stop) => {}
-                }
-            }
-            if let Some(control) = control
-                && self.control(control, w)
-            {
-                let _ = session.logout().await;
-                return End::Stop;
-            }
-            if Instant::now() >= last_used + sched.heartbeat {
-                // An idle work connection: a dead link is found within
-                // the answer's timeout.
-                let beat = tokio::select! {
-                    beat = session.noop() => Some(beat),
-                    () = interrupted(&mut suspends, &mut stop) => None,
-                };
-                match beat {
-                    Some(Ok(_)) => last_used = Instant::now(),
-                    Some(Err(e)) => {
-                        return self.failed(sh, w, CopyError::Imap(e), expires_at, session);
-                    }
-                    None => {}
-                }
-            }
-        }
-    }
-
     /// What the account shows when nothing runs.
     fn resting(&self, w: &Work, paused: bool) -> State {
         match w.copy_wait {
@@ -840,6 +625,14 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
                 w.reconnect_at = Some(now + sched.retry_error);
                 return End::Again;
             }
+            CopyError::Unusable(what) => {
+                tracing::error!(what, "the server's answer is not usable");
+                sh.set(State::Error {
+                    words: Words::new(format!("The server's answer is not usable: {what}.")),
+                });
+                w.reconnect_at = Some(now + sched.retry_error);
+                return End::Again;
+            }
             CopyError::Imap(e) => e,
         };
         if planned_close(&e, expires_at) {
@@ -866,9 +659,11 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
                 w.full = true;
             }
             Class::UserAction(_) | Class::Bug => {
-                sh.set(State::Error {
-                    words: Words::new(format!("The connection to the server failed: {e}")),
-                });
+                let words = match e.class() {
+                    Class::UserAction(_) => words::imap_off(&self.address),
+                    _ => words::bug(&self.name, &e.to_string()),
+                };
+                sh.set(State::Error { words });
                 w.full = true;
                 w.reconnect_at = Some(now + sched.retry_error);
             }
@@ -910,6 +705,8 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
                 c = controls.recv() => Some(c.unwrap_or(Control::Stop)),
                 () = sleep_until_instant(until) => None,
                 () = until_true(&mut stop) => Some(Control::Stop),
+                // A message wanted whole: a session for it, if one may be.
+                () = self.wanted.asked() => return Waited::Control,
             };
             let Some(control) = control else {
                 return Waited::Time;
@@ -951,8 +748,9 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
 
     // --- watch ---
 
-    /// The *watch* connection: IDLE on INBOX, renewed every 25 minutes and
-    /// before its token ends; each change wakes *work*.
+    /// The *watch* connection: IDLE on INBOX, left and taken again every
+    /// `idle_renew` to prove the link, and renewed before its token ends;
+    /// each change wakes *work*, and a dead link closes *work*'s too.
     async fn watch(&self, sh: &Shared<'_>) {
         let sched = *self.schedule();
         let mut backoff = Backoff::new(&sched);
@@ -1005,6 +803,9 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
                 Err(e) => {
                     tracing::warn!(error = %e, "the watch connection cannot examine INBOX");
                     drop(session);
+                    if link_broke(&e) {
+                        sh.lose_link();
+                    }
                     tokio::select! {
                         () = tokio::time::sleep(backoff.next(Duration::ZERO)) => {}
                         () = until_true(&mut stop) => return,
@@ -1066,6 +867,9 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
                             break;
                         }
                         tracing::warn!(error = %e, "the watch connection ended");
+                        if link_broke(&e) {
+                            sh.lose_link();
+                        }
                         if *e.kind() == Kind::TooManyConnections {
                             sh.crowded.store(true, Ordering::SeqCst);
                             sh.wake.notify_one();

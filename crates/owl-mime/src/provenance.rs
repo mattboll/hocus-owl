@@ -146,23 +146,43 @@ fn bare(host: &str) -> &str {
 }
 
 /// Each `Authentication-Results` field, unfolded, topmost first: the
-/// receiving server adds its own above what came with the mail.
-pub(crate) fn authentication_results(message: &MessageRef<'_>) -> Vec<String> {
-    message
-        .headers()
-        .all("Authentication-Results")
-        .map(|h| unfold(h.raw_value()))
-        .collect()
+/// receiving server adds its own above what came with the mail. Then how
+/// many of them, the first ones, sit above every `Received` field: added
+/// by the last hop, where a sender's forged one is always below a
+/// `Received` (with none, all of them).
+pub(crate) fn authentication_results(message: &MessageRef<'_>) -> (Vec<String>, usize) {
+    let mut fields = Vec::new();
+    let mut on_top = None;
+    for header in message.headers() {
+        let name = header.name();
+        if name.as_str().eq_ignore_ascii_case("Received") {
+            on_top.get_or_insert(fields.len());
+        } else if name.as_str().eq_ignore_ascii_case("Authentication-Results") {
+            fields.push(unfold(header.raw_value()));
+        }
+    }
+    let on_top = on_top.unwrap_or(fields.len());
+    (fields, on_top)
 }
 
 /// What the topmost field of `authserv_id` says; every other field is
 /// ignored, being forgeable by whoever sent the mail.
 pub fn authentication(fields: &[String], authserv_id: &str) -> Option<Authentication> {
+    authentication_where(fields, |by| by.eq_ignore_ascii_case(authserv_id))
+}
+
+/// What the topmost field whose authserv-id `ours` accepts says: the
+/// account's own server's, found by its name (`owl-facts`); every other
+/// field is ignored, being forgeable by whoever sent the mail.
+pub fn authentication_where(
+    fields: &[String],
+    ours: impl Fn(&str) -> bool,
+) -> Option<Authentication> {
     fields.iter().find_map(|field| {
         let field = without_comments(field);
         let mut parts = field.split(';');
         let by = parts.next()?.split_whitespace().next()?;
-        if !by.eq_ignore_ascii_case(authserv_id) {
+        if !ours(by) {
             return None;
         }
         let mut found = Authentication {

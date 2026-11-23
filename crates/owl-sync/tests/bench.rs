@@ -4,7 +4,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use owl_bench::{Command, Dovecot, Gmail, Locale, PASSWORD, Proxy, Sandbox, Snapshot, USER};
 use owl_imap::{Credentials, ReadSession, Server, Wire};
@@ -19,6 +19,25 @@ pub const T0: i64 = 1_795_262_400;
 pub const DAY: i64 = 24 * 60 * 60;
 /// Long enough under load.
 pub const PATIENCE: Duration = Duration::from_secs(30);
+
+/// The copy's settings for the tests: `budget`, and mail received by the
+/// bench's user on its server.
+pub fn settings(budget: u64) -> Settings {
+    Settings {
+        budget,
+        account: facts_account(),
+    }
+}
+
+/// Who the bench's mail is for, as its facts need it.
+pub fn facts_account() -> owl_facts::Account {
+    owl_facts::Account {
+        address: "owl@owl.example".to_owned(),
+        server: owl_facts::Server::Imap {
+            host: "127.0.0.1".to_owned(),
+        },
+    }
+}
 
 pub fn account() -> AccountId {
     AccountId::try_from("travail".to_owned()).unwrap()
@@ -47,6 +66,28 @@ pub fn mail(seed: u32, n: u32, size: usize, message_id: Option<&str>) -> Vec<u8>
         );
     }
     raw
+}
+
+/// A budget the tests that do not test it never reach.
+pub const BUDGET: u64 = 2_000_000_000;
+
+/// `n` invented mails of `seed`, message `i` of `size(i)` bytes, a day
+/// apart going back from [`T0`].
+pub fn mails(seed: u32, n: u32, size: impl Fn(u32) -> usize) -> Vec<(Vec<u8>, i64)> {
+    (1..=n)
+        .map(|i| (mail(seed, i, size(i), None), T0 - i64::from(i) * DAY))
+        .collect()
+}
+
+/// Polls `check` every 20 ms until it holds; fails after `within`. How
+/// long it took.
+pub async fn eventually(within: Duration, what: &str, mut check: impl FnMut() -> bool) -> Duration {
+    let start = Instant::now();
+    while !check() {
+        assert!(start.elapsed() < within, "not within {within:?}: {what}");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    start.elapsed()
 }
 
 /// A size between 2 and 48 KB, the same for the same `n`.
@@ -142,7 +183,7 @@ pub async fn copy_until_done(
     addr: std::net::SocketAddr,
     budget: u64,
 ) -> Outcome {
-    let copy = Copy::new(storage, clock, Settings { budget });
+    let copy = Copy::new(storage, clock, settings(budget));
     loop {
         let mut session = connect(addr).await;
         let outcome = copy.run(&mut session).await.expect("the copy runs");
@@ -370,7 +411,16 @@ pub async fn assert_matches(bench: &Bench<'_>, mailbox: &str) {
 /// them.
 pub fn found(store: &Path, words: &str) -> u64 {
     let reader = owl_store::Reader::open(store, &account()).expect("a reader");
-    reader.search(words, 100).expect("a search").count
+    search(&reader, words, 100).messages
+}
+
+/// `input` searched as the user, a page of at most `limit`.
+pub fn search(reader: &owl_store::Reader, input: &str, limit: u32) -> owl_store::Results {
+    let clock = owl_query::Clock::new(owl_query::Day::new(2026, 11, 21).unwrap());
+    let query = owl_query::parse(input, clock).unwrap_or_else(|e| panic!("{input:?}: {e}"));
+    reader
+        .query(&query, &owl_store::Audience::User, limit, None)
+        .expect("a search")
 }
 
 /// The store has a message at exactly the server's UIDs of `mailbox`.

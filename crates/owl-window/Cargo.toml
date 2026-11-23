@@ -1,0 +1,90 @@
+[package]
+name = "owl-window"
+description = "hocus-owl-window: the window (iced), which reads the stores and asks the background process for every change."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+# One test program, each file of tests/ a module of it.
+autotests = false
+
+[[bin]]
+name = "hocus-owl-window"
+path = "src/main.rs"
+
+[dependencies]
+# Our own accessibility tree, handed to AT-SPI (decision 0001, spike 3).
+accesskit.workspace = true
+accesskit_unix.workspace = true
+# wgpu, and tiny-skia where no GPU works (spike 1); Wayland and X11; the
+# mockup's blending (CSS's, in gamma space); tokio, the link's runtime;
+# the mockup's icons as SVG; a canvas where the look draws (the copy's
+# ring, the spinner). No theme detection of iced's own: the
+# Settings portal is read here (portal.rs).
+iced = { workspace = true, features = [
+    "wgpu",
+    "tiny-skia",
+    "crisp",
+    "web-colors",
+    "tokio",
+    "wayland",
+    "x11",
+    "advanced",
+    "svg",
+    "canvas",
+    # The reader's tiles, raw RGBA: the window decodes no image.
+    "image-without-codecs",
+] }
+# Times the background process sends, in the user's time zone.
+chrono.workspace = true
+owl-config.workspace = true
+# What the reader says of a mail: its sender's checks, its links' domains.
+owl-facts.workspace = true
+owl-link.workspace = true
+# A mail's bodies and parts for the reader, its attachments' bytes.
+owl-mime.workspace = true
+# The search's query language: its parts and spans for the chips, its
+# errors' words.
+owl-query.workspace = true
+# The reader's client and protocol (not its engine: it runs as a program
+# of its own), and the bundled fonts it shares.
+owl-reader.workspace = true
+owl-store.workspace = true
+owl-types.workspace = true
+owl-words.workspace = true
+# Remote images over https, after the user's gesture (reader/web.rs).
+rustls.workspace = true
+rustls-native-certs.workspace = true
+# A link's answers, typed; the survey's facts a store keeps (JSON).
+serde.workspace = true
+serde_json.workspace = true
+tokio = { workspace = true, features = ["fs", "net", "process", "rt", "sync", "time"] }
+tokio-rustls.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+# Google's pages for an account, remote images' and the file chooser's
+# addresses.
+url.workspace = true
+# The Settings portal (color-scheme), on the session bus.
+zbus = { workspace = true, features = ["proxy"] }
+
+[dev-dependencies]
+iced_runtime.workspace = true
+iced_test.workspace = true
+# The screenshots' remote images, made as PNG by the test.
+image.workspace = true
+owl-bench.workspace = true
+# The tests read the sandbox's keyring: nothing in it before "Suivant".
+owl-secrets.workspace = true
+# The tests seed stores as the copy writes them; the window itself never
+# depends on the sync.
+owl-sync.workspace = true
+rustix = { workspace = true, features = ["process"] }
+# The journal counted as readers read it: empty after every flow.
+rusqlite.workspace = true
+tokio = { workspace = true, features = ["macros", "process", "rt", "time"] }
+
+[[test]]
+name = "main"
+path = "tests/main.rs"

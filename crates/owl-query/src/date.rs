@@ -4,98 +4,22 @@
 //! resolve to local calendar days against the caller's clock; turning a
 //! local day into an instant (time zone, summer time) is the store's.
 
-use std::fmt;
+pub use owl_words::when::Day;
+use owl_words::when::days_in_month;
 
-/// A calendar day, in the user's local time.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct Day {
-    year: i32,
-    month: u8,
-    day: u8,
+/// `days` before `day`.
+fn minus_days(day: Day, days: i64) -> Day {
+    Day::from_days(day.to_days() - days)
 }
 
-impl Day {
-    /// `None` for a day that does not exist (31 February).
-    pub fn new(year: i32, month: u8, day: u8) -> Option<Day> {
-        (1..=12).contains(&month).then_some(())?;
-        (1..=days_in_month(year, month))
-            .contains(&day)
-            .then_some(Day { year, month, day })
-    }
-
-    pub fn year(self) -> i32 {
-        self.year
-    }
-
-    pub fn month(self) -> u8 {
-        self.month
-    }
-
-    pub fn day(self) -> u8 {
-        self.day
-    }
-
-    /// Days since 1970-01-01 (Howard Hinnant's `days_from_civil`).
-    fn to_days(self) -> i64 {
-        let y = i64::from(self.year) - i64::from(self.month <= 2);
-        let era = y.div_euclid(400);
-        let yoe = y - era * 400;
-        let m = i64::from(self.month);
-        let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + i64::from(self.day) - 1;
-        let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-        era * 146_097 + doe - 719_468
-    }
-
-    /// The day `days` after 1970-01-01 (Hinnant's `civil_from_days`).
-    fn from_days(days: i64) -> Day {
-        let z = days + 719_468;
-        let era = z.div_euclid(146_097);
-        let doe = z - era * 146_097;
-        let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-        let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-        let mp = (5 * doy + 2) / 153;
-        let day = doy - (153 * mp + 2) / 5 + 1;
-        let month = if mp < 10 { mp + 3 } else { mp - 9 };
-        let year = yoe + era * 400 + i64::from(month <= 2);
-        // In range by construction: a day of a month, a month of a year,
-        // and a year from an i32 a few thousand years away at most.
-        Day {
-            year: year as i32,
-            month: month as u8,
-            day: day as u8,
-        }
-    }
-
-    fn minus_days(self, days: i64) -> Day {
-        Day::from_days(self.to_days() - days)
-    }
-
-    /// The same day `months` earlier, or that month's last day.
-    fn minus_months(self, months: i64) -> Day {
-        let index = i64::from(self.year) * 12 + i64::from(self.month) - 1 - months;
-        let year = index.div_euclid(12) as i32;
-        let month = (index.rem_euclid(12) + 1) as u8;
-        Day {
-            year,
-            month,
-            day: self.day.min(days_in_month(year, month)),
-        }
-    }
-}
-
-impl fmt::Display for Day {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{:04}-{:02}-{:02}", self.year, self.month, self.day)
-    }
-}
-
-fn days_in_month(year: i32, month: u8) -> u8 {
-    match month {
-        2 if year % 4 == 0 && (year % 100 != 0 || year % 400 == 0) => 29,
-        2 => 28,
-        4 | 6 | 9 | 11 => 30,
-        _ => 31,
-    }
+/// The same day `months` earlier, or that month's last day.
+fn minus_months(day: Day, months: i64) -> Day {
+    let index = i64::from(day.year()) * 12 + i64::from(day.month()) - 1 - months;
+    let year = index.div_euclid(12) as i32;
+    let month = (index.rem_euclid(12) + 1) as u8;
+    let last = days_in_month(year, month);
+    // A month of a year, and a day of it: it exists.
+    Day::new(year, month, day.day().min(last)).unwrap_or(day)
 }
 
 /// What "today" is for the query: the caller's local day.
@@ -126,12 +50,48 @@ pub(crate) enum DateError {
     TwoDigitYear,
 }
 
+/// A date as it was typed, to its precision: the window's chips say
+/// `2024`, `mars 2024` or `le 5 mars 2024` as the user wrote it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TypedDate {
+    Today,
+    Yesterday,
+    Year(i32),
+    /// A year and its month, 1 to 12.
+    Month(i32, u8),
+    Day(Day),
+}
+
+impl TypedDate {
+    /// Its first day, against `clock`'s today.
+    pub fn first_day(self, clock: Clock) -> Day {
+        match self {
+            TypedDate::Today => clock.today,
+            TypedDate::Yesterday => minus_days(clock.today, 1),
+            // A year's and a month's first day exist.
+            TypedDate::Year(year) => Day::new(year, 1, 1).unwrap_or(clock.today),
+            TypedDate::Month(year, month) => Day::new(year, month, 1).unwrap_or(clock.today),
+            TypedDate::Day(day) => day,
+        }
+    }
+}
+
+/// How `text`, an operator's value that parsed as a date, was typed;
+/// `None` for anything else.
+pub fn typed_date(text: &str) -> Option<TypedDate> {
+    typed(text).ok()
+}
+
 /// A typed date's first day.
 pub(crate) fn parse_date(text: &str, clock: Clock) -> Result<Day, DateError> {
+    typed(text).map(|t| t.first_day(clock))
+}
+
+fn typed(text: &str) -> Result<TypedDate, DateError> {
     let folded = fold(text);
     match folded.as_str() {
-        "today" | "aujourd'hui" => return Ok(clock.today),
-        "yesterday" | "hier" => return Ok(clock.today.minus_days(1)),
+        "today" | "aujourd'hui" => return Ok(TypedDate::Today),
+        "yesterday" | "hier" => return Ok(TypedDate::Yesterday),
         _ => {}
     }
     let words: Vec<&str> = folded.split_whitespace().collect();
@@ -145,7 +105,7 @@ pub(crate) fn parse_date(text: &str, clock: Clock) -> Result<Day, DateError> {
 
 /// `2024`, `2024-03`, `2024-03-05`, `2024/03/05`, `03/2024`, `05/03/2024`,
 /// `5.3.2024`.
-fn numeric(text: &str) -> Result<Day, DateError> {
+fn numeric(text: &str) -> Result<TypedDate, DateError> {
     let separator = text.chars().find(|c| !c.is_ascii_digit());
     if separator.is_some_and(|s| !matches!(s, '-' | '/' | '.')) {
         return Err(DateError::NotADate);
@@ -161,21 +121,23 @@ fn numeric(text: &str) -> Result<Day, DateError> {
         return Err(DateError::NotADate);
     }
     let short = |g: &str| g.len() <= 2;
-    let (year, month, day) = match groups.as_slice() {
-        [y] if y.len() == 4 => (*y, "1", "1"),
-        [y, m] if y.len() == 4 && short(m) => (*y, *m, "1"),
-        [y, m, d] if y.len() == 4 && short(m) && short(d) => (*y, *m, *d),
-        [m, y] if y.len() == 4 && short(m) => (*y, *m, "1"),
-        [d, m, y] if y.len() == 4 && short(m) && short(d) => (*y, *m, *d),
-        [a, b, c] if short(a) && short(b) && short(c) => return Err(DateError::TwoDigitYear),
-        _ => return Err(DateError::NotADate),
-    };
-    day_of(year, month, day)
+    match groups.as_slice() {
+        [y] if y.len() == 4 => day_of(y, "1", "1").map(|d| TypedDate::Year(d.year())),
+        [y, m] | [m, y] if y.len() == 4 && short(m) => {
+            day_of(y, m, "1").map(|d| TypedDate::Month(d.year(), d.month()))
+        }
+        [y, m, d] | [d, m, y] if y.len() == 4 && short(m) && short(d) => {
+            day_of(y, m, d).map(TypedDate::Day)
+        }
+        [a, b, c] if short(a) && short(b) && short(c) => Err(DateError::TwoDigitYear),
+        _ => Err(DateError::NotADate),
+    }
 }
 
 /// `mars 2024`, `5 mars 2024`, `1er mars 2024`, `march 2024`, `févr. 2024`.
-fn named(day: Option<&str>, month: &str, year: &str) -> Result<Day, DateError> {
+fn named(day: Option<&str>, month: &str, year: &str) -> Result<TypedDate, DateError> {
     let month = month_number(month.trim_end_matches('.')).ok_or(DateError::NotADate)?;
+    let whole_month = day.is_none();
     let day = match day {
         None => "1",
         Some(d) => d.strip_suffix("er").filter(|d| *d == "1").unwrap_or(d),
@@ -186,11 +148,16 @@ fn named(day: Option<&str>, month: &str, year: &str) -> Result<Day, DateError> {
     if !year.bytes().all(|b| b.is_ascii_digit()) {
         return Err(DateError::NotADate);
     }
-    match year.len() {
-        4 => day_of(year, &month.to_string(), day),
-        2 => Err(DateError::TwoDigitYear),
-        _ => Err(DateError::NotADate),
-    }
+    let first = match year.len() {
+        4 => day_of(year, &month.to_string(), day)?,
+        2 => return Err(DateError::TwoDigitYear),
+        _ => return Err(DateError::NotADate),
+    };
+    Ok(if whole_month {
+        TypedDate::Month(first.year(), first.month())
+    } else {
+        TypedDate::Day(first)
+    })
 }
 
 fn day_of(year: &str, month: &str, day: &str) -> Result<Day, DateError> {
@@ -223,23 +190,47 @@ fn month_number(name: &str) -> Option<u8> {
         .map(|(n, _)| n)
 }
 
-/// `older_than:` and `newer_than:`'s ages, `7d`, `2w`, `3m`, `1y` (`j`
-/// and `a` in French), back from today.
-pub(crate) fn parse_age(text: &str, clock: Clock) -> Option<Day> {
+/// An age's unit, as `older_than:` and `newer_than:` take it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AgeUnit {
+    /// `d`, `j` in French.
+    Days,
+    Weeks,
+    Months,
+    /// `y`, `a` in French.
+    Years,
+}
+
+/// How an age was typed (`7d`, `2w`, `3m`, `1y`): its number and unit;
+/// `None` for anything else.
+pub fn typed_age(text: &str) -> Option<(u32, AgeUnit)> {
     let unit = text.chars().last()?.to_ascii_lowercase();
     let digits = &text[..text.len() - unit.len_utf8()];
     if digits.is_empty() || digits.len() > 4 || !digits.bytes().all(|b| b.is_ascii_digit()) {
         return None;
     }
-    let n: i64 = digits.parse().ok()?;
+    let n: u32 = digits.parse().ok()?;
+    let unit = match unit {
+        'd' | 'j' => AgeUnit::Days,
+        'w' => AgeUnit::Weeks,
+        'm' => AgeUnit::Months,
+        'y' | 'a' => AgeUnit::Years,
+        _ => return None,
+    };
+    Some((n, unit))
+}
+
+/// `older_than:` and `newer_than:`'s ages, back from today.
+pub(crate) fn parse_age(text: &str, clock: Clock) -> Option<Day> {
+    let (n, unit) = typed_age(text)?;
+    let n = i64::from(n);
     let today = clock.today;
-    match unit {
-        'd' | 'j' => Some(today.minus_days(n)),
-        'w' => Some(today.minus_days(7 * n)),
-        'm' => Some(today.minus_months(n)),
-        'y' | 'a' => Some(today.minus_months(12 * n)),
-        _ => None,
-    }
+    Some(match unit {
+        AgeUnit::Days => minus_days(today, n),
+        AgeUnit::Weeks => minus_days(today, 7 * n),
+        AgeUnit::Months => minus_months(today, n),
+        AgeUnit::Years => minus_months(today, 12 * n),
+    })
 }
 
 /// Lower case, French accents dropped (composed or not), one apostrophe:

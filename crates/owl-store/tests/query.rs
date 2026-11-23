@@ -56,6 +56,8 @@ struct Mail<'a> {
     mailbox: &'a str,
     /// Its verdict, as the writer commits it.
     apart: Apart,
+    /// Its facts say a person wrote to the account directly.
+    direct: bool,
 }
 
 impl Default for Mail<'_> {
@@ -73,6 +75,7 @@ impl Default for Mail<'_> {
             seen: true,
             mailbox: ALL_MAIL,
             apart: Apart::default(),
+            direct: false,
         }
     }
 }
@@ -128,6 +131,10 @@ fn put(store: &mut Store, mail: &Mail<'_>) -> LocalId {
                 .collect(),
             visible_text: mail.text.clone(),
             apart: mail.apart,
+            facts: mail.direct.then(|| owl_facts::Facts {
+                direct: true,
+                ..owl_facts::Facts::default()
+            }),
             ..NewMessage::default()
         })
         .unwrap()
@@ -912,4 +919,118 @@ fn snippets_are_written_with_each_message() {
         ),
         (Some("Le texte entier."), false)
     );
+}
+
+#[test]
+fn the_tray_counts_unread_conversations_in_the_inbox_as_the_user_sees_it() {
+    let bench = Bench::new();
+    let mut store = bench.open();
+    gmail_mailboxes(&mut store);
+    let inbox = &["\\Inbox"][..];
+    let mails = [
+        // One conversation, two unread mails in the inbox.
+        Mail {
+            n: 1,
+            labels: inbox,
+            seen: false,
+            ..Mail::default()
+        },
+        Mail {
+            n: 2,
+            thread: 1,
+            labels: inbox,
+            seen: false,
+            ..Mail::default()
+        },
+        // Read; unread but archived; unread but in the trash.
+        Mail {
+            n: 3,
+            labels: inbox,
+            ..Mail::default()
+        },
+        Mail {
+            n: 4,
+            seen: false,
+            ..Mail::default()
+        },
+        Mail {
+            n: 5,
+            labels: inbox,
+            seen: false,
+            mailbox: TRASH,
+            ..Mail::default()
+        },
+        Mail {
+            n: 6,
+            labels: inbox,
+            seen: false,
+            ..Mail::default()
+        },
+        // A person writes directly, in a conversation already unread; and
+        // a direct mail already read.
+        Mail {
+            n: 7,
+            thread: 1,
+            labels: inbox,
+            seen: false,
+            direct: true,
+            ..Mail::default()
+        },
+        Mail {
+            n: 8,
+            labels: inbox,
+            direct: true,
+            ..Mail::default()
+        },
+    ];
+    for mail in &mails {
+        put(&mut store, mail);
+    }
+    let reader = owl_store::Reader::open(&bench.dir, &bench.account).unwrap();
+    let counts = || {
+        let inbox = reader.inbox_unread().unwrap();
+        (inbox.unread, inbox.important)
+    };
+    assert_eq!(counts(), (2, 1));
+
+    let user = Who {
+        actor: Actor::User,
+        origin: Origin::Window,
+    };
+    let rights = Rights {
+        account: "Travail",
+        agents_on: true,
+        agents_do: AgentsDo::Tidy,
+    };
+    let mut record = |kind, n: i64| {
+        store
+            .record(
+                &user,
+                &Gesture {
+                    kind,
+                    messages: vec![LocalId(n)],
+                },
+                &rights,
+                &mut Pace::new(),
+                Instant::now(),
+            )
+            .unwrap();
+    };
+    // Gestures not sent yet count: the conversation stays while one of
+    // its mails is unread.
+    record(GestureKind::MarkRead, 1);
+    assert_eq!(counts(), (2, 1));
+    record(GestureKind::MarkRead, 2);
+    assert_eq!(counts(), (2, 1));
+    // The direct mail read: the conversation is no longer important, nor
+    // unread.
+    record(GestureKind::MarkRead, 7);
+    assert_eq!(counts(), (1, 0));
+    record(GestureKind::Archive, 6);
+    assert_eq!(counts(), (0, 0));
+    record(GestureKind::MarkUnread, 3);
+    assert_eq!(counts(), (1, 0));
+    // Unread again, the direct mail is important again.
+    record(GestureKind::MarkUnread, 8);
+    assert_eq!(counts(), (2, 1));
 }

@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use owl_extract::{Hint, Limits, Outcome};
 use owl_store::{Apart, TextStatus};
-use tokio::sync::Notify;
+use tokio::sync::watch;
 
 use crate::daemon::Daemon;
 use crate::writer::{ToRead, Writer};
@@ -27,7 +27,7 @@ pub fn worker_program() -> Option<PathBuf> {
 
 /// Runs the queue until the task is dropped; a worker running then is
 /// killed with it.
-pub async fn run(daemon: Arc<Daemon>, program: PathBuf, wake: Arc<Notify>) {
+pub async fn run(daemon: Arc<Daemon>, program: PathBuf, mut wake: watch::Receiver<()>) {
     loop {
         let mut read_one = false;
         let mut refused = false;
@@ -45,9 +45,9 @@ pub async fn run(daemon: Arc<Daemon>, program: PathBuf, wake: Arc<Notify>) {
             }
         }
         if refused {
-            let _ = tokio::time::timeout(RETRY, wake.notified()).await;
-        } else if !read_one {
-            wake.notified().await;
+            let _ = tokio::time::timeout(RETRY, wake.changed()).await;
+        } else if !read_one && wake.changed().await.is_err() {
+            return;
         }
     }
 }

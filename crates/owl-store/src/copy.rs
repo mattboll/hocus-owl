@@ -10,6 +10,7 @@ use rusqlite::{OptionalExtension, params};
 
 use crate::blob::{self, Read};
 use crate::error::{PutError, StoreError};
+use crate::facts::Columns;
 use crate::faults::{self, Step, hook};
 use crate::store::{
     Content, Fetch, NewMessage, Put, Store, StoreState, add_locations, add_parsed, index,
@@ -38,6 +39,20 @@ pub struct Queued {
     /// RFC822.SIZE.
     pub size: u64,
     pub internal_date: i64,
+}
+
+/// Where a message the user wants whole now is (`fetch_now`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WantedAt {
+    /// Whole already.
+    Whole,
+    /// Header-only, at this place.
+    At(Queued),
+    /// Header-only, at no place the copy knows: gone from the server, or
+    /// in a mailbox not located yet.
+    Nowhere,
+    /// No such message.
+    Missing,
 }
 
 /// A mailbox as LIST gave it.
@@ -121,6 +136,15 @@ pub struct SyncState {
     pub survey: Option<String>,
     /// The warnings standing, as the sync writes them (JSON).
     pub warnings: Option<String>,
+}
+
+/// Whether the copy walks a re-mapped mailbox's headers again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Walk {
+    /// Every UID the server shows was matched: nothing to walk.
+    Done,
+    /// UIDs left unmatched, or none looked at: walked again from the top.
+    Again,
 }
 
 impl Store {
@@ -255,11 +279,15 @@ impl Store {
             .db
             .transaction()
             .map_err(err("starting a message's transaction"))?;
+        let facts = Columns::of(m.facts.as_ref());
+        let [automated, direct, source, title, auth, deceptive] = facts.values();
         tx.execute(
             "UPDATE messages SET blob = ?2, size = ?3, content = 'full', date = ?4,
                 date_source = ?5, message_id = ?6, subject = ?7, sender = ?8, in_reply_to = ?9,
                 damage = ?10, charset_guess = ?11, hidden_chars = ?12, parsed = ?13,
-                snippet = ?14, apart = ?15, apart_version = ?16
+                snippet = ?14, apart = ?15, apart_version = ?16, automated = ?17, direct = ?18,
+                fold_source = ?19, fold_title = ?20, auth = ?21, deceptive_links = ?22,
+                facts_version = ?23
              WHERE id = ?1",
             params![
                 id.0,
@@ -278,6 +306,13 @@ impl Store {
                 crate::store::snippet(m),
                 m.apart.reasons,
                 m.apart.version,
+                automated,
+                direct,
+                source,
+                title,
+                auth,
+                deceptive,
+                facts.version,
             ],
         )
         .map_err(err("completing a message"))?;
@@ -406,24 +441,31 @@ impl Store {
 
     /// A mailbox's UIDVALIDITY changed (SYNC-02): its places are replaced
     /// by the ones the sync matched, under the new UIDVALIDITY, its
-    /// HIGHESTMODSEQ and checkpoint forgotten, in one transaction. No
-    /// message is removed nor marked.
+    /// HIGHESTMODSEQ forgotten and its headers' checkpoint set by `walk`,
+    /// in one transaction. No message is removed nor marked. Not a
+    /// message's write: a store paused for its disk takes it.
     pub fn remap(
         &mut self,
         mailbox: &str,
         validity: UidValidity,
         matched: &[(LocalId, NonZeroU32)],
+        walk: Walk,
     ) -> Result<(), StoreError> {
         let err = StoreError::sqlite;
+        let floor = match walk {
+            Walk::Done => Some(1),
+            Walk::Again => None,
+        };
         let tx = self.db.transaction().map_err(err("starting a re-map"))?;
         let id: i64 = tx
             .query_row(
-                "INSERT INTO mailboxes (name, uidvalidity) VALUES (?1, ?2)
+                "INSERT INTO mailboxes (name, uidvalidity, headers_floor) VALUES (?1, ?2, ?3)
                  ON CONFLICT (name) DO UPDATE SET uidvalidity = excluded.uidvalidity,
-                     highestmodseq = NULL, uidnext = NULL, headers_floor = NULL,
+                     highestmodseq = NULL, uidnext = NULL,
+                     headers_floor = excluded.headers_floor,
                      exists_seen = NULL, last_full_read = NULL
                  RETURNING id",
-                params![mailbox, validity.0.get()],
+                params![mailbox, validity.0.get(), floor],
                 |r| r.get(0),
             )
             .map_err(err("re-mapping a mailbox"))?;
@@ -504,6 +546,58 @@ impl Store {
             });
         }
         Ok(queue)
+    }
+
+    /// Where the message `id` is, for fetching it whole now: any synced
+    /// place, Junk's included (the user opened it).
+    pub fn wanted_at(&self, id: LocalId) -> Result<WantedAt, StoreError> {
+        let err = StoreError::sqlite("finding a message to fetch whole");
+        let content: Option<String> = self
+            .db
+            .query_row(
+                "SELECT content FROM messages WHERE id = ?1",
+                params![id.0],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(err)?;
+        match content.as_deref() {
+            None => return Ok(WantedAt::Missing),
+            Some("headers") => {}
+            Some(_) => return Ok(WantedAt::Whole),
+        }
+        let found: Option<(i64, i64, String, u32, u32)> = self
+            .db
+            .query_row(
+                "SELECT m.size, m.internal_date, b.name, b.uidvalidity, l.uid
+                 FROM messages m
+                 JOIN locations l ON l.message = m.id
+                 JOIN mailboxes b ON b.id = l.mailbox
+                 WHERE m.id = ?1 AND m.state = 'present'
+                   AND b.synced = 1 AND b.uidvalidity IS NOT NULL
+                 ORDER BY coalesce(b.special_use, '') = '\\Junk', b.id
+                 LIMIT 1",
+                params![id.0],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+            )
+            .optional()
+            .map_err(StoreError::sqlite("finding a message to fetch whole"))?;
+        let Some((size, internal_date, mailbox, validity, uid)) = found else {
+            return Ok(WantedAt::Nowhere);
+        };
+        let (Some(validity), Some(uid)) = (NonZeroU32::new(validity), NonZeroU32::new(uid)) else {
+            return Ok(WantedAt::Nowhere);
+        };
+        Ok(WantedAt::At(Queued {
+            id,
+            at: Uid {
+                mailbox,
+                validity: UidValidity(validity),
+                uid,
+            },
+            size: size as u64,
+            internal_date,
+        }))
     }
 
     pub fn sync_state(&self) -> Result<SyncState, StoreError> {

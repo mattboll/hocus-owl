@@ -1,7 +1,7 @@
 //! What is set apart for agents in an account, for the user's own review
-//! before opening it (search-mcp.md, section 9: `hocus-owl dev set-apart
-//! --list`): counts by reason, then each conversation's sender, date and
-//! subject, newest first. An agent never reads it.
+//! before opening it (the account settings' "Voir lesquelles"): counts by
+//! reason, then each conversation's sender, date and subject, newest
+//! first. An agent never reads it.
 
 use owl_types::LocalId;
 use rusqlite::{Connection, params_from_iter};
@@ -27,7 +27,7 @@ pub enum ApartReason {
 
 impl ApartReason {
     /// The reasons of a conversation's state, in this order.
-    fn of(state: u8, by_sender: bool) -> Vec<ApartReason> {
+    pub(crate) fn of(state: u8, by_sender: bool) -> Vec<ApartReason> {
         [
             (state & SECRET != 0, ApartReason::Secret),
             (state & CONFIDENTIAL != 0, ApartReason::Confidential),

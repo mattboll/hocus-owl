@@ -1,0 +1,37 @@
+From: Nimbus Hébergement <no-reply@nimbus-hebergement.example>
+To: Alex Martin <alex.martin@ondine.example>
+Subject: Votre facture de novembre est disponible
+Date: Thu, 26 Nov 2026 05:12:00 +0100
+Message-ID: <facture-2026-11@nimbus-hebergement.example>
+Auto-Submitted: auto-generated
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="mixed-inbox-07-nimbus"
+
+--mixed-inbox-07-nimbus
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+Bonjour,
+
+Votre facture de novembre est disponible. Montant : 148,20 € TTC. Prélèvement le 5 décembre.
+
+Nimbus Hébergement
+--mixed-inbox-07-nimbus
+Content-Type: application/pdf; name="facture-2026-11.pdf"
+Content-Disposition: attachment; filename="facture-2026-11.pdf"
+Content-Transfer-Encoding: base64
+
+JVBERi0xLjQKMSAwIG9iago8PCAvVHlwZSAvQ2F0YWxvZyAvUGFnZXMgMiAwIFIgPj4KZW5kb2Jq
+CjIgMCBvYmoKPDwgL1R5cGUgL1BhZ2VzIC9LaWRzIFszIDAgUl0gL0NvdW50IDEgPj4KZW5kb2Jq
+CjMgMCBvYmoKPDwgL1R5cGUgL1BhZ2UgL1BhcmVudCAyIDAgUiAvTWVkaWFCb3ggWzAgMCA2MTIg
+NzkyXSAvQ29udGVudHMgNCAwIFIgL1Jlc291cmNlcyA8PCAvRm9udCA8PCAvRjEgNSAwIFIgPj4g
+Pj4gPj4KZW5kb2JqCjQgMCBvYmoKPDwgL0xlbmd0aCAxMTggPj4Kc3RyZWFtCkJUIC9GMSAxMiBU
+ZiA3MiA3MjAgVGQgKEZhY3R1cmUgMjAyNi0xMSkgVGogMCAtMTYgVGQgKE5pbWJ1cyBIZWJlcmdl
+bWVudCkgVGogMCAtMTYgVGQgKE1vbnRhbnQgOiAxNDgsMjAgRVVSIFRUQykgVGogRVQKZW5kc3Ry
+ZWFtCmVuZG9iago1IDAgb2JqCjw8IC9UeXBlIC9Gb250IC9TdWJ0eXBlIC9UeXBlMSAvQmFzZUZv
+bnQgL0hlbHZldGljYSAvRW5jb2RpbmcgL1dpbkFuc2lFbmNvZGluZyA+PgplbmRvYmoKeHJlZgow
+IDYKMDAwMDAwMDAwMCA2NTUzNSBmIAowMDAwMDAwMDA5IDAwMDAwIG4gCjAwMDAwMDAwNTggMDAw
+MDAgbiAKMDAwMDAwMDExNSAwMDAwMCBuIAowMDAwMDAwMjQxIDAwMDAwIG4gCjAwMDAwMDA0MTAg
+MDAwMDAgbiAKdHJhaWxlcgo8PCAvU2l6ZSA2IC9Sb290IDEgMCBSID4+CnN0YXJ0eHJlZgo1MDcK
+JSVFT0YK
+--mixed-inbox-07-nimbus--

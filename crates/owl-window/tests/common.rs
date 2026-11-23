@@ -1,0 +1,729 @@
+//! What the window's tests share: a sandbox with the mockup's world (its
+//! configuration, its stores seeded as the copy writes them), the
+//! background process from `cargo programs`' build, and the window's link
+//! run in the test's own runtime, against the sandbox only.
+
+use std::collections::VecDeque;
+use std::fs::{self, File};
+use std::future::Future;
+use std::num::NonZeroU32;
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use iced::Task;
+use iced::futures::StreamExt;
+use iced::futures::channel::mpsc;
+use owl_bench::{Helper, PrivateBus, Proxy, Sandbox};
+use owl_config::{Colour, Paths, Presence, Provider, SignInMethod};
+use owl_link::{
+    AccountRights, AccountSettings, AccountStatus, AccountsAnswer, BudgetStatus, CopyStatus, Event,
+    Hello, Peer, Phase, Problem, Request, StatusAnswer, StoreAt, SyncState, SyncStatus,
+};
+use owl_store::{Fetch, NewMessage, Options, Store};
+use owl_types::{AccountId, AgentsDo, AgentsRead, GmMsgId, LocalId, Uid, UidValidity};
+use owl_window::clock::Clock;
+use owl_window::desktop::Desktop;
+use owl_window::link::{self, Daemon, LinkEvent, Setup};
+use owl_window::sheets::add::{self, At};
+use owl_window::theme::Scheme;
+use owl_window::{Boot, Message, Window, fonts};
+use owl_words::Lang;
+use rustix::process::{Pid, Signal, kill_process};
+
+/// How long the background process has to start, or anything to come.
+pub const WAIT: Duration = Duration::from_secs(15);
+
+pub fn id(name: &str) -> AccountId {
+    AccountId::try_from(name.to_owned()).unwrap()
+}
+
+pub struct Bench {
+    pub sandbox: Sandbox,
+    pub paths: Paths,
+    daemons: std::cell::Cell<u32>,
+}
+
+impl Bench {
+    pub fn new() -> Bench {
+        let sandbox = Sandbox::new();
+        let paths = Paths::from_lookup(|name| sandbox.var(name)).unwrap();
+        Bench {
+            sandbox,
+            paths,
+            daemons: std::cell::Cell::new(0),
+        }
+    }
+
+    /// The configuration as the background process wrote it; empty
+    /// before it did.
+    pub fn config(&self) -> String {
+        fs::read_to_string(self.paths.config_file()).unwrap_or_default()
+    }
+
+    /// The world's configuration (the background process is its one
+    /// writer; the test sets the scene before it runs).
+    pub fn configure_world(&self) {
+        let path = self.paths.config_file();
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::copy(owl_bench::fixture("world").join("config.toml"), &path).unwrap();
+    }
+
+    pub fn store_dir(&self, account: &str) -> PathBuf {
+        self.paths.store_dir(&id(account))
+    }
+
+    /// The world's mail of `account` in its store, as the copy writes it,
+    /// before any background process runs: inbox- in the inbox, sent- in
+    /// Sent; read as the mockup shows them (what was sent or archived, and
+    /// [`READ`]); in conversations by their References. Their local ids, in
+    /// the files' order.
+    pub fn seed_world(&self, account: &str, address: &str) -> Vec<LocalId> {
+        self.seed_folder(account, address, &format!("world/{account}"), 1)
+    }
+
+    /// The mail of fixture `folder` in `account`'s store as
+    /// [`Bench::seed_world`] puts it, from UID `first` on: Travail's older
+    /// mail with its client (S22) is `world/travail-vauquois`.
+    pub fn seed_folder(
+        &self,
+        account: &str,
+        address: &str,
+        folder: &str,
+        first: u32,
+    ) -> Vec<LocalId> {
+        let mut store = self.writer(account);
+        store.set_apart_version(owl_sync::apart::version()).unwrap();
+        let mut ids = Vec::new();
+        for (n, path) in owl_bench::fixture_messages(folder).into_iter().enumerate() {
+            let raw = fs::read(&path).unwrap();
+            let name = path.file_name().unwrap().to_string_lossy().into_owned();
+            let uid = first + u32::try_from(n).unwrap();
+            ids.push(put_mail(&mut store, address, &raw, uid, &name));
+        }
+        owl_sync::threads::thread_new(&mut store).unwrap();
+        ids
+    }
+
+    /// The world for search: its configuration; Travail with its client's
+    /// older mail (S22) and its quote's PDF read; Perso with its 2023
+    /// report's PDF read.
+    pub fn seed_search_world(&self) {
+        const TRAVAIL: &str = "alex.martin@ondine.example";
+        self.configure_world();
+        self.seed_world("travail", TRAVAIL);
+        let older = self.seed_folder("travail", TRAVAIL, "world/travail-vauquois", 100);
+        self.give_text(
+            "travail",
+            older[3],
+            "Devis 2016-031\nApplication de gestion des stocks\nInventaire en temps reel",
+        );
+        let perso = self.seed_world("perso", "alex.martin@example.com");
+        self.give_text(
+            "perso",
+            perso[0],
+            "Rapport de visite\nDiagnostic de performance energetique\nClasse energie D",
+        );
+    }
+
+    /// `message`'s first attachment's text, as the background process's
+    /// extractor writes it.
+    pub fn give_text(&self, account: &str, message: LocalId, text: &str) {
+        let mut store = self.writer(account);
+        let (attachment, _) = store.attachments_of(message).unwrap().remove(0);
+        store
+            .set_attachment_text(
+                attachment,
+                owl_store::TextStatus::Text,
+                Some(text),
+                owl_store::Apart::default(),
+            )
+            .unwrap();
+    }
+
+    /// The reader's fixtures (owl-bench's `reader/`) in `account`'s store
+    /// beside the world's, as the copy writes them; `headers_only` names
+    /// those stored by their header only. Their ids by file name.
+    pub fn seed_reader(
+        &self,
+        account: &str,
+        address: &str,
+        headers_only: &[&str],
+    ) -> Vec<(String, LocalId)> {
+        let mut store = self.writer(account);
+        let mut ids = Vec::new();
+        let files = owl_bench::fixture_messages("reader")
+            .into_iter()
+            .chain(owl_bench::fixture_messages("world/perso"));
+        for (n, path) in files.enumerate() {
+            let raw = fs::read(&path).unwrap();
+            let name = path.file_name().unwrap().to_string_lossy().into_owned();
+            // The phishing mail only, of Perso's.
+            if path.parent().is_some_and(|p| p.ends_with("perso")) && !name.contains("colibri") {
+                continue;
+            }
+            let uid = 1000 + u32::try_from(n).unwrap();
+            let id = if headers_only.contains(&name.as_str()) {
+                put_headers_only(&mut store, address, &raw, uid)
+            } else {
+                put_mail(&mut store, address, &raw, uid, &name)
+            };
+            ids.push((name, id));
+        }
+        owl_sync::threads::thread_new(&mut store).unwrap();
+        ids
+    }
+
+    /// `account`'s store, as its writer: what a test seeds it with.
+    pub fn writer(&self, account: &str) -> Store {
+        Store::open(&self.store_dir(account), &id(account), Options::default())
+            .unwrap_or_else(|e| panic!("the store does not open: {e}"))
+    }
+
+    /// The background process, started by the test, once its socket
+    /// answers; stopped by its PID when dropped.
+    pub async fn start_daemon(&mut self) -> Helper {
+        self.start_daemon_with(&[]).await
+    }
+
+    /// The background process with `vars` on top of the sandbox's: the
+    /// bench's bus, its IMAP server.
+    /// The background process on `bus` (GNOME's accounts, the keyring),
+    /// its IMAP through `proxy`.
+    pub async fn start_daemon_on(&self, bus: &PrivateBus<'_>, proxy: &Proxy) -> Helper {
+        let imap = proxy.addr().to_string();
+        self.start_daemon_with(&[
+            ("DBUS_SESSION_BUS_ADDRESS", bus.address()),
+            ("OWL_TEST_IMAP", &imap),
+        ])
+        .await
+    }
+
+    pub async fn start_daemon_with(&self, vars: &[(&str, &str)]) -> Helper {
+        self.daemons.set(self.daemons.get() + 1);
+        let log = self
+            .sandbox
+            .root()
+            .join(format!("daemon-{}.log", self.daemons.get()));
+        let mut command = self.sandbox.ours("hocus-owl-daemon");
+        command
+            .envs(vars.iter().copied())
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(File::create(&log).unwrap());
+        let mut daemon = Helper::spawn("hocus-owl-daemon", command);
+        let deadline = Instant::now() + WAIT;
+        while !answers(&self.paths.socket()).await {
+            if let Some(status) = daemon.ended() {
+                panic!(
+                    "the daemon ended ({status}):\n{}",
+                    fs::read_to_string(&log).unwrap_or_default()
+                );
+            }
+            assert!(Instant::now() < deadline, "the daemon does not answer");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        daemon
+    }
+
+    /// How the window starts the background process here: the sandbox's
+    /// program and environment.
+    pub fn daemon(&self) -> Daemon {
+        Daemon {
+            program: owl_bench::ours("hocus-owl-daemon"),
+            env: Some(
+                self.sandbox
+                    .vars()
+                    .into_iter()
+                    .map(|(k, v)| (k.into(), v))
+                    .collect(),
+            ),
+        }
+    }
+
+    pub fn setup(&self) -> Setup {
+        Setup {
+            socket: self.paths.socket(),
+            daemon: self.daemon(),
+            attempt: 0,
+        }
+    }
+}
+
+async fn answers(socket: &Path) -> bool {
+    tokio::net::UnixStream::connect(socket).await.is_ok()
+}
+
+/// The world's mail the mockup shows read.
+const READ: &[&str] = &[
+    "inbox-01-lenoir.eml",
+    "inbox-02-lenoir.eml",
+    "inbox-03-vauquois.eml",
+    "inbox-07-nimbus.eml",
+    "inbox-09-rh.eml",
+    "inbox-12-github.eml",
+    "inbox-16-gitlab.eml",
+];
+
+/// The add sheet's step, while it is open.
+pub fn add_at(window: &Window) -> Option<At> {
+    window.sheets().add().map(add::Add::at)
+}
+
+/// `raw` stored as the copy would on `address`'s Gmail account, at `uid`
+/// in All Mail; where and whether it is read by `name`, as the world's
+/// files are named.
+pub fn put_mail(store: &mut Store, address: &str, raw: &[u8], uid: u32, name: &str) -> LocalId {
+    let mut message = in_all_mail(raw, date_of(raw), address, uid);
+    message.labels = if name.starts_with("inbox-") {
+        vec!["\\Inbox".to_owned()]
+    } else if name.starts_with("sent-") {
+        vec!["\\Sent".to_owned()]
+    } else {
+        Vec::new()
+    };
+    if !name.starts_with("inbox-") || READ.contains(&name) {
+        message.flags = vec!["\\Seen".to_owned()];
+    }
+    store.put(&message).unwrap().id()
+}
+
+/// `raw` stored by its header only, as the copy's first phase leaves it.
+pub fn put_headers_only(store: &mut Store, address: &str, raw: &[u8], uid: u32) -> LocalId {
+    let end = raw
+        .windows(4)
+        .position(|w| w == b"\r\n\r\n")
+        .map_or(raw.len(), |i| i + 4);
+    let mut message = in_all_mail(&raw[..end], date_of(raw), address, uid);
+    message.content = owl_store::Content::Headers {
+        size: raw.len() as u64,
+    };
+    message.fetch = None;
+    message.visible_text.clear();
+    message.attachments.clear();
+    message.hidden_chars = 0;
+    message.damage.clear();
+    message.labels = vec!["\\Inbox".to_owned()];
+    store.put(&message).unwrap().id()
+}
+
+/// `raw` as the copy makes it of `address`'s Gmail account, fetched at
+/// `uid` in All Mail.
+fn in_all_mail<'r>(raw: &'r [u8], date: i64, address: &str, uid: u32) -> NewMessage<'r> {
+    let mail_for = owl_facts::Account {
+        address: address.to_owned(),
+        server: owl_facts::Server::Gmail,
+    };
+    let fetch = Fetch {
+        mailbox: "[Gmail]/All Mail".to_owned(),
+        uidvalidity: 7,
+        uid,
+        day: "2026-11-26".to_owned(),
+    };
+    let mut message = owl_sync::whole(raw, date, fetch, &mail_for);
+    message.gm_msgid = Some(GmMsgId(1_800_000_000_000_000_000 + u64::from(uid)));
+    message.locations = vec![Uid {
+        mailbox: "[Gmail]/All Mail".to_owned(),
+        validity: UidValidity(NonZeroU32::new(7).unwrap()),
+        uid: NonZeroU32::new(uid).unwrap(),
+    }];
+    message
+}
+
+/// Runs `task` to its end in the test's runtime: each message it gives
+/// goes to `update`, and the task that gives is run in turn. What only
+/// iced's runtime does (scrolling, focus) is left out.
+pub async fn drive<M: Send + 'static>(task: Task<M>, mut update: impl FnMut(M) -> Task<M>) {
+    let mut queue = VecDeque::from([task]);
+    while let Some(task) = queue.pop_front() {
+        let Some(mut actions) = iced_runtime::task::into_stream(task) else {
+            continue;
+        };
+        while let Some(action) = actions.next().await {
+            if let iced_runtime::Action::Output(message) = action {
+                queue.push_back(update(message));
+            }
+        }
+    }
+}
+
+/// How the world's window starts on `account`, at the mockup's now.
+pub fn world_boot(bench: &Bench, account: &str, lang: Lang, desktop: Desktop) -> Boot {
+    Boot {
+        lang,
+        paths: bench.paths.clone(),
+        daemon: Daemon {
+            program: "/nonexistent/hocus-owl-daemon".into(),
+            env: Some(Vec::new()),
+        },
+        account: Some(id(account)),
+        session_bus: None,
+        clock: Clock::mockup(),
+        desktop,
+    }
+}
+
+/// The window on the world's Travail, its store seeded in `bench`, opened
+/// and its inbox read: the mockup's now, Travail up to date.
+pub async fn travail_window(bench: &Bench, lang: Lang, scheme: Scheme) -> Window {
+    world_window(bench, lang, scheme, Desktop::none()).await
+}
+
+/// The same, what it opens outside asked of `desktop`.
+pub async fn world_window(bench: &Bench, lang: Lang, scheme: Scheme, desktop: Desktop) -> Window {
+    let boot = world_boot(bench, "travail", lang, desktop);
+    let (mut window, _) = Window::new(boot);
+    let _ = window.update(Message::Scheme(scheme));
+    let opened = window.update(Message::Link(LinkEvent::Event(Box::new(accounts(
+        "#8FB3FF",
+    )))));
+    let _ = window.update(Message::Link(LinkEvent::Event(Box::new(Event::Sync {
+        account: id("travail"),
+        sync: Box::new(up_to_date()),
+    }))));
+    run(&mut window, opened).await;
+    window
+}
+
+/// `task` run against `window`.
+pub async fn run(window: &mut Window, task: Task<Message>) {
+    drive(task, |message| window.update(message)).await;
+}
+
+/// The internal date the copy would take: the `Date` field's.
+fn date_of(raw: &[u8]) -> i64 {
+    let text = String::from_utf8_lossy(raw);
+    let date = text
+        .lines()
+        .find_map(|line| line.strip_prefix("Date: "))
+        .expect("a fixture has a Date");
+    chrono::DateTime::parse_from_rfc2822(date.trim())
+        .expect("a fixture's Date reads")
+        .timestamp()
+}
+
+/// The window's link, run in the test's runtime: its events in order.
+pub struct Linked {
+    events: mpsc::Receiver<LinkEvent>,
+    task: tokio::task::JoinHandle<()>,
+}
+
+impl Linked {
+    pub fn start(setup: Setup) -> Linked {
+        let (tx, events) = mpsc::channel(64);
+        let task = tokio::spawn(link::run(setup, tx));
+        Linked { events, task }
+    }
+
+    /// The next event, within [`WAIT`].
+    pub async fn next(&mut self) -> LinkEvent {
+        tokio::time::timeout(WAIT, self.events.next())
+            .await
+            .expect("no link event in time")
+            .expect("the link ended")
+    }
+
+    /// The next event, when it comes; none once the link ended.
+    pub async fn recv(&mut self) -> Option<LinkEvent> {
+        self.events.next().await
+    }
+
+    /// Events skipped until one `want` takes, within [`WAIT`].
+    pub async fn until<T>(&mut self, mut want: impl FnMut(&LinkEvent) -> Option<T>) -> T {
+        let deadline = tokio::time::Instant::now() + WAIT;
+        loop {
+            let event = tokio::time::timeout_at(deadline, self.events.next())
+                .await
+                .expect("not the event awaited, in time")
+                .expect("the link ended");
+            if let Some(found) = want(&event) {
+                return found;
+            }
+        }
+    }
+}
+
+impl Drop for Linked {
+    fn drop(&mut self) {
+        self.task.abort();
+    }
+}
+
+/// A background process the window started: stopped by its PID when
+/// dropped, as the test would not otherwise.
+pub struct Started(pub u32);
+
+impl Drop for Started {
+    fn drop(&mut self) {
+        let Some(pid) = Pid::from_raw(self.0 as i32) else {
+            return;
+        };
+        let _ = kill_process(pid, Signal::TERM);
+        let deadline = Instant::now() + Duration::from_secs(5);
+        // Not waited for here (tokio reaps it): gone once a zombie.
+        while Instant::now() < deadline {
+            if !owl_bench::alive(self.0) {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let _ = kill_process(pid, Signal::KILL);
+    }
+}
+
+/// The world's accounts as the background process sends them, Travail in
+/// `colour`.
+pub fn accounts(colour: &str) -> Event {
+    let account = |name: &str, address: &str, colour: &str| AccountRights {
+        id: id(&name.to_lowercase().replace('é', "e")),
+        name: name.to_owned(),
+        agents_read: AgentsRead::Nothing,
+        agents_do: AgentsDo::Read,
+        closed: false,
+        messages: None,
+        copy: None,
+        settings: Some(AccountSettings {
+            address: address.to_owned(),
+            colour: Colour::try_from(colour.to_owned()).unwrap(),
+            presence: Presence::Notify,
+            provider: Provider::Gmail,
+            sign_in: SignInMethod::Goa,
+            server: None,
+            kept: false,
+            set_apart_secrets: true,
+            set_apart_confidential: true,
+            set_apart_senders: Vec::new(),
+            images_from: Vec::new(),
+        }),
+    };
+    Event::Accounts(AccountsAnswer {
+        agents_on: true,
+        accounts: vec![
+            AccountRights {
+                agents_read: AgentsRead::AllButSetApart,
+                ..account("Travail", "alex.martin@ondine.example", colour)
+            },
+            account("Perso", "alex.martin@example.com", "#E07AB5"),
+            leo(account(
+                "Léo",
+                "leo.martin@lycee-jean-moulin.example",
+                "#3FB8AF",
+            )),
+        ],
+    })
+}
+
+/// Léo as the world has it: on demand, on its school's IMAP server, with
+/// an app password.
+fn leo(mut account: AccountRights) -> AccountRights {
+    if let Some(settings) = account.settings.as_mut() {
+        settings.presence = Presence::OnDemand;
+        settings.provider = Provider::Imap;
+        settings.sign_in = SignInMethod::AppPassword;
+        settings.server = Some("imap.lycee-jean-moulin.example:993".to_owned());
+    }
+    account
+}
+
+/// The world's accounts, `edit` applied to them.
+pub fn accounts_with(edit: impl FnOnce(&mut Vec<AccountRights>)) -> Event {
+    let Event::Accounts(mut answer) = accounts("#8FB3FF") else {
+        unreachable!("accounts() gives accounts");
+    };
+    edit(&mut answer.accounts);
+    Event::Accounts(answer)
+}
+
+/// A background process of the test's own, on the sandbox's socket: it
+/// welcomes the window with the world's accounts and their states, and
+/// keeps every request asked.
+pub struct FakeDaemon {
+    asked: Arc<Mutex<Vec<Request>>>,
+    task: tokio::task::JoinHandle<()>,
+}
+
+struct Fake {
+    stores: Vec<StoreAt>,
+    accounts: Event,
+    states: Vec<(AccountId, SyncStatus)>,
+    asked: Arc<Mutex<Vec<Request>>>,
+}
+
+impl owl_link::Handler for Fake {
+    fn welcome(
+        &self,
+        _hello: &Hello,
+    ) -> impl Future<Output = Result<Vec<StoreAt>, Problem>> + Send {
+        let stores = self.stores.clone();
+        async move { Ok(stores) }
+    }
+
+    fn request(
+        &self,
+        _peer: &Peer,
+        request: Request,
+    ) -> impl Future<Output = Result<serde_json::Value, Problem>> + Send {
+        self.asked.lock().unwrap().push(request.clone());
+        let Event::Accounts(accounts) = &self.accounts else {
+            unreachable!("the fake's accounts are accounts");
+        };
+        let answer = match request {
+            Request::Accounts => serde_json::to_value(accounts),
+            Request::Status => serde_json::to_value(StatusAnswer {
+                accounts: self
+                    .states
+                    .iter()
+                    .map(|(id, sync)| AccountStatus {
+                        id: id.clone(),
+                        name: id.to_string(),
+                        state: String::new(),
+                        words: None,
+                        messages: 0,
+                        size: 0,
+                        address: None,
+                        sync: Some(sync.clone()),
+                        wire: None,
+                    })
+                    .collect(),
+                reader_refused: None,
+            }),
+            Request::Subscribe { .. } => Ok(serde_json::json!({ "seq": 0 })),
+            Request::Report => Ok(serde_json::json!({ "report": "the report" })),
+            Request::CatchUp { .. } | Request::Copy { .. } | Request::Reconnect { .. } => {
+                Ok(serde_json::json!({ "words": "done" }))
+            }
+            _ => return std::future::ready(Err(Problem::new("other", "not the fake's"))),
+        };
+        std::future::ready(answer.map_err(|e| Problem::new("other", e.to_string())))
+    }
+}
+
+impl FakeDaemon {
+    /// Listening on `bench`'s socket, with the world's accounts and
+    /// `states`; the stores those of `bench`.
+    pub fn start(bench: &Bench, states: Vec<(AccountId, SyncStatus)>) -> FakeDaemon {
+        let Event::Accounts(answer) = accounts("#8FB3FF") else {
+            unreachable!("accounts() gives accounts");
+        };
+        let stores = answer
+            .accounts
+            .iter()
+            .map(|a| StoreAt {
+                id: a.id.clone(),
+                // As the background process says it: the database's path.
+                store: bench.paths.store_dir(&a.id).join(owl_store::DATABASE),
+            })
+            .collect();
+        let asked = Arc::new(Mutex::new(Vec::new()));
+        let fake = Fake {
+            stores,
+            accounts: Event::Accounts(answer),
+            states,
+            asked: Arc::clone(&asked),
+        };
+        let server = owl_link::Server::bind(&bench.paths.socket(), fake).unwrap();
+        FakeDaemon {
+            asked,
+            task: tokio::spawn(server.run()),
+        }
+    }
+
+    /// The requests the sidebar and the banners send (the copy's pause,
+    /// the report, a catch-up), in order: not those of every connection,
+    /// nor the sheets'.
+    pub fn asked(&self) -> Vec<Request> {
+        self.asked
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|r| {
+                matches!(
+                    r,
+                    Request::Copy { .. } | Request::Report | Request::CatchUp { .. }
+                )
+            })
+            .cloned()
+            .collect()
+    }
+
+    /// Waits until `n` requests are asked, within [`WAIT`].
+    pub async fn wait_for(&self, n: usize) -> Vec<Request> {
+        let deadline = Instant::now() + WAIT;
+        loop {
+            let asked = self.asked();
+            if asked.len() >= n {
+                return asked;
+            }
+            assert!(Instant::now() < deadline, "asked only {asked:?}");
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }
+}
+
+impl Drop for FakeDaemon {
+    fn drop(&mut self) {
+        self.task.abort();
+    }
+}
+
+/// The window drawn at `size`, to find and press what it shows.
+pub fn simulator(window: &Window, size: (f32, f32)) -> iced_test::Simulator<'_, Message> {
+    let settings = iced::Settings {
+        fonts: fonts::all(),
+        default_font: fonts::MANROPE,
+        default_text_size: iced::Pixels(14.0),
+        ..iced::Settings::default()
+    };
+    iced_test::Simulator::with_size(settings, size, window.view())
+}
+
+/// Presses what shows `words` in `window`, and runs what it asks: every
+/// message it gave, in order.
+pub async fn press(window: &mut Window, words: &str) -> Vec<Message> {
+    let messages: Vec<Message> = {
+        let mut ui = simulator(window, (1280.0, 800.0));
+        ui.click(words)
+            .unwrap_or_else(|e| panic!("nothing shows {words:?}: {e}"));
+        ui.into_messages().collect()
+    };
+    assert!(!messages.is_empty(), "pressing {words:?} did nothing");
+    let mut seen = Vec::new();
+    for message in messages {
+        seen.push(message.clone());
+        let task = window.update(message);
+        drive(task, |m| {
+            seen.push(m.clone());
+            window.update(m)
+        })
+        .await;
+    }
+    seen
+}
+
+/// An account up to date, its copy done, as the background process says
+/// it.
+pub fn up_to_date() -> SyncStatus {
+    SyncStatus {
+        state: SyncState::UpToDate,
+        reason: None,
+        since: None,
+        checked_at: None,
+        words: String::new(),
+        copy: CopyStatus {
+            phase: Phase::Done,
+            headers: [48_213, 48_213],
+            recent: [1_904, 1_904],
+            rest: [46_309, 46_309],
+            bytes: [21_000_000_000, 21_000_000_000],
+            days_left: None,
+            seconds_left: None,
+        },
+        budget: BudgetStatus {
+            used: 0,
+            of: 2_000_000_000,
+            resumes_at: None,
+        },
+        warnings: Vec::new(),
+    }
+}

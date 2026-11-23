@@ -31,9 +31,8 @@ use crate::store::Store;
 mod feed;
 mod rights;
 
-use feed::add_change;
 pub use feed::{Change, ChangeKind};
-pub(crate) use feed::{changes_since, last_seq};
+pub(crate) use feed::{add_change, changes_since, last_seq};
 pub use rights::{GestureError, MAX_CONVERSATIONS, MAX_PER_MINUTE, Pace, Refusal, Rights};
 
 /// The read flag and the inbox label, as Gmail's IMAP gives them.

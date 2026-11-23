@@ -20,9 +20,9 @@ use tokio::task::JoinHandle;
 
 use crate::frame::{self, Read};
 use crate::message::{
-    AddAccountAnswer, AppPassword, CheckAnswer, ClientLine, CopyAction, CopyAnswer, Event,
-    GestureAnswer, Hello, PROTOCOL, Problem, Request, ServerLine, SetApartAnswer, StartCopyAnswer,
-    StatusAnswer, SubscribeAnswer, UndoAnswer, Welcome, answer_as,
+    AddAccount, AddAccountAnswer, AppPassword, CheckAnswer, ClientLine, CopyAction, CopyAnswer,
+    Event, GestureAnswer, Hello, PROTOCOL, Problem, Request, ServerLine, SetApartAnswer,
+    StartCopyAnswer, StatusAnswer, SubscribeAnswer, UndoAnswer, Welcome, answer_as,
 };
 use crate::reading::{
     AccountsAnswer, AgentsRightsAnswer, AttachmentTextAnswer, AttachmentsAnswer, ChangesAnswer,
@@ -180,7 +180,8 @@ impl Client {
         }
     }
 
-    async fn typed<T: DeserializeOwned>(&self, request: Request) -> Result<T, CallError> {
+    /// Any request; its `ok` value read as the answer its request gives.
+    pub async fn typed<T: DeserializeOwned>(&self, request: Request) -> Result<T, CallError> {
         let value = self.call(request).await?;
         answer_as(value).map_err(|e| CallError::Link(LinkError::BadLine(e)))
     }
@@ -221,13 +222,13 @@ impl Client {
         presence: Presence,
         app_password: Option<AppPassword>,
     ) -> Result<AddAccountAnswer, CallError> {
-        self.typed(Request::AddAccount {
+        self.typed(Request::AddAccount(AddAccount::Direct {
             name: name.to_owned(),
             address: address.to_owned(),
             sign_in,
             presence,
             app_password,
-        })
+        }))
         .await
     }
 

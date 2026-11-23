@@ -6,14 +6,23 @@
 
 mod adding;
 mod apart;
+mod attempts;
 mod code;
 mod daemon;
+mod desktop;
+mod diagnosis;
 mod extract;
+mod finding;
 mod lock;
+mod now;
 mod reading;
+mod removing;
 mod rescan;
 mod rights;
+mod settings;
 mod syncing;
+mod tray;
+mod windows;
 mod writer;
 
 use std::process::ExitCode;
@@ -26,6 +35,7 @@ use crate::adding::Network;
 use crate::daemon::{Daemon, Link};
 use crate::lock::Lock;
 use crate::syncing::Spawner;
+use crate::windows::Windows;
 
 fn main() -> ExitCode {
     tracing_subscriber::fmt()
@@ -92,7 +102,7 @@ fn main() -> ExitCode {
     }))
 }
 
-/// The session's bus, and the tests' IMAP server.
+/// The session's bus, DNS, and the tests' IMAP server and DNS.
 fn network() -> Result<Network, String> {
     let test_imap = match std::env::var("OWL_TEST_IMAP") {
         Ok(addr) => Some(
@@ -101,9 +111,15 @@ fn network() -> Result<Network, String> {
         ),
         Err(_) => None,
     };
+    // A test's DNS answers, never a real lookup in tests.
+    let resolver = match std::env::var_os("OWL_TEST_DNS") {
+        Some(path) => finding::Resolver::table(std::path::Path::new(&path))?,
+        None => finding::Resolver::system(),
+    };
     Ok(Network {
         session_bus: std::env::var("DBUS_SESSION_BUS_ADDRESS").ok(),
         test_imap,
+        resolver,
     })
 }
 
@@ -118,7 +134,8 @@ async fn run(paths: Paths, file: ConfigFile, network: Network, spawner: Spawner)
         tracing::error!("cannot listen for signals");
         return ExitCode::FAILURE;
     };
-    let daemon = Daemon::start(paths.clone(), file, network, spawner).await;
+    let windows = Windows::new(Windows::program());
+    let daemon = Daemon::start(paths.clone(), file, network, spawner, windows).await;
     let socket = paths.socket();
     let server = match Server::bind(&socket, Link(daemon.clone())) {
         Ok(server) => server,
@@ -140,7 +157,7 @@ async fn run(paths: Paths, file: ConfigFile, network: Network, spawner: Spawner)
         Some(program) => Some(tokio::spawn(extract::run(
             daemon.clone(),
             program,
-            daemon.wake.clone(),
+            daemon.wake.subscribe(),
         ))),
         None => {
             tracing::error!(
@@ -153,6 +170,13 @@ async fn run(paths: Paths, file: ConfigFile, network: Network, spawner: Spawner)
     // Messages stored before the set-apart rules, or checked under older
     // ones, checked again: newest first, beside everything else.
     let rescanning = tokio::spawn(rescan::run(daemon.clone()));
+    // The icon in the desktop's tray, on the session's bus: with none, no
+    // icon, and nothing else changes.
+    let tray = daemon
+        .network
+        .session_bus
+        .clone()
+        .map(|bus| tokio::spawn(tray::run(daemon.clone(), bus)));
     let why = loop {
         tokio::select! {
             _ = term.recv() => break "SIGTERM",
@@ -171,6 +195,10 @@ async fn run(paths: Paths, file: ConfigFile, network: Network, spawner: Spawner)
     }
     rescanning.abort();
     let _ = rescanning.await;
+    if let Some(tray) = tray {
+        tray.abort();
+        let _ = tray.await;
+    }
     daemon.stop().await;
     if let Err(e) = std::fs::remove_file(&socket) {
         tracing::warn!(socket = %socket.display(), error = %e, "removing the socket");

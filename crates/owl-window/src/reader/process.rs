@@ -1,0 +1,123 @@
+//! The reader process for the window's life (window-reading.md, section
+//! 6; decision 0003): `hocus-owl-reader` started from beside the window,
+//! confined by `owl_reader::client`, started again when it dies. Requests
+//! go to it from a channel the window holds; its events come back as
+//! [`Hosted`] messages. Its input and output run on two tasks, so that a
+//! large load and a stream of tiles never wait on each other.
+
+use std::path::PathBuf;
+use std::time::Duration;
+
+use iced::futures::SinkExt;
+use iced::futures::channel::mpsc::Sender;
+use owl_reader::{Event, Isolation, Reader, Request};
+use tokio::sync::mpsc;
+use tokio::time::Instant;
+
+/// Waited before starting a reader again; doubled while it dies within
+/// [`STEADY`], up to [`MOST`].
+const FIRST: Duration = Duration::from_millis(200);
+const MOST: Duration = Duration::from_secs(5);
+/// A reader that ran this long died by chance, not at start.
+const STEADY: Duration = Duration::from_secs(10);
+
+/// The program, beside the window's.
+pub fn beside_me() -> PathBuf {
+    std::env::current_exe()
+        .map(|exe| exe.with_file_name(owl_reader::PROGRAM))
+        .unwrap_or_else(|_| PathBuf::from(owl_reader::PROGRAM))
+}
+
+/// What the reader process does, as the window hears it.
+#[derive(Debug, Clone)]
+pub enum Hosted {
+    /// Started, and ready for requests on `requests`.
+    Ready {
+        requests: mpsc::UnboundedSender<Request>,
+        pid: u32,
+        isolation: Isolation,
+    },
+    Event(Box<Event>),
+    /// It died (or would not start): what it held is gone; another is
+    /// started soon.
+    Gone,
+}
+
+/// Runs readers at `program`, one after the other, until `out` closes.
+pub async fn run(program: PathBuf, mut out: Sender<Hosted>) {
+    let mut wait = FIRST;
+    let mut said_refused = false;
+    loop {
+        let started = Instant::now();
+        match Reader::start(&program).await {
+            Ok(reader) => {
+                let isolation = reader.isolation();
+                if let Isolation::Refused { errno } = isolation
+                    && !said_refused
+                {
+                    said_refused = true;
+                    tracing::warn!(
+                        errno,
+                        "the system refuses the reader namespaces of its own: it runs without \
+                         them, with no network code and its cleaning step"
+                    );
+                }
+                let pid = reader.id().unwrap_or_default();
+                let (mut requests, mut events, child) = reader.into_parts();
+                let (to_reader, mut asked) = mpsc::unbounded_channel::<Request>();
+                let writer = tokio::spawn(async move {
+                    while let Some(request) = asked.recv().await {
+                        if requests.send(&request).await.is_err() {
+                            break;
+                        }
+                    }
+                });
+                let ready = Hosted::Ready {
+                    requests: to_reader,
+                    pid,
+                    isolation,
+                };
+                if out.send(ready).await.is_err() {
+                    writer.abort();
+                    return;
+                }
+                loop {
+                    match events.next().await {
+                        Ok(event) => {
+                            if out.send(Hosted::Event(Box::new(event))).await.is_err() {
+                                writer.abort();
+                                return;
+                            }
+                        }
+                        Err(e) => {
+                            tracing::warn!(pid, error = %e, "the reader died: starting another");
+                            break;
+                        }
+                    }
+                }
+                writer.abort();
+                // Killed when dropped, if it is not gone already.
+                drop(child);
+            }
+            Err(e) => {
+                tracing::error!(
+                    program = %program.display(),
+                    error = %e,
+                    "the reader does not start"
+                );
+            }
+        }
+        if out.send(Hosted::Gone).await.is_err() {
+            return;
+        }
+        // A reader that ran a while is started again soon; one that keeps
+        // dying, less and less often.
+        let pause = if started.elapsed() > STEADY {
+            FIRST
+        } else {
+            wait
+        };
+        wait = (pause * 2).min(MOST);
+        tokio::time::sleep(pause).await;
+    }
+}

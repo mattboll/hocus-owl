@@ -8,17 +8,19 @@
 pub mod client;
 mod frame;
 pub mod message;
+mod names;
 pub mod reading;
 pub mod server;
+pub mod window;
 
 pub use client::{CallError, Client, LinkError};
 pub use frame::{Read, read_line, write_line};
 pub use message::{
-    AccountStatus, AddAccountAnswer, Answer, AppPassword, BudgetStatus, CheckAnswer, ClientLine,
-    CopyAction, CopyAnswer, CopyFacts, CopyStatus, Event, GestureAnswer, Hello, MAX_LINE, PROTOCOL,
-    Phase, Problem, QuotaFacts, Request, ServerLine, SetApartAnswer, StartCopyAnswer, StatusAnswer,
-    StoreAt, SubscribeAnswer, SyncState, SyncStatus, UndoAnswer, Unread, VERSION, Welcome,
-    WireStatus, answer_as, code,
+    AccountStatus, AddAccount, AddAccountAnswer, Answer, AppPassword, BudgetStatus, CheckAnswer,
+    ClientLine, CopyAction, CopyAnswer, CopyFacts, CopyStatus, Event, GestureAnswer, Hello,
+    MAX_LINE, PROTOCOL, Phase, Problem, QuotaFacts, Request, ServerLine, SetApartAnswer, Speaker,
+    StartCopyAnswer, StatusAnswer, StoreAt, SubscribeAnswer, SyncState, SyncStatus, UndoAnswer,
+    Unread, VERSION, Welcome, WireStatus, answer_as, code,
 };
 pub use reading::{
     AccountRights, AccountsAnswer, AgentsRightsAnswer, AttachmentBrief, AttachmentFound,
@@ -28,3 +30,8 @@ pub use reading::{
     SetApartListAnswer, SetApartListed, Stub, TextCut, WholeMessage,
 };
 pub use server::{Handler, Peer, Server};
+pub use window::{
+    AccountSettings, DamagedAnswer, DesktopAccount, DesktopAccountsAnswer, DoneAnswer,
+    FetchNowAnswer, FoundBy, FoundServer, GoogleKind, ReportAnswer, ShowAnswer, SurveyEvent,
+    TrySignInAnswer,
+};

@@ -9,13 +9,11 @@ pub const NO_SUCH_ACCOUNT: &str = "no_such_account";
 pub const ACCOUNT_ERROR: &str = "account_error";
 pub const STORE_ERROR: &str = "store_error";
 pub const STOPPING: &str = "stopping";
-pub const AGENT_UNNAMED: &str = "agent_unnamed";
 /// What only the user may do, asked by an agent.
 pub const NOT_ALLOWED: &str = "not_allowed";
 
 // Adding an account.
 pub const BAD_ACCOUNT: &str = "bad_account";
-pub const GOA_ACCOUNT_MISSING: &str = "goa_account_missing";
 pub const NOT_SIGNED_IN: &str = "not_signed_in";
 pub const SURVEY_FAILED: &str = "survey_failed";
 pub const KEYRING: &str = "keyring";
@@ -35,3 +33,22 @@ pub const NO_TEXT: &str = "no_text";
 // Set apart by hand.
 pub const NO_SUCH_CONVERSATION: &str = "no_such_conversation";
 pub const BAD_CURSOR: &str = "bad_cursor";
+
+// The window's requests (window-reading.md, section 14). A refused
+// sign-in's code is its reason when it has one (`password_refused`…).
+/// A kept copy takes no change but its reconnection or its erasure.
+pub const KEPT: &str = "kept";
+/// Erasing a copy that is not kept: the account is removed first.
+pub const NOT_KEPT: &str = "not_kept";
+/// An attempt forgotten (30 minutes, its connection gone) or another's.
+pub const NO_SUCH_ATTEMPT: &str = "no_such_attempt";
+pub const BAD_SETTING: &str = "bad_setting";
+/// Remote images always for a sender whose mail does not prove it is its.
+pub const IMAGES_REFUSED: &str = "images_refused";
+/// The account has no session now to fetch over: its state says why.
+pub const NOT_CONNECTED: &str = "not_connected";
+/// The copy's folder could not be erased.
+pub const ERASE_FAILED: &str = "erase_failed";
+/// A message no longer where the server had it.
+pub const NOT_ON_SERVER: &str = "not_on_server";
+pub const DISK_FULL: &str = "disk_full";

@@ -3,6 +3,8 @@
 //! asked for each connection, held in memory only.
 
 use std::collections::HashMap;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use oo7::zbus;
@@ -22,11 +24,17 @@ const OAUTH2_BASED: &str = "org.gnome.OnlineAccounts.OAuth2Based";
 const NOT_AUTHORIZED: &str = "org.gnome.OnlineAccounts.Error.NotAuthorized";
 /// GOA asks Google over the network: a slow answer is not a dead one.
 const PATIENCE: Duration = Duration::from_secs(30);
+/// A token's life when GOA says none (`expires_in` 0 or less): Google's
+/// last an hour, and one taken as already over would be asked for again
+/// and again.
+pub const UNKNOWN_LIFETIME: Duration = Duration::from_secs(50 * 60);
 
 /// Signing in through GNOME's accounts.
 #[derive(Debug, Clone)]
 pub struct GoaSignIn {
     bus: Bus,
+    /// Whether a token with no lifetime was logged: once is enough.
+    told_no_lifetime: Arc<AtomicBool>,
 }
 
 #[derive(Debug, Clone)]
@@ -58,6 +66,7 @@ impl GoaSignIn {
     pub fn session(address: Option<String>) -> GoaSignIn {
         GoaSignIn {
             bus: address.map_or(Bus::None, Bus::Session),
+            told_no_lifetime: Arc::default(),
         }
     }
 
@@ -65,6 +74,7 @@ impl GoaSignIn {
     pub fn on(connection: zbus::Connection) -> GoaSignIn {
         GoaSignIn {
             bus: Bus::Private(connection),
+            told_no_lifetime: Arc::default(),
         }
     }
 
@@ -141,6 +151,104 @@ impl GoaSignIn {
     }
 }
 
+/// A Google account of GNOME's, as the add sheet lists it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GoogleAccount {
+    /// GNOME's own id of the account.
+    pub id: String,
+    /// The address, as the user typed it at Google's sign-in.
+    pub identity: String,
+    pub mail_disabled: bool,
+}
+
+impl GoaSignIn {
+    /// GNOME's Google accounts; `None` when they cannot be asked (no bus,
+    /// GOA not running).
+    pub async fn google_accounts(&self) -> Option<Vec<GoogleAccount>> {
+        let connection = self.connection().await?;
+        let reply = call(&connection, GOA_PATH, OBJECT_MANAGER, "GetManagedObjects")
+            .await
+            .inspect_err(|e| tracing::debug!(error = %e, "GNOME's accounts not listed"))
+            .ok()?;
+        let objects: Objects = reply.body().deserialize().ok()?;
+        Some(
+            google_accounts(&objects)
+                .into_iter()
+                .map(|found| GoogleAccount {
+                    id: found.id,
+                    identity: found.identity,
+                    mail_disabled: found.mail_disabled,
+                })
+                .collect(),
+        )
+    }
+
+    /// What tells that GNOME's accounts changed: an account added or
+    /// removed, its flags, GOA started or stopped. `None` without a bus.
+    pub async fn changes(&self) -> Option<GoaChanges> {
+        let connection = self.connection().await?;
+        let accounts = zbus::MatchRule::builder()
+            .msg_type(zbus::message::Type::Signal)
+            .path_namespace(GOA_PATH)
+            .build()
+            .ok()?;
+        let owner = zbus::MatchRule::builder()
+            .msg_type(zbus::message::Type::Signal)
+            .interface("org.freedesktop.DBus")
+            .member("NameOwnerChanged")
+            .arg(0, GOA)
+            .build()
+            .ok()?;
+        let accounts = zbus::MessageStream::for_match_rule(accounts, &connection, None)
+            .await
+            .inspect_err(|e| tracing::warn!(error = %e, "following GNOME's accounts"))
+            .ok()?;
+        let owner = zbus::MessageStream::for_match_rule(owner, &connection, None)
+            .await
+            .inspect_err(|e| tracing::warn!(error = %e, "following GNOME's accounts"))
+            .ok()?;
+        Some(GoaChanges {
+            accounts,
+            owner,
+            _connection: connection,
+        })
+    }
+}
+
+/// GNOME's accounts' signals, as they come.
+pub struct GoaChanges {
+    accounts: zbus::MessageStream,
+    owner: zbus::MessageStream,
+    _connection: zbus::Connection,
+}
+
+impl std::fmt::Debug for GoaChanges {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("GoaChanges").finish_non_exhaustive()
+    }
+}
+
+impl GoaChanges {
+    /// The next change; false once the bus is gone.
+    pub async fn next(&mut self) -> bool {
+        use zbus::export::futures_core::Stream;
+        std::future::poll_fn(|cx| {
+            let accounts = std::pin::Pin::new(&mut self.accounts).poll_next(cx);
+            let owner = std::pin::Pin::new(&mut self.owner).poll_next(cx);
+            match (accounts, owner) {
+                (std::task::Poll::Ready(Some(_)), _) | (_, std::task::Poll::Ready(Some(_))) => {
+                    std::task::Poll::Ready(true)
+                }
+                (std::task::Poll::Ready(None), _) | (_, std::task::Poll::Ready(None)) => {
+                    std::task::Poll::Ready(false)
+                }
+                _ => std::task::Poll::Pending,
+            }
+        })
+        .await
+    }
+}
+
 impl SignIn for GoaSignIn {
     async fn credentials(&self, who: &Who<'_>) -> SignInOutcome {
         let account = who.account;
@@ -189,7 +297,21 @@ impl SignIn for GoaSignIn {
             Ok(token) => token,
             Err(error) => return refused(who, &error),
         };
-        let lifetime = Duration::from_secs(u64::try_from(expires_in).unwrap_or(0));
+        let lifetime = match u64::try_from(expires_in) {
+            Ok(seconds) if seconds > 0 => Duration::from_secs(seconds),
+            _ => {
+                if !self.told_no_lifetime.swap(true, Ordering::Relaxed) {
+                    tracing::info!(
+                        %account,
+                        goa = found.id,
+                        expires_in,
+                        minutes = UNKNOWN_LIFETIME.as_secs() / 60,
+                        "GNOME's accounts gave a token with no lifetime: the default taken"
+                    );
+                }
+                UNKNOWN_LIFETIME
+            }
+        };
         tracing::debug!(
             %account,
             goa = found.id,

@@ -252,7 +252,7 @@ async fn the_budget_holds_across_a_restart() {
     let clock = bench.clock();
     {
         let storage = StoreThread::spawn(bench.open());
-        let copy = owl_sync::Copy::new(&storage, &clock, owl_sync::Settings { budget });
+        let copy = owl_sync::Copy::new(&storage, &clock, crate::bench::settings(budget));
         let mut session = crate::bench::connect(bench.proxy.addr()).await;
         let outcome = copy.run(&mut session).await.unwrap();
         assert!(matches!(outcome, Outcome::Limited { .. }), "{outcome:?}");
@@ -261,7 +261,7 @@ async fn the_budget_holds_across_a_restart() {
     let fetched = body_fetches(&bench.proxy.commands()).len();
     {
         let storage = StoreThread::spawn(bench.open());
-        let copy = owl_sync::Copy::new(&storage, &clock, owl_sync::Settings { budget });
+        let copy = owl_sync::Copy::new(&storage, &clock, crate::bench::settings(budget));
         let mut session = crate::bench::connect(bench.proxy.addr()).await;
         let outcome = copy.run(&mut session).await.unwrap();
         assert!(matches!(outcome, Outcome::Limited { .. }), "{outcome:?}");

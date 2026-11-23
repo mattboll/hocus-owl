@@ -16,10 +16,11 @@ mod session;
 mod stream;
 pub mod utf7;
 
-pub use connect::{Credentials, Server, Timeouts, connect};
+pub use connect::{Credentials, Server, Timeouts, connect, probe};
 pub use error::{Action, Class, Error, Kind, Result};
 pub use fetch::{Fetched, InternalDate, Item};
 pub use guard::{Wire, WireCounts};
 pub use session::{
     Examined, Fetching, Idled, Mailbox, MailboxStatus, Notices, Quota, ReadSession, Role,
 };
+pub use stream::Heard;

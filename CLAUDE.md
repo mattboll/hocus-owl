@@ -139,8 +139,8 @@ fixtures live in `crates/owl-bench/fixtures/<name>/`, each with its
 `SOURCE`. `Proxy::start(dovecot.addr())` puts the fault proxy, in the
 test's process, between client and server; the test scripts it (`cut`,
 `cut_after_answer("UID MOVE")`, `drop_command`, `delay`, `freeze`,
-`refuse`, `limit`, `cut_after_bytes`) and reads what it did (`record`,
-`wait_for`).
+`refuse`, `limit`, `cut_after_bytes`, `hide_in_answers`) and reads what
+it did (`record`, `wait_for`).
 
 Gmail without a Gmail server (copy.md section 13): `gmail_dovecot()`
 hides QRESYNC and adds All Mail as a virtual mailbox (`ALL_MAIL`), and
@@ -231,6 +231,11 @@ new mail to the store:
 cargo nextest run -p owl-sync new_mail_is_stored --no-capture
 ```
 
+The tests of the background process and of the MCP server share
+`crates/owl-harness`: the bench's sandbox with a configuration, stores
+seeded before the daemon runs, the daemon started and stopped by its PID,
+clients on its socket.
+
 Tests on the Gmail **test** account are `#[ignore]`d, named `gmail::…`,
 take the account from `owl_bench::gmail_test_account()`, and never run in
 CI (`[profile.ci]`'s default filter leaves them out). They take its token
@@ -240,8 +245,8 @@ address only, and refuse an account without the label
 `hocus-owl-test-account` (`owl_bench::labelled_test_account`), made by
 hand in Gmail's web page. `owl-sync`'s (`tests/gmail.rs`) copy into the
 test's sandbox, and keep up on the default schedule (a new mail within
-10 s is IDLE's); `owl-mcp`'s `gmail::mcp_reads` has the background
-process copy it (on the developer's session bus, for GNOME's accounts
+a minute is IDLE's, the delay printed); `owl-mcp`'s `gmail::mcp_reads`
+has the background process copy it (on the developer's session bus, for GNOME's accounts
 only), then reads it through `hocus-owl mcp`. Their "phone"
 (`owl_bench::GmailPhone`, a raw IMAP client) appends a small mail and
 sets the test label on it, as copy.md section 13 allows. Run them on
@@ -273,33 +278,58 @@ all). Tests start both programs from `cargo programs`' build with
 `Sandbox::ours` (a test fails when one is missing or older than its
 sources), in the sandbox, and stop them by PID.
 
-**Temporary, removed in Sprint 5** (copy.md section 11): `hocus-owl dev
-add-account --name NAME --address ADDRESS [--app-password] [--presence
-notify|window|on-demand]`, the developer command that adds an account until
-the window's "Ajouter un compte" replaces it. It asks the background process
-(`add_account`: signed in, surveyed, then the configuration and the keyring
-written by it alone, the survey kept in the store's `sync_state`;
-`start_copy` on "y", which moves its phase from `not_started` to
-`headers` and starts the copy); an app password is read from
-standard input, without echo at a terminal, never an argument. The daemon
-reaches GNOME's accounts and the keyring on `DBUS_SESSION_BUS_ADDRESS`, so
-by hand it runs on a sandbox and a bus of its own, never the session's.
-`OWL_TEST_IMAP=127.0.0.1:PORT` sends every account to that server in
-plaintext (loopback only: the tests' proxy); its tests are the daemon's
-`add_account::`.
+Adding an account is the background process's (copy.md section 11,
+window-reading.md section 8): `add_account`, signed in, surveyed, then
+the configuration and the keyring written by it alone, the survey kept in
+the store's `sync_state`; `start_copy`, the user's go, moves its phase
+from `not_started` to `headers` and starts the copy. The window signs in
+first (`try_sign_in`, an attempt held in memory) and adds from the
+attempt; the request's older form (address and sign-in at once) stays in
+the link. The daemon reaches GNOME's accounts and the keyring on
+`DBUS_SESSION_BUS_ADDRESS`, so by hand it runs on a sandbox and a bus of
+its own, never the session's. `OWL_TEST_IMAP=127.0.0.1:PORT` sends every
+account to that server in plaintext (loopback only: the tests' proxy);
+the tests are the daemon's `add_account::` and `window::`.
 
-**Also temporary, removed in Sprint 5** (search-mcp.md section 9; `src/dev/`,
-each saying so in its help and when run): `hocus-owl dev agents ACCOUNT
-[--read all|all-but-set-apart|nothing] [--agent NAME]` asks the background
-process (`set_agents_rights`, which alone writes `config.toml`), then prints,
-never runs, the `claude mcp add hocus-owl --scope project -- <absolute
-path>/hocus-owl mcp --agent NAME` line for the user to run in the agent's own
-folder; `hocus-owl dev search ACCOUNT|all QUERY` is the user's own search
-(`search` under a `cli` hello); `hocus-owl dev set-apart ACCOUNT --list`
-(`set_apart_list`, the user's alone: counts by reason, then each
-conversation's date, sender and subject) and `dev set-apart ACCOUNT
-CONVERSATION [--off]` (`set_apart`). Their tests are the daemon's `dev::`,
-with a `claude` on the `PATH` that must never run.
+The window's requests (window-reading.md section 14: `try_sign_in` and
+`add_account` by attempt, the settings, `remove_account`, `fetch_now`…) are
+tested in the daemon's `window::`. `OWL_TEST_DNS=FILE` gives `find_server`
+a test's DNS answers instead of the system's (JSON: `{"srv": {"domain":
+[{"priority", "weight", "port", "target"}]}, "mx": {"domain": ["host."]}}`):
+tests never ask a real DNS.
+
+The user's own requests the window sends (search-mcp.md section 9):
+`set_agents_rights` (which alone writes `config.toml`), `search` under a
+`window` or `cli` hello, `set_apart` and `set_apart_list` (the user's
+alone); their tests are the daemon's `user_requests::`. hocus-owl never
+runs `claude mcp add` (README.md has the line for the user).
+
+The reader (window-reading.md section 6, crate `owl-reader`) is
+`hocus-owl-reader`: Blitz in a process of its own, which first enters user
+and network namespaces (where the system refuses, it says so in its
+`ready` and runs without), cleans every body (ammonia and the CSS step),
+draws it in 512 px tiles, and reports the links it shows (deceptive ones by
+`owl-facts`), the characters it hides (counted for display only) and the
+body's AccessKit subtree, on its standard input and output. The window
+runs it with the library's `Reader`, taking the crate with
+`default-features = false` (no Blitz). `cargo programs` builds it, and its
+tests (`owl-reader`'s `reading::`, `network::`, `process::`) run it from
+there. Its budget (a short mail's first tile under 30 ms, a 300 KB
+newsletter's under 100 ms), on purpose, on a release build:
+
+```sh
+cargo build --release -p owl-reader
+taskset -c 0-3 cargo nextest run --release -p owl-reader process::budget --run-ignored only --no-capture
+```
+
+The tray icon (window-reading.md section 11, `src/tray/`) is a
+StatusNotifierItem on `DBUS_SESSION_BUS_ADDRESS`, none without it. A click
+tells a connected window (`hello` as `window`) the `show` event, or starts
+`hocus-owl-window [--account ID]` from beside the daemon, or the program
+`OWL_TEST_WINDOW` names. Its tests are the daemon's `tray::`, with a fake
+watcher on the bench's bus; the owl's pixmaps as PNG files, to look at:
+`OWL_SHOTS=/tmp/shots cargo nextest run -p owl-daemon tray::pixmap
+--run-ignored only`.
 
 Each open account has a sync in the background process (`src/syncing.rs`,
 copy.md section 10): a runner signs in and runs owl-sync's copy over the
@@ -312,10 +342,86 @@ owl-sync's `Runner`, whose
 carries each
 account's `sync` object, and subscribers get a `sync` event at most once
 a second. `hocus-owl status` says it in words (`--json` as objects,
-`--wire` with the IMAP verbs sent and refused); `hocus-owl copy
-pause|resume [ACCOUNT]` is the copy panel's button until Sprint 5. Each
+`--wire` with the IMAP verbs sent and refused, and a reader the system
+keeps out of its namespaces, as a window told it: `reader_refused`); the
+copy panel's Pause and Reprendre are the link's `copy`. Each
 account's `daily-budget-mb` (2000) sets its budget; its tests are the
 daemon's `sync::`.
+
+The words people read (window-reading.md section 3) are `owl-words`'
+catalogue: `words/en.toml` (the reference) and `words/fr.toml`, the same
+keys, compiled by its build script (`src/compile.rs`, ported from
+Hocuspanda's `hocus-words`) into `owl_words::<section>::<KEY>.get(lang)`
+for a text, `owl_words::<section>::<key>(lang, …)` for one with
+placeholders (a struct of named fields when several) or a plural (`{ one
+= "…", other = "…" }`, both forms in both files), and lists. The build
+stops on a key one file lacks, a placeholder the other does not have, or
+a plural without its forms, naming them; French's narrow no-break spaces
+are put by the compiler, so the files have plain ones. `Lang` comes from
+`LC_ALL`, `LC_MESSAGES`, `LANG` (`Lang::from_lookup` in tests);
+`owl_words::when` and `owl_words::number` write dates and numbers as the
+mockup does. The background process, the CLI and the MCP server speak
+English (`owl_secrets::words`, the daemon's status, `owl_query`'s
+`Display`); the window, the session's language.
+
+The window's list (window-reading.md section 5, `owl-window/src/list/`)
+reads a list's entries in one store read (`Reader::list`: the inbox's
+automated mail folded by source from two conversations on), then its
+rows on screen a page of 100 at a time (`Reader::rows`), in the kit's
+`VirtualList`. Its tests (`owl-window`'s `list::`) run the window's tasks
+with `common::drive`; its budget (a frame and a `j` over 50,000
+conversations, under 16 ms), on purpose, on lavapipe, never the GPU:
+
+```sh
+OWL_BUDGET_BACKEND=wgpu nogpu cargo nextest run --cargo-profile release -p owl-window budget:: --run-ignored only --no-capture
+```
+
+The window (window-reading.md, crate `owl-window`) is
+`hocus-owl-window`, which `hocus-owl` runs without argument (or tells the
+one open to show itself, through the background process's
+`show_window`). It opens the stores read-only, asks the background
+process for every change, and starts it from beside itself when none
+answers; it runs the reader from beside itself too. Build everything
+(`cargo build`) before running it by hand, always on a sandbox of its
+own: a short folder (`mktemp -d /tmp/owl-XXXX`: a socket's path stops at
+108 bytes, the scratchpad's is too long), and the compositor's socket
+named by its absolute path (the sandbox's `XDG_RUNTIME_DIR` is not the
+session's). Without a session bus it is dark, has no GNOME accounts and
+no screen reader; stop it, and the daemon it started, by their PIDs:
+
+```sh
+d=$(mktemp -d /tmp/owl-XXXX); mkdir -m 700 "$d/run"
+env -i PATH=/usr/bin:/bin HOME=$d XDG_RUNTIME_DIR=$d/run LANG=fr_FR.UTF-8 \
+    WAYLAND_DISPLAY=$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY target/debug/hocus-owl &
+```
+
+Its tests drive it headless (iced's simulator, tiny-skia), on seeded
+stores, against a fake or the bench's background process; the look is
+judged on screenshots, both themes and languages, on the mockup's world:
+
+```sh
+OWL_SHOTS=/tmp/shots cargo nextest run -p owl-window shots:: --run-ignored only
+```
+
+Screen readers (section 13, `src/a11y/`) get our own AccessKit tree,
+built from the model by each part (`Window::accessible`), handed to
+AT-SPI by `accesskit_unix` while an assistive technology listens; the
+reader's subtrees are grafted under their messages. AT-SPI's adapter
+drops a heading's level and a table's counts (AccessKit's issues 843,
+854, 871): the names say them meanwhile. The tree's tests are
+`accessible::`; through AT-SPI itself, on a bench bus with its own
+accessibility bus and registry (python3-gi and gir1.2-atspi-2.0
+needed), on purpose:
+
+```sh
+cargo nextest run -p owl-window atspi:: --run-ignored only --no-capture
+```
+
+`read_only::` runs every flow of the window over the bench's Dovecot and
+ends with each HIGHESTMODSEQ and flag unchanged and the journals empty.
+The reader process runs under the window; one that cannot enter its
+namespaces is said by `hocus-owl status` once a window told the
+background process (`reader_refused`).
 
 Paths: configuration `$XDG_CONFIG_HOME/hocus-owl/config.toml`; an
 account's store `$XDG_DATA_HOME/hocus-owl/<account id>/`; the socket

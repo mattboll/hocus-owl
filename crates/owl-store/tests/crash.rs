@@ -10,7 +10,7 @@ use std::time::Duration;
 use owl_store::faults::{Fault, arm};
 use owl_store::{Options, Pause, Put, PutError, Step, Store, StoreState};
 
-use crate::common::{Bench, Mail, Writer, account, assert_consistent, blob_files};
+use crate::common::{Bench, Mail, Writer, account, assert_consistent, blob_files, search};
 
 /// The child the tests below start and kill: writes messages `from..`,
 /// says how many it stored and how many were refused.
@@ -107,8 +107,8 @@ fn kill_at_each_step() {
 
         // Its index entry came with its row, or neither did.
         let mut store = bench.open();
-        let found = store.search(&Mail::new(3).token(), 10).unwrap();
-        assert_eq!(found.count, committed as u64, "{step:?}");
+        let found = search(&store, &Mail::new(3).token(), 10);
+        assert_eq!(found.messages, committed as u64, "{step:?}");
 
         // The store goes on: five more, the killed one among them.
         for n in 3..8 {

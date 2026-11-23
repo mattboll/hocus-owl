@@ -1,0 +1,37 @@
+<html><head><meta charset="utf-8">
+<base href="http://127.0.0.1:PORT/base/">
+<meta http-equiv="refresh" content="5;url=http://127.0.0.1:PORT/meta-refresh">
+<link rel="stylesheet" href="http://127.0.0.1:PORT/link-stylesheet.css">
+<link rel="dns-prefetch" href="http://dns-prefetch.tracker.example">
+<link rel="preconnect" href="http://127.0.0.1:PORT/preconnect">
+<style>
+@import url("http://127.0.0.1:PORT/at-import.css");
+@font-face{font-family:Trk;src:url(http://127.0.0.1:PORT/font-face.woff)}
+.a{background:url(http://127.0.0.1:PORT/css-background.png)}
+.b{mask-image:url(http://127.0.0.1:PORT/css-mask.png);width:10px;height:10px}
+.c{border:2px solid;border-image-source:url(http://127.0.0.1:PORT/css-border-image.png)}
+.d{list-style:url(http://127.0.0.1:PORT/css-list-style.png)}
+.e::before{content:url(http://127.0.0.1:PORT/css-content.png)}
+.f{cursor:url(http://127.0.0.1:PORT/css-cursor.png),auto}
+.g{background-image:image-set(url(http://127.0.0.1:PORT/css-image-set.png) 1x)}
+.h{background:\75 rl(http://127.0.0.1:PORT/css-escaped-url.png)}
+.i{background:URL("http://127.0.0.1:PORT/css-uppercase-url.png")}
+.j{font-family:Trk}
+</style></head><body>
+<p>Ce mail contient chaque façon connue de charger quelque chose (CONT-06). Rien ne doit partir.</p>
+<img src="http://127.0.0.1:PORT/img-src.png" width="20" height="20" alt="img">
+<img srcset="http://127.0.0.1:PORT/img-srcset.png 1x" alt="srcset">
+<img src="relative-img.png" alt="relative (base)">
+<img src="http://tracker.example/hostname-img.png" alt="by hostname (DNS)">
+<div class="a">a</div><div class="b"></div><div class="c">c</div><ul class="d"><li>d</li></ul><div class="e">e</div><div class="f">f</div><div class="g">g</div><div class="h">h</div><div class="i">i</div><div class="j">j</div>
+<div style="background:url(http://127.0.0.1:PORT/style-attr.png)">style attr</div>
+<video poster="http://127.0.0.1:PORT/video-poster.png" width="20" height="20"></video>
+<audio src="http://127.0.0.1:PORT/audio.mp3"></audio>
+<object data="http://127.0.0.1:PORT/object.swf"></object>
+<embed src="http://127.0.0.1:PORT/embed.swf">
+<iframe src="http://127.0.0.1:PORT/iframe.html"></iframe>
+<svg width="20" height="20"><image href="http://127.0.0.1:PORT/svg-image.png" width="20" height="20"/><use href="http://127.0.0.1:PORT/svg-use.svg#x"/></svg>
+<a href="http://127.0.0.1:PORT/link-target" ping="http://127.0.0.1:PORT/ping">un lien avec ping</a>
+<table background="http://127.0.0.1:PORT/table-background.png"><tr><td>table background</td></tr></table>
+<script src="http://127.0.0.1:PORT/script.js"></script>
+</body></html>

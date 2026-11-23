@@ -47,7 +47,7 @@ writing, no bubbles: absent, not greyed. The `dev` commands go.
 | `owl-reader` | `hocus-owl-reader`, lib | **New.** The reader process (Blitz); as a library, its protocol and client |
 | `owl-words` | lib | **New.** The words, French and English; `Lang` |
 | `owl-facts` | lib | **New.** What a row says of a message: rules as data, no I/O |
-| `owl-store` | lib | Migration 0005; the read-only API the window uses |
+| `owl-store` | lib | Migration 0006; the read-only API the window uses |
 | `owl-link`, `owl-daemon` | | The window's requests and events, the tray, live settings, the facts' rescan |
 | `owl-cli` | `hocus-owl` | Without argument, the window; `dev` and `copy` removed |
 
@@ -174,8 +174,10 @@ gardé ici" (SYNC-01), "trouvé dans le texte de <pièce jointe>".
 **Important, the red dot**: in Sprint 5, a person writes to you
 directly: the account's address (dots rule) in To, the sender not you,
 the message not automated (section 14). The reader says it ("Important :
-Gérard t'écrit directement"). Your rules and the assistant's mark come
-with Sprint 6. An important mail is never folded.
+Gérard t'écrit directement"). A suspect mail (both checks, section 6)
+is never important: no red dot, no line, never red in the tray. Your
+rules and the assistant's mark come with Sprint 6. An important mail is
+never folded.
 
 **Folds** (S8), generic only: nothing is specific to a population of
 senders (no list of known senders, no forge's own headers). In the
@@ -280,7 +282,9 @@ Sprint 3's visible text (from styles).
 1. *Authentication failing*: SPF, DKIM or DMARC failing in the account's
    own server's `Authentication-Results` (Gmail: the topmost with
    authserv-id `mx.google.com`; elsewhere the topmost naming the IMAP
-   server's domain; any other copy ignored).
+   server's domain, and only if it sits above every `Received` field:
+   the last hop added it, a sender's forged one is always below; any
+   other copy ignored).
 2. *A deceptive link*: its visible text is an address or a domain, its
    target's registrable domain differs (redirectors excepted).
 
@@ -476,6 +480,7 @@ a vendored copy, and meanwhile the node's name says them.
 | `desktop_accounts` (+ event) | GNOME's Google accounts with mail: id, address, Gmail or Workspace, already added |
 | `find_server {address}` | `{server, found_by: gmail\|srv\|mx\|guess, answered}` |
 | `try_sign_in {address, sign_in, goa_account?, server?, app_password?}` | `{attempt, gmail}`, then `survey` events; forgotten after 30 minutes or with its connection |
+| `forget_attempt {attempt}` | the attempt dropped and its password wiped at once: the sheet closed, or gone back, before `add_account` (added in #73) |
 | `add_account {attempt, name, colour, presence}` | Sprint 3's answer; the old form stays |
 | `set_account`, `set_apart_senders`, `set_agents {on}`, `allow_images` | sections 6 and 9, written to `config.toml` |
 | `reconnect {account, app_password?}` | signs in again |
@@ -499,7 +504,7 @@ standard headers only, never a list of known senders); *direct*
 *authentication* and *deceptive links* (section 6), from Sprint 3's
 visible text and links.
 
-**Migration 0005** (only adds, tested with rows): `messages` gains
+**Migration 0006** (only adds, tested with rows): `messages` gains
 `automated`, `direct`, `fold_source`, `fold_title`, `auth`,
 `deceptive_links`, `facts_version`; `meta.facts_version`. Facts commit with the message's
 index entry; older messages get them by a rescan, newest first, in small
@@ -525,8 +530,8 @@ under load before its merge.
 | What | Test |
 |---|---|
 | Words | the build refuses a missing key, a stray placeholder, a missing plural; `Lang` from the locale |
-| `owl-facts` | each rule's fixtures and near misses, French and English; a forged `Authentication-Results` below the server's ignored; a redirector not deceptive |
-| Store | migration 0005 keeps every row; facts in the write's transaction; the rescan resumes after a kill |
+| `owl-facts` | each rule's fixtures and near misses, French and English; a forged `Authentication-Results` below the server's ignored, and off Gmail one below a `Received`; a redirector not deceptive |
+| Store | migration 0006 keeps every row; facts in the write's transaction; the rescan resumes after a kill |
 | Daemon | each request through the link on the bench (Dovecot, the Gmail layer, the fake GOA, the private keyring): nothing written before `add_account`; an attempt dropped with its connection; removing with the copy kept or erased (folder gone, GOA untouched, keyring item gone); `fetch_now` in the ledger; `find_server` with the test's resolver; every `reason` |
 | Tray | a fake watcher on the bench's bus: registration and re-registration, the dot per presence, the tooltip, Activate sending `show` or starting the test's program |
 | Reader | CONT-06's vectors fetch nothing, and its network namespace is not the test's when it reports one; a click gives a link's target, a drag the selection; CONT-18's fixtures count their hidden characters; CONT-12's boxes stay in their tiles; a 700 px table scaled; the plain view's footnotes; CONT-63's subtree holds the heading's level, the link's target, the table's counts, the image's text; a killed reader restarted |

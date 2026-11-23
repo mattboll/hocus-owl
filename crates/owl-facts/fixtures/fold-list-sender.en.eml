@@ -1,0 +1,10 @@
+From: Grace Hopper <grace@navy.example>
+To: compilers@lists.example
+Subject: [compilers] Linker flags
+Date: Wed, 11 Nov 2026 09:00:00 -0500
+Message-ID: <linker-1@navy.example>
+List-Id: <compilers.lists.example>
+MIME-Version: 1.0
+Content-Type: text/plain; charset=utf-8
+
+Has anyone tried the new linker flags on the test machine?

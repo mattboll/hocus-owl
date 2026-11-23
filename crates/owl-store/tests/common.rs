@@ -274,3 +274,20 @@ impl Writer<'_> {
         (status, line)
     }
 }
+
+/// 21 November 2026: the clock a query's relative dates are read against.
+pub fn clock() -> owl_query::Clock {
+    owl_query::Clock::new(owl_query::Day::new(2026, 11, 21).unwrap())
+}
+
+/// `input` as the user types it in the search field.
+pub fn query(input: &str) -> owl_query::Query {
+    owl_query::parse(input, clock()).unwrap_or_else(|e| panic!("{input:?}: {e}"))
+}
+
+/// `input` searched as the user, a page of at most `limit`.
+pub fn search(store: &Store, input: &str, limit: u32) -> owl_store::Results {
+    store
+        .query(&query(input), &owl_store::Audience::User, limit, None)
+        .unwrap()
+}

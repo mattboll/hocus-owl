@@ -8,43 +8,52 @@ mod apart_list;
 mod blob;
 mod copy;
 mod error;
+mod facts;
 pub mod faults;
 mod fold;
+mod inbox;
 mod journal;
 mod keeping;
 mod ledger;
+mod lists;
 mod query;
 mod read;
 mod reader;
 mod reading;
+mod rescan;
 pub mod schema;
-mod search;
 mod store;
 mod threads;
 
-pub use apart::{Apart, ByHand, RescanAt, RescanPage, ToRecheck};
+pub use apart::{Apart, ByHand};
 pub use apart_list::{ApartCounts, ApartCursor, ApartList, ApartListed, ApartReason};
 pub use blob::hash_of;
 pub use copy::{
-    Adoptable, CopyPhase, CopyProgress, HeadersFloor, Listed, Placed, Queued, SyncState,
+    Adoptable, CopyPhase, CopyProgress, HeadersFloor, Listed, Placed, Queued, SyncState, Walk,
+    WantedAt,
 };
 pub use error::{OpenError, PutError, ReadError, StoreError};
 pub use faults::Step;
 pub use fold::{FOLD_VERSION, fold};
+pub use inbox::InboxUnread;
 pub use journal::{
     Change, ChangeKind, GestureError, MAX_CONVERSATIONS, MAX_PER_MINUTE, Pace, Record, RecordId,
     RecordState, Recorded, Refusal, Rights, Settled, Undone, UndoneHow, View, Who,
 };
 pub use keeping::{Applied, CaughtUp, Changed, Checkpoint};
 pub use ledger::{TransferId, TransferKind, WINDOW_SECS};
+pub use lists::{
+    AgentsApart, Entry, EntryKind, Fold, FoldMail, FoundIn, List, Listing, Places, RowRead,
+    Searched,
+};
 pub use query::{Audience, Conversation, ConversationId, Cursor, MAX_PAGE, PAGE, Results};
 pub use read::MessageState;
-pub use reader::Reader;
+pub use reader::{Reader, Trust};
 pub use reading::{
     AttachmentCursor, AttachmentPage, AttachmentRead, AttachmentScope, Brief, ConversationRead,
     MAX_ATTACHMENTS, MessageRead, Person, Summary,
 };
-pub use search::{Found, Hit};
+pub use rescan::{RescanAt, RescanPage, ToRecheck};
 pub use store::{
     Address, AddressRole, AttachmentId, Checked, Content, DEFAULT_RESERVE, DateSource, Fetch,
     NewAttachment, NewMessage, Options, Parsed, Pause, PendingAttachment, Put, Recovered,

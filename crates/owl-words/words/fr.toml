@@ -1,0 +1,556 @@
+# Français : les mêmes clés que en.toml, les mêmes paramètres. Écrit avec
+# des espaces simples : le catalogue met les espaces fines insécables
+# (avant : ; ! ? » %, après «).
+
+[date]
+weekdays = ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"]
+short_weekdays = ["lun.", "mar.", "mer.", "jeu.", "ven.", "sam.", "dim."]
+months = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"]
+short_months = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."]
+time = "{hour}:{minute:02}"
+yesterday = "hier"
+day_month = "{day} {month}"
+day_month_year = "{day} {month} {year}"
+weekday_day_month = "{weekday} {day} {month}"
+weekday_day_month_year = "{weekday} {day} {month} {year}"
+
+[date.header]
+today = "Aujourd’hui"
+yesterday = "Hier"
+this_week = "Cette semaine"
+earlier = "Plus tôt"
+
+[units]
+thousands = " "
+decimal = ","
+size = "{value} {unit}"
+size_units = ["o", "ko", "Mo", "Go", "To"]
+
+[duration]
+under_an_hour = "moins d’une heure"
+hours = { one = "environ {n} heure", other = "environ {n} heures" }
+a_day = "environ un jour"
+days = { one = "environ {n} jour", other = "environ {n} jours" }
+
+[state]
+up_to_date = "À jour"
+waiting_to_start = "Attend ton accord"
+connecting = "Connexion…"
+copying = "Copie {percent} %"
+paused = "Copie en pause"
+limited = "Reprend vers {at}"
+gmail_limit = "Gmail limite jusqu’à {at}"
+server_limit = "Le serveur limite jusqu’à {at}"
+offline = "Hors ligne"
+needs_sign_in = "À reconnecter"
+unavailable = "Ne peut pas se connecter"
+imap_off = "IMAP coupé dans Gmail"
+connections = "Une seule connexion"
+retry_at = "Nouvel essai à {at}"
+disk_full = "Disque plein"
+error = "Arrêté"
+incomplete = "Copie incomplète"
+stopped = "Arrêtée : {state}"
+
+[state.banner]
+waiting_to_start = "La copie de {name} attend ton accord"
+gmail_limit = "Gmail a suspendu les téléchargements de {address} jusque vers {at}"
+server_limit = "Le serveur a suspendu les téléchargements de {address} jusque vers {at}"
+offline = "Hors ligne depuis {at}"
+bug = "{name} s’est arrêté sur un bug de hocus-owl"
+sign_in = "{name} doit se reconnecter"
+quota_gmail = "Le stockage de Gmail de {name} est plein à plus de 90 %"
+quota_server = "Le stockage du serveur de {name} est plein à plus de 90 %"
+
+[state.action]
+see_before_copying = "Voir avant de copier"
+sign_in_again = "Se reconnecter"
+open_online_accounts = "Ouvrir les comptes en ligne de GNOME"
+imap_server = "Un serveur IMAP"
+create_app_password = "Créer un mot de passe d’application"
+paste_new = "Coller le nouveau"
+open_gmail_settings = "Ouvrir les réglages de Gmail"
+see_storage = "Voir le stockage Google"
+show_copy = "Voir où est la copie"
+copy_report = "Copier le rapport"
+
+# La barre de côté (window-reading.md, section 4).
+[sidebar]
+accounts = "Comptes"
+on_demand = "À la demande"
+kept = "Copies gardées"
+add_account = "Ajouter un compte"
+settings = "Régler {name}"
+open_in_gmail = "Ouvrir {name} dans Gmail"
+checked_at = "relevé à {at}"
+read_only = "lecture seule"
+
+# Le panneau de la copie (copy.md, section 6).
+[copy_panel]
+title = "Copie de {name}"
+percent = "{percent} %"
+headers = "Les en-têtes de tout"
+recent = "Les 30 derniers jours"
+rest = "Le reste, du plus récent au plus ancien"
+mails = { one = "{count} mail", other = "{count} mails" }
+of = "{done} sur {of}"
+left = "{duration} encore"
+budget = "24 h : {used} sur {of}"
+budget_spent = "{budget} téléchargés en 24 heures : la copie reprend vers {at}."
+pause = "Pause"
+resume = "Reprendre"
+
+[sign_in]
+goa_unavailable = "Les comptes en ligne de GNOME ne sont pas disponibles ici : {name} ne peut pas se connecter."
+goa_silent = "Les comptes en ligne de GNOME n’ont pas répondu : {name} ne peut pas se connecter pour l’instant. Nouvel essai."
+goa_missing = "{address} n’est plus dans les comptes en ligne de GNOME. Ajoute-le à nouveau, ou connecte-toi autrement."
+goa_mail_off = "Le courrier est désactivé pour {address} dans les comptes en ligne de GNOME."
+goa_attention = "Google demande de te reconnecter à {address}, dans les comptes en ligne de GNOME."
+password_refused = "{service} a refusé le mot de passe d’application de {address}. Changer le mot de passe du compte les révoque : crée-en un nouveau."
+app_password_required = "{service} veut un mot de passe d’application pour {address}, pas le mot de passe du compte."
+imap_off = "IMAP est désactivé pour {address} dans les réglages de Gmail (Transfert et POP/IMAP)."
+connections = "{service} a trop de connexions ouvertes pour {address}, celle du téléphone comprise. Nouvel essai avec une seule."
+server_limit = "{service} a suspendu les téléchargements de {address} jusque vers {until} ; le téléphone l’est peut-être aussi."
+certificate = "La connexion à {host} n’a pas pu être vérifiée, alors rien n’a été envoyé. Nouvel essai dans 30 minutes."
+offline = "Hors ligne : la copie de {name} se lit et se cherche ici."
+trying_again = "La connexion à {host} a échoué pendant que {name} se connectait. Nouvel essai."
+bug = "{name} s’est arrêté sur un bug de hocus-owl : {what}."
+unusable = "La réponse du serveur est inutilisable ({what}) : la copie de {name} s’est arrêtée. Nouvel essai dans 5 minutes."
+
+[sign_in.service]
+gmail = "Gmail"
+server = "Le serveur"
+
+[sheet]
+cancel = "Annuler"
+back = "Retour"
+next = "Suivant"
+later = "Plus tard"
+close = "Fermer"
+sign_in = "Se connecter"
+
+[account]
+name = "Nom"
+colour = "Couleur"
+presence = "Ce compte"
+notify = "Me prévient"
+notify_line = "le point de l’icône dit quand il y a du nouveau, rouge quand c’est important"
+window = "Dans la fenêtre seulement"
+window_line = "pas de point sur l’icône, rien ne t’interrompt ; il est là quand tu ouvres hocus-owl"
+on_demand = "À la demande"
+on_demand_line = "copié et cherchable ; relevé quand tu l’ouvres et toutes les 30 minutes ; ne prévient jamais"
+
+[add]
+title_first = "Ajouter un compte"
+title = "Ajouter un autre compte"
+desktop = "Un compte des comptes en ligne de ton bureau"
+desktop_line = "{kind} · dans les comptes en ligne du bureau"
+desktop_added = "{kind} · déjà dans hocus-owl"
+kind_gmail = "Gmail"
+kind_workspace = "Google Workspace"
+desktop_none = "Aucun compte pour l’instant."
+not_there = "Ton compte n’y est pas ?"
+add_online = "L’ajouter aux comptes en ligne"
+server_or = "Ou un serveur de courrier"
+server_only = "Un serveur de courrier"
+imap_line = "son adresse et son mot de passe ; le serveur est trouvé depuis l’adresse"
+goa_title = "Ajouter ton compte à GNOME"
+goa_wait = "Les comptes en ligne de GNOME sont ouverts, dans leur propre fenêtre. Choisis Google et connecte-toi : ton compte apparaîtra ici."
+goa_not_opened = "Les comptes en ligne de GNOME n’ont pas pu s’ouvrir."
+browser_not_opened = "Le navigateur n’a pas pu s’ouvrir."
+address = "Adresse"
+server = "Serveur"
+password = "Mot de passe"
+finding = "cherché depuis l’adresse…"
+found = "trouvé depuis l’adresse"
+found_silent = "trouvé depuis l’adresse, mais il ne répond pas"
+gmail_app_password = "Gmail demande un mot de passe d’application, pas celui du compte (validation en deux étapes d’abord)."
+create_it = "Le créer"
+password_refused = "Le serveur a refusé ce mot de passe."
+connections = "{service} a trop de connexions ouvertes pour {address}, celle du téléphone comprise : réessaie dans un moment."
+server_limit = "{service} a suspendu les téléchargements de {address} pour l’instant : réessaie plus tard."
+certificate = "La connexion à {host} n’a pas pu être vérifiée, alors rien n’a été envoyé."
+name_title = "Comment l’appeler ?"
+connected = "Connecté à {address}"
+name_placeholder = "Travail, Perso…"
+surveying = "Regarde ce que contient le compte…"
+mails = { one = "{count} mail", other = "{count} mails" }
+mails_size = { one = "{count} mail, {size}", other = "{count} mails, {size}" }
+before_title = "Avant de copier {name}"
+what = "Ce qui sera copié"
+what_gmail = "Tout le courrier du compte : {mails}, de « Tous les messages » et de la corbeille, avec leurs pièces jointes et leurs libellés. Le spam ({junk}) : leurs en-têtes seulement."
+what_server = "Tout le courrier du compte : {mails}, de toutes ses boîtes, avec leurs pièces jointes. Les indésirables ({junk}) : leurs en-têtes seulement."
+location = "Où"
+location_disk = "Sur cet ordinateur seulement, dans {path}, sur un disque où il reste {free}."
+location_only = "Sur cet ordinateur seulement, dans {path}."
+size = "La place"
+size_value = "Environ {size}."
+time = "Le temps"
+time_value = "D’abord les en-têtes de tout, en quelques minutes. Puis les 30 derniers jours ({recent}) : {recent_time}. Puis le reste, du plus récent au plus ancien : {all_time}, au plus {budget} par 24 heures."
+on_gmail = "Sur Gmail"
+on_server = "Sur le serveur"
+nothing_changes = "Rien ne change."
+only_reads = "La copie lit seulement : rien n’est marqué lu, rangé ni supprimé."
+storage = "Son stockage"
+storage_value = "{used} utilisés sur {limit}."
+storage_full = "Plein à {percent} % ({used} sur {limit}) : une fois plein, il refusera les nouveaux mails."
+warning = "Attention"
+all_mail_hidden = "Gmail cache « Tous les messages » à IMAP (ses réglages, Libellés, « Afficher dans IMAP ») : la copie ne sera pas complète tant qu’il est caché."
+folder_limit = "Gmail limite peut-être le nombre de mails qu’un dossier montre à IMAP (ses réglages, Transfert et POP/IMAP) : la copie ne sera pas complète tant qu’il le fait."
+not_now = "Pas maintenant"
+start = "Commencer la copie"
+
+[reconnect]
+title = "Se reconnecter à {name}"
+wait = "Les comptes en ligne de GNOME sont ouverts, dans leur propre fenêtre. Reconnecte {address} là-bas, puis reviens ici."
+password_title_gmail = "Un nouveau mot de passe d’application pour {name}"
+password_title = "Un nouveau mot de passe pour {name}"
+done_title = "{name} est reconnecté"
+done = "La copie reprend où elle en était."
+
+# Régler un compte (window-reading.md, section 9) : sa connexion, son nom,
+# sa couleur, ce qu’il fait, ce que les agents en lisent, le retirer ; une
+# copie gardée.
+[settings]
+title = "Régler {name}"
+by_goa = "par les comptes en ligne de GNOME"
+by_app_password = "par un mot de passe d’application, dans le trousseau"
+by_password = "par un mot de passe, dans le trousseau"
+agents_read = "Ce que les agents (MCP) peuvent lire dans {name}"
+read_all = "Tout"
+read_all_line = "ils y cherchent et y lisent tout"
+read_most = "Tout, sauf ce qui est mis à part"
+read_most_line = "d’un mail mis à part, les agents ne voient que l’expéditeur et la date"
+read_nothing = "Rien"
+read_nothing_line = "le choix d’un nouveau compte : les agents voient son nom, et que tu l’as fermé, rien d’autre"
+set_apart = "Mis à part pour les agents"
+secrets = "Les mots de passe, codes et clés"
+secrets_line = "« mot de passe : », « code de vérification », une clé privée, un fichier .kdbx ou .pem… ; « code review » ou « code postal » ne comptent pas"
+confidential = "Ce qui est marqué confidentiel"
+confidential_line = "« confidentiel », « NDA », « ne pas diffuser » dans l’objet ou sur une ligne à part ; les mentions légales en bas des mails ne comptent pas"
+senders = "Et tout ce qui vient de ces expéditeurs"
+sender_placeholder = "une adresse, ou @domaine"
+add_sender = "Ajouter"
+apart_count = { one = "Dans {name}, {count} conversation est mise à part", other = "Dans {name}, {count} conversations sont mises à part" }
+apart_why = "{counted} : {reasons}."
+apart_alone = "{counted}."
+apart_secret = { one = "{count} mot de passe ou code", other = "{count} mots de passe ou codes" }
+apart_confidential = { one = "{count} confidentielle", other = "{count} confidentielles" }
+apart_sender = "{count} de ces expéditeurs"
+apart_by_hand = { one = "{count} mise à part à la main", other = "{count} mises à part à la main" }
+apart_unsure = { one = "{count} qui n’a pas pu être vérifiée", other = "{count} qui n’ont pas pu être vérifiées" }
+apart_unchecked = { one = "{count} pas encore vérifiée", other = "{count} pas encore vérifiées" }
+see_which = "Voir lesquelles"
+agents_on = "Les agents, dans tous les comptes"
+agents_cut = "Les agents sont coupés, dans tous les comptes"
+cut_all = "Tout couper"
+plug_back = "Rebrancher"
+remove = "Retirer {name} de hocus-owl"
+remove_button = "Retirer…"
+remove_title = "Retirer {name} de hocus-owl ?"
+nothing_deleted = "Rien ne change. Aucun mail n’est supprimé sur le serveur."
+this_computer = "Cet ordinateur"
+no_longer = "hocus-owl ne se connecte plus à {address}, ne le relève plus et ne prévient plus."
+stays_in_gnome = "Le compte reste dans les comptes en ligne de GNOME."
+app_password_leaves = "Son mot de passe d’application quitte le trousseau."
+password_leaves = "Son mot de passe quitte le trousseau."
+its_copy = "La copie de {name} ({size})"
+keep = "La garder, en lecture seule"
+keep_line = "elle reste une archive : tu peux encore y chercher et lire, et l’effacer plus tard"
+erase = "L’effacer de cet ordinateur"
+erase_line_gmail = "{size} libérés ; les mails restent sur Gmail"
+erase_line_server = "{size} libérés ; les mails restent sur le serveur"
+remove_go = "Retirer {name}"
+kept_title = "{name}, copie gardée"
+kept_gmail = "Plus reliée à Gmail : une archive en lecture seule de {address}, {size} sur cet ordinateur."
+kept_server = "Plus reliée au serveur : une archive en lecture seule de {address}, {size} sur cet ordinateur."
+reconnect = "Reconnecter le compte"
+erase_copy = "Effacer la copie"
+erase_title = "Effacer la copie de {name} ?"
+erased_here = "Sa copie et son dossier sont effacés : {size} libérés."
+
+[status]
+connecting = "{name} se connecte à son serveur."
+waiting_to_start = "La copie de {name} attend ton accord : rien n’est copié avant."
+copying = "Copie {what} : {done} sur {of}."
+paused = "La copie de {name} est en pause : plus rien n’est téléchargé avant que tu la reprennes."
+paused_kept = "La copie de {name} est en pause : plus rien n’est téléchargé avant que tu la reprennes, même après un redémarrage."
+resumes = "La copie de {name} reprend."
+budget_spent = "La copie de {name} a téléchargé ses {budget} des dernières 24 heures : elle reprend vers {at}."
+maybe_hidden = "Tout ce que le serveur montre de {name} est là, mais Gmail en cache peut-être une partie à IMAP : la copie n’est pas complète tant que ses réglages le font."
+up_to_date = "{name} est à jour : chaque mail est là."
+disk_full = "Le disque est plein : plus aucun mail n’est copié dans ce compte tant que la place ne revient pas."
+disk_error = "Le disque a refusé une écriture : plus aucun mail n’est copié dans ce compte tant qu’il refuse."
+connection_broke = "La connexion a coupé pendant la copie de {name}. Nouvel essai."
+store_refused = "La copie de {name} s’est arrêtée : sa copie locale a refusé ({error}). Nouvel essai dans 5 minutes."
+
+[status.phase]
+headers = "des en-têtes"
+recent = "des 30 derniers jours"
+rest = "du reste, du plus récent au plus ancien"
+
+[status.cli]
+no_account = "Le processus de fond tourne, sans compte pour l’instant."
+account = "{who} : {said}"
+copying = "copie {what}, {done} sur {of} ; {budget}"
+left = " ; encore {left}"
+budget = "{used} des {of} du jour"
+held = { one = "{id} : {messages} mail ici, {size} sur le disque.", other = "{id} : {messages} mails ici, {size} sur le disque." }
+nothing_sent = "Réseau : rien d’envoyé."
+sent = "Envoyées : {verbs}."
+refused = "Refusées : {verbs}."
+received = "Reçu : {size}."
+none = "aucune"
+reader_refused = "Le lecteur de la fenêtre tourne sans espaces de noms à lui : le système les a refusés (errno {errno}). Il ne contient toujours aucun code réseau."
+
+[query]
+empty = "Tape un mot ou un filtre."
+too_long = "Une recherche tient en {max} caractères au plus."
+too_many_parts = "Une recherche tient en {max} mots et filtres au plus."
+or = "OR n’est pas encore pris en charge : chaque mot doit correspondre."
+parentheses = "Les parenthèses ne sont pas encore prises en charge : chaque mot doit correspondre."
+braces = "Les accolades {{ }} ne sont pas encore prises en charge : chaque mot doit correspondre."
+from = "from: veut un nom ou une adresse, comme from:helene ou from:ateliers-vauquois.example."
+to = "to: veut un nom ou une adresse, comme to:helene."
+subject = "subject: veut un mot, ou des mots entre guillemets, comme subject:\"compte rendu\"."
+filename = "filename: veut un nom ou une extension, comme filename:pdf."
+label = "label: veut un libellé, comme label:projets/ete."
+has = "has: prend attachment."
+is = "is: prend unread ou read."
+in = "in: prend inbox, sent, drafts, trash, spam ou anywhere."
+no_date = "{name}: veut une date comme 2024-03-05, 05/03/2024, mars 2024 ou 2024."
+not_a_date = "{name}: veut une date comme 2024-03-05, 05/03/2024, mars 2024 ou 2024 ; {value} n’est pas une date."
+age = "{name}: veut un âge comme 7d (jours), 2w (semaines), 3m (mois) ou 1y (années)."
+two_digit_year = "{name}: veut l’année en quatre chiffres, comme 05/03/2024 ; {value} peut être plus d’une date."
+
+# La recherche dans la fenêtre (window-reading.md, section 7) : sa tête,
+# ses erreurs, la liste des opérateurs, ce que dit une ligne.
+[search]
+not_run = "Pas lancée"
+conversations = { one = "{n} conversation", other = "{n} conversations" }
+messages = { one = "{n} message", other = "{n} messages" }
+all_accounts = "Tous les comptes"
+# À côté du compte de la tête.
+everywhere = "tous les comptes"
+clear = "Effacer"
+nothing = "Rien pour « {query} »"
+found_in = "trouvé dans le texte de {name}"
+# La ligne du lecteur, puis le texte autour des mots.
+found_text = "Trouvé dans le texte de {name} :"
+excerpt = "« {excerpt} »"
+filters = "Les filtres s’écrivent en anglais ; les dates en français ou en chiffres, le jour avant le mois."
+bins = "La corbeille et le spam seulement avec in:trash, in:spam ou in:anywhere. Pas encore : OR, les parenthèses."
+
+# La liste des opérateurs, sous une erreur ou rien de trouvé : ce qui
+# s'écrit, puis ce que ça fait.
+[search.operators]
+phrase = "\"une phrase\""
+phrase_does = "ces mots, dans cet ordre"
+prefix = "fact*"
+prefix_does = "le début d’un mot"
+except = "-mot"
+except_does = "sauf ce mot (ou -from:…)"
+people = "from: to: subject:"
+people_does = "de, à, l’objet"
+attachment = "has:attachment filename:pdf"
+attachment_does = "avec pièce jointe, par son nom"
+unread = "is:unread"
+unread_does = "non lus"
+place = "in:sent label:clients"
+place_does = "un dossier, un libellé de Gmail"
+dates = "before: after:"
+dates_does = "2024-03-05, 05/03/2024, mars 2024, 2024, hier"
+ages = "older_than: newer_than:"
+ages_does = "7d, 2w, 6m, 1y"
+
+# Un morceau de la requête dans une étiquette : le mot de son opérateur,
+# puis sa valeur.
+[search.chip]
+except = "sauf"
+from = "de"
+to = "à"
+subject = "objet"
+filename = "fichier"
+label = "libellé"
+attachment = "avec pièce jointe"
+unread = "non lus"
+read = "lus"
+inbox = "dans la boîte"
+sent = "envoyés"
+drafts = "brouillons"
+trash = "corbeille"
+spam = "spam"
+anywhere = "partout"
+before = "avant"
+after = "depuis"
+older_than = "il y a plus de"
+newer_than = "depuis moins de"
+prefix = "{stem}…"
+phrase = "« {words} »"
+today = "aujourd’hui"
+yesterday = "hier"
+day = "le {day} {month} {year}"
+month = "{month} {year}"
+days = { one = "{n} jour", other = "{n} jours" }
+weeks = { one = "{n} semaine", other = "{n} semaines" }
+months = { one = "{n} mois", other = "{n} mois" }
+years = { one = "{n} an", other = "{n} ans" }
+
+[tray]
+important = { one = "{name} : {n} important non lu", other = "{name} : {n} importants non lus" }
+unread = { one = "{name} : {n} non lu", other = "{name} : {n} non lus" }
+all_read = "{name} : tout est lu"
+
+[window]
+search = "Chercher"
+search_in = "Chercher dans {name} : des mots, from:, has:attachment, after:mars 2024…"
+daemon_gone = "Le processus de fond de hocus-owl s’est arrêté"
+reconnecting = "Nouvel essai toutes les 2 secondes."
+daemon_not_started = "Le processus de fond de hocus-owl n’a pas démarré"
+retry = "Réessayer"
+step = "{at} sur {of}"
+
+# Les listes (window-reading.md, section 5) : leurs noms (aussi les
+# places de la barre de côté) et ce que dit une ligne.
+[list]
+inbox = "Boîte de réception"
+sent = "Envoyés"
+all_mail = "Tout le courrier"
+set_apart = "Pas pour les agents"
+to = "À : {name}"
+not_copied = "texte pas encore copié"
+suspect = "suspect"
+apart = "pas pour les agents"
+gone_gmail = "plus sur Gmail · gardé ici"
+gone_server = "plus sur le serveur · gardé ici"
+
+# Pourquoi les agents ne lisent pas une conversation (search-mcp.md,
+# section 7).
+[apart]
+secret = "il contient un mot de passe ou un code"
+confidential = "il est marqué confidentiel"
+sender = "son expéditeur est dans ta liste"
+by_hand = "tu l’as mis à part à la main"
+unsure = "il n’a pas pu être vérifié"
+unchecked = "pas encore vérifié"
+
+# Le lecteur (window-reading.md, section 6) : les lignes de faits d’une
+# conversation, ses messages, ce que la fenêtre dit d’un mail hors de lui.
+[reader]
+plain_text = "Texte brut"
+not_for_agents = "Pas pour les agents"
+this_mail = "Ce mail"
+all_from = "Tout ce qui vient de {who}"
+me = "Toi"
+to = "à {who}"
+to_you = "à toi"
+important = "Important : {name} t’écrit directement"
+unread_gmail = "Non lu sur Gmail"
+unread_server = "Non lu sur le serveur"
+apart = "Pas pour les agents : {reasons}"
+gone_gmail = "Plus sur Gmail : supprimé ailleurs, gardé ici"
+gone_server = "Plus sur le serveur : supprimé ailleurs, gardé ici"
+open_in_gmail = "Ouvrir dans Gmail"
+images_blocked = { one = "Image à distance bloquée ({n})", other = "Images à distance bloquées ({n})" }
+show_once = "Afficher pour ce mail"
+show_always = "toujours pour {address}"
+images_shown_once = "Images à distance affichées pour ce mail"
+images_shown_for = "Images à distance affichées pour {address}"
+block_again = "Les bloquer à nouveau"
+images_failed = { one = "{n} image n’a pas pu venir", other = "{n} images n’ont pas pu venir" }
+hidden_text = { one = "Texte caché : {n} caractère", other = "Texte caché : {n} caractères" }
+checked_here = "Deux choses vérifiées sur cet ordinateur"
+auth_gmail = "Gmail n’a pas pu vérifier cet expéditeur : {methods} en échec."
+auth_server = "Le serveur n’a pas pu vérifier cet expéditeur : {methods} en échec."
+and = "et"
+deceptive = "Un lien affiche {text} et mène à {target}."
+text_says_lead = "Le texte dit {text} ; le lien mène à {target}."
+redirector = "Par {name}, un redirecteur de suivi"
+text_says = "le texte dit {domain}"
+link_title = "Ce lien ne va pas où il le dit"
+link_shows = "Le texte affiche"
+link_leads = "Il mène à"
+open_anyway = "Ouvrir quand même dans le navigateur"
+do_not_open = "Ne pas ouvrir"
+headers_only = "Seul son en-tête est copié."
+fetch_now = "Le copier maintenant"
+damaged = "Ce mail est abîmé : des parties peuvent manquer"
+encrypted = "Message chiffré"
+not_shown = "Ce mail ne s’affiche pas"
+open = "Ouvrir"
+save = "Enregistrer…"
+saved = "Enregistré dans {path}"
+open_failed = "La pièce jointe n’a pas pu s’ouvrir."
+save_failed = "La pièce jointe n’a pas pu être enregistrée."
+link_failed = "Le navigateur n’a pas pu s’ouvrir."
+text_ok = "texte lu ici, cherchable"
+text_image = "image : pas de texte"
+text_none = "pas de texte"
+text_pending = "texte en cours de lecture"
+text_big = "trop gros pour lire son texte"
+text_encrypted = "chiffré : son nom seulement"
+text_failed = "texte illisible : son nom seulement"
+
+[refusal]
+protocol = "Le processus de fond de hocus-owl est d’une autre version : redémarre-le."
+no_such_account = "Ce compte n’est plus dans hocus-owl."
+account_error = "La copie de ce compte ne s’ouvre pas."
+store_error = "La copie sur cet ordinateur a refusé."
+stopping = "hocus-owl s’arrête."
+bad_account = "Cette adresse ne peut pas être ajoutée."
+not_signed_in = "La connexion n’a pas abouti."
+survey_failed = "Le serveur n’a pas dit ce que contient son courrier."
+keyring = "Le trousseau a refusé le mot de passe."
+config = "Les réglages n’ont pas pu être écrits."
+no_such_conversation = "Cette conversation n’est plus là."
+kept = "Une copie gardée ne change plus : reconnecte le compte, ou efface la copie."
+not_kept = "Seule une copie gardée s’efface : retire d’abord le compte."
+no_such_attempt = "Cette connexion a expiré : recommence."
+bad_setting = "Ce réglage n’est pas valable."
+images_refused = "Ce mail ne prouve pas qui l’envoie : ses images ne s’affichent pas toujours."
+not_connected = "Ce compte n’est pas connecté pour l’instant."
+erase_failed = "La copie n’a pas pu être effacée."
+not_on_server = "Ce mail n’est plus sur le serveur."
+disk_full = "Le disque est plein."
+other = "hocus-owl n’a pas pu le faire."
+
+# Ce que la fenêtre dit aux lecteurs d’écran au-delà de ce qu’elle montre
+# (window-reading.md, section 13).
+[a11y]
+reader = "Lecture"
+unread = "non lu"
+important = "important"
+unread_n = { one = "{n} non lu", other = "{n} non lus" }
+important_n = { one = "{n} important", other = "{n} importants" }
+folded = { one = "{n} mail replié", other = "{n} mails repliés" }
+# Dits dans le nom tant qu’AT-SPI perd le niveau et les comptes (les deux
+# manques du spike 3, ceux d’AccessKit).
+level = "titre de niveau {level}"
+table = "tableau"
+rows = { one = "{n} ligne", other = "{n} lignes" }
+columns = { one = "{n} colonne", other = "{n} colonnes" }
+attachment = "pièce jointe {name}"
+enter = "Entrée"
+escape = "Échap"
+space = "Espace"
+
+# La feuille des raccourcis, sur `?` (window-reading.md, section 12) : ses
+# groupes, puis une ligne par touche. Pas les touches des sprints 6 et 7.
+[keys]
+title = "Raccourcis"
+read = "Lire"
+search = "Chercher"
+next = "conversation suivante"
+previous = "précédente"
+open = "ouvrir"
+fold = "déplier ou replier un pli"
+back = "revenir à la liste"
+plain = "texte brut d’un mail mis en page, et retour"
+scroll = "faire défiler le mail"
+links = "lien suivant ou précédent"
+copy = "copier la sélection"
+accounts = "changer de compte"
+find = "chercher"
+run = "lancer la recherche"
+leave = "revenir à la boîte"
+keys = "ces raccourcis"

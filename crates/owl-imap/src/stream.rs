@@ -4,8 +4,10 @@
 use std::fmt;
 use std::io;
 use std::pin::Pin;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::task::{Context, Poll, ready};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::net::TcpStream;
@@ -22,6 +24,36 @@ pub(crate) enum Transport {
     Tls(Box<TlsStream<TcpStream>>),
 }
 
+/// When a connection last heard from its server, readable while its
+/// session is busy: another task may judge it silent (#84).
+#[derive(Debug, Clone)]
+pub struct Heard {
+    base: Instant,
+    /// Nanoseconds from `base`.
+    at: Arc<AtomicU64>,
+}
+
+impl Heard {
+    fn new() -> Heard {
+        Heard {
+            base: Instant::now(),
+            at: Arc::new(AtomicU64::new(0)),
+        }
+    }
+
+    /// Bytes came now.
+    fn mark(&self) {
+        let nanos = u64::try_from(self.base.elapsed().as_nanos()).unwrap_or(u64::MAX);
+        self.at.store(nanos, Ordering::Relaxed);
+    }
+
+    /// When bytes last came from the server (or the connection began).
+    pub fn last(&self) -> Instant {
+        let since = Duration::from_nanos(self.at.load(Ordering::Relaxed));
+        self.base.checked_add(since).unwrap_or(self.base)
+    }
+}
+
 /// What the IMAP library reads and writes through.
 pub struct Guarded {
     inner: Transport,
@@ -31,7 +63,7 @@ pub struct Guarded {
     out: Vec<u8>,
     /// When bytes last came from the server: a long answer that keeps
     /// coming is not a dead link.
-    last_read: Instant,
+    heard: Heard,
     /// Bytes read on this connection: what a command cost, for the
     /// budget's ledger (copy.md section 6).
     received: u64,
@@ -45,7 +77,7 @@ impl Guarded {
             guard: Guard::new(wire.clone()),
             wire,
             out: Vec::new(),
-            last_read: Instant::now(),
+            heard: Heard::new(),
             received: 0,
         }
     }
@@ -55,7 +87,11 @@ impl Guarded {
     }
 
     pub(crate) fn last_read(&self) -> Instant {
-        self.last_read
+        self.heard.last()
+    }
+
+    pub(crate) fn heard(&self) -> &Heard {
+        &self.heard
     }
 
     pub(crate) fn refusal(&self) -> Option<&Refusal> {
@@ -111,7 +147,7 @@ impl AsyncRead for Guarded {
         })?;
         let read = buf.filled().len() - before;
         if read > 0 {
-            this.last_read = Instant::now();
+            this.heard.mark();
             this.received += read as u64;
             this.wire.received(read);
         }

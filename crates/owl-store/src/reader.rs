@@ -6,14 +6,14 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use owl_types::{AccountId, LocalId};
-use rusqlite::{Connection, OpenFlags};
+use rusqlite::{Connection, OpenFlags, OptionalExtension};
 
 use crate::DATABASE;
 use crate::error::{OpenError, ReadError, StoreError};
+use crate::inbox::{self, InboxUnread};
 use crate::journal::{self, Change, View};
 use crate::read::{self, MessageState};
 use crate::schema::{self, LATEST};
-use crate::search::{self, Found};
 use crate::store::check_account;
 
 /// Short transactions; a reader waits this long for the writer's
@@ -28,8 +28,9 @@ pub struct Reader {
 }
 
 impl Reader {
-    /// Refuses a store that is missing, another account's, or at another
-    /// schema version than this program's: only the writer migrates.
+    /// Opened read-only (`SQLITE_OPEN_READ_ONLY`, `query_only`). Refuses a
+    /// store that is missing, another account's, or at another schema
+    /// version than this program's: only the writer migrates.
     pub fn open(dir: &Path, account: &AccountId) -> Result<Reader, OpenError> {
         let path = dir.join(DATABASE);
         if !path.is_file() {
@@ -44,6 +45,9 @@ impl Reader {
         .map_err(StoreError::sqlite("opening the database read-only"))?;
         db.busy_timeout(BUSY)
             .map_err(StoreError::sqlite("setting the busy timeout"))?;
+        // Belt and braces: a statement that would write fails too.
+        db.pragma_update(None, "query_only", true)
+            .map_err(StoreError::sqlite("making the reader query-only"))?;
         let version = schema::version(&db)?;
         if version > LATEST {
             return Err(OpenError::Newer {
@@ -62,10 +66,6 @@ impl Reader {
             dir: dir.to_owned(),
             db,
         })
-    }
-
-    pub fn search(&self, query: &str, limit: u32) -> Result<Found, StoreError> {
-        search::search(&self.db, query, limit)
     }
 
     /// A parsed query's conversations, for `audience`, a page of at most
@@ -144,6 +144,54 @@ impl Reader {
         crate::apart_list::list(&self.db, mask, senders, limit, cursor)
     }
 
+    /// A list's entries, newest first, the inbox's automated mail folded
+    /// by source (window-reading.md, section 5). `apart`: what agents do
+    /// not read of the account, when they read all but that; the rows'
+    /// chip and the "set apart" list read it.
+    pub fn list(
+        &self,
+        list: crate::List,
+        apart: Option<&crate::AgentsApart>,
+    ) -> Result<crate::Listing, StoreError> {
+        crate::lists::listing(&self.db, list, apart)
+    }
+
+    /// A search's list for the window, its entries newest first (rows
+    /// come by [`Reader::rows`]); `apart` as for [`Reader::list`].
+    pub fn searched(
+        &self,
+        query: &owl_query::Query,
+        apart: Option<&crate::AgentsApart>,
+    ) -> Result<crate::Searched, StoreError> {
+        crate::lists::searched(&self.db, query, apart)
+    }
+
+    /// Where `query`'s words were found in `messages` when only an
+    /// attachment's text holds them.
+    pub fn found_in(
+        &self,
+        query: &owl_query::Query,
+        messages: &[LocalId],
+    ) -> Result<Vec<crate::FoundIn>, StoreError> {
+        crate::lists::found_in(&self.db, query, messages)
+    }
+
+    /// The sidebar's counts of the account's places; `apart` as for
+    /// [`Reader::list`].
+    pub fn places(&self, apart: Option<&crate::AgentsApart>) -> Result<crate::Places, StoreError> {
+        crate::lists::places(&self.db, apart)
+    }
+
+    /// The rows of `asked` (a conversation and the message it shows), in
+    /// that order: a page of a list.
+    pub fn rows(
+        &self,
+        asked: &[(crate::ConversationId, LocalId)],
+        apart: Option<&crate::AgentsApart>,
+    ) -> Result<Vec<crate::RowRead>, StoreError> {
+        crate::lists::rows(&self.db, asked, apart)
+    }
+
     /// The raw bytes, checked against their hash. A damaged message is
     /// only reported: marking it is the writer's.
     pub fn read_raw(&self, id: LocalId) -> Result<Vec<u8>, ReadError> {
@@ -152,6 +200,12 @@ impl Reader {
 
     pub fn count(&self) -> Result<u64, StoreError> {
         read::count(&self.db)
+    }
+
+    /// The inbox's unread conversations, and the important ones among
+    /// them: the tray's dot.
+    pub fn inbox_unread(&self) -> Result<InboxUnread, StoreError> {
+        inbox::inbox_unread(&self.db)
     }
 
     pub fn message_state(&self, id: LocalId) -> Result<Option<MessageState>, StoreError> {
@@ -170,5 +224,70 @@ impl Reader {
 
     pub fn last_seq(&self) -> Result<i64, StoreError> {
         journal::last_seq(&self.db)
+    }
+
+    /// The survey's facts, as the writer kept them (JSON), for "Avant de
+    /// copier" while the copy waits for the user's go.
+    pub fn survey(&self) -> Result<Option<String>, StoreError> {
+        self.db
+            .query_row("SELECT survey FROM sync_state WHERE id = 1", [], |r| {
+                r.get(0)
+            })
+            .optional()
+            .map(Option::flatten)
+            .map_err(StoreError::sqlite("reading the survey's facts"))
+    }
+
+    /// Gmail's conversation id of a message (`X-GM-THRID`): its page in
+    /// Gmail's web. `None` off Gmail, or for no such message.
+    pub fn gm_thrid(&self, id: LocalId) -> Result<Option<u64>, StoreError> {
+        let thrid: Option<Option<i64>> = self
+            .db
+            .query_row("SELECT gm_thrid FROM messages WHERE id = ?1", [id.0], |r| {
+                r.get(0)
+            })
+            .optional()
+            .map_err(StoreError::sqlite("reading a message's Gmail conversation"))?;
+        Ok(thrid.flatten().map(|t| t as u64))
+    }
+
+    /// Who a message says it is from and what its facts say of that: its
+    /// first `From` address, the account's server's authentication, its
+    /// deceptive links (window-reading.md, section 6). `None` for no such
+    /// message.
+    pub fn trust(&self, id: LocalId) -> Result<Option<Trust>, StoreError> {
+        let err = StoreError::sqlite("reading what a message's sender proves");
+        let row: Option<(Option<String>, Option<String>, Option<String>)> = self
+            .db
+            .query_row(
+                "SELECT (SELECT address FROM addresses WHERE message = m.id AND role = 'from'
+                         ORDER BY rowid LIMIT 1),
+                        m.auth, m.deceptive_links
+                 FROM messages m WHERE m.id = ?1",
+                [id.0],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .optional()
+            .map_err(err)?;
+        Ok(row.map(|(from, auth, deceptive)| Trust {
+            from,
+            auth: auth.as_deref().map(owl_facts::Auth::from_column),
+            deceptive_links: owl_facts::links::from_column(deceptive.as_deref().unwrap_or("")),
+        }))
+    }
+}
+
+/// What a message proves of its sender ([`Reader::trust`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Trust {
+    pub from: Option<String>,
+    pub auth: Option<owl_facts::Auth>,
+    pub deceptive_links: Vec<owl_facts::Deception>,
+}
+
+impl Trust {
+    /// "Suspect" needs both checks (choice 8).
+    pub fn suspect(&self) -> bool {
+        self.auth.as_ref().is_some_and(owl_facts::Auth::fails) && !self.deceptive_links.is_empty()
     }
 }

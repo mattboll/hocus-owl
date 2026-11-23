@@ -14,7 +14,7 @@ use serde_json::Value;
 use tokio::io::{AsyncWriteExt, BufReader};
 use tokio::net::unix::{OwnedReadHalf, OwnedWriteHalf};
 use tokio::net::{UnixListener, UnixStream};
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, watch};
 
 use crate::frame::{self, Read};
 use crate::message::{
@@ -33,6 +33,10 @@ pub trait Handler: Send + Sync + 'static {
     /// why it is refused.
     fn welcome(&self, hello: &Hello) -> impl Future<Output = Result<Vec<StoreAt>, Problem>> + Send;
 
+    /// A client welcomed: a handler that pushes to clients unasked (a
+    /// window told to show itself) keeps it.
+    fn joined(&self, _peer: &Peer) {}
+
     /// A request's answer: its `ok` value, or an error.
     fn request(
         &self,
@@ -48,6 +52,8 @@ pub struct Peer {
     hello: Arc<Hello>,
     pid: Option<i32>,
     outbox: mpsc::WeakSender<String>,
+    /// Closed when the connection ends.
+    alive: watch::Receiver<()>,
 }
 
 impl Peer {
@@ -71,6 +77,18 @@ impl Peer {
     /// Whether the client is gone.
     pub fn is_gone(&self) -> bool {
         self.outbox.upgrade().is_none_or(|tx| tx.is_closed())
+    }
+
+    /// Ends when the client's connection has ended: what a client was
+    /// given for its connection's life is then forgotten.
+    pub async fn left(&self) {
+        let mut alive = self.alive.clone();
+        while alive.changed().await.is_ok() {}
+    }
+
+    /// Whether `other` is this same connection.
+    pub fn same(&self, other: &Peer) -> bool {
+        Arc::ptr_eq(&self.hello, &other.hello)
     }
 }
 
@@ -138,8 +156,10 @@ async fn connection<H: Handler>(stream: UnixStream, handler: Arc<H>, uid: u32) {
     let (read, write) = stream.into_split();
     let (tx, rx) = mpsc::channel(OUTBOX);
     let writer = tokio::spawn(write_all(write, rx));
+    // Dropped as this function returns: the peer has left.
+    let (_alive, alive) = watch::channel(());
     let end = match cred {
-        Ok(cred) if cred.uid() == uid => converse(read, &tx, &*handler, cred.pid()).await,
+        Ok(cred) if cred.uid() == uid => converse(read, &tx, &*handler, cred.pid(), alive).await,
         Ok(cred) => {
             tracing::warn!(uid = cred.uid(), pid = ?cred.pid(), "a stranger's process refused");
             Some(Problem::new(
@@ -178,6 +198,7 @@ async fn converse<H: Handler>(
     tx: &mpsc::Sender<String>,
     handler: &H,
     pid: Option<i32>,
+    alive: watch::Receiver<()>,
 ) -> Option<Problem> {
     let mut reader = BufReader::new(read);
     let mut buf = Vec::new();
@@ -212,7 +233,11 @@ async fn converse<H: Handler>(
         hello: Arc::new(hello),
         pid,
         outbox: tx.downgrade(),
+        alive,
     };
+    // Before this task yields, so before the writer writes the welcome:
+    // a client that read its welcome is known, and no event comes first.
+    handler.joined(&peer);
     loop {
         let line = match next(&mut reader, &mut buf).await {
             Ok(Some(line)) => line,

@@ -3,14 +3,15 @@
 
 use std::path::PathBuf;
 
-use owl_config::{Presence, SignInMethod};
+use owl_config::{Colour, Presence, SignInMethod};
 use owl_link::{
-    AccountStatus, Answer, AppPassword, BudgetStatus, ClientLine, CopyAction, CopyStatus, Event,
-    GestureAnswer, Hello, PROTOCOL, Phase, Problem, Request, ServerLine, StatusAnswer, StoreAt,
-    SubscribeAnswer, SyncState, SyncStatus, UndoAnswer, Unread, VERSION, Welcome, WireStatus,
-    answer_as,
+    AccountStatus, AddAccount, Answer, AppPassword, BudgetStatus, ClientLine, CopyAction,
+    CopyStatus, Event, GestureAnswer, Hello, PROTOCOL, Phase, Problem, Request, ServerLine,
+    Speaker, StatusAnswer, StoreAt, SubscribeAnswer, SyncState, SyncStatus, UndoAnswer, Unread,
+    VERSION, Welcome, WireStatus, answer_as, code,
 };
-use owl_types::{AccountId, AgentName, Gesture, GestureKind, LocalId, Origin};
+use owl_link::{DesktopAccount, DesktopAccountsAnswer, GoogleKind, SurveyEvent};
+use owl_types::{AccountId, AgentName, Gesture, GestureKind, LocalId, Reason};
 use serde_json::{Value, json};
 
 fn account(id: &str) -> AccountId {
@@ -18,15 +19,12 @@ fn account(id: &str) -> AccountId {
 }
 
 fn hello(agent: Option<&str>) -> Hello {
-    Hello {
-        protocol: PROTOCOL,
-        client: if agent.is_some() {
-            Origin::Mcp
-        } else {
-            Origin::Window
+    Hello::new(match agent {
+        Some(agent) => Speaker::Mcp {
+            agent: AgentName::new(agent).unwrap(),
         },
-        agent: agent.map(|a| AgentName::new(a).unwrap()),
-    }
+        None => Speaker::Window,
+    })
 }
 
 fn requests() -> Vec<Request> {
@@ -46,13 +44,13 @@ fn requests() -> Vec<Request> {
             account: account("travail"),
             after: 1204,
         },
-        Request::AddAccount {
+        Request::AddAccount(AddAccount::Direct {
             name: "Perso".to_owned(),
             address: "ada@example.net".to_owned(),
             sign_in: SignInMethod::AppPassword,
             presence: Presence::OnDemand,
             app_password: Some(AppPassword::new("abcd efgh ijkl mnop")),
-        },
+        }),
         Request::StartCopy {
             account: account("perso"),
         },
@@ -69,6 +67,40 @@ fn requests() -> Vec<Request> {
             account: account("travail"),
             cursor: Some("1790007200:2".to_owned()),
         },
+        // The window's (window-reading.md, section 14).
+        Request::TrySignIn {
+            address: "ada@example.net".to_owned(),
+            sign_in: SignInMethod::AppPassword,
+            goa_account: None,
+            server: Some("imap.example.net:993".to_owned()),
+            app_password: Some(AppPassword::new("abcd efgh ijkl mnop")),
+        },
+        Request::ForgetAttempt { attempt: 3 },
+        Request::AddAccount(AddAccount::Attempt {
+            attempt: 3,
+            name: "Perso".to_owned(),
+            colour: Some(Colour::try_from("#2f7d5b".to_owned()).unwrap()),
+            presence: Presence::Window,
+        }),
+        Request::SetAccount {
+            account: account("perso"),
+            name: None,
+            colour: None,
+            presence: Some(Presence::OnDemand),
+            set_apart_secrets: Some(false),
+            set_apart_confidential: None,
+        },
+        Request::RemoveAccount {
+            account: account("perso"),
+            keep: true,
+        },
+        Request::FetchNow {
+            account: account("perso"),
+            message: LocalId(4512),
+        },
+        Request::ShowWindow { account: None },
+        Request::Report,
+        Request::ReaderRefused { errno: 1 },
     ]
 }
 
@@ -76,6 +108,9 @@ fn requests() -> Vec<Request> {
 fn copying() -> SyncStatus {
     SyncStatus {
         state: SyncState::Copying,
+        reason: None,
+        since: None,
+        checked_at: None,
         words: "Copying the last 30 days: 812 of 1,904.".to_owned(),
         copy: CopyStatus {
             phase: Phase::Recent,
@@ -111,6 +146,7 @@ fn answers() -> Vec<Value> {
                 ..WireStatus::default()
             }),
         }],
+        reader_refused: Some(1),
     };
     vec![
         serde_json::to_value(&status).unwrap(),
@@ -188,8 +224,33 @@ fn every_server_line_reads_back() {
         }),
         ServerLine::Event(Event::Sync {
             account: account("travail"),
-            sync: copying(),
+            sync: Box::new(copying()),
         }),
+        ServerLine::Event(Event::Sync {
+            account: account("perso"),
+            sync: Box::new(SyncStatus {
+                state: SyncState::NeedsSignIn,
+                reason: Some(Reason::PasswordRefused),
+                since: Some("2026-11-22T08:31:00Z".to_owned()),
+                checked_at: Some("2026-11-22T08:30:12Z".to_owned()),
+                words: "Gmail refused the app password of ada@example.net.".to_owned(),
+                ..copying()
+            }),
+        }),
+        ServerLine::Event(Event::Survey(Box::new(SurveyEvent {
+            attempt: 3,
+            facts: None,
+            problem: Some(Problem::new("survey_failed", "Looking at Perso failed.")),
+        }))),
+        ServerLine::Event(Event::DesktopAccounts(DesktopAccountsAnswer {
+            available: true,
+            accounts: vec![DesktopAccount {
+                goa_account: "account_1763000000_0".to_owned(),
+                address: "Ada.Lovelace@gmail.com".to_owned(),
+                kind: GoogleKind::Gmail,
+                added: Some(account("perso")),
+            }],
+        })),
     ];
     lines.extend(answers().into_iter().enumerate().map(|(i, value)| {
         ServerLine::Answer(Answer {
@@ -220,6 +281,22 @@ fn the_spec_s_example_lines_read() {
             r#"{"hello": {"protocol": 1, "client": "mcp", "agent": "secretaire"}}"#
         ),
         Ok(hello(Some("secretaire")))
+    );
+    // An MCP server names its agent; the user's programs never do (an
+    // agent beside them is not read).
+    assert_eq!(
+        ClientLine::parse_hello(r#"{"hello": {"protocol": 1, "client": "mcp"}}"#)
+            .unwrap_err()
+            .code,
+        code::AGENT_UNNAMED
+    );
+    assert_eq!(
+        ClientLine::parse_hello(r#"{"hello": {"protocol": 1, "client": "window"}}"#),
+        Ok(hello(None))
+    );
+    assert_eq!(
+        serde_json::to_value(hello(Some("secretaire"))).unwrap(),
+        json!({"protocol": 1, "client": "mcp", "agent": "secretaire"})
     );
     assert_eq!(
         ServerLine::parse(
@@ -281,7 +358,7 @@ fn the_spec_s_example_lines_read() {
         )),
         Ok(Some(ServerLine::Event(Event::Sync {
             account: account("travail"),
-            sync: copying(),
+            sync: Box::new(copying()),
         })))
     );
 }

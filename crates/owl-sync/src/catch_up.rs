@@ -20,7 +20,7 @@ use std::num::NonZeroU32;
 use std::sync::Mutex;
 
 use owl_imap::{Fetched, Item, ReadSession, Role};
-use owl_store::{CaughtUp, Changed, Checkpoint, NewMessage, Queued, TransferId, TransferKind};
+use owl_store::{CaughtUp, Changed, Checkpoint, NewMessage, Queued, TransferKind, Walk};
 use owl_types::{GmMsgId, LocalId, Uid, UidValidity};
 
 use crate::clock::Clock;
@@ -224,7 +224,7 @@ impl<'a, S: Storage, C: Clock> CatchUp<'a, S, C> {
                     let wire = place.wire.clone();
                     self.copy
                         .storage
-                        .run(move |s| s.remap(&wire, validity, &[]))
+                        .run(move |s| s.remap(&wire, validity, &[], Walk::Again))
                         .await??;
                 }
                 (Some(_), _) => {
@@ -311,7 +311,8 @@ impl<'a, S: Storage, C: Clock> CatchUp<'a, S, C> {
                 .clamp(1, m.examined.exists.max(1));
             let mut fetched = self
                 .copy
-                .fetch_counted(
+                .ledger()
+                .fetch(
                     session,
                     TransferKind::NewMail,
                     u64::from(expected) * HEADER_BYTES + COMMAND_BYTES,
@@ -361,7 +362,8 @@ impl<'a, S: Storage, C: Clock> CatchUp<'a, S, C> {
                 let need = old.len() as u64 * FLAGS_BYTES + COMMAND_BYTES;
                 let fetched = self
                     .copy
-                    .fetch_counted(session, TransferKind::KeepingUp, need, &set, &items)
+                    .ledger()
+                    .fetch(session, TransferKind::KeepingUp, need, &set, &items)
                     .await?;
                 let seen: BTreeSet<u32> = fetched.iter().map(|f| f.uid).collect();
                 gone.extend(old.iter().filter(|u| !seen.contains(u)));
@@ -374,12 +376,12 @@ impl<'a, S: Storage, C: Clock> CatchUp<'a, S, C> {
                 enumerated = true;
             } else if cp.highest_modseq != m.examined.highest_modseq {
                 let modseq = cp.highest_modseq.unwrap_or(0);
-                let id = self
-                    .reserve(old.len() as u64 * FLAGS_BYTES / 8 + COMMAND_BYTES)
-                    .await?;
+                let ledger = self.copy.ledger();
+                let need = old.len() as u64 * FLAGS_BYTES / 8 + COMMAND_BYTES;
+                let id = ledger.reserve(TransferKind::KeepingUp, need).await?;
                 let before = session.received();
                 let result = session.uid_fetch_changes(&set, &items, modseq).await;
-                self.settle(id, session.received() - before).await?;
+                ledger.settle(id, session.received() - before).await?;
                 let (fetched, vanished) = result?;
                 gone.extend(vanished.iter().filter(|u| **u < baseline));
                 changed.extend(fetched.into_iter().map(|f| Changed {
@@ -451,7 +453,8 @@ impl<'a, S: Storage, C: Clock> CatchUp<'a, S, C> {
                 .clamp(1, m.examined.exists.max(1));
             let mut fetched = self
                 .copy
-                .fetch_counted(
+                .ledger()
+                .fetch(
                     session,
                     TransferKind::KeepingUp,
                     u64::from(expected) * 64 + COMMAND_BYTES,
@@ -531,6 +534,7 @@ impl<'a, S: Storage, C: Clock> CatchUp<'a, S, C> {
         let wire = m.place.wire.clone();
         let validity = m.validity;
         let fetched = fetched.to_vec();
+        let account = self.copy.settings().account.clone();
         let put = self
             .copy
             .storage
@@ -539,14 +543,12 @@ impl<'a, S: Storage, C: Clock> CatchUp<'a, S, C> {
                     .iter()
                     .filter_map(|f| {
                         let uid = NonZeroU32::new(f.uid)?;
-                        Some(message::headers(
-                            f,
-                            Uid {
-                                mailbox: wire.clone(),
-                                validity,
-                                uid,
-                            },
-                        ))
+                        let at = Uid {
+                            mailbox: wire.clone(),
+                            validity,
+                            uid,
+                        };
+                        Some(message::headers(f, at, &account))
                     })
                     .collect();
                 let put = s.put_headers(&batch, None);
@@ -611,7 +613,7 @@ impl<'a, S: Storage, C: Clock> CatchUp<'a, S, C> {
         let ceiling = settings.budget / NEW_MAIL_SHARE.1 * NEW_MAIL_SHARE.0;
         let mut left = false;
         while !queue.is_empty() {
-            let free = self.copy.free_under(ceiling).await?;
+            let free = self.copy.ledger().free(ceiling).await?;
             let mut batch: Vec<Queued> = Vec::new();
             while let Some(next) = queue.first() {
                 let mut with = batch.clone();
@@ -696,34 +698,15 @@ impl<'a, S: Storage, C: Clock> CatchUp<'a, S, C> {
         Ok(applied)
     }
 
-    /// Reserves `need` bytes in the ledger before a read that downloads.
-    async fn reserve(&self, need: u64) -> Result<TransferId> {
-        let at = self.copy.clock.now();
-        Ok(self
-            .copy
-            .storage
-            .run(move |s| s.reserve_bytes(TransferKind::KeepingUp, need, at))
-            .await??)
-    }
-
-    /// Settles a reservation to what came.
-    async fn settle(&self, id: TransferId, received: u64) -> Result<()> {
-        self.copy
-            .storage
-            .run(move |s| s.settle_bytes(id, received))
-            .await??;
-        Ok(())
-    }
-
     /// `UID SEARCH ALL`, charged to the ledger: every UID of the examined
     /// mailbox, by an answer ended with a tagged OK.
     async fn every_uid(&self, session: &mut ReadSession, exists: u32) -> Result<BTreeSet<u32>> {
-        let id = self
-            .reserve(u64::from(exists) * UID_BYTES + COMMAND_BYTES)
-            .await?;
+        let ledger = self.copy.ledger();
+        let need = u64::from(exists) * UID_BYTES + COMMAND_BYTES;
+        let id = ledger.reserve(TransferKind::KeepingUp, need).await?;
         let before = session.received();
         let result = session.uid_search("ALL").await;
-        self.settle(id, session.received() - before).await?;
+        ledger.settle(id, session.received() - before).await?;
         Ok(result?.into_iter().collect())
     }
 }

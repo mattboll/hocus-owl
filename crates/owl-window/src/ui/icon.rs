@@ -1,0 +1,193 @@
+//! The mockup's icons (its `ic` table), those the window draws so far:
+//! strokes on a 24-unit grid, drawn by iced's SVG widget in the colour of
+//! what holds them.
+
+use std::sync::OnceLock;
+
+use iced::widget::svg;
+use iced::{Color, Element, Length};
+
+/// An icon of the mockup.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Icon {
+    Owl,
+    Search,
+    Warn,
+    Info,
+    Check,
+    X,
+    Pause,
+    Shield,
+    /// Opens outside: a page in the browser.
+    External,
+    /// A spinner's track, and its turning quarter (the mockup's `.spin`).
+    SpinTrack,
+    SpinQuarter,
+    /// Points right: a closed fold.
+    Chevron,
+    /// Points down: an open fold.
+    ChevronDown,
+    /// A paper clip: a folded message's attachments.
+    Clip,
+    /// A picture: the remote images' line.
+    Image,
+    /// Lines: the plain text view.
+    List,
+    /// Out of a tray: "Le copier maintenant".
+    Out,
+    /// Points left: back to the list.
+    ChevronLeft,
+    Inbox,
+    Sent,
+    /// All Mail.
+    Stack,
+    Gear,
+    Plus,
+    /// Offline.
+    CloudOff,
+    /// An account that never tells.
+    BellOff,
+    Play,
+}
+
+const ICONS: usize = 26;
+
+impl Icon {
+    const ALL: [Icon; ICONS] = [
+        Icon::Owl,
+        Icon::Search,
+        Icon::Warn,
+        Icon::Info,
+        Icon::Check,
+        Icon::X,
+        Icon::Pause,
+        Icon::Shield,
+        Icon::External,
+        Icon::SpinTrack,
+        Icon::SpinQuarter,
+        Icon::Chevron,
+        Icon::ChevronDown,
+        Icon::Clip,
+        Icon::Image,
+        Icon::List,
+        Icon::Out,
+        Icon::ChevronLeft,
+        Icon::Inbox,
+        Icon::Sent,
+        Icon::Stack,
+        Icon::Gear,
+        Icon::Plus,
+        Icon::CloudOff,
+        Icon::BellOff,
+        Icon::Play,
+    ];
+
+    /// Its paths and its stroke's width, as the mockup draws it.
+    fn drawing(self) -> (&'static str, f32) {
+        match self {
+            Icon::Owl => (
+                r#"<path d="M5 4l3 3h8l3-3v9a7 7 0 0 1-14 0z"/><circle cx="9" cy="11" r="2.2"/><circle cx="15" cy="11" r="2.2"/><path d="M11 14.5l1 1.2 1-1.2"/>"#,
+                1.7,
+            ),
+            Icon::Search => (
+                r#"<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/>"#,
+                1.7,
+            ),
+            Icon::Warn => (
+                r#"<path d="M12 3.5l9.5 16.5h-19z"/><path d="M12 10v4.5M12 17.2v.3"/>"#,
+                2.0,
+            ),
+            Icon::Info => (
+                r#"<circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.5M12 7.6v.4"/>"#,
+                2.0,
+            ),
+            Icon::Check => (r#"<path d="M5 12.5l4.5 4.5L19 7.5"/>"#, 2.0),
+            Icon::X => (r#"<path d="M6 6l12 12M18 6L6 18"/>"#, 2.0),
+            Icon::Pause => (r#"<path d="M9 6v12M15 6v12"/>"#, 2.2),
+            Icon::Shield => (
+                r#"<path d="M12 3.5l7.5 3v5.5c0 4.4-3.2 7.6-7.5 8.5-4.3-.9-7.5-4.1-7.5-8.5V6.5z"/><path d="M12 8.5v4M12 15.5v.3"/>"#,
+                1.9,
+            ),
+            Icon::External => (
+                r#"<path d="M9 5H6a1.5 1.5 0 0 0-1.5 1.5v11.5A1.5 1.5 0 0 0 6 19.5h11.5A1.5 1.5 0 0 0 19 18v-3M13 4.5h6.5V11M19 5l-8 8"/>"#,
+                1.7,
+            ),
+            // A 14 px circle with a 2 px border: 3.4 units on this grid.
+            Icon::SpinTrack => (r#"<circle cx="12" cy="12" r="10.3"/>"#, 3.4),
+            Icon::SpinQuarter => (r#"<path d="M4.72 4.72A10.3 10.3 0 0 1 19.28 4.72"/>"#, 3.4),
+            Icon::Chevron => (r#"<path d="M9 6l6 6-6 6"/>"#, 2.0),
+            Icon::ChevronDown => (r#"<path d="M6 9l6 6 6-6"/>"#, 2.0),
+            Icon::Clip => (
+                r#"<path d="M19.5 11.5l-7.6 7.6a4.6 4.6 0 0 1-6.5-6.5l8-8a3.1 3.1 0 0 1 4.4 4.4l-8 8a1.5 1.5 0 0 1-2.2-2.2l7.3-7.3"/>"#,
+                1.7,
+            ),
+            Icon::Image => (
+                r#"<rect x="3.5" y="5" width="17" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M20.5 16l-5-5-8.5 8"/>"#,
+                1.7,
+            ),
+            Icon::List => (
+                r#"<path d="M9 6.5h11M9 12h11M9 17.5h11"/><circle cx="4.8" cy="6.5" r="1"/><circle cx="4.8" cy="12" r="1"/><circle cx="4.8" cy="17.5" r="1"/>"#,
+                1.7,
+            ),
+            Icon::Out => (
+                r#"<path d="M12 15V4M8 8l4-4 4 4"/><path d="M4.5 14v4a1.5 1.5 0 0 0 1.5 1.5h12a1.5 1.5 0 0 0 1.5-1.5v-4"/>"#,
+                1.7,
+            ),
+            Icon::ChevronLeft => (r#"<path d="M15 6l-6 6 6 6"/>"#, 2.0),
+            Icon::Inbox => (
+                r#"<path d="M3.5 13.5l2.6-7.2A2 2 0 0 1 8 5h8a2 2 0 0 1 1.9 1.3l2.6 7.2V18a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 18z"/><path d="M3.5 13.5h4.5l1.5 2.5h5l1.5-2.5h4.5"/>"#,
+                1.7,
+            ),
+            Icon::Sent => (
+                r#"<path d="M20.5 3.5L10 14M20.5 3.5l-6.5 17-4-6.5-6.5-4z"/>"#,
+                1.7,
+            ),
+            Icon::Stack => (
+                r#"<path d="M12 4l8.5 4.5L12 13 3.5 8.5z"/><path d="M3.5 12.5L12 17l8.5-4.5M3.5 16.5L12 21l8.5-4.5"/>"#,
+                1.7,
+            ),
+            Icon::Gear => (
+                r#"<circle cx="12" cy="12" r="3"/><path d="M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.5 5.5l1.7 1.7M16.8 16.8l1.7 1.7M5.5 18.5l1.7-1.7M16.8 7.2l1.7-1.7"/><circle cx="12" cy="12" r="6.2"/>"#,
+                1.7,
+            ),
+            Icon::Plus => (r#"<path d="M12 5v14M5 12h14"/>"#, 2.0),
+            Icon::CloudOff => (
+                r#"<path d="M7 18.5h10.5a3.5 3.5 0 0 0 1-6.85M15.5 7.2A5.5 5.5 0 0 0 6.6 10 4.3 4.3 0 0 0 7 18.5M4 4l16 16"/>"#,
+                1.7,
+            ),
+            Icon::BellOff => (
+                r#"<path d="M6.5 16.5h11l-1.5-2.2V10a4 4 0 0 0-6.6-3M6.5 9.5v4.8L5 16.5M10 19.5a2 2 0 0 0 4 0M4 4l16 16"/>"#,
+                1.7,
+            ),
+            Icon::Play => (r#"<path d="M8 5.5l11 6.5-11 6.5z"/>"#, 1.7),
+        }
+    }
+
+    /// Its SVG, parsed once.
+    pub(crate) fn handle(self) -> svg::Handle {
+        static HANDLES: OnceLock<Vec<svg::Handle>> = OnceLock::new();
+        let handles = HANDLES.get_or_init(|| {
+            Icon::ALL
+                .iter()
+                .map(|icon| {
+                    let (paths, stroke) = icon.drawing();
+                    let svg = format!(
+                        r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="{stroke}" stroke-linecap="round" stroke-linejoin="round">{paths}</svg>"#
+                    );
+                    svg::Handle::from_memory(svg.into_bytes())
+                })
+                .collect()
+        });
+        let at = Icon::ALL.iter().position(|i| *i == self).unwrap_or(0);
+        handles[at].clone()
+    }
+}
+
+/// `icon` at `size` px, in `color`.
+pub fn icon<'a, Message: 'a>(icon: Icon, size: f32, color: Color) -> Element<'a, Message> {
+    svg(icon.handle())
+        .width(Length::Fixed(size))
+        .height(Length::Fixed(size))
+        .style(move |_, _| svg::Style { color: Some(color) })
+        .into()
+}

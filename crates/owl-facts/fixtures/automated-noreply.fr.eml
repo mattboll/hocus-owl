@@ -1,0 +1,13 @@
+From: ne-pas-repondre@factures.energie.example
+To: ada@colibri.example
+Subject: Votre facture est disponible
+Date: Mon, 16 Nov 2026 06:00:00 +0100
+Message-ID: <facture-88@factures.energie.example>
+MIME-Version: 1.0
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+Bonjour,
+
+Votre facture de novembre est disponible dans votre espace client.
+Merci de ne pas répondre à ce message.

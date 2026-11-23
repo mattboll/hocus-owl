@@ -1,0 +1,278 @@
+//! The reader process's side (decision 0003, section 6): it enters its
+//! namespaces, sets its fonts up, says `ready`, then serves the window's
+//! requests one at a time on its standard input and output. A mail the
+//! engine fails on (Blitz is beta: it panics) is dropped and answered with
+//! an error; the process goes on.
+
+mod clean;
+mod css;
+mod doc;
+mod fonts;
+mod inspect;
+mod plain;
+
+use std::collections::HashMap;
+use std::io::{self, BufReader, BufWriter, Write};
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::process::ExitCode;
+
+use blitz_dom::FontContext;
+use peniko::Color;
+
+use crate::protocol::{
+    self, Body, ErrorCode, Event, Isolation, LaidOut, Link, Load, Request, Theme,
+};
+use doc::{Doc, Pane, Source};
+
+/// html2text's width for the `t` view: wide, so that sentences stay whole
+/// and the page wraps them (owl-mime's choice).
+const TEXT_COLUMNS: usize = 400;
+
+/// What stands for a domain in the window's words after a deceptive link.
+const DOMAIN: &str = "{domain}";
+
+/// Enters new user and network namespaces: no network, not even loopback.
+/// Called first, while the process has one thread (unshare refuses a
+/// user namespace to a threaded process).
+fn enter_namespaces() -> Isolation {
+    // SAFETY: a system call on the calling process, no pointer passed.
+    let entered = unsafe { libc::unshare(libc::CLONE_NEWUSER | libc::CLONE_NEWNET) };
+    if entered == 0 {
+        Isolation::Namespaces
+    } else {
+        Isolation::Refused {
+            errno: io::Error::last_os_error().raw_os_error().unwrap_or(0),
+        }
+    }
+}
+
+/// Runs the reader until its input ends.
+pub fn serve() -> ExitCode {
+    let isolation = enter_namespaces();
+    // A panic is the engine's, on one mail: answered, never printed (its
+    // message could quote the mail).
+    std::panic::set_hook(Box::new(|_| {}));
+    let fonts = fonts::context();
+    let mut input = BufReader::new(io::stdin().lock());
+    let mut output = BufWriter::new(io::stdout().lock());
+    let mut docs: HashMap<u64, Doc> = HashMap::new();
+    if send(&mut output, &[Event::Ready { isolation }]).is_err() {
+        return ExitCode::FAILURE;
+    }
+    loop {
+        let (kind, payload) = match protocol::read_frame(&mut input) {
+            Ok(Some(frame)) => frame,
+            // The window is gone, or wrote nonsense: nothing more to do.
+            Ok(None) => return ExitCode::SUCCESS,
+            Err(_) => return ExitCode::FAILURE,
+        };
+        let events = match Request::decode(kind, &payload) {
+            Ok(request) => {
+                let doc = doc_of(&request);
+                match catch_unwind(AssertUnwindSafe(|| handle(&mut docs, &fonts, request))) {
+                    Ok(events) => events,
+                    Err(_) => {
+                        docs.remove(&doc);
+                        vec![Event::Error {
+                            doc: Some(doc),
+                            code: ErrorCode::Render,
+                        }]
+                    }
+                }
+            }
+            Err(_) => vec![Event::Error {
+                doc: None,
+                code: ErrorCode::BadRequest,
+            }],
+        };
+        if send(&mut output, &events).is_err() {
+            return ExitCode::FAILURE;
+        }
+    }
+}
+
+fn send(output: &mut impl Write, events: &[Event]) -> io::Result<()> {
+    for event in events {
+        protocol::write_frame(output, &event.encode()?)?;
+    }
+    output.flush()
+}
+
+fn doc_of(request: &Request) -> u64 {
+    match request {
+        Request::Load(load) => load.doc,
+        Request::Paint { doc, .. }
+        | Request::Pointer { doc, .. }
+        | Request::FocusLink { doc, .. }
+        | Request::Drop { doc } => *doc,
+    }
+}
+
+fn handle(docs: &mut HashMap<u64, Doc>, fonts: &FontContext, request: Request) -> Vec<Event> {
+    let unknown = |doc| {
+        vec![Event::Error {
+            doc: Some(doc),
+            code: ErrorCode::UnknownDoc,
+        }]
+    };
+    match request {
+        Request::Load(load) => {
+            let id = load.doc;
+            // The old layout goes first: a reload must not hold two.
+            docs.remove(&id);
+            let (doc, laid_out) = lay_out(load, fonts);
+            docs.insert(id, doc);
+            vec![Event::LaidOut(Box::new(laid_out))]
+        }
+        Request::Paint { doc, y, height } => match docs.get_mut(&doc) {
+            Some(d) => d.paint(y, height).into_iter().map(Event::Tile).collect(),
+            None => unknown(doc),
+        },
+        Request::Pointer { doc, x, y, kind } => match docs.get_mut(&doc) {
+            Some(d) => d.pointer(x, y, kind),
+            None => unknown(doc),
+        },
+        Request::FocusLink { doc, index } => match docs.get_mut(&doc) {
+            Some(d) => d.focus_link(index).unwrap_or_default(),
+            None => unknown(doc),
+        },
+        Request::Drop { doc } => {
+            docs.remove(&doc);
+            Vec::new()
+        }
+    }
+}
+
+/// The colour around the page: the window's reading pane's (`--paper`),
+/// a mail's card on it, our pages in it.
+fn background(theme: Theme) -> Color {
+    match theme {
+        Theme::Light => Color::from_rgb8(0xff, 0xff, 0xff),
+        Theme::Dark => Color::from_rgb8(0x18, 0x1d, 0x2b),
+    }
+}
+
+/// The links as the window gets them, deceptive ones flagged (CONT-13).
+fn links_of(found: &[(String, String)]) -> Vec<Link> {
+    found
+        .iter()
+        .map(|(text, target)| Link {
+            text: text.clone(),
+            target: target.clone(),
+            deceptive: owl_facts::links::deceptive(text, target).is_some(),
+        })
+        .collect()
+}
+
+fn lay_out(load: Load, fonts: &FontContext) -> (Doc, LaidOut) {
+    let Load {
+        doc: id,
+        body,
+        parts,
+        images,
+        width,
+        scale,
+        theme,
+        plain,
+        text_says,
+    } = load;
+    let pane = Pane {
+        fonts,
+        width,
+        scale,
+    };
+    let laid_out = |doc: &Doc,
+                    remote: Vec<String>,
+                    hidden_chars: usize,
+                    links: Vec<Link>,
+                    tree: accesskit::TreeUpdate| {
+        let (w, h) = doc.size();
+        LaidOut {
+            doc: id,
+            width: w,
+            height: h,
+            zoom: doc.zoom(),
+            remote,
+            hidden_chars,
+            links,
+            tree,
+        }
+    };
+    match body {
+        Body::Text(text) => {
+            let mut found = Vec::new();
+            let page = plain::page(&plain::body(&text, Some(&mut found)), theme);
+            let (doc, inspection) = Doc::new(
+                id,
+                &page,
+                Source::Generated,
+                &pane,
+                theme,
+                background(theme),
+            );
+            let links = links_of(&found);
+            let result = laid_out(&doc, Vec::new(), 0, links, inspection.tree);
+            (doc, result)
+        }
+        Body::Html(html) => {
+            let parts: HashMap<String, Vec<u8>> = parts.into_iter().collect();
+            let images: HashMap<String, Vec<u8>> = images.into_iter().collect();
+            let cleaned = clean::clean(&html, &parts, &images);
+            let page = clean::page(&cleaned, theme);
+            let paper = if cleaned.declares_dark {
+                theme
+            } else {
+                Theme::Light
+            };
+            let (mail, mail_view) =
+                Doc::new(id, &page, Source::Mail, &pane, paper, background(theme));
+            let links = links_of(&mail_view.links);
+            if !plain {
+                let result = laid_out(
+                    &mail,
+                    cleaned.remote,
+                    mail_view.hidden_chars,
+                    links,
+                    mail_view.tree,
+                );
+                return (mail, result);
+            }
+            // The `t` view: the visible text, then the links' targets.
+            let text = html2text::config::plain_no_decorate()
+                .string_from_read(mail_view.visible_html.as_bytes(), TEXT_COLUMNS)
+                .unwrap_or_default();
+            let says = if text_says.contains(DOMAIN) {
+                text_says.as_str()
+            } else {
+                "the text says {domain}"
+            };
+            let notes: Vec<plain::Note> = links
+                .iter()
+                .map(|link| plain::Note {
+                    target: link.target.clone(),
+                    text_says: owl_facts::links::deceptive(&link.text, &link.target)
+                        .map(|d| says.replace(DOMAIN, &d.text_domain)),
+                })
+                .collect();
+            let body = format!("{}{}", plain::body(&text, None), plain::notes(&notes));
+            let page = plain::page(&body, theme);
+            drop(mail);
+            let (doc, inspection) = Doc::new(
+                id,
+                &page,
+                Source::Generated,
+                &pane,
+                theme,
+                background(theme),
+            );
+            let result = laid_out(
+                &doc,
+                cleaned.remote,
+                mail_view.hidden_chars,
+                links,
+                inspection.tree,
+            );
+            (doc, result)
+        }
+    }
+}

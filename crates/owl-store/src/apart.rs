@@ -11,7 +11,8 @@ use rusqlite::{OptionalExtension, Transaction, params};
 
 use crate::error::StoreError;
 use crate::query::ConversationId;
-use crate::store::{Store, now};
+use crate::rescan::{Pass, RescanAt, RescanPage, walk};
+use crate::store::{NewMessage, Store, index, now, snippet};
 use crate::threads::ThreadId;
 
 /// A message's set-apart verdict as the store keeps it: owl-apart's
@@ -39,31 +40,6 @@ const REBUILD: &str = "
     WHERE conversation_apart <> coalesce((
         SELECT reasons FROM apart_conversations
         WHERE conversation = coalesce(messages.thread, -messages.id)), 0);";
-
-/// Where the rescan is, newest first: the last message it looked at.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct RescanAt {
-    pub internal_date: i64,
-    pub id: LocalId,
-}
-
-/// A message to check again.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ToRecheck {
-    pub id: LocalId,
-    pub internal_date: i64,
-    /// Only its headers are here: its subject is what there is to check.
-    pub headers_only: bool,
-    pub subject: String,
-}
-
-/// One step of the rescan.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct RescanPage {
-    pub to_check: Vec<ToRecheck>,
-    /// Where the next step starts; `None` once the oldest was looked at.
-    pub next: Option<RescanAt>,
-}
 
 /// What setting a conversation apart by hand did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -196,55 +172,54 @@ impl Store {
         limit: usize,
     ) -> Result<RescanPage, StoreError> {
         let version = self.apart_version()?;
-        let (date, id) = after.map_or((i64::MAX, i64::MAX), |a| (a.internal_date, a.id.0));
-        let mut statement = self
-            .db
-            .prepare_cached(
-                "SELECT id, internal_date, apart_version, content = 'headers', subject
-                 FROM messages WHERE (internal_date, id) < (?1, ?2)
-                 ORDER BY internal_date DESC, id DESC LIMIT ?3",
-            )
-            .map_err(StoreError::sqlite("finding messages to check again"))?;
-        let rows: Vec<(i64, i64, u32, bool, String)> = statement
-            .query_map(params![date, id, scan], |r| {
-                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
-            })
-            .and_then(|rows| rows.collect())
-            .map_err(StoreError::sqlite("finding messages to check again"))?;
-        let mut page = RescanPage::default();
-        let mut last = None;
-        for (id, internal_date, checked, headers_only, subject) in &rows {
-            last = Some(RescanAt {
-                internal_date: *internal_date,
-                id: LocalId(*id),
-            });
-            if *checked == version && version != 0 {
-                continue;
-            }
-            page.to_check.push(ToRecheck {
-                id: LocalId(*id),
-                internal_date: *internal_date,
-                headers_only: *headers_only,
-                subject: subject.clone(),
-            });
-            if page.to_check.len() == limit {
-                break;
-            }
-        }
-        let ended = rows.len() < scan as usize && page.to_check.len() < limit;
-        page.next = if ended { None } else { last };
-        Ok(page)
+        walk(&self.db, Pass::Apart, version, after, scan, limit)
     }
 
-    /// A message checked again by the rescan: its verdict, and the snippet
-    /// a message stored before them lacks. Its attachments' texts were
-    /// never checked under these rules: they leave the index and wait for
-    /// the worker again, checked as they come back.
+    /// Holds the index to the program's way of deciding visible text
+    /// (`owl_mime::VISIBLE_VERSION`): when it changes, every whole message
+    /// is unchecked from this commit on, and the set-apart rescan reads it
+    /// again from its blob, its index entry worked out again with its
+    /// verdict (copy.md section 8). Whether it changed.
+    pub fn set_visible_version(&mut self, version: i64) -> Result<bool, StoreError> {
+        let err = StoreError::sqlite;
+        let tx = self
+            .db
+            .transaction()
+            .map_err(err("starting the visible text's version"))?;
+        let changed = tx
+            .execute(
+                "UPDATE meta SET visible_version = ?1 WHERE id = 1 AND visible_version <> ?1",
+                params![version],
+            )
+            .map_err(err("recording the visible text's version"))?
+            > 0;
+        if changed {
+            // Migration 0005's triggers set their conversations apart.
+            tx.execute(
+                "UPDATE messages SET apart_version = 0
+                 WHERE content = 'full' AND apart_version <> 0",
+                [],
+            )
+            .map_err(err("setting apart what the new visible text must check"))?;
+            tracing::info!(version, "visible text's method changed: its rescan is due");
+        }
+        tx.commit()
+            .map_err(err("committing the visible text's version"))?;
+        Ok(changed)
+    }
+
+    /// A message checked again by the rescan: its verdict, and, when it is
+    /// whole, what its blob gives now: its index entry, snippet and hidden
+    /// characters, worked out again in the verdict's transaction (a new
+    /// way of deciding visible text, or a message stored before the
+    /// snippets). Its attachments' texts were never checked under these
+    /// rules: they leave the index and wait for the worker again, checked
+    /// as they come back.
     pub fn rechecked(
         &mut self,
         id: LocalId,
         apart: Apart,
-        snippet: Option<&str>,
+        whole: Option<&NewMessage<'_>>,
     ) -> Result<(), StoreError> {
         let err = StoreError::sqlite;
         let tx = self
@@ -252,11 +227,21 @@ impl Store {
             .transaction()
             .map_err(err("starting a message's check"))?;
         tx.execute(
-            "UPDATE messages SET apart = ?2, apart_version = ?3, snippet = coalesce(?4, snippet)
-             WHERE id = ?1",
-            params![id.0, apart.reasons, apart.version, snippet],
+            "UPDATE messages SET apart = ?2, apart_version = ?3 WHERE id = ?1",
+            params![id.0, apart.reasons, apart.version],
         )
         .map_err(err("keeping a message's verdict"))?;
+        if let Some(m) = whole {
+            tx.execute(
+                "UPDATE messages SET snippet = coalesce(?2, snippet), hidden_chars = ?3
+                 WHERE id = ?1",
+                params![id.0, snippet(m), m.hidden_chars as i64],
+            )
+            .map_err(err("keeping a message's snippet"))?;
+            tx.execute("DELETE FROM fts_messages WHERE rowid = ?1", params![id.0])
+                .map_err(err("unindexing a message checked again"))?;
+            index(&tx, id.0, m)?;
+        }
         tx.execute(
             "DELETE FROM fts_attachments WHERE rowid IN
                 (SELECT id FROM attachments WHERE message = ?1 AND text_status = 'text')",

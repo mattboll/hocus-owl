@@ -1,0 +1,466 @@
+//! *Work*'s session: one connection, turn after turn, each turn the one
+//! thing most due (what the user wants whole now, a catch-up, the copy's
+//! next batch), else a rest until something is; until the session ends.
+
+use std::ops::ControlFlow;
+use std::sync::atomic::Ordering;
+use std::time::{Duration, Instant};
+
+use owl_imap::{Heard, Idled, ReadSession};
+use owl_secrets::SignIn;
+use owl_store::{CopyPhase, SyncState};
+use tokio::sync::{mpsc, watch};
+use tokio::time::sleep_until;
+
+use super::timing::{interrupted, link_lost, sleep_until_utc};
+use super::{Control, CopyWait, End, Runner, Shared, State, Work};
+use crate::catch_up::{CatchUp, Which};
+use crate::clock::Clock;
+use crate::copy::{Copy, CopyError, Outcome};
+use crate::open::Opened;
+use crate::storage::{Gone, Storage};
+
+/// What one session keeps from turn to turn.
+struct Live<'r, S, C> {
+    session: ReadSession,
+    renew_at: Option<Instant>,
+    expires_at: Option<Instant>,
+    gmail: bool,
+    /// The server has IDLE.
+    idle: bool,
+    catch: CatchUp<'r, S, C>,
+    suspends: watch::Receiver<u64>,
+    /// The resumes counted when the session began: one more, and its
+    /// sockets may be dead.
+    resumed: u64,
+    stop: watch::Receiver<bool>,
+    /// *Watch* finding the link dead ends a command that hears nothing.
+    lost: watch::Receiver<Option<Instant>>,
+    heard: Heard,
+    silence: Duration,
+    /// When the connection last answered.
+    last_used: Instant,
+    woken_at: Option<Instant>,
+    /// The UIDNEXT a paused rest last woke for: once, so mail All Mail
+    /// never gives cannot keep it from idling.
+    woke_for: Option<u32>,
+}
+
+/// Where a turn leads.
+enum Next {
+    /// To the next turn.
+    Turn,
+    /// The session's end, its connection closed: never a LOGOUT, as its
+    /// sockets may be dead.
+    Close(End),
+    /// The session's end, after a LOGOUT.
+    LogOut(End),
+    /// On demand, nothing more to do: a LOGOUT, then the account rests,
+    /// showing this, until the next catch-up.
+    Rest(State),
+    /// The session's error: [`Runner::failed`] says what the account does.
+    Failed(CopyError),
+}
+
+/// The connection broke under a command, or the machine slept: closed,
+/// and everything read again at the next catch-up.
+fn broken(w: &mut Work) -> Next {
+    w.full = true;
+    Next::Close(End::Again)
+}
+
+impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
+    /// One *work* session, until it ends.
+    pub(super) async fn session(
+        &self,
+        sh: &Shared<'_>,
+        controls: &mut mpsc::UnboundedReceiver<Control>,
+        w: &mut Work,
+        opened: Opened,
+    ) -> End {
+        let Opened {
+            session,
+            renew_at,
+            expires_at,
+        } = opened;
+        let mut suspends = sh.suspends.subscribe();
+        let resumed = *suspends.borrow_and_update();
+        let mut live = Live {
+            gmail: session.is_gmail(),
+            idle: session.has("IDLE"),
+            heard: session.heard(),
+            silence: session.timeouts().done,
+            session,
+            renew_at,
+            expires_at,
+            catch: CatchUp::new(&self.storage, &self.clock, self.copy_settings()),
+            suspends,
+            resumed,
+            stop: sh.stop.subscribe(),
+            lost: sh.link_lost.subscribe(),
+            last_used: Instant::now(),
+            woken_at: None,
+            woke_for: None,
+        };
+        loop {
+            match self.turn(sh, controls, w, &mut live).await {
+                Next::Turn => {}
+                Next::Close(end) => return end,
+                Next::LogOut(end) => {
+                    let _ = live.session.logout().await;
+                    return end;
+                }
+                Next::Rest(state) => {
+                    let _ = live.session.logout().await;
+                    w.planned = true;
+                    sh.set(state);
+                    return End::Again;
+                }
+                Next::Failed(e) => return self.failed(sh, w, e, live.expires_at, live.session),
+            }
+        }
+    }
+
+    /// One turn: the session ends, or the most due thing is done, or it
+    /// rests.
+    async fn turn(
+        &self,
+        sh: &Shared<'_>,
+        controls: &mut mpsc::UnboundedReceiver<Control>,
+        w: &mut Work,
+        live: &mut Live<'_, S, C>,
+    ) -> Next {
+        let sched = *self.schedule();
+        let now = Instant::now();
+        let state = match self.storage.run(|s| s.sync_state()).await {
+            Ok(Ok(state)) => state,
+            Ok(Err(e)) => {
+                tracing::error!(error = %e, "reading the copy's state");
+                w.reconnect_at = Some(now + sched.retry_error);
+                return Next::LogOut(End::Again);
+            }
+            Err(Gone) => return Next::Close(End::Gone),
+        };
+        if state.phase == CopyPhase::NotStarted {
+            return Next::LogOut(End::Again);
+        }
+        if sh.crowded.swap(false, Ordering::SeqCst) {
+            w.crowded_until = Some(now + sched.crowded_for);
+        }
+        let crowded = w.crowded_until.is_some_and(|t| t > now);
+        // A paused or on-demand account holds one connection at most.
+        let watching = !self.on_demand() && !state.paused && !crowded && live.idle;
+        sh.watching
+            .send_if_modified(|on| std::mem::replace(on, watching) != watching);
+        if let Some(end) = self.ending(sh, w, live, now) {
+            return end;
+        }
+        if sh.woken.swap(false, Ordering::SeqCst) {
+            live.woken_at.get_or_insert(now);
+        }
+
+        if self.wanted.is_waiting() {
+            return self.serve_wanted(w, live).await;
+        }
+        let which = w.due.pick(
+            now,
+            live.woken_at,
+            &sched,
+            live.gmail,
+            self.on_demand(),
+            crowded,
+            w.full,
+        );
+        if let Some(which) = which {
+            return self.catch_up(w, live, which).await;
+        }
+        let copy_ready = match w.copy_wait {
+            CopyWait::None => true,
+            CopyWait::Budget(at) | CopyWait::Disk(at) => self.clock.now() >= at,
+        };
+        if w.copy_more && !state.paused && copy_ready {
+            return self.copy_batch(sh, w, live, crowded).await;
+        }
+        if self.on_demand() {
+            // Nothing more to do: the connection is closed until the
+            // next catch-up.
+            return Next::Rest(self.resting(w, state.paused));
+        }
+        self.rest(sh, controls, w, live, &state, now).await
+    }
+
+    /// Whether the session ends before anything else: the runner stops,
+    /// the machine slept, *watch* found the link dead, the token is about
+    /// to end.
+    fn ending(
+        &self,
+        sh: &Shared<'_>,
+        w: &mut Work,
+        live: &Live<'_, S, C>,
+        now: Instant,
+    ) -> Option<Next> {
+        if sh.stopping() {
+            return Some(Next::LogOut(End::Stop));
+        }
+        if *sh.suspends.borrow() != live.resumed {
+            // The sockets may be dead: closed, never a LOGOUT.
+            return Some(broken(w));
+        }
+        if sh.link_lost_since(live.last_used) {
+            // Both connections share the network: this one, silent
+            // since, is closed too, never a LOGOUT, and the account
+            // says whether the server can still be reached.
+            tracing::info!("the watch connection found the link dead: reconnecting");
+            return Some(broken(w));
+        }
+        if live.renew_at.is_some_and(|r| now >= r) {
+            tracing::info!("renewing the work connection before its token ends");
+            w.planned = true;
+            return Some(Next::LogOut(End::Again));
+        }
+        None
+    }
+
+    /// The messages the user wants whole now, before anything else.
+    async fn serve_wanted(&self, w: &mut Work, live: &mut Live<'_, S, C>) -> Next {
+        let copy = Copy::new(&self.storage, &self.clock, self.copy_settings());
+        let served = tokio::select! {
+            served = self.wanted.serve(&copy, &mut live.session, live.gmail) => Some(served),
+            () = interrupted(&mut live.suspends, &mut live.stop) => None,
+            () = link_lost(&mut live.lost, live.last_used, &live.heard, live.silence) => None,
+        };
+        match served {
+            None => broken(w),
+            Some(Err(e)) => Next::Failed(e),
+            Some(Ok(())) => {
+                live.last_used = Instant::now();
+                Next::Turn
+            }
+        }
+    }
+
+    /// The catch-up `which`, due now.
+    async fn catch_up(&self, w: &mut Work, live: &mut Live<'_, S, C>, which: Which) -> Next {
+        let sched = *self.schedule();
+        let full = w.full;
+        let ran = tokio::select! {
+            ran = live.catch.run(&mut live.session, which, full) => Some(ran),
+            () = interrupted(&mut live.suspends, &mut live.stop) => None,
+            () = link_lost(&mut live.lost, live.last_used, &live.heard, live.silence) => None,
+        };
+        let caught = match ran {
+            None => return broken(w),
+            Some(Err(e)) => return Next::Failed(e),
+            Some(Ok(caught)) => caught,
+        };
+        tracing::debug!(?which, ?caught, "catch-up done");
+        if which == Which::All {
+            w.full = false;
+        }
+        if caught.left_headers || caught.unwalked {
+            w.copy_more = true;
+        }
+        if which != Which::Others {
+            live.woken_at = None;
+        }
+        w.due
+            .done(which, Instant::now(), &sched, live.gmail, self.on_demand());
+        w.limit.passed();
+        w.backoff.reset();
+        live.last_used = Instant::now();
+        if caught.new > 0 || caught.changed > 0 || caught.gone > 0 {
+            tracing::info!(
+                new = caught.new,
+                changed = caught.changed,
+                gone = caught.gone,
+                "caught up"
+            );
+        }
+        Next::Turn
+    }
+
+    /// The copy's next batch, until it yields to what comes due.
+    async fn copy_batch(
+        &self,
+        sh: &Shared<'_>,
+        w: &mut Work,
+        live: &mut Live<'_, S, C>,
+        crowded: bool,
+    ) -> Next {
+        let sched = *self.schedule();
+        w.copy_wait = CopyWait::None;
+        sh.set(State::Copying);
+        let next_due = w
+            .due
+            .next(live.woken_at, &sched, live.gmail, self.on_demand(), crowded);
+        let (renew_at, resumed) = (live.renew_at, live.resumed);
+        let yield_when = || {
+            sh.woken.load(Ordering::SeqCst)
+                || self.wanted.is_waiting()
+                || Instant::now() >= next_due
+                || renew_at.is_some_and(|r| Instant::now() >= r)
+                || *sh.stop.borrow()
+                || *sh.suspends.borrow() != resumed
+        };
+        let copy =
+            Copy::new(&self.storage, &self.clock, self.copy_settings()).yielding(&yield_when);
+        let ran = tokio::select! {
+            ran = copy.run(&mut live.session) => Some(ran),
+            () = interrupted(&mut live.suspends, &mut live.stop) => None,
+            () = link_lost(&mut live.lost, live.last_used, &live.heard, live.silence) => None,
+        };
+        let Some(ran) = ran else {
+            return broken(w);
+        };
+        live.last_used = Instant::now();
+        if ran.is_ok() {
+            w.backoff.reset();
+        }
+        match ran {
+            Ok(Outcome::Yielded) => {}
+            Ok(Outcome::Done | Outcome::Incomplete(_)) => {
+                tracing::info!("the copy has nothing more to fetch");
+                w.copy_more = false;
+            }
+            Ok(Outcome::Paused | Outcome::WaitingToStart) => w.copy_more = false,
+            Ok(Outcome::Limited { resumes_at }) => {
+                w.copy_wait = CopyWait::Budget(resumes_at);
+            }
+            Ok(Outcome::DiskFull) => {
+                w.copy_wait = CopyWait::Disk(self.clock.now() + sched.disk_retry.as_secs() as i64);
+            }
+            Err(e) => return Next::Failed(e),
+        }
+        Next::Turn
+    }
+
+    /// At rest, until something is due, a control comes, or *watch* (or,
+    /// paused, this connection's own IDLE) hears of new mail; then a
+    /// heartbeat when the connection has been quiet.
+    async fn rest(
+        &self,
+        sh: &Shared<'_>,
+        controls: &mut mpsc::UnboundedReceiver<Control>,
+        w: &mut Work,
+        live: &mut Live<'_, S, C>,
+        state: &SyncState,
+        now: Instant,
+    ) -> Next {
+        let sched = *self.schedule();
+        let crowded = w.crowded_until.is_some_and(|t| t > now);
+        sh.set(self.resting(w, state.paused));
+        let mut deadline = w
+            .due
+            .next(live.woken_at, &sched, live.gmail, false, crowded);
+        deadline = deadline.min(live.last_used + sched.heartbeat);
+        if let Some(r) = live.renew_at {
+            deadline = deadline.min(r);
+        }
+        let copy_at = match w.copy_wait {
+            CopyWait::Budget(at) | CopyWait::Disk(at) if w.copy_more && !state.paused => Some(at),
+            _ => None,
+        };
+        let control = if state.paused && live.idle && !crowded {
+            match self.idle_paused(sh, controls, live, deadline, now).await {
+                ControlFlow::Continue(control) => control,
+                ControlFlow::Break(next) => return next,
+            }
+        } else {
+            let mut control = None;
+            tokio::select! {
+                c = controls.recv() => control = Some(c.unwrap_or(Control::Stop)),
+                () = sh.wake.notified() => {}
+                () = self.wanted.asked() => {}
+                () = sleep_until(deadline.into()) => {}
+                () = sleep_until_utc(&self.clock, copy_at) => {}
+                () = interrupted(&mut live.suspends, &mut live.stop) => {}
+            }
+            control
+        };
+        if let Some(control) = control
+            && self.control(control, w)
+        {
+            return Next::LogOut(End::Stop);
+        }
+        self.heartbeat(live).await
+    }
+
+    /// Paused, the account holds this one connection (copy.md section 7),
+    /// which idles on INBOX itself: new mail and changes still come within
+    /// seconds. The control that ended the rest, if one did.
+    async fn idle_paused(
+        &self,
+        sh: &Shared<'_>,
+        controls: &mut mpsc::UnboundedReceiver<Control>,
+        live: &mut Live<'_, S, C>,
+        deadline: Instant,
+        now: Instant,
+    ) -> ControlFlow<Next, Option<Control>> {
+        let sched = *self.schedule();
+        let examined = match live.session.examine("INBOX").await {
+            Ok(examined) => examined,
+            Err(e) => return ControlFlow::Break(Next::Failed(CopyError::Imap(e))),
+        };
+        if examined.uid_next != live.woke_for && self.inbox_moved(&examined).await {
+            // Mail that came since the last catch-up is in this EXAMINE's
+            // counts, and IDLE tells only of what comes after it: caught
+            // up first (#61).
+            live.woke_for = examined.uid_next;
+            live.woken_at.get_or_insert(now);
+            return ControlFlow::Break(Next::Turn);
+        }
+        let mut control = None;
+        let idled = {
+            let leave = async {
+                tokio::select! {
+                    c = controls.recv() => control = Some(c.unwrap_or(Control::Stop)),
+                    () = sh.wake.notified() => {}
+                    () = self.wanted.asked() => {}
+                    () = sleep_until(deadline.into()) => {}
+                    () = interrupted(&mut live.suspends, &mut live.stop) => {}
+                }
+            };
+            tokio::pin!(leave);
+            // IDLE taken again after each check of the link, without
+            // examining INBOX again, until something is due.
+            loop {
+                match live.session.idle(sched.idle_renew, leave.as_mut()).await {
+                    Ok(idled) => {
+                        // A `DONE` answered: the link is alive. Timed out,
+                        // `leave` has not ended: it can wait on.
+                        live.last_used = Instant::now();
+                        if idled != Idled::TimedOut || live.last_used >= deadline {
+                            break Ok(idled);
+                        }
+                    }
+                    Err(e) => break Err(e),
+                }
+            }
+        };
+        match idled {
+            Ok(Idled::Changed(_)) => sh.woken.store(true, Ordering::SeqCst),
+            Ok(_) => {}
+            Err(e) => return ControlFlow::Break(Next::Failed(CopyError::Imap(e))),
+        }
+        ControlFlow::Continue(control)
+    }
+
+    /// An idle work connection: a dead link is found within the answer's
+    /// timeout.
+    async fn heartbeat(&self, live: &mut Live<'_, S, C>) -> Next {
+        if Instant::now() < live.last_used + self.schedule().heartbeat {
+            return Next::Turn;
+        }
+        let beat = tokio::select! {
+            beat = live.session.noop() => Some(beat),
+            () = interrupted(&mut live.suspends, &mut live.stop) => None,
+            () = link_lost(&mut live.lost, live.last_used, &live.heard, live.silence) => None,
+        };
+        match beat {
+            Some(Ok(_)) => live.last_used = Instant::now(),
+            Some(Err(e)) => return Next::Failed(CopyError::Imap(e)),
+            None => {}
+        }
+        Next::Turn
+    }
+}

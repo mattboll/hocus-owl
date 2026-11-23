@@ -29,12 +29,11 @@ use owl_secrets::{Credentials, GoaLookup, GoaSignIn, Secret, SignIn, SignInOutco
 use owl_store::{CopyPhase, Options, Store};
 use owl_sync::clock::TestClock;
 use owl_sync::{
-    Clock, Control, Copy, Opener, Outcome, RunSettings, Runner, Schedule, Settings, State,
-    StoreThread,
+    Clock, Control, Copy, Opener, Outcome, RunSettings, Runner, Schedule, State, StoreThread,
 };
 use tokio::sync::{mpsc, watch};
 
-use crate::bench::{DAY, T0, account, assert_windows_under, count, db};
+use crate::bench::{DAY, T0, account, assert_windows_under, count, db, eventually};
 
 const HOST: &str = "imap.gmail.com";
 const PORT: u16 = 993;
@@ -43,8 +42,10 @@ const PORT: u16 = 993;
 const BUDGET: u64 = 20_000_000;
 /// Gmail over the network, under load.
 const PATIENCE: Duration = Duration::from_secs(60);
-/// A mail the phone appends is stored within this (copy.md section 13).
-const NEW_MAIL_WITHIN: Duration = Duration::from_secs(10);
+/// A mail the phone appends is stored within this on Gmail (copy.md
+/// section 13, #62): Gmail's IDLE tells of a new mail seconds to tens of
+/// seconds after it came; the bench's Dovecot keeps its own 5 s.
+const NEW_MAIL_WITHIN: Duration = Duration::from_secs(60);
 
 fn address() -> String {
     owl_bench::gmail_test_account()
@@ -268,15 +269,6 @@ fn labelled(store: &Path, subject: &str) -> u64 {
     )
 }
 
-async fn eventually(within: Duration, what: &str, mut done: impl FnMut() -> bool) -> Duration {
-    let start = Instant::now();
-    while !done() {
-        assert!(start.elapsed() < within, "not within {within:?}: {what}");
-        tokio::time::sleep(Duration::from_millis(100)).await;
-    }
-    start.elapsed()
-}
-
 fn open_store(store: &Path) -> Store {
     Store::open(store, &account(), Options { reserve: 1_000_000 }).expect("the store opens")
 }
@@ -478,7 +470,7 @@ async fn copy_child() {
 
 async fn copy_until_done(storage: &StoreThread, clock: &TestClock) -> Outcome {
     let mut opener = opener(&address(), &Wire::default());
-    let copy = Copy::new(storage, clock, Settings { budget: BUDGET });
+    let copy = Copy::new(storage, clock, crate::bench::settings(BUDGET));
     loop {
         let mut session = open(&mut opener).await;
         let outcome = copy.run(&mut session).await.expect("the copy runs");
@@ -532,7 +524,7 @@ fn ledger(store: &Path, kind: &str) -> u64 {
 /// The whole copy of the test account under a 20 MB budget, killed twice
 /// and resumed (S30); nothing changed on Gmail, every flag and label as
 /// the server has them. Then keeping up, on the default schedule: a mail
-/// the phone appends stored within 10 s, which only IDLE can do (the
+/// the phone appends stored within a minute, which only IDLE can do (the
 /// regular catch-up comes every 3 minutes), a label it sets seen at the
 /// latest at that catch-up.
 #[tokio::test(flavor = "multi_thread")]
@@ -648,11 +640,11 @@ async fn the_copy_killed_twice_resumes_then_keeps_up() {
         .until("up to date", PATIENCE, |s| *s == State::UpToDate)
         .await;
     // Once the watch connection is in IDLE: the next regular catch-up is
-    // 3 minutes away, so a mail stored within 10 s came by IDLE. (A mail
-    // before it, caught by the watch's first EXAMINE, waits for its
-    // sign-in too: 10.7 s once on the test account.) Once, after IDLE
-    // began, it came 25 s after its APPEND: the trace's IDLE line says
-    // when Gmail told of it (#62).
+    // 3 minutes away, so a mail stored within a minute came by IDLE. (A
+    // mail before it, caught by the watch's first EXAMINE, waits for its
+    // sign-in too: 10.7 s once on the test account.) Gmail's IDLE is
+    // slower than Dovecot's: 25 s once after its APPEND, which the trace's
+    // IDLE line dates (#62). The delay is printed before it is judged.
     eventually(PATIENCE, "the watch connection in IDLE", || {
         wire.counts().sent.get("IDLE").is_some_and(|n| *n > 0)
     })
@@ -662,11 +654,11 @@ async fn the_copy_killed_twice_resumes_then_keeps_up() {
     phone.append(&mail).await;
     // Beside the trace's times: IDLE's wake, and the catch-up's.
     println!("appended at {}", chrono::Utc::now().to_rfc3339());
-    let took = eventually(PATIENCE, "the new mail stored", || {
+    let took = eventually(regular + PATIENCE, "the new mail stored", || {
         stored(&store, &subject) > 0
     })
     .await;
-    println!("the new mail was stored {took:?} after its APPEND, by IDLE");
+    println!("the new mail was stored {took:?} after its APPEND");
     assert!(took < NEW_MAIL_WITHIN, "the new mail took {took:?}");
     phone.label(&message_id).await;
     phone.logout().await;
@@ -694,7 +686,7 @@ async fn the_copy_killed_twice_resumes_then_keeps_up() {
 /// Keeping up past the token's end (copy.md section 7): an hour, the
 /// sessions renewed before their token ends, or closed by Gmail at its end
 /// as planned; never an error. A mail the phone appends then is stored
-/// within 10 s.
+/// within a minute.
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "on the Gmail test account: OWL_TEST_GMAIL=<its address>, on purpose only"]
 async fn a_session_outlives_its_token() {
@@ -727,7 +719,10 @@ async fn a_session_outlives_its_token() {
     let mut phone = phone(&address, &all_mail).await;
     phone.append(&mail).await;
     phone.logout().await;
-    let took = eventually(PATIENCE, "the new mail stored", || {
+    // Past a minute, the regular catch-up's: the delay is printed all the
+    // same.
+    let regular = Schedule::default().regular;
+    let took = eventually(regular + PATIENCE, "the new mail stored", || {
         stored(&store, &subject) > 0
     })
     .await;
@@ -760,7 +755,11 @@ fn run(store: &Path, address: &str, wire: &Wire, schedule: Schedule, budget: u64
         opener(address, wire),
         storage,
         owl_sync::SystemClock,
-        RunSettings { budget, schedule },
+        RunSettings {
+            budget,
+            schedule,
+            account: crate::bench::facts_account(),
+        },
     );
     let (controls, receiver) = mpsc::unbounded_channel();
     let (sender, state) = watch::channel(State::Connecting);

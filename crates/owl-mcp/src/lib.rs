@@ -16,8 +16,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use owl_link::{CallError, Client, Event, Hello, LinkError, PROTOCOL};
-use owl_types::{AgentName, Origin};
+use owl_link::{CallError, Client, Event, Hello, LinkError, Speaker};
+use owl_types::AgentName;
 use rmcp::handler::server::router::tool::ToolRouter;
 use rmcp::handler::server::wrapper::Parameters;
 use rmcp::model::{CallToolResult, ContentBlock, Implementation, ServerCapabilities, ServerConfig};
@@ -88,11 +88,9 @@ impl Drop for Connection {
 
 impl Connection {
     async fn open(socket: &std::path::Path, agent: &AgentName) -> Result<Connection, LinkError> {
-        let hello = Hello {
-            protocol: PROTOCOL,
-            client: Origin::Mcp,
-            agent: Some(agent.clone()),
-        };
+        let hello = Hello::new(Speaker::Mcp {
+            agent: agent.clone(),
+        });
         let client = Arc::new(Client::connect(socket, hello).await?);
         let (tx, changed) = watch::channel(0_u64);
         let events = tokio::spawn({

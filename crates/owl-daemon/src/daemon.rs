@@ -6,42 +6,59 @@
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::{Arc, Mutex, RwLock, Weak};
 
-use owl_config::{Config, ConfigFile, Paths};
+use owl_config::{Config, ConfigError, ConfigFile, Paths};
 use owl_imap::Wire;
 use owl_link::{
-    AccountStatus, CheckAnswer, CopyAction, CopyAnswer, Event, GestureAnswer, Handler, Hello, Peer,
-    Problem, Request, StatusAnswer, StoreAt, SubscribeAnswer, SyncStatus, UndoAnswer, WireStatus,
+    AccountStatus, AddAccount, CheckAnswer, CopyAction, CopyAnswer, Event, GestureAnswer, Handler,
+    Hello, Peer, Problem, Request, ShowAnswer, StatusAnswer, StoreAt, SubscribeAnswer, SyncStatus,
+    UndoAnswer, WireStatus,
 };
 use owl_store::{GestureError, Pace, Pause, StoreState, Who};
 use owl_types::{AccountId, Actor, Origin};
 use serde::Serialize;
 use serde_json::Value;
-use tokio::sync::{Notify, watch};
+use tokio::sync::{mpsc, watch};
 
-use crate::adding::{Network, NewAccount};
+use crate::adding::{Chosen, Network, Signing};
 use crate::code;
 use crate::reading::Reading;
-use crate::syncing::{self, Spawner, Syncing};
+use crate::syncing::{self, GoaFound, Spawner, Syncing};
+use crate::windows::{Shown, Windows};
 use crate::writer::{Allowed, Opening, Stopped, Writer, size_on_disk};
+use crate::{attempts, settings};
 
 /// An account's settings, and its store's folder or why it is not open.
 pub(crate) type Listed = (owl_config::Account, Result<PathBuf, String>);
 
-/// One account: its writer, or why its store would not open.
+/// One account: its writer, its copy kept without one, or why its store
+/// would not open.
 #[derive(Debug)]
 enum Account {
     Open(Arc<Writer>),
-    Broken { dir: PathBuf, words: String },
+    /// Removed, its copy kept (window-reading.md, section 9): read by the
+    /// readers, written by no one, never connected.
+    Kept {
+        dir: PathBuf,
+    },
+    Broken {
+        dir: PathBuf,
+        words: String,
+    },
 }
 
 impl Account {
     fn dir(&self) -> &std::path::Path {
         match self {
             Account::Open(writer) => writer.dir(),
-            Account::Broken { dir, .. } => dir,
+            Account::Kept { dir } | Account::Broken { dir, .. } => dir,
         }
+    }
+
+    /// Whether it is what `settings` ask: a kept copy, or an account.
+    fn fits(&self, settings: &owl_config::Account) -> bool {
+        settings.kept == matches!(self, Account::Kept { .. })
     }
 }
 
@@ -54,8 +71,17 @@ pub struct Daemon {
     accounts: RwLock<BTreeMap<AccountId, Arc<Account>>>,
     /// Each agent's pace, across every account.
     pace: Arc<Mutex<Pace>>,
-    /// Told when any store changes: the attachments' queue waits on it.
-    pub(crate) wake: Arc<Notify>,
+    /// Told when any store changes, or the accounts do: the attachments'
+    /// queue and the tray follow it.
+    pub(crate) wake: watch::Sender<()>,
+    /// The windows connected, to show one when asked.
+    pub(crate) windows: Windows,
+    /// The user's programs that asked `accounts`, told each change.
+    followers: Mutex<Vec<Peer>>,
+    /// Sign-ins tried for accounts not added yet, held in memory.
+    pub(crate) attempts: crate::attempts::Attempts,
+    /// GNOME's accounts, as last listed, and who follows them.
+    pub(crate) desktop: crate::desktop::Desktop,
     pub(crate) network: Network,
     /// One change of the configuration at a time (an account added, the
     /// agents' rights set, the file read again at SIGHUP): each is read,
@@ -68,12 +94,17 @@ pub struct Daemon {
     /// Each account's last `sync` object, for the subscribers: kept across
     /// its syncs' restarts.
     reports: Mutex<BTreeMap<AccountId, watch::Sender<Option<SyncStatus>>>>,
+    /// Where the syncs tell GNOME's ids signing in found, to write them.
+    goa_found: mpsc::UnboundedSender<GoaFound>,
     spawner: Spawner,
     /// What the reading requests keep: each agent's pace, the last
     /// attachments' texts.
     pub(crate) reading: Reading,
     /// One attachments' worker at a time, the queue's or a reader's.
     pub(crate) worker: tokio::sync::Mutex<()>,
+    /// A window said its reader runs without namespaces of its own: the
+    /// system's `errno`, kept for `status` while this process runs.
+    pub(crate) reader_refused: Mutex<Option<i32>>,
 }
 
 impl Daemon {
@@ -84,49 +115,64 @@ impl Daemon {
         file: ConfigFile,
         network: Network,
         spawner: Spawner,
+        windows: Windows,
     ) -> Arc<Daemon> {
         let config = file.config().clone();
+        let (goa_found, found) = mpsc::unbounded_channel();
         let daemon = Arc::new(Daemon {
             paths,
             file: Mutex::new(file),
             config: RwLock::new(Config::default()),
             accounts: RwLock::default(),
             pace: Arc::default(),
-            wake: Arc::default(),
+            wake: watch::Sender::new(()),
+            windows,
+            followers: Mutex::default(),
+            attempts: crate::attempts::Attempts::default(),
+            desktop: crate::desktop::Desktop::default(),
             network,
             configuring: tokio::sync::Mutex::new(()),
             syncs: Mutex::default(),
             wires: Mutex::default(),
             reports: Mutex::default(),
+            goa_found,
             spawner,
             reading: Reading::default(),
             worker: tokio::sync::Mutex::new(()),
+            reader_refused: Mutex::new(None),
         });
+        tokio::spawn(keep_goa_ids(Arc::downgrade(&daemon), found));
         daemon.take(config).await;
         daemon
     }
 
     /// Takes `config`: opens the stores of accounts new to it, stops the
-    /// writers of accounts gone from it (their stores stay on disk), and
-    /// starts or restarts each account's sync whose settings changed.
-    /// Called under `configuring`, but at start.
-    pub(crate) async fn take(&self, config: Config) {
-        let (new, gone): (Vec<AccountId>, Vec<Arc<Account>>) = {
+    /// writers of accounts gone from it or kept (their stores stay on
+    /// disk), and starts or restarts each account's sync whose settings
+    /// changed; then tells the followers. Called under `configuring`, but
+    /// at start.
+    pub(crate) async fn take(self: &Arc<Self>, config: Config) {
+        let (new, gone): (Vec<owl_config::Account>, Vec<Arc<Account>>) = {
             let mut accounts = write(&self.accounts);
-            let new = config
-                .accounts
-                .iter()
-                .map(|a| a.id.clone())
-                .filter(|id| !accounts.contains_key(id))
-                .collect();
             let gone_ids: Vec<AccountId> = accounts
-                .keys()
-                .filter(|id| !config.accounts.iter().any(|a| &a.id == *id))
-                .cloned()
+                .iter()
+                .filter(|(id, account)| {
+                    !config
+                        .accounts
+                        .iter()
+                        .any(|a| &a.id == *id && account.fits(a))
+                })
+                .map(|(id, _)| id.clone())
                 .collect();
             let gone = gone_ids
                 .iter()
                 .filter_map(|id| accounts.remove(id))
+                .collect();
+            let new = config
+                .accounts
+                .iter()
+                .filter(|a| !accounts.contains_key(&a.id))
+                .cloned()
                 .collect();
             (new, gone)
         };
@@ -140,10 +186,16 @@ impl Daemon {
         }
         let opening: Vec<(AccountId, PathBuf, Opening)> = new
             .into_iter()
-            .map(|id| {
+            .filter_map(|settings| {
+                let id = settings.id;
                 let dir = self.paths.store_dir(&id);
+                if settings.kept {
+                    tracing::info!(account = %id, "copy kept, read-only");
+                    write(&self.accounts).insert(id, Arc::new(Account::Kept { dir }));
+                    return None;
+                }
                 let opening = Writer::start(&id, &dir, self.pace.clone(), self.wake.clone());
-                (id, dir, opening)
+                Some((id, dir, opening))
             })
             .collect();
         for (id, dir, opening) in opening {
@@ -157,6 +209,35 @@ impl Daemon {
             write(&self.accounts).insert(id, Arc::new(account));
         }
         self.resync(&config, &[]).await;
+        self.wake.send_replace(());
+        self.tell_accounts().await;
+        // GNOME's accounts may answer slowly: the next change does not wait.
+        tokio::spawn(crate::desktop::accounts_changed(Arc::clone(self)));
+    }
+
+    /// `peer` is told each change of the accounts' settings.
+    pub(crate) fn follow_accounts(&self, peer: &Peer) {
+        let mut followers = lock(&self.followers);
+        followers.retain(|p| !p.is_gone());
+        if !followers.iter().any(|p| p.same(peer)) {
+            followers.push(peer.clone());
+        }
+    }
+
+    /// The accounts as the user's programs see them, to each follower.
+    async fn tell_accounts(self: &Arc<Self>) {
+        let followers: Vec<Peer> = {
+            let mut followers = lock(&self.followers);
+            followers.retain(|p| !p.is_gone());
+            followers.clone()
+        };
+        if followers.is_empty() {
+            return;
+        }
+        let answer = crate::reading::accounts(self, None).await;
+        for peer in followers {
+            peer.push(Event::Accounts(answer.clone()));
+        }
     }
 
     /// Each open account of `config` gets a sync with its settings: one
@@ -167,7 +248,7 @@ impl Daemon {
             .iter()
             .filter_map(|(id, account)| match &**account {
                 Account::Open(writer) => Some((id.clone(), writer.clone())),
-                Account::Broken { .. } => None,
+                Account::Kept { .. } | Account::Broken { .. } => None,
             })
             .collect();
         let stopped: Vec<Syncing> = {
@@ -210,6 +291,7 @@ impl Daemon {
                 &self.network,
                 wire,
                 reports,
+                self.goa_found.clone(),
             );
             syncs.insert(settings.id.clone(), sync);
         }
@@ -221,6 +303,13 @@ impl Daemon {
             .entry(id.clone())
             .or_insert_with(|| watch::channel(None).0)
             .clone()
+    }
+
+    /// What the process kept of an erased account: its last report and
+    /// its wire's counts. An account added again with its id starts anew.
+    pub(crate) fn forget(&self, id: &AccountId) {
+        lock(&self.reports).remove(id);
+        lock(&self.wires).remove(id);
     }
 
     /// What the account's connections sent; the same counts across its
@@ -235,6 +324,32 @@ impl Daemon {
         if let Some(sync) = lock(&self.syncs).get(id) {
             sync.nudge();
         }
+    }
+
+    /// The account's sync's state now, when it runs.
+    pub(crate) fn running(&self, id: &AccountId) -> Option<syncing::Running> {
+        lock(&self.syncs).get(id).map(Syncing::run)
+    }
+
+    /// A catch-up now for the account's sync; false when it has none.
+    pub(crate) fn catch_up(&self, id: &AccountId) -> bool {
+        lock(&self.syncs).get(id).map(Syncing::catch_up).is_some()
+    }
+
+    /// Asks the account's sync for `message` whole.
+    pub(crate) fn want(
+        &self,
+        id: &AccountId,
+        message: owl_types::LocalId,
+    ) -> Option<tokio::sync::oneshot::Receiver<owl_sync::FetchedNow>> {
+        lock(&self.syncs).get(id).map(|sync| sync.want(message))
+    }
+
+    /// The configuration's agents switch, and every account's status, for
+    /// the report.
+    pub(crate) async fn report_status(&self) -> (bool, StatusAnswer) {
+        let on = read(&self.config).agents.on;
+        (on, self.status().await)
     }
 
     /// The copy panel's pause or resume (copy.md section 7, choice 4).
@@ -255,31 +370,122 @@ impl Daemon {
         }
         self.nudge(id);
         tracing::info!(account = %id, paused, "copy paused or resumed");
+        let lang = owl_words::Lang::English;
         let words = if paused {
-            format!(
-                "{name}'s copy is paused: nothing more is fetched until you resume it, even \
-                 after a restart."
-            )
+            owl_words::status::paused_kept(lang, &name)
         } else {
-            format!("{name}'s copy resumes.")
+            owl_words::status::resumes(lang, &name)
         };
         Ok(CopyAnswer { words })
     }
 
-    /// Writes `config` in place of the file, off the event loop; what went
-    /// wrong, in words, for the caller's problem. Under `configuring`.
-    pub(crate) async fn save_config(self: &Arc<Self>, config: Config) -> Result<(), String> {
+    /// Changes the configuration by `change`, writes it and takes it, one
+    /// change at a time: the settings each request names, written by this
+    /// process alone and applied at once (window-reading.md, section 9).
+    /// The change starts from the file as it is now and is made in its
+    /// text: a person's edits since the last reading are kept, and taken
+    /// with it. A file that no longer reads is not written.
+    pub(crate) async fn configure(
+        self: &Arc<Self>,
+        change: impl FnOnce(&mut Config) -> Result<(), Problem>,
+    ) -> Result<Config, Problem> {
+        let _one_change = self.configuring.lock().await;
+        let problem = |e: String| {
+            Problem::new(
+                code::CONFIG,
+                format!("The setting could not be written: {e}."),
+            )
+        };
+        let base = self.config_now().await.map_err(problem)?;
+        let mut config = base.clone();
+        change(&mut config)?;
+        let config = self.write_config(base, config).await.map_err(problem)?;
+        self.take(config.clone()).await;
+        Ok(config)
+    }
+
+    /// [`Daemon::configure`] for one account's settings: the account as
+    /// it now is.
+    pub(crate) async fn configure_account(
+        self: &Arc<Self>,
+        id: &AccountId,
+        change: impl FnOnce(&mut owl_config::Account) -> Result<(), Problem>,
+    ) -> Result<owl_config::Account, Problem> {
+        let config = self
+            .configure(
+                |config| match config.accounts.iter_mut().find(|a| &a.id == id) {
+                    Some(account) => change(account),
+                    None => Err(no_such_account(id.as_str())),
+                },
+            )
+            .await?;
+        config
+            .accounts
+            .into_iter()
+            .find(|a| &a.id == id)
+            .ok_or_else(|| no_such_account(id.as_str()))
+    }
+
+    /// The file's configuration as it is now, off the event loop: what a
+    /// change starts from. What went wrong, in words, for the caller's
+    /// problem. Under `configuring`.
+    pub(crate) async fn config_now(self: &Arc<Self>) -> Result<Config, String> {
         let daemon = Arc::clone(self);
-        match tokio::task::spawn_blocking(move || lock(&daemon.file).save(config)).await {
-            Ok(Ok(())) => Ok(()),
-            Ok(Err(e)) => {
-                tracing::error!(error = %e, "writing the configuration");
-                Err(e.to_string())
-            }
-            Err(e) => {
-                tracing::error!(error = %e, "writing the configuration: its thread ended badly");
-                Err(e.to_string())
-            }
+        let read = tokio::task::spawn_blocking(move || lock(&daemon.file).current()).await;
+        settled(read, "reading the configuration")
+    }
+
+    /// The change from `base` to `config` made in the file as it is now,
+    /// off the event loop: the configuration the file then says. Under
+    /// `configuring`.
+    pub(crate) async fn write_config(
+        self: &Arc<Self>,
+        base: Config,
+        config: Config,
+    ) -> Result<Config, String> {
+        let daemon = Arc::clone(self);
+        let written =
+            tokio::task::spawn_blocking(move || lock(&daemon.file).change(&base, config)).await;
+        settled(written, "writing the configuration")
+    }
+
+    /// GNOME's id of an account as its sync found it, written to the
+    /// configuration (copy.md section 5) unless it is there already.
+    async fn goa_found(self: &Arc<Self>, found: GoaFound) {
+        let GoaFound {
+            account: id,
+            goa_account,
+        } = found;
+        let there = read(&self.config)
+            .accounts
+            .iter()
+            .any(|a| a.id == id && a.goa_account.as_ref() == Some(&goa_account));
+        if there {
+            return;
+        }
+        // The sync that found it goes on: the configuration taken with the
+        // id does not start it again.
+        if let Some(sync) = lock(&self.syncs).get_mut(&id) {
+            sync.settings.goa_account = Some(goa_account.clone());
+        }
+        let written = self
+            .configure_account(&id, |account| {
+                account.goa_account = Some(goa_account.clone());
+                Ok(())
+            })
+            .await;
+        match written {
+            Ok(_) => tracing::info!(
+                account = %id,
+                goa = goa_account,
+                "GNOME's account id written to the configuration"
+            ),
+            Err(problem) => tracing::warn!(
+                account = %id,
+                goa = goa_account,
+                error = problem.words,
+                "GNOME's account id not written to the configuration"
+            ),
         }
     }
 
@@ -329,9 +535,19 @@ impl Daemon {
             .values()
             .filter_map(|account| match &**account {
                 Account::Open(writer) => Some(writer.clone()),
-                Account::Broken { .. } => None,
+                Account::Kept { .. } | Account::Broken { .. } => None,
             })
             .collect()
+    }
+
+    /// Who an account's mail is for, and its server, as its facts need
+    /// them; `None` once it left the configuration.
+    pub(crate) fn facts_account(&self, id: &AccountId) -> Option<owl_facts::Account> {
+        read(&self.config)
+            .accounts
+            .iter()
+            .find(|a| &a.id == id)
+            .map(owl_sync::facts_account)
     }
 
     pub fn account_count(&self) -> usize {
@@ -370,8 +586,8 @@ impl Daemon {
         let settings = config.accounts.iter().find(|a| a.id.as_str() == id);
         match settings.and_then(|s| accounts.get(&s.id).map(|a| (s, a))) {
             Some((settings, account)) => match &**account {
-                Account::Open(writer) => {
-                    Ok((settings.clone(), writer.dir().to_owned(), config.agents.on))
+                Account::Open(_) | Account::Kept { .. } => {
+                    Ok((settings.clone(), account.dir().to_owned(), config.agents.on))
                 }
                 Account::Broken { words, .. } => Err(Problem::new(
                     code::ACCOUNT_ERROR,
@@ -409,7 +625,9 @@ impl Daemon {
             .iter()
             .filter_map(|settings| {
                 let found = match &**accounts.get(&settings.id)? {
-                    Account::Open(writer) => Ok(writer.dir().to_owned()),
+                    account @ (Account::Open(_) | Account::Kept { .. }) => {
+                        Ok(account.dir().to_owned())
+                    }
                     Account::Broken { words, .. } => Err(words.clone()),
                 };
                 Some((settings.clone(), found))
@@ -428,6 +646,14 @@ impl Daemon {
         let (account, allowed) = self.account(id)?;
         match &*account {
             Account::Open(writer) => Ok((writer.clone(), allowed)),
+            Account::Kept { .. } => Err(Problem::new(
+                code::KEPT,
+                format!(
+                    "{} is a kept copy: it is read-only, and never connected. Reconnect the \
+                     account to change it.",
+                    allowed.name
+                ),
+            )),
             Account::Broken { words, .. } => Err(Problem::new(
                 code::ACCOUNT_ERROR,
                 format!("{} cannot be used: {words}", allowed.name),
@@ -452,6 +678,24 @@ impl Daemon {
                 .unwrap_or(0);
             let (state, words, messages) = match &*account {
                 Account::Broken { words, .. } => ("error", Some(capital(words)), 0),
+                Account::Kept { dir } => {
+                    let (dir, id) = (dir.clone(), id.clone());
+                    let messages = tokio::task::spawn_blocking(move || {
+                        owl_store::Reader::open(&dir, &id).map(|r| r.count())
+                    })
+                    .await;
+                    let messages = match messages {
+                        Ok(Ok(Ok(n))) => n,
+                        _ => 0,
+                    };
+                    (
+                        "kept",
+                        Some(format!(
+                            "{name}'s copy is kept: read-only, never connected."
+                        )),
+                        messages,
+                    )
+                }
                 Account::Open(writer) => match writer.status().await {
                     Err(Stopped) => ("stopping", None, 0),
                     Ok(shape) => {
@@ -472,11 +716,13 @@ impl Daemon {
                 Account::Open(writer) => {
                     let run = lock(&self.syncs).get(&id).map(Syncing::run);
                     match run {
-                        Some(run) => syncing::sync_status(writer, &run, &settings).await,
+                        Some(run) => {
+                            syncing::sync_status(writer, &run, &settings, &self.wire(&id)).await
+                        }
                         None => None,
                     }
                 }
-                Account::Broken { .. } => None,
+                Account::Kept { .. } | Account::Broken { .. } => None,
             };
             let counts = self.wire(&id).counts();
             accounts.push(AccountStatus {
@@ -495,12 +741,54 @@ impl Daemon {
                 }),
             });
         }
-        StatusAnswer { accounts }
+        StatusAnswer {
+            accounts,
+            reader_refused: *lock(&self.reader_refused),
+        }
     }
 }
 
 /// Whether two settings of an account sync it the same way: its agents'
 /// rights and its colour are not the sync's.
+/// Writes the GNOME's ids the syncs found, one after the other, while the
+/// process is there.
+async fn keep_goa_ids(daemon: Weak<Daemon>, mut found: mpsc::UnboundedReceiver<GoaFound>) {
+    while let Some(found) = found.recv().await {
+        let Some(daemon) = daemon.upgrade() else {
+            return;
+        };
+        daemon.goa_found(found).await;
+    }
+}
+
+/// A configuration file's work, done on a blocking thread: logged when it
+/// failed, and said in words for the caller's problem.
+fn settled<T>(
+    done: Result<Result<T, ConfigError>, tokio::task::JoinError>,
+    doing: &str,
+) -> Result<T, String> {
+    match done {
+        Ok(Ok(done)) => Ok(done),
+        Ok(Err(e @ ConfigError::Invalid { .. })) => {
+            tracing::error!(
+                error = %e,
+                "{doing}: the file does not read, so it is not written; kept the last good one"
+            );
+            Err(format!(
+                "{e}. The file is left as it is, and the last good configuration stays in use"
+            ))
+        }
+        Ok(Err(e)) => {
+            tracing::error!(error = %e, "{doing}");
+            Err(e.to_string())
+        }
+        Err(e) => {
+            tracing::error!(error = %e, "{doing}: its thread ended badly");
+            Err(e.to_string())
+        }
+    }
+}
+
 fn same_sync(a: &owl_config::Account, b: &owl_config::Account) -> bool {
     a.id == b.id
         && a.name == b.name
@@ -514,34 +802,37 @@ fn same_sync(a: &owl_config::Account, b: &owl_config::Account) -> bool {
 }
 
 pub(crate) fn paused_words(pause: Pause) -> &'static str {
-    match pause {
-        Pause::DiskFull => {
-            "The disk is full: no more mail is copied into this account until space is back."
-        }
-        Pause::DiskError => {
-            "The disk refused a write: no more mail is copied into this account until it \
-             takes writes again."
-        }
-    }
+    let words = match pause {
+        Pause::DiskFull => owl_words::status::DISK_FULL,
+        Pause::DiskError => owl_words::status::DISK_ERROR,
+    };
+    words.get(owl_words::Lang::English)
 }
 
 fn who(peer: &Peer) -> Who {
     let hello = peer.hello();
     Who {
-        actor: match &hello.agent {
+        actor: match hello.agent() {
             Some(agent) => Actor::Agent(agent.clone()),
             None => Actor::User,
         },
-        origin: hello.client,
+        origin: hello.origin(),
     }
 }
 
 /// The user's alone: an agent asking is refused with `words`.
 pub(crate) fn only_the_user(peer: &Peer, words: &str) -> Result<(), Problem> {
-    if peer.hello().client == Origin::Mcp {
+    if peer.hello().origin() == Origin::Mcp {
         return Err(Problem::new(code::NOT_ALLOWED, words));
     }
     Ok(())
+}
+
+pub(crate) fn no_such_account(id: &str) -> Problem {
+    Problem::new(
+        code::NO_SUCH_ACCOUNT,
+        format!("There is no account \"{id}\" in hocus-owl."),
+    )
 }
 
 pub(crate) fn stopping(name: &str) -> Problem {
@@ -565,13 +856,7 @@ fn gesture_problem(name: &str, error: GestureError) -> Problem {
 pub struct Link(pub Arc<Daemon>);
 
 impl Handler for Link {
-    async fn welcome(&self, hello: &Hello) -> Result<Vec<StoreAt>, Problem> {
-        if hello.client == Origin::Mcp && hello.agent.is_none() {
-            return Err(Problem::new(
-                code::AGENT_UNNAMED,
-                "An MCP server names the agent it speaks for (hocus-owl mcp --agent NAME).",
-            ));
-        }
+    async fn welcome(&self, _hello: &Hello) -> Result<Vec<StoreAt>, Problem> {
         Ok(read(&self.0.accounts)
             .iter()
             .map(|(id, account)| StoreAt {
@@ -579,6 +864,10 @@ impl Handler for Link {
                 store: account.dir().join(owl_store::DATABASE),
             })
             .collect())
+    }
+
+    fn joined(&self, peer: &Peer) {
+        self.0.windows.joined(peer);
     }
 
     async fn request(&self, peer: &Peer, request: Request) -> Result<Value, Problem> {
@@ -632,21 +921,117 @@ impl Handler for Link {
                     )),
                 }
             }
-            Request::AddAccount {
+            Request::AddAccount(AddAccount::Direct {
                 name,
                 address,
                 sign_in,
                 presence,
                 app_password,
-            } => {
-                let new = NewAccount {
-                    name,
+            }) => {
+                only_the_user(
+                    peer,
+                    "Agents cannot add an account: the user does, in hocus-owl's window.",
+                )?;
+                let signing = Signing {
                     address,
                     sign_in,
-                    presence,
+                    goa_account: None,
+                    server: None,
                     app_password,
                 };
-                answer(daemon.add_account(new).await?)
+                let chosen = Chosen {
+                    name,
+                    colour: None,
+                    presence,
+                };
+                answer(daemon.add_directly(signing, chosen).await?)
+            }
+            Request::AddAccount(AddAccount::Attempt {
+                attempt,
+                name,
+                colour,
+                presence,
+            }) => answer(
+                attempts::add_from_attempt(daemon, peer, attempt, name, colour, presence).await?,
+            ),
+            Request::TrySignIn {
+                address,
+                sign_in,
+                goa_account,
+                server,
+                app_password,
+            } => {
+                let trying = attempts::Trying {
+                    address,
+                    sign_in,
+                    goa_account,
+                    server,
+                    app_password,
+                };
+                answer(attempts::try_sign_in(daemon, peer, trying).await?)
+            }
+            Request::ForgetAttempt { attempt } => answer(attempts::forget(daemon, peer, attempt)?),
+            Request::FindServer { address } => {
+                only_the_user(peer, "Agents do not add accounts.")?;
+                answer(crate::finding::find_server(&daemon.network, &address).await?)
+            }
+            Request::DesktopAccounts => crate::desktop::desktop_accounts(daemon, peer).await,
+            Request::SetAccount {
+                account,
+                name,
+                colour,
+                presence,
+                set_apart_secrets,
+                set_apart_confidential,
+            } => {
+                let change = settings::Change {
+                    name,
+                    colour,
+                    presence,
+                    set_apart_secrets,
+                    set_apart_confidential,
+                };
+                settings::set_account(daemon, peer, &account, change).await
+            }
+            Request::SetApartSenders { account, senders } => {
+                settings::set_apart_senders(daemon, peer, &account, senders).await
+            }
+            Request::SetAgents { on } => settings::set_agents(daemon, peer, on).await,
+            Request::AllowImages {
+                account,
+                message,
+                on,
+            } => settings::allow_images(daemon, peer, &account, message, on).await,
+            Request::Reconnect {
+                account,
+                app_password,
+            } => crate::adding::reconnect(daemon, peer, &account, app_password).await,
+            Request::RemoveAccount { account, keep } => {
+                crate::removing::remove_account(daemon, peer, &account, keep).await
+            }
+            Request::EraseCopy { account } => {
+                crate::removing::erase_copy(daemon, peer, &account).await
+            }
+            Request::CatchUp { account } => crate::now::catch_up(daemon, peer, &account).await,
+            Request::FetchNow { account, message } => {
+                crate::now::fetch_now(daemon, peer, &account, message).await
+            }
+            Request::ShowWindow { account } => {
+                only_the_user(peer, "Agents cannot show hocus-owl's window.")?;
+                let shown = match daemon.windows.show(account.as_ref()) {
+                    Shown::Told => ShowAnswer::Told,
+                    Shown::Started => ShowAnswer::Started,
+                    Shown::Starting => ShowAnswer::Starting,
+                    Shown::Nothing => ShowAnswer::Nothing,
+                };
+                answer(shown)
+            }
+            Request::Report => crate::diagnosis::report(daemon, peer).await,
+            Request::Damaged { account, message } => {
+                crate::diagnosis::damaged(daemon, peer, &account, message).await
+            }
+            Request::ReaderRefused { errno } => {
+                crate::diagnosis::reader_refused(daemon, peer, errno)
             }
             Request::StartCopy { account } => answer(daemon.start_copy(&account).await?),
             Request::Copy { account, action } => answer(daemon.copy(&account, action).await?),
@@ -701,7 +1086,7 @@ async fn follow(
             if let Some(sync) = sync
                 && !peer.push(Event::Sync {
                     account: account.clone(),
-                    sync,
+                    sync: Box::new(sync),
                 })
                 && peer.is_gone()
             {

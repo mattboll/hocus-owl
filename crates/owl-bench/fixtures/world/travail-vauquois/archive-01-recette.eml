@@ -1,0 +1,36 @@
+From: Hélène Vauquois <helene@ateliers-vauquois.example>
+To: Alex Martin <alex.martin@ondine.example>
+Subject: Recette de la v1 : nos remarques
+Date: Mon, 16 Jan 2017 10:00:00 +0100
+Message-ID: <recette-v1@ateliers-vauquois.example>
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="mixed-recette-v1"
+
+--mixed-recette-v1
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+Bonjour Alex,
+
+Nos remarques sur la première version, dans le document joint.
+
+Hélène
+--mixed-recette-v1
+Content-Type: application/pdf; name="recette-v1.pdf"
+Content-Disposition: attachment; filename="recette-v1.pdf"
+Content-Transfer-Encoding: base64
+
+JVBERi0xLjQKMSAwIG9iago8PCAvVHlwZSAvQ2F0YWxvZyAvUGFnZXMgMiAwIFIgPj4KZW5kb2Jq
+CjIgMCBvYmoKPDwgL1R5cGUgL1BhZ2VzIC9LaWRzIFszIDAgUl0gL0NvdW50IDEgPj4KZW5kb2Jq
+CjMgMCBvYmoKPDwgL1R5cGUgL1BhZ2UgL1BhcmVudCAyIDAgUiAvTWVkaWFCb3ggWzAgMCA2MTIg
+NzkyXSAvQ29udGVudHMgNCAwIFIgL1Jlc291cmNlcyA8PCAvRm9udCA8PCAvRjEgNSAwIFIgPj4g
+Pj4gPj4KZW5kb2JqCjQgMCBvYmoKPDwgL0xlbmd0aCAxNDMgPj4Kc3RyZWFtCkJUIC9GMSAxMiBU
+ZiA3MiA3MjAgVGQgKFJlY2V0dGUgZGUgbGEgdmVyc2lvbiAxKSBUaiAwIC0xNiBUZCAoTGVzIHZl
+bnRlcyBkdSBzYW1lZGkgbWFucXVlbnQpIFRqIDAgLTE2IFRkIChMZSBjb21wdGUgZGVzIHJldG91
+cnMgZXN0IGZhdXgpIFRqIEVUCmVuZHN0cmVhbQplbmRvYmoKNSAwIG9iago8PCAvVHlwZSAvRm9u
+dCAvU3VidHlwZSAvVHlwZTEgL0Jhc2VGb250IC9IZWx2ZXRpY2EgL0VuY29kaW5nIC9XaW5BbnNp
+RW5jb2RpbmcgPj4KZW5kb2JqCnhyZWYKMCA2CjAwMDAwMDAwMDAgNjU1MzUgZiAKMDAwMDAwMDAw
+OSAwMDAwMCBuIAowMDAwMDAwMDU4IDAwMDAwIG4gCjAwMDAwMDAxMTUgMDAwMDAgbiAKMDAwMDAw
+MDI0MSAwMDAwMCBuIAowMDAwMDAwNDM1IDAwMDAwIG4gCnRyYWlsZXIKPDwgL1NpemUgNiAvUm9v
+dCAxIDAgUiA+PgpzdGFydHhyZWYKNTMyCiUlRU9GCg==
+--mixed-recette-v1--

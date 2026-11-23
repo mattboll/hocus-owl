@@ -1,0 +1,328 @@
+//! The window's frame as it draws it (window-reading.md, sections 3, 4
+//! and 10): the header strip, the banners, the sidebar, the list or the
+//! search, the reader, and the sheet over them.
+
+use iced::widget::{Space, column, container, row, stack, text_input};
+use iced::{Alignment, Background, Border, Color, Element, Length};
+use owl_words::window;
+
+use super::{Link, Message, Window};
+use crate::fonts;
+use crate::list;
+use crate::reader;
+use crate::search;
+use crate::sidebar;
+use crate::theme::Look;
+use crate::ui::{self, Icon, Tone};
+
+impl Window {
+    pub fn view(&self) -> Element<'_, Message> {
+        let look = self.look();
+        let mut page = column![header(self, look)];
+        for banner in self.banners(look) {
+            page = page.push(banner);
+        }
+        let mut panes = row![].height(Length::Fill);
+        if !self.narrow() {
+            panes = panes.push(
+                self.sidebar
+                    .view(self.side_context(look))
+                    .map(Message::Sidebar),
+            );
+        }
+        page = page.push(panes.push(self.panes(look)));
+        let win = look.t.win;
+        let page: Element<'_, Message> = container(page)
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .style(move |_| container::Style {
+                background: Some(win.into()),
+                ..container::Style::default()
+            })
+            .into();
+        let page = match self.reader.link_sheet(look, self.lang, Message::Reader) {
+            Some(sheet) => sheet.over(page, Some(Message::Reader(reader::Msg::CloseSheet))),
+            None => page,
+        };
+        self.sheets.view(self.around(), page)
+    }
+
+    /// The list and the reader, once an account is shown; narrow, the
+    /// list, or the reader with its way back.
+    fn panes(&self, look: Look) -> Element<'_, Message> {
+        let paper = look.t.paper;
+        let narrow = self.narrow();
+        let Some(account) = self.current.as_ref().and_then(|id| self.rights(id)) else {
+            return Space::new().width(Length::Fill).height(Length::Fill).into();
+        };
+        if self.store(&account.id).is_none() {
+            return Space::new().width(Length::Fill).height(Length::Fill).into();
+        }
+        let reader = |top: Option<Element<'static, Message>>| {
+            let mut inside = column![];
+            if let Some(top) = top {
+                inside = inside.push(top);
+            }
+            let read = self.reader_view_cx(look, account);
+            container(inside.push(self.reader.view(read).map(Message::Reader)))
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .style(move |_| container::Style {
+                    background: Some(paper.into()),
+                    ..container::Style::default()
+                })
+        };
+        let searching = self.search.is_shown();
+        if narrow && self.opened().is_some() {
+            let back = if searching {
+                Message::Search(search::Msg::Key(search::Key::Back))
+            } else {
+                Message::List(list::Message::Key(list::Key::Back))
+            };
+            let back = container(row![ui::tool(look, Icon::ChevronLeft, 30.0, back)])
+                .padding([8, 12])
+                .width(Length::Fill);
+            let top = column![back, ui::banner::rule(look.t.div)];
+            return reader(Some(top.into())).into();
+        }
+        let list = if searching {
+            let cx = search::Context {
+                look,
+                lang: self.lang,
+                fill: narrow,
+            };
+            self.search.view(cx).map(Message::Search)
+        } else {
+            let cx = list::Context {
+                look,
+                lang: self.lang,
+                account: account.name.as_str(),
+                gmail: sidebar::gmail(account),
+                fill: narrow,
+            };
+            self.list.view(cx).map(Message::List)
+        };
+        if narrow {
+            return list;
+        }
+        row![list, reader(None)].height(Length::Fill).into()
+    }
+
+    /// The link's banners (the background process gone, not started, of
+    /// another version), else the current account's state's.
+    fn banners(&self, look: Look) -> Vec<Element<'_, Message>> {
+        self.banners_said()
+            .into_iter()
+            .map(|said| {
+                let mut banner = ui::banner(look, said.tone, said.title);
+                if let Some(line) = said.line {
+                    banner = banner.line(line);
+                }
+                for (words, message, primary) in said.actions {
+                    let mut button = ui::button(look, words).small().on_press(message);
+                    if primary {
+                        button = button.primary();
+                    }
+                    banner = banner.action(button);
+                }
+                banner.into()
+            })
+            .collect()
+    }
+
+    /// What the banners say and offer, for the view and screen readers.
+    pub(super) fn banners_said(&self) -> Vec<BannerSaid> {
+        let lang = self.lang;
+        let said = |tone, title: &str| BannerSaid {
+            tone,
+            title: title.to_owned(),
+            line: None,
+            actions: Vec::new(),
+        };
+        match &self.link {
+            Link::Gone => vec![BannerSaid {
+                line: Some(window::RECONNECTING.get(lang).to_owned()),
+                ..said(Tone::Warning, window::DAEMON_GONE.get(lang))
+            }],
+            Link::NotStarted => vec![BannerSaid {
+                actions: vec![(window::RETRY.get(lang).to_owned(), Message::Retry, true)],
+                ..said(Tone::Warning, window::DAEMON_NOT_STARTED.get(lang))
+            }],
+            Link::Refused(problem) => {
+                vec![said(Tone::Warning, crate::words::refusal(lang, problem))]
+            }
+            // The states are the background process's: none until it
+            // answered, none once it went.
+            Link::Starting | Link::Up(_) => {
+                let Some((account, state)) = self.current_state() else {
+                    return Vec::new();
+                };
+                let Some(banner) = state.banner(&sidebar::said(lang, account)) else {
+                    return Vec::new();
+                };
+                vec![BannerSaid {
+                    tone: banner.tone,
+                    title: banner.title,
+                    line: None,
+                    actions: banner
+                        .actions
+                        .into_iter()
+                        .map(|(action, primary)| {
+                            (
+                                action.words(lang).to_owned(),
+                                Message::Act(account.id.clone(), action),
+                                primary,
+                            )
+                        })
+                        .collect(),
+                }]
+            }
+        }
+    }
+}
+
+/// A banner's words and actions.
+pub(super) struct BannerSaid {
+    pub(super) tone: Tone,
+    pub(super) title: String,
+    pub(super) line: Option<String>,
+    /// Each button's words, what it gives, whether it is the main one.
+    pub(super) actions: Vec<(String, Message, bool)>,
+}
+
+/// The header strip (the mockup's `.wh`): the owl on the account's
+/// colour, the account's name and address, the search field, the state's
+/// pill; no window controls (the desktop's title bar is above).
+fn header<'a>(w: &'a Window, look: Look) -> Element<'a, Message> {
+    let t = look.t;
+    let accent = look.accent;
+    let owl = container(ui::icon(Icon::Owl, 18.0, t.on_acc))
+        .center(28)
+        .style(move |_| container::Style {
+            background: Some(accent.acc.into()),
+            border: Border::default().rounded(8.0),
+            ..container::Style::default()
+        });
+    let account = w.current.as_ref().and_then(|id| w.rights(id));
+    let mut id = row![owl].spacing(9).align_y(Alignment::Center);
+    if let Some(account) = account.filter(|_| !w.narrow()) {
+        id = id.push(
+            ui::text(account.name.clone())
+                .size(12.5)
+                .font(fonts::MANROPE_BOLD)
+                .color(accent.text),
+        );
+        if let Some(settings) = &account.settings {
+            id = id.push(ui::text(settings.address.clone()).size(12.5).color(t.dim));
+        }
+    }
+    let placeholder = w.placeholder(account);
+    let mut right = row![].spacing(6).align_y(Alignment::Center);
+    // Narrow, the mockup keeps the field alone with the owl.
+    let narrow = w.narrow();
+    if !narrow && let Some((account, state)) = w.current_state() {
+        let (dot, words) = state.pill(&sidebar::said(w.lang, account));
+        right = right.push(ui::pill(look, dot, words));
+    }
+    // The account at its width (cut past 340 px), the field growing to
+    // 620 px, the pill at the right end. iced gives a filling child at
+    // least its share: the field's 620 px are kept inside a filling
+    // container.
+    let strip = row![
+        container(id).max_width(340),
+        container(search_field(
+            look,
+            placeholder,
+            w.search.draft(),
+            account.is_some()
+        ))
+        .width(Length::Fill),
+        right,
+    ]
+    .spacing(12)
+    .align_y(Alignment::Center);
+    column![
+        container(strip)
+            .height(46)
+            .width(Length::Fill)
+            .align_y(Alignment::Center)
+            .padding(iced::Padding {
+                top: 0.0,
+                right: 10.0,
+                bottom: 0.0,
+                left: 14.0,
+            }),
+        underline(look),
+    ]
+    .into()
+}
+
+/// The header's field (`.srch-in`): `/` focuses it, Enter runs it.
+fn search_field<'a>(
+    look: Look,
+    placeholder: String,
+    value: &'a str,
+    enabled: bool,
+) -> Element<'a, Message> {
+    let t = look.t;
+    let mut input = text_input(&placeholder, value)
+        .id(search::field_id())
+        .size(13.5)
+        .font(fonts::MANROPE)
+        .padding(0)
+        .width(Length::Fill)
+        .style(move |_, _| text_input::Style {
+            background: Background::Color(Color::TRANSPARENT),
+            border: Border::default(),
+            icon: t.dim,
+            placeholder: t.faint,
+            value: t.text,
+            selection: look.accent.bg,
+        });
+    if enabled {
+        input = input
+            .on_input(|words| Message::Search(search::Msg::Input(words)))
+            .on_submit(Message::Search(search::Msg::Run));
+    }
+    let (background, rim) = (t.seg, t.rim);
+    container(
+        row![
+            ui::icon(Icon::Search, 15.0, t.dim),
+            input,
+            ui::key(look, "/", false),
+        ]
+        .spacing(8)
+        .align_y(Alignment::Center),
+    )
+    .height(34)
+    .max_width(620)
+    .width(Length::Fill)
+    .padding([0, 10])
+    .align_y(Alignment::Center)
+    .style(move |_| container::Style {
+        background: Some(background.into()),
+        border: Border::default().rounded(10.0).color(rim).width(1.0),
+        ..container::Style::default()
+    })
+    .into()
+}
+
+/// The header's bottom: its line, and over it the account's colour fading
+/// out by 70 % of the width.
+fn underline<'a>(look: Look) -> Element<'a, Message> {
+    let line = look.accent.line;
+    let fade = iced::gradient::Linear::new(iced::Degrees(90.0))
+        .add_stop(0.0, line)
+        .add_stop(0.7, Color { a: 0.0, ..line });
+    stack![
+        column![
+            Space::new().width(Length::Fill).height(1),
+            ui::banner::rule(look.t.div),
+        ],
+        container(Space::new().width(Length::Fill).height(2)).style(move |_| container::Style {
+            background: Some(Background::Gradient(fade.into())),
+            ..container::Style::default()
+        }),
+    ]
+    .into()
+}

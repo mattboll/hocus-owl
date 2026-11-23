@@ -8,7 +8,10 @@ use std::time::{Duration, Instant};
 use owl_bench::attachments::{
     bomb_docx, diagnostic_pdf, huge_png, mail_with, rapport_docx, recursive_pdf,
 };
-use owl_store::{Address, AddressRole, Content, NewAttachment, NewMessage, Options, Reader, Store};
+use owl_query::Clock;
+use owl_store::{
+    Address, AddressRole, Audience, Content, NewAttachment, NewMessage, Options, Reader, Store,
+};
 use owl_types::{LocalId, Origin};
 
 use crate::common::{Bench, account, id};
@@ -121,21 +124,22 @@ async fn spike_10s_files_get_their_statuses_and_the_mail_stays_found() {
     assert_eq!(statuses(&bench), expected);
 
     let reader = Reader::open(&bench.store_dir("perso"), &id("perso")).unwrap();
+    // Each mail alone in its conversation: what a search finds, by its
+    // newest message.
+    let found = |input: &str| -> Vec<LocalId> {
+        let query = owl_query::parse(input, Clock::at(1_790_000_000, 0)).unwrap();
+        let results = reader.query(&query, &Audience::User, 10, None).unwrap();
+        results.page.iter().map(|c| c.newest).collect()
+    };
     for n in 1..=files.len() {
-        let found = reader.search(&format!("dossier \"{n}\""), 10).unwrap();
-        assert_eq!(found.count, 1, "mail {n} not found by its subject");
-        assert_eq!(found.hits[0].id, LocalId(n as i64));
+        assert_eq!(
+            found(&format!("dossier \"{n}\"")),
+            [LocalId(n as i64)],
+            "mail {n} not found by its subject"
+        );
     }
-    let found = reader.search("energetique", 10).unwrap();
-    assert_eq!(
-        found.hits.iter().map(|h| h.id).collect::<Vec<_>>(),
-        [LocalId(1)]
-    );
-    let found = reader.search("ete association", 10).unwrap();
-    assert_eq!(
-        found.hits.iter().map(|h| h.id).collect::<Vec<_>>(),
-        [LocalId(2)]
-    );
+    assert_eq!(found("energetique"), [LocalId(1)]);
+    assert_eq!(found("ete association"), [LocalId(2)]);
 
     // The background process outlived every worker, and answers.
     assert!(daemon.helper.ended().is_none(), "{}", daemon.log());

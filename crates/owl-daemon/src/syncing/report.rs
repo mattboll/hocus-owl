@@ -12,7 +12,13 @@ use owl_sync::survey::{self, RECENT_DAYS};
 use owl_sync::{Clock, Storage, SystemClock};
 use tokio::sync::{Notify, watch};
 
-use super::Run;
+use owl_words::number::{grouped, size};
+use owl_words::{Lang, status};
+
+use owl_imap::Wire;
+use owl_types::Reason;
+
+use super::{Run, Running};
 use crate::writer::Writer;
 
 /// Events about an account's sync, at most this often (copy.md section 10).
@@ -29,16 +35,17 @@ fn days(seconds: u64) -> u64 {
 /// moved, at most once a second.
 pub(super) async fn report(
     writer: Arc<Writer>,
-    mut run: watch::Receiver<Run>,
+    mut run: watch::Receiver<Running>,
     look_again: Arc<Notify>,
     settings: Account,
+    wire: Wire,
     reports: watch::Sender<Option<SyncStatus>>,
 ) {
     let mut seq = writer.seq();
     loop {
         seq.borrow_and_update();
         let now = run.borrow_and_update().clone();
-        let Some((status, took)) = measured_status(&writer, &now, &settings).await else {
+        let Some((status, took)) = measured_status(&writer, &now, &settings, &wire).await else {
             return;
         };
         // On a large account the counts take the writer a while: they
@@ -62,8 +69,13 @@ pub(super) async fn report(
 
 /// The link's `sync` object (copy.md section 10): the runner's state with
 /// the store's counts and the budget. `None` once the writer has stopped.
-pub async fn sync_status(writer: &Writer, run: &Run, settings: &Account) -> Option<SyncStatus> {
-    measured_status(writer, run, settings)
+pub async fn sync_status(
+    writer: &Writer,
+    running: &Running,
+    settings: &Account,
+    wire: &Wire,
+) -> Option<SyncStatus> {
+    measured_status(writer, running, settings, wire)
         .await
         .map(|(status, _)| status)
 }
@@ -71,9 +83,11 @@ pub async fn sync_status(writer: &Writer, run: &Run, settings: &Account) -> Opti
 /// [`sync_status`], and how long its counts took the writer.
 async fn measured_status(
     writer: &Writer,
-    run: &Run,
+    running: &Running,
     settings: &Account,
+    wire: &Wire,
 ) -> Option<(SyncStatus, Duration)> {
+    let run = &running.run;
     let now = SystemClock.now();
     let since = now - RECENT_DAYS * 24 * 60 * 60;
     let ((state, progress, spent), took) = Storage::run(writer, move |s| {
@@ -129,13 +143,15 @@ async fn measured_status(
     let (sync_state, words) = words(run, &copy, &warnings, settings);
     let status = SyncStatus {
         state: sync_state,
+        reason: reason(run),
+        since: rfc3339(running.since),
+        checked_at: wire.counts().last_received.and_then(rfc3339),
         words,
         budget: BudgetStatus {
             used: spent,
             of: budget,
             resumes_at: match run {
-                Run::Limited { resumes_at, .. } => chrono::DateTime::from_timestamp(*resumes_at, 0)
-                    .map(|t| t.to_rfc3339_opts(chrono::SecondsFormat::Secs, true)),
+                Run::Limited { resumes_at, .. } => rfc3339(*resumes_at),
                 _ => None,
             },
         },
@@ -143,6 +159,35 @@ async fn measured_status(
         warnings,
     };
     Some((status, took))
+}
+
+/// UTC seconds as the link writes instants.
+fn rfc3339(at: i64) -> Option<String> {
+    chrono::DateTime::from_timestamp(at, 0)
+        .map(|t| t.to_rfc3339_opts(chrono::SecondsFormat::Secs, true))
+}
+
+/// Which of copy.md section 5's cases the runner is in: its words say it,
+/// but for our own budget, which has no words of the server's.
+fn reason(run: &Run) -> Option<Reason> {
+    match run {
+        Run::Limited { words: None, .. } => Some(Reason::Budget),
+        Run::Limited {
+            words: Some(words), ..
+        }
+        | Run::Connecting(Some(words))
+        | Run::Offline(words)
+        | Run::NeedsSignIn(words)
+        | Run::Unavailable(words)
+        | Run::Error(words) => words.reason(),
+        Run::Starting
+        | Run::WaitingToStart
+        | Run::Connecting(None)
+        | Run::Copying
+        | Run::Paused
+        | Run::UpToDate
+        | Run::DiskFull(_) => None,
+    }
 }
 
 /// How far the copy is: the store's counts, and the survey's while the
@@ -196,6 +241,18 @@ fn copy_status(
     }
 }
 
+/// The background process's language: the CLI's and the MCP server's.
+const LANG: Lang = Lang::English;
+
+/// The copy's step, as `status.copying` names it, and its counts.
+fn phase_words(copy: &CopyStatus) -> (&'static str, [u64; 2]) {
+    match copy.phase {
+        Phase::Headers | Phase::NotStarted => (status::phase::HEADERS.get(LANG), copy.headers),
+        Phase::Recent => (status::phase::RECENT.get(LANG), copy.recent),
+        Phase::Rest | Phase::Done => (status::phase::REST.get(LANG), copy.rest),
+    }
+}
+
 /// The state, and its plain words.
 fn words(
     run: &Run,
@@ -203,40 +260,34 @@ fn words(
     warnings: &[String],
     settings: &Account,
 ) -> (SyncState, String) {
-    let name = &settings.name;
+    let name = settings.name.as_str();
     match run {
-        Run::Starting | Run::Connecting(None) => (
-            SyncState::Connecting,
-            format!("{name} is connecting to its server."),
-        ),
-        Run::Connecting(Some(words)) => (SyncState::Connecting, words.clone()),
+        Run::Starting | Run::Connecting(None) => {
+            (SyncState::Connecting, status::connecting(LANG, name))
+        }
+        Run::Connecting(Some(words)) => (SyncState::Connecting, words.to_string()),
         Run::WaitingToStart => (
             SyncState::WaitingToStart,
-            format!("{name}'s copy waits for your go: nothing is copied before it."),
+            status::waiting_to_start(LANG, name),
         ),
         Run::Copying => {
-            let [done, of] = match copy.phase {
-                Phase::Headers | Phase::NotStarted => copy.headers,
-                Phase::Recent => copy.recent,
-                Phase::Rest | Phase::Done => copy.rest,
-            };
-            let what = match copy.phase {
-                Phase::Headers | Phase::NotStarted => "the headers",
-                Phase::Recent => "the last 30 days",
-                Phase::Rest | Phase::Done => "the rest, newest first",
-            };
+            let (what, [done, of]) = phase_words(copy);
             (
                 SyncState::Copying,
-                format!("Copying {what}: {} of {}.", grouped(done), grouped(of)),
+                status::copying(
+                    LANG,
+                    status::Copying {
+                        done: grouped(LANG, done),
+                        of: grouped(LANG, of),
+                        what,
+                    },
+                ),
             )
         }
-        Run::Paused => (
-            SyncState::Paused,
-            format!("{name}'s copy is paused: nothing more is fetched until you resume it."),
-        ),
+        Run::Paused => (SyncState::Paused, status::paused(LANG, name)),
         Run::Limited {
             words: Some(words), ..
-        } => (SyncState::Limited, words.clone()),
+        } => (SyncState::Limited, words.to_string()),
         Run::Limited {
             resumes_at,
             words: None,
@@ -246,73 +297,27 @@ fn words(
                 .unwrap_or_default();
             (
                 SyncState::Limited,
-                format!(
-                    "{name}'s copy fetched its {} of the last 24 hours: it resumes at about {at}.",
-                    budget_size(settings.daily_budget())
+                status::budget_spent(
+                    LANG,
+                    status::BudgetSpent {
+                        at,
+                        budget: size(LANG, settings.daily_budget()),
+                        name,
+                    },
                 ),
             )
         }
-        Run::UpToDate if warnings.iter().any(|w| w != "quota") => (
-            SyncState::UpToDate,
-            format!(
-                "Everything the server shows of {name} is here, but Gmail may hide some of it \
-                 from IMAP: the copy is not complete while its settings do."
-            ),
-        ),
-        Run::UpToDate => (
-            SyncState::UpToDate,
-            format!("{name} is up to date: every message is here."),
-        ),
-        Run::Offline(words) => (SyncState::Offline, words.clone()),
-        Run::NeedsSignIn(words) => (SyncState::NeedsSignIn, words.clone()),
-        Run::Unavailable(words) => (SyncState::Unavailable, words.clone()),
+        Run::UpToDate if warnings.iter().any(|w| w != "quota") => {
+            (SyncState::UpToDate, status::maybe_hidden(LANG, name))
+        }
+        Run::UpToDate => (SyncState::UpToDate, status::up_to_date(LANG, name)),
+        Run::Offline(words) => (SyncState::Offline, words.to_string()),
+        Run::NeedsSignIn(words) => (SyncState::NeedsSignIn, words.to_string()),
+        Run::Unavailable(words) => (SyncState::Unavailable, words.to_string()),
         Run::DiskFull(pause) => (
             SyncState::DiskFull,
             crate::daemon::paused_words(*pause).to_owned(),
         ),
-        Run::Error(words) => (SyncState::Error, words.clone()),
-    }
-}
-
-/// 48213 as "48,213".
-pub fn grouped(n: u64) -> String {
-    let digits = n.to_string();
-    let mut out = String::new();
-    for (i, c) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i).is_multiple_of(3) {
-            out.push(',');
-        }
-        out.push(c);
-    }
-    out
-}
-
-/// A budget as people read it: "2 GB", "500 MB".
-fn budget_size(bytes: u64) -> String {
-    const UNITS: [(u64, &str); 3] = [(1_000_000_000, "GB"), (1_000_000, "MB"), (1_000, "kB")];
-    for (unit, name) in UNITS {
-        if bytes >= unit {
-            let whole = bytes / unit;
-            let tenth = (bytes % unit) * 10 / unit;
-            return if tenth == 0 {
-                format!("{whole} {name}")
-            } else {
-                format!("{whole}.{tenth} {name}")
-            };
-        }
-    }
-    format!("{bytes} B")
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn budgets_and_counts_read_as_people_read_them() {
-        assert_eq!(budget_size(2_000_000_000), "2 GB");
-        assert_eq!(budget_size(1_500_000_000), "1.5 GB");
-        assert_eq!(budget_size(1_000_000), "1 MB");
-        assert_eq!(grouped(1_904), "1,904");
+        Run::Error(words) => (SyncState::Error, words.to_string()),
     }
 }

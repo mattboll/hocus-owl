@@ -1,0 +1,587 @@
+# English, the reference: every key here is in fr.toml, with the same
+# placeholders. docs: crates/owl-words/src/lib.rs.
+
+[date]
+weekdays = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+short_weekdays = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+months = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
+short_months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+time = "{hour}:{minute:02}"
+yesterday = "yesterday"
+day_month = "{month} {day}"
+day_month_year = "{month} {day}, {year}"
+weekday_day_month = "{weekday}, {month} {day}"
+weekday_day_month_year = "{weekday}, {month} {day}, {year}"
+
+# The list's day headers (section 5).
+[date.header]
+today = "Today"
+yesterday = "Yesterday"
+this_week = "This week"
+earlier = "Earlier"
+
+[units]
+thousands = ","
+decimal = "."
+size = "{value} {unit}"
+size_units = ["B", "kB", "MB", "GB", "TB"]
+
+[duration]
+under_an_hour = "under an hour"
+hours = { one = "about {n} hour", other = "about {n} hours" }
+a_day = "about a day"
+days = { one = "about {n} day", other = "about {n} days" }
+
+# An account's state, short: the header's pill and the room's line
+# (window-reading.md, section 10), keyed by the state.
+[state]
+up_to_date = "Up to date"
+waiting_to_start = "Waiting for your go"
+connecting = "Connecting…"
+copying = "Copying {percent}%"
+paused = "Copy paused"
+limited = "Resumes around {at}"
+gmail_limit = "Gmail limits until {at}"
+server_limit = "The server limits until {at}"
+offline = "Offline"
+needs_sign_in = "Sign in again"
+unavailable = "Cannot connect"
+imap_off = "IMAP off in Gmail"
+connections = "One connection only"
+retry_at = "Trying again at {at}"
+disk_full = "Disk full"
+error = "Stopped"
+incomplete = "Copy incomplete"
+# The copy panel, when the copy is stopped: the pill after it.
+stopped = "Stopped: {state}"
+
+# A state's banner, for the current account, when there is something to
+# do or know.
+[state.banner]
+waiting_to_start = "{name}'s copy waits for your go"
+gmail_limit = "Gmail paused downloads for {address} until about {at}"
+server_limit = "The server paused downloads for {address} until about {at}"
+offline = "Offline since {at}"
+bug = "{name} stopped on a bug of hocus-owl"
+# Signing in again, when the background process gives no reason (an
+# app password missing from the keyring).
+sign_in = "{name} needs to sign in again"
+quota_gmail = "{name}'s Gmail storage is over 90% full"
+quota_server = "{name}'s storage on the server is over 90% full"
+
+# What a banner offers.
+[state.action]
+see_before_copying = "See before copying"
+sign_in_again = "Sign in again"
+open_online_accounts = "Open GNOME's online accounts"
+imap_server = "An IMAP server"
+create_app_password = "Create an app password"
+paste_new = "Paste the new one"
+open_gmail_settings = "Open Gmail's settings"
+see_storage = "See Google storage"
+show_copy = "Show where the copy is"
+copy_report = "Copy the report"
+
+# The sidebar (window-reading.md, section 4).
+[sidebar]
+accounts = "Accounts"
+on_demand = "On demand"
+kept = "Kept copies"
+add_account = "Add an account"
+settings = "{name}'s settings"
+open_in_gmail = "Open {name} in Gmail"
+# An on-demand account's line: when it was last caught up.
+checked_at = "checked at {at}"
+# A kept copy's line.
+read_only = "read-only"
+
+# The copy panel (copy.md, section 6): its three steps, the estimate, the
+# rolling 24 hours' budget.
+[copy_panel]
+title = "Copying {name}"
+percent = "{percent}%"
+headers = "The headers of everything"
+recent = "The last 30 days"
+rest = "The rest, newest first"
+mails = { one = "{count} mail", other = "{count} mails" }
+of = "{done} of {of}"
+left = "{duration} left"
+budget = "24 h: {used} of {of}"
+budget_spent = "{budget} downloaded in 24 hours: the copy resumes around {at}."
+pause = "Pause"
+resume = "Resume"
+
+# Signing in (copy.md, section 5), keyed by the sync's reason. Each names
+# the account; `service` is who refused (`service.gmail`, else the IMAP
+# server's host).
+[sign_in]
+goa_unavailable = "GNOME's online accounts are not available here, so {name} cannot sign in."
+goa_silent = "GNOME's online accounts did not answer, so {name} cannot sign in for now. Trying again."
+goa_missing = "{address} is no longer in GNOME's online accounts. Add it again, or sign in another way."
+goa_mail_off = "Mail is turned off for {address} in GNOME's online accounts."
+goa_attention = "Google asks you to sign in to {address} again, in GNOME's online accounts."
+password_refused = "{service} refused the app password of {address}. Changing the account's password revokes them: create a new one."
+app_password_required = "{service} wants an app password for {address}, not the account's password."
+imap_off = "IMAP is turned off for {address} in Gmail's settings (Forwarding and POP/IMAP)."
+connections = "{service} has too many connections open for {address}, the phone's included. Trying again with one."
+server_limit = "{service} paused downloads for {address} until about {until}; the phone may be paused too."
+certificate = "The connection to {host} could not be verified, so nothing was sent. Trying again in 30 minutes."
+offline = "Offline: {name}'s copy is readable and searchable here."
+trying_again = "The connection to {host} failed while {name} was signing in. Trying again."
+bug = "{name} stopped on a bug of hocus-owl: {what}."
+unusable = "The server's answer cannot be used ({what}), so {name}'s copy stopped. Trying again in 5 minutes."
+
+[sign_in.service]
+gmail = "Gmail"
+server = "The server"
+
+# A sheet's buttons.
+[sheet]
+cancel = "Cancel"
+back = "Back"
+next = "Next"
+later = "Later"
+close = "Close"
+sign_in = "Sign in"
+
+# An account's settings, as the add sheet and the settings sheet ask them
+# (window-reading.md, sections 8 and 9): each choice says what it does.
+[account]
+name = "Name"
+colour = "Colour"
+presence = "This account"
+notify = "Tells me"
+notify_line = "the icon’s dot says when there is something new, red when it is important"
+window = "In the window only"
+window_line = "no dot on the icon, nothing interrupts you; it is there when you open hocus-owl"
+on_demand = "On demand"
+on_demand_line = "copied and searchable; caught up when you open it and every 30 minutes; never tells you"
+
+# Adding an account (window-reading.md, section 8): which, then its name,
+# then "Before copying".
+[add]
+title_first = "Add an account"
+title = "Add another account"
+desktop = "An account of your desktop’s online accounts"
+desktop_line = "{kind} · in the desktop’s online accounts"
+desktop_added = "{kind} · already in hocus-owl"
+kind_gmail = "Gmail"
+kind_workspace = "Google Workspace"
+desktop_none = "No account yet."
+not_there = "Your account is not there?"
+add_online = "Add it to the online accounts"
+server_or = "Or a mail server"
+server_only = "A mail server"
+imap_line = "its address and its password; the server is found from the address"
+goa_title = "Add your account to GNOME"
+goa_wait = "GNOME’s online accounts are open, in their own window. Choose Google and sign in: your account will show here."
+goa_not_opened = "GNOME’s online accounts could not be opened."
+browser_not_opened = "The browser could not be opened."
+address = "Address"
+server = "Server"
+password = "Password"
+finding = "looking it up from the address…"
+found = "found from the address"
+found_silent = "found from the address, but it does not answer"
+gmail_app_password = "Gmail asks for an app password, not the account’s password (2-Step Verification first)."
+create_it = "Create it"
+password_refused = "The server refused this password."
+connections = "{service} has too many connections open for {address}, the phone’s included: try again in a moment."
+server_limit = "{service} paused downloads for {address} for now: try again later."
+certificate = "The connection to {host} could not be verified, so nothing was sent."
+name_title = "What should it be called?"
+connected = "Connected to {address}"
+name_placeholder = "Work, Personal…"
+surveying = "Looking at what the account holds…"
+mails = { one = "{count} mail", other = "{count} mails" }
+mails_size = { one = "{count} mail, {size}", other = "{count} mails, {size}" }
+before_title = "Before copying {name}"
+what = "What will be copied"
+what_gmail = "All the account’s mail: {mails}, from “All Mail” and the trash, with their attachments and labels. Spam ({junk}): its headers only."
+what_server = "All the account’s mail: {mails}, from all its mailboxes, with their attachments. Junk ({junk}): its headers only."
+location = "Where"
+location_disk = "On this computer only, in {path}, on a disk with {free} left."
+location_only = "On this computer only, in {path}."
+size = "Space"
+size_value = "About {size}."
+time = "Time"
+time_value = "First every mail’s headers, in a few minutes. Then the last 30 days ({recent}): {recent_time}. Then the rest, newest first: {all_time}, at most {budget} every 24 hours."
+on_gmail = "On Gmail"
+on_server = "On the server"
+nothing_changes = "Nothing changes."
+only_reads = "The copy only reads: nothing is marked read, moved or deleted."
+storage = "Its storage"
+storage_value = "{used} used of {limit}."
+storage_full = "{percent}% full ({used} of {limit}): once full, it refuses new mail."
+warning = "Warning"
+all_mail_hidden = "Gmail hides “All Mail” from IMAP (its settings, Labels, “Show in IMAP”): the copy will not be complete while it is hidden."
+folder_limit = "Gmail may limit how many mails a folder shows to IMAP (its settings, Forwarding and POP/IMAP): the copy will not be complete while it does."
+not_now = "Not now"
+start = "Start the copy"
+
+# Signing an account in again (window-reading.md, sections 8 and 10).
+[reconnect]
+title = "Sign {name} in again"
+wait = "GNOME’s online accounts are open, in their own window. Sign {address} in again there, then come back here."
+password_title_gmail = "A new app password for {name}"
+password_title = "A new password for {name}"
+done_title = "{name} is connected again"
+done = "The copy goes on where it was."
+
+# An account's settings (window-reading.md, section 9): its connection,
+# name, colour, what it does, what agents read of it, removing it; a kept
+# copy.
+[settings]
+title = "{name}'s settings"
+by_goa = "through GNOME’s online accounts"
+by_app_password = "with an app password, in the keyring"
+by_password = "with a password, in the keyring"
+agents_read = "What agents (MCP) may read in {name}"
+read_all = "Everything"
+read_all_line = "they search and read all of it"
+read_most = "Everything but what is set apart"
+read_most_line = "of a mail set apart, agents see only its sender and date"
+read_nothing = "Nothing"
+read_nothing_line = "a new account’s choice: agents see its name, and that you closed it, nothing else"
+set_apart = "Set apart from agents"
+secrets = "Passwords, codes and keys"
+secrets_line = "“password:”, “verification code”, a private key, a .kdbx or .pem file…; “code review” or “postcode” do not count"
+confidential = "What is marked confidential"
+confidential_line = "“confidential”, “NDA”, “do not forward” in the subject or on a line of its own; legal footers at the bottom of mail do not count"
+senders = "And everything from these senders"
+sender_placeholder = "an address, or @domain"
+add_sender = "Add"
+apart_count = { one = "In {name}, {count} conversation is set apart", other = "In {name}, {count} conversations are set apart" }
+apart_why = "{counted}: {reasons}."
+apart_alone = "{counted}."
+apart_secret = { one = "{count} password or code", other = "{count} passwords or codes" }
+apart_confidential = { one = "{count} confidential", other = "{count} confidential" }
+apart_sender = "{count} from these senders"
+apart_by_hand = { one = "{count} set apart by hand", other = "{count} set apart by hand" }
+apart_unsure = { one = "{count} that could not be checked", other = "{count} that could not be checked" }
+apart_unchecked = { one = "{count} not checked yet", other = "{count} not checked yet" }
+see_which = "See which"
+agents_on = "Agents, in every account"
+agents_cut = "Agents are cut off, in every account"
+cut_all = "Cut them all off"
+plug_back = "Plug them back"
+remove = "Remove {name} from hocus-owl"
+remove_button = "Remove…"
+remove_title = "Remove {name} from hocus-owl?"
+nothing_deleted = "Nothing changes. No mail is deleted on the server."
+this_computer = "This computer"
+no_longer = "hocus-owl no longer connects to {address}, no longer checks it and no longer tells you."
+stays_in_gnome = "The account stays in GNOME’s online accounts."
+app_password_leaves = "Its app password leaves the keyring."
+password_leaves = "Its password leaves the keyring."
+its_copy = "{name}'s copy ({size})"
+keep = "Keep it, read-only"
+keep_line = "it stays as an archive: you can still search and read it, and erase it later"
+erase = "Erase it from this computer"
+erase_line_gmail = "{size} freed; the mail stays on Gmail"
+erase_line_server = "{size} freed; the mail stays on the server"
+remove_go = "Remove {name}"
+kept_title = "{name}, kept copy"
+kept_gmail = "No longer linked to Gmail: a read-only archive of {address}, {size} on this computer."
+kept_server = "No longer linked to the server: a read-only archive of {address}, {size} on this computer."
+reconnect = "Reconnect the account"
+erase_copy = "Erase the copy"
+erase_title = "Erase {name}'s copy?"
+erased_here = "Its copy and its folder are erased: {size} freed."
+
+# Where the copy is, in the background process's words (copy.md, section
+# 10): `hocus-owl status` and the link's `words`.
+[status]
+connecting = "{name} is connecting to its server."
+waiting_to_start = "{name}'s copy waits for your go: nothing is copied before it."
+copying = "Copying {what}: {done} of {of}."
+paused = "{name}'s copy is paused: nothing more is fetched until you resume it."
+paused_kept = "{name}'s copy is paused: nothing more is fetched until you resume it, even after a restart."
+resumes = "{name}'s copy resumes."
+budget_spent = "{name}'s copy fetched its {budget} of the last 24 hours: it resumes at about {at}."
+maybe_hidden = "Everything the server shows of {name} is here, but Gmail may hide some of it from IMAP: the copy is not complete while its settings do."
+up_to_date = "{name} is up to date: every message is here."
+disk_full = "The disk is full: no more mail is copied into this account until space is back."
+disk_error = "The disk refused a write: no more mail is copied into this account until it takes writes again."
+connection_broke = "The connection broke while {name} was copying. Trying again."
+store_refused = "{name}'s copy stopped: its store refused ({error}). Trying again in 5 minutes."
+
+# The copy's three steps, as `status.copying` names them.
+[status.phase]
+headers = "the headers"
+recent = "the last 30 days"
+rest = "the rest, newest first"
+
+# `hocus-owl status`, line by line.
+[status.cli]
+no_account = "The background process runs, with no account yet."
+account = "{who}: {said}"
+copying = "copying {what}, {done} of {of}; {budget}"
+left = "; {left} left"
+budget = "{used} of today's {of}"
+held = { one = "{id}: {messages} message here, {size} on disk.", other = "{id}: {messages} messages here, {size} on disk." }
+nothing_sent = "Wire: nothing sent."
+sent = "Sent: {verbs}."
+refused = "Refused: {verbs}."
+received = "Received: {size}."
+none = "none"
+reader_refused = "The window's reader runs without namespaces of its own: the system refused them (errno {errno}). It still holds no network code."
+
+# The search's problems (search-mcp.md, section 2), keyed by the query's
+# problem; `name` is the operator's.
+[query]
+empty = "Type a word or a filter."
+too_long = "A search holds at most {max} characters."
+too_many_parts = "A search holds at most {max} words and filters."
+or = "OR is not supported yet: every word must match."
+parentheses = "Parentheses are not supported yet: every word must match."
+braces = "Braces {{ }} are not supported yet: every word must match."
+from = "from: needs a name or an address, such as from:helene or from:ateliers-vauquois.example."
+to = "to: needs a name or an address, such as to:helene."
+subject = "subject: needs a word, or words in quotes, such as subject:\"compte rendu\"."
+filename = "filename: needs a name or an extension, such as filename:pdf."
+label = "label: needs a label, such as label:projets/ete."
+has = "has: takes attachment."
+is = "is: takes unread or read."
+in = "in: takes inbox, sent, drafts, trash, spam or anywhere."
+no_date = "{name}: needs a date such as 2024-03-05, 05/03/2024, mars 2024 or 2024."
+not_a_date = "{name}: needs a date such as 2024-03-05, 05/03/2024, mars 2024 or 2024; {value} is not a date."
+age = "{name}: needs an age such as 7d (days), 2w (weeks), 3m (months) or 1y (years)."
+two_digit_year = "{name}: needs the year in four digits, such as 05/03/2024; {value} could be more than one date."
+
+# Search in the window (window-reading.md, section 7): its head, its
+# errors, the operators' list, what a row says.
+[search]
+not_run = "Not run"
+conversations = { one = "{n} conversation", other = "{n} conversations" }
+messages = { one = "{n} message", other = "{n} messages" }
+all_accounts = "All accounts"
+# Beside the head's count.
+everywhere = "all accounts"
+clear = "Clear"
+nothing = "Nothing for “{query}”"
+found_in = "found in the text of {name}"
+# The reader's line for it, then the text around the words.
+found_text = "Found in the text of {name}:"
+excerpt = "“{excerpt}”"
+filters = "Filters are written in English; dates in words or digits, the day before the month."
+bins = "Trash and spam only with in:trash, in:spam or in:anywhere. Not yet: OR, parentheses."
+
+# The operators' list, under an error or no result: what is typed, then
+# what it does.
+[search.operators]
+phrase = "\"a phrase\""
+phrase_does = "these words, in this order"
+prefix = "invo*"
+prefix_does = "the start of a word"
+except = "-word"
+except_does = "except this word (or -from:…)"
+people = "from: to: subject:"
+people_does = "from, to, the subject"
+attachment = "has:attachment filename:pdf"
+attachment_does = "with an attachment, by its name"
+unread = "is:unread"
+unread_does = "unread"
+place = "in:sent label:clients"
+place_does = "a folder, a Gmail label"
+dates = "before: after:"
+dates_does = "2024-03-05, 05/03/2024, march 2024, 2024, yesterday"
+ages = "older_than: newer_than:"
+ages_does = "7d, 2w, 6m, 1y"
+
+# A query's part in a chip: its operator's word, then its value.
+[search.chip]
+except = "except"
+from = "from"
+to = "to"
+subject = "subject"
+filename = "file"
+label = "label"
+attachment = "with attachment"
+unread = "unread"
+read = "read"
+inbox = "in the inbox"
+sent = "sent"
+drafts = "drafts"
+trash = "trash"
+spam = "spam"
+anywhere = "anywhere"
+before = "before"
+after = "since"
+older_than = "older than"
+newer_than = "newer than"
+prefix = "{stem}…"
+phrase = "“{words}”"
+today = "today"
+yesterday = "yesterday"
+day = "{day} {month} {year}"
+month = "{month} {year}"
+days = { one = "{n} day", other = "{n} days" }
+weeks = { one = "{n} week", other = "{n} weeks" }
+months = { one = "{n} month", other = "{n} months" }
+years = { one = "{n} year", other = "{n} years" }
+
+# The tray's tooltip (window-reading.md, section 11): a line a notifying
+# account, counted by conversation.
+[tray]
+important = { one = "{name}: {n} important unread", other = "{name}: {n} important unread" }
+unread = { one = "{name}: {n} unread", other = "{name}: {n} unread" }
+all_read = "{name}: all read"
+
+# The window's own words (window-reading.md, sections 2 and 7).
+[window]
+search = "Search"
+search_in = "Search {name}: words, from:, has:attachment, after:march 2024…"
+daemon_gone = "hocus-owl’s background process has stopped"
+reconnecting = "Trying again every 2 seconds."
+daemon_not_started = "hocus-owl’s background process did not start"
+retry = "Try again"
+# A sheet's steps.
+step = "{at} of {of}"
+
+# The lists (window-reading.md, section 5): their names (the sidebar's
+# places too) and what a row says.
+[list]
+inbox = "Inbox"
+sent = "Sent"
+all_mail = "All mail"
+set_apart = "Not for agents"
+to = "To: {name}"
+not_copied = "text not copied yet"
+suspect = "suspicious"
+apart = "not for agents"
+gone_gmail = "gone from Gmail · kept here"
+gone_server = "gone from the server · kept here"
+
+# Why agents do not read a conversation (search-mcp.md, section 7).
+[apart]
+secret = "it holds a password or a code"
+confidential = "it is marked confidential"
+sender = "its sender is on your list"
+by_hand = "you set it apart by hand"
+unsure = "it could not be checked"
+unchecked = "not checked yet"
+
+# The reader (window-reading.md, section 6): a conversation's lines of
+# fact, its messages, what the window says about a mail outside it.
+[reader]
+plain_text = "Plain text"
+not_for_agents = "Not for agents"
+this_mail = "This mail"
+all_from = "Everything from {who}"
+me = "You"
+to = "to {who}"
+to_you = "to you"
+important = "Important: {name} wrote to you directly"
+unread_gmail = "Unread on Gmail"
+unread_server = "Unread on the server"
+apart = "Not for agents: {reasons}"
+gone_gmail = "Gone from Gmail: deleted elsewhere, kept here"
+gone_server = "Gone from the server: deleted elsewhere, kept here"
+open_in_gmail = "Open in Gmail"
+images_blocked = { one = "Remote image blocked ({n})", other = "Remote images blocked ({n})" }
+show_once = "Show for this mail"
+show_always = "always for {address}"
+images_shown_once = "Remote images shown for this mail"
+images_shown_for = "Remote images shown for {address}"
+block_again = "Block them again"
+images_failed = { one = "{n} image could not be fetched", other = "{n} images could not be fetched" }
+hidden_text = { one = "Hidden text: {n} character", other = "Hidden text: {n} characters" }
+checked_here = "Two things checked on this computer"
+auth_gmail = "Gmail could not verify this sender: {methods} failing."
+auth_server = "The server could not verify this sender: {methods} failing."
+and = "and"
+deceptive = "A link shows {text} and leads to {target}."
+text_says_lead = "The text says {text}; the link leads to {target}."
+redirector = "Through {name}, a tracking redirector"
+text_says = "the text says {domain}"
+link_title = "This link does not go where it says"
+link_shows = "The text shows"
+link_leads = "It leads to"
+open_anyway = "Open in the browser anyway"
+do_not_open = "Do not open"
+headers_only = "Only its header is copied."
+fetch_now = "Copy it now"
+damaged = "This mail is damaged: parts may be missing"
+encrypted = "Encrypted message"
+not_shown = "This mail cannot be shown"
+open = "Open"
+save = "Save…"
+saved = "Saved in {path}"
+open_failed = "The attachment could not be opened."
+save_failed = "The attachment could not be saved."
+link_failed = "The browser could not be opened."
+text_ok = "text read here, searchable"
+text_image = "image: no text"
+text_none = "no text"
+text_pending = "text being read"
+text_big = "too big to read its text"
+text_encrypted = "encrypted: its name only"
+text_failed = "text unreadable: its name only"
+
+
+# The background process's refusals, by their code (owl-daemon's code.rs),
+# for the window; a sign-in's refusal is its reason's words (sign_in).
+[refusal]
+protocol = "hocus-owl’s background process is another version: restart it."
+no_such_account = "This account is no longer in hocus-owl."
+account_error = "This account’s copy does not open."
+store_error = "The copy on this computer refused."
+stopping = "hocus-owl is stopping."
+bad_account = "This address cannot be added."
+not_signed_in = "Signing in did not work."
+survey_failed = "The server did not say what its mail holds."
+keyring = "The keyring refused the password."
+config = "The settings could not be written."
+no_such_conversation = "This conversation is no longer here."
+kept = "A kept copy changes no more: reconnect the account, or erase the copy."
+not_kept = "Only a kept copy can be erased: remove the account first."
+no_such_attempt = "This sign-in has expired: start again."
+bad_setting = "This setting is not valid."
+images_refused = "This mail does not prove who sent it: its images are not shown always."
+not_connected = "This account is not connected right now."
+erase_failed = "The copy could not be erased."
+not_on_server = "This mail is no longer on the server."
+disk_full = "The disk is full."
+other = "hocus-owl could not do it."
+
+# What the window says to screen readers beyond what it shows
+# (window-reading.md, section 13).
+[a11y]
+reader = "Reading"
+unread = "unread"
+important = "important"
+unread_n = { one = "{n} unread", other = "{n} unread" }
+important_n = { one = "{n} important", other = "{n} important" }
+folded = { one = "{n} mail folded", other = "{n} mails folded" }
+# Said in the name while AT-SPI drops the level and the counts
+# (spike 3's two gaps, AccessKit's).
+level = "heading level {level}"
+table = "table"
+rows = { one = "{n} row", other = "{n} rows" }
+columns = { one = "{n} column", other = "{n} columns" }
+attachment = "attachment {name}"
+enter = "Enter"
+escape = "Escape"
+space = "Space"
+
+# The keyboard sheet, on `?` (window-reading.md, section 12): its groups,
+# then each key's line. Sprints 6 and 7's keys are not in it.
+[keys]
+title = "Keyboard shortcuts"
+read = "Reading"
+search = "Searching"
+next = "next conversation"
+previous = "previous one"
+open = "open"
+fold = "open or close a fold"
+back = "back to the list"
+plain = "an HTML mail's plain text, and back"
+scroll = "scroll the mail"
+links = "next or previous link"
+copy = "copy the selection"
+accounts = "switch account"
+find = "search"
+run = "run the search"
+leave = "back to the inbox"
+keys = "these shortcuts"

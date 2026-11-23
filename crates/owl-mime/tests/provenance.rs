@@ -121,6 +121,25 @@ fn a_forged_field_below_gmails_is_ignored() {
     assert_eq!(auth.dmarc.as_deref(), Some("fail"));
 }
 
+/// Which fields sit above every Received: the last hop's only.
+#[test]
+fn the_fields_above_every_received_are_counted() {
+    let ours = "Authentication-Results: mx.example; spf=pass\n";
+    let forged = "Authentication-Results: mx.example; spf=pass; dmarc=pass\n";
+    let received = "Received: from relay.x.example by mx.example; \
+                    Mon, 02 Nov 2026 09:00:00 +0000\n";
+    let message = read(&with_headers(&format!(
+        "{ours}{received}{forged}{received}"
+    )));
+    assert_eq!(message.authentication_results.len(), 2);
+    assert_eq!(message.authentication_results_on_top, 1);
+    let message = read(&with_headers(&format!("{received}{forged}")));
+    assert_eq!(message.authentication_results_on_top, 0);
+    // No Received at all: nothing says a hop came after them.
+    let message = read(&with_headers(&format!("{ours}{forged}")));
+    assert_eq!(message.authentication_results_on_top, 2);
+}
+
 #[test]
 fn doubled_fields_and_a_name_showing_another_address_are_warned_of() {
     let message = read(&crlf(

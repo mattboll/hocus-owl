@@ -1,10 +1,13 @@
-//! The first problem of a query, in plain words (English until Sprint 5's
-//! catalogue), with where it is.
+//! The first problem of a query, with where it is; its words are the
+//! catalogue's (`owl-words`).
 
 use std::fmt;
 use std::ops::Range;
 
-use crate::{MAX_PARTS, Operator};
+use owl_words::number::grouped;
+use owl_words::{Lang, query};
+
+use crate::{MAX_CHARS, MAX_PARTS, Operator};
 
 /// Why a query was refused, and where.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -42,71 +45,51 @@ impl fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
-const DATES: &str = "2024-03-05, 05/03/2024, mars 2024 or 2024";
-
-impl fmt::Display for Problem {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+impl Problem {
+    /// What to do, in `lang`: the catalogue's `query` section, keyed by
+    /// the problem.
+    pub fn words(&self, lang: Lang) -> String {
         match self {
-            Problem::Empty => f.write_str("Type a word or a filter."),
-            Problem::TooLong => f.write_str("A search holds at most 1,000 characters."),
-            Problem::TooManyParts => {
-                write!(f, "A search holds at most {MAX_PARTS} words and filters.")
-            }
-            Problem::Or => f.write_str("OR is not supported yet: every word must match."),
-            Problem::Parentheses => {
-                f.write_str("Parentheses are not supported yet: every word must match.")
-            }
-            Problem::Braces => {
-                f.write_str("Braces { } are not supported yet: every word must match.")
-            }
+            Problem::Empty => query::EMPTY.get(lang).to_owned(),
+            Problem::TooLong => query::too_long(lang, grouped(lang, MAX_CHARS as u64)),
+            Problem::TooManyParts => query::too_many_parts(lang, MAX_PARTS),
+            Problem::Or => query::OR.get(lang).to_owned(),
+            Problem::Parentheses => query::PARENTHESES.get(lang).to_owned(),
+            Problem::Braces => query::BRACES.get(lang).to_owned(),
             Problem::Value { operator, value } => {
                 let name = operator.name();
                 match operator {
-                    Operator::From => write!(
-                        f,
-                        "from: needs a name or an address, such as from:helene or from:ateliers-vauquois.example."
-                    ),
-                    Operator::To => {
-                        write!(f, "to: needs a name or an address, such as to:helene.")
-                    }
-                    Operator::Subject => write!(
-                        f,
-                        "subject: needs a word, or words in quotes, such as subject:\"compte rendu\"."
-                    ),
-                    Operator::Filename => {
-                        write!(
-                            f,
-                            "filename: needs a name or an extension, such as filename:pdf."
-                        )
-                    }
-                    Operator::Label => {
-                        write!(f, "label: needs a label, such as label:projets/ete.")
-                    }
-                    Operator::Has => f.write_str("has: takes attachment."),
-                    Operator::Is => f.write_str("is: takes unread or read."),
-                    Operator::In => {
-                        f.write_str("in: takes inbox, sent, drafts, trash, spam or anywhere.")
-                    }
+                    Operator::From => query::FROM.get(lang).to_owned(),
+                    Operator::To => query::TO.get(lang).to_owned(),
+                    Operator::Subject => query::SUBJECT.get(lang).to_owned(),
+                    Operator::Filename => query::FILENAME.get(lang).to_owned(),
+                    Operator::Label => query::LABEL.get(lang).to_owned(),
+                    Operator::Has => query::HAS.get(lang).to_owned(),
+                    Operator::Is => query::IS.get(lang).to_owned(),
+                    Operator::In => query::IN.get(lang).to_owned(),
                     Operator::Before | Operator::After if value.is_empty() => {
-                        write!(f, "{name}: needs a date such as {DATES}.")
+                        query::no_date(lang, name)
                     }
                     Operator::Before | Operator::After => {
-                        write!(
-                            f,
-                            "{name}: needs a date such as {DATES}; {value} is not a date."
-                        )
+                        query::not_a_date(lang, query::NotADate { name, value })
                     }
-                    Operator::OlderThan | Operator::NewerThan => write!(
-                        f,
-                        "{name}: needs an age such as 7d (days), 2w (weeks), 3m (months) or 1y (years)."
-                    ),
+                    Operator::OlderThan | Operator::NewerThan => query::age(lang, name),
                 }
             }
-            Problem::TwoDigitYear { operator, value } => write!(
-                f,
-                "{}: needs the year in four digits, such as 05/03/2024; {value} could be more than one date.",
-                operator.name()
+            Problem::TwoDigitYear { operator, value } => query::two_digit_year(
+                lang,
+                query::TwoDigitYear {
+                    name: operator.name(),
+                    value,
+                },
             ),
         }
+    }
+}
+
+/// In English: the MCP server's and the CLI's language.
+impl fmt::Display for Problem {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.words(Lang::English))
     }
 }

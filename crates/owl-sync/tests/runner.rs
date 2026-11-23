@@ -24,9 +24,8 @@ use owl_sync::{Control, Opener, RunSettings, Runner, Schedule, State, StoreThrea
 use tokio::sync::{mpsc, watch};
 use tokio::task::JoinHandle;
 
-use crate::bench::{Bench, DAY, T0, account, count, found, mail};
+use crate::bench::{BUDGET, Bench, T0, account, count, eventually, found, mail, mails, search};
 
-const BUDGET: u64 = 2_000_000_000;
 const ADDRESS: &str = "adalovelace@gmail.com";
 /// As the user typed it at Google's sign-in: the dots rule finds it.
 const IDENTITY: &str = "Ada.Lovelace@gmail.com";
@@ -53,13 +52,6 @@ fn fast() -> Schedule {
         retry_error: ms(3_000),
         disk_retry: ms(1_000),
     }
-}
-
-/// `n` mails of `seed`, a day apart back from T0.
-fn mails(seed: u32, n: u32) -> Vec<(Vec<u8>, i64)> {
-    (1..=n)
-        .map(|i| (mail(seed, i, 2_000, None), T0 - i64::from(i) * DAY))
-        .collect()
 }
 
 fn the_account(presence: Presence) -> Account {
@@ -112,6 +104,7 @@ fn run<I: SignIn + Send + Sync + 'static>(
         RunSettings {
             budget: BUDGET,
             schedule,
+            account: crate::bench::facts_account(),
         },
     );
     let (controls, receiver) = mpsc::unbounded_channel();
@@ -167,16 +160,6 @@ impl Running {
             .expect("the runner stops")
             .expect("the runner's task");
     }
-}
-
-/// Polls `check` every 20 ms until it holds; fails after `within`.
-async fn eventually(within: Duration, what: &str, mut check: impl FnMut() -> bool) -> Duration {
-    let start = Instant::now();
-    while !check() {
-        assert!(start.elapsed() < within, "not within {within:?}: {what}");
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
-    start.elapsed()
 }
 
 /// Whole messages whose subject is `subject`.
@@ -247,7 +230,7 @@ fn accepted(proxy: &Proxy) -> usize {
 async fn new_mail_within_five_seconds(gmail: bool) {
     let sandbox = Sandbox::new();
     let bench = Bench::new(&sandbox, gmail);
-    bench.seed("INBOX", &mails(1, 20));
+    bench.seed("INBOX", &mails(1, 20, |_| 2_000));
     bench.start();
     let schedule = Schedule {
         gather: Schedule::default().gather,
@@ -314,9 +297,9 @@ async fn an_hour_of_keeping_up_changes_nothing() {
         Gmail::new(Locale::French).tokens(goa.tokens()),
     );
     let bench = Bench::with(&sandbox, dovecot, proxy);
-    let inbox = bench.seed("INBOX", &mails(1, 30));
-    bench.seed("Archive", &mails(2, 10));
-    bench.seed("Trash", &mails(3, 5));
+    let inbox = bench.seed("INBOX", &mails(1, 30, |_| 2_000));
+    bench.seed("Archive", &mails(2, 10, |_| 2_000));
+    bench.seed("Trash", &mails(3, 5, |_| 2_000));
     for uid in &inbox[..6] {
         bench
             .dovecot
@@ -401,7 +384,7 @@ async fn an_hour_of_keeping_up_changes_nothing() {
 async fn a_frozen_link_is_found_and_the_new_mail_shown() {
     let sandbox = Sandbox::new();
     let bench = Bench::new(&sandbox, false);
-    bench.seed("INBOX", &mails(1, 10));
+    bench.seed("INBOX", &mails(1, 10, |_| 2_000));
     bench.start();
     let schedule = Schedule {
         idle_renew: Duration::from_millis(1_500),
@@ -439,6 +422,91 @@ async fn a_frozen_link_is_found_and_the_new_mail_shown() {
     let snapshot = bench.snapshot();
     running.stop().await;
     assert_eq!(bench.snapshot(), snapshot);
+}
+
+/// #84: up to date and idling when the network goes. Nothing else is due
+/// for ten minutes: only IDLE's check of the link can tell.
+async fn idling_then_cut_off(frozen: bool) {
+    let sandbox = Sandbox::new();
+    let bench = Bench::new(&sandbox, false);
+    bench.seed("INBOX", &mails(1, 10, |_| 2_000));
+    bench.start();
+    let renew = Duration::from_millis(1_000);
+    let schedule = Schedule {
+        idle_renew: renew,
+        regular: Duration::from_secs(600),
+        sweep: Duration::from_secs(600),
+        others: Duration::from_secs(600),
+        heartbeat: Duration::from_secs(600),
+        ..fast()
+    };
+    let server = server(bench.proxy.addr());
+    let done = server.timeouts.done;
+    let opener = Opener::new(
+        the_account(Presence::Notify),
+        server,
+        scripted_password(),
+        Wire::default(),
+    );
+    let mut running = run(&bench, opener, schedule);
+    running.up_to_date().await;
+    // *Work* at rest: the catch-up IDLE's start woke done, nothing sent
+    // on its connection for half a second.
+    eventually(Duration::from_secs(10), "work at rest", || {
+        let commands = bench.proxy.commands();
+        let Some(watch) = commands.iter().find(|c| c.verb == "IDLE").map(|c| c.conn) else {
+            return false;
+        };
+        commands
+            .iter()
+            .rfind(|c| c.conn != watch)
+            .is_some_and(|c| c.at.elapsed() > Duration::from_millis(500))
+    })
+    .await;
+    let snapshot = bench.snapshot();
+
+    // New connections refused, as without a network; the open ones cut,
+    // or silent (a black hole: no reset, nothing either way).
+    bench.proxy.refuse(true);
+    let cut_at = Instant::now();
+    let bound = if frozen {
+        bench.proxy.freeze();
+        // copy.md section 7: IDLE's check, then `DONE`'s timeout; then
+        // the first reconnection, refused.
+        renew + done + fast().backoff_first + Duration::from_secs(1)
+    } else {
+        bench.proxy.cut();
+        fast().backoff_first + Duration::from_secs(1)
+    };
+    running
+        .until("offline", bound, |s| matches!(s, State::Offline { .. }))
+        .await;
+    println!(
+        "{}: offline after {} ms (bound {} ms)",
+        if frozen { "frozen" } else { "cut" },
+        cut_at.elapsed().as_millis(),
+        bound.as_millis()
+    );
+
+    bench.proxy.thaw();
+    bench.proxy.refuse(false);
+    running.up_to_date().await;
+    running.stop().await;
+    assert_eq!(bench.snapshot(), snapshot);
+}
+
+/// #84: the connections cut while idling: offline at once, not at the
+/// next catch-up.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_idle_account_cut_off_turns_offline_at_once() {
+    idling_then_cut_off(false).await;
+}
+
+/// #84: the connections silent while idling (SYNC-60's black hole):
+/// offline within IDLE's check and `DONE`'s timeout.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_idle_account_frozen_turns_offline_within_the_check() {
+    idling_then_cut_off(true).await;
 }
 
 fn scripted_password() -> ScriptedSignIn {
@@ -493,7 +561,7 @@ async fn a_session_closed_at_its_token_s_end_shows_nothing() {
         Gmail::new(Locale::French).tokens(goa.tokens()),
     );
     let bench = Bench::with(&sandbox, dovecot, proxy);
-    bench.seed("INBOX", &mails(1, 10));
+    bench.seed("INBOX", &mails(1, 10, |_| 2_000));
     bench.start();
     let opener = Opener::new(
         the_account(Presence::Notify),
@@ -536,8 +604,8 @@ async fn a_session_closed_at_its_token_s_end_shows_nothing() {
 async fn a_change_in_trash_is_seen_within_its_sweep() {
     let sandbox = Sandbox::new();
     let bench = Bench::new(&sandbox, true);
-    bench.seed("INBOX", &mails(1, 5));
-    let trash = bench.seed("Trash", &mails(2, 3));
+    bench.seed("INBOX", &mails(1, 5, |_| 2_000));
+    let trash = bench.seed("Trash", &mails(2, 3, |_| 2_000));
     bench.start();
     let schedule = Schedule {
         regular: Duration::from_secs(600),
@@ -573,8 +641,8 @@ async fn a_change_in_trash_is_seen_within_its_sweep() {
 async fn an_account_on_demand_opens_no_idle_and_ends_complete() {
     let sandbox = Sandbox::new();
     let bench = Bench::new(&sandbox, false);
-    bench.seed("INBOX", &mails(1, 30));
-    bench.seed("Archive", &mails(2, 10));
+    bench.seed("INBOX", &mails(1, 30, |_| 2_000));
+    bench.seed("Archive", &mails(2, 10, |_| 2_000));
     bench.start();
     let wire = Wire::default();
     let mut running = run(
@@ -611,7 +679,7 @@ async fn an_account_on_demand_opens_no_idle_and_ends_complete() {
 async fn three_suspends_never_hold_more_than_two_connections() {
     let sandbox = Sandbox::new();
     let bench = Bench::new(&sandbox, false);
-    bench.seed("INBOX", &mails(1, 10));
+    bench.seed("INBOX", &mails(1, 10, |_| 2_000));
     bench.start();
     bench.proxy.limit(Some(3));
     let wire = Wire::default();
@@ -712,9 +780,9 @@ async fn unavailable_three_times_waits_longer_each_time_while_another_account_go
     let second = Sandbox::new();
     let one = Bench::new(&first, false);
     let two = Bench::new(&second, false);
-    one.seed("INBOX", &mails(1, 10));
+    one.seed("INBOX", &mails(1, 10, |_| 2_000));
     one.start();
-    two.seed("INBOX", &mails(2, 60));
+    two.seed("INBOX", &mails(2, 60, |_| 2_000));
     two.start();
     let schedule = Schedule {
         backoff_first: Duration::from_millis(400),
@@ -815,13 +883,13 @@ async fn a_refused_token_stops_the_account_until_it_is_signed_in_again() {
         Gmail::new(Locale::French).tokens(goa.tokens()),
     );
     let bench = Bench::with(&sandbox, dovecot, proxy);
-    bench.seed("INBOX", &mails(1, 40));
+    bench.seed("INBOX", &mails(1, 40, |_| 2_000));
     bench.start();
     // Mid-copy: the headers, and a few bodies, under a tiny budget.
     {
         let storage = StoreThread::spawn(bench.open());
         let clock = bench.clock();
-        let copy = owl_sync::Copy::new(&storage, &clock, owl_sync::Settings { budget: 90_000 });
+        let copy = owl_sync::Copy::new(&storage, &clock, crate::bench::settings(90_000));
         let mut session = crate::bench::connect(bench.proxy.addr()).await;
         let outcome = copy.run(&mut session).await.unwrap();
         assert!(
@@ -880,7 +948,7 @@ async fn a_refused_token_stops_the_account_until_it_is_signed_in_again() {
 async fn offline_then_back_with_one_catch_up() {
     let sandbox = Sandbox::new();
     let bench = Bench::new(&sandbox, false);
-    bench.seed("INBOX", &mails(1, 10));
+    bench.seed("INBOX", &mails(1, 10, |_| 2_000));
     bench.start();
     let schedule = Schedule {
         regular: Duration::from_secs(600),
@@ -923,7 +991,7 @@ async fn offline_then_back_with_one_catch_up() {
     // The copy, meanwhile: searched and read.
     assert_eq!(found(&bench.store, "word4 \"message 4 of 1\""), 1);
     let reader = owl_store::Reader::open(&bench.store, &account()).unwrap();
-    let hit = reader.search("\"message 4 of 1\"", 1).unwrap().hits[0].id;
+    let hit = search(&reader, "\"message 4 of 1\"", 1).page[0].newest;
     assert!(!reader.read_raw(hit).unwrap().is_empty());
 
     let cut_at = bench.proxy.commands().len();

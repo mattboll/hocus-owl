@@ -1,0 +1,29 @@
+# The mockup's three accounts, as hocus-owl's configuration writes them.
+version = 1
+
+[[account]]
+id = "travail"
+name = "Travail"
+address = "alex.martin@ondine.example"
+colour = "#8FB3FF"
+presence = "notify"
+provider = "gmail"
+agents-read = "all-but-set-apart"
+
+[[account]]
+id = "perso"
+name = "Perso"
+address = "alex.martin@example.com"
+colour = "#E07AB5"
+presence = "notify"
+provider = "gmail"
+
+[[account]]
+id = "leo"
+name = "Léo"
+address = "leo.martin@lycee-jean-moulin.example"
+colour = "#3FB8AF"
+presence = "on-demand"
+provider = "imap"
+imap = "imap.lycee-jean-moulin.example:993"
+sign-in = "app-password"

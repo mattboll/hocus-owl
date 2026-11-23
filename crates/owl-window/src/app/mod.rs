@@ -1,0 +1,864 @@
+//! The window's state, its messages and its frame (window-reading.md,
+//! sections 2, 3, 4 and 10): the link to the background process and its
+//! banners, the stores opened read-only, the scheme from the portal and
+//! the account's accent, the header strip under the desktop's title bar,
+//! the sidebar and the account's state, the narrow layout. Drawn in
+//! [`view`], told to screen readers in [`described`], its keys in
+//! [`keys`].
+
+mod described;
+mod keys;
+mod linked;
+mod view;
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use iced::{Size, Subscription, Task};
+use owl_config::Paths;
+use owl_link::{AccountRights, Client, Problem, ReportAnswer, Request, SyncStatus};
+use owl_types::{AccountId, AgentsRead};
+use owl_words::{Lang, window};
+
+use crate::a11y;
+use crate::clock::Clock;
+use crate::desktop::{Desktop, google};
+use crate::link::{self, Connection, Daemon, LinkEvent, Setup};
+use crate::list::{self, List, Place};
+use crate::portal;
+use crate::reader::{self, Reader};
+use crate::search::{self, Search};
+use crate::sheets::{self, Sheets};
+use crate::sidebar::{self, Sidebar};
+use crate::states::{AccountState, Action};
+use crate::stores::{Store, StoreFailure};
+use crate::theme::{Accent, Look, Scheme};
+use described::{Accessible, a11y_events};
+use keys::{account_key, escape_from_field, key, slash_key};
+
+/// Under this width the sidebar goes, and the list or the reader fills
+/// the window (section 4).
+pub const NARROW: f32 = 860.0;
+
+/// What the window starts with.
+#[derive(Debug, Clone)]
+pub struct Boot {
+    pub lang: Lang,
+    pub paths: Paths,
+    pub daemon: Daemon,
+    /// `--account ID`: the tray's, on its account with an important mail.
+    pub account: Option<AccountId>,
+    /// The session's bus, where the Settings portal is.
+    pub session_bus: Option<String>,
+    /// What the window starts outside itself (GNOME's Settings, pages,
+    /// folders), and the home folder: the session's, or the tests' own.
+    pub desktop: Desktop,
+    /// What time it is here: the system's, or the tests' fixed one.
+    pub clock: Clock,
+}
+
+/// Where the link stands.
+#[derive(Debug, Clone)]
+pub enum Link {
+    /// Connecting, or waiting for the background process started.
+    Starting,
+    Up(Connection),
+    /// It went: a banner; the stores stay readable.
+    Gone,
+    /// The one started did not answer: "Réessayer".
+    NotStarted,
+    Refused(Problem),
+}
+
+impl Link {
+    /// The link's client, while the background process answers.
+    fn client(&self) -> Option<Arc<Client>> {
+        match self {
+            Link::Up(connection) => Some(connection.client.clone()),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub enum Message {
+    Link(LinkEvent),
+    Scheme(Scheme),
+    Opened(AccountId, Result<Store, StoreFailure>),
+    /// "Réessayer": the background process started again.
+    Retry,
+    /// The header's field and the search in the list's place.
+    Search(search::Msg),
+    /// The sheets that sign accounts in.
+    Sheet(sheets::Msg),
+    /// The list's own: its entries and rows, scrolling, keys, clicks.
+    List(list::Message),
+    /// The reader's: the conversation open, its mails, the reader process.
+    Reader(reader::Msg),
+    /// The window is open: its scale factor is asked for.
+    WindowOpened(iced::window::Id),
+    /// Another list of the account shown (the sidebar's places).
+    Show(Place),
+    /// A minute went by.
+    Tick,
+    /// A request's answer that changes nothing on screen.
+    Done,
+    Sidebar(sidebar::Message),
+    /// Alt+1…9: the n-th account of the sidebar (from 0).
+    Nth(usize),
+    /// A banner's action for an account.
+    Act(AccountId, Action),
+    /// "Régler <compte>": the settings sheet.
+    Settings(AccountId),
+    /// The background process's report, to copy.
+    Report(Result<String, String>),
+    /// The window's new size.
+    Resized(Size),
+    /// Screen readers: their bridge, and what they ask.
+    A11y(A11yMsg),
+}
+
+/// What comes of the accessibility bridge.
+#[derive(Debug, Clone)]
+pub enum A11yMsg {
+    /// The channel AccessKit's thread tells the window through: the
+    /// bridge can start.
+    Ready(iced::futures::channel::mpsc::UnboundedSender<a11y::Event>),
+    Event(a11y::Event),
+    /// The window has the keyboard, or lost it.
+    Focused(bool),
+}
+
+pub struct Window {
+    lang: Lang,
+    paths: Paths,
+    setup: Setup,
+    session_bus: Option<String>,
+    scheme: Scheme,
+    link: Link,
+    accounts: Vec<AccountRights>,
+    /// "Les agents (MCP)", in every account, as the daemon last said.
+    agents_on: bool,
+    states: HashMap<AccountId, SyncStatus>,
+    stores: HashMap<AccountId, Result<Store, StoreFailure>>,
+    /// The account shown; the one asked for until the accounts are known.
+    current: Option<AccountId>,
+    search: Search,
+    sheets: Sheets,
+    list: List,
+    sidebar: Sidebar,
+    clock: Clock,
+    desktop: Desktop,
+    width: f32,
+    reader: Reader,
+    /// What the list or the search had opened when the reader last
+    /// followed it.
+    followed: Option<Option<(AccountId, list::Opened)>>,
+    /// The system refused the reader namespaces of its own (`errno`):
+    /// told to the background process, for `hocus-owl status`, at each
+    /// connection.
+    reader_refused: Option<i32>,
+    /// Screen readers are offered the window ([`Window::accessible`]).
+    describes: bool,
+    accessible: Option<Accessible>,
+}
+
+impl Window {
+    pub fn new(boot: Boot) -> (Window, Task<Message>) {
+        let reader = Reader::new(
+            boot.lang,
+            reader::Setup {
+                desktop: boot.desktop.clone(),
+                open_dir: boot.paths.runtime_dir().join("open"),
+            },
+        );
+        let window = Window {
+            lang: boot.lang,
+            setup: Setup {
+                socket: boot.paths.socket(),
+                daemon: boot.daemon,
+                attempt: 0,
+            },
+            paths: boot.paths,
+            session_bus: boot.session_bus,
+            scheme: Scheme::Dark,
+            link: Link::Starting,
+            accounts: Vec::new(),
+            agents_on: true,
+            states: HashMap::new(),
+            stores: HashMap::new(),
+            current: boot.account,
+            search: Search::new(boot.clock),
+            sheets: Sheets::new(boot.desktop.clone()),
+            list: List::new(boot.clock),
+            sidebar: Sidebar::new(boot.clock),
+            clock: boot.clock,
+            desktop: boot.desktop,
+            width: 1280.0,
+            reader,
+            followed: None,
+            reader_refused: None,
+            describes: false,
+            accessible: None,
+        };
+        (window, Task::none())
+    }
+
+    /// The window offered to screen readers, on the session's
+    /// accessibility bus: the program's, never the tests' (they read
+    /// [`Window::accessible`], or run the bridge on a private bus).
+    pub fn describing(mut self) -> Window {
+        self.describes = true;
+        self
+    }
+
+    pub fn lang(&self) -> Lang {
+        self.lang
+    }
+
+    pub fn link(&self) -> &Link {
+        &self.link
+    }
+
+    pub fn scheme(&self) -> Scheme {
+        self.scheme
+    }
+
+    pub fn current(&self) -> Option<&AccountId> {
+        self.current.as_ref()
+    }
+
+    /// The stores open, by account.
+    pub fn store(&self, account: &AccountId) -> Option<&Store> {
+        self.stores.get(account).and_then(|s| s.as_ref().ok())
+    }
+
+    /// The sheets: adding an account, signing one in again, its settings.
+    pub fn sheets(&self) -> &Sheets {
+        &self.sheets
+    }
+
+    /// The list shown.
+    pub fn list(&self) -> &List {
+        &self.list
+    }
+
+    /// The reader's pane.
+    pub fn reader(&self) -> &Reader {
+        &self.reader
+    }
+
+    /// "Les agents (MCP)", in every account, as the daemon last said.
+    pub fn agents_on(&self) -> bool {
+        self.agents_on
+    }
+
+    /// The accounts, as the background process last told them.
+    pub fn accounts(&self) -> &[AccountRights] {
+        &self.accounts
+    }
+
+    /// The search: the header's field, and the results in the list's
+    /// place while one is shown.
+    pub fn search(&self) -> &Search {
+        &self.search
+    }
+
+    /// What the reader shows: a search's result, else the list's
+    /// conversation, with its account.
+    pub fn opened(&self) -> Option<(AccountId, list::Opened)> {
+        if self.search.is_shown() {
+            return self.search.opened().cloned();
+        }
+        Some((self.current.clone()?, self.list.opened()?))
+    }
+
+    /// An account's state, while the background process answers.
+    pub fn state(&self, account: &AccountId) -> Option<&SyncStatus> {
+        self.states.get(account)
+    }
+
+    /// The sidebar, and what it counted.
+    pub fn sidebar(&self) -> &Sidebar {
+        &self.sidebar
+    }
+
+    /// Whether the window is narrow: no sidebar, the list or the reader.
+    pub fn narrow(&self) -> bool {
+        self.width < NARROW
+    }
+
+    fn rights(&self, account: &AccountId) -> Option<&AccountRights> {
+        self.accounts.iter().find(|a| &a.id == account)
+    }
+
+    /// The scheme's tokens and the current account's colour.
+    pub fn look(&self) -> Look {
+        let accent = self
+            .current
+            .as_ref()
+            .and_then(|id| self.rights(id))
+            .and_then(|a| a.settings.as_ref())
+            .map(|s| Accent::of_colour(&s.colour, self.scheme))
+            .unwrap_or_else(|| Accent::none(self.scheme));
+        Look::new(self.scheme, accent)
+    }
+
+    pub fn theme(&self) -> iced::Theme {
+        self.look().theme()
+    }
+
+    pub fn subscription(&self) -> Subscription<Message> {
+        let mut all = vec![
+            Subscription::run_with(self.setup.clone(), link_events).map(Message::Link),
+            Subscription::run_with(self.session_bus.clone(), schemes).map(Message::Scheme),
+            self.sheets.subscription(),
+            self.reader.subscription().map(Message::Reader),
+            iced::window::open_events().map(Message::WindowOpened),
+            iced::time::every(std::time::Duration::from_secs(60)).map(|_| Message::Tick),
+            iced::window::resize_events().map(|(_, size)| Message::Resized(size)),
+        ];
+        // A sheet open takes the keyboard, Alt+1…9 included; a search
+        // shown takes the list's keys, and Escape from its field.
+        if !self.sheets.is_open() {
+            all.push(iced::keyboard::listen().filter_map(key));
+            if self.search.is_shown() {
+                all.push(iced::event::listen_with(escape_from_field));
+            }
+            all.push(iced::keyboard::listen().filter_map(slash_key));
+            all.push(iced::keyboard::listen().filter_map(account_key));
+        }
+        if self.describes {
+            all.push(Subscription::run(a11y_events).map(Message::A11y));
+            all.push(iced::event::listen_with(|event, _, _| match event {
+                iced::Event::Window(iced::window::Event::Focused) => {
+                    Some(Message::A11y(A11yMsg::Focused(true)))
+                }
+                iced::Event::Window(iced::window::Event::Unfocused) => {
+                    Some(Message::A11y(A11yMsg::Focused(false)))
+                }
+                _ => None,
+            }));
+        }
+        // Frames only while a spinner turns.
+        if !self.narrow() && self.sidebar.spinning(&self.side_context(self.look())) {
+            all.push(
+                iced::window::frames().map(|at| Message::Sidebar(sidebar::Message::Frame(at))),
+            );
+        }
+        Subscription::batch(all)
+    }
+
+    /// `message` handled; the reader then follows what the list opened;
+    /// a screen reader listening is told what changed.
+    pub fn update(&mut self, message: Message) -> Task<Message> {
+        let task = self.step(message);
+        let task = Task::batch([task, self.follow_list()]);
+        self.describe();
+        task
+    }
+
+    fn step(&mut self, message: Message) -> Task<Message> {
+        match message {
+            Message::Link(event) => self.on_link(event),
+            Message::Scheme(scheme) => {
+                self.scheme = scheme;
+                self.reader.set_scheme(scheme).map(Message::Reader)
+            }
+            Message::Opened(account, store) => {
+                if let Err(e) = &store {
+                    tracing::error!(%account, error = %e, "a store does not open");
+                }
+                let current = self.current.as_ref() == Some(&account);
+                self.stores.insert(account.clone(), store);
+                let counted = self.recount(&account);
+                if current {
+                    Task::batch([self.show_list(self.list.place()), counted])
+                } else {
+                    counted
+                }
+            }
+            Message::Retry => {
+                self.setup.attempt += 1;
+                self.unlinked(Link::Starting);
+                Task::none()
+            }
+            Message::Search(msg) => {
+                let ctx = self.search_ctx();
+                self.search.update(msg, &ctx).map(Message::Search)
+            }
+            Message::Sheet(msg) => self.sheet(msg),
+            // A sheet open takes the keyboard: the list's keys do not
+            // reach the list behind it.
+            Message::List(list::Message::Key(_)) | Message::Reader(reader::Msg::Key(_))
+                if self.sheets.is_open() =>
+            {
+                Task::none()
+            }
+            // The reader's sheet or popover first: Escape closes it.
+            Message::List(list::Message::Key(list::Key::Back)) if self.reader.modal() => {
+                self.reader_update(reader::Msg::Key(reader::Key::Close))
+            }
+            Message::List(list::Message::Key(_)) | Message::Reader(reader::Msg::Key(_))
+                if self.reader.modal() =>
+            {
+                Task::none()
+            }
+            // Enter on a link of the mail's opens it.
+            Message::List(list::Message::Key(list::Key::Open)) if self.reader.link_focused() => {
+                self.reader_update(reader::Msg::Key(reader::Key::Open))
+            }
+            // A search shown takes the list's keys; `u` and Escape close
+            // the conversation shown, then the search.
+            Message::List(list::Message::Key(key)) if self.search.is_shown() => {
+                let key = match key {
+                    list::Key::Next => search::Key::Next,
+                    list::Key::Previous => search::Key::Previous,
+                    list::Key::Open => search::Key::Open,
+                    list::Key::Back => search::Key::Escape,
+                    list::Key::Expand | list::Key::Collapse => return Task::none(),
+                };
+                self.step(Message::Search(search::Msg::Key(key)))
+            }
+            Message::List(message) => self.list.update(message).map(Message::List),
+            Message::Reader(msg) => {
+                let told = self.refused(&msg);
+                Task::batch([told, self.reader_update(msg)])
+            }
+            Message::WindowOpened(id) => iced::window::scale_factor(id)
+                .map(|scale| Message::Reader(reader::Msg::Scale(scale))),
+            Message::Show(place) => self.show_place(place),
+            Message::Tick => {
+                self.list.tick();
+                Task::none()
+            }
+            Message::Done => Task::none(),
+            Message::Sidebar(message) => self.on_sidebar(message),
+            // A sheet open takes the keyboard.
+            Message::Nth(_) if self.sheets.is_open() => Task::none(),
+            Message::Nth(n) => {
+                let account = sidebar::in_order(&self.accounts)
+                    .get(n)
+                    .map(|a| a.id.clone());
+                match account {
+                    Some(account) => self.select(account),
+                    None => Task::none(),
+                }
+            }
+            Message::Act(account, action) => self.act(account, action),
+            Message::Settings(account) => self.sheet(sheets::Msg::OpenSettings(account)),
+            Message::Report(report) => match report {
+                Ok(report) => iced::clipboard::write(report),
+                Err(e) => {
+                    tracing::warn!(error = %e, "the report did not come");
+                    Task::none()
+                }
+            },
+            Message::A11y(msg) => self.on_a11y(msg),
+            Message::Resized(size) => {
+                self.width = size.width;
+                let pane = if self.narrow() {
+                    size.width
+                } else {
+                    size.width - sidebar::WIDTH - list::WIDTH
+                };
+                self.reader.pane(pane);
+                Task::none()
+            }
+        }
+    }
+
+    /// A reader started without namespaces of its own: the background
+    /// process told, once.
+    fn refused(&mut self, msg: &reader::Msg) -> Task<Message> {
+        let reader::Msg::Hosted(reader::process::Hosted::Ready {
+            isolation: owl_reader::Isolation::Refused { errno },
+            ..
+        }) = msg
+        else {
+            return Task::none();
+        };
+        if self.reader_refused.replace(*errno).is_some() {
+            return Task::none();
+        }
+        self.ask(Request::ReaderRefused { errno: *errno })
+    }
+
+    fn reader_update(&mut self, msg: reader::Msg) -> Task<Message> {
+        let account = self.reader_account();
+        let cx = reader_cx(self.lang, &self.link, &self.accounts, account.as_ref());
+        self.reader.update(msg, &cx).map(Message::Reader)
+    }
+
+    /// The account of what the reader shows (a search's result may be
+    /// another's), else the one shown: its rights are the reader's.
+    fn reader_account(&self) -> Option<AccountId> {
+        self.reader
+            .shown()
+            .map(|shown| shown.account.clone())
+            .or_else(|| self.current.clone())
+    }
+
+    /// The reader shows what the list or the search opened, when that
+    /// changed; a search's result found in an attachment, its excerpt.
+    fn follow_list(&mut self) -> Task<Message> {
+        let now = self.opened();
+        if self.followed.as_ref() == Some(&now) {
+            return Task::none();
+        }
+        self.followed = Some(now.clone());
+        let opened = now.and_then(|(account, opened)| {
+            let store = self.store(&account)?.clone();
+            Some((account, store, opened))
+        });
+        let found = match (&opened, self.search.opened_found()) {
+            (Some((account, _, _)), Some((query, found))) => Some(reader::Found {
+                account: account.clone(),
+                message: found.message,
+                attachment: found.attachment,
+                name: found
+                    .name
+                    .clone()
+                    .unwrap_or_else(|| found.mime_type.clone()),
+                query: query.clone(),
+            }),
+            _ => None,
+        };
+        let account = opened.as_ref().map(|(account, _, _)| account.clone());
+        let cx = reader_cx(self.lang, &self.link, &self.accounts, account.as_ref());
+        let shown = self.reader.show(opened, &cx).map(Message::Reader);
+        let found = self.reader.find(found, &cx).map(Message::Reader);
+        Task::batch([shown, found])
+    }
+
+    fn on_sidebar(&mut self, message: sidebar::Message) -> Task<Message> {
+        match message {
+            sidebar::Message::Room(account) => self.select(account),
+            sidebar::Message::Place(place) => self.show_place(place),
+            sidebar::Message::Settings(account) => Task::done(Message::Settings(account)),
+            sidebar::Message::AddAccount => Task::done(Message::Sheet(sheets::Msg::OpenAdd)),
+            sidebar::Message::OpenInGmail(account) => match self.address(&account) {
+                Some(address) => self.page(google::gmail(&address)),
+                None => Task::none(),
+            },
+            sidebar::Message::Copy(account, action) => self.ask(Request::Copy { account, action }),
+            message @ (sidebar::Message::Counted(..) | sidebar::Message::Frame(_)) => {
+                self.sidebar.update(message).map(Message::Sidebar)
+            }
+        }
+    }
+
+    /// `account` shown: its inbox; an on-demand one caught up.
+    fn select(&mut self, account: AccountId) -> Task<Message> {
+        if self.current.as_ref() == Some(&account) || self.rights(&account).is_none() {
+            return Task::none();
+        }
+        self.current = Some(account);
+        let ctx = self.search_ctx();
+        let searched = self.search.follow(&ctx).map(Message::Search);
+        Task::batch([self.show_list(Place::Inbox), self.caught_up(), searched])
+    }
+
+    /// The accounts a search may look in, in the sidebar's order, with
+    /// their stores.
+    fn search_ctx(&self) -> search::Ctx {
+        let targets = sidebar::in_order(&self.accounts)
+            .into_iter()
+            .filter_map(|account| {
+                let settings = account.settings.as_ref()?;
+                Some(search::Target {
+                    id: account.id.clone(),
+                    name: account.name.clone(),
+                    colour: settings.colour.clone(),
+                    gmail: sidebar::gmail(account),
+                    kept: settings.kept,
+                    store: self.store(&account.id).cloned(),
+                    apart: agents_apart(account),
+                })
+            })
+            .collect();
+        search::Ctx {
+            targets,
+            current: self.current.clone(),
+        }
+    }
+
+    /// The account shown, when it is on demand: caught up now, as when it
+    /// is opened (section 8).
+    fn caught_up(&self) -> Task<Message> {
+        let Some(account) = self.current.as_ref().and_then(|id| self.rights(id)) else {
+            return Task::none();
+        };
+        if !sidebar::on_demand(account) {
+            return Task::none();
+        }
+        self.ask(Request::CatchUp {
+            account: account.id.clone(),
+        })
+    }
+
+    fn address(&self, account: &AccountId) -> Option<String> {
+        self.rights(account)
+            .and_then(|a| a.settings.as_ref())
+            .map(|s| s.address.clone())
+    }
+
+    /// A banner's action.
+    fn act(&mut self, account: AccountId, action: Action) -> Task<Message> {
+        let address = self.address(&account).unwrap_or_default();
+        match action {
+            Action::SeeBeforeCopying => Task::done(Message::Sheet(sheets::Msg::SeeBefore(account))),
+            Action::SignInAgain | Action::PasteNew => {
+                Task::done(Message::Sheet(sheets::Msg::OpenReconnect(account)))
+            }
+            // Signing in another way: the add sheet's "Un serveur IMAP";
+            // the same address keeps its account.
+            Action::ImapServer => Task::done(Message::Sheet(sheets::Msg::OpenAdd)),
+            Action::OpenOnlineAccounts => {
+                let program = self.desktop.online_accounts.clone();
+                Task::perform(
+                    async move { program.start(&[]).map_err(|e| e.to_string()) },
+                    opened,
+                )
+            }
+            Action::CreateAppPassword => self.page(google::app_passwords(&address)),
+            Action::OpenGmailSettings(page) => self.page(google::settings(&address, page)),
+            Action::SeeStorage => self.page(google::storage(&address)),
+            Action::ShowCopy => {
+                let dir = self.paths.store_dir(&account);
+                Task::perform(self.desktop.clone().open_folder(dir), opened)
+            }
+            Action::CopyReport => {
+                let Some(client) = self.link.client() else {
+                    return Task::none();
+                };
+                Task::perform(
+                    async move { client.typed::<ReportAnswer>(Request::Report).await },
+                    |answer| Message::Report(answer.map(|a| a.report).map_err(|e| e.to_string())),
+                )
+            }
+        }
+    }
+
+    /// A page in the browser.
+    fn page(&self, uri: String) -> Task<Message> {
+        Task::perform(self.desktop.clone().open_page(uri), opened)
+    }
+
+    /// A request to the background process, when the link is up, whose
+    /// answer changes nothing on screen (its events do); a refusal logged.
+    fn ask(&self, request: Request) -> Task<Message> {
+        let Some(client) = self.link.client() else {
+            return Task::none();
+        };
+        Task::perform(
+            async move { client.call(request).await.map(drop) },
+            |done| {
+                if let Err(e) = done {
+                    tracing::warn!(error = %e, "a request was refused");
+                }
+                Message::Done
+            },
+        )
+    }
+
+    /// The counts of `account` read again.
+    fn recount(&mut self, account: &AccountId) -> Task<Message> {
+        let Some(store) = self.store(account).cloned() else {
+            return Task::none();
+        };
+        let apart = self.rights(account).and_then(agents_apart);
+        self.sidebar
+            .count(account.clone(), store, apart)
+            .map(Message::Sidebar)
+    }
+
+    /// A sheet's message; the account and the list it names shown once
+    /// it closes. The last account removed: the first-start sheet.
+    fn sheet(&mut self, msg: sheets::Msg) -> Task<Message> {
+        let settings = self.sheets.settings().is_some();
+        let (sheets, ctx) = self.sheets_with_ctx();
+        let (task, show) = sheets.update(msg, &ctx);
+        let shown = match show {
+            Some((account, Place::Inbox)) => self.select(account),
+            // "Voir lesquelles": that list, as the sidebar's place would.
+            Some((account, place)) => {
+                let selected = self.select(account);
+                Task::batch([selected, self.show_place(place)])
+            }
+            None => Task::none(),
+        };
+        // The settings sheet closed on the last account's removal: the
+        // accounts' event came while it waited for its answer. (The add
+        // sheet closes before its account is told: never then.)
+        let linked = matches!(self.link, Link::Up(_));
+        let first = if settings && linked && self.accounts.is_empty() && !self.sheets.is_open() {
+            self.sheets_linked()
+        } else {
+            Task::none()
+        };
+        Task::batch([task, shown, first])
+    }
+
+    /// No account: the first-start sheet; a sheet open follows the link
+    /// that came up.
+    fn sheets_linked(&mut self) -> Task<Message> {
+        let (sheets, ctx) = self.sheets_with_ctx();
+        if ctx.accounts.is_empty() && !sheets.is_open() {
+            sheets.first_start(&ctx)
+        } else {
+            sheets.linked(&ctx)
+        }
+    }
+
+    /// The sheets, and what they read of the window beside them.
+    fn sheets_with_ctx(&mut self) -> (&mut Sheets, sheets::Ctx<'_>) {
+        let ctx = sheets::Ctx {
+            lang: self.lang,
+            paths: &self.paths,
+            client: self.link.client(),
+            accounts: &self.accounts,
+            states: &self.states,
+            stores: &self.stores,
+        };
+        (&mut self.sheets, ctx)
+    }
+
+    /// What a sheet's view reads of the window.
+    fn around(&self) -> sheets::Around<'_> {
+        sheets::Around {
+            lang: self.lang,
+            current: self.current.as_ref(),
+            scheme: self.scheme,
+            accounts: &self.accounts,
+            states: &self.states,
+            clock: self.clock,
+            agents_on: self.agents_on,
+        }
+    }
+
+    /// What the reader's view reads of the window, `account` shown: the
+    /// account of what it shows (a search's result may be another's).
+    fn reader_view_cx<'a>(&'a self, look: Look, account: &'a AccountRights) -> reader::Cx<'a> {
+        let reading = self
+            .reader
+            .shown()
+            .and_then(|shown| self.rights(&shown.account))
+            .unwrap_or(account);
+        reader::Cx {
+            look,
+            lang: self.lang,
+            clock: self.clock,
+            account: Some(reading),
+            state: self.state(&reading.id),
+            linked: matches!(self.link, Link::Up(_)),
+        }
+    }
+
+    /// The header's field's placeholder: the account searched in.
+    fn placeholder(&self, account: Option<&AccountRights>) -> String {
+        match account {
+            Some(a) => window::search_in(self.lang, a.name.as_str()),
+            None => window::SEARCH.get(self.lang).to_owned(),
+        }
+    }
+
+    /// Another list of the account shown, in place of a search.
+    fn show_place(&mut self, place: Place) -> Task<Message> {
+        self.search.clear();
+        self.show_list(place)
+    }
+
+    /// The current account's `place`, once its store is open.
+    fn show_list(&mut self, place: Place) -> Task<Message> {
+        let Some(account) = self.current.clone() else {
+            self.list.clear();
+            return Task::none();
+        };
+        let Some(store) = self.store(&account).cloned() else {
+            return Task::none();
+        };
+        let apart = self.rights(&account).and_then(agents_apart);
+        self.list
+            .show(account, store, apart, place)
+            .map(Message::List)
+    }
+
+    fn side_context(&self, look: Look) -> sidebar::Context<'_> {
+        sidebar::Context {
+            look,
+            lang: self.lang,
+            accounts: &self.accounts,
+            states: &self.states,
+            current: self.current.as_ref(),
+            place: self.list.place(),
+        }
+    }
+
+    /// The current account's state, while the background process says it.
+    fn current_state(&self) -> Option<(&AccountRights, AccountState)> {
+        let account = self.current.as_ref().and_then(|id| self.rights(id))?;
+        if sidebar::group_of(account) == sidebar::Group::Kept {
+            return None;
+        }
+        let sync = self.state(&account.id)?;
+        Some((account, AccountState::of(sync, &self.clock)))
+    }
+}
+
+fn link_events(setup: &Setup) -> impl iced::futures::Stream<Item = LinkEvent> + use<> {
+    let setup = setup.clone();
+    iced::stream::channel(64, async move |out| link::run(setup, out).await)
+}
+
+fn schemes(bus: &Option<String>) -> impl iced::futures::Stream<Item = Scheme> + use<> {
+    let bus = bus.clone();
+    iced::stream::channel(4, async move |out| portal::run(bus, out).await)
+}
+
+/// What agents do not read of `account`, when they read all but what is
+/// set apart: its toggles and senders (search-mcp.md, section 7).
+pub(crate) fn agents_apart(account: &AccountRights) -> Option<owl_store::AgentsApart> {
+    if account.agents_read != AgentsRead::AllButSetApart {
+        return None;
+    }
+    account.settings.as_ref().map(apart_of)
+}
+
+/// What an account's toggles and senders set apart, whatever agents read.
+pub fn apart_of(settings: &owl_link::AccountSettings) -> owl_store::AgentsApart {
+    let mut mask = 0;
+    if settings.set_apart_secrets {
+        mask |= owl_types::apart::SECRET;
+    }
+    if settings.set_apart_confidential {
+        mask |= owl_types::apart::CONFIDENTIAL;
+    }
+    owl_store::AgentsApart {
+        mask,
+        senders: settings.set_apart_senders.clone(),
+    }
+}
+
+/// What the reader needs of the window, from its fields: they are
+/// borrowed beside the reader's.
+fn reader_cx<'a>(
+    lang: Lang,
+    link: &Link,
+    accounts: &'a [AccountRights],
+    current: Option<&AccountId>,
+) -> reader::Ctx<'a> {
+    reader::Ctx {
+        lang,
+        client: link.client(),
+        account: current.and_then(|id| accounts.iter().find(|a| &a.id == id)),
+    }
+}
+
+/// Something started outside the window; a failure logged.
+fn opened(started: Result<(), String>) -> Message {
+    if let Err(e) = started {
+        tracing::warn!(error = %e, "the desktop did not open it");
+    }
+    Message::Done
+}

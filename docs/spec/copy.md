@@ -137,7 +137,8 @@ zbus on the session bus (in tests, the bench's bus only):
    then `EnsureCredentials`.
 3. `GetAccessToken` on `OAuth2Based`, for each connection and 5 minutes
    before expiry (GOA refreshes it): in memory only, its expiry on the
-   monotonic clock, logged as 8 hex digits of its SHA-256.
+   monotonic clock, logged as 8 hex digits of its SHA-256. A token GOA
+   gives no lifetime (`expires_in` 0) is taken as good for 50 minutes.
 4. `AUTHENTICATE XOAUTH2`. On Gmail's refusal (a base64 JSON challenge,
    answered with an empty line, then `NO`), one new token, tried once; a
    second refusal is *needs sign-in*. Never a loop (SYNC-70).
@@ -235,9 +236,16 @@ stays paused across restarts.
 shared with the phone): *watch*, in IDLE on INBOX; *work*, for the copy
 and the catch-ups, which pass before the next copy batch.
 
-- **IDLE** (SYNC-60): renewed every 25 minutes; a `DONE` unanswered
-  within 30 s is a dead link. Any `EXISTS`, `EXPUNGE` or `FETCH` wakes a
-  catch-up (spike 8: mail seen 1 to 4 s after it was sent).
+- **IDLE** (SYNC-60): left with `DONE` and taken again after 30 s
+  without a change, which proves the link (two short lines each way, no
+  mailbox examined again); a go-ahead or a `DONE` unanswered within 15 s
+  is a dead link. **A dead link under IDLE is found within 45 s** (#84):
+  *work*'s connection, idle since or hearing nothing for 15 s, is then
+  closed too (both share the network), and the account reconnects:
+  "offline" at once when the network is gone, after the 30 s connect
+  timeout when nothing answers ("connecting" meanwhile). TCP keepalive
+  stays, for the system's own view. Any `EXISTS`, `EXPUNGE` or `FETCH`
+  wakes a catch-up (spike 8: mail seen 1 to 4 s after it was sent).
 - **A catch-up** on *work*: `EXAMINE … (CONDSTORE)`; UIDs above the
   stored UIDNEXT fetched whole; `UID FETCH 1:* (FLAGS X-GM-LABELS)
   (CHANGEDSINCE m)` for flags and labels (a label set elsewhere bumps
@@ -308,8 +316,8 @@ rest turned to text by html2text (MIT). With both parts, the HTML's
 visible text wins, being what the reader shows; hidden characters are
 counted, for the window's indicator. Spike 11's method, extended to
 style sheets; the renderer's layout replaces it in Sprint 5, when a
-`visible_version` (like `fold_version`) rebuilds the index from the
-blobs.
+new `visible_version` has every whole message checked again from its
+blob by the set-apart rescan, indexed anew with its verdict.
 
 **Attachments' text** (decision 0004, CONT-56, spike 10): `pending`
 until read, the mail indexed before. One `hocus-owl-extract` at a time,
@@ -452,7 +460,7 @@ reserve and settle; the copy's queue.
 | SYNC-50, S30 | 2,000 messages, a scaled budget, a test clock: every rolling window under budget; 20 random kills: every message byte-identical, total bytes ≤ 1.05 × the mailbox, no durable message fetched twice |
 | SYNC-51 | the proxy's limit of 3 and three suspends: never more than 2 connections from us, none left open |
 | SYNC-52, S2 | `NO [UNAVAILABLE]` three times: growing delays, then done; a second account syncs meanwhile |
-| SYNC-60 | the watch connection frozen: the dead link found within the timeout, the new mail shown; the session closed at the token's expiry: no visible error |
+| SYNC-60 | the watch connection frozen: the dead link found within the timeout, the new mail shown; the session closed at the token's expiry: no visible error; up to date and idling, every connection cut: `offline` at once; frozen: `offline` within IDLE's check and `DONE`'s timeout (#84) |
 | SYNC-61, S3 | a change in Trash seen within its sweep; an on-demand account opens no IDLE and ends complete |
 | SYNC-70 | the token refused: one new token, then *needs sign-in*, no more logins, search still works; signed in again, the copy resumes |
 | SYNC-80, CONT-46 | German `[Google Mail]`, `[Gmail]/Tous les messages`, labels `Projets/Été` and `a/b/c`: roles by flags, labels intact; a renamed label: no tombstone |
@@ -473,8 +481,10 @@ Each new test runs 20 times in a row under load before its merge.
 that identity only: sign-in and the dots rule; the whole copy under a
 20 MB budget, killed twice, resumed; every flag and label unchanged by
 it (HIGHESTMODSEQ too, when no mail arrived); a mail the helper appends
-to INBOX seen within 10 s; a label it sets seen at the next catch-up; a
-session kept past its token's expiry (an hour, a test of its own). The
+to INBOX seen within a minute (Gmail's IDLE tells of it later than
+Dovecot's: the test prints the delay; the bench keeps 10 s, #62); a label
+it sets seen at the next catch-up; a session kept past its token's
+expiry (an hour, a test of its own). The
 helper plays the phone and may write to the test account; the product
 never does.
 

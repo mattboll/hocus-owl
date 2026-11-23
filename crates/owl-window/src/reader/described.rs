@@ -1,0 +1,414 @@
+//! The reader for screen readers (window-reading.md, section 13): its
+//! tools, the subject a heading, the lines of fact, each message a group
+//! holding the body's subtree from the reader process (grafted, its ids
+//! its own, links with their real targets), attachments as buttons, the
+//! status line a polite live region; the deceptive link's sheet a modal
+//! dialog.
+
+use accesskit::{NodeId, TreeUpdate};
+use owl_words::{Lang, a11y as said, number, reader as words};
+
+use super::view::{Cx, auth_words, text_status};
+use super::{Body, FetchNow, Key, Mail, Msg, Reader, files, flow::is_html};
+use crate::a11y::{self, Acts, Node, Role, join};
+use crate::ui::suspect::CODE;
+
+/// The reader described: its node, the subtrees its grafts name, and the
+/// node the keyboard is on when it is in the reader.
+pub struct Described {
+    pub node: Node,
+    pub subtrees: Vec<TreeUpdate>,
+    pub focus: Option<String>,
+}
+
+impl Reader {
+    pub fn accessible(&self, cx: Cx<'_>, acts: &mut Acts<Msg>) -> Option<Described> {
+        let lang = cx.lang;
+        let shown = self.shown.as_ref()?;
+        let mut subtrees = Vec::new();
+        let mut focus = None;
+        let mut reader = Node::new("reader", Role::Group, said::READER.get(lang));
+
+        // The toolbar.
+        let mut tools = Node::new("reader:tools", Role::Toolbar, "");
+        let html: Vec<&Mail> = shown
+            .mails
+            .iter()
+            .filter(|m| m.open && is_html(m))
+            .collect();
+        if !html.is_empty() {
+            let plain = Node::new(
+                "reader:plain",
+                Role::ToggleButton,
+                words::PLAIN_TEXT.get(lang),
+            )
+            .checked(html.iter().any(|m| m.plain));
+            tools = tools.child(acts.click(plain, Msg::Key(Key::Plain)));
+        }
+        let by_hand = shown.read.as_ref().is_some_and(|r| r.by_hand);
+        let apart = Node::new(
+            "reader:apart",
+            Role::ToggleButton,
+            words::NOT_FOR_AGENTS.get(lang),
+        )
+        .checked(by_hand || self.popover)
+        .disabled(!cx.linked);
+        tools = tools.child(if cx.linked {
+            acts.click(apart, Msg::Apart)
+        } else {
+            apart
+        });
+        reader = reader.child(tools);
+
+        // "Pas pour les agents"'s choices, while they show.
+        if self.popover {
+            reader = reader.child(self.popover_described(lang, acts));
+        }
+
+        let subject = shown
+            .mails
+            .last()
+            .map(|m| m.read.subject.clone())
+            .unwrap_or_default();
+        // AT-SPI drops the level: the name says it too.
+        let name = join(&[&subject, &said::level(lang, 1)]);
+        reader = reader.child(Node::new("reader:subject", Role::Heading, name).level(1));
+        reader = reader.children(self.facts_described(cx, acts));
+
+        let last = shown.mails.len().saturating_sub(1);
+        for (n, mail) in shown.mails.iter().enumerate() {
+            if let Some(trust) = mail.trust.as_ref().filter(|t| t.suspect()) {
+                let mut facts = Vec::new();
+                if let Some(auth) = &trust.auth {
+                    facts.push(auth_words(cx, auth).replace(CODE, ""));
+                }
+                for d in &trust.deceptive_links {
+                    facts.push(words::deceptive(
+                        lang,
+                        words::Deceptive {
+                            text: d.text_domain.clone(),
+                            target: d.target_domain.clone(),
+                        },
+                    ));
+                }
+                reader = reader.child(
+                    Node::new(
+                        format!("suspect:{}", mail.read.id.0),
+                        Role::Group,
+                        words::CHECKED_HERE.get(lang),
+                    )
+                    .children(facts.into_iter().enumerate().map(
+                        |(i, fact)| {
+                            Node::new(format!("suspect:{}:{i}", mail.read.id.0), Role::Label, fact)
+                        },
+                    )),
+                );
+            }
+            let message =
+                self.message_described(cx, mail, n == last, acts, &mut subtrees, &mut focus);
+            reader = reader.child(message);
+        }
+
+        if let Some(status) = self.status_described(lang) {
+            reader = reader.child(status);
+        }
+        Some(Described {
+            node: reader,
+            subtrees,
+            focus,
+        })
+    }
+
+    /// The conversation's lines of fact: important, unread, "Ouvrir dans
+    /// Gmail", why agents do not read it, gone from the server.
+    fn facts_described(&self, cx: Cx<'_>, acts: &mut Acts<Msg>) -> Vec<Node> {
+        let lang = cx.lang;
+        let mut out = Vec::new();
+        let Some(read) = self.shown.as_ref().and_then(|s| s.read.as_ref()) else {
+            return out;
+        };
+        if let Some(row) = &read.row {
+            if row.important {
+                let name = row.who.split_whitespace().next().unwrap_or(&row.who);
+                out.push(Node::new(
+                    "reader:important",
+                    Role::Label,
+                    words::important(lang, name.to_owned()),
+                ));
+            }
+            if row.unread {
+                let words = if cx.gmail() {
+                    words::UNREAD_GMAIL
+                } else {
+                    words::UNREAD_SERVER
+                };
+                out.push(Node::new("reader:unread", Role::Label, words.get(lang)));
+            }
+        }
+        if cx.gmail() && read.gm_thrid.is_some() {
+            let gmail = Node::new("reader:gmail", Role::Button, words::OPEN_IN_GMAIL.get(lang));
+            out.push(acts.click(gmail, Msg::OpenInGmail));
+        }
+        if let Some(row) = &read.row {
+            if !row.apart.is_empty() {
+                let reasons: Vec<&str> = row
+                    .apart
+                    .iter()
+                    .map(|r| crate::list::reason(lang, *r))
+                    .collect();
+                out.push(Node::new(
+                    "reader:apart-why",
+                    Role::Label,
+                    words::apart(lang, reasons.join(" ; ")),
+                ));
+            }
+            if row.gone {
+                let words = if cx.gmail() {
+                    words::GONE_GMAIL
+                } else {
+                    words::GONE_SERVER
+                };
+                out.push(Node::new("reader:gone", Role::Label, words.get(lang)));
+            }
+        }
+        out
+    }
+
+    /// A message: folded, a button that opens it; open, a group of its
+    /// head, its lines, its body (the reader's subtree), its attachments.
+    fn message_described(
+        &self,
+        cx: Cx<'_>,
+        mail: &Mail,
+        last: bool,
+        acts: &mut Acts<Msg>,
+        subtrees: &mut Vec<TreeUpdate>,
+        focus: &mut Option<String>,
+    ) -> Node {
+        let lang = cx.lang;
+        let id = mail.read.id;
+        let head = self.head(cx, mail);
+        if !mail.open {
+            let name = join(&[&head.name, &head.start, &head.date]);
+            let node = Node::new(format!("message:{}", id.0), Role::Button, name).expanded(false);
+            return acts.click(node, Msg::Toggle(id));
+        }
+        let name = join(&[&head.name, &head.address, &head.to, &head.date]);
+        let mut message = Node::new(format!("message:{}", id.0), Role::Group, name);
+        if !last {
+            message = acts.click(message.expanded(true), Msg::Toggle(id));
+        }
+        for (i, line) in self.said_lines(cx, mail).into_iter().enumerate() {
+            let key = format!("line:{}:{i}", id.0);
+            message = message.child(Node::new(key.clone(), Role::Label, line.words));
+            for (j, (label, on_press)) in line.links.into_iter().enumerate() {
+                let button = Node::new(format!("{key}:{j}"), Role::Button, label);
+                message = message.child(match on_press {
+                    Some(on_press) => acts.click(button, on_press),
+                    None => button.disabled(true),
+                });
+            }
+        }
+        message = message.child(self.body_described(cx, mail, acts, subtrees, focus));
+        if !mail.read.attachments.is_empty() && !mail.read.headers_only {
+            message = message.children(attachments_described(lang, mail, acts));
+        }
+        if let Some(notice) = &mail.notice {
+            message = message.child(
+                Node::new(format!("notice:{}", id.0), Role::Status, notice.clone()).polite(),
+            );
+        }
+        message
+    }
+
+    /// A mail's body: the reader's subtree, grafted; else what stands for
+    /// it.
+    fn body_described(
+        &self,
+        cx: Cx<'_>,
+        mail: &Mail,
+        acts: &mut Acts<Msg>,
+        subtrees: &mut Vec<TreeUpdate>,
+        focus: &mut Option<String>,
+    ) -> Node {
+        let lang = cx.lang;
+        let id = mail.read.id;
+        let key = format!("body:{}", id.0);
+        let label = |words: &str| Node::new(key.clone(), Role::Label, words.to_owned());
+        match &mail.body {
+            Body::Waiting | Body::Damaged => Node::new(key.clone(), Role::Group, ""),
+            Body::HeadersOnly => {
+                let mut part = Node::new(key.clone(), Role::Group, words::HEADERS_ONLY.get(lang));
+                match &mail.fetch_now {
+                    FetchNow::Asking => {}
+                    fetch => {
+                        let button = Node::new(
+                            format!("{key}:fetch"),
+                            Role::Button,
+                            words::FETCH_NOW.get(lang),
+                        );
+                        part = part.child(if cx.linked {
+                            acts.click(button, Msg::FetchNow(id))
+                        } else {
+                            button.disabled(true)
+                        });
+                        if let FetchNow::Said(said) = fetch {
+                            part = part.child(
+                                Node::new(format!("{key}:said"), Role::Status, said.clone())
+                                    .polite(),
+                            );
+                        }
+                    }
+                }
+                part
+            }
+            Body::Missing | Body::Unreadable => label(words::NOT_SHOWN.get(lang)),
+            Body::Read {
+                content,
+                doc,
+                fallback,
+            } => {
+                let display = &content.display;
+                if display.encrypted {
+                    return label(words::ENCRYPTED.get(lang));
+                }
+                let laid = doc
+                    .as_ref()
+                    .and_then(|d| d.laid.as_ref().map(|l| (d.id, l)));
+                match laid {
+                    Some((doc, laid)) if !*fallback => {
+                        let mut subtree = a11y::said_in_names(lang, &laid.tree);
+                        let graft = Node::new(key.clone(), Role::Group, "").graft(subtree.tree_id);
+                        // The link the keyboard is on, in the reader's
+                        // order: its subtree's focus, and the window's.
+                        if let Some((d, index)) = self.focus
+                            && d == doc
+                            && let Some(link) = nth_link(&subtree, index)
+                        {
+                            subtree.focus = link;
+                            *focus = Some(key.clone());
+                        }
+                        subtrees.push(subtree);
+                        graft
+                    }
+                    _ => match &display.text {
+                        Some(plain) => label(plain.trim()),
+                        None => label(words::NOT_SHOWN.get(lang)),
+                    },
+                }
+            }
+        }
+    }
+
+    /// The status line: the link under the pointer or focused, its real
+    /// target, and what its text says otherwise.
+    fn status_described(&self, lang: Lang) -> Option<Node> {
+        let (doc, index) = self.hover.or(self.focus)?;
+        let (_, _, link) = self
+            .links()
+            .into_iter()
+            .find(|(d, i, _)| *d == doc && *i == index)?;
+        let mut status = Node::new("reader:status", Role::Status, link.target.clone()).polite();
+        if let Some(d) = owl_facts::links::deceptive(&link.text, &link.target) {
+            status = status.describe(words::text_says_lead(
+                lang,
+                words::TextSaysLead {
+                    text: d.text_domain,
+                    target: d.target_domain,
+                },
+            ));
+        }
+        Some(status)
+    }
+
+    /// "Pas pour les agents"'s choices: this mail, its sender, its domain.
+    fn popover_described(&self, lang: Lang, acts: &mut Acts<Msg>) -> Node {
+        let mut group = Node::new(
+            "reader:apart-choices",
+            Role::Group,
+            words::NOT_FOR_AGENTS.get(lang),
+        );
+        for (key, label, apart) in self.apart_choices(lang) {
+            let choice = Node::new(key, Role::Button, label);
+            group = group.child(acts.click(choice, Msg::ApartChosen(apart)));
+        }
+        group
+    }
+
+    /// The deceptive link's sheet, while it shows: a modal dialog.
+    pub fn link_sheet_accessible(&self, lang: Lang, acts: &mut Acts<Msg>) -> Option<Node> {
+        let sheet = self.sheet.as_ref()?;
+        let anyway = Node::new(
+            "link-sheet:open",
+            Role::Button,
+            words::OPEN_ANYWAY.get(lang),
+        );
+        let close = Node::new(
+            "link-sheet:close",
+            Role::Button,
+            words::DO_NOT_OPEN.get(lang),
+        );
+        Some(
+            Node::new("link-sheet", Role::Dialog, words::LINK_TITLE.get(lang)).children([
+                Node::new(
+                    "link-sheet:shows",
+                    Role::Label,
+                    join(&[words::LINK_SHOWS.get(lang), &sheet.text]),
+                ),
+                Node::new(
+                    "link-sheet:leads",
+                    Role::Label,
+                    join(&[words::LINK_LEADS.get(lang), &sheet.target]),
+                ),
+                acts.click(anyway, Msg::OpenAnyway),
+                acts.click(close, Msg::CloseSheet),
+            ]),
+        )
+    }
+}
+
+/// The attachments: each a button that opens it (one that only saves,
+/// a program, saves it), named by its name, size and what became of its
+/// text.
+fn attachments_described(lang: Lang, mail: &Mail, acts: &mut Acts<Msg>) -> Vec<Node> {
+    let kinds = match &mail.body {
+        Body::Read { content, .. } => Some(&content.kinds),
+        _ => None,
+    };
+    let id = mail.read.id;
+    mail.read
+        .attachments
+        .iter()
+        .enumerate()
+        .map(|(n, a)| {
+            let kind = kinds.and_then(|k| k.get(n));
+            let name = files::display_name(a.name.as_deref().unwrap_or_default());
+            let (status, _) = text_status(lang, a, kind);
+            let node = Node::new(
+                format!("attachment:{}:{n}", id.0),
+                Role::Button,
+                join(&[
+                    &said::attachment(lang, name),
+                    &number::size(lang, a.size),
+                    &status,
+                ]),
+            );
+            match kind {
+                Some(kind) if !kind.program => acts.click(node, Msg::OpenAttachment(id, n)),
+                Some(_) => acts.click(node, Msg::SaveAttachment(id, n)),
+                None => node.disabled(true),
+            }
+        })
+        .collect()
+}
+
+/// The `index`-th link of a subtree, in its order: the reader numbers
+/// the links it shows as it walks the page.
+fn nth_link(subtree: &TreeUpdate, index: usize) -> Option<NodeId> {
+    subtree
+        .nodes
+        .iter()
+        .filter(|(_, n)| n.role() == accesskit::Role::Link)
+        .nth(index)
+        .map(|(id, _)| *id)
+}
