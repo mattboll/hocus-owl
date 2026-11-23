@@ -5,12 +5,14 @@
 //! undo; agents refused the Trash and set-apart conversations; the kill
 //! switch.
 
+use std::cell::Cell;
 use std::collections::{BTreeMap, HashMap};
 use std::time::Instant;
 
 use owl_store::{
-    Attribute, Audience, GestureError, Outcome, Pace, Pending, RecordId, RecordState, Refusal,
-    Requeued, Rights, ServerState, Store, TargetResult, TargetState, UndoneHow, Who,
+    Attribute, Audience, CurrentRights, GestureError, Outcome, Pace, Pending, RecordId,
+    RecordState, Refusal, Requeued, Rights, ServerState, Store, TargetResult, TargetState,
+    UndoneHow, Who,
 };
 use owl_types::{
     Actor, AgentName, AgentsRead, ConversationId, Gesture, GestureKind, LocalId, Origin, ThreadId,
@@ -763,4 +765,59 @@ fn the_kill_switch_cancels_agents_waiting_records() {
     assert_eq!(state(out), RecordState::Sending, "what is out finishes");
     assert_eq!(state(users), RecordState::Waiting);
     assert!(store.view(LocalId(1)).unwrap().unwrap().inbox);
+}
+
+/// The account's settings as the background process holds them: read when
+/// the record is written.
+struct Settings {
+    agents_on: Cell<bool>,
+}
+
+impl CurrentRights for Settings {
+    fn with<T>(&self, f: impl FnOnce(&Rights<'_>) -> T) -> T {
+        f(&Rights {
+            agents_on: self.agents_on.get(),
+            ..TIDY
+        })
+    }
+}
+
+#[test]
+fn the_kill_switch_wins_over_an_agents_gesture_asked_before_it() {
+    let bench = Bench::new();
+    let mut store = seed(&bench);
+    let settings = Settings {
+        agents_on: Cell::new(true),
+    };
+    let first = store
+        .record(
+            &agent(),
+            &gesture(GestureKind::MarkRead, THREE),
+            &settings,
+            &mut Pace::new(),
+            Instant::now(),
+        )
+        .unwrap()
+        .id;
+    // Asked while agents were on, written after "Tout couper".
+    let asked = gesture(GestureKind::Archive, THREE);
+    settings.agents_on.set(false);
+    assert_eq!(store.cancel_agents().unwrap(), [first]);
+    let r = refusal(
+        store
+            .record(
+                &agent(),
+                &asked,
+                &settings,
+                &mut Pace::new(),
+                Instant::now(),
+            )
+            .map(|r| r.id),
+    );
+    assert_eq!(r.code(), "agents_off");
+    let Err(GestureError::Refused(r)) = store.undo(&agent(), &settings) else {
+        panic!("an agent undid after the kill switch");
+    };
+    assert_eq!(r.code(), "agents_off");
+    assert!(store.waiting().unwrap().is_empty());
 }

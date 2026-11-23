@@ -42,7 +42,9 @@ mod view;
 pub use erase::{EraseError, Erased, Kept};
 pub use feed::{Change, ChangeKind};
 pub(crate) use feed::{add_change, changes_since, last_seq};
-pub use rights::{GestureError, MAX_CONVERSATIONS, MAX_PER_MINUTE, Pace, Refusal, Rights};
+pub use rights::{
+    CurrentRights, GestureError, MAX_CONVERSATIONS, MAX_PER_MINUTE, Pace, Refusal, Rights,
+};
 pub use send::{Outcome, Requeued, ServerState, TargetResult};
 pub use targets::{Attribute, Before, Target, TargetState};
 pub use view::{Pending, View};
@@ -255,14 +257,16 @@ impl fmt::Display for Undone {
 impl Store {
     /// Records a gesture, then shows it: two commits, so a kill between
     /// leaves a `recorded` record the next start applies, once. An agent's
-    /// gesture is checked first against `rights` (its "do" right, set
-    /// apart, the user's own kinds) and `pace`; a refused one is not
-    /// recorded.
-    pub fn record(
+    /// gesture is checked against the account's settings as they are when
+    /// it is written, in the record's own transaction (its "do" right, set
+    /// apart, the user's own kinds), and against `pace`: a setting changed
+    /// before the write, the kill switch first, wins over the request's. A
+    /// refused one is not recorded.
+    pub fn record<R: CurrentRights>(
         &mut self,
         who: &Who,
         gesture: &Gesture,
-        rights: &Rights<'_>,
+        rights: &R,
         pace: &mut Pace,
         now: Instant,
     ) -> Result<Recorded, GestureError> {
@@ -292,11 +296,11 @@ impl Store {
         )
     }
 
-    fn record_as(
+    fn record_as<R: CurrentRights>(
         &mut self,
         who: &Who,
         gesture: &Gesture,
-        rights: &Rights<'_>,
+        rights: &R,
         pace: &mut Pace,
         now: Instant,
         undoable: Undoable,
@@ -305,39 +309,44 @@ impl Store {
         if matches!(kind, GestureKind::CreateDraft | GestureKind::UpdateDraft) {
             return Err(Refusal::NotYet(kind).into());
         }
-        if let Actor::Agent(_) = who.actor {
-            rights.allow(kind)?;
-        }
-        let args = self.fields(gesture)?;
-        if gesture.messages.is_empty() && gesture.conversations.is_empty() {
-            return Err(Refusal::NoMessages.into());
-        }
-        let ids = match targets::named(&self.db, &gesture.messages, &gesture.conversations)? {
-            Ok(ids) => ids,
-            Err(targets::Missing::Message(id)) => return Err(Refusal::NoSuchMessage(id).into()),
-            Err(targets::Missing::Conversation(c)) => {
-                return Err(Refusal::NoSuchConversation(c).into());
-            }
-        };
-        let members = targets::snapshot(&self.db, &ids)?;
-        let conversations: BTreeSet<i64> = members.iter().map(|m| m.conversation).collect();
-        if let Actor::Agent(name) = &who.actor {
-            if conversations.len() > MAX_CONVERSATIONS {
-                return Err(Refusal::TooMany {
-                    conversations: conversations.len(),
-                }
-                .into());
-            }
-            refuse_apart(&self.db, rights, &conversations)?;
-            pace.take(name, conversations.len(), now)?;
-        }
-        let label = args.label.as_deref();
-        let targets = targets::select(&self.db, kind, targets::Fields { label }, &members)?;
-        next_gesture();
         let tx = self
             .db
             .transaction()
             .map_err(StoreError::sqlite("starting a record"))?;
+        let (args, members, conversations) = rights.with(|rights| {
+            if let Actor::Agent(_) = who.actor {
+                rights.allow(kind)?;
+            }
+            let args = fields(&tx, gesture)?;
+            if gesture.messages.is_empty() && gesture.conversations.is_empty() {
+                return Err(GestureError::from(Refusal::NoMessages));
+            }
+            let ids = match targets::named(&tx, &gesture.messages, &gesture.conversations)? {
+                Ok(ids) => ids,
+                Err(targets::Missing::Message(id)) => {
+                    return Err(Refusal::NoSuchMessage(id).into());
+                }
+                Err(targets::Missing::Conversation(c)) => {
+                    return Err(Refusal::NoSuchConversation(c).into());
+                }
+            };
+            let members = targets::snapshot(&tx, &ids)?;
+            let conversations: BTreeSet<i64> = members.iter().map(|m| m.conversation).collect();
+            if let Actor::Agent(name) = &who.actor {
+                if conversations.len() > MAX_CONVERSATIONS {
+                    return Err(Refusal::TooMany {
+                        conversations: conversations.len(),
+                    }
+                    .into());
+                }
+                refuse_apart(&tx, rights, &conversations)?;
+                pace.take(name, conversations.len(), now)?;
+            }
+            Ok((args, members, conversations))
+        })?;
+        let label = args.label.as_deref();
+        let targets = targets::select(&tx, kind, targets::Fields { label }, &members)?;
+        next_gesture();
         let id = insert_record(&tx, who, kind, &args, undoable)?;
         targets::insert_targets(&tx, id, &targets)?;
         tx.commit()
@@ -359,69 +368,6 @@ impl Store {
             conversations: conversations.len(),
             messages: targets.len(),
         })
-    }
-
-    /// The arguments a kind needs, checked (section 10's refusals): a
-    /// label no gesture may set or remove (the system's, Gmail's own
-    /// folders, hocus-owl's own), a Plus tard without its time or to a
-    /// time past.
-    fn fields(&self, gesture: &Gesture) -> Result<Args, GestureError> {
-        let kind = gesture.kind;
-        let label = || {
-            gesture
-                .label
-                .as_deref()
-                .map(str::trim)
-                .filter(|l| !l.is_empty())
-                .ok_or(Refusal::NeedsLabel(kind))
-        };
-        let not_a_label = |label: &str| Refusal::NotALabel {
-            kind,
-            label: label.to_owned(),
-        };
-        let mut args = Args::default();
-        match kind {
-            GestureKind::Later => {
-                let until = gesture.until.ok_or(Refusal::NeedsUntil)?;
-                if until <= crate::store::now() {
-                    return Err(Refusal::PastUntil.into());
-                }
-                let label = label()?;
-                if later_day(label).is_none() {
-                    return Err(not_a_label(label).into());
-                }
-                args.until = Some(until);
-                args.label = Some(label.to_owned());
-            }
-            GestureKind::AddLabel | GestureKind::RemoveLabel => {
-                let label = label()?;
-                if system_label(label) || later_day(label).is_some() || self.own_label(label)? {
-                    return Err(not_a_label(label).into());
-                }
-                args.label = Some(label.to_owned());
-            }
-            GestureKind::MarkImportant | GestureKind::UnmarkImportant => {
-                let label = label()?;
-                if system_label(label) {
-                    return Err(not_a_label(label).into());
-                }
-                args.label = Some(label.to_owned());
-            }
-            _ => {}
-        }
-        Ok(args)
-    }
-
-    /// A label or folder hocus-owl created (Plus tard's days, the mark,
-    /// the archive folder).
-    fn own_label(&self, label: &str) -> Result<bool, StoreError> {
-        self.db
-            .query_row(
-                "SELECT EXISTS (SELECT 1 FROM own_labels WHERE name = ?1)",
-                params![label],
-                |r| r.get(0),
-            )
-            .map_err(StoreError::sqlite("reading hocus-owl's own labels"))
     }
 
     /// Shows a `recorded` record: `waiting`, or `done` at once when it
@@ -493,10 +439,18 @@ impl Store {
     /// it, skipping openings and returns. A record still waiting is
     /// cancelled; one sent, or on its way, is reversed by a new record
     /// that puts back, as deltas, only what it changed and only where it
-    /// changed it, so what changed since is kept.
-    pub fn undo(&mut self, who: &Who, rights: &Rights<'_>) -> Result<Undone, GestureError> {
-        let last: Option<i64> = self
+    /// changed it, so what changed since is kept. An agent's is checked as
+    /// its gestures are, in the undo's own transaction.
+    pub fn undo<R: CurrentRights>(
+        &mut self,
+        who: &Who,
+        rights: &R,
+    ) -> Result<Undone, GestureError> {
+        let tx = self
             .db
+            .transaction()
+            .map_err(StoreError::sqlite("starting an undo"))?;
+        let last: Option<i64> = tx
             .query_row(
                 "SELECT j.id FROM journal j
                  WHERE j.state IN ('recorded', 'waiting', 'sending', 'checking', 'done',
@@ -512,95 +466,49 @@ impl Store {
             )
             .optional()
             .map_err(StoreError::sqlite("finding the last record"))?;
-        let Some(id) = last.map(RecordId) else {
-            return Err(Refusal::NothingToUndo {
-                account: rights.account.to_owned(),
+        let record = rights.with(|rights| {
+            if matches!(who.actor, Actor::Agent(_)) && !rights.agents_on {
+                return Err(GestureError::from(Refusal::AgentsOff));
             }
-            .into());
-        };
-        let record = read_record(&self.db, id)?;
-        if let Actor::Agent(_) = who.actor {
-            rights.allow(record.kind)?;
-            let members = targets::snapshot(&self.db, &record.messages)?;
-            let conversations = members.iter().map(|m| m.conversation).collect();
-            refuse_apart(&self.db, rights, &conversations)?;
-        }
+            let Some(id) = last.map(RecordId) else {
+                return Err(GestureError::from(Refusal::NothingToUndo {
+                    account: rights.account.to_owned(),
+                }));
+            };
+            let record = read_record(&tx, id)?;
+            if let Actor::Agent(_) = who.actor {
+                rights.allow(record.kind)?;
+                let members = targets::snapshot(&tx, &record.messages)?;
+                let conversations = members.iter().map(|m| m.conversation).collect();
+                refuse_apart(&tx, rights, &conversations)?;
+            }
+            Ok(record)
+        })?;
         let how = match record.state {
             RecordState::Recorded | RecordState::Waiting => {
-                let tx = self
-                    .db
-                    .transaction()
-                    .map_err(StoreError::sqlite("starting a cancel"))?;
-                cancel(&tx, id)?;
+                cancel(&tx, record.id)?;
                 tx.commit()
                     .map_err(StoreError::sqlite("committing a cancel"))?;
                 UndoneHow::Cancelled
             }
-            _ => self.reverse(who, &record)?,
+            _ => {
+                let how = reverse(tx, who, &record)?;
+                if let UndoneHow::Reversed(new) = how {
+                    hook(Step::GestureRecorded)
+                        .map_err(|e| StoreError::io("recording an undo", &self.dir, e))?;
+                    self.apply(new)?;
+                }
+                how
+            }
         };
-        tracing::info!(record = id.0, actor = %who.actor, "record undone");
+        tracing::info!(record = record.id.0, actor = %who.actor, "record undone");
         Ok(Undone {
-            record: id,
+            record: record.id,
             kind: record.kind,
             by: record.who.actor,
             how,
             seq: last_seq(&self.db)?,
         })
-    }
-
-    /// The undo of a record sent or on its way: for each target it changed
-    /// (or may have, while it is out), the attributes still as it set them,
-    /// put back. A record done or refused is `undone` now; one out stays as
-    /// it is until the server answers it, then ends `undone` (its undo
-    /// exists). The sender decides the undo again from the server's state
-    /// before sending it ([`Store::decide`]).
-    fn reverse(&mut self, who: &Who, record: &Record) -> Result<UndoneHow, StoreError> {
-        let out = record.state.out();
-        let candidates: Vec<&Target> = record
-            .targets
-            .iter()
-            .filter(|t| t.state == TargetState::Done || (out && t.state == TargetState::Waiting))
-            .collect();
-        let ids: Vec<LocalId> = candidates.iter().map(|t| t.message).collect();
-        let members = targets::snapshot(&self.db, &ids)?;
-        let back: Vec<Target> = candidates
-            .iter()
-            .filter_map(|t| {
-                let m = members.iter().find(|m| m.id == t.message)?;
-                let before: Before = t
-                    .before
-                    .iter()
-                    .filter(|(attribute, was)| m.get(attribute) == !**was)
-                    .map(|(attribute, was)| (attribute.clone(), !*was))
-                    .collect();
-                Target::waiting(t.message, t.gm_msgid, before)
-            })
-            .collect();
-        let tx = self
-            .db
-            .transaction()
-            .map_err(StoreError::sqlite("starting an undo"))?;
-        if !out {
-            set_state(&tx, record.id, RecordState::Undone)?;
-            if back.is_empty() {
-                tx.commit()
-                    .map_err(StoreError::sqlite("committing an undo"))?;
-                return Ok(UndoneHow::AlreadyAsBefore);
-            }
-        }
-        next_gesture();
-        let args = Args {
-            undoes: Some(record.id),
-            ..Args::default()
-        };
-        let new = insert_record(&tx, who, inverse(record.kind), &args, Undoable::Yes)?;
-        targets::insert_targets(&tx, new, &back)?;
-        tx.commit()
-            .map_err(StoreError::sqlite("committing an undo"))?;
-        hook(Step::GestureRecorded)
-            .map_err(|e| StoreError::io("recording an undo", &self.dir, e))?;
-        self.apply(new)?;
-        Ok(UndoneHow::Reversed(new))
     }
 
     /// "Tout couper" (the kill switch): every agent's record not yet sent
@@ -664,6 +572,115 @@ impl Store {
     pub fn last_seq(&self) -> Result<i64, StoreError> {
         last_seq(&self.db)
     }
+}
+
+/// The arguments a kind needs, checked (section 10's refusals): a label
+/// no gesture may set or remove (the system's, Gmail's own folders,
+/// hocus-owl's own), a Plus tard without its time or to a time past.
+fn fields(db: &Connection, gesture: &Gesture) -> Result<Args, GestureError> {
+    let kind = gesture.kind;
+    let label = || {
+        gesture
+            .label
+            .as_deref()
+            .map(str::trim)
+            .filter(|l| !l.is_empty())
+            .ok_or(Refusal::NeedsLabel(kind))
+    };
+    let not_a_label = |label: &str| Refusal::NotALabel {
+        kind,
+        label: label.to_owned(),
+    };
+    let mut args = Args::default();
+    match kind {
+        GestureKind::Later => {
+            let until = gesture.until.ok_or(Refusal::NeedsUntil)?;
+            if until <= crate::store::now() {
+                return Err(Refusal::PastUntil.into());
+            }
+            let label = label()?;
+            if later_day(label).is_none() {
+                return Err(not_a_label(label).into());
+            }
+            args.until = Some(until);
+            args.label = Some(label.to_owned());
+        }
+        GestureKind::AddLabel | GestureKind::RemoveLabel => {
+            let label = label()?;
+            if system_label(label) || later_day(label).is_some() || own_label(db, label)? {
+                return Err(not_a_label(label).into());
+            }
+            args.label = Some(label.to_owned());
+        }
+        GestureKind::MarkImportant | GestureKind::UnmarkImportant => {
+            let label = label()?;
+            if system_label(label) {
+                return Err(not_a_label(label).into());
+            }
+            args.label = Some(label.to_owned());
+        }
+        _ => {}
+    }
+    Ok(args)
+}
+
+/// A label or folder hocus-owl created (Plus tard's days, the mark, the
+/// archive folder).
+fn own_label(db: &Connection, label: &str) -> Result<bool, StoreError> {
+    db.query_row(
+        "SELECT EXISTS (SELECT 1 FROM own_labels WHERE name = ?1)",
+        params![label],
+        |r| r.get(0),
+    )
+    .map_err(StoreError::sqlite("reading hocus-owl's own labels"))
+}
+
+/// The undo of a record sent or on its way, written in `tx`: for each
+/// target it changed (or may have, while it is out), the attributes still
+/// as it set them, put back. A record done or refused is `undone` now; one
+/// out stays as it is until the server answers it, then ends `undone` (its
+/// undo exists). The sender decides the undo again from the server's state
+/// before sending it ([`Store::decide`]). The new record is to apply.
+fn reverse(tx: Transaction<'_>, who: &Who, record: &Record) -> Result<UndoneHow, StoreError> {
+    let out = record.state.out();
+    let candidates: Vec<&Target> = record
+        .targets
+        .iter()
+        .filter(|t| t.state == TargetState::Done || (out && t.state == TargetState::Waiting))
+        .collect();
+    let ids: Vec<LocalId> = candidates.iter().map(|t| t.message).collect();
+    let members = targets::snapshot(&tx, &ids)?;
+    let back: Vec<Target> = candidates
+        .iter()
+        .filter_map(|t| {
+            let m = members.iter().find(|m| m.id == t.message)?;
+            let before: Before = t
+                .before
+                .iter()
+                .filter(|(attribute, was)| m.get(attribute) == !**was)
+                .map(|(attribute, was)| (attribute.clone(), !*was))
+                .collect();
+            Target::waiting(t.message, t.gm_msgid, before)
+        })
+        .collect();
+    if !out {
+        set_state(&tx, record.id, RecordState::Undone)?;
+        if back.is_empty() {
+            tx.commit()
+                .map_err(StoreError::sqlite("committing an undo"))?;
+            return Ok(UndoneHow::AlreadyAsBefore);
+        }
+    }
+    next_gesture();
+    let args = Args {
+        undoes: Some(record.id),
+        ..Args::default()
+    };
+    let new = insert_record(&tx, who, inverse(record.kind), &args, Undoable::Yes)?;
+    targets::insert_targets(&tx, new, &back)?;
+    tx.commit()
+        .map_err(StoreError::sqlite("committing an undo"))?;
+    Ok(UndoneHow::Reversed(new))
 }
 
 /// A label no gesture sets or removes as a label: the system's (`\Inbox`,

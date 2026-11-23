@@ -14,7 +14,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use owl_store::{
-    Apart, AttachmentId, Audience, Checked, CopyPhase, GestureError, Options, Pace,
+    Apart, AttachmentId, Audience, Checked, CopyPhase, CurrentRights, GestureError, Options, Pace,
     PendingAttachment, ReadError, Recorded, Rights, Store, StoreError, StoreState, TextStatus,
     Undone, Who,
 };
@@ -35,6 +35,21 @@ pub struct Allowed {
     /// What agents read of the account: what is set apart for them is
     /// refused to their gestures too.
     pub agents_read: Audience,
+}
+
+/// An account's settings as they are now: a gesture's job reads them when
+/// it writes, not when it was sent, so a change made meanwhile (the kill
+/// switch first) wins.
+pub type Settings = Box<dyn Fn() -> Allowed + Send>;
+
+/// [`Settings`] read inside the record's transaction.
+struct Now<'a>(&'a Settings);
+
+impl CurrentRights for Now<'_> {
+    fn with<T>(&self, f: impl FnOnce(&Rights<'_>) -> T) -> T {
+        let allowed = (self.0)();
+        f(&allowed.rights())
+    }
 }
 
 impl Allowed {
@@ -60,12 +75,12 @@ enum Job {
     Gesture {
         who: Who,
         gesture: Gesture,
-        allowed: Allowed,
+        settings: Settings,
         reply: oneshot::Sender<Result<Recorded, GestureError>>,
     },
     Undo {
         who: Who,
-        allowed: Allowed,
+        settings: Settings,
         reply: oneshot::Sender<Result<Undone, GestureError>>,
     },
     Check(oneshot::Sender<Result<Checked, StoreError>>),
@@ -216,12 +231,12 @@ impl Writer {
         &self,
         who: Who,
         gesture: Gesture,
-        allowed: Allowed,
+        settings: Settings,
     ) -> Result<Result<Recorded, GestureError>, Stopped> {
         self.ask(|reply| Job::Gesture {
             who,
             gesture,
-            allowed,
+            settings,
             reply,
         })
         .await
@@ -230,11 +245,11 @@ impl Writer {
     pub async fn undo(
         &self,
         who: Who,
-        allowed: Allowed,
+        settings: Settings,
     ) -> Result<Result<Undone, GestureError>, Stopped> {
         self.ask(|reply| Job::Undo {
             who,
-            allowed,
+            settings,
             reply,
         })
         .await
@@ -319,14 +334,14 @@ fn serve(mut store: Store, jobs: &mpsc::Receiver<Job>, seq: &Changed<'_>, pace: 
             Job::Gesture {
                 who,
                 gesture,
-                allowed,
+                settings,
                 reply,
             } => {
                 // One pace for every account: an agent's limit is its own,
                 // whichever account it acts on.
                 let mut pace = pace.lock().unwrap_or_else(|e| e.into_inner());
                 let recorded =
-                    store.record(&who, &gesture, &allowed.rights(), &mut pace, Instant::now());
+                    store.record(&who, &gesture, &Now(&settings), &mut pace, Instant::now());
                 drop(pace);
                 seq.publish(&store);
                 match &recorded {
@@ -352,10 +367,10 @@ fn serve(mut store: Store, jobs: &mpsc::Receiver<Job>, seq: &Changed<'_>, pace: 
             }
             Job::Undo {
                 who,
-                allowed,
+                settings,
                 reply,
             } => {
-                let undone = store.undo(&who, &allowed.rights());
+                let undone = store.undo(&who, &Now(&settings));
                 seq.publish(&store);
                 match &undone {
                     Ok(u) => tracing::info!(record = u.record.0, who = %who.actor, "undone"),

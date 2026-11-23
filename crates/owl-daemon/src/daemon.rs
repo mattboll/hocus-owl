@@ -26,7 +26,7 @@ use crate::code;
 use crate::reading::Reading;
 use crate::syncing::{self, GoaFound, Spawner, Syncing};
 use crate::windows::{Shown, Windows};
-use crate::writer::{Allowed, Opening, Stopped, Writer, size_on_disk};
+use crate::writer::{Allowed, Opening, Settings, Stopped, Writer, size_on_disk};
 use crate::{attempts, settings};
 
 /// An account's settings, and its store's folder or why it is not open.
@@ -555,19 +555,10 @@ impl Daemon {
     }
 
     fn account(&self, id: &AccountId) -> Result<(Arc<Account>, Allowed), Problem> {
-        let config = read(&self.config);
-        let settings = config.accounts.iter().find(|a| &a.id == id);
+        let allowed = self.allowed(id);
         let account = read(&self.accounts).get(id).cloned();
-        match (settings, account) {
-            (Some(settings), Some(account)) => Ok((
-                account,
-                Allowed {
-                    name: settings.name.clone(),
-                    agents_on: config.agents.on,
-                    agents_do: settings.agents_do,
-                    agents_read: owl_sync::apart::audience(Origin::Mcp, settings),
-                },
-            )),
+        match (allowed, account) {
+            (Some(allowed), Some(account)) => Ok((account, allowed)),
             _ => Err(Problem::new(
                 code::NO_SUCH_ACCOUNT,
                 format!("There is no account \"{id}\" in hocus-owl."),
@@ -640,6 +631,37 @@ impl Daemon {
     /// The account's last `sync` object: how complete its copy is.
     pub(crate) fn last_sync(&self, id: &AccountId) -> Option<SyncStatus> {
         self.reports_of(id).borrow().clone()
+    }
+
+    /// What the account's settings allow agents now; `None` once it left
+    /// the configuration.
+    fn allowed(&self, id: &AccountId) -> Option<Allowed> {
+        let config = read(&self.config);
+        let settings = config.accounts.iter().find(|a| &a.id == id)?;
+        Some(Allowed {
+            name: settings.name.clone(),
+            agents_on: config.agents.on,
+            agents_do: settings.agents_do,
+            agents_read: owl_sync::apart::audience(Origin::Mcp, settings),
+        })
+    }
+
+    /// The account's settings as a gesture's job reads them when it
+    /// writes: the configuration then, so the kill switch wins over a
+    /// request made before it. An account gone meanwhile, or a daemon
+    /// stopping, lets agents do nothing.
+    pub(crate) fn settings(self: &Arc<Self>, id: &AccountId, asked: Allowed) -> Settings {
+        let daemon = Arc::downgrade(self);
+        let id = id.clone();
+        Box::new(move || {
+            daemon
+                .upgrade()
+                .and_then(|d| d.allowed(&id))
+                .unwrap_or_else(|| Allowed {
+                    agents_on: false,
+                    ..asked.clone()
+                })
+        })
     }
 
     /// The account's writer, or why it takes no request.
@@ -878,7 +900,8 @@ impl Handler for Link {
             Request::Gesture { account, gesture } => {
                 let (writer, allowed) = daemon.writer(&account)?;
                 let name = allowed.name.clone();
-                match writer.gesture(who(peer), gesture, allowed).await {
+                let settings = daemon.settings(&account, allowed);
+                match writer.gesture(who(peer), gesture, settings).await {
                     Err(Stopped) => Err(stopping(&name)),
                     Ok(Ok(recorded)) => answer(GestureAnswer {
                         journal: recorded.id.0,
@@ -889,7 +912,8 @@ impl Handler for Link {
             Request::Undo { account } => {
                 let (writer, allowed) = daemon.writer(&account)?;
                 let name = allowed.name.clone();
-                match writer.undo(who(peer), allowed).await {
+                let settings = daemon.settings(&account, allowed);
+                match writer.undo(who(peer), settings).await {
                     Err(Stopped) => Err(stopping(&name)),
                     Ok(Ok(undone)) => answer(UndoAnswer {
                         undone: undone.record.0,

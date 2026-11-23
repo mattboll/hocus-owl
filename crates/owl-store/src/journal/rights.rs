@@ -50,6 +50,21 @@ impl Rights<'_> {
     }
 }
 
+/// The account's settings as they are at the moment a record is written:
+/// the store asks for them inside the record's transaction, so a setting
+/// changed before the write (the kill switch first) wins over the one the
+/// request was made under. `Rights` itself, for settings that do not
+/// change.
+pub trait CurrentRights {
+    fn with<T>(&self, f: impl FnOnce(&Rights<'_>) -> T) -> T;
+}
+
+impl CurrentRights for Rights<'_> {
+    fn with<T>(&self, f: impl FnOnce(&Rights<'_>) -> T) -> T {
+        f(self)
+    }
+}
+
 /// Each agent's gestures over the last minute, on the monotonic clock. The
 /// background process keeps one for all its accounts.
 #[derive(Debug, Default)]
