@@ -899,7 +899,9 @@ impl Imap {
     /// Its server looked up now, unless the user wrote one.
     fn find(&mut self) -> Effect {
         let address = self.address.trim().to_owned();
-        if self.edited || !looks_whole(&address) {
+        // Asked or found already for this address (a change of it sets
+        // finding back to idle): Enter, then the typing timer, ask once.
+        if self.edited || !looks_whole(&address) || !matches!(self.finding, Finding::Idle) {
             return Effect::None;
         }
         self.finding = Finding::Asking;

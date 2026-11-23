@@ -361,12 +361,12 @@ impl Runner {
 
     /// Tells the process GNOME's id of the account as signing in found it,
     /// once each time it differs from what it was.
-    fn found(&self, account: Option<Account>) {
-        let Some(Account {
+    fn found(&self, account: Account) {
+        let Account {
             id,
             goa_account: Some(goa_account),
             ..
-        }) = account
+        } = account
         else {
             return;
         };

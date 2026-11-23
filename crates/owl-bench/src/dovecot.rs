@@ -235,12 +235,15 @@ impl Dovecot<'_> {
         self.master.as_ref().expect("running").pid()
     }
 
-    /// The master and the processes it runs now (its log, auth, IMAP
-    /// sessions…).
+    /// The master and the services that live as long as it does (its log,
+    /// auth, config…). A connection's processes are left out: each serves
+    /// one client and ends on its own once it leaves, so a list of them is
+    /// stale as soon as it is read. Start's own greeting check leaves an
+    /// `imap-login` that may still be ending here (#119).
     pub fn pids(&self) -> Vec<u32> {
         let master = self.pid();
         let mut pids = vec![master];
-        pids.extend(children(master));
+        pids.extend(children(master).into_iter().filter(|pid| lasting(*pid)));
         pids
     }
 
@@ -763,6 +766,13 @@ fn children(pid: u32) -> Vec<u32> {
                 == Some(pid)
         })
         .collect()
+}
+
+/// Neither gone already nor a login or session process (Dovecot starts one
+/// per connection).
+fn lasting(pid: u32) -> bool {
+    fs::read_to_string(format!("/proc/{pid}/comm"))
+        .is_ok_and(|name| !matches!(name.trim_end(), "imap-login" | "imap"))
 }
 
 /// Running, a zombie aside.

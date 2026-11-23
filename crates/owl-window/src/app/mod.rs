@@ -146,6 +146,10 @@ pub struct Window {
     stores: HashMap<AccountId, Result<Store, StoreFailure>>,
     /// The account shown; the one asked for until the accounts are known.
     current: Option<AccountId>,
+    /// An account asked for before the daemon told of it (the add sheet
+    /// closes on its account before the accounts' event comes): shown
+    /// once it is told.
+    asked: Option<AccountId>,
     search: Search,
     sheets: Sheets,
     list: List,
@@ -192,6 +196,7 @@ impl Window {
             states: HashMap::new(),
             stores: HashMap::new(),
             current: boot.account,
+            asked: None,
             search: Search::new(boot.clock),
             sheets: Sheets::new(boot.desktop.clone()),
             list: List::new(boot.clock),
@@ -626,7 +631,12 @@ impl Window {
 
     /// `account` shown: its inbox; an on-demand one caught up.
     fn select(&mut self, account: AccountId) -> Task<Message> {
-        if self.current.as_ref() == Some(&account) || self.rights(&account).is_none() {
+        if self.rights(&account).is_none() {
+            self.asked = Some(account);
+            return Task::none();
+        }
+        self.asked = None;
+        if self.current.as_ref() == Some(&account) {
             return Task::none();
         }
         self.current = Some(account);
