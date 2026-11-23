@@ -142,15 +142,22 @@ bus the bench did not start. Start helpers from the test's own thread
 `Sandbox::dovecot()` runs Dovecot unprivileged on 127.0.0.1 at a free
 port (user `owl`, password `owl-bench`), its files in the sandbox, with a
 2.3 or 2.4 configuration chosen from `dovecot --version`;
-`dovecot_with(DovecotSetup { hide_qresync: true })` hides QRESYNC as Gmail
-does. Mail is seeded and "the phone" acts through `doveadm`
-(`seed_fixture("INBOX", "three")`, `phone().flag(…)`, `uids`, `flags`);
+`dovecot_with(DovecotSetup { hide_qresync: true, ..Default::default() })`
+hides QRESYNC as Gmail does; `hide_move` and `hide_uidplus` play the
+plain servers without MOVE or UIDPLUS (the capability only: Dovecot
+still takes `MOVE` and answers `COPYUID`, so check the proxy's
+`commands()`, or `answer_no` the verb). Mail is seeded and "the phone"
+acts through `doveadm` (`seed_fixture("INBOX", "three")`,
+`phone().flag(…)`, `phone().label(…)`, `uids`, `flags`);
 fixtures live in `crates/owl-bench/fixtures/<name>/`, each with its
 `SOURCE`. `Proxy::start(dovecot.addr())` puts the fault proxy, in the
 test's process, between client and server; the test scripts it (`cut`,
 `cut_after_answer("UID MOVE")`, `drop_command`, `delay`, `freeze`,
 `refuse`, `limit`, `cut_after_bytes`, `hide_in_answers`) and reads what
-it did (`record`, `wait_for`).
+it did (`record`, `wait_for`, `commands`). A cue lets "the phone" act
+between two commands of a gesture: `proxy.hold("UID STORE",
+"X-GM-LABELS")` makes the next such command wait before the server,
+`proxy.held()` waits for it, the phone acts, `proxy.release()`.
 
 Gmail without a Gmail server (copy.md section 13): `gmail_dovecot()`
 hides QRESYNC and adds All Mail as a virtual mailbox (`ALL_MAIL`), and
@@ -161,7 +168,17 @@ mailboxes by their localised names, `X-GM-MSGID` from Dovecot's
 GUID (`dovecot.msgid(mailbox, uid)`), `X-GM-THRID` from
 `proxy.gmail_layer().thread(…)`, `X-GM-LABELS` from the keywords "the
 phone" sets and the mailbox, `AUTHENTICATE XOAUTH2` against the tokens,
-and on demand `hide_all_mail`, `refuse_logins`, `limit_next`.
+and on demand `hide_all_mail`, `refuse_logins`, `limit_next`. Its writes
+(triage.md section 14): in All Mail, `UID STORE ±X-GM-LABELS` with
+`UNCHANGEDSINCE` and `[MODIFIED]`, a label being a keyword
+(`label_keyword("Plus tard/2026-12-03")`, any text) and `\Inbox` the
+message's place in INBOX (removed: moved to Archive); `UID MOVE` to Trash
+strips the labels, `COPYUID` naming All Mail's UIDs; from Trash to All
+Mail it archives. Not Gmail's: a message entering or leaving INBOX gets a
+new All Mail UID (the client hears `EXPUNGE`, `EXISTS`); the layer still
+takes the former UID in `UID FETCH`, `STORE` and `MOVE`. Find messages by
+`X-GM-MSGID` (`dovecot.msgid`), not by an All Mail UID kept across such a
+change.
 `FakeGoa::start(&bus, [GoaAccount::google(id, identity)])` serves
 `org.gnome.OnlineAccounts` on a private bus only (`set_mail_disabled`,
 `set_attention_needed`, `revoke`, `sign_in_again`, `remove`); its

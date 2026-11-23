@@ -16,7 +16,7 @@ pub(crate) fn command(line: &[u8]) -> Option<(String, String)> {
 }
 
 /// Whether a line from the server is `tag`'s tagged answer.
-pub(super) fn is_tagged(line: &[u8], tag: &str) -> bool {
+pub(crate) fn is_tagged(line: &[u8], tag: &str) -> bool {
     line.strip_prefix(tag.as_bytes())
         .is_some_and(|rest| rest.first() == Some(&b' '))
 }

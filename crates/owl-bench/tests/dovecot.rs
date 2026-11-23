@@ -81,13 +81,57 @@ fn dovecot_takes_seeded_mail_and_the_phone_acts() {
 #[test]
 fn qresync_hidden_is_absent_from_capability() {
     let sandbox = Sandbox::new();
-    let dovecot = sandbox.dovecot_with(DovecotSetup { hide_qresync: true });
+    let dovecot = sandbox.dovecot_with(DovecotSetup {
+        hide_qresync: true,
+        ..DovecotSetup::default()
+    });
     let mut raw = Raw::login(dovecot.addr());
     let capability = raw.command("c1", "CAPABILITY").join(" ");
     let words: Vec<&str> = capability.split_whitespace().collect();
     assert!(!words.contains(&"QRESYNC"), "{capability}");
     assert!(words.contains(&"CONDSTORE"), "{capability}");
     assert!(words.contains(&"MOVE"), "{capability}");
+}
+
+/// The plain servers: MOVE, UIDPLUS left out of the capabilities.
+#[test]
+fn move_or_uidplus_hidden_is_absent_from_capability() {
+    let sandbox = Sandbox::new();
+    for (setup, gone) in [
+        (
+            DovecotSetup {
+                hide_move: true,
+                ..DovecotSetup::default()
+            },
+            "MOVE",
+        ),
+        (
+            DovecotSetup {
+                hide_uidplus: true,
+                ..DovecotSetup::default()
+            },
+            "UIDPLUS",
+        ),
+    ] {
+        let dovecot = sandbox.dovecot_with(setup);
+        let mut raw = Raw::login(dovecot.addr());
+        let capability = raw.command("c1", "CAPABILITY").join(" ");
+        let words: Vec<&str> = capability.split_whitespace().collect();
+        assert!(!words.contains(&gone), "{capability}");
+        for kept in [
+            "IMAP4rev1",
+            "CONDSTORE",
+            "QRESYNC",
+            "IDLE",
+            "MOVE",
+            "UIDPLUS",
+        ] {
+            if kept != gone {
+                assert!(words.contains(&kept), "{kept}: {capability}");
+            }
+        }
+        raw.command("o1", "LOGOUT");
+    }
 }
 
 #[test]

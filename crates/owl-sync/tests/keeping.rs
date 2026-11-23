@@ -108,7 +108,10 @@ async fn gmail_one_catch_up_matches_the_server() {
 /// (a UID enumeration): the regular sweep, one pass.
 async fn plain_one_catch_up_matches_the_server(hide_qresync: bool) {
     let sandbox = Sandbox::new();
-    let dovecot = sandbox.dovecot_with(DovecotSetup { hide_qresync });
+    let dovecot = sandbox.dovecot_with(DovecotSetup {
+        hide_qresync,
+        ..DovecotSetup::default()
+    });
     let proxy = Proxy::start(dovecot.addr());
     let bench = Bench::with(&sandbox, dovecot, proxy);
     phone_acts(&bench).await;
@@ -147,7 +150,10 @@ async fn plain_one_catch_up_matches_the_server_without_qresync() {
 #[tokio::test]
 async fn a_cut_enumeration_marks_nothing() {
     let sandbox = Sandbox::new();
-    let dovecot = sandbox.dovecot_with(DovecotSetup { hide_qresync: true });
+    let dovecot = sandbox.dovecot_with(DovecotSetup {
+        hide_qresync: true,
+        ..DovecotSetup::default()
+    });
     let proxy = Proxy::start(dovecot.addr());
     let bench = Bench::with(&sandbox, dovecot, proxy);
     let inbox: Vec<(Vec<u8>, i64)> = (1..=1_000)
@@ -191,9 +197,7 @@ async fn a_cut_enumeration_marks_nothing() {
 #[tokio::test]
 async fn mail_that_comes_while_paused_is_caught_up_later() {
     let sandbox = Sandbox::new();
-    let dovecot = sandbox.dovecot_with(DovecotSetup {
-        hide_qresync: false,
-    });
+    let dovecot = sandbox.dovecot_with(DovecotSetup::default());
     let proxy = Proxy::start(dovecot.addr());
     let bench = Bench::with(&sandbox, dovecot, proxy);
     bench.seed("INBOX", &mails(1, 3, |_| 1_500));

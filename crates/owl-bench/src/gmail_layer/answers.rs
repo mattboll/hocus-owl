@@ -3,7 +3,9 @@
 //! Gmail's `FETCH` items.
 
 use super::codec::gmail_msgid;
+use super::labels::{gmail_labels, is_flag};
 use super::lexer::{astring, flag_list, quote, value_end, word_end};
+use super::writes::named_back;
 use super::{Ask, Pending, Session, Settings, line};
 
 /// A whole answer from Dovecot as Gmail would give it; `None` to leave it
@@ -27,6 +29,7 @@ pub(super) fn rewrite(
     }
     if first != "*" {
         let mut before = Vec::new();
+        let mut answer = answer;
         if let Some(i) = session.pending.iter().position(|(tag, _)| tag == first) {
             let (_, pending) = session.pending.remove(i);
             let ok = second == "OK";
@@ -34,7 +37,11 @@ pub(super) fn rewrite(
                 Pending::Select(name) => session.selected = ok.then_some(name),
                 Pending::Unselect if ok => session.selected = None,
                 Pending::Enable { announced: false } => before = line("* ENABLED UTF8=ACCEPT"),
-                Pending::Unselect | Pending::Fetch(_) | Pending::Enable { .. } => {}
+                Pending::Replace(words) => return Some(words),
+                Pending::Fetch(_, back) | Pending::Move(back) => {
+                    answer = named_back(&answer, &back).unwrap_or(answer);
+                }
+                Pending::Unselect | Pending::Enable { .. } | Pending::Sync(_) => {}
             }
         }
         before.extend(capabilities(answer));
@@ -61,17 +68,27 @@ pub(super) fn rewrite(
             }
         }
         ("FLAGS", _) => Some(without_labels(answer, "* FLAGS (")),
-        ("OK", _) => Some(capabilities(without_labels(answer, "[PERMANENTFLAGS ("))),
+        ("OK", _) => {
+            let moving = session.pending.iter().find_map(|(_, p)| match p {
+                Pending::Move(back) => Some(back),
+                _ => None,
+            });
+            let answer = match moving {
+                Some(back) => named_back(&answer, back).unwrap_or(answer),
+                None => answer,
+            };
+            Some(capabilities(without_labels(answer, "[PERMANENTFLAGS (")))
+        }
         (number, "FETCH") if number.parse::<u32>().is_ok() => {
-            let ask = session
+            let (ask, back) = session
                 .pending
                 .iter()
                 .find_map(|(_, p)| match p {
-                    Pending::Fetch(ask) => Some(*ask),
+                    Pending::Fetch(ask, back) => Some((*ask, back.as_slice())),
                     _ => None,
                 })
-                .unwrap_or(Ask::UNSOLICITED);
-            Some(fetch_answer(settings, session, ask, &answer).unwrap_or(answer))
+                .unwrap_or((Ask::UNSOLICITED, &[]));
+            Some(fetch_answer(settings, session, ask, back, &answer).unwrap_or(answer))
         }
         _ => Some(capabilities(answer)),
     }
@@ -126,15 +143,9 @@ fn without_labels(answer: Vec<u8>, opening: &str) -> Vec<u8> {
     };
     let flags: Vec<&str> = text[start..end]
         .split_ascii_whitespace()
-        .filter(|f| !is_label(f))
+        .filter(|f| is_flag(f))
         .collect();
     format!("{}{}{}", &text[..start], flags.join(" "), &text[end..]).into_bytes()
-}
-
-/// A keyword the layer takes for a label: neither a system flag nor a
-/// `$` keyword.
-fn is_label(flag: &str) -> bool {
-    !flag.starts_with('\\') && !flag.starts_with('$')
 }
 
 /// Where the name starts in `* LIST (flags) "/" name …`.
@@ -175,11 +186,13 @@ struct Item {
     end: usize,
 }
 
-/// `* N FETCH (…)` as Gmail would give it; `None` when it cannot be read.
+/// `* N FETCH (…)` as Gmail would give it, each UID of `back` (current,
+/// former) as the client named it; `None` when it cannot be read.
 pub(super) fn fetch_answer(
     settings: &Settings,
     session: &Session,
     ask: Ask,
+    back: &[(u32, u32)],
     answer: &[u8],
 ) -> Option<Vec<u8>> {
     let open = answer.iter().position(|b| *b == b'(')?;
@@ -227,28 +240,27 @@ pub(super) fn fetch_answer(
                 }
             }
             "X-MAILBOX" if !ask.mailbox => {}
+            "UID" => {
+                let uid: u32 = std::str::from_utf8(value).ok()?.parse().ok()?;
+                let named = back
+                    .iter()
+                    .find(|(new, _)| *new == uid)
+                    .map_or(uid, |(_, old)| *old);
+                parts.push(format!("UID {named}").into_bytes());
+            }
             "FLAGS" => {
                 let flags = flag_list(value)?;
-                let (keywords, flags): (Vec<&str>, Vec<&str>) =
-                    flags.iter().map(String::as_str).partition(|f| is_label(f));
                 if ask.labels {
-                    let place = match mailbox.as_deref() {
-                        // Gmail leaves `\Inbox` out of what INBOX shows
-                        // (spike 6).
-                        Some("INBOX") if session.selected.as_deref() == Some("INBOX") => None,
-                        Some("INBOX") => Some("\\Inbox"),
-                        Some("Drafts") => Some("\\Draft"),
-                        Some("Sent") => Some("\\Sent"),
-                        _ => None,
-                    };
-                    let labels: Vec<String> = place
-                        .into_iter()
-                        .chain(keywords)
-                        .map(|l| String::from_utf8_lossy(&quote(l)).into_owned())
-                        .collect();
-                    parts.push(format!("X-GM-LABELS ({})", labels.join(" ")).into_bytes());
+                    let from_inbox = session.selected.as_deref() == Some("INBOX");
+                    let labels = gmail_labels(mailbox.as_deref(), from_inbox, &flags, session.utf8);
+                    parts.push(format!("X-GM-LABELS {labels}").into_bytes());
                 }
                 if ask.flags {
+                    let flags: Vec<&str> = flags
+                        .iter()
+                        .map(String::as_str)
+                        .filter(|f| is_flag(f))
+                        .collect();
                     parts.push(format!("FLAGS ({})", flags.join(" ")).into_bytes());
                 }
             }

@@ -24,11 +24,33 @@ pub const SPECIAL_USE: [(&str, &str); 5] = [
     ("Trash", "\\Trash"),
 ];
 
-/// How a test wants its Dovecot.
+/// How a test wants its Dovecot: capabilities left out of `CAPABILITY`,
+/// for the plain servers that lack them. Only the list changes: Dovecot
+/// still takes `MOVE` and still answers `COPYUID` when told it has
+/// neither, so a test checks what the client sent ([`crate::Proxy::commands`]),
+/// or has the proxy refuse it ([`crate::Proxy::answer_no`]).
 #[derive(Debug, Clone, Copy, Default)]
 pub struct DovecotSetup {
     /// QRESYNC left out of CAPABILITY, as Gmail does (spike 6).
     pub hide_qresync: bool,
+    /// MOVE left out: a move is `UID COPY`, then `UID EXPUNGE`.
+    pub hide_move: bool,
+    /// UIDPLUS left out: no `COPYUID` to trust, no `UID EXPUNGE`.
+    pub hide_uidplus: bool,
+}
+
+impl DovecotSetup {
+    /// The capabilities left out.
+    fn hidden(self) -> Vec<&'static str> {
+        [
+            (self.hide_qresync, "QRESYNC"),
+            (self.hide_move, "MOVE"),
+            (self.hide_uidplus, "UIDPLUS"),
+        ]
+        .into_iter()
+        .filter_map(|(hide, name)| hide.then_some(name))
+        .collect()
+    }
 }
 
 /// Dovecot's name of the virtual mailbox that plays Gmail's All Mail
@@ -63,12 +85,12 @@ enum Language {
     V24,
 }
 
-/// The capabilities Dovecot 2.3 gives after LOGIN, QRESYNC left out: 2.3
-/// can only replace the list, not take one out.
-const CAPABILITY_23_WITHOUT_QRESYNC: &str = "IMAP4rev1 SASL-IR LOGIN-REFERRALS ID ENABLE IDLE \
+/// The capabilities Dovecot 2.3 gives after LOGIN: 2.3 can only replace
+/// the list, not take one out.
+const CAPABILITY_23: &str = "IMAP4rev1 SASL-IR LOGIN-REFERRALS ID ENABLE IDLE \
     SORT SORT=DISPLAY THREAD=REFERENCES THREAD=REFS THREAD=ORDEREDSUBJECT MULTIAPPEND \
     URL-PARTIAL CATENATE UNSELECT CHILDREN NAMESPACE UIDPLUS LIST-EXTENDED I18NLEVEL=1 \
-    CONDSTORE ESEARCH ESORT SEARCHRES WITHIN CONTEXT=SEARCH LIST-STATUS BINARY MOVE \
+    CONDSTORE QRESYNC ESEARCH ESORT SEARCHRES WITHIN CONTEXT=SEARCH LIST-STATUS BINARY MOVE \
     SNIPPET=FUZZY PREVIEW=FUZZY PREVIEW STATUS=SIZE SAVEDATE LITERAL+ NOTIFY SPECIAL-USE";
 
 /// Tries at a new port when another program took the one chosen, between
@@ -89,7 +111,10 @@ impl Sandbox {
     /// QRESYNC hidden, and All Mail as [`ALL_MAIL`], a virtual mailbox.
     pub fn gmail_dovecot(&self) -> Dovecot<'_> {
         self.start_dovecot(
-            DovecotSetup { hide_qresync: true },
+            DovecotSetup {
+                hide_qresync: true,
+                ..DovecotSetup::default()
+            },
             Extras { all_mail: true },
         )
     }
@@ -435,6 +460,16 @@ impl Phone<'_> {
         ]);
     }
 
+    /// Gives `uid` of `mailbox` Gmail's label `label`, as the Gmail
+    /// layer shows it ([`crate::label_keyword`]).
+    pub fn label(&self, mailbox: &str, uid: u32, label: &str) {
+        self.flag(mailbox, uid, &crate::label_keyword(label));
+    }
+
+    pub fn unlabel(&self, mailbox: &str, uid: u32, label: &str) {
+        self.unflag(mailbox, uid, &crate::label_keyword(label));
+    }
+
     /// Moves `uid` from `mailbox` to `to`.
     pub fn move_to(&self, mailbox: &str, uid: u32, to: &str) {
         self.dovecot.doveadm(&[
@@ -571,8 +606,13 @@ fn config(
         Language::V23 => {
             line("disable_plaintext_auth = no".into());
             line("mail_location = maildir:~/Maildir".into());
-            if setup.hide_qresync {
-                line(format!("imap_capability = {CAPABILITY_23_WITHOUT_QRESYNC}"));
+            let hidden = setup.hidden();
+            if !hidden.is_empty() {
+                let shown: Vec<&str> = CAPABILITY_23
+                    .split_ascii_whitespace()
+                    .filter(|c| !hidden.contains(c))
+                    .collect();
+                line(format!("imap_capability = {}", shown.join(" ")));
             }
         }
         Language::V24 => {
@@ -582,8 +622,13 @@ fn config(
             // 2.4 adds keywords of its own ($HasNoAttachment) that Gmail
             // never sets.
             line("mail_attachment_detection_options =".into());
-            if setup.hide_qresync {
-                line("imap_capability {\n  QRESYNC = no\n}".into());
+            let hidden = setup.hidden();
+            if !hidden.is_empty() {
+                line("imap_capability {".into());
+                for name in hidden {
+                    line(format!("  {name} = no"));
+                }
+                line("}".into());
             }
         }
     }
