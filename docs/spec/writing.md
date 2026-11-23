@@ -700,6 +700,8 @@ goes on with the records before it. Saving a draft is not undoable by
 
 ### The gesture session's guard: the new forms
 
+Deferred (MVP, 2026-11-23): the gesture session's `APPEND` (to Drafts and to a plain server's Sent) is not built; both guards still refuse every `APPEND`.
+
 Sprint 6's guard (triage.md section 12), plus exactly:
 
 | Verb | Only when |
@@ -731,6 +733,16 @@ not written: the record goes `rejected` with "hocus-owl a refusé
 d'envoyer : un défaut de hocus-owl", the account to `error`, and
 `status --wire` counts it. The guard is the last wall behind the types:
 a send needs a record, which needs the window's gesture.
+
+As built: the guard also reads each answer, so `MAIL`, `RCPT` and `DATA`
+go only once the answer before them came, `RCPT` only after `MAIL` was
+accepted, one `MAIL` per session; `MAIL`'s only parameter is `SIZE=`;
+`AUTH` and the transaction only under TLS; the message is held whole
+until its final dot and let through only when it hashes to the record's
+blob (with or without the CRLF the dot's line adds). Its verbs are
+counted as `SMTP MAIL`, `SMTP MESSAGE`… beside IMAP's in `status --wire`.
+Deferred (MVP, 2026-11-23): STARTTLS on 587 for plain servers; owl-smtp
+connects with implicit TLS (Gmail's 465) only.
 
 ### Mail safety, in this sprint
 
