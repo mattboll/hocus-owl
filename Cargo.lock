@@ -4475,6 +4475,7 @@ dependencies = [
  "owl-sync",
  "owl-types",
  "owl-words",
+ "rusqlite",
  "rustix 1.1.6",
  "rustls",
  "rustls-native-certs",

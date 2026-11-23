@@ -81,6 +81,8 @@ owl-secrets.workspace = true
 # depends on the sync.
 owl-sync.workspace = true
 rustix = { workspace = true, features = ["process"] }
+# The journal counted as readers read it: empty after every flow.
+rusqlite.workspace = true
 tokio = { workspace = true, features = ["macros", "process", "rt", "time"] }
 
 [[test]]

@@ -1,0 +1,258 @@
+//! The window only reads (window-reading.md, section 16): every flow it
+//! has, against the background process copying from the bench's Dovecot
+//! through the Gmail layer, leaves each HIGHESTMODSEQ and flag on the
+//! server as the seed left them, and the journal empty. Two accounts,
+//! one added through GNOME's accounts, one through an IMAP server with an
+//! app password; then the list, its folds and keys, every conversation in
+//! the reader (images shown once, the plain text, a link focused), the
+//! search, the places, the settings, the copy's pause, set apart by hand,
+//! the keyboard sheet.
+
+use owl_bench::{FakeGoa, Gmail, GoaAccount, Locale, Proxy};
+use owl_config::Presence;
+use owl_link::{AppPassword, SyncState};
+use owl_types::AgentsRead;
+use owl_window::Message;
+use owl_window::list::{self, Place, Spot};
+use owl_window::reader::{self, Key};
+use owl_window::sheets::add::{self, At};
+use owl_window::sheets::{Msg, ids, settings};
+use owl_window::{search, sidebar};
+use owl_words::{Lang, add as words, sheet, state};
+
+use crate::common::{Bench, id};
+use crate::driven::{Driven, shows};
+use crate::reader::{reader_desktop, settled};
+
+const FR: Lang = Lang::French;
+const GOA: &str = "account_1763000000_0";
+const TRAVAIL: &str = "alex.martin@gmail.com";
+const PERSO: &str = "alex.perso@gmail.com";
+const PASSWORD: &str = "abcd efgh ijkl mnop";
+
+/// The journal's records in `account`'s store.
+fn journal(bench: &Bench, account: &str) -> i64 {
+    let db = rusqlite::Connection::open_with_flags(
+        bench.store_dir(account).join(owl_store::DATABASE),
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )
+    .unwrap();
+    db.query_row("SELECT count(*) FROM journal", [], |r| r.get(0))
+        .unwrap()
+}
+
+fn add_at(w: &owl_window::Window) -> Option<At> {
+    w.sheets().add().map(add::Add::at)
+}
+
+/// `account`'s copy done, the account up to date.
+fn copied(w: &owl_window::Window, account: &str) -> bool {
+    w.state(&id(account))
+        .is_some_and(|s| s.copy.phase == owl_link::Phase::Done && s.state == SyncState::UpToDate)
+}
+
+/// Adds an account through the open add sheet, named `name`, and starts
+/// its copy.
+async fn name_and_start(w: &mut Driven, name: &str, account: &str) {
+    w.until("signed in, surveyed, or refused", |w| {
+        w.sheets()
+            .add()
+            .is_some_and(|a| a.surveyed_now() || a.refusal().is_some())
+    })
+    .await;
+    let refused = w
+        .window
+        .sheets()
+        .add()
+        .and_then(|a| a.refusal().map(str::to_owned));
+    assert_eq!(refused, None, "{name}");
+    w.type_into(ids::name(), name);
+    w.click(sheet::NEXT.get(FR));
+    w.until("Avant de copier", |w| add_at(w) == Some(At::Before))
+        .await;
+    w.click(words::START.get(FR));
+    let account = account.to_owned();
+    w.until("its copy done", move |w| {
+        !w.sheets().is_open() && copied(w, &account)
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn every_flow_of_the_window_leaves_the_server_as_it_was() {
+    let bench = Bench::new();
+    let keyring = bench.sandbox.keyring().await;
+    let bus = keyring.bus();
+    let dovecot = bench.sandbox.gmail_dovecot();
+    dovecot.seed_fixture("INBOX", "world/travail");
+    dovecot.seed_fixture("INBOX", "reader");
+    let seeded = dovecot.snapshot();
+    let goa = FakeGoa::start(bus, [GoaAccount::google(GOA, TRAVAIL)]);
+    let proxy = Proxy::gmail(
+        dovecot.addr(),
+        Gmail::new(Locale::French)
+            .tokens(goa.tokens())
+            .app_password(PERSO, PASSWORD),
+    );
+    let imap = proxy.addr().to_string();
+    let _daemon = bench
+        .start_daemon_with(&[
+            ("DBUS_SESSION_BUS_ADDRESS", bus.address()),
+            ("OWL_TEST_IMAP", &imap),
+        ])
+        .await;
+    let (desktop, _, _) = reader_desktop(&bench);
+    let mut w = Driven::start(&bench, &bench.paths.socket(), desktop);
+
+    // Travail, through GNOME's accounts.
+    w.until("the first-start sheet lists GNOME's account", |w| {
+        shows(w, TRAVAIL)
+    })
+    .await;
+    w.click(TRAVAIL);
+    w.click(sheet::SIGN_IN.get(FR));
+    name_and_start(&mut w, "Travail", "travail").await;
+
+    // Perso, through an IMAP server and an app password, on demand.
+    w.update(Message::Sheet(Msg::OpenAdd));
+    w.until("the add sheet", |w| add_at(w) == Some(At::Which))
+        .await;
+    w.click(state::action::IMAP_SERVER.get(FR));
+    w.type_into(ids::address(), PERSO);
+    w.until("the server found", |w| {
+        w.sheets()
+            .add()
+            .and_then(add::Add::server)
+            .is_some_and(|s| !s.is_empty())
+    })
+    .await;
+    w.update(Message::Sheet(Msg::Add(add::Msg::Password(
+        AppPassword::new(PASSWORD),
+    ))));
+    w.update(Message::Sheet(Msg::Add(add::Msg::SignIn)));
+    name_and_start(&mut w, "Perso", "perso").await;
+    w.update(Message::Sidebar(sidebar::Message::Room(id("travail"))));
+    w.until("Travail's inbox", |w| {
+        w.current() == Some(&id("travail")) && !w.list().listing().entries.is_empty()
+    })
+    .await;
+
+    // The list: j, k, each fold opened and closed.
+    for key in [list::Key::Next, list::Key::Next, list::Key::Previous] {
+        w.update(Message::List(list::Message::Key(key)));
+    }
+    let folds: Vec<String> = w
+        .window
+        .list()
+        .listing()
+        .folds
+        .iter()
+        .map(|f| f.source.clone())
+        .collect();
+    for source in &folds {
+        for _ in 0..2 {
+            w.update(Message::List(list::Message::Press(Spot::Fold(
+                source.clone(),
+            ))));
+        }
+    }
+
+    // Every conversation in the reader, laid out; its images once, its
+    // plain text, its first link focused.
+    let conversations: Vec<owl_store::ConversationId> = w
+        .window
+        .list()
+        .listing()
+        .entries
+        .iter()
+        .filter_map(|e| match e.kind {
+            owl_store::EntryKind::Conversation { id, .. } => Some(id),
+            owl_store::EntryKind::Fold(_) => None,
+        })
+        .collect();
+    assert!(conversations.len() > 10, "{conversations:?}");
+    for conversation in conversations {
+        w.update(Message::List(list::Message::Press(Spot::Conversation(
+            conversation,
+        ))));
+        w.until("the conversation read", move |w| {
+            w.reader().shown().is_some_and(|s| {
+                s.conversation == conversation
+                    && !s.mails.is_empty()
+                    && s.mails.iter().all(|m| settled(&m.body))
+            })
+        })
+        .await;
+        let shown = w.window.reader().shown().unwrap();
+        let last = shown.mails.last().map(|m| m.read.id).unwrap();
+        w.update(Message::Reader(reader::Msg::ImagesOnce(last)));
+        w.update(Message::Reader(reader::Msg::Key(Key::Plain)));
+        w.update(Message::Reader(reader::Msg::Key(Key::Plain)));
+        w.update(Message::Reader(reader::Msg::Key(Key::Next)));
+    }
+    // Back to the list; set apart by hand and back.
+    w.update(Message::Reader(reader::Msg::Apart));
+    w.update(Message::Reader(reader::Msg::ApartChosen(
+        reader::Apart::Mail,
+    )));
+    w.update(Message::List(list::Message::Key(list::Key::Back)));
+
+    // The search, a result opened, then cleared.
+    w.update(Message::Search(search::Msg::Input("devis".to_owned())));
+    w.update(Message::Search(search::Msg::Run));
+    w.until("the search's results", |w| {
+        w.search()
+            .shown()
+            .is_some_and(|s| s.done() && !s.hits().is_empty())
+    })
+    .await;
+    w.update(Message::Search(search::Msg::Key(search::Key::Next)));
+    w.update(Message::Search(search::Msg::Clear));
+
+    // The places, the copy's pause and its resume, Perso caught up.
+    for place in [Place::Sent, Place::AllMail, Place::Inbox] {
+        w.update(Message::Show(place));
+    }
+    w.update(Message::Sidebar(sidebar::Message::Copy(
+        id("travail"),
+        owl_link::CopyAction::Pause,
+    )));
+    w.update(Message::Sidebar(sidebar::Message::Copy(
+        id("travail"),
+        owl_link::CopyAction::Resume,
+    )));
+    w.update(Message::Sidebar(sidebar::Message::Room(id("perso"))));
+    w.update(Message::Sidebar(sidebar::Message::Room(id("travail"))));
+
+    // The settings: name, presence, agents' rights, a sender set apart.
+    w.update(Message::Settings(id("travail")));
+    w.until("the settings", |w| w.sheets().settings().is_some())
+        .await;
+    for setting in [
+        settings::Msg::Presence(Presence::Window),
+        settings::Msg::Read(AgentsRead::AllButSetApart),
+        settings::Msg::Sender("@rh.example".to_owned()),
+        settings::Msg::AddSender,
+        settings::Msg::Presence(Presence::Notify),
+    ] {
+        w.update(Message::Sheet(Msg::Settings(setting)));
+    }
+    w.update(Message::Sheet(Msg::Settings(settings::Msg::Done)));
+    w.until("the settings closed", |w| !w.sheets().is_open())
+        .await;
+
+    // The keyboard sheet.
+    w.update(Message::Sheet(Msg::OpenKeys));
+    w.update(Message::Sheet(Msg::Close));
+
+    // Whatever is still on its way is done.
+    w.until("Travail up to date again", |w| copied(w, "travail"))
+        .await;
+    assert_eq!(
+        dovecot.snapshot(),
+        seeded,
+        "the window's flows changed the server"
+    );
+    assert_eq!(journal(&bench, "travail"), 0);
+    assert_eq!(journal(&bench, "perso"), 0);
+}
