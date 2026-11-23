@@ -28,6 +28,8 @@ pub enum Act {
     Unread,
     /// "Remettre dans la boîte".
     ToInbox,
+    /// "Pas important", on a mail an agent marked (section 9).
+    Unimportant,
 }
 
 impl Act {
@@ -37,6 +39,7 @@ impl Act {
             Act::Read => GestureKind::MarkRead,
             Act::Unread => GestureKind::MarkUnread,
             Act::ToInbox => GestureKind::MoveToInbox,
+            Act::Unimportant => GestureKind::UnmarkImportant,
         }
     }
 }
@@ -159,6 +162,8 @@ pub fn done(lang: Lang, act: Act, n: u64, subject: Option<&str>) -> String {
         (Act::Unread, ..) => words::UNREAD.get(lang).to_owned(),
         (Act::ToInbox, 1, _) => words::TO_INBOX_ONE.get(lang).to_owned(),
         (Act::ToInbox, ..) => words::to_inbox(lang, n_),
+        (Act::Unimportant, 1, Some(subject)) => words::unimportant_one(lang, quoted(subject)),
+        (Act::Unimportant, ..) => words::unimportant(lang, n_),
     }
 }
 
@@ -257,6 +262,14 @@ mod tests {
         assert_eq!(
             done(Lang::English, Act::Archive, 2, None),
             "2 conversations read and archived"
+        );
+        assert_eq!(
+            done(fr, Act::Unimportant, 1, Some("Alerte")),
+            "«\u{202F}Alerte\u{202F}»\u{202F}: pas important"
+        );
+        assert_eq!(
+            done(Lang::English, Act::Unimportant, 1, Some("Alert")),
+            "“Alert”: not important"
         );
         let secretaire = Actor::Agent(owl_types::AgentName::new("secretaire").unwrap());
         assert_eq!(

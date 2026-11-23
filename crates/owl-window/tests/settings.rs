@@ -8,7 +8,8 @@
 
 use owl_config::{Colour, Presence};
 use owl_link::{Client, Hello, Speaker};
-use owl_types::{AgentName, AgentsRead};
+use owl_store::EntryKind;
+use owl_types::{AgentName, AgentsDo, AgentsRead, ConversationId, Gesture, GestureKind};
 use owl_window::sheets::settings::{self, At};
 use owl_window::sheets::{Msg, ids};
 use owl_window::theme::{Accent, Scheme};
@@ -268,6 +269,86 @@ async fn agents_rights_reach_an_mcp_client_at_its_next_request() {
     w.click(words::PLUG_BACK.get(FR));
     w.until("agents back", |w| w.agents_on()).await;
     assert_eq!(agent_refused(&secretary).await, None);
+}
+
+/// The code an agent's "Lu" on `conversation` is refused with, if it is.
+async fn agent_cannot_tidy(client: &Client, conversation: ConversationId) -> Option<String> {
+    let gesture = Gesture::on(GestureKind::MarkRead, vec![conversation]);
+    match client.gesture(id("travail"), gesture).await {
+        Ok(_) => None,
+        Err(owl_link::CallError::Answer(problem)) => Some(problem.code),
+        Err(e) => panic!("the link: {e}"),
+    }
+}
+
+#[tokio::test]
+async fn the_do_right_reaches_an_mcp_client_at_its_next_call() {
+    let mut s = scene().await;
+    let secretary = agent(&s.bench).await;
+    let w = &mut s.w;
+    let planning = |window: &owl_window::Window| {
+        let list = window.list();
+        list.listing().entries.iter().find_map(|e| match e.kind {
+            EntryKind::Conversation { id, .. } => list
+                .row_of(id)
+                .is_some_and(|r| r.subject.starts_with("Planning de décembre"))
+                .then_some(id),
+            EntryKind::Fold(_) => None,
+        })
+    };
+    w.until("Sophie's planning", |w| planning(w).is_some())
+        .await;
+    let planning = planning(&w.window).unwrap();
+    // A new account's: reading only.
+    assert_eq!(
+        agent_cannot_tidy(&secretary, planning).await.as_deref(),
+        Some("not_allowed")
+    );
+    open_settings(w, "travail").await;
+    assert!(w.shows(words::AGENTS_DO.get(FR)));
+    assert!(w.shows(words::NEVER.get(FR)));
+    assert!(!w.shows(words::ARCHIVE.get(FR)), "Gmail archives by itself");
+
+    w.click(words::DO_TIDY.get(FR));
+    w.until("agents may tidy", |w| {
+        rights(w, "travail").agents_do == AgentsDo::Tidy
+    })
+    .await;
+    assert!(s.bench.config().contains("agents-do = \"tidy\""));
+    assert_eq!(agent_cannot_tidy(&secretary, planning).await, None);
+
+    w.click(words::DO_READ.get(FR));
+    w.until("agents read only", |w| {
+        rights(w, "travail").agents_do == AgentsDo::Read
+    })
+    .await;
+    assert_eq!(
+        agent_cannot_tidy(&secretary, planning).await.as_deref(),
+        Some("not_allowed")
+    );
+
+    // Closed to agents: nothing of what they may do.
+    w.click(words::READ_NOTHING.get(FR));
+    w.until("closed to agents", |w| {
+        rights(w, "travail").agents_read == AgentsRead::Nothing
+    })
+    .await;
+    assert!(!w.shows(words::AGENTS_DO.get(FR)));
+    assert!(!w.shows(words::NEVER.get(FR)));
+    assert_eq!(
+        s.recorder.requests("set_account").len(),
+        2,
+        "one request a choice"
+    );
+    w.click(sheet::CLOSE.get(FR));
+
+    // Léo, on its school's server: where Ranger puts its mail, none
+    // listed yet, so the one the first Ranger creates.
+    open_settings(w, "leo").await;
+    w.until("Léo's archive folder", |w| {
+        crate::driven::shows(w, &words::archive_in(FR, "Archives"))
+    })
+    .await;
 }
 
 #[tokio::test]

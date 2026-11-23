@@ -538,3 +538,80 @@ async fn a_gesture_waits_offline_and_is_said_done_when_the_network_is_back() {
         )
     );
 }
+
+/// Section 9's reason lines, the first that holds: a person writing
+/// directly, an agent's mark by its name, a mark known by its label only;
+/// "Pas important" on a mark alone, sending `unmark_important` with its
+/// toast, and absent on a mail written to you directly.
+#[tokio::test]
+async fn the_reason_lines_and_pas_important_on_a_mark_only() {
+    use crate::driven::shows;
+
+    let bench = Bench::new();
+    bench.configure_world();
+    let ids = bench.seed_world("travail", TRAVAIL);
+    bench.mark_world(&ids);
+    let (mut window, fake, _link) = linked(
+        &bench,
+        owl_window::desktop::Desktop::none(),
+        vec![(id("travail"), up_to_date())],
+    )
+    .await;
+    let rows = conversations(&window);
+    let by_subject = |window: &Window, start: &str| {
+        *rows
+            .iter()
+            .find(|c| {
+                window
+                    .list()
+                    .row_of(**c)
+                    .is_some_and(|r| r.subject.starts_with(start) && r.important)
+            })
+            .unwrap_or_else(|| panic!("no important {start:?} in the inbox"))
+    };
+    let direct = by_subject(&window, "Planning de décembre");
+    let marked = by_subject(&window, "[ondine/atelier-api] Run failed");
+    let labelled = by_subject(&window, "Rappel : entretiens annuels");
+
+    let open = |conversation| Message::List(list::Message::Press(Spot::Conversation(conversation)));
+    update(&mut window, open(direct)).await;
+    assert!(shows(
+        &window,
+        "Important\u{202F}: Sophie t’écrit directement"
+    ));
+    assert!(!shows(&window, "Pas important"));
+
+    update(&mut window, open(labelled)).await;
+    assert!(shows(
+        &window,
+        "Important\u{202F}: marqué important (libellé «\u{202F}Marqué important\u{202F}»)"
+    ));
+    assert!(shows(&window, "Pas important"));
+
+    update(&mut window, open(marked)).await;
+    assert!(shows(
+        &window,
+        "Important\u{202F}: marqué important par secretaire"
+    ));
+    let before = fake.gestures().len();
+    press(&mut window, "Pas important").await;
+    assert_eq!(
+        asked(&fake)[before..],
+        [("unmark_important".to_owned(), vec![marked])]
+    );
+    assert_eq!(
+        toast(&window),
+        (
+            "«\u{202F}[ondine/atelier-api] Run failed: CI - main (…\u{202F}»\u{202F}: pas important"
+                .to_owned(),
+            true
+        )
+    );
+
+    // A screen reader's click asks the same.
+    click_node(&mut window, "reader:not-important").await;
+    assert_eq!(
+        asked(&fake)[before + 1..],
+        [("unmark_important".to_owned(), vec![marked])]
+    );
+}

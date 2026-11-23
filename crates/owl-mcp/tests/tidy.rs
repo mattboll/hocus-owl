@@ -557,3 +557,50 @@ async fn each_refusal_in_words_and_the_limits() {
          minute."
     );
 }
+
+/// The "do" right as the settings sheet sets it (triage.md, section 10)
+/// reaches an agent already connected at its next call: refused while the
+/// user allows reading only, recorded once "Aussi ranger…" is chosen,
+/// refused again when it is taken back; `list_accounts` says each.
+#[tokio::test(flavor = "current_thread")]
+async fn the_do_right_reaches_an_agent_at_its_next_call() {
+    let bench = Bench::new();
+    bench.write_config(
+        "version = 1\n\n[agents]\non = true\n\n\
+         [[account]]\nid = \"travail\"\nname = \"Travail\"\naddress = \"travail@example.com\"\n\
+         agents-read = \"all\"\n",
+    );
+    let mut travail = Seeder::open(&bench, "travail");
+    travail.put(&mail(1));
+    travail.verdicts(&bench, "travail", &[]);
+    let daemon = bench.start_with(&[]).await;
+    let window = daemon.connect(Origin::Window, None).await;
+    let mcp = start_mcp(&bench).await;
+    let right = |accounts: Value| accounts["accounts"][0]["agents_do"].clone();
+    let set = |agents_do| Request::SetAccount {
+        account: id("travail"),
+        name: None,
+        colour: None,
+        presence: None,
+        set_apart_secrets: None,
+        set_apart_confidential: None,
+        agents_do: Some(agents_do),
+        archive_folder: None,
+    };
+    let one = json!({"account": "travail", "conversations": [conversation(&mcp, 1).await]});
+    let read_only = "In \"Travail\", the user allows agents to read only; tidying needs \"Aussi \
+                     ranger…\" in the account's settings.";
+
+    assert_eq!(right(mcp.answer("list_accounts", json!({})).await), "read");
+    assert_eq!(mcp.refused("mark_read", one.clone()).await, read_only);
+
+    window.call(set(AgentsDo::Tidy)).await.unwrap();
+    assert_eq!(right(mcp.answer("list_accounts", json!({})).await), "tidy");
+    // No server here: recorded, and said waiting after its 5 s.
+    let said = mcp.answer("mark_read", one.clone()).await;
+    assert_eq!(said["state"], "waiting", "{said}");
+
+    window.call(set(AgentsDo::Read)).await.unwrap();
+    assert_eq!(right(mcp.answer("list_accounts", json!({})).await), "read");
+    assert_eq!(mcp.refused("mark_read", one).await, read_only);
+}
