@@ -24,7 +24,7 @@ use owl_sync::{Control, Opener, RunSettings, Runner, Schedule, State, StoreThrea
 use tokio::sync::{mpsc, watch};
 use tokio::task::JoinHandle;
 
-use crate::bench::{Bench, DAY, T0, account, count, found, mail};
+use crate::bench::{Bench, DAY, T0, account, count, found, mail, search};
 
 const BUDGET: u64 = 2_000_000_000;
 const ADDRESS: &str = "adalovelace@gmail.com";
@@ -1009,7 +1009,7 @@ async fn offline_then_back_with_one_catch_up() {
     // The copy, meanwhile: searched and read.
     assert_eq!(found(&bench.store, "word4 \"message 4 of 1\""), 1);
     let reader = owl_store::Reader::open(&bench.store, &account()).unwrap();
-    let hit = reader.search("\"message 4 of 1\"", 1).unwrap().hits[0].id;
+    let hit = search(&reader, "\"message 4 of 1\"", 1).page[0].newest;
     assert!(!reader.read_raw(hit).unwrap().is_empty());
 
     let cut_at = bench.proxy.commands().len();

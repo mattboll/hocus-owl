@@ -25,7 +25,6 @@ use crate::faults::{self, Step, hook};
 use crate::fold::{FOLD_VERSION, fold};
 use crate::read::{self, MessageState};
 use crate::schema::{self, LATEST, MIGRATIONS};
-use crate::search::{self, Found};
 use crate::{BLOBS, DATABASE, TMP};
 
 /// Free space kept for drafts and the journal when the copy stops
@@ -847,10 +846,6 @@ impl Store {
             .collect();
         self.mark_damaged(&newly)?;
         Ok(checked)
-    }
-
-    pub fn search(&self, query: &str, limit: u32) -> Result<Found, StoreError> {
-        search::search(&self.db, query, limit)
     }
 
     /// A parsed query's conversations, for `audience`, a page of at most

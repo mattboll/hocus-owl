@@ -14,7 +14,6 @@ use crate::inbox::{self, InboxUnread};
 use crate::journal::{self, Change, View};
 use crate::read::{self, MessageState};
 use crate::schema::{self, LATEST};
-use crate::search::{self, Found};
 use crate::store::check_account;
 
 /// Short transactions; a reader waits this long for the writer's
@@ -67,10 +66,6 @@ impl Reader {
             dir: dir.to_owned(),
             db,
         })
-    }
-
-    pub fn search(&self, query: &str, limit: u32) -> Result<Found, StoreError> {
-        search::search(&self.db, query, limit)
     }
 
     /// A parsed query's conversations, for `audience`, a page of at most

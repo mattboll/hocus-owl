@@ -389,7 +389,16 @@ pub async fn assert_matches(bench: &Bench<'_>, mailbox: &str) {
 /// them.
 pub fn found(store: &Path, words: &str) -> u64 {
     let reader = owl_store::Reader::open(store, &account()).expect("a reader");
-    reader.search(words, 100).expect("a search").count
+    search(&reader, words, 100).messages
+}
+
+/// `input` searched as the user, a page of at most `limit`.
+pub fn search(reader: &owl_store::Reader, input: &str, limit: u32) -> owl_store::Results {
+    let clock = owl_query::Clock::new(owl_query::Day::new(2026, 11, 21).unwrap());
+    let query = owl_query::parse(input, clock).unwrap_or_else(|e| panic!("{input:?}: {e}"));
+    reader
+        .query(&query, &owl_store::Audience::User, limit, None)
+        .expect("a search")
 }
 
 /// The store has a message at exactly the server's UIDs of `mailbox`.

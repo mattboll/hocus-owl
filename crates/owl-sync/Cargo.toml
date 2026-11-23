@@ -32,6 +32,7 @@ tracing.workspace = true
 
 [dev-dependencies]
 owl-bench.workspace = true
+owl-query.workspace = true
 # The crate itself with its test clock, for its tests only.
 owl-sync = { workspace = true, features = ["test-clock"] }
 # The store's step hooks: the disk refusing mid-copy (SYNC-08).

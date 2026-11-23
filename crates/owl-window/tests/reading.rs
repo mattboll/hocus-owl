@@ -65,7 +65,16 @@ async fn a_session_of_reading_leaves_the_store_as_it_was() {
         .read(|reader| {
             (
                 reader.count().unwrap(),
-                reader.search("devis", 50).unwrap().hits.len(),
+                reader
+                    .query(
+                        &owl_query::parse("devis", owl_query::Clock::at(0, 0)).unwrap(),
+                        &owl_store::Audience::User,
+                        50,
+                        None,
+                    )
+                    .unwrap()
+                    .page
+                    .len(),
             )
         })
         .await

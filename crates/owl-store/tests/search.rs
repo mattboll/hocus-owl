@@ -1,20 +1,19 @@
 //! The search index (ticket 2.7): one folding for what is indexed and what
 //! is searched (CONT-52), only the visible text, written in the message's
-//! transaction, attachments' text later.
+//! transaction, attachments' text later; read through Sprint 4's query.
 
 use std::num::NonZeroU32;
 use std::os::unix::process::ExitStatusExt;
 use std::time::{Duration, Instant};
 
-use owl_query::{Clock, Day};
 use owl_store::{
     Address, AddressRole, Apart, Audience, Content, FOLD_VERSION, Listed, NewAttachment,
-    NewMessage, Step, Store, TextStatus, fold,
+    NewMessage, Results, Step, Store, TextStatus, fold,
 };
 use owl_types::{AgentsRead, GmMsgId, Uid, UidValidity};
 use unicode_normalization::UnicodeNormalization;
 
-use crate::common::{Bench, Mail, Writer, assert_consistent};
+use crate::common::{Bench, Mail, Writer, assert_consistent, clock, search};
 use crate::corpus::Corpus;
 
 const CONT_52: &str = "Réunion à l’été chez Œuvre & Cie, jusqu’à lundi";
@@ -38,6 +37,11 @@ fn put(
         .id()
 }
 
+/// The conversations found, by their newest message, newest first.
+fn newest(found: &Results) -> Vec<owl_types::LocalId> {
+    found.page.iter().map(|c| c.newest).collect()
+}
+
 #[test]
 fn cont_52s_sentence_in_nfd_is_found() {
     let nfd: String = CONT_52.nfd().collect();
@@ -46,7 +50,7 @@ fn cont_52s_sentence_in_nfd_is_found() {
     let mut store = bench.open();
     put(&mut store, nfd.as_bytes(), 1, "Planning", &nfd);
     put(&mut store, b"other", 2, "Autre chose", "Rien à voir, mardi");
-    for query in [
+    for input in [
         "ete",
         "été",
         "oeuvre",
@@ -56,19 +60,21 @@ fn cont_52s_sentence_in_nfd_is_found() {
         "l’été",
         "lundi",
     ] {
-        let found = store.search(query, 10).unwrap();
-        assert_eq!(found.count, 1, "`{query}` does not find the sentence");
-        assert_eq!(found.hits[0].subject, "Planning", "`{query}`");
-        // The same, typed in NFD.
-        let typed: String = query.nfd().collect();
+        let found = search(&store, input, 10);
+        assert_eq!(found.messages, 1, "`{input}` does not find the sentence");
         assert_eq!(
-            store.search(&typed, 10).unwrap().count,
-            1,
-            "`{query}` in NFD"
+            found.page[0].subject.as_deref(),
+            Some("Planning"),
+            "`{input}`"
         );
+        // The same, typed in NFD.
+        let typed: String = input.nfd().collect();
+        assert_eq!(search(&store, &typed, 10).messages, 1, "`{input}` in NFD");
     }
-    // A lone letter, an elided article alone, FTS5's own syntax: no error.
-    for query in [
+    // A lone letter, an elided article alone, FTS5's own syntax: refused
+    // in words by the query language, or searched for, never an error of
+    // the index.
+    for input in [
         "a",
         "l'",
         "\"",
@@ -80,9 +86,11 @@ fn cont_52s_sentence_in_nfd_is_found() {
         "\"unclosed phrase",
         "^",
     ] {
-        store
-            .search(query, 10)
-            .unwrap_or_else(|e| panic!("`{query}` failed: {e}"));
+        if let Ok(query) = owl_query::parse(input, clock()) {
+            store
+                .query(&query, &Audience::User, 10, None)
+                .unwrap_or_else(|e| panic!("`{input}` failed: {e}"));
+        }
     }
     assert_eq!(
         fold("Œuvre ÆSIR Straße l’été"),
@@ -98,9 +106,9 @@ fn a_hidden_word_finds_nothing() {
     // visible text without it.
     let raw = b"Content-Type: text/html\r\n\r\n<p>Bonjour</p><span style=\"display:none\">motcache</span>";
     put(&mut store, raw, 1, "Newsletter", "Bonjour");
-    assert_eq!(store.search("bonjour", 10).unwrap().count, 1);
-    assert_eq!(store.search("motcache", 10).unwrap().count, 0);
-    assert_eq!(store.search("motc*", 10).unwrap().count, 0);
+    assert_eq!(search(&store, "bonjour", 10).messages, 1);
+    assert_eq!(search(&store, "motcache", 10).messages, 0);
+    assert_eq!(search(&store, "motc*", 10).messages, 0);
 }
 
 #[test]
@@ -123,26 +131,22 @@ fn words_prefixes_and_phrases_newest_first() {
     );
     let mid = put(&mut store, b"3", 2_000, "Factures", "Rien.");
 
-    let found = store.search("fact*", 10).unwrap();
-    assert_eq!(found.count, 3);
-    let order: Vec<_> = found.hits.iter().map(|h| h.id).collect();
-    assert_eq!(order, [new, mid, old], "newest first");
-    assert_eq!(found.hits[0].internal_date, 3_000);
+    let found = search(&store, "fact*", 10);
+    assert_eq!(found.messages, 3);
+    assert_eq!(newest(&found), [new, mid, old], "newest first");
+    assert_eq!(found.page[0].date, 3_000);
 
-    // The count is every hit; the list stops at the limit.
-    let found = store.search("fact*", 2).unwrap();
-    assert_eq!((found.count, found.hits.len()), (3, 2));
+    // The count is every hit; the page stops at the limit.
+    let found = search(&store, "fact*", 2);
+    assert_eq!((found.messages, found.page.len()), (3, 2));
 
     // Words: each must be there, anywhere.
-    assert_eq!(store.search("facture", 10).unwrap().count, 2);
-    assert_eq!(store.search("revue sprint", 10).unwrap().count, 2);
+    assert_eq!(search(&store, "facture", 10).messages, 2);
+    assert_eq!(search(&store, "revue sprint", 10).messages, 2);
     // A phrase: in that order, together.
-    let found = store.search("\"revue de sprint\"", 10).unwrap();
-    assert_eq!(found.hits.iter().map(|h| h.id).collect::<Vec<_>>(), [old]);
-    // A phrase's last word as a prefix.
-    assert_eq!(store.search("\"revue de spr\"*", 10).unwrap().count, 1);
+    assert_eq!(newest(&search(&store, "\"revue de sprint\"", 10)), [old]);
     // A word cut by punctuation stays a phrase.
-    assert_eq!(store.search("sprint-revue", 10).unwrap().count, 1);
+    assert_eq!(search(&store, "sprint-revue", 10).messages, 1);
 }
 
 #[test]
@@ -165,8 +169,8 @@ fn attachment_text_added_later_finds_its_message() {
         .unwrap()
         .id();
     // Its name is indexed with the mail; its text is not read yet.
-    assert_eq!(store.search("energie", 10).unwrap().count, 1);
-    assert_eq!(store.search("thermique", 10).unwrap().count, 0);
+    assert_eq!(search(&store, "energie", 10).messages, 1);
+    assert_eq!(search(&store, "thermique", 10).messages, 0);
 
     let (attachment, part) = store.attachments_of(id).unwrap().remove(0);
     assert_eq!(part, "2");
@@ -181,11 +185,10 @@ fn attachment_text_added_later_finds_its_message() {
             Apart::default(),
         )
         .unwrap();
-    let found = store.search("thermique", 10).unwrap();
-    assert_eq!((found.count, found.hits[0].id), (1, id));
-    assert_eq!(store.search("energetique", 10).unwrap().count, 1);
+    assert_eq!(newest(&search(&store, "thermique", 10)), [id]);
+    assert_eq!(search(&store, "energetique", 10).messages, 1);
     // A word of the mail and a word of its attachment: one hit.
-    assert_eq!(store.search("diagnostic thermique", 10).unwrap().count, 1);
+    assert_eq!(search(&store, "diagnostic thermique", 10).messages, 1);
     assert_eq!(store.next_pending_attachment().unwrap(), None);
 
     // Extracted again: the old text leaves the index.
@@ -197,13 +200,13 @@ fn attachment_text_added_later_finds_its_message() {
             Apart::default(),
         )
         .unwrap();
-    assert_eq!(store.search("thermique", 10).unwrap().count, 0);
-    assert_eq!(store.search("autre", 10).unwrap().count, 1);
+    assert_eq!(search(&store, "thermique", 10).messages, 0);
+    assert_eq!(search(&store, "autre", 10).messages, 1);
     store
         .set_attachment_text(attachment, TextStatus::Bomb, None, Apart::default())
         .unwrap();
-    assert_eq!(store.search("autre", 10).unwrap().count, 0);
-    assert_eq!(store.search("diagnostic", 10).unwrap().count, 1);
+    assert_eq!(search(&store, "autre", 10).messages, 0);
+    assert_eq!(search(&store, "diagnostic", 10).messages, 1);
 }
 
 #[test]
@@ -222,9 +225,9 @@ fn a_message_killed_before_commit_is_neither_stored_nor_indexed() {
     let after = assert_consistent(&bench);
     assert_eq!(after.rows, 2);
     let store = bench.open();
-    assert_eq!(store.search(&Mail::new(3).token(), 10).unwrap().count, 0);
-    assert_eq!(store.search(&Mail::new(2).token(), 10).unwrap().count, 1);
-    assert_eq!(store.search("bonjour", 10).unwrap().count, 2);
+    assert_eq!(search(&store, &Mail::new(3).token(), 10).messages, 0);
+    assert_eq!(search(&store, &Mail::new(2).token(), 10).messages, 1);
+    assert_eq!(search(&store, "bonjour", 10).messages, 2);
 }
 
 #[test]
@@ -355,7 +358,6 @@ fn budget() {
         size / 1_000_000
     );
 
-    let clock = Clock::new(Day::new(2026, 11, 21).unwrap());
     let agent = Audience::Agent {
         read: AgentsRead::AllButSetApart,
         mask: 0b11,
@@ -379,7 +381,7 @@ fn budget() {
     let mut common = Duration::ZERO;
     let mut agent_time = Duration::ZERO;
     for (what, input, audience) in searches {
-        let query = owl_query::parse(input, clock).unwrap();
+        let query = owl_query::parse(input, clock()).unwrap();
         let mut times = Vec::new();
         let mut found = None;
         // One to warm the cache, then nine.

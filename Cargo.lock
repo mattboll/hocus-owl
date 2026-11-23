@@ -4212,6 +4212,7 @@ dependencies = [
  "owl-facts",
  "owl-imap",
  "owl-mime",
+ "owl-query",
  "owl-secrets",
  "owl-store",
  "owl-sync",
