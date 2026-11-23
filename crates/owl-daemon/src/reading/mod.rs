@@ -427,7 +427,12 @@ pub(crate) async fn accounts(daemon: &Arc<Daemon>, agent: Option<&AgentName>) ->
             id: settings.id.clone(),
             name: settings.name.clone(),
             agents_read: settings.agents_read,
-            agents_do: settings.agents_do,
+            // An agent is told the right in effect; the user's programs,
+            // the setting as written.
+            agents_do: match agent {
+                Some(_) => crate::rights::in_effect(settings.agents_do),
+                None => settings.agents_do,
+            },
             closed,
             messages,
             copy,

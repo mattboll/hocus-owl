@@ -5,7 +5,7 @@
 use std::sync::Arc;
 
 use owl_link::{AgentsRightsAnswer, Peer, Problem};
-use owl_types::AgentsRead;
+use owl_types::{AgentsDo, AgentsRead};
 use serde_json::Value;
 
 use crate::daemon::{Daemon, answer, only_the_user};
@@ -49,4 +49,14 @@ pub(crate) async fn set_agents_rights(
         agents_do: settings.agents_do,
         words,
     })
+}
+
+/// What agents may do in effect under the account's "do" right: drafts
+/// come with writing (Sprint 7), so `drafts` lets them read only until
+/// then (triage.md, section 10).
+pub(crate) fn in_effect(agents_do: AgentsDo) -> AgentsDo {
+    match agents_do {
+        AgentsDo::Drafts => AgentsDo::Read,
+        right => right,
+    }
 }
