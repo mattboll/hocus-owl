@@ -460,6 +460,16 @@ impl Phone<'_> {
         ]);
     }
 
+    /// Gives `uid` of `mailbox` Gmail's label `label`, as the Gmail
+    /// layer shows it ([`crate::label_keyword`]).
+    pub fn label(&self, mailbox: &str, uid: u32, label: &str) {
+        self.flag(mailbox, uid, &crate::label_keyword(label));
+    }
+
+    pub fn unlabel(&self, mailbox: &str, uid: u32, label: &str) {
+        self.unflag(mailbox, uid, &crate::label_keyword(label));
+    }
+
     /// Moves `uid` from `mailbox` to `to`.
     pub fn move_to(&self, mailbox: &str, uid: u32, to: &str) {
         self.dovecot.doveadm(&[

@@ -25,7 +25,7 @@ use crate::gmail_layer::{self, Gmail, GmailControl};
 mod frame;
 mod pump;
 
-pub(crate) use frame::{Piece, command};
+pub(crate) use frame::{Piece, command, is_tagged};
 use pump::accept_loop;
 
 /// Which way bytes go.

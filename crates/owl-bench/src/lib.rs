@@ -35,7 +35,7 @@ pub use gate::{
 };
 pub use gmail_layer::{
     Gmail, GmailControl, LIMITED, Locale, Refusal, XOAUTH2_CHALLENGE, XOAUTH2_REFUSED,
-    base64_decode, base64_encode, gmail_msgid,
+    base64_decode, base64_encode, gmail_msgid, keyword_label, label_keyword,
 };
 pub use gmail_phone::{GmailPhone, RawGmail, small_mail};
 pub use goa::{FakeGoa, GOA_NAME, GOA_PATH, GoaAccount, Tokens};

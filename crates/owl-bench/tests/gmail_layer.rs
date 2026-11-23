@@ -14,7 +14,7 @@ use crate::raw::Raw;
 
 /// The value that follows `item` in a FETCH line: a number, or a
 /// parenthesised list without nesting.
-fn item(line: &str, item: &str) -> Option<String> {
+pub(crate) fn item(line: &str, item: &str) -> Option<String> {
     let start = line.find(&format!("{item} "))? + item.len() + 1;
     let rest = &line[start..];
     let end = if rest.starts_with('(') {
@@ -26,7 +26,7 @@ fn item(line: &str, item: &str) -> Option<String> {
 }
 
 /// Each FETCH line's UID and `name`'s value.
-fn by_uid(lines: &[String], name: &str) -> BTreeMap<u32, String> {
+pub(crate) fn by_uid(lines: &[String], name: &str) -> BTreeMap<u32, String> {
     lines
         .iter()
         .filter(|l| l.starts_with("* ") && l.contains(" FETCH ("))
@@ -40,7 +40,7 @@ fn by_uid(lines: &[String], name: &str) -> BTreeMap<u32, String> {
         .collect()
 }
 
-fn ok(lines: &[String], tag: &str) {
+pub(crate) fn ok(lines: &[String], tag: &str) {
     let last = lines.last().expect("an answer");
     assert!(last.starts_with(&format!("{tag} OK")), "{lines:#?}");
 }
