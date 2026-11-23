@@ -29,7 +29,9 @@ pub use visible::{Visible, visible_text};
 pub use words::decode_words;
 
 /// The way visible text is decided; the store keeps the version that
-/// built its index, and a new one rebuilds it (Sprint 5's renderer).
+/// built its index, and a new one (Sprint 5's renderer) has the
+/// background process check every whole message again from its blob,
+/// indexing it anew (`Store::set_visible_version`).
 pub const VISIBLE_VERSION: i64 = 1;
 
 /// What parsing made of a message.

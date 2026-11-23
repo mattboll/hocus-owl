@@ -327,8 +327,15 @@ impl Daemon {
         facts: CopyFacts,
     ) -> Result<AddAccountAnswer, Problem> {
         let name = crate::settings::account_name(&chosen.name)?;
+        let not_added = |e: String| {
+            Problem::new(
+                code::CONFIG,
+                format!("The account could not be added: {e}."),
+            )
+        };
         let _one_change = self.configuring.lock().await;
-        let mut config = read(&self.config).clone();
+        let base = self.config_now().await.map_err(not_added)?;
+        let mut config = base.clone();
         let id = self.id_for(&config, &name, &found.address).await?;
         let mut account = found;
         account.id = id.clone();
@@ -358,12 +365,7 @@ impl Daemon {
             }
             None => config.accounts.push(account.clone()),
         }
-        self.save_config(config.clone()).await.map_err(|e| {
-            Problem::new(
-                code::CONFIG,
-                format!("The account could not be added: {e}."),
-            )
-        })?;
+        let config = self.write_config(base, config).await.map_err(not_added)?;
         self.take(config).await;
 
         let store = self.paths.store_dir(&id);

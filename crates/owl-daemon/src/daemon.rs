@@ -6,9 +6,9 @@
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::{Arc, Mutex, RwLock, Weak};
 
-use owl_config::{Config, ConfigFile, Paths};
+use owl_config::{Config, ConfigError, ConfigFile, Paths};
 use owl_imap::Wire;
 use owl_link::{
     AccountStatus, AddAccount, CheckAnswer, CopyAction, CopyAnswer, Event, GestureAnswer, Handler,
@@ -19,12 +19,12 @@ use owl_store::{GestureError, Pace, Pause, StoreState, Who};
 use owl_types::{AccountId, Actor, Origin};
 use serde::Serialize;
 use serde_json::Value;
-use tokio::sync::watch;
+use tokio::sync::{mpsc, watch};
 
 use crate::adding::{Chosen, Network, Signing};
 use crate::code;
 use crate::reading::Reading;
-use crate::syncing::{self, Spawner, Syncing};
+use crate::syncing::{self, GoaFound, Spawner, Syncing};
 use crate::windows::{Shown, Windows};
 use crate::writer::{Allowed, Opening, Stopped, Writer, size_on_disk};
 use crate::{attempts, settings};
@@ -94,6 +94,8 @@ pub struct Daemon {
     /// Each account's last `sync` object, for the subscribers: kept across
     /// its syncs' restarts.
     reports: Mutex<BTreeMap<AccountId, watch::Sender<Option<SyncStatus>>>>,
+    /// Where the syncs tell GNOME's ids signing in found, to write them.
+    goa_found: mpsc::UnboundedSender<GoaFound>,
     spawner: Spawner,
     /// What the reading requests keep: each agent's pace, the last
     /// attachments' texts.
@@ -113,6 +115,7 @@ impl Daemon {
         windows: Windows,
     ) -> Arc<Daemon> {
         let config = file.config().clone();
+        let (goa_found, found) = mpsc::unbounded_channel();
         let daemon = Arc::new(Daemon {
             paths,
             file: Mutex::new(file),
@@ -129,10 +132,12 @@ impl Daemon {
             syncs: Mutex::default(),
             wires: Mutex::default(),
             reports: Mutex::default(),
+            goa_found,
             spawner,
             reading: Reading::default(),
             worker: tokio::sync::Mutex::new(()),
         });
+        tokio::spawn(keep_goa_ids(Arc::downgrade(&daemon), found));
         daemon.take(config).await;
         daemon
     }
@@ -282,6 +287,7 @@ impl Daemon {
                 &self.network,
                 wire,
                 reports,
+                self.goa_found.clone(),
             );
             syncs.insert(settings.id.clone(), sync);
         }
@@ -372,19 +378,24 @@ impl Daemon {
     /// Changes the configuration by `change`, writes it and takes it, one
     /// change at a time: the settings each request names, written by this
     /// process alone and applied at once (window-reading.md, section 9).
+    /// The change starts from the file as it is now and is made in its
+    /// text: a person's edits since the last reading are kept, and taken
+    /// with it. A file that no longer reads is not written.
     pub(crate) async fn configure(
         self: &Arc<Self>,
         change: impl FnOnce(&mut Config) -> Result<(), Problem>,
     ) -> Result<Config, Problem> {
         let _one_change = self.configuring.lock().await;
-        let mut config = read(&self.config).clone();
-        change(&mut config)?;
-        self.save_config(config.clone()).await.map_err(|e| {
+        let problem = |e: String| {
             Problem::new(
                 code::CONFIG,
                 format!("The setting could not be written: {e}."),
             )
-        })?;
+        };
+        let base = self.config_now().await.map_err(problem)?;
+        let mut config = base.clone();
+        change(&mut config)?;
+        let config = self.write_config(base, config).await.map_err(problem)?;
         self.take(config.clone()).await;
         Ok(config)
     }
@@ -411,20 +422,66 @@ impl Daemon {
             .ok_or_else(|| no_such_account(id.as_str()))
     }
 
-    /// Writes `config` in place of the file, off the event loop; what went
-    /// wrong, in words, for the caller's problem. Under `configuring`.
-    pub(crate) async fn save_config(self: &Arc<Self>, config: Config) -> Result<(), String> {
+    /// The file's configuration as it is now, off the event loop: what a
+    /// change starts from. What went wrong, in words, for the caller's
+    /// problem. Under `configuring`.
+    pub(crate) async fn config_now(self: &Arc<Self>) -> Result<Config, String> {
         let daemon = Arc::clone(self);
-        match tokio::task::spawn_blocking(move || lock(&daemon.file).save(config)).await {
-            Ok(Ok(())) => Ok(()),
-            Ok(Err(e)) => {
-                tracing::error!(error = %e, "writing the configuration");
-                Err(e.to_string())
-            }
-            Err(e) => {
-                tracing::error!(error = %e, "writing the configuration: its thread ended badly");
-                Err(e.to_string())
-            }
+        let read = tokio::task::spawn_blocking(move || lock(&daemon.file).current()).await;
+        settled(read, "reading the configuration")
+    }
+
+    /// The change from `base` to `config` made in the file as it is now,
+    /// off the event loop: the configuration the file then says. Under
+    /// `configuring`.
+    pub(crate) async fn write_config(
+        self: &Arc<Self>,
+        base: Config,
+        config: Config,
+    ) -> Result<Config, String> {
+        let daemon = Arc::clone(self);
+        let written =
+            tokio::task::spawn_blocking(move || lock(&daemon.file).change(&base, config)).await;
+        settled(written, "writing the configuration")
+    }
+
+    /// GNOME's id of an account as its sync found it, written to the
+    /// configuration (copy.md section 5) unless it is there already.
+    async fn goa_found(self: &Arc<Self>, found: GoaFound) {
+        let GoaFound {
+            account: id,
+            goa_account,
+        } = found;
+        let there = read(&self.config)
+            .accounts
+            .iter()
+            .any(|a| a.id == id && a.goa_account.as_ref() == Some(&goa_account));
+        if there {
+            return;
+        }
+        // The sync that found it goes on: the configuration taken with the
+        // id does not start it again.
+        if let Some(sync) = lock(&self.syncs).get_mut(&id) {
+            sync.settings.goa_account = Some(goa_account.clone());
+        }
+        let written = self
+            .configure_account(&id, |account| {
+                account.goa_account = Some(goa_account.clone());
+                Ok(())
+            })
+            .await;
+        match written {
+            Ok(_) => tracing::info!(
+                account = %id,
+                goa = goa_account,
+                "GNOME's account id written to the configuration"
+            ),
+            Err(problem) => tracing::warn!(
+                account = %id,
+                goa = goa_account,
+                error = problem.words,
+                "GNOME's account id not written to the configuration"
+            ),
         }
     }
 
@@ -686,6 +743,45 @@ impl Daemon {
 
 /// Whether two settings of an account sync it the same way: its agents'
 /// rights and its colour are not the sync's.
+/// Writes the GNOME's ids the syncs found, one after the other, while the
+/// process is there.
+async fn keep_goa_ids(daemon: Weak<Daemon>, mut found: mpsc::UnboundedReceiver<GoaFound>) {
+    while let Some(found) = found.recv().await {
+        let Some(daemon) = daemon.upgrade() else {
+            return;
+        };
+        daemon.goa_found(found).await;
+    }
+}
+
+/// A configuration file's work, done on a blocking thread: logged when it
+/// failed, and said in words for the caller's problem.
+fn settled<T>(
+    done: Result<Result<T, ConfigError>, tokio::task::JoinError>,
+    doing: &str,
+) -> Result<T, String> {
+    match done {
+        Ok(Ok(done)) => Ok(done),
+        Ok(Err(e @ ConfigError::Invalid { .. })) => {
+            tracing::error!(
+                error = %e,
+                "{doing}: the file does not read, so it is not written; kept the last good one"
+            );
+            Err(format!(
+                "{e}. The file is left as it is, and the last good configuration stays in use"
+            ))
+        }
+        Ok(Err(e)) => {
+            tracing::error!(error = %e, "{doing}");
+            Err(e.to_string())
+        }
+        Err(e) => {
+            tracing::error!(error = %e, "{doing}: its thread ended badly");
+            Err(e.to_string())
+        }
+    }
+}
+
 fn same_sync(a: &owl_config::Account, b: &owl_config::Account) -> bool {
     a.id == b.id
         && a.name == b.name

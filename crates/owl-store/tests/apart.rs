@@ -133,9 +133,7 @@ fn each_conversation_keeps_what_its_messages_give() {
     assert_eq!(agent_finds(&store, "message"), 1);
 
     // Checked again, set apart on its way out.
-    store
-        .rechecked(LocalId(3), checked(0), Some("Bonjour"))
-        .unwrap();
+    store.rechecked(LocalId(3), checked(0), None).unwrap();
     assert_kept(&bench);
     store.add_apart(LocalId(1), SECRET).unwrap();
     assert_kept(&bench);
@@ -284,7 +282,7 @@ fn the_rescan_walks_newest_first_in_bounded_steps() {
         assert!(page.to_check.len() <= 2);
         for m in &page.to_check {
             seen.push(m.id.0);
-            store.rechecked(m.id, checked(0), Some("vu")).unwrap();
+            store.rechecked(m.id, checked(0), None).unwrap();
         }
         match page.next {
             Some(next) => at = Some(next),

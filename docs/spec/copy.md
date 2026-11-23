@@ -137,7 +137,8 @@ zbus on the session bus (in tests, the bench's bus only):
    then `EnsureCredentials`.
 3. `GetAccessToken` on `OAuth2Based`, for each connection and 5 minutes
    before expiry (GOA refreshes it): in memory only, its expiry on the
-   monotonic clock, logged as 8 hex digits of its SHA-256.
+   monotonic clock, logged as 8 hex digits of its SHA-256. A token GOA
+   gives no lifetime (`expires_in` 0) is taken as good for 50 minutes.
 4. `AUTHENTICATE XOAUTH2`. On Gmail's refusal (a base64 JSON challenge,
    answered with an empty line, then `NO`), one new token, tried once; a
    second refusal is *needs sign-in*. Never a loop (SYNC-70).
@@ -315,8 +316,8 @@ rest turned to text by html2text (MIT). With both parts, the HTML's
 visible text wins, being what the reader shows; hidden characters are
 counted, for the window's indicator. Spike 11's method, extended to
 style sheets; the renderer's layout replaces it in Sprint 5, when a
-`visible_version` (like `fold_version`) rebuilds the index from the
-blobs.
+new `visible_version` has every whole message checked again from its
+blob by the set-apart rescan, indexed anew with its verdict.
 
 **Attachments' text** (decision 0004, CONT-56, spike 10): `pending`
 until read, the mail indexed before. One `hocus-owl-extract` at a time,

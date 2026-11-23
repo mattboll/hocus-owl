@@ -3,6 +3,8 @@
 //! asked for each connection, held in memory only.
 
 use std::collections::HashMap;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use oo7::zbus;
@@ -22,11 +24,17 @@ const OAUTH2_BASED: &str = "org.gnome.OnlineAccounts.OAuth2Based";
 const NOT_AUTHORIZED: &str = "org.gnome.OnlineAccounts.Error.NotAuthorized";
 /// GOA asks Google over the network: a slow answer is not a dead one.
 const PATIENCE: Duration = Duration::from_secs(30);
+/// A token's life when GOA says none (`expires_in` 0 or less): Google's
+/// last an hour, and one taken as already over would be asked for again
+/// and again.
+pub const UNKNOWN_LIFETIME: Duration = Duration::from_secs(50 * 60);
 
 /// Signing in through GNOME's accounts.
 #[derive(Debug, Clone)]
 pub struct GoaSignIn {
     bus: Bus,
+    /// Whether a token with no lifetime was logged: once is enough.
+    told_no_lifetime: Arc<AtomicBool>,
 }
 
 #[derive(Debug, Clone)]
@@ -58,6 +66,7 @@ impl GoaSignIn {
     pub fn session(address: Option<String>) -> GoaSignIn {
         GoaSignIn {
             bus: address.map_or(Bus::None, Bus::Session),
+            told_no_lifetime: Arc::default(),
         }
     }
 
@@ -65,6 +74,7 @@ impl GoaSignIn {
     pub fn on(connection: zbus::Connection) -> GoaSignIn {
         GoaSignIn {
             bus: Bus::Private(connection),
+            told_no_lifetime: Arc::default(),
         }
     }
 
@@ -287,7 +297,21 @@ impl SignIn for GoaSignIn {
             Ok(token) => token,
             Err(error) => return refused(who, &error),
         };
-        let lifetime = Duration::from_secs(u64::try_from(expires_in).unwrap_or(0));
+        let lifetime = match u64::try_from(expires_in) {
+            Ok(seconds) if seconds > 0 => Duration::from_secs(seconds),
+            _ => {
+                if !self.told_no_lifetime.swap(true, Ordering::Relaxed) {
+                    tracing::info!(
+                        %account,
+                        goa = found.id,
+                        expires_in,
+                        minutes = UNKNOWN_LIFETIME.as_secs() / 60,
+                        "GNOME's accounts gave a token with no lifetime: the default taken"
+                    );
+                }
+                UNKNOWN_LIFETIME
+            }
+        };
         tracing::debug!(
             %account,
             goa = found.id,

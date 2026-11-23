@@ -1,7 +1,8 @@
 //! The rescans, newest first, a few messages at a time on the store's
 //! thread, each from their blobs: the set-apart check (search-mcp.md,
 //! section 7) for messages stored before its rules or checked under older
-//! ones, their snippets filled on the way; and the facts
+//! ones, or indexed under another way of deciding visible text, their
+//! index entries and snippets worked out again on the way; and the facts
 //! (window-reading.md, section 14) for messages stored before them or
 //! under older rules.
 
@@ -51,8 +52,7 @@ pub fn rescan_step(store: &mut Store, after: Option<RescanAt>) -> Result<Rescann
             match read(store, m.id)? {
                 Some(raw) => {
                     let message = read_whole(&raw, m.internal_date, None);
-                    let snippet = owl_store::snippet(&message);
-                    store.rechecked(m.id, message.apart, snippet.as_deref())?;
+                    store.rechecked(m.id, message.apart, Some(&message))?;
                 }
                 None => store.rechecked(
                     m.id,

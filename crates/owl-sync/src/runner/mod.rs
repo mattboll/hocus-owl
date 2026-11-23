@@ -345,10 +345,14 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
         })
     }
 
-    /// The account as last signed in: GNOME's id may have been found
-    /// (copy.md section 5), for the configuration.
-    pub async fn account(&self) -> Account {
-        self.opener.lock().await.account().clone()
+    /// The account as last signed in, GNOME's id as found (copy.md
+    /// section 5), for the configuration; `None` while it signs in, which
+    /// is not waited for.
+    pub fn account(&self) -> Option<Account> {
+        self.opener
+            .try_lock()
+            .ok()
+            .map(|opener| opener.account().clone())
     }
 
     /// Runs until [`Control::Stop`] (or the controls' sender is dropped),

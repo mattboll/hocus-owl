@@ -22,7 +22,7 @@ use owl_sync::{
     Clock, Control, Copy, CopyError, FetchedNow, Opener, Outcome, RunSettings, Schedule, Settings,
     State, Stopped, Storage, SystemClock, Wanted,
 };
-use owl_types::Words;
+use owl_types::{AccountId, Words};
 use tokio::sync::{Notify, mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
 
@@ -158,6 +158,7 @@ impl Syncing {
         network: &Network,
         wire: Wire,
         reports: watch::Sender<Option<SyncStatus>>,
+        goa_found: mpsc::UnboundedSender<GoaFound>,
     ) -> Syncing {
         let (run_tx, run) = watch::channel(Running::now(Run::Starting));
         let nudge = Arc::new(Notify::new());
@@ -185,6 +186,8 @@ impl Syncing {
             catch_up: catch_up.clone(),
             wanted: wanted.clone(),
             limited_for: None,
+            goa_known: std::sync::Mutex::new(settings.goa_account.clone()),
+            goa_found,
         };
         let look_again = Arc::new(Notify::new());
         let reporter = tokio::spawn(report(
@@ -294,6 +297,19 @@ pub struct Runner {
     wanted: Wanted,
     /// Gmail's last limit, doubled at the next.
     limited_for: Option<Duration>,
+    /// GNOME's id of the account as last told.
+    goa_known: std::sync::Mutex<Option<String>>,
+    /// Where an id signing in found is told, for the configuration.
+    goa_found: mpsc::UnboundedSender<GoaFound>,
+}
+
+/// GNOME's id of an account, as signing in found it: when the
+/// configuration had none, or GNOME's accounts gave the account a new one
+/// (copy.md section 5). The background process writes it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GoaFound {
+    pub account: AccountId,
+    pub goa_account: String,
 }
 
 /// What the runner does next.
@@ -325,6 +341,27 @@ impl Runner {
 
     async fn nudged(&self) {
         self.nudge.notified().await;
+    }
+
+    /// Tells the process GNOME's id of the account as signing in found it,
+    /// once each time it differs from what it was.
+    fn found(&self, account: Option<Account>) {
+        let Some(Account {
+            id,
+            goa_account: Some(goa_account),
+            ..
+        }) = account
+        else {
+            return;
+        };
+        let mut known = self.goa_known.lock().unwrap_or_else(|e| e.into_inner());
+        if known.as_ref() != Some(&goa_account) {
+            *known = Some(goa_account.clone());
+            let _ = self.goa_found.send(GoaFound {
+                account: id,
+                goa_account,
+            });
+        }
     }
 
     /// Waits `long`, or less when nudged.
@@ -398,6 +435,7 @@ impl Runner {
             }
         };
         backoff.reset();
+        self.found(Some(self.settings().clone()));
         self.set(Run::Copying);
         let mut session = opened.session;
         let settings = Settings {
@@ -506,6 +544,9 @@ impl Runner {
                         let now = state.borrow_and_update().clone();
                         if first.take() == Some(Handover::UpToDate) && now == State::Connecting {
                             continue;
+                        }
+                        if now == State::UpToDate {
+                            self.found(runner.account());
                         }
                         self.set(run_of(now));
                     }
