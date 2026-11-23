@@ -32,12 +32,14 @@ use crate::faults::{Step, hook, next_gesture};
 use crate::query::{Audience, apart_among};
 use crate::store::Store;
 
+mod erase;
 mod feed;
 mod rights;
 mod send;
 mod targets;
 mod view;
 
+pub use erase::{EraseError, Erased, Kept};
 pub use feed::{Change, ChangeKind};
 pub(crate) use feed::{add_change, changes_since, last_seq};
 pub use rights::{GestureError, MAX_CONVERSATIONS, MAX_PER_MINUTE, Pace, Refusal, Rights};
