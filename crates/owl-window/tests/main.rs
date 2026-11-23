@@ -2,7 +2,9 @@
 //! judged on screenshots (`shots::`, run on purpose), never asserted.
 
 mod accessible;
+mod accessible;
 mod accounts;
+mod atspi;
 mod budget;
 mod common;
 mod driven;
