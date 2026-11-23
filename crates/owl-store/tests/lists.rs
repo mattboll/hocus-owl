@@ -172,7 +172,10 @@ fn what_agents_do_not_read_is_its_own_list() {
     };
     let listed = reader.list(List::SetApart, Some(&secrets)).unwrap();
     assert_eq!(listed.entries.len(), 1);
-    let EntryKind::Conversation { id, newest, chips } = listed.entries[0].kind else {
+    let EntryKind::Conversation {
+        id, newest, chips, ..
+    } = listed.entries[0].kind
+    else {
         panic!("a fold among what is set apart");
     };
     assert_eq!(newest, ids[5]);

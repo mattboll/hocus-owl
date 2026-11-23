@@ -418,6 +418,14 @@ impl Store {
         if let (GestureKind::Later, Some(until), Some(label)) = (kind, args.until, label) {
             later::keep(&tx, id, until, label, &conversations)?;
         }
+        if kind == GestureKind::MarkUnread {
+            let in_inbox: BTreeSet<i64> = members
+                .iter()
+                .filter(|m| m.inbox)
+                .map(|m| m.conversation)
+                .collect();
+            later::keep_on_top(&tx, &in_inbox, crate::store::now())?;
+        }
         if matches!(
             kind,
             GestureKind::Archive | GestureKind::Later | GestureKind::Trash
@@ -568,6 +576,14 @@ impl Store {
             }
             Ok(record)
         })?;
+        if record.kind == GestureKind::MarkUnread {
+            // Its "kept at the top" goes with it, as the mockup's undo does.
+            let conversations = targets::snapshot(&tx, &record.messages)?
+                .iter()
+                .map(|m| m.conversation)
+                .collect();
+            later::end_on_top(&tx, &conversations)?;
+        }
         let how = match record.state {
             _ if record.kind.drafts() => {
                 let (how, new) = crate::drafts::undo(tx, who, &record)?;
@@ -679,9 +695,11 @@ impl Store {
             .map_err(StoreError::sqlite("reading the records changed"))
     }
 
-    /// The conversation's local marks that an opening ends: "kept at the
-    /// top" (Non lu) and "revenu" (section 2). "De retour dans la boîte"
-    /// is the server's fact, and stays.
+    /// An opening ends the conversation's local marks (section 2): "kept
+    /// at the top" (Non lu), "revenu" and "de retour dans la boîte" alike,
+    /// `on_top_since` and `back_at` cleared, so its row shows none of
+    /// them. The row of marks goes, but for one put back elsewhere (S15),
+    /// which keeps its `back_elsewhere` flag and nothing else.
     fn end_marks_on_opening(
         &mut self,
         conversation: owl_types::ConversationId,

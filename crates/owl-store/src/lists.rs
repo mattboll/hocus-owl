@@ -76,6 +76,9 @@ pub enum EntryKind {
         /// A third line shows: set apart for agents, or gone from the
         /// server and kept here. Its row is taller.
         chips: bool,
+        /// Kept at the top of the inbox (Non lu, S14) until opened or
+        /// archived: listed first, under today.
+        on_top: bool,
     },
     /// The listing's `folds[n]`.
     Fold(usize),
@@ -238,9 +241,20 @@ const BACK: &str = "back (c, at) AS MATERIALIZED (
     SELECT coalesce(m.thread, -m.id), k.back_at FROM conversation_marks k
     JOIN messages m ON m.message_id = k.root WHERE k.back_at IS NOT NULL)";
 
+/// The conversations kept at the top of the inbox (Non lu, S14), by key,
+/// since when.
+const ON_TOP: &str = "on_top (c, since) AS MATERIALIZED (
+    SELECT coalesce(m.thread, -m.id), k.on_top_since FROM conversation_marks k
+    JOIN messages m ON m.gm_thrid = k.gm_thrid WHERE k.on_top_since IS NOT NULL
+    UNION ALL
+    SELECT coalesce(m.thread, -m.id), k.on_top_since FROM conversation_marks k
+    JOIN messages m ON m.message_id = k.root WHERE k.on_top_since IS NOT NULL)";
+
 /// One conversation of a list, before folding.
 struct Group {
     key: i64,
+    /// Kept at the top since: before every other, newest mark first.
+    on_top: Option<i64>,
     date: i64,
     newest: i64,
     source: Option<String>,
@@ -270,12 +284,17 @@ pub(crate) fn listing(
     // One max() a group: the bare `id` is then the newest message's.
     ctes.push("groups AS (SELECT c, max(d) AS d, id FROM matched GROUP BY c)".to_owned());
     // Back in the inbox (from Plus tard, or elsewhere: S12, S15): at the
-    // time it came back, until opened or archived.
-    let back = if list == List::Inbox {
+    // time it came back, until opened or archived. Kept at the top (Non
+    // lu, S14): above everything, until opened or archived.
+    let (back, on_top) = if list == List::Inbox {
         ctes.push(BACK.to_owned());
-        "max(g.d, coalesce((SELECT max(at) FROM back WHERE back.c = g.c), g.d))"
+        ctes.push(ON_TOP.to_owned());
+        (
+            "max(g.d, coalesce((SELECT max(at) FROM back WHERE back.c = g.c), g.d))",
+            "(SELECT max(since) FROM on_top WHERE on_top.c = g.c)",
+        )
     } else {
-        "g.d"
+        ("g.d", "NULL")
     };
     let only = if list == List::SetApart {
         format!("WHERE {set_apart}")
@@ -288,7 +307,7 @@ pub(crate) fn listing(
     let important = Mark::read(db)?.conversation("g.c");
     let sql = format!(
         "WITH {} SELECT g.c, {back}, g.id, {source}, m.state = 'deleted_on_server', {set_apart},
-                 CASE WHEN {source} IS NULL THEN 0 ELSE {important} END
+                 CASE WHEN {source} IS NULL THEN 0 ELSE {important} END, {on_top}
          FROM groups g JOIN messages m ON m.id = g.id {only}",
         ctes.join(", ")
     );
@@ -305,18 +324,23 @@ pub(crate) fn listing(
                     gone: r.get(4)?,
                     apart: r.get(5)?,
                     important: r.get(6)?,
+                    on_top: r.get(7)?,
                 })
             })?
             .collect()
         })
         .map_err(err)?;
-    groups.sort_unstable_by_key(|g| std::cmp::Reverse((g.date, g.key)));
+    groups.sort_unstable_by_key(|g| std::cmp::Reverse((g.on_top, g.date, g.key)));
 
     // Sources shared by two conversations or more fold; their order is
-    // their newest conversation's.
+    // their newest conversation's. One kept at the top stays a row there.
     let mut by_source: HashMap<&str, Vec<i64>> = HashMap::new();
     for g in &groups {
-        if let Some(source) = g.source.as_deref().filter(|_| !g.important) {
+        if let Some(source) = g
+            .source
+            .as_deref()
+            .filter(|_| !g.important && g.on_top.is_none())
+        {
             by_source.entry(source).or_default().push(g.key);
         }
     }
@@ -346,6 +370,7 @@ pub(crate) fn listing(
                     id: ConversationId::from_key(g.key),
                     newest: LocalId(g.newest),
                     chips: g.apart || g.gone || refused.contains(&g.key) || marked.contains(&g.key),
+                    on_top: g.on_top.is_some(),
                 },
             });
             continue;
@@ -460,6 +485,7 @@ pub(crate) fn searched(
                     id: ConversationId::from_key(key),
                     newest: LocalId(newest),
                     chips: chips || refused.contains(&key) || marked.contains(&key),
+                    on_top: false,
                 },
             })
             .collect(),
@@ -689,6 +715,7 @@ fn later_listing(db: &Connection) -> Result<Listing, StoreError> {
                     newest: LocalId(*newest.get(&key)?),
                     // Its chip says when it comes back.
                     chips: true,
+                    on_top: false,
                 },
             })
         })
