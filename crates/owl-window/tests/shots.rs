@@ -36,6 +36,18 @@ fn shots() -> PathBuf {
 /// `view` drawn at `width`×`height` in `look`'s theme, written as
 /// `<name>-tiny-skia.png` in `dir`.
 fn shoot(dir: &Path, name: &str, size: (f32, f32), look: Look, view: Element<'_, Message>) {
+    shoot_at(dir, name, size, look, view, None);
+}
+
+/// The same, the pointer at `pointer`: what shows on hover.
+fn shoot_at(
+    dir: &Path,
+    name: &str,
+    size: (f32, f32),
+    look: Look,
+    view: Element<'_, Message>,
+    pointer: Option<iced::Point>,
+) {
     let settings = iced::Settings {
         fonts: fonts::all(),
         default_font: fonts::MANROPE,
@@ -44,6 +56,9 @@ fn shoot(dir: &Path, name: &str, size: (f32, f32), look: Look, view: Element<'_,
         ..iced::Settings::default()
     };
     let mut simulator = iced_test::Simulator::with_size(settings, size, view);
+    if let Some(at) = pointer {
+        simulator.point_at(at);
+    }
     let snapshot = simulator.snapshot(&look.theme()).unwrap();
     // `matches_image` writes the file when it is not there.
     let written = dir.join(format!("{name}-tiny-skia.png"));
@@ -1947,6 +1962,194 @@ async fn the_keyboard_sheet() {
                 &dir,
                 &format!("keys-{suffix}"),
                 (1280.0, 800.0),
+                look,
+                window.view(),
+            );
+        }
+    }
+}
+
+/// Triage (triage.md, sections 4, 5 and 6), beside the mockup's "Au
+/// Sprint 6" view: three rows checked with the batch bar; a row's box and
+/// actions on hover; a toast; a gesture waiting offline, its clock and
+/// the banner's count; a refused one, its chip and the reader's line.
+#[tokio::test]
+#[ignore = "the maintainer's screenshots: OWL_SHOTS=<folder> … --run-ignored only"]
+async fn the_triage() {
+    use std::time::Instant;
+
+    use owl_link::GestureAnswer;
+    use owl_store::{Outcome, Pace, Rights, TargetResult, Who};
+    use owl_types::{AgentsDo, Gesture, GestureKind};
+    use owl_window::list::{self, Spot};
+    use owl_window::triage::Msg;
+
+    let dir = shots();
+    let size = (1280.0, 800.0);
+    let bench = Bench::new();
+    bench.configure_world();
+    bench.seed_world("travail", "alex.martin@ondine.example");
+    static USER: owl_store::Audience = owl_store::Audience::User;
+    let rights = Rights {
+        account: "Travail",
+        agents_on: false,
+        agents_do: AgentsDo::Read,
+        agents_read: &USER,
+    };
+    let conversations = |window: &Window| -> Vec<owl_types::ConversationId> {
+        window
+            .list()
+            .listing()
+            .entries
+            .iter()
+            .filter_map(|e| match e.kind {
+                owl_store::EntryKind::Conversation { id, .. } => Some(id),
+                owl_store::EntryKind::Fold(_) => None,
+            })
+            .collect()
+    };
+    for scheme in [Scheme::Light, Scheme::Dark] {
+        for lang in Lang::ALL {
+            let suffix = format!("{}-{}", scheme_name(scheme), lang.code());
+            let mut window = crate::common::travail_window(&bench, lang, scheme).await;
+            let look = window.look();
+            let rows = conversations(&window);
+
+            // A row hovered: its box and its actions.
+            shoot_at(
+                &dir,
+                &format!("triage-hover-{suffix}"),
+                size,
+                look,
+                window.view(),
+                Some(iced::Point::new(500.0, 262.0)),
+            );
+
+            // Three checked, the second open: the batch bar.
+            for (n, conversation) in rows.iter().take(3).enumerate() {
+                let task = window.update(Message::List(list::Message::Check {
+                    conversation: *conversation,
+                    range: false,
+                }));
+                run(&mut window, task).await;
+                if n == 1 {
+                    let task = window.update(Message::List(list::Message::Press(
+                        Spot::Conversation(*conversation),
+                    )));
+                    run(&mut window, task).await;
+                }
+            }
+            shoot(
+                &dir,
+                &format!("triage-checked-{suffix}"),
+                size,
+                look,
+                window.view(),
+            );
+
+            // A toast, its countdown a third gone.
+            let _ = window.update(Message::List(list::Message::Uncheck));
+            let words = owl_window::triage::done(lang, owl_window::triage::Act::Archive, 3, None);
+            let _ = window.update(Message::Triage(Msg::Answered {
+                words,
+                line: None,
+                answers: vec![(
+                    id("travail"),
+                    Ok(GestureAnswer {
+                        journal: 1,
+                        state: None,
+                        conversations: 3,
+                        messages: 3,
+                    }),
+                )],
+            }));
+            let _ = window.update(Message::Triage(Msg::Tick(
+                Instant::now() + std::time::Duration::from_millis(3300),
+            )));
+            shoot(
+                &dir,
+                &format!("triage-toast-{suffix}"),
+                size,
+                look,
+                window.view(),
+            );
+        }
+    }
+
+    // Offline: one gesture waits on Malik's row, the banner counts it, the
+    // toast of a gesture offline says it leaves later; a refused one shows
+    // its chip on Gérard's, and the reader its line.
+    let rows = {
+        let window = crate::common::travail_window(&bench, Lang::French, Scheme::Light).await;
+        conversations(&window)
+    };
+    {
+        let mut store = bench.writer("travail");
+        let record = |store: &mut owl_store::Store, kind, conversation| {
+            store
+                .record(
+                    &Who::user(),
+                    &Gesture::on(kind, vec![conversation]),
+                    &rights,
+                    &mut Pace::new(),
+                    Instant::now(),
+                )
+                .unwrap()
+                .id
+        };
+        // In order: the refused one was sent first.
+        let refused = record(&mut store, GestureKind::MarkUnread, rows[0]);
+        let begun = store.begin(refused).unwrap().unwrap();
+        let outcomes: Vec<Outcome> = begun
+            .targets
+            .iter()
+            .map(|t| Outcome {
+                message: t.message,
+                result: TargetResult::Refused("[LIMIT] Too many commands".to_owned()),
+                sent_to: None,
+                modseq: None,
+            })
+            .collect();
+        store.settle(refused, &outcomes).unwrap().unwrap();
+        record(&mut store, GestureKind::MarkRead, rows[1]);
+    }
+    let mut offline = up_to_date();
+    offline.state = owl_link::SyncState::Offline;
+    offline.since = Some("2026-11-26T07:31:00Z".to_owned());
+    for scheme in [Scheme::Light, Scheme::Dark] {
+        for lang in Lang::ALL {
+            let suffix = format!("{}-{}", scheme_name(scheme), lang.code());
+            let mut window = crate::common::travail_window(&bench, lang, scheme).await;
+            let _ = window.update(Message::Link(LinkEvent::Event(Box::new(Event::Sync {
+                account: id("travail"),
+                sync: Box::new(offline.clone()),
+            }))));
+            let task = window.update(Message::List(list::Message::Press(Spot::Conversation(
+                rows[0],
+            ))));
+            run(&mut window, task).await;
+            let line = match lang {
+                Lang::French => owl_words::toast::OFFLINE_GMAIL,
+                Lang::English => owl_words::toast::OFFLINE_GMAIL,
+            };
+            let _ = window.update(Message::Triage(Msg::Answered {
+                words: owl_window::triage::done(lang, owl_window::triage::Act::Read, 1, None),
+                line: Some(line.get(lang).to_owned()),
+                answers: vec![(
+                    id("travail"),
+                    Ok(GestureAnswer {
+                        journal: 2,
+                        state: None,
+                        conversations: 1,
+                        messages: 1,
+                    }),
+                )],
+            }));
+            let look = window.look();
+            shoot(
+                &dir,
+                &format!("triage-waiting-refused-{suffix}"),
+                size,
                 look,
                 window.view(),
             );
