@@ -47,7 +47,7 @@ fn nine(day: &str) -> Option<i64> {
 /// One look of the Plus tard clock at `now`.
 async fn tick(storage: &StoreThread, now: i64) -> Tick {
     storage
-        .run(move |s| s.later_tick(now, None, &nine))
+        .run(move |s| s.later_tick(now, None, None, &nine))
         .await
         .unwrap()
         .unwrap()

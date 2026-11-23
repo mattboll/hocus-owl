@@ -209,6 +209,8 @@ pub struct Runner<S, C, I> {
 struct LaterClock {
     /// The change feed's seq it read labels up to; `None`: all of them.
     cursor: Option<i64>,
+    /// When it last looked, in this run: a time before it was missed.
+    looked: Option<i64>,
     /// Today, here, at its last look.
     day: Option<String>,
     /// The day the past Plus tard labels were last tidied.
@@ -540,14 +542,19 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
     /// labels are tidied.
     async fn later_tick(&self) {
         let now = self.clock.now();
-        let since = self.later_clock().cursor;
+        let (since, last) = {
+            let clock = self.later_clock();
+            (clock.cursor, clock.looked)
+        };
         let looked = self
             .storage
-            .run(move |s| s.later_tick(now, since, &nine_on))
+            .run(move |s| s.later_tick(now, since, last, &nine_on))
             .await;
         let ring = match looked {
             Ok(Ok(tick)) => {
-                self.later_clock().cursor = Some(tick.cursor);
+                let mut clock = self.later_clock();
+                clock.cursor = Some(tick.cursor);
+                clock.looked = Some(now);
                 !tick.returned.is_empty()
             }
             Ok(Err(e)) => {

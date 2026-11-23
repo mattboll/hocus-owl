@@ -100,8 +100,9 @@ fn later(store: &mut Store, on: ConversationId, until: i64, day: &str) -> Record
     )
 }
 
+/// One look at `now`, just after the hocus-owl started (no look before).
 fn tick(store: &mut Store, now: i64, since: Option<i64>) -> Tick {
-    store.later_tick(now, since, &nine).unwrap()
+    store.later_tick(now, since, None, &nine).unwrap()
 }
 
 /// The phone changes the server, as the copy writes it: rows, and the
@@ -287,6 +288,67 @@ fn a_label_set_elsewhere_comes_back_that_day_at_nine() {
             ]
         )]
     );
+}
+
+/// Late is a time hocus-owl missed. A day's label set elsewhere after its
+/// 9:00, while hocus-owl was looking, comes back at the next look as
+/// planned; one set before 9:00 while hocus-owl was off comes back late.
+#[test]
+fn a_label_set_elsewhere_is_late_only_when_its_time_was_missed() {
+    let label_later = |bench: &Bench| {
+        phone(
+            bench,
+            "INSERT INTO labels (message, label) VALUES (4, 'Plus tard/2026-12-05')",
+            &[4],
+        );
+    };
+    // Running all morning: the phone sets it at 11:00, seen at 11:01.
+    let bench = Bench::new();
+    let mut store = seed(&bench);
+    let before = store
+        .later_tick(NINE5 + 2 * 3600, None, Some(NINE5 - 60), &nine)
+        .unwrap();
+    label_later(&bench);
+    let back = store
+        .later_tick(
+            NINE5 + 2 * 3600 + 60,
+            Some(before.cursor),
+            Some(NINE5 + 2 * 3600),
+            &nine,
+        )
+        .unwrap();
+    assert_eq!((back.returned.len(), back.late), (1, 0), "{back:?}");
+    let marks = store.marks(ARCHIVED).unwrap().unwrap();
+    assert!(
+        !marks.back_late && marks.back_planned == Some(NINE5),
+        "{marks:?}"
+    );
+
+    // Set at 8:00; hocus-owl off from 8:30 to 11:00: late.
+    let bench = Bench::new();
+    let mut store = seed(&bench);
+    label_later(&bench);
+    let back = store
+        .later_tick(NINE5 + 2 * 3600, None, None, &nine)
+        .unwrap();
+    assert_eq!((back.returned.len(), back.late), (1, 1), "{back:?}");
+    assert!(store.marks(ARCHIVED).unwrap().unwrap().back_late);
+
+    // Seen at 8:00, then asleep from 8:30 to 11:00: late too.
+    let bench = Bench::new();
+    let mut store = seed(&bench);
+    label_later(&bench);
+    let seen = store.later_tick(NINE5 - 3600, None, None, &nine).unwrap();
+    assert!(seen.returned.is_empty());
+    let back = store
+        .later_tick(
+            NINE5 + 2 * 3600,
+            Some(seen.cursor),
+            Some(NINE5 - 1800),
+            &nine,
+        )
+        .unwrap();
+    assert_eq!((back.returned.len(), back.late), (1, 1), "{back:?}");
 }
 
 #[test]

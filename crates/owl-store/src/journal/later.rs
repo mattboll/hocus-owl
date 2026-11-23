@@ -23,7 +23,8 @@ use crate::error::StoreError;
 use crate::reading::members;
 use crate::store::Store;
 
-/// A return more than this many seconds after its time is late (S13).
+/// A return more than this many seconds after its time, which hocus-owl
+/// missed (off or asleep then), is late (S13).
 pub const LATE_AFTER: i64 = 10 * 60;
 
 /// What one look at the Plus tard clock did.
@@ -79,13 +80,20 @@ impl Store {
     /// The Plus tard clock (section 8), at `now` (seconds since the epoch,
     /// UTC): the rows kept to what the conversations carry, the labels set
     /// since `since` (the change feed's seq; all of them when `None`)
-    /// looked at, then every return due recorded, late past
-    /// [`LATE_AFTER`]. `nine` gives the instant a day (`YYYY-MM-DD`) is at
-    /// 9:00 here: when a label set elsewhere comes back.
+    /// looked at, then every return due recorded. `nine` gives the instant
+    /// a day (`YYYY-MM-DD`) is at 9:00 here: when a label set elsewhere
+    /// comes back. `last_look` is when the clock last looked before, in
+    /// this run (`None`: it just started).
+    ///
+    /// Late means hocus-owl missed the time: no look at it (off, asleep),
+    /// and back more than [`LATE_AFTER`] after it. A day's label set
+    /// elsewhere after its 9:00, while hocus-owl was looking, comes back
+    /// at once as planned, never late: it was never hocus-owl's to miss.
     pub fn later_tick(
         &mut self,
         now: i64,
         since: Option<i64>,
+        last_look: Option<i64>,
         nine: &dyn Fn(&str) -> Option<i64>,
     ) -> Result<Tick, StoreError> {
         let err = StoreError::sqlite;
@@ -114,7 +122,8 @@ impl Store {
                 delete_row(&tx, row.id)?;
                 continue;
             };
-            let late_now = now - row.due > LATE_AFTER;
+            let missed = last_look.is_none_or(|looked| looked < row.due);
+            let late_now = missed && now - row.due > LATE_AFTER;
             if let Some(id) = record_return(&tx, key, &row)? {
                 mark_back(&tx, &row.identity, now, row.due, late_now)?;
                 returned.push(id);
