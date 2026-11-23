@@ -65,6 +65,7 @@ pub(super) fn accept_loop(listener: &TcpListener, target: SocketAddr, shared: &A
                 client,
                 server,
                 frozen: false,
+                held: None,
                 cut: false,
                 watched: Vec::new(),
                 budget,
@@ -296,21 +297,33 @@ fn cut(shared: &Shared, conn: u64) {
     shared.changed.notify_all();
 }
 
-/// Decides on a piece, under the lock, after waiting out a freeze; gives
-/// the delay to keep before acting on it.
+/// Decides on a piece, under the lock, after waiting out a freeze and a
+/// cue; gives the delay to keep before acting on it.
 fn judge(shared: &Shared, conn: u64, direction: Direction, piece: Piece) -> (Verdict, Duration) {
     let mut state = shared.lock();
+    let mut recorded = false;
     loop {
         match state.conns.get(&conn) {
             None => return (Verdict::Stop, Duration::ZERO),
             Some(c) if c.cut => return (Verdict::Stop, Duration::ZERO),
-            Some(c) if c.frozen => {
+            Some(c) if c.frozen || (direction == Direction::ToServer && c.held.is_some()) => {
                 state = shared
                     .changed
                     .wait(state)
                     .unwrap_or_else(|e| e.into_inner());
             }
-            Some(_) => break,
+            Some(_) if recorded => break,
+            Some(_) => {
+                // A command is recorded once, then may wait on cue.
+                recorded = true;
+                if direction == Direction::ToServer
+                    && piece.starts_line
+                    && let Some((tag, command)) = command(&piece.bytes)
+                    && record_command(&mut state, conn, &piece.bytes, tag, command)
+                {
+                    shared.changed.notify_all();
+                }
+            }
         }
     }
     let State {
@@ -332,20 +345,6 @@ fn judge(shared: &Shared, conn: u64, direction: Direction, piece: Piece) -> (Ver
             if piece.starts_line
                 && let Some((tag, command)) = command(&piece.bytes)
             {
-                let line = if matches!(command.as_str(), "LOGIN" | "AUTHENTICATE") {
-                    format!("{tag} {command}")
-                } else {
-                    String::from_utf8_lossy(&piece.bytes).trim_end().to_owned()
-                };
-                c.current = Some(commands.len());
-                commands.push(Command {
-                    conn,
-                    tag: tag.clone(),
-                    verb: command.clone(),
-                    line,
-                    at: Instant::now(),
-                    to_client: 0,
-                });
                 if let Some(i) = answer_no.iter().position(|(d, _)| *d == command) {
                     let (_, words) = answer_no.remove(i);
                     record.push(Event::AnsweredNo {
@@ -423,4 +422,51 @@ fn judge(shared: &Shared, conn: u64, direction: Direction, piece: Piece) -> (Ver
             (Verdict::Pass(piece), delay)
         }
     }
+}
+
+/// Records a client's command as the connection's current one; holds it
+/// when a cue names it. Whether it is held.
+fn record_command(
+    state: &mut State,
+    conn: u64,
+    bytes: &[u8],
+    tag: String,
+    command: String,
+) -> bool {
+    let State {
+        conns,
+        record,
+        commands,
+        hold,
+        ..
+    } = state;
+    let Some(c) = conns.get_mut(&conn) else {
+        return false;
+    };
+    let text = String::from_utf8_lossy(bytes);
+    let line = if matches!(command.as_str(), "LOGIN" | "AUTHENTICATE") {
+        format!("{tag} {command}")
+    } else {
+        text.trim_end().to_owned()
+    };
+    c.current = Some(commands.len());
+    commands.push(Command {
+        conn,
+        tag: tag.clone(),
+        verb: command.clone(),
+        line,
+        at: Instant::now(),
+        to_client: 0,
+    });
+    let upper = text.to_ascii_uppercase();
+    let Some(i) = hold
+        .iter()
+        .position(|(verb, words)| *verb == command && upper.contains(words.as_str()))
+    else {
+        return false;
+    };
+    hold.remove(i);
+    c.held = c.current;
+    record.push(Event::Held { conn, tag, command });
+    true
 }

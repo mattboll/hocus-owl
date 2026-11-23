@@ -55,6 +55,7 @@ both! {
     a_frozen_connection_stays_open_and_silent, a_frozen_connection_stays_open_and_silent_under_gmail;
     new_connections_refused_or_limited, new_connections_refused_or_limited_under_gmail;
     a_connection_is_cut_after_its_byte_budget, a_connection_is_cut_after_its_byte_budget_under_gmail;
+    the_phone_acts_while_a_command_waits_on_cue, the_phone_acts_while_a_command_waits_on_cue_under_gmail;
 }
 
 mod cases {
@@ -245,6 +246,44 @@ mod cases {
                 conn: 1,
                 bytes: 100
             }
+        );
+    }
+
+    /// S29's tool: the next `UID MOVE` waits before the server while "the
+    /// phone" acts, then goes on; once only.
+    pub(super) fn the_phone_acts_while_a_command_waits_on_cue(layer: Layer) {
+        let sandbox = Sandbox::new();
+        let dovecot = layer.dovecot(&sandbox);
+        dovecot.seed_fixture("INBOX", "three");
+        let proxy = layer.proxy(&dovecot);
+        let mut raw = Raw::login(proxy.addr());
+        raw.command("s1", "SELECT INBOX");
+
+        proxy.hold("UID MOVE", "");
+        raw.send("m1 UID MOVE 1 Archive");
+        let held = proxy.held();
+        assert_eq!((held.tag.as_str(), held.verb.as_str()), ("m1", "UID MOVE"));
+        assert!(raw.silent_for(Duration::from_millis(300)));
+        assert_eq!(dovecot.uids("INBOX"), [1, 2, 3], "not on the server yet");
+        dovecot.phone().flag("INBOX", 1, "\\Flagged");
+        proxy.release();
+        let answer = raw.command("n1", "NOOP");
+        assert!(answer.iter().any(|l| l.starts_with("m1 OK")), "{answer:?}");
+        assert_eq!(dovecot.flags("Archive", 1).unwrap(), ["\\Flagged"]);
+
+        let answer = raw.command("m2", "UID MOVE 2 Archive");
+        assert!(answer.last().unwrap().starts_with("m2 OK"), "{answer:?}");
+        assert_eq!(
+            proxy.record(),
+            [
+                Event::Accepted { conn: 1 },
+                Event::Held {
+                    conn: 1,
+                    tag: "m1".into(),
+                    command: "UID MOVE".into()
+                },
+                Event::Released { conn: 1 },
+            ]
         );
     }
 }
