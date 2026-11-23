@@ -56,10 +56,15 @@ pub(super) fn gmail_labels(
         Some("Sent") => Some("\\Sent"),
         _ => None,
     };
-    let kept = [(SENT_HOME, "\\Sent"), (DRAFT_HOME, "\\Draft")]
-        .into_iter()
-        .filter(|(home, label)| has(home) && place != Some(label))
-        .map(|(_, label)| label.to_owned());
+    // A draft moved to the Trash keeps its `\\Draft` label (spike 7): the
+    // `\\Draft` flag every APPEND to Drafts sets says it.
+    let kept = [
+        ("\\Sent", has(SENT_HOME)),
+        ("\\Draft", has(DRAFT_HOME) || has("\\Draft")),
+    ]
+    .into_iter()
+    .filter(|(label, kept)| *kept && place != Some(label))
+    .map(|(label, _)| label.to_owned());
     let labels: Vec<String> = place
         .map(str::to_owned)
         .into_iter()

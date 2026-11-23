@@ -55,6 +55,9 @@ pub(super) struct Framer {
     line: Vec<u8>,
     starts_line: bool,
     literal: u64,
+    /// Each read passed whole, as a literal's bytes are: never a line, never
+    /// held back for its end (TLS, [`super::Proxy::smtp`]).
+    opaque: bool,
 }
 
 impl Default for Framer {
@@ -63,12 +66,31 @@ impl Default for Framer {
             line: Vec::new(),
             starts_line: true,
             literal: 0,
+            opaque: false,
         }
     }
 }
 
 impl Framer {
+    pub(super) fn opaque() -> Framer {
+        Framer {
+            opaque: true,
+            ..Framer::default()
+        }
+    }
+
     pub(super) fn push(&mut self, mut data: &[u8], out: &mut Vec<Piece>) {
+        if self.opaque {
+            if !data.is_empty() {
+                out.push(Piece {
+                    bytes: data.to_vec(),
+                    starts_line: false,
+                    literal: true,
+                    ends: false,
+                });
+            }
+            return;
+        }
         while !data.is_empty() {
             if self.literal > 0 {
                 let take = data.len().min(self.literal as usize);
@@ -178,6 +200,18 @@ mod tests {
                 ("a2 NOOP\r\n".to_owned(), true),
             ]
         );
+    }
+
+    #[test]
+    fn an_opaque_way_passes_each_read_whole() {
+        let mut framer = Framer::opaque();
+        let mut out = Vec::new();
+        // TLS's bytes: no line end held back, no literal read in them.
+        framer.push(b"\x16\x03\x01{5}\r\nno end", &mut out);
+        framer.push(b"", &mut out);
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].bytes, b"\x16\x03\x01{5}\r\nno end");
+        assert!(!out[0].starts_line && !out[0].ends);
     }
 
     #[test]

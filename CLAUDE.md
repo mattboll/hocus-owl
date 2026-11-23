@@ -200,11 +200,38 @@ Mail it archives. Not Gmail's: a message entering or leaving INBOX gets a
 new All Mail UID (the client hears `EXPUNGE`, `EXISTS`); the layer still
 takes the former UID in `UID FETCH`, `STORE` and `MOVE`. Find messages by
 `X-GM-MSGID` (`dovecot.msgid`), not by an All Mail UID kept across such a
-change.
+change. Its drafts (writing.md section 14): an `APPEND` to Drafts is
+`\Draft` in All Mail, answered `[APPENDUID v uid] (Success)`, and joins
+the thread of the mail its `In-Reply-To`/`References` name (until then
+the layer's answers to other connections wait); `UID SEARCH X-GM-RAW
+"rfc822msgid:<id>"`; `EXPUNGE`, `UID EXPUNGE` and `CLOSE` in Drafts answer
+OK and leave the draft, `\Deleted`; `APPENDLIMIT=35651584` after login;
+"the phone" replaces a draft as Gmail's web page does
+(`proxy.gmail_layer().replace_draft(&dovecot, uid, bytes)`: a new
+`X-GM-MSGID` in the same thread, the old one expunged).
 `FakeGoa::start(&bus, [GoaAccount::google(id, identity)])` serves
 `org.gnome.OnlineAccounts` on a private bus only (`set_mail_disabled`,
 `set_attention_needed`, `revoke`, `sign_in_again`, `remove`); its
 `tokens()` are the layer's.
+
+SMTP (writing.md section 14): `Smtp::start(SmtpSetup { tokens, .. })`
+is a scripted responder of ours on 127.0.0.1, TLS from the first byte
+(`SmtpTls::Implicit`, or `StartTls`) with a certificate of its own
+(`certificate_der()`, `certificate_pem()`, for `localhost` and
+`127.0.0.1`), `SIZE` (`GMAIL_SIZE` by default), `AUTH XOAUTH2` against
+the tokens and `AUTH PLAIN` as `owl`/`owl-bench`; it delivers nowhere.
+`Smtp::gmail(setup, &proxy, &dovecot)` files each message it keeps into
+Sent, `\Seen`, threaded through the proxy's Gmail layer (Gmail's own
+copy); `Smtp::start` keeps none (a plain server). The test scripts each
+step (`Step::Greeting`, `Ehlo`, `Auth`, `Mail`, `Rcpt`, `Data`, `Dot`)
+with `smtp.script(step, Act::Answer("451 4.3.0 …"))`, `Act::Delay`,
+`Act::Cut`, and at the final dot `Act::CutKept` (kept, unanswered:
+SYNC-20); `script_where(step, "bob@example.org", act)` for the session
+whose lines hold those words; and reads `lines()` (each with its answer,
+an `AUTH`'s secret never), `messages()` (envelope, bytes, `Fate`, the
+UID `filed` in Sent), `wait_for`. `Proxy::smtp(smtp.addr())` puts the
+fault proxy in front, reading nothing of SMTP: its byte and connection
+faults only.
 
 For the copy's tests: `dovecot.append(mailbox, &[(bytes, date)])` seeds
 thousands of messages with their INTERNALDATE in one connection,

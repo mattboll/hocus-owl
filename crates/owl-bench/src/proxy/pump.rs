@@ -58,7 +58,7 @@ pub(super) fn accept_loop(listener: &TcpListener, target: SocketAddr, shared: &A
         let gmail = state
             .gmail
             .as_ref()
-            .map(|_| gmail_layer::Session::default());
+            .map(|_| gmail_layer::Session::new(conn));
         state.conns.insert(
             conn,
             Conn {
@@ -125,7 +125,11 @@ struct Ends {
 
 /// One way of one connection.
 fn pump(shared: &Shared, conn: u64, direction: Direction, mut from: TcpStream, ends: Ends) {
-    let mut framer = Framer::default();
+    let mut framer = if shared.lock().opaque {
+        Framer::opaque()
+    } else {
+        Framer::default()
+    };
     let mut buf = vec![0u8; 16 * 1024];
     let mut pieces = Vec::new();
     let mut ended_by_client = false;
@@ -189,6 +193,10 @@ fn pump(shared: &Shared, conn: u64, direction: Direction, mut from: TcpStream, e
         if c.ways == 0 {
             state.conns.remove(&conn);
             state.record.push(Event::Closed { conn });
+            // An APPEND whose answer never came holds nothing any more.
+            if let Some(settings) = state.gmail.as_mut() {
+                settings.release_all(gmail_layer::Hold::Conn(conn));
+            }
         }
     }
     shared.changed.notify_all();
@@ -253,7 +261,14 @@ fn act(shared: &Shared, conn: u64, job: Job, ends: &Ends) -> bool {
         let State { conns, gmail, .. } = &mut *state;
         if let Some(settings) = gmail {
             settings.moved(&acted.moved);
+            if let Some((new, reference)) = acted.joined {
+                settings.join(new, reference);
+            }
+            if acted.release {
+                settings.release(gmail_layer::Hold::Conn(conn));
+            }
         }
+        shared.changed.notify_all();
         if let Some((tag, pending)) = acted.pending
             && let Some(session) = conns.get_mut(&conn).and_then(|c| c.gmail.as_mut())
         {
@@ -309,17 +324,31 @@ fn layer_up(shared: &Shared, conn: u64, piece: Piece) -> Vec<Out> {
 }
 
 /// The whole answers the Gmail layer makes of a piece from the server; the
-/// piece as it is without the layer.
+/// piece as it is without the layer. While a new message's thread is being
+/// set by another connection's APPEND or by the bench, the piece waits: no
+/// answer tells of the message before its thread is right.
 fn layer_down(shared: &Shared, conn: u64, piece: Piece) -> gmail_layer::Down {
     let mut state = shared.lock();
+    while !state.stopping
+        && state.conns.get(&conn).is_some_and(|c| !c.cut)
+        && state.gmail.as_ref().is_some_and(|s| s.waits(conn))
+    {
+        state = shared
+            .changed
+            .wait(state)
+            .unwrap_or_else(|e| e.into_inner());
+    }
     let State { conns, gmail, .. } = &mut *state;
-    match (gmail, conns.get_mut(&conn).and_then(|c| c.gmail.as_mut())) {
+    let down = match (gmail, conns.get_mut(&conn).and_then(|c| c.gmail.as_mut())) {
         (Some(settings), Some(session)) => gmail_layer::down(settings, session, piece),
         _ => gmail_layer::Down {
             pieces: vec![piece],
             act: None,
         },
-    }
+    };
+    // An APPEND refused releases its hold here.
+    shared.changed.notify_all();
+    down
 }
 
 fn cut(shared: &Shared, conn: u64) {

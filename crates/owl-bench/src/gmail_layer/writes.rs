@@ -30,6 +30,7 @@ use std::collections::HashMap;
 use std::net::SocketAddr;
 
 use super::backstage::{Backstage, Message};
+use super::drafts;
 use super::labels::{DRAFT_HOME, SENT_HOME, from_client, gmail_labels, is_label, label_keyword};
 use super::lexer::{astring, value_end, word_end};
 use super::{Pending, line};
@@ -64,6 +65,14 @@ pub(super) enum What {
     Untrash,
     /// `UID SEARCH X-GM-MSGID msgid` in Dovecot's `mailbox`.
     Search { msgid: u64, mailbox: String },
+    /// An `APPEND` to Drafts answered `[APPENDUID validity uid]`: the draft
+    /// threaded by its references, then Gmail's answer; the connection's
+    /// hold released if `release` ([`super::Hold`]).
+    Appended {
+        validity: u32,
+        uid: u32,
+        release: bool,
+    },
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -84,6 +93,10 @@ pub(crate) struct Acted {
     pub(crate) server: Vec<u8>,
     pub(crate) pending: Option<(String, Pending)>,
     pub(crate) moved: Vec<(u32, u32)>,
+    /// A new message's Gmail id, and the one whose thread it joins.
+    pub(crate) joined: Option<(u64, u64)>,
+    /// The connection's hold on the layer's answers ends.
+    pub(crate) release: bool,
 }
 
 /// What the layer makes of a `UID STORE`.
@@ -331,10 +344,29 @@ pub(crate) fn act(job: Job, target: SocketAddr) -> Acted {
         What::Trash => trash(&mut stage, &job),
         What::Untrash => untrash(&mut stage, &job),
         What::Search { msgid, mailbox } => search(&mut stage, &job.tag, *msgid, mailbox),
+        What::Appended {
+            validity,
+            uid,
+            release,
+        } => drafts::thread_appended(&mut stage, &job.tag, *validity, *uid, *release),
     });
     done.unwrap_or_else(|why| {
         let words = format!("{tag} NO [SERVERBUG] The bench's Gmail layer: {why}");
         match job.what {
+            // The draft is on the server: the client hears so, unthreaded,
+            // and the test's own output says why.
+            What::Appended {
+                validity,
+                uid,
+                release,
+            } => {
+                eprintln!("the bench's Gmail layer could not thread draft {uid}: {why}");
+                Acted {
+                    client: drafts::appended_answer(&tag, validity, uid),
+                    release,
+                    ..Acted::default()
+                }
+            }
             // Nothing sent to Dovecot yet: the client's answer is the
             // layer's.
             What::Trash | What::Search { .. } => Acted {
