@@ -117,6 +117,19 @@ command builds: the full suite's build (`--workspace`) compiles all three
 into the programs it builds too; they add code only, which the programs
 never call.
 
+The gesture path (triage.md): the window's or an agent's request on the
+link (`gesture`, `opened`, `undo`, `retry`, `drop`; `trash` and `untrash`
+the user's alone), then the daemon's writer records it in the store's
+journal (`Store::record`: its targets, each message's attributes as they
+were, the agent's `agents-do` right and pace checked in the same
+transaction, never on a set-apart conversation) and rings the sender,
+which alone sends it. The store shows a record at once (`Store::view`,
+and the search's waiting view: `is:`, `in:inbox`, the Trash); undo
+writes a new record from what is still ours. Its tests: owl-store's
+`gestures::`, `later::`, `erase::`, `important::`; the daemon's
+`gestures::`; owl-mcp's `tidy::` (the nine tidying tools); the window's
+`triage::` and `later::`.
+
 Gestures reach a server only through `owl-imap`'s `GestureSession`
 (`connect_gestures`), used by the sender alone: its connection's guard
 reads each changing command's arguments, in every build, and refuses
@@ -253,7 +266,8 @@ Their tests: owl-store's and owl-sync's `apart::`, the daemon's `apart::`.
 
 The MCP server (search-mcp.md section 5, crate `owl-mcp`, on rmcp) is
 `hocus-owl mcp --agent NAME`, on stdin and stdout, its logs on stderr: the
-seven reading tools, each one request on the link under an `mcp` hello,
+seven reading tools and the nine tidying ones (triage.md section 10, under
+the account's `agents-do`), each one request on the link under an `mcp` hello,
 its answer one JSON text block, a refusal an `isError` result in the
 background process's words. It opens no store and never starts the
 background process: without one, each tool says so and the next call
@@ -296,10 +310,18 @@ hand in Gmail's web page. `owl-sync`'s (`tests/gmail.rs`) copy into the
 test's sandbox, and keep up on the default schedule (a new mail within
 a minute is IDLE's, the delay printed); `owl-mcp`'s `gmail::mcp_reads`
 has the background process copy it (on the developer's session bus, for GNOME's accounts
-only), then reads it through `hocus-owl mcp`. Their "phone"
-(`owl_bench::GmailPhone`, a raw IMAP client) appends a small mail and
-sets the test label on it, as copy.md section 13 allows. Run them on
-purpose only (about an hour):
+only), then reads it through `hocus-owl mcp`. `owl-sync`'s
+`gmail::gestures::` (triage.md section 14) send each gesture with the
+sender on mails the phone appends, read each back from a second
+connection, and end with the wire's counts free of `EXPUNGE` and `CLOSE`:
+a whole conversation, Non lu, Plus tard back in two minutes then its
+label removed, the mark, the Trash and back, `UNCHANGEDSINCE`, the phone
+archiving while we mark read, the runner sending on its watch
+connection. Their "phone" (`owl_bench::GmailPhone`, a raw IMAP client)
+appends a small mail, sets the test label on it, or archives it, as
+copy.md section 13 and triage.md section 14 allow. Run them on purpose
+only (about an hour; the gestures alone, `gmail::gestures::`, about ten
+minutes):
 
 ```sh
 OWL_TEST_GMAIL=<the test account's address> cargo nextest run --run-ignored only gmail::
