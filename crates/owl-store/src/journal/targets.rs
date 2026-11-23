@@ -472,10 +472,11 @@ pub(super) fn select(
             }
         }
         GestureKind::MarkUnread => {
-            // The newest message of each conversation (section 2): the
-            // phone shows the conversation unread.
+            // The newest message received of each conversation, never one
+            // the user sent (section 2): the phone shows the conversation
+            // unread, and so does a plain server's INBOX.
             let mut newest: HashMap<i64, &Member> = HashMap::new();
-            for m in members.iter().filter(|m| m.live()) {
+            for m in members.iter().filter(|m| m.live() && !m.sent) {
                 let slot = newest.entry(m.conversation).or_insert(m);
                 if (m.date, m.id) > (slot.date, slot.id) {
                     *slot = m;

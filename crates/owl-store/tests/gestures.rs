@@ -126,11 +126,9 @@ fn each_kind_records_the_messages_it_touches_as_they_were() {
             gesture(GestureKind::MarkRead, THREE),
             vec![(2, was([(SEEN, false)]))],
         ),
-        // The newest message: the reply.
-        (
-            gesture(GestureKind::MarkUnread, THREE),
-            vec![(3, was([(SEEN, true)]))],
-        ),
+        // The newest message received is unread already; the reply,
+        // newer, is the user's: nothing.
+        (gesture(GestureKind::MarkUnread, THREE), vec![]),
         // Read, and out of the inbox: the reply, read and out of it, is
         // not touched.
         (
@@ -236,6 +234,17 @@ fn each_kind_records_the_messages_it_touches_as_they_were() {
         };
         assert_eq!(state, wanted, "{}", gesture.kind.name());
     }
+}
+
+#[test]
+fn mark_unread_marks_the_newest_message_received() {
+    let bench = Bench::new();
+    let mut store = seed(&bench);
+    // Read on the phone: the reply stays the newest, but is the user's.
+    phone(&bench, "UPDATE messages SET flags = '\\Seen' WHERE id = 2;");
+    let unread = record(&mut store, &gesture(GestureKind::MarkUnread, THREE));
+    assert_eq!(targets(&store, unread), [(2, was([(SEEN, true)]))]);
+    assert!(store.view(LocalId(3)).unwrap().unwrap().seen, "the reply");
 }
 
 #[test]
@@ -409,14 +418,14 @@ fn each_target_has_its_outcome() {
     assert_eq!(r.state, RecordState::Done);
     assert_eq!(r.targets[1].state, TargetState::Moot);
     // A record not out is never settled: one cancelled never left.
-    let read = record(&mut store, &gesture(GestureKind::MarkUnread, THREE));
+    let read = record(&mut store, &gesture(GestureKind::MarkRead, THREE));
     store.undo(&Who::user(), &TIDY).unwrap();
     assert_eq!(
         store.record_of(read).unwrap().unwrap().state,
         RecordState::Cancelled
     );
     let done = Outcome {
-        message: LocalId(3),
+        message: LocalId(2),
         result: TargetResult::Done,
         sent_to: None,
         modseq: None,
@@ -424,7 +433,7 @@ fn each_target_has_its_outcome() {
     assert_eq!(store.settle(read, &[done]).unwrap(), None);
     assert!(store.begin(read).unwrap().is_none());
     assert!(
-        store.view(LocalId(3)).unwrap().unwrap().seen,
+        !store.view(LocalId(2)).unwrap().unwrap().seen,
         "nothing written"
     );
 }
@@ -746,7 +755,7 @@ fn the_kill_switch_cancels_agents_waiting_records() {
     )
     .unwrap();
     store.begin(out).unwrap().unwrap();
-    let users = record(&mut store, &gesture(GestureKind::MarkUnread, THREE));
+    let users = record(&mut store, &gesture(GestureKind::MoveToInbox, ARCHIVED));
 
     assert_eq!(store.cancel_agents().unwrap(), [waiting]);
     let state = |id| store.record_of(id).unwrap().unwrap().state;
