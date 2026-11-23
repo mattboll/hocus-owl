@@ -7,7 +7,7 @@ use iced::widget::scrollable::AbsoluteOffset;
 use owl_link::{AccountRights, Request as LinkRequest};
 use owl_reader::{Body as ReaderBody, ErrorCode, Event, Load, PointerKind, Request, Theme};
 use owl_types::LocalId;
-use owl_words::reader as words;
+use owl_words::{Lang, reader as words};
 
 use super::page::Tile;
 use super::{
@@ -689,6 +689,41 @@ impl Reader {
                 }
             },
         )
+    }
+
+    /// "Pas pour les agents"'s choices, each its key for screen readers
+    /// and its words: this mail, its sender, its domain (not a public
+    /// webmail's).
+    pub(super) fn apart_choices(&self, lang: Lang) -> Vec<(&'static str, String, Apart)> {
+        let mut choices = vec![(
+            "apart:mail",
+            words::THIS_MAIL.get(lang).to_owned(),
+            Apart::Mail,
+        )];
+        let from = self
+            .shown
+            .as_ref()
+            .and_then(|s| s.mails.last())
+            .and_then(|m| m.read.from.first())
+            .map(|f| f.address.to_ascii_lowercase());
+        if let Some(from) = from {
+            choices.push((
+                "apart:sender",
+                words::all_from(lang, from.clone()),
+                Apart::Sender(from.clone()),
+            ));
+            if let Some((_, domain)) = from.rsplit_once('@')
+                && !files::webmail(domain)
+            {
+                let domain = format!("@{domain}");
+                choices.push((
+                    "apart:domain",
+                    words::all_from(lang, domain.clone()),
+                    Apart::Domain(domain),
+                ));
+            }
+        }
+        choices
     }
 
     /// "Pas pour les agents": the mail by hand (`set_apart`), or its

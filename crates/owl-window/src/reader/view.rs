@@ -579,30 +579,8 @@ impl Reader {
                 })
                 .into()
         };
-        options = options.push(option(
-            words::THIS_MAIL.get(lang).to_owned(),
-            Msg::ApartChosen(super::Apart::Mail),
-        ));
-        let from = self
-            .shown
-            .as_ref()
-            .and_then(|s| s.mails.last())
-            .and_then(|m| m.read.from.first())
-            .map(|f| f.address.to_ascii_lowercase());
-        if let Some(from) = from {
-            options = options.push(option(
-                words::all_from(lang, from.clone()),
-                Msg::ApartChosen(super::Apart::Sender(from.clone())),
-            ));
-            if let Some((_, domain)) = from.rsplit_once('@')
-                && !files::webmail(domain)
-            {
-                let domain = format!("@{domain}");
-                options = options.push(option(
-                    words::all_from(lang, domain.clone()),
-                    Msg::ApartChosen(super::Apart::Domain(domain)),
-                ));
-            }
+        for (_, label, apart) in self.apart_choices(lang) {
+            options = options.push(option(label, Msg::ApartChosen(apart)));
         }
         let (menu, rim, shadow) = (t.menu, t.ctlrim, t.shadow);
         container(options)
