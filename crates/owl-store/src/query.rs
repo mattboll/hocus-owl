@@ -459,152 +459,25 @@ pub(crate) fn build(
     }
     let mut candidates = Vec::new();
     let mut wheres = vec![format!("m.id <= {}", bind.add(snapshot))];
-    let needs = |f: fn(&Term) -> bool| query.parts.iter().any(|p| f(&p.term));
-    let mailboxes = Mailboxes::read(db)?;
-    let waiting = if needs(|t| matches!(t, Term::Is(_) | Term::In(Place::Inbox))) {
-        Waiting::read(db)?
-    } else {
-        Waiting::default()
-    };
-    let labels: Vec<(String, String)> = if needs(|t| matches!(t, Term::Label(_))) {
-        let mut statement = db
-            .prepare_cached("SELECT DISTINCT label FROM labels")
-            .map_err(StoreError::sqlite("reading the labels"))?;
-        statement
-            .query_map([], |r| r.get::<_, String>(0))
-            .and_then(|rows| rows.collect::<Result<Vec<_>, _>>())
-            .map_err(StoreError::sqlite("reading the labels"))?
-            .into_iter()
-            .map(|l| (label_key(&l), l))
-            .collect()
-    } else {
-        Vec::new()
-    };
-    let label = |name: &str, bind: &mut Bind| {
-        format!(
-            "EXISTS (SELECT 1 FROM labels g WHERE g.message = m.id AND g.label = {})",
-            bind.add(name.to_owned())
-        )
-    };
-
+    let known = Known::read(db, query)?;
     for part in &query.parts {
         // FTS5's parts: a match, kept as a candidate set when it must
         // hold, an exclusion when it must not.
-        let fts = match &part.term {
-            Term::Text(text) => fts_term(text).map(|term| {
-                let p = bind.add(term);
-                format!(
-                    "SELECT rowid FROM fts_messages WHERE fts_messages MATCH {p}
-                     UNION SELECT a.message FROM fts_attachments f
-                           JOIN attachments a ON a.id = f.rowid
-                     WHERE fts_attachments MATCH {p}"
-                )
-            }),
-            Term::Field(field, text) => fts_term(text).map(|term| {
-                let column = match field {
-                    Field::From => "sender",
-                    Field::To => "recipients",
-                    Field::Subject => "subject",
-                    Field::Filename => "attachments",
-                };
-                let p = bind.add(format!("{column} : {term}"));
-                format!("SELECT rowid FROM fts_messages WHERE fts_messages MATCH {p}")
-            }),
-            _ => None,
-        };
-        if let Some(sub) = fts {
+        if let Some(sub) = fts_select(&part.term, &mut bind) {
             if part.negated {
                 wheres.push(format!("m.id NOT IN ({sub})"));
             } else {
                 candidates.push(format!("SELECT * FROM ({sub})"));
             }
-            continue;
-        }
-        let condition = match &part.term {
-            // Nothing left to look for once folded: it holds for all.
-            Term::Text(_) | Term::Field(..) => continue,
-            Term::HasAttachment => {
-                "EXISTS (SELECT 1 FROM attachments a WHERE a.message = m.id)".to_owned()
-            }
-            Term::Is(state) => {
-                let server = format!(
-                    "instr(' ' || m.flags || ' ', {}) > 0",
-                    bind.add(format!(" {SEEN} "))
-                );
-                let seen = view(&waiting.seen, server);
-                match state {
-                    State::Read => seen,
-                    State::Unread => format!("NOT ({seen})"),
-                }
-            }
-            Term::In(place) => match place {
-                Place::Inbox => {
-                    let server = format!(
-                        "{} OR {}",
-                        label(INBOX, &mut bind),
-                        located(&mailboxes.inbox)
-                    );
-                    view(&waiting.inbox, server)
-                }
-                Place::Sent => format!(
-                    "{} OR {}",
-                    label("\\Sent", &mut bind),
-                    located(&mailboxes.sent)
-                ),
-                Place::Drafts => format!(
-                    "{} OR {}",
-                    label("\\Draft", &mut bind),
-                    located(&mailboxes.drafts)
-                ),
-                Place::Trash => located(&mailboxes.trash),
-                Place::Spam => located(&mailboxes.spam),
-                Place::Anywhere => "1".to_owned(),
-            },
-            Term::Label(value) => {
-                let key = label_key(value);
-                let names: Vec<String> = labels
-                    .iter()
-                    .filter(|(k, _)| *k == key)
-                    .map(|(_, name)| bind.add(name.clone()))
-                    .collect();
-                if names.is_empty() {
-                    "0".to_owned()
-                } else {
-                    format!(
-                        "EXISTS (SELECT 1 FROM labels g WHERE g.message = m.id AND g.label IN ({}))",
-                        names.join(",")
-                    )
-                }
-            }
-            Term::Before(day) => format!("m.internal_date < {}", bind.add(day_start(db, *day)?)),
-            Term::After(day) => format!("m.internal_date >= {}", bind.add(day_start(db, *day)?)),
-        };
-        wheres.push(if part.negated {
-            format!("NOT ({condition})")
-        } else {
-            format!("({condition})")
-        });
-    }
-
-    // Trash and spam stay out unless asked for, as in Gmail.
-    let asks_for_bins = query.parts.iter().any(|p| {
-        !p.negated
-            && matches!(
-                p.term,
-                Term::In(Place::Trash | Place::Spam | Place::Anywhere)
-            )
-    });
-    if !asks_for_bins {
-        let bins: Vec<i64> = mailboxes
-            .trash
-            .iter()
-            .chain(&mailboxes.spam)
-            .copied()
-            .collect();
-        if !bins.is_empty() {
-            wheres.push(format!("NOT {}", located(&bins)));
+        } else if let Some(condition) = condition(db, &part.term, &known, &mut bind)? {
+            wheres.push(if part.negated {
+                format!("NOT ({condition})")
+            } else {
+                format!("({condition})")
+            });
         }
     }
+    wheres.extend(bins_out(query, &known.mailboxes));
     if let Some((mask, _)) = apart
         && query.parts.iter().any(|p| reads_content(&p.term))
     {
@@ -635,6 +508,167 @@ pub(crate) fn build(
         wheres.join(" AND ")
     ));
     Ok(Built { ctes, bind: bind.0 })
+}
+
+/// What a query's parts are read against, read once a search, and only
+/// what its parts need.
+struct Known {
+    mailboxes: Mailboxes,
+    /// The gestures waiting to be sent, for `is:` and `in:inbox`.
+    waiting: Waiting,
+    /// Every label, by its key, for `label:`.
+    labels: Vec<(String, String)>,
+}
+
+impl Known {
+    fn read(db: &Connection, query: &Query) -> Result<Known, StoreError> {
+        let needs = |f: fn(&Term) -> bool| query.parts.iter().any(|p| f(&p.term));
+        let mailboxes = Mailboxes::read(db)?;
+        let waiting = if needs(|t| matches!(t, Term::Is(_) | Term::In(Place::Inbox))) {
+            Waiting::read(db)?
+        } else {
+            Waiting::default()
+        };
+        let labels = if needs(|t| matches!(t, Term::Label(_))) {
+            let mut statement = db
+                .prepare_cached("SELECT DISTINCT label FROM labels")
+                .map_err(StoreError::sqlite("reading the labels"))?;
+            statement
+                .query_map([], |r| r.get::<_, String>(0))
+                .and_then(|rows| rows.collect::<Result<Vec<_>, _>>())
+                .map_err(StoreError::sqlite("reading the labels"))?
+                .into_iter()
+                .map(|l| (label_key(&l), l))
+                .collect()
+        } else {
+            Vec::new()
+        };
+        Ok(Known {
+            mailboxes,
+            waiting,
+            labels,
+        })
+    }
+}
+
+/// A text part's FTS5 select: the messages it matches. `None` for every
+/// other part, and for text with nothing left to look for once folded.
+fn fts_select(term: &Term, bind: &mut Bind) -> Option<String> {
+    match term {
+        Term::Text(text) => fts_term(text).map(|term| {
+            let p = bind.add(term);
+            format!(
+                "SELECT rowid FROM fts_messages WHERE fts_messages MATCH {p}
+                 UNION SELECT a.message FROM fts_attachments f
+                       JOIN attachments a ON a.id = f.rowid
+                 WHERE fts_attachments MATCH {p}"
+            )
+        }),
+        Term::Field(field, text) => fts_term(text).map(|term| {
+            let column = match field {
+                Field::From => "sender",
+                Field::To => "recipients",
+                Field::Subject => "subject",
+                Field::Filename => "attachments",
+            };
+            let p = bind.add(format!("{column} : {term}"));
+            format!("SELECT rowid FROM fts_messages WHERE fts_messages MATCH {p}")
+        }),
+        _ => None,
+    }
+}
+
+/// A part's condition on the message `m`, for every part but FTS5's;
+/// `None` when it holds for all (text with nothing left once folded).
+fn condition(
+    db: &Connection,
+    term: &Term,
+    known: &Known,
+    bind: &mut Bind,
+) -> Result<Option<String>, StoreError> {
+    let mailboxes = &known.mailboxes;
+    let condition = match term {
+        Term::Text(_) | Term::Field(..) => return Ok(None),
+        Term::HasAttachment => {
+            "EXISTS (SELECT 1 FROM attachments a WHERE a.message = m.id)".to_owned()
+        }
+        Term::Is(state) => {
+            let server = format!(
+                "instr(' ' || m.flags || ' ', {}) > 0",
+                bind.add(format!(" {SEEN} "))
+            );
+            let seen = view(&known.waiting.seen, server);
+            match state {
+                State::Read => seen,
+                State::Unread => format!("NOT ({seen})"),
+            }
+        }
+        Term::In(place) => match place {
+            Place::Inbox => {
+                let server = format!("{} OR {}", labelled(INBOX, bind), located(&mailboxes.inbox));
+                view(&known.waiting.inbox, server)
+            }
+            Place::Sent => format!(
+                "{} OR {}",
+                labelled("\\Sent", bind),
+                located(&mailboxes.sent)
+            ),
+            Place::Drafts => format!(
+                "{} OR {}",
+                labelled("\\Draft", bind),
+                located(&mailboxes.drafts)
+            ),
+            Place::Trash => located(&mailboxes.trash),
+            Place::Spam => located(&mailboxes.spam),
+            Place::Anywhere => "1".to_owned(),
+        },
+        Term::Label(value) => {
+            let key = label_key(value);
+            let names: Vec<String> = known
+                .labels
+                .iter()
+                .filter(|(k, _)| *k == key)
+                .map(|(_, name)| bind.add(name.clone()))
+                .collect();
+            if names.is_empty() {
+                "0".to_owned()
+            } else {
+                format!(
+                    "EXISTS (SELECT 1 FROM labels g WHERE g.message = m.id AND g.label IN ({}))",
+                    names.join(",")
+                )
+            }
+        }
+        Term::Before(day) => format!("m.internal_date < {}", bind.add(day_start(db, *day)?)),
+        Term::After(day) => format!("m.internal_date >= {}", bind.add(day_start(db, *day)?)),
+    };
+    Ok(Some(condition))
+}
+
+/// `m` has the label `name`.
+fn labelled(name: &str, bind: &mut Bind) -> String {
+    format!(
+        "EXISTS (SELECT 1 FROM labels g WHERE g.message = m.id AND g.label = {})",
+        bind.add(name.to_owned())
+    )
+}
+
+/// Trash and spam stay out unless asked for, as in Gmail.
+fn bins_out(query: &Query, mailboxes: &Mailboxes) -> Option<String> {
+    let asks_for_bins = query.parts.iter().any(|p| {
+        !p.negated
+            && matches!(
+                p.term,
+                Term::In(Place::Trash | Place::Spam | Place::Anywhere)
+            )
+    });
+    let bins: Vec<i64> = mailboxes
+        .trash
+        .iter()
+        .chain(&mailboxes.spam)
+        .copied()
+        .collect();
+    (!asks_for_bins && !bins.is_empty()).then(|| format!("NOT {}", located(&bins)))
 }
 
 pub(crate) fn run(
