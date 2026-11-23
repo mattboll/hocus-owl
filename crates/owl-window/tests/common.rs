@@ -21,11 +21,12 @@ use owl_link::{
     AccountRights, AccountSettings, AccountStatus, AccountsAnswer, BudgetStatus, CopyStatus, Event,
     Hello, Peer, Phase, Problem, Request, StatusAnswer, StoreAt, SyncState, SyncStatus,
 };
-use owl_store::{Fetch, Options, Store};
+use owl_store::{Fetch, NewMessage, Options, Store};
 use owl_types::{AccountId, AgentsDo, AgentsRead, GmMsgId, LocalId, Uid, UidValidity};
 use owl_window::clock::Clock;
 use owl_window::desktop::Desktop;
 use owl_window::link::{self, Daemon, LinkEvent, Setup};
+use owl_window::sheets::add::{self, At};
 use owl_window::theme::Scheme;
 use owl_window::{Boot, Message, Window, fonts};
 use owl_words::Lang;
@@ -53,6 +54,12 @@ impl Bench {
             paths,
             daemons: std::cell::Cell::new(0),
         }
+    }
+
+    /// The configuration as the background process wrote it; empty
+    /// before it did.
+    pub fn config(&self) -> String {
+        fs::read_to_string(self.paths.config_file()).unwrap_or_default()
     }
 
     /// The world's configuration (the background process is its one
@@ -248,27 +255,16 @@ const READ: &[&str] = &[
     "inbox-16-gitlab.eml",
 ];
 
+/// The add sheet's step, while it is open.
+pub fn add_at(window: &Window) -> Option<At> {
+    window.sheets().add().map(add::Add::at)
+}
+
 /// `raw` stored as the copy would on `address`'s Gmail account, at `uid`
 /// in All Mail; where and whether it is read by `name`, as the world's
 /// files are named.
 pub fn put_mail(store: &mut Store, address: &str, raw: &[u8], uid: u32, name: &str) -> LocalId {
-    let mail_for = owl_facts::Account {
-        address: address.to_owned(),
-        server: owl_facts::Server::Gmail,
-    };
-    let fetch = Fetch {
-        mailbox: "[Gmail]/All Mail".to_owned(),
-        uidvalidity: 7,
-        uid,
-        day: "2026-11-26".to_owned(),
-    };
-    let mut message = owl_sync::whole(raw, date_of(raw), fetch, &mail_for);
-    message.gm_msgid = Some(GmMsgId(1_800_000_000_000_000_000 + u64::from(uid)));
-    message.locations = vec![Uid {
-        mailbox: "[Gmail]/All Mail".to_owned(),
-        validity: UidValidity(NonZeroU32::new(7).unwrap()),
-        uid: NonZeroU32::new(uid).unwrap(),
-    }];
+    let mut message = in_all_mail(raw, date_of(raw), address, uid);
     message.labels = if name.starts_with("inbox-") {
         vec!["\\Inbox".to_owned()]
     } else if name.starts_with("sent-") {
@@ -288,6 +284,22 @@ pub fn put_headers_only(store: &mut Store, address: &str, raw: &[u8], uid: u32) 
         .windows(4)
         .position(|w| w == b"\r\n\r\n")
         .map_or(raw.len(), |i| i + 4);
+    let mut message = in_all_mail(&raw[..end], date_of(raw), address, uid);
+    message.content = owl_store::Content::Headers {
+        size: raw.len() as u64,
+    };
+    message.fetch = None;
+    message.visible_text.clear();
+    message.attachments.clear();
+    message.hidden_chars = 0;
+    message.damage.clear();
+    message.labels = vec!["\\Inbox".to_owned()];
+    store.put(&message).unwrap().id()
+}
+
+/// `raw` as the copy makes it of `address`'s Gmail account, fetched at
+/// `uid` in All Mail.
+fn in_all_mail<'r>(raw: &'r [u8], date: i64, address: &str, uid: u32) -> NewMessage<'r> {
     let mail_for = owl_facts::Account {
         address: address.to_owned(),
         server: owl_facts::Server::Gmail,
@@ -298,23 +310,14 @@ pub fn put_headers_only(store: &mut Store, address: &str, raw: &[u8], uid: u32) 
         uid,
         day: "2026-11-26".to_owned(),
     };
-    let mut message = owl_sync::whole(&raw[..end], date_of(raw), fetch, &mail_for);
-    message.content = owl_store::Content::Headers {
-        size: raw.len() as u64,
-    };
-    message.fetch = None;
-    message.visible_text.clear();
-    message.attachments.clear();
-    message.hidden_chars = 0;
-    message.damage.clear();
+    let mut message = owl_sync::whole(raw, date, fetch, &mail_for);
     message.gm_msgid = Some(GmMsgId(1_800_000_000_000_000_000 + u64::from(uid)));
     message.locations = vec![Uid {
         mailbox: "[Gmail]/All Mail".to_owned(),
         validity: UidValidity(NonZeroU32::new(7).unwrap()),
         uid: NonZeroU32::new(uid).unwrap(),
     }];
-    message.labels = vec!["\\Inbox".to_owned()];
-    store.put(&message).unwrap().id()
+    message
 }
 
 /// Runs `task` to its end in the test's runtime: each message it gives

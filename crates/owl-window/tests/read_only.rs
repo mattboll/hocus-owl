@@ -20,7 +20,7 @@ use owl_window::sheets::{Msg, ids, settings};
 use owl_window::{search, sidebar};
 use owl_words::{Lang, add as words, sheet, state};
 
-use crate::common::{Bench, id};
+use crate::common::{Bench, add_at, id};
 use crate::driven::{Driven, shows};
 use crate::reader::{reader_desktop, settled};
 
@@ -39,10 +39,6 @@ fn journal(bench: &Bench, account: &str) -> i64 {
     .unwrap();
     db.query_row("SELECT count(*) FROM journal", [], |r| r.get(0))
         .unwrap()
-}
-
-fn add_at(w: &owl_window::Window) -> Option<At> {
-    w.sheets().add().map(add::Add::at)
 }
 
 /// `account`'s copy done, the account up to date.
