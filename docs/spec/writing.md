@@ -1,7 +1,7 @@
 # Sprint 7: writing
 
-Status: **proposed**, for the maintainer's approval; the choices he must
-make are at the end ("Choices to confirm"). Tickets:
+Status: **proposed**, for the maintainer's approval; his answers of
+2026-11-23 are in "Choices, confirmed" at the end. Tickets:
 [sprint-7-tickets.md](sprint-7-tickets.md). The reference is the
 approved mockup ([mockups/index.html](../../mockups/index.html): its
 "Complète (v1)" view, scenarios 16–20, 25 and 34, and its new "Au
@@ -52,18 +52,18 @@ APPEND to its Sent folder.
 
 **Agents prepare drafts** through MCP (S25), under the account's
 "Aussi préparer des brouillons" right: an ordinary Gmail draft, marked
-"préparé par <agent>" here, with what it adds that the conversation
-did not hold (a recipient, a link) highlighted. **The user sends; no
-tool can.**
+"préparé par <agent>" here, with any recipients and attachments the
+agent chose: what an agent may put in a draft is set on the agent's
+side, not here. **The user sends; no tool can.**
 
 | Scenario | What this sprint gives it |
 |---|---|
 | S16 | One draft on the server however many saves; the phone's edit taken or, when both changed, a sheet that keeps either or both; every version kept here |
 | S17 | A reply's draft kept with its conversation ("brouillon en cours"), reopened where it was left |
-| S18 | No completion in the text; recipients suggested from people the user wrote to (choice to confirm) |
+| S18 | No completion in the text; recipients suggested from people the account wrote to |
 | S19 | Reply-all with recipients resolved by the rules (CONT-02–04), the quote folded, threading headers right for Gmail and Outlook, a PDF attached |
 | S20 | The hold with Annuler, the outbox's states in place, the uncertain send settled by Envoyés, never twice |
-| S25 | `create_draft` and `update_draft` through MCP, the marker and the highlights, no send |
+| S25 | `create_draft` and `update_draft` through MCP, with attachments; the marker; no send |
 | S34 | "Nouveau message" everywhere and on `c`, from the current account, saved as a draft, Brouillons, Supprimer with its undo |
 
 ## 1. Programs and crates
@@ -107,8 +107,16 @@ kept). Under 860 px the composer fills the window, with a back button.
   A typed or pasted address becomes a chip on `,`, `;`, Enter or
   leaving the field; a paste of several addresses (`Nom <a@b>, c@d`)
   becomes several chips; an address that does not parse stays red,
-  "adresse incomplète", and blocks Envoyer. Suggestions: choice to
-  confirm 6.
+  "adresse incomplète", and blocks Envoyer.
+- **Suggestions** (CONT-57), under the field from the second letter
+  typed: up to six people **this account** wrote to (To counts 1, Cc
+  0.5), or who wrote to it and were answered, ranked by those mails
+  with the older ones counting less (a year halves their weight); never
+  an address only received from, a list's address, a "via" name, a
+  `noreply`, nor one from a mail flagged by CONT-15. Each shows its name
+  and address; ↑ ↓ and Enter, or a click, make it a chip. Nothing is
+  suggested in the text (S18): this list is facts the copy holds, not a
+  guess.
 - **Objet**: a reply's is "Re: " and the original's subject with its
   run of prefixes stripped (CONT-32, CONT-50's list, which `owl-sync`'s
   threading already holds as data); a forward's "Fwd: ". Editing a
@@ -121,7 +129,9 @@ kept). Under 860 px the composer fills the window, with a back button.
   by word, 500 steps, kept while the composer is open. Paste is plain
   text (spike 2). Ctrl+Enter sends. Keys typed here never reach the
   window's own (`z`, `e`…).
-- **The signature** (choice to confirm 7): the account's, under the
+- **The signature**: the account's (its settings' "Signature", plain
+  text, one per account; a signature with an image or HTML comes in
+  Sprint 10, [#102](https://github.com/mattboll/hocus-owl/issues/102)), under the
   text, after "-- ", in the editor (so it can be changed for one mail),
   never inserted twice when a draft is reopened (CONT-36).
 - **The quote**, for a reply or a forward: one folded line, "Le jeu. 26
@@ -139,7 +149,8 @@ kept). Under 860 px the composer fills the window, with a back button.
   Brouillons); **Envoyer** with `Ctrl ↵`. Envoyer is off while there is
   no recipient or an incomplete address, and says why on hover.
 
-**The editor is plain text** (choice to confirm 1): iced has no rich
+**The editor is plain text** (confirmed; rich text in the mails
+written comes in Sprint 10, [#104](https://github.com/mattboll/hocus-owl/issues/104)): iced has no rich
 text editor (spike 2), and a mail client's own does not exist in Rust.
 What the user types is sent as he typed it, with a generated HTML twin
 (section 5) so that Gmail and Outlook show it as a normal mail and fold
@@ -219,7 +230,7 @@ draft keeps it if the file moves or changes. The name is kept as shown
 
 ### On the server
 
-**When** (choice to confirm 3): **30 seconds after the last change,
+**When** (confirmed): **30 seconds after the last change,
 and when the composer closes**, never at every keystroke (SYNC-12,
 CONT-37). A draft whose message exceeds 1 MB (attachments, mostly)
 goes only when the composer closes and at most every 10 minutes while
@@ -264,9 +275,10 @@ restent sur cet ordinateur : <serveur> n'a pas de dossier Brouillons
 annoncé"): hocus-owl creates no mailbox for them and never expunges a
 version.
 
-**Old versions in the Trash** (choice to confirm 4): Gmail keeps each
-replaced version in its Trash for 30 days, then purges it. hocus-owl
-never empties the Trash nor deletes from it (needs §6.3).
+**Old versions in the Trash** (confirmed): Gmail keeps each replaced
+version in its Trash for 30 days, then purges it. hocus-owl never
+empties the Trash nor deletes from it (needs §6.3): it deletes nothing
+on the server.
 
 **Over quota** (`[OVERQUOTA]`, SYNC-95) or over `APPENDLIMIT`: the
 draft stays here, and the foot says why ("Gardé ici : <Gmail> est
@@ -301,16 +313,11 @@ new `X-GM-MSGID`, the same `X-GM-THRID`); the phone app's own offline
 drafts are checked on the test account first (section 14) [?: does the
 app keep the conversation, and the Message-ID].
 
-**Versions** (choice to confirm 9): every version uploaded, and every
-successor taken from elsewhere, stays in the store with its time, its
-word count and where it was written ("cet ordinateur", "ailleurs").
-When a draft has two or more, the composer shows the mockup's panel
-beside the text, "Versions de ce brouillon" (it folds away under 1,100
-px, behind a "Versions" button in the foot): each version, newest last;
-one clicked shows read only, with "Revenir à la dernière" and
-"Reprendre celle-ci" (which makes it the draft's text, a change here
-like any other). The mockup's explaining paragraph under the list is
-not built.
+**Versions**: every version uploaded, and every successor taken from
+elsewhere, stays in the store (absence is never deletion), which is
+what lets "Garder l'autre version" and "Garder celle-ci" lose nothing.
+**No versions panel in Sprint 7** (confirmed): two texts show side by
+side only in the conflict sheet, when both devices changed the draft.
 
 ### Drafts and the copy
 
@@ -347,7 +354,10 @@ headers set by hand where the brick's defaults are wrong (CONT-39):
 - **From**: the account's display name and address. **Display name**:
   the account's `display-name` setting; empty, the name on the
   account's most recent sent mail (a fact the copy holds); none, the
-  address alone. **Aliases**: choice to confirm 8.
+  address alone. **No aliases** (confirmed): From is always the
+  account's own address; Gmail's "Envoyer en tant que" aliases need the
+  Gmail API, which GOA's token does not open (spike 7), so an alias
+  sends from Gmail's page until Sprint 10 ([#103](https://github.com/mattboll/hocus-owl/issues/103)).
 - **To, Cc**; **no `Bcc:` field ever**: Bcc recipients are in the
   envelope only (CONT-02). The store's outbox keeps them, and the
   reader shows "Cci : …" on the user's own sent mail from it.
@@ -363,7 +373,8 @@ headers set by hand where the brick's defaults are wrong (CONT-39):
   every line at most 78 characters (base64 76).
 - **No** `User-Agent`, `X-Mailer`, hostname, or our draft's marker:
   nothing that tells two accounts are one person (CONT-39).
-- **The body** (choice to confirm 1): `multipart/alternative`:
+- **The body** (confirmed: plain text, its HTML made at sending):
+  `multipart/alternative`:
   - `text/plain; charset=utf-8`, quoted-printable, **as typed, not
     hard-wrapped** (quoted-printable's soft breaks keep lines under 78
     without breaking paragraphs on a phone; CONT-40's open question
@@ -389,8 +400,16 @@ after the hold): at least one recipient, every address parsed; at most
 100 recipients (Gmail's limit, SYNC-23); the message's size under the
 server's SMTP `SIZE` (Gmail: 25 MB with encoding, CONT-27, SYNC-95):
 "Trop lourd pour <Gmail> : 31 Mo, 25 au plus. Retire une pièce jointe."
-No Drive link is offered: hocus-owl has no Drive. The attachment check:
-choice to confirm 11.
+No Drive link is offered: hocus-owl has no Drive.
+
+**The attachment check** (confirmed; CONT-05): when **the new text**
+(not the quote, not the signature) holds one of a fixed list of words,
+as whole words, case and accents ignored ("PJ", "en PJ", "ci-joint",
+"ci-jointe", "ci-joints", "ci-jointes", "pièce jointe", "pièces
+jointes", "en annexe", "joint", "attached", "attachment") and nothing
+is attached, Envoyer asks once: "Tu parles d'une pièce jointe, il n'y
+en a pas. Envoyer quand même ?" with "Joindre…" and "Envoyer". The list
+is data, in both catalogues' language files; no meaning is guessed.
 
 ## 6. Sending (S20)
 
@@ -421,7 +440,7 @@ held ──(the delay ends)──► queued ──► submitting ──► accep
      deferred (4xx, no net) ─┘  └─► cancelled (Garder en brouillon)   └─► not_found
 ```
 
-- **held**: the undo delay (choice to confirm 2: 10 seconds), counted
+- **held**: the undo delay (confirmed: 10 seconds, as every toast), counted
   on the monotonic clock. "Annuler" in the bar, or `z`, cancels it: the
   draft comes back in its composer, nothing reached a server. A daemon
   restarted during the hold holds it again from the start: the user's
@@ -537,52 +556,68 @@ exactly these eighteen):
 
 | Tool | Arguments | Does, as the agent reads it |
 |---|---|---|
-| `create_draft` | `account`; either `conversation` (a reply) with `reply_all` (false), or `to` (1–100 addresses); `cc`; `subject` (new messages only); `text` (plain, at most 100,000 characters) | Writes a draft the user will find in Brouillons and in its conversation, marked as prepared by you. You cannot send it; the user reviews and sends it. |
-| `update_draft` | `account`, `draft`, and any of `to`, `cc`, `subject`, `text` | Replaces what you give in a draft you created, while the user has not edited or opened it. |
+| `create_draft` | `account`; either `conversation` (a reply) with `reply_all` (false), or `to` (1–100 addresses); `cc`; `subject` (new messages only); `text` (plain, at most 100,000 characters); `attachments` (below) | Writes a draft the user will find in Brouillons and in its conversation, marked as prepared by you. You cannot send it; the user reviews and sends it. |
+| `update_draft` | `account`, `draft`, and any of `to`, `cc`, `subject`, `text`, `attachments` (which replaces the list) | Replaces what you give in a draft you created, while the user has not edited or opened it. |
 
+- **Attachments** (confirmed: any attachment; what an agent may attach
+  is the agent's own setting, not hocus-owl's). Each is either:
+  - **a file the agent gives**: `{"name": "devis-v3.pdf", "type":
+    "application/pdf", "content": "<base64>"}`, at most **10 MB**
+    decoded (a tool call carries it whole; a bigger file is the user's
+    to attach), `type` optional (else from the name); or
+  - **an attachment of the account's mail**: `{"attachment": 881}`, an
+    id `read_conversation` or `list_attachments` gave, of any size;
+    refused when its mail is set apart for agents (the agent could not
+    read it, so it cannot pass it on).
+
+  Never a path: the background process opens no file an agent names
+  (an agent in a sandbox would reach through it files it cannot read
+  itself). The MCP process hands a given file's bytes to the background
+  process over the link in pieces of 512 KiB (`draft_attach_bytes`,
+  under the link's 1 MiB lines), and the daemon stores them as a blob.
+  The draft as a whole is checked against the server's size limit (25
+  MB on Gmail): over it, the call is refused in words ("This draft would
+  weigh 31 MB; Gmail takes at most 25.").
 - **Answers**: `{"draft": "d41", "journal": 512, "state":
-  "waiting"|"done", "recipients_not_in_the_conversation": […],
-  "links_not_in_the_conversation": […]}` (spike 11); for a new
-  message, every recipient the account never exchanged mail with is in
-  the first list (decision 0005).
+  "waiting"|"done", "attachments": 2}`.
 - **A reply's recipients** are resolved by section 3's rules, as the
-  user's would be; `cc` adds to them. **No `bcc`**, no `from`, no
-  attachments (choice to confirm 10): an agent's draft is text only.
+  user's would be; `cc` adds to them. **No `bcc`**, no `from`.
 - **Refused, in words**: without the right ("In "Perso", the user
   allows agents to read only; drafts need "Aussi préparer des
   brouillons" in the account's settings."); a conversation set apart
   for agents (it cannot read it, so it cannot answer it); a draft not
   its own, or edited or opened by the user since ("The user has taken
-  this draft over; create a new one if needed."); Sprint 2's limits
-  (600 gestures a minute).
-- **Never**: no tool sends, discards, deletes or attaches a file. Each
-  call is one journal record (`create_draft`, `update_draft`), and
-  **Annuler (`z`) on `create_draft` removes the draft** (decision
-  0005's "the draft to remove"): the user's gesture, through
-  `discard_draft`'s path. "Tout couper", or the right taken back,
-  cancels an agent's drafts not yet uploaded.
+  this draft over; create a new one if needed."); an attachment as
+  above; Sprint 2's limits (600 gestures a minute).
+- **Never**: no tool sends, discards or deletes. Each call is one
+  journal record (`create_draft`, `update_draft`), and **Annuler (`z`)
+  on `create_draft` removes the draft** (decision 0005's "the draft to
+  remove"): the user's gesture, through `discard_draft`'s path. "Tout
+  couper", or the right taken back, cancels an agent's drafts not yet
+  uploaded.
 - **`read_conversation`** gains `drafts`: each draft of the
   conversation with its id, `by` (`"you"`, `"agent:<name>"`, or
-  `"elsewhere"`), `edited_by_user`, its recipients and text. Agents
-  read the user's drafts under their read right, as any of his mail.
-  `search` keeps `in:drafts`.
+  `"elsewhere"`), `edited_by_user`, its recipients, attachments' names
+  and text. Agents read the user's drafts under their read right, as
+  any of his mail. `search` keeps `in:drafts`.
 - **The server's instructions** gain: *"Drafts you prepare wait for the
   user, who reviews and sends them; no tool sends."*
 
-**In the window** (decision 0005, CONT-05, CONT-19): the draft's row
-in Brouillons and its conversation's chip say **"brouillon d'un agent"**;
-opened, the composer's first line is **"Préparé par <agent> (MCP), à
-8:40"** (it names the agent as it connected, never "ton assistante":
-Sprint 6's rule). **A recipient not in the conversation** has its chip
-in the warning colour, "pas dans la conversation" on hover; **a link
-not in the conversation** is underlined in the warning colour with the
-same words. Sending such a draft: choice to confirm 5. The marker and
-the highlights stay until it is sent; the first edit by the user makes
-the draft his (`update_draft` refused from then on), which the line
-then says: "Préparé par <agent>, modifié par toi". The mockup's
-sentences "C'est un brouillon comme un autre… un agent ne peut pas" are
-not built (no filler). The marker is local: on Gmail it is an ordinary
-draft (S25), and another computer knows it only as a draft.
+**In the window** (decision 0005): the draft's row in Brouillons and
+its conversation's chip say **"brouillon d'un agent"**; opened, the
+composer's first line is **"Préparé par <agent> (MCP), à 8:40"** (it
+names the agent as it connected, never "ton assistante": Sprint 6's
+rule). **Nothing else marks what the agent added** (confirmed): no
+highlighted recipient or link, no question at sending, no blocking; the
+user reads his draft and sends it. This drops decision 0005's
+highlighting and spike 11's `recipients_not_in_the_conversation` and
+`links_not_in_the_conversation` (CONT-19): the maintainer's choice of
+2026-11-23. The first edit by the user makes the draft his
+(`update_draft` refused from then on), which the line then says:
+"Préparé par <agent>, modifié par toi". The mockup's sentences "C'est
+un brouillon comme un autre… un agent ne peut pas" are not built (no
+filler). The marker is local: on Gmail it is an ordinary draft (S25),
+and another computer knows it only as a draft.
 
 ## 8. The window's places and entry points
 
@@ -610,7 +645,7 @@ draft (S25), and another computer knows it only as a draft.
   `Ctrl ↵`, and in the composer `Échap` (closes it, the draft kept).
   Sprint 6 said `r a f c` did nothing until now.
 - **Settings** of an account gain, under its name: **Nom affiché**
-  (section 5), **Signature** (choice 7), and for a plain server
+  (section 5), **Signature** (one plain text per account), and for a plain server
   **Envoi** (`smtp`, as found) and where drafts live.
 
 ## 9. What the window shows, in place
@@ -721,11 +756,12 @@ Protocol 1: additions only.
 |---|---|
 | `draft_open {account, conversation?, message?, mode: new\|reply\|reply_all\|forward, mailto?}` | creates a draft with its resolved fields (section 3), or returns the conversation's existing one; answers its fields and lines ("tu étais en copie cachée"…) |
 | `draft_save {account, draft, to, cc, bcc, subject, text, attachments}` | the whole draft, at most once a second; answers when committed |
-| `draft_attach {account, draft, path}`, `draft_detach {account, draft, attachment}` | a file copied into the store; one removed |
+| `draft_attach {account, draft, path}`, `draft_detach {account, draft, attachment}` | a file the user chose copied into the store (refused on an `mcp` connection: the daemon opens no path an agent names); one removed |
+| `draft_attach_bytes {account, draft, name, type?, piece, last}` | an agent's file, in pieces of 512 KiB (base64), 10 MB at most; `mcp` connections only |
+| `draft_attach_mail {account, draft, attachment}` | an attachment of the account's mail added to the draft (for an agent, refused on mail set apart) |
 | `draft_close {account, draft}` | the composer closed: the upload goes now |
 | `draft_discard {account, draft}` | the user's Supprimer (refused on an `mcp` connection) |
 | `draft_resolve {account, draft, keep: mine\|other\|both}` | the conflict sheet's answer |
-| `draft_version {account, draft, version}` | a version's text, for the panel |
 | `send {account, draft}` | the outbox record; **refused on any connection but `window`** |
 | `outbox {account, entry, do: cancel\|resend\|keep_as_draft\|reopen}` | Annuler, Renvoyer, Garder en brouillon, Rouvrir en brouillon |
 | `set_account` | gains `display_name`, `signature`, `smtp` |
@@ -737,7 +773,7 @@ and a held send.
 
 **Configuration**, per account, in `defaults.toml`: `display-name =
 ""`, `signature = ""`, `smtp = ""` (found when empty, plain servers
-only). The undo delay is not a setting (choice 2).
+only). The undo delay is not a setting (10 seconds, confirmed).
 
 ## 13. The store: migration 0008
 
@@ -817,11 +853,13 @@ depends on time or concurrency, 5 otherwise: `CLAUDE.md`).
 | CONT-40 | a 2,000-character paragraph: quoted-printable soft breaks, decoded back as one line; the quote's `> ` per depth |
 | CONT-14 | `mailto:x@y?attach=/etc/passwd&attachment=~/.ssh/id_ed25519&bcc=z@z&body=hi` opens a draft with To `x@y`, body "hi", nothing else |
 | CONT-27, SYNC-95 | a 30 MB attachment: refused before sending, in words; a draft over quota stays here with its line, then goes once |
-| CONT-05, CONT-19 | an agent's draft adding a recipient and a link: both flagged in the answer and highlighted; `update_draft` after the user's edit refused |
+| CONT-05 | "Voir le rapport en PJ." with nothing attached: the question; "pièce jointe" only in the quote or the signature: none; "joint" inside "rejoint": none; one attached: none |
+| Agents' attachments | a 9 MB file given as bytes: one blob, the draft's part; 11 MB: refused; an attachment of the conversation by id: added; one from mail set apart: refused; a draft over 25 MB: refused in words; `update_draft` after the user's edit refused; no request names a path on an `mcp` connection |
 | Discard | Supprimer: the versions in the Trash; Annuler before sending: nothing reached the server; after: the draft back here and uploaded once; an agent's `discard_draft` unrecordable |
 | S17 | a reply closed mid-sentence: the conversation's row "brouillon en cours"; reopened with its text and caret |
 | S30, for writing | a kill at each step of a draft's upload and of a send: each ends done once (one draft, one submission) |
-| MCP | exactly eighteen tools; `create_draft` (reply, reply-all, new) and `update_draft` through rmcp's child-process client; each refusal's words; `z` in the window removes the agent's draft |
+| MCP | exactly eighteen tools; `create_draft` (reply, reply-all, new, with attachments) and `update_draft` through rmcp's child-process client; each refusal's words; `z` in the window removes the agent's draft |
+| Suggestions (CONT-57) | the catalogue's fixture: "jea" at work gives `jean@…` first, on the personal account `jeanne@…`; `news@` and the list never offered |
 | Store | 0008 on a version-7 store with rows and Sprint 6 records: every row kept; our version, coming back through the copy, linked and kept out of the conversation's counts |
 | Window (simulator, a seeded store, a fake link) | the composer's lines for each mode; chips from a pasted list; an incomplete address blocking Envoyer; Ctrl+Z and redo by word; `draft_save` at most once a second, at once on Fermer; the quote folded and unfolded; the outbox bar's states and Annuler; `z` during the hold; Brouillons' chips; the conflict sheet's requests; `r a f c` and `Ctrl ↵` |
 
@@ -868,20 +906,21 @@ changes:
 
 - **Present**: Nouveau message and `c`, Brouillons, Boîte d'envoi while
   something waits, Répondre, À tous, Transférer, "Répondre à <prénom>…",
-  the composer, the outbox's bar, the conflict sheet, the versions
-  panel, the drafts' chips, "Aussi préparer des brouillons" in the
+  the composer, the outbox's bar, the conflict sheet, the drafts' chips, "Aussi préparer des brouillons" in the
   account's settings, the keys sheet's "Écrire".
 - **Absent**: bubbles and quiet hours (Sprint 8).
-- **The hold**: 10 seconds (choice 2), not 5.
+- **The hold**: 10 seconds, not 5.
+- **No versions panel**: the weekly report's composer is a plain one
+  (the panel stays in "Complète (v1)").
 - **An agent's draft**: "Préparé par secretaire (MCP), à 8:40", without
   the explaining sentences.
 - **The composer's foot**: "Enregistré sur Gmail, 8:52"; the reply-all
-  line "Ta réponse arrivera dans la même conversation…" and the
-  versions panel's paragraph are not built (no filler).
-- **Brouillons**: an agent's draft's chip is "brouillon d'un agent".
+  line "Ta réponse arrivera dans la même conversation…" is not built
+  (no filler).
+- **Brouillons**: an agent's draft's chip is "brouillon d'un agent";
+  the weekly report's is "nouveau message", not "5 versions".
 - **Not drawn**, said here only: the recipients' suggestions, the
-  signature, the "Cc Cci" link, the attachment check's question, the
-  highlights of an agent's additions (the scenario's draft adds none).
+  signature, the "Cc Cci" link, the attachment check's question.
 
 Two fixes apply to every view: a long draft's text scrolls under the
 composer's foot instead of running over it, and an agent's reply in
@@ -893,9 +932,12 @@ Brouillons no longer reads "Re: Re:".
 |---|---|
 | A notification for a send stuck or refused while the window is closed; being the desktop's `mailto:` handler | Sprint 8 |
 | Pruning replaced draft versions and the outbox's bytes | Sprint 8, with the journal's |
-| Send-as aliases read from Gmail (needs the Gmail API: our own OAuth client) | Sprint 9, or when asked |
-| Rich text editing (bold, lists), spell checking, sending later at a set time, templates | when asked |
-| Agents attaching files, or forwarding (CONT-19: no forwarding tool) | not planned |
+| Gmail's send-as aliases ([#103](https://github.com/mattboll/hocus-owl/issues/103)) | Sprint 10 |
+| A signature with an image or HTML ([#102](https://github.com/mattboll/hocus-owl/issues/102)) | Sprint 10 |
+| Rich text in the mails written: bold, lists ([#104](https://github.com/mattboll/hocus-owl/issues/104)) | Sprint 10 |
+| Spell checking, sending later at a set time, templates | when asked |
+| A versions panel in the composer (S16; the mockup's full view) | when asked |
+| A forwarding tool for agents (CONT-19); highlighting what an agent added | not planned (dropped 2026-11-23) |
 | Completion in the text (S18) | never, unless a real autocomplete is asked |
 | Encryption and signatures (CONT-16, CONT-17) | not planned |
 
@@ -937,80 +979,35 @@ Technical choices the docs settle, said so the maintainer can disagree:
 10. **Forwards are inline**, as Gmail's are, with every part carried
     once (CONT-35).
 
+## Choices, confirmed
+
+The maintainer's answers of 2026-11-23.
+
+1. **The editor**: plain text; an HTML version is generated at sending.
+   Rich text comes in Sprint 10 ([#104](https://github.com/mattboll/hocus-owl/issues/104)).
+2. **Undo after Envoyer**: 10 seconds, like every toast.
+3. **Drafts to Gmail**: 30 seconds after the last keystroke, and when
+   the composer closes.
+4. **Old draft versions**: left in Gmail's Trash, which Gmail purges
+   after 30 days; hocus-owl deletes nothing on the server.
+5. **An agent's draft adding someone not in the conversation**:
+   nothing; no question at sending, no blocking, no highlighting of
+   what the agent added.
+6. **Recipients' suggestions**: the people this account wrote to
+   (CONT-57). Completion in the text stays dropped (S18).
+7. **Signature**: one plain-text signature per account, in its
+   settings; with an image or HTML in Sprint 10 ([#102](https://github.com/mattboll/hocus-owl/issues/102)).
+8. **From**: the account's own address only; Gmail's aliases in Sprint
+   10 ([#103](https://github.com/mattboll/hocus-owl/issues/103)).
+9. **No versions panel in Sprint 7**: only the conflict sheet, when both
+   devices changed the same draft (the panel stays in the mockup's full
+   view).
+10. **Agents' drafts may hold any attachment** ("c'est au niveau de
+    l'agent que chacun peut régler"): a file the agent gives, or one
+    already in the account's mail; the user still sends; no tool sends.
+11. **The attachment check** before sending: yes, on a fixed list of
+    words, in the new text only.
+
 ## Choices to confirm
 
-1. **The editor.**
-   - **Plain text, with an HTML twin made at sending** (recommended):
-     buildable now on iced's editor (spike 2); recipients see a normal
-     mail, the quote folds; no bold, no lists.
-   - Plain text with light marks (`*gras*`, `- liste`) turned into HTML
-     at sending: a little formatting, a syntax to know, one more ticket.
-   - A rich editor: not on iced's stock widget; weeks of work, Sprint 7
-     would slip.
-2. **Undo after Envoyer.**
-   - **10 seconds**, as every toast's Annuler (recommended): one delay
-     to learn; each mail leaves 10 seconds later.
-   - 5 seconds, as the mockup: leaves sooner, less time to catch a
-     mistake.
-   - A setting (5–30 s, as Gmail): one more line in the settings.
-3. **When a draft goes to Gmail.**
-   - **30 seconds after the last keystroke, and when the composer
-     closes** (recommended): the phone sees it within a minute; a long
-     session leaves a few dozen old versions in Gmail's Trash.
-   - Every 5 seconds while typing, as Gmail's page: the phone always
-     current; hundreds of old versions in the Trash for the weekly
-     report.
-   - Only when the composer closes: fewest copies; the phone does not
-     see a draft still open here.
-4. **The old versions moved to Gmail's Trash.**
-   - **Left there; Gmail purges them after 30 days** (recommended):
-     nothing deleted for good by hocus-owl; the Trash shows old copies
-     of drafts meanwhile.
-   - Deleted for good from the Trash right after the move: a clean
-     Trash; hocus-owl then deletes mail for good (needs §6.3's draft
-     exception, read at its widest), with no way back.
-5. **Sending an agent's draft that adds someone.**
-   - **Envoyer as for any draft, and when a recipient was not in the
-     conversation, one question first: "<adresse> n'était pas dans la
-     conversation. Envoyer quand même ?"** (recommended): one click
-     more only when the agent added someone.
-   - Envoyer off until the user edits the draft or presses "Relu"
-     (CONT-05's rule): safest; a click more on every agent draft.
-   - No question: the highlights only.
-6. **Recipients' suggestions** (S18 forbids suggestions in the text).
-   - **Suggest, under the À/Cc field, people this account wrote to, or
-     who wrote and were answered, by recency** (CONT-57; recommended):
-     no full address to type; a real feature, computed from facts.
-   - Nothing in Sprint 7: every address typed or pasted.
-7. **A signature.**
-   - **One plain-text signature per account, in its settings, under
-     the text after "-- "** (recommended): Gmail's web signature is
-     not reachable over IMAP, so mails from here lack it otherwise.
-   - None: he types it, or goes without.
-8. **Sending as an alias** ("Envoyer en tant que" in Gmail).
-   - **The account's own address only** (recommended): aliases need the
-     Gmail API, which GOA's token does not open (spike 7); an alias
-     sends from Gmail's page.
-   - Aliases typed in the account's settings, trusted as typed: Gmail
-     rewrites a From it has not verified [?], so the risk is a wrong
-     From on the other end.
-9. **The versions panel (S16).**
-   - **Built, as the mockup** (recommended): every version readable and
-     taken back; a panel and a request more.
-   - Not in Sprint 7: versions kept in the store, only the conflict
-     sheet shows two texts.
-10. **What an agent's draft may hold.**
-    - **Text and recipients only** (recommended): an agent cannot
-      attach a file nor forward one (CONT-19); it can say which file to
-      attach.
-    - Also attachments already in the conversation (the user would
-      review them before sending): a "forward the invoice" injection
-      then needs only one careless send.
-11. **"Tu parles d'une pièce jointe."**
-    - **Before sending, when the new text (not the quote nor the
-      signature) says "PJ", "ci-joint", "pièce jointe", "en annexe",
-      "attached" and nothing is attached, one question: "Tu parles
-      d'une pièce jointe, il n'y en a pas. Envoyer quand même ?"**
-      (CONT-05; recommended): a fixed list of words, no guess about
-      meaning.
-    - No check.
+None left.

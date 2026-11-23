@@ -3,7 +3,8 @@
 From [writing.md](writing.md), in the order to build them. Each is one
 agent's lot on a branch `<type>/<name>` from `sprint/7`, merged into it
 once its tests pass (each new test in a row under load, as `CLAUDE.md`
-says). Sizes: S (an hour or two), M (half a day), L (a day). Written as
+says). The maintainer answered the spec's choices on 2026-11-23; the
+tickets follow his answers. Sizes: S (an hour or two), M (half a day), L (a day). Written as
 issues once the spec is approved and the mockup's "Au Sprint 7" view
 checked; built once Sprint 6 is on `main`. Every visible lot's merge
 shows its screenshots beside the mockup's for the maintainer to judge.
@@ -11,7 +12,7 @@ shows its screenshots beside the mockup's for the maintainer to judge.
 Tickets 1, 3 and 4 need nothing of each other and can run side by
 side; 2 needs 1; 5 needs 3 and 4; 6 needs 1, 3, 4 and 5; 7 needs 1, 3,
 4 and 5; 8 needs 2 and 3; 9 needs 6 and 8; 10 needs 8; 11 needs 6, 7 and 10;
-12 needs 9 and 11; 13 comes last.
+12 needs 9 and 10; 13 comes last.
 
 ## 1. Building a message (`owl-compose`)
 
@@ -39,7 +40,7 @@ and List-Post, Mail-Followup-To), the lines that say why; the subject
 (CONT-50's prefixes, the list `owl-sync` already holds, moved where
 both crates read it); `In-Reply-To` and `References` trimmed under 998;
 a forward's header block and its parts carried once (CONT-35); the
-signature's block (if choice 7 holds), never twice; `mailto:` read
+signature's block, never twice; `mailto:` read
 (CONT-14).
 **Done when**: section 14's CONT-02 (reply-all), CONT-03, CONT-04,
 CONT-14, CONT-32, CONT-35 tests on our fixtures.
@@ -129,8 +130,10 @@ responder, on Dovecot and through the Gmail layer.
 
 **What**: section 12's table in `owl-link` and the daemon: `draft_open`
 (fields resolved by `owl-compose`), `draft_save` at most once a second,
-`draft_attach` (the file copied into the store), `draft_detach`,
-`draft_close`, `draft_discard`, `draft_resolve`, `draft_version`,
+`draft_attach` (the file the user chose copied into the store; refused
+on an `mcp` connection), `draft_attach_bytes` (an agent's file in
+pieces of 512 KiB, 10 MB at most), `draft_attach_mail`, `draft_detach`,
+`draft_close`, `draft_discard`, `draft_resolve`,
 `send` (refused but on a `window` connection), `outbox` actions,
 `set_account`'s `display_name`, `signature`, `smtp`; the `draft` and
 `outbox` events; `undo` covering a discard, an agent's draft and a
@@ -145,16 +148,18 @@ field still ignored (protocol 1).
 ## 9. Agents' drafts through MCP
 
 **What**: section 7 in `owl-mcp`: `create_draft` and `update_draft`,
-their schemas, descriptions and answers (with
-`recipients_not_in_the_conversation` and
-`links_not_in_the_conversation`), refusals in words, text only;
+their schemas, descriptions and answers, refusals in words;
+attachments: a file given as base64 bytes and a name (10 MB at most,
+handed to the daemon in pieces of 512 KiB), or an attachment of the
+account's mail by id (refused on mail set apart), the draft's size
+checked against the server's limit, never a path;
 `read_conversation`'s `drafts`; the instructions' new sentence;
 `list_accounts` saying the right in effect.
 **Done when**: through rmcp's child-process client over the bench's
-daemon: exactly eighteen tools, none that sends, discards or attaches;
-each tool acts and the window's `undo` removes an agent's draft; each
-refusal's words.
-**Size**: M
+daemon: exactly eighteen tools, none that sends or discards; each tool
+acts and the window's `undo` removes an agent's draft; section 14's
+"Agents' attachments" test; each refusal's words.
+**Size**: L
 
 ## 10. The window: the composer
 
@@ -162,9 +167,9 @@ refusal's words.
 `RecipientField`, the editor's history): De, À, Cc, Cci, Objet, the
 text with our undo and redo by word, the signature, the folded quote,
 attachments (the portal's file chooser, a dropped file), the foot's
-states and buttons, Envoyer's checks and its questions (choices 5 and
-11 as answered), recipients' suggestions (choice 6 as answered), the
-lines of section 3 ("tu étais en copie cachée"…); `draft_save` paced;
+states and buttons, Envoyer's checks and the attachment check's
+question (section 5), the lines of section 3 ("tu étais en copie
+cachée"…); `draft_save` paced;
 Échap; the words in both catalogues.
 **Done when**: through iced's simulator with a seeded store and a fake
 link: section 14's window tests for the composer; screenshots of a new
@@ -180,25 +185,27 @@ tous, Transférer and "Répondre à <prénom>…", a message's own
 "Répondre", the rows' "brouillon en cours", `mailto:` links, the keys
 in the `?` sheet; section 6's outbox bar and its actions, `z` during
 the hold, the conversation's "Ta réponse · <état>"; section 4's
-conflict sheet and the versions panel (choice 9 as answered); the
-banners' counts.
+conflict sheet (no versions panel: confirmed); the banners' counts.
 **Done when**: through the simulator: each control's request in order;
 the bar through every state on a fake link; the conflict sheet's three
-answers; screenshots of Brouillons, the bar's states, the conflict
-sheet and the versions panel beside the mockup's.
-**Size**: L
+answers; screenshots of Brouillons, the bar's states and the conflict
+sheet beside the mockup's.
+**Size**: M
 
-## 12. The window: agents' drafts and the account's settings
+## 12. The window: recipients' suggestions, agents' drafts, settings
 
-**What**: section 7's marker line, the highlights of a recipient or a
-link not in the conversation, "modifié par toi", the agent's toast
-with "Ouvrir"; the settings' "Aussi préparer des brouillons" (between
-the two existing rights), Nom affiché, Signature (if choice 7 holds),
+**What**: section 2's suggestions (CONT-57): `owl-store`'s reader
+query ranking the people this account wrote to, or who wrote and were
+answered, by decayed weight, never bulk, list or "via" addresses, and
+the list under À/Cc (↑ ↓, Enter, a click); section 7's marker line and
+"modifié par toi" (nothing else marks what an agent added), the
+agent's toast with "Ouvrir"; the settings' "Aussi préparer des
+brouillons" (between the two existing rights), Nom affiché, Signature,
 a plain server's Envoi and where its drafts live.
-**Done when**: through the simulator: an agent's draft opened shows
-its line and highlights, sending it asks as choice 5 says; the right
-reaching an MCP client at its next call; screenshots beside the
-mockup's.
+**Done when**: section 14's suggestions test on a seeded store; through
+the simulator: the list's keys, an agent's draft opened shows its line
+and sends like any draft; the right reaching an MCP client at its next
+call; screenshots beside the mockup's.
 **Size**: M
 
 ## 13. The Gmail test account, acceptance, cleanup
