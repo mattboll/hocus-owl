@@ -6,6 +6,7 @@ mod common;
 mod copy;
 mod corpus;
 mod crash;
+mod drafts;
 mod erase;
 mod facts;
 mod gestures;

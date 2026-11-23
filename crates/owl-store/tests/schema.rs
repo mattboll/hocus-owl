@@ -8,6 +8,7 @@ use std::path::Path;
 use owl_store::schema::{LATEST, MIGRATIONS, migrate};
 use owl_store::{Audience, FOLD_VERSION, OpenError, Options, Reader, Store};
 use owl_types::AgentsRead;
+use rusqlite::OptionalExtension;
 
 use crate::common::{Bench, Mail, account, query, search};
 
@@ -45,6 +46,9 @@ fn a_fresh_store_has_every_table() {
             "attachments",
             "changes",
             "conversation_marks",
+            "draft_attachments",
+            "draft_versions",
+            "drafts",
             "fetches",
             "fts_attachments",
             "fts_messages",
@@ -56,6 +60,7 @@ fn a_fresh_store_has_every_table() {
             "mailboxes",
             "messages",
             "meta",
+            "outbox",
             "own_labels",
             "refs",
             "sync_state",
@@ -899,6 +904,115 @@ fn a_v7_store_with_rows_migrates_to_v8_and_keeps_them() {
         .query_row("PRAGMA integrity_check", [], |r| r.get(0))
         .unwrap();
     assert_eq!(check, "ok");
+}
+
+/// Migration 0009 on a v8 store with rows and Sprint 6's records (a
+/// gesture's targets, a Plus tard, a conversation's marks, a label of
+/// ours): every row kept, a `\Draft` known as one and kept out of its
+/// conversation, the records still read, and a send's origin taken.
+#[test]
+fn a_v8_store_with_sprint_6_records_migrates_to_v9_and_keeps_them() {
+    let bench = Bench::new();
+    let mut sql = v1_store(&bench);
+    assert_eq!(migrate(&mut sql, &MIGRATIONS[..8]).unwrap(), 8);
+    sql.execute_batch(
+        r#"UPDATE messages SET flags = '\Seen \Draft' WHERE id = 2;
+           INSERT INTO journal (id, at, actor, origin, kind, args, targets, undo, state,
+                                undoable, words)
+           VALUES (10, 1700000400, 'user', 'window', 'later',
+                   '{"until":1800000000,"label":"Plus tard/2027-01-15","conversations":1}',
+                   '[]', '{}', 'done', 1, NULL),
+                  (11, 1700000500, 'agent:secretaire', 'mcp', 'archive',
+                   '{"conversations":1}', '[]', '{}', 'refused', 1, 'Mailbox is read-only');
+           INSERT INTO journal_targets (record, message, gm_msgid, before, state, mailbox,
+                                        uidvalidity, uid, modseq, words)
+           VALUES (10, 1, NULL, '{"inbox":true,"label:Plus tard/2027-01-15":false}', 'done',
+                   '[Gmail]/All Mail', 7, 1, 4300, NULL),
+                  (11, 7, NULL, '{"inbox":true}', 'refused', NULL, NULL, NULL, NULL,
+                   'Mailbox is read-only');
+           INSERT INTO later (gm_thrid, due, label, record)
+           VALUES (1780000000000000001, 1800000000, 'Plus tard/2027-01-15', 10);
+           INSERT INTO conversation_marks (root, on_top_since) VALUES ('<50@owl.example>', 1700000600);
+           INSERT INTO own_labels (name, kind, created_at)
+           VALUES ('Plus tard/2027-01-15', 'later', 1700000400);
+           UPDATE locations SET modseq = 4300 WHERE message = 1;"#,
+    )
+    .unwrap();
+    let before = dump(&sql);
+    for (table, _) in &before {
+        if !table.starts_with("fts_") {
+            sql.execute_batch(&format!(
+                "CREATE TEMP TABLE {table}_v1_columns AS SELECT * FROM {table} WHERE 0"
+            ))
+            .unwrap();
+        }
+    }
+
+    let mut store = Store::open(&bench.dir, &bench.account, Options::default()).unwrap();
+    let version: i64 = sql
+        .query_row("PRAGMA user_version", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(version, LATEST);
+    assert_eq!(dump_as(&sql, &before), before, "a v8 row changed");
+    let drafts: Vec<i64> = sql
+        .prepare("SELECT id FROM messages WHERE draft = 1")
+        .unwrap()
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    assert_eq!(drafts, [2], "the `\\Draft` known as one");
+    for table in ["drafts", "draft_versions", "draft_attachments", "outbox"] {
+        let rows: i64 = sql
+            .query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(rows, 0, "{table}");
+    }
+
+    // Sprint 6's records read as they were; the refused one still shown.
+    let later = store.record_of(owl_store::RecordId(10)).unwrap().unwrap();
+    assert_eq!(later.kind, owl_types::GestureKind::Later);
+    assert_eq!(later.targets.len(), 1);
+    let refused = store.record_of(owl_store::RecordId(11)).unwrap().unwrap();
+    assert_eq!(refused.state, owl_store::RecordState::Refused);
+    assert_eq!(refused.words.as_deref(), Some("Mailbox is read-only"));
+    assert_eq!(store.later().unwrap().len(), 1);
+    // The conversation of 1 and 2 has one message now: its draft is out.
+    let conversation = store
+        .query(&query("jeton1"), &Audience::User, 1, None)
+        .unwrap()
+        .page[0]
+        .clone();
+    assert_eq!(conversation.messages, 1);
+    assert_eq!(search(&store, "jeton2", 10).conversations, 0);
+    assert_eq!(search(&store, "jeton2 in:drafts", 10).conversations, 1);
+    // A send's end has its origin.
+    sql.execute(
+        "INSERT INTO journal (at, actor, origin, kind, args, targets, undo, state, undoable)
+         VALUES (1700000700, 'user', 'send', 'discard_draft', '{\"draft\":1}', '[]', '{}',
+                 'done', 0)",
+        [],
+    )
+    .unwrap();
+    let id: i64 = sql
+        .query_row("SELECT max(id) FROM journal", [], |r| r.get(0))
+        .unwrap();
+    let sent = store.record_of(owl_store::RecordId(id)).unwrap().unwrap();
+    assert_eq!(sent.who.origin, owl_types::Origin::Send);
+    assert_eq!(sent.draft, Some(owl_types::DraftId(1)));
+    let new = store.put(&Mail::new(60).message()).unwrap().id();
+    assert_eq!(new, owl_types::LocalId(8));
+    drop(store);
+    for check in ["integrity_check", "foreign_key_check"] {
+        let found: Option<String> = sql
+            .query_row(&format!("PRAGMA {check}"), [], |r| r.get(0))
+            .optional()
+            .unwrap();
+        assert!(
+            matches!(found.as_deref(), None | Some("ok")),
+            "{check}: {found:?}"
+        );
+    }
 }
 
 #[test]

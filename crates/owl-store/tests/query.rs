@@ -291,15 +291,16 @@ fn each_operator_and_its_negation() {
     let bench = Bench::new();
     let mut store = bench.open();
     seed_operators(&mut store);
-    // Trash and spam left out unless asked for.
+    // Trash and spam left out unless asked for; drafts unless `in:drafts`
+    // asks (writing.md, section 4).
     let everything = store
         .query(&Query { parts: Vec::new() }, &Audience::User, 200, None)
         .unwrap();
     let universe: BTreeSet<i64> = everything.page.iter().map(|c| c.newest.0).collect();
-    assert_eq!(universe, set(&[1, 2, 3, 4, 5, 8]));
+    assert_eq!(universe, set(&[1, 2, 3, 4, 5]));
 
     let table: &[(&str, &[i64])] = &[
-        ("devis", &[1, 2, 8]),
+        ("devis", &[1, 2]),
         ("\"portail v2\"", &[1, 2]),
         ("fact*", &[4]),
         ("from:ateliers-vauquois.example", &[1]),
@@ -308,28 +309,28 @@ fn each_operator_and_its_negation() {
         ("from:helene@ateliers-vauquois.example", &[1]),
         ("to:helene", &[2]),
         ("subject:\"relevé de compte\"", &[3]),
-        ("subject:devis", &[1, 2, 8]),
+        ("subject:devis", &[1, 2]),
         ("filename:pdf", &[1, 4]),
         ("filename:facture", &[4]),
         ("has:attachment", &[1, 4]),
         ("is:unread", &[1, 4]),
-        ("is:read", &[2, 3, 5, 8]),
+        ("is:read", &[2, 3, 5]),
         ("in:inbox", &[1, 4, 5]),
         ("in:sent", &[2]),
         ("in:drafts", &[8]),
         ("in:trash", &[6]),
         ("in:spam", &[7]),
-        ("in:anywhere", &[1, 2, 3, 4, 5, 6, 7, 8]),
+        ("in:anywhere", &[1, 2, 3, 4, 5, 6, 7]),
         ("label:clients", &[1]),
         ("label:projets/ete", &[3]),
         ("label:\"PROJETS/été\"", &[3]),
         ("label:projets", &[]),
         ("before:2019", &[1, 2]),
-        ("after:2024", &[3, 5, 8]),
+        ("after:2024", &[3, 5]),
         ("older_than:1y", &[1, 2, 3, 4]),
-        ("newer_than:2d", &[5, 8]),
-        ("after:hier", &[5, 8]),
-        ("after:aujourd'hui", &[8]),
+        ("newer_than:2d", &[5]),
+        ("after:hier", &[5]),
+        ("after:aujourd'hui", &[]),
     ];
     for (input, expected) in table {
         assert_eq!(found(&store, input), set(expected), "{input}");
@@ -339,9 +340,10 @@ fn each_operator_and_its_negation() {
         assert_eq!(found(&store, &negated), left, "{negated}");
     }
     assert_eq!(found(&store, "after:2024 before:2026-11"), set(&[3]));
-    assert_eq!(found(&store, "after:2024 -before:2026-11"), set(&[5, 8]));
+    assert_eq!(found(&store, "after:2024 -before:2026-11"), set(&[5]));
     // Asking for the bins with a word.
-    assert_eq!(found(&store, "devis in:anywhere"), set(&[1, 2, 6, 7, 8]));
+    assert_eq!(found(&store, "devis in:anywhere"), set(&[1, 2, 6, 7]));
+    assert_eq!(found(&store, "devis in:drafts"), set(&[8]));
     assert_eq!(found(&store, "devis in:trash"), set(&[6]));
 }
 
@@ -488,9 +490,9 @@ fn unread_is_the_view_with_waiting_gestures() {
     record(GestureKind::MarkUnread, &[3]);
     record(GestureKind::Archive, &[5]);
     assert_eq!(found(&store, "is:unread"), set(&[3, 4]));
-    assert_eq!(found(&store, "is:read"), set(&[1, 2, 5, 8]));
+    assert_eq!(found(&store, "is:read"), set(&[1, 2, 5]));
     assert_eq!(found(&store, "in:inbox"), set(&[1, 4]));
-    assert_eq!(found(&store, "-in:inbox"), set(&[2, 3, 5, 8]));
+    assert_eq!(found(&store, "-in:inbox"), set(&[2, 3, 5]));
 }
 
 #[test]

@@ -28,6 +28,12 @@ pub struct Recovered {
     /// Gestures recorded but not yet shown when the writer stopped: shown
     /// now, once.
     pub records_resumed: u64,
+    /// Blobs only drafts and the outbox name: their versions, files and
+    /// sends.
+    pub draft_blobs: u64,
+    /// Sends left `submitting` when the writer stopped: `unknown` now,
+    /// never sent again by themselves (SYNC-20).
+    pub sends_unknown: u64,
 }
 
 /// What [`Store::check`] found.
@@ -61,6 +67,7 @@ impl Store {
 
         let messages = hashes(&self.db, "SELECT blob FROM messages WHERE blob IS NOT NULL")?;
         let fetched = hashes(&self.db, "SELECT blob FROM fetches")?;
+        let drafted = hashes(&self.db, crate::drafts::BLOBS_NAMED)?;
         for path in blob_files(&self.dir.join(BLOBS))? {
             let Some(hash) = hash_named(&path) else {
                 tracing::warn!(path = %path.display(), "not a blob: left alone");
@@ -70,6 +77,8 @@ impl Store {
                 done.blobs += 1;
             } else if fetched.contains(hash) {
                 done.fetch_logged_kept += 1;
+            } else if drafted.contains(hash) {
+                done.draft_blobs += 1;
             } else {
                 fs::remove_file(&path)
                     .map_err(|e| StoreError::io("sweeping an orphan blob", &path, e))?;
@@ -77,6 +86,7 @@ impl Store {
             }
         }
         done.records_resumed = self.resume_records()?;
+        done.sends_unknown = self.resume_sends()?;
         if done != Recovered::default() {
             tracing::info!(
                 tmp_removed = done.tmp_removed,
@@ -84,6 +94,8 @@ impl Store {
                 fetch_logged_kept = done.fetch_logged_kept,
                 blobs = done.blobs,
                 records_resumed = done.records_resumed,
+                draft_blobs = done.draft_blobs,
+                sends_unknown = done.sends_unknown,
                 "store recovered"
             );
         }

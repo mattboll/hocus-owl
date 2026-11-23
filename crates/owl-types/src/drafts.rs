@@ -1,0 +1,237 @@
+//! Drafts and the outbox (writing.md, sections 4, 6 and 13): their ids and
+//! the states the store keeps them in. Sending is the outbox's, never a
+//! gesture's: no [`crate::GestureKind`] sends.
+
+use std::fmt;
+
+use serde::{Deserialize, Serialize};
+
+/// A draft's row in its account's store.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct DraftId(pub i64);
+
+/// An outbox entry's row in its account's store.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct OutboxId(pub i64);
+
+/// A state kept as text in the store, under the name its enum gives it.
+macro_rules! named {
+    ($(#[$doc:meta])* $name:ident { $($(#[$vdoc:meta])* $variant:ident = $text:literal,)+ }) => {
+        $(#[$doc])*
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+        #[serde(rename_all = "snake_case")]
+        pub enum $name {
+            $($(#[$vdoc])* $variant,)+
+        }
+
+        impl $name {
+            pub const ALL: &[$name] = &[$($name::$variant,)+];
+
+            pub fn as_str(self) -> &'static str {
+                match self {
+                    $($name::$variant => $text,)+
+                }
+            }
+
+            pub fn parse(text: &str) -> Option<$name> {
+                $name::ALL.iter().copied().find(|v| v.as_str() == text)
+            }
+        }
+
+        impl fmt::Display for $name {
+            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str(self.as_str())
+            }
+        }
+    };
+}
+
+named! {
+    /// What a draft was opened as.
+    DraftMode {
+        New = "new",
+        Reply = "reply",
+        ReplyAll = "reply_all",
+        Forward = "forward",
+    }
+}
+
+named! {
+    /// A draft's life here.
+    DraftState {
+        /// In the composer.
+        Open = "open",
+        /// In Brouillons, or in its conversation.
+        Closed = "closed",
+        /// Changed here and on the server since its base: the conflict
+        /// sheet asks (S16).
+        Conflict = "conflict",
+        /// Its base is gone from the server with no successor: "supprimé
+        /// ou envoyé ailleurs".
+        GoneElsewhere = "gone_elsewhere",
+        /// In the outbox.
+        Sending = "sending",
+        Sent = "sent",
+        /// Supprimer, or an agent's draft undone.
+        Discarded = "discarded",
+    }
+}
+
+impl DraftState {
+    /// A draft the user sees and may change: Brouillons lists it.
+    pub fn live(self) -> bool {
+        matches!(
+            self,
+            DraftState::Open
+                | DraftState::Closed
+                | DraftState::Conflict
+                | DraftState::GoneElsewhere
+        )
+    }
+}
+
+named! {
+    /// Where a draft's version was written.
+    Written {
+        Here = "here",
+        /// On the phone or the web page: a successor taken.
+        Elsewhere = "elsewhere",
+    }
+}
+
+named! {
+    /// A draft's version and the server.
+    VersionState {
+        /// Here only.
+        Local = "local",
+        OnServer = "on_server",
+        /// A newer version took its place on the server.
+        Replaced = "replaced",
+        /// Moved to the server's `\Trash`.
+        Trashed = "trashed",
+    }
+}
+
+named! {
+    /// An outbox entry's state (section 6, SYNC-20, SYNC-23), persisted at
+    /// every change; [`OutboxState::may_become`] is its graph.
+    OutboxState {
+        /// The undo delay, on the monotonic clock.
+        Held = "held",
+        /// Ready, waiting for the network or the account.
+        Queued = "queued",
+        /// The SMTP session runs.
+        Submitting = "submitting",
+        /// `250` to the final dot: sent for sure; the copy in Envoyés
+        /// remains.
+        Accepted = "accepted",
+        Sent = "sent",
+        /// A 4xx, or the connection lost before the final dot: sent again
+        /// after the account's backoff.
+        Deferred = "deferred",
+        /// A 5xx, with the server's words.
+        Rejected = "rejected",
+        /// Lost after the final dot: never sent again by itself.
+        Unknown = "unknown",
+        /// Looked for in Envoyés (Gmail).
+        Checking = "checking",
+        NotFound = "not_found",
+        /// The draft is back in Brouillons.
+        Cancelled = "cancelled",
+    }
+}
+
+impl OutboxState {
+    /// Whether an entry in `self` may move to `next`: section 6's graph,
+    /// and nothing else.
+    pub fn may_become(self, next: OutboxState) -> bool {
+        use OutboxState::*;
+        matches!(
+            (self, next),
+            (Held, Queued | Cancelled)
+                | (Queued, Submitting | Cancelled)
+                | (Submitting, Accepted | Rejected | Deferred | Unknown)
+                | (Accepted, Sent)
+                | (Deferred, Queued | Rejected | Cancelled)
+                | (Unknown, Checking | Queued | Cancelled)
+                | (Checking, Sent | NotFound)
+                | (NotFound, Queued | Cancelled)
+                | (Rejected, Cancelled)
+        )
+    }
+
+    /// Nothing more happens to it.
+    pub fn ended(self) -> bool {
+        matches!(self, OutboxState::Sent | OutboxState::Cancelled)
+    }
+}
+
+named! {
+    /// Where an entry's copy in Envoyés stands (SYNC-11, SYNC-22).
+    SentCopy {
+        /// The server files it itself: found by its Message-ID.
+        ServerSaves = "server_saves",
+        /// To append, on a plain server.
+        Pending = "pending",
+        Appended = "appended",
+        Found = "found",
+        /// A server without `\Sent`: no copy.
+        None = "none",
+    }
+}
+
+named! {
+    /// Who files the account's sent mail, as last seen (`meta.sent_copy`).
+    SentCopyBy {
+        /// Gmail, or a plain server seen filing its own.
+        Server = "server",
+        Client = "client",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_outbox_s_graph_ends_in_sent_or_cancelled() {
+        for state in OutboxState::ALL {
+            let next: Vec<_> = OutboxState::ALL
+                .iter()
+                .filter(|n| state.may_become(**n))
+                .collect();
+            assert_eq!(next.is_empty(), state.ended(), "{state}");
+            assert!(!state.may_become(*state), "{state}");
+        }
+        // Lost after the final dot: never queued again but by the user, and
+        // never from what is sent.
+        assert!(!OutboxState::Submitting.may_become(OutboxState::Queued));
+        assert!(!OutboxState::Checking.may_become(OutboxState::Queued));
+        assert!(!OutboxState::Rejected.may_become(OutboxState::Queued));
+        assert!(!OutboxState::Accepted.may_become(OutboxState::Cancelled));
+    }
+
+    /// An agent's record cannot hold a discard (the user's alone), and no
+    /// kind is named as sending.
+    #[test]
+    fn no_kind_sends_and_a_discard_is_the_user_s() {
+        use crate::GestureKind;
+        assert_eq!(GestureKind::DiscardDraft.needs(), None);
+        for kind in GestureKind::ALL {
+            assert!(!kind.name().contains("send"), "{}", kind.name());
+            assert_eq!(GestureKind::from_name(kind.name()), Some(kind));
+        }
+    }
+
+    #[test]
+    fn states_read_back_from_their_names() {
+        for state in OutboxState::ALL {
+            assert_eq!(OutboxState::parse(state.as_str()), Some(*state));
+        }
+        for state in DraftState::ALL {
+            assert_eq!(DraftState::parse(state.as_str()), Some(*state));
+        }
+    }
+}

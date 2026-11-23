@@ -139,7 +139,7 @@ async fn status_shows_each_account() {
     fs::create_dir_all(&archives).unwrap();
     rusqlite::Connection::open(archives.join("store.sqlite"))
         .unwrap()
-        .pragma_update(None, "user_version", 9)
+        .pragma_update(None, "user_version", owl_store::schema::LATEST + 1)
         .unwrap();
     let _daemon = bench.start().await;
 

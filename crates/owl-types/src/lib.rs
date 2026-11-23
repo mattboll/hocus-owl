@@ -7,6 +7,7 @@ pub mod utf7;
 mod account;
 mod acting;
 mod conversation;
+mod drafts;
 mod message;
 mod words;
 
@@ -16,5 +17,9 @@ pub use acting::{
     IMPORTANT_LABELS, InvalidAgentName, LATER_LABELS, Origin, later_day, later_label,
 };
 pub use conversation::{ConversationId, InvalidConversationId, ThreadId};
+pub use drafts::{
+    DraftId, DraftMode, DraftState, OutboxId, OutboxState, SentCopy, SentCopyBy, VersionState,
+    Written,
+};
 pub use message::{BlobHash, GmMsgId, LocalId, MessageIdentity, Uid, UidValidity};
 pub use words::{Reason, Words};

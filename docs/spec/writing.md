@@ -780,7 +780,8 @@ only). The undo delay is not a setting (10 seconds, confirmed).
 
 ## 13. The store: migration 0009
 
-Under Sprint 2's rules (only adds, every row kept, tested with rows):
+Under Sprint 2's rules (only adds, every row kept, tested with rows;
+`journal` rebuilt as 0007 did, its rows and ids kept):
 
 - **`drafts`**: id; origin (`user`, `agent:NAME`), `edited_by_user`;
   mode (`new`, `reply`, `reply_all`, `forward`); the conversation and
@@ -789,9 +790,11 @@ Under Sprint 2's rules (only adds, every row kept, tested with rows):
   (`gm_msgid`, or mailbox, UIDVALIDITY, UID) and `changed_since_base`;
   state (`open`, `closed`, `conflict`, `gone_elsewhere`, `sending`,
   `sent`, `discarded`); created, saved, uploaded times.
-- **`draft_versions`**: (draft, number, Message-ID, blob, saved at,
-  words, where written: `here`, `elsewhere`; server identity; state:
+- **`draft_versions`**: (draft, number, Message-ID, blob, size, saved
+  at, words, where written: `here`, `elsewhere`; server identity; state:
   `local`, `on_server`, `replaced`, `trashed`; the record that made it).
+  The size is what, with the Message-ID, recognises a version the copy
+  brings back.
 - **`draft_attachments`**: (draft, blob, name, type, size, order).
 - **`outbox`**: id; draft; Message-ID; the bytes' blob (with and
   without `Bcc:` for a plain server's copy); envelope (From, every
@@ -803,9 +806,22 @@ Under Sprint 2's rules (only adds, every row kept, tested with rows):
   conversations' counts) and its draft's id when ours; `meta` gains
   `sent_copy` (`server` or `client`) and the server's `APPENDLIMIT` and
   SMTP `SIZE` as last seen.
+- **`changes`** gains `draft` and `outbox`: what a change names besides
+  a message and a record, so the link's `draft` and `outbox` events say
+  which.
 - The journal's kinds gain `save_draft` and `discard_draft`, its
-  origins `send` (the draft's removal after a send); `journal`'s
-  checks do not cover kinds, so no rebuild is needed.
+  origins `send` (the draft's removal after a send). Kinds are not
+  checked, but origins are: `journal` is rebuilt to widen that check.
+- **Search**: drafts are left out of every query, `in:anywhere`
+  included; only `in:drafts` finds them.
+- **Blobs**: a draft's files, versions and sends may use the disk's
+  reserve the copy leaves free (SYNC-08), and are written while the
+  copy is paused; the start's sweep keeps them, and erasing a message
+  leaves a blob a draft names.
+- **"Tout couper"** cancels an agent's records not yet sent, and with
+  its `create_draft` its draft, unless the user edited it: his work is
+  kept. Annuler on the agent's draft still removes it, edited or not:
+  what the user asked.
 
 ## 14. Tests
 

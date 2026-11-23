@@ -166,11 +166,12 @@ pub(crate) fn list(
         "WITH {listed},
          newest(c, r, s, m) AS (
             SELECT c, r, s, CASE WHEN c > 0 THEN (
-                SELECT id FROM messages WHERE thread = listed.c
+                SELECT id FROM messages WHERE thread = listed.c AND draft = 0
                 ORDER BY internal_date DESC, id DESC LIMIT 1) ELSE -c END
             FROM listed)
          SELECT n.c, n.r, n.s, n.m, x.internal_date, x.subject,
-                CASE WHEN n.c > 0 THEN (SELECT count(*) FROM messages WHERE thread = n.c)
+                CASE WHEN n.c > 0 THEN (SELECT count(*) FROM messages
+                                        WHERE thread = n.c AND draft = 0)
                      ELSE 1 END
          FROM newest n JOIN messages x ON x.id = n.m
          WHERE (x.internal_date, n.c) < ({date}, {key})
