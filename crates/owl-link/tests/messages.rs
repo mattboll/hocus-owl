@@ -6,12 +6,15 @@ use std::path::PathBuf;
 use owl_config::{Colour, Presence, SignInMethod};
 use owl_link::{
     AccountStatus, AddAccount, Answer, AppPassword, BudgetStatus, ClientLine, CopyAction,
-    CopyStatus, Event, GestureAnswer, Hello, PROTOCOL, Phase, Problem, Request, ServerLine,
-    Speaker, StatusAnswer, StoreAt, SubscribeAnswer, SyncState, SyncStatus, UndoAnswer, Unread,
-    VERSION, Welcome, WireStatus, answer_as, code,
+    CopyStatus, Event, GestureAnswer, GestureEvent, GestureState, Hello, PROTOCOL, Phase, Problem,
+    Request, ServerLine, Speaker, StatusAnswer, StoreAt, SubscribeAnswer, SyncState, SyncStatus,
+    UndoAnswer, Unread, VERSION, Welcome, WireStatus, answer_as, code,
 };
 use owl_link::{DesktopAccount, DesktopAccountsAnswer, GoogleKind, SurveyEvent};
-use owl_types::{AccountId, AgentName, Gesture, GestureKind, LocalId, Reason};
+use owl_types::{
+    AccountId, Actor, AgentName, AgentsDo, ConversationId, Gesture, GestureKind, LocalId, Reason,
+    ThreadId,
+};
 use serde_json::{Value, json};
 
 fn account(id: &str) -> AccountId {
@@ -86,6 +89,50 @@ fn requests() -> Vec<Request> {
             presence: Some(Presence::OnDemand),
             set_apart_secrets: Some(false),
             set_apart_confidential: None,
+            agents_do: None,
+            archive_folder: None,
+        },
+        // Sprint 6's (triage.md, section 12).
+        Request::Gesture {
+            account: account("travail"),
+            gesture: Gesture::on(
+                GestureKind::Later,
+                vec![
+                    ConversationId::Thread(ThreadId(1832)),
+                    ConversationId::Message(LocalId(4512)),
+                ],
+            )
+            .until(1_796_288_400),
+        },
+        Request::Gesture {
+            account: account("travail"),
+            gesture: Gesture::on(
+                GestureKind::AddLabel,
+                vec![ConversationId::Thread(ThreadId(7))],
+            )
+            .with_label("revue demandée"),
+        },
+        Request::Opened {
+            account: account("travail"),
+            conversation: ConversationId::Thread(ThreadId(1832)),
+        },
+        Request::Retry {
+            account: account("travail"),
+            record: 88,
+        },
+        Request::Drop {
+            account: account("travail"),
+            record: 88,
+        },
+        Request::SetAccount {
+            account: account("perso"),
+            name: None,
+            colour: None,
+            presence: None,
+            set_apart_secrets: None,
+            set_apart_confidential: None,
+            agents_do: Some(AgentsDo::Tidy),
+            archive_folder: Some("Archives".to_owned()),
         },
         Request::RemoveAccount {
             account: account("perso"),
@@ -147,10 +194,19 @@ fn answers() -> Vec<Value> {
     };
     vec![
         serde_json::to_value(&status).unwrap(),
-        serde_json::to_value(GestureAnswer { journal: 88 }).unwrap(),
+        serde_json::to_value(GestureAnswer {
+            journal: 88,
+            state: Some(GestureState::Waiting),
+            conversations: 4,
+            messages: 9,
+        })
+        .unwrap(),
         serde_json::to_value(UndoAnswer {
             undone: 88,
-            words: "Undone: archive by secretaire".to_owned(),
+            words: "Undone: 4 conversations read and archived by secretaire".to_owned(),
+            kind: Some(GestureKind::Archive),
+            by: Some(Actor::Agent(AgentName::new("secretaire").unwrap())),
+            conversations: 4,
         })
         .unwrap(),
         serde_json::to_value(SubscribeAnswer { seq: 1204 }).unwrap(),
@@ -238,6 +294,18 @@ fn every_server_line_reads_back() {
             attempt: 3,
             facts: None,
             problem: Some(Problem::new("survey_failed", "Looking at Perso failed.")),
+        }))),
+        ServerLine::Event(Event::Gesture(Box::new(GestureEvent {
+            account: account("travail"),
+            record: 88,
+            kind: GestureKind::Archive,
+            who: Actor::Agent(AgentName::new("secretaire").unwrap()),
+            conversations: 4,
+            state: GestureState::Refused,
+            done: 7,
+            moot: 1,
+            refused: 1,
+            words: Some("[CANNOT] Not now".to_owned()),
         }))),
         ServerLine::Event(Event::DesktopAccounts(DesktopAccountsAnswer {
             available: true,
@@ -360,6 +428,95 @@ fn the_spec_s_example_lines_read() {
     );
 }
 
+/// Sprint 6's lines (triage.md, section 12): only additions, so a line of
+/// Sprint 2 still reads, and the new ones read as written.
+#[test]
+fn the_gesture_lines_read() {
+    let travail = account("travail");
+    assert_eq!(
+        ClientLine::parse_request(
+            r#"{"id": 11, "req": "gesture", "account": "travail",
+                "gesture": {"kind": "later", "conversations": ["t1832", "m4512"],
+                            "until": 1796288400}}"#
+        ),
+        Ok((
+            11,
+            Request::Gesture {
+                account: travail.clone(),
+                gesture: Gesture::on(
+                    GestureKind::Later,
+                    vec![
+                        ConversationId::Thread(ThreadId(1832)),
+                        ConversationId::Message(LocalId(4512)),
+                    ],
+                )
+                .until(1_796_288_400),
+            }
+        ))
+    );
+    assert_eq!(
+        ClientLine::parse_request(
+            r#"{"id": 12, "req": "opened", "account": "travail", "conversation": "t1832"}"#
+        ),
+        Ok((
+            12,
+            Request::Opened {
+                account: travail.clone(),
+                conversation: ConversationId::Thread(ThreadId(1832)),
+            }
+        ))
+    );
+    assert_eq!(
+        ClientLine::parse_request(
+            r#"{"id": 13, "req": "drop", "account": "travail", "record": 88}"#
+        ),
+        Ok((
+            13,
+            Request::Drop {
+                account: travail.clone(),
+                record: 88,
+            }
+        ))
+    );
+    assert_eq!(
+        ServerLine::parse(
+            r#"{"event": "gesture", "account": "travail", "record": 88, "kind": "archive",
+                "who": "agent:secretaire", "conversations": 4, "state": "refused",
+                "done": 7, "moot": 1, "refused": 1, "words": "[CANNOT] Not now"}"#
+        ),
+        Ok(Some(ServerLine::Event(Event::Gesture(Box::new(
+            GestureEvent {
+                account: travail,
+                record: 88,
+                kind: GestureKind::Archive,
+                who: Actor::Agent(AgentName::new("secretaire").unwrap()),
+                conversations: 4,
+                state: GestureState::Refused,
+                done: 7,
+                moot: 1,
+                refused: 1,
+                words: Some("[CANNOT] Not now".to_owned()),
+            }
+        )))))
+    );
+    // Sprint 2's answers still read.
+    assert_eq!(
+        answer_as::<GestureAnswer>(json!({"journal": 88})),
+        Ok(GestureAnswer {
+            journal: 88,
+            state: None,
+            conversations: 0,
+            messages: 0,
+        })
+    );
+    assert_eq!(
+        answer_as::<UndoAnswer>(json!({"undone": 88, "words": "Undone: archive"}))
+            .unwrap()
+            .kind,
+        None
+    );
+}
+
 #[test]
 fn unknown_fields_are_ignored() {
     assert_eq!(
@@ -376,6 +533,22 @@ fn unknown_fields_are_ignored() {
         ClientLine::parse_request(r#"{"id": 2, "req": "undo", "account": "perso", "why": "oops"}"#),
         Ok((2, requests()[2].clone()))
     );
+    // In a gesture too, and in its event.
+    let Ok((3, Request::Gesture { gesture, .. })) = ClientLine::parse_request(
+        r#"{"id": 3, "req": "gesture", "account": "travail", "batch": "x",
+            "gesture": {"kind": "mark_read", "conversations": ["t1"], "toast": false}}"#,
+    ) else {
+        panic!("a gesture with an unknown field was not read");
+    };
+    assert_eq!(gesture.conversations, [ConversationId::Thread(ThreadId(1))]);
+    assert!(matches!(
+        ServerLine::parse(
+            r#"{"event": "gesture", "account": "travail", "record": 9, "kind": "mark_read",
+                "who": "user", "conversations": 1, "state": "done", "done": 1, "moot": 0,
+                "refused": 0, "origin": "window"}"#
+        ),
+        Ok(Some(ServerLine::Event(Event::Gesture(_))))
+    ));
     assert!(matches!(
         ServerLine::parse(
             r#"{"welcome": {"protocol": 1, "version": "0.2.0", "accounts": [], "tray": true}}"#

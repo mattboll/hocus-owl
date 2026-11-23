@@ -7,6 +7,7 @@ mod add_account;
 mod apart;
 mod common;
 mod extract;
+mod gestures;
 mod link;
 mod lock;
 mod reading;

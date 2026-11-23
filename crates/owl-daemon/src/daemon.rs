@@ -11,15 +11,15 @@ use std::sync::{Arc, Mutex, RwLock, Weak};
 use owl_config::{Config, ConfigError, ConfigFile, Paths};
 use owl_imap::Wire;
 use owl_link::{
-    AccountStatus, AddAccount, CheckAnswer, CopyAction, CopyAnswer, Event, GestureAnswer, Handler,
+    AccountStatus, AddAccount, CheckAnswer, CopyAction, CopyAnswer, Event, GestureEvent, Handler,
     Hello, Peer, Problem, Request, ShowAnswer, StatusAnswer, StoreAt, SubscribeAnswer, SyncStatus,
-    UndoAnswer, WireStatus,
+    WireStatus,
 };
 use owl_store::{GestureError, Pace, Pause, StoreState, Who};
 use owl_types::{AccountId, Actor, Origin};
 use serde::Serialize;
 use serde_json::Value;
-use tokio::sync::{mpsc, watch};
+use tokio::sync::{broadcast, mpsc, watch};
 
 use crate::adding::{Chosen, Network, Signing};
 use crate::code;
@@ -27,7 +27,7 @@ use crate::reading::Reading;
 use crate::syncing::{self, GoaFound, Spawner, Syncing};
 use crate::windows::{Shown, Windows};
 use crate::writer::{Allowed, Opening, Settings, Stopped, Writer, size_on_disk};
-use crate::{attempts, settings};
+use crate::{attempts, gestures, settings};
 
 /// An account's settings, and its store's folder or why it is not open.
 pub(crate) type Listed = (owl_config::Account, Result<PathBuf, String>);
@@ -832,7 +832,7 @@ pub(crate) fn paused_words(pause: Pause) -> &'static str {
     words.get(owl_words::Lang::English)
 }
 
-fn who(peer: &Peer) -> Who {
+pub(crate) fn who(peer: &Peer) -> Who {
     let hello = peer.hello();
     Who {
         actor: match hello.agent() {
@@ -865,7 +865,7 @@ pub(crate) fn stopping(name: &str) -> Problem {
     )
 }
 
-fn gesture_problem(name: &str, error: GestureError) -> Problem {
+pub(crate) fn gesture_problem(name: &str, error: GestureError) -> Problem {
     match error {
         GestureError::Refused(refusal) => Problem::new(refusal.code(), refusal.to_string()),
         GestureError::Store(e) => Problem::new(
@@ -898,36 +898,30 @@ impl Handler for Link {
         match request {
             Request::Status => answer(daemon.status().await),
             Request::Gesture { account, gesture } => {
-                let (writer, allowed) = daemon.writer(&account)?;
-                let name = allowed.name.clone();
-                let settings = daemon.settings(&account, allowed);
-                match writer.gesture(who(peer), gesture, settings).await {
-                    Err(Stopped) => Err(stopping(&name)),
-                    Ok(Ok(recorded)) => answer(GestureAnswer {
-                        journal: recorded.id.0,
-                    }),
-                    Ok(Err(e)) => Err(gesture_problem(&name, e)),
-                }
+                gestures::gesture(daemon, peer, &account, gesture).await
             }
-            Request::Undo { account } => {
-                let (writer, allowed) = daemon.writer(&account)?;
-                let name = allowed.name.clone();
-                let settings = daemon.settings(&account, allowed);
-                match writer.undo(who(peer), settings).await {
-                    Err(Stopped) => Err(stopping(&name)),
-                    Ok(Ok(undone)) => answer(UndoAnswer {
-                        undone: undone.record.0,
-                        words: undone.to_string(),
-                    }),
-                    Ok(Err(e)) => Err(gesture_problem(&name, e)),
-                }
+            Request::Opened {
+                account,
+                conversation,
+            } => gestures::opened(daemon, peer, &account, conversation).await,
+            Request::Undo { account } => gestures::undo(daemon, peer, &account).await,
+            Request::Retry { account, record } => {
+                gestures::retry(daemon, peer, &account, record).await
+            }
+            Request::Drop { account, record } => {
+                gestures::drop(daemon, peer, &account, record).await
             }
             Request::Subscribe { account: id, after } => {
                 let (writer, _) = daemon.writer(&id)?;
                 let seq = writer.seq();
                 let now = *seq.borrow();
                 let reports = daemon.reports_of(&id).subscribe();
-                tokio::spawn(follow(peer.clone(), id, seq, after, reports));
+                let followed = Followed {
+                    seq,
+                    reports,
+                    gestures: writer.gestures(),
+                };
+                tokio::spawn(follow(peer.clone(), id, after, followed));
                 answer(SubscribeAnswer { seq: now })
             }
             Request::Check { account } => {
@@ -1008,6 +1002,8 @@ impl Handler for Link {
                 presence,
                 set_apart_secrets,
                 set_apart_confidential,
+                agents_do,
+                archive_folder,
             } => {
                 let change = settings::Change {
                     name,
@@ -1015,6 +1011,8 @@ impl Handler for Link {
                     presence,
                     set_apart_secrets,
                     set_apart_confidential,
+                    agents_do,
+                    archive_folder,
                 };
                 settings::set_account(daemon, peer, &account, change).await
             }
@@ -1076,22 +1074,29 @@ impl Handler for Link {
     }
 }
 
+/// What a subscriber follows of an account.
+struct Followed {
+    seq: watch::Receiver<i64>,
+    reports: watch::Receiver<Option<SyncStatus>>,
+    gestures: broadcast::Receiver<GestureEvent>,
+}
+
 /// Pushes `changed` to `peer` each time the account's change feed moves
-/// past what it was told, and `sync` each time the account's sync changes
-/// (its reporter keeps those to one a second), until it leaves or the
-/// writer stops. Changes close together make one event: the reader reads
-/// the feed from its last `seq` anyway.
-async fn follow(
-    peer: Peer,
-    account: AccountId,
-    mut seq: watch::Receiver<i64>,
-    after: i64,
-    mut reports: watch::Receiver<Option<SyncStatus>>,
-) {
+/// past what it was told, `sync` each time the account's sync changes
+/// (its reporter keeps those to one a second), and each `gesture` event,
+/// until it leaves or the writer stops. Changes close together make one
+/// event: the reader reads the feed from its last `seq` anyway.
+async fn follow(peer: Peer, account: AccountId, after: i64, followed: Followed) {
+    let Followed {
+        mut seq,
+        mut reports,
+        mut gestures,
+    } = followed;
     let mut told = after;
     // The account's sync as it is now, then as it changes.
     let mut due = true;
     let mut reporting = true;
+    let mut gesturing = true;
     loop {
         let last = *seq.borrow_and_update();
         if last > told {
@@ -1123,6 +1128,17 @@ async fn follow(
             changed = reports.changed(), if reporting => match changed {
                 Ok(()) => due = true,
                 Err(_) => reporting = false,
+            },
+            event = gestures.recv(), if gesturing => match event {
+                Ok(event) => {
+                    if !peer.push(Event::Gesture(Box::new(event))) && peer.is_gone() {
+                        return;
+                    }
+                }
+                Err(broadcast::error::RecvError::Lagged(missed)) => {
+                    tracing::warn!(account = %account, missed, "a subscriber missed gesture events");
+                }
+                Err(broadcast::error::RecvError::Closed) => gesturing = false,
             },
         }
     }

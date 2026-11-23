@@ -23,13 +23,18 @@ pub(crate) async fn set_agents_rights(
         "Agents cannot change what agents may read: the user does, in hocus-owl's settings.",
     )?;
     let (settings, _, _) = daemon.readable(account)?;
+    let mut closed = false;
     let settings = daemon
         .configure_account(&settings.id, |entry| {
+            closed = read == AgentsRead::Nothing && entry.agents_read != AgentsRead::Nothing;
             entry.agents_read = read;
             Ok(())
         })
         .await?;
     tracing::info!(account = %settings.id, read = ?read, "agents' read right set");
+    if closed {
+        crate::settings::cancel_agents_in(daemon, &settings.id).await;
+    }
     let name = &settings.name;
     let words = match read {
         AgentsRead::All => format!("Agents may now read everything in {name}."),

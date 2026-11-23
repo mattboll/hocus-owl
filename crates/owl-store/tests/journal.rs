@@ -179,7 +179,10 @@ fn archive_then_undo_puts_back_exactly_what_it_changed() {
 
     let undone = store.undo(&user(), &TIDY).unwrap();
     assert_eq!(undone.record, archive);
-    assert_eq!(undone.to_string(), "Undone: archive by secretaire");
+    assert_eq!(
+        undone.to_string(),
+        "Undone: 3 conversations read and archived by secretaire"
+    );
     let UndoneHow::Reversed(back) = undone.how else {
         panic!("a done record is undone by a new one: {:?}", undone.how);
     };
@@ -244,7 +247,10 @@ fn a_change_in_between_survives_the_undo() {
     phone(&bench, 2, INBOX_READ);
 
     let undone = store.undo(&user(), &TIDY).unwrap();
-    assert_eq!(undone.to_string(), "Undone: archive");
+    assert_eq!(
+        undone.to_string(),
+        "Undone: 2 conversations read and archived"
+    );
     let UndoneHow::Reversed(back) = undone.how else {
         panic!("{:?}", undone.how);
     };
@@ -275,7 +281,10 @@ fn an_undone_waiting_record_leaves_nothing_to_send() {
 
     let undone = store.undo(&user(), &TIDY).unwrap();
     assert_eq!(undone.how, UndoneHow::Cancelled);
-    assert_eq!(undone.to_string(), "Undone: mark as read by secretaire");
+    assert_eq!(
+        undone.to_string(),
+        "Undone: 2 conversations marked as read by secretaire"
+    );
     assert!(store.waiting().unwrap().is_empty(), "nothing left to send");
     assert_eq!(views(&store, 2), before);
     assert_eq!(
@@ -418,8 +427,8 @@ fn agents_are_refused_in_plain_words_naming_the_setting() {
     assert_eq!(r.code(), "not_allowed");
     assert_eq!(
         r.to_string(),
-        "In \"Perso\", the user allows agents to only read; this gesture needs \"tidy\" \
-         in the account's settings."
+        "In \"Perso\", the user allows agents to read only; tidying needs \"Aussi ranger…\" in \
+         the account's settings."
     );
     let drafts = Rights {
         agents_do: AgentsDo::Drafts,
@@ -434,7 +443,7 @@ fn agents_are_refused_in_plain_words_naming_the_setting() {
     ));
     assert!(
         r.to_string()
-            .contains("read and prepare drafts only; this gesture needs \"tidy\""),
+            .contains("read and prepare drafts only; tidying needs \"Aussi ranger…\""),
         "{r}"
     );
     let off = Rights {

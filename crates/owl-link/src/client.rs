@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use owl_config::{Presence, SignInMethod};
-use owl_types::{AccountId, AgentsRead, Gesture};
+use owl_types::{AccountId, AgentsRead, ConversationId, Gesture};
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 use tokio::io::BufReader;
@@ -28,6 +28,7 @@ use crate::reading::{
     AccountsAnswer, AgentsRightsAnswer, AttachmentTextAnswer, AttachmentsAnswer, ChangesAnswer,
     ConversationAnswer, SearchAnswer, SetApartListAnswer,
 };
+use crate::window::DoneAnswer;
 
 /// Events waiting to be read; past this, new ones are dropped (the change
 /// feed is read again from the last `seq` anyway).
@@ -200,6 +201,32 @@ impl Client {
 
     pub async fn undo(&self, account: AccountId) -> Result<UndoAnswer, CallError> {
         self.typed(Request::Undo { account }).await
+    }
+
+    pub async fn opened(
+        &self,
+        account: AccountId,
+        conversation: ConversationId,
+    ) -> Result<GestureAnswer, CallError> {
+        self.typed(Request::Opened {
+            account,
+            conversation,
+        })
+        .await
+    }
+
+    /// "Réessayer" on a refused record.
+    pub async fn retry(&self, account: AccountId, record: i64) -> Result<DoneAnswer, CallError> {
+        self.typed(Request::Retry { account, record }).await
+    }
+
+    /// "Laisser" on a refused record.
+    pub async fn drop_refused(
+        &self,
+        account: AccountId,
+        record: i64,
+    ) -> Result<DoneAnswer, CallError> {
+        self.typed(Request::Drop { account, record }).await
     }
 
     pub async fn subscribe(

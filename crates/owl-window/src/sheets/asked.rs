@@ -97,6 +97,8 @@ pub(super) fn asked(client: Option<Arc<Client>>, n: u64, ask: Ask) -> Task<Messa
                 presence: Some(presence),
                 set_apart_secrets: None,
                 set_apart_confidential: None,
+                agents_do: None,
+                archive_folder: None,
             },
             n,
             Answer::Set,
@@ -132,6 +134,8 @@ pub(super) fn asked(client: Option<Arc<Client>>, n: u64, ask: Ask) -> Task<Messa
                 presence,
                 set_apart_secrets: secrets,
                 set_apart_confidential: confidential,
+                agents_do: None,
+                archive_folder: None,
             };
             match setting {
                 Setting::Name(name) => {
