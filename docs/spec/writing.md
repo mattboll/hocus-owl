@@ -486,6 +486,33 @@ held ──(the delay ends)──► queued ──► submitting ──► accep
 - **At start**, a record found `submitting` becomes `unknown`, never
   `queued` (SYNC-20).
 
+As built (MVP, 2026-11-23: Gmail only, no draft on the server):
+
+- The sender runs for Gmail accounts only, beside the account's runner;
+  its SMTP session is its own, one per message, but it looks in All Mail
+  on *work*'s connection, between two of its steps (SYNC-51).
+- The hold counts from when the sender first sees the entry, on the
+  monotonic clock; again from the start after a restart.
+- The entry is `submitting` once the session is signed in: no network, or
+  a sign-in refused, leaves it `queued`. A refused sign-in gets one new
+  token; refused again, the account needs signing in again (S4) and the
+  entry waits.
+- A refusal at `MAIL`, any `RCPT` or `DATA` stops the whole message: it
+  goes to all its recipients or to none (5xx `rejected`, 4xx `deferred`).
+- `deferred`'s 24 hours count on the monotonic clock from the first
+  deferral this run sees.
+- `accepted` and `checking` are both looked for (at once, then every 30
+  seconds); the catch-up storing the copy settles them too. `not_found`
+  comes from a look that ran after the 5 minutes; a look that could not
+  run counts nothing. Sent, the entry's copy is `found`.
+- Sent, the draft is `sent` and nothing else happens: its versions are
+  here only (no record of origin `send`, no `\Trash`).
+- A stop cuts a session in flight: at the sender's next start, an entry
+  left `submitting` is `unknown`.
+- A line the SMTP guard refuses: the entry `rejected` ("hocus-owl
+  refused to send it: a bug of hocus-owl"), the account in `error` as
+  for IMAP's guard.
+
 ### The SMTP session (`owl-smtp`)
 
 - **Where**: the account's submission server: Gmail's

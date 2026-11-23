@@ -247,6 +247,21 @@ the final dot (SYNC-20). Its tests: `owl-smtp`'s `guard::` (the table)
 and `session::` (on the bench's responder). The gesture session still
 has no `APPEND` (deferred, MVP).
 
+The outbox's sender (writing.md section 6) is the runner's, for an
+account given a submission server (`Runner::submitting(server, post)`:
+Gmail's only, MVP; `owl-sync`'s `runner/posting.rs` and `post.rs`): an
+entry held `Schedule::hold` (10 s) from when it first sees it, then each
+`queued` one submitted alone with the opener's credentials and wire,
+`submitting` once signed in; `accepted` and `checking` looked for in All
+Mail (`X-GM-RAW "rfc822msgid:"`) by *work* between two steps, never on a
+connection of its own; `not_found` after `check_for`; never sent again
+but by the user's Renvoyer. The daemon's writer rings the `Post` when the
+change feed names an outbox entry. `OWL_TEST_SMTP=127.0.0.1:PORT` with
+`OWL_TEST_SMTP_CERT=FILE` (DER) sends Gmail accounts to the tests'
+responder; under `OWL_TEST_IMAP` without it, nothing is submitted. Its
+tests: `owl-sync`'s `outbox::` (`outbox::child` killed after each move,
+`Step::OutboxMoved`), the daemon's `outbox::`.
+
 For the copy's tests: `dovecot.append(mailbox, &[(bytes, date)])` seeds
 thousands of messages with their INTERNALDATE in one connection,
 `dovecot.snapshot()` reads every HIGHESTMODSEQ and flag (both must be
