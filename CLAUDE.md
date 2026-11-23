@@ -121,6 +121,21 @@ any form section 12 of docs/spec/triage.md does not name (a refusal is a
 bug: the account in `error`). The copy's connection keeps the read-only
 guard. `hocus-owl status --wire` counts the verbs each sent and refused.
 
+The sender (`owl_sync::Sender`, triage.md section 3) sends each account's
+records in order over that session: the server read first, deltas in
+chunks of 500, each step committed (`Store::step_done`), the answers
+written as the server's word (`Store::settle_answered`), a cut leaving
+the record `checking`. It runs on the runner's *watch* connection (a
+gesture session: `DONE`, the records, IDLE), or on *work*'s when the
+account holds one connection; the writer rings its `Outbox` after each
+gesture, undo, opening and retry. The names hocus-owl owns (archive
+folder, Plus tard's root, the mark) reach it through `Runner::owning`,
+followed without a restart. Its tests are `owl-sync`'s `sending::`
+(`proxy.answer_no_where(command, holding, words, n)` refuses one line of
+a command, `dovecot.message_id(mailbox, uid)` finds a plain server's
+mail after a move; the bench's Dovecot has `Archive` as `\Archive`);
+`sending::sync_06…` kill a child at each step (`Step::GestureStep`).
+
 A crate's integration tests are one program, `tests/main.rs`, each test
 file a module of it: a test is named `FILE::TEST`; select by name, never
 with `--test FILE`. Run them with nextest (each test in its own process),
@@ -359,13 +374,13 @@ watcher on the bench's bus; the owl's pixmaps as PNG files, to look at:
 --run-ignored only`.
 
 Each open account has a sync in the background process (`src/syncing.rs`,
-copy.md section 10): a runner signs in and runs owl-sync's copy over the
-account's writer thread (the writer is owl-sync's `Storage`), on the
-event loop's own thread (`LocalSet`); once the copy is done, or paused
-(pause stops the copy only: new mail keeps coming, on the one connection
-a paused account holds), `Runner::keep_up` hands the account to
-owl-sync's `Runner`, whose
-`State` becomes the link's and to which a nudge is a `Control`. `status`
+copy.md section 10): from the user's go (`start_copy`), `Runner::keep_up`
+hands the account to owl-sync's `Runner`, on the event loop's own thread
+(`LocalSet`), which copies, keeps up and sends the gestures over the
+account's writer thread (the writer is owl-sync's `Storage`); pause
+stops the copy only (new mail and gestures keep going, on the one
+connection a paused account holds). Its `State` becomes the link's and a
+nudge is a `Control` to it. `status`
 carries each
 account's `sync` object, and subscribers get a `sync` event at most once
 a second. `hocus-owl status` says it in words (`--json` as objects,

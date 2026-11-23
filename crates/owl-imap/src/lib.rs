@@ -23,7 +23,8 @@ pub use connect::{Credentials, Server, Timeouts, connect, connect_gestures, prob
 pub use error::{Action, Class, Error, Kind, Result};
 pub use fetch::{Fetched, InternalDate, Item};
 pub use gesture::{
-    CopyUid, Created, Deleted, Delta, Flag, GestureSession, Label, Moved, Owned, Stored,
+    Archive, CopyUid, Created, Deleted, Delta, Flag, GestureSession, Label, Moved, Owned, Stored,
+    uid_set,
 };
 pub use guard::{Wire, WireCounts};
 pub use session::{

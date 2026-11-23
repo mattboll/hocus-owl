@@ -110,6 +110,13 @@ impl Store {
             .transaction()
             .map_err(StoreError::sqlite("starting to check a record"))?;
         let moved = move_state(&tx, id, &[RecordState::Sending], RecordState::Checking)?;
+        if moved {
+            tx.execute(
+                "UPDATE journal SET attempts = attempts + 1 WHERE id = ?1",
+                params![id.0],
+            )
+            .map_err(StoreError::sqlite("counting a record's rounds"))?;
+        }
         tx.commit()
             .map_err(StoreError::sqlite("committing a record's check"))?;
         Ok(moved)
@@ -237,6 +244,22 @@ impl Store {
             .db
             .transaction()
             .map_err(StoreError::sqlite("starting a settle"))?;
+        settle_in(&tx, &record, outcomes)?;
+        tx.commit()
+            .map_err(StoreError::sqlite("committing a settle"))?;
+        Ok(Some(last_seq(&self.db)?))
+    }
+}
+
+/// Each outcome of a record out written in `tx`, and the record ended once
+/// no target waits.
+pub(super) fn settle_in(
+    tx: &Transaction<'_>,
+    record: &Record,
+    outcomes: &[Outcome],
+) -> Result<(), StoreError> {
+    let id = record.id;
+    {
         for outcome in outcomes {
             let Some(target) = record
                 .targets
@@ -247,14 +270,14 @@ impl Store {
             };
             let (state, words) = match &outcome.result {
                 TargetResult::Done => {
-                    write_server(&tx, target)?;
+                    write_server(tx, target)?;
                     (TargetState::Done, None)
                 }
                 TargetResult::Moot => (TargetState::Moot, None),
                 TargetResult::Refused(words) => (TargetState::Refused, Some(words.as_str())),
             };
             set_target(
-                &tx,
+                tx,
                 id,
                 target.message,
                 state,
@@ -262,12 +285,9 @@ impl Store {
                 outcome.modseq,
                 words,
             )?;
-            add_change(&tx, ChangeKind::Settled, Some(target.message), Some(id))?;
+            add_change(tx, ChangeKind::Settled, Some(target.message), Some(id))?;
         }
-        finish(&tx, id)?;
-        tx.commit()
-            .map_err(StoreError::sqlite("committing a settle"))?;
-        Ok(Some(last_seq(&self.db)?))
+        finish(tx, id)
     }
 }
 

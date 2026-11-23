@@ -1,26 +1,21 @@
 //! Each account's sync in the background process (copy.md sections 6, 7
-//! and 10): a runner per account signs in, runs owl-sync's copy over the
-//! account's writer thread, and waits, reconnects or stops as the outcome
-//! says; a reporter turns where it is into the link's `sync` object, at
-//! most once a second for the subscribers.
-//!
-//! Keeping up (IDLE, catch-ups: ticket 8) is owl-sync's own runner, which
-//! [`Runner::keep_up`] hands the account to once the copy has nothing left
-//! to fetch, or is paused; its states become the link's.
+//! and 10, triage.md section 3): from the user's go, owl-sync's runner
+//! copies, keeps up (IDLE, catch-ups) and sends the gestures over the
+//! account's writer thread, the watch connection beside the copy, so a
+//! gesture never waits for it; [`Runner::keep_up`] hands the account to it
+//! and turns its states into the link's. A reporter turns where it is into
+//! the link's `sync` object, at most once a second for the subscribers.
 
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
-use owl_config::{Account, Provider, SignInMethod};
-use owl_imap::{Class, Kind, Server, Wire};
+use owl_config::{Account, SignInMethod};
+use owl_imap::{Owned, Server, Wire};
 use owl_link::SyncStatus;
-use owl_secrets::{
-    AppPasswordSignIn, GoaSignIn, Keyring, SignIn, SignInOutcome, Who, words as signing,
-};
+use owl_secrets::{AppPasswordSignIn, GoaSignIn, Keyring, SignIn, SignInOutcome, Who};
 use owl_store::{CopyPhase, Pause, StoreState};
 use owl_sync::{
-    Clock, Control, Copy, CopyError, FetchedNow, Opener, Outcome, RunSettings, Schedule, Settings,
-    State, Stopped, Storage, SystemClock, Wanted,
+    Clock, Control, FetchedNow, Opener, RunSettings, Schedule, State, Storage, SystemClock, Wanted,
 };
 use owl_types::{AccountId, Words};
 use tokio::sync::{Notify, mpsc, oneshot, watch};
@@ -35,19 +30,11 @@ mod report;
 use report::report;
 pub(crate) use report::sync_status;
 
-/// After a failure, the next try waits this long, doubling to
-/// [`BACKOFF_MOST`], give or take a fifth (copy.md section 7).
-const BACKOFF_FIRST: Duration = Duration::from_secs(2);
-const BACKOFF_MOST: Duration = Duration::from_secs(5 * 60);
 /// A store that refused, or a setting only the user mends: tried again this
 /// often, or at the user's next request.
 const SLOW_RETRY: Duration = Duration::from_secs(5 * 60);
-/// Gmail's limits: an hour, doubling to a day (copy.md section 6).
-const LIMITED_MOST: Duration = Duration::from_secs(24 * 60 * 60);
 /// A disk that was full is looked at again this often.
 const DISK_EVERY: Duration = Duration::from_secs(60);
-/// The goodbye after a copy is not waited on longer than this.
-const LOGOUT_WITHIN: Duration = Duration::from_secs(10);
 
 /// Where an account's runner is: the state the link reports, before the
 /// store's counts are added.
@@ -142,6 +129,8 @@ pub struct Syncing {
     catch_up: Arc<Notify>,
     /// Messages the user wants whole now.
     wanted: Wanted,
+    /// What hocus-owl owns on the account, as the settings name it now.
+    owned: watch::Sender<Owned>,
     /// Tells the reporter the store changed in a way its change feed does
     /// not say (the survey, the phase, the pause).
     look_again: Arc<Notify>,
@@ -164,18 +153,14 @@ impl Syncing {
         let nudge = Arc::new(Notify::new());
         let catch_up = Arc::new(Notify::new());
         let wanted = Wanted::default();
+        let owned = watch::Sender::new(owned_of(&settings));
         let (server, server_problem) = match server(&settings, network) {
             Ok(server) => (server, None),
             // Never reached: the runner says why instead.
             Err(words) => (Server::tls(GMAIL.0, GMAIL.1), Some(words)),
         };
         let runner = Runner {
-            opener: Opener::new(
-                settings.clone(),
-                server.clone(),
-                Signer::new(&settings, network),
-                wire.clone(),
-            ),
+            settings: settings.clone(),
             server,
             network: network.clone(),
             wire: wire.clone(),
@@ -185,7 +170,7 @@ impl Syncing {
             nudge: nudge.clone(),
             catch_up: catch_up.clone(),
             wanted: wanted.clone(),
-            limited_for: None,
+            owned: owned.subscribe(),
             goa_known: std::sync::Mutex::new(settings.goa_account.clone()),
             goa_found,
         };
@@ -208,6 +193,7 @@ impl Syncing {
             nudge,
             catch_up,
             wanted,
+            owned,
             look_again,
             runner: runner_task,
             reporter,
@@ -218,6 +204,18 @@ impl Syncing {
     /// goes on.
     pub fn catch_up(&self) {
         self.catch_up.notify_one();
+    }
+
+    /// The settings changed without restarting the sync: the names
+    /// hocus-owl owns (`archive-folder`, `later-label`,
+    /// `important-label`) are those of the next record sent.
+    pub fn follow(&self, settings: &Account) {
+        let now = owned_of(settings);
+        self.owned.send_if_modified(|owned| {
+            let changed = *owned != now;
+            *owned = now;
+            changed
+        });
     }
 
     /// Asks for `message` whole, over the session the account holds.
@@ -244,6 +242,25 @@ impl Syncing {
         }
         self.reporter.abort();
         let _ = self.reporter.await;
+    }
+}
+
+/// The names hocus-owl owns on an account, as its settings give them:
+/// Plus tard's root (both languages' recognised), the archive folder, the
+/// mark's label (triage.md sections 2, 8, 9).
+fn owned_of(settings: &Account) -> Owned {
+    let named = |name: &str| Some(name.trim().to_owned()).filter(|n| !n.is_empty());
+    let mut later: Vec<String> = named(&settings.later_label).into_iter().collect();
+    for root in owl_types::LATER_LABELS {
+        if !later.iter().any(|l| l == root) {
+            later.push(root.to_owned());
+        }
+    }
+    Owned {
+        later,
+        archive: named(&settings.archive_folder),
+        important: named(&settings.important_label),
+        created: Vec::new(),
     }
 }
 
@@ -283,7 +300,7 @@ impl SignIn for Signer {
 /// One account's runner.
 #[derive(Debug)]
 pub struct Runner {
-    opener: Opener<Signer>,
+    settings: Account,
     /// What keeping up opens its own sessions with.
     server: Server,
     network: Network,
@@ -295,8 +312,7 @@ pub struct Runner {
     nudge: Arc<Notify>,
     catch_up: Arc<Notify>,
     wanted: Wanted,
-    /// Gmail's last limit, doubled at the next.
-    limited_for: Option<Duration>,
+    owned: watch::Receiver<Owned>,
     /// GNOME's id of the account as last told.
     goa_known: std::sync::Mutex<Option<String>>,
     /// Where an id signing in found is told, for the configuration.
@@ -321,7 +337,7 @@ enum Next {
 
 impl Runner {
     fn settings(&self) -> &Account {
-        self.opener.account()
+        &self.settings
     }
 
     fn set(&self, run: Run) {
@@ -370,9 +386,8 @@ impl Runner {
     }
 
     async fn run(mut self) {
-        let mut backoff = Backoff::default();
         loop {
-            match self.once(&mut backoff).await {
+            match self.once().await {
                 Next::Go => {}
                 Next::End => return,
             }
@@ -380,7 +395,7 @@ impl Runner {
     }
 
     /// One turn: what the store says, then signing in and copying.
-    async fn once(&mut self, backoff: &mut Backoff) -> Next {
+    async fn once(&mut self) -> Next {
         let looked = self
             .writer
             .run(|s| {
@@ -408,110 +423,28 @@ impl Runner {
             self.nudged().await;
             return Next::Go;
         }
-        if state.phase == CopyPhase::Done {
-            self.set(Run::UpToDate);
-            self.keep_up(Handover::Connecting).await;
-            return Next::Go;
-        }
-        if state.paused {
-            // Pause stops the copy only (copy.md section 7): new mail and
-            // changes keep coming, through owl-sync's runner, which takes
-            // the copy up again when it is resumed.
-            self.keep_up(Handover::Connecting).await;
-            return Next::Go;
-        }
         if let Some(words) = &self.server_problem {
             self.set(Run::Error(Words::new(words.clone())));
             self.nudged().await;
             return Next::Go;
         }
-
-        self.set(Run::Connecting(None));
-        let opened = match self.opener.open().await {
-            Ok(opened) => opened,
-            Err(stopped) => {
-                self.not_open(stopped, backoff).await;
-                return Next::Go;
-            }
-        };
-        backoff.reset();
-        self.found(Some(self.settings().clone()));
-        self.set(Run::Copying);
-        let mut session = opened.session;
-        let settings = Settings {
-            budget: self.settings().daily_budget(),
-            account: owl_sync::facts_account(self.settings()),
-        };
-        let gmail = session.is_gmail();
-        let wanted = self.wanted.clone();
-        let yield_when = move || wanted.is_waiting();
-        let copy = Copy::new(&*self.writer, &SystemClock, settings).yielding(&yield_when);
-        // The copy yields to a message the user wants whole now, served
-        // over this same session (SYNC-51), then goes on.
-        let outcome = loop {
-            if let Err(e) = self.wanted.serve(&copy, &mut session, gmail).await {
-                break Err(e);
-            }
-            match copy.run(&mut session).await {
-                Ok(Outcome::Yielded) if self.wanted.is_waiting() => {}
-                outcome => break outcome,
-            }
-        };
-        if outcome.is_ok() {
-            match tokio::time::timeout(LOGOUT_WITHIN, session.logout()).await {
-                Ok(Ok(())) => {}
-                Ok(Err(error)) => tracing::debug!(%error, "logging out after the copy"),
-                Err(_) => tracing::debug!("logging out after the copy: no answer"),
-            }
+        // The copy, keeping up and the gestures are owl-sync's runner's,
+        // from the user's go on: a gesture never waits for the copy, on the
+        // watch connection beside it (triage.md section 3).
+        if state.phase == CopyPhase::Done {
+            self.set(Run::UpToDate);
         }
-        match outcome {
-            Ok(Outcome::Limited { resumes_at }) => {
-                self.limited_for = None;
-                self.set(Run::Limited {
-                    resumes_at,
-                    words: None,
-                });
-                tokio::select! {
-                    () = SystemClock.sleep_until(resumes_at) => {}
-                    () = self.nudged() => {}
-                }
-            }
-            Ok(Outcome::Done | Outcome::Incomplete(_)) => {
-                self.limited_for = None;
-                self.set(Run::UpToDate);
-                self.keep_up(Handover::UpToDate).await;
-            }
-            // The store says so at the next turn.
-            Ok(
-                Outcome::WaitingToStart | Outcome::Paused | Outcome::DiskFull | Outcome::Yielded,
-            ) => {
-                self.limited_for = None;
-            }
-            Err(CopyError::Gone) => return Next::End,
-            Err(CopyError::Store(e)) => {
-                tracing::error!(account = %self.settings().id, error = %e, "the copy's store");
-                self.set(Run::Error(store_words(&self.settings().name, &e)));
-                self.wait(SLOW_RETRY).await;
-            }
-            Err(CopyError::Imap(e)) => self.imap_failed(&e, backoff).await,
-            Err(CopyError::Unusable(what)) => {
-                let settings = self.settings();
-                tracing::error!(account = %settings.id, what, "the server's answer is not usable");
-                self.set(Run::Error(signing::unusable(&settings.name, what)));
-                self.wait(SLOW_RETRY).await;
-            }
-        }
+        self.keep_up().await;
         Next::Go
     }
 
-    /// Keeping up (copy.md section 7), once the copy has nothing left to
-    /// fetch: owl-sync's runner, with IDLE on INBOX, the catch-ups and
-    /// sweeps, reconnections and suspends, and the copy's queue for what
-    /// new mail leaves to it, over `self.writer`, for as long as the
-    /// account runs. A nudge (resumed, signed in again) is told to it; its
-    /// states are the link's, but for its first connection after a copy
-    /// that just ended (`handover`).
-    async fn keep_up(&mut self, handover: Handover) {
+    /// The copy and keeping up (copy.md section 7): owl-sync's runner, with
+    /// the copy's batches, IDLE on INBOX, the catch-ups and sweeps,
+    /// reconnections and suspends, and the gestures sent (triage.md section
+    /// 3), over `self.writer`, for as long as the account runs. A nudge
+    /// (started, resumed, signed in again) is told to it; its states are
+    /// the link's.
+    async fn keep_up(&mut self) {
         let settings = self.settings().clone();
         let opener = Opener::new(
             settings.clone(),
@@ -529,11 +462,12 @@ impl Runner {
                 account: owl_sync::facts_account(&settings),
             },
         )
-        .wanting(self.wanted.clone());
+        .wanting(self.wanted.clone())
+        .sending(self.writer.outbox())
+        .owning(self.owned.clone());
         let (controls, received) = mpsc::unbounded_channel();
         let (states, mut state) = watch::channel(State::UpToDate);
         let running = runner.run(received, &states);
-        let mut first = Some(handover);
         let follow = async {
             loop {
                 tokio::select! {
@@ -542,9 +476,6 @@ impl Runner {
                             return;
                         }
                         let now = state.borrow_and_update().clone();
-                        if first.take() == Some(Handover::UpToDate) && now == State::Connecting {
-                            continue;
-                        }
                         if now == State::UpToDate {
                             self.found(runner.account());
                         }
@@ -565,118 +496,6 @@ impl Runner {
             () = follow => {}
         }
     }
-
-    /// Signing in failed: section 5's outcomes, each waited out its way.
-    async fn not_open(&mut self, stopped: Stopped, backoff: &mut Backoff) {
-        match stopped {
-            Stopped::NeedsSignIn { words } => {
-                // Told once; nothing reaches the server until the user acts.
-                self.set(Run::NeedsSignIn(words));
-                self.nudged().await;
-                self.opener.signed_in_again();
-            }
-            Stopped::Unavailable { words } => {
-                self.set(Run::Unavailable(words));
-                self.wait(backoff.next()).await;
-            }
-            Stopped::UserAction { words } => {
-                self.set(Run::Error(words));
-                self.wait(SLOW_RETRY).await;
-            }
-            Stopped::Retry { after, words, .. } => {
-                self.set(Run::Connecting(Some(words)));
-                self.wait(after.max(backoff.next())).await;
-            }
-            Stopped::Limited { until, words } => {
-                let left = until.saturating_duration_since(Instant::now());
-                self.set(Run::Limited {
-                    resumes_at: SystemClock.now() + left.as_secs() as i64,
-                    words: Some(words),
-                });
-                tokio::time::sleep(left).await;
-            }
-            Stopped::Offline { words } => {
-                self.set(Run::Offline(words));
-                self.wait(backoff.next()).await;
-            }
-            Stopped::Bug { words } => {
-                self.set(Run::Error(words));
-                self.nudged().await;
-            }
-        }
-    }
-
-    /// The copy ended on the server's or the connection's error (SYNC-52).
-    async fn imap_failed(&mut self, error: &owl_imap::Error, backoff: &mut Backoff) {
-        let settings = self.settings().clone();
-        tracing::warn!(account = %settings.id, %error, "the copy stopped");
-        let service = signing::service(settings.provider == Provider::Gmail);
-        match error.class() {
-            Class::Limited { at_least } => {
-                // Gmail's limit stops the whole account: an hour, doubling.
-                let wait = match self.limited_for {
-                    Some(last) => (last * 2).min(LIMITED_MOST),
-                    None => at_least,
-                };
-                self.limited_for = Some(wait);
-                let until = chrono::Local::now()
-                    + chrono::Duration::from_std(wait).unwrap_or(chrono::Duration::MAX);
-                self.set(Run::Limited {
-                    resumes_at: SystemClock.now() + wait.as_secs() as i64,
-                    words: Some(signing::limited(
-                        service,
-                        &settings.address,
-                        &until.format("%H:%M").to_string(),
-                    )),
-                });
-                tokio::time::sleep(wait).await;
-            }
-            Class::Reauth => {
-                // The next sign-in asks for a new token, once.
-                self.set(Run::Connecting(None));
-                self.wait(backoff.next()).await;
-            }
-            Class::UserAction(_) => {
-                self.set(Run::Error(signing::imap_off(&settings.address)));
-                self.wait(SLOW_RETRY).await;
-            }
-            Class::Bug => {
-                self.set(Run::Error(signing::bug(&settings.name, &error.to_string())));
-                self.nudged().await;
-            }
-            Class::Retry { after } => {
-                if matches!(error.kind(), Kind::Offline(_)) {
-                    self.set(Run::Offline(signing::offline(&settings.name)));
-                } else {
-                    self.set(Run::Connecting(Some(Words::new(
-                        owl_words::status::connection_broke(
-                            owl_words::Lang::English,
-                            &settings.name,
-                        ),
-                    ))));
-                }
-                self.wait(after.max(backoff.next())).await;
-            }
-            Class::Moot => {
-                self.set(Run::Connecting(None));
-                self.wait(backoff.next()).await;
-            }
-        }
-    }
-}
-
-/// How keeping up starts, as the account shows it while the runner
-/// connects the first time.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Handover {
-    /// The copy just fetched everything: the account is up to date, and
-    /// the runner's first connection is a planned one, untold, as its
-    /// renewals are. Told, it would show "connecting" for the seconds of
-    /// its first catch-up between two "up to date" (#76).
-    UpToDate,
-    /// Started over a store already copied, or paused: the runner says it
-    /// connects.
-    Connecting,
 }
 
 /// What owl-sync's runner says, as the link says it.
@@ -697,58 +516,9 @@ fn run_of(state: State) -> Run {
     }
 }
 
-/// The account's backoff: 2 s doubling to 5 minutes, give or take a
-/// fifth, on the monotonic clock (copy.md section 7).
-#[derive(Debug, Default)]
-struct Backoff {
-    last: Option<Duration>,
-}
-
-impl Backoff {
-    fn next(&mut self) -> Duration {
-        let next = match self.last {
-            Some(last) => (last * 2).min(BACKOFF_MOST),
-            None => BACKOFF_FIRST,
-        };
-        self.last = Some(next);
-        jittered(next)
-    }
-
-    fn reset(&mut self) {
-        self.last = None;
-    }
-}
-
-/// `d`, give or take a fifth: accounts that broke together do not come back
-/// together.
-fn jittered(d: Duration) -> Duration {
-    use std::hash::{BuildHasher, RandomState};
-    let draw = RandomState::new().hash_one(Instant::now()) % 1_000;
-    // From 0.8 to 1.2 of `d`.
-    d.mul_f64(0.8 + 0.4 * draw as f64 / 1_000.0)
-}
-
 fn store_words(name: &str, error: &owl_store::StoreError) -> Words {
     Words::new(owl_words::status::store_refused(
         owl_words::Lang::English,
         owl_words::status::StoreRefused { error, name },
     ))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_backoff_doubles_to_five_minutes_give_or_take_a_fifth() {
-        let mut backoff = Backoff::default();
-        let mut expected = BACKOFF_FIRST;
-        for _ in 0..12 {
-            let next = backoff.next();
-            assert!(next >= expected.mul_f64(0.8) && next <= expected.mul_f64(1.2));
-            expected = (expected * 2).min(BACKOFF_MOST);
-        }
-        backoff.reset();
-        assert!(backoff.next() <= BACKOFF_FIRST.mul_f64(1.2));
-    }
 }

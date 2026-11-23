@@ -23,7 +23,7 @@ use owl_store::{
     PendingAttachment, ReadError, Record, RecordId, RecordState, Recorded, Rights, Store,
     StoreError, StoreState, TargetState, TextStatus, Undone, Who,
 };
-use owl_sync::{Gone, Storage};
+use owl_sync::{Gone, Outbox, Storage};
 use owl_types::{AccountId, AgentsDo, Gesture};
 use tokio::sync::{broadcast, oneshot, watch};
 
@@ -140,6 +140,8 @@ pub struct Writer {
     jobs: mpsc::Sender<Job>,
     thread: Mutex<Option<JoinHandle<()>>>,
     seq: watch::Receiver<i64>,
+    /// Rung once a record is made or undone: the account's sender sends it.
+    outbox: Outbox,
     gestures: broadcast::Sender<GestureEvent>,
 }
 
@@ -173,6 +175,8 @@ impl Writer {
         let (jobs, rx) = mpsc::channel();
         let (seq_tx, seq) = watch::channel(0);
         let (opened_tx, opened) = oneshot::channel();
+        let outbox = Outbox::default();
+        let ring = outbox.clone();
         let gestures = broadcast::Sender::new(GESTURE_EVENTS);
         let (id, folder, events) = (account.clone(), dir.to_owned(), gestures.clone());
         let thread = std::thread::Builder::new()
@@ -204,6 +208,7 @@ impl Writer {
                     account: &id,
                     seq: &seq_tx,
                     wake: &wake,
+                    outbox: &ring,
                     gestures: &events,
                     told: RefCell::default(),
                 };
@@ -225,6 +230,7 @@ impl Writer {
                 jobs,
                 thread: Mutex::new(thread),
                 seq,
+                outbox,
                 gestures,
             },
             opened,
@@ -238,6 +244,11 @@ impl Writer {
     /// The change feed's last `seq`, followed.
     pub fn seq(&self) -> watch::Receiver<i64> {
         self.seq.clone()
+    }
+
+    /// What the account's sender hears records by.
+    pub fn outbox(&self) -> Outbox {
+        self.outbox.clone()
     }
 
     /// The `gesture` events from now on.
@@ -282,9 +293,12 @@ impl Writer {
         &self,
         conversation: owl_types::ConversationId,
     ) -> Result<Result<Recorded, GestureError>, Stopped> {
-        self.run(move |store| store.record_opening(conversation))
+        let opened = self
+            .run(move |store| store.record_opening(conversation))
             .await
-            .map_err(|Gone| Stopped)
+            .map_err(|Gone| Stopped);
+        self.outbox.ring();
+        opened
     }
 
     /// "Réessayer" on a refused record.
@@ -293,9 +307,12 @@ impl Writer {
         record: RecordId,
         settings: Settings,
     ) -> Result<Result<(), GestureError>, Stopped> {
-        self.run(move |store| store.retry(record, &Now(&settings)))
+        let retried = self
+            .run(move |store| store.retry(record, &Now(&settings)))
             .await
-            .map_err(|Gone| Stopped)
+            .map_err(|Gone| Stopped);
+        self.outbox.ring();
+        retried
     }
 
     /// "Laisser" on a refused record.
@@ -406,6 +423,9 @@ fn serve(mut store: Store, jobs: &mpsc::Receiver<Job>, seq: &Changed<'_>, pace: 
                     store.record(&who, &gesture, &Now(&settings), &mut pace, Instant::now());
                 drop(pace);
                 seq.publish(&store);
+                if recorded.is_ok() {
+                    seq.outbox.ring();
+                }
                 match &recorded {
                     Ok(r) => tracing::info!(
                         record = r.id.0,
@@ -434,6 +454,9 @@ fn serve(mut store: Store, jobs: &mpsc::Receiver<Job>, seq: &Changed<'_>, pace: 
             } => {
                 let undone = store.undo(&who, &Now(&settings));
                 seq.publish(&store);
+                if undone.is_ok() {
+                    seq.outbox.ring();
+                }
                 match &undone {
                     Ok(u) => tracing::info!(record = u.record.0, who = %who.actor, "undone"),
                     Err(GestureError::Store(e)) => tracing::error!(error = %e, "undoing"),
@@ -574,6 +597,7 @@ struct Changed<'a> {
     account: &'a AccountId,
     seq: &'a watch::Sender<i64>,
     wake: &'a watch::Sender<()>,
+    outbox: &'a Outbox,
     gestures: &'a broadcast::Sender<GestureEvent>,
     told: RefCell<Told>,
 }

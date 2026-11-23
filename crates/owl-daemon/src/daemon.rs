@@ -276,7 +276,9 @@ impl Daemon {
             let Some(writer) = writers.get(&settings.id) else {
                 continue;
             };
-            if syncs.contains_key(&settings.id) {
+            if let Some(sync) = syncs.get(&settings.id) {
+                // What hocus-owl owns is read when a record is sent.
+                sync.follow(settings);
                 continue;
             }
             let wire = lock(&self.wires)

@@ -302,6 +302,24 @@ impl Dovecot<'_> {
         guid.to_owned()
     }
 
+    /// The Message-ID header of `uid` in `mailbox`, as written (with its
+    /// angle brackets): a plain server's mail found again after a move.
+    pub fn message_id(&self, mailbox: &str, uid: u32) -> String {
+        let out = self.doveadm(&[
+            "-f",
+            "tab",
+            "fetch",
+            "-u",
+            USER,
+            "hdr.message-id",
+            "mailbox",
+            mailbox,
+            "uid",
+            &uid.to_string(),
+        ]);
+        out.lines().nth(1).unwrap_or_default().trim().to_owned()
+    }
+
     /// The `X-GM-MSGID` the Gmail layer gives `uid` of `mailbox`.
     pub fn msgid(&self, mailbox: &str, uid: u32) -> u64 {
         crate::gmail_msgid(&self.guid(mailbox, uid))

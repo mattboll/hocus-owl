@@ -32,7 +32,7 @@ const IDENTITY: &str = "Ada.Lovelace@gmail.com";
 const GOA_ID: &str = "account_1763000000_0";
 
 /// Minutes in tenths of seconds.
-fn fast() -> Schedule {
+pub(crate) fn fast() -> Schedule {
     let ms = Duration::from_millis;
     Schedule {
         idle_renew: ms(2_500),
@@ -69,7 +69,11 @@ fn server(addr: SocketAddr) -> Server {
 }
 
 /// Signs in to the bench's Dovecot with its password.
-fn password(addr: SocketAddr, presence: Presence, wire: &Wire) -> Opener<ScriptedSignIn> {
+pub(crate) fn password(
+    addr: SocketAddr,
+    presence: Presence,
+    wire: &Wire,
+) -> Opener<ScriptedSignIn> {
     Opener::new(
         the_account(presence),
         server(addr),
