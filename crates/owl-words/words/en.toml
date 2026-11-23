@@ -714,3 +714,10 @@ planned_off = "due {when}; the computer was off"
 elsewhere = "put back elsewhere; hocus-owl did not touch it"
 set_aside = "Set aside here"
 label = "label {root}/…"
+
+# The messages written (writing.md, section 5): words in the mail itself,
+# in the account's language.
+[compose]
+# Over a reply's quote: "On Thu, 26 Nov 2026 at 08:31, Gérard Lenoir
+# <gerard@example.com> wrote:".
+attribution = "On {weekday}, {day} {month} {year} at {hour:02}:{minute:02}, {who} wrote:"
