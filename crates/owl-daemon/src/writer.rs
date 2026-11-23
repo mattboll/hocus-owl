@@ -18,7 +18,7 @@ use owl_store::{
     PendingAttachment, ReadError, Recorded, Rights, Store, StoreError, StoreState, TextStatus,
     Undone, Who,
 };
-use owl_sync::{Gone, Storage};
+use owl_sync::{Gone, Outbox, Storage};
 use owl_types::{AccountId, AgentsDo, Gesture};
 use tokio::sync::{oneshot, watch};
 
@@ -129,6 +129,8 @@ pub struct Writer {
     jobs: mpsc::Sender<Job>,
     thread: Mutex<Option<JoinHandle<()>>>,
     seq: watch::Receiver<i64>,
+    /// Rung once a record is made or undone: the account's sender sends it.
+    outbox: Outbox,
 }
 
 /// A writer whose store is opening.
@@ -161,6 +163,8 @@ impl Writer {
         let (jobs, rx) = mpsc::channel();
         let (seq_tx, seq) = watch::channel(0);
         let (opened_tx, opened) = oneshot::channel();
+        let outbox = Outbox::default();
+        let ring = outbox.clone();
         let (id, folder) = (account.clone(), dir.to_owned());
         let thread = std::thread::Builder::new()
             .name(format!("writer {account}"))
@@ -190,6 +194,7 @@ impl Writer {
                 let changed = Changed {
                     seq: &seq_tx,
                     wake: &wake,
+                    outbox: &ring,
                 };
                 changed.publish(&store);
                 let _ = opened_tx.send(Ok(()));
@@ -209,6 +214,7 @@ impl Writer {
                 jobs,
                 thread: Mutex::new(thread),
                 seq,
+                outbox,
             },
             opened,
         }
@@ -221,6 +227,11 @@ impl Writer {
     /// The change feed's last `seq`, followed.
     pub fn seq(&self) -> watch::Receiver<i64> {
         self.seq.clone()
+    }
+
+    /// What the account's sender hears records by.
+    pub fn outbox(&self) -> Outbox {
+        self.outbox.clone()
     }
 
     pub async fn status(&self) -> Result<Shape, Stopped> {
@@ -344,6 +355,9 @@ fn serve(mut store: Store, jobs: &mpsc::Receiver<Job>, seq: &Changed<'_>, pace: 
                     store.record(&who, &gesture, &Now(&settings), &mut pace, Instant::now());
                 drop(pace);
                 seq.publish(&store);
+                if recorded.is_ok() {
+                    seq.outbox.ring();
+                }
                 match &recorded {
                     Ok(r) => tracing::info!(
                         record = r.id.0,
@@ -372,6 +386,9 @@ fn serve(mut store: Store, jobs: &mpsc::Receiver<Job>, seq: &Changed<'_>, pace: 
             } => {
                 let undone = store.undo(&who, &Now(&settings));
                 seq.publish(&store);
+                if undone.is_ok() {
+                    seq.outbox.ring();
+                }
                 match &undone {
                     Ok(u) => tracing::info!(record = u.record.0, who = %who.actor, "undone"),
                     Err(GestureError::Store(e)) => tracing::error!(error = %e, "undoing"),
@@ -511,6 +528,7 @@ fn next_attachment(store: &mut Store) -> Result<Option<ToRead>, StoreError> {
 struct Changed<'a> {
     seq: &'a watch::Sender<i64>,
     wake: &'a watch::Sender<()>,
+    outbox: &'a Outbox,
 }
 
 impl Changed<'_> {

@@ -529,7 +529,8 @@ impl Runner {
                 account: owl_sync::facts_account(&settings),
             },
         )
-        .wanting(self.wanted.clone());
+        .wanting(self.wanted.clone())
+        .sending(self.writer.outbox());
         let (controls, received) = mpsc::unbounded_channel();
         let (states, mut state) = watch::channel(State::UpToDate);
         let running = runner.run(received, &states);
