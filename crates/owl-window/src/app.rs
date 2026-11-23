@@ -91,7 +91,7 @@ pub enum Message {
     Nth(usize),
     /// A banner's action for an account.
     Act(AccountId, Action),
-    /// "Régler <compte>": the settings sheet, its own lot's.
+    /// "Régler <compte>": the settings sheet.
     Settings(AccountId),
     /// The background process's report, to copy.
     Report(Result<String, String>),
@@ -107,6 +107,8 @@ pub struct Window {
     scheme: Scheme,
     link: Link,
     accounts: Vec<AccountRights>,
+    /// "Les agents (MCP)", in every account, as the daemon last said.
+    agents_on: bool,
     states: HashMap<AccountId, SyncStatus>,
     stores: HashMap<AccountId, Result<Store, StoreFailure>>,
     /// The account shown; the one asked for until the accounts are known.
@@ -145,6 +147,7 @@ impl Window {
             scheme: Scheme::Dark,
             link: Link::Starting,
             accounts: Vec::new(),
+            agents_on: true,
             states: HashMap::new(),
             stores: HashMap::new(),
             current: boot.account,
@@ -182,7 +185,7 @@ impl Window {
         self.stores.get(account).and_then(|s| s.as_ref().ok())
     }
 
-    /// The sheets: adding an account, signing one in again.
+    /// The sheets: adding an account, signing one in again, its settings.
     pub fn sheets(&self) -> &Sheets {
         &self.sheets
     }
@@ -195,6 +198,16 @@ impl Window {
     /// The reader's pane.
     pub fn reader(&self) -> &Reader {
         &self.reader
+    }
+
+    /// "Les agents (MCP)", in every account, as the daemon last said.
+    pub fn agents_on(&self) -> bool {
+        self.agents_on
+    }
+
+    /// The accounts, as the background process last told them.
+    pub fn accounts(&self) -> &[AccountRights] {
+        &self.accounts
     }
 
     /// The search: the header's field, and the results in the list's
@@ -370,11 +383,7 @@ impl Window {
                 }
             }
             Message::Act(account, action) => self.act(account, action),
-            Message::Settings(account) => {
-                // The settings sheet is its own lot's (section 9).
-                tracing::debug!(%account, "the settings asked for");
-                Task::none()
-            }
+            Message::Settings(account) => self.sheet(sheets::Msg::OpenSettings(account)),
             Message::Report(report) => match report {
                 Ok(report) => iced::clipboard::write(report),
                 Err(e) => {
@@ -589,7 +598,8 @@ impl Window {
             .map(Message::Sidebar)
     }
 
-    /// A sheet's message; the account it names shown once it closes.
+    /// A sheet's message; the account and the list it names shown once
+    /// it closes. The last account removed: the first-start sheet.
     fn sheet(&mut self, msg: sheets::Msg) -> Task<Message> {
         let ctx = sheets::Ctx {
             lang: self.lang,
@@ -599,11 +609,28 @@ impl Window {
             states: &self.states,
             stores: &self.stores,
         };
+        let settings = self.sheets.settings().is_some();
         let (task, show) = self.sheets.update(msg, &ctx);
-        match show {
-            Some(account) => Task::batch([task, self.select(account)]),
-            None => task,
-        }
+        let shown = match show {
+            Some((account, Place::Inbox)) => self.select(account),
+            // "Voir lesquelles": that list, as the sidebar's place would.
+            Some((account, place)) => {
+                let selected = self.select(account);
+                self.search.clear();
+                Task::batch([selected, self.show_list(place)])
+            }
+            None => Task::none(),
+        };
+        // The settings sheet closed on the last account's removal: the
+        // accounts' event came while it waited for its answer. (The add
+        // sheet closes before its account is told: never then.)
+        let linked = matches!(self.link, Link::Up(_));
+        let first = if settings && linked && self.accounts.is_empty() && !self.sheets.is_open() {
+            self.sheets_linked()
+        } else {
+            Task::none()
+        };
+        Task::batch([task, shown, first])
     }
 
     /// No account: the first-start sheet; a sheet open follows the link
@@ -654,6 +681,7 @@ impl Window {
             }
             LinkEvent::Connected(connection) => {
                 self.accounts = connection.accounts.accounts.clone();
+                self.agents_on = connection.accounts.agents_on;
                 for account in &connection.status.accounts {
                     if let Some(sync) = &account.sync {
                         self.states.insert(account.id.clone(), sync.clone());
@@ -731,6 +759,7 @@ impl Window {
             }
             Event::Accounts(answer) => {
                 self.accounts = answer.accounts;
+                self.agents_on = answer.agents_on;
                 let known: Vec<AccountId> = self.accounts.iter().map(|a| a.id.clone()).collect();
                 self.stores.retain(|id, _| known.contains(id));
                 self.sidebar.keep_only(&known);
@@ -780,7 +809,23 @@ impl Window {
                     }
                 });
                 let opened: Vec<Task<Message>> = opened.collect();
-                Task::batch(opened.into_iter().chain(counted).chain([shown, first]))
+                let sheet = {
+                    let ctx = sheets::Ctx {
+                        lang: self.lang,
+                        paths: &self.paths,
+                        client: self.client(),
+                        accounts: &self.accounts,
+                        states: &self.states,
+                        stores: &self.stores,
+                    };
+                    self.sheets.accounts(&ctx)
+                };
+                Task::batch(
+                    opened
+                        .into_iter()
+                        .chain(counted)
+                        .chain([shown, first, sheet]),
+                )
             }
             Event::Changed { account, .. } => {
                 let counted = self.recount(&account);
@@ -852,7 +897,15 @@ impl Window {
             Some(sheet) => sheet.over(page, Some(Message::Reader(reader::Msg::CloseSheet))),
             None => page,
         };
-        self.sheets.view(self.lang, self.scheme, page)
+        let around = sheets::Around {
+            lang: self.lang,
+            scheme: self.scheme,
+            accounts: &self.accounts,
+            states: &self.states,
+            clock: self.clock,
+            agents_on: self.agents_on,
+        };
+        self.sheets.view(around, page)
     }
 
     fn side_context(&self, look: Look) -> sidebar::Context<'_> {
@@ -1154,7 +1207,11 @@ pub(crate) fn agents_apart(account: &AccountRights) -> Option<owl_store::AgentsA
     if account.agents_read != AgentsRead::AllButSetApart {
         return None;
     }
-    let settings = account.settings.as_ref()?;
+    account.settings.as_ref().map(apart_of)
+}
+
+/// What an account's toggles and senders set apart, whatever agents read.
+pub fn apart_of(settings: &owl_link::AccountSettings) -> owl_store::AgentsApart {
     let mut mask = 0;
     if settings.set_apart_secrets {
         mask |= owl_types::apart::SECRET;
@@ -1162,10 +1219,10 @@ pub(crate) fn agents_apart(account: &AccountRights) -> Option<owl_store::AgentsA
     if settings.set_apart_confidential {
         mask |= owl_types::apart::CONFIDENTIAL;
     }
-    Some(owl_store::AgentsApart {
+    owl_store::AgentsApart {
         mask,
         senders: settings.set_apart_senders.clone(),
-    })
+    }
 }
 
 /// What the reader needs of the window, from its fields: they are

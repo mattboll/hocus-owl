@@ -91,6 +91,15 @@ impl Reconnect {
         })
     }
 
+    /// Why it needs signing in, when the daemon just said it (a kept
+    /// copy has no state to tell it).
+    pub(super) fn because(mut self, reason: Option<Reason>) -> Reconnect {
+        if reason.is_some() {
+            self.reason = reason;
+        }
+        self
+    }
+
     pub fn at(&self) -> At {
         match self.step {
             Step::Gnome => At::Gnome,

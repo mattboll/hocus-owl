@@ -16,8 +16,11 @@ pub enum Kind {
     Primary,
     /// No frame until hovered.
     Ghost,
-    /// The warning's colour on a plain button: "Retirer…".
+    /// The warning's colour on a plain button.
     Warning,
+    /// Filled with the warning's colour (`.btn.warnb`): what cannot be
+    /// undone, "Retirer Travail", "Effacer la copie".
+    Danger,
 }
 
 pub struct Button<'a, Message> {
@@ -59,6 +62,11 @@ impl<'a, Message> Button<'a, Message> {
         self
     }
 
+    pub fn danger(mut self) -> Self {
+        self.kind = Kind::Danger;
+        self
+    }
+
     pub fn kind(mut self, kind: Kind) -> Self {
         self.kind = kind;
         self
@@ -93,6 +101,9 @@ impl<'a, Message: Clone + 'a> From<Button<'a, Message>> for Element<'a, Message>
         let acc = b.look.accent.acc;
         let ink = match b.kind {
             Kind::Primary => t.on_acc,
+            // The mockup's white is unreadable on the dark scheme's light
+            // warning: the window's own colour reads on both.
+            Kind::Danger => t.win,
             Kind::Warning => t.stuck_t,
             Kind::Plain | Kind::Ghost => t.text,
         };
@@ -126,12 +137,16 @@ impl<'a, Message: Clone + 'a> From<Button<'a, Message>> for Element<'a, Message>
             .style(move |_, status| {
                 let (background, rim) = match kind {
                     Kind::Primary => (acc, Color::TRANSPARENT),
+                    Kind::Danger => (t.stuck_t, Color::TRANSPARENT),
                     Kind::Ghost => (Color::TRANSPARENT, Color::TRANSPARENT),
                     Kind::Plain | Kind::Warning => (t.ctl, t.ctlrim),
                 };
                 let background = match (kind, status) {
                     (Kind::Primary, stock::Status::Hovered | stock::Status::Pressed) => {
                         brighter(acc)
+                    }
+                    (Kind::Danger, stock::Status::Hovered | stock::Status::Pressed) => {
+                        brighter(t.stuck_t)
                     }
                     // `.btn:hover{background:var(--hover)}`.
                     (_, stock::Status::Hovered | stock::Status::Pressed) => t.hover,

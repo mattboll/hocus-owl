@@ -16,6 +16,8 @@ pub struct Field<'a, Message> {
     password: bool,
     id: Option<Id>,
     hint: Option<String>,
+    /// No label: the input alone, in a row of its own (`.sendr input`).
+    bare: bool,
     on_input: Option<Box<dyn Fn(String) -> Message + 'a>>,
     on_submit: Option<Message>,
 }
@@ -34,6 +36,7 @@ pub fn field<'a, Message>(
         password: false,
         id: None,
         hint: None,
+        bare: false,
         on_input: None,
         on_submit: None,
     }
@@ -60,6 +63,12 @@ impl<'a, Message> Field<'a, Message> {
     /// A line under the input, in small words.
     pub fn hint(mut self, hint: impl Into<String>) -> Self {
         self.hint = Some(hint.into());
+        self
+    }
+
+    /// The input alone, without its label, as wide as its row gives.
+    pub fn bare(mut self) -> Self {
+        self.bare = true;
         self
     }
 
@@ -107,6 +116,9 @@ impl<'a, Message: Clone + 'a> From<Field<'a, Message>> for Element<'a, Message> 
         }
         if let Some(message) = f.on_submit {
             input = input.on_submit(message);
+        }
+        if f.bare {
+            return input.into();
         }
         let label = text(f.label)
             .size(12.5)

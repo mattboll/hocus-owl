@@ -208,6 +208,67 @@ password_title = "Un nouveau mot de passe pour {name}"
 done_title = "{name} est reconnecté"
 done = "La copie reprend où elle en était."
 
+# Régler un compte (window-reading.md, section 9) : sa connexion, son nom,
+# sa couleur, ce qu’il fait, ce que les agents en lisent, le retirer ; une
+# copie gardée.
+[settings]
+title = "Régler {name}"
+by_goa = "par les comptes en ligne de GNOME"
+by_app_password = "par un mot de passe d’application, dans le trousseau"
+by_password = "par un mot de passe, dans le trousseau"
+agents_read = "Ce que les agents (MCP) peuvent lire dans {name}"
+read_all = "Tout"
+read_all_line = "ils y cherchent et y lisent tout"
+read_most = "Tout, sauf ce qui est mis à part"
+read_most_line = "d’un mail mis à part, les agents ne voient que l’expéditeur et la date"
+read_nothing = "Rien"
+read_nothing_line = "le choix d’un nouveau compte : les agents voient son nom, et que tu l’as fermé, rien d’autre"
+set_apart = "Mis à part pour les agents"
+secrets = "Les mots de passe, codes et clés"
+secrets_line = "« mot de passe : », « code de vérification », une clé privée, un fichier .kdbx ou .pem… ; « code review » ou « code postal » ne comptent pas"
+confidential = "Ce qui est marqué confidentiel"
+confidential_line = "« confidentiel », « NDA », « ne pas diffuser » dans l’objet ou sur une ligne à part ; les mentions légales en bas des mails ne comptent pas"
+senders = "Et tout ce qui vient de ces expéditeurs"
+sender_placeholder = "une adresse, ou @domaine"
+add_sender = "Ajouter"
+apart_count = { one = "Dans {name}, {count} conversation est mise à part", other = "Dans {name}, {count} conversations sont mises à part" }
+apart_why = "{counted} : {reasons}."
+apart_alone = "{counted}."
+apart_secret = { one = "{count} mot de passe ou code", other = "{count} mots de passe ou codes" }
+apart_confidential = { one = "{count} confidentielle", other = "{count} confidentielles" }
+apart_sender = "{count} de ces expéditeurs"
+apart_by_hand = { one = "{count} mise à part à la main", other = "{count} mises à part à la main" }
+apart_unsure = { one = "{count} qui n’a pas pu être vérifiée", other = "{count} qui n’ont pas pu être vérifiées" }
+apart_unchecked = { one = "{count} pas encore vérifiée", other = "{count} pas encore vérifiées" }
+see_which = "Voir lesquelles"
+agents_on = "Les agents, dans tous les comptes"
+agents_cut = "Les agents sont coupés, dans tous les comptes"
+cut_all = "Tout couper"
+plug_back = "Rebrancher"
+remove = "Retirer {name} de hocus-owl"
+remove_button = "Retirer…"
+remove_title = "Retirer {name} de hocus-owl ?"
+nothing_deleted = "Rien ne change. Aucun mail n’est supprimé sur le serveur."
+this_computer = "Cet ordinateur"
+no_longer = "hocus-owl ne se connecte plus à {address}, ne le relève plus et ne prévient plus."
+stays_in_gnome = "Le compte reste dans les comptes en ligne de GNOME."
+app_password_leaves = "Son mot de passe d’application quitte le trousseau."
+password_leaves = "Son mot de passe quitte le trousseau."
+its_copy = "La copie de {name} ({size})"
+keep = "La garder, en lecture seule"
+keep_line = "elle reste une archive : tu peux encore y chercher et lire, et l’effacer plus tard"
+erase = "L’effacer de cet ordinateur"
+erase_line_gmail = "{size} libérés ; les mails restent sur Gmail"
+erase_line_server = "{size} libérés ; les mails restent sur le serveur"
+remove_go = "Retirer {name}"
+kept_title = "{name}, copie gardée"
+kept_gmail = "Plus reliée à Gmail : une archive en lecture seule de {address}, {size} sur cet ordinateur."
+kept_server = "Plus reliée au serveur : une archive en lecture seule de {address}, {size} sur cet ordinateur."
+reconnect = "Reconnecter le compte"
+erase_copy = "Effacer la copie"
+erase_title = "Effacer la copie de {name} ?"
+erased_here = "Sa copie et son dossier sont effacés : {size} libérés."
+
 [status]
 connecting = "{name} se connecte à son serveur."
 waiting_to_start = "La copie de {name} attend ton accord : rien n’est copié avant."

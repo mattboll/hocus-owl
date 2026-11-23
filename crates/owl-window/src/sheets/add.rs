@@ -18,12 +18,11 @@ use owl_types::AccountId;
 use owl_words::{Lang, account, add as words, number, refusal, sheet, state, window};
 
 use super::{
-    Answer, Ask, COLOURS, Ctx, Effect, Msg as SheetMsg, Outside, Seen, Signing, ids,
-    is_gmail_address, is_gmail_server, refused,
+    Answer, Ask, Ctx, Effect, Msg as SheetMsg, Outside, Seen, Signing, ids, is_gmail_address,
+    is_gmail_server, refused,
 };
 use crate::app::Message;
 use crate::fonts;
-use crate::theme::parse;
 use crate::ui::{self, facts::Tone, note::Kind, sheet::Sheet};
 
 /// The user's gestures on the add sheet.
@@ -788,7 +787,13 @@ impl Add {
             Answer::Opened(_, Ok(()))
             | Answer::Reconnected(_)
             | Answer::Forgot(_)
-            | Answer::Facts(..) => Effect::None,
+            | Answer::Facts(..)
+            | Answer::Setting(..)
+            | Answer::Agents(..)
+            | Answer::Removed(..)
+            | Answer::Erased(_)
+            | Answer::Status(_)
+            | Answer::Counted(..) => Effect::None,
         }
     }
 
@@ -979,27 +984,6 @@ impl Add {
             }
             Step::Naming(naming) => {
                 let on = |m: Msg| Message::Sheet(SheetMsg::Add(m));
-                let presences = [
-                    (Presence::Notify, account::NOTIFY, account::NOTIFY_LINE),
-                    (Presence::Window, account::WINDOW, account::WINDOW_LINE),
-                    (
-                        Presence::OnDemand,
-                        account::ON_DEMAND,
-                        account::ON_DEMAND_LINE,
-                    ),
-                ]
-                .into_iter()
-                .map(|(presence, title, line)| {
-                    ui::choice(look, title.get(lang), naming.presence == presence)
-                        .line(line.get(lang))
-                        .on_press(on(Msg::Presence(presence)))
-                        .into()
-                });
-                let chosen = parse(naming.colour.as_str());
-                let colours = COLOURS.iter().filter_map(|hex| {
-                    let colour = Colour::try_from((*hex).to_owned()).ok()?;
-                    Some((parse(hex)?, on(Msg::Colour(colour))))
-                });
                 let survey: Element<'a, Message> = match &naming.survey {
                     Survey::Running => {
                         ui::note(look, Kind::Busy(see.phase), words::SURVEYING.get(lang)).into()
@@ -1026,19 +1010,12 @@ impl Add {
                             .on_input(move |n| on(Msg::Name(n)))
                             .on_submit(on(Msg::Next)),
                     )
-                    .push(
-                        row![
-                            text(account::COLOUR.get(lang))
-                                .size(12.5)
-                                .font(fonts::MANROPE_SEMIBOLD)
-                                .color(look.t.dim)
-                                .width(110),
-                            ui::swatches(look, colours, chosen),
-                        ]
-                        .spacing(10)
-                        .align_y(Alignment::Center),
-                    )
-                    .push(ui::choices(look, account::PRESENCE.get(lang), presences))
+                    .push(super::colours(look, lang, &naming.colour, move |c| {
+                        on(Msg::Colour(c))
+                    }))
+                    .push(super::presences(look, lang, naming.presence, move |p| {
+                        on(Msg::Presence(p))
+                    }))
                     .push(survey);
                 if let Some(note) = refusal(&naming.refusal) {
                     s = s.push(note);

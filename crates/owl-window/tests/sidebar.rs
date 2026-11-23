@@ -806,13 +806,14 @@ async fn each_action_asks_its_request_or_opens_its_page() {
     run(&mut window, task).await;
     assert!(window.sheets().add().is_some());
     close(&mut window).await;
-    // "Régler", the settings sheet's lot.
+    // "Régler": the settings sheet.
     let messages = press(&mut window, "Régler Travail").await;
     assert!(
         messages
             .iter()
             .any(|m| matches!(m, Message::Settings(a) if *a == travail))
     );
+    assert!(window.sheets().settings().is_some());
     // Nothing else of the sidebar's reached the background process.
     assert_eq!(fake.asked().len(), 3);
 }

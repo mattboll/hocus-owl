@@ -177,6 +177,9 @@ pub struct Driven {
     )>,
     outputs: mpsc::UnboundedSender<Message>,
     fed: mpsc::UnboundedReceiver<Message>,
+    /// The screen the simulator clicks on: a tall one shows a long sheet
+    /// whole.
+    pub size: (f32, f32),
 }
 
 impl Drop for Driven {
@@ -234,6 +237,7 @@ impl Driven {
             reader,
             outputs,
             fed,
+            size: SIZE,
         }
     }
 
@@ -290,7 +294,7 @@ impl Driven {
     /// The messages a simulator gives for what `act` does on the view.
     fn simulate(&mut self, act: impl FnOnce(&mut Simulator<'_, Message>)) {
         let messages: Vec<Message> = {
-            let mut simulator = Simulator::with_size(settings(), SIZE, self.window.view());
+            let mut simulator = Simulator::with_size(settings(), self.size, self.window.view());
             act(&mut simulator);
             simulator.into_messages().collect()
         };
@@ -327,7 +331,8 @@ impl Driven {
 
     /// The view shows `words`.
     pub fn shows(&mut self, words: &str) -> bool {
-        shows(&self.window, words)
+        let mut simulator = Simulator::with_size(settings(), self.size, self.window.view());
+        simulator.find(words).is_ok()
     }
 }
 
