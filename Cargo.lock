@@ -3349,6 +3349,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "mail-builder"
+version = "2.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "aca3ad941e4c466402151719d6b4cea4bdfcb212b11e5970afa75e7d28c6502a"
+dependencies = [
+ "encodify",
+ "web-time",
+]
+
+[[package]]
 name = "mail-parser"
 version = "1.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4208,6 +4218,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "owl-compose"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "encodify",
+ "getrandom 0.4.3",
+ "mail-builder",
+ "mail-parser",
+ "owl-mime",
+ "owl-sanitize",
+ "owl-words",
+]
+
+[[package]]
 name = "owl-config"
 version = "0.1.0"
 dependencies = [
@@ -4377,7 +4401,6 @@ name = "owl-reader"
 version = "0.1.0"
 dependencies = [
  "accesskit",
- "ammonia",
  "anyrender",
  "anyrender_vello_cpu",
  "base64 0.22.1",
@@ -4385,18 +4408,26 @@ dependencies = [
  "blitz-html",
  "blitz-paint",
  "blitz-traits",
- "cssparser",
  "html2text",
  "image",
  "libc",
  "owl-bench",
  "owl-facts",
+ "owl-sanitize",
  "parley",
  "peniko",
  "serde",
  "serde_json",
  "stylo",
  "tokio",
+]
+
+[[package]]
+name = "owl-sanitize"
+version = "0.1.0"
+dependencies = [
+ "ammonia",
+ "cssparser",
 ]
 
 [[package]]

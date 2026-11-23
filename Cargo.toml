@@ -15,6 +15,7 @@ publish = false
 # `workspace = true`.
 [workspace.dependencies]
 owl-apart = { path = "crates/owl-apart" }
+owl-compose = { path = "crates/owl-compose" }
 owl-bench = { path = "crates/owl-bench" }
 owl-config = { path = "crates/owl-config" }
 owl-extract = { path = "crates/owl-extract" }
@@ -26,6 +27,7 @@ owl-mcp = { path = "crates/owl-mcp" }
 owl-mime = { path = "crates/owl-mime" }
 owl-query = { path = "crates/owl-query" }
 owl-reader = { path = "crates/owl-reader", default-features = false }
+owl-sanitize = { path = "crates/owl-sanitize" }
 owl-secrets = { path = "crates/owl-secrets" }
 owl-store = { path = "crates/owl-store" }
 owl-sync = { path = "crates/owl-sync" }
@@ -73,6 +75,11 @@ chardetng = "1.0.0"
 # Local time, for the words people read ("until about 14:20").
 chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
 encoding_rs = "0.8.35"
+# The encodings owl-compose writes by hand (quoted-printable text, an
+# attachment's `name=` as encoded words, CONT-39); mail-builder's own.
+encodify = "1.0.2"
+# The 128 random bits of a Message-ID (CONT-39).
+getrandom = "0.4.3"
 # DNS SRV and MX, to find an address's IMAP server (window-reading.md,
 # section 8): the system's resolver configuration, no lookup service.
 hickory-resolver = { version = "0.26.3", default-features = false, features = ["system-config", "tokio"] }
@@ -80,6 +87,9 @@ html2text = "0.17.4"
 html5ever = "0.40.1"
 libc = "0.2.191"
 mail-parser = { version = "1.0.1", features = ["full_encoding"] }
+# The messages we send (writing.md, section 5): without its hostname
+# feature, which names the machine in a Message-ID (CONT-39).
+mail-builder = { version = "2.0.1", default-features = false }
 markup5ever_rcdom = "0.40.1"
 # Tests only: a certificate no system trusts.
 rcgen = { version = "0.14", default-features = false, features = ["crypto", "ring", "pem"] }

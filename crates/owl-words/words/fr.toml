@@ -683,3 +683,6 @@ planned_off = "prévu {when} ; l’ordinateur était éteint"
 elsewhere = "remis ailleurs ; hocus-owl n’y a pas touché"
 set_aside = "Mis à plus tard ici"
 label = "libellé {root}/…"
+
+[compose]
+attribution = "Le {weekday} {day} {month} {year} à {hour:02}:{minute:02}, {who} a écrit :"
