@@ -3349,6 +3349,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "mail-builder"
+version = "2.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "aca3ad941e4c466402151719d6b4cea4bdfcb212b11e5970afa75e7d28c6502a"
+dependencies = [
+ "encodify",
+ "web-time",
+]
+
+[[package]]
 name = "mail-parser"
 version = "1.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4205,6 +4215,20 @@ dependencies = [
  "tokio",
  "tracing",
  "tracing-subscriber",
+]
+
+[[package]]
+name = "owl-compose"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "encodify",
+ "getrandom 0.4.3",
+ "mail-builder",
+ "mail-parser",
+ "owl-mime",
+ "owl-reader",
+ "owl-words",
 ]
 
 [[package]]
