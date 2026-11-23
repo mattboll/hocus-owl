@@ -1,7 +1,9 @@
-//! The read-only IMAP client (copy.md sections 3 and 4): TLS, the wire
-//! guard, sessions, Gmail's items, error classes. Sprint 3 changes nothing
-//! on any server: a closed [`ReadSession`] first, then the [`guard`] on
-//! every byte written, in every build.
+//! The IMAP client (copy.md sections 3 and 4): TLS, the wire guard,
+//! sessions, Gmail's items, error classes. The copy changes nothing on any
+//! server: a closed [`ReadSession`] first, then the [`guard`] on every byte
+//! written, in every build. Gestures go through the [`GestureSession`]
+//! alone (triage.md section 12): its own closed list of commands, and its
+//! connection's guard reading their arguments.
 //!
 //! On async-imap, whose parser (imap-proto) reads Gmail's `X-GM-*` items.
 //! The library logs through the `log` crate, the LOGIN line included at
@@ -11,16 +13,20 @@
 mod connect;
 mod error;
 mod fetch;
+mod gesture;
 pub mod guard;
 mod session;
 mod stream;
 pub mod utf7;
 
-pub use connect::{Credentials, Server, Timeouts, connect, probe};
+pub use connect::{Credentials, Server, Timeouts, connect, connect_gestures, probe};
 pub use error::{Action, Class, Error, Kind, Result};
 pub use fetch::{Fetched, InternalDate, Item};
+pub use gesture::{
+    CopyUid, Created, Deleted, Delta, Flag, GestureSession, Label, Moved, Owned, Stored,
+};
 pub use guard::{Wire, WireCounts};
 pub use session::{
-    Examined, Fetching, Idled, Mailbox, MailboxStatus, Notices, Quota, ReadSession, Role,
+    Examined, Fetching, Idled, Mailbox, MailboxStatus, Notices, Quota, ReadSession, Role, Selected,
 };
 pub use stream::Heard;

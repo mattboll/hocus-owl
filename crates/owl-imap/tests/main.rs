@@ -2,5 +2,6 @@
 
 mod common;
 mod dovecot;
+mod gestures;
 mod guard;
 mod x_gm;

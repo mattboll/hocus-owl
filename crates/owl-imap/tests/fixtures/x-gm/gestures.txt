@@ -1,0 +1,68 @@
+S: * OK Gimap ready for requests from 192.0.2.1 x1si1234567abc.12
+C: LOGIN
+S: $TAG OK owl@example.com authenticated (Success)
+C: CAPABILITY
+S: * CAPABILITY IMAP4rev1 UNSELECT IDLE NAMESPACE QUOTA ID XLIST CHILDREN X-GM-EXT-1 UIDPLUS COMPRESS=DEFLATE ENABLE MOVE CONDSTORE ESEARCH LIST-EXTENDED LIST-STATUS LITERAL- SPECIAL-USE APPENDLIMIT=35651584
+S: $TAG OK Thats all she wrote! x1si1234567abc.13
+C: ENABLE CONDSTORE
+S: * ENABLED CONDSTORE
+S: $TAG OK Success
+C: LIST "" "*"
+S: * LIST (\HasNoChildren) "/" "INBOX"
+S: * LIST (\HasChildren \Noselect) "/" "[Gmail]"
+S: * LIST (\All \HasNoChildren) "/" "[Gmail]/Tous les messages"
+S: * LIST (\Drafts \HasNoChildren) "/" "[Gmail]/Brouillons"
+S: * LIST (\HasNoChildren \Sent) "/" "[Gmail]/Messages envoy&AOk-s"
+S: * LIST (\HasNoChildren \Junk) "/" "[Gmail]/Spam"
+S: * LIST (\HasNoChildren \Trash) "/" "[Gmail]/Corbeille"
+S: * LIST (\HasChildren) "/" "Plus tard"
+S: * LIST (\HasNoChildren) "/" "Plus tard/2026-11-20"
+S: * LIST (\HasNoChildren) "/" "Plus tard/2026-11-21"
+S: $TAG OK Success
+C: SELECT "[Gmail]/Tous les messages" (CONDSTORE)
+S: * FLAGS (\Answered \Flagged \Draft \Deleted \Seen $NotPhishing $Phishing)
+S: * OK [PERMANENTFLAGS (\Answered \Flagged \Draft \Deleted \Seen $NotPhishing $Phishing \*)] Flags permitted.
+S: * OK [UIDVALIDITY 11] UIDs valid.
+S: * 2993 EXISTS
+S: * 0 RECENT
+S: * OK [UIDNEXT 3001] Predicted next UID.
+S: * OK [HIGHESTMODSEQ 41305]
+S: $TAG OK [READ-WRITE] [Gmail]/Tous les messages selected. (Success)
+C: UID STORE 2998:3000 +FLAGS (\Seen)
+S: * 2991 FETCH (UID 2998 MODSEQ (41306) FLAGS (\Seen))
+S: * 2992 FETCH (UID 2999 MODSEQ (41307) FLAGS (\Seen \Flagged))
+S: * 2993 FETCH (UID 3000 MODSEQ (41308) FLAGS (\Seen))
+S: $TAG OK Success
+C: UID STORE 2998 (UNCHANGEDSINCE 41306) -X-GM-LABELS (\Inbox)
+S: * 2991 FETCH (X-GM-LABELS ("\\Important" "Projets/&AMk-t&AOk-") UID 2998 MODSEQ (41309))
+S: $TAG OK Success
+C: UID STORE 2999:3000 (UNCHANGEDSINCE 41307) +X-GM-LABELS ("Plus tard/2026-12-03" "Marqu&AOk- important")
+S: * 2992 FETCH (X-GM-LABELS ("\\Inbox" "Plus tard/2026-12-03" "Marqu&AOk- important") UID 2999 MODSEQ (41310))
+S: $TAG OK [MODIFIED 3000] Conditional STORE failed
+C: UID STORE 3000 -FLAGS (\Seen)
+S: * 1 FETCH (X-GM-LABELS (\Inbox \Sent Important "Muy Importante" foo))
+S: * 2993 FETCH (UID 3000 MODSEQ (41311) FLAGS ())
+S: $TAG OK Success
+C: UID MOVE 2998 "[Gmail]/Corbeille"
+S: * OK [COPYUID 7 2998 52]
+S: * 2991 EXPUNGE
+S: $TAG OK Success
+C: UID MOVE 2999 "INBOX"
+S: $TAG OK [COPYUID 3 2999 1211] Success
+C: CREATE "Plus tard/2026-12-03"
+S: $TAG OK Success
+C: CREATE "Marqu&AOk- important"
+S: $TAG NO [ALREADYEXISTS] Duplicate folder name Marqu&AOk- important (Failure)
+C: STATUS "Plus tard/2026-11-20" (MESSAGES UIDNEXT UIDVALIDITY HIGHESTMODSEQ)
+S: * STATUS "Plus tard/2026-11-20" (MESSAGES 0 UIDNEXT 5 UIDVALIDITY 23 HIGHESTMODSEQ 41200)
+S: $TAG OK Success
+C: DELETE "Plus tard/2026-11-20"
+S: $TAG OK Success
+C: STATUS "Plus tard/2026-11-21" (MESSAGES UIDNEXT UIDVALIDITY HIGHESTMODSEQ)
+S: * STATUS "Plus tard/2026-11-21" (MESSAGES 1 UIDNEXT 2 UIDVALIDITY 24 HIGHESTMODSEQ 41201)
+S: $TAG OK Success
+C: UNSELECT
+S: $TAG OK Returned to authenticated state. (Success)
+C: LOGOUT
+S: * BYE LOGOUT Requested
+S: $TAG OK 73 good day (Success)

@@ -4,12 +4,15 @@
 
 use std::collections::BTreeSet;
 use std::future::Future;
+use std::ops::RangeInclusive;
 use std::time::Duration;
 
 use async_imap::Session;
 use async_imap::imap_proto::rfc2087::QuotaResourceName;
+use async_imap::imap_proto::rfc4315::UidSetMember;
 use async_imap::imap_proto::{
-    self, MailboxDatum, NameAttribute, RequestId, Response, ResponseCode, Status, StatusAttribute,
+    self, MailboxDatum, NameAttribute, Outcome, RequestId, Response, ResponseCode, Status,
+    StatusAttribute,
 };
 use tokio::time::{Instant, sleep_until, timeout};
 
@@ -22,11 +25,11 @@ use crate::utf7;
 /// A signed-in connection that can only read.
 #[derive(Debug)]
 pub struct ReadSession {
-    session: Session<Guarded>,
+    pub(crate) session: Session<Guarded>,
     capabilities: BTreeSet<String>,
     enabled: BTreeSet<String>,
     timeouts: Timeouts,
-    selected: bool,
+    pub(crate) opened: Opened,
     /// What a `BYE` said, for the end of the connection that follows.
     bye: Option<Kind>,
     /// Once the connection broke, nothing more is sent on it.
@@ -61,6 +64,16 @@ pub enum Role {
     Trash,
 }
 
+/// How the session holds a mailbox.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Opened {
+    None,
+    /// `EXAMINE`, or a `SELECT` the server answered `[READ-ONLY]`.
+    ReadOnly,
+    /// A gesture session's `SELECT`.
+    ReadWrite,
+}
+
 /// What `EXAMINE` says of a mailbox.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Examined {
@@ -69,6 +82,75 @@ pub struct Examined {
     pub uid_next: Option<u32>,
     /// `None` without CONDSTORE, or with `NOMODSEQ`.
     pub highest_modseq: Option<u64>,
+}
+
+/// What `SELECT` (or `EXAMINE`) says of a mailbox.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Selected {
+    pub examined: Examined,
+    /// Answered `[READ-ONLY]` (always so for `EXAMINE`): nothing can be
+    /// stored there.
+    pub read_only: bool,
+    /// `PERMANENTFLAGS`: the flags a client may set for good (`\*` for any
+    /// keyword).
+    pub permanent_flags: Option<Vec<String>>,
+}
+
+/// What a command's tagged `OK` said besides, as far as gestures need it.
+#[derive(Debug, Default)]
+pub(crate) struct Tagged {
+    pub(crate) read_only: bool,
+    /// `COPYUID` (RFC 4315): the destination's UIDVALIDITY, the source's
+    /// UIDs, the destination's, in the same order.
+    pub(crate) copy_uid: Option<(u32, Vec<UidSetMember>, Vec<UidSetMember>)>,
+    /// `[MODIFIED …]` (RFC 7162): the UIDs a conditional store left alone.
+    /// The parser does not know the code: it is read from the text.
+    pub(crate) modified: Option<Vec<RangeInclusive<u32>>>,
+}
+
+impl Tagged {
+    pub(crate) fn read(outcome: &Outcome<'_>) -> Tagged {
+        let mut tagged = Tagged::default();
+        match &outcome.code {
+            Some(ResponseCode::ReadOnly) => tagged.read_only = true,
+            Some(ResponseCode::CopyUid(validity, from, to)) => {
+                tagged.copy_uid = Some((*validity, from.clone(), to.clone()));
+            }
+            Some(_) => {}
+            None => {
+                let text = outcome.information.as_deref().unwrap_or("");
+                tagged.modified = modified(text);
+            }
+        }
+        tagged
+    }
+}
+
+/// `[MODIFIED 7,9:11]` at the start of a text: its UIDs. One whose set
+/// cannot be read stands for every UID: the caller reads them all again.
+pub(crate) fn modified(text: &str) -> Option<Vec<RangeInclusive<u32>>> {
+    let inner = text.strip_prefix('[')?;
+    let (code, rest) = inner.split_once([' ', ']'])?;
+    if !code.eq_ignore_ascii_case("MODIFIED") {
+        return None;
+    }
+    let every = || Some(std::iter::once(1..=u32::MAX).collect());
+    let Some((set, _)) = rest.split_once(']') else {
+        return every();
+    };
+    let mut ranges = Vec::new();
+    for part in set.split(',') {
+        let number = |n: &str| n.parse::<u32>().ok().filter(|&n| n > 0);
+        let range = match part.split_once(':') {
+            Some((a, b)) => number(a).zip(number(b)).map(|(a, b)| a.min(b)..=a.max(b)),
+            None => number(part).map(|n| n..=n),
+        };
+        match range {
+            Some(range) => ranges.push(range),
+            None => return every(),
+        }
+    }
+    Some(ranges)
 }
 
 /// What `STATUS` says of a mailbox.
@@ -137,7 +219,7 @@ impl ReadSession {
             capabilities: BTreeSet::new(),
             enabled: BTreeSet::new(),
             timeouts,
-            selected: false,
+            opened: Opened::None,
             bye: None,
             broken: None,
         };
@@ -214,7 +296,7 @@ impl ReadSession {
             "ID (\"name\" \"hocus-owl\" \"version\" \"{}\")",
             env!("CARGO_PKG_VERSION")
         );
-        self.command("ID", &text, |_| Ok(())).await
+        self.command("ID", &text, |_| Ok(())).await.map(drop)
     }
 
     /// Every mailbox (`LIST "" "*"`).
@@ -260,47 +342,71 @@ impl ReadSession {
 
     /// Opens a mailbox read-only (`EXAMINE`, never `SELECT`).
     pub async fn examine(&mut self, wire: &str) -> Result<Examined> {
-        const DURING: &str = "EXAMINE";
-        let mut text = format!("EXAMINE {}", self.quote(wire, DURING)?);
+        self.open("EXAMINE", wire)
+            .await
+            .map(|opened| opened.examined)
+    }
+
+    /// `EXAMINE`, or a gesture session's `SELECT`: what the server said of
+    /// the mailbox. The session holds it read-write only when a `SELECT`
+    /// was not answered `[READ-ONLY]`.
+    pub(crate) async fn open(&mut self, verb: &'static str, wire: &str) -> Result<Selected> {
+        let mut text = format!("{verb} {}", self.quote(wire, verb)?);
         if self.condstore() {
             text.push_str(" (CONDSTORE)");
         }
-        self.selected = false;
-        let mut examined = Examined::default();
+        self.opened = Opened::None;
+        let mut selected = Selected::default();
         let mut nomodseq = false;
-        self.command(DURING, &text, |response| {
-            match response {
-                Response::MailboxData(MailboxDatum::Exists(n)) => examined.exists = *n,
-                Response::Data {
-                    status: Status::Ok,
-                    outcome,
-                } => match &outcome.code {
-                    Some(ResponseCode::UidValidity(n)) => examined.uid_validity = Some(*n),
-                    Some(ResponseCode::UidNext(n)) => examined.uid_next = Some(*n),
-                    Some(ResponseCode::HighestModSeq(n)) => examined.highest_modseq = Some(*n),
-                    _ => {
-                        let text = outcome.information.as_deref().unwrap_or("");
-                        nomodseq |= text.to_ascii_uppercase().starts_with("[NOMODSEQ]");
+        let tagged = self
+            .command(verb, &text, |response| {
+                match response {
+                    Response::MailboxData(MailboxDatum::Exists(n)) => {
+                        selected.examined.exists = *n;
                     }
-                },
-                _ => {}
-            }
-            Ok(())
-        })
-        .await?;
+                    Response::Data {
+                        status: Status::Ok,
+                        outcome,
+                    } => match &outcome.code {
+                        Some(ResponseCode::UidValidity(n)) => {
+                            selected.examined.uid_validity = Some(*n);
+                        }
+                        Some(ResponseCode::UidNext(n)) => selected.examined.uid_next = Some(*n),
+                        Some(ResponseCode::HighestModSeq(n)) => {
+                            selected.examined.highest_modseq = Some(*n);
+                        }
+                        Some(ResponseCode::PermanentFlags(flags)) => {
+                            selected.permanent_flags =
+                                Some(flags.iter().map(|f| f.to_string()).collect());
+                        }
+                        _ => {
+                            let text = outcome.information.as_deref().unwrap_or("");
+                            nomodseq |= text.to_ascii_uppercase().starts_with("[NOMODSEQ]");
+                        }
+                    },
+                    _ => {}
+                }
+                Ok(())
+            })
+            .await?;
         if nomodseq {
-            examined.highest_modseq = None;
+            selected.examined.highest_modseq = None;
         }
-        self.selected = true;
-        Ok(examined)
+        selected.read_only = verb == "EXAMINE" || tagged.read_only;
+        self.opened = if selected.read_only {
+            Opened::ReadOnly
+        } else {
+            Opened::ReadWrite
+        };
+        Ok(selected)
     }
 
     /// Leaves the examined mailbox, where the server can (`UNSELECT`).
     pub async fn unselect(&mut self) -> Result<()> {
-        if self.selected && self.has("UNSELECT") {
+        if self.opened != Opened::None && self.has("UNSELECT") {
             self.command("UNSELECT", "UNSELECT", |_| Ok(())).await?;
         }
-        self.selected = false;
+        self.opened = Opened::None;
         Ok(())
     }
 
@@ -517,7 +623,7 @@ impl ReadSession {
                 Step::Untagged(false) => {}
                 Step::Bye(kind) => self.bye = Some(kind),
                 // The server ended it at once.
-                Step::Done(result) => return result.map(|()| Idled::TimedOut),
+                Step::Done(result) => return result.map(|_| Idled::TimedOut),
             }
         }
         let deadline = Instant::now() + max;
@@ -551,7 +657,7 @@ impl ReadSession {
                 Woke::Heard(Step::Bye(kind)) => self.bye = Some(kind),
                 // The server ended IDLE itself.
                 Woke::Heard(Step::Done(result)) => {
-                    return result.map(|()| finish(notices, stopped));
+                    return result.map(|_| finish(notices, stopped));
                 }
             }
         }
@@ -570,14 +676,22 @@ impl ReadSession {
             match step {
                 Step::Untagged(()) => {}
                 Step::Bye(kind) => self.bye = Some(kind),
-                Step::Done(result) => return result.map(|()| finish(notices, stopped)),
+                Step::Done(result) => return result.map(|_| finish(notices, stopped)),
             }
         }
     }
 
     /// `LOGOUT`, and the connection's end.
     pub async fn logout(mut self) -> Result<()> {
-        self.command("LOGOUT", "LOGOUT", |_| Ok(())).await
+        self.command("LOGOUT", "LOGOUT", |_| Ok(())).await.map(drop)
+    }
+
+    /// Sends `text` as a command, whatever it is, and reads its answer: for
+    /// the crate's own tests of the guard, which alone stands between it
+    /// and the server.
+    #[cfg(feature = "raw")]
+    pub async fn raw(&mut self, text: &str) -> Result<()> {
+        self.command("raw", text, |_| Ok(())).await.map(drop)
     }
 
     // --- the commands' machinery ---
@@ -585,12 +699,12 @@ impl ReadSession {
     /// Sends one command and reads up to its tagged answer, giving each
     /// untagged response to `each`. An error from `each` comes back once
     /// the command is over, so the connection stays in step.
-    async fn command(
+    pub(crate) async fn command(
         &mut self,
         during: &'static str,
         text: &str,
         mut each: impl FnMut(&Response<'_>) -> Result<()>,
-    ) -> Result<()> {
+    ) -> Result<Tagged> {
         let tag = self.send(during, text).await?;
         let mut failed = None;
         loop {
@@ -666,15 +780,28 @@ impl ReadSession {
     }
 
     fn need_selected(&self, during: &'static str) -> Result<()> {
-        if self.selected {
-            Ok(())
-        } else {
+        if self.opened == Opened::None {
             Err(Error::new(Kind::Misuse("no mailbox examined"), during))
+        } else {
+            Ok(())
         }
     }
 
+    /// The wire form of a name for people: itself once UTF8=ACCEPT is
+    /// enabled, else modified UTF-7.
+    pub(crate) fn wire_form(&self, name: &str, during: &'static str) -> Result<String> {
+        if name.is_empty() || name.contains(['\r', '\n', '\0']) {
+            return Err(Error::new(Kind::Misuse("an unwritable name"), during));
+        }
+        Ok(if self.utf8() {
+            name.to_owned()
+        } else {
+            utf7::encode(name)
+        })
+    }
+
     /// A mailbox's wire name as a quoted string.
-    fn quote(&self, wire: &str, during: &'static str) -> Result<String> {
+    pub(crate) fn quote(&self, wire: &str, during: &'static str) -> Result<String> {
         if wire.contains(['\r', '\n', '\0']) || (!self.utf8() && !wire.is_ascii()) {
             return Err(Error::new(
                 Kind::Misuse("a mailbox name not in its wire form"),
@@ -757,7 +884,7 @@ impl Fetching<'_> {
                     self.done = true;
                     return match self.failed.take() {
                         Some(e) => Err(e),
-                        None => result.map(|()| None),
+                        None => result.map(|_| None),
                     };
                 }
             }
@@ -788,7 +915,7 @@ impl Drop for Fetching<'_> {
 /// own type cannot be named, so nothing keeps it.
 enum Step<T> {
     /// The command's tagged answer.
-    Done(Result<()>),
+    Done(Result<Tagged>),
     Bye(Kind),
     Untagged(T),
 }
@@ -805,7 +932,7 @@ fn step<T>(
             status,
             outcome,
         } if done == tag => Step::Done(match (status, &outcome.code) {
-            (Status::Ok, _) => Ok(()),
+            (Status::Ok, _) => Ok(Tagged::read(outcome)),
             (Status::Bad, _) => Err(Error::new(Kind::Bad, during)),
             (_, Some(ResponseCode::TryCreate)) => Err(Error::new(Kind::Nonexistent, during)),
             (Status::No, _) => Err(Error::from_server(
