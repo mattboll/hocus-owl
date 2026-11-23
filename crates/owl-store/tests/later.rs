@@ -465,6 +465,7 @@ fn a_conversation_put_back_elsewhere_is_marked_and_sorted_then() {
         uid: 14,
         flags: Some(vec!["\\Seen".to_owned()]),
         labels: Some(vec!["\\Inbox".to_owned()]),
+        modseq: None,
     }];
     let all_mail = CaughtUp {
         mailbox: "[Gmail]/All Mail",
@@ -475,6 +476,7 @@ fn a_conversation_put_back_elsewhere_is_marked_and_sorted_then() {
         uid_next: None,
         exists: None,
         full_read_at: None,
+        began: None,
     };
     let before = records();
     store.caught_up(&all_mail).unwrap();
@@ -513,6 +515,7 @@ fn our_own_return_read_late_by_a_catch_up_is_not_from_elsewhere() {
                 uid,
                 flags: None,
                 labels: Some(labels.iter().map(|l| (*l).to_owned()).collect()),
+                modseq: None,
             })
             .collect();
         store
@@ -525,6 +528,7 @@ fn our_own_return_read_late_by_a_catch_up_is_not_from_elsewhere() {
                 uid_next: None,
                 exists: None,
                 full_read_at: None,
+                began: None,
             })
             .unwrap();
     };
@@ -535,6 +539,107 @@ fn our_own_return_read_late_by_a_catch_up_is_not_from_elsewhere() {
     // Nor does the stale label make it come back again.
     catch_up(&mut store, &[DAY]);
     assert!(tick(&mut store, UNTIL + 3 * 3600, None).returned.is_empty());
+}
+
+/// #99: a catch-up's read older than what the store holds is not written:
+/// by MODSEQ where the place has one; where none is known, a message the
+/// sender settled since the read began is left, and All Mail's
+/// HIGHESTMODSEQ stays where it was, for the next catch-up to read it
+/// again.
+#[test]
+fn a_catch_up_never_writes_a_read_older_than_the_store_s() {
+    let bench = Bench::new();
+    let mut store = seed(&bench);
+    bench
+        .sql()
+        .execute_batch(
+            "UPDATE locations SET modseq = 40 WHERE mailbox = 1 AND uid = 12;
+             UPDATE mailboxes SET highestmodseq = 30 WHERE id = 1;",
+        )
+        .unwrap();
+    let began = store.last_seq().unwrap();
+    // An answer without MODSEQ, written while the catch-up read.
+    bench
+        .sql()
+        .execute(
+            "INSERT INTO changes (what, message) VALUES ('settled', 4)",
+            [],
+        )
+        .unwrap();
+    let catch_up = |store: &mut Store, rows: &[(u32, u64)], highest: u64, began: i64| {
+        let changed: Vec<Changed> = rows
+            .iter()
+            .map(|(uid, modseq)| Changed {
+                uid: *uid,
+                flags: Some(vec!["\\Flagged".to_owned()]),
+                labels: None,
+                modseq: Some(*modseq),
+            })
+            .collect();
+        store
+            .caught_up(&CaughtUp {
+                mailbox: "[Gmail]/All Mail",
+                validity: UidValidity(NonZeroU32::new(7).unwrap()),
+                changed: &changed,
+                gone: &[],
+                highest_modseq: Some(highest),
+                uid_next: None,
+                exists: None,
+                full_read_at: None,
+                began: Some(began),
+            })
+            .unwrap()
+    };
+    let state = || -> Vec<(String, Option<i64>)> {
+        bench
+            .sql()
+            .prepare(
+                "SELECT m.flags, l.modseq FROM messages m
+                 JOIN locations l ON l.message = m.id AND l.mailbox = 1
+                 WHERE m.id IN (2, 4, 5) ORDER BY m.id",
+            )
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect()
+    };
+    let highest = || -> i64 {
+        bench
+            .sql()
+            .query_row(
+                "SELECT highestmodseq FROM mailboxes WHERE id = 1",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap()
+    };
+
+    let applied = catch_up(&mut store, &[(12, 35), (14, 36), (15, 38)], 45, began);
+    assert_eq!((applied.changed, applied.older), (1, 2));
+    assert_eq!(
+        state(),
+        [
+            (String::new(), Some(40)),
+            ("\\Seen".to_owned(), None),
+            ("\\Flagged".to_owned(), Some(38)),
+        ]
+    );
+    assert_eq!(highest(), 30, "the checkpoint held");
+
+    // The next catch-up reads them again, newer: written.
+    let began = store.last_seq().unwrap();
+    let applied = catch_up(&mut store, &[(12, 41), (14, 46)], 47, began);
+    assert_eq!((applied.changed, applied.older), (2, 0));
+    assert_eq!(
+        state(),
+        [
+            ("\\Flagged".to_owned(), Some(41)),
+            ("\\Flagged".to_owned(), Some(46)),
+            ("\\Flagged".to_owned(), Some(38)),
+        ]
+    );
+    assert_eq!(highest(), 47);
 }
 
 /// Only a past day's label hocus-owl created, that nothing here carries

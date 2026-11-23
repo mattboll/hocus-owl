@@ -3,7 +3,16 @@
 //! with its checkpoint in one transaction (SYNC-33), so a stop between the
 //! server's answer and the commit costs a catch-up done again, never a
 //! change missed.
+//!
+//! A catch-up reads the server, then writes; the sender may write the
+//! server's answer to a gesture in between (#99). A catch-up never writes
+//! a place's state older than what the store holds: where the server gives
+//! MODSEQs, a row read at a lower MODSEQ than the place's is dropped; where
+//! it does not, a message the sender settled since the catch-up began
+//! reading is left as the answer said, and the mailbox's HIGHESTMODSEQ
+//! does not move, so the next catch-up reads that message again.
 
+use std::collections::BTreeSet;
 use std::num::NonZeroU32;
 
 use owl_types::{LocalId, UidValidity};
@@ -37,6 +46,8 @@ pub struct Changed {
     pub uid: u32,
     pub flags: Option<Vec<String>>,
     pub labels: Option<Vec<String>>,
+    /// The MODSEQ the server gave with them (CONDSTORE).
+    pub modseq: Option<u64>,
 }
 
 /// One mailbox's catch-up: what changed, what left, and the checkpoint
@@ -55,6 +66,10 @@ pub struct CaughtUp<'a> {
     pub exists: Option<u32>,
     /// When every flag of the mailbox was just read, UTC seconds.
     pub full_read_at: Option<i64>,
+    /// The change feed's last seq ([`Store::last_seq`]) when the catch-up
+    /// began reading the mailbox: an answer the sender wrote since may be
+    /// newer than the read. `None`: none is taken as newer.
+    pub began: Option<i64>,
 }
 
 /// What a catch-up changed in the store.
@@ -64,6 +79,9 @@ pub struct Applied {
     pub changed: u64,
     /// Places removed.
     pub gone: u64,
+    /// Messages left as they were: what the store holds of them is newer
+    /// than the catch-up's read (#99).
+    pub older: u64,
 }
 
 impl Store {
@@ -150,19 +168,61 @@ impl Store {
                 what: "a mailbox not known under that UIDVALIDITY".to_owned(),
             })?;
         let mut applied = Applied::default();
+        // Messages the sender settled since this catch-up began reading.
+        let answered: BTreeSet<i64> = match c.began {
+            Some(seq) => {
+                let mut statement = tx
+                    .prepare(
+                        "SELECT DISTINCT message FROM changes
+                         WHERE seq > ?1 AND what = 'settled' AND message IS NOT NULL",
+                    )
+                    .map_err(err("reading what was settled since a catch-up began"))?;
+                statement
+                    .query_map(params![seq], |r| r.get(0))
+                    .and_then(|rows| rows.collect())
+                    .map_err(err("reading what was settled since a catch-up began"))?
+            }
+            None => BTreeSet::new(),
+        };
+        // A message left for the next catch-up: the checkpoint stays.
+        let mut held = false;
         // Messages here already that got `\Inbox` back (S15).
         let mut back: Vec<i64> = Vec::new();
         for changed in c.changed {
-            let message: Option<i64> = tx
+            let place: Option<(i64, Option<i64>)> = tx
                 .query_row(
-                    "SELECT message FROM locations WHERE mailbox = ?1 AND uid = ?2",
+                    "SELECT message, modseq FROM locations WHERE mailbox = ?1 AND uid = ?2",
                     params![mailbox, changed.uid],
-                    |r| r.get(0),
+                    |r| Ok((r.get(0)?, r.get(1)?)),
                 )
                 .optional()
                 .map_err(err("finding a changed message"))?;
             // Not stored yet: the copy brings it with what it has then.
-            let Some(message) = message else { continue };
+            let Some((message, stored)) = place else {
+                continue;
+            };
+            let older = match (changed.modseq, stored) {
+                (Some(read), Some(stored)) => read < stored as u64,
+                // No MODSEQ to compare: an answer written since the read
+                // began is taken as newer, and the message read again.
+                _ => {
+                    let answered = answered.contains(&message);
+                    held |= answered;
+                    answered
+                }
+            };
+            if older {
+                applied.older += 1;
+                continue;
+            }
+            if let Some(modseq) = changed.modseq {
+                tx.execute(
+                    "UPDATE locations SET modseq = ?3
+                     WHERE mailbox = ?1 AND uid = ?2 AND modseq IS NOT ?3",
+                    params![mailbox, changed.uid, modseq as i64],
+                )
+                .map_err(err("recording a place's MODSEQ"))?;
+            }
             let mut touched = 0;
             if let Some(flags) = &changed.flags {
                 touched += tx
@@ -250,7 +310,7 @@ impl Store {
              WHERE id = ?1",
             params![
                 mailbox,
-                c.highest_modseq.map(|m| m as i64),
+                c.highest_modseq.filter(|_| !held).map(|m| m as i64),
                 c.uid_next,
                 c.exists,
                 c.full_read_at
