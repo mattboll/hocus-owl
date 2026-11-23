@@ -360,12 +360,25 @@ impl GestureSession {
             text.push_str(&format!(" (UNCHANGEDSINCE {modseq})"));
         }
         text.push_str(&format!(" {item} ({})", values.join(" ")));
-        let (mut stored, modified) = self.store(DURING, &text).await?;
-        stored.modified = uids
-            .iter()
-            .copied()
-            .filter(|uid| modified.iter().any(|r| r.contains(uid)))
-            .collect();
+        let (mut stored, modified, heard) = self.store(DURING, &text).await?;
+        let named = |n: u32| modified.iter().any(|r| r.contains(&n));
+        stored.modified = uids.iter().copied().filter(|uid| named(*uid)).collect();
+        if self.read.is_gmail() && !modified.is_empty() {
+            // Gmail names sequence numbers in `[MODIFIED]`, even for a
+            // `UID STORE` (seen on the test account, 2026-11-23), and tells
+            // each such message's UID in the `FETCH` it sends with it. One it
+            // does not tell of leaves every message of the store to read
+            // again: a change taken for made would hide the phone's.
+            stored.modified.extend(
+                heard
+                    .iter()
+                    .filter(|(seq, uid)| named(*seq) && uids.contains(uid))
+                    .map(|(_, uid)| *uid),
+            );
+            if stored.modified.is_empty() {
+                stored.modified = uids.to_vec();
+            }
+        }
         stored.modified.sort_unstable();
         stored.modified.dedup();
         Ok(stored)
@@ -521,20 +534,26 @@ impl GestureSession {
             .collect()
     }
 
-    /// A `UID STORE` and its answers; `[MODIFIED]`'s ranges beside.
+    /// A `UID STORE` and its answers; `[MODIFIED]`'s ranges, and each
+    /// `FETCH`'s sequence number and UID, beside.
     async fn store(
         &mut self,
         during: &'static str,
         text: &str,
-    ) -> Result<(Stored, Vec<std::ops::RangeInclusive<u32>>)> {
+    ) -> Result<(Stored, Vec<std::ops::RangeInclusive<u32>>, Vec<(u32, u32)>)> {
         let (gmail, utf8) = (self.read.is_gmail(), self.read.utf8());
         let mut stored = Stored::default();
+        // Each `FETCH` heard: its sequence number and UID.
+        let mut heard = Vec::new();
         let tagged = self
             .read
             .command(during, text, |response| {
-                if let Response::Fetch(_, attributes) = response {
+                if let Response::Fetch(seq, attributes) = response {
                     match fetch::fetched(attributes, gmail, utf8) {
-                        Ok(Some(fetched)) => stored.fetched.push(fetched),
+                        Ok(Some(fetched)) => {
+                            heard.push((*seq, fetched.uid));
+                            stored.fetched.push(fetched);
+                        }
                         // Without its UID: not one to tell of.
                         Ok(None) => {}
                         Err(()) => stored.unreadable += 1,
@@ -543,7 +562,7 @@ impl GestureSession {
                 Ok(())
             })
             .await?;
-        Ok((stored, tagged.modified.unwrap_or_default()))
+        Ok((stored, tagged.modified.unwrap_or_default(), heard))
     }
 
     async fn copy_or_move(
