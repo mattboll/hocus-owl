@@ -197,6 +197,16 @@ pub fn later_day(label: &str) -> Option<&str> {
     })
 }
 
+/// A Plus tard label or folder by the name the journal gives it, with `/`
+/// whatever the server's delimiter (`Plus tard.2026-12-03` is
+/// `Plus tard/2026-12-03`): a plain server's folder and the gesture's label
+/// then compare equal. `None` for any other name.
+pub fn later_label(name: &str) -> Option<String> {
+    let day = later_day(name)?;
+    let root = &name[..name.len() - day.len() - 1];
+    Some(format!("{root}/{day}"))
+}
+
 /// An agent's name, as its MCP server was started with (`--agent NAME`).
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]

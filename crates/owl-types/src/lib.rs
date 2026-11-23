@@ -12,7 +12,7 @@ mod words;
 pub use account::{AccountId, InvalidAccountId, same_identity, slug};
 pub use acting::{
     Actor, AgentName, AgentsDo, AgentsRead, Gesture, GestureKind, IMPORTANT_KEYWORD,
-    IMPORTANT_LABELS, InvalidAgentName, LATER_LABELS, Origin, later_day,
+    IMPORTANT_LABELS, InvalidAgentName, LATER_LABELS, Origin, later_day, later_label,
 };
 pub use conversation::{ConversationId, InvalidConversationId, ThreadId};
 pub use message::{BlobHash, GmMsgId, LocalId, MessageIdentity, Uid, UidValidity};
