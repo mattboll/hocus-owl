@@ -46,7 +46,8 @@ pub use lists::{
     AgentsApart, Entry, EntryKind, Fold, FoldMail, FoundIn, List, Listing, Places, RowRead,
     Searched,
 };
-pub use query::{Audience, Conversation, ConversationId, Cursor, MAX_PAGE, PAGE, Results};
+pub use owl_types::{ConversationId, ThreadId};
+pub use query::{Audience, Conversation, Cursor, MAX_PAGE, PAGE, Results};
 pub use read::MessageState;
 pub use reader::{Reader, Trust};
 pub use reading::{
@@ -59,7 +60,7 @@ pub use store::{
     NewAttachment, NewMessage, Options, Parsed, Pause, PendingAttachment, Put, Recovered,
     SNIPPET_CHARS, Store, StoreState, TextStatus, snippet,
 };
-pub use threads::{Decision, Lookup, Member, SameSubject, ThreadId, Unthreaded};
+pub use threads::{Decision, Lookup, Member, SameSubject, Unthreaded};
 
 /// The store's database under its folder: readers open it (the link's
 /// welcome gives its path).
