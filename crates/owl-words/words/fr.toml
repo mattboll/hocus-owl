@@ -301,6 +301,7 @@ sent = "Envoyées : {verbs}."
 refused = "Refusées : {verbs}."
 received = "Reçu : {size}."
 none = "aucune"
+reader_refused = "Le lecteur de la fenêtre tourne sans espaces de noms à lui : le système les a refusés (errno {errno}). Il ne contient toujours aucun code réseau."
 
 [query]
 empty = "Tape un mot ou un filtre."

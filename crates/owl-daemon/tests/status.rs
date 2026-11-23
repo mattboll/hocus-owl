@@ -4,6 +4,9 @@
 use std::fs;
 use std::path::PathBuf;
 
+use owl_link::{CallError, Request};
+use owl_types::Origin;
+
 use crate::common::{Bench, account};
 
 fn run(bench: &Bench, args: &[&str]) -> (bool, String) {
@@ -17,6 +20,88 @@ fn run(bench: &Bench, args: &[&str]) -> (bool, String) {
         out.status.success(),
         String::from_utf8_lossy(&out.stdout).into_owned(),
     )
+}
+
+/// What `hocus-owl` printed on its error output, and its exit code.
+fn refused(bench: &Bench, args: &[&str]) -> (Option<i32>, String) {
+    let out = bench
+        .sandbox
+        .ours("hocus-owl")
+        .args(args)
+        .output()
+        .expect("hocus-owl runs");
+    (
+        out.status.code(),
+        String::from_utf8_lossy(&out.stderr).into_owned(),
+    )
+}
+
+/// Section 15: the window replaced the developer commands and the copy's
+/// pause; the usage holds the window, `status`, `check` and `mcp`.
+#[test]
+fn the_usage_is_the_window_status_check_and_mcp() {
+    let bench = Bench::new();
+    let (code, usage) = refused(&bench, &["--help"]);
+    assert_eq!(code, Some(2), "{usage}");
+    let commands: Vec<&str> = usage
+        .lines()
+        .map(|l| l.trim_start())
+        .map(|l| l.strip_prefix("usage: ").unwrap_or(l))
+        .filter_map(|l| l.strip_prefix("hocus-owl "))
+        // The window's line: the command alone, then what it does.
+        .map(|l| if l.starts_with("  ") { "" } else { l.split(' ').next().unwrap_or(l) })
+        .collect();
+    assert_eq!(commands, ["", "status", "check", "mcp"], "{usage}");
+    assert!(!usage.contains("dev") && !usage.contains("pause"), "{usage}");
+    for gone in [
+        &["dev", "search", "travail", "devis"][..],
+        &["dev", "add-account", "--help"],
+        &["dev", "agents", "travail"],
+        &["dev", "set-apart", "travail", "--list"],
+        &["copy", "pause", "travail"],
+        &["copy", "resume"],
+    ] {
+        let (code, said) = refused(&bench, gone);
+        assert_eq!(code, Some(2), "{gone:?}: {said}");
+        assert_eq!(said.trim_end(), usage.trim_end(), "{gone:?}");
+    }
+}
+
+/// Section 6: a reader the system keeps out of namespaces of its own is
+/// said by `status`, once a window told; never by an agent.
+#[tokio::test(flavor = "current_thread")]
+async fn status_says_a_reader_running_without_its_namespaces() {
+    let mut bench = Bench::new();
+    bench.configure(&[account("travail", "Travail")]);
+    let daemon = bench.start().await;
+    let (ok, said) = run(&bench, &["status"]);
+    assert!(ok, "{said}");
+    assert!(!said.contains("reader"), "{said}");
+
+    let agent = daemon.connect(Origin::Mcp, Some("secretary")).await;
+    match agent.call(Request::ReaderRefused { errno: 1 }).await {
+        Err(CallError::Answer(problem)) => assert_eq!(problem.code, "not_allowed"),
+        other => panic!("an agent said it: {other:?}"),
+    }
+    let window = daemon.connect(Origin::Window, None).await;
+    window
+        .call(Request::ReaderRefused { errno: 1 })
+        .await
+        .unwrap();
+    let (ok, said) = run(&bench, &["status"]);
+    assert!(ok, "{said}");
+    assert!(
+        said.ends_with(
+            "The window's reader runs without namespaces of its own: the system refused them \
+             (errno 1). It still holds no network code.\n"
+        ),
+        "{said}"
+    );
+    let (ok, json) = run(&bench, &["status", "--json"]);
+    assert!(ok && json.contains("\"reader_refused\": 1"), "{json}");
+    daemon
+        .logged("the window's reader runs without namespaces of its own")
+        .await;
 }
 
 #[test]

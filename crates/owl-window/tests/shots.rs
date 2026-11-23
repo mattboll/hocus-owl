@@ -1146,6 +1146,7 @@ mod settings {
                     wire: None,
                 })
                 .collect(),
+            reader_refused: None,
         };
         answer(window, Answer::Status(Ok(status)));
         let settings = window

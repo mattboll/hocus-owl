@@ -124,6 +124,10 @@ pub struct Window {
     /// What the list or the search had opened when the reader last
     /// followed it.
     followed: Option<Option<(AccountId, list::Opened)>>,
+    /// The system refused the reader namespaces of its own (`errno`):
+    /// told to the background process, for `hocus-owl status`, at each
+    /// connection.
+    reader_refused: Option<i32>,
 }
 
 impl Window {
@@ -160,6 +164,7 @@ impl Window {
             width: 1280.0,
             reader,
             followed: None,
+            reader_refused: None,
         };
         (window, Task::none())
     }
@@ -358,7 +363,10 @@ impl Window {
                 self.step(Message::Search(search::Msg::Key(key)))
             }
             Message::List(message) => self.list.update(message).map(Message::List),
-            Message::Reader(msg) => self.reader_update(msg),
+            Message::Reader(msg) => {
+                let told = self.refused(&msg);
+                Task::batch([told, self.reader_update(msg)])
+            }
             Message::WindowOpened(id) => iced::window::scale_factor(id)
                 .map(|scale| Message::Reader(reader::Msg::Scale(scale))),
             Message::Show(place) => {
@@ -402,6 +410,22 @@ impl Window {
                 Task::none()
             }
         }
+    }
+
+    /// A reader started without namespaces of its own: the background
+    /// process told, once.
+    fn refused(&mut self, msg: &reader::Msg) -> Task<Message> {
+        let reader::Msg::Hosted(reader::process::Hosted::Ready {
+            isolation: owl_reader::Isolation::Refused { errno },
+            ..
+        }) = msg
+        else {
+            return Task::none();
+        };
+        if self.reader_refused.replace(*errno).is_some() {
+            return Task::none();
+        }
+        self.ask(Request::ReaderRefused { errno: *errno })
     }
 
     fn reader_update(&mut self, msg: reader::Msg) -> Task<Message> {
@@ -716,6 +740,10 @@ impl Window {
                 tasks.extend(stores.into_iter().map(|(id, dir)| self.open(id, dir)));
                 tasks.push(shown);
                 tasks.push(self.caught_up());
+                // A background process started since knows nothing of it.
+                if let Some(errno) = self.reader_refused {
+                    tasks.push(self.ask(Request::ReaderRefused { errno }));
+                }
                 Task::batch(tasks).chain(self.sheets_linked())
             }
             LinkEvent::Event(event) => self.on_event(*event),

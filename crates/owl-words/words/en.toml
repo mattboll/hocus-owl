@@ -325,6 +325,7 @@ sent = "Sent: {verbs}."
 refused = "Refused: {verbs}."
 received = "Received: {size}."
 none = "none"
+reader_refused = "The window's reader runs without namespaces of its own: the system refused them (errno {errno}). It still holds no network code."
 
 # The search's problems (search-mcp.md, section 2), keyed by the query's
 # problem; `name` is the operator's.

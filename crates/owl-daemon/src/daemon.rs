@@ -100,6 +100,9 @@ pub struct Daemon {
     pub(crate) reading: Reading,
     /// One attachments' worker at a time, the queue's or a reader's.
     pub(crate) worker: tokio::sync::Mutex<()>,
+    /// A window said its reader runs without namespaces of its own: the
+    /// system's `errno`, kept for `status` while this process runs.
+    pub(crate) reader_refused: Mutex<Option<i32>>,
 }
 
 impl Daemon {
@@ -132,6 +135,7 @@ impl Daemon {
             spawner,
             reading: Reading::default(),
             worker: tokio::sync::Mutex::new(()),
+            reader_refused: Mutex::new(None),
         });
         daemon.take(config).await;
         daemon
@@ -680,7 +684,10 @@ impl Daemon {
                 }),
             });
         }
-        StatusAnswer { accounts }
+        StatusAnswer {
+            accounts,
+            reader_refused: *lock(&self.reader_refused),
+        }
     }
 }
 
@@ -932,6 +939,9 @@ impl Handler for Link {
             Request::Report => crate::diagnosis::report(daemon, peer).await,
             Request::Damaged { account, message } => {
                 crate::diagnosis::damaged(daemon, peer, &account, message).await
+            }
+            Request::ReaderRefused { errno } => {
+                crate::diagnosis::reader_refused(daemon, peer, errno)
             }
             Request::StartCopy { account } => answer(daemon.start_copy(&account).await?),
             Request::Copy { account, action } => answer(daemon.copy(&account, action).await?),
