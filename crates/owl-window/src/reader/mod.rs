@@ -294,6 +294,15 @@ pub enum Msg {
     /// A request's answer that changes nothing here; a failure's words
     /// are logged.
     Done,
+    /// A gesture of the toolbar on the conversation shown: the window
+    /// sends it.
+    Act(crate::triage::Act),
+    /// "Réessayer" (`retry`) or "Laisser" on the refused record the
+    /// conversation shows: the window sends it.
+    Refused {
+        retry: bool,
+        record: i64,
+    },
 }
 
 pub struct Reader {
@@ -797,6 +806,8 @@ impl Reader {
                 Task::none()
             }
             Msg::Done => Task::none(),
+            // The window's.
+            Msg::Act(_) | Msg::Refused { .. } => Task::none(),
         }
     }
 

@@ -543,6 +543,8 @@ not_connected = "This account is not connected right now."
 erase_failed = "The copy could not be erased."
 not_on_server = "This mail is no longer on the server."
 disk_full = "The disk is full."
+nothing_to_undo = "Nothing to undo."
+no_messages = "Nothing to change there."
 other = "hocus-owl could not do it."
 
 # What the window says to screen readers beyond what it shows
@@ -566,7 +568,7 @@ escape = "Escape"
 space = "Space"
 
 # The keyboard sheet, on `?` (window-reading.md, section 12): its groups,
-# then each key's line. Sprints 6 and 7's keys are not in it.
+# then each key's line. Sprint 7's keys are not in it.
 [keys]
 title = "Keyboard shortcuts"
 read = "Reading"
@@ -585,3 +587,74 @@ find = "search"
 run = "run the search"
 leave = "back to the inbox"
 keys = "these shortcuts"
+# Triage (triage.md, sections 4 and 6).
+sort = "Triage"
+check = "check"
+archive = "read and archive"
+mark_read = "mark read"
+mark_unread = "unread, kept at the top"
+check_all = "check all"
+uncheck_all = "uncheck all"
+undo = "undo the last gesture, one per press"
+
+# Triage in the window (triage.md, sections 4 and 6): the checkboxes, the
+# batch bar, a row's and the reader's tools, the states shown in place.
+[triage]
+check = "Check {who}"
+check_all = "Check all"
+uncheck_all = "Uncheck all"
+newest = "the 10,000 newest"
+checked = { one = "{n} checked", other = "{n} checked" }
+read_and_archive = "Read and archive"
+read = "Read"
+uncheck = "Uncheck"
+to_inbox = "Back to the inbox"
+archive = "Archive"
+unread = "Unread"
+mark_read = "Mark read"
+keep_unread = "Unread, kept at the top"
+waiting = "waiting"
+refused_gmail = "not done on Gmail"
+refused_server = "not done on the server"
+said_gmail = "Gmail refused: {words}"
+said_server = "The server refused: {words}"
+retry = "Try again"
+leave = "Leave it"
+waiting_network = { one = "{n} gesture waits here and will go when the network is back", other = "{n} gestures wait here and will go when the network is back" }
+waiting_sign_in = { one = "{n} gesture waits here and will go once signed in again", other = "{n} gestures wait here and will go once signed in again" }
+
+# The toasts (triage.md, section 5): what a gesture did, Annuler, what
+# was undone; an agent's, named as it connected.
+[toast]
+undo = "Undo"
+close = "Close"
+archived_one = "“{subject}” read and archived"
+archived = { one = "{n} conversation read and archived", other = "{n} conversations read and archived" }
+read_one = "Read"
+read = { one = "{n} conversation read", other = "{n} conversations read" }
+unread = "Unread, kept at the top"
+unread_n = { one = "{n} conversation unread, kept at the top", other = "{n} conversations unread, kept at the top" }
+to_inbox_one = "Back in the inbox"
+to_inbox = { one = "{n} conversation back in the inbox", other = "{n} conversations back in the inbox" }
+later = { one = "{n} conversation for later", other = "{n} conversations for later" }
+label = { one = "a label on {n} conversation", other = "a label on {n} conversations" }
+unlabel = { one = "a label off {n} conversation", other = "a label off {n} conversations" }
+important = { one = "{n} conversation marked important", other = "{n} conversations marked important" }
+unimportant = { one = "{n} conversation not important", other = "{n} conversations not important" }
+trash = { one = "{n} conversation in the trash", other = "{n} conversations in the trash" }
+untrash = { one = "{n} conversation out of the trash", other = "{n} conversations out of the trash" }
+offline_gmail = "Here only for now: it will go to Gmail when the network is back"
+offline_server = "Here only for now: it will go to the server when the network is back"
+undone = "Undone: {what}"
+by = "{what} by {agent}"
+agent_archived = { one = "{agent} archived {n} conversation", other = "{agent} archived {n} conversations" }
+agent_read = { one = "{agent} marked {n} conversation read", other = "{agent} marked {n} conversations read" }
+agent_unread = { one = "{agent} marked {n} conversation unread", other = "{agent} marked {n} conversations unread" }
+agent_to_inbox = { one = "{agent} put {n} conversation back in the inbox", other = "{agent} put {n} conversations back in the inbox" }
+agent_later = { one = "{agent} set {n} conversation for later", other = "{agent} set {n} conversations for later" }
+agent_label = { one = "{agent} put a label on {n} conversation", other = "{agent} put a label on {n} conversations" }
+agent_unlabel = { one = "{agent} took a label off {n} conversation", other = "{agent} took a label off {n} conversations" }
+agent_important = { one = "{agent} marked {n} conversation important", other = "{agent} marked {n} conversations important" }
+agent_unimportant = { one = "{agent} marked {n} conversation not important", other = "{agent} marked {n} conversations not important" }
+network_back_gmail = { one = "Network back: {n} gesture done on Gmail", other = "Network back: {n} gestures done on Gmail" }
+network_back_server = { one = "Network back: {n} gesture done on the server", other = "Network back: {n} gestures done on the server" }

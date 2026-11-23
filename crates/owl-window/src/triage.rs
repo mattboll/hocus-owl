@@ -1,0 +1,272 @@
+//! Triage in the window (triage.md, sections 4, 5 and 6): the gestures a
+//! button or a key asks for, the toast that says what one did with its
+//! Annuler and countdown, and the words of both. The window sends; the
+//! background process records, and the rows follow the store.
+
+use std::time::{Duration, Instant};
+
+use owl_link::{CallError, GestureAnswer, Problem, UndoAnswer};
+use owl_types::{AccountId, Actor, GestureKind};
+use owl_words::{Count, Lang, number, toast as words};
+
+/// At most this many conversations a gesture (section 6).
+pub const MOST: usize = 10_000;
+/// How long a toast shows.
+pub const TOAST: Duration = Duration::from_secs(10);
+/// How often its countdown moves.
+pub const TICK: Duration = Duration::from_millis(40);
+
+/// A gesture the window offers. Plus tard and the Trash come with their
+/// picker and their sheet (ticket 11).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Act {
+    /// "Lire et ranger", `e`.
+    Archive,
+    /// "Lu", `⇧I`.
+    Read,
+    /// "Non lu", `⇧U`: kept at the top.
+    Unread,
+    /// "Remettre dans la boîte".
+    ToInbox,
+}
+
+impl Act {
+    pub fn kind(self) -> GestureKind {
+        match self {
+            Act::Archive => GestureKind::Archive,
+            Act::Read => GestureKind::MarkRead,
+            Act::Unread => GestureKind::MarkUnread,
+            Act::ToInbox => GestureKind::MoveToInbox,
+        }
+    }
+}
+
+/// The triage keys (section 6), when no field has them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Key {
+    /// `x`: the cursor's row checked or not.
+    Check,
+    /// `e`.
+    Archive,
+    /// `⇧I`.
+    Read,
+    /// `⇧U`.
+    Unread,
+    /// `z`: the last gesture undone.
+    Undo,
+    /// `*`, then `a` (all) or `n` (none).
+    Star,
+    All,
+    None,
+}
+
+/// What triage tells the window.
+#[derive(Debug, Clone)]
+pub enum Msg {
+    Key(Key),
+    /// A gesture's records, by account, and what its toast says.
+    Answered {
+        words: String,
+        line: Option<String>,
+        answers: Vec<(AccountId, Result<GestureAnswer, Problem>)>,
+    },
+    /// The toast's "Annuler".
+    Undo,
+    Undone(Vec<(AccountId, Result<UndoAnswer, Problem>)>),
+    /// The toast's ✕.
+    Close,
+    /// The countdown moves.
+    Tick(Instant),
+    /// Shift held or not: a box pressed with it checks a range.
+    Shift(bool),
+    /// "Réessayer", "Laisser" or an opening answered: a refusal said.
+    Done(Result<(), Problem>),
+}
+
+/// A count as people read it: "10 000" in French.
+#[derive(Debug, Clone, Copy)]
+pub struct Grouped {
+    pub n: u64,
+    pub lang: Lang,
+}
+
+impl std::fmt::Display for Grouped {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&number::grouped(self.lang, self.n))
+    }
+}
+
+impl Count for Grouped {
+    fn count(self) -> u64 {
+        self.n
+    }
+}
+
+pub fn grouped(lang: Lang, n: u64) -> Grouped {
+    Grouped { n, lang }
+}
+
+/// The toast shown: its words, its line, the accounts its Annuler undoes
+/// (none after an undo), and how much of its time is left.
+#[derive(Debug, Clone)]
+pub struct Toast {
+    pub words: String,
+    pub line: Option<String>,
+    pub undo: Vec<AccountId>,
+    shown: Instant,
+    pub left: f32,
+}
+
+impl Toast {
+    pub fn new(words: String, line: Option<String>, undo: Vec<AccountId>) -> Toast {
+        Toast {
+            words,
+            line,
+            undo,
+            shown: Instant::now(),
+            left: 1.0,
+        }
+    }
+
+    /// Time went by: what is left; gone at zero.
+    pub fn tick(&mut self, now: Instant) -> bool {
+        let gone = now.saturating_duration_since(self.shown).as_secs_f32();
+        self.left = (1.0 - gone / TOAST.as_secs_f32()).max(0.0);
+        self.left > 0.0
+    }
+}
+
+/// A quoted subject, cut as the mockup cuts it.
+pub fn quoted(subject: &str) -> String {
+    let chars: Vec<char> = subject.chars().collect();
+    if chars.len() > 46 {
+        let cut: String = chars[..44].iter().collect();
+        format!("{cut}…")
+    } else {
+        subject.to_owned()
+    }
+}
+
+/// What a gesture of the user's did, as its toast says it: one
+/// conversation by its subject where the mockup names it.
+pub fn done(lang: Lang, act: Act, n: u64, subject: Option<&str>) -> String {
+    let n_ = grouped(lang, n);
+    match (act, n, subject) {
+        (Act::Archive, 1, Some(subject)) => words::archived_one(lang, quoted(subject)),
+        (Act::Archive, ..) => words::archived(lang, n_),
+        (Act::Read, 1, _) => words::READ_ONE.get(lang).to_owned(),
+        (Act::Read, ..) => words::read(lang, n_),
+        (Act::Unread, ..) => words::UNREAD.get(lang).to_owned(),
+        (Act::ToInbox, 1, _) => words::TO_INBOX_ONE.get(lang).to_owned(),
+        (Act::ToInbox, ..) => words::to_inbox(lang, n_),
+    }
+}
+
+/// A record by its kind and count, for what was undone when the window
+/// did not word it itself: an agent's, or one of before this window.
+pub fn what(lang: Lang, kind: GestureKind, n: u64, by: Option<&Actor>) -> String {
+    let n_ = grouped(lang, n);
+    let what = match kind {
+        GestureKind::Archive => words::archived(lang, n_),
+        GestureKind::MarkRead => words::read(lang, n_),
+        GestureKind::MarkUnread => words::unread_n(lang, n_),
+        GestureKind::MoveToInbox => words::to_inbox(lang, n_),
+        GestureKind::Later => words::later(lang, n_),
+        GestureKind::AddLabel => words::label(lang, n_),
+        GestureKind::RemoveLabel => words::unlabel(lang, n_),
+        GestureKind::MarkImportant => words::important(lang, n_),
+        GestureKind::UnmarkImportant => words::unimportant(lang, n_),
+        GestureKind::Trash => words::trash(lang, n_),
+        GestureKind::Untrash => words::untrash(lang, n_),
+        // Drafts come with Sprint 7: never a toast's.
+        GestureKind::CreateDraft | GestureKind::UpdateDraft => words::label(lang, n_),
+    };
+    match by {
+        Some(Actor::Agent(agent)) => words::by(
+            lang,
+            words::By {
+                what,
+                agent: agent.as_str(),
+            },
+        ),
+        _ => what,
+    }
+}
+
+/// An agent's gesture, its toast: the agent named as it connected.
+pub fn agent(lang: Lang, kind: GestureKind, agent: &str, n: u64) -> Option<String> {
+    let n = grouped(lang, n);
+    Some(match kind {
+        GestureKind::Archive => words::agent_archived(lang, words::AgentArchived { n, agent }),
+        GestureKind::MarkRead => words::agent_read(lang, words::AgentRead { n, agent }),
+        GestureKind::MarkUnread => words::agent_unread(lang, words::AgentUnread { n, agent }),
+        GestureKind::MoveToInbox => words::agent_to_inbox(lang, words::AgentToInbox { n, agent }),
+        GestureKind::Later => words::agent_later(lang, words::AgentLater { n, agent }),
+        GestureKind::AddLabel => words::agent_label(lang, words::AgentLabel { n, agent }),
+        GestureKind::RemoveLabel => words::agent_unlabel(lang, words::AgentUnlabel { n, agent }),
+        GestureKind::MarkImportant => {
+            words::agent_important(lang, words::AgentImportant { n, agent })
+        }
+        GestureKind::UnmarkImportant => {
+            words::agent_unimportant(lang, words::AgentUnimportant { n, agent })
+        }
+        // Agents cannot trash, nor draft before Sprint 7.
+        GestureKind::Trash
+        | GestureKind::Untrash
+        | GestureKind::CreateDraft
+        | GestureKind::UpdateDraft => return None,
+    })
+}
+
+/// "Annulé : <what>", the first letter of what was said lowered.
+pub fn undone(lang: Lang, what: &str) -> String {
+    let mut chars = what.chars();
+    let lowered = match chars.next() {
+        Some(c) => c.to_lowercase().chain(chars).collect(),
+        None => String::new(),
+    };
+    words::undone(lang, lowered)
+}
+
+/// A request's failure as a problem with a code, for its words.
+pub fn problem(error: CallError) -> Problem {
+    match error {
+        CallError::Answer(problem) => problem,
+        CallError::Link(e) => Problem::new("other", e.to_string()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_toast_says_what_was_done_in_both_languages() {
+        let fr = Lang::French;
+        assert_eq!(
+            done(fr, Act::Archive, 1, Some("Point jeudi")),
+            "«\u{202F}Point jeudi\u{202F}» lue et rangée"
+        );
+        assert_eq!(
+            done(fr, Act::Archive, 10_000, None),
+            "10\u{202F}000 conversations lues et rangées"
+        );
+        assert_eq!(done(fr, Act::Read, 1, Some("x")), "Lue");
+        assert_eq!(done(fr, Act::Read, 4, None), "4 conversations lues");
+        assert_eq!(done(fr, Act::Unread, 3, None), "Non lu, gardé en haut");
+        assert_eq!(
+            done(Lang::English, Act::Archive, 2, None),
+            "2 conversations read and archived"
+        );
+        let secretaire = Actor::Agent(owl_types::AgentName::new("secretaire").unwrap());
+        assert_eq!(
+            undone(fr, &what(fr, GestureKind::Archive, 4, Some(&secretaire))),
+            "Annulé\u{202F}: 4 conversations lues et rangées par secretaire"
+        );
+        assert_eq!(
+            agent(fr, GestureKind::Archive, "secretaire", 4).as_deref(),
+            Some("secretaire a rangé 4 conversations")
+        );
+        assert_eq!(quoted(&"a".repeat(50)).chars().count(), 45);
+    }
+}

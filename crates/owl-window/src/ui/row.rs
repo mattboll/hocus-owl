@@ -3,9 +3,12 @@
 //! time; the subject in bold and the snippet; then, when one applies, its
 //! chips and their line. Open, it takes the account's wash and its bar. In
 //! an all-accounts search, its account in its colour; in a search, where
-//! a word was found when only an attachment's text holds it.
+//! a word was found when only an attachment's text holds it. From Sprint
+//! 6, its checkbox before the face (on hover, or always once one is
+//! checked), a clock before its time while a gesture waits, and its
+//! actions over its top right on hover (`.hov`).
 
-use iced::widget::{Space, button, column, container, row};
+use iced::widget::{Space, button, column, container, hover, row, stack};
 use iced::{Alignment, Border, Color, Element, Length, Padding};
 
 use crate::fonts;
@@ -48,6 +51,17 @@ pub struct Row<Message> {
     open: bool,
     cursor: bool,
     on_press: Option<Message>,
+    check: Option<Check<Message>>,
+    waiting: bool,
+    actions: Vec<(Icon, Message)>,
+}
+
+/// A row's checkbox.
+struct Check<Message> {
+    checked: bool,
+    /// Shown without the pointer over the row: something is checked.
+    shown: bool,
+    on_toggle: Message,
 }
 
 /// A row for `who`, its avatar theirs.
@@ -77,6 +91,9 @@ pub fn conversation_row<Message>(
         open: false,
         cursor: false,
         on_press: None,
+        check: None,
+        waiting: false,
+        actions: Vec::new(),
     }
 }
 
@@ -177,6 +194,29 @@ impl<Message> Row<Message> {
         self
     }
 
+    /// Its checkbox, `checked` or not; `shown` when something in the list
+    /// is checked, else on hover only.
+    pub fn check(mut self, checked: bool, shown: bool, on_toggle: Message) -> Self {
+        self.check = Some(Check {
+            checked,
+            shown,
+            on_toggle,
+        });
+        self
+    }
+
+    /// A gesture waits to be sent: a clock before its time.
+    pub fn waiting(mut self, waiting: bool) -> Self {
+        self.waiting = waiting;
+        self
+    }
+
+    /// An action over its top right, on hover: an icon and what it does.
+    pub fn action(mut self, glyph: Icon, message: Message) -> Self {
+        self.actions.push((glyph, message));
+        self
+    }
+
     /// Its height in a list.
     pub fn height(&self) -> f32 {
         if !self.third_line() {
@@ -270,6 +310,32 @@ impl<'a, Message: Clone + 'a> From<Row<Message>> for Element<'a, Message> {
         // The dot overhangs the avatar's left: the slot keeps the faces in
         // one column, read or not.
         let face = container(face).width(35).align_x(Alignment::End);
+        // The checkbox's column (18 px, 9 before the face, as `.row`'s
+        // grid): the box shows there, or on hover over the row.
+        let checked = r.check.as_ref().is_some_and(|c| c.checked);
+        let (face, floating): (Element<'a, Message>, Option<Element<'a, Message>>) = match r.check {
+            None => (face.into(), None),
+            Some(check) => {
+                let always = check.shown || check.checked;
+                let toggle = ui_checkbox(look, check.checked, check.on_toggle);
+                let (inside, floating) = if always {
+                    (toggle, None)
+                } else {
+                    (super::checkbox::room(), Some(toggle))
+                };
+                let slot = container(inside)
+                    .width(23)
+                    .padding(Padding::default().left(5.0))
+                    .align_x(Alignment::Center);
+                (
+                    row![slot, face]
+                        .spacing(4)
+                        .align_y(Alignment::Center)
+                        .into(),
+                    floating,
+                )
+            }
+        };
 
         let shows_count = r.count > 1;
         let mut who = text(r.who.clone()).size(13.5).font(who_font).color(who_ink);
@@ -290,7 +356,18 @@ impl<'a, Message: Clone + 'a> From<Row<Message>> for Element<'a, Message> {
         if r.important {
             l1 = l1.push(important_dot(look));
         }
-        l1 = l1.push(text(r.time).size(12.0).font(time_font).color(time_ink));
+        if r.waiting {
+            l1 = l1.push(
+                row![
+                    icon(Icon::Clock, 11.0, time_ink),
+                    text(r.time).size(12.0).font(time_font).color(time_ink)
+                ]
+                .spacing(4)
+                .align_y(Alignment::Center),
+            );
+        } else {
+            l1 = l1.push(text(r.time).size(12.0).font(time_font).color(time_ink));
+        }
         let l1 = container(l1).width(Length::Fill);
 
         let after = match (&r.not_copied, &r.snippet) {
@@ -335,6 +412,7 @@ impl<'a, Message: Clone + 'a> From<Row<Message>> for Element<'a, Message> {
             .align_y(Alignment::Center)
             .height(Length::Fill);
         let (open, cursor) = (r.open, r.cursor);
+        let actions = r.actions;
         let mut body = button(content)
             .padding(Padding {
                 top: 7.0,
@@ -345,15 +423,76 @@ impl<'a, Message: Clone + 'a> From<Row<Message>> for Element<'a, Message> {
             .width(Length::Fill)
             .height(height)
             .style(move |_, status| button::Style {
-                background: ground(look, open, cursor, status).map(Into::into),
+                background: if checked {
+                    Some(t.sel.into())
+                } else {
+                    ground(look, open, cursor, status).map(Into::into)
+                },
                 border: Border::default().rounded(10.0),
                 ..button::Style::default()
             });
         if let Some(message) = r.on_press {
             body = body.on_press(message);
         }
+        // Over the row on hover: its box, when it does not show, and its
+        // actions at its top right.
+        let any_over = floating.is_some() || !actions.is_empty();
+        let mut over = stack![].width(Length::Fill).height(Length::Fill);
+        if let Some(toggle) = floating {
+            over = over.push(
+                container(toggle)
+                    .padding(Padding::default().left(7.0))
+                    .height(Length::Fill)
+                    .align_y(Alignment::Center),
+            );
+        }
+        if !actions.is_empty() {
+            over = over.push(
+                container(hover_actions(look, actions))
+                    .width(Length::Fill)
+                    .padding(Padding::default().top(6.0).right(6.0))
+                    .align_x(Alignment::End),
+            );
+        }
+        let body: Element<'a, Message> = if !any_over {
+            body.into()
+        } else {
+            hover(body, over)
+        };
         row![bar(look, open, height), body].into()
     }
+}
+
+fn ui_checkbox<'a, Message: Clone + 'a>(
+    look: Look,
+    checked: bool,
+    on_toggle: Message,
+) -> Element<'a, Message> {
+    super::checkbox::checkbox(look, checked, on_toggle)
+}
+
+/// A row's actions on hover (`.hov`): 28 px tools on the menu's ground.
+fn hover_actions<'a, Message: Clone + 'a>(
+    look: Look,
+    actions: Vec<(Icon, Message)>,
+) -> Element<'a, Message> {
+    let t = look.t;
+    let tools = actions
+        .into_iter()
+        .map(|(glyph, message)| crate::ui::button::tool(look, glyph, 28.0, message));
+    container(row(tools).spacing(2))
+        .padding(2)
+        .style(move |_| container::Style {
+            background: Some(t.menu.into()),
+            border: Border::default().rounded(9.0).width(1.0).color(t.rim),
+            shadow: iced::Shadow {
+                color: t.shadow,
+                offset: iced::Vector::new(0.0, 4.0),
+                blur_radius: 14.0,
+            },
+            ..container::Style::default()
+        })
+        .into()
 }
 
 /// A line's ground in a list: the account's wash when open, else the

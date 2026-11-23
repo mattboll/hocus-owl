@@ -4,15 +4,17 @@
 //! the rows on screen (a screen above and below) in pages of 100; a reload
 //! on `changed` keeps the first row on screen where it was. `j` `k` walk
 //! rows, folds and a fold's mails; selecting a conversation opens it in the
-//! reader. Opening never marks it read (Sprint 6).
+//! reader, which marks it read (Sprint 6). Rows are checked (a box, `x`,
+//! Shift for a range, "Tout cocher"); a gesture that takes the open
+//! conversation out of the list opens the next one down.
 
 mod described;
 mod view;
 
-pub(crate) use described::row_words;
+pub(crate) use described::{batch_bar as batch_described, row_tools, row_words};
 pub(crate) use view::reason;
 pub use view::{Context, WIDTH, pane};
-pub(crate) use view::{Shown, conversation_row};
+pub(crate) use view::{Shown, batch_bar, conversation_row, refused_words, with_actions};
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -26,6 +28,7 @@ use owl_words::when::Day;
 
 use crate::clock::Clock;
 use crate::stores::Store;
+use crate::triage::{Act, MOST};
 use crate::ui::{Heights, day_header, fold, row};
 
 /// Rows read from the store at once.
@@ -126,6 +129,8 @@ pub enum Key {
     Collapse,
     /// `u`, Escape: back to the list.
     Back,
+    /// `x`: the cursor's conversation checked, or not.
+    Check,
 }
 
 #[derive(Debug, Clone)]
@@ -146,6 +151,19 @@ pub enum Message {
     Resized(Size),
     Press(Spot),
     Key(Key),
+    /// A row's box: checked or not; with Shift, the rows from the last
+    /// one checked.
+    Check {
+        conversation: ConversationId,
+        range: bool,
+    },
+    /// "Tout cocher", or "Tout décocher" once all are.
+    CheckAll,
+    /// "Décocher", `* n`.
+    Uncheck,
+    /// A gesture on a row (its hover's), or on the checked ones (the
+    /// batch bar's): the window sends it.
+    Act(Act, Option<ConversationId>),
 }
 
 /// The list's scrollable, for the keys to scroll it.
@@ -189,6 +207,13 @@ pub struct List {
     opened: Option<Opened>,
     offset: f32,
     height: f32,
+    /// The conversations checked, and the last one checked or unchecked:
+    /// a Shift range's start.
+    checked: HashSet<ConversationId>,
+    anchor: Option<ConversationId>,
+    /// A gesture of this window takes these out of the list: when the
+    /// open one is among them, the next one down opens, at this item.
+    leaving: Option<(HashSet<ConversationId>, usize)>,
 }
 
 impl List {
@@ -214,6 +239,9 @@ impl List {
             opened: None,
             offset: 0.0,
             height: FIRST_HEIGHT,
+            checked: HashSet::new(),
+            anchor: None,
+            leaving: None,
         }
     }
 
@@ -228,6 +256,81 @@ impl List {
 
     pub fn cursor(&self) -> Option<&Spot> {
         self.cursor.as_ref()
+    }
+
+    /// The account shown.
+    pub fn account(&self) -> Option<&AccountId> {
+        self.account.as_ref()
+    }
+
+    /// The conversations checked, newest first, at most [`MOST`].
+    pub fn checked(&self) -> Vec<ConversationId> {
+        if self.checked.is_empty() {
+            return Vec::new();
+        }
+        self.conversations()
+            .filter(|id| self.checked.contains(id))
+            .take(MOST)
+            .collect()
+    }
+
+    pub fn is_checked(&self, conversation: ConversationId) -> bool {
+        self.checked.contains(&conversation)
+    }
+
+    /// The list's conversations, newest first, folds left out.
+    fn conversations(&self) -> impl Iterator<Item = ConversationId> + '_ {
+        self.listing.entries.iter().filter_map(|e| match e.kind {
+            EntryKind::Conversation { id, .. } => Some(id),
+            EntryKind::Fold(_) => None,
+        })
+    }
+
+    /// "Tout cocher" pressed would check these: the newest [`MOST`].
+    fn all(&self) -> HashSet<ConversationId> {
+        self.conversations().take(MOST).collect()
+    }
+
+    /// Every conversation "Tout cocher" takes is checked: it says "Tout
+    /// décocher".
+    pub fn all_checked(&self) -> bool {
+        !self.checked.is_empty()
+            && self
+                .conversations()
+                .take(MOST)
+                .all(|id| self.checked.contains(&id))
+    }
+
+    /// The list holds more than a gesture takes: "les 10 000 plus récentes".
+    pub fn over_most(&self) -> bool {
+        self.conversations().nth(MOST).is_some()
+    }
+
+    /// A conversation's row, once read.
+    pub fn row_of(&self, conversation: ConversationId) -> Option<&RowRead> {
+        self.listing.entries.iter().find_map(|e| match e.kind {
+            EntryKind::Conversation { id, newest, .. } if id == conversation => {
+                self.rows.get(&newest)
+            }
+            _ => None,
+        })
+    }
+
+    /// A gesture took `conversations` out of the list: once it is read
+    /// again without the open one, the next one down opens (the previous
+    /// at its end), as the mockup does. The checks go.
+    pub fn leave(&mut self, conversations: &[ConversationId]) {
+        if let (Some(opened), Some(at)) = (self.opened, self.at)
+            && conversations.contains(&opened.conversation)
+        {
+            self.leaving = Some((conversations.iter().copied().collect(), at));
+        }
+    }
+
+    /// After a gesture on what was checked.
+    pub fn uncheck(&mut self) {
+        self.checked.clear();
+        self.anchor = None;
     }
 
     pub fn listing(&self) -> &Listing {
@@ -271,6 +374,8 @@ impl List {
             self.cursor = None;
             self.opened = None;
             self.offset = 0.0;
+            self.uncheck();
+            self.leaving = None;
             self.rebuild();
         }
         self.store = Some(store);
@@ -387,7 +492,47 @@ impl List {
                 }
             }
             Message::Key(key) => self.key(key),
+            Message::Check {
+                conversation,
+                range,
+            } => {
+                self.check(conversation, range);
+                Task::none()
+            }
+            Message::CheckAll => {
+                if self.all_checked() {
+                    self.uncheck();
+                } else {
+                    self.checked = self.all();
+                }
+                Task::none()
+            }
+            Message::Uncheck => {
+                self.uncheck();
+                Task::none()
+            }
+            // The window sends it.
+            Message::Act(..) => Task::none(),
         }
+    }
+
+    /// `conversation` checked or not; with `range`, every conversation
+    /// from the last one checked to it, checked.
+    fn check(&mut self, conversation: ConversationId, range: bool) {
+        let order: Vec<ConversationId> = self.conversations().collect();
+        let at = |id: ConversationId| order.iter().position(|c| *c == id);
+        match (range, self.anchor.and_then(at), at(conversation)) {
+            (true, Some(from), Some(to)) => {
+                let (a, b) = (from.min(to), from.max(to));
+                self.checked.extend(order[a..=b].iter().copied());
+            }
+            _ => {
+                if !self.checked.remove(&conversation) {
+                    self.checked.insert(conversation);
+                }
+            }
+        }
+        self.anchor = Some(conversation);
     }
 
     /// New entries: the items again, the first row on screen kept where
@@ -398,7 +543,10 @@ impl List {
         self.asked.clear();
         self.open_folds
             .retain(|source| self.listing.folds.iter().any(|f| &f.source == source));
+        let present: HashSet<ConversationId> = self.conversations().collect();
+        self.checked.retain(|id| present.contains(id));
         self.rebuild();
+        self.next_after_leaving();
         let mut tasks = Vec::new();
         if let Some((spot, delta)) = anchor
             && let Some(at) = self.find(&spot)
@@ -413,6 +561,27 @@ impl List {
         }
         tasks.push(self.fill());
         Task::batch(tasks)
+    }
+
+    /// The open conversation left the list through this window's
+    /// gesture: the row now where it was opens, else the one before.
+    fn next_after_leaving(&mut self) {
+        let Some((gone, at)) = self.leaving.take() else {
+            return;
+        };
+        let Some(opened) = self.opened else {
+            return;
+        };
+        if !gone.contains(&opened.conversation) || self.at.is_some() {
+            return;
+        }
+        let row = |i: &usize| matches!(self.items.get(*i), Some(Item::Row(_)));
+        let next = (at..self.items.len())
+            .find(row)
+            .or_else(|| (0..at.min(self.items.len())).rev().find(row));
+        self.at = next;
+        self.cursor = next.and_then(|i| self.spot_of(i));
+        self.open_cursor();
     }
 
     /// The first item on screen that is a row, a fold or a mail, and how
@@ -635,6 +804,12 @@ impl List {
             }
             Key::Back => {
                 self.opened = None;
+                Task::none()
+            }
+            Key::Check => {
+                if let Some(Spot::Conversation(id)) = self.cursor {
+                    self.check(id, false);
+                }
                 Task::none()
             }
         }

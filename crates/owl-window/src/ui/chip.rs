@@ -18,6 +18,8 @@ pub enum Kind {
     Apart,
     /// Gone from the server, kept here (SYNC-01).
     Gone,
+    /// A gesture the server refused ("pas fait sur Gmail"): `.c-wait`.
+    Refused,
 }
 
 pub fn chip<'a, Message: 'a>(
@@ -47,6 +49,14 @@ pub fn chip<'a, Message: 'a>(
             t.dim,
             fonts::MANROPE_SEMIBOLD,
             Some(t.soft),
+            None,
+            None,
+            7.0,
+        ),
+        Kind::Refused => (
+            t.you_t,
+            fonts::MANROPE_BOLD,
+            Some(t.you_bg),
             None,
             None,
             7.0,

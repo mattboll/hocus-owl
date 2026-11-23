@@ -10,15 +10,13 @@ use iced::Size;
 use owl_link::{CopyAction, Phase, Request, SyncState, SyncStatus};
 use owl_types::Reason;
 use owl_window::desktop::{Desktop, google};
-use owl_window::link::{Daemon, LinkEvent, Setup};
+use owl_window::link::LinkEvent;
 use owl_window::states::GmailPage;
 use owl_window::theme::Scheme;
 use owl_window::{Message, Window, sheets, sidebar};
 use owl_words::Lang;
 
-use crate::common::{
-    Bench, FakeDaemon, Linked, id, press, run, simulator, up_to_date, world_window,
-};
+use crate::common::{Bench, id, linked, press, run, simulator, up_to_date, world_window};
 use crate::driven::{noted, noting_desktop};
 
 const TRAVAIL: &str = "alex.martin@ondine.example";
@@ -627,35 +625,6 @@ async fn every_state_says_its_pill_its_line_and_its_banner() {
             run(&mut window, task).await;
         }
     }
-}
-
-/// The window on the world, linked to a fake background process saying
-/// `states`.
-async fn linked(
-    bench: &Bench,
-    desktop: Desktop,
-    states: Vec<(owl_types::AccountId, SyncStatus)>,
-) -> (Window, FakeDaemon, Linked) {
-    let fake = FakeDaemon::start(bench, states);
-    let mut window = world_window(bench, Lang::French, Scheme::Light, desktop).await;
-    let mut link = Linked::start(Setup {
-        socket: bench.paths.socket(),
-        // Never started: the fake answers.
-        daemon: Daemon {
-            program: "/nonexistent/hocus-owl-daemon".into(),
-            env: Some(Vec::new()),
-        },
-        attempt: 0,
-    });
-    let connection = link
-        .until(|e| match e {
-            LinkEvent::Connected(connection) => Some(connection.clone()),
-            _ => None,
-        })
-        .await;
-    let task = window.update(Message::Link(LinkEvent::Connected(connection)));
-    run(&mut window, task).await;
-    (window, fake, link)
 }
 
 fn state_of(window: &mut Window, account: &str, sync: SyncStatus) {

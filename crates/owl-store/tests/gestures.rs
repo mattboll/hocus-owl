@@ -1066,3 +1066,73 @@ fn the_kill_switch_wins_over_an_agents_gesture_asked_before_it() {
     assert_eq!(r.code(), "agents_off");
     assert!(store.waiting().unwrap().is_empty());
 }
+
+/// Section 4 for the window: a row says where its gestures are (its
+/// clock while one waits, its chip and the record while refused), whether
+/// it is in the inbox as the user sees it; the places count what waits;
+/// a refused conversation's entry takes its third line.
+#[test]
+fn a_row_says_where_its_gestures_are() {
+    let bench = Bench::new();
+    let mut store = seed(&bench);
+    let reader = owl_store::Reader::open(&bench.dir, &bench.account).unwrap();
+    let row = |reader: &owl_store::Reader| {
+        reader
+            .rows(&[(THREE, LocalId(3))], None)
+            .unwrap()
+            .pop()
+            .unwrap()
+    };
+    let r = row(&reader);
+    assert_eq!((r.inbox, r.pending, r.refused), (true, None, None));
+    assert_eq!(reader.places(None).unwrap().waiting, 0);
+
+    let archive = record(&mut store, &gesture(GestureKind::Archive, THREE));
+    let r = row(&reader);
+    assert_eq!(
+        (r.inbox, r.unread, r.pending, r.refused),
+        (false, false, Some(Pending::Waiting), None)
+    );
+    assert_eq!(reader.places(None).unwrap().waiting, 1);
+
+    store.begin(archive).unwrap().unwrap();
+    store
+        .settle(
+            archive,
+            &[
+                Outcome {
+                    message: LocalId(1),
+                    result: TargetResult::Done,
+                    sent_to: None,
+                    modseq: None,
+                },
+                Outcome {
+                    message: LocalId(2),
+                    result: TargetResult::Refused("[CANNOT] Not now".to_owned()),
+                    sent_to: None,
+                    modseq: None,
+                },
+            ],
+        )
+        .unwrap()
+        .unwrap();
+    let r = row(&reader);
+    assert_eq!(r.pending, Some(Pending::Refused));
+    let refused = r.refused.unwrap();
+    assert_eq!(
+        (refused.record, refused.words.as_deref()),
+        (archive, Some("[CANNOT] Not now"))
+    );
+    assert_eq!(reader.places(None).unwrap().waiting, 0);
+    let all = reader.list(owl_store::List::AllMail, None).unwrap();
+    let chips = all.entries.iter().find_map(|e| match e.kind {
+        owl_store::EntryKind::Conversation { id, chips, .. } if id == THREE => Some(chips),
+        _ => None,
+    });
+    assert_eq!(chips, Some(true), "the chip's line");
+
+    // Left: the server's state again, no chip.
+    store.drop_refused(archive, &TIDY).unwrap();
+    let r = row(&reader);
+    assert_eq!((r.inbox, r.pending, r.refused), (true, None, None));
+}

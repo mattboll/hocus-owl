@@ -9,6 +9,7 @@
 mod described;
 mod keys;
 mod linked;
+mod triaging;
 mod view;
 
 use std::collections::HashMap;
@@ -116,6 +117,8 @@ pub enum Message {
     Resized(Size),
     /// Screen readers: their bridge, and what they ask.
     A11y(A11yMsg),
+    /// Triage: its keys, its gestures' answers, the toast.
+    Triage(crate::triage::Msg),
 }
 
 /// What comes of the accessibility bridge.
@@ -161,6 +164,7 @@ pub struct Window {
     /// Screen readers are offered the window ([`Window::accessible`]).
     describes: bool,
     accessible: Option<Accessible>,
+    triage: triaging::Triaging,
 }
 
 impl Window {
@@ -200,6 +204,7 @@ impl Window {
             reader_refused: None,
             describes: false,
             accessible: None,
+            triage: triaging::Triaging::default(),
         };
         (window, Task::none())
     }
@@ -320,6 +325,18 @@ impl Window {
         ];
         // A sheet open takes the keyboard, Alt+1…9 included; a search
         // shown takes the list's keys, and Escape from its field.
+        all.push(iced::event::listen_with(|event, _, _| match event {
+            iced::Event::Keyboard(iced::keyboard::Event::ModifiersChanged(modifiers)) => Some(
+                Message::Triage(crate::triage::Msg::Shift(modifiers.shift())),
+            ),
+            _ => None,
+        }));
+        if self.triage.toast.is_some() {
+            all.push(
+                iced::time::every(crate::triage::TICK)
+                    .map(|at| Message::Triage(crate::triage::Msg::Tick(at))),
+            );
+        }
         if !self.sheets.is_open() {
             all.push(iced::keyboard::listen().filter_map(key));
             if self.search.is_shown() {
@@ -353,7 +370,7 @@ impl Window {
     /// a screen reader listening is told what changed.
     pub fn update(&mut self, message: Message) -> Task<Message> {
         let task = self.step(message);
-        let task = Task::batch([task, self.follow_list()]);
+        let task = Task::batch([task, self.follow_list(), self.send_opening()]);
         self.describe();
         task
     }
@@ -383,6 +400,14 @@ impl Window {
                 self.unlinked(Link::Starting);
                 Task::none()
             }
+            Message::Search(search::Msg::Act(act, hit)) => self.act_on_search(act, hit),
+            Message::Search(search::Msg::Check { hit, .. }) => {
+                let range = self.shift();
+                let ctx = self.search_ctx();
+                self.search
+                    .update(search::Msg::Check { hit, range }, &ctx)
+                    .map(Message::Search)
+            }
             Message::Search(msg) => {
                 let ctx = self.search_ctx();
                 self.search.update(msg, &ctx).map(Message::Search)
@@ -390,8 +415,10 @@ impl Window {
             Message::Sheet(msg) => self.sheet(msg),
             // A sheet open takes the keyboard: the list's keys do not
             // reach the list behind it.
-            Message::List(list::Message::Key(_)) | Message::Reader(reader::Msg::Key(_))
-                if self.sheets.is_open() =>
+            Message::List(list::Message::Key(_))
+            | Message::Reader(reader::Msg::Key(_))
+            | Message::Triage(crate::triage::Msg::Key(_))
+                if self.sheets.is_open() || self.reader.modal() =>
             {
                 Task::none()
             }
@@ -416,11 +443,27 @@ impl Window {
                     list::Key::Previous => search::Key::Previous,
                     list::Key::Open => search::Key::Open,
                     list::Key::Back => search::Key::Escape,
+                    list::Key::Check => search::Key::Check,
                     list::Key::Expand | list::Key::Collapse => return Task::none(),
                 };
                 self.step(Message::Search(search::Msg::Key(key)))
             }
+            Message::List(list::Message::Act(act, row)) => self.act_on_list(act, row),
+            Message::List(list::Message::Check { conversation, .. }) => {
+                let range = self.shift();
+                self.list
+                    .update(list::Message::Check {
+                        conversation,
+                        range,
+                    })
+                    .map(Message::List)
+            }
             Message::List(message) => self.list.update(message).map(Message::List),
+            Message::Reader(reader::Msg::Act(act)) => self.act_on_open(act),
+            Message::Reader(reader::Msg::Refused { retry, record }) => {
+                self.refused_choice(retry, record)
+            }
+            Message::Triage(msg) => self.on_triage(msg),
             Message::Reader(msg) => {
                 let told = self.refused(&msg);
                 Task::batch([told, self.reader_update(msg)])
@@ -542,7 +585,15 @@ impl Window {
                 None => Task::none(),
             },
             sidebar::Message::Copy(account, action) => self.ask(Request::Copy { account, action }),
-            message @ (sidebar::Message::Counted(..) | sidebar::Message::Frame(_)) => {
+            sidebar::Message::Counted(account, counts) => {
+                let task = self
+                    .sidebar
+                    .update(sidebar::Message::Counted(account.clone(), counts))
+                    .map(Message::Sidebar);
+                self.counted(&account);
+                task
+            }
+            message @ sidebar::Message::Frame(_) => {
                 self.sidebar.update(message).map(Message::Sidebar)
             }
         }
