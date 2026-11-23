@@ -34,14 +34,17 @@ use crate::wanted::Wanted;
 mod timing;
 
 use timing::{
-    Backoff, Due, SUSPEND_SLACK, interrupted, planned_close, sleep_until_instant, sleep_until_utc,
-    until_false, until_true,
+    Backoff, Due, SUSPEND_SLACK, interrupted, link_broke, link_lost, planned_close,
+    sleep_until_instant, sleep_until_utc, until_false, until_true,
 };
 
 /// When things happen (copy.md section 7). Tests shrink it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Schedule {
-    /// IDLE renewed this often (SYNC-60).
+    /// IDLE left (`DONE`) and taken again after this long without a
+    /// change: `DONE`'s answer proves the link, so a dead one is found
+    /// within this and the `DONE`'s timeout (copy.md section 7, SYNC-60,
+    /// #84).
     pub idle_renew: Duration,
     /// IDLE's wakes gathered this long before a catch-up.
     pub gather: Duration,
@@ -78,7 +81,7 @@ impl Default for Schedule {
     fn default() -> Schedule {
         const MIN: u64 = 60;
         Schedule {
-            idle_renew: Duration::from_secs(25 * MIN),
+            idle_renew: Duration::from_secs(30),
             gather: Duration::from_secs(2),
             regular: Duration::from_secs(3 * MIN),
             sweep: Duration::from_secs(5 * MIN),
@@ -197,6 +200,9 @@ struct Shared<'a> {
     wake: Notify,
     /// *Watch* was refused for too many connections.
     crowded: AtomicBool,
+    /// When *watch* last found the link dead: *work*'s connection, idle
+    /// since, is taken as dead too (#84).
+    link_lost: watch::Sender<Option<Instant>>,
 }
 
 impl Shared<'_> {
@@ -218,6 +224,18 @@ impl Shared<'_> {
     fn wake(&self) {
         self.woken.store(true, Ordering::SeqCst);
         self.wake.notify_one();
+    }
+
+    /// *Watch* found the link dead: *work* is told, wherever it rests.
+    fn lose_link(&self) {
+        self.link_lost.send_replace(Some(Instant::now()));
+        self.wake.notify_one();
+    }
+
+    /// Whether *watch* found the link dead after `last_used`, when *work*'s
+    /// connection last answered.
+    fn link_lost_since(&self, last_used: Instant) -> bool {
+        self.link_lost.borrow().is_some_and(|at| at >= last_used)
     }
 }
 
@@ -348,6 +366,7 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
             woken: AtomicBool::new(false),
             wake: Notify::new(),
             crowded: AtomicBool::new(false),
+            link_lost: watch::Sender::new(None),
         };
         let work = async {
             self.work(&shared, &mut controls).await;
@@ -589,6 +608,10 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
         // sockets may be dead.
         let resumed = *suspends.borrow_and_update();
         let mut stop = sh.stop.subscribe();
+        // *Watch* finding the link dead ends a command that hears nothing.
+        let mut lost = sh.link_lost.subscribe();
+        let heard = session.heard();
+        let silence = session.timeouts().done;
         let mut last_used = Instant::now();
         let mut woken_at: Option<Instant> = None;
         // The UIDNEXT a paused rest last woke for: once, so mail All Mail
@@ -629,6 +652,15 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
                 w.full = true;
                 return End::Again;
             }
+            if sh.link_lost_since(last_used) {
+                // Both connections share the network: this one, silent
+                // since, is closed too, never a LOGOUT, and the account
+                // says whether the server can still be reached.
+                tracing::info!("the watch connection found the link dead: reconnecting");
+                drop(session);
+                w.full = true;
+                return End::Again;
+            }
             if renew_at.is_some_and(|r| now >= r) {
                 tracing::info!("renewing the work connection before its token ends");
                 let _ = session.logout().await;
@@ -643,6 +675,7 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
                 let served = tokio::select! {
                     served = self.wanted.serve(&copy, &mut session, gmail) => Some(served),
                     () = interrupted(&mut suspends, &mut stop) => None,
+                    () = link_lost(&mut lost, last_used, &heard, silence) => None,
                 };
                 match served {
                     None => {
@@ -670,6 +703,7 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
                 let ran = tokio::select! {
                     ran = catch.run(&mut session, which, full) => Some(ran),
                     () = interrupted(&mut suspends, &mut stop) => None,
+                    () = link_lost(&mut lost, last_used, &heard, silence) => None,
                 };
                 let Some(ran) = ran else {
                     drop(session);
@@ -731,6 +765,7 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
                 let ran = tokio::select! {
                     ran = copy.run(&mut session) => Some(ran),
                     () = interrupted(&mut suspends, &mut stop) => None,
+                    () = link_lost(&mut lost, last_used, &heard, silence) => None,
                 };
                 let Some(ran) = ran else {
                     drop(session);
@@ -808,14 +843,25 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
                         () = interrupted(&mut suspends, &mut stop) => {}
                     }
                 };
-                match session.idle(sched.idle_renew, leave).await {
-                    Ok(idled) => {
-                        // A `DONE` answered: the link is alive.
-                        last_used = Instant::now();
-                        if let Idled::Changed(_) = idled {
-                            sh.woken.store(true, Ordering::SeqCst);
+                tokio::pin!(leave);
+                // IDLE taken again after each check of the link, without
+                // examining INBOX again, until something is due.
+                let idled = loop {
+                    match session.idle(sched.idle_renew, leave.as_mut()).await {
+                        Ok(idled) => {
+                            // A `DONE` answered: the link is alive. Timed
+                            // out, `leave` has not ended: it can wait on.
+                            last_used = Instant::now();
+                            if idled != Idled::TimedOut || last_used >= deadline {
+                                break Ok(idled);
+                            }
                         }
+                        Err(e) => break Err(e),
                     }
+                };
+                match idled {
+                    Ok(Idled::Changed(_)) => sh.woken.store(true, Ordering::SeqCst),
+                    Ok(_) => {}
                     Err(e) => return self.failed(sh, w, CopyError::Imap(e), expires_at, session),
                 }
             } else {
@@ -840,6 +886,7 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
                 let beat = tokio::select! {
                     beat = session.noop() => Some(beat),
                     () = interrupted(&mut suspends, &mut stop) => None,
+                    () = link_lost(&mut lost, last_used, &heard, silence) => None,
                 };
                 match beat {
                     Some(Ok(_)) => last_used = Instant::now(),
@@ -1011,8 +1058,9 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
 
     // --- watch ---
 
-    /// The *watch* connection: IDLE on INBOX, renewed every 25 minutes and
-    /// before its token ends; each change wakes *work*.
+    /// The *watch* connection: IDLE on INBOX, left and taken again every
+    /// `idle_renew` to prove the link, and renewed before its token ends;
+    /// each change wakes *work*, and a dead link closes *work*'s too.
     async fn watch(&self, sh: &Shared<'_>) {
         let sched = *self.schedule();
         let mut backoff = Backoff::new(&sched);
@@ -1065,6 +1113,9 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
                 Err(e) => {
                     tracing::warn!(error = %e, "the watch connection cannot examine INBOX");
                     drop(session);
+                    if link_broke(&e) {
+                        sh.lose_link();
+                    }
                     tokio::select! {
                         () = tokio::time::sleep(backoff.next(Duration::ZERO)) => {}
                         () = until_true(&mut stop) => return,
@@ -1126,6 +1177,9 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
                             break;
                         }
                         tracing::warn!(error = %e, "the watch connection ended");
+                        if link_broke(&e) {
+                            sh.lose_link();
+                        }
                         if *e.kind() == Kind::TooManyConnections {
                             sh.crowded.store(true, Ordering::SeqCst);
                             sh.wake.notify_one();

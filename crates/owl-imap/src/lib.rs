@@ -23,3 +23,4 @@ pub use guard::{Wire, WireCounts};
 pub use session::{
     Examined, Fetching, Idled, Mailbox, MailboxStatus, Notices, Quota, ReadSession, Role,
 };
+pub use stream::Heard;
