@@ -7,8 +7,8 @@ use owl_types::AgentsRead;
 use owl_words::{Lang, account as account_words, number, settings as words, sheet, state};
 
 use super::{
-    At, Msg, Part, READS, Settings, apart_said, erase_line, kept_said, leaves, on, on_server_key,
-    sign_in_words,
+    At, DOES, Msg, Part, READS, Settings, apart_said, doing, erase_line, kept_said, leaves, on,
+    on_server_key, sign_in_words,
 };
 use crate::a11y::{Acts, Node, Role, join};
 use crate::app::Message;
@@ -167,6 +167,34 @@ impl Settings {
             reads = reads.child(acts.click(card, on(Msg::Read(read))));
         }
         d = self.with_refused(d.child(reads), Part::Read);
+        if rights.agents_read != AgentsRead::Nothing {
+            let mut does = Node::new("settings:do", Role::RadioGroup, words::AGENTS_DO.get(lang));
+            let doing = doing(rights.agents_do);
+            for (n, (agents_do, title, line)) in DOES.into_iter().enumerate() {
+                let card = Node::new(
+                    format!("settings:do:{n}"),
+                    Role::RadioButton,
+                    title.get(lang),
+                )
+                .describe(line.get(lang))
+                .checked(doing == agents_do)
+                .set(n + 1, DOES.len());
+                does = does.child(acts.click(card, on(Msg::Do(agents_do))));
+            }
+            d = d.child(does).child(Node::new(
+                "settings:never",
+                Role::Label,
+                words::NEVER.get(lang),
+            ));
+            d = self.with_refused(d, Part::Do);
+        }
+        if let Some(folder) = self.archive_folder(settings) {
+            d = d.child(Node::new(
+                "settings:archive",
+                Role::Label,
+                join(&[words::ARCHIVE.get(lang), &words::archive_in(lang, folder)]),
+            ));
+        }
         if rights.agents_read == AgentsRead::AllButSetApart {
             d = d.child(self.set_apart_described(lang, name, settings, acts));
             d = self.with_refused(d, Part::Apart);
