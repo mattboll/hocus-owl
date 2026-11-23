@@ -11,6 +11,7 @@ mod error;
 mod facts;
 pub mod faults;
 mod fold;
+mod important;
 mod inbox;
 mod journal;
 mod keeping;
@@ -35,6 +36,7 @@ pub use copy::{
 pub use error::{OpenError, PutError, ReadError, StoreError};
 pub use faults::Step;
 pub use fold::{FOLD_VERSION, fold};
+pub use important::Important;
 pub use inbox::InboxUnread;
 pub use journal::{
     Answer, Answered, Attribute, Before, Change, ChangeKind, CurrentRights, EraseError, Erased,

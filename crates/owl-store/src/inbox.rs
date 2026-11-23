@@ -3,12 +3,14 @@
 //! important mail. The inbox and the read flag are Sprint 4's `in:inbox
 //! is:unread`, as the user sees them (a gesture not sent yet counts), so
 //! the dot and the window's inbox never disagree; an important one is an
-//! unread inbox mail a person wrote to the user directly.
+//! unread inbox mail a person wrote to the user directly, or one the mark
+//! is on (triage.md, section 9).
 
 use owl_query::{Part, Place, Query, State, Term};
 use rusqlite::{Connection, params_from_iter};
 
 use crate::error::StoreError;
+use crate::important::Mark;
 use crate::query::{Built, build, snapshot_now};
 
 /// An account's inbox, unread, counted by conversation.
@@ -16,14 +18,10 @@ use crate::query::{Built, build, snapshot_now};
 pub struct InboxUnread {
     /// Conversations with an unread message in the inbox.
     pub unread: u64,
-    /// Of those, the ones whose unread inbox message is important: in
-    /// Sprint 5, a person wrote to the user directly (section 5).
+    /// Of those, the ones whose unread inbox message is important: a
+    /// person wrote to the user directly, or the mark is on.
     pub important: u64,
 }
-
-/// Which messages are important, on `m`, a `messages` row: in Sprint 5,
-/// a person wrote to the user directly (owl-facts, migration 0006).
-const IMPORTANT: &str = "m.direct = 1";
 
 pub(crate) fn inbox_unread(db: &Connection) -> Result<InboxUnread, StoreError> {
     let part = |term| Part {
@@ -37,9 +35,10 @@ pub(crate) fn inbox_unread(db: &Connection) -> Result<InboxUnread, StoreError> {
         parts: vec![part(Term::In(Place::Inbox)), part(Term::Is(State::Unread))],
     };
     let Built { ctes, bind } = build(db, &query, None, snapshot_now(db)?)?;
+    let important = Mark::read(db)?.important("m");
     let sql = format!(
         "WITH {} SELECT count(DISTINCT x.c),
-                        count(DISTINCT CASE WHEN {IMPORTANT} THEN x.c END)
+                        count(DISTINCT CASE WHEN {important} THEN x.c END)
          FROM matched x JOIN messages m ON m.id = x.id",
         ctes.join(", ")
     );

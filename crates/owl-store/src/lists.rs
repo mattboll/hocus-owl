@@ -8,7 +8,7 @@
 //! (owl-facts' `fold_source`: the `List-Id`, else the sender's address)
 //! folds into one entry, at its newest mail, once two conversations or
 //! more share it; one alone stays a row. A conversation with an important
-//! mail is never folded. A fold lists every mail of its conversations.
+//! mail is never folded: a marked automated mail leaves its fold. A fold lists every mail of its conversations.
 //!
 //! What the user sees: no audience but theirs; the inbox and the read flag
 //! as the user sees them (a gesture not sent yet counts).
@@ -22,6 +22,7 @@ use rusqlite::{Connection, OptionalExtension, params, params_from_iter};
 
 use crate::apart_list::ApartReason;
 use crate::error::StoreError;
+use crate::important::Mark;
 use crate::inbox::InboxUnread;
 use crate::journal::views;
 use crate::query::{Bind, Built, build, counted, fts_term, senders_sets, snapshot_now};
@@ -126,8 +127,8 @@ pub struct RowRead {
     pub date: i64,
     /// One of the conversation's messages is unread, as the user sees it.
     pub unread: bool,
-    /// One of them is important: in Sprint 5, a person wrote to the user
-    /// directly.
+    /// One of them is important: a person wrote to the user directly, or
+    /// the mark is on ([`crate::Important`]).
     pub important: bool,
     /// Gone from the server, kept here (SYNC-01).
     pub gone: bool,
@@ -229,12 +230,14 @@ pub(crate) fn listing(
     // Only a foldable conversation asks whether it is important.
     let folding = list == List::Inbox;
     let source = if folding { "m.fold_source" } else { "NULL" };
+    let mark = Mark::read(db)?;
+    let (x, m) = (mark.important("x"), mark.important("m"));
     let sql = format!(
         "WITH {} SELECT g.c, {back}, g.id, {source}, m.state = 'deleted_on_server', {set_apart},
                  CASE WHEN {source} IS NULL THEN 0
                       WHEN g.c > 0 THEN EXISTS (SELECT 1 FROM messages x
-                                                WHERE x.thread = g.c AND x.direct = 1)
-                      ELSE m.direct END
+                                                WHERE x.thread = g.c AND {x})
+                      ELSE {m} END
          FROM groups g JOIN messages m ON m.id = g.id {only}",
         ctes.join(", ")
     );
@@ -585,18 +588,20 @@ pub(crate) fn rows(
         Some(apart) if !conversations.is_empty() => by_sender(db, apart, &conversations)?,
         _ => HashSet::new(),
     };
+    let mark = Mark::read(db)?;
+    let (x, m) = (mark.important("x"), mark.important("m"));
     let mut statement = db
-        .prepare_cached(
+        .prepare(&format!(
             "SELECT m.sender, m.automated, m.subject, m.snippet, m.content = 'headers',
                     coalesce(m.date, m.internal_date), m.state, m.auth, m.deceptive_links,
                     m.conversation_apart,
-                    CASE WHEN m.thread IS NULL THEN m.direct
+                    CASE WHEN m.thread IS NULL THEN {m}
                          ELSE EXISTS (SELECT 1 FROM messages x
-                                      WHERE x.thread = m.thread AND x.direct = 1) END,
+                                      WHERE x.thread = m.thread AND {x}) END,
                     (SELECT coalesce(a.name, a.address) FROM addresses a
                      WHERE a.message = m.id AND a.role = 'to' ORDER BY a.rowid LIMIT 1)
-             FROM messages m WHERE m.id = ?1",
-        )
+             FROM messages m WHERE m.id = ?1"
+        ))
         .map_err(err("reading a row"))?;
     let mut out = Vec::with_capacity(asked.len());
     for (conversation, message) in asked {

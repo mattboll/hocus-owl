@@ -208,6 +208,15 @@ impl Reader {
         inbox::inbox_unread(&self.db)
     }
 
+    /// Why a conversation is important, the first reason that holds
+    /// (triage.md, section 9); `None` when it is not.
+    pub fn important(
+        &self,
+        conversation: owl_types::ConversationId,
+    ) -> Result<Option<crate::Important>, StoreError> {
+        crate::important::why(&self.db, conversation)
+    }
+
     pub fn message_state(&self, id: LocalId) -> Result<Option<MessageState>, StoreError> {
         read::state(&self.db, id)
     }
