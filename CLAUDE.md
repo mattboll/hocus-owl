@@ -302,8 +302,10 @@ It reads its configuration at start and again on SIGHUP, and stops on
 SIGTERM once the gestures in progress are done. `hocus-owl check
 [ACCOUNT]` hashes every file of the stores (on demand only: it reads them
 all). Tests start both programs from `cargo programs`' build with
-`Sandbox::ours` (a test fails when one is missing or older than its
-sources), in the sandbox, and stop them by PID.
+`Sandbox::ours` (a test fails when one is missing), in the sandbox, and
+stop them by PID. After changing a program's sources, run `cargo
+programs` before the tests that start it; the full suite's command
+(`--workspace`) builds the programs itself.
 
 Adding an account is the background process's (copy.md section 11,
 window-reading.md section 8): `add_account`, signed in, surveyed, then
