@@ -335,6 +335,18 @@ impl Bench {
         .unwrap();
     }
 
+    /// `conversation` kept at the top of the inbox since `since`, as "Non
+    /// lu" marks it (S14).
+    pub fn mark_on_top(&self, account: &str, conversation: ConversationId, since: i64) {
+        let db = self.sql(account);
+        let (gm, root) = identity(&db, conversation);
+        db.execute(
+            "INSERT INTO conversation_marks (gm_thrid, root, on_top_since) VALUES (?1, ?2, ?3)",
+            rusqlite::params![gm, root, since],
+        )
+        .unwrap();
+    }
+
     /// `label` put on `messages` by `agent`'s gesture, sent and done: its
     /// record in the journal, the label on the messages.
     pub fn agent_label(&self, account: &str, agent: &str, messages: &[LocalId], label: &str) {

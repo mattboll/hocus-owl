@@ -716,7 +716,9 @@ impl Search {
             };
             messages += searched.messages;
             hits.extend(searched.entries.iter().filter_map(|e| match e.kind {
-                EntryKind::Conversation { id, newest, chips } => Some(Hit {
+                EntryKind::Conversation {
+                    id, newest, chips, ..
+                } => Some(Hit {
                     account,
                     date: e.date,
                     conversation: id,

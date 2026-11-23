@@ -344,6 +344,71 @@ pub(crate) fn mark_elsewhere(
     set_marks(tx, &identity, at, None, false, true)
 }
 
+/// "Non lu" recorded (S14): each conversation it named that is in the
+/// inbox is kept at its top from `now`, newest mark first, until it is
+/// opened or leaves the inbox. One out of the inbox gets no mark: nothing
+/// would show it, and it would surface on top if it ever came back.
+pub(super) fn keep_on_top(
+    tx: &Transaction<'_>,
+    conversations: &BTreeSet<i64>,
+    now: i64,
+) -> Result<(), StoreError> {
+    for key in conversations {
+        let Some(identity) = stable_identity(tx, ConversationId::from_key(*key))? else {
+            tracing::warn!(
+                conversation = key,
+                "Non lu on a conversation without identity: not kept at the top"
+            );
+            continue;
+        };
+        marks_row(tx, &identity)?;
+        tx.execute(
+            "UPDATE conversation_marks SET on_top_since = ?3 WHERE gm_thrid = ?1 OR root = ?2",
+            params![identity.0, identity.1, now],
+        )
+        .map_err(StoreError::sqlite("keeping a conversation at the top"))?;
+    }
+    Ok(())
+}
+
+/// "Non lu" undone: its conversations are no longer kept at the top; their
+/// other marks stay.
+pub(super) fn end_on_top(
+    tx: &Transaction<'_>,
+    conversations: &BTreeSet<i64>,
+) -> Result<(), StoreError> {
+    for key in conversations {
+        if let Some((gm, root)) = stable_identity(tx, ConversationId::from_key(*key))? {
+            tx.execute(
+                "UPDATE conversation_marks SET on_top_since = NULL
+                 WHERE gm_thrid = ?1 OR root = ?2",
+                params![gm, root],
+            )
+            .map_err(StoreError::sqlite("ending a conversation's top"))?;
+            tx.execute(
+                "DELETE FROM conversation_marks
+                 WHERE (gm_thrid = ?1 OR root = ?2)
+                   AND on_top_since IS NULL AND back_at IS NULL AND back_elsewhere = 0",
+                params![gm, root],
+            )
+            .map_err(StoreError::sqlite("ending a conversation's top"))?;
+        }
+    }
+    Ok(())
+}
+
+/// The conversation's row of marks, made empty when it has none.
+fn marks_row(tx: &Transaction<'_>, identity: &Columns) -> Result<(), StoreError> {
+    tx.execute(
+        "INSERT INTO conversation_marks (gm_thrid, root)
+         SELECT ?1, ?2 WHERE NOT EXISTS (SELECT 1 FROM conversation_marks
+                                         WHERE gm_thrid = ?1 OR root = ?2)",
+        params![identity.0, identity.1],
+    )
+    .map(drop)
+    .map_err(StoreError::sqlite("marking a conversation"))
+}
+
 /// What the conversations of messages labelled since `since` are: those
 /// whose Plus tard labels or folders may have changed. All of them, when
 /// `None`.
@@ -622,13 +687,7 @@ fn set_marks(
     elsewhere: bool,
 ) -> Result<(), StoreError> {
     let err = || StoreError::sqlite("marking a conversation");
-    tx.execute(
-        "INSERT INTO conversation_marks (gm_thrid, root)
-         SELECT ?1, ?2 WHERE NOT EXISTS (SELECT 1 FROM conversation_marks
-                                         WHERE gm_thrid = ?1 OR root = ?2)",
-        params![identity.0, identity.1],
-    )
-    .map_err(err())?;
+    marks_row(tx, identity)?;
     tx.execute(
         "UPDATE conversation_marks
          SET back_at = ?3, back_planned = ?4, back_late = ?5, back_elsewhere = ?6

@@ -109,6 +109,7 @@ fn listing() -> (Listing, Vec<RowRead>) {
                 id,
                 newest: LocalId(n),
                 chips: n % 7 == 0,
+                on_top: false,
             },
         });
         rows.push(row(n, date, id));

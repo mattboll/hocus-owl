@@ -383,6 +383,62 @@ async fn each_return_says_how_it_came_back() {
     }
 }
 
+/// "Non lu" kept at the top (S14, issue #121): the oldest conversation,
+/// marked, heads the inbox under today's header.
+#[tokio::test]
+async fn a_conversation_kept_at_the_top_heads_the_inbox_under_today() {
+    let bench = Bench::new();
+    let oldest = {
+        let (window, _fake, _link) = world_at(&bench, Clock::mockup()).await;
+        let rows = conversations(&window);
+        let oldest = *rows.last().unwrap();
+        // Before: under an earlier day's header.
+        let entry = window
+            .list()
+            .listing()
+            .entries
+            .iter()
+            .position(|e| matches!(e.kind, EntryKind::Conversation { id, .. } if id == oldest))
+            .unwrap();
+        let items = window.list().items();
+        let at = items
+            .iter()
+            .position(|i| *i == list::Item::Row(entry))
+            .unwrap();
+        let header = items[..at]
+            .iter()
+            .rev()
+            .find_map(|i| match i {
+                list::Item::Day(days) => Some(*days),
+                _ => None,
+            })
+            .unwrap();
+        assert_ne!(header, list::Days::Today);
+        oldest
+    };
+    bench.mark_on_top("travail", oldest, at(2026, 11, 26, 8));
+    let (window, _fake, _link) = linked_at(
+        &bench,
+        owl_window::desktop::Desktop::none(),
+        vec![(id("travail"), up_to_date())],
+        Clock::mockup(),
+    )
+    .await;
+    assert_eq!(conversations(&window)[0], oldest);
+    assert_eq!(
+        window.list().items()[..2],
+        [list::Item::Day(list::Days::Today), list::Item::Row(0)]
+    );
+    assert!(
+        matches!(
+            window.list().listing().entries[0].kind,
+            EntryKind::Conversation { on_top: true, .. }
+        ),
+        "{:?}",
+        window.list().listing().entries[0]
+    );
+}
+
 #[tokio::test]
 async fn the_trash_asks_first_and_sends_only_after_its_button() {
     let bench = Bench::new();

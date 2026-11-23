@@ -652,9 +652,12 @@ impl List {
         self.days.clear();
         let mut group = None;
         for (n, entry) in listing.entries.iter().enumerate() {
-            // Plus tard is by due time: one header over all.
+            // Plus tard is by due time: one header over all. One kept at the
+            // top (Non lu) heads the inbox under today, as the mockup does.
             let days = if self.place == Place::Later {
                 Days::Later
+            } else if let EntryKind::Conversation { on_top: true, .. } = entry.kind {
+                Days::Today
             } else {
                 Days::of(self.clock.local(entry.date).day, self.today)
             };
