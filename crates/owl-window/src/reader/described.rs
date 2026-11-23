@@ -33,7 +33,25 @@ impl Reader {
         // The toolbar.
         let mut tools = Node::new("reader:tools", Role::Toolbar, "");
         if let Some(row) = shown.read.as_ref().and_then(|r| r.row.as_ref()) {
-            let (key, words, act) = if row.inbox {
+            if !row.trashed {
+                let node = Node::new(
+                    "reader:later",
+                    Role::Button,
+                    owl_words::later::TITLE.get(lang),
+                )
+                .disabled(!cx.linked);
+                tools = tools.child(if cx.linked {
+                    acts.click(
+                        node,
+                        Msg::Later(crate::later::Msg::Open(crate::later::From::Reader)),
+                    )
+                } else {
+                    node
+                });
+            }
+            let (key, words, act) = if row.trashed {
+                ("reader:untrash", triage::UNTRASH, Act::Untrash)
+            } else if row.inbox {
                 ("reader:archive", triage::ARCHIVE, Act::Archive)
             } else {
                 ("reader:to-inbox", triage::TO_INBOX, Act::ToInbox)

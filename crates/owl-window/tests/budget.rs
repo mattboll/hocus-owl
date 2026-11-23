@@ -123,6 +123,7 @@ fn frame<'a>(list: &'a List, look: Look) -> Element<'a, Message> {
         account: "Travail",
         gmail: true,
         fill: false,
+        picker: None,
     };
     let paper = look.t.paper;
     row![

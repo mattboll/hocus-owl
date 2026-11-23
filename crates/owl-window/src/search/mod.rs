@@ -185,6 +185,10 @@ pub enum Msg {
     /// A gesture on a result (its hover's), or on the checked ones (the
     /// batch bar's): the window sends it.
     Act(Act, Option<HitId>),
+    /// The Plus tard picker: the window keeps it.
+    Later(crate::later::Msg),
+    /// The batch bar's "Corbeille": the window asks first.
+    Trash,
 }
 
 /// An account searched, and what it found.
@@ -583,7 +587,7 @@ impl Search {
                 Task::none()
             }
             // The window sends it.
-            Msg::Act(..) => Task::none(),
+            Msg::Act(..) | Msg::Later(_) | Msg::Trash => Task::none(),
         }
     }
 

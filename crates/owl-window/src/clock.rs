@@ -52,6 +52,28 @@ impl Clock {
 }
 
 impl Clock {
+    /// The instant a local day and time is here, seconds since the epoch;
+    /// the earlier of two in a change of time, `None` for a time skipped.
+    pub fn instant(&self, at: Moment) -> Option<i64> {
+        let naive = chrono::NaiveDate::from_ymd_opt(
+            at.day.year(),
+            u32::from(at.day.month()),
+            u32::from(at.day.day()),
+        )?
+        .and_hms_opt(u32::from(at.hour), u32::from(at.minute), 0)?;
+        match self {
+            Clock::System => Local
+                .from_local_datetime(&naive)
+                .earliest()
+                .map(|at| at.timestamp()),
+            Clock::Fixed(at) => at
+                .offset()
+                .from_local_datetime(&naive)
+                .earliest()
+                .map(|at| at.timestamp()),
+        }
+    }
+
     /// An instant the background process sends (RFC 3339, UTC), here.
     pub fn parse(&self, rfc3339: &str) -> Option<Moment> {
         let at = DateTime::parse_from_rfc3339(rfc3339).ok()?;

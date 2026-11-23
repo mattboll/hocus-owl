@@ -401,6 +401,10 @@ impl Window {
                 Task::none()
             }
             Message::Search(search::Msg::Act(act, hit)) => self.act_on_search(act, hit),
+            Message::Search(search::Msg::Later(msg)) => {
+                self.on_triage(crate::triage::Msg::Later(msg))
+            }
+            Message::Search(search::Msg::Trash) => self.ask_trash(),
             Message::Search(search::Msg::Check { hit, .. }) => {
                 let range = self.shift();
                 let ctx = self.search_ctx();
@@ -422,6 +426,24 @@ impl Window {
             {
                 Task::none()
             }
+            // The Plus tard picker and the Trash's sheet take the keyboard:
+            // the picker its keys, Escape closes either.
+            Message::List(list::Message::Key(list::Key::Back)) if self.triage_modal() => {
+                self.triage_escape();
+                Task::none()
+            }
+            Message::List(list::Message::Key(_))
+            | Message::Reader(reader::Msg::Key(_))
+            | Message::Triage(crate::triage::Msg::Key(_))
+                if self.triage_modal() =>
+            {
+                Task::none()
+            }
+            Message::List(list::Message::Later(msg)) | Message::Reader(reader::Msg::Later(msg)) => {
+                self.on_triage(crate::triage::Msg::Later(msg))
+            }
+            Message::List(list::Message::Trash) => self.ask_trash(),
+            Message::List(list::Message::ArchiveFold(source)) => self.archive_fold(&source),
             // The reader's sheet or popover first: Escape closes it.
             Message::List(list::Message::Key(list::Key::Back)) if self.reader.modal() => {
                 self.reader_update(reader::Msg::Key(reader::Key::Close))
@@ -470,7 +492,10 @@ impl Window {
             }
             Message::WindowOpened(id) => iced::window::scale_factor(id)
                 .map(|scale| Message::Reader(reader::Msg::Scale(scale))),
-            Message::Show(place) => self.show_place(place),
+            Message::Show(place) => {
+                self.triage_escape();
+                self.show_place(place)
+            }
             Message::Tick => {
                 self.list.tick();
                 Task::none()
@@ -803,6 +828,11 @@ impl Window {
             account: Some(reading),
             state: self.state(&reading.id),
             linked: matches!(self.link, Link::Up(_)),
+            picker: self
+                .triage
+                .picker
+                .as_ref()
+                .filter(|p| p.from == crate::later::From::Reader),
         }
     }
 

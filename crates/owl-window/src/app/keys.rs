@@ -34,12 +34,22 @@ pub(super) fn key(event: iced::keyboard::Event) -> Option<Message> {
     if let Key::Character("?") = key.as_ref() {
         return Some(Message::Sheet(sheets::Msg::OpenKeys));
     }
+    // The Plus tard picker's choices, by rank.
+    if let Key::Character(c) = key.as_ref()
+        && let Some(rank) = crate::later::KEYS.iter().position(|k| *k == c)
+    {
+        return Some(Message::Triage(triage::Msg::Later(crate::later::Msg::Key(
+            rank,
+        ))));
+    }
     let triage = |key| Some(Message::Triage(triage::Msg::Key(key)));
     match key.as_ref() {
         Key::Character("e") => return triage(triage::Key::Archive),
         Key::Character("I") => return triage(triage::Key::Read),
         Key::Character("U") => return triage(triage::Key::Unread),
         Key::Character("z") => return triage(triage::Key::Undo),
+        Key::Character("b") => return triage(triage::Key::Later),
+        Key::Character("#") => return triage(triage::Key::Trash),
         Key::Character("*") => return triage(triage::Key::Star),
         Key::Character("a") => return triage(triage::Key::All),
         Key::Character("n") => return triage(triage::Key::None),

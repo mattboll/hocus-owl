@@ -337,8 +337,8 @@ async fn triage_s_controls_have_names() {
         .map(|n| n.name.as_str())
         .collect();
     assert!(
-        tools == ["Lire et ranger", "Marquer lu"]
-            || tools == ["Lire et ranger", "Non lu, garder en haut"],
+        tools == ["Lire et ranger", "Plus tard", "Marquer lu"]
+            || tools == ["Lire et ranger", "Plus tard", "Non lu, garder en haut"],
         "{tools:?}"
     );
 
@@ -357,7 +357,10 @@ async fn triage_s_controls_have_names() {
     let bar = find(&tree, "list:batch");
     assert_eq!((bar.role, bar.name.as_str()), (Role::Toolbar, "1 cochée"));
     let buttons: Vec<&str> = bar.children.iter().map(|n| n.name.as_str()).collect();
-    assert_eq!(buttons, ["Lire et ranger", "Lu", "Décocher"]);
+    assert_eq!(
+        buttons,
+        ["Lire et ranger", "Lu", "Plus tard", "Corbeille", "Décocher"]
+    );
 
     // The reader's tools, then a toast.
     let first = window
@@ -380,7 +383,7 @@ async fn triage_s_controls_have_names() {
         .iter()
         .map(|n| n.name.as_str())
         .collect();
-    assert_eq!(&tools[..2], ["Ranger", "Non lu"], "{tools:?}");
+    assert_eq!(&tools[..3], ["Plus tard", "Ranger", "Non lu"], "{tools:?}");
     let task = window.update(Message::Triage(Triage::Key(owl_window::triage::Key::Undo)));
     run(&mut window, task).await;
     let (tree, _) = window.accessible();
