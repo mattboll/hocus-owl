@@ -98,7 +98,12 @@ async fn the_inbox_and_a_fold_say_their_rows_and_positions() {
     let task = window.update(Message::List(list::Message::Key(list::Key::Next)));
     run(&mut window, task).await;
     let (tree, _) = window.accessible();
-    let first = &find(&tree, "list").children[0];
+    // After "Tout cocher", the list's first row.
+    let first = find(&tree, "list")
+        .children
+        .iter()
+        .find(|n| n.role == Role::Row)
+        .unwrap();
     assert_eq!(first.selected, Some(true));
     assert_eq!(tree.focus.as_deref(), Some(first.key.as_str()));
 
@@ -241,7 +246,8 @@ async fn sheets_are_modal_dialogs_and_a_screen_reader_presses_their_buttons() {
         headings,
         [
             ("Lire, titre de niveau 2", Some(2)),
-            ("Chercher, titre de niveau 2", Some(2))
+            ("Chercher, titre de niveau 2", Some(2)),
+            ("Trier, titre de niveau 2", Some(2))
         ]
     );
     assert!(
@@ -292,4 +298,94 @@ async fn sheets_are_modal_dialogs_and_a_screen_reader_presses_their_buttons() {
     let sign_in = find(&tree, "add:sign-in");
     assert!(sign_in.disabled, "nothing typed yet");
     assert_eq!(tree.focus.as_deref(), Some("add"));
+}
+
+/// Triage's controls (triage.md, sections 5 and 6): "Tout cocher", each
+/// row's box and hover actions, the batch bar named by its count, the
+/// reader's tools, the toast a polite status with Annuler and ✕.
+#[tokio::test]
+async fn triage_s_controls_have_names() {
+    use owl_window::triage::Msg as Triage;
+
+    let bench = Bench::new();
+    bench.configure_world();
+    bench.seed_world("travail", TRAVAIL);
+    let (mut window, _fake, _link) = crate::common::linked(
+        &bench,
+        owl_window::desktop::Desktop::none(),
+        vec![(crate::common::id("travail"), crate::common::up_to_date())],
+    )
+    .await;
+    let (tree, _) = window.accessible();
+    let all = find(&tree, "list:check-all");
+    assert_eq!(
+        (all.role, all.name.as_str(), all.checked),
+        (Role::CheckBox, "Tout cocher", Some(false))
+    );
+    let row = find(&tree, "list")
+        .children
+        .iter()
+        .find(|n| n.key.starts_with("row:"))
+        .unwrap();
+    let check = find(&tree, &format!("{}:check", row.key));
+    assert_eq!(check.role, Role::CheckBox);
+    assert!(check.name.starts_with("Cocher "), "{}", check.name);
+    let tools: Vec<&str> = row
+        .children
+        .iter()
+        .filter(|n| n.role == Role::Button)
+        .map(|n| n.name.as_str())
+        .collect();
+    assert!(
+        tools == ["Lire et ranger", "Marquer lu"]
+            || tools == ["Lire et ranger", "Non lu, garder en haut"],
+        "{tools:?}"
+    );
+
+    // Checked: the batch bar, its count and its buttons.
+    let conversation = row.key.trim_start_matches("row:").to_owned();
+    let (_, acts) = window.accessible();
+    let toggle = acts
+        .on
+        .iter()
+        .find(|(k, _)| *k == format!("row:{conversation}:check"))
+        .map(|(_, m)| m.clone())
+        .unwrap();
+    let task = window.update(toggle);
+    run(&mut window, task).await;
+    let (tree, _) = window.accessible();
+    let bar = find(&tree, "list:batch");
+    assert_eq!((bar.role, bar.name.as_str()), (Role::Toolbar, "1 cochée"));
+    let buttons: Vec<&str> = bar.children.iter().map(|n| n.name.as_str()).collect();
+    assert_eq!(buttons, ["Lire et ranger", "Lu", "Décocher"]);
+
+    // The reader's tools, then a toast.
+    let first = window
+        .list()
+        .listing()
+        .entries
+        .iter()
+        .find_map(|e| match e.kind {
+            owl_store::EntryKind::Conversation { id, .. } => Some(id),
+            owl_store::EntryKind::Fold(_) => None,
+        })
+        .unwrap();
+    let task = window.update(Message::List(list::Message::Press(Spot::Conversation(
+        first,
+    ))));
+    run(&mut window, task).await;
+    let (tree, _) = window.accessible();
+    let tools: Vec<&str> = find(&tree, "reader:tools")
+        .children
+        .iter()
+        .map(|n| n.name.as_str())
+        .collect();
+    assert_eq!(&tools[..2], ["Ranger", "Non lu"], "{tools:?}");
+    let task = window.update(Message::Triage(Triage::Key(owl_window::triage::Key::Undo)));
+    run(&mut window, task).await;
+    let (tree, _) = window.accessible();
+    let toast = find(&tree, "toast");
+    assert_eq!(toast.role, Role::Status);
+    assert!(toast.polite);
+    assert_eq!(find(&tree, "toast:close").name, "Fermer");
 }

@@ -146,6 +146,25 @@ impl Window {
             }
             acts.extend(read.map(Message::Reader));
         }
+        // The toast: said as it comes, with Annuler and ✕.
+        if let Some(toast) = &self.triage.toast {
+            use crate::triage::Msg;
+            let mut node = Node::new("toast", Role::Status, toast.words.clone()).polite();
+            if let Some(line) = &toast.line {
+                node = node.describe(line.clone());
+            }
+            if !toast.undo.is_empty() {
+                let undo = Node::new("toast:undo", Role::Button, owl_words::toast::UNDO.get(lang));
+                node = node.child(acts.click(undo, Message::Triage(Msg::Undo)));
+            }
+            let close = Node::new(
+                "toast:close",
+                Role::Button,
+                owl_words::toast::CLOSE.get(lang),
+            );
+            node = node.child(acts.click(close, Message::Triage(Msg::Close)));
+            tree.nodes.push(node);
+        }
         if let Some(sheet) = self.sheets.accessible(self.around(), &mut acts) {
             focus = Some(sheet.key.clone());
             tree.nodes.push(sheet);

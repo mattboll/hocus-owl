@@ -29,6 +29,8 @@ pub fn refusal(lang: Lang, problem: &Problem) -> &'static str {
         "erase_failed" => refusal::ERASE_FAILED,
         "not_on_server" => refusal::NOT_ON_SERVER,
         "disk_full" => refusal::DISK_FULL,
+        "nothing_to_undo" => refusal::NOTHING_TO_UNDO,
+        "no_messages" => refusal::NO_MESSAGES,
         _ => refusal::OTHER,
     };
     text.get(lang)

@@ -18,6 +18,7 @@ pub mod sidebar;
 pub mod states;
 pub mod stores;
 pub mod theme;
+pub mod triage;
 pub mod ui;
 pub mod words;
 

@@ -29,6 +29,31 @@ impl Search {
             Ok(_) => String::new(),
         };
         let mut results = Node::new("search", Role::ListBox, join(&[&shown.text, &counted]));
+        if !shown.hits.is_empty() {
+            let all = shown.all_checked();
+            let said = if all {
+                owl_words::triage::UNCHECK_ALL
+            } else {
+                owl_words::triage::CHECK_ALL
+            };
+            let node = Node::new("search:check-all", Role::CheckBox, said.get(lang)).checked(all);
+            results = results.child(acts.click(node, Msg::CheckAll));
+        }
+        let checked = shown.checked();
+        if !checked.is_empty() {
+            let rows: Vec<&owl_store::RowRead> =
+                checked.iter().filter_map(|h| shown.row(h)).collect();
+            let out_of_inbox = !rows.is_empty() && rows.iter().all(|r| !r.inbox);
+            results = results.child(list::batch_described(
+                lang,
+                "search:batch",
+                checked.len() as u64,
+                out_of_inbox,
+                |act| Msg::Act(act, None),
+                Msg::Uncheck,
+                acts,
+            ));
+        }
         let range = shown.heights.range(
             shown.offset - ui::row::HEIGHT,
             shown.height + 2.0 * ui::row::HEIGHT,
@@ -66,9 +91,23 @@ impl Search {
             };
             let id = hit.id();
             let key = format!("hit:{}:{}", hit.account, hit.conversation);
-            let node = Node::new(key, Role::Row, name)
+            let mut node = Node::new(key.clone(), Role::Row, name)
                 .selected(shown.cursor == Some(id))
                 .set(n + 1, total);
+            if let Some(row) = shown.row(hit) {
+                node = node.children(list::row_tools(
+                    lang,
+                    &key,
+                    row,
+                    shown.is_checked(id),
+                    Msg::Check {
+                        hit: id,
+                        range: false,
+                    },
+                    |act| Msg::Act(act, Some(id)),
+                    acts,
+                ));
+            }
             results = results.child(acts.click(node, Msg::Press(id)));
         }
         Some(results)

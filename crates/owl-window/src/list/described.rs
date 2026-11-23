@@ -3,11 +3,12 @@
 //! their positions ("3 sur 48 213"), each named by who, subject, "non lu",
 //! "important", "suspect", time; folds expandable.
 
-use owl_store::{EntryKind, RowRead};
-use owl_words::{Lang, a11y as said, list as words, search, when};
+use owl_store::{EntryKind, Pending, RowRead};
+use owl_words::{Lang, a11y as said, list as words, search, triage, when};
 
 use super::{Item, List, Message, Place, Spot};
 use crate::a11y::{Acts, Node, Role, join};
+use crate::triage::{Act, grouped};
 
 impl List {
     /// The key of the node the keys are on, for the screen reader's focus.
@@ -35,6 +36,32 @@ impl List {
             &search::conversations(lang, entries as u64),
         ]);
         let mut list = Node::new("list", Role::ListBox, name);
+        if entries > 0 {
+            let all = self.all_checked();
+            let words = if all {
+                triage::UNCHECK_ALL
+            } else {
+                triage::CHECK_ALL
+            };
+            let node = Node::new("list:check-all", Role::CheckBox, words.get(lang)).checked(all);
+            list = list.child(acts.click(node, Message::CheckAll));
+        }
+        let checked = self.checked();
+        if !checked.is_empty() {
+            let out_of_inbox = !checked
+                .iter()
+                .any(|id| self.row_of(*id).is_some_and(|r| r.inbox))
+                && checked.iter().any(|id| self.row_of(*id).is_some());
+            list = list.child(batch_bar(
+                lang,
+                "list:batch",
+                checked.len() as u64,
+                out_of_inbox,
+                |act| Message::Act(act, None),
+                Message::Uncheck,
+                acts,
+            ));
+        }
         // Each fold's place among the entries.
         let fold_at = |f: usize| {
             self.listing
@@ -104,9 +131,23 @@ impl List {
             }
             None => String::new(),
         };
-        let node = Node::new(format!("row:{id}"), Role::Row, name)
+        let mut node = Node::new(format!("row:{id}"), Role::Row, name)
             .selected(self.cursor.as_ref() == Some(&spot))
             .set(n + 1, entries);
+        if let Some(row) = self.rows.get(&newest) {
+            node = node.children(row_tools(
+                lang,
+                &format!("row:{id}"),
+                row,
+                self.is_checked(id),
+                Message::Check {
+                    conversation: id,
+                    range: false,
+                },
+                |act| Message::Act(act, Some(id)),
+                acts,
+            ));
+        }
         Some(acts.click(node, Message::Press(spot)))
     }
 
@@ -177,6 +218,78 @@ pub(crate) fn row_words(lang: Lang, row: &RowRead, time: &str, sent: bool, gmail
         flag(row.headers_only, words::NOT_COPIED.get(lang)),
         flag(!row.apart.is_empty(), words::APART.get(lang)),
         flag(row.gone, gone.get(lang)),
+        flag(
+            row.pending == Some(Pending::Refused),
+            super::refused_words(lang, gmail),
+        ),
+        flag(
+            row.pending == Some(Pending::Waiting),
+            triage::WAITING.get(lang),
+        ),
         time,
     ])
+}
+
+/// A row's box and its actions, for screen readers: "Cocher <qui>",
+/// then what its hover offers.
+pub(crate) fn row_tools<M: Clone>(
+    lang: Lang,
+    key: &str,
+    row: &RowRead,
+    checked: bool,
+    check: M,
+    act: impl Fn(Act) -> M,
+    acts: &mut Acts<M>,
+) -> Vec<Node> {
+    let mut out = Vec::new();
+    let node = Node::new(
+        format!("{key}:check"),
+        Role::CheckBox,
+        triage::check(lang, row.who.as_str()),
+    )
+    .checked(checked);
+    out.push(acts.click(node, check));
+    let first = if row.inbox {
+        (Act::Archive, triage::READ_AND_ARCHIVE, "archive")
+    } else {
+        (Act::ToInbox, triage::TO_INBOX, "to-inbox")
+    };
+    let second = if row.unread {
+        (Act::Read, triage::MARK_READ, "read")
+    } else {
+        (Act::Unread, triage::KEEP_UNREAD, "unread")
+    };
+    for (a, words, name) in [first, second] {
+        let node = Node::new(format!("{key}:{name}"), Role::Button, words.get(lang));
+        out.push(acts.click(node, act(a)));
+    }
+    out
+}
+
+/// The batch bar, for screen readers: a toolbar named by its count.
+pub(crate) fn batch_bar<M: Clone>(
+    lang: Lang,
+    key: &str,
+    n: u64,
+    out_of_inbox: bool,
+    act: impl Fn(Act) -> M,
+    uncheck: M,
+    acts: &mut Acts<M>,
+) -> Node {
+    let mut bar = Node::new(key, Role::Toolbar, triage::checked(lang, grouped(lang, n)));
+    let first = if out_of_inbox {
+        (Act::ToInbox, triage::TO_INBOX, "to-inbox")
+    } else {
+        (Act::Archive, triage::READ_AND_ARCHIVE, "archive")
+    };
+    for (a, words, name) in [first, (Act::Read, triage::READ, "read")] {
+        let node = Node::new(format!("{key}:{name}"), Role::Button, words.get(lang));
+        bar = bar.child(acts.click(node, act(a)));
+    }
+    let node = Node::new(
+        format!("{key}:uncheck"),
+        Role::Button,
+        triage::UNCHECK.get(lang),
+    );
+    bar.child(acts.click(node, uncheck))
 }

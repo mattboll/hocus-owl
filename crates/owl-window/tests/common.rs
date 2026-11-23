@@ -549,7 +549,14 @@ struct Fake {
     accounts: Event,
     states: Vec<(AccountId, SyncStatus)>,
     asked: Arc<Mutex<Vec<Request>>>,
+    /// The gestures it recorded, newest last: its journal's ids, kinds
+    /// and conversations; Annuler takes the last.
+    journal: Mutex<Vec<(i64, owl_types::GestureKind, u64)>>,
 }
+
+/// The record a fake's Annuler answers when it recorded nothing itself:
+/// an agent's, as a test tells the window of it.
+pub const AGENT_RECORD: i64 = 999;
 
 impl owl_link::Handler for Fake {
     fn welcome(
@@ -594,6 +601,31 @@ impl owl_link::Handler for Fake {
             Request::CatchUp { .. } | Request::Copy { .. } | Request::Reconnect { .. } => {
                 Ok(serde_json::json!({ "words": "done" }))
             }
+            Request::Gesture { gesture, .. } => {
+                let mut journal = self.journal.lock().unwrap();
+                let id = journal.len() as i64 + 1;
+                let n = gesture.conversations.len() as u64;
+                journal.push((id, gesture.kind, n));
+                Ok(serde_json::json!({
+                    "journal": id, "state": "waiting", "conversations": n, "messages": n
+                }))
+            }
+            Request::Opened { .. } => {
+                Ok(serde_json::json!({ "journal": 500, "state": "waiting", "conversations": 1 }))
+            }
+            Request::Undo { .. } => Ok(match self.journal.lock().unwrap().pop() {
+                Some((id, kind, n)) => serde_json::json!({
+                    "undone": id, "words": "Undone.", "kind": kind.name(),
+                    "by": "user", "conversations": n
+                }),
+                None => serde_json::json!({
+                    "undone": AGENT_RECORD, "words": "Undone.", "kind": "archive",
+                    "by": "agent:secretaire", "conversations": 4
+                }),
+            }),
+            Request::Retry { .. } | Request::Drop { .. } => {
+                Ok(serde_json::json!({ "words": "done" }))
+            }
             _ => return std::future::ready(Err(Problem::new("other", "not the fake's"))),
         };
         std::future::ready(answer.map_err(|e| Problem::new("other", e.to_string())))
@@ -622,6 +654,7 @@ impl FakeDaemon {
             accounts: Event::Accounts(answer),
             states,
             asked: Arc::clone(&asked),
+            journal: Mutex::new(Vec::new()),
         };
         let server = owl_link::Server::bind(&bench.paths.socket(), fake).unwrap();
         FakeDaemon {
@@ -642,6 +675,27 @@ impl FakeDaemon {
                 matches!(
                     r,
                     Request::Copy { .. } | Request::Report | Request::CatchUp { .. }
+                )
+            })
+            .cloned()
+            .collect()
+    }
+
+    /// The gestures' requests asked, in order: gestures, openings,
+    /// Annuler, "Réessayer" and "Laisser".
+    pub fn gestures(&self) -> Vec<Request> {
+        self.asked
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|r| {
+                matches!(
+                    r,
+                    Request::Gesture { .. }
+                        | Request::Opened { .. }
+                        | Request::Undo { .. }
+                        | Request::Retry { .. }
+                        | Request::Drop { .. }
                 )
             })
             .cloned()
@@ -727,4 +781,39 @@ pub fn up_to_date() -> SyncStatus {
         },
         warnings: Vec::new(),
     }
+}
+
+/// The window on the world, linked to a fake background process saying
+/// `states`.
+pub async fn linked(
+    bench: &Bench,
+    desktop: Desktop,
+    states: Vec<(owl_types::AccountId, SyncStatus)>,
+) -> (Window, FakeDaemon, Linked) {
+    let fake = FakeDaemon::start(bench, states);
+    let mut window = world_window(
+        bench,
+        Lang::French,
+        owl_window::theme::Scheme::Light,
+        desktop,
+    )
+    .await;
+    let mut link = Linked::start(Setup {
+        socket: bench.paths.socket(),
+        // Never started: the fake answers.
+        daemon: Daemon {
+            program: "/nonexistent/hocus-owl-daemon".into(),
+            env: Some(Vec::new()),
+        },
+        attempt: 0,
+    });
+    let connection = link
+        .until(|e| match e {
+            LinkEvent::Connected(connection) => Some(connection.clone()),
+            _ => None,
+        })
+        .await;
+    let task = window.update(Message::Link(LinkEvent::Connected(connection)));
+    run(&mut window, task).await;
+    (window, fake, link)
 }
