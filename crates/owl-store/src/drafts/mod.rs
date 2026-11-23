@@ -17,13 +17,13 @@ use std::fmt;
 use std::time::Instant;
 
 use owl_types::{
-    Actor, ConversationId, DraftId, DraftMode, DraftState, GestureKind, GmMsgId, LocalId,
+    Actor, ConversationId, DraftId, DraftMode, DraftState, GestureKind, GmMsgId, LocalId, OutboxId,
     VersionState, Written,
 };
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 
 use crate::blob;
-use crate::error::StoreError;
+use crate::error::{ReadError, StoreError};
 use crate::journal::{
     ChangeKind, CurrentRights, GestureError, Pace, Record, RecordId, RecordState, Refusal,
     Undoable, UndoneHow, Who, add_draft_change, cancel, insert_draft_record, last_seq,
@@ -609,10 +609,21 @@ impl Store {
             None,
             Undoable::Yes,
         )?;
+        // A draft never on the server has nothing to move to its Trash:
+        // its record is done at once, so it never waits, nor holds back the
+        // records after it (#112). Annuler still brings the draft back.
+        let local = !on_server(&tx, draft)?;
+        if local {
+            set_state(&tx, record, RecordState::Done)?;
+            add_draft_change(&tx, ChangeKind::Draft, draft, Some(record))?;
+        }
         tx.commit()
             .map_err(StoreError::sqlite("committing a discard"))?;
-        tracing::info!(draft = draft.0, record = record.0, "draft discarded");
-        let seq = self.apply(record)?;
+        tracing::info!(draft = draft.0, record = record.0, local, "draft discarded");
+        let seq = match local {
+            true => last_seq(&self.db)?,
+            false => self.apply(record)?,
+        };
         Ok(DraftRecorded { record, seq })
     }
 
@@ -861,6 +872,90 @@ impl Store {
     ) -> Result<Vec<DraftRow>, StoreError> {
         read::drafts(&self.db, Some(conversation))
     }
+
+    /// The message a reply or a forward of `conversation` answers
+    /// (writing.md, section 3): its newest not from the user (`mine` says
+    /// which addresses are his), else its newest. Drafts are not mail.
+    pub fn to_answer(
+        &self,
+        conversation: ConversationId,
+        mine: impl Fn(&str) -> bool,
+    ) -> Result<Option<LocalId>, StoreError> {
+        let err = StoreError::sqlite("finding the message to answer");
+        let ids: Vec<i64> = self
+            .db
+            .prepare_cached(
+                "SELECT id FROM messages WHERE coalesce(thread, -id) = ?1 AND draft = 0
+                 ORDER BY internal_date DESC, id DESC",
+            )
+            .and_then(|mut s| {
+                s.query_map(params![conversation.key()], |r| r.get(0))?
+                    .collect()
+            })
+            .map_err(err)?;
+        let mut senders = self
+            .db
+            .prepare_cached("SELECT address FROM addresses WHERE message = ?1 AND role = 'from'")
+            .map_err(StoreError::sqlite("reading a message's sender"))?;
+        for id in &ids {
+            let from: Vec<String> = senders
+                .query_map(params![id], |r| r.get(0))
+                .and_then(|rows| rows.collect())
+                .map_err(StoreError::sqlite("reading a message's sender"))?;
+            if !from.iter().all(|address| mine(address)) || from.is_empty() {
+                return Ok(Some(LocalId(*id)));
+            }
+        }
+        Ok(ids.first().map(|id| LocalId(*id)))
+    }
+
+    /// A message's bytes and its INTERNALDATE: what a reply or a forward
+    /// starts from.
+    pub fn original(&mut self, id: LocalId) -> Result<(Vec<u8>, i64), ReadError> {
+        let raw = self.read_raw(id)?;
+        let internal_date = self
+            .db
+            .query_row(
+                "SELECT internal_date FROM messages WHERE id = ?1",
+                params![id.0],
+                |r| r.get(0),
+            )
+            .map_err(StoreError::sqlite("reading a message's date"))?;
+        Ok((raw, internal_date))
+    }
+
+    /// The drafts, then the outbox's entries, the change feed names after
+    /// `after`, each once, in the order of its first change there: the
+    /// link's `draft` and `outbox` events.
+    pub fn drafts_changed_since(
+        &self,
+        after: i64,
+    ) -> Result<(Vec<DraftId>, Vec<OutboxId>), StoreError> {
+        let err = StoreError::sqlite("reading the drafts changed");
+        let drafts = self
+            .db
+            .prepare_cached(
+                "SELECT draft FROM changes WHERE seq > ?1 AND draft IS NOT NULL
+                 GROUP BY draft ORDER BY min(seq)",
+            )
+            .and_then(|mut s| {
+                s.query_map(params![after], |r| Ok(DraftId(r.get(0)?)))?
+                    .collect()
+            })
+            .map_err(err)?;
+        let entries = self
+            .db
+            .prepare_cached(
+                "SELECT outbox FROM changes WHERE seq > ?1 AND outbox IS NOT NULL
+                 GROUP BY outbox ORDER BY min(seq)",
+            )
+            .and_then(|mut s| {
+                s.query_map(params![after], |r| Ok(OutboxId(r.get(0)?)))?
+                    .collect()
+            })
+            .map_err(StoreError::sqlite("reading the outbox's entries changed"))?;
+        Ok((drafts, entries))
+    }
 }
 
 /// Writes the draft's fields when they differ; whether they did. The
@@ -905,6 +1000,18 @@ fn changed(tx: &Transaction<'_>, draft: DraftId, by: &Actor) -> Result<(), Store
     )
     .map_err(StoreError::sqlite("saving a draft"))?;
     add_draft_change(tx, ChangeKind::Draft, draft, None)
+}
+
+/// Whether any of the draft is on the server: a base, or a version there.
+fn on_server(db: &Connection, draft: DraftId) -> Result<bool, StoreError> {
+    db.query_row(
+        "SELECT EXISTS (SELECT 1 FROM drafts
+                        WHERE id = ?1 AND (base_gm_msgid IS NOT NULL OR base_uid IS NOT NULL))
+             OR EXISTS (SELECT 1 FROM draft_versions WHERE draft = ?1 AND state = 'on_server')",
+        params![draft.0],
+        |r| r.get(0),
+    )
+    .map_err(StoreError::sqlite("reading where a draft is"))
 }
 
 /// A base or a version's server identity in its columns.
@@ -1017,6 +1124,15 @@ pub(crate) fn undo(
             }
             add_draft_change(&tx, ChangeKind::Settled, draft, Some(record.id))?;
             (UndoneHow::AlreadyAsBefore, None)
+        }
+        // A discard of a draft never on the server: done here at once,
+        // nothing of it reached the server. Undone, it is cancelled.
+        RecordState::Done
+            if record.kind == GestureKind::DiscardDraft && !on_server(&tx, draft)? =>
+        {
+            set_state(&tx, record.id, RecordState::Cancelled)?;
+            cancelled(&tx, record.id, draft)?;
+            (UndoneHow::Cancelled, None)
         }
         state => {
             let inverse = match record.kind {
