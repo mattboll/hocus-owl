@@ -33,7 +33,7 @@ use owl_sync::{
 };
 use tokio::sync::{mpsc, watch};
 
-use crate::bench::{DAY, T0, account, assert_windows_under, count, db};
+use crate::bench::{DAY, T0, account, assert_windows_under, count, db, eventually};
 
 const HOST: &str = "imap.gmail.com";
 const PORT: u16 = 993;
@@ -267,15 +267,6 @@ fn labelled(store: &Path, subject: &str) -> u64 {
             subject.replace('\'', "''")
         ),
     )
-}
-
-async fn eventually(within: Duration, what: &str, mut done: impl FnMut() -> bool) -> Duration {
-    let start = Instant::now();
-    while !done() {
-        assert!(start.elapsed() < within, "not within {within:?}: {what}");
-        tokio::time::sleep(Duration::from_millis(100)).await;
-    }
-    start.elapsed()
 }
 
 fn open_store(store: &Path) -> Store {

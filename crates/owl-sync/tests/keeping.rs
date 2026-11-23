@@ -17,18 +17,9 @@ use owl_sync::clock::TestClock;
 use owl_sync::{CatchUp, Caught, CopyError, Outcome, StoreThread, Which};
 
 use crate::bench::{
-    Bench, DAY, T0, account, assert_matches, assert_places, body_fetches, connect, count, found,
-    mail,
+    BUDGET, Bench, T0, account, assert_matches, assert_places, body_fetches, connect, count, found,
+    mail, mails,
 };
-
-const BUDGET: u64 = 2_000_000_000;
-
-/// `n` mails of `seed`, dated a day apart back from T0.
-fn mails(seed: u32, n: u32) -> Vec<(Vec<u8>, i64)> {
-    (1..=n)
-        .map(|i| (mail(seed, i, 1_500, None), T0 - i64::from(i) * DAY))
-        .collect()
-}
 
 /// One catch-up of `which` over a new session.
 async fn catch_up(bench: &Bench<'_>, which: Which, full: bool) -> Result<Caught, CopyError> {
@@ -52,8 +43,8 @@ fn deleted(bench: &Bench<'_>) -> u64 {
 /// INBOX and Archive copied whole, then "the phone": 3 expunged, 2
 /// flagged, 4 archived (out of INBOX), 2 of Archive labelled.
 async fn phone_acts(bench: &Bench<'_>) -> Vec<u32> {
-    let inbox = bench.seed("INBOX", &mails(1, 12));
-    let archive = bench.seed("Archive", &mails(2, 6));
+    let inbox = bench.seed("INBOX", &mails(1, 12, |_| 1_500));
+    let archive = bench.seed("Archive", &mails(2, 6, |_| 1_500));
     bench.start();
     assert_eq!(bench.copy(BUDGET).await, Outcome::Done);
     // Keeping up's start: every flag read, the checkpoints set.
@@ -205,7 +196,7 @@ async fn mail_that_comes_while_paused_is_caught_up_later() {
     });
     let proxy = Proxy::start(dovecot.addr());
     let bench = Bench::with(&sandbox, dovecot, proxy);
-    bench.seed("INBOX", &mails(1, 3));
+    bench.seed("INBOX", &mails(1, 3, |_| 1_500));
     bench.start();
     assert_eq!(bench.copy(BUDGET).await, Outcome::Done);
     catch_up(&bench, Which::All, true).await.unwrap();
@@ -222,10 +213,10 @@ async fn mail_that_comes_while_paused_is_caught_up_later() {
         let _ = session.logout().await;
         caught
     };
-    bench.seed("INBOX", &mails(2, 2));
+    bench.seed("INBOX", &mails(2, 2, |_| 1_500));
     arm(Step::Written, Fault::NoSpace, 1);
     let _ = catch_up_paused().await;
-    bench.seed("INBOX", &mails(3, 1));
+    bench.seed("INBOX", &mails(3, 1, |_| 1_500));
     let _ = catch_up_paused().await;
     drop(storage);
 
@@ -242,7 +233,7 @@ async fn mail_that_comes_while_paused_is_caught_up_later() {
 async fn a_uidvalidity_changed_while_paused_is_re_mapped() {
     let sandbox = Sandbox::new();
     let bench = Bench::new(&sandbox, false);
-    bench.seed("INBOX", &mails(1, 4));
+    bench.seed("INBOX", &mails(1, 4, |_| 1_500));
     bench.start();
     assert_eq!(bench.copy(BUDGET).await, Outcome::Done);
     catch_up(&bench, Which::All, true).await.unwrap();
@@ -259,7 +250,7 @@ async fn a_uidvalidity_changed_while_paused_is_re_mapped() {
         let _ = session.logout().await;
         caught
     };
-    bench.seed("INBOX", &mails(2, 1));
+    bench.seed("INBOX", &mails(2, 1, |_| 1_500));
     arm(Step::Written, Fault::NoSpace, 1);
     let _ = catch_up_paused().await;
     bench.dovecot.phone().bump_uid_validity("INBOX");
@@ -332,7 +323,7 @@ fn a_kill_before_a_catch_up_commits_loses_nothing() {
         .build()
         .unwrap();
     let inbox = runtime.block_on(phone_acts(&bench));
-    let new = bench.seed("INBOX", &mails(4, 2));
+    let new = bench.seed("INBOX", &mails(4, 2, |_| 1_500));
     let phone = bench.dovecot.phone();
     phone.flag("INBOX", inbox[10], "\\Flagged");
     let before = bench.snapshot();

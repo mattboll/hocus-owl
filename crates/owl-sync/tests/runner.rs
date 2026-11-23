@@ -24,9 +24,8 @@ use owl_sync::{Control, Opener, RunSettings, Runner, Schedule, State, StoreThrea
 use tokio::sync::{mpsc, watch};
 use tokio::task::JoinHandle;
 
-use crate::bench::{Bench, DAY, T0, account, count, found, mail, search};
+use crate::bench::{BUDGET, Bench, T0, account, count, eventually, found, mail, mails, search};
 
-const BUDGET: u64 = 2_000_000_000;
 const ADDRESS: &str = "adalovelace@gmail.com";
 /// As the user typed it at Google's sign-in: the dots rule finds it.
 const IDENTITY: &str = "Ada.Lovelace@gmail.com";
@@ -53,13 +52,6 @@ fn fast() -> Schedule {
         retry_error: ms(3_000),
         disk_retry: ms(1_000),
     }
-}
-
-/// `n` mails of `seed`, a day apart back from T0.
-fn mails(seed: u32, n: u32) -> Vec<(Vec<u8>, i64)> {
-    (1..=n)
-        .map(|i| (mail(seed, i, 2_000, None), T0 - i64::from(i) * DAY))
-        .collect()
 }
 
 fn the_account(presence: Presence) -> Account {
@@ -170,16 +162,6 @@ impl Running {
     }
 }
 
-/// Polls `check` every 20 ms until it holds; fails after `within`.
-async fn eventually(within: Duration, what: &str, mut check: impl FnMut() -> bool) -> Duration {
-    let start = Instant::now();
-    while !check() {
-        assert!(start.elapsed() < within, "not within {within:?}: {what}");
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
-    start.elapsed()
-}
-
 /// Whole messages whose subject is `subject`.
 fn stored(bench: &Bench<'_>, subject: &str) -> u64 {
     count(
@@ -248,7 +230,7 @@ fn accepted(proxy: &Proxy) -> usize {
 async fn new_mail_within_five_seconds(gmail: bool) {
     let sandbox = Sandbox::new();
     let bench = Bench::new(&sandbox, gmail);
-    bench.seed("INBOX", &mails(1, 20));
+    bench.seed("INBOX", &mails(1, 20, |_| 2_000));
     bench.start();
     let schedule = Schedule {
         gather: Schedule::default().gather,
@@ -315,9 +297,9 @@ async fn an_hour_of_keeping_up_changes_nothing() {
         Gmail::new(Locale::French).tokens(goa.tokens()),
     );
     let bench = Bench::with(&sandbox, dovecot, proxy);
-    let inbox = bench.seed("INBOX", &mails(1, 30));
-    bench.seed("Archive", &mails(2, 10));
-    bench.seed("Trash", &mails(3, 5));
+    let inbox = bench.seed("INBOX", &mails(1, 30, |_| 2_000));
+    bench.seed("Archive", &mails(2, 10, |_| 2_000));
+    bench.seed("Trash", &mails(3, 5, |_| 2_000));
     for uid in &inbox[..6] {
         bench
             .dovecot
@@ -402,7 +384,7 @@ async fn an_hour_of_keeping_up_changes_nothing() {
 async fn a_frozen_link_is_found_and_the_new_mail_shown() {
     let sandbox = Sandbox::new();
     let bench = Bench::new(&sandbox, false);
-    bench.seed("INBOX", &mails(1, 10));
+    bench.seed("INBOX", &mails(1, 10, |_| 2_000));
     bench.start();
     let schedule = Schedule {
         idle_renew: Duration::from_millis(1_500),
@@ -447,7 +429,7 @@ async fn a_frozen_link_is_found_and_the_new_mail_shown() {
 async fn idling_then_cut_off(frozen: bool) {
     let sandbox = Sandbox::new();
     let bench = Bench::new(&sandbox, false);
-    bench.seed("INBOX", &mails(1, 10));
+    bench.seed("INBOX", &mails(1, 10, |_| 2_000));
     bench.start();
     let renew = Duration::from_millis(1_000);
     let schedule = Schedule {
@@ -579,7 +561,7 @@ async fn a_session_closed_at_its_token_s_end_shows_nothing() {
         Gmail::new(Locale::French).tokens(goa.tokens()),
     );
     let bench = Bench::with(&sandbox, dovecot, proxy);
-    bench.seed("INBOX", &mails(1, 10));
+    bench.seed("INBOX", &mails(1, 10, |_| 2_000));
     bench.start();
     let opener = Opener::new(
         the_account(Presence::Notify),
@@ -622,8 +604,8 @@ async fn a_session_closed_at_its_token_s_end_shows_nothing() {
 async fn a_change_in_trash_is_seen_within_its_sweep() {
     let sandbox = Sandbox::new();
     let bench = Bench::new(&sandbox, true);
-    bench.seed("INBOX", &mails(1, 5));
-    let trash = bench.seed("Trash", &mails(2, 3));
+    bench.seed("INBOX", &mails(1, 5, |_| 2_000));
+    let trash = bench.seed("Trash", &mails(2, 3, |_| 2_000));
     bench.start();
     let schedule = Schedule {
         regular: Duration::from_secs(600),
@@ -659,8 +641,8 @@ async fn a_change_in_trash_is_seen_within_its_sweep() {
 async fn an_account_on_demand_opens_no_idle_and_ends_complete() {
     let sandbox = Sandbox::new();
     let bench = Bench::new(&sandbox, false);
-    bench.seed("INBOX", &mails(1, 30));
-    bench.seed("Archive", &mails(2, 10));
+    bench.seed("INBOX", &mails(1, 30, |_| 2_000));
+    bench.seed("Archive", &mails(2, 10, |_| 2_000));
     bench.start();
     let wire = Wire::default();
     let mut running = run(
@@ -697,7 +679,7 @@ async fn an_account_on_demand_opens_no_idle_and_ends_complete() {
 async fn three_suspends_never_hold_more_than_two_connections() {
     let sandbox = Sandbox::new();
     let bench = Bench::new(&sandbox, false);
-    bench.seed("INBOX", &mails(1, 10));
+    bench.seed("INBOX", &mails(1, 10, |_| 2_000));
     bench.start();
     bench.proxy.limit(Some(3));
     let wire = Wire::default();
@@ -798,9 +780,9 @@ async fn unavailable_three_times_waits_longer_each_time_while_another_account_go
     let second = Sandbox::new();
     let one = Bench::new(&first, false);
     let two = Bench::new(&second, false);
-    one.seed("INBOX", &mails(1, 10));
+    one.seed("INBOX", &mails(1, 10, |_| 2_000));
     one.start();
-    two.seed("INBOX", &mails(2, 60));
+    two.seed("INBOX", &mails(2, 60, |_| 2_000));
     two.start();
     let schedule = Schedule {
         backoff_first: Duration::from_millis(400),
@@ -901,7 +883,7 @@ async fn a_refused_token_stops_the_account_until_it_is_signed_in_again() {
         Gmail::new(Locale::French).tokens(goa.tokens()),
     );
     let bench = Bench::with(&sandbox, dovecot, proxy);
-    bench.seed("INBOX", &mails(1, 40));
+    bench.seed("INBOX", &mails(1, 40, |_| 2_000));
     bench.start();
     // Mid-copy: the headers, and a few bodies, under a tiny budget.
     {
@@ -966,7 +948,7 @@ async fn a_refused_token_stops_the_account_until_it_is_signed_in_again() {
 async fn offline_then_back_with_one_catch_up() {
     let sandbox = Sandbox::new();
     let bench = Bench::new(&sandbox, false);
-    bench.seed("INBOX", &mails(1, 10));
+    bench.seed("INBOX", &mails(1, 10, |_| 2_000));
     bench.start();
     let schedule = Schedule {
         regular: Duration::from_secs(600),
