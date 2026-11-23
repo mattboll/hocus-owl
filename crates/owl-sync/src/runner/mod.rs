@@ -481,14 +481,20 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
         }
     }
 
-    /// Sends what waits over `session`, one sender at a time.
+    /// Sends what waits over `session`, opened under `owned`, one sender
+    /// at a time; it stops when the settings name what hocus-owl owns anew.
     async fn send_over(
         &self,
         sh: &Shared<'_>,
         session: &mut GestureSession,
+        owned: &Owned,
     ) -> Result<crate::send::Sent, CopyError> {
         let _one = sh.sending.lock().await;
-        Sender::new(&self.storage).send(session).await
+        let fresh = || !self.owned_since(owned);
+        Sender::new(&self.storage)
+            .while_fresh(&fresh)
+            .send(session)
+            .await
     }
 
     /// The account as last signed in, GNOME's id as found (copy.md
@@ -977,9 +983,13 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
                 }
                 if std::mem::take(&mut send) {
                     outbox.mark_unchanged();
-                    if let Err(e) = self.send_over(sh, &mut session).await {
-                        self.watch_failed(sh, e);
-                        break Watched::Broke(Duration::ZERO);
+                    match self.send_over(sh, &mut session, &owned).await {
+                        Err(e) => {
+                            self.watch_failed(sh, e);
+                            break Watched::Broke(Duration::ZERO);
+                        }
+                        Ok(crate::send::Sent::Stale) => break Watched::Renew,
+                        Ok(_) => {}
                     }
                 }
                 let examined = match session.read().examine("INBOX").await {

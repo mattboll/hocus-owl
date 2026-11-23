@@ -76,16 +76,21 @@ pub enum Sent {
     /// A record of a kind not sent yet waits first: it, and everything
     /// after it, stays waiting, in order.
     Held(RecordId),
+    /// The session's rules are no longer the settings' (what hocus-owl owns
+    /// was named anew): the rest waits for a session opened again.
+    Stale,
 }
 
 /// Sends an account's records over its gesture sessions.
-#[derive(Debug)]
 pub struct Sender<'s, S> {
     storage: &'s S,
     /// The mailbox the session holds selected, on the wire.
     selected: Mutex<Option<String>>,
     /// The archive folder was created in this sending.
     archive_made: Mutex<bool>,
+    /// Whether the session's rules are still the settings', asked before
+    /// each record.
+    fresh: Option<&'s (dyn Fn() -> bool + Sync)>,
 }
 
 /// What a session tells of the server.
@@ -216,13 +221,27 @@ fn store_error(e: Result<StoreError, Gone>) -> CopyError {
     }
 }
 
+impl<S> std::fmt::Debug for Sender<'_, S> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Sender").finish_non_exhaustive()
+    }
+}
+
 impl<'s, S: Storage> Sender<'s, S> {
     pub fn new(storage: &'s S) -> Self {
         Sender {
             storage,
             selected: Mutex::new(None),
             archive_made: Mutex::new(false),
+            fresh: None,
         }
+    }
+
+    /// Asks `fresh` before each record whether the session still holds the
+    /// rules the settings give: when not, sending stops ([`Sent::Stale`]).
+    pub fn while_fresh(mut self, fresh: &'s (dyn Fn() -> bool + Sync)) -> Self {
+        self.fresh = Some(fresh);
+        self
     }
 
     fn selected(&self) -> std::sync::MutexGuard<'_, Option<String>> {
@@ -271,6 +290,10 @@ impl<'s, S: Storage> Sender<'s, S> {
                 return Ok(Sent::All);
             }
             for (id, state) in list {
+                if self.fresh.is_some_and(|fresh| !fresh()) {
+                    let _ = self.unselect(session).await;
+                    return Ok(Sent::Stale);
+                }
                 let record = self.store(move |s| s.record_of(id)).await?;
                 let Some(record) = record else { continue };
                 if !matches!(record.state, RecordState::Waiting | RecordState::Checking) {
@@ -418,32 +441,15 @@ impl<'s, S: Storage> Sender<'s, S> {
         let undo = record.undoes.is_some() || record.who.origin == Origin::Later;
         let deciding = undo && record.state == RecordState::Sending;
         let mut step = 0u32;
-        let mut sent_any = false;
         self.read(session, server, &mut runs, deciding)
             .await
-            .map_err(|f| self.stop(f, sent_any))?;
+            .map_err(|f| self.stop(f, false))?;
         if server.gmail {
-            self.gmail(
-                session,
-                server,
-                id,
-                &mut runs,
-                undo,
-                &mut step,
-                &mut sent_any,
-            )
-            .await?;
+            self.gmail(session, server, id, &mut runs, undo, &mut step)
+                .await?;
         } else {
-            self.plain(
-                session,
-                server,
-                id,
-                &mut runs,
-                undo,
-                &mut step,
-                &mut sent_any,
-            )
-            .await?;
+            self.plain(session, server, id, &mut runs, undo, &mut step)
+                .await?;
         }
         let answered: Vec<Answered> = runs
             .into_iter()
@@ -573,7 +579,6 @@ impl<'s, S: Storage> Sender<'s, S> {
         runs: &mut [Run],
         undo: bool,
         step: &mut u32,
-        sent_any: &mut bool,
     ) -> Result<(), Stop> {
         // Adds before removes (section 2): a stop between leaves a message
         // with both, never with neither.
@@ -596,7 +601,7 @@ impl<'s, S: Storage> Sender<'s, S> {
                 continue;
             }
             self.store_op(
-                session, server, id, runs, &members, &delta, &attribute, undo, step, sent_any,
+                session, server, id, runs, &members, &delta, &attribute, undo, step,
             )
             .await?;
         }
@@ -618,12 +623,11 @@ impl<'s, S: Storage> Sender<'s, S> {
         attribute: &Attribute,
         undo: bool,
         step: &mut u32,
-        sent_any: &mut bool,
     ) -> Result<(), Stop> {
         // Each member at its place: the mailbox to select, its UID there.
         let mut by_mailbox: BTreeMap<String, Vec<(usize, Uid)>> = BTreeMap::new();
         for &i in members {
-            let at = place_for(&runs[i], server, attribute);
+            let at = place_for(&runs[i], server);
             match at {
                 Some(uid) => by_mailbox
                     .entry(uid.mailbox.clone())
@@ -633,11 +637,10 @@ impl<'s, S: Storage> Sender<'s, S> {
             }
         }
         for (mailbox, members) in by_mailbox {
-            self.select(session, &mailbox, *sent_any).await?;
+            self.select(session, &mailbox).await?;
             for chunk in members.chunks(CHUNK) {
                 self.store_chunk(session, server, runs, chunk, delta, undo)
                     .await?;
-                *sent_any = true;
                 *step += 1;
                 let n = *step;
                 self.store(move |s| s.step_done(id, n, &[])).await?;
@@ -676,7 +679,7 @@ impl<'s, S: Storage> Sender<'s, S> {
                 Ok(())
             }
             Err(e) => match failure(e, session.said()) {
-                Failure::Refused(words) if chunk.len() > 1 => {
+                Failure::Refused(_) if chunk.len() > 1 => {
                     tracing::info!(
                         uids = chunk.len(),
                         "a chunk refused: its messages sent one by one"
@@ -692,7 +695,6 @@ impl<'s, S: Storage> Sender<'s, S> {
                         ))
                         .await?;
                     }
-                    let _ = words;
                     Ok(())
                 }
                 Failure::Refused(words) => {
@@ -781,12 +783,7 @@ impl<'s, S: Storage> Sender<'s, S> {
         }
     }
 
-    async fn select(
-        &self,
-        session: &mut GestureSession,
-        mailbox: &str,
-        sent_any: bool,
-    ) -> Result<(), Stop> {
+    async fn select(&self, session: &mut GestureSession, mailbox: &str) -> Result<(), Stop> {
         if self.selected().as_deref() == Some(mailbox) {
             return Ok(());
         }
@@ -794,7 +791,7 @@ impl<'s, S: Storage> Sender<'s, S> {
         let selected = session
             .select(mailbox)
             .await
-            .map_err(|e| self.stop(failure(e, None), false).or_before(sent_any))?;
+            .map_err(|e| self.stop(failure(e, None), false))?;
         if selected.read_only {
             return Err(Stop::Refuse(
                 "the server keeps this mailbox read-only".to_owned(),
@@ -815,7 +812,6 @@ impl<'s, S: Storage> Sender<'s, S> {
         runs: &mut [Run],
         undo: bool,
         step: &mut u32,
-        sent_any: &mut bool,
     ) -> Result<(), Stop> {
         // Flags first, where the message is now: a stop before its move
         // leaves it read in the inbox, or unread in the archive.
@@ -849,7 +845,7 @@ impl<'s, S: Storage> Sender<'s, S> {
         for ((remove, attribute), members) in flags {
             let delta = plain_delta(&attribute, !remove);
             self.store_op(
-                session, server, id, runs, &members, &delta, &attribute, undo, step, sent_any,
+                session, server, id, runs, &members, &delta, &attribute, undo, step,
             )
             .await?;
         }
@@ -865,23 +861,14 @@ impl<'s, S: Storage> Sender<'s, S> {
             };
             let made = *self.archive_made.lock().unwrap_or_else(|e| e.into_inner());
             if !archive.listed && !made {
-                self.create_archive(session, &archive, *sent_any).await?;
+                self.create_archive(session, &archive).await?;
                 *self.archive_made.lock().unwrap_or_else(|e| e.into_inner()) = true;
             }
-            self.move_op(
-                session,
-                server,
-                id,
-                runs,
-                &out,
-                &archive.wire,
-                step,
-                sent_any,
-            )
-            .await?;
+            self.move_op(session, server, id, runs, &out, &archive.wire, step)
+                .await?;
         }
         if !into.is_empty() {
-            self.move_op(session, server, id, runs, &into, "INBOX", step, sent_any)
+            self.move_op(session, server, id, runs, &into, "INBOX", step)
                 .await?;
         }
         Ok(())
@@ -891,12 +878,11 @@ impl<'s, S: Storage> Sender<'s, S> {
         &self,
         session: &mut GestureSession,
         archive: &Archive,
-        sent_any: bool,
     ) -> Result<(), Stop> {
         let created = session
             .create(&archive.name)
             .await
-            .map_err(|e| self.stop(failure(e, None), false).or_before(sent_any))?;
+            .map_err(|e| self.stop(failure(e, None), false))?;
         if !created.existed {
             tracing::info!("the archive folder created");
             let wire = created.wire;
@@ -918,7 +904,6 @@ impl<'s, S: Storage> Sender<'s, S> {
         members: &[usize],
         to: &str,
         step: &mut u32,
-        sent_any: &mut bool,
     ) -> Result<(), Stop> {
         if !server.uidplus {
             for &i in members {
@@ -945,7 +930,7 @@ impl<'s, S: Storage> Sender<'s, S> {
             }
         }
         for (mailbox, members) in by_mailbox {
-            self.select(session, &mailbox, *sent_any).await?;
+            self.select(session, &mailbox).await?;
             for chunk in members.chunks(CHUNK) {
                 // Copies already made and kept (a stop after the copy):
                 // only the end of the move is left for those.
@@ -956,11 +941,9 @@ impl<'s, S: Storage> Sender<'s, S> {
                 if !fresh.is_empty() {
                     self.move_chunk(session, server, id, runs, &fresh, to, step)
                         .await?;
-                    *sent_any = true;
                 }
                 if !copied.is_empty() {
                     self.end_move(session, runs, &copied, step, id).await?;
-                    *sent_any = true;
                 }
             }
         }
@@ -1089,17 +1072,6 @@ impl<'s, S: Storage> Sender<'s, S> {
     }
 }
 
-impl Stop {
-    /// A failure before anything of the record left is a requeue, not a
-    /// round without an answer.
-    fn or_before(self, sent_before: bool) -> Stop {
-        match self {
-            Stop::Uncertain(e) if !sent_before => Stop::Requeue(Some(e)),
-            other => other,
-        }
-    }
-}
-
 /// Whether the sender sends this record now: Plus tard on a plain server
 /// and the Trash come with their own lots (tickets 5 and 6).
 fn sendable(record: &Record, server: &Server) -> bool {
@@ -1131,7 +1103,7 @@ fn is_inbox(place: &Place) -> bool {
 /// Where an attribute of a message is changed: Gmail's All Mail; on a
 /// plain server, its place in the inbox for its read flag when it has one,
 /// else its first place that is not a special mailbox.
-fn place_for(run: &Run, server: &Server, attribute: &Attribute) -> Option<Uid> {
+fn place_for(run: &Run, server: &Server) -> Option<Uid> {
     if server.gmail {
         return run
             .places
@@ -1139,7 +1111,6 @@ fn place_for(run: &Run, server: &Server, attribute: &Attribute) -> Option<Uid> {
             .find(|p| p.special_use.as_deref() == Some("\\All"))
             .map(|p| p.uid.clone());
     }
-    let _ = attribute;
     run.places
         .iter()
         .find(|p| is_inbox(p))

@@ -226,7 +226,7 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
             w.planned = true;
             return Next::LogOut(End::Again);
         }
-        let Conn::Gestures(session, _) = &mut live.session else {
+        let Conn::Gestures(session, owned) = &mut live.session else {
             let waiting = self.storage.run(|s| s.to_send()).await;
             w.send_due = false;
             return match waiting {
@@ -242,7 +242,7 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
         };
         w.send_due = false;
         let sent = tokio::select! {
-            sent = self.send_over(sh, session) => Some(sent),
+            sent = self.send_over(sh, session, owned) => Some(sent),
             () = interrupted(&mut live.suspends, &mut live.stop) => None,
             () = link_lost(&mut live.lost, live.last_used, &live.heard, live.silence) => None,
         };
@@ -258,6 +258,12 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
             Some(Err(e)) => {
                 w.send_due = true;
                 Next::Failed(e)
+            }
+            Some(Ok(crate::send::Sent::Stale)) => {
+                // Named anew: opened again, and the rest sent there.
+                w.send_due = true;
+                w.planned = true;
+                Next::LogOut(End::Again)
             }
             Some(Ok(_)) => {
                 live.last_used = Instant::now();
