@@ -113,6 +113,31 @@ fn identity(tx: &Transaction<'_>, conversation: ConversationId) -> Result<Named,
     }
 }
 
+/// A stable identity as the tables keyed by it hold it, in two columns:
+/// `gm_thrid`, `root`; one of them set.
+pub(crate) type Columns = (Option<i64>, Option<String>);
+
+impl Identity {
+    fn columns(self) -> Columns {
+        match self {
+            Identity::Gmail(gm) => (Some(gm), None),
+            Identity::Root(root) => (None, Some(root)),
+        }
+    }
+}
+
+/// A conversation's stable identity, in its columns. `None` when it has
+/// none, or is not there.
+pub(crate) fn stable_identity(
+    tx: &Transaction<'_>,
+    conversation: ConversationId,
+) -> Result<Option<Columns>, StoreError> {
+    Ok(match identity(tx, conversation)? {
+        Named::By(identity) => Some(identity.columns()),
+        Named::NoSuch | Named::Nameless => None,
+    })
+}
+
 impl Store {
     /// The rules' version the store's verdicts are held to.
     pub fn apart_version(&self) -> Result<u32, StoreError> {
@@ -298,8 +323,7 @@ impl Store {
         let (gm, root) = match identity(&tx, conversation)? {
             Named::NoSuch => return Ok(ByHand::NoSuchConversation),
             Named::Nameless => return Ok(ByHand::NoIdentity),
-            Named::By(Identity::Gmail(gm)) => (Some(gm), None),
-            Named::By(Identity::Root(root)) => (None, Some(root)),
+            Named::By(identity) => identity.columns(),
         };
         let (thread, lone) = match conversation {
             ConversationId::Thread(t) => (Some(t.0), None),

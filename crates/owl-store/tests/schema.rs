@@ -843,7 +843,10 @@ fn a_v6_store_with_sprint_2_records_migrates_to_v7_and_keeps_them() {
     };
     let undone = store.undo(&owl_store::Who::user(), &rights).unwrap();
     assert_eq!(undone.record, owl_store::RecordId(2));
-    assert_eq!(undone.to_string(), "Undone: mark as unread by secretaire");
+    assert_eq!(
+        undone.to_string(),
+        "Undone: 1 conversation marked as unread by secretaire"
+    );
     let owl_store::UndoneHow::Reversed(back) = undone.how else {
         panic!("{:?}", undone.how);
     };

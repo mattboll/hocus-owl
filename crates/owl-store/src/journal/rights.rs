@@ -149,6 +149,16 @@ pub enum Refusal {
     NothingToUndo {
         account: String,
     },
+    /// `retry` or `drop` of a record the account's journal does not hold.
+    NoSuchRecord {
+        record: i64,
+        account: String,
+    },
+    /// `retry` or `drop` of a record that is not refused, or was left.
+    NotRefused {
+        record: i64,
+        dropped: bool,
+    },
 }
 
 impl Refusal {
@@ -170,6 +180,8 @@ impl Refusal {
             Refusal::NeedsUntil => "needs_until",
             Refusal::PastUntil => "past_until",
             Refusal::NothingToUndo { .. } => "nothing_to_undo",
+            Refusal::NoSuchRecord { .. } => "no_such_record",
+            Refusal::NotRefused { .. } => "not_refused",
         }
     }
 }
@@ -185,20 +197,21 @@ impl fmt::Display for Refusal {
                 may,
                 needs,
             } => {
+                // Section 10's words: the setting named as the window says it.
                 let may = match may {
-                    AgentsDo::Read => "only read",
+                    AgentsDo::Read => "read only",
                     AgentsDo::Drafts => "read and prepare drafts only",
                     AgentsDo::Tidy => "tidy",
                 };
                 let needs = match needs {
-                    AgentsDo::Read => "read",
-                    AgentsDo::Drafts => "prepare drafts",
-                    AgentsDo::Tidy => "tidy",
+                    AgentsDo::Read => "reading needs \"Lire seulement\"",
+                    AgentsDo::Drafts => "drafts need \"Aussi préparer des brouillons\"",
+                    AgentsDo::Tidy => "tidying needs \"Aussi ranger…\"",
                 };
                 write!(
                     f,
-                    "In \"{account}\", the user allows agents to {may}; this gesture needs \
-                     \"{needs}\" in the account's settings."
+                    "In \"{account}\", the user allows agents to {may}; {needs} in the account's \
+                     settings."
                 )
             }
             Refusal::TooMany { conversations } => write!(
@@ -252,6 +265,19 @@ impl fmt::Display for Refusal {
             Refusal::NeedsUntil => f.write_str("\"later\" needs until: when they come back."),
             Refusal::PastUntil => f.write_str("until is in the past."),
             Refusal::NothingToUndo { account } => write!(f, "Nothing to undo in {account}."),
+            Refusal::NoSuchRecord { record, account } => {
+                write!(f, "There is no gesture {record} in {account}.")
+            }
+            Refusal::NotRefused {
+                record,
+                dropped: true,
+            } => write!(f, "Gesture {record} was left as the server refused it."),
+            Refusal::NotRefused { record, .. } => {
+                write!(
+                    f,
+                    "Gesture {record} was not refused: there is nothing to send again."
+                )
+            }
         }
     }
 }

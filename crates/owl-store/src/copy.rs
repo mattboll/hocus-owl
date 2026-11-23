@@ -663,6 +663,20 @@ impl Store {
         tx.commit().map_err(err("committing the mailboxes' list"))
     }
 
+    /// The names of the mailboxes with a special use (`\All`, `\Sent`…),
+    /// as the server lists them: on Gmail they follow the account's
+    /// language (spike 6).
+    pub fn special_mailboxes(&self) -> Result<Vec<String>, StoreError> {
+        let mut statement = self
+            .db
+            .prepare("SELECT name FROM mailboxes WHERE special_use IS NOT NULL ORDER BY name")
+            .map_err(StoreError::sqlite("listing the special mailboxes"))?;
+        statement
+            .query_map([], |r| r.get(0))
+            .and_then(|rows| rows.collect())
+            .map_err(StoreError::sqlite("listing the special mailboxes"))
+    }
+
     /// The UIDVALIDITY the store knows `mailbox` under, set to `seen` when
     /// it knew none. Another one than `seen` means the server changed it:
     /// the caller re-maps ([`Store::remap`]), never wipes (SYNC-02).
