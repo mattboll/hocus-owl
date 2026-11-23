@@ -156,7 +156,7 @@ impl<'s> Lot<'s> {
 
     async fn threads(&self) {
         self.storage
-            .run(|s| owl_sync::threads::thread_new(s))
+            .run(owl_sync::threads::thread_new)
             .await
             .unwrap()
             .unwrap();

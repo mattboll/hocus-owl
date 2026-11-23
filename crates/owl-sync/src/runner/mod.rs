@@ -195,9 +195,9 @@ pub struct Runner<S, C, I> {
 /// *Work*'s connection: read-only beside *watch*, or, when the account holds
 /// one connection, a gesture session that also sends.
 pub(super) enum Conn {
-    Read(ReadSession),
+    Read(Box<ReadSession>),
     /// With what hocus-owl owned when it opened.
-    Gestures(GestureSession, Owned),
+    Gestures(Box<GestureSession>, Owned),
 }
 
 impl Conn {
@@ -467,14 +467,14 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
         if alone {
             let (opened, owned) = self.open_gestures().await?;
             Ok(Opened {
-                session: Conn::Gestures(opened.session, owned),
+                session: Conn::Gestures(Box::new(opened.session), owned),
                 renew_at: opened.renew_at,
                 expires_at: opened.expires_at,
             })
         } else {
             let opened = self.open().await?;
             Ok(Opened {
-                session: Conn::Read(opened.session),
+                session: Conn::Read(Box::new(opened.session)),
                 renew_at: opened.renew_at,
                 expires_at: opened.expires_at,
             })

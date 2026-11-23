@@ -100,6 +100,9 @@ struct Server {
     service: &'static str,
 }
 
+/// Targets by their index among a record's, each at its place.
+type Members = Vec<(usize, Uid)>;
+
 /// One target on its way.
 #[derive(Debug, Clone)]
 struct Run {
@@ -946,7 +949,7 @@ impl<'s, S: Storage> Sender<'s, S> {
             for chunk in members.chunks(CHUNK) {
                 // Copies already made and kept (a stop after the copy):
                 // only the end of the move is left for those.
-                let (copied, fresh): (Vec<(usize, Uid)>, Vec<(usize, Uid)>) = chunk
+                let (copied, fresh): (Members, Members) = chunk
                     .iter()
                     .cloned()
                     .partition(|(i, _)| runs[*i].copied.as_ref().is_some_and(|c| c.mailbox == to));

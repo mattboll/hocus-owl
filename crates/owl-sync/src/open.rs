@@ -72,8 +72,8 @@ enum Mode<'o> {
 
 /// A session either way, until its caller takes the one it asked for.
 enum Either {
-    Read(ReadSession),
-    Gestures(GestureSession),
+    Read(Box<ReadSession>),
+    Gestures(Box<GestureSession>),
 }
 
 impl<T> fmt::Debug for Opened<T> {
@@ -140,7 +140,7 @@ impl<S: SignIn> Opener<S> {
         let opened = self.open_as(&Mode::Read).await?;
         match opened.session {
             Either::Read(session) => Ok(Opened {
-                session,
+                session: *session,
                 renew_at: opened.renew_at,
                 expires_at: opened.expires_at,
             }),
@@ -160,7 +160,7 @@ impl<S: SignIn> Opener<S> {
         let opened = self.open_as(&Mode::Gestures(owned)).await?;
         match opened.session {
             Either::Gestures(session) => Ok(Opened {
-                session,
+                session: *session,
                 renew_at: opened.renew_at,
                 expires_at: opened.expires_at,
             }),
@@ -238,11 +238,11 @@ impl<S: SignIn> Opener<S> {
         let connected = match mode {
             Mode::Read => owl_imap::connect(&self.server, &imap, &self.wire)
                 .await
-                .map(Either::Read),
+                .map(|session| Either::Read(Box::new(session))),
             Mode::Gestures(owned) => {
                 owl_imap::connect_gestures(&self.server, &imap, &self.wire, owned)
                     .await
-                    .map(Either::Gestures)
+                    .map(|session| Either::Gestures(Box::new(session)))
             }
         };
         match connected {
