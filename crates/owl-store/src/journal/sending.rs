@@ -189,6 +189,26 @@ impl Store {
         hook(Step::GestureStep).map_err(|e| StoreError::io("committing a step", &self.dir, e))
     }
 
+    /// The sending was cut short, its record in flight unknown to its
+    /// caller (a suspend, a dead link): every record `sending` is to check
+    /// (SYNC-14). How many.
+    pub fn sending_cut(&mut self) -> Result<usize, StoreError> {
+        let ids: Vec<i64> = {
+            let mut statement = self
+                .db
+                .prepare("SELECT id FROM journal WHERE state = 'sending'")
+                .map_err(StoreError::sqlite("listing the records in flight"))?;
+            statement
+                .query_map([], |r| r.get(0))
+                .and_then(|rows| rows.collect())
+                .map_err(StoreError::sqlite("listing the records in flight"))?
+        };
+        for id in &ids {
+            self.uncertain(RecordId(*id))?;
+        }
+        Ok(ids.len())
+    }
+
     /// How many times a record's commands were cut before their answer
     /// (SYNC-14): the third, and hocus-owl gives up knowing.
     pub fn rounds(&self, id: RecordId) -> Result<u32, StoreError> {

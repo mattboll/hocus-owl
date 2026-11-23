@@ -248,6 +248,10 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
         };
         match sent {
             None => {
+                // Cut short: what was in flight is checked next time.
+                if let Ok(Err(e)) = self.storage.run(|s| s.sending_cut()).await {
+                    tracing::error!(error = %e, "keeping the records in flight to check");
+                }
                 w.send_due = true;
                 broken(w)
             }
