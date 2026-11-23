@@ -1297,8 +1297,9 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
 }
 
 /// The day `at` (seconds since the epoch, UTC) falls on here, as Plus
-/// tard's labels name days.
-fn local_day(at: i64) -> Option<String> {
+/// tard's labels name days (triage.md section 8: the date is the server's
+/// label, the time of day this computer's).
+pub fn local_day(at: i64) -> Option<String> {
     let at = chrono::DateTime::from_timestamp(at, 0)?;
     Some(
         at.with_timezone(&chrono::Local)

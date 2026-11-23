@@ -186,7 +186,7 @@ async fn name_labels(
                 // The store says what `later` lacks.
                 None => None,
                 Some(until) => {
-                    let day = local_day(until).ok_or_else(|| {
+                    let day = owl_sync::local_day(until).ok_or_else(|| {
                         Problem::new(
                             owl_link::code::BAD_REQUEST,
                             "until is not a time hocus-owl can bring mail back at.",
@@ -215,18 +215,6 @@ fn on_gmail(daemon: &Daemon, id: &AccountId) -> bool {
         .accounts
         .iter()
         .any(|a| &a.id == id && a.provider == Provider::Gmail)
-}
-
-/// The date `until` (seconds since the epoch) falls on, here: the day the
-/// user chose (triage.md, section 8: the date is the server's label, the
-/// time of day this computer's).
-fn local_day(until: i64) -> Option<String> {
-    let at = chrono::DateTime::from_timestamp(until, 0)?;
-    Some(
-        at.with_timezone(&chrono::Local)
-            .format("%Y-%m-%d")
-            .to_string(),
-    )
 }
 
 /// A name hocus-owl gives on the server.

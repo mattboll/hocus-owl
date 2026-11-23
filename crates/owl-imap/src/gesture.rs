@@ -229,8 +229,8 @@ impl GestureSession {
             }
         }
         if !read.session.get_mut().guard_mut().set_rules(rules.clone()) {
-            return Err(Error::new(
-                Kind::Misuse("a gesture session without its own guard"),
+            return Err(Error::misuse(
+                "a gesture session without its own guard",
                 DURING,
             ));
         }
@@ -312,7 +312,7 @@ impl GestureSession {
     pub fn own(&mut self, name: &str) -> Result<()> {
         let wire = self.read.wire_form(name, "own")?;
         if self.rules.later_day(&wire).is_none() {
-            return Err(Error::new(Kind::Misuse("not a Plus tard name"), "own"));
+            return Err(Error::misuse("not a Plus tard name", "own"));
         }
         self.read.session.get_mut().guard_mut().own(&wire);
         self.rules.created.insert(wire);
@@ -343,10 +343,7 @@ impl GestureSession {
         self.need_writable(DURING)?;
         let set = uid_set_of(uids, DURING)?;
         if unchanged_since.is_some() && !self.read.condstore() {
-            return Err(Error::new(
-                Kind::Misuse("UNCHANGEDSINCE without CONDSTORE"),
-                DURING,
-            ));
+            return Err(Error::misuse("UNCHANGEDSINCE without CONDSTORE", DURING));
         }
         let flags = |flags: &[Flag]| flags.iter().map(|f| f.wire().to_owned()).collect();
         let (item, values): (&str, Vec<String>) = match delta {
@@ -356,7 +353,7 @@ impl GestureSession {
             Delta::RemoveLabels(l) => ("-X-GM-LABELS", self.labels(l, DURING)?),
         };
         if values.is_empty() {
-            return Err(Error::new(Kind::Misuse("a store of nothing"), DURING));
+            return Err(Error::misuse("a store of nothing", DURING));
         }
         let mut text = format!("UID STORE {set}");
         if let Some(modseq) = unchanged_since {
@@ -381,10 +378,7 @@ impl GestureSession {
         const DURING: &str = "UID MOVE";
         self.need_writable(DURING)?;
         if !self.read.has("MOVE") {
-            return Err(Error::new(
-                Kind::Misuse("MOVE on a server without it"),
-                DURING,
-            ));
+            return Err(Error::misuse("MOVE on a server without it", DURING));
         }
         self.copy_or_move(DURING, uids, to).await
     }
@@ -449,7 +443,7 @@ impl GestureSession {
     /// mail is touched (triage.md section 12, "Safety", case 1).
     pub async fn delete_later(&mut self, name: &str, today: &str) -> Result<Deleted> {
         const DURING: &str = "DELETE";
-        let misuse = |what| Err(Error::new(Kind::Misuse(what), DURING));
+        let misuse = |what| Err(Error::misuse(what, DURING));
         if !self.read.is_gmail() {
             return misuse("DELETE on a plain server, where it deletes mail");
         }
@@ -494,18 +488,15 @@ impl GestureSession {
         if self.read.opened == Opened::ReadWrite {
             Ok(())
         } else {
-            Err(Error::new(
-                Kind::Misuse("no mailbox selected read-write"),
-                during,
-            ))
+            Err(Error::misuse("no mailbox selected read-write", during))
         }
     }
 
     fn need_move_by_copy(&self, during: &'static str) -> Result<()> {
         let read = &self.read;
         if read.is_gmail() || read.has("MOVE") || !read.has("UIDPLUS") {
-            Err(Error::new(
-                Kind::Misuse("a move by copy where it is not the way"),
+            Err(Error::misuse(
+                "a move by copy where it is not the way",
                 during,
             ))
         } else {
@@ -516,7 +507,7 @@ impl GestureSession {
     /// Labels on the wire: `\Inbox`, or a name quoted.
     fn labels(&self, labels: &[Label], during: &'static str) -> Result<Vec<String>> {
         if !self.read.is_gmail() {
-            return Err(Error::new(Kind::Misuse("labels on a plain server"), during));
+            return Err(Error::misuse("labels on a plain server", during));
         }
         labels
             .iter()
@@ -677,7 +668,7 @@ fn uid_set_of(uids: &[u32], during: &'static str) -> Result<String> {
     sorted.sort_unstable();
     sorted.dedup();
     if sorted.is_empty() || sorted[0] == 0 {
-        return Err(Error::new(Kind::Misuse("not UIDs"), during));
+        return Err(Error::misuse("not UIDs", during));
     }
     let mut parts = Vec::new();
     let mut i = 0;
