@@ -303,7 +303,11 @@ SIGTERM once the gestures in progress are done. `hocus-owl check
 [ACCOUNT]` hashes every file of the stores (on demand only: it reads them
 all). Tests start both programs from `cargo programs`' build with
 `Sandbox::ours` (a test fails when one is missing or older than its
-sources), in the sandbox, and stop them by PID.
+sources), in the sandbox, and stop them by PID. Each program's build
+script (`crates/owl-bench/program-build.rs`) rebuilds it whenever a file
+of a workspace crate it uses is touched, even unchanged (a checkout, a
+merge): cargo alone keeps an older build then (#98). A new program gets it
+too, and goes in the `programs` alias.
 
 Adding an account is the background process's (copy.md section 11,
 window-reading.md section 8): `add_account`, signed in, surveyed, then

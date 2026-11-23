@@ -8,6 +8,7 @@ LANG = { value = "C.UTF-8", force = true }
 ICED_TEST_BACKEND = { value = "tiny-skia", force = true }
 
 # The programs the tests start: a test binary does not build them, and a
-# test fails when one is missing or older than its sources.
+# test fails when one is missing or older than its sources. Each has
+# `build = "../owl-bench/program-build.rs"` in its manifest (#98).
 [alias]
 programs = "build -p owl-daemon -p owl-cli -p owl-extract -p owl-reader"
