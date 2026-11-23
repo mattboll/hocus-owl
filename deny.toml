@@ -59,6 +59,13 @@ ignore = [
     # SVG widget (the window's icons, which hold no text). Ends when resvg
     # moves to harfrust.
     { id = "RUSTSEC-2026-0206", reason = "rustybuzz unmaintained, only through iced's resvg; no vulnerability" },
+    # Unmaintained, no vulnerability: zbus 5's standalone crates, merged
+    # into zbus 6, only through accesskit_unix (the window's AT-SPI
+    # bridge; 0.24.1 is its latest). Ends when accesskit_unix moves to
+    # zbus 6.
+    { id = "RUSTSEC-2026-0370", reason = "zvariant unmaintained, only through accesskit_unix's zbus 5; no vulnerability" },
+    { id = "RUSTSEC-2026-0371", reason = "zbus_names unmaintained, only through accesskit_unix's zbus 5; no vulnerability" },
+    { id = "RUSTSEC-2026-0372", reason = "zvariant_derive unmaintained, only through accesskit_unix's zbus 5; no vulnerability" },
 ]
 
 [bans]
