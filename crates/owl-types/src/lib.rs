@@ -15,7 +15,7 @@ mod words;
 pub use account::{AccountId, InvalidAccountId, same_identity, slug};
 pub use acting::{
     ARCHIVE_NAMES, Actor, AgentName, AgentsDo, AgentsRead, Gesture, GestureKind, IMPORTANT_KEYWORD,
-    IMPORTANT_LABELS, InvalidAgentName, LATER_LABELS, Origin, later_day, later_label,
+    IMPORTANT_LABELS, InvalidAgentName, LATER_LABELS, Origin, later_day, later_label, later_root,
 };
 pub use conversation::{ConversationId, InvalidConversationId, ThreadId};
 pub use drafts::{

@@ -303,10 +303,10 @@ pub enum Msg {
     /// A gesture of the toolbar on the conversation shown: the window
     /// sends it.
     Act(crate::triage::Act),
-    /// "Réessayer" (`retry`) or "Laisser" on the refused record the
-    /// conversation shows: the window sends it.
     /// The Plus tard picker, from the toolbar: the window keeps it.
     Later(crate::later::Msg),
+    /// "Réessayer" (`retry`) or "Laisser" on the refused record the
+    /// conversation shows: the window sends it.
     Refused {
         retry: bool,
         record: i64,

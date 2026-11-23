@@ -43,6 +43,12 @@ C: UID STORE 3000 -FLAGS (\Seen)
 S: * 1 FETCH (X-GM-LABELS (\Inbox \Sent Important "Muy Importante" foo))
 S: * 2993 FETCH (UID 3000 MODSEQ (41311) FLAGS ())
 S: $TAG OK Success
+C: UID STORE 2999 (UNCHANGEDSINCE 41307) -FLAGS (\Seen)
+S: * OK [HIGHESTMODSEQ 41312]
+S: * 2992 FETCH (FLAGS (\Seen \Flagged) MODSEQ (41310) UID 2999)
+S: $TAG OK [MODIFIED 2992] Conditional Store Failed (Success)
+C: UID STORE 3000 (UNCHANGEDSINCE 41307) +FLAGS (\Seen)
+S: $TAG OK [MODIFIED 2993] Conditional Store Failed (Success)
 C: UID MOVE 2998 "[Gmail]/Corbeille"
 S: * OK [COPYUID 7 2998 52]
 S: * 2991 EXPUNGE

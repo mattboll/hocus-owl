@@ -667,14 +667,7 @@ impl Store {
     /// as the server lists them: on Gmail they follow the account's
     /// language (spike 6).
     pub fn special_mailboxes(&self) -> Result<Vec<String>, StoreError> {
-        let mut statement = self
-            .db
-            .prepare("SELECT name FROM mailboxes WHERE special_use IS NOT NULL ORDER BY name")
-            .map_err(StoreError::sqlite("listing the special mailboxes"))?;
-        statement
-            .query_map([], |r| r.get(0))
-            .and_then(|rows| rows.collect())
-            .map_err(StoreError::sqlite("listing the special mailboxes"))
+        crate::journal::special_names(&self.db, None)
     }
 
     /// The UIDVALIDITY the store knows `mailbox` under, set to `seen` when

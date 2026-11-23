@@ -252,7 +252,8 @@ impl<S, C, I> std::fmt::Debug for Runner<S, C, I> {
     }
 }
 
-/// What the runner's three parts share, in one task.
+/// What the runner's four parts (*work*, *watch*, the monitor, the Plus tard
+/// clock) share, in one task.
 struct Shared<'a> {
     state: &'a watch::Sender<State>,
     stop: watch::Sender<bool>,
@@ -1296,8 +1297,9 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
 }
 
 /// The day `at` (seconds since the epoch, UTC) falls on here, as Plus
-/// tard's labels name days.
-fn local_day(at: i64) -> Option<String> {
+/// tard's labels name days (triage.md section 8: the date is the server's
+/// label, the time of day this computer's).
+pub fn local_day(at: i64) -> Option<String> {
     let at = chrono::DateTime::from_timestamp(at, 0)?;
     Some(
         at.with_timezone(&chrono::Local)

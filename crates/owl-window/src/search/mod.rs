@@ -294,8 +294,6 @@ impl Shown {
         self.anchor = None;
     }
 
-    /// A gesture took `hits` out of the results: once they are read
-    /// again without the open one, the next one down opens.
     /// What every account of the results checked lets the window offer.
     pub(crate) fn offers_checked(&self) -> crate::triage::Offers {
         self.checked()
@@ -306,6 +304,8 @@ impl Shown {
             })
     }
 
+    /// A gesture took `hits` out of the results: once they are read
+    /// again without the open one, the next one down opens.
     pub(crate) fn leave(&mut self, hits: &[HitId]) {
         let open = self.opened.as_ref().and_then(|(account, opened)| {
             let index = self.accounts.iter().position(|a| &a.target.id == account)?;

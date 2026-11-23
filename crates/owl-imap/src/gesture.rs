@@ -94,7 +94,8 @@ pub struct Stored {
 pub struct Moved {
     /// `COPYUID`: each source UID and its UID in the destination. `None`
     /// when the server gave none, or one naming other UIDs than ours: the
-    /// destination is then read to find them.
+    /// sender then leaves a move's new place to the next catch-up, and
+    /// refuses a copy rather than expunge what it cannot find again.
     pub copied: Option<CopyUid>,
 }
 
@@ -228,8 +229,8 @@ impl GestureSession {
             }
         }
         if !read.session.get_mut().guard_mut().set_rules(rules.clone()) {
-            return Err(Error::new(
-                Kind::Misuse("a gesture session without its own guard"),
+            return Err(Error::misuse(
+                "a gesture session without its own guard",
                 DURING,
             ));
         }
@@ -298,7 +299,7 @@ impl GestureSession {
     /// delimiter (`Plus tard.2026-12-03`). `None` for another name, a root
     /// the account does not own, or a server without a delimiter.
     pub fn later_folder(&self, label: &str) -> Option<String> {
-        let day = is_later_label(label)?;
+        let day = later_label_day(label)?;
         let root = &label[..label.len() - day.len() - 1];
         let folder = format!("{root}{}{day}", self.delimiter.as_deref()?);
         let wire = self.read.wire_form(&folder, "later_folder").ok()?;
@@ -311,7 +312,7 @@ impl GestureSession {
     pub fn own(&mut self, name: &str) -> Result<()> {
         let wire = self.read.wire_form(name, "own")?;
         if self.rules.later_day(&wire).is_none() {
-            return Err(Error::new(Kind::Misuse("not a Plus tard name"), "own"));
+            return Err(Error::misuse("not a Plus tard name", "own"));
         }
         self.read.session.get_mut().guard_mut().own(&wire);
         self.rules.created.insert(wire);
@@ -342,10 +343,7 @@ impl GestureSession {
         self.need_writable(DURING)?;
         let set = uid_set_of(uids, DURING)?;
         if unchanged_since.is_some() && !self.read.condstore() {
-            return Err(Error::new(
-                Kind::Misuse("UNCHANGEDSINCE without CONDSTORE"),
-                DURING,
-            ));
+            return Err(Error::misuse("UNCHANGEDSINCE without CONDSTORE", DURING));
         }
         let flags = |flags: &[Flag]| flags.iter().map(|f| f.wire().to_owned()).collect();
         let (item, values): (&str, Vec<String>) = match delta {
@@ -355,19 +353,32 @@ impl GestureSession {
             Delta::RemoveLabels(l) => ("-X-GM-LABELS", self.labels(l, DURING)?),
         };
         if values.is_empty() {
-            return Err(Error::new(Kind::Misuse("a store of nothing"), DURING));
+            return Err(Error::misuse("a store of nothing", DURING));
         }
         let mut text = format!("UID STORE {set}");
         if let Some(modseq) = unchanged_since {
             text.push_str(&format!(" (UNCHANGEDSINCE {modseq})"));
         }
         text.push_str(&format!(" {item} ({})", values.join(" ")));
-        let (mut stored, modified) = self.store(DURING, &text).await?;
-        stored.modified = uids
-            .iter()
-            .copied()
-            .filter(|uid| modified.iter().any(|r| r.contains(uid)))
-            .collect();
+        let (mut stored, modified, heard) = self.store(DURING, &text).await?;
+        let named = |n: u32| modified.iter().any(|r| r.contains(&n));
+        stored.modified = uids.iter().copied().filter(|uid| named(*uid)).collect();
+        if self.read.is_gmail() && !modified.is_empty() {
+            // Gmail names sequence numbers in `[MODIFIED]`, even for a
+            // `UID STORE` (seen on the test account, 2026-11-23), and tells
+            // each such message's UID in the `FETCH` it sends with it. One it
+            // does not tell of leaves every message of the store to read
+            // again: a change taken for made would hide the phone's.
+            stored.modified.extend(
+                heard
+                    .iter()
+                    .filter(|(seq, uid)| named(*seq) && uids.contains(uid))
+                    .map(|(_, uid)| *uid),
+            );
+            if stored.modified.is_empty() {
+                stored.modified = uids.to_vec();
+            }
+        }
         stored.modified.sort_unstable();
         stored.modified.dedup();
         Ok(stored)
@@ -380,10 +391,7 @@ impl GestureSession {
         const DURING: &str = "UID MOVE";
         self.need_writable(DURING)?;
         if !self.read.has("MOVE") {
-            return Err(Error::new(
-                Kind::Misuse("MOVE on a server without it"),
-                DURING,
-            ));
+            return Err(Error::misuse("MOVE on a server without it", DURING));
         }
         self.copy_or_move(DURING, uids, to).await
     }
@@ -448,7 +456,7 @@ impl GestureSession {
     /// mail is touched (triage.md section 12, "Safety", case 1).
     pub async fn delete_later(&mut self, name: &str, today: &str) -> Result<Deleted> {
         const DURING: &str = "DELETE";
-        let misuse = |what| Err(Error::new(Kind::Misuse(what), DURING));
+        let misuse = |what| Err(Error::misuse(what, DURING));
         if !self.read.is_gmail() {
             return misuse("DELETE on a plain server, where it deletes mail");
         }
@@ -493,18 +501,15 @@ impl GestureSession {
         if self.read.opened == Opened::ReadWrite {
             Ok(())
         } else {
-            Err(Error::new(
-                Kind::Misuse("no mailbox selected read-write"),
-                during,
-            ))
+            Err(Error::misuse("no mailbox selected read-write", during))
         }
     }
 
     fn need_move_by_copy(&self, during: &'static str) -> Result<()> {
         let read = &self.read;
         if read.is_gmail() || read.has("MOVE") || !read.has("UIDPLUS") {
-            Err(Error::new(
-                Kind::Misuse("a move by copy where it is not the way"),
+            Err(Error::misuse(
+                "a move by copy where it is not the way",
                 during,
             ))
         } else {
@@ -515,7 +520,7 @@ impl GestureSession {
     /// Labels on the wire: `\Inbox`, or a name quoted.
     fn labels(&self, labels: &[Label], during: &'static str) -> Result<Vec<String>> {
         if !self.read.is_gmail() {
-            return Err(Error::new(Kind::Misuse("labels on a plain server"), during));
+            return Err(Error::misuse("labels on a plain server", during));
         }
         labels
             .iter()
@@ -529,20 +534,26 @@ impl GestureSession {
             .collect()
     }
 
-    /// A `UID STORE` and its answers; `[MODIFIED]`'s ranges beside.
+    /// A `UID STORE` and its answers; `[MODIFIED]`'s ranges, and each
+    /// `FETCH`'s sequence number and UID, beside.
     async fn store(
         &mut self,
         during: &'static str,
         text: &str,
-    ) -> Result<(Stored, Vec<std::ops::RangeInclusive<u32>>)> {
+    ) -> Result<(Stored, Vec<std::ops::RangeInclusive<u32>>, Vec<(u32, u32)>)> {
         let (gmail, utf8) = (self.read.is_gmail(), self.read.utf8());
         let mut stored = Stored::default();
+        // Each `FETCH` heard: its sequence number and UID.
+        let mut heard = Vec::new();
         let tagged = self
             .read
             .command(during, text, |response| {
-                if let Response::Fetch(_, attributes) = response {
+                if let Response::Fetch(seq, attributes) = response {
                     match fetch::fetched(attributes, gmail, utf8) {
-                        Ok(Some(fetched)) => stored.fetched.push(fetched),
+                        Ok(Some(fetched)) => {
+                            heard.push((*seq, fetched.uid));
+                            stored.fetched.push(fetched);
+                        }
                         // Without its UID: not one to tell of.
                         Ok(None) => {}
                         Err(()) => stored.unreadable += 1,
@@ -551,7 +562,7 @@ impl GestureSession {
                 Ok(())
             })
             .await?;
-        Ok((stored, tagged.modified.unwrap_or_default()))
+        Ok((stored, tagged.modified.unwrap_or_default(), heard))
     }
 
     async fn copy_or_move(
@@ -676,7 +687,7 @@ fn uid_set_of(uids: &[u32], during: &'static str) -> Result<String> {
     sorted.sort_unstable();
     sorted.dedup();
     if sorted.is_empty() || sorted[0] == 0 {
-        return Err(Error::new(Kind::Misuse("not UIDs"), during));
+        return Err(Error::misuse("not UIDs", during));
     }
     let mut parts = Vec::new();
     let mut i = 0;
@@ -698,7 +709,7 @@ fn uid_set_of(uids: &[u32], during: &'static str) -> Result<String> {
 }
 
 /// The day of a Plus tard label by the journal's name (`root/day`).
-fn is_later_label(label: &str) -> Option<&str> {
+fn later_label_day(label: &str) -> Option<&str> {
     let (_, day) = label.rsplit_once('/')?;
     is_day(day).then_some(day)
 }

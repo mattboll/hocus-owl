@@ -48,12 +48,12 @@ use owl_types::{GestureKind, LocalId, Origin, Uid, UidValidity, later_day, later
 use tokio::sync::watch;
 
 use crate::copy::CopyError;
-use crate::storage::{Gone, Storage};
+use crate::storage::Storage;
 
 mod trash;
 
 /// At most this many UIDs in one command (section 3).
-pub const CHUNK: usize = 500;
+pub(crate) const CHUNK: usize = 500;
 
 /// Rounds without an answer before hocus-owl gives up knowing (section 3).
 const ROUNDS: u32 = 3;
@@ -239,12 +239,13 @@ impl From<CopyError> for Stop {
     }
 }
 
-fn store_error(e: Result<StoreError, Gone>) -> CopyError {
-    match e {
-        Ok(e) => CopyError::Store(e),
-        Err(Gone) => CopyError::Gone,
-    }
-}
+/// A target refused because the server moves without UIDPLUS: nothing
+/// would say where the mail went.
+const NO_UIDPLUS: &str = "this server cannot move mail safely (it has no UIDPLUS)";
+/// A copy whose `COPYUID` did not name it: never expunged from where it is.
+const NO_COPYUID: &str = "the server did not say where it copied this message";
+/// All Mail's special use.
+const ALL: &str = "\\All";
 
 impl<S> std::fmt::Debug for Sender<'_, S> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -292,11 +293,20 @@ impl<'s, S: Storage> Sender<'s, S> {
         &self,
         job: impl FnOnce(&mut owl_store::Store) -> Result<T, StoreError> + Send + 'static,
     ) -> Result<T, CopyError> {
-        match self.storage.run(job).await {
-            Ok(Ok(t)) => Ok(t),
-            Ok(Err(e)) => Err(store_error(Ok(e))),
-            Err(Gone) => Err(store_error(Err(Gone))),
-        }
+        Ok(self.storage.run(job).await??)
+    }
+
+    /// The record's next step committed, with the copies it made: a kill
+    /// after it resumes past it (SYNC-06).
+    async fn step_done(
+        &self,
+        id: RecordId,
+        step: &mut u32,
+        copied: Vec<(LocalId, Uid)>,
+    ) -> Result<(), CopyError> {
+        *step += 1;
+        let n = *step;
+        self.store(move |s| s.step_done(id, n, &copied)).await
     }
 
     /// Sends every record waiting or to check, in order, until none is
@@ -365,9 +375,7 @@ impl<'s, S: Storage> Sender<'s, S> {
                     }
                 }
             }
-            if let Err(e) = self.unselect(session).await {
-                return Err(CopyError::Imap(e));
-            }
+            self.unselect(session).await?;
         }
     }
 
@@ -692,9 +700,7 @@ impl<'s, S: Storage> Sender<'s, S> {
             for chunk in members.chunks(CHUNK) {
                 self.store_chunk(session, server, runs, chunk, delta, undo)
                     .await?;
-                *step += 1;
-                let n = *step;
-                self.store(move |s| s.step_done(id, n, &[])).await?;
+                self.step_done(id, step, Vec::new()).await?;
             }
         }
         Ok(())
@@ -915,8 +921,9 @@ impl<'s, S: Storage> Sender<'s, S> {
                 Dest::Inbox => "INBOX".to_owned(),
                 Dest::Archive => {
                     let Some(archive) = server.archive.clone() else {
-                        return Err(Stop::Bug(owl_imap_misuse(
+                        return Err(Stop::Bug(owl_imap::Error::misuse(
                             "no archive folder on a plain server",
+                            "sending",
                         )));
                     };
                     let made = *self.archive_made.lock().unwrap_or_else(|e| e.into_inner());
@@ -1043,9 +1050,7 @@ impl<'s, S: Storage> Sender<'s, S> {
     ) -> Result<(), Stop> {
         if !server.uidplus {
             for &i in members {
-                runs[i].result = Some(TargetResult::Refused(
-                    "this server cannot move mail safely (it has no UIDPLUS)".to_owned(),
-                ));
+                runs[i].result = Some(TargetResult::Refused(NO_UIDPLUS.to_owned()));
             }
             return Ok(());
         }
@@ -1149,9 +1154,7 @@ impl<'s, S: Storage> Sender<'s, S> {
                 run.answer.moved = Some((from.clone(), dest(from.uid.get())));
                 run.sent_to = Some(from.clone());
             }
-            *step += 1;
-            let n = *step;
-            self.store(move |s| s.step_done(id, n, &[])).await?;
+            self.step_done(id, step, Vec::new()).await?;
             return Ok(());
         }
         // Without MOVE: only what `COPYUID` names as copied is removed
@@ -1166,15 +1169,11 @@ impl<'s, S: Storage> Sender<'s, S> {
                     copied.push((*i, from.clone()));
                 }
                 None => {
-                    runs[*i].result = Some(TargetResult::Refused(
-                        "the server did not say where it copied this message".to_owned(),
-                    ));
+                    runs[*i].result = Some(TargetResult::Refused(NO_COPYUID.to_owned()));
                 }
             }
         }
-        *step += 1;
-        let n = *step;
-        self.store(move |s| s.step_done(id, n, &kept)).await?;
+        self.step_done(id, step, kept).await?;
         if !copied.is_empty() {
             self.end_move(session, runs, &copied, step, id).await?;
         }
@@ -1209,9 +1208,7 @@ impl<'s, S: Storage> Sender<'s, S> {
             run.answer.moved = Some((from.clone(), run.copied.clone()));
             run.sent_to = Some(from.clone());
         }
-        *step += 1;
-        let n = *step;
-        self.store(move |s| s.step_done(id, n, &[])).await?;
+        self.step_done(id, step, Vec::new()).await?;
         Ok(())
     }
 }
@@ -1294,7 +1291,7 @@ fn place_for(run: &Run, server: &Server) -> Option<Uid> {
         return run
             .places
             .iter()
-            .find(|p| p.special_use.as_deref() == Some("\\All"))
+            .find(|p| p.special_use.as_deref() == Some(ALL))
             .map(|p| p.uid.clone());
     }
     run.places
@@ -1408,7 +1405,7 @@ async fn read_gmail(
         if let Some(p) = run
             .places
             .iter()
-            .find(|p| p.special_use.as_deref() == Some("\\All"))
+            .find(|p| p.special_use.as_deref() == Some(ALL))
         {
             by_mailbox
                 .entry(p.uid.mailbox.clone())
@@ -1609,8 +1606,4 @@ fn askable(session: &mut GestureSession, items: &[Item]) -> Vec<Item> {
         .filter(|i| condstore || **i != Item::ModSeq)
         .cloned()
         .collect()
-}
-
-fn owl_imap_misuse(what: &'static str) -> owl_imap::Error {
-    owl_imap::Error::misuse(what, "sending")
 }

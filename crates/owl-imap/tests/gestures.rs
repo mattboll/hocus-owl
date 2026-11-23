@@ -125,6 +125,20 @@ async fn on_gmail_s_lines_every_gesture_goes_and_its_answers_are_read() {
     assert_eq!(unread.fetched[0].flags.as_deref(), Some(&[][..]));
     assert_eq!(unread.unreadable, 0);
 
+    // As Gmail answers a conditional store that failed: `[MODIFIED]` names
+    // the sequence number its `FETCH` gives with the UID.
+    let stale = session
+        .uid_store(&[2999], &Delta::RemoveFlags(vec![Flag::Seen]), Some(41307))
+        .await
+        .unwrap();
+    assert_eq!(stale.modified, [2999], "{stale:#?}");
+    // Without that `FETCH`: every message of the store read again.
+    let untold = session
+        .uid_store(&[3000], &Delta::AddFlags(vec![Flag::Seen]), Some(41307))
+        .await
+        .unwrap();
+    assert_eq!(untold.modified, [3000], "{untold:#?}");
+
     let trashed = session
         .uid_move(&[2998], "[Gmail]/Corbeille")
         .await
@@ -193,7 +207,7 @@ async fn on_gmail_s_lines_every_gesture_goes_and_its_answers_are_read() {
     assert!(counts.refused.is_empty(), "{counts:?}");
     for (verb, n) in [
         ("SELECT", 1),
-        ("UID STORE", 4),
+        ("UID STORE", 6),
         ("UID MOVE", 2),
         ("CREATE", 2),
         ("DELETE", 1),

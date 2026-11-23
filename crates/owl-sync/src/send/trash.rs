@@ -24,10 +24,11 @@ use owl_imap::{Fetched, GestureSession, Item, uid_set};
 use owl_store::{Attribute, Place, Record, RecordId, TargetResult};
 use owl_types::{GestureKind, GmMsgId, LocalId, Uid, UidValidity};
 
-use super::{CHUNK, Failure, Now, Run, Sender, Server, Stop, failure, fetch_in, now_of};
+use super::{
+    ALL, CHUNK, Failure, NO_COPYUID, NO_UIDPLUS, Now, Run, Sender, Server, Stop, failure, fetch_in,
+    now_of,
+};
 use crate::storage::Storage;
-
-const ALL: &str = "\\All";
 
 /// Where a target is to leave from, as found.
 #[derive(Debug, Clone)]
@@ -106,10 +107,7 @@ impl<S: Storage> Sender<'_, S> {
             return Ok(());
         };
         if !server.uidplus {
-            refuse(
-                runs,
-                "this server cannot move mail safely (it has no UIDPLUS)".to_owned(),
-            );
+            refuse(runs, NO_UIDPLUS.to_owned());
             return Ok(());
         }
         if server.gmail && server.all.is_none() {
@@ -523,14 +521,10 @@ impl<S: Storage> Sender<'_, S> {
                 run.copied = Some(d);
                 copied.push((*i, from.clone()));
             } else {
-                run.result = Some(TargetResult::Refused(
-                    "the server did not say where it copied this message".to_owned(),
-                ));
+                run.result = Some(TargetResult::Refused(NO_COPYUID.to_owned()));
             }
         }
-        *step += 1;
-        let n = *step;
-        self.store(move |s| s.step_done(id, n, &kept)).await?;
+        self.step_done(id, step, kept).await?;
         if !copied.is_empty() {
             self.end_move(session, runs, &copied, step, id).await?;
             for (i, _) in &copied {

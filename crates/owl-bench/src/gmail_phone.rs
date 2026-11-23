@@ -2,8 +2,9 @@
 //! account (copy.md section 13): what the product's client cannot send, for
 //! the Gmail tests run on purpose only. The probes of Gmail's own answers,
 //! and the phone's writes, the only ones the spec allows: a small mail
-//! appended to INBOX, the test label set on it. Nothing here prints Gmail's
-//! words that name the address, nor a token.
+//! appended to INBOX, the test label set on it, and (triage.md section 14)
+//! a mail archived while hocus-owl marks it read. Nothing here prints
+//! Gmail's words that name the address, nor a token.
 
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -159,6 +160,19 @@ impl GmailPhone {
 
     /// The test label set on the message `message_id`, in All Mail.
     pub async fn label(&mut self, message_id: &str) {
+        self.store(message_id, &format!("+X-GM-LABELS ({TEST_LABEL})"))
+            .await;
+    }
+
+    /// The message `message_id` archived, as the phone's own gesture
+    /// (triage.md section 14): out of the inbox, nothing else touched.
+    pub async fn archive(&mut self, message_id: &str) {
+        self.store(message_id, "-X-GM-LABELS (\\Inbox)").await;
+    }
+
+    /// One `UID STORE` of `change` on the message `message_id`, found by its
+    /// Message-ID in All Mail; left by `UNSELECT`, which expunges nothing.
+    async fn store(&mut self, message_id: &str, change: &str) {
         let (_, done) = self
             .raw
             .command(&format!("SELECT \"{}\"", self.all_mail))
@@ -175,12 +189,10 @@ impl GmailPhone {
             .and_then(|uids| uids.split_whitespace().next())
             .unwrap_or_else(|| panic!("the appended mail is not in All Mail: {found:?}"))
             .to_owned();
-        let (_, done) = self
-            .raw
-            .command(&format!("UID STORE {uid} +X-GM-LABELS ({TEST_LABEL})"))
-            .await;
+        let (_, done) = self.raw.command(&format!("UID STORE {uid} {change}")).await;
         assert!(done.starts_with("OK"), "STORE: {done}");
-        let _ = self.raw.command("CLOSE").await;
+        let (_, done) = self.raw.command("UNSELECT").await;
+        assert!(done.starts_with("OK"), "UNSELECT: {done}");
     }
 
     pub async fn logout(mut self) {

@@ -10,7 +10,10 @@ docs/pitfalls-sync.md cites (SYNC-52). A gesture's answers (gestures.txt):
 the documentation's `STORE +X-GM-LABELS` answer, then what the RFCs say a
 `UID STORE` (with UIDs, RFC 3501), a conditional one (`[MODIFIED]`, RFC
 7162) and a `UID MOVE` (`COPYUID` untagged, RFC 6851; tagged, RFC 4315)
-are answered with, in Gmail's words. Numbers and names are made up.
+are answered with, in Gmail's words; then a conditional one as Gmail
+answered it on the test account (2026-11-23, ticket 6.13): `[MODIFIED]`
+naming the message's sequence number, not its UID, beside its `FETCH`.
+Numbers and names are made up.
 
 Each file is one conversation: `S:` what the server says (`$TAG` the
 command's tag, `<CRLF>` a line's end inside a literal, `<SP>` a trailing

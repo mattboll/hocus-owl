@@ -101,10 +101,8 @@ impl Window {
                 }
                 self.triage.toast = match (undo.is_empty(), refused) {
                     (false, _) => Some(Toast::new(words, line, undo)),
-                    (true, Some(problem)) => Some(Toast::new(
+                    (true, Some(problem)) => Some(Toast::said(
                         crate::words::refusal(self.lang, &problem).to_owned(),
-                        None,
-                        Vec::new(),
                     )),
                     (true, None) => None,
                 };
@@ -146,7 +144,7 @@ impl Window {
                     (None, Some(problem)) => Some(crate::words::refusal(lang, &problem).to_owned()),
                     (None, None) => None,
                 };
-                self.triage.toast = words.map(|w| Toast::new(w, None, Vec::new()));
+                self.triage.toast = words.map(Toast::said);
                 Task::none()
             }
             Msg::Close => {
@@ -168,10 +166,8 @@ impl Window {
             Msg::Done(done) => {
                 if let Err(problem) = done {
                     tracing::warn!(code = %problem.code, "a request was refused");
-                    self.triage.toast = Some(Toast::new(
+                    self.triage.toast = Some(Toast::said(
                         crate::words::refusal(self.lang, &problem).to_owned(),
-                        None,
-                        Vec::new(),
                     ));
                 }
                 Task::none()
@@ -306,7 +302,7 @@ impl Window {
         if n == 0 || !self.offered(From::Batch, |o| o.trash) {
             return Task::none();
         }
-        let gmail = |account: &AccountId| self.rights(account).is_none_or(crate::sidebar::gmail);
+        let gmail = |account: &AccountId| self.is_gmail(account);
         let (search, gmail) = match self.search.shown() {
             Some(shown) => (
                 true,
@@ -352,7 +348,6 @@ impl Window {
             Key::All | Key::None if !star => Task::none(),
             Key::All => self.check_all(true),
             Key::None => self.check_all(false),
-            Key::Check => self.step(Message::List(list::Message::Key(list::Key::Check))),
             Key::Archive => self.act_on_target(Act::Archive),
             Key::Read => self.act_on_target(Act::Read),
             Key::Unread => self.act_on_target(Act::Unread),
@@ -519,17 +514,9 @@ impl Window {
         // Offline: it shows here, and leaves when the network is back.
         let line = targets
             .iter()
-            .find(|(account, _)| {
-                self.state(account).is_some_and(|sync| {
-                    matches!(
-                        AccountState::of(sync, &self.clock),
-                        AccountState::Offline { .. }
-                    )
-                })
-            })
+            .find(|(account, _)| self.offline(account))
             .map(|(account, _)| {
-                let gmail = self.rights(account).is_none_or(crate::sidebar::gmail);
-                let said = if gmail {
+                let said = if self.is_gmail(account) {
                     owl_words::toast::OFFLINE_GMAIL
                 } else {
                     owl_words::toast::OFFLINE_SERVER
@@ -670,16 +657,10 @@ impl Window {
     /// An account's new state: back from offline, the gestures that
     /// waited are counted until they are done.
     pub(super) fn state_changed(&mut self, account: &AccountId, was_offline: bool) {
-        let offline = self.state(account).is_some_and(|sync| {
-            matches!(
-                AccountState::of(sync, &self.clock),
-                AccountState::Offline { .. }
-            )
-        });
-        if !was_offline || offline {
+        if !was_offline || self.offline(account) {
             return;
         }
-        let waiting = self.sidebar.counts(account).map_or(0, |p| p.waiting);
+        let waiting = self.waiting(account);
         if waiting > 0 {
             self.triage.back.insert(account.clone(), waiting);
         }
@@ -709,23 +690,17 @@ impl Window {
         if self.current.as_ref() != Some(account) {
             return;
         }
-        let gmail = self.rights(account).is_none_or(crate::sidebar::gmail);
         let n_ = triage::grouped(self.lang, n);
-        let words = if gmail {
+        let words = if self.is_gmail(account) {
             owl_words::toast::network_back_gmail(self.lang, n_)
         } else {
             owl_words::toast::network_back_server(self.lang, n_)
         };
-        self.triage.toast = Some(Toast::new(words, None, Vec::new()));
+        self.triage.toast = Some(Toast::said(words));
     }
 
     /// The gestures waiting on `account`, as the store last counted them.
     pub(super) fn waiting(&self, account: &AccountId) -> u64 {
         self.sidebar.counts(account).map_or(0, |p| p.waiting)
-    }
-
-    /// The opening's request, for tests: the conversation last marked read.
-    pub fn opening(&self) -> Option<&(AccountId, ConversationId)> {
-        self.triage.opening.as_ref()
     }
 }
