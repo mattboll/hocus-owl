@@ -36,6 +36,7 @@ mod erase;
 mod feed;
 mod rights;
 mod send;
+mod sending;
 mod targets;
 mod view;
 
@@ -46,6 +47,7 @@ pub use rights::{
     CurrentRights, GestureError, MAX_CONVERSATIONS, MAX_PER_MINUTE, Pace, Refusal, Rights,
 };
 pub use send::{Outcome, Requeued, ServerState, TargetResult};
+pub use sending::{Answer, Answered, Place};
 pub use targets::{Attribute, Before, Target, TargetState};
 pub use view::{Pending, View};
 pub(crate) use view::{Waiting, view_of, views};
