@@ -38,6 +38,12 @@ pub enum Role {
     Link,
     /// Said as it comes or changes, politely: a banner, the status line.
     Status,
+    /// A grid of cells by rows: the Plus tard chooser's month.
+    Grid,
+    /// A grid's row: a week.
+    GridRow,
+    /// A grid's cell: a day, selected when chosen.
+    Cell,
 }
 
 impl Role {
@@ -60,6 +66,9 @@ impl Role {
             Self::Toolbar => R::Toolbar,
             Self::Link => R::Link,
             Self::Status => R::Status,
+            Self::Grid => R::Grid,
+            Self::GridRow => R::Row,
+            Self::Cell => R::GridCell,
         }
     }
 
@@ -82,6 +91,9 @@ impl Role {
             Self::Toolbar => "tool bar",
             Self::Link => "link",
             Self::Status => "status",
+            Self::Grid => "table",
+            Self::GridRow => "table row",
+            Self::Cell => "table cell",
         }
     }
 }

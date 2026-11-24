@@ -404,3 +404,181 @@ async fn triage_s_controls_have_names() {
     assert!(toast.polite);
     assert_eq!(find(&tree, "toast:close").name, "Fermer");
 }
+
+/// The words of the Plus tard picker and its chooser, in a language.
+struct LaterWords {
+    title: &'static str,
+    lines: [&'static str; 4],
+    month: &'static str,
+    today: &'static str,
+    friday: &'static str,
+    hour: &'static str,
+    today_nine: &'static str,
+    tomorrow_nine: &'static str,
+    no_hour: &'static str,
+}
+
+const LATER_FR: LaterWords = LaterWords {
+    title: "Plus tard",
+    lines: [
+        "Ce soir, 18:00",
+        "Demain matin, ven. 9:00",
+        "La semaine prochaine, lun. 30 nov., 9:00",
+        "Choisir le jour et l’heure…",
+    ],
+    month: "novembre 2026",
+    today: "jeudi 26 novembre, aujourd’hui",
+    friday: "vendredi 27 novembre",
+    hour: "Heure",
+    today_nine: "Revient aujourd’hui 9:00",
+    tomorrow_nine: "Revient demain 9:00",
+    no_hour: "Une heure de 0:00 à 23:59",
+};
+
+const LATER_EN: LaterWords = LaterWords {
+    title: "Later",
+    lines: [
+        "This evening, 18:00",
+        "Tomorrow morning, Fri 9:00",
+        "Next week, Mon, Nov 30, 9:00",
+        "Pick a day and an hour…",
+    ],
+    month: "November 2026",
+    today: "Thursday, November 26, today",
+    friday: "Friday, November 27",
+    hour: "Hour",
+    today_nine: "Back today 9:00",
+    tomorrow_nine: "Back tomorrow 9:00",
+    no_hour: "An hour from 0:00 to 23:59",
+};
+
+/// The Plus tard picker (triage.md, section 8): a modal dialog with its
+/// lines; its chooser, the field focused, the month a grid of weeks, each
+/// day named in full, today said, the days before it disabled, the hours
+/// and the button's words; a screen reader's click choosing a day. In
+/// both languages.
+#[tokio::test]
+async fn the_plus_tard_chooser_is_a_grid_of_named_days() {
+    use owl_window::later::Msg as Later;
+    use owl_window::triage::Msg as Triage;
+
+    for (lang, words) in [(FR, LATER_FR), (Lang::English, LATER_EN)] {
+        let bench = Bench::new();
+        bench.configure_world();
+        bench.seed_world("travail", TRAVAIL);
+        let (mut window, _fake, _link) = crate::common::linked_in(
+            &bench,
+            lang,
+            Scheme::Light,
+            owl_window::desktop::Desktop::none(),
+            vec![(crate::common::id("travail"), crate::common::up_to_date())],
+            owl_window::clock::Clock::mockup(),
+        )
+        .await;
+        let first = window
+            .list()
+            .listing()
+            .entries
+            .iter()
+            .find_map(|e| match e.kind {
+                owl_store::EntryKind::Conversation { id, .. } => Some(id),
+                owl_store::EntryKind::Fold(_) => None,
+            })
+            .unwrap();
+        send(
+            &mut window,
+            Message::List(list::Message::Press(Spot::Conversation(first))),
+        )
+        .await;
+        send(
+            &mut window,
+            Message::Triage(Triage::Key(owl_window::triage::Key::Later)),
+        )
+        .await;
+        let (tree, _) = window.accessible();
+        let dialog = find(&tree, "later");
+        assert_eq!(
+            (dialog.role, dialog.name.as_str()),
+            (Role::Dialog, words.title)
+        );
+        let lines: Vec<(Role, &str)> = dialog
+            .children
+            .iter()
+            .take(4)
+            .map(|n| (n.role, n.name.as_str()))
+            .collect();
+        assert_eq!(
+            lines,
+            words.lines.map(|line| (Role::Button, line)),
+            "{}",
+            tree.dump()
+        );
+        assert_eq!(tree.focus.as_deref(), Some("later"));
+
+        // `4` by a screen reader's click: the chooser, its field focused.
+        clicked(&mut window, "later:4").await;
+        let (tree, _) = window.accessible();
+        assert_eq!(tree.focus.as_deref(), Some("later:hour"));
+        let grid = find(&tree, "later:days");
+        assert_eq!((grid.role, grid.name.as_str()), (Role::Grid, words.month));
+        // November 2026 starts on a Sunday: six weeks from Monday.
+        assert_eq!(grid.children.len(), 6, "{}", tree.dump());
+        assert!(grid.children.iter().all(|w| w.role == Role::GridRow));
+        let today = find(&tree, "later:day:26");
+        assert_eq!(
+            (today.role, today.name.as_str(), today.selected),
+            (Role::Cell, words.today, Some(true))
+        );
+        assert!(find(&tree, "later:day:25").disabled);
+        let friday = find(&tree, "later:day:27");
+        assert_eq!(
+            (friday.name.as_str(), friday.selected, friday.disabled),
+            (words.friday, Some(false), false)
+        );
+        assert!(friday.acts.contains(&Act::Click));
+        let hours = ["later:at:9", "later:at:12", "later:at:14", "later:at:18"]
+            .map(|k| find(&tree, k).name.as_str());
+        assert_eq!(hours, ["9:00", "12:00", "14:00", "18:00"]);
+        let field = find(&tree, "later:hour");
+        assert_eq!(
+            (field.role, field.name.as_str(), field.value.as_deref()),
+            (Role::TextField, words.hour, Some(""))
+        );
+        assert_eq!(find(&tree, "later:go").name, words.today_nine);
+        assert!(find(&tree, "later:previous-month").disabled);
+        assert!(!find(&tree, "later:next-month").disabled);
+
+        // Friday chosen by a screen reader's click; an hour that is not
+        // one greys the button and says what an hour is.
+        clicked(&mut window, "later:day:27").await;
+        let (tree, _) = window.accessible();
+        assert_eq!(find(&tree, "later:day:27").selected, Some(true));
+        assert_eq!(find(&tree, "later:go").name, words.tomorrow_nine);
+        send(
+            &mut window,
+            Message::Triage(Triage::Later(Later::Hour("25".to_owned()))),
+        )
+        .await;
+        let (tree, _) = window.accessible();
+        let go = find(&tree, "later:go");
+        assert_eq!((go.name.as_str(), go.disabled), (words.no_hour, true));
+        assert_eq!(find(&tree, "later:hour").value.as_deref(), Some("25"));
+    }
+}
+
+async fn send(window: &mut owl_window::Window, message: Message) {
+    let task = window.update(message);
+    run(window, task).await;
+}
+
+/// What a screen reader's click on `key` gives, run.
+async fn clicked(window: &mut owl_window::Window, key: &str) {
+    let (tree, acts) = window.accessible();
+    let message = acts
+        .on
+        .iter()
+        .find(|(k, _)| k == key)
+        .map(|(_, m)| m.clone())
+        .unwrap_or_else(|| panic!("no {key} in\n{}", tree.dump()));
+    send(window, message).await;
+}

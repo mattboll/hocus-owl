@@ -1,8 +1,9 @@
 //! `Button`: the mockup's `.btn`, plain, primary (the account's colour),
-//! ghost, warning; small; with an icon and a key's hint (`kbd`).
+//! ghost, warning; small or large; as wide as asked, its words centred;
+//! with an icon and a key's hint (`kbd`).
 
 use iced::widget::{button as stock, container, row, text};
-use iced::{Alignment, Border, Color, Element, Padding};
+use iced::{Alignment, Border, Color, Element, Length, Padding};
 
 use crate::fonts;
 use crate::theme::Look;
@@ -26,11 +27,20 @@ pub enum Kind {
     Danger,
 }
 
+/// A button's size.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Size {
+    Small,
+    Normal,
+    Large,
+}
+
 pub struct Button<'a, Message> {
     look: Look,
     label: String,
     kind: Kind,
-    small: bool,
+    size: Size,
+    width: Option<Length>,
     icon: Option<Icon>,
     key: Option<&'a str>,
     on_press: Option<Message>,
@@ -42,7 +52,8 @@ pub fn button<'a, Message>(look: Look, label: impl Into<String>) -> Button<'a, M
         look,
         label: label.into(),
         kind: Kind::Plain,
-        small: false,
+        size: Size::Normal,
+        width: None,
         icon: None,
         key: None,
         on_press: None,
@@ -77,7 +88,19 @@ impl<'a, Message> Button<'a, Message> {
 
     /// The mockup's `.btn.sm`: banners' and sheets' rows of actions.
     pub fn small(mut self) -> Self {
-        self.small = true;
+        self.size = Size::Small;
+        self
+    }
+
+    /// A popover's one action (`.calgo`): taller, its words larger.
+    pub fn large(mut self) -> Self {
+        self.size = Size::Large;
+        self
+    }
+
+    /// This wide, its content centred (`.hc`, `.calgo`).
+    pub fn width(mut self, width: impl Into<Length>) -> Self {
+        self.width = Some(width.into());
         self
     }
 
@@ -110,7 +133,11 @@ impl<'a, Message: Clone + 'a> From<Button<'a, Message>> for Element<'a, Message>
             Kind::Warning | Kind::GhostWarning => t.stuck_t,
             Kind::Plain | Kind::Ghost => t.text,
         };
-        let size = if b.small { 12.0 } else { 12.5 };
+        let size = match b.size {
+            Size::Small => 12.0,
+            Size::Normal => 12.5,
+            Size::Large => 13.0,
+        };
         let mut content = row![].spacing(6).align_y(Alignment::Center);
         if let Some(i) = b.icon {
             content = content.push(icon(i, size + 1.5, ink));
@@ -126,16 +153,25 @@ impl<'a, Message: Clone + 'a> From<Button<'a, Message>> for Element<'a, Message>
             content = content.push(key(b.look, k, b.kind == Kind::Primary));
         }
         // The mockup's paddings, less its 1 px border, which iced draws
-        // inside.
-        let padding = if b.small {
-            Padding::from([3.0, 7.0])
-        } else {
-            Padding::from([5.0, 10.0])
+        // inside; a width given centres the content, without side padding.
+        let (y, x) = match b.size {
+            Size::Small => (3.0, 7.0),
+            Size::Normal => (5.0, 10.0),
+            Size::Large => (7.0, 10.0),
         };
+        let x = if b.width.is_some() { 0.0 } else { x };
         let kind = b.kind;
         let disabled = b.on_press.is_none();
+        let content: Element<'a, Message> = match b.width {
+            Some(_) => container(content)
+                .width(Length::Fill)
+                .align_x(Alignment::Center)
+                .into(),
+            None => content.into(),
+        };
         stock(content)
-            .padding(padding)
+            .width(b.width.unwrap_or(Length::Shrink))
+            .padding(Padding::from([y, x]))
             .on_press_maybe(b.on_press)
             .style(move |_, status| {
                 let (background, rim) = match kind {

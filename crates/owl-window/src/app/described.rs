@@ -173,6 +173,14 @@ impl Window {
             node = node.child(acts.click(close, Message::Triage(Msg::Close)));
             tree.nodes.push(node);
         }
+        // The Plus tard picker: a modal dialog, its chooser's field focused.
+        if let Some(picker) = &self.triage.picker {
+            let mut picked = Acts::default();
+            tree.nodes
+                .push(picker.accessible(lang, &self.clock, &mut picked));
+            acts.extend(picked.map(|msg| Message::Triage(crate::triage::Msg::Later(msg))));
+            focus = Some(picker.focus().to_owned());
+        }
         if let Some(sheet) = self.sheets.accessible(self.around(), &mut acts) {
             focus = Some(sheet.key.clone());
             tree.nodes.push(sheet);

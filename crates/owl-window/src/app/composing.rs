@@ -86,10 +86,19 @@ impl Window {
 
     /// The composer's keys, while it is open: Échap closes it from any
     /// field (a field takes Escape; out of one, the list's `Back` says
-    /// it); Ctrl is followed, for Ctrl+Enter in its fields.
+    /// it); Ctrl is followed, for Ctrl+Enter in its fields. The Plus tard
+    /// chooser's field, over it, keeps its own Escape.
     pub(super) fn composer_keys(&self) -> Subscription<Message> {
         if !self.composing.is_open() {
             return Subscription::none();
+        }
+        if self.choosing() {
+            return iced::event::listen_with(|event, _, _| match event {
+                iced::Event::Keyboard(iced::keyboard::Event::ModifiersChanged(modifiers)) => {
+                    Some(Message::Composer(composer::Msg::Ctrl(modifiers.command())))
+                }
+                _ => None,
+            });
         }
         iced::event::listen_with(|event, status, _| {
             use iced::keyboard::{Event, Key, key::Named};

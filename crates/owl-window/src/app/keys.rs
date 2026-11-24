@@ -101,6 +101,40 @@ pub(super) fn escape_from_field(
     }
 }
 
+/// The Plus tard chooser's keys (triage.md, section 8), its field focused
+/// or not: the arrows and Page↑ Page↓ move the day, `↵` acts; Escape,
+/// which the field takes, closes it (left alone, it is the list's Escape,
+/// which closes it too).
+pub(super) fn chooser_key(
+    event: iced::Event,
+    status: iced::event::Status,
+    _: iced::window::Id,
+) -> Option<Message> {
+    use crate::later::{Move, Msg};
+    use iced::keyboard::{Event, Key, key::Named};
+    let iced::Event::Keyboard(Event::KeyPressed { key, modifiers, .. }) = event else {
+        return None;
+    };
+    if modifiers.control() || modifiers.alt() || modifiers.logo() {
+        return None;
+    }
+    let Key::Named(named) = key else {
+        return None;
+    };
+    let msg = match named {
+        Named::ArrowLeft => Msg::Move(Move::Days(-1)),
+        Named::ArrowRight => Msg::Move(Move::Days(1)),
+        Named::ArrowUp => Msg::Move(Move::Days(-7)),
+        Named::ArrowDown => Msg::Move(Move::Days(7)),
+        Named::PageUp => Msg::Move(Move::Months(-1)),
+        Named::PageDown => Msg::Move(Move::Months(1)),
+        Named::Enter => Msg::Go,
+        Named::Escape if status == iced::event::Status::Captured => Msg::Close,
+        _ => return None,
+    };
+    Some(Message::Triage(triage::Msg::Later(msg)))
+}
+
 /// `/`, when no field has it: the search's field.
 pub(super) fn slash_key(event: iced::keyboard::Event) -> Option<Message> {
     use iced::keyboard::{Event, Key};
@@ -175,6 +209,61 @@ mod tests {
             Some(Message::Search(search::Msg::Clear))
         ));
         assert!(escape(iced::event::Status::Ignored).is_none());
+    }
+
+    #[test]
+    fn the_chooser_s_keys_move_the_day_and_act() {
+        use crate::later::{Move, Msg};
+        use iced::event::Status;
+        let named = |named, status| {
+            chooser_key(
+                iced::Event::Keyboard(Event::KeyPressed {
+                    key: Key::Named(named),
+                    modified_key: Key::Named(named),
+                    physical_key: key::Physical::Unidentified(key::NativeCode::Unidentified),
+                    location: Location::Standard,
+                    modifiers: Modifiers::empty(),
+                    text: None,
+                    repeat: false,
+                }),
+                status,
+                iced::window::Id::unique(),
+            )
+            .and_then(|m| match m {
+                Message::Triage(triage::Msg::Later(msg)) => Some(msg),
+                _ => None,
+            })
+        };
+        // The field takes the arrows and `↵`, or not: the same either way.
+        for status in [Status::Captured, Status::Ignored] {
+            for (k, msg) in [
+                (key::Named::ArrowLeft, Msg::Move(Move::Days(-1))),
+                (key::Named::ArrowRight, Msg::Move(Move::Days(1))),
+                (key::Named::ArrowUp, Msg::Move(Move::Days(-7))),
+                (key::Named::ArrowDown, Msg::Move(Move::Days(7))),
+                (key::Named::PageUp, Msg::Move(Move::Months(-1))),
+                (key::Named::PageDown, Msg::Move(Move::Months(1))),
+                (key::Named::Enter, Msg::Go),
+            ] {
+                assert_eq!(named(k, status), Some(msg), "{k:?}");
+            }
+        }
+        // Escape from the field; out of it, the list's Escape closes.
+        assert_eq!(
+            named(key::Named::Escape, Status::Captured),
+            Some(Msg::Close)
+        );
+        assert_eq!(named(key::Named::Escape, Status::Ignored), None);
+        assert_eq!(named(key::Named::Tab, Status::Ignored), None);
+        // Digits are the field's.
+        assert!(
+            chooser_key(
+                iced::Event::Keyboard(pressed("1", Modifiers::empty())),
+                Status::Captured,
+                iced::window::Id::unique(),
+            )
+            .is_none()
+        );
     }
 
     #[test]

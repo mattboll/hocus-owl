@@ -18,6 +18,9 @@ pub struct Field<'a, Message> {
     hint: Option<String>,
     /// No label: the input alone, in a row of its own (`.sendr input`).
     bare: bool,
+    /// No label, this wide, its few characters centred and bold (`.hin`:
+    /// an hour).
+    short: Option<f32>,
     on_input: Option<Box<dyn Fn(String) -> Message + 'a>>,
     on_submit: Option<Message>,
 }
@@ -37,6 +40,7 @@ pub fn field<'a, Message>(
         id: None,
         hint: None,
         bare: false,
+        short: None,
         on_input: None,
         on_submit: None,
     }
@@ -72,6 +76,12 @@ impl<'a, Message> Field<'a, Message> {
         self
     }
 
+    /// The input alone, `width` wide, for a few characters: an hour.
+    pub fn short(mut self, width: f32) -> Self {
+        self.short = Some(width);
+        self
+    }
+
     pub fn on_input(mut self, on_input: impl Fn(String) -> Message + 'a) -> Self {
         self.on_input = Some(Box::new(on_input));
         self
@@ -87,21 +97,36 @@ impl<'a, Message: Clone + 'a> From<Field<'a, Message>> for Element<'a, Message> 
     fn from(f: Field<'a, Message>) -> Self {
         let t = f.look.t;
         let accent = f.look.accent;
+        let short = f.short.is_some();
         let mut input = text_input(&f.placeholder, f.value)
             .secure(f.password)
-            .size(13.5)
-            .font(fonts::MANROPE)
-            .padding([7, 9])
-            .width(Length::Fill)
+            .size(if short { 13.0 } else { 13.5 })
+            .font(if short {
+                fonts::MANROPE_BOLD
+            } else {
+                fonts::MANROPE
+            })
+            .padding(if short { [5, 8] } else { [7, 9] })
+            .width(f.short.map_or(Length::Fill, Length::Fixed))
+            .align_x(if short {
+                Alignment::Center
+            } else {
+                Alignment::Start
+            })
             .style(move |_, status| {
-                let rim = match status {
-                    text_input::Status::Focused { .. } => accent.acc,
-                    text_input::Status::Hovered => accent.line,
-                    _ => t.ctlrim,
+                let (rim, width) = match status {
+                    // `.hin{border:1.5px solid var(--acc)}`.
+                    text_input::Status::Focused { .. } if short => (accent.acc, 1.5),
+                    text_input::Status::Focused { .. } => (accent.acc, 1.0),
+                    text_input::Status::Hovered => (accent.line, 1.0),
+                    _ => (t.ctlrim, 1.0),
                 };
                 text_input::Style {
                     background: t.ctl.into(),
-                    border: Border::default().rounded(9.0).color(rim).width(1.0),
+                    border: Border::default()
+                        .rounded(if short { 7.0 } else { 9.0 })
+                        .color(rim)
+                        .width(width),
                     icon: t.faint,
                     placeholder: t.faint,
                     value: t.text,
@@ -117,7 +142,7 @@ impl<'a, Message: Clone + 'a> From<Field<'a, Message>> for Element<'a, Message> 
         if let Some(message) = f.on_submit {
             input = input.on_submit(message);
         }
-        if f.bare {
+        if f.bare || short {
             return input.into();
         }
         let label = text(f.label)
