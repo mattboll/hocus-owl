@@ -108,6 +108,13 @@ impl Open {
             ..Open::new(account)
         }
     }
+
+    /// The draft answers `conversation`: the composer shows under it from
+    /// the start, before the background process says so.
+    pub fn within(mut self, conversation: Option<ConversationId>) -> Open {
+        self.conversation = conversation;
+        self
+    }
 }
 
 /// A line of recipients.
@@ -238,8 +245,8 @@ pub enum Told {
     Discarded { account: AccountId, journal: i64 },
     /// Supprimer refused: the toast says why.
     NotDiscarded(String),
-    /// Envoyer: the outbox's entry, held.
-    Sent { account: AccountId, entry: i64 },
+    /// Envoyer: the outbox's entry, held, and what its bar says of it.
+    Sent(crate::sending::Sent),
 }
 
 /// What the composer reads of the window.
@@ -534,15 +541,24 @@ impl Composing {
         match answer {
             Ok(answer) => {
                 tracing::info!(entry = answer.entry, "the message is held in the outbox");
-                let account = composer.account.clone();
-                self.composer = None;
-                (
-                    Task::none(),
-                    Some(Told::Sent {
-                        account,
-                        entry: answer.entry,
-                    }),
+                let to = crate::sending::named(
+                    Line::ALL
+                        .iter()
+                        .flat_map(|line| open.recipients(*line))
+                        .map(|p| (p.name.as_deref(), p.address.as_str())),
                 )
+                .join(", ");
+                let sent = crate::sending::Sent {
+                    account: composer.account.clone(),
+                    entry: answer.entry,
+                    draft: open.id.0,
+                    hold_ms: answer.hold_ms,
+                    to,
+                    subject: open.subject.clone(),
+                    conversation: open.conversation,
+                };
+                self.composer = None;
+                (Task::none(), Some(Told::Sent(sent)))
             }
             Err(problem) => {
                 tracing::warn!(code = %problem.code, "a send was refused");

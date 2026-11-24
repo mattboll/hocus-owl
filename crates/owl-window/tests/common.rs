@@ -897,6 +897,13 @@ fn draft_answer(drafts: &Drafts, request: &Request) -> Option<serde_json::Value>
         Request::Send { .. } => {
             serde_json::json!({ "entry": 5, "state": "held", "hold_ms": 10_000 })
         }
+        Request::Outbox { entry, action, .. } => {
+            let state = match action {
+                owl_link::OutboxAction::Resend => "queued",
+                _ => "cancelled",
+            };
+            serde_json::json!({ "entry": entry.0, "state": state })
+        }
         _ => return None,
     };
     drafts

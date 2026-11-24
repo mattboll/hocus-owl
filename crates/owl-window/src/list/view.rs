@@ -49,6 +49,41 @@ pub fn pane<'a, M: 'a>(
     .into()
 }
 
+/// A list's title and its account's name, what `right` holds at its right
+/// end (`.lh`).
+pub(crate) fn head<'a, M: 'a>(
+    look: Look,
+    title: &str,
+    account: &str,
+    right: Vec<Element<'a, M>>,
+) -> Element<'a, M> {
+    let t = look.t;
+    let title = row![
+        ui::text(title.to_owned())
+            .size(16.0)
+            .font(fonts::MANROPE_EXTRABOLD)
+            .color(t.text),
+        ui::text(account.to_owned())
+            .size(12.0)
+            .font(fonts::MANROPE_SEMIBOLD)
+            .color(t.faint),
+    ]
+    .spacing(6)
+    .align_y(Alignment::Center);
+    let mut line = row![title, Space::new().width(Length::Fill)]
+        .spacing(8)
+        .align_y(Alignment::Center);
+    for part in right {
+        line = line.push(part);
+    }
+    // 10 + 23.2 + 8, rounded: the list below starts on a whole pixel,
+    // where the folds' pieces meet without a seam.
+    container(line)
+        .padding(Padding::default().left(12.0).right(12.0).top(10.0))
+        .height(HEAD)
+        .into()
+}
+
 impl Place {
     /// Its name: the list's title, the sidebar's place.
     pub fn title(self, lang: Lang) -> &'static str {
@@ -58,6 +93,8 @@ impl Place {
             Place::AllMail => words::ALL_MAIL.get(lang),
             Place::SetApart => words::SET_APART.get(lang),
             Place::Later => owl_words::later::TITLE.get(lang),
+            Place::Drafts => words::DRAFTS.get(lang),
+            Place::Outbox => words::OUTBOX.get(lang),
         }
     }
 }
@@ -114,34 +151,23 @@ pub struct Context<'a> {
     pub picker: Option<&'a Picker>,
     /// What the account's server lets the window offer.
     pub offers: Offers,
+    /// The account's drafts here: a row's "brouillon en cours".
+    pub drafts: Option<&'a crate::sending::Kept>,
 }
 
 impl List {
     pub fn view<'a>(&'a self, cx: Context<'a>) -> Element<'a, Message> {
         let look = cx.look;
         let t = look.t;
-        let title = row![
-            ui::text(self.place.title(cx.lang))
-                .size(16.0)
-                .font(fonts::MANROPE_EXTRABOLD)
-                .color(t.text),
-            ui::text(cx.account)
-                .size(12.0)
-                .font(fonts::MANROPE_SEMIBOLD)
-                .color(t.faint),
-        ]
-        .spacing(6)
-        .align_y(Alignment::Center);
-        let mut title = row![title, Space::new().width(Length::Fill)]
-            .spacing(8)
-            .align_y(Alignment::Center);
+        let mut right: Vec<Element<'a, Message>> = Vec::new();
         if self.conversations().next().is_some() {
             let all = self.all_checked();
             if all && self.over_most() {
-                title = title.push(
+                right.push(
                     ui::text(triage::NEWEST.get(cx.lang))
                         .size(12.0)
-                        .color(t.faint),
+                        .color(t.faint)
+                        .into(),
                 );
             }
             let words = if all {
@@ -149,18 +175,14 @@ impl List {
             } else {
                 triage::CHECK_ALL
             };
-            title = title.push(ui::check_all(
+            right.push(ui::check_all(
                 look,
                 words.get(cx.lang),
                 all,
                 Message::CheckAll,
             ));
         }
-        // 10 + 23.2 + 8, rounded: the list below starts on a whole pixel,
-        // where the folds' pieces meet without a seam.
-        let head = container(title)
-            .padding(Padding::default().left(12.0).right(12.0).top(10.0))
-            .height(HEAD);
+        let head = head(look, self.place.title(cx.lang), cx.account, right);
         let range = self.on_screen();
         let body = ui::virtual_list(
             look,
@@ -325,6 +347,22 @@ impl List {
                 range: false,
             },
         );
+        let r = match cx.drafts.and_then(|k| k.draft_in(row.conversation)) {
+            Some(draft) => r
+                .chip_pressed(
+                    chip::Kind::Draft,
+                    words::DRAFT.get(cx.lang),
+                    Message::OpenDraft {
+                        draft: draft.id,
+                        conversation: row.conversation,
+                    },
+                )
+                .tagline(Some(words::draft_saved(
+                    cx.lang,
+                    saved_when(cx.lang, &self.clock, draft.saved_at),
+                ))),
+            None => r,
+        };
         let r = with_actions(
             r,
             row,
@@ -342,6 +380,18 @@ impl List {
             .into(),
             None => r.into(),
         }
+    }
+}
+
+/// When a draft was saved, as its row says it: "8:52" today, else "hier
+/// 17:48".
+pub(crate) fn saved_when(lang: Lang, clock: &Clock, at: i64) -> String {
+    let at = clock.local(at);
+    let today = clock.today();
+    if at.day >= today {
+        when::time(lang, at)
+    } else {
+        format!("{} {}", when::short(lang, at, today), when::time(lang, at))
     }
 }
 

@@ -1,7 +1,8 @@
 //! The window's keys (window-reading.md, section 12): the list's and the
-//! reader's, triage's (triage.md, section 6), `/` for the search's field, Alt+1…9 for the accounts.
+//! reader's, triage's (triage.md, section 6), writing's (writing.md,
+//! section 8), `/` for the search's field, Alt+1…9 for the accounts.
 
-use super::Message;
+use super::{Message, Write};
 use crate::{list, reader, search, sheets, triage};
 
 /// The list's and the reader's keys (section 12), without a modifier but
@@ -41,6 +42,15 @@ pub(super) fn key(event: iced::keyboard::Event) -> Option<Message> {
         return Some(Message::Triage(triage::Msg::Later(crate::later::Msg::Key(
             rank,
         ))));
+    }
+    // Writing (writing.md, section 8); `a` is `* a` after a star, else À
+    // tous: triage tells them apart.
+    let write = |write| Some(Message::Write(write));
+    match key.as_ref() {
+        Key::Character("c") => return write(Write::New),
+        Key::Character("r") => return write(Write::Reply),
+        Key::Character("f") => return write(Write::Forward),
+        _ => {}
     }
     let triage = |key| Some(Message::Triage(triage::Msg::Key(key)));
     match key.as_ref() {
@@ -174,6 +184,25 @@ mod tests {
             Some(Message::Sheet(sheets::Msg::OpenKeys))
         ));
         assert!(key(pressed("?", Modifiers::CTRL)).is_none());
+    }
+
+    #[test]
+    fn c_r_f_write_and_a_is_left_to_triage() {
+        for (c, write) in [
+            ("c", Write::New),
+            ("r", Write::Reply),
+            ("f", Write::Forward),
+        ] {
+            assert!(
+                matches!(key(pressed(c, Modifiers::empty())), Some(Message::Write(w)) if w == write),
+                "{c}"
+            );
+        }
+        // `a` is `* a` after a star, else À tous: triage tells them apart.
+        assert!(matches!(
+            key(pressed("a", Modifiers::empty())),
+            Some(Message::Triage(triage::Msg::Key(triage::Key::All)))
+        ));
     }
 
     #[test]

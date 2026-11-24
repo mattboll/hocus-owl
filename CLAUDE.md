@@ -571,6 +571,17 @@ user's press or Ctrl+Enter. Its tests are `composer::` (a fake
 background process that keeps each draft request with when it came,
 `FakeDaemon::open_as` and `drafts`); its screenshots `shots::the_composer`.
 
+Writing's places (writing.md sections 6 and 8, `owl-window/src/sending/`,
+`src/app/writing.rs`, the kit's `ui::outbox_bar` and `ui::reply`):
+Nouveau message and `c`, the reader's Répondre `r`, À tous `a` (`* a`
+still checks all), Transférer `f`, Brouillons and a row's "brouillon en
+cours", the outbox's bars at the window's foot (fed by the link's `outbox`
+events, their buttons its `outbox` requests; `z` in a hold is `outbox`
+`cancel`), Boîte d'envoi, "Ta réponse · <état>". Its tests are
+`writing::` (the fake answers `outbox`; a test moves an entry with an
+`Event::Outbox` and the countdown with `sending::Msg::Tick`); its
+screenshots `shots::the_places_of_writing`.
+
 `read_only::` runs every flow of the window over the bench's Dovecot and
 ends with each HIGHESTMODSEQ and flag unchanged and the journals empty.
 The reader process runs under the window; one that cannot enter its

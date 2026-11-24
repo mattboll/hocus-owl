@@ -17,6 +17,14 @@ impl Sidebar {
     pub fn accessible(&self, cx: Context<'_>, acts: &mut Acts<Message>) -> Node {
         let lang = cx.lang;
         let mut side = Node::new("sidebar", Role::Group, words::ACCOUNTS.get(lang));
+        if cx
+            .current
+            .and_then(|id| cx.accounts.iter().find(|a| &a.id == id))
+            .is_some_and(|a| group_of(a) != Group::Kept)
+        {
+            let new = Node::new("new-message", Role::Button, words::NEW_MESSAGE.get(lang));
+            side = side.child(acts.click(new, Message::NewMessage));
+        }
         let add = Node::new("add-account", Role::Button, words::ADD_ACCOUNT.get(lang));
         side = side.child(acts.click(add, Message::AddAccount));
         let accounts = in_order(cx.accounts);
@@ -60,9 +68,13 @@ impl Sidebar {
         let mut places = vec![
             (Place::Inbox, counts.inbox.unread, true),
             (Place::Later, counts.later, false),
+            (Place::Drafts, cx.drafts, false),
             (Place::Sent, 0, false),
-            (Place::AllMail, counts.all_mail, false),
         ];
+        if cx.waiting > 0 {
+            places.push((Place::Outbox, cx.waiting, false));
+        }
+        places.push((Place::AllMail, counts.all_mail, false));
         if account.agents_read == AgentsRead::AllButSetApart && counts.set_apart > 0 {
             places.push((Place::SetApart, counts.set_apart, false));
         }

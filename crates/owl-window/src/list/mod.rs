@@ -12,11 +12,11 @@ mod described;
 mod view;
 
 pub(crate) use described::{batch_bar as batch_described, row_tools, row_words};
-pub(crate) use view::reason;
 pub(crate) use view::{
     Batch, Shown, batch_bar, conversation_row, first_act, refused_words, with_actions,
 };
 pub use view::{Context, WIDTH, pane};
+pub(crate) use view::{head, reason};
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -48,17 +48,30 @@ pub enum Place {
     SetApart,
     /// "Plus tard": what is set aside, soonest first.
     Later,
+    /// Brouillons: the account's drafts (writing.md, section 8), drawn by
+    /// [`crate::sending`], not a list of conversations.
+    Drafts,
+    /// Boîte d'envoi, while something waits (section 6): the same.
+    Outbox,
 }
 
 impl Place {
-    fn list(self) -> owl_store::List {
-        match self {
+    /// The store's list of conversations it shows; none for the places
+    /// of writing.
+    fn list(self) -> Option<owl_store::List> {
+        Some(match self {
             Place::Inbox => owl_store::List::Inbox,
             Place::Sent => owl_store::List::Sent,
             Place::AllMail => owl_store::List::AllMail,
             Place::SetApart => owl_store::List::SetApart,
             Place::Later => owl_store::List::Later,
-        }
+            Place::Drafts | Place::Outbox => return None,
+        })
+    }
+
+    /// Brouillons or Boîte d'envoi: drawn by [`crate::sending`].
+    pub fn writing(self) -> bool {
+        self.list().is_none()
     }
 }
 
@@ -178,6 +191,12 @@ pub enum Message {
     Later(crate::later::Msg),
     /// The batch bar's "Corbeille": the window asks first.
     Trash,
+    /// A row's "brouillon en cours": the window opens the draft, under its
+    /// conversation.
+    OpenDraft {
+        draft: owl_types::DraftId,
+        conversation: ConversationId,
+    },
 }
 
 /// The list's scrollable, for the keys to scroll it.
@@ -344,6 +363,12 @@ impl List {
             .collect()
     }
 
+    /// A conversation opened from elsewhere than the list's rows (a reply's
+    /// draft in Brouillons): the reader shows it, the cursor stays.
+    pub fn open_elsewhere(&mut self, opened: Opened) {
+        self.opened = Some(opened);
+    }
+
     /// A gesture took `conversations` out of the list: once it is read
     /// again without the open one, the next one down opens (the previous
     /// at its end), as the mockup does.
@@ -444,10 +469,12 @@ impl List {
         let Some(store) = self.store.clone() else {
             return Task::none();
         };
+        let Some(list) = self.place.list() else {
+            return Task::none();
+        };
         self.generation += 1;
         self.reading = Read::Running;
         let generation = self.generation;
-        let list = self.place.list();
         let apart = self.apart.clone();
         Task::perform(
             async move {
@@ -540,9 +567,11 @@ impl List {
                 Task::none()
             }
             // The window sends them, keeps the picker, asks for the Trash.
-            Message::Act(..) | Message::ArchiveFold(_) | Message::Later(_) | Message::Trash => {
-                Task::none()
-            }
+            Message::Act(..)
+            | Message::ArchiveFold(_)
+            | Message::Later(_)
+            | Message::Trash
+            | Message::OpenDraft { .. } => Task::none(),
         }
     }
 

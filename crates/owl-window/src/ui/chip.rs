@@ -1,6 +1,7 @@
 //! `Chip`: a row's chip ("suspect", "pas pour les agents", "plus sur
 //! Gmail · gardé ici"; the mockup's `.chip`), a search's part with its
 //! ✕ (`.qchip`), and a name the user keeps in a list, with its ✕ (`.rc`).
+//! A row's chip may be pressed: a draft's opens it.
 
 use iced::widget::{button, container, row, text};
 use iced::{Alignment, Border, Element, Padding};
@@ -24,6 +25,11 @@ pub enum Kind {
     Back,
     /// Set aside ("revient demain 9:00"): `.c-later`.
     Later,
+    /// A draft ("brouillon en cours", "nouveau message"): `.c-draft`, on
+    /// the account's wash, a pen.
+    Draft,
+    /// A message not sent yet ("en attente d'envoi"): `.c-wait`.
+    Outbox,
 }
 
 pub fn chip<'a, Message: 'a>(
@@ -81,6 +87,22 @@ pub fn chip<'a, Message: 'a>(
             Some(Icon::Clock),
             7.0,
         ),
+        Kind::Draft => (
+            look.accent.text,
+            fonts::MANROPE_BOLD,
+            Some(look.accent.bg),
+            None,
+            Some(Icon::Pen),
+            7.0,
+        ),
+        Kind::Outbox => (
+            t.you_t,
+            fonts::MANROPE_BOLD,
+            Some(t.you_bg),
+            None,
+            None,
+            7.0,
+        ),
     };
     let mut content = row![].spacing(4).align_y(Alignment::Center);
     if let Some(m) = mark {
@@ -102,6 +124,26 @@ pub fn chip<'a, Message: 'a>(
                 None => Border::default().rounded(10.0),
             },
             ..container::Style::default()
+        })
+        .into()
+}
+
+/// A row's chip that does something when pressed: a draft's opens it.
+pub fn pressable<'a, Message: Clone + 'a>(
+    look: Look,
+    kind: Kind,
+    words: impl Into<String>,
+    on_press: Message,
+) -> Element<'a, Message> {
+    let hover = look.t.hover;
+    button(chip(look, kind, words))
+        .padding(0)
+        .on_press(on_press)
+        .style(move |_, status| button::Style {
+            background: matches!(status, button::Status::Hovered | button::Status::Pressed)
+                .then(|| hover.into()),
+            border: Border::default().rounded(10.0),
+            ..button::Style::default()
         })
         .into()
 }

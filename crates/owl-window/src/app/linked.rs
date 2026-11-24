@@ -112,6 +112,7 @@ impl Window {
                 let known: Vec<AccountId> = self.accounts.iter().map(|a| a.id.clone()).collect();
                 self.stores.retain(|id, _| known.contains(id));
                 self.sidebar.keep_only(&known);
+                self.sending.keep_only(&known);
                 // Another account, its inbox; the same, read again: its
                 // rights may have changed what is set apart, and which
                 // senders' images show.
@@ -195,9 +196,9 @@ impl Window {
                 Task::none()
             }
             // The composer's foot; the rows follow the store through
-            // `changed`. The outbox's bar comes with ticket 11.
+            // `changed`.
             Event::Draft(draft) => self.on_composer(crate::composer::Msg::Changed(*draft)),
-            Event::Outbox(_) => Task::none(),
+            Event::Outbox(outbox) => self.on_sending(crate::sending::Msg::Event(outbox)),
         }
     }
 

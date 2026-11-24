@@ -682,6 +682,34 @@ As built (MVP, 2026-11-23: Gmail only, no draft on the server):
 - A send stuck while the window is closed is said by a notification in
   Sprint 8; in Sprint 7 the window says it when opened.
 
+As built (ticket 11, MVP):
+
+- Each bar's second line names the message, "à <qui> · <objet>", in
+  every state (not the mockup's explaining sentences: no filler).
+  `submitting` and `accepted` both say "Envoi en cours…". `queued` and
+  `deferred` say "…: pas de réseau" while the account is offline,
+  "…: <Travail> doit être reconnecté" while it needs signing in, else
+  "En attente d'envoi".
+- The countdown runs from the event's `hold_ms` (or Envoyer's answer) on
+  the monotonic clock; at zero the bar says "Envoi en cours…" without
+  Annuler until the next event. The window reads each account's outbox
+  once at start: what is still going gets its bar (a held one counted from
+  10 s again, as the sender does). "Envoyé à 8:53" goes after 6 seconds.
+- Annuler and Rouvrir en brouillon bring the draft back in its composer;
+  (Le) Garder en brouillon leaves it in Brouillons. `z` during a hold
+  sends `outbox {cancel}` for the newest held bar (not `undo`); an
+  `undo` answer naming an `entry` does the same, without a toast.
+- "Ta réponse · <état>" uses the short words ("en attente d'envoi",
+  "envoi incertain, vérification dans Envoyés"…); while held, neither it
+  nor "Répondre à <prénom>…" shows (the bar says the hold). iced draws
+  no dashed border: the line's frame is the account's line, solid.
+- Boîte d'envoi's rows say each one's state on a chip; their actions are
+  the bars' (not repeated on the rows).
+- The banner counts the messages that leave by themselves (`queued`,
+  `deferred`) with the gestures: "1 message et 2 gestes attendent ici et
+  partiront au retour du réseau". Drafts stay here in the MVP and never
+  leave: they are not counted.
+
 ## 7. Agents' drafts through MCP (S25)
 
 **The right**: the account's "Ce qu'ils peuvent faire" gains, between
@@ -785,6 +813,29 @@ and another computer knows it only as a draft.
 - **Settings** of an account gain, under its name: **Nom affiché**
   (section 5), **Signature** (one plain text per account), and for a plain server
   **Envoi** (`smtp`, as found) and where drafts live.
+
+As built (ticket 11, MVP: drafts on this machine only):
+
+- Nouveau message is not offered on a kept copy (no server to send
+  from); `c` neither. `r`, `a`, `f` act on what the reader shows; `a`
+  after `*` still checks all.
+- Brouillons lists our drafts the user sees, newest saved first; their
+  chip is "accroché à sa conversation" (a reply's or a forward's) or
+  "nouveau message". Agents' drafts, drafts written elsewhere and
+  conflicts have no row nor chip yet (deferred with drafts on the
+  server); a conversation's row takes its chip from our drafts only (the
+  store's drafted conversations). A reply's row opens its conversation in
+  the reader, Brouillons staying in the list's place, the composer under
+  it. Its head has the mockup's "Nouveau message"; empty, "Aucun
+  brouillon" alone.
+- The row's chip "brouillon en cours" is pressed to open the draft, its
+  line "enregistré <quand>" ("8:52" today, "hier 17:48" before).
+- The toolbar's Répondre, À tous and Transférer answer the
+  conversation's newest message not the user's (`message` left to the
+  background process); a message's own "Répondre" in its head is not
+  built. The toolbar wraps as the mockup's `.rtool` does.
+- "Répondre à <prénom>…" names the last mail's sender's first word.
+- `mailto:` links are deferred (the MVP cut).
 
 ## 9. What the window shows, in place
 

@@ -65,7 +65,7 @@ impl Pump {
 }
 
 /// The world, linked to a fake; Travail's seeded mail by file name.
-async fn world(
+pub async fn world(
     bench: &Bench,
     desktop: Desktop,
 ) -> (Window, FakeDaemon, Linked, Vec<(String, LocalId)>) {
@@ -105,7 +105,7 @@ async fn open(pump: &mut Pump, window: &mut Window, open: Open) {
 }
 
 /// What pressing `what` gives, in the window drawn now.
-fn clicked(window: &Window, what: &str) -> Vec<Message> {
+pub fn clicked(window: &Window, what: &str) -> Vec<Message> {
     let mut ui = simulator(window, (1280.0, 800.0));
     ui.click(what)
         .unwrap_or_else(|e| panic!("nothing to press: {e}"));
@@ -141,11 +141,11 @@ fn ctrl(window: &Window, field: iced::widget::Id, c: &str, shift: bool) -> Vec<M
     ui.into_messages().collect()
 }
 
-fn shows(window: &Window, words: &str) -> bool {
+pub fn shows(window: &Window, words: &str) -> bool {
     simulator(window, (1280.0, 800.0)).find(words).is_ok()
 }
 
-async fn apply(pump: &mut Pump, window: &mut Window, messages: Vec<Message>) {
+pub async fn apply(pump: &mut Pump, window: &mut Window, messages: Vec<Message>) {
     for message in messages {
         pump.send(window, message);
     }
@@ -153,7 +153,7 @@ async fn apply(pump: &mut Pump, window: &mut Window, messages: Vec<Message>) {
 }
 
 /// The composer's requests' names, in order.
-fn asked(fake: &FakeDaemon) -> Vec<String> {
+pub fn asked(fake: &FakeDaemon) -> Vec<String> {
     fake.drafts()
         .iter()
         .map(|(_, r)| {
@@ -165,6 +165,7 @@ fn asked(fake: &FakeDaemon) -> Vec<String> {
                 Request::DraftClose { .. } => "close",
                 Request::DraftDiscard { .. } => "discard",
                 Request::Send { .. } => "send",
+                Request::Outbox { .. } => "outbox",
                 _ => "other",
             }
             .to_owned()

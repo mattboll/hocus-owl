@@ -12,6 +12,7 @@ mod keys;
 mod linked;
 mod triaging;
 mod view;
+mod writing;
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -31,6 +32,7 @@ use crate::list::{self, List, Place};
 use crate::portal;
 use crate::reader::{self, Reader};
 use crate::search::{self, Search};
+use crate::sending::{self, Sending};
 use crate::sheets::{self, Sheets};
 use crate::sidebar::{self, Sidebar};
 use crate::states::{AccountState, Action};
@@ -123,6 +125,21 @@ pub enum Message {
     Triage(crate::triage::Msg),
     /// The composer's: opened with [`composer::Msg::Open`].
     Composer(composer::Msg),
+    /// Brouillons, the outbox's bars, Boîte d'envoi.
+    Sending(sending::Msg),
+    /// `c`, `r`, `a`, `f`: a new message, or an answer to what the reader
+    /// shows.
+    Write(Write),
+}
+
+/// What a writing key opens (writing.md, section 8).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Write {
+    /// `c`: from the account shown.
+    New,
+    Reply,
+    ReplyAll,
+    Forward,
 }
 
 /// What comes of the accessibility bridge.
@@ -174,6 +191,7 @@ pub struct Window {
     accessible: Option<Accessible>,
     triage: triaging::Triaging,
     composing: Composing,
+    sending: Sending,
 }
 
 impl Window {
@@ -216,6 +234,7 @@ impl Window {
             accessible: None,
             triage: triaging::Triaging::default(),
             composing: Composing::default(),
+            sending: Sending::default(),
         };
         (window, Task::none())
     }
@@ -340,6 +359,11 @@ impl Window {
             ),
             _ => None,
         }));
+        if self.sending.ticking() {
+            all.push(
+                iced::time::every(sending::TICK).map(|at| Message::Sending(sending::Msg::Tick(at))),
+            );
+        }
         if self.triage.toast.is_some() {
             all.push(
                 iced::time::every(crate::triage::TICK)
@@ -453,6 +477,10 @@ impl Window {
             }
             Message::Composer(msg) => self.on_composer(msg),
             Message::Reader(reader::Msg::Compose(msg)) => self.on_composer(*msg),
+            Message::Sending(msg) => self.on_sending(msg),
+            // A sheet open takes the keyboard.
+            Message::Write(_) if self.sheets.is_open() || self.triage_modal() => Task::none(),
+            Message::Write(write) => self.write(write),
             // Escape, out of the composer's fields: it closes.
             Message::List(list::Message::Key(list::Key::Back)) if self.composing.is_open() => {
                 self.on_composer(composer::Msg::Close)
@@ -461,6 +489,17 @@ impl Window {
                 self.on_triage(crate::triage::Msg::Later(msg))
             }
             Message::List(list::Message::Trash) => self.ask_trash(),
+            Message::List(list::Message::OpenDraft {
+                draft,
+                conversation,
+            }) => match self.list.account().cloned() {
+                Some(account) => self.on_sending(sending::Msg::OpenDraft {
+                    account,
+                    draft,
+                    conversation: Some(conversation),
+                }),
+                None => Task::none(),
+            },
             Message::List(list::Message::ArchiveFold(source)) => self.archive_fold(&source),
             // The reader's sheet or popover first: Escape closes it.
             Message::List(list::Message::Key(list::Key::Back)) if self.reader.modal() => {
@@ -628,6 +667,7 @@ impl Window {
     fn on_sidebar(&mut self, message: sidebar::Message) -> Task<Message> {
         match message {
             sidebar::Message::Room(account) => self.select(account),
+            sidebar::Message::NewMessage => self.write(Write::New),
             sidebar::Message::Place(place) => self.show_place(place),
             sidebar::Message::Settings(account) => Task::done(Message::Settings(account)),
             sidebar::Message::AddAccount => Task::done(Message::Sheet(sheets::Msg::OpenAdd)),
@@ -770,15 +810,21 @@ impl Window {
         )
     }
 
-    /// The counts of `account` read again.
+    /// The counts of `account` read again, its drafts and its outbox.
     fn recount(&mut self, account: &AccountId) -> Task<Message> {
         let Some(store) = self.store(account).cloned() else {
             return Task::none();
         };
         let apart = self.rights(account).and_then(agents_apart);
-        self.sidebar
+        let kept = self
+            .sending
+            .read(account.clone(), store.clone())
+            .map(Message::Sending);
+        let counted = self
+            .sidebar
             .count(account.clone(), store, apart)
-            .map(Message::Sidebar)
+            .map(Message::Sidebar);
+        Task::batch([counted, kept])
     }
 
     /// A sheet's message; the account and the list it names shown once
@@ -866,6 +912,11 @@ impl Window {
                 .as_ref()
                 .filter(|p| p.from == crate::later::From::Reader),
             offers: self.offers(&reading.id),
+            writes: self.writes(&reading.id),
+            going: self
+                .reader
+                .shown()
+                .and_then(|shown| self.sending.going_in(&shown.account, shown.conversation)),
         }
     }
 
@@ -918,6 +969,13 @@ impl Window {
     }
 
     fn side_context(&self, look: Look) -> sidebar::Context<'_> {
+        let (drafts, waiting) = match &self.current {
+            Some(account) => (
+                self.sending.drafts(account),
+                self.sending.waiting(account).len() as u64,
+            ),
+            None => (0, 0),
+        };
         sidebar::Context {
             look,
             lang: self.lang,
@@ -925,6 +983,8 @@ impl Window {
             states: &self.states,
             current: self.current.as_ref(),
             place: self.list.place(),
+            drafts,
+            waiting,
         }
     }
 
