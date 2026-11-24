@@ -226,7 +226,7 @@ pub struct Built {
 pub fn new_message_id(from: &Mailbox) -> Result<String, Refusal> {
     let domain = from
         .domain()
-        .filter(|_| valid_address(&from.address))
+        .filter(|_| owl_types::address::valid(&from.address))
         .ok_or_else(|| Refusal::BadAddress {
             address: from.address.clone(),
         })?;
@@ -248,12 +248,12 @@ pub fn check(draft: &Draft, limits: &Limits) -> Result<Envelope, Refusal> {
     let bad = |m: &Mailbox| Refusal::BadAddress {
         address: m.address.clone(),
     };
-    if !valid_address(&draft.from.address) {
+    if !owl_types::address::valid(&draft.from.address) {
         return Err(bad(&draft.from));
     }
     let mut recipients: Vec<String> = Vec::new();
     for mailbox in draft.to.iter().chain(&draft.cc).chain(&draft.bcc) {
-        if !valid_address(&mailbox.address) {
+        if !owl_types::address::valid(&mailbox.address) {
             return Err(bad(mailbox));
         }
         if !recipients
@@ -401,62 +401,4 @@ fn one_line(text: &str) -> String {
     text.chars()
         .map(|c| if c.is_control() { ' ' } else { c })
         .collect()
-}
-
-/// An address as a header and SMTP take it: ASCII, one `@`, a local part
-/// of atom characters and dots, a domain of dotted labels. Quoted local
-/// parts and international addresses are refused rather than written
-/// wrong.
-fn valid_address(address: &str) -> bool {
-    let Some((local, domain)) = address.rsplit_once('@') else {
-        return false;
-    };
-    let atom = |c: char| c.is_ascii_alphanumeric() || "!#$%&'*+-/=?^_`{|}~.".contains(c);
-    let label = |l: &str| {
-        !l.is_empty()
-            && l.len() <= 63
-            && !l.starts_with('-')
-            && !l.ends_with('-')
-            && l.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
-    };
-    !local.is_empty()
-        && local.len() <= 64
-        && local.chars().all(atom)
-        && !local.starts_with('.')
-        && !local.ends_with('.')
-        && !local.contains("..")
-        && domain.len() <= 253
-        && domain.contains('.')
-        && domain.split('.').all(label)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn addresses_that_parse() {
-        for good in [
-            "ana@example.com",
-            "a.b+tag@x.example",
-            "o'neil@mail.example",
-        ] {
-            assert!(valid_address(good), "{good}");
-        }
-        for bad in [
-            "ana",
-            "@example.com",
-            "ana@",
-            "ana@localhost",
-            "ana@exa mple.com",
-            "a..b@example.com",
-            ".a@example.com",
-            "\"a b\"@example.com",
-            "anaïs@example.com",
-            "ana@-x.example",
-            "ana@example.com\r\nBcc: z@z.example",
-        ] {
-            assert!(!valid_address(bad), "{bad}");
-        }
-    }
 }
