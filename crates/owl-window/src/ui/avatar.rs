@@ -132,7 +132,7 @@ impl<'a, Message: 'a> From<Avatar> for Element<'a, Message> {
         // 12 of 30, 10.5 of 24, 9 of 20.
         let font_size = (a.size * 0.4).max(9.0);
         let inside: Element<'a, Message> = match a.glyph {
-            Some(glyph) => crate::ui::icon(glyph, (a.size * 0.47).round(), ink),
+            Some(glyph) => crate::ui::icon(glyph, a.size * 0.47, ink),
             None => text(a.initials)
                 .size(font_size)
                 .font(fonts::MANROPE_EXTRABOLD)
