@@ -311,8 +311,8 @@ a day at 9:00 only): `1` "Ce soir" 18:00 (before 17:00 only), `2`
 "Demain matin" 9:00, `3` "La semaine prochaine" Monday 9:00, each with
 its date in words, and `4` **"Choisir le jour et l'heure…"**. The keys
 are fixed: after 17:00, "Ce soir" is absent and `1` does nothing, so
-`4` is always the chooser (choice to confirm; Sprint 6 numbers the lines
-in order). No date is read from booking data: the chooser covers S13.
+`4` is always the chooser (the maintainer's choice, 2026-11-24; Sprint 6
+numbers the lines in order). No date is read from booking data: the chooser covers S13.
 Its foot says the one fact the user must know: "Revient quand hocus-owl
 tourne ; si l'ordinateur est éteint à l'heure dite, au démarrage
 suivant, marqué en retard" (SYNC-35).
@@ -730,6 +730,11 @@ The maintainer's answers of 2026-11-22.
 11. **"Non lu" keeps the conversation at the top** until it is opened or archived; the picker has no "Dans 2 minutes".
 12. **No importance rules**: "Toujours important" and "Jamais important" are dropped ("complexité inutile, géré avec l'assistant"). Important = written to you directly, or an agent's `Marqué important`, which "Pas important" removes.
 
+The maintainer's choices of 2026-11-24 (#129):
+
+13. **The picker's chooser**: a calendar, four hours (9:00, 12:00, 14:00, 18:00) and a typed one; a time already past today means that hour tomorrow, the button saying so first.
+14. **The picker's keys are fixed**: `4` is always the chooser; `1` does nothing after 17:00.
+
 ## Choices to confirm
 
 1. A gesture acts on whole conversations, as the phone does; new mail in an archived conversation brings it back.
@@ -741,5 +746,3 @@ The maintainer's answers of 2026-11-22.
 7. On a server without UIDPLUS, Ranger, Plus tard and Corbeille are absent for that account; without `\Trash`, no Corbeille.
 8. Labels through MCP exist on Gmail accounts only in Sprint 6.
 9. Gestures go out on the watch connection (IDLE interrupted), so they never wait for the copy.
-10. (#129) The picker's chooser: a calendar, four hours (9:00, 12:00, 14:00, 18:00) and a typed one; a time already past today means that hour tomorrow, the button saying so first.
-11. (#129) The picker's keys are fixed (`4` is always the chooser; `1` does nothing after 17:00).

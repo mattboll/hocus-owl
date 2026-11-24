@@ -2569,7 +2569,7 @@ function arrive(id, o = {}) {
 // A click on it opens the conversation; its two buttons are gestures, with their undo.
 function mailNote(c, o = {}) {
   const many = S.accounts.filter(id => S.modes[id] === 'notify').length > 1;
-  return { acct: c.acct, conv: c.id, owl: true, open: 'open', title: c.from + (many ? ' · ' + acct(c.acct).name : ''), body: apartOn(c) ? '' : c.subj, ttl: o.ttl || 9, acts: [['later', 'Demain 9:00'], ['archive', 'Ranger']] };
+  return { acct: c.acct, conv: c.id, owl: true, open: 'open', title: c.from + (many ? ' · ' + acct(c.acct).name : ''), body: apartOn(c) ? '' : c.subj, ttl: o.ttl || 9, acts: [['later', 'Dans 3 h'], ['archive', 'Ranger']] };
 }
 // Several at once (a catch-up after a start or a resume): one notification for the account, opening its inbox.
 function groupNote(a, cs) {
@@ -2579,18 +2579,21 @@ function groupNote(a, cs) {
 function courrierNotify(b) {
   b.courrier = true; bubble(b);
   S.bell.forEach(n => { n.fresh = false; });
-  S.bell.unshift({ id: 'm' + b.id, app: 'hocus-owl', title: b.title, body: b.body, courrier: true, fresh: true });
+  S.bell.unshift({ id: 'm' + b.id, acct: b.acct, app: 'hocus-owl', title: b.title, body: b.body, courrier: true, fresh: true });
   S.bellNote = null; renderBar();
 }
-// hocus-owl closes its own notifications once its window is looked at (CloseNotification).
-function courrierSeen(quiet) {
-  const had = S.bell.filter(n => n.courrier).length + S.bubbles.filter(b => b.courrier).length;
+// hocus-owl closes its own notifications once its window shows their account (CloseNotification):
+// the account shown only; another account's stay until it is shown (the maintainer's choice, 2026-11-24).
+function courrierSeen(quiet, a = S.acct) {
+  const mine = x => x.courrier && (a === '*' || x.acct === a);
+  const had = S.bell.filter(mine).length + S.bubbles.filter(mine).length;
   if (!had) return;
-  S.bubbles.filter(b => b.courrier).forEach(b => dropBubble(b.id));
-  S.bell = S.bell.filter(n => !n.courrier);
-  S.bellNote = 'hocus-owl a retiré ses notifications : tu regardes tes mails. Le reste reste.';
+  S.bubbles.filter(mine).forEach(b => dropBubble(b.id));
+  S.bell = S.bell.filter(n => !mine(n));
+  const name = a === '*' ? '' : ' de ' + acct(a).name;
+  S.bellNote = `hocus-owl a retiré ses notifications${name} : tu les regardes. Le reste reste.`;
   renderBar();
-  if (!quiet) toast('hocus-owl a retiré ses notifications', 'Sa bulle et son entrée dans la cloche sont parties d\'elles-mêmes : tu regardes tes mails. La cloche ne garde que le reste (ici, Slack).');
+  if (!quiet) toast(`hocus-owl a retiré ses notifications${name}`, 'Leurs bulles et leurs entrées dans la cloche sont parties d\'elles-mêmes. La cloche garde le reste : les autres applications, et les autres comptes jusqu\'à ce que tu les ouvres.');
 }
 function bubble(b) {
   b.id = 'b' + (++uid);
@@ -2629,6 +2632,7 @@ function setAcct(id) {
   if (!S.accounts.includes(id)) return;
   if (S.comp) closeComposer();
   S.acct = id; S.sel = null; S.checked.clear(); S.pop = null;
+  courrierSeen(false, id); // the window now shows this account: its notifications go
   if (S.folder === 'search' && S.qScope !== 'all') S.qScope = id;
   if (S.folder === 'apart' && S.ai[id] !== 'most') S.folder = 'inbox';
   S.linkHover = null;
@@ -2716,11 +2720,12 @@ sc(4, 'Une connexion qui expire', 'Google refuse Perso. La fenêtre dit lequel, 
   () => { S.acct = 'perso'; Object.assign(S.sync.perso, { st: 'signin', why: 'goa-attention' }); if (!R5()) { jadd('Ranger', '« Club de voile : assemblée générale »', 'pend', 'Attend la reconnexion du compte'); jadd('Plus tard', '« Réservation confirmée », lun. 30 nov., 9:00', 'pend', 'Attend la reconnexion du compte'); S.journal.forEach(j => { j.fresh = false; }); } },
   [['Se reconnecter', () => { S.modal = { type: 'reauth', id: 'perso' }; renderModal(); }], ['Plus dans GNOME', () => s4('signin', 'goa-missing')], ['Courrier coupé dans GNOME', () => s4('signin', 'goa-mailoff')], ['Mot de passe d\'application refusé', () => { S.method.perso = 'app'; s4('signin', 'app-refused'); }],
    ['IMAP coupé dans Gmail', () => s4('action')], ['Pas de comptes GNOME ici', () => s4('unavailable')], ['Trop de connexions', () => s4('retry', 'conns')], ['Certificat refusé', () => s4('retry', 'cert')], ['Un bug', () => s4('error')]]);
-sc(5, 'Une personne t\'écrit', 'Gérard t\'écrit directement : son mail a le point rouge, l\'icône de hocus-owl dans la barre passe au rouge, et une bulle part. Elle s\'en va seule ; son entrée reste dans la cloche, à côté de Slack, jusqu\'à ce que tu regardes tes mails. Ouvre hocus-owl : hocus-owl retire sa bulle et son entrée lui-même. La cloche ne garde que le reste. La bulle dit qui t\'écrit et l\'objet, jamais le texte. Un clic dessus ouvre la conversation ; « Demain 9:00 » et « Ranger » sont des gestes comme dans la fenêtre, qui s\'annulent. Au démarrage, plusieurs d\'un coup n\'en font qu\'une.',
+sc(5, 'Une personne t\'écrit', 'Gérard t\'écrit directement : son mail a le point rouge, l\'icône de hocus-owl dans la barre passe au rouge, et une bulle part. Elle s\'en va seule ; son entrée reste dans la cloche, à côté de Slack, jusqu\'à ce que tu regardes tes mails. Ouvre hocus-owl : hocus-owl retire sa bulle et son entrée lui-même. La cloche ne garde que le reste. La bulle dit qui t\'écrit et l\'objet, jamais le texte. Un clic dessus ouvre la conversation ; « Dans 3 h » et « Ranger » sont des gestes comme dans la fenêtre, qui s\'annulent. Au démarrage, plusieurs d\'un coup n\'en font qu\'une. Ouvrir hocus-owl sur Travail retire celles de Travail seulement : celle de Perso reste jusqu\'à ce que tu ouvres Perso.',
   () => { courrierSeen(true); S.bellNote = null; hide(['w1']); later(700, () => arrive('w1', { ttl: 30 })); },
   [['Ouvrir hocus-owl', () => { S.folder = 'inbox'; renderAll(); courrierSeen(); }], ['Gérard écrit à nouveau', () => { S.bubbles = []; hide(['w1']); renderAll(); later(300, () => arrive('w1', { ttl: 30 })); }],
-   ['Cliquer la bulle', () => bubAct('w1', 'open')], ['« Ranger », dans la bulle', () => bubAct('w1', 'archive')], ['« Demain 9:00 », dans la bulle', () => bubAct('w1', 'later')],
-   ['Quatre d\'un coup, au démarrage', () => { courrierSeen(true); S.bellNote = null; S.bubbles = []; const cs = ['w1', 'w7', 'w9', 'w6'].map(cv); cs.forEach(c => { c.inbox = true; c.unread = true; c.hidden = false; }); renderAll(); later(300, () => groupNote('work', cs)); }]]);
+   ['Cliquer la bulle', () => bubAct('w1', 'open')], ['« Ranger », dans la bulle', () => bubAct('w1', 'archive')], ['« Dans 3 h », dans la bulle', () => bubAct('w1', 'later')],
+   ['Quatre d\'un coup, au démarrage', () => { courrierSeen(true, '*'); S.bellNote = null; S.bubbles = []; const cs = ['w1', 'w7', 'w9', 'w6'].map(cv); cs.forEach(c => { c.inbox = true; c.unread = true; c.hidden = false; }); renderAll(); later(300, () => groupNote('work', cs)); }],
+   ['Françoise écrit aussi, dans Perso', () => { hide(['p1']); renderAll(); later(300, () => arrive('p1', { ttl: 30 })); }]]);
 // A scenario step: a button of the conversation's notification, as the desktop would send its action.
 function bubAct(cid, k) { const b = S.bubbles.find(x => x.conv === cid && x.open); if (b) ACT.bub({ dataset: { bid: b.id, k } }); }
 sc(6, 'Les notifications des forges', 'GitHub demande une revue, GitLab mentionne Alex : ce sont des mails comme les autres. Pas de bulle, pas d\'étiquette : ils rejoignent leur lot replié, et l\'icône de la barre a un point bleu. « Revue demandée », « on te mentionne », c\'est ton assistante qui te le dira, par MCP.',
@@ -3107,10 +3112,12 @@ const ACT = {
     if (k === 'open') { setAcct(b.acct); S.folder = 'inbox'; openConv(b.conv); dropBubble(b.id); courrierSeen(); }
     else if (k === 'later' || k === 'archive') {
       const c = cv(b.conv), subj = c.subj;
-      if (k === 'later') snooze([b.conv], D(1, 9, 0)); else archive([b.conv]);
+      // Plus tard from a notification: in three hours, to the minute; the label is the day of that time
+      const at = new Date(S.now.getTime() + 3 * 36e5);
+      if (k === 'later') snooze([b.conv], at); else archive([b.conv]);
       dropBubble(b.id); S.bell = S.bell.filter(n => n.id !== 'm' + b.id); renderBar();
       // its undo: a short notification of its own, kept out of the bell; z in the window undoes it too
-      later(220, () => bubble({ acct: b.acct, owl: true, courrier: true, title: k === 'later' ? 'Revient demain 9:00' : 'Lue et rangée', body: subj, ttl: 10, acts: [['undo', 'Annuler']] }));
+      later(220, () => bubble({ acct: b.acct, owl: true, courrier: true, title: k === 'later' ? (dayDiff(at, S.now) === 0 ? `Revient à ${hm(at)}` : `Revient ${when(at)}`) : 'Lue et rangée', body: subj, ttl: 10, acts: [['undo', 'Annuler']] }));
     }
     else if (k === 'undo') { undo(); dropBubble(b.id); }
     else if (k === 'box') { setAcct(b.acct); S.folder = 'inbox'; S.sel = null; renderAll(); dropBubble(b.id); courrierSeen(); }

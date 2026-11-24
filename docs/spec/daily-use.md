@@ -1,7 +1,8 @@
 # Sprint 8: daily use
 
-Status: **draft, in part**, for the maintainer's approval. Only section
-1, **Notifications** (#139), is written here. The sprint's other
+Status: **draft, in part**. Only section 1, **Notifications** (#139),
+is written here; its choices are the maintainer's (2026-11-24, "Choices,
+confirmed" at the end). The sprint's other
 sections (the package, starting with the session, quiet hours and focus
 for S11, a sign-in that expires for S4, pruning the journal and the
 change feed) come with #136, with the mockup's "Au Sprint 8" view and
@@ -67,7 +68,7 @@ Never: an account "Dans la fenêtre seulement" or "À la demande" (S3);
 mail in Sent, Drafts, the Trash, spam, a fold; Gmail's own snooze
 bringing a mail back (S15: an old message, rule 2). A Plus tard return
 (triage.md section 8) notifies like an arrival when its conversation is
-important, and not otherwise (choice to confirm).
+important, and not otherwise.
 
 ### 1.2 One per conversation, grouped when many come at once
 
@@ -100,7 +101,7 @@ attachment's name.
 | `app_icon` | empty; hint `image-data`: the tray's owl (48 px, window-reading.md section 11's pixmap) on the account's colour |
 | `summary` | the sender's display name, else the address's domain; then " · <account's name>" when two or more accounts notify ("Gérard Lenoir · Travail") |
 | `body` | the subject as the list shows it, cut at 120 characters, its `<` `>` `&` escaped (servers may read markup); **empty for a conversation set apart** (S33's verdict, whatever the agents' setting): a mail holding a password shows its sender only |
-| `actions` | `default` (the click on the notification), `later` "Demain 9:00", `archive` "Ranger"; none when the server lacks the `actions` capability |
+| `actions` | `default` (the click on the notification), `later` "Dans 3 h", `archive` "Ranger"; none when the server lacks the `actions` capability |
 | hints | `category` `email.arrived`; `urgency` 1 (normal); `transient` false (it stays in the bell until hocus-owl closes it); `desktop-entry` `hocus-owl` once the package installs it (#136) |
 | `expire_timeout` | -1: the server's own |
 
@@ -117,11 +118,14 @@ and body are said there.
   token is the one the server's `ActivationToken` signal gives just
   before `ActionInvoked` (Notifications 1.2), so a Wayland compositor
   lets the window take the focus. Opening marks it read, as any opening
-  does (triage.md, confirmed choice 10). The window, now in front, closes
-  the rest (section 1.5).
-- **"Demain 9:00"** (`later`): the user's Plus tard to tomorrow 9:00, the
-  picker's "Demain matin" (`b 2`). A notification has no menu: one time,
-  said on its button.
+  does (triage.md, confirmed choice 10). The window, now in front on that
+  account, closes the account's others (section 1.5).
+- **"Dans 3 h"** (`later`): the user's Plus tard to three hours from
+  the click, to the minute (11:52 at 8:52). A notification has no menu:
+  one time, said on its button. The label is the day of that time:
+  `Plus tard/<tomorrow>` once it passes midnight (a click at 21:30 comes
+  back tomorrow 0:30), as the picker's chooser does (triage.md section
+  8).
 - **"Ranger"** (`archive`): "Lire et ranger" (triage.md, confirmed
   choice 9: it reads and archives).
 - Both are **the user's own gestures**, as if made in the window: one
@@ -132,8 +136,8 @@ and body are said there.
   since stays in the inbox (as a fold's "Lire et ranger", triage.md
   section 7).
 - **Their undo.** The server closes the notification when its button is
-  pressed; hocus-owl then sends a short one: "Revient demain 9:00" or
-  "Lue et rangée", the subject as body, one button **"Annuler"**,
+  pressed; hocus-owl then sends a short one: "Revient à 11:52" (or
+  "Revient demain 0:30" past midnight) or "Lue et rangée", the subject as body, one button **"Annuler"**,
   `transient` true (never in the bell), closed by hocus-owl after 10
   seconds (the toast's time). "Annuler" undoes that record (triage.md
   section 5's undo, the record named, not "the latest"); after the 10
@@ -146,10 +150,11 @@ and body are said there.
 `CloseNotification` for each notification it sent in this run and still
 holds:
 
-- **When he looks at his mail**: a window comes to the front (focused,
-  on any account: its sidebar shows every account's red count), or he
-  clicks one of them. Every account's notifications are closed (S5: the
-  bell keeps only other applications').
+- **When he looks at an account's mail**: a window comes to the front
+  on that account (focused), or, in a focused window, he switches to that
+  account, or he clicks one of its notifications (which opens it). That
+  account's notifications are closed (S5: the bell keeps only what he has
+  not looked at yet); the other accounts' stay until each is shown.
 - **When a conversation no longer needs him**: read, archived, put to
   later or in the Trash, here, by an agent or on the phone (seen by
   keeping up); no longer important (the mark removed).
@@ -164,13 +169,14 @@ application's. hocus-owl never closes an id it did not get in this run.
 
 ### 1.6 With the tray (#132, #133)
 
-- **One moment, "he looked"**: a window shown and focused. It ends the
-  tray's "new" (#132: the dot says new mail since the window was last
-  shown, red when one of them is important) and closes the
-  notifications. So the dot and the notifications tell the same story:
-  red means an important mail came since he last looked, and it
-  notified, unless the window was in front on its account or something
-  held it back (section 1.1, rules 4 and 5).
+- **"He looked"**: a window shown and focused ends the tray's "new"
+  (#132: the dot says new mail since the window was last shown, red when
+  one of them is important), and closes the notifications of the account
+  it shows (section 1.5). Another account's notifications stay in the
+  bell until that account is shown, though the dot has gone out: the
+  sidebar's red count says them meanwhile. An important mail notifies
+  unless the window was in front on its account or something held it
+  back (section 1.1, rules 4 and 5).
 - **The owl's click** (#133): showing the window counts as looking;
   closing it closes nothing, and while it is closed, new important mail
   notifies again.
@@ -186,7 +192,7 @@ add sheet), the line under "Me prévient" becomes "le point de l'icône
 dit quand il y a du nouveau, rouge quand c'est important ; et une bulle
 pour chaque mail important" (the mockup's), and Sprint 5's note "les
 bulles : Sprint 8" goes. No new setting and no new key: `presence =
-"notify"` says it (choice to confirm). Leaving "Me prévient" closes the
+"notify"` says it. Leaving "Me prévient" closes the
 account's open notifications.
 
 ### 1.8 The window's side, on the link
@@ -195,7 +201,7 @@ Protocol 1, additions only:
 
 | Request or event | What it does |
 |---|---|
-| `window_state {focused, account}` | sent by the window when its focus or its current account changes (iced's window focus events); the daemon keeps the last per window connection, a window gone counting as unfocused. `focused: true` is "he looked" (section 1.6) |
+| `window_state {focused, account}` | sent by the window when its focus or its current account changes (iced's window focus events); the daemon keeps the last per window connection, a window gone counting as unfocused. `focused: true` is "he looked" at `account` (section 1.6), and so is a new `account` while focused |
 | `show {account?, conversation?, activation_token?}` | the event gains a conversation to open and the compositor's token |
 
 The window takes `--conversation ID` beside `--account ID`, and passes
@@ -241,9 +247,9 @@ Gmail layer, with a fake window client on the link where needed:
 | Which mail | an important mail (direct, in To) arriving notifies once, its summary and body as section 1.3 says; automated (`List-Id`), forge, in Cc, suspect: none; an on-demand or window-only account: none; the first copy's mail and a mail over 24 hours old: none |
 | The mark | `mark_important` on an unread inbox conversation notifies (S7); a second message in it replaces it (`replaces_id`) |
 | Once | the daemon restarted: nothing notified again; the migration marks every stored message notified |
-| The window | `window_state {focused: true, account: A}`: none for A, one for B; focused: `CloseNotification` for every id sent, every account |
+| The window | `window_state {focused: true, account: A}`: none for A, one for B; focused on A: `CloseNotification` for A's ids only, B's open; then `account: B` while focused: B's closed |
 | Elsewhere | read or archived by "the phone": that notification closed |
-| Buttons | "Ranger": a journal record, the mail out of the inbox on Dovecot, the undo notification; its "Annuler": back in the inbox; "Demain 9:00": the label `Plus tard/<tomorrow>` (the test clock); a message arrived after the notification stays in the inbox |
+| Buttons | "Ranger": a journal record, the mail out of the inbox on Dovecot, the undo notification; its "Annuler": back in the inbox; "Dans 3 h": the return three hours on, the label of that day, `Plus tard/<tomorrow>` from a click after 21:00 (the test clock); a message arrived after the notification stays in the inbox |
 | Click | a connected window told `show` with the conversation and the token; with none, `OWL_TEST_WINDOW` started with `--conversation` and `XDG_ACTIVATION_TOKEN` |
 | Many | five important mails in one pass: one grouped notification, no buttons |
 | The server | none, then one appearing: nothing queued, the next mail sent; without `actions`: no actions; SIGTERM: every open one closed |
@@ -259,17 +265,20 @@ Gmail's web page; its "Annuler".
 
 Its "Complète (v1)" view: S5's notification as the desktop draws it (the
 owl on the account's colour; "hocus-owl · maintenant"; "Gérard Lenoir ·
-Travail"; the subject; "Demain 9:00" and "Ranger"), its steps for the
-click, each button and its undo notification, and four at once grouped;
+Travail"; the subject; "Dans 3 h" and "Ranger"), its steps for the
+click, each button and its undo notification ("Revient à 11:52"), and
+four at once grouped;
 S32's sheet with "Me prévient"'s line. Its bell (the desktop's, drawn in
 the mockup) keeps hocus-owl's entry until he looks.
 
-## Choices to confirm
+## Choices, confirmed
+
+The maintainer's choices of 2026-11-24.
 
 1. One notification per conversation, replaced by its newer mail; more than three at once in one account make one grouped notification, without buttons.
 2. A notification shows the sender's name and the subject; a mail set apart, its sender only; never the text.
-3. "Plus tard" from a notification is tomorrow 9:00, its button saying "Demain 9:00".
-4. Looking at the window closes every account's notifications, not only the account shown.
+3. "Plus tard" from a notification is **in 3 hours**, its button "Dans 3 h"; its undo notification says when it comes back ("Revient à 11:52", "Revient demain 0:30" past midnight); the label is the day of that time.
+4. Looking at the window closes **only the account shown**'s notifications; the others' stay until that account is shown (switching account in a focused window closes that account's).
 5. A window focused on the account means no notification; behind, minimised or on another account, one goes out.
 6. "Me prévient" covers the dot and the notifications: no separate switch.
 7. A mail over 24 hours old never notifies (after a long time off, the dot says it).
