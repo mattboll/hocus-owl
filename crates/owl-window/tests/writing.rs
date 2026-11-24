@@ -250,7 +250,7 @@ async fn brouillons_lists_the_drafts_here_and_each_row_opens_its_own() {
     .await;
     let mut pump = Pump::new();
     pump.settle(&mut window, QUIET).await;
-    assert_eq!(window.sending().drafts(&id("travail")), 2);
+    assert_eq!(window.sending().draft_count(&id("travail")), 2);
 
     // The conversation's row: its chip opens the draft, under it.
     assert!(shows(&window, "brouillon en cours"));

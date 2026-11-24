@@ -9,7 +9,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use owl_config::{Presence, SignInMethod};
-use owl_types::{AccountId, AgentsRead, ConversationId, DraftId, DraftMode, Gesture, OutboxId};
+use owl_types::{
+    AccountId, AgentsRead, ConversationId, DraftId, DraftMode, Gesture, LocalId, OutboxId,
+};
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 use tokio::io::BufReader;
@@ -234,19 +236,21 @@ impl Client {
     }
 
     /// The composer opens: `draft` again, or the conversation's, or a new
-    /// one in `mode`.
+    /// one in `mode`, answering or forwarding `message` (else the
+    /// conversation's newest not from the user).
     pub async fn draft_open(
         &self,
         account: AccountId,
         mode: DraftMode,
         conversation: Option<ConversationId>,
+        message: Option<LocalId>,
         draft: Option<DraftId>,
     ) -> Result<DraftAnswer, CallError> {
         self.typed(Request::DraftOpen {
             account,
             mode,
             conversation,
-            message: None,
+            message,
             draft,
         })
         .await

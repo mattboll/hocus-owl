@@ -230,7 +230,7 @@ OK and leave the draft, `\Deleted`; `APPENDLIMIT=35651584` after login;
 SMTP (writing.md section 14): `Smtp::start(SmtpSetup { tokens, .. })`
 is a scripted responder of ours on 127.0.0.1, TLS from the first byte
 (`SmtpTls::Implicit`, or `StartTls`) with a certificate of its own
-(`certificate_der()`, `certificate_pem()`, for `localhost` and
+(`certificate_der()`, for `localhost` and
 `127.0.0.1`), `SIZE` (`GMAIL_SIZE` by default), `AUTH XOAUTH2` against
 the tokens and `AUTH PLAIN` as `owl`/`owl-bench`; it delivers nowhere.
 `Smtp::gmail(setup, &proxy, &dovecot)` files each message it keeps into
@@ -389,7 +389,13 @@ connection, and end with the wire's counts free of `EXPUNGE` and `CLOSE`:
 a whole conversation, Non lu, Plus tard back in two minutes then its
 label removed, the mark, the Trash and back, `UNCHANGEDSINCE`, the phone
 archiving while we mark read, the runner sending on its watch
-connection. Their "phone" (`owl_bench::GmailPhone`, a raw IMAP client)
+connection. `owl-sync`'s `gmail::sending::` (writing.md section 14, sending
+only) run the runner's outbox to `smtp.gmail.com` and send **to the test
+account's own address only**: their `only_to_itself` refuses any other
+recipient before the outbox is written; each copy is found in All Mail by
+`rfc822msgid:`; the cut after the final dot is the fault proxy in front of
+Gmail's SMTP (`owl_smtp::Server::through`), holding its answers back.
+Their "phone" (`owl_bench::GmailPhone`, a raw IMAP client)
 appends a small mail, sets the test label on it, or archives it, as
 copy.md section 13 and triage.md section 14 allow. Run them on purpose
 only (about an hour; the gestures alone, `gmail::gestures::`, about ten

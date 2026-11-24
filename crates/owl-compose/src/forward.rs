@@ -8,7 +8,8 @@
 
 use std::collections::HashSet;
 
-use mail_parser::{MessagePart, PartKind, PartRole};
+use mail_parser::{PartKind, PartRole};
+use owl_mime::{part_name, part_type};
 use owl_words::Lang;
 
 use crate::original::{Original, read};
@@ -59,7 +60,7 @@ pub fn forward(original: &Original<'_>, from: Mailbox, lang: Lang) -> Option<Dra
         ) {
             continue;
         }
-        let mime_type = media_type(&part);
+        let mime_type = part_type(&part);
         let bytes = part.decoded().into_owned();
         let content_id = part
             .content_id()
@@ -68,14 +69,14 @@ pub fn forward(original: &Original<'_>, from: Mailbox, lang: Lang) -> Option<Dra
         match content_id {
             Some(id) => draft.inline.push(Inline {
                 content_id: id.to_owned(),
-                name: name(&part),
+                name: part_name(&part),
                 mime_type,
                 bytes,
             }),
             None => draft.attachments.push(Attachment {
                 name: match part.kind() {
                     PartKind::Message(nested) => eml_name(nested.subject()),
-                    _ => name(&part).unwrap_or_default(),
+                    _ => part_name(&part).unwrap_or_default(),
                 },
                 mime_type,
                 bytes,
@@ -103,32 +104,6 @@ fn cids(html: &str) -> HashSet<String> {
         })
         .filter(|id| !id.is_empty())
         .collect()
-}
-
-/// `type/subtype`, lower case.
-fn media_type(part: &MessagePart<'_>) -> String {
-    part.content_type()
-        .map(|ct| match ct.subtype() {
-            Some(sub) => format!("{}/{}", ct.ctype(), sub),
-            None => ct.ctype().to_owned(),
-        })
-        .unwrap_or_else(|| "application/octet-stream".to_owned())
-        .to_ascii_lowercase()
-}
-
-/// CONT-22's precedence, as `owl-mime` names a part: Content-Disposition's
-/// `filename` in its three forms, then Content-Type's `name`.
-fn name(part: &MessagePart<'_>) -> Option<String> {
-    let field = |name: &str| {
-        part.headers()
-            .get(name)
-            .map(|h| h.raw_value())
-            .unwrap_or_default()
-    };
-    owl_mime::parameter(field("Content-Disposition"), "filename")
-        .filter(|n| !n.trim().is_empty())
-        .or_else(|| owl_mime::parameter(field("Content-Type"), "name"))
-        .filter(|n| !n.trim().is_empty())
 }
 
 /// A whole message as a file: `<Subject>.eml`, as the reader names one

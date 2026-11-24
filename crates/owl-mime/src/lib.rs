@@ -24,6 +24,7 @@ use mail_parser::{AddressList, MessageParser, MessageRef};
 
 pub use display::{Display, display};
 pub use params::parameter;
+pub use parts::{part_name, part_type};
 pub use provenance::{Authentication, Link, authentication_where};
 pub use visible::{Visible, visible_text};
 pub use words::decode_words;

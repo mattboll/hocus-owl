@@ -93,3 +93,41 @@ Google Cloud project, which issues GOA's tokens, and we cannot enable it.
 So **with GOA, the Gmail API is out of reach**; it would need our own
 OAuth client. Drafts do not need it: the IMAP way above keeps one
 draft.
+
+## Sprint 7: what the sending tests answered (2026-11-24)
+
+Sprint 7 was cut to sending only (sprint-7-tickets.md, "The MVP cut"):
+drafts stay on this computer, so nothing below was asked of Gmail's
+Drafts. The answers come from `owl-sync`'s `gmail::sending::` tests, run
+on the test account through the product's outbox, every message sent to
+the test account's own address and no other.
+
+The catalogue's open questions:
+
+- **Question 5, sent copies** (pitfalls-sync.md): with `smtp.gmail.com`,
+  Gmail's copy **keeps our Message-ID**; it is found in All Mail by
+  `X-GM-RAW "rfc822msgid:…"` about **1.4 s** after Gmail's `250` to the
+  final dot (two runs: 1.35 s, 1.41 s). A message to the account itself is
+  **one** message in All Mail, labelled `\Inbox` and `\Sent`. A reply
+  carrying `In-Reply-To` and `References` joins the original's
+  X-GM-THRID. Not tried: the Gmail API's view (out of reach with GOA's
+  token, above), a Send-As alias (Sprint 10, #103), an APPENDed copy (we
+  never APPEND to Sent on Gmail).
+- **Question 14, Gmail behaviours** (pitfalls-content.md):
+  - `rfc822msgid:` **works** through X-GM-RAW.
+  - **Bcc in the Sent copy**: with the one recipient in the envelope
+    alone (no `Bcc:` in the bytes submitted), Gmail's copy **holds a
+    `Bcc:` field** naming it, and no `To:`. Gmail writes it itself; what
+    recipients get is the bytes we submitted.
+  - A custom header or label on a draft surviving an edit in the phone
+    app: **waits for drafts on Gmail** (deferred to Sprint 10).
+- **Question 4, drafts edited on the phone** (pitfalls-sync.md): **waits
+  for drafts on Gmail** (deferred to Sprint 10), with the maintainer's
+  steps by hand.
+
+Also seen: Gmail's submission server announces `SIZE 35882577` (the
+bench's `GMAIL_SIZE`), IMAP `APPENDLIMIT=35651584` as in spike 6. A cut
+after the final dot, made by the bench's fault proxy holding Gmail's
+answers back until the session gave up on the dot's: the entry went
+`unknown`, then `checking`, then `sent` by the look in All Mail, one
+submission and never a second (SYNC-20).

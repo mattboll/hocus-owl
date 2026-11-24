@@ -162,7 +162,7 @@ async fn each_draft_request_through_the_link_with_each_hello() {
     // Répondre: the fields resolved by owl-compose from Alice's message,
     // the account's address as From.
     let reply = window
-        .draft_open(account.clone(), DraftMode::Reply, Some(c1), None)
+        .draft_open(account.clone(), DraftMode::Reply, Some(c1), None, None)
         .await
         .unwrap();
     assert!(reply.created);
@@ -183,7 +183,7 @@ async fn each_draft_request_through_the_link_with_each_hello() {
     let draft = DraftId(reply.draft);
     // The conversation's draft, not a second one.
     let again = window
-        .draft_open(account.clone(), DraftMode::ReplyAll, Some(c1), None)
+        .draft_open(account.clone(), DraftMode::ReplyAll, Some(c1), None, None)
         .await
         .unwrap();
     assert_eq!((again.draft, again.created), (draft.0, false));
@@ -221,7 +221,7 @@ async fn each_draft_request_through_the_link_with_each_hello() {
     let closed = window.draft_close(account.clone(), draft).await.unwrap();
     assert_eq!(closed.state, DraftState::Closed);
     let reopened = window
-        .draft_open(account.clone(), DraftMode::Reply, None, Some(draft))
+        .draft_open(account.clone(), DraftMode::Reply, None, None, Some(draft))
         .await
         .unwrap();
     assert_eq!(
@@ -242,7 +242,7 @@ async fn each_draft_request_through_the_link_with_each_hello() {
         (discarded.journal, "Undone: a draft discarded")
     );
     let back = window
-        .draft_open(account.clone(), DraftMode::Reply, None, Some(draft))
+        .draft_open(account.clone(), DraftMode::Reply, None, None, Some(draft))
         .await
         .unwrap();
     assert_eq!(back.state, DraftState::Open);
@@ -282,7 +282,7 @@ async fn each_draft_request_through_the_link_with_each_hello() {
 
     // The CLI writes drafts, and neither sends nor discards.
     let new = cli
-        .draft_open(account.clone(), DraftMode::New, None, None)
+        .draft_open(account.clone(), DraftMode::New, None, None, None)
         .await
         .unwrap();
     assert_eq!(
@@ -374,7 +374,7 @@ async fn each_draft_request_through_the_link_with_each_hello() {
     }
     // Nothing the agent asked changed the draft.
     let kept = cli
-        .draft_open(account.clone(), DraftMode::New, None, Some(note))
+        .draft_open(account.clone(), DraftMode::New, None, None, Some(note))
         .await
         .unwrap();
     assert_eq!(
@@ -469,7 +469,7 @@ async fn a_send_held_cancelled_then_sent_once_with_its_events_in_order() {
 
     // Nouveau message, saved.
     let opened = window
-        .draft_open(account.clone(), DraftMode::New, None, None)
+        .draft_open(account.clone(), DraftMode::New, None, None, None)
         .await
         .unwrap();
     let draft = DraftId(opened.draft);

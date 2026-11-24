@@ -12,7 +12,7 @@ pub(crate) fn attachments(message: &MessageRef<'_>) -> Vec<Attachment> {
     let mut parts: Vec<MessagePart<'_>> = message.attachments().collect();
     for part in message.text_body().chain(message.html_body()) {
         let shown = matches!(part.kind(), PartKind::Binary | PartKind::InlineBinary);
-        if shown && name(&part).is_some() && !parts.iter().any(|p| p.id() == part.id()) {
+        if shown && part_name(&part).is_some() && !parts.iter().any(|p| p.id() == part.id()) {
             parts.push(part);
         }
     }
@@ -25,21 +25,14 @@ fn attachment(part: &MessagePart<'_>) -> Attachment {
         PartKind::Message(nested) => {
             let subject = crate::text::subject(&nested);
             Some(if subject.is_empty() {
-                name(part).unwrap_or_else(|| "message.eml".to_owned())
+                part_name(part).unwrap_or_else(|| "message.eml".to_owned())
             } else {
                 format!("{subject}.eml")
             })
         }
-        _ => name(part),
+        _ => part_name(part),
     };
-    let mime_type = part
-        .content_type()
-        .map(|ct| match ct.subtype() {
-            Some(sub) => format!("{}/{}", ct.ctype(), sub),
-            None => ct.ctype().to_owned(),
-        })
-        .unwrap_or_else(|| "application/octet-stream".to_owned())
-        .to_ascii_lowercase();
+    let mime_type = part_type(part);
     Attachment {
         part: section(part),
         name,
@@ -79,9 +72,21 @@ fn section(part: &MessagePart<'_>) -> String {
     path.join(".")
 }
 
-/// CONT-22's precedence: Content-Disposition's `filename` in its three
-/// forms, then Content-Type's `name`.
-fn name(part: &MessagePart<'_>) -> Option<String> {
+/// A part's `type/subtype`, lower case; `application/octet-stream`
+/// without one.
+pub fn part_type(part: &MessagePart<'_>) -> String {
+    part.content_type()
+        .map(|ct| match ct.subtype() {
+            Some(sub) => format!("{}/{}", ct.ctype(), sub),
+            None => ct.ctype().to_owned(),
+        })
+        .unwrap_or_else(|| "application/octet-stream".to_owned())
+        .to_ascii_lowercase()
+}
+
+/// A part's file name, by CONT-22's precedence: Content-Disposition's
+/// `filename` in its three forms, then Content-Type's `name`.
+pub fn part_name(part: &MessagePart<'_>) -> Option<String> {
     let field = |name: &str| {
         part.headers()
             .get(name)

@@ -198,7 +198,7 @@ impl Sending {
     }
 
     /// `account`'s drafts: Brouillons' count.
-    pub fn drafts(&self, account: &AccountId) -> u64 {
+    pub fn draft_count(&self, account: &AccountId) -> u64 {
         self.kept(account).map_or(0, |k| k.drafts.len() as u64)
     }
 
@@ -390,7 +390,7 @@ impl Sending {
         match kept {
             Ok(kept) => {
                 // Read once: what waits gets its bar, the window opened on
-                // it (section 6: Sprint 7 says it when opened).
+                // it (writing.md section 6: it is said when the window opens).
                 if self.seeded.insert(account.clone()) {
                     let now = Instant::now();
                     for entry in kept.entries.iter().rev() {
@@ -473,7 +473,7 @@ impl Sending {
         bar.state = event.state;
         bar.words = event.words;
         bar.until = match event.state {
-            OutboxState::Held => Some(now + Duration::from_millis(event.hold_ms.unwrap_or(10_000))),
+            OutboxState::Held => Some(now + event.hold_ms.map_or(HOLD, Duration::from_millis)),
             _ => None,
         };
         if event.state == OutboxState::Sent && bar.sent.is_none() {

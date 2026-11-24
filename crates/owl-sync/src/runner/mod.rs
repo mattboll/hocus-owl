@@ -216,7 +216,7 @@ pub struct Runner<S, C, I> {
     /// Rings when a record waits to be sent.
     outbox: Outbox,
     /// Where the account's mail is submitted: its outbox is sent only with
-    /// one (Gmail's, in Sprint 7).
+    /// one (Gmail's only, writing.md section 6).
     submit_to: Option<owl_smtp::Server>,
     /// Rings when an outbox entry was written or moved by the user.
     post: Post,
