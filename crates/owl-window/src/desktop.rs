@@ -4,7 +4,8 @@
 //! Google's app passwords, a mail's link), a copy's folder in the file
 //! manager and an attachment's private copy in its application, through
 //! the OpenURI portal, `xdg-open` without one; where to save, through the
-//! FileChooser portal, Downloads without one; the reader process, and the
+//! FileChooser portal, Downloads without one, and the files a draft
+//! attaches through it; the reader process, and the
 //! web remote images come from; the home folder paths are shown from. A
 //! test replaces the programs and the web, and has no portal: it never
 //! starts the real GNOME Settings, a browser or a file manager, and
@@ -84,6 +85,9 @@ pub struct Desktop {
     pub reader: PathBuf,
     /// Where remote images come from, after the user's gesture.
     pub web: Web,
+    /// What the file chooser answers, for a test: `None` asks the
+    /// FileChooser portal.
+    pub chosen: Option<Vec<PathBuf>>,
 }
 
 impl Desktop {
@@ -112,6 +116,7 @@ impl Desktop {
             downloads,
             reader: crate::reader::process::beside_me(),
             web: Web::Http,
+            chosen: None,
         }
     }
 
@@ -127,6 +132,7 @@ impl Desktop {
             downloads: None,
             reader: PathBuf::from("/nonexistent/hocus-owl-reader"),
             web: Web::Fake(FakeWeb::new(|_| None)),
+            chosen: Some(Vec::new()),
         }
     }
 
@@ -184,6 +190,16 @@ impl Desktop {
         }
     }
 
+    /// The files the user chooses to attach, through the FileChooser
+    /// portal (several at once); none when they chose none, or when
+    /// there is no portal.
+    pub async fn choose_files(self, title: String) -> Result<Vec<PathBuf>, String> {
+        if let Some(chosen) = self.chosen {
+            return Ok(chosen);
+        }
+        opened_files(self.portal.clone(), &title).await
+    }
+
     /// `dir` in the file manager: through the portal, else the program.
     pub async fn open_folder(self, dir: PathBuf) -> Result<(), String> {
         match portal(self.portal.clone(), Asked::Folder(dir.clone())).await {
@@ -233,6 +249,13 @@ trait OpenUri {
 )]
 trait FileChooser {
     fn save_file(
+        &self,
+        parent_window: &str,
+        title: &str,
+        options: HashMap<&str, Variant<'_>>,
+    ) -> zbus::Result<OwnedObjectPath>;
+
+    fn open_file(
         &self,
         parent_window: &str,
         title: &str,
@@ -308,14 +331,41 @@ async fn portal(bus: Option<String>, asked: Asked) -> Result<(), String> {
     }
 }
 
-/// The FileChooser's answer: its Request's `Response`, followed before
-/// asking (the portal's documented way), on the path its token gives.
+/// What the FileChooser asks.
+enum Choose<'a> {
+    /// Where to save `name`, from `folder`.
+    Save {
+        name: &'a str,
+        folder: Option<&'a Path>,
+    },
+    /// Files to open, several at once.
+    Open,
+}
+
+/// Where the user saves: the FileChooser's first answer.
 async fn chosen(
     bus: Option<String>,
     title: &str,
     name: &str,
     folder: Option<&Path>,
 ) -> Result<Option<PathBuf>, String> {
+    let files = file_chooser(bus, title, Choose::Save { name, folder }).await?;
+    Ok(files.into_iter().next())
+}
+
+/// The files the user opens.
+async fn opened_files(bus: Option<String>, title: &str) -> Result<Vec<PathBuf>, String> {
+    file_chooser(bus, title, Choose::Open).await
+}
+
+/// The FileChooser's answer: its Request's `Response`, followed before
+/// asking (the portal's documented way), on the path its token gives.
+/// Nothing chosen: no file.
+async fn file_chooser(
+    bus: Option<String>,
+    title: &str,
+    choose: Choose<'_>,
+) -> Result<Vec<PathBuf>, String> {
     let bus = bus.ok_or("no session bus")?;
     let asked = async {
         let connection = zbus::connection::Builder::address(bus.as_str())
@@ -335,22 +385,28 @@ async fn chosen(
         let mut responses = request.receive_response().await?;
         let mut options: HashMap<&str, Variant<'_>> = HashMap::new();
         options.insert("handle_token", Variant::from(token.as_str()));
-        options.insert("current_name", Variant::from(name));
-        if let Some(folder) = folder {
-            let mut bytes = folder.as_os_str().as_encoded_bytes().to_vec();
-            bytes.push(0);
-            options.insert("current_folder", Variant::from(bytes));
+        let portal = FileChooserProxy::new(&connection).await?;
+        match choose {
+            Choose::Save { name, folder } => {
+                options.insert("current_name", Variant::from(name));
+                if let Some(folder) = folder {
+                    let mut bytes = folder.as_os_str().as_encoded_bytes().to_vec();
+                    bytes.push(0);
+                    options.insert("current_folder", Variant::from(bytes));
+                }
+                portal.save_file("", title, options).await?;
+            }
+            Choose::Open => {
+                options.insert("multiple", Variant::from(true));
+                portal.open_file("", title, options).await?;
+            }
         }
-        FileChooserProxy::new(&connection)
-            .await?
-            .save_file("", title, options)
-            .await?;
         let Some(response) = responses.next().await else {
-            return Ok(None);
+            return Ok(Vec::new());
         };
         let args = response.args()?;
         if args.response != 0 {
-            return Ok(None);
+            return Ok(Vec::new());
         }
         let uris: Vec<String> = args
             .results
@@ -358,9 +414,10 @@ async fn chosen(
             .and_then(|v| Vec::<String>::try_from(v.clone()).ok())
             .unwrap_or_default();
         Ok::<_, zbus::Error>(
-            uris.first()
-                .and_then(|uri| url::Url::parse(uri).ok())
-                .and_then(|url| url.to_file_path().ok()),
+            uris.iter()
+                .filter_map(|uri| url::Url::parse(uri).ok())
+                .filter_map(|url| url.to_file_path().ok())
+                .collect(),
         )
     };
     asked.await.map_err(|e| e.to_string())

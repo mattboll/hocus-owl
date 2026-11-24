@@ -559,6 +559,14 @@ not_on_server = "This mail is no longer on the server."
 disk_full = "The disk is full."
 nothing_to_undo = "Nothing to undo."
 no_messages = "Nothing to change there."
+no_such_draft = "This draft is no longer here."
+no_such_attachment = "This file is no longer in the draft."
+not_now = "This draft cannot change now."
+too_large = "This file is too large: 25 MB at most."
+bad_file = "This file cannot be read."
+not_copied = "This mail is not whole on this computer yet."
+cannot_send = "This message cannot go as it is."
+gmail_only = "This account cannot send yet: hocus-owl sends from Gmail accounts only for now."
 other = "hocus-owl could not do it."
 
 # What the window says to screen readers beyond what it shows
@@ -727,3 +735,60 @@ forwarded_from = "From: {who}"
 forwarded_date = "Date: {weekday}, {day} {month} {year} at {hour:02}:{minute:02}"
 forwarded_subject = "Subject: {subject}"
 forwarded_to = "To: {who}"
+
+# The composer (writing.md, section 2): its lines, its foot, why Envoyer
+# waits.
+[composer]
+# Over a new message's composer, with the account it leaves from.
+new_message = "New message · {account}"
+from = "From"
+to = "To"
+cc = "Cc"
+bcc = "Bcc"
+subject = "Subject"
+# After the From line's address: the account is the draft's for good.
+only_from = "leaves from {account} only"
+# The field after the To line's chips, while there is none.
+someone = "A name or an address"
+# What a screen reader calls each line's field.
+add_to = "Add a recipient"
+add_cc = "Add a recipient in copy"
+add_bcc = "Add a recipient in blind copy"
+# At the end of the To line: shows the Cc and Bcc lines.
+cc_bcc = "Cc Bcc"
+# The editor, empty; and its name for screen readers.
+text = "Your message"
+text_named = "The message"
+# A recipient whose address does not parse: it blocks Envoyer.
+incomplete = "incomplete address"
+remove = "Remove {who}"
+# The folded quote under a reply, and under a forward.
+quote_reply = "On {day}, {who} wrote…"
+quote_forward = "Forwarded message from {who}, {day}"
+# The quote unfolded: its first line.
+quote_heading = "On {day} at {time}, {who} wrote:"
+# The foot: where the draft is.
+saved_here = "Saved here, {time}"
+saving = "Saving…"
+not_saved = "Not saved: {why}"
+retry = "Try again"
+attach = "Attach"
+# The file chooser's title.
+attach_title = "Attach files"
+not_attached = "“{name}” is not attached: {why}"
+discard = "Delete"
+close = "Close"
+send = "Send"
+send_key = "Ctrl ↵"
+# Why Envoyer waits, on hover.
+why_no_recipient = "Add a recipient first."
+why_incomplete = "“{address}” is not a complete address."
+why_too_many = "{count} recipients: {server} takes {limit} at most."
+why_too_large = "Too large for {server}: {size} MB, {limit} at most. Remove an attachment."
+not_sent = "Not sent: {why}"
+server_gmail = "Gmail"
+server_other = "the server"
+# The toast after Supprimer, which Annuler undoes.
+discarded = "Draft deleted"
+# A screen reader's name for the composer.
+named = "Draft"

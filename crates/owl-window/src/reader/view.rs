@@ -81,6 +81,16 @@ pub(super) const COLUMN: f32 = 720.0;
 
 impl Reader {
     pub fn view<'a>(&'a self, cx: Cx<'a>) -> Element<'a, Msg> {
+        self.view_with(cx, None)
+    }
+
+    /// The conversation, `below` it a reply's composer (writing.md,
+    /// section 2).
+    pub fn view_with<'a>(
+        &'a self,
+        cx: Cx<'a>,
+        below: Option<Element<'a, Msg>>,
+    ) -> Element<'a, Msg> {
         let t = cx.look.t;
         let Some(shown) = &self.shown else {
             return Space::new().width(Length::Fill).height(Length::Fill).into();
@@ -114,6 +124,9 @@ impl Reader {
             content = content.push(self.message(cx, mail, n == last));
         }
         content = content.push(ui::message_head::divider(cx.look));
+        if let Some(below) = below {
+            content = content.push(container(below).padding(Padding::default().top(20.0)));
+        }
         let column = container(content.width(Length::Fill))
             .max_width(COLUMN)
             .padding(Padding {

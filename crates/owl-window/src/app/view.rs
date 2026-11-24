@@ -120,13 +120,51 @@ impl Window {
         if self.store(&account.id).is_none() {
             return Space::new().width(Length::Fill).height(Length::Fill).into();
         }
+        // The composer: under its conversation, else alone in the pane.
+        let below = self.composer_below();
+        let alone = if below {
+            None
+        } else {
+            self.composer_view(look, true)
+        };
+        if narrow && let Some(alone) = alone {
+            // Narrow, it fills the window, with its way back (Fermer).
+            let back = ui::tool(
+                look,
+                Icon::ChevronLeft,
+                30.0,
+                Message::Composer(crate::composer::Msg::Close),
+            );
+            let top = column![
+                container(row![back]).padding([8, 12]).width(Length::Fill),
+                ui::banner::rule(look.t.div),
+            ];
+            return container(column![top, alone.map(Message::Composer)])
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .style(move |_| container::Style {
+                    background: Some(paper.into()),
+                    ..container::Style::default()
+                })
+                .into();
+        }
         let reader = |top: Option<Element<'static, Message>>| {
             let mut inside = column![];
             if let Some(top) = top {
                 inside = inside.push(top);
             }
-            let read = self.reader_view_cx(look, account);
-            container(inside.push(self.reader.view(read).map(Message::Reader)))
+            let shown = match alone {
+                Some(alone) => alone.map(Message::Composer),
+                None => {
+                    let read = self.reader_view_cx(look, account);
+                    let composer = self
+                        .composer_view(look, false)
+                        .filter(|_| below)
+                        .map(|c| c.map(|m| reader::Msg::Compose(Box::new(m))));
+                    self.reader.view_with(read, composer).map(Message::Reader)
+                }
+            };
+            container(inside.push(shown))
                 .width(Length::Fill)
                 .height(Length::Fill)
                 .style(move |_| container::Style {

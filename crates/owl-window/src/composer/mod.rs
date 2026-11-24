@@ -1,0 +1,1074 @@
+//! The composer as the window runs it (writing.md, section 2): one at a
+//! time, opened through the background process (`draft_open`), which
+//! creates the draft or finds it; its recipients, subject and text kept
+//! here and saved whole (`draft_save`) at most once a second while they
+//! change, at once on Fermer, Échap and Envoyer; files attached through
+//! the desktop's file chooser (`draft_attach`, `draft_detach`); the quote
+//! read from the message answered, in the store. Envoyer sends only what
+//! passes section 5's checks, and only on the user's own gesture: a
+//! button, Ctrl+Enter.
+//!
+//! The requests on one draft go one after the other (a lock held by each),
+//! so a save never overtakes the one before it. Drawn in [`view`], told to
+//! screen readers in [`described`].
+
+mod described;
+mod view;
+
+pub use view::Cx;
+
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Duration;
+
+use iced::Task;
+use iced::widget::{Id, text_editor};
+use owl_link::{
+    CallError, Client, DiscardAnswer, DraftAnswer, DraftFieldsLine, DraftFile, DraftSavedAnswer,
+    Person, Problem, Request, SendAnswer,
+};
+use owl_types::{AccountId, ConversationId, DraftId, DraftMode, LocalId, address};
+use owl_words::Lang;
+use tokio::time::Instant;
+
+use crate::desktop::Desktop;
+use crate::stores::Store;
+use crate::ui::history::{History, plain};
+
+/// Saves, at most this often while the draft changes.
+pub const PACE: Duration = Duration::from_secs(1);
+/// Gmail's limits (CONT-27, SYNC-23): 25 MB with encoding, 100
+/// recipients; the server's SMTP `SIZE` when the store knows it.
+pub const GMAIL_SIZE: u64 = 25 * 1024 * 1024;
+pub const RECIPIENTS: usize = 100;
+
+/// What the composer is opened on: a new message, a reply, a reply to
+/// all, a forward (of `message`, else the conversation's newest not from
+/// the user), or a draft again. Brouillons and the reader's buttons
+/// (ticket 11) open it with [`Msg::Open`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Open {
+    pub account: AccountId,
+    pub mode: DraftMode,
+    pub conversation: Option<ConversationId>,
+    pub message: Option<LocalId>,
+    pub draft: Option<DraftId>,
+}
+
+impl Open {
+    pub fn new(account: AccountId) -> Open {
+        Open {
+            account,
+            mode: DraftMode::New,
+            conversation: None,
+            message: None,
+            draft: None,
+        }
+    }
+
+    pub fn reply(
+        account: AccountId,
+        conversation: ConversationId,
+        message: Option<LocalId>,
+    ) -> Open {
+        Open {
+            mode: DraftMode::Reply,
+            conversation: Some(conversation),
+            message,
+            ..Open::new(account)
+        }
+    }
+
+    pub fn reply_all(
+        account: AccountId,
+        conversation: ConversationId,
+        message: Option<LocalId>,
+    ) -> Open {
+        Open {
+            mode: DraftMode::ReplyAll,
+            ..Open::reply(account, conversation, message)
+        }
+    }
+
+    pub fn forward(
+        account: AccountId,
+        conversation: ConversationId,
+        message: Option<LocalId>,
+    ) -> Open {
+        Open {
+            mode: DraftMode::Forward,
+            ..Open::reply(account, conversation, message)
+        }
+    }
+
+    /// A draft kept, opened again (Brouillons, a row's chip).
+    pub fn draft(account: AccountId, draft: DraftId) -> Open {
+        Open {
+            draft: Some(draft),
+            ..Open::new(account)
+        }
+    }
+}
+
+/// A line of recipients.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Line {
+    To,
+    Cc,
+    Bcc,
+}
+
+impl Line {
+    pub const ALL: [Line; 3] = [Line::To, Line::Cc, Line::Bcc];
+
+    fn index(self) -> usize {
+        self as usize
+    }
+
+    /// Its field's widget: what a test types into.
+    pub fn id(self) -> Id {
+        Id::new(match self {
+            Line::To => "composer-to",
+            Line::Cc => "composer-cc",
+            Line::Bcc => "composer-bcc",
+        })
+    }
+}
+
+/// The subject's field.
+pub fn subject_id() -> Id {
+    Id::new("composer-subject")
+}
+
+/// The text's editor.
+pub fn text_id() -> Id {
+    Id::new("composer-text")
+}
+
+/// The message answered or forwarded, as the folded quote shows it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Quote {
+    /// Its sender as lists show them: the name, else the address.
+    pub who: String,
+    /// Seconds since the epoch.
+    pub date: i64,
+    /// What a reader sees of it.
+    pub text: String,
+}
+
+#[derive(Debug, Clone)]
+pub enum Msg {
+    /// The composer opens on `Open`; one already open closes first, its
+    /// draft kept.
+    Open(Open),
+    Opened {
+        opening: u64,
+        answer: Result<Box<DraftAnswer>, Problem>,
+    },
+    /// What the store says: the quote, the server's size.
+    Read {
+        draft: i64,
+        quote: Option<Quote>,
+        size: Option<u64>,
+    },
+    Edit(text_editor::Action),
+    Undo,
+    Redo,
+    /// A recipients' field's text.
+    Typed(Line, String),
+    /// Enter in a recipients' field: what it holds becomes a chip; with
+    /// Ctrl, Envoyer.
+    Enter(Line),
+    /// Enter in the subject's field: with Ctrl, Envoyer.
+    SubjectEnter,
+    /// Ctrl held, or not: Ctrl+Enter in a field sends.
+    Ctrl(bool),
+    Remove(Line, usize),
+    /// "Cc Cci": the two lines shown.
+    CcBcc,
+    Subject(String),
+    /// The quote folded or unfolded.
+    Quote,
+    /// Joindre: the file chooser.
+    Attach,
+    Chosen(Result<Vec<PathBuf>, String>),
+    Attached {
+        draft: i64,
+        name: String,
+        answer: Result<DraftFile, Problem>,
+    },
+    Detach(i64),
+    Detached {
+        draft: i64,
+        attachment: i64,
+        answer: Result<DraftSavedAnswer, Problem>,
+    },
+    /// The pace's second is over: the draft saved if it changed.
+    SaveDue(i64),
+    Saved {
+        draft: i64,
+        answer: Result<DraftSavedAnswer, Problem>,
+    },
+    /// "Réessayer" after a save refused.
+    Retry,
+    /// Fermer, Échap: the draft kept.
+    Close,
+    /// Supprimer: the draft discarded, which the toast's Annuler undoes.
+    Discard,
+    Discarded {
+        account: AccountId,
+        answer: Result<DiscardAnswer, Problem>,
+    },
+    /// Envoyer, Ctrl+Enter: the user's gesture.
+    Send,
+    Sent {
+        draft: i64,
+        answer: Result<SendAnswer, Problem>,
+    },
+    /// The background process told a draft changed.
+    Changed(owl_link::DraftEvent),
+    /// An answer that changes nothing here; a refusal logged.
+    Done,
+}
+
+/// What the window does of the composer's outcome.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Told {
+    /// Supprimer done: its toast, whose Annuler brings the draft back.
+    Discarded { account: AccountId, journal: i64 },
+    /// Supprimer refused: the toast says why.
+    NotDiscarded(String),
+    /// Envoyer: the outbox's entry, held.
+    Sent { account: AccountId, entry: i64 },
+}
+
+/// What the composer reads of the window.
+pub struct Ctx<'a> {
+    pub lang: Lang,
+    pub client: Option<Arc<Client>>,
+    /// The draft's account's store, for the quote.
+    pub store: Option<&'a Store>,
+    pub desktop: &'a Desktop,
+}
+
+/// The draft's saves, paced.
+#[derive(Debug, Default)]
+struct Pace {
+    /// When the last save went.
+    last: Option<Instant>,
+    /// A save is waiting for the pace.
+    waiting: bool,
+    /// Changed since the last save went.
+    dirty: bool,
+    /// Saves gone, not answered.
+    going: u32,
+}
+
+/// The draft, once the background process opened it.
+pub struct Draft {
+    pub id: DraftId,
+    pub mode: DraftMode,
+    pub from: Person,
+    pub conversation: Option<ConversationId>,
+    pub answered: Option<LocalId>,
+    recipients: [Vec<Person>; 3],
+    /// What each line's field holds, not a chip yet.
+    typed: [String; 3],
+    /// "Cc Cci" pressed: both lines shown.
+    cc_bcc: bool,
+    pub subject: String,
+    content: text_editor::Content,
+    history: History,
+    pub attachments: Vec<DraftFile>,
+    pub quote: Option<Quote>,
+    pub quote_open: bool,
+    /// The server's SMTP `SIZE`, when the store knows it.
+    size: Option<u64>,
+    /// When it was last saved (RFC 3339, UTC).
+    pub saved_at: String,
+    pace: Pace,
+    /// The last save refused: its words.
+    refused: Option<String>,
+    /// Envoyer refused, a file not attached: the line under the foot.
+    said: Option<String>,
+    /// Envoyer pressed, its answer awaited.
+    sending: bool,
+    /// Held by each request on the draft, so that they go in order.
+    lock: Arc<tokio::sync::Mutex<()>>,
+}
+
+/// The composer open.
+pub struct Composer {
+    pub account: AccountId,
+    pub open: Open,
+    opening: u64,
+    /// `None` while the background process opens it.
+    pub draft: Option<Draft>,
+}
+
+/// The window's composer: none, or one.
+#[derive(Default)]
+pub struct Composing {
+    composer: Option<Composer>,
+    openings: u64,
+    /// Ctrl is held: Enter in a field is Envoyer.
+    ctrl: bool,
+}
+
+impl Composing {
+    pub fn get(&self) -> Option<&Composer> {
+        self.composer.as_ref()
+    }
+
+    pub fn is_open(&self) -> bool {
+        self.composer.is_some()
+    }
+
+    /// The conversation the composer answers, when it does.
+    pub fn conversation(&self) -> Option<ConversationId> {
+        let composer = self.composer.as_ref()?;
+        match &composer.draft {
+            Some(draft) => draft.conversation,
+            None => composer.open.conversation,
+        }
+    }
+
+    /// The draft open, when there is one.
+    pub fn draft(&self) -> Option<&Draft> {
+        self.composer.as_ref()?.draft.as_ref()
+    }
+
+    pub fn update(&mut self, msg: Msg, cx: &Ctx<'_>) -> (Task<Msg>, Option<Told>) {
+        match msg {
+            Msg::Open(open) => (self.open(open, cx), None),
+            Msg::Opened { opening, answer } => (self.opened(opening, answer, cx), None),
+            Msg::Close => (self.close(cx), None),
+            Msg::Discard => (self.discard(cx), None),
+            Msg::Discarded { account, answer } => {
+                let told = match answer {
+                    Ok(answer) => Told::Discarded {
+                        account,
+                        journal: answer.journal,
+                    },
+                    Err(problem) => {
+                        tracing::warn!(code = %problem.code, "a draft's deletion was refused");
+                        Told::NotDiscarded(crate::words::refusal(cx.lang, &problem).to_owned())
+                    }
+                };
+                (Task::none(), Some(told))
+            }
+            Msg::Sent { draft, answer } => self.sent(draft, answer, cx),
+            Msg::Ctrl(held) => {
+                self.ctrl = held;
+                (Task::none(), None)
+            }
+            // Ctrl+Enter in a field: Envoyer, the fields made chips first.
+            Msg::Enter(_) | Msg::SubjectEnter if self.ctrl => self.update(Msg::Send, cx),
+            Msg::SubjectEnter => (Task::none(), None),
+            Msg::Done => (Task::none(), None),
+            msg => {
+                let Some(composer) = &mut self.composer else {
+                    return (Task::none(), None);
+                };
+                (composer.update(msg, cx), None)
+            }
+        }
+    }
+
+    fn open(&mut self, open: Open, cx: &Ctx<'_>) -> Task<Msg> {
+        let Some(client) = cx.client.clone() else {
+            tracing::info!("no background process: the composer does not open");
+            return Task::none();
+        };
+        let closed = self.close(cx);
+        // Ctrl is followed while a composer is open only: none held is
+        // assumed, so that a plain Enter never sends.
+        self.ctrl = false;
+        self.openings += 1;
+        let opening = self.openings;
+        self.composer = Some(Composer {
+            account: open.account.clone(),
+            open: open.clone(),
+            opening,
+            draft: None,
+        });
+        let asked = Task::perform(
+            async move {
+                client
+                    .typed::<DraftAnswer>(Request::DraftOpen {
+                        account: open.account,
+                        mode: open.mode,
+                        conversation: open.conversation,
+                        message: open.message,
+                        draft: open.draft,
+                    })
+                    .await
+                    .map(Box::new)
+                    .map_err(problem)
+            },
+            move |answer| Msg::Opened { opening, answer },
+        );
+        // The one before closed first: the requests go in that order.
+        closed.chain(asked)
+    }
+
+    fn opened(
+        &mut self,
+        opening: u64,
+        answer: Result<Box<DraftAnswer>, Problem>,
+        cx: &Ctx<'_>,
+    ) -> Task<Msg> {
+        let Some(composer) = self.composer.as_mut().filter(|c| c.opening == opening) else {
+            return Task::none();
+        };
+        let answer = match answer {
+            Ok(answer) => *answer,
+            Err(problem) => {
+                tracing::warn!(code = %problem.code, "the composer did not open");
+                self.composer = None;
+                return Task::none();
+            }
+        };
+        let fields = answer.fields;
+        let draft = Draft {
+            id: DraftId(answer.draft),
+            mode: answer.mode,
+            from: answer.from,
+            conversation: answer.conversation,
+            answered: answer.answered,
+            cc_bcc: false,
+            recipients: [fields.to, fields.cc, fields.bcc],
+            typed: Default::default(),
+            subject: fields.subject,
+            content: text_editor::Content::with_text(&fields.text),
+            history: History::default(),
+            attachments: answer.attachments,
+            quote: None,
+            quote_open: false,
+            size: None,
+            saved_at: answer.saved_at,
+            pace: Pace::default(),
+            refused: None,
+            said: None,
+            sending: false,
+            lock: Arc::new(tokio::sync::Mutex::new(())),
+        };
+        // A new message starts at its recipients, an answer at its text.
+        let focus = if draft.mode == DraftMode::New && draft.recipients[0].is_empty() {
+            Line::To.id()
+        } else {
+            text_id()
+        };
+        let read = read(cx.store, &draft);
+        composer.draft = Some(draft);
+        Task::batch([read, iced::widget::operation::focus(focus)])
+    }
+
+    /// The composer closed, its draft kept: saved now if it changed, then
+    /// closed at the background process.
+    fn close(&mut self, cx: &Ctx<'_>) -> Task<Msg> {
+        let Some(composer) = self.composer.take() else {
+            return Task::none();
+        };
+        let (Some(mut draft), Some(client)) = (composer.draft, cx.client.clone()) else {
+            return Task::none();
+        };
+        draft.end_typing();
+        let fields = draft.pace.dirty.then(|| draft.fields());
+        let (account, id, lock) = (composer.account, draft.id, draft.lock.clone());
+        Task::perform(
+            async move {
+                let _held = lock.lock().await;
+                if let Some(fields) = fields {
+                    client.draft_save(account.clone(), id, fields).await?;
+                }
+                client.draft_close(account, id).await.map(drop)
+            },
+            |done: Result<(), CallError>| {
+                if let Err(e) = done {
+                    tracing::warn!(error = %e, "a draft did not close");
+                }
+                Msg::Done
+            },
+        )
+    }
+
+    /// Supprimer: the composer closes, the draft is discarded.
+    fn discard(&mut self, cx: &Ctx<'_>) -> Task<Msg> {
+        let Some(client) = cx.client.clone() else {
+            return Task::none();
+        };
+        let Some(composer) = self.composer.take() else {
+            return Task::none();
+        };
+        let Some(draft) = composer.draft else {
+            return Task::none();
+        };
+        let (account, id, lock) = (composer.account, draft.id, draft.lock.clone());
+        let told = account.clone();
+        Task::perform(
+            async move {
+                let _held = lock.lock().await;
+                client.draft_discard(account, id).await.map_err(problem)
+            },
+            move |answer| Msg::Discarded {
+                account: told.clone(),
+                answer,
+            },
+        )
+    }
+
+    fn sent(
+        &mut self,
+        draft: i64,
+        answer: Result<SendAnswer, Problem>,
+        cx: &Ctx<'_>,
+    ) -> (Task<Msg>, Option<Told>) {
+        let Some(composer) = self.composer.as_mut() else {
+            return (Task::none(), None);
+        };
+        let Some(open) = composer.draft.as_mut().filter(|d| d.id.0 == draft) else {
+            return (Task::none(), None);
+        };
+        open.sending = false;
+        match answer {
+            Ok(answer) => {
+                tracing::info!(entry = answer.entry, "the message is held in the outbox");
+                let account = composer.account.clone();
+                self.composer = None;
+                (
+                    Task::none(),
+                    Some(Told::Sent {
+                        account,
+                        entry: answer.entry,
+                    }),
+                )
+            }
+            Err(problem) => {
+                tracing::warn!(code = %problem.code, "a send was refused");
+                let why = crate::words::refusal(cx.lang, &problem);
+                open.said = Some(owl_words::composer::not_sent(cx.lang, why));
+                (Task::none(), None)
+            }
+        }
+    }
+}
+
+impl Composer {
+    fn update(&mut self, msg: Msg, cx: &Ctx<'_>) -> Task<Msg> {
+        let Some(draft) = &mut self.draft else {
+            return Task::none();
+        };
+        let account = self.account.clone();
+        match msg {
+            Msg::Read {
+                draft: id,
+                quote,
+                size,
+            } if id == draft.id.0 => {
+                draft.quote = quote;
+                draft.size = size;
+                Task::none()
+            }
+            Msg::Edit(action) => {
+                draft.end_typing();
+                let edits = action.is_edit();
+                draft.history.perform(&mut draft.content, action);
+                if edits { draft.changed() } else { Task::none() }
+            }
+            Msg::Undo => {
+                if draft.history.undo(&mut draft.content) {
+                    draft.changed()
+                } else {
+                    Task::none()
+                }
+            }
+            Msg::Redo => {
+                if draft.history.redo(&mut draft.content) {
+                    draft.changed()
+                } else {
+                    Task::none()
+                }
+            }
+            Msg::Typed(line, value) => {
+                draft.end_typing_but(Some(line));
+                if draft.typed(line, value) {
+                    draft.changed()
+                } else {
+                    Task::none()
+                }
+            }
+            Msg::Enter(line) => {
+                if draft.commit(line) {
+                    draft.changed()
+                } else {
+                    Task::none()
+                }
+            }
+            Msg::Remove(line, n) => {
+                let list = &mut draft.recipients[line.index()];
+                if n < list.len() {
+                    list.remove(n);
+                    draft.changed()
+                } else {
+                    Task::none()
+                }
+            }
+            Msg::CcBcc => {
+                draft.cc_bcc = true;
+                iced::widget::operation::focus(Line::Cc.id())
+            }
+            Msg::Subject(subject) => {
+                draft.end_typing();
+                draft.subject = subject;
+                draft.changed()
+            }
+            Msg::Quote => {
+                draft.quote_open = !draft.quote_open;
+                Task::none()
+            }
+            Msg::Attach => {
+                let title = owl_words::composer::ATTACH_TITLE.get(cx.lang).to_owned();
+                Task::perform(cx.desktop.clone().choose_files(title), Msg::Chosen)
+            }
+            Msg::Chosen(Err(e)) => {
+                tracing::info!(error = %e, "no file chooser");
+                Task::none()
+            }
+            Msg::Chosen(Ok(paths)) => {
+                let Some(client) = cx.client.clone() else {
+                    return Task::none();
+                };
+                let tasks = paths.into_iter().map(|path| {
+                    let client = client.clone();
+                    let (account, id, lock) = (account.clone(), draft.id, draft.lock.clone());
+                    let name = path
+                        .file_name()
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .unwrap_or_default();
+                    Task::perform(
+                        async move {
+                            let _held = lock.lock().await;
+                            client
+                                .draft_attach(account, id, &path)
+                                .await
+                                .map_err(problem)
+                        },
+                        move |answer| Msg::Attached {
+                            draft: id.0,
+                            name: name.clone(),
+                            answer,
+                        },
+                    )
+                });
+                Task::batch(tasks)
+            }
+            Msg::Attached {
+                draft: id,
+                name,
+                answer,
+            } if id == draft.id.0 => {
+                match answer {
+                    Ok(file) => {
+                        draft.attachments.push(file);
+                        draft.said = None;
+                    }
+                    Err(problem) => {
+                        tracing::warn!(code = %problem.code, "a file was not attached");
+                        let why = crate::words::refusal(cx.lang, &problem);
+                        draft.said = Some(owl_words::composer::not_attached(
+                            cx.lang,
+                            owl_words::composer::NotAttached { name: &name, why },
+                        ));
+                    }
+                }
+                Task::none()
+            }
+            Msg::Detach(attachment) => {
+                let Some(client) = cx.client.clone() else {
+                    return Task::none();
+                };
+                let (id, lock) = (draft.id, draft.lock.clone());
+                Task::perform(
+                    async move {
+                        let _held = lock.lock().await;
+                        client
+                            .draft_detach(account, id, attachment)
+                            .await
+                            .map_err(problem)
+                    },
+                    move |answer| Msg::Detached {
+                        draft: id.0,
+                        attachment,
+                        answer,
+                    },
+                )
+            }
+            Msg::Detached {
+                draft: id,
+                attachment,
+                answer,
+            } if id == draft.id.0 => {
+                match answer {
+                    Ok(saved) => {
+                        draft.attachments.retain(|a| a.id != attachment);
+                        draft.saved_at = saved.saved_at;
+                    }
+                    Err(problem) => {
+                        tracing::warn!(code = %problem.code, "a file was not taken off");
+                    }
+                }
+                Task::none()
+            }
+            Msg::SaveDue(id) if id == draft.id.0 => {
+                draft.pace.waiting = false;
+                draft.save(&account, cx)
+            }
+            Msg::Saved { draft: id, answer } if id == draft.id.0 => {
+                draft.pace.going = draft.pace.going.saturating_sub(1);
+                match answer {
+                    Ok(saved) => {
+                        draft.saved_at = saved.saved_at;
+                        draft.refused = None;
+                        Task::none()
+                    }
+                    Err(problem) => {
+                        tracing::warn!(code = %problem.code, "a draft's save was refused");
+                        draft.refused = Some(crate::words::refusal(cx.lang, &problem).to_owned());
+                        // Saved again at the next change, or "Réessayer".
+                        draft.pace.dirty = true;
+                        Task::none()
+                    }
+                }
+            }
+            Msg::Retry => {
+                draft.pace.dirty = true;
+                draft.save(&account, cx)
+            }
+            Msg::Send => draft.send(&account, cx),
+            Msg::Changed(event) if event.draft == draft.id.0 && event.account == account => {
+                draft.saved_at = event.saved_at;
+                Task::none()
+            }
+            _ => Task::none(),
+        }
+    }
+}
+
+impl Draft {
+    /// A line's chips.
+    pub fn recipients(&self, line: Line) -> &[Person] {
+        &self.recipients[line.index()]
+    }
+
+    /// What a line's field holds, not a chip yet.
+    pub fn typing(&self, line: Line) -> &str {
+        &self.typed[line.index()]
+    }
+
+    /// Whether `line` shows: À always; Cc and Cci once "Cc Cci" is
+    /// pressed, or when they hold some.
+    pub fn shows(&self, line: Line) -> bool {
+        line == Line::To
+            || self.cc_bcc
+            || !self.recipients[line.index()].is_empty()
+            || !self.typed[line.index()].is_empty()
+    }
+
+    pub fn content(&self) -> &text_editor::Content {
+        &self.content
+    }
+
+    /// The text, as it is saved.
+    pub fn text(&self) -> String {
+        plain(&self.content)
+    }
+
+    /// Steps Ctrl+Z would undo.
+    pub fn steps(&self) -> usize {
+        self.history.steps()
+    }
+
+    /// Where the draft is: being saved, its last save refused.
+    pub fn saving(&self) -> bool {
+        self.pace.dirty || self.pace.waiting || self.pace.going > 0
+    }
+
+    pub fn refused(&self) -> Option<&str> {
+        self.refused.as_deref()
+    }
+
+    /// Envoyer refused, a file not attached.
+    pub fn said(&self) -> Option<&str> {
+        self.said.as_deref()
+    }
+
+    pub fn sending(&self) -> bool {
+        self.sending
+    }
+
+    /// The draft as it is saved: its chips, its subject, its text.
+    pub fn fields(&self) -> DraftFieldsLine {
+        DraftFieldsLine {
+            to: self.recipients[0].clone(),
+            cc: self.recipients[1].clone(),
+            bcc: self.recipients[2].clone(),
+            subject: self.subject.clone(),
+            text: self.text(),
+        }
+    }
+
+    /// Why Envoyer waits (section 5, the attachment's words aside): no
+    /// recipient, an address that does not parse, too many, too large.
+    /// What the fields hold counts, as Envoyer makes chips of it.
+    pub fn why_not(&self, lang: Lang, gmail: bool) -> Option<String> {
+        use owl_words::composer as words;
+        let mut all: Vec<Person> = Vec::new();
+        for line in Line::ALL {
+            all.extend(self.recipients[line.index()].iter().cloned());
+            all.extend(people(&self.typed[line.index()]));
+        }
+        if all.is_empty() {
+            return Some(words::WHY_NO_RECIPIENT.get(lang).to_owned());
+        }
+        if let Some(bad) = all.iter().find(|p| !address::valid(&p.address)) {
+            return Some(words::why_incomplete(lang, &bad.address));
+        }
+        let server = if gmail {
+            words::SERVER_GMAIL.get(lang)
+        } else {
+            words::SERVER_OTHER.get(lang)
+        };
+        let mut distinct: Vec<String> = all.iter().map(|p| p.address.to_lowercase()).collect();
+        distinct.sort();
+        distinct.dedup();
+        if distinct.len() > RECIPIENTS {
+            return Some(words::why_too_many(
+                lang,
+                words::WhyTooMany {
+                    count: distinct.len(),
+                    server,
+                    limit: RECIPIENTS,
+                },
+            ));
+        }
+        let limit = self.size.unwrap_or(GMAIL_SIZE);
+        let size = self.size_sent();
+        if size > limit {
+            const MB: u64 = 1024 * 1024;
+            return Some(words::why_too_large(
+                lang,
+                words::WhyTooLarge {
+                    server,
+                    size: size.div_ceil(MB),
+                    limit: limit / MB,
+                },
+            ));
+        }
+        None
+    }
+
+    /// The message's size as sent, near enough: the files in base64 with
+    /// its line breaks, the text twice (plain and HTML), the headers.
+    fn size_sent(&self) -> u64 {
+        let files: u64 = self
+            .attachments
+            .iter()
+            .map(|a| a.size.div_ceil(3) * 4 * 78 / 76)
+            .sum();
+        let quote = self.quote.as_ref().map_or(0, |q| q.text.len() as u64);
+        files + 2 * (self.text().len() as u64 + quote) + 4096
+    }
+
+    /// The draft changed: saved when the pace allows.
+    fn changed(&mut self) -> Task<Msg> {
+        self.pace.dirty = true;
+        self.said = None;
+        if self.pace.waiting {
+            return Task::none();
+        }
+        self.pace.waiting = true;
+        let wait = self.pace.last.map_or(Duration::ZERO, |last| {
+            (last + PACE).saturating_duration_since(Instant::now())
+        });
+        let id = self.id.0;
+        Task::perform(tokio::time::sleep(wait), move |()| Msg::SaveDue(id))
+    }
+
+    /// The draft saved now, when it changed since the last save.
+    fn save(&mut self, account: &AccountId, cx: &Ctx<'_>) -> Task<Msg> {
+        let Some(client) = cx.client.clone() else {
+            return Task::none();
+        };
+        if !self.pace.dirty {
+            return Task::none();
+        }
+        self.pace.dirty = false;
+        self.pace.last = Some(Instant::now());
+        self.pace.going += 1;
+        let fields = self.fields();
+        let (account, id, lock) = (account.clone(), self.id, self.lock.clone());
+        Task::perform(
+            async move {
+                let _held = lock.lock().await;
+                client
+                    .draft_save(account, id, fields)
+                    .await
+                    .map_err(problem)
+            },
+            move |answer| Msg::Saved {
+                draft: id.0,
+                answer,
+            },
+        )
+    }
+
+    /// Envoyer: what the fields hold made chips, the checks, then the
+    /// draft saved and sent, in that order.
+    fn send(&mut self, account: &AccountId, cx: &Ctx<'_>) -> Task<Msg> {
+        if self.sending {
+            return Task::none();
+        }
+        let Some(client) = cx.client.clone() else {
+            return Task::none();
+        };
+        self.end_typing();
+        // The account is a Gmail one: only those send (section 6).
+        if let Some(why) = self.why_not(cx.lang, true) {
+            self.said = Some(why);
+            return Task::none();
+        }
+        self.sending = true;
+        self.said = None;
+        let fields = self.fields();
+        self.pace.dirty = false;
+        let (account, id, lock) = (account.clone(), self.id, self.lock.clone());
+        Task::perform(
+            async move {
+                let _held = lock.lock().await;
+                client
+                    .draft_save(account.clone(), id, fields)
+                    .await
+                    .map_err(problem)?;
+                client.send(account, id).await.map_err(problem)
+            },
+            move |answer| Msg::Sent {
+                draft: id.0,
+                answer,
+            },
+        )
+    }
+
+    /// `value` typed in `line`'s field: what is before a `,` or a `;`
+    /// becomes chips; a paste of several addresses, chips all. Whether a
+    /// chip came.
+    fn typed(&mut self, line: Line, value: String) -> bool {
+        let before = self.typed[line.index()].chars().count();
+        let pasted = value.chars().count() > before + 1;
+        let (done, rest) = address::typed(&value);
+        let mut chips: Vec<Person> = done.into_iter().map(person).collect();
+        let rest = if pasted {
+            chips.extend(people(rest));
+            String::new()
+        } else {
+            rest.trim_start().to_owned()
+        };
+        let came = !chips.is_empty();
+        self.recipients[line.index()].extend(chips);
+        self.typed[line.index()] = rest;
+        came
+    }
+
+    /// What `line`'s field holds made chips. Whether one came.
+    fn commit(&mut self, line: Line) -> bool {
+        let typed = std::mem::take(&mut self.typed[line.index()]);
+        let chips = people(&typed);
+        let came = !chips.is_empty();
+        self.recipients[line.index()].extend(chips);
+        came
+    }
+
+    /// The fields left: what they hold made chips, as leaving a field
+    /// does. Whether one came.
+    fn end_typing(&mut self) -> bool {
+        self.end_typing_but(None)
+    }
+
+    fn end_typing_but(&mut self, but: Option<Line>) -> bool {
+        let mut came = false;
+        for line in Line::ALL {
+            if Some(line) != but {
+                came |= self.commit(line);
+            }
+        }
+        if came {
+            self.pace.dirty = true;
+        }
+        came
+    }
+}
+
+fn person(written: address::Written) -> Person {
+    Person {
+        name: written.name,
+        address: written.address,
+    }
+}
+
+fn people(text: &str) -> Vec<Person> {
+    address::split_list(text).into_iter().map(person).collect()
+}
+
+/// A request's failure as the background process's problem, or the
+/// link's in words.
+fn problem(e: CallError) -> Problem {
+    match e {
+        CallError::Answer(problem) => problem,
+        CallError::Link(e) => Problem::new("link", e.to_string()),
+    }
+}
+
+/// The quote of the message answered, and the server's size, from the
+/// store, on its blocking thread.
+fn read(store: Option<&Store>, draft: &Draft) -> Task<Msg> {
+    let Some(store) = store.cloned() else {
+        return Task::none();
+    };
+    let answered = draft.answered.filter(|_| draft.mode != DraftMode::New);
+    let id = draft.id.0;
+    Task::perform(
+        async move {
+            store
+                .read(move |reader| {
+                    let size = reader
+                        .server_limits()
+                        .ok()
+                        .and_then(|limits| limits.smtp_size);
+                    let quote = answered.and_then(|message| {
+                        let raw = reader.read_raw(message).ok()?;
+                        let owl_mime::Parsed::Read(read) = owl_mime::parse(&raw, 0) else {
+                            return None;
+                        };
+                        Some(Quote {
+                            who: read.sender,
+                            date: read.date,
+                            text: read.visible_text.trim_end().to_owned(),
+                        })
+                    });
+                    (quote, size)
+                })
+                .await
+        },
+        move |read| match read {
+            Ok((quote, size)) => Msg::Read {
+                draft: id,
+                quote,
+                size,
+            },
+            Err(e) => {
+                tracing::warn!(error = %e, "the quote did not read");
+                Msg::Done
+            }
+        },
+    )
+}

@@ -174,6 +174,63 @@ new message from the current account with `to`, `cc`, `subject` and
 Being the desktop's handler for `mailto:` comes with the package
 (Sprint 8).
 
+As built (MVP, 2026-11-24; ticket 10, `owl-window`'s `composer/` and the
+kit's `ui::composer`, `ui::recipient_field`, `ui::history`, `ui::tip`):
+
+- Not built (the MVP cut): the suggestions, the signature, the
+  attachment-word check, a dropped file, `mailto:`, the lines that say
+  why a recipient is there, Subject's "Gmail en fera une nouvelle
+  conversation".
+- **Opening**: `Message::Composer(composer::Msg::Open(Open::new |
+  reply | reply_all | forward | draft))` (ticket 11's entry points use
+  it): `draft_open`, after the composer open before is closed (its
+  `draft_close` first). It shows under its conversation when the reader
+  shows it, else alone in the reader's pane (headed "Nouveau message ·
+  <compte>" for a new one), and fills the window under 860 px with a back
+  button (Fermer). Another conversation opened closes it, its draft kept
+  (the mockup's).
+- **Lines**: De is the draft's `from` (the display name when the
+  account has one). Cc and Cci show when they hold some, or once "Cc
+  Cci" (at À's end, while one of them is hidden) is pressed. A chip is
+  made by `,`, `;`, Enter, or another field of the composer taking input
+  (iced tells no field's leaving); a paste is an input that grew by more
+  than one character, all of it chips. The address rule is
+  `owl_types::address::valid`, the one `owl-compose` checks again.
+- **The text**: the editor grows with its text (no scroll inside it);
+  alone, the composer scrolls above its foot. Ctrl+Z, Ctrl+Shift+Z and
+  Ctrl+Y over `ui::history` (500 steps, a word and the spaces or signs
+  after it one step, a paste or a deletion run another, a caret's move
+  ending one). The caret is in the text's colour: iced draws both with
+  one colour.
+- **The quote**: "Le jeu. 26 nov., <nom> a écrit…" (a forward's
+  "Message transféré de <nom>, jeu. 26 nov."), read from the message
+  answered in the store; unfolded, "Le jeudi 26 novembre à 8:31, <nom> a
+  écrit :" and its text, which a press folds again.
+- **Files**: the mockup's pills (clip, the name cut in its middle, the
+  size, ✕), not Sprint 5's cards. Joindre asks the FileChooser portal's
+  `OpenFile` (several at once); each file is a `draft_attach`, a refusal
+  said under the foot ("« x » n'est pas joint : …").
+- **Saves**: `draft_save` at most once a second while the draft changes
+  (the first at once), at once on Fermer, Échap and Envoyer; one request
+  on a draft at a time, in order. The foot says "Enregistrement…" while a
+  change waits for its save, then "Enregistré ici, 8:52" (drafts stay
+  here); a refused save "Pas enregistré : <pourquoi>" with Réessayer.
+- **Envoyer** waits (off, why on hover) for a recipient, an address
+  that parses, 100 recipients at most, and a size under the server's SMTP
+  `SIZE` (25 MB on Gmail) as estimated here (the files in base64, the
+  text and quote twice, 4 KiB of headers; the background process builds
+  the exact bytes and refuses again in words). Pressed, or Ctrl+Enter
+  in the text or one of the composer's fields (Ctrl followed while it is
+  open, none held at its opening): the fields made chips, the checks, `draft_save` then
+  `send`; held, the composer closes (the outbox's bar is ticket 11);
+  refused, "Pas parti : <pourquoi>" under the foot.
+- **Supprimer**: `draft_discard`, the composer closed, the toast
+  "Brouillon supprimé" whose Annuler (`z`) is the account's `undo`.
+- Screen readers: the composer's group "Brouillon", its fields by their
+  names (De, À, Cc, Cci, Objet, "Le message") with what they hold, each
+  chip's and file's ✕, the quote (expanded or not), where the draft is,
+  and Envoyer disabled with why.
+
 ## 3. Replies and forwards
 
 **Who it goes to** (`owl-compose`, from the message answered: the

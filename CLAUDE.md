@@ -562,6 +562,15 @@ needed), on purpose:
 cargo nextest run -p owl-window atspi:: --run-ignored only --no-capture
 ```
 
+The composer (writing.md section 2, `owl-window/src/composer/`, the
+kit's `ui::composer`, `ui::recipient_field`, `ui::history`) is opened
+with `Message::Composer(composer::Msg::Open(Open::…))`: drafts through
+the link, saves paced to one a second, files through the FileChooser
+portal (`Desktop::chosen` stands for it in tests), Envoyer only on the
+user's press or Ctrl+Enter. Its tests are `composer::` (a fake
+background process that keeps each draft request with when it came,
+`FakeDaemon::open_as` and `drafts`); its screenshots `shots::the_composer`.
+
 `read_only::` runs every flow of the window over the bench's Dovecot and
 ends with each HIGHESTMODSEQ and flag unchanged and the journals empty.
 The reader process runs under the window; one that cannot enter its

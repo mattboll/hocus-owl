@@ -147,6 +147,13 @@ impl Window {
             }
             acts.extend(read.map(Message::Reader));
         }
+        if let Some(cx) = self.composer_cx(look, !self.composer_below()) {
+            let mut composed = Acts::default();
+            if let Some(node) = self.composing.accessible(cx, &mut composed) {
+                tree.nodes.push(node);
+            }
+            acts.extend(composed.map(Message::Composer));
+        }
         // The toast: said as it comes, with Annuler and ✕.
         if let Some(toast) = &self.triage.toast {
             use crate::triage::Msg;
