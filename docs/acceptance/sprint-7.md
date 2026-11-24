@@ -54,8 +54,8 @@ banc refuse tout autre destinataire avant d'écrire quoi que ce soit) :
   l'accord de Gmail ;
 - sa réponse rejoint la même conversation dans Gmail ;
 - un message dont le seul destinataire est en Cci : la copie que Gmail
-  range dans Envoyés porte une ligne `Cci` (Gmail l'ajoute lui-même ; ce
-  que reçoivent les destinataires n'en a pas) ;
+  range dans Envoyés porte un champ `Bcc` (Cci) qui le nomme (Gmail
+  l'ajoute lui-même ; ce que reçoivent les destinataires n'en a pas) ;
 - l'envoi coupé juste après le point final, Gmail l'ayant reçu : le
   message est donné « incertain », retrouvé dans Envoyés, marqué envoyé,
   et **jamais renvoyé** ;
