@@ -25,7 +25,7 @@ use iced::Task;
 use iced::widget::{Id, text_editor};
 use owl_link::{
     CallError, Client, DiscardAnswer, DraftAnswer, DraftFieldsLine, DraftFile, DraftSavedAnswer,
-    Person, Problem, Request, SendAnswer,
+    Person, Problem, SendAnswer,
 };
 use owl_types::{AccountId, ConversationId, DraftId, DraftMode, LocalId, address};
 use owl_words::Lang;
@@ -402,16 +402,16 @@ impl Composing {
         let asked = Task::perform(
             async move {
                 client
-                    .typed::<DraftAnswer>(Request::DraftOpen {
-                        account: open.account,
-                        mode: open.mode,
-                        conversation: open.conversation,
-                        message: open.message,
-                        draft: open.draft,
-                    })
+                    .draft_open(
+                        open.account,
+                        open.mode,
+                        open.conversation,
+                        open.message,
+                        open.draft,
+                    )
                     .await
                     .map(Box::new)
-                    .map_err(problem)
+                    .map_err(crate::words::problem)
             },
             move |answer| Msg::Opened { opening, answer },
         );
@@ -516,7 +516,10 @@ impl Composing {
         Task::perform(
             async move {
                 let _held = lock.lock().await;
-                client.draft_discard(account, id).await.map_err(problem)
+                client
+                    .draft_discard(account, id)
+                    .await
+                    .map_err(crate::words::problem)
             },
             move |answer| Msg::Discarded {
                 account: told.clone(),
@@ -668,7 +671,7 @@ impl Composer {
                             client
                                 .draft_attach(account, id, &path)
                                 .await
-                                .map_err(problem)
+                                .map_err(crate::words::problem)
                         },
                         move |answer| Msg::Attached {
                             draft: id.0,
@@ -711,7 +714,7 @@ impl Composer {
                         client
                             .draft_detach(account, id, attachment)
                             .await
-                            .map_err(problem)
+                            .map_err(crate::words::problem)
                     },
                     move |answer| Msg::Detached {
                         draft: id.0,
@@ -930,7 +933,7 @@ impl Draft {
                 client
                     .draft_save(account, id, fields)
                     .await
-                    .map_err(problem)
+                    .map_err(crate::words::problem)
             },
             move |answer| Msg::Saved {
                 draft: id.0,
@@ -965,8 +968,11 @@ impl Draft {
                 client
                     .draft_save(account.clone(), id, fields)
                     .await
-                    .map_err(problem)?;
-                client.send(account, id).await.map_err(problem)
+                    .map_err(crate::words::problem)?;
+                client
+                    .send(account, id)
+                    .await
+                    .map_err(crate::words::problem)
             },
             move |answer| Msg::Sent {
                 draft: id.0,
@@ -1033,15 +1039,6 @@ fn person(written: address::Written) -> Person {
 
 fn people(text: &str) -> Vec<Person> {
     address::split_list(text).into_iter().map(person).collect()
-}
-
-/// A request's failure as the background process's problem, or the
-/// link's in words.
-fn problem(e: CallError) -> Problem {
-    match e {
-        CallError::Answer(problem) => problem,
-        CallError::Link(e) => Problem::new("link", e.to_string()),
-    }
 }
 
 /// The quote of the message answered, and the server's size, from the

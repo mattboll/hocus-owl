@@ -8,7 +8,7 @@ use iced::{Alignment, Border, Color, Element, Length};
 
 use crate::fonts;
 use crate::theme::Look;
-use crate::ui::button::key;
+use crate::ui::button::{brighter, key};
 use crate::ui::icon::{Icon, icon};
 
 /// The mockup's dark ink on the account's colour.
@@ -58,13 +58,7 @@ pub fn new_message<'a, Message: Clone + 'a>(
         .on_press(on_press)
         .style(move |_, status| {
             let ground = match status {
-                // `filter: brightness(1.06)`.
-                button::Status::Hovered | button::Status::Pressed => Color {
-                    r: (acc.r * 1.06).min(1.0),
-                    g: (acc.g * 1.06).min(1.0),
-                    b: (acc.b * 1.06).min(1.0),
-                    a: acc.a,
-                },
+                button::Status::Hovered | button::Status::Pressed => brighter(acc),
                 _ => acc,
             };
             button::Style {

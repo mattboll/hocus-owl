@@ -40,6 +40,21 @@ impl fmt::Display for BlobHash {
     }
 }
 
+impl BlobHash {
+    /// The hash a blob's name says: its [`Display`](fmt::Display), 64
+    /// hexadecimal digits.
+    pub fn from_hex(name: &str) -> Option<BlobHash> {
+        if name.len() != 64 {
+            return None;
+        }
+        let mut hash = [0u8; 32];
+        for (i, byte) in hash.iter_mut().enumerate() {
+            *byte = u8::from_str_radix(name.get(2 * i..2 * i + 2)?, 16).ok()?;
+        }
+        Some(BlobHash(hash))
+    }
+}
+
 impl fmt::Debug for BlobHash {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "BlobHash({self})")
@@ -54,4 +69,17 @@ pub enum MessageIdentity {
     Gmail(GmMsgId),
     /// Elsewhere: where it was first seen, and its bytes.
     Imap { at: Uid, hash: BlobHash },
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_blob_s_name_reads_back_as_its_hash() {
+        let hash = BlobHash([0xab; 32]);
+        assert_eq!(BlobHash::from_hex(&hash.to_string()), Some(hash));
+        assert_eq!(BlobHash::from_hex("abc"), None);
+        assert_eq!(BlobHash::from_hex(&"zz".repeat(32)), None);
+    }
 }

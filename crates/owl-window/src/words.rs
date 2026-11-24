@@ -2,8 +2,17 @@
 //! catalogue's words for each code (the daemon's own words are the CLI's,
 //! in English).
 
-use owl_link::Problem;
+use owl_link::{CallError, Problem};
 use owl_words::{Lang, refusal};
+
+/// A request's failure: the background process's refusal, or the link's
+/// own, under the code `link`.
+pub fn problem(error: CallError) -> Problem {
+    match error {
+        CallError::Answer(problem) => problem,
+        CallError::Link(e) => Problem::new("link", e.to_string()),
+    }
+}
 
 /// `problem` in the user's language, by its code. A refused sign-in's
 /// code is its reason, which the sign-in's own words say (`sign_in`).

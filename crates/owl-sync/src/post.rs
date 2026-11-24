@@ -184,7 +184,8 @@ pub(crate) async fn submit<S: Storage>(
         from: entry.from.clone(),
         recipients: entry.recipients.clone(),
         size: bytes.len() as u64,
-        blob: blob_hash(&entry.blob).ok_or(CopyError::Unusable("an outbox blob's name"))?,
+        blob: BlobHash::from_hex(&entry.blob)
+            .ok_or(CopyError::Unusable("an outbox blob's name"))?,
     };
     let mut session = match owl_smtp::connect(server, credentials, record, wire).await {
         Ok(session) => session,
@@ -282,30 +283,5 @@ pub(crate) async fn move_to<S: Storage>(
             tracing::error!(entry = entry.0, error = %e, "moving an outbox entry");
             Err(CopyError::Unusable("an outbox entry's move"))
         }
-    }
-}
-
-/// A blob's name, its SHA-256 in hexadecimal.
-fn blob_hash(name: &str) -> Option<BlobHash> {
-    if name.len() != 64 {
-        return None;
-    }
-    let mut hash = [0u8; 32];
-    for (i, byte) in hash.iter_mut().enumerate() {
-        *byte = u8::from_str_radix(name.get(2 * i..2 * i + 2)?, 16).ok()?;
-    }
-    Some(BlobHash(hash))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_blob_s_name_reads_back_as_its_hash() {
-        let hash = BlobHash([0xab; 32]);
-        assert_eq!(blob_hash(&hash.to_string()), Some(hash));
-        assert_eq!(blob_hash("abc"), None);
-        assert_eq!(blob_hash(&"zz".repeat(32)), None);
     }
 }

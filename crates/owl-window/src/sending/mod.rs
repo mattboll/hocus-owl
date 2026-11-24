@@ -473,7 +473,7 @@ impl Sending {
         bar.state = event.state;
         bar.words = event.words;
         bar.until = match event.state {
-            OutboxState::Held => Some(now + Duration::from_millis(event.hold_ms.unwrap_or(10_000))),
+            OutboxState::Held => Some(now + event.hold_ms.map_or(HOLD, Duration::from_millis)),
             _ => None,
         };
         if event.state == OutboxState::Sent && bar.sent.is_none() {
