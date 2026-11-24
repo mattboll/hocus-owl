@@ -40,8 +40,9 @@ impl Window {
                 self.triage.toast = Some(Toast::new(words, None, vec![account]));
             }
             Some(Told::NotDiscarded(words)) => self.triage.toast = Some(Toast::said(words)),
-            // The outbox's bar says the rest (its events).
-            Some(Told::Sent { .. }) | None => {}
+            // The outbox's bar says it, held, from now on.
+            Some(Told::Sent(sent)) => self.sending.sent(sent),
+            None => {}
         }
         task
     }

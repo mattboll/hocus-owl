@@ -11,18 +11,18 @@ use crate::theme::Look;
 use crate::ui::icon::{Icon, icon};
 
 /// The undo's green, its key's and the countdown's (the mockup's).
-const GREEN: Color = Color::from_rgb(
+pub(crate) const GREEN: Color = Color::from_rgb(
     0x7E as f32 / 255.0,
     0xE0 as f32 / 255.0,
     0xA0 as f32 / 255.0,
 );
 /// The line under the words, and ✕.
-const QUIET: Color = Color::from_rgb(
+pub(crate) const QUIET: Color = Color::from_rgb(
     0xA9 as f32 / 255.0,
     0xB2 as f32 / 255.0,
     0xC2 as f32 / 255.0,
 );
-const KEY: Color = Color::from_rgb(
+pub(crate) const KEY: Color = Color::from_rgb(
     0xD5 as f32 / 255.0,
     0xDB as f32 / 255.0,
     0xE5 as f32 / 255.0,
@@ -79,8 +79,7 @@ impl<Message> Toast<Message> {
 
 impl<'a, Message: Clone + 'a> From<Toast<Message>> for Element<'a, Message> {
     fn from(toast: Toast<Message>) -> Self {
-        let t = toast.look.t;
-        let ink = t.toast_text;
+        let ink = toast.look.t.toast_text;
         let mut said = column![
             text(toast.words)
                 .size(13.0)
@@ -94,42 +93,14 @@ impl<'a, Message: Clone + 'a> From<Toast<Message>> for Element<'a, Message> {
             said = said.push(text(line).size(12.0).line_height(1.45).color(QUIET));
         }
         let mut content = row![said].spacing(12).align_y(Alignment::Center);
-        let pressable = |inside: Element<'a, Message>, on_press: Message| {
-            button(inside)
-                .padding([4, 8])
-                .on_press(on_press)
-                .style(|_, status| button::Style {
-                    background: matches!(status, button::Status::Hovered | button::Status::Pressed)
-                        .then(|| Color::from_rgba(1.0, 1.0, 1.0, 0.08).into()),
-                    text_color: GREEN,
-                    border: Border::default().rounded(6.0),
-                    ..button::Style::default()
-                })
-        };
         if let Some((words, on_press)) = toast.undo {
-            let key = container(
-                text("z")
-                    .size(10.5)
-                    .line_height(1.0)
-                    .font(fonts::MANROPE_BOLD)
-                    .color(KEY),
-            )
-            .padding([2, 4])
-            .style(|_| container::Style {
-                background: Some(Color::from_rgba(1.0, 1.0, 1.0, 0.08).into()),
-                border: Border::default()
-                    .rounded(5.0)
-                    .width(1.0)
-                    .color(Color::from_rgba(1.0, 1.0, 1.0, 0.2)),
-                ..container::Style::default()
-            });
             let inside = row![
                 icon(Icon::Undo, 14.0, GREEN),
                 text(words)
                     .size(13.0)
                     .font(fonts::MANROPE_EXTRABOLD)
                     .color(GREEN),
-                key,
+                z_key(),
             ]
             .spacing(6)
             .align_y(Alignment::Center);
@@ -138,7 +109,6 @@ impl<'a, Message: Clone + 'a> From<Toast<Message>> for Element<'a, Message> {
         if let Some(on_press) = toast.close {
             content = content.push(pressable(icon(Icon::X, 12.0, QUIET), on_press));
         }
-        let background = t.toast;
         let card = container(content)
             .padding(Padding {
                 top: 10.0,
@@ -165,19 +135,69 @@ impl<'a, Message: Clone + 'a> From<Toast<Message>> for Element<'a, Message> {
             bar = bar.push(Space::new().width(Length::FillPortion(gone)).height(2));
         }
         let countdown = column![Space::new().height(Length::Fill), bar].height(Length::Fill);
-        container(stack![card, countdown])
-            .width(Length::Fill)
-            .clip(true)
-            .style(move |_| container::Style {
-                background: Some(background.into()),
-                border: Border::default().rounded(12.0),
-                shadow: Shadow {
-                    color: Color::from_rgba(0.0, 0.0, 0.0, 0.35),
-                    offset: Vector::new(0.0, 14.0),
-                    blur_radius: 40.0,
-                },
-                ..container::Style::default()
-            })
-            .into()
+        dark_card(toast.look, stack![card, countdown].into())
     }
+}
+
+/// A button on the toast's ground (`.toast button`, `.outb button`): green
+/// words, a light wash on hover.
+pub(crate) fn pressable<'a, Message: Clone + 'a>(
+    inside: Element<'a, Message>,
+    on_press: Message,
+) -> Element<'a, Message> {
+    button(inside)
+        .padding([4, 8])
+        .on_press(on_press)
+        .style(|_, status| button::Style {
+            background: matches!(status, button::Status::Hovered | button::Status::Pressed)
+                .then(|| Color::from_rgba(1.0, 1.0, 1.0, 0.08).into()),
+            text_color: GREEN,
+            border: Border::default().rounded(6.0),
+            ..button::Style::default()
+        })
+        .into()
+}
+
+/// `z`, as the toast's buttons show their key.
+pub(crate) fn z_key<'a, Message: 'a>() -> Element<'a, Message> {
+    container(
+        text("z")
+            .size(10.5)
+            .line_height(1.0)
+            .font(fonts::MANROPE_BOLD)
+            .color(KEY),
+    )
+    .padding([2, 4])
+    .style(|_| container::Style {
+        background: Some(Color::from_rgba(1.0, 1.0, 1.0, 0.08).into()),
+        border: Border::default()
+            .rounded(5.0)
+            .width(1.0)
+            .color(Color::from_rgba(1.0, 1.0, 1.0, 0.2)),
+        ..container::Style::default()
+    })
+    .into()
+}
+
+/// The toast's dark card (`.toast`, `.outb`): its ground in both schemes,
+/// rounded, its shadow.
+pub(crate) fn dark_card<'a, Message: 'a>(
+    look: Look,
+    content: Element<'a, Message>,
+) -> Element<'a, Message> {
+    let background = look.t.toast;
+    container(content)
+        .width(Length::Fill)
+        .clip(true)
+        .style(move |_| container::Style {
+            background: Some(background.into()),
+            border: Border::default().rounded(12.0),
+            shadow: Shadow {
+                color: Color::from_rgba(0.0, 0.0, 0.0, 0.35),
+                offset: Vector::new(0.0, 14.0),
+                blur_radius: 40.0,
+            },
+            ..container::Style::default()
+        })
+        .into()
 }

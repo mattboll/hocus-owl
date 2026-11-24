@@ -33,6 +33,11 @@ pub struct Cx<'a> {
     pub picker: Option<&'a crate::later::Picker>,
     /// What the account's server lets the window offer.
     pub offers: crate::triage::Offers,
+    /// The account writes (writing.md, section 8): Répondre, À tous,
+    /// Transférer, "Répondre à <prénom>…".
+    pub writes: bool,
+    /// A reply of the conversation on its way: "Ta réponse · <état>".
+    pub going: Option<owl_types::OutboxState>,
 }
 
 impl Cx<'_> {
@@ -126,6 +131,24 @@ impl Reader {
         content = content.push(ui::message_head::divider(cx.look));
         if let Some(below) = below {
             content = content.push(container(below).padding(Padding::default().top(20.0)));
+        } else if let Some(state) = cx.going.filter(|s| *s != owl_types::OutboxState::Held) {
+            content = content.push(
+                container(ui::reply::pending(
+                    cx.look,
+                    owl_words::outbox::YOUR_REPLY.get(cx.lang),
+                    crate::sending::short(cx.lang, state),
+                ))
+                .padding(Padding::default().top(14.0).left(INDENT)),
+            );
+        } else if let Some(name) = self.reply_to(cx) {
+            content = content.push(
+                container(ui::reply::hint(
+                    cx.look,
+                    words::reply_to(cx.lang, name),
+                    self.write(crate::composer::Open::reply),
+                ))
+                .padding(Padding::default().top(20.0)),
+            );
         }
         let column = container(content.width(Length::Fill))
             .max_width(COLUMN)
@@ -167,7 +190,47 @@ impl Reader {
             .into()
     }
 
-    /// The toolbar (`.rtool`): "Plus tard" (its picker hangs under it),
+    /// Whom "Répondre à <prénom>…" names: the last mail's sender's first
+    /// name; none on automated mail, a suspect one, or the user's own.
+    pub(super) fn reply_to<'a>(&'a self, cx: Cx<'a>) -> Option<&'a str> {
+        let shown = self.shown.as_ref()?;
+        let row = shown.read.as_ref()?.row.as_ref()?;
+        let last = shown.mails.last()?;
+        let own = cx.address().is_some_and(|me| {
+            last.read
+                .from
+                .iter()
+                .any(|p| p.address.eq_ignore_ascii_case(me))
+        });
+        // A reply on its way, even held, takes its place.
+        if !cx.writes || cx.going.is_some() || row.automated || row.suspect || own {
+            return None;
+        }
+        last.read.sender.split_whitespace().next()
+    }
+
+    /// The composer opened by `open` on the conversation shown, its newest
+    /// message not the user's answered.
+    pub(super) fn write(
+        &self,
+        open: fn(
+            owl_types::AccountId,
+            owl_store::ConversationId,
+            Option<owl_types::LocalId>,
+        ) -> crate::composer::Open,
+    ) -> Msg {
+        match &self.shown {
+            Some(shown) => Msg::Compose(Box::new(crate::composer::Msg::Open(open(
+                shown.account.clone(),
+                shown.conversation,
+                None,
+            )))),
+            None => Msg::Done,
+        }
+    }
+
+    /// The toolbar (`.rtool`): Répondre, À tous and Transférer when the
+    /// account writes; "Plus tard" (its picker hangs under it),
     /// "Ranger" (or "Remettre dans la boîte" out of the inbox, "Remettre"
     /// out of the trash) and "Non lu", then "Texte brut" for an HTML mail,
     /// "Pas pour les agents", pressed when set apart by hand.
@@ -176,6 +239,38 @@ impl Reader {
             return Space::new().into();
         };
         let mut tools = row![].spacing(2).align_y(Alignment::Center);
+        let vsep = || {
+            // `.vsep`: 1 px, 4 px of room each side.
+            let div = cx.look.t.div;
+            container(container(Space::new().width(1).height(18)).style(move |_| {
+                container::Style {
+                    background: Some(div.into()),
+                    ..container::Style::default()
+                }
+            }))
+            .padding([0, 4])
+        };
+        if cx.writes {
+            use crate::composer::Open;
+            let lang = cx.lang;
+            tools = tools
+                .push(
+                    ui::tool_button(cx.look, Icon::Reply, words::REPLY.get(lang))
+                        .key("r")
+                        .on_press(self.write(Open::reply)),
+                )
+                .push(
+                    ui::tool_button(cx.look, Icon::ReplyAll, words::REPLY_ALL.get(lang))
+                        .key("a")
+                        .on_press(self.write(Open::reply_all)),
+                )
+                .push(
+                    ui::tool_button(cx.look, Icon::Forward, words::FORWARD.get(lang))
+                        .bare()
+                        .on_press(self.write(Open::forward)),
+                )
+                .push(vsep());
+        }
         if let Some(row) = shown.read.as_ref().and_then(|r| r.row.as_ref()) {
             let lang = cx.lang;
             if !row.trashed && cx.offers.later {
@@ -222,17 +317,7 @@ impl Reader {
                     .key("⇧u")
                     .on_press_maybe(cx.linked.then_some(Msg::Act(Act::Unread))),
             );
-            // `.vsep`: 1 px, 4 px of room each side.
-            let div = cx.look.t.div;
-            tools = tools.push(
-                container(container(Space::new().width(1).height(18)).style(move |_| {
-                    container::Style {
-                        background: Some(div.into()),
-                        ..container::Style::default()
-                    }
-                }))
-                .padding([0, 4]),
-            );
+            tools = tools.push(vsep());
         }
         let html: Vec<&Mail> = shown
             .mails
@@ -254,7 +339,11 @@ impl Reader {
             apart = apart.on_press(Msg::Apart);
         }
         tools = tools.push(apart);
-        container(tools).width(Length::Fill).padding([8, 12]).into()
+        // `.rtool` wraps when the pane is narrow.
+        container(tools.wrap().vertical_spacing(2))
+            .width(Length::Fill)
+            .padding([8, 12])
+            .into()
     }
 
     /// The conversation's lines of fact (`.rwhy`, `.forge`).

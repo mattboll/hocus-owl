@@ -16,6 +16,9 @@ pub enum Count {
     Plain,
     /// An important mail unread: red.
     Important,
+    /// Something waits that the user should see (Boîte d'envoi): the
+    /// warning's colour.
+    Warning,
 }
 
 pub struct Place<Message> {
@@ -91,6 +94,7 @@ impl<'a, Message: Clone + 'a> From<Place<Message>> for Element<'a, Message> {
             let (colour, font) = match tone {
                 Count::Plain => (t.faint, fonts::MANROPE),
                 Count::Important => (t.important, fonts::MANROPE_BOLD),
+                Count::Warning => (t.stuck_t, fonts::MANROPE_BOLD),
             };
             body = body.push(text(n).size(12.0).font(font).color(colour));
         }

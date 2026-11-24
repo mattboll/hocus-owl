@@ -32,6 +32,21 @@ impl Reader {
 
         // The toolbar.
         let mut tools = Node::new("reader:tools", Role::Toolbar, "");
+        if cx.writes {
+            use crate::composer::Open;
+            for (key, words, open) in [
+                (
+                    "reader:reply",
+                    words::REPLY,
+                    Open::reply as fn(_, _, _) -> Open,
+                ),
+                ("reader:reply-all", words::REPLY_ALL, Open::reply_all),
+                ("reader:forward", words::FORWARD, Open::forward),
+            ] {
+                let node = Node::new(key, Role::Button, words.get(lang));
+                tools = tools.child(acts.click(node, self.write(open)));
+            }
+        }
         if let Some(row) = shown.read.as_ref().and_then(|r| r.row.as_ref()) {
             if !row.trashed && cx.offers.later {
                 let node = Node::new(
@@ -147,6 +162,18 @@ impl Reader {
             let message =
                 self.message_described(cx, mail, n == last, acts, &mut subtrees, &mut focus);
             reader = reader.child(message);
+        }
+        // Under the last mail: the reply on its way, else the reply's
+        // field (writing.md, sections 6 and 8).
+        if let Some(state) = cx.going.filter(|s| *s != owl_types::OutboxState::Held) {
+            let words = join(&[
+                owl_words::outbox::YOUR_REPLY.get(lang),
+                crate::sending::short(lang, state),
+            ]);
+            reader = reader.child(Node::new("reader:going", Role::Status, words).polite());
+        } else if let Some(name) = self.reply_to(cx) {
+            let hint = Node::new("reader:reply-to", Role::Button, words::reply_to(lang, name));
+            reader = reader.child(acts.click(hint, self.write(crate::composer::Open::reply)));
         }
 
         if let Some(status) = self.status_described(lang) {

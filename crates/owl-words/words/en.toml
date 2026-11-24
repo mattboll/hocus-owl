@@ -94,6 +94,8 @@ open_in_gmail = "Open {name} in Gmail"
 checked_at = "checked at {at}"
 # A kept copy's line.
 read_only = "read-only"
+# The sidebar's first button (writing.md, section 8), and its key.
+new_message = "New message"
 
 # The copy panel (copy.md, section 6): its three steps, the estimate, the
 # rolling 24 hours' budget.
@@ -460,6 +462,12 @@ suspect = "suspicious"
 apart = "not for agents"
 gone_gmail = "gone from Gmail · kept here"
 gone_server = "gone from the server · kept here"
+# The places of writing (writing.md, sections 6 and 8).
+drafts = "Drafts"
+outbox = "Outbox"
+# The row of a conversation holding a draft: it opens it.
+draft = "draft in progress"
+draft_saved = "saved {when}"
 
 # Why agents do not read a conversation (search-mcp.md, section 7).
 [apart]
@@ -473,6 +481,12 @@ unchecked = "not checked yet"
 # The reader (window-reading.md, section 6): a conversation's lines of
 # fact, its messages, what the window says about a mail outside it.
 [reader]
+# The writing tools (writing.md, section 8), and the reply under the
+# last mail.
+reply = "Reply"
+reply_all = "Reply all"
+forward = "Forward"
+reply_to = "Reply to {name}…"
 plain_text = "Plain text"
 not_for_agents = "Not for agents"
 this_mail = "This mail"
@@ -620,6 +634,14 @@ trash = "trash, once confirmed"
 check_all = "check all"
 uncheck_all = "uncheck all"
 undo = "undo the last gesture, one per press"
+# Writing (writing.md, section 8).
+write = "Writing"
+new_message = "new mail"
+reply = "reply"
+reply_all = "reply all"
+forward = "forward"
+send = "send"
+close_composer = "close the message, kept as a draft"
 
 # Triage in the window (triage.md, sections 4 and 6): the checkboxes, the
 # batch bar, a row's and the reader's tools, the states shown in place.
@@ -646,6 +668,13 @@ retry = "Try again"
 leave = "Leave it"
 waiting_network = { one = "{n} gesture waits here and will go when the network is back", other = "{n} gestures wait here and will go when the network is back" }
 waiting_sign_in = { one = "{n} gesture waits here and will go once signed in again", other = "{n} gestures wait here and will go once signed in again" }
+# Messages sent that wait too (writing.md, section 6).
+sends_waiting_network = { one = "{n} message waits here and will go when the network is back", other = "{n} messages wait here and will go when the network is back" }
+sends_waiting_sign_in = { one = "{n} message waits here and will go once signed in again", other = "{n} messages wait here and will go once signed in again" }
+both_waiting_network = "{sends} and {gestures} wait here and will go when the network is back"
+both_waiting_sign_in = "{sends} and {gestures} wait here and will go once signed in again"
+sends_n = { one = "{n} message", other = "{n} messages" }
+gestures_n = { one = "{n} gesture", other = "{n} gestures" }
 trash = "Trash"
 untrash = "Put back"
 trash_title = { one = "Move {n} conversation to the trash?", other = "Move {n} conversations to the trash?" }
@@ -792,3 +821,38 @@ server_other = "the server"
 discarded = "Draft deleted"
 # A screen reader's name for the composer.
 named = "Draft"
+
+# Drafts (writing.md, section 8): its rows, their chip.
+[drafts]
+to_nobody = "To: nobody yet"
+no_subject = "(no subject)"
+in_conversation = "attached to its conversation"
+new_message = "new message"
+none = "No drafts"
+
+# Sending (writing.md, section 6): the bar at the window's foot, one
+# message a bar, and its short words (the Outbox, "Your reply").
+[outbox]
+held = "Leaves in {seconds} s"
+to = "to {who}"
+to_about = "to {who} · {subject}"
+cancel = "Undo"
+submitting = "Sending…"
+waiting = "Waiting to be sent"
+waiting_network = "Waiting to be sent: no network"
+waiting_sign_in = "Waiting to be sent: {name} must be signed in again"
+keep_it = "Keep it as a draft"
+unsure = "Uncertain: looking in Sent…"
+not_found = "Not found in Sent: it most likely did not leave"
+resend = "Send again"
+keep = "Keep as a draft"
+rejected_gmail = "Not sent: Gmail refused: {words}"
+rejected_server = "Not sent: the server refused: {words}"
+reopen = "Reopen as a draft"
+sent = "Sent at {time}"
+your_reply = "Your reply"
+short_submitting = "sending"
+short_waiting = "waiting to be sent"
+short_unsure = "uncertain, looking in Sent"
+short_not_found = "not found in Sent"
+short_rejected = "not sent"

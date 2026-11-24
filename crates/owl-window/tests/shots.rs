@@ -2664,3 +2664,159 @@ async fn the_composer() {
         }
     }
 }
+
+/// Writing's places (writing.md, sections 6 and 8), beside the mockup's
+/// "Au Sprint 7" (scenarios 17, 19, 20 and 34): Brouillons with a new
+/// message and a reply; the reader's Répondre, À tous, Transférer and
+/// "Répondre à Gérard…" over a conversation holding a draft; the reply
+/// sent: its bar held with its countdown, waiting offline (with "Ta
+/// réponse", Boîte d'envoi and the banner's count), refused, sent.
+#[tokio::test]
+#[ignore = "the maintainer's screenshots: OWL_SHOTS=<folder> … --run-ignored only"]
+async fn the_places_of_writing() {
+    use std::time::{Duration, Instant};
+
+    use owl_link::OutboxEvent;
+    use owl_store::{NewSend, Reader as StoreReader};
+    use owl_types::{OutboxState, SentCopy};
+    use owl_window::list::{self, Place, Spot};
+
+    use crate::composer::Pump;
+    use crate::writing::{tick, with_drafts};
+
+    let dir = shots();
+    for scheme in [Scheme::Light, Scheme::Dark] {
+        for lang in Lang::ALL {
+            let suffix = format!("{}-{}", scheme_name(scheme), lang.code());
+            let bench = Bench::new();
+            let (mut window, _fake, _link, _new, reply, conversation) =
+                with_drafts(&bench, lang, scheme).await;
+            let mut pump = Pump::new();
+            let look = window.look();
+            let quiet = Duration::from_millis(300);
+            pump.settle(&mut window, quiet).await;
+            let shot = |window: &Window, name: &str| {
+                shoot(
+                    &dir,
+                    &format!("writing-{name}-{suffix}"),
+                    (1280.0, 800.0),
+                    look,
+                    window.view(),
+                );
+            };
+
+            pump.send(&mut window, Message::Show(Place::Drafts));
+            pump.settle(&mut window, quiet).await;
+            shot(&window, "drafts");
+
+            pump.send(&mut window, Message::Show(Place::Inbox));
+            pump.settle(&mut window, quiet).await;
+            pump.send(
+                &mut window,
+                Message::List(list::Message::Press(Spot::Conversation(conversation))),
+            );
+            pump.settle(&mut window, quiet).await;
+            shot(&window, "reader");
+
+            // The reply sent: the store holds its entry, the window reads it.
+            let entry = {
+                let reader =
+                    StoreReader::open(&bench.store_dir("travail"), &id("travail")).unwrap();
+                let fields = reader.draft(reply).unwrap().unwrap().fields;
+                drop(reader);
+                let recipients = vec!["gerard.lenoir@verrieres-lenoir.example".to_owned()];
+                let mut store = bench.writer("travail");
+                let (entry, _) = store
+                    .enqueue(
+                        reply,
+                        &NewSend {
+                            fields: &fields,
+                            message_id: "reply-1@ondine.example",
+                            bytes: b"the bytes",
+                            with_bcc: None,
+                            from: "alex.martin@ondine.example",
+                            recipients: &recipients,
+                            sent_copy: SentCopy::ServerSaves,
+                        },
+                    )
+                    .unwrap();
+                entry.0
+            };
+            // The background process tells the change: the row's chip goes.
+            pump.send(
+                &mut window,
+                Message::Link(LinkEvent::Event(Box::new(Event::Changed {
+                    account: id("travail"),
+                    seq: 1,
+                }))),
+            );
+            pump.settle(&mut window, quiet).await;
+            let moved = |state: OutboxState, words: Option<&str>| {
+                Message::Link(LinkEvent::Event(Box::new(Event::Outbox(Box::new(
+                    OutboxEvent {
+                        account: id("travail"),
+                        entry,
+                        draft: reply.0,
+                        state,
+                        hold_ms: (state == OutboxState::Held).then_some(10_000),
+                        words: words.map(str::to_owned),
+                    },
+                )))))
+            };
+            let base = Instant::now();
+            pump.send(&mut window, moved(OutboxState::Held, None));
+            pump.settle(&mut window, quiet).await;
+            pump.send(&mut window, tick(base + Duration::from_millis(3500)));
+            pump.settle(&mut window, quiet).await;
+            shot(&window, "bar-held");
+
+            let mut offline = up_to_date();
+            offline.state = owl_link::SyncState::Offline;
+            offline.since = Some("2026-11-26T07:31:00Z".to_owned());
+            pump.send(
+                &mut window,
+                Message::Link(LinkEvent::Event(Box::new(Event::Sync {
+                    account: id("travail"),
+                    sync: Box::new(offline),
+                }))),
+            );
+            pump.send(&mut window, moved(OutboxState::Queued, None));
+            pump.settle(&mut window, quiet).await;
+            shot(&window, "bar-waiting");
+            pump.send(&mut window, Message::Show(Place::Outbox));
+            pump.settle(&mut window, quiet).await;
+            shot(&window, "outbox");
+
+            pump.send(
+                &mut window,
+                Message::Link(LinkEvent::Event(Box::new(Event::Sync {
+                    account: id("travail"),
+                    sync: Box::new(up_to_date()),
+                }))),
+            );
+            pump.send(&mut window, Message::Show(Place::Inbox));
+            pump.settle(&mut window, quiet).await;
+            pump.send(
+                &mut window,
+                Message::List(list::Message::Press(Spot::Conversation(conversation))),
+            );
+            pump.send(
+                &mut window,
+                moved(
+                    OutboxState::Rejected,
+                    Some("552 5.7.0 This message was blocked because its content presents a potential security issue."),
+                ),
+            );
+            pump.settle(&mut window, quiet).await;
+            shot(&window, "bar-failed");
+
+            pump.send(&mut window, moved(OutboxState::NotFound, None));
+            pump.settle(&mut window, quiet).await;
+            shot(&window, "bar-not-found");
+
+            pump.send(&mut window, moved(OutboxState::Sent, None));
+            pump.settle(&mut window, quiet).await;
+            shot(&window, "bar-sent");
+        }
+    }
+}

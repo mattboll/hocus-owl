@@ -34,6 +34,8 @@ pub const WIDTH: f32 = 232.0;
 #[derive(Debug, Clone)]
 pub enum Message {
     Counted(AccountId, Result<Places, String>),
+    /// "Nouveau message", from the account shown.
+    NewMessage,
     /// A room pressed.
     Room(AccountId),
     Place(Place),
@@ -121,6 +123,10 @@ pub struct Context<'a> {
     pub states: &'a HashMap<AccountId, SyncStatus>,
     pub current: Option<&'a AccountId>,
     pub place: Place,
+    /// The account shown's drafts here, and its messages waiting to be
+    /// sent (writing.md, sections 6 and 8).
+    pub drafts: u64,
+    pub waiting: u64,
 }
 
 impl Sidebar {
@@ -207,6 +213,22 @@ impl Sidebar {
         let lang = cx.lang;
         let mut top = column![].spacing(2);
         let groups = in_order(cx.accounts);
+        // "Nouveau message", first, from the account shown (not a kept
+        // copy: no server to send to).
+        if cx
+            .current
+            .and_then(|id| cx.accounts.iter().find(|a| &a.id == id))
+            .is_some_and(|a| group_of(a) != Group::Kept)
+        {
+            top = top.push(
+                container(ui::reply::new_message(
+                    look,
+                    words::NEW_MESSAGE.get(lang),
+                    Message::NewMessage,
+                ))
+                .padding(Padding::default().bottom(12.0)),
+            );
+        }
         top = top.push(section(
             look,
             words::ACCOUNTS.get(lang),
@@ -385,8 +407,10 @@ impl Sidebar {
     }
 
     /// The account's places: the inbox (its unread, red when an important
-    /// one is), Plus tard (its count), Envoyés, Tout le courrier (its count), "Pas pour les
-    /// agents" when agents read all but that and something is.
+    /// one is), Plus tard (its count), Brouillons (its count), Envoyés,
+    /// Boîte d'envoi while something waits, Tout le courrier (its count),
+    /// "Pas pour les agents" when agents read all but that and something
+    /// is.
     fn places<'a>(
         &'a self,
         cx: Context<'a>,
@@ -413,10 +437,22 @@ impl Sidebar {
         if counts.later > 0 {
             later = later.count(grouped(lang, counts.later), ui::place::Count::Plain);
         }
+        let mut drafts = entry(Place::Drafts, Icon::Pen);
+        if cx.drafts > 0 {
+            drafts = drafts.count(grouped(lang, cx.drafts), ui::place::Count::Plain);
+        }
         column = column
             .push(inbox)
             .push(later)
+            .push(drafts)
             .push(entry(Place::Sent, Icon::Sent));
+        // Boîte d'envoi, only while something waits (writing.md, section 6).
+        if cx.waiting > 0 {
+            column = column.push(
+                entry(Place::Outbox, Icon::Out)
+                    .count(grouped(lang, cx.waiting), ui::place::Count::Warning),
+            );
+        }
         let mut all = entry(Place::AllMail, Icon::Stack);
         if counts.all_mail > 0 {
             all = all.count(grouped(lang, counts.all_mail), ui::place::Count::Plain);

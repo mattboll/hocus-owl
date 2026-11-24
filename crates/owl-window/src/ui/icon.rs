@@ -58,9 +58,17 @@ pub enum Icon {
     Undo,
     /// A checkbox's tick, bold.
     Tick,
+    /// An arrow back: "Répondre".
+    Reply,
+    /// Two arrows back: "À tous".
+    ReplyAll,
+    /// An arrow on: "Transférer".
+    Forward,
+    /// A pen: "Nouveau message", Brouillons, a draft's chip.
+    Pen,
 }
 
-const ICONS: usize = 31;
+const ICONS: usize = 35;
 
 impl Icon {
     const ALL: [Icon; ICONS] = [
@@ -95,6 +103,10 @@ impl Icon {
         Icon::Unread,
         Icon::Undo,
         Icon::Tick,
+        Icon::Reply,
+        Icon::ReplyAll,
+        Icon::Forward,
+        Icon::Pen,
     ];
 
     /// Its paths and its stroke's width, as the mockup draws it.
@@ -193,6 +205,22 @@ impl Icon {
             ),
             // The mockup's `.cbx` tick: 2 px at 14 px.
             Icon::Tick => (r#"<path d="M6.5 12.5l3.5 3.5 7.5-7.5"/>"#, 3.4),
+            Icon::Reply => (
+                r#"<path d="M9.5 7L4.5 12l5 5"/><path d="M5 12h9a5.5 5.5 0 0 1 5.5 5.5V19"/>"#,
+                1.7,
+            ),
+            Icon::ReplyAll => (
+                r#"<path d="M11 7l-5 5 5 5"/><path d="M7 7l-5 5 5 5"/><path d="M7 12h7.5A5.5 5.5 0 0 1 20 17.5V19"/>"#,
+                1.7,
+            ),
+            Icon::Forward => (
+                r#"<path d="M14.5 7l5 5-5 5"/><path d="M19 12h-9a5.5 5.5 0 0 0-5.5 5.5V19"/>"#,
+                1.7,
+            ),
+            Icon::Pen => (
+                r#"<path d="M4 20l1-4.5L15.5 5a2.1 2.1 0 0 1 3 3L8 18.5z"/><path d="M13.5 7l3 3"/>"#,
+                1.7,
+            ),
         }
     }
 

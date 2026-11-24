@@ -20,3 +20,4 @@ mod shots;
 mod sidebar;
 mod theme;
 mod triage;
+mod writing;
