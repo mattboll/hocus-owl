@@ -699,6 +699,7 @@ svg{flex:none}
 @keyframes slideout{to{transform:translateX(40px);opacity:0}}
 .bub .ic{width:32px;height:32px;border-radius:9px;display:grid;place-items:center;flex:none;color:var(--onAcc);font-weight:800;font-size:12px}
 .bub .bd{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
+.bub .bd[data-act]{cursor:pointer}
 .bub .app{font-size:11.5px;color:var(--dim);display:flex;gap:6px;align-items:center}
 .bub .app .urg{font-weight:800;color:var(--stuckT)}
 .bub b{font-size:13.5px;line-height:1.3;padding-right:14px}
@@ -1974,8 +1975,8 @@ function renderBar() {
 function bubbleHTML(b) {
   const a = acct(b.acct);
   const acts = b.picking ? [['bl1', 'Dans 1 h'], ['bl2', 'Ce soir 18:00'], ['bl3', 'Demain 9:00']] : (b.acts || []);
-  return `<div class="bub glass${b.out ? ' out' : ''}" data-bid="${b.id}"><span class="ic" style="background:${b.color || a.color}">${b.icon || ic.env(18)}</span>
-    <div class="bd"><span class="app">hocus-owl · ${esc(a.name)} · maintenant</span><b>${esc(b.title)}</b><span class="tx">${esc(b.body)}</span>
+  return `<div class="bub glass${b.out ? ' out' : ''}" data-bid="${b.id}"><span class="ic" style="background:${b.color || a.color}">${b.owl ? ic.owl(20) : b.icon || ic.env(18)}</span>
+    <div class="bd"${b.open ? ` data-act="bub" data-k="${b.open}" data-bid="${b.id}"` : ''}><span class="app">hocus-owl${b.owl ? '' : ' · ' + esc(a.name)} · maintenant</span><b>${esc(b.title)}</b>${b.body ? `<span class="tx">${esc(b.body)}</span>` : ''}
     ${acts.length ? `<div class="acts">${acts.map(([k, l]) => `<button type="button" class="btn${k === 'open' ? ' pri' : ''}" data-act="bub" data-k="${k}" data-bid="${b.id}">${l}</button>`).join('')}</div>` : ''}</div>
     <button type="button" class="x" data-act="bubx" data-bid="${b.id}" aria-label="Fermer">✕</button>${b.ttl ? `<i class="cd" style="animation-duration:${b.ttl}s;--d:${b.ttl}s"></i>` : ''}</div>`;
 }
@@ -2170,7 +2171,7 @@ function reauthHTML(M) {
   return `<div class="sheet" ${st}><h2>Se reconnecter à ${esc(a.name)}</h2><p>Google demande de te reconnecter à <b>${esc(a.addr)}</b>. Ça se passe dans les comptes en ligne de GNOME : ils vont s'ouvrir, connecte-toi là-bas, puis reviens. hocus-owl ne voit jamais ton mot de passe.</p><div class="sb"><button type="button" class="btn" data-act="modalclose">Plus tard</button><button type="button" class="btn pri" data-act="reauth2" data-id="${id}">Ouvrir les comptes en ligne de GNOME</button></div></div>`;
 }
 const MODES = {
-  notify: ['Me prévient', 'le point de l\'icône dit quand il y a du nouveau, rouge quand c\'est important ; et une bulle pour ce qui compte'],
+  notify: ['Me prévient', 'le point de l\'icône dit quand il y a du nouveau, rouge quand c\'est important ; et une bulle pour chaque mail important'],
   window: ['Dans la fenêtre seulement', 'pas de point sur l\'icône, rien ne t\'interrompt ; il est là quand tu ouvres hocus-owl'],
   demand: ['À la demande', 'copié et cherchable ; relevé quand tu l\'ouvres et toutes les 30 minutes ; ne prévient jamais'],
 };
@@ -2561,13 +2562,24 @@ function arrive(id, o = {}) {
   if (S.quiet && imp) { S.quiet.held.push({ acct: c.acct, id }); renderAll(); return; }
   renderAll();
   if (!imp || NN()) return;
-  const title = c.from, body = c.human ? c.subj.replace(/^Re: /, '') + ' — ' + c.snip : c.subj.replace(/^Re: /, '');
-  courrierNotify({ acct: c.acct, conv: id, title, body, icon: c.human ? initials(c.from) : c.av, color: c.human ? c.color : '#C9D0DC', ttl: o.ttl || 9, acts: [['open', 'Ouvrir'], ['later', 'Plus tard'], ['archive', 'Ranger']] });
+  courrierNotify(mailNote(c, o));
+}
+// One notification per conversation (daily-use.md §1.2–1.4): who writes, and the subject; never the text, never an
+// address; the account named when more than one notifies; a mail set apart shows its sender only.
+// A click on it opens the conversation; its two buttons are gestures, with their undo.
+function mailNote(c, o = {}) {
+  const many = S.accounts.filter(id => S.modes[id] === 'notify').length > 1;
+  return { acct: c.acct, conv: c.id, owl: true, open: 'open', title: c.from + (many ? ' · ' + acct(c.acct).name : ''), body: apartOn(c) ? '' : c.subj, ttl: o.ttl || 9, acts: [['later', 'Demain 9:00'], ['archive', 'Ranger']] };
+}
+// Several at once (a catch-up after a start or a resume): one notification for the account, opening its inbox.
+function groupNote(a, cs) {
+  const names = [...new Set(cs.map(c => c.from))];
+  courrierNotify({ acct: a, owl: true, open: 'box', title: `${acct(a).name} : ${cs.length} mails importants`, body: names.length > 3 ? `${names.slice(0, 3).join(', ')} et ${names.length - 3} autre${names.length > 4 ? 's' : ''}` : names.join(', '), ttl: 20, acts: [] });
 }
 function courrierNotify(b) {
   b.courrier = true; bubble(b);
   S.bell.forEach(n => { n.fresh = false; });
-  S.bell.unshift({ id: 'm' + b.id, app: 'hocus-owl · ' + acct(b.acct).name, title: b.title, body: b.body, courrier: true, fresh: true });
+  S.bell.unshift({ id: 'm' + b.id, app: 'hocus-owl', title: b.title, body: b.body, courrier: true, fresh: true });
   S.bellNote = null; renderBar();
 }
 // hocus-owl closes its own notifications once its window is looked at (CloseNotification).
@@ -2704,9 +2716,13 @@ sc(4, 'Une connexion qui expire', 'Google refuse Perso. La fenêtre dit lequel, 
   () => { S.acct = 'perso'; Object.assign(S.sync.perso, { st: 'signin', why: 'goa-attention' }); if (!R5()) { jadd('Ranger', '« Club de voile : assemblée générale »', 'pend', 'Attend la reconnexion du compte'); jadd('Plus tard', '« Réservation confirmée », lun. 30 nov., 9:00', 'pend', 'Attend la reconnexion du compte'); S.journal.forEach(j => { j.fresh = false; }); } },
   [['Se reconnecter', () => { S.modal = { type: 'reauth', id: 'perso' }; renderModal(); }], ['Plus dans GNOME', () => s4('signin', 'goa-missing')], ['Courrier coupé dans GNOME', () => s4('signin', 'goa-mailoff')], ['Mot de passe d\'application refusé', () => { S.method.perso = 'app'; s4('signin', 'app-refused'); }],
    ['IMAP coupé dans Gmail', () => s4('action')], ['Pas de comptes GNOME ici', () => s4('unavailable')], ['Trop de connexions', () => s4('retry', 'conns')], ['Certificat refusé', () => s4('retry', 'cert')], ['Un bug', () => s4('error')]]);
-sc(5, 'Une personne t\'écrit', 'Gérard t\'écrit directement : son mail a le point rouge, l\'icône de hocus-owl dans la barre passe au rouge, et une bulle part. Elle s\'en va seule ; son entrée reste dans la cloche, à côté de Slack, jusqu\'à ce que tu regardes tes mails. Ouvre hocus-owl : hocus-owl retire sa bulle et son entrée lui-même. La cloche ne garde que le reste.',
+sc(5, 'Une personne t\'écrit', 'Gérard t\'écrit directement : son mail a le point rouge, l\'icône de hocus-owl dans la barre passe au rouge, et une bulle part. Elle s\'en va seule ; son entrée reste dans la cloche, à côté de Slack, jusqu\'à ce que tu regardes tes mails. Ouvre hocus-owl : hocus-owl retire sa bulle et son entrée lui-même. La cloche ne garde que le reste. La bulle dit qui t\'écrit et l\'objet, jamais le texte. Un clic dessus ouvre la conversation ; « Demain 9:00 » et « Ranger » sont des gestes comme dans la fenêtre, qui s\'annulent. Au démarrage, plusieurs d\'un coup n\'en font qu\'une.',
   () => { courrierSeen(true); S.bellNote = null; hide(['w1']); later(700, () => arrive('w1', { ttl: 30 })); },
-  [['Ouvrir hocus-owl', () => { S.folder = 'inbox'; renderAll(); courrierSeen(); }], ['Gérard écrit à nouveau', () => { S.bubbles = []; hide(['w1']); renderAll(); later(300, () => arrive('w1', { ttl: 30 })); }]]);
+  [['Ouvrir hocus-owl', () => { S.folder = 'inbox'; renderAll(); courrierSeen(); }], ['Gérard écrit à nouveau', () => { S.bubbles = []; hide(['w1']); renderAll(); later(300, () => arrive('w1', { ttl: 30 })); }],
+   ['Cliquer la bulle', () => bubAct('w1', 'open')], ['« Ranger », dans la bulle', () => bubAct('w1', 'archive')], ['« Demain 9:00 », dans la bulle', () => bubAct('w1', 'later')],
+   ['Quatre d\'un coup, au démarrage', () => { courrierSeen(true); S.bellNote = null; S.bubbles = []; const cs = ['w1', 'w7', 'w9', 'w6'].map(cv); cs.forEach(c => { c.inbox = true; c.unread = true; c.hidden = false; }); renderAll(); later(300, () => groupNote('work', cs)); }]]);
+// A scenario step: a button of the conversation's notification, as the desktop would send its action.
+function bubAct(cid, k) { const b = S.bubbles.find(x => x.conv === cid && x.open); if (b) ACT.bub({ dataset: { bid: b.id, k } }); }
 sc(6, 'Les notifications des forges', 'GitHub demande une revue, GitLab mentionne Alex : ce sont des mails comme les autres. Pas de bulle, pas d\'étiquette : ils rejoignent leur lot replié, et l\'icône de la barre a un point bleu. « Revue demandée », « on te mentionne », c\'est ton assistante qui te le dira, par MCP.',
   () => { S.variant = 'date'; S.convs.filter(c => impOf(c)).forEach(c => { c.unread = false; }); hide(['w2', 'w3']); later(600, () => arrive('w2')); later(1200, () => arrive('w3')); },
   [['Rejouer', () => choose(6)]]);
@@ -3089,8 +3105,15 @@ const ACT = {
     const b = S.bubbles.find(x => x.id === t.dataset.bid); if (!b) return;
     const k = t.dataset.k;
     if (k === 'open') { setAcct(b.acct); S.folder = 'inbox'; openConv(b.conv); dropBubble(b.id); courrierSeen(); }
-    else if (k === 'later') { b.picking = true; b.ttl = 0; renderBubbles(); }
-    else if (k === 'archive') { archive([b.conv]); dropBubble(b.id); }
+    else if (k === 'later' || k === 'archive') {
+      const c = cv(b.conv), subj = c.subj;
+      if (k === 'later') snooze([b.conv], D(1, 9, 0)); else archive([b.conv]);
+      dropBubble(b.id); S.bell = S.bell.filter(n => n.id !== 'm' + b.id); renderBar();
+      // its undo: a short notification of its own, kept out of the bell; z in the window undoes it too
+      later(220, () => bubble({ acct: b.acct, owl: true, courrier: true, title: k === 'later' ? 'Revient demain 9:00' : 'Lue et rangée', body: subj, ttl: 10, acts: [['undo', 'Annuler']] }));
+    }
+    else if (k === 'undo') { undo(); dropBubble(b.id); }
+    else if (k === 'box') { setAcct(b.acct); S.folder = 'inbox'; S.sel = null; renderAll(); dropBubble(b.id); courrierSeen(); }
     else if (k === 'inbox') { setAcct(b.acct); S.folder = 'inbox'; S.variant = S.variant === 'date' ? 'pending' : S.variant; renderAll(); dropBubble(b.id); courrierSeen(); }
     else if (k === 'dismiss') dropBubble(b.id);
     else if (/^bl/.test(k)) { const at = k === 'bl1' ? new Date(S.now.getTime() + 36e5) : k === 'bl2' ? D(0, 18, 0) : D(1, 9, 0); dropBubble(b.id); if (b.conv) snooze([b.conv], at); }
