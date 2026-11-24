@@ -213,11 +213,83 @@ Mail it archives. Not Gmail's: a message entering or leaving INBOX gets a
 new All Mail UID (the client hears `EXPUNGE`, `EXISTS`); the layer still
 takes the former UID in `UID FETCH`, `STORE` and `MOVE`. Find messages by
 `X-GM-MSGID` (`dovecot.msgid`), not by an All Mail UID kept across such a
-change.
+change. Its drafts (writing.md section 14): an `APPEND` to Drafts is
+`\Draft` in All Mail, answered `[APPENDUID v uid] (Success)`, and joins
+the thread of the mail its `In-Reply-To`/`References` name (until then
+the layer's answers to other connections wait); `UID SEARCH X-GM-RAW
+"rfc822msgid:<id>"`; `EXPUNGE`, `UID EXPUNGE` and `CLOSE` in Drafts answer
+OK and leave the draft, `\Deleted`; `APPENDLIMIT=35651584` after login;
+"the phone" replaces a draft as Gmail's web page does
+(`proxy.gmail_layer().replace_draft(&dovecot, uid, bytes)`: a new
+`X-GM-MSGID` in the same thread, the old one expunged).
 `FakeGoa::start(&bus, [GoaAccount::google(id, identity)])` serves
 `org.gnome.OnlineAccounts` on a private bus only (`set_mail_disabled`,
 `set_attention_needed`, `revoke`, `sign_in_again`, `remove`); its
 `tokens()` are the layer's.
+
+SMTP (writing.md section 14): `Smtp::start(SmtpSetup { tokens, .. })`
+is a scripted responder of ours on 127.0.0.1, TLS from the first byte
+(`SmtpTls::Implicit`, or `StartTls`) with a certificate of its own
+(`certificate_der()`, for `localhost` and
+`127.0.0.1`), `SIZE` (`GMAIL_SIZE` by default), `AUTH XOAUTH2` against
+the tokens and `AUTH PLAIN` as `owl`/`owl-bench`; it delivers nowhere.
+`Smtp::gmail(setup, &proxy, &dovecot)` files each message it keeps into
+Sent, `\Seen`, threaded through the proxy's Gmail layer (Gmail's own
+copy); `Smtp::start` keeps none (a plain server). The test scripts each
+step (`Step::Greeting`, `Ehlo`, `Auth`, `Mail`, `Rcpt`, `Data`, `Dot`)
+with `smtp.script(step, Act::Answer("451 4.3.0 …"))`, `Act::Delay`,
+`Act::Cut`, and at the final dot `Act::CutKept` (kept, unanswered:
+SYNC-20); `script_where(step, "bob@example.org", act)` for the session
+whose lines hold those words; and reads `lines()` (each with its answer,
+an `AUTH`'s secret never), `messages()` (envelope, bytes, `Fate`, the
+UID `filed` in Sent), `wait_for`. `Proxy::smtp(smtp.addr())` puts the
+fault proxy in front, reading nothing of SMTP: its byte and connection
+faults only.
+
+Sending (writing.md sections 6 and 12) is `owl-smtp`: `connect(&Server,
+&Credentials, Submission, &Wire)` opens one session for one outbox record
+(implicit TLS only, `Server::gmail()`, or `Server::tls(host,
+port).trusting(der)` in tests; `AUTH XOAUTH2` or `PLAIN`), lettre's
+`AsyncSmtpConnection` over our own stream, its steps driven one by one
+(`mail`, `rcpt`, `data`, `message`, `quit`; `raw` for its own tests). Its
+guard (`owl_smtp::guard`) reads every line and answer against the
+`Submission` (from, recipients, size, blob hash): a refused line is never
+written, the error `is_bug()`, counted as `SMTP <VERB>` in the account's
+`Wire` (now `owl_types::Wire`); `Error::after_dot` tells a failure after
+the final dot (SYNC-20). Its tests: `owl-smtp`'s `guard::` (the table)
+and `session::` (on the bench's responder). The gesture session still
+has no `APPEND` (deferred, MVP).
+
+The outbox's sender (writing.md section 6) is the runner's, for an
+account given a submission server (`Runner::submitting(server, post)`:
+Gmail's only, MVP; `owl-sync`'s `runner/posting.rs` and `post.rs`): an
+entry held `Schedule::hold` (10 s) from when it first sees it, then each
+`queued` one submitted alone with the opener's credentials and wire,
+`submitting` once signed in; `accepted` and `checking` looked for in All
+Mail (`X-GM-RAW "rfc822msgid:"`) by *work* between two steps, never on a
+connection of its own; `not_found` after `check_for`; never sent again
+but by the user's Renvoyer. The daemon's writer rings the `Post` when the
+change feed names an outbox entry. `OWL_TEST_SMTP=127.0.0.1:PORT` with
+`OWL_TEST_SMTP_CERT=FILE` (DER) sends Gmail accounts to the tests'
+responder; under `OWL_TEST_IMAP` without it, nothing is submitted. Its
+tests: `owl-sync`'s `outbox::` (`outbox::child` killed after each move,
+`Step::OutboxMoved`), the daemon's `outbox::`.
+
+The link's drafts and outbox (writing.md section 12, the daemon's
+`src/drafts.rs`; drafts stay local, MVP): `draft_open` (a `draft` again,
+the conversation's own, or a new one whose fields `owl-compose` resolves
+from the message answered, a forward's files copied in), `draft_save`,
+`draft_attach` (a path the user's program names, read whole, 25 MB at
+most), `draft_detach`, `draft_close`; `draft_discard`, `send` and
+`outbox`'s Renvoyer on a `window` hello only, and no draft request at all
+on an `mcp` one. `send` builds the bytes and holds the entry in one writer
+job (Gmail accounts only); `undo` from the user's programs cancels the
+newest send still held first (`UndoAnswer::entry`, `undone: 0`). A draft
+never on the server is discarded by a record `done` at once, so nothing
+waits behind it (#112). The writer's events are one channel
+(`Writer::events`): `gesture`, then `draft`, then `outbox`, each when it
+changed. Its tests: the daemon's `drafts::` (on the Gmail bench with the
+responder).
 
 For the copy's tests: `dovecot.append(mailbox, &[(bytes, date)])` seeds
 thousands of messages with their INTERNALDATE in one connection,
@@ -317,7 +389,13 @@ connection, and end with the wire's counts free of `EXPUNGE` and `CLOSE`:
 a whole conversation, Non lu, Plus tard back in two minutes then its
 label removed, the mark, the Trash and back, `UNCHANGEDSINCE`, the phone
 archiving while we mark read, the runner sending on its watch
-connection. Their "phone" (`owl_bench::GmailPhone`, a raw IMAP client)
+connection. `owl-sync`'s `gmail::sending::` (writing.md section 14, sending
+only) run the runner's outbox to `smtp.gmail.com` and send **to the test
+account's own address only**: their `only_to_itself` refuses any other
+recipient before the outbox is written; each copy is found in All Mail by
+`rfc822msgid:`; the cut after the final dot is the fault proxy in front of
+Gmail's SMTP (`owl_smtp::Server::through`), holding its answers back.
+Their "phone" (`owl_bench::GmailPhone`, a raw IMAP client)
 appends a small mail, sets the test label on it, or archives it, as
 copy.md section 13 and triage.md section 14 allow. Run them on purpose
 only (about an hour; the gestures alone, `gmail::gestures::`, about ten
@@ -489,6 +567,26 @@ needed), on purpose:
 ```sh
 cargo nextest run -p owl-window atspi:: --run-ignored only --no-capture
 ```
+
+The composer (writing.md section 2, `owl-window/src/composer/`, the
+kit's `ui::composer`, `ui::recipient_field`, `ui::history`) is opened
+with `Message::Composer(composer::Msg::Open(Open::…))`: drafts through
+the link, saves paced to one a second, files through the FileChooser
+portal (`Desktop::chosen` stands for it in tests), Envoyer only on the
+user's press or Ctrl+Enter. Its tests are `composer::` (a fake
+background process that keeps each draft request with when it came,
+`FakeDaemon::open_as` and `drafts`); its screenshots `shots::the_composer`.
+
+Writing's places (writing.md sections 6 and 8, `owl-window/src/sending/`,
+`src/app/writing.rs`, the kit's `ui::outbox_bar` and `ui::reply`):
+Nouveau message and `c`, the reader's Répondre `r`, À tous `a` (`* a`
+still checks all), Transférer `f`, Brouillons and a row's "brouillon en
+cours", the outbox's bars at the window's foot (fed by the link's `outbox`
+events, their buttons its `outbox` requests; `z` in a hold is `outbox`
+`cancel`), Boîte d'envoi, "Ta réponse · <état>". Its tests are
+`writing::` (the fake answers `outbox`; a test moves an entry with an
+`Event::Outbox` and the countdown with `sending::Msg::Tick`); its
+screenshots `shots::the_places_of_writing`.
 
 `read_only::` runs every flow of the window over the bench's Dovecot and
 ends with each HIGHESTMODSEQ and flag unchanged and the journals empty.

@@ -55,6 +55,8 @@ pub struct Avatar {
     kind: Kind,
     size: f32,
     unread: bool,
+    /// An icon instead of the initials: a new message's pen.
+    glyph: Option<crate::ui::Icon>,
 }
 
 /// A person's avatar, 30 px: a row's.
@@ -66,6 +68,7 @@ pub fn avatar(look: Look, name: &str) -> Avatar {
         kind: Kind::Person,
         size: 30.0,
         unread: false,
+        glyph: None,
     }
 }
 
@@ -85,6 +88,14 @@ impl Avatar {
     /// Automated mail: square and grey, its source's initials.
     pub fn automated(mut self) -> Self {
         self.kind = Kind::Automated;
+        self
+    }
+
+    /// A thing of the account's rather than a person: `glyph` on its
+    /// colour (Brouillons' new message, the outbox's rows).
+    pub fn glyph(mut self, glyph: crate::ui::Icon) -> Self {
+        self.kind = Kind::Me;
+        self.glyph = Some(glyph);
         self
     }
 
@@ -120,18 +131,21 @@ impl<'a, Message: 'a> From<Avatar> for Element<'a, Message> {
         };
         // 12 of 30, 10.5 of 24, 9 of 20.
         let font_size = (a.size * 0.4).max(9.0);
-        let face = container(
-            text(a.initials)
+        let inside: Element<'a, Message> = match a.glyph {
+            Some(glyph) => crate::ui::icon(glyph, (a.size * 0.47).round(), ink),
+            None => text(a.initials)
                 .size(font_size)
                 .font(fonts::MANROPE_EXTRABOLD)
-                .color(ink),
-        )
-        .center(a.size)
-        .style(move |_| container::Style {
-            background: Some(background.into()),
-            border: Border::default().rounded(radius),
-            ..container::Style::default()
-        });
+                .color(ink)
+                .into(),
+        };
+        let face = container(inside)
+            .center(a.size)
+            .style(move |_| container::Style {
+                background: Some(background.into()),
+                border: Border::default().rounded(radius),
+                ..container::Style::default()
+            });
         if !a.unread {
             return face.into();
         }

@@ -285,8 +285,11 @@ pub fn what(lang: Lang, kind: GestureKind, n: u64, by: Option<&Actor>) -> String
         GestureKind::UnmarkImportant => words::unimportant(lang, n_),
         GestureKind::Trash => words::trash(lang, n_),
         GestureKind::Untrash => words::untrash(lang, n_),
-        // Drafts come with Sprint 7: never a toast's.
-        GestureKind::CreateDraft | GestureKind::UpdateDraft => words::label(lang, n_),
+        // Drafts' toasts are their own (writing.md, section 10).
+        GestureKind::CreateDraft
+        | GestureKind::UpdateDraft
+        | GestureKind::SaveDraft
+        | GestureKind::DiscardDraft => words::label(lang, n_),
     };
     match by {
         Some(Actor::Agent(agent)) => words::by(
@@ -317,11 +320,13 @@ pub fn agent(lang: Lang, kind: GestureKind, agent: &str, n: u64) -> Option<Strin
         GestureKind::UnmarkImportant => {
             words::agent_unimportant(lang, words::AgentUnimportant { n, agent })
         }
-        // Agents cannot trash, nor draft before Sprint 7.
+        // Agents cannot trash; drafts' toasts are their own.
         GestureKind::Trash
         | GestureKind::Untrash
         | GestureKind::CreateDraft
-        | GestureKind::UpdateDraft => return None,
+        | GestureKind::UpdateDraft
+        | GestureKind::SaveDraft
+        | GestureKind::DiscardDraft => return None,
     })
 }
 

@@ -5,7 +5,8 @@
 //! snooze replaced; a label the phone removed or a Plus tard undone brings
 //! nothing back; a conversation put back in the inbox elsewhere is marked
 //! (S15); and the past, unused days' labels hocus-owl created are the only
-//! ones offered for removal.
+//! ones offered for removal. Beside them, the other local mark: "Non lu"
+//! keeps a conversation at the top of the inbox until it is opened (S14).
 
 use std::num::NonZeroU32;
 use std::time::Instant;
@@ -747,4 +748,86 @@ fn the_plus_tard_place_lists_by_due_time_and_rows_say_when() {
             ..
         }
     )));
+}
+
+/// "Non lu" keeps a conversation of the inbox at its top, newest mark
+/// first, until it is opened or the gesture undone (S14, issue #121); one
+/// out of the inbox gets no mark.
+#[test]
+fn non_lu_keeps_a_conversation_on_top_until_it_is_opened() {
+    let bench = Bench::new();
+    let mut store = seed(&bench);
+    assert_eq!(inbox(&bench), [NEWER, THREE]);
+    let before = wall_now();
+    record(
+        &mut store,
+        &Gesture::on(GestureKind::MarkUnread, vec![THREE]),
+    );
+    let since = store.marks(THREE).unwrap().and_then(|m| m.on_top_since);
+    assert!(since.is_some_and(|t| t >= before), "{since:?}");
+    assert_eq!(inbox(&bench), [THREE, NEWER]);
+    let entry = reader(&bench).list(List::Inbox, None).unwrap().entries[0];
+    assert!(
+        matches!(
+            entry.kind,
+            EntryKind::Conversation {
+                id: THREE,
+                on_top: true,
+                ..
+            }
+        ),
+        "{entry:?}"
+    );
+    // Out of the inbox: no mark.
+    record(
+        &mut store,
+        &Gesture::on(GestureKind::MarkUnread, vec![ARCHIVED]),
+    );
+    assert_eq!(store.marks(ARCHIVED).unwrap(), None);
+
+    // Both on top: the newest mark first.
+    record(
+        &mut store,
+        &Gesture::on(GestureKind::MarkUnread, vec![NEWER]),
+    );
+    bench
+        .sql()
+        .execute(
+            "UPDATE conversation_marks SET on_top_since = on_top_since - 60 WHERE gm_thrid = 500",
+            [],
+        )
+        .unwrap();
+    assert_eq!(inbox(&bench), [NEWER, THREE]);
+    bench
+        .sql()
+        .execute(
+            "UPDATE conversation_marks SET on_top_since = on_top_since - 120 WHERE gm_thrid = 700",
+            [],
+        )
+        .unwrap();
+    assert_eq!(inbox(&bench), [THREE, NEWER]);
+
+    // Opened: back in its place, the mark gone.
+    store.record_opening(THREE).unwrap();
+    assert_eq!(store.marks(THREE).unwrap(), None);
+    assert_eq!(inbox(&bench), [NEWER, THREE]);
+
+    // Annuler on a "Non lu" ends its top too.
+    store.record_opening(NEWER).unwrap();
+    let unread = record(
+        &mut store,
+        &Gesture::on(GestureKind::MarkUnread, vec![THREE]),
+    );
+    assert_eq!(inbox(&bench), [THREE, NEWER]);
+    assert_eq!(store.undo(&Who::user(), &TIDY).unwrap().record, unread);
+    assert_eq!(store.marks(THREE).unwrap(), None);
+    assert_eq!(inbox(&bench), [NEWER, THREE]);
+}
+
+/// Now, as the store writes its marks: seconds since the epoch, UTC.
+fn wall_now() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64
 }

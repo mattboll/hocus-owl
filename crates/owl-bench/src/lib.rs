@@ -1,8 +1,9 @@
 //! hocus-owl's test bench (foundations.md, section 8), for every crate's
 //! tests: a sandbox per test, helper programs stopped by their PID, a
 //! private D-Bus and keyring, a private Dovecot with "the phone", the fault
-//! proxy and its Gmail layer, a fake GNOME Online Accounts, a fake
-//! Settings portal, and the Gmail gate with the test account's phone.
+//! proxy and its Gmail layer, an SMTP responder, a fake GNOME Online
+//! Accounts, a fake Settings portal, and the Gmail gate with the test
+//! account's phone.
 //! Tests only: it panics, with words that say what is wrong, where a
 //! program would handle the error.
 //!
@@ -23,6 +24,7 @@ mod process;
 mod proxy;
 mod sandbox;
 mod seed;
+mod smtp;
 
 pub use dbus::{ForeignBus, PrivateBus, PrivateKeyring, connect};
 pub use dovecot::{
@@ -34,7 +36,7 @@ pub use gate::{
     test_account_from,
 };
 pub use gmail_layer::{
-    Gmail, GmailControl, LIMITED, Locale, Refusal, XOAUTH2_CHALLENGE, XOAUTH2_REFUSED,
+    APPENDLIMIT, Gmail, GmailControl, LIMITED, Locale, Refusal, XOAUTH2_CHALLENGE, XOAUTH2_REFUSED,
     base64_decode, base64_encode, gmail_msgid, keyword_label, label_keyword,
 };
 pub use gmail_phone::{GmailPhone, RawGmail, small_mail};
@@ -45,3 +47,4 @@ pub use process::{Helper, MissingProgram, die_with_parent, find_program, program
 pub use proxy::{Command, Direction, Event, Proxy};
 pub use sandbox::Sandbox;
 pub use seed::Snapshot;
+pub use smtp::{Act, Fate, GMAIL_SIZE, Received, Smtp, SmtpLine, SmtpSetup, SmtpTls, Step};

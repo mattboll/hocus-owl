@@ -10,13 +10,11 @@
 //! argument by argument ([`Rules`]); the copy's connection keeps the
 //! read-only one.
 
-use std::collections::BTreeMap;
-use std::sync::{Arc, Mutex, MutexGuard};
-
 mod gestures;
 
 pub use gestures::Rules;
 pub(crate) use gestures::is_day;
+pub use owl_types::{Wire, WireCounts};
 
 /// A line longer than this, still without its end, is refused: no command
 /// of ours comes near it, and a guard must not buffer without bound.
@@ -38,68 +36,6 @@ const ALLOWED: [&str; 13] = [
     "GETQUOTAROOT",
     "LOGOUT",
 ];
-
-/// The verbs sent and refused, by connection and across them: what
-/// `hocus-owl status --wire` shows. Clones share the same counts.
-#[derive(Debug, Clone, Default)]
-pub struct Wire(Arc<Mutex<WireCounts>>);
-
-/// What went over the wire so far. Verbs only: never an argument.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct WireCounts {
-    /// Command lines written, by verb (`UID FETCH`, `EXAMINE`…).
-    pub sent: BTreeMap<String, u64>,
-    /// Command lines refused, by verb, as far as it could be read.
-    pub refused: BTreeMap<String, u64>,
-    /// Bytes read from servers.
-    pub received: u64,
-    /// Connections open now, and the most open at once (SYNC-51: two per
-    /// account at most).
-    pub open: u64,
-    pub most_open: u64,
-    /// When a server last sent anything, UTC seconds: for people ("checked
-    /// at 9:41"), never for timing.
-    pub last_received: Option<i64>,
-}
-
-impl Wire {
-    pub fn counts(&self) -> WireCounts {
-        self.lock().clone()
-    }
-
-    fn lock(&self) -> MutexGuard<'_, WireCounts> {
-        // A panic elsewhere while counting leaves counts still worth reading.
-        self.0.lock().unwrap_or_else(|e| e.into_inner())
-    }
-
-    fn sent(&self, verb: &str) {
-        *self.lock().sent.entry(verb.to_owned()).or_default() += 1;
-    }
-
-    fn refused(&self, verb: &str) {
-        *self.lock().refused.entry(verb.to_owned()).or_default() += 1;
-    }
-
-    pub(crate) fn opened(&self) {
-        let mut counts = self.lock();
-        counts.open += 1;
-        counts.most_open = counts.most_open.max(counts.open);
-    }
-
-    pub(crate) fn closed(&self) {
-        let mut counts = self.lock();
-        counts.open = counts.open.saturating_sub(1);
-    }
-
-    pub(crate) fn received(&self, bytes: usize) {
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| d.as_secs() as i64);
-        let mut counts = self.lock();
-        counts.received += bytes as u64;
-        counts.last_received = Some(now);
-    }
-}
 
 /// A line the guard would not write: its verb, as far as it could be
 /// read, and why.

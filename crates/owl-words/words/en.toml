@@ -94,6 +94,8 @@ open_in_gmail = "Open {name} in Gmail"
 checked_at = "checked at {at}"
 # A kept copy's line.
 read_only = "read-only"
+# The sidebar's first button (writing.md, section 8), and its key.
+new_message = "New message"
 
 # The copy panel (copy.md, section 6): its three steps, the estimate, the
 # rolling 24 hours' budget.
@@ -460,6 +462,12 @@ suspect = "suspicious"
 apart = "not for agents"
 gone_gmail = "gone from Gmail · kept here"
 gone_server = "gone from the server · kept here"
+# The places of writing (writing.md, sections 6 and 8).
+drafts = "Drafts"
+outbox = "Outbox"
+# The row of a conversation holding a draft: it opens it.
+draft = "draft in progress"
+draft_saved = "saved {when}"
 
 # Why agents do not read a conversation (search-mcp.md, section 7).
 [apart]
@@ -473,6 +481,12 @@ unchecked = "not checked yet"
 # The reader (window-reading.md, section 6): a conversation's lines of
 # fact, its messages, what the window says about a mail outside it.
 [reader]
+# The writing tools (writing.md, section 8), and the reply under the
+# last mail.
+reply = "Reply"
+reply_all = "Reply all"
+forward = "Forward"
+reply_to = "Reply to {name}…"
 plain_text = "Plain text"
 not_for_agents = "Not for agents"
 this_mail = "This mail"
@@ -559,6 +573,14 @@ not_on_server = "This mail is no longer on the server."
 disk_full = "The disk is full."
 nothing_to_undo = "Nothing to undo."
 no_messages = "Nothing to change there."
+no_such_draft = "This draft is no longer here."
+no_such_attachment = "This file is no longer in the draft."
+not_now = "This draft cannot change now."
+too_large = "This file is too large: 25 MB at most."
+bad_file = "This file cannot be read."
+not_copied = "This mail is not whole on this computer yet."
+cannot_send = "This message cannot go as it is."
+gmail_only = "This account cannot send yet: hocus-owl sends from Gmail accounts only for now."
 other = "hocus-owl could not do it."
 
 # What the window says to screen readers beyond what it shows
@@ -612,6 +634,14 @@ trash = "trash, once confirmed"
 check_all = "check all"
 uncheck_all = "uncheck all"
 undo = "undo the last gesture, one per press"
+# Writing (writing.md, section 8).
+write = "Writing"
+new_message = "new mail"
+reply = "reply"
+reply_all = "reply all"
+forward = "forward"
+send = "send"
+close_composer = "close the message, kept as a draft"
 
 # Triage in the window (triage.md, sections 4 and 6): the checkboxes, the
 # batch bar, a row's and the reader's tools, the states shown in place.
@@ -638,6 +668,13 @@ retry = "Try again"
 leave = "Leave it"
 waiting_network = { one = "{n} gesture waits here and will go when the network is back", other = "{n} gestures wait here and will go when the network is back" }
 waiting_sign_in = { one = "{n} gesture waits here and will go once signed in again", other = "{n} gestures wait here and will go once signed in again" }
+# Messages sent that wait too (writing.md, section 6).
+sends_waiting_network = { one = "{n} message waits here and will go when the network is back", other = "{n} messages wait here and will go when the network is back" }
+sends_waiting_sign_in = { one = "{n} message waits here and will go once signed in again", other = "{n} messages wait here and will go once signed in again" }
+both_waiting_network = "{sends} and {gestures} wait here and will go when the network is back"
+both_waiting_sign_in = "{sends} and {gestures} wait here and will go once signed in again"
+sends_n = { one = "{n} message", other = "{n} messages" }
+gestures_n = { one = "{n} gesture", other = "{n} gestures" }
 trash = "Trash"
 untrash = "Put back"
 trash_title = { one = "Move {n} conversation to the trash?", other = "Move {n} conversations to the trash?" }
@@ -714,3 +751,108 @@ planned_off = "due {when}; the computer was off"
 elsewhere = "put back elsewhere; hocus-owl did not touch it"
 set_aside = "Set aside here"
 label = "label {root}/…"
+
+# The messages written (writing.md, section 5): words in the mail itself,
+# in the account's language.
+[compose]
+# Over a reply's quote: "On Thu, 26 Nov 2026 at 08:31, Gérard Lenoir
+# <gerard@example.com> wrote:".
+attribution = "On {weekday}, {day} {month} {year} at {hour:02}:{minute:02}, {who} wrote:"
+# A forward's header block, over the original's text, as Gmail writes it.
+forwarded = "---------- Forwarded message ---------"
+forwarded_from = "From: {who}"
+forwarded_date = "Date: {weekday}, {day} {month} {year} at {hour:02}:{minute:02}"
+forwarded_subject = "Subject: {subject}"
+forwarded_to = "To: {who}"
+
+# The composer (writing.md, section 2): its lines, its foot, why Envoyer
+# waits.
+[composer]
+# Over a new message's composer, with the account it leaves from.
+new_message = "New message · {account}"
+from = "From"
+to = "To"
+cc = "Cc"
+bcc = "Bcc"
+subject = "Subject"
+# After the From line's address: the account is the draft's for good.
+only_from = "leaves from {account} only"
+# The field after the To line's chips, while there is none.
+someone = "A name or an address"
+# What a screen reader calls each line's field.
+add_to = "Add a recipient"
+add_cc = "Add a recipient in copy"
+add_bcc = "Add a recipient in blind copy"
+# At the end of the To line: shows the Cc and Bcc lines.
+cc_bcc = "Cc Bcc"
+# The editor, empty; and its name for screen readers.
+text = "Your message"
+text_named = "The message"
+# A recipient whose address does not parse: it blocks Envoyer.
+incomplete = "incomplete address"
+remove = "Remove {who}"
+# The folded quote under a reply, and under a forward.
+quote_reply = "On {day}, {who} wrote…"
+quote_forward = "Forwarded message from {who}, {day}"
+# The quote unfolded: its first line.
+quote_heading = "On {day} at {time}, {who} wrote:"
+# The foot: where the draft is.
+saved_here = "Saved here, {time}"
+saving = "Saving…"
+not_saved = "Not saved: {why}"
+retry = "Try again"
+attach = "Attach"
+# The file chooser's title.
+attach_title = "Attach files"
+not_attached = "“{name}” is not attached: {why}"
+discard = "Delete"
+close = "Close"
+send = "Send"
+send_key = "Ctrl ↵"
+# Why Envoyer waits, on hover.
+why_no_recipient = "Add a recipient first."
+why_incomplete = "“{address}” is not a complete address."
+why_too_many = "{count} recipients: {server} takes {limit} at most."
+why_too_large = "Too large for {server}: {size} MB, {limit} at most. Remove an attachment."
+not_sent = "Not sent: {why}"
+server_gmail = "Gmail"
+server_other = "the server"
+# The toast after Supprimer, which Annuler undoes.
+discarded = "Draft deleted"
+# A screen reader's name for the composer.
+named = "Draft"
+
+# Drafts (writing.md, section 8): its rows, their chip.
+[drafts]
+to_nobody = "To: nobody yet"
+no_subject = "(no subject)"
+in_conversation = "attached to its conversation"
+new_message = "new message"
+none = "No drafts"
+
+# Sending (writing.md, section 6): the bar at the window's foot, one
+# message a bar, and its short words (the Outbox, "Your reply").
+[outbox]
+held = "Leaves in {seconds} s"
+to = "to {who}"
+to_about = "to {who} · {subject}"
+cancel = "Undo"
+submitting = "Sending…"
+waiting = "Waiting to be sent"
+waiting_network = "Waiting to be sent: no network"
+waiting_sign_in = "Waiting to be sent: {name} must be signed in again"
+keep_it = "Keep it as a draft"
+unsure = "Uncertain: looking in Sent…"
+not_found = "Not found in Sent: it most likely did not leave"
+resend = "Send again"
+keep = "Keep as a draft"
+rejected_gmail = "Not sent: Gmail refused: {words}"
+rejected_server = "Not sent: the server refused: {words}"
+reopen = "Reopen as a draft"
+sent = "Sent at {time}"
+your_reply = "Your reply"
+short_submitting = "sending"
+short_waiting = "waiting to be sent"
+short_unsure = "uncertain, looking in Sent"
+short_not_found = "not found in Sent"
+short_rejected = "not sent"

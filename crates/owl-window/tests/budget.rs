@@ -109,6 +109,7 @@ fn listing() -> (Listing, Vec<RowRead>) {
                 id,
                 newest: LocalId(n),
                 chips: n % 7 == 0,
+                on_top: false,
             },
         });
         rows.push(row(n, date, id));
@@ -125,6 +126,7 @@ fn frame<'a>(list: &'a List, look: Look) -> Element<'a, Message> {
         fill: false,
         picker: None,
         offers: owl_window::triage::Offers::ALL,
+        drafts: None,
     };
     let paper = look.t.paper;
     row![

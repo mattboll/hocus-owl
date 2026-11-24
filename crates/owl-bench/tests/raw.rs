@@ -48,6 +48,12 @@ impl Raw {
             .unwrap_or_else(|e| panic!("cannot send `{line}`: {e}"));
     }
 
+    pub fn send_bytes(&mut self, bytes: &[u8]) {
+        self.writer
+            .write_all(bytes)
+            .unwrap_or_else(|e| panic!("cannot send {} bytes: {e}", bytes.len()));
+    }
+
     /// The next line, or the connection's end.
     pub fn hear(&mut self) -> Heard {
         let mut line = String::new();
@@ -71,6 +77,29 @@ impl Raw {
     /// one included.
     pub fn command(&mut self, tag: &str, text: &str) -> Vec<String> {
         self.send(&format!("{tag} {text}"));
+        let mut lines = Vec::new();
+        loop {
+            let line = self.line();
+            let done = line.starts_with(&format!("{tag} "));
+            lines.push(line);
+            if done {
+                return lines;
+            }
+        }
+    }
+
+    /// `tag APPEND mailbox (flags) {N}` with `message` as its synchronizing
+    /// literal, sent once the server asked for it: every line up to its
+    /// tagged answer, the continuation left out.
+    pub fn append(&mut self, tag: &str, mailbox: &str, flags: &str, message: &[u8]) -> Vec<String> {
+        self.send(&format!(
+            "{tag} APPEND \"{mailbox}\" ({flags}) {{{}}}",
+            message.len()
+        ));
+        let go = self.line();
+        assert!(go.starts_with('+'), "no continuation for the APPEND: {go}");
+        self.send_bytes(message);
+        self.send_bytes(b"\r\n");
         let mut lines = Vec::new();
         loop {
             let line = self.line();

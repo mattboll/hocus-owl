@@ -22,6 +22,7 @@ owl-facts = { workspace = true, features = ["mime"] }
 owl-imap.workspace = true
 owl-mime.workspace = true
 owl-secrets.workspace = true
+owl-smtp.workspace = true
 owl-store.workspace = true
 owl-types.workspace = true
 # The boot-time clock, whose lead over the monotonic one tells a resume.
@@ -32,6 +33,8 @@ tracing.workspace = true
 
 [dev-dependencies]
 owl-bench.workspace = true
+owl-compose.workspace = true
+owl-words.workspace = true
 owl-query.workspace = true
 # The crate itself with its test clock, for its tests only.
 owl-sync = { workspace = true, features = ["test-clock"] }

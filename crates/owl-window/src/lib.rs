@@ -6,6 +6,7 @@
 pub mod a11y;
 pub mod app;
 pub mod clock;
+pub mod composer;
 pub mod desktop;
 pub mod fonts;
 pub mod later;
@@ -14,6 +15,7 @@ pub mod list;
 pub mod portal;
 pub mod reader;
 pub mod search;
+pub mod sending;
 pub mod sheets;
 pub mod sidebar;
 pub mod states;
@@ -23,7 +25,7 @@ pub mod triage;
 pub mod ui;
 pub mod words;
 
-pub use app::{Boot, Message, Window};
+pub use app::{Boot, Message, Window, Write};
 
 /// The window's title and its application id, as the desktop file names
 /// it.

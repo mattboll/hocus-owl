@@ -84,6 +84,8 @@ settings = "Régler {name}"
 open_in_gmail = "Ouvrir {name} dans Gmail"
 checked_at = "relevé à {at}"
 read_only = "lecture seule"
+# Le premier bouton de la barre (writing.md, section 8), et sa touche.
+new_message = "Nouveau message"
 
 # Le panneau de la copie (copy.md, section 6).
 [copy_panel]
@@ -431,6 +433,12 @@ suspect = "suspect"
 apart = "pas pour les agents"
 gone_gmail = "plus sur Gmail · gardé ici"
 gone_server = "plus sur le serveur · gardé ici"
+# Les places de l’écriture (writing.md, sections 6 et 8).
+drafts = "Brouillons"
+outbox = "Boîte d’envoi"
+# La ligne d’une conversation qui tient un brouillon : il s’ouvre.
+draft = "brouillon en cours"
+draft_saved = "enregistré {when}"
 
 # Pourquoi les agents ne lisent pas une conversation (search-mcp.md,
 # section 7).
@@ -445,6 +453,12 @@ unchecked = "pas encore vérifié"
 # Le lecteur (window-reading.md, section 6) : les lignes de faits d’une
 # conversation, ses messages, ce que la fenêtre dit d’un mail hors de lui.
 [reader]
+# Les outils d’écriture (writing.md, section 8), et la réponse sous le
+# dernier mail.
+reply = "Répondre"
+reply_all = "À tous"
+forward = "Transférer"
+reply_to = "Répondre à {name}…"
 plain_text = "Texte brut"
 not_for_agents = "Pas pour les agents"
 this_mail = "Ce mail"
@@ -528,6 +542,14 @@ not_on_server = "Ce mail n’est plus sur le serveur."
 disk_full = "Le disque est plein."
 nothing_to_undo = "Rien à annuler."
 no_messages = "Rien à changer là."
+no_such_draft = "Ce brouillon n’est plus là."
+no_such_attachment = "Ce fichier n’est plus dans le brouillon."
+not_now = "Ce brouillon ne peut pas changer maintenant."
+too_large = "Ce fichier est trop lourd : 25 Mo au plus."
+bad_file = "Ce fichier ne se lit pas."
+not_copied = "Ce mail n’est pas encore copié en entier sur cet ordinateur."
+cannot_send = "Ce message ne peut pas partir tel quel."
+gmail_only = "Ce compte n’envoie pas encore : hocus-owl envoie seulement depuis Gmail pour l’instant."
 other = "hocus-owl n’a pas pu le faire."
 
 # Ce que la fenêtre dit aux lecteurs d’écran au-delà de ce qu’elle montre
@@ -581,6 +603,14 @@ trash = "corbeille, après confirmation"
 check_all = "tout cocher"
 uncheck_all = "tout décocher"
 undo = "annuler le dernier geste, un par appui"
+# L’écriture (writing.md, section 8).
+write = "Écrire"
+new_message = "nouveau mail"
+reply = "répondre"
+reply_all = "répondre à tous"
+forward = "transférer"
+send = "envoyer"
+close_composer = "fermer le message, gardé en brouillon"
 
 # Le tri dans la fenêtre (triage.md, sections 4 et 6) : les cases, la
 # barre du lot, les outils d’une ligne et du lecteur, les états sur place.
@@ -607,6 +637,13 @@ retry = "Réessayer"
 leave = "Laisser"
 waiting_network = { one = "{n} geste attend ici et partira au retour du réseau", other = "{n} gestes attendent ici et partiront au retour du réseau" }
 waiting_sign_in = { one = "{n} geste attend ici et partira après la reconnexion", other = "{n} gestes attendent ici et partiront après la reconnexion" }
+# Les messages envoyés qui attendent aussi (writing.md, section 6).
+sends_waiting_network = { one = "{n} message attend ici et partira au retour du réseau", other = "{n} messages attendent ici et partiront au retour du réseau" }
+sends_waiting_sign_in = { one = "{n} message attend ici et partira après la reconnexion", other = "{n} messages attendent ici et partiront après la reconnexion" }
+both_waiting_network = "{sends} et {gestures} attendent ici et partiront au retour du réseau"
+both_waiting_sign_in = "{sends} et {gestures} attendent ici et partiront après la reconnexion"
+sends_n = { one = "{n} message", other = "{n} messages" }
+gestures_n = { one = "{n} geste", other = "{n} gestes" }
 trash = "Corbeille"
 untrash = "Remettre"
 trash_title = { one = "Mettre {n} conversation à la corbeille ?", other = "Mettre {n} conversations à la corbeille ?" }
@@ -683,3 +720,87 @@ planned_off = "prévu {when} ; l’ordinateur était éteint"
 elsewhere = "remis ailleurs ; hocus-owl n’y a pas touché"
 set_aside = "Mis à plus tard ici"
 label = "libellé {root}/…"
+
+[compose]
+attribution = "Le {weekday} {day} {month} {year} à {hour:02}:{minute:02}, {who} a écrit :"
+forwarded = "---------- Message transféré ---------"
+forwarded_from = "De : {who}"
+forwarded_date = "Date : {weekday} {day} {month} {year} à {hour:02}:{minute:02}"
+forwarded_subject = "Objet : {subject}"
+forwarded_to = "À : {who}"
+
+[composer]
+new_message = "Nouveau message · {account}"
+from = "De"
+to = "À"
+cc = "Cc"
+bcc = "Cci"
+subject = "Objet"
+only_from = "part seulement de {account}"
+someone = "Un nom ou une adresse"
+add_to = "Ajouter un destinataire"
+add_cc = "Ajouter un destinataire en copie"
+add_bcc = "Ajouter un destinataire en copie cachée"
+cc_bcc = "Cc Cci"
+text = "Ton message"
+text_named = "Le message"
+incomplete = "adresse incomplète"
+remove = "Retirer {who}"
+quote_reply = "Le {day}, {who} a écrit…"
+quote_forward = "Message transféré de {who}, {day}"
+quote_heading = "Le {day} à {time}, {who} a écrit :"
+saved_here = "Enregistré ici, {time}"
+saving = "Enregistrement…"
+not_saved = "Pas enregistré : {why}"
+retry = "Réessayer"
+attach = "Joindre"
+attach_title = "Joindre des fichiers"
+not_attached = "« {name} » n’est pas joint : {why}"
+discard = "Supprimer"
+close = "Fermer"
+send = "Envoyer"
+send_key = "Ctrl ↵"
+why_no_recipient = "Ajoute au moins un destinataire."
+why_incomplete = "« {address} » n’est pas une adresse complète."
+why_too_many = "{count} destinataires : {server} en prend {limit} au plus."
+why_too_large = "Trop lourd pour {server} : {size} Mo, {limit} au plus. Retire une pièce jointe."
+not_sent = "Pas parti : {why}"
+server_gmail = "Gmail"
+server_other = "le serveur"
+discarded = "Brouillon supprimé"
+named = "Brouillon"
+
+# Brouillons (writing.md, section 8) : ses lignes, leur puce.
+[drafts]
+to_nobody = "À : personne encore"
+no_subject = "(sans objet)"
+in_conversation = "accroché à sa conversation"
+new_message = "nouveau message"
+none = "Aucun brouillon"
+
+# L’envoi (writing.md, section 6) : la barre au pied de la fenêtre, un
+# message par barre, et ses mots courts (la Boîte d’envoi, « Ta réponse »).
+[outbox]
+held = "Part dans {seconds} s"
+to = "à {who}"
+to_about = "à {who} · {subject}"
+cancel = "Annuler"
+submitting = "Envoi en cours…"
+waiting = "En attente d’envoi"
+waiting_network = "En attente d’envoi : pas de réseau"
+waiting_sign_in = "En attente d’envoi : {name} doit être reconnecté"
+keep_it = "Le garder en brouillon"
+unsure = "Envoi incertain : vérification dans Envoyés…"
+not_found = "Pas trouvé dans Envoyés : il n’est sans doute pas parti"
+resend = "Renvoyer"
+keep = "Garder en brouillon"
+rejected_gmail = "Pas parti : Gmail a refusé : {words}"
+rejected_server = "Pas parti : le serveur a refusé : {words}"
+reopen = "Rouvrir en brouillon"
+sent = "Envoyé à {time}"
+your_reply = "Ta réponse"
+short_submitting = "envoi en cours"
+short_waiting = "en attente d’envoi"
+short_unsure = "envoi incertain, vérification dans Envoyés"
+short_not_found = "pas trouvé dans Envoyés"
+short_rejected = "pas parti"

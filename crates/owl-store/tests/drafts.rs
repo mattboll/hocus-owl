@@ -1,0 +1,709 @@
+//! Drafts and the outbox in the store (writing.md, sections 4, 6, 7 and
+//! 13): drafts kept out of conversations' messages, our versions linked
+//! when the copy brings them back, the outbox's graph, a discard the
+//! user's alone, and Annuler on a discard and on an agent's draft.
+
+use std::time::Instant;
+
+use owl_store::{
+    Audience, ConversationId, DraftError, DraftFields, DraftRef, EntryKind, List, NewDraft,
+    NewSend, NewVersion, Pace, Reader, RecordId, RecordState, Refusal, Rights, Store, UndoneHow,
+    Who,
+};
+use owl_types::{
+    Actor, AgentName, AgentsDo, DraftId, DraftMode, DraftState, GestureKind, LocalId, Origin,
+    OutboxState, SentCopy, Written,
+};
+
+use crate::common::{Bench, Mail, search};
+
+/// Gmail's conversation the tests' mail is in.
+const THREAD: u64 = 1_780_000_000_000_000_777;
+
+fn rights(agents_do: AgentsDo) -> Rights<'static> {
+    Rights {
+        account: "Travail",
+        agents_on: true,
+        agents_do,
+        agents_read: &Audience::User,
+    }
+}
+
+fn agent() -> Who {
+    Who {
+        actor: Actor::Agent(AgentName::new("secretaire").unwrap()),
+        origin: Origin::Mcp,
+    }
+}
+
+fn person(address: &str) -> owl_store::Person {
+    owl_store::Person {
+        name: None,
+        address: address.to_owned(),
+    }
+}
+
+fn fields(text: &str) -> DraftFields {
+    DraftFields {
+        to: vec![person("ada2@example.com")],
+        subject: "Re: Message 2".to_owned(),
+        text: text.to_owned(),
+        ..DraftFields::default()
+    }
+}
+
+/// Mail number `n` in the tests' conversation, unread, with `flags` and
+/// Gmail's `labels`.
+fn put(store: &mut Store, n: u64, flags: &[&str], labels: &[&str]) -> LocalId {
+    let mail = Mail::new(n);
+    let mut message = mail.message();
+    message.gm_thrid = Some(THREAD);
+    message.flags = flags.iter().map(|f| (*f).to_owned()).collect();
+    message.labels = labels.iter().map(|l| (*l).to_owned()).collect();
+    store.put(&message).unwrap().id()
+}
+
+fn reply(conversation: ConversationId, answered: LocalId, text: &str) -> NewDraft {
+    NewDraft {
+        mode: DraftMode::Reply,
+        conversation: Some(conversation),
+        answered: Some(answered),
+        from: person("bob@example.org"),
+        fields: fields(text),
+        in_reply_to: Some("2@owl.example".to_owned()),
+        references: vec!["1@owl.example".to_owned(), "2@owl.example".to_owned()],
+    }
+}
+
+fn new_draft(store: &mut Store, who: &Who, draft: &NewDraft) -> DraftId {
+    store
+        .create_draft(
+            who,
+            draft,
+            &rights(AgentsDo::Drafts),
+            &mut Pace::new(),
+            Instant::now(),
+        )
+        .unwrap()
+        .draft
+}
+
+/// Everything a conversation shows of its messages: the lists' entries,
+/// its row, its messages (the window's reader and MCP's), a search, the
+/// sidebar's counts.
+#[derive(Debug, PartialEq, Eq)]
+struct Shown {
+    entries: Vec<(i64, LocalId)>,
+    row: (u64, bool, String, Option<String>, i64),
+    messages: Vec<LocalId>,
+    search: (u64, u64, Vec<(LocalId, u64)>),
+    all_mail: u64,
+    unread: u64,
+}
+
+fn shown(bench: &Bench, store: &Store, conversation: ConversationId) -> Shown {
+    let reader = Reader::open(&bench.dir, &bench.account).unwrap();
+    let entries: Vec<(i64, LocalId)> = reader
+        .list(List::AllMail, None)
+        .unwrap()
+        .entries
+        .iter()
+        .filter_map(|e| match e.kind {
+            EntryKind::Conversation { newest, .. } => Some((e.date, newest)),
+            EntryKind::Fold(_) => None,
+        })
+        .collect();
+    let newest = entries[0].1;
+    let row = reader
+        .rows(&[(conversation, newest)], None)
+        .unwrap()
+        .remove(0);
+    let messages = reader
+        .conversation_for(conversation, &Audience::User)
+        .unwrap()
+        .unwrap()
+        .messages
+        .iter()
+        .map(|m| m.id)
+        .collect();
+    let results = search(store, "bonjour", 50);
+    let places = reader.places(None).unwrap();
+    Shown {
+        entries,
+        row: (row.messages, row.unread, row.subject, row.snippet, row.date),
+        messages,
+        search: (
+            results.conversations,
+            results.messages,
+            results
+                .page
+                .iter()
+                .map(|c| (c.newest, c.messages))
+                .collect(),
+        ),
+        all_mail: places.all_mail,
+        unread: places.inbox.unread,
+    }
+}
+
+/// A conversation of two mails, then our reply's version, which the copy
+/// brings back as a `\Draft`, and a draft written on the phone: the
+/// conversation counts as before, our version is linked to its draft, and
+/// Brouillons shows both drafts once each.
+#[test]
+fn a_seeded_conversation_with_a_draft_version_counts_as_before() {
+    let bench = Bench::new();
+    let mut store = bench.open();
+    put(&mut store, 1, &[], &["\\Inbox"]);
+    let answered = put(&mut store, 2, &["\\Seen"], &["\\Inbox"]);
+    let conversation = store
+        .query(&crate::common::query("jeton2"), &Audience::User, 1, None)
+        .unwrap()
+        .page[0]
+        .id;
+    let before = shown(&bench, &store, conversation);
+
+    let draft = new_draft(
+        &mut store,
+        &Who::user(),
+        &reply(conversation, answered, "Merci"),
+    );
+    // Our version, kept before it is uploaded; the copy brings it back.
+    let ours = Mail::new(3);
+    store
+        .add_version(
+            draft,
+            &NewVersion {
+                message_id: "3@owl.example",
+                bytes: &ours.raw,
+                words: 1,
+                written: Written::Here,
+                record: None,
+            },
+        )
+        .unwrap();
+    let back = put(&mut store, 3, &["\\Seen", "\\Draft"], &["\\Draft"]);
+    // One the phone wrote, then one of ours the copy brought back before
+    // its version was kept (a kill between the two).
+    let phone = put(&mut store, 4, &["\\Seen"], &["\\Draft"]);
+    let early = put(&mut store, 5, &["\\Seen", "\\Draft"], &[]);
+    store
+        .add_version(
+            draft,
+            &NewVersion {
+                message_id: "<5@owl.example>",
+                bytes: &Mail::new(5).raw,
+                words: 1,
+                written: Written::Here,
+                record: None,
+            },
+        )
+        .unwrap();
+
+    let after = shown(&bench, &store, conversation);
+    assert_eq!(after, before, "a draft counted as a conversation's message");
+
+    let versions = store.versions(draft).unwrap();
+    assert_eq!(
+        versions.iter().map(|v| v.message).collect::<Vec<_>>(),
+        [Some(back), Some(early)],
+        "our versions, linked when the copy brings them back"
+    );
+    let drafts: Vec<DraftRef> = store.drafts().unwrap().iter().map(|r| r.draft).collect();
+    assert_eq!(drafts.len(), 2, "{drafts:?}");
+    assert!(drafts.contains(&DraftRef::Ours(draft)));
+    assert!(drafts.contains(&DraftRef::Elsewhere(phone)));
+    assert_eq!(store.conversation_drafts(conversation).unwrap().len(), 2);
+    let row = &store.drafts().unwrap()[0];
+    assert_eq!(row.conversation, Some(conversation));
+
+    // `in:drafts` finds them; the conversation's row takes its chip.
+    let found: Vec<LocalId> = search(&store, "in:drafts", 50)
+        .page
+        .iter()
+        .map(|c| c.newest)
+        .collect();
+    assert_eq!(found, [early]);
+    assert_eq!(search(&store, "in:drafts", 50).messages, 3);
+    let reader = Reader::open(&bench.dir, &bench.account).unwrap();
+    let chips = reader.list(List::AllMail, None).unwrap().entries[0].kind;
+    assert!(matches!(chips, EntryKind::Conversation { chips: true, .. }));
+
+    // A draft alone is no conversation: none of its own in the lists.
+    let alone = Mail::new(6);
+    let mut message = alone.message();
+    message.labels = vec!["\\Draft".to_owned()];
+    store.put(&message).unwrap();
+    assert_eq!(shown(&bench, &store, conversation).all_mail, 1);
+}
+
+fn send<'a>(fields: &'a DraftFields, bytes: &'a [u8], recipients: &'a [String]) -> NewSend<'a> {
+    NewSend {
+        fields,
+        message_id: "sent-1@example.org",
+        bytes,
+        with_bcc: None,
+        from: "bob@example.org",
+        recipients,
+        sent_copy: SentCopy::ServerSaves,
+    }
+}
+
+fn new_message(store: &mut Store) -> DraftId {
+    let new = NewDraft {
+        mode: DraftMode::New,
+        conversation: None,
+        answered: None,
+        from: person("bob@example.org"),
+        fields: fields("Bonjour"),
+        in_reply_to: None,
+        references: Vec::new(),
+    };
+    new_draft(store, &Who::user(), &new)
+}
+
+/// Every move the outbox's graph does not hold is refused, the entry left
+/// as it was; those it holds are made. Envoyer twice finds nothing the
+/// second time; sent, the draft is sent and no record is made (its
+/// versions stay here); a send cut by a stop is uncertain.
+#[test]
+fn the_outbox_s_transitions_are_refused_when_not_in_its_graph() {
+    let bench = Bench::new();
+    let mut store = bench.open();
+    let draft = new_message(&mut store);
+    let f = fields("Bonjour");
+    let recipients = vec!["ada2@example.com".to_owned()];
+    let (entry, _) = store
+        .enqueue(draft, &send(&f, b"the bytes", &recipients))
+        .unwrap();
+    assert!(matches!(
+        store.enqueue(draft, &send(&f, b"the bytes", &recipients)),
+        Err(DraftError::NotNow {
+            state: DraftState::Sending,
+            ..
+        })
+    ));
+    let sql = bench.sql();
+    for from in OutboxState::ALL {
+        for to in OutboxState::ALL {
+            sql.execute(
+                "UPDATE outbox SET state = ?2 WHERE id = ?1",
+                rusqlite::params![entry.0, from.as_str()],
+            )
+            .unwrap();
+            let moved = store.outbox_move(entry, *to, None);
+            let now = store.outbox_entry(entry).unwrap().unwrap().state;
+            if from.may_become(*to) {
+                assert!(moved.is_ok(), "{from} → {to}: {moved:?}");
+                assert_eq!(now, *to);
+            } else {
+                assert!(
+                    matches!(moved, Err(DraftError::Transition { .. })),
+                    "{from} → {to}: {moved:?}"
+                );
+                assert_eq!(now, *from, "{from} → {to} moved it");
+            }
+        }
+    }
+
+    // Held, queued, submitted, accepted, sent: the draft is sent, and no
+    // record is made (MVP: its versions are here only).
+    let draft = new_message(&mut store);
+    let (entry, _) = store
+        .enqueue(draft, &send(&f, b"other bytes", &recipients))
+        .unwrap();
+    let held = store.outbox().unwrap();
+    assert_eq!(held.len(), 1);
+    assert_eq!(held[0].state, OutboxState::Held);
+    for to in [
+        OutboxState::Queued,
+        OutboxState::Submitting,
+        OutboxState::Accepted,
+    ] {
+        store.outbox_move(entry, to, None).unwrap();
+    }
+    let records = store.to_send().unwrap();
+    let sent = store.outbox_move(entry, OutboxState::Sent, None).unwrap();
+    assert_eq!(sent.from, OutboxState::Accepted);
+    assert_eq!(store.to_send().unwrap(), records);
+    assert_eq!(store.draft(draft).unwrap().unwrap().state, DraftState::Sent);
+    let entry_now = store.outbox_entry(entry).unwrap().unwrap();
+    assert_eq!(entry_now.attempts, 1);
+    assert!(entry_now.accepted_at.is_some() && entry_now.sent_at.is_some());
+    assert!(store.outbox().unwrap().is_empty());
+
+    // Cancelled while held: the draft back in Brouillons.
+    let draft = new_message(&mut store);
+    let (entry, _) = store
+        .enqueue(draft, &send(&f, b"third", &recipients))
+        .unwrap();
+    store
+        .outbox_move(entry, OutboxState::Cancelled, None)
+        .unwrap();
+    assert_eq!(
+        store.draft(draft).unwrap().unwrap().state,
+        DraftState::Closed
+    );
+
+    // Cut by a stop while submitting: uncertain, never queued again.
+    let draft = new_message(&mut store);
+    let (entry, _) = store
+        .enqueue(draft, &send(&f, b"fourth", &recipients))
+        .unwrap();
+    store.outbox_move(entry, OutboxState::Queued, None).unwrap();
+    store
+        .outbox_move(entry, OutboxState::Submitting, None)
+        .unwrap();
+    drop(store);
+    let store = bench.open();
+    assert_eq!(store.recovered().sends_unknown, 1);
+    assert_eq!(
+        store.outbox_entry(entry).unwrap().unwrap().state,
+        OutboxState::Unknown
+    );
+}
+
+/// An agent's record cannot hold a discard: refused, nothing recorded, the
+/// draft as it was. Its own draft: recorded to be uploaded; Annuler by the
+/// user removes it, waiting or sent; the agent cannot undo it (that would
+/// be a discard), and loses it once the user edits it.
+#[test]
+fn discard_draft_is_unrecordable_for_an_agent() {
+    let bench = Bench::new();
+    let mut store = bench.open();
+    let agent = agent();
+    let tidy = rights(AgentsDo::Tidy);
+    let created = store
+        .create_draft(
+            &agent,
+            &NewDraft {
+                mode: DraftMode::New,
+                conversation: None,
+                answered: None,
+                from: person("bob@example.org"),
+                fields: fields("Le rapport"),
+                in_reply_to: None,
+                references: Vec::new(),
+            },
+            &tidy,
+            &mut Pace::new(),
+            Instant::now(),
+        )
+        .unwrap();
+    let draft = created.draft;
+    let create = store.record_of(created.record.unwrap()).unwrap().unwrap();
+    assert_eq!(create.kind, GestureKind::CreateDraft);
+    assert_eq!(create.state, RecordState::Waiting);
+    assert_eq!(create.draft, Some(draft));
+    let records = |store: &Store| store.waiting().unwrap().len();
+    let waiting = records(&store);
+
+    let refused = store.discard_draft(&agent, draft, &tidy);
+    assert!(
+        matches!(
+            refused,
+            Err(DraftError::Refused(Refusal::NeverForAgents(
+                GestureKind::DiscardDraft
+            )))
+        ),
+        "{refused:?}"
+    );
+    assert_eq!(records(&store), waiting);
+    assert_eq!(
+        store.draft(draft).unwrap().unwrap().state,
+        DraftState::Closed
+    );
+    // Its undo would be a discard: refused to the agent too.
+    assert!(store.undo(&agent, &tidy).is_err());
+    assert_eq!(
+        store.record_of(create.id).unwrap().unwrap().state,
+        RecordState::Waiting
+    );
+
+    // Without the right, no draft.
+    let read_only = rights(AgentsDo::Read);
+    assert!(matches!(
+        store.create_draft(
+            &agent,
+            &new_draft_fields(),
+            &read_only,
+            &mut Pace::new(),
+            Instant::now()
+        ),
+        Err(DraftError::Refused(Refusal::NotAllowed { .. }))
+    ));
+
+    // The user's Annuler on the waiting one: cancelled, the draft gone.
+    let undone = store.undo(&Who::user(), &tidy).unwrap();
+    assert_eq!(undone.how, UndoneHow::Cancelled);
+    assert_eq!(undone.to_string(), "Undone: a draft prepared by secretaire");
+    assert_eq!(
+        store.draft(draft).unwrap().unwrap().state,
+        DraftState::Discarded
+    );
+    assert!(store.drafts().unwrap().is_empty());
+
+    // One uploaded already: Annuler is the user's discard.
+    let created = store
+        .create_draft(
+            &agent,
+            &new_draft_fields(),
+            &tidy,
+            &mut Pace::new(),
+            Instant::now(),
+        )
+        .unwrap();
+    mark_done(&bench, created.record.unwrap());
+    let undone = store.undo(&Who::user(), &tidy).unwrap();
+    let UndoneHow::Reversed(discard) = undone.how else {
+        panic!("{undone:?}");
+    };
+    let discard = store.record_of(discard).unwrap().unwrap();
+    assert_eq!(discard.kind, GestureKind::DiscardDraft);
+    assert_eq!(discard.who.actor, Actor::User);
+    assert_eq!(discard.state, RecordState::Waiting);
+    assert_eq!(
+        store.draft(created.draft).unwrap().unwrap().state,
+        DraftState::Discarded
+    );
+
+    // The user edits the agent's next draft: its own no more.
+    let created = store
+        .create_draft(
+            &agent,
+            &new_draft_fields(),
+            &tidy,
+            &mut Pace::new(),
+            Instant::now(),
+        )
+        .unwrap();
+    store
+        .save_draft(created.draft, &fields("Le rapport, relu"))
+        .unwrap();
+    let draft = store.draft(created.draft).unwrap().unwrap();
+    assert!(draft.edited_by_user);
+    assert!(matches!(
+        store.update_draft(
+            &agent,
+            created.draft,
+            &fields("Encore"),
+            &tidy,
+            &mut Pace::new(),
+            Instant::now()
+        ),
+        Err(DraftError::Refused(Refusal::TakenOver))
+    ));
+
+    // "Tout couper": its drafts not yet uploaded go with its records, but
+    // the one the user made his.
+    let edited = created;
+    let created = store
+        .create_draft(
+            &agent,
+            &new_draft_fields(),
+            &tidy,
+            &mut Pace::new(),
+            Instant::now(),
+        )
+        .unwrap();
+    assert_eq!(
+        store.cancel_agents().unwrap(),
+        [edited.record.unwrap(), created.record.unwrap()]
+    );
+    assert_eq!(
+        store.draft(created.draft).unwrap().unwrap().state,
+        DraftState::Discarded
+    );
+    assert_eq!(
+        store.draft(edited.draft).unwrap().unwrap().state,
+        DraftState::Closed
+    );
+}
+
+fn new_draft_fields() -> NewDraft {
+    NewDraft {
+        mode: DraftMode::New,
+        conversation: None,
+        answered: None,
+        from: person("bob@example.org"),
+        fields: fields("Le rapport"),
+        in_reply_to: None,
+        references: Vec::new(),
+    }
+}
+
+/// The sender's work, played: the record went and the server took it.
+fn mark_done(bench: &Bench, record: RecordId) {
+    bench
+        .sql()
+        .execute(
+            "UPDATE journal SET state = 'done' WHERE id = ?1",
+            [record.0],
+        )
+        .unwrap();
+}
+
+/// Supprimer: the draft gone at once; never on the server, its record done
+/// at once. Annuler then: the record cancelled, the draft back. On the
+/// server, after its record was sent: the draft back without its
+/// base, its last version uploaded again as a new draft.
+#[test]
+fn a_discard_undone_brings_the_draft_back() {
+    let bench = Bench::new();
+    let mut store = bench.open();
+    let user = Who::user();
+    let tidy = rights(AgentsDo::Tidy);
+    let draft = new_message(&mut store);
+    store.set_draft_open(draft, false).unwrap();
+    let discarded = store.discard_draft(&user, draft, &tidy).unwrap();
+    assert_eq!(
+        store.draft(draft).unwrap().unwrap().state,
+        DraftState::Discarded
+    );
+    assert!(store.drafts().unwrap().is_empty());
+    // Never on the server: done at once, holding back no record after it
+    // (#112).
+    assert_eq!(
+        store.record_of(discarded.record).unwrap().unwrap().state,
+        RecordState::Done
+    );
+    assert!(store.waiting().unwrap().is_empty());
+    let undone = store.undo(&user, &tidy).unwrap();
+    assert_eq!(undone.how, UndoneHow::Cancelled);
+    assert_eq!(undone.to_string(), "Undone: a draft discarded");
+    assert_eq!(
+        store.record_of(discarded.record).unwrap().unwrap().state,
+        RecordState::Cancelled
+    );
+    assert_eq!(
+        store.draft(draft).unwrap().unwrap().state,
+        DraftState::Closed
+    );
+
+    // On the server since: its versions are in the Trash.
+    let version = store
+        .add_version(
+            draft,
+            &NewVersion {
+                message_id: "v1@example.org",
+                bytes: b"version one",
+                words: 1,
+                written: Written::Here,
+                record: None,
+            },
+        )
+        .unwrap();
+    store
+        .version_on_server(
+            draft,
+            version,
+            &owl_store::Base::Gmail(owl_types::GmMsgId(42)),
+        )
+        .unwrap();
+    let base = store.draft(draft).unwrap().unwrap();
+    assert!(base.base.is_some() && !base.changed_since_base);
+    let discarded = store.discard_draft(&user, draft, &tidy).unwrap();
+    assert_eq!(store.waiting().unwrap(), [discarded.record]);
+    mark_done(&bench, discarded.record);
+    let undone = store.undo(&user, &tidy).unwrap();
+    let UndoneHow::Reversed(upload) = undone.how else {
+        panic!("{undone:?}");
+    };
+    let upload = store.record_of(upload).unwrap().unwrap();
+    assert_eq!(upload.kind, GestureKind::SaveDraft);
+    assert_eq!(upload.state, RecordState::Waiting);
+    assert_eq!(upload.draft, Some(draft));
+    let back = store.draft(draft).unwrap().unwrap();
+    assert_eq!(back.state, DraftState::Closed);
+    assert_eq!(back.base, None);
+    assert!(back.changed_since_base);
+    // Annuler goes further back, never redoes.
+    assert!(store.undo(&user, &tidy).is_err());
+}
+
+/// A newer upload of a draft cancels the one still waiting: only the
+/// newest version goes (SYNC-41).
+#[test]
+fn a_newer_save_draft_cancels_the_waiting_one() {
+    let bench = Bench::new();
+    let mut store = bench.open();
+    let user = Who::user();
+    let draft = new_message(&mut store);
+    let other = new_message(&mut store);
+    let first = store.record_upload(&user, draft).unwrap().record;
+    let elsewhere = store.record_upload(&user, other).unwrap().record;
+    store.save_draft(draft, &fields("Bonjour, encore")).unwrap();
+    let second = store.record_upload(&user, draft).unwrap().record;
+    assert_eq!(
+        store.record_of(first).unwrap().unwrap().state,
+        RecordState::Cancelled
+    );
+    assert_eq!(store.waiting().unwrap(), [elsewhere, second]);
+    let second = store.record_of(second).unwrap().unwrap();
+    assert_eq!(second.kind, GestureKind::SaveDraft);
+    assert!(!second.undoable);
+    // Not undoable: Annuler finds nothing.
+    assert!(store.undo(&user, &rights(AgentsDo::Tidy)).is_err());
+}
+
+/// A draft's files, versions and sends are blobs the start's sweep keeps,
+/// read back by their hash; text past 512 KiB is refused.
+#[test]
+fn drafts_blobs_are_kept() {
+    let bench = Bench::new();
+    let mut store = bench.open();
+    let draft = new_message(&mut store);
+    let attachment = store
+        .attach(
+            &Actor::User,
+            draft,
+            "devis.pdf",
+            "application/pdf",
+            b"%PDF-1.7 devis",
+        )
+        .unwrap();
+    store
+        .add_version(
+            draft,
+            &NewVersion {
+                message_id: "v1@example.org",
+                bytes: b"version one",
+                words: 1,
+                written: Written::Here,
+                record: None,
+            },
+        )
+        .unwrap();
+    let f = fields("Bonjour");
+    let recipients = vec!["ada2@example.com".to_owned()];
+    store
+        .enqueue(
+            draft,
+            &NewSend {
+                with_bcc: Some(&b"Bcc: x@example.org\r\nthe bytes"[..]),
+                ..send(&f, b"the bytes", &recipients)
+            },
+        )
+        .unwrap();
+    let kept = store.draft(draft).unwrap().unwrap();
+    assert_eq!(kept.attachments.len(), 1);
+    assert_eq!(kept.attachments[0].id, attachment);
+    drop(store);
+
+    let store = bench.open();
+    assert_eq!(store.recovered().draft_blobs, 4);
+    assert_eq!(store.recovered().orphans_swept, 0);
+    let hash = &store.draft(draft).unwrap().unwrap().attachments[0].blob;
+    assert_eq!(
+        store.draft_blob(hash).unwrap().as_deref(),
+        Some(&b"%PDF-1.7 devis"[..])
+    );
+    drop(store);
+    let mut store = bench.open();
+    let long = fields(&"a".repeat(owl_store::MAX_TEXT + 1));
+    let draft = new_message(&mut store);
+    assert!(matches!(
+        store.save_draft(draft, &long),
+        Err(DraftError::TooLong { .. })
+    ));
+}

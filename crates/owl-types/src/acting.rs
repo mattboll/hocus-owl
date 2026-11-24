@@ -29,9 +29,11 @@ pub enum AgentsDo {
 }
 
 /// The changes a person or an agent can ask for (decision 0005). None sends
-/// and none deletes, so an agent's send or delete cannot even be recorded;
-/// `Trash` and `Untrash` are the user's own (needs §6.3): no right lets an
-/// agent's record hold them ([`GestureKind::needs`]).
+/// (a send is the outbox's, made by the window's own request: writing.md,
+/// section 6) and none deletes, so an agent's send or delete cannot even
+/// be recorded; `Trash`, `Untrash` and `DiscardDraft` are the user's own
+/// (needs §6.3): no right lets an agent's record hold them
+/// ([`GestureKind::needs`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum GestureKind {
@@ -46,12 +48,16 @@ pub enum GestureKind {
     UnmarkImportant,
     CreateDraft,
     UpdateDraft,
+    /// A draft's version uploaded (writing.md, section 4).
+    SaveDraft,
+    /// Supprimer: the draft's versions to the server's Trash.
+    DiscardDraft,
     Trash,
     Untrash,
 }
 
 impl GestureKind {
-    pub const ALL: [GestureKind; 13] = [
+    pub const ALL: [GestureKind; 15] = [
         GestureKind::MarkRead,
         GestureKind::MarkUnread,
         GestureKind::Archive,
@@ -63,6 +69,8 @@ impl GestureKind {
         GestureKind::UnmarkImportant,
         GestureKind::CreateDraft,
         GestureKind::UpdateDraft,
+        GestureKind::SaveDraft,
+        GestureKind::DiscardDraft,
         GestureKind::Trash,
         GestureKind::Untrash,
     ];
@@ -81,6 +89,8 @@ impl GestureKind {
             GestureKind::UnmarkImportant => "unmark_important",
             GestureKind::CreateDraft => "create_draft",
             GestureKind::UpdateDraft => "update_draft",
+            GestureKind::SaveDraft => "save_draft",
+            GestureKind::DiscardDraft => "discard_draft",
             GestureKind::Trash => "trash",
             GestureKind::Untrash => "untrash",
         }
@@ -94,7 +104,9 @@ impl GestureKind {
     /// which no right gives an agent.
     pub fn needs(self) -> Option<AgentsDo> {
         match self {
-            GestureKind::CreateDraft | GestureKind::UpdateDraft => Some(AgentsDo::Drafts),
+            GestureKind::CreateDraft | GestureKind::UpdateDraft | GestureKind::SaveDraft => {
+                Some(AgentsDo::Drafts)
+            }
             GestureKind::MarkRead
             | GestureKind::MarkUnread
             | GestureKind::Archive
@@ -104,8 +116,19 @@ impl GestureKind {
             | GestureKind::Later
             | GestureKind::MarkImportant
             | GestureKind::UnmarkImportant => Some(AgentsDo::Tidy),
-            GestureKind::Trash | GestureKind::Untrash => None,
+            GestureKind::Trash | GestureKind::Untrash | GestureKind::DiscardDraft => None,
         }
+    }
+
+    /// A draft's record: it names a draft, not messages.
+    pub fn names_a_draft(self) -> bool {
+        matches!(
+            self,
+            GestureKind::CreateDraft
+                | GestureKind::UpdateDraft
+                | GestureKind::SaveDraft
+                | GestureKind::DiscardDraft
+        )
     }
 }
 
@@ -321,4 +344,7 @@ pub enum Origin {
     Cli,
     /// The Plus tard clock bringing mail back (triage.md, section 8).
     Later,
+    /// A send's end: its draft's versions to the Trash (writing.md,
+    /// section 6).
+    Send,
 }

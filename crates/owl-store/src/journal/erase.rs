@@ -142,9 +142,14 @@ impl Store {
         // rows for them go too, or the sweep would keep them to adopt.
         let orphan = match &blob {
             Some(hash) => {
+                // A draft's version the copy brought back has its bytes.
                 let named: bool = tx
                     .query_row(
-                        "SELECT EXISTS (SELECT 1 FROM messages WHERE blob = ?1)",
+                        &format!(
+                            "SELECT EXISTS (SELECT 1 FROM messages WHERE blob = ?1)
+                                 OR ?1 IN ({})",
+                            crate::drafts::BLOBS_NAMED
+                        ),
                         params![hash],
                         |r| r.get(0),
                     )

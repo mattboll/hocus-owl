@@ -14,6 +14,40 @@ side; 2 needs 1; 5 needs 3 and 4; 6 needs 1, 3, 4 and 5; 7 needs 1, 3,
 4 and 5; 8 needs 2 and 3; 9 needs 6 and 8; 10 needs 8; 11 needs 6, 7 and 10;
 12 needs 9 and 10; 13 comes last.
 
+## The MVP cut (2026-11-23)
+
+The maintainer cut Sprint 7 to the minimum that lets him write and send
+every day; the rest waits until after the pause that follows Sprint 7
+(moved from after Sprint 8 on 2026-11-24).
+Where this section and a ticket below disagree, this section wins.
+
+**Deferred** (to Sprint 10, Richer writing):
+
+- Drafts on Gmail: ticket 6 entirely, and the conflict sheet of
+  ticket 11. Drafts stay on this machine, in the store (ticket 3
+  already holds them); nothing is appended to Gmail's Drafts.
+- Agents' drafts: ticket 9 entirely, and the agents' part of ticket 12
+  (the marker line, "modifié par toi", the toast, the right "Aussi
+  préparer des brouillons"). MCP stays read and triage.
+- Servers other than Gmail for sending: no Sent copy of our own, no
+  plain server's `unknown` asked at once, no SMTP settings; the guards'
+  `append` (ticket 5) is not built.
+- Recipients' suggestions: ticket 12's suggestions (CONT-57).
+- In the composer: the attachment-word check, a dropped file,
+  `mailto:` links (ticket 2's CONT-14 and ticket 11's), the signature
+  (ticket 2's block, ticket 12's setting), the lines that say why a
+  recipient is there ("tu étais en copie cachée"…) of tickets 2 and 10.
+
+**Kept**: building a message (1), replies and forwards' recipients,
+subject and references, and a forward's parts (2), the store (3), the
+bench (4), the SMTP guard (5), the outbox's sender on Gmail with the
+10 s hold, never twice, the check of Envoyés after a cut (7), the
+link's drafts and outbox without the deferred parts (8), the composer
+with the file chooser (10), Nouveau message, Répondre, À tous,
+Transférer, Brouillons (local), the outbox bar (11), and the Gmail test
+account's sending tests and acceptance (13). Ticket 12 is deferred
+whole.
+
 ## 1. Building a message (`owl-compose`)
 
 **What**: the new crate, no I/O: a draft (fields, text, quote,
@@ -46,7 +80,7 @@ signature's block, never twice; `mailto:` read
 CONT-14, CONT-32, CONT-35 tests on our fixtures.
 **Size**: M
 
-## 3. Drafts and the outbox in the store: migration 0008
+## 3. Drafts and the outbox in the store: migration 0009
 
 **What**: section 13 in `owl-store` and `owl-types`: `drafts`,
 `draft_versions`, `draft_attachments`, `outbox` and its state enum,
@@ -59,7 +93,7 @@ size); drafts kept out of conversations' counts, snippets, newest
 dates, unread, search (but `in:drafts`) and MCP's `messages`; the
 view with drafts and the outbox applied; the undo of a discard and of
 an agent's `create_draft`.
-**Done when**: a version-7 store with rows and Sprint 6 records
+**Done when**: a version-8 store with rows and Sprint 6 records
 migrated, every row kept; a seeded conversation with a draft version
 counts as before; the outbox's transitions refused when not in the
 enum's graph; `discard_draft` unrecordable for an agent.

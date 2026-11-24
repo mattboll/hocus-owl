@@ -2,8 +2,17 @@
 //! catalogue's words for each code (the daemon's own words are the CLI's,
 //! in English).
 
-use owl_link::Problem;
+use owl_link::{CallError, Problem};
 use owl_words::{Lang, refusal};
+
+/// A request's failure: the background process's refusal, or the link's
+/// own, under the code `link`.
+pub fn problem(error: CallError) -> Problem {
+    match error {
+        CallError::Answer(problem) => problem,
+        CallError::Link(e) => Problem::new("link", e.to_string()),
+    }
+}
 
 /// `problem` in the user's language, by its code. A refused sign-in's
 /// code is its reason, which the sign-in's own words say (`sign_in`).
@@ -31,6 +40,14 @@ pub fn refusal(lang: Lang, problem: &Problem) -> &'static str {
         "disk_full" => refusal::DISK_FULL,
         "nothing_to_undo" => refusal::NOTHING_TO_UNDO,
         "no_messages" => refusal::NO_MESSAGES,
+        "no_such_draft" => refusal::NO_SUCH_DRAFT,
+        "no_such_attachment" => refusal::NO_SUCH_ATTACHMENT,
+        "not_now" => refusal::NOT_NOW,
+        "too_large" => refusal::TOO_LARGE,
+        "bad_file" => refusal::BAD_FILE,
+        "not_copied" => refusal::NOT_COPIED,
+        "cannot_send" => refusal::CANNOT_SEND,
+        "gmail_only" => refusal::GMAIL_ONLY,
         _ => refusal::OTHER,
     };
     text.get(lang)
@@ -42,7 +59,18 @@ mod tests {
 
     #[test]
     fn the_codes_of_the_window_requests_have_words() {
-        for code in ["images_refused", "not_kept", "kept", "not_connected"] {
+        for code in [
+            "images_refused",
+            "not_kept",
+            "kept",
+            "not_connected",
+            // The composer's.
+            "no_such_draft",
+            "too_large",
+            "bad_file",
+            "cannot_send",
+            "gmail_only",
+        ] {
             let problem = Problem::new(code, "English words");
             for lang in Lang::ALL {
                 assert_ne!(refusal(lang, &problem), refusal::OTHER.get(lang), "{code}");

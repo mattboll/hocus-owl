@@ -231,6 +231,26 @@ impl Reader {
         journal::changes_since(&self.db, after, limit)
     }
 
+    pub fn draft(&self, draft: owl_types::DraftId) -> Result<Option<crate::Draft>, StoreError> {
+        crate::drafts::draft(&self.db, draft)
+    }
+
+    /// Brouillons: our drafts not ended, and those written elsewhere,
+    /// newest first.
+    pub fn drafts(&self) -> Result<Vec<crate::DraftRow>, StoreError> {
+        crate::drafts::drafts(&self.db, None)
+    }
+
+    /// The outbox's entries still going: its bar, Boîte d'envoi, and "Ta
+    /// réponse · <état>" in their conversations.
+    pub fn outbox(&self) -> Result<Vec<crate::OutboxEntry>, StoreError> {
+        crate::drafts::outbox(&self.db, None)
+    }
+
+    pub fn server_limits(&self) -> Result<crate::ServerLimits, StoreError> {
+        crate::drafts::server_limits(&self.db)
+    }
+
     /// A conversation's local marks: kept at the top, back from Plus tard
     /// (late or not), or back in the inbox from elsewhere (triage.md,
     /// section 8).

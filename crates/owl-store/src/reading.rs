@@ -24,7 +24,7 @@ pub const MAX_ATTACHMENTS: u32 = 200;
 const LISTED: usize = 20;
 
 /// A name and an address, as a mail's header gives them.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
 pub struct Person {
     pub name: Option<String>,
     pub address: String,
@@ -178,13 +178,16 @@ pub(crate) fn conversation(
     }))
 }
 
-/// A conversation's messages, oldest first.
+/// A conversation's messages, oldest first: its drafts are not among
+/// them (writing.md, section 4).
 pub(crate) fn members(db: &Connection, id: ConversationId) -> Result<Vec<LocalId>, StoreError> {
     let sql = match id {
         ConversationId::Thread(_) => {
-            "SELECT id FROM messages WHERE thread = ?1 ORDER BY internal_date, id"
+            "SELECT id FROM messages WHERE thread = ?1 AND draft = 0 ORDER BY internal_date, id"
         }
-        ConversationId::Message(_) => "SELECT id FROM messages WHERE id = -?1 AND thread IS NULL",
+        ConversationId::Message(_) => {
+            "SELECT id FROM messages WHERE id = -?1 AND thread IS NULL AND draft = 0"
+        }
     };
     let mut statement = db
         .prepare_cached(sql)
@@ -504,7 +507,7 @@ pub(crate) fn attachments(
             }
             let ctes = vec![
                 "matched AS (SELECT id, coalesce(thread, -id) AS c FROM messages
-                 WHERE coalesce(thread, -id) = ?1 AND id <= ?2)"
+                 WHERE coalesce(thread, -id) = ?1 AND id <= ?2 AND draft = 0)"
                     .to_owned(),
             ];
             (

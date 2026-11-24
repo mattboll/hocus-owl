@@ -25,7 +25,7 @@ pub(super) struct Triaging {
     star: bool,
     shift: bool,
     /// What the window said of each record it toasted, for "Annulé : …".
-    said: HashMap<(AccountId, i64), String>,
+    pub(super) said: HashMap<(AccountId, i64), String>,
     /// The agents' records already toasted.
     seen: HashSet<(AccountId, i64)>,
     /// An account back from offline, and the gestures that waited.
@@ -113,8 +113,23 @@ impl Window {
                 let lang = self.lang;
                 let mut said = None;
                 let mut refused = None;
+                let mut back = Task::none();
                 for (account, answer) in answers {
                     match answer {
+                        // A send cancelled in its hold: no toast, the bar
+                        // goes and the draft comes back in its composer.
+                        Ok(answer) if answer.entry.is_some() => {
+                            let entry = answer.entry.unwrap_or_default();
+                            back = self.on_sending(crate::sending::Msg::Done {
+                                account,
+                                entry,
+                                action: owl_link::OutboxAction::Cancel,
+                                answer: Ok(owl_link::OutboxAnswer {
+                                    entry,
+                                    state: owl_types::OutboxState::Cancelled,
+                                }),
+                            });
+                        }
                         Ok(answer) => {
                             said.get_or_insert_with(|| {
                                 match self.triage.said.get(&(account, answer.undone)) {
@@ -144,8 +159,10 @@ impl Window {
                     (None, Some(problem)) => Some(crate::words::refusal(lang, &problem).to_owned()),
                     (None, None) => None,
                 };
-                self.triage.toast = words.map(Toast::said);
-                Task::none()
+                if words.is_some() {
+                    self.triage.toast = words.map(Toast::said);
+                }
+                back
             }
             Msg::Close => {
                 self.triage.toast = None;
@@ -345,13 +362,16 @@ impl Window {
                 self.triage.star = true;
                 Task::none()
             }
-            Key::All | Key::None if !star => Task::none(),
+            // `a` alone: À tous (writing.md, section 8).
+            Key::All if !star => self.write(super::Write::ReplyAll),
+            Key::None if !star => Task::none(),
             Key::All => self.check_all(true),
             Key::None => self.check_all(false),
             Key::Archive => self.act_on_target(Act::Archive),
             Key::Read => self.act_on_target(Act::Read),
             Key::Unread => self.act_on_target(Act::Unread),
-            Key::Undo => self.undo(),
+            // A send in its hold is the most recent thing to undo.
+            Key::Undo => self.cancel_held().unwrap_or_else(|| self.undo()),
             Key::Later => {
                 let from = if self.checked_count() > 0 {
                     From::Batch

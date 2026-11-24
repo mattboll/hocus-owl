@@ -1,0 +1,29 @@
+[package]
+name = "owl-compose"
+description = "A draft to the exact bytes of the message sent: headers, encodings, MIME, the quote. No I/O."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+# One test program, each file of tests/ a module of it.
+autotests = false
+
+[dependencies]
+chrono.workspace = true
+encodify.workspace = true
+getrandom.workspace = true
+mail-builder.workspace = true
+# The original of a reply or a forward: what the store reads of it, and
+# the fields and parts only answers need.
+mail-parser.workspace = true
+owl-mime.workspace = true
+# The subject's prefixes (CONT-50), shared with the copy's threading.
+owl-types.workspace = true
+# The reader's sanitizer, which a reply's HTML quote goes through.
+owl-sanitize.workspace = true
+owl-words.workspace = true
+
+[[test]]
+name = "main"
+path = "tests/main.rs"

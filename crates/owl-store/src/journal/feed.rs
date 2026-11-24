@@ -1,7 +1,7 @@
 //! The change feed: one row a thing that happened to a message, in
 //! order, which readers and subscribers follow by its `seq`.
 
-use owl_types::LocalId;
+use owl_types::{DraftId, LocalId, OutboxId};
 use rusqlite::{Connection, Transaction, params};
 
 use super::{RecordId, bad_row};
@@ -14,6 +14,8 @@ pub struct Change {
     pub what: ChangeKind,
     pub message: Option<LocalId>,
     pub record: Option<RecordId>,
+    pub draft: Option<DraftId>,
+    pub outbox: Option<OutboxId>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -46,10 +48,15 @@ pub enum ChangeKind {
     /// A message the user trashed and the server purged, erased here
     /// (triage.md, section 12, "Safety", case 2): readers drop it.
     Erased,
+    /// A draft saved, attached to, discarded, brought back, or one of its
+    /// records shown (writing.md, section 12's `draft` event).
+    Draft,
+    /// An outbox entry written or moved (section 12's `outbox` event).
+    Outbox,
 }
 
 impl ChangeKind {
-    const ALL: [ChangeKind; 11] = [
+    const ALL: [ChangeKind; 13] = [
         ChangeKind::Message,
         ChangeKind::Attachment,
         ChangeKind::Damaged,
@@ -61,6 +68,8 @@ impl ChangeKind {
         ChangeKind::Apart,
         ChangeKind::Facts,
         ChangeKind::Erased,
+        ChangeKind::Draft,
+        ChangeKind::Outbox,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -76,6 +85,8 @@ impl ChangeKind {
             ChangeKind::Apart => "apart",
             ChangeKind::Facts => "facts",
             ChangeKind::Erased => "erased",
+            ChangeKind::Draft => "draft",
+            ChangeKind::Outbox => "outbox",
         }
     }
 }
@@ -89,6 +100,35 @@ pub(crate) fn add_change(
     tx.execute(
         "INSERT INTO changes (what, message, journal) VALUES (?1, ?2, ?3)",
         params![what.as_str(), message.map(|m| m.0), record.map(|r| r.0)],
+    )
+    .map(|_| ())
+    .map_err(StoreError::sqlite("recording a change"))
+}
+
+/// A change naming a draft, and the record that made it if any.
+pub(crate) fn add_draft_change(
+    tx: &Transaction<'_>,
+    what: ChangeKind,
+    draft: DraftId,
+    record: Option<RecordId>,
+) -> Result<(), StoreError> {
+    tx.execute(
+        "INSERT INTO changes (what, journal, draft) VALUES (?1, ?2, ?3)",
+        params![what.as_str(), record.map(|r| r.0), draft.0],
+    )
+    .map(|_| ())
+    .map_err(StoreError::sqlite("recording a change"))
+}
+
+/// A change naming an outbox entry and its draft.
+pub(crate) fn add_outbox_change(
+    tx: &Transaction<'_>,
+    entry: OutboxId,
+    draft: DraftId,
+) -> Result<(), StoreError> {
+    tx.execute(
+        "INSERT INTO changes (what, draft, outbox) VALUES (?1, ?2, ?3)",
+        params![ChangeKind::Outbox.as_str(), draft.0, entry.0],
     )
     .map(|_| ())
     .map_err(StoreError::sqlite("recording a change"))
@@ -108,17 +148,33 @@ pub(crate) fn changes_since(
 ) -> Result<Vec<Change>, StoreError> {
     let mut statement = db
         .prepare_cached(
-            "SELECT seq, what, message, journal FROM changes WHERE seq > ?1 ORDER BY seq LIMIT ?2",
+            "SELECT seq, what, message, journal, draft, outbox FROM changes
+             WHERE seq > ?1 ORDER BY seq LIMIT ?2",
         )
         .map_err(StoreError::sqlite("reading the change feed"))?;
-    let rows: Vec<(i64, String, Option<i64>, Option<i64>)> = statement
+    type Row = (
+        i64,
+        String,
+        Option<i64>,
+        Option<i64>,
+        Option<i64>,
+        Option<i64>,
+    );
+    let rows: Vec<Row> = statement
         .query_map(params![after, limit], |r| {
-            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+            Ok((
+                r.get(0)?,
+                r.get(1)?,
+                r.get(2)?,
+                r.get(3)?,
+                r.get(4)?,
+                r.get(5)?,
+            ))
         })
         .and_then(|rows| rows.collect())
         .map_err(StoreError::sqlite("reading the change feed"))?;
     rows.into_iter()
-        .map(|(seq, what, message, record)| {
+        .map(|(seq, what, message, record, draft, outbox)| {
             let what = ChangeKind::ALL
                 .into_iter()
                 .find(|k| k.as_str() == what)
@@ -128,6 +184,8 @@ pub(crate) fn changes_since(
                 what,
                 message: message.map(LocalId),
                 record: record.map(RecordId),
+                draft: draft.map(DraftId),
+                outbox: outbox.map(OutboxId),
             })
         })
         .collect()

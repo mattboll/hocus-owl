@@ -168,7 +168,7 @@ impl<'a, Message: Clone + 'a> From<Button<'a, Message>> for Element<'a, Message>
 }
 
 /// The mockup's `filter: brightness(1.06)`.
-fn brighter(c: Color) -> Color {
+pub(crate) fn brighter(c: Color) -> Color {
     Color {
         r: (c.r * 1.06).min(1.0),
         g: (c.g * 1.06).min(1.0),

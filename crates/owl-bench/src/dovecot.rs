@@ -250,13 +250,9 @@ impl Dovecot<'_> {
     /// Saves `message` into `mailbox`, as a delivery would, and gives its
     /// UID.
     pub fn seed(&self, mailbox: &str, message: &[u8]) -> u32 {
-        let before = self.uids(mailbox);
-        self.doveadm_with_input(&["save", "-u", USER, "-m", mailbox], message);
-        let after = self.uids(mailbox);
-        after
-            .into_iter()
-            .find(|uid| !before.contains(uid))
-            .unwrap_or_else(|| panic!("the message seeded into {mailbox} has no UID"))
+        self.doveadm_handle()
+            .save(mailbox, message)
+            .unwrap_or_else(|e| panic!("{e}\n{}", self.logs()))
     }
 
     /// Saves each message of the fixture folder `name` ([`fixture`]) into
@@ -274,10 +270,9 @@ impl Dovecot<'_> {
 
     /// The UIDs `mailbox` holds on the server, read past any IMAP session.
     pub fn uids(&self, mailbox: &str) -> Vec<u32> {
-        self.fetch(mailbox, "1:*")
-            .into_iter()
-            .map(|(uid, _)| uid)
-            .collect()
+        self.doveadm_handle()
+            .uids(mailbox)
+            .unwrap_or_else(|e| panic!("{e}\n{}", self.logs()))
     }
 
     /// The flags of `uid` in `mailbox` on the server; `None` when it is not
@@ -292,39 +287,17 @@ impl Dovecot<'_> {
     /// Dovecot's GUID of `uid` in `mailbox`, which the Gmail layer's
     /// `X-GM-MSGID` derives from ([`crate::gmail_msgid`]).
     pub fn guid(&self, mailbox: &str, uid: u32) -> String {
-        let out = self.doveadm(&[
-            "-f",
-            "tab",
-            "fetch",
-            "-u",
-            USER,
-            "guid",
-            "mailbox",
-            mailbox,
-            "uid",
-            &uid.to_string(),
-        ]);
-        let guid = out.lines().nth(1).unwrap_or_default().trim();
-        assert!(!guid.is_empty(), "no message {uid} in {mailbox}: {out}");
-        guid.to_owned()
+        self.doveadm_handle()
+            .guid(mailbox, uid)
+            .unwrap_or_else(|e| panic!("{e}\n{}", self.logs()))
     }
 
     /// The Message-ID header of `uid` in `mailbox`, as written (with its
     /// angle brackets): a plain server's mail found again after a move.
     pub fn message_id(&self, mailbox: &str, uid: u32) -> String {
-        let out = self.doveadm(&[
-            "-f",
-            "tab",
-            "fetch",
-            "-u",
-            USER,
-            "hdr.message-id",
-            "mailbox",
-            mailbox,
-            "uid",
-            &uid.to_string(),
-        ]);
-        out.lines().nth(1).unwrap_or_default().trim().to_owned()
+        self.doveadm_handle()
+            .message_id(mailbox, uid)
+            .unwrap_or_else(|e| panic!("{e}\n{}", self.logs()))
     }
 
     /// The `X-GM-MSGID` the Gmail layer gives `uid` of `mailbox`.
@@ -353,36 +326,9 @@ impl Dovecot<'_> {
     }
 
     fn fetch(&self, mailbox: &str, uids: &str) -> Vec<(u32, Vec<String>)> {
-        let out = self.doveadm(&[
-            "-f",
-            "tab",
-            "fetch",
-            "-u",
-            USER,
-            "uid flags",
-            "mailbox",
-            mailbox,
-            "uid",
-            uids,
-        ]);
-        out.lines()
-            .skip(1)
-            .filter(|l| !l.trim().is_empty())
-            .map(|line| {
-                let (uid, flags) = line.split_once('\t').unwrap_or((line, ""));
-                let uid = uid
-                    .trim()
-                    .parse()
-                    .unwrap_or_else(|_| panic!("doveadm said a UID `{uid}`"));
-                // Dovecot's own, never Gmail's nor a client's.
-                let flags = flags
-                    .split_whitespace()
-                    .filter(|f| *f != "\\Recent")
-                    .map(str::to_owned)
-                    .collect();
-                (uid, flags)
-            })
-            .collect()
+        self.doveadm_handle()
+            .fetch(mailbox, uids)
+            .unwrap_or_else(|e| panic!("{e}\n{}", self.logs()))
     }
 
     /// "The phone": another client of the same account, changing it
@@ -397,11 +343,165 @@ impl Dovecot<'_> {
         logs(&self.dir)
     }
 
+    /// `doveadm` on this Dovecot, for the bench's own threads, which
+    /// must not panic: the SMTP responder's filing, the Gmail layer's
+    /// phone.
+    pub(crate) fn doveadm_handle(&self) -> Doveadm {
+        Doveadm {
+            dir: self.dir.clone(),
+        }
+    }
+
     fn doveadm(&self, args: &[&str]) -> String {
         self.doveadm_with_input(args, b"")
     }
 
     fn doveadm_with_input(&self, args: &[&str], input: &[u8]) -> String {
+        self.doveadm_handle()
+            .run(args, input)
+            .unwrap_or_else(|e| panic!("{e}\n{}", self.logs()))
+    }
+}
+
+/// `doveadm` on a bench Dovecot, its failures in words.
+#[derive(Debug, Clone)]
+pub(crate) struct Doveadm {
+    dir: PathBuf,
+}
+
+impl Doveadm {
+    /// Saves `message` into `mailbox`, as a delivery would, and gives its
+    /// UID: the one new there, or of the new ones (a client appended
+    /// meanwhile) the one with its Message-ID.
+    pub(crate) fn save(&self, mailbox: &str, message: &[u8]) -> Result<u32, String> {
+        let before = self.uids(mailbox)?;
+        self.run(&["save", "-u", USER, "-m", mailbox], message)?;
+        let new: Vec<u32> = self
+            .uids(mailbox)?
+            .into_iter()
+            .filter(|uid| !before.contains(uid))
+            .collect();
+        if let [uid] = new[..] {
+            return Ok(uid);
+        }
+        let id = header_message_id(message).ok_or_else(|| {
+            format!(
+                "{} new messages in {mailbox}, ours without a Message-ID",
+                new.len()
+            )
+        })?;
+        for uid in new {
+            if self.message_id(mailbox, uid)? == id {
+                return Ok(uid);
+            }
+        }
+        Err(format!("the message saved into {mailbox} has no UID"))
+    }
+
+    /// The Message-ID header of `uid` in `mailbox`, as written.
+    pub(crate) fn message_id(&self, mailbox: &str, uid: u32) -> Result<String, String> {
+        let uid = uid.to_string();
+        let out = self.run(
+            &[
+                "-f",
+                "tab",
+                "fetch",
+                "-u",
+                USER,
+                "hdr.message-id",
+                "mailbox",
+                mailbox,
+                "uid",
+                &uid,
+            ],
+            b"",
+        )?;
+        Ok(out.lines().nth(1).unwrap_or_default().trim().to_owned())
+    }
+
+    pub(crate) fn uids(&self, mailbox: &str) -> Result<Vec<u32>, String> {
+        Ok(self
+            .fetch(mailbox, "1:*")?
+            .into_iter()
+            .map(|(uid, _)| uid)
+            .collect())
+    }
+
+    /// Adds `flags` (`"\\Seen \\Draft"`) to `uid` of `mailbox`.
+    pub(crate) fn flag(&self, mailbox: &str, uid: u32, flags: &str) -> Result<(), String> {
+        let uid = uid.to_string();
+        self.run(
+            &[
+                "flags", "add", "-u", USER, flags, "mailbox", mailbox, "uid", &uid,
+            ],
+            b"",
+        )
+        .map(drop)
+    }
+
+    /// Expunges `uid` from `mailbox`: on the test's own server only.
+    pub(crate) fn expunge(&self, mailbox: &str, uid: u32) -> Result<(), String> {
+        let uid = uid.to_string();
+        self.run(
+            &["expunge", "-u", USER, "mailbox", mailbox, "uid", &uid],
+            b"",
+        )
+        .map(drop)
+    }
+
+    /// Dovecot's GUID of `uid` in `mailbox`.
+    pub(crate) fn guid(&self, mailbox: &str, uid: u32) -> Result<String, String> {
+        let uid = uid.to_string();
+        let out = self.run(
+            &[
+                "-f", "tab", "fetch", "-u", USER, "guid", "mailbox", mailbox, "uid", &uid,
+            ],
+            b"",
+        )?;
+        let guid = out.lines().nth(1).unwrap_or_default().trim();
+        if guid.is_empty() {
+            return Err(format!("no message {uid} in {mailbox}: {out}"));
+        }
+        Ok(guid.to_owned())
+    }
+
+    fn fetch(&self, mailbox: &str, uids: &str) -> Result<Vec<(u32, Vec<String>)>, String> {
+        let out = self.run(
+            &[
+                "-f",
+                "tab",
+                "fetch",
+                "-u",
+                USER,
+                "uid flags",
+                "mailbox",
+                mailbox,
+                "uid",
+                uids,
+            ],
+            b"",
+        )?;
+        out.lines()
+            .skip(1)
+            .filter(|l| !l.trim().is_empty())
+            .map(|line| {
+                let (uid, flags) = line.split_once('\t').unwrap_or((line, ""));
+                let uid = uid
+                    .trim()
+                    .parse()
+                    .map_err(|_| format!("doveadm said a UID `{uid}`"))?;
+                // Dovecot's own, never Gmail's nor a client's.
+                let flags = flags
+                    .split_whitespace()
+                    .filter(|f| *f != "\\Recent")
+                    .map(str::to_owned)
+                    .collect();
+                Ok((uid, flags))
+            })
+            .collect()
+    }
+
+    fn run(&self, args: &[&str], input: &[u8]) -> Result<String, String> {
         use std::io::Write;
         let mut command = std::process::Command::new(program("doveadm"));
         command
@@ -416,11 +516,11 @@ impl Dovecot<'_> {
             .stderr(Stdio::piped());
         let mut child = command
             .spawn()
-            .unwrap_or_else(|e| panic!("cannot start doveadm: {e}"));
+            .map_err(|e| format!("cannot start doveadm: {e}"))?;
         let mut stdin = child.stdin.take().expect("piped");
         stdin
             .write_all(input)
-            .unwrap_or_else(|e| panic!("cannot give doveadm its input: {e}"));
+            .map_err(|e| format!("cannot give doveadm its input: {e}"))?;
         drop(stdin);
         let Output {
             status,
@@ -428,14 +528,14 @@ impl Dovecot<'_> {
             stderr,
         } = child
             .wait_with_output()
-            .unwrap_or_else(|e| panic!("doveadm did not end: {e}"));
-        assert!(
-            status.success(),
-            "doveadm {args:?} failed ({status}): {}\n{}",
-            String::from_utf8_lossy(&stderr),
-            self.logs()
-        );
-        String::from_utf8(stdout).expect("doveadm writes UTF-8")
+            .map_err(|e| format!("doveadm did not end: {e}"))?;
+        if !status.success() {
+            return Err(format!(
+                "doveadm {args:?} failed ({status}): {}",
+                String::from_utf8_lossy(&stderr)
+            ));
+        }
+        String::from_utf8(stdout).map_err(|_| "doveadm wrote something not UTF-8".to_owned())
     }
 }
 
@@ -543,6 +643,17 @@ impl Phone<'_> {
             &uid.to_string(),
         ]);
     }
+}
+
+/// The Message-ID header of a message's bytes, trimmed, if it has one.
+fn header_message_id(message: &[u8]) -> Option<String> {
+    let text = String::from_utf8_lossy(message);
+    let header = text.split("\r\n\r\n").next()?;
+    header.lines().find_map(|line| {
+        let (name, value) = line.split_once(':')?;
+        name.eq_ignore_ascii_case("Message-ID")
+            .then(|| value.trim().to_owned())
+    })
 }
 
 /// The fixture folder `name` of the bench's `fixtures/`: mail of our own,

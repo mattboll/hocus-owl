@@ -335,6 +335,18 @@ impl Bench {
         .unwrap();
     }
 
+    /// `conversation` kept at the top of the inbox since `since`, as "Non
+    /// lu" marks it (S14).
+    pub fn mark_on_top(&self, account: &str, conversation: ConversationId, since: i64) {
+        let db = self.sql(account);
+        let (gm, root) = identity(&db, conversation);
+        db.execute(
+            "INSERT INTO conversation_marks (gm_thrid, root, on_top_since) VALUES (?1, ?2, ?3)",
+            rusqlite::params![gm, root, since],
+        )
+        .unwrap();
+    }
+
     /// `label` put on `messages` by `agent`'s gesture, sent and done: its
     /// record in the journal, the label on the messages.
     pub fn agent_label(&self, account: &str, agent: &str, messages: &[LocalId], label: &str) {
@@ -748,6 +760,7 @@ pub fn accounts(colour: &str) -> Event {
         copy: None,
         settings: Some(AccountSettings {
             address: address.to_owned(),
+            display_name: String::new(),
             colour: Colour::try_from(colour.to_owned()).unwrap(),
             presence: Presence::Notify,
             provider: Provider::Gmail,
@@ -804,7 +817,39 @@ pub fn accounts_with(edit: impl FnOnce(&mut Vec<AccountRights>)) -> Event {
 /// keeps every request asked.
 pub struct FakeDaemon {
     asked: Arc<Mutex<Vec<Request>>>,
+    drafts: Drafts,
     task: tokio::task::JoinHandle<()>,
+}
+
+/// What the fake keeps of the composer's requests: each with when it came,
+/// and the draft `draft_open` answers.
+#[derive(Clone, Default)]
+pub struct Drafts {
+    asked: Arc<Mutex<Vec<(Instant, Request)>>>,
+    open: Arc<Mutex<Option<owl_link::DraftAnswer>>>,
+}
+
+/// When the fake says a draft was saved: 8:53 in Paris, the mockup's day.
+pub const SAVED_AT: &str = "2026-11-26T07:53:00Z";
+
+/// The draft the fake opens when the test set none: new, empty, from
+/// Travail.
+pub fn new_draft(mode: owl_types::DraftMode) -> owl_link::DraftAnswer {
+    owl_link::DraftAnswer {
+        draft: 1,
+        created: true,
+        mode,
+        state: owl_types::DraftState::Open,
+        from: owl_link::Person {
+            name: Some("Alex Martin".to_owned()),
+            address: "alex.martin@ondine.example".to_owned(),
+        },
+        fields: owl_link::DraftFieldsLine::default(),
+        attachments: Vec::new(),
+        conversation: None,
+        answered: None,
+        saved_at: "2026-11-26T07:52:00Z".to_owned(),
+    }
 }
 
 struct Fake {
@@ -815,6 +860,58 @@ struct Fake {
     /// The gestures it recorded, newest last: its journal's ids, kinds
     /// and conversations; Annuler takes the last.
     journal: Mutex<Vec<(i64, owl_types::GestureKind, u64)>>,
+    drafts: Drafts,
+}
+
+/// The fake's answer to a composer's request; `None` for another.
+fn draft_answer(drafts: &Drafts, request: &Request) -> Option<serde_json::Value> {
+    let saved = |draft: &owl_types::DraftId, state: &str| serde_json::json!({ "draft": draft.0, "state": state, "saved_at": SAVED_AT });
+    let answer = match request {
+        Request::DraftOpen {
+            mode, conversation, ..
+        } => {
+            let mut answer = drafts
+                .open
+                .lock()
+                .unwrap()
+                .clone()
+                .unwrap_or_else(|| new_draft(*mode));
+            answer.mode = *mode;
+            answer.conversation = answer.conversation.or(*conversation);
+            serde_json::to_value(answer).unwrap()
+        }
+        Request::DraftSave { draft, .. } | Request::DraftDetach { draft, .. } => {
+            saved(draft, "open")
+        }
+        Request::DraftClose { draft, .. } => saved(draft, "closed"),
+        Request::DraftAttach { path, .. } => {
+            let n = drafts.asked.lock().unwrap().len();
+            serde_json::json!({
+                "id": n,
+                "name": path.file_name().unwrap().to_string_lossy(),
+                "type": "application/pdf",
+                "size": fs::metadata(path).map(|m| m.len()).unwrap_or(0),
+            })
+        }
+        Request::DraftDiscard { .. } => serde_json::json!({ "journal": 77 }),
+        Request::Send { .. } => {
+            serde_json::json!({ "entry": 5, "state": "held", "hold_ms": 10_000 })
+        }
+        Request::Outbox { entry, action, .. } => {
+            let state = match action {
+                owl_link::OutboxAction::Resend => "queued",
+                _ => "cancelled",
+            };
+            serde_json::json!({ "entry": entry.0, "state": state })
+        }
+        _ => return None,
+    };
+    drafts
+        .asked
+        .lock()
+        .unwrap()
+        .push((Instant::now(), request.clone()));
+    Some(answer)
 }
 
 /// The record a fake's Annuler answers when it recorded nothing itself:
@@ -836,6 +933,9 @@ impl owl_link::Handler for Fake {
         request: Request,
     ) -> impl Future<Output = Result<serde_json::Value, Problem>> + Send {
         self.asked.lock().unwrap().push(request.clone());
+        if let Some(answer) = draft_answer(&self.drafts, &request) {
+            return std::future::ready(Ok(answer));
+        }
         let Event::Accounts(accounts) = &self.accounts else {
             unreachable!("the fake's accounts are accounts");
         };
@@ -912,18 +1012,31 @@ impl FakeDaemon {
             })
             .collect();
         let asked = Arc::new(Mutex::new(Vec::new()));
+        let drafts = Drafts::default();
         let fake = Fake {
             stores,
             accounts: Event::Accounts(answer),
             states,
             asked: Arc::clone(&asked),
             journal: Mutex::new(Vec::new()),
+            drafts: drafts.clone(),
         };
         let server = owl_link::Server::bind(&bench.paths.socket(), fake).unwrap();
         FakeDaemon {
             asked,
+            drafts,
             task: tokio::spawn(server.run()),
         }
+    }
+
+    /// What `draft_open` answers from now on (its mode the request's).
+    pub fn open_as(&self, answer: owl_link::DraftAnswer) {
+        *self.drafts.open.lock().unwrap() = Some(answer);
+    }
+
+    /// The composer's requests asked, in order, with when each came.
+    pub fn drafts(&self) -> Vec<(Instant, Request)> {
+        self.drafts.asked.lock().unwrap().clone()
     }
 
     /// The requests the sidebar and the banners send (the copy's pause,
@@ -1063,15 +1176,28 @@ pub async fn linked_at(
     states: Vec<(owl_types::AccountId, SyncStatus)>,
     clock: Clock,
 ) -> (Window, FakeDaemon, Linked) {
-    let fake = FakeDaemon::start(bench, states);
-    let mut window = world_window_at(
+    linked_in(
         bench,
         Lang::French,
         owl_window::theme::Scheme::Light,
         desktop,
+        states,
         clock,
     )
-    .await;
+    .await
+}
+
+/// The same, in `lang` and `scheme`.
+pub async fn linked_in(
+    bench: &Bench,
+    lang: Lang,
+    scheme: owl_window::theme::Scheme,
+    desktop: Desktop,
+    states: Vec<(owl_types::AccountId, SyncStatus)>,
+    clock: Clock,
+) -> (Window, FakeDaemon, Linked) {
+    let fake = FakeDaemon::start(bench, states);
+    let mut window = world_window_at(bench, lang, scheme, desktop, clock).await;
     let mut link = Linked::start(Setup {
         socket: bench.paths.socket(),
         // Never started: the fake answers.

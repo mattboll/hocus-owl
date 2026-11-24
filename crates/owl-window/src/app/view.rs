@@ -41,8 +41,8 @@ impl Window {
                 ..container::Style::default()
             })
             .into();
-        let page = match self.toast_view(look) {
-            Some(toast) => stack![page, toast].into(),
+        let page = match self.foot_view(look) {
+            Some(foot) => stack![page, foot].into(),
             None => page,
         };
         let page = match self.trash_sheet(look) {
@@ -56,22 +56,36 @@ impl Window {
         self.sheets.view(self.around(), page)
     }
 
-    /// The toast at the window's foot (`.wfoot`): 560 px at most, 16 px
-    /// from the bottom and the sides.
-    fn toast_view(&self, look: Look) -> Option<Element<'_, Message>> {
+    /// The window's foot (`.wfoot`): the outbox's bars, newest on top,
+    /// then the toast; 560 px at most, 16 px from the bottom and the
+    /// sides, 8 px apart.
+    fn foot_view(&self, look: Look) -> Option<Element<'_, Message>> {
         use crate::triage::Msg;
-        let toast = self.triage.toast.as_ref()?;
-        let lang = self.lang;
-        let mut card = ui::toast(look, toast.words.clone())
-            .line(toast.line.clone())
-            .left(toast.left)
-            .on_close(Message::Triage(Msg::Close));
-        if !toast.undo.is_empty() {
-            card = card.undo(owl_words::toast::UNDO.get(lang), Message::Triage(Msg::Undo));
+        let mut foot: Vec<Element<'_, Message>> = self
+            .sending
+            .bars_view(self.sending_cx(look))
+            .into_iter()
+            .map(|bar| bar.map(Message::Sending))
+            .collect();
+        if let Some(toast) = self.triage.toast.as_ref() {
+            let mut card = ui::toast(look, toast.words.clone())
+                .line(toast.line.clone())
+                .left(toast.left)
+                .on_close(Message::Triage(Msg::Close));
+            if !toast.undo.is_empty() {
+                card = card.undo(
+                    owl_words::toast::UNDO.get(self.lang),
+                    Message::Triage(Msg::Undo),
+                );
+            }
+            foot.push(card.into());
+        }
+        if foot.is_empty() {
+            return None;
         }
         let width = ui::toast::WIDTH.min(self.width - 32.0).max(0.0);
         Some(
-            container(container(card).width(width))
+            container(column(foot).spacing(8).width(width))
                 .width(Length::Fill)
                 .height(Length::Fill)
                 .padding(iced::Padding::default().bottom(16.0))
@@ -120,13 +134,51 @@ impl Window {
         if self.store(&account.id).is_none() {
             return Space::new().width(Length::Fill).height(Length::Fill).into();
         }
+        // The composer: under its conversation, else alone in the pane.
+        let below = self.composer_below();
+        let alone = if below {
+            None
+        } else {
+            self.composer_view(look, true)
+        };
+        if narrow && let Some(alone) = alone {
+            // Narrow, it fills the window, with its way back (Fermer).
+            let back = ui::tool(
+                look,
+                Icon::ChevronLeft,
+                30.0,
+                Message::Composer(crate::composer::Msg::Close),
+            );
+            let top = column![
+                container(row![back]).padding([8, 12]).width(Length::Fill),
+                ui::banner::rule(look.t.div),
+            ];
+            return container(column![top, alone.map(Message::Composer)])
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .style(move |_| container::Style {
+                    background: Some(paper.into()),
+                    ..container::Style::default()
+                })
+                .into();
+        }
         let reader = |top: Option<Element<'static, Message>>| {
             let mut inside = column![];
             if let Some(top) = top {
                 inside = inside.push(top);
             }
-            let read = self.reader_view_cx(look, account);
-            container(inside.push(self.reader.view(read).map(Message::Reader)))
+            let shown = match alone {
+                Some(alone) => alone.map(Message::Composer),
+                None => {
+                    let read = self.reader_view_cx(look, account);
+                    let composer = self
+                        .composer_view(look, false)
+                        .filter(|_| below)
+                        .map(|c| c.map(|m| reader::Msg::Compose(Box::new(m))));
+                    self.reader.view_with(read, composer).map(Message::Reader)
+                }
+            };
+            container(inside.push(shown))
                 .width(Length::Fill)
                 .height(Length::Fill)
                 .style(move |_| container::Style {
@@ -147,7 +199,16 @@ impl Window {
             let top = column![back, ui::banner::rule(look.t.div)];
             return reader(Some(top.into())).into();
         }
-        let list = if searching {
+        let list = if let Some(place) = self.writing_place() {
+            let cx = self.sending_cx(look);
+            let shown = if place == list::Place::Drafts {
+                let open = self.composing.draft().map(|d| d.id);
+                self.sending.drafts_view(cx, account, open, narrow)
+            } else {
+                self.sending.outbox_view(cx, account, narrow)
+            };
+            shown.map(Message::Sending)
+        } else if searching {
             let cx = search::Context {
                 look,
                 lang: self.lang,
@@ -168,6 +229,7 @@ impl Window {
                     .picker()
                     .filter(|p| p.from != crate::later::From::Reader),
                 offers: self.offers(&account.id),
+                drafts: self.sending.kept(&account.id),
             };
             self.list.view(cx).map(Message::List)
         };
@@ -230,20 +292,13 @@ impl Window {
                     return Vec::new();
                 };
                 // Gestures recorded meanwhile wait here (triage.md,
-                // section 4).
-                let waiting = self.waiting(&account.id);
-                let line = match state {
-                    _ if waiting == 0 => None,
-                    AccountState::Offline { .. } => Some(owl_words::triage::waiting_network(
-                        lang,
-                        crate::triage::grouped(lang, waiting),
-                    )),
-                    AccountState::SignIn(_) => Some(owl_words::triage::waiting_sign_in(
-                        lang,
-                        crate::triage::grouped(lang, waiting),
-                    )),
-                    _ => None,
-                };
+                // section 4), and messages sent (writing.md, section 6).
+                let line = waiting_line(
+                    lang,
+                    &state,
+                    self.sending.queued(&account.id),
+                    self.waiting(&account.id),
+                );
                 vec![BannerSaid {
                     tone: banner.tone,
                     title: banner.title,
@@ -263,6 +318,45 @@ impl Window {
             }
         }
     }
+}
+
+/// What waits here to leave once the network or the account is back:
+/// "1 message et 2 gestes attendent ici et partiront…".
+fn waiting_line(
+    lang: owl_words::Lang,
+    state: &AccountState,
+    sends: u64,
+    gestures: u64,
+) -> Option<String> {
+    use crate::triage::grouped;
+    use owl_words::triage as w;
+    let network = match state {
+        AccountState::Offline { .. } => true,
+        AccountState::SignIn(_) => false,
+        _ => return None,
+    };
+    let (s, g) = (grouped(lang, sends), grouped(lang, gestures));
+    Some(match (sends, gestures, network) {
+        (0, 0, _) => return None,
+        (0, _, true) => w::waiting_network(lang, g),
+        (0, _, false) => w::waiting_sign_in(lang, g),
+        (_, 0, true) => w::sends_waiting_network(lang, s),
+        (_, 0, false) => w::sends_waiting_sign_in(lang, s),
+        (_, _, true) => w::both_waiting_network(
+            lang,
+            w::BothWaitingNetwork {
+                sends: w::sends_n(lang, s),
+                gestures: w::gestures_n(lang, g),
+            },
+        ),
+        (_, _, false) => w::both_waiting_sign_in(
+            lang,
+            w::BothWaitingSignIn {
+                sends: w::sends_n(lang, s),
+                gestures: w::gestures_n(lang, g),
+            },
+        ),
+    })
 }
 
 /// A banner's words and actions.

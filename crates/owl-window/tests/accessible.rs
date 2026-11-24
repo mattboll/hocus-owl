@@ -247,7 +247,8 @@ async fn sheets_are_modal_dialogs_and_a_screen_reader_presses_their_buttons() {
         [
             ("Lire, titre de niveau 2", Some(2)),
             ("Chercher, titre de niveau 2", Some(2)),
-            ("Trier, titre de niveau 2", Some(2))
+            ("Trier, titre de niveau 2", Some(2)),
+            ("Écrire, titre de niveau 2", Some(2))
         ]
     );
     assert!(
@@ -383,7 +384,18 @@ async fn triage_s_controls_have_names() {
         .iter()
         .map(|n| n.name.as_str())
         .collect();
-    assert_eq!(&tools[..3], ["Plus tard", "Ranger", "Non lu"], "{tools:?}");
+    assert_eq!(
+        &tools[..6],
+        [
+            "Répondre",
+            "À tous",
+            "Transférer",
+            "Plus tard",
+            "Ranger",
+            "Non lu"
+        ],
+        "{tools:?}"
+    );
     let task = window.update(Message::Triage(Triage::Key(owl_window::triage::Key::Undo)));
     run(&mut window, task).await;
     let (tree, _) = window.accessible();

@@ -311,6 +311,8 @@ pub enum Msg {
         retry: bool,
         record: i64,
     },
+    /// The composer under the conversation: the window's.
+    Compose(Box<crate::composer::Msg>),
 }
 
 pub struct Reader {
@@ -820,7 +822,7 @@ impl Reader {
             }
             Msg::Done => Task::none(),
             // The window's.
-            Msg::Act(_) | Msg::Later(_) | Msg::Refused { .. } => Task::none(),
+            Msg::Act(_) | Msg::Later(_) | Msg::Refused { .. } | Msg::Compose(_) => Task::none(),
         }
     }
 

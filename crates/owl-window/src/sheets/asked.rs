@@ -4,21 +4,11 @@
 use std::sync::Arc;
 
 use iced::Task;
-use owl_link::{
-    AccountRights, AddAccount, AgentsRightsAnswer, CallError, Client, Problem, Request,
-};
+use owl_link::{AccountRights, AddAccount, AgentsRightsAnswer, Client, Problem, Request};
 use serde::de::DeserializeOwned;
 
 use super::{Answer, Ask, Msg, Setting};
 use crate::app::Message;
-
-/// The link's failure as a refusal.
-fn problem_of(error: CallError) -> Problem {
-    match error {
-        CallError::Answer(problem) => problem,
-        CallError::Link(e) => Problem::new("link", e.to_string()),
-    }
-}
 
 /// `ask` of the background process; its answer back to sheet `n`.
 pub(super) fn asked(client: Option<Arc<Client>>, n: u64, ask: Ask) -> Task<Message> {
@@ -31,7 +21,10 @@ pub(super) fn asked(client: Option<Arc<Client>>, n: u64, ask: Ask) -> Task<Messa
         Task::perform(
             async move {
                 match client {
-                    Some(client) => client.typed::<T>(request).await.map_err(problem_of),
+                    Some(client) => client
+                        .typed::<T>(request)
+                        .await
+                        .map_err(crate::words::problem),
                     None => Err(Problem::new(
                         "link",
                         "The background process does not answer.",
@@ -99,6 +92,7 @@ pub(super) fn asked(client: Option<Arc<Client>>, n: u64, ask: Ask) -> Task<Messa
                 set_apart_confidential: None,
                 agents_do: None,
                 archive_folder: None,
+                display_name: None,
             },
             n,
             Answer::Set,
@@ -136,6 +130,7 @@ pub(super) fn asked(client: Option<Arc<Client>>, n: u64, ask: Ask) -> Task<Messa
                 set_apart_confidential: confidential,
                 agents_do: None,
                 archive_folder: None,
+                display_name: None,
             };
             match setting {
                 Setting::Name(name) => {
@@ -171,6 +166,7 @@ pub(super) fn asked(client: Option<Arc<Client>>, n: u64, ask: Ask) -> Task<Messa
                         set_apart_confidential: None,
                         agents_do: Some(agents_do),
                         archive_folder: None,
+                        display_name: None,
                     },
                     n,
                     rights,

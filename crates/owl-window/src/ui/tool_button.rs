@@ -1,7 +1,7 @@
 //! `ToolButton`: a button of the reader's toolbar (the mockup's `.tb`): an
 //! icon, its words and its key, without a frame until hovered; pressed,
 //! on the account's tint ("Texte brut" on, "Pas pour les agents" set by
-//! hand). Without words, [`tool`](crate::ui::tool).
+//! hand). Without words, [`tool`](crate::ui::tool), or [`ToolButton::bare`].
 
 use iced::widget::{button, row, text};
 use iced::{Alignment, Border, Color, Element};
@@ -17,6 +17,8 @@ pub struct ToolButton<'a, Message> {
     label: String,
     key: Option<&'a str>,
     pressed: bool,
+    /// The icon alone ("Transférer"): its words are screen readers'.
+    bare: bool,
     on_press: Option<Message>,
 }
 
@@ -31,6 +33,7 @@ pub fn tool_button<'a, Message>(
         label: label.into(),
         key: None,
         pressed: false,
+        bare: false,
         on_press: None,
     }
 }
@@ -43,6 +46,12 @@ impl<'a, Message> ToolButton<'a, Message> {
 
     pub fn pressed(mut self, pressed: bool) -> Self {
         self.pressed = pressed;
+        self
+    }
+
+    /// The icon alone, its words left to screen readers.
+    pub fn bare(mut self) -> Self {
+        self.bare = true;
         self
     }
 
@@ -63,15 +72,17 @@ impl<'a, Message: Clone + 'a> From<ToolButton<'a, Message>> for Element<'a, Mess
         let t = b.look.t;
         let accent = b.look.accent;
         let ink = if b.pressed { accent.text } else { t.text2 };
-        let mut content = row![
-            icon(b.icon, 15.0, ink),
-            text(b.label)
-                .size(12.5)
-                .font(fonts::MANROPE_SEMIBOLD)
-                .color(ink),
-        ]
-        .spacing(5)
-        .align_y(Alignment::Center);
+        let mut content = row![icon(b.icon, 15.0, ink)]
+            .spacing(5)
+            .align_y(Alignment::Center);
+        if !b.bare {
+            content = content.push(
+                text(b.label)
+                    .size(12.5)
+                    .font(fonts::MANROPE_SEMIBOLD)
+                    .color(ink),
+            );
+        }
         if let Some(k) = b.key {
             content = content.push(key(b.look, k, false));
         }

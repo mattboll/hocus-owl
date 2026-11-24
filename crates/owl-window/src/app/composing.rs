@@ -1,0 +1,110 @@
+//! The composer in the window (writing.md, section 2): where it shows
+//! (under its conversation, else alone in the reader's pane, the whole
+//! window when narrow), its keys (Échap closes it, Ctrl+Enter sends from
+//! any of its fields), and what comes of it: Supprimer's toast, whose
+//! Annuler brings the draft back.
+
+use iced::{Element, Subscription, Task};
+
+use super::{Message, Window};
+use crate::composer::{self, Composing, Told};
+use crate::theme::Look;
+use crate::triage::Toast;
+
+impl Window {
+    /// The composer: open or not, its draft.
+    pub fn composer(&self) -> &Composing {
+        &self.composing
+    }
+
+    pub(super) fn on_composer(&mut self, msg: composer::Msg) -> Task<Message> {
+        let account = match &msg {
+            composer::Msg::Open(open) => Some(open.account.clone()),
+            _ => self.composing.get().map(|c| c.account.clone()),
+        };
+        let store = account.as_ref().and_then(|id| self.store(id)).cloned();
+        let cx = composer::Ctx {
+            lang: self.lang,
+            client: self.link.client(),
+            store: store.as_ref(),
+            desktop: &self.desktop,
+        };
+        let (task, told) = self.composing.update(msg, &cx);
+        let task = task.map(Message::Composer);
+        match told {
+            Some(Told::Discarded { account, journal }) => {
+                let words = owl_words::composer::DISCARDED.get(self.lang).to_owned();
+                self.triage
+                    .said
+                    .insert((account.clone(), journal), words.clone());
+                self.triage.toast = Some(Toast::new(words, None, vec![account]));
+            }
+            Some(Told::NotDiscarded(words)) => self.triage.toast = Some(Toast::said(words)),
+            // The outbox's bar says it, held, from now on.
+            Some(Told::Sent(sent)) => self.sending.sent(sent),
+            None => {}
+        }
+        task
+    }
+
+    /// The composer drawn: alone (`full`), or under its conversation.
+    pub(super) fn composer_view(
+        &self,
+        look: Look,
+        full: bool,
+    ) -> Option<Element<'_, composer::Msg>> {
+        self.composing.view(self.composer_cx(look, full)?)
+    }
+
+    /// What the composer's view reads of the window, while one is open.
+    pub(super) fn composer_cx(&self, look: Look, full: bool) -> Option<composer::Cx<'_>> {
+        let composer = self.composing.get()?;
+        Some(composer::Cx {
+            look,
+            lang: self.lang,
+            clock: self.clock,
+            account: self.rights(&composer.account),
+            full,
+        })
+    }
+
+    /// Whether the composer shows under the conversation the reader shows:
+    /// a reply's, or a forward's, of that conversation, when not narrow.
+    pub(super) fn composer_below(&self) -> bool {
+        let Some(draft) = self.composing.draft() else {
+            return false;
+        };
+        let Some(composer) = self.composing.get() else {
+            return false;
+        };
+        !self.narrow()
+            && draft.conversation.is_some()
+            && self.reader.shown().is_some_and(|shown| {
+                shown.account == composer.account && Some(shown.conversation) == draft.conversation
+            })
+    }
+
+    /// The composer's keys, while it is open: Échap closes it from any
+    /// field (a field takes Escape; out of one, the list's `Back` says
+    /// it); Ctrl is followed, for Ctrl+Enter in its fields.
+    pub(super) fn composer_keys(&self) -> Subscription<Message> {
+        if !self.composing.is_open() {
+            return Subscription::none();
+        }
+        iced::event::listen_with(|event, status, _| {
+            use iced::keyboard::{Event, Key, key::Named};
+            match event {
+                iced::Event::Keyboard(Event::ModifiersChanged(modifiers)) => {
+                    Some(Message::Composer(composer::Msg::Ctrl(modifiers.command())))
+                }
+                iced::Event::Keyboard(Event::KeyPressed {
+                    key: Key::Named(Named::Escape),
+                    ..
+                }) if status == iced::event::Status::Captured => {
+                    Some(Message::Composer(composer::Msg::Close))
+                }
+                _ => None,
+            }
+        })
+    }
+}

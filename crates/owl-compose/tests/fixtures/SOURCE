@@ -1,0 +1,9 @@
+Written by hocus-owl's maintainers for owl-compose's tests of replies and
+forwards (writing.md, section 3): each file a message as the store keeps
+it, after the cases of docs/pitfalls-content.md (CONT-02, CONT-04,
+CONT-32, CONT-35). Invented text only, no real mail; addresses in
+.example only; the images, the PDF and the PGP signature are made-up
+bytes, not real files.
+
+The user's own addresses in the tests are ana@work.example (the account
+answering) and ana@perso.example (his other account).

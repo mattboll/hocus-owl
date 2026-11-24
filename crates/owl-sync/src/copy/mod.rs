@@ -85,6 +85,9 @@ pub enum CopyError {
     /// The server's answer leaves out what IMAP requires of it: what.
     Unusable(&'static str),
     Store(StoreError),
+    /// The outbox's submission server: a line its guard refused (a bug of
+    /// ours), or the account's sign-in refused.
+    Smtp(owl_smtp::Error),
     /// The store's thread has stopped.
     Gone,
 }
@@ -95,6 +98,7 @@ impl std::fmt::Display for CopyError {
             CopyError::Imap(e) => write!(f, "the server: {e}"),
             CopyError::Unusable(what) => write!(f, "the server's answer is not usable: {what}"),
             CopyError::Store(e) => write!(f, "the store: {e}"),
+            CopyError::Smtp(e) => write!(f, "the submission server: {e}"),
             CopyError::Gone => f.write_str("the store's thread has stopped"),
         }
     }

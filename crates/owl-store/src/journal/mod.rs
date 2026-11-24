@@ -26,7 +26,8 @@ use std::fmt;
 use std::time::Instant;
 
 use owl_types::{
-    Actor, Gesture, GestureKind, IMPORTANT_LABELS, LATER_LABELS, LocalId, Origin, later_day,
+    Actor, DraftId, Gesture, GestureKind, IMPORTANT_LABELS, LATER_LABELS, LocalId, Origin,
+    later_day,
 };
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde::{Deserialize, Serialize};
@@ -48,7 +49,7 @@ mod view;
 
 pub use erase::{EraseError, Erased, Kept, TrashedAndGone};
 pub use feed::{Change, ChangeKind};
-pub(crate) use feed::{add_change, changes_since, last_seq};
+pub(crate) use feed::{add_change, add_draft_change, add_outbox_change, changes_since, last_seq};
 pub use later::{LATE_AFTER, Later, Marks, Tick};
 pub(crate) use later::{back_by_key, later_by_key, mark_elsewhere, marks_of};
 pub use rights::{
@@ -165,7 +166,12 @@ fn inverse(kind: GestureKind) -> GestureKind {
         GestureKind::UnmarkImportant => GestureKind::MarkImportant,
         GestureKind::Trash => GestureKind::Untrash,
         GestureKind::Untrash => GestureKind::Trash,
-        other @ (GestureKind::CreateDraft | GestureKind::UpdateDraft) => other,
+        // An agent's draft undone is removed (writing.md, section 7); a
+        // discard undone uploads the draft again (section 4).
+        GestureKind::CreateDraft => GestureKind::DiscardDraft,
+        GestureKind::DiscardDraft => GestureKind::SaveDraft,
+        // Never undone: the editor has its own undo.
+        other @ (GestureKind::UpdateDraft | GestureKind::SaveDraft) => other,
     }
 }
 
@@ -181,8 +187,11 @@ fn words(kind: GestureKind) -> &'static str {
         GestureKind::Later => "set for later",
         GestureKind::MarkImportant => "marked as important",
         GestureKind::UnmarkImportant => "marked as not important",
-        GestureKind::CreateDraft => "drafted",
-        GestureKind::UpdateDraft => "redrafted",
+        // A draft's: "Undone: a draft prepared by secretaire".
+        GestureKind::CreateDraft => "prepared",
+        GestureKind::UpdateDraft => "changed",
+        GestureKind::SaveDraft => "saved",
+        GestureKind::DiscardDraft => "discarded",
         GestureKind::Trash => "put in the Trash",
         GestureKind::Untrash => "taken out of the Trash",
     }
@@ -206,6 +215,9 @@ struct Args {
     /// readers show the server's state again (section 4).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     dropped: bool,
+    /// A draft's record: the draft it names (writing.md, section 11).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    draft: Option<DraftId>,
 }
 
 /// A record, as kept.
@@ -233,6 +245,8 @@ pub struct Record {
     pub conversations: usize,
     /// Refused, and left so by the user: no longer shown.
     pub dropped: bool,
+    /// A draft's record: the draft it names; it has no targets.
+    pub draft: Option<DraftId>,
 }
 
 impl Record {
@@ -280,9 +294,13 @@ pub enum UndoneHow {
 /// undone, so nothing is undone blind (section 5).
 impl fmt::Display for Undone {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let n = self.conversations;
-        let many = if n == 1 { "" } else { "s" };
-        write!(f, "Undone: {n} conversation{many} {}", words(self.kind))?;
+        if self.kind.names_a_draft() {
+            write!(f, "Undone: a draft {}", words(self.kind))?;
+        } else {
+            let n = self.conversations;
+            let many = if n == 1 { "" } else { "s" };
+            write!(f, "Undone: {n} conversation{many} {}", words(self.kind))?;
+        }
         match &self.by {
             Actor::User => Ok(()),
             Actor::Agent(name) => write!(f, " by {name}"),
@@ -345,8 +363,8 @@ impl Store {
         undoable: Undoable,
     ) -> Result<Recorded, GestureError> {
         let kind = gesture.kind;
-        if matches!(kind, GestureKind::CreateDraft | GestureKind::UpdateDraft) {
-            return Err(Refusal::NotYet(kind).into());
+        if kind.names_a_draft() {
+            return Err(Refusal::NotAGesture(kind).into());
         }
         let tx = self
             .db
@@ -400,6 +418,14 @@ impl Store {
         if let (GestureKind::Later, Some(until), Some(label)) = (kind, args.until, label) {
             later::keep(&tx, id, until, label, &conversations)?;
         }
+        if kind == GestureKind::MarkUnread {
+            let in_inbox: BTreeSet<i64> = members
+                .iter()
+                .filter(|m| m.inbox)
+                .map(|m| m.conversation)
+                .collect();
+            later::keep_on_top(&tx, &in_inbox, crate::store::now())?;
+        }
         if matches!(
             kind,
             GestureKind::Archive | GestureKind::Later | GestureKind::Trash
@@ -431,21 +457,27 @@ impl Store {
     /// Shows a `recorded` record: `waiting`, or `done` at once when it
     /// touches nothing, and its messages in the change feed. A record
     /// already past `recorded` is left: nothing twice.
-    fn apply(&mut self, id: RecordId) -> Result<i64, StoreError> {
+    pub(crate) fn apply(&mut self, id: RecordId) -> Result<i64, StoreError> {
         let tx = self
             .db
             .transaction()
             .map_err(StoreError::sqlite("starting to apply a record"))?;
+        // A draft's record always has something to send: its draft.
         let applied = tx
             .execute(
                 "UPDATE journal SET state = CASE
-                     WHEN EXISTS (SELECT 1 FROM journal_targets WHERE record = ?1) THEN 'waiting'
+                     WHEN EXISTS (SELECT 1 FROM journal_targets WHERE record = ?1)
+                       OR json_extract(args, '$.draft') IS NOT NULL THEN 'waiting'
                      ELSE 'done' END
                  WHERE id = ?1 AND state = 'recorded'",
                 params![id.0],
             )
             .map_err(StoreError::sqlite("applying a record"))?;
-        if applied > 0 {
+        if applied > 0
+            && let Some(draft) = draft_of(&tx, id)?
+        {
+            add_draft_change(&tx, ChangeKind::Draft, draft, Some(id))?;
+        } else if applied > 0 {
             let messages = target_messages(&tx, id)?;
             for message in &messages {
                 add_change(&tx, ChangeKind::Gesture, Some(*message), Some(id))?;
@@ -536,13 +568,32 @@ impl Store {
             let record = read_record(&tx, id)?;
             if let Actor::Agent(_) = who.actor {
                 rights.allow(record.kind)?;
+                // An agent's draft undone is a discard: the user's alone.
+                rights.allow(inverse(record.kind))?;
                 let members = targets::snapshot(&tx, &record.messages)?;
                 let conversations = members.iter().map(|m| m.conversation).collect();
                 refuse_apart(&tx, rights, &conversations)?;
             }
             Ok(record)
         })?;
+        if record.kind == GestureKind::MarkUnread {
+            // Its "kept at the top" goes with it, as the mockup's undo does.
+            let conversations = targets::snapshot(&tx, &record.messages)?
+                .iter()
+                .map(|m| m.conversation)
+                .collect();
+            later::end_on_top(&tx, &conversations)?;
+        }
         let how = match record.state {
+            _ if record.kind.names_a_draft() => {
+                let (how, new) = crate::drafts::undo(tx, who, &record)?;
+                if let Some(new) = new {
+                    hook(Step::GestureRecorded)
+                        .map_err(|e| StoreError::io("recording an undo", &self.dir, e))?;
+                    self.apply(new)?;
+                }
+                how
+            }
             RecordState::Recorded | RecordState::Waiting => {
                 cancel(&tx, record.id)?;
                 tx.commit()
@@ -644,9 +695,11 @@ impl Store {
             .map_err(StoreError::sqlite("reading the records changed"))
     }
 
-    /// The conversation's local marks that an opening ends: "kept at the
-    /// top" (Non lu) and "revenu" (section 2). "De retour dans la boîte"
-    /// is the server's fact, and stays.
+    /// An opening ends the conversation's local marks (section 2): "kept
+    /// at the top" (Non lu), "revenu" and "de retour dans la boîte" alike,
+    /// `on_top_since` and `back_at` cleared, so its row shows none of
+    /// them. The row of marks goes, but for one put back elsewhere (S15),
+    /// which keeps its `back_elsewhere` flag and nothing else.
     fn end_marks_on_opening(
         &mut self,
         conversation: owl_types::ConversationId,
@@ -942,7 +995,7 @@ fn hocus_owl_s_own(db: &Connection, label: &str) -> Result<bool, StoreError> {
 
 /// Refuses an agent's gesture on a conversation set apart for agents, or in
 /// an account whose mail they may not read (section 10).
-fn refuse_apart(
+pub(crate) fn refuse_apart(
     db: &Connection,
     rights: &Rights<'_>,
     conversations: &BTreeSet<i64>,
@@ -970,8 +1023,8 @@ fn refuse_apart(
 }
 
 /// A record still waiting, cancelled: nothing of it reaches the server,
-/// and readers show its messages as they were.
-fn cancel(tx: &Transaction<'_>, id: RecordId) -> Result<(), StoreError> {
+/// and readers show its messages, or its draft, as they were.
+pub(crate) fn cancel(tx: &Transaction<'_>, id: RecordId) -> Result<(), StoreError> {
     let cancelled = tx
         .execute(
             "UPDATE journal SET state = 'cancelled'
@@ -983,11 +1036,29 @@ fn cancel(tx: &Transaction<'_>, id: RecordId) -> Result<(), StoreError> {
         for message in target_messages(tx, id)? {
             add_change(tx, ChangeKind::Cancelled, Some(message), Some(id))?;
         }
+        if let Some(draft) = draft_of(tx, id)? {
+            crate::drafts::cancelled(tx, id, draft)?;
+        }
     }
     Ok(())
 }
 
-fn set_state(tx: &Transaction<'_>, id: RecordId, state: RecordState) -> Result<(), StoreError> {
+/// The draft a draft's record names.
+pub(crate) fn draft_of(db: &Connection, id: RecordId) -> Result<Option<DraftId>, StoreError> {
+    db.query_row(
+        "SELECT json_extract(args, '$.draft') FROM journal WHERE id = ?1",
+        params![id.0],
+        |r| r.get::<_, Option<i64>>(0),
+    )
+    .map(|d| d.map(DraftId))
+    .map_err(StoreError::sqlite("reading a record's draft"))
+}
+
+pub(crate) fn set_state(
+    tx: &Transaction<'_>,
+    id: RecordId,
+    state: RecordState,
+) -> Result<(), StoreError> {
     tx.execute(
         "UPDATE journal SET state = ?2 WHERE id = ?1",
         params![id.0, state.as_str()],
@@ -1004,6 +1075,25 @@ fn target_messages(db: &Connection, id: RecordId) -> Result<Vec<LocalId>, StoreE
         .query_map(params![id.0], |r| r.get(0).map(LocalId))
         .and_then(|rows| rows.collect())
         .map_err(StoreError::sqlite("reading a record's targets"))
+}
+
+/// A draft's record, `recorded`: to apply once committed. `undoes` names
+/// the record it undoes.
+pub(crate) fn insert_draft_record(
+    tx: &Transaction<'_>,
+    who: &Who,
+    kind: GestureKind,
+    draft: DraftId,
+    undoes: Option<RecordId>,
+    undoable: Undoable,
+) -> Result<RecordId, StoreError> {
+    let args = Args {
+        draft: Some(draft),
+        undoes,
+        conversations: Some(0),
+        ..Args::default()
+    };
+    insert_record(tx, who, kind, &args, undoable)
 }
 
 fn insert_record(
@@ -1041,6 +1131,7 @@ fn origin_name(origin: Origin) -> &'static str {
         Origin::Mcp => "mcp",
         Origin::Cli => "cli",
         Origin::Later => "later",
+        Origin::Send => "send",
     }
 }
 
@@ -1088,6 +1179,7 @@ fn read_record(db: &Connection, id: RecordId) -> Result<Record, StoreError> {
         "mcp" => Origin::Mcp,
         "cli" => Origin::Cli,
         "later" => Origin::Later,
+        "send" => Origin::Send,
         _ => return Err(bad(origin)),
     };
     let kind = GestureKind::from_name(&kind).ok_or_else(|| bad(kind.clone()))?;
@@ -1124,5 +1216,6 @@ fn read_record(db: &Connection, id: RecordId) -> Result<Record, StoreError> {
         words,
         conversations,
         dropped: args.dropped,
+        draft: args.draft,
     })
 }

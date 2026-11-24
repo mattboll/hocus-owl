@@ -41,7 +41,10 @@ pub(super) fn rewrite(
                 Pending::Fetch(_, back) | Pending::Move(back) => {
                     answer = named_back(&answer, &back).unwrap_or(answer);
                 }
-                Pending::Unselect | Pending::Enable { .. } | Pending::Sync(_) => {}
+                Pending::Unselect
+                | Pending::Enable { .. }
+                | Pending::Sync(_)
+                | Pending::Append { .. } => {}
             }
         }
         before.extend(capabilities(answer));
@@ -94,9 +97,13 @@ pub(super) fn rewrite(
     }
 }
 
+/// Gmail's `APPENDLIMIT`, as it announces it after login (spike 6).
+pub const APPENDLIMIT: u64 = 35_651_584;
+
 /// `X-GM-EXT-1` in a capability list, whether `* CAPABILITY …` or a
 /// `[CAPABILITY …]` code; `AUTH=XOAUTH2` too before login (a list with
-/// `AUTH=` mechanisms), `UTF8=ACCEPT` after it only, as Gmail lists them.
+/// `AUTH=` mechanisms), `UTF8=ACCEPT` and Gmail's `APPENDLIMIT` after it
+/// only, as Gmail lists them.
 pub(super) fn capabilities(answer: Vec<u8>) -> Vec<u8> {
     let Ok(text) = std::str::from_utf8(&answer) else {
         return answer;
@@ -118,13 +125,17 @@ pub(super) fn capabilities(answer: Vec<u8>) -> Vec<u8> {
         list.push("X-GM-EXT-1");
     }
     let before_login = list.iter().any(|c| c.starts_with("AUTH="));
-    list.retain(|c| !c.eq_ignore_ascii_case("UTF8=ACCEPT"));
+    list.retain(|c| {
+        !c.eq_ignore_ascii_case("UTF8=ACCEPT") && !c.to_ascii_uppercase().starts_with("APPENDLIMIT")
+    });
+    let limit = format!("APPENDLIMIT={APPENDLIMIT}");
     if before_login {
         if !list.contains(&"AUTH=XOAUTH2") {
             list.push("AUTH=XOAUTH2");
         }
     } else {
         list.push("UTF8=ACCEPT");
+        list.push(&limit);
     }
     format!("{}{}{}", &text[..start], list.join(" "), &text[end..]).into_bytes()
 }

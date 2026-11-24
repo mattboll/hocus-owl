@@ -18,6 +18,9 @@ fn is_false(b: &bool) -> bool {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AccountSettings {
     pub address: String,
+    /// The name mail sent shows beside the address; empty for none.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub display_name: String,
     pub colour: Colour,
     pub presence: Presence,
     pub provider: Provider,

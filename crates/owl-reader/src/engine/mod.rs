@@ -5,7 +5,6 @@
 //! an error; the process goes on.
 
 mod clean;
-mod css;
 mod doc;
 mod fonts;
 mod inspect;

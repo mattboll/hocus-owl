@@ -1,0 +1,14 @@
+From: Alice Martin <alice@x.example>
+To: Liste dev <dev@lists.example>
+Reply-To: dev@lists.example
+List-Id: Liste dev <dev.lists.example>
+List-Post: <mailto:dev@lists.example>
+Subject: [dev] Re: Bug du lundi
+Date: Thu, 26 Nov 2026 09:02:00 +0100
+Message-ID: <bug-2@x.example>
+In-Reply-To: <bug-1@x.example>
+References: <bug-1@x.example>
+MIME-Version: 1.0
+Content-Type: text/plain; charset=utf-8
+
+Le bug revient le lundi.

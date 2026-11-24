@@ -1,0 +1,145 @@
+//! Drafts and the outbox on the link (writing.md, section 12): the
+//! composer's requests' answers, and the `draft` and `outbox` events. A
+//! draft stays on this computer (the MVP cut): nothing here says where it
+//! is on a server yet.
+
+use owl_types::{AccountId, ConversationId, DraftMode, DraftState, LocalId, OutboxState};
+use serde::{Deserialize, Serialize};
+
+use crate::reading::Person;
+
+/// What a draft's request writes of it: the whole of it, as the composer
+/// has it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DraftFieldsLine {
+    #[serde(default)]
+    pub to: Vec<Person>,
+    #[serde(default)]
+    pub cc: Vec<Person>,
+    /// In the envelope only, never in a header.
+    #[serde(default)]
+    pub bcc: Vec<Person>,
+    #[serde(default)]
+    pub subject: String,
+    #[serde(default)]
+    pub text: String,
+}
+
+/// A file of a draft, its bytes in the store.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DraftFile {
+    /// For `draft_detach`.
+    pub id: i64,
+    /// As the user sees it.
+    pub name: String,
+    #[serde(rename = "type")]
+    pub mime_type: String,
+    pub size: u64,
+}
+
+/// `draft_open`'s answer: the draft as kept, created or found.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DraftAnswer {
+    pub draft: i64,
+    /// A new draft; `false` when the conversation's, or the one named, was
+    /// opened again.
+    pub created: bool,
+    pub mode: DraftMode,
+    pub state: DraftState,
+    /// The account's address, with its display name.
+    pub from: Person,
+    #[serde(flatten)]
+    pub fields: DraftFieldsLine,
+    #[serde(default)]
+    pub attachments: Vec<DraftFile>,
+    /// A reply's or a forward's conversation.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub conversation: Option<ConversationId>,
+    /// The message answered or forwarded: the composer's folded quote is
+    /// read from it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answered: Option<LocalId>,
+    /// When it was last saved, UTC (RFC 3339).
+    pub saved_at: String,
+}
+
+/// `draft_save`'s, `draft_detach`'s and `draft_close`'s answer: the draft
+/// as committed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DraftSavedAnswer {
+    pub draft: i64,
+    pub state: DraftState,
+    /// UTC (RFC 3339).
+    pub saved_at: String,
+}
+
+/// `draft_discard`'s answer: its record, which Annuler undoes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DiscardAnswer {
+    pub journal: i64,
+}
+
+/// `send`'s answer: the outbox's entry, held.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SendAnswer {
+    pub entry: i64,
+    pub state: OutboxState,
+    /// The undo delay, during which Annuler cancels it.
+    pub hold_ms: u64,
+}
+
+/// What the outbox's bar asks of an entry.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OutboxAction {
+    /// Annuler, during the hold.
+    Cancel,
+    /// Renvoyer: the same bytes, back in the queue.
+    Resend,
+    /// Garder en brouillon.
+    KeepAsDraft,
+    /// Rouvrir en brouillon, after a refusal.
+    Reopen,
+}
+
+/// `outbox`'s answer: the entry as it now is.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OutboxAnswer {
+    pub entry: i64,
+    pub state: OutboxState,
+}
+
+/// A draft changed: saved, attached to, opened, closed, discarded,
+/// brought back, sent. To the account's subscribers.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DraftEvent {
+    pub account: AccountId,
+    pub draft: i64,
+    pub state: DraftState,
+    /// UTC (RFC 3339): "Enregistré ici, 8:52".
+    pub saved_at: String,
+    /// When it last reached the server, UTC (RFC 3339): never yet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub on_server_at: Option<String>,
+    /// Changed here since its server version.
+    #[serde(default)]
+    pub base_changed: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub words: Option<String>,
+}
+
+/// An outbox entry moved: the bar and Boîte d'envoi. To the account's
+/// subscribers.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OutboxEvent {
+    pub account: AccountId,
+    pub entry: i64,
+    pub draft: i64,
+    pub state: OutboxState,
+    /// Held: the undo delay, from this event.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hold_ms: Option<u64>,
+    /// The server's words: a refusal, a deferral.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub words: Option<String>,
+}

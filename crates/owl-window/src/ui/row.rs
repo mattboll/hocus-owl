@@ -26,9 +26,11 @@ pub const HEIGHT_CHIPS: f32 = 76.0;
 pub const BAR: f32 = 3.0;
 
 /// What a row's third line holds.
-pub struct Chip {
+pub struct Chip<Message> {
     pub kind: chip::Kind,
     pub words: String,
+    /// Pressed, it does this rather than open the row: a draft's opens it.
+    pub on_press: Option<Message>,
 }
 
 pub struct Row<Message> {
@@ -44,7 +46,11 @@ pub struct Row<Message> {
     unread: bool,
     important: bool,
     suspect: Option<String>,
-    chips: Vec<Chip>,
+    /// A chip on the first line, before the time: Brouillons' and the
+    /// outbox's rows say what they are there.
+    tag: Option<Chip<Message>>,
+    glyph: Option<Icon>,
+    chips: Vec<Chip<Message>>,
     tagline: Option<String>,
     found: Option<String>,
     account: Option<(String, Color)>,
@@ -84,6 +90,8 @@ pub fn conversation_row<Message>(
         unread: false,
         important: false,
         suspect: None,
+        tag: None,
+        glyph: None,
         chips: Vec::new(),
         tagline: None,
         found: None,
@@ -153,7 +161,40 @@ impl<Message> Row<Message> {
         self.chips.push(Chip {
             kind,
             words: words.into(),
+            on_press: None,
         });
+        self
+    }
+
+    /// A chip that does `on_press` when pressed: "brouillon en cours".
+    pub fn chip_pressed(
+        mut self,
+        kind: chip::Kind,
+        words: impl Into<String>,
+        on_press: Message,
+    ) -> Self {
+        self.chips.push(Chip {
+            kind,
+            words: words.into(),
+            on_press: Some(on_press),
+        });
+        self
+    }
+
+    /// A chip on the first line, before the time.
+    pub fn tag(mut self, kind: chip::Kind, words: impl Into<String>) -> Self {
+        self.tag = Some(Chip {
+            kind,
+            words: words.into(),
+            on_press: None,
+        });
+        self
+    }
+
+    /// The account's thing rather than a person's: `glyph` on its colour
+    /// for an avatar.
+    pub fn glyph(mut self, glyph: Icon) -> Self {
+        self.glyph = Some(glyph);
         self
     }
 
@@ -307,6 +348,9 @@ impl<'a, Message: Clone + 'a> From<Row<Message>> for Element<'a, Message> {
         if r.automated {
             face = face.automated();
         }
+        if let Some(glyph) = r.glyph {
+            face = face.glyph(glyph);
+        }
         // The dot overhangs the avatar's left: the slot keeps the faces in
         // one column, read or not.
         let face = container(face).width(35).align_x(Alignment::End);
@@ -356,6 +400,9 @@ impl<'a, Message: Clone + 'a> From<Row<Message>> for Element<'a, Message> {
         if r.important {
             l1 = l1.push(important_dot(look));
         }
+        if let Some(tag) = r.tag {
+            l1 = l1.push(chip(look, tag.kind, tag.words));
+        }
         if r.waiting {
             l1 = l1.push(
                 row![
@@ -389,7 +436,10 @@ impl<'a, Message: Clone + 'a> From<Row<Message>> for Element<'a, Message> {
         if third {
             let mut l3 = row![].spacing(5).align_y(Alignment::Center);
             for c in r.chips {
-                l3 = l3.push(chip(look, c.kind, c.words));
+                l3 = l3.push(match c.on_press {
+                    Some(on_press) => chip::pressable(look, c.kind, c.words, on_press),
+                    None => chip(look, c.kind, c.words),
+                });
             }
             if let Some(line) = r.tagline {
                 l3 = l3.push(text(line).size(11.5).color(t.faint).width(Length::Fill));

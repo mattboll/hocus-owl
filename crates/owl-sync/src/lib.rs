@@ -7,7 +7,8 @@
 //! conversations ([`threads`]); the messages the user wants whole now
 //! ([`Wanted`]); and the set-apart check and the facts
 //! where mail is stored ([`apart`], `owl-facts`), with their rescans
-//! ([`rescan`]).
+//! ([`rescan`]); the gestures' sender ([`Sender`]) and the outbox's, told
+//! of new entries by [`Post`].
 
 pub mod apart;
 mod catch_up;
@@ -16,6 +17,7 @@ mod copy;
 mod ledger;
 mod message;
 mod open;
+mod post;
 pub mod rescan;
 mod runner;
 mod send;
@@ -29,6 +31,7 @@ pub use clock::{Clock, SystemClock};
 pub use copy::{Copy, CopyError, Outcome, Settings, YieldWhen, set_paused};
 pub use message::{HEADER_FIELDS, facts_account, whole};
 pub use open::{Opened, Opener, Stopped};
+pub use post::Post;
 pub use runner::{Control, RunSettings, Runner, Schedule, State, local_day};
 pub use send::{Outbox, Sender, Sent};
 pub use storage::{Gone, Storage, StoreThread};

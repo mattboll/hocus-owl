@@ -9,7 +9,10 @@
 //! under any test, with or without a runtime.
 //!
 //! [`Proxy::gmail`] starts it with the Gmail layer ([`crate::gmail_layer`])
-//! between its faults.
+//! between its faults. [`Proxy::smtp`] starts it in front of the bench's
+//! SMTP responder ([`crate::Smtp`]): it reads nothing of what passes (TLS
+//! from the first byte), so only the faults on bytes and connections
+//! apply there.
 //!
 //! The test's handle and its script are here; the threads that pump and
 //! judge are in `pump`, the reading of IMAP's lines in `frame`.
@@ -166,6 +169,8 @@ struct State {
     budget: Option<u64>,
     /// The Gmail layer's settings, when it is on.
     gmail: Option<gmail_layer::Settings>,
+    /// Bytes passed as they come, never read as IMAP ([`Proxy::smtp`]).
+    opaque: bool,
     next: u64,
     conns: BTreeMap<u64, Conn>,
     record: Vec<Event>,
@@ -217,21 +222,35 @@ impl Conn {
 impl Proxy {
     /// A proxy on a free port of 127.0.0.1, to `target`.
     pub fn start(target: SocketAddr) -> Proxy {
-        Proxy::launch(target, None)
+        Proxy::launch(target, None, false)
     }
 
     /// A proxy to `target`, the Dovecot of [`crate::Sandbox::gmail_dovecot`],
     /// that speaks as Gmail does.
     pub fn gmail(target: SocketAddr, layer: Gmail) -> Proxy {
-        Proxy::launch(target, Some(layer.settings()))
+        Proxy::launch(target, Some(layer.settings()), false)
     }
 
-    fn launch(target: SocketAddr, gmail: Option<gmail_layer::Settings>) -> Proxy {
+    /// A proxy to `target`, the bench's SMTP responder ([`crate::Smtp`]),
+    /// that reads nothing of what passes: [`Proxy::cut`], [`Proxy::delay`],
+    /// [`Proxy::freeze`], [`Proxy::refuse`], [`Proxy::limit`] and
+    /// [`Proxy::cut_after_bytes`] apply; the faults that name an IMAP
+    /// command never fire, and [`Proxy::commands`] stays empty. The
+    /// responder scripts SMTP's own steps.
+    pub fn smtp(target: SocketAddr) -> Proxy {
+        Proxy::launch(target, None, true)
+    }
+
+    fn launch(target: SocketAddr, gmail: Option<gmail_layer::Settings>, opaque: bool) -> Proxy {
         let listener =
             TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).expect("a port on 127.0.0.1 for the proxy");
         let addr = listener.local_addr().expect("the proxy's address");
         let shared = Arc::new(Shared::default());
-        shared.lock().gmail = gmail;
+        {
+            let mut state = shared.lock();
+            state.gmail = gmail;
+            state.opaque = opaque;
+        }
         let accept = {
             let shared = Arc::clone(&shared);
             std::thread::Builder::new()
@@ -415,6 +434,10 @@ impl Proxy {
         }
     }
 
+    pub(crate) fn has_gmail_layer(&self) -> bool {
+        self.shared.lock().gmail.is_some()
+    }
+
     /// The Gmail layer, to script; the test fails if the proxy has none.
     pub fn gmail_layer(&self) -> GmailControl<'_> {
         assert!(
@@ -424,8 +447,16 @@ impl Proxy {
         GmailControl { proxy: self }
     }
 
-    pub(crate) fn with_gmail(&self, f: impl FnOnce(&mut gmail_layer::Settings)) {
-        f(self.shared.lock().gmail.as_mut().expect("a Gmail layer"));
+    pub(crate) fn with_gmail<R>(&self, f: impl FnOnce(&mut gmail_layer::Settings) -> R) -> R {
+        self.layer().with_gmail(f)
+    }
+
+    /// The Gmail layer, for the bench's parts that outlive a borrow of the
+    /// proxy (the SMTP responder's filing).
+    pub(crate) fn layer(&self) -> Layer {
+        Layer {
+            shared: Arc::clone(&self.shared),
+        }
     }
 
     /// Cuts each open connection whose Gmail layer's session `cut` names;
@@ -527,6 +558,44 @@ impl Drop for Proxy {
 impl Shared {
     fn lock(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(|e| e.into_inner())
+    }
+}
+
+/// A proxy's Gmail layer, held beyond a borrow of the proxy.
+#[derive(Debug, Clone)]
+pub(crate) struct Layer {
+    shared: Arc<Shared>,
+}
+
+impl Layer {
+    pub(crate) fn with_gmail<R>(&self, f: impl FnOnce(&mut gmail_layer::Settings) -> R) -> R {
+        let mut state = self.shared.lock();
+        let out = f(state.gmail.as_mut().expect("a Gmail layer"));
+        self.shared.changed.notify_all();
+        out
+    }
+
+    /// Answers wait, on every connection, until the guard is dropped: a
+    /// message the bench files ([`crate::Smtp`], "the phone") is not told
+    /// of before its thread is set ([`gmail_layer::Hold`]).
+    pub(crate) fn hold(&self) -> HoldGuard {
+        self.with_gmail(|s| s.hold(gmail_layer::Hold::Bench));
+        HoldGuard {
+            layer: self.clone(),
+        }
+    }
+}
+
+/// The bench's hold on a Gmail layer's answers ([`Layer::hold`]).
+#[derive(Debug)]
+pub(crate) struct HoldGuard {
+    layer: Layer,
+}
+
+impl Drop for HoldGuard {
+    fn drop(&mut self) {
+        self.layer
+            .with_gmail(|s| s.release(gmail_layer::Hold::Bench));
     }
 }
 

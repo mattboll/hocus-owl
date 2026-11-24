@@ -115,7 +115,7 @@ impl Mark {
         let i = self.important("i");
         format!(
             "CASE WHEN {c} > 0 THEN EXISTS (SELECT 1 FROM messages i
-                                            WHERE i.thread = {c} AND {i})
+                                            WHERE i.thread = {c} AND i.draft = 0 AND {i})
                   ELSE EXISTS (SELECT 1 FROM messages i WHERE i.id = -({c}) AND {i}) END"
         )
     }

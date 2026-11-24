@@ -401,6 +401,7 @@ async fn each_setting_is_in_the_configuration_and_the_accounts_event() {
             set_apart_confidential: None,
             agents_do: None,
             archive_folder: None,
+            display_name: None,
         },
     )
     .await;
@@ -507,6 +508,7 @@ async fn each_setting_is_in_the_configuration_and_the_accounts_event() {
             set_apart_confidential: None,
             agents_do: None,
             archive_folder: None,
+            display_name: None,
         },
     )
     .await;

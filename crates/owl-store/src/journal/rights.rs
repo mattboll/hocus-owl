@@ -32,7 +32,7 @@ pub struct Rights<'a> {
 }
 
 impl Rights<'_> {
-    pub(super) fn allow(&self, kind: GestureKind) -> Result<(), Refusal> {
+    pub(crate) fn allow(&self, kind: GestureKind) -> Result<(), Refusal> {
         if !self.agents_on {
             return Err(Refusal::AgentsOff);
         }
@@ -79,7 +79,7 @@ impl Pace {
 
     /// Counts `n` more for `agent` at `now`, unless that makes more than
     /// [`MAX_PER_MINUTE`] within a minute.
-    pub(super) fn take(
+    pub(crate) fn take(
         &mut self,
         agent: &AgentName,
         n: usize,
@@ -129,8 +129,14 @@ pub enum Refusal {
     ClosedToAgents {
         account: String,
     },
-    /// A kind of a later sprint.
-    NotYet(GestureKind),
+    /// A draft's kind asked as a gesture on conversations: drafts have
+    /// requests of their own (writing.md, section 12).
+    NotAGesture(GestureKind),
+    /// An agent's change to a draft it did not prepare.
+    NotItsDraft,
+    /// An agent's change to its draft once the user edited or opened it
+    /// (writing.md, section 7).
+    TakenOver,
     NoMessages,
     NoSuchMessage(LocalId),
     NoSuchConversation(ConversationId),
@@ -181,7 +187,9 @@ impl Refusal {
             Refusal::NeverForAgents(_) => "never_for_agents",
             Refusal::SetApart { .. } => "set_apart",
             Refusal::ClosedToAgents { .. } => "closed_to_agents",
-            Refusal::NotYet(_) => "not_yet",
+            Refusal::NotAGesture(_) => "not_a_gesture",
+            Refusal::NotItsDraft => "not_its_draft",
+            Refusal::TakenOver => "taken_over",
             Refusal::NoMessages => "no_messages",
             Refusal::NoSuchMessage(_) => "no_such_message",
             Refusal::NoSuchConversation(_) => "no_such_conversation",
@@ -236,6 +244,10 @@ impl fmt::Display for Refusal {
                 "Too many gestures: at most {MAX_PER_MINUTE} conversations a minute. Slow down \
                  and try again in a minute."
             ),
+            Refusal::NeverForAgents(GestureKind::DiscardDraft) => f.write_str(
+                "Agents never discard a draft: only the user does, in hocus-owl's window. No \
+                 tool sends, discards or deletes.",
+            ),
             Refusal::NeverForAgents(_) => f.write_str(
                 "Agents never put mail in the Trash nor take it out: only the user does, in \
                  hocus-owl's window. No tool deletes or trashes.",
@@ -249,11 +261,17 @@ impl fmt::Display for Refusal {
                 f,
                 "In \"{account}\", the user lets agents read nothing; tidying needs reading."
             ),
-            Refusal::NotYet(kind) => write!(
+            Refusal::NotAGesture(kind) => write!(
                 f,
-                "\"{}\" is not available yet in this version of hocus-owl.",
+                "\"{}\" acts on a draft, not on conversations: drafts have requests of their own.",
                 kind.name()
             ),
+            Refusal::NotItsDraft => f.write_str(
+                "This draft is not one you prepared: you may change only your own drafts.",
+            ),
+            Refusal::TakenOver => {
+                f.write_str("The user has taken this draft over; create a new one if needed.")
+            }
             Refusal::NoMessages => f.write_str("The gesture names no conversation or message."),
             Refusal::NoSuchMessage(id) => {
                 write!(f, "There is no message {} in this account.", id.0)

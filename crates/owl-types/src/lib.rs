@@ -1,12 +1,16 @@
 //! The shared vocabulary of hocus-owl, no I/O: account ids, message
 //! identities, gestures, rights and who acts (foundations.md, section 1).
 
+pub mod address;
 pub mod apart;
+pub mod subject;
 pub mod utf7;
+pub mod wire;
 
 mod account;
 mod acting;
 mod conversation;
+mod drafts;
 mod message;
 mod words;
 
@@ -16,5 +20,10 @@ pub use acting::{
     IMPORTANT_LABELS, InvalidAgentName, LATER_LABELS, Origin, later_day, later_label, later_root,
 };
 pub use conversation::{ConversationId, InvalidConversationId, ThreadId};
+pub use drafts::{
+    DraftId, DraftMode, DraftState, OutboxId, OutboxState, SentCopy, SentCopyBy, VersionState,
+    Written,
+};
 pub use message::{BlobHash, GmMsgId, LocalId, MessageIdentity, Uid, UidValidity};
+pub use wire::{Wire, WireCounts};
 pub use words::{Reason, Words};

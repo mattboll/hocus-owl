@@ -7,6 +7,7 @@ mod apart;
 mod apart_list;
 mod blob;
 mod copy;
+mod drafts;
 mod error;
 mod facts;
 pub mod faults;
@@ -32,6 +33,11 @@ pub use blob::hash_of;
 pub use copy::{
     Adoptable, CopyPhase, CopyProgress, HeadersFloor, Listed, Placed, Queued, SyncState, Walk,
     WantedAt,
+};
+pub use drafts::{
+    Base, Draft, DraftAttachment, DraftAttachmentId, DraftCreated, DraftError, DraftFields,
+    DraftRecorded, DraftRef, DraftRow, DraftVersion, MAX_TEXT, NewDraft, NewSend, NewVersion,
+    OutboxEntry, OutboxMoved, ServerLimits,
 };
 pub use error::{OpenError, PutError, ReadError, StoreError};
 pub use faults::Step;

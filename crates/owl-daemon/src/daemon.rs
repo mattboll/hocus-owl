@@ -11,9 +11,8 @@ use std::sync::{Arc, Mutex, RwLock, Weak};
 use owl_config::{Config, ConfigError, ConfigFile, Paths};
 use owl_imap::Wire;
 use owl_link::{
-    AccountStatus, AddAccount, CheckAnswer, CopyAction, CopyAnswer, Event, GestureEvent, Handler,
-    Hello, Peer, Problem, Request, ShowAnswer, StatusAnswer, StoreAt, SubscribeAnswer, SyncStatus,
-    WireStatus,
+    AccountStatus, AddAccount, CheckAnswer, CopyAction, CopyAnswer, Event, Handler, Hello, Peer,
+    Problem, Request, ShowAnswer, StatusAnswer, StoreAt, SubscribeAnswer, SyncStatus, WireStatus,
 };
 use owl_store::{GestureError, Pace, Pause, StoreState, Who};
 use owl_types::{AccountId, Actor, Origin};
@@ -918,7 +917,7 @@ impl Handler for Link {
                 let followed = Followed {
                     seq,
                     reports,
-                    gestures: writer.gestures(),
+                    events: writer.events(),
                 };
                 tokio::spawn(follow(peer.clone(), id, after, followed));
                 answer(SubscribeAnswer { seq: now })
@@ -1003,6 +1002,7 @@ impl Handler for Link {
                 set_apart_confidential,
                 agents_do,
                 archive_folder,
+                display_name,
             } => {
                 let change = settings::Change {
                     name,
@@ -1012,6 +1012,7 @@ impl Handler for Link {
                     set_apart_confidential,
                     agents_do,
                     archive_folder,
+                    display_name,
                 };
                 settings::set_account(daemon, peer, &account, change).await
             }
@@ -1068,6 +1069,50 @@ impl Handler for Link {
             Request::SetAgentsRights { account, read } => {
                 crate::rights::set_agents_rights(daemon, peer, &account, read).await
             }
+            Request::DraftOpen {
+                account,
+                mode,
+                conversation,
+                message,
+                draft,
+            } => {
+                let opening = crate::drafts::Opening {
+                    mode,
+                    conversation,
+                    message,
+                    draft,
+                };
+                crate::drafts::draft_open(daemon, peer, &account, opening).await
+            }
+            Request::DraftSave {
+                account,
+                draft,
+                fields,
+            } => crate::drafts::draft_save(daemon, peer, &account, draft, fields).await,
+            Request::DraftAttach {
+                account,
+                draft,
+                path,
+            } => crate::drafts::draft_attach(daemon, peer, &account, draft, path).await,
+            Request::DraftDetach {
+                account,
+                draft,
+                attachment,
+            } => crate::drafts::draft_detach(daemon, peer, &account, draft, attachment).await,
+            Request::DraftClose { account, draft } => {
+                crate::drafts::draft_close(daemon, peer, &account, draft).await
+            }
+            Request::DraftDiscard { account, draft } => {
+                crate::drafts::draft_discard(daemon, peer, &account, draft).await
+            }
+            Request::Send { account, draft } => {
+                crate::drafts::send(daemon, peer, &account, draft).await
+            }
+            Request::Outbox {
+                account,
+                entry,
+                action,
+            } => crate::drafts::outbox(daemon, peer, &account, entry, action).await,
             request => crate::reading::read(daemon, peer, request).await,
         }
     }
@@ -1077,19 +1122,21 @@ impl Handler for Link {
 struct Followed {
     seq: watch::Receiver<i64>,
     reports: watch::Receiver<Option<SyncStatus>>,
-    gestures: broadcast::Receiver<GestureEvent>,
+    /// The store's `gesture`, `draft` and `outbox` events.
+    events: broadcast::Receiver<Event>,
 }
 
 /// Pushes `changed` to `peer` each time the account's change feed moves
 /// past what it was told, `sync` each time the account's sync changes
-/// (its reporter keeps those to one a second), and each `gesture` event,
-/// until it leaves or the writer stops. Changes close together make one
-/// event: the reader reads the feed from its last `seq` anyway.
+/// (its reporter keeps those to one a second), and each `gesture`, `draft`
+/// and `outbox` event, until it leaves or the writer stops. Changes close
+/// together make one event: the reader reads the feed from its last `seq`
+/// anyway.
 async fn follow(peer: Peer, account: AccountId, after: i64, followed: Followed) {
     let Followed {
         mut seq,
         mut reports,
-        mut gestures,
+        mut events,
     } = followed;
     let mut told = after;
     // The account's sync as it is now, then as it changes.
@@ -1128,14 +1175,14 @@ async fn follow(peer: Peer, account: AccountId, after: i64, followed: Followed) 
                 Ok(()) => due = true,
                 Err(_) => reporting = false,
             },
-            event = gestures.recv(), if gesturing => match event {
+            event = events.recv(), if gesturing => match event {
                 Ok(event) => {
-                    if !peer.push(Event::Gesture(Box::new(event))) && peer.is_gone() {
+                    if !peer.push(event) && peer.is_gone() {
                         return;
                     }
                 }
                 Err(broadcast::error::RecvError::Lagged(missed)) => {
-                    tracing::warn!(account = %account, missed, "a subscriber missed gesture events");
+                    tracing::warn!(account = %account, missed, "a subscriber missed the store's events");
                 }
                 Err(broadcast::error::RecvError::Closed) => gesturing = false,
             },

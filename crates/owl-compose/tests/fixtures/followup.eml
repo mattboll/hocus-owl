@@ -1,0 +1,14 @@
+From: Bob Durand <bob@x.example>
+To: Liste dev <dev@lists.example>
+Cc: carol@z.example
+Mail-Reply-To: Bob <bob.prive@x.example>
+Mail-Followup-To: dev@lists.example, ana@work.example
+List-Id: Liste dev <dev.lists.example>
+List-Post: <mailto:dev@lists.example>
+Subject: Nouvelle version
+Date: Thu, 26 Nov 2026 10:15:00 +0100
+Message-ID: <version-1@x.example>
+MIME-Version: 1.0
+Content-Type: text/plain; charset=utf-8
+
+La version 2 est sortie.
