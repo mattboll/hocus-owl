@@ -279,8 +279,9 @@ itself a record, which Annuler never picks (no redo).
   in the mockup.
 - **After a gesture on the open conversation**, the reader opens the
   next one down the list (the previous at its end), as the mockup does.
-- **Keys** (Gmail's): `x`, `e`, `⇧I`, `⇧U`, `b` (then `1`–`5` in the
-  picker), `#`, `z`, `* a` (tout cocher), `* n` (tout décocher). They
+- **Keys** (Gmail's): `x`, `e`, `⇧I`, `⇧U`, `b` (then `1`–`4` in the
+  picker; in its chooser, the arrows, the hour's digits and `↵`:
+  section 8, #129), `#`, `z`, `* a` (tout cocher), `* n` (tout décocher). They
   join the `?` sheet under "Trier". Sprint 7's `r a f c` still do
   nothing.
 
@@ -304,15 +305,49 @@ note exists.
 
 ## 8. Plus tard
 
-**The picker** (`b`, the row's and the reader's clock, the batch bar):
-"Ce soir" 18:00 (before 17:00 only), "Demain matin" 9:00, "La semaine
-prochaine" Monday 9:00, "Choisir une date…" (a month calendar, at 9:00,
-any day up to five years ahead), each with its key `1`–`5` and its
-date in words. No date is read from booking data: "Choisir une date…"
-covers S13. Its
-foot says the one fact the user must know: "Revient quand hocus-owl
+**The picker** (`b`, the row's and the reader's clock, the batch bar),
+**amended for #129** (2026-11-24; Sprint 6 shipped "Choisir une date…",
+a day at 9:00 only): `1` "Ce soir" 18:00 (before 17:00 only), `2`
+"Demain matin" 9:00, `3` "La semaine prochaine" Monday 9:00, each with
+its date in words, and `4` **"Choisir le jour et l'heure…"**. The keys
+are fixed: after 17:00, "Ce soir" is absent and `1` does nothing, so
+`4` is always the chooser (choice to confirm; Sprint 6 numbers the lines
+in order). No date is read from booking data: the chooser covers S13.
+Its foot says the one fact the user must know: "Revient quand hocus-owl
 tourne ; si l'ordinateur est éteint à l'heure dite, au démarrage
 suivant, marqué en retard" (SYNC-35).
+
+**The chooser** (#129) replaces the list in the same popover, as the
+mockup's "Au Sprint 7" view draws it: a month calendar, a row of hours,
+one button.
+
+- **The day**: today is selected when it opens (ringed as today);
+  days before today are greyed; any day up to five years ahead. A click
+  selects a day; `←` `→` move a day, `↑` `↓` a week, `Page↑` `Page↓` a
+  month, the calendar's month following.
+- **The hour**: a field, focused when the chooser opens, its
+  placeholder "9:00": empty means 9:00. It takes `14`, `14:30`, `14h30`,
+  `1430`, `9`: 0:00 to 23:59, to the minute. Beside it, **9:00, 12:00,
+  14:00, 18:00**: a click on one acts at once, with the day selected.
+- **The button** says the result before anything is done: "Revient
+  aujourd'hui 14:00", "Revient demain 18:00", "Revient lun. 30 nov.,
+  9:00"; `↵` or a click acts. What is not an hour ("25", "14:75") greys
+  it, saying "Une heure de 0:00 à 23:59".
+- **A time already past today** (today selected, an hour not after the
+  current minute) means **that hour tomorrow**: the button reads
+  "Revient demain 8:00" before `↵`, so nothing happens that the user
+  has not read. On any later day, every hour is to come.
+- `Échap` closes the popover; nothing is done.
+
+So "today at 14:00" is `b 4 1 4 ↵` and "tomorrow at 18:00" `b 4 → 1 8
+↵`. The keys join the `?` sheet ("b 4"). Screen readers get the calendar
+as a grid, each day named in full ("jeudi 26 novembre, aujourd'hui"),
+and the button's words. **Nothing else changes**: the label names the
+chosen day (`Plus tard/<date>`, the local date), the hour and minute stay
+in the store, the clock checked every minute brings it back within the
+minute; a label of that form set elsewhere still comes back that day at
+9:00; the toast says the time ("Revient aujourd'hui 14:00"); agents'
+`later` already takes a date and a time (section 10).
 
 **On the server** (needs §3: the phone and a reinstall must see it;
 SYNC-35): the conversation leaves the inbox and its messages that were
@@ -706,3 +741,5 @@ The maintainer's answers of 2026-11-22.
 7. On a server without UIDPLUS, Ranger, Plus tard and Corbeille are absent for that account; without `\Trash`, no Corbeille.
 8. Labels through MCP exist on Gmail accounts only in Sprint 6.
 9. Gestures go out on the watch connection (IDLE interrupted), so they never wait for the copy.
+10. (#129) The picker's chooser: a calendar, four hours (9:00, 12:00, 14:00, 18:00) and a typed one; a time already past today means that hour tomorrow, the button saying so first.
+11. (#129) The picker's keys are fixed (`4` is always the chooser; `1` does nothing after 17:00).
