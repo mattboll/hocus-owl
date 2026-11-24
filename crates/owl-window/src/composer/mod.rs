@@ -45,7 +45,7 @@ pub const RECIPIENTS: usize = 100;
 /// What the composer is opened on: a new message, a reply, a reply to
 /// all, a forward (of `message`, else the conversation's newest not from
 /// the user), or a draft again. Brouillons and the reader's buttons
-/// (ticket 11) open it with [`Msg::Open`].
+/// (writing.md section 8) open it with [`Msg::Open`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Open {
     pub account: AccountId,

@@ -390,7 +390,7 @@ impl Sending {
         match kept {
             Ok(kept) => {
                 // Read once: what waits gets its bar, the window opened on
-                // it (section 6: Sprint 7 says it when opened).
+                // it (writing.md section 6: it is said when the window opens).
                 if self.seeded.insert(account.clone()) {
                     let now = Instant::now();
                     for entry in kept.entries.iter().rev() {

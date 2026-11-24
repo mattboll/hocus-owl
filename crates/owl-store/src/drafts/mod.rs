@@ -4,6 +4,9 @@
 //! `update_draft`, `save_draft`, `discard_draft`) in the journal, naming
 //! the draft rather than messages. Uploading is the sender's (`owl-sync`);
 //! a newer upload of a draft cancels the one still waiting (SYNC-41).
+//! Until drafts on the server come (deferred by Sprint 7's MVP cut), the
+//! sender leaves these records alone and drafts stay on this computer: the
+//! version and upload functions below serve that later work and its tests.
 //!
 //! The copy brings our versions back: migration 0009's triggers link each
 //! to its draft by Message-ID and size, and mark every `\Draft` message,
