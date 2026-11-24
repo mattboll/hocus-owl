@@ -230,7 +230,7 @@ OK and leave the draft, `\Deleted`; `APPENDLIMIT=35651584` after login;
 SMTP (writing.md section 14): `Smtp::start(SmtpSetup { tokens, .. })`
 is a scripted responder of ours on 127.0.0.1, TLS from the first byte
 (`SmtpTls::Implicit`, or `StartTls`) with a certificate of its own
-(`certificate_der()`, `certificate_pem()`, for `localhost` and
+(`certificate_der()`, for `localhost` and
 `127.0.0.1`), `SIZE` (`GMAIL_SIZE` by default), `AUTH XOAUTH2` against
 the tokens and `AUTH PLAIN` as `owl`/`owl-bench`; it delivers nowhere.
 `Smtp::gmail(setup, &proxy, &dovecot)` files each message it keeps into

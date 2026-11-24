@@ -280,11 +280,6 @@ impl<'d> Smtp<'d> {
         self.certificate.der()
     }
 
-    /// The same certificate, PEM, for a program given a file.
-    pub fn certificate_pem(&self) -> String {
-        self.certificate.pem()
-    }
-
     /// The next `step`, on any connection, does `act`. Scripts for a step
     /// are taken in the order they were armed, one a step.
     pub fn script(&self, step: Step, act: Act) {

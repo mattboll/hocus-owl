@@ -17,7 +17,6 @@ use crate::gmail_layer::{XOAUTH2_CHALLENGE, base64_decode, base64_encode, xoauth
 /// The responder's certificate, made at its start: no system trusts it.
 pub(super) struct Certificate {
     der: Vec<u8>,
-    pem: String,
     config: Arc<ServerConfig>,
 }
 
@@ -44,17 +43,12 @@ impl Certificate {
             .expect("the responder's certificate and key");
         Certificate {
             der: made.cert.der().to_vec(),
-            pem: made.cert.pem(),
             config: Arc::new(config),
         }
     }
 
     pub(super) fn der(&self) -> Vec<u8> {
         self.der.clone()
-    }
-
-    pub(super) fn pem(&self) -> String {
-        self.pem.clone()
     }
 
     pub(super) fn config(&self) -> Arc<ServerConfig> {
