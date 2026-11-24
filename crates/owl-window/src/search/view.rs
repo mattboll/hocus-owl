@@ -109,7 +109,7 @@ impl Search {
     }
 
     /// The results, virtualised, the group on screen kept at the top.
-    fn results<'a>(&'a self, cx: Context<'_>, shown: &'a Shown) -> Element<'a, Msg> {
+    fn results<'a>(&'a self, cx: Context<'a>, shown: &'a Shown) -> Element<'a, Msg> {
         let range = shown.heights.range(
             shown.offset - ui::row::HEIGHT,
             shown.height + 2.0 * ui::row::HEIGHT,
@@ -168,7 +168,7 @@ impl Search {
         Some(day_header::sticky(cx.look, title, aside, room))
     }
 
-    fn item<'a>(&'a self, cx: Context<'_>, shown: &'a Shown, i: usize) -> Element<'a, Msg> {
+    fn item<'a>(&'a self, cx: Context<'a>, shown: &'a Shown, i: usize) -> Element<'a, Msg> {
         let height = shown.heights.height(i);
         let hit = match shown.items[i] {
             Item::Group(group) => {
@@ -191,7 +191,7 @@ impl Search {
 
     fn row<'a>(
         &'a self,
-        cx: Context<'_>,
+        cx: Context<'a>,
         shown: &'a Shown,
         hit: &Hit,
         row: &'a owl_store::RowRead,

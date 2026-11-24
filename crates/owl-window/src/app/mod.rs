@@ -39,7 +39,7 @@ use crate::states::{AccountState, Action};
 use crate::stores::{Store, StoreFailure};
 use crate::theme::{Accent, Look, Scheme};
 use described::{Accessible, a11y_events};
-use keys::{account_key, escape_from_field, key, slash_key};
+use keys::{account_key, chooser_key, escape_from_field, key, slash_key};
 
 /// Under this width the sidebar goes, and the list or the reader fills
 /// the window (section 4).
@@ -374,7 +374,10 @@ impl Window {
         // shown takes the list's keys, and Escape from its field.
         if !self.sheets.is_open() {
             all.push(iced::keyboard::listen().filter_map(key));
-            if self.search.is_shown() {
+            // The Plus tard chooser's field keeps its keys, Escape too.
+            if self.choosing() {
+                all.push(iced::event::listen_with(chooser_key));
+            } else if self.search.is_shown() {
                 all.push(iced::event::listen_with(escape_from_field));
             }
             all.push(iced::keyboard::listen().filter_map(slash_key));

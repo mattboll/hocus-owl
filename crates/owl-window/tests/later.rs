@@ -129,7 +129,7 @@ async fn the_picker_says_its_dates_and_sends_them_under_a_fixed_clock() {
         "18:00",
         "ven. 9:00",
         "lun. 30 nov., 9:00",
-        "Choisir une date…",
+        "Choisir le jour et l’heure…",
     ] {
         assert!(shows(&window, words), "{words} not shown");
     }
@@ -141,13 +141,13 @@ async fn the_picker_says_its_dates_and_sends_them_under_a_fixed_clock() {
     );
     assert_eq!(window.toast().unwrap().words, "Revient demain 9:00");
 
-    // An evening: no "Ce soir"; `1` is tomorrow.
+    // An evening: no "Ce soir"; `2` is still tomorrow.
     let bench = Bench::new();
     let (mut window, fake, _link) =
         world_at(&bench, Clock::Fixed(paris(2026, 11, 26, 19, 30))).await;
     let first = open_picker(&mut window).await;
     assert!(!shows(&window, "Ce soir"));
-    update(&mut window, Message::Triage(Msg::Later(later::Msg::Key(0)))).await;
+    update(&mut window, Message::Triage(Msg::Later(later::Msg::Key(1)))).await;
     assert_eq!(
         gestures(&fake).last().unwrap(),
         &(GestureKind::Later, vec![first], Some(at(2026, 11, 27, 9)))
@@ -171,45 +171,232 @@ async fn the_picker_says_its_dates_and_sends_them_under_a_fixed_clock() {
     update(&mut window, Message::Triage(Msg::Later(later::Msg::Key(1)))).await;
     assert_eq!(gestures(&fake).last().unwrap().2, Some(at(2027, 1, 1, 9)));
 
-    // A date in two years, from the calendar: 24 months on, the 26th.
+    // `1` is "Ce soir" whatever the hour: in the evening it does nothing,
+    // and `4` is still the chooser.
+    let bench = Bench::new();
+    let (mut window, fake, _link) =
+        world_at(&bench, Clock::Fixed(paris(2026, 11, 26, 19, 30))).await;
+    open_picker(&mut window).await;
+    update(&mut window, Message::Triage(Msg::Later(later::Msg::Key(0)))).await;
+    assert!(window.picker().is_some(), "1 did nothing");
+    assert!(gestures(&fake).is_empty());
+    update(&mut window, Message::Triage(Msg::Later(later::Msg::Key(3)))).await;
+    assert!(window.picker().unwrap().chooser.is_some());
+}
+
+/// `msg` from the chooser.
+fn chooser(msg: later::Msg) -> Message {
+    Message::Triage(Msg::Later(msg))
+}
+
+/// `words` typed in the chooser's field, as the keyboard does.
+async fn type_hour(window: &mut Window, words: &str) {
+    let messages: Vec<Message> = {
+        let mut ui = crate::common::simulator(window, (1280.0, 800.0));
+        ui.click(later::hour_field()).expect("the hour's field");
+        ui.typewrite(words);
+        ui.into_messages().collect()
+    };
+    for message in messages {
+        update(window, message).await;
+    }
+}
+
+/// `b 4`: the picker, then its chooser.
+async fn open_chooser(window: &mut Window) -> ConversationId {
+    let first = open_picker(window).await;
+    update(window, chooser(later::Msg::Key(3))).await;
+    first
+}
+
+#[tokio::test]
+async fn the_chooser_takes_a_day_and_an_hour_from_the_keys() {
+    // The mockup's Thursday 26 November, 8:52.
     let bench = Bench::new();
     let (mut window, fake, _link) =
         world_at(&bench, Clock::Fixed(paris(2026, 11, 26, 8, 52))).await;
-    open_picker(&mut window).await;
-    press(&mut window, "Choisir une date…").await;
-    assert!(shows(&window, "novembre 2026"));
-    assert!(shows(&window, "À 9:00 le jour choisi."));
-    for _ in 0..24 {
-        update(
-            &mut window,
-            Message::Triage(Msg::Later(later::Msg::Month(1))),
-        )
-        .await;
+
+    // `b 4`: today chosen, no hour typed yet: 9:00 is still to come.
+    let first = open_chooser(&mut window).await;
+    let picker = window.picker().unwrap();
+    let today = owl_words::when::Day::new(2026, 11, 26).unwrap();
+    assert_eq!(picker.chooser.as_ref().map(|c| c.day), Some(today));
+    for words in [
+        "novembre 2026",
+        "9:00",
+        "12:00",
+        "14:00",
+        "18:00",
+        "Revient aujourd’hui 9:00",
+    ] {
+        assert!(shows(&window, words), "{words} not shown");
     }
-    assert!(shows(&window, "novembre 2028"));
-    let day = owl_words::when::Day::new(2028, 11, 26).unwrap();
+    // `1 4`, the button says it, `↵`.
+    type_hour(&mut window, "14").await;
+    assert!(shows(&window, "Revient aujourd’hui 14:00"));
+    assert!(gestures(&fake).is_empty(), "nothing before ↵");
+    update(&mut window, chooser(later::Msg::Go)).await;
+    assert!(window.picker().is_none(), "the picker closes");
+    assert_eq!(
+        gestures(&fake),
+        [(
+            GestureKind::Later,
+            vec![first],
+            Some(paris(2026, 11, 26, 14, 0).timestamp())
+        )]
+    );
+    assert_eq!(window.toast().unwrap().words, "Revient aujourd’hui 14:00");
+
+    // `b 4 → 1 8 ↵`: tomorrow 18:00.
+    update(&mut window, Message::Triage(Msg::Key(Key::Later))).await;
+    update(&mut window, chooser(later::Msg::Key(3))).await;
+    update(&mut window, chooser(later::Msg::Move(later::Move::Days(1)))).await;
+    type_hour(&mut window, "18").await;
+    assert!(shows(&window, "Revient demain 18:00"));
+    update(&mut window, chooser(later::Msg::Go)).await;
+    assert_eq!(
+        gestures(&fake).last().unwrap().2,
+        Some(paris(2026, 11, 27, 18, 0).timestamp())
+    );
+    assert_eq!(window.toast().unwrap().words, "Revient demain 18:00");
+
+    // Every form of an hour; what is not one greys the button and `↵`
+    // does nothing; Escape closes, nothing sent.
+    update(&mut window, Message::Triage(Msg::Key(Key::Later))).await;
+    update(&mut window, chooser(later::Msg::Key(3))).await;
+    for (typed, said) in [
+        ("14h30", "Revient aujourd’hui 14:30"),
+        ("1430", "Revient aujourd’hui 14:30"),
+        ("9", "Revient aujourd’hui 9:00"),
+    ] {
+        update(&mut window, chooser(later::Msg::Hour(typed.to_owned()))).await;
+        assert!(shows(&window, said), "{typed}: {said} not shown");
+    }
+    for typed in ["25", "14:75"] {
+        update(&mut window, chooser(later::Msg::Hour(typed.to_owned()))).await;
+        assert!(shows(&window, "Une heure de 0:00 à 23:59"), "{typed}");
+        update(&mut window, chooser(later::Msg::Go)).await;
+        assert!(window.picker().is_some(), "{typed}: nothing done");
+    }
     update(
         &mut window,
-        Message::Triage(Msg::Later(later::Msg::Day(day))),
+        Message::List(list::Message::Key(list::Key::Back)),
     )
     .await;
+    assert!(window.picker().is_none());
+    assert_eq!(gestures(&fake).len(), 2, "nothing sent");
+}
+
+#[tokio::test]
+async fn an_hour_already_gone_today_is_that_hour_tomorrow() {
+    let bench = Bench::new();
+    let (mut window, fake, _link) =
+        world_at(&bench, Clock::Fixed(paris(2026, 11, 26, 8, 52))).await;
+    let first = open_chooser(&mut window).await;
+    // 8:00 is gone: the button says tomorrow before `↵`.
+    type_hour(&mut window, "8").await;
+    assert!(shows(&window, "Revient demain 8:00"));
+    assert!(!shows(&window, "Revient aujourd’hui 8:00"));
+    update(&mut window, chooser(later::Msg::Go)).await;
+    assert_eq!(
+        gestures(&fake),
+        [(
+            GestureKind::Later,
+            vec![first],
+            Some(paris(2026, 11, 27, 8, 0).timestamp())
+        )]
+    );
+    assert_eq!(window.toast().unwrap().words, "Revient demain 8:00");
+
+    // The current minute is gone too; the next one is today.
+    open_chooser(&mut window).await;
+    update(&mut window, chooser(later::Msg::Hour("8:52".to_owned()))).await;
+    assert!(shows(&window, "Revient demain 8:52"));
+    update(&mut window, chooser(later::Msg::Hour("8:53".to_owned()))).await;
+    assert!(shows(&window, "Revient aujourd’hui 8:53"));
+    update(&mut window, chooser(later::Msg::Close)).await;
+
+    // In the evening, a click on 12:00 acts at once: tomorrow at noon.
+    let bench = Bench::new();
+    let (mut window, fake, _link) =
+        world_at(&bench, Clock::Fixed(paris(2026, 11, 26, 19, 30))).await;
+    open_chooser(&mut window).await;
+    click_node(&mut window, "later:at:12").await;
+    assert!(window.picker().is_none());
+    assert_eq!(
+        gestures(&fake).last().unwrap().2,
+        Some(paris(2026, 11, 27, 12, 0).timestamp())
+    );
+    assert_eq!(window.toast().unwrap().words, "Revient demain 12:00");
+}
+
+#[tokio::test]
+async fn the_chooser_s_calendar_reaches_five_years_from_today() {
+    let bench = Bench::new();
+    let (mut window, fake, _link) =
+        world_at(&bench, Clock::Fixed(paris(2026, 11, 26, 8, 52))).await;
+    let day = |y, m, d| owl_words::when::Day::new(y, m, d).unwrap();
+    let chosen = |window: &Window| window.picker().unwrap().chooser.as_ref().unwrap().day;
+
+    // A day pressed, then 9:00 pressed: Monday the 30th.
+    open_chooser(&mut window).await;
+    click_node(&mut window, "later:day:30").await;
+    assert_eq!(chosen(&window), day(2026, 11, 30));
+    assert!(shows(&window, "Revient lun. 30 nov., 9:00"));
+    click_node(&mut window, "later:at:9").await;
+    assert_eq!(gestures(&fake).last().unwrap().2, Some(at(2026, 11, 30, 9)));
+    assert_eq!(window.toast().unwrap().words, "Revient lun. 30 nov., 9:00");
+
+    // Days before today are not offered; the arrows stop at today.
+    open_chooser(&mut window).await;
+    let (tree, _) = window.accessible();
+    assert!(tree.find("later:day:25").unwrap().disabled);
+    update(&mut window, chooser(later::Msg::Day(day(2026, 11, 25)))).await;
+    update(
+        &mut window,
+        chooser(later::Msg::Move(later::Move::Days(-7))),
+    )
+    .await;
+    assert_eq!(chosen(&window), day(2026, 11, 26));
+    // `↓` a week, into December, the month following; `Page↓` a month.
+    update(&mut window, chooser(later::Msg::Move(later::Move::Days(7)))).await;
+    assert!(shows(&window, "décembre 2026"));
+    update(
+        &mut window,
+        chooser(later::Msg::Move(later::Move::Months(1))),
+    )
+    .await;
+    assert_eq!(chosen(&window), day(2027, 1, 3));
+    assert!(shows(&window, "janvier 2027"));
+
+    // Two years on by the calendar's arrows, the 26th, empty hour: 9:00.
+    update(&mut window, chooser(later::Msg::Close)).await;
+    open_chooser(&mut window).await;
+    for _ in 0..24 {
+        update(&mut window, chooser(later::Msg::Month(1))).await;
+    }
+    assert!(shows(&window, "novembre 2028"));
+    update(&mut window, chooser(later::Msg::Day(day(2028, 11, 26)))).await;
+    update(&mut window, chooser(later::Msg::Go)).await;
     assert_eq!(gestures(&fake).last().unwrap().2, Some(at(2028, 11, 26, 9)));
     assert_eq!(
         window.toast().unwrap().words,
         "Revient dim. 26 nov. 2028, 9:00"
     );
-    // Five years at most: the calendar stops there.
-    update(&mut window, Message::Triage(Msg::Key(Key::Later))).await;
-    press(&mut window, "Choisir une date…").await;
+
+    // Five years at most: the calendar and `Page↓` stop there.
+    open_chooser(&mut window).await;
     for _ in 0..100 {
-        update(
-            &mut window,
-            Message::Triage(Msg::Later(later::Msg::Month(1))),
-        )
-        .await;
+        update(&mut window, chooser(later::Msg::Month(1))).await;
     }
     assert!(shows(&window, "novembre 2031"));
-    assert_eq!(gestures(&fake).len(), 1, "nothing sent before a day");
+    update(
+        &mut window,
+        chooser(later::Msg::Move(later::Move::Months(100))),
+    )
+    .await;
+    assert_eq!(chosen(&window), day(2031, 11, 26));
+    assert_eq!(gestures(&fake).len(), 2, "nothing sent before ↵");
 }
 
 #[tokio::test]

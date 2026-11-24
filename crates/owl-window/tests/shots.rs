@@ -2445,6 +2445,38 @@ async fn the_later_the_trash_and_the_folds() {
                 look,
                 window.view(),
             );
+
+            // Its chooser (`4`), the mockup's scenario 12 from Sprint 7:
+            // today 14:00, tomorrow 18:00, 8:00 already gone.
+            for (name, days, hour) in [
+                ("today-14", 0, "14"),
+                ("tomorrow-18", 1, "18"),
+                ("gone-8", 0, "8"),
+            ] {
+                send(&mut window, Message::Triage(Msg::Later(later::Msg::Key(3))));
+                for _ in 0..days {
+                    send(
+                        &mut window,
+                        Message::Triage(Msg::Later(later::Msg::Move(later::Move::Days(1)))),
+                    );
+                }
+                send(
+                    &mut window,
+                    Message::Triage(Msg::Later(later::Msg::Hour(hour.to_owned()))),
+                );
+                shoot(
+                    &dir,
+                    &format!("later-chooser-{name}-{suffix}"),
+                    size,
+                    look,
+                    window.view(),
+                );
+                send(&mut window, Message::Triage(Msg::Later(later::Msg::Close)));
+                send(
+                    &mut window,
+                    Message::Triage(Msg::Later(later::Msg::Open(From::Row(rh)))),
+                );
+            }
             send(&mut window, Message::Triage(Msg::Later(later::Msg::Close)));
 
             // Three checked: the batch bar, its picker.
@@ -2479,7 +2511,8 @@ async fn the_later_the_trash_and_the_folds() {
             send(&mut window, Message::Triage(Msg::TrashCancel));
             send(&mut window, Message::List(list::Message::Uncheck));
 
-            // A conversation open, `b`, then "Choisir une date…".
+            // A conversation open, `b`, then its chooser under the reader's
+            // "Plus tard".
             let task = window.update(Message::List(list::Message::Press(Spot::Conversation(
                 rows[1],
             ))));
@@ -2494,11 +2527,11 @@ async fn the_later_the_trash_and_the_folds() {
             );
             send(
                 &mut window,
-                Message::Triage(Msg::Later(later::Msg::Calendar)),
+                Message::Triage(Msg::Later(later::Msg::Chooser)),
             );
             shoot(
                 &dir,
-                &format!("later-calendar-{suffix}"),
+                &format!("later-chooser-reader-{suffix}"),
                 size,
                 look,
                 window.view(),

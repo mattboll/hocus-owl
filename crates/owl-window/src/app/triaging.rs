@@ -230,41 +230,77 @@ impl Window {
                     None => Task::none(),
                 }
             }
-            later::Msg::Calendar => {
-                if let Some(picker) = &mut self.triage.picker {
-                    let (first, _) = later::reach(&clock);
-                    picker.month = Some((first.year(), first.month()));
+            later::Msg::Chooser => match &mut self.triage.picker {
+                Some(picker) => {
+                    picker.open_chooser(&clock);
+                    focus_hour()
+                }
+                None => Task::none(),
+            },
+            // A press on the calendar takes the focus from the field: it
+            // goes back, so the hour is still typed and `↵` still acts.
+            later::Msg::Month(by) => match self.chooser() {
+                Some(chooser) => {
+                    chooser.move_month(by, &clock);
+                    focus_hour()
+                }
+                None => Task::none(),
+            },
+            later::Msg::Day(day) => match self.chooser() {
+                Some(chooser) => {
+                    chooser.choose(day, &clock);
+                    focus_hour()
+                }
+                None => Task::none(),
+            },
+            later::Msg::Move(by) => {
+                if let Some(chooser) = self.chooser() {
+                    chooser.move_day(by, &clock);
                 }
                 Task::none()
             }
-            later::Msg::Month(by) => {
-                if let Some(picker) = &mut self.triage.picker {
-                    picker.move_month(by, &clock);
+            later::Msg::Hour(typed) => {
+                if let Some(chooser) = self.chooser() {
+                    chooser.hour = typed;
                 }
                 Task::none()
             }
-            later::Msg::Day(day) => {
-                let (first, last) = later::reach(&clock);
-                if day < first || day > last {
-                    return Task::none();
+            later::Msg::At(hour) => match self.chooser() {
+                Some(chooser) => {
+                    let at = later::coming(chooser.day, (hour, 0), clock.now());
+                    self.later_at(clock.instant(at))
                 }
-                self.later_at(clock.instant(later::at_nine(day)))
-            }
-            later::Msg::Key(k) => {
-                let Some(picker) = &self.triage.picker else {
-                    return Task::none();
-                };
-                if picker.month.is_some() {
-                    return Task::none();
-                }
-                let timed = later::choices(&clock);
-                match timed.get(k) {
-                    Some((pick, _)) => self.on_later(later::Msg::Choose(*pick)),
-                    None if k == timed.len() => self.on_later(later::Msg::Calendar),
+                None => Task::none(),
+            },
+            later::Msg::Go => match self.chooser().and_then(|c| c.when(&clock)) {
+                Some(at) => self.later_at(clock.instant(at)),
+                None => Task::none(),
+            },
+            later::Msg::Key(rank) => {
+                match self
+                    .triage
+                    .picker
+                    .as_ref()
+                    .and_then(|p| p.key(rank, &clock))
+                {
+                    Some(msg) => self.on_later(msg),
                     None => Task::none(),
                 }
             }
         }
+    }
+
+    /// The picker's chooser, when open.
+    fn chooser(&mut self) -> Option<&mut later::Chooser> {
+        self.triage.picker.as_mut()?.chooser.as_mut()
+    }
+
+    /// The chooser open: its keys, which a focused field takes too.
+    pub(super) fn choosing(&self) -> bool {
+        self.triage
+            .picker
+            .as_ref()
+            .is_some_and(|p| p.chooser.is_some())
     }
 
     /// The picker's time chosen: Plus tard on what it was opened for.
@@ -723,4 +759,9 @@ impl Window {
     pub(super) fn waiting(&self, account: &AccountId) -> u64 {
         self.sidebar.counts(account).map_or(0, |p| p.waiting)
     }
+}
+
+/// The chooser's field focused: the hour is typed at once.
+fn focus_hour() -> Task<Message> {
+    iced::widget::operation::focus(later::hour_field())
 }

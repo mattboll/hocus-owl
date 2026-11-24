@@ -1,6 +1,6 @@
 //! `Calendar`: a month to choose a day in (the mockup's `.cal`): the
 //! month and its arrows, the days' initials, a grid of days from Monday,
-//! those out of reach dimmed, and a line under it.
+//! those out of reach greyed, today ringed, the day chosen filled.
 
 use iced::widget::{Space, button, column, container, row, text};
 use iced::{Alignment, Border, Element, Length, Padding};
@@ -26,7 +26,8 @@ pub struct Calendar<'a, Message> {
     on_day: Box<dyn Fn(Day) -> Message + 'a>,
     previous: Option<Message>,
     next: Option<Message>,
-    line: Option<String>,
+    today: Option<Day>,
+    chosen: Option<Day>,
 }
 
 /// `month` of `year`, titled `title`, its days' `initials` from Monday;
@@ -51,7 +52,8 @@ pub fn calendar<'a, Message>(
         on_day: Box::new(on_day),
         previous: None,
         next: None,
-        line: None,
+        today: None,
+        chosen: None,
     }
 }
 
@@ -63,9 +65,15 @@ impl<'a, Message> Calendar<'a, Message> {
         self
     }
 
-    /// The line under the grid.
-    pub fn line(mut self, words: impl Into<String>) -> Self {
-        self.line = Some(words.into());
+    /// Today, ringed (`.tod`) unless chosen.
+    pub fn today(mut self, day: Day) -> Self {
+        self.today = Some(day);
+        self
+    }
+
+    /// The day chosen, filled with the account's colour (`.pick`).
+    pub fn chosen(mut self, day: Day) -> Self {
+        self.chosen = Some(day);
         self
     }
 }
@@ -75,11 +83,9 @@ impl<'a, Message: Clone + 'a> From<Calendar<'a, Message>> for Element<'a, Messag
         let look = c.look;
         let t = look.t;
         let arrow = |glyph: Icon, message: Option<Message>| -> Element<'a, Message> {
-            let ink = if message.is_some() {
-                t.text2
-            } else {
-                t.text2.scale_alpha(0.3)
-            };
+            // An opaque ink: tiny-skia draws an icon's colour without its
+            // alpha.
+            let ink = if message.is_some() { t.text2 } else { t.faint };
             button(container(icon(glyph, 14.0, ink)).center(28))
                 .padding(0)
                 .on_press_maybe(message)
@@ -135,18 +141,25 @@ impl<'a, Message: Clone + 'a> From<Calendar<'a, Message>> for Element<'a, Messag
                 continue;
             };
             let open = day >= c.from && day <= c.to;
-            let ink = if open {
-                t.text
+            let chosen = c.chosen == Some(day);
+            let today = c.today == Some(day) && !chosen;
+            let (ink, font) = if !open {
+                (t.faint, fonts::MANROPE)
+            } else if chosen {
+                (t.on_acc, fonts::MANROPE_EXTRABOLD)
+            } else if today {
+                (t.text, fonts::MANROPE_EXTRABOLD)
             } else {
-                t.text.scale_alpha(0.3)
+                (t.text, fonts::MANROPE)
             };
             let pressed = open.then(|| (c.on_day)(day));
+            let acc = look.accent.acc;
             cells.push(
                 cell(
                     button(
                         text(d.to_string())
                             .size(12.0)
-                            .font(fonts::MANROPE)
+                            .font(font)
                             .color(ink)
                             .width(Length::Fill)
                             .height(Length::Fill)
@@ -157,14 +170,26 @@ impl<'a, Message: Clone + 'a> From<Calendar<'a, Message>> for Element<'a, Messag
                     .height(CELL)
                     .padding(0)
                     .on_press_maybe(pressed)
-                    .style(move |_, status| button::Style {
-                        background: matches!(
-                            status,
-                            button::Status::Hovered | button::Status::Pressed
-                        )
-                        .then_some(t.sel.into()),
-                        border: Border::default().rounded(7.0),
-                        ..button::Style::default()
+                    .style(move |_, status| {
+                        let hovered =
+                            matches!(status, button::Status::Hovered | button::Status::Pressed);
+                        let background = if chosen {
+                            Some(acc.into())
+                        } else {
+                            hovered.then_some(t.sel.into())
+                        };
+                        // `.tod{box-shadow:inset 0 0 0 1.5px var(--acc)}`.
+                        let border = Border::default().rounded(7.0);
+                        let border = if today {
+                            border.color(acc).width(1.5)
+                        } else {
+                            border
+                        };
+                        button::Style {
+                            background,
+                            border,
+                            ..button::Style::default()
+                        }
                     })
                     .into(),
                 )
@@ -184,13 +209,6 @@ impl<'a, Message: Clone + 'a> From<Calendar<'a, Message>> for Element<'a, Messag
             weeks.push(iced::widget::Row::with_children(week).spacing(2).into());
         }
         grid = grid.extend(weeks);
-        let mut all = column![head, grid];
-        if let Some(line) = c.line {
-            all = all.push(
-                container(text(line).size(11.5).color(t.faint))
-                    .padding(Padding::default().top(6.0).left(2.0).right(2.0)),
-            );
-        }
-        container(all).padding([4, 6]).into()
+        column![head, grid].into()
     }
 }
