@@ -244,8 +244,13 @@ impl Icon {
     }
 }
 
-/// `icon` at `size` px, in `color`.
+/// `icon` at `size` px, rounded to a whole pixel, in `color`.
+///
+/// Rounded because wgpu, at scale 1, drew nothing for an icon between two
+/// pixels: the sidebar's "+" at 22 × 0.55 = 12.1 px was missing in the
+/// real window while tiny-skia's screenshots showed it (#153).
 pub fn icon<'a, Message: 'a>(icon: Icon, size: f32, color: Color) -> Element<'a, Message> {
+    let size = size.round();
     svg(icon.handle())
         .width(Length::Fixed(size))
         .height(Length::Fixed(size))
