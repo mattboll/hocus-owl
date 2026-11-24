@@ -502,7 +502,7 @@ svg{flex:none}
 .cal .cg button:hover{background:var(--sel)}
 .cal .cg button.ev{box-shadow:inset 0 0 0 1.5px var(--back);font-weight:800}
 .cal .cg button.pick{background:var(--acc);color:var(--onAcc);font-weight:800}
-.cal .cg button[disabled]{opacity:.3;pointer-events:none}
+.cal .cg button[disabled]{color:var(--faint);text-decoration:line-through;text-decoration-color:var(--ctlrim);pointer-events:none}
 .cal .cg button.tod:not(.pick){box-shadow:inset 0 0 0 1.5px var(--acc);font-weight:800}
 .cal .hrow{display:flex;gap:4px;align-items:center;padding:8px 0 0;border-top:1px solid var(--div);margin-top:6px}
 .cal .hc{all:unset;cursor:pointer;font-size:12.5px;font-weight:700;padding:5px 0;width:46px;text-align:center;border-radius:7px;background:var(--ctl);border:1px solid var(--ctlrim);font-variant-numeric:tabular-nums}
@@ -757,8 +757,8 @@ svg{flex:none}
 .sc.s6::after{content:"";position:absolute;top:-3px;right:-3px;width:8px;height:8px;border-radius:50%;background:var(--page);box-shadow:inset 0 0 0 2px var(--deskacc),0 0 0 2px var(--page)}
 .sc.s7{border-color:var(--deskacc);color:var(--text)}
 .sc.s7::after{content:"";position:absolute;top:-3px;right:-3px;width:8px;height:8px;border-radius:2px;background:var(--page);box-shadow:inset 0 0 0 2px var(--deskacc),0 0 0 2px var(--page)}
-.sc.later{opacity:.5;border-style:dashed}
-.sc.later:hover,.sc.later[aria-pressed="true"]{opacity:1}
+.sc.later{color:var(--dim);border-style:dashed}
+.sc.later:hover{color:var(--text)}
 .sleg{display:flex;gap:4px 12px;flex-wrap:wrap;font-size:11.5px;color:var(--faint)}
 .sleg span{display:flex;align-items:center;gap:6px;white-space:nowrap}
 .sleg i{width:8px;height:8px;border-radius:50%;background:var(--deskacc);display:inline-block}
@@ -3168,6 +3168,8 @@ const linkAt = e => { const l = e.target.closest && e.target.closest('[data-href
 ['mouseout', 'focusout'].forEach(ev => document.addEventListener(ev, e => { if (S && linkAt(e) && !(e.relatedTarget && e.relatedTarget.closest && e.relatedTarget.closest('[data-href]'))) { S.linkHover = null; renderStatus(); } }));
 let THEME = 'dark';
 try { THEME = localStorage.getItem('owl-mock-theme') || 'dark'; } catch (e) { /* no storage */ }
+// a link's theme (#…&t=light) is the first one painted, never a switch after the stored one
+{ const t = new URLSearchParams(location.hash.slice(1)).get('t'); if (t === 'dark' || t === 'light') THEME = t; }
 function setTheme(t) { THEME = t; document.documentElement.dataset.theme = t; try { localStorage.setItem('owl-mock-theme', t); } catch (e) { /* no storage */ } renderChrome(); }
 document.querySelectorAll('#themeSeg button').forEach(b => b.addEventListener('click', () => setTheme(b.dataset.theme)));
 
@@ -3246,7 +3248,6 @@ document.getElementById('win').addEventListener('pointerdown', () => { if (S) co
 // (&shot: a screenshot's resize keeps the popover open)
 const LH = new URLSearchParams(location.hash.slice(1));
 if (SC[+LH.get('s')]) start = +LH.get('s');
-if (['dark', 'light'].includes(LH.get('t'))) setTheme(LH.get('t'));
 choose(SC[start] ? start : 1);
 if (['s5', 's6', 's7', 'full'].includes(LH.get('v'))) setView(LH.get('v'));
 (LH.get('do') || '').split(',').filter(x => x !== '').forEach((i, k) => setTimeout(() => { const st = SC[S.scen].steps[+i]; if (st) st[1](); }, 900 + k * 900));
