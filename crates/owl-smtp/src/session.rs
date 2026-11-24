@@ -4,7 +4,7 @@
 //! time. One message per session, closed by `QUIT`.
 
 use std::future::Future;
-use std::net::Ipv4Addr;
+use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
@@ -53,6 +53,9 @@ pub struct Server {
     /// Only this certificate (DER), instead of the system's: the bench's
     /// responder.
     only: Option<Vec<u8>>,
+    /// Reached here instead of at the host's name, still verified as the
+    /// host: the bench's fault proxy in front of a real server.
+    through: Option<SocketAddr>,
     pub timeouts: Timeouts,
 }
 
@@ -64,6 +67,7 @@ impl Server {
             host: host.into(),
             port,
             only: None,
+            through: None,
             timeouts: Timeouts::default(),
         }
     }
@@ -76,6 +80,13 @@ impl Server {
     /// Verified by `certificate` (DER) alone: the bench's responder.
     pub fn trusting(mut self, certificate: Vec<u8>) -> Server {
         self.only = Some(certificate);
+        self
+    }
+
+    /// Reached at `addr`, its certificate still checked against its host:
+    /// the Gmail tests' fault proxy in front of `smtp.gmail.com`.
+    pub fn through(mut self, addr: SocketAddr) -> Server {
+        self.through = Some(addr);
         self
     }
 
@@ -136,13 +147,16 @@ pub async fn connect(
 ) -> Result<SmtpSession> {
     const DURING: &str = "connect";
     let within = server.timeouts.connect;
-    let tcp = timeout(
-        within,
-        TcpStream::connect((server.host.as_str(), server.port)),
-    )
-    .await
-    .map_err(|_| Error::new(Kind::DeadLink, DURING))?
-    .map_err(|e| Error::new(Kind::Offline(e.kind()), DURING))?;
+    let reach = async {
+        match server.through {
+            Some(addr) => TcpStream::connect(addr).await,
+            None => TcpStream::connect((server.host.as_str(), server.port)).await,
+        }
+    };
+    let tcp = timeout(within, reach)
+        .await
+        .map_err(|_| Error::new(Kind::DeadLink, DURING))?
+        .map_err(|e| Error::new(Kind::Offline(e.kind()), DURING))?;
     // Commands are short and each waits for its answer.
     tcp.set_nodelay(true)
         .map_err(|e| Error::new(Kind::Offline(e.kind()), DURING))?;
