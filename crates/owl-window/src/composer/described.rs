@@ -1,0 +1,121 @@
+//! The composer for screen readers (window-reading.md, section 13): its
+//! fields by their names (De, À, Cc, Cci, Objet, the message) with what
+//! they hold, each chip's ✕, the quote folded or not, the files, where
+//! the draft is, and its buttons, Envoyer saying why it waits.
+
+use owl_types::address;
+use owl_words::{composer as words, number};
+
+use super::{Composing, Line, Msg, view::Cx};
+use crate::a11y::{Acts, Node, Role, join};
+
+impl Composing {
+    /// The composer's node, once its draft is open.
+    pub fn accessible(&self, cx: Cx<'_>, acts: &mut Acts<Msg>) -> Option<Node> {
+        let draft = self.draft()?;
+        let lang = cx.lang;
+        let mut group = Node::new("composer", Role::Group, words::NAMED.get(lang));
+        let from = join(&[
+            draft.from.name.as_deref().unwrap_or_default(),
+            &draft.from.address,
+            &words::only_from(lang, cx.name()),
+        ]);
+        group =
+            group.child(Node::new("composer:from", Role::Label, words::FROM.get(lang)).value(from));
+        for line in Line::ALL.into_iter().filter(|l| draft.shows(*l)) {
+            let (label, named) = match line {
+                Line::To => (words::TO, words::ADD_TO),
+                Line::Cc => (words::CC, words::ADD_CC),
+                Line::Bcc => (words::BCC, words::ADD_BCC),
+            };
+            let key = format!("composer:{line:?}").to_lowercase();
+            let mut field = Node::new(key.clone(), Role::Group, label.get(lang));
+            for (n, p) in draft.recipients(line).iter().enumerate() {
+                let who = join(&[
+                    p.name.as_deref().unwrap_or_default(),
+                    &p.address,
+                    if address::valid(&p.address) {
+                        ""
+                    } else {
+                        words::INCOMPLETE.get(lang)
+                    },
+                ]);
+                let remove = Node::new(
+                    format!("{key}:{n}"),
+                    Role::Button,
+                    words::remove(lang, &who),
+                );
+                field = field.child(acts.click(remove, Msg::Remove(line, n)));
+            }
+            field = field.child(
+                Node::new(format!("{key}:field"), Role::TextField, named.get(lang))
+                    .value(draft.typing(line)),
+            );
+            group = group.child(field);
+        }
+        if !(draft.shows(Line::Cc) && draft.shows(Line::Bcc)) {
+            let more = Node::new("composer:cc-bcc", Role::Button, words::CC_BCC.get(lang));
+            group = group.child(acts.click(more, Msg::CcBcc));
+        }
+        group = group.child(
+            Node::new(
+                "composer:subject",
+                Role::TextField,
+                words::SUBJECT.get(lang),
+            )
+            .value(draft.subject.clone()),
+        );
+        group = group.child(
+            Node::new(
+                "composer:text",
+                Role::TextField,
+                words::TEXT_NAMED.get(lang),
+            )
+            .value(draft.text()),
+        );
+        if let Some(quote) = &draft.quote {
+            let mut node = Node::new("composer:quote", Role::Button, quote.who.clone())
+                .expanded(draft.quote_open);
+            if draft.quote_open {
+                node = node.describe(quote.text.clone());
+            }
+            group = group.child(acts.click(node, Msg::Quote));
+        }
+        for a in &draft.attachments {
+            let name = join(&[&a.name, &number::size(lang, a.size)]);
+            let remove = Node::new(
+                format!("composer:file:{}", a.id),
+                Role::Button,
+                words::remove(lang, &name),
+            );
+            group = group.child(acts.click(remove, Msg::Detach(a.id)));
+        }
+        if let Some(said) = draft.said() {
+            group = group.child(Node::new("composer:said", Role::Status, said).polite());
+        }
+        let (_, kept) = draft.kept(cx);
+        group = group.child(Node::new("composer:kept", Role::Status, kept).polite());
+        if draft.refused().is_some() {
+            let retry = Node::new("composer:retry", Role::Button, words::RETRY.get(lang));
+            group = group.child(acts.click(retry, Msg::Retry));
+        }
+        for (key, label, msg) in [
+            ("attach", words::ATTACH, Msg::Attach),
+            ("discard", words::DISCARD, Msg::Discard),
+            ("close", words::CLOSE, Msg::Close),
+        ] {
+            let button = Node::new(format!("composer:{key}"), Role::Button, label.get(lang));
+            group = group.child(acts.click(button, msg));
+        }
+        let why = draft.why_not(lang, cx.gmail());
+        let mut send = Node::new("composer:send", Role::Button, words::SEND.get(lang))
+            .disabled(why.is_some() || draft.sending());
+        if let Some(why) = why {
+            send = send.describe(why);
+            group = group.child(send);
+        } else {
+            group = group.child(acts.click(send, Msg::Send));
+        }
+        Some(group)
+    }
+}

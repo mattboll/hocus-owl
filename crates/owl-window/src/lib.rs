@@ -6,6 +6,7 @@
 pub mod a11y;
 pub mod app;
 pub mod clock;
+pub mod composer;
 pub mod desktop;
 pub mod fonts;
 pub mod later;

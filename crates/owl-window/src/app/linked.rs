@@ -194,9 +194,10 @@ impl Window {
                 self.on_gesture(&gesture);
                 Task::none()
             }
-            // The composer and the outbox's bar come with tickets 10 and
-            // 11; the rows follow the store through `changed`.
-            Event::Draft(_) | Event::Outbox(_) => Task::none(),
+            // The composer's foot; the rows follow the store through
+            // `changed`. The outbox's bar comes with ticket 11.
+            Event::Draft(draft) => self.on_composer(crate::composer::Msg::Changed(*draft)),
+            Event::Outbox(_) => Task::none(),
         }
     }
 

@@ -6,6 +6,7 @@
 //! [`view`], told to screen readers in [`described`], its keys in
 //! [`keys`].
 
+mod composing;
 mod described;
 mod keys;
 mod linked;
@@ -23,6 +24,7 @@ use owl_words::{Lang, window};
 
 use crate::a11y;
 use crate::clock::Clock;
+use crate::composer::{self, Composing};
 use crate::desktop::{Desktop, google};
 use crate::link::{self, Connection, Daemon, LinkEvent, Setup};
 use crate::list::{self, List, Place};
@@ -119,6 +121,8 @@ pub enum Message {
     A11y(A11yMsg),
     /// Triage: its keys, its gestures' answers, the toast.
     Triage(crate::triage::Msg),
+    /// The composer's: opened with [`composer::Msg::Open`].
+    Composer(composer::Msg),
 }
 
 /// What comes of the accessibility bridge.
@@ -169,6 +173,7 @@ pub struct Window {
     describes: bool,
     accessible: Option<Accessible>,
     triage: triaging::Triaging,
+    composing: Composing,
 }
 
 impl Window {
@@ -210,6 +215,7 @@ impl Window {
             describes: false,
             accessible: None,
             triage: triaging::Triaging::default(),
+            composing: Composing::default(),
         };
         (window, Task::none())
     }
@@ -362,6 +368,7 @@ impl Window {
                 _ => None,
             }));
         }
+        all.push(self.composer_keys());
         // Frames only while a spinner turns.
         if !self.narrow() && self.sidebar.spinning(&self.side_context(self.look())) {
             all.push(
@@ -443,6 +450,12 @@ impl Window {
                 if self.triage_modal() =>
             {
                 Task::none()
+            }
+            Message::Composer(msg) => self.on_composer(msg),
+            Message::Reader(reader::Msg::Compose(msg)) => self.on_composer(*msg),
+            // Escape, out of the composer's fields: it closes.
+            Message::List(list::Message::Key(list::Key::Back)) if self.composing.is_open() => {
+                self.on_composer(composer::Msg::Close)
             }
             Message::List(list::Message::Later(msg)) | Message::Reader(reader::Msg::Later(msg)) => {
                 self.on_triage(crate::triage::Msg::Later(msg))
@@ -580,6 +593,14 @@ impl Window {
             return Task::none();
         }
         self.followed = Some(now.clone());
+        // Another conversation opened: the composer closes, its draft
+        // kept, unless it answers that one.
+        let closed = match (&now, self.composing.conversation()) {
+            (Some((_, opened)), answers) if answers != Some(opened.conversation) => {
+                self.on_composer(composer::Msg::Close)
+            }
+            _ => Task::none(),
+        };
         let opened = now.and_then(|(account, opened)| {
             let store = self.store(&account)?.clone();
             Some((account, store, opened))
@@ -601,7 +622,7 @@ impl Window {
         let cx = reader_cx(self.lang, &self.link, &self.accounts, account.as_ref());
         let shown = self.reader.show(opened, &cx).map(Message::Reader);
         let found = self.reader.find(found, &cx).map(Message::Reader);
-        Task::batch([shown, found])
+        Task::batch([closed, shown, found])
     }
 
     fn on_sidebar(&mut self, message: sidebar::Message) -> Task<Message> {

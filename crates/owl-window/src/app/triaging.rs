@@ -25,7 +25,7 @@ pub(super) struct Triaging {
     star: bool,
     shift: bool,
     /// What the window said of each record it toasted, for "Annulé : …".
-    said: HashMap<(AccountId, i64), String>,
+    pub(super) said: HashMap<(AccountId, i64), String>,
     /// The agents' records already toasted.
     seen: HashSet<(AccountId, i64)>,
     /// An account back from offline, and the gestures that waited.

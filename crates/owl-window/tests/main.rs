@@ -6,6 +6,7 @@ mod accounts;
 mod atspi;
 mod budget;
 mod common;
+mod composer;
 mod driven;
 mod later;
 mod link;

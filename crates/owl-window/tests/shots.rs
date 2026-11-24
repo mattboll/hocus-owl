@@ -2522,3 +2522,145 @@ async fn the_later_the_trash_and_the_folds() {
         }
     }
 }
+
+/// The composer (writing.md, section 2), beside the mockup's "Au Sprint
+/// 7": a new message (its scenario 34), a reply to all with a PDF under
+/// its conversation, its quote unfolded (scenario 19, taller to reach
+/// it), and an incomplete address with Envoyer saying why on hover.
+#[tokio::test]
+#[ignore = "the maintainer's screenshots: OWL_SHOTS=<folder> … --run-ignored only"]
+async fn the_composer() {
+    use std::time::Duration;
+
+    use owl_link::{DraftFieldsLine, Person};
+    use owl_types::DraftMode;
+    use owl_window::composer::{Msg, Open};
+    use owl_window::list::{self, Spot};
+
+    use crate::common::{linked_in, new_draft};
+    use crate::composer::{Pump, conversation_of, mail, person, reply_all};
+
+    let dir = shots();
+    for scheme in [Scheme::Light, Scheme::Dark] {
+        for lang in Lang::ALL {
+            let suffix = format!("{}-{}", scheme_name(scheme), lang.code());
+            let bench = Bench::new();
+            bench.configure_world();
+            let ids = bench.seed_world("travail", "alex.martin@ondine.example");
+            let names: Vec<(String, owl_types::LocalId)> =
+                owl_bench::fixture_messages("world/travail")
+                    .iter()
+                    .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
+                    .zip(ids)
+                    .collect();
+            let (mut window, fake, _link) = linked_in(
+                &bench,
+                lang,
+                scheme,
+                owl_window::desktop::Desktop::none(),
+                vec![(id("travail"), up_to_date())],
+                owl_window::clock::Clock::mockup(),
+            )
+            .await;
+            let mut pump = Pump::new();
+            let look = window.look();
+            let quiet = Duration::from_millis(300);
+
+            // A new message, as scenario 34 leaves it.
+            fake.open_as(owl_link::DraftAnswer {
+                fields: DraftFieldsLine {
+                    to: vec![person("Claire Dumas", "claire.dumas@ondine.example")],
+                    subject: say(lang, "Salle pour jeudi", "Room for Thursday"),
+                    text: say(lang, "Bonjour", "Hello"),
+                    ..DraftFieldsLine::default()
+                },
+                ..new_draft(DraftMode::New)
+            });
+            pump.send(
+                &mut window,
+                Message::Composer(Msg::Open(Open::new(id("travail")))),
+            );
+            pump.settle(&mut window, quiet).await;
+            shoot(
+                &dir,
+                &format!("composer-new-{suffix}"),
+                (1280.0, 800.0),
+                look,
+                window.view(),
+            );
+
+            // An address left incomplete: Envoyer waits and says why.
+            fake.open_as(owl_link::DraftAnswer {
+                fields: DraftFieldsLine {
+                    to: vec![
+                        person("Claire Dumas", "claire.dumas@ondine.example"),
+                        Person {
+                            name: None,
+                            address: "gerard@verrieres".to_owned(),
+                        },
+                    ],
+                    subject: say(lang, "Salle pour jeudi", "Room for Thursday"),
+                    text: say(lang, "Bonjour", "Hello"),
+                    ..DraftFieldsLine::default()
+                },
+                ..new_draft(DraftMode::New)
+            });
+            pump.send(
+                &mut window,
+                Message::Composer(Msg::Open(Open::new(id("travail")))),
+            );
+            pump.settle(&mut window, quiet).await;
+            let send = {
+                let mut ui = crate::common::simulator(&window, (1280.0, 800.0));
+                ui.find(owl_words::composer::SEND.get(lang))
+                    .unwrap()
+                    .visible_bounds()
+                    .unwrap()
+                    .center()
+            };
+            shoot_at(
+                &dir,
+                &format!("composer-incomplete-{suffix}"),
+                (1280.0, 800.0),
+                look,
+                window.view(),
+                Some(send),
+            );
+
+            // Gérard's mail answered to all, with the PDF, under its
+            // conversation; the quote unfolded.
+            let lenoir = mail(&names, "inbox-01-");
+            let conversation = conversation_of(&window, lenoir).await;
+            pump.send(
+                &mut window,
+                Message::List(list::Message::Press(Spot::Conversation(conversation))),
+            );
+            pump.settle(&mut window, quiet).await;
+            let mut answer = reply_all(conversation, lenoir);
+            answer.fields.text = say(
+                lang,
+                "Bonjour Gérard,\n\nVoici la version 3 du devis : la maintenance commence à la mise en ligne, et le planning part d'une validation des maquettes au 15 décembre.\n\nBien à vous,\nAlex",
+                "Hello Gérard,\n\nHere is version 3 of the quote: maintenance starts at launch, and the schedule starts from the mockups approved on 15 December.\n\nBest regards,\nAlex",
+            );
+            fake.open_as(answer);
+            pump.send(
+                &mut window,
+                Message::Composer(Msg::Open(Open::reply_all(
+                    id("travail"),
+                    conversation,
+                    Some(lenoir),
+                ))),
+            );
+            pump.settle(&mut window, quiet).await;
+            pump.send(&mut window, Message::Composer(Msg::Quote));
+            pump.settle(&mut window, quiet).await;
+            shoot(
+                &dir,
+                &format!("composer-reply-all-{suffix}"),
+                (1280.0, 1500.0),
+                look,
+                window.view(),
+            );
+        }
+    }
+}

@@ -1,0 +1,367 @@
+//! `Composer`: the frame a mail is written in (writing.md, section 2; the
+//! mockup's `.comp`): under a conversation, a card in the account's line;
+//! alone (a new message), the reader's whole pane, headed "Nouveau
+//! message · <compte>". Its lines (De, À, Cc, Cci, Objet: a label and what
+//! it holds), the text and what follows it (the folded quote, the
+//! attachments), and its foot: where the draft is, then its buttons.
+
+use iced::widget::{Space, button, column, container, row, scrollable, stack, text};
+use iced::{Alignment, Border, Element, Length, Padding, Shadow, Vector};
+
+use crate::fonts;
+use crate::theme::Look;
+use crate::ui::banner::rule;
+use crate::ui::icon::{Icon, icon};
+
+/// The label's column (`.c-f`'s grid).
+const LABEL: f32 = 56.0;
+
+pub struct Composer<'a, Message> {
+    look: Look,
+    full: bool,
+    head: Option<String>,
+    lines: Vec<Element<'a, Message>>,
+    body: Vec<Element<'a, Message>>,
+    foot: Option<Element<'a, Message>>,
+}
+
+pub fn composer<'a, Message>(look: Look) -> Composer<'a, Message> {
+    Composer {
+        look,
+        full: false,
+        head: None,
+        lines: Vec::new(),
+        body: Vec::new(),
+        foot: None,
+    }
+}
+
+impl<'a, Message: 'a> Composer<'a, Message> {
+    /// Alone in the pane, without its card (`.reader.full .comp`).
+    pub fn full(mut self, full: bool) -> Self {
+        self.full = full;
+        self
+    }
+
+    /// Its heading: "Nouveau message · Travail".
+    pub fn head(mut self, words: impl Into<String>) -> Self {
+        self.head = Some(words.into());
+        self
+    }
+
+    /// A line: its label, what it holds.
+    pub fn line(
+        mut self,
+        label: impl Into<String>,
+        content: impl Into<Element<'a, Message>>,
+    ) -> Self {
+        let t = self.look.t;
+        let line = row![
+            text(label.into())
+                .size(12.5)
+                .font(fonts::MANROPE_SEMIBOLD)
+                .color(t.faint)
+                .width(LABEL),
+            container(content.into()).width(Length::Fill),
+        ]
+        .spacing(8)
+        .align_y(Alignment::Center);
+        self.lines.push(
+            column![
+                container(line)
+                    .width(Length::Fill)
+                    .padding(Padding::from([6.0, 14.0])),
+                rule(t.div),
+            ]
+            .into(),
+        );
+        self
+    }
+
+    /// Under the lines: the text, then what follows it.
+    pub fn push(mut self, element: impl Into<Element<'a, Message>>) -> Self {
+        self.body.push(element.into());
+        self
+    }
+
+    pub fn foot(mut self, foot: impl Into<Element<'a, Message>>) -> Self {
+        self.foot = Some(foot.into());
+        self
+    }
+}
+
+impl<'a, Message: 'a> From<Composer<'a, Message>> for Element<'a, Message> {
+    fn from(c: Composer<'a, Message>) -> Self {
+        let t = c.look.t;
+        let mut inside = column![];
+        if let Some(head) = c.head {
+            // The mockup's `.c-new`, on its quiet band.
+            let soft = t.soft;
+            inside = inside.push(
+                container(
+                    text(head)
+                        .size(17.0)
+                        .line_height(1.2)
+                        .font(fonts::MANROPE_EXTRABOLD)
+                        .color(t.dim),
+                )
+                .width(Length::Fill)
+                .padding(Padding {
+                    top: 2.0,
+                    right: 2.0,
+                    bottom: 8.0,
+                    left: 2.0,
+                })
+                .style(move |_| container::Style {
+                    background: Some(soft.into()),
+                    ..container::Style::default()
+                }),
+            );
+        }
+        for line in c.lines {
+            inside = inside.push(line);
+        }
+        inside = inside.push(column(c.body).padding(Padding::from([4.0, 0.0])));
+        if c.full {
+            // Alone, the foot stays at the pane's bottom, a long text
+            // scrolling above it.
+            inside = column![scrollable(inside).height(Length::Fill)];
+        }
+        if let Some(foot) = c.foot {
+            inside = inside.push(rule(t.div));
+            inside = inside.push(
+                container(foot)
+                    .width(Length::Fill)
+                    .padding(Padding::from([10.0, 14.0])),
+            );
+        }
+        let (win, paper, line, shadow) = (t.win, t.paper, c.look.accent.line, t.shadow);
+        if c.full {
+            return container(inside)
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .style(move |_| container::Style {
+                    background: Some(paper.into()),
+                    ..container::Style::default()
+                })
+                .into();
+        }
+        container(inside)
+            .width(Length::Fill)
+            .style(move |_| container::Style {
+                background: Some(win.into()),
+                border: Border::default().rounded(14.0).color(line).width(1.0),
+                shadow: Shadow {
+                    color: shadow,
+                    offset: Vector::new(0.0, 10.0),
+                    blur_radius: 30.0,
+                },
+                ..container::Style::default()
+            })
+            .into()
+    }
+}
+
+/// Where the draft is, as the foot's start says it (`.c-saved`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kept {
+    /// Saved: the green dot.
+    Saved,
+    /// Being saved: the waiting dot.
+    Saving,
+    /// Not saved: the warning's colour.
+    Refused,
+}
+
+/// The foot (`.c-foot`): where the draft is, then the buttons, the last
+/// the main one.
+pub fn foot<'a, Message: 'a>(
+    look: Look,
+    kept: Kept,
+    words: impl Into<String>,
+    buttons: Vec<Element<'a, Message>>,
+) -> Element<'a, Message> {
+    let t = look.t;
+    let (dot, ink) = match kept {
+        Kept::Saved => (t.back, t.faint),
+        Kept::Saving => (t.wait, t.faint),
+        Kept::Refused => (t.stuck, t.stuck_t),
+    };
+    let said = row![
+        container(Space::new().width(6).height(6)).style(move |_| container::Style {
+            background: Some(dot.into()),
+            border: Border::default().rounded(3.0),
+            ..container::Style::default()
+        }),
+        text(words.into())
+            .size(12.0)
+            .font(fonts::MANROPE)
+            .color(ink),
+    ]
+    .spacing(6)
+    .align_y(Alignment::Center);
+    let mut foot = row![container(said).width(Length::Fill)]
+        .spacing(8)
+        .align_y(Alignment::Center);
+    for b in buttons {
+        foot = foot.push(b);
+    }
+    foot.into()
+}
+
+/// A line under the foot's buttons in the warning's colour: why the
+/// message did not go, a file not attached.
+pub fn said<'a, Message: 'a>(look: Look, words: impl Into<String>) -> Element<'a, Message> {
+    container(
+        text(words.into())
+            .size(12.5)
+            .line_height(1.4)
+            .font(fonts::MANROPE_SEMIBOLD)
+            .color(look.t.stuck_t),
+    )
+    .padding(Padding::from([0.0, 16.0]).bottom(10.0))
+    .into()
+}
+
+/// The quote folded (`.c-quote`): a chevron and its one line, which
+/// unfolds it.
+pub fn quote_line<'a, Message: Clone + 'a>(
+    look: Look,
+    words: impl Into<String>,
+    on_press: Message,
+) -> Element<'a, Message> {
+    let t = look.t;
+    let (faint, text2) = (t.faint, t.text2);
+    let words = words.into();
+    button(
+        row![
+            icon(Icon::Chevron, 12.0, faint),
+            text(words).size(12.5).font(fonts::MANROPE).color(faint),
+        ]
+        .spacing(6)
+        .align_y(Alignment::Center),
+    )
+    .padding(0)
+    .on_press(on_press)
+    .style(move |_, status| button::Style {
+        text_color: if matches!(status, button::Status::Hovered) {
+            text2
+        } else {
+            faint
+        },
+        ..button::Style::default()
+    })
+    .into()
+}
+
+/// The quote unfolded (`.c-qt`): its heading line, then its text, read
+/// only, under a rule at its left; pressed, it folds again.
+pub fn quote<'a, Message: Clone + 'a>(
+    look: Look,
+    heading: impl Into<String>,
+    quoted: impl Into<String>,
+    on_press: Message,
+) -> Element<'a, Message> {
+    let t = look.t;
+    let words = |s: String| {
+        text(s)
+            .size(14.0)
+            .line_height(1.5)
+            .font(fonts::LITERATA)
+            .color(t.dim)
+    };
+    let rim = t.ctlrim;
+    // The text sizes the block; the rule, a layer over it, takes its
+    // height (a row would give it none).
+    let block = stack![
+        container(column![words(heading.into()), words(quoted.into())])
+            .width(Length::Fill)
+            .padding(Padding::default().left(14.0)),
+        container(Space::new().width(2).height(Length::Fill)).style(move |_| {
+            container::Style {
+                background: Some(rim.into()),
+                ..container::Style::default()
+            }
+        }),
+    ];
+    button(block)
+        .padding(0)
+        .on_press(on_press)
+        .style(|_, _| button::Style::default())
+        .into()
+}
+
+/// An attached file (the mockup's `.c-att .rc`): the clip, its name cut in
+/// its middle, its size, ✕ to take it off.
+pub fn file<'a, Message: Clone + 'a>(
+    look: Look,
+    name: impl Into<String>,
+    size: impl Into<String>,
+    on_remove: Option<Message>,
+) -> Element<'a, Message> {
+    let t = look.t;
+    let mut content = row![
+        icon(Icon::Clip, 13.0, t.text2),
+        container(
+            crate::ui::text(name.into())
+                .size(12.5)
+                .font(fonts::MANROPE_SEMIBOLD)
+                .color(t.text)
+                .middle()
+        )
+        .max_width(260),
+        text(size.into())
+            .size(12.5)
+            .font(fonts::MANROPE)
+            .color(t.faint),
+    ]
+    .spacing(6)
+    .align_y(Alignment::Center);
+    let (faint, hover, ink) = (t.faint, t.hover, t.text);
+    content = content.push(
+        button(container(icon(Icon::X, 10.0, faint)).center(16))
+            .padding(0)
+            .on_press_maybe(on_remove)
+            .style(move |_, status| button::Style {
+                background: matches!(status, button::Status::Hovered).then(|| hover.into()),
+                text_color: ink,
+                border: Border::default().rounded(8.0),
+                ..button::Style::default()
+            }),
+    );
+    let (background, rim) = (t.soft, t.rim);
+    container(content)
+        .padding(Padding {
+            top: 3.0,
+            right: 3.0,
+            bottom: 3.0,
+            left: 8.0,
+        })
+        .style(move |_| container::Style {
+            background: Some(background.into()),
+            border: Border::default().rounded(14.0).color(rim).width(1.0),
+            ..container::Style::default()
+        })
+        .into()
+}
+
+/// The text's frame: the margins of the mockup's `.c-body`.
+pub fn body<'a, Message: 'a>(editor: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
+    container(editor.into())
+        .width(Length::Fill)
+        .padding(Padding::from([4.0, 0.0]))
+        .into()
+}
+
+/// What follows the text, at its margins (`.c-quote`, `.c-att`).
+pub fn below<'a, Message: 'a>(element: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
+    container(element.into())
+        .width(Length::Fill)
+        .padding(Padding {
+            top: 0.0,
+            right: 16.0,
+            bottom: 10.0,
+            left: 16.0,
+        })
+        .into()
+}
