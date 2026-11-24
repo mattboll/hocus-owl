@@ -971,7 +971,7 @@ impl Window {
     fn side_context(&self, look: Look) -> sidebar::Context<'_> {
         let (drafts, waiting) = match &self.current {
             Some(account) => (
-                self.sending.drafts(account),
+                self.sending.draft_count(account),
                 self.sending.waiting(account).len() as u64,
             ),
             None => (0, 0),

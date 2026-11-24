@@ -1216,7 +1216,7 @@ impl<'s, S: Storage> Sender<'s, S> {
 /// Whether the sender sends this record now: drafts' come with Sprint
 /// 7's sender (writing.md, section 4).
 fn sendable(record: &Record) -> bool {
-    !record.kind.drafts()
+    !record.kind.names_a_draft()
 }
 
 /// Where a plain server's message goes for what is still to send: a Plus

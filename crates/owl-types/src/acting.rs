@@ -121,7 +121,7 @@ impl GestureKind {
     }
 
     /// A draft's record: it names a draft, not messages.
-    pub fn drafts(self) -> bool {
+    pub fn names_a_draft(self) -> bool {
         matches!(
             self,
             GestureKind::CreateDraft

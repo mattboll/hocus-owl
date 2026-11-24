@@ -198,7 +198,7 @@ impl Sending {
     }
 
     /// `account`'s drafts: Brouillons' count.
-    pub fn drafts(&self, account: &AccountId) -> u64 {
+    pub fn draft_count(&self, account: &AccountId) -> u64 {
         self.kept(account).map_or(0, |k| k.drafts.len() as u64)
     }
 

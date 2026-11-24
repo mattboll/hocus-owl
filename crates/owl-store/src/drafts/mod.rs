@@ -927,7 +927,7 @@ impl Store {
     /// The drafts, then the outbox's entries, the change feed names after
     /// `after`, each once, in the order of its first change there: the
     /// link's `draft` and `outbox` events.
-    pub fn drafts_changed_since(
+    pub fn drafts_and_entries_changed_since(
         &self,
         after: i64,
     ) -> Result<(Vec<DraftId>, Vec<OutboxId>), StoreError> {

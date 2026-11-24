@@ -294,7 +294,7 @@ pub enum UndoneHow {
 /// undone, so nothing is undone blind (section 5).
 impl fmt::Display for Undone {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        if self.kind.drafts() {
+        if self.kind.names_a_draft() {
             write!(f, "Undone: a draft {}", words(self.kind))?;
         } else {
             let n = self.conversations;
@@ -363,7 +363,7 @@ impl Store {
         undoable: Undoable,
     ) -> Result<Recorded, GestureError> {
         let kind = gesture.kind;
-        if kind.drafts() {
+        if kind.names_a_draft() {
             return Err(Refusal::NotAGesture(kind).into());
         }
         let tx = self
@@ -585,7 +585,7 @@ impl Store {
             later::end_on_top(&tx, &conversations)?;
         }
         let how = match record.state {
-            _ if record.kind.drafts() => {
+            _ if record.kind.names_a_draft() => {
                 let (how, new) = crate::drafts::undo(tx, who, &record)?;
                 if let Some(new) = new {
                     hook(Step::GestureRecorded)

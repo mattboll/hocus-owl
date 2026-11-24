@@ -695,7 +695,7 @@ impl Changed<'_> {
             return;
         }
         self.tell_gestures(store, after, &mut told.records);
-        self.tell_drafts(store, after, &mut told);
+        self.tell_drafts_and_entries(store, after, &mut told);
     }
 
     /// A `gesture` event for each record the feed names after `after`,
@@ -732,8 +732,8 @@ impl Changed<'_> {
 
     /// A `draft` event for each draft, and an `outbox` event for each
     /// entry, the feed names after `after`, when not what was last told.
-    fn tell_drafts(&self, store: &Store, after: i64, told: &mut Told) {
-        let (drafts, entries) = match store.drafts_changed_since(after) {
+    fn tell_drafts_and_entries(&self, store: &Store, after: i64, told: &mut Told) {
+        let (drafts, entries) = match store.drafts_and_entries_changed_since(after) {
             Ok(changed) => changed,
             Err(e) => {
                 tracing::error!(error = %e, "reading the drafts changed");
