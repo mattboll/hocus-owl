@@ -63,13 +63,14 @@ pub(crate) fn key_of(db: &Connection, draft: DraftId) -> Result<Option<i64>, Sto
     .map_err(StoreError::sqlite("reading a draft's conversation"))
 }
 
-/// The conversations holding a draft the user sees: a row's chip
-/// ("brouillon en cours"), on its third line.
+/// The conversations holding one of our drafts the user sees: a row's
+/// chip ("brouillon en cours"), on its third line, which opens it. A
+/// draft written elsewhere has no chip yet (the MVP cut: its chips wait
+/// for drafts on the server).
 pub(crate) fn drafted_conversations(db: &Connection) -> Result<HashSet<i64>, StoreError> {
     let sql = format!(
         "SELECT {KEY} FROM drafts d
-         WHERE d.state IN ('open', 'closed', 'conflict', 'gone_elsewhere')
-         UNION SELECT coalesce(m.thread, -m.id) FROM messages m WHERE {ELSEWHERE}"
+         WHERE d.state IN ('open', 'closed', 'conflict', 'gone_elsewhere')"
     );
     let keys: Vec<Option<i64>> = db
         .prepare_cached(&sql)
