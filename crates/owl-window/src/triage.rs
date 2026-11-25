@@ -7,7 +7,7 @@ use std::collections::HashSet;
 use std::hash::Hash;
 use std::time::{Duration, Instant};
 
-use owl_link::{CallError, GestureAnswer, Problem, UndoAnswer};
+use owl_link::{GestureAnswer, Problem, UndoAnswer};
 use owl_types::{AccountId, Actor, GestureKind};
 use owl_words::{Count, Lang, number, toast as words};
 
@@ -340,14 +340,6 @@ pub fn undone(lang: Lang, what: &str) -> String {
         None => String::new(),
     };
     words::undone(lang, lowered)
-}
-
-/// A request's failure as a problem with a code, for its words.
-pub fn problem(error: CallError) -> Problem {
-    match error {
-        CallError::Answer(problem) => problem,
-        CallError::Link(e) => Problem::new("other", e.to_string()),
-    }
 }
 
 /// What a list or the search's results have checked (section 6): the

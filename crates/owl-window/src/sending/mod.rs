@@ -601,7 +601,7 @@ fn ask(cx: &Ctx<'_>, account: AccountId, entry: i64, action: OutboxAction) -> Ta
             client
                 .outbox(account, OutboxId(entry), action)
                 .await
-                .map_err(crate::triage::problem)
+                .map_err(crate::words::problem)
         },
         move |answer| Msg::Done {
             account: told.clone(),
