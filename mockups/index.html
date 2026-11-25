@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>hocus-owl, maquette 2 : la lecture (Sprint 5)</title>
+<title>hocus-owl, maquette 2 : Sprints 5 à 8</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,500;0,7..72,600;1,7..72,400&family=Unbounded:wght@500;600&family=Martian+Mono:wght@300;400&display=swap">
@@ -689,6 +689,59 @@ svg{flex:none}
 .fade{border-top:1px dashed var(--ctlrim);font-size:11px;color:var(--faint);text-align:center;padding-top:6px;margin-top:auto}
 .quiet{font-size:11.5px;color:var(--text2);background:rgba(143,179,255,.14);border-radius:8px;padding:5px 8px;line-height:1.35}
 
+/* ---------- Sprint 8: daily use ---------- */
+.sc.s8{border-color:var(--deskacc);color:var(--text)}
+.sc.s8::after{content:"";position:absolute;top:-3px;right:-3px;width:7px;height:7px;background:var(--deskacc);transform:rotate(45deg);box-shadow:0 0 0 2px var(--page)}
+.sleg i.s8{border-radius:1px;width:7px;height:7px;transform:rotate(45deg)}
+.win.closed{display:none}
+.closedn{position:absolute;left:22px;top:22px;right:560px;z-index:4;display:flex;flex-direction:column;gap:10px;align-items:flex-start}
+.closedn .mknote{white-space:normal;line-height:1.45;padding:6px 10px;font-size:12px}
+.tic .owlmk{display:block}
+.traytip{position:relative;margin-top:6px;background:var(--toast);color:var(--toastText);border-radius:9px;padding:8px 10px;font-size:12px;line-height:1.45;box-shadow:0 10px 30px rgba(0,0,0,.35)}
+.traytip b{display:block;font-weight:800}
+.traytip::before{content:"";position:absolute;top:-5px;left:14px;width:10px;height:10px;background:var(--toast);transform:rotate(45deg)}
+.tipf{position:fixed;z-index:300;background:var(--toast);color:var(--toastText);font-size:12px;font-weight:600;line-height:1.3;padding:6px 9px;border-radius:8px;box-shadow:0 10px 30px rgba(0,0,0,.35);pointer-events:none;white-space:nowrap;display:flex;gap:8px;align-items:center}
+.tipf kbd{color:var(--toastText);border-color:rgba(255,255,255,.3);background:rgba(255,255,255,.1)}
+.tipf::after{content:"";position:absolute;left:var(--ax,50%);bottom:-4px;width:8px;height:8px;margin-left:-4px;background:var(--toast);transform:rotate(45deg)}
+.row.hovon .hov{opacity:1;pointer-events:auto}
+.mbody .ml{color:var(--accT);text-decoration:underline;text-underline-offset:2px;cursor:pointer;font-weight:600}
+.c-left{display:flex;gap:7px;align-items:center;font-size:12.5px;color:var(--text2);padding:6px 10px;border-radius:8px;background:var(--soft);border:1px solid var(--rim);margin:0 0 8px;align-self:flex-start}
+.c-left svg{color:var(--dim)}
+.fromsel{all:unset;cursor:pointer;display:inline-flex;gap:6px;align-items:center;font-weight:700;color:var(--text);border:1px solid var(--ctlrim);background:var(--ctl);border-radius:7px;padding:2px 8px}
+.fromsel:hover{background:var(--hover)}
+.fromwrap{position:relative;display:inline-flex;gap:8px;align-items:center;flex-wrap:wrap}
+.frommenu{position:absolute;left:0;top:calc(100% + 4px);z-index:8;background:var(--menu);border:1px solid var(--rim);border-radius:10px;box-shadow:0 12px 30px var(--shadow);padding:4px;display:flex;flex-direction:column;min-width:260px}
+.frommenu button{all:unset;cursor:pointer;display:flex;gap:9px;align-items:center;padding:7px 9px;border-radius:7px;font-size:13px}
+.frommenu button:hover,.frommenu button[aria-checked="true"]{background:var(--sel)}
+.frommenu i{width:9px;height:9px;border-radius:50%;flex:none}
+.frommenu span{color:var(--dim);font-size:12px}
+.frommenu em{font-style:normal;color:var(--faint);font-size:12px;padding:6px 9px 4px}
+/* the owl's page (#82): the variants at their real sizes */
+.owlp{position:absolute;inset:0;z-index:65;background:var(--page2);overflow:auto;padding:18px 20px 30px;color:var(--text)}
+.owlp h2{margin:0;font-size:20px}
+.owlp .oh{display:flex;justify-content:space-between;gap:14px;align-items:flex-start;flex-wrap:wrap;margin-bottom:6px}
+.owlp .oh p{margin:4px 0 0;color:var(--dim);font-size:13px;max-width:780px;line-height:1.5}
+.owlp section{border:1px solid var(--rim);border-radius:14px;padding:12px 14px 14px;margin-top:12px;background:var(--card)}
+.owlp section.cur{box-shadow:0 0 0 2px var(--deskacc)}
+.owlp .ovh{display:flex;gap:10px 16px;align-items:baseline;flex-wrap:wrap;margin-bottom:10px}
+.owlp .ovh b{font-size:15px}
+.owlp .ovh span{color:var(--text2);font-size:13px;flex:1;min-width:260px}
+.owlp .ovh .sprb{flex:none;min-width:0;color:var(--onAcc)}
+.owlp .ovg{display:flex;gap:12px;flex-wrap:wrap;align-items:stretch}
+.owlp .strip{border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:8px;min-width:250px}
+.owlp .strip.dk{background:#0E111C;color:#C9D0DC;border:1px solid #2A3142}
+.owlp .strip.lt{background:#FFFFFF;color:#2A3142;border:1px solid #C9CFDA}
+.owlp .strip .cap{font-size:11px;font-weight:700;letter-spacing:.04em}
+.owlp .sz{display:flex;gap:14px;align-items:flex-end}
+.owlp .sz figure{margin:0;display:flex;flex-direction:column;align-items:center;gap:4px}
+.owlp .sz figcaption{font-size:10.5px;opacity:.85;font-variant-numeric:tabular-nums}
+.owlp .zm{display:flex;gap:10px;align-items:flex-end}
+.owlp canvas{image-rendering:pixelated;border-radius:4px;display:block}
+.owlp .ctx{display:flex;gap:14px;align-items:flex-end;padding:10px 12px;border-radius:10px;border:1px dashed var(--ctlrim)}
+.owlp .ctx figure{margin:0;display:flex;flex-direction:column;align-items:center;gap:5px;font-size:10.5px;color:var(--dim)}
+.owlp .tile{display:grid;place-items:center}
+.owlp .lbl{font-size:11px;color:var(--dim);font-weight:700;letter-spacing:.04em;margin:0 0 4px}
+
 /* bubbles */
 .bubbles{position:absolute;top:8px;right:212px;width:340px;display:flex;flex-direction:column;gap:8px;z-index:50;pointer-events:none}
 .bubbles>*{pointer-events:auto}
@@ -703,7 +756,7 @@ svg{flex:none}
 .bub .app{font-size:11.5px;color:var(--dim);display:flex;gap:6px;align-items:center}
 .bub .app .urg{font-weight:800;color:var(--stuckT)}
 .bub b{font-size:13.5px;line-height:1.3;padding-right:14px}
-.bub .tx{font-size:12.5px;color:var(--text2);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.bub .tx{font-size:12.5px;color:var(--text2);display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
 .bub .wy{font-size:11.5px;color:var(--faint);margin-top:3px}
 .bub .wy strong{color:var(--text2);font-weight:700}
 .bub .acts{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}
@@ -941,7 +994,7 @@ button.mknote:hover{background:rgba(183,156,255,.18)}
 <header class="mk">
   <div class="mk-id">
     <span class="mk-mark">hocus-owl</span>
-    <span class="mk-sub">Maquette 2 · la référence des Sprints 5, « la lecture », 6, « le tri », et 7, « l'écriture » · le nom affiché reste à choisir · rien n'est codé · personnes, sociétés et projets inventés</span>
+    <span class="mk-sub">Maquette 2 · la référence des Sprints 5, « la lecture », 6, « le tri », 7, « l'écriture », et 8, « l'usage quotidien » · le nom affiché reste à choisir · rien n'est codé · personnes, sociétés et projets inventés</span>
   </div>
   <div class="mk-ctl">
     <div class="seg" id="viewSeg" role="group" aria-label="La fenêtre montrée">
@@ -949,6 +1002,7 @@ button.mknote:hover{background:rgba(183,156,255,.18)}
       <button type="button" data-view="s5" title="Seulement ce que le Sprint 5 livre : lire, chercher, régler les comptes">Au Sprint 5</button>
       <button type="button" data-view="s6" title="Le Sprint 5, plus le tri du Sprint 6 : cocher, ranger, plus tard, annuler, l'importance, les gestes des agents ; sans l'écriture ni les bulles">Au Sprint 6</button>
       <button type="button" data-view="s7" title="Le Sprint 6, plus l'écriture du Sprint 7 : nouveau message, réponses, brouillons, envoyer sans risque, les brouillons des agents ; sans les bulles">Au Sprint 7</button>
+      <button type="button" data-view="s8" title="Le Sprint 7, plus l'usage quotidien du Sprint 8 : les bulles, la chouette et son point, une connexion qui expire, un envoi bloqué, les liens mailto:, les infobulles">Au Sprint 8</button>
       <button type="button" data-view="full" title="Avec le tri, l'écriture et les notifications des sprints suivants">Complète (v1)</button>
     </div>
     <div class="seg" id="varSeg" role="group" aria-label="La boîte">
@@ -962,7 +1016,8 @@ button.mknote:hover{background:rgba(183,156,255,.18)}
       <button type="button" data-theme="light">Clair</button>
     </div>
     <button type="button" class="mk-btn" data-act="keys">Raccourcis <kbd>?</kbd></button>
-    <div class="sleg" aria-label="Légende des scénarios"><span><i></i>Sprint 5, la lecture</span><span><i class="p"></i>Sprint 5 en partie</span><span><i class="s6"></i>Sprint 6, le tri</span><span><i class="s7"></i>Sprint 7, l'écriture</span><span><i class="l"></i>plus tard : 8 l'usage quotidien</span></div>
+    <button type="button" class="mk-btn" data-act="owlpage" title="Sprint 8, #82 : trois propositions de chouette, à leurs vraies tailles, sur une barre sombre et une claire">La chouette, en petit</button>
+    <div class="sleg" aria-label="Légende des scénarios"><span><i></i>Sprint 5, la lecture</span><span><i class="p"></i>Sprint 5 en partie</span><span><i class="s6"></i>Sprint 6, le tri</span><span><i class="s7"></i>Sprint 7, l'écriture</span><span><i class="s8"></i>Sprint 8, l'usage quotidien</span><span><i class="l"></i>abandonné</span></div>
   </div>
 </header>
 <nav class="scen" id="scen" aria-label="Scénarios"></nav>
@@ -980,6 +1035,8 @@ button.mknote:hover{background:rgba(183,156,255,.18)}
   <div class="bubbles" id="bubbles" aria-live="polite"></div>
   <div class="phone" id="phone" hidden></div>
   <div class="off" id="off" hidden></div>
+  <div class="closedn" id="closedn" hidden></div>
+  <div class="owlp" id="owlp" hidden></div>
 </div></main>
 <script>
 (() => {
@@ -1028,6 +1085,51 @@ const ic = {
   undo: (s) => svg('<path d="M9 14L4.5 9.5 9 5"/><path d="M5 9.5h9.5a5 5 0 0 1 0 10H11"/>', s),
   hist: (s) => svg('<path d="M4 12a8 8 0 1 0 2.4-5.7L4 8.5"/><path d="M4 4v4.5h4.5M12 8v4.3l3 1.7"/>', s),
 };
+
+// ================= the owl, at small sizes (daily-use.md §8, #82) =================
+// Three proposals on the 24-unit grid, filled shapes only, each with its own contrast (a tray's pixmap cannot know
+// the bar's colour); the dot's corner (top right: a disc of 4.2 units and a clear ring of 1.5) holds nothing they need.
+let MARKV = 'b', OWLP = false, mkid = 0; // B, the spec's recommendation (daily-use.md, choice 8)
+const OWL_PATH = '<path d="M5 4l3 3h8l3-3v9a7 7 0 0 1-14 0z"/><circle cx="9" cy="11" r="2.2"/><circle cx="15" cy="11" r="2.2"/><path d="M11 14.5l1 1.2 1-1.2"/>';
+const DOTS = { blue: ['#8FB3FF', '#2F5FC4'], red: ['#EF5B5B', '#A3262B'], amber: ['#F5B44A', '#8F5E0A'] };
+const HEAD = 'M3.4 3L8.6 7h6.8l5.2-4v11.2a8.6 8.6 0 0 1-17.2 0z';
+const MARKS = {
+  now: {
+    name: 'Aujourd\'hui (#66)', say: 'Le trait de la tête de la fenêtre, clair, bordé de sombre. À 16 px, ses traits font 1 px et ses yeux se mêlent ; sur une barre claire, il disparaît.',
+    draw: () => `<g fill="none" stroke-linecap="round" stroke-linejoin="round"><g stroke="#0E111C" stroke-opacity=".7" stroke-width="3.5">${OWL_PATH}</g><g stroke="#D5DBE5" stroke-width="1.7">${OWL_PATH}</g></g>`,
+    face: () => `<g fill="none" stroke="#0B1020" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${OWL_PATH}</g>`,
+  },
+  a: {
+    name: 'A · La pastille', say: 'Deux grands yeux et un bec, découpés dans une pastille de sa couleur. Elle apporte son propre contraste : la même sur toutes les barres. Dans la fenêtre et sur les bulles, la pastille prend la couleur du compte.',
+    draw: () => `<rect x="2" y="2.5" width="20" height="19.5" rx="6.2" fill="#5B54D6"/>${MARKS.a.face('#5B54D6', '#F5B44A')}`,
+    face: (bg, beak = '#0B1020') => `<circle cx="8.6" cy="13" r="3.7" fill="#fff"/><circle cx="15.4" cy="13" r="3.7" fill="#fff"/><circle cx="9.1" cy="13.4" r="1.8" fill="#141926"/><circle cx="14.9" cy="13.4" r="1.8" fill="#141926"/><path d="M10.6 17.3h2.8L12 19.6z" fill="${beak}"/>`,
+  },
+  b: {
+    name: 'B · La silhouette', say: 'La tête pleine, deux oreilles, claire et bordée de sombre ; les yeux en disques sombres. La plus proche de la chouette d\'aujourd\'hui, sans pastille ; le point se pose sur son oreille droite.',
+    draw: () => `<path d="${HEAD}" fill="#E9EDF5" stroke="#141926" stroke-width="2" stroke-linejoin="round"/><circle cx="8.7" cy="12.6" r="3.2" fill="#141926"/><circle cx="15.3" cy="12.6" r="3.2" fill="#141926"/><circle cx="8.7" cy="12.6" r="1.3" fill="#F5B44A"/><circle cx="15.3" cy="12.6" r="1.3" fill="#F5B44A"/><path d="M10.8 16.6h2.4L12 18.6z" fill="#141926"/>`,
+    face: (bg) => `<path d="${HEAD}" fill="#0B1020"/><circle cx="8.7" cy="12.6" r="3.2" fill="${bg}"/><circle cx="15.3" cy="12.6" r="3.2" fill="${bg}"/><circle cx="8.7" cy="12.6" r="1.4" fill="#0B1020"/><circle cx="15.3" cy="12.6" r="1.4" fill="#0B1020"/><path d="M10.8 16.6h2.4L12 18.6z" fill="${bg}"/>`,
+  },
+  c: {
+    name: 'C · Les yeux', say: 'Seulement deux yeux cerclés, ambre, et un bec, bordés de sombre. La plus simple ; on y voit des yeux avant d\'y voir une chouette.',
+    draw: () => `<circle cx="7.4" cy="14" r="4.6" fill="#F5B44A" stroke="#141926" stroke-width="1.6"/><circle cx="16.6" cy="14" r="4.6" fill="#F5B44A" stroke="#141926" stroke-width="1.6"/><circle cx="7.9" cy="14.3" r="2.1" fill="#141926"/><circle cx="16.1" cy="14.3" r="2.1" fill="#141926"/><path d="M10.5 18.2h3L12 21.2z" fill="#F5B44A" stroke="#141926" stroke-width="1.1" stroke-linejoin="round"/>`,
+    face: () => `<circle cx="7.4" cy="13.6" r="4.6" fill="#fff" stroke="#0B1020" stroke-width="1.6"/><circle cx="16.6" cy="13.6" r="4.6" fill="#fff" stroke="#0B1020" stroke-width="1.6"/><circle cx="7.9" cy="13.9" r="2.1" fill="#0B1020"/><circle cx="16.1" cy="13.9" r="2.1" fill="#0B1020"/><path d="M10.6 17.8h2.8L12 20.6z" fill="#0B1020"/>`,
+  },
+};
+// The tray's owl: the mark alone, the dot cut out of it with a clear ring, the dot rimmed so it reads on a white bar.
+function markSVG(v, px, o = {}) {
+  const M = MARKS[v] || MARKS.a, id = 'mk' + (++mkid), dot = o.dot && DOTS[o.dot];
+  const body = M.draw();
+  return `<svg class="owlmk" xmlns="http://www.w3.org/2000/svg" width="${px}" height="${px}" viewBox="0 0 24 24" aria-hidden="true">${dot ? `<defs><mask id="${id}"><rect width="24" height="24" fill="#fff"/><circle cx="19.6" cy="4.4" r="5.7" fill="#000"/></mask></defs><g mask="url(#${id})">${body}</g><circle cx="19.6" cy="4.4" r="3.7" fill="${dot[0]}" stroke="${dot[1]}" stroke-width="1"/>` : body}</svg>`;
+}
+// On a tile of the account's colour: the window's header, a notification's icon.
+function faceSVG(v, px, bg) { const M = MARKS[v] || MARKS.a; return `<svg xmlns="http://www.w3.org/2000/svg" width="${px}" height="${px}" viewBox="0 0 24 24" aria-hidden="true">${M.face(bg)}</svg>`; }
+// The launcher's icon: A is its own tile; the others sit on the dark rounded tile the package ships today.
+function launcherSVG(v, px) {
+  const M = MARKS[v] || MARKS.a;
+  const inner = v === 'a' ? `<rect x="1" y="1" width="22" height="22" rx="6.4" fill="#5B54D6"/><g transform="translate(-1.2 -1.6) scale(1.1)">${M.face('#5B54D6', '#F5B44A')}</g>`
+    : `<rect x="1" y="1" width="22" height="22" rx="6.4" fill="#0E121C" stroke="#2A3142" stroke-width=".4"/><g transform="translate(3.6 3.4) scale(.7)">${M.draw()}</g>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${px}" height="${px}" viewBox="0 0 24 24" aria-hidden="true">${inner}</svg>`;
+}
 
 // ================= time =================
 const NOW0 = new Date(2026, 10, 26, 8, 52); // jeudi 26 novembre 2026, 8:52
@@ -1165,7 +1267,8 @@ function world() {
   C.push(conv({ id: 'p2', acct: 'perso', from: 'Billetterie Halle Sud', subj: 'Vos billets : Les Nuits de la Halle, samedi 22 mai 2027', snip: 'Merci pour votre commande n° HS-48213. Vos 2 billets sont joints à ce mail.', at: D(-1, 12, 4), cat: 'can', event: new Date(2027, 4, 22, 20, 30), eventName: 'le concert', unread: false, attach: [['billets-nuits-de-la-halle.pdf', '412 Ko', 'PDF']],
     thread: [{ from: 'Billetterie Halle Sud', email: 'billets@halle-sud.example', at: D(-1, 12, 4), to: 'toi', body: 'Bonjour Alex,\n\nMerci pour votre commande n° HS-48213. Vos 2 billets pour Les Nuits de la Halle, samedi 22 mai 2027 à 20:30 (ouverture des portes à 19:30), sont joints à ce mail.\n\nPlacement : balcon, rang C, places 14 et 15.\n\nÀ bientôt,\n~La billetterie de la Halle Sud', attach: [['billets-nuits-de-la-halle.pdf', '412 Ko', 'PDF']] }] }));
   C.push(conv({ id: 'p5', acct: 'perso', from: 'Hôtel des Sorbiers', subj: 'Réservation confirmée : 19 au 21 février', snip: 'Code de la porte d\'entrée : il vous sera envoyé la veille.', at: D(-2, 9, 50), cat: 'can', unread: false }));
-  C.push(conv({ id: 'p6', acct: 'perso', from: 'Club de voile du Lac', subj: 'Assemblée générale le 12 décembre', snip: 'Ordre du jour et pouvoir en pièce jointe.', at: D(-2, 8, 0), cat: 'can' }));
+  C.push(conv({ id: 'p6', acct: 'perso', from: 'Club de voile du Lac', email: 'secretariat@club-voile-du-lac.example', subj: 'Assemblée générale le 12 décembre', snip: 'Ordre du jour et pouvoir en pièce jointe.', at: D(-2, 8, 0), cat: 'can',
+    thread: [{ from: 'Club de voile du Lac', email: 'secretariat@club-voile-du-lac.example', at: D(-2, 8, 0), to: 'toi', body: 'Bonjour à tous,\n\nL\'assemblée générale aura lieu le samedi 12 décembre à 10 h, au club house. L\'ordre du jour est en pièce jointe.\n\nSi tu ne peux pas venir, envoie ton pouvoir à {{ml}} avant le 10.\n\nÀ bientôt sur l\'eau,\n~Le bureau du club' }] }));
   C.push(conv({ id: 'p7', acct: 'perso', from: 'Mutuelle Aster', subj: 'Remboursement effectué', snip: 'Un remboursement de 32,50 € a été effectué sur votre compte.', at: D(-3, 14, 0), cat: 'can', unread: false }));
   // old mail, the memory
   C.push(conv({ id: 'p8', acct: 'perso', from: 'Cabinet Thermia', email: 'contact@thermia-diag.example', subj: 'Votre dossier du 14 allée des Cerisiers', snip: 'Veuillez trouver ci-joint le rapport de notre visite du 9 mars.', at: new Date(2023, 2, 14, 10, 20), inbox: false, unread: false, cat: 'can', attach: [['rapport-visite-2023-03.pdf', '2,1 Mo', 'PDF', 'ok', 'Rapport de visite · diagnostic de performance énergétique · maison individuelle, 14 allée des Cerisiers · classe énergie D · isolation des combles conseillée']],
@@ -1215,6 +1318,7 @@ function base() {
     // each account's sync (copy.md §10): its phase 1-3 while copying (4: done), and a state when it is not simply copying or up to date
     sync: { work: { phase: 4 }, perso: { phase: 4 }, leo: { phase: 4, checked: D(0, 8, 40) } },
     pop: null, modal: null, comp: null, out: null, toast: null, bubbles: [], phone: null, off: null,
+    looked: 0, trayTip: false, closed: false, closedNote: null, mailto: 'thunderbird',
     banners: [], journal: seedJournal(), rules: [], quiet: null, leaving: new Set(), fresh: new Set(), bump: null, pulse: null,
     asst: 'triage', asstQ: '', story: null, loaded: new Set(), openMsgs: new Set(), linkWarn: null, readOnOpen: true, undos: [], pendIds: new Set(),
   };
@@ -1253,7 +1357,15 @@ function impWhy(c) {
 // ================= rendering: the window =================
 function renderAll() {
   renderWH(); renderBanners(); renderSide(); renderMain(); renderPop();
-  renderOutbox(); renderBar(); renderBubbles(); renderPhone(); renderOff(); renderChrome();
+  renderOutbox(); renderBar(); renderBubbles(); renderPhone(); renderOff(); renderClosed(); renderChrome();
+}
+// Sprint 8: what happens while the window is closed (a sign-in, a send stuck) shows on the desktop alone.
+function renderClosed() {
+  $('#win').classList.toggle('closed', !!S.closed);
+  const el = $('#closedn');
+  if (!S.closed) { el.hidden = true; el.innerHTML = ''; return; }
+  el.hidden = false;
+  el.innerHTML = fr(`<span class="mknote">La fenêtre de hocus-owl est fermée : seuls la barre et les bulles le disent</span>${S.closedNote ? `<span class="mknote">${esc(S.closedNote)}</span>` : ''}`);
 }
 function ago(d) {
   const m = Math.max(1, Math.round((S.now - d) / 6e4));
@@ -1264,11 +1376,15 @@ function ago(d) {
 // ================= Sprint 5: what the window shows of each account =================
 const R5 = () => S.view === 's5';
 const R6 = () => S.view === 's6';
-const R7 = () => S.view === 's7';
+// "Au Sprint 8" keeps Sprint 7's writing as it was built (the MVP): what R7 says of s7 holds for s8.
+const R7 = () => S.view === 's7' || S.view === 's8';
+const R8 = () => S.view === 's8';
+// What Sprint 8 brings (daily-use.md sections 4 to 10): in its view and the full one.
+const V8 = () => S.view === 's8' || S.view === 'full';
 // Writing (Sprint 7): absent from the Sprint 5 and Sprint 6 views.
 const NW = () => S.view === 's5' || S.view === 's6';
-// Notifications (Sprint 8): absent from every view but the full one.
-const NN = () => S.view !== 'full';
+// Notifications (Sprint 8): absent from every view before it.
+const NN = () => S.view !== 'full' && S.view !== 's8';
 function stateOf(id) {
   const y = S.sync[id] || {};
   if (S.net === 'offline') return 'offline';
@@ -1355,7 +1471,7 @@ function renderWH() {
     net = `<span class="net ${cls}" title="${esc(I.title || I.pill)}"><i></i>${esc(I.pill)}</span>`;
   }
   put($('#wh'), `
-    <div class="wh-id" title="hocus-owl"><span class="logo owl" aria-label="hocus-owl">${ic.owl(18)}</span>${a ? `<span class="wh-acct"><strong>${esc(a.name)}</strong> ${esc(a.addr)}</span>` : ''}</div>
+    <div class="wh-id" title="hocus-owl"><span class="logo owl" aria-label="hocus-owl">${V8() ? faceSVG(MARKV, 24, a ? a.color : '#8FB3FF') : ic.owl(18)}</span>${a ? `<span class="wh-acct"><strong>${esc(a.name)}</strong> ${esc(a.addr)}</span>` : ''}</div>
     <label class="srch-in">${ic.search(15)}<input id="hq" data-k="hq" value="${esc(S.qDraft ?? S.query ?? '')}" placeholder="${a ? `Chercher dans ${esc(a.name)} : des mots, from:, has:attachment, after:mars 2024…` : 'Chercher'}" autocomplete="off" ${a ? '' : 'disabled'}><kbd>/</kbd></label>
     <div class="wh-r">${net}</div>`);
 }
@@ -1373,7 +1489,7 @@ function renderBanners() {
     const I = stateInfo(a.id);
     if (I.title) {
       let text = esc(I.text);
-      if (I.k === 'signin' && !R5()) text += NW() ? ' 2 gestes attendent ici, et partiront après.' : ' 1 brouillon et 2 gestes attendent ici, et partiront après.';
+      if (I.k === 'signin' && !R5()) text += NW() ? ' 2 gestes attendent ici, et partiront après.' : R8() ? `${S.out && S.out.acct === a.id && S.out.state === 'queued' ? ' 1 message et' : ''} 2 gestes attendent ici et partiront après la reconnexion.` : ' 1 brouillon et 2 gestes attendent ici, et partiront après.';
       out.push(bannerHTML(I.kind, I.kind === 'warn' ? ic.warn(18) : ic.info(18), esc(I.title), text, I.acts));
     }
   }
@@ -1432,7 +1548,7 @@ function renderSide() {
   const main = S.accounts.filter(id => !['demand', 'archive'].includes(S.modes[id])), dem = S.accounts.filter(id => S.modes[id] === 'demand'), arch = S.accounts.filter(id => S.modes[id] === 'archive');
   const id = S.acct, laterN = inAcct(id).filter(c => c.later).length;
   const inbN = visible(id).filter(c => c.unread).length;
-  const outN = S.out && !['sent', 'countdown'].includes(S.out.state) ? 1 : 0;
+  const outN = S.out && !['sent', 'countdown'].includes(S.out.state) && (!S.out.acct || S.out.acct === id) ? 1 : 0;
   const apartN = S.ai[id] === 'most' ? inAcct(id).filter(apartOn).length : 0;
   put(el, `<div class="side-s">
     ${NW() ? '' : `<button type="button" class="newmsg" data-act="newmsg" title="Nouveau message (c)">${ic.pen(16)}<span>Nouveau message</span><kbd>c</kbd></button>`}
@@ -1778,7 +1894,7 @@ function bodyHTML(t) {
     if (lines.every(l => /^\d+\. /.test(l))) return `<ol>${lines.map(l => `<li>${esc(l.replace(/^\d+\. /, ''))}</li>`).join('')}</ol>`;
     if (lines.some(l => l.startsWith('~'))) return `<p class="sig">${lines.map(l => esc(l.replace(/^~/, ''))).join('<br>')}</p>`;
     return `<p>${lines.map(esc).join('<br>')}</p>`;
-  }).join('');
+  }).join('').replace('{{ml}}', `<span class="ml" data-href="ml" data-act="link" tabindex="0" role="link">secretariat@club-voile-du-lac.example</span>`);
 }
 // Attachments, with what became of their text (copy.md §8: read on this computer by a confined worker).
 const AX = { ok: ['ok', 'texte lu ici, cherchable'], img: ['', 'image : pas de texte'], pending: ['', 'texte en cours de lecture'], big: ['no', 'trop gros pour lire son texte'], enc: ['no', 'chiffré : son nom seulement'], fail: ['no', 'texte illisible : son nom seulement'] };
@@ -1808,6 +1924,7 @@ const LINKS = {
   phtxt: ['https://colibri-suivi.secure-paiement.top/p?id=7741&r=alex.martin', 'www.colibri-livraisons.fr'],
   nl1: ['https://batiment-numerique.example/lettre/2026-11/chantiers', ''],
   nl2: ['https://batiment-numerique.example/desinscription?u=8f3a21', ''],
+  ml: ['mailto:secretariat@club-voile-du-lac.example?subject=Pouvoir%20AG%2012%20d%C3%A9cembre&body=Je%20donne%20pouvoir%20%C3%A0&bcc=bureau@club-voile-du-lac.example', ''],
 };
 const hostOf = u => (u.match(/^(?:https?:\/\/)?([^/?#]+)/) || [])[1] || u;
 const siteOf = h => h.split('.').slice(-2).join('.');
@@ -1917,7 +2034,7 @@ function readerHTML() {
     false ? `<span class="waitl">${ic.clock(13)}Pas de réponse depuis ${waitDays(c)} jours</span>` : '',
     !R5() && impOf(c) === 'asst' ? `<button type="button" class="lk" data-act="unmark" data-cid="${c.id}">Pas important</button>` : '',
     (isG(acct(c.acct)) ? `<button type="button" class="lk web" data-act="gmail" title="Le dernier recours, toujours à un clic">${ic.ext(13)} Ouvrir dans Gmail</button>` : '')].join('');
-  return `<div class="rtool"><button type="button" class="tb back" data-act="back" aria-label="Revenir à la liste">${svg('<path d="M15 6l-6 6 6 6"/>', 15, 2)}</button>${tools}</div>
+  return `<div class="rtool"><button type="button" class="tb back" data-act="back" aria-label="Revenir à la liste" title="Revenir à la liste (u)">${svg('<path d="M15 6l-6 6 6 6"/>', 15, 2)}</button>${tools}</div>
     <div class="scrollable rscroll" data-scroll="reader-${c.id}"><div class="rin">
       <h1 class="rsubj">${esc(c.subj)}</h1>
       <div class="rwhy">${rwhy}</div>
@@ -1936,6 +2053,7 @@ function renderStatus() {
   if (!el) { el = document.createElement('div'); el.className = 'rstatus'; el.setAttribute('role', 'status'); r.appendChild(el); }
   const k = S.linkHover, L = k && LINKS[k];
   if (!L) { el.hidden = true; return; }
+  if (L[0].startsWith('mailto:')) { el.hidden = false; el.innerHTML = fr(V8() ? `<b>Écrire à <em>${esc(L[0].slice(7).split('?')[0])}</em></b>` : `<b>${esc(L[0])}</b><span>Les liens mailto: s'ouvrent au Sprint 8.</span>`); return; }
   const [href, said] = L, h = hostOf(href), site = siteOf(h);
   const bad = said && siteOf(hostOf(said)) !== site;
   el.hidden = false;
@@ -1943,8 +2061,25 @@ function renderStatus() {
 }
 
 // ================= the desktop: bar, bubbles, phone =================
+// Sprint 8 (#132): the dot says what came since the window was last shown and focused, read or not; red when one of
+// those is important, amber while an account needs signing in, blue otherwise. Unread stays the window's.
+const newOf = id => inboxOf(id).filter(c => c.unread && c.arr && c.arr > S.looked);
+const waitsOn = id => (S.out && S.out.acct === id && S.out.state === 'queued') || (id === 'perso' && S.journal.some(j => j.st === 'pend'));
 function trayState() {
   const ids = S.accounts.filter(id => S.modes[id] === 'notify');
+  if (V8()) {
+    const imp = id => newOf(id).filter(c => impOf(c) && c.cat !== 'susp');
+    const signin = S.accounts.filter(id => stateOf(id) === 'signin' && (S.modes[id] === 'notify' || waitsOn(id)));
+    const line = id => {
+      const n = newOf(id).length, k = imp(id).length, name = acct(id).name;
+      if (signin.includes(id)) return `${name} : à reconnecter`;
+      if (!n) return `${name} : rien de nouveau`;
+      return `${name} : ${n} nouveau${n > 1 ? 'x' : ''}${k ? `, dont ${k} important${k > 1 ? 's' : ''}` : ''}`;
+    };
+    const lines = [...new Set([...ids, ...signin])].map(line);
+    const dot = ids.some(id => imp(id).length) ? 'red' : signin.length ? 'amber' : ids.some(id => newOf(id).length) ? 'blue' : '';
+    return { dot, lines, tip: 'hocus-owl · ' + lines.join(' · ') };
+  }
   const red = ids.filter(id => attention(id).length), blue = ids.filter(id => unreadOf(id).length);
   const tip = ids.map(id => `${acct(id).name} : ${attention(id).length ? attention(id).length + ' important(s) non lu(s)' : unreadOf(id).length ? unreadOf(id).length + ' non lus' : 'tout est lu'}`).join(' · ');
   return { dot: red.length ? 'red' : blue.length ? 'blue' : '', tip: 'hocus-owl · ' + tip };
@@ -1960,9 +2095,10 @@ function renderBar() {
     <div><div class="grp-h">À FAIRE <span style="font-size:15px;letter-spacing:0">+</span></div>
       <div class="task"><i></i><span>Relire la note d'archi</span></div><div class="task"><i></i><span>Renouveler le domaine</span></div></div>
     ${(() => { const t = trayState(); return `<div class="mailgrp"><div class="grp-h">ICÔNES</div><div class="tray">
-      <button type="button" class="tic" data-act="trayopen" title="${esc(t.tip)}" aria-label="${esc(t.tip)}">${ic.env(18)}${t.dot ? `<i class="tdot ${t.dot}"></i>` : ''}</button>
+      <button type="button" class="tic" data-act="trayopen" ${V8() ? '' : `title="${esc(t.tip)}"`} aria-label="${esc(t.tip)}">${V8() ? markSVG(MARKV, 20, { dot: t.dot }) : ic.env(18) + (t.dot ? `<i class="tdot ${t.dot}"></i>` : '')}</button>
       <span class="tic slack" title="Slack">#</span>
       <button type="button" class="tic" title="Notifications" aria-label="Notifications : ${S.bell.length}">${svg('<path d="M6.5 16.5h11l-1.5-2.2V10a4.5 4.5 0 0 0-9 0v4.3zM10 19.5a2 2 0 0 0 4 0"/>', 18)}${S.bell.length ? `<i class="tbadge">${S.bell.length}</i>` : ''}</button></div>
+      ${V8() && S.trayTip ? `<div class="traytip"><b>hocus-owl</b>${t.lines.map(esc).join('<br>')}</div>` : ''}
       ${meet ? `<div class="quiet">En réunion jusqu'à 10:00 : les bulles attendent la fin. Le point de l'icône, lui, le dit.</div>` : ''}</div>
       <div class="mailgrp"><div class="grp-h">LA CLOCHE <span style="letter-spacing:0">${S.bell.length}</span></div>
       ${S.bell.slice(0, 4).map(n => `<div class="bellrow${n.fresh ? ' fresh' : ''}"><div><span class="ap">${esc(n.app)}</span><b>${esc(n.title)}</b><span>${esc(n.body)}</span></div></div>`).join('') || '<div class="bellnote">Rien.</div>'}
@@ -1975,7 +2111,7 @@ function renderBar() {
 function bubbleHTML(b) {
   const a = acct(b.acct);
   const acts = b.picking ? [['bl1', 'Dans 1 h'], ['bl2', 'Ce soir 18:00'], ['bl3', 'Demain 9:00']] : (b.acts || []);
-  return `<div class="bub glass${b.out ? ' out' : ''}" data-bid="${b.id}"><span class="ic" style="background:${b.color || a.color}">${b.owl ? ic.owl(20) : b.icon || ic.env(18)}</span>
+  return `<div class="bub glass${b.out ? ' out' : ''}" data-bid="${b.id}"><span class="ic" style="background:${b.color || a.color}">${b.owl ? (V8() ? faceSVG(MARKV, 26, b.color || a.color) : ic.owl(20)) : b.icon || ic.env(18)}</span>
     <div class="bd"${b.open ? ` data-act="bub" data-k="${b.open}" data-bid="${b.id}"` : ''}><span class="app">hocus-owl${b.owl ? '' : ' · ' + esc(a.name)} · maintenant</span><b>${esc(b.title)}</b>${b.body ? `<span class="tx">${esc(b.body)}</span>` : ''}
     ${acts.length ? `<div class="acts">${acts.map(([k, l]) => `<button type="button" class="btn${k === 'open' ? ' pri' : ''}" data-act="bub" data-k="${k}" data-bid="${b.id}">${l}</button>`).join('')}</div>` : ''}</div>
     <button type="button" class="x" data-act="bubx" data-bid="${b.id}" aria-label="Fermer">✕</button>${b.ttl ? `<i class="cd" style="animation-duration:${b.ttl}s;--d:${b.ttl}s"></i>` : ''}</div>`;
@@ -2026,6 +2162,28 @@ function renderOff() {
   if (!S.off) { el.hidden = true; return; }
   el.hidden = false;
   put(el, `<div><b>${S.off.title}</b><span>${S.off.sub}</span>${S.off.btn ? `<button type="button" class="btn pri" style="--acc:var(--deskacc);margin-top:8px" data-act="${S.off.btn[0]}">${S.off.btn[1]}</button>` : ''}</div>`);
+}
+
+// ================= the owl's page (#82) =================
+function renderOwlPage() {
+  const el = $('#owlp'); if (!el) return;
+  if (!OWLP) { el.hidden = true; el.innerHTML = ''; return; }
+  el.hidden = false;
+  const sizes = [16, 22, 24, 32];
+  const strip = (v, cls, cap) => `<div class="strip ${cls}"><span class="cap">${cap}</span>
+    <div class="sz">${sizes.map(s => `<figure>${markSVG(v, s)}<figcaption>${s}</figcaption></figure>`).join('')}</div>
+    <div class="sz">${['blue', 'red', 'amber'].map(k => `<figure>${markSVG(v, 16, { dot: k })}<figcaption>16</figcaption></figure>`).join('')}${['blue', 'red', 'amber'].map(k => `<figure>${markSVG(v, 24, { dot: k })}<figcaption>24</figcaption></figure>`).join('')}</div></div>`;
+  const zoom = v => `<div class="strip dk"><span class="cap">16 PX, PIXEL PAR PIXEL</span><div class="zm">${[['#0E111C', ''], ['#FFFFFF', ''], ['#0E111C', 'red'], ['#FFFFFF', 'blue']].map(([bg, dot]) => `<canvas width="16" height="16" data-v="${v}" data-bg="${bg}" data-dot="${dot}" style="width:80px;height:80px" aria-hidden="true"></canvas>`).join('')}</div></div>`;
+  const tile = (v, col, px, r) => `<span class="tile" style="width:${px}px;height:${px}px;border-radius:${r}px;background:${col}">${v === 'now' ? `<svg width="${px * .64}" height="${px * .64}" viewBox="0 0 24 24" fill="none" stroke="#0B1020" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${OWL_PATH}</svg>` : faceSVG(v, Math.round(px * .86), col)}</span>`;
+  const ctx = v => `<div class="ctx"><figure>${tile(v, ACC.work.color, 28, 8)}<span>tête, Travail</span></figure><figure>${tile(v, ACC.perso.color, 28, 8)}<span>tête, Perso</span></figure><figure>${tile(v, ACC.work.color, 32, 9)}<span>bulle</span></figure><figure>${launcherSVG(v, 48)}<span>lanceur 48</span></figure><figure>${launcherSVG(v, 96)}<span>lanceur 96</span></figure></div>`;
+  el.innerHTML = fr(`<div class="oh"><div><h2>La chouette, en petit</h2><p>Trois propositions (#82) pour une seule marque : dans la barre (16 à 32 px), en tête de la fenêtre, sur les bulles et dans le lanceur. Chacune à sa vraie taille, sur une barre sombre et une claire ; sans point, puis avec le point bleu (du nouveau), rouge (important) et ambre (un compte à reconnecter). « La montrer partout » la met dans la barre, la fenêtre et les bulles de la maquette.</p></div><button type="button" class="btn" data-act="owlpage">Fermer</button></div>
+    ${['now', 'a', 'b', 'c'].map(v => `<section class="${v === MARKV ? 'cur' : ''}"><div class="ovh"><b>${MARKS[v].name}</b><span>${MARKS[v].say}</span>${v === 'now' ? '' : v === MARKV ? '<span class="sprb">Montrée partout</span>' : `<button type="button" class="btn sm" data-act="usemark" data-v="${v}">La montrer partout</button>`}</div>
+      <div class="ovg">${strip(v, 'dk', 'BARRE SOMBRE')}${strip(v, 'lt', 'BARRE CLAIRE')}${zoom(v)}${ctx(v)}</div></section>`).join('')}`);
+  el.querySelectorAll('canvas').forEach(cv => {
+    const img = new Image();
+    img.onload = () => { const x = cv.getContext('2d'); x.fillStyle = cv.dataset.bg; x.fillRect(0, 0, 16, 16); x.drawImage(img, 0, 0, 16, 16); };
+    img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(markSVG(cv.dataset.v, 16, { dot: cv.dataset.dot || null }));
+  });
 }
 
 // ================= pages =================
@@ -2213,6 +2371,7 @@ function acctSetHTML(M) {
     <div class="apartn"><span>Toujours mis à part : ce que tu mets à part à la main (« Pas pour les agents », sur un mail), et ce qui n'a pas pu être vérifié (un mail chiffré ou abîmé). Dans le doute, mis à part. La vérification est simple et se fait sur cet ordinateur.</span>
       <span><b>Dans ${esc(a.name)}, ${ap.length} conversation${ap.length > 1 ? 's sont mises' : ' est mise'} à part</b>${by.length ? ' : ' + by.join(', ') : ''}.</span>${ap.length ? `<button type="button" class="btn sm" data-act="apartlist" data-id="${M.id}">${ic.shield(13)}Voir lesquelles</button>` : ''}</div>` : ''}
     <div class="kill${S.agentsOn ? '' : ' cut'}"><div><b>${S.agentsOn ? 'Les agents, dans tous les comptes' : 'Les agents sont coupés, dans tous les comptes'}</b>${S.agentsOn ? 'Un agent qui s\'emballe se coupe ici, tout de suite, sans toucher aux réglages ci-dessus.' : 'Plus aucun agent ne lit rien, nulle part, jusqu\'à ce que tu les rebranches.'}</div><button type="button" class="btn${S.agentsOn ? '' : ' pri'}" data-act="killsw">${S.agentsOn ? 'Tout couper' : 'Rebrancher'}</button></div>
+    ${V8() ? `<div class="kill mlto"><div><b>Les liens mailto: de ton bureau</b>${S.mailto === 'owl' ? 'Ils s\'ouvrent avec hocus-owl.' : 'Ils s\'ouvrent avec Thunderbird.'}</div><button type="button" class="btn${S.mailto === 'owl' ? '' : ' pri'}" data-act="mailtoset">${S.mailto === 'owl' ? 'Les rendre à Thunderbird' : 'Les ouvrir avec hocus-owl'}</button></div>` : ''}
     <div class="danger"><div><b>Retirer ${esc(a.name)} de hocus-owl</b><span>Sur Gmail, rien ne change. Tu choisis ce que devient la copie.</span></div><button type="button" class="btn" data-act="arm">Retirer…</button></div>
     <div class="sb"><button type="button" class="btn pri" data-act="acctdone">Fermer</button></div></div>`;
 }
@@ -2307,11 +2466,11 @@ function buildComposer() {
     ${C.agent ? (R7() ? `<div class="c-asst">${ic.pen(16)}<span><b>Préparé par ${esc(C.agent)} (MCP)</b>, à ${hm(C.resumed || S.now)}</span></div>` : `<div class="c-asst">${ic.pen(16)}<span><b>Préparé par un agent (${esc(C.agent)}, par MCP)</b>, ${hm(C.resumed || S.now)}. C'est un brouillon comme un autre : relis, change ce que tu veux. Envoyer, c'est toi : un agent ne peut pas.</span></div>`) : ''}
     ${v ? `<div class="c-note">${ic.hist(14)}<span>Tu relis la version du ${longDay(v.at)}, ${hm(v.at)}, écrite sur ${v.dev}.</span><button type="button" class="btn sm" data-act="vback">Revenir à la dernière</button></div>` : ''}
     ${!C.cid && C.key !== 'report' ? `<div class="c-new">Nouveau message · ${esc(a.name)}</div>` : ''}
-    <div class="c-f"><span class="lab">De</span><div class="vals"><span class="fromc"><i></i>${esc(a.who)} <span>${esc(a.addr)}</span></span><span class="lock">part seulement de ${esc(a.name)}</span></div></div>
+    <div class="c-f"><span class="lab">De</span><div class="vals">${C.pick ? `<span class="fromwrap"><button type="button" class="fromsel" data-act="frompick" aria-haspopup="menu" aria-expanded="${!!C.fromOpen}">${esc(a.name)} ${ic.chev(11).replace('<svg', '<svg style="transform:rotate(90deg)"')}</button><span class="fromc" style="font-weight:500">${esc(a.addr)}</span>${C.fromOpen ? `<span class="frommenu" role="menu"><em>Écrire depuis</em>${S.accounts.filter(id => isG(acct(id)) && S.modes[id] !== 'archive').map(id => `<button type="button" role="menuitemradio" aria-checked="${id === C.acct}" data-act="fromto" data-id="${id}"><i style="background:${acct(id).color}"></i>${esc(acct(id).name)} <span>${esc(acct(id).addr)}</span></button>`).join('')}</span>` : ''}</span>` : `<span class="fromc"><i></i>${esc(a.who)} <span>${esc(a.addr)}</span></span><span class="lock">part seulement de ${esc(a.name)}</span>`}</div></div>
     <div class="c-f"><span class="lab">À</span><div class="vals">${chips(C.to)}<input aria-label="Ajouter un destinataire" data-k="to" placeholder="${C.to.length ? '' : 'Un nom ou une adresse'}"></div></div>
     ${C.cc.length ? `<div class="c-f"><span class="lab">Cc</span><div class="vals">${chips(C.cc)}</div></div>` : ''}
     <div class="c-f subj"><span class="lab">Objet</span><div class="vals"><input value="${esc(C.subj)}" aria-label="Objet" data-k="subj"></div></div>
-    <div class="c-bw"><div style="flex:1;min-width:0;display:flex;flex-direction:column"><div class="c-body"><div class="c-mirror" aria-hidden="true"></div><textarea id="cbody" aria-label="Le message" spellcheck="false" placeholder="${'Ton message'}"></textarea></div>
+    <div class="c-bw"><div style="flex:1;min-width:0;display:flex;flex-direction:column">${C.left && !C.typed ? `<div class="c-left">${ic.info(13)}<span>Pas repris de ce lien : ${C.left.join(', ')}</span></div>` : ''}<div class="c-body"><div class="c-mirror" aria-hidden="true"></div><textarea id="cbody" aria-label="Le message" spellcheck="false" placeholder="${'Ton message'}"></textarea></div>
       ${parent ? (C.quote ? `<div class="c-qt">Le ${longDay(parent.at)} à ${hm(parent.at)}, ${esc(parent.from)} a écrit :\n${esc((parent.thread ? parent.thread[parent.thread.length - 1].body : parent.snip).replace(/~/g, ''))}</div>` : `<button type="button" class="c-quote" data-act="quote">${ic.chev(12)}Le ${longDay(parent.at)}, ${esc(parent.from)} a écrit… (cité sous ta réponse, replié)</button>`) : ''}
       ${C.attach.length ? `<div class="c-att">${C.attach.map(([n, s]) => `<span class="rc" style="padding-left:8px">${ic.clip(13)}${esc(n)} <span style="color:var(--faint);font-weight:500">${s}</span></span>`).join('')}</div>` : ''}
       ${C.mode === 'all' && !R7() ? `<div class="c-thr">${ic.info(13)}Ta réponse arrivera dans la même conversation chez eux, qu'ils lisent sur Gmail ou sur Outlook ; tous les destinataires du mail de Gérard y sont.</div>` : ''}</div>
@@ -2320,7 +2479,7 @@ function buildComposer() {
   const ta = el.querySelector('textarea');
   ta.value = v ? REPORT.slice(0, v.cut) : C.text;
   ta.readOnly = !!v;
-  ta.addEventListener('input', () => { C.text = ta.value; markSaving(); syncGhost(); });
+  ta.addEventListener('input', () => { C.text = ta.value; markSaving(); syncGhost(); if ((C.left || C.pick) && !C.typed) { C.typed = true; C.pick = false; C.fromOpen = false; compEl = null; renderMain(); focusComposer(); } });
   ta.addEventListener('keydown', e => {
     if (e.key === 'Tab' && C.ghost) { e.preventDefault(); ta.value += C.ghost; C.text = ta.value; ta.selectionStart = ta.selectionEnd = ta.value.length; syncGhost(); markSaving(); }
     else if (e.key === 'Escape' && C.ghost) { e.preventDefault(); e.stopPropagation(); C.ghostOff = ta.value; syncGhost(); }
@@ -2383,7 +2542,7 @@ function type(text, done) {
 // ================= sending =================
 function outWord() {
   const o = S.out; if (!o) return '';
-  return { countdown: `part dans ${o.secs} s`, submitting: 'envoi en cours', queued: 'en attente d\'envoi : pas de réseau', unknown: 'envoi incertain', checking: 'envoi incertain, vérification dans Envoyés', notfound: 'pas trouvé dans Envoyés', sent: 'envoyé' }[o.state];
+  return { countdown: `part dans ${o.secs} s`, submitting: 'envoi en cours', queued: o.why === 'signin' ? `en attente d'envoi : ${acct(o.acct).name} doit être reconnecté` : 'en attente d\'envoi : pas de réseau', unknown: 'envoi incertain', checking: 'envoi incertain, vérification dans Envoyés', notfound: 'pas trouvé dans Envoyés', rejected: 'pas parti', sent: 'envoyé' }[o.state];
 }
 function send(path = 'ok') {
   const C = S.comp; if (!C) return;
@@ -2416,7 +2575,8 @@ function done(o, found) {
 }
 function renderOutbox() {
   const el = $('#outbox'), o = S.out;
-  if (!o || o.hide) { el.innerHTML = ''; el.dataset.k = ''; return; }
+  // a bar is its account's (Sprint 8's steps keep another account's send waiting)
+  if (!o || o.hide || (o.acct && o.acct !== S.acct)) { el.innerHTML = ''; el.dataset.k = ''; return; }
   const k = o.id + o.state;
   if (el.dataset.k === k && o.state === 'countdown') { const s = el.querySelector('.secs'); if (s) s.textContent = o.secs; return; }
   el.dataset.k = k;
@@ -2428,8 +2588,12 @@ function renderOutbox() {
     checking: ['Envoi incertain · hocus-owl vérifie dans Envoyés…', 'Il cherche ce message précis (son identifiant), quelques minutes. Rien n\'est renvoyé entre-temps.', ''],
     notfound: ['Pas trouvé dans Envoyés', 'Il n\'est sans doute pas parti. À toi de choisir : le renvoyer (le même message, pas une copie) ou le garder en brouillon.', `<button type="button" data-act="resend">Renvoyer</button><button type="button" data-act="unsend">Garder en brouillon</button>`],
     sent: [`Envoyé à ${hm(o.at || S.now)}${o.found ? ' : trouvé dans Envoyés' : ''}`, 'Une seule fois. La copie est dans Envoyés.', ''],
+    rejected: ['Pas parti : Gmail a refusé : « The email account that you tried to reach does not exist »', `à ${esc(o.to)} · ${esc(o.subj)}`, `<button type="button" data-act="unsend">Rouvrir en brouillon</button>`],
   }[o.state];
-  const cls = { unknown: 'unknown', checking: 'unknown checking', notfound: 'unknown', sent: 'sent' }[o.state] || '';
+  // Sprint 8 shows the bars as Sprint 7 built them: the second line names the message, no explaining sentence
+  if (R8() && ['queued', 'notfound', 'unknown', 'checking'].includes(o.state)) T[1] = `à ${esc(o.to)} · ${esc(o.subj)}`;
+  if (o.why === 'signin' && o.state === 'queued') T[0] = `En attente d'envoi : ${esc(acct(o.acct).name)} doit être reconnecté`;
+  const cls = { unknown: 'unknown', checking: 'unknown checking', notfound: 'unknown', rejected: 'unknown', sent: 'sent' }[o.state] || '';
   el.innerHTML = fr(`<div class="outb ${cls}"><span class="sd"></span><div class="tx"><b>${T[0]}</b><span>${T[1]}</span></div><div class="bb">${T[2]}</div></div>`);
 }
 
@@ -2544,6 +2708,7 @@ function bringBack(id, o = {}) {
   const planned = c.later ? c.later.at : S.now;
   c.later = null; c.inbox = true; c.unread = true; c.hidden = false;
   c.back = { at: new Date(S.now), planned, late: o.late, gmail: o.gmail };
+  if (!o.gmail) c.arr = ++uid;
   flash([id]); S.pulse = c.acct; later(1500, () => { S.pulse = null; });
   if (o.gmail) jadd('Revenu dans la boîte', title(c), 'done', 'Remis dans la boîte ailleurs ; hocus-owl n\'a rien fait');
   else jadd('Revenu', title(c), 'done', o.late ? `Libellé retiré au démarrage, ${hm(S.now)} (prévu ${when(planned)})` : 'Libellé retiré, remis dans la boîte');
@@ -2556,7 +2721,7 @@ function advanceTo(d) {
 }
 function arrive(id, o = {}) {
   const c = cv(id); if (!c) return;
-  c.hidden = false; c.inbox = true; c.unread = true; c.at = new Date(S.now);
+  c.hidden = false; c.inbox = true; c.unread = true; c.at = new Date(S.now); c.arr = ++uid;
   flash([id]);
   const imp = impOf(c) && S.modes[c.acct] === 'notify';
   if (S.quiet && imp) { S.quiet.held.push({ acct: c.acct, id }); renderAll(); return; }
@@ -2585,6 +2750,8 @@ function courrierNotify(b) {
 // hocus-owl closes its own notifications once its window shows their account (CloseNotification):
 // the account shown only; another account's stay until it is shown (the maintainer's choice, 2026-11-24).
 function courrierSeen(quiet, a = S.acct) {
+  // he looked: the dot's "new" ends for every account (daily-use.md §7.2)
+  S.looked = ++uid; S.trayTip = false; renderBar();
   const mine = x => x.courrier && (a === '*' || x.acct === a);
   const had = S.bell.filter(mine).length + S.bubbles.filter(mine).length;
   if (!had) return;
@@ -2671,8 +2838,10 @@ const LAST = 34;
 // What Sprint 5 delivers (reading) and what comes later (docs/roadmap.md; search-mcp.md §12, copy.md §14 for the window's parts).
 const SPR = { 1: [5], 2: [5], 3: [5], 4: [5, 8], 5: [8], 6: [8], 7: [8], 8: [5, 6], 9: [8], 10: [6], 11: [8], 12: [6], 13: [6], 14: [6], 15: [6], 16: [7], 17: [7], 18: [7], 19: [7], 20: [7], 21: [5], 22: [5], 23: [5], 24: [6], 25: [7], 26: [5, 7], 27: [6], 28: [6], 29: [6], 30: [6], 31: [5], 32: [5], 33: [5], 34: [7] };
 const SPRN = { 5: 'la lecture', 6: 'le tri', 7: 'l\'écriture', 8: 'l\'usage quotidien' };
-const sprOf = n => { const s = SPR[n]; return s[0] === 5 ? (s.length > 1 ? 's5p' : 's5') : s[0] === 6 ? 's6' : s[0] === 7 ? 's7' : 'later'; };
-const sprLabel = n => { const s = SPR[n]; return s[0] === 5 ? (s.length > 1 ? `Sprint 5 en partie · le reste au Sprint ${s[1]}, ${SPRN[s[1]]}` : 'Sprint 5 · la lecture') : s[0] === 6 ? 'Sprint 6 · le tri' : s[0] === 7 ? 'Sprint 7 · l\'écriture' : `Plus tard · Sprint ${s[0]}, ${SPRN[s[0]]}`; };
+// S11 (quiet hours and focus) was dropped on 2026-11-25: the desktop's do-not-disturb does it.
+const DROPPED = { 11: 'Abandonné le 25 novembre 2026 : le « ne pas déranger » du bureau' };
+const sprOf = n => { if (DROPPED[n]) return 'later'; const s = SPR[n]; return s[0] === 5 ? (s.length > 1 ? 's5p' : 's5') : s[0] === 6 ? 's6' : s[0] === 7 ? 's7' : s[0] === 8 ? 's8' : 'later'; };
+const sprLabel = n => { if (DROPPED[n]) return DROPPED[n]; const s = SPR[n]; return s[0] === 5 ? (s.length > 1 ? `Sprint 5 en partie · le reste au Sprint ${s[1]}, ${SPRN[s[1]]}` : 'Sprint 5 · la lecture') : s[0] === 6 ? 'Sprint 6 · le tri' : s[0] === 7 ? 'Sprint 7 · l\'écriture' : s[0] === 8 ? 'Sprint 8 · l\'usage quotidien' : `Plus tard · Sprint ${s[0]}, ${SPRN[s[0]]}`; };
 function setView(v) { S.view = v; if (NW()) { if ((R5() ? ['later', 'drafts', 'outbox'] : ['drafts', 'outbox']).includes(S.folder)) S.folder = 'inbox'; if (S.comp) closeComposer(); if (R5()) S.checked.clear(); } renderAll(); renderModal(); renderLook(); }
 // Scenario helpers: carry the first-run sheet forward, add an account as its sheet would.
 function ensureAdded(id) {
@@ -2716,25 +2885,50 @@ sc(3, 'Un compte ponctuel, à la demande', 'Le compte de Léo est chez le serveu
   [['Coller le mot de passe du compte', () => { if (S.modal && S.modal.type === 'setup') { S.modal.step = 'other'; S.modal.err = 'required'; renderModal(); } }], ['Se connecter', () => { if (S.modal && S.modal.type === 'setup') ACT.setappgo(); }], ['L\'ajouter', () => ensureAdded('leo')],
    ['Ouvrir le compte de Léo', () => { ensureAdded('leo'); Object.assign(S.sync.leo, { phase: 4, st: null }); setAcct('leo'); }],
    ['Sur un bureau sans GNOME', () => { S.accounts = S.accounts.filter(x => x !== 'leo'); S.modal = { type: 'setup', step: 'acct', id: 'leo', mode: 'demand', goa: 'none', method: 'app' }; renderAll(); renderModal(); }]]);
-sc(4, 'Une connexion qui expire', 'Google refuse Perso. La fenêtre dit lequel, pourquoi, en mots simples, et ce qu\'il faut faire ; la liste des comptes aussi. hocus-owl ne réessaie pas en boucle, et rien n\'est perdu : la copie se lit et se cherche. Les boutons montrent les autres cas, chacun avec ce qu\'il faut faire.',
+sc(4, 'Une connexion qui expire', 'Google refuse Perso. La fenêtre dit lequel, pourquoi, en mots simples, et ce qu\'il faut faire ; la liste des comptes aussi. hocus-owl ne réessaie pas en boucle, et rien n\'est perdu : la copie se lit et se cherche. Les boutons montrent les autres cas, chacun avec ce qu\'il faut faire. Au Sprint 8 (les trois derniers boutons) : la fenêtre sur Travail, une bulle dit que Perso est à reconnecter, avec ce qui attend, et la chouette passe à l\'ambre ; « Se reconnecter » ouvre la feuille ; réparé dans les comptes en ligne de GNOME, Perso repart seul, fenêtre fermée.',
   () => { S.acct = 'perso'; Object.assign(S.sync.perso, { st: 'signin', why: 'goa-attention' }); if (!R5()) { jadd('Ranger', '« Club de voile : assemblée générale »', 'pend', 'Attend la reconnexion du compte'); jadd('Plus tard', '« Réservation confirmée », lun. 30 nov., 9:00', 'pend', 'Attend la reconnexion du compte'); S.journal.forEach(j => { j.fresh = false; }); } },
   [['Se reconnecter', () => { S.modal = { type: 'reauth', id: 'perso' }; renderModal(); }], ['Plus dans GNOME', () => s4('signin', 'goa-missing')], ['Courrier coupé dans GNOME', () => s4('signin', 'goa-mailoff')], ['Mot de passe d\'application refusé', () => { S.method.perso = 'app'; s4('signin', 'app-refused'); }],
-   ['IMAP coupé dans Gmail', () => s4('action')], ['Pas de comptes GNOME ici', () => s4('unavailable')], ['Trop de connexions', () => s4('retry', 'conns')], ['Certificat refusé', () => s4('retry', 'cert')], ['Un bug', () => s4('error')]]);
+   ['IMAP coupé dans Gmail', () => s4('action')], ['Pas de comptes GNOME ici', () => s4('unavailable')], ['Trop de connexions', () => s4('retry', 'conns')], ['Certificat refusé', () => s4('retry', 'cert')], ['Un bug', () => s4('error')],
+   ['Sprint 8 : la bulle, la fenêtre sur Travail', () => s4note()], ['« Se reconnecter », dans la bulle', () => { s4note(true); const b = S.bubbles.find(x => x.open === 'reconnect'); if (b) ACT.bub({ dataset: { bid: b.id, k: 'reconnect' } }); }],
+   ['Réparé dans GNOME, fenêtre fermée', () => s4back()]]);
+// Sprint 8 (daily-use.md §4): Perso's sign-in refused while the window shows Travail; a send and two gestures wait.
+function s4note(quiet) {
+  setView('s8'); S.closed = false; S.closedNote = null;
+  Object.assign(S.sync.perso, { st: 'signin', why: 'goa-attention' });
+  if (!S.journal.some(j => j.st === 'pend')) { jadd('Ranger', '« Club de voile : assemblée générale »', 'pend', 'Attend la reconnexion du compte'); jadd('Plus tard', '« Réservation confirmée », lun. 30 nov., 9:00', 'pend', 'Attend la reconnexion du compte'); S.journal.forEach(j => { j.fresh = false; }); }
+  S.out = { acct: 'perso', cid: 'p1', to: 'Françoise Martin', subj: 'Re: Noël chez nous ?', state: 'queued', why: 'signin', comp: {}, id: ++uid };
+  S.acct = 'work'; S.folder = 'inbox'; S.sel = null; S.bubbles = []; S.bell = S.bell.filter(n => !n.courrier);
+  renderAll();
+  const go = () => courrierNotify({ acct: 'perso', owl: true, open: 'reconnect', title: 'Perso : à reconnecter', body: 'Google demande de te reconnecter, dans les comptes en ligne de GNOME. 1 message et 2 gestes attendent.', acts: [['reconnect', 'Se reconnecter']] });
+  if (quiet) go(); else later(400, go);
+}
+function s4back() {
+  if (!R8() || stateOf('perso') !== 'signin') s4note(true);
+  S.modal = null; renderModal();
+  S.closed = true;
+  Object.assign(S.sync.perso, { st: null, why: null });
+  S.journal.filter(j => j.st === 'pend').forEach(j => { j.st = 'done'; j.ans = 'Fait après la reconnexion'; });
+  if (S.out && S.out.acct === 'perso') { S.out.state = 'sent'; S.out.at = new Date(S.now); S.out.hide = true; }
+  S.bubbles.filter(b => b.acct === 'perso').forEach(b => dropBubble(b.id)); S.bell = S.bell.filter(n => !(n.courrier && n.acct === 'perso'));
+  S.closedNote = 'GNOME a de nouveau un jeton pour Perso : hocus-owl l\'a vu et s\'est reconnecté seul. Les 2 gestes et le message sont partis ; la bulle et son entrée dans la cloche se sont retirées.';
+  renderAll();
+}
 sc(5, 'Une personne t\'écrit', 'Gérard t\'écrit directement : son mail a le point rouge, l\'icône de hocus-owl dans la barre passe au rouge, et une bulle part. Elle s\'en va seule ; son entrée reste dans la cloche, à côté de Slack, jusqu\'à ce que tu regardes tes mails. Ouvre hocus-owl : hocus-owl retire sa bulle et son entrée lui-même. La cloche ne garde que le reste. La bulle dit qui t\'écrit et l\'objet, jamais le texte. Un clic dessus ouvre la conversation ; « Dans 3 h » et « Ranger » sont des gestes comme dans la fenêtre, qui s\'annulent. Au démarrage, plusieurs d\'un coup n\'en font qu\'une. Ouvrir hocus-owl sur Travail retire celles de Travail seulement : celle de Perso reste jusqu\'à ce que tu ouvres Perso.',
   () => { courrierSeen(true); S.bellNote = null; hide(['w1']); later(700, () => arrive('w1', { ttl: 30 })); },
   [['Ouvrir hocus-owl', () => { S.folder = 'inbox'; renderAll(); courrierSeen(); }], ['Gérard écrit à nouveau', () => { S.bubbles = []; hide(['w1']); renderAll(); later(300, () => arrive('w1', { ttl: 30 })); }],
    ['Cliquer la bulle', () => bubAct('w1', 'open')], ['« Ranger », dans la bulle', () => bubAct('w1', 'archive')], ['« Dans 3 h », dans la bulle', () => bubAct('w1', 'later')],
    ['Quatre d\'un coup, au démarrage', () => { courrierSeen(true, '*'); S.bellNote = null; S.bubbles = []; const cs = ['w1', 'w7', 'w9', 'w6'].map(cv); cs.forEach(c => { c.inbox = true; c.unread = true; c.hidden = false; }); renderAll(); later(300, () => groupNote('work', cs)); }],
-   ['Françoise écrit aussi, dans Perso', () => { hide(['p1']); renderAll(); later(300, () => arrive('p1', { ttl: 30 })); }]]);
+   ['Françoise écrit aussi, dans Perso', () => { hide(['p1']); renderAll(); later(300, () => arrive('p1', { ttl: 30 })); }],
+   ['Survoler la chouette', () => { S.trayTip = true; renderBar(); }]]);
 // A scenario step: a button of the conversation's notification, as the desktop would send its action.
 function bubAct(cid, k) { const b = S.bubbles.find(x => x.conv === cid && x.open); if (b) ACT.bub({ dataset: { bid: b.id, k } }); }
-sc(6, 'Les notifications des forges', 'GitHub demande une revue, GitLab mentionne Alex : ce sont des mails comme les autres. Pas de bulle, pas d\'étiquette : ils rejoignent leur lot replié, et l\'icône de la barre a un point bleu. « Revue demandée », « on te mentionne », c\'est ton assistante qui te le dira, par MCP.',
+sc(6, 'Les notifications des forges', 'GitHub demande une revue, GitLab mentionne Alex : ce sont des mails comme les autres. Pas de bulle, pas d\'étiquette : ils rejoignent leur lot replié, et l\'icône de la barre a un point bleu. « Revue demandée », « on te mentionne », c\'est ton assistante qui te le dira, par MCP. Au Sprint 8, le point dit ce qui est arrivé depuis que tu as regardé la fenêtre : il s\'éteint dès que tu la regardes, lu ou pas.',
   () => { S.variant = 'date'; S.convs.filter(c => impOf(c)).forEach(c => { c.unread = false; }); hide(['w2', 'w3']); later(600, () => arrive('w2')); later(1200, () => arrive('w3')); },
-  [['Rejouer', () => choose(6)]]);
+  [['Rejouer', () => choose(6)], ['Regarder la fenêtre', () => { courrierSeen(true); renderAll(); }], ['Survoler la chouette', () => { S.trayTip = true; renderBar(); }]]);
 sc(7, 'Quelque chose casse', 'La CI de main échoue, un déploiement échoue : deux mails ordinaires, repliés avec leur projet. L\'alerte de sécurité, elle, a le point rouge et une bulle : ton assistante l\'a marquée importante (un libellé sur Gmail, par MCP).',
   () => { S.variant = 'date'; hide(['w4', 'w5', 'w6']); later(600, () => arrive('w4')); later(1200, () => arrive('w5')); later(1900, () => arrive('w6', { ttl: 20 })); },
   [['Ouvrir l\'alerte', () => { openConv('w6'); courrierSeen(); renderAll(); }], ['Rejouer', () => choose(7)]]);
-sc(8, 'L\'activité se range d\'un coup', 'Une quarantaine de notifications des forges arrivent : aucune bulle. Elles se regroupent seules, par source : la liste qui les envoie (son List-Id), sinon l\'expéditeur ; chaque lot porte son nom et son nombre de mails, rien de plus ; un lot s\'ouvre d\'un clic, et chaque mail s\'y lit. Un mail important n\'est jamais replié. Le point de l\'icône, à droite, reste bleu tant qu\'il y a du non lu. « Lire et ranger » un lot d\'un geste vient avec le tri (Sprint 6) : le dernier bouton passe à la vue du Sprint 6 pour le montrer.',
+sc(8, 'L\'activité se range d\'un coup', 'Une quarantaine de notifications des forges arrivent : aucune bulle. Elles se regroupent seules, par source : la liste qui les envoie (son List-Id), sinon l\'expéditeur ; chaque lot porte son nom et son nombre de mails, rien de plus ; un lot s\'ouvre d\'un clic, et chaque mail s\'y lit. Un mail important n\'est jamais replié. Le point de l\'icône, à droite, reste bleu tant qu\'il y a du non lu (au Sprint 8 : tant que tu n\'as pas regardé la fenêtre). « Lire et ranger » un lot d\'un geste vient avec le tri (Sprint 6) : le dernier bouton passe à la vue du Sprint 6 pour le montrer.',
   () => { S.variant = 'date'; S.convs.filter(c => impOf(c)).forEach(c => { c.unread = false; }); const ns = S.convs.filter(c => fd(c)); ns.forEach(c => { c.hidden = true; c.inbox = false; }); later(500, () => flood(ns)); },
   [['Les faire arriver à nouveau', () => choose(8)], ['Ouvrir le lot ondine/atelier-api', () => { S.openFolds.add('agents'); renderMain(); }], ['Un mail d\'Hélène arrive', () => { hide(['w9']); renderAll(); later(300, () => arrive('w9')); }], ['Sprint 6 : lire et ranger les 40', () => { setView('s6'); later(350, () => noiseArchive()); }]]);
 sc(9, 'Un commentaire sur ta MR', 'Nadia commente ta MR !236 : un mail ordinaire, dans le lot de son projet, infra, sans étiquette. Ouvre le lot : il est là, et s\'ouvre d\'un clic. S\'il compte, ton assistante peut le marquer important.',
@@ -2742,9 +2936,8 @@ sc(9, 'Un commentaire sur ta MR', 'Nadia commente ta MR !236 : un mail ordinaire
 sc(10, 'Important, ou pas', 'Un seul signe : le point rouge. Il vient d\'un fait simple, dit en une ligne dans le mail : quelqu\'un t\'écrit directement, ou un agent l\'a marqué (un libellé, « Marqué important »). Sur un mail marqué, « Pas important » retire la marque, ici et sur Gmail.',
   () => { S.variant = 'date'; S.sel = 'w1'; },
   [['Le mail de Malik (en copie)', () => { openConv('w8', { keep: true }); renderAll(); }], ['L\'alerte marquée par l\'assistante', () => { openConv('w6', { keep: true }); renderAll(); }], ['Pas important, sur l\'alerte', () => { openConv('w6', { keep: true }); ACT.unmark({ dataset: { cid: 'w6' } }); }]]);
-sc(11, 'En réunion', 'En réunion (la barre le montre), deux mails importants arrivent : pas de bulle, elles attendent. Le point de l\'icône, lui, est déjà rouge. À la fin, une seule bulle les rassemble.',
-  () => { S.now = D(0, 9, 20); S.quiet = { held: [] }; hide(['w1', 'w7']); later(700, () => arrive('w1')); later(1300, () => arrive('w7')); },
-  [['Fin de la réunion (10:00)', () => endMeeting()]]);
+sc(11, 'Abandonné : en réunion', 'Retiré le 25 novembre 2026. Le « ne pas déranger » du bureau le fait pour toutes les applications : il garde les notifications de hocus-owl dans la cloche, sans bulle, et le point de la chouette dit toujours ce qui est arrivé. Les clients de courrier laissent ça au bureau, eux aussi.',
+  () => { S.variant = 'date'; });
 sc(12, 'Demain matin', '« Plus tard » sur le rappel des RH, pour demain 9:00 : il quitte la boîte ici et sur le téléphone, sous un libellé que le téléphone voit. Puis avance l\'horloge : il revient en haut, non lu, marqué « revenu ». À partir du Sprint 7, « Choisir le jour et l\'heure… » (4) : le jour au calendrier ou aux flèches, l\'heure tapée (14, 14:30) ou l\'une des quatre, puis Entrée ; une heure déjà passée aujourd\'hui, c\'est demain à cette heure, et le bouton le dit avant.',
   () => { S.variant = 'date'; S.sel = 'w16'; cv('w16').unread = false; phoneShow('work'); S.pop = { type: 'picker', ids: ['w16'], anchor: '.row[data-cid="w16"]' }; },
   [['Choisir « Demain matin »', () => { if (cv('w16').inbox) snooze(['w16'], D(1, 9, 0)); }], ['Avancer à demain 9:00', () => { if (cv('w16').inbox) snooze(['w16'], D(1, 9, 0)); later(400, () => advanceTo(D(1, 9, 0))); }],
@@ -2770,9 +2963,21 @@ sc(18, 'Pas de complétion', 'Pas de suggestion grise pendant la frappe : soit u
 sc(19, 'Répondre à tous, avec un PDF', 'Répondre à tous avec un PDF : les destinataires, la citation (repliée) et la place de la réponse dans la conversation se voient avant d\'envoyer.',
   () => { S.variant = 'date'; S.sel = 'w1'; S.comp = newComp(cv('w1'), { mode: 'all', cc: ['Claire Dumas', 'Sophie Garnier'], attach: [['devis-portail-v3.pdf', '1,2 Mo']], text: 'Bonjour Gérard,\n\nVoici la version 3 du devis : la maintenance commence à la mise en ligne, et le planning part d\'une validation des maquettes au 15 décembre.\n\nBien à vous,\nAlex' }); },
   [['Déplier la citation', () => { if (S.comp) { S.comp.quote = true; renderMain(); } }]]);
-sc(20, 'Envoyer sans risque', 'Envoie : quelques secondes pour annuler (10 au Sprint 7). Essaie sans réseau (« en attente d\'envoi »), ou avec une coupure pendant l\'envoi (« envoi incertain », vérifié dans Envoyés avant toute chose). Jamais perdu, jamais envoyé deux fois.',
+sc(20, 'Envoyer sans risque', 'Envoie : quelques secondes pour annuler (10 au Sprint 7). Essaie sans réseau (« en attente d\'envoi »), ou avec une coupure pendant l\'envoi (« envoi incertain », vérifié dans Envoyés avant toute chose). Jamais perdu, jamais envoyé deux fois. Au Sprint 8 : un envoi refusé, ou pas trouvé dans Envoyés, se dit par une bulle même fenêtre fermée ; un clic ouvre la boîte d\'envoi sur lui.',
   () => { S.variant = 'date'; s20comp(); },
-  [['Envoyer', () => { ensureComp(); send('ok'); }], ['Sans réseau', () => { ensureComp(); send('offline'); }], ['Rétablir le réseau', () => netBack()], ['Coupure pendant l\'envoi', () => { ensureComp(); send('unknown'); }], ['… et Gmail ne l\'a pas reçu', () => { ensureComp(); send('notfound'); }]]);
+  [['Envoyer', () => { ensureComp(); send('ok'); }], ['Sans réseau', () => { ensureComp(); send('offline'); }], ['Rétablir le réseau', () => netBack()], ['Coupure pendant l\'envoi', () => { ensureComp(); send('unknown'); }], ['… et Gmail ne l\'a pas reçu', () => { ensureComp(); send('notfound'); }],
+   ['Sprint 8 : refusé, fenêtre fermée', () => s20closed('rejected')], ['Pas trouvé, fenêtre fermée', () => s20closed('notfound')], ['Cliquer la bulle', () => { const b = S.bubbles.find(x => x.open === 'outbox'); if (b) ACT.bub({ dataset: { bid: b.id, k: 'outbox' } }); }]]);
+// Sprint 8 (daily-use.md §5): a send that needs him is told by a notification wherever he is; its click opens the entry.
+function s20closed(st) {
+  setView('s8'); if (S.comp) { S.comp = null; compEl = null; }
+  S.bubbles = []; S.bell = S.bell.filter(n => !n.courrier);
+  S.closed = true; S.closedNote = st === 'rejected' ? 'Envoyé à 8:52, puis fenêtre fermée : Gmail l\'a refusé (550).' : 'Envoyé à 8:52, puis fenêtre fermée : la connexion a coupé après l\'envoi, et 5 minutes plus tard il n\'est pas dans Envoyés.';
+  S.acct = 'work'; S.sel = 'w1';
+  S.out = { acct: 'work', cid: 'w1', to: 'Gérard Lenoir', subj: 'Re: Devis pour la refonte du portail client', state: st, comp: newComp(cv('w1')), id: ++uid };
+  S.out.j = jadd('Envoyer', '« Re: Devis pour la refonte du portail client » à Gérard Lenoir', 'pend', st === 'rejected' ? 'Gmail l\'a refusé' : 'Pas trouvé dans Envoyés après 5 min : à toi de choisir');
+  renderAll();
+  later(500, () => courrierNotify({ acct: 'work', owl: true, open: 'outbox', title: 'Pas parti : ton message à Gérard Lenoir · Travail', body: 'Re: Devis pour la refonte du portail client · ' + (st === 'rejected' ? 'Gmail l\'a refusé.' : 'Pas trouvé dans Envoyés : sans doute pas parti.'), acts: [] }));
+}
 sc(21, 'Chercher, simplement', 'Une seule case, comme celle de Gmail : des mots et des filtres, lancés avec Entrée. « énergétique has:attachment before:2024 » dans Perso : le diagnostic de 2023, trouvé dans le texte de son PDF, lu sur cet ordinateur. Chaque morceau devient une étiquette, qu\'on retire d\'un clic ; les dates se disent en français ou en chiffres. OR et les parenthèses sont refusés, en mots simples. Échap revient à la boîte. Chercher par le sens (« le rapport énergie de la maison »), c\'est ton assistante, par MCP.',
   () => { S.acct = 'perso'; runSearch('énergétique has:attachment before:2024', 'perso'); S.sel = 'p8'; },
   [['énerg* (un préfixe)', () => runSearch('énerg*', 'perso')], ['from:thermia after:mars 2023', () => runSearch('from:thermia after:mars 2023', 'perso')], ['Dans tous les comptes', () => { runSearch('facture', 'all'); }], ['devis OR facture', () => runSearch('devis OR facture', 'perso')], ['before:31/02/2024', () => runSearch('facture before:31/02/2024', 'perso')]]);
@@ -2792,7 +2997,8 @@ sc(26, 'Abandonné : « Tu attends »', 'Retiré : rien dans un mail ne dit qu\'
   () => { S.variant = 'date'; });
 sc(27, 'Le lot du matin', 'Dix mails cochés (le reste), puis un seul geste : « Lire et ranger » (e). Le téléphone montre la même chose quelques secondes après.',
   () => { S.variant = 'date'; CAN10.forEach(id => S.checked.add(id)); phoneShow('work'); },
-  [['Lire et ranger (e)', () => { if (S.checked.size) archive([...S.checked]); }], ['Gmail en refuse une', () => refuseOne()]]);
+  [['Lire et ranger (e)', () => { if (S.checked.size) archive([...S.checked]); }], ['Gmail en refuse une', () => refuseOne()],
+   ['Sprint 8 : les infobulles', () => { setView('s8'); S.checked.clear(); S.phone = null; openConv('w8', { keep: true }); later(150, pinTips); }]]);
 sc(28, 'Annuler', 'Juste après le lot, « Annuler » (z) : les dix reviennent comme ils étaient, non lus compris. Plus tard aussi : z annule le dernier geste pas encore annulé, un par appui, et le toast dit lequel.',
   () => { S.variant = 'date'; phoneShow('work'); later(400, () => archive(CAN10, { secs: 40 })); },
   [['Annuler (z)', () => undo()]]);
@@ -2813,10 +3019,50 @@ sc(33, 'Pas pour les agents', 'Le mail d\'Inès contient un mot de passe et parl
   () => { S.variant = 'date'; S.sel = 'w24'; },
   [['Mettre à part le mail de Malik', () => { openConv('w8'); if (!S.apartHand.has('w8')) ACT.apart({ dataset: { cid: 'w8' } }); }], ['Voir ce qui est mis à part', () => { S.folder = 'apart'; S.sel = null; renderAll(); }], ['Ce que les agents peuvent lire', () => { S.modal = { type: 'acctset', id: 'work' }; renderModal(); }]]);
 
-sc(34, 'Un nouveau mail', '« Nouveau message » est en haut à gauche partout, et c au clavier. Il part du compte où tu es, et il le dit. Il s\'enregistre à chaque mot, sur Gmail : ferme-le, il reste dans Brouillons jusqu\'à ce que tu l\'envoies ou le supprimes (ça s\'annule quelques secondes).',
+sc(34, 'Un nouveau mail', '« Nouveau message » est en haut à gauche partout, et c au clavier. Il part du compte où tu es, et il le dit. Il s\'enregistre à chaque mot, sur Gmail : ferme-le, il reste dans Brouillons jusqu\'à ce que tu l\'envoies ou le supprimes (ça s\'annule quelques secondes). Au Sprint 8 : un lien mailto: dans un mail ouvre un nouveau message avec le destinataire, l\'objet et le texte seulement, et dit ce qu\'il n\'a pas repris ; depuis le bureau, « De » se choisit tant que rien n\'est tapé ; et les réglages proposent de lui confier les liens mailto: du bureau.',
   () => { S.variant = 'date'; },
-  [['Nouveau message (touche c)', () => { ACT.newmsg(); later(300, () => { const C = S.comp; if (!C) return; C.to = ['Claire Dumas']; C.subj = 'Salle pour jeudi'; compEl = null; renderAll(); focusComposer(); later(200, () => type('Bonjour', () => {})); }); }], ['Le fermer', () => { closeComposer(); S.folder = 'drafts'; renderAll(); }], ['Le supprimer', () => { if (!S.comp) { const d = S.newDrafts[0]; if (d) ACT.opennew({ dataset: { k: d.key } }); } later(300, () => ACT.compdel()); }]]);
+  [['Sprint 8 : un lien mailto: dans un mail', () => { setView('s8'); setAcct('perso'); S.folder = 'inbox'; openConv('p6', { keep: true }); later(120, () => { const a = document.querySelector('#reader .ml'); if (a) { S.linkHover = 'ml'; renderStatus(); a.focus(); } }); }],
+   ['Cliquer le lien', () => { setView('s8'); if (S.acct !== 'perso') setAcct('perso'); S.sel = 'p6'; mailtoComp({ acct: 'perso' }); }],
+   ['Depuis le bureau : De au choix', () => { setView('s8'); setAcct('work'); mailtoComp({ acct: 'work', desk: true, open: true }); }],
+   ['Les liens mailto: dans les réglages', () => { setView('s8'); S.modal = { type: 'acctset', id: S.acct }; renderModal(); later(120, () => { const b = document.querySelector('.mlto'); if (b) b.scrollIntoView({ block: 'center' }); }); }],
+   ['Nouveau message (touche c)', () => { ACT.newmsg(); later(300, () => { const C = S.comp; if (!C) return; C.to = ['Claire Dumas']; C.subj = 'Salle pour jeudi'; compEl = null; renderAll(); focusComposer(); later(200, () => type('Bonjour', () => {})); }); }], ['Le fermer', () => { closeComposer(); S.folder = 'drafts'; renderAll(); }], ['Le supprimer', () => { if (!S.comp) { const d = S.newDrafts[0]; if (d) ACT.opennew({ dataset: { k: d.key } }); } later(300, () => ACT.compdel()); }]]);
 
+// Sprint 8 (daily-use.md §6): a mailto: link opens a new message with to, cc, subject and body only; what it also asked
+// is named, by kind; from the desktop, De is a choice until the first keystroke.
+function mailtoComp(o = {}) {
+  if (S.comp) closeComposer();
+  S.comp = newComp(null, { mode: 'new', acct: o.acct || S.acct, to: ['secretariat@club-voile-du-lac.example'], subj: 'Pouvoir AG 12 décembre', text: 'Je donne pouvoir à ', left: ['une copie cachée'], pick: !!o.desk, fromOpen: !!o.open });
+  if (o.desk) { S.comp.left = null; S.comp.to = ['inscriptions@regates-du-lac.example']; S.comp.subj = 'Inscription régate du 13 décembre'; S.comp.text = ''; }
+  compEl = null; renderAll(); if (!o.open) focusComposer();
+}
+// Sprint 8 (daily-use.md §9): every control without words says them, with its key.
+function tipFor(el) {
+  const raw = el.dataset.tip || el.getAttribute('title') || el.getAttribute('aria-label') || '';
+  const m = raw.match(/^(.*?)\s*\(([^()]+)\)$/);
+  return m ? `<span>${esc(m[1])}</span><kbd>${esc(m[2].replace(/^Maj\+/, '⇧'))}</kbd>` : `<span>${esc(raw)}</span>`;
+}
+function placeTip(el, tip) {
+  const r = el.getBoundingClientRect(); document.body.appendChild(tip);
+  const w = tip.offsetWidth, left = Math.max(8, Math.min(innerWidth - w - 8, r.left + r.width / 2 - w / 2));
+  tip.style.left = left + 'px'; tip.style.top = (r.top - tip.offsetHeight - 8) + 'px';
+  tip.style.setProperty('--ax', (r.left + r.width / 2 - left) + 'px');
+}
+let tipNow = null;
+function showTip(el) {
+  hideTip(); if (!el.getAttribute('title') && !el.dataset.tip) return;
+  if (el.getAttribute('title')) { el.dataset.tip = el.getAttribute('title'); el.removeAttribute('title'); }
+  const t = document.createElement('div'); t.className = 'tipf'; t.innerHTML = fr(tipFor(el)); placeTip(el, t); tipNow = t;
+}
+function hideTip() { if (tipNow) { tipNow.remove(); tipNow = null; } }
+function pinTips() {
+  document.querySelectorAll('.tipf').forEach(x => x.remove());
+  const row = document.querySelector('#main .row[data-cid="w9"]') || document.querySelector('#main .row[data-cid]');
+  if (row) row.classList.add('hovon');
+  [row && row.querySelector('.hov .ib[data-act="later"]'), document.querySelector('.rtool .tb[data-act="fwd"]'), document.querySelector('.rtool .tb.back'), document.querySelector('.side .ib[data-act="addacct"]')].filter(Boolean).forEach(el => {
+    if (el.getAttribute('title')) { el.dataset.tip = el.getAttribute('title'); el.removeAttribute('title'); }
+    const t = document.createElement('div'); t.className = 'tipf'; t.innerHTML = fr(tipFor(el)); placeTip(el, t);
+  });
+}
 function flood(ns) {
   let i = 0;
   const step = () => {
@@ -2912,14 +3158,14 @@ function renderLook() {
   const s = SC[S.scen];
   const menu = `<select class="scsel" data-k="scsel" aria-label="Choisir un scénario">${GROUPS.map(([g, a, b]) => `<optgroup label="${esc(g)}">${Array.from({ length: b - a + 1 }, (_, i) => a + i).map(n => `<option value="${n}"${n === s.n ? ' selected' : ''}>S${n} · ${esc(SC[n].t)}</option>`).join('')}</optgroup>`).join('')}</select>`;
   const k = sprOf(s.n);
-  put($('#look'), `<div class="lt">${menu}<span class="sprb${k === 's5' || k === 's6' || k === 's7' ? '' : k === 's5p' ? ' p' : ' l'}">${esc(sprLabel(s.n))}</span></div><div class="lh"><em>À regarder :</em>${esc(s.look)}</div>
+  put($('#look'), `<div class="lt">${menu}<span class="sprb${k === 's5' || k === 's6' || k === 's7' || k === 's8' ? '' : k === 's5p' ? ' p' : ' l'}">${esc(sprLabel(s.n))}</span></div><div class="lh"><em>À regarder :</em>${esc(s.look)}</div>
     <div class="ls">${s.steps.map(([l], i) => `<button type="button" class="btn sm" data-act="step" data-i="${i}">${esc(l)}</button>`).join('')}<button type="button" class="btn sm ghost" data-act="scen" data-n="${s.n}" title="Remettre ce scénario à son début">Recommencer</button></div>
     <div class="nav"><button type="button" class="btn sm ghost" data-act="scen" data-n="${s.n > 1 ? s.n - 1 : LAST}" aria-label="Scénario précédent">‹</button><button type="button" class="btn sm ghost" data-act="scen" data-n="${s.n < LAST ? s.n + 1 : 1}" aria-label="Scénario suivant">›</button></div>`);
 }
 function choose(n) {
   clearRun();
   const v = S ? S.variant : 'date';
-  S = base(); S.variant = v; S.scen = n; S.view = { later: 'full', s6: 's6', s7: 's7' }[sprOf(n)] || 's5';
+  S = base(); S.variant = v; S.scen = n; S.view = { later: 's8', s6: 's6', s7: 's7', s8: 's8' }[sprOf(n)] || 's5';
   compEl = null; compKey = null;
   $('#toastbox').innerHTML = ''; $('#toastbox').dataset.id = ''; $('#outbox').innerHTML = ''; $('#outbox').dataset.k = ''; $('#bubbles').innerHTML = '';
   Object.keys(scrollMem).forEach(k => delete scrollMem[k]);
@@ -3054,7 +3300,8 @@ const ACT = {
   imgonce: t => { S.showImg.add(t.dataset.cid); renderMain(); toast('Images affichées pour ce mail', 'L\'expéditeur peut maintenant savoir que tu l\'as ouvert.'); },
   imgalways: t => { const c = cv(t.dataset.cid); S.imgSenders.add(c.email); renderMain(); toast(`Images toujours affichées pour ${c.email}`, 'Pour ses prochains mails aussi. Ça se défait dans la même ligne.'); },
   imgoff: t => { const c = cv(t.dataset.cid); S.showImg.delete(c.id); S.imgSenders.delete(c.email); renderMain(); },
-  link: (t, e) => { e.preventDefault(); const k = t.dataset.href, [href, said] = LINKS[k]; if (said && siteOf(hostOf(said)) !== siteOf(hostOf(href))) { S.modal = { type: 'link', k }; renderModal(); } else toast(`Ouvrirait ${hostOf(href)} dans ton navigateur`, 'hocus-owl n\'a rien chargé pour afficher ce mail. (La maquette n\'ouvre rien.)'); },
+  link: (t, e) => { e.preventDefault(); const k = t.dataset.href, [href, said] = LINKS[k];
+    if (href.startsWith('mailto:')) { if (V8()) mailtoComp({ acct: cv(S.sel) ? cv(S.sel).acct : S.acct }); else toast('Les liens mailto: viennent au Sprint 8', 'Avant, le texte de l\'adresse se copie.'); return; } if (said && siteOf(hostOf(said)) !== siteOf(hostOf(href))) { S.modal = { type: 'link', k }; renderModal(); } else toast(`Ouvrirait ${hostOf(href)} dans ton navigateur`, 'hocus-owl n\'a rien chargé pour afficher ce mail. (La maquette n\'ouvre rien.)'); },
   linkopen: () => { S.modal = null; renderModal(); toast('La maquette n\'ouvre rien', 'Le vrai hocus-owl ouvrirait l\'adresse réelle dans ton navigateur, et seulement après ce choix.'); },
   fetchnow: t => { S.fetched.add(t.dataset.cid); renderAll(); toast('Copié', 'Ce mail est maintenant entier sur cet ordinateur ; la copie continue dans son ordre.'); },
   reauth: t => { S.modal = { type: 'reauth', id: (t && t.dataset && t.dataset.id) || S.acct }; renderModal(); },
@@ -3062,6 +3309,7 @@ const ACT = {
   reauth3: () => { S.modal.step = 2; renderModal(); },
   reauthdone: t => {
     const id = t.dataset.id || S.acct, a = acct(id); S.modal = null; renderModal();
+    if (S.out && S.out.acct === id && S.out.why === 'signin') { S.out.state = 'sent'; S.out.at = new Date(S.now); }
     Object.assign(S.sync[id], { st: null, why: null });
     S.journal.filter(j => j.st === 'pend').forEach(j => { j.st = 'done'; j.ans = 'Fait après la reconnexion'; });
     S.banners.push({ kind: 'ok', title: `${a.name} est reconnecté`, html: `<span>${R5() ? 'La copie reprend où elle en était.' : NW() ? 'Les 2 gestes en attente sont faits.' : 'Les 2 gestes en attente sont faits, et le brouillon est enregistré sur Gmail.'}</span>` });
@@ -3110,6 +3358,8 @@ const ACT = {
     const b = S.bubbles.find(x => x.id === t.dataset.bid); if (!b) return;
     const k = t.dataset.k;
     if (k === 'open') { setAcct(b.acct); S.folder = 'inbox'; openConv(b.conv); dropBubble(b.id); courrierSeen(); }
+    else if (k === 'reconnect') { S.closed = false; S.closedNote = null; dropBubble(b.id); setAcct(b.acct); S.modal = { type: 'reauth', id: b.acct }; renderModal(); }
+    else if (k === 'outbox') { S.closed = false; S.closedNote = null; dropBubble(b.id); setAcct(b.acct); S.folder = 'outbox'; S.sel = null; renderAll(); }
     else if (k === 'later' || k === 'archive') {
       const c = cv(b.conv), subj = c.subj;
       // Plus tard from a notification: in three hours, to the minute; the label is the day of that time
@@ -3126,6 +3376,11 @@ const ACT = {
     else if (/^bl/.test(k)) { const at = k === 'bl1' ? new Date(S.now.getTime() + 36e5) : k === 'bl2' ? D(0, 18, 0) : D(1, 9, 0); dropBubble(b.id); if (b.conv) snooze([b.conv], at); }
   },
   bubx: t => dropBubble(t.dataset.bid),
+  owlpage: () => { OWLP = !OWLP; renderOwlPage(); },
+  usemark: t => { MARKV = t.dataset.v; renderAll(); renderOwlPage(); },
+  mailtoset: () => { keepName(); S.mailto = S.mailto === 'owl' ? 'thunderbird' : 'owl'; renderModal(); toast(S.mailto === 'owl' ? 'Les liens mailto: s\'ouvrent avec hocus-owl' : 'Les liens mailto: s\'ouvrent de nouveau avec Thunderbird', ''); },
+  frompick: () => { const C = S.comp; if (!C) return; C.fromOpen = !C.fromOpen; compEl = null; renderMain(); },
+  fromto: t => { const C = S.comp; if (!C) return; C.acct = t.dataset.id; C.fromOpen = false; C.key = 'c' + (++uid); compEl = null; S.acct = C.acct; renderAll(); },
   back: () => { closeComposer(); S.sel = null; renderAll(); },
   phoneclose: () => { S.phone = null; renderPhone(); },
   wake: () => { if (S.scen === 13) wake13(); },
@@ -3162,6 +3417,8 @@ document.addEventListener('input', e => {
 });
 document.querySelectorAll('#varSeg button').forEach(b => b.addEventListener('click', () => { S.variant = b.dataset.var; if (S.folder !== 'inbox') S.folder = 'inbox'; renderAll(); }));
 document.querySelectorAll('#viewSeg button').forEach(b => b.addEventListener('click', () => setView(b.dataset.view)));
+document.addEventListener('mouseover', e => { if (!S || !V8()) return; const el = e.target.closest && e.target.closest('#win [title], #win [data-tip], .hbar .tic'); if (el && el !== (tipNow && tipNow.owner)) { showTip(el); if (tipNow) tipNow.owner = el; } });
+document.addEventListener('mouseout', e => { if (tipNow && tipNow.owner && !(e.relatedTarget && tipNow.owner.contains(e.relatedTarget))) hideTip(); });
 // A link's real target in the reader's status line, on hover or keyboard focus.
 const linkAt = e => { const l = e.target.closest && e.target.closest('[data-href]'); return l ? l.dataset.href : null; };
 ['mouseover', 'focusin'].forEach(ev => document.addEventListener(ev, e => { const k = linkAt(e); if (S && k && k !== S.linkHover) { S.linkHover = k; renderStatus(); } }));
@@ -3249,7 +3506,10 @@ document.getElementById('win').addEventListener('pointerdown', () => { if (S) co
 const LH = new URLSearchParams(location.hash.slice(1));
 if (SC[+LH.get('s')]) start = +LH.get('s');
 choose(SC[start] ? start : 1);
-if (['s5', 's6', 's7', 'full'].includes(LH.get('v'))) setView(LH.get('v'));
+if (['s5', 's6', 's7', 's8', 'full'].includes(LH.get('v'))) setView(LH.get('v'));
+if (LH.get('m') && MARKS[LH.get('m')]) { MARKV = LH.get('m'); renderAll(); }
+if (LH.get('p') === 'owl') { OWLP = true; renderOwlPage(); }
+if (LH.has('tips')) later(1200, () => pinTips());
 (LH.get('do') || '').split(',').filter(x => x !== '').forEach((i, k) => setTimeout(() => { const st = SC[S.scen].steps[+i]; if (st) st[1](); }, 900 + k * 900));
 let winSize = innerWidth + 'x' + innerHeight;
 window.addEventListener('resize', () => { const z = innerWidth + 'x' + innerHeight; if (z === winSize || LH.has('shot')) return; winSize = z; if (S.pop) { S.pop = null; renderPop(); } });
