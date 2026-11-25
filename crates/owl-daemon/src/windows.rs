@@ -10,8 +10,8 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use owl_link::{Event, Peer};
-use owl_types::{AccountId, ConversationId, Origin};
+use owl_link::{Event, Peer, ShowPlace, ShowSheet};
+use owl_types::{AccountId, ConversationId, Origin, OutboxId};
 
 /// The window's program, beside the background process's.
 pub const PROGRAM: &str = "hocus-owl-window";
@@ -66,6 +66,13 @@ pub struct Showing {
     pub conversation: Option<ConversationId>,
     /// The compositor's token for the focus, when the desktop gave one.
     pub token: Option<String>,
+    /// A sheet over the account: signing it in again (daily-use.md,
+    /// section 4.6).
+    pub sheet: Option<ShowSheet>,
+    /// A place of the account, and the outbox entry whose bar comes first
+    /// (section 5.3).
+    pub place: Option<ShowPlace>,
+    pub outbox: Option<OutboxId>,
 }
 
 /// What [`Windows::show`] did.
@@ -184,9 +191,10 @@ impl Windows {
         }
     }
 
-    /// Shows the window, on `showing`'s account and conversation when it
-    /// names them: the window connected last is told; with none, the
-    /// program is started with `--account ID --conversation ID`, and the
+    /// Shows the window, on `showing`'s account (its conversation, sheet,
+    /// place and outbox entry) when it names them: the window connected
+    /// last is told; with none, the program is started with `--account ID`
+    /// and `--conversation`, `--sheet`, `--place`, `--outbox` as named, the
     /// compositor's token in its environment.
     pub fn show(&self, showing: Showing) -> Shown {
         let told = {
@@ -197,6 +205,9 @@ impl Windows {
                     account: showing.account.clone(),
                     conversation: showing.conversation,
                     activation_token: showing.token.clone(),
+                    sheet: showing.sheet,
+                    place: showing.place,
+                    outbox: showing.outbox,
                 })
             })
         };
@@ -226,6 +237,15 @@ impl Windows {
             command.arg("--account").arg(account.as_str());
             if let Some(conversation) = showing.conversation {
                 command.arg("--conversation").arg(conversation.to_string());
+            }
+            if let Some(sheet) = showing.sheet {
+                command.arg("--sheet").arg(sheet.name());
+            }
+            if let Some(place) = showing.place {
+                command.arg("--place").arg(place.name());
+            }
+            if let Some(entry) = showing.outbox {
+                command.arg("--outbox").arg(entry.0.to_string());
             }
         }
         // Only the token given now: one this process was started with is

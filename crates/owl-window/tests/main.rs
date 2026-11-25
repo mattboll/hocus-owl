@@ -19,6 +19,7 @@ mod search;
 mod settings;
 mod shots;
 mod sidebar;
+mod signin;
 mod theme;
 mod triage;
 mod upgrade;

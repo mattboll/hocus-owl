@@ -363,6 +363,108 @@ fn the_outbox_s_transitions_are_refused_when_not_in_its_graph() {
     );
 }
 
+/// Daily-use.md, section 5.1: a send that reaches `rejected` or
+/// `not_found` is handed out once, named by its first recipient's name
+/// (else their domain, never the address); handed out again only once it
+/// moved and came back to such a state. What waits on the account counts
+/// sends held or queued and the gestures not done.
+#[test]
+fn a_send_stuck_is_told_once_per_state_it_reaches() {
+    let bench = Bench::new();
+    let mut store = bench.open();
+    let draft = new_message(&mut store);
+    let mut f = fields("Bonjour");
+    f.to = vec![
+        owl_store::Person {
+            name: Some("Gérard Lenoir".to_owned()),
+            address: "gerard@lenoir.example".to_owned(),
+        },
+        person("sophie@garnier.example"),
+    ];
+    f.cc = vec![person("helene@vauquois.example")];
+    let recipients: Vec<String> = ["gerard@lenoir.example", "sophie@garnier.example"]
+        .map(str::to_owned)
+        .to_vec();
+    let (entry, _) = store
+        .enqueue(draft, &send(&f, b"the bytes", &recipients))
+        .unwrap();
+    assert_eq!(store.unsent().unwrap().sends, 1);
+    assert!(store.take_stuck_sends(100, &[]).unwrap().tell.is_empty());
+    let not_found = [
+        OutboxState::Queued,
+        OutboxState::Submitting,
+        OutboxState::Unknown,
+        OutboxState::Checking,
+    ];
+    for to in not_found {
+        store.outbox_move(entry, to, None).unwrap();
+        assert!(store.take_stuck_sends(150, &[]).unwrap().tell.is_empty());
+    }
+    assert_eq!(store.unsent().unwrap().sends, 0);
+    store
+        .outbox_move(entry, OutboxState::NotFound, None)
+        .unwrap();
+    let stuck = store.take_stuck_sends(200, &[]).unwrap();
+    assert_eq!(stuck.tell.len(), 1);
+    let told = &stuck.tell[0];
+    assert_eq!(
+        (told.entry, told.state, told.to.as_str(), told.others),
+        (entry, OutboxState::NotFound, "Gérard Lenoir", 2)
+    );
+    assert_eq!(told.subject, "Re: Message 2");
+    // Once: a second look, or the store opened again, hands it out no more.
+    assert!(store.take_stuck_sends(300, &[]).unwrap().tell.is_empty());
+    drop(store);
+    let mut store = bench.open();
+    let open = [(entry, OutboxState::NotFound)];
+    let again = store.take_stuck_sends(400, &open).unwrap();
+    assert!(again.tell.is_empty() && again.done.is_empty(), "{again:?}");
+
+    // Renvoyer (a move to `queued`): the one told is done; cut after the
+    // dot and not found again, told again.
+    store.outbox_move(entry, OutboxState::Queued, None).unwrap();
+    let moved = store.take_stuck_sends(500, &open).unwrap();
+    assert_eq!(moved.done, [entry]);
+    assert!(moved.tell.is_empty());
+    for to in not_found.into_iter().skip(1) {
+        store.outbox_move(entry, to, None).unwrap();
+    }
+    store
+        .outbox_move(entry, OutboxState::NotFound, None)
+        .unwrap();
+    let stuck = store.take_stuck_sends(600, &[]).unwrap();
+    assert_eq!(stuck.tell.len(), 1);
+    assert_eq!(stuck.tell[0].state, OutboxState::NotFound);
+
+    // Refused: a recipient without a name is said by their domain, never
+    // by the server's words.
+    let draft = new_message(&mut store);
+    let f = fields("Bonjour");
+    let (other, _) = store
+        .enqueue(draft, &send(&f, b"other", &recipients))
+        .unwrap();
+    for to in [OutboxState::Queued, OutboxState::Submitting] {
+        store.outbox_move(other, to, None).unwrap();
+    }
+    store
+        .outbox_move(
+            other,
+            OutboxState::Rejected,
+            Some("550 5.1.1 ada2@example.com"),
+        )
+        .unwrap();
+    let stuck = store.take_stuck_sends(700, &[]).unwrap();
+    assert_eq!(stuck.tell.len(), 1);
+    assert_eq!(
+        (
+            stuck.tell[0].state,
+            stuck.tell[0].to.as_str(),
+            stuck.tell[0].others
+        ),
+        (OutboxState::Rejected, "example.com", 0)
+    );
+}
+
 /// An agent's record cannot hold a discard: refused, nothing recorded, the
 /// draft as it was. Its own draft: recorded to be uploaded; Annuler by the
 /// user removes it, waiting or sent; the agent cannot undo it (that would

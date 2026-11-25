@@ -1148,6 +1148,14 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
                         sh.crowded.store(true, Ordering::SeqCst);
                         sh.wake.notify_one();
                     }
+                    // The account needs the user (SYNC-70): *work* leaves
+                    // its session too, and says so as it opens the next.
+                    // Else a session of *work*'s cut unnoticed (no command
+                    // until its heartbeat) leaves the account said up to
+                    // date while nothing can sign in.
+                    if matches!(stopped, Stopped::NeedsSignIn { .. }) {
+                        sh.lose_link();
+                    }
                     let delay = match stopped {
                         Stopped::Retry { after, .. } => backoff.next(after),
                         Stopped::Limited { until, .. } => {

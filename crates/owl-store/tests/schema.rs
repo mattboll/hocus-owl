@@ -1054,6 +1054,48 @@ fn a_v9_store_migrates_to_v10_and_notifies_nothing_old() {
     assert_eq!(check, "ok");
 }
 
+/// Migration 0011 (#142) on a v10 store with rows: every row kept, and
+/// the outbox knows when an entry was told, cleared when it moves.
+#[test]
+fn a_v10_store_migrates_to_v11_and_keeps_its_rows() {
+    let bench = Bench::new();
+    let mut sql = v1_store(&bench);
+    assert_eq!(migrate(&mut sql, &MIGRATIONS[..10]).unwrap(), 10);
+    let before = dump(&sql);
+    for (table, _) in &before {
+        if !table.starts_with("fts_") {
+            sql.execute_batch(&format!(
+                "CREATE TEMP TABLE {table}_v1_columns AS SELECT * FROM {table} WHERE 0"
+            ))
+            .unwrap();
+        }
+    }
+
+    drop(Store::open(&bench.dir, &bench.account, Options::default()).unwrap());
+    let version: i64 = sql
+        .query_row("PRAGMA user_version", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(version, LATEST);
+    assert_eq!(dump_as(&sql, &before), before, "a v10 row changed");
+    let told: i64 = sql
+        .query_row("SELECT count(told_at) FROM outbox", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(told, 0);
+    let trigger: i64 = sql
+        .query_row(
+            "SELECT count(*) FROM sqlite_master WHERE type = 'trigger'
+             AND name = 'outbox_told_cleared'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(trigger, 1);
+    let check: String = sql
+        .query_row("PRAGMA integrity_check", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(check, "ok");
+}
+
 #[test]
 fn a_reader_opens_while_the_writer_writes() {
     let bench = Bench::new();

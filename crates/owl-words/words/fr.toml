@@ -427,6 +427,24 @@ back_tomorrow = "Revient demain {time}"
 archived = "Lue et rangée"
 many = { one = "{name} : {n} mail important", other = "{name} : {n} mails importants" }
 senders_more = { one = "{names} et {n} autre", other = "{names} et {n} autres" }
+# Une connexion qui expire (daily-use.md, section 4.2) : le compte, la
+# raison sans adresse, ce qui attend.
+sign_in = "{name} : à reconnecter"
+sign_in_goa_attention = "Google demande de te reconnecter, dans les comptes en ligne de GNOME."
+sign_in_goa_missing = "Le compte n’est plus dans les comptes en ligne de GNOME."
+sign_in_goa_mail_off = "Le courrier est coupé pour ce compte dans les comptes en ligne de GNOME."
+sign_in_password_refused = "{service} a refusé son mot de passe d’application."
+sign_in_app_password_required = "{service} demande un mot de passe d’application."
+gestures_wait = { one = "{n} geste attend.", other = "{n} gestes attendent." }
+sends_wait = { one = "{n} message attend.", other = "{n} messages attendent." }
+both_wait = "{sends} et {gestures} attendent."
+reconnect = "Se reconnecter"
+# Un serveur autre que Gmail, en début de phrase.
+server = "Le serveur"
+# Un envoi bloqué (section 5.2) : jamais les mots du serveur.
+stuck = "Pas parti : ton message à {to}"
+stuck_refused = "{service} l’a refusé."
+stuck_not_found = "Pas trouvé dans Envoyés : sans doute pas parti."
 
 [window]
 search = "Chercher"

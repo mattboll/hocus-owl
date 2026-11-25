@@ -38,7 +38,7 @@ pub use copy::{
 pub use drafts::{
     Base, Draft, DraftAttachment, DraftAttachmentId, DraftCreated, DraftError, DraftFields,
     DraftRecorded, DraftRef, DraftRow, DraftVersion, MAX_TEXT, NewDraft, NewSend, NewVersion,
-    OutboxEntry, OutboxMoved, ServerLimits,
+    OutboxEntry, OutboxMoved, ServerLimits, StuckSend, StuckSends, Unsent,
 };
 pub use error::{OpenError, PutError, ReadError, StoreError};
 pub use faults::Step;

@@ -454,6 +454,24 @@ back_tomorrow = "Back tomorrow {time}"
 archived = "Read and archived"
 many = { one = "{name}: {n} important mail", other = "{name}: {n} important mails" }
 senders_more = { one = "{names} and {n} other", other = "{names} and {n} others" }
+# A sign-in that expires (daily-use.md, section 4.2): the account, the
+# reason without an address, what waits.
+sign_in = "{name}: sign in again"
+sign_in_goa_attention = "Google asks you to sign in again, in GNOME's online accounts."
+sign_in_goa_missing = "The account is no longer in GNOME's online accounts."
+sign_in_goa_mail_off = "Mail is turned off for this account in GNOME's online accounts."
+sign_in_password_refused = "{service} refused its app password."
+sign_in_app_password_required = "{service} wants an app password."
+gestures_wait = { one = "{n} gesture waits.", other = "{n} gestures wait." }
+sends_wait = { one = "{n} message waits.", other = "{n} messages wait." }
+both_wait = "{sends} and {gestures} wait."
+reconnect = "Sign in again"
+# A server other than Gmail, starting a sentence.
+server = "The server"
+# A send stuck (section 5.2): never the server's words.
+stuck = "Not sent: your message to {to}"
+stuck_refused = "{service} refused it."
+stuck_not_found = "Not found in Sent: probably not sent."
 
 # The window's own words (window-reading.md, sections 2 and 7).
 [window]

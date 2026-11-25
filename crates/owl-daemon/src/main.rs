@@ -25,6 +25,7 @@ mod notify;
 mod now;
 mod reading;
 mod removing;
+mod repair;
 mod rescan;
 mod rights;
 mod session;
@@ -330,6 +331,9 @@ async fn run(start: Start, spawner: Spawner) -> Ended {
         daemon.network.session_bus.clone(),
         handed,
     ));
+    // An account GNOME's accounts mend signs in again by itself (section
+    // 4.4).
+    let repairing = tokio::spawn(repair::run(daemon.clone()));
     // Its program replaced, or removed (section 3.4).
     let upgrades = async {
         match program {
@@ -380,6 +384,8 @@ async fn run(start: Start, spawner: Spawner) -> Ended {
     }
     rescanning.abort();
     let _ = rescanning.await;
+    repairing.abort();
+    let _ = repairing.await;
     if let Some(tray) = tray {
         tray.abort();
         let _ = tray.await;
