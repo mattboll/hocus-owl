@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use owl_config::{Colour, Presence, SignInMethod};
 use owl_link::{
     AccountStatus, AddAccount, Answer, AppPassword, BudgetStatus, ClientLine, CopyAction,
-    CopyStatus, Event, GestureAnswer, GestureEvent, GestureState, Hello, PROTOCOL, Phase, Problem,
+    CopyStatus, Event, GestureAnswer, GestureEvent, Hello, PROTOCOL, Phase, Problem, RecordState,
     Request, ServerLine, ShowPlace, ShowSheet, Speaker, StatusAnswer, StoreAt, SubscribeAnswer,
     SyncState, SyncStatus, UndoAnswer, Unread, VERSION, Welcome, WireStatus, answer_as, code,
 };
@@ -291,7 +291,7 @@ fn answers() -> Vec<Value> {
         serde_json::to_value(&status).unwrap(),
         serde_json::to_value(GestureAnswer {
             journal: 88,
-            state: Some(GestureState::Waiting),
+            state: Some(RecordState::Waiting),
             conversations: 4,
             messages: 9,
         })
@@ -397,7 +397,7 @@ fn every_server_line_reads_back() {
             kind: GestureKind::Archive,
             who: Actor::Agent(AgentName::new("secretaire").unwrap()),
             conversations: 4,
-            state: GestureState::Refused,
+            state: RecordState::Refused,
             done: 7,
             moot: 1,
             refused: 1,
@@ -724,7 +724,7 @@ fn the_gesture_lines_read() {
                 kind: GestureKind::Archive,
                 who: Actor::Agent(AgentName::new("secretaire").unwrap()),
                 conversations: 4,
-                state: GestureState::Refused,
+                state: RecordState::Refused,
                 done: 7,
                 moot: 1,
                 refused: 1,

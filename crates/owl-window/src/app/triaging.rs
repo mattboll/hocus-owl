@@ -7,7 +7,7 @@
 use std::collections::{HashMap, HashSet};
 
 use iced::Task;
-use owl_link::{GestureEvent, GestureState};
+use owl_link::{GestureEvent, RecordState};
 use owl_types::{AccountId, Actor, ConversationId};
 
 use super::{Message, Window};
@@ -689,7 +689,7 @@ impl Window {
         if self.current.as_ref() != Some(&event.account)
             || matches!(
                 event.state,
-                GestureState::Cancelled | GestureState::Undone | GestureState::Refused
+                RecordState::Cancelled | RecordState::Undone | RecordState::Refused
             )
             || !self
                 .triage

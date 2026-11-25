@@ -9,7 +9,7 @@ use std::os::unix::net::UnixStream;
 use std::time::Instant;
 
 use owl_link::{
-    AccountRights, CallError, Client, DoneAnswer, Event, GestureEvent, GestureState, Problem,
+    AccountRights, CallError, Client, DoneAnswer, Event, GestureEvent, Problem, RecordState,
     Request, ServerLine,
 };
 use owl_store::{Options, Outcome, Pace, Rights, Store, TargetResult, Who};
@@ -118,7 +118,7 @@ async fn each_gesture_request_through_the_link() {
         .unwrap();
     assert_eq!(
         (read.state, read.conversations, read.messages),
-        (Some(GestureState::Waiting), 1, 1)
+        (Some(RecordState::Waiting), 1, 1)
     );
     let event = gesture_event(&window).await;
     assert_eq!(
@@ -127,7 +127,7 @@ async fn each_gesture_request_through_the_link() {
             read.journal,
             GestureKind::MarkRead,
             &Actor::User,
-            GestureState::Waiting
+            RecordState::Waiting
         )
     );
     assert_eq!(
@@ -200,7 +200,7 @@ async fn each_gesture_request_through_the_link() {
         (
             GestureKind::MarkImportant,
             &secretaire(),
-            GestureState::Waiting
+            RecordState::Waiting
         )
     );
     // Never the Trash, nor an opening, nor a retry, for an agent.
@@ -225,7 +225,7 @@ async fn each_gesture_request_through_the_link() {
 
     // The window opens a conversation: read, and Annuler skips it.
     let opened = window.opened(id("travail"), c[3]).await.unwrap();
-    assert_eq!(opened.state, Some(GestureState::Waiting));
+    assert_eq!(opened.state, Some(RecordState::Waiting));
     let undone = window.undo(id("travail")).await.unwrap();
     assert_eq!(
         (undone.undone, undone.words.as_str()),
@@ -350,21 +350,18 @@ async fn a_refused_record_is_retried_undone_and_left_through_the_link() {
     let event = gesture_event(&window).await;
     assert_eq!(
         (event.record, event.state, event.refused, event.words),
-        (first, GestureState::Waiting, 0, None)
+        (first, RecordState::Waiting, 0, None)
     );
     // Annuler: the last record not undone is the second, refused, then
     // the first, waiting again: cancelled, nothing reaches the server.
     let undone = window.undo(id("travail")).await.unwrap();
     assert_eq!(undone.undone, second);
     let event = gesture_event(&window).await;
-    assert_eq!((event.record, event.state), (second, GestureState::Undone));
+    assert_eq!((event.record, event.state), (second, RecordState::Undone));
     let undone = window.undo(id("travail")).await.unwrap();
     assert_eq!(undone.undone, first);
     let event = gesture_event(&window).await;
-    assert_eq!(
-        (event.record, event.state),
-        (first, GestureState::Cancelled)
-    );
+    assert_eq!((event.record, event.state), (first, RecordState::Cancelled));
 
     // A refused record left is no longer sent again.
     let third = {
@@ -378,7 +375,7 @@ async fn a_refused_record_is_retried_undone_and_left_through_the_link() {
         answer.journal
     };
     let event = gesture_event(&window).await;
-    assert_eq!((event.record, event.state), (third, GestureState::Waiting));
+    assert_eq!((event.record, event.state), (third, RecordState::Waiting));
     let problem = refused(
         &window,
         Request::Drop {

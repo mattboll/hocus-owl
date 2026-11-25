@@ -15,7 +15,7 @@ use std::sync::LazyLock;
 use owl_config::{Colour, Presence, SignInMethod};
 use owl_types::{
     AccountId, Actor, AgentName, AgentsDo, AgentsRead, ConversationId, DraftId, DraftMode, Gesture,
-    GestureKind, LocalId, Origin, OutboxId, Reason,
+    GestureKind, LocalId, Origin, OutboxId, Reason, RecordState,
 };
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -697,7 +697,7 @@ pub struct GestureEvent {
     pub who: Actor,
     /// The conversations it named.
     pub conversations: u64,
-    pub state: GestureState,
+    pub state: RecordState,
     /// Its messages done, moot (nothing to do there) and refused.
     pub done: u64,
     pub moot: u64,
@@ -705,26 +705,6 @@ pub struct GestureEvent {
     /// A refusal, in the server's words.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub words: Option<String>,
-}
-
-/// A record's state (triage.md, section 3).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum GestureState {
-    Recorded,
-    /// Shown here, not sent yet: offline, signed out, limited, or next.
-    Waiting,
-    Sending,
-    /// Sent without an answer seen: the server is read before anything
-    /// is sent again.
-    Checking,
-    Done,
-    /// Some messages refused, in the server's words.
-    Refused,
-    /// Undone before it was sent: nothing reached the server.
-    Cancelled,
-    /// A later record put it back.
-    Undone,
 }
 
 impl Event {
@@ -916,7 +896,7 @@ pub struct GestureAnswer {
     pub journal: i64,
     /// `waiting`, or `done` when it changed nothing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub state: Option<GestureState>,
+    pub state: Option<RecordState>,
     /// The conversations it named, and the messages it changes.
     #[serde(default)]
     pub conversations: u64,

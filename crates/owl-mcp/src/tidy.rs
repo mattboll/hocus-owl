@@ -10,7 +10,7 @@
 use std::time::{Duration, Instant};
 
 use chrono::{Local, NaiveDate, NaiveDateTime, NaiveTime, TimeZone};
-use owl_link::{GestureEvent, GestureState};
+use owl_link::{GestureEvent, RecordState};
 use owl_types::{AccountId, ConversationId, Gesture, GestureKind};
 use rmcp::handler::server::wrapper::Parameters;
 use rmcp::model::CallToolResult;
@@ -77,7 +77,7 @@ pub struct LabelArgs {
 #[derive(Debug, Serialize)]
 struct Tidied {
     journal: i64,
-    state: GestureState,
+    state: RecordState,
     conversations: u64,
     messages: u64,
     /// A refusal, in the server's words.
@@ -223,7 +223,7 @@ impl Mail {
         };
         let mut tidied = Tidied {
             journal: recorded.journal,
-            state: recorded.state.unwrap_or(GestureState::Waiting),
+            state: recorded.state.unwrap_or(RecordState::Waiting),
             conversations: recorded.conversations,
             messages: recorded.messages,
             words: None,
@@ -259,10 +259,10 @@ fn is_of(event: &GestureEvent, account: &AccountId, journal: i64) -> bool {
 }
 
 /// A state the record stays in.
-fn settled(state: GestureState) -> bool {
+fn settled(state: RecordState) -> bool {
     matches!(
         state,
-        GestureState::Done | GestureState::Refused | GestureState::Cancelled | GestureState::Undone
+        RecordState::Done | RecordState::Refused | RecordState::Cancelled | RecordState::Undone
     )
 }
 
