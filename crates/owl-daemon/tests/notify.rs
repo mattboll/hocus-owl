@@ -606,6 +606,15 @@ async fn a_person_s_mail_notifies_once_and_nothing_else_does() {
 
     // Dismissed: nothing more, and nothing closed.
     server.dismiss(sent.id).await;
+    let deadline = Instant::now() + PATIENCE;
+    loop {
+        let open = user.status().await.unwrap().notifications.map(|n| n.open);
+        if open == Some(0) {
+            break;
+        }
+        assert!(Instant::now() < deadline, "still held: {open:?}");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
     // Started again: nothing told again.
     daemon.stop().await;
     let daemon = world.daemon(&bench, &[]).await;
