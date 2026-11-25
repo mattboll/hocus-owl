@@ -170,6 +170,7 @@ pub async fn bus_closed(address: Option<String>) {
         }
     };
     let mut messages = zbus::MessageStream::from(&connection);
+    tracing::info!("following the session's bus, to stop with it");
     // Its stream ends, or errs, once the socket closed.
     loop {
         match next(&mut messages).await {

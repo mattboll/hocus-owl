@@ -172,7 +172,8 @@ async fn the_session_s_bus_closing_stops_it_as_sigterm_does() {
     let mut daemon = bench
         .start_with(&[("DBUS_SESSION_BUS_ADDRESS", bus.address())])
         .await;
-    daemon.logged("serving").await;
+    // Once it follows the bus: one gone before is never reached.
+    daemon.logged("following the session's bus").await;
     drop(bus);
     let ended = daemon.ended().await;
     assert!(ended.success(), "{ended}\n{}", daemon.log());
