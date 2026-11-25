@@ -10,7 +10,9 @@ mod secret;
 mod sign_in;
 pub mod words;
 
-pub use goa::{GoaChanges, GoaLookup, GoaSignIn, GoogleAccount, UNKNOWN_LIFETIME};
+pub use goa::{
+    GoaChanges, GoaLookup, GoaSignIn, GoaStanding, GoogleAccount, Touched, UNKNOWN_LIFETIME,
+};
 pub use keyring::{Keyring, KeyringError};
 pub use secret::Secret;
 pub use sign_in::{
