@@ -70,7 +70,12 @@ pub(super) async fn changes(
             if after > last {
                 return Err(old_cursor());
             }
-            let feed = reader.changes_since(after, CHANGES).map_err(fail)?;
+            // Older than what the store keeps (daily-use.md, section 11):
+            // never a silent gap.
+            let feed = match reader.changes_since(after, CHANGES) {
+                Err(StoreError::FeedPruned { .. }) => return Err(old_cursor()),
+                feed => feed.map_err(fail)?,
+            };
             answer.more |= feed.len() as u32 == CHANGES;
             seqs.insert(target.id().clone(), feed.last().map_or(after, |c| c.seq));
             // One entry a message, with everything that happened to it.

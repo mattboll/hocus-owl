@@ -1208,6 +1208,14 @@ draft's `saved_at`, an entry's `sent_at`, else `held_at`).
 | The fetch log (`fetches`) | rows 48 hours old whose blob a message names (the budget counts 24 hours) | a row whose blob no message names yet (adopted at start, foundations section 3) |
 | Spam's headers | nothing (confirmed choice 9) | every message |
 
+As built (#144): a draft an outbox entry names keeps its own row (the
+entry reads its conversation through it), its versions' and files' rows
+going; a draft a message names (its copy brought back) stays whole; the
+newest row of the journal, the drafts and the feed stays, and a record
+naming an erased message's id above every message's, so no id is given
+twice; every record of a message the user trashed here, from that trash
+on, stays (its erase reads the message's last gesture).
+
 Then **a blob file goes** once no row names it (messages, drafts, the
 outbox, the fetch log): removed after the step's commit; a crash between
 the two leaves a file the start's sweep removes (foundations section 3,

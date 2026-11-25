@@ -721,7 +721,7 @@ The maintainer's answers of 2026-11-22.
 
 1. **Plus tard**: one label per day (`Plus tard/<date>`); hocus-owl deletes a label it created once its date is past and it is empty, on Gmail only; never a folder on a plain server.
 2. **Ranger on a plain server** without an announced archive: `\Archive`, else an existing "Archive" or "Archives", else "Archives" created at the first Ranger; the account's settings say where.
-3. **Undo**: `z` undoes the account's last gesture not yet undone, at any time, one per press; the toast says what was undone (as foundations built it).
+3. **Undo**: `z` undoes the account's last gesture not yet undone, at any time, one per press (within 30 days since Sprint 8 prunes ended records: daily-use.md, section 11); the toast says what was undone (as foundations built it).
 4. **A fold's line stays generic**: the source's name or address; and, when an agent has labelled some of its mails, those labels' names, counted, in the agent's own words. Nothing hard-coded, nothing without labels, no per-fold note.
 5. **An agent's important mark**: a hocus-owl label, `Marqué important` in the account's language (`$Important` on plain servers); the same language rule names `Plus tard/…`.
 6. **Trash**: when the server purges a mail the user himself put in the Trash, its local copy is erased too; the narrow exception of section 12's "Safety", every other absence still deleting nothing.

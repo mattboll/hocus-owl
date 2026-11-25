@@ -39,6 +39,9 @@ pub enum Step {
     /// An outbox entry's move is committed (writing.md section 11, S30).
     /// Its `nth` counts moves.
     OutboxMoved,
+    /// A pruning step is committed, the files no row names any more not
+    /// yet removed (daily-use.md, section 11). Its `nth` counts steps.
+    Prune,
 }
 
 impl Step {
@@ -70,6 +73,7 @@ impl Step {
             Step::CaughtUp => "caught-up",
             Step::GestureStep => "gesture-step",
             Step::OutboxMoved => "outbox-moved",
+            Step::Prune => "prune",
         }
     }
 
@@ -105,6 +109,7 @@ mod armed {
     static CATCH_UPS: AtomicU64 = AtomicU64::new(0);
     static STEPS: AtomicU64 = AtomicU64::new(0);
     static MOVES: AtomicU64 = AtomicU64::new(0);
+    static PRUNES: AtomicU64 = AtomicU64::new(0);
 
     /// `fault` at `step` of the `nth` write (or gesture) from now, counted
     /// from 1.
@@ -115,6 +120,7 @@ mod armed {
         CATCH_UPS.store(0, Ordering::Relaxed);
         STEPS.store(0, Ordering::Relaxed);
         MOVES.store(0, Ordering::Relaxed);
+        PRUNES.store(0, Ordering::Relaxed);
     }
 
     pub(crate) fn next_put() {
@@ -137,6 +143,10 @@ mod armed {
         MOVES.fetch_add(1, Ordering::Relaxed);
     }
 
+    pub(crate) fn next_prune() {
+        PRUNES.fetch_add(1, Ordering::Relaxed);
+    }
+
     pub(crate) fn hook(step: Step) -> io::Result<()> {
         let armed = *ARMED.lock().unwrap_or_else(|e| e.into_inner());
         let count = match step {
@@ -144,6 +154,7 @@ mod armed {
             Step::CaughtUp => &CATCH_UPS,
             Step::GestureStep => &STEPS,
             Step::OutboxMoved => &MOVES,
+            Step::Prune => &PRUNES,
             _ => &PUTS,
         };
         match armed {
@@ -169,7 +180,9 @@ mod armed {
 }
 
 #[cfg(feature = "faults")]
-pub(crate) use armed::{hook, next_catch_up, next_gesture, next_move, next_put, next_step};
+pub(crate) use armed::{
+    hook, next_catch_up, next_gesture, next_move, next_prune, next_put, next_step,
+};
 
 #[cfg(not(feature = "faults"))]
 #[inline(always)]
@@ -196,3 +209,7 @@ pub(crate) fn next_step() {}
 #[cfg(not(feature = "faults"))]
 #[inline(always)]
 pub(crate) fn next_move() {}
+
+#[cfg(not(feature = "faults"))]
+#[inline(always)]
+pub(crate) fn next_prune() {}

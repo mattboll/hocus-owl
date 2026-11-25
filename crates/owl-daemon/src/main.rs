@@ -23,6 +23,7 @@ mod gestures;
 mod lock;
 mod notify;
 mod now;
+mod prune;
 mod reading;
 mod removing;
 mod repair;
@@ -317,6 +318,9 @@ async fn run(start: Start, spawner: Spawner) -> Ended {
     // Messages stored before the set-apart rules, or checked under older
     // ones, checked again: newest first, beside everything else.
     let rescanning = tokio::spawn(rescan::run(daemon.clone()));
+    // What the stores keep of what was asked, pruned 10 minutes after the
+    // start, then daily (daily-use.md, section 11).
+    let pruning = tokio::spawn(prune::run(daemon.clone()));
     // The icon in the desktop's tray, on the session's bus: with none, no
     // icon, and nothing else changes.
     let tray = daemon
@@ -384,6 +388,9 @@ async fn run(start: Start, spawner: Spawner) -> Ended {
     }
     rescanning.abort();
     let _ = rescanning.await;
+    // A step in flight is its writer's job: it ends, or never starts.
+    pruning.abort();
+    let _ = pruning.await;
     repairing.abort();
     let _ = repairing.await;
     if let Some(tray) = tray {

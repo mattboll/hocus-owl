@@ -535,6 +535,32 @@ watcher on the bench's bus; the owl's pixmaps as PNG files, to look at:
 `OWL_SHOTS=/tmp/shots cargo nextest run -p owl-daemon tray::pixmap
 --run-ignored only`.
 
+The dot (daily-use.md section 7) says what is new since he last looked:
+conversations with mail that entered the inbox after the look
+(`messages.arrived_at`, ms, written by `put_arrived` and Plus tard's
+returns; migration 0012) and is still unread there
+(`Reader::inbox_new`); red when one is important, amber while an account
+section 4.1 would tell needs signing in, blue otherwise. A window's
+`window_state {focused: true}` is a look (`Daemon::look`), and so is a
+focused window when the tray reads; each writer keeps it in
+`meta.looked_at` within a minute and before it stops (`Writer::looked`).
+Daemon tests seeding "new" mail set `arrived_at` in SQL; the Gmail-layer
+ones (`tray::new_mail…`, `tray::a_plus_tard…`, `tray::an_account_to_sign_in…`)
+reuse `notify::world`.
+
+Pruning (daily-use.md section 11, `owl-store`'s `src/prune.rs`, the
+daemon's `src/prune.rs`): `Store::prune_step(PruneAt)` does one
+transaction of 500 rows at most (records, then the feed, drafts, a live
+draft's old versions, old sends' bytes, the fetch log), then removes the
+files no row names; `Step::Prune` (with `faults`) kills between the two.
+The daemon runs a pass 10 minutes after the start, then daily, one writer
+job a step; `OWL_TEST_PRUNE=FIRST[,EVERY]` (ms) for tests. A `changes`
+cursor below `meta.feed_floor` is `StoreError::FeedPruned`, the link's
+`old_cursor`; `status` carries the last pass (`pruned`). Tests:
+owl-store's `prune::`, the daemon's `prune::`; the budget, on purpose:
+`taskset -c 0-3 cargo nextest run -p owl-store --features faults
+prune::budget --run-ignored only --no-capture`.
+
 Notifications for important mail (daily-use.md section 1, `src/notify/`)
 go to `org.freedesktop.Notifications` on the same bus, followed by its
 name's owner (none: nothing goes out, nothing is queued). The store says

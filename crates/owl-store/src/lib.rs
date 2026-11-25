@@ -19,6 +19,7 @@ mod keeping;
 mod ledger;
 mod lists;
 mod notify;
+mod prune;
 mod query;
 mod read;
 mod reader;
@@ -60,6 +61,9 @@ pub use lists::{
 };
 pub use notify::{NOTIFY_WITHIN, Telling, ToTell};
 pub use owl_types::{ConversationId, ThreadId};
+pub use prune::{
+    KEEP_ASKED, KEEP_FETCHES, KEEP_SENT_BYTES, PruneAt, PruneCursor, PruneStep, Pruned, STEP_ROWS,
+};
 pub use query::{Audience, Conversation, Cursor, MAX_PAGE, PAGE, Results};
 pub use read::MessageState;
 pub use reader::{Reader, Trust};

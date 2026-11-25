@@ -341,6 +341,11 @@ no_notifications = "Notifications: no server"
 process = "Background process {version}, PID {pid}, {program}"
 process_service = "Background process {version}, PID {pid}, {program}, systemd service"
 restarting = "Restarting into {version}: finishing what is in flight."
+# The store's last pruning (daily-use.md, section 11.2): "Pruned about 2
+# hours ago: 1,204 records, 3 drafts, 41 MB."
+pruned = "Pruned {ago} ago: {records}, {drafts}, {size}."
+pruned_records = { one = "{count} record", other = "{count} records" }
+pruned_drafts = { one = "{count} draft", other = "{count} drafts" }
 
 # The search's problems (search-mcp.md, section 2), keyed by the query's
 # problem; `name` is the operator's.

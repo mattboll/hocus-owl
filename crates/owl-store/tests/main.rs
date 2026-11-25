@@ -16,6 +16,7 @@ mod later;
 mod lists;
 mod new_since;
 mod notify;
+mod prune;
 mod query;
 mod schema;
 mod search;

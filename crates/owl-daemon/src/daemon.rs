@@ -102,6 +102,8 @@ pub struct Daemon {
     pub(crate) windows: Windows,
     /// The desktop's notifications for important mail.
     pub(crate) notifications: crate::notify::Notifications,
+    /// Each store's last pruning, for `status`.
+    pub(crate) prunes: crate::prune::Prunes,
     /// The user's programs that asked `accounts`, told each change.
     followers: Mutex<Vec<Peer>>,
     /// Sign-ins tried for accounts not added yet, held in memory.
@@ -161,6 +163,7 @@ impl Daemon {
             looked: watch::Sender::new(None),
             windows,
             notifications: crate::notify::Notifications::default(),
+            prunes: crate::prune::Prunes::default(),
             followers: Mutex::default(),
             attempts: crate::attempts::Attempts::default(),
             desktop: crate::desktop::Desktop::default(),
@@ -891,6 +894,7 @@ impl Daemon {
                 Account::Kept { .. } | Account::Broken { .. } => None,
             };
             let counts = self.wire(&id).counts();
+            let pruned = self.prunes.of(&id);
             accounts.push(AccountStatus {
                 id,
                 name,
@@ -905,6 +909,7 @@ impl Daemon {
                     refused: counts.refused,
                     received: counts.received,
                 }),
+                pruned,
             });
         }
         StatusAnswer {

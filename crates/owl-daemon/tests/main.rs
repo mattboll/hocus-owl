@@ -15,6 +15,7 @@ mod mailto;
 mod notifications;
 mod notify;
 mod outbox;
+mod prune;
 mod reading;
 mod session;
 mod signin;

@@ -1175,6 +1175,7 @@ mod settings {
                     address: None,
                     sync: None,
                     wire: None,
+                    pruned: None,
                 })
                 .collect(),
             ..StatusAnswer::default()
