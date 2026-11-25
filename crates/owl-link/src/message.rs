@@ -595,6 +595,9 @@ pub enum Event {
     /// `hocus-owl`, a notification's click), so it asks for focus, on
     /// `account` when one is named, `conversation` open when one is; with
     /// the compositor's token for the focus when the desktop gave one.
+    /// A notification's click may name a sheet (a sign-in that expired:
+    /// daily-use.md, section 4.6), or a place and an outbox entry (a send
+    /// stuck: section 5.3).
     Show {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         account: Option<AccountId>,
@@ -602,6 +605,13 @@ pub enum Event {
         conversation: Option<ConversationId>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         activation_token: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        sheet: Option<ShowSheet>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        place: Option<ShowPlace>,
+        /// The entry whose bar comes first, in Boîte d'envoi.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        outbox: Option<OutboxId>,
     },
     /// To a window: the user clicked the tray's owl while the window had
     /// the keyboard (window-reading.md, section 11), so it closes as the
@@ -627,6 +637,52 @@ pub enum Event {
     /// one in its place in a moment (daily-use.md, section 3.4). A window
     /// saves its draft and relaunches itself; an MCP server's wait ends.
     Upgrading { version: String },
+}
+
+/// A sheet `show` opens over the account it shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ShowSheet {
+    /// Signing the account in again (window-reading.md, section 8).
+    Reconnect,
+}
+
+impl ShowSheet {
+    /// Its name, as the window's `--sheet` takes it.
+    pub fn name(self) -> &'static str {
+        match self {
+            ShowSheet::Reconnect => "reconnect",
+        }
+    }
+}
+
+/// A place `show` opens, by the names the window's `--place` takes
+/// (daily-use.md, section 3.6).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ShowPlace {
+    Inbox,
+    Sent,
+    All,
+    SetApart,
+    Later,
+    Drafts,
+    Outbox,
+}
+
+impl ShowPlace {
+    /// Its name, as the window's `--place` takes it.
+    pub fn name(self) -> &'static str {
+        match self {
+            ShowPlace::Inbox => "inbox",
+            ShowPlace::Sent => "sent",
+            ShowPlace::All => "all",
+            ShowPlace::SetApart => "set-apart",
+            ShowPlace::Later => "later",
+            ShowPlace::Drafts => "drafts",
+            ShowPlace::Outbox => "outbox",
+        }
+    }
 }
 
 /// A record's state and counts, at one of its changes (triage.md, section
