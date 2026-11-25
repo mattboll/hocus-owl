@@ -61,18 +61,11 @@ pub fn tells_sign_in(reason: Reason) -> bool {
 /// address; then what waits on it; "Se reconnecter".
 pub fn sign_in(name: &str, reason: Reason, gmail: bool, unsent: Unsent, lang: Lang) -> Note {
     use owl_words::notify as w;
-    let service = || {
-        if gmail {
-            "Gmail".to_owned()
-        } else {
-            w::SERVER.get(lang).to_owned()
-        }
-    };
     let why = match reason {
         Reason::GoaMissing => w::SIGN_IN_GOA_MISSING.get(lang).to_owned(),
         Reason::GoaMailOff => w::SIGN_IN_GOA_MAIL_OFF.get(lang).to_owned(),
-        Reason::PasswordRefused => w::sign_in_password_refused(lang, service()),
-        Reason::AppPasswordRequired => w::sign_in_app_password_required(lang, service()),
+        Reason::PasswordRefused => w::sign_in_password_refused(lang, service(gmail, lang)),
+        Reason::AppPasswordRequired => w::sign_in_app_password_required(lang, service(gmail, lang)),
         _ => w::SIGN_IN_GOA_ATTENTION.get(lang).to_owned(),
     };
     let waits = match (unsent.sends, unsent.gestures) {
@@ -122,10 +115,8 @@ pub fn stuck(send: &StuckSend, account: Option<&str>, gmail: bool, lang: Lang) -
     }
     let why = if send.state == OutboxState::NotFound {
         w::STUCK_NOT_FOUND.get(lang).to_owned()
-    } else if gmail {
-        w::stuck_refused(lang, "Gmail")
     } else {
-        w::stuck_refused(lang, w::SERVER.get(lang))
+        w::stuck_refused(lang, service(gmail, lang))
     };
     let subject = cut(&send.subject);
     let body = if subject.is_empty() {
@@ -139,6 +130,15 @@ pub fn stuck(send: &StuckSend, account: Option<&str>, gmail: bool, lang: Lang) -
         buttons: Vec::new(),
         transient: false,
         category: category::STUCK,
+    }
+}
+
+/// Who refused: Gmail by its name, any other server by the catalogue's word.
+fn service(gmail: bool, lang: Lang) -> &'static str {
+    if gmail {
+        "Gmail"
+    } else {
+        owl_words::notify::SERVER.get(lang)
     }
 }
 
