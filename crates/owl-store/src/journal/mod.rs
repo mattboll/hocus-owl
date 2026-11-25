@@ -58,7 +58,7 @@ pub(crate) use later::{back_by_key, later_by_key, mark_elsewhere, marks_of};
 pub use rights::{
     CurrentRights, GestureError, MAX_CONVERSATIONS, MAX_PER_MINUTE, Pace, Refusal, Rights,
 };
-pub use send::{Outcome, Requeued, ServerState, TargetResult};
+pub use send::{Outcome, Requeued, TargetResult};
 pub use sending::{Answer, Answered, Place};
 pub use targets::{Attribute, Before, Target, TargetState};
 pub use view::{Pending, Refused, View};

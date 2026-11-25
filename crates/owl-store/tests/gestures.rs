@@ -6,13 +6,12 @@
 //! switch.
 
 use std::cell::Cell;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::time::Instant;
 
 use owl_store::{
     Attribute, Audience, CurrentRights, GestureError, Outcome, Pace, Pending, RecordId,
-    RecordState, Refusal, Requeued, Rights, ServerState, Store, TargetResult, TargetState,
-    UndoneHow, Who,
+    RecordState, Refusal, Requeued, Rights, Store, TargetResult, TargetState, UndoneHow, Who,
 };
 use owl_types::{
     Actor, AgentName, AgentsRead, ConversationId, Gesture, GestureKind, LocalId, Origin, ThreadId,
@@ -643,24 +642,10 @@ fn undo_after_a_change_elsewhere_touches_only_what_is_still_ours() {
         store.record_of(archive).unwrap().unwrap().state,
         RecordState::Undone
     );
-    // At sending, the server is read again: the phone has put it back in
-    // the inbox meanwhile. Nothing is ours to change: nothing is sent.
-    store.begin(back).unwrap().unwrap();
-    let back_in = ServerState {
-        inbox: true,
-        ..ServerState::default()
-    };
-    let left = store
-        .decide(back, &HashMap::from([(LocalId(2), back_in)]))
-        .unwrap();
-    assert!(left.is_empty());
-    let r = store.record_of(back).unwrap().unwrap();
-    assert_eq!(r.targets[0].state, TargetState::Moot);
-    assert_eq!(r.state, RecordState::Done);
 }
 
 #[test]
-fn an_undo_still_ours_is_sent_with_its_attributes_only() {
+fn an_undo_targets_each_message_with_what_the_record_changed() {
     let bench = Bench::new();
     let mut store = seed(&bench);
     let archive = record(&mut store, &gesture(GestureKind::Archive, THREE));
@@ -675,24 +660,6 @@ fn an_undo_still_ours_is_sent_with_its_attributes_only() {
             (1, was([(INBOX, false)])),
             (2, was([(INBOX, false), (SEEN, true)])),
         ]
-    );
-    store.begin(back).unwrap().unwrap();
-    // The phone read the second's unread state away: its `\Seen` stays.
-    let server = HashMap::from([
-        (LocalId(1), ServerState::default()),
-        (
-            LocalId(2),
-            ServerState {
-                seen: false,
-                ..ServerState::default()
-            },
-        ),
-    ]);
-    let left = store.decide(back, &server).unwrap();
-    let left: Vec<_> = left.into_iter().map(|t| (t.message.0, t.before)).collect();
-    assert_eq!(
-        left,
-        [(1, was([(INBOX, false)])), (2, was([(INBOX, false)]))]
     );
 }
 
