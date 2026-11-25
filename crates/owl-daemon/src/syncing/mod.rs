@@ -134,6 +134,9 @@ pub struct Syncing {
     /// Tells the reporter the store changed in a way its change feed does
     /// not say (the survey, the phase, the pause).
     look_again: Arc<Notify>,
+    /// True once the process asks the runner to end without cutting what
+    /// is in flight.
+    drain: watch::Sender<bool>,
     runner: oneshot::Receiver<JoinHandle<()>>,
     reporter: JoinHandle<()>,
 }
@@ -154,6 +157,7 @@ impl Syncing {
         let catch_up = Arc::new(Notify::new());
         let wanted = Wanted::default();
         let owned = watch::Sender::new(owned_of(&settings));
+        let drain = watch::Sender::new(false);
         let (server, server_problem) = match server(&settings, network) {
             Ok(server) => (server, None),
             // Never reached: the runner says why instead.
@@ -173,6 +177,7 @@ impl Syncing {
             owned: owned.subscribe(),
             goa_known: std::sync::Mutex::new(settings.goa_account.clone()),
             goa_found,
+            drain: drain.subscribe(),
         };
         let look_again = Arc::new(Notify::new());
         let reporter = tokio::spawn(report(
@@ -195,6 +200,7 @@ impl Syncing {
             wanted,
             owned,
             look_again,
+            drain,
             runner: runner_task,
             reporter,
         }
@@ -232,6 +238,30 @@ impl Syncing {
 
     pub fn run(&self) -> Running {
         self.run.borrow().clone()
+    }
+
+    /// Asks the runner to end without cutting what is in flight
+    /// (daily-use.md, sections 3.3 and 3.5): nothing new starts; a copy
+    /// step, the record being sent and a submission signed in finish.
+    pub fn drain(&self) {
+        self.drain.send_replace(true);
+    }
+
+    /// Waits for the runner [`Syncing::drain`] asked to end; past
+    /// `deadline`, what is left is cut as [`Syncing::stop`] cuts it.
+    pub async fn drained(self, deadline: tokio::time::Instant) {
+        self.drain.send_replace(true);
+        if let Ok(mut runner) = self.runner.await
+            && tokio::time::timeout_at(deadline, &mut runner)
+                .await
+                .is_err()
+        {
+            tracing::warn!(account = %self.settings.id, "the sync did not end in time: cut");
+            runner.abort();
+            let _ = runner.await;
+        }
+        self.reporter.abort();
+        let _ = self.reporter.await;
     }
 
     /// Stops both tasks; what the runner queued on the writer is done.
@@ -317,6 +347,8 @@ pub struct Runner {
     goa_known: std::sync::Mutex<Option<String>>,
     /// Where an id signing in found is told, for the configuration.
     goa_found: mpsc::UnboundedSender<GoaFound>,
+    /// True once the process asks it to end.
+    drain: watch::Receiver<bool>,
 }
 
 /// GNOME's id of an account, as signing in found it: when the
@@ -355,8 +387,17 @@ impl Runner {
         }
     }
 
+    /// A nudge, or the process asking it to end.
     async fn nudged(&self) {
-        self.nudge.notified().await;
+        let mut drain = self.drain.clone();
+        tokio::select! {
+            () = self.nudge.notified() => {}
+            _ = drain.wait_for(|on| *on) => {}
+        }
+    }
+
+    fn draining(&self) -> bool {
+        *self.drain.borrow()
     }
 
     /// Tells the process GNOME's id of the account as signing in found it,
@@ -387,6 +428,9 @@ impl Runner {
 
     async fn run(mut self) {
         loop {
+            if self.draining() {
+                return;
+            }
             match self.once().await {
                 Next::Go => {}
                 Next::End => return,
@@ -465,7 +509,8 @@ impl Runner {
         )
         .wanting(self.wanted.clone())
         .sending(self.writer.outbox())
-        .owning(self.owned.clone());
+        .owning(self.owned.clone())
+        .draining(self.drain.clone());
         let runner = match self.network.submission(&settings) {
             Some(server) => runner.submitting(server, self.writer.post()),
             None => runner,
@@ -486,7 +531,7 @@ impl Runner {
                         }
                         self.set(run_of(now));
                     }
-                    () = self.nudged() => {
+                    () = self.nudge.notified() => {
                         let _ = controls.send(Control::CopyChanged);
                         let _ = controls.send(Control::SignedInAgain);
                     }

@@ -12,7 +12,7 @@ use owl_store::{CopyPhase, SyncState};
 use tokio::sync::{mpsc, watch};
 use tokio::time::sleep_until;
 
-use super::timing::{interrupted, link_lost, sleep_until_utc};
+use super::timing::{interrupted, link_lost, sleep_until_utc, until_true};
 use super::{Conn, Control, CopyWait, End, Runner, Shared, State, Work};
 use crate::catch_up::{CatchUp, Which};
 use crate::clock::Clock;
@@ -288,6 +288,11 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
         if sh.stopping() {
             return Some(Next::LogOut(End::Stop));
         }
+        // The process ends: closed, never a LOGOUT, which a frozen link
+        // would make it wait for.
+        if self.drained() {
+            return Some(Next::Close(End::Stop));
+        }
         if let Some(e) = sh.failed.lock().unwrap_or_else(|e| e.into_inner()).take() {
             return Some(Next::Failed(e));
         }
@@ -408,6 +413,7 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
                 || Instant::now() >= next_due
                 || renew_at.is_some_and(|r| Instant::now() >= r)
                 || *sh.stop.borrow()
+                || self.drained()
                 || *sh.suspends.borrow() != resumed
         };
         let copy =
@@ -476,8 +482,11 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
         } else {
             let mut control = None;
             let alone = !*sh.watching.borrow();
+            let mut drain = self.drain.clone();
             tokio::select! {
                 c = controls.recv() => control = Some(c.unwrap_or(Control::Stop)),
+                // The next turn's look ends the session.
+                () = until_true(&mut drain) => {}
                 () = sh.wake.notified() => {}
                 () = self.wanted.asked() => {}
                 () = self.lookups.asked() => {}
@@ -492,6 +501,9 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
             && self.control(control, w)
         {
             return Next::LogOut(End::Stop);
+        }
+        if self.drained() {
+            return Next::Close(End::Stop);
         }
         self.heartbeat(live).await
     }
@@ -537,23 +549,31 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
             tokio::pin!(leave);
             // IDLE taken again after each check of the link, without
             // examining INBOX again, until something is due.
-            loop {
-                match live
-                    .session
-                    .read()
-                    .idle(sched.idle_renew, leave.as_mut())
-                    .await
-                {
-                    Ok(idled) => {
-                        // A `DONE` answered: the link is alive. Timed out,
-                        // `leave` has not ended: it can wait on.
-                        live.last_used = Instant::now();
-                        if idled != Idled::TimedOut || live.last_used >= deadline {
-                            break Ok(idled);
+            let idling = async {
+                loop {
+                    match live
+                        .session
+                        .read()
+                        .idle(sched.idle_renew, leave.as_mut())
+                        .await
+                    {
+                        Ok(idled) => {
+                            // A `DONE` answered: the link is alive. Timed
+                            // out, `leave` has not ended: it can wait on.
+                            live.last_used = Instant::now();
+                            if idled != Idled::TimedOut || live.last_used >= deadline {
+                                break Ok(idled);
+                            }
                         }
+                        Err(e) => break Err(e),
                     }
-                    Err(e) => break Err(e),
                 }
+            };
+            // A drain waits for no `DONE`: the link may be frozen.
+            let mut ending = self.drain.clone();
+            tokio::select! {
+                idled = idling => idled,
+                () = until_true(&mut ending) => return ControlFlow::Break(Next::Close(End::Stop)),
             }
         };
         match idled {

@@ -79,6 +79,9 @@ struct Connection {
     /// Counts the `changed` events of the accounts followed; its sender
     /// goes when the connection ends.
     changed: watch::Receiver<u64>,
+    /// True once the background process said `upgrading`: it runs
+    /// another program in a moment (daily-use.md, section 3.7).
+    upgrading: watch::Receiver<bool>,
     /// The `gesture` events of the accounts followed, from when a
     /// receiver is made from this one; never read itself. Closed when the
     /// connection ends.
@@ -104,6 +107,7 @@ impl Connection {
         });
         let client = Arc::new(Client::connect(socket, hello).await?);
         let (tx, changed) = watch::channel(0_u64);
+        let (upgrading_tx, upgrading) = watch::channel(false);
         // A gesture's events come in a burst: room for many records' worth.
         let (gesture_tx, gestures) = broadcast::channel(256);
         let events = tokio::spawn({
@@ -114,6 +118,7 @@ impl Connection {
                         Event::Changed { .. } => tx.send_modify(|n| *n = n.wrapping_add(1)),
                         // Nobody waiting is no error.
                         Event::Gesture(event) => _ = gesture_tx.send(*event),
+                        Event::Upgrading { .. } => _ = upgrading_tx.send(true),
                         _ => {}
                     }
                 }
@@ -122,6 +127,7 @@ impl Connection {
         Ok(Connection {
             client,
             changed,
+            upgrading,
             gestures,
             followed: Mutex::default(),
             following: OnceCell::new(),
@@ -174,7 +180,12 @@ fn json(value: &impl Serialize) -> Answer {
 /// What the agent is told when the link fails.
 fn link_words(e: &LinkError) -> String {
     match e {
-        // Another version, or a refusal: the background process's words.
+        // Another protocol: the agent's session restarts on the new
+        // program (daily-use.md, section 3.7).
+        LinkError::Refused(problem) if problem.code == owl_link::code::PROTOCOL => {
+            owl_link::Problem::protocol_for_agent().words
+        }
+        // A refusal: the background process's words.
         LinkError::Refused(problem) => problem.words.clone(),
         LinkError::Io(_) | LinkError::Closed | LinkError::BadLine(_) => NOT_RUNNING.to_owned(),
     }
@@ -467,6 +478,7 @@ impl Mail {
         let mut changed = connection.changed.clone();
         // Seen before reading: a commit after this read wakes the wait.
         changed.borrow_and_update();
+        let mut upgrading = connection.upgrading.clone();
         let mut cursor = match cursor {
             Some(cursor) => cursor,
             None => match client.changes(None, None).await {
@@ -482,7 +494,22 @@ impl Mail {
             if !answer.changes.is_empty() || answer.more {
                 return json(&answer);
             }
-            match tokio::time::timeout_at(deadline, changed.changed()).await {
+            let woken = tokio::select! {
+                woken = tokio::time::timeout_at(deadline, changed.changed()) => woken,
+                // The background process runs another program in a moment:
+                // the wait ends with no change, and the next call connects
+                // to the new one.
+                () = async {
+                    // The connection's end is `changed`'s to say.
+                    if upgrading.wait_for(|on| *on).await.is_err() {
+                        std::future::pending::<()>().await;
+                    }
+                } => {
+                    self.forget(connection).await;
+                    return json(&answer);
+                }
+            };
+            match woken {
                 // Nothing happened: the answer is empty, its cursor kept.
                 Err(_) => return json(&answer),
                 Ok(Ok(())) => cursor = answer.cursor,
@@ -499,7 +526,7 @@ impl Mail {
 impl ServerHandler for Mail {
     fn get_info(&self) -> ServerConfig {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
-            .with_server_info(Implementation::new("hocus-owl", owl_link::VERSION))
+            .with_server_info(Implementation::new("hocus-owl", owl_link::version()))
             .with_instructions(INSTRUCTIONS)
     }
 }

@@ -63,6 +63,21 @@ impl Window {
                 if let Some(errno) = self.reader_refused {
                     tasks.push(self.ask(Request::ReaderRefused { errno }));
                 }
+                // The draft the window before it had open (`--draft`).
+                if let (Some(draft), Some(account)) =
+                    (self.start_draft.take(), self.current.clone())
+                {
+                    tasks.push(self.on_sending(crate::sending::Msg::OpenDraft {
+                        account,
+                        draft,
+                        conversation: self.reveal.as_ref().map(|(_, c)| *c),
+                    }));
+                }
+                let version = match &self.link {
+                    Link::Up(connection) => connection.welcome.version.clone(),
+                    _ => String::new(),
+                };
+                tasks.push(self.welcomed(&version));
                 Task::batch(tasks).chain(self.sheets_linked())
             }
             LinkEvent::Event(event) => self.on_event(*event),
@@ -75,8 +90,9 @@ impl Window {
                 Task::none()
             }
             LinkEvent::Refused(problem) => {
+                let upgrade = self.refused_upgrade(&problem);
                 self.unlinked(Link::Refused(problem));
-                Task::none()
+                upgrade
             }
         }
     }
@@ -98,6 +114,8 @@ impl Window {
             }
             // The tray's click while the window is in front.
             Event::Close => self.close(),
+            // Its draft saved, the new program runs in its place.
+            Event::Upgrading { .. } => self.upgrade(),
             Event::Show {
                 account,
                 conversation,

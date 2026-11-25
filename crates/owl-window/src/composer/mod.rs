@@ -320,6 +320,8 @@ pub struct Composing {
     openings: u64,
     /// Ctrl is held: Enter in a field is Envoyer.
     ctrl: bool,
+    /// The file chooser is open (Joindre), its answer awaited.
+    choosing: bool,
 }
 
 impl Composing {
@@ -329,6 +331,11 @@ impl Composing {
 
     pub fn is_open(&self) -> bool {
         self.composer.is_some()
+    }
+
+    /// Whether the desktop's file chooser is open for it.
+    pub fn choosing(&self) -> bool {
+        self.choosing
     }
 
     /// The conversation the composer answers, when it does.
@@ -373,6 +380,17 @@ impl Composing {
             Msg::Enter(_) | Msg::SubjectEnter if self.ctrl => self.update(Msg::Send, cx),
             Msg::SubjectEnter => (Task::none(), None),
             Msg::Done => (Task::none(), None),
+            // The chooser opens: an upgrade waits for it (daily-use.md,
+            // section 3.6).
+            Msg::Attach if !self.choosing && self.composer.is_some() => {
+                self.choosing = true;
+                self.update(Msg::Attach, cx)
+            }
+            // The chooser closed, whether the composer is still open or not.
+            Msg::Chosen(chosen) if self.choosing => {
+                self.choosing = false;
+                self.update(Msg::Chosen(chosen), cx)
+            }
             msg => {
                 let Some(composer) = &mut self.composer else {
                     return (Task::none(), None);

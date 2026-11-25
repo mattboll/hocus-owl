@@ -36,6 +36,7 @@ struct Said {
 }
 
 fn main() -> ExitCode {
+    owl_config::program::read_at_start();
     let args: Vec<String> = std::env::args().skip(1).collect();
     let command = match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
         [] => return window(),
@@ -69,7 +70,7 @@ fn main() -> ExitCode {
             }
         },
         ["--version"] => {
-            println!("hocus-owl {}", owl_link::VERSION);
+            println!("hocus-owl {}", owl_link::version());
             return ExitCode::SUCCESS;
         }
         _ => {
@@ -138,13 +139,7 @@ fn window() -> ExitCode {
         Ok(ShowAnswer::Told | ShowAnswer::Started | ShowAnswer::Starting) => ExitCode::SUCCESS,
         // No background process, or none with a window to start.
         Ok(ShowAnswer::Nothing) => {
-            let program = match std::env::current_exe() {
-                Ok(me) => me.with_file_name(WINDOW),
-                Err(e) => {
-                    eprintln!("hocus-owl: {e}");
-                    return ExitCode::FAILURE;
-                }
-            };
+            let program = owl_config::program::beside(WINDOW);
             // Only returns when it could not run.
             let e = std::process::Command::new(&program).exec();
             eprintln!("hocus-owl: cannot run {}: {e}", program.display());
@@ -201,10 +196,17 @@ async fn run(paths: &Paths, command: Command) -> Said {
                 out: format!("{}\n", as_json(&status)),
                 code: ExitCode::SUCCESS,
             },
-            Ok(status) => Said {
-                out: status_words(&status, wire),
-                code: ExitCode::SUCCESS,
-            },
+            Ok(status) => {
+                let pid = holder(paths);
+                Said {
+                    out: format!(
+                        "{}{}",
+                        process_words(&status, pid),
+                        status_words(&status, wire)
+                    ),
+                    code: ExitCode::SUCCESS,
+                }
+            }
             Err(e) => failed(format!("hocus-owl: {e}\n")),
         },
         Command::Check(account) => check(&client, account).await,
@@ -216,6 +218,51 @@ fn failed(out: String) -> Said {
         out,
         code: ExitCode::FAILURE,
     }
+}
+
+/// The background process's PID, as its lock says it.
+fn holder(paths: &Paths) -> Option<u32> {
+    std::fs::read_to_string(paths.lock_file())
+        .ok()?
+        .trim()
+        .parse()
+        .ok()
+}
+
+/// The first lines (daily-use.md, section 3.8): "Background process
+/// 0.1.0+202611251053.g4c6e782, PID 4242,
+/// /usr/libexec/hocus-owl/hocus-owl-daemon, systemd service", and the
+/// drain before an upgrade while it lasts.
+fn process_words(status: &StatusAnswer, pid: Option<u32>) -> String {
+    let Some(version) = &status.version else {
+        return String::new();
+    };
+    let fields = status::cli::Process {
+        version,
+        pid: pid.map_or_else(|| "?".to_owned(), |p| p.to_string()),
+        program: status
+            .program
+            .as_ref()
+            .map_or_else(|| "?".to_owned(), |p| p.display().to_string()),
+    };
+    let mut out = if status.service.is_some() {
+        status::cli::process_service(
+            LANG,
+            status::cli::ProcessService {
+                version: fields.version,
+                pid: fields.pid,
+                program: fields.program,
+            },
+        )
+    } else {
+        status::cli::process(LANG, fields)
+    };
+    out.push('\n');
+    if let Some(version) = &status.restarting {
+        out.push_str(&status::cli::restarting(LANG, version));
+        out.push('\n');
+    }
+    out
 }
 
 fn as_json(status: &StatusAnswer) -> String {

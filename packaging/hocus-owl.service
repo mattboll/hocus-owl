@@ -1,0 +1,14 @@
+[Unit]
+Description=hocus-owl's background process
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+Type=exec
+ExecStart=/usr/libexec/hocus-owl/hocus-owl-daemon
+ExecReload=/bin/kill -HUP $MAINPID
+Restart=on-failure
+RestartSec=5
+# 3: another background process holds the lock: not a failure.
+SuccessExitStatus=3
+RestartPreventExitStatus=3

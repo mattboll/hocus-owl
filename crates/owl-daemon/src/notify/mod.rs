@@ -14,6 +14,10 @@
 //! The buttons are the user's own gestures, recorded by the writer as the
 //! window's are, and sent by the sender; Annuler undoes the record named.
 //! Logs count and name ids, never a summary, a body or an address.
+//!
+//! After an upgrade (daily-use.md, section 3.5) the ids held open are
+//! handed to the program run next, with their account and conversation
+//! (never a subject): it takes them while the same server owns the name.
 
 mod bus;
 pub mod said;
@@ -28,6 +32,7 @@ use owl_store::{RecordId, Telling, ToTell};
 use owl_sync::Storage;
 use owl_types::{AccountId, ConversationId, Gesture, GestureKind, LocalId};
 use owl_words::Lang;
+use serde::{Deserialize, Serialize};
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::Instant;
 use zbus::export::futures_core::Stream;
@@ -67,6 +72,40 @@ enum Command {
     Looked(AccountId),
     /// Every notification closed, then the loop ends.
     Stop(oneshot::Sender<()>),
+    /// The loop ends, every notification left open, and what it holds
+    /// given for the program run next.
+    HandOver(oneshot::Sender<Handed>),
+}
+
+/// The notifications held open, for the program run next after an
+/// upgrade: ids and what they name, never what they say.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Handed {
+    /// The notification server's unique name on the bus: another owner
+    /// holds other ids.
+    pub owner: Option<String>,
+    pub open: Vec<HandedNote>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HandedNote {
+    pub id: u32,
+    pub account: AccountId,
+    #[serde(flatten)]
+    pub shows: HandedShows,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "shows", rename_all = "snake_case")]
+pub enum HandedShows {
+    Conversation {
+        conversation: ConversationId,
+        messages: Vec<LocalId>,
+    },
+    Grouped,
+    Undo {
+        record: i64,
+    },
 }
 
 impl Default for Notifications {
@@ -99,6 +138,20 @@ impl Notifications {
         if self.commands.send(Command::Stop(done)).is_ok() {
             let _ = tokio::time::timeout(STOP_WITHIN, closed).await;
         }
+    }
+
+    /// Stops following them, every one left open: what the program run
+    /// next takes over.
+    pub async fn hand_over(&self) -> Handed {
+        let (done, handed) = oneshot::channel();
+        if self.commands.send(Command::HandOver(done)).is_err() {
+            return Handed::default();
+        }
+        tokio::time::timeout(STOP_WITHIN, handed)
+            .await
+            .ok()
+            .and_then(Result::ok)
+            .unwrap_or_default()
     }
 }
 
@@ -180,6 +233,8 @@ struct Notifier {
     lang: Lang,
     desktop: Option<Desktop>,
     present: Option<Present>,
+    /// The server's unique name, while one owns the name.
+    owner: Option<String>,
     open: BTreeMap<u32, Shown>,
     /// The token the server gave just before an action, by id.
     tokens: HashMap<u32, String>,
@@ -195,8 +250,9 @@ struct Notifier {
     icons: HashMap<String, Icon>,
 }
 
-/// Follows the stores and the desktop's server until the process stops.
-pub async fn run(daemon: Arc<Daemon>, address: Option<String>) {
+/// Follows the stores and the desktop's server until the process stops,
+/// with what the program before this one handed over.
+pub async fn run(daemon: Arc<Daemon>, address: Option<String>, handed: Option<Handed>) {
     let Some(mut commands) = lock(&daemon.notifications.receiver).take() else {
         return;
     };
@@ -210,6 +266,7 @@ pub async fn run(daemon: Arc<Daemon>, address: Option<String>) {
         lang: Lang::from_env(),
         desktop,
         present: None,
+        owner: None,
         open: BTreeMap::new(),
         tokens: HashMap::new(),
         looked_at: HashMap::new(),
@@ -220,6 +277,9 @@ pub async fn run(daemon: Arc<Daemon>, address: Option<String>) {
         icons: HashMap::new(),
     };
     notifier.server_changed().await;
+    if let Some(handed) = handed {
+        notifier.take_over(handed);
+    }
     loop {
         let timer = notifier.next_timer();
         tokio::select! {
@@ -234,6 +294,10 @@ pub async fn run(daemon: Arc<Daemon>, address: Option<String>) {
                 Some(Command::Stop(done)) => {
                     notifier.close_all().await;
                     let _ = done.send(());
+                    return;
+                }
+                Some(Command::HandOver(done)) => {
+                    let _ = done.send(notifier.handed());
                     return;
                 }
                 None => return,
@@ -340,10 +404,84 @@ impl Notifier {
             Some(desktop) => bus::present(&desktop.connection, &desktop.server).await,
             None => None,
         };
+        self.owner = match (&self.desktop, &self.present) {
+            (Some(desktop), Some(_)) => bus::owner(&desktop.connection).await,
+            _ => None,
+        };
         match &self.present {
             Some(present) => tracing::info!(actions = present.actions, "a notification server"),
             None => tracing::info!("no notification server"),
         }
+        self.told();
+    }
+
+    /// What it holds, for the program run next.
+    fn handed(&self) -> Handed {
+        let open = self
+            .open
+            .iter()
+            .map(|(id, shown)| HandedNote {
+                id: *id,
+                account: shown.account().clone(),
+                shows: match shown {
+                    Shown::Conversation {
+                        conversation,
+                        messages,
+                        ..
+                    } => HandedShows::Conversation {
+                        conversation: *conversation,
+                        messages: messages.clone(),
+                    },
+                    Shown::Grouped { .. } => HandedShows::Grouped,
+                    Shown::Undo { record, .. } => HandedShows::Undo { record: record.0 },
+                },
+            })
+            .collect();
+        tracing::info!(
+            notifications = self.open.len(),
+            "the notifications handed over"
+        );
+        Handed {
+            owner: self.owner.clone(),
+            open,
+        }
+    }
+
+    /// What the program before this one held, taken while the same server
+    /// owns the name: its ids are this one's to close. A short note's
+    /// Annuler is closed after its time, from now.
+    fn take_over(&mut self, handed: Handed) {
+        if handed.owner.is_none() || handed.owner != self.owner {
+            tracing::info!("the notifications handed over are another server's: left alone");
+            return;
+        }
+        let n = handed.open.len();
+        for note in handed.open {
+            let account = note.account;
+            let shown = match note.shows {
+                HandedShows::Conversation {
+                    conversation,
+                    messages,
+                } => Shown::Conversation {
+                    account,
+                    conversation,
+                    messages,
+                    // The subject never leaves memory: a button's short
+                    // note says only when it comes back.
+                    body: String::new(),
+                },
+                HandedShows::Grouped => Shown::Grouped { account },
+                HandedShows::Undo { record } => {
+                    self.closing.push((Instant::now() + UNDO_FOR, note.id));
+                    Shown::Undo {
+                        account,
+                        record: RecordId(record),
+                    }
+                }
+            };
+            self.open.insert(note.id, shown);
+        }
+        tracing::info!(notifications = n, "the notifications handed over, taken");
         self.told();
     }
 

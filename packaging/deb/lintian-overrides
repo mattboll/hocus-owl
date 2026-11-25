@@ -1,0 +1,16 @@
+# What lintian says of hocus-owl that is so on purpose, each with its
+# reason (docs/spec/daily-use.md, section 2.7).
+
+# The programs say their usage with --help-like words; no manual pages
+# yet.
+hocus-owl: no-manual-page [usr/bin/hocus-owl]
+# Built by a script of ours with dpkg-deb, not from a Debian source
+# package: there is no changelog to ship.
+hocus-owl: no-changelog [usr/share/doc/hocus-owl/changelog.Debian.gz]
+# The package's maintainer scripts call systemd's tools only when systemd
+# runs (section 2.4): neither systemd nor init-system-helpers is a
+# dependency.
+hocus-owl: maintainer-script-calls-systemctl
+# The user unit has no [Install]: nothing enables it; the autostart entry
+# starts it (section 3.2).
+hocus-owl: systemd-service-file-missing-install-key [usr/lib/systemd/user/hocus-owl.service]

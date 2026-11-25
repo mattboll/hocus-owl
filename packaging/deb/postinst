@@ -1,0 +1,14 @@
+#!/bin/sh
+# hocus-owl's postinst (docs/spec/daily-use.md, section 2.6): it touches no
+# user's process and no user's files. Each user's service manager reads
+# the unit as it now is; nothing is enabled, started or restarted: a
+# background process running replaces itself (section 3.4), and the next
+# login starts the new program.
+set -e
+
+if [ "$1" = configure ] && [ -d /run/systemd/system ] \
+    && command -v deb-systemd-invoke > /dev/null 2>&1; then
+    deb-systemd-invoke --user daemon-reload > /dev/null 2>&1 || true
+fi
+
+exit 0

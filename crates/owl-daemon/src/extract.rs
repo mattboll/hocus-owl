@@ -19,9 +19,7 @@ const RETRY: Duration = Duration::from_secs(60);
 
 /// The worker beside this program.
 pub fn worker_program() -> Option<PathBuf> {
-    let program = std::env::current_exe()
-        .ok()?
-        .with_file_name(owl_extract::PROGRAM);
+    let program = owl_config::program::beside(owl_extract::PROGRAM);
     program.is_file().then_some(program)
 }
 

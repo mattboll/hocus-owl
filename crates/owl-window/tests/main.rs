@@ -21,4 +21,5 @@ mod shots;
 mod sidebar;
 mod theme;
 mod triage;
+mod upgrade;
 mod writing;

@@ -134,6 +134,7 @@ fn without_the_background_process_no_state_is_shown() {
         session_bus: None,
         desktop: owl_window::desktop::Desktop::none(),
         clock: owl_window::clock::Clock::System,
+        restart: Default::default(),
     };
     let (mut window, _) = Window::new(boot);
     let sync = |window: &mut Window| {

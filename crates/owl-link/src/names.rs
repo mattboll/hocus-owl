@@ -149,7 +149,8 @@ mod tests {
                 "survey",
                 "gesture",
                 "draft",
-                "outbox"
+                "outbox",
+                "upgrading"
             ]
         );
         each_known::<Event>("event", events);

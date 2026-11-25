@@ -2,7 +2,12 @@
 //! the configuration and the keyring (foundations.md, section 4). It takes
 //! the writer's lock, reads the configuration, opens each account's store
 //! in a writer thread of its own, then serves the local socket until
-//! SIGTERM; SIGHUP reads the configuration again.
+//! SIGTERM or the session's bus closing; SIGHUP reads the configuration
+//! again. When its program is replaced by another version, it finishes
+//! what is in flight and runs the new one in its place (daily-use.md,
+//! section 3.4). `--session` first asks the user's service manager for
+//! its unit, and is the background process only without one (section
+//! 3.2).
 
 mod adding;
 mod apart;
@@ -22,40 +27,68 @@ mod reading;
 mod removing;
 mod rescan;
 mod rights;
+mod session;
 mod settings;
 mod syncing;
 mod tray;
+mod upgrade;
 mod windows;
 mod writer;
 
 use std::process::ExitCode;
+use std::time::Duration;
 
 use owl_config::{ConfigFile, Paths};
-use owl_link::Server;
+use owl_link::{Event, Server};
 use tokio::signal::unix::{SignalKind, signal};
+use tokio::time::Instant;
 
 use crate::adding::Network;
-use crate::daemon::{Daemon, Link};
-use crate::lock::Lock;
+use crate::daemon::{About, Daemon, Link};
+use crate::lock::{Lock, LockError};
+use crate::notify::Handed;
 use crate::syncing::Spawner;
+use crate::upgrade::{Found, Program};
 use crate::windows::Windows;
 
+/// The exit status of a background process that finds another holding the
+/// lock: not a failure (the unit's `SuccessExitStatus=3`).
+const HELD: u8 = 3;
+/// A stop's drain (section 3.3): what is in flight has this long.
+const STOP_DRAIN: Duration = Duration::from_secs(30);
+/// An upgrade's drain (section 3.5): a submission in flight has this long.
+const UPGRADE_DRAIN: Duration = Duration::from_secs(120);
+/// The windows told `upgrading` have this long to save and leave.
+const WINDOWS_LEAVE: Duration = Duration::from_secs(10);
+
+const USAGE: &str = "usage: hocus-owl-daemon [--session]
+
+The background process of hocus-owl: it keeps the mail stores and writes them,
+alone. With --session, the user's service manager starts it, when it has
+hocus-owl's service.";
+
 fn main() -> ExitCode {
+    // Before anything could replace the program.
+    owl_config::program::read_at_start();
+    let program = Program::at_start();
     tracing_subscriber::fmt()
         .with_writer(std::io::stderr)
         .with_max_level(tracing::Level::INFO)
         .init();
+    let session_bus = std::env::var("DBUS_SESSION_BUS_ADDRESS").ok();
     match std::env::args().nth(1).as_deref() {
         None => {}
+        Some("--session") => {
+            if ask_for_unit(session_bus.as_deref()) == session::Asked::Started {
+                return ExitCode::SUCCESS;
+            }
+        }
         Some("--version") => {
-            println!("hocus-owl-daemon {}", owl_link::VERSION);
+            println!("hocus-owl-daemon {}", owl_link::version());
             return ExitCode::SUCCESS;
         }
         Some(_) => {
-            eprintln!(
-                "usage: hocus-owl-daemon\n\nThe background process of hocus-owl: it keeps the \
-                 mail stores and writes them, alone. It takes no argument."
-            );
+            eprintln!("{USAGE}");
             return ExitCode::from(2);
         }
     }
@@ -68,13 +101,25 @@ fn main() -> ExitCode {
     };
     // Before anything is touched, the socket included: a second process
     // leaves the first's alone.
-    let _lock = match Lock::take(&paths.lock_file()) {
+    let lock = match Lock::take(&paths.lock_file()) {
         Ok(lock) => lock,
+        Err(e @ LockError::Held { .. }) => {
+            tracing::error!("{e}");
+            return ExitCode::from(HELD);
+        }
         Err(e) => {
             tracing::error!("{e}");
             return ExitCode::FAILURE;
         }
     };
+    tracing::info!(
+        version = owl_link::version(),
+        pid = std::process::id(),
+        "starting"
+    );
+    // What the program before this one left: read even when this one
+    // started anew, so an old file never lingers.
+    let handover = upgrade::take_handover(&paths.runtime_dir());
     let network = match network() {
         Ok(network) => network,
         Err(e) => {
@@ -98,11 +143,74 @@ fn main() -> ExitCode {
     };
     // The accounts' syncs run on the loop's own thread (`syncing::Spawner`).
     let local = tokio::task::LocalSet::new();
-    runtime.block_on(local.run_until(async move {
+    let start = Start {
+        paths,
+        file,
+        network,
+        program: program.clone(),
+        handed: handover.map(|h| h.notifications),
+    };
+    let ended = runtime.block_on(local.run_until(async move {
         let (spawner, spawning) = Spawner::new();
         tokio::task::spawn_local(spawning);
-        run(paths, file, network, spawner).await
-    }))
+        run(start, spawner).await
+    }));
+    // Every task and thread ended before the program is replaced.
+    drop(local);
+    drop(runtime);
+    match ended {
+        Ended::Stopped(code) => code,
+        Ended::Upgraded => {
+            let Some(program) = program else {
+                return ExitCode::FAILURE;
+            };
+            let e = program.replace(&lock);
+            tracing::error!(program = %program.path.display(), error = %e, "the new program does not run");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// `--session`, before anything else: the session's bus, asked once.
+fn ask_for_unit(bus: Option<&str>) -> session::Asked {
+    let runtime = match tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+    {
+        Ok(runtime) => runtime,
+        Err(e) => {
+            tracing::error!(error = %e, "asking for the service: no event loop");
+            return session::Asked::Myself;
+        }
+    };
+    runtime.block_on(session::ask_for_unit(bus))
+}
+
+/// What the process starts with.
+struct Start {
+    paths: Paths,
+    file: ConfigFile,
+    network: Network,
+    program: Option<Program>,
+    /// The notifications the program before this one held open.
+    handed: Option<Handed>,
+}
+
+/// How the process ends.
+enum Ended {
+    Stopped(ExitCode),
+    /// Its program was replaced: the new one runs in its place.
+    Upgraded,
+}
+
+/// Why the loop ended.
+enum Why {
+    Signal(&'static str),
+    /// The session's bus closed: the session ended.
+    BusClosed,
+    /// The program was removed: the package is gone.
+    Removed,
+    Upgrade(String),
 }
 
 /// The session's bus, DNS, and the tests' IMAP and SMTP servers and DNS.
@@ -148,7 +256,14 @@ fn test_smtp() -> Result<Option<owl_smtp::Server>, String> {
     ))
 }
 
-async fn run(paths: Paths, file: ConfigFile, network: Network, spawner: Spawner) -> ExitCode {
+async fn run(start: Start, spawner: Spawner) -> Ended {
+    let Start {
+        paths,
+        file,
+        network,
+        program,
+        handed,
+    } = start;
     // Taken first: a signal during the stores' opening waits for the loop.
     let signals = (
         signal(SignalKind::terminate()),
@@ -157,17 +272,23 @@ async fn run(paths: Paths, file: ConfigFile, network: Network, spawner: Spawner)
     );
     let (Ok(mut term), Ok(mut interrupt), Ok(mut hangup)) = signals else {
         tracing::error!("cannot listen for signals");
-        return ExitCode::FAILURE;
+        return Ended::Stopped(ExitCode::FAILURE);
     };
-    let windows = Windows::new(Windows::program());
-    let daemon = Daemon::start(paths.clone(), file, network, spawner, windows).await;
+    let service = session::in_unit();
+    let windows =
+        Windows::new(Windows::program()).in_scopes(network.session_bus.clone().filter(|_| service));
+    let about = About {
+        program: program.as_ref().map(|p| p.path.clone()),
+        service,
+    };
+    let daemon = Daemon::start(paths.clone(), file, network, spawner, windows, about).await;
     let socket = paths.socket();
     let server = match Server::bind(&socket, Link(daemon.clone())) {
         Ok(server) => server,
         Err(e) => {
             tracing::error!(socket = %socket.display(), error = %e, "binding the socket");
             daemon.stop().await;
-            return ExitCode::FAILURE;
+            return Ended::Stopped(ExitCode::FAILURE);
         }
     };
     tracing::info!(
@@ -207,18 +328,51 @@ async fn run(paths: Paths, file: ConfigFile, network: Network, spawner: Spawner)
     let notifying = tokio::spawn(notify::run(
         daemon.clone(),
         daemon.network.session_bus.clone(),
+        handed,
     ));
-    let why = loop {
-        tokio::select! {
-            _ = term.recv() => break "SIGTERM",
-            _ = interrupt.recv() => break "SIGINT",
-            _ = hangup.recv() => daemon.reload().await,
+    // Its program replaced, or removed (section 3.4).
+    let upgrades = async {
+        match program {
+            Some(program) => upgrade::watch(program, upgrade::Schedule::from_env()).await,
+            None => std::future::pending().await,
         }
     };
-    tracing::info!("{why}: stopping");
+    tokio::pin!(upgrades);
+    let bus_closed = session::bus_closed(daemon.network.session_bus.clone());
+    tokio::pin!(bus_closed);
+    let why = loop {
+        tokio::select! {
+            _ = term.recv() => break Why::Signal("SIGTERM"),
+            _ = interrupt.recv() => break Why::Signal("SIGINT"),
+            _ = hangup.recv() => daemon.reload().await,
+            () = &mut bus_closed => break Why::BusClosed,
+            found = &mut upgrades => match found {
+                Found::New(version) => break Why::Upgrade(version),
+                Found::Removed => break Why::Removed,
+            },
+        }
+    };
+    let upgrading = match why {
+        Why::Signal(signal) => {
+            tracing::info!("{signal}: stopping");
+            false
+        }
+        Why::BusClosed => {
+            tracing::info!("the session's bus closed: stopping");
+            false
+        }
+        Why::Removed => {
+            tracing::info!("the program was removed: stopping");
+            false
+        }
+        Why::Upgrade(version) => ready_to_replace(&daemon, &version, &mut term).await,
+    };
     // No new client; a request already read is done before the writer
     // stops, or answered `stopping`.
     serving.abort();
+    if !upgrading {
+        daemon.drain(Instant::now() + STOP_DRAIN).await;
+    }
     // A worker running is killed with its task.
     if let Some(extracting) = extracting {
         extracting.abort();
@@ -230,14 +384,63 @@ async fn run(paths: Paths, file: ConfigFile, network: Network, spawner: Spawner)
         tray.abort();
         let _ = tray.await;
     }
-    // Every notification held closed (daily-use.md, section 1.5).
-    daemon.notifications.stop().await;
+    // Every notification held closed (daily-use.md, section 1.5); after an
+    // upgrade, left open for the new program.
+    let handed = if upgrading {
+        Some(daemon.notifications.hand_over().await)
+    } else {
+        daemon.notifications.stop().await;
+        None
+    };
     notifying.abort();
     let _ = notifying.await;
     daemon.stop().await;
     if let Err(e) = std::fs::remove_file(&socket) {
         tracing::warn!(socket = %socket.display(), error = %e, "removing the socket");
     }
+    if let Some(handed) = handed
+        && let Err(e) = upgrade::write_handover(&daemon.paths.runtime_dir(), handed)
+    {
+        tracing::warn!(error = %e, "writing the handover: the new program closes nothing of before");
+    }
     tracing::info!("stopped");
-    ExitCode::SUCCESS
+    if upgrading {
+        Ended::Upgraded
+    } else {
+        Ended::Stopped(ExitCode::SUCCESS)
+    }
+}
+
+/// The steps before the exec (section 3.4), still serving: reading,
+/// gestures and drafts are recorded meanwhile. What is in flight finishes
+/// (nothing new starts that the exec would cut), a sign-in attempt held is
+/// waited for, then every client is told and the windows leave. False
+/// when SIGTERM came first: the process stops instead.
+async fn ready_to_replace(
+    daemon: &Daemon,
+    version: &str,
+    term: &mut tokio::signal::unix::Signal,
+) -> bool {
+    tracing::info!(
+        version,
+        "restarting into the new version: finishing what is in flight"
+    );
+    daemon.set_restarting(version);
+    daemon.drain(Instant::now() + UPGRADE_DRAIN).await;
+    // An attempt may be held for minutes: the session's end wins.
+    tokio::select! {
+        () = daemon.attempts_settled() => {}
+        _ = term.recv() => {
+            tracing::info!("SIGTERM while restarting: stopping instead");
+            return false;
+        }
+    }
+    // The windows save their drafts and run the new program.
+    daemon.tell_everyone(&Event::Upgrading {
+        version: version.to_owned(),
+    });
+    if !daemon.windows_left(WINDOWS_LEAVE).await {
+        tracing::warn!("a window did not leave in time: replacing all the same");
+    }
+    true
 }

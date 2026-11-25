@@ -19,7 +19,7 @@ use tokio::sync::{mpsc, watch};
 use crate::frame::{self, Read};
 use crate::message::{
     Answer, ClientLine, Event, Hello, MAX_LINE, PROTOCOL, Problem, Request, ServerLine, StoreAt,
-    Unread, VERSION, Welcome, code,
+    Unread, Welcome, code,
 };
 
 /// Lines waiting to be written to one client. Answers wait for room;
@@ -219,7 +219,7 @@ async fn converse<H: Handler>(
     };
     let welcome = Welcome {
         protocol: PROTOCOL,
-        version: VERSION.to_owned(),
+        version: crate::message::version().to_owned(),
         accounts,
     };
     if tx

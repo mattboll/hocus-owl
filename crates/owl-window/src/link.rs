@@ -43,11 +43,11 @@ pub const DAEMON: &str = "hocus-owl-daemon";
 
 impl Daemon {
     /// Beside this program, with its environment.
-    pub fn beside_me() -> io::Result<Daemon> {
-        Ok(Daemon {
-            program: std::env::current_exe()?.with_file_name(DAEMON),
+    pub fn beside_me() -> Daemon {
+        Daemon {
+            program: owl_config::program::beside(DAEMON),
             env: None,
-        })
+        }
     }
 }
 
@@ -67,7 +67,7 @@ pub struct Connection {
     pub client: Arc<Client>,
     pub welcome: Welcome,
     pub accounts: AccountsAnswer,
-    pub status: StatusAnswer,
+    pub status: Box<StatusAnswer>,
 }
 
 impl fmt::Debug for Connection {
@@ -154,7 +154,7 @@ async fn connect(setup: &Setup, seen: &HashMap<AccountId, i64>) -> Result<Connec
             welcome: client.welcome().clone(),
             client: Arc::new(client),
             accounts,
-            status,
+            status: Box::new(status),
         }),
         Err(CallError::Answer(problem)) => Err(Failure::Refused(problem)),
         Err(CallError::Link(e)) => Err(Failure::Other(e.to_string())),
@@ -169,7 +169,10 @@ fn start(daemon: &Daemon) -> io::Result<u32> {
     if let Some(env) = &daemon.env {
         command.env_clear().envs(env.iter().map(|(k, v)| (k, v)));
     }
+    // Under systemd, the user's service (daily-use.md, section 3.2):
+    // the background process is the unit's, whoever started it.
     command
+        .arg("--session")
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .process_group(0);

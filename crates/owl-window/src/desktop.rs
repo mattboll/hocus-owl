@@ -14,8 +14,10 @@
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::io;
+use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
+use std::sync::{Arc, Mutex};
 
 use iced::futures::StreamExt;
 use zbus::{OwnedObjectPath, OwnedVariant, Variant};
@@ -88,6 +90,144 @@ pub struct Desktop {
     /// What the file chooser answers, for a test: `None` asks the
     /// FileChooser portal.
     pub chosen: Option<Vec<PathBuf>>,
+    /// The window's own program, run again in its place after an upgrade
+    /// (daily-use.md, section 3.6).
+    pub relaunch: Relaunch,
+}
+
+/// How the window runs its new program in its place.
+#[derive(Clone)]
+pub enum Relaunch {
+    /// `execve` of its program, the path read at its start: never
+    /// `current_exe()` then, which names a file dpkg replaced.
+    Exec(PathBuf),
+    /// A test's: notes each relaunch asked, and says the version its
+    /// program on disk answers.
+    Fake(Arc<FakeRelaunch>),
+}
+
+/// What a test's relaunch keeps.
+#[derive(Debug, Default)]
+pub struct FakeRelaunch {
+    asked: Mutex<Vec<Relaunched>>,
+    on_disk: Mutex<Option<String>>,
+}
+
+/// A relaunch asked: the arguments and the compositor's token.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Relaunched {
+    pub args: Vec<String>,
+    pub token: Option<String>,
+}
+
+impl FakeRelaunch {
+    /// Its program on disk answers `version` from now on.
+    pub fn on_disk(&self, version: &str) {
+        *lock(&self.on_disk) = Some(version.to_owned());
+    }
+
+    /// Every relaunch asked so far.
+    pub fn asked(&self) -> Vec<Relaunched> {
+        lock(&self.asked).clone()
+    }
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+impl std::fmt::Debug for Relaunch {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Relaunch::Exec(path) => write!(f, "Exec({})", path.display()),
+            Relaunch::Fake(_) => f.write_str("Fake"),
+        }
+    }
+}
+
+impl PartialEq for Relaunch {
+    fn eq(&self, other: &Relaunch) -> bool {
+        match (self, other) {
+            (Relaunch::Exec(a), Relaunch::Exec(b)) => a == b,
+            (Relaunch::Fake(a), Relaunch::Fake(b)) => Arc::ptr_eq(a, b),
+            _ => false,
+        }
+    }
+}
+
+impl Eq for Relaunch {}
+
+impl std::hash::Hash for Relaunch {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        std::mem::discriminant(self).hash(state);
+    }
+}
+
+/// The variable a compositor's token reaches a program by.
+const ACTIVATION_TOKEN: &str = "XDG_ACTIVATION_TOKEN";
+
+impl Relaunch {
+    /// The window's program as it was at its start.
+    pub fn mine() -> Relaunch {
+        Relaunch::Exec(owl_config::program::beside(crate::PROGRAM))
+    }
+
+    /// Whether it runs a real program: the window then asks its own
+    /// facts of the compositor (the token, maximized).
+    pub fn is_real(&self) -> bool {
+        matches!(self, Relaunch::Exec(_))
+    }
+
+    /// The version the window's program on disk answers now; `None` when
+    /// it does not answer.
+    pub async fn version_on_disk(self) -> Option<String> {
+        match self {
+            Relaunch::Fake(fake) => lock(&fake.on_disk).clone(),
+            Relaunch::Exec(program) => {
+                let mut command = tokio::process::Command::new(&program);
+                command
+                    .arg("--version")
+                    .env_remove(owl_link::TEST_VERSION)
+                    .stdin(Stdio::null())
+                    .stderr(Stdio::null())
+                    .kill_on_drop(true);
+                let output =
+                    tokio::time::timeout(std::time::Duration::from_secs(5), command.output())
+                        .await
+                        .ok()?
+                        .ok()?;
+                let said = String::from_utf8_lossy(&output.stdout);
+                let (_, version) = said.trim().split_once(' ')?;
+                Some(version.to_owned())
+            }
+        }
+    }
+
+    /// Runs the new program in this one's place: only returns when it
+    /// could not.
+    pub fn run(&self, args: &[String], token: Option<&str>) -> Result<(), String> {
+        match self {
+            Relaunch::Fake(fake) => {
+                lock(&fake.asked).push(Relaunched {
+                    args: args.to_vec(),
+                    token: token.map(str::to_owned),
+                });
+                Ok(())
+            }
+            Relaunch::Exec(program) => {
+                tracing::info!(program = %program.display(), "running the new window in this one's place");
+                let mut command = std::process::Command::new(program);
+                command.args(args).env_remove(owl_link::TEST_VERSION);
+                match token {
+                    Some(token) => command.env(ACTIVATION_TOKEN, token),
+                    None => command.env_remove(ACTIVATION_TOKEN),
+                };
+                Err(command.exec().to_string())
+            }
+        }
+    }
 }
 
 impl Desktop {
@@ -117,6 +257,7 @@ impl Desktop {
             reader: crate::reader::process::beside_me(),
             web: Web::Http,
             chosen: None,
+            relaunch: Relaunch::mine(),
         }
     }
 
@@ -133,6 +274,7 @@ impl Desktop {
             reader: PathBuf::from("/nonexistent/hocus-owl-reader"),
             web: Web::Fake(FakeWeb::new(|_| None)),
             chosen: Some(Vec::new()),
+            relaunch: Relaunch::Fake(Arc::default()),
         }
     }
 

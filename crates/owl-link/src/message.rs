@@ -25,8 +25,29 @@ use serde_json::{Map, Value};
 pub const PROTOCOL: u32 = 1;
 /// The longest line either side reads or writes, without its newline.
 pub const MAX_LINE: usize = 1 << 20;
-/// The programs ship together; this one's version, for the welcome.
-pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+/// The programs ship together: this one's version, set at build time
+/// (daily-use.md, section 2.5). `OWL_VERSION` when the build has it (the
+/// package's `<Cargo's>+<UTC build time>.g<commit>`), else Cargo's.
+pub const VERSION: &str = match option_env!("OWL_VERSION") {
+    Some(version) => version,
+    None => env!("CARGO_PKG_VERSION"),
+};
+
+/// The variable a test makes a program say another version by (an old
+/// one, daily-use.md section 3.11). The background process drops it
+/// when it replaces itself, so the program run then says its own.
+pub const TEST_VERSION: &str = "OWL_TEST_VERSION";
+
+/// The version this program says: [`VERSION`], or the test's.
+pub fn version() -> &'static str {
+    static SAID: LazyLock<String> = LazyLock::new(|| {
+        std::env::var(TEST_VERSION)
+            .ok()
+            .filter(|v| !v.is_empty())
+            .unwrap_or_else(|| VERSION.to_owned())
+    });
+    &SAID
+}
 
 /// The stable codes of the link's own problems. The background process
 /// adds its own (the journal's refusals: `not_allowed`, `nothing_to_undo`…).
@@ -69,6 +90,15 @@ impl Problem {
         Problem::new(
             code::PROTOCOL,
             "The background process is another version of hocus-owl; restart it.",
+        )
+    }
+
+    /// Another protocol, said to an agent: its MCP server is the old
+    /// program until its agent ends it (daily-use.md, section 3.7).
+    pub fn protocol_for_agent() -> Problem {
+        Problem::new(
+            code::PROTOCOL,
+            "Another version of hocus-owl runs: restart your agent's session.",
         )
     }
 }
@@ -592,6 +622,11 @@ pub enum Event {
     Draft(Box<crate::DraftEvent>),
     /// An outbox entry moved: the bar, Boîte d'envoi.
     Outbox(Box<crate::OutboxEvent>),
+    /// To every client: the background process's program was replaced
+    /// by `version`'s, what was in flight is done, and it runs the new
+    /// one in its place in a moment (daily-use.md, section 3.4). A window
+    /// saves its draft and relaunches itself; an MCP server's wait ends.
+    Upgrading { version: String },
 }
 
 /// A record's state and counts, at one of its changes (triage.md, section
@@ -645,7 +680,7 @@ impl Event {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StatusAnswer {
     pub accounts: Vec<AccountStatus>,
     /// A window's reader ran without namespaces of its own since the
@@ -656,6 +691,19 @@ pub struct StatusAnswer {
     /// (daily-use.md, section 1.9).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub notifications: Option<NotificationsStatus>,
+    /// The background process's version (daily-use.md, section 3.8).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+    /// Its program's path, as read at its start.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub program: Option<PathBuf>,
+    /// `systemd` when it runs as the user's service; none otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub service: Option<String>,
+    /// The new version, while it finishes what is in flight before
+    /// running it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub restarting: Option<String>,
 }
 
 /// The notifications hocus-owl holds open, and the desktop's server.
@@ -959,6 +1007,9 @@ impl ClientLine {
         let object = parse_object(line).ok_or_else(hello_first)?;
         let hello = object.get("hello").ok_or_else(hello_first)?;
         if hello.get("protocol").and_then(Value::as_u64) != Some(u64::from(PROTOCOL)) {
+            if hello.get("client").and_then(Value::as_str) == Some("mcp") {
+                return Err(Problem::protocol_for_agent());
+            }
             return Err(Problem::protocol());
         }
         serde_json::from_value(hello.clone()).map_err(|e| {

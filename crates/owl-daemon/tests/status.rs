@@ -146,7 +146,13 @@ async fn status_shows_each_account() {
     let (ok, said) = run(&bench, &["status"]);
     println!("$ hocus-owl status\n{said}");
     assert!(ok, "{said}");
-    let lines: Vec<&str> = said.lines().collect();
+    let all: Vec<&str> = said.lines().collect();
+    // The background process first (daily-use.md, section 3.8).
+    assert!(
+        all[0].starts_with(&format!("Background process {}, PID ", owl_link::VERSION)),
+        "{said}"
+    );
+    let lines = &all[1..];
     assert_eq!(
         [lines[0], lines[2]],
         [

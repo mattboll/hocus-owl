@@ -520,3 +520,46 @@ async fn wait_for_changes_wakes_on_a_stored_mail_or_ends_empty() {
     assert_eq!(said.json["note"], NOTE);
     assert_ne!(said.json["cursor"], cursor);
 }
+
+/// Daily-use.md, section 3.7: the background process replaced by a new
+/// version while an agent waits. The wait ends with no change, and the
+/// next call reads the new process, the MCP server still the old program.
+#[tokio::test(flavor = "current_thread")]
+async fn an_upgrade_ends_a_wait_and_the_next_call_reads_the_new_process() {
+    let bench = Bench::new();
+    scene(&bench);
+    let program = bench.sandbox.install("hocus-owl-daemon");
+    let mut daemon = bench
+        .start_program(
+            &program,
+            &[
+                ("OWL_TEST_VERSION", "0.0.1+old"),
+                ("OWL_TEST_UPGRADE_FAST", "1"),
+            ],
+        )
+        .await;
+    let mcp = start_mcp(&bench).await;
+    let start = mcp.answer("changes", json!({})).await;
+    let cursor = start["cursor"].clone();
+    let asked = Instant::now();
+    let waiting = mcp.call("wait_for_changes", json!({"cursor": cursor, "timeout": 60}));
+    let upgrade = async {
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        bench
+            .sandbox
+            .replace("hocus-owl-daemon", &owl_bench::ours("hocus-owl-daemon"));
+    };
+    let (said, ()) = tokio::join!(waiting, upgrade);
+    assert!(said.ok, "{}", said.text);
+    assert_eq!(said.json["changes"], json!([]), "{}", said.json);
+    assert!(
+        asked.elapsed() < Duration::from_secs(30),
+        "the wait ran to its timeout"
+    );
+    daemon.upgraded().await;
+    let found = mcp
+        .answer("search", json!({"account": "travail", "query": "devis"}))
+        .await;
+    assert_eq!(found["count"]["conversations"], 1, "{found}");
+    daemon.stop().await;
+}

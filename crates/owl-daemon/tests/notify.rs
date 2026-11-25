@@ -388,6 +388,12 @@ fn world<'s, 'b>(bench: &'s Bench, bus: &'b PrivateBus<'s>, addresses: &[&str]) 
 impl World<'_, '_> {
     /// The daemon on the bench's bus, speaking French, with `vars`.
     async fn daemon(&self, bench: &Bench, vars: &[(&str, &str)]) -> Daemon {
+        self.daemon_at(bench, &owl_bench::ours("hocus-owl-daemon"), vars)
+            .await
+    }
+
+    /// The same, the daemon at `program`.
+    async fn daemon_at(&self, bench: &Bench, program: &Path, vars: &[(&str, &str)]) -> Daemon {
         let imap = self.proxy.addr().to_string();
         let mut all = vec![
             ("DBUS_SESSION_BUS_ADDRESS", self.bus.address()),
@@ -395,7 +401,7 @@ impl World<'_, '_> {
             ("LANG", "fr_FR.UTF-8"),
         ];
         all.extend_from_slice(vars);
-        bench.start_with(&all).await
+        bench.start_program(program, &all).await
     }
 
     /// New mail, now.
@@ -1094,5 +1100,49 @@ async fn without_a_server_nothing_waits_and_sigterm_closes_what_is_open() {
     let mut daemon = daemon;
     daemon.ended().await;
     assert_eq!(server.closed(), [third.id]);
+    private(&daemon);
+}
+
+/// Daily-use.md, section 3.5: an upgrade closes none of its notifications;
+/// the new process holds them, so a click on one after it acts there.
+#[tokio::test(flavor = "current_thread")]
+async fn an_upgrade_closes_none_and_a_click_after_acts_in_the_new_process() {
+    let bench = Bench::new();
+    let bus = bench.sandbox.bus();
+    let world = world(&bench, &bus, &[TRAVAIL]);
+    let server = Server::start(&bus, true).await;
+    let (window, log) = window_program(&bench);
+    let installed = bench.sandbox.install("hocus-owl-daemon");
+    let mut vars = crate::upgrade::OLD_VARS.to_vec();
+    vars.push(("OWL_TEST_WINDOW", window.to_str().unwrap()));
+    let mut daemon = world.daemon_at(&bench, &installed, &vars).await;
+    let _user = copied(&daemon, &[notify("Travail", TRAVAIL)]).await;
+    world.arrives(&[mail(1, &[TRAVAIL], &[], "")]);
+    let first = server.nth(&daemon, 0).await;
+
+    bench
+        .sandbox
+        .replace("hocus-owl-daemon", &owl_bench::ours("hocus-owl-daemon"));
+    daemon.upgraded().await;
+    daemon.logged("the notifications handed over, taken").await;
+    let user = daemon.connect(Origin::Cli, None).await;
+    let status = user.status().await.unwrap();
+    assert_eq!(status.notifications.map(|n| n.open), Some(1));
+    assert_eq!(server.closed(), Vec::<u32>::new(), "closed by the upgrade");
+    assert!(
+        !bench.paths.runtime_dir().join("handover.json").exists(),
+        "the handover is left"
+    );
+
+    // A click after: the new process opens the conversation, then closes it.
+    server.click(first.id, "token-1").await;
+    assert_eq!(
+        started(&log).await,
+        format!(
+            "started --account travail --conversation {} token=token-1\n",
+            conversation(&bench, "travail", 1)
+        )
+    );
+    server.closes(&daemon, first.id).await;
     private(&daemon);
 }

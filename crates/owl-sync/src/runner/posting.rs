@@ -104,8 +104,11 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
         }
     }
 
-    /// *Leaving*, until the stop. A stop cuts a session in flight: its
-    /// entry, left `submitting`, is `unknown` at the next start.
+    /// *Leaving*, until the stop. A submission signed in (its entry
+    /// `submitting`) finishes first (daily-use.md, sections 3.3 and 3.5;
+    /// the background process bounds the wait): anything else in flight
+    /// is cut, and an entry a kill left `submitting` is `unknown` at the
+    /// next start.
     async fn leaving(&self, sh: &Shared<'_>) {
         let mut rung = self.post.listen();
         let mut stop = sh.stop.subscribe();
@@ -117,9 +120,21 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
         };
         loop {
             rung.mark_unchanged();
-            let round = tokio::select! {
-                round = self.leave(sh, &mut book) => round,
-                () = until_true(&mut stop) => return,
+            let round = {
+                let leave = self.leave(sh, &mut book);
+                tokio::pin!(leave);
+                tokio::select! {
+                    round = &mut leave => round,
+                    () = until_true(&mut stop) => {
+                        if !self.submitting_now().await {
+                            return;
+                        }
+                        tracing::info!("stopping: the submission in flight finishes first");
+                        // It begins no other: `leave` looks before each.
+                        let _ = leave.await;
+                        return;
+                    }
+                }
             };
             let Some(until) = self.after(round, "sending") else {
                 return;
@@ -151,6 +166,10 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
         let mut until: Option<Instant> = None;
         let mut soon = |at: Instant| until = Some(until.map_or(at, |u| u.min(at)));
         for entry in entries {
+            // Stopping, or draining: nothing more moves, no new submission.
+            if sh.stopping() || self.drained() {
+                return Ok(until);
+            }
             let now = Instant::now();
             let id = entry.id;
             let queued = match entry.state {
@@ -311,6 +330,16 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
             book.account_until = Some(Instant::now() + book.account.next(Duration::ZERO));
         }
         Ok(())
+    }
+
+    /// Whether an entry is being submitted, signed in: the writer does
+    /// its jobs in order, so a move to `submitting` asked before this is
+    /// seen.
+    async fn submitting_now(&self) -> bool {
+        match self.storage.run(|s| s.outbox()).await {
+            Ok(Ok(entries)) => entries.iter().any(|e| e.state == OutboxState::Submitting),
+            _ => false,
+        }
     }
 
     /// An SMTP error the account shows: a bug of ours (the account in

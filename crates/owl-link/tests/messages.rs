@@ -257,6 +257,10 @@ fn answers() -> Vec<Value> {
             open: 2,
             server: Some("GNOME Shell 46.0".to_owned()),
         }),
+        version: Some("0.1.0+202611251053.g4c6e782".to_owned()),
+        program: Some("/usr/libexec/hocus-owl/hocus-owl-daemon".into()),
+        service: Some("systemd".to_owned()),
+        restarting: None,
     };
     vec![
         serde_json::to_value(&status).unwrap(),
@@ -402,6 +406,9 @@ fn every_server_line_reads_back() {
             activation_token: Some("gnome-shell/hocus-owl/2-12345_TIME0".to_owned()),
         }),
         ServerLine::Event(Event::Close),
+        ServerLine::Event(Event::Upgrading {
+            version: "0.1.0+202611251053.g4c6e782".to_owned(),
+        }),
         ServerLine::Event(Event::DesktopAccounts(DesktopAccountsAnswer {
             available: true,
             accounts: vec![DesktopAccount {
@@ -473,6 +480,14 @@ fn the_window_s_state_and_show_lines_read() {
     assert_eq!(
         ServerLine::parse(r#"{"event": "close"}"#),
         Ok(Some(ServerLine::Event(Event::Close)))
+    );
+    // The background process replaced by another version (daily-use.md,
+    // section 3.8).
+    assert_eq!(
+        ServerLine::parse(r#"{"event": "upgrading", "version": "0.1.0+202611251053.g4c6e782"}"#),
+        Ok(Some(ServerLine::Event(Event::Upgrading {
+            version: "0.1.0+202611251053.g4c6e782".to_owned()
+        })))
     );
 }
 

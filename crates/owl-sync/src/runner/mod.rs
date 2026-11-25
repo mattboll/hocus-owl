@@ -228,6 +228,9 @@ pub struct Runner<S, C, I> {
     owned: watch::Receiver<Owned>,
     /// The Plus tard clock's memory between its looks.
     later: std::sync::Mutex<LaterClock>,
+    /// True once the background process asks the runner to end without
+    /// cutting what is in flight (daily-use.md, sections 3.3 and 3.5).
+    drain: watch::Receiver<bool>,
 }
 
 /// What the Plus tard clock keeps between its looks.
@@ -457,7 +460,23 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
             lookups: Lookups::default(),
             owned: watch::channel(Owned::default()).1,
             later: std::sync::Mutex::new(LaterClock::default()),
+            drain: watch::channel(false).1,
         }
+    }
+
+    /// Ends when `drain` turns true, as on [`Control::Stop`], but never
+    /// cutting what is in flight (daily-use.md, sections 3.3 and 3.5):
+    /// nothing new starts (a copy batch yields, no record and no
+    /// submission begins), the record being sent and a submission signed
+    /// in finish, then [`Runner::run`] returns. The caller bounds the wait.
+    pub fn draining(mut self, drain: watch::Receiver<bool>) -> Self {
+        self.drain = drain;
+        self
+    }
+
+    /// Whether the background process asked it to end.
+    pub(super) fn drained(&self) -> bool {
+        *self.drain.borrow()
     }
 
     /// Sends the records `outbox` rings for (the background process rings
@@ -564,7 +583,8 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
         owned: &Owned,
     ) -> Result<crate::send::Sent, CopyError> {
         let _one = sh.sending.lock().await;
-        let fresh = || !self.owned_since(owned);
+        // A drain lets the record being sent finish, and begins no other.
+        let fresh = || !self.owned_since(owned) && !self.drained();
         // The past days' labels, once a day.
         let today = local_day(self.clock.now());
         let tidy = today
@@ -735,7 +755,7 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
             send_due: true,
         };
         loop {
-            if sh.stopping() {
+            if sh.stopping() || self.drained() {
                 return;
             }
             let state = match self.storage.run(|s| s.sync_state()).await {
@@ -1028,12 +1048,14 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
         until: Option<Instant>,
     ) -> Pin<Box<dyn Future<Output = Waited> + Send + 'a>> {
         let mut stop = sh.stop.subscribe();
+        let mut drain = self.drain.clone();
         let on_demand = self.on_demand();
         Box::pin(async move {
             let control = tokio::select! {
                 c = controls.recv() => Some(c.unwrap_or(Control::Stop)),
                 () = sleep_until_instant(until) => None,
                 () = until_true(&mut stop) => Some(Control::Stop),
+                () = until_true(&mut drain) => Some(Control::Stop),
                 // A message wanted whole, or a sent one looked for: a
                 // session for it, if one may be.
                 () = self.wanted.asked() => return Waited::Control,
@@ -1096,13 +1118,15 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
         let mut stop = sh.stop.subscribe();
         let mut suspends = sh.suspends.subscribe();
         let mut outbox = self.outbox.listen();
+        let mut drain = self.drain.clone();
         let mut first = true;
         loop {
             tokio::select! {
                 () = until_true(&mut watching) => {}
                 () = until_true(&mut stop) => return,
+                () = until_true(&mut drain) => return,
             }
-            if sh.stopping() {
+            if sh.stopping() || self.drained() {
                 return;
             }
             let opened = tokio::select! {
@@ -1160,27 +1184,30 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
                         Ok(_) => {}
                     }
                 }
-                let examined = match session.read().examine("INBOX").await {
-                    Ok(examined) => examined,
-                    Err(e) => {
-                        tracing::warn!(error = %e, "the watch connection cannot examine INBOX");
-                        if link_broke(&e) {
-                            sh.lose_link();
+                // Listening is cut by a drain, which has nothing to wait
+                // for here: closed, never a LOGOUT (the link may be
+                // frozen).
+                let listening = async {
+                    let examined = match session.read().examine("INBOX").await {
+                        Ok(examined) => examined,
+                        Err(e) => {
+                            tracing::warn!(error = %e, "the watch connection cannot examine INBOX");
+                            if link_broke(&e) {
+                                sh.lose_link();
+                            }
+                            return Watched::Broke(Duration::ZERO);
                         }
-                        break Watched::Broke(Duration::ZERO);
+                    };
+                    backoff.reset();
+                    // What came while it was away, or since *work*'s last
+                    // catch-up: IDLE tells only of what comes after this
+                    // EXAMINE (#61).
+                    if (fresh && !first) || self.inbox_moved(&examined).await {
+                        sh.wake();
                     }
-                };
-                backoff.reset();
-                // What came while it was away, or since *work*'s last
-                // catch-up: IDLE tells only of what comes after this EXAMINE
-                // (#61).
-                if (fresh && !first) || self.inbox_moved(&examined).await {
-                    sh.wake();
-                }
-                first = false;
-                fresh = false;
-                match self
-                    .idle_watch(
+                    first = false;
+                    fresh = false;
+                    self.idle_watch(
                         sh,
                         &mut session,
                         &mut outbox,
@@ -1189,15 +1216,21 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
                         expires_at,
                     )
                     .await
-                {
+                };
+                let listened = tokio::select! {
+                    listened = listening => listened,
+                    () = until_true(&mut drain) => Watched::Closed,
+                };
+                match listened {
                     Watched::Send => send = true,
                     other => break other,
                 }
             };
             let delay = match ended {
                 Watched::Send | Watched::Renew => {
-                    if suspends.has_changed().unwrap_or(true) {
-                        // The machine slept meanwhile: never a LOGOUT.
+                    if suspends.has_changed().unwrap_or(true) || self.drained() {
+                        // The machine slept meanwhile, or the process
+                        // ends: never a LOGOUT.
                         drop(session);
                     } else {
                         let _ = session.logout().await;

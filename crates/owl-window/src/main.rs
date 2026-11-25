@@ -2,56 +2,101 @@
 //! and so does the background process when the tray or a notification
 //! asks for it, with `--account ID` for the account to show, and
 //! `--conversation ID` for the conversation to open (daily-use.md, section
-//! 1.8); a Wayland compositor's token in `XDG_ACTIVATION_TOKEN`.
+//! 1.8); a Wayland compositor's token in `XDG_ACTIVATION_TOKEN`. After an
+//! upgrade the window runs itself again with `--place`, `--draft`,
+//! `--size` and `--maximized` too (section 3.6).
 
 use std::process::ExitCode;
 
 use owl_config::Paths;
-use owl_types::{AccountId, ConversationId};
-use owl_window::Boot;
+use owl_types::{AccountId, ConversationId, DraftId};
 use owl_window::link::Daemon;
+use owl_window::list::Place;
+use owl_window::{Boot, Restart};
 use owl_words::Lang;
 
-const USAGE: &str = "usage: hocus-owl-window [--account ACCOUNT [--conversation CONVERSATION]]
+const USAGE: &str = "usage: hocus-owl-window [--account ACCOUNT [--conversation CONVERSATION]
+                         [--place PLACE] [--draft DRAFT]] [--size WxH] [--maximized]
 
 The window of hocus-owl; `hocus-owl` starts it.";
 
+/// What the command line asks.
+#[derive(Default)]
+struct Asked {
+    account: Option<AccountId>,
+    conversation: Option<ConversationId>,
+    restart: Restart,
+}
+
+/// The command line, or what is wrong with it.
+fn asked(args: &[String]) -> Result<Asked, String> {
+    let mut asked = Asked::default();
+    let mut args = args.iter();
+    while let Some(arg) = args.next() {
+        let mut value = || {
+            args.next()
+                .cloned()
+                .ok_or_else(|| format!("{arg} needs a value"))
+        };
+        match arg.as_str() {
+            "--account" => {
+                asked.account = Some(AccountId::try_from(value()?).map_err(|e| e.to_string())?)
+            }
+            "--conversation" => {
+                asked.conversation =
+                    Some(ConversationId::try_from(value()?).map_err(|e| e.to_string())?);
+            }
+            "--place" => {
+                let name = value()?;
+                asked.restart.place =
+                    Some(Place::named(&name).ok_or_else(|| format!("no place {name}"))?);
+            }
+            "--draft" => {
+                let id = value()?;
+                asked.restart.draft = Some(DraftId(
+                    id.parse().map_err(|_| format!("{id} is not a draft"))?,
+                ));
+            }
+            "--size" => {
+                let size = value()?;
+                let (w, h) = size
+                    .split_once(['x', '×'])
+                    .and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)))
+                    .ok_or_else(|| format!("{size} is not a size (W×H)"))?;
+                asked.restart.size = Some((w, h));
+            }
+            "--maximized" => asked.restart.maximized = true,
+            other => return Err(format!("{other} is not an option")),
+        }
+    }
+    let on_account = asked.conversation.is_some()
+        || asked.restart.place.is_some()
+        || asked.restart.draft.is_some();
+    if on_account && asked.account.is_none() {
+        return Err("--conversation, --place and --draft need --account".to_owned());
+    }
+    Ok(asked)
+}
+
 fn main() -> ExitCode {
+    owl_config::program::read_at_start();
     tracing_subscriber::fmt()
         .with_writer(std::io::stderr)
         .with_max_level(tracing::Level::INFO)
         .init();
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let (account, conversation) = match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
-        [] => (None, None),
-        ["--account", id] => (Some(id), None),
-        ["--account", id, "--conversation", conversation] => (Some(id), Some(conversation)),
-        ["--version"] => {
-            println!("hocus-owl-window {}", owl_link::VERSION);
-            return ExitCode::SUCCESS;
-        }
-        _ => {
-            eprintln!("{USAGE}");
-            return ExitCode::from(2);
-        }
-    };
-    let account = match account
-        .map(|id| AccountId::try_from(id.to_owned()))
-        .transpose()
-    {
-        Ok(account) => account,
+    if args == ["--version"] {
+        println!("hocus-owl-window {}", owl_link::version());
+        return ExitCode::SUCCESS;
+    }
+    let Asked {
+        account,
+        conversation,
+        restart,
+    } = match asked(&args) {
+        Ok(asked) => asked,
         Err(e) => {
-            eprintln!("hocus-owl-window: {e}");
-            return ExitCode::from(2);
-        }
-    };
-    let conversation = match conversation
-        .map(|c| ConversationId::try_from(c.to_owned()))
-        .transpose()
-    {
-        Ok(conversation) => conversation,
-        Err(e) => {
-            eprintln!("hocus-owl-window: {e}");
+            eprintln!("hocus-owl-window: {e}\n\n{USAGE}");
             return ExitCode::from(2);
         }
     };
@@ -65,13 +110,7 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let daemon = match Daemon::beside_me() {
-        Ok(daemon) => daemon,
-        Err(e) => {
-            eprintln!("hocus-owl-window: where am I? {e}");
-            return ExitCode::FAILURE;
-        }
-    };
+    let daemon = Daemon::beside_me();
     let session_bus = std::env::var("DBUS_SESSION_BUS_ADDRESS").ok();
     let boot = Boot {
         lang: Lang::from_env(),
@@ -83,6 +122,7 @@ fn main() -> ExitCode {
         desktop: owl_window::desktop::Desktop::session(session_bus.clone()),
         session_bus,
         clock: owl_window::clock::Clock::System,
+        restart,
     };
     match owl_window::run(boot) {
         Ok(()) => ExitCode::SUCCESS,
