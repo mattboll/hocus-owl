@@ -1378,6 +1378,7 @@ async fn the_lists() {
                 (Place::Sent, "sent"),
                 (Place::AllMail, "all-mail"),
                 (Place::SetApart, "set-apart"),
+                (Place::Drafts, "drafts-none"),
             ] {
                 let task = window.update(Message::Show(place));
                 run(&mut window, task).await;

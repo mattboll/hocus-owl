@@ -399,16 +399,7 @@ fn floor(text: &str, at: usize) -> usize {
 
 /// No result (`.empty`), then the operators' list.
 fn nothing<'a>(cx: Context<'_>, text: &str) -> Element<'a, Msg> {
-    let t = cx.look.t;
-    let said = container(
-        wrapped(words::nothing(cx.lang, text))
-            .size(14.0)
-            .font(fonts::MANROPE_BOLD)
-            .color(t.dim)
-            .align_x(Alignment::Center),
-    )
-    .padding([24, 16])
-    .center_x(Length::Fill);
+    let said = ui::empty(cx.look, words::nothing(cx.lang, text));
     scrollable(column![said, operators(cx)])
         .height(Length::Fill)
         .into()

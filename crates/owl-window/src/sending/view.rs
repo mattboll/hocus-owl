@@ -5,14 +5,13 @@
 use std::collections::HashMap;
 
 use iced::widget::{column, container, scrollable};
-use iced::{Alignment, Element, Length, Padding};
+use iced::{Element, Length, Padding};
 use owl_link::{AccountRights, OutboxAction, SyncStatus};
 use owl_types::{AccountId, DraftId, DraftMode, OutboxState};
 use owl_words::{Lang, drafts as words, list, outbox as said, when};
 
 use super::{Bar, Draft, Entry, Msg, Sending};
 use crate::clock::Clock;
-use crate::fonts;
 use crate::states::AccountState;
 use crate::theme::Look;
 use crate::ui::{self, Icon, chip, outbox_bar::Tone};
@@ -195,7 +194,7 @@ impl Sending {
             .map(|k| k.drafts.as_slice())
             .unwrap_or_default();
         let body: Element<'a, Msg> = if drafts.is_empty() {
-            nothing(look, words::NONE.get(lang))
+            ui::empty(look, words::NONE.get(lang))
         } else {
             let rows = drafts
                 .iter()
@@ -289,18 +288,4 @@ fn rows_of<'a>(rows: impl Iterator<Item = Element<'a, Msg>>) -> Element<'a, Msg>
     scrollable(column(rows).width(Length::Fill))
         .height(Length::Fill)
         .into()
-}
-
-/// An empty place (`.empty`): its words alone.
-fn nothing<'a>(look: Look, words: &'static str) -> Element<'a, Msg> {
-    container(
-        ui::text(words)
-            .size(14.0)
-            .font(fonts::MANROPE_BOLD)
-            .color(look.t.dim),
-    )
-    .padding([24, 16])
-    .center_x(Length::Fill)
-    .align_y(Alignment::Start)
-    .into()
 }
