@@ -103,6 +103,25 @@ pub struct Bar {
     sent: Option<(i64, Instant)>,
 }
 
+impl Bar {
+    /// An entry the store keeps, as its bar says it: a held one counted
+    /// from the whole hold again, as the sender does.
+    fn of(account: &AccountId, entry: &Entry, now: Instant) -> Bar {
+        Bar {
+            account: account.clone(),
+            entry: entry.id,
+            draft: entry.draft,
+            state: entry.state,
+            words: entry.words.clone(),
+            to: entry.to.clone(),
+            subject: entry.subject.clone(),
+            conversation: entry.conversation,
+            until: (entry.state == OutboxState::Held).then(|| now + HOLD),
+            sent: None,
+        }
+    }
+}
+
 /// What the window tells the module.
 #[derive(Debug, Clone)]
 pub enum Msg {
@@ -174,6 +193,9 @@ pub struct Sending {
     /// The last tick's instant, or the last event's: what the countdown
     /// counts from.
     now: Option<Instant>,
+    /// The entry a notification's click asked for (daily-use.md, section
+    /// 5.3), until its bar is first.
+    first: Option<(AccountId, i64)>,
 }
 
 /// The states Boîte d'envoi shows (section 6): waiting, uncertain,
@@ -319,6 +341,40 @@ impl Sending {
         )
     }
 
+    /// A notification's click on a send stuck: its bar first, now or once
+    /// its account is read.
+    pub fn put_first(&mut self, account: AccountId, entry: i64) {
+        self.first = Some((account, entry));
+        self.bring_first();
+    }
+
+    /// The entry asked for first, its bar made from what the store keeps
+    /// when it has none; left asked while its account is not read.
+    fn bring_first(&mut self) {
+        let Some((account, entry)) = self.first.clone() else {
+            return;
+        };
+        let bar = match self
+            .bars
+            .iter()
+            .position(|b| b.account == account && b.entry == entry)
+        {
+            Some(at) => self.bars.remove(at),
+            None => {
+                let kept = self
+                    .kept
+                    .get(&account)
+                    .and_then(|k| k.entries.iter().find(|e| e.id == entry));
+                match kept {
+                    Some(kept) => Bar::of(&account, kept, Instant::now()),
+                    None => return,
+                }
+            }
+        };
+        self.bars.insert(0, bar);
+        self.first = None;
+    }
+
     /// The accounts gone: what they kept forgotten.
     pub fn keep_only(&mut self, known: &[AccountId]) {
         self.kept.retain(|id, _| known.contains(id));
@@ -395,18 +451,7 @@ impl Sending {
                     let now = Instant::now();
                     for entry in kept.entries.iter().rev() {
                         if self.bar(&account, entry.id).is_none() {
-                            self.bars.push(Bar {
-                                account: account.clone(),
-                                entry: entry.id,
-                                draft: entry.draft,
-                                state: entry.state,
-                                words: entry.words.clone(),
-                                to: entry.to.clone(),
-                                subject: entry.subject.clone(),
-                                conversation: entry.conversation,
-                                until: (entry.state == OutboxState::Held).then(|| now + HOLD),
-                                sent: None,
-                            });
+                            self.bars.push(Bar::of(&account, entry, now));
                         }
                     }
                     self.now = Some(self.now.map_or(now, |n| n.max(now)));
@@ -420,6 +465,7 @@ impl Sending {
                     }
                 }
                 self.kept.insert(account.clone(), kept);
+                self.bring_first();
             }
             Err(e) => tracing::error!(%account, error = %e, "reading the drafts and the outbox"),
         }

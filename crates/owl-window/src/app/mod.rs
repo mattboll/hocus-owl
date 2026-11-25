@@ -20,8 +20,8 @@ use std::sync::Arc;
 
 use iced::{Size, Subscription, Task};
 use owl_config::Paths;
-use owl_link::{AccountRights, Client, Problem, ReportAnswer, Request, SyncStatus};
-use owl_types::{AccountId, AgentsRead, ConversationId, DraftId};
+use owl_link::{AccountRights, Client, Problem, ReportAnswer, Request, ShowSheet, SyncStatus};
+use owl_types::{AccountId, AgentsRead, ConversationId, DraftId, OutboxId};
 use owl_words::{Lang, window};
 
 use crate::a11y;
@@ -75,14 +75,19 @@ pub struct Boot {
     pub restart: Restart,
 }
 
-/// What a window relaunched after an upgrade opens on (daily-use.md,
-/// section 3.6), besides its account and conversation.
+/// What a window opens on besides its account and conversation: relaunched
+/// after an upgrade (daily-use.md, section 3.6), or started by a
+/// notification's click (sections 4.6 and 5.3).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Restart {
     /// `--place`: the list shown.
     pub place: Option<Place>,
     /// `--draft`: the composer reopened on it.
     pub draft: Option<DraftId>,
+    /// `--sheet reconnect`: the account's reconnecting sheet.
+    pub sheet: Option<ShowSheet>,
+    /// `--outbox ID`: the entry whose bar comes first.
+    pub outbox: Option<OutboxId>,
     /// `--size W×H`, in logical pixels.
     pub size: Option<(u32, u32)>,
     /// `--maximized`.
@@ -252,6 +257,8 @@ pub struct Window {
     start_place: Option<Place>,
     /// `--draft`, reopened once linked.
     start_draft: Option<DraftId>,
+    /// `--sheet`, opened over the account once its settings are known.
+    start_sheet: Option<ShowSheet>,
 }
 
 impl Window {
@@ -263,7 +270,7 @@ impl Window {
                 open_dir: boot.paths.runtime_dir().join("open"),
             },
         );
-        let window = Window {
+        let mut window = Window {
             lang: boot.lang,
             setup: Setup {
                 socket: boot.paths.socket(),
@@ -308,7 +315,11 @@ impl Window {
             upgrade: Upgrade::None,
             start_place: boot.restart.place,
             start_draft: boot.restart.draft,
+            start_sheet: boot.restart.sheet,
         };
+        if let (Some(account), Some(entry)) = (&window.current, boot.restart.outbox) {
+            window.sending.put_first(account.clone(), entry.0);
+        }
         (window, Task::none())
     }
 

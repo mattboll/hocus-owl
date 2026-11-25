@@ -2,21 +2,25 @@
 //! and so does the background process when the tray or a notification
 //! asks for it, with `--account ID` for the account to show, and
 //! `--conversation ID` for the conversation to open (daily-use.md, section
-//! 1.8); a Wayland compositor's token in `XDG_ACTIVATION_TOKEN`. After an
-//! upgrade the window runs itself again with `--place`, `--draft`,
-//! `--size` and `--maximized` too (section 3.6).
+//! 1.8), `--sheet reconnect` for its reconnecting sheet (section 4.6),
+//! `--place outbox --outbox ID` for a send stuck (section 5.3); a Wayland
+//! compositor's token in `XDG_ACTIVATION_TOKEN`. After an upgrade the
+//! window runs itself again with `--place`, `--draft`, `--size` and
+//! `--maximized` too (section 3.6).
 
 use std::process::ExitCode;
 
 use owl_config::Paths;
-use owl_types::{AccountId, ConversationId, DraftId};
+use owl_link::ShowSheet;
+use owl_types::{AccountId, ConversationId, DraftId, OutboxId};
 use owl_window::link::Daemon;
 use owl_window::list::Place;
 use owl_window::{Boot, Restart};
 use owl_words::Lang;
 
 const USAGE: &str = "usage: hocus-owl-window [--account ACCOUNT [--conversation CONVERSATION]
-                         [--place PLACE] [--draft DRAFT]] [--size WxH] [--maximized]
+                         [--place PLACE] [--draft DRAFT] [--sheet reconnect]
+                         [--outbox ENTRY]] [--size WxH] [--maximized]
 
 The window of hocus-owl; `hocus-owl` starts it.";
 
@@ -65,15 +69,37 @@ fn asked(args: &[String]) -> Result<Asked, String> {
                     .ok_or_else(|| format!("{size} is not a size (W×H)"))?;
                 asked.restart.size = Some((w, h));
             }
+            "--sheet" => {
+                let name = value()?;
+                asked.restart.sheet = Some(match name.as_str() {
+                    "reconnect" => ShowSheet::Reconnect,
+                    _ => return Err(format!("no sheet {name}")),
+                });
+            }
+            "--outbox" => {
+                let id = value()?;
+                asked.restart.outbox = Some(OutboxId(
+                    id.parse()
+                        .map_err(|_| format!("{id} is not an outbox entry"))?,
+                ));
+            }
             "--maximized" => asked.restart.maximized = true,
             other => return Err(format!("{other} is not an option")),
         }
     }
     let on_account = asked.conversation.is_some()
         || asked.restart.place.is_some()
-        || asked.restart.draft.is_some();
+        || asked.restart.draft.is_some()
+        || asked.restart.sheet.is_some()
+        || asked.restart.outbox.is_some();
     if on_account && asked.account.is_none() {
-        return Err("--conversation, --place and --draft need --account".to_owned());
+        return Err(
+            "--conversation, --place, --draft, --sheet and --outbox need --account".to_owned(),
+        );
+    }
+    // A send's entry is shown in Boîte d'envoi.
+    if asked.restart.outbox.is_some() && asked.restart.place.is_none() {
+        asked.restart.place = Some(Place::Outbox);
     }
     Ok(asked)
 }

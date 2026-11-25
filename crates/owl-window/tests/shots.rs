@@ -1739,6 +1739,9 @@ async fn the_reader() {
                 account: Some(id("perso")),
                 conversation: None,
                 activation_token: None,
+                sheet: None,
+                place: None,
+                outbox: None,
             }))));
             w.until("Perso's inbox", |w| {
                 w.current() == Some(&id("perso")) && !w.list().listing().entries.is_empty()
@@ -2858,6 +2861,135 @@ async fn the_places_of_writing() {
             pump.send(&mut window, moved(OutboxState::Sent, None));
             pump.settle(&mut window, quiet).await;
             shot(&window, "bar-sent");
+        }
+    }
+}
+
+/// What a notification's click opens (daily-use.md, sections 4.6 and 5.3;
+/// the mockup's "Au Sprint 8", S4 and S20): a sign-in that expired, its
+/// reconnecting sheet over Perso while the window showed Travail; a send
+/// refused, Boîte d'envoi on its entry.
+#[tokio::test]
+#[ignore = "the maintainer's screenshots: OWL_SHOTS=<folder> … --run-ignored only"]
+async fn what_a_notification_opens() {
+    use std::time::Duration;
+
+    use owl_link::{OutboxEvent, ShowPlace, ShowSheet, SyncState};
+    use owl_store::{NewSend, Reader as StoreReader};
+    use owl_types::{OutboxId, OutboxState, Reason, SentCopy};
+    use owl_window::desktop::Desktop;
+
+    use crate::common::world_window;
+    use crate::composer::Pump;
+    use crate::sidebar::sync;
+    use crate::writing::with_drafts;
+
+    let dir = shots();
+    let size = (1280.0, 800.0);
+    for scheme in [Scheme::Light, Scheme::Dark] {
+        for lang in Lang::ALL {
+            let suffix = format!("{}-{}", scheme_name(scheme), lang.code());
+
+            // S4: Perso refused, the window on Travail; "Se reconnecter".
+            let bench = Bench::new();
+            bench.configure_world();
+            bench.seed_world("travail", "alex.martin@ondine.example");
+            bench.seed_world("perso", "alex.martin@example.com");
+            let mut window = world_window(&bench, lang, scheme, Desktop::none()).await;
+            say_state(
+                &mut window,
+                "perso",
+                sync(SyncState::NeedsSignIn, Some(Reason::GoaAttention)),
+            );
+            let task = window.update(Message::Link(LinkEvent::Event(Box::new(Event::Show {
+                account: Some(id("perso")),
+                conversation: None,
+                activation_token: None,
+                sheet: Some(ShowSheet::Reconnect),
+                place: None,
+                outbox: None,
+            }))));
+            run(&mut window, task).await;
+            shoot(
+                &dir,
+                &format!("notified-reconnect-{suffix}"),
+                size,
+                window.look(),
+                window.view(),
+            );
+
+            // S20: a reply refused while the window was closed; its click.
+            let bench = Bench::new();
+            let (mut window, _fake, _link, _new, reply, _) =
+                with_drafts(&bench, lang, scheme).await;
+            let mut pump = Pump::new();
+            let quiet = Duration::from_millis(300);
+            let entry = {
+                let reader =
+                    StoreReader::open(&bench.store_dir("travail"), &id("travail")).unwrap();
+                let fields = reader.draft(reply).unwrap().unwrap().fields;
+                drop(reader);
+                let recipients = vec!["gerard.lenoir@verrieres-lenoir.example".to_owned()];
+                let mut store = bench.writer("travail");
+                let (entry, _) = store
+                    .enqueue(
+                        reply,
+                        &NewSend {
+                            fields: &fields,
+                            message_id: "reply-1@ondine.example",
+                            bytes: b"the bytes",
+                            with_bcc: None,
+                            from: "alex.martin@ondine.example",
+                            recipients: &recipients,
+                            sent_copy: SentCopy::ServerSaves,
+                        },
+                    )
+                    .unwrap();
+                entry.0
+            };
+            pump.send(
+                &mut window,
+                Message::Link(LinkEvent::Event(Box::new(Event::Changed {
+                    account: id("travail"),
+                    seq: 1,
+                }))),
+            );
+            pump.send(
+                &mut window,
+                Message::Link(LinkEvent::Event(Box::new(Event::Outbox(Box::new(
+                    OutboxEvent {
+                        account: id("travail"),
+                        entry,
+                        draft: reply.0,
+                        state: OutboxState::Rejected,
+                        hold_ms: None,
+                        words: Some(
+                            "550 5.1.1 The email account that you tried to reach does not exist."
+                                .to_owned(),
+                        ),
+                    },
+                ))))),
+            );
+            pump.settle(&mut window, quiet).await;
+            pump.send(
+                &mut window,
+                Message::Link(LinkEvent::Event(Box::new(Event::Show {
+                    account: Some(id("travail")),
+                    conversation: None,
+                    activation_token: None,
+                    sheet: None,
+                    place: Some(ShowPlace::Outbox),
+                    outbox: Some(OutboxId(entry)),
+                }))),
+            );
+            pump.settle(&mut window, quiet).await;
+            shoot(
+                &dir,
+                &format!("notified-outbox-{suffix}"),
+                size,
+                window.look(),
+                window.view(),
+            );
         }
     }
 }
