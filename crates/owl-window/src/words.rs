@@ -48,6 +48,8 @@ pub fn refusal(lang: Lang, problem: &Problem) -> &'static str {
         "not_copied" => refusal::NOT_COPIED,
         "cannot_send" => refusal::CANNOT_SEND,
         "gmail_only" => refusal::GMAIL_ONLY,
+        // The reader's words: the link is refused whole, as there.
+        "bad_mailto" => owl_words::reader::MAILTO_MALFORMED,
         _ => refusal::OTHER,
     };
     text.get(lang)
@@ -70,6 +72,7 @@ mod tests {
             "bad_file",
             "cannot_send",
             "gmail_only",
+            "bad_mailto",
         ] {
             let problem = Problem::new(code, "English words");
             for lang in Lang::ALL {

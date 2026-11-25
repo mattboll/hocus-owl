@@ -73,10 +73,8 @@ fn asked(args: &[String]) -> Result<Asked, String> {
             }
             "--sheet" => {
                 let name = value()?;
-                asked.restart.sheet = Some(match name.as_str() {
-                    "reconnect" => ShowSheet::Reconnect,
-                    _ => return Err(format!("no sheet {name}")),
-                });
+                asked.restart.sheet =
+                    Some(ShowSheet::named(&name).ok_or_else(|| format!("no sheet {name}"))?);
             }
             "--outbox" => {
                 let id = value()?;

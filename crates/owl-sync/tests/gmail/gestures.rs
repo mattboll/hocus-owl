@@ -25,7 +25,7 @@ use owl_sync::{
     CatchUp, Copy, Outbox, Outcome, RunSettings, Runner, Schedule, Sender, Sent, State, Storage,
     StoreThread, SystemClock, Which,
 };
-use owl_types::{ConversationId, Gesture, GestureKind, IMPORTANT_LABELS, LATER_LABELS};
+use owl_types::{ConversationId, Gesture, GestureKind, IMPORTANT_LABELS, LATER_LABELS, LocalId};
 use tokio::sync::{mpsc, watch};
 
 use super::{PATIENCE, address, open, open_store, opener, phone, start, wire_of};
@@ -35,12 +35,12 @@ use crate::sending::user_rights;
 /// The copy's budget before the gestures: the account's headers and a few
 /// bodies (as `a_session_outlives_its_token` found), then the budget is
 /// spent; new mail still comes, by its headers at least.
-const HEADERS_BUDGET: u64 = 10_000_000;
+pub(super) const HEADERS_BUDGET: u64 = 10_000_000;
 const MARK: &str = IMPORTANT_LABELS[0];
 
 /// What hocus-owl owns on the French test account: Plus tard's roots and
 /// the mark's label, as the background process names them at first use.
-fn owned() -> Owned {
+pub(super) fn owned() -> Owned {
     Owned {
         later: LATER_LABELS.iter().map(|r| (*r).to_owned()).collect(),
         important: Some(MARK.to_owned()),
@@ -51,34 +51,34 @@ fn owned() -> Owned {
 /// A message as a second connection reads it: where it is, its flags and
 /// labels, sorted.
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct OnGmail {
-    trash: bool,
+pub(super) struct OnGmail {
+    pub(super) trash: bool,
     flags: Vec<String>,
     labels: Vec<String>,
 }
 
 impl OnGmail {
-    fn seen(&self) -> bool {
+    pub(super) fn seen(&self) -> bool {
         self.flags.iter().any(|f| f == "\\Seen")
     }
 
-    fn labelled(&self, label: &str) -> bool {
+    pub(super) fn labelled(&self, label: &str) -> bool {
         self.labels.iter().any(|l| l == label)
     }
 
-    fn inbox(&self) -> bool {
+    pub(super) fn inbox(&self) -> bool {
         self.labelled("\\Inbox")
     }
 }
 
 /// A Message-ID as the store keeps it: without its angle brackets.
-fn bare(id: &str) -> &str {
+pub(super) fn bare(id: &str) -> &str {
     id.trim_start_matches('<').trim_end_matches('>')
 }
 
 /// A conversation of `n` mails of our own, each replying to the one before:
 /// the mails, oldest first, with their Message-IDs, and their subject.
-fn conversation_mails(what: &str, n: usize) -> (Vec<Vec<u8>>, Vec<String>, String) {
+pub(super) fn conversation_mails(what: &str, n: usize) -> (Vec<Vec<u8>>, Vec<String>, String) {
     let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap()
@@ -119,18 +119,18 @@ fn conversation_mails(what: &str, n: usize) -> (Vec<Vec<u8>>, Vec<String>, Strin
 
 /// The test account, its headers copied into a store of the test's sandbox,
 /// with one wire counting every session the product opens.
-struct Account {
-    address: String,
-    wire: Wire,
-    store: PathBuf,
-    storage: Arc<StoreThread>,
-    all_mail: String,
+pub(super) struct Account {
+    pub(super) address: String,
+    pub(super) wire: Wire,
+    pub(super) store: PathBuf,
+    pub(super) storage: Arc<StoreThread>,
+    pub(super) all_mail: String,
     /// The sandbox the store is in, when this value made it.
     _sandbox: Option<Sandbox>,
 }
 
 impl Account {
-    async fn copied() -> Account {
+    pub(super) async fn copied() -> Account {
         let address = address();
         let sandbox = Sandbox::new();
         let store = sandbox.root().join("store");
@@ -170,7 +170,7 @@ impl Account {
     /// The phone appends `mails`, oldest first, a second and more apart:
     /// Gmail's INTERNALDATE counts seconds, and Non lu's newest message is
     /// the newest received.
-    async fn append(&self, mails: &[Vec<u8>]) {
+    pub(super) async fn append(&self, mails: &[Vec<u8>]) {
         let mut phone = phone(&self.address, &self.all_mail).await;
         for (i, mail) in mails.iter().enumerate() {
             if i > 0 {
@@ -183,7 +183,7 @@ impl Account {
 
     /// Every mailbox caught up, every flag and label read again, then
     /// conversations.
-    async fn catch_up(&self) {
+    pub(super) async fn catch_up(&self) {
         let mut session = self.reading().await;
         let catch = CatchUp::new(&*self.storage, &SystemClock, settings(HEADERS_BUDGET));
         catch
@@ -199,13 +199,13 @@ impl Account {
     }
 
     /// A read-only session, the test account's label checked.
-    async fn reading(&self) -> ReadSession {
+    pub(super) async fn reading(&self) -> ReadSession {
         open(&mut opener(&self.address, &self.wire)).await
     }
 
     /// The sender's session, its guard's rules from [`owned`], the test
     /// account's label checked first.
-    async fn gestures(&self) -> GestureSession {
+    pub(super) async fn gestures(&self) -> GestureSession {
         let opened = opener(&self.address, &self.wire)
             .open_gestures(&owned())
             .await
@@ -215,7 +215,7 @@ impl Account {
         session
     }
 
-    async fn record(&self, gesture: Gesture) -> RecordId {
+    pub(super) async fn record(&self, gesture: Gesture) -> RecordId {
         self.storage
             .run(move |s| {
                 s.record(
@@ -232,7 +232,7 @@ impl Account {
             .id
     }
 
-    async fn undo(&self) -> UndoneHow {
+    pub(super) async fn undo(&self) -> UndoneHow {
         self.storage
             .run(|s| s.undo(&Who::user(), &user_rights()))
             .await
@@ -241,9 +241,19 @@ impl Account {
             .how
     }
 
+    /// A notification's Annuler: `record` undone, whatever came after it.
+    pub(super) async fn undo_record(&self, record: RecordId) -> UndoneHow {
+        self.storage
+            .run(move |s| s.undo_record(&Who::user(), &user_rights(), record))
+            .await
+            .unwrap()
+            .unwrap_or_else(|e| panic!("undone: {e}"))
+            .how
+    }
+
     /// What waits sent over a new gesture session; with `today`, the past
     /// days' Plus tard labels tidied once nothing waits.
-    async fn send(&self, today: Option<String>) {
+    pub(super) async fn send(&self, today: Option<String>) {
         let mut session = self.gestures().await;
         let sent = Sender::new(&*self.storage)
             .tidying(today)
@@ -254,7 +264,7 @@ impl Account {
         let _ = session.logout().await;
     }
 
-    async fn state_of(&self, id: RecordId) -> RecordState {
+    pub(super) async fn state_of(&self, id: RecordId) -> RecordState {
         self.storage
             .run(move |s| s.record_of(id))
             .await
@@ -265,7 +275,7 @@ impl Account {
     }
 
     /// Records `gesture`, sends it, and checks it done.
-    async fn gesture(&self, gesture: Gesture) {
+    pub(super) async fn gesture(&self, gesture: Gesture) {
         let kind = gesture.kind;
         let id = self.record(gesture).await;
         self.send(None).await;
@@ -273,7 +283,7 @@ impl Account {
     }
 
     /// The store's conversation of the message `message_id`.
-    fn conversation(&self, message_id: &str) -> ConversationId {
+    pub(super) fn conversation(&self, message_id: &str) -> ConversationId {
         let key: i64 = db(&self.store)
             .query_row(
                 "SELECT coalesce(thread, -id) FROM messages WHERE message_id = ?1",
@@ -285,7 +295,7 @@ impl Account {
     }
 
     /// The Gmail ids the store knows for `message_ids`, in their order.
-    fn msgids(&self, message_ids: &[String]) -> Vec<u64> {
+    pub(super) fn msgids(&self, message_ids: &[String]) -> Vec<u64> {
         let db = db(&self.store);
         message_ids
             .iter()
@@ -300,9 +310,28 @@ impl Account {
             .collect()
     }
 
+    /// The store's ids of `message_ids`, in their order: what a
+    /// notification's buttons name (daily-use.md, section 1.4).
+    pub(super) fn local_ids(&self, message_ids: &[String]) -> Vec<LocalId> {
+        let db = db(&self.store);
+        message_ids
+            .iter()
+            .map(|id| {
+                LocalId(
+                    db.query_row(
+                        "SELECT id FROM messages WHERE message_id = ?1",
+                        [bare(id)],
+                        |r| r.get::<_, i64>(0),
+                    )
+                    .unwrap_or_else(|e| panic!("{id} is not stored: {e}")),
+                )
+            })
+            .collect()
+    }
+
     /// `msgids` as a second connection reads them: in All Mail, else in
     /// the Trash; each must be in one of them.
-    async fn read_back(&self, msgids: &[u64]) -> Vec<OnGmail> {
+    pub(super) async fn read_back(&self, msgids: &[u64]) -> Vec<OnGmail> {
         let mut session = self.reading().await;
         let mut found: BTreeMap<u64, OnGmail> = BTreeMap::new();
         for role in [Role::All, Role::Trash] {
@@ -351,7 +380,7 @@ impl Account {
     }
 
     /// Whether the server lists a mailbox (a label) named `name`.
-    async fn lists(&self, name: &str) -> bool {
+    pub(super) async fn lists(&self, name: &str) -> bool {
         let mut session = self.reading().await;
         let listed = session
             .list()
@@ -365,7 +394,7 @@ impl Account {
 
     /// What `status --wire` says of the product's sessions: no `EXPUNGE`
     /// in any form, no `CLOSE`, nothing the guard refused.
-    fn assert_wire_clean(&self) {
+    pub(super) fn assert_wire_clean(&self) {
         let counts = self.wire.counts();
         println!("the wire: sent {:?}", counts.sent);
         assert!(
@@ -565,7 +594,7 @@ async fn later_comes_back_in_two_minutes_then_its_label_goes() {
 }
 
 /// How many command lines of `verb` the product wrote.
-fn sent(wire: &Wire, verb: &str) -> u64 {
+pub(super) fn sent(wire: &Wire, verb: &str) -> u64 {
     wire.counts().sent.get(verb).copied().unwrap_or(0)
 }
 

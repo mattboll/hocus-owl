@@ -22,7 +22,7 @@ use tokio::time::Instant;
 use zbus::export::futures_core::Stream;
 use zbus::object_server::SignalEmitter;
 
-use crate::daemon::Daemon;
+use crate::daemon::{Daemon, lock};
 use crate::syncing::Run;
 
 pub mod pixmap;
@@ -546,10 +546,6 @@ fn markup_escaped(text: &str) -> String {
     text.replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;")
-}
-
-fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 #[cfg(test)]

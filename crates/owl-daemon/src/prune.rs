@@ -21,7 +21,7 @@ use owl_sync::Storage;
 use owl_types::AccountId;
 use tokio::time::Instant;
 
-use crate::daemon::Daemon;
+use crate::daemon::{Daemon, lock, wall_now};
 use crate::writer::Writer;
 
 /// The first pass, after the start: the start's own work goes first.
@@ -147,15 +147,4 @@ async fn pass(daemon: &Daemon, writer: &Writer) {
         "pruned"
     );
     daemon.prunes.passed(&account, total);
-}
-
-fn wall_now() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs() as i64)
-        .unwrap_or(0)
-}
-
-fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(|e| e.into_inner())
 }
