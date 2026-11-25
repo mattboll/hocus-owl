@@ -13,7 +13,7 @@ use crate::error::{PutError, StoreError};
 use crate::facts::Columns;
 use crate::faults::{self, Step, hook};
 use crate::store::{
-    Content, Fetch, NewMessage, Put, Store, StoreState, add_locations, add_parsed, index,
+    Arrival, Content, Fetch, NewMessage, Put, Store, StoreState, add_locations, add_parsed, index,
 };
 use crate::{BLOBS, MessageState};
 
@@ -156,6 +156,23 @@ impl Store {
         batch: &[NewMessage<'_>],
         floor: Option<&HeadersFloor>,
     ) -> Result<Vec<Put>, PutError> {
+        self.put_headers_as(batch, floor, Arrival::Copied)
+    }
+
+    /// New mail keeping up found, by its headers: as [`Store::put_headers`]
+    /// without a checkpoint, each message stored new to the user, so it may
+    /// notify (daily-use.md, section 1.1, rule 2). One already here stays
+    /// as it was.
+    pub fn put_arrived(&mut self, batch: &[NewMessage<'_>]) -> Result<Vec<Put>, PutError> {
+        self.put_headers_as(batch, None, Arrival::New)
+    }
+
+    fn put_headers_as(
+        &mut self,
+        batch: &[NewMessage<'_>],
+        floor: Option<&HeadersFloor>,
+        arrival: Arrival,
+    ) -> Result<Vec<Put>, PutError> {
         if let StoreState::Paused(pause) = self.state {
             return Err(PutError::Paused(pause));
         }
@@ -169,7 +186,7 @@ impl Store {
             }
             .into());
         }
-        match self.headers_in_one(batch, floor) {
+        match self.headers_in_one(batch, floor, arrival) {
             Ok(puts) => Ok(puts),
             Err(e) => Err(self.failed(e)),
         }
@@ -179,6 +196,7 @@ impl Store {
         &mut self,
         batch: &[NewMessage<'_>],
         floor: Option<&HeadersFloor>,
+        arrival: Arrival,
     ) -> Result<Vec<Put>, StoreError> {
         let mut puts = Vec::with_capacity(batch.len());
         let known: Vec<Option<LocalId>> = batch
@@ -195,7 +213,7 @@ impl Store {
                     add_locations(&tx, id.0, &m.locations)?;
                     Put::Known(id)
                 }
-                None => Put::Stored(crate::store::insert_rows(&tx, m, None)?),
+                None => Put::Stored(crate::store::insert_rows(&tx, m, None, arrival)?),
             });
         }
         if let Some(floor) = floor {

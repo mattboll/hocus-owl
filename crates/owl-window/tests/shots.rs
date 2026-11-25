@@ -95,6 +95,8 @@ fn world_window(lang: Lang, scheme: Scheme) -> Window {
             env: Some(Vec::new()),
         },
         account: Some(id("travail")),
+        conversation: None,
+        activation_token: None,
         session_bus: None,
         desktop: owl_window::desktop::Desktop::none(),
         clock: owl_window::clock::Clock::System,
@@ -696,6 +698,8 @@ mod sheets {
                 env: Some(Vec::new()),
             },
             account: Some(id("travail")),
+            conversation: None,
+            activation_token: None,
             session_bus: None,
             desktop: Desktop {
                 home: Some("/home/alex".into()),
@@ -1162,6 +1166,7 @@ mod settings {
                 })
                 .collect(),
             reader_refused: None,
+            notifications: None,
         };
         answer(window, Answer::Status(Ok(status)));
         let settings = window
@@ -1731,6 +1736,8 @@ async fn the_reader() {
             // sheet, its plain text.
             w.update(Message::Link(LinkEvent::Event(Box::new(Event::Show {
                 account: Some(id("perso")),
+                conversation: None,
+                activation_token: None,
             }))));
             w.until("Perso's inbox", |w| {
                 w.current() == Some(&id("perso")) && !w.list().listing().entries.is_empty()

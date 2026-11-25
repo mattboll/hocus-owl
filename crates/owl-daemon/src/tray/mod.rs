@@ -370,7 +370,10 @@ impl Item {
     /// if any.
     fn activate(&self, _x: i32, _y: i32) {
         let important = self.look().important;
-        self.daemon.windows.show(important.as_ref());
+        self.daemon.windows.show(crate::windows::Showing {
+            account: important,
+            ..Default::default()
+        });
     }
 
     fn secondary_activate(&self, _x: i32, _y: i32) {}

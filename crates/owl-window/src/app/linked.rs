@@ -96,15 +96,27 @@ impl Window {
                 self.state_changed(&account, was_offline);
                 Task::none()
             }
-            Event::Show { account } => {
-                let shown = match account {
-                    Some(account) => self.select(account),
+            Event::Show {
+                account,
+                conversation,
+                activation_token,
+            } => {
+                let shown = match &account {
+                    Some(account) => self.select(account.clone()),
                     None => Task::none(),
                 };
-                Task::batch([
-                    shown,
-                    iced::window::latest().and_then(iced::window::gain_focus),
-                ])
+                let opened = match (account, conversation) {
+                    (Some(account), Some(conversation)) => {
+                        self.reveal_conversation(account, conversation)
+                    }
+                    _ => Task::none(),
+                };
+                let focus = match activation_token {
+                    Some(token) => iced::window::latest()
+                        .and_then(move |id| super::activated(id, token.clone())),
+                    None => iced::window::latest().and_then(iced::window::gain_focus),
+                };
+                Task::batch([shown, opened, focus])
             }
             Event::Accounts(answer) => {
                 self.accounts = answer.accounts;

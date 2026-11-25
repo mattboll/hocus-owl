@@ -119,6 +119,12 @@ socket2 = "0.6.5"
 tokio = { version = "1.54", default-features = false }
 tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring", "tls12"] }
 zbus = { version = "6.5", default-features = false, features = ["tokio"] }
+# The window takes the focus a notification's click gave it (xdg-activation,
+# daily-use.md section 1.4), on the display and surface winit already has:
+# the same crates winit uses, through the window's raw handles.
+raw-window-handle = "0.6.2"
+wayland-client = { version = "0.31.15", default-features = false, features = ["system"] }
+wayland-protocols = { version = "0.32.13", default-features = false, features = ["client", "staging"] }
 # Tests only: the tray's pixmaps as images for the maintainer.
 png = "0.18.1"
 oo7 = { version = "0.7.3", default-features = false, features = ["tokio", "native_crypto"] }

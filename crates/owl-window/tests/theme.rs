@@ -23,6 +23,8 @@ fn window(sandbox: &Sandbox) -> Window {
             env: Some(Vec::new()),
         },
         account: None,
+        conversation: None,
+        activation_token: None,
         session_bus: None,
         desktop: owl_window::desktop::Desktop::none(),
         clock: owl_window::clock::Clock::System,

@@ -667,7 +667,7 @@ impl<'a, S: Storage, C: Clock> CatchUp<'a, S, C> {
                         Some(message::headers(f, at, &account))
                     })
                     .collect();
-                let put = s.put_headers(&batch, None);
+                let put = s.put_arrived(&batch);
                 let puts = paused_or(s, put)?;
                 if let Err(e) = crate::threads::thread_new(s) {
                     tracing::warn!(error = %e, "putting new messages in conversations");

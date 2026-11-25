@@ -114,7 +114,7 @@ impl Store {
             .db
             .transaction()
             .map_err(StoreError::sqlite("starting a message's transaction"))?;
-        let id = insert_rows(&tx, message, hash)?;
+        let id = insert_rows(&tx, message, hash, Arrival::Copied)?;
         hook(Step::InTransaction).map_err(|e| StoreError::io("storing a message", &dir, e))?;
         tx.commit()
             .map_err(StoreError::sqlite("committing a message"))?;
@@ -170,10 +170,21 @@ impl Store {
     }
 }
 
+/// How a message came to the store, for its notification (daily-use.md,
+/// section 1.1, rule 2): only mail keeping up stores is new to the user.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Arrival {
+    /// The copy's, a test's seed: done with at once, never notifies.
+    Copied,
+    /// New mail, stored by keeping up: it may notify.
+    New,
+}
+
 pub(crate) fn insert_rows(
     tx: &Transaction<'_>,
     m: &NewMessage<'_>,
     hash: Option<&str>,
+    arrival: Arrival,
 ) -> Result<LocalId, StoreError> {
     let err = StoreError::sqlite;
     let thread = match m.gm_thrid {
@@ -190,11 +201,11 @@ pub(crate) fn insert_rows(
                                date_source, message_id, subject, sender, flags, content, thread,
                                in_reply_to, damage, charset_guess, hidden_chars, parsed, snippet,
                                apart, apart_version, automated, direct, fold_source, fold_title,
-                               auth, deceptive_links, facts_version)
+                               auth, deceptive_links, facts_version, notified_at)
          VALUES (max(coalesce((SELECT max(id) FROM messages), 0),
                      coalesce((SELECT max(message) FROM journal_targets), 0)) + 1,
                  ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18,
-                 ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28)",
+                 ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29)",
         params![
             m.gm_msgid.map(gm_id),
             m.gm_thrid.map(|t| t as i64),
@@ -224,6 +235,10 @@ pub(crate) fn insert_rows(
             auth,
             deceptive,
             facts.version,
+            match arrival {
+                Arrival::Copied => Some(crate::store::now()),
+                Arrival::New => None,
+            },
         ],
     )
     .map_err(err("storing a message"))?;

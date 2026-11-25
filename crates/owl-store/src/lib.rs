@@ -18,6 +18,7 @@ mod journal;
 mod keeping;
 mod ledger;
 mod lists;
+mod notify;
 mod query;
 mod read;
 mod reader;
@@ -57,6 +58,7 @@ pub use lists::{
     AgentsApart, Back, Entry, EntryKind, Fold, FoldMail, FoundIn, List, Listing, Places, RowRead,
     Searched,
 };
+pub use notify::{NOTIFY_WITHIN, Telling, ToTell};
 pub use owl_types::{ConversationId, ThreadId};
 pub use query::{Audience, Conversation, Cursor, MAX_PAGE, PAGE, Results};
 pub use read::MessageState;

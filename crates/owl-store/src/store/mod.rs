@@ -20,8 +20,8 @@ pub use files::{Checked, Recovered};
 pub use message::{
     Address, AddressRole, Content, DateSource, Fetch, NewAttachment, NewMessage, Parsed, Put,
 };
+pub(crate) use write::{Arrival, add_locations, add_parsed, index, insert_rows};
 pub use write::{SNIPPET_CHARS, snippet};
-pub(crate) use write::{add_locations, add_parsed, index, insert_rows};
 
 use std::fmt;
 use std::fs::{self, OpenOptions, Permissions};

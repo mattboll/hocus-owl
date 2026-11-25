@@ -153,7 +153,7 @@ name = "Name"
 colour = "Colour"
 presence = "This account"
 notify = "Tells me"
-notify_line = "the icon’s dot says when there is something new, red when it is important"
+notify_line = "the icon’s dot says when there is something new, red when it is important; and a notification for each important mail"
 window = "In the window only"
 window_line = "no dot on the icon, nothing interrupts you; it is there when you open hocus-owl"
 on_demand = "On demand"
@@ -336,6 +336,8 @@ refused = "Refused: {verbs}."
 received = "Received: {size}."
 none = "none"
 reader_refused = "The window's reader runs without namespaces of its own: the system refused them (errno {errno}). It still holds no network code."
+notifications = { one = "Notifications: {n} open ({server})", other = "Notifications: {n} open ({server})" }
+no_notifications = "Notifications: no server"
 
 # The search's problems (search-mcp.md, section 2), keyed by the query's
 # problem; `name` is the operator's.
@@ -437,6 +439,18 @@ years = { one = "{n} year", other = "{n} years" }
 important = { one = "{name}: {n} important unread", other = "{name}: {n} important unread" }
 unread = { one = "{name}: {n} unread", other = "{name}: {n} unread" }
 all_read = "{name}: all read"
+
+# The desktop's notifications (daily-use.md, section 1): their buttons, the
+# short one a button leaves, the one for many mails at once.
+[notify]
+later = "In 3 h"
+archive = "Archive"
+undo = "Undo"
+back_at = "Back at {time}"
+back_tomorrow = "Back tomorrow {time}"
+archived = "Read and archived"
+many = { one = "{name}: {n} important mail", other = "{name}: {n} important mails" }
+senders_more = { one = "{names} and {n} other", other = "{names} and {n} others" }
 
 # The window's own words (window-reading.md, sections 2 and 7).
 [window]

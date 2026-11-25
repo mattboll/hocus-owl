@@ -93,8 +93,10 @@ enum Job {
         settings: Settings,
         reply: oneshot::Sender<Result<Recorded, GestureError>>,
     },
+    /// Annuler: the latest record, or the one named.
     Undo {
         who: Who,
+        record: Option<RecordId>,
         settings: Settings,
         reply: oneshot::Sender<Result<Undone, GestureError>>,
     },
@@ -300,6 +302,23 @@ impl Writer {
     ) -> Result<Result<Undone, GestureError>, Stopped> {
         self.ask(|reply| Job::Undo {
             who,
+            record: None,
+            settings,
+            reply,
+        })
+        .await
+    }
+
+    /// Annuler on `record`, a notification's (daily-use.md, section 1.4).
+    pub async fn undo_record(
+        &self,
+        who: Who,
+        record: RecordId,
+        settings: Settings,
+    ) -> Result<Result<Undone, GestureError>, Stopped> {
+        self.ask(|reply| Job::Undo {
+            who,
+            record: Some(record),
             settings,
             reply,
         })
@@ -467,10 +486,14 @@ fn serve(mut store: Store, jobs: &mpsc::Receiver<Job>, changed: &Changed<'_>, pa
             }
             Job::Undo {
                 who,
+                record,
                 settings,
                 reply,
             } => {
-                let undone = store.undo(&who, &Now(&settings));
+                let undone = match record {
+                    Some(record) => store.undo_record(&who, &Now(&settings), record),
+                    None => store.undo(&who, &Now(&settings)),
+                };
                 changed.publish(&store);
                 if undone.is_ok() {
                     changed.outbox.ring();

@@ -209,6 +209,8 @@ impl Driven {
             paths: Paths::from_lookup(|name| bench.sandbox.var(name)).unwrap(),
             daemon: bench.daemon(),
             account: None,
+            conversation: None,
+            activation_token: None,
             session_bus: None,
             desktop,
             clock: owl_window::clock::Clock::System,

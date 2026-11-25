@@ -109,6 +109,50 @@ pub fn draw(size: u32, dot: Dot) -> Vec<[u8; 4]> {
     pixels
 }
 
+/// A notification's icon, in pixels (daily-use.md, section 1.3).
+pub const BADGE: u32 = 48;
+/// The mockup's `.bub .ic`: a 32-unit tile, its corners of 9, the owl 20
+/// across in the mockup's `--onAcc`.
+const BADGE_RADIUS: f32 = 9.0 / 32.0;
+const BADGE_OWL: f32 = 20.0 / 32.0;
+const ON_COLOUR: [u8; 3] = [0x0B, 0x10, 0x20];
+
+/// The owl on an account's colour, [`BADGE`] pixels square: the mockup's
+/// notification icon. Straight RGBA, row by row.
+pub fn badge(colour: [u8; 3]) -> Vec<[u8; 4]> {
+    let side = BADGE as f32;
+    let radius = side * BADGE_RADIUS;
+    // The owl's 24 units, centred.
+    let owl = side * BADGE_OWL;
+    let scale = owl / 24.0;
+    let offset = (side - owl) / 2.0;
+    let half = (STROKE * scale).max(THINNEST) / 2.0;
+    let mut pixels = Vec::with_capacity((BADGE * BADGE) as usize);
+    for y in 0..BADGE {
+        for x in 0..BADGE {
+            let (px, py) = (x as f32 + 0.5, y as f32 + 0.5);
+            // Outside the rounded corners' circles, nothing.
+            let corner = |c: f32| c.clamp(radius, side - radius);
+            let out = distance((px, py), (corner(px), corner(py))) - radius;
+            let tile = (0.5 - out).clamp(0.0, 1.0);
+            let unit = ((px - offset) / scale, (py - offset) / scale);
+            let stroke = coverage(owl_distance(unit) * scale, half);
+            let over = |c: u8, under: u8| {
+                (f32::from(c) * stroke + f32::from(under) * (1.0 - stroke))
+                    .round()
+                    .clamp(0.0, 255.0) as u8
+            };
+            let rgb = [
+                over(ON_COLOUR[0], colour[0]),
+                over(ON_COLOUR[1], colour[1]),
+                over(ON_COLOUR[2], colour[2]),
+            ];
+            pixels.push(rgba(rgb, tile));
+        }
+    }
+    pixels
+}
+
 /// How much of a pixel `d` pixels from a shape's middle line lies within
 /// `half` of it: a one-pixel ramp across the edge.
 fn coverage(d: f32, half: f32) -> f32 {
@@ -204,6 +248,26 @@ mod tests {
     }
 
     #[test]
+    fn the_badge_is_the_owl_on_the_account_s_colour() {
+        let colour = [0x8F, 0xB3, 0xFF];
+        let pixels = badge(colour);
+        assert_eq!(pixels.len(), (BADGE * BADGE) as usize);
+        assert_eq!(at(&pixels, BADGE, 0, 0)[3], 0, "a rounded corner");
+        assert_eq!(
+            at(&pixels, BADGE, 24, 2),
+            [0x8F, 0xB3, 0xFF, 255],
+            "the tile"
+        );
+        // The right eye's ring, at (11.2, 11) of the owl's 24 units.
+        let [r, g, b, a] = at(&pixels, BADGE, 23, 22);
+        assert!(
+            r < 0x30 && g < 0x30 && b < 0x40 && a == 255,
+            "{:?}",
+            [r, g, b, a]
+        );
+    }
+
+    #[test]
     fn every_size_is_square_argb() {
         for dot in Dot::ALL {
             for (size, (w, h, bytes)) in SIZES.iter().zip(pixmaps(dot)) {
@@ -273,6 +337,11 @@ mod tests {
                 }
             }
             write(&format!("sheet-{state}.png"), width, height, &sheet);
+        }
+        // A notification's icon, on two accounts' colours.
+        for (name, colour) in [("blue", [0x8F, 0xB3, 0xFF]), ("green", [0x6C, 0xC2, 0x87])] {
+            let pixels: Vec<u8> = badge(colour).concat();
+            write(&format!("badge-{name}.png"), BADGE, BADGE, &pixels);
         }
     }
 }

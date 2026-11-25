@@ -536,6 +536,27 @@ impl Store {
         who: &Who,
         rights: &R,
     ) -> Result<Undone, GestureError> {
+        self.undo_one(who, rights, None)
+    }
+
+    /// Annuler on one record named (a notification's, daily-use.md section
+    /// 1.4), not the latest: undone as [`Store::undo`] undoes, when it is
+    /// still one Annuler may pick; else nothing to undo.
+    pub fn undo_record<R: CurrentRights>(
+        &mut self,
+        who: &Who,
+        rights: &R,
+        record: RecordId,
+    ) -> Result<Undone, GestureError> {
+        self.undo_one(who, rights, Some(record))
+    }
+
+    fn undo_one<R: CurrentRights>(
+        &mut self,
+        who: &Who,
+        rights: &R,
+        named: Option<RecordId>,
+    ) -> Result<Undone, GestureError> {
         let tx = self
             .db
             .transaction()
@@ -550,8 +571,9 @@ impl Store {
                    AND NOT EXISTS (SELECT 1 FROM journal r
                                    WHERE json_extract(r.args, '$.undoes') = j.id
                                      AND r.state <> 'cancelled')
+                   AND (?1 IS NULL OR j.id = ?1)
                  ORDER BY j.id DESC LIMIT 1",
-                [],
+                params![named.map(|r| r.0)],
                 |r| r.get(0),
             )
             .optional()

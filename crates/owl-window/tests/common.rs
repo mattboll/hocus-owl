@@ -619,6 +619,8 @@ pub fn world_boot(bench: &Bench, account: &str, lang: Lang, desktop: Desktop) ->
             env: Some(Vec::new()),
         },
         account: Some(id(account)),
+        conversation: None,
+        activation_token: None,
         session_bus: None,
         clock: Clock::mockup(),
         desktop,
@@ -958,6 +960,7 @@ impl owl_link::Handler for Fake {
                     })
                     .collect(),
                 reader_refused: None,
+                notifications: None,
             }),
             Request::Subscribe { .. } => Ok(serde_json::json!({ "seq": 0 })),
             Request::Report => Ok(serde_json::json!({ "report": "the report" })),
@@ -989,6 +992,7 @@ impl owl_link::Handler for Fake {
             Request::Retry { .. } | Request::Drop { .. } => {
                 Ok(serde_json::json!({ "words": "done" }))
             }
+            Request::WindowState { .. } => Ok(serde_json::json!({ "words": "Noted." })),
             _ => return std::future::ready(Err(Problem::new("other", "not the fake's"))),
         };
         std::future::ready(answer.map_err(|e| Problem::new("other", e.to_string())))
@@ -1075,6 +1079,20 @@ impl FakeDaemon {
                 )
             })
             .cloned()
+            .collect()
+    }
+
+    /// What the window said of itself (`window_state`), in order: its
+    /// focus and its account.
+    pub fn window_states(&self) -> Vec<(bool, Option<AccountId>)> {
+        self.asked
+            .lock()
+            .unwrap()
+            .iter()
+            .filter_map(|r| match r {
+                Request::WindowState { focused, account } => Some((*focused, account.clone())),
+                _ => None,
+            })
             .collect()
     }
 

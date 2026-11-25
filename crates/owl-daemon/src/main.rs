@@ -16,6 +16,7 @@ mod extract;
 mod finding;
 mod gestures;
 mod lock;
+mod notify;
 mod now;
 mod reading;
 mod removing;
@@ -201,6 +202,12 @@ async fn run(paths: Paths, file: ConfigFile, network: Network, spawner: Spawner)
         .session_bus
         .clone()
         .map(|bus| tokio::spawn(tray::run(daemon.clone(), bus)));
+    // Notifications for important mail, on the same bus: with none, the
+    // new mail is done with all the same, and nothing is queued.
+    let notifying = tokio::spawn(notify::run(
+        daemon.clone(),
+        daemon.network.session_bus.clone(),
+    ));
     let why = loop {
         tokio::select! {
             _ = term.recv() => break "SIGTERM",
@@ -223,6 +230,10 @@ async fn run(paths: Paths, file: ConfigFile, network: Network, spawner: Spawner)
         tray.abort();
         let _ = tray.await;
     }
+    // Every notification held closed (daily-use.md, section 1.5).
+    daemon.notifications.stop().await;
+    notifying.abort();
+    let _ = notifying.await;
     daemon.stop().await;
     if let Err(e) = std::fs::remove_file(&socket) {
         tracing::warn!(socket = %socket.display(), error = %e, "removing the socket");
