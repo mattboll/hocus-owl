@@ -27,7 +27,7 @@ use owl_link::{
     CallError, Client, DiscardAnswer, DraftAnswer, DraftFieldsLine, DraftFile, DraftSavedAnswer,
     Person, Problem, SendAnswer,
 };
-use owl_types::{AccountId, ConversationId, DraftId, DraftMode, LocalId, address};
+use owl_types::{AccountId, ConversationId, DraftId, DraftMode, Limits, LocalId, address};
 use owl_words::Lang;
 use tokio::time::Instant;
 
@@ -37,10 +37,6 @@ use crate::ui::history::{History, plain};
 
 /// Saves, at most this often while the draft changes.
 pub const PACE: Duration = Duration::from_secs(1);
-/// Gmail's limits (CONT-27, SYNC-23): 25 MB with encoding, 100
-/// recipients; the server's SMTP `SIZE` when the store knows it.
-pub const GMAIL_SIZE: u64 = 25 * 1024 * 1024;
-pub const RECIPIENTS: usize = 100;
 
 /// What the composer is opened on: a new message, a reply, a reply to
 /// all, a forward (of `message`, else the conversation's newest not from
@@ -1186,17 +1182,17 @@ impl Draft {
         let mut distinct: Vec<String> = all.iter().map(|p| p.address.to_lowercase()).collect();
         distinct.sort();
         distinct.dedup();
-        if distinct.len() > RECIPIENTS {
+        if distinct.len() > Limits::GMAIL.recipients {
             return Some(words::why_too_many(
                 lang,
                 words::WhyTooMany {
                     count: distinct.len(),
                     server,
-                    limit: RECIPIENTS,
+                    limit: Limits::GMAIL.recipients,
                 },
             ));
         }
-        let limit = self.size.unwrap_or(GMAIL_SIZE);
+        let limit = self.size.unwrap_or(Limits::GMAIL.size);
         let size = self.size_sent();
         if size > limit {
             const MB: u64 = 1024 * 1024;

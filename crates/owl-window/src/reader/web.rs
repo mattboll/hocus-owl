@@ -351,7 +351,6 @@ fn public(ip: IpAddr) -> bool {
     }
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;

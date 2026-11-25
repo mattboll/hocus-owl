@@ -126,7 +126,7 @@ impl Default for Schedule {
             retry_error: Duration::from_secs(30 * MIN),
             disk_retry: Duration::from_secs(5 * MIN),
             later_check: Duration::from_secs(MIN),
-            hold: Duration::from_secs(10),
+            hold: owl_types::HOLD,
             deferred_for: Duration::from_secs(24 * 60 * MIN),
             check_every: Duration::from_secs(30),
             check_for: Duration::from_secs(5 * MIN),
