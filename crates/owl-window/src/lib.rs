@@ -18,6 +18,7 @@ pub mod reader;
 pub mod search;
 pub mod sending;
 pub mod sheets;
+pub mod shortcut;
 pub mod sidebar;
 pub mod states;
 pub mod stores;

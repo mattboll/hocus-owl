@@ -71,7 +71,10 @@ impl Window {
             let mut card = ui::toast(look, toast.words.clone())
                 .line(toast.line.clone())
                 .left(toast.left)
-                .on_close(Message::Triage(Msg::Close));
+                .on_close(
+                    owl_words::toast::CLOSE.get(self.lang),
+                    Message::Triage(Msg::Close),
+                );
             if !toast.undo.is_empty() {
                 card = card.undo(
                     owl_words::toast::UNDO.get(self.lang),
@@ -147,6 +150,8 @@ impl Window {
                 look,
                 Icon::ChevronLeft,
                 30.0,
+                ui::hint(owl_words::composer::CLOSE.get(self.lang))
+                    .key(crate::shortcut::escape(self.lang)),
                 Message::Composer(crate::composer::Msg::Close),
             );
             let top = column![
@@ -193,7 +198,8 @@ impl Window {
             } else {
                 Message::List(list::Message::Key(list::Key::Back))
             };
-            let back = container(row![ui::tool(look, Icon::ChevronLeft, 30.0, back)])
+            let said = ui::hint(window::BACK.get(self.lang)).key(crate::shortcut::BACK);
+            let back = container(row![ui::tool(look, Icon::ChevronLeft, 30.0, said, back)])
                 .padding([8, 12])
                 .width(Length::Fill);
             let top = column![back, ui::banner::rule(look.t.div)];

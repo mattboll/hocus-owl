@@ -85,7 +85,7 @@ pub use strip::strip;
 pub use suspect::suspect;
 pub use swatches::swatches;
 pub use text::text;
-pub use tip::tip;
+pub use tip::{Hint, hint, hinted, tip};
 pub use toast::toast;
 pub use tool_button::tool_button;
 pub use virtual_list::{Heights, virtual_list};

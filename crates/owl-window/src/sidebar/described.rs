@@ -22,7 +22,8 @@ impl Sidebar {
             .and_then(|id| cx.accounts.iter().find(|a| &a.id == id))
             .is_some_and(|a| group_of(a) != Group::Kept)
         {
-            let new = Node::new("new-message", Role::Button, words::NEW_MESSAGE.get(lang));
+            let new = Node::new("new-message", Role::Button, words::NEW_MESSAGE.get(lang))
+                .shortcut(lang, crate::shortcut::NEW);
             side = side.child(acts.click(new, Message::NewMessage));
         }
         let add = Node::new("add-account", Role::Button, words::ADD_ACCOUNT.get(lang));

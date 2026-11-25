@@ -82,6 +82,7 @@ impl Draft {
                     look,
                     a.name.clone(),
                     number::size(lang, a.size),
+                    words::remove(lang, &a.name),
                     Some(Msg::Detach(a.id)),
                 )
             });
@@ -169,7 +170,8 @@ impl Draft {
         let (look, lang) = (cx.look, cx.lang);
         let trigger = kit::from_choice(look, cx.name().to_owned(), open, Msg::FromMenu);
         let menu = open.then(|| {
-            let mut menu = ui::popover(look, words::WRITE_FROM.get(lang), Msg::FromMenu);
+            let close = ui::hint(words::CLOSE.get(lang)).key(crate::shortcut::escape(lang));
+            let mut menu = ui::popover(look, words::WRITE_FROM.get(lang), close, Msg::FromMenu);
             for account in cx.accounts.iter().filter(|a| super::sends(a)) {
                 let address = account
                     .settings
@@ -205,6 +207,7 @@ impl Draft {
                 shown: named.unwrap_or(&p.address).to_owned(),
                 address: named.map(|_| p.address.clone()),
                 incomplete: (!complete).then(|| words::INCOMPLETE.get(lang).to_owned()),
+                remove: words::remove(lang, named.unwrap_or(&p.address)),
                 on_remove: Msg::Remove(line, n),
             });
         }
@@ -332,7 +335,16 @@ impl Draft {
         buttons.extend([
             ghost(words::ATTACH.get(lang), Some(Icon::Clip), Msg::Attach),
             ghost(words::DISCARD.get(lang), Some(Icon::X), Msg::Discard),
-            ghost(words::CLOSE.get(lang), None, Msg::Close),
+            Element::from({
+                let mut b = ui::button(look, words::CLOSE.get(lang))
+                    .ghost()
+                    .small()
+                    .tip_key(crate::shortcut::escape(lang));
+                if !quiet {
+                    b = b.on_press(Msg::Close);
+                }
+                b
+            }),
             ui::tip(look, send, why.unwrap_or_default()),
         ]);
         kit::foot(look, kept, said, buttons)

@@ -11,6 +11,7 @@ use owl_words::{Lang, a11y as said, number, reader as words, triage};
 use super::view::{Cx, auth_words, important_said, refused_said, text_status};
 use super::{Body, FetchNow, Key, Mail, Msg, Reader, files, flow::is_html};
 use crate::a11y::{self, Acts, Node, Role, join};
+use crate::shortcut;
 use crate::triage::Act;
 use crate::ui::suspect::CODE;
 
@@ -34,16 +35,27 @@ impl Reader {
         let mut tools = Node::new("reader:tools", Role::Toolbar, "");
         if cx.writes {
             use crate::composer::Open;
-            for (key, words, open) in [
+            for (key, words, open, shortcut) in [
                 (
                     "reader:reply",
                     words::REPLY,
                     Open::reply as fn(_, _, _) -> Open,
+                    shortcut::REPLY,
                 ),
-                ("reader:reply-all", words::REPLY_ALL, Open::reply_all),
-                ("reader:forward", words::FORWARD, Open::forward),
+                (
+                    "reader:reply-all",
+                    words::REPLY_ALL,
+                    Open::reply_all,
+                    shortcut::REPLY_ALL,
+                ),
+                (
+                    "reader:forward",
+                    words::FORWARD,
+                    Open::forward,
+                    shortcut::FORWARD,
+                ),
             ] {
-                let node = Node::new(key, Role::Button, words.get(lang));
+                let node = Node::new(key, Role::Button, words.get(lang)).shortcut(lang, shortcut);
                 tools = tools.child(acts.click(node, self.write(open)));
             }
         }
@@ -54,6 +66,7 @@ impl Reader {
                     Role::Button,
                     owl_words::later::TITLE.get(lang),
                 )
+                .shortcut(lang, shortcut::LATER)
                 .disabled(!cx.linked);
                 tools = tools.child(if cx.linked {
                     acts.click(
@@ -64,21 +77,34 @@ impl Reader {
                     node
                 });
             }
-            let (key, words, act) = if row.trashed {
-                ("reader:untrash", triage::UNTRASH, Act::Untrash)
+            let (key, words, act, first) = if row.trashed {
+                ("reader:untrash", triage::UNTRASH, Act::Untrash, None)
             } else if row.inbox {
-                ("reader:archive", triage::ARCHIVE, Act::Archive)
+                (
+                    "reader:archive",
+                    triage::ARCHIVE,
+                    Act::Archive,
+                    Some(shortcut::ARCHIVE),
+                )
             } else {
-                ("reader:to-inbox", triage::TO_INBOX, Act::ToInbox)
+                ("reader:to-inbox", triage::TO_INBOX, Act::ToInbox, None)
             };
-            for (key, words, act) in [
-                (key, words, act),
-                ("reader:unread", triage::UNREAD, Act::Unread),
+            for (key, words, act, shortcut) in [
+                (key, words, act, first),
+                (
+                    "reader:unread",
+                    triage::UNREAD,
+                    Act::Unread,
+                    Some(shortcut::UNREAD),
+                ),
             ] {
                 if !cx.offers.allows(act) {
                     continue;
                 }
-                let node = Node::new(key, Role::Button, words.get(lang)).disabled(!cx.linked);
+                let mut node = Node::new(key, Role::Button, words.get(lang)).disabled(!cx.linked);
+                if let Some(k) = shortcut {
+                    node = node.shortcut(lang, k);
+                }
                 tools = tools.child(if cx.linked {
                     acts.click(node, Msg::Act(act))
                 } else {
@@ -97,7 +123,8 @@ impl Reader {
                 Role::ToggleButton,
                 words::PLAIN_TEXT.get(lang),
             )
-            .checked(html.iter().any(|m| m.plain));
+            .checked(html.iter().any(|m| m.plain))
+            .shortcut(lang, shortcut::PLAIN);
             tools = tools.child(acts.click(plain, Msg::Key(Key::Plain)));
         }
         let by_hand = shown.read.as_ref().is_some_and(|r| r.by_hand);

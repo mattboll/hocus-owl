@@ -292,11 +292,13 @@ pub fn quote<'a, Message: Clone + 'a>(
 }
 
 /// An attached file (the mockup's `.c-att .rc`): the clip, its name cut in
-/// its middle, its size, ✕ to take it off.
+/// its middle, its size, ✕ to take it off, `remove` said over it
+/// ("Retirer devis-v3.pdf").
 pub fn file<'a, Message: Clone + 'a>(
     look: Look,
     name: impl Into<String>,
     size: impl Into<String>,
+    remove: impl Into<String>,
     on_remove: Option<Message>,
 ) -> Element<'a, Message> {
     let t = look.t;
@@ -318,7 +320,8 @@ pub fn file<'a, Message: Clone + 'a>(
     .spacing(6)
     .align_y(Alignment::Center);
     let (faint, hover, ink) = (t.faint, t.hover, t.text);
-    content = content.push(
+    content = content.push(crate::ui::tip(
+        look,
         button(container(icon(Icon::X, 10.0, faint)).center(16))
             .padding(0)
             .on_press_maybe(on_remove)
@@ -328,7 +331,8 @@ pub fn file<'a, Message: Clone + 'a>(
                 border: Border::default().rounded(8.0),
                 ..button::Style::default()
             }),
-    );
+        remove,
+    ));
     let (background, rim) = (t.soft, t.rim);
     container(content)
         .padding(Padding {

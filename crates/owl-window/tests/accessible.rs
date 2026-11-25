@@ -582,3 +582,129 @@ async fn clicked(window: &mut owl_window::Window, key: &str) {
         .unwrap_or_else(|| panic!("no {key} in\n{}", tree.dump()));
     send(window, message).await;
 }
+
+/// Every button, toggle and box of `tree` has a name.
+fn every_control_is_named(tree: &Tree) {
+    for node in tree.all() {
+        if matches!(
+            node.role,
+            Role::Button | Role::ToggleButton | Role::CheckBox | Role::RadioButton
+        ) {
+            assert!(
+                !node.name.trim().is_empty(),
+                "{} has no name in:\n{}",
+                node.key,
+                tree.dump()
+            );
+        }
+    }
+}
+
+/// `key`'s description says its shortcut.
+fn says_key(tree: &Tree, key: &str, shortcut: &str) {
+    let node = find(tree, key);
+    let said = format!("raccourci\u{202F}: {shortcut}");
+    assert!(
+        node.description
+            .as_deref()
+            .is_some_and(|d| d.contains(&said)),
+        "{key}: {:?}, not \"{said}\"",
+        node.description
+    );
+}
+
+/// daily-use.md section 9: every control of the main views, the composer
+/// and the sheets has a name; those a key does the same as say it in
+/// their description ("raccourci : f").
+#[tokio::test]
+async fn every_control_has_a_name_and_says_its_key() {
+    use owl_window::composer::{Msg as Composer, Open};
+
+    let bench = Bench::new();
+    bench.configure_world();
+    bench.seed_world("travail", TRAVAIL);
+    let (mut window, _fake, _link) = crate::common::linked(
+        &bench,
+        owl_window::desktop::Desktop::none(),
+        vec![(crate::common::id("travail"), crate::common::up_to_date())],
+    )
+    .await;
+    let (tree, _) = window.accessible();
+    every_control_is_named(&tree);
+    says_key(&tree, "new-message", "c");
+    let row = find(&tree, "list")
+        .children
+        .iter()
+        .find(|n| n.key.starts_with("row:"))
+        .unwrap()
+        .key
+        .clone();
+    says_key(&tree, &format!("{row}:check"), "x");
+    says_key(&tree, &format!("{row}:archive"), "e");
+    says_key(&tree, &format!("{row}:later"), "b");
+
+    // The reader's tools.
+    let first = window
+        .list()
+        .listing()
+        .entries
+        .iter()
+        .find_map(|e| match e.kind {
+            owl_store::EntryKind::Conversation { id, .. } => Some(id),
+            owl_store::EntryKind::Fold(_) => None,
+        })
+        .unwrap();
+    send(
+        &mut window,
+        Message::List(list::Message::Press(Spot::Conversation(first))),
+    )
+    .await;
+    let (tree, _) = window.accessible();
+    every_control_is_named(&tree);
+    for (key, shortcut) in [
+        ("reader:reply", "r"),
+        ("reader:reply-all", "a"),
+        ("reader:forward", "f"),
+        ("reader:later", "b"),
+        ("reader:archive", "e"),
+        ("reader:unread", "⇧u"),
+    ] {
+        says_key(&tree, key, shortcut);
+    }
+    // Those no key does the same as say none.
+    assert_eq!(find(&tree, "reader:apart").description, None);
+
+    // The composer.
+    send(
+        &mut window,
+        Message::Composer(Composer::Open(Open::new(crate::common::id("travail")))),
+    )
+    .await;
+    let (tree, _) = window.accessible();
+    every_control_is_named(&tree);
+    says_key(&tree, "composer:close", "Échap");
+    says_key(&tree, "composer:send", "Ctrl ↵");
+    let send_node = find(&tree, "composer:send");
+    assert!(
+        send_node
+            .description
+            .as_deref()
+            .is_some_and(|d| d.starts_with("Ajoute au moins un destinataire.")),
+        "why it waits comes first: {:?}",
+        send_node.description
+    );
+    assert_eq!(find(&tree, "composer:attach").description, None);
+    send(&mut window, Message::Composer(Composer::Close)).await;
+
+    // The sheets.
+    for open in [
+        sheets::Msg::OpenKeys,
+        sheets::Msg::OpenAdd,
+        sheets::Msg::OpenSettings(crate::common::id("travail")),
+    ] {
+        send(&mut window, Message::Sheet(open)).await;
+        let (tree, _) = window.accessible();
+        every_control_is_named(&tree);
+        send(&mut window, Message::Sheet(sheets::Msg::Close)).await;
+    }
+}

@@ -1,7 +1,8 @@
 //! `ToolButton`: a button of the reader's toolbar (the mockup's `.tb`): an
 //! icon, its words and its key, without a frame until hovered; pressed,
 //! on the account's tint ("Texte brut" on, "Pas pour les agents" set by
-//! hand). Without words, [`tool`](crate::ui::tool), or [`ToolButton::bare`].
+//! hand). Without words, [`tool`](crate::ui::tool), or [`ToolButton::bare`]:
+//! its words and its key then in a tip (daily-use.md, section 9).
 
 use iced::widget::{button, row, text};
 use iced::{Alignment, Border, Color, Element};
@@ -10,6 +11,7 @@ use crate::fonts;
 use crate::theme::Look;
 use crate::ui::button::key;
 use crate::ui::icon::{Icon, icon};
+use crate::ui::tip::{Hint, hint, hinted};
 
 pub struct ToolButton<'a, Message> {
     look: Look,
@@ -17,7 +19,8 @@ pub struct ToolButton<'a, Message> {
     label: String,
     key: Option<&'a str>,
     pressed: bool,
-    /// The icon alone ("Transférer"): its words are screen readers'.
+    /// The icon alone ("Transférer"): its words and key in a tip, and
+    /// screen readers'.
     bare: bool,
     on_press: Option<Message>,
 }
@@ -49,7 +52,7 @@ impl<'a, Message> ToolButton<'a, Message> {
         self
     }
 
-    /// The icon alone, its words left to screen readers.
+    /// The icon alone, its words and its key said in a tip.
     pub fn bare(mut self) -> Self {
         self.bare = true;
         self
@@ -69,25 +72,32 @@ impl<'a, Message> ToolButton<'a, Message> {
 
 impl<'a, Message: Clone + 'a> From<ToolButton<'a, Message>> for Element<'a, Message> {
     fn from(b: ToolButton<'a, Message>) -> Self {
-        let t = b.look.t;
-        let accent = b.look.accent;
+        let look = b.look;
+        let t = look.t;
+        let accent = look.accent;
         let ink = if b.pressed { accent.text } else { t.text2 };
         let mut content = row![icon(b.icon, 15.0, ink)]
             .spacing(5)
             .align_y(Alignment::Center);
-        if !b.bare {
+        let hint = if b.bare {
+            Hint {
+                words: b.label,
+                key: b.key.map(str::to_owned),
+            }
+        } else {
             content = content.push(
                 text(b.label)
                     .size(12.5)
                     .font(fonts::MANROPE_SEMIBOLD)
                     .color(ink),
             );
-        }
-        if let Some(k) = b.key {
-            content = content.push(key(b.look, k, false));
-        }
+            if let Some(k) = b.key {
+                content = content.push(key(look, k, false));
+            }
+            hint(String::new())
+        };
         let pressed = b.pressed;
-        button(content)
+        let button = button(content)
             .height(30)
             .padding([0, 7])
             .on_press_maybe(b.on_press)
@@ -103,7 +113,7 @@ impl<'a, Message: Clone + 'a> From<ToolButton<'a, Message>> for Element<'a, Mess
                     border: Border::default().rounded(8.0),
                     ..button::Style::default()
                 }
-            })
-            .into()
+            });
+        hinted(look, button, hint)
     }
 }

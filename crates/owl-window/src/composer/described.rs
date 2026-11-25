@@ -129,19 +129,31 @@ impl Composing {
             let retry = Node::new("composer:retry", Role::Button, words::RETRY.get(lang));
             group = group.child(acts.click(retry, Msg::Retry));
         }
-        for (key, label, msg) in [
-            ("attach", words::ATTACH, Msg::Attach),
-            ("discard", words::DISCARD, Msg::Discard),
-            ("close", words::CLOSE, Msg::Close),
+        for (key, label, msg, hot) in [
+            ("attach", words::ATTACH, Msg::Attach, None),
+            ("discard", words::DISCARD, Msg::Discard, None),
+            (
+                "close",
+                words::CLOSE,
+                Msg::Close,
+                Some(crate::shortcut::escape(lang)),
+            ),
         ] {
-            let button = Node::new(format!("composer:{key}"), Role::Button, label.get(lang));
+            let mut button = Node::new(format!("composer:{key}"), Role::Button, label.get(lang));
+            if let Some(k) = hot {
+                button = button.shortcut(lang, k);
+            }
             group = group.child(acts.click(button, msg));
         }
         let why = draft.why_not(lang, cx.gmail());
         let mut send = Node::new("composer:send", Role::Button, words::SEND.get(lang))
             .disabled(why.is_some() || draft.sending());
+        let waits = why.is_some();
         if let Some(why) = why {
             send = send.describe(why);
+        }
+        let send = send.shortcut(lang, crate::shortcut::send(lang));
+        if waits {
             group = group.child(send);
         } else {
             group = group.child(acts.click(send, Msg::Send));

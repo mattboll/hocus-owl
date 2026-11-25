@@ -17,6 +17,7 @@ use crate::ui::avatar::avatar;
 use crate::ui::chip::{self, chip};
 use crate::ui::icon::{Icon, icon};
 use crate::ui::text;
+use crate::ui::tip::Hint;
 
 /// Its height in a list, two lines: 7 + 19.6 + 1 + 18.9 + 7, rounded.
 pub const HEIGHT: f32 = 54.0;
@@ -59,7 +60,7 @@ pub struct Row<Message> {
     on_press: Option<Message>,
     check: Option<Check<Message>>,
     waiting: bool,
-    actions: Vec<(Icon, Message)>,
+    actions: Vec<(Icon, Hint, Message)>,
 }
 
 /// A row's checkbox.
@@ -67,6 +68,7 @@ struct Check<Message> {
     checked: bool,
     /// Shown without the pointer over the row: something is checked.
     shown: bool,
+    hint: Hint,
     on_toggle: Message,
 }
 
@@ -237,10 +239,12 @@ impl<Message> Row<Message> {
 
     /// Its checkbox, `checked` or not; `shown` when something in the list
     /// is checked, else on hover only.
-    pub fn check(mut self, checked: bool, shown: bool, on_toggle: Message) -> Self {
+    /// Its box, `hint` said over it ("Cocher `x`").
+    pub fn check(mut self, checked: bool, shown: bool, hint: Hint, on_toggle: Message) -> Self {
         self.check = Some(Check {
             checked,
             shown,
+            hint,
             on_toggle,
         });
         self
@@ -252,9 +256,10 @@ impl<Message> Row<Message> {
         self
     }
 
-    /// An action over its top right, on hover: an icon and what it does.
-    pub fn action(mut self, glyph: Icon, message: Message) -> Self {
-        self.actions.push((glyph, message));
+    /// An action over its top right, on hover: an icon, its words and key
+    /// in a tip, and what it does.
+    pub fn action(mut self, glyph: Icon, hint: Hint, message: Message) -> Self {
+        self.actions.push((glyph, hint, message));
         self
     }
 
@@ -361,7 +366,8 @@ impl<'a, Message: Clone + 'a> From<Row<Message>> for Element<'a, Message> {
             None => (face.into(), None),
             Some(check) => {
                 let always = check.shown || check.checked;
-                let toggle = super::checkbox::checkbox(look, check.checked, check.on_toggle);
+                let toggle =
+                    super::checkbox::checkbox(look, check.checked, check.hint, check.on_toggle);
                 let (inside, floating) = if always {
                     (toggle, None)
                 } else {
@@ -516,12 +522,12 @@ impl<'a, Message: Clone + 'a> From<Row<Message>> for Element<'a, Message> {
 /// A row's actions on hover (`.hov`): 28 px tools on the menu's ground.
 fn hover_actions<'a, Message: Clone + 'a>(
     look: Look,
-    actions: Vec<(Icon, Message)>,
+    actions: Vec<(Icon, Hint, Message)>,
 ) -> Element<'a, Message> {
     let t = look.t;
     let tools = actions
         .into_iter()
-        .map(|(glyph, message)| crate::ui::button::tool(look, glyph, 28.0, message));
+        .map(|(glyph, hint, message)| crate::ui::button::tool(look, glyph, 28.0, hint, message));
     container(row(tools).spacing(2))
         .padding(2)
         .style(move |_| container::Style {

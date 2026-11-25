@@ -454,6 +454,8 @@ reconnecting = "Nouvel essai toutes les 2 secondes."
 daemon_not_started = "Le processus de fond de hocus-owl n’a pas démarré"
 retry = "Réessayer"
 step = "{at} sur {of}"
+# La flèche en haut de la fenêtre étroite (daily-use.md, section 9).
+back = "Revenir à la liste"
 
 # Les listes (window-reading.md, section 5) : leurs noms (aussi les
 # places de la barre de côté) et ce que dit une ligne.
@@ -609,6 +611,8 @@ columns = { one = "{n} colonne", other = "{n} colonnes" }
 attachment = "pièce jointe {name}"
 enter = "Entrée"
 escape = "Échap"
+# La touche d’une commande, dans sa description (daily-use.md, section 9).
+shortcut = "raccourci : {key}"
 space = "Espace"
 
 # La feuille des raccourcis, sur `?` (window-reading.md, section 12) : ses
@@ -656,6 +660,8 @@ close_composer = "fermer le message, gardé en brouillon"
 # barre du lot, les outils d’une ligne et du lecteur, les états sur place.
 [triage]
 check = "Cocher {who}"
+# L’infobulle d’une case (daily-use.md, section 9).
+check_tip = "Cocher"
 check_all = "Tout cocher"
 uncheck_all = "Tout décocher"
 newest = "les 10 000 plus récentes"

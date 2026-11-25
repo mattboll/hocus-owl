@@ -8,6 +8,7 @@ use iced::{Alignment, Border, Color, Element, Length, Padding};
 use crate::fonts;
 use crate::theme::Look;
 use crate::ui::icon::{Icon, icon};
+use crate::ui::tip::{Hint, hinted};
 
 /// A button's look.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -43,6 +44,8 @@ pub struct Button<'a, Message> {
     width: Option<Length>,
     icon: Option<Icon>,
     key: Option<&'a str>,
+    /// A key it does the same as, not drawn: said in a tip.
+    tip_key: Option<&'a str>,
     on_press: Option<Message>,
 }
 
@@ -56,6 +59,7 @@ pub fn button<'a, Message>(look: Look, label: impl Into<String>) -> Button<'a, M
         width: None,
         icon: None,
         key: None,
+        tip_key: None,
         on_press: None,
     }
 }
@@ -115,6 +119,13 @@ impl<'a, Message> Button<'a, Message> {
         self
     }
 
+    /// The key that does the same, said in a tip only: its words show,
+    /// its key does not (daily-use.md, section 9).
+    pub fn tip_key(mut self, key: &'a str) -> Self {
+        self.tip_key = Some(key);
+        self
+    }
+
     pub fn on_press(mut self, message: Message) -> Self {
         self.on_press = Some(message);
         self
@@ -123,7 +134,8 @@ impl<'a, Message> Button<'a, Message> {
 
 impl<'a, Message: Clone + 'a> From<Button<'a, Message>> for Element<'a, Message> {
     fn from(b: Button<'a, Message>) -> Self {
-        let t = b.look.t;
+        let look = b.look;
+        let t = look.t;
         let acc = b.look.accent.acc;
         let ink = match b.kind {
             Kind::Primary => t.on_acc,
@@ -161,6 +173,7 @@ impl<'a, Message: Clone + 'a> From<Button<'a, Message>> for Element<'a, Message>
         };
         let x = if b.width.is_some() { 0.0 } else { x };
         let kind = b.kind;
+        let tip_key = b.tip_key;
         let disabled = b.on_press.is_none();
         let content: Element<'a, Message> = match b.width {
             Some(_) => container(content)
@@ -169,7 +182,7 @@ impl<'a, Message: Clone + 'a> From<Button<'a, Message>> for Element<'a, Message>
                 .into(),
             None => content.into(),
         };
-        stock(content)
+        let button = stock(content)
             .width(b.width.unwrap_or(Length::Shrink))
             .padding(Padding::from([y, x]))
             .on_press_maybe(b.on_press)
@@ -198,8 +211,11 @@ impl<'a, Message: Clone + 'a> From<Button<'a, Message>> for Element<'a, Message>
                     border: Border::default().rounded(8.0).color(fade(rim)).width(1.0),
                     ..stock::Style::default()
                 }
-            })
-            .into()
+            });
+        match tip_key {
+            Some(key) => hinted(look, button, Hint::key_only(key)),
+            None => button.into(),
+        }
     }
 }
 
@@ -251,15 +267,16 @@ pub fn key<'a, Message: 'a>(look: Look, key: &'a str, on_primary: bool) -> Eleme
 }
 
 /// A tool: an icon alone in a square (the mockup's `.ib`, `.tb`), no frame
-/// until hovered.
+/// until hovered; its words and key in a tip (daily-use.md, section 9).
 pub fn tool<'a, Message: Clone + 'a>(
     look: Look,
     glyph: Icon,
     side: f32,
+    hint: Hint,
     on_press: Message,
 ) -> Element<'a, Message> {
     let t = look.t;
-    stock(container(icon(glyph, side * 0.55, t.text2)).center(side))
+    let tool = stock(container(icon(glyph, side * 0.55, t.text2)).center(side))
         .padding(0)
         .on_press(on_press)
         .style(move |_, status| stock::Style {
@@ -270,6 +287,6 @@ pub fn tool<'a, Message: Clone + 'a>(
             text_color: t.text2,
             border: Border::default().rounded(7.0),
             ..stock::Style::default()
-        })
-        .into()
+        });
+    hinted(look, tool, hint)
 }

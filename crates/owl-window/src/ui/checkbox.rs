@@ -8,11 +8,13 @@ use iced::{Alignment, Border, Element};
 use crate::fonts;
 use crate::theme::Look;
 use crate::ui::icon::{Icon, icon};
+use crate::ui::tip::{Hint, hinted};
 
-/// A row's box: `on_toggle` checks or unchecks it.
+/// A row's box: `on_toggle` checks or unchecks it; `hint` said over it.
 pub fn checkbox<'a, Message: Clone + 'a>(
     look: Look,
     checked: bool,
+    hint: Hint,
     on_toggle: Message,
 ) -> Element<'a, Message> {
     let t = look.t;
@@ -22,7 +24,7 @@ pub fn checkbox<'a, Message: Clone + 'a>(
     } else {
         Space::new().into()
     };
-    button(container(mark).center(13))
+    let toggle = button(container(mark).center(13))
         .padding(0)
         .width(16)
         .height(16)
@@ -36,8 +38,8 @@ pub fn checkbox<'a, Message: Clone + 'a>(
                 t.swoff
             }),
             ..button::Style::default()
-        })
-        .into()
+        });
+    hinted(look, toggle, hint)
 }
 
 /// "Tout cocher", or "Tout décocher" once every conversation is checked:

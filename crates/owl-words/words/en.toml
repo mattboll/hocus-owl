@@ -483,6 +483,8 @@ daemon_not_started = "hocus-owl’s background process did not start"
 retry = "Try again"
 # A sheet's steps.
 step = "{at} of {of}"
+# The arrow atop the narrow window (daily-use.md, section 9).
+back = "Back to the list"
 
 # The lists (window-reading.md, section 5): their names (the sidebar's
 # places too) and what a row says.
@@ -640,6 +642,8 @@ columns = { one = "{n} column", other = "{n} columns" }
 attachment = "attachment {name}"
 enter = "Enter"
 escape = "Escape"
+# A command's key, in its description (daily-use.md, section 9).
+shortcut = "shortcut: {key}"
 space = "Space"
 
 # The keyboard sheet, on `?` (window-reading.md, section 12): its groups,
@@ -687,6 +691,8 @@ close_composer = "close the message, kept as a draft"
 # batch bar, a row's and the reader's tools, the states shown in place.
 [triage]
 check = "Check {who}"
+# A box's tip (daily-use.md, section 9).
+check_tip = "Check"
 check_all = "Check all"
 uncheck_all = "Uncheck all"
 newest = "the 10,000 newest"
