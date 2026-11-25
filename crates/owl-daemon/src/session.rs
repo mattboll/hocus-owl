@@ -48,10 +48,12 @@ trait Manager {
     ) -> zbus::Result<()>;
 }
 
-/// Whether this process is the user's service: systemd sets
-/// `INVOCATION_ID` for each run of a unit.
+/// What systemd sets for each run of a unit.
+pub const INVOCATION: &str = "INVOCATION_ID";
+
+/// Whether this process is the user's service.
 pub fn in_unit() -> bool {
-    std::env::var_os("INVOCATION_ID").is_some_and(|id| !id.is_empty())
+    std::env::var_os(INVOCATION).is_some_and(|id| !id.is_empty())
 }
 
 /// What `--session` found.

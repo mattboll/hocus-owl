@@ -238,8 +238,13 @@ impl Windows {
             command.stdin(std::process::Stdio::null());
         }
         // Its own process group: a signal to the background process's
-        // group does not reach the window, which outlives it.
-        command.env_remove(crate::lock::HANDOVER).process_group(0);
+        // group does not reach the window, which outlives it. Nothing of
+        // this process's own run: a background process the window starts
+        // is not the unit's.
+        command
+            .env_remove(crate::lock::HANDOVER)
+            .env_remove(crate::session::INVOCATION)
+            .process_group(0);
         match command.spawn() {
             Ok(mut child) => {
                 tracing::info!(pid = child.id(), "the window started");

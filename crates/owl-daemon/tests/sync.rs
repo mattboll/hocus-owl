@@ -114,6 +114,15 @@ fn hocus_owl(bench: &Bench, args: &[&str]) -> (bool, String) {
     )
 }
 
+/// What `hocus-owl status` says of the accounts: after its first line,
+/// the background process's (daily-use.md, section 3.8).
+fn accounts_said(said: &str) -> &str {
+    match said.split_once('\n') {
+        Some((first, rest)) if first.starts_with("Background process ") => rest,
+        _ => said,
+    }
+}
+
 async fn add(client: &Client, daemon: &Daemon) {
     client
         .add_account(
@@ -176,7 +185,8 @@ async fn status_follows_a_copy_through_its_phases() {
     println!("$ hocus-owl status\n{said}");
     assert!(ok, "{said}");
     assert!(
-        said.starts_with("Travail, adalovelace@gmail.com: copying the rest, newest first, "),
+        accounts_said(&said)
+            .starts_with("Travail, adalovelace@gmail.com: copying the rest, newest first, "),
         "{said}"
     );
     assert!(said.contains(" of today's 2 GB; "), "{said}");
@@ -269,7 +279,7 @@ async fn status_follows_a_copy_through_its_phases() {
     println!("$ hocus-owl status --wire\n{said}");
     assert!(ok, "{said}");
     assert!(
-        said.starts_with(
+        accounts_said(&said).starts_with(
             "Travail, adalovelace@gmail.com: Travail is up to date: every message is here.\n"
         ),
         "{said}"
@@ -323,7 +333,7 @@ async fn a_paused_copy_stays_paused_then_resumes_and_goes_offline() {
     let (ok, said) = hocus_owl(&bench, &["status"]);
     assert!(ok, "{said}");
     assert!(
-        said.starts_with(
+        accounts_said(&said).starts_with(
             "Travail, adalovelace@gmail.com: Travail's copy is paused: nothing more is fetched \
              until you resume it. ("
         ),
