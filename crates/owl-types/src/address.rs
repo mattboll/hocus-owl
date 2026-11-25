@@ -103,6 +103,15 @@ fn written(piece: &str) -> Option<Written> {
     }
 }
 
+/// Whether `link` is a `mailto:` one, by its scheme alone (RFC 6068):
+/// the command line, a message's links and List-Post ask it before
+/// `owl-compose` reads the link.
+pub fn is_mailto(link: &str) -> bool {
+    link.trim()
+        .get(..7)
+        .is_some_and(|scheme| scheme.eq_ignore_ascii_case("mailto:"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

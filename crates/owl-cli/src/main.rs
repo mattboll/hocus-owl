@@ -43,7 +43,8 @@ fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let command = match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
         [] => return window(None),
-        [link] if is_mailto(link) => return window(Some(link.to_owned())),
+        // The window reads it, refusing it whole when it does not decode.
+        [link] if owl_types::address::is_mailto(link) => return window(Some(link.to_owned())),
         ["status", ref options @ ..] => {
             let (mut json, mut wire) = (false, false);
             for option in options {
@@ -117,13 +118,6 @@ fn nobody_answers(e: &LinkError) -> bool {
 
 /// The window's program, beside this one.
 const WINDOW: &str = "hocus-owl-window";
-
-/// Whether `arg` is a `mailto:` link: the window reads it, refusing it
-/// whole when it does not decode.
-fn is_mailto(arg: &str) -> bool {
-    arg.get(..7)
-        .is_some_and(|scheme| scheme.eq_ignore_ascii_case("mailto:"))
-}
 
 /// The window (window-reading.md, section 2): a background process that
 /// answers shows it, telling the window connected or starting one; with
