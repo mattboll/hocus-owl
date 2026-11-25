@@ -45,7 +45,7 @@ use tokio::time::Instant;
 use zbus::export::futures_core::Stream;
 
 use crate::daemon::{Daemon, lock, read, wall_now};
-use crate::syncing::Run;
+use crate::signing::SignIn;
 use crate::tray::pixmap;
 use crate::windows::Showing;
 use bus::{Icon, Present, ServerProxy};
@@ -674,9 +674,9 @@ impl Notifier {
     /// in again, and its notification goes.
     async fn signing_in(&mut self, settings: &owl_config::Account, writer: &crate::writer::Writer) {
         let id = &settings.id;
-        let reason = match self.daemon.running(id).map(|r| r.run) {
-            Some(Run::NeedsSignIn(words)) => words.reason().filter(|r| said::tells_sign_in(*r)),
-            Some(Run::Copying | Run::Paused | Run::Limited { .. } | Run::UpToDate) => {
+        let reason = match self.daemon.sign_in(id) {
+            SignIn::Needed(reason) => reason,
+            SignIn::Done => {
                 if self.episodes.remove(id).is_some() {
                     tracing::info!(account = %id, "signed in again: its notification goes");
                     if let Some(open) = self.sign_in_id(id) {
@@ -685,11 +685,7 @@ impl Notifier {
                 }
                 return;
             }
-            // Trying, or another state between: the episode goes on.
-            _ => None,
-        };
-        let Some(reason) = reason else {
-            return;
+            SignIn::Between => return,
         };
         let episode = self.episodes.entry(id.clone()).or_insert_with(|| {
             tracing::info!(account = %id, "the account needs signing in again");
@@ -704,13 +700,8 @@ impl Notifier {
         if told && (open.is_none() || settings.presence != Presence::OnDemand) {
             return;
         }
-        let unsent = match writer.run(|store| store.unsent()).await {
-            Ok(Ok(unsent)) => unsent,
-            Ok(Err(e)) => {
-                tracing::error!(account = %id, error = %e, "counting what waits on the account");
-                return;
-            }
-            Err(owl_sync::Gone) => return,
+        let Some(unsent) = self.daemon.unsent(writer).await else {
+            return;
         };
         if let Some(open) = open {
             // Turned "À la demande" with nothing waiting: it never interrupts.

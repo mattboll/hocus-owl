@@ -30,6 +30,7 @@ mod rescan;
 mod rights;
 mod session;
 mod settings;
+mod signing;
 mod syncing;
 mod tray;
 mod upgrade;

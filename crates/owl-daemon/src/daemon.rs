@@ -133,6 +133,8 @@ pub struct Daemon {
     /// A window said its reader runs without namespaces of its own: the
     /// system's `errno`, kept for `status` while this process runs.
     pub(crate) reader_refused: Mutex<Option<i32>>,
+    /// What of the user's waits on each account, counted once a change.
+    pub(crate) waits: crate::signing::Waits,
 }
 
 impl Daemon {
@@ -177,6 +179,7 @@ impl Daemon {
             reading: Reading::default(),
             worker: tokio::sync::Mutex::new(()),
             reader_refused: Mutex::new(None),
+            waits: crate::signing::Waits::default(),
         });
         tokio::spawn(keep_goa_ids(Arc::downgrade(&daemon), found));
         daemon.take(config).await;

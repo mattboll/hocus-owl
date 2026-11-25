@@ -15,10 +15,9 @@ use std::time::Duration;
 
 use owl_config::SignInMethod;
 use owl_secrets::{GoaSignIn, GoaStanding, Touched, Who};
-use owl_types::{AccountId, Reason};
+use owl_types::AccountId;
 
 use crate::daemon::{Daemon, read};
-use crate::syncing::Run;
 
 /// Signals close together make one change: GNOME's accounts send several
 /// for one (a property each).
@@ -86,15 +85,7 @@ fn waiting(daemon: &Daemon) -> Vec<AccountId> {
     accounts
         .into_iter()
         .filter(|a| a.sign_in == SignInMethod::Goa && !a.kept)
-        .filter(|a| {
-            matches!(
-                daemon.running(&a.id).map(|r| r.run),
-                Some(Run::NeedsSignIn(words)) if matches!(
-                    words.reason(),
-                    Some(Reason::GoaAttention | Reason::GoaMissing | Reason::GoaMailOff)
-                )
-            )
-        })
+        .filter(|a| daemon.sign_in(&a.id).mended_by_goa())
         .map(|a| a.id)
         .collect()
 }
