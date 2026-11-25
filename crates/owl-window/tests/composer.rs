@@ -4,8 +4,9 @@
 //! chips from a pasted list, an incomplete address holding Envoyer back,
 //! undo and redo by word, the saves paced to one a second and sent at
 //! once on Fermer, the quote folded and unfolded, a file through the
-//! file chooser, Échap, Supprimer and its toast, and the composer's
-//! fields for screen readers. Nothing is sent but on Envoyer.
+//! file chooser, Échap, Supprimer and its toast, the window's close (its
+//! draft saved before it ends), and the composer's fields for screen
+//! readers. Nothing is sent but on Envoyer.
 
 use std::time::{Duration, Instant};
 
@@ -13,11 +14,12 @@ use iced::Task;
 use iced::futures::StreamExt;
 use iced::futures::channel::mpsc;
 use iced::keyboard::{Key, Location, Modifiers, key};
-use owl_link::{DraftAnswer, DraftFieldsLine, DraftFile, Person, Request};
+use owl_link::{DraftAnswer, DraftFieldsLine, DraftFile, Event, Person, Request};
 use owl_store::Audience;
 use owl_types::{ConversationId, DraftMode, LocalId};
 use owl_window::composer::{Line, Msg, Open, subject_id, text_id};
 use owl_window::desktop::Desktop;
+use owl_window::link::LinkEvent;
 use owl_window::{Message, Window};
 
 use crate::common::{Bench, FakeDaemon, Linked, id, linked, new_draft, simulator, up_to_date};
@@ -507,6 +509,71 @@ async fn saves_go_at_most_once_a_second_and_at_once_on_fermer() {
     };
     assert!(fields.text.ends_with("jeudi."), "{:?}", fields.text);
     assert!(!window.composer().is_open());
+}
+
+/// The window's tasks run until it asks iced to end: its messages back to
+/// the window meanwhile. Whether it asked.
+async fn runs_to_its_end(pump: &mut Pump, window: &mut Window, task: Task<Message>) -> bool {
+    let Some(mut actions) = iced_runtime::task::into_stream(task) else {
+        return false;
+    };
+    loop {
+        match tokio::time::timeout(crate::common::WAIT, actions.next()).await {
+            Ok(Some(iced_runtime::Action::Exit)) => return true,
+            Ok(Some(iced_runtime::Action::Output(message))) => pump.send(window, message),
+            Ok(Some(_)) => {}
+            Ok(None) => return false,
+            Err(_) => panic!("the window's close did not end"),
+        }
+    }
+}
+
+/// #133: the tray's click on the window in front (the background
+/// process's `close`) closes it as its frame's close does: the draft
+/// saved at once, then closed, and only then the window ends.
+#[tokio::test]
+async fn closing_the_window_saves_the_draft_first() {
+    let bench = Bench::new();
+    let (mut window, fake, _link, _) = world(&bench, Desktop::none()).await;
+    let mut pump = Pump::new();
+    open(&mut pump, &mut window, Open::new(id("travail"))).await;
+    pump.send(
+        &mut window,
+        Message::Composer(Msg::Edit(iced::widget::text_editor::Action::Edit(
+            iced::widget::text_editor::Edit::Insert('B'),
+        ))),
+    );
+    pump.settle(&mut window, Duration::from_millis(1300)).await;
+    // A letter, its save still waiting for the pace.
+    pump.send(
+        &mut window,
+        Message::Composer(Msg::Edit(iced::widget::text_editor::Action::Edit(
+            iced::widget::text_editor::Edit::Insert('o'),
+        ))),
+    );
+    let before = fake.drafts().len();
+    let close = window.update(Message::Link(LinkEvent::Event(Box::new(Event::Close))));
+    assert!(runs_to_its_end(&mut pump, &mut window, close).await);
+    let after: Vec<Request> = fake.drafts()[before..]
+        .iter()
+        .map(|(_, r)| r.clone())
+        .collect();
+    match &after[..] {
+        [
+            Request::DraftSave { fields, .. },
+            Request::DraftClose { .. },
+        ] => {
+            assert_eq!(fields.text, "Bo");
+        }
+        other => panic!("before the end: {other:?}"),
+    }
+    assert!(!window.composer().is_open());
+
+    // The frame's close, nothing open: the window ends at once.
+    let before = fake.drafts().len();
+    let close = window.update(Message::Close);
+    assert!(runs_to_its_end(&mut pump, &mut window, close).await);
+    assert_eq!(fake.drafts().len(), before);
 }
 
 #[tokio::test]

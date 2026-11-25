@@ -401,6 +401,7 @@ fn every_server_line_reads_back() {
             conversation: Some(ConversationId::Thread(ThreadId(1832))),
             activation_token: Some("gnome-shell/hocus-owl/2-12345_TIME0".to_owned()),
         }),
+        ServerLine::Event(Event::Close),
         ServerLine::Event(Event::DesktopAccounts(DesktopAccountsAnswer {
             available: true,
             accounts: vec![DesktopAccount {
@@ -435,7 +436,7 @@ fn every_server_line_reads_back() {
 
 /// Daily-use.md, section 1.8: `window_state` as the window writes it;
 /// `show` as Sprint 5 wrote it still reads, and with a conversation and the
-/// compositor's token.
+/// compositor's token; `close` (window-reading.md, section 11).
 #[test]
 fn the_window_s_state_and_show_lines_read() {
     assert_eq!(
@@ -467,6 +468,11 @@ fn the_window_s_state_and_show_lines_read() {
             conversation: Some(ConversationId::Thread(ThreadId(1832))),
             activation_token: Some("x-1".to_owned()),
         })))
+    );
+    // The tray's click on a window that has the keyboard (#133).
+    assert_eq!(
+        ServerLine::parse(r#"{"event": "close"}"#),
+        Ok(Some(ServerLine::Event(Event::Close)))
     );
 }
 

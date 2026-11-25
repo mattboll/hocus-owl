@@ -45,6 +45,10 @@ use keys::{account_key, chooser_key, escape_from_field, key, slash_key};
 /// the window (section 4).
 pub const NARROW: f32 = 860.0;
 
+/// The window closing waits this long at most for its draft to be saved:
+/// a background process that does not answer never keeps it open.
+const CLOSE_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
+
 /// What the window starts with.
 #[derive(Debug, Clone)]
 pub struct Boot {
@@ -111,6 +115,9 @@ pub enum Message {
     /// A conversation opened from outside the window (a notification's
     /// click), its newest message read.
     Reveal(AccountId, Option<list::Opened>),
+    /// The user closes the window: its frame's close, or the tray's click
+    /// while it is in front (the background process's `close`).
+    Close,
     /// Another list of the account shown (the sidebar's places).
     Show(Place),
     /// A minute went by.
@@ -411,6 +418,7 @@ impl Window {
         all.push(iced::event::listen_with(|event, _, _| match event {
             iced::Event::Window(iced::window::Event::Focused) => Some(Message::Focused(true)),
             iced::Event::Window(iced::window::Event::Unfocused) => Some(Message::Focused(false)),
+            iced::Event::Window(iced::window::Event::CloseRequested) => Some(Message::Close),
             _ => None,
         }));
         if self.describes {
@@ -598,6 +606,7 @@ impl Window {
                 self.focused = on;
                 self.on_a11y(A11yMsg::Focused(on))
             }
+            Message::Close => self.close(),
             Message::Reveal(account, opened) => match opened {
                 Some(opened) if self.current.as_ref() == Some(&account) => {
                     self.search.clear();
@@ -760,6 +769,33 @@ impl Window {
         let ctx = self.search_ctx();
         let searched = self.search.follow(&ctx).map(Message::Search);
         Task::batch([self.show_list(Place::Inbox), self.caught_up(), searched])
+    }
+
+    /// The window closed as the user closes it (window-reading.md, section
+    /// 2): the composer's draft saved and closed first, as Fermer does
+    /// (for [`CLOSE_WAIT`] at most), then the program ends; the background
+    /// process goes on. Asked again meanwhile, it ends at once.
+    fn close(&mut self) -> Task<Message> {
+        let cx = composer::Ctx {
+            lang: self.lang,
+            client: self.link.client(),
+            store: None,
+            desktop: &self.desktop,
+        };
+        let closing = self.composing.closing(&cx);
+        Task::future(async move {
+            let Some(closing) = closing else {
+                return;
+            };
+            match tokio::time::timeout(CLOSE_WAIT, closing).await {
+                Ok(Ok(())) => {}
+                Ok(Err(e)) => tracing::warn!(error = %e, "a draft did not close"),
+                Err(_) => {
+                    tracing::warn!("a draft not saved in time: the window closes all the same")
+                }
+            }
+        })
+        .then(|()| iced::exit())
     }
 
     /// `conversation` of `account` opened in the reader, as a click on a

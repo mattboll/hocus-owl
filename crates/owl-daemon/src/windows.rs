@@ -3,10 +3,12 @@
 //! (daily-use.md, section 1.4). A connected window is told `show`; with
 //! none, the window's program is started, detached. And what each window
 //! connected says of itself (`window_state`): whether it has the focus, on
-//! which account.
+//! which account. The tray's click closes a window that has the focus
+//! (#133).
 
 use std::path::PathBuf;
 use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 use owl_link::{Event, Peer};
 use owl_types::{AccountId, ConversationId, Origin};
@@ -15,6 +17,13 @@ use owl_types::{AccountId, ConversationId, Origin};
 pub const PROGRAM: &str = "hocus-owl-window";
 /// The variable a Wayland compositor's token reaches a program by.
 const ACTIVATION_TOKEN: &str = "XDG_ACTIVATION_TOKEN";
+/// A window that lost the focus this recently still has it for the tray's
+/// click. On some desktops the click itself takes the keyboard (a shell's
+/// panel, as it is pressed) before the item hears `Activate`, and the
+/// window's `window_state` saying so may come first: without this, a
+/// window in front would never close. Short, so that a click on the owl
+/// soon after going to another window still brings this one back.
+pub const FOCUS_GRACE: Duration = Duration::from_secs(1);
 
 /// The connected windows, and the one started last.
 #[derive(Debug)]
@@ -32,6 +41,18 @@ pub struct Windows {
 struct State {
     focused: bool,
     account: Option<AccountId>,
+    /// When it last lost the focus, on the monotonic clock.
+    unfocused_at: Option<Instant>,
+}
+
+impl State {
+    /// Whether the tray's click finds it in front.
+    fn in_front(&self, now: Instant) -> bool {
+        self.focused
+            || self
+                .unfocused_at
+                .is_some_and(|at| now.saturating_duration_since(at) < FOCUS_GRACE)
+    }
 }
 
 /// What to show.
@@ -96,9 +117,26 @@ impl Windows {
         account: Option<AccountId>,
     ) -> Option<AccountId> {
         let mut states = lock(&self.states);
-        states.retain(|(p, _)| !p.is_gone() && !p.same(peer));
+        states.retain(|(p, _)| !p.is_gone());
+        let before = states
+            .iter()
+            .position(|(p, _)| p.same(peer))
+            .map(|at| states.remove(at).1);
+        let unfocused_at = match before {
+            _ if focused => None,
+            Some(State { focused: true, .. }) => Some(Instant::now()),
+            Some(before) => before.unfocused_at,
+            None => None,
+        };
         let looked = account.clone().filter(|_| focused);
-        states.push((peer.clone(), State { focused, account }));
+        states.push((
+            peer.clone(),
+            State {
+                focused,
+                account,
+                unfocused_at,
+            },
+        ));
         looked
     }
 
@@ -110,6 +148,28 @@ impl Windows {
         states
             .iter()
             .any(|(_, s)| s.focused && s.account.as_ref() == Some(account))
+    }
+
+    /// The tray's click (window-reading.md, section 11): a window in front
+    /// (focused, or for [`FOCUS_GRACE`] after it lost the focus) is told to
+    /// close; else the window is shown, or started, as [`Windows::show`]
+    /// does.
+    pub fn clicked(&self, showing: Showing) {
+        let closed = {
+            let now = Instant::now();
+            let mut states = lock(&self.states);
+            states.retain(|(p, _)| !p.is_gone());
+            // Each told, though one window is the rule.
+            states
+                .iter()
+                .filter(|(_, s)| s.in_front(now))
+                .fold(false, |told, (peer, _)| peer.push(Event::Close) || told)
+        };
+        if closed {
+            tracing::info!("the window in front told to close");
+        } else {
+            self.show(showing);
+        }
     }
 
     /// Shows the window, on `showing`'s account and conversation when it

@@ -61,11 +61,12 @@ daemon runs the reader as a program).
   does the desktop file). With no daemon answering its hello (`window`),
   the window starts `hocus-owl-daemon` from beside itself, detached, and
   waits up to 5 s, else says so with "Réessayer". Closing the window ends
-  it alone; the daemon, the copy and the tray go on. It keeps nothing on
-  disk.
+  it alone, once the composer's draft is saved (5 s at most); the daemon,
+  the copy and the tray go on. It keeps nothing on disk.
 - **One window.** A second `hocus-owl` asks the daemon `show_window`,
   which tells the window (`show`: it asks for focus), or starts one when
-  none is connected; the tray does the same.
+  none is connected; the tray does the same, but closes a window in
+  front (section 11).
 - **Its frame.** Title and app id `hocus-owl`. The desktop's own title
   bar (server-side decorations) stays above the window. Under it,
   hocus-owl's header strip, as the mockup's: the owl on the account's
@@ -439,8 +440,24 @@ its inbox (folds included), **none** otherwise; recomputed after a
 commit touching an inbox, once a second at most. The owl and its dot as
 `IconPixmap` (16 to 48 px), `Status` `NeedsAttention` when red; a
 tooltip line per notify account ("Travail : 2 importants non lus",
-"Léo : tout est lu"). **Activate** shows the window, on the account with
-an important unread mail if any. No menu; bubbles are Sprint 8's.
+"Léo : tout est lu"). **Activate** does what the window's state calls
+for (#133), as the window last said it (`window_state`):
+
+- **no window connected**: it is started, on the account with an
+  important unread mail if any;
+- **a window behind** (others in front, minimised, on another desktop):
+  it is told `show`, on that account, and comes to the front with the
+  keyboard; never closed;
+- **a window in front** (focused, or focused less than a second before
+  the click: a panel may take the keyboard as it is pressed, before
+  Activate comes): it is told `close`, and closes as the user closing it
+  would, its draft saved first; the daemon goes on.
+
+The host's token for the click (`ProvideXdgActivationToken`, called
+before Activate by the hosts that have it) goes with `show`, or in the
+started window's `XDG_ACTIVATION_TOKEN`, so the compositor gives it the
+keyboard (xdg-activation); without one, the window asks for the focus
+as it can. No menu.
 
 ## 12. Keyboard
 
@@ -533,7 +550,7 @@ under load before its merge.
 | `owl-facts` | each rule's fixtures and near misses, French and English; a forged `Authentication-Results` below the server's ignored, and off Gmail one below a `Received`; a redirector not deceptive |
 | Store | migration 0006 keeps every row; facts in the write's transaction; the rescan resumes after a kill |
 | Daemon | each request through the link on the bench (Dovecot, the Gmail layer, the fake GOA, the private keyring): nothing written before `add_account`; an attempt dropped with its connection; removing with the copy kept or erased (folder gone, GOA untouched, keyring item gone); `fetch_now` in the ledger; `find_server` with the test's resolver; every `reason` |
-| Tray | a fake watcher on the bench's bus: registration and re-registration, the dot per presence, the tooltip, Activate sending `show` or starting the test's program |
+| Tray | a fake watcher on the bench's bus: registration and re-registration, the dot per presence, the tooltip, Activate sending `show` (with the host's token) or `close` by the window's `window_state` and the second's grace, or starting the test's program; the window's `close` saving its draft before it ends |
 | Reader | CONT-06's vectors fetch nothing, and its network namespace is not the test's when it reports one; a click gives a link's target, a drag the selection; CONT-18's fixtures count their hidden characters; CONT-12's boxes stay in their tiles; a 700 px table scaled; the plain view's footnotes; CONT-63's subtree holds the heading's level, the link's target, the table's counts, the image's text; a killed reader restarted |
 | Window (iced's test simulator, a seeded store, a fake link) | the virtual list's range, a reload keeping the scroll; j/k; folds listing all their mails; each state's pill, line and banner; chips, their removal, the scope, errors; each sheet's requests in order; no image fetched before the gesture, "toujours" absent without DMARC or on a suspect mail; a deceptive link's sheet; one check a line, both the box and the chip; the AccessKit tree's names, positions, live regions |
 | Read-only | the window's flows over Dovecot: every HIGHESTMODSEQ and flag unchanged, the journal empty |

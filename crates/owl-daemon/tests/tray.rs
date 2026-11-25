@@ -1,7 +1,8 @@
 //! The tray icon (window-reading.md, section 11) on the bench's private
 //! bus: a fake StatusNotifierWatcher sees the item, and again after it
 //! restarts; the dot and the tooltip per presence, after commits; a click
-//! shows the window.
+//! starts the window, brings it to the front with the host's token, or
+//! closes it when it is in front.
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
@@ -91,6 +92,8 @@ trait Item {
     #[zbus(property)]
     fn tool_tip(&self) -> zbus::Result<(String, Vec<(i32, i32, Vec<u8>)>, String, String)>;
     fn activate(&self, x: i32, y: i32) -> zbus::Result<()>;
+    fn secondary_activate(&self, x: i32, y: i32) -> zbus::Result<()>;
+    fn provide_xdg_activation_token(&self, token: &str) -> zbus::Result<()>;
 }
 
 /// The item a watcher saw, read as a host reads it: never cached.
@@ -245,7 +248,7 @@ fn window_program(bench: &Bench) -> (PathBuf, PathBuf) {
     let program = bench.sandbox.root().join("window");
     fs::write(
         &program,
-        "#!/bin/sh\necho \"started $*\" >> \"$HOME/window.log\"\n",
+        "#!/bin/sh\necho \"started $*${XDG_ACTIVATION_TOKEN:+ token $XDG_ACTIVATION_TOKEN}\" >> \"$HOME/window.log\"\n",
     )
     .unwrap();
     fs::set_permissions(&program, fs::Permissions::from_mode(0o700)).unwrap();
@@ -297,6 +300,136 @@ async fn a_click_starts_the_window_or_tells_the_one_connected() {
         })
     );
     assert_eq!(fs::read_to_string(&log).unwrap(), "started \n");
+}
+
+/// The event a click told the window, within [`WAIT`].
+async fn told(window: &owl_link::Client) -> Event {
+    timeout(WAIT, window.next_event())
+        .await
+        .expect("no event within 10 s")
+        .expect("the link ended")
+}
+
+const SHOW: Event = Event::Show {
+    account: None,
+    conversation: None,
+    activation_token: None,
+};
+
+/// #133: a click closes the window in front, brings back one behind,
+/// starts one when none is connected; a window that lost the focus just
+/// before the click (the panel took it) is still in front.
+#[tokio::test(flavor = "current_thread")]
+async fn a_click_closes_the_window_in_front_and_brings_back_one_behind() {
+    let bench = Bench::new();
+    bench.configure(&[crate::common::account("travail", "Travail")]);
+    let (program, log) = window_program(&bench);
+    let bus = bench.sandbox.bus();
+    let mut watcher = Watcher::start(&bus).await;
+    let daemon = bench
+        .start_with(&[
+            ("DBUS_SESSION_BUS_ADDRESS", bus.address()),
+            ("OWL_TEST_WINDOW", program.to_str().unwrap()),
+        ])
+        .await;
+    let connection = bus.connection().await;
+    let item = item(&connection, &watcher.next().await).await;
+    let window = daemon.connect(Origin::Window, None).await;
+
+    // Behind other windows: brought to the front.
+    window
+        .window_state(false, Some(id("travail")))
+        .await
+        .unwrap();
+    item.activate(0, 0).await.unwrap();
+    assert_eq!(told(&window).await, SHOW);
+
+    // In front: closed.
+    window
+        .window_state(true, Some(id("travail")))
+        .await
+        .unwrap();
+    item.activate(0, 0).await.unwrap();
+    assert_eq!(told(&window).await, Event::Close);
+
+    // The panel took the focus as it was pressed, just before the click.
+    window
+        .window_state(false, Some(id("travail")))
+        .await
+        .unwrap();
+    item.activate(0, 0).await.unwrap();
+    assert_eq!(told(&window).await, Event::Close);
+
+    // Gone to another window a while ago: brought back. The grace counts
+    // from the daemon's reading of the state, before its answer.
+    tokio::time::sleep(Duration::from_millis(1_100)).await;
+    item.activate(0, 0).await.unwrap();
+    assert_eq!(told(&window).await, SHOW);
+    // The account shown changed meanwhile, still behind: brought back.
+    window.window_state(false, None).await.unwrap();
+    item.activate(0, 0).await.unwrap();
+    assert_eq!(told(&window).await, SHOW);
+    // One event a click, and no window started.
+    assert!(
+        timeout(Duration::from_millis(200), window.next_event())
+            .await
+            .is_err()
+    );
+    assert!(!log.exists(), "no window started");
+
+    // Closed: started again.
+    drop(window);
+    let deadline = Instant::now() + WAIT;
+    while !log.exists() {
+        assert!(Instant::now() < deadline, "the window was not started");
+        item.activate(0, 0).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(started(&log).await.starts_with("started \n"));
+}
+
+/// The host's token for the click (`ProvideXdgActivationToken`) goes to
+/// the window with it, once: in `show`, or in the started window's
+/// `XDG_ACTIVATION_TOKEN`; one given before another gesture is dropped.
+#[tokio::test(flavor = "current_thread")]
+async fn the_host_s_token_goes_with_the_click() {
+    let bench = Bench::new();
+    bench.configure(&[crate::common::account("travail", "Travail")]);
+    let (program, log) = window_program(&bench);
+    let bus = bench.sandbox.bus();
+    let mut watcher = Watcher::start(&bus).await;
+    let daemon = bench
+        .start_with(&[
+            ("DBUS_SESSION_BUS_ADDRESS", bus.address()),
+            ("OWL_TEST_WINDOW", program.to_str().unwrap()),
+        ])
+        .await;
+    let connection = bus.connection().await;
+    let item = item(&connection, &watcher.next().await).await;
+
+    item.provide_xdg_activation_token("panel-1").await.unwrap();
+    item.activate(0, 0).await.unwrap();
+    assert_eq!(started(&log).await, "started  token panel-1\n");
+
+    let window = daemon.connect(Origin::Window, None).await;
+    item.provide_xdg_activation_token("panel-2").await.unwrap();
+    item.activate(0, 0).await.unwrap();
+    assert_eq!(
+        told(&window).await,
+        Event::Show {
+            account: None,
+            conversation: None,
+            activation_token: Some("panel-2".to_owned()),
+        }
+    );
+    // Spent: the next click without one has none.
+    item.activate(0, 0).await.unwrap();
+    assert_eq!(told(&window).await, SHOW);
+    // Given before a middle click, not the next click's.
+    item.provide_xdg_activation_token("panel-3").await.unwrap();
+    item.secondary_activate(0, 0).await.unwrap();
+    item.activate(0, 0).await.unwrap();
+    assert_eq!(told(&window).await, SHOW);
 }
 
 #[tokio::test(flavor = "current_thread")]

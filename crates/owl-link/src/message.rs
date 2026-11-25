@@ -573,6 +573,10 @@ pub enum Event {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         activation_token: Option<String>,
     },
+    /// To a window: the user clicked the tray's owl while the window had
+    /// the keyboard (window-reading.md, section 11), so it closes as the
+    /// user closing it would, its draft saved.
+    Close,
     /// The accounts' settings changed (the window's, or a hand edit read
     /// at SIGHUP): to the user's programs that asked `accounts`.
     Accounts(crate::AccountsAnswer),

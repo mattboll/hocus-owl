@@ -475,9 +475,15 @@ taskset -c 0-3 cargo nextest run --release -p owl-reader process::budget --run-i
 
 The tray icon (window-reading.md section 11, `src/tray/`) is a
 StatusNotifierItem on `DBUS_SESSION_BUS_ADDRESS`, none without it. A click
-tells a connected window (`hello` as `window`) the `show` event, or starts
+(`Activate`, after the host's `ProvideXdgActivationToken` when it has one)
+tells a connected window (`hello` as `window`) `close` when its last
+`window_state` was focused, or unfocused less than `FOCUS_GRACE` (1 s)
+before, else `show` with the token; with none connected, it starts
 `hocus-owl-window [--account ID]` from beside the daemon, or the program
-`OWL_TEST_WINDOW` names. Its tests are the daemon's `tray::`, with a fake
+`OWL_TEST_WINDOW` names, the token in `XDG_ACTIVATION_TOKEN`. The window's
+`close` and its frame's close both save the composer's draft before it
+ends (`Message::Close`; the window's `composer::closing_the_window…`).
+Its tests are the daemon's `tray::`, with a fake
 watcher on the bench's bus; the owl's pixmaps as PNG files, to look at:
 `OWL_SHOTS=/tmp/shots cargo nextest run -p owl-daemon tray::pixmap
 --run-ignored only`.
