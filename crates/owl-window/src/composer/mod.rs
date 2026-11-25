@@ -601,11 +601,7 @@ impl Composing {
             Err(problem) => {
                 tracing::warn!(code = %problem.code, "the composer did not open");
                 self.composer = None;
-                let words = if problem.code == "bad_mailto" {
-                    owl_words::reader::MAILTO_MALFORMED.get(cx.lang)
-                } else {
-                    crate::words::refusal(cx.lang, &problem)
-                };
+                let words = crate::words::refusal(cx.lang, &problem);
                 return (Task::none(), Some(Told::NotOpened(words.to_owned())));
             }
         };
