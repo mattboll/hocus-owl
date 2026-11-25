@@ -10,7 +10,7 @@ use iced::{Alignment, Border, Color, Element, Length, Padding};
 
 use crate::fonts;
 use crate::theme::Look;
-use crate::ui::avatar::{colour_of, initials};
+use crate::ui::avatar::avatar;
 use crate::ui::icon::{Icon, icon};
 use crate::ui::tip::tip;
 
@@ -147,23 +147,7 @@ fn chip<'a, Message: Clone + 'a>(look: Look, r: Recipient<Message>) -> Element<'
     };
     let mut content = row![].spacing(6).align_y(Alignment::Center);
     if !incomplete {
-        let colour = colour_of(&r.shown);
-        let on_acc = t.on_acc;
-        content = content.push(
-            container(
-                text(initials(&r.shown))
-                    .size(9.0)
-                    .line_height(1.0)
-                    .font(fonts::MANROPE_EXTRABOLD)
-                    .color(on_acc),
-            )
-            .center(18)
-            .style(move |_| container::Style {
-                background: Some(colour.into()),
-                border: Border::default().rounded(9.0),
-                ..container::Style::default()
-            }),
-        );
+        content = content.push(avatar(look, &r.shown).size(18.0));
     }
     content = content.push(
         text(r.shown)
