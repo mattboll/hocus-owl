@@ -474,30 +474,38 @@ impl Composing {
     /// The composer closed, its draft kept: saved now if it changed, then
     /// closed at the background process.
     fn close(&mut self, cx: &Ctx<'_>) -> Task<Msg> {
-        let Some(composer) = self.composer.take() else {
+        let Some(closing) = self.closing(cx) else {
             return Task::none();
         };
+        Task::perform(closing, |done: Result<(), CallError>| {
+            if let Err(e) = done {
+                tracing::warn!(error = %e, "a draft did not close");
+            }
+            Msg::Done
+        })
+    }
+
+    /// The composer closed at once, its draft kept: what saves it if it
+    /// changed, then closes it at the background process, after the
+    /// requests on it before. The window's own close waits for it.
+    pub fn closing(
+        &mut self,
+        cx: &Ctx<'_>,
+    ) -> Option<impl Future<Output = Result<(), CallError>> + Send + 'static> {
+        let composer = self.composer.take()?;
         let (Some(mut draft), Some(client)) = (composer.draft, cx.client.clone()) else {
-            return Task::none();
+            return None;
         };
         draft.end_typing();
         let fields = draft.pace.dirty.then(|| draft.fields());
         let (account, id, lock) = (composer.account, draft.id, draft.lock.clone());
-        Task::perform(
-            async move {
-                let _held = lock.lock().await;
-                if let Some(fields) = fields {
-                    client.draft_save(account.clone(), id, fields).await?;
-                }
-                client.draft_close(account, id).await.map(drop)
-            },
-            |done: Result<(), CallError>| {
-                if let Err(e) = done {
-                    tracing::warn!(error = %e, "a draft did not close");
-                }
-                Msg::Done
-            },
-        )
+        Some(async move {
+            let _held = lock.lock().await;
+            if let Some(fields) = fields {
+                client.draft_save(account.clone(), id, fields).await?;
+            }
+            client.draft_close(account, id).await.map(drop)
+        })
     }
 
     /// Supprimer: the composer closes, the draft is discarded.

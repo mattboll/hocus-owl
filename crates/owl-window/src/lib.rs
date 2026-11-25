@@ -38,6 +38,9 @@ pub fn run(boot: Boot) -> iced::Result {
     let window = iced::window::Settings {
         size: iced::Size::new(1280.0, 800.0),
         min_size: Some(iced::Size::new(480.0, 360.0)),
+        // Its close goes through the window's own (`Message::Close`): the
+        // draft saved first.
+        exit_on_close_request: false,
         platform_specific: iced::window::settings::PlatformSpecific {
             application_id: APP_ID.to_owned(),
             ..iced::window::settings::PlatformSpecific::default()

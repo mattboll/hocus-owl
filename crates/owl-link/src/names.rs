@@ -143,6 +143,7 @@ mod tests {
                 "changed",
                 "sync",
                 "show",
+                "close",
                 "accounts",
                 "desktop_accounts",
                 "survey",

@@ -96,6 +96,8 @@ impl Window {
                 self.state_changed(&account, was_offline);
                 Task::none()
             }
+            // The tray's click while the window is in front.
+            Event::Close => self.close(),
             Event::Show {
                 account,
                 conversation,
