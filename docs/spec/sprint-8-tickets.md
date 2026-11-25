@@ -113,17 +113,10 @@ focus.
 **Done when**: section 10's `composer::` tests pass.
 **Size**: S
 
-## 7. The owl, at small sizes (#82)
+## 7. The owl, at small sizes (#82): out of Sprint 8
 
-**What**: section 8: the owl the maintainer picked (section 8.2, the last choice to confirm) as the
-tray's pixmaps (filled shapes in `tray/pixmap.rs`'s coverage code, the
-dot rimmed, its corner cut), the window header's tile, the
-notifications' 48 px badge, and the launcher's SVG and PNGs under
-`packaging/icons/` (drawn again by the ignored test); `tray::pixmap`
-writing its sheets on a dark and a light bar.
-**Done when**: the maintainer recognises it at 16 px on his own bar,
-light and dark, from the sheets and on his desktop (#82).
-**Size**: M
+The maintainer keeps today's owl (2026-11-26, daily-use.md section 8);
+#82 stays open for later. Nothing to code here.
 
 ## 8. Pruning (#144)
 
