@@ -76,8 +76,9 @@ impl Window {
 
     /// The window for screen readers (section 13), built from what it
     /// shows: its name, the banners (polite), the search field, the
-    /// sidebar, the list or the search, the reader, and a sheet open as a
-    /// modal dialog; with what each node's click gives.
+    /// sidebar, the list, the search, Brouillons or Boîte d'envoi, the
+    /// reader, the outbox's bars and the toast (polite), and a sheet open
+    /// as a modal dialog; with what each node's click gives.
     pub fn accessible(&self) -> (a11y::Tree, Acts<Message>) {
         let lang = self.lang;
         let look = self.look();
@@ -115,7 +116,18 @@ impl Window {
         }
         let mut focus = None;
         if let Some(account) = account.filter(|a| self.store(&a.id).is_some()) {
-            if self.search.is_shown() {
+            if let Some(place) = self.writing_place() {
+                // Brouillons and Boîte d'envoi, in the list's place.
+                let cx = self.sending_cx(look);
+                let mut kept = Acts::default();
+                tree.nodes.push(if place == crate::list::Place::Drafts {
+                    let open = self.composing.draft().map(|d| d.id);
+                    self.sending.drafts_accessible(cx, account, open, &mut kept)
+                } else {
+                    self.sending.outbox_accessible(cx, account)
+                });
+                acts.extend(kept.map(Message::Sending));
+            } else if self.search.is_shown() {
                 let mut found = Acts::default();
                 if let Some(node) = self.search.accessible(lang, &mut found) {
                     tree.nodes.push(node);
@@ -154,6 +166,14 @@ impl Window {
             }
             acts.extend(composed.map(Message::Composer));
         }
+        // The outbox's bars, newest first, then the toast, as the foot
+        // shows them.
+        let mut bars = Acts::default();
+        tree.nodes.extend(
+            self.sending
+                .bars_accessible(self.sending_cx(look), &mut bars),
+        );
+        acts.extend(bars.map(Message::Sending));
         // The toast: said as it comes, with Annuler and ✕.
         if let Some(toast) = &self.triage.toast {
             use crate::triage::Msg;
