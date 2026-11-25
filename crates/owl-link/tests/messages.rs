@@ -11,7 +11,7 @@ use owl_link::{
     UndoAnswer, Unread, VERSION, Welcome, WireStatus, answer_as, code,
 };
 use owl_link::{DesktopAccount, DesktopAccountsAnswer, GoogleKind, SurveyEvent};
-use owl_link::{DraftEvent, DraftFieldsLine, OutboxAction, OutboxEvent, Person};
+use owl_link::{DraftEvent, DraftFieldsLine, NotificationsStatus, OutboxAction, OutboxEvent, Person};
 use owl_types::{
     AccountId, Actor, AgentName, AgentsDo, ConversationId, DraftId, DraftMode, DraftState, Gesture,
     GestureKind, LocalId, OutboxId, OutboxState, Reason, ThreadId,
@@ -146,6 +146,15 @@ fn requests() -> Vec<Request> {
             message: LocalId(4512),
         },
         Request::ShowWindow { account: None },
+        // Sprint 8's (daily-use.md, section 1.8).
+        Request::WindowState {
+            focused: true,
+            account: Some(account("travail")),
+        },
+        Request::WindowState {
+            focused: false,
+            account: None,
+        },
         Request::Report,
         Request::ReaderRefused { errno: 1 },
         // Sprint 7's (writing.md, section 12).
@@ -242,6 +251,10 @@ fn answers() -> Vec<Value> {
             }),
         }],
         reader_refused: Some(1),
+        notifications: Some(NotificationsStatus {
+            open: 2,
+            server: Some("GNOME Shell 46.0".to_owned()),
+        }),
     };
     vec![
         serde_json::to_value(&status).unwrap(),
@@ -376,6 +389,16 @@ fn every_server_line_reads_back() {
             hold_ms: Some(10_000),
             words: None,
         }))),
+        ServerLine::Event(Event::Show {
+            account: None,
+            conversation: None,
+            activation_token: None,
+        }),
+        ServerLine::Event(Event::Show {
+            account: Some(account("travail")),
+            conversation: Some(ConversationId::Thread(ThreadId(1832))),
+            activation_token: Some("gnome-shell/hocus-owl/2-12345_TIME0".to_owned()),
+        }),
         ServerLine::Event(Event::DesktopAccounts(DesktopAccountsAnswer {
             available: true,
             accounts: vec![DesktopAccount {
@@ -406,6 +429,43 @@ fn every_server_line_reads_back() {
     assert_eq!(answer_as::<GestureAnswer>(gesture).unwrap().journal, 88);
     assert_eq!(answer_as::<UndoAnswer>(undo).unwrap().undone, 88);
     assert_eq!(answer_as::<SubscribeAnswer>(subscribe).unwrap().seq, 1204);
+}
+
+/// Daily-use.md, section 1.8: `window_state` as the window writes it;
+/// `show` as Sprint 5 wrote it still reads, and with a conversation and the
+/// compositor's token.
+#[test]
+fn the_window_s_state_and_show_lines_read() {
+    assert_eq!(
+        ClientLine::parse_request(
+            r#"{"id": 3, "req": "window_state", "focused": true, "account": "travail"}"#
+        ),
+        Ok((
+            3,
+            Request::WindowState {
+                focused: true,
+                account: Some(account("travail")),
+            }
+        ))
+    );
+    assert_eq!(
+        ServerLine::parse(r#"{"event": "show", "account": "travail"}"#),
+        Ok(Some(ServerLine::Event(Event::Show {
+            account: Some(account("travail")),
+            conversation: None,
+            activation_token: None,
+        })))
+    );
+    assert_eq!(
+        ServerLine::parse(
+            r#"{"event": "show", "account": "travail", "conversation": "t1832", "activation_token": "x-1"}"#
+        ),
+        Ok(Some(ServerLine::Event(Event::Show {
+            account: Some(account("travail")),
+            conversation: Some(ConversationId::Thread(ThreadId(1832))),
+            activation_token: Some("x-1".to_owned()),
+        })))
+    );
 }
 
 #[test]

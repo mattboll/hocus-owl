@@ -382,6 +382,15 @@ pub enum Request {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         account: Option<AccountId>,
     },
+    /// The window's focus and its account, sent when either changes
+    /// (daily-use.md, section 1.8): focused on an account, he looks at its
+    /// mail, so its notifications close and none goes out for it. The
+    /// window's alone: [`DoneAnswer`](crate::DoneAnswer).
+    WindowState {
+        focused: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        account: Option<AccountId>,
+    },
     /// The background process's report for a bug: states, versions,
     /// counters, never mail nor an address:
     /// [`ReportAnswer`](crate::ReportAnswer).
@@ -553,10 +562,16 @@ pub enum Event {
         sync: Box<SyncStatus>,
     },
     /// To a window: the user asked for it (the tray, a second
-    /// `hocus-owl`), so it asks for focus, on `account` when one is named.
+    /// `hocus-owl`, a notification's click), so it asks for focus, on
+    /// `account` when one is named, `conversation` open when one is; with
+    /// the compositor's token for the focus when the desktop gave one.
     Show {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         account: Option<AccountId>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        conversation: Option<ConversationId>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        activation_token: Option<String>,
     },
     /// The accounts' settings changed (the window's, or a hand edit read
     /// at SIGHUP): to the user's programs that asked `accounts`.
@@ -633,6 +648,19 @@ pub struct StatusAnswer {
     /// background process started: the system's refusal, its `errno`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reader_refused: Option<i32>,
+    /// The desktop's notifications as the background process holds them
+    /// (daily-use.md, section 1.9).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub notifications: Option<NotificationsStatus>,
+}
+
+/// The notifications hocus-owl holds open, and the desktop's server.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NotificationsStatus {
+    pub open: u64,
+    /// Its name and version ("GNOME Shell 46.0"); `None`: no server.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub server: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

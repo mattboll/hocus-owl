@@ -23,7 +23,8 @@ pub use frame::{Read, read_line, write_line};
 pub use message::{
     AccountStatus, AddAccount, AddAccountAnswer, Answer, AppPassword, BudgetStatus, CheckAnswer,
     ClientLine, CopyAction, CopyAnswer, CopyFacts, CopyStatus, Event, GestureAnswer, GestureEvent,
-    GestureState, Hello, MAX_LINE, PROTOCOL, Phase, Problem, QuotaFacts, Request, ServerLine,
+    GestureState, Hello, MAX_LINE, NotificationsStatus, PROTOCOL, Phase, Problem, QuotaFacts,
+    Request, ServerLine,
     SetApartAnswer, Speaker, StartCopyAnswer, StatusAnswer, StoreAt, SubscribeAnswer, SyncState,
     SyncStatus, UndoAnswer, Unread, VERSION, Welcome, WireStatus, answer_as, code,
 };

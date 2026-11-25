@@ -221,6 +221,15 @@ impl Client {
         .await
     }
 
+    /// The window's focus and its account (daily-use.md, section 1.8).
+    pub async fn window_state(
+        &self,
+        focused: bool,
+        account: Option<AccountId>,
+    ) -> Result<DoneAnswer, CallError> {
+        self.typed(Request::WindowState { focused, account }).await
+    }
+
     /// "Réessayer" on a refused record.
     pub async fn retry(&self, account: AccountId, record: i64) -> Result<DoneAnswer, CallError> {
         self.typed(Request::Retry { account, record }).await
