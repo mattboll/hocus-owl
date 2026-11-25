@@ -135,9 +135,10 @@ assistant to say.
   <agent>"). On a marked mail, "Pas important" removes the mark. No
   other explanation in the client, and no rules of his own (dropped
   2026-11-22).
-- **S11. Quiet hours and focus.** During a meeting or a focus time,
-  notifications wait and are summed up in one afterwards; the tray dot
-  shows the state meanwhile.
+- **S11. Quiet hours and focus.** Dropped (2026-11-25): the desktop's
+  do-not-disturb does it for every application, keeping hocus-owl's
+  notifications in its bell without a bubble; the tray dot still shows
+  the state. Mail clients leave it to the desktop too.
 
 ### B2: later
 

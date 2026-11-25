@@ -3,10 +3,10 @@
 Status: **draft, in part**. Section 1, **Notifications** (#139): its
 choices are the maintainer's (2026-11-24, "Choices, confirmed" at the
 end). Sections 2, **The package** (#137), and 3, **Starting with the
-session, and after an upgrade** (#138), one lot: proposed, their
-decisions the maintainer's (2026-11-25), the rest in "Choices to
-confirm". The sprint's other sections (quiet hours and focus for S11, a
-sign-in that expires for S4, pruning the journal and the change feed)
+session, and after an upgrade** (#138), one lot: approved, their
+choices the maintainer's (2026-11-25, "Choices, confirmed (sections 2
+and 3)"). The sprint's other sections (a sign-in that expires for S4,
+pruning the journal and the change feed)
 come with #136, with the mockup's "Au Sprint 8" view and the sprint's
 tickets.
 
@@ -34,7 +34,7 @@ keeps only other applications' (S5).
 | S5 | A person writes to him directly: one notification; closed by hocus-owl once he looks |
 | S6, S8, S9 | Forge mail, CI, automated mail, a comment on his merge request: no notification |
 | S7 | A mail the assistant marks important notifies when it is marked |
-| S11 | Quiet hours hold them back: #136 (meanwhile, the desktop's do-not-disturb) |
+| S11 | Dropped (2026-11-25): the desktop's do-not-disturb holds them back |
 
 ### 1.1 Which mail notifies
 
@@ -62,9 +62,9 @@ prévient" (`presence = "notify"`), all of these hold:
 4. **The window does not show it.** None while a window is focused on
    that account: the row arrives in its list instead. A window on
    another account, behind other windows or minimised does not count.
-5. **Nothing holds it back.** Quiet hours and focus (S11) are #136's;
-   until then, the desktop's own do-not-disturb applies (the server keeps
-   the notification in its bell without a bubble).
+5. **Nothing holds it back.** Quiet hours and focus are the desktop's
+   do-not-disturb (S11 dropped, 2026-11-25): the server keeps the
+   notification in its bell without a bubble.
 
 Never: an account "Dans la fenêtre seulement" or "À la demande" (S3);
 mail in Sent, Drafts, the Trash, spam, a fold; Gmail's own snooze
