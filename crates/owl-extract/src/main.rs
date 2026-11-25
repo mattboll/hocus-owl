@@ -15,7 +15,19 @@ use owl_extract::{Hint, MAX_IN, status};
 
 use crate::worker::Found;
 
+/// The version every program of hocus-owl says: `OWL_VERSION` when the
+/// build has it, else Cargo's (as `owl_link::VERSION`, which this program
+/// does not link).
+const VERSION: &str = match option_env!("OWL_VERSION") {
+    Some(version) => version,
+    None => env!("CARGO_PKG_VERSION"),
+};
+
 fn main() -> ExitCode {
+    if std::env::args().nth(1).as_deref() == Some("--version") {
+        println!("hocus-owl-extract {VERSION}");
+        return ExitCode::SUCCESS;
+    }
     let Some(hint) = hint() else {
         eprintln!(
             "usage: hocus-owl-extract --type MIME [--ext EXTENSION]\n\nReads one attachment on \

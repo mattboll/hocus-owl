@@ -29,6 +29,10 @@ pub const FOCUS_GRACE: Duration = Duration::from_secs(1);
 #[derive(Debug)]
 pub struct Windows {
     program: Option<PathBuf>,
+    /// Running as the user's service: the session's bus, whose service
+    /// manager moves each window started into a scope of its own
+    /// (daily-use.md, section 3.1).
+    scopes: Option<String>,
     peers: Mutex<Vec<Peer>>,
     /// Each connected window's last `window_state`.
     states: Mutex<Vec<(Peer, State)>>,
@@ -82,10 +86,18 @@ impl Windows {
     pub fn new(program: Option<PathBuf>) -> Windows {
         Windows {
             program,
+            scopes: None,
             peers: Mutex::default(),
             states: Mutex::default(),
             started: Mutex::default(),
         }
+    }
+
+    /// Each window started is moved into a scope of its own by the service
+    /// manager on `bus`: a restart or a stop of the service never takes it.
+    pub fn in_scopes(mut self, bus: Option<String>) -> Windows {
+        self.scopes = bus;
+        self
     }
 
     /// The window's program: `OWL_TEST_WINDOW` when a test names one, else
@@ -94,7 +106,7 @@ impl Windows {
         if let Some(program) = std::env::var_os("OWL_TEST_WINDOW") {
             return Some(PathBuf::from(program));
         }
-        let program = std::env::current_exe().ok()?.with_file_name(PROGRAM);
+        let program = owl_config::program::beside(PROGRAM);
         program.is_file().then_some(program)
     }
 
@@ -205,7 +217,11 @@ impl Windows {
             );
             return Shown::Nothing;
         };
-        let mut command = tokio::process::Command::new(program);
+        // Held at its start until it is in its scope, when one is made.
+        let mut command = match &self.scopes {
+            Some(_) => crate::session::held(program),
+            None => tokio::process::Command::new(program),
+        };
         if let Some(account) = &showing.account {
             command.arg("--account").arg(account.as_str());
             if let Some(conversation) = showing.conversation {
@@ -218,12 +234,20 @@ impl Windows {
             Some(token) => command.env(ACTIVATION_TOKEN, token),
             None => command.env_remove(ACTIVATION_TOKEN),
         };
+        if self.scopes.is_none() {
+            command.stdin(std::process::Stdio::null());
+        }
         // Its own process group: a signal to the background process's
         // group does not reach the window, which outlives it.
-        command.stdin(std::process::Stdio::null()).process_group(0);
+        command.env_remove(crate::lock::HANDOVER).process_group(0);
         match command.spawn() {
-            Ok(child) => {
+            Ok(mut child) => {
                 tracing::info!(pid = child.id(), "the window started");
+                if let (Some(bus), Some(pid), Some(release)) =
+                    (&self.scopes, child.id(), child.stdin.take())
+                {
+                    tokio::spawn(crate::session::into_scope(bus.clone(), pid, release));
+                }
                 *started = Some(child);
                 Shown::Started
             }

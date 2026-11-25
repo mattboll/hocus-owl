@@ -6,6 +6,7 @@
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, RwLock, Weak};
 
 use owl_config::{Config, ConfigError, ConfigFile, Paths};
@@ -61,9 +62,26 @@ impl Account {
     }
 }
 
+/// What the process says of itself in `status` (daily-use.md, section
+/// 3.8).
+#[derive(Debug, Clone, Default)]
+pub struct About {
+    /// Its program's path, read at start.
+    pub program: Option<PathBuf>,
+    /// It runs as the user's systemd service.
+    pub service: bool,
+}
+
 #[derive(Debug)]
 pub struct Daemon {
     pub(crate) paths: Paths,
+    about: About,
+    /// Every client connected, for the events every one is told.
+    clients: Mutex<Vec<Peer>>,
+    /// The new version, while what is in flight finishes before it runs.
+    restarting: Mutex<Option<String>>,
+    /// Stopping: no sync starts any more.
+    winding: AtomicBool,
     file: Mutex<ConfigFile>,
     /// The last good configuration, for the requests.
     pub(crate) config: RwLock<Config>,
@@ -117,11 +135,16 @@ impl Daemon {
         network: Network,
         spawner: Spawner,
         windows: Windows,
+        about: About,
     ) -> Arc<Daemon> {
         let config = file.config().clone();
         let (goa_found, found) = mpsc::unbounded_channel();
         let daemon = Arc::new(Daemon {
             paths,
+            about,
+            clients: Mutex::default(),
+            restarting: Mutex::default(),
+            winding: AtomicBool::new(false),
             file: Mutex::new(file),
             config: RwLock::new(Config::default()),
             accounts: RwLock::default(),
@@ -272,6 +295,9 @@ impl Daemon {
         };
         for sync in stopped {
             sync.stop().await;
+        }
+        if self.winding.load(Ordering::SeqCst) {
+            return;
         }
         let mut syncs = lock(&self.syncs);
         for settings in &config.accounts {
@@ -514,6 +540,79 @@ impl Daemon {
                 "the configuration does not read: kept the last good one"
             ),
             Err(e) => tracing::error!(error = %e, "reading the configuration again"),
+        }
+    }
+
+    /// Every sync ended without cutting what is in flight, by `deadline`
+    /// (daily-use.md, sections 3.3 and 3.5); none starts again. The writers
+    /// go on: reading, gestures and drafts are still recorded.
+    pub async fn drain(&self, deadline: tokio::time::Instant) {
+        self.winding.store(true, Ordering::SeqCst);
+        let syncs: Vec<Syncing> = std::mem::take(&mut *lock(&self.syncs))
+            .into_values()
+            .collect();
+        for sync in &syncs {
+            sync.drain();
+        }
+        for sync in syncs {
+            sync.drained(deadline).await;
+        }
+    }
+
+    /// Waits until no sign-in attempt is held (window-reading.md, section
+    /// 8): one lives in this process's memory, with its window's
+    /// connection, until it is used or forgotten (30 minutes at most).
+    pub async fn attempts_settled(&self) {
+        if self.attempts.count() == 0 {
+            return;
+        }
+        tracing::info!("a sign-in attempt is held: the upgrade waits for it");
+        while self.attempts.count() > 0 {
+            tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+        }
+    }
+
+    /// The new version, while the drain before it lasts.
+    pub fn set_restarting(&self, version: &str) {
+        *lock(&self.restarting) = Some(version.to_owned());
+    }
+
+    /// A client welcomed, kept for the events every one is told.
+    fn joined(&self, peer: &Peer) {
+        let mut clients = lock(&self.clients);
+        clients.retain(|p| !p.is_gone());
+        clients.push(peer.clone());
+    }
+
+    /// `event` to every client connected.
+    pub fn tell_everyone(&self, event: &Event) {
+        let mut clients = lock(&self.clients);
+        clients.retain(|p| !p.is_gone());
+        for peer in clients.iter() {
+            peer.push(event.clone());
+        }
+    }
+
+    /// Waits until no window is connected, `within` at most; whether they
+    /// all left.
+    pub async fn windows_left(&self, within: std::time::Duration) -> bool {
+        let deadline = tokio::time::Instant::now() + within;
+        loop {
+            let windows = {
+                let mut clients = lock(&self.clients);
+                clients.retain(|p| !p.is_gone());
+                clients
+                    .iter()
+                    .filter(|p| p.hello().origin() == Origin::Window)
+                    .count()
+            };
+            if windows == 0 {
+                return true;
+            }
+            if tokio::time::Instant::now() >= deadline {
+                return false;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
         }
     }
 
@@ -769,6 +868,10 @@ impl Daemon {
             accounts,
             reader_refused: *lock(&self.reader_refused),
             notifications: Some(self.notifications.status()),
+            version: Some(owl_link::version().to_owned()),
+            program: self.about.program.clone(),
+            service: self.about.service.then(|| "systemd".to_owned()),
+            restarting: lock(&self.restarting).clone(),
         }
     }
 }
@@ -892,6 +995,7 @@ impl Handler for Link {
     }
 
     fn joined(&self, peer: &Peer) {
+        self.0.joined(peer);
         self.0.windows.joined(peer);
     }
 

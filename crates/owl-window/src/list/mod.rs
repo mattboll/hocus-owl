@@ -73,6 +73,36 @@ impl Place {
     pub fn writing(self) -> bool {
         self.list().is_none()
     }
+
+    /// Every place, in the sidebar's order.
+    pub const ALL: [Place; 7] = [
+        Place::Inbox,
+        Place::Sent,
+        Place::AllMail,
+        Place::SetApart,
+        Place::Later,
+        Place::Drafts,
+        Place::Outbox,
+    ];
+
+    /// Its name on the window's command line (`--place`, daily-use.md
+    /// section 3.6).
+    pub fn name(self) -> &'static str {
+        match self {
+            Place::Inbox => "inbox",
+            Place::Sent => "sent",
+            Place::AllMail => "all",
+            Place::SetApart => "set-apart",
+            Place::Later => "later",
+            Place::Drafts => "drafts",
+            Place::Outbox => "outbox",
+        }
+    }
+
+    /// The place `name` names.
+    pub fn named(name: &str) -> Option<Place> {
+        Place::ALL.into_iter().find(|p| p.name() == name)
+    }
 }
 
 /// Where the keys are: a conversation's row, a fold by its source, a

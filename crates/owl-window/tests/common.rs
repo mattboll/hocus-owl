@@ -623,6 +623,7 @@ pub fn world_boot(bench: &Bench, account: &str, lang: Lang, desktop: Desktop) ->
         activation_token: None,
         session_bus: None,
         clock: Clock::mockup(),
+        restart: Default::default(),
         desktop,
     }
 }
@@ -959,8 +960,7 @@ impl owl_link::Handler for Fake {
                         wire: None,
                     })
                     .collect(),
-                reader_refused: None,
-                notifications: None,
+                ..StatusAnswer::default()
             }),
             Request::Subscribe { .. } => Ok(serde_json::json!({ "seq": 0 })),
             Request::Report => Ok(serde_json::json!({ "report": "the report" })),

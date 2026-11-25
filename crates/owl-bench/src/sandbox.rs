@@ -83,12 +83,45 @@ impl Sandbox {
     /// One of hocus-owl's own programs ([`ours`]), to run in the sandbox
     /// as [`Sandbox::command`] runs the system's.
     pub fn ours(&self, program_name: &str) -> Command {
-        let mut command = Command::new(ours(program_name));
+        self.run(&ours(program_name))
+    }
+
+    /// `program`, to run in the sandbox: its environment only, from its
+    /// `HOME`.
+    pub fn run(&self, program: &Path) -> Command {
+        let mut command = Command::new(program);
         command
             .env_clear()
             .envs(self.vars())
             .current_dir(self.home());
         command
+    }
+
+    /// The sandbox's `bin/`, where [`Sandbox::install`] lays programs
+    /// side by side as a package does (daily-use.md, section 3.11).
+    pub fn bin(&self) -> PathBuf {
+        self.root().join("bin")
+    }
+
+    /// Our program `name` copied into [`Sandbox::bin`]: a test replaces it
+    /// there ([`Sandbox::replace`]), never the build's own.
+    pub fn install(&self, program_name: &str) -> PathBuf {
+        fs::create_dir_all(self.bin()).expect("cannot make the sandbox's bin/");
+        let path = self.bin().join(program_name);
+        fs::copy(ours(program_name), &path)
+            .unwrap_or_else(|e| panic!("cannot copy {program_name} into the sandbox: {e}"));
+        path
+    }
+
+    /// The program `name` in [`Sandbox::bin`] replaced as dpkg replaces a
+    /// file: `from` copied beside it as `name.dpkg-new`, then renamed over
+    /// it. The program running keeps its file; the path names a new one.
+    pub fn replace(&self, program_name: &str, from: &Path) {
+        let new = self.bin().join(format!("{program_name}.dpkg-new"));
+        fs::copy(from, &new).unwrap_or_else(|e| panic!("cannot copy {}: {e}", from.display()));
+        fs::set_permissions(&new, Permissions::from_mode(0o755)).expect("cannot set 0755");
+        fs::rename(&new, self.bin().join(program_name))
+            .unwrap_or_else(|e| panic!("cannot rename over {program_name}: {e}"));
     }
 }
 

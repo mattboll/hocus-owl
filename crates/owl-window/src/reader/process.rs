@@ -23,9 +23,7 @@ const STEADY: Duration = Duration::from_secs(10);
 
 /// The program, beside the window's.
 pub fn beside_me() -> PathBuf {
-    std::env::current_exe()
-        .map(|exe| exe.with_file_name(owl_reader::PROGRAM))
-        .unwrap_or_else(|_| PathBuf::from(owl_reader::PROGRAM))
+    owl_config::program::beside(owl_reader::PROGRAM)
 }
 
 /// What the reader process does, as the window hears it.

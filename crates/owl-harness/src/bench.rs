@@ -102,12 +102,19 @@ impl Bench {
     /// bus (`DBUS_SESSION_BUS_ADDRESS`), the tests' IMAP server
     /// (`OWL_TEST_IMAP`).
     pub async fn start_with(&self, vars: &[(&str, &str)]) -> Daemon {
+        self.start_program(&owl_bench::ours("hocus-owl-daemon"), vars)
+            .await
+    }
+
+    /// The daemon at `program` (a copy in the sandbox's `bin/`, which a
+    /// test replaces), with these variables added to the sandbox's.
+    pub async fn start_program(&self, program: &std::path::Path, vars: &[(&str, &str)]) -> Daemon {
         self.daemons.set(self.daemons.get() + 1);
         let log = self
             .sandbox
             .root()
             .join(format!("daemon-{}.log", self.daemons.get()));
-        let mut command = self.sandbox.ours("hocus-owl-daemon");
+        let mut command = self.sandbox.run(program);
         command
             .envs(vars.iter().copied())
             .stdin(Stdio::null())

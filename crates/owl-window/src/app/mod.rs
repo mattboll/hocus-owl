@@ -11,6 +11,7 @@ mod described;
 mod keys;
 mod linked;
 mod triaging;
+mod upgrading;
 mod view;
 mod writing;
 
@@ -20,7 +21,7 @@ use std::sync::Arc;
 use iced::{Size, Subscription, Task};
 use owl_config::Paths;
 use owl_link::{AccountRights, Client, Problem, ReportAnswer, Request, SyncStatus};
-use owl_types::{AccountId, AgentsRead, ConversationId};
+use owl_types::{AccountId, AgentsRead, ConversationId, DraftId};
 use owl_words::{Lang, window};
 
 use crate::a11y;
@@ -40,6 +41,8 @@ use crate::stores::{Store, StoreFailure};
 use crate::theme::{Accent, Look, Scheme};
 use described::{Accessible, a11y_events};
 use keys::{account_key, chooser_key, escape_from_field, key, slash_key};
+pub use upgrading::Asked;
+use upgrading::Upgrade;
 
 /// Under this width the sidebar goes, and the list or the reader fills
 /// the window (section 4).
@@ -68,6 +71,22 @@ pub struct Boot {
     pub desktop: Desktop,
     /// What time it is here: the system's, or the tests' fixed one.
     pub clock: Clock,
+    /// What the window before it showed, after an upgrade.
+    pub restart: Restart,
+}
+
+/// What a window relaunched after an upgrade opens on (daily-use.md,
+/// section 3.6), besides its account and conversation.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Restart {
+    /// `--place`: the list shown.
+    pub place: Option<Place>,
+    /// `--draft`: the composer reopened on it.
+    pub draft: Option<DraftId>,
+    /// `--size W×H`, in logical pixels.
+    pub size: Option<(u32, u32)>,
+    /// `--maximized`.
+    pub maximized: bool,
 }
 
 /// Where the link stands.
@@ -124,6 +143,11 @@ pub enum Message {
     Tick,
     /// A request's answer that changes nothing on screen.
     Done,
+    /// After an upgrade: the new program run in the window's place, with
+    /// these arguments and the compositor's token.
+    Relaunch(Vec<String>, Option<String>),
+    /// What the window's program on disk answered to `--version`.
+    OnDisk(Asked, Option<String>),
     Sidebar(sidebar::Message),
     /// Alt+1…9: the n-th account of the sidebar (from 0).
     Nth(usize),
@@ -220,6 +244,14 @@ pub struct Window {
     reveal: Option<(AccountId, ConversationId)>,
     /// The focus `--account`'s start was given, for the window once open.
     activation_token: Option<String>,
+    /// The window's size, as last told.
+    size: Size,
+    /// An upgrade's relaunch, asked or under way.
+    upgrade: Upgrade,
+    /// `--place`, for the account shown once its store is open.
+    start_place: Option<Place>,
+    /// `--draft`, reopened once linked.
+    start_draft: Option<DraftId>,
 }
 
 impl Window {
@@ -267,6 +299,15 @@ impl Window {
             focused: false,
             told: None,
             activation_token: boot.activation_token,
+            size: boot
+                .restart
+                .size
+                .map_or(Size::new(1280.0, 800.0), |(w, h)| {
+                    Size::new(w as f32, h as f32)
+                }),
+            upgrade: Upgrade::None,
+            start_place: boot.restart.place,
+            start_draft: boot.restart.draft,
         };
         (window, Task::none())
     }
@@ -443,6 +484,7 @@ impl Window {
             self.follow_list(),
             self.send_opening(),
             self.tell_state(),
+            self.upgrade_due(),
         ]);
         self.describe();
         task
@@ -472,7 +514,8 @@ impl Window {
                             Task::none()
                         }
                     };
-                    Task::batch([self.show_list(self.list.place()), counted, revealed])
+                    let place = self.start_place.take().unwrap_or(self.list.place());
+                    Task::batch([self.show_list(place), counted, revealed])
                 } else {
                     counted
                 }
@@ -623,6 +666,8 @@ impl Window {
                 Task::none()
             }
             Message::Done => Task::none(),
+            Message::Relaunch(args, token) => self.run_new(&args, token.as_deref()),
+            Message::OnDisk(asked, disk) => self.on_disk(asked, disk),
             Message::Sidebar(message) => self.on_sidebar(message),
             // A sheet open takes the keyboard.
             Message::Nth(_) if self.sheets.is_open() => Task::none(),
@@ -646,6 +691,7 @@ impl Window {
             },
             Message::A11y(msg) => self.on_a11y(msg),
             Message::Resized(size) => {
+                self.size = size;
                 self.width = size.width;
                 let pane = if self.narrow() {
                     size.width

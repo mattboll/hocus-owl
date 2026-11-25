@@ -217,6 +217,18 @@ async fn another_protocol_number_is_refused_with_its_words() {
         }}))
     );
     assert_eq!(raw.line().await, None, "the connection is closed");
+    // An agent's MCP server is told to restart its session (daily-use.md,
+    // section 3.7).
+    let mut raw = Raw::connect(&bench).await;
+    raw.send(r#"{"hello": {"protocol": 2, "client": "mcp", "agent": "secretary"}}"#)
+        .await;
+    assert_eq!(
+        raw.line().await,
+        Some(json!({"refused": {
+            "code": "protocol",
+            "words": "Another version of hocus-owl runs: restart your agent's session.",
+        }}))
+    );
 
     let mut newer = hello(Origin::Window, None);
     newer.protocol = 2;

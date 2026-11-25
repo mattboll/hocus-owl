@@ -6,6 +6,7 @@ mod config;
 mod file;
 mod merge;
 mod paths;
+pub mod program;
 
 pub use config::{
     Account, Agents, Colour, Config, InvalidColour, Presence, Provider, SignInMethod,

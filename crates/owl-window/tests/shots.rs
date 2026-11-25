@@ -100,6 +100,7 @@ fn world_window(lang: Lang, scheme: Scheme) -> Window {
         session_bus: None,
         desktop: owl_window::desktop::Desktop::none(),
         clock: owl_window::clock::Clock::System,
+        restart: Default::default(),
     };
     let (mut window, _) = Window::new(boot);
     let _ = window.update(Message::Scheme(scheme));
@@ -706,6 +707,7 @@ mod sheets {
                 ..Desktop::none()
             },
             clock: owl_window::clock::Clock::System,
+            restart: Default::default(),
         };
         let (mut window, _) = Window::new(boot);
         let _ = window.update(Message::Scheme(scheme));
@@ -1165,8 +1167,7 @@ mod settings {
                     wire: None,
                 })
                 .collect(),
-            reader_refused: None,
-            notifications: None,
+            ..StatusAnswer::default()
         };
         answer(window, Answer::Status(Ok(status)));
         let settings = window

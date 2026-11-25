@@ -26,17 +26,27 @@ pub mod triage;
 pub mod ui;
 pub mod words;
 
-pub use app::{Boot, Message, Window, Write};
+pub use app::{Boot, Message, Restart, Window, Write};
 
 /// The window's title and its application id, as the desktop file names
-/// it.
+/// it (`hocus-owl.desktop`).
 pub const APP_ID: &str = "hocus-owl";
+/// The window's program, beside the others.
+pub const PROGRAM: &str = "hocus-owl-window";
 
 /// Runs the window until it is closed: the background process, the copy
 /// and the tray go on.
 pub fn run(boot: Boot) -> iced::Result {
+    // After an upgrade, the size the window before had.
+    let size = boot
+        .restart
+        .size
+        .map_or(iced::Size::new(1280.0, 800.0), |(w, h)| {
+            iced::Size::new(w as f32, h as f32)
+        });
     let window = iced::window::Settings {
-        size: iced::Size::new(1280.0, 800.0),
+        size,
+        maximized: boot.restart.maximized,
         min_size: Some(iced::Size::new(480.0, 360.0)),
         // Its close goes through the window's own (`Message::Close`): the
         // draft saved first.

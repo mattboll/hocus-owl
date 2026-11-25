@@ -214,6 +214,7 @@ impl Driven {
             session_bus: None,
             desktop,
             clock: owl_window::clock::Clock::System,
+            restart: Default::default(),
         };
         Driven::boot(bench, Some(socket), boot)
     }

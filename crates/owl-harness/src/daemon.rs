@@ -75,6 +75,30 @@ impl Daemon {
         self.ended().await;
     }
 
+    /// Waits until the process (the same PID, after an upgrade's exec)
+    /// answers as the build's own version, not a test's older one
+    /// (daily-use.md, section 3.11); its status then.
+    pub async fn upgraded(&mut self) -> owl_link::StatusAnswer {
+        let deadline = Instant::now() + 3 * WAIT;
+        loop {
+            if let Some(status) = self.helper.ended() {
+                panic!("the daemon ended ({status}):\n{}", self.log());
+            }
+            if let Ok(client) = Client::connect(&self.socket, hello(Origin::Cli, None)).await
+                && client.welcome().version == owl_link::VERSION
+                && let Ok(status) = client.status().await
+            {
+                return status;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "the daemon never ran the new version:\n{}",
+                self.log()
+            );
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    }
+
     /// Waits until its log says `words`.
     pub async fn logged(&self, words: &str) {
         let deadline = Instant::now() + WAIT;

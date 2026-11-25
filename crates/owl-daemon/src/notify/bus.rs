@@ -38,6 +38,13 @@ pub trait Server {
     fn close_notification(&self, id: u32) -> zbus::Result<()>;
 }
 
+/// The unique name of the server that owns the name now.
+pub async fn owner(connection: &zbus::Connection) -> Option<String> {
+    let bus = zbus::fdo::DBusProxy::new(connection).await.ok()?;
+    let name = NAME.try_into().ok()?;
+    bus.get_name_owner(name).await.ok().map(|o| o.to_string())
+}
+
 /// A server that owns the name now.
 #[derive(Debug, Clone)]
 pub struct Present {
