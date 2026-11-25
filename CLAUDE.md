@@ -395,7 +395,12 @@ account's own address only**: their `only_to_itself` refuses any other
 recipient before the outbox is written; each copy is found in All Mail by
 `rfc822msgid:`; the cut after the final dot is the fault proxy in front of
 Gmail's SMTP (`owl_smtp::Server::through`), holding its answers back.
-Their "phone" (`owl_bench::GmailPhone`, a raw IMAP client)
+`owl-sync`'s `gmail::daily::` (daily-use.md section 12) send what a
+notification's "Ranger" and "Dans 3 h" record (`Gesture::on_messages`)
+and their Annuler (`Store::undo_record`), prune that store a month on and
+check it, and play a sign-in refused with a token of their own making
+(GNOME's account untouched) while a gesture and a send wait, then sent
+once after `Control::SignedInAgain`. Their "phone" (`owl_bench::GmailPhone`, a raw IMAP client)
 appends a small mail, sets the test label on it, or archives it, as
 copy.md section 13 and triage.md section 14 allow. Run them on purpose
 only (about an hour; the gestures alone, `gmail::gestures::`, about ten
