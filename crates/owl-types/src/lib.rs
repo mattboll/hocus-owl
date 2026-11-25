@@ -6,6 +6,7 @@ pub mod apart;
 pub mod code;
 pub mod subject;
 pub mod utf7;
+pub mod wall;
 pub mod wire;
 
 mod account;

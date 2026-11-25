@@ -27,7 +27,7 @@ use std::fmt;
 use std::fs::{self, OpenOptions, Permissions};
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime};
+use std::time::Duration;
 
 use owl_types::{AccountId, LocalId};
 use rusqlite::{Connection, OptionalExtension, params};
@@ -271,19 +271,6 @@ pub(crate) fn free_space(dir: &Path) -> std::io::Result<u64> {
     Ok(stat.f_bavail.saturating_mul(stat.f_frsize))
 }
 
-/// Seconds since the epoch, for people to read.
-pub(crate) fn now() -> i64 {
-    SystemTime::now()
-        .duration_since(SystemTime::UNIX_EPOCH)
-        .map(|d| d.as_secs() as i64)
-        .unwrap_or(0)
-}
-
-/// Milliseconds since the epoch: when new mail came, and when the user
-/// looked (daily-use.md, section 7.2), told apart within a second.
-pub(crate) fn now_ms() -> i64 {
-    SystemTime::now()
-        .duration_since(SystemTime::UNIX_EPOCH)
-        .map(|d| d.as_millis() as i64)
-        .unwrap_or(0)
-}
+/// Seconds since the epoch, for people to read; milliseconds, when new
+/// mail came and when the user looked (daily-use.md, section 7.2).
+pub(crate) use owl_types::wall::{millis as now_ms, secs as now};
