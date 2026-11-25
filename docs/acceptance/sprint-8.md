@@ -43,8 +43,7 @@ le geste lu ensuite par une seconde connexion :
   elle revient dans la boîte, non lue ; la seconde reste rangée et lue ;
 - le « Dans 3 h » d'une notification : le mail sort de la boîte sous
   l'étiquette du jour (`Plus tard/AAAA-MM-JJ`), puis son Annuler le
-  remet dans la boîte, non lu, sans l'étiquette ; le lendemain, pour
-  l'envoyeur, l'étiquette vide est retirée de Gmail ;
+  remet dans la boîte, non lu, sans l'étiquette ;
 - une connexion refusée (un jeton inventé par le test, que Gmail refuse :
   le compte GNOME n'est jamais touché) : le compte dit « à reconnecter »
   et ne réessaie plus ; un « Ranger » et un envoi faits pendant ce temps
