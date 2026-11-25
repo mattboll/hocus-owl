@@ -172,7 +172,7 @@ caret's place; the editor's undo starts afresh.
 new message from the current account with `to`, `cc`, `subject` and
 `body` only: never `attach`, `from`, `bcc` or other headers (CONT-14).
 Being the desktop's handler for `mailto:` comes with the package
-(Sprint 8).
+(Sprint 8: [daily-use](daily-use.md) section 6, which builds both).
 
 As built (MVP, 2026-11-24; ticket 10, `owl-window`'s `composer/` and the
 kit's `ui::composer`, `ui::recipient_field`, `ui::history`, `ui::tip`):
@@ -680,7 +680,7 @@ As built (MVP, 2026-11-23: Gmail only, no draft on the server):
   "1 brouillon et 2 gestes attendent ici, et partiront après la
   reconnexion" (the mockup's).
 - A send stuck while the window is closed is said by a notification in
-  Sprint 8; in Sprint 7 the window says it when opened.
+  Sprint 8 ([daily-use](daily-use.md) section 5); in Sprint 7 the window says it when opened.
 
 As built (ticket 11, MVP):
 
@@ -835,7 +835,8 @@ As built (ticket 11, MVP: drafts on this machine only):
   background process); a message's own "Répondre" in its head is not
   built. The toolbar wraps as the mockup's `.rtool` does.
 - "Répondre à <prénom>…" names the last mail's sender's first word.
-- `mailto:` links are deferred (the MVP cut).
+- `mailto:` links are deferred (the MVP cut), to Sprint 8 ([daily-use](daily-use.md)
+  section 6).
 
 ## 9. What the window shows, in place
 
@@ -1202,8 +1203,8 @@ Brouillons no longer reads "Re: Re:".
 
 | What | When |
 |---|---|
-| A notification for a send stuck or refused while the window is closed; being the desktop's `mailto:` handler | Sprint 8 |
-| Pruning replaced draft versions and the outbox's bytes | Sprint 8, with the journal's |
+| A notification for a send stuck or refused while the window is closed; being the desktop's `mailto:` handler | Sprint 8: [daily-use](daily-use.md) sections 5 and 6 (with `mailto:` links, the MVP cut's) |
+| Pruning replaced draft versions and the outbox's bytes | Sprint 8, with the journal's: [daily-use](daily-use.md) section 11 |
 | Gmail's send-as aliases ([#103](https://github.com/mattboll/hocus-owl/issues/103)) | Sprint 10 |
 | A signature with an image or HTML ([#102](https://github.com/mattboll/hocus-owl/issues/102)) | Sprint 10 |
 | Rich text in the mails written: bold, lists ([#104](https://github.com/mattboll/hocus-owl/issues/104)) | Sprint 10 |

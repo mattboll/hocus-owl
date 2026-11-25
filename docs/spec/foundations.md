@@ -187,7 +187,8 @@ the keyring; later it also syncs and owns the tray and the notifications.
   SHA-256, spike 12).
 - **Time**: monotonic for timeouts, backoff and token expiry; UTC
   instants only for what people read (SYNC-90). **Started** by hand or by
-  tests now; by the window (Sprint 5) and the session (Sprint 8) later.
+  tests now; by the window (Sprint 5) and the session (Sprint 8,
+  [daily-use](daily-use.md) section 3) later.
 
 `hocus-owl status` prints each account's id, name, state, messages and
 size, or says plainly that no background process runs.
@@ -230,7 +231,8 @@ change goes through the link.
   `unknown_request`); anything else bumps it. The process refuses another
   number in plain words ("the background process is another version of
   hocus-owl; restart it"). The programs ship together, so a mismatch means
-  an upgrade while an old process runs: restarting it is Sprint 8's.
+  an upgrade while an old process runs: it replaces itself (Sprint 8,
+  [daily-use](daily-use.md) section 3.4).
 - **Changes are pushed**: after each commit readers would see, `changed`
   with the new `seq`. The spike's 100 ms polling goes; the window and the
   MCP's `wait_for_changes` wake on it.
@@ -425,7 +427,7 @@ outgrows that, Hocuspanda's per-change test selection comes back.
 | The window, the reader, the tray, notifications, the words catalogue (French, English), the configuration followed live, account requests on the link | Sprint 5 |
 | Sending gestures to Gmail, later, important, the other gesture kinds | Sprint 6 |
 | Drafts (APPEND, then `UID MOVE` of the old version to `\Trash`, never `\Deleted` + `EXPUNGE`: spike 7), SMTP, an SMTP server in the bench | Sprint 7 |
-| The package, starting with the session, an old background process after an upgrade, pruning the journal and the change feed | Sprint 8 |
+| The package, starting with the session, an old background process after an upgrade, pruning the journal and the change feed | Sprint 8: [daily-use](daily-use.md) sections 2, 3 and 11 |
 | Our own OAuth client, the keyring through Flatpak's portal | Sprint 9 |
 | Encryption at rest (declined, decision 0004); export to Maildir or mbox | not planned |
 
