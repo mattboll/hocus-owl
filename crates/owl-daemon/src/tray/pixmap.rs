@@ -120,34 +120,110 @@ const ON_COLOUR: [u8; 3] = [0x0B, 0x10, 0x20];
 /// The owl on an account's colour, [`BADGE`] pixels square: the mockup's
 /// notification icon. Straight RGBA, row by row.
 pub fn badge(colour: [u8; 3]) -> Vec<[u8; 4]> {
-    let side = BADGE as f32;
+    on_tile(
+        BADGE,
+        Tile {
+            colour,
+            rim: None,
+            owl: ON_COLOUR,
+        },
+    )
+}
+
+/// The launcher's icon (daily-use.md, section 2.3): the window header's
+/// owl, its light strokes on a dark rounded tile, so it reads on light
+/// and dark launchers. The tile is the mockup's dark `--page2`, its rim
+/// `--text2` of the light theme, the owl the dark theme's `--text2`.
+#[cfg(test)]
+pub const LAUNCHER_TILE: [u8; 3] = [0x0E, 0x12, 0x1C];
+#[cfg(test)]
+pub const LAUNCHER_RIM: [u8; 3] = [0x2A, 0x31, 0x42];
+/// The rim's width, a part of the side.
+pub const LAUNCHER_RIM_WIDTH: f32 = 2.0 / 128.0;
+
+/// The launcher's icon, `side` pixels square: straight RGBA, row by row.
+#[cfg(test)]
+pub fn launcher(side: u32) -> Vec<[u8; 4]> {
+    on_tile(
+        side,
+        Tile {
+            colour: LAUNCHER_TILE,
+            rim: Some(LAUNCHER_RIM),
+            owl: OWL,
+        },
+    )
+}
+
+/// The launcher's icon as an SVG, the same drawing as [`launcher`].
+#[cfg(test)]
+pub fn launcher_svg() -> String {
+    let hex = |[r, g, b]: [u8; 3]| format!("#{r:02X}{g:02X}{b:02X}");
+    let side = 128.0;
+    let rim = side * LAUNCHER_RIM_WIDTH;
+    let owl = side * BADGE_OWL;
+    format!(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"128\" height=\"128\" \
+         viewBox=\"0 0 128 128\">\n\
+         <rect x=\"{half}\" y=\"{half}\" width=\"{inner}\" height=\"{inner}\" rx=\"{radius}\" \
+         fill=\"{tile}\" stroke=\"{rim_colour}\" stroke-width=\"{rim}\"/>\n\
+         <g transform=\"translate({offset} {offset}) scale({scale})\" fill=\"none\" \
+         stroke=\"{owl_colour}\" stroke-width=\"{STROKE}\" stroke-linecap=\"round\" \
+         stroke-linejoin=\"round\">\n\
+         <path d=\"M5 4l3 3h8l3-3v9a7 7 0 0 1-14 0z\"/><circle cx=\"9\" cy=\"11\" r=\"2.2\"/>\
+         <circle cx=\"15\" cy=\"11\" r=\"2.2\"/><path d=\"M11 14.5l1 1.2 1-1.2\"/>\n\
+         </g>\n</svg>\n",
+        half = rim / 2.0,
+        inner = side - rim,
+        radius = side * BADGE_RADIUS - rim / 2.0,
+        tile = hex(LAUNCHER_TILE),
+        rim_colour = hex(LAUNCHER_RIM),
+        offset = (side - owl) / 2.0,
+        scale = owl / 24.0,
+        owl_colour = hex(OWL),
+    )
+}
+
+/// What a tile under the owl is drawn with.
+struct Tile {
+    colour: [u8; 3],
+    /// A rim around it, [`LAUNCHER_RIM_WIDTH`] of its side.
+    rim: Option<[u8; 3]>,
+    owl: [u8; 3],
+}
+
+/// The owl on a rounded tile, `side` pixels square, as the mockup's
+/// `.bub .ic`: corners of 9 in 32, the owl 20 across.
+fn on_tile(side_px: u32, tile: Tile) -> Vec<[u8; 4]> {
+    let side = side_px as f32;
     let radius = side * BADGE_RADIUS;
     // The owl's 24 units, centred.
     let owl = side * BADGE_OWL;
     let scale = owl / 24.0;
     let offset = (side - owl) / 2.0;
     let half = (STROKE * scale).max(THINNEST) / 2.0;
-    let mut pixels = Vec::with_capacity((BADGE * BADGE) as usize);
-    for y in 0..BADGE {
-        for x in 0..BADGE {
+    let rim_width = (side * LAUNCHER_RIM_WIDTH).max(1.0);
+    let mix = |c: [u8; 3], under: [u8; 3], a: f32| {
+        [0, 1, 2].map(|i| {
+            (f32::from(c[i]) * a + f32::from(under[i]) * (1.0 - a))
+                .round()
+                .clamp(0.0, 255.0) as u8
+        })
+    };
+    let mut pixels = Vec::with_capacity((side_px * side_px) as usize);
+    for y in 0..side_px {
+        for x in 0..side_px {
             let (px, py) = (x as f32 + 0.5, y as f32 + 0.5);
             // Outside the rounded corners' circles, nothing.
             let corner = |c: f32| c.clamp(radius, side - radius);
             let out = distance((px, py), (corner(px), corner(py))) - radius;
-            let tile = (0.5 - out).clamp(0.0, 1.0);
+            let inside = (0.5 - out).clamp(0.0, 1.0);
+            let ground = match tile.rim {
+                Some(rim) => mix(rim, tile.colour, (out + rim_width + 0.5).clamp(0.0, 1.0)),
+                None => tile.colour,
+            };
             let unit = ((px - offset) / scale, (py - offset) / scale);
             let stroke = coverage(owl_distance(unit) * scale, half);
-            let over = |c: u8, under: u8| {
-                (f32::from(c) * stroke + f32::from(under) * (1.0 - stroke))
-                    .round()
-                    .clamp(0.0, 255.0) as u8
-            };
-            let rgb = [
-                over(ON_COLOUR[0], colour[0]),
-                over(ON_COLOUR[1], colour[1]),
-                over(ON_COLOUR[2], colour[2]),
-            ];
-            pixels.push(rgba(rgb, tile));
+            pixels.push(rgba(mix(tile.owl, ground, stroke), inside));
         }
     }
     pixels
@@ -268,6 +344,50 @@ mod tests {
     }
 
     #[test]
+    fn the_launcher_s_owl_is_light_on_its_dark_tile() {
+        let side = 128;
+        let pixels = launcher(side);
+        assert_eq!(at(&pixels, side, 0, 0)[3], 0, "a rounded corner");
+        assert_eq!(
+            at(&pixels, side, 64, 16),
+            [LAUNCHER_TILE[0], LAUNCHER_TILE[1], LAUNCHER_TILE[2], 255],
+            "the tile, above the owl"
+        );
+        assert_eq!(at(&pixels, side, 64, 0)[..3], LAUNCHER_RIM, "the rim");
+        // The left ear's line, at (6.5, 5.5) of the owl's 24 units.
+        let unit = 128.0 * BADGE_OWL / 24.0;
+        let offset = (128.0 - 128.0 * BADGE_OWL) / 2.0;
+        let (x, y) = ((offset + 6.5 * unit) as u32, (offset + 5.5 * unit) as u32);
+        assert_eq!(at(&pixels, side, x, y), [OWL[0], OWL[1], OWL[2], 255]);
+        assert!(launcher_svg().contains("M5 4l3 3h8l3-3v9a7 7 0 0 1-14 0z"));
+    }
+
+    /// The launcher's icon written where the package takes it,
+    /// `packaging/icons/hicolor/`: the SVG and each size's PNG, drawn the
+    /// same way. Run on purpose, after changing the drawing; the files
+    /// are committed.
+    #[test]
+    #[ignore = "writes the package's icons; run on purpose"]
+    fn launcher_icons() {
+        let hicolor =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packaging/icons/hicolor");
+        let scalable = hicolor.join("scalable/apps");
+        std::fs::create_dir_all(&scalable).unwrap();
+        std::fs::write(scalable.join("hocus-owl.svg"), launcher_svg()).unwrap();
+        for side in [16_u32, 24, 32, 48, 64, 128, 256] {
+            let dir = hicolor.join(format!("{side}x{side}/apps"));
+            std::fs::create_dir_all(&dir).unwrap();
+            let file = std::fs::File::create(dir.join("hocus-owl.png")).unwrap();
+            let mut encoder = png::Encoder::new(std::io::BufWriter::new(file), side, side);
+            encoder.set_color(png::ColorType::Rgba);
+            encoder.set_depth(png::BitDepth::Eight);
+            encoder.set_compression(png::Compression::High);
+            let mut writer = encoder.write_header().unwrap();
+            writer.write_image_data(&launcher(side).concat()).unwrap();
+        }
+    }
+
+    #[test]
     fn every_size_is_square_argb() {
         for dot in Dot::ALL {
             for (size, (w, h, bytes)) in SIZES.iter().zip(pixmaps(dot)) {
@@ -337,6 +457,24 @@ mod tests {
                 }
             }
             write(&format!("sheet-{state}.png"), width, height, &sheet);
+        }
+        // The launcher's icon, on a dark and a light launcher.
+        for (name, ground) in [("dark", [0x24, 0x24, 0x24]), ("light", [0xFA, 0xFA, 0xFA])] {
+            let side = 64;
+            let mut pixels = Vec::new();
+            for [r, g, b, a] in launcher(side) {
+                let a = f32::from(a) / 255.0;
+                let over = |c: u8, under: u8| {
+                    (f32::from(c) * a + f32::from(under) * (1.0 - a)).round() as u8
+                };
+                pixels.extend([
+                    over(r, ground[0]),
+                    over(g, ground[1]),
+                    over(b, ground[2]),
+                    255,
+                ]);
+            }
+            write(&format!("launcher-on-{name}.png"), side, side, &pixels);
         }
         // A notification's icon, on two accounts' colours.
         for (name, colour) in [("blue", [0x8F, 0xB3, 0xFF]), ("green", [0x6C, 0xC2, 0x87])] {

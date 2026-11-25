@@ -1,0 +1,21 @@
+#!/bin/sh
+# hocus-owl's postrm (docs/spec/daily-use.md, section 2.6): it touches no
+# user's process and no user's files. The configuration, the stores, the
+# lock, the socket's folder and the keyring's items are the user's, never
+# the package's: remove and purge leave them as they are. A background
+# process running sees its program gone and stops (section 3.4).
+set -e
+
+case "$1" in
+    remove | purge)
+        if [ -d /run/systemd/system ] \
+            && command -v deb-systemd-invoke > /dev/null 2>&1; then
+            deb-systemd-invoke --user daemon-reload > /dev/null 2>&1 || true
+        fi
+        ;;
+esac
+
+# The autostart entry is a conffile: kept on remove, and removed by dpkg
+# itself on purge.
+
+exit 0

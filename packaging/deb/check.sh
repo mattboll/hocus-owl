@@ -1,0 +1,88 @@
+#!/bin/sh
+# Checks a .deb of hocus-owl (docs/spec/daily-use.md, section 2.7): it
+# holds the files of section 2.2, no more and no fewer, with their modes,
+# owned by root; its autostart entry is a conffile; each program answers
+# --version with the package's version; lintian has nothing to say but
+# packaging/deb/lintian-overrides (skipped, and said, without lintian).
+# build.sh runs it on the package it builds.
+#
+#   packaging/deb/check.sh PACKAGE.deb
+set -eu
+
+[ $# -eq 1 ] || { sed -n '2,9p' "$0"; exit 2; }
+deb=$(realpath "$1")
+here=$(cd "$(dirname "$0")" && pwd)
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+
+cat > "$work/expected" <<LIST
+-rw-r--r-- ./etc/xdg/autostart/hocus-owl-daemon.desktop
+lrwxrwxrwx ./usr/bin/hocus-owl
+-rw-r--r-- ./usr/lib/systemd/user/hocus-owl.service
+-rwxr-xr-x ./usr/libexec/hocus-owl/hocus-owl
+-rwxr-xr-x ./usr/libexec/hocus-owl/hocus-owl-daemon
+-rwxr-xr-x ./usr/libexec/hocus-owl/hocus-owl-extract
+-rwxr-xr-x ./usr/libexec/hocus-owl/hocus-owl-reader
+-rwxr-xr-x ./usr/libexec/hocus-owl/hocus-owl-window
+-rw-r--r-- ./usr/share/applications/hocus-owl.desktop
+-rw-r--r-- ./usr/share/doc/hocus-owl/copyright
+-rw-r--r-- ./usr/share/icons/hicolor/128x128/apps/hocus-owl.png
+-rw-r--r-- ./usr/share/icons/hicolor/16x16/apps/hocus-owl.png
+-rw-r--r-- ./usr/share/icons/hicolor/24x24/apps/hocus-owl.png
+-rw-r--r-- ./usr/share/icons/hicolor/256x256/apps/hocus-owl.png
+-rw-r--r-- ./usr/share/icons/hicolor/32x32/apps/hocus-owl.png
+-rw-r--r-- ./usr/share/icons/hicolor/48x48/apps/hocus-owl.png
+-rw-r--r-- ./usr/share/icons/hicolor/64x64/apps/hocus-owl.png
+-rw-r--r-- ./usr/share/icons/hicolor/scalable/apps/hocus-owl.svg
+LIST
+
+# Its files (not its directories), each with its mode, owned by root.
+dpkg-deb --contents "$deb" > "$work/contents"
+if grep -v ' root/root ' "$work/contents"; then
+    echo "$deb: files not owned by root" >&2
+    exit 1
+fi
+grep -v '^d' "$work/contents" | awk '{ print $1, $6 }' | LC_ALL=C sort -k 2 > "$work/found"
+LC_ALL=C sort -k 2 -o "$work/expected" "$work/expected"
+if ! diff -u "$work/expected" "$work/found"; then
+    echo "$deb: not the files expected (-), see docs/spec/daily-use.md section 2.2" >&2
+    exit 1
+fi
+# The one name on the PATH leads to the command.
+grep -q ' ./usr/bin/hocus-owl -> /usr/libexec/hocus-owl/hocus-owl$' "$work/contents" || {
+    echo "$deb: /usr/bin/hocus-owl does not lead to /usr/libexec/hocus-owl/hocus-owl" >&2
+    exit 1
+}
+
+# The autostart entry is a conffile, and the package says what it needs.
+dpkg-deb --control "$deb" "$work/control"
+grep -qx /etc/xdg/autostart/hocus-owl-daemon.desktop "$work/control/conffiles" || {
+    echo "$deb: the autostart entry is not a conffile" >&2
+    exit 1
+}
+for field in Package Version Architecture Depends; do
+    [ -n "$(dpkg-deb --field "$deb" "$field")" ] || {
+        echo "$deb: no $field" >&2
+        exit 1
+    }
+done
+
+# Each program says the package's version (without its revision).
+version=$(dpkg-deb --field "$deb" Version)
+version=${version%-*}
+dpkg-deb --extract "$deb" "$work/root"
+for program in hocus-owl hocus-owl-daemon hocus-owl-window hocus-owl-reader hocus-owl-extract; do
+    said=$(env -i PATH=/usr/bin:/bin "$work/root/usr/libexec/hocus-owl/$program" --version)
+    [ "$said" = "$program $version" ] || {
+        echo "$deb: $program says \"$said\", not \"$program $version\"" >&2
+        exit 1
+    }
+done
+
+if command -v lintian > /dev/null 2>&1; then
+    tags=$(sed -n 's/^hocus-owl: \([^ ]*\).*/\1/p' "$here/lintian-overrides" | paste -sd, -)
+    lintian --fail-on warning,error --suppress-tags "$tags" "$deb"
+else
+    echo "$deb: lintian is not installed: skipped" >&2
+fi
+echo "$deb: $(wc -l < "$work/found") files, as expected; each program says $version"
