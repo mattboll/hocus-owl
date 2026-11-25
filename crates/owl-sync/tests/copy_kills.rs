@@ -62,8 +62,15 @@ fn spawn(bench: &Bench<'_>) -> Helper {
         .env("OWL_SYNC_CLOCK", &bench.clock)
         .env("OWL_SYNC_BUDGET", BUDGET.to_string())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null());
+        // Kept in the sandbox, each child's over the last: a child that
+        // fails says why (#125: the last copy once exited 101, its panic
+        // lost with its stderr).
+        .stderr(std::fs::File::create(stderr_of(bench)).unwrap());
     Helper::spawn("copy", command)
+}
+
+fn stderr_of(bench: &Bench<'_>) -> std::path::PathBuf {
+    bench.clock.with_extension("stderr")
 }
 
 /// A seeded xorshift: the seed is printed, and `OWL_TEST_SEED` replays it.
@@ -177,7 +184,11 @@ fn killed_twenty_times(gmail: bool) {
         assert!(Instant::now() < deadline, "the copy did not end");
         std::thread::sleep(Duration::from_millis(50));
     };
-    assert!(status.success(), "the last copy failed: {status}");
+    assert!(
+        status.success(),
+        "the last copy failed: {status}\n{}",
+        std::fs::read_to_string(stderr_of(&bench)).unwrap_or_default()
+    );
     println!("the last run took {:?}", last_started.elapsed());
     assert_eq!(kills.len(), KILLS, "the copy ended before its kills");
 
