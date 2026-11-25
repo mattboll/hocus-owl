@@ -459,8 +459,10 @@ impl Reader {
         }
     }
 
-    /// A link of a mail, clicked or entered: only `http(s)` opens; a
-    /// deceptive one asks first (CONT-13, CONT-14).
+    /// A link of a mail, clicked or entered: only `http(s)` opens, and
+    /// `mailto:` writes, from the mail's account (daily-use.md, section
+    /// 6.2); a deceptive one asks first (CONT-13, CONT-14). A `mailto:` link
+    /// that does not decode does nothing: the status line says why.
     fn open_link(&mut self, doc: u64, index: usize) -> Task<Msg> {
         let Some((_, _, link)) = self
             .links()
@@ -471,7 +473,11 @@ impl Reader {
         };
         let target = link.target.trim().to_owned();
         let lower = target.to_ascii_lowercase();
-        if !(lower.starts_with("http://") || lower.starts_with("https://")) {
+        let mailto = owl_compose::mailto::is_mailto(&target);
+        if !(lower.starts_with("http://") || lower.starts_with("https://") || mailto) {
+            return Task::none();
+        }
+        if mailto && owl_compose::mailto(&target).is_err() {
             return Task::none();
         }
         if link.deceptive {
@@ -481,7 +487,20 @@ impl Reader {
             });
             return Task::none();
         }
-        self.open_uri(target)
+        self.follow(target)
+    }
+
+    /// A link's target followed: a `mailto:` one a new message from the
+    /// mail's account, as Nouveau message opens it; another the browser.
+    pub(super) fn follow(&mut self, target: String) -> Task<Msg> {
+        if !owl_compose::mailto::is_mailto(&target) {
+            return self.open_uri(target);
+        }
+        let Some(shown) = &self.shown else {
+            return Task::none();
+        };
+        let open = crate::composer::Open::mailto(shown.account.clone(), target, false);
+        Task::done(Msg::Compose(Box::new(crate::composer::Msg::Open(open))))
     }
 
     pub(super) fn open_uri(&mut self, uri: String) -> Task<Msg> {

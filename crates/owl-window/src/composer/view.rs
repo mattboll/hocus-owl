@@ -8,7 +8,7 @@ use owl_link::AccountRights;
 use owl_types::DraftMode;
 use owl_words::{Lang, composer as words, number, when};
 
-use super::{Composing, Draft, Line, Msg, Quote, subject_id, text_id};
+use super::{Composing, Draft, Line, Msg, Quote, Spot, subject_id, text_id};
 use crate::clock::Clock;
 use crate::fonts;
 use crate::theme::Look;
@@ -27,6 +27,8 @@ pub struct Cx<'a> {
     /// Alone in the reader's pane: a new message, or a reply away from its
     /// conversation.
     pub full: bool,
+    /// Every account: those that send, for De's choice.
+    pub accounts: &'a [AccountRights],
 }
 
 impl Cx<'_> {
@@ -67,17 +69,25 @@ impl Draft {
             }
         }
         c = c.line(words::SUBJECT.get(lang), subject(look, &self.subject));
+        if let Some(line) = self.left_out_line(lang) {
+            c = c.push(kit::left_out(look, line));
+        }
         c = c.push(kit::body(self.editor(cx)));
         if let Some(quote) = &self.quote {
             c = c.push(kit::below(self.quote_view(cx, quote)));
         }
         if !self.attachments.is_empty() {
             let files = self.attachments.iter().map(|a| {
-                kit::file(
+                ui::ringed(
                     look,
-                    a.name.clone(),
-                    number::size(lang, a.size),
-                    Some(Msg::Detach(a.id)),
+                    kit::file(
+                        look,
+                        a.name.clone(),
+                        number::size(lang, a.size),
+                        words::remove(lang, &a.name),
+                        Some(Msg::Detach(a.id)),
+                    ),
+                    self.focused() == Some(Spot::File(a.id)),
                 )
             });
             c = c.push(kit::below(
@@ -93,9 +103,34 @@ impl Draft {
         c.foot(self.foot(cx)).into()
     }
 
+    /// "Pas repris de ce lien : une pièce jointe, une copie cachée": what
+    /// the link asked and did not get, by kind, until the first keystroke.
+    pub(super) fn left_out_line(&self, lang: Lang) -> Option<String> {
+        use owl_types::LeftOut;
+        let link = self.link()?;
+        if link.left_out.is_empty() {
+            return None;
+        }
+        let kinds: Vec<&str> = link
+            .left_out
+            .iter()
+            .map(|kind| match kind {
+                LeftOut::Attachment => words::LEFT_ATTACHMENT.get(lang),
+                LeftOut::Bcc => words::LEFT_BCC.get(lang),
+                LeftOut::From => words::LEFT_FROM.get(lang),
+                LeftOut::Headers => words::LEFT_HEADERS.get(lang),
+            })
+            .collect();
+        Some(words::left_out(lang, kinds.join(", ")))
+    }
+
     /// "Alex Martin alex.martin@…" on the account's colour, then "part
-    /// seulement de <compte>".
+    /// seulement de <compte>"; from the desktop's link, "Travail ▾" and its
+    /// address until the first keystroke, the accounts that send under it.
     fn sender<'a>(&'a self, cx: Cx<'a>) -> Element<'a, Msg> {
+        if let Some(link) = self.link().filter(|l| l.pick) {
+            return self.sender_choice(cx, link.menu);
+        }
         let t = cx.look.t;
         let acc = cx.look.accent.acc;
         let mut who = row![
@@ -133,6 +168,43 @@ impl Draft {
         .into()
     }
 
+    /// De, a choice (daily-use.md, section 6.3): another account opens the
+    /// same link from it.
+    fn sender_choice<'a>(&'a self, cx: Cx<'a>, open: bool) -> Element<'a, Msg> {
+        let (look, lang) = (cx.look, cx.lang);
+        let trigger = ui::ringed(
+            look,
+            kit::from_choice(look, cx.name().to_owned(), open, Msg::FromMenu),
+            self.focused() == Some(Spot::From),
+        );
+        let menu = open.then(|| {
+            let close = ui::hint(words::CLOSE.get(lang)).key(crate::shortcut::escape(lang));
+            let mut menu = ui::popover(look, words::WRITE_FROM.get(lang), close, Msg::FromMenu);
+            for account in cx.accounts.iter().filter(|a| super::sends(a)) {
+                let address = account
+                    .settings
+                    .as_ref()
+                    .map(|s| s.address.clone())
+                    .unwrap_or_default();
+                menu = menu.push(
+                    ui::popover::choice(look, account.name.clone(), Msg::From(account.id.clone()))
+                        .value(address),
+                );
+            }
+            Element::from(menu)
+        });
+        row![
+            ui::anchored(trigger, menu, Msg::FromMenu),
+            text(self.from.address.clone())
+                .size(13.0)
+                .font(fonts::MANROPE_SEMIBOLD)
+                .color(cx.look.t.text),
+        ]
+        .spacing(8)
+        .align_y(Alignment::Center)
+        .into()
+    }
+
     fn recipients_line<'a>(&'a self, cx: Cx<'a>, line: Line) -> Element<'a, Msg> {
         let lang = cx.lang;
         let mut field = recipient_field(cx.look);
@@ -143,6 +215,7 @@ impl Draft {
                 shown: named.unwrap_or(&p.address).to_owned(),
                 address: named.map(|_| p.address.clone()),
                 incomplete: (!complete).then(|| words::INCOMPLETE.get(lang).to_owned()),
+                remove: words::remove(lang, named.unwrap_or(&p.address)),
                 on_remove: Msg::Remove(line, n),
             });
         }
@@ -241,7 +314,10 @@ impl Draft {
         let (kept, said) = self.kept(cx);
         let why = self.why_not(lang, cx.gmail());
         let quiet = self.sending();
-        let ghost = |label: &'static str, icon: Option<Icon>, msg: Msg| {
+        // The button Tab brought the focus to, ringed.
+        let ring =
+            |spot: Spot, b: Element<'a, Msg>| ui::ringed(look, b, self.focused() == Some(spot));
+        let ghost = |label: &'static str, icon: Option<Icon>, msg: Msg, spot: Spot| {
             let mut b = ui::button(look, label).ghost().small();
             if let Some(i) = icon {
                 b = b.icon(i);
@@ -249,7 +325,7 @@ impl Draft {
             if !quiet {
                 b = b.on_press(msg);
             }
-            Element::from(b)
+            ring(spot, b.into())
         };
         let mut send = ui::button(look, words::SEND.get(lang))
             .primary()
@@ -260,18 +336,38 @@ impl Draft {
         }
         let mut buttons = Vec::new();
         if self.refused().is_some() {
-            buttons.push(
+            buttons.push(ring(
+                Spot::Retry,
                 ui::button(look, words::RETRY.get(lang))
                     .small()
                     .on_press(Msg::Retry)
                     .into(),
-            );
+            ));
         }
         buttons.extend([
-            ghost(words::ATTACH.get(lang), Some(Icon::Clip), Msg::Attach),
-            ghost(words::DISCARD.get(lang), Some(Icon::X), Msg::Discard),
-            ghost(words::CLOSE.get(lang), None, Msg::Close),
-            ui::tip(look, send, why.unwrap_or_default()),
+            ghost(
+                words::ATTACH.get(lang),
+                Some(Icon::Clip),
+                Msg::Attach,
+                Spot::Attach,
+            ),
+            ghost(
+                words::DISCARD.get(lang),
+                Some(Icon::X),
+                Msg::Discard,
+                Spot::Discard,
+            ),
+            ring(Spot::Close, {
+                let mut b = ui::button(look, words::CLOSE.get(lang))
+                    .ghost()
+                    .small()
+                    .tip_key(crate::shortcut::escape(lang));
+                if !quiet {
+                    b = b.on_press(Msg::Close);
+                }
+                b.into()
+            }),
+            ring(Spot::Send, ui::tip(look, send, why.unwrap_or_default())),
         ]);
         kit::foot(look, kept, said, buttons)
     }

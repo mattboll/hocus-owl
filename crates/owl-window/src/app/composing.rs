@@ -42,6 +42,15 @@ impl Window {
             Some(Told::NotDiscarded(words)) => self.triage.toast = Some(Toast::said(words)),
             // The outbox's bar says it, held, from now on.
             Some(Told::Sent(sent)) => self.sending.sent(sent),
+            Some(Told::NotOpened(words)) => self.triage.toast = Some(Toast::said(words)),
+            // De chosen: the window shows the account it leaves from.
+            Some(Told::From(account)) => return Task::batch([task, self.select(account)]),
+            // A key its focus did not take: what it does without it.
+            Some(Told::NotMine) => {
+                if let Some(otherwise) = self.beside_composer.take() {
+                    return Task::batch([task, self.update(otherwise)]);
+                }
+            }
             None => {}
         }
         task
@@ -65,6 +74,7 @@ impl Window {
             clock: self.clock,
             account: self.rights(&composer.account),
             full,
+            accounts: &self.accounts,
         })
     }
 
@@ -82,6 +92,32 @@ impl Window {
             && self.reader.shown().is_some_and(|shown| {
                 shown.account == composer.account && Some(shown.conversation) == draft.conversation
             })
+    }
+
+    /// Tab, Shift+Tab, Enter or Space with a composer open (daily-use.md,
+    /// section 10): Tab asks which widget has the focus, then the composer
+    /// moves it; Enter and Space press the button it brought it to. What
+    /// the key does without the composer is kept for when its focus is
+    /// elsewhere.
+    pub(super) fn composer_key(
+        &mut self,
+        key: composer::Key,
+        otherwise: Option<Message>,
+    ) -> Task<Message> {
+        self.beside_composer = otherwise;
+        match key {
+            composer::Key::Tab { back } => iced::advanced::widget::operate(
+                iced::advanced::widget::operation::focusable::find_focused(),
+            )
+            .collect()
+            .map(move |focused| {
+                Message::Composer(composer::Msg::Tab {
+                    back,
+                    focused: focused.into_iter().next(),
+                })
+            }),
+            composer::Key::Press => self.on_composer(composer::Msg::PressFocused),
+        }
     }
 
     /// The composer's keys, while it is open: Échap closes it from any
@@ -111,6 +147,10 @@ impl Window {
                     ..
                 }) if status == iced::event::Status::Captured => {
                     Some(Message::Composer(composer::Msg::Close))
+                }
+                // The pointer elsewhere: the focus Tab gave a button goes.
+                iced::Event::Mouse(iced::mouse::Event::ButtonPressed(_)) => {
+                    Some(Message::Composer(composer::Msg::Pointer))
                 }
                 _ => None,
             }

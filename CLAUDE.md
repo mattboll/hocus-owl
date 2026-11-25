@@ -395,7 +395,12 @@ account's own address only**: their `only_to_itself` refuses any other
 recipient before the outbox is written; each copy is found in All Mail by
 `rfc822msgid:`; the cut after the final dot is the fault proxy in front of
 Gmail's SMTP (`owl_smtp::Server::through`), holding its answers back.
-Their "phone" (`owl_bench::GmailPhone`, a raw IMAP client)
+`owl-sync`'s `gmail::daily::` (daily-use.md section 12) send what a
+notification's "Ranger" and "Dans 3 h" record (`Gesture::on_messages`)
+and their Annuler (`Store::undo_record`), prune that store a month on and
+check it, and play a sign-in refused with a token of their own making
+(GNOME's account untouched) while a gesture and a send wait, then sent
+once after `Control::SignedInAgain`. Their "phone" (`owl_bench::GmailPhone`, a raw IMAP client)
 appends a small mail, sets the test label on it, or archives it, as
 copy.md section 13 and triage.md section 14 allow. Run them on purpose
 only (about an hour; the gestures alone, `gmail::gestures::`, about ten
@@ -535,6 +540,32 @@ watcher on the bench's bus; the owl's pixmaps as PNG files, to look at:
 `OWL_SHOTS=/tmp/shots cargo nextest run -p owl-daemon tray::pixmap
 --run-ignored only`.
 
+The dot (daily-use.md section 7) says what is new since he last looked:
+conversations with mail that entered the inbox after the look
+(`messages.arrived_at`, ms, written by `put_arrived` and Plus tard's
+returns; migration 0012) and is still unread there
+(`Reader::inbox_new`); red when one is important, amber while an account
+section 4.1 would tell needs signing in, blue otherwise. A window's
+`window_state {focused: true}` is a look (`Daemon::look`), and so is a
+focused window when the tray reads; each writer keeps it in
+`meta.looked_at` within a minute and before it stops (`Writer::looked`).
+Daemon tests seeding "new" mail set `arrived_at` in SQL; the Gmail-layer
+ones (`tray::new_mail…`, `tray::a_plus_tard…`, `tray::an_account_to_sign_in…`)
+reuse `notify::world`.
+
+Pruning (daily-use.md section 11, `owl-store`'s `src/prune.rs`, the
+daemon's `src/prune.rs`): `Store::prune_step(PruneAt)` does one
+transaction of 500 rows at most (records, then the feed, drafts, a live
+draft's old versions, old sends' bytes, the fetch log), then removes the
+files no row names; `Step::Prune` (with `faults`) kills between the two.
+The daemon runs a pass 10 minutes after the start, then daily, one writer
+job a step; `OWL_TEST_PRUNE=FIRST[,EVERY]` (ms) for tests. A `changes`
+cursor below `meta.feed_floor` is `StoreError::FeedPruned`, the link's
+`old_cursor`; `status` carries the last pass (`pruned`). Tests:
+owl-store's `prune::`, the daemon's `prune::`; the budget, on purpose:
+`taskset -c 0-3 cargo nextest run -p owl-store --features faults
+prune::budget --run-ignored only --no-capture`.
+
 Notifications for important mail (daily-use.md section 1, `src/notify/`)
 go to `org.freedesktop.Notifications` on the same bus, followed by its
 name's owner (none: nothing goes out, nothing is queued). The store says
@@ -550,8 +581,23 @@ at SIGTERM. Its buttons are the user's gestures through `gestures::users`
 window with the conversation and the compositor's token (`show`, or
 `--conversation` and `XDG_ACTIVATION_TOKEN`; the window's `activate.rs`).
 Its tests are the daemon's `notify::`, with a fake server on the bench's
-bus (`click`, `action`, `dismiss`, `stop`), on Dovecot through the Gmail
-layer; the store's `notify::`; the window's `notify::`.
+bus (`click`, `action`, `dismiss`, `stop`; `tests/notifications.rs`,
+shared), on Dovecot through the Gmail layer; the store's `notify::`; the
+window's `notify::`.
+
+The same notifier tells an account that needs signing in again
+(daily-use.md section 4: once an episode, from its sync's `Run`, woken by
+`Daemon::runs`; "Se reconnecter" shows the window with `sheet:
+"reconnect"`, or starts it with `--sheet reconnect`) and a send stuck
+(section 5: `Store::take_stuck_sends`, `outbox.told_at` of migration 0011
+cleared by a trigger when the entry moves; its click shows `place:
+"outbox"` and `outbox`, or `--place outbox --outbox ID`). `src/repair.rs`
+follows GNOME's accounts while an account waits on them and signs it in
+once a change mends it (`GoaSignIn::standing`, `GoaChanges::next_touched`).
+`OWL_TEST_CHECK_FOR=SECONDS` shrinks how long a send perhaps sent is looked
+for in All Mail. Their tests: the daemon's `signin::` and `outbox::`, the
+store's `drafts::a_send_stuck…`, the window's `signin::` and
+`writing::show_with_an_entry…`; screenshots `shots::what_a_notification_opens`.
 
 Each open account has a sync in the background process (`src/syncing.rs`,
 copy.md section 10): from the user's go (`start_copy`), `Runner::keep_up`
@@ -658,6 +704,27 @@ events, their buttons its `outbox` requests; `z` in a hold is `outbox`
 `writing::` (the fake answers `outbox`; a test moves an entry with an
 `Event::Outbox` and the countdown with `sending::Msg::Tick`); its
 screenshots `shots::the_places_of_writing`.
+
+`mailto:` links (daily-use.md section 6) are read by `owl_compose::mailto`
+alone (to, cc, subject, body; what else a link asked comes back by kind,
+`owl_types::LeftOut`); `draft_open {mailto}` fills a new message from it.
+The reader's `mailto:` links write from the mail's account ("Écrire à …"
+on the status line; a deceptive one, its text another domain's address,
+asks first). `hocus-owl mailto:…` (the desktop file's `Exec=hocus-owl %u`)
+is `show_window {mailto}`, then `show {mailto}` or the window started with
+`--mailto`; its De is a choice until a key is typed. Tests: owl-compose's
+`mailto::`, the daemon's `mailto::` and `drafts::a_mailto…`, the window's
+`mailto::` (fixtures `mailto/`), `shots::the_mailto_links`.
+
+Every control that shows no words says them on hover, with its key
+(section 9): the kit's icon-only controls take a `ui::Hint`; a control
+whose words show but not its key takes `.tip_key`; the keys live in
+`src/shortcut.rs`, and screen readers get them as `Node::shortcut`
+("raccourci : f"). Tab in the composer (section 10) goes through
+`composer::Spot`s: the window asks iced which field has the focus
+(`Message::ComposerKey`), a button reached is the composer's own focus
+(`ui::ringed`). Tests: `accessible::every_control…`,
+`composer::tab_goes…`, `shots::tips`.
 
 `read_only::` runs every flow of the window over the bench's Dovecot and
 ends with each HIGHESTMODSEQ and flag unchanged and the journals empty.

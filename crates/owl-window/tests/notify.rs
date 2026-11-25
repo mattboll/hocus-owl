@@ -90,6 +90,10 @@ async fn a_notification_s_click_opens_its_conversation() {
             account: Some(id("travail")),
             conversation: Some(wanted),
             activation_token: None,
+            sheet: None,
+            place: None,
+            outbox: None,
+            mailto: None,
         }))),
     )
     .await;

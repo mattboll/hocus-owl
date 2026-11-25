@@ -100,10 +100,7 @@ pub(crate) fn read<'a>(original: &Original<'a>) -> Option<Read<'a>> {
         .filter_map(|m| m.address())
         .filter_map(|url| {
             let url = url.trim();
-            let address = url
-                .get(..7)?
-                .eq_ignore_ascii_case("mailto:")
-                .then(|| &url[7..])?;
+            let address = crate::mailto::is_mailto(url).then(|| &url[7..])?;
             let address = address.split('?').next().unwrap_or_default().trim();
             (!address.is_empty()).then(|| address.to_ascii_lowercase())
         })

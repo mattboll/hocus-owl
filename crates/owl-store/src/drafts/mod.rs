@@ -14,6 +14,7 @@
 
 mod outbox;
 mod read;
+mod told;
 
 use std::collections::BTreeSet;
 use std::fmt;
@@ -40,12 +41,13 @@ pub(crate) use outbox::server_limits;
 pub use outbox::{NewSend, OutboxEntry, OutboxMoved, ServerLimits};
 pub use read::{DraftRef, DraftRow};
 pub(crate) use read::{draft, drafted_conversations, drafts, key_of, outbox};
+pub use told::{StuckSend, StuckSends, Unsent};
 
 /// Every blob drafts and the outbox name: the sweep keeps them, an erase
 /// leaves them.
 pub(crate) const BLOBS_NAMED: &str = "SELECT blob FROM draft_versions
      UNION SELECT blob FROM draft_attachments
-     UNION SELECT blob FROM outbox
+     UNION SELECT blob FROM outbox WHERE blob IS NOT NULL
      UNION SELECT blob_with_bcc FROM outbox WHERE blob_with_bcc IS NOT NULL";
 
 /// A draft's text at most, in bytes (section 4: the link's lines stop at 1

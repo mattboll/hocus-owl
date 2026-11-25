@@ -18,6 +18,11 @@
 //! After an upgrade (daily-use.md, section 3.5) the ids held open are
 //! handed to the program run next, with their account and conversation
 //! (never a subject): it takes them while the same server owns the name.
+//!
+//! The same server tells two more things the user would miss with the
+//! window closed (sections 4 and 5): an account that needs signing in
+//! again, once an episode, from its sync's state; and a send stuck or
+//! refused, once each state it reaches (the store keeps when it was told).
 
 mod bus;
 pub mod said;
@@ -26,18 +31,21 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use owl_config::Presence;
-use owl_link::NotificationsStatus;
-use owl_store::{RecordId, Telling, ToTell};
+use owl_config::{Presence, Provider};
+use owl_link::{NotificationsStatus, ShowPlace, ShowSheet};
+use owl_store::{RecordId, StuckSends, Telling, ToTell, Unsent};
 use owl_sync::Storage;
-use owl_types::{AccountId, ConversationId, Gesture, GestureKind, LocalId};
+use owl_types::{
+    AccountId, ConversationId, Gesture, GestureKind, LocalId, OutboxId, OutboxState, Reason,
+};
 use owl_words::Lang;
 use serde::{Deserialize, Serialize};
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::Instant;
 use zbus::export::futures_core::Stream;
 
-use crate::daemon::{Daemon, read};
+use crate::daemon::{Daemon, lock, read, wall_now};
+use crate::syncing::Run;
 use crate::tray::pixmap;
 use crate::windows::Showing;
 use bus::{Icon, Present, ServerProxy};
@@ -85,6 +93,16 @@ pub struct Handed {
     /// holds other ids.
     pub owner: Option<String>,
     pub open: Vec<HandedNote>,
+    /// The accounts in an episode of signing in (section 4.1), and whether
+    /// it was told: an upgrade does not tell it again.
+    #[serde(default)]
+    pub signing_in: Vec<HandedEpisode>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HandedEpisode {
+    pub account: AccountId,
+    pub told: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -105,6 +123,11 @@ pub enum HandedShows {
     Grouped,
     Undo {
         record: i64,
+    },
+    SignIn,
+    Stuck {
+        entry: OutboxId,
+        state: OutboxState,
     },
 }
 
@@ -173,6 +196,14 @@ enum Shown {
         account: AccountId,
         record: RecordId,
     },
+    /// The account needs signing in again.
+    SignIn { account: AccountId },
+    /// A send that needs the user, in the state it was told in.
+    Stuck {
+        account: AccountId,
+        entry: OutboxId,
+        state: OutboxState,
+    },
 }
 
 impl Shown {
@@ -180,9 +211,28 @@ impl Shown {
         match self {
             Shown::Conversation { account, .. }
             | Shown::Grouped { account }
-            | Shown::Undo { account, .. } => account,
+            | Shown::Undo { account, .. }
+            | Shown::SignIn { account }
+            | Shown::Stuck { account, .. } => account,
         }
     }
+
+    /// Important mail's, which only an account that notifies shows.
+    fn of_mail(&self) -> bool {
+        matches!(
+            self,
+            Shown::Conversation { .. } | Shown::Grouped { .. } | Shown::Undo { .. }
+        )
+    }
+}
+
+/// An account needing signing in again, from its sync's entering that
+/// state to its signing in (section 4.1).
+#[derive(Debug, Clone, Copy, Default)]
+struct Episode {
+    /// Told, or seen in a window focused on the account: never told again
+    /// in this episode.
+    told: bool,
 }
 
 /// The session's bus, and the server's proxy on it.
@@ -248,6 +298,8 @@ struct Notifier {
     /// The short notifications to close, and when.
     closing: Vec<(Instant, u32)>,
     icons: HashMap<String, Icon>,
+    /// The accounts that need signing in again.
+    episodes: HashMap<AccountId, Episode>,
 }
 
 /// Follows the stores and the desktop's server until the process stops,
@@ -257,6 +309,7 @@ pub async fn run(daemon: Arc<Daemon>, address: Option<String>, handed: Option<Ha
         return;
     };
     let mut wake = daemon.wake.subscribe();
+    let mut runs = daemon.runs.subscribe();
     let (desktop, mut signals) = match address {
         Some(address) => connect(&address).await,
         None => (None, Signals::none()),
@@ -275,6 +328,7 @@ pub async fn run(daemon: Arc<Daemon>, address: Option<String>, handed: Option<Ha
         last_pass: None,
         closing: Vec::new(),
         icons: HashMap::new(),
+        episodes: HashMap::new(),
     };
     notifier.server_changed().await;
     if let Some(handed) = handed {
@@ -289,8 +343,14 @@ pub async fn run(daemon: Arc<Daemon>, address: Option<String>, handed: Option<Ha
                 }
                 notifier.due();
             }
+            changed = runs.changed() => {
+                if changed.is_err() {
+                    return;
+                }
+                notifier.due();
+            }
             command = commands.recv() => match command {
-                Some(Command::Looked(account)) => notifier.close_account(&account).await,
+                Some(Command::Looked(account)) => notifier.looked(&account).await,
                 Some(Command::Stop(done)) => {
                     notifier.close_all().await;
                     let _ = done.send(());
@@ -434,6 +494,11 @@ impl Notifier {
                     },
                     Shown::Grouped { .. } => HandedShows::Grouped,
                     Shown::Undo { record, .. } => HandedShows::Undo { record: record.0 },
+                    Shown::SignIn { .. } => HandedShows::SignIn,
+                    Shown::Stuck { entry, state, .. } => HandedShows::Stuck {
+                        entry: *entry,
+                        state: *state,
+                    },
                 },
             })
             .collect();
@@ -444,6 +509,14 @@ impl Notifier {
         Handed {
             owner: self.owner.clone(),
             open,
+            signing_in: self
+                .episodes
+                .iter()
+                .map(|(account, episode)| HandedEpisode {
+                    account: account.clone(),
+                    told: episode.told,
+                })
+                .collect(),
         }
     }
 
@@ -451,6 +524,12 @@ impl Notifier {
     /// owns the name: its ids are this one's to close. A short note's
     /// Annuler is closed after its time, from now.
     fn take_over(&mut self, handed: Handed) {
+        // The episodes are the account's, whatever the server: an upgrade
+        // does not tell one again (section 4.1).
+        for episode in handed.signing_in {
+            self.episodes
+                .insert(episode.account, Episode { told: episode.told });
+        }
         if handed.owner.is_none() || handed.owner != self.owner {
             tracing::info!("the notifications handed over are another server's: left alone");
             return;
@@ -471,6 +550,12 @@ impl Notifier {
                     body: String::new(),
                 },
                 HandedShows::Grouped => Shown::Grouped { account },
+                HandedShows::SignIn => Shown::SignIn { account },
+                HandedShows::Stuck { entry, state } => Shown::Stuck {
+                    account,
+                    entry,
+                    state,
+                },
                 HandedShows::Undo { record } => {
                     self.closing.push((Instant::now() + UNDO_FOR, note.id));
                     Shown::Undo {
@@ -502,17 +587,33 @@ impl Notifier {
             .filter(|(a, _)| a.presence == Presence::Notify && !a.kept)
             .map(|(a, _)| a.id.clone())
             .collect();
-        // An account that stopped notifying, or left: its notifications go.
+        let open_accounts: HashSet<AccountId> = accounts
+            .iter()
+            .filter(|(a, _)| !a.kept)
+            .map(|(a, _)| a.id.clone())
+            .collect();
+        // An account that stopped notifying: its mail's notifications go;
+        // one removed, or kept, all of them.
         let stopped: Vec<u32> = self
             .open
             .iter()
-            .filter(|(_, shown)| !notifying.contains(shown.account()))
+            .filter(|(_, shown)| {
+                !open_accounts.contains(shown.account())
+                    || (shown.of_mail() && !notifying.contains(shown.account()))
+            })
             .map(|(id, _)| *id)
             .collect();
         for id in stopped {
             self.close(id).await;
         }
+        self.episodes
+            .retain(|account, _| open_accounts.contains(account));
         let many = notifying.len() > 1;
+        let sending = accounts
+            .iter()
+            .filter(|(a, _)| !a.kept && self.daemon.network.submission(a).is_some())
+            .count()
+            > 1;
         let now = Instant::now();
         for (settings, _) in accounts {
             if settings.kept {
@@ -521,6 +622,7 @@ impl Notifier {
             let Ok((writer, _)) = self.daemon.writer(&settings.id) else {
                 continue;
             };
+            self.signing_in(&settings, &writer).await;
             let seq = *writer.seq().borrow();
             let overdue = self
                 .waiting
@@ -551,8 +653,141 @@ impl Notifier {
                 Err(owl_sync::Gone) => continue,
             };
             self.tell(&settings, telling, many).await;
+            let open = self.stuck_of(&id);
+            let stuck = writer
+                .run(move |store| store.take_stuck_sends(at, &open))
+                .await;
+            match stuck {
+                Ok(Ok(stuck)) => self.tell_stuck(&settings, stuck, sending).await,
+                Ok(Err(e)) => {
+                    tracing::error!(account = %id, error = %e, "looking for sends to tell");
+                }
+                Err(owl_sync::Gone) => {}
+            }
         }
         self.told();
+    }
+
+    /// An account that needs signing in again (section 4.1): told once
+    /// an episode, when it notifies or something of the user's waits on
+    /// it, and no window is focused on it; the episode ends when it signs
+    /// in again, and its notification goes.
+    async fn signing_in(&mut self, settings: &owl_config::Account, writer: &crate::writer::Writer) {
+        let id = &settings.id;
+        let reason = match self.daemon.running(id).map(|r| r.run) {
+            Some(Run::NeedsSignIn(words)) => words.reason().filter(|r| said::tells_sign_in(*r)),
+            Some(Run::Copying | Run::Paused | Run::Limited { .. } | Run::UpToDate) => {
+                if self.episodes.remove(id).is_some() {
+                    tracing::info!(account = %id, "signed in again: its notification goes");
+                    if let Some(open) = self.sign_in_id(id) {
+                        self.close(open).await;
+                    }
+                }
+                return;
+            }
+            // Trying, or another state between: the episode goes on.
+            _ => None,
+        };
+        let Some(reason) = reason else {
+            return;
+        };
+        let episode = self.episodes.entry(id.clone()).or_insert_with(|| {
+            tracing::info!(account = %id, "the account needs signing in again");
+            Episode::default()
+        });
+        // A window on it says it in its banner.
+        if self.daemon.windows.focused_on(id) {
+            episode.told = true;
+        }
+        let told = episode.told;
+        let open = self.sign_in_id(id);
+        if told && (open.is_none() || settings.presence != Presence::OnDemand) {
+            return;
+        }
+        let unsent = match writer.run(|store| store.unsent()).await {
+            Ok(Ok(unsent)) => unsent,
+            Ok(Err(e)) => {
+                tracing::error!(account = %id, error = %e, "counting what waits on the account");
+                return;
+            }
+            Err(owl_sync::Gone) => return,
+        };
+        if let Some(open) = open {
+            // Turned "À la demande" with nothing waiting: it never interrupts.
+            if !unsent.any() {
+                self.close(open).await;
+            }
+            return;
+        }
+        if settings.presence != Presence::Notify && !unsent.any() {
+            return;
+        }
+        if let Some(episode) = self.episodes.get_mut(id) {
+            episode.told = true;
+        }
+        if self.present.is_none() {
+            tracing::info!(account = %id, "not notified: no notification server");
+            return;
+        }
+        self.tell_sign_in(settings, reason, unsent).await;
+    }
+
+    async fn tell_sign_in(
+        &mut self,
+        settings: &owl_config::Account,
+        reason: Reason,
+        unsent: Unsent,
+    ) {
+        let gmail = settings.provider == Provider::Gmail;
+        let note = said::sign_in(&settings.name, reason, gmail, unsent, self.lang);
+        let icon = self.icon(settings.colour.as_str());
+        let shown = Shown::SignIn {
+            account: settings.id.clone(),
+        };
+        self.send(&note, 0, &icon, true, shown).await;
+    }
+
+    /// One account's sends stuck: those moved on closed, the new told
+    /// unless a window shows the account.
+    async fn tell_stuck(&mut self, settings: &owl_config::Account, stuck: StuckSends, many: bool) {
+        let id = &settings.id;
+        for entry in stuck.done {
+            let open = self.open.iter().find_map(|(n, shown)| match shown {
+                Shown::Stuck {
+                    account, entry: e, ..
+                } if account == id && *e == entry => Some(*n),
+                _ => None,
+            });
+            if let Some(open) = open {
+                self.close(open).await;
+            }
+        }
+        if stuck.tell.is_empty() {
+            return;
+        }
+        let held = if self.daemon.windows.focused_on(id) {
+            Some("a window shows the account")
+        } else if self.present.is_none() {
+            Some("no notification server")
+        } else {
+            None
+        };
+        if let Some(why) = held {
+            tracing::info!(account = %id, sends = stuck.tell.len(), "not notified: {why}");
+            return;
+        }
+        let gmail = settings.provider == Provider::Gmail;
+        let account = many.then_some(settings.name.as_str());
+        let icon = self.icon(settings.colour.as_str());
+        for send in stuck.tell {
+            let note = said::stuck(&send, account, gmail, self.lang);
+            let shown = Shown::Stuck {
+                account: id.clone(),
+                entry: send.entry,
+                state: send.state,
+            };
+            self.send(&note, 0, &icon, true, shown).await;
+        }
     }
 
     /// One account's look: the done closed, the new told unless something
@@ -655,6 +890,15 @@ impl Notifier {
         }
     }
 
+    /// A window focused on `account`: he looks. Its notifications go, and
+    /// its sign-in, if it needs one, is told by the window's banner.
+    async fn looked(&mut self, account: &AccountId) {
+        if let Some(episode) = self.episodes.get_mut(account) {
+            episode.told = true;
+        }
+        self.close_account(account).await;
+    }
+
     /// The account's notifications, closed: he looks at its mail.
     async fn close_account(&mut self, account: &AccountId) {
         let ids: Vec<u32> = self
@@ -723,16 +967,39 @@ impl Notifier {
                     account: Some(account.clone()),
                     conversation: Some(conversation),
                     token,
+                    ..Showing::default()
                 });
-                self.close_account(&account).await;
+                self.looked(&account).await;
             }
             (key::OPEN, Shown::Grouped { account }) => {
                 self.daemon.windows.show(Showing {
                     account: Some(account.clone()),
-                    conversation: None,
                     token,
+                    ..Showing::default()
                 });
-                self.close_account(&account).await;
+                self.looked(&account).await;
+            }
+            // Both open the window on the account, its reconnecting sheet
+            // over it (section 4.2).
+            (key::OPEN | key::RECONNECT, Shown::SignIn { account }) => {
+                self.daemon.windows.show(Showing {
+                    account: Some(account.clone()),
+                    token,
+                    sheet: Some(ShowSheet::Reconnect),
+                    ..Showing::default()
+                });
+                self.looked(&account).await;
+            }
+            // Boîte d'envoi, the entry's bar first (section 5.2).
+            (key::OPEN, Shown::Stuck { account, entry, .. }) => {
+                self.daemon.windows.show(Showing {
+                    account: Some(account.clone()),
+                    token,
+                    place: Some(ShowPlace::Outbox),
+                    outbox: Some(entry),
+                    ..Showing::default()
+                });
+                self.looked(&account).await;
             }
             (
                 key @ (key::LATER | key::ARCHIVE),
@@ -819,6 +1086,30 @@ impl Notifier {
             .collect()
     }
 
+    /// The notification saying `account` needs signing in.
+    fn sign_in_id(&self, account: &AccountId) -> Option<u32> {
+        self.open.iter().find_map(|(id, s)| match s {
+            Shown::SignIn { account: a } if a == account => Some(*id),
+            _ => None,
+        })
+    }
+
+    /// The sends of `account` told and still shown, with the state they
+    /// were told in.
+    fn stuck_of(&self, account: &AccountId) -> Vec<(OutboxId, OutboxState)> {
+        self.open
+            .values()
+            .filter_map(|s| match s {
+                Shown::Stuck {
+                    account: a,
+                    entry,
+                    state,
+                } if a == account => Some((*entry, *state)),
+                _ => None,
+            })
+            .collect()
+    }
+
     /// The notification open for a conversation.
     fn conversation_id(&self, account: &AccountId, conversation: ConversationId) -> Option<u32> {
         self.open.iter().find_map(|(id, s)| match s {
@@ -868,13 +1159,6 @@ fn rgb(colour: &str) -> [u8; 3] {
     }
 }
 
-fn wall_now() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs() as i64)
-        .unwrap_or(0)
-}
-
 async fn sleep_until(at: Option<Instant>) {
     match at {
         Some(at) => tokio::time::sleep_until(at).await,
@@ -890,10 +1174,6 @@ async fn next<S: Stream + Unpin>(stream: &mut Option<S>) -> Option<S::Item> {
         }
         None => std::future::pending().await,
     }
-}
-
-fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 #[cfg(test)]

@@ -37,7 +37,8 @@ fn refused(bench: &Bench, args: &[&str]) -> (Option<i32>, String) {
 }
 
 /// Section 15: the window replaced the developer commands and the copy's
-/// pause; the usage holds the window, `status`, `check` and `mcp`.
+/// pause; the usage holds the window (alone, and on a `mailto:` link),
+/// `status`, `check` and `mcp`.
 #[test]
 fn the_usage_is_the_window_status_check_and_mcp() {
     let bench = Bench::new();
@@ -57,7 +58,11 @@ fn the_usage_is_the_window_status_check_and_mcp() {
             }
         })
         .collect();
-    assert_eq!(commands, ["", "status", "check", "mcp"], "{usage}");
+    assert_eq!(
+        commands,
+        ["", "mailto:…", "status", "check", "mcp"],
+        "{usage}"
+    );
     assert!(
         !usage.contains("dev") && !usage.contains("pause"),
         "{usage}"

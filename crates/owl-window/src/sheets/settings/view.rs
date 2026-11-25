@@ -206,7 +206,12 @@ impl Settings {
         s = s.push_maybe(self.refused(looks, Part::Apart));
         let mut senders = row![].spacing(6).align_y(Alignment::Center).extend(
             settings.set_apart_senders.iter().map(|sender| {
-                ui::chip::removable(look, sender.clone(), on(Msg::DropSender(sender.clone())))
+                ui::chip::removable(
+                    look,
+                    sender.clone(),
+                    owl_words::composer::remove(lang, sender),
+                    on(Msg::DropSender(sender.clone())),
+                )
             }),
         );
         senders = senders

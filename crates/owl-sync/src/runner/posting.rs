@@ -243,7 +243,12 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
         if entry.state != OutboxState::Queued {
             return Ok(());
         }
-        let blob = entry.blob.clone();
+        // Only an ended entry's bytes are ever pruned: a queued one has them.
+        let Some(blob) = entry.blob.clone() else {
+            tracing::error!(entry = id.0, "a queued outbox entry without its bytes");
+            book.account_until = Some(Instant::now() + sched.retry_error);
+            return Ok(());
+        };
         let Some(bytes) = self.storage.run(move |s| s.draft_blob(&blob)).await?? else {
             // Missing or altered: never something else than what the user
             // sent. The store's check says it; the entry waits.

@@ -7,8 +7,8 @@ use owl_config::{Colour, Presence, SignInMethod};
 use owl_link::{
     AccountStatus, AddAccount, Answer, AppPassword, BudgetStatus, ClientLine, CopyAction,
     CopyStatus, Event, GestureAnswer, GestureEvent, GestureState, Hello, PROTOCOL, Phase, Problem,
-    Request, ServerLine, Speaker, StatusAnswer, StoreAt, SubscribeAnswer, SyncState, SyncStatus,
-    UndoAnswer, Unread, VERSION, Welcome, WireStatus, answer_as, code,
+    Request, ServerLine, ShowPlace, ShowSheet, Speaker, StatusAnswer, StoreAt, SubscribeAnswer,
+    SyncState, SyncStatus, UndoAnswer, Unread, VERSION, Welcome, WireStatus, answer_as, code,
 };
 use owl_link::{DesktopAccount, DesktopAccountsAnswer, GoogleKind, SurveyEvent};
 use owl_link::{
@@ -147,7 +147,10 @@ fn requests() -> Vec<Request> {
             account: account("perso"),
             message: LocalId(4512),
         },
-        Request::ShowWindow { account: None },
+        Request::ShowWindow {
+            account: None,
+            mailto: None,
+        },
         // Sprint 8's (daily-use.md, section 1.8).
         Request::WindowState {
             focused: true,
@@ -166,6 +169,20 @@ fn requests() -> Vec<Request> {
             conversation: Some(ConversationId::Thread(ThreadId(1832))),
             message: Some(LocalId(4512)),
             draft: None,
+            mailto: None,
+        },
+        // Sprint 8's (daily-use.md, section 6).
+        Request::DraftOpen {
+            account: account("perso"),
+            mode: DraftMode::New,
+            conversation: None,
+            message: None,
+            draft: None,
+            mailto: Some("mailto:ada@example.com?subject=Bonjour&bcc=x@example.com".to_owned()),
+        },
+        Request::ShowWindow {
+            account: None,
+            mailto: Some("mailto:ada@example.com".to_owned()),
         },
         Request::DraftSave {
             account: account("travail"),
@@ -250,6 +267,14 @@ fn answers() -> Vec<Value> {
             wire: Some(WireStatus {
                 sent: [("UID FETCH".to_owned(), 12)].into(),
                 ..WireStatus::default()
+            }),
+            pruned: Some(owl_link::PrunedStatus {
+                at: "2026-11-25T08:00:00Z".to_owned(),
+                seconds_ago: 7_200,
+                records: 1_204,
+                changes: 40_000,
+                drafts: 3,
+                bytes: 41_000_000,
             }),
         }],
         reader_refused: Some(1),
@@ -399,11 +424,19 @@ fn every_server_line_reads_back() {
             account: None,
             conversation: None,
             activation_token: None,
+            sheet: None,
+            place: None,
+            outbox: None,
+            mailto: None,
         }),
         ServerLine::Event(Event::Show {
             account: Some(account("travail")),
             conversation: Some(ConversationId::Thread(ThreadId(1832))),
             activation_token: Some("gnome-shell/hocus-owl/2-12345_TIME0".to_owned()),
+            sheet: None,
+            place: None,
+            outbox: None,
+            mailto: None,
         }),
         ServerLine::Event(Event::Close),
         ServerLine::Event(Event::Upgrading {
@@ -464,6 +497,10 @@ fn the_window_s_state_and_show_lines_read() {
             account: Some(account("travail")),
             conversation: None,
             activation_token: None,
+            sheet: None,
+            place: None,
+            outbox: None,
+            mailto: None,
         })))
     );
     assert_eq!(
@@ -474,7 +511,51 @@ fn the_window_s_state_and_show_lines_read() {
             account: Some(account("travail")),
             conversation: Some(ConversationId::Thread(ThreadId(1832))),
             activation_token: Some("x-1".to_owned()),
+            sheet: None,
+            place: None,
+            outbox: None,
+            mailto: None,
         })))
+    );
+    // A notification's click: a sign-in's sheet, a stuck send's entry
+    // (daily-use.md, sections 4.6 and 5.3).
+    assert_eq!(
+        ServerLine::parse(r#"{"event": "show", "account": "perso", "sheet": "reconnect"}"#),
+        Ok(Some(ServerLine::Event(Event::Show {
+            account: Some(account("perso")),
+            conversation: None,
+            activation_token: None,
+            sheet: Some(ShowSheet::Reconnect),
+            place: None,
+            outbox: None,
+            mailto: None,
+        })))
+    );
+    let stuck = Event::Show {
+        account: Some(account("travail")),
+        conversation: None,
+        activation_token: None,
+        sheet: None,
+        place: Some(ShowPlace::Outbox),
+        outbox: Some(OutboxId(7)),
+        mailto: None,
+    };
+    assert_eq!(
+        ServerLine::Event(stuck.clone()).to_line(),
+        r#"{"account":"travail","event":"show","outbox":7,"place":"outbox"}"#
+    );
+    assert_eq!(
+        ServerLine::parse(r#"{"event": "show", "account": "x", "place": "set-apart"}"#)
+            .ok()
+            .flatten()
+            .map(|line| matches!(
+                line,
+                ServerLine::Event(Event::Show {
+                    place: Some(ShowPlace::SetApart),
+                    ..
+                })
+            )),
+        Some(true)
     );
     // The tray's click on a window that has the keyboard (#133).
     assert_eq!(

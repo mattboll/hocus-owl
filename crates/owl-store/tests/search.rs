@@ -241,25 +241,10 @@ fn the_folding_is_recorded() {
     assert_eq!(recorded, FOLD_VERSION);
 }
 
-/// The search's budget (search-mcp.md, section 3; decision 0004), the
-/// user's and an agent's (#51): a common word, its counts and first page,
-/// under 100 ms at 150,000 messages and under 300 ms at a million, warm, on
-/// spike 9's corpus. A benchmark, run
-/// on purpose, on a quiet machine:
-///
-/// ```sh
-/// OWL_BUDGET_MESSAGES=150000 taskset -c 0-3 cargo nextest run -p owl-store \
-///     search::budget --run-ignored only --no-capture
-/// ```
-#[test]
-#[ignore = "a benchmark, run on purpose"]
-fn budget() {
-    let n: u64 = std::env::var("OWL_BUDGET_MESSAGES")
-        .ok()
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(150_000);
-    let corpus = Corpus::new();
-    let bench = Bench::new();
+/// Spike 9's corpus of `n` messages in `bench`'s store, as the copy's
+/// first phase writes them, with the text the second would add: what the
+/// budgets run on. How long it took.
+pub(crate) fn spike_9_store(bench: &Bench, corpus: &Corpus, n: u64) -> (Store, Duration) {
     let mut store = bench.open();
     store
         .mailboxes_listed(&[Listed {
@@ -344,7 +329,29 @@ fn budget() {
         }
         first = last + 1;
     }
-    let indexed = started.elapsed();
+    (store, started.elapsed())
+}
+
+/// The search's budget (search-mcp.md, section 3; decision 0004), the
+/// user's and an agent's (#51): a common word, its counts and first page,
+/// under 100 ms at 150,000 messages and under 300 ms at a million, warm, on
+/// spike 9's corpus. A benchmark, run
+/// on purpose, on a quiet machine:
+///
+/// ```sh
+/// OWL_BUDGET_MESSAGES=150000 taskset -c 0-3 cargo nextest run -p owl-store \
+///     search::budget --run-ignored only --no-capture
+/// ```
+#[test]
+#[ignore = "a benchmark, run on purpose"]
+fn budget() {
+    let n: u64 = std::env::var("OWL_BUDGET_MESSAGES")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(150_000);
+    let corpus = Corpus::new();
+    let bench = Bench::new();
+    let (store, indexed) = spike_9_store(&bench, &corpus, n);
     bench
         .sql()
         .execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")

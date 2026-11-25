@@ -317,6 +317,9 @@ no_notifications = "Notifications : aucun serveur"
 process = "Processus de fond {version}, PID {pid}, {program}"
 process_service = "Processus de fond {version}, PID {pid}, {program}, service systemd"
 restarting = "Redémarre en {version} : finit d’abord ce qui est en cours."
+pruned = "Élagué il y a {ago} : {records}, {drafts}, {size}."
+pruned_records = { one = "{count} enregistrement", other = "{count} enregistrements" }
+pruned_drafts = { one = "{count} brouillon", other = "{count} brouillons" }
 
 [query]
 empty = "Tape un mot ou un filtre."
@@ -412,9 +415,9 @@ months = { one = "{n} mois", other = "{n} mois" }
 years = { one = "{n} an", other = "{n} ans" }
 
 [tray]
-important = { one = "{name} : {n} important non lu", other = "{name} : {n} importants non lus" }
-unread = { one = "{name} : {n} non lu", other = "{name} : {n} non lus" }
-all_read = "{name} : tout est lu"
+new = { one = "{name} : {n} nouveau", other = "{name} : {n} nouveaux" }
+of_them_important = { one = ", dont {n} important", other = ", dont {n} importants" }
+nothing_new = "{name} : rien de nouveau"
 
 # Les notifications du bureau (daily-use.md, section 1) : leurs boutons, la
 # petite qui suit un bouton, celle de plusieurs mails d’un coup.
@@ -427,6 +430,24 @@ back_tomorrow = "Revient demain {time}"
 archived = "Lue et rangée"
 many = { one = "{name} : {n} mail important", other = "{name} : {n} mails importants" }
 senders_more = { one = "{names} et {n} autre", other = "{names} et {n} autres" }
+# Une connexion qui expire (daily-use.md, section 4.2) : le compte, la
+# raison sans adresse, ce qui attend.
+sign_in = "{name} : à reconnecter"
+sign_in_goa_attention = "Google demande de te reconnecter, dans les comptes en ligne de GNOME."
+sign_in_goa_missing = "Le compte n’est plus dans les comptes en ligne de GNOME."
+sign_in_goa_mail_off = "Le courrier est coupé pour ce compte dans les comptes en ligne de GNOME."
+sign_in_password_refused = "{service} a refusé son mot de passe d’application."
+sign_in_app_password_required = "{service} demande un mot de passe d’application."
+gestures_wait = { one = "{n} geste attend.", other = "{n} gestes attendent." }
+sends_wait = { one = "{n} message attend.", other = "{n} messages attendent." }
+both_wait = "{sends} et {gestures} attendent."
+reconnect = "Se reconnecter"
+# Un serveur autre que Gmail, en début de phrase.
+server = "Le serveur"
+# Un envoi bloqué (section 5.2) : jamais les mots du serveur.
+stuck = "Pas parti : ton message à {to}"
+stuck_refused = "{service} l’a refusé."
+stuck_not_found = "Pas trouvé dans Envoyés : sans doute pas parti."
 
 [window]
 search = "Chercher"
@@ -436,6 +457,8 @@ reconnecting = "Nouvel essai toutes les 2 secondes."
 daemon_not_started = "Le processus de fond de hocus-owl n’a pas démarré"
 retry = "Réessayer"
 step = "{at} sur {of}"
+# La flèche en haut de la fenêtre étroite (daily-use.md, section 9).
+back = "Revenir à la liste"
 
 # Les listes (window-reading.md, section 5) : leurs noms (aussi les
 # places de la barre de côté) et ce que dit une ligne.
@@ -517,6 +540,10 @@ link_shows = "Le texte affiche"
 link_leads = "Il mène à"
 open_anyway = "Ouvrir quand même dans le navigateur"
 do_not_open = "Ne pas ouvrir"
+# Les liens mailto: (daily-use.md, section 6.2).
+write_to = "Écrire à {who}"
+write_anyway = "Écrire quand même"
+mailto_malformed = "Ce lien mailto: est mal formé"
 headers_only = "Seul son en-tête est copié."
 fetch_now = "Le copier maintenant"
 damaged = "Ce mail est abîmé : des parties peuvent manquer"
@@ -587,6 +614,8 @@ columns = { one = "{n} colonne", other = "{n} colonnes" }
 attachment = "pièce jointe {name}"
 enter = "Entrée"
 escape = "Échap"
+# La touche d’une commande, dans sa description (daily-use.md, section 9).
+shortcut = "raccourci : {key}"
 space = "Espace"
 
 # La feuille des raccourcis, sur `?` (window-reading.md, section 12) : ses
@@ -634,6 +663,8 @@ close_composer = "fermer le message, gardé en brouillon"
 # barre du lot, les outils d’une ligne et du lecteur, les états sur place.
 [triage]
 check = "Cocher {who}"
+# L’infobulle d’une case (daily-use.md, section 9).
+check_tip = "Cocher"
 check_all = "Tout cocher"
 uncheck_all = "Tout décocher"
 newest = "les 10 000 plus récentes"
@@ -790,6 +821,15 @@ server_gmail = "Gmail"
 server_other = "le serveur"
 discarded = "Brouillon supprimé"
 named = "Brouillon"
+# Un nouveau message d’un lien mailto: (daily-use.md, section 6) : ce qu’il
+# demandait sans l’avoir, par sorte ; De au choix, venu du bureau.
+left_out = "Pas repris de ce lien : {what}"
+left_attachment = "une pièce jointe"
+left_bcc = "une copie cachée"
+left_from = "un expéditeur"
+left_headers = "d’autres en-têtes"
+write_from = "Écrire depuis"
+from_choice = "De : {account}, à choisir"
 
 # Brouillons (writing.md, section 8) : ses lignes, leur puce.
 [drafts]

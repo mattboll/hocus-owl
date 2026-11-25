@@ -149,6 +149,37 @@ impl GoaSignIn {
             None => Err(None),
         }
     }
+
+    /// Whether GNOME's accounts would give `who` a token now, by its flags
+    /// alone (no token is asked): what a repaired account is told by
+    /// (daily-use.md, section 4.4).
+    pub async fn standing(&self, who: &Who<'_>) -> GoaStanding {
+        match self.lookup(who).await {
+            Ok((_, found)) if found.mail_disabled || found.attention_needed => {
+                GoaStanding::Refusing {
+                    path: found.path.to_string(),
+                }
+            }
+            Ok((_, found)) => GoaStanding::Fine {
+                path: found.path.to_string(),
+            },
+            Err(None) => GoaStanding::Missing,
+            Err(Some(_)) => GoaStanding::Unanswered,
+        }
+    }
+}
+
+/// What GNOME's accounts say of an account now, by its flags.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum GoaStanding {
+    /// There, mail on, no attention needed: its object's path.
+    Fine { path: String },
+    /// There, but mail off or attention needed.
+    Refusing { path: String },
+    /// No Google account for the address.
+    Missing,
+    /// GNOME's accounts could not be asked.
+    Unanswered,
 }
 
 /// A Google account of GNOME's, as the add sheet lists it.
@@ -228,26 +259,77 @@ impl std::fmt::Debug for GoaChanges {
     }
 }
 
+/// What a change of GNOME's accounts touched.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Touched {
+    /// An account's object, by its path: its properties changed, or its
+    /// interfaces were added or removed.
+    Account(String),
+    /// GNOME's accounts started or stopped.
+    Owner,
+    /// A signal under GNOME's path that names no account.
+    Other,
+}
+
 impl GoaChanges {
     /// The next change; false once the bus is gone.
     pub async fn next(&mut self) -> bool {
+        self.next_touched().await.is_some()
+    }
+
+    /// The next change, and what it touched; `None` once the bus is gone.
+    pub async fn next_touched(&mut self) -> Option<Touched> {
+        use std::task::Poll;
         use zbus::export::futures_core::Stream;
         std::future::poll_fn(|cx| {
-            let accounts = std::pin::Pin::new(&mut self.accounts).poll_next(cx);
-            let owner = std::pin::Pin::new(&mut self.owner).poll_next(cx);
-            match (accounts, owner) {
-                (std::task::Poll::Ready(Some(_)), _) | (_, std::task::Poll::Ready(Some(_))) => {
-                    std::task::Poll::Ready(true)
-                }
-                (std::task::Poll::Ready(None), _) | (_, std::task::Poll::Ready(None)) => {
-                    std::task::Poll::Ready(false)
-                }
-                _ => std::task::Poll::Pending,
+            match std::pin::Pin::new(&mut self.owner).poll_next(cx) {
+                Poll::Ready(Some(_)) => return Poll::Ready(Some(Touched::Owner)),
+                Poll::Ready(None) => return Poll::Ready(None),
+                Poll::Pending => {}
+            }
+            match std::pin::Pin::new(&mut self.accounts).poll_next(cx) {
+                Poll::Ready(Some(Ok(message))) => Poll::Ready(Some(touched(&message))),
+                Poll::Ready(Some(Err(_))) => Poll::Ready(Some(Touched::Other)),
+                Poll::Ready(None) => Poll::Ready(None),
+                Poll::Pending => Poll::Pending,
             }
         })
         .await
     }
 }
+
+/// The account a signal under GNOME's path is about: the object it comes
+/// from, or the one its object manager added or removed.
+fn touched(message: &zbus::Message) -> Touched {
+    let header = message.header();
+    let member = header.member().map(|m| m.as_str().to_owned());
+    let added_or_removed = matches!(
+        member.as_deref(),
+        Some("InterfacesAdded" | "InterfacesRemoved")
+    );
+    if added_or_removed {
+        return match message
+            .body()
+            .deserialize::<(OwnedObjectPath, Vec<String>)>()
+        {
+            Ok((path, _)) => Touched::Account(path.to_string()),
+            Err(_) => match message
+                .body()
+                .deserialize::<(OwnedObjectPath, Interfaces)>()
+            {
+                Ok((path, _)) => Touched::Account(path.to_string()),
+                Err(_) => Touched::Other,
+            },
+        };
+    }
+    match header.path() {
+        Some(path) if path.as_str() != GOA_PATH => Touched::Account(path.to_string()),
+        _ => Touched::Other,
+    }
+}
+
+/// `InterfacesAdded`'s second argument: interfaces and their properties.
+type Interfaces = HashMap<String, HashMap<String, OwnedVariant>>;
 
 impl SignIn for GoaSignIn {
     async fn credentials(&self, who: &Who<'_>) -> SignInOutcome {

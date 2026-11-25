@@ -222,6 +222,17 @@ impl Node {
         self
     }
 
+    /// The key that does the same, after its description: "raccourci : f"
+    /// (daily-use.md, section 9).
+    pub fn shortcut(mut self, lang: owl_words::Lang, key: &str) -> Self {
+        let said = owl_words::a11y::shortcut(lang, key);
+        self.description = Some(match self.description.take() {
+            Some(before) => super::join(&[&before, &said]),
+            None => said,
+        });
+        self
+    }
+
     pub fn value(mut self, value: impl Into<String>) -> Self {
         self.value = Some(value.into());
         self

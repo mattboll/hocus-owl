@@ -6,12 +6,12 @@ end). Sections 2, **The package** (#137), and 3, **Starting with the
 session, and after an upgrade** (#138), one lot: approved, their
 choices the maintainer's (2026-11-25, "Choices, confirmed (sections 2
 and 3)"). Sections 1 to 3 are coded. Sections 4 to 13 (#136, 2026-11-25),
-**proposed** for the maintainer's approval with the mockup's "Au Sprint
-8" view; his choices of 2026-11-25 are in "Choices, confirmed (sections
-4 to 12)", the owl's still open in "Choices to confirm (section 8)": a
+approved with the mockup's "Au Sprint 8" view; his choices of 2026-11-25
+are in "Choices, confirmed (sections 4 to 12)", and the owl is kept as
+it is (section 8, 2026-11-26): a
 sign-in that expires (4, S4, #141), a send stuck while the window is
 closed (5, #142), `mailto:` links and the desktop's handler (6, #143),
-the owl's dot saying what is new (7, #132), the owl at small sizes (8,
+the owl's dot saying what is new (7, #132), the owl kept as it is (8,
 #82), tooltips (9, #130), Tab in the composer (10, #131), pruning (11,
 #144), the test account and the acceptance (12, #145), the mockup (13).
 Quiet hours and focus (S11) were dropped on 2026-11-25. Tickets:
@@ -930,7 +930,7 @@ says it); `unknown` and `checking` on Gmail, which settle in minutes.
 **Every account**, whatever its mode: a send is never "on demand".
 **None while a window is focused on that account** (its bar says it).
 **Once per state reached**: the store keeps when an entry was told
-(`outbox.told_at`, cleared when the entry moves; migration 0012, only
+(`outbox.told_at`, cleared when the entry moves; migration 0011, only
 adds), so a restart never tells it twice, and an entry sent again (Renvoyer) and not found again
 is told again.
 
@@ -1104,7 +1104,7 @@ Kept across restarts, so a reboot does not hide what came: each store's
 looks and written by each writer once a minute at most, the last one
 always before it stops; and `messages.arrived_at` (UTC), written when keeping
 up stores a message in the inbox or Plus tard brings it back (migration
-0011, only adds; existing rows NULL: nothing old is new). This replaces
+0012, only adds; existing rows NULL: nothing old is new). This replaces
 section 3.5's handover of "each account's new since": the store keeps
 it.
 
@@ -1130,78 +1130,14 @@ layer:
 | Restart | the daemon restarted: the same dot; `looked_at` kept |
 | Words | each tooltip line, French and English |
 
-## 8. The owl, at small sizes (#82)
+## 8. The owl, at small sizes (#82): kept as it is
 
-The tray's owl (#66) is the window header's line drawing, 1.7 units of
-stroke on a 24-unit grid: at 16 px its strokes are 1.1 px, its eyes'
-rings merge into a smudge, and its light lines vanish on a light bar
-(the dark halo smudges instead). The maintainer's call (2026-11-22):
-rework the mark itself, not only its tray rendering.
-
-| Scenario | What this section gives it |
-|---|---|
-| S5 | An owl he recognises at 16 px on his own bar, light or dark, with its dot |
-
-### 8.1 What any variant follows
-
-- **One mark** everywhere: the tray (16, 22, 24, 32, 48 px), the
-  window's header tile (28 px, on the account's colour), the
-  notifications' icon (48 px, on the account's colour, section 1.3), the
-  launcher's icon (`packaging/icons/`, 16 to 256 px and the SVG).
-- **Filled shapes, not strokes**; no part under 2 px at 16 px (3 units).
-- **Its own contrast**: a tray's pixmap cannot know the bar's colour,
-  so the mark carries a dark rim, or a tile of its own, and reads on
-  `#FFFFFF` and on `#0E111C` alike.
-- **The dot's corner** (top right, a disc of 4.2 units and a clear ring
-  of 1.5) holds nothing the mark needs. The dot gets a 1-unit rim of a
-  darker shade of its colour: the blue dot alone is 2:1 on a white bar.
-- Drawn per size by `tray/pixmap.rs`'s coverage code (filled discs and
-  polygons by distance, no drawing library in the background process),
-  from the same shapes as the SVG.
-
-### 8.2 The variants
-
-The first round (A "La pastille", B "La silhouette", C "Les yeux") was
-turned down on 2026-11-25: A recalls an existing logo, B does not read
-pixel by pixel at 16 px and its tile recalls others; C's principle, the
-eyes alone, is kept, its drawing not. The second round gives the eyes a
-character. Each fills the grid's width with two amber eyes (radius 5
-units) and a beak, dark rimmed, the accessory in the free top left:
-
-- **C1, "Les sourcils"**: the owl's ear tufts drawn as brows, two pale
-  wedges rimmed dark that come down towards the middle: a look,
-  attentive rather than cute.
-- **C2, "Le chapeau"**: hocus as in hocus-pocus: a small violet
-  magician's hat with an amber band, tilted over the left eye. It
-  leaves the classic owl behind.
-- **C3, "Le monocle"**: a pale monocle ring on the left eye, its chain
-  hanging: the one who reads closely and checks where a link leads (the
-  reader's own job, S31).
-- **C4, "Les sourcils et le chapeau"**: C1's brows with C2's hat,
-  smaller.
-
-The mockup's "La chouette, en petit" page draws each at 16, 22, 24 and
-32 px on a dark and a light bar, with no dot, blue, red and amber, the
-16 px enlarged pixel by pixel, the header's tile, the notification's
-icon and the launcher's icon; the first C stays at the bottom for
-comparison. In the header and on a notification, the same drawing in the
-dark ink on the account's colour, the eyes white. No owl is chosen yet:
-the mockup's other views keep today's (#66), and "L'essayer partout"
-puts one in the bar, the header and the notifications for a look.
-
-**Originality**: drawn here, from circles, wedges and a triangle, after
-no existing mark. The plain eyes with a beak come close to TripAdvisor's
-owl eyes, and strong V brows over round eyes can recall a cartoon bird's
-frown: the accessory is what makes the mark its own, which is why the
-plain C is not offered alone. None uses a head silhouette in a circle
-(Hootsuite), a full bird (Duolingo) or a mascot in a disc (DuckDuckGo).
-
-### 8.3 Done when
-
-The maintainer recognises it at 16 px on his own bar, light and dark
-(#82), from the pixmaps `tray::pixmap` writes (now on both bars) and on
-his desktop; the launcher's PNGs drawn again by the ignored test that
-writes them; the header and the notifications' icon follow.
+The maintainer's call (2026-11-26): today's owl (#66) stays, with its
+dot, in the tray, the window's header, the notifications and the
+launcher. Six rounds of new marks were drawn and judged (the variants
+and their critiques are on the branch `spec/daily-use-2` after commit
+a91248b); none convinced him. #82 leaves Sprint 8, open for later; the
+dot's meaning (section 7) is drawn on today's owl, as now.
 
 ## 9. Tooltips
 
@@ -1271,6 +1207,14 @@ draft's `saved_at`, an entry's `sent_at`, else `held_at`).
 | Outbox entries' **bytes** | `sent` or `cancelled` **7 days** ago | the entry's row (Message-ID, envelope, states: what the reader's "Cci : …" and diagnosis read); every entry not ended (`held` to `not_found`, `rejected`) whole |
 | The fetch log (`fetches`) | rows 48 hours old whose blob a message names (the budget counts 24 hours) | a row whose blob no message names yet (adopted at start, foundations section 3) |
 | Spam's headers | nothing (confirmed choice 9) | every message |
+
+As built (#144): a draft an outbox entry names keeps its own row (the
+entry reads its conversation through it), its versions' and files' rows
+going; a draft a message names (its copy brought back) stays whole; the
+newest row of the journal, the drafts and the feed stays, and a record
+naming an erased message's id above every message's, so no id is given
+twice; every record of a message the user trashed here, from that trash
+on, stays (its erase reads the message's last gesture).
 
 Then **a blob file goes** once no row names it (messages, drafts, the
 outbox, the fetch log): removed after the step's commit; a crash between
@@ -1360,21 +1304,13 @@ steps switch to it):
   of what was left out and its De choice; tooltips on icon buttons (S27's step
   "Les infobulles").
 - **Its own page, "La chouette"** (the header's button "La chouette,
-  en petit"), the three variants of section 8 at their real sizes.
+  en petit"): the variants drawn for #82, kept for the record (section 8:
+  the owl stays as it is).
 - **Absent**: quiet hours (S11, dropped: its scenario says so), what
   "Complète (v1)" keeps for later (the versions panel, "Ce qui attend").
 - **A link** opens it: `#s=4&v=s8&t=light&do=9` (a scenario, the view,
   the theme, its steps), `#p=owl` the owl's page, `&m=c2` (or `c1`, `c3`,
   `c4`) an owl tried everywhere; today's owl by default.
-
-## Choices to confirm (section 8)
-
-1. **The owl**: C1 "Les sourcils", C2 "Le chapeau", C3 "Le monocle" or
-   C4 "Les sourcils et le chapeau" (section 8.2). *Recommended: C2*: the
-   hat's silhouette and the two eyes read at 16 px on both bars, it says
-   "hocus", and it is the furthest from any known owl. C1 if he prefers
-   the owl's own look without a prop; C4 is the busiest at 16 px; C3's
-   ring turns grey and muddy at 16 px on a light bar.
 
 ## Choices, confirmed (sections 4 to 12)
 

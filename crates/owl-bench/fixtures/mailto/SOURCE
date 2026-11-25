@@ -1,0 +1,6 @@
+Written by hocus-owl's maintainers for the test bench (issue #143): a
+mail whose links are mailto: ones, for the window's mailto:: tests (read
+in Travail beside the mockup's world). The first asks for a file and
+another header besides its subject; the second's text is an address of
+another domain than its target's (deceptive); the third does not decode.
+Addresses in .example only. Lines end in CRLF.

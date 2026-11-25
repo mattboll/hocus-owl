@@ -1,8 +1,10 @@
 //! The tray icon (window-reading.md, section 11) on the bench's private
 //! bus: a fake StatusNotifierWatcher sees the item, and again after it
-//! restarts; the dot and the tooltip per presence, after commits; a click
-//! starts the window, brings it to the front with the host's token, or
-//! closes it when it is in front.
+//! restarts; the dot and the tooltip per presence, after commits: what is
+//! new since the user last looked (daily-use.md, section 7), amber for an
+//! account to sign in again (section 4.3); a click starts the window,
+//! brings it to the front with the host's token, or closes it when it is
+//! in front.
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
@@ -10,6 +12,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use owl_bench::PrivateBus;
+use owl_config::Presence;
 use owl_link::Event;
 use owl_types::{Gesture, GestureKind, LocalId, Origin};
 use tokio::sync::mpsc;
@@ -17,6 +20,7 @@ use tokio::time::timeout;
 use zbus::proxy::CacheProperties;
 
 use crate::common::{Bench, Seeder, WAIT, crlf, id};
+use crate::notify::{self, INBOX, PATIENCE, PERSO, TRAVAIL, mail, newsletter};
 
 const WATCHER: &str = "org.kde.StatusNotifierWatcher";
 
@@ -118,6 +122,7 @@ async fn dot(item: &ItemProxy<'_>) -> &'static str {
     let at = ((y * side + x) * 4) as usize;
     match argb[at..at + 4] {
         [255, 0x8F, 0xB3, 0xFF] => "blue",
+        [255, 0xF5, 0xB4, 0x4A] => "amber",
         [255, 0xEF, 0x5B, 0x5B] => "red",
         _ => "none",
     }
@@ -125,7 +130,12 @@ async fn dot(item: &ItemProxy<'_>) -> &'static str {
 
 /// The dot, the status and the tooltip's text, once they are `want`.
 async fn shows(item: &ItemProxy<'_>, want: (&str, &str, &str)) {
-    let deadline = Instant::now() + WAIT;
+    shows_within(item, want, WAIT).await;
+}
+
+/// The same, within `within`: new mail through IDLE, under load.
+async fn shows_within(item: &ItemProxy<'_>, want: (&str, &str, &str), within: Duration) {
+    let deadline = Instant::now() + within;
     loop {
         let status = item.status().await.unwrap();
         let (_, _, title, text) = item.tool_tip().await.unwrap();
@@ -144,6 +154,19 @@ async fn shows(item: &ItemProxy<'_>, want: (&str, &str, &str)) {
 
 fn gesture(kind: GestureKind, messages: &[i64]) -> Gesture {
     Gesture::on_messages(kind, messages.iter().copied().map(LocalId).collect())
+}
+
+/// Every message seeded in the account's store made new mail, as keeping
+/// up would have stored it: what the dot counts until the user looks.
+fn arrived(bench: &Bench, account: &str) {
+    let at = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as i64;
+    rusqlite::Connection::open(bench.store_dir(account).join(owl_store::DATABASE))
+        .unwrap()
+        .execute("UPDATE messages SET arrived_at = ?1", [at])
+        .unwrap();
 }
 
 #[tokio::test(flavor = "current_thread")]
@@ -191,6 +214,9 @@ async fn only_notifying_inboxes_make_the_dot_said_line_by_line() {
     bench.seed("travail", 2);
     bench.seed("leo", 3);
     bench.seed("archives", 4);
+    for account in ["travail", "leo", "archives"] {
+        arrived(&bench, account);
+    }
     let bus = bench.sandbox.bus();
     let mut watcher = Watcher::start(&bus).await;
     let daemon = bench
@@ -206,7 +232,7 @@ async fn only_notifying_inboxes_make_the_dot_said_line_by_line() {
         (
             "blue",
             "Active",
-            "Travail\u{202F}: 2 non lus\nPerso\u{202F}: tout est lu",
+            "Travail\u{202F}: 2 nouveaux\nPerso\u{202F}: rien de nouveau",
         ),
     )
     .await;
@@ -223,7 +249,7 @@ async fn only_notifying_inboxes_make_the_dot_said_line_by_line() {
         (
             "none",
             "Active",
-            "Travail\u{202F}: tout est lu\nPerso\u{202F}: tout est lu",
+            "Travail\u{202F}: rien de nouveau\nPerso\u{202F}: rien de nouveau",
         ),
     )
     .await;
@@ -236,7 +262,7 @@ async fn only_notifying_inboxes_make_the_dot_said_line_by_line() {
         (
             "blue",
             "Active",
-            "Travail\u{202F}: 1 non lu\nPerso\u{202F}: tout est lu",
+            "Travail\u{202F}: 1 nouveau\nPerso\u{202F}: rien de nouveau",
         ),
     )
     .await;
@@ -244,7 +270,7 @@ async fn only_notifying_inboxes_make_the_dot_said_line_by_line() {
 
 /// The test's window: a script that says it was started, and how; and
 /// the file it writes.
-fn window_program(bench: &Bench) -> (PathBuf, PathBuf) {
+pub(crate) fn window_program(bench: &Bench) -> (PathBuf, PathBuf) {
     let program = bench.sandbox.root().join("window");
     fs::write(
         &program,
@@ -256,7 +282,7 @@ fn window_program(bench: &Bench) -> (PathBuf, PathBuf) {
 }
 
 /// What the test's window wrote, once it wrote something.
-async fn started(log: &Path) -> String {
+pub(crate) async fn started(log: &Path) -> String {
     let deadline = Instant::now() + WAIT;
     loop {
         let said = fs::read_to_string(log).unwrap_or_default();
@@ -297,6 +323,10 @@ async fn a_click_starts_the_window_or_tells_the_one_connected() {
             account: None,
             conversation: None,
             activation_token: None,
+            sheet: None,
+            place: None,
+            outbox: None,
+            mailto: None,
         })
     );
     assert_eq!(fs::read_to_string(&log).unwrap(), "started \n");
@@ -314,6 +344,10 @@ const SHOW: Event = Event::Show {
     account: None,
     conversation: None,
     activation_token: None,
+    sheet: None,
+    place: None,
+    outbox: None,
+    mailto: None,
 };
 
 /// #133: a click closes the window in front, brings back one behind,
@@ -420,6 +454,10 @@ async fn the_host_s_token_goes_with_the_click() {
             account: None,
             conversation: None,
             activation_token: Some("panel-2".to_owned()),
+            sheet: None,
+            place: None,
+            outbox: None,
+            mailto: None,
         }
     );
     // Spent: the next click without one has none.
@@ -486,6 +524,7 @@ async fn a_person_writing_directly_makes_it_red_and_a_click_opens_their_account(
         "the seeded mail's facts"
     );
     drop(db);
+    arrived(&bench, "travail");
 
     let (program, log) = window_program(&bench);
     let bus = bench.sandbox.bus();
@@ -501,7 +540,7 @@ async fn a_person_writing_directly_makes_it_red_and_a_click_opens_their_account(
     let red = (
         "red",
         "NeedsAttention",
-        "Perso: all read\nTravail: 1 important unread",
+        "Perso: nothing new\nTravail: 3 new, 1 important",
     );
     shows(&item, red).await;
 
@@ -513,7 +552,7 @@ async fn a_person_writing_directly_makes_it_red_and_a_click_opens_their_account(
         .unwrap();
     shows(
         &item,
-        ("blue", "Active", "Perso: all read\nTravail: 2 unread"),
+        ("blue", "Active", "Perso: nothing new\nTravail: 2 new"),
     )
     .await;
     client
@@ -557,6 +596,7 @@ async fn an_agent_s_mark_turns_it_red_within_a_second() {
         })
         .collect();
     drop(seeder);
+    arrived(&bench, "travail");
     let bus = bench.sandbox.bus();
     let mut watcher = Watcher::start(&bus).await;
     let daemon = bench
@@ -564,8 +604,8 @@ async fn an_agent_s_mark_turns_it_red_within_a_second() {
         .await;
     let connection = bus.connection().await;
     let item = item(&connection, &watcher.next().await).await;
-    let blue = ("blue", "Active", "Travail: 3 unread");
-    let red = ("red", "NeedsAttention", "Travail: 1 important unread");
+    let blue = ("blue", "Active", "Travail: 3 new");
+    let red = ("red", "NeedsAttention", "Travail: 3 new, 1 important");
     shows(&item, blue).await;
 
     // Past the last read's second, so the next commit is read at once.
@@ -605,4 +645,269 @@ async fn an_agent_s_mark_turns_it_red_within_a_second() {
         "Undone: 1 conversation marked as not important"
     );
     shows(&item, red).await;
+}
+
+/// How many messages of the account's store are unread.
+fn unread(bench: &Bench, account: &str) -> i64 {
+    rusqlite::Connection::open_with_flags(
+        bench.store_dir(account).join(owl_store::DATABASE),
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )
+    .unwrap()
+    .query_row(
+        "SELECT count(*) FROM messages WHERE instr(' ' || flags || ' ', ' \\Seen ') = 0",
+        [],
+        |r| r.get(0),
+    )
+    .unwrap()
+}
+
+/// When the account's store says the user last looked.
+fn looked_at(bench: &Bench, account: &str) -> Option<i64> {
+    rusqlite::Connection::open_with_flags(
+        bench.store_dir(account).join(owl_store::DATABASE),
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )
+    .unwrap()
+    .query_row("SELECT looked_at FROM meta", [], |r| r.get(0))
+    .unwrap()
+}
+
+/// The conversations whose mail came new to the account.
+fn new_conversations(bench: &Bench, account: &str) -> Vec<owl_types::ConversationId> {
+    let db = rusqlite::Connection::open_with_flags(
+        bench.store_dir(account).join(owl_store::DATABASE),
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )
+    .unwrap();
+    db.prepare(
+        "SELECT DISTINCT coalesce(thread, -id) FROM messages
+         WHERE arrived_at IS NOT NULL ORDER BY 1",
+    )
+    .unwrap()
+    .query_map([], |r| r.get(0))
+    .unwrap()
+    .map(|key| owl_types::ConversationId::from_key(key.unwrap()))
+    .collect()
+}
+
+const NOTHING_NEW: (&str, &str, &str) = ("none", "Active", "Travail\u{202F}: rien de nouveau");
+const ONE_NEW: (&str, &str, &str) = ("blue", "Active", "Travail\u{202F}: 1 nouveau");
+
+/// Daily-use.md, section 7 (#132), on Dovecot through the Gmail layer:
+/// new mail lights the dot, red when important, never the first copy's;
+/// a window shown and focused puts it out though the mail stays unread,
+/// and closing it changes nothing; read or archived on the phone, it no
+/// longer counts; the background process started again shows the same,
+/// the look kept in the store.
+#[tokio::test(flavor = "current_thread")]
+async fn new_mail_lights_it_until_he_looks_and_a_restart_keeps_it() {
+    let bench = Bench::new();
+    let bus = bench.sandbox.bus();
+    let world = notify::world(&bench, &bus, &[TRAVAIL, PERSO]);
+    let mut watcher = Watcher::start(&bus).await;
+    let daemon = world.daemon(&bench, &[]).await;
+    let user = notify::copied(
+        &daemon,
+        &[
+            notify::notify("Travail", TRAVAIL),
+            ("Perso", PERSO, Presence::Window),
+        ],
+    )
+    .await;
+    let connection = bus.connection().await;
+    let item = item(&connection, &watcher.next().await).await;
+    // The first copy's mail, unread and written to both directly: not new.
+    shows(&item, NOTHING_NEW).await;
+
+    world.arrives(&[newsletter(1, TRAVAIL)]);
+    shows_within(&item, ONE_NEW, PATIENCE).await;
+    world.arrives(&[mail(1, &[TRAVAIL, PERSO], &[], "")]);
+    shows_within(
+        &item,
+        (
+            "red",
+            "NeedsAttention",
+            "Travail\u{202F}: 2 nouveaux, dont 1 important",
+        ),
+        PATIENCE,
+    )
+    .await;
+
+    // He looks, at Perso: every account's new mail is seen, still unread.
+    let window = daemon.connect(Origin::Window, None).await;
+    window.window_state(true, Some(id("perso"))).await.unwrap();
+    shows(&item, NOTHING_NEW).await;
+    assert_eq!(unread(&bench, "travail"), 3);
+    // The window closed: nothing changes. New mail then: blue again.
+    window.window_state(false, Some(id("perso"))).await.unwrap();
+    drop(window);
+    tokio::time::sleep(Duration::from_millis(1_500)).await;
+    shows(&item, NOTHING_NEW).await;
+    let read = world.arrives(&[newsletter(2, TRAVAIL)])[0];
+    shows_within(&item, ONE_NEW, PATIENCE).await;
+
+    // Read on the phone, or archived there: it no longer counts.
+    world.dovecot.phone().flag(INBOX, read, "\\Seen");
+    shows_within(&item, NOTHING_NEW, PATIENCE).await;
+    let archived = world.arrives(&[newsletter(3, TRAVAIL)])[0];
+    shows_within(&item, ONE_NEW, PATIENCE).await;
+    world.dovecot.phone().move_to(INBOX, archived, "Archive");
+    shows_within(&item, NOTHING_NEW, PATIENCE).await;
+
+    // Started again: the same dot, the look kept.
+    world.arrives(&[newsletter(4, TRAVAIL)]);
+    shows_within(&item, ONE_NEW, PATIENCE).await;
+    drop(user);
+    daemon.stop().await;
+    assert!(looked_at(&bench, "travail").is_some());
+    assert!(looked_at(&bench, "perso").is_some());
+    let daemon = world.daemon(&bench, &[]).await;
+    let item = self::item(&connection, &watcher.next().await).await;
+    shows(&item, ONE_NEW).await;
+    daemon.stop().await;
+}
+
+/// Choice 7: a Plus tard return lights the dot, red when one of them is
+/// important.
+#[tokio::test(flavor = "current_thread")]
+async fn a_plus_tard_return_lights_it_red_when_important() {
+    let bench = Bench::new();
+    let bus = bench.sandbox.bus();
+    let world = notify::world(&bench, &bus, &[TRAVAIL]);
+    let mut watcher = Watcher::start(&bus).await;
+    let daemon = world.daemon(&bench, &[]).await;
+    let user = notify::copied(&daemon, &[notify::notify("Travail", TRAVAIL)]).await;
+    let connection = bus.connection().await;
+    let item = item(&connection, &watcher.next().await).await;
+    world.arrives(&[mail(1, &[TRAVAIL], &[], ""), newsletter(1, TRAVAIL)]);
+    let two = (
+        "red",
+        "NeedsAttention",
+        "Travail\u{202F}: 2 nouveaux, dont 1 important",
+    );
+    shows_within(&item, two, PATIENCE).await;
+
+    // Seen, then both set aside for a few seconds, the window behind.
+    let window = daemon.connect(Origin::Window, None).await;
+    window
+        .window_state(true, Some(id("travail")))
+        .await
+        .unwrap();
+    shows(&item, NOTHING_NEW).await;
+    window
+        .window_state(false, Some(id("travail")))
+        .await
+        .unwrap();
+    let until = notify::now() + 3;
+    let conversations = new_conversations(&bench, "travail");
+    assert_eq!(conversations.len(), 2);
+    window
+        .gesture(
+            id("travail"),
+            Gesture::on(GestureKind::Later, conversations)
+                .until(until)
+                .with_label("anything"),
+        )
+        .await
+        .unwrap();
+    let deadline = Instant::now() + PATIENCE;
+    while notify::journal(&bench, "travail")
+        .iter()
+        .any(|(_, state, _, _)| state != "done")
+    {
+        assert!(Instant::now() < deadline, "not sent\n{}", daemon.log());
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    shows(&item, NOTHING_NEW).await;
+
+    // Due: the clock looks at once when the background process starts.
+    while notify::now() <= until {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    drop(window);
+    drop(user);
+    daemon.stop().await;
+    let daemon = world.daemon(&bench, &[]).await;
+    let item = self::item(&connection, &watcher.next().await).await;
+    shows_within(&item, two, PATIENCE).await;
+    daemon.stop().await;
+}
+
+/// Section 4.3: amber while an account that notifies needs signing in
+/// again, its line said so; red over it when important mail comes to
+/// another account; amber again once seen, and none once signed in.
+#[tokio::test(flavor = "current_thread")]
+async fn an_account_to_sign_in_again_makes_it_amber_and_red_wins() {
+    let bench = Bench::new();
+    let bus = bench.sandbox.bus();
+    let world = notify::world(&bench, &bus, &[TRAVAIL, PERSO]);
+    let mut watcher = Watcher::start(&bus).await;
+    let daemon = world.daemon(&bench, &[]).await;
+    let _user = notify::copied(
+        &daemon,
+        &[
+            notify::notify("Travail", TRAVAIL),
+            notify::notify("Perso", PERSO),
+        ],
+    )
+    .await;
+    let connection = bus.connection().await;
+    let item = item(&connection, &watcher.next().await).await;
+    let nothing = (
+        "none",
+        "Active",
+        "Travail\u{202F}: rien de nouveau\nPerso\u{202F}: rien de nouveau",
+    );
+    shows(&item, nothing).await;
+
+    // Google wants the user again for Perso: noticed at its next sign-in.
+    world.goa.set_attention_needed("account_1763000000_1", true);
+    world.proxy.cut();
+    let amber = (
+        "amber",
+        "Active",
+        "Travail\u{202F}: rien de nouveau\nPerso\u{202F}: à reconnecter",
+    );
+    shows_within(&item, amber, PATIENCE).await;
+    world.arrives(&[mail(1, &[TRAVAIL], &[], "")]);
+    shows_within(
+        &item,
+        (
+            "red",
+            "NeedsAttention",
+            "Travail\u{202F}: 1 nouveau, dont 1 important\nPerso\u{202F}: à reconnecter",
+        ),
+        PATIENCE,
+    )
+    .await;
+    let window = daemon.connect(Origin::Window, None).await;
+    window
+        .window_state(true, Some(id("travail")))
+        .await
+        .unwrap();
+    shows(&item, amber).await;
+    window
+        .window_state(false, Some(id("travail")))
+        .await
+        .unwrap();
+
+    // Mended in GNOME's Settings: signed in again by itself, Perso stores
+    // the mail it missed, which came after the look (the bench's accounts
+    // share one inbox): new there, not important (not to Perso).
+    daemon
+        .logged("following GNOME's accounts: an account waits on them")
+        .await;
+    world.goa.sign_in_again("account_1763000000_1");
+    shows_within(
+        &item,
+        (
+            "blue",
+            "Active",
+            "Travail\u{202F}: rien de nouveau\nPerso\u{202F}: 1 nouveau",
+        ),
+        PATIENCE,
+    )
+    .await;
+    daemon.stop().await;
 }

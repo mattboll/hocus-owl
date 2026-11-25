@@ -21,8 +21,8 @@ pub use acting::{
 };
 pub use conversation::{ConversationId, InvalidConversationId, ThreadId};
 pub use drafts::{
-    DraftId, DraftMode, DraftState, OutboxId, OutboxState, SentCopy, SentCopyBy, VersionState,
-    Written,
+    DraftId, DraftMode, DraftState, LeftOut, OutboxId, OutboxState, SentCopy, SentCopyBy,
+    VersionState, Written,
 };
 pub use message::{BlobHash, GmMsgId, LocalId, MessageIdentity, Uid, UidValidity};
 pub use wire::{Wire, WireCounts};

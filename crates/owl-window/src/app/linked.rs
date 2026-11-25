@@ -6,7 +6,7 @@
 use std::path::Path;
 
 use iced::Task;
-use owl_link::{Event, Request};
+use owl_link::{Event, Request, ShowSheet};
 use owl_types::AccountId;
 
 use super::{Link, Message, Window, reader_cx};
@@ -73,12 +73,17 @@ impl Window {
                         conversation: self.reveal.as_ref().map(|(_, c)| *c),
                     }));
                 }
+                // The desktop's `mailto:` link it was started on.
+                if let Some(link) = self.start_mailto.take() {
+                    tasks.push(self.open_mailto(link));
+                }
                 let version = match &self.link {
                     Link::Up(connection) => connection.welcome.version.clone(),
                     _ => String::new(),
                 };
                 tasks.push(self.welcomed(&version));
-                Task::batch(tasks).chain(self.sheets_linked())
+                let sheet = self.started_sheet();
+                Task::batch(tasks).chain(self.sheets_linked()).chain(sheet)
             }
             LinkEvent::Event(event) => self.on_event(*event),
             LinkEvent::Gone => {
@@ -94,6 +99,29 @@ impl Window {
                 self.unlinked(Link::Refused(problem));
                 upgrade
             }
+        }
+    }
+
+    /// A notification's click with no window open: its sheet over the
+    /// account (`--sheet`), once the account's settings are known.
+    fn started_sheet(&mut self) -> Task<Message> {
+        let known = self
+            .current
+            .as_ref()
+            .is_some_and(|account| self.rights(account).is_some_and(|r| r.settings.is_some()));
+        match (known, self.current.clone()) {
+            (true, Some(account)) => match self.start_sheet.take() {
+                Some(sheet) => self.open_sheet(sheet, account),
+                None => Task::none(),
+            },
+            _ => Task::none(),
+        }
+    }
+
+    /// The sheet a notification's click names, over `account`.
+    fn open_sheet(&mut self, sheet: ShowSheet, account: AccountId) -> Task<Message> {
+        match sheet {
+            ShowSheet::Reconnect => Task::done(Message::Sheet(sheets::Msg::OpenReconnect(account))),
         }
     }
 
@@ -120,15 +148,32 @@ impl Window {
                 account,
                 conversation,
                 activation_token,
+                sheet,
+                place,
+                outbox,
+                mailto,
             } => {
                 let shown = match &account {
                     Some(account) => self.select(account.clone()),
                     None => Task::none(),
                 };
-                let opened = match (account, conversation) {
+                let opened = match (&account, conversation) {
                     (Some(account), Some(conversation)) => {
-                        self.reveal_conversation(account, conversation)
+                        self.reveal_conversation(account.clone(), conversation)
                     }
+                    _ => Task::none(),
+                };
+                // A send stuck: Boîte d'envoi, its entry's bar first.
+                if let (Some(account), Some(entry)) = (&account, outbox) {
+                    self.sending.put_first(account.clone(), entry.0);
+                }
+                let placed = match (&account, place.and_then(|p| Place::named(p.name()))) {
+                    (Some(_), Some(place)) => self.show_place(place),
+                    _ => Task::none(),
+                };
+                // A sign-in that expired: the account's reconnecting sheet.
+                let sheet = match (account, sheet) {
+                    (Some(account), Some(sheet)) => self.open_sheet(sheet, account),
                     _ => Task::none(),
                 };
                 let focus = match activation_token {
@@ -136,7 +181,12 @@ impl Window {
                         .and_then(move |id| super::activated(id, token.clone())),
                     None => iced::window::latest().and_then(iced::window::gain_focus),
                 };
-                Task::batch([shown, opened, focus])
+                // A `mailto:` link from the desktop: a new message on it.
+                let written = match mailto {
+                    Some(link) => self.open_mailto(link),
+                    None => Task::none(),
+                };
+                Task::batch([shown, opened, placed, sheet, written, focus])
             }
             Event::Accounts(answer) => {
                 self.accounts = answer.accounts;
@@ -195,11 +245,12 @@ impl Window {
                     let (sheets, ctx) = self.sheets_with_ctx();
                     sheets.accounts(&ctx)
                 };
+                let started = self.started_sheet();
                 Task::batch(
                     opened
                         .into_iter()
                         .chain(counted)
-                        .chain([shown, first, sheet]),
+                        .chain([shown, first, sheet, started]),
                 )
             }
             Event::Changed { account, .. } => {

@@ -20,8 +20,8 @@ use std::sync::Arc;
 
 use iced::{Size, Subscription, Task};
 use owl_config::Paths;
-use owl_link::{AccountRights, Client, Problem, ReportAnswer, Request, SyncStatus};
-use owl_types::{AccountId, AgentsRead, ConversationId, DraftId};
+use owl_link::{AccountRights, Client, Problem, ReportAnswer, Request, ShowSheet, SyncStatus};
+use owl_types::{AccountId, AgentsRead, ConversationId, DraftId, OutboxId};
 use owl_words::{Lang, window};
 
 use crate::a11y;
@@ -40,7 +40,7 @@ use crate::states::{AccountState, Action};
 use crate::stores::{Store, StoreFailure};
 use crate::theme::{Accent, Look, Scheme};
 use described::{Accessible, a11y_events};
-use keys::{account_key, chooser_key, escape_from_field, key, slash_key};
+use keys::{account_key, chooser_key, escape_from_field, key, key_with_composer, slash_key};
 pub use upgrading::Asked;
 use upgrading::Upgrade;
 
@@ -75,18 +75,26 @@ pub struct Boot {
     pub restart: Restart,
 }
 
-/// What a window relaunched after an upgrade opens on (daily-use.md,
-/// section 3.6), besides its account and conversation.
+/// What a window opens on besides its account and conversation: relaunched
+/// after an upgrade (daily-use.md, section 3.6), or started by a
+/// notification's click (sections 4.6 and 5.3).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Restart {
     /// `--place`: the list shown.
     pub place: Option<Place>,
     /// `--draft`: the composer reopened on it.
     pub draft: Option<DraftId>,
+    /// `--sheet reconnect`: the account's reconnecting sheet.
+    pub sheet: Option<ShowSheet>,
+    /// `--outbox ID`: the entry whose bar comes first.
+    pub outbox: Option<OutboxId>,
     /// `--size W×H`, in logical pixels.
     pub size: Option<(u32, u32)>,
     /// `--maximized`.
     pub maximized: bool,
+    /// `--mailto LINK`: a link the desktop handed `hocus-owl` (daily-use.md,
+    /// section 6.3), a new message on it once linked.
+    pub mailto: Option<String>,
 }
 
 /// Where the link stands.
@@ -170,6 +178,11 @@ pub enum Message {
     /// `c`, `r`, `a`, `f`: a new message, or an answer to what the reader
     /// shows.
     Write(Write),
+    /// The banner of a desktop's `mailto:` link that does not decode,
+    /// closed.
+    LinkSeen,
+    /// A key a composer open takes first, and what it does without it.
+    ComposerKey(composer::Key, Option<Box<Message>>),
 }
 
 /// What a writing key opens (writing.md, section 8).
@@ -252,6 +265,14 @@ pub struct Window {
     start_place: Option<Place>,
     /// `--draft`, reopened once linked.
     start_draft: Option<DraftId>,
+    /// `--sheet`, opened over the account once its settings are known.
+    start_sheet: Option<ShowSheet>,
+    /// `--mailto`, a new message once linked.
+    start_mailto: Option<String>,
+    /// A desktop's `mailto:` link did not decode: its banner, until closed.
+    bad_link: bool,
+    /// What a key the composer was given does if it does not take it.
+    beside_composer: Option<Message>,
 }
 
 impl Window {
@@ -263,7 +284,7 @@ impl Window {
                 open_dir: boot.paths.runtime_dir().join("open"),
             },
         );
-        let window = Window {
+        let mut window = Window {
             lang: boot.lang,
             setup: Setup {
                 socket: boot.paths.socket(),
@@ -308,7 +329,14 @@ impl Window {
             upgrade: Upgrade::None,
             start_place: boot.restart.place,
             start_draft: boot.restart.draft,
+            start_sheet: boot.restart.sheet,
+            start_mailto: boot.restart.mailto,
+            bad_link: false,
+            beside_composer: None,
         };
+        if let (Some(account), Some(entry)) = (&window.current, boot.restart.outbox) {
+            window.sending.put_first(account.clone(), entry.0);
+        }
         (window, Task::none())
     }
 
@@ -446,7 +474,12 @@ impl Window {
         // A sheet open takes the keyboard, Alt+1…9 included; a search
         // shown takes the list's keys, and Escape from its field.
         if !self.sheets.is_open() {
-            all.push(iced::keyboard::listen().filter_map(key));
+            // A composer open takes Tab, Enter and Space first.
+            if self.composing.is_open() {
+                all.push(iced::keyboard::listen().filter_map(key_with_composer));
+            } else {
+                all.push(iced::keyboard::listen().filter_map(key));
+            }
             // The Plus tard chooser's field keeps its keys, Escape too.
             if self.choosing() {
                 all.push(iced::event::listen_with(chooser_key));
@@ -565,11 +598,21 @@ impl Window {
                 Task::none()
             }
             Message::Composer(msg) => self.on_composer(msg),
-            Message::Reader(reader::Msg::Compose(msg)) => self.on_composer(*msg),
+            Message::ComposerKey(key, otherwise) => self.composer_key(key, otherwise.map(|m| *m)),
+            // A mail's `mailto:` link writes from the mail's account, unless
+            // it is a kept copy.
+            Message::Reader(reader::Msg::Compose(msg)) => match *msg {
+                composer::Msg::Open(open) if !self.writes(&open.account) => Task::none(),
+                msg => self.on_composer(msg),
+            },
             Message::Sending(msg) => self.on_sending(msg),
             // A sheet open takes the keyboard.
             Message::Write(_) if self.sheets.is_open() || self.triage_modal() => Task::none(),
             Message::Write(write) => self.write(write),
+            Message::LinkSeen => {
+                self.bad_link = false;
+                Task::none()
+            }
             // Escape, out of the composer's fields: it closes.
             Message::List(list::Message::Key(list::Key::Back)) if self.composing.is_open() => {
                 self.on_composer(composer::Msg::Close)
@@ -802,7 +845,7 @@ impl Window {
     }
 
     /// `account` shown: its inbox; an on-demand one caught up.
-    fn select(&mut self, account: AccountId) -> Task<Message> {
+    pub(super) fn select(&mut self, account: AccountId) -> Task<Message> {
         if self.rights(&account).is_none() {
             self.asked = Some(account);
             return Task::none();

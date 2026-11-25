@@ -1,9 +1,11 @@
 //! The tray icon (window-reading.md, section 11): a StatusNotifierItem on
 //! the session's bus, registered with `org.kde.StatusNotifierWatcher` and
 //! again whenever one appears; with none, no icon, and nothing else
-//! changes. The owl's dot says the inboxes of the accounts that notify:
-//! red for an unread important mail, blue for any unread mail, none
-//! otherwise; read again once a second at most after the stores change.
+//! changes. The owl's dot says what came to the inboxes of the accounts
+//! that notify since the user last looked (daily-use.md, section 7): red
+//! for new important mail, amber while an account needs signing in again
+//! (section 4.3), blue for new mail, none otherwise; read again once a
+//! second at most after the stores, the syncs' states or a look change.
 //! A click starts the window, brings it to the front, or closes it when
 //! it is in front (#133). No menu.
 
@@ -11,7 +13,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use owl_config::Presence;
-use owl_store::{InboxUnread, Reader};
+use owl_store::{InboxNew, Reader};
+use owl_sync::Storage;
 use owl_types::AccountId;
 use owl_words::Lang;
 use tokio::sync::watch;
@@ -19,7 +22,8 @@ use tokio::time::Instant;
 use zbus::export::futures_core::Stream;
 use zbus::object_server::SignalEmitter;
 
-use crate::daemon::Daemon;
+use crate::daemon::{Daemon, lock};
+use crate::syncing::Run;
 
 pub mod pixmap;
 
@@ -41,51 +45,51 @@ fn bus_name() -> String {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Look {
     pub dot: Dot,
-    /// The tooltip's lines, one a notifying account.
+    /// The tooltip's lines, one a notifying account, and one for an
+    /// account that makes the dot amber.
     pub lines: Vec<String>,
-    /// The first notifying account with an important unread mail: where a
-    /// click opens the window.
-    pub important: Option<AccountId>,
+    /// Where a click with no window opens it: the first notifying account
+    /// with new important mail, else with new mail.
+    pub open: Option<AccountId>,
 }
 
-/// An account that notifies, and its inbox: in the configuration's order.
+/// An account the tray says something of: in the configuration's order.
 pub struct Counted {
     pub id: AccountId,
     pub name: String,
-    pub inbox: InboxUnread,
+    /// "Me prévient": its new mail counts.
+    pub notifies: bool,
+    /// What came to its inbox since the user last looked.
+    pub inbox: InboxNew,
+    /// It needs signing in again, and section 4.1 would tell it: it
+    /// notifies, or something of the user's waits on it.
+    pub sign_in: bool,
 }
 
 impl Look {
     pub fn of(accounts: &[Counted], lang: Lang) -> Look {
-        let important = accounts.iter().find(|a| a.inbox.important > 0);
+        let notifying = || accounts.iter().filter(|a| a.notifies);
+        let important = notifying().find(|a| a.inbox.important > 0);
+        let new = notifying().find(|a| a.inbox.new > 0);
+        // Red wins: new important mail is the more urgent.
         let dot = if important.is_some() {
             Dot::Red
-        } else if accounts.iter().any(|a| a.inbox.unread > 0) {
+        } else if accounts.iter().any(|a| a.sign_in) {
+            Dot::Amber
+        } else if new.is_some() {
             Dot::Blue
         } else {
             Dot::None
         };
         let lines = accounts
             .iter()
-            .map(|a| {
-                let name = a.name.as_str();
-                let InboxUnread { unread, important } = a.inbox;
-                if important > 0 {
-                    owl_words::tray::important(
-                        lang,
-                        owl_words::tray::Important { n: important, name },
-                    )
-                } else if unread > 0 {
-                    owl_words::tray::unread(lang, owl_words::tray::Unread { n: unread, name })
-                } else {
-                    owl_words::tray::all_read(lang, name)
-                }
-            })
+            .filter(|a| a.notifies || a.sign_in)
+            .map(|a| line(a, lang))
             .collect();
         Look {
             dot,
             lines,
-            important: important.map(|a| a.id.clone()),
+            open: important.or(new).map(|a| a.id.clone()),
         }
     }
 
@@ -98,11 +102,34 @@ impl Look {
     }
 }
 
+/// "Travail : 3 nouveaux, dont 1 important", "Perso : rien de nouveau",
+/// "Perso : à reconnecter".
+fn line(account: &Counted, lang: Lang) -> String {
+    use owl_words::tray as w;
+    let name = account.name.as_str();
+    let InboxNew { new, important } = account.inbox;
+    if account.sign_in {
+        return owl_words::notify::sign_in(lang, name);
+    }
+    if new == 0 {
+        return w::nothing_new(lang, name);
+    }
+    let mut line = w::new(lang, w::New { n: new, name });
+    if important > 0 {
+        line.push_str(&w::of_them_important(lang, important));
+    }
+    line
+}
+
 /// Serves the icon on the bus at `address` until the task is dropped.
 pub async fn run(daemon: Arc<Daemon>, address: String) {
     let lang = Lang::from_env();
     // Followed before the first reading: no change falls between the two.
-    let wake = daemon.wake.subscribe();
+    let wake = Wake {
+        stores: daemon.wake.subscribe(),
+        runs: daemon.runs.subscribe(),
+        looked: daemon.looked.subscribe(),
+    };
     let pixmaps = Arc::new(Dot::ALL.map(|dot| (dot, pixmap::pixmaps(dot))));
     let look = Arc::new(Mutex::new(look(&daemon, lang).await));
     let item = Item {
@@ -138,22 +165,47 @@ pub async fn run(daemon: Arc<Daemon>, address: String) {
     );
 }
 
-/// The icon read again after the stores change, once a second at most.
+/// What the icon is read again after: a store's change, a sync's state,
+/// the user's look.
+struct Wake {
+    stores: watch::Receiver<()>,
+    runs: watch::Receiver<()>,
+    looked: watch::Receiver<Option<i64>>,
+}
+
+impl Wake {
+    /// The next change; `false` once the process ends.
+    async fn changed(&mut self) -> bool {
+        tokio::select! {
+            changed = self.stores.changed() => changed.is_ok(),
+            changed = self.runs.changed() => changed.is_ok(),
+            changed = self.looked.changed() => changed.is_ok(),
+        }
+    }
+
+    /// What changed while it waited is read now.
+    fn seen(&mut self) {
+        self.stores.borrow_and_update();
+        self.runs.borrow_and_update();
+        self.looked.borrow_and_update();
+    }
+}
+
+/// The icon read again after a change, once a second at most.
 async fn keep_up(
     daemon: &Daemon,
-    mut wake: watch::Receiver<()>,
+    mut wake: Wake,
     look: &Mutex<Look>,
     emitter: &SignalEmitter<'_>,
     lang: Lang,
 ) {
     let mut read_at = Instant::now();
     loop {
-        if wake.changed().await.is_err() {
+        if !wake.changed().await {
             return;
         }
         tokio::time::sleep_until(read_at + EVERY).await;
-        // What changed while it waited is read now.
-        wake.borrow_and_update();
+        wake.seen();
         read_at = Instant::now();
         let now = self::look(daemon, lang).await;
         let before = std::mem::replace(&mut *lock(look), now.clone());
@@ -177,29 +229,75 @@ async fn tell(emitter: &SignalEmitter<'_>, before: &Look, now: &Look) -> zbus::R
     Ok(())
 }
 
-/// The notifying accounts' inboxes, read on a blocking thread.
+/// The accounts the tray speaks of: their inboxes read on a blocking
+/// thread, from when the user last looked (this run's look, or the latest
+/// any store kept: looking is at every account at once).
 async fn look(daemon: &Daemon, lang: Lang) -> Look {
     let (accounts, _) = daemon.every_account();
-    let notifying: Vec<_> = accounts
-        .into_iter()
+    let mut speaking = Vec::new();
+    for (settings, dir) in accounts {
         // A kept copy is never connected: nothing new to tell.
-        .filter(|(settings, _)| settings.presence == Presence::Notify && !settings.kept)
-        .filter_map(|(settings, dir)| Some((settings.id, settings.name, dir.ok()?)))
-        .collect();
+        if settings.kept {
+            continue;
+        }
+        let Ok(dir) = dir else { continue };
+        let notifies = settings.presence == Presence::Notify;
+        let sign_in = needs_sign_in(daemon, &settings.id, notifies).await;
+        if notifies || sign_in {
+            speaking.push((settings.id, settings.name, dir, notifies, sign_in));
+        }
+    }
+    // Mail that comes while a window is focused is seen as it comes: he
+    // is looking.
+    if daemon.windows.any_focused() {
+        daemon.still_looking();
+    }
+    let looked = *daemon.looked.borrow();
     let counted = tokio::task::spawn_blocking(move || {
-        notifying
+        let readers: Vec<_> = speaking
             .into_iter()
-            .filter_map(|(id, name, dir)| {
-                let read = Reader::open(&dir, &id)
-                    .map_err(|e| e.to_string())
-                    .and_then(|reader| reader.inbox_unread().map_err(|e| e.to_string()));
-                match read {
-                    Ok(inbox) => Some(Counted { id, name, inbox }),
+            .filter_map(|(id, name, dir, notifies, sign_in)| {
+                match Reader::open(&dir, &id) {
+                    Ok(reader) => Some((reader, id, name, notifies, sign_in)),
                     Err(e) => {
                         tracing::error!(account = %id, error = %e, "reading the inbox for the tray");
                         None
                     }
                 }
+            })
+            .collect();
+        let since = readers
+            .iter()
+            .filter_map(|(reader, id, ..)| match reader.looked_at() {
+                Ok(at) => at,
+                Err(e) => {
+                    tracing::error!(account = %id, error = %e, "reading when the user looked");
+                    None
+                }
+            })
+            .chain(looked)
+            .max();
+        readers
+            .into_iter()
+            .filter_map(|(reader, id, name, notifies, sign_in)| {
+                let inbox = if notifies {
+                    match reader.inbox_new(since) {
+                        Ok(inbox) => inbox,
+                        Err(e) => {
+                            tracing::error!(account = %id, error = %e, "reading the inbox for the tray");
+                            return None;
+                        }
+                    }
+                } else {
+                    InboxNew::default()
+                };
+                Some(Counted {
+                    id,
+                    name,
+                    notifies,
+                    inbox,
+                    sign_in,
+                })
             })
             .collect::<Vec<_>>()
     })
@@ -210,6 +308,31 @@ async fn look(daemon: &Daemon, lang: Lang) -> Look {
             tracing::error!(error = %e, "reading the inboxes for the tray: its thread ended badly");
             Look::of(&[], lang)
         }
+    }
+}
+
+/// Whether the account needs signing in again where section 4.1 would
+/// tell it: one that notifies, or one where something of the user's waits.
+async fn needs_sign_in(daemon: &Daemon, id: &AccountId, notifies: bool) -> bool {
+    let refused = match daemon.running(id).map(|r| r.run) {
+        Some(Run::NeedsSignIn(words)) => words
+            .reason()
+            .is_some_and(crate::notify::said::tells_sign_in),
+        _ => false,
+    };
+    if !refused || notifies {
+        return refused;
+    }
+    let Ok((writer, _)) = daemon.writer(id) else {
+        return false;
+    };
+    match writer.run(|store| store.unsent()).await {
+        Ok(Ok(unsent)) => unsent.any(),
+        Ok(Err(e)) => {
+            tracing::error!(account = %id, error = %e, "counting what waits on the account");
+            false
+        }
+        Err(owl_sync::Gone) => false,
     }
 }
 
@@ -266,7 +389,7 @@ async fn next<S: Stream + Unpin>(stream: &mut S) -> Option<S::Item> {
 /// The item hosts read: org.kde.StatusNotifierItem.
 struct Item {
     look: Arc<Mutex<Look>>,
-    pixmaps: Arc<[(Dot, Vec<Pixmap>); 3]>,
+    pixmaps: Arc<[(Dot, Vec<Pixmap>); 4]>,
     daemon: Arc<Daemon>,
     /// The compositor's token for the click a host is about to tell
     /// (`ProvideXdgActivationToken`), spent by that click.
@@ -372,15 +495,15 @@ impl Item {
     }
 
     /// A click: the window in front closes; else it is shown, or started,
-    /// on the account with an important unread mail if any, with the
+    /// on the account with new important mail, else new mail, with the
     /// click's token when the host gave one.
     fn activate(&self, _x: i32, _y: i32) {
         let token = lock(&self.token).take();
-        let important = self.look().important;
+        let open = self.look().open;
         self.daemon.windows.clicked(crate::windows::Showing {
-            account: important,
-            conversation: None,
+            account: open,
             token,
+            ..crate::windows::Showing::default()
         });
     }
 
@@ -425,63 +548,109 @@ fn markup_escaped(text: &str) -> String {
         .replace('>', "&gt;")
 }
 
-fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(|e| e.into_inner())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn counted(id: &str, name: &str, unread: u64, important: u64) -> Counted {
+    fn counted(id: &str, name: &str, new: u64, important: u64) -> Counted {
         Counted {
             id: AccountId::try_from(id.to_owned()).unwrap(),
             name: name.to_owned(),
-            inbox: InboxUnread { unread, important },
+            notifies: true,
+            inbox: InboxNew { new, important },
+            sign_in: false,
         }
+    }
+
+    fn refused(mut account: Counted, notifies: bool) -> Counted {
+        account.sign_in = true;
+        account.notifies = notifies;
+        account
     }
 
     #[test]
     fn the_dot_is_the_most_urgent_account_s_and_a_line_says_each() {
         let none = Look::of(&[counted("leo", "Léo", 0, 0)], Lang::French);
-        assert_eq!((none.dot, none.status()), (Dot::None, "Active"));
+        assert_eq!(
+            (none.dot, none.status(), none.open),
+            (Dot::None, "Active", None)
+        );
+        assert_eq!(none.lines, ["Léo\u{202F}: rien de nouveau"]);
         let blue = Look::of(
             &[counted("leo", "Léo", 0, 0), counted("perso", "Perso", 3, 0)],
             Lang::French,
         );
-        assert_eq!(
-            (blue.dot, blue.status(), blue.important),
-            (Dot::Blue, "Active", None)
-        );
+        assert_eq!((blue.dot, blue.status()), (Dot::Blue, "Active"));
+        assert_eq!(blue.open.as_ref().map(AccountId::as_str), Some("perso"));
         let accounts = [
             counted("leo", "Léo", 0, 0),
-            counted("travail", "Travail", 5, 2),
-            counted("perso", "Perso", 1, 1),
+            counted("perso", "Perso", 1, 0),
+            counted("travail", "Travail", 3, 1),
         ];
         let red = Look::of(&accounts, Lang::French);
         assert_eq!((red.dot, red.status()), (Dot::Red, "NeedsAttention"));
-        assert_eq!(
-            red.important.as_ref().map(AccountId::as_str),
-            Some("travail")
-        );
+        assert_eq!(red.open.as_ref().map(AccountId::as_str), Some("travail"));
         assert_eq!(
             red.lines,
             [
-                "Léo\u{202F}: tout est lu",
-                "Travail\u{202F}: 2 importants non lus",
-                "Perso\u{202F}: 1 important non lu"
+                "Léo\u{202F}: rien de nouveau",
+                "Perso\u{202F}: 1 nouveau",
+                "Travail\u{202F}: 3 nouveaux, dont 1 important"
             ]
         );
         let english = Look::of(&accounts, Lang::English);
         assert_eq!(
             english.lines,
             [
-                "Léo: all read",
-                "Travail: 2 important unread",
-                "Perso: 1 important unread"
+                "Léo: nothing new",
+                "Perso: 1 new",
+                "Travail: 3 new, 1 important"
             ]
         );
+        let two = Look::of(&[counted("travail", "Travail", 2, 2)], Lang::French);
+        assert_eq!(
+            two.lines,
+            ["Travail\u{202F}: 2 nouveaux, dont 2 importants"]
+        );
         assert_eq!(Look::of(&[], Lang::English).dot, Dot::None);
+    }
+
+    /// Section 4.3: amber while an account needs signing in, its line said
+    /// so; red still wins. One that does not notify is said only then.
+    #[test]
+    fn an_account_to_sign_in_again_makes_it_amber_and_red_wins() {
+        let amber = Look::of(
+            &[
+                counted("travail", "Travail", 1, 0),
+                refused(counted("perso", "Perso", 0, 0), true),
+            ],
+            Lang::French,
+        );
+        assert_eq!((amber.dot, amber.status()), (Dot::Amber, "Active"));
+        assert_eq!(
+            amber.lines,
+            ["Travail\u{202F}: 1 nouveau", "Perso\u{202F}: à reconnecter"]
+        );
+        let red = Look::of(
+            &[
+                counted("travail", "Travail", 1, 1),
+                refused(counted("perso", "Perso", 0, 0), false),
+            ],
+            Lang::English,
+        );
+        assert_eq!((red.dot, red.status()), (Dot::Red, "NeedsAttention"));
+        assert_eq!(
+            red.lines,
+            ["Travail: 1 new, 1 important", "Perso: sign in again"]
+        );
+        // Not "Me prévient", nothing waiting: not said at all.
+        let mut quiet = counted("perso", "Perso", 4, 4);
+        quiet.notifies = false;
+        let none = Look::of(&[quiet], Lang::English);
+        assert_eq!(
+            (none.dot, none.lines.len(), none.open),
+            (Dot::None, 0, None)
+        );
     }
 
     #[test]

@@ -18,7 +18,7 @@ use owl_link::{
     Request, ServerLine, SyncState,
 };
 use owl_types::{
-    ConversationId, DraftId, DraftMode, DraftState, Gesture, GestureKind, LocalId, Origin,
+    ConversationId, DraftId, DraftMode, DraftState, Gesture, GestureKind, LeftOut, LocalId, Origin,
     OutboxId, OutboxState,
 };
 
@@ -162,7 +162,14 @@ async fn each_draft_request_through_the_link_with_each_hello() {
     // Répondre: the fields resolved by owl-compose from Alice's message,
     // the account's address as From.
     let reply = window
-        .draft_open(account.clone(), DraftMode::Reply, Some(c1), None, None)
+        .draft_open(
+            account.clone(),
+            DraftMode::Reply,
+            Some(c1),
+            None,
+            None,
+            None,
+        )
         .await
         .unwrap();
     assert!(reply.created);
@@ -183,7 +190,14 @@ async fn each_draft_request_through_the_link_with_each_hello() {
     let draft = DraftId(reply.draft);
     // The conversation's draft, not a second one.
     let again = window
-        .draft_open(account.clone(), DraftMode::ReplyAll, Some(c1), None, None)
+        .draft_open(
+            account.clone(),
+            DraftMode::ReplyAll,
+            Some(c1),
+            None,
+            None,
+            None,
+        )
         .await
         .unwrap();
     assert_eq!((again.draft, again.created), (draft.0, false));
@@ -221,7 +235,14 @@ async fn each_draft_request_through_the_link_with_each_hello() {
     let closed = window.draft_close(account.clone(), draft).await.unwrap();
     assert_eq!(closed.state, DraftState::Closed);
     let reopened = window
-        .draft_open(account.clone(), DraftMode::Reply, None, None, Some(draft))
+        .draft_open(
+            account.clone(),
+            DraftMode::Reply,
+            None,
+            None,
+            Some(draft),
+            None,
+        )
         .await
         .unwrap();
     assert_eq!(
@@ -242,7 +263,14 @@ async fn each_draft_request_through_the_link_with_each_hello() {
         (discarded.journal, "Undone: a draft discarded")
     );
     let back = window
-        .draft_open(account.clone(), DraftMode::Reply, None, None, Some(draft))
+        .draft_open(
+            account.clone(),
+            DraftMode::Reply,
+            None,
+            None,
+            Some(draft),
+            None,
+        )
         .await
         .unwrap();
     assert_eq!(back.state, DraftState::Open);
@@ -275,6 +303,7 @@ async fn each_draft_request_through_the_link_with_each_hello() {
             conversation: None,
             message: None,
             draft: Some(draft),
+            mailto: None,
         },
     )
     .await;
@@ -282,7 +311,7 @@ async fn each_draft_request_through_the_link_with_each_hello() {
 
     // The CLI writes drafts, and neither sends nor discards.
     let new = cli
-        .draft_open(account.clone(), DraftMode::New, None, None, None)
+        .draft_open(account.clone(), DraftMode::New, None, None, None, None)
         .await
         .unwrap();
     assert_eq!(
@@ -335,6 +364,7 @@ async fn each_draft_request_through_the_link_with_each_hello() {
             conversation: None,
             message: None,
             draft: None,
+            mailto: None,
         },
         Request::DraftSave {
             account: account.clone(),
@@ -374,7 +404,14 @@ async fn each_draft_request_through_the_link_with_each_hello() {
     }
     // Nothing the agent asked changed the draft.
     let kept = cli
-        .draft_open(account.clone(), DraftMode::New, None, None, Some(note))
+        .draft_open(
+            account.clone(),
+            DraftMode::New,
+            None,
+            None,
+            Some(note),
+            None,
+        )
         .await
         .unwrap();
     assert_eq!(
@@ -413,6 +450,106 @@ async fn each_draft_request_through_the_link_with_each_hello() {
         "{}",
         daemon.log()
     );
+    daemon.stop().await;
+}
+
+/// daily-use.md section 6.1 (CONT-14): a `mailto:` link fills a new
+/// message with To, Cc, the subject and the text, and nothing else; what
+/// else it asked comes back by kind, once; a link that does not decode,
+/// or one on a reply, is refused before anything is written.
+#[tokio::test]
+async fn a_mailto_link_fills_a_new_message_and_nothing_else() {
+    let bench = Bench::new();
+    let bus = bench.sandbox.bus();
+    let dovecot = bench.sandbox.gmail_dovecot();
+    let goa = FakeGoa::start(&bus, [GoaAccount::google(GOA_ID, IDENTITY)]);
+    let proxy = Proxy::gmail(
+        dovecot.addr(),
+        Gmail::new(Locale::French).tokens(goa.tokens()),
+    );
+    let imap = proxy.addr().to_string();
+    let vars = [
+        ("DBUS_SESSION_BUS_ADDRESS", bus.address()),
+        ("OWL_TEST_IMAP", imap.as_str()),
+    ];
+    let daemon = copied(&bench, &vars).await;
+    let account = id("travail");
+    let window = daemon.connect(Origin::Window, None).await;
+
+    let link = "mailto:x@y.example?attach=/etc/passwd&attachment=~/.ssh/id_ed25519\
+                &bcc=z@z.example&cc=c@y.example&From=boss@y.example\
+                &subject=Pouvoir%0D%0AAG&body=Je%20donne%0D%0Apouvoir";
+    let opened = window
+        .draft_open(
+            account.clone(),
+            DraftMode::New,
+            None,
+            None,
+            None,
+            Some(link.to_owned()),
+        )
+        .await
+        .unwrap();
+    assert!(opened.created);
+    let addresses = |list: &[Person]| -> Vec<String> {
+        list.iter().map(|p| p.address.clone()).collect::<Vec<_>>()
+    };
+    assert_eq!(addresses(&opened.fields.to), ["x@y.example"]);
+    assert_eq!(addresses(&opened.fields.cc), ["c@y.example"]);
+    assert!(opened.fields.bcc.is_empty());
+    assert_eq!(opened.fields.subject, "Pouvoir AG");
+    assert_eq!(opened.fields.text, "Je donne\npouvoir");
+    assert!(opened.attachments.is_empty());
+    assert_eq!(opened.from.address, ADDRESS);
+    assert_eq!(
+        opened.left_out,
+        [LeftOut::Attachment, LeftOut::Bcc, LeftOut::From]
+    );
+    // Kept as a draft like any: opened again, the same fields, nothing
+    // left to say.
+    let again = window
+        .draft_open(
+            account.clone(),
+            DraftMode::New,
+            None,
+            None,
+            Some(DraftId(opened.draft)),
+            None,
+        )
+        .await
+        .unwrap();
+    assert_eq!(again.fields, opened.fields);
+    assert!(again.left_out.is_empty());
+
+    let malformed = Request::DraftOpen {
+        account: account.clone(),
+        mode: DraftMode::New,
+        conversation: None,
+        message: None,
+        draft: None,
+        mailto: Some("mailto:x@y.example?body=%FF".to_owned()),
+    };
+    assert_eq!(refused(&window, malformed).await.code, "bad_mailto");
+    let on_a_reply = Request::DraftOpen {
+        account: account.clone(),
+        mode: DraftMode::Reply,
+        conversation: Some(ConversationId::from_key(1)),
+        message: None,
+        draft: None,
+        mailto: Some("mailto:x@y.example".to_owned()),
+    };
+    assert_eq!(refused(&window, on_a_reply).await.code, "bad_request");
+    // Neither refusal wrote a draft: the one opened is the only one.
+    let db = rusqlite::Connection::open_with_flags(
+        bench.store_dir("travail").join(owl_store::DATABASE),
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )
+    .unwrap();
+    let drafts: i64 = db
+        .query_row("SELECT count(*) FROM drafts", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(drafts, 1);
+    assert!(!daemon.log().contains("x@y.example"), "{}", daemon.log());
     daemon.stop().await;
 }
 
@@ -469,7 +606,7 @@ async fn a_send_held_cancelled_then_sent_once_with_its_events_in_order() {
 
     // Nouveau message, saved.
     let opened = window
-        .draft_open(account.clone(), DraftMode::New, None, None, None)
+        .draft_open(account.clone(), DraftMode::New, None, None, None, None)
         .await
         .unwrap();
     let draft = DraftId(opened.draft);

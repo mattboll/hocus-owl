@@ -10,6 +10,7 @@ use super::{Item, List, Message, Place, Spot};
 use crate::a11y::{Acts, Node, Role, join};
 use crate::clock::Clock;
 use crate::later::{self, From};
+use crate::shortcut;
 use crate::triage::{Act, Offers, grouped};
 
 impl List {
@@ -302,23 +303,37 @@ pub(crate) fn row_tools<M: Clone>(
         Role::CheckBox,
         triage::check(lang, row.who.as_str()),
     )
-    .checked(checked);
+    .checked(checked)
+    .shortcut(lang, shortcut::CHECK);
     out.push(acts.click(node, check));
     let first = if row.trashed {
-        (Act::Untrash, triage::UNTRASH, "untrash")
+        (Act::Untrash, triage::UNTRASH, "untrash", None)
     } else if row.inbox {
-        (Act::Archive, triage::READ_AND_ARCHIVE, "archive")
+        (
+            Act::Archive,
+            triage::READ_AND_ARCHIVE,
+            "archive",
+            Some(shortcut::ARCHIVE),
+        )
     } else {
-        (Act::ToInbox, triage::TO_INBOX, "to-inbox")
+        (Act::ToInbox, triage::TO_INBOX, "to-inbox", None)
     };
     let second = if row.unread {
-        (Act::Read, triage::MARK_READ, "read")
+        (Act::Read, triage::MARK_READ, "read", Some(shortcut::READ))
     } else {
-        (Act::Unread, triage::KEEP_UNREAD, "unread")
+        (
+            Act::Unread,
+            triage::KEEP_UNREAD,
+            "unread",
+            Some(shortcut::UNREAD),
+        )
     };
-    let (a, words, name) = first;
+    let (a, words, name, hot) = first;
     if offers.allows(a) {
-        let node = Node::new(format!("{key}:{name}"), Role::Button, words.get(lang));
+        let mut node = Node::new(format!("{key}:{name}"), Role::Button, words.get(lang));
+        if let Some(k) = hot {
+            node = node.shortcut(lang, k);
+        }
         out.push(acts.click(node, act(a)));
     }
     if !row.trashed && offers.later {
@@ -326,11 +341,15 @@ pub(crate) fn row_tools<M: Clone>(
             format!("{key}:later"),
             Role::Button,
             owl_words::later::TITLE.get(lang),
-        );
+        )
+        .shortcut(lang, shortcut::LATER);
         out.push(acts.click(node, later));
     }
-    let (a, words, name) = second;
-    let node = Node::new(format!("{key}:{name}"), Role::Button, words.get(lang));
+    let (a, words, name, hot) = second;
+    let mut node = Node::new(format!("{key}:{name}"), Role::Button, words.get(lang));
+    if let Some(k) = hot {
+        node = node.shortcut(lang, k);
+    }
     out.push(acts.click(node, act(a)));
     out
 }
@@ -349,31 +368,50 @@ pub(crate) fn batch_bar<M: Clone>(
 ) -> Node {
     let mut bar = Node::new(key, Role::Toolbar, triage::checked(lang, grouped(lang, n)));
     let first = match first {
-        Act::Untrash => (Act::Untrash, triage::UNTRASH, "untrash"),
-        Act::ToInbox => (Act::ToInbox, triage::TO_INBOX, "to-inbox"),
-        _ => (Act::Archive, triage::READ_AND_ARCHIVE, "archive"),
+        Act::Untrash => (Act::Untrash, triage::UNTRASH, "untrash", None),
+        Act::ToInbox => (Act::ToInbox, triage::TO_INBOX, "to-inbox", None),
+        _ => (
+            Act::Archive,
+            triage::READ_AND_ARCHIVE,
+            "archive",
+            Some(shortcut::ARCHIVE),
+        ),
     };
-    for (a, words, name) in [first, (Act::Read, triage::READ, "read")] {
+    let read = (Act::Read, triage::READ, "read", Some(shortcut::READ));
+    for (a, words, name, hot) in [first, read] {
         if !offers.allows(a) {
             continue;
         }
-        let node = Node::new(format!("{key}:{name}"), Role::Button, words.get(lang));
+        let mut node = Node::new(format!("{key}:{name}"), Role::Button, words.get(lang));
+        if let Some(k) = hot {
+            node = node.shortcut(lang, k);
+        }
         bar = bar.child(acts.click(node, act(a)));
     }
-    for (name, words, message, offered) in [
+    for (name, words, message, offered, hot) in [
         (
             "later",
             owl_words::later::TITLE.get(lang),
             later,
             offers.later,
+            Some(shortcut::LATER),
         ),
-        ("trash", triage::TRASH.get(lang), trash, offers.trash),
-        ("uncheck", triage::UNCHECK.get(lang), uncheck, true),
+        (
+            "trash",
+            triage::TRASH.get(lang),
+            trash,
+            offers.trash,
+            Some(shortcut::TRASH),
+        ),
+        ("uncheck", triage::UNCHECK.get(lang), uncheck, true, None),
     ] {
         if !offered {
             continue;
         }
-        let node = Node::new(format!("{key}:{name}"), Role::Button, words);
+        let mut node = Node::new(format!("{key}:{name}"), Role::Button, words);
+        if let Some(k) = hot {
+            node = node.shortcut(lang, k);
+        }
         bar = bar.child(acts.click(node, message));
     }
     bar

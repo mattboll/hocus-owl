@@ -15,13 +15,40 @@ impl Composing {
         let draft = self.draft()?;
         let lang = cx.lang;
         let mut group = Node::new("composer", Role::Group, words::NAMED.get(lang));
-        let from = join(&[
-            draft.from.name.as_deref().unwrap_or_default(),
-            &draft.from.address,
-            &words::only_from(lang, cx.name()),
-        ]);
-        group =
-            group.child(Node::new("composer:from", Role::Label, words::FROM.get(lang)).value(from));
+        match draft.link().filter(|l| l.pick) {
+            // A link from the desktop: De is a choice until a key is typed.
+            Some(link) => {
+                let mut choice = Node::new(
+                    "composer:from",
+                    Role::Button,
+                    words::from_choice(lang, cx.name()),
+                )
+                .value(draft.from.address.clone())
+                .expanded(link.menu);
+                if link.menu {
+                    for account in cx.accounts.iter().filter(|a| super::sends(a)) {
+                        let address = account.settings.as_ref().map(|s| s.address.as_str());
+                        let item = Node::new(
+                            format!("composer:from:{}", account.id),
+                            Role::Button,
+                            join(&[&account.name, address.unwrap_or_default()]),
+                        );
+                        choice = choice.child(acts.click(item, Msg::From(account.id.clone())));
+                    }
+                }
+                group = group.child(acts.click(choice, Msg::FromMenu));
+            }
+            None => {
+                let from = join(&[
+                    draft.from.name.as_deref().unwrap_or_default(),
+                    &draft.from.address,
+                    &words::only_from(lang, cx.name()),
+                ]);
+                group = group.child(
+                    Node::new("composer:from", Role::Label, words::FROM.get(lang)).value(from),
+                );
+            }
+        }
         for line in Line::ALL.into_iter().filter(|l| draft.shows(*l)) {
             let (label, named) = match line {
                 Line::To => (words::TO, words::ADD_TO),
@@ -65,6 +92,9 @@ impl Composing {
             )
             .value(draft.subject.clone()),
         );
+        if let Some(line) = draft.left_out_line(lang) {
+            group = group.child(Node::new("composer:left-out", Role::Label, line));
+        }
         group = group.child(
             Node::new(
                 "composer:text",
@@ -99,19 +129,31 @@ impl Composing {
             let retry = Node::new("composer:retry", Role::Button, words::RETRY.get(lang));
             group = group.child(acts.click(retry, Msg::Retry));
         }
-        for (key, label, msg) in [
-            ("attach", words::ATTACH, Msg::Attach),
-            ("discard", words::DISCARD, Msg::Discard),
-            ("close", words::CLOSE, Msg::Close),
+        for (key, label, msg, hot) in [
+            ("attach", words::ATTACH, Msg::Attach, None),
+            ("discard", words::DISCARD, Msg::Discard, None),
+            (
+                "close",
+                words::CLOSE,
+                Msg::Close,
+                Some(crate::shortcut::escape(lang)),
+            ),
         ] {
-            let button = Node::new(format!("composer:{key}"), Role::Button, label.get(lang));
+            let mut button = Node::new(format!("composer:{key}"), Role::Button, label.get(lang));
+            if let Some(k) = hot {
+                button = button.shortcut(lang, k);
+            }
             group = group.child(acts.click(button, msg));
         }
         let why = draft.why_not(lang, cx.gmail());
         let mut send = Node::new("composer:send", Role::Button, words::SEND.get(lang))
             .disabled(why.is_some() || draft.sending());
+        let waits = why.is_some();
         if let Some(why) = why {
             send = send.describe(why);
+        }
+        let send = send.shortcut(lang, crate::shortcut::send(lang));
+        if waits {
             group = group.child(send);
         } else {
             group = group.child(acts.click(send, Msg::Send));

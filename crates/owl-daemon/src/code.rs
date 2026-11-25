@@ -71,3 +71,5 @@ pub const CANNOT_SEND: &str = "cannot_send";
 pub const NO_SUCH_ENTRY: &str = "no_such_entry";
 /// Sending from a server other than Gmail comes later (the MVP cut).
 pub const GMAIL_ONLY: &str = "gmail_only";
+/// A `mailto:` link that does not decode (daily-use.md, section 6.1).
+pub const BAD_MAILTO: &str = "bad_mailto";

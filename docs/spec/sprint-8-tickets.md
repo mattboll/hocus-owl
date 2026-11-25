@@ -26,12 +26,12 @@ the mockup's for the maintainer to judge.
 Tickets 1, 3, 4, 5, 6 and 8 need nothing of each other and can run side
 by side; 2 needs 1 (the dot's amber); 7 needs the maintainer's choice
 of an owl (the spec's last choice to confirm); 9 comes last. The store's migrations
-are numbered in that order: 0011 (ticket 1), 0012 (ticket 3), 0013
+are numbered in that order: 0011 (ticket 3, landed first), 0012 (ticket 1), 0013
 (ticket 8); a lot that lands before another takes the next number.
 
 ## 1. The owl's dot: what is new since you last looked (#132)
 
-**What**: section 7: migration 0011 (`messages.arrived_at`,
+**What**: section 7: migration 0012 (`messages.arrived_at`,
 `meta.looked_at`, only adds); keeping up and Plus tard's returns write
 `arrived_at`; the writer writes `looked_at` in every "Me prévient"
 store on `window_state {focused: true}`, once a minute at most; the
@@ -63,7 +63,7 @@ responder once after `sign_in_again`, with no `reconnect`.
 
 ## 3. A send stuck or refused while the window is closed (#142)
 
-**What**: section 5: migration 0012 (`outbox.told_at`, cleared when the
+**What**: section 5: migration 0011 (`outbox.told_at`, cleared when the
 entry moves); a notification when an entry reaches `rejected` or
 `not_found`, in every account mode, none while a window is focused on
 the account, once per state reached; summary and body without an
@@ -113,17 +113,10 @@ focus.
 **Done when**: section 10's `composer::` tests pass.
 **Size**: S
 
-## 7. The owl, at small sizes (#82)
+## 7. The owl, at small sizes (#82): out of Sprint 8
 
-**What**: section 8: the owl the maintainer picked (section 8.2, the last choice to confirm) as the
-tray's pixmaps (filled shapes in `tray/pixmap.rs`'s coverage code, the
-dot rimmed, its corner cut), the window header's tile, the
-notifications' 48 px badge, and the launcher's SVG and PNGs under
-`packaging/icons/` (drawn again by the ignored test); `tray::pixmap`
-writing its sheets on a dark and a light bar.
-**Done when**: the maintainer recognises it at 16 px on his own bar,
-light and dark, from the sheets and on his desktop (#82).
-**Size**: M
+The maintainer keeps today's owl (2026-11-26, daily-use.md section 8);
+#82 stays open for later. Nothing to code here.
 
 ## 8. Pruning (#144)
 

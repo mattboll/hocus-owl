@@ -6,14 +6,15 @@ use iced::{Border, Color, Element};
 
 use crate::theme::Look;
 
-/// The colours, each with what choosing it gives; `chosen` ringed.
+/// The colours, each with its words said over it and what choosing it
+/// gives; `chosen` ringed.
 pub fn swatches<'a, Message: Clone + 'a>(
     look: Look,
-    colours: impl IntoIterator<Item = (Color, Message)>,
+    colours: impl IntoIterator<Item = (Color, String, Message)>,
     chosen: Option<Color>,
 ) -> Element<'a, Message> {
     let t = look.t;
-    let cells = colours.into_iter().map(|(colour, message)| {
+    let cells = colours.into_iter().map(|(colour, words, message)| {
         let on = chosen == Some(colour);
         let square = button(Space::new().width(26).height(26))
             .padding(0)
@@ -23,6 +24,7 @@ pub fn swatches<'a, Message: Clone + 'a>(
                 border: Border::default().rounded(8.0),
                 ..button::Style::default()
             });
+        let square = crate::ui::tip(look, square, words);
         // The mockup's two shadows: the window's colour, then a ring.
         container(square)
             .padding(4)

@@ -468,6 +468,49 @@ async fn three_bars_at_most_the_newest_on_top() {
     assert_eq!(shown, [4, 3, 2]);
 }
 
+/// A stuck send's notification clicked (daily-use.md, section 5.3): `show`
+/// with Boîte d'envoi and the entry puts its bar first, though older than
+/// the three shown.
+#[tokio::test]
+async fn show_with_an_entry_selects_its_bar_in_boite_d_envoi() {
+    let bench = Bench::new();
+    let (mut window, _fake, _link, _) = world(&bench, Desktop::none()).await;
+    let mut pump = Pump::new();
+    send(
+        &mut pump,
+        &mut window,
+        moved(1, OutboxState::Rejected, Some("550 5.1.1")),
+    )
+    .await;
+    for entry in 2..=4 {
+        send(
+            &mut pump,
+            &mut window,
+            moved(entry, OutboxState::Queued, None),
+        )
+        .await;
+    }
+    let shown: Vec<i64> = window.sending().bars().iter().map(|b| b.entry).collect();
+    assert_eq!(shown, [4, 3, 2]);
+    send(
+        &mut pump,
+        &mut window,
+        Message::Link(LinkEvent::Event(Box::new(Event::Show {
+            account: Some(id("travail")),
+            conversation: None,
+            activation_token: None,
+            sheet: None,
+            place: Some(owl_link::ShowPlace::Outbox),
+            outbox: Some(owl_types::OutboxId(1)),
+            mailto: None,
+        }))),
+    )
+    .await;
+    let shown: Vec<i64> = window.sending().bars().iter().map(|b| b.entry).collect();
+    assert_eq!(shown, [1, 4, 3]);
+    assert_eq!(window.list().place(), Place::Outbox);
+}
+
 /// Envoyer, then `z` in the hold: the send cancelled (not a gesture
 /// undone), the draft back in its composer; "Ta réponse" and Boîte
 /// d'envoi while it waits, and the banner's count.

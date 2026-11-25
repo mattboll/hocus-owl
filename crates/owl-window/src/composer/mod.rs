@@ -53,6 +53,11 @@ pub struct Open {
     pub conversation: Option<ConversationId>,
     pub message: Option<LocalId>,
     pub draft: Option<DraftId>,
+    /// A new message from a `mailto:` link (daily-use.md, section 6).
+    pub mailto: Option<String>,
+    /// De is a choice until the first keystroke: a link from the desktop,
+    /// which knows no account (section 6.3).
+    pub pick: bool,
 }
 
 impl Open {
@@ -63,6 +68,18 @@ impl Open {
             conversation: None,
             message: None,
             draft: None,
+            mailto: None,
+            pick: false,
+        }
+    }
+
+    /// A new message from a `mailto:` link: a mail's (from its account), or
+    /// the desktop's, whose De is a choice (`pick`).
+    pub fn mailto(account: AccountId, link: String, pick: bool) -> Open {
+        Open {
+            mailto: Some(link),
+            pick,
+            ..Open::new(account)
         }
     }
 
@@ -152,6 +169,63 @@ pub fn text_id() -> Id {
     Id::new("composer-text")
 }
 
+/// What Tab moves through, in its order (daily-use.md, section 10): De
+/// when it is a choice, À, Cc and Cci when shown, Objet, the text, each
+/// file's ✕, then the foot's buttons, Envoyer when it may go. The fields
+/// take iced's focus; the buttons the composer's own, drawn as a ring.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Spot {
+    From,
+    Line(Line),
+    Subject,
+    Text,
+    File(i64),
+    Retry,
+    Attach,
+    Discard,
+    Close,
+    Send,
+}
+
+impl Spot {
+    /// The field's widget, for a field.
+    fn id(self) -> Option<Id> {
+        match self {
+            Spot::Line(line) => Some(line.id()),
+            Spot::Subject => Some(subject_id()),
+            Spot::Text => Some(text_id()),
+            _ => None,
+        }
+    }
+
+    /// The field whose widget is `id`.
+    fn of(id: &Id) -> Option<Spot> {
+        [
+            Spot::Line(Line::To),
+            Spot::Line(Line::Cc),
+            Spot::Line(Line::Bcc),
+            Spot::Subject,
+            Spot::Text,
+        ]
+        .into_iter()
+        .find(|spot| spot.id().as_ref() == Some(id))
+    }
+
+    /// What Enter or Space on the button does.
+    fn press(self) -> Option<Msg> {
+        Some(match self {
+            Spot::From => Msg::FromMenu,
+            Spot::File(id) => Msg::Detach(id),
+            Spot::Retry => Msg::Retry,
+            Spot::Attach => Msg::Attach,
+            Spot::Discard => Msg::Discard,
+            Spot::Close => Msg::Close,
+            Spot::Send => Msg::Send,
+            Spot::Line(_) | Spot::Subject | Spot::Text => return None,
+        })
+    }
+}
+
 /// The message answered or forwarded, as the folded quote shows it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Quote {
@@ -234,8 +308,34 @@ pub enum Msg {
     },
     /// The background process told a draft changed.
     Changed(owl_link::DraftEvent),
+    /// De's choice, for a link from the desktop: its menu opened or closed.
+    FromMenu,
+    /// Another account chosen there: the untouched draft discarded, the
+    /// same link opened from it.
+    From(AccountId),
+    /// The untouched draft discarded for another account's: nothing to say.
+    Dropped(Result<DiscardAnswer, Problem>),
+    /// Tab, or Shift+Tab (`back`), the widget focused then: the next place
+    /// in the composer's order (daily-use.md, section 10).
+    Tab {
+        back: bool,
+        focused: Option<Id>,
+    },
+    /// Enter or Space on the button Tab brought the focus to.
+    PressFocused,
+    /// The pointer pressed: the focus Tab gave a button goes.
+    Pointer,
     /// An answer that changes nothing here; a refusal logged.
     Done,
+}
+
+/// The window's keys a composer open takes first (daily-use.md, section
+/// 10): Tab and Shift+Tab move through it; Enter and Space press the
+/// button Tab brought the focus to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Key {
+    Tab { back: bool },
+    Press,
 }
 
 /// What the window does of the composer's outcome.
@@ -247,6 +347,14 @@ pub enum Told {
     NotDiscarded(String),
     /// Envoyer: the outbox's entry, held, and what its bar says of it.
     Sent(crate::sending::Sent),
+    /// The composer did not open: why, in words.
+    NotOpened(String),
+    /// De chosen: the draft now leaves from this account, which the window
+    /// shows.
+    From(AccountId),
+    /// A key the composer did not take (its focus is elsewhere): the window
+    /// does what it would without it.
+    NotMine,
 }
 
 /// What the composer reads of the window.
@@ -302,6 +410,25 @@ pub struct Draft {
     sending: bool,
     /// Held by each request on the draft, so that they go in order.
     lock: Arc<tokio::sync::Mutex<()>>,
+    /// Opened on a `mailto:` link, untouched yet: what it left out, De's
+    /// choice. Gone with the first keystroke.
+    link: Option<FromLink>,
+    /// Where Tab last brought the focus: a button's focus is ours, a
+    /// field's iced's (this then says where it was sent).
+    focused: Option<Spot>,
+}
+
+/// A draft from a `mailto:` link, while nothing is typed (daily-use.md,
+/// sections 6.1 and 6.3).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FromLink {
+    /// The link, opened again from another account.
+    pub mailto: String,
+    pub left_out: Vec<owl_types::LeftOut>,
+    /// De is a choice: a link from the desktop.
+    pub pick: bool,
+    /// The choice's menu is open.
+    pub menu: bool,
 }
 
 /// The composer open.
@@ -355,7 +482,6 @@ impl Composing {
     pub fn update(&mut self, msg: Msg, cx: &Ctx<'_>) -> (Task<Msg>, Option<Told>) {
         match msg {
             Msg::Open(open) => (self.open(open, cx), None),
-            Msg::Opened { opening, answer } => (self.opened(opening, answer, cx), None),
             Msg::Close => (self.close(cx), None),
             Msg::Discard => (self.discard(cx), None),
             Msg::Discarded { account, answer } => {
@@ -372,6 +498,29 @@ impl Composing {
                 (Task::none(), Some(told))
             }
             Msg::Sent { draft, answer } => self.sent(draft, answer, cx),
+            Msg::From(account) => self.from(account, cx),
+            Msg::Dropped(answer) => {
+                if let Err(problem) = answer {
+                    tracing::warn!(code = %problem.code, "an untouched draft was not discarded");
+                }
+                (Task::none(), None)
+            }
+            Msg::Opened { opening, answer } => self.opened(opening, answer, cx),
+            Msg::Tab { back, focused } => {
+                let tabbed = self
+                    .composer
+                    .as_mut()
+                    .and_then(|c| c.draft.as_mut())
+                    .and_then(|draft| draft.tab(back, focused, cx.lang));
+                match tabbed {
+                    Some(task) => (task, None),
+                    None => (Task::none(), Some(Told::NotMine)),
+                }
+            }
+            Msg::PressFocused => match self.draft().and_then(|d| d.focused).and_then(Spot::press) {
+                Some(msg) => self.update(msg, cx),
+                None => (Task::none(), Some(Told::NotMine)),
+            },
             Msg::Ctrl(held) => {
                 self.ctrl = held;
                 (Task::none(), None)
@@ -426,6 +575,7 @@ impl Composing {
                         open.conversation,
                         open.message,
                         open.draft,
+                        open.mailto,
                     )
                     .await
                     .map(Box::new)
@@ -442,18 +592,25 @@ impl Composing {
         opening: u64,
         answer: Result<Box<DraftAnswer>, Problem>,
         cx: &Ctx<'_>,
-    ) -> Task<Msg> {
+    ) -> (Task<Msg>, Option<Told>) {
         let Some(composer) = self.composer.as_mut().filter(|c| c.opening == opening) else {
-            return Task::none();
+            return (Task::none(), None);
         };
         let answer = match answer {
             Ok(answer) => *answer,
             Err(problem) => {
                 tracing::warn!(code = %problem.code, "the composer did not open");
                 self.composer = None;
-                return Task::none();
+                let words = crate::words::refusal(cx.lang, &problem);
+                return (Task::none(), Some(Told::NotOpened(words.to_owned())));
             }
         };
+        let link = composer.open.mailto.clone().map(|mailto| FromLink {
+            mailto,
+            left_out: answer.left_out.clone(),
+            pick: composer.open.pick,
+            menu: false,
+        });
         let fields = answer.fields;
         let draft = Draft {
             id: DraftId(answer.draft),
@@ -477,6 +634,8 @@ impl Composing {
             said: None,
             sending: false,
             lock: Arc::new(tokio::sync::Mutex::new(())),
+            link,
+            focused: None,
         };
         // A new message starts at its recipients, an answer at its text.
         let focus = if draft.mode == DraftMode::New && draft.recipients[0].is_empty() {
@@ -486,7 +645,61 @@ impl Composing {
         };
         let read = read(cx.store, &draft);
         composer.draft = Some(draft);
-        Task::batch([read, iced::widget::operation::focus(focus)])
+        (
+            Task::batch([read, iced::widget::operation::focus(focus)]),
+            None,
+        )
+    }
+
+    /// De's choice (daily-use.md, section 6.3): the untouched draft
+    /// discarded (never on a server: drafts are here), the same link opened
+    /// from `account`.
+    fn from(&mut self, account: AccountId, cx: &Ctx<'_>) -> (Task<Msg>, Option<Told>) {
+        let Some(composer) = &self.composer else {
+            return (Task::none(), None);
+        };
+        let Some(link) = composer
+            .draft
+            .as_ref()
+            .and_then(|d| d.link.clone())
+            .filter(|l| l.pick)
+        else {
+            return (Task::none(), None);
+        };
+        if composer.account == account {
+            if let Some(draft) = self.composer.as_mut().and_then(|c| c.draft.as_mut())
+                && let Some(link) = &mut draft.link
+            {
+                link.menu = false;
+            }
+            return (Task::none(), None);
+        }
+        let dropped = match (self.composer.take(), cx.client.clone()) {
+            (
+                Some(Composer {
+                    account: before,
+                    draft: Some(draft),
+                    ..
+                }),
+                Some(client),
+            ) => {
+                let (id, lock) = (draft.id, draft.lock.clone());
+                Task::perform(
+                    async move {
+                        let _held = lock.lock().await;
+                        client
+                            .draft_discard(before, id)
+                            .await
+                            .map_err(crate::words::problem)
+                    },
+                    Msg::Dropped,
+                )
+            }
+            _ => Task::none(),
+        };
+        tracing::info!("a link's draft moved to another account");
+        let opened = self.open(Open::mailto(account.clone(), link.mailto, true), cx);
+        (dropped.chain(opened), Some(Told::From(account)))
     }
 
     /// The composer closed, its draft kept: saved now if it changed, then
@@ -617,6 +830,7 @@ impl Composer {
             }
             Msg::Edit(action) => {
                 draft.end_typing();
+                draft.focused = None;
                 let edits = action.is_edit();
                 draft.history.perform(&mut draft.content, action);
                 if edits { draft.changed() } else { Task::none() }
@@ -635,7 +849,14 @@ impl Composer {
                     Task::none()
                 }
             }
+            Msg::Pointer => {
+                draft.focused = None;
+                Task::none()
+            }
             Msg::Typed(line, value) => {
+                // A keystroke, chip or not.
+                draft.link = None;
+                draft.focused = None;
                 draft.end_typing_but(Some(line));
                 if draft.typed(line, value) {
                     draft.changed()
@@ -659,12 +880,19 @@ impl Composer {
                     Task::none()
                 }
             }
+            Msg::FromMenu => {
+                if let Some(link) = draft.link.as_mut().filter(|l| l.pick) {
+                    link.menu = !link.menu;
+                }
+                Task::none()
+            }
             Msg::CcBcc => {
                 draft.cc_bcc = true;
                 iced::widget::operation::focus(Line::Cc.id())
             }
             Msg::Subject(subject) => {
                 draft.end_typing();
+                draft.focused = None;
                 draft.subject = subject;
                 draft.changed()
             }
@@ -717,6 +945,7 @@ impl Composer {
                     Ok(file) => {
                         draft.attachments.push(file);
                         draft.said = None;
+                        draft.link = None;
                     }
                     Err(problem) => {
                         tracing::warn!(code = %problem.code, "a file was not attached");
@@ -852,6 +1081,76 @@ impl Draft {
         self.sending
     }
 
+    /// Opened on a `mailto:` link, untouched yet.
+    pub fn link(&self) -> Option<&FromLink> {
+        self.link.as_ref()
+    }
+
+    /// Where Tab last brought the focus, until a key is typed or the
+    /// pointer is pressed.
+    pub fn focused(&self) -> Option<Spot> {
+        self.focused
+    }
+
+    /// The places Tab goes through now, in order.
+    pub fn spots(&self, lang: Lang) -> Vec<Spot> {
+        let mut spots = Vec::new();
+        if self.link.as_ref().is_some_and(|l| l.pick) {
+            spots.push(Spot::From);
+        }
+        spots.extend(
+            Line::ALL
+                .into_iter()
+                .filter(|line| self.shows(*line))
+                .map(Spot::Line),
+        );
+        spots.extend([Spot::Subject, Spot::Text]);
+        spots.extend(self.attachments.iter().map(|a| Spot::File(a.id)));
+        if self.refused.is_some() {
+            spots.push(Spot::Retry);
+        }
+        if !self.sending {
+            spots.extend([Spot::Attach, Spot::Discard, Spot::Close]);
+            // Gmail's checks, as Envoyer applies them.
+            if self.why_not(lang, true).is_none() {
+                spots.push(Spot::Send);
+            }
+        }
+        spots
+    }
+
+    /// Tab from where the focus is (`focused`, a field's widget, else the
+    /// button Tab gave it to): a recipient being typed made a chip, then
+    /// the next place, or the one before (`back`), round. `None` when the
+    /// focus is not in the composer.
+    fn tab(&mut self, back: bool, focused: Option<Id>, lang: Lang) -> Option<Task<Msg>> {
+        let at = match focused {
+            Some(id) => Spot::of(&id)?,
+            // No widget has the focus: a button of ours, or none.
+            None => self.focused.filter(|spot| spot.id().is_none())?,
+        };
+        let mut tasks = Vec::new();
+        if let Spot::Line(line) = at
+            && self.commit(line)
+        {
+            tasks.push(self.changed());
+        }
+        let spots = self.spots(lang);
+        let n = spots.len();
+        let i = spots.iter().position(|s| *s == at).unwrap_or(0);
+        let next = spots[if back { (i + n - 1) % n } else { (i + 1) % n }];
+        self.focused = Some(next);
+        match next.id() {
+            Some(id) => tasks.push(iced::widget::operation::focus(id)),
+            None => {
+                tasks.push(iced::advanced::widget::operate(
+                    iced::advanced::widget::operation::focusable::unfocus(),
+                ));
+            }
+        }
+        Some(Task::batch(tasks))
+    }
+
     /// The draft as it is saved: its chips, its subject, its text.
     pub fn fields(&self) -> DraftFieldsLine {
         DraftFieldsLine {
@@ -929,6 +1228,8 @@ impl Draft {
     fn changed(&mut self) -> Task<Msg> {
         self.pace.dirty = true;
         self.said = None;
+        // The first keystroke: the link's line goes, De is fixed (CONT-01).
+        self.link = None;
         if self.pace.waiting {
             return Task::none();
         }
@@ -1054,6 +1355,15 @@ impl Draft {
         }
         came
     }
+}
+
+/// Whether `account` sends (writing.md section 6, the MVP cut): a Gmail
+/// account, never a kept copy. A link from the desktop opens from one.
+pub fn sends(account: &owl_link::AccountRights) -> bool {
+    account
+        .settings
+        .as_ref()
+        .is_some_and(|s| s.provider == owl_config::Provider::Gmail && !s.kept)
 }
 
 fn person(written: address::Written) -> Person {

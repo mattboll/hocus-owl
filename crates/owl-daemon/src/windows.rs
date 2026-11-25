@@ -10,8 +10,10 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use owl_link::{Event, Peer};
-use owl_types::{AccountId, ConversationId, Origin};
+use owl_link::{Event, Peer, ShowPlace, ShowSheet};
+use owl_types::{AccountId, ConversationId, Origin, OutboxId};
+
+use crate::daemon::lock;
 
 /// The window's program, beside the background process's.
 pub const PROGRAM: &str = "hocus-owl-window";
@@ -66,6 +68,16 @@ pub struct Showing {
     pub conversation: Option<ConversationId>,
     /// The compositor's token for the focus, when the desktop gave one.
     pub token: Option<String>,
+    /// A sheet over the account: signing it in again (daily-use.md,
+    /// section 4.6).
+    pub sheet: Option<ShowSheet>,
+    /// A place of the account, and the outbox entry whose bar comes first
+    /// (section 5.3).
+    pub place: Option<ShowPlace>,
+    pub outbox: Option<OutboxId>,
+    /// A `mailto:` link the desktop handed `hocus-owl` (daily-use.md,
+    /// section 6.3): a new message on it.
+    pub mailto: Option<String>,
 }
 
 /// What [`Windows::show`] did.
@@ -162,6 +174,14 @@ impl Windows {
             .any(|(_, s)| s.focused && s.account.as_ref() == Some(account))
     }
 
+    /// Whether a window is focused, on any account: he is looking
+    /// (daily-use.md, section 7.2).
+    pub fn any_focused(&self) -> bool {
+        let mut states = lock(&self.states);
+        states.retain(|(p, _)| !p.is_gone());
+        states.iter().any(|(_, s)| s.focused)
+    }
+
     /// The tray's click (window-reading.md, section 11): a window in front
     /// (focused, or for [`FOCUS_GRACE`] after it lost the focus) is told to
     /// close; else the window is shown, or started, as [`Windows::show`]
@@ -184,10 +204,11 @@ impl Windows {
         }
     }
 
-    /// Shows the window, on `showing`'s account and conversation when it
-    /// names them: the window connected last is told; with none, the
-    /// program is started with `--account ID --conversation ID`, and the
-    /// compositor's token in its environment.
+    /// Shows the window, on `showing`'s account (its conversation, sheet,
+    /// place and outbox entry) when it names them: the window connected
+    /// last is told; with none, the program is started with `--account ID`
+    /// and `--conversation`, `--sheet`, `--place`, `--outbox` as named,
+    /// `--mailto` for a link, the compositor's token in its environment.
     pub fn show(&self, showing: Showing) -> Shown {
         let told = {
             let mut peers = lock(&self.peers);
@@ -197,6 +218,10 @@ impl Windows {
                     account: showing.account.clone(),
                     conversation: showing.conversation,
                     activation_token: showing.token.clone(),
+                    sheet: showing.sheet,
+                    place: showing.place,
+                    outbox: showing.outbox,
+                    mailto: showing.mailto.clone(),
                 })
             })
         };
@@ -227,6 +252,18 @@ impl Windows {
             if let Some(conversation) = showing.conversation {
                 command.arg("--conversation").arg(conversation.to_string());
             }
+            if let Some(sheet) = showing.sheet {
+                command.arg("--sheet").arg(sheet.name());
+            }
+            if let Some(place) = showing.place {
+                command.arg("--place").arg(place.name());
+            }
+            if let Some(entry) = showing.outbox {
+                command.arg("--outbox").arg(entry.0.to_string());
+            }
+        }
+        if let Some(link) = &showing.mailto {
+            command.arg("--mailto").arg(link);
         }
         // Only the token given now: one this process was started with is
         // spent.
@@ -262,8 +299,4 @@ impl Windows {
             }
         }
     }
-}
-
-fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(|e| e.into_inner())
 }

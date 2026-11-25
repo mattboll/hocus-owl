@@ -35,15 +35,15 @@ use crate::sending::user_rights;
 
 /// The copy's budget before sending: the account's headers, enough for the
 /// store to know it and its mailboxes.
-const HEADERS_BUDGET: u64 = 10_000_000;
+pub(super) const HEADERS_BUDGET: u64 = 10_000_000;
 /// From Envoyer to the copy found in All Mail: the hold (10 s), the
 /// session, and Gmail filing it.
-const SENT_WITHIN: Duration = Duration::from_secs(3 * 60);
+pub(super) const SENT_WITHIN: Duration = Duration::from_secs(3 * 60);
 
 /// The harness's guard: every recipient of `draft` is the test account's
 /// own address, `account`; the message is refused otherwise, before
 /// anything is written.
-fn only_to_itself(account: &str, draft: &owl_compose::Draft) -> Result<(), String> {
+pub(super) fn only_to_itself(account: &str, draft: &owl_compose::Draft) -> Result<(), String> {
     let others: Vec<&str> = draft
         .to
         .iter()
@@ -73,18 +73,18 @@ fn same_address(a: &str, b: &str) -> bool {
 /// What a test sends: who it goes to, among the test account's own
 /// address alone, and what it answers.
 #[derive(Default)]
-struct Letter {
-    to: bool,
-    bcc: bool,
-    subject: String,
+pub(super) struct Letter {
+    pub(super) to: bool,
+    pub(super) bcc: bool,
+    pub(super) subject: String,
     /// The message answered, without angle brackets.
-    answers: Option<String>,
+    pub(super) answers: Option<String>,
 }
 
 /// A message sent: its entry and Message-ID (without angle brackets).
-struct Sent {
-    entry: OutboxId,
-    message_id: String,
+pub(super) struct Sent {
+    pub(super) entry: OutboxId,
+    pub(super) message_id: String,
 }
 
 /// The test account, its headers copied into a store of the test's sandbox
@@ -169,107 +169,8 @@ impl Sending {
         }
     }
 
-    /// Envoyer: the message built, checked by [`only_to_itself`], its draft
-    /// and entry written in one job as the window's `send` does, the post
-    /// rung.
     async fn envoyer(&self, letter: &Letter) -> Sent {
-        let me = Mailbox::new(None, &self.address);
-        let draft = owl_compose::Draft {
-            from: me.clone(),
-            to: if letter.to { vec![me.clone()] } else { vec![] },
-            cc: Vec::new(),
-            bcc: if letter.bcc { vec![me.clone()] } else { vec![] },
-            subject: letter.subject.clone(),
-            text: format!(
-                "{}: a mail of hocus-owl's Gmail tests (writing.md section 14).",
-                letter.subject
-            ),
-            quote: None,
-            in_reply_to: letter.answers.clone(),
-            references: letter.answers.iter().cloned().collect(),
-            attachments: Vec::new(),
-            inline: Vec::new(),
-            lang: owl_words::Lang::French,
-        };
-        only_to_itself(&self.address, &draft).unwrap_or_else(|refused| panic!("{refused}"));
-        let now = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_secs() as i64;
-        let stamp = Stamp {
-            message_id: owl_compose::new_message_id(&me).unwrap(),
-            date: owl_compose::local_date(now).unwrap(),
-        };
-        let built = owl_compose::build(&draft, &stamp, &Limits::GMAIL).unwrap();
-        assert!(
-            built
-                .envelope
-                .recipients
-                .iter()
-                .all(|r| same_address(r, &self.address)),
-            "the envelope holds another recipient"
-        );
-        let person = Person {
-            name: None,
-            address: self.address.clone(),
-        };
-        let fields = DraftFields {
-            to: if letter.to {
-                vec![person.clone()]
-            } else {
-                vec![]
-            },
-            bcc: if letter.bcc {
-                vec![person.clone()]
-            } else {
-                vec![]
-            },
-            subject: draft.subject.clone(),
-            text: draft.text.clone(),
-            ..DraftFields::default()
-        };
-        let new = NewDraft {
-            mode: if letter.answers.is_some() {
-                DraftMode::Reply
-            } else {
-                DraftMode::New
-            },
-            conversation: None,
-            answered: None,
-            from: person,
-            fields: fields.clone(),
-            in_reply_to: draft.in_reply_to.clone(),
-            references: draft.references.clone(),
-        };
-        let message_id = stamp.message_id.clone();
-        let entry = self
-            .storage
-            .run(move |s| {
-                let draft = s
-                    .create_draft(
-                        &Who::user(),
-                        &new,
-                        &user_rights(),
-                        &mut Pace::new(),
-                        Instant::now(),
-                    )
-                    .unwrap()
-                    .draft;
-                let send = NewSend {
-                    fields: &fields,
-                    message_id: &stamp.message_id,
-                    bytes: &built.bytes,
-                    with_bcc: None,
-                    from: &built.envelope.from,
-                    recipients: &built.envelope.recipients,
-                    sent_copy: SentCopy::ServerSaves,
-                };
-                s.enqueue(draft, &send).unwrap().0
-            })
-            .await
-            .unwrap();
-        self.post.ring();
-        Sent { entry, message_id }
+        envoyer(&self.address, &self.storage, &self.post, letter).await
     }
 
     async fn state_of(&self, entry: OutboxId) -> OutboxState {
@@ -418,6 +319,113 @@ impl Sending {
     }
 }
 
+/// Envoyer: the message built, checked by [`only_to_itself`], its draft
+/// and entry written in one job as the window's `send` does, `post`
+/// rung.
+pub(super) async fn envoyer(
+    address: &str,
+    storage: &StoreThread,
+    post: &Post,
+    letter: &Letter,
+) -> Sent {
+    let me = Mailbox::new(None, address);
+    let draft = owl_compose::Draft {
+        from: me.clone(),
+        to: if letter.to { vec![me.clone()] } else { vec![] },
+        cc: Vec::new(),
+        bcc: if letter.bcc { vec![me.clone()] } else { vec![] },
+        subject: letter.subject.clone(),
+        text: format!(
+            "{}: a mail of hocus-owl's Gmail tests (writing.md section 14).",
+            letter.subject
+        ),
+        quote: None,
+        in_reply_to: letter.answers.clone(),
+        references: letter.answers.iter().cloned().collect(),
+        attachments: Vec::new(),
+        inline: Vec::new(),
+        lang: owl_words::Lang::French,
+    };
+    only_to_itself(address, &draft).unwrap_or_else(|refused| panic!("{refused}"));
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64;
+    let stamp = Stamp {
+        message_id: owl_compose::new_message_id(&me).unwrap(),
+        date: owl_compose::local_date(now).unwrap(),
+    };
+    let built = owl_compose::build(&draft, &stamp, &Limits::GMAIL).unwrap();
+    assert!(
+        built
+            .envelope
+            .recipients
+            .iter()
+            .all(|r| same_address(r, address)),
+        "the envelope holds another recipient"
+    );
+    let person = Person {
+        name: None,
+        address: address.to_owned(),
+    };
+    let fields = DraftFields {
+        to: if letter.to {
+            vec![person.clone()]
+        } else {
+            vec![]
+        },
+        bcc: if letter.bcc {
+            vec![person.clone()]
+        } else {
+            vec![]
+        },
+        subject: draft.subject.clone(),
+        text: draft.text.clone(),
+        ..DraftFields::default()
+    };
+    let new = NewDraft {
+        mode: if letter.answers.is_some() {
+            DraftMode::Reply
+        } else {
+            DraftMode::New
+        },
+        conversation: None,
+        answered: None,
+        from: person,
+        fields: fields.clone(),
+        in_reply_to: draft.in_reply_to.clone(),
+        references: draft.references.clone(),
+    };
+    let message_id = stamp.message_id.clone();
+    let entry = storage
+        .run(move |s| {
+            let draft = s
+                .create_draft(
+                    &Who::user(),
+                    &new,
+                    &user_rights(),
+                    &mut Pace::new(),
+                    Instant::now(),
+                )
+                .unwrap()
+                .draft;
+            let send = NewSend {
+                fields: &fields,
+                message_id: &stamp.message_id,
+                bytes: &built.bytes,
+                with_bcc: None,
+                from: &built.envelope.from,
+                recipients: &built.envelope.recipients,
+                sent_copy: SentCopy::ServerSaves,
+            };
+            s.enqueue(draft, &send).unwrap().0
+        })
+        .await
+        .unwrap();
+    post.ring();
+    Sent { entry, message_id }
+}
+
 /// `entry` is `state` now: kept unless it was its last state seen.
 fn saw(states: &Mutex<Vec<(OutboxId, OutboxState)>>, entry: OutboxId, state: OutboxState) {
     let mut seen = states.lock().unwrap();
@@ -428,7 +436,7 @@ fn saw(states: &Mutex<Vec<(OutboxId, OutboxState)>>, entry: OutboxId, state: Out
 }
 
 /// A subject of its own, so that a test finds its mail alone.
-fn subject(what: &str) -> String {
+pub(super) fn subject(what: &str) -> String {
     let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap()

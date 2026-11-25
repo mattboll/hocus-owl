@@ -60,11 +60,13 @@ impl Search {
                 }
                 let chips = query.parts.iter().map(|part| {
                     let chip = super::chip(cx.lang, part);
+                    let remove = owl_words::composer::remove(cx.lang, &chip.value);
                     ui::part(
                         look,
                         chip.label,
                         chip.value,
                         chip.negated,
+                        remove,
                         Msg::Remove(chip.span),
                     )
                 });
@@ -227,12 +229,14 @@ impl Search {
         let r = r.open(open).cursor(shown.cursor == Some(id)).check(
             shown.is_checked(id),
             !shown.checked.is_empty(),
+            list::check_hint(lang),
             Msg::Check {
                 hit: id,
                 range: false,
             },
         );
         let r = list::with_actions(
+            lang,
             r,
             row,
             |act| Msg::Act(act, Some(id)),
@@ -303,6 +307,7 @@ fn head<'a>(cx: Context<'_>, shown: &Shown) -> Element<'a, Msg> {
             .ghost()
             .small()
             .icon(Icon::X)
+            .tip_key(crate::shortcut::escape(lang))
             .on_press(Msg::Clear),
     );
     container(line)

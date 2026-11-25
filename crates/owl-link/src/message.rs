@@ -408,9 +408,13 @@ pub enum Request {
     },
     /// The window shown, on `account` when named: the one connected is
     /// told `show`, else one is started: [`ShowAnswer`](crate::ShowAnswer).
+    /// With `mailto`, a link the desktop handed `hocus-owl` (daily-use.md,
+    /// section 6.3): the window opens a new message on it.
     ShowWindow {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         account: Option<AccountId>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        mailto: Option<String>,
     },
     /// The window's focus and its account, sent when either changes
     /// (daily-use.md, section 1.8): focused on an account, he looks at its
@@ -451,6 +455,10 @@ pub enum Request {
         /// A draft opened again (Brouillons, its row's chip).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         draft: Option<DraftId>,
+        /// A new message from a `mailto:` link (daily-use.md, section 6.1):
+        /// To, Cc, the subject and the text only, read by `owl-compose`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        mailto: Option<String>,
     },
     /// The whole draft, committed before the answer; the window sends it
     /// at most once a second while it changes, and at once on Fermer and
@@ -595,6 +603,10 @@ pub enum Event {
     /// `hocus-owl`, a notification's click), so it asks for focus, on
     /// `account` when one is named, `conversation` open when one is; with
     /// the compositor's token for the focus when the desktop gave one.
+    /// A notification's click may name a sheet (a sign-in that expired:
+    /// daily-use.md, section 4.6), or a place and an outbox entry (a send
+    /// stuck: section 5.3). A `mailto:` link from the desktop opens a new
+    /// message (section 6.3).
     Show {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         account: Option<AccountId>,
@@ -602,6 +614,15 @@ pub enum Event {
         conversation: Option<ConversationId>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         activation_token: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        sheet: Option<ShowSheet>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        place: Option<ShowPlace>,
+        /// The entry whose bar comes first, in Boîte d'envoi.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        outbox: Option<OutboxId>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        mailto: Option<String>,
     },
     /// To a window: the user clicked the tray's owl while the window had
     /// the keyboard (window-reading.md, section 11), so it closes as the
@@ -627,6 +648,59 @@ pub enum Event {
     /// one in its place in a moment (daily-use.md, section 3.4). A window
     /// saves its draft and relaunches itself; an MCP server's wait ends.
     Upgrading { version: String },
+}
+
+/// A sheet `show` opens over the account it shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ShowSheet {
+    /// Signing the account in again (window-reading.md, section 8).
+    Reconnect,
+}
+
+impl ShowSheet {
+    /// Its name, as the window's `--sheet` takes it.
+    pub fn name(self) -> &'static str {
+        match self {
+            ShowSheet::Reconnect => "reconnect",
+        }
+    }
+
+    /// The sheet `--sheet NAME` names.
+    pub fn named(name: &str) -> Option<ShowSheet> {
+        [ShowSheet::Reconnect]
+            .into_iter()
+            .find(|sheet| sheet.name() == name)
+    }
+}
+
+/// A place `show` opens, by the names the window's `--place` takes
+/// (daily-use.md, section 3.6).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ShowPlace {
+    Inbox,
+    Sent,
+    All,
+    SetApart,
+    Later,
+    Drafts,
+    Outbox,
+}
+
+impl ShowPlace {
+    /// Its name, as the window's `--place` takes it.
+    pub fn name(self) -> &'static str {
+        match self {
+            ShowPlace::Inbox => "inbox",
+            ShowPlace::Sent => "sent",
+            ShowPlace::All => "all",
+            ShowPlace::SetApart => "set-apart",
+            ShowPlace::Later => "later",
+            ShowPlace::Drafts => "drafts",
+            ShowPlace::Outbox => "outbox",
+        }
+    }
 }
 
 /// A record's state and counts, at one of its changes (triage.md, section
@@ -737,6 +811,25 @@ pub struct AccountStatus {
     /// What its connections sent, for `hocus-owl status --wire`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wire: Option<WireStatus>,
+    /// Its store's last pruning in this run (daily-use.md, section 11.2).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pruned: Option<PrunedStatus>,
+}
+
+/// What a store's last pruning removed: "Pruned 2 h ago: 1,204 records,
+/// 3 drafts, 41 MB".
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PrunedStatus {
+    /// When it ended, UTC (RFC 3339).
+    pub at: String,
+    /// How long ago, as the background process answered.
+    pub seconds_ago: u64,
+    pub records: u64,
+    /// Change-feed entries.
+    pub changes: u64,
+    pub drafts: u64,
+    /// Freed on disk.
+    pub bytes: u64,
 }
 
 /// An account's sync (copy.md section 10): the copy panel's facts.

@@ -423,7 +423,7 @@ pub(crate) fn outbox(
         i64,
         i64,
         String,
-        String,
+        Option<String>,
         Option<String>,
         i64,
         String,

@@ -144,7 +144,8 @@ pub enum Control {
     CopyChanged,
     /// The user signed in again: try.
     SignedInAgain,
-    /// Stop: connections logged out, then [`Runner::run`] returns.
+    /// Stop: the copy's batch in flight ends, connections are logged out,
+    /// then [`Runner::run`] returns.
     Stop,
 }
 
@@ -833,11 +834,14 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
             }
             let crowded = w.crowded_until.is_some_and(|t| t > Instant::now());
             let alone = self.on_demand() || state.paused || crowded || w.no_idle;
+            // Counted before the sign-in: a resume heard while it lasts
+            // leaves a socket begun before the sleep, closed too (#169).
+            let resumed = *sh.suspends.borrow();
             let opened = self.open_work(alone).await;
             match opened {
                 Ok(opened) => {
                     w.planned = false;
-                    match self.session(sh, controls, &mut w, opened).await {
+                    match self.session(sh, controls, &mut w, opened, resumed).await {
                         End::Again => {}
                         End::Stop | End::Gone => return,
                     }
@@ -1129,6 +1133,9 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
             if sh.stopping() || self.drained() {
                 return;
             }
+            // Counted before the sign-in: a resume heard while it lasts
+            // leaves a socket begun before the sleep (#169).
+            suspends.mark_unchanged();
             let opened = tokio::select! {
                 opened = async { self.open_gestures().await } => Some(opened),
                 () = until_true(&mut stop) => None,
@@ -1148,6 +1155,14 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
                         sh.crowded.store(true, Ordering::SeqCst);
                         sh.wake.notify_one();
                     }
+                    // The account needs the user (SYNC-70): *work* leaves
+                    // its session too, and says so as it opens the next.
+                    // Else a session of *work*'s cut unnoticed (no command
+                    // until its heartbeat) leaves the account said up to
+                    // date while nothing can sign in.
+                    if matches!(stopped, Stopped::NeedsSignIn { .. }) {
+                        sh.lose_link();
+                    }
                     let delay = match stopped {
                         Stopped::Retry { after, .. } => backoff.next(after),
                         Stopped::Limited { until, .. } => {
@@ -1163,7 +1178,12 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
                     continue;
                 }
             };
-            suspends.mark_unchanged();
+            if suspends.has_changed().unwrap_or(false) {
+                // Closed, never a LOGOUT, and opened again.
+                tracing::info!("resumed from suspend while signing in: connecting again");
+                drop(session);
+                continue;
+            }
             // Records left waiting (offline, signed out, a stop) go first.
             let mut send = true;
             let mut fresh = true;

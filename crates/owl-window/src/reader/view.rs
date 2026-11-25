@@ -256,17 +256,18 @@ impl Reader {
             tools = tools
                 .push(
                     ui::tool_button(cx.look, Icon::Reply, words::REPLY.get(lang))
-                        .key("r")
+                        .key(crate::shortcut::REPLY)
                         .on_press(self.write(Open::reply)),
                 )
                 .push(
                     ui::tool_button(cx.look, Icon::ReplyAll, words::REPLY_ALL.get(lang))
-                        .key("a")
+                        .key(crate::shortcut::REPLY_ALL)
                         .on_press(self.write(Open::reply_all)),
                 )
                 .push(
                     ui::tool_button(cx.look, Icon::Forward, words::FORWARD.get(lang))
                         .bare()
+                        .key(crate::shortcut::FORWARD)
                         .on_press(self.write(Open::forward)),
                 )
                 .push(vsep());
@@ -276,7 +277,7 @@ impl Reader {
             if !row.trashed && cx.offers.later {
                 let later =
                     ui::tool_button(cx.look, Icon::Clock, owl_words::later::TITLE.get(lang))
-                        .key("b")
+                        .key(crate::shortcut::LATER)
                         .pressed(cx.picker.is_some())
                         .on_press_maybe(cx.linked.then_some(Msg::Later(crate::later::Msg::Open(
                             crate::later::From::Reader,
@@ -303,7 +304,7 @@ impl Reader {
             } else if cx.offers.archive {
                 Some(
                     ui::tool_button(cx.look, Icon::Archive, triage::ARCHIVE.get(lang))
-                        .key("e")
+                        .key(crate::shortcut::ARCHIVE)
                         .on_press_maybe(cx.linked.then_some(Msg::Act(Act::Archive))),
                 )
             } else {
@@ -314,7 +315,7 @@ impl Reader {
             }
             tools = tools.push(
                 ui::tool_button(cx.look, Icon::Unread, triage::UNREAD.get(lang))
-                    .key("⇧u")
+                    .key(crate::shortcut::UNREAD)
                     .on_press_maybe(cx.linked.then_some(Msg::Act(Act::Unread))),
             );
             tools = tools.push(vsep());
@@ -327,7 +328,7 @@ impl Reader {
         if !html.is_empty() {
             tools = tools.push(
                 ui::tool_button(cx.look, Icon::List, words::PLAIN_TEXT.get(cx.lang))
-                    .key("t")
+                    .key(crate::shortcut::PLAIN)
                     .pressed(html.iter().any(|m| m.plain))
                     .on_press(Msg::Key(super::Key::Plain)),
             );
@@ -739,8 +740,14 @@ impl Reader {
             .ok()
             .and_then(|u| u.host_str().map(str::to_owned))
             .unwrap_or_default();
-        let domain = owl_facts::links::registrable(&host);
-        let mut line = ui::status_line(cx.look, link.target.clone(), domain);
+        let mut line = match super::mailto_said(cx.lang, link.target.trim()) {
+            Some((said, domain)) => ui::status_line(cx.look, said, domain),
+            None => ui::status_line(
+                cx.look,
+                link.target.clone(),
+                owl_facts::links::registrable(&host),
+            ),
+        };
         if let Some(d) = owl_facts::links::deceptive(&link.text, &link.target) {
             line = line.note(words::text_says_lead(
                 cx.lang,
@@ -759,7 +766,13 @@ impl Reader {
     /// its domain (not a public webmail's).
     fn popover_card<'a>(&'a self, cx: Cx<'a>) -> Element<'a, Msg> {
         let (lang, look) = (cx.lang, cx.look);
-        let mut card = ui::popover(look, words::NOT_FOR_AGENTS.get(lang), Msg::ClosePopover);
+        let close = ui::hint(owl_words::toast::CLOSE.get(lang)).key(crate::shortcut::escape(lang));
+        let mut card = ui::popover(
+            look,
+            words::NOT_FOR_AGENTS.get(lang),
+            close,
+            Msg::ClosePopover,
+        );
         for (_, label, apart) in self.apart_choices(lang) {
             card = card.push(ui::popover::choice(look, label, Msg::ApartChosen(apart)));
         }
@@ -787,9 +800,7 @@ impl Reader {
         Some(
             ui::sheet(look, words::LINK_TITLE.get(lang))
                 .push(facts)
-                .action(
-                    ui::button(look, words::OPEN_ANYWAY.get(lang)).on_press(wrap(Msg::OpenAnyway)),
-                )
+                .action(ui::button(look, sheet.anyway(lang)).on_press(wrap(Msg::OpenAnyway)))
                 .action(
                     ui::button(look, words::DO_NOT_OPEN.get(lang))
                         .primary()

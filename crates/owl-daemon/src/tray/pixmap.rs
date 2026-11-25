@@ -5,22 +5,25 @@
 //! cannot know. Each pixel's coverage is its distance to the strokes:
 //! smooth edges, no drawing library in the background process.
 
-/// The dot: none, unread mail, an important unread mail.
+/// The dot (daily-use.md, section 7): none, new mail, an account to sign
+/// in again, new important mail.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Dot {
     None,
     Blue,
+    Amber,
     Red,
 }
 
 impl Dot {
-    pub const ALL: [Dot; 3] = [Dot::None, Dot::Blue, Dot::Red];
+    pub const ALL: [Dot; 4] = [Dot::None, Dot::Blue, Dot::Amber, Dot::Red];
 
     fn colour(self) -> Option<[u8; 3]> {
         match self {
             Dot::None => None,
-            // The mockup's `.tdot.blue` and `.tdot.red`.
+            // The mockup's `DOTS`: blue, amber (the window's warning) and red.
             Dot::Blue => Some([0x8F, 0xB3, 0xFF]),
+            Dot::Amber => Some([0xF5, 0xB4, 0x4A]),
             Dot::Red => Some([0xEF, 0x5B, 0x5B]),
         }
     }
@@ -306,6 +309,7 @@ mod tests {
             let (dx, dy) = (centre(DOT_AT.0), centre(DOT_AT.1));
             for (dot, colour) in [
                 (Dot::Blue, [0x8F, 0xB3, 0xFF]),
+                (Dot::Amber, [0xF5, 0xB4, 0x4A]),
                 (Dot::Red, [0xEF, 0x5B, 0x5B]),
             ] {
                 let pixels = draw(size, dot);

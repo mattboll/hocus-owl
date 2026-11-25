@@ -341,6 +341,11 @@ no_notifications = "Notifications: no server"
 process = "Background process {version}, PID {pid}, {program}"
 process_service = "Background process {version}, PID {pid}, {program}, systemd service"
 restarting = "Restarting into {version}: finishing what is in flight."
+# The store's last pruning (daily-use.md, section 11.2): "Pruned about 2
+# hours ago: 1,204 records, 3 drafts, 41 MB."
+pruned = "Pruned {ago} ago: {records}, {drafts}, {size}."
+pruned_records = { one = "{count} record", other = "{count} records" }
+pruned_drafts = { one = "{count} draft", other = "{count} drafts" }
 
 # The search's problems (search-mcp.md, section 2), keyed by the query's
 # problem; `name` is the operator's.
@@ -436,12 +441,13 @@ weeks = { one = "{n} week", other = "{n} weeks" }
 months = { one = "{n} month", other = "{n} months" }
 years = { one = "{n} year", other = "{n} years" }
 
-# The tray's tooltip (window-reading.md, section 11): a line a notifying
-# account, counted by conversation.
+# The tray's tooltip (daily-use.md, section 7.3): a line a notifying
+# account, what came since the user last looked, counted by conversation;
+# `of_them_important` follows `new` when some of it is important.
 [tray]
-important = { one = "{name}: {n} important unread", other = "{name}: {n} important unread" }
-unread = { one = "{name}: {n} unread", other = "{name}: {n} unread" }
-all_read = "{name}: all read"
+new = { one = "{name}: {n} new", other = "{name}: {n} new" }
+of_them_important = { one = ", {n} important", other = ", {n} important" }
+nothing_new = "{name}: nothing new"
 
 # The desktop's notifications (daily-use.md, section 1): their buttons, the
 # short one a button leaves, the one for many mails at once.
@@ -454,6 +460,24 @@ back_tomorrow = "Back tomorrow {time}"
 archived = "Read and archived"
 many = { one = "{name}: {n} important mail", other = "{name}: {n} important mails" }
 senders_more = { one = "{names} and {n} other", other = "{names} and {n} others" }
+# A sign-in that expires (daily-use.md, section 4.2): the account, the
+# reason without an address, what waits.
+sign_in = "{name}: sign in again"
+sign_in_goa_attention = "Google asks you to sign in again, in GNOME's online accounts."
+sign_in_goa_missing = "The account is no longer in GNOME's online accounts."
+sign_in_goa_mail_off = "Mail is turned off for this account in GNOME's online accounts."
+sign_in_password_refused = "{service} refused its app password."
+sign_in_app_password_required = "{service} wants an app password."
+gestures_wait = { one = "{n} gesture waits.", other = "{n} gestures wait." }
+sends_wait = { one = "{n} message waits.", other = "{n} messages wait." }
+both_wait = "{sends} and {gestures} wait."
+reconnect = "Sign in again"
+# A server other than Gmail, starting a sentence.
+server = "The server"
+# A send stuck (section 5.2): never the server's words.
+stuck = "Not sent: your message to {to}"
+stuck_refused = "{service} refused it."
+stuck_not_found = "Not found in Sent: probably not sent."
 
 # The window's own words (window-reading.md, sections 2 and 7).
 [window]
@@ -465,6 +489,8 @@ daemon_not_started = "hocus-owl’s background process did not start"
 retry = "Try again"
 # A sheet's steps.
 step = "{at} of {of}"
+# The arrow atop the narrow window (daily-use.md, section 9).
+back = "Back to the list"
 
 # The lists (window-reading.md, section 5): their names (the sidebar's
 # places too) and what a row says.
@@ -545,6 +571,10 @@ link_shows = "The text shows"
 link_leads = "It leads to"
 open_anyway = "Open in the browser anyway"
 do_not_open = "Do not open"
+# mailto: links (daily-use.md, section 6.2).
+write_to = "Write to {who}"
+write_anyway = "Write anyway"
+mailto_malformed = "This mailto: link is malformed"
 headers_only = "Only its header is copied."
 fetch_now = "Copy it now"
 damaged = "This mail is damaged: parts may be missing"
@@ -618,6 +648,8 @@ columns = { one = "{n} column", other = "{n} columns" }
 attachment = "attachment {name}"
 enter = "Enter"
 escape = "Escape"
+# A command's key, in its description (daily-use.md, section 9).
+shortcut = "shortcut: {key}"
 space = "Space"
 
 # The keyboard sheet, on `?` (window-reading.md, section 12): its groups,
@@ -665,6 +697,8 @@ close_composer = "close the message, kept as a draft"
 # batch bar, a row's and the reader's tools, the states shown in place.
 [triage]
 check = "Check {who}"
+# A box's tip (daily-use.md, section 9).
+check_tip = "Check"
 check_all = "Check all"
 uncheck_all = "Uncheck all"
 newest = "the 10,000 newest"
@@ -842,6 +876,15 @@ server_other = "the server"
 discarded = "Draft deleted"
 # A screen reader's name for the composer.
 named = "Draft"
+# A new message from a mailto: link (daily-use.md, section 6): what it
+# asked and did not get, by kind; De a choice, from the desktop.
+left_out = "Not taken from this link: {what}"
+left_attachment = "an attachment"
+left_bcc = "a blind copy"
+left_from = "a sender"
+left_headers = "other headers"
+write_from = "Write from"
+from_choice = "From: {account}, to choose"
 
 # Drafts (writing.md, section 8): its rows, their chip.
 [drafts]

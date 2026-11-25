@@ -9,6 +9,7 @@ use iced::{Alignment, Border, Element, Length, Padding, Shadow, Vector};
 use crate::fonts;
 use crate::theme::Look;
 use crate::ui::icon::{Icon, icon};
+use crate::ui::tip::{Hint, hinted};
 
 /// Its width (`.pop{width:340px}`).
 pub const WIDTH: f32 = 340.0;
@@ -16,20 +17,24 @@ pub const WIDTH: f32 = 340.0;
 pub struct Popover<'a, Message> {
     look: Look,
     title: String,
+    close: Hint,
     on_close: Message,
     body: Vec<Element<'a, Message>>,
     foot: Option<String>,
 }
 
-/// A popover titled `title`, its ✕ giving `on_close`.
+/// A popover titled `title`, its ✕ giving `on_close`, `close` said over
+/// it ("Fermer `Échap`").
 pub fn popover<'a, Message>(
     look: Look,
     title: impl Into<String>,
+    close: Hint,
     on_close: Message,
 ) -> Popover<'a, Message> {
     Popover {
         look,
         title: title.into(),
+        close,
         on_close,
         body: Vec::new(),
         foot: None,
@@ -60,10 +65,14 @@ impl<'a, Message: Clone + 'a> From<Popover<'a, Message>> for Element<'a, Message
                     .font(fonts::MANROPE_EXTRABOLD)
                     .color(t.text)
                     .width(Length::Fill),
-                button(icon(Icon::X, 13.0, t.dim))
-                    .padding(5)
-                    .on_press(p.on_close)
-                    .style(|_, _| button::Style::default()),
+                hinted(
+                    p.look,
+                    button(icon(Icon::X, 13.0, t.dim))
+                        .padding(5)
+                        .on_press(p.on_close)
+                        .style(|_, _| button::Style::default()),
+                    p.close,
+                ),
             ]
             .align_y(Alignment::Center)
             .padding(Padding {

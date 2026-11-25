@@ -71,7 +71,10 @@ impl Window {
             let mut card = ui::toast(look, toast.words.clone())
                 .line(toast.line.clone())
                 .left(toast.left)
-                .on_close(Message::Triage(Msg::Close));
+                .on_close(
+                    owl_words::toast::CLOSE.get(self.lang),
+                    Message::Triage(Msg::Close),
+                );
             if !toast.undo.is_empty() {
                 card = card.undo(
                     owl_words::toast::UNDO.get(self.lang),
@@ -147,6 +150,8 @@ impl Window {
                 look,
                 Icon::ChevronLeft,
                 30.0,
+                ui::hint(owl_words::composer::CLOSE.get(self.lang))
+                    .key(crate::shortcut::escape(self.lang)),
                 Message::Composer(crate::composer::Msg::Close),
             );
             let top = column![
@@ -193,7 +198,8 @@ impl Window {
             } else {
                 Message::List(list::Message::Key(list::Key::Back))
             };
-            let back = container(row![ui::tool(look, Icon::ChevronLeft, 30.0, back)])
+            let said = ui::hint(window::BACK.get(self.lang)).key(crate::shortcut::BACK);
+            let back = container(row![ui::tool(look, Icon::ChevronLeft, 30.0, said, back)])
                 .padding([8, 12])
                 .width(Length::Fill);
             let top = column![back, ui::banner::rule(look.t.div)];
@@ -261,8 +267,30 @@ impl Window {
             .collect()
     }
 
-    /// What the banners say and offer, for the view and screen readers.
+    /// What the banners say and offer, for the view and screen readers: a
+    /// desktop's `mailto:` link that did not decode (daily-use.md, section
+    /// 6.1), then the link's or the account's.
     pub(super) fn banners_said(&self) -> Vec<BannerSaid> {
+        let mut all = Vec::new();
+        if self.bad_link {
+            all.push(BannerSaid {
+                tone: Tone::Warning,
+                title: owl_words::reader::MAILTO_MALFORMED
+                    .get(self.lang)
+                    .to_owned(),
+                line: None,
+                actions: vec![(
+                    owl_words::toast::CLOSE.get(self.lang).to_owned(),
+                    Message::LinkSeen,
+                    false,
+                )],
+            });
+        }
+        all.extend(self.state_banners_said());
+        all
+    }
+
+    fn state_banners_said(&self) -> Vec<BannerSaid> {
         let lang = self.lang;
         let said = |tone, title: &str| BannerSaid {
             tone,

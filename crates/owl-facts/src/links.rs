@@ -17,16 +17,22 @@ pub struct Deception {
 }
 
 /// Whether a link whose visible text is `text` and whose target is
-/// `target` deceives. Only web targets (`http`, `https`) are judged.
+/// `target` deceives. Web targets (`http`, `https`) are judged; a
+/// `mailto:` one when its text is an address (daily-use.md, section 6.2:
+/// "Écrire à" another domain than the text says).
 pub fn deceptive(text: &str, target: &str) -> Option<Deception> {
-    let target = Url::parse(target.trim()).ok()?;
-    if !matches!(target.scheme(), "http" | "https") {
-        return None;
-    }
-    let target_host = host_of(&target)?;
-    if redirector(&target_host).is_some() {
-        return None;
-    }
+    let parsed = Url::parse(target.trim()).ok()?;
+    let target_host = match parsed.scheme() {
+        "http" | "https" => {
+            let host = host_of(&parsed)?;
+            if redirector(&host).is_some() {
+                return None;
+            }
+            host
+        }
+        "mailto" if text.contains('@') => mailto_host(parsed.path())?,
+        _ => return None,
+    };
     let text_host = text_host(text)?;
     let (text_domain, target_domain) = (registrable(&text_host), registrable(&target_host));
     (text_domain != target_domain).then_some(Deception {
@@ -95,6 +101,18 @@ pub fn registrable(host: &str) -> String {
         return host;
     }
     psl::domain_str(&host).unwrap_or(&host).to_owned()
+}
+
+/// The domain of a `mailto:` link's first address (its path, before any
+/// `?`), as a host.
+fn mailto_host(path: &str) -> Option<String> {
+    let first = path.split([',', ';']).next()?.trim();
+    let (_, domain) = first.rsplit_once('@')?;
+    let domain = domain.trim_end_matches('>');
+    if domain.contains('%') || !looks_like_domain(domain) {
+        return None;
+    }
+    host_of(&Url::parse(&format!("http://{domain}/")).ok()?)
 }
 
 fn host_of(url: &Url) -> Option<String> {
@@ -167,6 +185,16 @@ mod tests {
         let d = deceptive("bank.example", "https://evil.example/login").unwrap();
         assert_eq!(d.target_domain, "evil.example");
         assert!(deceptive("support@bank.example", "https://evil.example/").is_some());
+        // A mailto: link whose text is another domain's address.
+        let d = deceptive(
+            "support@bank.example",
+            "mailto:collecte@evil.example?body=x",
+        )
+        .unwrap();
+        assert_eq!(
+            (d.text_domain.as_str(), d.target_domain.as_str()),
+            ("bank.example", "evil.example")
+        );
         assert!(deceptive("https://bank.example", "https://xn--bnk-sna.example/").is_some());
     }
 
@@ -183,8 +211,17 @@ mod tests {
         assert_eq!(deceptive("v2.0", "https://evil.example/"), None);
         assert_eq!(deceptive("3.14", "https://evil.example/"), None);
         assert_eq!(deceptive("", "https://evil.example/"), None);
-        // Not a web target.
+        // Not a web target, and its text no address.
         assert_eq!(deceptive("bank.example", "mailto:a@evil.example"), None);
+        assert_eq!(deceptive("Écrire", "mailto:a@evil.example"), None);
+        // An address, its own domain.
+        assert_eq!(
+            deceptive(
+                "tresorier@club.example",
+                "mailto:bureau@club.example?subject=x"
+            ),
+            None
+        );
         // A tracking redirector is named, not called deceptive.
         assert_eq!(
             deceptive(

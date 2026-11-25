@@ -21,6 +21,10 @@ pub enum StoreError {
     /// A row this program wrote does not read back: a value it does not
     /// know.
     Corrupt { doing: &'static str, what: String },
+    /// The change feed was asked for what came after `after`, but entries
+    /// up to `floor` were pruned (daily-use.md, section 11.2): the cursor
+    /// is too old, never a silent gap.
+    FeedPruned { after: i64, floor: i64 },
 }
 
 impl StoreError {
@@ -45,7 +49,7 @@ impl StoreError {
                 Some(rusqlite::ErrorCode::SystemIoFailure) => Some(Pause::DiskError),
                 _ => None,
             },
-            StoreError::Corrupt { .. } => None,
+            StoreError::Corrupt { .. } | StoreError::FeedPruned { .. } => None,
         }
     }
 }
@@ -69,6 +73,10 @@ impl fmt::Display for StoreError {
             }
             StoreError::Sqlite { doing, error } => write!(f, "{doing}: {error}"),
             StoreError::Corrupt { doing, what } => write!(f, "{doing}: unexpected `{what}`"),
+            StoreError::FeedPruned { after, floor } => write!(
+                f,
+                "the change feed after {after} is pruned: it starts after {floor}"
+            ),
         }
     }
 }
@@ -78,7 +86,7 @@ impl std::error::Error for StoreError {
         match self {
             StoreError::Io { error, .. } => Some(error),
             StoreError::Sqlite { error, .. } => Some(error),
-            StoreError::Corrupt { .. } => None,
+            StoreError::Corrupt { .. } | StoreError::FeedPruned { .. } => None,
         }
     }
 }

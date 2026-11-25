@@ -36,7 +36,7 @@ pub struct Toast<Message> {
     words: String,
     line: Option<String>,
     undo: Option<(String, Message)>,
-    close: Option<Message>,
+    close: Option<(String, Message)>,
     /// What is left of its time, from 1 to 0.
     left: f32,
 }
@@ -65,8 +65,9 @@ impl<Message> Toast<Message> {
         self
     }
 
-    pub fn on_close(mut self, on_press: Message) -> Self {
-        self.close = Some(on_press);
+    /// Its ✕, `words` said over it ("Fermer").
+    pub fn on_close(mut self, words: impl Into<String>, on_press: Message) -> Self {
+        self.close = Some((words.into(), on_press));
         self
     }
 
@@ -106,8 +107,12 @@ impl<'a, Message: Clone + 'a> From<Toast<Message>> for Element<'a, Message> {
             .align_y(Alignment::Center);
             content = content.push(pressable(inside.into(), on_press));
         }
-        if let Some(on_press) = toast.close {
-            content = content.push(pressable(icon(Icon::X, 12.0, QUIET), on_press));
+        if let Some((words, on_press)) = toast.close {
+            content = content.push(crate::ui::tip(
+                toast.look,
+                pressable(icon(Icon::X, 12.0, QUIET), on_press),
+                words,
+            ));
         }
         let card = container(content)
             .padding(Padding {

@@ -6,12 +6,9 @@
 //! a click; many at once; the server gone, back, without buttons; SIGTERM.
 //! Never a subject, a name or an address in the daemon's log.
 
-use std::collections::HashMap;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use owl_bench::{Dovecot, FakeGoa, Gmail, GoaAccount, Locale, PrivateBus, Proxy};
@@ -19,19 +16,16 @@ use owl_config::{Presence, SignInMethod};
 use owl_link::{Client, Event, Request, SyncState};
 use owl_types::{AgentsDo, AgentsRead, ConversationId, Gesture, GestureKind, Origin};
 use rustix::process::Signal;
-use zbus::OwnedVariant;
-use zbus::object_server::SignalEmitter;
 
 use crate::common::{Bench, Daemon, crlf, id};
+use crate::notifications::{Call, Notified, Server};
 
-const PATH: &str = "/org/freedesktop/Notifications";
-const NAME: &str = "org.freedesktop.Notifications";
-const TRAVAIL: &str = "ada.travail@gmail.com";
-const PERSO: &str = "ada.perso@gmail.com";
+pub(crate) const TRAVAIL: &str = "ada.travail@gmail.com";
+pub(crate) const PERSO: &str = "ada.perso@gmail.com";
 const ARCHIVES: &str = "ada.archives@gmail.com";
-const INBOX: &str = "INBOX";
+pub(crate) const INBOX: &str = "INBOX";
 /// A copy of a few mails, new mail through IDLE, under load.
-const PATIENCE: Duration = Duration::from_secs(60);
+pub(crate) const PATIENCE: Duration = Duration::from_secs(60);
 /// Longer than a look (once a second) after a catch-up's commit.
 const SETTLE: Duration = Duration::from_millis(2_500);
 const DAY: i64 = 24 * 3600;
@@ -47,264 +41,16 @@ const PRIVATE: [&str; 8] = [
     "gazette",
 ];
 
-fn now() -> i64 {
+pub(crate) fn now() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap()
         .as_secs() as i64
 }
 
-/// What the fake server was asked.
-#[derive(Debug, Clone, PartialEq)]
-enum Call {
-    Notify(Notified),
-    Close(u32),
-}
-
-#[derive(Debug, Clone, PartialEq)]
-struct Notified {
-    id: u32,
-    replaces: u32,
-    app: String,
-    icon: String,
-    summary: String,
-    body: String,
-    actions: Vec<String>,
-    category: Option<String>,
-    urgency: Option<u8>,
-    transient: Option<bool>,
-    /// The `image-data` hint's width and height.
-    image: Option<(i32, i32)>,
-    expire: i32,
-}
-
-/// The desktop's notification server, as the test plays it.
-struct FakeServer {
-    calls: Arc<Mutex<Vec<Call>>>,
-    next: Arc<AtomicU32>,
-    actions: bool,
-}
-
-#[zbus::interface(name = "org.freedesktop.Notifications")]
-impl FakeServer {
-    fn get_capabilities(&self) -> Vec<String> {
-        let mut capabilities = vec!["body".to_owned(), "body-markup".to_owned()];
-        if self.actions {
-            capabilities.push("actions".to_owned());
-        }
-        capabilities
-    }
-
-    fn get_server_information(&self) -> (String, String, String, String) {
-        (
-            "Fake".to_owned(),
-            "hocus-owl's tests".to_owned(),
-            "1.0".to_owned(),
-            "1.2".to_owned(),
-        )
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn notify(
-        &self,
-        app_name: String,
-        replaces_id: u32,
-        app_icon: String,
-        summary: String,
-        body: String,
-        actions: Vec<String>,
-        hints: HashMap<String, OwnedVariant>,
-        expire_timeout: i32,
-    ) -> u32 {
-        let id = if replaces_id != 0 {
-            replaces_id
-        } else {
-            self.next.fetch_add(1, Ordering::SeqCst)
-        };
-        let hint = |name: &str| hints.get(name).and_then(|v| v.try_clone().ok());
-        let image = hint("image-data").and_then(|v| {
-            <(i32, i32, i32, bool, i32, i32, Vec<u8>)>::try_from(v)
-                .ok()
-                .map(|(w, h, ..)| (w, h))
-        });
-        let notified = Notified {
-            id,
-            replaces: replaces_id,
-            app: app_name,
-            icon: app_icon,
-            summary,
-            body,
-            actions,
-            category: hint("category").and_then(|v| String::try_from(v).ok()),
-            urgency: hint("urgency").and_then(|v| u8::try_from(v).ok()),
-            transient: hint("transient").and_then(|v| bool::try_from(v).ok()),
-            image,
-            expire: expire_timeout,
-        };
-        self.calls.lock().unwrap().push(Call::Notify(notified));
-        id
-    }
-
-    async fn close_notification(
-        &self,
-        id: u32,
-        #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
-    ) {
-        self.calls.lock().unwrap().push(Call::Close(id));
-        let _ = FakeServer::notification_closed(&emitter, id, 3).await;
-    }
-
-    #[zbus(signal)]
-    async fn notification_closed(
-        emitter: &SignalEmitter<'_>,
-        id: u32,
-        reason: u32,
-    ) -> zbus::Result<()>;
-
-    #[zbus(signal)]
-    async fn action_invoked(
-        emitter: &SignalEmitter<'_>,
-        id: u32,
-        action_key: &str,
-    ) -> zbus::Result<()>;
-
-    #[zbus(signal)]
-    async fn activation_token(
-        emitter: &SignalEmitter<'_>,
-        id: u32,
-        activation_token: &str,
-    ) -> zbus::Result<()>;
-}
-
-/// The fake on the bench's bus, owning the server's name.
-struct Server {
-    connection: zbus::Connection,
-    calls: Arc<Mutex<Vec<Call>>>,
-    next: Arc<AtomicU32>,
-}
-
-impl Server {
-    async fn start(bus: &PrivateBus<'_>, actions: bool) -> Server {
-        Server::again(bus, actions, Arc::default(), Arc::new(AtomicU32::new(1))).await
-    }
-
-    async fn again(
-        bus: &PrivateBus<'_>,
-        actions: bool,
-        calls: Arc<Mutex<Vec<Call>>>,
-        next: Arc<AtomicU32>,
-    ) -> Server {
-        let connection = bus.connection().await;
-        let fake = FakeServer {
-            calls: calls.clone(),
-            next: next.clone(),
-            actions,
-        };
-        connection.object_server().at(PATH, fake).await.unwrap();
-        connection.request_name(NAME).await.unwrap();
-        Server {
-            connection,
-            calls,
-            next,
-        }
-    }
-
-    /// The server's process ends: its name has no owner.
-    async fn stop(self) -> (Arc<Mutex<Vec<Call>>>, Arc<AtomicU32>) {
-        self.connection.release_name(NAME).await.unwrap();
-        (self.calls, self.next)
-    }
-
-    fn calls(&self) -> Vec<Call> {
-        self.calls.lock().unwrap().clone()
-    }
-
-    fn notified(&self) -> Vec<Notified> {
-        self.calls()
-            .into_iter()
-            .filter_map(|c| match c {
-                Call::Notify(n) => Some(n),
-                Call::Close(_) => None,
-            })
-            .collect()
-    }
-
-    fn closed(&self) -> Vec<u32> {
-        self.calls()
-            .into_iter()
-            .filter_map(|c| match c {
-                Call::Close(id) => Some(id),
-                Call::Notify(_) => None,
-            })
-            .collect()
-    }
-
-    /// Waits until the calls are `done`.
-    async fn until(&self, daemon: &Daemon, what: &str, done: impl Fn(&[Call]) -> bool) {
-        let deadline = Instant::now() + PATIENCE;
-        while !done(&self.calls()) {
-            assert!(
-                Instant::now() < deadline,
-                "never {what}: {:#?}\n{}",
-                self.calls(),
-                daemon.log()
-            );
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
-    }
-
-    /// The `n`-th notification sent (from 0), once it is.
-    async fn nth(&self, daemon: &Daemon, n: usize) -> Notified {
-        self.until(daemon, &format!("{} notifications", n + 1), |calls| {
-            calls
-                .iter()
-                .filter(|c| matches!(c, Call::Notify(_)))
-                .count()
-                > n
-        })
-        .await;
-        self.notified()[n].clone()
-    }
-
-    async fn closes(&self, daemon: &Daemon, id: u32) {
-        self.until(daemon, &format!("closed {id}"), |calls| {
-            calls.contains(&Call::Close(id))
-        })
-        .await;
-    }
-
-    fn emitter(&self) -> SignalEmitter<'_> {
-        SignalEmitter::new(&self.connection, PATH).unwrap()
-    }
-
-    /// A click on the notification: the compositor's token, then the
-    /// default action (Notifications 1.2).
-    async fn click(&self, id: u32, token: &str) {
-        FakeServer::activation_token(&self.emitter(), id, token)
-            .await
-            .unwrap();
-        FakeServer::action_invoked(&self.emitter(), id, "default")
-            .await
-            .unwrap();
-    }
-
-    async fn action(&self, id: u32, key: &str) {
-        FakeServer::action_invoked(&self.emitter(), id, key)
-            .await
-            .unwrap();
-    }
-
-    /// The user's ✕.
-    async fn dismiss(&self, id: u32) {
-        FakeServer::notification_closed(&self.emitter(), id, 2)
-            .await
-            .unwrap();
-    }
-}
-
 /// A person's mail, from Gérard Lenoir; `to` and `cc` as given, plus
 /// `headers`.
-fn mail(n: u32, to: &[&str], cc: &[&str], headers: &str) -> Vec<u8> {
+pub(crate) fn mail(n: u32, to: &[&str], cc: &[&str], headers: &str) -> Vec<u8> {
     let cc = if cc.is_empty() {
         String::new()
     } else {
@@ -323,7 +69,7 @@ fn mail(n: u32, to: &[&str], cc: &[&str], headers: &str) -> Vec<u8> {
 }
 
 /// Mail a list sends: automated, folded, never important by itself.
-fn newsletter(n: u32, to: &str) -> Vec<u8> {
+pub(crate) fn newsletter(n: u32, to: &str) -> Vec<u8> {
     crlf(&format!(
         "From: La Gazette <news@gazette.example>\n\
          To: {to}\n\
@@ -352,14 +98,18 @@ fn suspect(to: &str) -> Vec<u8> {
 
 /// The bench's Dovecot behind the Gmail layer, its GNOME accounts for
 /// `addresses`.
-struct World<'s, 'b> {
-    bus: &'b PrivateBus<'s>,
-    dovecot: Dovecot<'s>,
-    _goa: FakeGoa<'b>,
-    proxy: Proxy,
+pub(crate) struct World<'s, 'b> {
+    pub(crate) bus: &'b PrivateBus<'s>,
+    pub(crate) dovecot: Dovecot<'s>,
+    pub(crate) goa: FakeGoa<'b>,
+    pub(crate) proxy: Proxy,
 }
 
-fn world<'s, 'b>(bench: &'s Bench, bus: &'b PrivateBus<'s>, addresses: &[&str]) -> World<'s, 'b> {
+pub(crate) fn world<'s, 'b>(
+    bench: &'s Bench,
+    bus: &'b PrivateBus<'s>,
+    addresses: &[&str],
+) -> World<'s, 'b> {
     let dovecot = bench.sandbox.gmail_dovecot();
     // A mail of the first copy, written to every account directly.
     dovecot.append(
@@ -380,14 +130,14 @@ fn world<'s, 'b>(bench: &'s Bench, bus: &'b PrivateBus<'s>, addresses: &[&str]) 
     World {
         bus,
         dovecot,
-        _goa: goa,
+        goa,
         proxy,
     }
 }
 
 impl World<'_, '_> {
     /// The daemon on the bench's bus, speaking French, with `vars`.
-    async fn daemon(&self, bench: &Bench, vars: &[(&str, &str)]) -> Daemon {
+    pub(crate) async fn daemon(&self, bench: &Bench, vars: &[(&str, &str)]) -> Daemon {
         self.daemon_at(bench, &owl_bench::ours("hocus-owl-daemon"), vars)
             .await
     }
@@ -405,17 +155,17 @@ impl World<'_, '_> {
     }
 
     /// New mail, now.
-    fn arrives(&self, mails: &[Vec<u8>]) -> Vec<u32> {
+    pub(crate) fn arrives(&self, mails: &[Vec<u8>]) -> Vec<u32> {
         self.arrives_at(mails, now())
     }
 
-    fn arrives_at(&self, mails: &[Vec<u8>], at: i64) -> Vec<u32> {
+    pub(crate) fn arrives_at(&self, mails: &[Vec<u8>], at: i64) -> Vec<u32> {
         let dated: Vec<(&[u8], i64)> = mails.iter().map(|m| (m.as_slice(), at)).collect();
         self.dovecot.append(INBOX, &dated)
     }
 
     /// Where the message of `uid` in INBOX is now, by its Gmail id.
-    fn where_is(&self, msgid: u64) -> Option<(&'static str, u32)> {
+    pub(crate) fn where_is(&self, msgid: u64) -> Option<(&'static str, u32)> {
         // One read per mailbox: the background process may move the mail
         // between listing a mailbox's UIDs and asking for one's id.
         ["INBOX", "Archive"].into_iter().find_map(|mailbox| {
@@ -427,7 +177,7 @@ impl World<'_, '_> {
         })
     }
 
-    async fn in_inbox(&self, daemon: &Daemon, msgid: u64, want: bool) {
+    pub(crate) async fn in_inbox(&self, daemon: &Daemon, msgid: u64, want: bool) {
         let deadline = Instant::now() + PATIENCE;
         while self.where_is(msgid).map(|(m, _)| m == "INBOX") != Some(want) {
             assert!(
@@ -442,7 +192,7 @@ impl World<'_, '_> {
 }
 
 /// Each account added through GNOME's accounts and copied, up to date.
-async fn copied(daemon: &Daemon, accounts: &[(&str, &str, Presence)]) -> Client {
+pub(crate) async fn copied(daemon: &Daemon, accounts: &[(&str, &str, Presence)]) -> Client {
     let user = daemon.connect(Origin::Cli, None).await;
     for (name, address, presence) in accounts {
         let added = user
@@ -455,7 +205,7 @@ async fn copied(daemon: &Daemon, accounts: &[(&str, &str, Presence)]) -> Client 
     user
 }
 
-async fn up_to_date(daemon: &Daemon, user: &Client, n: usize) {
+pub(crate) async fn up_to_date(daemon: &Daemon, user: &Client, n: usize) {
     let deadline = Instant::now() + PATIENCE;
     loop {
         let status = user.status().await.unwrap();
@@ -513,12 +263,15 @@ fn private(daemon: &Daemon) {
     }
 }
 
-fn notify(name: &'static str, address: &'static str) -> (&'static str, &'static str, Presence) {
+pub(crate) fn notify(
+    name: &'static str,
+    address: &'static str,
+) -> (&'static str, &'static str, Presence) {
     (name, address, Presence::Notify)
 }
 
 /// A mail's conversation in the account's store, by its number.
-fn conversation(bench: &Bench, account: &str, n: u32) -> ConversationId {
+pub(crate) fn conversation(bench: &Bench, account: &str, n: u32) -> ConversationId {
     let key: i64 = rusqlite::Connection::open_with_flags(
         bench.store_dir(account).join(owl_store::DATABASE),
         rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
@@ -534,7 +287,10 @@ fn conversation(bench: &Bench, account: &str, n: u32) -> ConversationId {
 }
 
 /// The account's journal: each record's kind, state and label.
-fn journal(bench: &Bench, account: &str) -> Vec<(String, String, Option<String>, Option<i64>)> {
+pub(crate) fn journal(
+    bench: &Bench,
+    account: &str,
+) -> Vec<(String, String, Option<String>, Option<i64>)> {
     let db = rusqlite::Connection::open_with_flags(
         bench.store_dir(account).join(owl_store::DATABASE),
         rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
@@ -1018,6 +774,10 @@ async fn a_click_opens_the_conversation_with_the_compositor_s_token() {
             account: Some(id("travail")),
             conversation: Some(conversation(&bench, "travail", 2)),
             activation_token: Some("token-2".to_owned()),
+            sheet: None,
+            place: None,
+            outbox: None,
+            mailto: None,
         }
     );
     assert_eq!(fs::read_to_string(&log).unwrap().lines().count(), 1);

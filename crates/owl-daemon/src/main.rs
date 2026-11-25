@@ -23,8 +23,10 @@ mod gestures;
 mod lock;
 mod notify;
 mod now;
+mod prune;
 mod reading;
 mod removing;
+mod repair;
 mod rescan;
 mod rights;
 mod session;
@@ -316,6 +318,9 @@ async fn run(start: Start, spawner: Spawner) -> Ended {
     // Messages stored before the set-apart rules, or checked under older
     // ones, checked again: newest first, beside everything else.
     let rescanning = tokio::spawn(rescan::run(daemon.clone()));
+    // What the stores keep of what was asked, pruned 10 minutes after the
+    // start, then daily (daily-use.md, section 11).
+    let pruning = tokio::spawn(prune::run(daemon.clone()));
     // The icon in the desktop's tray, on the session's bus: with none, no
     // icon, and nothing else changes.
     let tray = daemon
@@ -330,6 +335,9 @@ async fn run(start: Start, spawner: Spawner) -> Ended {
         daemon.network.session_bus.clone(),
         handed,
     ));
+    // An account GNOME's accounts mend signs in again by itself (section
+    // 4.4).
+    let repairing = tokio::spawn(repair::run(daemon.clone()));
     // Its program replaced, or removed (section 3.4).
     let upgrades = async {
         match program {
@@ -380,6 +388,11 @@ async fn run(start: Start, spawner: Spawner) -> Ended {
     }
     rescanning.abort();
     let _ = rescanning.await;
+    // A step in flight is its writer's job: it ends, or never starts.
+    pruning.abort();
+    let _ = pruning.await;
+    repairing.abort();
+    let _ = repairing.await;
     if let Some(tray) = tray {
         tray.abort();
         let _ = tray.await;

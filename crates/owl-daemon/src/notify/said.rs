@@ -1,10 +1,13 @@
 //! What a notification says (daily-use.md, sections 1.2 to 1.4): who
 //! writes and the subject, never the text, an address or an attachment;
 //! the sender alone for a conversation set apart; many at once, one for
-//! the account; the short one a button leaves, with its Annuler.
+//! the account; the short one a button leaves, with its Annuler. And
+//! (sections 4.2 and 5.2) an account to sign in again, with what waits on
+//! it; a send stuck or refused: never an address, nor the server's words.
 
 use chrono::{Local, TimeZone};
-use owl_store::ToTell;
+use owl_store::{StuckSend, ToTell, Unsent};
+use owl_types::{OutboxState, Reason};
 use owl_words::Lang;
 
 /// A body is cut at this many characters.
@@ -20,6 +23,8 @@ pub struct Note {
     pub buttons: Vec<(&'static str, String)>,
     /// Never in the bell: the short one after a button.
     pub transient: bool,
+    /// The freedesktop category.
+    pub category: &'static str,
 }
 
 /// The keys of the actions, as the server sends them back.
@@ -29,6 +34,112 @@ pub mod key {
     pub const LATER: &str = "later";
     pub const ARCHIVE: &str = "archive";
     pub const UNDO: &str = "undo";
+    pub const RECONNECT: &str = "reconnect";
+}
+
+/// The freedesktop categories hocus-owl's notifications are in.
+pub mod category {
+    pub const MAIL: &str = "email.arrived";
+    pub const SIGN_IN: &str = "network.error";
+    pub const STUCK: &str = "email";
+}
+
+/// The reasons an account is told to be signed in again (section 4.1):
+/// `unavailable` (no GNOME accounts here) is a set-up, said in the window.
+pub fn tells_sign_in(reason: Reason) -> bool {
+    matches!(
+        reason,
+        Reason::GoaAttention
+            | Reason::GoaMissing
+            | Reason::GoaMailOff
+            | Reason::PasswordRefused
+            | Reason::AppPasswordRequired
+    )
+}
+
+/// "Perso : à reconnecter": the reason in the catalogue's words, naming no
+/// address; then what waits on it; "Se reconnecter".
+pub fn sign_in(name: &str, reason: Reason, gmail: bool, unsent: Unsent, lang: Lang) -> Note {
+    use owl_words::notify as w;
+    let why = match reason {
+        Reason::GoaMissing => w::SIGN_IN_GOA_MISSING.get(lang).to_owned(),
+        Reason::GoaMailOff => w::SIGN_IN_GOA_MAIL_OFF.get(lang).to_owned(),
+        Reason::PasswordRefused => w::sign_in_password_refused(lang, service(gmail, lang)),
+        Reason::AppPasswordRequired => w::sign_in_app_password_required(lang, service(gmail, lang)),
+        _ => w::SIGN_IN_GOA_ATTENTION.get(lang).to_owned(),
+    };
+    let waits = match (unsent.sends, unsent.gestures) {
+        (0, 0) => None,
+        (0, g) => Some(w::gestures_wait(lang, g)),
+        (s, 0) => Some(w::sends_wait(lang, s)),
+        (s, g) => Some(w::both_wait(
+            lang,
+            w::BothWait {
+                sends: owl_words::triage::sends_n(lang, s),
+                gestures: owl_words::triage::gestures_n(lang, g),
+            },
+        )),
+    };
+    let body = match waits {
+        Some(waits) => format!("{why} {waits}"),
+        None => why,
+    };
+    Note {
+        summary: w::sign_in(lang, name),
+        body: escaped(&body),
+        buttons: vec![(key::RECONNECT, w::RECONNECT.get(lang).to_owned())],
+        transient: false,
+        category: category::SIGN_IN,
+    }
+}
+
+/// "Pas parti : ton message à Gérard Lenoir et 2 autres" (" · Travail"
+/// when two or more accounts send), its subject and why, no button: what
+/// to do is chosen in the window, where the bar says it.
+pub fn stuck(send: &StuckSend, account: Option<&str>, gmail: bool, lang: Lang) -> Note {
+    use owl_words::notify as w;
+    let to = if send.others > 0 {
+        w::senders_more(
+            lang,
+            w::SendersMore {
+                n: send.others,
+                names: send.to.as_str(),
+            },
+        )
+    } else {
+        send.to.clone()
+    };
+    let mut summary = w::stuck(lang, to);
+    if let Some(account) = account {
+        summary = format!("{summary} · {account}");
+    }
+    let why = if send.state == OutboxState::NotFound {
+        w::STUCK_NOT_FOUND.get(lang).to_owned()
+    } else {
+        w::stuck_refused(lang, service(gmail, lang))
+    };
+    let subject = cut(&send.subject);
+    let body = if subject.is_empty() {
+        why
+    } else {
+        format!("{subject} · {why}")
+    };
+    Note {
+        summary,
+        body: escaped(&body),
+        buttons: Vec::new(),
+        transient: false,
+        category: category::STUCK,
+    }
+}
+
+/// Who refused: Gmail by its name, any other server by the catalogue's word.
+fn service(gmail: bool, lang: Lang) -> &'static str {
+    if gmail {
+        "Gmail"
+    } else {
+        owl_words::notify::SERVER.get(lang)
+    }
 }
 
 /// One conversation's: "Gérard Lenoir · Travail" when `account` is named
@@ -55,6 +166,7 @@ pub fn conversation(told: &ToTell, account: Option<&str>, lang: Lang) -> Note {
             ),
         ],
         transient: false,
+        category: category::MAIL,
     }
 }
 
@@ -95,6 +207,7 @@ pub fn grouped(account: &str, told: &[ToTell], lang: Lang) -> Note {
         body: escaped(&body),
         buttons: Vec::new(),
         transient: false,
+        category: category::MAIL,
     }
 }
 
@@ -127,6 +240,7 @@ fn undo_note(summary: String, body: &str, lang: Lang) -> Note {
         body: body.to_owned(),
         buttons: vec![(key::UNDO, owl_words::notify::UNDO.get(lang).to_owned())],
         transient: true,
+        category: category::MAIL,
     }
 }
 
@@ -136,14 +250,18 @@ pub fn subject(told: &ToTell) -> String {
     if told.apart {
         return String::new();
     }
-    let cut: String = if told.subject.chars().count() > BODY_CHARS {
-        let mut cut: String = told.subject.chars().take(BODY_CHARS - 1).collect();
+    escaped(&cut(&told.subject))
+}
+
+/// A subject cut at [`BODY_CHARS`].
+fn cut(subject: &str) -> String {
+    if subject.chars().count() > BODY_CHARS {
+        let mut cut: String = subject.chars().take(BODY_CHARS - 1).collect();
         cut.push('…');
         cut
     } else {
-        told.subject.clone()
-    };
-    escaped(&cut)
+        subject.to_owned()
+    }
 }
 
 /// Text in a body the server may read as markup: said as written.
@@ -255,5 +373,95 @@ mod tests {
             "Back tomorrow 0:30"
         );
         assert_eq!(archived("x", Lang::French).summary, "Lue et rangée");
+    }
+
+    #[test]
+    fn a_sign_in_says_the_account_and_why_never_the_address() {
+        let none = Unsent::default();
+        let note = sign_in("Perso", Reason::GoaAttention, true, none, Lang::French);
+        assert_eq!(note.summary, "Perso\u{202F}: à reconnecter");
+        assert_eq!(
+            note.body,
+            "Google demande de te reconnecter, dans les comptes en ligne de GNOME."
+        );
+        assert_eq!(note.buttons, [("reconnect", "Se reconnecter".to_owned())]);
+        assert_eq!(note.category, "network.error");
+        assert!(!note.transient);
+        let waits = Unsent {
+            sends: 1,
+            gestures: 2,
+        };
+        let note = sign_in("Perso", Reason::GoaMissing, true, waits, Lang::French);
+        assert_eq!(
+            note.body,
+            "Le compte n’est plus dans les comptes en ligne de GNOME. \
+             1 message et 2 gestes attendent."
+        );
+        let one = Unsent {
+            sends: 0,
+            gestures: 1,
+        };
+        let note = sign_in("Perso", Reason::GoaMailOff, true, one, Lang::French);
+        assert!(
+            note.body.ends_with("GNOME. 1 geste attend."),
+            "{}",
+            note.body
+        );
+        let refused = sign_in("Club", Reason::PasswordRefused, false, none, Lang::French);
+        assert_eq!(
+            refused.body,
+            "Le serveur a refusé son mot de passe d’application."
+        );
+        let gmail = sign_in(
+            "Perso",
+            Reason::AppPasswordRequired,
+            true,
+            none,
+            Lang::French,
+        );
+        assert_eq!(gmail.body, "Gmail demande un mot de passe d’application.");
+        let english = sign_in("Perso", Reason::GoaAttention, true, waits, Lang::English);
+        assert_eq!(english.summary, "Perso: sign in again");
+        assert!(english.body.ends_with("1 message and 2 gestures wait."));
+        assert!(tells_sign_in(Reason::GoaAttention));
+        assert!(!tells_sign_in(Reason::Connections));
+    }
+
+    #[test]
+    fn a_stuck_send_says_to_whom_and_why_never_the_server_s_words() {
+        let send = StuckSend {
+            entry: owl_types::OutboxId(3),
+            state: OutboxState::Rejected,
+            to: "Gérard Lenoir".to_owned(),
+            others: 0,
+            subject: "Re: Devis <final>".to_owned(),
+        };
+        let note = stuck(&send, None, true, Lang::French);
+        assert_eq!(
+            note.summary,
+            "Pas parti\u{202F}: ton message à Gérard Lenoir"
+        );
+        assert_eq!(note.body, "Re: Devis &lt;final&gt; · Gmail l’a refusé.");
+        assert!(note.buttons.is_empty());
+        assert_eq!(note.category, "email");
+        let many = StuckSend {
+            state: OutboxState::NotFound,
+            others: 2,
+            ..send
+        };
+        let note = stuck(&many, Some("Travail"), true, Lang::French);
+        assert_eq!(
+            note.summary,
+            "Pas parti\u{202F}: ton message à Gérard Lenoir et 2 autres · Travail"
+        );
+        assert_eq!(
+            note.body,
+            "Re: Devis &lt;final&gt; · Pas trouvé dans Envoyés\u{202F}: sans doute pas parti."
+        );
+        let english = stuck(&many, None, false, Lang::English);
+        assert_eq!(
+            english.summary,
+            "Not sent: your message to Gérard Lenoir and 2 others"
+        );
     }
 }

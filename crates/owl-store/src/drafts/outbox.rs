@@ -37,7 +37,9 @@ pub struct OutboxEntry {
     pub id: OutboxId,
     pub draft: DraftId,
     pub message_id: String,
-    pub blob: String,
+    /// Its bytes: `None` once pruned, 7 days after a sent or cancelled
+    /// entry left (daily-use.md, section 11).
+    pub blob: Option<String>,
     pub blob_with_bcc: Option<String>,
     pub size: u64,
     pub from: String,
