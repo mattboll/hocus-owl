@@ -1,0 +1,13 @@
+[package]
+name = "owl-net"
+description = "What the IMAP and SMTP connections share: TLS with the system's certificates read once, a TLS failure's class, when bytes last moved, the XOAUTH2 string. No protocol."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+rustls.workspace = true
+rustls-native-certs.workspace = true
+tracing.workspace = true

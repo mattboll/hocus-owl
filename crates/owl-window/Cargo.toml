@@ -61,9 +61,10 @@ owl-reader.workspace = true
 owl-store.workspace = true
 owl-types.workspace = true
 owl-words.workspace = true
-# Remote images over https, after the user's gesture (reader/web.rs).
+# Remote images over https, after the user's gesture (reader/web.rs),
+# verified by the system's certificates (owl-net's configuration).
+owl-net.workspace = true
 rustls.workspace = true
-rustls-native-certs.workspace = true
 # A link's answers, typed; the survey's facts a store keeps (JSON).
 serde.workspace = true
 serde_json.workspace = true

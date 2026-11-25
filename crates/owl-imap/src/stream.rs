@@ -4,11 +4,10 @@
 use std::fmt;
 use std::io;
 use std::pin::Pin;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::task::{Context, Poll, ready};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
+pub use owl_net::Heard;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::net::TcpStream;
 use tokio_rustls::client::TlsStream;
@@ -22,36 +21,6 @@ const OUT_HIGH: usize = 64 * 1024;
 pub(crate) enum Transport {
     Plain(TcpStream),
     Tls(Box<TlsStream<TcpStream>>),
-}
-
-/// When a connection last heard from its server, readable while its
-/// session is busy: another task may judge it silent (#84).
-#[derive(Debug, Clone)]
-pub struct Heard {
-    base: Instant,
-    /// Nanoseconds from `base`.
-    at: Arc<AtomicU64>,
-}
-
-impl Heard {
-    fn new() -> Heard {
-        Heard {
-            base: Instant::now(),
-            at: Arc::new(AtomicU64::new(0)),
-        }
-    }
-
-    /// Bytes came now.
-    fn mark(&self) {
-        let nanos = u64::try_from(self.base.elapsed().as_nanos()).unwrap_or(u64::MAX);
-        self.at.store(nanos, Ordering::Relaxed);
-    }
-
-    /// When bytes last came from the server (or the connection began).
-    pub fn last(&self) -> Instant {
-        let since = Duration::from_nanos(self.at.load(Ordering::Relaxed));
-        self.base.checked_add(since).unwrap_or(self.base)
-    }
 }
 
 /// What the IMAP library reads and writes through.

@@ -5,12 +5,11 @@ use std::fmt;
 use std::io;
 use std::net::SocketAddr;
 use std::pin::Pin;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::task::{Context, Poll, ready};
-use std::time::{Duration, Instant};
 
 use lettre::transport::smtp::client::AsyncTokioStream;
+use owl_net::Heard;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::net::TcpStream;
 use tokio_rustls::client::TlsStream;
@@ -33,45 +32,17 @@ impl Shared {
     }
 }
 
-/// When bytes last moved either way: a long message still going out, or
-/// an answer coming, is not a dead link.
-#[derive(Debug, Clone)]
-pub(crate) struct Progress {
-    base: Instant,
-    /// Nanoseconds from `base`.
-    at: Arc<AtomicU64>,
-}
-
-impl Progress {
-    pub(crate) fn new() -> Progress {
-        Progress {
-            base: Instant::now(),
-            at: Arc::new(AtomicU64::new(0)),
-        }
-    }
-
-    fn mark(&self) {
-        let nanos = u64::try_from(self.base.elapsed().as_nanos()).unwrap_or(u64::MAX);
-        self.at.store(nanos, Ordering::Relaxed);
-    }
-
-    pub(crate) fn last(&self) -> Instant {
-        let since = Duration::from_nanos(self.at.load(Ordering::Relaxed));
-        self.base.checked_add(since).unwrap_or(self.base)
-    }
-}
-
 /// What lettre reads and writes through.
 pub(crate) struct Guarded {
     inner: Box<TlsStream<TcpStream>>,
     guard: Shared,
     /// Checked bytes, waiting for the socket.
     out: Vec<u8>,
-    progress: Progress,
+    progress: Heard,
 }
 
 impl Guarded {
-    pub(crate) fn new(inner: TlsStream<TcpStream>, guard: Shared, progress: Progress) -> Guarded {
+    pub(crate) fn new(inner: TlsStream<TcpStream>, guard: Shared, progress: Heard) -> Guarded {
         Guarded {
             inner: Box::new(inner),
             guard,

@@ -17,9 +17,9 @@ raw = []
 [dependencies]
 base64.workspace = true
 lettre.workspace = true
+owl-net.workspace = true
 owl-types.workspace = true
 rustls.workspace = true
-rustls-native-certs.workspace = true
 sha2.workspace = true
 tokio = { workspace = true, features = ["io-util", "macros", "net", "time"] }
 tokio-rustls.workspace = true
