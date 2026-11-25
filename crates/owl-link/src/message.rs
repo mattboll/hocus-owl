@@ -665,6 +665,13 @@ impl ShowSheet {
             ShowSheet::Reconnect => "reconnect",
         }
     }
+
+    /// The sheet `--sheet NAME` names.
+    pub fn named(name: &str) -> Option<ShowSheet> {
+        [ShowSheet::Reconnect]
+            .into_iter()
+            .find(|sheet| sheet.name() == name)
+    }
 }
 
 /// A place `show` opens, by the names the window's `--place` takes
