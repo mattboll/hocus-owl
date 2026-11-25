@@ -42,24 +42,8 @@ impl Search {
             let node = Node::new("search:check-all", Role::CheckBox, said.get(lang)).checked(all);
             results = results.child(acts.click(node, Msg::CheckAll));
         }
-        let checked = shown.checked();
-        if !checked.is_empty() {
-            let rows: Vec<&owl_store::RowRead> =
-                checked.iter().filter_map(|h| shown.row(h)).collect();
-            results = results.child(list::batch_described(
-                lang,
-                "search:batch",
-                checked.len() as u64,
-                list::first_act(&rows),
-                |act| Msg::Act(act, None),
-                [
-                    Msg::Later(crate::later::Msg::Open(crate::later::From::Batch)),
-                    Msg::Trash,
-                    Msg::Uncheck,
-                ],
-                shown.offers_checked(),
-                acts,
-            ));
+        if let Some(batch) = shown.batch() {
+            results = results.child(list::batch_described(lang, "search:batch", batch, acts));
         }
         let range = shown.heights.range(
             shown.offset - ui::row::HEIGHT,

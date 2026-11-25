@@ -202,31 +202,37 @@ impl List {
         if let Some(sticky) = self.sticky(cx) {
             list = list.push(sticky);
         }
-        let checked = self.checked();
         let mut parts = column![head];
-        if !checked.is_empty() {
-            let rows: Vec<&RowRead> = checked.iter().filter_map(|id| self.row_of(*id)).collect();
+        if let Some(batch) = self.batch(cx.offers) {
             let picker = cx
                 .picker
                 .filter(|p| p.from == From::Batch)
                 .map(|p| p.view(look, cx.lang, &self.clock, Message::Later));
-            parts = parts.push(batch_bar(
-                look,
-                cx.lang,
-                checked.len() as u64,
-                first_act(&rows),
-                |act| Message::Act(act, None),
-                Batch {
-                    later: Message::Later(later::Msg::Open(From::Batch)),
-                    trash: Message::Trash,
-                    uncheck: Message::Uncheck,
-                    picker,
-                    close: Message::Later(later::Msg::Close),
-                    offers: cx.offers,
-                },
-            ));
+            parts = parts.push(batch_bar(look, cx.lang, batch, picker));
         }
         pane(cx.look, cx.fill, parts.push(list))
+    }
+
+    /// The batch bar while conversations are checked, for the view and
+    /// for screen readers.
+    pub(crate) fn batch(&self, offers: Offers) -> Option<Batch<Message>> {
+        let checked = self.checked();
+        if checked.is_empty() {
+            return None;
+        }
+        let rows: Vec<&RowRead> = checked.iter().filter_map(|id| self.row_of(*id)).collect();
+        Some(Batch::new(
+            checked.len(),
+            &rows,
+            offers,
+            |act| Message::Act(act, None),
+            [
+                Message::Later(later::Msg::Open(From::Batch)),
+                Message::Trash,
+                Message::Uncheck,
+                Message::Later(later::Msg::Close),
+            ],
+        ))
     }
 
     /// The group of the first item on screen, over the list's top; pushed
@@ -472,32 +478,69 @@ pub(crate) fn check_hint(lang: Lang) -> ui::Hint {
     ui::hint(triage::CHECK_TIP.get(lang)).key(crate::shortcut::CHECK)
 }
 
-/// What the batch bar offers besides the gestures sent at once.
-pub(crate) struct Batch<'a, Message> {
-    /// "Plus tard": its picker.
-    pub later: Message,
-    /// "Corbeille": its sheet.
-    pub trash: Message,
-    pub uncheck: Message,
-    /// The picker, open from the bar: hung under "Plus tard".
-    pub picker: Option<Element<'a, Message>>,
-    pub close: Message,
+/// The batch bar while conversations are checked (section 6): how many,
+/// the first gesture, what the accounts checked offer, and what each
+/// button sends. The list and the search each build theirs in one place
+/// (their `batch`), drawn by [`batch_bar`] and said to screen readers by
+/// `described::batch_bar`.
+pub(crate) struct Batch<M> {
+    pub n: u64,
+    /// "Lire et ranger", "Remettre dans la boîte" or "Remettre".
+    pub first: Act,
     /// What the accounts checked let the window offer.
     pub offers: Offers,
+    /// A gesture sent at once.
+    pub act: fn(Act) -> M,
+    /// "Plus tard": its picker.
+    pub later: M,
+    /// "Corbeille": its sheet.
+    pub trash: M,
+    pub uncheck: M,
+    /// The picker's close, when open from the bar.
+    pub close: M,
 }
 
-/// The bar over a list while conversations are checked (section 6): how
-/// many, `first` ("Lire et ranger", "Remettre dans la boîte" or
-/// "Remettre"), "Lu", "Plus tard", "Corbeille", "Décocher".
-pub(crate) fn batch_bar<'a, Message: Clone + 'a>(
+impl<M> Batch<M> {
+    /// The bar for `rows`, those of the `n` checked the window has read.
+    pub(crate) fn new(
+        n: usize,
+        rows: &[&RowRead],
+        offers: Offers,
+        act: fn(Act) -> M,
+        [later, trash, uncheck, close]: [M; 4],
+    ) -> Batch<M> {
+        Batch {
+            n: n as u64,
+            first: first_act(rows),
+            offers,
+            act,
+            later,
+            trash,
+            uncheck,
+            close,
+        }
+    }
+}
+
+/// The bar over a list: how many, the first gesture, "Lu", "Plus tard"
+/// (`picker` hung under it when open from the bar), "Corbeille",
+/// "Décocher".
+pub(crate) fn batch_bar<'a, M: Clone + 'a>(
     look: Look,
     lang: Lang,
-    n: u64,
-    first: Act,
-    act: impl Fn(Act) -> Message,
-    more: Batch<'a, Message>,
-) -> Element<'a, Message> {
-    let offers = more.offers;
+    batch: Batch<M>,
+    picker: Option<Element<'a, M>>,
+) -> Element<'a, M> {
+    let Batch {
+        n,
+        first,
+        offers,
+        act,
+        later,
+        trash,
+        uncheck,
+        close,
+    } = batch;
     let first = match first {
         Act::Untrash => Some(
             ui::button(look, triage::UNTRASH.get(lang))
@@ -526,9 +569,9 @@ pub(crate) fn batch_bar<'a, Message: Clone + 'a>(
     let later = ui::button(look, owl_words::later::TITLE.get(lang))
         .small()
         .key(crate::shortcut::LATER)
-        .on_press(more.later);
-    let later: Element<'a, Message> = match more.picker {
-        Some(picker) => ui::anchored(later, Some(picker), more.close).into(),
+        .on_press(later);
+    let later: Element<'a, M> = match picker {
+        Some(picker) => ui::anchored(later, Some(picker), close).into(),
         None => later.into(),
     };
     let mut bar = ui::batch(look, triage::checked(lang, grouped(lang, n)));
@@ -550,14 +593,14 @@ pub(crate) fn batch_bar<'a, Message: Clone + 'a>(
                 .small()
                 .kind(ui::button::Kind::GhostWarning)
                 .key(crate::shortcut::TRASH)
-                .on_press(more.trash),
+                .on_press(trash),
         );
     }
     bar.action(
         ui::button(look, triage::UNCHECK.get(lang))
             .small()
             .ghost()
-            .on_press(more.uncheck),
+            .on_press(uncheck),
     )
     .into()
 }

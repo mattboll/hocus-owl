@@ -33,7 +33,7 @@ use owl_words::when::Day;
 use crate::clock::Clock;
 use crate::list::{Days, Opened};
 use crate::stores::Store;
-use crate::triage::{Act, MOST};
+use crate::triage::{Act, Checks, MOST};
 use crate::ui::{Heights, day_header, row};
 
 /// Rows read from a store at once.
@@ -227,8 +227,7 @@ pub struct Shown {
     opened: Option<(AccountId, Opened)>,
     offset: f32,
     height: f32,
-    checked: HashSet<HitId>,
-    anchor: Option<HitId>,
+    checked: Checks<HitId>,
     /// A gesture of this window takes these out of the results: when the
     /// open one is among them, the next one down opens, at this item.
     leaving: Option<(HashSet<HitId>, usize)>,
@@ -237,29 +236,16 @@ pub struct Shown {
 impl Shown {
     /// The results checked, newest first, at most [`MOST`].
     pub fn checked(&self) -> Vec<Hit> {
-        if self.checked.is_empty() {
-            return Vec::new();
-        }
-        self.hits
-            .iter()
-            .filter(|h| self.checked.contains(&h.id()))
-            .take(MOST)
-            .copied()
-            .collect()
+        self.checked.picked(self.hits.iter().copied(), Hit::id)
     }
 
     pub fn is_checked(&self, hit: HitId) -> bool {
-        self.checked.contains(&hit)
+        self.checked.contains(hit)
     }
 
     /// Every result "Tout cocher" takes is checked.
     pub fn all_checked(&self) -> bool {
-        !self.checked.is_empty()
-            && self
-                .hits
-                .iter()
-                .take(MOST)
-                .all(|h| self.checked.contains(&h.id()))
+        self.checked.all(self.hits.iter().map(Hit::id))
     }
 
     /// More results than a gesture takes: "les 10 000 plus récentes".
@@ -273,25 +259,34 @@ impl Shown {
     }
 
     fn check(&mut self, hit: HitId, range: bool) {
-        let at = |id: HitId| self.hits.iter().position(|h| h.id() == id);
-        match (range, self.anchor.and_then(at), at(hit)) {
-            (true, Some(from), Some(to)) => {
-                let (a, b) = (from.min(to), from.max(to));
-                let ids: Vec<HitId> = self.hits[a..=b].iter().map(Hit::id).collect();
-                self.checked.extend(ids);
-            }
-            _ => {
-                if !self.checked.remove(&hit) {
-                    self.checked.insert(hit);
-                }
-            }
-        }
-        self.anchor = Some(hit);
+        let order: Vec<HitId> = self.hits.iter().map(Hit::id).collect();
+        self.checked.check(hit, range, &order);
     }
 
     pub(crate) fn uncheck(&mut self) {
         self.checked.clear();
-        self.anchor = None;
+    }
+
+    /// The batch bar while results are checked, for the view and for
+    /// screen readers.
+    pub(crate) fn batch(&self) -> Option<crate::list::Batch<Msg>> {
+        let checked = self.checked();
+        if checked.is_empty() {
+            return None;
+        }
+        let rows: Vec<&owl_store::RowRead> = checked.iter().filter_map(|h| self.row(h)).collect();
+        Some(crate::list::Batch::new(
+            checked.len(),
+            &rows,
+            self.offers_checked(),
+            |act| Msg::Act(act, None),
+            [
+                Msg::Later(crate::later::Msg::Open(crate::later::From::Batch)),
+                Msg::Trash,
+                Msg::Uncheck,
+                Msg::Later(crate::later::Msg::Close),
+            ],
+        ))
     }
 
     /// What every account of the results checked lets the window offer.
@@ -584,11 +579,8 @@ impl Search {
             }
             Msg::CheckAll => {
                 if let Some(shown) = self.shown.as_mut() {
-                    if shown.all_checked() {
-                        shown.uncheck();
-                    } else {
-                        shown.checked = shown.hits.iter().take(MOST).map(Hit::id).collect();
-                    }
+                    let order: Vec<HitId> = shown.hits.iter().take(MOST).map(Hit::id).collect();
+                    shown.checked.toggle_all(&order);
                 }
                 Task::none()
             }
@@ -686,8 +678,7 @@ impl Search {
             opened: None,
             offset: 0.0,
             height: FIRST_HEIGHT,
-            checked: HashSet::new(),
-            anchor: None,
+            checked: Checks::default(),
             leaving: None,
         });
         let top = iced::widget::operation::scroll_to(
@@ -735,7 +726,7 @@ impl Search {
                 .then(b.conversation.cmp(&a.conversation))
         });
         let present: HashSet<HitId> = hits.iter().map(Hit::id).collect();
-        shown.checked.retain(|id| present.contains(id));
+        shown.checked.keep(&present);
         shown.hits = hits;
         shown.messages = messages;
         shown.asked.clear();

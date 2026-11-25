@@ -38,7 +38,6 @@ impl Search {
         let look = cx.look;
         let t = look.t;
         let mut parts: Vec<Element<'_, Msg>> = vec![head(cx, shown)];
-        let checked = shown.checked();
         let body: Element<'_, Msg> = match &shown.query {
             Err(error) => {
                 parts.push(fault(cx, &shown.text, error));
@@ -76,28 +75,12 @@ impl Search {
                         .into(),
                 );
                 parts.push(scope(cx, shown));
-                if !checked.is_empty() {
-                    let rows: Vec<&owl_store::RowRead> =
-                        checked.iter().filter_map(|h| shown.row(h)).collect();
+                if let Some(batch) = shown.batch() {
                     let picker = cx
                         .picker
                         .filter(|p| p.from == From::Batch)
                         .map(|p| p.view(look, cx.lang, &self.clock, Msg::Later));
-                    parts.push(list::batch_bar(
-                        look,
-                        cx.lang,
-                        checked.len() as u64,
-                        list::first_act(&rows),
-                        |act| Msg::Act(act, None),
-                        list::Batch {
-                            later: Msg::Later(later::Msg::Open(From::Batch)),
-                            trash: Msg::Trash,
-                            uncheck: Msg::Uncheck,
-                            picker,
-                            close: Msg::Later(later::Msg::Close),
-                            offers: shown.offers_checked(),
-                        },
-                    ));
+                    parts.push(list::batch_bar(look, cx.lang, batch, picker));
                 }
                 if shown.hits.is_empty() && shown.done() {
                     nothing(cx, &shown.text)
