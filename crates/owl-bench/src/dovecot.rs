@@ -300,6 +300,18 @@ impl Dovecot<'_> {
             .unwrap_or_else(|e| panic!("{e}\n{}", self.logs()))
     }
 
+    /// Each message of `mailbox` with the `X-GM-MSGID` the Gmail layer
+    /// gives it, in one read: a mail the client moves meanwhile is in one
+    /// answer or the other, never listed and then missing.
+    pub fn msgids(&self, mailbox: &str) -> Vec<(u32, u64)> {
+        self.doveadm_handle()
+            .guids(mailbox)
+            .unwrap_or_else(|e| panic!("{e}\n{}", self.logs()))
+            .into_iter()
+            .map(|(uid, guid)| (uid, crate::gmail_msgid(&guid)))
+            .collect()
+    }
+
     /// The `X-GM-MSGID` the Gmail layer gives `uid` of `mailbox`.
     pub fn msgid(&self, mailbox: &str, uid: u32) -> u64 {
         crate::gmail_msgid(&self.guid(mailbox, uid))
@@ -396,6 +408,30 @@ impl Doveadm {
             }
         }
         Err(format!("the message saved into {mailbox} has no UID"))
+    }
+
+    /// Each message of `mailbox` with its GUID, in one `doveadm fetch`.
+    pub(crate) fn guids(&self, mailbox: &str) -> Result<Vec<(u32, String)>, String> {
+        let out = self.run(
+            &[
+                "-f", "tab", "fetch", "-u", USER, "uid guid", "mailbox", mailbox, "all",
+            ],
+            b"",
+        )?;
+        out.lines()
+            .skip(1)
+            .filter(|line| !line.trim().is_empty())
+            .map(|line| {
+                let (uid, guid) = line
+                    .split_once('\t')
+                    .ok_or_else(|| format!("doveadm's line {line:?} has no tab"))?;
+                let uid = uid
+                    .trim()
+                    .parse()
+                    .map_err(|_| format!("doveadm's uid {uid:?} is no number"))?;
+                Ok((uid, guid.trim().to_owned()))
+            })
+            .collect()
     }
 
     /// The Message-ID header of `uid` in `mailbox`, as written.

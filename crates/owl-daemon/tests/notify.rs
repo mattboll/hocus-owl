@@ -410,12 +410,14 @@ impl World<'_, '_> {
 
     /// Where the message of `uid` in INBOX is now, by its Gmail id.
     fn where_is(&self, msgid: u64) -> Option<(&'static str, u32)> {
+        // One read per mailbox: the background process may move the mail
+        // between listing a mailbox's UIDs and asking for one's id.
         ["INBOX", "Archive"].into_iter().find_map(|mailbox| {
             self.dovecot
-                .uids(mailbox)
+                .msgids(mailbox)
                 .into_iter()
-                .find(|uid| self.dovecot.msgid(mailbox, *uid) == msgid)
-                .map(|uid| (mailbox, uid))
+                .find(|(_, id)| *id == msgid)
+                .map(|(uid, _)| (mailbox, uid))
         })
     }
 
