@@ -27,7 +27,7 @@ pub fn new_message<'a, Message: Clone + 'a>(
 ) -> Element<'a, Message> {
     let acc = look.accent.acc;
     let hint = container(
-        text("c")
+        text(crate::shortcut::NEW)
             .size(10.5)
             .line_height(1.0)
             .font(fonts::MANROPE_BOLD)

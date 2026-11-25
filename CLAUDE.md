@@ -674,6 +674,27 @@ events, their buttons its `outbox` requests; `z` in a hold is `outbox`
 `Event::Outbox` and the countdown with `sending::Msg::Tick`); its
 screenshots `shots::the_places_of_writing`.
 
+`mailto:` links (daily-use.md section 6) are read by `owl_compose::mailto`
+alone (to, cc, subject, body; what else a link asked comes back by kind,
+`owl_types::LeftOut`); `draft_open {mailto}` fills a new message from it.
+The reader's `mailto:` links write from the mail's account ("Écrire à …"
+on the status line; a deceptive one, its text another domain's address,
+asks first). `hocus-owl mailto:…` (the desktop file's `Exec=hocus-owl %u`)
+is `show_window {mailto}`, then `show {mailto}` or the window started with
+`--mailto`; its De is a choice until a key is typed. Tests: owl-compose's
+`mailto::`, the daemon's `mailto::` and `drafts::a_mailto…`, the window's
+`mailto::` (fixtures `mailto/`), `shots::the_mailto_links`.
+
+Every control that shows no words says them on hover, with its key
+(section 9): the kit's icon-only controls take a `ui::Hint`; a control
+whose words show but not its key takes `.tip_key`; the keys live in
+`src/shortcut.rs`, and screen readers get them as `Node::shortcut`
+("raccourci : f"). Tab in the composer (section 10) goes through
+`composer::Spot`s: the window asks iced which field has the focus
+(`Message::ComposerKey`), a button reached is the composer's own focus
+(`ui::ringed`). Tests: `accessible::every_control…`,
+`composer::tab_goes…`, `shots::tips`.
+
 `read_only::` runs every flow of the window over the bench's Dovecot and
 ends with each HIGHESTMODSEQ and flag unchanged and the journals empty.
 The reader process runs under the window; one that cannot enter its

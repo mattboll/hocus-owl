@@ -44,6 +44,9 @@ raw-window-handle.workspace = true
 wayland-client.workspace = true
 wayland-protocols.workspace = true
 owl-config.workspace = true
+# A `mailto:` link read as the background process reads it: what the
+# reader's status line says of it, a link that does not decode refused.
+owl-compose.workspace = true
 # What the reader says of a mail: its sender's checks, its links' domains.
 owl-facts.workspace = true
 owl-link.workspace = true

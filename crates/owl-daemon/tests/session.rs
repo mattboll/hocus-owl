@@ -207,7 +207,10 @@ async fn run_as_the_unit_a_window_it_starts_runs_in_a_scope_of_its_own() {
         Some("systemd")
     );
     let shown: ShowAnswer = user
-        .typed(Request::ShowWindow { account: None })
+        .typed(Request::ShowWindow {
+            account: None,
+            mailto: None,
+        })
         .await
         .unwrap();
     assert_eq!(shown, ShowAnswer::Started);

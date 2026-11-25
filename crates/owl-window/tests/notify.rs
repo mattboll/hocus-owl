@@ -93,6 +93,7 @@ async fn a_notification_s_click_opens_its_conversation() {
             sheet: None,
             place: None,
             outbox: None,
+            mailto: None,
         }))),
     )
     .await;

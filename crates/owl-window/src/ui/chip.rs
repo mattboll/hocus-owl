@@ -149,12 +149,14 @@ pub fn pressable<'a, Message: Clone + 'a>(
 }
 
 /// A part of a search: its operator's word (`de`, `avant`, `sauf`) and
-/// its value, ✕ removing it; a negated part in the warning's colours.
+/// its value, ✕ removing it, `remove` said over it; a negated part in the
+/// warning's colours.
 pub fn part<'a, Message: Clone + 'a>(
     look: Look,
     label: Option<String>,
     value: impl Into<String>,
     negated: bool,
+    remove: impl Into<String>,
     on_remove: Message,
 ) -> Element<'a, Message> {
     let t = look.t;
@@ -181,7 +183,8 @@ pub fn part<'a, Message: Clone + 'a>(
     );
     let faint = t.faint;
     let text_colour = t.text;
-    content = content.push(
+    content = content.push(crate::ui::tip(
+        look,
         button(container(icon(Icon::X, 10.0, faint)).center(14))
             .padding(0)
             .on_press(on_remove)
@@ -191,7 +194,8 @@ pub fn part<'a, Message: Clone + 'a>(
                 border: Border::default().rounded(4.0),
                 ..button::Style::default()
             }),
-    );
+        remove,
+    ));
     container(content)
         .padding(Padding {
             top: 2.0,
@@ -207,11 +211,12 @@ pub fn part<'a, Message: Clone + 'a>(
         .into()
 }
 
-/// A name in a list the user keeps, ✕ taking it out (the mockup's `.rc`
-/// in `.sendr`): a sender set apart.
+/// A name in a list the user keeps, ✕ taking it out, `remove` said over
+/// it (the mockup's `.rc` in `.sendr`): a sender set apart.
 pub fn removable<'a, Message: Clone + 'a>(
     look: Look,
     words: impl Into<String>,
+    remove: impl Into<String>,
     on_remove: Message,
 ) -> Element<'a, Message> {
     let t = look.t;
@@ -221,15 +226,19 @@ pub fn removable<'a, Message: Clone + 'a>(
             .size(12.5)
             .font(fonts::MANROPE_SEMIBOLD)
             .color(t.text),
-        button(container(icon(Icon::X, 11.0, faint)).center(16))
-            .padding(0)
-            .on_press(on_remove)
-            .style(move |_, status| button::Style {
-                background: matches!(status, button::Status::Hovered).then(|| hover.into()),
-                text_color: ink,
-                border: Border::default().rounded(8.0),
-                ..button::Style::default()
-            }),
+        crate::ui::tip(
+            look,
+            button(container(icon(Icon::X, 11.0, faint)).center(16))
+                .padding(0)
+                .on_press(on_remove)
+                .style(move |_, status| button::Style {
+                    background: matches!(status, button::Status::Hovered).then(|| hover.into()),
+                    text_color: ink,
+                    border: Border::default().rounded(8.0),
+                    ..button::Style::default()
+                }),
+            remove,
+        ),
     ]
     .spacing(4)
     .align_y(Alignment::Center);

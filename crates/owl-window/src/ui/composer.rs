@@ -292,11 +292,13 @@ pub fn quote<'a, Message: Clone + 'a>(
 }
 
 /// An attached file (the mockup's `.c-att .rc`): the clip, its name cut in
-/// its middle, its size, ✕ to take it off.
+/// its middle, its size, ✕ to take it off, `remove` said over it
+/// ("Retirer devis-v3.pdf").
 pub fn file<'a, Message: Clone + 'a>(
     look: Look,
     name: impl Into<String>,
     size: impl Into<String>,
+    remove: impl Into<String>,
     on_remove: Option<Message>,
 ) -> Element<'a, Message> {
     let t = look.t;
@@ -318,7 +320,8 @@ pub fn file<'a, Message: Clone + 'a>(
     .spacing(6)
     .align_y(Alignment::Center);
     let (faint, hover, ink) = (t.faint, t.hover, t.text);
-    content = content.push(
+    content = content.push(crate::ui::tip(
+        look,
         button(container(icon(Icon::X, 10.0, faint)).center(16))
             .padding(0)
             .on_press_maybe(on_remove)
@@ -328,7 +331,8 @@ pub fn file<'a, Message: Clone + 'a>(
                 border: Border::default().rounded(8.0),
                 ..button::Style::default()
             }),
-    );
+        remove,
+    ));
     let (background, rim) = (t.soft, t.rim);
     container(content)
         .padding(Padding {
@@ -343,6 +347,78 @@ pub fn file<'a, Message: Clone + 'a>(
             ..container::Style::default()
         })
         .into()
+}
+
+/// What a `mailto:` link asked and did not get (the mockup's `.c-left`):
+/// the info's mark and its line, on the soft ground, above the text.
+pub fn left_out<'a, Message: 'a>(look: Look, words: impl Into<String>) -> Element<'a, Message> {
+    let t = look.t;
+    let (background, rim) = (t.soft, t.rim);
+    let line = container(
+        row![
+            icon(Icon::Info, 13.0, t.dim),
+            text(words.into())
+                .size(12.5)
+                .line_height(1.3)
+                .font(fonts::MANROPE)
+                .color(t.text2),
+        ]
+        .spacing(7)
+        .align_y(Alignment::Center),
+    )
+    .padding([6, 10])
+    .style(move |_| container::Style {
+        background: Some(background.into()),
+        border: Border::default().rounded(8.0).color(rim).width(1.0),
+        ..container::Style::default()
+    });
+    container(line)
+        .padding(Padding {
+            top: 10.0,
+            right: 16.0,
+            bottom: 0.0,
+            left: 16.0,
+        })
+        .into()
+}
+
+/// De as a choice (the mockup's `.fromsel`): the account's name and a
+/// chevron down, framed, which opens the choice of accounts.
+pub fn from_choice<'a, Message: Clone + 'a>(
+    look: Look,
+    account: impl Into<String>,
+    open: bool,
+    on_press: Message,
+) -> Element<'a, Message> {
+    let t = look.t;
+    let (ctl, rim, hover, ink) = (t.ctl, t.ctlrim, t.hover, t.text);
+    button(
+        row![
+            text(account.into())
+                .size(13.0)
+                .font(fonts::MANROPE_BOLD)
+                .color(ink),
+            icon(Icon::ChevronDown, 11.0, t.dim),
+        ]
+        .spacing(5)
+        .align_y(Alignment::Center),
+    )
+    .padding([2, 8])
+    .on_press(on_press)
+    .style(move |_, status| button::Style {
+        background: Some(
+            if open || matches!(status, button::Status::Hovered | button::Status::Pressed) {
+                hover
+            } else {
+                ctl
+            }
+            .into(),
+        ),
+        text_color: ink,
+        border: Border::default().rounded(7.0).color(rim).width(1.0),
+        ..button::Style::default()
+    })
+    .into()
 }
 
 /// The text's frame: the margins of the mockup's `.c-body`.

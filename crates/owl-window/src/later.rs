@@ -348,8 +348,14 @@ impl Chooser {
             move |day| wrap_day(Msg::Day(day)),
         )
         .arrows(
-            earlier.then(|| wrap(Msg::Month(-1))),
-            later.then(|| wrap(Msg::Month(1))),
+            (
+                ui::hint(words::PREVIOUS_MONTH.get(lang)),
+                earlier.then(|| wrap(Msg::Month(-1))),
+            ),
+            (
+                ui::hint(words::NEXT_MONTH.get(lang)),
+                later.then(|| wrap(Msg::Month(1))),
+            ),
         )
         .today(clock.today())
         .chosen(self.day);
@@ -532,7 +538,8 @@ impl Picker {
         wrap: impl Fn(Msg) -> M + Clone + 'a,
     ) -> iced::Element<'a, M> {
         let today = clock.today();
-        let mut card = ui::popover(look, self.title(lang), wrap(Msg::Close));
+        let close = ui::hint(owl_words::toast::CLOSE.get(lang)).key(crate::shortcut::escape(lang));
+        let mut card = ui::popover(look, self.title(lang), close, wrap(Msg::Close));
         match &self.chooser {
             None => {
                 for (pick, at) in choices(clock) {

@@ -20,9 +20,12 @@ pub(super) fn colours<'a>(
     chosen: &Colour,
     on: impl Fn(Colour) -> Message,
 ) -> Element<'a, Message> {
-    let swatches = COLOURS.iter().filter_map(|hex| {
+    let name = account_words::COLOUR.get(lang);
+    let swatches = COLOURS.iter().enumerate().filter_map(|(n, hex)| {
         let colour = Colour::try_from((*hex).to_owned()).ok()?;
-        Some((parse(hex)?, on(colour)))
+        // As screen readers have it: "Couleur, 3".
+        let said = join(&[name, &(n + 1).to_string()]);
+        Some((parse(hex)?, said, on(colour)))
     });
     row![
         text(account_words::COLOUR.get(lang))

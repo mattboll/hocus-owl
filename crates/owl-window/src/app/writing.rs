@@ -141,6 +141,34 @@ impl Window {
         self.on_composer(composer::Msg::Open(open))
     }
 
+    /// A `mailto:` link from the desktop (daily-use.md, section 6.3): a new
+    /// message from the account shown, else the sidebar's first that sends,
+    /// its De a choice until the first keystroke. One that does not decode
+    /// is refused whole: a banner says so.
+    pub(super) fn open_mailto(&mut self, link: String) -> Task<Message> {
+        if owl_compose::mailto(&link).is_err() {
+            tracing::info!("a mailto: link from the desktop does not decode");
+            self.bad_link = true;
+            return Task::none();
+        }
+        self.bad_link = false;
+        let sends =
+            |id: &AccountId| self.writes(id) && self.rights(id).is_some_and(composer::sends);
+        let account = self.current.clone().filter(|id| sends(id)).or_else(|| {
+            crate::sidebar::in_order(&self.accounts)
+                .into_iter()
+                .map(|a| a.id.clone())
+                .find(|id| sends(id))
+        });
+        let Some(account) = account else {
+            tracing::info!("no account sends: a mailto: link opens nothing");
+            return Task::none();
+        };
+        let shown = self.select(account.clone());
+        let open = composer::Msg::Open(Open::mailto(account, link, true));
+        Task::batch([shown, self.on_composer(open)])
+    }
+
     /// Whether `account` writes: the background process answers, and it is
     /// not a kept copy (no server to send to).
     pub(crate) fn writes(&self, account: &AccountId) -> bool {

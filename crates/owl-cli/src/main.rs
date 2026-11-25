@@ -1,4 +1,6 @@
-//! hocus-owl: the command. Without argument, the window; `status` and
+//! hocus-owl: the command. Without argument, the window; with a `mailto:`
+//! link (the desktop's `Exec=hocus-owl %u`), the window on a new message
+//! from it (daily-use.md, section 6.3); `status` and
 //! `check` ask the background process; `mcp --agent NAME` is the MCP
 //! server for an agent, on stdio. Everything else is the window's
 //! (window-reading.md, section 15).
@@ -22,6 +24,7 @@ use owl_words::status;
 use crate::words::{LANG, duration, grouped, size};
 
 const USAGE: &str = "usage: hocus-owl                  the window (shown, when it is open already)
+       hocus-owl mailto:…         the window, on a new message from the link
        hocus-owl status [--json] [--wire]
                                   each account's copy, in words; --json as objects;
                                   --wire with the IMAP commands sent and refused
@@ -39,7 +42,8 @@ fn main() -> ExitCode {
     owl_config::program::read_at_start();
     let args: Vec<String> = std::env::args().skip(1).collect();
     let command = match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
-        [] => return window(),
+        [] => return window(None),
+        [link] if is_mailto(link) => return window(Some(link.to_owned())),
         ["status", ref options @ ..] => {
             let (mut json, mut wire) = (false, false);
             for option in options {
@@ -114,10 +118,18 @@ fn nobody_answers(e: &LinkError) -> bool {
 /// The window's program, beside this one.
 const WINDOW: &str = "hocus-owl-window";
 
+/// Whether `arg` is a `mailto:` link: the window reads it, refusing it
+/// whole when it does not decode.
+fn is_mailto(arg: &str) -> bool {
+    arg.get(..7)
+        .is_some_and(|scheme| scheme.eq_ignore_ascii_case("mailto:"))
+}
+
 /// The window (window-reading.md, section 2): a background process that
 /// answers shows it, telling the window connected or starting one; with
-/// none, the window runs in this process's place, and starts it.
-fn window() -> ExitCode {
+/// none, the window runs in this process's place, and starts it. A
+/// `mailto:` link goes with it.
+fn window(mailto: Option<String>) -> ExitCode {
     let (paths, runtime) = match ready("hocus-owl") {
         Ok(ready) => ready,
         Err(code) => return code,
@@ -130,7 +142,10 @@ fn window() -> ExitCode {
             Err(e) => return Err(e.to_string()),
         };
         client
-            .typed::<ShowAnswer>(Request::ShowWindow { account: None })
+            .typed::<ShowAnswer>(Request::ShowWindow {
+                account: None,
+                mailto: mailto.clone(),
+            })
             .await
             .map_err(|e| e.to_string())
     });
@@ -140,8 +155,12 @@ fn window() -> ExitCode {
         // No background process, or none with a window to start.
         Ok(ShowAnswer::Nothing) => {
             let program = owl_config::program::beside(WINDOW);
+            let mut command = std::process::Command::new(&program);
+            if let Some(link) = &mailto {
+                command.arg("--mailto").arg(link);
+            }
             // Only returns when it could not run.
-            let e = std::process::Command::new(&program).exec();
+            let e = command.exec();
             eprintln!("hocus-owl: cannot run {}: {e}", program.display());
             ExitCode::FAILURE
         }

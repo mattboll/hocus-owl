@@ -5,7 +5,21 @@ Date: Tue, 24 Nov 2026 08:00:00 +0100
 Message-ID: <ag-2026@cvlac.example>
 List-Id: Adhérents du club <adherents.cvlac.example>
 MIME-Version: 1.0
+Content-Type: multipart/alternative; boundary="alt-inbox-06-voile"
+
+--alt-inbox-06-voile
 Content-Type: text/plain; charset=utf-8
 Content-Transfer-Encoding: 8bit
 
 Ordre du jour et pouvoir en pièce jointe.
+
+Pour donner ton pouvoir, écris au secrétariat : secretariat@cvlac.example
+--alt-inbox-06-voile
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+<html><body>
+<p>Ordre du jour et pouvoir en pièce jointe.</p>
+<p>Pour donner ton pouvoir, écris au secrétariat : <a href="mailto:secretariat@cvlac.example?subject=Pouvoir%20AG%2012%20d%C3%A9cembre&amp;body=Je%20donne%20pouvoir%20%C3%A0%20&amp;bcc=bureau@cvlac.example">secretariat@cvlac.example</a></p>
+</body></html>
+--alt-inbox-06-voile--

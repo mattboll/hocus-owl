@@ -39,7 +39,7 @@ use owl_store::{
     AgentsApart, ApartReason, Audience, ConversationId, Important, MessageRead, RowRead, Trust,
 };
 use owl_types::{AccountId, LocalId};
-use owl_words::Lang;
+use owl_words::{Lang, reader as words};
 use tokio::sync::mpsc;
 
 use crate::list::Opened;
@@ -206,6 +206,38 @@ pub struct Shown {
 pub struct LinkSheet {
     pub text: String,
     pub target: String,
+}
+
+impl LinkSheet {
+    /// Its button that goes all the same: to the browser, or, for a
+    /// `mailto:` link, to a new message.
+    pub fn anyway(&self, lang: Lang) -> &'static str {
+        if owl_compose::mailto::is_mailto(&self.target) {
+            words::WRITE_ANYWAY.get(lang)
+        } else {
+            words::OPEN_ANYWAY.get(lang)
+        }
+    }
+}
+
+/// What the status line says of a `mailto:` link (daily-use.md, section
+/// 6.2): "Écrire à <adresse>" and the address's domain, or that it does not
+/// decode, refused whole. `None` for another link.
+pub fn mailto_said(lang: Lang, target: &str) -> Option<(String, String)> {
+    if !owl_compose::mailto::is_mailto(target) {
+        return None;
+    }
+    let Ok(link) = owl_compose::mailto(target) else {
+        return Some((words::MAILTO_MALFORMED.get(lang).to_owned(), String::new()));
+    };
+    let to = if link.to.is_empty() {
+        &link.cc
+    } else {
+        &link.to
+    };
+    let who: Vec<&str> = to.iter().map(|m| m.address.as_str()).collect();
+    let domain = to.first().and_then(|m| m.domain()).unwrap_or_default();
+    Some((words::write_to(lang, who.join(", ")), domain))
 }
 
 /// "Pas pour les agents"'s choices.
@@ -747,7 +779,7 @@ impl Reader {
                 images,
             } => self.fetched(generation, message, images),
             Msg::OpenAnyway => match self.sheet.take() {
-                Some(sheet) => self.open_uri(sheet.target),
+                Some(sheet) => self.follow(sheet.target),
                 None => Task::none(),
             },
             Msg::CloseSheet => {

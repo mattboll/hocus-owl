@@ -377,6 +377,7 @@ fn kit_chip(look: Look, lang: Lang) -> Element<'static, Message> {
                     Some(say(lang, "de", "from")),
                     "thermia",
                     false,
+                    String::new(),
                     Message::Done
                 ),
                 ui::part(
@@ -384,6 +385,7 @@ fn kit_chip(look: Look, lang: Lang) -> Element<'static, Message> {
                     None,
                     say(lang, "avec pièce jointe", "with an attachment"),
                     false,
+                    String::new(),
                     Message::Done
                 ),
                 ui::part(
@@ -391,9 +393,17 @@ fn kit_chip(look: Look, lang: Lang) -> Element<'static, Message> {
                     Some(say(lang, "sauf", "not")),
                     "ritter",
                     true,
+                    String::new(),
                     Message::Done
                 ),
-                ui::part(look, None, "« revue de sprint »", false, Message::Done),
+                ui::part(
+                    look,
+                    None,
+                    "« revue de sprint »",
+                    false,
+                    String::new(),
+                    Message::Done,
+                ),
             ]
             .spacing(6)
             .into(),
@@ -1742,6 +1752,7 @@ async fn the_reader() {
                 sheet: None,
                 place: None,
                 outbox: None,
+                mailto: None,
             }))));
             w.until("Perso's inbox", |w| {
                 w.current() == Some(&id("perso")) && !w.list().listing().entries.is_empty()
@@ -2908,6 +2919,7 @@ async fn what_a_notification_opens() {
                 sheet: Some(ShowSheet::Reconnect),
                 place: None,
                 outbox: None,
+                mailto: None,
             }))));
             run(&mut window, task).await;
             shoot(
@@ -2980,6 +2992,7 @@ async fn what_a_notification_opens() {
                     sheet: None,
                     place: Some(ShowPlace::Outbox),
                     outbox: Some(OutboxId(entry)),
+                    mailto: None,
                 }))),
             );
             pump.settle(&mut window, quiet).await;
@@ -2988,6 +3001,249 @@ async fn what_a_notification_opens() {
                 &format!("notified-outbox-{suffix}"),
                 size,
                 window.look(),
+                window.view(),
+            );
+        }
+    }
+}
+
+/// `mailto:` links (daily-use.md, section 6; the mockup's "Au Sprint 8",
+/// S34): the club's link in Perso's mail, its composer saying the Bcc it
+/// asked was not taken; a link from the desktop, De a choice, its menu
+/// open.
+#[tokio::test]
+#[ignore = "the maintainer's screenshots: OWL_SHOTS=<folder> … --run-ignored only"]
+async fn the_mailto_links() {
+    use std::time::Duration;
+
+    use owl_window::composer::{Msg, Open};
+
+    use crate::common::linked_in;
+    use crate::composer::Pump;
+
+    const CLUB: &str = "mailto:secretariat@cvlac.example?subject=Pouvoir%20AG%2012%20d%C3%A9cembre\
+                        &body=Je%20donne%20pouvoir%20%C3%A0%20&bcc=bureau@cvlac.example";
+    const REGATE: &str = "mailto:inscriptions@regates-du-lac.example\
+                          ?subject=Inscription%20r%C3%A9gate%20du%2013%20d%C3%A9cembre";
+    let dir = shots();
+    for scheme in [Scheme::Light, Scheme::Dark] {
+        for lang in Lang::ALL {
+            let suffix = format!("{}-{}", scheme_name(scheme), lang.code());
+            let bench = Bench::new();
+            bench.configure_world();
+            bench.seed_world("travail", "alex.martin@ondine.example");
+            bench.seed_world("perso", "alex.martin@example.com");
+            let (mut window, _fake, _link) = linked_in(
+                &bench,
+                lang,
+                scheme,
+                owl_window::desktop::Desktop::none(),
+                vec![(id("travail"), up_to_date()), (id("perso"), up_to_date())],
+                owl_window::clock::Clock::mockup(),
+            )
+            .await;
+            let mut pump = Pump::new();
+            let quiet = Duration::from_millis(300);
+
+            // From the club's mail, in Perso.
+            pump.send(&mut window, Message::Nth(1));
+            pump.settle(&mut window, quiet).await;
+            pump.send(
+                &mut window,
+                Message::Composer(Msg::Open(Open::mailto(id("perso"), CLUB.to_owned(), false))),
+            );
+            pump.settle(&mut window, quiet).await;
+            shoot(
+                &dir,
+                &format!("mailto-from-a-mail-{suffix}"),
+                (1280.0, 800.0),
+                window.look(),
+                window.view(),
+            );
+
+            // From the desktop, the window on Travail: De to choose.
+            pump.send(&mut window, Message::Composer(Msg::Close));
+            pump.send(&mut window, Message::Nth(0));
+            pump.settle(&mut window, quiet).await;
+            pump.send(
+                &mut window,
+                Message::Link(LinkEvent::Event(Box::new(Event::Show {
+                    account: None,
+                    conversation: None,
+                    activation_token: None,
+                    sheet: None,
+                    place: None,
+                    outbox: None,
+                    mailto: Some(REGATE.to_owned()),
+                }))),
+            );
+            pump.settle(&mut window, quiet).await;
+            shoot(
+                &dir,
+                &format!("mailto-from-the-desktop-{suffix}"),
+                (1280.0, 800.0),
+                window.look(),
+                window.view(),
+            );
+            pump.send(&mut window, Message::Composer(Msg::FromMenu));
+            pump.settle(&mut window, quiet).await;
+            shoot(
+                &dir,
+                &format!("mailto-de-to-choose-{suffix}"),
+                (1280.0, 800.0),
+                window.look(),
+                window.view(),
+            );
+        }
+    }
+}
+
+/// Tips (daily-use.md, section 9; the mockup's "Au Sprint 8", S27's
+/// "Les infobulles"): the pointer over the reader's Transférer, a row's
+/// Plus tard, "Ajouter un compte", the composer's Fermer (its key only),
+/// a chip's ✕; and a button Tab brought the focus to, ringed.
+#[tokio::test]
+#[ignore = "the maintainer's screenshots: OWL_SHOTS=<folder> … --run-ignored only"]
+async fn tips() {
+    use std::time::Duration;
+
+    use owl_link::DraftFieldsLine;
+    use owl_types::DraftMode;
+    use owl_window::composer::{Msg, Open};
+    use owl_window::list::{self, Spot};
+
+    use crate::common::{linked_in, new_draft};
+    use crate::composer::{Pump, person};
+
+    let dir = shots();
+    let size = (1280.0, 800.0);
+    for scheme in [Scheme::Light, Scheme::Dark] {
+        for lang in Lang::ALL {
+            let suffix = format!("{}-{}", scheme_name(scheme), lang.code());
+            let bench = Bench::new();
+            bench.configure_world();
+            bench.seed_world("travail", "alex.martin@ondine.example");
+            let (mut window, fake, _link) = linked_in(
+                &bench,
+                lang,
+                scheme,
+                owl_window::desktop::Desktop::none(),
+                vec![(id("travail"), up_to_date())],
+                owl_window::clock::Clock::mockup(),
+            )
+            .await;
+            let mut pump = Pump::new();
+            let quiet = Duration::from_millis(300);
+            let look = window.look();
+            let at = |window: &Window, words: &str| {
+                let mut ui = crate::common::simulator(window, size);
+                ui.find(words)
+                    .unwrap_or_else(|e| panic!("no {words}: {e}"))
+                    .visible_bounds()
+                    .unwrap()
+            };
+
+            // "Ajouter un compte", by the sidebar's section.
+            let accounts = at(&window, owl_words::sidebar::ACCOUNTS.get(lang));
+            let plus = iced::Point::new(201.0, accounts.center_y());
+            shoot_at(
+                &dir,
+                &format!("tips-add-account-{suffix}"),
+                size,
+                look,
+                window.view(),
+                Some(plus),
+            );
+
+            // A row's Plus tard, its actions shown on hover.
+            let time = at(&window, "8:31");
+            let later = iced::Point::new(time.x + time.width - 44.0, time.y + 15.0);
+            shoot_at(
+                &dir,
+                &format!("tips-row-later-{suffix}"),
+                size,
+                look,
+                window.view(),
+                Some(later),
+            );
+
+            // The reader's Transférer, after À tous.
+            let first = window
+                .list()
+                .listing()
+                .entries
+                .iter()
+                .find_map(|e| match e.kind {
+                    owl_store::EntryKind::Conversation { id, .. } => Some(id),
+                    owl_store::EntryKind::Fold(_) => None,
+                })
+                .unwrap();
+            pump.send(
+                &mut window,
+                Message::List(list::Message::Press(Spot::Conversation(first))),
+            );
+            pump.settle(&mut window, quiet).await;
+            let all = at(&window, owl_words::reader::REPLY_ALL.get(lang));
+            let forward = iced::Point::new(all.x + all.width + 30.0, all.center_y());
+            shoot_at(
+                &dir,
+                &format!("tips-forward-{suffix}"),
+                size,
+                look,
+                window.view(),
+                Some(forward),
+            );
+
+            // The composer: a chip's ✕, then Fermer, its key only.
+            fake.open_as(owl_link::DraftAnswer {
+                fields: DraftFieldsLine {
+                    to: vec![person("Claire Dumas", "claire.dumas@ondine.example")],
+                    subject: say(lang, "Salle pour jeudi", "Room for Thursday"),
+                    ..DraftFieldsLine::default()
+                },
+                ..new_draft(DraftMode::New)
+            });
+            pump.send(
+                &mut window,
+                Message::Composer(Msg::Open(Open::new(id("travail")))),
+            );
+            pump.settle(&mut window, quiet).await;
+            let chip = at(&window, "Claire Dumas");
+            let remove = iced::Point::new(chip.x + chip.width + 14.0, chip.center_y());
+            shoot_at(
+                &dir,
+                &format!("tips-chip-remove-{suffix}"),
+                size,
+                look,
+                window.view(),
+                Some(remove),
+            );
+            let close = at(&window, owl_words::composer::CLOSE.get(lang)).center();
+            shoot_at(
+                &dir,
+                &format!("tips-composer-close-{suffix}"),
+                size,
+                look,
+                window.view(),
+                Some(close),
+            );
+
+            // Tab past the text and Joindre: Supprimer ringed (section 10).
+            for focused in [Some(owl_window::composer::text_id()), None] {
+                pump.send(
+                    &mut window,
+                    Message::Composer(Msg::Tab {
+                        back: false,
+                        focused,
+                    }),
+                );
+                pump.settle(&mut window, quiet).await;
+            }
+            shoot(
+                &dir,
+                &format!("tab-ringed-{suffix}"),
+                size,
+                look,
                 window.view(),
             );
         }

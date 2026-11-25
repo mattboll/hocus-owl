@@ -22,6 +22,8 @@ pub struct Recipient<Message> {
     pub address: Option<String>,
     /// `Some(words)` when the address does not parse: "adresse incomplète".
     pub incomplete: Option<String>,
+    /// Its ✕'s words, said over it: "Retirer Claire Dumas".
+    pub remove: String,
     pub on_remove: Message,
 }
 
@@ -179,8 +181,11 @@ fn chip<'a, Message: Clone + 'a>(look: Look, r: Recipient<Message>) -> Element<'
                 .color(ink),
         );
     }
+    // The address said over the name, the ✕'s words over the ✕: one tip
+    // at a time.
+    let named = tip(look, content, r.address.unwrap_or_default());
     let (faint, hover) = (t.faint, t.hover);
-    content = content.push(
+    let remove =
         button(container(icon(Icon::X, 10.0, if incomplete { ink } else { faint })).center(16))
             .padding(0)
             .on_press(r.on_remove)
@@ -189,8 +194,10 @@ fn chip<'a, Message: Clone + 'a>(look: Look, r: Recipient<Message>) -> Element<'
                 text_color: ink,
                 border: Border::default().rounded(8.0),
                 ..button::Style::default()
-            }),
-    );
+            });
+    let content = row![named, tip(look, remove, r.remove)]
+        .spacing(6)
+        .align_y(Alignment::Center);
     let card = container(content)
         .padding(Padding {
             top: 2.0,
@@ -203,5 +210,5 @@ fn chip<'a, Message: Clone + 'a>(look: Look, r: Recipient<Message>) -> Element<'
             border: Border::default().rounded(14.0).color(rim).width(1.0),
             ..container::Style::default()
         });
-    tip(look, card, r.address.unwrap_or_default())
+    card.into()
 }

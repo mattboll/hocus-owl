@@ -197,6 +197,7 @@ fn draft_answer(draft: Draft, created: bool) -> DraftAnswer {
         conversation: draft.conversation,
         answered: draft.answered,
         saved_at: utc(draft.saved_at),
+        left_out: Vec::new(),
     }
 }
 
@@ -224,6 +225,8 @@ pub(crate) struct Opening {
     pub conversation: Option<ConversationId>,
     pub message: Option<LocalId>,
     pub draft: Option<DraftId>,
+    /// A new message from a `mailto:` link.
+    pub mailto: Option<String>,
 }
 
 /// `draft_open`: the draft named, or the conversation's own, opened in the
@@ -241,6 +244,21 @@ pub(crate) async fn draft_open(
             "A reply or a forward names its conversation.",
         ));
     }
+    // A link fills a new message only, and only what owl-compose reads of
+    // it (CONT-14): read before anything is written.
+    let link =
+        match &opening.mailto {
+            Some(_) if opening.mode != DraftMode::New || opening.draft.is_some() => {
+                return Err(Problem::new(
+                    owl_link::code::BAD_REQUEST,
+                    "A mailto: link opens a new message only.",
+                ));
+            }
+            Some(link) => Some(owl_compose::mailto(link).map_err(|_| {
+                Problem::new(code::BAD_MAILTO, "This mailto: link does not decode.")
+            })?),
+            None => None,
+        };
     let account = account(daemon, id)?;
     let lang = crate::gestures::account_lang(&account.writer).await;
     let who = who(peer);
@@ -260,7 +278,14 @@ pub(crate) async fn draft_open(
             return open_again(store, &name, draft);
         }
         let me = Me::new(&me);
-        let new = resolve(store, &name, &opening, from, &me, lang)?;
+        let mut new = resolve(store, &name, &opening, from, &me, lang)?;
+        let left_out = match link {
+            Some(link) => {
+                new.draft.fields = from_link(&link);
+                link.left_out
+            }
+            None => Vec::new(),
+        };
         let created = store
             .create_draft(
                 &who,
@@ -281,11 +306,38 @@ pub(crate) async fn draft_open(
                 )
                 .map_err(|e| problem(&name, e))?;
         }
-        tracing::info!(draft = created.draft.0, mode = %opening.mode, "draft opened, new");
-        Ok(draft_answer(kept(store, &name, created.draft)?, true))
+        tracing::info!(
+            draft = created.draft.0,
+            mode = %opening.mode,
+            mailto = opening.mailto.is_some(),
+            "draft opened, new"
+        );
+        let mut answer = draft_answer(kept(store, &name, created.draft)?, true);
+        answer.left_out = left_out;
+        Ok(answer)
     })
     .await?;
     answer(opened)
+}
+
+/// A new message's fields from a `mailto:` link: To, Cc, the subject, the
+/// text; never a Bcc.
+fn from_link(link: &owl_compose::Mailto) -> DraftFields {
+    let people = |list: &[Mailbox]| {
+        list.iter()
+            .map(|m| owl_store::Person {
+                name: m.name.clone(),
+                address: m.address.clone(),
+            })
+            .collect()
+    };
+    DraftFields {
+        to: people(&link.to),
+        cc: people(&link.cc),
+        bcc: Vec::new(),
+        subject: link.subject.clone(),
+        text: link.body.clone(),
+    }
 }
 
 /// What the user's own writes read of an agent's rights: nothing.

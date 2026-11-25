@@ -408,9 +408,13 @@ pub enum Request {
     },
     /// The window shown, on `account` when named: the one connected is
     /// told `show`, else one is started: [`ShowAnswer`](crate::ShowAnswer).
+    /// With `mailto`, a link the desktop handed `hocus-owl` (daily-use.md,
+    /// section 6.3): the window opens a new message on it.
     ShowWindow {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         account: Option<AccountId>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        mailto: Option<String>,
     },
     /// The window's focus and its account, sent when either changes
     /// (daily-use.md, section 1.8): focused on an account, he looks at its
@@ -451,6 +455,10 @@ pub enum Request {
         /// A draft opened again (Brouillons, its row's chip).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         draft: Option<DraftId>,
+        /// A new message from a `mailto:` link (daily-use.md, section 6.1):
+        /// To, Cc, the subject and the text only, read by `owl-compose`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        mailto: Option<String>,
     },
     /// The whole draft, committed before the answer; the window sends it
     /// at most once a second while it changes, and at once on Fermer and
@@ -597,7 +605,8 @@ pub enum Event {
     /// the compositor's token for the focus when the desktop gave one.
     /// A notification's click may name a sheet (a sign-in that expired:
     /// daily-use.md, section 4.6), or a place and an outbox entry (a send
-    /// stuck: section 5.3).
+    /// stuck: section 5.3). A `mailto:` link from the desktop opens a new
+    /// message (section 6.3).
     Show {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         account: Option<AccountId>,
@@ -612,6 +621,8 @@ pub enum Event {
         /// The entry whose bar comes first, in Boîte d'envoi.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         outbox: Option<OutboxId>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        mailto: Option<String>,
     },
     /// To a window: the user clicked the tray's owl while the window had
     /// the keyboard (window-reading.md, section 11), so it closes as the

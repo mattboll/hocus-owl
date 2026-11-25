@@ -502,6 +502,7 @@ async fn show_with_an_entry_selects_its_bar_in_boite_d_envoi() {
             sheet: None,
             place: Some(owl_link::ShowPlace::Outbox),
             outbox: Some(owl_types::OutboxId(1)),
+            mailto: None,
         }))),
     )
     .await;

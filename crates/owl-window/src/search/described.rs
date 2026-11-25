@@ -29,6 +29,9 @@ impl Search {
             Ok(_) => String::new(),
         };
         let mut results = Node::new("search", Role::ListBox, join(&[&shown.text, &counted]));
+        let clear = Node::new("search:clear", Role::Button, words::CLEAR.get(lang))
+            .shortcut(lang, crate::shortcut::escape(lang));
+        results = results.child(acts.click(clear, Msg::Clear));
         if !shown.hits.is_empty() {
             let all = shown.all_checked();
             let said = if all {

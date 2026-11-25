@@ -147,7 +147,10 @@ fn requests() -> Vec<Request> {
             account: account("perso"),
             message: LocalId(4512),
         },
-        Request::ShowWindow { account: None },
+        Request::ShowWindow {
+            account: None,
+            mailto: None,
+        },
         // Sprint 8's (daily-use.md, section 1.8).
         Request::WindowState {
             focused: true,
@@ -166,6 +169,20 @@ fn requests() -> Vec<Request> {
             conversation: Some(ConversationId::Thread(ThreadId(1832))),
             message: Some(LocalId(4512)),
             draft: None,
+            mailto: None,
+        },
+        // Sprint 8's (daily-use.md, section 6).
+        Request::DraftOpen {
+            account: account("perso"),
+            mode: DraftMode::New,
+            conversation: None,
+            message: None,
+            draft: None,
+            mailto: Some("mailto:ada@example.com?subject=Bonjour&bcc=x@example.com".to_owned()),
+        },
+        Request::ShowWindow {
+            account: None,
+            mailto: Some("mailto:ada@example.com".to_owned()),
         },
         Request::DraftSave {
             account: account("travail"),
@@ -402,6 +419,7 @@ fn every_server_line_reads_back() {
             sheet: None,
             place: None,
             outbox: None,
+            mailto: None,
         }),
         ServerLine::Event(Event::Show {
             account: Some(account("travail")),
@@ -410,6 +428,7 @@ fn every_server_line_reads_back() {
             sheet: None,
             place: None,
             outbox: None,
+            mailto: None,
         }),
         ServerLine::Event(Event::Close),
         ServerLine::Event(Event::Upgrading {
@@ -473,6 +492,7 @@ fn the_window_s_state_and_show_lines_read() {
             sheet: None,
             place: None,
             outbox: None,
+            mailto: None,
         })))
     );
     assert_eq!(
@@ -486,6 +506,7 @@ fn the_window_s_state_and_show_lines_read() {
             sheet: None,
             place: None,
             outbox: None,
+            mailto: None,
         })))
     );
     // A notification's click: a sign-in's sheet, a stuck send's entry
@@ -499,6 +520,7 @@ fn the_window_s_state_and_show_lines_read() {
             sheet: Some(ShowSheet::Reconnect),
             place: None,
             outbox: None,
+            mailto: None,
         })))
     );
     let stuck = Event::Show {
@@ -508,6 +530,7 @@ fn the_window_s_state_and_show_lines_read() {
         sheet: None,
         place: Some(ShowPlace::Outbox),
         outbox: Some(OutboxId(7)),
+        mailto: None,
     };
     assert_eq!(
         ServerLine::Event(stuck.clone()).to_line(),

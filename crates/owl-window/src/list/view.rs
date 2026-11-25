@@ -342,6 +342,7 @@ impl List {
         .check(
             self.is_checked(row.conversation),
             !self.checked.is_empty(),
+            check_hint(cx.lang),
             Message::Check {
                 conversation: row.conversation,
                 range: false,
@@ -364,6 +365,7 @@ impl List {
             None => r,
         };
         let r = with_actions(
+            cx.lang,
             r,
             row,
             |act| Message::Act(act, Some(row.conversation)),
@@ -430,31 +432,44 @@ pub(crate) fn first_act(rows: &[&RowRead]) -> Act {
 
 /// A row's actions on hover (section 6): "Lire et ranger", or "Remettre
 /// dans la boîte" out of the inbox, or "Remettre" out of the trash; Plus
-/// tard (its picker), but in the trash; "Lu", or "Non lu" once read.
+/// tard (its picker), but in the trash; "Lu", or "Non lu" once read. Each
+/// says its words and key on hover (daily-use.md, section 9).
 pub(crate) fn with_actions<Message>(
+    lang: Lang,
     r: ui::row::Row<Message>,
     row: &RowRead,
     act: impl Fn(Act) -> Message,
     later: Message,
     offers: Offers,
 ) -> ui::row::Row<Message> {
+    use crate::shortcut as key;
+    let said = |words: owl_words::Text| ui::hint(words.get(lang));
     let mut r = if row.trashed {
-        r.action(Icon::Inbox, act(Act::Untrash))
+        r.action(Icon::Inbox, said(triage::UNTRASH), act(Act::Untrash))
     } else if !row.inbox {
-        r.action(Icon::Inbox, act(Act::ToInbox))
+        r.action(Icon::Inbox, said(triage::TO_INBOX), act(Act::ToInbox))
     } else if offers.archive {
-        r.action(Icon::Archive, act(Act::Archive))
+        let hint = said(triage::READ_AND_ARCHIVE).key(key::ARCHIVE);
+        r.action(Icon::Archive, hint, act(Act::Archive))
     } else {
         r
     };
     if !row.trashed && offers.later {
-        r = r.action(Icon::Clock, later);
+        let hint = said(owl_words::later::TITLE).key(key::LATER);
+        r = r.action(Icon::Clock, hint, later);
     }
     if row.unread {
-        r.action(Icon::Check, act(Act::Read))
+        let hint = said(triage::MARK_READ).key(key::READ);
+        r.action(Icon::Check, hint, act(Act::Read))
     } else {
-        r.action(Icon::Unread, act(Act::Unread))
+        let hint = said(triage::KEEP_UNREAD).key(key::UNREAD);
+        r.action(Icon::Unread, hint, act(Act::Unread))
     }
+}
+
+/// A row's box says "Cocher `x`" on hover.
+pub(crate) fn check_hint(lang: Lang) -> ui::Hint {
+    ui::hint(triage::CHECK_TIP.get(lang)).key(crate::shortcut::CHECK)
 }
 
 /// What the batch bar offers besides the gestures sent at once.
@@ -504,13 +519,13 @@ pub(crate) fn batch_bar<'a, Message: Clone + 'a>(
                 .small()
                 .primary()
                 .icon(Icon::Archive)
-                .key("e")
+                .key(crate::shortcut::ARCHIVE)
                 .on_press(act(Act::Archive)),
         ),
     };
     let later = ui::button(look, owl_words::later::TITLE.get(lang))
         .small()
-        .key("b")
+        .key(crate::shortcut::LATER)
         .on_press(more.later);
     let later: Element<'a, Message> = match more.picker {
         Some(picker) => ui::anchored(later, Some(picker), more.close).into(),
@@ -523,7 +538,7 @@ pub(crate) fn batch_bar<'a, Message: Clone + 'a>(
     bar = bar.action(
         ui::button(look, triage::READ.get(lang))
             .small()
-            .key("⇧i")
+            .key(crate::shortcut::READ)
             .on_press(act(Act::Read)),
     );
     if offers.later {
@@ -534,7 +549,7 @@ pub(crate) fn batch_bar<'a, Message: Clone + 'a>(
             ui::button(look, triage::TRASH.get(lang))
                 .small()
                 .kind(ui::button::Kind::GhostWarning)
-                .key("#")
+                .key(crate::shortcut::TRASH)
                 .on_press(more.trash),
         );
     }

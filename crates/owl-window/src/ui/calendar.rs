@@ -9,6 +9,7 @@ use owl_words::when::{Day, days_in_month};
 use crate::fonts;
 use crate::theme::Look;
 use crate::ui::icon::{Icon, icon};
+use crate::ui::tip::{Hint, hint, hinted};
 
 /// A day's cell (`.cal .cg button{height:28px}`).
 pub const CELL: f32 = 28.0;
@@ -24,8 +25,8 @@ pub struct Calendar<'a, Message> {
     from: Day,
     to: Day,
     on_day: Box<dyn Fn(Day) -> Message + 'a>,
-    previous: Option<Message>,
-    next: Option<Message>,
+    previous: (Hint, Option<Message>),
+    next: (Hint, Option<Message>),
     today: Option<Day>,
     chosen: Option<Day>,
 }
@@ -50,16 +51,21 @@ pub fn calendar<'a, Message>(
         from,
         to,
         on_day: Box::new(on_day),
-        previous: None,
-        next: None,
+        previous: (hint(String::new()), None),
+        next: (hint(String::new()), None),
         today: None,
         chosen: None,
     }
 }
 
 impl<'a, Message> Calendar<'a, Message> {
-    /// The arrows: none gives a dimmed one.
-    pub fn arrows(mut self, previous: Option<Message>, next: Option<Message>) -> Self {
+    /// The arrows, each with its words said over it ("Mois précédent");
+    /// none gives a dimmed one.
+    pub fn arrows(
+        mut self,
+        previous: (Hint, Option<Message>),
+        next: (Hint, Option<Message>),
+    ) -> Self {
         self.previous = previous;
         self.next = next;
         self
@@ -82,11 +88,13 @@ impl<'a, Message: Clone + 'a> From<Calendar<'a, Message>> for Element<'a, Messag
     fn from(c: Calendar<'a, Message>) -> Self {
         let look = c.look;
         let t = look.t;
-        let arrow = |glyph: Icon, message: Option<Message>| -> Element<'a, Message> {
+        let arrow = |glyph: Icon,
+                     (said, message): (Hint, Option<Message>)|
+         -> Element<'a, Message> {
             // An opaque ink: tiny-skia draws an icon's colour without its
             // alpha.
             let ink = if message.is_some() { t.text2 } else { t.faint };
-            button(container(icon(glyph, 14.0, ink)).center(28))
+            let arrow = button(container(icon(glyph, 14.0, ink)).center(28))
                 .padding(0)
                 .on_press_maybe(message)
                 .style(move |_, status| button::Style {
@@ -94,8 +102,8 @@ impl<'a, Message: Clone + 'a> From<Calendar<'a, Message>> for Element<'a, Messag
                         .then_some(t.sel.into()),
                     border: Border::default().rounded(7.0),
                     ..button::Style::default()
-                })
-                .into()
+                });
+            hinted(look, arrow, said)
         };
         let head = row![
             arrow(Icon::ChevronLeft, c.previous),

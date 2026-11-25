@@ -483,6 +483,8 @@ daemon_not_started = "hocus-owl’s background process did not start"
 retry = "Try again"
 # A sheet's steps.
 step = "{at} of {of}"
+# The arrow atop the narrow window (daily-use.md, section 9).
+back = "Back to the list"
 
 # The lists (window-reading.md, section 5): their names (the sidebar's
 # places too) and what a row says.
@@ -563,6 +565,10 @@ link_shows = "The text shows"
 link_leads = "It leads to"
 open_anyway = "Open in the browser anyway"
 do_not_open = "Do not open"
+# mailto: links (daily-use.md, section 6.2).
+write_to = "Write to {who}"
+write_anyway = "Write anyway"
+mailto_malformed = "This mailto: link is malformed"
 headers_only = "Only its header is copied."
 fetch_now = "Copy it now"
 damaged = "This mail is damaged: parts may be missing"
@@ -636,6 +642,8 @@ columns = { one = "{n} column", other = "{n} columns" }
 attachment = "attachment {name}"
 enter = "Enter"
 escape = "Escape"
+# A command's key, in its description (daily-use.md, section 9).
+shortcut = "shortcut: {key}"
 space = "Space"
 
 # The keyboard sheet, on `?` (window-reading.md, section 12): its groups,
@@ -683,6 +691,8 @@ close_composer = "close the message, kept as a draft"
 # batch bar, a row's and the reader's tools, the states shown in place.
 [triage]
 check = "Check {who}"
+# A box's tip (daily-use.md, section 9).
+check_tip = "Check"
 check_all = "Check all"
 uncheck_all = "Uncheck all"
 newest = "the 10,000 newest"
@@ -860,6 +870,15 @@ server_other = "the server"
 discarded = "Draft deleted"
 # A screen reader's name for the composer.
 named = "Draft"
+# A new message from a mailto: link (daily-use.md, section 6): what it
+# asked and did not get, by kind; De a choice, from the desktop.
+left_out = "Not taken from this link: {what}"
+left_attachment = "an attachment"
+left_bcc = "a blind copy"
+left_from = "a sender"
+left_headers = "other headers"
+write_from = "Write from"
+from_choice = "From: {account}, to choose"
 
 # Drafts (writing.md, section 8): its rows, their chip.
 [drafts]

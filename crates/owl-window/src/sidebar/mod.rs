@@ -232,7 +232,13 @@ impl Sidebar {
         top = top.push(section(
             look,
             words::ACCOUNTS.get(lang),
-            Some(ui::tool(look, Icon::Plus, 22.0, Message::AddAccount)),
+            Some(ui::tool(
+                look,
+                Icon::Plus,
+                22.0,
+                ui::hint(words::ADD_ACCOUNT.get(lang)),
+                Message::AddAccount,
+            )),
         ));
         if cx.accounts.is_empty() {
             top = top.push(

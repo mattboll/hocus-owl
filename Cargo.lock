@@ -4563,6 +4563,7 @@ dependencies = [
  "iced_test",
  "image",
  "owl-bench",
+ "owl-compose",
  "owl-config",
  "owl-facts",
  "owl-link",
