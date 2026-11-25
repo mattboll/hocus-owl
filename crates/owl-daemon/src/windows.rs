@@ -13,6 +13,8 @@ use std::time::{Duration, Instant};
 use owl_link::{Event, Peer, ShowPlace, ShowSheet};
 use owl_types::{AccountId, ConversationId, Origin, OutboxId};
 
+use crate::daemon::lock;
+
 /// The window's program, beside the background process's.
 pub const PROGRAM: &str = "hocus-owl-window";
 /// The variable a Wayland compositor's token reaches a program by.
@@ -297,8 +299,4 @@ impl Windows {
             }
         }
     }
-}
-
-fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(|e| e.into_inner())
 }

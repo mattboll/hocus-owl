@@ -44,7 +44,7 @@ use tokio::sync::{mpsc, oneshot};
 use tokio::time::Instant;
 use zbus::export::futures_core::Stream;
 
-use crate::daemon::{Daemon, read};
+use crate::daemon::{Daemon, lock, read, wall_now};
 use crate::syncing::Run;
 use crate::tray::pixmap;
 use crate::windows::Showing;
@@ -1159,13 +1159,6 @@ fn rgb(colour: &str) -> [u8; 3] {
     }
 }
 
-fn wall_now() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs() as i64)
-        .unwrap_or(0)
-}
-
 async fn sleep_until(at: Option<Instant>) {
     match at {
         Some(at) => tokio::time::sleep_until(at).await,
@@ -1181,10 +1174,6 @@ async fn next<S: Stream + Unpin>(stream: &mut Option<S>) -> Option<S::Item> {
         }
         None => std::future::pending().await,
     }
-}
-
-fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 #[cfg(test)]
