@@ -1087,48 +1087,60 @@ const ic = {
 };
 
 // ================= the owl, at small sizes (daily-use.md §8, #82) =================
-// Three proposals on the 24-unit grid, filled shapes only, each with its own contrast (a tray's pixmap cannot know
-// the bar's colour); the dot's corner (top right: a disc of 4.2 units and a clear ring of 1.5) holds nothing they need.
-let MARKV = 'b', OWLP = false, mkid = 0; // B, the spec's recommendation (daily-use.md, choice 8)
+// The maintainer kept C's principle (only the eyes; A and B turned down, 2026-11-25): four variants on the 24-unit grid,
+// filled shapes only, a dark rim so they read on a dark and a light bar; the dot's corner (top right: a disc of 4.2
+// units and a clear ring of 1.5) holds nothing they need. No default yet: the other views keep today's owl.
+let MARKV = 'now', OWLP = false, mkid = 0;
 const OWL_PATH = '<path d="M5 4l3 3h8l3-3v9a7 7 0 0 1-14 0z"/><circle cx="9" cy="11" r="2.2"/><circle cx="15" cy="11" r="2.2"/><path d="M11 14.5l1 1.2 1-1.2"/>';
 const DOTS = { blue: ['#8FB3FF', '#2F5FC4'], red: ['#EF5B5B', '#A3262B'], amber: ['#F5B44A', '#8F5E0A'] };
-const HEAD = 'M3.4 3L8.6 7h6.8l5.2-4v11.2a8.6 8.6 0 0 1-17.2 0z';
+const INK = '#141926', AMBER = '#F5B44A', PALE = '#E9EDF5', HAT = '#8C7CF0';
+const eye = (x, y, r) => `<circle cx="${x}" cy="${y}" r="${r}" fill="${AMBER}" stroke="${INK}" stroke-width="1.5"/><circle cx="${x}" cy="${y + .4}" r="${(r * .46).toFixed(2)}" fill="${INK}"/>`;
+const eyes = (y = 16.6, r = 5) => eye(6.6, y, r) + eye(17.4, y, r);
+const beak = (y, h = 2.6) => `<path d="M10.7 ${y}h2.6L12 ${y + h}z" fill="${AMBER}" stroke="${INK}" stroke-width="1" stroke-linejoin="round"/>`;
+// the ear tufts as brows: two wedges, thick outside, meeting low between the eyes (a V); the right one ends under the dot's ring
+const brows = (dy = 0) => `<g fill="${PALE}" stroke="${INK}" stroke-width="1.2" stroke-linejoin="round" transform="translate(0 ${dy})"><path d="M.6 8.8L11.8 13.2L11.2 15.8L.8 13z"/><path d="M23.4 9.6L12.2 13.2L12.8 15.8L23.2 13.4z"/></g>`;
+const hat = (x, y, s = 1) => `<g transform="translate(${x} ${y}) scale(${s})" stroke="${INK}" stroke-width="1.2" stroke-linejoin="round"><path d="M1.8 9.4L9.4 9.4L3.4 .4z" fill="${HAT}"/><rect x="0" y="9" width="11" height="2.1" rx="1" fill="${HAT}"/><path d="M2.6 7.4h4.9" stroke="${AMBER}" stroke-width="1.5"/></g>`;
+// On a tile of the account's colour (the header, a notification): the same drawing, dark on the colour, the eyes white.
+const onTile = svg => svg.split(AMBER).join('#FFFFFF').split(PALE).join('#0B1020').split(HAT).join('#0B1020').split(INK).join('#0B1020');
 const MARKS = {
   now: {
-    name: 'Aujourd\'hui (#66)', say: 'Le trait de la tête de la fenêtre, clair, bordé de sombre. À 16 px, ses traits font 1 px et ses yeux se mêlent ; sur une barre claire, il disparaît.',
+    name: 'Aujourd\'hui (#66)', say: 'Le trait de la tête de la fenêtre, clair, bordé de sombre. À 16 px, ses traits font 1 px et ses yeux se mêlent ; sur une barre claire, il disparaît. Gardée dans les autres vues tant qu\'aucune n\'est choisie.',
     draw: () => `<g fill="none" stroke-linecap="round" stroke-linejoin="round"><g stroke="#0E111C" stroke-opacity=".7" stroke-width="3.5">${OWL_PATH}</g><g stroke="#D5DBE5" stroke-width="1.7">${OWL_PATH}</g></g>`,
     face: () => `<g fill="none" stroke="#0B1020" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${OWL_PATH}</g>`,
   },
-  a: {
-    name: 'A · La pastille', say: 'Deux grands yeux et un bec, découpés dans une pastille de sa couleur. Elle apporte son propre contraste : la même sur toutes les barres. Dans la fenêtre et sur les bulles, la pastille prend la couleur du compte.',
-    draw: () => `<rect x="2" y="2.5" width="20" height="19.5" rx="6.2" fill="#5B54D6"/>${MARKS.a.face('#5B54D6', '#F5B44A')}`,
-    face: (bg, beak = '#0B1020') => `<circle cx="8.6" cy="13" r="3.7" fill="#fff"/><circle cx="15.4" cy="13" r="3.7" fill="#fff"/><circle cx="9.1" cy="13.4" r="1.8" fill="#141926"/><circle cx="14.9" cy="13.4" r="1.8" fill="#141926"/><path d="M10.6 17.3h2.8L12 19.6z" fill="${beak}"/>`,
+  c1: {
+    name: 'C1 · Les sourcils', say: 'Les yeux, et les aigrettes de la chouette dessinées en sourcils : deux coins clairs, bordés de sombre, qui descendent vers le milieu et lui donnent un regard, attentif plutôt que mignon.',
+    draw: () => `${eyes()}${brows()}${beak(20.2, 2.8)}`,
   },
-  b: {
-    name: 'B · La silhouette', say: 'La tête pleine, deux oreilles, claire et bordée de sombre ; les yeux en disques sombres. La plus proche de la chouette d\'aujourd\'hui, sans pastille ; le point se pose sur son oreille droite.',
-    draw: () => `<path d="${HEAD}" fill="#E9EDF5" stroke="#141926" stroke-width="2" stroke-linejoin="round"/><circle cx="8.7" cy="12.6" r="3.2" fill="#141926"/><circle cx="15.3" cy="12.6" r="3.2" fill="#141926"/><circle cx="8.7" cy="12.6" r="1.3" fill="#F5B44A"/><circle cx="15.3" cy="12.6" r="1.3" fill="#F5B44A"/><path d="M10.8 16.6h2.4L12 18.6z" fill="#141926"/>`,
-    face: (bg) => `<path d="${HEAD}" fill="#0B1020"/><circle cx="8.7" cy="12.6" r="3.2" fill="${bg}"/><circle cx="15.3" cy="12.6" r="3.2" fill="${bg}"/><circle cx="8.7" cy="12.6" r="1.4" fill="#0B1020"/><circle cx="15.3" cy="12.6" r="1.4" fill="#0B1020"/><path d="M10.8 16.6h2.4L12 18.6z" fill="${bg}"/>`,
+  c2: {
+    name: 'C2 · Le chapeau', say: 'Hocus, comme hocus-pocus : un chapeau de magicien penché sur l\'œil gauche, loin du coin du point. Elle quitte la chouette classique.',
+    draw: () => `${eyes()}${hat(.4, .4, 1.06)}${beak(20.2, 2.8)}`,
+  },
+  c3: {
+    name: 'C3 · Le monocle', say: 'Un monocle sur l\'œil gauche, sa chaînette qui pend : celle qui lit de près et vérifie où mène un lien. Un accessoire qui dit le courrier sans être mignon.',
+    draw: () => `${eye(17.4, 16.6, 5)}${eye(6.6, 16.6, 4.6)}<g fill="none" stroke-linecap="round"><circle cx="6.6" cy="16.6" r="5.9" stroke="${INK}" stroke-width="3.8"/><circle cx="6.6" cy="16.6" r="5.9" stroke="${PALE}" stroke-width="2.1"/><path d="M1.6 20.4Q.4 22.4 2.2 24" stroke="${INK}" stroke-width="2.8"/><path d="M1.6 20.4Q.4 22.4 2.2 24" stroke="${PALE}" stroke-width="1.2"/></g>${beak(20.2, 2.8)}`,
+  },
+  c4: {
+    name: 'C4 · Les sourcils et le chapeau', say: 'C1 et C2 ensemble : le regard des sourcils, le chapeau du magicien posé au-dessus, plus petit.',
+    draw: () => `${eyes(17.4, 4.8)}${brows(1)}${hat(.1, -.4, .86)}${beak(20.6, 2.6)}`,
   },
   c: {
-    name: 'C · Les yeux', say: 'Seulement deux yeux cerclés, ambre, et un bec, bordés de sombre. La plus simple ; on y voit des yeux avant d\'y voir une chouette.',
-    draw: () => `<circle cx="7.4" cy="14" r="4.6" fill="#F5B44A" stroke="#141926" stroke-width="1.6"/><circle cx="16.6" cy="14" r="4.6" fill="#F5B44A" stroke="#141926" stroke-width="1.6"/><circle cx="7.9" cy="14.3" r="2.1" fill="#141926"/><circle cx="16.1" cy="14.3" r="2.1" fill="#141926"/><path d="M10.5 18.2h3L12 21.2z" fill="#F5B44A" stroke="#141926" stroke-width="1.1" stroke-linejoin="round"/>`,
-    face: () => `<circle cx="7.4" cy="13.6" r="4.6" fill="#fff" stroke="#0B1020" stroke-width="1.6"/><circle cx="16.6" cy="13.6" r="4.6" fill="#fff" stroke="#0B1020" stroke-width="1.6"/><circle cx="7.9" cy="13.9" r="2.1" fill="#0B1020"/><circle cx="16.1" cy="13.9" r="2.1" fill="#0B1020"/><path d="M10.6 17.8h2.8L12 20.6z" fill="#0B1020"/>`,
+    name: 'C · Les yeux (la première)', say: 'Celle dont le principe est gardé : deux yeux cerclés, ambre, et un bec. Pour comparer.',
+    draw: () => `${eye(7.4, 14, 4.6)}${eye(16.6, 14, 4.6)}${beak(18.2, 3)}`,
   },
 };
 // The tray's owl: the mark alone, the dot cut out of it with a clear ring, the dot rimmed so it reads on a white bar.
 function markSVG(v, px, o = {}) {
-  const M = MARKS[v] || MARKS.a, id = 'mk' + (++mkid), dot = o.dot && DOTS[o.dot];
+  const M = MARKS[v] || MARKS.now, id = 'mk' + (++mkid), dot = o.dot && DOTS[o.dot];
   const body = M.draw();
   return `<svg class="owlmk" xmlns="http://www.w3.org/2000/svg" width="${px}" height="${px}" viewBox="0 0 24 24" aria-hidden="true">${dot ? `<defs><mask id="${id}"><rect width="24" height="24" fill="#fff"/><circle cx="19.6" cy="4.4" r="5.7" fill="#000"/></mask></defs><g mask="url(#${id})">${body}</g><circle cx="19.6" cy="4.4" r="3.7" fill="${dot[0]}" stroke="${dot[1]}" stroke-width="1"/>` : body}</svg>`;
 }
 // On a tile of the account's colour: the window's header, a notification's icon.
-function faceSVG(v, px, bg) { const M = MARKS[v] || MARKS.a; return `<svg xmlns="http://www.w3.org/2000/svg" width="${px}" height="${px}" viewBox="0 0 24 24" aria-hidden="true">${M.face(bg)}</svg>`; }
-// The launcher's icon: A is its own tile; the others sit on the dark rounded tile the package ships today.
+function faceSVG(v, px) { const M = MARKS[v] || MARKS.now; return `<svg xmlns="http://www.w3.org/2000/svg" width="${px}" height="${px}" viewBox="0 0 24 24" aria-hidden="true">${M.face ? M.face() : onTile(M.draw())}</svg>`; }
+// The launcher's icon: on the dark rounded tile the package ships today.
 function launcherSVG(v, px) {
-  const M = MARKS[v] || MARKS.a;
-  const inner = v === 'a' ? `<rect x="1" y="1" width="22" height="22" rx="6.4" fill="#5B54D6"/><g transform="translate(-1.2 -1.6) scale(1.1)">${M.face('#5B54D6', '#F5B44A')}</g>`
-    : `<rect x="1" y="1" width="22" height="22" rx="6.4" fill="#0E121C" stroke="#2A3142" stroke-width=".4"/><g transform="translate(3.6 3.4) scale(.7)">${M.draw()}</g>`;
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${px}" height="${px}" viewBox="0 0 24 24" aria-hidden="true">${inner}</svg>`;
+  const M = MARKS[v] || MARKS.now;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${px}" height="${px}" viewBox="0 0 24 24" aria-hidden="true"><rect x="1" y="1" width="22" height="22" rx="6.4" fill="#0E121C" stroke="#2A3142" stroke-width=".4"/><g transform="translate(3.2 3) scale(.73)">${M.draw()}</g></svg>`;
 }
 
 // ================= time =================
@@ -1318,7 +1330,7 @@ function base() {
     // each account's sync (copy.md §10): its phase 1-3 while copying (4: done), and a state when it is not simply copying or up to date
     sync: { work: { phase: 4 }, perso: { phase: 4 }, leo: { phase: 4, checked: D(0, 8, 40) } },
     pop: null, modal: null, comp: null, out: null, toast: null, bubbles: [], phone: null, off: null,
-    looked: 0, trayTip: false, closed: false, closedNote: null, mailto: 'thunderbird',
+    looked: 0, trayTip: false, closed: false, closedNote: null,
     banners: [], journal: seedJournal(), rules: [], quiet: null, leaving: new Set(), fresh: new Set(), bump: null, pulse: null,
     asst: 'triage', asstQ: '', story: null, loaded: new Set(), openMsgs: new Set(), linkWarn: null, readOnOpen: true, undos: [], pendIds: new Set(),
   };
@@ -1471,7 +1483,7 @@ function renderWH() {
     net = `<span class="net ${cls}" title="${esc(I.title || I.pill)}"><i></i>${esc(I.pill)}</span>`;
   }
   put($('#wh'), `
-    <div class="wh-id" title="hocus-owl"><span class="logo owl" aria-label="hocus-owl">${V8() ? faceSVG(MARKV, 24, a ? a.color : '#8FB3FF') : ic.owl(18)}</span>${a ? `<span class="wh-acct"><strong>${esc(a.name)}</strong> ${esc(a.addr)}</span>` : ''}</div>
+    <div class="wh-id" title="hocus-owl"><span class="logo owl" aria-label="hocus-owl">${V8() ? faceSVG(MARKV, 24) : ic.owl(18)}</span>${a ? `<span class="wh-acct"><strong>${esc(a.name)}</strong> ${esc(a.addr)}</span>` : ''}</div>
     <label class="srch-in">${ic.search(15)}<input id="hq" data-k="hq" value="${esc(S.qDraft ?? S.query ?? '')}" placeholder="${a ? `Chercher dans ${esc(a.name)} : des mots, from:, has:attachment, after:mars 2024…` : 'Chercher'}" autocomplete="off" ${a ? '' : 'disabled'}><kbd>/</kbd></label>
     <div class="wh-r">${net}</div>`);
 }
@@ -2111,7 +2123,7 @@ function renderBar() {
 function bubbleHTML(b) {
   const a = acct(b.acct);
   const acts = b.picking ? [['bl1', 'Dans 1 h'], ['bl2', 'Ce soir 18:00'], ['bl3', 'Demain 9:00']] : (b.acts || []);
-  return `<div class="bub glass${b.out ? ' out' : ''}" data-bid="${b.id}"><span class="ic" style="background:${b.color || a.color}">${b.owl ? (V8() ? faceSVG(MARKV, 26, b.color || a.color) : ic.owl(20)) : b.icon || ic.env(18)}</span>
+  return `<div class="bub glass${b.out ? ' out' : ''}" data-bid="${b.id}"><span class="ic" style="background:${b.color || a.color}">${b.owl ? (V8() ? faceSVG(MARKV, 26) : ic.owl(20)) : b.icon || ic.env(18)}</span>
     <div class="bd"${b.open ? ` data-act="bub" data-k="${b.open}" data-bid="${b.id}"` : ''}><span class="app">hocus-owl${b.owl ? '' : ' · ' + esc(a.name)} · maintenant</span><b>${esc(b.title)}</b>${b.body ? `<span class="tx">${esc(b.body)}</span>` : ''}
     ${acts.length ? `<div class="acts">${acts.map(([k, l]) => `<button type="button" class="btn${k === 'open' ? ' pri' : ''}" data-act="bub" data-k="${k}" data-bid="${b.id}">${l}</button>`).join('')}</div>` : ''}</div>
     <button type="button" class="x" data-act="bubx" data-bid="${b.id}" aria-label="Fermer">✕</button>${b.ttl ? `<i class="cd" style="animation-duration:${b.ttl}s;--d:${b.ttl}s"></i>` : ''}</div>`;
@@ -2174,10 +2186,10 @@ function renderOwlPage() {
     <div class="sz">${sizes.map(s => `<figure>${markSVG(v, s)}<figcaption>${s}</figcaption></figure>`).join('')}</div>
     <div class="sz">${['blue', 'red', 'amber'].map(k => `<figure>${markSVG(v, 16, { dot: k })}<figcaption>16</figcaption></figure>`).join('')}${['blue', 'red', 'amber'].map(k => `<figure>${markSVG(v, 24, { dot: k })}<figcaption>24</figcaption></figure>`).join('')}</div></div>`;
   const zoom = v => `<div class="strip dk"><span class="cap">16 PX, PIXEL PAR PIXEL</span><div class="zm">${[['#0E111C', ''], ['#FFFFFF', ''], ['#0E111C', 'red'], ['#FFFFFF', 'blue']].map(([bg, dot]) => `<canvas width="16" height="16" data-v="${v}" data-bg="${bg}" data-dot="${dot}" style="width:80px;height:80px" aria-hidden="true"></canvas>`).join('')}</div></div>`;
-  const tile = (v, col, px, r) => `<span class="tile" style="width:${px}px;height:${px}px;border-radius:${r}px;background:${col}">${v === 'now' ? `<svg width="${px * .64}" height="${px * .64}" viewBox="0 0 24 24" fill="none" stroke="#0B1020" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${OWL_PATH}</svg>` : faceSVG(v, Math.round(px * .86), col)}</span>`;
+  const tile = (v, col, px, r) => `<span class="tile" style="width:${px}px;height:${px}px;border-radius:${r}px;background:${col}">${v === 'now' ? `<svg width="${px * .64}" height="${px * .64}" viewBox="0 0 24 24" fill="none" stroke="#0B1020" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${OWL_PATH}</svg>` : faceSVG(v, Math.round(px * .86))}</span>`;
   const ctx = v => `<div class="ctx"><figure>${tile(v, ACC.work.color, 28, 8)}<span>tête, Travail</span></figure><figure>${tile(v, ACC.perso.color, 28, 8)}<span>tête, Perso</span></figure><figure>${tile(v, ACC.work.color, 32, 9)}<span>bulle</span></figure><figure>${launcherSVG(v, 48)}<span>lanceur 48</span></figure><figure>${launcherSVG(v, 96)}<span>lanceur 96</span></figure></div>`;
-  el.innerHTML = fr(`<div class="oh"><div><h2>La chouette, en petit</h2><p>Trois propositions (#82) pour une seule marque : dans la barre (16 à 32 px), en tête de la fenêtre, sur les bulles et dans le lanceur. Chacune à sa vraie taille, sur une barre sombre et une claire ; sans point, puis avec le point bleu (du nouveau), rouge (important) et ambre (un compte à reconnecter). « La montrer partout » la met dans la barre, la fenêtre et les bulles de la maquette.</p></div><button type="button" class="btn" data-act="owlpage">Fermer</button></div>
-    ${['now', 'a', 'b', 'c'].map(v => `<section class="${v === MARKV ? 'cur' : ''}"><div class="ovh"><b>${MARKS[v].name}</b><span>${MARKS[v].say}</span>${v === 'now' ? '' : v === MARKV ? '<span class="sprb">Montrée partout</span>' : `<button type="button" class="btn sm" data-act="usemark" data-v="${v}">La montrer partout</button>`}</div>
+  el.innerHTML = fr(`<div class="oh"><div><h2>La chouette, en petit</h2><p>Quatre propositions (#82), du principe de C gardé le 25 novembre : seulement les yeux, et ce qui leur donne un caractère. Une seule marque, dans la barre (16 à 32 px), en tête de la fenêtre, sur les bulles et dans le lanceur. Chacune à sa vraie taille, sur une barre sombre et une claire ; sans point, puis avec le point bleu (du nouveau), rouge (important) et ambre (un compte à reconnecter). Aucune n'est encore choisie : « L'essayer partout » la met dans la barre, la fenêtre et les bulles de la maquette, le temps de regarder.</p></div><button type="button" class="btn" data-act="owlpage">Fermer</button></div>
+    ${['now', 'c1', 'c2', 'c3', 'c4', 'c'].map(v => `<section class="${v === MARKV ? 'cur' : ''}"><div class="ovh"><b>${MARKS[v].name}</b><span>${MARKS[v].say}</span>${v === MARKV ? `<span class="sprb">${v === 'now' ? 'Dans les autres vues' : 'Essayée partout'}</span>` : `<button type="button" class="btn sm" data-act="usemark" data-v="${v}">${v === 'now' ? 'La remettre partout' : 'L\'essayer partout'}</button>`}</div>
       <div class="ovg">${strip(v, 'dk', 'BARRE SOMBRE')}${strip(v, 'lt', 'BARRE CLAIRE')}${zoom(v)}${ctx(v)}</div></section>`).join('')}`);
   el.querySelectorAll('canvas').forEach(cv => {
     const img = new Image();
@@ -2371,7 +2383,6 @@ function acctSetHTML(M) {
     <div class="apartn"><span>Toujours mis à part : ce que tu mets à part à la main (« Pas pour les agents », sur un mail), et ce qui n'a pas pu être vérifié (un mail chiffré ou abîmé). Dans le doute, mis à part. La vérification est simple et se fait sur cet ordinateur.</span>
       <span><b>Dans ${esc(a.name)}, ${ap.length} conversation${ap.length > 1 ? 's sont mises' : ' est mise'} à part</b>${by.length ? ' : ' + by.join(', ') : ''}.</span>${ap.length ? `<button type="button" class="btn sm" data-act="apartlist" data-id="${M.id}">${ic.shield(13)}Voir lesquelles</button>` : ''}</div>` : ''}
     <div class="kill${S.agentsOn ? '' : ' cut'}"><div><b>${S.agentsOn ? 'Les agents, dans tous les comptes' : 'Les agents sont coupés, dans tous les comptes'}</b>${S.agentsOn ? 'Un agent qui s\'emballe se coupe ici, tout de suite, sans toucher aux réglages ci-dessus.' : 'Plus aucun agent ne lit rien, nulle part, jusqu\'à ce que tu les rebranches.'}</div><button type="button" class="btn${S.agentsOn ? '' : ' pri'}" data-act="killsw">${S.agentsOn ? 'Tout couper' : 'Rebrancher'}</button></div>
-    ${V8() ? `<div class="kill mlto"><div><b>Les liens mailto: de ton bureau</b>${S.mailto === 'owl' ? 'Ils s\'ouvrent avec hocus-owl.' : 'Ils s\'ouvrent avec Thunderbird.'}</div><button type="button" class="btn${S.mailto === 'owl' ? '' : ' pri'}" data-act="mailtoset">${S.mailto === 'owl' ? 'Les rendre à Thunderbird' : 'Les ouvrir avec hocus-owl'}</button></div>` : ''}
     <div class="danger"><div><b>Retirer ${esc(a.name)} de hocus-owl</b><span>Sur Gmail, rien ne change. Tu choisis ce que devient la copie.</span></div><button type="button" class="btn" data-act="arm">Retirer…</button></div>
     <div class="sb"><button type="button" class="btn pri" data-act="acctdone">Fermer</button></div></div>`;
 }
@@ -3019,12 +3030,11 @@ sc(33, 'Pas pour les agents', 'Le mail d\'Inès contient un mot de passe et parl
   () => { S.variant = 'date'; S.sel = 'w24'; },
   [['Mettre à part le mail de Malik', () => { openConv('w8'); if (!S.apartHand.has('w8')) ACT.apart({ dataset: { cid: 'w8' } }); }], ['Voir ce qui est mis à part', () => { S.folder = 'apart'; S.sel = null; renderAll(); }], ['Ce que les agents peuvent lire', () => { S.modal = { type: 'acctset', id: 'work' }; renderModal(); }]]);
 
-sc(34, 'Un nouveau mail', '« Nouveau message » est en haut à gauche partout, et c au clavier. Il part du compte où tu es, et il le dit. Il s\'enregistre à chaque mot, sur Gmail : ferme-le, il reste dans Brouillons jusqu\'à ce que tu l\'envoies ou le supprimes (ça s\'annule quelques secondes). Au Sprint 8 : un lien mailto: dans un mail ouvre un nouveau message avec le destinataire, l\'objet et le texte seulement, et dit ce qu\'il n\'a pas repris ; depuis le bureau, « De » se choisit tant que rien n\'est tapé ; et les réglages proposent de lui confier les liens mailto: du bureau.',
+sc(34, 'Un nouveau mail', '« Nouveau message » est en haut à gauche partout, et c au clavier. Il part du compte où tu es, et il le dit. Il s\'enregistre à chaque mot, sur Gmail : ferme-le, il reste dans Brouillons jusqu\'à ce que tu l\'envoies ou le supprimes (ça s\'annule quelques secondes). Au Sprint 8 : un lien mailto: dans un mail ouvre un nouveau message avec le destinataire, l\'objet et le texte seulement, et dit ce qu\'il n\'a pas repris ; depuis le bureau, « De » se choisit tant que rien n\'est tapé. hocus-owl devient l\'application des liens mailto: du bureau quand tu le choisis dans les applications par défaut du bureau, jamais par lui-même.',
   () => { S.variant = 'date'; },
   [['Sprint 8 : un lien mailto: dans un mail', () => { setView('s8'); setAcct('perso'); S.folder = 'inbox'; openConv('p6', { keep: true }); later(120, () => { const a = document.querySelector('#reader .ml'); if (a) { S.linkHover = 'ml'; renderStatus(); a.focus(); } }); }],
    ['Cliquer le lien', () => { setView('s8'); if (S.acct !== 'perso') setAcct('perso'); S.sel = 'p6'; mailtoComp({ acct: 'perso' }); }],
    ['Depuis le bureau : De au choix', () => { setView('s8'); setAcct('work'); mailtoComp({ acct: 'work', desk: true, open: true }); }],
-   ['Les liens mailto: dans les réglages', () => { setView('s8'); S.modal = { type: 'acctset', id: S.acct }; renderModal(); later(120, () => { const b = document.querySelector('.mlto'); if (b) b.scrollIntoView({ block: 'center' }); }); }],
    ['Nouveau message (touche c)', () => { ACT.newmsg(); later(300, () => { const C = S.comp; if (!C) return; C.to = ['Claire Dumas']; C.subj = 'Salle pour jeudi'; compEl = null; renderAll(); focusComposer(); later(200, () => type('Bonjour', () => {})); }); }], ['Le fermer', () => { closeComposer(); S.folder = 'drafts'; renderAll(); }], ['Le supprimer', () => { if (!S.comp) { const d = S.newDrafts[0]; if (d) ACT.opennew({ dataset: { k: d.key } }); } later(300, () => ACT.compdel()); }]]);
 
 // Sprint 8 (daily-use.md §6): a mailto: link opens a new message with to, cc, subject and body only; what it also asked
@@ -3378,7 +3388,6 @@ const ACT = {
   bubx: t => dropBubble(t.dataset.bid),
   owlpage: () => { OWLP = !OWLP; renderOwlPage(); },
   usemark: t => { MARKV = t.dataset.v; renderAll(); renderOwlPage(); },
-  mailtoset: () => { keepName(); S.mailto = S.mailto === 'owl' ? 'thunderbird' : 'owl'; renderModal(); toast(S.mailto === 'owl' ? 'Les liens mailto: s\'ouvrent avec hocus-owl' : 'Les liens mailto: s\'ouvrent de nouveau avec Thunderbird', ''); },
   frompick: () => { const C = S.comp; if (!C) return; C.fromOpen = !C.fromOpen; compEl = null; renderMain(); },
   fromto: t => { const C = S.comp; if (!C) return; C.acct = t.dataset.id; C.fromOpen = false; C.key = 'c' + (++uid); compEl = null; S.acct = C.acct; renderAll(); },
   back: () => { closeComposer(); S.sel = null; renderAll(); },
