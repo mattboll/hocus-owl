@@ -49,7 +49,9 @@ mod view;
 
 pub use erase::{EraseError, Erased, Kept, TrashedAndGone};
 pub use feed::{Change, ChangeKind};
-pub(crate) use feed::{add_change, add_draft_change, add_outbox_change, changes_since, last_seq};
+pub(crate) use feed::{
+    add_change, add_draft_change, add_outbox_change, changes_since, feed_floor, last_seq,
+};
 pub use later::{LATE_AFTER, Later, Marks, Tick};
 pub(crate) use later::{back_by_key, later_by_key, mark_elsewhere, marks_of};
 pub use rights::{

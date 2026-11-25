@@ -1096,6 +1096,137 @@ fn a_v10_store_migrates_to_v11_and_keeps_its_rows() {
     assert_eq!(check, "ok");
 }
 
+/// Migration 0012 (#132) on a v11 store with rows: every row kept, and
+/// nothing old is new to the tray's dot, nor was ever looked at.
+#[test]
+fn a_v11_store_migrates_to_v12_and_nothing_old_is_new() {
+    let bench = Bench::new();
+    let mut sql = v1_store(&bench);
+    assert_eq!(migrate(&mut sql, &MIGRATIONS[..11]).unwrap(), 11);
+    let before = dump(&sql);
+    for (table, _) in &before {
+        if !table.starts_with("fts_") {
+            sql.execute_batch(&format!(
+                "CREATE TEMP TABLE {table}_v1_columns AS SELECT * FROM {table} WHERE 0"
+            ))
+            .unwrap();
+        }
+    }
+
+    drop(Store::open(&bench.dir, &bench.account, Options::default()).unwrap());
+    let version: i64 = sql
+        .query_row("PRAGMA user_version", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(version, LATEST);
+    assert_eq!(dump_as(&sql, &before), before, "a v11 row changed");
+    let (messages, arrived): (i64, i64) = sql
+        .query_row(
+            "SELECT count(*), count(arrived_at) FROM messages",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    assert!(messages > 0);
+    assert_eq!(arrived, 0);
+    let looked: Option<i64> = sql
+        .query_row("SELECT looked_at FROM meta", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(looked, None);
+    let reader = Reader::open(&bench.dir, &bench.account).unwrap();
+    assert_eq!(
+        reader.inbox_new(None).unwrap(),
+        owl_store::InboxNew::default()
+    );
+    let check: String = sql
+        .query_row("PRAGMA integrity_check", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(check, "ok");
+}
+
+/// Migration 0013 (#144) on a v12 store with rows, an outbox entry among
+/// them: every row and id kept; the change feed gains `at`, its counter
+/// carried over (no seq given twice, past a row removed); `outbox.blob`
+/// may be NULL; the triggers on and naming the outbox made again.
+#[test]
+fn a_v12_store_migrates_to_v13_and_keeps_its_rows_and_seqs() {
+    let bench = Bench::new();
+    let mut sql = v1_store(&bench);
+    assert_eq!(migrate(&mut sql, &MIGRATIONS[..12]).unwrap(), 12);
+    sql.execute_batch(
+        "INSERT INTO drafts (id, origin, mode, from_address, created_at, saved_at, state)
+             VALUES (4, 'user', 'new', 'bob@example.org', 1700000000, 1700000000, 'sent');
+         INSERT INTO outbox (id, draft, message_id, blob, size, envelope_from, recipients, state,
+                             held_at, sent_at, told_at)
+             VALUES (9, 4, 'sent-1@example.org', 'ab', 10, 'bob@example.org', '[]', 'sent',
+                     1700000000, 1700000010, NULL);",
+    )
+    .unwrap();
+    // The newest entry removed (as an erase does): the counter is above
+    // the feed's last seq.
+    let counter: i64 = sql
+        .query_row(
+            "SELECT seq FROM sqlite_sequence WHERE name = 'changes'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    sql.execute("DELETE FROM changes WHERE seq = ?1", [counter])
+        .unwrap();
+    let before = dump(&sql);
+    for (table, _) in &before {
+        if !table.starts_with("fts_") {
+            sql.execute_batch(&format!(
+                "CREATE TEMP TABLE {table}_v1_columns AS SELECT * FROM {table} WHERE 0"
+            ))
+            .unwrap();
+        }
+    }
+
+    drop(Store::open(&bench.dir, &bench.account, Options::default()).unwrap());
+    let version: i64 = sql
+        .query_row("PRAGMA user_version", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(version, LATEST);
+    assert_eq!(dump_as(&sql, &before), before, "a v12 row changed");
+    let (changes, stamped): (i64, i64) = sql
+        .query_row("SELECT count(*), count(at) FROM changes", [], |r| {
+            Ok((r.get(0)?, r.get(1)?))
+        })
+        .unwrap();
+    assert!(changes > 0);
+    assert_eq!(stamped, changes);
+    let floor: i64 = sql
+        .query_row("SELECT feed_floor FROM meta", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(floor, 0);
+    sql.execute("INSERT INTO changes (what) VALUES ('facts')", [])
+        .unwrap();
+    assert_eq!(sql.last_insert_rowid(), counter + 1, "a seq given twice");
+    let blob_required: bool = sql
+        .query_row(
+            "SELECT \"notnull\" FROM pragma_table_info('outbox') WHERE name = 'blob'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert!(!blob_required);
+    let triggers: Vec<String> = sql
+        .prepare(
+            "SELECT name FROM sqlite_master WHERE type = 'trigger'
+             AND name IN ('outbox_told_cleared', 'drafts_sent_copy_stored') ORDER BY name",
+        )
+        .unwrap()
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    assert_eq!(triggers, ["drafts_sent_copy_stored", "outbox_told_cleared"]);
+    let check: String = sql
+        .query_row("PRAGMA integrity_check", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(check, "ok");
+}
+
 #[test]
 fn a_reader_opens_while_the_writer_writes() {
     let bench = Bench::new();

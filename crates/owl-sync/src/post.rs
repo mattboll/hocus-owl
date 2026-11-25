@@ -184,7 +184,10 @@ pub(crate) async fn submit<S: Storage>(
         from: entry.from.clone(),
         recipients: entry.recipients.clone(),
         size: bytes.len() as u64,
-        blob: BlobHash::from_hex(&entry.blob)
+        blob: entry
+            .blob
+            .as_deref()
+            .and_then(BlobHash::from_hex)
             .ok_or(CopyError::Unusable("an outbox blob's name"))?,
     };
     let mut session = match owl_smtp::connect(server, credentials, record, wire).await {

@@ -10,7 +10,7 @@ use rusqlite::{Connection, OpenFlags, OptionalExtension};
 
 use crate::DATABASE;
 use crate::error::{OpenError, ReadError, StoreError};
-use crate::inbox::{self, InboxUnread};
+use crate::inbox::{self, InboxNew, InboxUnread};
 use crate::journal::{self, Change, View};
 use crate::read::{self, MessageState};
 use crate::schema::{self, LATEST};
@@ -203,9 +203,22 @@ impl Reader {
     }
 
     /// The inbox's unread conversations, and the important ones among
-    /// them: the tray's dot.
+    /// them.
     pub fn inbox_unread(&self) -> Result<InboxUnread, StoreError> {
         inbox::inbox_unread(&self.db)
+    }
+
+    /// The inbox's conversations with mail new since `since` (milliseconds
+    /// since the epoch, UTC), and the important ones among them: the
+    /// tray's dot (daily-use.md, section 7).
+    pub fn inbox_new(&self, since: Option<i64>) -> Result<InboxNew, StoreError> {
+        inbox::inbox_new(&self.db, since)
+    }
+
+    /// When the user last looked, as the background process kept it in
+    /// this store (milliseconds since the epoch, UTC).
+    pub fn looked_at(&self) -> Result<Option<i64>, StoreError> {
+        inbox::looked_at(&self.db)
     }
 
     /// Why a conversation is important, the first reason that holds

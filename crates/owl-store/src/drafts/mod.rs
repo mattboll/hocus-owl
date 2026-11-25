@@ -47,7 +47,7 @@ pub use told::{StuckSend, StuckSends, Unsent};
 /// leaves them.
 pub(crate) const BLOBS_NAMED: &str = "SELECT blob FROM draft_versions
      UNION SELECT blob FROM draft_attachments
-     UNION SELECT blob FROM outbox
+     UNION SELECT blob FROM outbox WHERE blob IS NOT NULL
      UNION SELECT blob_with_bcc FROM outbox WHERE blob_with_bcc IS NOT NULL";
 
 /// A draft's text at most, in bytes (section 4: the link's lines stop at 1

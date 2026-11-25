@@ -1008,6 +1008,7 @@ impl owl_link::Handler for Fake {
                         address: None,
                         sync: Some(sync.clone()),
                         wire: None,
+                        pruned: None,
                     })
                     .collect(),
                 ..StatusAnswer::default()

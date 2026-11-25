@@ -134,18 +134,34 @@ pub(crate) fn add_outbox_change(
     .map_err(StoreError::sqlite("recording a change"))
 }
 
+/// The feed's last seq: its newest entry's, or the floor pruning left.
 pub(crate) fn last_seq(db: &Connection) -> Result<i64, StoreError> {
-    db.query_row("SELECT coalesce(max(seq), 0) FROM changes", [], |r| {
-        r.get(0)
-    })
+    db.query_row(
+        "SELECT max(coalesce((SELECT max(seq) FROM changes), 0),
+                    (SELECT feed_floor FROM meta WHERE id = 1))",
+        [],
+        |r| r.get(0),
+    )
     .map_err(StoreError::sqlite("reading the change feed"))
 }
 
+/// The highest seq pruned (daily-use.md, section 11.2): what came after an
+/// older one is no longer all here.
+pub(crate) fn feed_floor(db: &Connection) -> Result<i64, StoreError> {
+    db.query_row("SELECT feed_floor FROM meta WHERE id = 1", [], |r| r.get(0))
+        .map_err(StoreError::sqlite("reading the change feed's floor"))
+}
+
+/// The entries after `after`, `limit` at most; refused below the floor.
 pub(crate) fn changes_since(
     db: &Connection,
     after: i64,
     limit: u32,
 ) -> Result<Vec<Change>, StoreError> {
+    let floor = feed_floor(db)?;
+    if after < floor {
+        return Err(StoreError::FeedPruned { after, floor });
+    }
     let mut statement = db
         .prepare_cached(
             "SELECT seq, what, message, journal, draft, outbox FROM changes

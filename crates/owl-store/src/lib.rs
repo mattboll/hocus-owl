@@ -19,6 +19,7 @@ mod keeping;
 mod ledger;
 mod lists;
 mod notify;
+mod prune;
 mod query;
 mod read;
 mod reader;
@@ -44,7 +45,7 @@ pub use error::{OpenError, PutError, ReadError, StoreError};
 pub use faults::Step;
 pub use fold::{FOLD_VERSION, fold};
 pub use important::Important;
-pub use inbox::InboxUnread;
+pub use inbox::{InboxNew, InboxUnread};
 pub use journal::{
     Answer, Answered, Attribute, Before, Change, ChangeKind, CurrentRights, EraseError, Erased,
     GestureError, Kept, LATE_AFTER, Later, MAX_CONVERSATIONS, MAX_PER_MINUTE, Marks, Outcome, Pace,
@@ -60,6 +61,9 @@ pub use lists::{
 };
 pub use notify::{NOTIFY_WITHIN, Telling, ToTell};
 pub use owl_types::{ConversationId, ThreadId};
+pub use prune::{
+    KEEP_ASKED, KEEP_FETCHES, KEEP_SENT_BYTES, PruneAt, PruneCursor, PruneStep, Pruned, STEP_ROWS,
+};
 pub use query::{Audience, Conversation, Cursor, MAX_PAGE, PAGE, Results};
 pub use read::MessageState;
 pub use reader::{Reader, Trust};

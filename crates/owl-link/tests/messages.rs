@@ -268,6 +268,14 @@ fn answers() -> Vec<Value> {
                 sent: [("UID FETCH".to_owned(), 12)].into(),
                 ..WireStatus::default()
             }),
+            pruned: Some(owl_link::PrunedStatus {
+                at: "2026-11-25T08:00:00Z".to_owned(),
+                seconds_ago: 7_200,
+                records: 1_204,
+                changes: 40_000,
+                drafts: 3,
+                bytes: 41_000_000,
+            }),
         }],
         reader_refused: Some(1),
         notifications: Some(NotificationsStatus {

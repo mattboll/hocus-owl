@@ -930,7 +930,7 @@ says it); `unknown` and `checking` on Gmail, which settle in minutes.
 **Every account**, whatever its mode: a send is never "on demand".
 **None while a window is focused on that account** (its bar says it).
 **Once per state reached**: the store keeps when an entry was told
-(`outbox.told_at`, cleared when the entry moves; migration 0012, only
+(`outbox.told_at`, cleared when the entry moves; migration 0011, only
 adds), so a restart never tells it twice, and an entry sent again (Renvoyer) and not found again
 is told again.
 
@@ -1104,7 +1104,7 @@ Kept across restarts, so a reboot does not hide what came: each store's
 looks and written by each writer once a minute at most, the last one
 always before it stops; and `messages.arrived_at` (UTC), written when keeping
 up stores a message in the inbox or Plus tard brings it back (migration
-0011, only adds; existing rows NULL: nothing old is new). This replaces
+0012, only adds; existing rows NULL: nothing old is new). This replaces
 section 3.5's handover of "each account's new since": the store keeps
 it.
 
@@ -1207,6 +1207,14 @@ draft's `saved_at`, an entry's `sent_at`, else `held_at`).
 | Outbox entries' **bytes** | `sent` or `cancelled` **7 days** ago | the entry's row (Message-ID, envelope, states: what the reader's "Cci : …" and diagnosis read); every entry not ended (`held` to `not_found`, `rejected`) whole |
 | The fetch log (`fetches`) | rows 48 hours old whose blob a message names (the budget counts 24 hours) | a row whose blob no message names yet (adopted at start, foundations section 3) |
 | Spam's headers | nothing (confirmed choice 9) | every message |
+
+As built (#144): a draft an outbox entry names keeps its own row (the
+entry reads its conversation through it), its versions' and files' rows
+going; a draft a message names (its copy brought back) stays whole; the
+newest row of the journal, the drafts and the feed stays, and a record
+naming an erased message's id above every message's, so no id is given
+twice; every record of a message the user trashed here, from that trash
+on, stays (its erase reads the message's last gesture).
 
 Then **a blob file goes** once no row names it (messages, drafts, the
 outbox, the fetch log): removed after the step's commit; a crash between

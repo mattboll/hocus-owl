@@ -317,6 +317,9 @@ no_notifications = "Notifications : aucun serveur"
 process = "Processus de fond {version}, PID {pid}, {program}"
 process_service = "Processus de fond {version}, PID {pid}, {program}, service systemd"
 restarting = "Redémarre en {version} : finit d’abord ce qui est en cours."
+pruned = "Élagué il y a {ago} : {records}, {drafts}, {size}."
+pruned_records = { one = "{count} enregistrement", other = "{count} enregistrements" }
+pruned_drafts = { one = "{count} brouillon", other = "{count} brouillons" }
 
 [query]
 empty = "Tape un mot ou un filtre."
@@ -412,9 +415,9 @@ months = { one = "{n} mois", other = "{n} mois" }
 years = { one = "{n} an", other = "{n} ans" }
 
 [tray]
-important = { one = "{name} : {n} important non lu", other = "{name} : {n} importants non lus" }
-unread = { one = "{name} : {n} non lu", other = "{name} : {n} non lus" }
-all_read = "{name} : tout est lu"
+new = { one = "{name} : {n} nouveau", other = "{name} : {n} nouveaux" }
+of_them_important = { one = ", dont {n} important", other = ", dont {n} importants" }
+nothing_new = "{name} : rien de nouveau"
 
 # Les notifications du bureau (daily-use.md, section 1) : leurs boutons, la
 # petite qui suit un bouton, celle de plusieurs mails d’un coup.

@@ -19,7 +19,7 @@ use crate::journal::TIDY;
 
 const MARK: &str = "Marqué important";
 
-fn now() -> i64 {
+pub(crate) fn now() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
@@ -28,18 +28,18 @@ fn now() -> i64 {
 
 /// What a mail is.
 #[derive(Clone, Copy, Default)]
-struct Kind {
-    direct: bool,
-    read: bool,
-    suspect: bool,
-    secret: bool,
+pub(crate) struct Kind {
+    pub(crate) direct: bool,
+    pub(crate) read: bool,
+    pub(crate) suspect: bool,
+    pub(crate) secret: bool,
     /// Its whole body here, its verdict known; else its headers only.
-    whole: bool,
+    pub(crate) whole: bool,
     /// How long before now it reached the server.
-    ago: i64,
+    pub(crate) ago: i64,
 }
 
-const DIRECT: Kind = Kind {
+pub(crate) const DIRECT: Kind = Kind {
     direct: true,
     read: false,
     suspect: false,
@@ -50,7 +50,7 @@ const DIRECT: Kind = Kind {
 
 /// Mail number `n` in its own conversation, in the inbox, as keeping up
 /// stores it (`new`) or as the copy does.
-fn put(store: &mut Store, n: u64, kind: Kind, new: bool) -> LocalId {
+pub(crate) fn put(store: &mut Store, n: u64, kind: Kind, new: bool) -> LocalId {
     let mail = Mail::new(n);
     let mut message = mail.message();
     message.internal_date = now() - kind.ago;
@@ -103,7 +103,7 @@ fn put(store: &mut Store, n: u64, kind: Kind, new: bool) -> LocalId {
 }
 
 /// The store, its rules at version 1: mail checked under them is known.
-fn open(bench: &Bench) -> Store {
+pub(crate) fn open(bench: &Bench) -> Store {
     let mut store = bench.open();
     store.set_apart_version(1).unwrap();
     store
@@ -121,7 +121,7 @@ fn told(telling: &Telling) -> Vec<LocalId> {
         .collect()
 }
 
-fn conversation(bench: &Bench, id: LocalId) -> ConversationId {
+pub(crate) fn conversation(bench: &Bench, id: LocalId) -> ConversationId {
     let key: i64 = bench
         .sql()
         .query_row(
@@ -140,7 +140,7 @@ fn agent() -> Who {
     }
 }
 
-fn gesture(store: &mut Store, who: &Who, gesture: Gesture) {
+pub(crate) fn gesture(store: &mut Store, who: &Who, gesture: Gesture) {
     store
         .record(who, &gesture, &TIDY, &mut Pace::new(), Instant::now())
         .unwrap();
@@ -359,7 +359,7 @@ fn a_plus_tard_return_is_told_once_when_important() {
 }
 
 /// The day `at` falls on, UTC (the tests' time zone).
-fn owl_sync_day(at: i64) -> String {
+pub(crate) fn owl_sync_day(at: i64) -> String {
     let days = at.div_euclid(86_400);
     // Howard Hinnant's civil-from-days.
     let z = days + 719_468;

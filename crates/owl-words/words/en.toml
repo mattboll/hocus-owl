@@ -341,6 +341,11 @@ no_notifications = "Notifications: no server"
 process = "Background process {version}, PID {pid}, {program}"
 process_service = "Background process {version}, PID {pid}, {program}, systemd service"
 restarting = "Restarting into {version}: finishing what is in flight."
+# The store's last pruning (daily-use.md, section 11.2): "Pruned about 2
+# hours ago: 1,204 records, 3 drafts, 41 MB."
+pruned = "Pruned {ago} ago: {records}, {drafts}, {size}."
+pruned_records = { one = "{count} record", other = "{count} records" }
+pruned_drafts = { one = "{count} draft", other = "{count} drafts" }
 
 # The search's problems (search-mcp.md, section 2), keyed by the query's
 # problem; `name` is the operator's.
@@ -436,12 +441,13 @@ weeks = { one = "{n} week", other = "{n} weeks" }
 months = { one = "{n} month", other = "{n} months" }
 years = { one = "{n} year", other = "{n} years" }
 
-# The tray's tooltip (window-reading.md, section 11): a line a notifying
-# account, counted by conversation.
+# The tray's tooltip (daily-use.md, section 7.3): a line a notifying
+# account, what came since the user last looked, counted by conversation;
+# `of_them_important` follows `new` when some of it is important.
 [tray]
-important = { one = "{name}: {n} important unread", other = "{name}: {n} important unread" }
-unread = { one = "{name}: {n} unread", other = "{name}: {n} unread" }
-all_read = "{name}: all read"
+new = { one = "{name}: {n} new", other = "{name}: {n} new" }
+of_them_important = { one = ", {n} important", other = ", {n} important" }
+nothing_new = "{name}: nothing new"
 
 # The desktop's notifications (daily-use.md, section 1): their buttons, the
 # short one a button leaves, the one for many mails at once.

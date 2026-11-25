@@ -804,6 +804,25 @@ pub struct AccountStatus {
     /// What its connections sent, for `hocus-owl status --wire`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wire: Option<WireStatus>,
+    /// Its store's last pruning in this run (daily-use.md, section 11.2).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pruned: Option<PrunedStatus>,
+}
+
+/// What a store's last pruning removed: "Pruned 2 h ago: 1,204 records,
+/// 3 drafts, 41 MB".
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PrunedStatus {
+    /// When it ended, UTC (RFC 3339).
+    pub at: String,
+    /// How long ago, as the background process answered.
+    pub seconds_ago: u64,
+    pub records: u64,
+    /// Change-feed entries.
+    pub changes: u64,
+    pub drafts: u64,
+    /// Freed on disk.
+    pub bytes: u64,
 }
 
 /// An account's sync (copy.md section 10): the copy panel's facts.

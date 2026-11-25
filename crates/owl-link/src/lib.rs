@@ -23,10 +23,10 @@ pub use frame::{Read, read_line, write_line};
 pub use message::{
     AccountStatus, AddAccount, AddAccountAnswer, Answer, AppPassword, BudgetStatus, CheckAnswer,
     ClientLine, CopyAction, CopyAnswer, CopyFacts, CopyStatus, Event, GestureAnswer, GestureEvent,
-    GestureState, Hello, MAX_LINE, NotificationsStatus, PROTOCOL, Phase, Problem, QuotaFacts,
-    Request, ServerLine, SetApartAnswer, ShowPlace, ShowSheet, Speaker, StartCopyAnswer,
-    StatusAnswer, StoreAt, SubscribeAnswer, SyncState, SyncStatus, TEST_VERSION, UndoAnswer,
-    Unread, VERSION, Welcome, WireStatus, answer_as, code, version,
+    GestureState, Hello, MAX_LINE, NotificationsStatus, PROTOCOL, Phase, Problem, PrunedStatus,
+    QuotaFacts, Request, ServerLine, SetApartAnswer, ShowPlace, ShowSheet, Speaker,
+    StartCopyAnswer, StatusAnswer, StoreAt, SubscribeAnswer, SyncState, SyncStatus, TEST_VERSION,
+    UndoAnswer, Unread, VERSION, Welcome, WireStatus, answer_as, code, version,
 };
 pub use reading::{
     AccountRights, AccountsAnswer, AgentsRightsAnswer, AttachmentBrief, AttachmentFound,

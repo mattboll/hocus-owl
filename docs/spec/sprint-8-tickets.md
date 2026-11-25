@@ -26,12 +26,12 @@ the mockup's for the maintainer to judge.
 Tickets 1, 3, 4, 5, 6 and 8 need nothing of each other and can run side
 by side; 2 needs 1 (the dot's amber); 7 needs the maintainer's choice
 of an owl (the spec's last choice to confirm); 9 comes last. The store's migrations
-are numbered in that order: 0011 (ticket 1), 0012 (ticket 3), 0013
+are numbered in that order: 0011 (ticket 3, landed first), 0012 (ticket 1), 0013
 (ticket 8); a lot that lands before another takes the next number.
 
 ## 1. The owl's dot: what is new since you last looked (#132)
 
-**What**: section 7: migration 0011 (`messages.arrived_at`,
+**What**: section 7: migration 0012 (`messages.arrived_at`,
 `meta.looked_at`, only adds); keeping up and Plus tard's returns write
 `arrived_at`; the writer writes `looked_at` in every "Me prévient"
 store on `window_state {focused: true}`, once a minute at most; the
@@ -63,7 +63,7 @@ responder once after `sign_in_again`, with no `reconnect`.
 
 ## 3. A send stuck or refused while the window is closed (#142)
 
-**What**: section 5: migration 0012 (`outbox.told_at`, cleared when the
+**What**: section 5: migration 0011 (`outbox.told_at`, cleared when the
 entry moves); a notification when an entry reaches `rejected` or
 `not_found`, in every account mode, none while a window is focused on
 the account, once per state reached; summary and body without an

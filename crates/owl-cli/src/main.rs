@@ -324,6 +324,9 @@ fn status_words(status: &StatusAnswer, wire: bool) -> String {
                 }
             )
         );
+        if let Some(pruned) = &account.pruned {
+            let _ = writeln!(out, "  {}", pruned_words(pruned));
+        }
         if wire {
             out.push_str(&wire_words(account.wire.as_ref()));
         }
@@ -347,6 +350,33 @@ fn status_words(status: &StatusAnswer, wire: bool) -> String {
         let _ = writeln!(out, "{}", status::cli::reader_refused(LANG, errno));
     }
     out
+}
+
+/// "Pruned about 2 hours ago: 1,204 records, 3 drafts, 41 MB." (daily-use.md,
+/// section 11.2).
+fn pruned_words(pruned: &owl_link::PrunedStatus) -> String {
+    use status::cli as w;
+    w::pruned(
+        LANG,
+        w::Pruned {
+            ago: &duration(pruned.seconds_ago),
+            records: &w::pruned_records(
+                LANG,
+                w::PrunedRecords {
+                    n: pruned.records,
+                    count: &grouped(pruned.records),
+                },
+            ),
+            drafts: &w::pruned_drafts(
+                LANG,
+                w::PrunedDrafts {
+                    n: pruned.drafts,
+                    count: &grouped(pruned.drafts),
+                },
+            ),
+            size: &size(pruned.bytes),
+        },
+    )
 }
 
 fn sync_words(sync: &SyncStatus) -> String {

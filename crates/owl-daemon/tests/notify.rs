@@ -20,12 +20,12 @@ use rustix::process::Signal;
 use crate::common::{Bench, Daemon, crlf, id};
 use crate::notifications::{Call, Notified, Server};
 
-const TRAVAIL: &str = "ada.travail@gmail.com";
-const PERSO: &str = "ada.perso@gmail.com";
+pub(crate) const TRAVAIL: &str = "ada.travail@gmail.com";
+pub(crate) const PERSO: &str = "ada.perso@gmail.com";
 const ARCHIVES: &str = "ada.archives@gmail.com";
-const INBOX: &str = "INBOX";
+pub(crate) const INBOX: &str = "INBOX";
 /// A copy of a few mails, new mail through IDLE, under load.
-const PATIENCE: Duration = Duration::from_secs(60);
+pub(crate) const PATIENCE: Duration = Duration::from_secs(60);
 /// Longer than a look (once a second) after a catch-up's commit.
 const SETTLE: Duration = Duration::from_millis(2_500);
 const DAY: i64 = 24 * 3600;
@@ -41,7 +41,7 @@ const PRIVATE: [&str; 8] = [
     "gazette",
 ];
 
-fn now() -> i64 {
+pub(crate) fn now() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap()
@@ -50,7 +50,7 @@ fn now() -> i64 {
 
 /// A person's mail, from Gérard Lenoir; `to` and `cc` as given, plus
 /// `headers`.
-fn mail(n: u32, to: &[&str], cc: &[&str], headers: &str) -> Vec<u8> {
+pub(crate) fn mail(n: u32, to: &[&str], cc: &[&str], headers: &str) -> Vec<u8> {
     let cc = if cc.is_empty() {
         String::new()
     } else {
@@ -69,7 +69,7 @@ fn mail(n: u32, to: &[&str], cc: &[&str], headers: &str) -> Vec<u8> {
 }
 
 /// Mail a list sends: automated, folded, never important by itself.
-fn newsletter(n: u32, to: &str) -> Vec<u8> {
+pub(crate) fn newsletter(n: u32, to: &str) -> Vec<u8> {
     crlf(&format!(
         "From: La Gazette <news@gazette.example>\n\
          To: {to}\n\
@@ -98,14 +98,18 @@ fn suspect(to: &str) -> Vec<u8> {
 
 /// The bench's Dovecot behind the Gmail layer, its GNOME accounts for
 /// `addresses`.
-struct World<'s, 'b> {
-    bus: &'b PrivateBus<'s>,
-    dovecot: Dovecot<'s>,
-    _goa: FakeGoa<'b>,
-    proxy: Proxy,
+pub(crate) struct World<'s, 'b> {
+    pub(crate) bus: &'b PrivateBus<'s>,
+    pub(crate) dovecot: Dovecot<'s>,
+    pub(crate) goa: FakeGoa<'b>,
+    pub(crate) proxy: Proxy,
 }
 
-fn world<'s, 'b>(bench: &'s Bench, bus: &'b PrivateBus<'s>, addresses: &[&str]) -> World<'s, 'b> {
+pub(crate) fn world<'s, 'b>(
+    bench: &'s Bench,
+    bus: &'b PrivateBus<'s>,
+    addresses: &[&str],
+) -> World<'s, 'b> {
     let dovecot = bench.sandbox.gmail_dovecot();
     // A mail of the first copy, written to every account directly.
     dovecot.append(
@@ -126,14 +130,14 @@ fn world<'s, 'b>(bench: &'s Bench, bus: &'b PrivateBus<'s>, addresses: &[&str]) 
     World {
         bus,
         dovecot,
-        _goa: goa,
+        goa,
         proxy,
     }
 }
 
 impl World<'_, '_> {
     /// The daemon on the bench's bus, speaking French, with `vars`.
-    async fn daemon(&self, bench: &Bench, vars: &[(&str, &str)]) -> Daemon {
+    pub(crate) async fn daemon(&self, bench: &Bench, vars: &[(&str, &str)]) -> Daemon {
         self.daemon_at(bench, &owl_bench::ours("hocus-owl-daemon"), vars)
             .await
     }
@@ -151,17 +155,17 @@ impl World<'_, '_> {
     }
 
     /// New mail, now.
-    fn arrives(&self, mails: &[Vec<u8>]) -> Vec<u32> {
+    pub(crate) fn arrives(&self, mails: &[Vec<u8>]) -> Vec<u32> {
         self.arrives_at(mails, now())
     }
 
-    fn arrives_at(&self, mails: &[Vec<u8>], at: i64) -> Vec<u32> {
+    pub(crate) fn arrives_at(&self, mails: &[Vec<u8>], at: i64) -> Vec<u32> {
         let dated: Vec<(&[u8], i64)> = mails.iter().map(|m| (m.as_slice(), at)).collect();
         self.dovecot.append(INBOX, &dated)
     }
 
     /// Where the message of `uid` in INBOX is now, by its Gmail id.
-    fn where_is(&self, msgid: u64) -> Option<(&'static str, u32)> {
+    pub(crate) fn where_is(&self, msgid: u64) -> Option<(&'static str, u32)> {
         // One read per mailbox: the background process may move the mail
         // between listing a mailbox's UIDs and asking for one's id.
         ["INBOX", "Archive"].into_iter().find_map(|mailbox| {
@@ -173,7 +177,7 @@ impl World<'_, '_> {
         })
     }
 
-    async fn in_inbox(&self, daemon: &Daemon, msgid: u64, want: bool) {
+    pub(crate) async fn in_inbox(&self, daemon: &Daemon, msgid: u64, want: bool) {
         let deadline = Instant::now() + PATIENCE;
         while self.where_is(msgid).map(|(m, _)| m == "INBOX") != Some(want) {
             assert!(
@@ -188,7 +192,7 @@ impl World<'_, '_> {
 }
 
 /// Each account added through GNOME's accounts and copied, up to date.
-async fn copied(daemon: &Daemon, accounts: &[(&str, &str, Presence)]) -> Client {
+pub(crate) async fn copied(daemon: &Daemon, accounts: &[(&str, &str, Presence)]) -> Client {
     let user = daemon.connect(Origin::Cli, None).await;
     for (name, address, presence) in accounts {
         let added = user
@@ -201,7 +205,7 @@ async fn copied(daemon: &Daemon, accounts: &[(&str, &str, Presence)]) -> Client 
     user
 }
 
-async fn up_to_date(daemon: &Daemon, user: &Client, n: usize) {
+pub(crate) async fn up_to_date(daemon: &Daemon, user: &Client, n: usize) {
     let deadline = Instant::now() + PATIENCE;
     loop {
         let status = user.status().await.unwrap();
@@ -259,12 +263,15 @@ fn private(daemon: &Daemon) {
     }
 }
 
-fn notify(name: &'static str, address: &'static str) -> (&'static str, &'static str, Presence) {
+pub(crate) fn notify(
+    name: &'static str,
+    address: &'static str,
+) -> (&'static str, &'static str, Presence) {
     (name, address, Presence::Notify)
 }
 
 /// A mail's conversation in the account's store, by its number.
-fn conversation(bench: &Bench, account: &str, n: u32) -> ConversationId {
+pub(crate) fn conversation(bench: &Bench, account: &str, n: u32) -> ConversationId {
     let key: i64 = rusqlite::Connection::open_with_flags(
         bench.store_dir(account).join(owl_store::DATABASE),
         rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
@@ -280,7 +287,10 @@ fn conversation(bench: &Bench, account: &str, n: u32) -> ConversationId {
 }
 
 /// The account's journal: each record's kind, state and label.
-fn journal(bench: &Bench, account: &str) -> Vec<(String, String, Option<String>, Option<i64>)> {
+pub(crate) fn journal(
+    bench: &Bench,
+    account: &str,
+) -> Vec<(String, String, Option<String>, Option<i64>)> {
     let db = rusqlite::Connection::open_with_flags(
         bench.store_dir(account).join(owl_store::DATABASE),
         rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
