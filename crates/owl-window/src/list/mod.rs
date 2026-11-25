@@ -24,6 +24,7 @@ use std::sync::Arc;
 use iced::widget::Id;
 use iced::widget::scrollable::AbsoluteOffset;
 use iced::{Size, Task};
+use owl_link::ShowPlace;
 use owl_store::{AgentsApart, ConversationId, EntryKind, Listing, RowRead};
 use owl_types::{AccountId, LocalId};
 use owl_words::when::Day;
@@ -86,22 +87,43 @@ impl Place {
     ];
 
     /// Its name on the window's command line (`--place`, daily-use.md
-    /// section 3.6).
+    /// section 3.6): the link's.
     pub fn name(self) -> &'static str {
-        match self {
-            Place::Inbox => "inbox",
-            Place::Sent => "sent",
-            Place::AllMail => "all",
-            Place::SetApart => "set-apart",
-            Place::Later => "later",
-            Place::Drafts => "drafts",
-            Place::Outbox => "outbox",
-        }
+        ShowPlace::from(self).name()
     }
 
     /// The place `name` names.
     pub fn named(name: &str) -> Option<Place> {
-        Place::ALL.into_iter().find(|p| p.name() == name)
+        ShowPlace::named(name).map(Place::from)
+    }
+}
+
+/// The place `show` names, as the window shows it.
+impl From<ShowPlace> for Place {
+    fn from(place: ShowPlace) -> Place {
+        match place {
+            ShowPlace::Inbox => Place::Inbox,
+            ShowPlace::Sent => Place::Sent,
+            ShowPlace::All => Place::AllMail,
+            ShowPlace::SetApart => Place::SetApart,
+            ShowPlace::Later => Place::Later,
+            ShowPlace::Drafts => Place::Drafts,
+            ShowPlace::Outbox => Place::Outbox,
+        }
+    }
+}
+
+impl From<Place> for ShowPlace {
+    fn from(place: Place) -> ShowPlace {
+        match place {
+            Place::Inbox => ShowPlace::Inbox,
+            Place::Sent => ShowPlace::Sent,
+            Place::AllMail => ShowPlace::All,
+            Place::SetApart => ShowPlace::SetApart,
+            Place::Later => ShowPlace::Later,
+            Place::Drafts => ShowPlace::Drafts,
+            Place::Outbox => ShowPlace::Outbox,
+        }
     }
 }
 
@@ -959,5 +981,20 @@ impl List {
         };
         self.offset = self.clamp(offset);
         self.scroll_to(self.offset)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_place_is_named_as_the_link_names_it() {
+        for place in Place::ALL {
+            assert_eq!(Place::named(place.name()), Some(place));
+            assert_eq!(Place::from(ShowPlace::from(place)), place);
+        }
+        assert_eq!(Place::ALL.len(), ShowPlace::ALL.len());
+        assert_eq!(Place::named("all"), Some(Place::AllMail));
     }
 }

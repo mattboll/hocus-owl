@@ -672,6 +672,23 @@ pub enum ShowPlace {
 }
 
 impl ShowPlace {
+    pub const ALL: [ShowPlace; 7] = [
+        ShowPlace::Inbox,
+        ShowPlace::Sent,
+        ShowPlace::All,
+        ShowPlace::SetApart,
+        ShowPlace::Later,
+        ShowPlace::Drafts,
+        ShowPlace::Outbox,
+    ];
+
+    /// The place `--place NAME` names.
+    pub fn named(name: &str) -> Option<ShowPlace> {
+        ShowPlace::ALL
+            .into_iter()
+            .find(|place| place.name() == name)
+    }
+
     /// Its name, as the window's `--place` takes it.
     pub fn name(self) -> &'static str {
         match self {
