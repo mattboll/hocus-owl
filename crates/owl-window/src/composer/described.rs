@@ -15,7 +15,7 @@ impl Composing {
         let draft = self.draft()?;
         let lang = cx.lang;
         let mut group = Node::new("composer", Role::Group, words::NAMED.get(lang));
-        match draft.link().filter(|l| l.pick) {
+        match draft.link().filter(|l| l.sender.picks()) {
             // A link from the desktop: De is a choice until a key is typed.
             Some(link) => {
                 let mut choice = Node::new(
@@ -24,8 +24,8 @@ impl Composing {
                     words::from_choice(lang, cx.name()),
                 )
                 .value(draft.from.address.clone())
-                .expanded(link.menu);
-                if link.menu {
+                .expanded(link.sender == super::Sender::Menu);
+                if link.sender == super::Sender::Menu {
                     for account in cx.accounts.iter().filter(|a| super::sends(a)) {
                         let address = account.settings.as_ref().map(|s| s.address.as_str());
                         let item = Node::new(

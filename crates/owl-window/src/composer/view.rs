@@ -128,8 +128,8 @@ impl Draft {
     /// seulement de <compte>"; from the desktop's link, "Travail ▾" and its
     /// address until the first keystroke, the accounts that send under it.
     fn sender<'a>(&'a self, cx: Cx<'a>) -> Element<'a, Msg> {
-        if let Some(link) = self.link().filter(|l| l.pick) {
-            return self.sender_choice(cx, link.menu);
+        if let Some(link) = self.link().filter(|l| l.sender.picks()) {
+            return self.sender_choice(cx, link.sender == super::Sender::Menu);
         }
         let t = cx.look.t;
         let acc = cx.look.accent.acc;

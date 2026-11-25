@@ -11,7 +11,7 @@ use std::time::Duration;
 use owl_link::{Event, Request};
 use owl_store::Audience;
 use owl_types::{AccountId, ConversationId, DraftMode, LocalId};
-use owl_window::composer::Msg;
+use owl_window::composer::{Msg, Sender};
 use owl_window::desktop::Desktop;
 use owl_window::link::LinkEvent;
 use owl_window::list::{self, Spot};
@@ -145,7 +145,7 @@ async fn a_mail_s_link_writes_from_its_account_and_a_deceptive_one_asks_first() 
     assert!(w.shows(&left), "\"{left}\" above the text");
     // From the mail's account, De fixed.
     let link = w.window.composer().draft().and_then(|d| d.link()).unwrap();
-    assert!(!link.pick);
+    assert_eq!(link.sender, Sender::Fixed);
     assert!(w.shows(&words::only_from(FR, "Travail")));
     w.update(Message::Composer(Msg::Close));
     w.until("the composer closed", |w| !w.composer().is_open())
@@ -201,7 +201,7 @@ async fn a_desktop_s_link_lets_de_be_chosen_until_a_key_is_typed() {
         [(id("travail"), DraftMode::New, Some(LINK.to_owned()))]
     );
     let draft = window.composer().draft().expect("the composer opened");
-    assert!(draft.link().is_some_and(|l| l.pick));
+    assert!(draft.link().is_some_and(|l| l.sender == Sender::Choice));
     assert_eq!(draft.subject, "Pouvoir AG");
     assert!(shows(
         &window,
@@ -250,7 +250,7 @@ async fn a_desktop_s_link_lets_de_be_chosen_until_a_key_is_typed() {
     let composer = window.composer().get().unwrap();
     assert_eq!(composer.account, id("perso"));
     let draft = window.composer().draft().unwrap();
-    assert!(draft.link().is_some_and(|l| l.pick && !l.menu));
+    assert!(draft.link().is_some_and(|l| l.sender == Sender::Choice));
     assert_eq!(draft.from.address, "alex.martin@example.com");
 
     // A key typed: De is fixed, the line gone.
@@ -315,6 +315,6 @@ async fn a_window_started_with_a_link_opens_it_once_linked() {
             .composer()
             .draft()
             .and_then(|d| d.link())
-            .is_some_and(|l| l.pick)
+            .is_some_and(|l| l.sender.picks())
     );
 }

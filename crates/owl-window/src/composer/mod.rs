@@ -421,10 +421,34 @@ pub struct FromLink {
     /// The link, opened again from another account.
     pub mailto: String,
     pub left_out: Vec<owl_types::LeftOut>,
-    /// De is a choice: a link from the desktop.
-    pub pick: bool,
-    /// The choice's menu is open.
-    pub menu: bool,
+    pub sender: Sender,
+}
+
+/// De, while a link's line shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Sender {
+    /// The account it was opened from: a link from the window.
+    Fixed,
+    /// A choice, its menu closed: a link from the desktop.
+    Choice,
+    /// The choice's menu open.
+    Menu,
+}
+
+impl Sender {
+    /// De is a choice.
+    pub fn picks(self) -> bool {
+        self != Sender::Fixed
+    }
+
+    /// The menu opened, or closed.
+    fn toggled(self) -> Sender {
+        match self {
+            Sender::Fixed => Sender::Fixed,
+            Sender::Choice => Sender::Menu,
+            Sender::Menu => Sender::Choice,
+        }
+    }
 }
 
 /// The composer open.
@@ -604,8 +628,11 @@ impl Composing {
         let link = composer.open.mailto.clone().map(|mailto| FromLink {
             mailto,
             left_out: answer.left_out.clone(),
-            pick: composer.open.pick,
-            menu: false,
+            sender: if composer.open.pick {
+                Sender::Choice
+            } else {
+                Sender::Fixed
+            },
         });
         let fields = answer.fields;
         let draft = Draft {
@@ -658,15 +685,16 @@ impl Composing {
             .draft
             .as_ref()
             .and_then(|d| d.link.clone())
-            .filter(|l| l.pick)
+            .filter(|l| l.sender.picks())
         else {
             return (Task::none(), None);
         };
         if composer.account == account {
             if let Some(draft) = self.composer.as_mut().and_then(|c| c.draft.as_mut())
                 && let Some(link) = &mut draft.link
+                && link.sender == Sender::Menu
             {
-                link.menu = false;
+                link.sender = Sender::Choice;
             }
             return (Task::none(), None);
         }
@@ -877,8 +905,8 @@ impl Composer {
                 }
             }
             Msg::FromMenu => {
-                if let Some(link) = draft.link.as_mut().filter(|l| l.pick) {
-                    link.menu = !link.menu;
+                if let Some(link) = &mut draft.link {
+                    link.sender = link.sender.toggled();
                 }
                 Task::none()
             }
@@ -1091,7 +1119,7 @@ impl Draft {
     /// The places Tab goes through now, in order.
     pub fn spots(&self, lang: Lang) -> Vec<Spot> {
         let mut spots = Vec::new();
-        if self.link.as_ref().is_some_and(|l| l.pick) {
+        if self.link.as_ref().is_some_and(|l| l.sender.picks()) {
             spots.push(Spot::From);
         }
         spots.extend(
