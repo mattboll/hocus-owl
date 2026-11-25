@@ -262,6 +262,20 @@ fn status_words(status: &StatusAnswer, wire: bool) -> String {
             out.push_str(&wire_words(account.wire.as_ref()));
         }
     }
+    // Daily-use.md, section 1.9: what hocus-owl holds open on the desktop.
+    if let Some(notifications) = &status.notifications {
+        let said = match &notifications.server {
+            Some(server) => status::cli::notifications(
+                LANG,
+                status::cli::Notifications {
+                    n: notifications.open,
+                    server,
+                },
+            ),
+            None => status::cli::NO_NOTIFICATIONS.get(LANG).to_owned(),
+        };
+        let _ = writeln!(out, "{said}");
+    }
     // Section 6: a reader outside its namespaces is said, not only logged.
     if let Some(errno) = status.reader_refused {
         let _ = writeln!(out, "{}", status::cli::reader_refused(LANG, errno));

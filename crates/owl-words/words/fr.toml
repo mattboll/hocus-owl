@@ -136,7 +136,7 @@ name = "Nom"
 colour = "Couleur"
 presence = "Ce compte"
 notify = "Me prévient"
-notify_line = "le point de l’icône dit quand il y a du nouveau, rouge quand c’est important"
+notify_line = "le point de l’icône dit quand il y a du nouveau, rouge quand c’est important ; et une bulle pour chaque mail important"
 window = "Dans la fenêtre seulement"
 window_line = "pas de point sur l’icône, rien ne t’interrompt ; il est là quand tu ouvres hocus-owl"
 on_demand = "À la demande"
@@ -312,6 +312,8 @@ refused = "Refusées : {verbs}."
 received = "Reçu : {size}."
 none = "aucune"
 reader_refused = "Le lecteur de la fenêtre tourne sans espaces de noms à lui : le système les a refusés (errno {errno}). Il ne contient toujours aucun code réseau."
+notifications = { one = "Notifications : {n} ouverte ({server})", other = "Notifications : {n} ouvertes ({server})" }
+no_notifications = "Notifications : aucun serveur"
 
 [query]
 empty = "Tape un mot ou un filtre."
@@ -410,6 +412,18 @@ years = { one = "{n} an", other = "{n} ans" }
 important = { one = "{name} : {n} important non lu", other = "{name} : {n} importants non lus" }
 unread = { one = "{name} : {n} non lu", other = "{name} : {n} non lus" }
 all_read = "{name} : tout est lu"
+
+# Les notifications du bureau (daily-use.md, section 1) : leurs boutons, la
+# petite qui suit un bouton, celle de plusieurs mails d’un coup.
+[notify]
+later = "Dans 3 h"
+archive = "Ranger"
+undo = "Annuler"
+back_at = "Revient à {time}"
+back_tomorrow = "Revient demain {time}"
+archived = "Lue et rangée"
+many = { one = "{name} : {n} mail important", other = "{name} : {n} mails importants" }
+senders_more = { one = "{names} et {n} autre", other = "{names} et {n} autres" }
 
 [window]
 search = "Chercher"
