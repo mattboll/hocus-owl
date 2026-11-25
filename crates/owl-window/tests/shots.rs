@@ -3101,7 +3101,7 @@ async fn the_mailto_links() {
 /// Tips (daily-use.md, section 9; the mockup's "Au Sprint 8", S27's
 /// "Les infobulles"): the pointer over the reader's Transférer, a row's
 /// Plus tard, "Ajouter un compte", the composer's Fermer (its key only),
-/// a chip's ✕.
+/// a chip's ✕; and a button Tab brought the focus to, ringed.
 #[tokio::test]
 #[ignore = "the maintainer's screenshots: OWL_SHOTS=<folder> … --run-ignored only"]
 async fn tips() {
@@ -3226,6 +3226,25 @@ async fn tips() {
                 look,
                 window.view(),
                 Some(close),
+            );
+
+            // Tab past the text and Joindre: Supprimer ringed (section 10).
+            for focused in [Some(owl_window::composer::text_id()), None] {
+                pump.send(
+                    &mut window,
+                    Message::Composer(Msg::Tab {
+                        back: false,
+                        focused,
+                    }),
+                );
+                pump.settle(&mut window, quiet).await;
+            }
+            shoot(
+                &dir,
+                &format!("tab-ringed-{suffix}"),
+                size,
+                look,
+                window.view(),
             );
         }
     }

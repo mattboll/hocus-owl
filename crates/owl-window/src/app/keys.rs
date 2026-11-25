@@ -3,7 +3,7 @@
 //! section 8), `/` for the search's field, Alt+1…9 for the accounts.
 
 use super::{Message, Write};
-use crate::{list, reader, search, sheets, triage};
+use crate::{composer, list, reader, search, sheets, triage};
 
 /// The list's and the reader's keys (section 12), without a modifier but
 /// Ctrl+C and Shift+Tab, when no field has them.
@@ -76,6 +76,28 @@ pub(super) fn key(event: iced::keyboard::Event) -> Option<Message> {
         _ => return None,
     };
     Some(Message::List(list::Message::Key(key)))
+}
+
+/// The same, a composer open: Tab, Shift+Tab, Enter and Space go to it
+/// first (daily-use.md, section 10), what they do without it carried
+/// along for when its focus is elsewhere.
+pub(super) fn key_with_composer(event: iced::keyboard::Event) -> Option<Message> {
+    use iced::keyboard::{Event, Key, key::Named};
+    let otherwise = key(event.clone()).map(Box::new);
+    let Event::KeyPressed { key, modifiers, .. } = &event else {
+        return otherwise.map(|m| *m);
+    };
+    if modifiers.control() || modifiers.alt() || modifiers.logo() {
+        return otherwise.map(|m| *m);
+    }
+    let taken = match key.as_ref() {
+        Key::Named(Named::Tab) => composer::Key::Tab {
+            back: modifiers.shift(),
+        },
+        Key::Named(Named::Enter | Named::Space) => composer::Key::Press,
+        _ => return otherwise.map(|m| *m),
+    };
+    Some(Message::ComposerKey(taken, otherwise))
 }
 
 /// Space and Page Down scroll the reader this far; an arrow, a line.
@@ -292,6 +314,35 @@ mod tests {
             key(pressed("a", Modifiers::empty())),
             Some(Message::Triage(triage::Msg::Key(triage::Key::All)))
         ));
+    }
+
+    #[test]
+    fn a_composer_open_takes_tab_enter_and_space_first() {
+        let named = |named, modifiers| Event::KeyPressed {
+            key: Key::Named(named),
+            modified_key: Key::Named(named),
+            physical_key: key::Physical::Unidentified(key::NativeCode::Unidentified),
+            location: Location::Standard,
+            modifiers,
+            text: None,
+            repeat: false,
+        };
+        // Tab, and what it does without the composer: the reader's links.
+        assert!(matches!(
+            key_with_composer(named(key::Named::Tab, Modifiers::SHIFT)),
+            Some(Message::ComposerKey(composer::Key::Tab { back: true }, Some(otherwise)))
+                if matches!(*otherwise, Message::Reader(reader::Msg::Key(reader::Key::Previous)))
+        ));
+        assert!(matches!(
+            key_with_composer(named(key::Named::Enter, Modifiers::empty())),
+            Some(Message::ComposerKey(composer::Key::Press, Some(_)))
+        ));
+        // The rest as without it.
+        assert!(matches!(
+            key_with_composer(pressed("c", Modifiers::empty())),
+            Some(Message::Write(Write::New))
+        ));
+        assert!(key_with_composer(named(key::Named::Tab, Modifiers::CTRL)).is_none());
     }
 
     #[test]

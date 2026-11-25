@@ -730,3 +730,119 @@ async fn screen_readers_get_the_composer_s_fields_by_their_names() {
         .map(|(_, m)| m.clone());
     assert!(matches!(send, Some(Message::Composer(Msg::Send))));
 }
+
+/// Tab from the widget `from` has, or from the button Tab gave the focus
+/// to (`None`), as the window asks it.
+async fn tab(pump: &mut Pump, window: &mut Window, from: Option<iced::widget::Id>, back: bool) {
+    let tab = Msg::Tab {
+        back,
+        focused: from,
+    };
+    apply(pump, window, vec![Message::Composer(tab)]).await;
+}
+
+fn at(window: &Window) -> Option<owl_window::composer::Spot> {
+    window.composer().draft().and_then(|d| d.focused())
+}
+
+/// daily-use.md section 10: "claire@example.com" typed, Tab makes it a
+/// chip and goes to Objet; Tab the text; Shift+Tab Objet again; with Cc
+/// and Cci shown, À, Cc, Cci, Objet; Tab in the text inserts nothing;
+/// past the text, the files' ✕ and the foot's buttons, Enter pressing
+/// the one it reached; a focus out of the composer is not its own.
+#[tokio::test]
+async fn tab_goes_through_the_composer_in_its_order() {
+    use owl_window::composer::Spot;
+
+    let bench = Bench::new();
+    let (mut window, fake, _link, _) = world(&bench, Desktop::none()).await;
+    let mut pump = Pump::new();
+    open(&mut pump, &mut window, Open::new(id("travail"))).await;
+
+    let typing = typed(&window, Line::To.id(), "claire@example.com");
+    apply(&mut pump, &mut window, typing).await;
+    assert_eq!(
+        window.composer().draft().unwrap().typing(Line::To),
+        "claire@example.com"
+    );
+    tab(&mut pump, &mut window, Some(Line::To.id()), false).await;
+    let draft = window.composer().draft().unwrap();
+    assert_eq!(draft.typing(Line::To), "");
+    assert_eq!(
+        draft
+            .recipients(Line::To)
+            .iter()
+            .map(|p| p.address.as_str())
+            .collect::<Vec<_>>(),
+        ["claire@example.com"],
+        "a chip"
+    );
+    assert_eq!(at(&window), Some(Spot::Subject));
+    tab(&mut pump, &mut window, Some(subject_id()), false).await;
+    assert_eq!(at(&window), Some(Spot::Text));
+    tab(&mut pump, &mut window, Some(text_id()), true).await;
+    assert_eq!(at(&window), Some(Spot::Subject));
+
+    // Cc and Cci shown: À, Cc, Cci, Objet, and back.
+    apply(&mut pump, &mut window, vec![Message::Composer(Msg::CcBcc)]).await;
+    tab(&mut pump, &mut window, Some(Line::To.id()), false).await;
+    assert_eq!(at(&window), Some(Spot::Line(Line::Cc)));
+    tab(&mut pump, &mut window, Some(Line::Cc.id()), false).await;
+    assert_eq!(at(&window), Some(Spot::Line(Line::Bcc)));
+    tab(&mut pump, &mut window, Some(Line::Bcc.id()), false).await;
+    assert_eq!(at(&window), Some(Spot::Subject));
+    tab(&mut pump, &mut window, Some(subject_id()), true).await;
+    assert_eq!(at(&window), Some(Spot::Line(Line::Bcc)));
+
+    // Tab in the text inserts nothing.
+    let before = window.composer().draft().unwrap().text();
+    let pressed: Vec<Message> = {
+        let mut ui = simulator(&window, (1280.0, 800.0));
+        ui.click(text_id()).expect("the text");
+        // Neither field takes Tab: the window's keys get it.
+        assert_eq!(
+            ui.tap_key(iced::keyboard::key::Named::Tab),
+            iced::event::Status::Ignored
+        );
+        ui.click(Line::To.id()).expect("À");
+        assert_eq!(
+            ui.tap_key(iced::keyboard::key::Named::Tab),
+            iced::event::Status::Ignored
+        );
+        ui.into_messages().collect()
+    };
+    apply(&mut pump, &mut window, pressed).await;
+    assert_eq!(window.composer().draft().unwrap().text(), before);
+
+    // Past the text: the foot's buttons, then round to À.
+    tab(&mut pump, &mut window, Some(text_id()), false).await;
+    assert_eq!(at(&window), Some(Spot::Attach));
+    for spot in [Spot::Discard, Spot::Close, Spot::Send, Spot::Line(Line::To)] {
+        tab(&mut pump, &mut window, None, false).await;
+        assert_eq!(at(&window), Some(spot));
+    }
+    tab(&mut pump, &mut window, Some(Line::To.id()), true).await;
+    assert_eq!(at(&window), Some(Spot::Send));
+    tab(&mut pump, &mut window, None, true).await;
+    assert_eq!(at(&window), Some(Spot::Close));
+
+    // A focus elsewhere (the search's field) is not the composer's.
+    tab(
+        &mut pump,
+        &mut window,
+        Some(iced::widget::Id::new("search-field")),
+        false,
+    )
+    .await;
+    assert_eq!(at(&window), Some(Spot::Close), "unchanged");
+
+    // Enter on Fermer: the draft kept, the composer closed.
+    apply(
+        &mut pump,
+        &mut window,
+        vec![Message::Composer(Msg::PressFocused)],
+    )
+    .await;
+    assert!(!window.composer().is_open());
+    assert_eq!(asked(&fake).last().map(String::as_str), Some("close"));
+}

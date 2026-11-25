@@ -40,7 +40,7 @@ use crate::states::{AccountState, Action};
 use crate::stores::{Store, StoreFailure};
 use crate::theme::{Accent, Look, Scheme};
 use described::{Accessible, a11y_events};
-use keys::{account_key, chooser_key, escape_from_field, key, slash_key};
+use keys::{account_key, chooser_key, escape_from_field, key, key_with_composer, slash_key};
 pub use upgrading::Asked;
 use upgrading::Upgrade;
 
@@ -181,6 +181,8 @@ pub enum Message {
     /// The banner of a desktop's `mailto:` link that does not decode,
     /// closed.
     LinkSeen,
+    /// A key a composer open takes first, and what it does without it.
+    ComposerKey(composer::Key, Option<Box<Message>>),
 }
 
 /// What a writing key opens (writing.md, section 8).
@@ -269,6 +271,8 @@ pub struct Window {
     start_mailto: Option<String>,
     /// A desktop's `mailto:` link did not decode: its banner, until closed.
     bad_link: bool,
+    /// What a key the composer was given does if it does not take it.
+    beside_composer: Option<Message>,
 }
 
 impl Window {
@@ -328,6 +332,7 @@ impl Window {
             start_sheet: boot.restart.sheet,
             start_mailto: boot.restart.mailto,
             bad_link: false,
+            beside_composer: None,
         };
         if let (Some(account), Some(entry)) = (&window.current, boot.restart.outbox) {
             window.sending.put_first(account.clone(), entry.0);
@@ -469,7 +474,12 @@ impl Window {
         // A sheet open takes the keyboard, Alt+1…9 included; a search
         // shown takes the list's keys, and Escape from its field.
         if !self.sheets.is_open() {
-            all.push(iced::keyboard::listen().filter_map(key));
+            // A composer open takes Tab, Enter and Space first.
+            if self.composing.is_open() {
+                all.push(iced::keyboard::listen().filter_map(key_with_composer));
+            } else {
+                all.push(iced::keyboard::listen().filter_map(key));
+            }
             // The Plus tard chooser's field keeps its keys, Escape too.
             if self.choosing() {
                 all.push(iced::event::listen_with(chooser_key));
@@ -588,6 +598,7 @@ impl Window {
                 Task::none()
             }
             Message::Composer(msg) => self.on_composer(msg),
+            Message::ComposerKey(key, otherwise) => self.composer_key(key, otherwise.map(|m| *m)),
             // A mail's `mailto:` link writes from the mail's account, unless
             // it is a kept copy.
             Message::Reader(reader::Msg::Compose(msg)) => match *msg {

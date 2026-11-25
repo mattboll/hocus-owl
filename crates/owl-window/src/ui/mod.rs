@@ -54,7 +54,7 @@ pub use attachment::attachment;
 pub use avatar::avatar;
 pub use banner::{Tone, banner};
 pub use batch::batch;
-pub use button::{button, key, tool};
+pub use button::{button, key, ringed, tool};
 pub use calendar::calendar;
 pub use checkbox::{check_all, checkbox};
 pub use chip::{chip, part};

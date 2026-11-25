@@ -2,7 +2,7 @@
 //! ghost, warning; small or large; as wide as asked, its words centred;
 //! with an icon and a key's hint (`kbd`).
 
-use iced::widget::{button as stock, container, row, text};
+use iced::widget::{Space, button as stock, container, row, stack, text};
 use iced::{Alignment, Border, Color, Element, Length, Padding};
 
 use crate::fonts;
@@ -289,4 +289,25 @@ pub fn tool<'a, Message: Clone + 'a>(
             ..stock::Style::default()
         });
     hinted(look, tool, hint)
+}
+
+/// A control the keyboard's focus is on (Tab, daily-use.md, section 10):
+/// ringed in the account's colour, over it, its size unchanged.
+pub fn ringed<'a, Message: 'a>(
+    look: Look,
+    control: impl Into<Element<'a, Message>>,
+    on: bool,
+) -> Element<'a, Message> {
+    let control = control.into();
+    if !on {
+        return control;
+    }
+    let acc = look.accent.acc;
+    let ring = container(Space::new().width(Length::Fill).height(Length::Fill)).style(move |_| {
+        container::Style {
+            border: Border::default().rounded(9.0).color(acc).width(2.0),
+            ..container::Style::default()
+        }
+    });
+    stack![control, ring].into()
 }

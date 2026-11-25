@@ -8,7 +8,7 @@ use owl_link::AccountRights;
 use owl_types::DraftMode;
 use owl_words::{Lang, composer as words, number, when};
 
-use super::{Composing, Draft, Line, Msg, Quote, subject_id, text_id};
+use super::{Composing, Draft, Line, Msg, Quote, Spot, subject_id, text_id};
 use crate::clock::Clock;
 use crate::fonts;
 use crate::theme::Look;
@@ -78,12 +78,16 @@ impl Draft {
         }
         if !self.attachments.is_empty() {
             let files = self.attachments.iter().map(|a| {
-                kit::file(
+                ui::ringed(
                     look,
-                    a.name.clone(),
-                    number::size(lang, a.size),
-                    words::remove(lang, &a.name),
-                    Some(Msg::Detach(a.id)),
+                    kit::file(
+                        look,
+                        a.name.clone(),
+                        number::size(lang, a.size),
+                        words::remove(lang, &a.name),
+                        Some(Msg::Detach(a.id)),
+                    ),
+                    self.focused() == Some(Spot::File(a.id)),
                 )
             });
             c = c.push(kit::below(
@@ -168,7 +172,11 @@ impl Draft {
     /// same link from it.
     fn sender_choice<'a>(&'a self, cx: Cx<'a>, open: bool) -> Element<'a, Msg> {
         let (look, lang) = (cx.look, cx.lang);
-        let trigger = kit::from_choice(look, cx.name().to_owned(), open, Msg::FromMenu);
+        let trigger = ui::ringed(
+            look,
+            kit::from_choice(look, cx.name().to_owned(), open, Msg::FromMenu),
+            self.focused() == Some(Spot::From),
+        );
         let menu = open.then(|| {
             let close = ui::hint(words::CLOSE.get(lang)).key(crate::shortcut::escape(lang));
             let mut menu = ui::popover(look, words::WRITE_FROM.get(lang), close, Msg::FromMenu);
@@ -306,7 +314,10 @@ impl Draft {
         let (kept, said) = self.kept(cx);
         let why = self.why_not(lang, cx.gmail());
         let quiet = self.sending();
-        let ghost = |label: &'static str, icon: Option<Icon>, msg: Msg| {
+        // The button Tab brought the focus to, ringed.
+        let ring =
+            |spot: Spot, b: Element<'a, Msg>| ui::ringed(look, b, self.focused() == Some(spot));
+        let ghost = |label: &'static str, icon: Option<Icon>, msg: Msg, spot: Spot| {
             let mut b = ui::button(look, label).ghost().small();
             if let Some(i) = icon {
                 b = b.icon(i);
@@ -314,7 +325,7 @@ impl Draft {
             if !quiet {
                 b = b.on_press(msg);
             }
-            Element::from(b)
+            ring(spot, b.into())
         };
         let mut send = ui::button(look, words::SEND.get(lang))
             .primary()
@@ -325,17 +336,28 @@ impl Draft {
         }
         let mut buttons = Vec::new();
         if self.refused().is_some() {
-            buttons.push(
+            buttons.push(ring(
+                Spot::Retry,
                 ui::button(look, words::RETRY.get(lang))
                     .small()
                     .on_press(Msg::Retry)
                     .into(),
-            );
+            ));
         }
         buttons.extend([
-            ghost(words::ATTACH.get(lang), Some(Icon::Clip), Msg::Attach),
-            ghost(words::DISCARD.get(lang), Some(Icon::X), Msg::Discard),
-            Element::from({
+            ghost(
+                words::ATTACH.get(lang),
+                Some(Icon::Clip),
+                Msg::Attach,
+                Spot::Attach,
+            ),
+            ghost(
+                words::DISCARD.get(lang),
+                Some(Icon::X),
+                Msg::Discard,
+                Spot::Discard,
+            ),
+            ring(Spot::Close, {
                 let mut b = ui::button(look, words::CLOSE.get(lang))
                     .ghost()
                     .small()
@@ -343,9 +365,9 @@ impl Draft {
                 if !quiet {
                     b = b.on_press(Msg::Close);
                 }
-                b
+                b.into()
             }),
-            ui::tip(look, send, why.unwrap_or_default()),
+            ring(Spot::Send, ui::tip(look, send, why.unwrap_or_default())),
         ]);
         kit::foot(look, kept, said, buttons)
     }
