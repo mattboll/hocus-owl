@@ -171,7 +171,8 @@ impl Store {
 }
 
 /// How a message came to the store, for its notification (daily-use.md,
-/// section 1.1, rule 2): only mail keeping up stores is new to the user.
+/// section 1.1, rule 2) and the tray's dot (section 7.1): only mail keeping
+/// up stores is new to the user.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Arrival {
     /// The copy's, a test's seed: done with at once, never notifies.
@@ -201,11 +202,11 @@ pub(crate) fn insert_rows(
                                date_source, message_id, subject, sender, flags, content, thread,
                                in_reply_to, damage, charset_guess, hidden_chars, parsed, snippet,
                                apart, apart_version, automated, direct, fold_source, fold_title,
-                               auth, deceptive_links, facts_version, notified_at)
+                               auth, deceptive_links, facts_version, notified_at, arrived_at)
          VALUES (max(coalesce((SELECT max(id) FROM messages), 0),
                      coalesce((SELECT max(message) FROM journal_targets), 0)) + 1,
                  ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18,
-                 ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29)",
+                 ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30)",
         params![
             m.gm_msgid.map(gm_id),
             m.gm_thrid.map(|t| t as i64),
@@ -238,6 +239,11 @@ pub(crate) fn insert_rows(
             match arrival {
                 Arrival::Copied => Some(crate::store::now()),
                 Arrival::New => None,
+            },
+            match arrival {
+                Arrival::Copied => None,
+                // New to the user until he looks (daily-use.md, section 7).
+                Arrival::New => Some(crate::store::now_ms()),
             },
         ],
     )

@@ -445,12 +445,17 @@ tooltip line per notify account ("Travail : 2 importants non lus",
 maintainer's choice of 2026-11-24): the dot says the mail **new since he
 last looked** (red when one is important, amber while an account needs
 signing in, blue otherwise), not unread mail; its tooltip lines follow
-("Travail : 3 nouveaux, dont 1 important"). The owl itself is reworked
-for small sizes (section 8 there, #82). **Activate** does what the window's state calls
-for (#133), as the window last said it (`window_state`):
+("Travail : 3 nouveaux, dont 1 important", "Perso : rien de nouveau",
+"Perso : à reconnecter"). "He looked" is a window shown and focused, on
+any account (`window_state {focused: true}`), and mail that comes while
+one is focused is seen as it comes; kept across restarts
+(`meta.looked_at`, `messages.arrived_at`, migration 0012). The owl itself
+is kept as it is (section 8 there, #82): only its dot's colour changes.
+**Activate** does what the window's state calls for (#133), as the
+window last said it (`window_state`):
 
-- **no window connected**: it is started, on the account with an
-  important unread mail if any;
+- **no window connected**: it is started, on the account with new
+  important mail, else new mail, else the first;
 - **a window behind** (others in front, minimised, on another desktop):
   it is told `show`, on that account, and comes to the front with the
   keyboard; never closed;

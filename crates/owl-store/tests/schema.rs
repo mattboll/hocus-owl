@@ -1096,6 +1096,53 @@ fn a_v10_store_migrates_to_v11_and_keeps_its_rows() {
     assert_eq!(check, "ok");
 }
 
+/// Migration 0012 (#132) on a v11 store with rows: every row kept, and
+/// nothing old is new to the tray's dot, nor was ever looked at.
+#[test]
+fn a_v11_store_migrates_to_v12_and_nothing_old_is_new() {
+    let bench = Bench::new();
+    let mut sql = v1_store(&bench);
+    assert_eq!(migrate(&mut sql, &MIGRATIONS[..11]).unwrap(), 11);
+    let before = dump(&sql);
+    for (table, _) in &before {
+        if !table.starts_with("fts_") {
+            sql.execute_batch(&format!(
+                "CREATE TEMP TABLE {table}_v1_columns AS SELECT * FROM {table} WHERE 0"
+            ))
+            .unwrap();
+        }
+    }
+
+    drop(Store::open(&bench.dir, &bench.account, Options::default()).unwrap());
+    let version: i64 = sql
+        .query_row("PRAGMA user_version", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(version, LATEST);
+    assert_eq!(dump_as(&sql, &before), before, "a v11 row changed");
+    let (messages, arrived): (i64, i64) = sql
+        .query_row(
+            "SELECT count(*), count(arrived_at) FROM messages",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    assert!(messages > 0);
+    assert_eq!(arrived, 0);
+    let looked: Option<i64> = sql
+        .query_row("SELECT looked_at FROM meta", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(looked, None);
+    let reader = Reader::open(&bench.dir, &bench.account).unwrap();
+    assert_eq!(
+        reader.inbox_new(None).unwrap(),
+        owl_store::InboxNew::default()
+    );
+    let check: String = sql
+        .query_row("PRAGMA integrity_check", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(check, "ok");
+}
+
 #[test]
 fn a_reader_opens_while_the_writer_writes() {
     let bench = Bench::new();

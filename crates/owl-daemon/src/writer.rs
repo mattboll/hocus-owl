@@ -31,6 +31,9 @@ use tokio::sync::{broadcast, oneshot, watch};
 
 /// How often a paused store looks for space again.
 const RESUME_EVERY: Duration = Duration::from_secs(60);
+/// When the user looked is written at most this often (daily-use.md,
+/// section 7.2), and always before the writer stops.
+const LOOKED_EVERY: Duration = Duration::from_secs(60);
 /// `gesture`, `draft` and `outbox` events kept for a subscriber slow to
 /// read them; past this it misses the oldest, and reads the rows' states
 /// from the store anyway.
@@ -123,6 +126,9 @@ enum Job {
     },
     /// The sync's work on the store (owl-sync's [`Storage`]).
     Run(Box<dyn FnOnce(&mut Store) + Send>),
+    /// The user looked, at this many milliseconds since the epoch: kept,
+    /// and written when [`LOOKED_EVERY`] allows.
+    Looked(i64),
     /// Ends the thread once the jobs before it are done.
     Stop,
 }
@@ -408,6 +414,12 @@ impl Writer {
         &self.account
     }
 
+    /// The user looked at `at` (milliseconds since the epoch, UTC): the
+    /// store keeps it within a minute, and before the writer stops.
+    pub fn looked(&self, at: i64) {
+        let _ = self.jobs.send(Job::Looked(at));
+    }
+
     async fn ask<T>(&self, job: impl FnOnce(oneshot::Sender<T>) -> Job) -> Result<T, Stopped> {
         let (reply, answer) = oneshot::channel();
         self.jobs.send(job(reply)).map_err(|_| Stopped)?;
@@ -430,14 +442,19 @@ impl Writer {
 }
 
 fn serve(mut store: Store, jobs: &mpsc::Receiver<Job>, changed: &Changed<'_>, pace: &Mutex<Pace>) {
+    let mut looked = Looked::default();
     loop {
-        let job = match jobs.recv_timeout(RESUME_EVERY) {
+        looked.keep(&mut store, false);
+        let job = match jobs.recv_timeout(looked.wait().min(RESUME_EVERY)) {
             Ok(job) => job,
             Err(RecvTimeoutError::Timeout) => {
                 store.resume_if_space();
                 continue;
             }
-            Err(RecvTimeoutError::Disconnected) => return,
+            Err(RecvTimeoutError::Disconnected) => {
+                looked.keep(&mut store, true);
+                return;
+            }
         };
         match job {
             Job::Status(reply) => {
@@ -568,8 +585,47 @@ fn serve(mut store: Store, jobs: &mpsc::Receiver<Job>, changed: &Changed<'_>, pa
                 job(&mut store);
                 changed.publish(&store);
             }
-            Job::Stop => return,
+            Job::Looked(at) => looked.at = looked.at.max(Some(at)),
+            Job::Stop => {
+                looked.keep(&mut store, true);
+                return;
+            }
         }
+    }
+}
+
+/// When the user last looked, as the writer was told it, and when it last
+/// wrote it.
+#[derive(Default)]
+struct Looked {
+    at: Option<i64>,
+    written: Option<i64>,
+    written_at: Option<Instant>,
+}
+
+impl Looked {
+    /// How long until the look told can be written; a long while when it
+    /// is written already.
+    fn wait(&self) -> Duration {
+        match self.written_at {
+            _ if self.at <= self.written => Duration::MAX,
+            None => Duration::ZERO,
+            Some(at) => LOOKED_EVERY.saturating_sub(at.elapsed()),
+        }
+    }
+
+    /// Writes the look told when its minute allows, or now when the
+    /// writer stops.
+    fn keep(&mut self, store: &mut Store, stopping: bool) {
+        let Some(at) = self.at else { return };
+        if self.at <= self.written || (!stopping && !self.wait().is_zero()) {
+            return;
+        }
+        match store.set_looked_at(at) {
+            Ok(()) => self.written = Some(at),
+            Err(e) => tracing::error!(error = %e, "keeping when the user looked"),
+        }
+        self.written_at = Some(Instant::now());
     }
 }
 

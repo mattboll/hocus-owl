@@ -436,12 +436,13 @@ weeks = { one = "{n} week", other = "{n} weeks" }
 months = { one = "{n} month", other = "{n} months" }
 years = { one = "{n} year", other = "{n} years" }
 
-# The tray's tooltip (window-reading.md, section 11): a line a notifying
-# account, counted by conversation.
+# The tray's tooltip (daily-use.md, section 7.3): a line a notifying
+# account, what came since the user last looked, counted by conversation;
+# `of_them_important` follows `new` when some of it is important.
 [tray]
-important = { one = "{name}: {n} important unread", other = "{name}: {n} important unread" }
-unread = { one = "{name}: {n} unread", other = "{name}: {n} unread" }
-all_read = "{name}: all read"
+new = { one = "{name}: {n} new", other = "{name}: {n} new" }
+of_them_important = { one = ", {n} important", other = ", {n} important" }
+nothing_new = "{name}: nothing new"
 
 # The desktop's notifications (daily-use.md, section 1): their buttons, the
 # short one a button leaves, the one for many mails at once.

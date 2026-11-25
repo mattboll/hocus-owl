@@ -930,7 +930,7 @@ says it); `unknown` and `checking` on Gmail, which settle in minutes.
 **Every account**, whatever its mode: a send is never "on demand".
 **None while a window is focused on that account** (its bar says it).
 **Once per state reached**: the store keeps when an entry was told
-(`outbox.told_at`, cleared when the entry moves; migration 0012, only
+(`outbox.told_at`, cleared when the entry moves; migration 0011, only
 adds), so a restart never tells it twice, and an entry sent again (Renvoyer) and not found again
 is told again.
 
@@ -1104,7 +1104,7 @@ Kept across restarts, so a reboot does not hide what came: each store's
 looks and written by each writer once a minute at most, the last one
 always before it stops; and `messages.arrived_at` (UTC), written when keeping
 up stores a message in the inbox or Plus tard brings it back (migration
-0011, only adds; existing rows NULL: nothing old is new). This replaces
+0012, only adds; existing rows NULL: nothing old is new). This replaces
 section 3.5's handover of "each account's new since": the store keeps
 it.
 

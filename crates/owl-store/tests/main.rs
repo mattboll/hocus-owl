@@ -14,6 +14,7 @@ mod important;
 mod journal;
 mod later;
 mod lists;
+mod new_since;
 mod notify;
 mod query;
 mod schema;

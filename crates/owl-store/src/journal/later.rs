@@ -663,6 +663,14 @@ fn record_return(
     };
     let id = insert_record(tx, &who, GestureKind::MoveToInbox, &args, Undoable::No)?;
     targets::insert_targets(tx, id, &back)?;
+    // Back in the inbox: new to the user until he looks (daily-use.md,
+    // section 7.1), its unread mail lighting the tray's dot.
+    tx.execute(
+        "UPDATE messages SET arrived_at = ?2
+         WHERE id IN (SELECT message FROM journal_targets WHERE record = ?1)",
+        params![id.0, crate::store::now_ms()],
+    )
+    .map_err(StoreError::sqlite("keeping when a conversation came back"))?;
     Ok(Some(id))
 }
 

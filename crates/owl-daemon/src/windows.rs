@@ -172,6 +172,14 @@ impl Windows {
             .any(|(_, s)| s.focused && s.account.as_ref() == Some(account))
     }
 
+    /// Whether a window is focused, on any account: he is looking
+    /// (daily-use.md, section 7.2).
+    pub fn any_focused(&self) -> bool {
+        let mut states = lock(&self.states);
+        states.retain(|(p, _)| !p.is_gone());
+        states.iter().any(|(_, s)| s.focused)
+    }
+
     /// The tray's click (window-reading.md, section 11): a window in front
     /// (focused, or for [`FOCUS_GRACE`] after it lost the focus) is told to
     /// close; else the window is shown, or started, as [`Windows::show`]

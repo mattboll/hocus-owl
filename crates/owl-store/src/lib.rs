@@ -44,7 +44,7 @@ pub use error::{OpenError, PutError, ReadError, StoreError};
 pub use faults::Step;
 pub use fold::{FOLD_VERSION, fold};
 pub use important::Important;
-pub use inbox::InboxUnread;
+pub use inbox::{InboxNew, InboxUnread};
 pub use journal::{
     Answer, Answered, Attribute, Before, Change, ChangeKind, CurrentRights, EraseError, Erased,
     GestureError, Kept, LATE_AFTER, Later, MAX_CONVERSATIONS, MAX_PER_MINUTE, Marks, Outcome, Pace,

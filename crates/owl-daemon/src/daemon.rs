@@ -94,6 +94,10 @@ pub struct Daemon {
     /// Told when an account's sync changes state: a sign-in that expires
     /// is told, and a repaired account followed (daily-use.md, section 4).
     pub(crate) runs: watch::Sender<()>,
+    /// When the user last looked in this run, in milliseconds since the
+    /// epoch, UTC: mail that came before is no longer new to the tray's
+    /// dot (daily-use.md, section 7.2). Each store keeps it too.
+    pub(crate) looked: watch::Sender<Option<i64>>,
     /// The windows connected, to show one when asked.
     pub(crate) windows: Windows,
     /// The desktop's notifications for important mail.
@@ -154,6 +158,7 @@ impl Daemon {
             pace: Arc::default(),
             wake: watch::Sender::new(()),
             runs: watch::Sender::new(()),
+            looked: watch::Sender::new(None),
             windows,
             notifications: crate::notify::Notifications::default(),
             followers: Mutex::default(),
@@ -637,6 +642,37 @@ impl Daemon {
                 writer.stop().await;
             }
         }
+    }
+
+    /// He looked: a window is shown and focused, on any account. Every
+    /// account's new mail stops being new now, and each store keeps when
+    /// (daily-use.md, section 7.2).
+    pub(crate) fn look(&self) {
+        self.looked.send_replace(Some(self.looking()));
+    }
+
+    /// He is looking, a window still focused: the same as [`Daemon::look`]
+    /// without waking the tray again, which reads this as it reads the
+    /// stores.
+    pub(crate) fn still_looking(&self) {
+        let at = self.looking();
+        self.looked.send_if_modified(|looked| {
+            *looked = Some(at);
+            false
+        });
+    }
+
+    /// Now, told to every writer: when he looked, in milliseconds since
+    /// the epoch.
+    fn looking(&self) -> i64 {
+        let at = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis() as i64)
+            .unwrap_or(0);
+        for writer in self.writers() {
+            writer.looked(at);
+        }
+        at
     }
 
     /// The writers of the accounts whose store is open.
@@ -1175,6 +1211,9 @@ impl Handler for Link {
                         code::NOT_ALLOWED,
                         "Only hocus-owl's window says where it is.",
                     ));
+                }
+                if focused {
+                    daemon.look();
                 }
                 if let Some(account) = daemon.windows.set_state(peer, focused, account) {
                     daemon.notifications.looked(account);
