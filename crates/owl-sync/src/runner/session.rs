@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 use owl_imap::{Heard, Idled};
 use owl_secrets::SignIn;
 use owl_store::{CopyPhase, SyncState};
+use tokio::sync::mpsc::error::TryRecvError;
 use tokio::sync::{mpsc, watch};
 use tokio::time::sleep_until;
 
@@ -30,8 +31,8 @@ struct Live<'r, S, C> {
     idle: bool,
     catch: CatchUp<'r, S, C>,
     suspends: watch::Receiver<u64>,
-    /// The resumes counted when the session began: one more, and its
-    /// sockets may be dead.
+    /// The resumes counted before its connection was opened: one more, and
+    /// its sockets may be dead, a resume heard while it signed in included.
     resumed: u64,
     stop: watch::Receiver<bool>,
     /// *Watch* finding the link dead ends a command that hears nothing.
@@ -81,6 +82,7 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
         controls: &mut mpsc::UnboundedReceiver<Control>,
         w: &mut Work,
         opened: Opened<Conn>,
+        resumed: u64,
     ) -> End {
         let Opened {
             mut session,
@@ -88,7 +90,7 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
             expires_at,
         } = opened;
         let mut suspends = sh.suspends.subscribe();
-        let resumed = *suspends.borrow_and_update();
+        suspends.borrow_and_update();
         let read = session.read();
         let (gmail, idle, heard, silence) = (
             read.is_gmail(),
@@ -147,6 +149,19 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
         w: &mut Work,
         live: &mut Live<'_, S, C>,
     ) -> Next {
+        // What the user said meanwhile: turns that never rest (the copy's
+        // batches, the catch-ups between them) would else keep a stop
+        // waiting until the whole copy is done (#169).
+        loop {
+            let control = match controls.try_recv() {
+                Ok(control) => control,
+                Err(TryRecvError::Empty) => break,
+                Err(TryRecvError::Disconnected) => Control::Stop,
+            };
+            if self.control(control, w) {
+                return Next::LogOut(End::Stop);
+            }
+        }
         let sched = *self.schedule();
         let now = Instant::now();
         let state = match self.storage.run(|s| s.sync_state()).await {
@@ -208,7 +223,7 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
             CopyWait::Budget(at) | CopyWait::Disk(at) => self.clock.now() >= at,
         };
         if w.copy_more && !state.paused && copy_ready {
-            return self.copy_batch(sh, w, live, crowded).await;
+            return self.copy_batch(sh, controls, w, live, crowded).await;
         }
         if self.on_demand() {
             // Nothing more to do: the connection is closed until the
@@ -395,6 +410,7 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
     async fn copy_batch(
         &self,
         sh: &Shared<'_>,
+        controls: &mpsc::UnboundedReceiver<Control>,
         w: &mut Work,
         live: &mut Live<'_, S, C>,
         crowded: bool,
@@ -406,8 +422,11 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
             .due
             .next(live.woken_at, &sched, live.gmail, self.on_demand(), crowded);
         let (renew_at, resumed) = (live.renew_at, live.resumed);
+        // A control waiting (a stop, a catch-up asked) is read by the next
+        // turn, after this batch.
         let yield_when = || {
-            sh.woken.load(Ordering::SeqCst)
+            !controls.is_empty()
+                || sh.woken.load(Ordering::SeqCst)
                 || self.wanted.is_waiting()
                 || self.lookups.is_waiting()
                 || Instant::now() >= next_due

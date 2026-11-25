@@ -5,7 +5,8 @@
 //! hour of keeping up that changes nothing on the server; a frozen link
 //! found and a session ended with its token shown as nothing (SYNC-60);
 //! Trash's sweep (SYNC-61); an account on demand (S3); suspends and the
-//! connection limit (SYNC-51); `[UNAVAILABLE]` three times while another
+//! connection limit (SYNC-51), a resume while signing in and a stop while
+//! the copy runs (#169); `[UNAVAILABLE]` three times while another
 //! account goes on (SYNC-52, S2); a refused token (SYNC-70); offline and
 //! back (S23). Each checks the server is as it was.
 
@@ -681,6 +682,40 @@ async fn an_account_on_demand_opens_no_idle_and_ends_complete() {
     assert_eq!(bench.snapshot(), snapshot);
 }
 
+/// A stop while the copy runs ends the runner after the batch in flight,
+/// never at the copy's end: its turns between batches never rest, and the
+/// stop waited there for the whole copy (#169).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_stop_while_the_copy_runs_ends_it_after_the_batch_in_flight() {
+    const MAILS: u64 = 600;
+    let sandbox = Sandbox::new();
+    let bench = Bench::new(&sandbox, false);
+    bench.seed("INBOX", &mails(1, MAILS as u32, |_| 30_000));
+    bench.start();
+    // Slow enough that the copy is far from done when the stop comes.
+    bench
+        .proxy
+        .delay(owl_bench::Direction::ToClient, Duration::from_millis(1));
+    let wire = Wire::default();
+    let running = run(
+        &bench,
+        password(bench.proxy.addr(), Presence::Notify, &wire),
+        fast(),
+    );
+    eventually(Duration::from_secs(30), "the first bodies", || {
+        full(&bench) > 0
+    })
+    .await;
+    let asked = Instant::now();
+    running.stop().await;
+    let stored = full(&bench);
+    eprintln!(
+        "stopped {:?} after it was asked, {stored} of {MAILS} whole",
+        asked.elapsed()
+    );
+    assert!(stored < MAILS, "the stop waited for the whole copy");
+}
+
 /// SYNC-51: the proxy takes 3 connections at most; three resumes from
 /// suspend each close both connections without `LOGOUT` and open new ones:
 /// never more than 2 of ours at once, none left open.
@@ -766,6 +801,67 @@ async fn three_suspends_never_hold_more_than_two_connections() {
     })
     .await;
     assert_eq!(bench.snapshot(), snapshot);
+}
+
+/// A resume heard while a connection signs in: begun before the sleep, it
+/// is closed too, never logged out, and opened again; it stayed, and the
+/// count of connections opened after the resume never came (#169).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_resume_while_signing_in_opens_that_connection_again() {
+    let sandbox = Sandbox::new();
+    let bench = Bench::new(&sandbox, false);
+    bench.seed("INBOX", &mails(1, 10, |_| 2_000));
+    bench.start();
+    let wire = Wire::default();
+    let mut running = run(
+        &bench,
+        password(bench.proxy.addr(), Presence::Notify, &wire),
+        fast(),
+    );
+    running.up_to_date().await;
+    let idles = |conns: &[u64]| {
+        bench
+            .proxy
+            .commands()
+            .iter()
+            .any(|c| c.verb == "IDLE" && conns.contains(&c.conn))
+    };
+    eventually(Duration::from_secs(10), "IDLE", || {
+        idles(&open_conns(&bench.proxy.record()))
+    })
+    .await;
+    // The first sign-in after a resume waits, and the machine sleeps again
+    // meanwhile: heard within a few `suspend_check`s (else nothing is
+    // tested, and nothing fails).
+    bench.proxy.hold("LOGIN", "");
+    bench.clock().suspend(3_600);
+    let held = tokio::task::block_in_place(|| bench.proxy.held());
+    let before = accepted(&bench.proxy);
+    bench.clock().suspend(3_600);
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    bench.proxy.release();
+    eventually(
+        Duration::from_secs(15),
+        "the held connection closed",
+        || !open_conns(&bench.proxy.record()).contains(&held.conn),
+    )
+    .await;
+    eventually(Duration::from_secs(15), "both connections again", || {
+        let since = accepted_since(&bench.proxy, before);
+        since.len() >= 2 && idles(&since)
+    })
+    .await;
+    assert!(
+        !bench
+            .proxy
+            .commands()
+            .iter()
+            .any(|c| c.verb == "LOGOUT" && c.conn == held.conn),
+        "a LOGOUT on a connection begun before the resume"
+    );
+    running.up_to_date().await;
+    running.stop().await;
+    assert_eq!(wire.counts().most_open, 2, "{:?}", wire.counts());
 }
 
 /// The connections the proxy accepted after its first `before`.
