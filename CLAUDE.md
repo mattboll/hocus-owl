@@ -429,6 +429,53 @@ stop them by PID. After changing a program's sources, run `cargo
 programs` before the tests that start it; the full suite's command
 (`--workspace`) builds the programs itself.
 
+The package (daily-use.md, section 2) is a `.deb` built by our script
+with `dpkg-deb` and `dpkg-shlibdeps`: the release build of the five
+programs alone (no test feature), `OWL_VERSION` set to
+`<Cargo's>+<UTC time>.g<commit>`, laid out by `packaging/install.sh`
+(the five in `/usr/libexec/hocus-owl/`, `/usr/bin/hocus-owl` a link, the
+desktop file, the icons, the user unit, the one autostart entry), then
+checked by `packaging/deb/check.sh` (files and modes, each program's
+`--version`, lintian when installed). Never `dpkg -i` it on the
+developer's session: installing is the maintainer's.
+
+```sh
+set -o pipefail
+CARGO_TARGET_DIR=… ~/github/hocus-panda-tools/capped packaging/deb/build.sh   # prints the .deb
+```
+
+Each program finds the others beside the path it read at its start
+(`owl_config::program`), never `current_exe()` later. The launcher's
+icons in `packaging/icons/` are drawn by the daemon's ignored test
+`tray::pixmap::tests::launcher_icons` (run it on purpose after changing
+the drawing). `hocus-owl-daemon --session` asks the user's service
+manager for `hocus-owl.service` (`StartUnit`) and is the background
+process only without one; a second one finding the lock taken ends with
+status 3. Run as the unit (`INVOCATION_ID`), the windows it starts are
+moved into a scope of their own first. The session's bus closing stops it
+as SIGTERM does; a stop drains first (30 s): a record being sent and a
+submission signed in finish, nothing new starts (owl-sync's
+`Runner::draining`).
+
+After an upgrade (section 3.4, `src/upgrade.rs`) the background process
+replaces itself: its program's path compared with the file it runs every
+5 s, the five programs settled 2 s, the new `--version` asked; then the
+drain (2 minutes at most), the event `upgrading {version}` to every
+client, the windows gone (10 s), the open notifications written to
+`$XDG_RUNTIME_DIR/hocus-owl/handover.json`, and `execve` of the same path,
+the lock's descriptor kept (`OWL_HANDOVER_LOCK`). A window on `upgrading`
+saves its draft and runs its program again in its place (`--account
+--place [--conversation] [--draft] [--size] [--maximized]`; the
+`Desktop`'s `Relaunch` stands for `execve` in tests); an MCP server's
+`wait_for_changes` ends. Tests copy the daemon into the sandbox
+(`Sandbox::install`), start it saying an old version (`OWL_TEST_VERSION`,
+with `OWL_TEST_UPGRADE_FAST` for seconds instead of the spec's times),
+replace it as dpkg does (`Sandbox::replace`: a new file renamed over it)
+and wait for the same PID to answer the build's version
+(`Daemon::upgraded`): the daemon's `upgrade::` and `session::` (a fake
+`org.freedesktop.systemd1` on the bench's bus), `notify::an_upgrade…`,
+the window's `upgrade::`, owl-mcp's `mcp::an_upgrade…`.
+
 Adding an account is the background process's (copy.md section 11,
 window-reading.md section 8): `add_account`, signed in, surveyed, then
 the configuration and the keyring written by it alone, the survey kept in

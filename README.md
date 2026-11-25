@@ -45,9 +45,10 @@ hocus-owl's MCP server is `hocus-owl mcp --agent NAME`: it reads what
 each account's settings let agents read (in "Régler <compte>"), and
 changes nothing. To plug an agent in, run this line
 yourself, in the agent's own folder (project scope: no other Claude Code
-session gets the tools), with the absolute path of `hocus-owl`.
-hocus-owl never runs it, and never writes Claude Code's files.
+session gets the tools), with the absolute path of `hocus-owl`:
+`/usr/bin/hocus-owl` once the package is installed. hocus-owl never runs
+it, and never writes Claude Code's files.
 
 ```sh
-claude mcp add hocus-owl --scope project -- /…/hocus-owl mcp --agent secretary
+claude mcp add hocus-owl --scope project -- /usr/bin/hocus-owl mcp --agent secretary
 ```
