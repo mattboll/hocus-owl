@@ -145,7 +145,11 @@ impl FakeServer {
         id
     }
 
-    async fn close_notification(&self, id: u32, #[zbus(signal_emitter)] emitter: SignalEmitter<'_>) {
+    async fn close_notification(
+        &self,
+        id: u32,
+        #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
+    ) {
         self.calls.lock().unwrap().push(Call::Close(id));
         let _ = FakeServer::notification_closed(&emitter, id, 3).await;
     }
@@ -252,7 +256,11 @@ impl Server {
     /// The `n`-th notification sent (from 0), once it is.
     async fn nth(&self, daemon: &Daemon, n: usize) -> Notified {
         self.until(daemon, &format!("{} notifications", n + 1), |calls| {
-            calls.iter().filter(|c| matches!(c, Call::Notify(_))).count() > n
+            calls
+                .iter()
+                .filter(|c| matches!(c, Call::Notify(_)))
+                .count()
+                > n
         })
         .await;
         self.notified()[n].clone()
@@ -354,7 +362,10 @@ struct World<'s, 'b> {
 fn world<'s, 'b>(bench: &'s Bench, bus: &'b PrivateBus<'s>, addresses: &[&str]) -> World<'s, 'b> {
     let dovecot = bench.sandbox.gmail_dovecot();
     // A mail of the first copy, written to every account directly.
-    dovecot.append(INBOX, &[(mail(0, addresses, &[], "").as_slice(), now() - 600)]);
+    dovecot.append(
+        INBOX,
+        &[(mail(0, addresses, &[], "").as_slice(), now() - 600)],
+    );
     let goa = FakeGoa::start(
         bus,
         addresses
@@ -537,7 +548,7 @@ async fn a_person_s_mail_notifies_once_and_nothing_else_does() {
     let bench = Bench::new();
     let bus = bench.sandbox.bus();
     let world = world(&bench, &bus, &[TRAVAIL, PERSO, ARCHIVES]);
-    let server = Server::start(&world.bus, true).await;
+    let server = Server::start(&bus, true).await;
     let daemon = world.daemon(&bench, &[]).await;
     let user = copied(
         &daemon,
@@ -602,7 +613,11 @@ async fn a_person_s_mail_notifies_once_and_nothing_else_does() {
     up_to_date(&daemon, &user, 3).await;
     tokio::time::sleep(SETTLE).await;
     assert_eq!(server.notified().len(), 1, "{:#?}", server.calls());
-    assert_eq!(server.closed(), Vec::<u32>::new(), "a dismissed one is not ours to close");
+    assert_eq!(
+        server.closed(),
+        Vec::<u32>::new(),
+        "a dismissed one is not ours to close"
+    );
     private(&daemon);
 }
 
@@ -611,7 +626,7 @@ async fn the_mark_notifies_and_a_reply_replaces_it() {
     let bench = Bench::new();
     let bus = bench.sandbox.bus();
     let world = world(&bench, &bus, &[TRAVAIL]);
-    let server = Server::start(&world.bus, true).await;
+    let server = Server::start(&bus, true).await;
     let daemon = world.daemon(&bench, &[]).await;
     let user = copied(&daemon, &[notify("Travail", TRAVAIL)]).await;
     user.call(Request::SetAccount {
@@ -627,7 +642,9 @@ async fn the_mark_notifies_and_a_reply_replaces_it() {
     })
     .await
     .unwrap();
-    user.set_agents_rights("travail", AgentsRead::All).await.unwrap();
+    user.set_agents_rights("travail", AgentsRead::All)
+        .await
+        .unwrap();
 
     // In Cc: not important, no notification.
     let uid = world.arrives(&[mail(1, &["someone@example.com"], &[TRAVAIL], "")])[0];
@@ -669,7 +686,7 @@ async fn a_window_in_front_holds_back_and_looking_closes_its_account_s_only() {
     let bench = Bench::new();
     let bus = bench.sandbox.bus();
     let world = world(&bench, &bus, &[TRAVAIL, PERSO]);
-    let server = Server::start(&world.bus, true).await;
+    let server = Server::start(&bus, true).await;
     let daemon = world.daemon(&bench, &[]).await;
     let _user = copied(
         &daemon,
@@ -691,7 +708,10 @@ async fn a_window_in_front_holds_back_and_looking_closes_its_account_s_only() {
     assert_eq!(server.notified().len(), 1, "{:#?}", server.calls());
 
     // Behind other windows: both.
-    window.window_state(false, Some(id("travail"))).await.unwrap();
+    window
+        .window_state(false, Some(id("travail")))
+        .await
+        .unwrap();
     world.arrives(&[mail(2, &[TRAVAIL, PERSO], &[], "")]);
     server.nth(&daemon, 2).await;
     let notified = server.notified();
@@ -708,7 +728,10 @@ async fn a_window_in_front_holds_back_and_looking_closes_its_account_s_only() {
     assert_ne!(perso_again, perso.id, "another conversation");
 
     // Looking at Travail closes Travail's alone.
-    window.window_state(true, Some(id("travail"))).await.unwrap();
+    window
+        .window_state(true, Some(id("travail")))
+        .await
+        .unwrap();
     server.closes(&daemon, travail).await;
     tokio::time::sleep(SETTLE).await;
     assert_eq!(server.closed(), [travail]);
@@ -740,7 +763,7 @@ async fn read_on_the_phone_its_notification_closes() {
     let bench = Bench::new();
     let bus = bench.sandbox.bus();
     let world = world(&bench, &bus, &[TRAVAIL]);
-    let server = Server::start(&world.bus, true).await;
+    let server = Server::start(&bus, true).await;
     let daemon = world.daemon(&bench, &[]).await;
     let _user = copied(&daemon, &[notify("Travail", TRAVAIL)]).await;
     let uid = world.arrives(&[mail(1, &[TRAVAIL], &[], "")])[0];
@@ -755,7 +778,7 @@ async fn ranger_archives_what_it_showed_and_annuler_puts_it_back() {
     let bench = Bench::new();
     let bus = bench.sandbox.bus();
     let world = world(&bench, &bus, &[TRAVAIL]);
-    let server = Server::start(&world.bus, true).await;
+    let server = Server::start(&bus, true).await;
     let daemon = world.daemon(&bench, &[]).await;
     let _user = copied(&daemon, &[notify("Travail", TRAVAIL)]).await;
     let uid = world.arrives(&[mail(1, &[TRAVAIL], &[], "")])[0];
@@ -827,7 +850,7 @@ async fn dans_3_h_comes_back_tomorrow_from_an_evening_click() {
     let bench = Bench::new();
     let bus = bench.sandbox.bus();
     let world = world(&bench, &bus, &[TRAVAIL]);
-    let server = Server::start(&world.bus, true).await;
+    let server = Server::start(&bus, true).await;
     let east = evening_east();
     // East of Greenwich is negative in POSIX's TZ.
     let zone = format!("OWL{}", -east);
@@ -887,10 +910,19 @@ async fn dans_3_h_comes_back_tomorrow_from_an_evening_click() {
     let deadline = Instant::now() + PATIENCE;
     loop {
         let (mailbox, uid) = world.where_is(msgid).unwrap();
-        if !world.dovecot.flags(mailbox, uid).unwrap().contains(&keyword) {
+        if !world
+            .dovecot
+            .flags(mailbox, uid)
+            .unwrap()
+            .contains(&keyword)
+        {
             break;
         }
-        assert!(Instant::now() < deadline, "the label stays\n{}", daemon.log());
+        assert!(
+            Instant::now() < deadline,
+            "the label stays\n{}",
+            daemon.log()
+        );
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
     let records = journal(&bench, "travail");
@@ -931,7 +963,7 @@ async fn a_click_opens_the_conversation_with_the_compositor_s_token() {
     let bench = Bench::new();
     let bus = bench.sandbox.bus();
     let world = world(&bench, &bus, &[TRAVAIL]);
-    let server = Server::start(&world.bus, true).await;
+    let server = Server::start(&bus, true).await;
     let (program, log) = window_program(&bench);
     let daemon = world
         .daemon(&bench, &[("OWL_TEST_WINDOW", program.to_str().unwrap())])
@@ -980,7 +1012,7 @@ async fn five_at_once_make_one_without_buttons() {
     let bench = Bench::new();
     let bus = bench.sandbox.bus();
     let world = world(&bench, &bus, &[TRAVAIL]);
-    let server = Server::start(&world.bus, true).await;
+    let server = Server::start(&bus, true).await;
     let daemon = world.daemon(&bench, &[]).await;
     let _user = copied(&daemon, &[notify("Travail", TRAVAIL)]).await;
     world.proxy.freeze();
@@ -1023,7 +1055,7 @@ async fn without_a_server_nothing_waits_and_sigterm_closes_what_is_open() {
     tokio::time::sleep(SETTLE).await;
 
     // A server without buttons appears: what came before is not queued.
-    let server = Server::start(&world.bus, false).await;
+    let server = Server::start(&bus, false).await;
     tokio::time::sleep(SETTLE).await;
     assert_eq!(server.calls(), []);
     world.arrives(&[mail(2, &[TRAVAIL], &[], "")]);
@@ -1039,7 +1071,7 @@ async fn without_a_server_nothing_waits_and_sigterm_closes_what_is_open() {
     // Gone, then back: the next mail goes to the new one.
     let (calls, next) = server.stop().await;
     tokio::time::sleep(SETTLE).await;
-    let server = Server::again(&world.bus, true, calls, next).await;
+    let server = Server::again(&bus, true, calls, next).await;
     tokio::time::sleep(SETTLE).await;
     world.arrives(&[mail(3, &[TRAVAIL], &[], "")]);
     let third = server.nth(&daemon, 1).await;

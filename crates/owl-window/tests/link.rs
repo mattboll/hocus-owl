@@ -110,7 +110,9 @@ async fn a_second_hocus_owl_shows_the_first_and_ends() {
     };
     assert!(status.success(), "{status}");
     link.until(|e| match e {
-        LinkEvent::Event(event) => matches!(**event, Event::Show { account: None, .. }).then_some(()),
+        LinkEvent::Event(event) => {
+            matches!(**event, Event::Show { account: None, .. }).then_some(())
+        }
         _ => None,
     })
     .await;

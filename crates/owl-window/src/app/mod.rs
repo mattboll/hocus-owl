@@ -775,9 +775,7 @@ impl Window {
         Task::perform(
             async move {
                 let newest = store
-                    .try_read(move |r| {
-                        r.conversation_for(conversation, &owl_store::Audience::User)
-                    })
+                    .try_read(move |r| r.conversation_for(conversation, &owl_store::Audience::User))
                     .await
                     .ok()
                     .flatten()

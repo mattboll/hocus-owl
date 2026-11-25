@@ -35,14 +35,20 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    let account = match account.map(|id| AccountId::try_from(id.to_owned())).transpose() {
+    let account = match account
+        .map(|id| AccountId::try_from(id.to_owned()))
+        .transpose()
+    {
         Ok(account) => account,
         Err(e) => {
             eprintln!("hocus-owl-window: {e}");
             return ExitCode::from(2);
         }
     };
-    let conversation = match conversation.map(|c| ConversationId::try_from(c.to_owned())).transpose() {
+    let conversation = match conversation
+        .map(|c| ConversationId::try_from(c.to_owned()))
+        .transpose()
+    {
         Ok(conversation) => conversation,
         Err(e) => {
             eprintln!("hocus-owl-window: {e}");

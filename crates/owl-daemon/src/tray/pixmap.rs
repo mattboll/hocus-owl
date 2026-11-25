@@ -253,10 +253,18 @@ mod tests {
         let pixels = badge(colour);
         assert_eq!(pixels.len(), (BADGE * BADGE) as usize);
         assert_eq!(at(&pixels, BADGE, 0, 0)[3], 0, "a rounded corner");
-        assert_eq!(at(&pixels, BADGE, 24, 2), [0x8F, 0xB3, 0xFF, 255], "the tile");
+        assert_eq!(
+            at(&pixels, BADGE, 24, 2),
+            [0x8F, 0xB3, 0xFF, 255],
+            "the tile"
+        );
         // The right eye's ring, at (11.2, 11) of the owl's 24 units.
         let [r, g, b, a] = at(&pixels, BADGE, 23, 22);
-        assert!(r < 0x30 && g < 0x30 && b < 0x40 && a == 255, "{:?}", [r, g, b, a]);
+        assert!(
+            r < 0x30 && g < 0x30 && b < 0x40 && a == 255,
+            "{:?}",
+            [r, g, b, a]
+        );
     }
 
     #[test]

@@ -329,13 +329,14 @@ fn the_record_named_is_undone_not_the_latest() {
     let undone = store.undo_record(&user(), &TIDY, archived).unwrap();
     assert_eq!(undone.record, archived);
     assert!(matches!(undone.how, UndoneHow::Reversed(_)));
-    assert_eq!(views(&store, 2), [INBOX_UNREAD, INBOX_READ], "the read kept");
+    assert_eq!(
+        views(&store, 2),
+        [INBOX_UNREAD, INBOX_READ],
+        "the read kept"
+    );
     let again = store.undo_record(&user(), &TIDY, archived).unwrap_err();
     assert!(
-        matches!(
-            again,
-            GestureError::Refused(Refusal::NothingToUndo { .. })
-        ),
+        matches!(again, GestureError::Refused(Refusal::NothingToUndo { .. })),
         "{again:?}"
     );
     // Annuler without a name still takes the latest.

@@ -54,7 +54,8 @@ pub struct Telling {
     /// To tell, newest first: their new mail is done with.
     pub tell: Vec<ToTell>,
     /// Conversations whose newest new mail has no verdict yet (its body
-    /// not here): left for a later look, by that mail.
+    /// not here), by that mail: left for a later look, and every other
+    /// with them, so mail that came together is told together.
     pub waiting: Vec<LocalId>,
     /// Of the conversations asked about, those that no longer need the
     /// user: read, out of the inbox, no longer important.
@@ -95,7 +96,7 @@ impl Store {
                 r.get(0)
             })
             .map_err(err("reading the rules' version"))?;
-        let (important, fresh) = unread_important(&tx, since)?;
+        let Unread { important, fresh } = unread_important(&tx, since)?;
         // New mail by conversation, unread in the inbox.
         let mut by_conversation: BTreeMap<i64, Vec<LocalId>> = BTreeMap::new();
         for (c, id) in fresh {
@@ -109,8 +110,7 @@ impl Store {
                 Some(at) if at >= since && marks.back_planned.is_some() => at,
                 _ => continue,
             };
-            if marks.back_elsewhere || !important.contains(&c) || by_conversation.contains_key(&c)
-            {
+            if marks.back_elsewhere || !important.contains(&c) || by_conversation.contains_key(&c) {
                 continue;
             }
             let told: Option<i64> = tx
@@ -163,6 +163,13 @@ impl Store {
                 None => done_with.extend(rows.iter().map(|r| r.id)),
             }
         }
+        // Mail that came together is told together (many at once, one
+        // notification): while some of it waits for its body, the rest
+        // waits with it.
+        if !telling.waiting.is_empty() {
+            telling.tell.clear();
+            done_with.clear();
+        }
         for id in &done_with {
             tx.execute(
                 "UPDATE messages SET notified_at = ?2 WHERE id = ?1",
@@ -190,13 +197,17 @@ impl Store {
     }
 }
 
-/// The conversations unread in the inbox that are important, as the rows
-/// and the tray see them (gestures not sent yet included); and the
-/// messages among their unread inbox mail not done with since `since`.
-fn unread_important(
-    db: &Connection,
-    since: i64,
-) -> Result<(HashSet<i64>, Vec<(i64, LocalId)>), StoreError> {
+/// The inbox's unread mail, as a look reads it.
+struct Unread {
+    /// The conversations unread in the inbox that are important, as the
+    /// rows and the tray see them (gestures not sent yet included).
+    important: HashSet<i64>,
+    /// The unread inbox mail not done with, by conversation.
+    fresh: Vec<(i64, LocalId)>,
+}
+
+/// The inbox's unread mail, its new mail since `since`.
+fn unread_important(db: &Connection, since: i64) -> Result<Unread, StoreError> {
     let Built { ctes, bind } = build(db, &inbox_unread(), None, snapshot_now(db)?)?;
     let mark = Mark::read(db)?.conversation("u.c");
     let sql = format!(
@@ -221,10 +232,12 @@ fn unread_important(
         .prepare(&sql)
         .map_err(StoreError::sqlite("reading the new mail"))?;
     let fresh = statement
-        .query_map(params_from_iter(&bind), |r| Ok((r.get(0)?, LocalId(r.get(1)?))))
+        .query_map(params_from_iter(&bind), |r| {
+            Ok((r.get(0)?, LocalId(r.get(1)?)))
+        })
         .and_then(|rows| rows.collect())
         .map_err(StoreError::sqlite("reading the new mail"))?;
-    Ok((important, fresh))
+    Ok(Unread { important, fresh })
 }
 
 /// Sprint 4's `in:inbox is:unread`.

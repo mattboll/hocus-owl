@@ -32,7 +32,7 @@ use tokio::sync::{mpsc, oneshot};
 use tokio::time::Instant;
 use zbus::export::futures_core::Stream;
 
-use crate::daemon::Daemon;
+use crate::daemon::{Daemon, read};
 use crate::tray::pixmap;
 use crate::windows::Showing;
 use bus::{Icon, Present, ServerProxy};
@@ -296,7 +296,13 @@ impl Notifier {
     }
 
     fn next_timer(&self) -> Option<Instant> {
-        let waiting = self.waiting.values().map(|since| *since + WAIT_FOR_BODY);
+        // Never sooner than a look after the last: a store that fails to
+        // answer is not asked in a loop.
+        let earliest = self.last_pass.map(|at| at + EVERY);
+        let waiting = self
+            .waiting
+            .values()
+            .map(|since| (*since + WAIT_FOR_BODY).max(earliest.unwrap_or(*since)));
         let closing = self.closing.iter().map(|(at, _)| *at);
         self.pass_at.into_iter().chain(waiting).chain(closing).min()
     }
@@ -477,7 +483,14 @@ impl Notifier {
         }
     }
 
-    async fn send(&mut self, note: &Note, replaces: u32, icon: &Icon, opens: bool, shown: Shown) -> Option<u32> {
+    async fn send(
+        &mut self,
+        note: &Note,
+        replaces: u32,
+        icon: &Icon,
+        opens: bool,
+        shown: Shown,
+    ) -> Option<u32> {
         let (Some(desktop), Some(present)) = (&self.desktop, &self.present) else {
             return None;
         };
@@ -560,11 +573,14 @@ impl Notifier {
         let token = self.tokens.remove(&id);
         tracing::info!(account = %shown.account(), id, action, "a notification's action");
         match (action, shown) {
-            (key::OPEN, Shown::Conversation {
-                account,
-                conversation,
-                ..
-            }) => {
+            (
+                key::OPEN,
+                Shown::Conversation {
+                    account,
+                    conversation,
+                    ..
+                },
+            ) => {
                 self.daemon.windows.show(Showing {
                     account: Some(account.clone()),
                     conversation: Some(conversation),
@@ -594,7 +610,9 @@ impl Notifier {
             }
             (key::UNDO, Shown::Undo { account, record }) => {
                 self.close(id).await;
-                if let Err(problem) = crate::gestures::undo_record(&self.daemon, &account, record).await {
+                if let Err(problem) =
+                    crate::gestures::undo_record(&self.daemon, &account, record).await
+                {
                     tracing::warn!(account = %account, record = record.0, code = problem.code, "a notification's Annuler refused");
                 }
             }
@@ -604,11 +622,20 @@ impl Notifier {
 
     /// "Dans 3 h" or "Ranger": the user's gesture on the messages shown,
     /// then the short notification with its Annuler.
-    async fn button(&mut self, action: &str, account: &AccountId, messages: Vec<LocalId>, body: &str) {
+    async fn button(
+        &mut self,
+        action: &str,
+        account: &AccountId,
+        messages: Vec<LocalId>,
+        body: &str,
+    ) {
         let now = wall_now();
         let (gesture, until) = if action == key::LATER {
             let until = said::in_three_hours(now);
-            (Gesture::on_messages(GestureKind::Later, messages).until(until), Some(until))
+            (
+                Gesture::on_messages(GestureKind::Later, messages).until(until),
+                Some(until),
+            )
         } else {
             (Gesture::on_messages(GestureKind::Archive, messages), None)
         };
@@ -623,13 +650,11 @@ impl Notifier {
             Some(until) => said::back(until, now, body, self.lang),
             None => said::archived(body, self.lang),
         };
-        let colour = self
-            .daemon
-            .every_account()
-            .0
-            .into_iter()
-            .find(|(a, _)| &a.id == account)
-            .map(|(a, _)| a.colour.as_str().to_owned())
+        let colour = read(&self.daemon.config)
+            .accounts
+            .iter()
+            .find(|a| &a.id == account)
+            .map(|a| a.colour.as_str().to_owned())
             .unwrap_or_default();
         let icon = self.icon(&colour);
         let shown = Shown::Undo {
@@ -722,7 +747,9 @@ async fn sleep_until(at: Option<Instant>) {
 /// The stream's next item; never, without a stream.
 async fn next<S: Stream + Unpin>(stream: &mut Option<S>) -> Option<S::Item> {
     match stream {
-        Some(stream) => std::future::poll_fn(|cx| std::pin::Pin::new(&mut *stream).poll_next(cx)).await,
+        Some(stream) => {
+            std::future::poll_fn(|cx| std::pin::Pin::new(&mut *stream).poll_next(cx)).await
+        }
         None => std::future::pending().await,
     }
 }

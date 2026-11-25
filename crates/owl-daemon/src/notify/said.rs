@@ -49,7 +49,10 @@ pub fn conversation(told: &ToTell, account: Option<&str>, lang: Lang) -> Note {
         body: subject(told),
         buttons: vec![
             (key::LATER, owl_words::notify::LATER.get(lang).to_owned()),
-            (key::ARCHIVE, owl_words::notify::ARCHIVE.get(lang).to_owned()),
+            (
+                key::ARCHIVE,
+                owl_words::notify::ARCHIVE.get(lang).to_owned(),
+            ),
         ],
         transient: false,
     }
@@ -115,11 +118,7 @@ pub fn back(until: i64, now: i64, body: &str, lang: Lang) -> Note {
 
 /// After "Ranger": "Lue et rangée", the subject, Annuler.
 pub fn archived(body: &str, lang: Lang) -> Note {
-    undo_note(
-        owl_words::notify::ARCHIVED.get(lang).to_owned(),
-        body,
-        lang,
-    )
+    undo_note(owl_words::notify::ARCHIVED.get(lang).to_owned(), body, lang)
 }
 
 fn undo_note(summary: String, body: &str, lang: Lang) -> Note {
@@ -195,8 +194,15 @@ mod tests {
         assert_eq!(alone.summary, "Gérard Lenoir");
         assert_eq!(alone.buttons[0].1, "In 3 h");
 
-        let secret = conversation(&told("Banque", "Votre code : 4521", true), None, Lang::French);
-        assert_eq!((secret.summary.as_str(), secret.body.as_str()), ("Banque", ""));
+        let secret = conversation(
+            &told("Banque", "Votre code : 4521", true),
+            None,
+            Lang::French,
+        );
+        assert_eq!(
+            (secret.summary.as_str(), secret.body.as_str()),
+            ("Banque", "")
+        );
 
         let long = told("Ada", &"a".repeat(300), false);
         assert_eq!(subject(&long).chars().count(), 120);

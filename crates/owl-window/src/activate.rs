@@ -68,7 +68,11 @@ impl Dispatch<XdgActivationV1, ()> for Quiet {
     }
 }
 
-fn on_wayland(display: NonNull<c_void>, surface: NonNull<c_void>, token: &str) -> Result<(), String> {
+fn on_wayland(
+    display: NonNull<c_void>,
+    surface: NonNull<c_void>,
+    token: &str,
+) -> Result<(), String> {
     // SAFETY: `display` is winit's `wl_display`, alive while its window
     // is, which iced holds for the length of this call; a foreign display
     // is never closed by the backend made of it.

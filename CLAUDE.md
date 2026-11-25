@@ -482,6 +482,24 @@ watcher on the bench's bus; the owl's pixmaps as PNG files, to look at:
 `OWL_SHOTS=/tmp/shots cargo nextest run -p owl-daemon tray::pixmap
 --run-ignored only`.
 
+Notifications for important mail (daily-use.md section 1, `src/notify/`)
+go to `org.freedesktop.Notifications` on the same bus, followed by its
+name's owner (none: nothing goes out, nothing is queued). The store says
+what to tell (`Store::take_to_tell`: important, unread in the inbox, new
+mail stored by keeping up (`put_arrived`) under a day old, or a Plus tard
+return; each message's `notified_at` set in the same commit, migration
+0010); the notifier, on the event loop at most once a second after the
+stores change, holds back an account not "Me prévient" or one a focused
+window shows (`window_state`, the window's), groups more than three, and
+closes an account's when he looks, a conversation's when it is done, all
+at SIGTERM. Its buttons are the user's gestures through `gestures::users`
+(the journal, the sender), Annuler `Store::undo_record`; a click shows the
+window with the conversation and the compositor's token (`show`, or
+`--conversation` and `XDG_ACTIVATION_TOKEN`; the window's `activate.rs`).
+Its tests are the daemon's `notify::`, with a fake server on the bench's
+bus (`click`, `action`, `dismiss`, `stop`), on Dovecot through the Gmail
+layer; the store's `notify::`; the window's `notify::`.
+
 Each open account has a sync in the background process (`src/syncing.rs`,
 copy.md section 10): from the user's go (`start_copy`), `Runner::keep_up`
 hands the account to owl-sync's `Runner`, on the event loop's own thread

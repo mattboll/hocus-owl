@@ -11,7 +11,9 @@ use owl_link::{
     UndoAnswer, Unread, VERSION, Welcome, WireStatus, answer_as, code,
 };
 use owl_link::{DesktopAccount, DesktopAccountsAnswer, GoogleKind, SurveyEvent};
-use owl_link::{DraftEvent, DraftFieldsLine, NotificationsStatus, OutboxAction, OutboxEvent, Person};
+use owl_link::{
+    DraftEvent, DraftFieldsLine, NotificationsStatus, OutboxAction, OutboxEvent, Person,
+};
 use owl_types::{
     AccountId, Actor, AgentName, AgentsDo, ConversationId, DraftId, DraftMode, DraftState, Gesture,
     GestureKind, LocalId, OutboxId, OutboxState, Reason, ThreadId,

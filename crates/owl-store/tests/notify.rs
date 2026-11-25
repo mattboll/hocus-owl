@@ -11,9 +11,7 @@ use std::collections::HashSet;
 use std::time::Instant;
 
 use owl_facts::{Auth, Deception, Facts};
-use owl_store::{
-    Apart, ConversationId, Content, NOTIFY_WITHIN, Pace, Store, Telling, ToTell, Who,
-};
+use owl_store::{Apart, Content, ConversationId, NOTIFY_WITHIN, Pace, Store, Telling, ToTell, Who};
 use owl_types::{Actor, AgentName, Gesture, GestureKind, LocalId, Origin};
 
 use crate::common::{Bench, Mail};
@@ -62,7 +60,11 @@ fn put(store: &mut Store, n: u64, kind: Kind, new: bool) -> LocalId {
         Vec::new()
     };
     message.apart = Apart {
-        reasons: if kind.secret { owl_types::apart::SECRET } else { 0 },
+        reasons: if kind.secret {
+            owl_types::apart::SECRET
+        } else {
+            0
+        },
         version: 1,
     };
     message.facts = Some(Facts {
@@ -160,7 +162,10 @@ fn a_person_s_new_mail_is_told_once_the_copy_s_never() {
     let bench = Bench::new();
     let mut store = open(&bench);
     let copied = put(&mut store, 1, DIRECT, false);
-    assert!(notified_at(&bench, copied).is_some(), "the copy's: done with");
+    assert!(
+        notified_at(&bench, copied).is_some(),
+        "the copy's: done with"
+    );
     assert_eq!(take(&mut store), Telling::default());
 
     let new = put(&mut store, 2, DIRECT, true);
@@ -255,14 +260,21 @@ fn a_mail_waits_for_its_verdict_and_a_secret_shows_its_sender_only() {
         },
         true,
     );
+    // Whole, but come with it: told with it.
+    let with = put(&mut store, 3, DIRECT, true);
     let telling = take(&mut store);
-    assert_eq!((telling.tell.len(), telling.waiting.clone()), (0, vec![headers]));
+    assert_eq!(
+        (telling.tell.len(), telling.waiting.clone()),
+        (0, vec![headers])
+    );
     assert_eq!(notified_at(&bench, headers), None, "not done with");
-    // Waited long enough: told, without its subject.
+    assert_eq!(notified_at(&bench, with), None, "not done with");
+    // Waited long enough: told, without its subject; the other with it.
     let waited = HashSet::from([headers]);
     let telling = store.take_to_tell(now(), &waited, &[]).unwrap();
-    assert_eq!(told(&telling), [headers]);
-    assert!(telling.tell[0].apart);
+    assert_eq!(told(&telling), [with, headers]);
+    assert!(telling.tell[1].apart);
+    assert!(!telling.tell[0].apart);
 
     let secret = put(
         &mut store,

@@ -374,11 +374,13 @@ impl List {
     /// list shows one.
     pub fn open_from_outside(&mut self, opened: Opened) -> Task<Message> {
         self.opened = Some(opened);
-        let row = self.items.iter().position(|item| match item {
+        let row = self.items.iter().position(|item| {
+            match item {
             Item::Row(n) => self.listing.entries.get(*n).is_some_and(|e| {
                 matches!(e.kind, EntryKind::Conversation { id, .. } if id == opened.conversation)
             }),
             _ => false,
+        }
         });
         match row {
             Some(at) => {
