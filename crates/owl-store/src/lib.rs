@@ -18,6 +18,7 @@ mod journal;
 mod keeping;
 mod ledger;
 mod lists;
+mod notify;
 mod query;
 mod read;
 mod reader;
@@ -58,6 +59,7 @@ pub use lists::{
     Searched,
 };
 pub use owl_types::{ConversationId, ThreadId};
+pub use notify::{NOTIFY_WITHIN, Telling, ToTell};
 pub use query::{Audience, Conversation, Cursor, MAX_PAGE, PAGE, Results};
 pub use read::MessageState;
 pub use reader::{Reader, Trust};

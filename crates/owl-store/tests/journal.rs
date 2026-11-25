@@ -315,6 +315,33 @@ fn an_undone_waiting_record_leaves_nothing_to_send() {
     );
 }
 
+/// A notification's Annuler (daily-use.md, section 1.4) undoes the record
+/// it names, not the latest; once undone, nothing more.
+#[test]
+fn the_record_named_is_undone_not_the_latest() {
+    let bench = Bench::new();
+    let mut store = bench.open();
+    seed(&bench, &[INBOX_UNREAD, INBOX_UNREAD]);
+    let archived = record(&mut store, &user(), GestureKind::Archive, &[1]);
+    send(&mut store, archived);
+    let read = record(&mut store, &user(), GestureKind::MarkRead, &[2]);
+
+    let undone = store.undo_record(&user(), &TIDY, archived).unwrap();
+    assert_eq!(undone.record, archived);
+    assert!(matches!(undone.how, UndoneHow::Reversed(_)));
+    assert_eq!(views(&store, 2), [INBOX_UNREAD, INBOX_READ], "the read kept");
+    let again = store.undo_record(&user(), &TIDY, archived).unwrap_err();
+    assert!(
+        matches!(
+            again,
+            GestureError::Refused(Refusal::NothingToUndo { .. })
+        ),
+        "{again:?}"
+    );
+    // Annuler without a name still takes the latest.
+    assert_eq!(store.undo(&user(), &TIDY).unwrap().record, read);
+}
+
 /// The child [`a_writer_killed_between_record_and_apply_resumes_once`]
 /// starts and kills: records one gesture, killed right after its record's
 /// commit.

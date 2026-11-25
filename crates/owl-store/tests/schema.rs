@@ -1015,6 +1015,45 @@ fn a_v8_store_with_sprint_6_records_migrates_to_v9_and_keeps_them() {
     }
 }
 
+/// Migration 0010 (#139) on a v9 store with rows: every row kept, and
+/// every message done with as far as notifications go, so the first start
+/// after the update tells nothing old.
+#[test]
+fn a_v9_store_migrates_to_v10_and_notifies_nothing_old() {
+    let bench = Bench::new();
+    let mut sql = v1_store(&bench);
+    assert_eq!(migrate(&mut sql, &MIGRATIONS[..9]).unwrap(), 9);
+    let before = dump(&sql);
+    for (table, _) in &before {
+        if !table.starts_with("fts_") {
+            sql.execute_batch(&format!(
+                "CREATE TEMP TABLE {table}_v1_columns AS SELECT * FROM {table} WHERE 0"
+            ))
+            .unwrap();
+        }
+    }
+
+    drop(Store::open(&bench.dir, &bench.account, Options::default()).unwrap());
+    let version: i64 = sql
+        .query_row("PRAGMA user_version", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(version, LATEST);
+    assert_eq!(dump_as(&sql, &before), before, "a v9 row changed");
+    let (messages, done): (i64, i64) = sql
+        .query_row(
+            "SELECT count(*), count(notified_at) FROM messages",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    assert!(messages > 0);
+    assert_eq!(done, messages);
+    let check: String = sql
+        .query_row("PRAGMA integrity_check", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(check, "ok");
+}
+
 #[test]
 fn a_reader_opens_while_the_writer_writes() {
     let bench = Bench::new();
