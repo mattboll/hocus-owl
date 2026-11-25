@@ -201,7 +201,8 @@ agent's record not yet sent; so does taking a right back in one account
 ("do" from "tidy" back to "read", or "read" to nothing), for that account.
 
 Records are kept for diagnosis and never shown as a list (needs §6.2);
-pruning them is Sprint 8's.
+Sprint 8 prunes them 30 days after they end, keeping every record still
+needed ([daily-use](daily-use.md) section 11).
 
 ## 4. What the window shows, in place
 
@@ -249,7 +250,8 @@ filler).
 
 **Annuler and `z`** undo the account's most recent record not undone,
 whoever made it, skipping openings and returns: **at any time, one per
-press** (Sprint 2's rule, confirmed), the toast saying what was undone
+press** (Sprint 2's rule, confirmed; within 30 days once Sprint 8 prunes
+ended records, [daily-use](daily-use.md) section 11), the toast saying what was undone
 ("Annulé : 4 conversations rangées par secretaire"), so nothing is
 undone blind. A record still
 waiting is cancelled; one sent is reversed as section 2 says. Undo is
@@ -705,8 +707,8 @@ shows Sprint 5 plus this spec, and changes:
 | What | When |
 |---|---|
 | The composer, drafts, agents' drafts, "Aussi préparer des brouillons" | Sprint 7 |
-| Notifications' "Plus tard" and "Ranger" buttons, quiet hours | Sprint 8 |
-| Pruning the journal and the change feed | Sprint 8 |
+| Notifications' "Plus tard" and "Ranger" buttons, quiet hours | Sprint 8: [daily-use](daily-use.md) section 1; quiet hours dropped (2026-11-25) |
+| Pruning the journal and the change feed | Sprint 8: [daily-use](daily-use.md) section 11 |
 | A script in the user's Google account bringing Plus tard back while the computer is off (needs §5) | when asked |
 | Labels for the user in the window (he does not use them); labels on plain servers (keywords) | when asked |
 | "Ce qui attend" (the inbox stays by date) | when asked |

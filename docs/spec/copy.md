@@ -506,7 +506,7 @@ Gmail's web page unchanged.
 | "Ajouter un compte", "Avant de copier", the copy panel, the sign-in prompt, Junk bodies fetched when opened, the renderer's visible text | Sprint 5 |
 | Sending gestures (their own path past the guard), `UNCHANGEDSINCE` | Sprint 6 |
 | Drafts: APPEND, then the old version `UID MOVE`d to `\Trash`, never `\Deleted` + `EXPUNGE` (spike 7) | Sprint 7 |
-| Pruning replaced draft versions and old Junk headers | Sprints 7, 8 |
+| Pruning replaced draft versions and old Junk headers | Sprint 8: [daily-use](daily-use.md) section 11 (draft versions pruned; Junk headers kept, its choice 10) |
 | `COMPRESS=DEFLATE`, once the guard reads inside it and Gmail's counting is known; TNEF, uuencode, `Thread-Index`, OCR | later |
 
 ## Choices, confirmed

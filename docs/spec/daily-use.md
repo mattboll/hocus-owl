@@ -5,18 +5,26 @@ choices are the maintainer's (2026-11-24, "Choices, confirmed" at the
 end). Sections 2, **The package** (#137), and 3, **Starting with the
 session, and after an upgrade** (#138), one lot: approved, their
 choices the maintainer's (2026-11-25, "Choices, confirmed (sections 2
-and 3)"). The sprint's other sections (a sign-in that expires for S4,
-pruning the journal and the change feed)
-come with #136, with the mockup's "Au Sprint 8" view and the sprint's
-tickets.
+and 3)"). Sections 1 to 3 are coded. Sections 4 to 13 (#136, 2026-11-25),
+**proposed** for the maintainer's approval with the mockup's "Au Sprint
+8" view, their questions in "Choices to confirm (sections 4 to 12)": a
+sign-in that expires (4, S4, #141), a send stuck while the window is
+closed (5, #142), `mailto:` links and the desktop's handler (6, #143),
+the owl's dot saying what is new (7, #132), the owl at small sizes (8,
+#82), tooltips (9, #130), Tab in the composer (10, #131), pruning (11,
+#144), the test account and the acceptance (12, #145), the mockup (13).
+Quiet hours and focus (S11) were dropped on 2026-11-25. Tickets:
+[sprint-8-tickets.md](sprint-8-tickets.md).
 
-The reference for section 1 is the mockup
-([mockups/index.html](../../mockups/index.html)): its "Complète (v1)"
-view, scenario S5's steps and S32's account sheet. Built on
+The reference for the visible sections is the mockup
+([mockups/index.html](../../mockups/index.html)): its "Au Sprint 8"
+view (section 13), and "Complète (v1)" for section 1. Built on
 [window-reading](window-reading.md) (the tray, an account's three modes,
-the window's link), [triage](triage.md) (gestures, the journal, undo,
-Plus tard, important) and [copy](copy.md) (keeping up), which it extends
-and does not redesign. Needs §2 (B1), §4 (S3, S5–S9), §5 ("Notifications").
+its states and sign-in, the window's link), [triage](triage.md)
+(gestures, the journal, undo, Plus tard, important), [writing](writing.md)
+(the composer, the outbox) and [copy](copy.md) (signing in, keeping up),
+which it extends and does not redesign. Needs §2 (B1), §4 (S3–S9, S20,
+S34), §5 ("Notifications"), §6.
 
 ## 1. Notifications
 
@@ -362,7 +370,9 @@ Its name, `hocus-owl.desktop`, is the window's Wayland app id
 (`APP_ID`) and the notifications' `desktop-entry` hint (section 1.3), so
 the desktop ties the window, its notifications and its launcher entry
 together. `Exec=hocus-owl` shows the open window or starts one (as
-today). No `MimeType` (`mailto:` is not handled yet). `Name` stays
+today). No `MimeType` (`mailto:` is not handled yet). **Amended by
+section 6.3**: `Exec=hocus-owl %u`, so a `mailto:` link reaches it, and
+still no `MimeType`. `Name` stays
 "hocus-owl" while the shown name is undecided (roadmap, "What runs
 alongside").
 
@@ -634,7 +644,7 @@ budget and pause kept). What an upgrade adds:
 | Copy, catch-up, rescan, extraction | no new step; the step running ends; resumed by the new process |
 | A sign-in attempt held (window-reading.md section 8) | waited for until used or forgotten (its 30 minutes): it lives in memory and with the window's connection |
 | Drafts | saved by the window before it leaves (section 3.6); the writer commits them before stopping |
-| Notifications, the tray's "new" | handed over: the open notifications' ids (with their account and conversation, no subject) and each account's "new since" written to `$XDG_RUNTIME_DIR/hocus-owl/handover.json` (0600) just before `execve`, read and removed by the new program; ignored when older than a minute or when the notification server's owner changed. Section 1.5's "closed when it stops" is for a stop, not an upgrade |
+| Notifications, the tray's "new" | handed over: the open notifications' ids (with their account and conversation, no subject) and each account's "new since" (**amended by section 7.2**: the store keeps it, `meta.looked_at`; not handed over) written to `$XDG_RUNTIME_DIR/hocus-owl/handover.json` (0600) just before `execve`, read and removed by the new program; ignored when older than a minute or when the notification server's owner changed. Section 1.5's "closed when it stops" is for a stop, not an upgrade |
 | The tray | its icon goes for the second of the exec and comes back |
 
 `hocus-owl status` says a drain while it lasts ("Restarting into
@@ -766,6 +776,636 @@ composer open, `dpkg -i` of a newer package ends with the new version in
 `hocus-owl status`, the window back on the same place with its draft,
 the send gone once, the gesture on Gmail; `journalctl --user -u
 hocus-owl` holds the background process's lines.
+
+## 4. A sign-in that expires (S4)
+
+Google refuses a token, GNOME's account asks for attention, an app
+password was revoked: the account stops its network work (copy.md
+section 5, SYNC-70) and the window says it in words (window-reading.md
+section 10). What Sprint 5 left for this sprint: being told **with the
+window closed**, getting back in without hunting for the right screen,
+and the account coming back by itself when GNOME's account is fixed.
+Nothing the user did meanwhile is lost (#141).
+
+| Scenario | What this section gives it |
+|---|---|
+| S4 | A notification names the account in plain words and offers "Se reconnecter"; the owl says it too; what waits leaves once signed in |
+
+### 4.1 When it is told
+
+One notification when an account **enters** *needs sign-in* (copy.md
+section 5's reasons: `goa_attention`, `goa_missing`, `goa_mail_off`,
+`password_refused`, `app_password_required`; and the submission server
+refusing the sign-in twice, writing.md section 6), and:
+
+- the account is "Me prévient", **or** something of the user's waits on
+  it: a gesture recorded and not sent, a send `held` or `queued`. An
+  account "Dans la fenêtre seulement" or "À la demande" with nothing
+  waiting says it in the window only (S3: it never interrupts);
+- no window is focused on that account (its banner says it there:
+  section 1.1, rule 4's reason).
+
+**Once per episode**, from entering *needs sign-in* to being signed in
+again. A restart of the background process that finds the account still
+refused tells it once more (a reminder per session, as at each login);
+an upgrade does not (the episode and the id are handed over, section
+3.5). `unavailable`
+(no GNOME accounts here) is a set-up, not an expiry: the window only.
+
+### 4.2 What it shows
+
+| Field | Value |
+|---|---|
+| `summary` | "<Perso> : à reconnecter" |
+| `body` | the reason in the catalogue's words, naming no address: "Google demande de te reconnecter, dans les comptes en ligne de GNOME." · "Le compte n'est plus dans les comptes en ligne de GNOME." · "Le courrier est coupé pour ce compte dans les comptes en ligne de GNOME." · "Gmail a refusé son mot de passe d'application." · "Gmail demande un mot de passe d'application."; then, when something waits, "1 message et 2 gestes attendent." ("Gmail" only for a Gmail account, else "le serveur") |
+| `actions` | `default` and `reconnect` "Se reconnecter": both open the window on that account with its reconnecting sheet (window-reading.md section 8, step 1 for that account) |
+| icon, hints | section 1.3's: the owl on the account's colour; `category` `network.error`; `urgency` 1; `transient` false; `desktop-entry` |
+
+**Closed** when the account signs in again, when he looks at that
+account (section 1.5: its banner then says it), when the account is
+removed or turned "À la demande" with nothing waiting, and when the
+background process stops.
+
+### 4.3 The owl
+
+The tooltip's line for that account says "<Perso> : à reconnecter". The
+dot turns **amber** (the window's warning colour) while an account that
+would notify (section 4.1) needs signing in and no new important mail
+makes it red (section 7). Red wins: another account's important new
+mail is the more urgent.
+
+### 4.4 Back by itself
+
+- **GNOME's accounts**: the background process follows the account's
+  object on GNOME's bus (`PropertiesChanged` on `org.gnome.OnlineAccounts.Account`:
+  `AttentionNeeded`, `MailDisabled`; `InterfacesAdded` for an account
+  added with that address, the dots rule). When the reason clears, it
+  signs in **once**, as `reconnect` does. Accepted: the account goes on
+  where it was (the copy, IDLE, the sender), the notification closes,
+  and nothing else is said (the window's banner turns into Sprint 5's
+  "<nom> est reconnecté" when open). Refused again: *needs sign-in*
+  again, without a new notification in this episode. Never a loop
+  (SYNC-70): one try per change GNOME announces.
+- **An app password** comes back only through the window's sheet ("Coller
+  le nouveau"): nothing to follow.
+- **"Se reconnecter"** in the window (Sprint 5) is unchanged; the
+  notification only opens it.
+
+### 4.5 Nothing lost meanwhile
+
+What Sprints 6 and 7 already do, now tested end to end on an expiry:
+
+- **Gestures** are recorded, shown at once (foundations' rule 9) and
+  wait (`Reauth`: triage.md section 3), the user's and the agents'.
+- **Sends**: held 10 s, then `queued`; the bar says "En attente d'envoi :
+  <Perso> doit être reconnecté" (writing.md section 6). A sign-in refused
+  at submission leaves the entry `queued`, never `unknown`.
+- **Drafts** are here (Sprint 7's MVP): nothing to wait for.
+- **The copy** stays readable and searchable; agents read it as before.
+- Signed in again, the sender sends the records in their order, then
+  each `queued` entry once; the copy resumes where it stopped.
+
+### 4.6 On the link, and the window
+
+| Request or event | What it does |
+|---|---|
+| `show {account, sheet?, …}` | gains `sheet: "reconnect"`: the window shows that account with its reconnecting sheet |
+| `status`' `sync` | unchanged: `needs_sign_in` and its `reason` (window-reading.md section 14) |
+
+The window takes `--sheet reconnect` beside `--account ID`, for a click
+with no window open.
+
+### 4.7 Tests
+
+The daemon's `signin::`, on the bench (`FakeGoa`, the Gmail layer, the
+SMTP responder through `Smtp::gmail`, section 1.10's fake notification
+server):
+
+| What | Test |
+|---|---|
+| Told once | `set_attention_needed(true)` on a "Me prévient" account: one notification, summary and body as section 4.2 (no address in either); a second refusal in the episode: none; the daemon restarted while refused: one again |
+| Which accounts | "Dans la fenêtre seulement" with nothing waiting: none; the same with a gesture waiting: one, "1 geste attend."; a window focused on the account: none, and focusing it later closes an open one |
+| Each reason | `revoke` (the token refused twice), `set_mail_disabled`, `remove`, an app password the bench's Dovecot refuses: each its words |
+| Nothing lost | made while refused: a gesture (archive) and a send; the proxy's `commands()` hold neither, the responder's `messages()` none; `sign_in_again`: the account resumes **by itself** (no `reconnect`), the gesture on Dovecot, one submission, the notification closed |
+| Refused again | `sign_in_again` then the token still refused: one try, *needs sign-in*, no new notification |
+| The owl | the fake watcher: amber with the account refused, red over it when important mail arrives in another account |
+| Click | a connected window told `show {sheet: "reconnect"}`; with none, `OWL_TEST_WINDOW` started with `--account` and `--sheet reconnect` |
+| Logs | no address and no token in the daemon's log |
+
+The window's `signin::`: `show` with the sheet opens it on that
+account. Each runs 20 times in a row under load. **The maintainer's
+acceptance**: on the test account, its access removed in GNOME's
+Settings then given back, with a gesture and a send made meanwhile
+(section 12).
+
+## 5. A send stuck or refused while the window is closed
+
+Sprint 7 says a send that did not leave in the window's bar and in
+Boîte d'envoi, so only when the window is open. A send is the user's own
+act: when it needs him, he is told wherever he is (#142).
+
+| Scenario | What this section gives it |
+|---|---|
+| S20 | A send refused, or not found in Envoyés after a cut, is told by a notification that opens its entry |
+
+### 5.1 Which sends
+
+An outbox entry (writing.md section 6) that **reaches** a state asking
+the user:
+
+- `rejected`: a permanent refusal (5xx), 24 hours of `deferred`, or the
+  SMTP guard's refusal (a bug of hocus-owl: still a message not sent);
+- `not_found`: cut after the final dot, then not found in All Mail after
+  its 5 minutes of `checking` (SYNC-20);
+- later, on a plain server (with Sprint 10's sending there): `unknown`,
+  asked at once.
+
+Not told: `held`, `submitting`, `accepted`; `queued` and `deferred`,
+which leave by themselves (when they wait for a sign-in, section 4
+says it); `unknown` and `checking` on Gmail, which settle in minutes.
+
+**Every account**, whatever its mode: a send is never "on demand".
+**None while a window is focused on that account** (its bar says it).
+**Once per state reached**: the store keeps when an entry was told
+(`outbox.told_at`, cleared when the entry moves; migration 0012, only
+adds), so a restart never tells it twice, and an entry sent again (Renvoyer) and not found again
+is told again.
+
+### 5.2 What it shows
+
+| Field | Value |
+|---|---|
+| `summary` | "Pas parti : ton message à <Gérard Lenoir>" (the first To's display name, else its address's domain; "et 2 autres" when more); " · <compte>" when two or more accounts send |
+| `body` | the subject, cut at 120 characters, escaped; then "Gmail l'a refusé." (`rejected`) or "Pas trouvé dans Envoyés : sans doute pas parti." (`not_found`). The server's own words stay in the window: they may hold an address |
+| `actions` | `default` only: no button. Renvoyer, Garder en brouillon and Rouvrir en brouillon are chosen in the window, where the bar says why |
+| icon, hints | the owl on the account's colour; `category` `email`; `urgency` 1; `transient` false; `desktop-entry` |
+
+**A click** opens the window on that account's Boîte d'envoi, the
+entry's bar on top (writing.md section 6, "In the window"). **Closed**
+when the entry moves on (Renvoyer, Garder en brouillon, Rouvrir en
+brouillon, found after all), when he looks at that account (section
+1.5), when the account is removed, when the background process stops.
+
+### 5.3 On the link, and the window
+
+| Request or event | What it does |
+|---|---|
+| `show {account, place?, outbox?, …}` | gains `place` (section 3.6's names) and `outbox` (an entry's id): the window shows that place, the entry's bar first |
+
+The window takes `--outbox ID` beside `--place outbox`.
+
+### 5.4 Tests
+
+The daemon's `outbox::`, no window connected, the fake notification
+server:
+
+| What | Test |
+|---|---|
+| Refused | `smtp.script(Step::Rcpt, Act::Answer("550 5.1.1 …"))`: `rejected`, one notification, its summary and body, no address, no "5.1.1" |
+| Not found | `Act::Cut` at `Step::Dot` (the message not kept), `check_for` shrunk: `unknown`, `checking`, `not_found`, then one notification; with `Act::CutKept`: found, none |
+| Not told | offline (`queued`), `deferred` (451): none |
+| The window | focused on the account: none; focused on another: one; focusing the account closes it |
+| Once | the daemon restarted with the entry `rejected`: none; Renvoyer, not found again: one more |
+| Moved on | `outbox {resend}` or `{keep_draft}`: the notification closed |
+| Click | a connected window told `show {place: "outbox", outbox}`; with none, `OWL_TEST_WINDOW` started with `--place outbox --outbox ID` |
+
+The window's `writing::`: `show` with an entry selects its bar. Each
+runs 20 times in a row under load.
+
+## 6. `mailto:` links, and the desktop's mail handler
+
+Two ways to start a mail from a `mailto:` address, deferred from Sprint
+7 by its MVP cut: a link in a mail, and a link anywhere on the desktop
+(a web page, a document) once hocus-owl is the desktop's mail
+application, which he chooses (#143, CONT-14).
+
+| Scenario | What this section gives it |
+|---|---|
+| S34 | "Nouveau message" from a `mailto:` link, in the reader or from the desktop |
+
+### 6.1 What a `mailto:` fills
+
+Read by `owl-compose` (writing.md section 2, `draft_open`'s `mailto`),
+for both ways, so the rule lives in one place:
+
+- **To**: the addresses before `?`, then any `to=`; **Cc**: `cc=`;
+  **Objet**: `subject=` (one line: line breaks removed); **the text**:
+  `body=` (its `%0D%0A` new lines kept). Percent-decoded as UTF-8; a link
+  that does not decode is refused whole ("Ce lien mailto: est mal formé",
+  in the reader's status line, or the window's banner for the desktop's).
+- **Never**: `bcc`, `attach`, `attachment`, `from`, `in-reply-to`,
+  `references`, nor any other header (CONT-14). It never sends.
+- **Limits**: the composer's own (100 recipients; an address that does
+  not parse stays a red chip, "adresse incomplète", and holds Envoyer);
+  the subject cut at 250 characters, the text at 64 KiB.
+- **What was left out is said**, by kind, never by value, on one line
+  above the text: "Pas repris de ce lien : une pièce jointe, une copie
+  cachée" (`attach`/`attachment`, `bcc`; "un expéditeur" for `from`,
+  "d'autres en-têtes" for the rest). A fact about the link, so he knows
+  it asked for a file; it goes with the first keystroke.
+
+The draft is a **new message** (`mode: new`), saved like any (writing.md
+section 2); Fermer keeps it in Brouillons.
+
+### 6.2 In the reader
+
+`mailto:` becomes clickable beside `http(s)` (window-reading.md section
+6, which kept it for Sprint 7). Hover or focus shows "Écrire à
+<adresse>" in the status line. A click, or Enter on the focused link,
+opens the composer as Nouveau message does, **from the account the mail
+is in**. A deceptive one (its text an address, its target another:
+section 6's second check) opens "Ce lien ne va pas où il le dit" first,
+as an `http` link does.
+
+### 6.3 From the desktop
+
+- **The desktop file** (section 2.3) gets `Exec=hocus-owl %u`, so a link
+  reaches it, and still **no `MimeType`**: a desktop with no mail
+  application chosen may pick any application that declares the type, so
+  declaring it would take the links without asking.
+- **`hocus-owl mailto:…`**: a running window is told (`show_window
+  {mailto}`, then `show {mailto}`), else the window starts with
+  `--mailto URI`. The composer opens as a new message from the window's
+  current account, else the first account of the sidebar that can send
+  (a Gmail account, MVP; never a kept copy).
+- **Its De line is a choice** while nothing is typed, for this composer
+  only (a link from the desktop does not know the account): "De :
+  Travail ▾" lists the accounts that can send; another one discards
+  the untouched draft (never on a server: drafts are here) and opens the
+  same fields from that account. Once typed, De is fixed as for every
+  draft (CONT-01).
+
+### 6.4 The setting
+
+In "Régler <compte>", under "Les agents, dans tous les comptes", one
+block for the whole desktop: **"Les liens mailto: de ton bureau"**.
+
+| Now | The line | The button |
+|---|---|---|
+| another application opens them | "Ils s'ouvrent avec Thunderbird." | "Les ouvrir avec hocus-owl" |
+| none | "Aucune application ne les ouvre." | "Les ouvrir avec hocus-owl" |
+| hocus-owl | "Ils s'ouvrent avec hocus-owl." | "Les rendre à Thunderbird" (the one before, when there was one) |
+| the desktop overrides ours | "Ton bureau les donne encore à Thunderbird : change-le dans ses réglages." | — |
+| hocus-owl not installed (run from the repository) | "hocus-owl n'est pas installé : les liens ne peuvent pas lui arriver." | — |
+
+The window's request `set_mailto_handler {on}` (a `window` hello only);
+the background process writes, as the one writer:
+
+- **Reading** what opens them now: the XDG mime-apps chain
+  (`$XDG_CONFIG_HOME/<desktop>-mimeapps.list`, then `mimeapps.list`,
+  then `$XDG_CONFIG_DIRS`, then the data folders' `applications/`), the
+  first `x-scheme-handler/mailto` default installed, its name from its
+  desktop file.
+- **On**: in `$XDG_CONFIG_HOME/mimeapps.list`, `x-scheme-handler/mailto=hocus-owl.desktop;`
+  under `[Default Applications]` and `[Added Associations]` (so a
+  desktop that checks what an application declares takes it), every
+  other line kept as it was, written to a temporary file and renamed. The
+  one before is kept in `config.toml` (`[desktop] mailto-before =
+  "thunderbird.desktop"`). Then read again: a desktop-specific file
+  still winning is said (the table's fourth line).
+- **Off** ("Les rendre à …"): that default back, or our lines removed
+  when there was none; `mailto-before` cleared.
+- Nothing else of the desktop's settings is ever written, and nothing
+  without this button.
+
+### 6.5 Tests
+
+| What | Test |
+|---|---|
+| Reading a link | `owl-compose`'s `mailto::`: writing.md section 14's CONT-14 vector; `to` before `?` and `to=` merged; `%0D%0A` in the text; a subject's line break dropped; invalid UTF-8 refused; 101 recipients; each left-out kind named on the line |
+| The reader | the window's `mailto::`: a click on a `mailto:` link asks `draft_open {mode: new, mailto}` on the mail's account; a deceptive one opens the sheet first; hover says "Écrire à …" |
+| From the desktop | the window started with `--mailto`, and `show {mailto}` to a running one: the composer from the current account, De a choice until a key is typed; another account discards the untouched draft and opens it there |
+| The handler | the daemon's `mailto::`, in the sandbox's `XDG_CONFIG_HOME` and data folders only (`Sandbox::var`): a `mimeapps.list` with other lines and Thunderbird's default; on: our lines, the others byte for byte, `mailto-before` kept; off: Thunderbird back; a `hocuspanda-mimeapps.list` naming Thunderbird: said; no desktop file: said; an `mcp` hello refused |
+
+**The maintainer's acceptance**: a `mailto:` link in a mail; then
+"Les ouvrir avec hocus-owl", and `xdg-open 'mailto:…'` from a web page
+opens the composer.
+
+## 7. The owl's dot: what is new since you last looked
+
+The maintainer's change of 2026-11-24 (#132), which amends
+window-reading.md section 11: mail left unread kept the dot on, so real
+new mail could not be seen arriving. The dot now says **what came since
+he last looked**; unread stays the window's (bold rows, counts).
+
+| Scenario | What this section gives it |
+|---|---|
+| S5, S6, S7 | The dot lights when mail comes, red for an important one, and goes out once he looks, read or not |
+
+### 7.1 What is new
+
+A message is **new** while all of these hold:
+
+1. it **entered the inbox** of a "Me prévient" account **after he last
+   looked**: stored by keeping up (copy.md section 7, never the first
+   copy), or brought back by Plus tard (triage.md section 8). Gmail's own
+   snooze, the phone moving a mail back, a conversation leaving and
+   coming back: not new (as section 1.1, rule 2);
+2. it is still **unread and in the inbox**: read or archived elsewhere
+   (the phone, an agent, the web page), it no longer counts;
+3. a fold's mail counts (blue): it is mail that came.
+
+**The dot**, over every "Me prévient" account: **red** when one new
+message is important (triage.md section 9; a suspect mail never is),
+**amber** when an account section 4.1 would tell needs signing in
+(section 4.3), **blue** when
+something is new, **none** otherwise. `Status` `NeedsAttention` when
+red, as today.
+
+### 7.2 Looking
+
+**He looked** when a window is shown and focused (`window_state
+{focused: true}`, section 1.8), on any account: every account's new
+mail stops being new (section 1.6), read or not. A notification's click
+and the owl's click count (they show the window); closing the window, or
+dismissing a notification, do not.
+
+Kept across restarts, so a reboot does not hide what came: each store's
+`meta.looked_at` (UTC), held by the background process at once when he
+looks and written by each writer once a minute at most, the last one
+always before it stops; and `messages.arrived_at` (UTC), written when keeping
+up stores a message in the inbox or Plus tard brings it back (migration
+0011, only adds; existing rows NULL: nothing old is new). This replaces
+section 3.5's handover of "each account's new since": the store keeps
+it.
+
+### 7.3 Its tooltip
+
+`hocus-owl`, then one line per "Me prévient" account: "Travail : 3
+nouveaux, dont 1 important", "Travail : 1 nouveau", "Perso : rien de
+nouveau", "Perso : à reconnecter". The owl's click (#133) is unchanged;
+with no window it opens the account with new important mail, else new
+mail, else the first.
+
+### 7.4 Tests
+
+The daemon's `tray::`, the fake watcher, on Dovecot through the Gmail
+layer:
+
+| What | Test |
+|---|---|
+| New | a mail arriving: blue, "1 nouveau"; an important one: red, `NeedsAttention`; the first copy's mail: none |
+| Looked | `window_state {focused: true}`: none, though both stay unread; the window closed: nothing changes; a new mail then: blue again |
+| Elsewhere | the phone marks it read, or archives it: gone from the count |
+| Plus tard | a return: blue (red when important) |
+| Restart | the daemon restarted: the same dot; `looked_at` kept |
+| Words | each tooltip line, French and English |
+
+## 8. The owl, at small sizes (#82)
+
+The tray's owl (#66) is the window header's line drawing, 1.7 units of
+stroke on a 24-unit grid: at 16 px its strokes are 1.1 px, its eyes'
+rings merge into a smudge, and its light lines vanish on a light bar
+(the dark halo smudges instead). The maintainer's call (2026-11-22):
+rework the mark itself, not only its tray rendering.
+
+| Scenario | What this section gives it |
+|---|---|
+| S5 | An owl he recognises at 16 px on his own bar, light or dark, with its dot |
+
+### 8.1 What any variant follows
+
+- **One mark** everywhere: the tray (16, 22, 24, 32, 48 px), the
+  window's header tile (28 px, on the account's colour), the
+  notifications' icon (48 px, on the account's colour, section 1.3), the
+  launcher's icon (`packaging/icons/`, 16 to 256 px and the SVG).
+- **Filled shapes, not strokes**; no part under 2 px at 16 px (3 units).
+- **Its own contrast**: a tray's pixmap cannot know the bar's colour,
+  so the mark carries a dark rim, or a tile of its own, and reads on
+  `#FFFFFF` and on `#0E111C` alike.
+- **The dot's corner** (top right, a disc of 4.2 units and a clear ring
+  of 1.5) holds nothing the mark needs. The dot gets a 1-unit rim of a
+  darker shade of its colour: the blue dot alone is 2:1 on a white bar.
+- Drawn per size by `tray/pixmap.rs`'s coverage code (filled discs and
+  polygons by distance, no drawing library in the background process),
+  from the same shapes as the SVG.
+
+### 8.2 The variants
+
+The mockup's "La chouette" page draws each at 16, 22, 24 and 32 px on a
+dark and a light bar, with no dot, blue, red and amber, the 16 px
+enlarged pixel by pixel, the header's tile and the launcher's icon:
+
+- **A, "La pastille"**: two large eyes and a beak knocked out of a
+  rounded tile of its own colour (indigo). The tile brings its contrast:
+  the same on every bar. In the window it takes the account's colour.
+- **B, "La silhouette"**: the owl's head filled (two ears, round
+  cheeks), light with a dark rim, its eyes dark discs. The closest to
+  today's owl; no tile.
+- **C, "Les yeux"**: only two ringed amber eyes and a beak, dark
+  rimmed. The most minimal; it reads as eyes before it reads as an owl.
+
+The maintainer picks one (choice 8; B recommended, and shown
+everywhere in the mockup until he picks); the others go.
+
+### 8.3 Done when
+
+The maintainer recognises it at 16 px on his own bar, light and dark
+(#82), from the pixmaps `tray::pixmap` writes (now on both bars) and on
+his desktop; the launcher's PNGs drawn again by the ignored test that
+writes them; the header and the notifications' icon follow.
+
+## 9. Tooltips
+
+Icon buttons say nothing before they are pressed (#130, reported on the
+release build of sprint/7).
+
+- **Every control that shows no words** gets a tip with its words from
+  the catalogue and, when it has one, its key, drawn as the kit's key
+  hint: "Transférer `f`", "Lire et ranger `e`", "Plus tard `b`",
+  "Marquer lu `⇧I`", "Non lu, garder en haut `⇧U`", "Remettre dans la
+  boîte", "Revenir à la liste `u`", "Ajouter un compte", "Retirer Claire
+  Dumas" (a chip's ✕), "Retirer devis-v3.pdf" (a file's ✕), "Effacer la
+  recherche `Échap`", "Fermer `Échap`" (a sheet's ✕), "Cocher `x`".
+- **A control with words** whose key it does not draw gets a tip with
+  its key only; one that draws its key gets none.
+- **A control that is off** says why (Envoyer's, writing.md section 2,
+  already does).
+- **The look**: `ui::tip`'s (the toast's colours, 12 px, over the
+  control), on hover, as iced's tooltip shows it. Screen readers already
+  get the words (section 13's names); the key joins the node's
+  description ("raccourci : f").
+- **Built into the kit**: the constructors of icon-only controls
+  (`ui::tool`, `ToolButton::bare`, a chip's and a file's ✕) take the
+  words as an argument, so none can be built without them.
+
+**Tests**: the window's `accessible::`: every button node of the main
+views, the composer and the sheets has a name, and a description with
+its key where it has one; `shots::tips`, a few tips shown, both themes.
+
+## 10. Tab in the composer
+
+Tab does not move from the recipients to the subject to the text
+(#131).
+
+- **Tab** goes À → Cc → Cci (when shown) → Objet → the text → each
+  file's ✕ → Joindre → Supprimer → Fermer → Envoyer; **Shift+Tab** back.
+  "Cc Cci" (while hidden) comes after À.
+- **In the text, Tab leaves it**, as in Gmail: mail is plain text, a tab
+  character is never wanted there. Shift+Tab goes back to Objet.
+- **A recipient being typed** becomes a chip on Tab (as on leaving the
+  field), then the focus moves.
+- **On opening**: a new message's focus is in À; a reply's, a forward's
+  and a reopened draft's in the text (as today).
+
+**Tests**: the window's `composer::`: "claire@example.com" typed, Tab: a
+chip, the focus in Objet; Tab: the text; Shift+Tab: Objet; with Cc and
+Cci shown: À, Cc, Cci, Objet; Tab in the text inserts nothing.
+
+## 11. Pruning
+
+The store keeps what the server said, forever (foundations section 3,
+rule 7). What it keeps of **what was asked** need not grow forever:
+records long ended, the change feed, drafts sent or deleted, the bytes
+of sends long gone (#144). Pruning never removes a message.
+
+### 11.1 What goes, and what stays
+
+Each "ended" counts from the row's own time (a record's `at`, a
+draft's `saved_at`, an entry's `sent_at`, else `held_at`).
+
+| What | Goes | Stays, always |
+|---|---|---|
+| Journal records, with their targets' rows | ended (`done`, `cancelled`, `undone`, or `refused` and left by Laisser) **30 days** ago | anything not ended (`recorded`, `waiting`, `sending`, `checking`, a refusal still shown with Réessayer and Laisser); a record a Plus tard still to come names (`later.record`); a record a draft's version names; the user's `trash` that is a kept message's last gesture (its erase reads it, triage.md section 12); an undo and the record it undoes go together |
+| The change feed (`changes`) | entries **30 days** old | anything after the lowest seq the background process itself still follows (the Plus tard clock, notifications, the rescan) |
+| Drafts, with their versions' and files' rows | `sent` or `discarded` **30 days** ago | `open`, `closed`, `conflict`, `gone_elsewhere`, `sending` |
+| A live draft's versions | `replaced` or `trashed` 30 days ago (drafts on a server, Sprint 10; the rule is written now) | its newest version and its base |
+| Outbox entries' **bytes** | `sent` or `cancelled` **7 days** ago | the entry's row (Message-ID, envelope, states: what the reader's "Cci : …" and diagnosis read); every entry not ended (`held` to `not_found`, `rejected`) whole |
+| The fetch log (`fetches`) | rows 48 hours old whose blob a message names (the budget counts 24 hours) | a row whose blob no message names yet (adopted at start, foundations section 3) |
+| Spam's headers | nothing (choice 10) | every message |
+
+Then **a blob file goes** once no row names it (messages, drafts, the
+outbox, the fetch log): removed after the step's commit; a crash between
+the two leaves a file the start's sweep removes (foundations section 3,
+rule 5).
+
+**What it means for the user**: `z` reaches back 30 days (triage.md's
+confirmed choice 3, "at any time", becomes "within 30 days"); a draft
+deleted can be brought back by `z` for 30 days; an MCP agent's cursor
+older than 30 days gets search-mcp.md's "Old cursor" words.
+
+### 11.2 How
+
+- **On each store's writer**, in steps of at most 500 rows, one
+  transaction each, other writer jobs between two steps, so a gesture
+  never waits behind it; never while that account's first copy runs.
+- **When**: 10 minutes after the background process starts, then every
+  24 hours (monotonic).
+- **The feed's floor**: `meta.feed_floor`, the highest seq pruned; a
+  reader asking from below it gets `old_cursor` (the MCP's existing
+  words), never a silent gap. `changes` gains `at` (UTC; existing rows
+  the migration's time).
+- **The outbox's bytes**: `outbox` rebuilt so `blob` may be NULL, every
+  row and id kept (as 0007 and 0009 rebuilt `journal`).
+- **No VACUUM**: the file keeps its size and reuses its free pages;
+  rewriting gigabytes would hold the writer for minutes.
+- **Logs**: what each pass removed, counted by table, and the bytes
+  freed; ids only. `hocus-owl status` adds "Pruned 2 h ago: 1,204
+  records, 3 drafts, 41 MB" per account.
+- **Migration 0013** (the lot's own, after 0011 and 0012): `changes.at`,
+  `meta.feed_floor`, `outbox` rebuilt.
+
+### 11.3 Tests
+
+owl-store's `prune::`, the clock the test's:
+
+| What | Test |
+|---|---|
+| Records | a journal of every state and age: only the ended ones over 30 days gone, with their targets; a waiting one, a Plus tard to come, a draft version's record, the last `trash` of a kept message, an undo pair split by the 30 days: kept |
+| Feed | entries over 30 days gone, the floor set; `changes_since` below it refused; the daemon's `reading::` `changes` with such a cursor: `old_cursor` |
+| Drafts and outbox | sent and discarded drafts over 30 days gone with their rows and blobs; a blob a message also names kept; an entry's bytes gone after 7 days, its row kept; a `rejected` one whole |
+| Fetch log | rows over 48 hours with a message gone; an unnamed blob's row kept |
+| Safety | no message row ever removed (counted before and after); `hocus-owl check` passes after |
+| A kill | `faults`' new `Step::Prune`: a kill between a step's commit and its blobs' removal: the next start's sweep removes them, nothing named is lost |
+| Budget | ignored, on purpose: spike 9's corpus with a year of records (100,000) and feed (2 million entries): each step under 50 ms, the whole pass under a minute |
+
+## 12. The Gmail test account, acceptance, cleanup
+
+The sprint's last lot (#145), once every other is merged:
+
+- **`gmail::` on the test account**, run on purpose: a notification's
+  "Ranger" and "Dans 3 h" sent by the sender and read back from a second
+  connection (`Plus tard/<date>` on the mail, the mail out of the inbox);
+  their undo; a sign-in refused (the test plays it with a token of its
+  own making, never by touching GNOME's account) then GNOME's token again,
+  with a gesture and a send made meanwhile reaching Gmail once; pruning
+  run on that store, then `hocus-owl check`. The wire's counts end free
+  of `EXPUNGE` and `CLOSE`.
+- **`CLAUDE.md`**: the new tests (`signin::`, `mailto::`, `prune::`,
+  `tips`), the `show` fields, `--sheet`, `--outbox`, `--mailto`, the
+  `mailto` handler and `OWL_*` variables this sprint adds.
+- **`docs/acceptance/sprint-8.md`**, in French, the maintainer's steps:
+  the package installed over his run by hand (section 3.10); a reboot,
+  the owl there with no window; a mail to himself, its notification,
+  "Ranger" and "Annuler"; the test account's access removed in GNOME's
+  Settings, a gesture and a send meanwhile, the notification, given
+  back; a send refused, told with the window closed; a `mailto:` link
+  from Firefox once chosen in the settings; the owl at 16 px on his bar,
+  light and dark; the tips; Tab in the composer; `dpkg -i` of a newer
+  build with a send held; then a week of daily use.
+- **The cleanup pass** over the sprint's diff (refactors, names, dead
+  code), before the pull request to `main`.
+
+## 13. The mockup: its "Au Sprint 8" view
+
+A new view, **"Au Sprint 8"**, between "Au Sprint 7" and "Complète
+(v1)": Sprint 7's window and writing, plus this spec. The scenarios this
+sprint serves open in it (S5, S6, S7, S9; S4's, S20's and S34's last
+steps switch to it):
+
+- **Present**: the notifications of section 1 (as "Complète" had them);
+  the reworked owl in the bar's tray and the header, with its dot by
+  section 7 (and amber for a sign-in) and its tooltip's lines; S4's
+  sign-in notification, its "Se reconnecter", and the account coming
+  back by itself; S20's stuck send told with the window closed, its
+  click opening Boîte d'envoi; S34's `mailto:` composer with its line
+  of what was left out and its De choice, and the settings' block "Les
+  liens mailto: de ton bureau"; tooltips on icon buttons (S27's step
+  "Les infobulles").
+- **Its own page, "La chouette"** (the header's button "La chouette,
+  en petit"), the three variants of section 8 at their real sizes.
+- **Absent**: quiet hours (S11, dropped: its scenario says so), what
+  "Complète (v1)" keeps for later (the versions panel, "Ce qui attend").
+- **A link** opens it: `#s=4&v=s8&t=light&do=9` (a scenario, the view,
+  the theme, its steps), `#p=owl` the owl's page, `&m=a` (or `b`, `c`) an
+  owl shown everywhere; B, the recommended one, by default.
+
+## Choices to confirm (sections 4 to 12)
+
+Each with the recommendation; the maintainer answers, then this list
+becomes "Choices, confirmed".
+
+1. **Which accounts tell an expired sign-in**: "Me prévient" ones, and
+   any account where a gesture or a send of his waits. *Recommended.*
+   (Or: "Me prévient" only.)
+2. **The owl while an account needs signing in**: an amber dot, red
+   still winning. *Recommended.* (Or: the tooltip's line only, the dot
+   keeping to mail.)
+3. **A stuck send's notification has no button**: its click opens the
+   entry; Renvoyer is chosen in the window, where the bar says why.
+   *Recommended.* (Or: "Renvoyer" in the notification for a send not
+   found.)
+4. **A `mailto:` from the desktop** opens from the current account, De
+   a choice until the first keystroke. *Recommended.* (Or: the current
+   account only.)
+5. **hocus-owl takes the `mailto:` links only by the settings' button**;
+   the package declares nothing. *Recommended.*
+6. **A mail read or archived elsewhere** (the phone, an agent) no longer
+   lights the dot. *Recommended.* (Or: it stays new until he looks.)
+7. **A Plus tard return lights the dot** (red when important).
+   *Recommended.*
+8. **The owl**: A "La pastille", B "La silhouette", or C "Les yeux".
+   *Recommended: B*, an owl at 16 px on both bars by its dark rim,
+   the closest to the owl he knows, among the bar's other glyphs; A if
+   he wants a colour of its own (the same on every bar, and the dot
+   never takes a part of the owl).
+9. **Kept 30 days**: ended records, the change feed, drafts sent or
+   deleted; so `z` reaches back 30 days. *Recommended.* (Or: 90 days.)
+10. **Spam's headers are kept**, as all mail: no second exception to
+    "absence is never deletion" for about 1 KB a spam. *Recommended.*
+    (Or: erased 30 days after Gmail empties them.)
+11. **A sent message's bytes go 7 days after it left**, its row kept.
+    *Recommended.* (Or: 30 days, as the rest.)
 
 ## Choices, confirmed (sections 2 and 3)
 

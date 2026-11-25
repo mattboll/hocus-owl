@@ -445,7 +445,7 @@ helper planted, and every flag is unchanged.
 | The search field, chips and year headers, agents' rights and set-apart toggles in the account settings, "Pas pour les agents" on a mail; the dev commands removed | Sprint 5 |
 | Tidying tools, `agents-do = tidy`, 600 gestures a minute | Sprint 6 |
 | Drafts tools, recipients and links absent from the conversation flagged (CONT-19) | Sprint 7 |
-| Pruning the change feed (old cursors), the MCP server started with the session | Sprint 8 |
+| Pruning the change feed (old cursors), the MCP server started with the session | Sprint 8: [daily-use](daily-use.md) section 11 (the feed kept 30 days, an older cursor answered `old_cursor`); none is started with the session (section 3.7) |
 | `OR`, parentheses, digits-only and `+33` identifiers (CONT-54), MCP resource subscriptions | when asked |
 
 ## Choices, confirmed

@@ -33,7 +33,7 @@ writing, no bubbles: absent, not greyed. The `dev` commands go.
 | Scenario | What this sprint gives it |
 |---|---|
 | S1, S2, S3 | "Ajouter un compte" (the desktop's accounts or an IMAP server), "Avant de copier", the copy panel; accounts apart; on-demand accounts caught up when opened |
-| S4, in part | Each refused sign-in in words, naming the account, with what to do; reconnecting (the notification is Sprint 8's) |
+| S4, in part | Each refused sign-in in words, naming the account, with what to do; reconnecting (the notification is Sprint 8's: [daily-use](daily-use.md) section 4) |
 | S8, in part | Automated mail folded by source, counted, opened, every mail read ("Lire et ranger" and the detail an agent adds are Sprint 6's) |
 | S21, S22, S23 | Search with chips, scope and years; offline reading and search |
 | S31 | Remote images off, links' real targets, plain text on `t`, hidden text counted, the two checks |
@@ -273,7 +273,8 @@ list as data) are named, not called deceptive. Clicking a deceptive link
 opens "Ce lien ne va pas où il le dit" (what the text shows, where it
 leads; "Ouvrir quand même", "Ne pas ouvrir" by default); other links
 open in the browser through the OpenURI portal (`xdg-open` without one).
-Only `http(s)` is clickable; `mailto:` waits for Sprint 7 (CONT-14).
+Only `http(s)` is clickable; `mailto:` waits for Sprint 7 (CONT-14),
+moved to Sprint 8 by its MVP cut ([daily-use](daily-use.md) section 6.2).
 **Hidden text** (CONT-18): "Texte caché : 412 caractères", counted
 from the reader's layout for display; never shown. The index keeps
 Sprint 3's visible text (from styles).
@@ -440,7 +441,12 @@ its inbox (folds included), **none** otherwise; recomputed after a
 commit touching an inbox, once a second at most. The owl and its dot as
 `IconPixmap` (16 to 48 px), `Status` `NeedsAttention` when red; a
 tooltip line per notify account ("Travail : 2 importants non lus",
-"Léo : tout est lu"). **Activate** does what the window's state calls
+"Léo : tout est lu"). **Amended for #132** ([daily-use](daily-use.md) section 7, the
+maintainer's choice of 2026-11-24): the dot says the mail **new since he
+last looked** (red when one is important, amber while an account needs
+signing in, blue otherwise), not unread mail; its tooltip lines follow
+("Travail : 3 nouveaux, dont 1 important"). The owl itself is reworked
+for small sizes (section 8 there, #82). **Activate** does what the window's state calls
 for (#133), as the window last said it (`window_state`):
 
 - **no window connected**: it is started, on the account with an
@@ -571,8 +577,8 @@ IMAP server; settings changed; the tray's dot; Gmail unchanged.
 | What | When |
 |---|---|
 | Triage, checkboxes, "Lire et ranger" a fold, an agent's detail on a fold, undo and toasts, the Trash; "always" and "never important", the assistant's mark; what agents may do | Sprint 6 |
-| The composer, replies, drafts, `mailto:`, "Nouveau message", Brouillons | Sprint 7 |
-| Notifications and quiet hours; the bubbles in "Me prévient" | Sprint 8 |
+| The composer, replies, drafts, `mailto:`, "Nouveau message", Brouillons | Sprint 7; `mailto:` Sprint 8 ([daily-use](daily-use.md) section 6) |
+| Notifications and quiet hours; the bubbles in "Me prévient" | Sprint 8: [daily-use](daily-use.md) section 1; quiet hours dropped (2026-11-25) |
 | "Ce qui attend", Plus tard | with Sprint 6, if chosen |
 | Adapted colours per sender (CONT-59), invitation cards (CONT-28), linked files (CONT-27), signed mail (CONT-17), find in a mail, printing | when asked |
 
