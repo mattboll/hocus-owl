@@ -4,6 +4,7 @@
 //! files on blocking threads, the link on tokio, results as messages).
 
 pub mod a11y;
+pub mod activate;
 pub mod app;
 pub mod clock;
 pub mod composer;

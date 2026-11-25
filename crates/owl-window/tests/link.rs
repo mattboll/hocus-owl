@@ -110,7 +110,7 @@ async fn a_second_hocus_owl_shows_the_first_and_ends() {
     };
     assert!(status.success(), "{status}");
     link.until(|e| match e {
-        LinkEvent::Event(event) => matches!(**event, Event::Show { account: None }).then_some(()),
+        LinkEvent::Event(event) => matches!(**event, Event::Show { account: None, .. }).then_some(()),
         _ => None,
     })
     .await;
@@ -127,6 +127,8 @@ fn without_the_background_process_no_state_is_shown() {
             env: Some(Vec::new()),
         },
         account: None,
+        conversation: None,
+        activation_token: None,
         session_bus: None,
         desktop: owl_window::desktop::Desktop::none(),
         clock: owl_window::clock::Clock::System,

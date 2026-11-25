@@ -11,6 +11,7 @@ mod driven;
 mod later;
 mod link;
 mod list;
+mod notify;
 mod read_only;
 mod reader;
 mod reading;

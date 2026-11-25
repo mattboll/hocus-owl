@@ -20,7 +20,7 @@ use std::sync::Arc;
 use iced::{Size, Subscription, Task};
 use owl_config::Paths;
 use owl_link::{AccountRights, Client, Problem, ReportAnswer, Request, SyncStatus};
-use owl_types::{AccountId, AgentsRead};
+use owl_types::{AccountId, AgentsRead, ConversationId};
 use owl_words::{Lang, window};
 
 use crate::a11y;
@@ -53,6 +53,10 @@ pub struct Boot {
     pub daemon: Daemon,
     /// `--account ID`: the tray's, on its account with an important mail.
     pub account: Option<AccountId>,
+    /// `--conversation ID`: a notification's, opened in that account.
+    pub conversation: Option<ConversationId>,
+    /// The compositor's token for the focus (`XDG_ACTIVATION_TOKEN`).
+    pub activation_token: Option<String>,
     /// The session's bus, where the Settings portal is.
     pub session_bus: Option<String>,
     /// What the window starts outside itself (GNOME's Settings, pages,
@@ -102,6 +106,11 @@ pub enum Message {
     Reader(reader::Msg),
     /// The window is open: its scale factor is asked for.
     WindowOpened(iced::window::Id),
+    /// The window has the keyboard, or lost it.
+    Focused(bool),
+    /// A conversation opened from outside the window (a notification's
+    /// click), its newest message read.
+    Reveal(AccountId, Option<list::Opened>),
     /// Another list of the account shown (the sidebar's places).
     Show(Place),
     /// A minute went by.
@@ -153,6 +162,10 @@ pub enum A11yMsg {
     Focused(bool),
 }
 
+/// What the window last told the background process of itself
+/// (`window_state`): whether it has the focus, on which account.
+type Told = (bool, Option<AccountId>);
+
 pub struct Window {
     lang: Lang,
     paths: Paths,
@@ -192,6 +205,14 @@ pub struct Window {
     triage: triaging::Triaging,
     composing: Composing,
     sending: Sending,
+    /// The window has the keyboard.
+    focused: bool,
+    /// What `window_state` last said, while the link is up.
+    told: Option<Told>,
+    /// A conversation to open once its account's store is (`--conversation`).
+    reveal: Option<(AccountId, ConversationId)>,
+    /// The focus `--account`'s start was given, for the window once open.
+    activation_token: Option<String>,
 }
 
 impl Window {
@@ -218,6 +239,7 @@ impl Window {
             agents_on: true,
             states: HashMap::new(),
             stores: HashMap::new(),
+            reveal: boot.account.clone().zip(boot.conversation),
             current: boot.account,
             asked: None,
             search: Search::new(boot.clock),
@@ -235,6 +257,9 @@ impl Window {
             triage: triaging::Triaging::default(),
             composing: Composing::default(),
             sending: Sending::default(),
+            focused: false,
+            told: None,
+            activation_token: boot.activation_token,
         };
         (window, Task::none())
     }
@@ -383,17 +408,13 @@ impl Window {
             all.push(iced::keyboard::listen().filter_map(slash_key));
             all.push(iced::keyboard::listen().filter_map(account_key));
         }
+        all.push(iced::event::listen_with(|event, _, _| match event {
+            iced::Event::Window(iced::window::Event::Focused) => Some(Message::Focused(true)),
+            iced::Event::Window(iced::window::Event::Unfocused) => Some(Message::Focused(false)),
+            _ => None,
+        }));
         if self.describes {
             all.push(Subscription::run(a11y_events).map(Message::A11y));
-            all.push(iced::event::listen_with(|event, _, _| match event {
-                iced::Event::Window(iced::window::Event::Focused) => {
-                    Some(Message::A11y(A11yMsg::Focused(true)))
-                }
-                iced::Event::Window(iced::window::Event::Unfocused) => {
-                    Some(Message::A11y(A11yMsg::Focused(false)))
-                }
-                _ => None,
-            }));
         }
         all.push(self.composer_keys());
         // Frames only while a spinner turns.
@@ -409,7 +430,12 @@ impl Window {
     /// a screen reader listening is told what changed.
     pub fn update(&mut self, message: Message) -> Task<Message> {
         let task = self.step(message);
-        let task = Task::batch([task, self.follow_list(), self.send_opening()]);
+        let task = Task::batch([
+            task,
+            self.follow_list(),
+            self.send_opening(),
+            self.tell_state(),
+        ]);
         self.describe();
         task
     }
@@ -429,7 +455,16 @@ impl Window {
                 self.stores.insert(account.clone(), store);
                 let counted = self.recount(&account);
                 if current {
-                    Task::batch([self.show_list(self.list.place()), counted])
+                    let revealed = match self.reveal.take() {
+                        Some((a, conversation)) if a == account => {
+                            self.reveal_conversation(account, conversation)
+                        }
+                        other => {
+                            self.reveal = other;
+                            Task::none()
+                        }
+                    };
+                    Task::batch([self.show_list(self.list.place()), counted, revealed])
                 } else {
                     counted
                 }
@@ -550,8 +585,26 @@ impl Window {
                 let told = self.refused(&msg);
                 Task::batch([told, self.reader_update(msg)])
             }
-            Message::WindowOpened(id) => iced::window::scale_factor(id)
-                .map(|scale| Message::Reader(reader::Msg::Scale(scale))),
+            Message::WindowOpened(id) => {
+                let scale = iced::window::scale_factor(id)
+                    .map(|scale| Message::Reader(reader::Msg::Scale(scale)));
+                let focus = match self.activation_token.take() {
+                    Some(token) => activated(id, token),
+                    None => Task::none(),
+                };
+                Task::batch([scale, focus])
+            }
+            Message::Focused(on) => {
+                self.focused = on;
+                self.on_a11y(A11yMsg::Focused(on))
+            }
+            Message::Reveal(account, opened) => match opened {
+                Some(opened) if self.current.as_ref() == Some(&account) => {
+                    self.search.clear();
+                    self.list.open_from_outside(opened).map(Message::List)
+                }
+                _ => Task::none(),
+            },
             Message::Show(place) => {
                 self.triage_escape();
                 self.show_place(place)
@@ -707,6 +760,52 @@ impl Window {
         let ctx = self.search_ctx();
         let searched = self.search.follow(&ctx).map(Message::Search);
         Task::batch([self.show_list(Place::Inbox), self.caught_up(), searched])
+    }
+
+    /// `conversation` of `account` opened in the reader, as a click on a
+    /// notification asks: its newest message read from the store first.
+    pub(super) fn reveal_conversation(
+        &self,
+        account: AccountId,
+        conversation: ConversationId,
+    ) -> Task<Message> {
+        let Some(store) = self.store(&account).cloned() else {
+            return Task::none();
+        };
+        Task::perform(
+            async move {
+                let newest = store
+                    .try_read(move |r| {
+                        r.conversation_for(conversation, &owl_store::Audience::User)
+                    })
+                    .await
+                    .ok()
+                    .flatten()
+                    .and_then(|c| c.messages.last().map(|m| m.id));
+                newest.map(|message| list::Opened {
+                    conversation,
+                    message,
+                })
+            },
+            move |opened| Message::Reveal(account.clone(), opened),
+        )
+    }
+
+    /// `window_state` (daily-use.md, section 1.8): the background process
+    /// told when the focus or the account shown changes, and again on each
+    /// connection.
+    fn tell_state(&mut self) -> Task<Message> {
+        if !matches!(self.link, Link::Up(_)) {
+            self.told = None;
+            return Task::none();
+        }
+        let now = (self.focused, self.current.clone());
+        if self.told.as_ref() == Some(&now) {
+            return Task::none();
+        }
+        self.told = Some(now.clone());
+        let (focused, account) = now;
+        self.ask(Request::WindowState { focused, account })
     }
 
     /// The accounts a search may look in, in the sidebar's order, with
@@ -1049,6 +1148,20 @@ fn reader_cx<'a>(
         client: link.client(),
         account: current.and_then(|id| accounts.iter().find(|a| &a.id == id)),
     }
+}
+
+/// The window given the focus with a compositor's token; iced's own
+/// request where the token cannot serve (not Wayland).
+pub(crate) fn activated(id: iced::window::Id, token: String) -> Task<Message> {
+    iced::window::run(id, move |window| crate::activate::activate(window, &token)).then(
+        move |done| match done {
+            Ok(()) => Task::none(),
+            Err(e) => {
+                tracing::info!(error = %e, "the focus asked without the token");
+                iced::window::gain_focus(id)
+            }
+        },
+    )
 }
 
 /// Something started outside the window; a failure logged.

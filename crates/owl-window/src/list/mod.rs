@@ -369,6 +369,27 @@ impl List {
         self.opened = Some(opened);
     }
 
+    /// A conversation opened from outside the window (a notification's
+    /// click): the reader shows it, and the cursor goes to its row when the
+    /// list shows one.
+    pub fn open_from_outside(&mut self, opened: Opened) -> Task<Message> {
+        self.opened = Some(opened);
+        let row = self.items.iter().position(|item| match item {
+            Item::Row(n) => self.listing.entries.get(*n).is_some_and(|e| {
+                matches!(e.kind, EntryKind::Conversation { id, .. } if id == opened.conversation)
+            }),
+            _ => false,
+        });
+        match row {
+            Some(at) => {
+                self.cursor = Some(Spot::Conversation(opened.conversation));
+                self.at = Some(at);
+                self.reveal(at)
+            }
+            None => Task::none(),
+        }
+    }
+
     /// A gesture took `conversations` out of the list: once it is read
     /// again without the open one, the next one down opens (the previous
     /// at its end), as the mockup does.
