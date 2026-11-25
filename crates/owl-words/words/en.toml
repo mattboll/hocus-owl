@@ -627,6 +627,7 @@ too_large = "This file is too large: 25 MB at most."
 bad_file = "This file cannot be read."
 not_copied = "This mail is not whole on this computer yet."
 cannot_send = "This message cannot go as it is."
+no_such_entry = "This message is no longer in the outbox."
 gmail_only = "This account cannot send yet: hocus-owl sends from Gmail accounts only for now."
 other = "hocus-owl could not do it."
 

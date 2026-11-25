@@ -3,6 +3,7 @@
 
 pub mod address;
 pub mod apart;
+pub mod code;
 pub mod subject;
 pub mod utf7;
 pub mod wire;

@@ -49,26 +49,9 @@ pub fn version() -> &'static str {
     &SAID
 }
 
-/// The stable codes of the link's own problems. The background process
-/// adds its own (the journal's refusals: `not_allowed`, `nothing_to_undo`…).
-pub mod code {
-    /// The other side speaks another protocol number.
-    pub const PROTOCOL: &str = "protocol";
-    /// The peer is another user's process.
-    pub const NOT_YOURS: &str = "not_yours";
-    pub const LINE_TOO_LONG: &str = "line_too_long";
-    /// A first line that is not a hello.
-    pub const HELLO_FIRST: &str = "hello_first";
-    /// An MCP server's hello that names no agent.
-    pub const AGENT_UNNAMED: &str = "agent_unnamed";
-    /// A line that is not a JSON object with a request's `id`.
-    pub const BAD_LINE: &str = "bad_line";
-    pub const UNKNOWN_REQUEST: &str = "unknown_request";
-    /// A known request whose fields do not read.
-    pub const BAD_REQUEST: &str = "bad_request";
-    /// An answer that would not fit in a line.
-    pub const ANSWER_TOO_LONG: &str = "answer_too_long";
-}
+/// The stable codes of every problem, the link's own and the background
+/// process's: `owl_types::code`, one list.
+pub use owl_types::code;
 
 /// A refusal or an error: a stable `code` for programs, plain `words` for
 /// people (spike 11: an agent reads them and tells its user what to do).

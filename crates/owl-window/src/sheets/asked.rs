@@ -26,7 +26,7 @@ pub(super) fn asked(client: Option<Arc<Client>>, n: u64, ask: Ask) -> Task<Messa
                         .await
                         .map_err(crate::words::problem),
                     None => Err(Problem::new(
-                        "link",
+                        crate::words::LINK,
                         "The background process does not answer.",
                     )),
                 }

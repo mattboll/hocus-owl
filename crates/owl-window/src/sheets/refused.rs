@@ -26,7 +26,7 @@ pub fn refused(lang: Lang, problem: &Problem, who: Signing<'_>) -> String {
         sign_in::service::SERVER.get(lang)
     };
     let address = who.address;
-    let reason = Reason::ALL.into_iter().find(|r| r.as_str() == problem.code);
+    let reason = Reason::from_code(&problem.code);
     match reason {
         Some(Reason::GoaAttention) => sign_in::goa_attention(lang, address),
         Some(Reason::GoaMissing) => sign_in::goa_missing(lang, address),

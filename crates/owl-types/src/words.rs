@@ -119,4 +119,10 @@ impl Reason {
             Reason::Bug => "bug",
         }
     }
+
+    /// The reason a problem's code names: a refused sign-in's code is its
+    /// reason.
+    pub fn from_code(code: &str) -> Option<Reason> {
+        Reason::ALL.into_iter().find(|r| r.as_str() == code)
+    }
 }

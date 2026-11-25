@@ -1,7 +1,26 @@
-//! The codes of the background process's problems, one list for every
-//! request: programs match them, people read the words beside them. The
-//! journal's refusals bring their own (`not_allowed`, `nothing_to_undo`…);
-//! the link's are `owl_link::code`.
+//! The stable codes of every problem a request can meet, one list for
+//! the link, the background process and the journal: programs match them
+//! (the window picks its words by them), people read the words beside
+//! them. A refused sign-in's code is its reason (`Reason::as_str`). The
+//! link re-exports it as `owl_link::code`.
+
+// The link's own.
+/// The other side speaks another protocol number.
+pub const PROTOCOL: &str = "protocol";
+/// The peer is another user's process.
+pub const NOT_YOURS: &str = "not_yours";
+pub const LINE_TOO_LONG: &str = "line_too_long";
+/// A first line that is not a hello.
+pub const HELLO_FIRST: &str = "hello_first";
+/// An MCP server's hello that names no agent.
+pub const AGENT_UNNAMED: &str = "agent_unnamed";
+/// A line that is not a JSON object with a request's `id`.
+pub const BAD_LINE: &str = "bad_line";
+pub const UNKNOWN_REQUEST: &str = "unknown_request";
+/// A known request whose fields do not read.
+pub const BAD_REQUEST: &str = "bad_request";
+/// An answer that would not fit in a line.
+pub const ANSWER_TOO_LONG: &str = "answer_too_long";
 
 // Accounts and their stores.
 pub const NO_SUCH_ACCOUNT: &str = "no_such_account";
@@ -34,8 +53,7 @@ pub const NO_TEXT: &str = "no_text";
 pub const NO_SUCH_CONVERSATION: &str = "no_such_conversation";
 pub const BAD_CURSOR: &str = "bad_cursor";
 
-// The window's requests (window-reading.md, section 14). A refused
-// sign-in's code is its reason when it has one (`password_refused`…).
+// The window's requests (window-reading.md, section 14).
 /// A kept copy takes no change but its reconnection or its erasure.
 pub const KEPT: &str = "kept";
 /// Erasing a copy that is not kept: the account is removed first.
@@ -69,7 +87,27 @@ pub const NOT_COPIED: &str = "not_copied";
 /// parse, too large.
 pub const CANNOT_SEND: &str = "cannot_send";
 pub const NO_SUCH_ENTRY: &str = "no_such_entry";
-/// Sending from a server other than Gmail comes later (the MVP cut).
+/// Sending from a server other than Gmail comes later (the MVP cut), and
+/// labels off Gmail.
 pub const GMAIL_ONLY: &str = "gmail_only";
 /// A `mailto:` link that does not decode (daily-use.md, section 6.1).
 pub const BAD_MAILTO: &str = "bad_mailto";
+
+// The journal's refusals (triage.md, section 10), beside those above
+// they share (`agents_off`, `not_allowed`, `too_many`, `too_fast`,
+// `set_apart`, `no_such_conversation`, `gmail_only`).
+pub const NEVER_FOR_AGENTS: &str = "never_for_agents";
+pub const CLOSED_TO_AGENTS: &str = "closed_to_agents";
+pub const NOT_A_GESTURE: &str = "not_a_gesture";
+pub const NOT_ITS_DRAFT: &str = "not_its_draft";
+pub const TAKEN_OVER: &str = "taken_over";
+pub const NO_MESSAGES: &str = "no_messages";
+pub const NO_SUCH_MESSAGE: &str = "no_such_message";
+pub const NEEDS_LABEL: &str = "needs_label";
+pub const NOT_A_LABEL: &str = "not_a_label";
+pub const NEEDS_UNTIL: &str = "needs_until";
+pub const PAST_UNTIL: &str = "past_until";
+pub const NOTHING_TO_UNDO: &str = "nothing_to_undo";
+pub const NO_SUCH_RECORD: &str = "no_such_record";
+pub const NOT_REFUSED: &str = "not_refused";
+pub const NO_TRASH: &str = "no_trash";
