@@ -23,21 +23,24 @@
 //! window closed (sections 4 and 5): an account that needs signing in
 //! again, once an episode, from its sync's state; and a send stuck or
 //! refused, once each state it reaches (the store keeps when it was told).
+//! Each is told by its own file (`mail.rs`, `signin.rs`, `stuck.rs`); this
+//! one holds the server, the ids open, the passes and the buttons.
 
 mod bus;
+mod mail;
 pub mod said;
+mod signin;
+mod stuck;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use owl_config::{Presence, Provider};
+use owl_config::Presence;
 use owl_link::{NotificationsStatus, ShowPlace, ShowSheet};
-use owl_store::{RecordId, StuckSends, Telling, ToTell, Unsent};
+use owl_store::RecordId;
 use owl_sync::Storage;
-use owl_types::{
-    AccountId, ConversationId, Gesture, GestureKind, LocalId, OutboxId, OutboxState, Reason,
-};
+use owl_types::{AccountId, ConversationId, Gesture, GestureKind, LocalId, OutboxId, OutboxState};
 use owl_words::Lang;
 use serde::{Deserialize, Serialize};
 use tokio::sync::{mpsc, oneshot};
@@ -45,11 +48,11 @@ use tokio::time::Instant;
 use zbus::export::futures_core::Stream;
 
 use crate::daemon::{Daemon, lock, read, wall_now};
-use crate::signing::SignIn;
 use crate::tray::pixmap;
 use crate::windows::Showing;
 use bus::{Icon, Present, ServerProxy};
 use said::{Note, key};
+use signin::Episode;
 
 /// The stores are looked at again at most this often.
 const EVERY: Duration = Duration::from_secs(1);
@@ -224,15 +227,6 @@ impl Shown {
             Shown::Conversation { .. } | Shown::Grouped { .. } | Shown::Undo { .. }
         )
     }
-}
-
-/// An account needing signing in again, from its sync's entering that
-/// state to its signing in (section 4.1).
-#[derive(Debug, Clone, Copy, Default)]
-struct Episode {
-    /// Told, or seen in a window focused on the account: never told again
-    /// in this episode.
-    told: bool,
 }
 
 /// The session's bus, and the server's proxy on it.
@@ -668,185 +662,6 @@ impl Notifier {
         self.told();
     }
 
-    /// An account that needs signing in again (section 4.1): told once
-    /// an episode, when it notifies or something of the user's waits on
-    /// it, and no window is focused on it; the episode ends when it signs
-    /// in again, and its notification goes.
-    async fn signing_in(&mut self, settings: &owl_config::Account, writer: &crate::writer::Writer) {
-        let id = &settings.id;
-        let reason = match self.daemon.sign_in(id) {
-            SignIn::Needed(reason) => reason,
-            SignIn::Done => {
-                if self.episodes.remove(id).is_some() {
-                    tracing::info!(account = %id, "signed in again: its notification goes");
-                    if let Some(open) = self.sign_in_id(id) {
-                        self.close(open).await;
-                    }
-                }
-                return;
-            }
-            SignIn::Between => return,
-        };
-        let episode = self.episodes.entry(id.clone()).or_insert_with(|| {
-            tracing::info!(account = %id, "the account needs signing in again");
-            Episode::default()
-        });
-        // A window on it says it in its banner.
-        if self.daemon.windows.focused_on(id) {
-            episode.told = true;
-        }
-        let told = episode.told;
-        let open = self.sign_in_id(id);
-        if told && (open.is_none() || settings.presence != Presence::OnDemand) {
-            return;
-        }
-        let Some(unsent) = self.daemon.unsent(writer).await else {
-            return;
-        };
-        if let Some(open) = open {
-            // Turned "À la demande" with nothing waiting: it never interrupts.
-            if !unsent.any() {
-                self.close(open).await;
-            }
-            return;
-        }
-        if settings.presence != Presence::Notify && !unsent.any() {
-            return;
-        }
-        if let Some(episode) = self.episodes.get_mut(id) {
-            episode.told = true;
-        }
-        if self.present.is_none() {
-            tracing::info!(account = %id, "not notified: no notification server");
-            return;
-        }
-        self.tell_sign_in(settings, reason, unsent).await;
-    }
-
-    async fn tell_sign_in(
-        &mut self,
-        settings: &owl_config::Account,
-        reason: Reason,
-        unsent: Unsent,
-    ) {
-        let gmail = settings.provider == Provider::Gmail;
-        let note = said::sign_in(&settings.name, reason, gmail, unsent, self.lang);
-        let icon = self.icon(settings.colour.as_str());
-        let shown = Shown::SignIn {
-            account: settings.id.clone(),
-        };
-        self.send(&note, 0, &icon, true, shown).await;
-    }
-
-    /// One account's sends stuck: those moved on closed, the new told
-    /// unless a window shows the account.
-    async fn tell_stuck(&mut self, settings: &owl_config::Account, stuck: StuckSends, many: bool) {
-        let id = &settings.id;
-        for entry in stuck.done {
-            let open = self.open.iter().find_map(|(n, shown)| match shown {
-                Shown::Stuck {
-                    account, entry: e, ..
-                } if account == id && *e == entry => Some(*n),
-                _ => None,
-            });
-            if let Some(open) = open {
-                self.close(open).await;
-            }
-        }
-        if stuck.tell.is_empty() {
-            return;
-        }
-        let held = if self.daemon.windows.focused_on(id) {
-            Some("a window shows the account")
-        } else if self.present.is_none() {
-            Some("no notification server")
-        } else {
-            None
-        };
-        if let Some(why) = held {
-            tracing::info!(account = %id, sends = stuck.tell.len(), "not notified: {why}");
-            return;
-        }
-        let gmail = settings.provider == Provider::Gmail;
-        let account = many.then_some(settings.name.as_str());
-        let icon = self.icon(settings.colour.as_str());
-        for send in stuck.tell {
-            let note = said::stuck(&send, account, gmail, self.lang);
-            let shown = Shown::Stuck {
-                account: id.clone(),
-                entry: send.entry,
-                state: send.state,
-            };
-            self.send(&note, 0, &icon, true, shown).await;
-        }
-    }
-
-    /// One account's look: the done closed, the new told unless something
-    /// holds them back.
-    async fn tell(&mut self, settings: &owl_config::Account, telling: Telling, many: bool) {
-        let id = &settings.id;
-        let Telling {
-            tell,
-            waiting,
-            done,
-        } = telling;
-        let still: HashSet<LocalId> = waiting.iter().copied().collect();
-        self.waiting
-            .retain(|(a, m), _| a != id || still.contains(m));
-        for message in waiting {
-            self.waiting
-                .entry((id.clone(), message))
-                .or_insert_with(Instant::now);
-        }
-        for conversation in done {
-            if let Some(open) = self.conversation_id(id, conversation) {
-                self.close(open).await;
-            }
-        }
-        if tell.is_empty() {
-            return;
-        }
-        let held = if settings.presence != Presence::Notify {
-            Some("the account does not notify")
-        } else if self.daemon.windows.focused_on(id) {
-            Some("a window shows the account")
-        } else if self.present.is_none() {
-            Some("no notification server")
-        } else {
-            None
-        };
-        if let Some(why) = held {
-            tracing::info!(account = %id, conversations = tell.len(), "not notified: {why}");
-            return;
-        }
-        let icon = self.icon(settings.colour.as_str());
-        if tell.len() > GROUPED_PAST {
-            for told in &tell {
-                if let Some(open) = self.conversation_id(id, told.conversation) {
-                    self.close(open).await;
-                }
-            }
-            let replaces = self
-                .open
-                .iter()
-                .find(|(_, s)| matches!(s, Shown::Grouped { account } if account == id))
-                .map_or(0, |(open, _)| *open);
-            let note = said::grouped(&settings.name, &tell, self.lang);
-            let shown = Shown::Grouped {
-                account: id.clone(),
-            };
-            self.send(&note, replaces, &icon, true, shown).await;
-            return;
-        }
-        let account = many.then_some(settings.name.as_str());
-        for told in tell {
-            let replaces = self.conversation_id(id, told.conversation).unwrap_or(0);
-            let note = said::conversation(&told, account, self.lang);
-            let shown = conversation_shown(id, &told);
-            self.send(&note, replaces, &icon, true, shown).await;
-        }
-    }
-
     async fn send(
         &mut self,
         note: &Note,
@@ -1062,57 +877,6 @@ impl Notifier {
         }
     }
 
-    /// The conversations of `account` told and still shown.
-    fn conversations_of(&self, account: &AccountId) -> Vec<ConversationId> {
-        self.open
-            .values()
-            .filter_map(|s| match s {
-                Shown::Conversation {
-                    account: a,
-                    conversation,
-                    ..
-                } if a == account => Some(*conversation),
-                _ => None,
-            })
-            .collect()
-    }
-
-    /// The notification saying `account` needs signing in.
-    fn sign_in_id(&self, account: &AccountId) -> Option<u32> {
-        self.open.iter().find_map(|(id, s)| match s {
-            Shown::SignIn { account: a } if a == account => Some(*id),
-            _ => None,
-        })
-    }
-
-    /// The sends of `account` told and still shown, with the state they
-    /// were told in.
-    fn stuck_of(&self, account: &AccountId) -> Vec<(OutboxId, OutboxState)> {
-        self.open
-            .values()
-            .filter_map(|s| match s {
-                Shown::Stuck {
-                    account: a,
-                    entry,
-                    state,
-                } if a == account => Some((*entry, *state)),
-                _ => None,
-            })
-            .collect()
-    }
-
-    /// The notification open for a conversation.
-    fn conversation_id(&self, account: &AccountId, conversation: ConversationId) -> Option<u32> {
-        self.open.iter().find_map(|(id, s)| match s {
-            Shown::Conversation {
-                account: a,
-                conversation: c,
-                ..
-            } if a == account && *c == conversation => Some(*id),
-            _ => None,
-        })
-    }
-
     /// The owl on the account's colour, made once a colour.
     fn icon(&mut self, colour: &str) -> Icon {
         self.icons
@@ -1125,15 +889,6 @@ impl Notifier {
                 }
             })
             .clone()
-    }
-}
-
-fn conversation_shown(account: &AccountId, told: &ToTell) -> Shown {
-    Shown::Conversation {
-        account: account.clone(),
-        conversation: told.conversation,
-        messages: told.messages.clone(),
-        body: said::subject(told),
     }
 }
 
