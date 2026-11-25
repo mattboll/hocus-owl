@@ -297,6 +297,9 @@ async fn a_click_starts_the_window_or_tells_the_one_connected() {
             account: None,
             conversation: None,
             activation_token: None,
+            sheet: None,
+            place: None,
+            outbox: None,
         })
     );
     assert_eq!(fs::read_to_string(&log).unwrap(), "started \n");
@@ -314,6 +317,9 @@ const SHOW: Event = Event::Show {
     account: None,
     conversation: None,
     activation_token: None,
+    sheet: None,
+    place: None,
+    outbox: None,
 };
 
 /// #133: a click closes the window in front, brings back one behind,
@@ -420,6 +426,9 @@ async fn the_host_s_token_goes_with_the_click() {
             account: None,
             conversation: None,
             activation_token: Some("panel-2".to_owned()),
+            sheet: None,
+            place: None,
+            outbox: None,
         }
     );
     // Spent: the next click without one has none.

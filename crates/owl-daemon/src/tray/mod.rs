@@ -379,8 +379,8 @@ impl Item {
         let important = self.look().important;
         self.daemon.windows.clicked(crate::windows::Showing {
             account: important,
-            conversation: None,
             token,
+            ..crate::windows::Showing::default()
         });
     }
 

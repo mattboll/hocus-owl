@@ -35,6 +35,8 @@ pub(crate) use report::sync_status;
 const SLOW_RETRY: Duration = Duration::from_secs(5 * 60);
 /// A disk that was full is looked at again this often.
 const DISK_EVERY: Duration = Duration::from_secs(60);
+/// A test's variable: a send perhaps sent is looked for this many seconds.
+const CHECK_FOR: &str = "OWL_TEST_CHECK_FOR";
 
 /// Where an account's runner is: the state the link reports, before the
 /// store's counts are added.
@@ -119,6 +121,15 @@ impl Spawner {
     }
 }
 
+/// Where a sync tells the process what it does: its `sync` objects, GNOME's
+/// ids signing in found, and each change of its state.
+#[derive(Debug)]
+pub struct Told {
+    pub reports: watch::Sender<Option<SyncStatus>>,
+    pub goa_found: mpsc::UnboundedSender<GoaFound>,
+    pub moved: watch::Sender<()>,
+}
+
 /// An account's sync: its runner and its reporter, and how to reach them.
 #[derive(Debug)]
 pub struct Syncing {
@@ -142,16 +153,21 @@ pub struct Syncing {
 }
 
 impl Syncing {
-    /// Starts the account's runner and its reporter, which tells `reports`.
+    /// Starts the account's runner and its reporter, which tells the
+    /// process through `told`.
     pub fn start(
         spawner: &Spawner,
         settings: Account,
         writer: Arc<Writer>,
         network: &Network,
         wire: Wire,
-        reports: watch::Sender<Option<SyncStatus>>,
-        goa_found: mpsc::UnboundedSender<GoaFound>,
+        told: Told,
     ) -> Syncing {
+        let Told {
+            reports,
+            goa_found,
+            moved,
+        } = told;
         let (run_tx, run) = watch::channel(Running::now(Run::Starting));
         let nudge = Arc::new(Notify::new());
         let catch_up = Arc::new(Notify::new());
@@ -178,6 +194,7 @@ impl Syncing {
             goa_known: std::sync::Mutex::new(settings.goa_account.clone()),
             goa_found,
             drain: drain.subscribe(),
+            moved,
         };
         let look_again = Arc::new(Notify::new());
         let reporter = tokio::spawn(report(
@@ -349,6 +366,8 @@ pub struct Runner {
     goa_found: mpsc::UnboundedSender<GoaFound>,
     /// True once the process asks it to end.
     drain: watch::Receiver<bool>,
+    /// Told each change of state.
+    moved: watch::Sender<()>,
 }
 
 /// GNOME's id of an account, as signing in found it: when the
@@ -384,6 +403,7 @@ impl Runner {
         });
         if changed {
             tracing::info!(account = %self.settings().id, sync = run.name(), "sync");
+            self.moved.send_replace(());
         }
     }
 
@@ -503,7 +523,7 @@ impl Runner {
             SystemClock,
             RunSettings {
                 budget: settings.daily_budget(),
-                schedule: Schedule::default(),
+                schedule: schedule(),
                 account: owl_sync::facts_account(&settings),
             },
         )
@@ -546,6 +566,21 @@ impl Runner {
             () = follow => {}
         }
     }
+}
+
+/// The runner's schedule: the spec's; a test shrinks how long a send
+/// perhaps sent is looked for in All Mail (`OWL_TEST_CHECK_FOR`, seconds),
+/// and looks every second meanwhile.
+fn schedule() -> Schedule {
+    let mut schedule = Schedule::default();
+    let shrunk = std::env::var(CHECK_FOR)
+        .ok()
+        .and_then(|s| s.parse::<u64>().ok());
+    if let Some(seconds) = shrunk {
+        schedule.check_for = Duration::from_secs(seconds);
+        schedule.check_every = Duration::from_secs(1).min(schedule.check_for);
+    }
+    schedule
 }
 
 /// What owl-sync's runner says, as the link says it.

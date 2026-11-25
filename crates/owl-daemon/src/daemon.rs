@@ -91,6 +91,9 @@ pub struct Daemon {
     /// Told when any store changes, or the accounts do: the attachments'
     /// queue and the tray follow it.
     pub(crate) wake: watch::Sender<()>,
+    /// Told when an account's sync changes state: a sign-in that expires
+    /// is told, and a repaired account followed (daily-use.md, section 4).
+    pub(crate) runs: watch::Sender<()>,
     /// The windows connected, to show one when asked.
     pub(crate) windows: Windows,
     /// The desktop's notifications for important mail.
@@ -150,6 +153,7 @@ impl Daemon {
             accounts: RwLock::default(),
             pace: Arc::default(),
             wake: watch::Sender::new(()),
+            runs: watch::Sender::new(()),
             windows,
             notifications: crate::notify::Notifications::default(),
             followers: Mutex::default(),
@@ -320,8 +324,11 @@ impl Daemon {
                 writer.clone(),
                 &self.network,
                 wire,
-                reports,
-                self.goa_found.clone(),
+                syncing::Told {
+                    reports,
+                    goa_found: self.goa_found.clone(),
+                    moved: self.runs.clone(),
+                },
             );
             syncs.insert(settings.id.clone(), sync);
         }

@@ -129,7 +129,7 @@ pub async fn send(
         icon.rgba.clone(),
     ));
     let hints: HashMap<&str, Variant<'_>> = HashMap::from([
-        ("category", Variant::from("email.arrived")),
+        ("category", Variant::from(note.category)),
         ("urgency", Variant::U8(1)),
         ("transient", Variant::Bool(note.transient)),
         ("image-data", Variant::Structure(image)),
