@@ -489,8 +489,10 @@ async fn saves_go_at_most_once_a_second_and_at_once_on_fermer() {
         ))),
     );
     let before = fake.drafts().len();
-    let closed_at = Instant::now();
+    // From the press reaching the window: drawing the window to find
+    // Fermer is the simulator's, slow under load, and no part of it.
     let pressed = clicked(&window, "Fermer");
+    let closed_at = Instant::now();
     apply(&mut pump, &mut window, pressed).await;
     pump.settle(&mut window, Duration::from_millis(1300)).await;
     let after: Vec<(Instant, Request)> = fake.drafts()[before..].to_vec();
