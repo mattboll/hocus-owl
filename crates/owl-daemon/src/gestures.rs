@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use owl_config::Provider;
 use owl_link::{DoneAnswer, GestureAnswer, GestureState, Peer, Problem, UndoAnswer};
-use owl_store::{Audience, RecordId, Recorded, Refusal};
+use owl_store::{Audience, RecordId, Recorded, Refusal, Who};
 use owl_types::{
     AccountId, Actor, AgentsRead, ConversationId, Gesture, GestureKind, IMPORTANT_KEYWORD,
     IMPORTANT_LABELS, LATER_LABELS,
@@ -66,6 +66,41 @@ pub(crate) async fn gesture(
     match writer.gesture(who, gesture, settings).await {
         Err(Stopped) => Err(stopping(&name)),
         Ok(Ok(recorded)) => answer(recorded_answer(&recorded)),
+        Ok(Err(e)) => Err(gesture_problem(&name, e)),
+    }
+}
+
+/// The user's gesture made outside the window, as if made in it (a
+/// notification's button, daily-use.md section 1.4): its labels named,
+/// recorded by the writer, sent by the sender.
+pub(crate) async fn users(
+    daemon: &Arc<Daemon>,
+    id: &AccountId,
+    mut gesture: Gesture,
+) -> Result<Recorded, Problem> {
+    let (writer, allowed) = daemon.writer(id)?;
+    let name = allowed.name.clone();
+    name_labels(daemon, id, &writer, &mut gesture).await?;
+    let settings = daemon.settings(id, allowed);
+    match writer.gesture(Who::user(), gesture, settings).await {
+        Err(Stopped) => Err(stopping(&name)),
+        Ok(Ok(recorded)) => Ok(recorded),
+        Ok(Err(e)) => Err(gesture_problem(&name, e)),
+    }
+}
+
+/// A notification's Annuler: the record it names undone, the user's.
+pub(crate) async fn undo_record(
+    daemon: &Arc<Daemon>,
+    id: &AccountId,
+    record: RecordId,
+) -> Result<(), Problem> {
+    let (writer, allowed) = daemon.writer(id)?;
+    let name = allowed.name.clone();
+    let settings = daemon.settings(id, allowed);
+    match writer.undo_record(Who::user(), record, settings).await {
+        Err(Stopped) => Err(stopping(&name)),
+        Ok(Ok(_)) => Ok(()),
         Ok(Err(e)) => Err(gesture_problem(&name, e)),
     }
 }

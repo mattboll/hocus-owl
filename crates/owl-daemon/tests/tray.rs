@@ -288,7 +288,14 @@ async fn a_click_starts_the_window_or_tells_the_one_connected() {
     let window = daemon.connect(Origin::Window, None).await;
     item.activate(0, 0).await.unwrap();
     let event = timeout(WAIT, window.next_event()).await.unwrap();
-    assert_eq!(event, Some(Event::Show { account: None }));
+    assert_eq!(
+        event,
+        Some(Event::Show {
+            account: None,
+            conversation: None,
+            activation_token: None,
+        })
+    );
     assert_eq!(fs::read_to_string(&log).unwrap(), "started \n");
 }
 

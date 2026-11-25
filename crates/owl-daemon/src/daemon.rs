@@ -24,7 +24,7 @@ use crate::adding::{Chosen, Network, Signing};
 use crate::code;
 use crate::reading::Reading;
 use crate::syncing::{self, GoaFound, Spawner, Syncing};
-use crate::windows::{Shown, Windows};
+use crate::windows::{Showing, Shown, Windows};
 use crate::writer::{Allowed, Opening, Settings, Stopped, Writer, size_on_disk};
 use crate::{attempts, gestures, settings};
 
@@ -75,6 +75,8 @@ pub struct Daemon {
     pub(crate) wake: watch::Sender<()>,
     /// The windows connected, to show one when asked.
     pub(crate) windows: Windows,
+    /// The desktop's notifications for important mail.
+    pub(crate) notifications: crate::notify::Notifications,
     /// The user's programs that asked `accounts`, told each change.
     followers: Mutex<Vec<Peer>>,
     /// Sign-ins tried for accounts not added yet, held in memory.
@@ -126,6 +128,7 @@ impl Daemon {
             pace: Arc::default(),
             wake: watch::Sender::new(()),
             windows,
+            notifications: crate::notify::Notifications::default(),
             followers: Mutex::default(),
             attempts: crate::attempts::Attempts::default(),
             desktop: crate::desktop::Desktop::default(),
@@ -765,6 +768,7 @@ impl Daemon {
         StatusAnswer {
             accounts,
             reader_refused: *lock(&self.reader_refused),
+            notifications: Some(self.notifications.status()),
         }
     }
 }
@@ -1041,13 +1045,31 @@ impl Handler for Link {
             }
             Request::ShowWindow { account } => {
                 only_the_user(peer, "Agents cannot show hocus-owl's window.")?;
-                let shown = match daemon.windows.show(account.as_ref()) {
+                let showing = Showing {
+                    account,
+                    ..Showing::default()
+                };
+                let shown = match daemon.windows.show(showing) {
                     Shown::Told => ShowAnswer::Told,
                     Shown::Started => ShowAnswer::Started,
                     Shown::Starting => ShowAnswer::Starting,
                     Shown::Nothing => ShowAnswer::Nothing,
                 };
                 answer(shown)
+            }
+            Request::WindowState { focused, account } => {
+                if peer.hello().origin() != Origin::Window {
+                    return Err(Problem::new(
+                        code::NOT_ALLOWED,
+                        "Only hocus-owl's window says where it is.",
+                    ));
+                }
+                if let Some(account) = daemon.windows.set_state(peer, focused, account) {
+                    daemon.notifications.looked(account);
+                }
+                answer(owl_link::DoneAnswer {
+                    words: "Noted.".to_owned(),
+                })
             }
             Request::Report => crate::diagnosis::report(daemon, peer).await,
             Request::Damaged { account, message } => {

@@ -11,6 +11,7 @@ mod extract;
 mod gestures;
 mod link;
 mod lock;
+mod notify;
 mod outbox;
 mod reading;
 mod status;
