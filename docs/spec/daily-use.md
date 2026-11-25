@@ -767,39 +767,30 @@ composer open, `dpkg -i` of a newer package ends with the new version in
 the send gone once, the gesture on Gmail; `journalctl --user -u
 hocus-owl` holds the background process's lines.
 
-## Choices to confirm (sections 2 and 3)
+## Choices, confirmed (sections 2 and 3)
 
-1. **What restarts the background process after an upgrade**: it
-   replaces itself in place (section 3.4: works without systemd, keeps
-   the unit's PID); or the package restarts the user service, as
-   debhelper does (systemd only). Recommended: itself. The decision's
-   "restarted by systemd" becomes "replaced in place, under systemd's
-   watch".
-2. **How the session starts it**: one autostart entry that asks systemd
-   for the unit when it runs (section 3.2); or the unit enabled for every
-   user on `graphical-session.target`, with an autostart entry marked
-   `X-systemd-skip=true` for the other desktops. Recommended: the one
-   entry (Hocuspanda has no such target; the desktop's switch works).
-3. **Building the package**: a `dpkg-deb` script, as Hocuspanda's; or
-   cargo-deb. Recommended: the script.
-4. **Where the programs go**: `/usr/libexec/hocus-owl/`, with only
-   `/usr/bin/hocus-owl` on the `PATH`; or all five in `/usr/bin`.
-   Recommended: libexec.
-5. **The version**: Cargo's version, the build time and the commit
-   (`0.1.0+202611251053.g4c6e782`); or Cargo's version, bumped by hand at
-   each package. Recommended: the build time (every `dpkg -i` is an
-   upgrade).
-6. **Turning off the start with the session**: the desktop's start-up
-   applications only; or also a switch in hocus-owl. Recommended: the
-   desktop's (the account's "Me prévient" already quiets each account).
-7. **The first install, with the run by hand still going**: reboot, or
-   stop it by its PID, once; or the packaged one asking it to hand over.
-   Recommended: once by hand.
-8. **The package in CI**: built and checked on the maintainer's machine
-   only; or a CI job on each sprint's pull request. Recommended: his
-   machine.
-9. **The launcher's icon**: the window header's owl, light strokes on a
-   dark rounded tile, in the mockup. Recommended: yes.
+The maintainer's choices of 2026-11-25. Asked: 1, 2, 6, 7; the others
+taken as recommended.
+
+1. **After an upgrade the background process replaces itself** in place
+   (section 3.4), with or without systemd; systemd keeps watch and
+   restarts it after a crash. This is what "restarted by systemd when the
+   package replaces it" means here.
+2. **One autostart entry** starts it with the session, through the unit
+   when systemd runs (section 3.2).
+3. The package is built by a `dpkg-deb` script of ours.
+4. The programs go in `/usr/libexec/hocus-owl/`, only `/usr/bin/hocus-owl`
+   on the `PATH`.
+5. The version is Cargo's, the build time and the commit: every `dpkg -i`
+   is an upgrade.
+6. **Turning off the start with the session is the desktop's** start-up
+   applications; no switch in hocus-owl.
+7. **The first install over the run by hand**: the maintainer reboots or
+   stops the old process by its PID, once; nothing coded for it.
+8. The package is built and checked on the maintainer's machine, not in
+   CI.
+9. The launcher's icon is the window header's owl, light strokes on a
+   dark rounded tile.
 
 ## Choices, confirmed
 
