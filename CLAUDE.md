@@ -550,8 +550,23 @@ at SIGTERM. Its buttons are the user's gestures through `gestures::users`
 window with the conversation and the compositor's token (`show`, or
 `--conversation` and `XDG_ACTIVATION_TOKEN`; the window's `activate.rs`).
 Its tests are the daemon's `notify::`, with a fake server on the bench's
-bus (`click`, `action`, `dismiss`, `stop`), on Dovecot through the Gmail
-layer; the store's `notify::`; the window's `notify::`.
+bus (`click`, `action`, `dismiss`, `stop`; `tests/notifications.rs`,
+shared), on Dovecot through the Gmail layer; the store's `notify::`; the
+window's `notify::`.
+
+The same notifier tells an account that needs signing in again
+(daily-use.md section 4: once an episode, from its sync's `Run`, woken by
+`Daemon::runs`; "Se reconnecter" shows the window with `sheet:
+"reconnect"`, or starts it with `--sheet reconnect`) and a send stuck
+(section 5: `Store::take_stuck_sends`, `outbox.told_at` of migration 0011
+cleared by a trigger when the entry moves; its click shows `place:
+"outbox"` and `outbox`, or `--place outbox --outbox ID`). `src/repair.rs`
+follows GNOME's accounts while an account waits on them and signs it in
+once a change mends it (`GoaSignIn::standing`, `GoaChanges::next_touched`).
+`OWL_TEST_CHECK_FOR=SECONDS` shrinks how long a send perhaps sent is looked
+for in All Mail. Their tests: the daemon's `signin::` and `outbox::`, the
+store's `drafts::a_send_stuck…`, the window's `signin::` and
+`writing::show_with_an_entry…`; screenshots `shots::what_a_notification_opens`.
 
 Each open account has a sync in the background process (`src/syncing.rs`,
 copy.md section 10): from the user's go (`start_copy`), `Runner::keep_up`
