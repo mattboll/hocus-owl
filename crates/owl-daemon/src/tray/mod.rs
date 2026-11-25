@@ -4,7 +4,8 @@
 //! changes. The owl's dot says the inboxes of the accounts that notify:
 //! red for an unread important mail, blue for any unread mail, none
 //! otherwise; read again once a second at most after the stores change.
-//! A click shows the window. No menu; bubbles are Sprint 8's.
+//! A click starts the window, brings it to the front, or closes it when
+//! it is in front (#133). No menu.
 
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -108,6 +109,7 @@ pub async fn run(daemon: Arc<Daemon>, address: String) {
         look: look.clone(),
         pixmaps,
         daemon: daemon.clone(),
+        token: Mutex::default(),
     };
     let name = bus_name();
     let connection = zbus::connection::Builder::address(address.as_str())
@@ -266,6 +268,9 @@ struct Item {
     look: Arc<Mutex<Look>>,
     pixmaps: Arc<[(Dot, Vec<Pixmap>); 3]>,
     daemon: Arc<Daemon>,
+    /// The compositor's token for the click a host is about to tell
+    /// (`ProvideXdgActivationToken`), spent by that click.
+    token: Mutex<Option<String>>,
 }
 
 impl Item {
@@ -366,21 +371,38 @@ impl Item {
         false
     }
 
-    /// A click: the window, on the account with an important unread mail
-    /// if any.
+    /// A click: the window in front closes; else it is shown, or started,
+    /// on the account with an important unread mail if any, with the
+    /// click's token when the host gave one.
     fn activate(&self, _x: i32, _y: i32) {
+        let token = lock(&self.token).take();
         let important = self.look().important;
-        self.daemon.windows.show(crate::windows::Showing {
+        self.daemon.windows.clicked(crate::windows::Showing {
             account: important,
-            ..Default::default()
+            conversation: None,
+            token,
         });
     }
 
-    fn secondary_activate(&self, _x: i32, _y: i32) {}
+    /// The newer hosts' (KDE's, Hocuspanda's) token for the click they
+    /// tell next: SNI's `Activate` carries none, and the window, another
+    /// process, may take the focus only with one.
+    fn provide_xdg_activation_token(&self, token: String) {
+        *lock(&self.token) = Some(token);
+    }
 
-    fn context_menu(&self, _x: i32, _y: i32) {}
+    // A token given before another gesture is not the next click's.
+    fn secondary_activate(&self, _x: i32, _y: i32) {
+        lock(&self.token).take();
+    }
 
-    fn scroll(&self, _delta: i32, _orientation: &str) {}
+    fn context_menu(&self, _x: i32, _y: i32) {
+        lock(&self.token).take();
+    }
+
+    fn scroll(&self, _delta: i32, _orientation: &str) {
+        lock(&self.token).take();
+    }
 
     #[zbus(signal)]
     async fn new_icon(emitter: &SignalEmitter<'_>) -> zbus::Result<()>;
