@@ -7,7 +7,8 @@ session, and after an upgrade** (#138), one lot: approved, their
 choices the maintainer's (2026-11-25, "Choices, confirmed (sections 2
 and 3)"). Sections 1 to 3 are coded. Sections 4 to 13 (#136, 2026-11-25),
 **proposed** for the maintainer's approval with the mockup's "Au Sprint
-8" view, their questions in "Choices to confirm (sections 4 to 12)": a
+8" view; his choices of 2026-11-25 are in "Choices, confirmed (sections
+4 to 12)", the owl's still open in "Choices to confirm (section 8)": a
 sign-in that expires (4, S4, #141), a send stuck while the window is
 closed (5, #142), `mailto:` links and the desktop's handler (6, #143),
 the owl's dot saying what is new (7, #132), the owl at small sizes (8,
@@ -357,11 +358,12 @@ Type=Application
 Name=hocus-owl
 Comment=Mail, each account apart
 Comment[fr]=Le courrier, chaque compte à part
-Exec=hocus-owl
+Exec=hocus-owl %u
 Icon=hocus-owl
 Terminal=false
 Categories=Network;Email;
 Keywords=mail;e-mail;gmail;courriel;
+MimeType=x-scheme-handler/mailto;
 StartupNotify=true
 SingleMainWindow=true
 ```
@@ -371,8 +373,9 @@ Its name, `hocus-owl.desktop`, is the window's Wayland app id
 the desktop ties the window, its notifications and its launcher entry
 together. `Exec=hocus-owl` shows the open window or starts one (as
 today). No `MimeType` (`mailto:` is not handled yet). **Amended by
-section 6.3**: `Exec=hocus-owl %u`, so a `mailto:` link reaches it, and
-still no `MimeType`. `Name` stays
+section 6.3** (the maintainer's choice of 2026-11-25):
+`Exec=hocus-owl %u` and `MimeType=x-scheme-handler/mailto;`, so the
+desktop offers hocus-owl for `mailto:` links and he chooses it there. `Name` stays
 "hocus-owl" while the shown name is undecided (roadmap, "What runs
 alongside").
 
@@ -976,8 +979,9 @@ runs 20 times in a row under load.
 
 Two ways to start a mail from a `mailto:` address, deferred from Sprint
 7 by its MVP cut: a link in a mail, and a link anywhere on the desktop
-(a web page, a document) once hocus-owl is the desktop's mail
-application, which he chooses (#143, CONT-14).
+(a web page, a document) once he chose hocus-owl as the desktop's mail
+application, in the desktop's own settings (#143, CONT-14; the
+maintainer's choice of 2026-11-25: by the desktop only).
 
 | Scenario | What this section gives it |
 |---|---|
@@ -1019,10 +1023,17 @@ as an `http` link does.
 
 ### 6.3 From the desktop
 
-- **The desktop file** (section 2.3) gets `Exec=hocus-owl %u`, so a link
-  reaches it, and still **no `MimeType`**: a desktop with no mail
-  application chosen may pick any application that declares the type, so
-  declaring it would take the links without asking.
+- **The desktop file** (section 2.3) declares
+  `MimeType=x-scheme-handler/mailto;` and runs `Exec=hocus-owl %u`, so
+  the desktop offers hocus-owl among its mail applications and hands it
+  the link.
+- **Choosing it is the desktop's**: the user picks hocus-owl in his
+  desktop's default applications (GNOME's Settings, KDE's, Hocuspanda's).
+  hocus-owl never writes `mimeapps.list` nor any file outside its own;
+  the window has no setting for it. A desktop with no mail application
+  chosen may already pick hocus-owl, as it would any application that
+  declares the type: that is the desktop's rule, and the link only opens
+  a composer, which sends nothing by itself.
 - **`hocus-owl mailto:…`**: a running window is told (`show_window
   {mailto}`, then `show {mailto}`), else the window starts with
   `--mailto URI`. The composer opens as a new message from the window's
@@ -1035,51 +1046,19 @@ as an `http` link does.
   same fields from that account. Once typed, De is fixed as for every
   draft (CONT-01).
 
-### 6.4 The setting
-
-In "Régler <compte>", under "Les agents, dans tous les comptes", one
-block for the whole desktop: **"Les liens mailto: de ton bureau"**.
-
-| Now | The line | The button |
-|---|---|---|
-| another application opens them | "Ils s'ouvrent avec Thunderbird." | "Les ouvrir avec hocus-owl" |
-| none | "Aucune application ne les ouvre." | "Les ouvrir avec hocus-owl" |
-| hocus-owl | "Ils s'ouvrent avec hocus-owl." | "Les rendre à Thunderbird" (the one before, when there was one) |
-| the desktop overrides ours | "Ton bureau les donne encore à Thunderbird : change-le dans ses réglages." | — |
-| hocus-owl not installed (run from the repository) | "hocus-owl n'est pas installé : les liens ne peuvent pas lui arriver." | — |
-
-The window's request `set_mailto_handler {on}` (a `window` hello only);
-the background process writes, as the one writer:
-
-- **Reading** what opens them now: the XDG mime-apps chain
-  (`$XDG_CONFIG_HOME/<desktop>-mimeapps.list`, then `mimeapps.list`,
-  then `$XDG_CONFIG_DIRS`, then the data folders' `applications/`), the
-  first `x-scheme-handler/mailto` default installed, its name from its
-  desktop file.
-- **On**: in `$XDG_CONFIG_HOME/mimeapps.list`, `x-scheme-handler/mailto=hocus-owl.desktop;`
-  under `[Default Applications]` and `[Added Associations]` (so a
-  desktop that checks what an application declares takes it), every
-  other line kept as it was, written to a temporary file and renamed. The
-  one before is kept in `config.toml` (`[desktop] mailto-before =
-  "thunderbird.desktop"`). Then read again: a desktop-specific file
-  still winning is said (the table's fourth line).
-- **Off** ("Les rendre à …"): that default back, or our lines removed
-  when there was none; `mailto-before` cleared.
-- Nothing else of the desktop's settings is ever written, and nothing
-  without this button.
-
-### 6.5 Tests
+### 6.4 Tests
 
 | What | Test |
 |---|---|
 | Reading a link | `owl-compose`'s `mailto::`: writing.md section 14's CONT-14 vector; `to` before `?` and `to=` merged; `%0D%0A` in the text; a subject's line break dropped; invalid UTF-8 refused; 101 recipients; each left-out kind named on the line |
 | The reader | the window's `mailto::`: a click on a `mailto:` link asks `draft_open {mode: new, mailto}` on the mail's account; a deceptive one opens the sheet first; hover says "Écrire à …" |
 | From the desktop | the window started with `--mailto`, and `show {mailto}` to a running one: the composer from the current account, De a choice until a key is typed; another account discards the untouched draft and opens it there |
-| The handler | the daemon's `mailto::`, in the sandbox's `XDG_CONFIG_HOME` and data folders only (`Sandbox::var`): a `mimeapps.list` with other lines and Thunderbird's default; on: our lines, the others byte for byte, `mailto-before` kept; off: Thunderbird back; a `hocuspanda-mimeapps.list` naming Thunderbird: said; no desktop file: said; an `mcp` hello refused |
+| The CLI | `hocus-owl mailto:…` with a window connected: `show_window {mailto}`; with none, the window started with `--mailto` |
+| The package | `check.sh`: the desktop file holds `MimeType=x-scheme-handler/mailto;` and `Exec=hocus-owl %u`; `desktop-file-validate` passes |
 
 **The maintainer's acceptance**: a `mailto:` link in a mail; then
-"Les ouvrir avec hocus-owl", and `xdg-open 'mailto:…'` from a web page
-opens the composer.
+hocus-owl chosen in his desktop's default applications, and `xdg-open
+'mailto:…'` from a web page opens the composer.
 
 ## 7. The owl's dot: what is new since you last looked
 
@@ -1182,21 +1161,40 @@ rework the mark itself, not only its tray rendering.
 
 ### 8.2 The variants
 
-The mockup's "La chouette" page draws each at 16, 22, 24 and 32 px on a
-dark and a light bar, with no dot, blue, red and amber, the 16 px
-enlarged pixel by pixel, the header's tile and the launcher's icon:
+The first round (A "La pastille", B "La silhouette", C "Les yeux") was
+turned down on 2026-11-25: A recalls an existing logo, B does not read
+pixel by pixel at 16 px and its tile recalls others; C's principle, the
+eyes alone, is kept, its drawing not. The second round gives the eyes a
+character. Each fills the grid's width with two amber eyes (radius 5
+units) and a beak, dark rimmed, the accessory in the free top left:
 
-- **A, "La pastille"**: two large eyes and a beak knocked out of a
-  rounded tile of its own colour (indigo). The tile brings its contrast:
-  the same on every bar. In the window it takes the account's colour.
-- **B, "La silhouette"**: the owl's head filled (two ears, round
-  cheeks), light with a dark rim, its eyes dark discs. The closest to
-  today's owl; no tile.
-- **C, "Les yeux"**: only two ringed amber eyes and a beak, dark
-  rimmed. The most minimal; it reads as eyes before it reads as an owl.
+- **C1, "Les sourcils"**: the owl's ear tufts drawn as brows, two pale
+  wedges rimmed dark that come down towards the middle: a look,
+  attentive rather than cute.
+- **C2, "Le chapeau"**: hocus as in hocus-pocus: a small violet
+  magician's hat with an amber band, tilted over the left eye. It
+  leaves the classic owl behind.
+- **C3, "Le monocle"**: a pale monocle ring on the left eye, its chain
+  hanging: the one who reads closely and checks where a link leads (the
+  reader's own job, S31).
+- **C4, "Les sourcils et le chapeau"**: C1's brows with C2's hat,
+  smaller.
 
-The maintainer picks one (choice 8; B recommended, and shown
-everywhere in the mockup until he picks); the others go.
+The mockup's "La chouette, en petit" page draws each at 16, 22, 24 and
+32 px on a dark and a light bar, with no dot, blue, red and amber, the
+16 px enlarged pixel by pixel, the header's tile, the notification's
+icon and the launcher's icon; the first C stays at the bottom for
+comparison. In the header and on a notification, the same drawing in the
+dark ink on the account's colour, the eyes white. No owl is chosen yet:
+the mockup's other views keep today's (#66), and "L'essayer partout"
+puts one in the bar, the header and the notifications for a look.
+
+**Originality**: drawn here, from circles, wedges and a triangle, after
+no existing mark. The plain eyes with a beak come close to TripAdvisor's
+owl eyes, and strong V brows over round eyes can recall a cartoon bird's
+frown: the accessory is what makes the mark its own, which is why the
+plain C is not offered alone. None uses a head silhouette in a circle
+(Hootsuite), a full bird (Duolingo) or a mascot in a disc (DuckDuckGo).
 
 ### 8.3 Done when
 
@@ -1272,7 +1270,7 @@ draft's `saved_at`, an entry's `sent_at`, else `held_at`).
 | A live draft's versions | `replaced` or `trashed` 30 days ago (drafts on a server, Sprint 10; the rule is written now) | its newest version and its base |
 | Outbox entries' **bytes** | `sent` or `cancelled` **7 days** ago | the entry's row (Message-ID, envelope, states: what the reader's "Cci : …" and diagnosis read); every entry not ended (`held` to `not_found`, `rejected`) whole |
 | The fetch log (`fetches`) | rows 48 hours old whose blob a message names (the budget counts 24 hours) | a row whose blob no message names yet (adopted at start, foundations section 3) |
-| Spam's headers | nothing (choice 10) | every message |
+| Spam's headers | nothing (confirmed choice 9) | every message |
 
 Then **a blob file goes** once no row names it (messages, drafts, the
 outbox, the fetch log): removed after the step's commit; a crash between
@@ -1359,53 +1357,52 @@ steps switch to it):
   sign-in notification, its "Se reconnecter", and the account coming
   back by itself; S20's stuck send told with the window closed, its
   click opening Boîte d'envoi; S34's `mailto:` composer with its line
-  of what was left out and its De choice, and the settings' block "Les
-  liens mailto: de ton bureau"; tooltips on icon buttons (S27's step
+  of what was left out and its De choice; tooltips on icon buttons (S27's step
   "Les infobulles").
 - **Its own page, "La chouette"** (the header's button "La chouette,
   en petit"), the three variants of section 8 at their real sizes.
 - **Absent**: quiet hours (S11, dropped: its scenario says so), what
   "Complète (v1)" keeps for later (the versions panel, "Ce qui attend").
 - **A link** opens it: `#s=4&v=s8&t=light&do=9` (a scenario, the view,
-  the theme, its steps), `#p=owl` the owl's page, `&m=a` (or `b`, `c`) an
-  owl shown everywhere; B, the recommended one, by default.
+  the theme, its steps), `#p=owl` the owl's page, `&m=c2` (or `c1`, `c3`,
+  `c4`) an owl tried everywhere; today's owl by default.
 
-## Choices to confirm (sections 4 to 12)
+## Choices to confirm (section 8)
 
-Each with the recommendation; the maintainer answers, then this list
-becomes "Choices, confirmed".
+1. **The owl**: C1 "Les sourcils", C2 "Le chapeau", C3 "Le monocle" or
+   C4 "Les sourcils et le chapeau" (section 8.2). *Recommended: C2*: the
+   hat's silhouette and the two eyes read at 16 px on both bars, it says
+   "hocus", and it is the furthest from any known owl. C1 if he prefers
+   the owl's own look without a prop; C4 is the busiest at 16 px; C3's
+   ring turns grey and muddy at 16 px on a light bar.
 
-1. **Which accounts tell an expired sign-in**: "Me prévient" ones, and
-   any account where a gesture or a send of his waits. *Recommended.*
-   (Or: "Me prévient" only.)
-2. **The owl while an account needs signing in**: an amber dot, red
-   still winning. *Recommended.* (Or: the tooltip's line only, the dot
-   keeping to mail.)
+## Choices, confirmed (sections 4 to 12)
+
+The maintainer's choices of 2026-11-25. Asked: 1, 5, 8 and the owl
+(still open above, after A, B and C were turned down); the others taken
+as recommended.
+
+1. **An expired sign-in is told** for "Me prévient" accounts and any
+   account where a gesture or a send of his waits.
+2. **The owl turns amber** while an account needs signing in, red still
+   winning (as recommended).
 3. **A stuck send's notification has no button**: its click opens the
-   entry; Renvoyer is chosen in the window, where the bar says why.
-   *Recommended.* (Or: "Renvoyer" in the notification for a send not
-   found.)
-4. **A `mailto:` from the desktop** opens from the current account, De
-   a choice until the first keystroke. *Recommended.* (Or: the current
-   account only.)
-5. **hocus-owl takes the `mailto:` links only by the settings' button**;
-   the package declares nothing. *Recommended.*
+   entry; Renvoyer is chosen in the window (as recommended).
+4. **A `mailto:` from the desktop** opens from the current account, De a
+   choice until the first keystroke (as recommended).
+5. **The desktop alone makes hocus-owl its `mailto:` handler**: the
+   package declares `MimeType=x-scheme-handler/mailto;`, he picks
+   hocus-owl in his desktop's default applications; hocus-owl writes
+   nothing outside its own files and has no setting for it.
 6. **A mail read or archived elsewhere** (the phone, an agent) no longer
-   lights the dot. *Recommended.* (Or: it stays new until he looks.)
-7. **A Plus tard return lights the dot** (red when important).
-   *Recommended.*
-8. **The owl**: A "La pastille", B "La silhouette", or C "Les yeux".
-   *Recommended: B*, an owl at 16 px on both bars by its dark rim,
-   the closest to the owl he knows, among the bar's other glyphs; A if
-   he wants a colour of its own (the same on every bar, and the dot
-   never takes a part of the owl).
-9. **Kept 30 days**: ended records, the change feed, drafts sent or
-   deleted; so `z` reaches back 30 days. *Recommended.* (Or: 90 days.)
-10. **Spam's headers are kept**, as all mail: no second exception to
-    "absence is never deletion" for about 1 KB a spam. *Recommended.*
-    (Or: erased 30 days after Gmail empties them.)
-11. **A sent message's bytes go 7 days after it left**, its row kept.
-    *Recommended.* (Or: 30 days, as the rest.)
+   lights the dot (as recommended).
+7. **A Plus tard return lights the dot**, red when important (as
+   recommended).
+8. **Kept 30 days**: ended records, the change feed, drafts sent or
+   deleted; `z` reaches back 30 days (triage.md section 5 says so).
+9. **Spam's headers are kept**, as all mail (as recommended).
+10. **A sent message's bytes go 7 days after it left**, its row kept (as
+    recommended).
 
 ## Choices, confirmed (sections 2 and 3)
 

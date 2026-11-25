@@ -25,7 +25,7 @@ the mockup's for the maintainer to judge.
 
 Tickets 1, 3, 4, 5, 6 and 8 need nothing of each other and can run side
 by side; 2 needs 1 (the dot's amber); 7 needs the maintainer's choice
-of an owl (the spec's choice 8); 9 comes last. The store's migrations
+of an owl (the spec's last choice to confirm); 9 comes last. The store's migrations
 are numbered in that order: 0011 (ticket 1), 0012 (ticket 3), 0013
 (ticket 8); a lot that lands before another takes the next number.
 
@@ -84,13 +84,13 @@ deceptive sheet first; the composer's line "Pas repris de ce lien : …"
 until the first keystroke; `hocus-owl mailto:…`, `show_window {mailto}`,
 `show {mailto}` and the window's `--mailto`; De a choice for a link from
 the desktop until the first keystroke; the desktop file's `Exec=hocus-owl
-%u` (no `MimeType`); the settings' block "Les liens mailto: de ton
-bureau" and `set_mailto_handler`, which reads the XDG mime-apps chain
-and writes `$XDG_CONFIG_HOME/mimeapps.list` (every other line kept),
-`mailto-before` in `config.toml`.
-**Done when**: section 6.5's tests pass, only in the sandbox's
-folders; `xdg-open 'mailto:…'` opens the composer on the maintainer's
-desktop once he chose it.
+%u` and `MimeType=x-scheme-handler/mailto;` (the maintainer's choice:
+the user picks hocus-owl in his desktop's default applications;
+hocus-owl writes nothing outside its own files, and has no setting for
+it).
+**Done when**: section 6.4's tests pass; `xdg-open 'mailto:…'` opens the
+composer on the maintainer's desktop once he chose hocus-owl in its
+default applications.
 **Size**: M
 
 ## 5. Tooltips (#130)
@@ -115,7 +115,7 @@ focus.
 
 ## 7. The owl, at small sizes (#82)
 
-**What**: section 8: the owl the maintainer picked (choice 8) as the
+**What**: section 8: the owl the maintainer picked (section 8.2, the last choice to confirm) as the
 tray's pixmaps (filled shapes in `tray/pixmap.rs`'s coverage code, the
 dot rimmed, its corner cut), the window header's tile, the
 notifications' 48 px badge, and the launcher's SVG and PNGs under
