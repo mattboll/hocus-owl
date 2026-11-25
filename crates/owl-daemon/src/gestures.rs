@@ -8,7 +8,7 @@
 use std::sync::Arc;
 
 use owl_config::Provider;
-use owl_link::{DoneAnswer, GestureAnswer, GestureState, Peer, Problem, UndoAnswer};
+use owl_link::{DoneAnswer, GestureAnswer, Peer, Problem, RecordState, UndoAnswer};
 use owl_store::{Audience, RecordId, Recorded, Refusal, Who};
 use owl_types::{
     AccountId, Actor, AgentsRead, ConversationId, Gesture, GestureKind, IMPORTANT_KEYWORD,
@@ -205,9 +205,9 @@ fn recorded_answer(recorded: &Recorded) -> GestureAnswer {
         journal: recorded.id.0,
         // One that changes nothing is done at once.
         state: Some(if recorded.messages == 0 {
-            GestureState::Done
+            RecordState::Done
         } else {
-            GestureState::Waiting
+            RecordState::Waiting
         }),
         conversations: recorded.conversations as u64,
         messages: recorded.messages as u64,

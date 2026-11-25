@@ -8,7 +8,7 @@
 //! days of budget pass at once, across the kills of S30's tests.
 
 use std::future::Future;
-use std::time::{Duration, SystemTime};
+use std::time::Duration;
 
 /// Where the copy reads the time and waits.
 pub trait Clock: Send + Sync {
@@ -33,10 +33,7 @@ const LOOK_EVERY: Duration = Duration::from_secs(60);
 
 impl Clock for SystemClock {
     fn now(&self) -> i64 {
-        SystemTime::now()
-            .duration_since(SystemTime::UNIX_EPOCH)
-            .map(|d| d.as_secs() as i64)
-            .unwrap_or(0)
+        owl_types::wall::secs()
     }
 
     async fn sleep_until(&self, at: i64) {

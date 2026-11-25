@@ -6,7 +6,7 @@
 use owl_store::{EntryKind, Pending, RowRead};
 use owl_words::{Lang, a11y as said, list as words, search, triage, when};
 
-use super::{Item, List, Message, Place, Spot};
+use super::{Batch, Item, List, Message, Place, Spot};
 use crate::a11y::{Acts, Node, Role, join};
 use crate::clock::Clock;
 use crate::later::{self, From};
@@ -50,23 +50,8 @@ impl List {
             let node = Node::new("list:check-all", Role::CheckBox, words.get(lang)).checked(all);
             list = list.child(acts.click(node, Message::CheckAll));
         }
-        let checked = self.checked();
-        if !checked.is_empty() {
-            let rows: Vec<&RowRead> = checked.iter().filter_map(|id| self.row_of(*id)).collect();
-            list = list.child(batch_bar(
-                lang,
-                "list:batch",
-                checked.len() as u64,
-                super::view::first_act(&rows),
-                |act| Message::Act(act, None),
-                [
-                    Message::Later(later::Msg::Open(From::Batch)),
-                    Message::Trash,
-                    Message::Uncheck,
-                ],
-                offers,
-                acts,
-            ));
+        if let Some(batch) = self.batch(offers) {
+            list = list.child(batch_bar(lang, "list:batch", batch, acts));
         }
         // Each fold's place among the entries.
         let fold_at = |f: usize| {
@@ -355,17 +340,22 @@ pub(crate) fn row_tools<M: Clone>(
 }
 
 /// The batch bar, for screen readers: a toolbar named by its count.
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn batch_bar<M: Clone>(
     lang: Lang,
     key: &str,
-    n: u64,
-    first: Act,
-    act: impl Fn(Act) -> M,
-    [later, trash, uncheck]: [M; 3],
-    offers: Offers,
+    batch: Batch<M>,
     acts: &mut Acts<M>,
 ) -> Node {
+    let Batch {
+        n,
+        first,
+        offers,
+        act,
+        later,
+        trash,
+        uncheck,
+        close: _,
+    } = batch;
     let mut bar = Node::new(key, Role::Toolbar, triage::checked(lang, grouped(lang, n)));
     let first = match first {
         Act::Untrash => (Act::Untrash, triage::UNTRASH, "untrash", None),

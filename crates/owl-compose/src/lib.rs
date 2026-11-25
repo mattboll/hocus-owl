@@ -41,6 +41,7 @@ use owl_words::Lang;
 pub use forward::forward;
 pub use mailto::{Mailto, Malformed, mailto};
 pub use original::Original;
+pub use owl_types::Limits;
 pub use reply::{Answer, Me, reply};
 
 /// A name and an address, as a header shows them.
@@ -152,23 +153,6 @@ pub struct Stamp {
     pub message_id: String,
     /// With the computer's offset: [`local_date`]'s.
     pub date: DateTime<FixedOffset>,
-}
-
-/// What the server takes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Limits {
-    /// The whole message's bytes, encoding included (SMTP `SIZE`).
-    pub size: u64,
-    /// Recipients, Bcc included (SYNC-23).
-    pub recipients: usize,
-}
-
-impl Limits {
-    /// Gmail's: 25 MB with encoding (CONT-27), 100 recipients (SYNC-23).
-    pub const GMAIL: Limits = Limits {
-        size: 25 * 1024 * 1024,
-        recipients: 100,
-    };
 }
 
 /// Why a draft may not go, said in the composer before the hold.

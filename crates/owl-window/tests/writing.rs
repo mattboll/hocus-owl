@@ -27,7 +27,7 @@ const TRAVAIL: &str = "alex.martin@ondine.example";
 const QUIET: Duration = Duration::from_millis(300);
 
 /// The composer's and the outbox's requests: what each opening named.
-fn opened(fake: &FakeDaemon) -> Vec<(DraftMode, Option<ConversationId>, Option<DraftId>)> {
+pub fn opened(fake: &FakeDaemon) -> Vec<(DraftMode, Option<ConversationId>, Option<DraftId>)> {
     fake.drafts()
         .into_iter()
         .filter_map(|(_, r)| match r {
@@ -43,7 +43,7 @@ fn opened(fake: &FakeDaemon) -> Vec<(DraftMode, Option<ConversationId>, Option<D
 }
 
 /// The `outbox` requests asked, in order.
-fn outbox_asked(fake: &FakeDaemon) -> Vec<(i64, OutboxAction)> {
+pub fn outbox_asked(fake: &FakeDaemon) -> Vec<(i64, OutboxAction)> {
     fake.drafts()
         .into_iter()
         .filter_map(|(_, r)| match r {

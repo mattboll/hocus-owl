@@ -1,12 +1,10 @@
 //! The store's side of sending a record (triage.md, section 3): the sender
 //! (`owl-sync`) takes a record out, decides an undo or a return from the
 //! server's state, and hands back each target's outcome
-//! ([`Store::settle_answered`], in `sending.rs`; [`Store::decide`] and
-//! [`Store::settle`] here put the same rules for the store's tests). Only records out
-//! (`sending`, `checking`) are settled: one cancelled never left, and
-//! nothing of it is ever written as the server's.
-
-use std::collections::HashMap;
+//! ([`Store::settle_answered`], in `sending.rs`; [`Store::settle`] here
+//! without the server's word, for tests). Only records out (`sending`,
+//! `checking`) are settled: one cancelled never left, and nothing of it is
+//! ever written as the server's.
 
 use owl_types::{LocalId, Uid};
 use rusqlite::{OptionalExtension, Transaction, params};
@@ -18,28 +16,6 @@ use super::{
 };
 use crate::error::StoreError;
 use crate::store::Store;
-
-/// A message as the server says it is now, read by the sender before an
-/// undo or a return.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct ServerState {
-    pub seen: bool,
-    pub inbox: bool,
-    pub trash: bool,
-    /// Its labels; elsewhere its keywords, and the folder it is in.
-    pub labels: Vec<String>,
-}
-
-impl ServerState {
-    fn get(&self, attribute: &Attribute) -> bool {
-        match attribute {
-            Attribute::Seen => self.seen,
-            Attribute::Inbox => self.inbox,
-            Attribute::Trash => self.trash,
-            Attribute::Label(name) => self.labels.iter().any(|l| l == name),
-        }
-    }
-}
 
 /// What the server did with one target.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -175,56 +151,6 @@ impl Store {
         Ok(requeued)
     }
 
-    /// An undo or a return, decided from the server's state the sender
-    /// just read (section 2): a target is still ours to change where an
-    /// attribute is as the record found it; one whose every attribute is
-    /// already as the record wants it, or gone from the server, is `moot`,
-    /// so what the phone did since is never taken from it. The targets
-    /// left, with only their attributes to send.
-    pub fn decide(
-        &mut self,
-        id: RecordId,
-        server: &HashMap<LocalId, ServerState>,
-    ) -> Result<Vec<Target>, StoreError> {
-        let record = read_record(&self.db, id)?;
-        if !record.state.out() {
-            return Ok(Vec::new());
-        }
-        let tx = self
-            .db
-            .transaction()
-            .map_err(StoreError::sqlite("starting to decide a record"))?;
-        let mut left = Vec::new();
-        for target in record
-            .targets
-            .into_iter()
-            .filter(|t| t.state == TargetState::Waiting)
-        {
-            let ours: super::Before = match server.get(&target.message) {
-                Some(now) => target
-                    .before
-                    .iter()
-                    .filter(|(attribute, was)| now.get(attribute) == **was)
-                    .map(|(a, w)| (a.clone(), *w))
-                    .collect(),
-                None => super::Before::new(),
-            };
-            if ours.is_empty() {
-                set_target(&tx, id, target.message, TargetState::Moot, None, None, None)?;
-                add_change(&tx, ChangeKind::Settled, Some(target.message), Some(id))?;
-            } else {
-                left.push(Target {
-                    before: ours,
-                    ..target
-                });
-            }
-        }
-        finish(&tx, id)?;
-        tx.commit()
-            .map_err(StoreError::sqlite("committing a record's decision"))?;
-        Ok(left)
-    }
-
     /// The server's answer to targets of a record out. Done: what the
     /// gesture set becomes the server's state, as far as the store keeps
     /// it here (flags; labels on Gmail); places moved are the sender's to
@@ -232,7 +158,9 @@ impl Store {
     /// state again. Once no target waits the record is `done` (every
     /// target done or moot), `refused` (one refused), or `undone` when its
     /// undo was recorded while it was out. `None` when the record was not
-    /// out: a cancelled record is never settled.
+    /// out: a cancelled record is never settled. The sender settles with
+    /// [`Store::settle_answered`], which also writes the server's word; this
+    /// alone is how the daemon's and the window's tests play an answer.
     pub fn settle(
         &mut self,
         id: RecordId,

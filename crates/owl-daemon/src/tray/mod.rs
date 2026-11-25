@@ -13,8 +13,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use owl_config::Presence;
-use owl_store::{InboxNew, Reader};
-use owl_sync::Storage;
+use owl_store::{InboxNew, Reader, Unsent};
 use owl_types::AccountId;
 use owl_words::Lang;
 use tokio::sync::watch;
@@ -23,7 +22,7 @@ use zbus::export::futures_core::Stream;
 use zbus::object_server::SignalEmitter;
 
 use crate::daemon::{Daemon, lock};
-use crate::syncing::Run;
+use crate::signing::SignIn;
 
 pub mod pixmap;
 
@@ -314,26 +313,14 @@ async fn look(daemon: &Daemon, lang: Lang) -> Look {
 /// Whether the account needs signing in again where section 4.1 would
 /// tell it: one that notifies, or one where something of the user's waits.
 async fn needs_sign_in(daemon: &Daemon, id: &AccountId, notifies: bool) -> bool {
-    let refused = match daemon.running(id).map(|r| r.run) {
-        Some(Run::NeedsSignIn(words)) => words
-            .reason()
-            .is_some_and(crate::notify::said::tells_sign_in),
-        _ => false,
-    };
+    let refused = matches!(daemon.sign_in(id), SignIn::Needed(_));
     if !refused || notifies {
         return refused;
     }
     let Ok((writer, _)) = daemon.writer(id) else {
         return false;
     };
-    match writer.run(|store| store.unsent()).await {
-        Ok(Ok(unsent)) => unsent.any(),
-        Ok(Err(e)) => {
-            tracing::error!(account = %id, error = %e, "counting what waits on the account");
-            false
-        }
-        Err(owl_sync::Gone) => false,
-    }
+    daemon.unsent(&writer).await.is_some_and(Unsent::any)
 }
 
 #[zbus::proxy(

@@ -13,7 +13,7 @@ mod view;
 
 pub(crate) use described::{batch_bar as batch_described, row_tools, row_words};
 pub(crate) use view::{
-    Batch, Shown, batch_bar, check_hint, conversation_row, first_act, refused_words, with_actions,
+    Batch, Shown, batch_bar, check_hint, conversation_row, refused_words, with_actions,
 };
 pub use view::{Context, WIDTH, pane};
 pub(crate) use view::{head, reason};
@@ -24,13 +24,14 @@ use std::sync::Arc;
 use iced::widget::Id;
 use iced::widget::scrollable::AbsoluteOffset;
 use iced::{Size, Task};
+use owl_link::ShowPlace;
 use owl_store::{AgentsApart, ConversationId, EntryKind, Listing, RowRead};
 use owl_types::{AccountId, LocalId};
 use owl_words::when::Day;
 
 use crate::clock::Clock;
 use crate::stores::Store;
-use crate::triage::{Act, MOST};
+use crate::triage::{Act, Checks, MOST};
 use crate::ui::{Heights, day_header, fold, row};
 
 /// Rows read from the store at once.
@@ -86,22 +87,43 @@ impl Place {
     ];
 
     /// Its name on the window's command line (`--place`, daily-use.md
-    /// section 3.6).
+    /// section 3.6): the link's.
     pub fn name(self) -> &'static str {
-        match self {
-            Place::Inbox => "inbox",
-            Place::Sent => "sent",
-            Place::AllMail => "all",
-            Place::SetApart => "set-apart",
-            Place::Later => "later",
-            Place::Drafts => "drafts",
-            Place::Outbox => "outbox",
-        }
+        ShowPlace::from(self).name()
     }
 
     /// The place `name` names.
     pub fn named(name: &str) -> Option<Place> {
-        Place::ALL.into_iter().find(|p| p.name() == name)
+        ShowPlace::named(name).map(Place::from)
+    }
+}
+
+/// The place `show` names, as the window shows it.
+impl From<ShowPlace> for Place {
+    fn from(place: ShowPlace) -> Place {
+        match place {
+            ShowPlace::Inbox => Place::Inbox,
+            ShowPlace::Sent => Place::Sent,
+            ShowPlace::All => Place::AllMail,
+            ShowPlace::SetApart => Place::SetApart,
+            ShowPlace::Later => Place::Later,
+            ShowPlace::Drafts => Place::Drafts,
+            ShowPlace::Outbox => Place::Outbox,
+        }
+    }
+}
+
+impl From<Place> for ShowPlace {
+    fn from(place: Place) -> ShowPlace {
+        match place {
+            Place::Inbox => ShowPlace::Inbox,
+            Place::Sent => ShowPlace::Sent,
+            Place::AllMail => ShowPlace::All,
+            Place::SetApart => ShowPlace::SetApart,
+            Place::Later => ShowPlace::Later,
+            Place::Drafts => ShowPlace::Drafts,
+            Place::Outbox => ShowPlace::Outbox,
+        }
     }
 }
 
@@ -270,10 +292,7 @@ pub struct List {
     opened: Option<Opened>,
     offset: f32,
     height: f32,
-    /// The conversations checked, and the last one checked or unchecked:
-    /// a Shift range's start.
-    checked: HashSet<ConversationId>,
-    anchor: Option<ConversationId>,
+    checked: Checks<ConversationId>,
     /// A gesture of this window takes these out of the list: when the
     /// open one is among them, the next one down opens, at this item.
     leaving: Option<(HashSet<ConversationId>, usize)>,
@@ -302,8 +321,7 @@ impl List {
             opened: None,
             offset: 0.0,
             height: FIRST_HEIGHT,
-            checked: HashSet::new(),
-            anchor: None,
+            checked: Checks::default(),
             leaving: None,
         }
     }
@@ -328,17 +346,11 @@ impl List {
 
     /// The conversations checked, newest first, at most [`MOST`].
     pub fn checked(&self) -> Vec<ConversationId> {
-        if self.checked.is_empty() {
-            return Vec::new();
-        }
-        self.conversations()
-            .filter(|id| self.checked.contains(id))
-            .take(MOST)
-            .collect()
+        self.checked.picked(self.conversations(), |id| *id)
     }
 
     pub fn is_checked(&self, conversation: ConversationId) -> bool {
-        self.checked.contains(&conversation)
+        self.checked.contains(conversation)
     }
 
     /// The list's conversations, newest first, folds left out.
@@ -349,19 +361,10 @@ impl List {
         })
     }
 
-    /// "Tout cocher" pressed would check these: the newest [`MOST`].
-    fn all(&self) -> HashSet<ConversationId> {
-        self.conversations().take(MOST).collect()
-    }
-
     /// Every conversation "Tout cocher" takes is checked: it says "Tout
     /// décocher".
     pub fn all_checked(&self) -> bool {
-        !self.checked.is_empty()
-            && self
-                .conversations()
-                .take(MOST)
-                .all(|id| self.checked.contains(&id))
+        self.checked.all(self.conversations())
     }
 
     /// The list holds more than a gesture takes: "les 10 000 plus récentes".
@@ -436,7 +439,6 @@ impl List {
     /// After a gesture on what was checked.
     pub fn uncheck(&mut self) {
         self.checked.clear();
-        self.anchor = None;
     }
 
     pub fn listing(&self) -> &Listing {
@@ -608,11 +610,8 @@ impl List {
                 Task::none()
             }
             Message::CheckAll => {
-                if self.all_checked() {
-                    self.uncheck();
-                } else {
-                    self.checked = self.all();
-                }
+                let order: Vec<ConversationId> = self.conversations().take(MOST).collect();
+                self.checked.toggle_all(&order);
                 Task::none()
             }
             Message::Uncheck => {
@@ -632,19 +631,7 @@ impl List {
     /// from the last one checked to it, checked.
     fn check(&mut self, conversation: ConversationId, range: bool) {
         let order: Vec<ConversationId> = self.conversations().collect();
-        let at = |id: ConversationId| order.iter().position(|c| *c == id);
-        match (range, self.anchor.and_then(at), at(conversation)) {
-            (true, Some(from), Some(to)) => {
-                let (a, b) = (from.min(to), from.max(to));
-                self.checked.extend(order[a..=b].iter().copied());
-            }
-            _ => {
-                if !self.checked.remove(&conversation) {
-                    self.checked.insert(conversation);
-                }
-            }
-        }
-        self.anchor = Some(conversation);
+        self.checked.check(conversation, range, &order);
     }
 
     /// New entries: the items again, the first row on screen kept where
@@ -656,7 +643,7 @@ impl List {
         self.open_folds
             .retain(|source| self.listing.folds.iter().any(|f| &f.source == source));
         let present: HashSet<ConversationId> = self.conversations().collect();
-        self.checked.retain(|id| present.contains(id));
+        self.checked.keep(&present);
         self.rebuild();
         self.next_after_leaving();
         let mut tasks = Vec::new();
@@ -994,5 +981,20 @@ impl List {
         };
         self.offset = self.clamp(offset);
         self.scroll_to(self.offset)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_place_is_named_as_the_link_names_it() {
+        for place in Place::ALL {
+            assert_eq!(Place::named(place.name()), Some(place));
+            assert_eq!(Place::from(ShowPlace::from(place)), place);
+        }
+        assert_eq!(Place::ALL.len(), ShowPlace::ALL.len());
+        assert_eq!(Place::named("all"), Some(Place::AllMail));
     }
 }

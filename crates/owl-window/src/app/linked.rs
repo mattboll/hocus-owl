@@ -167,7 +167,7 @@ impl Window {
                 if let (Some(account), Some(entry)) = (&account, outbox) {
                     self.sending.put_first(account.clone(), entry.0);
                 }
-                let placed = match (&account, place.and_then(|p| Place::named(p.name()))) {
+                let placed = match (&account, place.map(Place::from)) {
                     (Some(_), Some(place)) => self.show_place(place),
                     _ => Task::none(),
                 };

@@ -8,6 +8,8 @@ use owl_types::{LeftOut, address};
 
 use crate::Mailbox;
 
+pub use owl_types::address::is_mailto;
+
 /// A subject from a link, at most this many characters.
 pub const SUBJECT_MOST: usize = 250;
 /// A text from a link, at most this many bytes.
@@ -40,13 +42,6 @@ impl std::fmt::Display for Malformed {
 }
 
 impl std::error::Error for Malformed {}
-
-/// Whether `link` is a `mailto:` one, by its scheme alone.
-pub fn is_mailto(link: &str) -> bool {
-    link.trim()
-        .get(..7)
-        .is_some_and(|scheme| scheme.eq_ignore_ascii_case("mailto:"))
-}
 
 /// `link` read: RFC 6068's form, percent-decoded as UTF-8 (`+` is a plus).
 pub fn mailto(link: &str) -> Result<Mailto, Malformed> {

@@ -3,12 +3,10 @@
 //! in.
 
 use std::net::SocketAddr;
-use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use async_imap::{Authenticator, Client};
 use rustls::pki_types::ServerName;
-use rustls::{ClientConfig, RootCertStore};
 use socket2::{SockRef, TcpKeepalive};
 use tokio::net::{TcpSocket, TcpStream};
 use tokio::time::timeout;
@@ -148,7 +146,7 @@ async fn signed_in(
             .map_err(|(e, client)| library_error(e, client.get_ref(), true, "LOGIN"))?,
         Credentials::XOAuth2 { user, token } => {
             let xoauth2 = XOAuth2 {
-                response: Some(format!("user={user}\x01auth=Bearer {token}\x01\x01")),
+                response: Some(owl_net::xoauth2(user, token)),
             };
             timeout(within, client.authenticate("XOAUTH2", xoauth2))
                 .await
@@ -281,38 +279,16 @@ impl Authenticator for XOAuth2 {
     }
 }
 
-/// One TLS configuration for the process: the system's certificates, read
-/// once.
-fn tls_config() -> Result<Arc<ClientConfig>> {
-    static CONFIG: OnceLock<Option<Arc<ClientConfig>>> = OnceLock::new();
-    CONFIG
-        .get_or_init(|| {
-            let found = rustls_native_certs::load_native_certs();
-            let mut roots = RootCertStore::empty();
-            let (added, _ignored) = roots.add_parsable_certificates(found.certs);
-            if added == 0 {
-                tracing::warn!("no system certificate could be read: TLS cannot verify servers");
-                return None;
-            }
-            let provider = Arc::new(rustls::crypto::ring::default_provider());
-            let config = ClientConfig::builder_with_provider(provider)
-                .with_safe_default_protocol_versions()
-                .ok()?
-                .with_root_certificates(roots)
-                .with_no_client_auth();
-            Some(Arc::new(config))
-        })
-        .clone()
-        .ok_or(Error::new(Kind::Certificate, "connect"))
+/// The process's TLS configuration (the system's certificates, read once,
+/// shared with the submission's).
+fn tls_config() -> Result<std::sync::Arc<rustls::ClientConfig>> {
+    owl_net::system().ok_or(Error::new(Kind::Certificate, "connect"))
 }
 
 fn tls_kind(error: &std::io::Error) -> Kind {
-    let rustls = error
-        .get_ref()
-        .and_then(|inner| inner.downcast_ref::<rustls::Error>());
-    match rustls {
-        Some(rustls::Error::InvalidCertificate(_)) => Kind::Certificate,
-        Some(_) => Kind::Tls,
-        None => Kind::Offline(error.kind()),
+    match owl_net::TlsFailure::of(error) {
+        owl_net::TlsFailure::Certificate => Kind::Certificate,
+        owl_net::TlsFailure::Tls => Kind::Tls,
+        owl_net::TlsFailure::Io(kind) => Kind::Offline(kind),
     }
 }

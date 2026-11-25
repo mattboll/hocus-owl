@@ -258,7 +258,11 @@ written, the error `is_bug()`, counted as `SMTP <VERB>` in the account's
 `Wire` (now `owl_types::Wire`); `Error::after_dot` tells a failure after
 the final dot (SYNC-20). Its tests: `owl-smtp`'s `guard::` (the table)
 and `session::` (on the bench's responder). The gesture session still
-has no `APPEND` (deferred, MVP).
+has no `APPEND` (deferred, MVP). What owl-imap and owl-smtp share below
+their protocols is `owl-net`: the process's TLS configuration (the
+system's certificates read once), a TLS failure's class, `Heard` (when
+bytes last moved) and the XOAUTH2 string. The problem codes every side
+matches are `owl_types::code` (`owl_link::code`).
 
 The outbox's sender (writing.md section 6) is the runner's, for an
 account given a submission server (`Runner::submitting(server, post)`:

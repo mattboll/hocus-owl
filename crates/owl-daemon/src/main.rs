@@ -12,7 +12,6 @@
 mod adding;
 mod apart;
 mod attempts;
-mod code;
 mod daemon;
 mod desktop;
 mod diagnosis;
@@ -31,6 +30,7 @@ mod rescan;
 mod rights;
 mod session;
 mod settings;
+mod signing;
 mod syncing;
 mod tray;
 mod upgrade;
@@ -41,7 +41,7 @@ use std::process::ExitCode;
 use std::time::Duration;
 
 use owl_config::{ConfigFile, Paths};
-use owl_link::{Event, Server};
+use owl_link::{Event, Server, code};
 use tokio::signal::unix::{SignalKind, signal};
 use tokio::time::Instant;
 

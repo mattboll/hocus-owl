@@ -114,12 +114,15 @@ pub(crate) fn inbox_new(db: &Connection, since: Option<i64>) -> Result<InboxNew,
     if !any {
         return Ok(InboxNew::default());
     }
-    let Built { ctes, bind } = build(db, &inbox_unread_query(), None, snapshot_now(db)?)?;
+    let Built { ctes, mut bind } = build(db, &inbox_unread_query(), None, snapshot_now(db)?)?;
+    // Bound after the query's own, by its number.
+    bind.push(rusqlite::types::Value::from(since));
+    let at = bind.len();
     let important = Mark::read(db)?.conversation("u.c");
     let sql = format!(
         "WITH {}, new (c) AS (
              SELECT DISTINCT x.c FROM matched x JOIN messages m ON m.id = x.id
-             WHERE m.arrived_at > {since})
+             WHERE m.arrived_at > ?{at})
          SELECT count(*), coalesce(sum({important}), 0) FROM new u",
         ctes.join(", ")
     );

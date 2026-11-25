@@ -7,7 +7,7 @@
 use std::collections::{HashMap, HashSet};
 
 use iced::Task;
-use owl_link::{GestureEvent, GestureState};
+use owl_link::{GestureEvent, RecordState};
 use owl_types::{AccountId, Actor, ConversationId};
 
 use super::{Message, Window};
@@ -586,7 +586,7 @@ impl Window {
                     let answer = client
                         .gesture(account.clone(), act.gesture(conversations))
                         .await
-                        .map_err(triage::problem);
+                        .map_err(crate::words::problem);
                     answers.push((account, answer));
                 }
                 answers
@@ -618,7 +618,10 @@ impl Window {
             async move {
                 let mut answers = Vec::new();
                 for account in accounts {
-                    let answer = client.undo(account.clone()).await.map_err(triage::problem);
+                    let answer = client
+                        .undo(account.clone())
+                        .await
+                        .map_err(crate::words::problem);
                     answers.push((account, answer));
                 }
                 answers
@@ -642,7 +645,7 @@ impl Window {
                 } else {
                     client.drop_refused(account, record).await.map(drop)
                 };
-                done.map_err(triage::problem)
+                done.map_err(crate::words::problem)
             },
             |done| Message::Triage(Msg::Done(done)),
         )
@@ -674,7 +677,7 @@ impl Window {
                     .opened(account, conversation)
                     .await
                     .map(drop)
-                    .map_err(triage::problem)
+                    .map_err(crate::words::problem)
             },
             |done| Message::Triage(Msg::Done(done)),
         )
@@ -689,7 +692,7 @@ impl Window {
         if self.current.as_ref() != Some(&event.account)
             || matches!(
                 event.state,
-                GestureState::Cancelled | GestureState::Undone | GestureState::Refused
+                RecordState::Cancelled | RecordState::Undone | RecordState::Refused
             )
             || !self
                 .triage

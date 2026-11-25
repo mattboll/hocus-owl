@@ -3,8 +3,10 @@
 
 pub mod address;
 pub mod apart;
+pub mod code;
 pub mod subject;
 pub mod utf7;
+pub mod wall;
 pub mod wire;
 
 mod account;
@@ -17,12 +19,13 @@ mod words;
 pub use account::{AccountId, InvalidAccountId, same_identity, slug};
 pub use acting::{
     ARCHIVE_NAMES, Actor, AgentName, AgentsDo, AgentsRead, Gesture, GestureKind, IMPORTANT_KEYWORD,
-    IMPORTANT_LABELS, InvalidAgentName, LATER_LABELS, Origin, later_day, later_label, later_root,
+    IMPORTANT_LABELS, InvalidAgentName, LATER_LABELS, Origin, RecordState, later_day, later_label,
+    later_root,
 };
 pub use conversation::{ConversationId, InvalidConversationId, ThreadId};
 pub use drafts::{
-    DraftId, DraftMode, DraftState, LeftOut, OutboxId, OutboxState, SentCopy, SentCopyBy,
-    VersionState, Written,
+    DraftId, DraftMode, DraftState, HOLD, LeftOut, Limits, OutboxId, OutboxState, SentCopy,
+    SentCopyBy, VersionState, Written,
 };
 pub use message::{BlobHash, GmMsgId, LocalId, MessageIdentity, Uid, UidValidity};
 pub use wire::{Wire, WireCounts};

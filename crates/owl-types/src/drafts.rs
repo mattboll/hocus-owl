@@ -3,6 +3,7 @@
 //! gesture's: no [`crate::GestureKind`] sends.
 
 use std::fmt;
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
@@ -15,6 +16,27 @@ pub struct DraftId(pub i64);
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct OutboxId(pub i64);
+
+/// What the server takes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Limits {
+    /// The whole message's bytes, encoding included (SMTP `SIZE`).
+    pub size: u64,
+    /// Recipients, Bcc included (SYNC-23).
+    pub recipients: usize,
+}
+
+impl Limits {
+    /// Gmail's: 25 MB with encoding (CONT-27), 100 recipients (SYNC-23).
+    pub const GMAIL: Limits = Limits {
+        size: 25 * 1024 * 1024,
+        recipients: 100,
+    };
+}
+
+/// Envoyer's undo delay (writing.md section 6, confirmed): an entry is
+/// held this long before it goes, from the start again after a restart.
+pub const HOLD: Duration = Duration::from_secs(10);
 
 /// A state kept as text in the store, under the name its enum gives it.
 macro_rules! named {

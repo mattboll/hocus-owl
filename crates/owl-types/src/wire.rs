@@ -65,9 +65,7 @@ impl Wire {
 
     /// `bytes` came from an IMAP server, now.
     pub fn received(&self, bytes: usize) {
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| d.as_secs() as i64);
+        let now = crate::wall::secs();
         let mut counts = self.lock();
         counts.received += bytes as u64;
         counts.last_received = Some(now);

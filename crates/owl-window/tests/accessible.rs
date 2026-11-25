@@ -708,3 +708,145 @@ async fn every_control_has_a_name_and_says_its_key() {
         send(&mut window, Message::Sheet(sheets::Msg::Close)).await;
     }
 }
+
+/// Writing's places (section 13): each outbox bar a polite status with
+/// its buttons, Brouillons and Boîte d'envoi list boxes of their rows,
+/// each pressed by a screen reader as by the pointer.
+#[tokio::test]
+async fn writing_s_places_say_their_bars_and_rows() {
+    use std::time::Duration;
+
+    use owl_link::OutboxAction;
+    use owl_types::{DraftMode, OutboxState};
+    use owl_window::composer::Msg as Composer;
+    use owl_window::list::Place;
+
+    use crate::composer::{Pump, apply};
+    use crate::writing::{moved, opened, outbox_asked, with_drafts};
+
+    /// What a screen reader's click on `key` gives, through the pump.
+    async fn pressed(pump: &mut Pump, window: &mut owl_window::Window, key: &str) {
+        let (tree, acts) = window.accessible();
+        let message = acts
+            .on
+            .into_iter()
+            .find(|(k, _)| k == key)
+            .map(|(_, m)| m)
+            .unwrap_or_else(|| panic!("no {key} in\n{}", tree.dump()));
+        apply(pump, window, vec![message]).await;
+    }
+
+    let bench = Bench::new();
+    let (mut window, fake, _link, new, reply, _) = with_drafts(&bench, FR, Scheme::Light).await;
+    let mut pump = Pump::new();
+    pump.settle(&mut window, Duration::from_millis(300)).await;
+
+    // The outbox's bars, newest first, each said as it comes.
+    apply(
+        &mut pump,
+        &mut window,
+        vec![
+            moved(1, OutboxState::NotFound, None),
+            moved(2, OutboxState::Queued, None),
+        ],
+    )
+    .await;
+    let (tree, _) = window.accessible();
+    every_control_is_named(&tree);
+    let travail = crate::common::id("travail");
+    let bars: Vec<&Node> = tree
+        .nodes
+        .iter()
+        .filter(|n| n.key.starts_with(&format!("outbox:{travail}:")))
+        .collect();
+    assert_eq!(
+        bars.iter().map(|b| b.key.as_str()).collect::<Vec<_>>(),
+        [format!("outbox:{travail}:2"), format!("outbox:{travail}:1")],
+        "{}",
+        tree.dump()
+    );
+    let lost = bars[1];
+    assert_eq!((lost.role, lost.polite), (Role::Status, true));
+    assert_eq!(
+        lost.name,
+        "Pas trouvé dans Envoyés\u{202F}: il n’est sans doute pas parti"
+    );
+    let buttons: Vec<(&str, Role)> = lost
+        .children
+        .iter()
+        .map(|b| (b.name.as_str(), b.role))
+        .collect();
+    assert_eq!(
+        buttons,
+        [
+            ("Renvoyer", Role::Button),
+            ("Garder en brouillon", Role::Button)
+        ]
+    );
+    let resend = lost.children[0].key.clone();
+    pressed(&mut pump, &mut window, &resend).await;
+    assert_eq!(outbox_asked(&fake), [(1, OutboxAction::Resend)]);
+
+    // Brouillons, in the list's place: Nouveau message, then each draft
+    // with its place among them.
+    apply(&mut pump, &mut window, vec![Message::Show(Place::Drafts)]).await;
+    let (tree, _) = window.accessible();
+    every_control_is_named(&tree);
+    assert!(tree.find("list").is_none(), "{}", tree.dump());
+    let drafts = find(&tree, "drafts");
+    assert_eq!(drafts.role, Role::ListBox);
+    assert_eq!(drafts.name, "Brouillons, Travail");
+    assert_eq!(find(&tree, "drafts:new").role, Role::Button);
+    let rows = under(drafts, "draft:");
+    assert_eq!(rows.len(), 2, "{}", tree.dump());
+    for (n, row) in rows.iter().enumerate() {
+        assert_eq!(row.role, Role::Row);
+        assert_eq!(row.set, Some((n + 1, 2)));
+        assert_eq!(row.selected, Some(false));
+    }
+    let empty = find(&tree, &format!("draft:{}", new.0));
+    assert!(
+        empty
+            .name
+            .starts_with("À\u{202F}: personne encore, (sans objet), nouveau message, "),
+        "{}",
+        empty.name
+    );
+    let answer = find(&tree, &format!("draft:{}", reply.0));
+    assert!(
+        answer.name.starts_with(
+            "À\u{202F}: Gérard Lenoir, Re: Devis pour la refonte du portail client, \
+             accroché à sa conversation, "
+        ),
+        "{}",
+        answer.name
+    );
+    pressed(&mut pump, &mut window, &format!("draft:{}", new.0)).await;
+    assert_eq!(opened(&fake), [(DraftMode::New, None, Some(new))]);
+    apply(
+        &mut pump,
+        &mut window,
+        vec![Message::Composer(Composer::Close)],
+    )
+    .await;
+
+    // Boîte d'envoi: each entry that waits, its state said.
+    apply(&mut pump, &mut window, vec![Message::Show(Place::Outbox)]).await;
+    let (tree, _) = window.accessible();
+    let outbox = find(&tree, "outbox");
+    assert_eq!(outbox.role, Role::ListBox);
+    assert_eq!(outbox.name, "Boîte d’envoi, Travail");
+    let entries = under(outbox, "entry:");
+    assert_eq!(entries.len(), 2, "{}", tree.dump());
+    for (n, entry) in entries.iter().enumerate() {
+        assert_eq!(entry.role, Role::Row);
+        assert_eq!(entry.set, Some((n + 1, 2)));
+    }
+    assert!(
+        entries
+            .iter()
+            .any(|e| e.name.ends_with("en attente d’envoi")),
+        "{}",
+        tree.dump()
+    );
+}

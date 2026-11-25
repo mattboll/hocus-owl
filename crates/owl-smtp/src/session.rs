@@ -5,7 +5,6 @@
 
 use std::future::Future;
 use std::net::{Ipv4Addr, SocketAddr};
-use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use base64::Engine as _;
@@ -13,15 +12,16 @@ use lettre::transport::smtp::client::AsyncSmtpConnection;
 use lettre::transport::smtp::extension::ClientId;
 use lettre::transport::smtp::response::Response;
 use owl_types::Wire;
-use rustls::pki_types::{CertificateDer, ServerName};
-use rustls::{ClientConfig, RootCertStore};
+use rustls::pki_types::ServerName;
 use tokio::net::TcpStream;
 use tokio::time::{sleep_until, timeout};
 use tokio_rustls::TlsConnector;
 
 use crate::error::{Error, Kind, Result};
 use crate::guard::{Guard, Submission};
-use crate::stream::{Guarded, Progress, Shared};
+use owl_net::Heard;
+
+use crate::stream::{Guarded, Shared};
 
 /// How long each step may go without a byte moving before the link counts
 /// as dead.
@@ -125,7 +125,7 @@ impl Reply {
 pub struct SmtpSession {
     conn: AsyncSmtpConnection,
     guard: Shared,
-    progress: Progress,
+    progress: Heard,
     timeouts: Timeouts,
 }
 
@@ -162,16 +162,19 @@ pub async fn connect(
         .map_err(|e| Error::new(Kind::Offline(e.kind()), DURING))?;
     let name = ServerName::try_from(server.host.clone())
         .map_err(|_| Error::new(Kind::Misuse("a host name that is not one"), DURING))?;
+    // The system's certificates are the process's, read once and shared
+    // with IMAP's connections.
     let config = match &server.only {
-        Some(der) => only(der)?,
-        None => system()?,
-    };
+        Some(der) => owl_net::trusting(der),
+        None => owl_net::system(),
+    }
+    .ok_or(Error::new(Kind::Certificate, DURING))?;
     let tls = timeout(within, TlsConnector::from(config).connect(name, tcp))
         .await
         .map_err(|_| Error::new(Kind::DeadLink, DURING))?
         .map_err(|e| Error::new(tls_kind(&e), DURING))?;
     let guard = Shared::new(Guard::new(wire.clone(), record, true));
-    let progress = Progress::new();
+    let progress = Heard::new();
     let stream = Guarded::new(tls, guard.clone(), progress.clone());
     // Never the machine's name (CONT-39): the address literal every
     // client may use.
@@ -252,10 +255,9 @@ impl SmtpSession {
         const DURING: &str = "AUTH";
         let base64 = |text: String| base64::engine::general_purpose::STANDARD.encode(text);
         let line = match credentials {
-            Credentials::XOAuth2 { user, token } => format!(
-                "AUTH XOAUTH2 {}",
-                base64(format!("user={user}\x01auth=Bearer {token}\x01\x01"))
-            ),
+            Credentials::XOAuth2 { user, token } => {
+                format!("AUTH XOAUTH2 {}", base64(owl_net::xoauth2(user, token)))
+            }
             Credentials::Plain { user, password } => {
                 format!("AUTH PLAIN {}", base64(format!("\0{user}\0{password}")))
             }
@@ -302,7 +304,7 @@ impl SmtpSession {
 
 /// `step`'s output, or `None` once `limit` passed with no byte moving.
 async fn within_time<T>(
-    progress: &Progress,
+    progress: &Heard,
     limit: Duration,
     step: impl Future<Output = T>,
 ) -> Option<T> {
@@ -360,50 +362,9 @@ fn failure(guard: &Shared, error: lettre::transport::smtp::Error, during: &'stat
 }
 
 fn tls_kind(error: &std::io::Error) -> Kind {
-    let rustls = error
-        .get_ref()
-        .and_then(|inner| inner.downcast_ref::<rustls::Error>());
-    match rustls {
-        Some(rustls::Error::InvalidCertificate(_)) => Kind::Certificate,
-        Some(_) => Kind::Tls,
-        None => Kind::Offline(error.kind()),
+    match owl_net::TlsFailure::of(error) {
+        owl_net::TlsFailure::Certificate => Kind::Certificate,
+        owl_net::TlsFailure::Tls => Kind::Tls,
+        owl_net::TlsFailure::Io(kind) => Kind::Offline(kind),
     }
-}
-
-fn config(roots: RootCertStore) -> Option<Arc<ClientConfig>> {
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
-    let config = ClientConfig::builder_with_provider(provider)
-        .with_safe_default_protocol_versions()
-        .ok()?
-        .with_root_certificates(roots)
-        .with_no_client_auth();
-    Some(Arc::new(config))
-}
-
-/// The system's certificates, read once for the process.
-fn system() -> Result<Arc<ClientConfig>> {
-    static CONFIG: OnceLock<Option<Arc<ClientConfig>>> = OnceLock::new();
-    CONFIG
-        .get_or_init(|| {
-            let found = rustls_native_certs::load_native_certs();
-            let mut roots = RootCertStore::empty();
-            let (added, _ignored) = roots.add_parsable_certificates(found.certs);
-            if added == 0 {
-                tracing::warn!("no system certificate could be read: TLS cannot verify servers");
-                return None;
-            }
-            config(roots)
-        })
-        .clone()
-        .ok_or(Error::new(Kind::Certificate, "connect"))
-}
-
-/// One certificate alone.
-fn only(der: &[u8]) -> Result<Arc<ClientConfig>> {
-    let mut roots = RootCertStore::empty();
-    roots
-        .add(CertificateDer::from(der.to_vec()))
-        .ok()
-        .and_then(|()| config(roots))
-        .ok_or(Error::new(Kind::Certificate, "connect"))
 }

@@ -5,7 +5,7 @@ use std::collections::{HashMap, VecDeque};
 use std::fmt;
 use std::time::{Duration, Instant};
 
-use owl_types::{AgentName, AgentsDo, ConversationId, GestureKind, LocalId};
+use owl_types::{AgentName, AgentsDo, ConversationId, GestureKind, LocalId, code};
 
 use crate::error::StoreError;
 use crate::query::Audience;
@@ -180,28 +180,28 @@ pub enum Refusal {
 impl Refusal {
     pub fn code(&self) -> &'static str {
         match self {
-            Refusal::AgentsOff => "agents_off",
-            Refusal::NotAllowed { .. } => "not_allowed",
-            Refusal::TooMany { .. } => "too_many",
-            Refusal::TooFast => "too_fast",
-            Refusal::NeverForAgents(_) => "never_for_agents",
-            Refusal::SetApart { .. } => "set_apart",
-            Refusal::ClosedToAgents { .. } => "closed_to_agents",
-            Refusal::NotAGesture(_) => "not_a_gesture",
-            Refusal::NotItsDraft => "not_its_draft",
-            Refusal::TakenOver => "taken_over",
-            Refusal::NoMessages => "no_messages",
-            Refusal::NoSuchMessage(_) => "no_such_message",
-            Refusal::NoSuchConversation(_) => "no_such_conversation",
-            Refusal::NeedsLabel(_) => "needs_label",
-            Refusal::NotALabel { .. } => "not_a_label",
-            Refusal::LabelsOffGmail { .. } => "gmail_only",
-            Refusal::NeedsUntil => "needs_until",
-            Refusal::PastUntil => "past_until",
-            Refusal::NothingToUndo { .. } => "nothing_to_undo",
-            Refusal::NoSuchRecord { .. } => "no_such_record",
-            Refusal::NotRefused { .. } => "not_refused",
-            Refusal::NoTrash { .. } => "no_trash",
+            Refusal::AgentsOff => code::AGENTS_OFF,
+            Refusal::NotAllowed { .. } => code::NOT_ALLOWED,
+            Refusal::TooMany { .. } => code::TOO_MANY,
+            Refusal::TooFast => code::TOO_FAST,
+            Refusal::NeverForAgents(_) => code::NEVER_FOR_AGENTS,
+            Refusal::SetApart { .. } => code::SET_APART,
+            Refusal::ClosedToAgents { .. } => code::CLOSED_TO_AGENTS,
+            Refusal::NotAGesture(_) => code::NOT_A_GESTURE,
+            Refusal::NotItsDraft => code::NOT_ITS_DRAFT,
+            Refusal::TakenOver => code::TAKEN_OVER,
+            Refusal::NoMessages => code::NO_MESSAGES,
+            Refusal::NoSuchMessage(_) => code::NO_SUCH_MESSAGE,
+            Refusal::NoSuchConversation(_) => code::NO_SUCH_CONVERSATION,
+            Refusal::NeedsLabel(_) => code::NEEDS_LABEL,
+            Refusal::NotALabel { .. } => code::NOT_A_LABEL,
+            Refusal::LabelsOffGmail { .. } => code::GMAIL_ONLY,
+            Refusal::NeedsUntil => code::NEEDS_UNTIL,
+            Refusal::PastUntil => code::PAST_UNTIL,
+            Refusal::NothingToUndo { .. } => code::NOTHING_TO_UNDO,
+            Refusal::NoSuchRecord { .. } => code::NO_SUCH_RECORD,
+            Refusal::NotRefused { .. } => code::NOT_REFUSED,
+            Refusal::NoTrash { .. } => code::NO_TRASH,
         }
     }
 }

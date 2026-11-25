@@ -840,8 +840,11 @@ impl Add {
                         i.refusal = Some(words);
                         i.create = gmail_guess
                             && matches!(
-                                problem.code.as_str(),
-                                "app_password_required" | "password_refused"
+                                owl_types::Reason::from_code(&problem.code),
+                                Some(
+                                    owl_types::Reason::AppPasswordRequired
+                                        | owl_types::Reason::PasswordRefused
+                                )
                             );
                     }
                     _ => {}

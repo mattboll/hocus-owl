@@ -2,15 +2,18 @@
 //! catalogue's words for each code (the daemon's own words are the CLI's,
 //! in English).
 
-use owl_link::{CallError, Problem};
+use owl_link::{CallError, Problem, code};
 use owl_words::{Lang, refusal};
 
+/// The window's own code: the link failed, or there is none.
+pub const LINK: &str = "link";
+
 /// A request's failure: the background process's refusal, or the link's
-/// own, under the code `link`.
+/// own, under the code [`LINK`].
 pub fn problem(error: CallError) -> Problem {
     match error {
         CallError::Answer(problem) => problem,
-        CallError::Link(e) => Problem::new("link", e.to_string()),
+        CallError::Link(e) => Problem::new(LINK, e.to_string()),
     }
 }
 
@@ -18,38 +21,39 @@ pub fn problem(error: CallError) -> Problem {
 /// code is its reason, which the sign-in's own words say (`sign_in`).
 pub fn refusal(lang: Lang, problem: &Problem) -> &'static str {
     let text = match problem.code.as_str() {
-        "protocol" => refusal::PROTOCOL,
-        "no_such_account" => refusal::NO_SUCH_ACCOUNT,
-        "account_error" => refusal::ACCOUNT_ERROR,
-        "store_error" => refusal::STORE_ERROR,
-        "stopping" => refusal::STOPPING,
-        "bad_account" => refusal::BAD_ACCOUNT,
-        "not_signed_in" => refusal::NOT_SIGNED_IN,
-        "survey_failed" => refusal::SURVEY_FAILED,
-        "keyring" => refusal::KEYRING,
-        "config" => refusal::CONFIG,
-        "no_such_conversation" => refusal::NO_SUCH_CONVERSATION,
-        "kept" => refusal::KEPT,
-        "not_kept" => refusal::NOT_KEPT,
-        "no_such_attempt" => refusal::NO_SUCH_ATTEMPT,
-        "bad_setting" => refusal::BAD_SETTING,
-        "images_refused" => refusal::IMAGES_REFUSED,
-        "not_connected" => refusal::NOT_CONNECTED,
-        "erase_failed" => refusal::ERASE_FAILED,
-        "not_on_server" => refusal::NOT_ON_SERVER,
-        "disk_full" => refusal::DISK_FULL,
-        "nothing_to_undo" => refusal::NOTHING_TO_UNDO,
-        "no_messages" => refusal::NO_MESSAGES,
-        "no_such_draft" => refusal::NO_SUCH_DRAFT,
-        "no_such_attachment" => refusal::NO_SUCH_ATTACHMENT,
-        "not_now" => refusal::NOT_NOW,
-        "too_large" => refusal::TOO_LARGE,
-        "bad_file" => refusal::BAD_FILE,
-        "not_copied" => refusal::NOT_COPIED,
-        "cannot_send" => refusal::CANNOT_SEND,
-        "gmail_only" => refusal::GMAIL_ONLY,
+        code::PROTOCOL => refusal::PROTOCOL,
+        code::NO_SUCH_ACCOUNT => refusal::NO_SUCH_ACCOUNT,
+        code::ACCOUNT_ERROR => refusal::ACCOUNT_ERROR,
+        code::STORE_ERROR => refusal::STORE_ERROR,
+        code::STOPPING => refusal::STOPPING,
+        code::BAD_ACCOUNT => refusal::BAD_ACCOUNT,
+        code::NOT_SIGNED_IN => refusal::NOT_SIGNED_IN,
+        code::SURVEY_FAILED => refusal::SURVEY_FAILED,
+        code::KEYRING => refusal::KEYRING,
+        code::CONFIG => refusal::CONFIG,
+        code::NO_SUCH_CONVERSATION => refusal::NO_SUCH_CONVERSATION,
+        code::KEPT => refusal::KEPT,
+        code::NOT_KEPT => refusal::NOT_KEPT,
+        code::NO_SUCH_ATTEMPT => refusal::NO_SUCH_ATTEMPT,
+        code::BAD_SETTING => refusal::BAD_SETTING,
+        code::IMAGES_REFUSED => refusal::IMAGES_REFUSED,
+        code::NOT_CONNECTED => refusal::NOT_CONNECTED,
+        code::ERASE_FAILED => refusal::ERASE_FAILED,
+        code::NOT_ON_SERVER => refusal::NOT_ON_SERVER,
+        code::DISK_FULL => refusal::DISK_FULL,
+        code::NOTHING_TO_UNDO => refusal::NOTHING_TO_UNDO,
+        code::NO_MESSAGES => refusal::NO_MESSAGES,
+        code::NO_SUCH_DRAFT => refusal::NO_SUCH_DRAFT,
+        code::NO_SUCH_ATTACHMENT => refusal::NO_SUCH_ATTACHMENT,
+        code::NOT_NOW => refusal::NOT_NOW,
+        code::TOO_LARGE => refusal::TOO_LARGE,
+        code::BAD_FILE => refusal::BAD_FILE,
+        code::NOT_COPIED => refusal::NOT_COPIED,
+        code::CANNOT_SEND => refusal::CANNOT_SEND,
+        code::NO_SUCH_ENTRY => refusal::NO_SUCH_ENTRY,
+        code::GMAIL_ONLY => refusal::GMAIL_ONLY,
         // The reader's words: the link is refused whole, as there.
-        "bad_mailto" => owl_words::reader::MAILTO_MALFORMED,
+        code::BAD_MAILTO => owl_words::reader::MAILTO_MALFORMED,
         _ => refusal::OTHER,
     };
     text.get(lang)
@@ -61,22 +65,24 @@ mod tests {
 
     #[test]
     fn the_codes_of_the_window_requests_have_words() {
-        for code in [
-            "images_refused",
-            "not_kept",
-            "kept",
-            "not_connected",
-            // The composer's.
-            "no_such_draft",
-            "too_large",
-            "bad_file",
-            "cannot_send",
-            "gmail_only",
-            "bad_mailto",
+        for asked in [
+            code::IMAGES_REFUSED,
+            code::NOT_KEPT,
+            code::KEPT,
+            code::NOT_CONNECTED,
+            // The composer's and the outbox's.
+            code::NO_SUCH_DRAFT,
+            code::TOO_LARGE,
+            code::BAD_FILE,
+            code::CANNOT_SEND,
+            code::GMAIL_ONLY,
+            code::BAD_MAILTO,
+            code::NO_SUCH_ENTRY,
+            code::NOT_NOW,
         ] {
-            let problem = Problem::new(code, "English words");
+            let problem = Problem::new(asked, "English words");
             for lang in Lang::ALL {
-                assert_ne!(refusal(lang, &problem), refusal::OTHER.get(lang), "{code}");
+                assert_ne!(refusal(lang, &problem), refusal::OTHER.get(lang), "{asked}");
             }
         }
         assert_eq!(

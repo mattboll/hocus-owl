@@ -44,19 +44,6 @@ pub mod category {
     pub const STUCK: &str = "email";
 }
 
-/// The reasons an account is told to be signed in again (section 4.1):
-/// `unavailable` (no GNOME accounts here) is a set-up, said in the window.
-pub fn tells_sign_in(reason: Reason) -> bool {
-    matches!(
-        reason,
-        Reason::GoaAttention
-            | Reason::GoaMissing
-            | Reason::GoaMailOff
-            | Reason::PasswordRefused
-            | Reason::AppPasswordRequired
-    )
-}
-
 /// "Perso : à reconnecter": the reason in the catalogue's words, naming no
 /// address; then what waits on it; "Se reconnecter".
 pub fn sign_in(name: &str, reason: Reason, gmail: bool, unsent: Unsent, lang: Lang) -> Note {
@@ -423,8 +410,8 @@ mod tests {
         let english = sign_in("Perso", Reason::GoaAttention, true, waits, Lang::English);
         assert_eq!(english.summary, "Perso: sign in again");
         assert!(english.body.ends_with("1 message and 2 gestures wait."));
-        assert!(tells_sign_in(Reason::GoaAttention));
-        assert!(!tells_sign_in(Reason::Connections));
+        assert!(crate::signing::told(Reason::GoaAttention));
+        assert!(!crate::signing::told(Reason::Connections));
     }
 
     #[test]

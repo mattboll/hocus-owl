@@ -21,16 +21,13 @@ use std::time::{Duration, Instant};
 use iced::Task;
 use owl_link::{Client, OutboxAction, OutboxAnswer, OutboxEvent, Problem};
 use owl_store::{DraftRef, Reader as StoreReader, StoreError};
-use owl_types::{AccountId, ConversationId, DraftId, DraftMode, OutboxId, OutboxState};
+use owl_types::{AccountId, ConversationId, DraftId, DraftMode, HOLD, OutboxId, OutboxState};
 use owl_words::Lang;
 
 use crate::clock::Clock;
 use crate::composer::Open;
 use crate::stores::Store;
 
-/// The undo delay (section 6, confirmed): a held entry read from the
-/// store at start counts it again, as the sender does.
-pub const HOLD: Duration = Duration::from_secs(10);
 /// "Envoyé à 8:53" shows this long.
 pub const SENT_SHOWN: Duration = Duration::from_secs(6);
 /// Bars shown at once, the newest on top.
@@ -604,7 +601,7 @@ fn ask(cx: &Ctx<'_>, account: AccountId, entry: i64, action: OutboxAction) -> Ta
             client
                 .outbox(account, OutboxId(entry), action)
                 .await
-                .map_err(crate::triage::problem)
+                .map_err(crate::words::problem)
         },
         move |answer| Msg::Done {
             account: told.clone(),

@@ -8,13 +8,12 @@
 
 use std::fmt;
 use std::net::IpAddr;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use iced::futures::StreamExt;
 use iced::futures::stream;
 use rustls::pki_types::ServerName;
-use rustls::{ClientConfig, RootCertStore};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::TcpStream;
 use url::{Host, Url};
@@ -217,7 +216,7 @@ async fn get_once(url: &Url) -> Result<Answer, Failed> {
     );
     if tls {
         let name = ServerName::try_from(host.clone()).map_err(|_| Failed::Address)?;
-        let config = tls_config().ok_or(Failed::Refused)?;
+        let config = owl_net::system().ok_or(Failed::Refused)?;
         let stream = tokio_rustls::TlsConnector::from(config)
             .connect(name, tcp)
             .await?;
@@ -350,29 +349,6 @@ fn public(ip: IpAddr) -> bool {
                     .is_some_and(|v4| !public(IpAddr::V4(v4))))
         }
     }
-}
-
-/// One TLS configuration: the system's certificates, read once.
-fn tls_config() -> Option<Arc<ClientConfig>> {
-    static CONFIG: OnceLock<Option<Arc<ClientConfig>>> = OnceLock::new();
-    CONFIG
-        .get_or_init(|| {
-            let found = rustls_native_certs::load_native_certs();
-            let mut roots = RootCertStore::empty();
-            let (added, _) = roots.add_parsable_certificates(found.certs);
-            if added == 0 {
-                tracing::warn!("no system certificate could be read: no remote image over https");
-                return None;
-            }
-            let provider = Arc::new(rustls::crypto::ring::default_provider());
-            let config = ClientConfig::builder_with_provider(provider)
-                .with_safe_default_protocol_versions()
-                .ok()?
-                .with_root_certificates(roots)
-                .with_no_client_auth();
-            Some(Arc::new(config))
-        })
-        .clone()
 }
 
 #[cfg(test)]

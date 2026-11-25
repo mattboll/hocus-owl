@@ -3,9 +3,11 @@
 //! Annuler and countdown, and the words of both. The window sends; the
 //! background process records, and the rows follow the store.
 
+use std::collections::HashSet;
+use std::hash::Hash;
 use std::time::{Duration, Instant};
 
-use owl_link::{CallError, GestureAnswer, Problem, UndoAnswer};
+use owl_link::{GestureAnswer, Problem, UndoAnswer};
 use owl_types::{AccountId, Actor, GestureKind};
 use owl_words::{Count, Lang, number, toast as words};
 
@@ -340,17 +342,112 @@ pub fn undone(lang: Lang, what: &str) -> String {
     words::undone(lang, lowered)
 }
 
-/// A request's failure as a problem with a code, for its words.
-pub fn problem(error: CallError) -> Problem {
-    match error {
-        CallError::Answer(problem) => problem,
-        CallError::Link(e) => Problem::new("other", e.to_string()),
+/// What a list or the search's results have checked (section 6): the
+/// set, and the last one checked or unchecked, a Shift range's start. The
+/// order is the caller's, newest first.
+#[derive(Debug, Clone)]
+pub struct Checks<K> {
+    set: HashSet<K>,
+    anchor: Option<K>,
+}
+
+impl<K> Default for Checks<K> {
+    fn default() -> Self {
+        Checks {
+            set: HashSet::new(),
+            anchor: None,
+        }
+    }
+}
+
+impl<K: Copy + Eq + Hash> Checks<K> {
+    pub fn is_empty(&self) -> bool {
+        self.set.is_empty()
+    }
+
+    pub fn contains(&self, key: K) -> bool {
+        self.set.contains(&key)
+    }
+
+    /// Those of `order` checked, in its order, at most [`MOST`].
+    pub fn picked<T>(&self, order: impl IntoIterator<Item = T>, key: impl Fn(&T) -> K) -> Vec<T> {
+        if self.set.is_empty() {
+            return Vec::new();
+        }
+        order
+            .into_iter()
+            .filter(|item| self.set.contains(&key(item)))
+            .take(MOST)
+            .collect()
+    }
+
+    /// Every one "Tout cocher" takes (the first [`MOST`] of `order`) is
+    /// checked: it says "Tout décocher".
+    pub fn all(&self, order: impl IntoIterator<Item = K>) -> bool {
+        !self.set.is_empty() && order.into_iter().take(MOST).all(|k| self.set.contains(&k))
+    }
+
+    /// "Tout cocher": the first [`MOST`] of `order` checked, or none when
+    /// they all were.
+    pub fn toggle_all(&mut self, order: &[K]) {
+        if self.all(order.iter().copied()) {
+            self.clear();
+        } else {
+            self.set = order.iter().take(MOST).copied().collect();
+        }
+    }
+
+    /// `key` checked or not; with `range`, every one of `order` from the
+    /// last one checked or unchecked to it, checked.
+    pub fn check(&mut self, key: K, range: bool, order: &[K]) {
+        let at = |k: K| order.iter().position(|o| *o == k);
+        match (range, self.anchor.and_then(at), at(key)) {
+            (true, Some(from), Some(to)) => {
+                let (a, b) = (from.min(to), from.max(to));
+                self.set.extend(order[a..=b].iter().copied());
+            }
+            _ => {
+                if !self.set.remove(&key) {
+                    self.set.insert(key);
+                }
+            }
+        }
+        self.anchor = Some(key);
+    }
+
+    /// Nothing checked: after a gesture on what was.
+    pub fn clear(&mut self) {
+        self.set.clear();
+        self.anchor = None;
+    }
+
+    /// Only those still shown kept, once the list is read again.
+    pub fn keep(&mut self, present: &HashSet<K>) {
+        self.set.retain(|k| present.contains(k));
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn checks_toggle_range_and_all() {
+        let order = [5, 4, 3, 2, 1];
+        let mut checks = Checks::default();
+        checks.check(4, false, &order);
+        checks.check(2, true, &order);
+        assert_eq!(checks.picked(order, |k| *k), [4, 3, 2]);
+        checks.check(3, false, &order);
+        assert_eq!(checks.picked(order, |k| *k), [4, 2]);
+        assert!(!checks.all(order));
+        checks.toggle_all(&order);
+        assert!(checks.all(order));
+        checks.keep(&HashSet::from([5, 1]));
+        assert_eq!(checks.picked(order, |k| *k), [5, 1]);
+        checks.toggle_all(&[5, 1]);
+        assert!(checks.is_empty());
+    }
 
     #[test]
     fn a_toast_says_what_was_done_in_both_languages() {

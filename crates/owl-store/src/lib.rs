@@ -50,8 +50,7 @@ pub use journal::{
     Answer, Answered, Attribute, Before, Change, ChangeKind, CurrentRights, EraseError, Erased,
     GestureError, Kept, LATE_AFTER, Later, MAX_CONVERSATIONS, MAX_PER_MINUTE, Marks, Outcome, Pace,
     Pending, Place, Record, RecordId, RecordState, Recorded, Refusal, Refused, Requeued, Rights,
-    ServerState, Target, TargetResult, TargetState, Tick, TrashedAndGone, Undone, UndoneHow, View,
-    Who,
+    Target, TargetResult, TargetState, Tick, TrashedAndGone, Undone, UndoneHow, View, Who,
 };
 pub use keeping::{Applied, CaughtUp, Changed, Checkpoint};
 pub use ledger::{TransferId, TransferKind, WINDOW_SECS};

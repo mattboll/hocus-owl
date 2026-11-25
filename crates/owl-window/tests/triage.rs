@@ -7,7 +7,7 @@
 
 use std::time::Instant;
 
-use owl_link::{Event, GestureEvent, GestureState, Request};
+use owl_link::{Event, GestureEvent, RecordState, Request};
 use owl_store::{EntryKind, Outcome, Pace, Rights, TargetResult, Who};
 use owl_types::{Actor, AgentName, AgentsDo, ConversationId, Gesture, GestureKind};
 use owl_window::link::LinkEvent;
@@ -292,7 +292,7 @@ async fn an_agent_s_gesture_is_toasted_and_undone() {
         refused: 0,
         words: None,
     };
-    for state in [GestureState::Waiting, GestureState::Done] {
+    for state in [RecordState::Waiting, RecordState::Done] {
         update(
             &mut window,
             Message::Link(LinkEvent::Event(Box::new(Event::Gesture(Box::new(event(
@@ -313,7 +313,7 @@ async fn an_agent_s_gesture_is_toasted_and_undone() {
     assert_eq!(asked(&fake), [("undo".to_owned(), Vec::new())]);
     // Another account's agent: no toast here.
     let _ = window.update(Message::Triage(Msg::Close));
-    let mut perso = event(GestureState::Waiting);
+    let mut perso = event(RecordState::Waiting);
     perso.account = id("perso");
     perso.record = 7;
     update(

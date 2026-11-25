@@ -133,6 +133,8 @@ pub struct Daemon {
     /// A window said its reader runs without namespaces of its own: the
     /// system's `errno`, kept for `status` while this process runs.
     pub(crate) reader_refused: Mutex<Option<i32>>,
+    /// What of the user's waits on each account, counted once a change.
+    pub(crate) waits: crate::signing::Waits,
 }
 
 impl Daemon {
@@ -177,6 +179,7 @@ impl Daemon {
             reading: Reading::default(),
             worker: tokio::sync::Mutex::new(()),
             reader_refused: Mutex::new(None),
+            waits: crate::signing::Waits::default(),
         });
         tokio::spawn(keep_goa_ids(Arc::downgrade(&daemon), found));
         daemon.take(config).await;
@@ -668,10 +671,7 @@ impl Daemon {
     /// Now, told to every writer: when he looked, in milliseconds since
     /// the epoch.
     fn looking(&self) -> i64 {
-        let at = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_millis() as i64)
-            .unwrap_or(0);
+        let at = owl_types::wall::millis();
         for writer in self.writers() {
             writer.looked(at);
         }
@@ -1401,9 +1401,4 @@ pub(crate) fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 
 /// Now, in seconds since the epoch, UTC: for what people read and what
 /// the stores keep, never for a timeout.
-pub(crate) fn wall_now() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs() as i64)
-        .unwrap_or(0)
-}
+pub(crate) use owl_types::wall::secs as wall_now;

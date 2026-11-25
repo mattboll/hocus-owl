@@ -348,3 +348,64 @@ pub enum Origin {
     /// section 6).
     Send,
 }
+
+/// A record's life (triage.md, section 3): `recorded` → `waiting`
+/// (readers show it, not yet sent) → `sending` → `done`; or `checking`;
+/// or `refused`; or `cancelled`; or `undone`. The store keeps it as text,
+/// the link's `gesture` event says it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RecordState {
+    Recorded,
+    /// Shown here, not sent yet: offline, signed out, limited, or next.
+    Waiting,
+    Sending,
+    /// Sent without an answer seen: the server is read before anything
+    /// is sent again.
+    Checking,
+    Done,
+    /// Some messages refused, in the server's words.
+    Refused,
+    /// Undone before it was sent: nothing reached the server.
+    Cancelled,
+    /// A later record put it back.
+    Undone,
+}
+
+impl RecordState {
+    pub const ALL: [RecordState; 8] = [
+        RecordState::Recorded,
+        RecordState::Waiting,
+        RecordState::Sending,
+        RecordState::Checking,
+        RecordState::Done,
+        RecordState::Refused,
+        RecordState::Cancelled,
+        RecordState::Undone,
+    ];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            RecordState::Recorded => "recorded",
+            RecordState::Waiting => "waiting",
+            RecordState::Sending => "sending",
+            RecordState::Checking => "checking",
+            RecordState::Done => "done",
+            RecordState::Refused => "refused",
+            RecordState::Cancelled => "cancelled",
+            RecordState::Undone => "undone",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<RecordState> {
+        RecordState::ALL
+            .into_iter()
+            .find(|state| state.as_str() == s)
+    }
+
+    /// Out to the server, or maybe: what an undo must reverse rather than
+    /// cancel, and what only the server's answer settles.
+    pub fn out(self) -> bool {
+        matches!(self, RecordState::Sending | RecordState::Checking)
+    }
+}

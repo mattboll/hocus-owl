@@ -14,8 +14,8 @@ use std::time::{Duration, Instant};
 use owl_bench::{FakeGoa, Gmail, GoaAccount, Locale, Proxy, Smtp, SmtpSetup};
 use owl_config::{Presence, SignInMethod};
 use owl_link::{
-    CallError, Client, DraftFieldsLine, Event, GestureState, OutboxAction, Person, Problem,
-    Request, ServerLine, SyncState,
+    CallError, Client, DraftFieldsLine, Event, OutboxAction, Person, Problem, RecordState, Request,
+    ServerLine, SyncState,
 };
 use owl_types::{
     ConversationId, DraftId, DraftMode, DraftState, Gesture, GestureKind, LeftOut, LocalId, Origin,
@@ -286,7 +286,7 @@ async fn each_draft_request_through_the_link_with_each_hello() {
         let left = deadline.saturating_duration_since(Instant::now());
         match tokio::time::timeout(left, window.next_event()).await {
             Ok(Some(Event::Gesture(e))) if e.record == archived.journal => {
-                if e.state == GestureState::Done {
+                if e.state == RecordState::Done {
                     break;
                 }
             }

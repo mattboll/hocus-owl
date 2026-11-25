@@ -19,11 +19,11 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use owl_link::{DraftEvent, Event, GestureEvent, GestureState, OutboxEvent};
+use owl_link::{DraftEvent, Event, GestureEvent, OutboxEvent};
 use owl_store::{
     Apart, AttachmentId, Audience, Checked, CopyPhase, CurrentRights, GestureError, Options, Pace,
-    PendingAttachment, ReadError, Record, RecordId, RecordState, Recorded, Rights, Store,
-    StoreError, StoreState, TargetState, TextStatus, Undone, Who,
+    PendingAttachment, ReadError, Record, RecordId, Recorded, Rights, Store, StoreError,
+    StoreState, TargetState, TextStatus, Undone, Who,
 };
 use owl_sync::{Gone, Outbox, Post, Storage};
 use owl_types::{AccountId, AgentsDo, DraftId, Gesture, OutboxId, OutboxState};
@@ -873,16 +873,6 @@ fn outbox_event(account: &AccountId, entry: &owl_store::OutboxEntry) -> OutboxEv
 
 /// A record as its `gesture` event says it.
 fn gesture_event(account: &AccountId, record: &Record) -> GestureEvent {
-    let state = match record.state {
-        RecordState::Recorded => GestureState::Recorded,
-        RecordState::Waiting => GestureState::Waiting,
-        RecordState::Sending => GestureState::Sending,
-        RecordState::Checking => GestureState::Checking,
-        RecordState::Done => GestureState::Done,
-        RecordState::Refused => GestureState::Refused,
-        RecordState::Cancelled => GestureState::Cancelled,
-        RecordState::Undone => GestureState::Undone,
-    };
     let count = |state| record.count(state) as u64;
     GestureEvent {
         account: account.clone(),
@@ -890,7 +880,7 @@ fn gesture_event(account: &AccountId, record: &Record) -> GestureEvent {
         kind: record.kind,
         who: record.who.actor.clone(),
         conversations: record.conversations as u64,
-        state,
+        state: record.state,
         done: count(TargetState::Done),
         moot: count(TargetState::Moot),
         refused: count(TargetState::Refused),
@@ -924,7 +914,7 @@ mod tests {
 
     use owl_harness::Bench;
     use owl_store::{Outcome, TargetResult};
-    use owl_types::{Actor, GestureKind, LocalId};
+    use owl_types::{Actor, GestureKind, LocalId, RecordState};
 
     use super::*;
 
@@ -996,12 +986,12 @@ mod tests {
             (e.kind, e.who.clone(), e.conversations, e.account.clone()),
             (GestureKind::Archive, Actor::User, 1, account.clone())
         );
-        assert_eq!(states(&e), (id.0, GestureState::Waiting, 0, 0, 0));
+        assert_eq!(states(&e), (id.0, RecordState::Waiting, 0, 0, 0));
         // Sent, then refused in the server's words.
         sender(&writer, id, None).await;
         assert_eq!(
             states(&next(&mut events).await),
-            (id.0, GestureState::Sending, 0, 0, 0)
+            (id.0, RecordState::Sending, 0, 0, 0)
         );
         let refused = TargetResult::Refused("[CANNOT] Not now".to_owned());
         writer
@@ -1017,7 +1007,7 @@ mod tests {
             .await
             .unwrap();
         let e = next(&mut events).await;
-        assert_eq!(states(&e), (id.0, GestureState::Refused, 0, 0, 1));
+        assert_eq!(states(&e), (id.0, RecordState::Refused, 0, 0, 1));
         assert_eq!(e.words.as_deref(), Some("[CANNOT] Not now"));
         // A job that moves no record says nothing.
         writer.check().await.unwrap().unwrap();
@@ -1026,12 +1016,12 @@ mod tests {
         let e = next(&mut events).await;
         assert_eq!(
             (states(&e), e.words),
-            ((id.0, GestureState::Waiting, 0, 0, 0), None)
+            ((id.0, RecordState::Waiting, 0, 0, 0), None)
         );
         sender(&writer, id, Some(TargetResult::Done)).await;
         assert_eq!(
             states(&next(&mut events).await),
-            (id.0, GestureState::Done, 1, 0, 0),
+            (id.0, RecordState::Done, 1, 0, 0),
             "begin and settle in one job: one event, the state it ends in"
         );
         // Annuler: the record undone, then its undo, waiting.
@@ -1039,12 +1029,12 @@ mod tests {
         assert_eq!(undone.record, id);
         assert_eq!(
             states(&next(&mut events).await),
-            (id.0, GestureState::Undone, 1, 0, 0)
+            (id.0, RecordState::Undone, 1, 0, 0)
         );
         let e = next(&mut events).await;
         assert_eq!(
             (e.kind, e.state, e.conversations),
-            (GestureKind::MoveToInbox, GestureState::Waiting, 1)
+            (GestureKind::MoveToInbox, RecordState::Waiting, 1)
         );
         assert!(e.record > id.0);
         assert!(

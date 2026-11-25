@@ -500,7 +500,7 @@ impl Settings {
             // Refused: the sheet that signs it in says why, and how.
             Answer::Reconnected(Err(problem)) => {
                 self.asking = false;
-                let reason = Reason::ALL.into_iter().find(|r| r.as_str() == problem.code);
+                let reason = Reason::from_code(&problem.code);
                 match reason {
                     Some(reason) => Effect::Reconnect(self.account.clone(), Some(reason)),
                     None => {

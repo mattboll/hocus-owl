@@ -16,7 +16,7 @@ use std::io::{self, Write};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime};
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use tokio::time::Instant;
@@ -228,21 +228,14 @@ async fn version_of(program: &Path, within: Duration) -> Result<String, String> 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Handover {
     /// When it was written, UTC seconds.
-    pub at: u64,
+    pub at: i64,
     pub notifications: Handed,
-}
-
-fn now_secs() -> u64 {
-    SystemTime::now()
-        .duration_since(SystemTime::UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0)
 }
 
 /// Writes the handover for the program run next, `0600`.
 pub fn write_handover(runtime_dir: &Path, notifications: Handed) -> io::Result<()> {
     let handover = Handover {
-        at: now_secs(),
+        at: owl_types::wall::secs(),
         notifications,
     };
     let text = serde_json::to_vec(&handover).map_err(io::Error::other)?;
@@ -273,7 +266,7 @@ pub fn take_handover(runtime_dir: &Path) -> Option<Handover> {
             return None;
         }
     };
-    if now_secs().saturating_sub(handover.at) > HANDOVER_FOR.as_secs() {
+    if owl_types::wall::secs().saturating_sub(handover.at) > HANDOVER_FOR.as_secs() as i64 {
         tracing::info!("the handover is older than a minute: not taken");
         return None;
     }
