@@ -11,6 +11,7 @@ mod extract;
 mod gestures;
 mod link;
 mod lock;
+mod mailto;
 mod notifications;
 mod notify;
 mod outbox;

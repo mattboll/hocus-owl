@@ -73,6 +73,9 @@ pub struct Showing {
     /// (section 5.3).
     pub place: Option<ShowPlace>,
     pub outbox: Option<OutboxId>,
+    /// A `mailto:` link the desktop handed `hocus-owl` (daily-use.md,
+    /// section 6.3): a new message on it.
+    pub mailto: Option<String>,
 }
 
 /// What [`Windows::show`] did.
@@ -194,8 +197,8 @@ impl Windows {
     /// Shows the window, on `showing`'s account (its conversation, sheet,
     /// place and outbox entry) when it names them: the window connected
     /// last is told; with none, the program is started with `--account ID`
-    /// and `--conversation`, `--sheet`, `--place`, `--outbox` as named, the
-    /// compositor's token in its environment.
+    /// and `--conversation`, `--sheet`, `--place`, `--outbox` as named,
+    /// `--mailto` for a link, the compositor's token in its environment.
     pub fn show(&self, showing: Showing) -> Shown {
         let told = {
             let mut peers = lock(&self.peers);
@@ -208,6 +211,7 @@ impl Windows {
                     sheet: showing.sheet,
                     place: showing.place,
                     outbox: showing.outbox,
+                    mailto: showing.mailto.clone(),
                 })
             })
         };
@@ -247,6 +251,9 @@ impl Windows {
             if let Some(entry) = showing.outbox {
                 command.arg("--outbox").arg(entry.0.to_string());
             }
+        }
+        if let Some(link) = &showing.mailto {
+            command.arg("--mailto").arg(link);
         }
         // Only the token given now: one this process was started with is
         // spent.

@@ -1742,6 +1742,7 @@ async fn the_reader() {
                 sheet: None,
                 place: None,
                 outbox: None,
+                mailto: None,
             }))));
             w.until("Perso's inbox", |w| {
                 w.current() == Some(&id("perso")) && !w.list().listing().entries.is_empty()
@@ -2908,6 +2909,7 @@ async fn what_a_notification_opens() {
                 sheet: Some(ShowSheet::Reconnect),
                 place: None,
                 outbox: None,
+                mailto: None,
             }))));
             run(&mut window, task).await;
             shoot(
@@ -2980,6 +2982,7 @@ async fn what_a_notification_opens() {
                     sheet: None,
                     place: Some(ShowPlace::Outbox),
                     outbox: Some(OutboxId(entry)),
+                    mailto: None,
                 }))),
             );
             pump.settle(&mut window, quiet).await;
@@ -2987,6 +2990,97 @@ async fn what_a_notification_opens() {
                 &dir,
                 &format!("notified-outbox-{suffix}"),
                 size,
+                window.look(),
+                window.view(),
+            );
+        }
+    }
+}
+
+/// `mailto:` links (daily-use.md, section 6; the mockup's "Au Sprint 8",
+/// S34): the club's link in Perso's mail, its composer saying the Bcc it
+/// asked was not taken; a link from the desktop, De a choice, its menu
+/// open.
+#[tokio::test]
+#[ignore = "the maintainer's screenshots: OWL_SHOTS=<folder> … --run-ignored only"]
+async fn the_mailto_links() {
+    use std::time::Duration;
+
+    use owl_window::composer::{Msg, Open};
+
+    use crate::common::linked_in;
+    use crate::composer::Pump;
+
+    const CLUB: &str = "mailto:secretariat@cvlac.example?subject=Pouvoir%20AG%2012%20d%C3%A9cembre\
+                        &body=Je%20donne%20pouvoir%20%C3%A0%20&bcc=bureau@cvlac.example";
+    const REGATE: &str = "mailto:inscriptions@regates-du-lac.example\
+                          ?subject=Inscription%20r%C3%A9gate%20du%2013%20d%C3%A9cembre";
+    let dir = shots();
+    for scheme in [Scheme::Light, Scheme::Dark] {
+        for lang in Lang::ALL {
+            let suffix = format!("{}-{}", scheme_name(scheme), lang.code());
+            let bench = Bench::new();
+            bench.configure_world();
+            bench.seed_world("travail", "alex.martin@ondine.example");
+            bench.seed_world("perso", "alex.martin@example.com");
+            let (mut window, _fake, _link) = linked_in(
+                &bench,
+                lang,
+                scheme,
+                owl_window::desktop::Desktop::none(),
+                vec![(id("travail"), up_to_date()), (id("perso"), up_to_date())],
+                owl_window::clock::Clock::mockup(),
+            )
+            .await;
+            let mut pump = Pump::new();
+            let quiet = Duration::from_millis(300);
+
+            // From the club's mail, in Perso.
+            pump.send(&mut window, Message::Nth(1));
+            pump.settle(&mut window, quiet).await;
+            pump.send(
+                &mut window,
+                Message::Composer(Msg::Open(Open::mailto(id("perso"), CLUB.to_owned(), false))),
+            );
+            pump.settle(&mut window, quiet).await;
+            shoot(
+                &dir,
+                &format!("mailto-from-a-mail-{suffix}"),
+                (1280.0, 800.0),
+                window.look(),
+                window.view(),
+            );
+
+            // From the desktop, the window on Travail: De to choose.
+            pump.send(&mut window, Message::Composer(Msg::Close));
+            pump.send(&mut window, Message::Nth(0));
+            pump.settle(&mut window, quiet).await;
+            pump.send(
+                &mut window,
+                Message::Link(LinkEvent::Event(Box::new(Event::Show {
+                    account: None,
+                    conversation: None,
+                    activation_token: None,
+                    sheet: None,
+                    place: None,
+                    outbox: None,
+                    mailto: Some(REGATE.to_owned()),
+                }))),
+            );
+            pump.settle(&mut window, quiet).await;
+            shoot(
+                &dir,
+                &format!("mailto-from-the-desktop-{suffix}"),
+                (1280.0, 800.0),
+                window.look(),
+                window.view(),
+            );
+            pump.send(&mut window, Message::Composer(Msg::FromMenu));
+            pump.settle(&mut window, quiet).await;
+            shoot(
+                &dir,
+                &format!("mailto-de-to-choose-{suffix}"),
+                (1280.0, 800.0),
                 window.look(),
                 window.view(),
             );

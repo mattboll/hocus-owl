@@ -42,6 +42,9 @@ impl Window {
             Some(Told::NotDiscarded(words)) => self.triage.toast = Some(Toast::said(words)),
             // The outbox's bar says it, held, from now on.
             Some(Told::Sent(sent)) => self.sending.sent(sent),
+            Some(Told::NotOpened(words)) => self.triage.toast = Some(Toast::said(words)),
+            // De chosen: the window shows the account it leaves from.
+            Some(Told::From(account)) => return Task::batch([task, self.select(account)]),
             None => {}
         }
         task
@@ -65,6 +68,7 @@ impl Window {
             clock: self.clock,
             account: self.rights(&composer.account),
             full,
+            accounts: &self.accounts,
         })
     }
 

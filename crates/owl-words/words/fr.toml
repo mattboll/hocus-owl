@@ -535,6 +535,10 @@ link_shows = "Le texte affiche"
 link_leads = "Il mène à"
 open_anyway = "Ouvrir quand même dans le navigateur"
 do_not_open = "Ne pas ouvrir"
+# Les liens mailto: (daily-use.md, section 6.2).
+write_to = "Écrire à {who}"
+write_anyway = "Écrire quand même"
+mailto_malformed = "Ce lien mailto: est mal formé"
 headers_only = "Seul son en-tête est copié."
 fetch_now = "Le copier maintenant"
 damaged = "Ce mail est abîmé : des parties peuvent manquer"
@@ -808,6 +812,15 @@ server_gmail = "Gmail"
 server_other = "le serveur"
 discarded = "Brouillon supprimé"
 named = "Brouillon"
+# Un nouveau message d’un lien mailto: (daily-use.md, section 6) : ce qu’il
+# demandait sans l’avoir, par sorte ; De au choix, venu du bureau.
+left_out = "Pas repris de ce lien : {what}"
+left_attachment = "une pièce jointe"
+left_bcc = "une copie cachée"
+left_from = "un expéditeur"
+left_headers = "d’autres en-têtes"
+write_from = "Écrire depuis"
+from_choice = "De : {account}, à choisir"
 
 # Brouillons (writing.md, section 8) : ses lignes, leur puce.
 [drafts]

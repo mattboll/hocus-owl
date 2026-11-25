@@ -523,7 +523,7 @@ async fn nothing_made_meanwhile_is_lost_and_leaves_once_mended() {
         .await
         .unwrap();
     let opened = window
-        .draft_open(id("travail"), DraftMode::New, None, None, None)
+        .draft_open(id("travail"), DraftMode::New, None, None, None, None)
         .await
         .unwrap();
     let draft = DraftId(opened.draft);
@@ -673,6 +673,7 @@ async fn se_reconnecter_opens_the_account_s_sheet() {
             sheet: Some(ShowSheet::Reconnect),
             place: None,
             outbox: None,
+            mailto: None,
         }
     );
     server.closes(&daemon, perso.id).await;

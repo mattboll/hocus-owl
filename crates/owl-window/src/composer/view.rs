@@ -27,6 +27,8 @@ pub struct Cx<'a> {
     /// Alone in the reader's pane: a new message, or a reply away from its
     /// conversation.
     pub full: bool,
+    /// Every account: those that send, for De's choice.
+    pub accounts: &'a [AccountRights],
 }
 
 impl Cx<'_> {
@@ -67,6 +69,9 @@ impl Draft {
             }
         }
         c = c.line(words::SUBJECT.get(lang), subject(look, &self.subject));
+        if let Some(line) = self.left_out_line(lang) {
+            c = c.push(kit::left_out(look, line));
+        }
         c = c.push(kit::body(self.editor(cx)));
         if let Some(quote) = &self.quote {
             c = c.push(kit::below(self.quote_view(cx, quote)));
@@ -93,9 +98,34 @@ impl Draft {
         c.foot(self.foot(cx)).into()
     }
 
+    /// "Pas repris de ce lien : une pièce jointe, une copie cachée": what
+    /// the link asked and did not get, by kind, until the first keystroke.
+    pub(super) fn left_out_line(&self, lang: Lang) -> Option<String> {
+        use owl_types::LeftOut;
+        let link = self.link()?;
+        if link.left_out.is_empty() {
+            return None;
+        }
+        let kinds: Vec<&str> = link
+            .left_out
+            .iter()
+            .map(|kind| match kind {
+                LeftOut::Attachment => words::LEFT_ATTACHMENT.get(lang),
+                LeftOut::Bcc => words::LEFT_BCC.get(lang),
+                LeftOut::From => words::LEFT_FROM.get(lang),
+                LeftOut::Headers => words::LEFT_HEADERS.get(lang),
+            })
+            .collect();
+        Some(words::left_out(lang, kinds.join(", ")))
+    }
+
     /// "Alex Martin alex.martin@…" on the account's colour, then "part
-    /// seulement de <compte>".
+    /// seulement de <compte>"; from the desktop's link, "Travail ▾" and its
+    /// address until the first keystroke, the accounts that send under it.
     fn sender<'a>(&'a self, cx: Cx<'a>) -> Element<'a, Msg> {
+        if let Some(link) = self.link().filter(|l| l.pick) {
+            return self.sender_choice(cx, link.menu);
+        }
         let t = cx.look.t;
         let acc = cx.look.accent.acc;
         let mut who = row![
@@ -127,6 +157,38 @@ impl Draft {
                 .size(11.5)
                 .font(fonts::MANROPE)
                 .color(t.faint),
+        ]
+        .spacing(8)
+        .align_y(Alignment::Center)
+        .into()
+    }
+
+    /// De, a choice (daily-use.md, section 6.3): another account opens the
+    /// same link from it.
+    fn sender_choice<'a>(&'a self, cx: Cx<'a>, open: bool) -> Element<'a, Msg> {
+        let (look, lang) = (cx.look, cx.lang);
+        let trigger = kit::from_choice(look, cx.name().to_owned(), open, Msg::FromMenu);
+        let menu = open.then(|| {
+            let mut menu = ui::popover(look, words::WRITE_FROM.get(lang), Msg::FromMenu);
+            for account in cx.accounts.iter().filter(|a| super::sends(a)) {
+                let address = account
+                    .settings
+                    .as_ref()
+                    .map(|s| s.address.clone())
+                    .unwrap_or_default();
+                menu = menu.push(
+                    ui::popover::choice(look, account.name.clone(), Msg::From(account.id.clone()))
+                        .value(address),
+                );
+            }
+            Element::from(menu)
+        });
+        row![
+            ui::anchored(trigger, menu, Msg::FromMenu),
+            text(self.from.address.clone())
+                .size(13.0)
+                .font(fonts::MANROPE_SEMIBOLD)
+                .color(cx.look.t.text),
         ]
         .spacing(8)
         .align_y(Alignment::Center)

@@ -6,7 +6,8 @@
 //! `--place outbox --outbox ID` for a send stuck (section 5.3); a Wayland
 //! compositor's token in `XDG_ACTIVATION_TOKEN`. After an upgrade the
 //! window runs itself again with `--place`, `--draft`, `--size` and
-//! `--maximized` too (section 3.6).
+//! `--maximized` too (section 3.6). `--mailto LINK` opens a new message on
+//! a link the desktop handed `hocus-owl` (section 6.3).
 
 use std::process::ExitCode;
 
@@ -21,6 +22,7 @@ use owl_words::Lang;
 const USAGE: &str = "usage: hocus-owl-window [--account ACCOUNT [--conversation CONVERSATION]
                          [--place PLACE] [--draft DRAFT] [--sheet reconnect]
                          [--outbox ENTRY]] [--size WxH] [--maximized]
+                         [--mailto LINK]
 
 The window of hocus-owl; `hocus-owl` starts it.";
 
@@ -84,6 +86,7 @@ fn asked(args: &[String]) -> Result<Asked, String> {
                 ));
             }
             "--maximized" => asked.restart.maximized = true,
+            "--mailto" => asked.restart.mailto = Some(value()?),
             other => return Err(format!("{other} is not an option")),
         }
     }

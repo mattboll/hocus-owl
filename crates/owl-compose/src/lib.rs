@@ -14,11 +14,13 @@
 //! A reply or a forward starts from the original's bytes (section 3):
 //! [`reply`] resolves who it goes to against the user's addresses ([`Me`]),
 //! its subject and its threading headers; [`forward`] carries the
-//! original's parts once.
+//! original's parts once. A new message from a `mailto:` link takes only
+//! what [`mailto`] reads of it (CONT-14).
 
 mod body;
 mod encode;
 mod forward;
+pub mod mailto;
 mod original;
 mod quote;
 mod reply;
@@ -37,6 +39,7 @@ use mail_builder::mime::MimePart;
 use owl_words::Lang;
 
 pub use forward::forward;
+pub use mailto::{Mailto, Malformed, mailto};
 pub use original::Original;
 pub use reply::{Answer, Me, reply};
 

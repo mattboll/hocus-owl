@@ -3,7 +3,7 @@
 //! draft stays on this computer (the MVP cut): nothing here says where it
 //! is on a server yet.
 
-use owl_types::{AccountId, ConversationId, DraftMode, DraftState, LocalId, OutboxState};
+use owl_types::{AccountId, ConversationId, DraftMode, DraftState, LeftOut, LocalId, OutboxState};
 use serde::{Deserialize, Serialize};
 
 use crate::reading::Person;
@@ -61,6 +61,10 @@ pub struct DraftAnswer {
     pub answered: Option<LocalId>,
     /// When it was last saved, UTC (RFC 3339).
     pub saved_at: String,
+    /// What the `mailto:` link it was opened on asked and did not get, by
+    /// kind (daily-use.md, section 6.1): the composer says it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub left_out: Vec<LeftOut>,
 }
 
 /// `draft_save`'s, `draft_detach`'s and `draft_close`'s answer: the draft

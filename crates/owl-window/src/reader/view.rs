@@ -739,8 +739,14 @@ impl Reader {
             .ok()
             .and_then(|u| u.host_str().map(str::to_owned))
             .unwrap_or_default();
-        let domain = owl_facts::links::registrable(&host);
-        let mut line = ui::status_line(cx.look, link.target.clone(), domain);
+        let mut line = match super::mailto_said(cx.lang, link.target.trim()) {
+            Some((said, domain)) => ui::status_line(cx.look, said, domain),
+            None => ui::status_line(
+                cx.look,
+                link.target.clone(),
+                owl_facts::links::registrable(&host),
+            ),
+        };
         if let Some(d) = owl_facts::links::deceptive(&link.text, &link.target) {
             line = line.note(words::text_says_lead(
                 cx.lang,
@@ -787,9 +793,7 @@ impl Reader {
         Some(
             ui::sheet(look, words::LINK_TITLE.get(lang))
                 .push(facts)
-                .action(
-                    ui::button(look, words::OPEN_ANYWAY.get(lang)).on_press(wrap(Msg::OpenAnyway)),
-                )
+                .action(ui::button(look, sheet.anyway(lang)).on_press(wrap(Msg::OpenAnyway)))
                 .action(
                     ui::button(look, words::DO_NOT_OPEN.get(lang))
                         .primary()

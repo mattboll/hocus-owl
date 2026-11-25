@@ -1,15 +1,17 @@
 #!/bin/sh
 # Checks a .deb of hocus-owl (docs/spec/daily-use.md, section 2.7): it
 # holds the files of section 2.2, no more and no fewer, with their modes,
-# owned by root; its autostart entry is a conffile; each program answers
-# --version with the package's version; lintian has nothing to say but
+# owned by root; its autostart entry is a conffile; its launcher entry
+# offers it for mailto: links (section 6.3) and desktop-file-validate
+# passes (skipped, and said, without it); each program answers --version
+# with the package's version; lintian has nothing to say but
 # packaging/deb/lintian-overrides (skipped, and said, without lintian).
 # build.sh runs it on the package it builds.
 #
 #   packaging/deb/check.sh PACKAGE.deb
 set -eu
 
-[ $# -eq 1 ] || { sed -n '2,9p' "$0"; exit 2; }
+[ $# -eq 1 ] || { sed -n '2,11p' "$0"; exit 2; }
 deb=$(realpath "$1")
 here=$(cd "$(dirname "$0")" && pwd)
 work=$(mktemp -d)
@@ -71,6 +73,23 @@ done
 version=$(dpkg-deb --field "$deb" Version)
 version=${version%-*}
 dpkg-deb --extract "$deb" "$work/root"
+
+# The desktop offers it for mailto: links, and hands it the link; choosing
+# it is the desktop's (section 6.3).
+entry="$work/root/usr/share/applications/hocus-owl.desktop"
+for line in 'Exec=hocus-owl %u' 'MimeType=x-scheme-handler/mailto;'; do
+    grep -qxF "$line" "$entry" || {
+        echo "$deb: the launcher entry has no \"$line\"" >&2
+        exit 1
+    }
+done
+if command -v desktop-file-validate > /dev/null 2>&1; then
+    for desktop in "$entry" "$work/root/etc/xdg/autostart/hocus-owl-daemon.desktop"; do
+        desktop-file-validate "$desktop"
+    done
+else
+    echo "$deb: desktop-file-validate is not installed: skipped" >&2
+fi
 for program in hocus-owl hocus-owl-daemon hocus-owl-window hocus-owl-reader hocus-owl-extract; do
     said=$(env -i PATH=/usr/bin:/bin "$work/root/usr/libexec/hocus-owl/$program" --version)
     [ "$said" = "$program $version" ] || {

@@ -515,7 +515,14 @@ async fn each_setting_is_in_the_configuration_and_the_accounts_event() {
     assert_eq!(problem.code, "not_allowed");
 
     // The window shown; the report, with no address in it.
-    let shown: ShowAnswer = ask(&window, Request::ShowWindow { account: None }).await;
+    let shown: ShowAnswer = ask(
+        &window,
+        Request::ShowWindow {
+            account: None,
+            mailto: None,
+        },
+    )
+    .await;
     assert_eq!(shown, ShowAnswer::Told);
     event(&window, |e| matches!(e, Event::Show { .. }).then_some(())).await;
     let report: ReportAnswer = ask(&window, Request::Report).await;

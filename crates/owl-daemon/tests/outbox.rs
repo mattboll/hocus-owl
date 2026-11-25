@@ -341,7 +341,7 @@ async fn copied_all(daemon: &Daemon, accounts: &[(&str, &str, Presence)]) {
 /// Envoyer from `window`: a new message to `name <address>`.
 async fn envoyer_to(window: &Client, account: &str, name: &str, address: &str) -> OutboxId {
     let opened = window
-        .draft_open(id(account), DraftMode::New, None, None, None)
+        .draft_open(id(account), DraftMode::New, None, None, None, None)
         .await
         .unwrap();
     let draft = DraftId(opened.draft);
@@ -644,6 +644,7 @@ async fn a_window_on_the_account_holds_it_back_and_a_click_shows_the_entry() {
             sheet: None,
             place: Some(ShowPlace::Outbox),
             outbox: Some(third),
+            mailto: None,
         }
     );
     server.closes(&daemon, last.id).await;

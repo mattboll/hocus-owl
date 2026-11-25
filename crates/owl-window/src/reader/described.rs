@@ -394,7 +394,9 @@ impl Reader {
             .links()
             .into_iter()
             .find(|(d, i, _)| *d == doc && *i == index)?;
-        let mut status = Node::new("reader:status", Role::Status, link.target.clone()).polite();
+        let said = super::mailto_said(lang, link.target.trim())
+            .map_or_else(|| link.target.clone(), |(said, _)| said);
+        let mut status = Node::new("reader:status", Role::Status, said).polite();
         if let Some(d) = owl_facts::links::deceptive(&link.text, &link.target) {
             status = status.describe(words::text_says_lead(
                 lang,
@@ -424,11 +426,7 @@ impl Reader {
     /// The deceptive link's sheet, while it shows: a modal dialog.
     pub fn link_sheet_accessible(&self, lang: Lang, acts: &mut Acts<Msg>) -> Option<Node> {
         let sheet = self.sheet.as_ref()?;
-        let anyway = Node::new(
-            "link-sheet:open",
-            Role::Button,
-            words::OPEN_ANYWAY.get(lang),
-        );
+        let anyway = Node::new("link-sheet:open", Role::Button, sheet.anyway(lang));
         let close = Node::new(
             "link-sheet:close",
             Role::Button,

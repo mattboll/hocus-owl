@@ -852,7 +852,44 @@ pub fn new_draft(mode: owl_types::DraftMode) -> owl_link::DraftAnswer {
         conversation: None,
         answered: None,
         saved_at: "2026-11-26T07:52:00Z".to_owned(),
+        left_out: Vec::new(),
     }
+}
+
+/// The draft a `mailto:` link opens on `account`, as the background
+/// process reads it (owl-compose's rule): from the account's address, its
+/// draft numbered after the requests asked.
+fn from_link(account: &AccountId, link: &str, n: usize) -> Result<owl_link::DraftAnswer, Problem> {
+    let read = owl_compose::mailto(link)
+        .map_err(|_| Problem::new("bad_mailto", "This mailto: link does not decode."))?;
+    let address = match account.as_str() {
+        "perso" => "alex.martin@example.com",
+        _ => "alex.martin@ondine.example",
+    };
+    let people = |list: Vec<owl_compose::Mailbox>| {
+        list.into_iter()
+            .map(|m| owl_link::Person {
+                name: m.name,
+                address: m.address,
+            })
+            .collect()
+    };
+    Ok(owl_link::DraftAnswer {
+        draft: 100 + n as i64,
+        from: owl_link::Person {
+            name: Some("Alex Martin".to_owned()),
+            address: address.to_owned(),
+        },
+        fields: owl_link::DraftFieldsLine {
+            to: people(read.to),
+            cc: people(read.cc),
+            bcc: Vec::new(),
+            subject: read.subject,
+            text: read.body,
+        },
+        left_out: read.left_out,
+        ..new_draft(owl_types::DraftMode::New)
+    })
 }
 
 struct Fake {
@@ -867,9 +904,22 @@ struct Fake {
 }
 
 /// The fake's answer to a composer's request; `None` for another.
-fn draft_answer(drafts: &Drafts, request: &Request) -> Option<serde_json::Value> {
+fn draft_answer(drafts: &Drafts, request: &Request) -> Option<Result<serde_json::Value, Problem>> {
     let saved = |draft: &owl_types::DraftId, state: &str| serde_json::json!({ "draft": draft.0, "state": state, "saved_at": SAVED_AT });
     let answer = match request {
+        Request::DraftOpen {
+            account,
+            mailto: Some(link),
+            ..
+        } => {
+            let n = drafts.asked.lock().unwrap().len();
+            drafts
+                .asked
+                .lock()
+                .unwrap()
+                .push((Instant::now(), request.clone()));
+            return Some(from_link(account, link, n).map(|a| serde_json::to_value(a).unwrap()));
+        }
         Request::DraftOpen {
             mode, conversation, ..
         } => {
@@ -914,7 +964,7 @@ fn draft_answer(drafts: &Drafts, request: &Request) -> Option<serde_json::Value>
         .lock()
         .unwrap()
         .push((Instant::now(), request.clone()));
-    Some(answer)
+    Some(Ok(answer))
 }
 
 /// The record a fake's Annuler answers when it recorded nothing itself:
@@ -937,7 +987,7 @@ impl owl_link::Handler for Fake {
     ) -> impl Future<Output = Result<serde_json::Value, Problem>> + Send {
         self.asked.lock().unwrap().push(request.clone());
         if let Some(answer) = draft_answer(&self.drafts, &request) {
-            return std::future::ready(Ok(answer));
+            return std::future::ready(answer);
         }
         let Event::Accounts(accounts) = &self.accounts else {
             unreachable!("the fake's accounts are accounts");

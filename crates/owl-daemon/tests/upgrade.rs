@@ -393,7 +393,7 @@ async fn a_draft_a_send_held_one_in_flight_and_a_gesture_waiting_all_come_throug
     // A draft saved, kept as a draft.
     let kept = DraftId(
         window
-            .draft_open(account.clone(), DraftMode::New, None, None, None)
+            .draft_open(account.clone(), DraftMode::New, None, None, None, None)
             .await
             .unwrap()
             .draft,
@@ -406,7 +406,7 @@ async fn a_draft_a_send_held_one_in_flight_and_a_gesture_waiting_all_come_throug
     smtp.script(Step::Dot, Act::Delay(Duration::from_secs(4)));
     let flying = DraftId(
         window
-            .draft_open(account.clone(), DraftMode::New, None, None, None)
+            .draft_open(account.clone(), DraftMode::New, None, None, None, None)
             .await
             .unwrap()
             .draft,
@@ -424,7 +424,7 @@ async fn a_draft_a_send_held_one_in_flight_and_a_gesture_waiting_all_come_throug
     // A send held: its 10 s just begun.
     let waiting = DraftId(
         window
-            .draft_open(account.clone(), DraftMode::New, None, None, None)
+            .draft_open(account.clone(), DraftMode::New, None, None, None, None)
             .await
             .unwrap()
             .draft,
@@ -484,7 +484,14 @@ async fn a_draft_a_send_held_one_in_flight_and_a_gesture_waiting_all_come_throug
     assert_eq!(archived(&proxy), 1);
     let user = daemon.connect(Origin::Window, None).await;
     let reopened = user
-        .draft_open(account.clone(), DraftMode::New, None, None, Some(kept))
+        .draft_open(
+            account.clone(),
+            DraftMode::New,
+            None,
+            None,
+            Some(kept),
+            None,
+        )
         .await
         .unwrap();
     assert_eq!(reopened.fields.subject, "Brouillon");

@@ -1154,10 +1154,11 @@ impl Handler for Link {
             Request::FetchNow { account, message } => {
                 crate::now::fetch_now(daemon, peer, &account, message).await
             }
-            Request::ShowWindow { account } => {
+            Request::ShowWindow { account, mailto } => {
                 only_the_user(peer, "Agents cannot show hocus-owl's window.")?;
                 let showing = Showing {
                     account,
+                    mailto,
                     ..Showing::default()
                 };
                 let shown = match daemon.windows.show(showing) {
@@ -1208,12 +1209,14 @@ impl Handler for Link {
                 conversation,
                 message,
                 draft,
+                mailto,
             } => {
                 let opening = crate::drafts::Opening {
                     mode,
                     conversation,
                     message,
                     draft,
+                    mailto,
                 };
                 crate::drafts::draft_open(daemon, peer, &account, opening).await
             }

@@ -261,8 +261,30 @@ impl Window {
             .collect()
     }
 
-    /// What the banners say and offer, for the view and screen readers.
+    /// What the banners say and offer, for the view and screen readers: a
+    /// desktop's `mailto:` link that did not decode (daily-use.md, section
+    /// 6.1), then the link's or the account's.
     pub(super) fn banners_said(&self) -> Vec<BannerSaid> {
+        let mut all = Vec::new();
+        if self.bad_link {
+            all.push(BannerSaid {
+                tone: Tone::Warning,
+                title: owl_words::reader::MAILTO_MALFORMED
+                    .get(self.lang)
+                    .to_owned(),
+                line: None,
+                actions: vec![(
+                    owl_words::toast::CLOSE.get(self.lang).to_owned(),
+                    Message::LinkSeen,
+                    false,
+                )],
+            });
+        }
+        all.extend(self.state_banners_said());
+        all
+    }
+
+    fn state_banners_said(&self) -> Vec<BannerSaid> {
         let lang = self.lang;
         let said = |tone, title: &str| BannerSaid {
             tone,

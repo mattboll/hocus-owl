@@ -53,6 +53,11 @@ pub struct Open {
     pub conversation: Option<ConversationId>,
     pub message: Option<LocalId>,
     pub draft: Option<DraftId>,
+    /// A new message from a `mailto:` link (daily-use.md, section 6).
+    pub mailto: Option<String>,
+    /// De is a choice until the first keystroke: a link from the desktop,
+    /// which knows no account (section 6.3).
+    pub pick: bool,
 }
 
 impl Open {
@@ -63,6 +68,18 @@ impl Open {
             conversation: None,
             message: None,
             draft: None,
+            mailto: None,
+            pick: false,
+        }
+    }
+
+    /// A new message from a `mailto:` link: a mail's (from its account), or
+    /// the desktop's, whose De is a choice (`pick`).
+    pub fn mailto(account: AccountId, link: String, pick: bool) -> Open {
+        Open {
+            mailto: Some(link),
+            pick,
+            ..Open::new(account)
         }
     }
 
@@ -234,6 +251,13 @@ pub enum Msg {
     },
     /// The background process told a draft changed.
     Changed(owl_link::DraftEvent),
+    /// De's choice, for a link from the desktop: its menu opened or closed.
+    FromMenu,
+    /// Another account chosen there: the untouched draft discarded, the
+    /// same link opened from it.
+    From(AccountId),
+    /// The untouched draft discarded for another account's: nothing to say.
+    Dropped(Result<DiscardAnswer, Problem>),
     /// An answer that changes nothing here; a refusal logged.
     Done,
 }
@@ -247,6 +271,11 @@ pub enum Told {
     NotDiscarded(String),
     /// Envoyer: the outbox's entry, held, and what its bar says of it.
     Sent(crate::sending::Sent),
+    /// The composer did not open: why, in words.
+    NotOpened(String),
+    /// De chosen: the draft now leaves from this account, which the window
+    /// shows.
+    From(AccountId),
 }
 
 /// What the composer reads of the window.
@@ -302,6 +331,22 @@ pub struct Draft {
     sending: bool,
     /// Held by each request on the draft, so that they go in order.
     lock: Arc<tokio::sync::Mutex<()>>,
+    /// Opened on a `mailto:` link, untouched yet: what it left out, De's
+    /// choice. Gone with the first keystroke.
+    link: Option<FromLink>,
+}
+
+/// A draft from a `mailto:` link, while nothing is typed (daily-use.md,
+/// sections 6.1 and 6.3).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FromLink {
+    /// The link, opened again from another account.
+    pub mailto: String,
+    pub left_out: Vec<owl_types::LeftOut>,
+    /// De is a choice: a link from the desktop.
+    pub pick: bool,
+    /// The choice's menu is open.
+    pub menu: bool,
 }
 
 /// The composer open.
@@ -355,7 +400,6 @@ impl Composing {
     pub fn update(&mut self, msg: Msg, cx: &Ctx<'_>) -> (Task<Msg>, Option<Told>) {
         match msg {
             Msg::Open(open) => (self.open(open, cx), None),
-            Msg::Opened { opening, answer } => (self.opened(opening, answer, cx), None),
             Msg::Close => (self.close(cx), None),
             Msg::Discard => (self.discard(cx), None),
             Msg::Discarded { account, answer } => {
@@ -372,6 +416,14 @@ impl Composing {
                 (Task::none(), Some(told))
             }
             Msg::Sent { draft, answer } => self.sent(draft, answer, cx),
+            Msg::From(account) => self.from(account, cx),
+            Msg::Dropped(answer) => {
+                if let Err(problem) = answer {
+                    tracing::warn!(code = %problem.code, "an untouched draft was not discarded");
+                }
+                (Task::none(), None)
+            }
+            Msg::Opened { opening, answer } => self.opened(opening, answer, cx),
             Msg::Ctrl(held) => {
                 self.ctrl = held;
                 (Task::none(), None)
@@ -426,6 +478,7 @@ impl Composing {
                         open.conversation,
                         open.message,
                         open.draft,
+                        open.mailto,
                     )
                     .await
                     .map(Box::new)
@@ -442,18 +495,29 @@ impl Composing {
         opening: u64,
         answer: Result<Box<DraftAnswer>, Problem>,
         cx: &Ctx<'_>,
-    ) -> Task<Msg> {
+    ) -> (Task<Msg>, Option<Told>) {
         let Some(composer) = self.composer.as_mut().filter(|c| c.opening == opening) else {
-            return Task::none();
+            return (Task::none(), None);
         };
         let answer = match answer {
             Ok(answer) => *answer,
             Err(problem) => {
                 tracing::warn!(code = %problem.code, "the composer did not open");
                 self.composer = None;
-                return Task::none();
+                let words = if problem.code == "bad_mailto" {
+                    owl_words::reader::MAILTO_MALFORMED.get(cx.lang)
+                } else {
+                    crate::words::refusal(cx.lang, &problem)
+                };
+                return (Task::none(), Some(Told::NotOpened(words.to_owned())));
             }
         };
+        let link = composer.open.mailto.clone().map(|mailto| FromLink {
+            mailto,
+            left_out: answer.left_out.clone(),
+            pick: composer.open.pick,
+            menu: false,
+        });
         let fields = answer.fields;
         let draft = Draft {
             id: DraftId(answer.draft),
@@ -477,6 +541,7 @@ impl Composing {
             said: None,
             sending: false,
             lock: Arc::new(tokio::sync::Mutex::new(())),
+            link,
         };
         // A new message starts at its recipients, an answer at its text.
         let focus = if draft.mode == DraftMode::New && draft.recipients[0].is_empty() {
@@ -486,7 +551,61 @@ impl Composing {
         };
         let read = read(cx.store, &draft);
         composer.draft = Some(draft);
-        Task::batch([read, iced::widget::operation::focus(focus)])
+        (
+            Task::batch([read, iced::widget::operation::focus(focus)]),
+            None,
+        )
+    }
+
+    /// De's choice (daily-use.md, section 6.3): the untouched draft
+    /// discarded (never on a server: drafts are here), the same link opened
+    /// from `account`.
+    fn from(&mut self, account: AccountId, cx: &Ctx<'_>) -> (Task<Msg>, Option<Told>) {
+        let Some(composer) = &self.composer else {
+            return (Task::none(), None);
+        };
+        let Some(link) = composer
+            .draft
+            .as_ref()
+            .and_then(|d| d.link.clone())
+            .filter(|l| l.pick)
+        else {
+            return (Task::none(), None);
+        };
+        if composer.account == account {
+            if let Some(draft) = self.composer.as_mut().and_then(|c| c.draft.as_mut())
+                && let Some(link) = &mut draft.link
+            {
+                link.menu = false;
+            }
+            return (Task::none(), None);
+        }
+        let dropped = match (self.composer.take(), cx.client.clone()) {
+            (
+                Some(Composer {
+                    account: before,
+                    draft: Some(draft),
+                    ..
+                }),
+                Some(client),
+            ) => {
+                let (id, lock) = (draft.id, draft.lock.clone());
+                Task::perform(
+                    async move {
+                        let _held = lock.lock().await;
+                        client
+                            .draft_discard(before, id)
+                            .await
+                            .map_err(crate::words::problem)
+                    },
+                    Msg::Dropped,
+                )
+            }
+            _ => Task::none(),
+        };
+        tracing::info!("a link's draft moved to another account");
+        let opened = self.open(Open::mailto(account.clone(), link.mailto, true), cx);
+        (dropped.chain(opened), Some(Told::From(account)))
     }
 
     /// The composer closed, its draft kept: saved now if it changed, then
@@ -636,6 +755,8 @@ impl Composer {
                 }
             }
             Msg::Typed(line, value) => {
+                // A keystroke, chip or not.
+                draft.link = None;
                 draft.end_typing_but(Some(line));
                 if draft.typed(line, value) {
                     draft.changed()
@@ -658,6 +779,12 @@ impl Composer {
                 } else {
                     Task::none()
                 }
+            }
+            Msg::FromMenu => {
+                if let Some(link) = draft.link.as_mut().filter(|l| l.pick) {
+                    link.menu = !link.menu;
+                }
+                Task::none()
             }
             Msg::CcBcc => {
                 draft.cc_bcc = true;
@@ -717,6 +844,7 @@ impl Composer {
                     Ok(file) => {
                         draft.attachments.push(file);
                         draft.said = None;
+                        draft.link = None;
                     }
                     Err(problem) => {
                         tracing::warn!(code = %problem.code, "a file was not attached");
@@ -852,6 +980,11 @@ impl Draft {
         self.sending
     }
 
+    /// Opened on a `mailto:` link, untouched yet.
+    pub fn link(&self) -> Option<&FromLink> {
+        self.link.as_ref()
+    }
+
     /// The draft as it is saved: its chips, its subject, its text.
     pub fn fields(&self) -> DraftFieldsLine {
         DraftFieldsLine {
@@ -929,6 +1062,8 @@ impl Draft {
     fn changed(&mut self) -> Task<Msg> {
         self.pace.dirty = true;
         self.said = None;
+        // The first keystroke: the link's line goes, De is fixed (CONT-01).
+        self.link = None;
         if self.pace.waiting {
             return Task::none();
         }
@@ -1054,6 +1189,15 @@ impl Draft {
         }
         came
     }
+}
+
+/// Whether `account` sends (writing.md section 6, the MVP cut): a Gmail
+/// account, never a kept copy. A link from the desktop opens from one.
+pub fn sends(account: &owl_link::AccountRights) -> bool {
+    account
+        .settings
+        .as_ref()
+        .is_some_and(|s| s.provider == owl_config::Provider::Gmail && !s.kept)
 }
 
 fn person(written: address::Written) -> Person {

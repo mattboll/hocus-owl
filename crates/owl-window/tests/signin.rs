@@ -27,6 +27,7 @@ async fn show_with_the_sheet_opens_it_on_that_account() {
         sheet: Some(ShowSheet::Reconnect),
         place: None,
         outbox: None,
+        mailto: None,
     }))));
     run(&mut window, task).await;
     assert_eq!(window.current(), Some(&id("travail")));

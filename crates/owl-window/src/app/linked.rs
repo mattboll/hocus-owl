@@ -73,6 +73,10 @@ impl Window {
                         conversation: self.reveal.as_ref().map(|(_, c)| *c),
                     }));
                 }
+                // The desktop's `mailto:` link it was started on.
+                if let Some(link) = self.start_mailto.take() {
+                    tasks.push(self.open_mailto(link));
+                }
                 let version = match &self.link {
                     Link::Up(connection) => connection.welcome.version.clone(),
                     _ => String::new(),
@@ -147,6 +151,7 @@ impl Window {
                 sheet,
                 place,
                 outbox,
+                mailto,
             } => {
                 let shown = match &account {
                     Some(account) => self.select(account.clone()),
@@ -176,7 +181,12 @@ impl Window {
                         .and_then(move |id| super::activated(id, token.clone())),
                     None => iced::window::latest().and_then(iced::window::gain_focus),
                 };
-                Task::batch([shown, opened, placed, sheet, focus])
+                // A `mailto:` link from the desktop: a new message on it.
+                let written = match mailto {
+                    Some(link) => self.open_mailto(link),
+                    None => Task::none(),
+                };
+                Task::batch([shown, opened, placed, sheet, written, focus])
             }
             Event::Accounts(answer) => {
                 self.accounts = answer.accounts;

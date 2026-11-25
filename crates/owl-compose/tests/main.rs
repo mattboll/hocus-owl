@@ -5,6 +5,7 @@ mod common;
 mod date;
 mod forward;
 mod headers;
+mod mailto;
 mod quote;
 mod read_back;
 mod reply;

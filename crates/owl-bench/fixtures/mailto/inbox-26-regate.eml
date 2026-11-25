@@ -1,0 +1,24 @@
+From: Régates du Lac <inscriptions@regates-du-lac.example>
+To: Alex Martin <alex.martin@ondine.example>
+Subject: Inscription à la régate du 13 décembre
+Date: Thu, 26 Nov 2026 07:10:00 +0100
+Message-ID: <regate-13@regates-du-lac.example>
+MIME-Version: 1.0
+Content-Type: multipart/alternative; boundary="alt-inbox-26-regate"
+
+--alt-inbox-26-regate
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+Les inscriptions sont ouvertes.
+--alt-inbox-26-regate
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+<html><body>
+<p>Les inscriptions sont ouvertes.</p>
+<p>Inscris-toi : <a href="mailto:inscriptions@regates-du-lac.example?subject=Inscription&amp;attach=/etc/passwd&amp;in-reply-to=%3Cx@y%3E">inscriptions@regates-du-lac.example</a></p>
+<p>Ton reçu : <a href="mailto:recus@collecte-paiement.example">tresorier@regates-du-lac.example</a></p>
+<p><a href="mailto:inscriptions@regates-du-lac.example?body=%FF%FE">Écrire autrement</a></p>
+</body></html>
+--alt-inbox-26-regate--

@@ -3,6 +3,7 @@ mail of "Perso" in the mockup's invented world (see ../SOURCE), named as
 in travail/. The parcel's phishing mail: Gmail's Authentication-Results
 failing SPF, DKIM and DMARC above its Received, a link whose text names
 another domain than its target, 412 hidden characters, remote images.
-Tickets, a reimbursement, a list's mail, a 2023 report with its PDF
+Tickets, a reimbursement, a list's mail (its mailto: link asks for a
+subject, a text and a Bcc: S34), a 2023 report with its PDF
 (written as travail/'s, its text read by hocus-owl-extract: S21). Lines
 end in CRLF.

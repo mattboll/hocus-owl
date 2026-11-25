@@ -59,6 +59,20 @@ named! {
 }
 
 named! {
+    /// What a `mailto:` link asked that it is never given (daily-use.md,
+    /// section 6.1; CONT-14): named by kind on the composer's line, never
+    /// by value; in this order there.
+    LeftOut {
+        /// `attach=`, `attachment=`: a file on this computer.
+        Attachment = "attachment",
+        Bcc = "bcc",
+        From = "from",
+        /// Any other header: `in-reply-to=`, `references=`, …
+        Headers = "headers",
+    }
+}
+
+named! {
     /// A draft's life here.
     DraftState {
         /// In the composer.

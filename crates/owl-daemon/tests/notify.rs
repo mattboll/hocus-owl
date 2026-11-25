@@ -767,6 +767,7 @@ async fn a_click_opens_the_conversation_with_the_compositor_s_token() {
             sheet: None,
             place: None,
             outbox: None,
+            mailto: None,
         }
     );
     assert_eq!(fs::read_to_string(&log).unwrap().lines().count(), 1);

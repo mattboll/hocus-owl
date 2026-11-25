@@ -244,7 +244,7 @@ async fn only_notifying_inboxes_make_the_dot_said_line_by_line() {
 
 /// The test's window: a script that says it was started, and how; and
 /// the file it writes.
-fn window_program(bench: &Bench) -> (PathBuf, PathBuf) {
+pub(crate) fn window_program(bench: &Bench) -> (PathBuf, PathBuf) {
     let program = bench.sandbox.root().join("window");
     fs::write(
         &program,
@@ -256,7 +256,7 @@ fn window_program(bench: &Bench) -> (PathBuf, PathBuf) {
 }
 
 /// What the test's window wrote, once it wrote something.
-async fn started(log: &Path) -> String {
+pub(crate) async fn started(log: &Path) -> String {
     let deadline = Instant::now() + WAIT;
     loop {
         let said = fs::read_to_string(log).unwrap_or_default();
@@ -300,6 +300,7 @@ async fn a_click_starts_the_window_or_tells_the_one_connected() {
             sheet: None,
             place: None,
             outbox: None,
+            mailto: None,
         })
     );
     assert_eq!(fs::read_to_string(&log).unwrap(), "started \n");
@@ -320,6 +321,7 @@ const SHOW: Event = Event::Show {
     sheet: None,
     place: None,
     outbox: None,
+    mailto: None,
 };
 
 /// #133: a click closes the window in front, brings back one behind,
@@ -429,6 +431,7 @@ async fn the_host_s_token_goes_with_the_click() {
             sheet: None,
             place: None,
             outbox: None,
+            mailto: None,
         }
     );
     // Spent: the next click without one has none.

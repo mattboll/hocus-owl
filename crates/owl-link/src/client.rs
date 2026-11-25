@@ -246,7 +246,8 @@ impl Client {
 
     /// The composer opens: `draft` again, or the conversation's, or a new
     /// one in `mode`, answering or forwarding `message` (else the
-    /// conversation's newest not from the user).
+    /// conversation's newest not from the user); a new one filled from a
+    /// `mailto:` link.
     pub async fn draft_open(
         &self,
         account: AccountId,
@@ -254,6 +255,7 @@ impl Client {
         conversation: Option<ConversationId>,
         message: Option<LocalId>,
         draft: Option<DraftId>,
+        mailto: Option<String>,
     ) -> Result<DraftAnswer, CallError> {
         self.typed(Request::DraftOpen {
             account,
@@ -261,6 +263,7 @@ impl Client {
             conversation,
             message,
             draft,
+            mailto,
         })
         .await
     }
