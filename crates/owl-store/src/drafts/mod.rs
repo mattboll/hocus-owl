@@ -14,6 +14,7 @@
 
 mod outbox;
 mod read;
+mod told;
 
 use std::collections::BTreeSet;
 use std::fmt;
@@ -40,6 +41,7 @@ pub(crate) use outbox::server_limits;
 pub use outbox::{NewSend, OutboxEntry, OutboxMoved, ServerLimits};
 pub use read::{DraftRef, DraftRow};
 pub(crate) use read::{draft, drafted_conversations, drafts, key_of, outbox};
+pub use told::{StuckSend, StuckSends, Unsent};
 
 /// Every blob drafts and the outbox name: the sweep keeps them, an erase
 /// leaves them.

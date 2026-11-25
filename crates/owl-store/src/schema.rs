@@ -59,6 +59,10 @@ pub const MIGRATIONS: &[Migration] = &[
         version: 10,
         sql: include_str!("../migrations/0010_notified.sql"),
     },
+    Migration {
+        version: 11,
+        sql: include_str!("../migrations/0011_outbox_told.sql"),
+    },
 ];
 
 /// The version this program reads and writes.
