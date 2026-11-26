@@ -118,18 +118,36 @@ fn median(mut v: Vec<f64>) -> f64 {
 }
 
 /// Time to the first tile: a short mail under 30 ms, a 300 KB newsletter
-/// under 100 ms (spike 5: 29 and 90, reader start included). Run on
-/// purpose, on a release build:
+/// under 100 ms (spike 5: 29 and 90, reader start included); each also in
+/// a body of 800 px in the dark theme, where a text mail's colours are
+/// rewritten (#173, #174). Run on purpose, on a release build:
 /// `cargo build --release -p owl-reader && cargo nextest run --release -p
 /// owl-reader process::budget --run-ignored only --no-capture`.
 #[test]
 #[ignore = "a budget, run on purpose on a release build"]
 fn budget() {
+    use owl_reader::Theme;
+
     let newsletter = newsletter();
     assert!(newsletter.len() > 300_000, "{}", newsletter.len());
-    for (name, mail, budget_ms) in [
-        ("a person's reply", fixture("person-reply.html"), 30.0),
-        ("a 300 KB newsletter", newsletter, 100.0),
+    let reply = fixture("person-reply.html");
+    for (name, mail, width, theme, budget_ms) in [
+        ("a person's reply", &reply, 656, Theme::Light, 30.0),
+        (
+            "a person's reply, wide, dark",
+            &reply,
+            800,
+            Theme::Dark,
+            30.0,
+        ),
+        ("a 300 KB newsletter", &newsletter, 656, Theme::Light, 100.0),
+        (
+            "a 300 KB newsletter, wide, dark",
+            &newsletter,
+            800,
+            Theme::Dark,
+            100.0,
+        ),
     ] {
         let (mut warm, mut cold) = (Vec::new(), Vec::new());
         for run in 0..7 {
@@ -137,7 +155,9 @@ fn budget() {
             let mut session = Session::start();
             let ready = started.elapsed();
             let asked = Instant::now();
-            let laid_out = session.load(html(run, &mail));
+            let mut load = html(run, mail);
+            (load.width, load.theme) = (width, theme);
+            let laid_out = session.load(load);
             let tile = session.ask(Request::Paint {
                 doc: run,
                 y: 0.0,
