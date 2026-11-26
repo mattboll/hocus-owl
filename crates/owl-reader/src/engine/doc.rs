@@ -24,7 +24,7 @@ use peniko::kurbo::{Affine, Rect, Stroke};
 use peniko::{Color, Fill};
 
 use super::inspect::{Inspection, Numbering, inspect};
-use crate::protocol::{self, TILE_HEIGHT, Theme};
+use crate::protocol::{self, MEASURE, TILE_HEIGHT, Theme};
 
 /// Where relative URLs resolve: nowhere our provider answers.
 const BASE_URL: &str = "hocus-owl-reader://mail/";
@@ -157,14 +157,23 @@ pub struct Pane<'a> {
     pub scale: f32,
 }
 
-/// Whose page it is.
+/// Whose page it is, and how wide.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Source {
-    /// A mail's: a wider one is scaled to fit; its links are those seen.
+    /// A mail on its card (designed, or with dark styles): at the body's
+    /// width, a wider one scaled to fit; its links are those seen.
     Mail,
-    /// One we generated: it wraps; its links are marked.
+    /// A text mail: at text's measure, widened by what is wider in it up
+    /// to the body's width, then as a mail on its card.
+    TextMail,
+    /// One we generated: at text's measure, which it wraps to; its links
+    /// are marked.
     Generated,
 }
+
+/// Room right of a text mail's content: its page's margin
+/// (`clean::page`'s, plain mail's).
+const TEXT_MARGIN: f32 = 20.0;
 
 impl Doc {
     /// Lays `page` out in `pane`, its colour scheme `theme`, on
@@ -178,12 +187,16 @@ impl Doc {
         background: Color,
     ) -> (Doc, Inspection) {
         let (scale, width) = (pane.scale, pane.width as f32);
+        let mut css_width = match source {
+            Source::Mail => width,
+            Source::TextMail | Source::Generated => width.min(MEASURE as f32),
+        };
         let mut html = HtmlDocument::from_html(
             page,
             DocumentConfig {
                 base_url: Some(BASE_URL.to_owned()),
                 net_provider: Some(Arc::new(LocalOnly)),
-                viewport: Some(viewport(width, scale, theme)),
+                viewport: Some(viewport(css_width, scale, theme)),
                 font_ctx: Some(pane.fonts.clone()),
                 ..Default::default()
             },
@@ -191,18 +204,27 @@ impl Doc {
         settle(&mut html);
 
         let mut zoom = 1.0;
-        let mut css_width = width;
-        if source == Source::Mail {
-            let card = html.query_selector(".hm").ok().flatten();
-            let reach = |doc: &BaseDocument| -> f32 {
-                let Some(card) = card.and_then(|c| doc.get_node(c)) else {
-                    return 0.0;
-                };
-                card.children
-                    .iter()
-                    .map(|c| extent(doc, *c, f64::INFINITY))
-                    .fold(0.0, f64::max) as f32
+        let card = html.query_selector(".hm").ok().flatten();
+        let reach = |doc: &BaseDocument| -> f32 {
+            let Some(card) = card.and_then(|c| doc.get_node(c)) else {
+                return 0.0;
             };
+            card.children
+                .iter()
+                .map(|c| extent(doc, *c, f64::INFINITY))
+                .fold(0.0, f64::max) as f32
+        };
+        // A table or an image wider than text's measure widens the page,
+        // up to the body's width, before anything is scaled.
+        if source == Source::TextMail && css_width < width {
+            let natural = reach(&html);
+            if natural > css_width + 0.5 {
+                css_width = (natural + TEXT_MARGIN).min(width);
+                html.set_viewport(viewport(css_width, scale, theme));
+                settle(&mut html);
+            }
+        }
+        if source != Source::Generated && css_width >= width {
             let natural = reach(&html);
             if natural > width + 0.5 {
                 zoom = (width / natural).max(MIN_ZOOM);
@@ -224,7 +246,7 @@ impl Doc {
             .max(1.0);
         let tree_id = accesskit::TreeId(accesskit::Uuid::from_u64_pair(OWL_READER, id));
         let numbering = match source {
-            Source::Mail => Numbering::Seen,
+            Source::Mail | Source::TextMail => Numbering::Seen,
             Source::Generated => Numbering::Marked,
         };
         let inspection = inspect(&html, numbering, zoom, tree_id);

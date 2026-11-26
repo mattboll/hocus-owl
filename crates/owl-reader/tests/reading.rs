@@ -2,7 +2,8 @@
 //! targets under a click, a drag's text, the hidden text counted
 //! (CONT-18), boxes that stay in their card (CONT-12), wide mail fitted
 //! (CONT-60), the plain view's notes (CONT-13), the body's subtree
-//! (CONT-63), plain mail as generated HTML.
+//! (CONT-63), plain mail as generated HTML; text kept to its measure and
+//! a design where it puts itself in a wide body (#173).
 
 use accesskit::Role;
 use owl_reader::{Body, Event, PointerKind, Request};
@@ -325,4 +326,89 @@ fn plain_mail_is_drawn_as_generated_html() {
         "Bonjour Alex, Le plan : https://projet.example/plan . Ta question Gérard"
     );
     assert!(!session.paint_all(&laid_out).is_empty());
+}
+
+/// The body's widest, for #173's column.
+const WIDE: u32 = 800;
+
+fn wide(doc: u64, mail: &str) -> owl_reader::Load {
+    let mut load = html(doc, mail);
+    load.width = WIDE;
+    load
+}
+
+/// The 600 px table of a layout: its left edge, logical pixels.
+fn left_of_600(laid_out: &owl_reader::LaidOut) -> f64 {
+    nodes(&laid_out.tree, Role::Table)
+        .into_iter()
+        .filter_map(|n| n.bounds())
+        .find(|b| (b.x1 - b.x0 - 600.0).abs() < 1.0)
+        .map(|b| b.x0)
+        .expect("a 600 px table")
+}
+
+#[test]
+fn text_keeps_its_measure_in_a_wide_body() {
+    let mut session = Session::start();
+    // Plain mail, the `t` view and a text mail: 612 px.
+    let mut plain = wide(1, "");
+    plain.body = Body::Text("Bonjour Alex,\n\nUne ligne de texte.".to_owned());
+    let laid_out = session.load(plain);
+    assert_eq!(laid_out.width, 612.0);
+    let laid_out = session.load(wide(2, &fixture("text-gmail.html")));
+    assert_eq!((laid_out.width, laid_out.zoom), (612.0, 1.0));
+    let mut text = wide(3, &fixture("designed-newsletter.html"));
+    text.plain = true;
+    assert_eq!(session.load(text).width, 612.0);
+
+    // What is wider widens the page, up to the body's width, unscaled.
+    let laid_out = session.load(wide(
+        4,
+        "<p>Les dates :</p><table width=\"700\" border=\"1\"><tr><td>Mardi</td><td>Jeudi</td></tr></table>",
+    ));
+    assert_eq!(laid_out.zoom, 1.0);
+    let table = nodes(&laid_out.tree, Role::Table)[0].bounds().unwrap();
+    assert!((table.x1 - table.x0 - 700.0).abs() < 1.0, "{table:?}");
+    assert!(
+        f64::from(laid_out.width) >= table.x1 && laid_out.width <= WIDE as f32,
+        "{} {table:?}",
+        laid_out.width
+    );
+
+    // A body narrower than the measure: its own width, as before.
+    let mut narrow = html(5, &fixture("text-gmail.html"));
+    narrow.width = 492;
+    assert_eq!(session.load(narrow).width, 492.0);
+}
+
+#[test]
+fn a_design_sits_on_its_card_where_it_puts_itself() {
+    let mut session = Session::start();
+    const TABLE: &str =
+        "<table width=\"600\" bgcolor=\"#f4f4f4\"><tr><td>La lettre</td></tr></table>";
+    let centred = [
+        format!("<center>{TABLE}</center>"),
+        format!("<table width=\"100%\"><tr><td align=\"center\">{TABLE}</td></tr></table>"),
+        TABLE.replace("<table ", "<table align=\"center\" "),
+        TABLE.replace("<table ", "<table style=\"margin:0 auto\" "),
+        fixture("designed-newsletter.html"),
+    ];
+    for (n, mail) in centred.iter().enumerate() {
+        let laid_out = session.load(wide(n as u64, mail));
+        assert_eq!((laid_out.width, laid_out.zoom), (800.0, 1.0), "{mail}");
+        // The card's border and padding (17 px), then half of 766 - 600.
+        let left = left_of_600(&laid_out);
+        assert!((left - 100.0).abs() <= 1.0, "{left}: {mail}");
+    }
+    // One that does not centre itself: on the left.
+    let laid_out = session.load(wide(9, TABLE));
+    assert!((left_of_600(&laid_out) - 17.0).abs() <= 1.0);
+
+    // A 1,000 px mail scaled to fit, its card's padding counted.
+    let laid_out = session.load(wide(
+        10,
+        "<div style=\"width:1000px;background:#eeeeee\">Mille pixels.</div>",
+    ));
+    assert!((0.78..0.80).contains(&laid_out.zoom), "{}", laid_out.zoom);
+    assert!(laid_out.width <= WIDE as f32, "{}", laid_out.width);
 }

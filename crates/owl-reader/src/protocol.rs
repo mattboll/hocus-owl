@@ -25,6 +25,12 @@ pub const MAX_FRAME: usize = 256 << 20;
 /// A tile's height, in the window's logical pixels.
 pub const TILE_HEIGHT: u32 = 512;
 
+/// Text's measure (section 6, "The body's width"): plain mail, the `t`
+/// view and text mail are laid out on a page this wide at most, in
+/// logical pixels; what is wider in a text mail widens it, up to the
+/// body's width. The window's fallback text keeps it too.
+pub const MEASURE: u32 = 612;
+
 /// What the window asks of the reader.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Request {
