@@ -1178,6 +1178,70 @@ pub fn simulator(window: &Window, size: (f32, f32)) -> iced_test::Simulator<'_, 
     iced_test::Simulator::with_size(settings, size, window.view())
 }
 
+/// The window drawn frame after frame as iced's runtime draws it: what its
+/// widgets keep goes from one view to the next, where the simulator builds
+/// each anew (#172).
+pub struct Screen {
+    renderer: iced::Renderer,
+    cache: Option<iced_test::runtime::user_interface::Cache>,
+    size: iced::Size,
+}
+
+impl Screen {
+    pub fn new(size: (f32, f32)) -> Screen {
+        use iced_test::core::renderer::Headless;
+        for font in fonts::all() {
+            iced_test::renderer::graphics::text::font_system()
+                .write()
+                .expect("the font system")
+                .load_font(font);
+        }
+        let backend = std::env::var("ICED_TEST_BACKEND").ok();
+        let renderer = iced::futures::executor::block_on(iced::Renderer::new(
+            fonts::MANROPE,
+            iced::Pixels(14.0),
+            backend.as_deref(),
+        ))
+        .expect("a headless renderer");
+        Screen {
+            renderer,
+            cache: None,
+            size: iced::Size::new(size.0, size.1),
+        }
+    }
+
+    /// One frame of `window`: its view built over the last frame's state,
+    /// the pointer moved `over` a point, a redraw's event, then drawn.
+    pub fn frame(&mut self, window: &Window, over: Option<iced::Point>) {
+        use iced_test::core::{clipboard, mouse, renderer, theme::Base};
+        use iced_test::runtime::UserInterface;
+        let cache = self.cache.take().unwrap_or_default();
+        let mut ui = UserInterface::build(window.view(), self.size, cache, &mut self.renderer);
+        let cursor = over.map_or(mouse::Cursor::Unavailable, mouse::Cursor::Available);
+        let mut events: Vec<iced::Event> = over
+            .map(|position| iced::Event::Mouse(mouse::Event::CursorMoved { position }))
+            .into_iter()
+            .collect();
+        events.push(iced::Event::Window(iced::window::Event::RedrawRequested(
+            iced::time::Instant::now(),
+        )));
+        let mut messages = Vec::new();
+        let _ = ui.update(
+            &events,
+            cursor,
+            &mut self.renderer,
+            &mut clipboard::Null,
+            &mut messages,
+        );
+        let theme = window.theme();
+        let style = renderer::Style {
+            text_color: theme.base().text_color,
+        };
+        ui.draw(&mut self.renderer, &theme, &style, cursor);
+        self.cache = Some(ui.into_cache());
+    }
+}
+
 /// Presses what shows `words` in `window`, and runs what it asks: every
 /// message it gave, in order.
 pub async fn press(window: &mut Window, words: &str) -> Vec<Message> {

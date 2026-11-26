@@ -16,7 +16,8 @@ use owl_window::triage::{Key, Msg};
 use owl_window::{Message, Window, search};
 
 use crate::common::{
-    AGENT_RECORD, Bench, FakeDaemon, Linked, id, linked, press, put_mail, run, up_to_date,
+    self, AGENT_RECORD, Bench, FakeDaemon, Linked, Screen, id, linked, press, put_mail, run,
+    up_to_date,
 };
 
 const TRAVAIL: &str = "alex.martin@ondine.example";
@@ -251,6 +252,81 @@ async fn the_next_conversation_opens_after_a_gesture() {
         window.list().opened().map(|o| o.conversation),
         Some(rows[2])
     );
+}
+
+/// "Lire et ranger" on a fold opened moves the list's items under it up:
+/// the next fold's head (a button) takes the place the opened head (no
+/// button) had in the list's keyed column. The pointer over it, it is
+/// drawn with its own state, never what was there before (#172: iced's
+/// "Downcast on stateless state", and the window gone).
+#[tokio::test]
+async fn a_fold_ranged_leaves_the_items_under_it_their_own_state() {
+    const SIZE: (f32, f32) = (1280.0, 800.0);
+    let bench = Bench::new();
+    let (mut window, _fake, _link) = world(&bench).await;
+    let heads: Vec<usize> = window
+        .list()
+        .items()
+        .iter()
+        .filter_map(|item| match item {
+            list::Item::Head(f) => Some(*f),
+            _ => None,
+        })
+        .collect();
+    let [first, second] = heads[..] else {
+        panic!("two folds: {:?}", window.list().items());
+    };
+    let folds = window.list().listing().folds.clone();
+    let mut screen = Screen::new(SIZE);
+    screen.frame(&window, None);
+    let source = folds[first].source.clone();
+    update(
+        &mut window,
+        Message::List(list::Message::Press(Spot::Fold(source.clone()))),
+    )
+    .await;
+    // Opened: its head is no button, its mails and its end under it.
+    let items = window.list().items();
+    assert!(items.contains(&list::Item::End(first)), "{items:?}");
+    screen.frame(&window, None);
+    update(
+        &mut window,
+        Message::List(list::Message::ArchiveFold(source)),
+    )
+    .await;
+    // Its toast shows at once, the list as it was until the store says.
+    assert!(window.toast().is_some());
+    screen.frame(&window, None);
+    // The background process recorded it: the store shows it.
+    let mut conversations: Vec<ConversationId> =
+        folds[first].mails.iter().map(|m| m.conversation).collect();
+    conversations.dedup();
+    bench
+        .writer("travail")
+        .record(
+            &Who::user(),
+            &Gesture::on(GestureKind::Archive, conversations),
+            &rights(),
+            &mut Pace::new(),
+            Instant::now(),
+        )
+        .unwrap();
+    changed(&mut window).await;
+    let items = window.list().items();
+    // The other fold's head where the opened one was.
+    let list::Item::Head(f) = items[1] else {
+        panic!("{items:?}");
+    };
+    assert_eq!(
+        window.list().listing().folds[f].source,
+        folds[second].source
+    );
+    let over = common::simulator(&window, SIZE)
+        .find(folds[second].title.as_str())
+        .expect("the second fold shows")
+        .bounds()
+        .center();
+    screen.frame(&window, Some(over));
 }
 
 fn rights() -> Rights<'static> {

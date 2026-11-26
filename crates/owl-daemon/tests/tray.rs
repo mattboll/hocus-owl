@@ -370,14 +370,6 @@ async fn a_click_closes_the_window_in_front_and_brings_back_one_behind() {
     let item = item(&connection, &watcher.next().await).await;
     let window = daemon.connect(Origin::Window, None).await;
 
-    // Behind other windows: brought to the front.
-    window
-        .window_state(false, Some(id("travail")))
-        .await
-        .unwrap();
-    item.activate(0, 0).await.unwrap();
-    assert_eq!(told(&window).await, SHOW);
-
     // In front: closed.
     window
         .window_state(true, Some(id("travail")))
@@ -420,6 +412,50 @@ async fn a_click_closes_the_window_in_front_and_brings_back_one_behind() {
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
     assert!(started(&log).await.starts_with("started \n"));
+}
+
+/// #172: a window shown, or started, less than a second before a click is
+/// not in front for it, focused or not: shown again, never closed (a
+/// host's second `Activate` for one press, a second press while it comes
+/// up). After that second, the click closes it.
+#[tokio::test(flavor = "current_thread")]
+async fn a_click_just_after_a_show_shows_it_again() {
+    let bench = Bench::new();
+    bench.configure(&[crate::common::account("travail", "Travail")]);
+    let (program, log) = window_program(&bench);
+    let bus = bench.sandbox.bus();
+    let mut watcher = Watcher::start(&bus).await;
+    let daemon = bench
+        .start_with(&[
+            ("DBUS_SESSION_BUS_ADDRESS", bus.address()),
+            ("OWL_TEST_WINDOW", program.to_str().unwrap()),
+        ])
+        .await;
+    let connection = bus.connection().await;
+    let item = item(&connection, &watcher.next().await).await;
+
+    // Started by a click; it comes up in front before the next.
+    item.activate(0, 0).await.unwrap();
+    assert_eq!(started(&log).await, "started \n");
+    let window = daemon.connect(Origin::Window, None).await;
+    window.window_state(true, None).await.unwrap();
+    item.activate(0, 0).await.unwrap();
+    assert_eq!(told(&window).await, SHOW);
+
+    // Past the second: in front, closed.
+    tokio::time::sleep(Duration::from_millis(1_100)).await;
+    item.activate(0, 0).await.unwrap();
+    assert_eq!(told(&window).await, Event::Close);
+
+    // Behind, shown; in front at once, the next click shows it again.
+    window.window_state(false, None).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(1_100)).await;
+    item.activate(0, 0).await.unwrap();
+    assert_eq!(told(&window).await, SHOW);
+    window.window_state(true, None).await.unwrap();
+    item.activate(0, 0).await.unwrap();
+    assert_eq!(told(&window).await, SHOW);
+    assert_eq!(fs::read_to_string(&log).unwrap(), "started \n");
 }
 
 /// The host's token for the click (`ProvideXdgActivationToken`) goes to

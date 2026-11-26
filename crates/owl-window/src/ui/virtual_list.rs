@@ -94,9 +94,17 @@ pub fn virtual_list<'a, Message: 'a>(
 ) -> Element<'a, Message> {
     let above = heights.top(range.start);
     let below = heights.total() - heights.top(range.end);
+    // iced's keyed column diffs an item against the state of whatever was
+    // at its key before without asking whether it is of the same kind
+    // (`Widget::diff`, not `Tree::diff`): a fold's head (a button) moved
+    // up where an opened one or a row was reads a button's state it never
+    // got, and iced panics, "Downcast on stateless state" (#172). Each
+    // item under a column of its own is diffed by kind, its state made
+    // anew when the kind changed. iced's main branch, after 0.14, diffs
+    // by kind (`Tree::diff`): the column can go with its next release.
     let content = column![
         Space::new().width(Length::Fill).height(above),
-        keyed_column(range.map(|i| (i, item(i)))),
+        keyed_column(range.map(|i| (i, column![item(i)].into()))),
         Space::new().width(Length::Fill).height(below),
     ];
     let thumb = look.t.swoff;

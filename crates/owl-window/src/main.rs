@@ -111,6 +111,7 @@ fn main() -> ExitCode {
         .with_writer(std::io::stderr)
         .with_max_level(tracing::Level::INFO)
         .init();
+    log_panics();
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args == ["--version"] {
         println!("hocus-owl-window {}", owl_link::version());
@@ -152,10 +153,24 @@ fn main() -> ExitCode {
         restart,
     };
     match owl_window::run(boot) {
-        Ok(()) => ExitCode::SUCCESS,
+        Ok(()) => {
+            tracing::info!("the window ended");
+            ExitCode::SUCCESS
+        }
         Err(e) => {
             tracing::error!(error = %e, "the window");
             ExitCode::FAILURE
         }
     }
+}
+
+/// A panic logged with where it came from before the window ends: the
+/// default hook's lines say neither, without `RUST_BACKTRACE` (#172).
+fn log_panics() {
+    let default = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let backtrace = std::backtrace::Backtrace::force_capture();
+        tracing::error!(panic = %info, %backtrace, "the window ends on a panic");
+        default(info);
+    }));
 }
