@@ -1,0 +1,110 @@
+Authentication-Results: mx.google.com;
+       dkim=pass header.i=@batiment-numerique.example;
+       spf=pass (google.com: domain of camille.roussel@batiment-numerique.example designates 192.0.2.31 as permitted sender) smtp.mailfrom=camille.roussel@batiment-numerique.example;
+       dmarc=pass (p=QUARANTINE) header.from=batiment-numerique.example
+Received: from out.batiment-numerique.example (out.batiment-numerique.example [192.0.2.31])
+        by mx.google.com; Thu, 26 Nov 2026 08:47:03 +0100
+From: Camille Roussel <camille.roussel@batiment-numerique.example>
+To: Alex Martin <alex.martin@ondine.example>
+Subject: =?utf-8?q?Re=3A_Journ=C3=A9e_Jumeaux_num=C3=A9riques=2C_10_d=C3=A9cembre_=3A_inscription_confirm=C3=A9e?=
+Date: Thu, 26 Nov 2026 08:47:00 +0100
+Message-ID: <CAJumeaux-roussel-0847@mail.gmail.example>
+In-Reply-To: <jumeaux-malik@ondine.example>
+References: <inscription-jumeaux-2026@batiment-numerique.example> <jumeaux-malik@ondine.example>
+MIME-Version: 1.0
+Content-Type: multipart/related; boundary="rel-inbox-27-roussel"
+
+--rel-inbox-27-roussel
+Content-Type: multipart/alternative; boundary="alt-inbox-27-roussel"
+
+--alt-inbox-27-roussel
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+Bonjour Alex,
+
+Oui, bien sûr : Malik peut s'inscrire avec ce formulaire, en indiquant votre nom dans le champ « Invité par ». Il reste une quinzaine de places sur 120.
+
+*Attention* : l'accueil ouvre à 8:30 et le badge est demandé à l'entrée.
+
+Bonne journée,
+
+--
+Camille Roussel
+Chargée des événements · Bâtiment numérique
+04 77 00 00 00 · batiment-numerique.example
+--alt-inbox-27-roussel
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+<div dir="ltr"><div>Bonjour Alex,</div><div><br></div><div>Oui, bien sûr : Malik peut s'inscrire avec <a href="https://batiment-numerique.example/evenements/jumeaux-2026/inscription">ce formulaire</a>, en indiquant votre nom dans le champ « Invité par ». Il reste une quinzaine de places sur 120.</div><div><br></div><div><b><font color="#c0392b">Attention</font></b> : l'accueil ouvre à 8:30 et le badge est demandé à l'entrée.</div><div><br></div><div>Bonne journée,</div><div><br></div><span class="gmail_signature_prefix">-- </span><br><div dir="ltr" class="gmail_signature"><div dir="ltr"><div><b><font color="#1f497d">Camille Roussel</font></b></div><div><font color="#6b6b6b">Chargée des événements · Bâtiment numérique</font></div><div><font color="#6b6b6b">04 77 00 00 00 · </font><a href="https://batiment-numerique.example/" style="color:rgb(17,85,204)">batiment-numerique.example</a></div><div><img src="cid:logo@batiment-numerique.example" width="184" height="30" alt="bâtiment numérique"></div></div></div></div><br><div class="gmail_quote gmail_quote_container"><div dir="ltr" class="gmail_attr">Le mer. 25 nov. 2026 à 11:30, Alex Martin &lt;<a href="mailto:alex.martin@ondine.example">alex.martin@ondine.example</a>&gt; a écrit&nbsp;:<br></div><blockquote class="gmail_quote" style="margin:0px 0px 0px 0.8ex;border-left:1px solid rgb(204,204,204);padding-left:1ex"><div dir="ltr">Bonjour,<div><br></div><div>Puis-je venir avec un collègue, Malik Benali ? Il n'a pas reçu l'invitation.</div><div><br></div><div>Merci,</div><div>Alex</div></div></blockquote></div>
+--alt-inbox-27-roussel--
+
+--rel-inbox-27-roussel
+Content-Type: image/png; name="logo.png"
+Content-Disposition: inline; filename="logo.png"
+Content-Transfer-Encoding: base64
+Content-ID: <logo@batiment-numerique.example>
+
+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
+--rel-inbox-27-roussel--
