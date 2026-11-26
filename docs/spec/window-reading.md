@@ -11,6 +11,13 @@ reader process without network), [0006](../decisions/0006-sign-in.md),
 spikes 1–5, and Sprints 2–4 ([foundations](foundations.md),
 [copy](copy.md), [search-mcp](search-mcp.md)), which it extends.
 
+**Amended, proposed** (2026-11-26, #173 and #174, for the maintainer's
+approval): section 6's column, the body's width and the mail's colours
+in the dark theme ("The column", "The body's width", "Colours"), their
+tests (section 16) and "Choices to confirm (#173, #174)" at the end. The
+reference is the mockup's scenario 35, in its "Au Sprint 8" view (and
+"Complète" for what waits).
+
 ## In one page
 
 hocus-owl gets its window, **`hocus-owl-window`** (iced), started by
@@ -231,10 +238,94 @@ opens no file but fonts. It **cleans** by spike 4's step and decision
 0003's added rules (`cid:` from the parts the window sends, every other
 URL to nothing, a base URL leading nowhere, refused fetches answered at
 once and empty, placeholders of the images' declared shape). It **lays
-out** at the pane's width, a wider mail scaled to fit down to 0.6, then
-scrolled sideways (CONT-60); HTML mail on a light paper card in both
-themes unless it declares dark styles (CONT-59), plain mail in the
-theme's colours and Literata.
+out** at the body's width, a wider mail scaled to fit down to 0.6, then
+scrolled sideways (CONT-60), in the colours "Colours" says (CONT-59);
+plain mail in Literata.
+
+**The column** (#173). The conversation is a column centred in the
+reading pane, **908 px at most** (it was 720): 32 px margins, the heads'
+44 px indent and **a body of 800 px at most** (it was 612). All of it
+follows that width: the subject, the lines of fact, the suspect box,
+each message's head and lines (remote images, hidden text), its body
+and attachments, "Ta réponse · <état>", "Répondre à <prénom>…" and a
+reply's composer. In a narrower pane the body is the pane less 108 px
+(120 at least), as before: a pane under 720 px looks as it does today.
+The column is whole from a pane of 908 px, a window of about 1,540 px
+with the sidebar and the list.
+
+**The body's width.** The window gives the reader the body's width
+(`load`'s `width`, as today); the reader lays out in it:
+
+- **Designed mail** ("Colours") on its card, the body's whole width. A
+  layout made for 600 px keeps its size and sits where the mail puts it:
+  centred when it centres itself (`<center>`, `align="center"` on a cell
+  or on the table, `margin: 0 auto`), on the left otherwise, as in Gmail.
+  The card's stylesheet adds HTML's rule `table[align=center] {
+  margin-inline: auto }`, which Blitz's defaults lack (its `align` only
+  sets `text-align`).
+- **Text**: plain mail, the `t` view and text mail ("Colours") keep
+  today's measure, a page **612 px wide at most** (plain mail's lines
+  about 75 characters of Literata at 16 px; 105 at 800 px). What is
+  wider in it (a table, an image of a fixed width) widens the page, up
+  to the body's width, before anything is scaled. The window's fallback
+  text (the `text/plain` alternative when the reader is down) keeps the
+  same measure.
+- A page wider than the body is scaled to fit, down to 0.6, then
+  scrolled sideways, as before (CONT-60).
+
+**Colours** (#174, CONT-59). After cleaning, the reader sorts each HTML
+mail by what it will draw, in one pass over the cleaned body's
+attributes and the stylesheets it keeps: declared values, not computed
+ones (a rule that matches nothing still counts). The `<body>`'s own
+`bgcolor`, `text`, `link` and `style`, which the cleaning's fragment
+loses today, are read from the mail first and put on the card's box: a
+mail coloured by its `<body>` alone is drawn in its colours.
+
+1. **Dark styles**: a `color-scheme` naming `dark` (the meta or the
+   property) or a `prefers-color-scheme: dark` block. As today: its own
+   dark styles in the dark theme, on a card without paper (its rim
+   only); its light ones in the light theme.
+2. **Designed**: a `color-scheme` of `light` alone, or **a background**:
+   a `bgcolor`, a `background` or a `background-color` (inline, or in a
+   kept rule, `@media` blocks included) of any colour but white
+   (`white`, `#fff`, `#ffffff`, `rgb(255,255,255)`) or transparent
+   (`transparent`, an alpha of 0, `none`). As today: as authored on its
+   paper card, `#FFFFFF` in the light theme and `#F7F7F5` in the dark
+   one; a highlighted word is a background too.
+3. **Text mail**: everything else, a mail that sets no background: most
+   mail people write (Gmail, Outlook, Apple Mail), most notifications
+   from forges. Text colours, images and lines do not make a mail
+   designed. Drawn as plain mail is: on the pane, within plain mail's
+   margins, without a card or its rim:
+   - **Light theme**: as authored (its colours were chosen for white);
+     what it leaves unset is the theme's (text `#1D2230`, links
+     `#2F5BD3`).
+   - **Dark theme**: what it leaves unset is the theme's (text
+     `#E7E9F0`, links `#8FB3FF`); **each colour it sets keeps, on the
+     theme's background, the contrast it had on white**: text, links,
+     borders and the engine's own defaults (an `<hr>`'s grey), the
+     theme's text's 13.9:1 at most. Its OKLCH lightness moves, its hue
+     stays; a grey takes the theme's tint. So black, `windowtext` and
+     Gmail's `#222` end as the theme's text; Outlook's `#1F497D` a light
+     blue at 9.1:1; a signature's `#888` stays muted (3.5:1); Gmail's
+     quote bar `#ccc` stays a faint line (1.6:1); a red stays red. White
+     backgrounds, the default written out, are not drawn. `<font color>`
+     and the `color` attribute, which Blitz 0.3.0-beta.4 does not draw,
+     become `color` declarations first, in both themes.
+   - **Hidden text stays hidden** (CONT-18): text that did not stand out
+     from white keeps that contrast on our background; the count is the
+     same in both themes, and nothing of it is drawn readable.
+   - **Images** are never inverted nor recoloured, and keep behind them
+     the white they were made for (`background: #fff` under each image):
+     a transparent logo's dark letters stay readable, a photo covers it.
+     Remote images' grey placeholders as today.
+
+The reader rewrites the colours in its cleaning step, before layout; the
+protocol does not change, nor does the window beyond its column.
+**"Adapter les couleurs"** for a
+designed mail (CONT-59: per message, remembered per sender) is not in
+this lot (choice 4 at the end); the mockup's "Complète" view shows how
+it would look.
 
 **Its protocol**, on stdin and stdout: frames of a length, a kind and a
 payload, control in JSON, pixels raw.
@@ -564,6 +655,8 @@ under load before its merge.
 | Tray | a fake watcher on the bench's bus: registration and re-registration, the dot per presence, the tooltip, Activate sending `show` (with the host's token) or `close` by the window's `window_state` and the second's grace, or starting the test's program; the window's `close` saving its draft before it ends |
 | Reader | CONT-06's vectors fetch nothing, and its network namespace is not the test's when it reports one; a click gives a link's target, a drag the selection; CONT-18's fixtures count their hidden characters; CONT-12's boxes stay in their tiles; a 700 px table scaled; the plain view's footnotes; CONT-63's subtree holds the heading's level, the link's target, the table's counts, the image's text; a killed reader restarted |
 | Window (iced's test simulator, a seeded store, a fake link) | the virtual list's range, a reload keeping the scroll; j/k; folds listing all their mails; each state's pill, line and banner; chips, their removal, the scope, errors; each sheet's requests in order; no image fetched before the gesture, "toujours" absent without DMARC or on a suspect mail; a deceptive link's sheet; one check a line, both the box and the chip; the AccessKit tree's names, positions, live regions |
+| The column (#173) | the window's simulator: the body's width in panes of 600, 720, 908 and 1,400 px is 492, 612, 800 and 800, the column's parts as wide as it; the fallback text 612 px at most. The reader: a plain mail and a text mail in an 800 px body laid out 612 px wide; a text mail holding a 700 px table laid out wide enough for it, at zoom 1; a 600 px newsletter centred by `<center>`, by `align="center"` on its cell, on its table, and by `margin: 0 auto`, on an 800 px card at zoom 1, its table's left edge 100 px (±1) from the card's; one that does not centre itself on the left; a 1,000 px mail in an 800 px body scaled to fit (zoom about 0.79, the card's padding counted), not scrolled |
+| Colours (#174) | sorting fixtures, one rule each: nothing set, `color: #000`, `windowtext`, `#222`, a white `bgcolor`, a Gmail reply (`gmail_quote`, a grey signature, a logo) and an Outlook one: text mail; a `bgcolor="#f4f4f4"` table, a `background-color` in a `<style>` rule, in an `@media` block, a highlighted `<span>`, `<body bgcolor="#111" text="#eee">` (drawn on `#111`), `color-scheme: light`: designed; `color-scheme: light dark`, a `prefers-color-scheme: dark` block: dark styles. On the tiles of a text mail in the dark theme: unset text `#E7E9F0` and links `#8FB3FF`; `#1F497D` at 9.1:1 (±0.2) and still blue; a `#ccc` border at 1.6:1; no rim; a transparent PNG with black letters: its letters' pixels as on white, its box white; a photo's pixels the same in both themes; CONT-18's white-on-white fixture as a text mail: the same hidden count in both themes, its box only the background's pixels. A text mail in the light theme: the pixels of the mail on white, without rim. CONT-59's tests as amended |
 | Read-only | the window's flows over Dovecot: every HIGHESTMODSEQ and flag unchanged, the journal empty |
 | CLI | the usage; `hocus-owl` starting the window, or showing the one running |
 
@@ -573,7 +666,10 @@ through AT-SPI on a private bus (spike 3's way); and the
 the mockup's invented world (a new `owl-bench` fixture), shown beside
 the mockup's in each visible lot's pull request
 (`OWL_SHOTS=/tmp/shots cargo nextest run -p owl-window shots::
---run-ignored only`). **The maintainer's acceptance**: the test account,
+--run-ignored only`); for #173 and #174, the reader in 1,920 and 1,366
+px windows on scenario 35's three conversations (a newsletter, plain
+mail, a designed mail and a text mail), both themes, beside the
+mockup's. **The maintainer's acceptance**: the test account,
 then the real ones; one account added through GNOME's, one through an
 IMAP server; settings changed; the tray's dot; Gmail unchanged.
 
@@ -585,7 +681,8 @@ IMAP server; settings changed; the tray's dot; Gmail unchanged.
 | The composer, replies, drafts, `mailto:`, "Nouveau message", Brouillons | Sprint 7; `mailto:` Sprint 8 ([daily-use](daily-use.md) section 6) |
 | Notifications and quiet hours; the bubbles in "Me prévient" | Sprint 8: [daily-use](daily-use.md) section 1; quiet hours dropped (2026-11-25) |
 | "Ce qui attend", Plus tard | with Sprint 6, if chosen |
-| Adapted colours per sender (CONT-59), invitation cards (CONT-28), linked files (CONT-27), signed mail (CONT-17), find in a mail, printing | when asked |
+| "Adapter les couleurs" for a designed mail in the dark theme, per message and remembered per sender (CONT-59; the mockup's "Complète" view) | a lot of its own, if chosen (#174, choice 4 below) |
+| Invitation cards (CONT-28), linked files (CONT-27), signed mail (CONT-17), find in a mail, printing | when asked |
 
 ## Choices, confirmed
 
@@ -599,3 +696,32 @@ Approved with the spec by the maintainer on 2026-11-22.
 6. Folds are generic: automated mail of one source (`List-Id`, else the sender's address), from two conversations on; no list of known senders; an agent may add detail through MCP from Sprint 6.
 7. What agents may do is absent from the settings until Sprint 6, not greyed.
 8. "Suspect" needs both checks (authentication failing, a deceptive link); one alone is a plain line.
+
+## Choices to confirm (#173, #174)
+
+Each is the recommendation; what follows *Else* are the other answers.
+
+1. **Text keeps today's measure.** Plain mail, the `t` view and text
+   mail are laid out 612 px wide at most (about 75 characters a line);
+   only designed mail grows to 800 px. *Else*: text grows to 800 px too
+   (about 105 characters a line); or plain mail keeps 612 px and text
+   mail grows to 800.
+2. **A text mail is one without a background.** Images (a signature's
+   logo, a photo, a forge's one-pixel beacon) and text colours do not
+   make a mail designed; each image keeps its white behind it. *Else*:
+   any image puts the mail on its card.
+3. **A text mail's colours keep the contrast they had on white** in the
+   dark theme, their hue kept: a red stays red, a muted grey stays
+   muted, a link keeps its colour, lightened. *Else*: all its text in
+   the theme's text colour and all its links in the theme's link colour,
+   its own colours dropped.
+4. **"Adapter les couleurs" waits** for a lot of its own, after some days
+   of text mail in the dark theme, judged on real newsletters (CONT-59);
+   meanwhile designed mail stays on its light card, as in Apple Mail.
+   *Else*: in this lot (a line under a designed mail's head in the dark
+   theme, "Adapter les couleurs pour ce mail · toujours pour cet
+   expéditeur", remembered in the account's settings as `images-from`
+   is); or never.
+5. **A text mail has no card in either theme**, drawn as plain mail is;
+   in the light theme nothing else changes. *Else*: the light theme
+   keeps the card's rim.

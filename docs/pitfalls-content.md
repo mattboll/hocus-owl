@@ -2609,22 +2609,33 @@ client.
 **Consequence.** Black on near-black text, vanished logos, inverted
 charts.
 
-**Rule.**
+**Rule** (amended for #174, proposed: window-reading.md section 6,
+"Colours").
 
-- By default the mail is rendered as authored, on a light "paper" card
-  inside the dark UI.
+- A mail that sets a background (any colour but white or transparent)
+  is rendered as authored, on a light "paper" card inside the dark UI.
 - Dark styles are used when the mail declares `color-scheme` or a
   `prefers-color-scheme` block.
-- "Adapt colours" is offered per message and remembered per sender. It
-  recomputes text and background colours for contrast. Images are never
-  inverted.
+- A mail that sets no background is drawn in the theme's colours: white
+  backgrounds are not drawn, each colour it sets keeps on the dark
+  background the contrast it had on white (hue kept), hidden text stays
+  hidden. This is safe where inversion is not: no background of the
+  mail's is left to clash with its text.
+- Images are never inverted, and keep behind them the white they were
+  made for.
+- "Adapt colours" for a mail that sets backgrounds, offered per message
+  and remembered per sender, recomputes text and background colours for
+  contrast: a later lot, if chosen.
 
 **Test.**
 
-- A transparent black-text logo with a `#fff` table: the card stays light
-  in the dark UI.
+- A transparent black-text logo in a `#f4f4f4` table: the card stays
+  light in the dark UI.
+- A transparent black-text logo in a `#fff` table (white is the default
+  written out): in the dark UI, the table is not drawn and the logo's
+  box is white, its letters readable.
 - A mail with `color-scheme: light dark` renders its own dark styles.
-- The maintainer judges both on screenshots.
+- The maintainer judges them on screenshots.
 
 ### CONT-60: Layout: fixed-width newsletters, Outlook markup, long tokens
 
@@ -2847,6 +2858,8 @@ maintainer decides so explicitly. These rules hold for the whole corpus:
 5. **Remote images.** Should a per-sender permission require a DMARC pass
    (CONT-07)? Is there ever a proxy, or MPP-style prefetch?
 6. **Dark mode default.** A paper card, or adaptation (CONT-59)?
+   Proposed in #174: the card for mail that sets a background, the
+   theme's colours for mail that sets none.
 7. **Plain-text alternative.** Fixed or format=flowed (CONT-40)? Gmail
    shows the HTML part, so this matters mostly for plain-text readers.
 8. **Reply markup.** Is Gmail-compatible quote markup the default, so
