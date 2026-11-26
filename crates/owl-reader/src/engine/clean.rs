@@ -227,7 +227,7 @@ pub fn clean(
         .iter()
         .filter_map(|(url, bytes)| Some((url.clone(), data_url(sniff(bytes)?, bytes))))
         .collect();
-    // The body's attributes as they are kept, read for the sort.
+    // Each attribute as it is kept, read for the sort.
     let read = Arc::new(Mutex::new(facts));
     let (remote_f, sizes_f, read_f) = (Arc::clone(&remote), Arc::clone(&sizes), Arc::clone(&read));
     let mut builder = sanitize::builder();
@@ -518,12 +518,12 @@ pub fn page(cleaned: &Cleaned, theme: Theme, width: u32) -> String {
     } else {
         fit.to_owned()
     };
-    let mut theirs = String::new();
+    let mut rules = String::new();
     if kind == Kind::Text {
-        theirs.push_str(&format!(".hm a{{color:{link}}}"));
+        rules.push_str(&format!(".hm a{{color:{link}}}"));
     }
     if let Paint::Dark(_) = paint {
-        theirs.push_str(&format!(
+        rules.push_str(&format!(
             ".hm img{{background:#ffffff}}.hm hr{{color:{}}}",
             paint.colour(HR).css()
         ));
@@ -541,10 +541,10 @@ pub fn page(cleaned: &Cleaned, theme: Theme, width: u32) -> String {
         hints.push_str(&format!("color:{};", paint.colour(text).css()));
     }
     if !hints.is_empty() {
-        theirs.push_str(&format!(".hm{{{hints}}}"));
+        rules.push_str(&format!(".hm{{{hints}}}"));
     }
     if let Some(l) = own.link {
-        theirs.push_str(&format!(".hm a{{color:{}}}", paint.colour(l).css()));
+        rules.push_str(&format!(".hm a{{color:{}}}", paint.colour(l).css()));
     }
     let scheme = match (kind, theme) {
         (Kind::DarkStyles, _) => "light dark",
@@ -567,7 +567,7 @@ pub fn page(cleaned: &Cleaned, theme: Theme, width: u32) -> String {
          .hm{{{card}box-sizing:border-box;overflow:hidden;position:relative;\
          font-family:sans-serif;font-size:14px;line-height:1.4;overflow-wrap:anywhere}}\
          .hm img{{height:auto}}{fit}\
-         .hm table[align=\"center\" i]{{margin-left:auto;margin-right:auto}}{theirs}\
+         .hm table[align=\"center\" i]{{margin-left:auto;margin-right:auto}}{rules}\
          </style><style>{}</style></head><body><div class=\"hm\"{inline}>{}</div></body></html>",
         paint.sheet(&cleaned.style),
         paint.body(&cleaned.body),

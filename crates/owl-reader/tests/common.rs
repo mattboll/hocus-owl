@@ -132,7 +132,13 @@ impl Picture {
         let mut rgb = Vec::new();
         for tile in tiles {
             assert_eq!((tile.w, tile.y as usize), (w, rgb.len() / w as usize));
-            rgb.extend(tile.rgba.as_chunks::<4>().0.iter().map(|p| [p[0], p[1], p[2]]));
+            rgb.extend(
+                tile.rgba
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .map(|p| [p[0], p[1], p[2]]),
+            );
         }
         let h = (rgb.len() / w.max(1) as usize) as u32;
         Picture { w, h, rgb }

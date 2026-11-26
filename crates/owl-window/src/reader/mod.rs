@@ -69,7 +69,7 @@ pub fn scrollable_id() -> Id {
     Id::new("reader")
 }
 
-/// The conversation's column, in it.
+/// The conversation's column, inside its scrollable.
 pub fn column_id() -> Id {
     Id::new("reader:column")
 }
