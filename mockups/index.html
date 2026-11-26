@@ -947,6 +947,58 @@ button.mknote:hover{background:rgba(183,156,255,.18)}
 .nochk .compact .row{grid-template-columns:24px minmax(0,1fr)}
 .wrow.open{background:var(--accBg)}
 
+/* ---------- #173 and #174 (proposed): the wider column, text mail in the theme's colours ---------- */
+/* window-reading.md §6, "The column": up to 908 px, a body of 800; text keeps today's measure, a page of 612 (572 of text) */
+.main.wide .rin{max-width:908px}
+.main.wide .mbody{max-width:616px}
+.main.wide .html,.main.wide .imgbar,.main.wide .hidden-note{max-width:800px}
+.main.wide .plain{max-width:612px}
+/* a designed mail: the reader's card (its 16 px padding), the layout made for 600 px where the mail puts it */
+.nlw{max-width:600px}
+.main.wide .html.nlw,.main.wide .html.evm{padding:16px}
+.main.wide .nlw .nlo{background:#EDF1EC;padding:22px 0}
+.main.wide .nlw .nl{margin:0 auto;background:#FFFFFF}
+.evm .em6{max-width:600px;margin:0 auto;background:#FFFFFF}
+.evm .emh{background:#1F6F5C;color:#FFFFFF;padding:18px 24px;display:flex;flex-direction:column;gap:3px}
+.evm .emh span{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:#CFE8DF}
+.evm .emh b{font-family:Georgia,serif;font-size:21px;line-height:1.25}
+.evm .emc{padding:20px 24px;display:flex;flex-direction:column;gap:12px;color:#1F2430}
+.evm .emc p{margin:0}
+.evm .emt{border-collapse:collapse;background:#E6F2EE}
+.evm .emt th{text-align:left;color:#1F3B34;padding:8px 12px;width:104px;font-size:13px;vertical-align:top}
+.evm .emt td{padding:8px 12px;font-size:13.5px}
+.evm .emb{align-self:flex-start;background:#1F6F5C;color:#FFFFFF;padding:10px 18px;border-radius:4px;font-weight:700;cursor:pointer}
+.evm .emf{font-size:11px;color:#777777;padding:12px 24px 18px;border-top:1px solid #E6E6E6;line-height:1.6}
+/* a text mail (#174): its own colours as authored (on the card before; in the light theme now), mapped in the dark one */
+.txm{--tx-text:#1D2230;--tx-link:#2F5BD3;--tx-red:#C0392B;--tx-navy:#1F497D;--tx-grey:#6B6B6B;--tx-site:#1155CC;--tx-quote:#CCCCCC}
+.txm .txb{padding:16px 20px;color:var(--tx-text)}
+.txm .txb p{margin:0 0 1em}
+.txm .txl{color:var(--tx-link);text-decoration:underline;text-underline-offset:2px;cursor:pointer}
+.txm .c-red{color:var(--tx-red)}
+.txm .c-navy{color:var(--tx-navy)}
+.txm .c-grey{color:var(--tx-grey)}
+.txm .c-site{color:var(--tx-site)}
+.txm .tsig{line-height:1.5}
+/* never inverted: the white it was made for stays behind it */
+.txm .tlogo{display:inline-block;margin-top:8px;line-height:0}
+.main.wide .txm .tlogo{background:#FFFFFF}
+.txm .tqa{margin-top:18px}
+.txm .tqb{margin:6px 0 0 .8ex;border-left:1px solid var(--tx-quote);padding-left:1ex}
+.main.wide .html.txm{background:transparent;border:none;border-radius:0;max-width:572px}
+.main.wide .html.txm .txb{padding:0}
+:root[data-theme="dark"] .main.wide .txm{--tx-text:#E7E9F0;--tx-link:#8FB3FF;--tx-red:#F16755;--tx-navy:#93C2FE;--tx-grey:#8F9197;--tx-site:#6DA1FF;--tx-quote:#3E3F45}
+/* "Adapter les couleurs" (CONT-59), a later lot if chosen: the full view, in the dark theme only */
+:root:not([data-theme="dark"]) .adline{display:none}
+:root[data-theme="dark"] .adapted.html{background:#1C212C}
+:root[data-theme="dark"] .adapted.evm .em6,:root[data-theme="dark"] .adapted.nlw .nl{background:#222836}
+:root[data-theme="dark"] .adapted.evm .emc,:root[data-theme="dark"] .adapted .nl p{color:#E3E6EC}
+:root[data-theme="dark"] .adapted.evm .emt{background:#24322E}
+:root[data-theme="dark"] .adapted.evm .emt th,:root[data-theme="dark"] .adapted .nl .nlh b,:root[data-theme="dark"] .adapted .nl h3{color:#A9D8C8}
+:root[data-theme="dark"] .adapted.evm .emf,:root[data-theme="dark"] .adapted .nl .nlf{color:#9AA0AC;border-top-color:#343A48}
+:root[data-theme="dark"] .adapted.nlw .nlo{background:#1A201E}
+:root[data-theme="dark"] .adapted .nl .nlh span{color:#A3B3AE}
+:root[data-theme="dark"] .adapted .nl .more{color:#6CC2A8}
+
 @media (max-width:1440px){
   .list{width:350px}
   .side{width:208px}
@@ -1002,7 +1054,7 @@ button.mknote:hover{background:rgba(183,156,255,.18)}
       <button type="button" data-view="s5" title="Seulement ce que le Sprint 5 livre : lire, chercher, régler les comptes">Au Sprint 5</button>
       <button type="button" data-view="s6" title="Le Sprint 5, plus le tri du Sprint 6 : cocher, ranger, plus tard, annuler, l'importance, les gestes des agents ; sans l'écriture ni les bulles">Au Sprint 6</button>
       <button type="button" data-view="s7" title="Le Sprint 6, plus l'écriture du Sprint 7 : nouveau message, réponses, brouillons, envoyer sans risque, les brouillons des agents ; sans les bulles">Au Sprint 7</button>
-      <button type="button" data-view="s8" title="Le Sprint 7, plus l'usage quotidien du Sprint 8 : les bulles, la chouette et son point, une connexion qui expire, un envoi bloqué, les liens mailto:, les infobulles">Au Sprint 8</button>
+      <button type="button" data-view="s8" title="Le Sprint 7, plus l'usage quotidien du Sprint 8 : les bulles, la chouette et son point, une connexion qui expire, un envoi bloqué, les liens mailto:, les infobulles ; et, proposés, la colonne plus large et le courrier en texte dans les couleurs du thème (#173, #174)">Au Sprint 8</button>
       <button type="button" data-view="full" title="Avec le tri, l'écriture et les notifications des sprints suivants">Complète (v1)</button>
     </div>
     <div class="seg" id="varSeg" role="group" aria-label="La boîte">
@@ -1084,6 +1136,7 @@ const ic = {
   plus: (s) => svg('<path d="M12 5v14M5 12h14"/>', s, 2),
   undo: (s) => svg('<path d="M9 14L4.5 9.5 9 5"/><path d="M5 9.5h9.5a5 5 0 0 1 0 10H11"/>', s),
   hist: (s) => svg('<path d="M4 12a8 8 0 1 0 2.4-5.7L4 8.5"/><path d="M4 4v4.5h4.5M12 8v4.3l3 1.7"/>', s),
+  half: (s) => svg('<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor" stroke="none"/>', s),
 };
 
 // ================= the owl, at small sizes (daily-use.md §8, #82) =================
@@ -1230,6 +1283,13 @@ function world() {
   C.push(conv({ id: 'w7', acct: 'work', from: 'Sophie Garnier', email: 'sophie.garnier@ondine.example', subj: 'Planning de décembre : tes dispos ?', snip: 'Peux-tu me dire avant lundi quels jours tu poses, et si tu peux couvrir l\'astreinte du 21 au 23 ?', at: D(-1, 16, 10), unread: false, cat: 'you', human: true, notified: true, tu: true,
     draft: { text: 'Salut Sophie,\n\nPour décembre je pose le 24 et le 31. Pour l\'astreinte du 21 au 23, ', saved: D(-1, 17, 48) },
     thread: [{ from: 'Sophie Garnier', email: 'sophie.garnier@ondine.example', at: D(-1, 16, 10), to: 'toi', body: 'Salut Alex,\n\nJe boucle le planning de décembre. Peux-tu me dire avant lundi quels jours tu poses, et si tu peux couvrir l\'astreinte du 21 au 23 ?\n\nMerci !\nSophie' }] }));
+  // #173 and #174 (proposed): a designed mail and a text mail in one conversation; shown by scenario 35 alone
+  C.push(conv({ id: 'w28', acct: 'work', hidden: true, from: 'Camille Roussel', email: 'camille.roussel@batiment-numerique.example', subj: 'Journée Jumeaux numériques, 10 décembre : inscription confirmée', snip: 'Oui, bien sûr : Malik peut s\'inscrire avec ce formulaire, en indiquant votre nom dans le champ « Invité par ».', at: D(0, 8, 47), n: 3, cat: 'you', human: true, notified: true,
+    thread: [
+      { from: 'Bâtiment numérique · Événements', email: 'evenements@batiment-numerique.example', at: D(-1, 10, 2), to: 'toi', html: 'event', body: 'Bonjour Alex, votre inscription est confirmée. Votre badge vous attend à l\'accueil, sur présentation de ce mail.' },
+      { ...ME_W, at: D(-1, 11, 30), to: 'Bâtiment numérique · Événements', body: 'Bonjour,\n\nPuis-je venir avec un collègue, Malik Benali ? Il n\'a pas reçu l\'invitation.\n\nMerci,\nAlex' },
+      { from: 'Camille Roussel', email: 'camille.roussel@batiment-numerique.example', at: D(0, 8, 47), to: 'toi', html: 'textmail', body: 'Bonjour Alex, oui, bien sûr : Malik peut s\'inscrire avec ce formulaire, en indiquant votre nom dans le champ « Invité par ».' },
+    ] }));
   const CAN = [
     ['w8', 'Malik Benali', 'Point jeudi : ordre du jour', 'Pour jeudi : 1. le point sur Verrières, 2. les congés, 3. la démo de l\'export. Ajoutez vos sujets.', D(0, 8, 2), 'en copie', [['n', 'Tu es en copie, pas en « À ».'], ['n', 'Pas de bulle.']], ['important', 'cc']],
     ['w12', 'Claire Dumas', 'Invitation : Revue de sprint 48, jeu. 3 déc. 14:00', 'Claire Dumas t\'invite. Salle Rhône ou en visio.', D(0, 7, 40), 'invitation', [['n', 'Une invitation de calendrier (fichier .ics joint).'], ['n', 'Pas de bulle.']], ['important']],
@@ -1324,7 +1384,7 @@ function base() {
     imp: {}, bell: seedBell(), bellNote: null, newDrafts: [], query: null, qDraft: null, qScope: null, ax: {},
     // agents' rights per account (search-mcp.md §6–7): what they read, what they do, what is set apart
     ai: { work: 'most', perso: 'never', leo: 'never' }, agDo: { work: 'read', perso: 'read', leo: 'read' }, aiRules: { pw: true, nda: true }, apartSenders: [], apartHand: new Set(), agentsOn: true,
-    net: 'online', view: 's5', plain: new Set(), showImg: new Set(), imgSenders: new Set(), linkHover: null, fetched: new Set(),
+    net: 'online', view: 's5', plain: new Set(), showImg: new Set(), imgSenders: new Set(), linkHover: null, fetched: new Set(), adapt: new Set(), adaptFrom: new Set(),
     // GNOME's online accounts on this desktop, and how each account signs in
     goa: ['work', 'perso'], method: { work: 'goa', perso: 'goa', leo: 'app' },
     // each account's sync (copy.md §10): its phase 1-3 while copying (4: done), and a state when it is not simply copying or up to date
@@ -1750,6 +1810,8 @@ function renderMain() {
   put(m, html);
   m.classList.toggle('reading', !!(S.sel || S.comp));
   m.classList.toggle('nochk', R5());
+  // #173 and #174 (proposed): the wider column and text mail in the theme's colours, from the Sprint 8 view on
+  m.classList.toggle('wide', V8());
   m.querySelectorAll('[data-scroll]').forEach(e => { if (scrollMem[e.dataset.scroll] != null) e.scrollTop = scrollMem[e.dataset.scroll]; });
   mountComposer();
   renderStatus();
@@ -1923,7 +1985,8 @@ function msgHTML(m, i, last, c) {
   const open = last || S.openMsgs.has(key);
   const col = m.me ? 'var(--acc)' : colorOf(m.from);
   if (!open) return `<div class="msg folded"><div class="mh" data-act="msg" data-k="${key}"><span class="av" style="background:${col}">${initials(m.from)}</span><div class="mw"><span><b style="color:var(--text);font-size:13px">${m.me ? 'Toi' : esc(m.from)}</b>  ${esc(m.body.replace(/\n+/g, ' ').slice(0, 110))}…</span></div><span class="md">${short(m.at)}${m.attach ? ' · ' + ic.clip(12) : ''}</span></div></div>`;
-  return `<div class="msg">${msgHead({ ...m, i }, c, last)}<div class="mbody">${bodyHTML(m.body)}</div>${attHTML(m.attach)}</div>`;
+  const body = m.html === 'event' ? adLine(key, m.email) + eventHTML(key, m.email) : m.html === 'textmail' ? textMailHTML() : `<div class="mbody">${bodyHTML(m.body)}</div>`;
+  return `<div class="msg">${msgHead({ ...m, i }, c, last)}${body}${attHTML(m.attach)}</div>`;
 }
 // HTML mail as the reader draws it (Blitz, decision 0003): sanitised, no network, remote images as placeholders of their own shape.
 const imgsShown = c => S.showImg.has(c.id) || S.imgSenders.has(c.email);
@@ -1937,6 +2000,10 @@ const LINKS = {
   nl1: ['https://batiment-numerique.example/lettre/2026-11/chantiers', ''],
   nl2: ['https://batiment-numerique.example/desinscription?u=8f3a21', ''],
   ml: ['mailto:secretariat@club-voile-du-lac.example?subject=Pouvoir%20AG%2012%20d%C3%A9cembre&body=Je%20donne%20pouvoir%20%C3%A0&bcc=bureau@club-voile-du-lac.example', ''],
+  ev1: ['https://batiment-numerique.example/evenements/jumeaux-2026/agenda.ics', ''],
+  ev2: ['https://batiment-numerique.example/desinscription?u=8f3a21', ''],
+  cr1: ['https://batiment-numerique.example/evenements/jumeaux-2026/inscription', ''],
+  cr2: ['https://batiment-numerique.example/', ''],
 };
 const hostOf = u => (u.match(/^(?:https?:\/\/)?([^/?#]+)/) || [])[1] || u;
 const siteOf = h => h.split('.').slice(-2).join('.');
@@ -1947,14 +2014,42 @@ function rcLine(c) {
   return `<div class="rcline">${ic.img(14)}<span>Images à distance bloquées${c.html === 'newsletter' ? ' (6)' : ''}</span><span>—</span><button type="button" class="lk" data-act="imgonce" data-cid="${c.id}">Afficher pour ce mail</button>${c.phish ? '' : `<span>·</span><button type="button" class="lk" data-act="imgalways" data-cid="${c.id}">toujours pour cet expéditeur</button>`}</div>`;
 }
 function newsletterHTML(c) {
-  return `<div class="html nl"><div class="nlh"><b>La Lettre du Bâtiment numérique</b><span>Novembre 2026</span></div>
+  return `<div class="html nlw${adapted(c.id + ':0', c.email)}"><div class="nlo"><div class="nl"><div class="nlh"><b>La Lettre du Bâtiment numérique</b><span>Novembre 2026</span></div>
     ${remoteImg(c, '100%', '600/200', 'la bannière, chargée à ta demande')}
     <div class="nlc"><h3>Trois chantiers connectés, trois retours d'expérience</h3>
       <p>À Villeurbanne, un immeuble de 42 logements suivi par 300 capteurs ; à Annecy, une école rénovée sans interrompre les cours ; à Valence, un entrepôt piloté depuis son jumeau numérique.</p>
       ${lk('nl1', 'Lire les trois histoires', 'more')}
       <div class="two"><div>${remoteImg(c, '100%', '4/3', 'photo')}<h3 style="margin-top:8px">Le dossier : jumeaux numériques</h3><p>Ce qu'ils changent pour la maintenance, et ce qu'ils coûtent vraiment.</p></div>
         <div>${remoteImg(c, '100%', '4/3', 'photo')}<h3 style="margin-top:8px">BIM : la norme de 2027</h3><p>Ce que la nouvelle version demande aux bureaux d'études.</p></div></div></div>
-    <div class="nlf">Vous recevez cette lettre car vous êtes inscrit sur batiment-numerique.example. ${lk('nl2', '<u>Se désinscrire</u>')} ${remoteImg(c, '64px', '64/16', '')}</div></div>`;
+    <div class="nlf">Vous recevez cette lettre car vous êtes inscrit sur batiment-numerique.example. ${lk('nl2', '<u>Se désinscrire</u>')} ${remoteImg(c, '64px', '64/16', '')}</div></div></div></div>`;
+}
+// #174 (proposed): a designed mail (it sets backgrounds) stays on its card; the full view shows "Adapter les couleurs",
+// a later lot if chosen (CONT-59): per mail, or always for its sender, in the dark theme only.
+const adapted = (key, email) => S.view === 'full' && (S.adapt.has(key) || S.adaptFrom.has(email)) ? ' adapted' : '';
+function adLine(key, email) {
+  if (S.view !== 'full') return '';
+  if (adapted(key, email)) return `<div class="rcline adline">${ic.half(14)}<span>Couleurs adaptées ${S.adaptFrom.has(email) ? `pour tout ce qui vient de ${esc(email)}` : 'pour ce mail'}</span><span>—</span><button type="button" class="lk" data-act="adaptoff" data-k="${key}" data-e="${esc(email)}">Remettre celles de l'expéditeur</button></div>`;
+  return `<div class="rcline adline">${ic.half(14)}<span>Mis en page sur fond clair</span><span>—</span><button type="button" class="lk" data-act="adapt" data-k="${key}">Adapter les couleurs pour ce mail</button><span>·</span><button type="button" class="lk" data-act="adaptall" data-e="${esc(email)}">toujours pour cet expéditeur</button></div>`;
+}
+// A designed mail made for 600 px, centred by itself (align="center"), with backgrounds of its own.
+function eventHTML(key, email) {
+  return `<div class="html evm${adapted(key, email)}"><div class="em6"><div class="emh"><span>Bâtiment numérique · Événements</span><b>Journée Jumeaux numériques</b></div>
+    <div class="emc"><p>Bonjour Alex,</p><p>Votre inscription est confirmée. Votre badge vous attend à l'accueil, sur présentation de ce mail.</p>
+      <table class="emt"><tr><th>Date</th><td>jeudi 10 décembre 2026, 9:00 à 17:30</td></tr><tr><th>Lieu</th><td>Cité du Design, Saint-Étienne</td></tr><tr><th>Participant</th><td>Alex Martin, Ondine</td></tr></table>
+      ${lk('ev1', 'Ajouter à mon agenda', 'emb')}</div>
+    <div class="emf">Bâtiment numérique · 12 rue de la Charité, Saint-Étienne · ${lk('ev2', '<u>Se désinscrire</u>')}</div></div></div>`;
+}
+// A text mail: written by a person, it sets no background; colours of its own (a red word, a signature) and a logo.
+function textMailHTML() {
+  const logo = `<svg width="168" height="30" viewBox="0 0 168 30" role="img" aria-label="bâtiment numérique"><rect x="1" y="4" width="22" height="22" rx="4" fill="#1F6F5C"/><path d="M6 21v-8l6-4.5 6 4.5v8" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linejoin="round"/><text x="30" y="20.5" font-family="Georgia,serif" font-size="15" fill="#1F3B34">bâtiment numérique</text></svg>`;
+  return `<div class="html txm"><div class="txb">
+    <p>Bonjour Alex,</p>
+    <p>Oui, bien sûr : Malik peut s'inscrire avec ${lk('cr1', 'ce formulaire', 'txl')}, en indiquant votre nom dans le champ « Invité par ». Il reste une quinzaine de places sur 120.</p>
+    <p><b class="c-red">Attention</b> : l'accueil ouvre à 8:30 et le badge est demandé à l'entrée.</p>
+    <p>Bonne journée,</p>
+    <div class="tsig"><b class="c-navy">Camille Roussel</b><br><span class="c-grey">Chargée des événements · Bâtiment numérique</span><br><span class="c-grey">04 77 00 00 00 · </span>${lk('cr2', 'batiment-numerique.example', 'txl c-site')}<br><span class="tlogo">${logo}</span></div>
+    <div class="tqa">Le mer. 25 nov. 2026 à 11:30, Alex Martin &lt;alex.martin@ondine.example&gt; a écrit :</div>
+    <blockquote class="tqb">Bonjour,<br><br>Puis-je venir avec un collègue, Malik Benali ? Il n'a pas reçu l'invitation.<br><br>Merci,<br>Alex</blockquote></div></div>`;
 }
 function phishBodyHTML(c) {
   return `<div class="html"><div class="hb">${remoteImg(c, '34px', '1/1', '')}<b>Colibri Livraisons</b></div>
@@ -2010,7 +2105,7 @@ function htmlMailHTML(c) {
       <ul><li>Gmail n'a pas pu vérifier cet expéditeur : DKIM et DMARC en échec.</li>
       <li>Son bouton affiche <code>colibri-livraisons.fr</code> et mène à <code>secure-paiement.top</code>.</li></ul></div></div>` : '';
   const hidden = c.hiddenChars ? `<div class="hidden-note">${ic.info(14)}<span>Ce mail cache aussi ${c.hiddenChars} caractères de texte (blanc sur blanc, taille zéro). Ils ne sont ni montrés ni cherchés ; un agent les reçoit à part, signalés comme cachés.</span></div>` : '';
-  return `${susp}<div class="msg">${msgHead(m, c, true)}${plain ? '' : rcLine(c)}${hidden}${plain ? plainHTML(c) : c.html === 'newsletter' ? newsletterHTML(c) : phishBodyHTML(c)}</div>`;
+  return `${susp}<div class="msg">${msgHead(m, c, true)}${plain ? '' : rcLine(c)}${!plain && c.html === 'newsletter' ? adLine(c.id + ':0', c.email) : ''}${hidden}${plain ? plainHTML(c) : c.html === 'newsletter' ? newsletterHTML(c) : phishBodyHTML(c)}</div>`;
 }
 function headersOnlyHTML(c) {
   const m = { from: c.from, email: c.email || '', at: c.at, to: 'toi', i: 0 };
@@ -2844,15 +2939,17 @@ function netBack() {
 }
 
 // ================= scenarios =================
-const GROUPS = [['Premiers pas', 1, 4], ['Ce qui compte', 5, 11], ['Plus tard', 12, 15], ['Écrire', 16, 20], ['Chercher', 21, 23], ['Les agents (MCP)', 24, 26], ['Tri et sûreté', 27, 31], ['Comptes', 32, 33], ['Écrire (suite)', 34, 34]];
-const LAST = 34;
+const GROUPS = [['Premiers pas', 1, 4], ['Ce qui compte', 5, 11], ['Plus tard', 12, 15], ['Écrire', 16, 20], ['Chercher', 21, 23], ['Les agents (MCP)', 24, 26], ['Tri et sûreté', 27, 31], ['Comptes', 32, 33], ['Écrire (suite)', 34, 34], ['Lire (#173, #174)', 35, 35]];
+const LAST = 35;
 // What Sprint 5 delivers (reading) and what comes later (docs/roadmap.md; search-mcp.md §12, copy.md §14 for the window's parts).
-const SPR = { 1: [5], 2: [5], 3: [5], 4: [5, 8], 5: [8], 6: [8], 7: [8], 8: [5, 6], 9: [8], 10: [6], 11: [8], 12: [6], 13: [6], 14: [6], 15: [6], 16: [7], 17: [7], 18: [7], 19: [7], 20: [7], 21: [5], 22: [5], 23: [5], 24: [6], 25: [7], 26: [5, 7], 27: [6], 28: [6], 29: [6], 30: [6], 31: [5], 32: [5], 33: [5], 34: [7] };
+const SPR = { 1: [5], 2: [5], 3: [5], 4: [5, 8], 5: [8], 6: [8], 7: [8], 8: [5, 6], 9: [8], 10: [6], 11: [8], 12: [6], 13: [6], 14: [6], 15: [6], 16: [7], 17: [7], 18: [7], 19: [7], 20: [7], 21: [5], 22: [5], 23: [5], 24: [6], 25: [7], 26: [5, 7], 27: [6], 28: [6], 29: [6], 30: [6], 31: [5], 32: [5], 33: [5], 34: [7], 35: [8] };
 const SPRN = { 5: 'la lecture', 6: 'le tri', 7: 'l\'écriture', 8: 'l\'usage quotidien' };
 // S11 (quiet hours and focus) was dropped on 2026-11-25: the desktop's do-not-disturb does it.
 const DROPPED = { 11: 'Abandonné le 25 novembre 2026 : le « ne pas déranger » du bureau' };
+// Proposed after Sprint 8, for the maintainer's approval (window-reading.md §6): shown in the Sprint 8 view.
+const PROPOSED = { 35: 'Proposé après le Sprint 8 · #173 et #174, à valider' };
 const sprOf = n => { if (DROPPED[n]) return 'later'; const s = SPR[n]; return s[0] === 5 ? (s.length > 1 ? 's5p' : 's5') : s[0] === 6 ? 's6' : s[0] === 7 ? 's7' : s[0] === 8 ? 's8' : 'later'; };
-const sprLabel = n => { if (DROPPED[n]) return DROPPED[n]; const s = SPR[n]; return s[0] === 5 ? (s.length > 1 ? `Sprint 5 en partie · le reste au Sprint ${s[1]}, ${SPRN[s[1]]}` : 'Sprint 5 · la lecture') : s[0] === 6 ? 'Sprint 6 · le tri' : s[0] === 7 ? 'Sprint 7 · l\'écriture' : s[0] === 8 ? 'Sprint 8 · l\'usage quotidien' : `Plus tard · Sprint ${s[0]}, ${SPRN[s[0]]}`; };
+const sprLabel = n => { if (DROPPED[n]) return DROPPED[n]; if (PROPOSED[n]) return PROPOSED[n]; const s = SPR[n]; return s[0] === 5 ? (s.length > 1 ? `Sprint 5 en partie · le reste au Sprint ${s[1]}, ${SPRN[s[1]]}` : 'Sprint 5 · la lecture') : s[0] === 6 ? 'Sprint 6 · le tri' : s[0] === 7 ? 'Sprint 7 · l\'écriture' : s[0] === 8 ? 'Sprint 8 · l\'usage quotidien' : `Plus tard · Sprint ${s[0]}, ${SPRN[s[0]]}`; };
 function setView(v) { S.view = v; if (NW()) { if ((R5() ? ['later', 'drafts', 'outbox'] : ['drafts', 'outbox']).includes(S.folder)) S.folder = 'inbox'; if (S.comp) closeComposer(); if (R5()) S.checked.clear(); } renderAll(); renderModal(); renderLook(); }
 // Scenario helpers: carry the first-run sheet forward, add an account as its sheet would.
 function ensureAdded(id) {
@@ -3036,6 +3133,16 @@ sc(34, 'Un nouveau mail', '« Nouveau message » est en haut à gauche partout, 
    ['Cliquer le lien', () => { setView('s8'); if (S.acct !== 'perso') setAcct('perso'); S.sel = 'p6'; mailtoComp({ acct: 'perso' }); }],
    ['Depuis le bureau : De au choix', () => { setView('s8'); setAcct('work'); mailtoComp({ acct: 'work', desk: true, open: true }); }],
    ['Nouveau message (touche c)', () => { ACT.newmsg(); later(300, () => { const C = S.comp; if (!C) return; C.to = ['Claire Dumas']; C.subj = 'Salle pour jeudi'; compEl = null; renderAll(); focusComposer(); later(200, () => type('Bonjour', () => {})); }); }], ['Le fermer', () => { closeComposer(); S.folder = 'drafts'; renderAll(); }], ['Le supprimer', () => { if (!S.comp) { const d = S.newDrafts[0]; if (d) ACT.opennew({ dataset: { k: d.key } }); } later(300, () => ACT.compdel()); }]]);
+
+sc(35, 'Lire en grand, et en sombre', '#173 et #174, proposés. Sur une fenêtre large, la colonne s\'élargit jusqu\'à 800 px de mail (612 avant) : la lettre d\'info, faite pour 600 px, garde sa taille au milieu de sa carte ; le texte garde sa longueur de ligne d\'aujourd\'hui, environ 75 caractères, mails en texte brut compris. Dans le thème sombre, le mail de Camille, écrit par une personne et sans fond à lui, se lit dans les couleurs du thème : son rouge reste rouge, sa signature grise reste discrète, son logo garde le blanc pour lequel il est dessiné. L\'inscription, mise en page avec ses fonds, reste sur sa carte claire. Plus tard, si tu le choisis (vue complète) : « Adapter les couleurs » d\'un mail mis en page, pour ce mail ou toujours pour son expéditeur. La vue du Sprint 7 montre la même conversation comme aujourd\'hui, pour comparer.',
+  () => { S.variant = 'date'; cv('w28').hidden = false; S.sel = 'w28'; S.openMsgs.add('w28:0'); },
+  [['La lettre d\'info, faite pour 600 px', () => openConv('w13')],
+   ['Un mail en texte brut', () => openConv('w1')],
+   ['Le mail mis en page et le mail en texte', () => { S.openMsgs.add('w28:0'); openConv('w28'); }],
+   ['Clair ou sombre', () => setTheme(THEME === 'dark' ? 'light' : 'dark')],
+   ['Comme aujourd\'hui (vue du Sprint 7)', () => setView('s7')],
+   ['Plus tard : adapter les couleurs (vue complète)', () => { setView('full'); setTheme('dark'); S.openMsgs.add('w28:0'); openConv('w28'); }],
+   ['Adapter, pour ce mail', () => { if (S.view !== 'full') setView('full'); S.openMsgs.add('w28:0'); S.adapt.add('w28:0'); openConv('w28'); }]]);
 
 // Sprint 8 (daily-use.md §6): a mailto: link opens a new message with to, cc, subject and body only; what it also asked
 // is named, by kind; from the desktop, De is a choice until the first keystroke.
@@ -3310,6 +3417,9 @@ const ACT = {
   imgonce: t => { S.showImg.add(t.dataset.cid); renderMain(); toast('Images affichées pour ce mail', 'L\'expéditeur peut maintenant savoir que tu l\'as ouvert.'); },
   imgalways: t => { const c = cv(t.dataset.cid); S.imgSenders.add(c.email); renderMain(); toast(`Images toujours affichées pour ${c.email}`, 'Pour ses prochains mails aussi. Ça se défait dans la même ligne.'); },
   imgoff: t => { const c = cv(t.dataset.cid); S.showImg.delete(c.id); S.imgSenders.delete(c.email); renderMain(); },
+  adapt: t => { S.adapt.add(t.dataset.k); renderMain(); },
+  adaptall: t => { S.adaptFrom.add(t.dataset.e); renderMain(); },
+  adaptoff: t => { S.adapt.delete(t.dataset.k); S.adaptFrom.delete(t.dataset.e); renderMain(); },
   link: (t, e) => { e.preventDefault(); const k = t.dataset.href, [href, said] = LINKS[k];
     if (href.startsWith('mailto:')) { if (V8()) mailtoComp({ acct: cv(S.sel) ? cv(S.sel).acct : S.acct }); else toast('Les liens mailto: viennent au Sprint 8', 'Avant, le texte de l\'adresse se copie.'); return; } if (said && siteOf(hostOf(said)) !== siteOf(hostOf(href))) { S.modal = { type: 'link', k }; renderModal(); } else toast(`Ouvrirait ${hostOf(href)} dans ton navigateur`, 'hocus-owl n\'a rien chargé pour afficher ce mail. (La maquette n\'ouvre rien.)'); },
   linkopen: () => { S.modal = null; renderModal(); toast('La maquette n\'ouvre rien', 'Le vrai hocus-owl ouvrirait l\'adresse réelle dans ton navigateur, et seulement après ce choix.'); },
