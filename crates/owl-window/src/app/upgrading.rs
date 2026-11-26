@@ -37,16 +37,19 @@ pub enum Asked {
 
 impl Window {
     /// The background process said `upgrading`, or is the version this
-    /// window's program now answers.
-    pub(super) fn upgrade(&mut self) -> Task<Message> {
+    /// window's program now answers (`why`).
+    pub(super) fn upgrade(&mut self, why: &'static str) -> Task<Message> {
         match self.upgrade {
             Upgrade::Relaunching => Task::none(),
             _ if self.sheet_open() => {
-                tracing::info!("upgrading: the window relaunches once its sheet closes");
+                tracing::info!(
+                    why,
+                    "upgrading: the window relaunches once its sheet closes"
+                );
                 self.upgrade = Upgrade::Pending;
                 Task::none()
             }
-            _ => self.relaunch(),
+            _ => self.relaunch(why),
         }
     }
 
@@ -58,7 +61,7 @@ impl Window {
     /// The relaunch asked while a sheet was open, now that it closed.
     pub(super) fn upgrade_due(&mut self) -> Task<Message> {
         if self.upgrade == Upgrade::Pending && !self.sheet_open() {
-            self.relaunch()
+            self.relaunch("upgrading, its sheet closed")
         } else {
             Task::none()
         }
@@ -72,7 +75,7 @@ impl Window {
             return Task::none();
         }
         if self.upgrade == Upgrade::Pending {
-            return self.relaunch();
+            return self.relaunch("upgrading, and refused by another protocol");
         }
         self.ask_disk(Asked::Refused)
     }
@@ -101,15 +104,15 @@ impl Window {
         match asked {
             // Its own program is that version now: it missed `upgrading`.
             Asked::Welcome(version) if disk == version => {
-                tracing::info!(version = %version, "the window's program was upgraded: relaunching");
-                self.upgrade()
+                tracing::info!(version = %version, "the window's program was upgraded");
+                self.upgrade("its program on disk is the background process's version")
             }
             // A background process of another build: nothing changes
             // while the protocol agrees.
             Asked::Welcome(_) => Task::none(),
             Asked::Refused if disk != owl_link::version() => {
-                tracing::info!(version = %disk, "another protocol, and a new program: relaunching");
-                self.relaunch()
+                tracing::info!(version = %disk, "another protocol, and a new program");
+                self.relaunch("refused by another protocol, its program on disk new")
             }
             Asked::Refused => Task::none(),
         }
@@ -117,8 +120,9 @@ impl Window {
 
     /// The draft saved and closed (as the window's close does, 5 s at
     /// most), the token asked when it has the focus, then the new program
-    /// run in its place.
-    fn relaunch(&mut self) -> Task<Message> {
+    /// run in its place. `why` is logged (#172).
+    fn relaunch(&mut self, why: &'static str) -> Task<Message> {
+        tracing::info!(why, "the window relaunches");
         self.upgrade = Upgrade::Relaunching;
         let args = self.relaunch_args();
         let cx = composer::Ctx {

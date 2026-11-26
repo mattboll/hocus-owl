@@ -141,9 +141,9 @@ impl Window {
                 Task::none()
             }
             // The tray's click while the window is in front.
-            Event::Close => self.close(),
+            Event::Close => self.close("the tray's click"),
             // Its draft saved, the new program runs in its place.
-            Event::Upgrading { .. } => self.upgrade(),
+            Event::Upgrading { .. } => self.upgrade("the background process is upgrading"),
             Event::Show {
                 account,
                 conversation,

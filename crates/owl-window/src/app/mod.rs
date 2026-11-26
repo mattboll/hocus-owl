@@ -692,7 +692,7 @@ impl Window {
                 self.focused = on;
                 self.on_a11y(A11yMsg::Focused(on))
             }
-            Message::Close => self.close(),
+            Message::Close => self.close("its frame's close"),
             Message::Reveal(account, opened) => match opened {
                 Some(opened) if self.current.as_ref() == Some(&account) => {
                     self.search.clear();
@@ -863,8 +863,10 @@ impl Window {
     /// The window closed as the user closes it (window-reading.md, section
     /// 2): the composer's draft saved and closed first, as Fermer does
     /// (for [`CLOSE_WAIT`] at most), then the program ends; the background
-    /// process goes on. Asked again meanwhile, it ends at once.
-    fn close(&mut self) -> Task<Message> {
+    /// process goes on. Asked again meanwhile, it ends at once. `why` is
+    /// logged: a window gone reads in the journal (#172).
+    pub(super) fn close(&mut self, why: &'static str) -> Task<Message> {
+        tracing::info!(why, "the window closes");
         let cx = composer::Ctx {
             lang: self.lang,
             client: self.link.client(),
