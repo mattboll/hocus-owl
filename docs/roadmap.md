@@ -39,8 +39,8 @@ window and the MCP server read it and ask that process for gestures.
 | 7. Writing (MVP) | New message, replies, forwards, local drafts, sending safely on Gmail with a 10 s undo | S17, S19, S20, S34 (drafts kept here, not on the server) | write and send from the window |
 | — Pause | The maintainer uses it every day, run from the repository, before more is built (decided 2026-11-24: right after Sprint 7) | — | — |
 | 8. Daily use | Notifications that close themselves, the package and the session's start, sign-in expiry, a send stuck told, `mailto:`, the owl's dot saying what is new, pruning (quiet hours dropped, 2026-11-25; the owl kept as it is, 2026-11-26) | S4, S5–S7, S9, S20, S34 | **v1: use it every day** |
-| 9. Opening | Google's verification, the public repository, Flatpak, other providers, motion and polish | — | let others install it |
-| 10. Richer writing | What Sprint 7's MVP cut deferred (drafts on two devices, agents' drafts, recipients' suggestions, signatures, other servers for sending), then signatures with an image or HTML, Gmail's send-as aliases, rich text in the mails written (#102, #103, #104) | — | write as in Gmail's page: formatting, his real signature, his aliases |
+| 9. Opening | The displayed name, our own Google sign-in (its verification by Google the maintainer's decision, outside the sprint), other providers read and sent from, a Flatpak (a local repository; Flathub by his own hand), the public repository, motion and polish: [opening](spec/opening.md) (proposed) | S36–S39 | let others install it |
+| 10. Richer writing | What Sprint 7's MVP cut deferred (drafts on two devices, agents' drafts, recipients' suggestions, signatures; other servers for sending moved to Sprint 9), then signatures with an image or HTML, Gmail's send-as aliases, rich text in the mails written (#102, #103, #104) | — | write as in Gmail's page: formatting, his real signature, his aliases |
 
 Sprints 1 to 8 are on `main`. The maintainer accepted Sprints 6, 7 and
 8 on 2026-11-26, after using them every day.
