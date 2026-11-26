@@ -18,6 +18,8 @@ use crate::ui::{self, Icon, chip, day_header};
 
 /// The list's width (section 4).
 pub const WIDTH: f32 = 400.0;
+/// The line at its right, between it and the reader.
+pub const LINE: f32 = 1.0;
 /// Its title's height.
 const HEAD: f32 = 41.0;
 
@@ -41,7 +43,7 @@ pub fn pane<'a, M: 'a>(
                 background: Some(win.into()),
                 ..container::Style::default()
             }),
-        container(Space::new().width(1).height(Length::Fill)).style(move |_| container::Style {
+        container(Space::new().width(LINE).height(Length::Fill)).style(move |_| container::Style {
             background: Some(div.into()),
             ..container::Style::default()
         }),

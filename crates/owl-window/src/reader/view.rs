@@ -81,8 +81,8 @@ pub(super) fn important_said(lang: Lang, important: &Important) -> (String, bool
     }
 }
 
-/// The conversation's column, at most (`.rin`).
-pub(super) const COLUMN: f32 = 720.0;
+/// The conversation's column, at most (`.rin`; #173): a body of 800 px.
+pub(super) const COLUMN: f32 = 908.0;
 
 impl Reader {
     pub fn view<'a>(&'a self, cx: Cx<'a>) -> Element<'a, Msg> {
@@ -151,6 +151,7 @@ impl Reader {
             );
         }
         let column = container(content.width(Length::Fill))
+            .id(super::column_id())
             .max_width(COLUMN)
             .padding(Padding {
                 top: 24.0,
@@ -684,13 +685,17 @@ impl Reader {
                 }
                 if *fallback || (doc.is_none() && self.reader_down()) {
                     return match &display.text {
-                        Some(plain) => text(plain.trim().to_owned())
-                            .size(16.0)
-                            .line_height(1.65)
-                            .font(fonts::LITERATA)
-                            .color(t.text)
-                            .width(Length::Fill)
-                            .into(),
+                        // Text's measure, as the reader's plain mail.
+                        Some(plain) => container(
+                            text(plain.trim().to_owned())
+                                .size(16.0)
+                                .line_height(1.65)
+                                .font(fonts::LITERATA)
+                                .color(t.text)
+                                .width(Length::Fill),
+                        )
+                        .max_width(owl_reader::protocol::MEASURE as f32)
+                        .into(),
                         None => ui::line(look, words::NOT_SHOWN.get(lang))
                             .mark(Mark::Icon(Icon::Warn))
                             .dash()

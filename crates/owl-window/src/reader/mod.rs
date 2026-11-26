@@ -55,17 +55,23 @@ const FIRST_PAINT: f32 = 2.0 * owl_reader::protocol::TILE_HEIGHT as f32;
 /// A press and release this close is a click, not a drag.
 const CLICK_SLOP: f32 = 4.0;
 /// The body's width before the pane says it: a 1280 px window's.
-const FIRST_WIDTH: f32 = 540.0;
+const FIRST_WIDTH: f32 = 539.0;
 
-/// A body's width in a pane this wide: the conversation's column (720 px
-/// at most, 32 px margins), less the heads' indent.
-fn body_width(pane: f32) -> f32 {
+/// A body's width in a pane this wide: the conversation's column (908 px
+/// at most, 32 px margins), less the heads' indent: 800 px at most, 612
+/// in a pane of 720 (#173).
+pub fn body_width(pane: f32) -> f32 {
     (pane.min(view::COLUMN) - 64.0 - crate::ui::message_head::INDENT).max(120.0)
 }
 
 /// The conversation's scrollable.
 pub fn scrollable_id() -> Id {
     Id::new("reader")
+}
+
+/// The conversation's column, in it.
+pub fn column_id() -> Id {
+    Id::new("reader:column")
 }
 
 /// What the reader is given from outside the window.
