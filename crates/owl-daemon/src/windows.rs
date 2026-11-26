@@ -7,7 +7,8 @@
 //! (#133).
 
 use std::path::PathBuf;
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use owl_link::{Event, Peer, ShowPlace, ShowSheet};
@@ -26,6 +27,11 @@ const ACTIVATION_TOKEN: &str = "XDG_ACTIVATION_TOKEN";
 /// window in front would never close. Short, so that a click on the owl
 /// soon after going to another window still brings this one back.
 pub const FOCUS_GRACE: Duration = Duration::from_secs(1);
+/// A window shown or started this recently is not in front for the tray's
+/// click: it is shown again. The click that brought it (a host's second
+/// `Activate` for one press, a second press while it comes up) would else
+/// close it at once (#172).
+pub const SHOW_GRACE: Duration = Duration::from_secs(1);
 
 /// The connected windows, and the one started last.
 #[derive(Debug)]
@@ -38,8 +44,11 @@ pub struct Windows {
     peers: Mutex<Vec<Peer>>,
     /// Each connected window's last `window_state`.
     states: Mutex<Vec<(Peer, State)>>,
-    /// Until it connects, a window started is not started again.
-    started: Mutex<Option<tokio::process::Child>>,
+    /// While it runs, a window started is not started again; its end is
+    /// logged, with its status.
+    started: Mutex<Option<Arc<AtomicBool>>>,
+    /// When a window was last told to show itself, or started.
+    shown_at: Mutex<Option<Instant>>,
 }
 
 /// What a window said of itself last.
@@ -102,6 +111,7 @@ impl Windows {
             peers: Mutex::default(),
             states: Mutex::default(),
             started: Mutex::default(),
+            shown_at: Mutex::default(),
         }
     }
 
@@ -185,17 +195,36 @@ impl Windows {
     /// The tray's click (window-reading.md, section 11): a window in front
     /// (focused, or for [`FOCUS_GRACE`] after it lost the focus) is told to
     /// close; else the window is shown, or started, as [`Windows::show`]
-    /// does.
+    /// does. A window shown or started less than [`SHOW_GRACE`] ago is
+    /// shown again, never closed.
     pub fn clicked(&self, showing: Showing) {
+        let now = Instant::now();
+        let shown = lock(&self.shown_at).map(|at| now.saturating_duration_since(at));
+        if let Some(ago) = shown.filter(|ago| *ago < SHOW_GRACE) {
+            tracing::info!(
+                ms = ago.as_millis() as u64,
+                "the tray's click on a window shown just now: shown again"
+            );
+            self.show(showing);
+            return;
+        }
         let closed = {
-            let now = Instant::now();
             let mut states = lock(&self.states);
             states.retain(|(p, _)| !p.is_gone());
             // Each told, though one window is the rule.
             states
                 .iter()
                 .filter(|(_, s)| s.in_front(now))
-                .fold(false, |told, (peer, _)| peer.push(Event::Close) || told)
+                .fold(false, |told, (peer, s)| {
+                    tracing::info!(
+                        focused = s.focused,
+                        unfocused_ms = s
+                            .unfocused_at
+                            .map(|at| now.saturating_duration_since(at).as_millis() as u64),
+                        "the tray's click on the window in front"
+                    );
+                    peer.push(Event::Close) || told
+                })
         };
         if closed {
             tracing::info!("the window in front told to close");
@@ -227,11 +256,13 @@ impl Windows {
         };
         if told {
             tracing::info!("the window told to show itself");
+            *lock(&self.shown_at) = Some(Instant::now());
             return Shown::Told;
         }
         let mut started = lock(&self.started);
-        if let Some(child) = started.as_mut()
-            && matches!(child.try_wait(), Ok(None))
+        if started
+            .as_ref()
+            .is_some_and(|running| running.load(Ordering::Acquire))
         {
             return Shown::Starting;
         }
@@ -285,12 +316,15 @@ impl Windows {
         match command.spawn() {
             Ok(mut child) => {
                 tracing::info!(pid = child.id(), "the window started");
+                *lock(&self.shown_at) = Some(Instant::now());
                 if let (Some(bus), Some(pid), Some(release)) =
                     (&self.scopes, child.id(), child.stdin.take())
                 {
                     tokio::spawn(crate::session::into_scope(bus.clone(), pid, release));
                 }
-                *started = Some(child);
+                let running = Arc::new(AtomicBool::new(true));
+                tokio::spawn(ended(child, running.clone()));
+                *started = Some(running);
                 Shown::Started
             }
             Err(e) => {
@@ -299,4 +333,17 @@ impl Windows {
             }
         }
     }
+}
+
+/// Waits for a window started to end, and says how: a window gone by
+/// itself reads in the background process's log (its own lines are its
+/// scope's, #172).
+async fn ended(mut child: tokio::process::Child, running: Arc<AtomicBool>) {
+    let pid = child.id();
+    match child.wait().await {
+        Ok(status) if status.success() => tracing::info!(pid, "the window ended"),
+        Ok(status) => tracing::warn!(pid, %status, "the window ended in error"),
+        Err(e) => tracing::warn!(pid, error = %e, "the window's end"),
+    }
+    running.store(false, Ordering::Release);
 }
