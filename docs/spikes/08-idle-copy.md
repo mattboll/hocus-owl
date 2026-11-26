@@ -16,8 +16,10 @@ Issue #8 · decision 0002 · 2026-11-21 · code: `spikes/gmail/` (`copy`,
   version saved it every 50 messages: after a crash it restarted low and
   the day went over its budget (the copy then needed one day fewer than
   it should have). Fixed, then measured again (below).
-- **IDLE over a day:** running on the test account since 17:55 as a user
-  unit; results to come (section "IDLE").
+- **IDLE over an evening (6 hours):** every mail noticed through IDLE,
+  none missed; Gmail's IDLE notice took 1 to 46 s (median 19 s), so
+  "new mail within a minute" holds, not "within seconds" (section
+  "IDLE").
 
 ## The first copy
 
@@ -65,9 +67,25 @@ systemctl --user stop owl-idle        # stop it
 # its log: ~/github/hocus-owl-target/spike-data/gmail/idle.jsonl
 ```
 
-Results so far (the first hours): two mails, noticed 1.0 s and 4.3 s
-after their send. The day's results, with suspends and network changes,
-complete this report tomorrow.
+Results (2026-11-21, 17:55 to 23:59: 6.1 hours, not the day hoped for:
+the laptop was shut down at midnight and the unit was not started
+again):
+
+- **19 mails sent, 19 noticed**, 18 by IDLE, one by the reconnection
+  that followed a fresh token; none missed.
+- **Delay from the send to IDLE's notice: 1.0 s to 46.5 s, median
+  19 s.** Short at first (1.0 s, 4.3 s), then mostly 10 to 30 s through
+  the evening: the latency is Gmail's (its IDLE notifies late), not the
+  connection's, which stayed open. The keeping-up spec's "a new mail
+  within a minute" holds; a client cannot promise seconds on Gmail.
+- **Two suspends** (58 s and 64 s): the connection carried on after
+  the first; after the second the unit reconnected with a fresh token
+  and caught the mail sent meanwhile.
+- **Six reconnections, each hourly, for a fresh GNOME token** (the
+  50-minute renewal): each took under a second, no error, no mail lost.
+- No network change happened during the run; those are covered by the
+  bench's tests (copy.md section 7, `owl-sync`'s `runner::`) and by
+  daily use since Sprint 3.
 
 ## Notes
 

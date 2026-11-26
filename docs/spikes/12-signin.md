@@ -22,8 +22,10 @@ Issue #12 · decision 0006 · 2026-11-21 · code: `spikes/gmail/`
     under Hocuspanda. A window button "add it to GNOME's accounts" must
     start them that way, or explain.
 - **The token's refresh:** the first token, already cached by GOA, had
-  52 minutes left (`expires_in` 3,124 s); a second one is asked an hour
-  later and logged in with (unit `owl-token`, result below).
+  52 minutes left (`expires_in` 3,124 s); a second one, asked an hour
+  later, was a new token (49 minutes left) and logged in at once: GOA
+  renews it by itself, the client only asks again (section "Token
+  refresh").
 - **oo7 and the Secret Service:** store, read back, replace and delete
   an item: all correct, 10 ms in all, on a private D-Bus session with its
   own gnome-keyring (never the maintainer's keyring). Replacing an item
@@ -37,7 +39,7 @@ Issue #12 · decision 0006 · 2026-11-21 · code: `spikes/gmail/`
 
 ```
 round 0: expires_in 3124 s, login ok
-round 1 (an hour later): to be filled in
+round 1 (an hour later): expires_in 2963 s, a new token (another fingerprint), login ok
 ```
 
 Run as `systemd-run --user --unit=owl-token …` (`gmail token-refresh
