@@ -739,7 +739,7 @@ impl Window {
                 let pane = if self.narrow() {
                     size.width
                 } else {
-                    size.width - sidebar::WIDTH - list::WIDTH
+                    size.width - sidebar::WIDTH - list::WIDTH - list::LINE
                 };
                 self.reader.pane(pane);
                 Task::none()

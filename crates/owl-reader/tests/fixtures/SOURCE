@@ -8,4 +8,13 @@ People, companies and addresses are invented (RFC 2606 domains).
   listener.
 - cont-63.html: CONT-63's fixture, a heading, a link, a 2x2 table and an
   image's text.
+- #173 and #174 (window-reading.md section 6, "Colours"), as their
+  senders' programs write them: designed-newsletter.html (a 600 px layout
+  centred by `<center>`, its body's own background), designed-event.html
+  (a registration made for 600 px, `table align=center`, coloured cells),
+  text-gmail.html (a person's Gmail reply: a red word, a coloured
+  signature, a logo by `cid:`, the quote's grey bar), text-outlook.html
+  (Outlook's `#1F497D`, its `<body link>`, its separator line),
+  body-colours.html (colours on its `<body>` alone), dark-styles.html
+  (`color-scheme: light dark` and a `prefers-color-scheme: dark` block).
 - cerberus/: third-party, see its SOURCE.

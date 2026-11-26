@@ -18,7 +18,9 @@ use std::sync::{Arc, Mutex};
 
 use base64::Engine as _;
 
-use crate::protocol::Theme;
+use super::colour::{self, Rgba};
+use super::sort::{Facts, Kind, Paint, Palette};
+use crate::protocol::{MEASURE, Theme};
 use owl_sanitize::{self as sanitize, css};
 
 /// The card's class: the mail's own selectors are scoped under it.
@@ -32,11 +34,68 @@ pub struct Cleaned {
     pub body: String,
     /// The mail's own stylesheets, filtered and scoped to the card.
     pub style: String,
-    /// The mail declares its own dark styles (CONT-59).
-    pub declares_dark: bool,
+    /// What it is, for its colours (CONT-59).
+    pub kind: Kind,
+    /// Its `<body>`'s own colours and style, which the fragment loses.
+    pub own: Own,
     /// The remote images left out, as the mail wrote their URLs.
     pub remote: Vec<String>,
 }
+
+/// A mail's `<body>`'s own `bgcolor`, `text`, `link` and `style`: put on
+/// the card's box.
+#[derive(Debug, Default)]
+pub struct Own {
+    pub bgcolor: Option<Rgba>,
+    pub text: Option<Rgba>,
+    pub link: Option<Rgba>,
+    /// Filtered, without what would move or open the card's box.
+    pub style: String,
+}
+
+/// What a body's `style` may not set on the card: its box, its clip.
+const BOX: &[&str] = &[
+    "margin",
+    "margin-top",
+    "margin-right",
+    "margin-bottom",
+    "margin-left",
+    "padding",
+    "padding-top",
+    "padding-right",
+    "padding-bottom",
+    "padding-left",
+    "border",
+    "border-top",
+    "border-right",
+    "border-bottom",
+    "border-left",
+    "border-color",
+    "border-style",
+    "border-width",
+    "border-radius",
+    "width",
+    "height",
+    "min-width",
+    "max-width",
+    "min-height",
+    "max-height",
+    "display",
+    "float",
+    "clear",
+    "position",
+    "top",
+    "right",
+    "bottom",
+    "left",
+    "z-index",
+    "overflow",
+    "overflow-x",
+    "overflow-y",
+    "box-sizing",
+    "visibility",
+    "opacity",
+];
 
 fn data_url(mime: &str, bytes: &[u8]) -> String {
     format!(
@@ -145,13 +204,16 @@ pub fn clean(
     parts: &HashMap<String, Vec<u8>>,
     images: &HashMap<String, Vec<u8>>,
 ) -> Cleaned {
-    let lower = raw.to_ascii_lowercase();
-    let declares_dark = lower.contains("prefers-color-scheme")
-        || (lower.contains("color-scheme") && lower.contains("dark"));
     let style: String = styles_of(raw)
         .into_iter()
         .map(|s| css::filter_stylesheet(s, SCOPE))
         .collect();
+    let mut facts = Facts::default();
+    facts.sheet(&style);
+    for scheme in metas(raw) {
+        facts.scheme(&scheme);
+    }
+    let own = body_own(raw, &mut facts);
 
     // An image's declared size is read before its `src` is rewritten:
     // ammonia filters attributes one at a time.
@@ -165,7 +227,9 @@ pub fn clean(
         .iter()
         .filter_map(|(url, bytes)| Some((url.clone(), data_url(sniff(bytes)?, bytes))))
         .collect();
-    let (remote_f, sizes_f) = (Arc::clone(&remote), Arc::clone(&sizes));
+    // Each attribute as it is kept, read for the sort.
+    let read = Arc::new(Mutex::new(facts));
+    let (remote_f, sizes_f, read_f) = (Arc::clone(&remote), Arc::clone(&sizes), Arc::clone(&read));
     let mut builder = sanitize::builder();
     builder.attribute_filter(move |element, attribute, value| {
         let v = value.trim();
@@ -173,7 +237,18 @@ pub fn clean(
         match (element, attribute) {
             (_, "style") => {
                 let kept = css::filter_declarations(value);
+                if let Ok(mut facts) = read_f.lock() {
+                    for (name, value) in css::declarations(&kept) {
+                        facts.declaration(&name, value);
+                    }
+                }
                 (!kept.is_empty()).then_some(Cow::Owned(kept))
+            }
+            (_, "bgcolor") => {
+                if let Ok(mut facts) = read_f.lock() {
+                    facts.bgcolor(value);
+                }
+                Some(Cow::Borrowed(value))
             }
             ("img", "src") => {
                 let size = sizes_f.get(v).copied().unwrap_or((None, None));
@@ -211,11 +286,72 @@ pub fn clean(
     let body = builder.clean(raw).to_string();
     drop(builder);
     let remote = remote.lock().map(|l| l.clone()).unwrap_or_default();
+    let kind = read.lock().map(|f| f.kind()).unwrap_or(Kind::Designed);
     Cleaned {
         body,
         style,
-        declares_dark,
+        kind,
+        own,
         remote,
+    }
+}
+
+/// The `color-scheme` the mail's `<meta>` declare (Apple's older
+/// `supported-color-schemes` with them).
+fn metas(raw: &str) -> Vec<String> {
+    let lower = raw.to_ascii_lowercase();
+    let mut out = Vec::new();
+    let mut at = 0;
+    while let Some(found) = lower[at..].find("<meta") {
+        let start = at + found + 5;
+        let (attrs, used) = attributes(&raw[start..]);
+        at = start + used.max(1);
+        let get = |name: &str| attrs.iter().find(|(n, _)| n == name).map(|(_, v)| v);
+        let named = get("name").map(|n| n.trim().to_ascii_lowercase());
+        if matches!(
+            named.as_deref(),
+            Some("color-scheme" | "supported-color-schemes")
+        ) && let Some(content) = get("content")
+        {
+            out.push(content.clone());
+        }
+    }
+    out
+}
+
+/// The `<body>`'s own colours and style, which the fragment the sanitizer
+/// keeps loses; read for the sort too.
+fn body_own(raw: &str, facts: &mut Facts) -> Own {
+    let lower = raw.to_ascii_lowercase();
+    let Some(found) = lower.find("<body") else {
+        return Own::default();
+    };
+    let rest = &raw[found + 5..];
+    if !rest.starts_with(|c: char| c.is_ascii_whitespace() || c == '>' || c == '/') {
+        return Own::default();
+    }
+    let (attrs, _) = attributes(rest);
+    let get = |name: &str| {
+        attrs
+            .iter()
+            .find(|(n, _)| n == name)
+            .map(|(_, v)| entities(v))
+    };
+    let colour = |name: &str| get(name).as_deref().and_then(colour::attribute);
+    if let Some(bgcolor) = get("bgcolor") {
+        facts.bgcolor(&bgcolor);
+    }
+    let style = get("style")
+        .map(|s| css::filter_declarations_except(&s, BOX))
+        .unwrap_or_default();
+    for (name, value) in css::declarations(&style) {
+        facts.declaration(&name, value);
+    }
+    Own {
+        bgcolor: colour("bgcolor"),
+        text: colour("text"),
+        link: colour("link"),
+        style,
     }
 }
 
@@ -320,36 +456,122 @@ fn entities(value: &str) -> String {
         .replace("&amp;", "&")
 }
 
-/// The page an HTML mail is drawn on: on a light "paper" card in both
-/// themes (CONT-59), unless it declares its own dark styles, then in the
-/// theme's colours; clipped to its card (CONT-12); images and tables never
-/// wider than it (CONT-60). Around the card, the window's reading pane's
-/// own colour (the mockup's `--paper`); the card's rim is its `--rim`.
-pub fn page(cleaned: &Cleaned, theme: Theme) -> String {
-    let (around, rim) = match theme {
-        Theme::Light => ("#ffffff", "rgba(20,25,38,.09)"),
-        Theme::Dark => ("#181d2b", "rgba(255,255,255,.07)"),
+/// The theme's colours around a mail: the reading pane's (the mockup's
+/// `--paper`), its text, its links.
+fn colours(theme: Theme) -> (Rgba, Rgba, &'static str) {
+    match theme {
+        Theme::Light => (colour::WHITE, Rgba::rgb8(0x1d, 0x22, 0x30), "#2f5bd3"),
+        Theme::Dark => (DARK.background, DARK.text, "#8fb3ff"),
+    }
+}
+
+/// The dark theme's page and text.
+pub const DARK: Palette = Palette {
+    background: Rgba::rgb8(0x18, 0x1d, 0x2b),
+    text: Rgba::rgb8(0xe7, 0xe9, 0xf0),
+};
+
+/// The engine's own grey for an `<hr>`.
+const HR: Rgba = Rgba::rgb8(0x80, 0x80, 0x80);
+
+/// The page an HTML mail is drawn on, as its kind says (section 6,
+/// "Colours"; CONT-59). Dark styles and designed mail on a card: paper in
+/// both themes, but a mail's dark styles in the dark theme; its rim the
+/// mockup's `--rim`. Text mail on the pane, within plain mail's margins,
+/// in the theme's colours where it sets none, its own kept at their
+/// contrast in the dark theme, its images on the white they were made
+/// for. Its `<body>`'s colours where its `<body>` put them; clipped to its
+/// box (CONT-12); `table align=center` centred, as HTML says and Blitz
+/// does not. Images and tables never wider than the body (CONT-60); text
+/// mail's only from the body's whole `width` on: under it, what is wider
+/// than text's measure widens the page.
+pub fn page(cleaned: &Cleaned, theme: Theme, width: u32) -> String {
+    let (around, fg, link) = colours(theme);
+    let rim = match theme {
+        Theme::Light => "rgba(20,25,38,.09)",
+        Theme::Dark => "rgba(255,255,255,.07)",
     };
-    let card = match (cleaned.declares_dark, theme) {
-        (true, Theme::Dark) => "background:transparent;color:#e7e9f0;".to_owned(),
-        (false, Theme::Dark) => "background:#f7f7f5;color:#1d2230;".to_owned(),
-        _ => "background:#ffffff;color:#1d2230;".to_owned(),
+    let kind = cleaned.kind;
+    let paint = match (kind, theme) {
+        (Kind::Text, Theme::Dark) => Paint::Dark(DARK),
+        _ => Paint::AsAuthored,
     };
-    let card = format!("{card}border:1px solid {rim};border-radius:10px;");
-    let scheme = if cleaned.declares_dark {
-        "light dark"
+    let card = match (kind, theme) {
+        (Kind::Text, _) => format!(
+            "background:transparent;color:{};padding:16px 20px;",
+            fg.css()
+        ),
+        (Kind::DarkStyles, Theme::Dark) => format!(
+            "background:transparent;color:{};border:1px solid {rim};border-radius:10px;padding:16px;",
+            DARK.text.css()
+        ),
+        (Kind::Designed, Theme::Dark) => format!(
+            "background:#f7f7f5;color:#1d2230;border:1px solid {rim};border-radius:10px;padding:16px;"
+        ),
+        _ => format!(
+            "background:#ffffff;color:#1d2230;border:1px solid {rim};border-radius:10px;padding:16px;"
+        ),
+    };
+    let fit = ".hm img{max-width:100%}.hm table{max-width:100%}";
+    let fit = if kind == Kind::Text && width > MEASURE {
+        format!("@media (min-width:{}px){{{fit}}}", width as f32 - 0.5)
     } else {
-        "light"
+        fit.to_owned()
+    };
+    let mut rules = String::new();
+    if kind == Kind::Text {
+        rules.push_str(&format!(".hm a{{color:{link}}}"));
+    }
+    if let Paint::Dark(_) = paint {
+        rules.push_str(&format!(
+            ".hm img{{background:#ffffff}}.hm hr{{color:{}}}",
+            paint.colour(HR).css()
+        ));
+    }
+    // The body's attributes, as hints: the mail's own rules still win.
+    let own = &cleaned.own;
+    let mut hints = String::new();
+    if let Some(bg) = own
+        .bgcolor
+        .filter(|c| !(c.is_white() && kind == Kind::Text))
+    {
+        hints.push_str(&format!("background-color:{};", bg.css()));
+    }
+    if let Some(text) = own.text {
+        hints.push_str(&format!("color:{};", paint.colour(text).css()));
+    }
+    if !hints.is_empty() {
+        rules.push_str(&format!(".hm{{{hints}}}"));
+    }
+    if let Some(l) = own.link {
+        rules.push_str(&format!(".hm a{{color:{}}}", paint.colour(l).css()));
+    }
+    let scheme = match (kind, theme) {
+        (Kind::DarkStyles, _) => "light dark",
+        (Kind::Text, Theme::Dark) => "dark",
+        _ => "light",
+    };
+    let inline = paint.declarations(&own.style);
+    let inline = if inline.is_empty() {
+        String::new()
+    } else {
+        format!(
+            " style=\"{}\"",
+            inline.replace('&', "&amp;").replace('"', "&quot;")
+        )
     };
     format!(
         "<!doctype html><html><head><meta charset=\"utf-8\">\
          <meta name=\"color-scheme\" content=\"{scheme}\"><style>\
          html,body{{margin:0;padding:0;background:{around}}}\
-         .hm{{{card}box-sizing:border-box;padding:16px;overflow:hidden;position:relative;\
+         .hm{{{card}box-sizing:border-box;overflow:hidden;position:relative;\
          font-family:sans-serif;font-size:14px;line-height:1.4;overflow-wrap:anywhere}}\
-         .hm img{{max-width:100%;height:auto}}.hm table{{max-width:100%}}\
-         </style><style>{}</style></head><body><div class=\"hm\">{}</div></body></html>",
-        cleaned.style, cleaned.body
+         .hm img{{height:auto}}{fit}\
+         .hm table[align=\"center\" i]{{margin-left:auto;margin-right:auto}}{rules}\
+         </style><style>{}</style></head><body><div class=\"hm\"{inline}>{}</div></body></html>",
+        paint.sheet(&cleaned.style),
+        paint.body(&cleaned.body),
+        around = around.css(),
     )
 }
 

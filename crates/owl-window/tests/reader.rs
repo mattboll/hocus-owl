@@ -4,7 +4,8 @@
 //! link's sheet and the portal for a plain one, one check a line and both
 //! the box and the chip, a program only saved and a save never over a
 //! file, a killed reader's plain alternative, a header-only message copied
-//! whole on its `changed`.
+//! whole on its `changed`; the column following the pane up to 908 px,
+//! its body up to 800, text at its measure (#173).
 
 use std::sync::Arc;
 
@@ -418,6 +419,94 @@ async fn a_program_is_only_saved_and_a_save_never_overwrites() {
     s.w.until("the program saved", move |_| saved.is_file())
         .await;
     assert_eq!(noted(&s.started).lines().count(), 1);
+}
+
+/// The width `message`'s body is laid out at, once laid out, and the
+/// page's own.
+fn laid_widths(w: &owl_window::Window, message: LocalId) -> Option<(f32, f32)> {
+    match &mail_of(w, message)?.body {
+        Body::Read { doc: Some(doc), .. } => Some((doc.width, doc.laid.as_ref()?.width)),
+        _ => None,
+    }
+}
+
+/// #173: in panes of 600, 720, 908 and 1,400 px, the column is the pane's
+/// width up to 908 px, a designed mail's body 492, 612, 800 and 800 px wide
+/// as iced lays it out, plain mail at text's measure, the reader's
+/// fallback text too.
+#[tokio::test]
+async fn the_column_follows_the_pane_up_to_908_px() {
+    use iced::Size;
+    use owl_window::reader::PageEvent;
+
+    let mut s = scene(false).await;
+    let newsletter = s.mail("inbox-06-lettre.eml");
+    let lenoir = s.mail("inbox-01-lenoir.eml");
+    let aside = owl_window::sidebar::WIDTH + owl_window::list::WIDTH + owl_window::list::LINE;
+    for (pane, body) in [
+        (600.0, 492.0),
+        (720.0, 612.0),
+        (908.0, 800.0),
+        (1400.0, 800.0),
+    ] {
+        let size = (pane + aside, 900.0);
+        s.w.size = size;
+        s.w.update(Message::Resized(Size::new(size.0, size.1)));
+        s.open("inbox-01-lenoir.eml").await;
+        s.w.until("plain mail laid out at the pane's", move |w| {
+            laid_widths(w, lenoir).is_some_and(|(at, _)| at == body)
+        })
+        .await;
+        // Plain mail keeps text's measure.
+        let (_, page) = laid_widths(&s.w.window, lenoir).unwrap();
+        assert_eq!(page, body.min(612.0), "pane {pane}");
+
+        s.open("inbox-06-lettre.eml").await;
+        s.w.until("the newsletter laid out at the pane's", move |w| {
+            laid_widths(w, newsletter).is_some_and(|(at, _)| at == body)
+        })
+        .await;
+        assert_eq!(
+            laid_widths(&s.w.window, newsletter),
+            Some((body, body)),
+            "pane {pane}"
+        );
+        // As iced lays the window out: the column, and the body's page
+        // as wide as the reader was asked (else it asks again).
+        let mut ui = crate::common::simulator(&s.w.window, size);
+        let column = ui.find(reader::column_id()).unwrap().bounds();
+        assert_eq!(column.width, pane.min(908.0), "pane {pane}");
+        ui.simulate([iced::Event::Window(iced::window::Event::RedrawRequested(
+            iced::time::Instant::now(),
+        ))]);
+        let widths: Vec<f32> = ui
+            .into_messages()
+            .filter_map(|m| match m {
+                Message::Reader(Msg::Page(_, PageEvent::Width(width))) => Some(width),
+                _ => None,
+            })
+            .collect();
+        assert!(widths.is_empty(), "pane {pane}: {widths:?}");
+    }
+
+    // The fallback text, when the reader is down: text's measure too.
+    let pid = s.w.window.reader().pid().unwrap();
+    // The reader the window started, by its PID.
+    kill_process(Pid::from_raw(pid as i32).unwrap(), Signal::KILL).unwrap();
+    s.w.until("the plain alternative shown", move |w| {
+        mail_of(w, newsletter).is_some_and(|m| matches!(m.body, Body::Read { fallback: true, .. }))
+    })
+    .await;
+    let raw = std::fs::read(
+        owl_bench::fixture("world")
+            .join("travail")
+            .join("inbox-06-lettre.eml"),
+    )
+    .unwrap();
+    let plain = owl_mime::display(&raw).unwrap().text.unwrap();
+    let mut ui = crate::common::simulator(&s.w.window, s.w.size);
+    let text = ui.find(plain.trim()).unwrap().bounds();
+    assert_eq!(text.width, 612.0);
 }
 
 #[tokio::test]

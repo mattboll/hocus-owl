@@ -1786,6 +1786,159 @@ async fn the_reader() {
     }
 }
 
+/// #173 and #174, beside the mockup's scenario 35: the reader in 1,920
+/// and 1,366 px windows on its three conversations, the newsletter made
+/// for 600 px, Gérard's plain mail, the registration designed on its
+/// card and Camille's text mail (its earlier mails open, the window tall
+/// enough to show them whole); both themes, both languages.
+#[tokio::test]
+#[ignore = "the maintainer's screenshots: OWL_SHOTS=<folder> … --run-ignored only"]
+async fn the_wide_reader() {
+    use iced::Size;
+    use owl_store::Audience;
+    use owl_types::LocalId;
+    use owl_window::list::{self, Spot};
+    use owl_window::reader::{Body, Msg, PageEvent};
+
+    use crate::common::world_boot;
+    use crate::driven::Driven;
+    use crate::reader::{mail_of, reader_desktop, settled};
+
+    let dir = shots();
+    for scheme in [Scheme::Light, Scheme::Dark] {
+        for lang in Lang::ALL {
+            let suffix = format!("{}-{}", scheme_name(scheme), lang.code());
+            let bench = Bench::new();
+            bench.configure_world();
+            let world = bench.seed_world("travail", "alex.martin@ondine.example");
+            let mut mails: Vec<(String, LocalId)> = owl_bench::fixture_messages("world/travail")
+                .iter()
+                .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
+                .zip(world)
+                .collect();
+            mails.extend(bench.seed_reader("travail", "alex.martin@ondine.example", &[]));
+            let (desktop, _started, _web) = reader_desktop(&bench);
+            let boot = world_boot(&bench, "travail", lang, desktop);
+            let mut w = Driven::boot(&bench, None, boot);
+            w.update(Message::Scheme(scheme));
+            w.update(Message::Reader(Msg::Scale(2.0)));
+            w.update(Message::Link(LinkEvent::Event(Box::new(accounts(
+                "#8FB3FF",
+            )))));
+            w.update(Message::Link(LinkEvent::Event(Box::new(Event::Sync {
+                account: id("travail"),
+                sync: Box::new(up_to_date()),
+            }))));
+            w.until("Travail's inbox and a reader", |w| {
+                !w.list().listing().entries.is_empty() && w.reader().pid().is_some()
+            })
+            .await;
+            let look = w.window.look();
+            let mail = |name: &str| {
+                mails
+                    .iter()
+                    .find(|(n, _)| n == name)
+                    .map(|(_, id)| *id)
+                    .unwrap()
+            };
+            // Every open mail of the conversation shown, drawn at `width`.
+            fn drawn(w: &Window, width: f32) -> bool {
+                w.reader().shown().is_some_and(|s| {
+                    s.read.is_some()
+                        && s.mails.iter().filter(|m| m.open).all(|m| {
+                            settled(&m.body)
+                                && match &m.body {
+                                    Body::Read { doc: Some(doc), .. } => {
+                                        doc.width == width && !doc.tiles.is_empty()
+                                    }
+                                    _ => true,
+                                }
+                        })
+                })
+            }
+            for (width, height) in [(1920.0, 1080.0), (1366.0, 768.0)] {
+                w.update(Message::Resized(Size::new(width, height)));
+                let body = owl_window::reader::body_width(
+                    width - owl_window::sidebar::WIDTH - list::WIDTH - list::LINE,
+                );
+                for (name, message, earlier, tall) in [
+                    ("newsletter", mail("inbox-06-lettre.eml"), None, height),
+                    ("plain", mail("inbox-01-lenoir.eml"), None, height),
+                    (
+                        "designed-and-text",
+                        mail("inbox-27-roussel.eml"),
+                        Some(mail("inbox-26-evenements.eml")),
+                        1700.0,
+                    ),
+                ] {
+                    let store = w.window.store(&id("travail")).cloned().unwrap();
+                    let conversation = store
+                        .read(move |r| r.briefs(&[message], &Audience::User).unwrap())
+                        .await
+                        .unwrap()[0]
+                        .conversation;
+                    w.update(Message::List(list::Message::Press(Spot::Conversation(
+                        conversation,
+                    ))));
+                    w.until("the conversation read", move |w| {
+                        mail_of(w, message).is_some_and(|m| settled(&m.body))
+                    })
+                    .await;
+                    if let Some(earlier) = earlier
+                        && mail_of(&w.window, earlier).is_some_and(|m| !m.open)
+                    {
+                        w.update(Message::Reader(Msg::Toggle(earlier)));
+                    }
+                    w.until("its mails drawn", move |w| drawn(w, body)).await;
+                    // Every tile of every open mail, as scrolling would ask.
+                    let pages: Vec<(u64, f32)> = w
+                        .window
+                        .reader()
+                        .shown()
+                        .into_iter()
+                        .flat_map(|s| s.mails.iter())
+                        .filter_map(|m| match &m.body {
+                            Body::Read { doc: Some(doc), .. } => {
+                                Some((doc.id, doc.laid.as_ref()?.height))
+                            }
+                            _ => None,
+                        })
+                        .collect();
+                    for (doc, height) in &pages {
+                        w.update(Message::Reader(Msg::Page(
+                            *doc,
+                            PageEvent::Paint {
+                                y: 0.0,
+                                height: *height,
+                            },
+                        )));
+                    }
+                    w.until("every tile", move |w| {
+                        w.reader().shown().is_some_and(|s| {
+                            s.mails.iter().all(|m| match &m.body {
+                                Body::Read { doc: Some(doc), .. } => {
+                                    doc.laid.as_ref().is_none_or(|l| {
+                                        doc.tiles.len() as f32 >= (l.height / 512.0).ceil()
+                                    })
+                                }
+                                _ => true,
+                            })
+                        })
+                    })
+                    .await;
+                    shoot(
+                        &dir,
+                        &format!("wide-{name}-{}-{suffix}", width as u32),
+                        (width, tall),
+                        look,
+                        w.window.view(),
+                    );
+                }
+            }
+        }
+    }
+}
+
 /// Search (window-reading.md, section 7) on the world: S21's query in
 /// Perso, its PDF's text found; S22's client in Travail by year; chips of
 /// every kind; all accounts, each row naming its own; an error with its

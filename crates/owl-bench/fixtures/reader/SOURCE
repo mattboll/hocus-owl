@@ -8,5 +8,12 @@ inbox-23-dumas: attachments, a PDF, a PNG, a program named like a PDF
 (MZ bytes) and a shell script: the last two are only saved.
 inbox-24-roux: PGP/MIME encrypted, never drawn. inbox-25-benali: its
 closing boundary is missing (damaged structure, CONT-20); the tests also
-store it by its header only. Addresses in .example only; images and
-programs are a few bytes written here. Lines end in CRLF.
+store it by its header only. inbox-26-evenements, sent-04-evenements and
+inbox-27-roussel: the mockup's scenario 35 (#173, #174), one
+conversation: a registration designed for 600 px on its own backgrounds,
+Alex's question, Camille's Gmail reply written as text (a red word, a
+coloured signature, a logo by `cid:`, the quote's bar); their HTML is
+owl-reader's fixtures designed-event.html and text-gmail.html, the logo a
+transparent PNG drawn here with Literata (OFL). Addresses in .example
+only; images and programs are a few bytes written here. Lines end in
+CRLF.

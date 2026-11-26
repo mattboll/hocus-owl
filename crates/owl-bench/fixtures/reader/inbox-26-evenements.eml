@@ -1,0 +1,63 @@
+Authentication-Results: mx.google.com;
+       dkim=pass header.i=@batiment-numerique.example;
+       spf=pass (google.com: domain of evenements@batiment-numerique.example designates 192.0.2.31 as permitted sender) smtp.mailfrom=evenements@batiment-numerique.example;
+       dmarc=pass (p=QUARANTINE) header.from=batiment-numerique.example
+Received: from out.batiment-numerique.example (out.batiment-numerique.example [192.0.2.31])
+        by mx.google.com; Wed, 25 Nov 2026 10:02:02 +0100
+From: =?utf-8?q?B=C3=A2timent_num=C3=A9rique_=C2=B7_=C3=89v=C3=A9nements?= <evenements@batiment-numerique.example>
+To: Alex Martin <alex.martin@ondine.example>
+Subject: =?utf-8?q?Journ=C3=A9e_Jumeaux_num=C3=A9riques=2C_10_d=C3=A9cembre_=3A_inscription_confirm=C3=A9e?=
+Date: Wed, 25 Nov 2026 10:02:00 +0100
+Message-ID: <inscription-jumeaux-2026@batiment-numerique.example>
+MIME-Version: 1.0
+Content-Type: multipart/alternative; boundary="alt-inbox-26-evenements"
+
+--alt-inbox-26-evenements
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+Journée Jumeaux numériques
+
+Bonjour Alex,
+
+Votre inscription est confirmée. Votre badge vous attend à l'accueil, sur présentation de ce mail.
+
+Date : jeudi 10 décembre 2026, 9:00 à 17:30
+Lieu : Cité du Design, Saint-Étienne
+Participant : Alex Martin, Ondine
+
+Ajouter à mon agenda : https://batiment-numerique.example/evenements/jumeaux-2026/agenda.ics
+--alt-inbox-26-evenements
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>Inscription confirmée</title>
+<style>
+  .head { background-color: #1F6F5C; color: #FFFFFF; padding: 18px 24px; }
+  .head span { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: #CFE8DF; }
+  .head b { display: block; font-family: Georgia, serif; font-size: 21px; line-height: 1.25; }
+  .facts th { text-align: left; color: #1F3B34; padding: 8px 12px; width: 104px; font-size: 13px; vertical-align: top; }
+  .facts td { padding: 8px 12px; font-size: 13.5px; }
+  .button { display: inline-block; background-color: #1F6F5C; color: #FFFFFF; padding: 10px 18px; border-radius: 4px; font-weight: bold; text-decoration: none; }
+  .foot { font-size: 11px; color: #777777; padding: 12px 24px 18px; border-top: 1px solid #E6E6E6; line-height: 1.6; }
+  @media (max-width: 620px) { .head { padding: 14px 16px; } }
+</style></head>
+<body style="margin:0">
+<table role="presentation" align="center" width="600" cellpadding="0" cellspacing="0" bgcolor="#ffffff" style="font-family:Arial,Helvetica,sans-serif;color:#1F2430">
+<tr><td class="head"><span>Bâtiment numérique · Événements</span><b>Journée Jumeaux numériques</b></td></tr>
+<tr><td style="padding:20px 24px">
+<p style="margin:0 0 12px">Bonjour Alex,</p>
+<p style="margin:0 0 12px">Votre inscription est confirmée. Votre badge vous attend à l'accueil, sur présentation de ce mail.</p>
+<table class="facts" cellpadding="0" cellspacing="0" bgcolor="#E6F2EE" style="border-collapse:collapse;margin:0 0 14px">
+<tr><th>Date</th><td>jeudi 10 décembre 2026, 9:00 à 17:30</td></tr>
+<tr><th>Lieu</th><td>Cité du Design, Saint-Étienne</td></tr>
+<tr><th>Participant</th><td>Alex Martin, Ondine</td></tr>
+</table>
+<a class="button" href="https://batiment-numerique.example/evenements/jumeaux-2026/agenda.ics">Ajouter à mon agenda</a>
+</td></tr>
+<tr><td class="foot">Bâtiment numérique · 12 rue de la Charité, Saint-Étienne · <a href="https://batiment-numerique.example/desinscription?u=8f3a21" style="color:#777777">Se désinscrire</a></td></tr>
+</table>
+</body></html>
+--alt-inbox-26-evenements--

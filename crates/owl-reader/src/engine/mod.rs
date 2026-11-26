@@ -5,10 +5,12 @@
 //! an error; the process goes on.
 
 mod clean;
+mod colour;
 mod doc;
 mod fonts;
 mod inspect;
 mod plain;
+mod sort;
 
 use std::collections::HashMap;
 use std::io::{self, BufReader, BufWriter, Write};
@@ -22,6 +24,7 @@ use crate::protocol::{
     self, Body, ErrorCode, Event, Isolation, LaidOut, Link, Load, Request, Theme,
 };
 use doc::{Doc, Pane, Source};
+use sort::Kind;
 
 /// html2text's width for the `t` view: wide, so that sentences stay whole
 /// and the page wraps them (owl-mime's choice).
@@ -217,14 +220,14 @@ fn lay_out(load: Load, fonts: &FontContext) -> (Doc, LaidOut) {
             let parts: HashMap<String, Vec<u8>> = parts.into_iter().collect();
             let images: HashMap<String, Vec<u8>> = images.into_iter().collect();
             let cleaned = clean::clean(&html, &parts, &images);
-            let page = clean::page(&cleaned, theme);
-            let paper = if cleaned.declares_dark {
-                theme
-            } else {
-                Theme::Light
+            let page = clean::page(&cleaned, theme, width);
+            // A designed mail's styles are its light ones, on its paper.
+            let (source, paper) = match cleaned.kind {
+                Kind::DarkStyles => (Source::Mail, theme),
+                Kind::Designed => (Source::Mail, Theme::Light),
+                Kind::Text => (Source::TextMail, theme),
             };
-            let (mail, mail_view) =
-                Doc::new(id, &page, Source::Mail, &pane, paper, background(theme));
+            let (mail, mail_view) = Doc::new(id, &page, source, &pane, paper, background(theme));
             let links = links_of(&mail_view.links);
             if !plain {
                 let result = laid_out(

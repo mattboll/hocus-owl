@@ -15,7 +15,7 @@ pub(crate) use described::{batch_bar as batch_described, row_tools, row_words};
 pub(crate) use view::{
     Batch, Shown, batch_bar, check_hint, conversation_row, refused_words, with_actions,
 };
-pub use view::{Context, WIDTH, pane};
+pub use view::{Context, LINE, WIDTH, pane};
 pub(crate) use view::{head, reason};
 
 use std::collections::{HashMap, HashSet};

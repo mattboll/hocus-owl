@@ -118,6 +118,78 @@ impl Session {
     }
 }
 
+/// A page's tiles as one picture, at a scale of 1: its pixels by their
+/// logical place.
+pub struct Picture {
+    pub w: u32,
+    pub h: u32,
+    rgb: Vec<[u8; 3]>,
+}
+
+impl Picture {
+    pub fn of(tiles: &[Tile]) -> Picture {
+        let w = tiles.first().map_or(0, |t| t.w);
+        let mut rgb = Vec::new();
+        for tile in tiles {
+            assert_eq!((tile.w, tile.y as usize), (w, rgb.len() / w as usize));
+            rgb.extend(
+                tile.rgba
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .map(|p| [p[0], p[1], p[2]]),
+            );
+        }
+        let h = (rgb.len() / w.max(1) as usize) as u32;
+        Picture { w, h, rgb }
+    }
+
+    pub fn at(&self, x: u32, y: u32) -> [u8; 3] {
+        self.rgb[(y * self.w + x) as usize]
+    }
+
+    /// The pixels of a box (logical pixels, clipped to the picture).
+    pub fn inside(&self, b: &accesskit::Rect) -> Vec<[u8; 3]> {
+        let (x0, y0) = (b.x0.max(0.0).ceil() as u32, b.y0.max(0.0).ceil() as u32);
+        let x1 = (b.x1.floor() as u32).min(self.w);
+        let y1 = (b.y1.floor() as u32).min(self.h);
+        (y0..y1)
+            .flat_map(|y| (x0..x1).map(move |x| (x, y)))
+            .map(|(x, y)| self.at(x, y))
+            .collect()
+    }
+
+    /// The colour most of a box's pixels have, `except` (the background)
+    /// left out: a big glyph's ink.
+    pub fn ink(&self, b: &accesskit::Rect, except: [u8; 3]) -> [u8; 3] {
+        let mut counts = std::collections::HashMap::<[u8; 3], usize>::new();
+        for p in self.inside(b) {
+            if p != except {
+                *counts.entry(p).or_default() += 1;
+            }
+        }
+        counts
+            .into_iter()
+            .max_by_key(|(_, n)| *n)
+            .map(|(p, _)| p)
+            .expect("ink in the box")
+    }
+}
+
+/// The box of the first node with `role` whose label or value starts
+/// with `text`.
+pub fn box_of(tree: &TreeUpdate, role: Role, text: &str) -> accesskit::Rect {
+    nodes(tree, role)
+        .into_iter()
+        .find(|n| {
+            text.is_empty()
+                || n.label().is_some_and(|l| l.starts_with(text))
+                || n.value().is_some_and(|v| v.starts_with(text))
+        })
+        .and_then(|n| n.bounds())
+        .unwrap_or_else(|| panic!("no {role:?} {text:?}"))
+}
+
 /// The tree's nodes with `role`.
 pub fn nodes(tree: &TreeUpdate, role: Role) -> Vec<&Node> {
     tree.nodes

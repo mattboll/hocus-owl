@@ -25,6 +25,7 @@ engine = [
     "dep:blitz-html",
     "dep:blitz-paint",
     "dep:blitz-traits",
+    "dep:cssparser",
     "dep:html2text",
     "dep:image",
     "dep:owl-facts",
@@ -47,6 +48,7 @@ blitz-dom = { workspace = true, optional = true }
 blitz-html = { workspace = true, optional = true }
 blitz-paint = { workspace = true, optional = true }
 blitz-traits = { workspace = true, optional = true }
+cssparser = { workspace = true, optional = true }
 html2text = { workspace = true, optional = true }
 image = { workspace = true, optional = true }
 owl-facts = { workspace = true, optional = true }
@@ -56,6 +58,7 @@ peniko = { workspace = true, optional = true }
 style = { workspace = true, optional = true }
 
 [dev-dependencies]
+image.workspace = true
 owl-bench.workspace = true
 tokio = { workspace = true, features = ["io-util", "macros", "net", "process", "rt", "time"] }
 

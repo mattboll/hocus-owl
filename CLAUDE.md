@@ -517,11 +517,17 @@ and network namespaces (where the system refuses, it says so in its
 `ready` and runs without), cleans every body (ammonia and the CSS step),
 draws it in 512 px tiles, and reports the links it shows (deceptive ones by
 `owl-facts`), the characters it hides (counted for display only) and the
-body's AccessKit subtree, on its standard input and output. The window
+body's AccessKit subtree, on its standard input and output. After
+cleaning it sorts each HTML mail by what it declares (`engine/sort.rs`,
+#174: dark styles, designed on its paper card, else text mail on the pane,
+its colours kept at their contrast on white in the dark theme by
+`engine/colour.rs`); plain and text mail are laid out at
+`protocol::MEASURE` (612 px) in a body of up to 800 (#173). The window
 runs it with the library's `Reader`, taking the crate with
 `default-features = false` (no Blitz). `cargo programs` builds it, and its
-tests (`owl-reader`'s `reading::`, `network::`, `process::`) run it from
-there. Its budget (a short mail's first tile under 30 ms, a 300 KB
+tests (`owl-reader`'s `reading::`, `colours::`, `network::`, `process::`,
+reading the tiles' pixels with `common::Picture`) run it from there. Its
+budget (a short mail's first tile under 30 ms, a 300 KB
 newsletter's under 100 ms), on purpose, on a release build:
 
 ```sh

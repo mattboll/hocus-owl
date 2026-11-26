@@ -1,6 +1,7 @@
 //! The crate's integration tests: one program, each test file a module.
 //! They run `hocus-owl-reader` as built by `cargo programs`.
 
+mod colours;
 mod common;
 mod network;
 mod process;

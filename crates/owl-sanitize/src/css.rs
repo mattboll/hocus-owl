@@ -252,6 +252,19 @@ pub fn filter_declarations_except(block: &str, removed: &[&str]) -> String {
         .join(";")
 }
 
+/// A filtered block's declarations, in order: each name in lower case,
+/// its value trimmed. What the reader reads again of a block it kept.
+pub fn declarations(block: &str) -> Vec<(String, &str)> {
+    split_top(block, ';')
+        .into_iter()
+        .filter_map(|d| {
+            let (name, value) = d.split_once(':')?;
+            let name = name.trim().to_ascii_lowercase();
+            (!name.is_empty()).then_some((name, value.trim()))
+        })
+        .collect()
+}
+
 fn scope_selectors(prelude: &str, scope: &str) -> String {
     split_top(prelude, ',')
         .into_iter()
@@ -375,5 +388,18 @@ mod tests {
             "color:#333;background:url(http://x/s.png);transform:translateY(-1000px);margin-top:-500px",
         );
         assert_eq!(attr, "color:#333");
+    }
+
+    #[test]
+    fn a_kept_block_reads_back_as_its_declarations() {
+        let kept = filter_declarations("font-family:\"a;b\", serif; COLOR: #333 ;margin:0");
+        assert_eq!(
+            declarations(&kept),
+            vec![
+                ("font-family".to_owned(), "\"a;b\", serif"),
+                ("color".to_owned(), "#333"),
+                ("margin".to_owned(), "0"),
+            ]
+        );
     }
 }
