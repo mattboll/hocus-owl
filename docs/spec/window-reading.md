@@ -11,10 +11,10 @@ reader process without network), [0006](../decisions/0006-sign-in.md),
 spikes 1–5, and Sprints 2–4 ([foundations](foundations.md),
 [copy](copy.md), [search-mcp](search-mcp.md)), which it extends.
 
-**Amended, proposed** (2026-11-26, #173 and #174, for the maintainer's
-approval): section 6's column, the body's width and the mail's colours
+**Amended** (2026-11-26, #173 and #174, the maintainer's choices in
+"Choices, confirmed (#173, #174)" at the end): section 6's column, the body's width and the mail's colours
 in the dark theme ("The column", "The body's width", "Colours"), their
-tests (section 16) and "Choices to confirm (#173, #174)" at the end. The
+tests (section 16). The
 reference is the mockup's scenario 35, in its "Au Sprint 8" view (and
 "Complète" for what waits).
 
@@ -697,9 +697,10 @@ Approved with the spec by the maintainer on 2026-11-22.
 7. What agents may do is absent from the settings until Sprint 6, not greyed.
 8. "Suspect" needs both checks (authentication failing, a deceptive link); one alone is a plain line.
 
-## Choices to confirm (#173, #174)
+## Choices, confirmed (#173, #174)
 
-Each is the recommendation; what follows *Else* are the other answers.
+The maintainer's answers of 2026-11-26: 1 to 4 as recommended, asked;
+5 as recommended. What follows *Else* are the answers not taken.
 
 1. **Text keeps today's measure.** Plain mail, the `t` view and text
    mail are laid out 612 px wide at most (about 75 characters a line);
