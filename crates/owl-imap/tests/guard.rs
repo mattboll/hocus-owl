@@ -6,7 +6,7 @@
 
 use std::collections::BTreeSet;
 
-use owl_imap::guard::{Guard, Rules};
+use owl_imap::guard::{APPEND_LIMIT, Guard, Rules};
 use owl_imap::{Wire, WireCounts};
 
 const ALLOWED: &[&str] = &[
@@ -223,6 +223,9 @@ fn gmail() -> Rules {
         created: names(&["Plus tard/2026-11-20"]),
         trash: names(&["[Gmail]/Corbeille"]),
         returns: BTreeSet::new(),
+        // Gmail files its own copy: never an APPEND, whatever is named.
+        sent: Some("[Gmail]/Messages envoy&AOk-s".to_owned()),
+        append_limit: APPEND_LIMIT,
     }
 }
 
@@ -240,6 +243,18 @@ fn plain() -> Rules {
         created: names(&["Plus tard/2026-11-20"]),
         trash: names(&["Trash"]),
         returns: names(&["Projets", "Sent", "Archives"]),
+        sent: None,
+        append_limit: APPEND_LIMIT,
+    }
+}
+
+/// A plain server whose account appends its own copy of what it sends
+/// (`ClientSaves`), its Sent found, its limit 64 bytes.
+fn plain_copying() -> Rules {
+    Rules {
+        sent: Some("Sent".to_owned()),
+        append_limit: 64,
+        ..plain()
     }
 }
 
@@ -509,6 +524,71 @@ const PLAIN_WITHOUT_MOVE_REFUSED: &[(&str, &str)] = &[
         "UID MOVE",
     ),
 ];
+
+/// What a sent message's copy is, as `GestureSession::append_sent` writes
+/// it (writing.md section 12): to Sent, `(\Seen)`, an optional date, one
+/// literal, its bytes skipped, then the command's end.
+const PLAIN_COPY_ALLOWED: &[&str] = &[
+    "a1 APPEND \"Sent\" (\\Seen) {5}\r\nhello\r\n",
+    "a1 append \"Sent\" (\\seen) {7}\r\nab\r\nc\r\n\r\na2 NOOP\r\n",
+    "a1 APPEND \"Sent\" (\\Seen) \"27-Nov-2026 10:00:00 +0100\" {3}\r\nabc\r\n",
+    "a1 APPEND \"Sent\" (\\Seen) \" 7-Nov-2026 09:05:00 -0500\" {3}\r\nabc\r\n",
+    // The bytes are never read: a command's words in them are the message's.
+    "a1 APPEND \"Sent\" (\\Seen) {12}\r\na2 EXPUNGE\r\n\r\na3 UID FETCH 1 FLAGS\r\n",
+];
+
+/// Every other APPEND, where the account appends its copies.
+const PLAIN_COPY_REFUSED: &[(&str, &str)] = &[
+    ("a1 APPEND \"INBOX\" (\\Seen) {5}\r\n", "APPEND"),
+    ("a1 APPEND \"Drafts\" (\\Seen) {5}\r\n", "APPEND"),
+    ("a1 APPEND \"Sent\" {5}\r\n", "APPEND"),
+    ("a1 APPEND \"Sent\" () {5}\r\n", "APPEND"),
+    ("a1 APPEND \"Sent\" (\\Seen \\Draft) {5}\r\n", "APPEND"),
+    ("a1 APPEND \"Sent\" (\\Seen \\Deleted) {5}\r\n", "APPEND"),
+    ("a1 APPEND \"Sent\" (\\Flagged) {5}\r\n", "APPEND"),
+    ("a1 APPEND Sent (\\Seen) {5}\r\n", "APPEND"),
+    ("a1 APPEND \"Sent\" (\\Seen) \"tomorrow\" {5}\r\n", "APPEND"),
+    ("a1 APPEND \"Sent\" (\\Seen) \"27-Now-2026 10:00:00 +0100\" {5}\r\n", "APPEND"),
+    // Over the limit, empty, or not one synchronising literal.
+    ("a1 APPEND \"Sent\" (\\Seen) {65}\r\n", "APPEND"),
+    ("a1 APPEND \"Sent\" (\\Seen) {0}\r\n", "APPEND"),
+    ("a1 APPEND \"Sent\" (\\Seen) {5+}\r\nhello\r\n", "APPEND"),
+    ("a1 APPEND \"Sent\" (\\Seen) {05}\r\n", "APPEND"),
+    ("a1 APPEND \"Sent\" (\\Seen) hello\r\n", "APPEND"),
+    ("a1 APPEND \"Sent\" (\\Seen) {5} {5}\r\n", "APPEND"),
+    // A second message (MULTIAPPEND), or anything after the first.
+    (
+        "a1 APPEND \"Sent\" (\\Seen) {5}\r\nhello (\\Seen) {5}\r\n",
+        "APPEND",
+    ),
+    ("a1 APPEND \"Sent\" (\\Seen) {5}\r\nhello x\r\n", "APPEND"),
+    // Sent is found, never made.
+    ("a1 CREATE \"Sent\"\r\n", "CREATE"),
+];
+
+#[test]
+fn a_gesture_guard_lets_a_sent_copy_through_where_the_account_appends_it() {
+    passes(&plain_copying(), PLAIN_COPY_ALLOWED);
+    refuses(&plain_copying(), PLAIN_COPY_REFUSED);
+    let appends: Vec<(&str, &str)> = PLAIN_COPY_ALLOWED
+        .iter()
+        .map(|line| (*line, "APPEND"))
+        .collect();
+    // Where the account appends no copy, and on Gmail, which files its own.
+    refuses(&plain(), &appends);
+    refuses(&gmail(), &appends);
+    // Allowed once the session says so, and taken back.
+    let wire = Wire::default();
+    let mut guard = gesture_guard(plain(), &wire);
+    assert!(guard.sent(Some("Sent")));
+    feed(&mut guard, PLAIN_COPY_ALLOWED[0].as_bytes(), false).unwrap();
+    assert!(guard.sent(None));
+    assert!(feed(&mut guard, PLAIN_COPY_ALLOWED[0].as_bytes(), false).is_err());
+    let mut on_gmail = gesture_guard(gmail(), &Wire::default());
+    assert!(!on_gmail.sent(Some("Sent")), "never on Gmail");
+    assert!(!Guard::new(Wire::default()).sent(Some("Sent")));
+    assert_eq!(wire.counts().sent.get("APPEND"), Some(&1));
+}
 
 fn passes(rules: &Rules, lines: &[&str]) {
     for one_by_one in [false, true] {

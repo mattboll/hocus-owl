@@ -12,7 +12,7 @@
 
 mod gestures;
 
-pub use gestures::Rules;
+pub use gestures::{APPEND_LIMIT, Rules};
 pub(crate) use gestures::is_day;
 pub use owl_types::{Wire, WireCounts};
 
@@ -55,8 +55,9 @@ enum Expect {
     Sasl,
     /// After `IDLE`: `DONE`, or a command line.
     Done,
-    /// The bytes of a literal, then the rest of the same command.
-    Literal { left: u64 },
+    /// The bytes of a literal, then the rest of the same command; `begun`
+    /// once one of them was written.
+    Literal { left: u64, begun: bool },
     /// The rest of a command, after one of its literals.
     Continuation,
 }
@@ -110,6 +111,27 @@ impl Guard {
         }
     }
 
+    /// `APPEND` may go to `wire`, a plain server's Sent, on a gesture
+    /// guard whose rules are set; `None`: nowhere again. Whether it took
+    /// it.
+    pub fn sent(&mut self, wire: Option<&str>) -> bool {
+        self.gestures
+            .as_mut()
+            .is_some_and(|gestures| gestures.sent(wire))
+    }
+
+    /// The server answered the command just written before asking for
+    /// its literal (`NO` to an `APPEND`): the literal never goes, and the
+    /// next line is a command. Only while nothing of it was written.
+    pub(crate) fn no_literal(&mut self) {
+        if let Expect::Literal { begun: false, .. } = self.expect {
+            self.expect = Expect::Command;
+            if let Some(gestures) = &mut self.gestures {
+                gestures.take_appending();
+            }
+        }
+    }
+
     /// Whether, and why, this connection refused a line.
     pub fn refusal(&self) -> Option<&Refusal> {
         self.refused.as_ref()
@@ -125,7 +147,7 @@ impl Guard {
         let mut out = Vec::with_capacity(bytes.len());
         let mut rest = bytes;
         while !rest.is_empty() {
-            if let Expect::Literal { left } = self.expect {
+            if let Expect::Literal { left, .. } = self.expect {
                 let n = rest.len().min(usize::try_from(left).unwrap_or(usize::MAX));
                 out.extend_from_slice(&rest[..n]);
                 rest = &rest[n..];
@@ -133,7 +155,7 @@ impl Guard {
                 self.expect = if left == 0 {
                     Expect::Continuation
                 } else {
-                    Expect::Literal { left }
+                    Expect::Literal { left, begun: true }
                 };
                 continue;
             }
@@ -175,9 +197,26 @@ impl Guard {
         let text = strip_end(line);
         match self.expect {
             Expect::Continuation => {
+                // An APPEND's one literal ends it: no second message
+                // (MULTIAPPEND), nothing after.
+                if self
+                    .gestures
+                    .as_mut()
+                    .is_some_and(|gestures| gestures.take_appending())
+                {
+                    self.expect = Expect::Command;
+                    return if text.is_empty() {
+                        Ok(())
+                    } else {
+                        Err(Refusal {
+                            verb: "APPEND".to_owned(),
+                            why: "an APPEND with more than its one message",
+                        })
+                    };
+                }
                 // Only commands whose arguments need no reading carry
-                // literals (`check`; never a changing one), so the rest is
-                // skipped like them.
+                // literals (`check`; a changing one, APPEND alone), so the
+                // rest is skipped like them.
                 self.expect = after_literal(text, Expect::Command)?;
                 Ok(())
             }
@@ -221,7 +260,10 @@ fn after_literal(text: &[u8], next: Expect) -> Result<Expect, Refusal> {
         Some(Literal::Synchronising(n)) => Ok(if n == 0 {
             Expect::Continuation
         } else {
-            Expect::Literal { left: n }
+            Expect::Literal {
+                left: n,
+                begun: false,
+            }
         }),
         // Whether the server takes its bytes as data depends on its
         // capabilities (LITERAL+, LITERAL-): one it refuses would read them

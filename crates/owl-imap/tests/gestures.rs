@@ -389,6 +389,153 @@ async fn on_dovecot_the_allowed_forms_change_only_what_they_name() {
     assert!(wire.counts().refused.is_empty());
 }
 
+const COPY_ID: &str = "copy-1@example.com";
+const COPY: &[u8] = b"Bcc: carol@example.net\r\nFrom: Ada <ada@example.com>\r\nTo: bob@example.org\r\nSubject: Compte rendu\r\nMessage-ID: <copy-1@example.com>\r\n\r\nLe point.\r\n";
+
+/// A sent message's copy (writing.md section 12, opening.md section 3.5):
+/// on a plain server whose account appends its own, one `APPEND` to Sent
+/// with `(\Seen)`, found again by its Message-ID; refused by the server
+/// before its literal, nothing of it written and the session going on;
+/// every other form never written; never on Gmail.
+#[tokio::test]
+async fn on_dovecot_a_sent_copy_goes_to_sent_and_nothing_else_is_appended() {
+    let sandbox = Sandbox::new();
+    let dovecot = sandbox.dovecot();
+    dovecot.seed_fixture("INBOX", "three");
+    let proxy = Proxy::start(dovecot.addr());
+    let before = dovecot.snapshot();
+    let wire = Wire::default();
+    let gestures = async || {
+        connect_gestures(
+            &server(proxy.addr()),
+            &bench_credentials(),
+            &wire,
+            &Owned::default(),
+        )
+        .await
+        .unwrap()
+    };
+    let mut session = gestures().await;
+    let sent = session.sent().cloned().expect("Dovecot's \\Sent");
+    assert_eq!(sent.name, "Sent");
+    // Not before the account is known to append its own copies.
+    assert!(misuse(&session.append_sent(COPY).await.unwrap_err()));
+    let allowed = session.copies_to_sent().unwrap().cloned();
+    assert_eq!(allowed.as_ref(), Some(&sent));
+
+    // Refused before its literal: nothing of it went, the session goes on.
+    proxy.answer_no("APPEND", "[OVERQUOTA] Quota exceeded", 1);
+    let refused = session.append_sent(COPY).await.unwrap_err();
+    assert_eq!(refused.kind(), &Kind::Limited, "{refused}");
+    assert_eq!(session.said().as_deref(), Some("[OVERQUOTA] Quota exceeded"));
+    session.read().noop().await.unwrap();
+    assert!(dovecot.uids("Sent").is_empty());
+
+    let appended = session.append_sent(COPY).await.unwrap();
+    let (_, uid) = appended.uid.expect("Dovecot's APPENDUID");
+    assert_eq!(dovecot.uids("Sent"), [uid]);
+    assert_eq!(dovecot.message_id("Sent", uid), format!("<{COPY_ID}>"));
+    let flags = dovecot.flags("Sent", uid).unwrap();
+    assert!(flags.contains(&"\\Seen".to_owned()), "{flags:?}");
+    assert_eq!(session.find_in_sent(COPY_ID).await.unwrap(), [uid]);
+    assert!(
+        session
+            .find_in_sent("other-1@example.com")
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert!(misuse(&session.find_in_sent("a\" OR ALL").await.unwrap_err()));
+    // Taken back: the server files its own.
+    session.no_copies_to_sent();
+    assert!(misuse(&session.append_sent(COPY).await.unwrap_err()));
+    session.logout().await.unwrap();
+
+    // Every other APPEND, refused on a session that appends copies.
+    for (form, verb) in [
+        ("APPEND \"INBOX\" (\\Seen) {3}\r\nabc", "APPEND"),
+        ("APPEND \"Drafts\" (\\Seen) {3}\r\nabc", "APPEND"),
+        (
+            "APPEND \"Sent\" (\\Seen) {3}\r\nabc (\\Seen) {3}\r\nxyz",
+            "APPEND",
+        ),
+        ("APPEND \"Sent\" (\\Seen) {40000000}", "APPEND"),
+        ("APPEND \"Sent\" (\\Seen \\Flagged) {3}\r\nabc", "APPEND"),
+        ("CREATE \"Sent\"", "CREATE"),
+    ] {
+        let wire = Wire::default();
+        let mut session = connect_gestures(
+            &server(proxy.addr()),
+            &bench_credentials(),
+            &wire,
+            &Owned::default(),
+        )
+        .await
+        .unwrap();
+        session.copies_to_sent().unwrap();
+        let error = session.read().raw(form).await.unwrap_err();
+        assert_eq!(
+            error.kind(),
+            &Kind::Refused {
+                verb: verb.to_owned()
+            },
+            "{form}"
+        );
+        assert_eq!(error.class(), Class::Bug, "{form}");
+    }
+    // What reached the server: the two APPENDs of the copy, to Sent.
+    let appends: Vec<String> = proxy
+        .commands()
+        .into_iter()
+        .filter(|c| c.verb == "APPEND")
+        .map(|c| c.line)
+        .collect();
+    assert_eq!(appends.len(), 2, "{appends:?}");
+    for line in &appends {
+        assert!(line.contains("APPEND \"Sent\" (\\Seen) {"), "{line}");
+    }
+    assert!(!proxy.commands().iter().any(|c| c.verb == "CREATE"));
+    // Only Sent changed, by its one copy.
+    let mut after = dovecot.snapshot();
+    let mut expected = before;
+    for snapshot in [&mut after, &mut expected] {
+        snapshot.modseqs.remove("Sent");
+        snapshot.flags.retain(|(mailbox, _), _| mailbox != "Sent");
+    }
+    assert_eq!(after, expected);
+}
+
+#[tokio::test]
+async fn on_gmail_no_copy_is_ever_appended() {
+    let sandbox = Sandbox::new();
+    let dovecot = sandbox.gmail_dovecot();
+    let proxy = Proxy::gmail(dovecot.addr(), Gmail::new(Locale::French));
+    let wire = Wire::default();
+    let mut session = connect_gestures(
+        &server(proxy.addr()),
+        &bench_credentials(),
+        &wire,
+        &owned(),
+    )
+    .await
+    .unwrap();
+    assert!(session.sent().is_none(), "Gmail files its own");
+    assert!(misuse(&session.copies_to_sent().unwrap_err()));
+    assert!(misuse(&session.append_sent(COPY).await.unwrap_err()));
+    let error = session
+        .read()
+        .raw("APPEND \"[Gmail]/Messages envoy&AOk-s\" (\\Seen) {3}\r\nabc")
+        .await
+        .unwrap_err();
+    assert_eq!(
+        error.kind(),
+        &Kind::Refused {
+            verb: "APPEND".to_owned()
+        }
+    );
+    assert!(!proxy.commands().iter().any(|c| c.verb == "APPEND"));
+}
+
 /// Refused on any server, in lowercase and around literals.
 const REFUSED_EVERYWHERE: &[(&str, &str)] = &[
     ("EXPUNGE", "EXPUNGE"),
