@@ -205,17 +205,68 @@ impl OutboxState {
 }
 
 named! {
-    /// Where an entry's copy in Envoyés stands (SYNC-11, SYNC-22).
+    /// Where an entry's copy in Envoyés stands (SYNC-11, SYNC-14,
+    /// SYNC-22); [`SentCopy::may_become`] is its graph.
     SentCopy {
         /// The server files it itself: found by its Message-ID.
         ServerSaves = "server_saves",
-        /// To append, on a plain server.
+        /// To append, on a plain server: never tried, or refused (the
+        /// server's words on the entry), tried again later.
         Pending = "pending",
+        /// Its `APPEND` may have reached the server, its answer unheard:
+        /// Sent is searched for its Message-ID before anything is sent
+        /// again (SYNC-14).
+        Appending = "appending",
         Appended = "appended",
         Found = "found",
-        /// A server without `\Sent`: no copy.
+        /// A server without a Sent folder: no copy.
         None = "none",
     }
+}
+
+impl SentCopy {
+    /// Whether a copy in `self` may move to `next`. A plain server's:
+    /// `pending` → `appending` → `appended`, back to `pending` when the
+    /// server refused it; `none` when there is no Sent; `server_saves`
+    /// once the server is seen filing its own. The server's: `found`.
+    pub fn may_become(self, next: SentCopy) -> bool {
+        use SentCopy::*;
+        matches!(
+            (self, next),
+            (Pending, Appending | ServerSaves | None)
+                | (Appending, Pending | Appended)
+                | (ServerSaves, Found)
+        )
+    }
+}
+
+/// The names a plain server's Sent folder is found by when none has the
+/// special use `\Sent` (opening.md section 3.2), at the top or under
+/// INBOX; never created.
+pub const SENT_NAMES: [&str; 5] = [
+    "Sent",
+    "Sent Items",
+    "Sent Messages",
+    "Envoyés",
+    "Éléments envoyés",
+];
+
+/// How a mailbox's name for people ranks as a Sent folder found by name,
+/// the lowest first: one of [`SENT_NAMES`], in its order, whatever its
+/// case, at the top before under INBOX (`INBOX.Sent`, `INBOX/Sent`).
+/// `None` for any other name.
+pub fn sent_name_rank(name: &str) -> Option<usize> {
+    let (leaf, under_inbox) = match name.get(..6) {
+        Some(head) if head.eq_ignore_ascii_case("INBOX.") || head.eq_ignore_ascii_case("INBOX/") => {
+            (&name[6..], 1)
+        }
+        _ => (name, 0),
+    };
+    let leaf = leaf.to_lowercase();
+    SENT_NAMES
+        .iter()
+        .position(|sent| sent.to_lowercase() == leaf)
+        .map(|i| 2 * i + under_inbox)
 }
 
 named! {
@@ -258,6 +309,34 @@ mod tests {
         for kind in GestureKind::ALL {
             assert!(!kind.name().contains("send"), "{}", kind.name());
             assert_eq!(GestureKind::from_name(kind.name()), Some(kind));
+        }
+    }
+
+    #[test]
+    fn a_copy_s_graph_ends_appended_found_or_none() {
+        for copy in SentCopy::ALL {
+            let next: Vec<_> = SentCopy::ALL
+                .iter()
+                .filter(|n| copy.may_become(**n))
+                .collect();
+            let ended = matches!(copy, SentCopy::Appended | SentCopy::Found | SentCopy::None);
+            assert_eq!(next.is_empty(), ended, "{copy}");
+            assert_eq!(SentCopy::parse(copy.as_str()), Some(*copy));
+        }
+        // An APPEND perhaps made is searched for, never made again blind.
+        assert!(!SentCopy::Appending.may_become(SentCopy::Appending));
+        assert!(!SentCopy::Appending.may_become(SentCopy::ServerSaves));
+    }
+
+    #[test]
+    fn the_sent_folder_is_found_by_these_names_only() {
+        assert_eq!(sent_name_rank("Sent"), Some(0));
+        assert_eq!(sent_name_rank("INBOX.Sent"), Some(1));
+        assert_eq!(sent_name_rank("inbox/sent items"), Some(3));
+        assert_eq!(sent_name_rank("Envoyés"), Some(6));
+        assert_eq!(sent_name_rank("ÉLÉMENTS ENVOYÉS"), Some(8));
+        for other in ["Sent/2025", "Drafts", "INBOX", "Outbox", "Envoyé", "INBOX.Archive"] {
+            assert_eq!(sent_name_rank(other), None, "{other}");
         }
     }
 

@@ -141,6 +141,27 @@ impl Store {
         to: OutboxState,
         words: Option<&str>,
     ) -> Result<OutboxMoved, DraftError> {
+        self.move_entry(entry, to, words, None)
+    }
+
+    /// The entry is sent, its copy in Envoyés settled with it, in one
+    /// transaction: found (Gmail, or a server that files its own),
+    /// appended, or none to make (a plain server without Sent).
+    pub fn outbox_sent(
+        &mut self,
+        entry: OutboxId,
+        copy: SentCopy,
+    ) -> Result<OutboxMoved, DraftError> {
+        self.move_entry(entry, OutboxState::Sent, None, Some(copy))
+    }
+
+    fn move_entry(
+        &mut self,
+        entry: OutboxId,
+        to: OutboxState,
+        words: Option<&str>,
+        copy: Option<SentCopy>,
+    ) -> Result<OutboxMoved, DraftError> {
         let err = StoreError::sqlite;
         let tx = self
             .db
@@ -149,6 +170,21 @@ impl Store {
         let (from, draft) = state_of(&tx, entry)?;
         if !from.may_become(to) {
             return Err(DraftError::Transition { entry, from, to });
+        }
+        if let Some(copy) = copy {
+            let was = copy_of(&tx, entry)?;
+            if !was.may_become(copy) {
+                return Err(DraftError::CopyTransition {
+                    entry,
+                    from: was,
+                    to: copy,
+                });
+            }
+            tx.execute(
+                "UPDATE outbox SET sent_copy = ?2 WHERE id = ?1",
+                params![entry.0, copy.as_str()],
+            )
+            .map_err(err("keeping a sent copy's state"))?;
         }
         tx.execute(
             "UPDATE outbox SET state = ?2, words = ?3,
@@ -176,19 +212,109 @@ impl Store {
         })
     }
 
-    /// Where the entry's copy in Envoyés stands.
-    pub fn set_sent_copy(&mut self, entry: OutboxId, copy: SentCopy) -> Result<i64, DraftError> {
+    /// A plain server's copy is about to be appended (SYNC-14): `pending`
+    /// → `appending`, committed before the `APPEND` leaves, so a cut or a
+    /// stop after it is searched for before anything goes again. A step of
+    /// the send: [`Step::OutboxMoved`] counts it. `false` when the entry is
+    /// no longer `accepted` with its copy `pending`.
+    pub fn copy_appending(&mut self, entry: OutboxId) -> Result<bool, DraftError> {
+        self.move_copy(entry, SentCopy::Appending, None)
+    }
+
+    /// The server refused the copy, in `words` (`[OVERQUOTA]`…): nothing was
+    /// made, `appending` → `pending`, tried again later. The mail stays
+    /// sent (SYNC-22): the entry keeps `accepted`, the words beside it.
+    pub fn copy_refused(&mut self, entry: OutboxId, words: &str) -> Result<bool, DraftError> {
+        self.move_copy(entry, SentCopy::Pending, Some(words))
+    }
+
+    fn move_copy(
+        &mut self,
+        entry: OutboxId,
+        to: SentCopy,
+        words: Option<&str>,
+    ) -> Result<bool, DraftError> {
         let err = StoreError::sqlite;
         let tx = self.db.transaction().map_err(err("starting a sent copy"))?;
-        let (_, draft) = state_of(&tx, entry)?;
+        let (state, draft) = state_of(&tx, entry)?;
+        let from = copy_of(&tx, entry)?;
+        if state != OutboxState::Accepted || !from.may_become(to) {
+            return Ok(false);
+        }
         tx.execute(
-            "UPDATE outbox SET sent_copy = ?2 WHERE id = ?1",
-            params![entry.0, copy.as_str()],
+            "UPDATE outbox SET sent_copy = ?2, words = coalesce(?3, words) WHERE id = ?1",
+            params![entry.0, to.as_str(), words],
         )
         .map_err(err("keeping a sent copy's state"))?;
         add_outbox_change(&tx, entry, draft)?;
         tx.commit().map_err(err("committing a sent copy"))?;
-        Ok(last_seq(&self.db)?)
+        tracing::info!(entry = entry.0, from = %from, to = %to, "sent copy moved");
+        next_move();
+        hook(Step::OutboxMoved).map_err(|e| StoreError::io("moving a sent copy", &self.dir, e))?;
+        Ok(true)
+    }
+
+    /// The account's plain server files its own copy of what it sends (two
+    /// in Sent after one send, SYNC-11): `server` from now on, and the
+    /// entries whose copy was still to append are looked for instead. The
+    /// extra copy stays where it is.
+    pub fn server_files_copies(&mut self) -> Result<(), StoreError> {
+        let err = StoreError::sqlite;
+        let tx = self
+            .db
+            .transaction()
+            .map_err(err("starting to keep who files the copy"))?;
+        tx.execute(
+            "UPDATE meta SET sent_copy = 'server' WHERE id = 1",
+            [],
+        )
+        .map_err(err("keeping who files the sent copy"))?;
+        let waiting: Vec<(i64, i64)> = tx
+            .prepare(
+                "SELECT id, draft FROM outbox
+                 WHERE sent_copy = 'pending' AND state NOT IN ('sent', 'cancelled')",
+            )
+            .and_then(|mut s| s.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect())
+            .map_err(err("listing the copies to append"))?;
+        for (entry, draft) in &waiting {
+            tx.execute(
+                "UPDATE outbox SET sent_copy = 'server_saves' WHERE id = ?1",
+                params![entry],
+            )
+            .map_err(err("keeping a sent copy's state"))?;
+            add_outbox_change(&tx, OutboxId(*entry), DraftId(*draft))?;
+        }
+        tx.commit()
+            .map_err(err("committing who files the copy"))?;
+        tracing::info!(
+            entries = waiting.len(),
+            "the server files its own sent copies: none appended from now on"
+        );
+        Ok(())
+    }
+
+    /// The account's Sent folder on the wire, as the copy last listed it:
+    /// its `\Sent`, else one of [`owl_types::SENT_NAMES`] of no special
+    /// use. Where a send perhaps made is looked for on a plain server that
+    /// files its own copy.
+    pub fn sent_folder(&self) -> Result<Option<String>, StoreError> {
+        if let Some(sent) = self.mailbox_of_use("\\Sent")? {
+            return Ok(Some(sent));
+        }
+        let names: Vec<String> = self
+            .db
+            .prepare("SELECT name FROM mailboxes WHERE special_use IS NULL")
+            .and_then(|mut s| s.query_map([], |r| r.get(0))?.collect())
+            .map_err(StoreError::sqlite("listing the mailboxes"))?;
+        // The copy keeps names as the server sends them.
+        Ok(names
+            .into_iter()
+            .filter_map(|wire| {
+                let name = owl_types::utf7::decode(&wire).unwrap_or_else(|_| wire.clone());
+                owl_types::sent_name_rank(&name).map(|rank| (rank, wire))
+            })
+            .min()
+            .map(|(_, wire)| wire))
     }
 
     pub fn outbox_entry(&self, entry: OutboxId) -> Result<Option<OutboxEntry>, StoreError> {
@@ -290,6 +416,22 @@ fn state_of(db: &Connection, entry: OutboxId) -> Result<(OutboxState, DraftId), 
         what: state,
     })?;
     Ok((state, DraftId(draft)))
+}
+
+fn copy_of(db: &Connection, entry: OutboxId) -> Result<SentCopy, DraftError> {
+    let copy: String = db
+        .query_row(
+            "SELECT sent_copy FROM outbox WHERE id = ?1",
+            params![entry.0],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(StoreError::sqlite("reading an outbox entry's copy"))?
+        .ok_or(DraftError::NoSuchEntry(entry))?;
+    Ok(SentCopy::parse(&copy).ok_or_else(|| StoreError::Corrupt {
+        doing: "reading an outbox entry's copy",
+        what: copy,
+    })?)
 }
 
 pub(crate) fn server_limits(db: &Connection) -> Result<ServerLimits, StoreError> {

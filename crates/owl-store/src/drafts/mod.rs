@@ -204,6 +204,13 @@ pub enum DraftError {
         from: owl_types::OutboxState,
         to: owl_types::OutboxState,
     },
+    /// Not in the copy's graph ([`owl_types::SentCopy::may_become`]), or
+    /// the entry not where its copy goes on.
+    CopyTransition {
+        entry: owl_types::OutboxId,
+        from: owl_types::SentCopy,
+        to: owl_types::SentCopy,
+    },
     /// The disk refused a blob.
     Paused(Pause),
     Store(StoreError),
@@ -227,6 +234,9 @@ impl fmt::Display for DraftError {
             DraftError::NoSuchEntry(e) => write!(f, "there is no outbox entry {} here", e.0),
             DraftError::Transition { entry, from, to } => {
                 write!(f, "outbox entry {}: {from} never becomes {to}", entry.0)
+            }
+            DraftError::CopyTransition { entry, from, to } => {
+                write!(f, "outbox entry {}: a copy {from} never becomes {to} now", entry.0)
             }
             DraftError::Paused(pause) => write!(f, "not written: {pause}"),
             DraftError::Store(e) => write!(f, "the draft could not be written: {e}"),

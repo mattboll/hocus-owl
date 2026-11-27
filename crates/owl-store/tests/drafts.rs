@@ -363,6 +363,104 @@ fn the_outbox_s_transitions_are_refused_when_not_in_its_graph() {
     );
 }
 
+/// A plain server's copy in Envoyés (opening.md section 3.2): appending
+/// only once accepted, refused back to pending with the server's words
+/// beside a mail still sent (SYNC-22), appended with the entry sent in one
+/// move; never moved off its graph. A server seen filing its own: the
+/// copies still to append are looked for instead. Sent found by its use,
+/// else by name.
+#[test]
+fn a_plain_server_s_copy_goes_along_its_own_graph() {
+    let bench = Bench::new();
+    let mut store = bench.open();
+    let draft = new_message(&mut store);
+    let f = fields("Bonjour");
+    let recipients = vec!["ada2@example.com".to_owned()];
+    let copy = |bytes| NewSend {
+        sent_copy: SentCopy::Pending,
+        with_bcc: Some(b"Bcc: ada2@example.com\r\nthe bytes"),
+        ..send(&f, bytes, &recipients)
+    };
+    let (entry, _) = store.enqueue(draft, &copy(b"the bytes")).unwrap();
+    let kept = store.outbox_entry(entry).unwrap().unwrap();
+    assert_eq!(kept.sent_copy, SentCopy::Pending);
+    assert!(kept.blob_with_bcc.is_some());
+    // Not before the server accepted the mail.
+    assert!(!store.copy_appending(entry).unwrap());
+    for to in [
+        OutboxState::Queued,
+        OutboxState::Submitting,
+        OutboxState::Accepted,
+    ] {
+        store.outbox_move(entry, to, None).unwrap();
+    }
+    assert!(store.copy_appending(entry).unwrap());
+    assert!(!store.copy_appending(entry).unwrap(), "appending twice");
+    assert!(store.copy_refused(entry, "[OVERQUOTA] Quota exceeded").unwrap());
+    let refused = store.outbox_entry(entry).unwrap().unwrap();
+    assert_eq!(
+        (refused.state, refused.sent_copy),
+        (OutboxState::Accepted, SentCopy::Pending)
+    );
+    assert_eq!(refused.words.as_deref(), Some("[OVERQUOTA] Quota exceeded"));
+    assert!(matches!(
+        store.outbox_sent(entry, SentCopy::Appended),
+        Err(DraftError::CopyTransition {
+            from: SentCopy::Pending,
+            to: SentCopy::Appended,
+            ..
+        })
+    ));
+    assert!(store.copy_appending(entry).unwrap());
+    store.outbox_sent(entry, SentCopy::Appended).unwrap();
+    let sent = store.outbox_entry(entry).unwrap().unwrap();
+    assert_eq!(
+        (sent.state, sent.sent_copy, sent.words),
+        (OutboxState::Sent, SentCopy::Appended, None)
+    );
+    assert_eq!(store.draft(draft).unwrap().unwrap().state, DraftState::Sent);
+
+    // The server files its own: a copy still to append is looked for.
+    let other = new_message(&mut store);
+    let (waiting, _) = store.enqueue(other, &copy(b"other bytes")).unwrap();
+    store.server_files_copies().unwrap();
+    assert_eq!(
+        store.server_limits().unwrap().sent_copy,
+        Some(owl_types::SentCopyBy::Server)
+    );
+    let looked_for = store.outbox_entry(waiting).unwrap().unwrap();
+    assert_eq!(looked_for.sent_copy, SentCopy::ServerSaves);
+    assert_eq!(store.outbox_entry(entry).unwrap().unwrap().sent_copy, SentCopy::Appended);
+
+    // Sent: by its special use first, else by name, at the top first.
+    assert_eq!(store.sent_folder().unwrap(), None);
+    let listed = |name, special_use| owl_store::Listed {
+        name,
+        special_use,
+        synced: true,
+    };
+    store
+        .mailboxes_listed(&[
+            listed("INBOX", None),
+            listed("INBOX.Sent", None),
+            listed("Envoy&AOk-s", None),
+        ])
+        .unwrap();
+    assert_eq!(store.sent_folder().unwrap().as_deref(), Some("INBOX.Sent"));
+    store
+        .mailboxes_listed(&[listed("Sent Items", None)])
+        .unwrap();
+    assert_eq!(store.sent_folder().unwrap().as_deref(), Some("INBOX.Sent"));
+    store
+        .mailboxes_listed(&[listed("Sent", None)])
+        .unwrap();
+    assert_eq!(store.sent_folder().unwrap().as_deref(), Some("Sent"));
+    store
+        .mailboxes_listed(&[listed("Envoy&AOk-s", Some("\\Sent"))])
+        .unwrap();
+    assert_eq!(store.sent_folder().unwrap().as_deref(), Some("Envoy&AOk-s"));
+}
+
 /// Daily-use.md, section 5.1: a send that reaches `rejected` or
 /// `not_found` is handed out once, named by its first recipient's name
 /// (else their domain, never the address); handed out again only once it

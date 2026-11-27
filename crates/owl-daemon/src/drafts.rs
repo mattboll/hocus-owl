@@ -129,7 +129,7 @@ fn problem(name: &str, error: DraftError) -> Problem {
             code::NO_SUCH_ENTRY,
             format!("There is no outbox entry {} in {name}.", e.0),
         ),
-        DraftError::Transition { .. } => Problem::new(
+        DraftError::Transition { .. } | DraftError::CopyTransition { .. } => Problem::new(
             code::NOT_NOW,
             "The message has moved on in the outbox meanwhile.",
         ),

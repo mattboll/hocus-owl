@@ -1227,6 +1227,78 @@ fn a_v12_store_migrates_to_v13_and_keeps_its_rows_and_seqs() {
     assert_eq!(check, "ok");
 }
 
+/// Migration 0014 (#148) on a v13 store with outbox entries, one sent and
+/// one whose copy waits: every row and id kept; a copy may now be
+/// `appending`, and nothing else new; the triggers on and naming the
+/// outbox made again, and still at work.
+#[test]
+fn a_v13_store_migrates_to_v14_and_a_copy_may_be_appending() {
+    let bench = Bench::new();
+    let mut sql = v1_store(&bench);
+    assert_eq!(migrate(&mut sql, &MIGRATIONS[..13]).unwrap(), 13);
+    sql.execute_batch(
+        "INSERT INTO drafts (id, origin, mode, from_address, created_at, saved_at, state)
+             VALUES (4, 'user', 'new', 'bob@example.org', 1700000000, 1700000000, 'sent'),
+                    (5, 'user', 'new', 'bob@example.org', 1700000000, 1700000000, 'sending');
+         INSERT INTO outbox (id, draft, message_id, blob, size, envelope_from, recipients, state,
+                             held_at, sent_at, sent_copy, told_at)
+             VALUES (9, 4, 'sent-1@example.org', NULL, 10, 'bob@example.org', '[]', 'sent',
+                     1700000000, 1700000010, 'appended', NULL),
+                    (10, 5, 'sent-2@example.org', 'cd', 12, 'bob@example.org',
+                     '[\"ann@example.org\"]', 'accepted', 1700000020, NULL, 'pending',
+                     1700000030);",
+    )
+    .unwrap();
+    let before = dump(&sql);
+    for (table, _) in &before {
+        if !table.starts_with("fts_") {
+            sql.execute_batch(&format!(
+                "CREATE TEMP TABLE {table}_v1_columns AS SELECT * FROM {table} WHERE 0"
+            ))
+            .unwrap();
+        }
+    }
+
+    drop(Store::open(&bench.dir, &bench.account, Options::default()).unwrap());
+    let version: i64 = sql
+        .query_row("PRAGMA user_version", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(version, LATEST);
+    assert_eq!(dump_as(&sql, &before), before, "a v13 row changed");
+    sql.execute(
+        "UPDATE outbox SET sent_copy = 'appending' WHERE id = 10",
+        [],
+    )
+    .unwrap();
+    assert!(
+        sql.execute("UPDATE outbox SET sent_copy = 'sending' WHERE id = 10", [])
+            .is_err(),
+        "a copy state not in the graph"
+    );
+    // The outbox's trigger: a move clears when it was told.
+    sql.execute("UPDATE outbox SET state = 'sent' WHERE id = 10", [])
+        .unwrap();
+    let told: Option<i64> = sql
+        .query_row("SELECT told_at FROM outbox WHERE id = 10", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(told, None);
+    let triggers: Vec<String> = sql
+        .prepare(
+            "SELECT name FROM sqlite_master WHERE type = 'trigger'
+             AND name IN ('outbox_told_cleared', 'drafts_sent_copy_stored') ORDER BY name",
+        )
+        .unwrap()
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    assert_eq!(triggers, ["drafts_sent_copy_stored", "outbox_told_cleared"]);
+    let check: String = sql
+        .query_row("PRAGMA integrity_check", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(check, "ok");
+}
+
 #[test]
 fn a_reader_opens_while_the_writer_writes() {
     let bench = Bench::new();
