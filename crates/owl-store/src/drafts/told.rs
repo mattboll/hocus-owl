@@ -1,8 +1,10 @@
 //! What the background process tells of the outbox while the window may be
-//! closed (daily-use.md, sections 4.1 and 5): a send stuck or refused, once
-//! per state it reaches (`told_at`, cleared by a trigger when the entry
-//! moves); and what of the user's waits on an account that needs signing
-//! in. Owned values only: the notification is the background process's.
+//! closed (daily-use.md, sections 4.1 and 5): a send stuck or refused, or
+//! uncertain where nothing can be checked (a plain server that does not
+//! file its own copy: opening.md section 3.2), once per state it reaches
+//! (`told_at`, cleared by a trigger when the entry moves); and what of the
+//! user's waits on an account that needs signing in. Owned values only: the
+//! notification is the background process's.
 
 use owl_types::{OutboxId, OutboxState};
 use rusqlite::{Connection, params};
@@ -12,15 +14,18 @@ use crate::journal::not_done;
 use crate::reading::Person;
 use crate::store::Store;
 
-/// The states that need the user, told by a notification.
-const STUCK: &str = "('rejected', 'not_found')";
+/// The entries that need the user, told by a notification: refused, not
+/// found where the server files them, or uncertain where the account
+/// appends its own copy, so nothing can be looked for.
+const STUCK: &str = "(o.state IN ('rejected', 'not_found')
+     OR (o.state = 'unknown' AND o.sent_copy IN ('pending', 'appending')))";
 
 /// An entry that needs the user, as its notification says it: never an
 /// address, nor the server's words.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StuckSend {
     pub entry: OutboxId,
-    /// `rejected` or `not_found`.
+    /// `rejected`, `not_found`, or `unknown` (nothing to look for).
     pub state: OutboxState,
     /// Its first recipient (To, else Cc, else Bcc): the name its draft
     /// gives, else the address's domain.
@@ -73,7 +78,7 @@ impl Store {
             .prepare(&format!(
                 "SELECT o.id, o.state, d.to_list, d.cc_list, d.bcc_list, d.subject
                  FROM outbox o JOIN drafts d ON d.id = o.draft
-                 WHERE o.state IN {STUCK} AND o.told_at IS NULL ORDER BY o.id"
+                 WHERE {STUCK} AND o.told_at IS NULL ORDER BY o.id"
             ))
             .and_then(|mut s| {
                 s.query_map([], |r| {

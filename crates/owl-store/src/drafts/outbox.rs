@@ -274,23 +274,7 @@ impl Store {
     /// use. Where a send perhaps made is looked for on a plain server that
     /// files its own copy.
     pub fn sent_folder(&self) -> Result<Option<String>, StoreError> {
-        if let Some(sent) = self.mailbox_of_use("\\Sent")? {
-            return Ok(Some(sent));
-        }
-        let names: Vec<String> = self
-            .db
-            .prepare("SELECT name FROM mailboxes WHERE special_use IS NULL")
-            .and_then(|mut s| s.query_map([], |r| r.get(0))?.collect())
-            .map_err(StoreError::sqlite("listing the mailboxes"))?;
-        // The copy keeps names as the server sends them.
-        Ok(names
-            .into_iter()
-            .filter_map(|wire| {
-                let name = owl_types::utf7::decode(&wire).unwrap_or_else(|_| wire.clone());
-                owl_types::sent_name_rank(&name).map(|rank| (rank, wire))
-            })
-            .min()
-            .map(|(_, wire)| wire))
+        sent_folder(&self.db)
     }
 
     pub fn outbox_entry(&self, entry: OutboxId) -> Result<Option<OutboxEntry>, StoreError> {
@@ -481,6 +465,35 @@ fn copy_of(db: &Connection, entry: OutboxId) -> Result<SentCopy, DraftError> {
         doing: "reading an outbox entry's copy",
         what: copy,
     })?)
+}
+
+/// The Sent folder's name on the wire, as the copy last listed it:
+/// [`Store::sent_folder`]'s, and the reader's.
+pub(crate) fn sent_folder(db: &Connection) -> Result<Option<String>, StoreError> {
+    let special: Option<String> = db
+        .query_row(
+            "SELECT name FROM mailboxes WHERE special_use = '\\Sent' ORDER BY name LIMIT 1",
+            [],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(StoreError::sqlite("reading the Sent folder"))?;
+    if special.is_some() {
+        return Ok(special);
+    }
+    let names: Vec<String> = db
+        .prepare("SELECT name FROM mailboxes WHERE special_use IS NULL")
+        .and_then(|mut s| s.query_map([], |r| r.get(0))?.collect())
+        .map_err(StoreError::sqlite("listing the mailboxes"))?;
+    // The copy keeps names as the server sends them.
+    Ok(names
+        .into_iter()
+        .filter_map(|wire| {
+            let name = owl_types::utf7::decode(&wire).unwrap_or_else(|_| wire.clone());
+            owl_types::sent_name_rank(&name).map(|rank| (rank, wire))
+        })
+        .min()
+        .map(|(_, wire)| wire))
 }
 
 pub(crate) fn server_limits(db: &Connection) -> Result<ServerLimits, StoreError> {
