@@ -519,9 +519,9 @@ keeps iced's default step).
 
 #### 6.4.2 Read and unread in the list (#182)
 
-Drawn in the mockup's S41, against today's rows (its first step); each
-style on the inbox with a fold open, the open row, and two checked rows
-(one unread, one read). The maintainer's decisions: no "new since the
+Drawn in the mockup's S41, against today's rows (its first step); the
+final style on the inbox, on a search and with a fold open, each with
+the open row and checked rows (unread and read). The maintainer's decisions: no "new since the
 last look" (the new mail is the mail at the top); no timid mark (a dot,
 a word, a thin bar); no card that does not mean "unread". Round 2's
 raised cards were rejected: the folds are cards too, so a card no longer
@@ -546,25 +546,27 @@ that almost meet in its dark theme, and its checked row hides them.
 mark: the unread row marked in the account's colour (`--accT`; `--acc`
 in the dark), the text on the list's own ground. A1 (the account's
 tint) and A3 (the paper, the colour left to the open row) were
-rejected. He asked for better still, on the mark and on the open row
-(A2's grey band with a black or white bar read heavy, outside the
-palette, and close to the unread's fade in the dark); three
-refinements, each a choice on both, awaiting his choice:
+rejected.
 
-- **A2a, the pill and the tab**: each unread row its own rounded 4 px
-  pill, inset, a run counted one by one, the fold's items lighting its
-  guide line; a soft fade (9 % / 15 %, gone at 55 %). The open row the
-  reader's tab: raised (white; `#2B3448` in the dark), the account's
-  4 px bar on the reader's side.
-- **A2b, the rail and the band**: one square 4 px rail flush left,
-  unbroken down a run of unread, the fold's items on the same line; no
-  fade. The account's colour as a field is the open row's alone (15 %
-  of `--accT` over white; 30 % of `--acc` over `--win`), cut on the
-  reader's side by a notch of the reader's paper.
-- **A2c, the lit face and the card**: no edge; a 2.5 px ring of the
-  account's colour around each unread avatar, apart by 2 px, where the
-  eye starts the row; the ground stays the list's. The open row a card
-  raised above the list, neutral, rounded 10 px, shadowed.
+**A2's final style** (his choice, pending his last look at S41's step
+"A2"): of three refinements he kept A2a's fade, A2b's rail and A2b's
+band with its notch; A2a's pills and tab and A2c's lit faces and card
+were dropped.
+
+- **The unread's mark**: one square 4 px rail of the account's colour
+  flush left, unbroken down a run of unread (a fold's items on the same
+  line as the rows'), and from it a fade of that colour across the row
+  (15 % of `--accT`; 17 % of `--acc` in the dark; gone at 60 %): the
+  rail is the fade's source, one mark. A lit fold header carries it too.
+- **The open row, tied to the reader**: a band of the account's colour
+  (19 % of `--accT` over white; 30 % of `--acc` over `--win`), its top
+  and bottom edged 1.5 px in that colour (60 %), running to the list's
+  edge. While a row is open, the edge between list and reader takes the
+  same colour, and at the band's height the band covers it; the reader's
+  paper enters the band there as a 12 px notch. Band, edge and reader
+  read as one shape: the reader is this row's. An open fold item is the
+  same band across the whole list's width.
+- **Checked** stays the 2 px ring, over the rail when the row is unread.
 
 ### 6.5 Tests
 
@@ -620,9 +622,9 @@ scenarios, in a new group "Ouvrir (Sprint 9)":
   moves, the countdowns still.
 - **S40 "Le lecteur : trier en haut, répondre en bas"** and **S41 "Lu
   et non lu"** (#181, #182, group "Lire et trier"): sections 6.4.1 and
-  6.4.2: S40 as decided; S41 today's rows, then A2's three
-  refinements (A2a, A2b, A2c), each on the inbox with a fold open, the
-  open row and two checked, for the maintainer to choose.
+  6.4.2: S40 as decided; S41 today's rows, then A2's final style on
+  the inbox, on a search, and with a fold open and one of its mails
+  open, each with the open row and checked rows.
 
 S3's "Un serveur IMAP" shows Sprint 9's sheet in this view. Links:
 `#s=37&v=s9&t=light&do=0,1` (a scenario, the view, the theme, its
