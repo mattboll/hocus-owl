@@ -233,14 +233,15 @@ impl SentCopy {
 
     /// Whether a copy in `self` may move to `next`. A plain server's:
     /// `pending` → `appending` → `appended`, back to `pending` when the
-    /// server refused it; `none` when there is no Sent; `server_saves`
-    /// once the server is seen filing its own, whether ours went or not:
-    /// its own copy is looked for. The server's: `found`.
+    /// server refused it; `none` when there is no Sent; `found` when the
+    /// server filed its own before any `APPEND`; `server_saves` once the
+    /// server is seen filing its own, whether ours went or not: its own
+    /// copy is looked for. The server's: `found`.
     pub fn may_become(self, next: SentCopy) -> bool {
         use SentCopy::*;
         matches!(
             (self, next),
-            (Pending, Appending | ServerSaves | None)
+            (Pending, Appending | ServerSaves | Found | None)
                 | (Appending, Pending | Appended | ServerSaves)
                 | (ServerSaves, Found)
         )

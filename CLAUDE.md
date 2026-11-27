@@ -301,8 +301,12 @@ never on a connection of its own, in All Mail (`X-GM-RAW
 the gestures' sender appends it once `accepted` (`send/copies.rs`, on the
 gesture session): `appending` committed first and searched for after a
 cut (SYNC-14), a refusal leaving the mail sent and the copy tried again
-after the account's backoff (SYNC-22), two copies in Sent making the
-account `ServerSaves` (SYNC-11); there `unknown` asks the user at once.
+after the account's backoff (SYNC-22); there `unknown` asks the user at
+once. Who files is found out (meta `sent_copy`, SYNC-11): while unknown,
+Sent is searched before the first APPEND, and the server's copy found
+there makes the account `ServerSaves` with nothing appended
+(`Store::server_filed`); after an APPEND, one copy makes it
+`ClientSaves` (no search first from then on), two `ServerSaves`.
 Never sent again but by the user's Renvoyer. The daemon's writer rings
 the `Post` when the change feed names an outbox entry.
 `OWL_TEST_SMTP=127.0.0.1:PORT` with `OWL_TEST_SMTP_CERT=FILE` (DER) sends

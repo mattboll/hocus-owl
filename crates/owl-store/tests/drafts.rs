@@ -439,6 +439,50 @@ fn a_plain_server_s_copy_goes_along_its_own_graph() {
         SentCopy::Appended
     );
 
+    // Found in Sent before any APPEND: in one move, sent with its copy
+    // found, the server filing its own, a copy still owed looked for.
+    let accepted = |store: &mut Store, bytes| {
+        let draft = new_message(store);
+        let (entry, _) = store.enqueue(draft, &copy(bytes)).unwrap();
+        for to in [
+            OutboxState::Queued,
+            OutboxState::Submitting,
+            OutboxState::Accepted,
+        ] {
+            store.outbox_move(entry, to, None).unwrap();
+        }
+        (draft, entry)
+    };
+    rusqlite_meta_unknown(&bench);
+    let (filed_draft, filed) = accepted(&mut store, b"filed bytes");
+    let (_, owed) = accepted(&mut store, b"owed bytes");
+    let (_, appending) = accepted(&mut store, b"appending bytes");
+    assert!(store.copy_appending(appending).unwrap());
+    assert!(matches!(
+        store.server_filed(appending),
+        Err(DraftError::CopyTransition { .. })
+    ));
+    store.server_filed(filed).unwrap();
+    let found = store.outbox_entry(filed).unwrap().unwrap();
+    assert_eq!(
+        (found.state, found.sent_copy),
+        (OutboxState::Sent, SentCopy::Found)
+    );
+    assert_eq!(
+        store.draft(filed_draft).unwrap().unwrap().state,
+        DraftState::Sent
+    );
+    assert_eq!(
+        store.server_limits().unwrap().sent_copy,
+        Some(owl_types::SentCopyBy::Server)
+    );
+    for looked_for in [owed, appending] {
+        assert_eq!(
+            store.outbox_entry(looked_for).unwrap().unwrap().sent_copy,
+            SentCopy::ServerSaves
+        );
+    }
+
     // Sent: by its special use first, else by name, at the top first.
     assert_eq!(store.sent_folder().unwrap(), None);
     let listed = |name, special_use| owl_store::Listed {
@@ -464,6 +508,14 @@ fn a_plain_server_s_copy_goes_along_its_own_graph() {
         .mailboxes_listed(&[listed("Envoy&AOk-s", Some("\\Sent"))])
         .unwrap();
     assert_eq!(store.sent_folder().unwrap().as_deref(), Some("Envoy&AOk-s"));
+}
+
+/// Who files the copy back to unknown, as on a new account.
+fn rusqlite_meta_unknown(bench: &Bench) {
+    bench
+        .sql()
+        .execute("UPDATE meta SET sent_copy = NULL WHERE id = 1", [])
+        .unwrap();
 }
 
 /// Daily-use.md, section 5.1: a send that reaches `rejected` or

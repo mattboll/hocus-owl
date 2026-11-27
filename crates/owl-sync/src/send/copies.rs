@@ -9,10 +9,17 @@
 //! that is settled by searching Sent for its Message-ID, never by appending
 //! blind (SYNC-14). A refusal (`[OVERQUOTA]`…) never makes the mail "not
 //! sent": the copy waits, the server's words beside it, and is tried again
-//! later (SYNC-22). Two copies of one Message-ID in Sent after an `APPEND`
-//! mean the server files its own: the account is `ServerSaves` from then
-//! on, the extra copy left where it is (SYNC-11). Without a Sent folder,
-//! no copy is made, and none is created.
+//! later (SYNC-22). Without a Sent folder, no copy is made, and none is
+//! created.
+//!
+//! Who files the copy is found out, never asked (SYNC-11). While the
+//! account's filing is unknown, Sent is searched for the Message-ID before
+//! the first `APPEND`: found, the server filed its own (`ServerSaves` from
+//! then on, the entry sent, nothing appended, so nothing twice). After an
+//! `APPEND`, the copies of its Message-ID are counted: one, while unknown,
+//! makes the account `ClientSaves` (no search first from then on); two
+//! mean a server that files its own a little late, `ServerSaves` from then
+//! on, the extra copy left where it is.
 
 use owl_imap::{GestureSession, Kind};
 use owl_store::{DraftError, OutboxEntry, Store};
@@ -30,6 +37,16 @@ pub(super) enum Copied {
     /// The session's rules are no longer the settings': the rest waits
     /// for a session opened again.
     Stale,
+}
+
+/// What a count of copies after an `APPEND` may teach of who files them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Filing {
+    /// Right after our own `APPEND`, while the filing is unknown: one copy
+    /// means the account appends its own.
+    ToLearn,
+    /// Known already, or after a cut, where one copy may be anyone's.
+    Unread,
 }
 
 /// What became of one copy.
@@ -51,7 +68,7 @@ impl<S: Storage> Sender<'_, S> {
         session: &mut GestureSession,
         due: &(dyn Fn(OutboxId) -> bool + Sync),
     ) -> Result<Copied, CopyError> {
-        let (by, entries) = self
+        let (mut by, entries) = self
             .store(|s| Ok((s.server_limits()?.sent_copy, s.outbox()?)))
             .await?;
         if by == Some(SentCopyBy::Server) {
@@ -83,7 +100,7 @@ impl<S: Storage> Sender<'_, S> {
             }
             *self.selected() = None;
             let id = entry.id;
-            match self.one_copy(session, &entry).await? {
+            match self.one_copy(session, &entry, by).await? {
                 One::Settled => {}
                 One::Refused(words) => {
                     tracing::info!(entry = id.0, "the server refused the sent copy: later");
@@ -92,7 +109,8 @@ impl<S: Storage> Sender<'_, S> {
                 }
                 One::Unsendable => self.later(id),
             }
-            if self.store(|s| s.server_limits()).await?.sent_copy == Some(SentCopyBy::Server) {
+            by = self.store(|s| s.server_limits()).await?.sent_copy;
+            if by == Some(SentCopyBy::Server) {
                 // The rest are the server's to file.
                 session.no_copies_to_sent();
                 break;
@@ -101,12 +119,15 @@ impl<S: Storage> Sender<'_, S> {
         Ok(Copied::Done)
     }
 
-    /// One entry's copy: searched for first when an `APPEND` may have made
-    /// it, else appended, then the copies of its Message-ID counted.
+    /// One entry's copy, `by` who files the account's copies as known
+    /// (`None`: not yet): searched for first when an `APPEND` may have
+    /// made it, or while the filing is unknown; else appended, then the
+    /// copies of its Message-ID counted.
     async fn one_copy(
         &self,
         session: &mut GestureSession,
         entry: &OutboxEntry,
+        by: Option<SentCopyBy>,
     ) -> Result<One, CopyError> {
         let id = entry.id;
         // The bytes sent, with their `Bcc:` field (CONT-02).
@@ -118,6 +139,15 @@ impl<S: Storage> Sender<'_, S> {
             tracing::error!(entry = id.0, "a sent copy's bytes are missing or altered");
             return Ok(One::Unsendable);
         };
+        let unknown = by.is_none();
+        if unknown && entry.sent_copy == SentCopy::Pending {
+            // Never appended: a copy in Sent is the server's own.
+            match self.count(session, &entry.message_id).await? {
+                Err(words) => return Ok(One::Refused(words)),
+                Ok(0) => {}
+                Ok(_) => return self.server_filed(id).await,
+            }
+        }
         // The server's Sent takes nothing larger: never tried, it would be
         // refused each time. The mail is sent; its bytes stay here.
         let too_large = bytes.len() as u64 > session.append_limit();
@@ -138,8 +168,9 @@ impl<S: Storage> Sender<'_, S> {
                 }
                 Ok(0) => tracing::info!(entry = id.0, "a copy perhaps made is not in Sent"),
                 Ok(n) => {
+                    // Ours or the server's: it says nothing of who files.
                     tracing::info!(entry = id.0, "a copy perhaps made is in Sent");
-                    return self.appended(id, n).await;
+                    return self.appended(id, n, Filing::Unread).await;
                 }
             }
         } else if !self.copy_job(move |s| s.copy_appending(id)).await? {
@@ -151,20 +182,44 @@ impl<S: Storage> Sender<'_, S> {
             return refused(e, said).map(One::Refused);
         }
         tracing::info!(entry = id.0, "sent copy appended");
+        let filing = if unknown {
+            Filing::ToLearn
+        } else {
+            Filing::Unread
+        };
         match self.count(session, &entry.message_id).await? {
-            Ok(n) => self.appended(id, n.max(1)).await,
+            Ok(n) => self.appended(id, n.max(1), filing).await,
             // Appended, its count not read: one, as far as is known.
-            Err(_) => self.appended(id, 1).await,
+            Err(_) => self.appended(id, 1, Filing::Unread).await,
         }
     }
 
-    /// The copy is in Sent, `n` times with its Message-ID: the entry sent;
-    /// more than once, the server files its own too.
-    async fn appended(&self, id: OutboxId, n: usize) -> Result<One, CopyError> {
+    /// The copy is in Sent, `n` times with its Message-ID: the entry sent.
+    /// More than once, the server files its own too; once, right after our
+    /// own `APPEND` while the filing was unknown (`ToLearn`), the account
+    /// appends its own.
+    async fn appended(&self, id: OutboxId, n: usize, filing: Filing) -> Result<One, CopyError> {
         self.settle(id, SentCopy::Appended).await?;
         if n > 1 {
             tracing::info!(entry = id.0, "two copies in Sent: the server files its own");
             self.store(Store::server_files_copies).await?;
+        } else if filing == Filing::ToLearn {
+            tracing::info!(
+                entry = id.0,
+                "one copy in Sent: the account appends its own"
+            );
+            self.store(|s| s.set_sent_copy_by(SentCopyBy::Client))
+                .await?;
+        }
+        Ok(One::Settled)
+    }
+
+    /// Found in Sent before any `APPEND`: the server filed its own copy.
+    async fn server_filed(&self, id: OutboxId) -> Result<One, CopyError> {
+        match self.storage.run(move |s| s.server_filed(id)).await? {
+            Ok(_) => {}
+            Err(DraftError::Store(e)) => return Err(CopyError::Store(e)),
+            Err(e) => tracing::info!(entry = id.0, error = %e, "the entry moved on meanwhile"),
         }
         Ok(One::Settled)
     }

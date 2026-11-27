@@ -1089,13 +1089,50 @@ async fn plain_sent_once_then_its_copy_appended_to_sent_with_its_bcc() {
     );
     let entry = entry_of(&*storage, sent.entry).await;
     assert_eq!(entry.sent_copy, SentCopy::Appended);
+    // Who files was unknown: Sent searched before the APPEND, counted
+    // after; one copy, the account appends its own from now on.
+    let first = bench.proxy.commands();
+    assert_eq!(
+        in_order(&first, &sent.message_id),
+        ["search", "append", "search"]
+    );
     let limits = storage.run(|s| s.server_limits()).await.unwrap().unwrap();
-    assert_ne!(limits.sent_copy, Some(SentCopyBy::Server));
+    assert_eq!(limits.sent_copy, Some(SentCopyBy::Client));
     let counts = wire.counts();
     assert_eq!(counts.sent.get("APPEND"), Some(&1), "{counts:?}");
     assert_eq!(counts.sent.get("SMTP STARTTLS"), Some(&1), "{counts:?}");
     assert!(counts.refused.is_empty(), "{counts:?}");
+
+    // Known now: no search before the next one's APPEND.
+    let next = envoyer_on(
+        &*storage,
+        Filed::OnAPlainServer,
+        ADA,
+        &[BOB],
+        &[],
+        "Le suivant",
+    )
+    .await;
+    post.ring();
+    until(&*storage, next.entry, OutboxState::Sent, PATIENCE).await;
+    let after = bench.proxy.commands().split_off(first.len());
+    assert_eq!(in_order(&after, &next.message_id), ["append", "search"]);
+    assert_eq!(sent_uids(&bench, &next.message_id).len(), 1);
     running.stop().await;
+}
+
+/// Among `commands`, in order, the searches of Sent for `message_id` and
+/// the `APPEND`s (whose lines name no Message-ID: the test keeps one
+/// message's copy to a stretch of them).
+fn in_order(commands: &[owl_bench::Command], message_id: &str) -> Vec<&'static str> {
+    commands
+        .iter()
+        .filter_map(|c| match c.verb.as_str() {
+            "APPEND" => Some("append"),
+            "UID SEARCH" if c.line.contains(message_id) => Some("search"),
+            _ => None,
+        })
+        .collect()
 }
 
 /// The APPEND answered, its answer cut on its way back: the copy is
@@ -1222,12 +1259,14 @@ async fn plain_sync_22_a_copy_refused_leaves_the_mail_sent_and_goes_once_room_is
     running.stop().await;
 }
 
-/// A plain server that files its own copy too: two in Sent after the first
-/// send, the extra one left there, the account `ServerSaves` from then on;
-/// the next send is looked for in Sent, never appended, and one whose
-/// connection was cut after its final dot is found there (SYNC-11, SYNC-20).
+/// A plain server that files its own copy as it takes the message: while
+/// who files is unknown, Sent is searched before any APPEND and the
+/// server's copy found there, the account `ServerSaves`, nothing appended,
+/// one copy only; the next send is looked for in Sent, and one whose
+/// connection was cut after its final dot is found there (SYNC-11,
+/// SYNC-20). The wire carries no APPEND at all.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn plain_sync_11_a_server_filing_its_own_shows_two_copies_once_then_none_is_appended() {
+async fn plain_sync_11_a_server_filing_its_own_is_found_before_any_append() {
     let sandbox = Sandbox::new();
     let bench = plain_bench(&sandbox);
     let smtp = Smtp::filing(
@@ -1255,12 +1294,19 @@ async fn plain_sync_11_a_server_filing_its_own_shows_two_copies_once_then_none_i
     until(&*storage, first.entry, OutboxState::Sent, PATIENCE).await;
     assert_eq!(
         sent_uids(&bench, &first.message_id).len(),
-        2,
-        "ours and the server's"
+        1,
+        "the server's alone"
     );
     let limits = storage.run(|s| s.server_limits()).await.unwrap().unwrap();
     assert_eq!(limits.sent_copy, Some(SentCopyBy::Server));
-    assert_eq!(appends(&bench).len(), 1);
+    assert_eq!(
+        entry_of(&*storage, first.entry).await.sent_copy,
+        SentCopy::Found
+    );
+    assert_eq!(
+        in_order(&bench.proxy.commands(), &first.message_id),
+        ["search"]
+    );
 
     let second = envoyer_on(&*storage, plain, ADA, &[BOB], &[], "Second").await;
     assert_eq!(
@@ -1281,7 +1327,75 @@ async fn plain_sync_11_a_server_filing_its_own_shows_two_copies_once_then_none_i
         );
     }
     assert_eq!(received(&smtp, &third.message_id)[0].fate, Fate::CutKept);
-    assert_eq!(appends(&bench).len(), 1, "appended where the server files");
+    assert!(
+        appends(&bench).is_empty(),
+        "appended where the server files"
+    );
+    assert!(
+        !wire.counts().sent.contains_key("APPEND"),
+        "{:?}",
+        wire.counts()
+    );
+    running.stop().await;
+}
+
+/// A plain server that files its own copy a little late: not yet in Sent
+/// when searched for before the APPEND, there by the count after it. Two
+/// copies, once, the extra one left there; the account `ServerSaves` from
+/// then on, a copy still owed then looked for instead (SYNC-11).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn plain_sync_11_a_server_filing_late_shows_two_copies_once_then_none_is_appended() {
+    let sandbox = Sandbox::new();
+    let bench = plain_bench(&sandbox);
+    let smtp = plain_responder();
+    // The server's copy lands while our APPEND waits on its way.
+    bench.proxy.hold("APPEND", "");
+    let storage = Arc::new(StoreThread::spawn(bench.open()));
+    let (post, wire) = (Post::default(), Wire::default());
+    let plain = Filed::OnAPlainServer;
+    let first = envoyer_on(&*storage, plain, ADA, &[BOB], &[], "Premier").await;
+    let running = run(
+        &bench,
+        storage.clone(),
+        &account(),
+        ADA,
+        password(&account()),
+        plain_server_of(&smtp),
+        &post,
+        &wire,
+        fast(),
+    );
+    let held = tokio::task::block_in_place(|| bench.proxy.held());
+    assert_eq!(held.verb, "APPEND");
+    assert!(
+        sent_uids(&bench, &first.message_id).is_empty(),
+        "filed before the search"
+    );
+    bench.dovecot.seed("Sent", &first.bytes);
+    // Written while the copy is appended: owed, then looked for.
+    let second = envoyer_on(&*storage, plain, ADA, &[BOB], &[], "Second").await;
+    bench.proxy.release();
+    until(&*storage, first.entry, OutboxState::Sent, PATIENCE).await;
+    assert_eq!(
+        sent_uids(&bench, &first.message_id).len(),
+        2,
+        "ours and the server's"
+    );
+    assert_eq!(
+        in_order(&bench.proxy.commands(), &first.message_id),
+        ["search", "append", "search"]
+    );
+    let limits = storage.run(|s| s.server_limits()).await.unwrap().unwrap();
+    assert_eq!(limits.sent_copy, Some(SentCopyBy::Server));
+    assert_eq!(
+        entry_of(&*storage, first.entry).await.sent_copy,
+        SentCopy::Appended
+    );
+    assert_eq!(
+        entry_of(&*storage, second.entry).await.sent_copy,
+        SentCopy::ServerSaves
+    );
+    assert_eq!(appends(&bench).len(), 1);
     running.stop().await;
 }
 
