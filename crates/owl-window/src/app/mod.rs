@@ -444,6 +444,11 @@ impl Window {
         self.look().theme()
     }
 
+    /// The title the desktop shows: the name, in every language.
+    pub fn title(&self) -> String {
+        owl_types::NAME.to_owned()
+    }
+
     pub fn subscription(&self) -> Subscription<Message> {
         let mut all = vec![
             Subscription::run_with(self.setup.clone(), link_events).map(Message::Link),

@@ -239,7 +239,7 @@ async fn steps(
 fn fate(e: &owl_smtp::Error) -> (OutboxState, Option<String>, Option<owl_smtp::Error>) {
     use owl_smtp::Kind as K;
     if e.is_bug() {
-        let words = format!("hocus-owl refused to send it: a bug of hocus-owl ({e})");
+        let words = format!("Hocus Owl refused to send it: a bug of Hocus Owl ({e})");
         return (OutboxState::Rejected, Some(words), Some(e.clone()));
     }
     let words = e.words().map(str::to_owned);

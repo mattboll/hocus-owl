@@ -30,8 +30,10 @@ use pixmap::{Dot, Pixmap};
 
 /// The item's object, as hosts look for it.
 const PATH: &str = "/StatusNotifierItem";
-/// The application's name, on the item and its tooltip.
-const APP: &str = "hocus-owl";
+/// The item's id, which hosts may keep (where they place it, whether they
+/// hide it): the repository's name, as the desktop file's. Its title and
+/// its tooltip's say the name people read, `owl_types::NAME`.
+const ID: &str = "hocus-owl";
 /// The dot is read again at most this often.
 const EVERY: Duration = Duration::from_secs(1);
 
@@ -410,12 +412,12 @@ impl Item {
 
     #[zbus(property)]
     fn id(&self) -> &str {
-        APP
+        ID
     }
 
     #[zbus(property)]
     fn title(&self) -> &str {
-        APP
+        owl_types::NAME
     }
 
     #[zbus(property)]
@@ -473,7 +475,7 @@ impl Item {
             .map(|line| markup_escaped(line))
             .collect::<Vec<_>>()
             .join("\n");
-        (String::new(), Vec::new(), APP.to_owned(), text)
+        (String::new(), Vec::new(), owl_types::NAME.to_owned(), text)
     }
 
     #[zbus(property)]

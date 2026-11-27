@@ -34,7 +34,7 @@ use crate::reading::{person, utc};
 use crate::writer::Writer;
 
 const AGENTS_NO: &str =
-    "Agents do not write drafts in this version of hocus-owl: through MCP they read and tidy.";
+    "Agents do not write drafts in this version of Hocus Owl: through MCP they read and tidy.";
 /// A file attached at most: Gmail takes no message larger (CONT-27), and
 /// the background process holds the file whole while it copies it.
 const MOST_ATTACHED: u64 = Limits::GMAIL.size;
@@ -540,7 +540,7 @@ pub(crate) async fn draft_attach(
 ) -> Result<Value, Problem> {
     crate::daemon::only_the_user(
         peer,
-        "Agents do not attach files from this computer: hocus-owl opens no path an agent names.",
+        "Agents do not attach files from this computer: Hocus Owl opens no path an agent names.",
     )?;
     let account = account(daemon, id)?;
     let name = account.name.clone();
@@ -697,7 +697,7 @@ pub(crate) async fn draft_discard(
 ) -> Result<Value, Problem> {
     the_window(
         peer,
-        "Only the user deletes a draft, with Supprimer in hocus-owl's window.",
+        "Only the user deletes a draft, with Supprimer in Hocus Owl's window.",
     )?;
     let account = account(daemon, id)?;
     let name = account.name.clone();
@@ -726,14 +726,14 @@ pub(crate) async fn send(
 ) -> Result<Value, Problem> {
     the_window(
         peer,
-        "Only the user sends mail, with Envoyer in hocus-owl's window.",
+        "Only the user sends mail, with Envoyer in Hocus Owl's window.",
     )?;
     let account = account(daemon, id)?;
     if account.provider != Provider::Gmail {
         return Err(Problem::new(
             code::GMAIL_ONLY,
             format!(
-                "{} cannot send yet: this version of hocus-owl sends from Gmail accounts only.",
+                "{} cannot send yet: this version of Hocus Owl sends from Gmail accounts only.",
                 account.name
             ),
         ));
@@ -903,11 +903,11 @@ pub(crate) async fn outbox(
     match action {
         OutboxAction::Resend => the_window(
             peer,
-            "Only the user sends mail again, with Renvoyer in hocus-owl's window.",
+            "Only the user sends mail again, with Renvoyer in Hocus Owl's window.",
         )?,
         _ => crate::daemon::only_the_user(
             peer,
-            "Agents do not act on the outbox: the user does, in hocus-owl's window.",
+            "Agents do not act on the outbox: the user does, in Hocus Owl's window.",
         )?,
     }
     let account = account(daemon, id)?;

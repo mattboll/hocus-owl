@@ -40,7 +40,7 @@ CARGO_TARGET_DIR="$target" "$top/packaging/install.sh" "$root"
 mkdir -p "$root/usr/share/doc/hocus-owl"
 {
     printf 'Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/\n'
-    printf 'Upstream-Name: hocus-owl\n'
+    printf 'Upstream-Name: Hocus Owl\n'
     printf 'Source: https://github.com/mattboll/hocus-owl\n\n'
     printf 'Files: *\n'
     printf 'Copyright: %s\n' "$(sed -n 's/^Copyright (c) //p' "$top/LICENSE")"
@@ -110,7 +110,7 @@ Section: mail
 Priority: optional
 Homepage: https://github.com/mattboll/hocus-owl
 Description: mail client for Gmail accounts, each account apart
- hocus-owl keeps a full copy of each account on this computer: a
+ Hocus Owl keeps a full copy of each account on this computer: a
  background process, started with the session, copies and keeps it up,
  and sends every change; the window and an MCP server for the user's own
  agents read the copy. Nothing is ever deleted on a server.

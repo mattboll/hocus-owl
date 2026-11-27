@@ -65,9 +65,9 @@ const WINDOWS_LEAVE: Duration = Duration::from_secs(10);
 
 const USAGE: &str = "usage: hocus-owl-daemon [--session]
 
-The background process of hocus-owl: it keeps the mail stores and writes them,
+The background process of Hocus Owl: it keeps the mail stores and writes them,
 alone. With --session, the user's service manager starts it, when it has
-hocus-owl's service.";
+hocus-owl.service.";
 
 fn main() -> ExitCode {
     // Before anything could replace the program.

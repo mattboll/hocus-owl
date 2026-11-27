@@ -213,7 +213,7 @@ async fn another_protocol_number_is_refused_with_its_words() {
         raw.line().await,
         Some(json!({"refused": {
             "code": "protocol",
-            "words": "The background process is another version of hocus-owl; restart it.",
+            "words": "The background process is another version of Hocus Owl; restart it.",
         }}))
     );
     assert_eq!(raw.line().await, None, "the connection is closed");
@@ -226,7 +226,7 @@ async fn another_protocol_number_is_refused_with_its_words() {
         raw.line().await,
         Some(json!({"refused": {
             "code": "protocol",
-            "words": "Another version of hocus-owl runs: restart your agent's session.",
+            "words": "Another version of Hocus Owl runs: restart your agent's session.",
         }}))
     );
 

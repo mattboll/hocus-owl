@@ -163,7 +163,7 @@ pub(crate) async fn retry(
 ) -> Result<Value, Problem> {
     only_the_user(
         peer,
-        "Agents do not send a refused gesture again: the user does, in hocus-owl's window.",
+        "Agents do not send a refused gesture again: the user does, in Hocus Owl's window.",
     )?;
     let (writer, allowed) = daemon.writer(id)?;
     let name = allowed.name.clone();
@@ -186,7 +186,7 @@ pub(crate) async fn drop_refused(
 ) -> Result<Value, Problem> {
     only_the_user(
         peer,
-        "Agents do not leave a refused gesture: the user does, in hocus-owl's window.",
+        "Agents do not leave a refused gesture: the user does, in Hocus Owl's window.",
     )?;
     let (writer, allowed) = daemon.writer(id)?;
     let name = allowed.name.clone();
@@ -232,7 +232,7 @@ async fn name_labels(
                     let day = owl_sync::local_day(until).ok_or_else(|| {
                         Problem::new(
                             owl_link::code::BAD_REQUEST,
-                            "until is not a time hocus-owl can bring mail back at.",
+                            "until is not a time Hocus Owl can bring mail back at.",
                         )
                     })?;
                     let root = own_name(daemon, id, writer, Own::Later).await?;

@@ -199,7 +199,7 @@ impl Signing {
             }
             None => {
                 return Err(bad(format!(
-                    "Which server does {address} sign in to? hocus-owl can find it from the \
+                    "Which server does {address} sign in to? Hocus Owl can find it from the \
                      address."
                 )));
             }
@@ -492,7 +492,7 @@ pub(crate) async fn reconnect(
 ) -> Result<Value, Problem> {
     only_the_user(
         peer,
-        "Agents cannot sign an account in: the user does, in hocus-owl's window.",
+        "Agents cannot sign an account in: the user does, in Hocus Owl's window.",
     )?;
     let settings = read(&daemon.config)
         .accounts

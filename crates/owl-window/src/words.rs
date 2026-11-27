@@ -87,7 +87,7 @@ mod tests {
         }
         assert_eq!(
             refusal(Lang::French, &Problem::new("new_code", "x")),
-            "hocus-owl n’a pas pu le faire."
+            "Hocus Owl n’a pas pu le faire."
         );
     }
 }

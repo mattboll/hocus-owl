@@ -22,7 +22,7 @@ const MOST_IMAGES_FROM: usize = 2_000;
 /// An account's name: a line people read.
 const LONGEST_NAME: usize = 100;
 
-const AGENTS_NO: &str = "Agents cannot change hocus-owl's settings: the user does, in its window.";
+const AGENTS_NO: &str = "Agents cannot change Hocus Owl's settings: the user does, in its window.";
 
 /// What `set_account` changes: those named.
 #[derive(Debug, Default)]

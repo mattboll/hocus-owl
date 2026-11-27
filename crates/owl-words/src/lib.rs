@@ -176,7 +176,7 @@ pub use catalogue::*;
 mod tests {
     use std::collections::BTreeSet;
 
-    use super::compile::{File, compile, french};
+    use super::compile::{File, compile, french, names_the_repository};
     use super::*;
 
     fn lookup<'a>(vars: &'a [(&'a str, &'a str)]) -> impl Fn(&str) -> Option<String> + 'a {
@@ -348,6 +348,57 @@ mod tests {
             ),
             "words/fr.toml: a.months has 1 items, words/en.toml 2"
         );
+    }
+
+    #[test]
+    fn the_build_stops_on_hocus_owl_in_a_text_but_as_the_command() {
+        let why = "says hocus-owl: the name is Hocus Owl (hocus-owl only as the command, \
+                   `hocus-owl status`)";
+        assert_eq!(
+            refused(
+                "[a]\nb = \"hocus-owl could not do it.\"\n",
+                "[a]\nb = \"Hocus Owl n’a pas pu le faire.\"\n"
+            ),
+            format!("words/en.toml: a.b {why}")
+        );
+        assert_eq!(
+            refused(
+                "[a]\nb = \"Remove {name} from Hocus Owl\"\n",
+                "[a]\nb = \"Retirer {name} de hocus-owl\"\n"
+            ),
+            format!("words/fr.toml: a.b {why}")
+        );
+        let plural = "[a]\nn = { one = \"{n} in Hocus-Owl\", other = \"{n} in Hocus Owl\" }\n";
+        assert_eq!(refused(plural, plural), format!("words/en.toml: a.n {why}"));
+        let list = "[a]\nl = [\"Hocus Owl\", \"hocus-owl’s\"]\n";
+        assert_eq!(refused(list, list), format!("words/en.toml: a.l {why}"));
+
+        for name in [
+            "hocus-owl",
+            "Hocus-Owl’s window",
+            "in hocus-owl.",
+            "(hocus-owl)",
+            "hocus-owl stopped",
+            "de hocus-owl : x",
+        ] {
+            assert!(names_the_repository(name), "{name}");
+        }
+        for command in [
+            "Hocus Owl",
+            "run hocus-owl status",
+            "hocus-owl mcp --agent NAME",
+            "hocus-owl check travail",
+            "hocus-owl --version",
+            "`hocus-owl` shows the window",
+            "hocus-owl-window",
+            "hocus-owl.desktop",
+            "~/.local/share/hocus-owl/travail",
+            "$XDG_RUNTIME_DIR/hocus-owl",
+        ] {
+            assert!(!names_the_repository(command), "{command}");
+        }
+        let fine = "[a]\nb = \"`hocus-owl status` follows Hocus Owl’s copy.\"\n";
+        assert!(compile(&files(fine, fine)).is_ok());
     }
 
     #[test]

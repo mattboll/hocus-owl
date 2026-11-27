@@ -792,7 +792,7 @@ async fn a_line_the_guard_refuses_is_never_written_and_the_account_is_in_error()
         .unwrap()
         .words
         .unwrap_or_default();
-    assert!(words.contains("a bug of hocus-owl"), "{words}");
+    assert!(words.contains("a bug of Hocus Owl"), "{words}");
     running.stop().await;
 }
 

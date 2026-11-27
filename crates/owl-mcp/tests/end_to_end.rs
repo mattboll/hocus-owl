@@ -27,7 +27,7 @@ const CLOSED: &str = "The account \"Perso\" is closed to agents: in its settings
                       that agents read nothing of it.";
 const APART: &str = "This conversation is set apart for agents in Travail: only its senders and \
                      dates can be seen. The user decides this in the account's settings.";
-const AGENTS_OFF: &str = "The user turned agents off in hocus-owl (\"Les agents (MCP)\"). Nothing \
+const AGENTS_OFF: &str = "The user turned agents off in Hocus Owl (\"Les agents (MCP)\"). Nothing \
                           can be read until they turn it back on.";
 
 /// 2018-01-01T00:00:00Z: S22's client's first year.

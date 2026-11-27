@@ -453,31 +453,31 @@ async fn each_refusal_in_words_and_the_limits() {
             "remove_label",
             json!({"account": "travail", "conversations": one, "label": "\\Inbox"}),
             "\"\\Inbox\" is not a label this gesture may set or remove: system labels, Gmail's \
-             own folders and hocus-owl's own labels are done by other gestures.",
+             own folders and Hocus Owl's own labels are done by other gestures.",
         ),
         (
             "add_label",
             json!({"account": "travail", "conversations": one, "label": "[Gmail]/Spam"}),
             "\"[Gmail]/Spam\" is not a label this gesture may set or remove: system labels, \
-             Gmail's own folders and hocus-owl's own labels are done by other gestures.",
+             Gmail's own folders and Hocus Owl's own labels are done by other gestures.",
         ),
         (
             "add_label",
             json!({"account": "travail", "conversations": one, "label": "Starred"}),
             "\"Starred\" is not a label this gesture may set or remove: system labels, Gmail's \
-             own folders and hocus-owl's own labels are done by other gestures.",
+             own folders and Hocus Owl's own labels are done by other gestures.",
         ),
         (
             "remove_label",
             json!({"account": "travail", "conversations": one, "label": MARK}),
             "\"Marqué important\" is not a label this gesture may set or remove: system labels, \
-             Gmail's own folders and hocus-owl's own labels are done by other gestures.",
+             Gmail's own folders and Hocus Owl's own labels are done by other gestures.",
         ),
         (
             "add_label",
             json!({"account": "travail", "conversations": one, "label": "Plus tard/2030-01-07"}),
             "\"Plus tard/2030-01-07\" is not a label this gesture may set or remove: system \
-             labels, Gmail's own folders and hocus-owl's own labels are done by other gestures.",
+             labels, Gmail's own folders and Hocus Owl's own labels are done by other gestures.",
         ),
         (
             "later",

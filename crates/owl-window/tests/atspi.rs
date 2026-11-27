@@ -345,7 +345,7 @@ async fn a_screen_reader_reads_the_list_the_reader_and_what_at_spi_drops() {
             .unwrap_or_else(|| panic!("no line starting {start:?} in:\n{tree}"))
             .to_owned()
     };
-    line("frame | hocus-owl, Travail");
+    line("frame | Hocus Owl, Travail");
     let list = line("list box | Boîte de réception, Travail, ");
     // Its place among the conversations: "4 sur 18".
     let selected = line(&format!("list item | Hélène Vauquois, {SUBJECT}"));

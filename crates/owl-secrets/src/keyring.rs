@@ -37,7 +37,7 @@ impl fmt::Display for KeyringError {
                  app passwords cannot be kept or read without one",
             ),
             KeyringError::Locked => f.write_str(
-                "The keyring is locked: unlock it to let hocus-owl read its app passwords",
+                "The keyring is locked: unlock it to let Hocus Owl read its app passwords",
             ),
             KeyringError::Failed(why) => write!(f, "The keyring did not answer as expected: {why}"),
         }
@@ -127,7 +127,7 @@ impl Keyring {
         account: &AccountId,
         password: &Secret,
     ) -> Result<(), KeyringError> {
-        let label = format!("hocus-owl: {account} (app password)");
+        let label = format!("Hocus Owl: {account} (app password)");
         let secret = oo7::Secret::text(password.expose());
         let result = async {
             self.collection()

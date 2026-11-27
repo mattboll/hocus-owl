@@ -176,7 +176,7 @@ impl Store {
     /// names: those it may remove, on Gmail, once `STATUS` says they are
     /// empty (section 12, "Safety", case 1).
     pub fn own_later_past(&self, today: &str) -> Result<Vec<String>, StoreError> {
-        let err = StoreError::sqlite("reading hocus-owl's own labels");
+        let err = StoreError::sqlite("reading Hocus Owl's own labels");
         let mut statement = self
             .db
             .prepare(
@@ -198,7 +198,7 @@ impl Store {
         let names: Vec<String> = statement
             .query_map([], |r| r.get(0))
             .and_then(|rows| rows.collect())
-            .map_err(StoreError::sqlite("reading hocus-owl's own labels"))?;
+            .map_err(StoreError::sqlite("reading Hocus Owl's own labels"))?;
         Ok(names
             .into_iter()
             .filter(|name| later_day(name).is_some_and(|day| day < today))
@@ -211,7 +211,7 @@ impl Store {
         self.db
             .execute("DELETE FROM own_labels WHERE name = ?1", params![name])
             .map(drop)
-            .map_err(StoreError::sqlite("forgetting one of hocus-owl's labels"))
+            .map_err(StoreError::sqlite("forgetting one of Hocus Owl's labels"))
     }
 }
 

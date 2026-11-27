@@ -95,7 +95,7 @@ pub(crate) async fn try_sign_in(
 ) -> Result<TrySignInAnswer, Problem> {
     only_the_user(
         peer,
-        "Agents cannot add an account: the user does, in hocus-owl's window.",
+        "Agents cannot add an account: the user does, in Hocus Owl's window.",
     )?;
     let attempts = &daemon.attempts;
     let n = attempts.next.fetch_add(1, Ordering::Relaxed) + 1;
@@ -178,7 +178,7 @@ pub(crate) async fn try_sign_in(
 pub(crate) fn forget(daemon: &Daemon, peer: &Peer, n: u64) -> Result<DoneAnswer, Problem> {
     only_the_user(
         peer,
-        "Agents cannot add an account: the user does, in hocus-owl's window.",
+        "Agents cannot add an account: the user does, in Hocus Owl's window.",
     )?;
     if let Some(held) = daemon.attempts.take(n, peer) {
         held.task.abort();
@@ -203,7 +203,7 @@ pub(crate) async fn add_from_attempt(
 ) -> Result<AddAccountAnswer, Problem> {
     only_the_user(
         peer,
-        "Agents cannot add an account: the user does, in hocus-owl's window.",
+        "Agents cannot add an account: the user does, in Hocus Owl's window.",
     )?;
     let Some(mut held) = daemon.attempts.take(n, peer) else {
         return Err(Problem::new(

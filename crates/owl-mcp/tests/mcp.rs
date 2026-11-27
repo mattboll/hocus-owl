@@ -95,6 +95,10 @@ async fn the_tools_are_sixteen_none_that_sends_deletes_or_trashes() {
     let bench = Bench::new();
     let mcp = start_mcp(&bench).await;
     let info = mcp.client().peer_info().expect("the server's info");
+    assert_eq!(
+        info.server_info.as_ref().map(|s| s.name.as_str()),
+        Some("Hocus Owl")
+    );
     assert_eq!(info.instructions.as_deref(), Some(owl_mcp::INSTRUCTIONS));
     assert!(
         owl_mcp::INSTRUCTIONS.ends_with(

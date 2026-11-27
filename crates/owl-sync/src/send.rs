@@ -396,7 +396,7 @@ impl<'s, S: Storage> Sender<'s, S> {
                 error.unwrap_or(CopyError::Unusable("a record sent back without a reason"))
             }
             Stop::Uncertain(error) => {
-                let words = format!("hocus-owl could not tell whether {} did it", server.service);
+                let words = format!("Hocus Owl could not tell whether {} did it", server.service);
                 let gave_up = self
                     .store(move |s| {
                         s.uncertain(id)?;
@@ -418,8 +418,8 @@ impl<'s, S: Storage> Sender<'s, S> {
                 error
             }
             Stop::Bug(error) => {
-                tracing::error!(record = id.0, %error, "a gesture hocus-owl would not send");
-                let words = format!("hocus-owl did not send this: {error}");
+                tracing::error!(record = id.0, %error, "a gesture Hocus Owl would not send");
+                let words = format!("Hocus Owl did not send this: {error}");
                 let _ = session.said();
                 if let Err(e) = self.store(move |s| s.give_up(id, &words)).await {
                     return e;
@@ -938,7 +938,7 @@ impl<'s, S: Storage> Sender<'s, S> {
                     None => {
                         for i in &members {
                             runs[*i].result = Some(TargetResult::Refused(
-                                "hocus-owl cannot name this day's folder on this server".to_owned(),
+                                "Hocus Owl cannot name this day's folder on this server".to_owned(),
                             ));
                         }
                         continue;

@@ -72,7 +72,7 @@ impl Problem {
     pub fn protocol() -> Problem {
         Problem::new(
             code::PROTOCOL,
-            "The background process is another version of hocus-owl; restart it.",
+            "The background process is another version of Hocus Owl; restart it.",
         )
     }
 
@@ -81,7 +81,7 @@ impl Problem {
     pub fn protocol_for_agent() -> Problem {
         Problem::new(
             code::PROTOCOL,
-            "Another version of hocus-owl runs: restart your agent's session.",
+            "Another version of Hocus Owl runs: restart your agent's session.",
         )
     }
 }
@@ -1123,7 +1123,7 @@ impl ClientLine {
                     code::UNKNOWN_REQUEST,
                     format!(
                         "The background process does not know the request \"{name}\": it may be \
-                         an older version of hocus-owl."
+                         an older version of Hocus Owl."
                     ),
                 ),
             });

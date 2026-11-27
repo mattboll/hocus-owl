@@ -775,7 +775,7 @@ fn own_label(db: &Connection, label: &str) -> Result<bool, StoreError> {
         params![label],
         |r| r.get(0),
     )
-    .map_err(StoreError::sqlite("reading hocus-owl's own labels"))
+    .map_err(StoreError::sqlite("reading Hocus Owl's own labels"))
 }
 
 /// The label a Plus tard or a mark sets, kept among hocus-owl's own the
@@ -785,7 +785,7 @@ fn own_label(db: &Connection, label: &str) -> Result<bool, StoreError> {
 /// days it created (section 12, "Safety"). A keyword (`$Important`) is no
 /// label to own.
 fn claim(tx: &Transaction<'_>, kind: GestureKind, label: &str) -> Result<(), StoreError> {
-    let err = StoreError::sqlite("keeping hocus-owl's own labels");
+    let err = StoreError::sqlite("keeping Hocus Owl's own labels");
     let owned = match kind {
         GestureKind::Later => "later",
         GestureKind::MarkImportant if !label.starts_with('$') => "mark",
@@ -809,7 +809,7 @@ fn claim(tx: &Transaction<'_>, kind: GestureKind, label: &str) -> Result<(), Sto
         params![label, owned, crate::store::now()],
     )
     .map(|_| ())
-    .map_err(StoreError::sqlite("keeping hocus-owl's own labels"))
+    .map_err(StoreError::sqlite("keeping Hocus Owl's own labels"))
 }
 
 /// The undo of a record sent or on its way, written in `tx`: for each

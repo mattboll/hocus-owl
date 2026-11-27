@@ -1,6 +1,6 @@
 [Desktop Entry]
 Type=Application
-Name=hocus-owl
+Name=Hocus Owl
 Comment=Keeps the mail and the owl in the tray
 Comment[fr]=Garde le courrier et la chouette dans la barre
 Exec=/usr/libexec/hocus-owl/hocus-owl-daemon --session

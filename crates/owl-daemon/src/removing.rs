@@ -17,7 +17,7 @@ use serde_json::Value;
 use crate::code;
 use crate::daemon::{Daemon, answer, no_such_account, only_the_user, read};
 
-const AGENTS_NO: &str = "Agents cannot remove an account: the user does, in hocus-owl's settings.";
+const AGENTS_NO: &str = "Agents cannot remove an account: the user does, in Hocus Owl's settings.";
 
 /// `remove_account`.
 pub(crate) async fn remove_account(
@@ -54,9 +54,9 @@ pub(crate) async fn remove_account(
     };
     let name = &settings.name;
     let mut words = if keep {
-        format!("{name} is removed from hocus-owl; its copy stays here, read-only.")
+        format!("{name} is removed from Hocus Owl; its copy stays here, read-only.")
     } else {
-        format!("{name} is removed from hocus-owl, and its copy erased from this computer.")
+        format!("{name} is removed from Hocus Owl, and its copy erased from this computer.")
     };
     if let Err(e) = forgot {
         words.push_str(&format!(

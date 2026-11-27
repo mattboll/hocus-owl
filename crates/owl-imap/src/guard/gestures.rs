@@ -170,7 +170,7 @@ impl State {
                     return Err(refuse("a CREATE with parameters"));
                 }
                 if !rules.creatable.contains(&name) && rules.later_day(&name).is_none() {
-                    return Err(refuse("a CREATE of a name hocus-owl does not own"));
+                    return Err(refuse("a CREATE of a name Hocus Owl does not own"));
                 }
             }
             "DELETE" => {
@@ -182,7 +182,7 @@ impl State {
                     return Err(refuse("a DELETE on a plain server, where it deletes mail"));
                 }
                 if rules.later_day(&name).is_none() || !rules.created.contains(&name) {
-                    return Err(refuse("a DELETE of a label hocus-owl did not create"));
+                    return Err(refuse("a DELETE of a label Hocus Owl did not create"));
                 }
                 if status.as_deref() != Some(name.as_str()) {
                     return Err(refuse("a DELETE without its STATUS just before"));

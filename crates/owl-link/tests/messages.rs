@@ -880,7 +880,7 @@ fn another_protocol_number_is_refused_in_plain_words() {
     assert_eq!(refused.code, "protocol");
     assert_eq!(
         refused.words,
-        "The background process is another version of hocus-owl; restart it."
+        "The background process is another version of Hocus Owl; restart it."
     );
     let not_hello = ClientLine::parse_hello(r#"{"id": 1, "req": "status"}"#).unwrap_err();
     assert_eq!(not_hello.code, "hello_first");

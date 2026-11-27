@@ -6,7 +6,8 @@
 //! against it, both the same keys, the same placeholders, the same kind of
 //! entry; a plural gives both its forms in both files. French typography
 //! (narrow no-break spaces) is applied here, so the files are written with
-//! plain spaces.
+//! plain spaces. The name a text says is Hocus Owl: `hocus-owl` only as
+//! the command (opening.md, section 1).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
@@ -20,6 +21,14 @@ const FORMS: [&str; 2] = ["one", "other"];
 
 /// Narrow no-break space, French's before `: ; ! ? » %` and after `«`.
 const NARROW: char = '\u{202F}';
+
+/// The repository's name, which the command, the programs and the folders
+/// keep; people read Hocus Owl.
+const REPOSITORY: &str = "hocus-owl";
+
+/// What follows `hocus-owl` in a text that gives the command: its
+/// commands, as its usage lists them.
+const COMMANDS: [&str; 6] = ["status", "check", "mcp", "mailto:", "--version", "--help"];
 
 /// One catalogue file: its name for messages (`words/fr.toml`) and text.
 pub struct File {
@@ -84,6 +93,42 @@ impl Said {
             Said::List(_) => "a list",
         }
     }
+
+    /// Each text it holds: a text's one, a plural's forms, a list's items.
+    fn texts(&self) -> Vec<&str> {
+        match self {
+            Said::Text(t) => vec![t.as_str()],
+            Said::Plural(p) => p.values().map(String::as_str).collect(),
+            Said::List(l) => l.iter().map(String::as_str).collect(),
+        }
+    }
+}
+
+/// Whether `text` says `hocus-owl` as a name, in any case: not the command
+/// (`hocus-owl status`, `` `hocus-owl` ``), a program (`hocus-owl-window`),
+/// a file (`hocus-owl.desktop`) or a folder (`~/.config/hocus-owl/`).
+pub fn names_the_repository(text: &str) -> bool {
+    // ASCII's lower case keeps every offset.
+    let lower = text.to_ascii_lowercase();
+    lower.match_indices(REPOSITORY).any(|(at, _)| {
+        let part_of = |c: char| c.is_alphanumeric() || matches!(c, '-' | '_' | '/' | '.');
+        match lower[..at].chars().next_back() {
+            // Code: the command written as such.
+            Some('`') => return false,
+            Some(c) if part_of(c) => return false,
+            _ => {}
+        }
+        let after = &lower[at + REPOSITORY.len()..];
+        let mut next = after.chars();
+        match next.next() {
+            Some(c) if c.is_alphanumeric() || matches!(c, '-' | '_' | '/') => false,
+            Some('.') => !next.next().is_some_and(char::is_alphanumeric),
+            Some(' ') => !COMMANDS
+                .iter()
+                .any(|command| after[1..].starts_with(command)),
+            _ => true,
+        }
+    })
 }
 
 /// Whether a table is a plural's forms rather than a section: its keys
@@ -187,6 +232,15 @@ fn module(
                     s.kind(),
                     all[0].kind(),
                     file(0)
+                ));
+            }
+        }
+        for (lang, s) in all.iter().enumerate() {
+            if s.texts().into_iter().any(names_the_repository) {
+                return Err(format!(
+                    "{}: {at} says {REPOSITORY}: the name is Hocus Owl ({REPOSITORY} only as \
+                     the command, `{REPOSITORY} status`)",
+                    file(lang)
                 ));
             }
         }

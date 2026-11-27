@@ -150,8 +150,8 @@ fn a_newer_store_is_refused() {
     assert!(matches!(refused, OpenError::Newer { .. }), "{refused:?}");
     let words = refused.to_string();
     assert!(
-        words.contains("written by a newer version of hocus-owl")
-            && words.contains("Update hocus-owl"),
+        words.contains("written by a newer version of Hocus Owl")
+            && words.contains("Update Hocus Owl"),
         "{words}"
     );
     let refused = Reader::open(&bench.dir, &bench.account).unwrap_err();
