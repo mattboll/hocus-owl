@@ -1,5 +1,6 @@
-//! The SMTP connection (writing.md, sections 6 and 12): implicit TLS, never
-//! without; `AUTH XOAUTH2` or `AUTH PLAIN`; lettre 0.11's
+//! The SMTP connection (writing.md, sections 6 and 12; opening.md section
+//! 3.2): TLS from the first byte (465) or after `STARTTLS` (587), never
+//! without; `AUTH XOAUTH2` or `AUTH PLAIN`, only as offered; lettre 0.11's
 //! `AsyncSmtpConnection` over our own stream (`connect_with_transport`),
 //! its steps driven one by one (`MAIL`, each `RCPT`, `DATA`, the message),
 //! so the sender knows which step a failure follows, and whether the
@@ -21,4 +22,4 @@ mod stream;
 
 pub use error::{Error, Kind, Result};
 pub use guard::Submission;
-pub use session::{Credentials, Reply, Server, SmtpSession, Timeouts, connect};
+pub use session::{Credentials, Reply, Security, Server, SmtpSession, Timeouts, connect};

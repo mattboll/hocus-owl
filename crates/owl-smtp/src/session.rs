@@ -1,7 +1,12 @@
-//! One submission's session (writing.md section 6): TCP, TLS from the first
-//! byte (465), lettre's `AsyncSmtpConnection` over the guarded stream,
-//! `AUTH`, then the steps the sender drives one by one, each within its
-//! time. One message per session, closed by `QUIT`.
+//! One submission's session (writing.md section 6, opening.md section 3.2):
+//! TCP, TLS from the first byte (465) or after `STARTTLS` (587), lettre's
+//! `AsyncSmtpConnection` over the guarded stream, `AUTH`, then the steps
+//! the sender drives one by one, each within its time. One message per
+//! session, closed by `QUIT`.
+//!
+//! lettre's own `STARTTLS` needs one of its TLS features, which are not
+//! ours: the session sends it as a command and does the handshake itself,
+//! on the link under lettre, between two of its commands.
 
 use std::future::Future;
 use std::net::{Ipv4Addr, SocketAddr};
@@ -21,7 +26,7 @@ use crate::error::{Error, Kind, Result};
 use crate::guard::{Guard, Submission};
 use owl_net::Heard;
 
-use crate::stream::{Guarded, Shared};
+use crate::stream::{Guarded, Link, Shared, SharedLink};
 
 /// How long each step may go without a byte moving before the link counts
 /// as dead.
@@ -45,11 +50,25 @@ impl Default for Timeouts {
     }
 }
 
-/// Where a submission goes: implicit TLS, never without.
+/// How a submission server's TLS begins: never without it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Security {
+    /// From the first byte (465, RFC 8314).
+    Implicit,
+    /// After `STARTTLS` (587, RFC 3207): offered and done, or nothing is
+    /// sent.
+    StartTls,
+}
+
+/// The port submission over `STARTTLS` listens on (RFC 6409).
+const SUBMISSION_PORT: u16 = 587;
+
+/// Where a submission goes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Server {
     host: String,
     port: u16,
+    security: Security,
     /// Only this certificate (DER), instead of the system's: the bench's
     /// responder.
     only: Option<Vec<u8>>,
@@ -66,15 +85,51 @@ impl Server {
         Server {
             host: host.into(),
             port,
+            security: Security::Implicit,
             only: None,
             through: None,
             timeouts: Timeouts::default(),
         }
     }
 
+    /// A submission server whose TLS begins with `STARTTLS`.
+    pub fn starttls(host: impl Into<String>, port: u16) -> Server {
+        Server {
+            security: Security::StartTls,
+            ..Server::tls(host, port)
+        }
+    }
+
+    /// A plain account's `smtp = "host:port"` (opening.md section 3.2):
+    /// `STARTTLS` on 587, TLS from the first byte on any other port, as RFC
+    /// 8314 prefers.
+    pub fn at(host: impl Into<String>, port: u16) -> Server {
+        match port {
+            SUBMISSION_PORT => Server::starttls(host, port),
+            _ => Server::tls(host, port),
+        }
+    }
+
     /// Gmail's: `smtp.gmail.com:465`.
     pub fn gmail() -> Server {
         Server::tls("smtp.gmail.com", 465)
+    }
+
+    /// The same server and TLS, reached at `addr` instead, trusting
+    /// `certificate` (DER) alone: the tests' responder, standing for it.
+    pub fn standing_in(&self, addr: SocketAddr, certificate: Vec<u8>) -> Server {
+        Server {
+            host: addr.ip().to_string(),
+            port: addr.port(),
+            security: self.security,
+            only: Some(certificate),
+            through: None,
+            timeouts: self.timeouts,
+        }
+    }
+
+    pub fn security(&self) -> Security {
+        self.security
     }
 
     /// Verified by `certificate` (DER) alone: the bench's responder.
@@ -137,8 +192,9 @@ impl std::fmt::Debug for SmtpSession {
     }
 }
 
-/// Connects over implicit TLS, reads the greeting, says `EHLO` and signs
-/// in: a session for `record` alone, its guard counting in `wire`.
+/// Connects, reads the greeting, says `EHLO`, has TLS (from the first byte,
+/// or by `STARTTLS` and `EHLO` again) and signs in: a session for `record`
+/// alone, its guard counting in `wire`.
 pub async fn connect(
     server: &Server,
     credentials: &Credentials<'_>,
@@ -169,20 +225,20 @@ pub async fn connect(
         None => owl_net::system(),
     }
     .ok_or(Error::new(Kind::Certificate, DURING))?;
-    let tls = timeout(within, TlsConnector::from(config).connect(name, tcp))
-        .await
-        .map_err(|_| Error::new(Kind::DeadLink, DURING))?
-        .map_err(|e| Error::new(tls_kind(&e), DURING))?;
-    let guard = Shared::new(Guard::new(wire.clone(), record, true));
+    let connector = TlsConnector::from(config);
+    let link = match server.security {
+        Security::Implicit => Link::Tls(Box::new(handshake(&connector, name.clone(), tcp, within).await?)),
+        Security::StartTls => Link::Plain(tcp),
+    };
+    let link = SharedLink::new(link);
+    let tls_now = server.security == Security::Implicit;
+    let guard = Shared::new(Guard::new(wire.clone(), record, tls_now));
     let progress = Heard::new();
-    let stream = Guarded::new(tls, guard.clone(), progress.clone());
-    // Never the machine's name (CONT-39): the address literal every
-    // client may use.
-    let hello = ClientId::Ipv4(Ipv4Addr::LOCALHOST);
+    let stream = Guarded::new(link.clone(), guard.clone(), progress.clone());
     let conn = within_time(
         &progress,
         within,
-        AsyncSmtpConnection::connect_with_transport(Box::new(stream), &hello),
+        AsyncSmtpConnection::connect_with_transport(Box::new(stream), &HELLO),
     )
     .await
     .ok_or(Error::new(Kind::DeadLink, DURING))?
@@ -193,8 +249,29 @@ pub async fn connect(
         progress,
         timeouts: server.timeouts,
     };
+    if server.security == Security::StartTls {
+        session.start_tls(&link, &connector, name, within).await?;
+    }
     session.sign_in(credentials).await?;
     Ok(session)
+}
+
+/// Never the machine's name (CONT-39): the address literal every client
+/// may use.
+const HELLO: ClientId = ClientId::Ipv4(Ipv4Addr::LOCALHOST);
+
+/// TLS over `tcp`, within `within`.
+async fn handshake(
+    connector: &TlsConnector,
+    name: ServerName<'static>,
+    tcp: TcpStream,
+    within: Duration,
+) -> Result<tokio_rustls::client::TlsStream<TcpStream>> {
+    const DURING: &str = "connect";
+    timeout(within, connector.connect(name, tcp))
+        .await
+        .map_err(|_| Error::new(Kind::DeadLink, DURING))?
+        .map_err(|e| Error::new(tls_kind(&e), DURING))
 }
 
 impl SmtpSession {
@@ -251,8 +328,63 @@ impl SmtpSession {
         self.command("raw", line).await
     }
 
+    /// `STARTTLS`, offered and answered `220`, then the handshake on the
+    /// link under lettre, then `EHLO` again (RFC 3207), what the server
+    /// offered in clear forgotten. Anything else ends the session: nothing
+    /// is sent without TLS.
+    async fn start_tls(
+        &mut self,
+        link: &SharedLink,
+        connector: &TlsConnector,
+        name: ServerName<'static>,
+        within: Duration,
+    ) -> Result<()> {
+        const DURING: &str = "STARTTLS";
+        if !self.guard.lock().offers_starttls() {
+            return Err(Error::new(Kind::NoStartTls, DURING));
+        }
+        let go = match self.command(DURING, "STARTTLS").await {
+            Ok(reply) => reply,
+            Err(e) => {
+                return Err(match e.kind() {
+                    Kind::Transient { .. } | Kind::Permanent { .. } => {
+                        let words = e.words().map(str::to_owned);
+                        Error::new(Kind::NoStartTls, DURING).with_words(words)
+                    }
+                    _ => e,
+                });
+            }
+        };
+        if go.code != 220 {
+            return Err(Error::new(Kind::NoStartTls, DURING).with_words(Some(go.words)));
+        }
+        if !self.guard.lock().tls_up() {
+            // Bytes in clear after the go-ahead: never taken as TLS's.
+            return Err(Error::new(Kind::Tls, DURING));
+        }
+        let tcp = link
+            .take_plain()
+            .ok_or(Error::new(Kind::Misuse("STARTTLS on a link not in clear"), DURING))?;
+        let tls = handshake(connector, name, tcp, within).await?;
+        link.set_tls(tls);
+        let hello = format!("EHLO {HELLO}");
+        let reply = self.command("EHLO", &hello).await?;
+        if !(200..300).contains(&reply.code) {
+            return Err(Error::new(Kind::Unreadable, "EHLO"));
+        }
+        Ok(())
+    }
+
     async fn sign_in(&mut self, credentials: &Credentials<'_>) -> Result<()> {
         const DURING: &str = "AUTH";
+        let mechanism = match credentials {
+            Credentials::XOAuth2 { .. } => "XOAUTH2",
+            Credentials::Plain { .. } => "PLAIN",
+        };
+        if !self.guard.lock().offers_auth(mechanism) {
+            // Never tried: a refusal would say the password is wrong.
+            return Err(Error::new(Kind::NoMechanism(mechanism), DURING));
+        }
         let base64 = |text: String| base64::engine::general_purpose::STANDARD.encode(text);
         let line = match credentials {
             Credentials::XOAuth2 { user, token } => {
