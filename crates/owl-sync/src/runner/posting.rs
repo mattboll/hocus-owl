@@ -1,6 +1,7 @@
 //! The outbox's sender (writing.md section 6), one per account, beside
 //! *work* and *watch*: never on their connections for SMTP, which has its
-//! own session for each message, but on *work*'s to look in All Mail.
+//! own session for each message, but on *work*'s to look where the server
+//! files what it sends.
 //!
 //! Two loops, each reading the outbox when the post rings or something it
 //! waits for comes due, on the monotonic clock:
@@ -11,11 +12,16 @@
 //!   (SYNC-23); `deferred` sent again after its own backoff, `rejected`
 //!   after 24 hours. Without a connection or a sign-in, `queued` waits on
 //!   the account's backoff.
-//! - *Settling* (Gmail, which files the copy itself: SYNC-11): `accepted`
-//!   and `checking` looked for in All Mail by Message-ID every
+//! - *Settling*: where the server files the copy itself (Gmail, a plain
+//!   server seen doing it: SYNC-11), `accepted` and `checking` looked for
+//!   by Message-ID (in All Mail, in a plain server's Sent) every
 //!   `check_every`, and found by the catch-up too; `unknown` is `checking`
-//!   at once, and `not_found` after `check_for` without it. Never sent
-//!   again by itself (SYNC-20).
+//!   at once, and `not_found` after `check_for` without it. Where the
+//!   account appends its own copy (`ClientSaves`), the gestures' sender
+//!   appends it once `accepted` (`send/copies.rs`); one the server refused
+//!   goes again after its backoff (SYNC-22); and `unknown` asks the user
+//!   at once: nothing there can tell whether it left. Never sent again by
+//!   itself (SYNC-20).
 //!
 //! At its start, an entry left `submitting` (a stop cut its session) is
 //! `unknown`.
@@ -41,10 +47,22 @@ struct Deferral {
     backoff: Backoff,
 }
 
-/// An entry looked for in All Mail.
+/// An entry looked for where its server files its copy.
 struct Looking {
     since: Instant,
     next: Instant,
+}
+
+/// A copy in Envoyés the server refused: not appended again before
+/// `next`, the account's backoff between its tries (SYNC-22).
+pub(super) struct CopyWait {
+    next: Instant,
+    backoff: Backoff,
+}
+
+/// Whether a copy, in `copy`, is one the account appends itself.
+fn appended_here(copy: SentCopy) -> bool {
+    matches!(copy, SentCopy::Pending | SentCopy::Appending)
 }
 
 /// What *leaving* keeps between its rounds.
@@ -320,6 +338,10 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
                         // *Settling* takes it from here.
                         self.post.ring();
                     }
+                    if to == OutboxState::Accepted && appended_here(entry.sent_copy) {
+                        // The gestures' sender appends its copy.
+                        self.outbox.ring();
+                    }
                     return Ok(());
                 }
             }
@@ -374,7 +396,9 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
         }
     }
 
-    /// One round of *settling*: every entry whose look is due is looked for.
+    /// One round of *settling*: every entry whose look is due is looked for;
+    /// a copy refused is handed to the gestures' sender again when its
+    /// time comes.
     async fn settle(
         &self,
         looking: &mut HashMap<OutboxId, Looking>,
@@ -386,13 +410,30 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
                 e.id == *id && matches!(e.state, OutboxState::Accepted | OutboxState::Checking)
             })
         });
+        self.copy_waits().retain(|id, _| {
+            entries
+                .iter()
+                .any(|e| e.id == *id && appended_here(e.sent_copy))
+        });
         let mut until: Option<Instant> = None;
         let mut soon = |at: Instant| until = Some(until.map_or(at, |u| u.min(at)));
         for entry in entries {
             let id = entry.id;
             let mut state = entry.state;
+            if appended_here(entry.sent_copy) {
+                // The account appends its own copy: an `unknown` cannot be
+                // looked for, and the user is asked at once; an `accepted`
+                // one's copy is the gestures' sender's.
+                if state == OutboxState::Accepted
+                    && let Some(at) = self.copy_waiting(id)
+                {
+                    soon(at);
+                }
+                continue;
+            }
             if state == OutboxState::Unknown {
-                // Gmail keeps what it was given: looked for, never resent.
+                // The server keeps what it was given: looked for, never
+                // resent.
                 if !move_to(&self.storage, id, OutboxState::Checking, None).await? {
                     continue;
                 }
@@ -431,7 +472,7 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
                 Looked::Missing
                     if state == OutboxState::Checking && now >= look.since + sched.check_for =>
                 {
-                    tracing::info!(entry = id.0, "not found in All Mail: the user chooses");
+                    tracing::info!(entry = id.0, "not found where it is filed: the user chooses");
                     looking.remove(&id);
                     move_to(&self.storage, id, OutboxState::NotFound, None).await?;
                 }
@@ -441,18 +482,60 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
         Ok(until)
     }
 
-    /// Its copy is in All Mail: sent.
+    /// Its copy is where the server files it: sent.
     async fn found(&self, id: OutboxId) -> Result<(), CopyError> {
-        if move_to(&self.storage, id, OutboxState::Sent, None).await? {
-            tracing::info!(entry = id.0, "sent: its copy is in All Mail");
-            self.storage
-                .run(move |s| s.set_sent_copy(id, SentCopy::Found))
-                .await?
-                .map_err(|e| match e {
-                    owl_store::DraftError::Store(e) => CopyError::Store(e),
-                    _ => CopyError::Unusable("an outbox entry's copy"),
-                })?;
+        match self
+            .storage
+            .run(move |s| s.outbox_sent(id, SentCopy::Found))
+            .await?
+        {
+            Ok(_) => {
+                tracing::info!(entry = id.0, "sent: its copy is where the server files it");
+                Ok(())
+            }
+            Err(owl_store::DraftError::Store(e)) => Err(CopyError::Store(e)),
+            Err(e) => {
+                tracing::info!(entry = id.0, error = %e, "the entry moved meanwhile");
+                Ok(())
+            }
         }
-        Ok(())
+    }
+
+    pub(super) fn copy_waits(&self) -> std::sync::MutexGuard<'_, HashMap<OutboxId, CopyWait>> {
+        self.copy_waits.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Whether the copy of `id` may be appended now: not before its time
+    /// once the server refused it.
+    pub(super) fn copy_due(&self, id: OutboxId) -> bool {
+        self.copy_waits()
+            .get(&id)
+            .is_none_or(|wait| Instant::now() >= wait.next)
+    }
+
+    /// The server refused the copy of `id`: not again before the account's
+    /// backoff, from 2 s doubling to 5 minutes.
+    pub(super) fn copy_refused(&self, id: OutboxId) {
+        let sched = *self.schedule();
+        let mut waits = self.copy_waits();
+        let wait = waits.entry(id).or_insert_with(|| CopyWait {
+            next: Instant::now(),
+            backoff: Backoff::new(&sched),
+        });
+        wait.next = Instant::now() + wait.backoff.next(Duration::ZERO);
+    }
+
+    /// When the refused copy of `id` may go again; `None` once it may.
+    /// Its time come, the gestures' sender is rung for it, once.
+    fn copy_waiting(&self, id: OutboxId) -> Option<Instant> {
+        let mut waits = self.copy_waits();
+        let next = waits.get(&id)?.next;
+        if Instant::now() < next {
+            return Some(next);
+        }
+        waits.remove(&id);
+        drop(waits);
+        self.outbox.ring();
+        None
     }
 }

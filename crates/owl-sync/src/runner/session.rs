@@ -245,11 +245,24 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
             return Next::LogOut(End::Again);
         }
         let Conn::Gestures(session, owned) = &mut live.session else {
-            let waiting = self.storage.run(|s| s.to_send()).await;
+            let waiting = self
+                .storage
+                .run(|s| Ok::<_, owl_store::StoreError>((s.to_send()?, s.outbox()?)))
+                .await;
             w.send_due = false;
             return match waiting {
-                Ok(Ok(list)) if !list.is_empty() => {
-                    tracing::info!("records wait: connecting again to send them");
+                Ok(Ok((records, entries)))
+                    if !records.is_empty()
+                        || entries.iter().any(|e| {
+                            e.state == owl_types::OutboxState::Accepted
+                                && matches!(
+                                    e.sent_copy,
+                                    owl_types::SentCopy::Pending | owl_types::SentCopy::Appending
+                                )
+                                && self.copy_due(e.id)
+                        }) =>
+                {
+                    tracing::info!("records or copies wait: connecting again to send them");
                     w.planned = true;
                     Next::LogOut(End::Again)
                 }
@@ -348,7 +361,7 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
         }
     }
 
-    /// The sent messages looked for in All Mail.
+    /// The sent messages looked for where the server files them.
     async fn serve_lookups(&self, w: &mut Work, live: &mut Live<'_, S, C>) -> Next {
         let served = tokio::select! {
             served = self.lookups.serve(&self.storage, live.session.read()) => Some(served),

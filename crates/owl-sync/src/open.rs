@@ -248,6 +248,17 @@ impl<S: SignIn> Opener<S> {
             goa_account: self.account.goa_account.as_deref(),
         };
         match self.sign_in.credentials(&who).await {
+            // The keyring keeps the password, its item named by the
+            // address; the account's `user`, when set, is the name it goes
+            // with (opening.md section 3.3).
+            SignInOutcome::Credentials(Credentials::AppPassword { password, .. })
+                if !self.account.user.trim().is_empty() =>
+            {
+                Ok(Credentials::AppPassword {
+                    user: self.account.sign_in_user().to_owned(),
+                    password,
+                })
+            }
             SignInOutcome::Credentials(credentials) => Ok(credentials),
             SignInOutcome::NeedsSignIn { words } => Err(Stopped::NeedsSignIn { words }),
             SignInOutcome::Unavailable { words } => Err(Stopped::Unavailable { words }),

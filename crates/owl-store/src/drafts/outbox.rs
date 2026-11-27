@@ -256,8 +256,9 @@ impl Store {
 
     /// The account's plain server files its own copy of what it sends (two
     /// in Sent after one send, SYNC-11): `server` from now on, and the
-    /// entries whose copy was still to append are looked for instead. The
-    /// extra copy stays where it is.
+    /// entries whose copy was still to append, or perhaps appended, are
+    /// looked for instead: the server's own is there. An extra copy stays
+    /// where it is.
     pub fn server_files_copies(&mut self) -> Result<(), StoreError> {
         let err = StoreError::sqlite;
         let tx = self
@@ -272,7 +273,8 @@ impl Store {
         let waiting: Vec<(i64, i64)> = tx
             .prepare(
                 "SELECT id, draft FROM outbox
-                 WHERE sent_copy = 'pending' AND state NOT IN ('sent', 'cancelled')",
+                 WHERE sent_copy IN ('pending', 'appending')
+                   AND state NOT IN ('sent', 'cancelled')",
             )
             .and_then(|mut s| s.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect())
             .map_err(err("listing the copies to append"))?;
