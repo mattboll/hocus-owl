@@ -4,7 +4,138 @@
 //! GNOME accounts, the private keyring. Each request in order, nothing
 //! written before "Suivant", a sheet closed at step 2 leaving no trace,
 //! each refusal in the catalogue's words, "Pas maintenant" leaving the
-//! copy waiting with its banner, a refused sign-in mended both ways.
+//! copy waiting with its banner, a refused sign-in mended both ways. "Un
+//! serveur de courrier" on a plain Dovecot with the SMTP responder and a
+//! test's DNS (opening.md section 3.3): an address at Microsoft refused in
+//! words, both servers found, changed behind "Modifier", and kept.
+
+/// A plain server's account added through "Un serveur de courrier": an
+/// address whose mail is at Microsoft is refused in words and signs in
+/// nowhere; another's servers are found from its DNS and shown, then
+/// "Modifier" shows them as fields with the name it signs in with; what
+/// the sign-in asks carries them, and "Suivant" keeps them.
+#[tokio::test]
+async fn a_mail_server_s_servers_found_changed_behind_modifier_and_kept() {
+    use owl_bench::{Smtp, SmtpSetup, SmtpTls};
+
+    let bench = Bench::new();
+    let keyring = bench.sandbox.keyring().await;
+    let bus = keyring.bus();
+    let dovecot = bench.sandbox.dovecot();
+    dovecot.seed_fixture("INBOX", "three");
+    let proxy = Proxy::start(dovecot.addr());
+    let smtp = Smtp::start(SmtpSetup {
+        tls: SmtpTls::StartTls,
+        ..SmtpSetup::default()
+    });
+    let certificate = bench.sandbox.root().join("smtp.der");
+    fs::write(&certificate, smtp.certificate_der()).unwrap();
+    let dns = bench.sandbox.root().join("dns.json");
+    fs::write(
+        &dns,
+        r#"{
+            "srv": {"_submission._tcp.club.example": [{"priority": 0, "weight": 1, "port": 587, "target": "smtp.club.example."}]},
+            "mx": {"cabinet-durand.example": ["cabinet-durand-example.mail.protection.outlook.com."]}
+        }"#,
+    )
+    .unwrap();
+    let (imap, submission) = (proxy.addr().to_string(), smtp.addr().to_string());
+    let _daemon = bench
+        .start_daemon_with(&[
+            ("DBUS_SESSION_BUS_ADDRESS", bus.address()),
+            ("OWL_TEST_IMAP", &imap),
+            ("OWL_TEST_SMTP", &submission),
+            ("OWL_TEST_SMTP_CERT", certificate.to_str().unwrap()),
+            ("OWL_TEST_DNS", dns.to_str().unwrap()),
+        ])
+        .await;
+    let recorder = Recorder::start(
+        bench.sandbox.root().join("recorder.sock"),
+        bench.paths.socket(),
+    );
+    let started = bench.sandbox.root().join("started");
+    let mut w = Driven::start(&bench, recorder.socket(), noting_desktop(&bench, &started));
+    w.until("the first-start sheet, a server only", |w| {
+        shows(w, words::SERVER_ONLY.get(FR))
+    })
+    .await;
+    w.click(words::MAIL_SERVER_LINE.get(FR));
+    assert_eq!(add_at(&w.window), Some(At::MailServer));
+
+    // At Microsoft: said, nothing to sign in to.
+    w.type_into(ids::address(), "alex@cabinet-durand.example");
+    w.until("refused in words", |w| {
+        w.sheets().add().is_some_and(add::Add::at_microsoft)
+    })
+    .await;
+    assert!(w.shows(&words::microsoft(FR, "cabinet-durand.example")));
+    w.type_into(ids::password(), owl_bench::PASSWORD);
+    w.update(Message::Sheet(Msg::Add(add::Msg::SignIn)));
+    assert!(recorder.requests("try_sign_in").is_empty());
+
+    // Fastmail-like: both servers found, by the domain's DNS.
+    w.update(Message::Sheet(Msg::Add(add::Msg::Address(String::new()))));
+    w.type_into(ids::address(), "tresorier@club.example");
+    w.update(Message::Sheet(Msg::Add(add::Msg::FindNow)));
+    w.until("the servers found", |w| {
+        let add = w.sheets().add();
+        add.and_then(add::Add::server) == Some("imap.club.example:993")
+            && add.and_then(add::Add::smtp) == Some("smtp.club.example:587")
+    })
+    .await;
+    assert!(w.shows("imap.club.example"));
+    assert!(w.shows("smtp.club.example:587"));
+    assert!(w.shows(words::SERVERS_FOUND.get(FR)));
+    // "Modifier": the three fields, the name it signs in with the address
+    // until changed.
+    w.click(words::EDIT.get(FR));
+    assert!(w.shows(words::SMTP_SERVER.get(FR)));
+    assert!(w.shows("tresorier@club.example"));
+    w.update(Message::Sheet(Msg::Add(add::Msg::User(
+        owl_bench::USER.to_owned(),
+    ))));
+    w.click(sheet::SIGN_IN.get(FR));
+    w.until("signed in, surveyed", |w| {
+        w.sheets().add().is_some_and(add::Add::surveyed_now)
+    })
+    .await;
+    match &recorder.requests("try_sign_in")[..] {
+        [
+            Request::TrySignIn {
+                address,
+                server,
+                smtp,
+                smtp_tls,
+                user,
+                ..
+            },
+        ] => {
+            assert_eq!(address, "tresorier@club.example");
+            assert_eq!(server.as_deref(), Some("imap.club.example:993"));
+            assert_eq!(smtp.as_deref(), Some("smtp.club.example:587"));
+            assert_eq!(*smtp_tls, Some(owl_config::SmtpTls::Starttls));
+            assert_eq!(user.as_deref(), Some(owl_bench::USER));
+        }
+        other => panic!("{other:?}"),
+    }
+    w.type_into(ids::name(), "Club");
+    w.click(sheet::NEXT.get(FR));
+    w.until("Avant de copier", |w| add_at(w) == Some(At::Before))
+        .await;
+    let config = bench.config();
+    for kept in [
+        "imap = \"imap.club.example:993\"",
+        "smtp = \"smtp.club.example:587\"",
+        "smtp-tls = \"starttls\"",
+        "user = \"owl\"",
+    ] {
+        assert!(config.contains(kept), "{kept}\n{config}");
+    }
+    assert!(
+        !smtp.lines().iter().any(|l| l.line.starts_with("AUTH")),
+        "a probe signs in to nothing"
+    );
+}
 
 use std::fs;
 

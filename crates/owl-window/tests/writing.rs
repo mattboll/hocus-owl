@@ -469,6 +469,107 @@ async fn three_bars_at_most_the_newest_on_top() {
     assert_eq!(shown, [4, 3, 2]);
 }
 
+/// An entry of Léo's outbox (a plain server's, sending through
+/// `smtp.lycee-jean-moulin.example:587`) moved.
+fn on_leo(
+    entry: i64,
+    state: OutboxState,
+    words: Option<&str>,
+    sent_copy: owl_types::SentCopy,
+) -> Message {
+    Message::Link(LinkEvent::Event(Box::new(Event::Outbox(Box::new(
+        OutboxEvent {
+            account: id("leo"),
+            entry,
+            draft: entry * 10,
+            state,
+            hold_ms: None,
+            words: words.map(str::to_owned),
+            sent_copy: Some(sent_copy),
+        },
+    )))))
+}
+
+/// A plain account's sends (opening.md section 3.2): where the account
+/// appends its own copy, an uncertain send asks at once, naming its server,
+/// with Renvoyer and Garder en brouillon; where the server files its own,
+/// it is looked for; a copy the server refused is said in its words; a
+/// server without TLS is said on what waits.
+#[tokio::test]
+async fn on_a_plain_server_an_uncertain_send_asks_at_once() {
+    use owl_types::SentCopy;
+    use owl_words::{Lang, outbox as said};
+
+    let bench = Bench::new();
+    let (mut window, fake, _link, _) = world(&bench, Desktop::none()).await;
+    let mut pump = Pump::new();
+    let fr = Lang::French;
+    let host = "smtp.lycee-jean-moulin.example";
+
+    send(
+        &mut pump,
+        &mut window,
+        on_leo(1, OutboxState::Unknown, None, SentCopy::Pending),
+    )
+    .await;
+    assert!(shows(&window, &said::unsure_asks(fr, host)));
+    assert!(shows(&window, "Renvoyer"));
+    assert!(shows(&window, "Garder en brouillon"));
+    press(&mut pump, &mut window, "Renvoyer").await;
+    send(
+        &mut pump,
+        &mut window,
+        on_leo(2, OutboxState::Unknown, None, SentCopy::Pending),
+    )
+    .await;
+    press(&mut pump, &mut window, "Garder en brouillon").await;
+    assert_eq!(
+        outbox_asked(&fake),
+        [(1, OutboxAction::Resend), (2, OutboxAction::KeepAsDraft)]
+    );
+
+    // The server files its own: looked for there first, nothing asked.
+    send(
+        &mut pump,
+        &mut window,
+        on_leo(3, OutboxState::Unknown, None, SentCopy::ServerSaves),
+    )
+    .await;
+    assert!(shows(&window, said::UNSURE.get(fr)));
+    assert!(!shows(&window, &said::unsure_asks(fr, host)));
+
+    // Sent, its copy refused for now: said in the server's words.
+    let refused = "NO [OVERQUOTA] Quota exceeded";
+    send(
+        &mut pump,
+        &mut window,
+        on_leo(4, OutboxState::Accepted, Some(refused), SentCopy::Pending),
+    )
+    .await;
+    assert!(shows(&window, &said::copy_pending(fr, refused)));
+    assert!(!shows(&window, said::SUBMITTING.get(fr)));
+
+    // A server without TLS: what waits says why.
+    let mut troubled = up_to_date();
+    troubled.warnings = vec!["smtp_no_tls".to_owned()];
+    send(
+        &mut pump,
+        &mut window,
+        Message::Link(LinkEvent::Event(Box::new(Event::Sync {
+            account: id("leo"),
+            sync: Box::new(troubled),
+        }))),
+    )
+    .await;
+    send(
+        &mut pump,
+        &mut window,
+        on_leo(5, OutboxState::Queued, None, SentCopy::Pending),
+    )
+    .await;
+    assert!(shows(&window, &said::waiting_no_tls(fr, host)));
+}
+
 /// A stuck send's notification clicked (daily-use.md, section 5.3): `show`
 /// with Boîte d'envoi and the entry puts its bar first, though older than
 /// the three shown.
