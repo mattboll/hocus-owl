@@ -414,6 +414,10 @@ async fn the_mark_notifies_and_a_reply_replaces_it() {
         agents_do: Some(AgentsDo::Tidy),
         archive_folder: None,
         display_name: None,
+        imap: None,
+        smtp: None,
+        smtp_tls: None,
+        user: None,
     })
     .await
     .unwrap();

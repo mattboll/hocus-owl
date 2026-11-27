@@ -3,7 +3,9 @@
 //! draft stays on this computer (the MVP cut): nothing here says where it
 //! is on a server yet.
 
-use owl_types::{AccountId, ConversationId, DraftMode, DraftState, LeftOut, LocalId, OutboxState};
+use owl_types::{
+    AccountId, ConversationId, DraftMode, DraftState, LeftOut, LocalId, OutboxState, SentCopy,
+};
 use serde::{Deserialize, Serialize};
 
 use crate::reading::Person;
@@ -143,7 +145,12 @@ pub struct OutboxEvent {
     /// Held: the undo delay, from this event.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hold_ms: Option<u64>,
-    /// The server's words: a refusal, a deferral.
+    /// The server's words: a refusal, a deferral, a copy refused.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub words: Option<String>,
+    /// Where its copy in Envoyés stands (opening.md section 3.2): a plain
+    /// server's still owed (`pending`, `appending`) means nothing can be
+    /// looked for, so an uncertain send asks at once.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sent_copy: Option<SentCopy>,
 }

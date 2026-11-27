@@ -8,7 +8,9 @@
 //! app password; then the list, its folds and keys, every conversation in
 //! the reader (images shown once, the plain text, a link focused), the
 //! search, the places, the settings, the copy's pause, set apart by hand,
-//! the keyboard sheet.
+//! the keyboard sheet. A plain server's account too (opening.md section
+//! 3.5): added through "Un serveur de courrier", read, its servers tried
+//! again behind "Modifier les serveurs" before they are kept.
 
 use owl_bench::{FakeGoa, Gmail, GoaAccount, Locale, Proxy};
 use owl_config::Presence;
@@ -20,7 +22,7 @@ use owl_window::reader::{self, Key};
 use owl_window::sheets::add::{self, At};
 use owl_window::sheets::{Msg, ids, settings};
 use owl_window::{search, sidebar};
-use owl_words::{Lang, add as words, sheet, state};
+use owl_words::{Lang, add as words, sheet};
 
 use crate::common::{Bench, add_at, id};
 use crate::driven::{Driven, shows};
@@ -130,7 +132,7 @@ async fn every_flow_of_the_window_leaves_the_server_as_it_was() {
     w.update(Message::Sheet(Msg::OpenAdd));
     w.until("the add sheet", |w| add_at(w) == Some(At::Which))
         .await;
-    w.click(state::action::IMAP_SERVER.get(FR));
+    w.click(words::MAIL_SERVER_LINE.get(FR));
     w.type_into(ids::address(), PERSO);
     w.until("the server found", |w| {
         w.sheets()
@@ -296,4 +298,136 @@ async fn every_flow_of_the_window_leaves_the_server_as_it_was() {
     assert!(read > 0, "opening marks read");
     assert_eq!(journal(&bench, "travail"), 0);
     assert_eq!(journal(&bench, "perso"), 0);
+}
+
+/// A plain server's account, on Dovecot without the Gmail layer, its
+/// submission server the bench's responder: added through "Un serveur de
+/// courrier" (its servers found from a test's DNS, its user name behind
+/// "Modifier"), its conversations read, its servers tried and kept in its
+/// settings. Each flag as the seed left it but `\Seen`, nothing appended,
+/// nothing submitted.
+#[tokio::test]
+async fn a_plain_server_s_account_leaves_the_server_as_it_was() {
+    use owl_bench::{Smtp, SmtpSetup, SmtpTls};
+
+    let bench = Bench::new();
+    let keyring = bench.sandbox.keyring().await;
+    let bus = keyring.bus();
+    let dovecot = bench.sandbox.dovecot();
+    dovecot.seed_fixture("INBOX", "world/travail");
+    let seeded = dovecot.snapshot();
+    let proxy = Proxy::start(dovecot.addr());
+    let smtp = Smtp::start(SmtpSetup {
+        tls: SmtpTls::StartTls,
+        ..SmtpSetup::default()
+    });
+    let certificate = bench.sandbox.root().join("smtp.der");
+    std::fs::write(&certificate, smtp.certificate_der()).unwrap();
+    let dns = bench.sandbox.root().join("dns.json");
+    std::fs::write(&dns, r#"{"mx": {"club.example": ["mx.club.example."]}}"#).unwrap();
+    let (imap, submission) = (proxy.addr().to_string(), smtp.addr().to_string());
+    let _daemon = bench
+        .start_daemon_with(&[
+            ("DBUS_SESSION_BUS_ADDRESS", bus.address()),
+            ("OWL_TEST_IMAP", &imap),
+            ("OWL_TEST_SMTP", &submission),
+            ("OWL_TEST_SMTP_CERT", certificate.to_str().unwrap()),
+            ("OWL_TEST_DNS", dns.to_str().unwrap()),
+        ])
+        .await;
+    let (desktop, _, _) = reader_desktop(&bench);
+    let mut w = Driven::start(&bench, &bench.paths.socket(), desktop);
+
+    w.until("the first-start sheet, a server only", |w| {
+        shows(w, words::SERVER_ONLY.get(FR))
+    })
+    .await;
+    w.click(words::MAIL_SERVER_LINE.get(FR));
+    w.type_into(ids::address(), "tresorier@club.example");
+    w.update(Message::Sheet(Msg::Add(add::Msg::FindNow)));
+    w.until("the servers found", |w| {
+        w.sheets()
+            .add()
+            .and_then(add::Add::smtp)
+            .is_some_and(|s| !s.is_empty())
+    })
+    .await;
+    w.update(Message::Sheet(Msg::Add(add::Msg::Edit)));
+    w.update(Message::Sheet(Msg::Add(add::Msg::User(
+        owl_bench::USER.to_owned(),
+    ))));
+    w.update(Message::Sheet(Msg::Add(add::Msg::Password(
+        AppPassword::new(owl_bench::PASSWORD),
+    ))));
+    w.update(Message::Sheet(Msg::Add(add::Msg::SignIn)));
+    name_and_start(&mut w, "Club", "club").await;
+
+    // Its conversations read.
+    let conversations: Vec<owl_store::ConversationId> = w
+        .window
+        .list()
+        .listing()
+        .entries
+        .iter()
+        .filter_map(|e| match e.kind {
+            owl_store::EntryKind::Conversation { id, .. } => Some(id),
+            owl_store::EntryKind::Fold(_) => None,
+        })
+        .take(5)
+        .collect();
+    assert!(!conversations.is_empty());
+    for conversation in conversations {
+        w.update(Message::List(list::Message::Press(Spot::Conversation(
+            conversation,
+        ))));
+        w.until("the conversation read", move |w| {
+            w.reader()
+                .shown()
+                .is_some_and(|s| s.conversation == conversation && !s.mails.is_empty())
+        })
+        .await;
+    }
+    w.update(Message::List(list::Message::Key(list::Key::Back)));
+
+    // "Modifier les serveurs": tried, read only, then kept.
+    w.update(Message::Settings(id("club")));
+    w.until("the settings", |w| w.sheets().settings().is_some())
+        .await;
+    w.update(Message::Sheet(Msg::Settings(settings::Msg::EditServers)));
+    w.update(Message::Sheet(Msg::Settings(settings::Msg::KeepServers)));
+    w.until("the servers tried and kept", |w| {
+        w.sheets()
+            .settings()
+            .is_some_and(|s| s.at() == settings::At::Settings)
+    })
+    .await;
+    w.update(Message::Sheet(Msg::Settings(settings::Msg::Done)));
+    w.until("Club up to date again", |w| copied(w, "club"))
+        .await;
+    let dir = bench.store_dir("club");
+    w.until("the openings sent", move |_| not_done(&dir) == 0)
+        .await;
+
+    let now = dovecot.snapshot();
+    assert_eq!(
+        now.flags.keys().collect::<Vec<_>>(),
+        seeded.flags.keys().collect::<Vec<_>>(),
+        "the window's flows moved mail"
+    );
+    for (at, flags) in &now.flags {
+        let mut without: Vec<&String> = flags.iter().filter(|f| *f != "\\Seen").collect();
+        let mut was: Vec<&String> = seeded.flags[at].iter().filter(|f| *f != "\\Seen").collect();
+        without.sort();
+        was.sort();
+        assert_eq!(
+            without, was,
+            "{at:?}: the window's flows changed the server"
+        );
+    }
+    assert!(
+        !proxy.commands().iter().any(|c| c.verb == "APPEND"),
+        "nothing appended"
+    );
+    assert!(smtp.messages().is_empty(), "nothing submitted");
+    assert_eq!(journal(&bench, "club"), 0);
 }

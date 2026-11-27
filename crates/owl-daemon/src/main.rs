@@ -28,6 +28,7 @@ mod removing;
 mod repair;
 mod rescan;
 mod rights;
+mod servers;
 mod session;
 mod settings;
 mod signing;
@@ -224,10 +225,12 @@ fn network() -> Result<Network, String> {
         ),
         Err(_) => None,
     };
-    // A test's DNS answers, never a real lookup in tests.
-    let resolver = match std::env::var_os("OWL_TEST_DNS") {
-        Some(path) => finding::Resolver::table(std::path::Path::new(&path))?,
-        None => finding::Resolver::system(),
+    // A test's DNS answers, never a real lookup in tests: a test's server
+    // without a test's DNS answers nothing, as a domain without records.
+    let resolver = match (std::env::var_os("OWL_TEST_DNS"), test_imap) {
+        (Some(path), _) => finding::Resolver::table(std::path::Path::new(&path))?,
+        (None, Some(_)) => finding::Resolver::Unset,
+        (None, None) => finding::Resolver::system(),
     };
     Ok(Network {
         session_bus: std::env::var("DBUS_SESSION_BUS_ADDRESS").ok(),
@@ -239,8 +242,9 @@ fn network() -> Result<Network, String> {
 
 /// `OWL_TEST_SMTP=127.0.0.1:PORT`, trusted by the certificate (DER) in
 /// `OWL_TEST_SMTP_CERT`: the tests' responder, on this machine only. It
-/// speaks TLS as the account's own server would: from the first byte for
-/// Gmail, by `STARTTLS` for a plain account's port 587.
+/// stands for every submission server, tried with the TLS the account's
+/// own server would have: from the first byte for Gmail, as a plain
+/// account's `smtp-tls` says (STARTTLS on 587 when not said).
 fn test_smtp() -> Result<Option<adding::TestSmtp>, String> {
     let Ok(addr) = std::env::var("OWL_TEST_SMTP") else {
         return Ok(None);

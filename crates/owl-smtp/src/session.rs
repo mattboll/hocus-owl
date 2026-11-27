@@ -201,6 +201,44 @@ pub async fn connect(
     record: Submission,
     wire: &Wire,
 ) -> Result<SmtpSession> {
+    let tls_now = server.security == Security::Implicit;
+    let mut session = open(server, Guard::new(wire.clone(), record, tls_now)).await?;
+    session.sign_in(credentials).await?;
+    Ok(session)
+}
+
+/// What a submission server offers once TLS is up, as a probe read it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Offered {
+    /// `AUTH PLAIN`: what an app password signs in by.
+    pub plain: bool,
+    /// The `SIZE` it announced.
+    pub size: Option<u64>,
+}
+
+/// Tries `server` before it shows or is kept (opening.md section 3.3):
+/// the greeting, `EHLO`, TLS as `server` says it begins, `EHLO` again,
+/// then `QUIT`. Nothing signed in, nothing given: its guard lets no `AUTH`
+/// nor transaction through. What it offers once TLS is up; an error as
+/// [`connect`]'s would be (`NoStartTls`, `Certificate`, `Tls`…).
+pub async fn probe(server: &Server, wire: &Wire) -> Result<Offered> {
+    let tls_now = server.security == Security::Implicit;
+    let session = open(server, Guard::probing(wire.clone(), tls_now)).await?;
+    let offered = {
+        let guard = session.guard.lock();
+        Offered {
+            plain: guard.offers_auth("PLAIN"),
+            size: guard.size(),
+        }
+    };
+    // Told goodbye; what it offered is known either way.
+    let _ = session.quit().await;
+    Ok(offered)
+}
+
+/// Connects, reads the greeting, says `EHLO` and has TLS, `guard` reading
+/// every line: a session not signed in yet.
+async fn open(server: &Server, guard: Guard) -> Result<SmtpSession> {
     const DURING: &str = "connect";
     let within = server.timeouts.connect;
     let reach = async {
@@ -233,8 +271,7 @@ pub async fn connect(
         Security::StartTls => Link::Plain(tcp),
     };
     let link = SharedLink::new(link);
-    let tls_now = server.security == Security::Implicit;
-    let guard = Shared::new(Guard::new(wire.clone(), record, tls_now));
+    let guard = Shared::new(guard);
     let progress = Heard::new();
     let stream = Guarded::new(link.clone(), guard.clone(), progress.clone());
     let conn = within_time(
@@ -254,7 +291,6 @@ pub async fn connect(
     if server.security == Security::StartTls {
         session.start_tls(&link, &connector, name, within).await?;
     }
-    session.sign_in(credentials).await?;
     Ok(session)
 }
 

@@ -769,6 +769,9 @@ pub fn accounts(colour: &str) -> Event {
             provider: Provider::Gmail,
             sign_in: SignInMethod::Goa,
             server: None,
+            smtp: String::new(),
+            smtp_tls: owl_config::SmtpTls::ByPort,
+            user: String::new(),
             kept: false,
             set_apart_secrets: true,
             set_apart_confidential: true,
@@ -802,6 +805,7 @@ fn leo(mut account: AccountRights) -> AccountRights {
         settings.provider = Provider::Imap;
         settings.sign_in = SignInMethod::AppPassword;
         settings.server = Some("imap.lycee-jean-moulin.example:993".to_owned());
+        settings.smtp = "smtp.lycee-jean-moulin.example:587".to_owned();
     }
     account
 }

@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use owl_config::{Account, Colour, Presence, SignInMethod};
+use owl_config::{Account, Colour, Presence, SignInMethod, SmtpTls};
 use owl_imap::Wire;
 use owl_link::{
     AddAccountAnswer, AppPassword, CopyFacts, DoneAnswer, Event, Peer, Problem, SurveyEvent,
@@ -63,6 +63,9 @@ pub(crate) struct Trying {
     pub goa_account: Option<String>,
     pub server: Option<String>,
     pub app_password: Option<AppPassword>,
+    pub smtp: Option<String>,
+    pub smtp_tls: Option<SmtpTls>,
+    pub user: Option<String>,
 }
 
 impl Attempts {
@@ -107,6 +110,9 @@ pub(crate) async fn try_sign_in(
         goa_account: trying.goa_account,
         server: trying.server,
         app_password: trying.app_password,
+        smtp: trying.smtp,
+        smtp_tls: trying.smtp_tls,
+        user: trying.user,
     };
     let (account, password) = signing.account(&daemon.network, id).await?;
     // Its own counts: the attempt is no account yet.

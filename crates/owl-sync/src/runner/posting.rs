@@ -24,14 +24,16 @@
 //!   itself (SYNC-20).
 //!
 //! At its start, an entry left `submitting` (a stop cut its session) is
-//! `unknown`.
+//! `unknown`. A server that answers without what sending needs (TLS,
+//! `AUTH PLAIN`, a certificate that verifies) is the account's
+//! [`SendTrouble`], said until a session opens; its entries wait.
 
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use owl_secrets::{Credentials, SignIn};
 use owl_store::OutboxEntry;
-use owl_types::{OutboxId, OutboxState, SentCopy};
+use owl_types::{OutboxId, OutboxState, SendTrouble, SentCopy};
 use tokio::sync::watch;
 
 use super::timing::{Backoff, sleep_until_instant, until_true};
@@ -297,6 +299,7 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
                 },
             };
             let submitted = submit(&self.storage, server, &smtp, &wire, &entry, &bytes).await?;
+            self.tell_trouble(&submitted);
             match submitted {
                 Submitted::NotSignedIn(e) if matches!(e.kind(), owl_smtp::Kind::SignIn { .. }) => {
                     tracing::info!(entry = id.0, error = %e, "the submission server refused the sign-in");
@@ -363,6 +366,32 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
             Ok(Ok(entries)) => entries.iter().any(|e| e.state == OutboxState::Submitting),
             _ => false,
         }
+    }
+
+    /// What a session tried says of the server, told when it changes: its
+    /// trouble when it answered without what sending needs; none once a
+    /// session signed in. A server not reached says nothing new.
+    fn tell_trouble(&self, submitted: &Submitted) {
+        let trouble = match submitted {
+            Submitted::NotSignedIn(e) => match e.trouble() {
+                Some(trouble) => Some(trouble),
+                None if matches!(e.kind(), owl_smtp::Kind::SignIn { .. }) => None,
+                // Offline, cut, silent: as it was.
+                None => return,
+            },
+            Submitted::NotNow | Submitted::Moved { .. } => None,
+        };
+        self.trouble.send_if_modified(|now| {
+            let changed = *now != trouble;
+            if changed {
+                tracing::info!(
+                    trouble = trouble.map(SendTrouble::as_str),
+                    "the submission server"
+                );
+                *now = trouble;
+            }
+            changed
+        });
     }
 
     /// An SMTP error the account shows: a bug of ours (the account in

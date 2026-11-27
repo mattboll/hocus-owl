@@ -6,6 +6,8 @@
 use std::fmt;
 use std::io;
 
+use owl_types::SendTrouble;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Kind {
     /// No route, refused, reset before anything: the network's.
@@ -124,6 +126,19 @@ impl Error {
     /// `error`, as an IMAP guard's refusal does.
     pub fn is_bug(&self) -> bool {
         matches!(self.kind, Kind::Refused { .. } | Kind::Misuse(_))
+    }
+
+    /// What the server lacks for sending, when it answered without it
+    /// (opening.md section 3.2): never sent without TLS, never a password
+    /// where `PLAIN` is not offered, never a certificate bypassed. `None`
+    /// for the network, a refusal, a bug.
+    pub fn trouble(&self) -> Option<SendTrouble> {
+        match self.kind {
+            Kind::NoStartTls | Kind::Tls => Some(SendTrouble::NoTls),
+            Kind::NoMechanism(_) => Some(SendTrouble::NoPlain),
+            Kind::Certificate => Some(SendTrouble::Certificate),
+            _ => None,
+        }
     }
 }
 

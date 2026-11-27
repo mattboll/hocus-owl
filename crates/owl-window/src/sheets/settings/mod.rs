@@ -1,5 +1,7 @@
-//! "Régler <compte>" (window-reading.md, section 9; S32, S33): the
-//! account's connection, its name, colour and presence; what agents may
+//! "Régler <compte>" (window-reading.md, section 9; S32, S33, S37): the
+//! account's connection (a plain server's servers, "Modifier les
+//! serveurs" tried before they are kept, opening.md section 3.3), its
+//! name, colour and presence; where Ranger and sent mail go; what agents may
 //! read of it, what is set apart and how much; the agents' switch, in
 //! every account; removing it, its copy kept or erased, in a second step.
 //! A kept copy's own sheet reconnects the account or erases the copy, in
@@ -20,7 +22,9 @@ use owl_store::ApartCounts;
 use owl_types::{AccountId, AgentsDo, AgentsRead, Reason, same_identity};
 use owl_words::{Lang, Text, add, number, settings as words};
 
-use super::{Answer, Ask, Ctx, Effect, Msg as SheetMsg, Setting};
+use super::{
+    Answer, AppPasswords, Ask, Ctx, Effect, Folders, Msg as SheetMsg, Setting, Signing, refused,
+};
 use crate::app::{Message, apart_of};
 use crate::list::Place;
 use crate::sidebar;
@@ -60,6 +64,14 @@ pub enum Msg {
     Erase,
     /// "Effacer la copie", in the second step.
     EraseNow,
+    /// "Modifier les serveurs": the servers' step.
+    EditServers,
+    /// The servers' fields.
+    Imap(String),
+    Smtp(String),
+    User(String),
+    /// "Essayer et garder".
+    KeepServers,
     /// "Annuler": back from a second step.
     Back,
     /// "Fermer".
@@ -77,6 +89,9 @@ pub enum At {
     Kept,
     /// "Effacer la copie de <compte> ?"
     Erase,
+    /// "Les serveurs de <compte>": its servers and the name it signs in
+    /// with, tried before they are kept.
+    Servers,
 }
 
 /// Where a refusal is said: under what was asked.
@@ -91,6 +106,18 @@ enum Part {
     Switch,
     /// Removing, erasing, reconnecting a kept copy.
     Step,
+    /// The servers tried.
+    Servers,
+}
+
+/// The servers as typed in their step, from the account's own.
+#[derive(Debug, Clone, Default)]
+struct Servers {
+    imap: String,
+    smtp: String,
+    user: String,
+    /// Tried: the answer awaited.
+    trying: bool,
 }
 
 /// What the sheet does once the name typed is taken.
@@ -112,9 +139,10 @@ pub struct Settings {
     size: Option<(u64, u64)>,
     /// What is set apart, by reason, under the account's settings.
     counts: Option<ApartCounts>,
-    /// A plain server's archive folder found in its store, once read: none
-    /// found, the first Ranger creates "Archives".
-    archive: Option<Option<String>>,
+    /// A plain server's folders found in its store, once read.
+    folders: Option<Folders>,
+    /// The servers being set.
+    servers: Servers,
     /// Leaving once the name is taken.
     leaving: Option<Leave>,
     /// Removing, erasing or reconnecting asked: its answer awaited.
@@ -144,7 +172,8 @@ impl Settings {
             sender: String::new(),
             size: None,
             counts: None,
-            archive: None,
+            folders: None,
+            servers: Servers::default(),
             leaving: None,
             asking: false,
             held: None,
@@ -176,8 +205,8 @@ impl Settings {
         accounts.iter().find(|a| a.id == self.account)
     }
 
-    /// What is set apart under `settings`, and a plain server's archive
-    /// folder, read again: only an open account's.
+    /// What is set apart under `settings`, and a plain server's folders,
+    /// read again: only an open account's.
     fn count(&self, settings: &AccountSettings) -> Effect {
         if settings.kept {
             return Effect::None;
@@ -186,7 +215,7 @@ impl Settings {
         if settings.provider == Provider::Gmail {
             return count;
         }
-        Effect::Many(vec![count, Effect::ArchiveFolder(self.account.clone())])
+        Effect::Many(vec![count, Effect::Folders(self.account.clone())])
     }
 
     /// Where Ranger puts mail, on a plain server: the account's setting,
@@ -201,12 +230,29 @@ impl Settings {
         if !set.is_empty() {
             return Some(set.to_owned());
         }
-        let found = self.archive.as_ref()?;
+        let found = self.folders.as_ref()?;
         Some(
             found
+                .archive
                 .clone()
                 .unwrap_or_else(|| owl_types::ARCHIVE_NAMES[1].to_owned()),
         )
+    }
+
+    /// Where a plain server's sent mail goes, as its store lists it
+    /// ("Les envoyés vont dans : Sent"): `Some(None)` without a Sent
+    /// folder (no copy is made, none created). `None` on Gmail, and until
+    /// the store was read.
+    fn sent_folder(&self, settings: &AccountSettings) -> Option<Option<String>> {
+        if settings.provider == Provider::Gmail {
+            return None;
+        }
+        Some(self.folders.as_ref()?.sent.clone())
+    }
+
+    /// The servers' step is being tried.
+    pub fn trying_servers(&self) -> bool {
+        self.at == At::Servers && self.servers.trying
     }
 
     /// The accounts changed (after each setting, a hand edit, another
@@ -222,7 +268,7 @@ impl Settings {
             Some(settings) => {
                 // Kept or reconnected elsewhere: its own sheet.
                 match (self.at, settings.kept) {
-                    (At::Settings | At::Remove { .. }, true) => self.at = At::Kept,
+                    (At::Settings | At::Remove { .. } | At::Servers, true) => self.at = At::Kept,
                     (At::Kept | At::Erase, false) => self.at = At::Settings,
                     _ => {}
                 }
@@ -378,10 +424,49 @@ impl Settings {
                 self.refusal = None;
                 Effect::Ask(Ask::Erase(self.account.clone()))
             }
-            Msg::Back if !self.asking => {
+            Msg::EditServers if self.at == At::Settings && settings.provider != Provider::Gmail => {
+                self.at = At::Servers;
+                self.refusal = None;
+                self.servers = Servers {
+                    imap: settings.server.clone().unwrap_or_default(),
+                    smtp: settings.smtp.clone(),
+                    user: match settings.user.as_str() {
+                        "" => settings.address.clone(),
+                        user => user.to_owned(),
+                    },
+                    trying: false,
+                };
+                Effect::None
+            }
+            Msg::Imap(imap) if self.at == At::Servers => {
+                self.servers.imap = imap;
+                Effect::None
+            }
+            Msg::Smtp(smtp) if self.at == At::Servers => {
+                self.servers.smtp = smtp;
+                Effect::None
+            }
+            Msg::User(user) if self.at == At::Servers => {
+                self.servers.user = user;
+                Effect::None
+            }
+            Msg::KeepServers if self.at == At::Servers && !self.servers.trying => {
+                self.servers.trying = true;
+                self.refusal = None;
+                let smtp = self.servers.smtp.trim().to_owned();
+                // Its TLS as kept while it is the same server.
+                let smtp_tls = (smtp == settings.smtp).then_some(settings.smtp_tls);
+                self.ask(Setting::Servers {
+                    imap: self.servers.imap.trim().to_owned(),
+                    smtp,
+                    smtp_tls,
+                    user: self.servers.user.trim().to_owned(),
+                })
+            }
+            Msg::Back if !self.asking && !self.trying_servers() => {
                 self.at = match self.at {
                     At::Erase | At::Kept => At::Kept,
-                    At::Remove { .. } | At::Settings => At::Settings,
+                    At::Remove { .. } | At::Settings | At::Servers => At::Settings,
                 };
                 self.refusal = None;
                 Effect::None
@@ -419,8 +504,8 @@ impl Settings {
                 }
                 Effect::None
             }
-            Answer::ArchiveFolder(account, found) if account == self.account => {
-                self.archive = Some(found);
+            Answer::Folders(account, found) if account == self.account => {
+                self.folders = Some(found);
                 Effect::None
             }
             Answer::Setting(setting, Ok(now)) => {
@@ -438,6 +523,15 @@ impl Settings {
                         }
                     }
                     Setting::Senders(_) => self.sender.clear(),
+                    Setting::Servers { .. } => {
+                        // Tried and kept: back to the settings, said.
+                        self.servers.trying = false;
+                        self.at = At::Settings;
+                        effects.push(Effect::Told(
+                            words::SERVERS_KEPT.get(lang).to_owned(),
+                            words::SERVERS_KEPT_LINE.get(lang).to_owned(),
+                        ));
+                    }
                     _ => {}
                 }
                 // Counted again when the accounts are told, as they now are.
@@ -445,14 +539,37 @@ impl Settings {
             }
             Answer::Setting(setting, Err(problem)) => {
                 self.leaving = None;
-                let part = match setting {
+                let part = match &setting {
                     Setting::Name(_) | Setting::Colour(_) | Setting::Presence(_) => Part::Account,
                     Setting::Read(_) => Part::Read,
                     Setting::Do(_) => Part::Do,
                     Setting::Secrets(_) | Setting::Confidential(_) => Part::Apart,
                     Setting::Senders(_) => Part::Senders,
+                    Setting::Servers { .. } => Part::Servers,
                 };
-                self.refusal = Some((part, said(&problem)));
+                let words = match &setting {
+                    // In the servers' own words, each named.
+                    Setting::Servers { imap, smtp, .. } => {
+                        self.servers.trying = false;
+                        let address = self
+                            .rights(ctx.accounts)
+                            .and_then(|r| r.settings.as_ref())
+                            .map(|s| s.address.clone())
+                            .unwrap_or_default();
+                        refused(
+                            lang,
+                            &problem,
+                            Signing {
+                                address: &address,
+                                server: Some(imap),
+                                smtp: Some(smtp),
+                                gmail: false,
+                            },
+                        )
+                    }
+                    _ => said(&problem),
+                };
+                self.refusal = Some((part, words));
                 Effect::None
             }
             Answer::Agents(_, Ok(_)) => {
@@ -551,9 +668,12 @@ fn doing(agents_do: AgentsDo) -> AgentsDo {
     }
 }
 
-/// How the account signs in.
+/// How the account signs in: an app password where the provider asks for
+/// one (Gmail, Fastmail, iCloud), else a password.
 fn sign_in_words(settings: &AccountSettings, gmail: bool) -> Text {
-    match (settings.sign_in, gmail) {
+    let imap = settings.server.as_deref().unwrap_or_default();
+    let app_password = gmail || AppPasswords::of(imap, &settings.address).is_some();
+    match (settings.sign_in, app_password) {
         (SignInMethod::Goa, _) => words::BY_GOA,
         (SignInMethod::AppPassword, true) => words::BY_APP_PASSWORD,
         (SignInMethod::AppPassword, false) => words::BY_PASSWORD,

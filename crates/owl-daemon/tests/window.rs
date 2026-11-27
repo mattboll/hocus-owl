@@ -5,13 +5,17 @@
 //! dropped; each setting reaches `config.toml` and the `accounts` event; a
 //! removal keeps or erases the copy, GNOME's accounts untouched;
 //! `fetch_now` is counted in the ledger; `catch_up` wakes an account on
-//! demand; `find_server` goes in its order; each sign-in case gives its
-//! reason.
+//! demand; `find_server` goes in its order, the submission server's too,
+//! Outlook refused in words; "Modifier les serveurs" tries them before it
+//! keeps them; each sign-in case gives its reason.
 
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use owl_bench::{Event as ProxyEvent, FakeGoa, Gmail, GoaAccount, Locale, Proxy, Refusal};
+use owl_bench::{
+    Act, Event as ProxyEvent, FakeGoa, Gmail, GoaAccount, Locale, Proxy, Refusal, Smtp, SmtpSetup,
+    SmtpTls, Step,
+};
 use owl_config::{Colour, Presence, SignInMethod};
 use owl_link::{
     AccountRights, AccountsAnswer, AddAccount, AddAccountAnswer, AppPassword, CallError, Client,
@@ -96,6 +100,9 @@ fn try_with_password(password: &str) -> Request {
         goa_account: None,
         server: None,
         app_password: Some(AppPassword::new(password)),
+        smtp: None,
+        smtp_tls: None,
+        user: None,
     }
 }
 
@@ -262,6 +269,9 @@ async fn each_sign_in_case_gives_its_reason() {
         goa_account: None,
         server: None,
         app_password: None,
+        smtp: None,
+        smtp_tls: None,
+        user: None,
     };
     let code = async |request| refused(&window, request).await.code;
 
@@ -402,6 +412,10 @@ async fn each_setting_is_in_the_configuration_and_the_accounts_event() {
             agents_do: None,
             archive_folder: None,
             display_name: None,
+            imap: None,
+            smtp: None,
+            smtp_tls: None,
+            user: None,
         },
     )
     .await;
@@ -509,6 +523,10 @@ async fn each_setting_is_in_the_configuration_and_the_accounts_event() {
             agents_do: None,
             archive_folder: None,
             display_name: None,
+            imap: None,
+            smtp: None,
+            smtp_tls: None,
+            user: None,
         },
     )
     .await;
@@ -833,6 +851,9 @@ async fn fetch_now_and_catch_up_on_an_account_on_demand() {
             goa_account: Some(GOA_ID.to_owned()),
             server: None,
             app_password: None,
+            smtp: None,
+            smtp_tls: None,
+            user: None,
         },
     )
     .await;
@@ -918,4 +939,267 @@ async fn fetch_now_and_catch_up_on_an_account_on_demand() {
         read("SELECT count(*) FROM messages") > before
     })
     .await;
+}
+
+/// A test's DNS (`OWL_TEST_DNS`) for the submission servers' order.
+const SMTP_DNS: &str = r#"{
+    "srv": {
+        "_submissions._tcp.both.example": [{"priority": 0, "weight": 1, "port": 465, "target": "smtps.both.example."}],
+        "_submission._tcp.both.example": [{"priority": 0, "weight": 1, "port": 587, "target": "smtp.both.example."}],
+        "_submissions._tcp.club.example": [{"priority": 0, "weight": 1, "port": 465, "target": "smtp.fastmail.com."}],
+        "club.example": [{"priority": 0, "weight": 1, "port": 993, "target": "imap.fastmail.com."}]
+    },
+    "mx": {
+        "workspace.example": ["aspmx.l.google.com."],
+        "elsewhere.example": ["mx.elsewhere.example."],
+        "cabinet-durand.example": ["cabinet-durand-example.mail.protection.outlook.com."]
+    }
+}"#;
+
+/// The bench's submission responder, on this machine, and the variables
+/// that send every account's submission to it.
+fn responder(bench: &Bench, tls: SmtpTls) -> (Smtp<'static>, String, String) {
+    let smtp = Smtp::start(SmtpSetup {
+        tls,
+        ..SmtpSetup::default()
+    });
+    let certificate = bench.sandbox.root().join("smtp.der");
+    std::fs::write(&certificate, smtp.certificate_der()).unwrap();
+    let addr = smtp.addr().to_string();
+    (smtp, addr, certificate.to_string_lossy().into_owned())
+}
+
+/// `find_server`'s SMTP side (opening.md section 3.3), every candidate
+/// tried against the bench's responder, which speaks STARTTLS only: SRV
+/// `_submissions` (TLS from the first byte, so it does not answer here),
+/// then `_submission`; Gmail's for Gmail and an MX at Google; else the
+/// IMAP host's `smtp.` on 465, then 587. Outlook and Microsoft 365 refused
+/// in words, at `find_server` and at "Se connecter". A probe signs in to
+/// nothing and gives nothing.
+#[tokio::test]
+async fn find_server_s_smtp_side_goes_in_its_order_and_outlook_is_refused() {
+    let bench = Bench::new();
+    let dovecot = bench.sandbox.dovecot();
+    let dns = bench.sandbox.root().join("dns.json");
+    std::fs::write(&dns, SMTP_DNS).unwrap();
+    let (smtp, submission, certificate) = responder(&bench, SmtpTls::StartTls);
+    let imap = dovecot.addr().to_string();
+    let daemon = bench
+        .start_with(&[
+            ("OWL_TEST_DNS", dns.to_str().unwrap()),
+            ("OWL_TEST_IMAP", &imap),
+            ("OWL_TEST_SMTP", &submission),
+            ("OWL_TEST_SMTP_CERT", &certificate),
+        ])
+        .await;
+    let window = daemon.connect(Origin::Window, None).await;
+    let find = |address: &str| Request::FindServer {
+        address: address.to_owned(),
+    };
+    use owl_config::SmtpTls as Tls;
+    for (address, imap, server, tls, by, answered) in [
+        (
+            "ada@both.example",
+            "imap.both.example:993",
+            "smtp.both.example:587",
+            Tls::Starttls,
+            FoundBy::Srv,
+            true,
+        ),
+        (
+            "tresorier@club.example",
+            "imap.fastmail.com:993",
+            "smtp.fastmail.com:465",
+            Tls::Implicit,
+            FoundBy::Srv,
+            false,
+        ),
+        (
+            "ada@elsewhere.example",
+            "imap.elsewhere.example:993",
+            "smtp.elsewhere.example:587",
+            Tls::Starttls,
+            FoundBy::Guess,
+            true,
+        ),
+        (
+            "ada@workspace.example",
+            "imap.gmail.com:993",
+            "smtp.gmail.com:465",
+            Tls::Implicit,
+            FoundBy::Mx,
+            false,
+        ),
+        (
+            "ada@googlemail.com",
+            "imap.gmail.com:993",
+            "smtp.gmail.com:465",
+            Tls::Implicit,
+            FoundBy::Gmail,
+            false,
+        ),
+    ] {
+        let found: FoundServer = ask(&window, find(address)).await;
+        assert_eq!(found.server, imap, "{address}");
+        let smtp = found.smtp.expect("a submission server");
+        assert_eq!(
+            (smtp.server.as_str(), smtp.tls, smtp.found_by, smtp.answered),
+            (server, tls, by, answered),
+            "{address}"
+        );
+    }
+
+    // Outlook and Microsoft 365: refused in words, before any server.
+    for address in [
+        "ada@hotmail.fr",
+        "ada@outlook.com",
+        "alex@cabinet-durand.example",
+    ] {
+        let problem = refused(&window, find(address)).await;
+        assert_eq!(problem.code, "microsoft", "{address}");
+        assert!(problem.words.contains("Microsoft"), "{problem}");
+    }
+    let lines_before = smtp.lines().len();
+    let problem = refused(
+        &window,
+        Request::TrySignIn {
+            address: "alex@cabinet-durand.example".to_owned(),
+            sign_in: SignInMethod::AppPassword,
+            goa_account: None,
+            server: Some("imap.cabinet-durand.example:993".to_owned()),
+            app_password: Some(AppPassword::new("owl-bench")),
+            smtp: Some("smtp.cabinet-durand.example:587".to_owned()),
+            smtp_tls: None,
+            user: None,
+        },
+    )
+    .await;
+    assert_eq!(problem.code, "microsoft", "{problem}");
+    assert_eq!(smtp.lines().len(), lines_before, "nothing tried");
+
+    // Tried, never signed in to nor given anything.
+    let lines = smtp.lines();
+    assert!(lines.iter().any(|l| l.line == "STARTTLS"), "{lines:?}");
+    for verb in ["AUTH", "MAIL", "RCPT", "DATA"] {
+        assert!(!lines.iter().any(|l| l.line.starts_with(verb)), "{lines:?}");
+    }
+    assert!(smtp.messages().is_empty());
+    daemon.stop().await;
+}
+
+/// A plain account's configuration, the keyring holding its password.
+async fn plain_account(bench: &Bench, keys: &Keyring, smtp: &str) {
+    bench.write_config(&format!(
+        "version = 1\n\
+         [[account]]\nid = \"club\"\nname = \"Club\"\naddress = \"tresorier@club.example\"\n\
+         sign-in = \"app-password\"\nprovider = \"imap\"\nimap = \"imap.fastmail.com:993\"\n\
+         user = \"{}\"\n{smtp}",
+        owl_bench::USER
+    ));
+    keys.store_app_password(&id("club"), &Secret::new(owl_bench::PASSWORD))
+        .await
+        .unwrap();
+}
+
+fn servers(imap: Option<&str>, smtp: Option<&str>, user: Option<&str>) -> Request {
+    Request::SetAccount {
+        account: id("club"),
+        name: None,
+        colour: None,
+        presence: None,
+        set_apart_secrets: None,
+        set_apart_confidential: None,
+        agents_do: None,
+        archive_folder: None,
+        display_name: None,
+        imap: imap.map(str::to_owned),
+        smtp: smtp.map(str::to_owned),
+        smtp_tls: None,
+        user: user.map(str::to_owned),
+    }
+}
+
+/// "Modifier les serveurs" (opening.md section 3.3): the three tried
+/// before they are kept, IMAP signed in to read only with the keyring's
+/// password, SMTP probed and its TLS kept as found; a refusal of either
+/// keeps nothing. An account without a submission server gets the one
+/// found from its address when its servers are set. Gmail's are its own.
+#[tokio::test]
+async fn set_account_s_servers_are_tried_before_they_are_kept() {
+    let bench = Bench::new();
+    let keyring = bench.sandbox.keyring().await;
+    let bus = keyring.bus();
+    let dovecot = bench.sandbox.dovecot();
+    let dns = bench.sandbox.root().join("dns.json");
+    std::fs::write(&dns, SMTP_DNS).unwrap();
+    let keys = Keyring::on(bus.connection().await);
+    plain_account(&bench, &keys, "").await;
+    let (smtp, submission, certificate) = responder(&bench, SmtpTls::StartTls);
+    let imap = dovecot.addr().to_string();
+    let daemon = bench
+        .start_with(&[
+            ("DBUS_SESSION_BUS_ADDRESS", bus.address()),
+            ("OWL_TEST_DNS", dns.to_str().unwrap()),
+            ("OWL_TEST_IMAP", &imap),
+            ("OWL_TEST_SMTP", &submission),
+            ("OWL_TEST_SMTP_CERT", &certificate),
+        ])
+        .await;
+    let window = daemon.connect(Origin::Window, None).await;
+
+    // None set: found from the address. Its SRV names TLS from the first
+    // byte, which the responder does not speak: none answers, none kept.
+    let set: AccountRights = ask(&window, servers(None, Some(""), None)).await;
+    assert_eq!(set.settings.unwrap().smtp, "", "{}", config(&bench));
+
+    // Typed: tried, STARTTLS found on 465 and kept with it.
+    let set: AccountRights = ask(
+        &window,
+        servers(
+            Some("imap.fastmail.com:993"),
+            Some(" SMTP.Fastmail.com:465 "),
+            Some(owl_bench::USER),
+        ),
+    )
+    .await;
+    let s = set.settings.unwrap();
+    assert_eq!(
+        (s.smtp.as_str(), s.smtp_tls, s.user.as_str()),
+        (
+            "smtp.fastmail.com:465",
+            owl_config::SmtpTls::Starttls,
+            owl_bench::USER
+        )
+    );
+    let written = config(&bench);
+    assert!(
+        written.contains("smtp = \"smtp.fastmail.com:465\""),
+        "{written}"
+    );
+    assert!(written.contains("smtp-tls = \"starttls\""), "{written}");
+
+    // Refused, each in its words, nothing kept: a user the server does not
+    // know, a server without PLAIN, one that is not a server.
+    let wrong_user = refused(&window, servers(None, None, Some("nobody"))).await;
+    assert_eq!(wrong_user.code, "password_refused", "{wrong_user}");
+    smtp.script(
+        Step::Ehlo,
+        Act::Answer("250-owl-bench at your service\r\n250 STARTTLS".to_owned()),
+    );
+    smtp.script(
+        Step::Ehlo,
+        Act::Answer("250-owl-bench at your service\r\n250 AUTH XOAUTH2".to_owned()),
+    );
+    let no_plain = refused(&window, servers(None, Some("smtp.club.example:587"), None)).await;
+    assert_eq!(no_plain.code, "smtp_no_plain", "{no_plain}");
+    let not_one = refused(&window, servers(Some("imap.fastmail.com"), None, None)).await;
+    assert_eq!(not_one.code, "bad_account", "{not_one}");
+    assert_eq!(config(&bench), written, "nothing kept");
+
+    // Nothing signed in on SMTP, nothing given.
+    assert!(!smtp.lines().iter().any(|l| l.line.starts_with("AUTH")));
+    assert!(smtp.messages().is_empty());
+    let log = daemon.log();
+    assert!(!log.contains(owl_bench::PASSWORD), "{log}");
+    daemon.stop().await;
 }

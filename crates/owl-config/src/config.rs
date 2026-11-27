@@ -82,11 +82,13 @@ pub struct Account {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub imap: Option<String>,
     /// `host:port` of the submission server, for `provider = "imap"`
-    /// (opening.md section 3.2): STARTTLS on 587, TLS from the first byte
-    /// on any other port. Empty, the account sends nothing; Gmail's is
-    /// `smtp.gmail.com:465`, whatever this says.
+    /// (opening.md section 3.2). Empty, the account sends nothing; Gmail's
+    /// is `smtp.gmail.com:465`, whatever this says.
     #[serde(default)]
     pub smtp: String,
+    /// How `smtp`'s TLS begins, as found or tried when it was kept.
+    #[serde(default)]
+    pub smtp_tls: SmtpTls,
     /// The name it signs in with at both its servers, with an app
     /// password; empty, its address (opening.md section 3.3).
     #[serde(default)]
@@ -141,6 +143,7 @@ impl Account {
             daily_budget_mb: daily_budget_mb(),
             imap: None,
             smtp: String::new(),
+            smtp_tls: SmtpTls::ByPort,
             user: String::new(),
             archive_folder: String::new(),
             later_label: String::new(),
@@ -169,6 +172,37 @@ impl Account {
         let port = port.parse().ok().filter(|port| *port != 0)?;
         let host_like = !host.is_empty() && !host.contains(|c: char| c.is_whitespace() || c == '/');
         host_like.then_some((host, port))
+    }
+}
+
+/// How a submission server's TLS begins (opening.md sections 3.2 and 3.3):
+/// never without it. Kept with `smtp` when it is found or tried, since a
+/// port says it only by habit (an SRV record may name STARTTLS on any).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum SmtpTls {
+    /// Not said: an `smtp` kept before it was. STARTTLS on 587, TLS from
+    /// the first byte on any other port.
+    #[default]
+    #[serde(rename = "")]
+    ByPort,
+    /// From the first byte (RFC 8314, 465).
+    Implicit,
+    /// After `STARTTLS` (RFC 3207, 587).
+    Starttls,
+}
+
+impl SmtpTls {
+    /// The submission port's habit (RFC 6409): STARTTLS on 587.
+    pub const SUBMISSION_PORT: u16 = 587;
+
+    /// What it is on `port`: itself, or the port's habit when not said.
+    pub fn on(self, port: u16) -> SmtpTls {
+        match self {
+            SmtpTls::ByPort if port == Self::SUBMISSION_PORT => SmtpTls::Starttls,
+            SmtpTls::ByPort => SmtpTls::Implicit,
+            said => said,
+        }
     }
 }
 

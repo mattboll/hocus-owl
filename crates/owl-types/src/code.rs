@@ -37,6 +37,14 @@ pub const NOT_SIGNED_IN: &str = "not_signed_in";
 pub const SURVEY_FAILED: &str = "survey_failed";
 pub const KEYRING: &str = "keyring";
 pub const CONFIG: &str = "config";
+/// Outlook and Microsoft 365: their sign-in is Microsoft's own, not built
+/// (opening.md section 3.3, SYNC-71).
+pub const MICROSOFT: &str = "microsoft";
+/// A submission server tried before it is kept that does not answer. One
+/// that answers without what sending needs is refused by its
+/// [`crate::SendTrouble`]'s name (`smtp_no_tls`, `smtp_no_plain`,
+/// `smtp_certificate`).
+pub const SMTP_SILENT: &str = "smtp_silent";
 
 // Reading (search-mcp.md, section 5).
 pub const AGENTS_OFF: &str = "agents_off";

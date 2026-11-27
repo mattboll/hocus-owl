@@ -37,8 +37,8 @@ use crate::reading::Person;
 use crate::store::{Pause, Store, now};
 use crate::{BLOBS, TMP};
 
-pub(crate) use outbox::server_limits;
 pub use outbox::{NewSend, OutboxEntry, OutboxMoved, ServerLimits};
+pub(crate) use outbox::{sent_folder, server_limits};
 pub use read::{DraftRef, DraftRow};
 pub(crate) use read::{draft, drafted_conversations, drafts, key_of, outbox};
 pub use told::{StuckSend, StuckSends, Unsent};

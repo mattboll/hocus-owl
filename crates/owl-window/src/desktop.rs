@@ -65,6 +65,12 @@ impl Program {
 
 /// Google's page for app passwords, opened in the browser.
 pub const APP_PASSWORDS: &str = "https://myaccount.google.com/apppasswords";
+/// Fastmail's: "Privacy & Security", where its app passwords are made
+/// (fastmail.help, "App passwords").
+pub const FASTMAIL_APP_PASSWORDS: &str = "https://app.fastmail.com/settings/security";
+/// Apple's: "Sign-In and Security", "App-Specific Passwords" (Apple's
+/// support article 102654).
+pub const ICLOUD_APP_PASSWORDS: &str = "https://account.apple.com";
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Desktop {

@@ -72,6 +72,7 @@ impl Settings {
             At::Remove { keep } => self.removing_described(&said, keep, acts),
             At::Kept => self.kept_described(&said, acts),
             At::Erase => self.erasing_described(&said, acts),
+            At::Servers => self.servers_described(&said, acts),
         })
     }
 
@@ -113,16 +114,32 @@ impl Settings {
                 .pill(&sidebar::said(lang, rights))
                 .1
         });
-        let mut d = Node::new("settings", Role::Dialog, words::title(lang, name))
-            .child(Node::new(
-                "settings:connection",
-                Role::Label,
-                join(&[
-                    &settings.address,
-                    state.as_deref().unwrap_or_default(),
-                    sign_in_words(settings, gmail).get(lang),
-                ]),
-            ))
+        let imap = settings.server.as_deref().unwrap_or_default();
+        let servers: [&str; 2] = if gmail {
+            ["", ""]
+        } else {
+            [imap.strip_suffix(":993").unwrap_or(imap), &settings.smtp]
+        };
+        let mut d = Node::new("settings", Role::Dialog, words::title(lang, name)).child(Node::new(
+            "settings:connection",
+            Role::Label,
+            join(&[
+                &settings.address,
+                state.as_deref().unwrap_or_default(),
+                servers[0],
+                servers[1],
+                sign_in_words(settings, gmail).get(lang),
+            ]),
+        ));
+        if !gmail {
+            d = d.child(button_described(
+                acts,
+                "settings:servers",
+                state::action::EDIT_SERVERS.get(lang),
+                Some(on(Msg::EditServers)),
+            ));
+        }
+        d = d
             .child(button_described(
                 acts,
                 "settings:reconnect",
@@ -189,10 +206,19 @@ impl Settings {
             d = self.with_refused(d, Part::Do);
         }
         if let Some(folder) = self.archive_folder(settings) {
+            let sent = match self.sent_folder(settings) {
+                Some(Some(sent)) => words::sent_in(lang, sent),
+                Some(None) => words::SENT_NOWHERE.get(lang).to_owned(),
+                None => String::new(),
+            };
             d = d.child(Node::new(
                 "settings:archive",
                 Role::Label,
-                join(&[words::ARCHIVE.get(lang), &words::archive_in(lang, folder)]),
+                join(&[
+                    words::ARCHIVE.get(lang),
+                    &words::archive_in(lang, folder),
+                    &sent,
+                ]),
             ));
         }
         if rights.agents_read == AgentsRead::AllButSetApart {
@@ -316,6 +342,50 @@ impl Settings {
                 "settings:close",
                 sheet::CLOSE.get(lang),
                 Some(on(Msg::Done)),
+            ))
+    }
+
+    /// "Les serveurs de <compte>": its three fields, tried before they are
+    /// kept.
+    fn servers_described(&self, said: &Said<'_>, acts: &mut Acts<Message>) -> Node {
+        let lang = said.lang;
+        let servers = &self.servers;
+        let d = Node::new(
+            "settings",
+            Role::Dialog,
+            words::servers_title(lang, said.name()),
+        )
+        .child(field_described(
+            "settings:imap",
+            owl_words::add::IMAP_SERVER.get(lang),
+            &servers.imap,
+            false,
+        ))
+        .child(field_described(
+            "settings:smtp",
+            owl_words::add::SMTP_SERVER.get(lang),
+            &servers.smtp,
+            false,
+        ))
+        .child(field_described(
+            "settings:user",
+            owl_words::add::USER.get(lang),
+            &servers.user,
+            false,
+        ));
+        let idle = |msg| (!servers.trying).then(|| on(msg));
+        self.with_refused(d, Part::Servers)
+            .child(button_described(
+                acts,
+                "settings:cancel",
+                sheet::CANCEL.get(lang),
+                idle(Msg::Back),
+            ))
+            .child(button_described(
+                acts,
+                "settings:keep-servers",
+                words::TRY_AND_KEEP.get(lang),
+                idle(Msg::KeepServers),
             ))
     }
 

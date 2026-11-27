@@ -14,6 +14,22 @@ mod view;
 
 pub use view::{Cx, short};
 
+/// An entry's state as its words tell it, and where its copy in Envoyés
+/// stands: an uncertain send whose copy the account appends asks at once
+/// (opening.md section 3.2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Going {
+    pub state: OutboxState,
+    pub sent_copy: Option<SentCopy>,
+}
+
+impl Going {
+    /// Uncertain where nothing can be looked for: the user chooses now.
+    pub fn asks_at_once(self) -> bool {
+        self.state == OutboxState::Unknown && self.sent_copy.is_some_and(SentCopy::owed)
+    }
+}
+
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -21,7 +37,9 @@ use std::time::{Duration, Instant};
 use iced::Task;
 use owl_link::{Client, OutboxAction, OutboxAnswer, OutboxEvent, Problem};
 use owl_store::{DraftRef, Reader as StoreReader, StoreError};
-use owl_types::{AccountId, ConversationId, DraftId, DraftMode, HOLD, OutboxId, OutboxState};
+use owl_types::{
+    AccountId, ConversationId, DraftId, DraftMode, HOLD, OutboxId, OutboxState, SentCopy,
+};
 use owl_words::Lang;
 
 use crate::clock::Clock;
@@ -57,8 +75,10 @@ pub struct Entry {
     pub id: i64,
     pub draft: i64,
     pub state: OutboxState,
-    /// The server's words: a refusal.
+    /// The server's words: a refusal, a copy refused.
     pub words: Option<String>,
+    /// Where its copy in Envoyés stands.
+    pub sent_copy: Option<SentCopy>,
     pub conversation: Option<ConversationId>,
     /// Its draft's recipients, named, and its subject.
     pub to: String,
@@ -91,6 +111,7 @@ pub struct Bar {
     pub draft: i64,
     pub state: OutboxState,
     pub words: Option<String>,
+    pub sent_copy: Option<SentCopy>,
     pub to: String,
     pub subject: String,
     pub conversation: Option<ConversationId>,
@@ -110,11 +131,19 @@ impl Bar {
             draft: entry.draft,
             state: entry.state,
             words: entry.words.clone(),
+            sent_copy: entry.sent_copy,
             to: entry.to.clone(),
             subject: entry.subject.clone(),
             conversation: entry.conversation,
             until: (entry.state == OutboxState::Held).then(|| now + HOLD),
             sent: None,
+        }
+    }
+
+    pub fn going(&self) -> Going {
+        Going {
+            state: self.state,
+            sent_copy: self.sent_copy,
         }
     }
 }
@@ -232,6 +261,7 @@ impl Sending {
             if let Some(bar) = self.bar(account, entry.id) {
                 entry.state = bar.state;
                 entry.words.clone_from(&bar.words);
+                entry.sent_copy = bar.sent_copy.or(entry.sent_copy);
             }
         }
         for bar in self.bars.iter().rev() {
@@ -241,6 +271,7 @@ impl Sending {
                     draft: bar.draft,
                     state: bar.state,
                     words: bar.words.clone(),
+                    sent_copy: bar.sent_copy,
                     conversation: bar.conversation,
                     to: bar.to.clone(),
                     subject: bar.subject.clone(),
@@ -269,16 +300,15 @@ impl Sending {
 
     /// A reply of `conversation` on its way, not sent: "Ta réponse ·
     /// <état>" once its hold is over (the bar says the hold).
-    pub fn going_in(
-        &self,
-        account: &AccountId,
-        conversation: ConversationId,
-    ) -> Option<OutboxState> {
+    pub fn going_in(&self, account: &AccountId, conversation: ConversationId) -> Option<Going> {
         self.entries(account)
             .into_iter()
             .rev()
             .find(|e| e.conversation == Some(conversation))
-            .map(|e| e.state)
+            .map(|e| Going {
+                state: e.state,
+                sent_copy: e.sent_copy,
+            })
     }
 
     /// The newest bar still in its hold: what `z` cancels.
@@ -393,6 +423,7 @@ impl Sending {
                 draft: sent.draft,
                 state: OutboxState::Held,
                 words: None,
+                sent_copy: None,
                 to: sent.to,
                 subject: sent.subject,
                 conversation: sent.conversation,
@@ -482,6 +513,7 @@ impl Sending {
             } else if let Some(entry) = kept.entries.iter_mut().find(|e| e.id == event.entry) {
                 entry.state = event.state;
                 entry.words.clone_from(&event.words);
+                entry.sent_copy = event.sent_copy.or(entry.sent_copy);
             }
         }
         if event.state == OutboxState::Cancelled {
@@ -502,6 +534,7 @@ impl Sending {
                     draft: event.draft,
                     state: event.state,
                     words: None,
+                    sent_copy: entry.and_then(|e| e.sent_copy),
                     to: entry.map(|e| e.to.clone()).unwrap_or_default(),
                     subject: entry.map(|e| e.subject.clone()).unwrap_or_default(),
                     conversation: entry.and_then(|e| e.conversation),
@@ -515,6 +548,7 @@ impl Sending {
         };
         bar.state = event.state;
         bar.words = event.words;
+        bar.sent_copy = event.sent_copy.or(bar.sent_copy);
         bar.until = match event.state {
             OutboxState::Held => Some(now + event.hold_ms.map_or(HOLD, Duration::from_millis)),
             _ => None,
@@ -553,6 +587,7 @@ impl Sending {
                         draft,
                         state: answer.state,
                         hold_ms: None,
+                        sent_copy: bar.as_ref().and_then(|b| b.sent_copy),
                         words: bar.and_then(|b| b.words),
                     },
                     cx.clock,
@@ -673,6 +708,7 @@ fn read_kept(reader: &StoreReader) -> Result<Kept, StoreError> {
             draft: entry.draft.0,
             state: entry.state,
             words: entry.words,
+            sent_copy: Some(entry.sent_copy),
             conversation: entry.conversation,
             to,
             subject,

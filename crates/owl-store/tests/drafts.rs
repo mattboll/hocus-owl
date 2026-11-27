@@ -508,6 +508,13 @@ fn a_plain_server_s_copy_goes_along_its_own_graph() {
         .mailboxes_listed(&[listed("Envoy&AOk-s", Some("\\Sent"))])
         .unwrap();
     assert_eq!(store.sent_folder().unwrap().as_deref(), Some("Envoy&AOk-s"));
+    // The settings read it by its name for people ("Les envoyés vont dans").
+    let reader = owl_store::Reader::open(&bench.dir, &bench.account).unwrap();
+    assert_eq!(reader.sent_folder().unwrap().as_deref(), Some("Envoyés"));
+    let empty = Bench::new();
+    let _written = empty.open();
+    let reader = owl_store::Reader::open(&empty.dir, &empty.account).unwrap();
+    assert_eq!(reader.sent_folder().unwrap(), None);
 }
 
 /// Who files the copy back to unknown, as on a new account.
@@ -521,8 +528,10 @@ fn rusqlite_meta_unknown(bench: &Bench) {
 /// Daily-use.md, section 5.1: a send that reaches `rejected` or
 /// `not_found` is handed out once, named by its first recipient's name
 /// (else their domain, never the address); handed out again only once it
-/// moved and came back to such a state. What waits on the account counts
-/// sends held or queued and the gestures not done.
+/// moved and came back to such a state. Where the account appends its own
+/// copy (opening.md section 3.2), `unknown` is handed out too: nothing can
+/// be looked for. What waits on the account counts sends held or queued
+/// and the gestures not done.
 #[test]
 fn a_send_stuck_is_told_once_per_state_it_reaches() {
     let bench = Bench::new();
@@ -617,6 +626,39 @@ fn a_send_stuck_is_told_once_per_state_it_reaches() {
             stuck.tell[0].others
         ),
         (OutboxState::Rejected, "example.com", 0)
+    );
+
+    // Uncertain where the account appends its own copy: handed out at once,
+    // once; where the server files its own, only once not found.
+    let draft = new_message(&mut store);
+    let owed = NewSend {
+        sent_copy: SentCopy::Pending,
+        message_id: "sent-2@example.org",
+        ..send(&f, b"owed", &recipients)
+    };
+    let (uncertain, _) = store.enqueue(draft, &owed).unwrap();
+    for to in [
+        OutboxState::Queued,
+        OutboxState::Submitting,
+        OutboxState::Unknown,
+    ] {
+        store.outbox_move(uncertain, to, None).unwrap();
+    }
+    let stuck = store.take_stuck_sends(800, &[]).unwrap();
+    assert_eq!(stuck.tell.len(), 1);
+    assert_eq!(
+        (stuck.tell[0].entry, stuck.tell[0].state),
+        (uncertain, OutboxState::Unknown)
+    );
+    assert!(store.take_stuck_sends(900, &[]).unwrap().tell.is_empty());
+    // Renvoyer: the one told is done.
+    store
+        .outbox_move(uncertain, OutboxState::Queued, None)
+        .unwrap();
+    let open = [(uncertain, OutboxState::Unknown)];
+    assert_eq!(
+        store.take_stuck_sends(1000, &open).unwrap().done,
+        [uncertain]
     );
 }
 

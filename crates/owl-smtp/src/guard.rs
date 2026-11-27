@@ -13,6 +13,10 @@
 //! | `DATA` | after at least one accepted `RCPT`; once |
 //! | the message | its bytes hash to the record's blob |
 //!
+//! A probe (a server tried before it shows or is kept, opening.md section
+//! 3.3) has no record: `EHLO`, `STARTTLS`, `NOOP`, `RSET` and `QUIT` only,
+//! never `AUTH` nor a transaction.
+//!
 //! `MAIL`, `RCPT` and `DATA` go only once the answer before them came. The
 //! message is held here whole until its final dot, then let through only
 //! when it is the record's. Once `STARTTLS` is answered `220`, nothing more
@@ -39,6 +43,15 @@ pub struct Submission {
     pub size: u64,
     /// The SHA-256 of those bytes: the record's blob.
     pub blob: BlobHash,
+}
+
+/// What a connection is opened for: the guard's whole allowance.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Purpose {
+    /// One outbox record's submission.
+    Submit(Submission),
+    /// A server tried: what it offers is read, nothing is given to it.
+    Probe,
 }
 
 /// A line the guard would not write: its verb, as far as it could be read
@@ -102,7 +115,7 @@ enum Mail {
 #[derive(Debug)]
 pub struct Guard {
     wire: Wire,
-    record: Submission,
+    purpose: Purpose,
     tls: Tls,
     /// The server sent bytes in clear after its `220` to `STARTTLS`.
     slipped_in: bool,
@@ -136,10 +149,23 @@ impl Guard {
     /// `tls` when TLS is up from the first byte, else it comes by
     /// `STARTTLS` ([`Guard::tls_up`]).
     pub fn new(wire: Wire, record: Submission, tls: bool) -> Guard {
-        let written = vec![false; record.recipients.len()];
+        Guard::of(wire, Purpose::Submit(record), tls)
+    }
+
+    /// The guard of a probe: what the server offers is read, and nothing
+    /// is given to it, no `AUTH`, no transaction.
+    pub fn probing(wire: Wire, tls: bool) -> Guard {
+        Guard::of(wire, Purpose::Probe, tls)
+    }
+
+    fn of(wire: Wire, purpose: Purpose, tls: bool) -> Guard {
+        let written = match &purpose {
+            Purpose::Submit(record) => vec![false; record.recipients.len()],
+            Purpose::Probe => Vec::new(),
+        };
         Guard {
             wire,
-            record,
+            purpose,
             tls: if tls { Tls::Up } else { Tls::Plain },
             slipped_in: false,
             expect: Expect::Command,
@@ -298,6 +324,9 @@ impl Guard {
             }
             "NOOP" | "RSET" | "QUIT" if args.is_empty() => Awaiting::Other,
             "AUTH" => {
+                if self.purpose == Purpose::Probe {
+                    return refuse("an AUTH on a probe");
+                }
                 if !tls {
                     return refuse("AUTH before TLS");
                 }
@@ -313,16 +342,16 @@ impl Guard {
                 Awaiting::Auth
             }
             "MAIL" => {
-                self.transaction_step(&verb)?;
+                let record = self.transaction_step(&verb)?;
                 if self.mail != Mail::NotYet {
                     return refuse("a second MAIL on one session");
                 }
                 let (from, parameters) =
                     path(args, "FROM:").ok_or((verb.clone(), "an unreadable MAIL"))?;
-                if from != self.record.from {
+                if from != record.from {
                     return refuse("a MAIL FROM other than the record's");
                 }
-                let size = format!("SIZE={}", self.record.size);
+                let size = format!("SIZE={}", record.size);
                 if !(parameters.is_empty() || parameters.eq_ignore_ascii_case(&size)) {
                     return refuse("a MAIL with parameters other than the record's SIZE");
                 }
@@ -330,7 +359,7 @@ impl Guard {
                 Awaiting::Mail
             }
             "RCPT" => {
-                self.transaction_step(&verb)?;
+                let record = self.transaction_step(&verb)?;
                 if self.mail != Mail::Accepted || self.data {
                     return refuse("a RCPT outside its transaction");
                 }
@@ -339,8 +368,7 @@ impl Guard {
                 if !parameters.is_empty() {
                     return refuse("a RCPT with parameters");
                 }
-                let unwritten = self
-                    .record
+                let unwritten = record
                     .recipients
                     .iter()
                     .zip(&self.written)
@@ -375,15 +403,18 @@ impl Guard {
     }
 
     /// `MAIL`, `RCPT` and `DATA` wait for the answer before them, and for
-    /// TLS.
-    fn transaction_step(&self, verb: &str) -> Result<(), (String, &'static str)> {
+    /// TLS, on a submission only: its record.
+    fn transaction_step(&self, verb: &str) -> Result<&Submission, (String, &'static str)> {
+        let Purpose::Submit(record) = &self.purpose else {
+            return Err((verb.to_owned(), "a transaction on a probe"));
+        };
         if self.tls != Tls::Up {
             return Err((verb.to_owned(), "a transaction before TLS"));
         }
         if self.awaiting.is_some() {
             return Err((verb.to_owned(), "a command before the last one's answer"));
         }
-        Ok(())
+        Ok(record)
     }
 
     /// The client's answer to a `334`: base64 or nothing, never logged.
@@ -408,6 +439,11 @@ impl Guard {
         out: &mut Vec<u8>,
     ) -> Result<(), (String, &'static str)> {
         let refuse = |why| Err(("SMTP MESSAGE".to_owned(), why));
+        // Only after `DATA`, which a probe never writes.
+        let Purpose::Submit(record) = &self.purpose else {
+            return refuse("a message on a probe");
+        };
+        let size = record.size;
         if line == b".\r\n" {
             if !self.is_the_record() {
                 return refuse("bytes other than the record's");
@@ -423,7 +459,7 @@ impl Guard {
         }
         let unstuffed = line.strip_prefix(b".").unwrap_or(line);
         // The terminator's CRLF ends a message that had none.
-        if (self.content.len() + unstuffed.len()) as u64 > self.record.size + 2 {
+        if (self.content.len() + unstuffed.len()) as u64 > size + 2 {
             return refuse("a message longer than the record's");
         }
         self.held.extend_from_slice(line);
@@ -434,13 +470,16 @@ impl Guard {
     /// The message is the record's: its bytes, or its bytes and the CRLF
     /// the final dot's line adds to a message that did not end with one.
     fn is_the_record(&self) -> bool {
+        let Purpose::Submit(record) = &self.purpose else {
+            return false;
+        };
         let hash = |bytes: &[u8]| BlobHash(Sha256::digest(bytes).into());
         let content = &self.content[..];
-        let size = self.record.size;
-        (content.len() as u64 == size && hash(content) == self.record.blob)
+        let size = record.size;
+        (content.len() as u64 == size && hash(content) == record.blob)
             || (content.len() as u64 == size + 2
                 && !content[..content.len() - 2].ends_with(b"\r\n")
-                && hash(&content[..content.len() - 2]) == self.record.blob)
+                && hash(&content[..content.len() - 2]) == record.blob)
     }
 
     /// One line of the server's answer.

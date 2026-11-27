@@ -22,4 +22,6 @@ mod stream;
 
 pub use error::{Error, Kind, Result};
 pub use guard::Submission;
-pub use session::{Credentials, Reply, Security, Server, SmtpSession, Timeouts, connect};
+pub use session::{
+    Credentials, Offered, Reply, Security, Server, SmtpSession, Timeouts, connect, probe,
+};

@@ -280,6 +280,23 @@ pub fn sent_name_rank(name: &str) -> Option<usize> {
 }
 
 named! {
+    /// Why an account's submission server takes nothing now, though it
+    /// answers (opening.md section 3.2): said in the account's state (a
+    /// warning of its `sync`) and on the outbox's bar while an entry waits.
+    /// Never sent without TLS, never a password tried where `PLAIN` is not
+    /// offered, never a certificate bypassed.
+    SendTrouble {
+        /// No `STARTTLS` on a port that needs it, its upgrade refused, or
+        /// no TLS where it should begin at the first byte.
+        NoTls = "smtp_no_tls",
+        /// No `AUTH PLAIN` offered once TLS is up.
+        NoPlain = "smtp_no_plain",
+        /// The server's certificate did not verify.
+        Certificate = "smtp_certificate",
+    }
+}
+
+named! {
     /// Who files the account's sent mail, as last seen (`meta.sent_copy`).
     SentCopyBy {
         /// Gmail, or a plain server seen filing its own.

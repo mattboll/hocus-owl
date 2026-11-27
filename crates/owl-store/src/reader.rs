@@ -327,6 +327,15 @@ impl Reader {
         Ok(wire.map(|wire| owl_types::utf7::decode(&wire).unwrap_or(wire)))
     }
 
+    /// A plain server's Sent folder as the copy last listed it, by its name
+    /// for people (opening.md section 3.2): its `\Sent`, else one of
+    /// [`owl_types::SENT_NAMES`] of no special use. `None` when there is
+    /// none: no copy is made, and none is created. "Les envoyés vont dans".
+    pub fn sent_folder(&self) -> Result<Option<String>, StoreError> {
+        let wire = crate::drafts::sent_folder(&self.db)?;
+        Ok(wire.map(|wire| owl_types::utf7::decode(&wire).unwrap_or(wire)))
+    }
+
     /// Who a message says it is from and what its facts say of that: its
     /// first `From` address, the account's server's authentication, its
     /// deceptive links (window-reading.md, section 6). `None` for no such

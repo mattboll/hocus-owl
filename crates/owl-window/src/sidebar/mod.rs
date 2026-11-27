@@ -110,6 +110,7 @@ pub fn said(lang: Lang, account: &AccountRights) -> Said<'_> {
         address: settings.map_or("", |s| s.address.as_str()),
         gmail: gmail(account),
         host: settings.and_then(|s| s.server.as_deref()),
+        smtp: settings.map(|s| s.smtp.as_str()),
         goa: settings.is_some_and(|s| s.sign_in == owl_config::SignInMethod::Goa),
     }
 }

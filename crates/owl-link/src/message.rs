@@ -12,7 +12,7 @@ use std::fmt;
 use std::path::PathBuf;
 use std::sync::LazyLock;
 
-use owl_config::{Colour, Presence, SignInMethod};
+use owl_config::{Colour, Presence, SignInMethod, SmtpTls};
 use owl_types::{
     AccountId, Actor, AgentName, AgentsDo, AgentsRead, ConversationId, DraftId, DraftMode, Gesture,
     GestureKind, LocalId, Origin, OutboxId, Reason, RecordState,
@@ -295,8 +295,9 @@ pub enum Request {
     /// [`DesktopAccountsAnswer`](crate::DesktopAccountsAnswer); then
     /// `desktop_accounts` events as they change. The user's programs only.
     DesktopAccounts,
-    /// The IMAP server of an address, found from it and tried:
-    /// [`FoundServer`](crate::FoundServer).
+    /// The IMAP and SMTP servers of an address, found from it and tried
+    /// (opening.md section 3.3): [`FoundServer`](crate::FoundServer).
+    /// Outlook and Microsoft 365 are refused, `microsoft`.
     FindServer { address: String },
     /// Signs in, writing nothing, and keeps the attempt in memory for
     /// `add_account`: [`TrySignInAnswer`](crate::TrySignInAnswer), then
@@ -315,6 +316,19 @@ pub enum Request {
         /// For `sign_in = "app-password"` only.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         app_password: Option<AppPassword>,
+        /// The submission server, `host:port`, tried before the attempt
+        /// is held (a plain server's; Gmail's is its own). Left out, it
+        /// is found from the address as `find_server` finds it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        smtp: Option<String>,
+        /// How `smtp`'s TLS begins, as `find_server` found it: tried
+        /// first.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        smtp_tls: Option<SmtpTls>,
+        /// The name it signs in with at both servers; its address when
+        /// left out.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        user: Option<String>,
     },
     /// The attempt dropped now, its password wiped: the user closed the
     /// sheet, or went back, before `add_account`. An attempt no longer held
@@ -346,6 +360,22 @@ pub enum Request {
         /// The name mail sent shows beside the address; empty for none.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         display_name: Option<String>,
+        /// "Modifier les serveurs" (opening.md section 3.3), a plain
+        /// account's only: its IMAP server, `host:port`. Any of `imap`,
+        /// `smtp`, `user` given, the servers are tried with the account's
+        /// password, signed in and read only, before anything is kept.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        imap: Option<String>,
+        /// Its submission server, `host:port`; empty, found from the
+        /// address.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        smtp: Option<String>,
+        /// How `smtp`'s TLS begins, when known: tried first.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        smtp_tls: Option<SmtpTls>,
+        /// The name it signs in with; empty, its address.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        user: Option<String>,
     },
     /// The senders whose mail is set apart for agents, the whole list:
     /// addresses, or `@domain`. [`AccountRights`](crate::AccountRights).

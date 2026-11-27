@@ -9,7 +9,7 @@ mod paths;
 pub mod program;
 
 pub use config::{
-    Account, Agents, Colour, Config, InvalidColour, Presence, Provider, SignInMethod,
+    Account, Agents, Colour, Config, InvalidColour, Presence, Provider, SignInMethod, SmtpTls,
 };
 pub use file::{ConfigError, ConfigFile};
 pub use paths::{Paths, PathsError};

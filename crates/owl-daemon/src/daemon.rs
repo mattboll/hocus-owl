@@ -975,6 +975,9 @@ fn same_sync(a: &owl_config::Account, b: &owl_config::Account) -> bool {
         && a.goa_account == b.goa_account
         && a.daily_budget_mb == b.daily_budget_mb
         && a.imap == b.imap
+        && a.smtp == b.smtp
+        && a.smtp_tls == b.smtp_tls
+        && a.user == b.user
 }
 
 pub(crate) fn paused_words(pause: Pause) -> &'static str {
@@ -1111,6 +1114,9 @@ impl Handler for Link {
                     goa_account: None,
                     server: None,
                     app_password,
+                    smtp: None,
+                    smtp_tls: None,
+                    user: None,
                 };
                 let chosen = Chosen {
                     name,
@@ -1133,6 +1139,9 @@ impl Handler for Link {
                 goa_account,
                 server,
                 app_password,
+                smtp,
+                smtp_tls,
+                user,
             } => {
                 let trying = attempts::Trying {
                     address,
@@ -1140,6 +1149,9 @@ impl Handler for Link {
                     goa_account,
                     server,
                     app_password,
+                    smtp,
+                    smtp_tls,
+                    user,
                 };
                 answer(attempts::try_sign_in(daemon, peer, trying).await?)
             }
@@ -1159,6 +1171,10 @@ impl Handler for Link {
                 agents_do,
                 archive_folder,
                 display_name,
+                imap,
+                smtp,
+                smtp_tls,
+                user,
             } => {
                 let change = settings::Change {
                     name,
@@ -1169,6 +1185,12 @@ impl Handler for Link {
                     agents_do,
                     archive_folder,
                     display_name,
+                    servers: crate::servers::Servers {
+                        imap,
+                        smtp,
+                        smtp_tls,
+                        user,
+                    },
                 };
                 settings::set_account(daemon, peer, &account, change).await
             }

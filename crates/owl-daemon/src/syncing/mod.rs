@@ -17,7 +17,7 @@ use owl_store::{CopyPhase, Pause, StoreState};
 use owl_sync::{
     Clock, Control, FetchedNow, Opener, RunSettings, Schedule, State, Storage, SystemClock, Wanted,
 };
-use owl_types::{AccountId, Words};
+use owl_types::{AccountId, SendTrouble, Words};
 use tokio::sync::{Notify, mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
 
@@ -64,18 +64,21 @@ pub enum Run {
 }
 
 /// Where a runner is, and since when (UTC seconds): the state's start,
-/// not the last try's.
+/// not the last try's; and what its submission server lacks, if anything
+/// (opening.md section 3.2), a warning of its `sync`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Running {
     pub run: Run,
     pub since: i64,
+    pub trouble: Option<SendTrouble>,
 }
 
 impl Running {
-    fn now(run: Run) -> Running {
+    fn now(run: Run, trouble: Option<SendTrouble>) -> Running {
         Running {
             run,
             since: SystemClock.now(),
+            trouble,
         }
     }
 }
@@ -168,7 +171,7 @@ impl Syncing {
             goa_found,
             moved,
         } = told;
-        let (run_tx, run) = watch::channel(Running::now(Run::Starting));
+        let (run_tx, run) = watch::channel(Running::now(Run::Starting, None));
         let nudge = Arc::new(Notify::new());
         let catch_up = Arc::new(Notify::new());
         let wanted = Wanted::default();
@@ -395,7 +398,7 @@ impl Runner {
         let changed = self.run.send_if_modified(|now| {
             let changed = now.run != run;
             if now.run.name() != run.name() {
-                *now = Running::now(run.clone());
+                *now = Running::now(run.clone(), now.trouble);
             } else {
                 now.run = run.clone();
             }
@@ -403,6 +406,23 @@ impl Runner {
         });
         if changed {
             tracing::info!(account = %self.settings().id, sync = run.name(), "sync");
+            self.moved.send_replace(());
+        }
+    }
+
+    /// What the submission server lacks, as the runner last found it.
+    fn troubled(&self, trouble: Option<SendTrouble>) {
+        let changed = self.run.send_if_modified(|now| {
+            let changed = now.trouble != trouble;
+            now.trouble = trouble;
+            changed
+        });
+        if changed {
+            tracing::info!(
+                account = %self.settings().id,
+                trouble = trouble.map(SendTrouble::as_str),
+                "the submission server"
+            );
             self.moved.send_replace(());
         }
     }
@@ -537,6 +557,9 @@ impl Runner {
         };
         let (controls, received) = mpsc::unbounded_channel();
         let (states, mut state) = watch::channel(State::UpToDate);
+        // A runner says it again once it tries: a former one's is gone.
+        self.troubled(None);
+        let mut trouble = runner.send_trouble();
         let running = runner.run(received, &states);
         let follow = async {
             loop {
@@ -550,6 +573,10 @@ impl Runner {
                             self.found(runner.account());
                         }
                         self.set(run_of(now));
+                    }
+                    Ok(()) = trouble.changed() => {
+                        let now = *trouble.borrow_and_update();
+                        self.troubled(now);
                     }
                     () = self.nudge.notified() => {
                         let _ = controls.send(Control::CopyChanged);
