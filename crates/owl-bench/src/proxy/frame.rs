@@ -79,6 +79,13 @@ impl Framer {
         }
     }
 
+    /// The literal the last line announced will not come: the command was
+    /// answered before its `+`. What comes next starts a line.
+    pub(super) fn no_literal(&mut self) {
+        self.literal = 0;
+        self.starts_line = true;
+    }
+
     pub(super) fn push(&mut self, mut data: &[u8], out: &mut Vec<Piece>) {
         if self.opaque {
             if !data.is_empty() {

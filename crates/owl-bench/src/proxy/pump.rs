@@ -149,7 +149,17 @@ fn pump(shared: &Shared, conn: u64, direction: Direction, mut from: TcpStream, e
         framer.push(&buf[..n], &mut pieces);
         for piece in pieces.drain(..) {
             let go_on = match direction {
-                Direction::ToServer => to_server(shared, conn, piece, &ends),
+                Direction::ToServer => {
+                    // A command answered here instead of passed: a literal
+                    // it announced waits for a `+` that never comes, so
+                    // none follows.
+                    let literal = !piece.ends && synchronising(&piece.bytes);
+                    let (go_on, answered) = to_server(shared, conn, piece, &ends);
+                    if answered && literal {
+                        framer.no_literal();
+                    }
+                    go_on
+                }
                 Direction::ToClient => {
                     let down = layer_down(shared, conn, piece);
                     down.pieces
@@ -202,10 +212,21 @@ fn pump(shared: &Shared, conn: u64, direction: Direction, mut from: TcpStream, e
     shared.changed.notify_all();
 }
 
+/// Whether a command line announces a synchronising literal (`{N}`, not
+/// `{N+}`): the client sends it only after the server's `+`.
+fn synchronising(line: &[u8]) -> bool {
+    let line = line.strip_suffix(b"\n").unwrap_or(line);
+    let line = line.strip_suffix(b"\r").unwrap_or(line);
+    line.strip_suffix(b"}")
+        .and_then(|inner| inner.iter().rposition(|b| *b == b'{').map(|o| &inner[o + 1..]))
+        .is_some_and(|digits| !digits.is_empty() && digits.iter().all(u8::is_ascii_digit))
+}
+
 /// A piece of a command: the faults judge it as the client wrote it, then
 /// the layer, if on, makes it what Dovecot gets and may answer itself.
-/// Whether the way goes on.
-fn to_server(shared: &Shared, conn: u64, piece: Piece, ends: &Ends) -> bool {
+/// Whether the way goes on, and whether the faults answered it instead of
+/// the server.
+fn to_server(shared: &Shared, conn: u64, piece: Piece, ends: &Ends) -> (bool, bool) {
     let (verdict, delay) = judge(shared, conn, Direction::ToServer, piece);
     if !delay.is_zero() {
         std::thread::sleep(delay);
@@ -214,11 +235,14 @@ fn to_server(shared: &Shared, conn: u64, piece: Piece, ends: &Ends) -> bool {
         Verdict::Pass(piece) => (piece, false),
         Verdict::PassThenStop(piece) => (piece, true),
         Verdict::Answer(bytes) => {
-            return to_client(shared, conn, Piece::whole(bytes), &ends.client);
+            return (
+                to_client(shared, conn, Piece::whole(bytes), &ends.client),
+                true,
+            );
         }
         Verdict::Stop => {
             cut(shared, conn);
-            return false;
+            return (false, false);
         }
     };
     for out in layer_up(shared, conn, piece) {
@@ -232,13 +256,13 @@ fn to_server(shared: &Shared, conn: u64, piece: Piece, ends: &Ends) -> bool {
             }
         };
         if !go_on {
-            return false;
+            return (false, false);
         }
     }
     if then_stop {
         cut(shared, conn);
     }
-    !then_stop
+    (!then_stop, false)
 }
 
 /// Bytes the faults and the layer are done with, to the server. Whether

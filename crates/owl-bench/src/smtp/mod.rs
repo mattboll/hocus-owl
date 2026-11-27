@@ -17,8 +17,10 @@
 //!   every message that reached its final dot ([`Smtp::messages`]).
 //! - [`Smtp::gmail`] files each message it keeps into the Dovecot
 //!   account's Sent, as Gmail's own copy (`ServerSaves`), threaded by its
-//!   references through the Gmail layer; [`Smtp::start`] keeps nothing
-//!   (a plain server, whose client appends its own copy).
+//!   references through the Gmail layer; [`Smtp::filing`] does the same
+//!   without the layer, a plain server that keeps its own copy too;
+//!   [`Smtp::start`] keeps nothing (a plain server, whose client appends
+//!   its own copy).
 //!
 //! Plain threads and blocking sockets, as the fault proxy, which can sit in
 //! front of it ([`crate::Proxy::smtp`]). The test's handle, its script and
@@ -80,6 +82,9 @@ pub enum Step {
     Greeting,
     /// `EHLO` or `HELO`.
     Ehlo,
+    /// `STARTTLS`, before its `220` (port 587's way): another answer
+    /// refuses it, a cut ends the connection before the handshake.
+    StartTls,
     /// `AUTH`, whatever its mechanism: scripted, its answer replaces the
     /// whole exchange, credentials unchecked.
     Auth,
@@ -202,12 +207,17 @@ struct Script {
     act: Act,
 }
 
-/// Where kept messages go: Dovecot's Sent, through the Gmail layer.
+/// Where kept messages go: Dovecot's Sent.
 #[derive(Debug, Clone)]
-struct Filing {
-    layer: Layer,
-    doveadm: Doveadm,
-    dovecot: SocketAddr,
+enum Filing {
+    /// Gmail's own copy, threaded through the Gmail layer.
+    Gmail {
+        layer: Layer,
+        doveadm: Doveadm,
+        dovecot: SocketAddr,
+    },
+    /// A plain server that keeps its own copy too (SYNC-11).
+    Plain { doveadm: Doveadm },
 }
 
 impl Smtp<'static> {
@@ -230,10 +240,22 @@ impl<'d> Smtp<'d> {
         );
         Smtp::launch(
             setup,
-            Some(Filing {
+            Some(Filing::Gmail {
                 layer: proxy.layer(),
                 doveadm: dovecot.doveadm_handle(),
                 dovecot: dovecot.addr(),
+            }),
+        )
+    }
+
+    /// A plain server that files each message it keeps into `dovecot`'s
+    /// Sent, `\Seen`, before it answers: the copy a client appends then
+    /// makes two (SYNC-11).
+    pub fn filing(setup: SmtpSetup, dovecot: &'d Dovecot<'_>) -> Smtp<'d> {
+        Smtp::launch(
+            setup,
+            Some(Filing::Plain {
+                doveadm: dovecot.doveadm_handle(),
             }),
         )
     }
