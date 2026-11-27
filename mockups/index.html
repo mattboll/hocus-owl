@@ -750,7 +750,6 @@ svg{flex:none}
 .s9f .fld>small,.s9f .fld .srv small{grid-column:2;font-size:12px;color:var(--faint);margin-top:-6px}
 .s9f .fld .srv{display:flex;flex-wrap:wrap;gap:4px 6px;align-items:baseline;font-size:13px;color:var(--text2)}
 .s9f .fld .srv small{flex-basis:100%;margin-top:0}
-.s9f .gsign{align-self:flex-start}
 .deskn{position:absolute;right:236px;top:150px;z-index:45;display:flex;flex-direction:column;gap:10px;align-items:flex-end}
 .deskn .mknote{white-space:normal;line-height:1.45;padding:6px 10px;font-size:12px}
 .launch{border-radius:14px;padding:12px 16px 14px;display:flex;flex-direction:column;gap:8px;color:var(--text)}
@@ -1071,7 +1070,7 @@ button.mknote:hover{background:rgba(183,156,255,.18)}
 <header class="mk">
   <div class="mk-id">
     <span class="mk-mark">hocus-owl</span>
-    <span class="mk-sub">Maquette 2 · la référence des Sprints 5, « la lecture », 6, « le tri », 7, « l'écriture », 8, « l'usage quotidien », et 9, « l'ouverture » · le nom affiché reste à choisir (la vue du Sprint 9 essaie les candidats) · rien n'est codé · personnes, sociétés et projets inventés</span>
+    <span class="mk-sub">Maquette 2 · la référence des Sprints 5, « la lecture », 6, « le tri », 7, « l'écriture », 8, « l'usage quotidien », et 9, « l'ouverture » · le nom affiché : Hocus Owl, dans la vue du Sprint 9 · rien n'est codé · personnes, sociétés et projets inventés</span>
   </div>
   <div class="mk-ctl">
     <div class="seg" id="viewSeg" role="group" aria-label="La fenêtre montrée">
@@ -1080,7 +1079,7 @@ button.mknote:hover{background:rgba(183,156,255,.18)}
       <button type="button" data-view="s6" title="Le Sprint 5, plus le tri du Sprint 6 : cocher, ranger, plus tard, annuler, l'importance, les gestes des agents ; sans l'écriture ni les bulles">Au Sprint 6</button>
       <button type="button" data-view="s7" title="Le Sprint 6, plus l'écriture du Sprint 7 : nouveau message, réponses, brouillons, envoyer sans risque, les brouillons des agents ; sans les bulles">Au Sprint 7</button>
       <button type="button" data-view="s8" title="Le Sprint 7, plus l'usage quotidien du Sprint 8 : les bulles, la chouette et son point, une connexion qui expire, un envoi bloqué, les liens mailto:, les infobulles ; et, proposés, la colonne plus large et le courrier en texte dans les couleurs du thème (#173, #174)">Au Sprint 8</button>
-      <button type="button" data-view="s9" title="Le Sprint 8, plus l'ouverture du Sprint 9 : son nom partout, un compte hors de Gmail qui envoie, « Se connecter avec Google » sans les comptes de GNOME, le mouvement et le mouvement réduit">Au Sprint 9</button>
+      <button type="button" data-view="s9" title="Le Sprint 8, plus l'ouverture du Sprint 9 : son nom, Hocus Owl, partout ; un serveur de courrier autre que Gmail, qui envoie ; Gmail par un mot de passe d'application hors de GNOME ; le mouvement et le mouvement réduit">Au Sprint 9</button>
       <button type="button" data-view="full" title="Avec le tri, l'écriture et les notifications des sprints suivants">Complète (v1)</button>
     </div>
     <div class="seg" id="varSeg" role="group" aria-label="La boîte">
@@ -1123,11 +1122,11 @@ button.mknote:hover{background:rgba(183,156,255,.18)}
 // ================= helpers =================
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-// The displayed name (opening.md §1, choice 1): the candidates the spec checked, Hocus Owl recommended. In the
-// "Au Sprint 9" view every text the window, the bar and the bubbles show says it; folders keep hocus-owl (§1.2).
-const NAMES = { hocus: 'Hocus Owl', hibou: 'Hibou', hulotte: 'Hulotte', cheveche: 'Chevêche' };
-let NAMEK = 'hocus', RM = false; // RM: the desktop's reduced motion, as S39 sets it (opening.md §6.2)
-const named = h => (S && S.view === 's9') ? h.replace(/(?<![\/\w.-])hocus-owl(?![\/\w-])/g, NAMES[NAMEK]) : h;
+// The displayed name, Hocus Owl (opening.md §1, the maintainer's choice of 2026-11-27): in the "Au Sprint 9" view
+// every text the window, the bar and the bubbles show says it; folders and the command keep hocus-owl (§1.2).
+const NAME = 'Hocus Owl';
+let RM = false; // the desktop's reduced motion, as S39 sets it (opening.md §6.2)
+const named = h => (S && S.view === 's9') ? h.replace(/(?<![\/\w.-])hocus-owl(?![\/\w-])/g, NAME) : h;
 // French typography: a narrow no-break space before : ; ? ! » and after «.
 const fr = h => named(h.replace(/ ([:;?!»])/g, ' $1').replace(/« /g, '« '));
 const put = (el, html) => { el.innerHTML = fr(html); };
@@ -1528,8 +1527,6 @@ function stateInfo(id) {
     case 'signin': {
       const W = {
         'goa-attention': [`Google demande de te reconnecter à ${ad}`, `Ça se passe dans les comptes en ligne de GNOME. hocus-owl ne réessaie pas en boucle, pour ne pas bloquer ton compte. ${safe}`, [['reauth', 'Se reconnecter', 1]]],
-        // Sprint 9 (opening.md §2.1): our own sign-in's refresh token refused
-        google: [`Google demande de te reconnecter à ${ad}`, `Ça se passe dans ton navigateur, sur la page de Google. hocus-owl ne réessaie pas en boucle. ${safe}`, [['reauth', 'Se reconnecter', 1]]],
         'goa-missing': [`${ad} n'est plus dans les comptes en ligne de GNOME`, `Ajoute-le à nouveau, ou connecte-toi autrement. ${safe}`, [goa, ['othermethod', 'Un serveur IMAP']]],
         'goa-mailoff': [`Le courrier est désactivé pour ${ad} dans les comptes en ligne de GNOME`, `Rallume-le là-bas, sur la ligne « Courrier » du compte Google : hocus-owl reprend de lui-même. ${safe}`, [goa]],
         'app-refused': [`Gmail a refusé le mot de passe d'application de ${ad}`, `Changer le mot de passe du compte Google les révoque tous : crée-en un nouveau, puis colle-le ici. ${safe}`, [['apppage', 'Créer un mot de passe d\'application'], ['reauth', 'Coller le nouveau', 1]]],
@@ -2471,13 +2468,7 @@ function linkSheetHTML(M) {
 }
 function reauthHTML(M) {
   const id = M.id || S.acct, a = acct(id), st = `style="--acc:${a.color};--accBg:${a.color}22;--accLine:${a.color}"`;
-  if (M.step === 2) return `<div class="sheet" ${st}><h2>${esc(a.name)} est reconnecté</h2><p>${S.method[id] !== 'app' ? 'Google a accepté.' : 'Gmail a accepté le nouveau mot de passe d\'application.'} La copie reprend où elle en était ; rien n'a été perdu entre-temps.${R5() ? '' : NW() ? ' Les 2 gestes en attente partent maintenant.' : ' Les 2 gestes en attente partent maintenant, et le brouillon s\'enregistre sur Gmail.'}</p><div class="sb"><button type="button" class="btn pri" data-act="reauthdone" data-id="${id}">Fermer</button></div></div>`;
-  // Sprint 9 (opening.md §2.1): our own sign-in opens the browser again, the address filled in
-  if (S.method[id] === 'google') {
-    if (M.step === 'wait') return `<div class="sheet" ${st}><h2>Se reconnecter à ${esc(a.name)}</h2><div class="waitbox"><span class="spin"></span><span>Ton navigateur est ouvert sur la page de Google, à <b>${esc(a.addr)}</b>. Connecte-toi là-bas, puis reviens ici.</span></div>
-      <div class="sb"><button type="button" class="mknote left" data-act="reauth3" data-id="${id}">Maquette : Google a accepté</button><button type="button" class="btn" data-act="modalclose">Plus tard</button></div></div>`;
-    return `<div class="sheet" ${st}><h2>Se reconnecter à ${esc(a.name)}</h2><p>Google demande de te reconnecter à <b>${esc(a.addr)}</b>. Ton navigateur va s'ouvrir sur sa page ; hocus-owl ne voit jamais ton mot de passe.</p><div class="sb"><button type="button" class="btn" data-act="modalclose">Plus tard</button><button type="button" class="btn pri" data-act="reauth2" data-id="${id}">Se connecter avec Google</button></div></div>`;
-  }
+  if (M.step === 2) return `<div class="sheet" ${st}><h2>${esc(a.name)} est reconnecté</h2><p>${S.method[id] === 'goa' ? 'Google a accepté.' : 'Gmail a accepté le nouveau mot de passe d\'application.'} La copie reprend où elle en était ; rien n'a été perdu entre-temps.${R5() ? '' : NW() ? ' Les 2 gestes en attente partent maintenant.' : ' Les 2 gestes en attente partent maintenant, et le brouillon s\'enregistre sur Gmail.'}</p><div class="sb"><button type="button" class="btn pri" data-act="reauthdone" data-id="${id}">Fermer</button></div></div>`;
   if (S.method[id] === 'app') return `<div class="sheet" ${st}><h2>Un nouveau mot de passe d'application pour ${esc(a.name)}</h2>
     <ol class="howto"><li><div><b>Crée-le sur la page de Google</b><button type="button" class="btn sm" data-act="apppage">${ic.ext(13)}Ouvrir la page des mots de passe d'application</button><small>Dans ton navigateur, connecté à ${esc(a.addr)}. Donne-lui un nom, par exemple « hocus-owl ».</small></div></li>
     <li><div><b>Colle-le ici, une fois</b><label class="pw">${ic.shield(15)}<input type="password" value="abcdabcdabcdabcd" aria-label="Le mot de passe d'application"></label><small>Il remplace l'ancien dans le trousseau de ton bureau. Jamais montré, jamais écrit dans un fichier.</small></div></li></ol>
@@ -2516,7 +2507,7 @@ function acctSetHTML(M) {
   const later5 = R5();
   return `<div class="sheet acs" role="dialog" aria-label="Régler un compte" ${st}>
     <h2>Régler ${esc(a.name)}</h2>
-    <div class="conn"><span class="dotk${I.kind === 'warn' ? ' warn' : I.go ? ' go' : ''}"></span><b>${esc(a.addr)}</b><span>· ${R9() && !isG(a) ? `${esc(srvOf(a).imap.replace(/:993$/, ''))} · ${esc(srvOf(a).smtp)} · ` : ''}par ${S.method[M.id] === 'goa' ? 'les comptes en ligne de GNOME' : S.method[M.id] === 'google' ? 'Google, dans ton navigateur ; son accès dans le trousseau' : 'un mot de passe d\'application, dans le trousseau'} · ${esc(I.pill.toLowerCase())} · ${a.total} conversations, ${a.size}</span>${R9() && !isG(a) ? '<button type="button" class="lk" data-act="srvset" style="margin-right:14px">Modifier les serveurs</button>' : ''}<button type="button" class="lk" data-act="reauth" data-id="${M.id}">Se reconnecter</button></div>
+    <div class="conn"><span class="dotk${I.kind === 'warn' ? ' warn' : I.go ? ' go' : ''}"></span><b>${esc(a.addr)}</b><span>· ${R9() && !isG(a) ? `${esc(srvOf(a).imap.replace(/:993$/, ''))} · ${esc(srvOf(a).smtp)} · ` : ''}par ${S.method[M.id] === 'goa' ? 'les comptes en ligne de GNOME' : 'un mot de passe d\'application, dans le trousseau'} · ${esc(I.pill.toLowerCase())} · ${a.total} conversations, ${a.size}</span>${R9() && !isG(a) ? '<button type="button" class="lk" data-act="srvset" style="margin-right:14px">Modifier les serveurs</button>' : ''}<button type="button" class="lk" data-act="reauth" data-id="${M.id}">Se reconnecter</button></div>
     <div class="fld"><label for="a-name">Nom</label><input id="a-name" class="inp" value="${esc(M.name ?? a.name)}"></div>
     <div class="fld"><label>Couleur</label><div class="sw">${COLORS.map(c => `<button type="button" data-act="acolor" data-c="${c}" style="background:${c}" aria-pressed="${c === a.color}" aria-label="Couleur ${c}"></button>`).join('')}</div></div>
     <div class="choice"><span>Ce compte</span>${modeCho('amode', mode)}</div>
@@ -2541,10 +2532,6 @@ function setupHTML(M) {
   if (M.step === 'goawait') return `<div class="sheet" role="dialog" aria-label="Ajouter un compte" ${st}>${dots(1)}<h2>Ajouter ton compte à GNOME</h2>
     <div class="waitbox"><span class="spin"></span><span>Les comptes en ligne de GNOME sont ouverts, dans leur propre fenêtre. Choisis Google et connecte-toi : ton compte apparaîtra ici tout seul. C'est Google qui te demande ton mot de passe, jamais hocus-owl.</span></div>
     <div class="sb"><button type="button" class="mknote left" data-act="goadone">Maquette : le compte est ajouté dans GNOME</button><button type="button" class="btn" data-act="setstep" data-k="acct">Retour</button></div></div>`;
-  // Sprint 9 (opening.md §2.1): our own sign-in, the browser open on Google's page
-  if (M.step === 'gwait') return `<div class="sheet" role="dialog" aria-label="Se connecter avec Google" ${st}>${dots(1)}<h2>Se connecter avec Google</h2>
-    <div class="waitbox"><span class="spin"></span><span>Ton navigateur est ouvert sur la page de Google. Connecte-toi là-bas, puis reviens ici.</span></div>
-    <div class="sb"><button type="button" class="mknote left" data-act="gdone">Maquette : Google a accepté</button><button type="button" class="btn" data-act="setstep" data-k="acct">Annuler</button></div></div>`;
   if (M.step === 'other' && R9()) return otherHTML9(M, a, st, dots);
   if (M.step === 'other') {
     const addr = M.addr ?? a.addr, dom = (addr.split('@')[1] || ''), gm = /(^|\.)(gmail|googlemail)\.com$/.test(dom) || isG(a);
@@ -2558,7 +2545,7 @@ function setupHTML(M) {
       <div class="sb"><button type="button" class="btn left" data-act="setstep" data-k="acct">Retour</button><button type="button" class="btn pri" data-act="setappgo">Se connecter</button></div></div>`;
   }
   if (M.step === 'name') return `<div class="sheet" role="dialog" aria-label="Nommer le compte" ${st}>${dots(2)}<h2>Comment l'appeler ?</h2>
-    <div class="okline">${ic.check(16)}<span>Connecté à <b>${esc(a.addr)}</b> ${M.method === 'app' ? 'par son mot de passe, gardé dans le trousseau' : M.method === 'google' ? 'par Google ; son accès gardé dans le trousseau' : 'par les comptes en ligne du bureau'}.</span></div>
+    <div class="okline">${ic.check(16)}<span>Connecté à <b>${esc(a.addr)}</b> ${M.method === 'app' ? 'par son mot de passe, gardé dans le trousseau' : 'par les comptes en ligne du bureau'}.</span></div>
     <div class="fld"><label for="s-name">Nom</label><input id="s-name" class="inp" value="${esc(name)}"></div>
     <div class="fld"><label>Couleur</label><div class="sw">${COLORS.map(c => `<button type="button" data-act="setcolor" data-c="${c}" style="background:${c}" aria-pressed="${c === color}" aria-label="Couleur ${c}"></button>`).join('')}</div></div>
     <div class="choice"><span>Ce compte</span>${modeCho('setmode', M.mode)}</div>
@@ -2581,14 +2568,11 @@ function setupHTML(M) {
   const none = M.goa === 'none';
   const rows = S.goa.map(x => { const added = S.accounts.includes(x); return `<button type="button" class="cho" role="radio" data-act="${added ? '' : 'goapick'}" data-k="${x}" aria-checked="${M.pick === x}" ${added ? 'aria-disabled="true"' : ''}><i></i><b>${esc(ACC[x].addr)}</b><span>${ACC[x].kind} · ${added ? 'déjà dans hocus-owl' : 'dans les comptes en ligne du bureau'}</span></button>`; }).join('');
   const canGo = !none && M.pick && !S.accounts.includes(M.pick);
-  // Sprint 9 (opening.md §2.1): without GNOME's accounts, our own "Se connecter avec Google" heads the sheet
-  const G9 = R9() && none, GERR = { scope: 'Google a donné l\'accès sans le courrier : recommence, et laisse cochée la case de Gmail.', admin: 'L\'administrateur de ondine.example n\'autorise pas hocus-owl. Il peut l\'autoriser dans sa console Google ; sinon, un mot de passe d\'application, s\'il les permet.', tester: 'hocus-owl est en essai chez Google : seuls ses testeurs peuvent s\'y connecter pour l\'instant. Un mot de passe d\'application marche dès maintenant.', denied: 'Google n\'a pas donné l\'accès : rien n\'a été enregistré.' };
   return `<div class="sheet${R9() ? ' s9f' : ''}" role="dialog" aria-label="Ajouter un compte" ${st}>${dots(1)}
     <h2>${first ? 'Ajouter un compte' : 'Ajouter un autre compte'}</h2>
-    ${G9 ? `<div class="goa"><span>Un compte Google<em>hocus-owl ne voit jamais ton mot de passe : c'est Google qui le demande, dans ton navigateur</em></span><button type="button" class="btn pri gsign" data-act="gsign">Se connecter avec Google</button>${M.gerr ? `<div class="errline">${ic.warn(16)}<span>${GERR[M.gerr]}</span></div>` : ''}</div>` : ''}
     ${none ? '' : `<div class="goa"><span>Un compte des comptes en ligne de ton bureau<em>hocus-owl ne voit jamais son mot de passe</em></span>${rows || '<div class="waitbox">Aucun compte pour l\'instant.</div>'}</div>
     <div class="row2">Ton compte n'y est pas ? <button type="button" class="lk" data-act="goaadd">L'ajouter aux comptes en ligne</button></div>`}
-    <div class="choice"><span>${none && !G9 ? 'Un serveur de courrier' : 'Ou un serveur de courrier'}</span><button type="button" class="cho" data-act="setstep" data-k="other"><i></i><b>${R9() ? 'Un serveur de courrier' : 'Un serveur IMAP'}</b><span>${R9() ? 'son adresse et son mot de passe ; les serveurs sont trouvés depuis l\'adresse' : 'son adresse et son mot de passe ; le serveur est trouvé depuis l\'adresse'}</span></button></div>
+    <div class="choice"><span>${none ? 'Un serveur de courrier' : 'Ou un serveur de courrier'}</span><button type="button" class="cho" data-act="setstep" data-k="other"><i></i><b>${R9() ? 'Un serveur de courrier' : 'Un serveur IMAP'}</b><span>${R9() ? 'son adresse et son mot de passe ; les serveurs sont trouvés depuis l\'adresse' : 'son adresse et son mot de passe ; le serveur est trouvé depuis l\'adresse'}</span></button></div>
     <div class="sb">${first ? '' : '<button type="button" class="btn" data-act="modalclose">Annuler</button>'}${none ? '' : `<button type="button" class="btn pri" data-act="setupnext" ${canGo ? '' : 'aria-disabled="true"'}>Se connecter</button>`}</div></div>`;
 }
 // Sprint 9 (opening.md §3.3): an account's IMAP and SMTP servers, found from the address (SRV, Google's MX, imap./smtp.).
@@ -3040,8 +3024,9 @@ const LAST = 39;
 // What Sprint 5 delivers (reading) and what comes later (docs/roadmap.md; search-mcp.md §12, copy.md §14 for the window's parts).
 const SPR = { 1: [5], 2: [5], 3: [5], 4: [5, 8], 5: [8], 6: [8], 7: [8], 8: [5, 6], 9: [8], 10: [6], 11: [8], 12: [6], 13: [6], 14: [6], 15: [6], 16: [7], 17: [7], 18: [7], 19: [7], 20: [7], 21: [5], 22: [5], 23: [5], 24: [6], 25: [7], 26: [5, 7], 27: [6], 28: [6], 29: [6], 30: [6], 31: [5], 32: [5], 33: [5], 34: [7], 35: [8], 36: [9], 37: [9], 38: [9], 39: [9] };
 const SPRN = { 5: 'la lecture', 6: 'le tri', 7: 'l\'écriture', 8: 'l\'usage quotidien', 9: 'l\'ouverture' };
-// S11 (quiet hours and focus) was dropped on 2026-11-25: the desktop's do-not-disturb does it.
-const DROPPED = { 11: 'Abandonné le 25 novembre 2026 : le « ne pas déranger » du bureau' };
+// S11 (quiet hours and focus) was dropped on 2026-11-25: the desktop's do-not-disturb does it. S38 (our own Google
+// sign-in) left Sprint 9 on 2026-11-27: app passwords outside GNOME's accounts (opening.md §2).
+const DROPPED = { 11: 'Abandonné le 25 novembre 2026 : le « ne pas déranger » du bureau', 38: 'Retiré du Sprint 9 le 27 novembre 2026 : plus tard' };
 // Proposed after Sprint 8, for the maintainer's approval (window-reading.md §6): shown in the Sprint 8 view.
 const PROPOSED = { 35: 'Proposé après le Sprint 8 · #173 et #174, à valider' };
 const sprOf = n => { if (DROPPED[n]) return 'later'; const s = SPR[n]; return s[0] === 5 ? (s.length > 1 ? 's5p' : 's5') : s[0] === 6 ? 's6' : s[0] === 7 ? 's7' : s[0] === 8 ? 's8' : s[0] === 9 ? 's9' : 'later'; };
@@ -3241,8 +3226,7 @@ sc(35, 'Lire en grand, et en sombre', '#173 et #174, proposés. Sur une fenêtre
    ['Adapter, pour ce mail', () => { if (S.view !== 'full') setView('full'); S.openMsgs.add('w28:0'); S.adapt.add('w28:0'); openConv('w28'); }]]);
 
 // ================= Sprint 9: opening (opening.md) =================
-// S36 (§1): the name wherever he reads it; the candidates of choice 1 tried in the whole Sprint 9 view.
-function setName(k) { NAMEK = k; document.querySelectorAll('.tipf').forEach(x => x.remove()); renderAll(); renderModal(); renderLook(); }
+// S36 (§1): the name, Hocus Owl, wherever he reads it.
 function pinName() {
   document.querySelectorAll('.tipf').forEach(x => x.remove());
   const el = document.querySelector('#wh .wh-id'); if (!el) return;
@@ -3256,13 +3240,12 @@ function renderDeskNote() {
   if (S.launch) parts.push(`<div class="launch glass"><span class="cap">LE LANCEUR DU BUREAU</span><figure>${launcherSVG(MARKV, 64)}<b>hocus-owl</b><span>Le courrier, chaque compte à part</span></figure></div>`);
   el.hidden = !parts.length; el.innerHTML = parts.length ? fr(parts.join('')) : '';
 }
-sc(36, 'Son nom', 'Le nom affiché, partout où tu le lis : la tête de la fenêtre (son infobulle), la chouette dans la barre, l\'application d\'une bulle et de son entrée dans la cloche, le lanceur du bureau, et chaque phrase de la fenêtre. La commande, les dossiers et le trousseau gardent le nom du dépôt (choix 2). Les quatre derniers boutons essaient chaque candidat vérifié dans toute la vue du Sprint 9 ; Hocus Owl est recommandé. Pas de fenêtre « À propos ».',
+sc(36, 'Son nom', 'Hocus Owl, le nom du dépôt écrit comme un nom (choisi le 27 novembre 2026), partout où tu le lis : la tête de la fenêtre (son infobulle), la chouette dans la barre, l\'application d\'une bulle et de son entrée dans la cloche, le lanceur du bureau, et chaque phrase de la fenêtre. Rien de technique ne bouge : la commande, les dossiers et le trousseau gardent le nom du dépôt. Pas de fenêtre « À propos ».',
   () => { S.acct = 'work'; },
   [['La tête de la fenêtre', () => pinName()],
    ['La chouette dans la barre', () => { S.trayTip = true; renderBar(); }],
    ['Une bulle', () => { courrierNotify({ acct: 'perso', title: 'Françoise Martin', body: 'Re: Noël chez nous ?', acts: [['open', 'Ouvrir']] }); }],
-   ['Le lanceur', () => { S.launch = true; renderDeskNote(); }],
-   ['Hocus Owl (recommandé)', () => setName('hocus')], ['Hibou', () => setName('hibou')], ['Hulotte', () => setName('hulotte')], ['Chevêche', () => setName('cheveche')]]);
+   ['Le lanceur', () => { S.launch = true; renderDeskNote(); }]]);
 // S37 (§3): the club's account at Fastmail, on its own domain: found, read, tidied, sent from.
 function s37sheet(o = {}) { S.modal = Object.assign({ type: 'setup', step: 'other', id: 'asso', mode: 'window', method: 'app' }, o); renderModal(); return S.modal; }
 function s37open() {
@@ -3272,7 +3255,7 @@ function s37open() {
 }
 const REPLY37 = 'Bonjour Odile,\n\nBien reçu ce matin, merci : ta cotisation 2027 est réglée.\n\nAlex';
 function s37reply() { s37open(); if (S.out && S.out.state !== 'sent') S.out = null; openConv('a1', { keep: true }); S.comp = newComp(cv('a1'), { text: REPLY37 }); renderAll(); focusComposer(); }
-sc(37, 'Un compte hors de Gmail', 'Le club de voile a son courrier chez Fastmail, sur son propre domaine. « Un serveur de courrier » demande l\'adresse et le mot de passe ; les deux serveurs, IMAP pour lire et SMTP pour envoyer, sont trouvés depuis l\'adresse (le DNS du domaine les nomme), et « Modifier » les montre. Fastmail demande un mot de passe d\'application, comme Gmail. Le compte se lit et se range comme les autres ; une réponse part par son serveur SMTP, et sa copie va dans Envoyés, ajoutée par hocus-owl. Un envoi incertain demande tout de suite : ce serveur ne garde rien à vérifier. Une adresse dont le courrier est chez Microsoft est refusée en mots.',
+sc(37, 'Un serveur de courrier', 'Le club de voile a son courrier chez Fastmail, sur son propre domaine. « Un serveur de courrier » demande l\'adresse et le mot de passe ; les deux serveurs, IMAP pour lire et SMTP pour envoyer, sont trouvés depuis l\'adresse (le DNS du domaine les nomme), et « Modifier » les montre. Fastmail demande un mot de passe d\'application, comme Gmail. Le compte se lit et se range comme les autres ; une réponse part par son serveur SMTP, et sa copie va dans Envoyés, ajoutée par hocus-owl. Un envoi incertain demande tout de suite : ce serveur ne garde rien à vérifier. Une adresse dont le courrier est chez Microsoft est refusée en mots. Le dernier bouton : sur un bureau sans les comptes en ligne de GNOME, un compte Gmail s\'ajoute ici aussi, par un mot de passe d\'application, et reste un compte Gmail (ses libellés, son serveur d\'envoi).',
   () => { S.convs.filter(c => c.acct === 'asso').forEach(c => { c.hidden = false; }); s37sheet(); },
   [['Un serveur de courrier', () => s37sheet()],
    ['Modifier les serveurs', () => { const M = S.modal && S.modal.type === 'setup' && S.modal.step === 'other' ? S.modal : s37sheet(); M.edit = true; renderModal(); }],
@@ -3284,31 +3267,11 @@ sc(37, 'Un compte hors de Gmail', 'Le club de voile a son courrier chez Fastmail
    ['Un envoi incertain', () => { s37open(); if (S.comp) closeComposer(false); S.sel = 'a1'; const j = jadd('Envoyer', '« Re: Cotisation 2027 : virement fait » à Odile Ferrand', 'pend', 'La connexion a coupé après le message : issue inconnue'); S.out = { acct: 'asso', cid: 'a1', to: 'Odile Ferrand', subj: 'Re: Cotisation 2027 : virement fait', state: 'unknown', comp: newComp(cv('a1'), { text: REPLY37 }), j, id: ++uid }; renderAll(); }],
    ['Une adresse chez Microsoft', () => s37sheet({ addr: 'alex@cabinet-durand.example', ms: true })],
    ['Régler Club', () => { s37open(); S.modal = { type: 'acctset', id: 'asso' }; renderModal(); }],
-   ['Modifier ses serveurs', () => { s37open(); S.modal = { type: 'servers', id: 'asso' }; renderModal(); }]]);
-// S38 (§2): "Se connecter avec Google" on a desktop without GNOME's accounts; our client is still in Google's testing.
-function s38m(o = {}) {
-  if (S.accounts.includes('perso')) { S.accounts = S.accounts.filter(x => x !== 'perso'); S.acct = S.accounts[0] || 'work'; renderAll(); }
-  S.modal = Object.assign({ type: 'setup', step: 'acct', id: 'perso', mode: 'notify', method: 'google', goa: 'none' }, o);
-  if (S.modal.step === 'name') startSurvey(S.modal);
-  renderModal(); return S.modal;
-}
-function s38later() {
-  if (!S.accounts.includes('perso')) { S.accounts.push('perso'); S.modes.perso = 'notify'; S.ai.perso = 'never'; S.agDo.perso = 'read'; }
-  S.method.perso = 'google'; S.modal = null; renderModal();
-  Object.assign(S.sync.perso, { phase: 4, st: 'signin', why: 'google' });
-  S.acct = 'perso'; S.folder = 'inbox'; S.sel = null; renderAll();
-}
-sc(38, 'Google, sans GNOME', 'Un bureau sans les comptes en ligne de GNOME (KDE, ou Hocuspanda sans eux) : « Se connecter avec Google » vient en tête. Le navigateur s\'ouvre sur la page de Google ; hocus-owl ne voit jamais le mot de passe, et attend. Google accepte : la suite est celle de tout compte. Un refus se dit sous le bouton. Tant que Google n\'a pas vérifié hocus-owl, seuls ses testeurs entrent, et leur accès dure sept jours : « Se reconnecter » rouvre alors la page de Google.',
-  () => { S.accounts = []; S.goa = []; S.method.perso = 'google'; S.modal = { type: 'setup', step: 'acct', id: 'perso', mode: 'notify', method: 'google', goa: 'none' }; },
-  [['Se connecter avec Google', () => s38m({ step: 'gwait' })],
-   ['Google a accepté', () => s38m({ step: 'name' })],
-   ['Avant de copier', () => s38m({ step: 'plan', survey: 'done' })],
-   ['Commencer la copie', () => { if (!S.modal || S.modal.type !== 'setup' || S.modal.step !== 'plan') s38m({ step: 'plan', survey: 'done' }); ACT.setupgo(); }],
-   ['Refusé : sans la case de Gmail', () => s38m({ gerr: 'scope' })],
-   ['Refusé par l\'administrateur', () => s38m({ id: 'work', gerr: 'admin' })],
-   ['Pas encore testeur', () => s38m({ gerr: 'tester' })],
-   ['Sept jours plus tard', () => s38later()],
-   ['Se reconnecter', () => { if (stateOf('perso') !== 'signin') s38later(); S.modal = { type: 'reauth', id: 'perso' }; renderModal(); }]]);
+   ['Modifier ses serveurs', () => { s37open(); S.modal = { type: 'servers', id: 'asso' }; renderModal(); }],
+   ['Gmail, sans les comptes de GNOME', () => { S.goa = []; S.modal = { type: 'setup', step: 'other', id: 'perso', mode: 'notify', method: 'app', goa: 'none' }; renderModal(); }]]);
+// S38: our own "Se connecter avec Google", taken out of Sprint 9 by the maintainer (2026-11-27, opening.md §9.1).
+sc(38, 'Plus tard : Google, sans GNOME', 'Retiré du Sprint 9 le 27 novembre 2026. Sur un bureau sans les comptes en ligne de GNOME, un compte Gmail s\'ajoute par « Un serveur de courrier » et un mot de passe d\'application (S37, son dernier bouton). Une connexion Google à hocus-owl viendra plus tard, si elle vaut la vérification de Google et son audit annuel.',
+  () => { S.variant = 'date'; });
 // S39 (§6): what moves, and nothing when the desktop asks for reduced motion.
 function setRM(on) { RM = on; document.documentElement.classList.toggle('rm', on); if (S) renderBar(); }
 function s39arch() {
@@ -3627,9 +3590,7 @@ const ACT = {
     S.banners.push({ kind: 'ok', title: `${a.name} est reconnecté`, html: `<span>${R5() ? 'La copie reprend où elle en était.' : NW() ? 'Les 2 gestes en attente sont faits.' : 'Les 2 gestes en attente sont faits, et le brouillon est enregistré sur Gmail.'}</span>` });
     renderAll();
   },
-  // Sprint 9 (opening.md §2, §3)
-  gsign: () => { const M = S.modal; M.gerr = null; M.step = 'gwait'; renderModal(); },
-  gdone: () => { const M = S.modal; Object.assign(M, { method: 'google', step: 'name' }); startSurvey(M); renderModal(); },
+  // Sprint 9 (opening.md §3)
   srvedit: () => { S.modal.edit = !S.modal.edit; renderModal(); },
   srvset: () => { S.modal = { type: 'servers', id: (S.modal && S.modal.id) || S.acct }; renderModal(); },
   srvkeep: () => { const id = S.modal.id; S.modal = { type: 'acctset', id }; renderModal(); toast('Serveurs gardés', 'Essayés d\'abord : IMAP et SMTP ont répondu.'); },
@@ -3822,9 +3783,8 @@ document.getElementById('win').addEventListener('pointerdown', () => { if (S) co
 // (&shot: a screenshot's resize keeps the popover open)
 const LH = new URLSearchParams(location.hash.slice(1));
 if (SC[+LH.get('s')]) start = +LH.get('s');
-// Sprint 9: &n=hibou tries a candidate name (S36), &rm sets the desktop's reduced motion (S39), &desk shows the
-// desktop alone (the mockup's own controls hidden), so a screenshot holds the whole window
-if (NAMES[LH.get('n')]) NAMEK = LH.get('n');
+// Sprint 9: &rm sets the desktop's reduced motion (S39), &desk shows the desktop alone (the mockup's own controls
+// hidden), so a screenshot holds the whole window
 if (LH.has('desk')) document.body.classList.add('deskonly');
 choose(SC[start] ? start : 1);
 if (['s5', 's6', 's7', 's8', 's9', 'full'].includes(LH.get('v'))) setView(LH.get('v'));
