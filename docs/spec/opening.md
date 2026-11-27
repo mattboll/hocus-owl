@@ -479,44 +479,67 @@ coded:
   new since he last looked (Sprint 8's `arrived_at` after `looked_at`)
   standing out from mail unread but already seen.
 
-#### 6.4.1 The reader's bar (#181): awaiting the maintainer's choice
+#### 6.4.1 The reader's buttons (#181)
 
-Drawn in the mockup's S40. The primary is the kit's filled accent button
-(`.btn.pri`, the account's colour), the secondary its outlined one; both
-keep their key; the other actions stay flat `tool_button`s.
+Drawn in the mockup's S40. The maintainer's decisions (2026-11-27), with
+Gmail as the bar to beat, not the model:
 
-- **A**: À tous primary, Ranger secondary, the order unchanged. À tous
-  stays primary on a mail with one recipient, where it does what
-  Répondre does.
-- **B**: the primary follows the mail: À tous when the mail has other
-  recipients, Répondre when it has one; Ranger secondary.
-- **C**: as A, the two moved to the head of the bar (À tous, Ranger,
-  then Répondre, Transférer, Plus tard, Non lu, …).
+- Répondre, Répondre à tous and Transférer leave the top bar for a bar
+  pinned at the reader's foot, always visible, no scrolling to reach
+  them, hidden while the conversation's composer is open. Each reply
+  names who gets it: "Répondre à Gérard", "Répondre à Gérard et Claire";
+  with one recipient, no reply to all. *Better than Gmail*: Gmail's
+  buttons sit after the last message, a scroll away, and never say who
+  the reply goes to.
+- The top bar keeps the triage, flat: Plus tard, Ranger (Remettre dans
+  la boîte out of the inbox, Restaurer in the Trash), Non lu, Pas pour
+  les agents.
+- **Texte brut** leaves the bar; its key `t` stays only if it costs
+  nothing to keep.
+- Keys move from the buttons to their tooltips, in words ("Maj+U", not
+  "⇧U"), everywhere a key is named; the buttons get more padding.
+- The column is wider: fluid with the window, up to 1100 px, the text
+  of a mail up to 840 px (today 616, `.main.wide`, #173), HTML mail
+  still up to 800. *Better than Gmail*: as wide as the window allows,
+  but never a line past a readable measure, where Gmail's runs the
+  whole width.
 
-In all three, the secondary follows where the conversation is: Ranger
-in the inbox, Remettre dans la boîte out of it, Restaurer in the Trash.
+Awaiting his choice:
 
-#### 6.4.2 Read, unread and new in the list (#182): awaiting the maintainer's choice
+- **A** (proposed): the reply to all filled in the account's colour
+  (`.btn.pri`) when the mail has other recipients, else the reply; the
+  rest outlined (`.btn`).
+- **B**: the three outlined, alike.
 
-Drawn in the mockup's S41, against today's rows (its first step).
+Two window bugs he found, for lot 5's code (the mockup does not have
+them): the words of the bar's buttons sit at their top instead of their
+middle (the kit's `tool_button`, `reader/view.rs`'s `toolbar`), and the
+reader's scroll is slow (the reader's `scrollable` in `reader/view.rs`
+keeps iced's default step).
 
-- **Read and unread**, one of:
-  - **A**: read rows dimmer (sender and subject in `dim`, medium
-    weight, the snippet in `faint`, the avatar at half opacity); the
-    unread dot larger (8 px).
-  - **B**: read rows dimmer as in A; the dot replaced by a 3 px bar in
-    the account's colour at the unread row's edge.
-- **New since the last look** (Sprint 8's `arrived_at` after the look
-  before the window was shown, so focusing the window does not clear
-  it), one of:
-  - **A line**: "Nouveau depuis ta dernière visite" (and its count) in
-    the account's colour heads the list; the new rows and the folds
-    holding new mail come first under it, the day groups follow.
-  - **A word**: "nouveau", in the account's colour, before the row's
-    time; the order unchanged.
-- **Folds and search** follow the same rule: a fold's rows dimmer when
-  read, the unread mark, the word on its new rows; the search's rows
-  are the list's rows (the word, not the line: they stay by date).
+#### 6.4.2 Read and unread in the list (#182)
+
+Drawn in the mockup's S41, against today's rows (its first step). The
+maintainer's decisions: no "new since the last look" (the new mail is
+the mail at the top); no dot alone, no bar at the edge.
+
+The proposal: the unread rises, the read lies flat; four cues at once.
+An unread row is a card (`--urow`: white in the light theme, #232A3B in
+the dark, a hairline rim and a soft shadow), its sender, subject and
+time ExtraBold in `text`, its avatar in colour; a read row lies on the
+list's background, Medium in `dim`, its snippet and time in `faint`, its
+avatar grey. The unread dot goes. A fold's rows and the search's rows
+follow the same rule. Contrast (WCAG): unread text on its card 17.5
+(light) and 12.7 (dark); a read row's name 7.1 and 8.2, its snippet 5.4
+and 5.9. *Better than Gmail*: Gmail tells them apart by a grey
+background and bold type; here the colour of the avatars alone shows
+the unread at a glance across the whole list, and the card holds in the
+dark theme, where Gmail's two greys almost meet.
+
+Awaiting his choice:
+
+- **A** (proposed): today's rounded rows, a little apart.
+- **B**: rows edge to edge, a hairline between them (denser).
 
 ### 6.5 Tests
 
@@ -570,9 +593,9 @@ scenarios, in a new group "Ouvrir (Sprint 9)":
   undo, a mail arriving, a sheet, a send held; then "Le bureau :
   mouvement réduit" (said in the desktop's bar): the same steps, nothing
   moves, the countdowns still.
-- **S40 "La barre : un bouton principal"** and **S41 "Lu, non lu, et le
-  nouveau"** (#181, #182, group "Lire et trier"): the alternatives of
-  sections 6.4.1 and 6.4.2, step by step, for the maintainer to choose.
+- **S40 "Le lecteur : trier en haut, répondre en bas"** and **S41 "Lu
+  et non lu"** (#181, #182, group "Lire et trier"): sections 6.4.1 and
+  6.4.2, their A and B side by side, for the maintainer to choose.
 
 S3's "Un serveur IMAP" shows Sprint 9's sheet in this view. Links:
 `#s=37&v=s9&t=light&do=0,1` (a scenario, the view, the theme, its
