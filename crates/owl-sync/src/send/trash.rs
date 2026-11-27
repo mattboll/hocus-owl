@@ -99,7 +99,7 @@ impl<S: Storage> Sender<'_, S> {
             refuse(
                 runs,
                 format!(
-                    "{} has no Trash: hocus-owl puts nothing in a Trash there, and deletes \
+                    "{} has no Trash: Hocus Owl puts nothing in a Trash there, and deletes \
                      nothing",
                     server.service
                 ),
@@ -113,7 +113,7 @@ impl<S: Storage> Sender<'_, S> {
         if server.gmail && server.all.is_none() {
             refuse(
                 runs,
-                "Gmail does not show All Mail to IMAP: hocus-owl cannot move this safely"
+                "Gmail does not show All Mail to IMAP: Hocus Owl cannot move this safely"
                     .to_owned(),
             );
             return Ok(());

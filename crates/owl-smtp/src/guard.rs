@@ -284,7 +284,7 @@ impl Guard {
                 self.data = true;
                 Awaiting::Data
             }
-            _ => return refuse("a verb hocus-owl never sends"),
+            _ => return refuse("a verb Hocus Owl never sends"),
         };
         if !self.tls && !matches!(awaiting, Awaiting::Ehlo | Awaiting::Other) {
             return refuse("a transaction before TLS");

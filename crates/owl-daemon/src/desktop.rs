@@ -48,7 +48,7 @@ impl Desktop {
 pub(crate) async fn desktop_accounts(daemon: &Arc<Daemon>, peer: &Peer) -> Result<Value, Problem> {
     only_the_user(
         peer,
-        "Agents do not see the desktop's accounts: the user adds accounts in hocus-owl's window.",
+        "Agents do not see the desktop's accounts: the user adds accounts in Hocus Owl's window.",
     )?;
     let listening = {
         let mut following = daemon.desktop.lock();

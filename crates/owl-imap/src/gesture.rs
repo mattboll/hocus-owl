@@ -469,7 +469,7 @@ impl GestureSession {
             return misuse("DELETE of a Plus tard label not yet past");
         }
         if !self.rules.created.contains(&wire) {
-            return misuse("DELETE of a label hocus-owl did not create");
+            return misuse("DELETE of a label Hocus Owl did not create");
         }
         let status = match self.read.status(&wire).await {
             Ok(status) => status,

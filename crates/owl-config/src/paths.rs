@@ -26,12 +26,12 @@ impl fmt::Display for PathsError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             PathsError::NoRuntimeDir => f.write_str(
-                "XDG_RUNTIME_DIR is not set: hocus-owl keeps its socket there, \
+                "XDG_RUNTIME_DIR is not set: Hocus Owl keeps its socket there, \
                  and never falls back to /tmp",
             ),
             PathsError::NoHome => f.write_str(
                 "HOME is not set, nor XDG_CONFIG_HOME and XDG_DATA_HOME: \
-                 hocus-owl does not know where to keep its files",
+                 Hocus Owl does not know where to keep its files",
             ),
         }
     }

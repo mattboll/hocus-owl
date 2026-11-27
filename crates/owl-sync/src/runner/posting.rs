@@ -289,7 +289,7 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
                     refused = Some((credentials, e));
                 }
                 Submitted::NotSignedIn(e) if e.is_bug() => {
-                    tracing::error!(entry = id.0, error = %e, "a submission hocus-owl would not make");
+                    tracing::error!(entry = id.0, error = %e, "a submission Hocus Owl would not make");
                     self.smtp_failed(sh, e);
                     book.account_until = Some(Instant::now() + sched.retry_error);
                     return Ok(());
@@ -304,7 +304,7 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
                     book.account.reset();
                     book.account_until = None;
                     if let Some(e) = bug {
-                        tracing::error!(entry = id.0, error = %e, "a line hocus-owl would not send");
+                        tracing::error!(entry = id.0, error = %e, "a line Hocus Owl would not send");
                         self.smtp_failed(sh, e);
                     }
                     if to == OutboxState::Deferred {

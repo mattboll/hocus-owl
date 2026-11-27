@@ -180,7 +180,7 @@ async fn status_shows_each_account() {
     assert!(
         lines[4].starts_with(
             "Archives 2019, archives@example.com: This store was written by a newer version of \
-             hocus-owl"
+             Hocus Owl"
         ),
         "{said}"
     );

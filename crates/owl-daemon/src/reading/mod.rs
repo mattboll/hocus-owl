@@ -106,7 +106,7 @@ async fn set_apart_on_the_way(daemon: &Daemon, target: &Target, hits: Vec<(Local
 fn agents_off() -> Problem {
     Problem::new(
         code::AGENTS_OFF,
-        "The user turned agents off in hocus-owl (\"Les agents (MCP)\"). Nothing can be read \
+        "The user turned agents off in Hocus Owl (\"Les agents (MCP)\"). Nothing can be read \
          until they turn it back on.",
     )
 }
@@ -143,7 +143,7 @@ fn too_many(what: &str) -> Problem {
 fn old_cursor() -> Problem {
     Problem::new(
         code::OLD_CURSOR,
-        "This cursor is older than what hocus-owl keeps: search again, then call changes without \
+        "This cursor is older than what Hocus Owl keeps: search again, then call changes without \
          a cursor.",
     )
 }

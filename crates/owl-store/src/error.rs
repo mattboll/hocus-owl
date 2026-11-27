@@ -133,8 +133,8 @@ impl fmt::Display for OpenError {
             ),
             OpenError::Newer { found, known } => write!(
                 f,
-                "this store was written by a newer version of hocus-owl (its schema is \
-                 version {found}, this one knows up to {known}). Update hocus-owl; the \
+                "this store was written by a newer version of Hocus Owl (its schema is \
+                 version {found}, this one knows up to {known}). Update Hocus Owl; the \
                  store was left as it is."
             ),
             OpenError::Older { found, known } => write!(

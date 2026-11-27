@@ -164,7 +164,7 @@ pub(super) async fn attachments(
 /// Why an attachment has no text, whether its index entry or the worker
 /// said so.
 const NO_TEXT: &str =
-    "This attachment has no text to read: an image, or a kind of file hocus-owl does not read.";
+    "This attachment has no text to read: an image, or a kind of file Hocus Owl does not read.";
 const TOO_LARGE: &str = "This attachment is too large for its text to be read.";
 const UNREADABLE: &str = "This attachment's text could not be read safely on this computer.";
 
@@ -284,8 +284,8 @@ async fn extract(
         .ok_or_else(|| no_text("This attachment cannot be found in its mail any more."))?;
     let Some(program) = crate::extract::worker_program() else {
         return Err(no_text(
-            "hocus-owl's attachments' reader is missing beside the background process: \
-             reinstall hocus-owl.",
+            "Hocus Owl's attachments' reader is missing beside the background process: \
+             reinstall Hocus Owl.",
         ));
     };
     let hint = owl_extract::Hint::new(&found.mime_type, found.name.as_deref());
@@ -301,7 +301,7 @@ async fn extract(
         Err(e) => {
             tracing::error!(error = %e, "starting the attachments' worker");
             Err(no_text(
-                "hocus-owl's attachments' reader could not start: try again later.",
+                "Hocus Owl's attachments' reader could not start: try again later.",
             ))
         }
     }

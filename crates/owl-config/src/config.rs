@@ -276,7 +276,7 @@ impl Config {
             return Err(Invalid {
                 at: Some(file.version.span().start),
                 words: format!(
-                    "version {} is not one this hocus-owl reads (it reads version {VERSION})",
+                    "version {} is not one this Hocus Owl reads (it reads version {VERSION})",
                     file.version.get_ref()
                 ),
             });

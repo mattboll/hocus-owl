@@ -20,7 +20,7 @@ pub(crate) async fn set_agents_rights(
 ) -> Result<Value, Problem> {
     only_the_user(
         peer,
-        "Agents cannot change what agents may read: the user does, in hocus-owl's settings.",
+        "Agents cannot change what agents may read: the user does, in Hocus Owl's settings.",
     )?;
     let (settings, _, _) = daemon.readable(account)?;
     let mut closed = false;
