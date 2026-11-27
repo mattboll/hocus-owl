@@ -397,8 +397,9 @@ pub(super) struct BannerSaid {
 }
 
 /// The header strip (the mockup's `.wh`): the owl on the account's
-/// colour, the account's name and address, the search field, the state's
-/// pill; no window controls (the desktop's title bar is above).
+/// colour, saying Hocus Owl on hover, the account's name and address, the
+/// search field, the state's pill; no window controls (the desktop's title
+/// bar is above).
 fn header<'a>(w: &'a Window, look: Look) -> Element<'a, Message> {
     let t = look.t;
     let accent = look.accent;
@@ -409,6 +410,7 @@ fn header<'a>(w: &'a Window, look: Look) -> Element<'a, Message> {
             border: Border::default().rounded(8.0),
             ..container::Style::default()
         });
+    let owl = ui::tip_below(look, owl, owl_types::NAME);
     let account = w.current.as_ref().and_then(|id| w.rights(id));
     let mut id = row![owl].spacing(9).align_y(Alignment::Center);
     if let Some(account) = account.filter(|_| !w.narrow()) {

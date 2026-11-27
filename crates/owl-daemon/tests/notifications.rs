@@ -42,6 +42,7 @@ pub(crate) struct Notified {
     pub(crate) transient: Option<bool>,
     /// The `image-data` hint's width and height.
     pub(crate) image: Option<(i32, i32)>,
+    pub(crate) desktop_entry: Option<String>,
     pub(crate) expire: i32,
 }
 
@@ -106,6 +107,7 @@ impl FakeServer {
             urgency: hint("urgency").and_then(|v| u8::try_from(v).ok()),
             transient: hint("transient").and_then(|v| bool::try_from(v).ok()),
             image,
+            desktop_entry: hint("desktop-entry").and_then(|v| String::try_from(v).ok()),
             expire: expire_timeout,
         };
         self.calls.lock().unwrap().push(Call::Notify(notified));

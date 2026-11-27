@@ -85,7 +85,7 @@ impl Window {
         let mut acts: Acts<Message> = Acts::default();
         let account = self.current.as_ref().and_then(|id| self.rights(id));
         let mut tree = a11y::Tree::new(join(&[
-            crate::APP_ID,
+            owl_types::NAME,
             account.map(|a| a.name.as_str()).unwrap_or_default(),
         ]));
         for (n, said) in self.banners_said().into_iter().enumerate() {

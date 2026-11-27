@@ -30,3 +30,9 @@ pub use drafts::{
 pub use message::{BlobHash, GmMsgId, LocalId, MessageIdentity, Uid, UidValidity};
 pub use wire::{Wire, WireCounts};
 pub use words::{Reason, Words};
+
+/// The name people read (opening.md, section 1): the window's title, the
+/// tray's, the notifications', the MCP server's. Everything a person
+/// types or a machine keeps says `hocus-owl`: the command, the programs,
+/// the folders, the keyring's attribute, the unit, the window's app id.
+pub const NAME: &str = "Hocus Owl";

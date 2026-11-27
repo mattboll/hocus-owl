@@ -3253,6 +3253,36 @@ async fn the_mailto_links() {
     }
 }
 
+/// The name (opening.md, section 1; the mockup's "Au Sprint 9", S36's
+/// "La tête de la fenêtre"): the pointer on the header's owl, Hocus Owl
+/// under it.
+#[tokio::test]
+#[ignore = "the maintainer's screenshots: OWL_SHOTS=<folder> … --run-ignored only"]
+async fn the_name() {
+    let dir = shots();
+    let bench = Bench::new();
+    bench.configure_world();
+    bench.seed_world("travail", "alex.martin@ondine.example");
+    let size = (1280.0, 800.0);
+    // The owl's centre: the strip's 14 px of padding, half its 28, half
+    // the strip's 46.
+    let owl = iced::Point::new(28.0, 23.0);
+    for scheme in [Scheme::Light, Scheme::Dark] {
+        for lang in Lang::ALL {
+            let suffix = format!("{}-{}", scheme_name(scheme), lang.code());
+            let window = crate::common::travail_window(&bench, lang, scheme).await;
+            shoot_at(
+                &dir,
+                &format!("name-header-{suffix}"),
+                size,
+                window.look(),
+                window.view(),
+                Some(owl),
+            );
+        }
+    }
+}
+
 /// Tips (daily-use.md, section 9; the mockup's "Au Sprint 8", S27's
 /// "Les infobulles"): the pointer over the reader's Transférer, a row's
 /// Plus tard, "Ajouter un compte", the composer's Fermer (its key only),

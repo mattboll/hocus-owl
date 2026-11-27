@@ -272,10 +272,11 @@ async fn told_once_an_episode_and_again_after_a_restart() {
                 .to_vec(),
             Some("network.error"),
             Some(false),
-            "hocus-owl",
+            "Hocus Owl",
         )
     );
     assert_eq!(told.image, Some((48, 48)));
+    assert_eq!(told.desktop_entry.as_deref(), Some("hocus-owl"));
     until_state(&daemon, &user, "perso", SyncState::NeedsSignIn).await;
 
     // GNOME's account mended, but Gmail still refuses its token: one try

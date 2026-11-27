@@ -53,12 +53,31 @@ pub fn tip<'a, Message: 'a>(
     hinted(look, content, hint(words))
 }
 
+/// `content`, saying `words` under it while the pointer is over it: for
+/// what sits at the window's top edge, where a tip above has no room.
+pub fn tip_below<'a, Message: 'a>(
+    look: Look,
+    content: impl Into<Element<'a, Message>>,
+    words: impl Into<String>,
+) -> Element<'a, Message> {
+    placed(look, content, hint(words), tooltip::Position::Bottom)
+}
+
 /// `content`, saying its hint's words and key while the pointer is over
 /// it; nothing more when the hint is empty.
 pub fn hinted<'a, Message: 'a>(
     look: Look,
     content: impl Into<Element<'a, Message>>,
     hint: Hint,
+) -> Element<'a, Message> {
+    placed(look, content, hint, tooltip::Position::Top)
+}
+
+fn placed<'a, Message: 'a>(
+    look: Look,
+    content: impl Into<Element<'a, Message>>,
+    hint: Hint,
+    position: tooltip::Position,
 ) -> Element<'a, Message> {
     let content = content.into();
     if hint.words.is_empty() && hint.key.is_none() {
@@ -79,7 +98,7 @@ pub fn hinted<'a, Message: 'a>(
         said = said.push(key_on_toast(look, key));
     }
     let said = container(said).max_width(340).padding([8, 10]);
-    tooltip(content, said, tooltip::Position::Top)
+    tooltip(content, said, position)
         .gap(6)
         .style(move |_| container::Style {
             background: Some(t.toast.into()),

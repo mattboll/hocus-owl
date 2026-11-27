@@ -38,7 +38,9 @@ async fn the_inbox_and_a_fold_say_their_rows_and_positions() {
     bench.seed_world("travail", TRAVAIL);
     let mut window = travail_window(&bench, FR, Scheme::Light).await;
     let (tree, _) = window.accessible();
-    assert_eq!(tree.name, "hocus-owl, Travail");
+    // The name, in French too; the desktop's title bar says it alone.
+    assert_eq!(tree.name, "Hocus Owl, Travail");
+    assert_eq!(window.title(), "Hocus Owl");
 
     let entries = window.list().listing().entries.len();
     let list = find(&tree, "list");
