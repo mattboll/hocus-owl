@@ -4,7 +4,9 @@
 //! account allow. A form not named here is refused.
 //!
 //! Changing commands never carry a literal: ours quote every name, so a
-//! literal there is not ours.
+//! literal there is not ours. One exception, writing.md section 12's
+//! `APPEND`: a sent message's copy to a plain server's Sent, with
+//! `(\Seen)`, as its one literal, of at most the server's limit.
 
 use std::collections::BTreeSet;
 
@@ -44,7 +46,18 @@ pub struct Rules {
     /// besides the destinations: the user's folders, `\Sent`, `\Archive`
     /// (what a Trash gesture took it from). Only from a `\Trash` selected.
     pub returns: BTreeSet<String>,
+    /// The one mailbox `APPEND` may go to: a plain server's Sent, when the
+    /// account appends its own copy of what it sends (`ClientSaves`). Never
+    /// on Gmail, which files its own.
+    pub sent: Option<String>,
+    /// The largest message `APPEND` may carry: the server's `APPENDLIMIT`,
+    /// else 35 MB.
+    pub append_limit: u64,
 }
+
+/// What `APPEND` may carry when the server names no limit (writing.md
+/// section 12).
+pub const APPEND_LIMIT: u64 = 35 * 1024 * 1024;
 
 impl Rules {
     /// The day a Plus tard name holds (`2026-12-03`), if it is one.
@@ -98,6 +111,8 @@ pub(super) struct State {
     /// mail goes back to where a Trash gesture took it from only out of the
     /// Trash.
     selected: Option<String>,
+    /// An `APPEND`'s literal is under way: the command ends with it.
+    appending: bool,
 }
 
 impl State {
@@ -108,6 +123,24 @@ impl State {
         }
         self.rules = Some(rules);
         true
+    }
+
+    /// `APPEND` may go to `wire`, a plain server's Sent, from now on;
+    /// `None`: to nowhere again. Whether the rules took it.
+    pub(super) fn sent(&mut self, wire: Option<&str>) -> bool {
+        match &mut self.rules {
+            Some(rules) if !rules.gmail || wire.is_none() => {
+                rules.sent = wire.map(str::to_owned);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// The literal of the `APPEND` just written ended: what follows must
+    /// end the command. Taken.
+    pub(super) fn take_appending(&mut self) -> bool {
+        std::mem::take(&mut self.appending)
     }
 
     /// A Plus tard label hocus-owl created since the rules were set.
@@ -150,6 +183,11 @@ impl State {
         let Some(rules) = &self.rules else {
             return Err(refuse("a changing command before the server is known"));
         };
+        if command.verb == "APPEND" {
+            append(rules, command.args, text).map_err(refuse)?;
+            self.appending = true;
+            return Ok(command.verb);
+        }
         if literal(text).is_some() {
             return Err(refuse("a literal in a changing command"));
         }
@@ -283,9 +321,81 @@ impl<'t> Command<'t> {
     fn changing(&self) -> bool {
         matches!(
             self.verb.as_str(),
-            "SELECT" | "CREATE" | "DELETE" | "UID STORE" | "UID MOVE" | "UID COPY" | "UID EXPUNGE"
+            "SELECT"
+                | "CREATE"
+                | "DELETE"
+                | "UID STORE"
+                | "UID MOVE"
+                | "UID COPY"
+                | "UID EXPUNGE"
+                | "APPEND"
         )
     }
+}
+
+/// An `APPEND` line (writing.md section 12): to the Sent the rules name,
+/// `(\Seen)`, an optional date, then one synchronising literal of at most
+/// the server's limit, which ends the line. Its bytes the guard skips; the
+/// line after them must end the command ([`State::take_appending`]).
+fn append(rules: &Rules, args: &[u8], text: &[u8]) -> Result<(), &'static str> {
+    let Some(sent) = rules.sent.as_deref().filter(|_| !rules.gmail) else {
+        return Err("an APPEND where the account appends no copy");
+    };
+    let mut args = Args(args);
+    let name = args.name().ok_or("an unreadable mailbox")?;
+    if name != sent {
+        return Err("an APPEND elsewhere than Sent");
+    }
+    let flags = args.list().ok_or("an APPEND without its flags")?;
+    if flags.len() != 1 || !flags[0].is_flag("\\Seen") {
+        return Err("an APPEND with other flags than \\Seen");
+    }
+    if args.peek() == Some(b'"') {
+        let end = quoted_end(args.0).ok_or("an unreadable date")?;
+        let date = unquote(&args.0[..end]).ok_or("an unreadable date")?;
+        if !is_date_time(&date) {
+            return Err("an APPEND with something else than a date");
+        }
+        args.0 = &args.0[end..];
+        args.space().ok_or("an APPEND without its message")?;
+    }
+    let size = match literal(text) {
+        Some(super::Literal::Synchronising(size)) => size,
+        _ => return Err("an APPEND without one synchronising literal"),
+    };
+    if args.0 != format!("{{{size}}}").as_bytes() {
+        return Err("an APPEND with more than its message");
+    }
+    if size == 0 || size > rules.append_limit {
+        return Err("an APPEND over the server's limit");
+    }
+    Ok(())
+}
+
+/// RFC 3501's `date-time`: `27-Nov-2026 10:00:00 +0100`, the day's first
+/// digit possibly a space.
+fn is_date_time(date: &str) -> bool {
+    const MONTHS: [&str; 12] = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ];
+    let b = date.as_bytes();
+    let digits = |r: std::ops::Range<usize>| b[r].iter().all(u8::is_ascii_digit);
+    b.len() == 26
+        && (b[0] == b' ' || b[0].is_ascii_digit())
+        && b[1].is_ascii_digit()
+        && b[2] == b'-'
+        && date.get(3..6).is_some_and(|month| MONTHS.contains(&month))
+        && b[6] == b'-'
+        && digits(7..11)
+        && b[11] == b' '
+        && digits(12..14)
+        && b[14] == b':'
+        && digits(15..17)
+        && b[17] == b':'
+        && digits(18..20)
+        && b[20] == b' '
+        && (b[21] == b'+' || b[21] == b'-')
+        && digits(22..26)
 }
 
 /// A `UID STORE`'s arguments.

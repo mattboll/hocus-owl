@@ -36,8 +36,9 @@ pub enum Step {
     /// A step of a record sent is committed, the next not yet sent
     /// (SYNC-06). Its `nth` counts steps.
     GestureStep,
-    /// An outbox entry's move is committed (writing.md section 11, S30).
-    /// Its `nth` counts moves.
+    /// An outbox entry's move is committed (writing.md section 11, S30),
+    /// or its copy's in a plain server's Sent (`appending`, `pending`
+    /// again). Its `nth` counts moves.
     OutboxMoved,
     /// A pruning step is committed, the files no row names any more not
     /// yet removed (daily-use.md, section 11). Its `nth` counts steps.

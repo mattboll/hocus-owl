@@ -23,7 +23,7 @@ use owl_store::{
 use owl_sync::{Gone, Storage};
 use owl_types::{
     AccountId, Actor, AgentsDo, ConversationId, DraftId, DraftMode, DraftState, LocalId, OutboxId,
-    OutboxState, SentCopy,
+    OutboxState, SentCopy, SentCopyBy,
 };
 use owl_words::Lang;
 use serde_json::Value;
@@ -58,13 +58,15 @@ fn the_window(peer: &Peer, words: &str) -> Result<(), Problem> {
 }
 
 /// What a draft's request needs of the account, from the configuration:
-/// its writer, its name, its `From`, and every account's address (the
-/// "me" a reply-all leaves out, CONT-03).
+/// its writer, its name, its `From`, every account's address (the "me" a
+/// reply-all leaves out, CONT-03), and where it sends from.
 struct Account {
     writer: Arc<Writer>,
     name: String,
     from: owl_store::Person,
     provider: Provider,
+    /// A plain account's submission server is set (`smtp`).
+    submits: bool,
     me: Vec<String>,
 }
 
@@ -85,6 +87,7 @@ fn account(daemon: &Arc<Daemon>, id: &AccountId) -> Result<Account, Problem> {
             address: settings.address.clone(),
         },
         provider: settings.provider,
+        submits: settings.provider == Provider::Gmail || settings.smtp_server().is_some(),
         me: config.accounts.iter().map(|a| a.address.clone()).collect(),
     })
 }
@@ -129,7 +132,7 @@ fn problem(name: &str, error: DraftError) -> Problem {
             code::NO_SUCH_ENTRY,
             format!("There is no outbox entry {} in {name}.", e.0),
         ),
-        DraftError::Transition { .. } => Problem::new(
+        DraftError::Transition { .. } | DraftError::CopyTransition { .. } => Problem::new(
             code::NOT_NOW,
             "The message has moved on in the outbox meanwhile.",
         ),
@@ -715,9 +718,10 @@ pub(crate) async fn draft_discard(
 }
 
 /// `send`: Envoyer. In one job on the store's writer (SYNC-21): the draft
-/// as saved built into its exact bytes, the entry written `held`, the
-/// draft `sending`; a second `send` finds nothing to send. The window's
-/// alone; a Gmail account's only, for now.
+/// as saved built into its exact bytes (a plain server's copy with its
+/// `Bcc:` beside them), the entry written `held`, the draft `sending`; a
+/// second `send` finds nothing to send. The window's alone; refused for a
+/// plain account whose submission server is not set.
 pub(crate) async fn send(
     daemon: &Arc<Daemon>,
     peer: &Peer,
@@ -729,18 +733,22 @@ pub(crate) async fn send(
         "Only the user sends mail, with Envoyer in Hocus Owl's window.",
     )?;
     let account = account(daemon, id)?;
-    if account.provider != Provider::Gmail {
+    if !account.submits {
         return Err(Problem::new(
-            code::GMAIL_ONLY,
+            code::NO_SMTP,
             format!(
-                "{} cannot send yet: this version of Hocus Owl sends from Gmail accounts only.",
+                "{} has no server to send mail through: set it in its settings.",
                 account.name
             ),
         ));
     }
     let lang = crate::gestures::account_lang(&account.writer).await;
     let name = account.name.clone();
-    let entry = on_store(&account, move |store| enqueue(store, &name, draft, lang)).await?;
+    let provider = account.provider;
+    let entry = on_store(&account, move |store| {
+        enqueue(store, &name, provider, draft, lang)
+    })
+    .await?;
     tracing::info!(draft = draft.0, entry = entry.0, "send held");
     answer(SendAnswer {
         entry: entry.0,
@@ -749,7 +757,13 @@ pub(crate) async fn send(
     })
 }
 
-fn enqueue(store: &mut Store, name: &str, id: DraftId, lang: Lang) -> Result<OutboxId, Problem> {
+fn enqueue(
+    store: &mut Store,
+    name: &str,
+    provider: Provider,
+    id: DraftId,
+    lang: Lang,
+) -> Result<OutboxId, Problem> {
     let draft = kept(store, name, id)?;
     if !matches!(draft.state, DraftState::Open | DraftState::Closed) {
         return Err(problem(
@@ -797,21 +811,28 @@ fn enqueue(store: &mut Store, name: &str, id: DraftId, lang: Lang) -> Result<Out
         inline,
         lang,
     };
-    let refused = |e: owl_compose::Refusal| cannot_send(name, &e);
+    let service = match provider {
+        Provider::Gmail => "Gmail",
+        Provider::Imap => "The server",
+    };
+    let refused = |e: owl_compose::Refusal| cannot_send(name, service, &e);
     let stamp = Stamp {
         message_id: owl_compose::new_message_id(&from).map_err(refused)?,
         date: owl_compose::local_date(chrono::Utc::now().timestamp())
             .unwrap_or_else(|| chrono::Utc::now().fixed_offset()),
     };
+    let known = store.server_limits().map_err(|e| store_problem(name, e))?;
     let limits = Limits {
-        size: store
-            .server_limits()
-            .map_err(|e| store_problem(name, e))?
-            .smtp_size
-            .unwrap_or(Limits::GMAIL.size),
+        size: known.smtp_size.unwrap_or(Limits::GMAIL.size),
         ..Limits::GMAIL
     };
     let built = owl_compose::build(&composed, &stamp, &limits).map_err(refused)?;
+    // Who files the copy in Envoyés (writing.md section 6): Gmail, or a
+    // plain server seen doing it; else the account appends it, with the
+    // Bcc the message never says (CONT-02).
+    let server_files = provider == Provider::Gmail || known.sent_copy == Some(SentCopyBy::Server);
+    let with_bcc = (provider == Provider::Imap)
+        .then(|| owl_compose::with_bcc_field(&built.bytes, &composed.bcc));
     let (entry, _) = store
         .enqueue(
             id,
@@ -819,10 +840,14 @@ fn enqueue(store: &mut Store, name: &str, id: DraftId, lang: Lang) -> Result<Out
                 fields: &draft.fields,
                 message_id: &stamp.message_id,
                 bytes: &built.bytes,
-                with_bcc: None,
+                with_bcc: with_bcc.as_deref(),
                 from: &built.envelope.from,
                 recipients: &built.envelope.recipients,
-                sent_copy: SentCopy::ServerSaves,
+                sent_copy: if server_files {
+                    SentCopy::ServerSaves
+                } else {
+                    SentCopy::Pending
+                },
             },
         )
         .map_err(|e| problem(name, e))?;
@@ -870,12 +895,13 @@ fn quoted(
     }
 }
 
-fn cannot_send(name: &str, refusal: &owl_compose::Refusal) -> Problem {
+/// Why the draft cannot go as it is; `service`, who takes it ("Gmail").
+fn cannot_send(name: &str, service: &str, refusal: &owl_compose::Refusal) -> Problem {
     use owl_compose::Refusal;
     let words = match refusal {
         Refusal::NoRecipient => "The message has no recipient.".to_owned(),
         Refusal::TooManyRecipients { count, limit } => {
-            format!("{count} recipients: Gmail takes {limit} at most.")
+            format!("{count} recipients: {service} takes {limit} at most.")
         }
         Refusal::BadAddress { address } => format!("\"{address}\" is not a complete address."),
         Refusal::TooLarge { size, limit } => format!(

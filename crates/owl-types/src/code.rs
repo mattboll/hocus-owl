@@ -87,9 +87,11 @@ pub const NOT_COPIED: &str = "not_copied";
 /// parse, too large.
 pub const CANNOT_SEND: &str = "cannot_send";
 pub const NO_SUCH_ENTRY: &str = "no_such_entry";
-/// Sending from a server other than Gmail comes later (the MVP cut), and
-/// labels off Gmail.
+/// Labels off Gmail.
 pub const GMAIL_ONLY: &str = "gmail_only";
+/// A plain account whose submission server (`smtp`) is not set: nothing
+/// can leave it (opening.md section 3.2).
+pub const NO_SMTP: &str = "no_smtp";
 /// A `mailto:` link that does not decode (daily-use.md, section 6.1).
 pub const BAD_MAILTO: &str = "bad_mailto";
 

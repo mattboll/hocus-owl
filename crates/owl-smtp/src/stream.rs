@@ -1,5 +1,5 @@
-//! The connection under lettre: TCP, TLS from the first byte, and the
-//! guard on everything written and read.
+//! The connection under lettre: TCP, TLS from the first byte or after
+//! `STARTTLS`, and the guard on everything written and read.
 
 use std::fmt;
 use std::io;
@@ -32,9 +32,53 @@ impl Shared {
     }
 }
 
+/// The socket's bytes: in clear until `STARTTLS` (587), else in TLS.
+pub(crate) enum Link {
+    Plain(TcpStream),
+    Tls(Box<TlsStream<TcpStream>>),
+    /// The TCP stream taken for its handshake: nothing passes meanwhile.
+    Upgrading,
+}
+
+/// The link, shared between the stream lettre owns and the session, which
+/// upgrades it after `STARTTLS` between two of lettre's commands.
+#[derive(Clone)]
+pub(crate) struct SharedLink(Arc<Mutex<Link>>);
+
+impl SharedLink {
+    pub(crate) fn new(link: Link) -> SharedLink {
+        SharedLink(Arc::new(Mutex::new(link)))
+    }
+
+    pub(crate) fn lock(&self) -> MutexGuard<'_, Link> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// The TCP stream in clear, taken for its handshake: `None` when the
+    /// link is not in clear.
+    pub(crate) fn take_plain(&self) -> Option<TcpStream> {
+        let mut link = self.lock();
+        match std::mem::replace(&mut *link, Link::Upgrading) {
+            Link::Plain(tcp) => Some(tcp),
+            other => {
+                *link = other;
+                None
+            }
+        }
+    }
+
+    pub(crate) fn set_tls(&self, tls: TlsStream<TcpStream>) {
+        *self.lock() = Link::Tls(Box::new(tls));
+    }
+}
+
+fn upgrading() -> io::Error {
+    io::Error::new(io::ErrorKind::NotConnected, "the link is being upgraded")
+}
+
 /// What lettre reads and writes through.
 pub(crate) struct Guarded {
-    inner: Box<TlsStream<TcpStream>>,
+    link: SharedLink,
     guard: Shared,
     /// Checked bytes, waiting for the socket.
     out: Vec<u8>,
@@ -42,9 +86,9 @@ pub(crate) struct Guarded {
 }
 
 impl Guarded {
-    pub(crate) fn new(inner: TlsStream<TcpStream>, guard: Shared, progress: Heard) -> Guarded {
+    pub(crate) fn new(link: SharedLink, guard: Shared, progress: Heard) -> Guarded {
         Guarded {
-            inner: Box::new(inner),
+            link,
             guard,
             out: Vec::new(),
             progress,
@@ -52,8 +96,13 @@ impl Guarded {
     }
 
     fn poll_drain(&mut self, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        let mut link = self.link.lock();
         while !self.out.is_empty() {
-            let n = ready!(Pin::new(self.inner.as_mut()).poll_write(cx, &self.out))?;
+            let n = ready!(match &mut *link {
+                Link::Plain(s) => Pin::new(s).poll_write(cx, &self.out),
+                Link::Tls(s) => Pin::new(s.as_mut()).poll_write(cx, &self.out),
+                Link::Upgrading => Poll::Ready(Err(upgrading())),
+            })?;
             if n == 0 {
                 return Poll::Ready(Err(io::ErrorKind::WriteZero.into()));
             }
@@ -74,7 +123,11 @@ impl fmt::Debug for Guarded {
 
 impl AsyncTokioStream for Guarded {
     fn peer_addr(&self) -> io::Result<SocketAddr> {
-        self.inner.get_ref().0.peer_addr()
+        match &*self.link.lock() {
+            Link::Plain(s) => s.peer_addr(),
+            Link::Tls(s) => s.get_ref().0.peer_addr(),
+            Link::Upgrading => Err(upgrading()),
+        }
     }
 }
 
@@ -86,7 +139,14 @@ impl AsyncRead for Guarded {
     ) -> Poll<io::Result<()>> {
         let this = self.get_mut();
         let before = buf.filled().len();
-        ready!(Pin::new(this.inner.as_mut()).poll_read(cx, buf))?;
+        {
+            let mut link = this.link.lock();
+            ready!(match &mut *link {
+                Link::Plain(s) => Pin::new(s).poll_read(cx, buf),
+                Link::Tls(s) => Pin::new(s.as_mut()).poll_read(cx, buf),
+                Link::Upgrading => Poll::Ready(Err(upgrading())),
+            })?;
+        }
         let read = &buf.filled()[before..];
         if !read.is_empty() {
             this.progress.mark();
@@ -130,7 +190,11 @@ impl AsyncWrite for Guarded {
     fn poll_flush(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
         let this = self.get_mut();
         ready!(this.poll_drain(cx))?;
-        Pin::new(this.inner.as_mut()).poll_flush(cx)
+        match &mut *this.link.lock() {
+            Link::Plain(s) => Pin::new(s).poll_flush(cx),
+            Link::Tls(s) => Pin::new(s.as_mut()).poll_flush(cx),
+            Link::Upgrading => Poll::Ready(Err(upgrading())),
+        }
     }
 
     fn poll_shutdown(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
@@ -138,6 +202,10 @@ impl AsyncWrite for Guarded {
         if this.guard.lock().refusal().is_none() {
             ready!(this.poll_drain(cx))?;
         }
-        Pin::new(this.inner.as_mut()).poll_shutdown(cx)
+        match &mut *this.link.lock() {
+            Link::Plain(s) => Pin::new(s).poll_shutdown(cx),
+            Link::Tls(s) => Pin::new(s.as_mut()).poll_shutdown(cx),
+            Link::Upgrading => Poll::Ready(Ok(())),
+        }
     }
 }

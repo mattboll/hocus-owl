@@ -81,6 +81,16 @@ pub struct Account {
     /// comes from its provider.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub imap: Option<String>,
+    /// `host:port` of the submission server, for `provider = "imap"`
+    /// (opening.md section 3.2): STARTTLS on 587, TLS from the first byte
+    /// on any other port. Empty, the account sends nothing; Gmail's is
+    /// `smtp.gmail.com:465`, whatever this says.
+    #[serde(default)]
+    pub smtp: String,
+    /// The name it signs in with at both its servers, with an app
+    /// password; empty, its address (opening.md section 3.3).
+    #[serde(default)]
+    pub user: String,
     /// Where "Lire et ranger" puts mail on a plain server (triage.md,
     /// section 2); empty until found or chosen. Gmail archives by taking
     /// the inbox's label away.
@@ -130,6 +140,8 @@ impl Account {
             kept: false,
             daily_budget_mb: daily_budget_mb(),
             imap: None,
+            smtp: String::new(),
+            user: String::new(),
             archive_folder: String::new(),
             later_label: String::new(),
             important_label: String::new(),
@@ -139,6 +151,24 @@ impl Account {
     /// The copy's budget, in bytes per rolling 24 hours.
     pub fn daily_budget(&self) -> u64 {
         self.daily_budget_mb.saturating_mul(1_000_000)
+    }
+
+    /// The name it signs in with, with an app password: its `user`, else
+    /// its address.
+    pub fn sign_in_user(&self) -> &str {
+        match self.user.trim() {
+            "" => &self.address,
+            user => user,
+        }
+    }
+
+    /// Its submission server, `smtp`'s host and port: `None` when empty or
+    /// not `host:port`.
+    pub fn smtp_server(&self) -> Option<(&str, u16)> {
+        let (host, port) = self.smtp.trim().rsplit_once(':')?;
+        let port = port.parse().ok().filter(|port| *port != 0)?;
+        let host_like = !host.is_empty() && !host.contains(|c: char| c.is_whitespace() || c == '/');
+        host_like.then_some((host, port))
     }
 }
 

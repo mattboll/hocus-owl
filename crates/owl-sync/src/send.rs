@@ -32,7 +32,9 @@
 //! nothing waits, on Gmail, the past days' labels hocus-owl created are
 //! removed where `STATUS` says they are empty ([`Sender::tidying`]).
 //!
-//! The Trash has its own path ([`trash`]): moves to and from `\Trash`.
+//! The Trash has its own path ([`trash`]): moves to and from `\Trash`. So
+//! has a plain server's copy in Envoyés of what the outbox sent
+//! ([`copies`]), appended before the records when the runner asks for it.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Arc, Mutex};
@@ -44,12 +46,13 @@ use owl_store::{
     Answer, Answered, Attribute, Outcome, Place, Record, RecordId, RecordState, StoreError,
     TargetResult, TargetState,
 };
-use owl_types::{GestureKind, LocalId, Origin, Uid, UidValidity, later_day, later_label};
+use owl_types::{GestureKind, LocalId, Origin, OutboxId, Uid, UidValidity, later_day, later_label};
 use tokio::sync::watch;
 
 use crate::copy::CopyError;
 use crate::storage::Storage;
 
+mod copies;
 mod trash;
 
 /// At most this many UIDs in one command (section 3).
@@ -110,6 +113,12 @@ pub struct Sender<'s, S> {
     /// Whether the session's rules are still the settings', asked before
     /// each record.
     fresh: Option<&'s (dyn Fn() -> bool + Sync)>,
+    /// Whether an entry's copy may be appended now: one the server
+    /// refused waits for its time ([`Sender::copying`]). `None`: no copy
+    /// in this sending.
+    copy_due: Option<&'s (dyn Fn(OutboxId) -> bool + Sync)>,
+    /// The entries whose copy the server refused in this sending.
+    copies_refused: Mutex<Vec<OutboxId>>,
 }
 
 /// What a session tells of the server.
@@ -262,7 +271,28 @@ impl<'s, S: Storage> Sender<'s, S> {
             later_made: Mutex::new(BTreeMap::new()),
             today: None,
             fresh: None,
+            copy_due: None,
+            copies_refused: Mutex::new(Vec::new()),
         }
+    }
+
+    /// Appends, first, the copies in Envoyés a plain server's account owes
+    /// (opening.md section 3.2), each when `due` says it may go:
+    /// [`Sender::copies_refused`] tells which the server refused.
+    pub fn copying(mut self, due: &'s (dyn Fn(OutboxId) -> bool + Sync)) -> Self {
+        self.copy_due = Some(due);
+        self
+    }
+
+    /// The entries whose copy the server refused in this sending, taken:
+    /// each is tried again later, never at once.
+    pub fn copies_refused(&self) -> Vec<OutboxId> {
+        std::mem::take(
+            &mut *self
+                .copies_refused
+                .lock()
+                .unwrap_or_else(|e| e.into_inner()),
+        )
     }
 
     /// Once nothing waits, on Gmail, removes the Plus tard labels hocus-owl
@@ -331,6 +361,12 @@ impl<'s, S: Storage> Sender<'s, S> {
         };
         let (moves, uidplus) = (server.moves, server.uidplus);
         self.store(move |s| s.server_can(moves, uidplus)).await?;
+        if let Some(due) = self.copy_due
+            && !server.gmail
+            && self.copies(session, due).await? == copies::Copied::Stale
+        {
+            return Ok(Sent::Stale);
+        }
         loop {
             let list = self.store(|s| s.to_send()).await?;
             if list.is_empty() {
