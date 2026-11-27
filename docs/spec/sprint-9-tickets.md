@@ -117,9 +117,12 @@ approves; with reduced motion, nothing moves.
 
 **What**: opening.md section 6.4: every screen against the mockup, both
 themes and languages, `shots::` regenerated; each difference fixed or
-listed with why.
-**Done when**: the maintainer approves the screenshots beside the
-mockup's views.
+listed with why. With it, #181 (the reader's primary and secondary
+buttons) and #182 (read and unread told apart, the new mail standing
+out): first their mockup and the maintainer's approval, then the code.
+**Done when**: the maintainer approved #181's and #182's mockup, and
+approves the screenshots beside the mockup's views; the list's budget
+still holds.
 **Size**: M
 
 ## 6. The public repository (#146)

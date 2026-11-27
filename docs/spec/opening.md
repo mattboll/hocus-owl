@@ -468,6 +468,17 @@ Every screen against the mockup, in both themes and both languages:
 either fixed or listed in the pull request with why (iced's limits, such
 as Sprint 7's dashed borders).
 
+Two changes the maintainer asked for after using the window (added on
+2026-11-27), each drawn in the mockup and approved by him before it is
+coded:
+
+- **#181**: the reader's bar gets a primary and a secondary button (his
+  proposal: À tous primary, Ranger secondary), so the actions are found
+  at a glance.
+- **#182**: read and unread rows told apart at a glance, and the mail
+  new since he last looked (Sprint 8's `arrived_at` after `looked_at`)
+  standing out from mail unread but already seen.
+
 ### 6.5 Tests
 
 The window's `motion::`, on a test clock: a leaving row's offset at 0,
