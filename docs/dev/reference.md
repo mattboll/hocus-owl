@@ -708,6 +708,24 @@ judged on screenshots, both themes and languages, on the mockup's world:
 OWL_SHOTS=/tmp/shots cargo nextest run -p owl-window shots:: --run-ignored only
 ```
 
+## Motion
+
+What moves (opening.md section 6) is timed in the kit's `ui::motion`
+(times, curves, `Pace`: the monotonic clock, or `Pace::manual()` in
+tests); the list's rows (`list/moves.rs`), the sheets, the toasts and the
+outbox's bars take their pose from it, and the window asks
+`window::frames()` only while `Window::moving()`. The desktop's reduced
+motion comes from the Settings portal (`reduced-motion`, else GNOME's
+`enable-animations`; `FakePortal::set_reduced_motion`,
+`set_animations`) as `Message::Motion`: everything shows its end at once.
+Tests: the window's `motion::` (frames by hand, `Screen::frame`); S39
+filmed, 16 ms a frame, both themes (about 15 minutes), then assembled:
+
+```sh
+OWL_SHOTS=/tmp/shots cargo nextest run -p owl-window shots::motion --run-ignored only
+ffmpeg -framerate 60 -i /tmp/shots/motion-light-%04d.png -pix_fmt yuv420p motion-light.mp4
+```
+
 ## Screen readers (AccessKit, AT-SPI)
 
 Screen readers (section 13, `src/a11y/`) get our own AccessKit tree,

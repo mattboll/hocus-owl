@@ -12,13 +12,15 @@ use owl_types::{AccountId, Actor, GestureKind};
 use owl_words::{Count, Lang, number, toast as words};
 
 use crate::clock::Clock;
+use crate::ui::motion::{self, Pose, Tween};
 
 /// At most this many conversations a gesture (section 6).
 pub const MOST: usize = 10_000;
 /// How long a toast shows.
 pub const TOAST: Duration = Duration::from_secs(10);
-/// How often its countdown moves.
-pub const TICK: Duration = Duration::from_millis(40);
+/// How often time is looked at while its countdown is still (reduced
+/// motion): it goes once its time is over.
+pub const TICK: Duration = Duration::from_millis(250);
 
 /// A gesture the window offers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -205,6 +207,10 @@ pub struct Toast {
     pub undo: Vec<AccountId>,
     shown: Instant,
     pub left: f32,
+    /// As it comes (opening.md, section 6.1).
+    rise: Option<Tween>,
+    /// The window showed it: it has its time and its rise.
+    stamped: bool,
 }
 
 impl Toast {
@@ -220,7 +226,34 @@ impl Toast {
             undo,
             shown: Instant::now(),
             left: 1.0,
+            rise: None,
+            stamped: false,
         }
+    }
+
+    /// Just made: the window has not shown it yet.
+    pub(crate) fn new_one(&self) -> bool {
+        !self.stamped
+    }
+
+    /// Shown from `now`, rising as `rise` goes.
+    pub(crate) fn shown(mut self, now: Instant, rise: Option<Tween>) -> Toast {
+        self.shown = now;
+        self.rise = rise;
+        self.stamped = true;
+        self
+    }
+
+    /// Where it is as it comes.
+    pub fn pose(&self, now: Instant) -> Pose {
+        self.rise
+            .as_ref()
+            .map_or(Pose::REST, |rise| motion::rising(rise.at(now)))
+    }
+
+    /// Everything at its end: reduced motion.
+    pub(crate) fn still(&mut self) {
+        self.rise = None;
     }
 
     /// Time went by: what is left; gone at zero.

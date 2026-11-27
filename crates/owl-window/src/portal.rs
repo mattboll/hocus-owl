@@ -1,6 +1,8 @@
-//! Light or dark, the desktop's (window-reading.md, section 3): the
-//! Settings portal's `org.freedesktop.appearance` `color-scheme`, read
-//! once and followed live. Dark without a portal.
+//! What the desktop asks of the window's look (window-reading.md section
+//! 3, opening.md section 6.2), through the Settings portal, read once and
+//! followed live: light or dark, `org.freedesktop.appearance`'s
+//! `color-scheme`; whether things move, its `reduced-motion`, else GNOME's
+//! `enable-animations`. Without a portal: dark, and motion on.
 
 use iced::futures::channel::mpsc::Sender;
 use iced::futures::{SinkExt, StreamExt};
@@ -8,8 +10,21 @@ use zbus::{OwnedVariant, Variant};
 
 use crate::theme::Scheme;
 
-const NAMESPACE: &str = "org.freedesktop.appearance";
-const KEY: &str = "color-scheme";
+const APPEARANCE: &str = "org.freedesktop.appearance";
+const SCHEME: &str = "color-scheme";
+/// xdg-desktop-portal 1.21's: 1 asks for reduced motion.
+const REDUCED: &str = "reduced-motion";
+/// GNOME's own switch, where the portal has no `reduced-motion`.
+const GNOME: &str = "org.gnome.desktop.interface";
+const ANIMATIONS: &str = "enable-animations";
+
+/// A setting the desktop gave, or changed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Setting {
+    Scheme(Scheme),
+    /// Reduced motion: nothing moves.
+    Reduced(bool),
+}
 
 #[zbus::proxy(
     interface = "org.freedesktop.portal.Settings",
@@ -38,9 +53,62 @@ fn scheme_of(value: &Variant<'_>) -> Option<Scheme> {
     }
 }
 
-/// Sends the scheme the portal on `connection` says, then each change,
-/// until the connection or `out` closes. With no portal, dark, once.
-pub async fn follow(connection: zbus::Connection, mut out: Sender<Scheme>) {
+/// Whether a `reduced-motion` value asks for reduced motion (1), or no
+/// preference (0).
+fn reduced_of(value: &Variant<'_>) -> Option<bool> {
+    match value {
+        Variant::Variant(inner) => reduced_of(inner),
+        Variant::U32(n) => Some(*n == 1),
+        _ => None,
+    }
+}
+
+/// Whether GNOME's `enable-animations` is on.
+fn animations_of(value: &Variant<'_>) -> Option<bool> {
+    match value {
+        Variant::Variant(inner) => animations_of(inner),
+        Variant::Bool(on) => Some(*on),
+        _ => None,
+    }
+}
+
+/// A setting as the portal reads it, by either version of its interface;
+/// none when it does not have it.
+async fn read<T>(
+    settings: &SettingsProxy<'_>,
+    namespace: &str,
+    key: &str,
+    of: impl Fn(&Variant<'_>) -> Option<T>,
+) -> Option<T> {
+    match settings.read_one(namespace, key).await {
+        Ok(value) => of(&value),
+        Err(_) => settings
+            .read(namespace, key)
+            .await
+            .ok()
+            .and_then(|value| of(&value)),
+    }
+}
+
+/// What the desktop says of motion: its `reduced-motion` once it has
+/// one, GNOME's switch otherwise; motion on with neither.
+#[derive(Debug, Clone, Copy, Default)]
+struct Motion {
+    reduced: Option<bool>,
+    animations: Option<bool>,
+}
+
+impl Motion {
+    fn reduced(self) -> bool {
+        self.reduced
+            .unwrap_or_else(|| self.animations.is_some_and(|on| !on))
+    }
+}
+
+/// Sends the scheme and the motion the portal on `connection` says, then
+/// each change, until the connection or `out` closes. With no portal,
+/// dark and motion on, once.
+pub async fn follow(connection: zbus::Connection, mut out: Sender<Setting>) {
     let settings = match SettingsProxy::builder(&connection)
         .cache_properties(zbus::proxy::CacheProperties::No)
         .build()
@@ -48,52 +116,71 @@ pub async fn follow(connection: zbus::Connection, mut out: Sender<Scheme>) {
     {
         Ok(settings) => settings,
         Err(e) => {
-            tracing::info!(error = %e, "no Settings portal: dark");
-            let _ = out.send(Scheme::Dark).await;
+            tracing::info!(error = %e, "no Settings portal: dark, and motion on");
+            let _ = out.send(Setting::Scheme(Scheme::Dark)).await;
+            let _ = out.send(Setting::Reduced(false)).await;
             return;
         }
     };
     // Followed before the first reading: no change falls between the two.
     let changes = settings.receive_setting_changed().await;
-    let first = match settings.read_one(NAMESPACE, KEY).await {
-        Ok(value) => scheme_of(&value),
-        Err(_) => settings
-            .read(NAMESPACE, KEY)
-            .await
-            .ok()
-            .and_then(|value| scheme_of(&value)),
+    let scheme = read(&settings, APPEARANCE, SCHEME, scheme_of)
+        .await
+        .unwrap_or_else(|| {
+            tracing::info!("the Settings portal does not say the colour scheme: dark");
+            Scheme::Dark
+        });
+    let mut motion = Motion {
+        reduced: read(&settings, APPEARANCE, REDUCED, reduced_of).await,
+        animations: None,
     };
-    let first = first.unwrap_or_else(|| {
-        tracing::info!("the Settings portal does not say the colour scheme: dark");
-        Scheme::Dark
-    });
-    if out.send(first).await.is_err() {
-        return;
+    if motion.reduced.is_none() {
+        motion.animations = read(&settings, GNOME, ANIMATIONS, animations_of).await;
+    }
+    for setting in [Setting::Scheme(scheme), Setting::Reduced(motion.reduced())] {
+        if out.send(setting).await.is_err() {
+            return;
+        }
     }
     let mut changes = match changes {
         Ok(changes) => changes,
         Err(e) => {
-            tracing::warn!(error = %e, "the colour scheme is not followed");
+            tracing::warn!(error = %e, "the desktop's settings are not followed");
             return;
         }
     };
     while let Some(change) = changes.next().await {
         let Ok(args) = change.args() else { continue };
-        if args.namespace() != &NAMESPACE || args.key() != &KEY {
-            continue;
-        }
-        if let Some(scheme) = scheme_of(args.value())
-            && out.send(scheme).await.is_err()
+        let (namespace, key, value) = (*args.namespace(), *args.key(), args.value());
+        let setting = match (namespace, key) {
+            (APPEARANCE, SCHEME) => scheme_of(value).map(Setting::Scheme),
+            (APPEARANCE, REDUCED) => {
+                motion.reduced = reduced_of(value);
+                Some(Setting::Reduced(motion.reduced()))
+            }
+            (GNOME, ANIMATIONS) => {
+                motion.animations = animations_of(value);
+                Some(Setting::Reduced(motion.reduced()))
+            }
+            _ => None,
+        };
+        if let Some(setting) = setting
+            && out.send(setting).await.is_err()
         {
             return;
         }
     }
 }
 
-/// [`follow`] on the session's bus at `address`; dark without one.
-pub async fn run(address: Option<String>, mut out: Sender<Scheme>) {
+/// [`follow`] on the session's bus at `address`; dark and motion on
+/// without one.
+pub async fn run(address: Option<String>, out: Sender<Setting>) {
+    let without = async |mut out: Sender<Setting>| {
+        let _ = out.send(Setting::Scheme(Scheme::Dark)).await;
+        let _ = out.send(Setting::Reduced(false)).await;
+    };
     let Some(address) = address else {
-        let _ = out.send(Scheme::Dark).await;
+        without(out).await;
         return;
     };
     match zbus::connection::Builder::address(address.as_str())
@@ -102,8 +189,8 @@ pub async fn run(address: Option<String>, mut out: Sender<Scheme>) {
     {
         Ok(connection) => follow(connection, out).await,
         Err(e) => {
-            tracing::info!(error = %e, "no session bus: dark");
-            let _ = out.send(Scheme::Dark).await;
+            tracing::info!(error = %e, "no session bus: dark, and motion on");
+            without(out).await;
         }
     }
 }

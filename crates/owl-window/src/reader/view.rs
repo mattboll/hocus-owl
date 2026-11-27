@@ -38,6 +38,8 @@ pub struct Cx<'a> {
     pub writes: bool,
     /// A reply of the conversation on its way: "Ta réponse · <état>".
     pub going: Option<crate::sending::Going>,
+    /// The desktop's reduced motion: a still spinner.
+    pub still: bool,
 }
 
 impl Cx<'_> {
@@ -953,7 +955,7 @@ fn headers_only<'a>(cx: Cx<'a>, mail: &'a Mail) -> Element<'a, Msg> {
             parts = parts.push(text(words).size(12.5).color(t.faint));
         }
         (None, FetchNow::Asking) => {
-            parts = parts.push(ui::spinner(look, 0.0));
+            parts = parts.push(ui::spinner(look, (!cx.still).then_some(0.0)));
         }
         (None, fetch) => {
             let mut fetch_button = ui::button(look, words::FETCH_NOW.get(lang))

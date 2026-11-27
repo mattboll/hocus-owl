@@ -24,7 +24,7 @@ pub enum Side {
     Pause,
     Offline,
     /// Connecting: the spinner, turned this much (0 to 1).
-    Spinner(f32),
+    Spinner(Option<f32>),
     /// On demand, or a kept copy: never tells.
     BellOff,
     /// Unread important mail: the red count.

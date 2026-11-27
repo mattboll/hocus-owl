@@ -87,7 +87,8 @@ impl List {
                         .push(mail);
                     continue;
                 }
-                Some(Item::Day(_) | Item::End(_)) | None => None,
+                // What leaves is no longer listed: not said.
+                Some(Item::Day(_) | Item::End(_) | Item::Gone(..)) | None => None,
             };
             if let Some(group) = mails.take() {
                 list = list.child(group);

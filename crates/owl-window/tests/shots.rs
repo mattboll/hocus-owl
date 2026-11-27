@@ -3824,3 +3824,129 @@ async fn the_outbox_on_a_plain_server() {
         }
     }
 }
+
+/// S39 "Le mouvement, et le calme", filmed: each step's frames 16 ms
+/// apart, both themes, then the same steps with the desktop's reduced
+/// motion. `motion-<theme>-NNNN.png`, one sequence a theme, for
+/// `ffmpeg -framerate 60 -i motion-light-%04d.png`.
+#[tokio::test]
+#[ignore = "the maintainer's screenshots: OWL_SHOTS=<folder> … --run-ignored only"]
+async fn motion() {
+    use owl_window::triage::Msg;
+    use owl_window::ui::motion::Pace;
+
+    use crate::common::{Screen, put_mail};
+    use crate::motion::{
+        NEW_MAIL, SIZE, TRAVAIL, archive, changed, conversations, frame, held, update,
+    };
+
+    /// `ms` of frames, each written.
+    struct Film {
+        dir: PathBuf,
+        name: String,
+        screen: Screen,
+        pace: Pace,
+        n: usize,
+    }
+    impl Film {
+        async fn roll(&mut self, window: &mut Window, ms: u64) {
+            for _ in 0..ms / 16 {
+                frame(window, &self.pace, 16).await;
+                let path = self.dir.join(format!("{}-{:04}.png", self.name, self.n));
+                self.screen.shoot(window, &path);
+                self.n += 1;
+            }
+        }
+    }
+
+    let dir = shots();
+    for scheme in [Scheme::Light, Scheme::Dark] {
+        let bench = Bench::new();
+        bench.configure_world();
+        bench.seed_world("travail", TRAVAIL);
+        let (mut window, _fake, _link) = crate::common::linked_in(
+            &bench,
+            Lang::French,
+            scheme,
+            owl_window::desktop::Desktop::none(),
+            vec![(id("travail"), up_to_date())],
+            owl_window::clock::Clock::mockup(),
+        )
+        .await;
+        let pace = Pace::manual();
+        window.set_pace(pace.clone());
+        update(&mut window, Message::Motion(false)).await;
+        let mut film = Film {
+            dir: dir.clone(),
+            name: format!("motion-{}", scheme_name(scheme)),
+            screen: Screen::new(SIZE),
+            pace,
+            n: 0,
+        };
+        film.roll(&mut window, 320).await;
+
+        // Four mails checked and archived, and their toast.
+        rank(&bench, &mut window).await;
+        film.roll(&mut window, 800).await;
+        // Annuler: back from where they went.
+        update(&mut window, Message::Triage(Msg::Undo)).await;
+        bench
+            .writer("travail")
+            .undo(&owl_store::Who::user(), &rights())
+            .unwrap();
+        changed(&mut window).await;
+        film.roll(&mut window, 1500).await;
+        update(&mut window, Message::Triage(Msg::Close)).await;
+        // A mail arrives.
+        {
+            let mut store = bench.writer("travail");
+            put_mail(&mut store, TRAVAIL, NEW_MAIL, 900, "inbox-new");
+            owl_sync::threads::thread_new(&mut store).unwrap();
+        }
+        changed(&mut window).await;
+        film.roll(&mut window, 1500).await;
+        // A sheet.
+        update(&mut window, Message::Settings(id("travail"))).await;
+        film.roll(&mut window, 500).await;
+        update(&mut window, Message::Sheet(owl_window::sheets::Msg::Close)).await;
+        // A send held: its bar rises, its line shrinks.
+        update(&mut window, held(1)).await;
+        film.roll(&mut window, 2000).await;
+
+        // "Le bureau : mouvement réduit": the same, nothing moves, the
+        // countdowns still.
+        update(&mut window, Message::Motion(true)).await;
+        film.roll(&mut window, 320).await;
+        rank(&bench, &mut window).await;
+        film.roll(&mut window, 800).await;
+        update(&mut window, held(2)).await;
+        film.roll(&mut window, 2000).await;
+    }
+
+    /// Four rows checked and "Ranger" pressed: the window asks, the fake
+    /// keeps the record (so Annuler is the user's), and the store shows
+    /// it as the background process records it.
+    async fn rank(bench: &Bench, window: &mut Window) {
+        let four = conversations(window)[1..5].to_vec();
+        for conversation in &four {
+            let check = owl_window::list::Message::Check {
+                conversation: *conversation,
+                range: false,
+            };
+            update(window, Message::List(check)).await;
+        }
+        let key = owl_window::triage::Key::Archive;
+        update(window, Message::Triage(Msg::Key(key))).await;
+        archive(bench, window, four).await;
+    }
+
+    fn rights() -> owl_store::Rights<'static> {
+        static USER: owl_store::Audience = owl_store::Audience::User;
+        owl_store::Rights {
+            account: "Travail",
+            agents_on: false,
+            agents_do: owl_types::AgentsDo::Read,
+            agents_read: &USER,
+        }
+    }
+}

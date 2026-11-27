@@ -21,7 +21,7 @@ struct Pen {
     look: Look,
     lang: Lang,
     /// Where the spinners are.
-    phase: f32,
+    phase: Option<f32>,
 }
 
 impl Pen {

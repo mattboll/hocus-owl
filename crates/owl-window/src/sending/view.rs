@@ -218,11 +218,17 @@ impl Sending {
             .iter()
             .map(|bar| {
                 let said = self.said(bar, cx);
-                let mut built = ui::outbox_bar(cx.look, said.tone, said.words, said.line);
+                let pose = self.pose(bar);
+                let look = cx.look.faded(pose.opacity);
+                let mut built =
+                    ui::outbox_bar(look, said.tone, said.words, said.line).dot(self.dot(bar));
+                if let Some(left) = self.left(bar) {
+                    built = built.countdown(left);
+                }
                 for (words, z, msg) in said.actions {
                     built = built.action(words, z, msg);
                 }
-                built.into()
+                ui::moving(built).offset(pose.offset()).into()
             })
             .collect()
     }

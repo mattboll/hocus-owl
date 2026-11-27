@@ -417,8 +417,8 @@ The mockup's motion, now in the window: quick, for one purpose each
 |---|---|---|
 | A row leaving (Ranger, Plus tard, Corbeille, a fold read and archived) | slides 32 px right and fades, then its height closes | 280 ms, ease-in |
 | A fold archived whole | its rows fold up, then the fold leaves as a row does | 160 ms, then 300 ms |
-| A row arriving (new mail, an undo bringing it back) | drops 8 px and fades in; its background glows in the account's colour, then fades | 320 ms; the glow 1.2 s |
-| A row coming back (Plus tard's return) | slides in from the right, the same glow | 300 ms |
+| A row arriving (new mail, Plus tard's return) | drops 8 px and fades in; its background glows in the account's colour, then fades | 320 ms; the glow 1.2 s |
+| A row coming back (an undo bringing it back) | slides in from the right, where it went, the same glow | 300 ms |
 | A sheet | fades in, rising 4 px | 180 ms |
 | A toast, an outbox bar | rises 10 px and fades in | 200 ms |
 | A toast's or a held send's countdown | a line shrinking over its time | 10 s |
