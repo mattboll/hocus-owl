@@ -39,6 +39,7 @@ use crate::list::Place;
 use crate::stores::{Store, StoreFailure};
 use crate::theme::{Accent, Look, Scheme};
 use crate::ui;
+use crate::ui::motion::Pose;
 
 pub use add::Add;
 use asked::asked;
@@ -647,9 +648,9 @@ impl Sheets {
         }
     }
 
-    /// Ticks while a spinner turns; the window's focus and Escape while a
-    /// sheet is open.
-    pub fn subscription(&self) -> Subscription<Message> {
+    /// Ticks while a spinner turns (none with reduced motion, `still`);
+    /// the window's focus and Escape while a sheet is open.
+    pub fn subscription(&self, still: bool) -> Subscription<Message> {
         let Some(open) = &self.open else {
             return Subscription::none();
         };
@@ -666,7 +667,7 @@ impl Sheets {
             }) => Some(Message::Sheet(Msg::Close)),
             _ => None,
         });
-        if spinning {
+        if spinning && !still {
             Subscription::batch([
                 events,
                 iced::time::every(Duration::from_millis(40))
@@ -686,23 +687,25 @@ impl Sheets {
         let see = Seen {
             lang: around.lang,
             scheme: around.scheme,
-            phase: self.phase,
+            phase: (!around.still).then_some(self.phase),
             desktop: &self.desktop,
             around,
         };
         let close = Some(Message::Sheet(Msg::Close));
+        let offset = around.pose.offset();
         match &self.open {
             None => under,
             Some(Open::Add(add)) => add
                 .view(&see)
+                .offset(offset)
                 .over(under, add.closable().then_some(Message::Sheet(Msg::Close))),
-            Some(Open::Reconnect(r)) => r.view(&see).over(under, close),
+            Some(Open::Reconnect(r)) => r.view(&see).offset(offset).over(under, close),
             Some(Open::Settings(s)) => match s.view(&see) {
-                Some(sheet) => sheet.over(under, close),
+                Some(sheet) => sheet.offset(offset).over(under, close),
                 // Its account gone: nothing to set.
                 None => under,
             },
-            Some(Open::Keys) => keys::view(&see).over(under, close),
+            Some(Open::Keys) => keys::view(&see).offset(offset).over(under, close),
         }
     }
 
@@ -742,13 +745,17 @@ pub struct Around<'a> {
     pub clock: Clock,
     /// "Les agents (MCP)", in every account.
     pub agents_on: bool,
+    /// The desktop's reduced motion: spinners are still.
+    pub still: bool,
+    /// Where the sheet is as it comes (opening.md, section 6.1).
+    pub pose: Pose,
 }
 
 /// What a sheet's view is drawn with.
 pub struct Seen<'a> {
     pub lang: Lang,
     pub scheme: Scheme,
-    pub phase: f32,
+    pub phase: Option<f32>,
     pub desktop: &'a Desktop,
     pub around: Around<'a>,
 }
@@ -757,6 +764,7 @@ impl Seen<'_> {
     /// The look of an account in `colour`.
     pub fn look(&self, colour: &Colour) -> Look {
         Look::new(self.scheme, Accent::of_colour(colour, self.scheme))
+            .faded(self.around.pose.opacity)
     }
 
     /// The look of the account shown, as the window has it.
@@ -770,7 +778,9 @@ impl Seen<'_> {
         });
         match colour {
             Some(settings) => self.look(&settings.colour),
-            None => Look::new(self.scheme, Accent::none(self.scheme)),
+            None => {
+                Look::new(self.scheme, Accent::none(self.scheme)).faded(self.around.pose.opacity)
+            }
         }
     }
 }

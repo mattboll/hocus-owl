@@ -10,6 +10,7 @@ mod composing;
 mod described;
 mod keys;
 mod linked;
+mod moving;
 mod triaging;
 mod upgrading;
 mod view;
@@ -39,6 +40,7 @@ use crate::sidebar::{self, Sidebar};
 use crate::states::{AccountState, Action};
 use crate::stores::{Store, StoreFailure};
 use crate::theme::{Accent, Look, Scheme};
+use crate::ui::motion::{Pace, Tween};
 use described::{Accessible, a11y_events};
 use keys::{account_key, chooser_key, escape_from_field, key, key_with_composer, slash_key};
 pub use upgrading::Asked;
@@ -124,6 +126,10 @@ impl Link {
 pub enum Message {
     Link(LinkEvent),
     Scheme(Scheme),
+    /// The desktop's reduced motion, on or off (opening.md, section 6.2).
+    Motion(bool),
+    /// A frame is drawn while something moves.
+    Frame(std::time::Instant),
     Opened(AccountId, Result<Store, StoreFailure>),
     /// "Réessayer": the background process started again.
     Retry,
@@ -273,6 +279,14 @@ pub struct Window {
     bad_link: bool,
     /// What a key the composer was given does if it does not take it.
     beside_composer: Option<Message>,
+    /// The clock motion runs on.
+    pace: Pace,
+    /// The desktop's reduced motion, once it said (opening.md, section
+    /// 6.2): nothing starts moving before.
+    reduced: Option<bool>,
+    /// A sheet shown, and how it comes.
+    sheet_shown: bool,
+    sheet_rise: Option<Tween>,
 }
 
 impl Window {
@@ -333,6 +347,10 @@ impl Window {
             start_mailto: boot.restart.mailto,
             bad_link: false,
             beside_composer: None,
+            pace: Pace::system(),
+            reduced: None,
+            sheet_shown: false,
+            sheet_rise: None,
         };
         if let (Some(account), Some(entry)) = (&window.current, boot.restart.outbox) {
             window.sending.put_first(account.clone(), entry.0);
@@ -452,8 +470,13 @@ impl Window {
     pub fn subscription(&self) -> Subscription<Message> {
         let mut all = vec![
             Subscription::run_with(self.setup.clone(), link_events).map(Message::Link),
-            Subscription::run_with(self.session_bus.clone(), schemes).map(Message::Scheme),
-            self.sheets.subscription(),
+            Subscription::run_with(self.session_bus.clone(), settings).map(
+                |setting| match setting {
+                    portal::Setting::Scheme(scheme) => Message::Scheme(scheme),
+                    portal::Setting::Reduced(reduced) => Message::Motion(reduced),
+                },
+            ),
+            self.sheets.subscription(self.still()),
             self.reader.subscription().map(Message::Reader),
             iced::window::open_events().map(Message::WindowOpened),
             iced::time::every(std::time::Duration::from_secs(60)).map(|_| Message::Tick),
@@ -470,7 +493,9 @@ impl Window {
                 iced::time::every(sending::TICK).map(|at| Message::Sending(sending::Msg::Tick(at))),
             );
         }
-        if self.triage.toast.is_some() {
+        // The toast goes once its time is over; frames move its
+        // countdown, but with reduced motion, where it is still.
+        if self.triage.toast.is_some() && self.still() {
             all.push(
                 iced::time::every(crate::triage::TICK)
                     .map(|at| Message::Triage(crate::triage::Msg::Tick(at))),
@@ -504,11 +529,9 @@ impl Window {
             all.push(Subscription::run(a11y_events).map(Message::A11y));
         }
         all.push(self.composer_keys());
-        // Frames only while a spinner turns.
-        if !self.narrow() && self.sidebar.spinning(&self.side_context(self.look())) {
-            all.push(
-                iced::window::frames().map(|at| Message::Sidebar(sidebar::Message::Frame(at))),
-            );
+        // Frames only while something moves (opening.md, section 6.3).
+        if self.moving() {
+            all.push(iced::window::frames().map(Message::Frame));
         }
         Subscription::batch(all)
     }
@@ -524,6 +547,7 @@ impl Window {
             self.tell_state(),
             self.upgrade_due(),
         ]);
+        self.follow_foot();
         self.describe();
         task
     }
@@ -535,6 +559,11 @@ impl Window {
                 self.scheme = scheme;
                 self.reader.set_scheme(scheme).map(Message::Reader)
             }
+            Message::Motion(reduced) => {
+                self.set_reduced(reduced);
+                Task::none()
+            }
+            Message::Frame(_) => self.frame(),
             Message::Opened(account, store) => {
                 if let Err(e) = &store {
                     tracing::error!(%account, error = %e, "a store does not open");
@@ -1125,6 +1154,8 @@ impl Window {
             states: &self.states,
             clock: self.clock,
             agents_on: self.agents_on,
+            still: self.still(),
+            pose: self.sheet_pose(),
         }
     }
 
@@ -1154,6 +1185,7 @@ impl Window {
                 .reader
                 .shown()
                 .and_then(|shown| self.sending.going_in(&shown.account, shown.conversation)),
+            still: self.still(),
         }
     }
 
@@ -1222,6 +1254,7 @@ impl Window {
             place: self.list.place(),
             drafts,
             waiting,
+            still: self.still(),
         }
     }
 
@@ -1241,7 +1274,7 @@ fn link_events(setup: &Setup) -> impl iced::futures::Stream<Item = LinkEvent> + 
     iced::stream::channel(64, async move |out| link::run(setup, out).await)
 }
 
-fn schemes(bus: &Option<String>) -> impl iced::futures::Stream<Item = Scheme> + use<> {
+fn settings(bus: &Option<String>) -> impl iced::futures::Stream<Item = portal::Setting> + use<> {
     let bus = bus.clone();
     iced::stream::channel(4, async move |out| portal::run(bus, out).await)
 }

@@ -445,6 +445,11 @@ impl Reader {
         self.sheet.is_some() || self.popover
     }
 
+    /// A link's sheet asks before it opens.
+    pub fn has_sheet(&self) -> bool {
+        self.sheet.is_some()
+    }
+
     /// A link has the keyboard's focus: Enter opens it.
     pub fn link_focused(&self) -> bool {
         self.focus.is_some()

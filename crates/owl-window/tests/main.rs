@@ -12,6 +12,7 @@ mod later;
 mod link;
 mod list;
 mod mailto;
+mod motion;
 mod notify;
 mod read_only;
 mod reader;

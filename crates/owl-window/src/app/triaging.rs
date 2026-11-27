@@ -614,6 +614,9 @@ impl Window {
         if accounts.is_empty() {
             return Task::none();
         }
+        // What it brings back returns from where it went (opening.md,
+        // section 6.1).
+        self.list.undoing();
         Task::perform(
             async move {
                 let mut answers = Vec::new();

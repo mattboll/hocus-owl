@@ -331,6 +331,72 @@ pub struct Look {
     pub scheme: Scheme,
     pub t: &'static Tokens,
     pub accent: Accent,
+    /// How opaque what it draws is: below 1 while a part fades in
+    /// (opening.md, section 6). The tokens and the accent are faded with
+    /// it; a component's own colours take it through [`Look::ink`].
+    pub alpha: f32,
+}
+
+/// The steps a faded look's tokens are kept at: finer than a frame's
+/// change of opacity in any movement.
+const FADES: usize = 32;
+
+/// Each scheme's tokens at each step of [`FADES`], made once.
+static FADED: std::sync::LazyLock<[Vec<Tokens>; 2]> = std::sync::LazyLock::new(|| {
+    let steps = |tokens: &Tokens| {
+        (0..=FADES)
+            .map(|step| tokens.faded(step as f32 / FADES as f32))
+            .collect()
+    };
+    [steps(&LIGHT), steps(&DARK)]
+});
+
+impl Tokens {
+    /// Every colour at `alpha` of its own opacity.
+    fn faded(&self, alpha: f32) -> Tokens {
+        let f = |c: Color| c.scale_alpha(alpha);
+        Tokens {
+            text: f(self.text),
+            text2: f(self.text2),
+            dim: f(self.dim),
+            faint: f(self.faint),
+            win: f(self.win),
+            side: f(self.side),
+            paper: f(self.paper),
+            card: f(self.card),
+            rim: f(self.rim),
+            div: f(self.div),
+            ctl: f(self.ctl),
+            ctlrim: f(self.ctlrim),
+            menu: f(self.menu),
+            hover: f(self.hover),
+            sel: f(self.sel),
+            soft: f(self.soft),
+            seg: f(self.seg),
+            segon: f(self.segon),
+            swoff: f(self.swoff),
+            shadow: f(self.shadow),
+            toast: f(self.toast),
+            toast_text: f(self.toast_text),
+            wait: f(self.wait),
+            wait_t: f(self.wait_t),
+            wait_bg: f(self.wait_bg),
+            stuck: f(self.stuck),
+            stuck_t: f(self.stuck_t),
+            stuck_bg: f(self.stuck_bg),
+            back: f(self.back),
+            back_t: f(self.back_t),
+            back_bg: f(self.back_bg),
+            you: f(self.you),
+            you_t: f(self.you_t),
+            you_bg: f(self.you_bg),
+            on_acc: f(self.on_acc),
+            mail_paper: f(self.mail_paper),
+            mail_text: f(self.mail_text),
+            important: f(self.important),
+            backdrop: f(self.backdrop),
+        }
+    }
 }
 
 impl Look {
@@ -339,7 +405,41 @@ impl Look {
             scheme,
             t: scheme.tokens(),
             accent,
+            alpha: 1.0,
         }
+    }
+
+    /// The same look at `alpha` of its opacity: what fades in is drawn
+    /// with it.
+    pub fn faded(self, alpha: f32) -> Look {
+        let alpha = alpha.clamp(0.0, 1.0);
+        if alpha >= 1.0 {
+            return self;
+        }
+        // A faded look faded again: both opacities.
+        let whole = self.alpha * alpha;
+        let step = (whole * FADES as f32).round() as usize;
+        let scheme = match self.scheme {
+            Scheme::Light => 0,
+            Scheme::Dark => 1,
+        };
+        let f = |c: Color| c.scale_alpha(alpha);
+        Look {
+            scheme: self.scheme,
+            t: &FADED[scheme][step],
+            accent: Accent {
+                acc: f(self.accent.acc),
+                text: f(self.accent.text),
+                bg: f(self.accent.bg),
+                line: f(self.accent.line),
+            },
+            alpha: whole,
+        }
+    }
+
+    /// A component's own colour (not a token) as this look draws it.
+    pub fn ink(&self, colour: Color) -> Color {
+        colour.scale_alpha(self.alpha)
     }
 
     /// iced's own theme for what the kit does not style: the window's

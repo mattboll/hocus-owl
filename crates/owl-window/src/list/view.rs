@@ -8,12 +8,14 @@ use owl_store::{ApartReason, EntryKind, Pending, RowRead};
 use owl_words::when::Day;
 use owl_words::{Lang, apart, date, list as words, triage, when};
 
-use super::{Days, Item, List, Message, Place, Spot, scrollable_id};
+use super::moves::{Gone, Posed};
+use super::{Days, Item, List, Message, Piece, Place, Spot, piece_of, scrollable_id};
 use crate::clock::Clock;
 use crate::fonts;
 use crate::later::{self, From, Picker};
 use crate::theme::Look;
 use crate::triage::{Act, Offers, grouped};
+use crate::ui::motion::Glow;
 use crate::ui::{self, Icon, chip, day_header};
 
 /// The list's width (section 4).
@@ -251,7 +253,61 @@ impl List {
         Some(day_header::sticky(cx.look, title, aside, room))
     }
 
+    /// Item `i`, where what moves is now (opening.md, section 6.1).
     fn item<'a>(&'a self, cx: Context<'a>, i: usize) -> Element<'a, Message> {
+        let item = self.items[i];
+        if !self.moves().moving() || matches!(item, Item::Day(_)) {
+            return self.still(cx, i);
+        }
+        let now = self.motion_now();
+        let (posed, inert) = match item {
+            Item::Gone(g, piece) => (
+                Some(Posed {
+                    pose: self.moves().ghost(g, piece, now),
+                    glow: 0.0,
+                }),
+                true,
+            ),
+            _ => (
+                self.entering_key(item)
+                    .and_then(|key| self.moves().entering(&key, piece_of(item), now)),
+                false,
+            ),
+        };
+        let Some(Posed { pose, glow }) = posed else {
+            return self.still(cx, i);
+        };
+        let height = self.heights.height(i);
+        // Faded out, it is only the room it keeps while that closes.
+        if pose.opacity <= 0.0 {
+            return Space::new().width(Length::Fill).height(height).into();
+        }
+        let look = cx.look;
+        let row = matches!(item, Item::Row(_) | Item::Gone(_, Piece::Row));
+        let mut moved =
+            ui::moving(container(self.still(cx, i)).height(height)).pose(pose, look.t.win);
+        if row {
+            let wash = Glow {
+                ground: look.accent.bg,
+                line: look.accent.line,
+                radius: 10.0,
+                // The row's own ground: right of its bar, inside its padding.
+                inset: Padding::default().left(3.0 + ui::row::BAR).right(6.0),
+                over: false,
+            };
+            moved = moved.glow(wash, glow);
+        }
+        if pose.height < 1.0 {
+            moved = moved.clip();
+        }
+        if inert {
+            moved = moved.inert();
+        }
+        moved.into()
+    }
+
+    /// Item `i`, standing still.
+    fn still<'a>(&'a self, cx: Context<'a>, i: usize) -> Element<'a, Message> {
         let look = cx.look;
         let height = self.heights.height(i);
         let content: Element<'a, Message> = match self.items[i] {
@@ -274,49 +330,26 @@ impl List {
                 let Some(fold) = self.listing.folds.get(f) else {
                     return Space::new().height(height).into();
                 };
-                let spot = Spot::Fold(fold.source.clone());
-                let piece =
-                    ui::fold_head(look, &fold.title, fold.mails.len() as u64, fold_line(fold))
-                        .open(self.open_folds.contains(&fold.source))
-                        .cursor(self.cursor.as_ref() == Some(&spot))
-                        .on_press(Message::Press(spot));
-                let piece = if cx.offers.archive {
-                    piece.archive(
-                        triage::READ_AND_ARCHIVE.get(cx.lang),
-                        Message::ArchiveFold(fold.source.clone()),
-                    )
-                } else {
-                    piece
-                };
-                return container(piece)
-                    .padding(Padding::default().left(8.0).right(8.0))
-                    .into();
+                return self.head_piece(cx, fold, false);
             }
             Item::Mail(f, m) => {
-                let mail = self.listing.folds.get(f).and_then(|fold| fold.mails.get(m));
-                let row = mail.and_then(|mail| self.rows.get(&mail.message));
-                let piece = match (mail, row) {
-                    (Some(mail), Some(row)) => {
-                        let spot = Spot::Mail(mail.message);
-                        let time = when::short(cx.lang, self.clock.local(row.date), self.today);
-                        ui::fold_mail(look, &row.who, &row.subject, time)
-                            .unread(row.unread)
-                            .open(self.opened.is_some_and(|o| o.message == mail.message))
-                            .cursor(self.cursor.as_ref() == Some(&spot))
-                            .on_press(Message::Press(spot))
-                    }
-                    // Not read yet: the card's frame, empty.
-                    _ => ui::fold_mail(look, "", "", ""),
+                let Some(fold) = self.listing.folds.get(f) else {
+                    return Space::new().height(height).into();
                 };
-                return container(piece)
-                    .padding(Padding::default().left(8.0).right(8.0))
-                    .into();
+                return self.mail_piece(cx, fold, m);
             }
-            Item::End(_) => {
-                return container(ui::fold_end(look))
-                    .padding(Padding::default().left(8.0).right(8.0))
-                    .into();
-            }
+            Item::End(_) => return fold_piece(ui::fold_end(look)),
+            Item::Gone(g, piece) => match (self.moves().ghosts.get(g).map(|g| &g.gone), piece) {
+                (Some(Gone::Row { row, .. }), _) => self.row(cx, row),
+                (Some(Gone::Fold { fold, .. }), Piece::Head) => {
+                    return self.head_piece(cx, fold, true);
+                }
+                (Some(Gone::Fold { fold, .. }), Piece::Mail(m)) => {
+                    return self.mail_piece(cx, fold, m);
+                }
+                (Some(Gone::Fold { .. }), _) => return fold_piece(ui::fold_end(look)),
+                (None, _) => return Space::new().height(height).into(),
+            },
         };
         // The entry said its height: the row keeps to it, whatever its data
         // says until the entries are read again.
@@ -325,6 +358,73 @@ impl List {
             .height(height)
             .clip(true)
             .into()
+    }
+
+    /// A fold's head; `leaving`, archived whole and going.
+    fn head_piece<'a>(
+        &'a self,
+        cx: Context<'a>,
+        fold: &'a owl_store::Fold,
+        leaving: bool,
+    ) -> Element<'a, Message> {
+        let spot = Spot::Fold(fold.source.clone());
+        let open = if leaving {
+            self.ghost_open(&fold.source)
+        } else {
+            self.open_folds.contains(&fold.source)
+        };
+        let piece = ui::fold_head(
+            cx.look,
+            &fold.title,
+            fold.mails.len() as u64,
+            fold_line(fold),
+        )
+        .open(open)
+        .cursor(!leaving && self.cursor.as_ref() == Some(&spot))
+        .leaving(leaving)
+        .on_press(Message::Press(spot));
+        let piece = if cx.offers.archive {
+            piece.archive(
+                triage::READ_AND_ARCHIVE.get(cx.lang),
+                Message::ArchiveFold(fold.source.clone()),
+            )
+        } else {
+            piece
+        };
+        fold_piece(piece)
+    }
+
+    /// A fold's mail `m`, opened.
+    fn mail_piece<'a>(
+        &'a self,
+        cx: Context<'a>,
+        fold: &'a owl_store::Fold,
+        m: usize,
+    ) -> Element<'a, Message> {
+        let mail = fold.mails.get(m);
+        let row = mail.and_then(|mail| self.rows.get(&mail.message));
+        let piece = match (mail, row) {
+            (Some(mail), Some(row)) => {
+                let spot = Spot::Mail(mail.message);
+                let time = when::short(cx.lang, self.clock.local(row.date), self.today);
+                ui::fold_mail(cx.look, &row.who, &row.subject, time)
+                    .unread(row.unread)
+                    .open(self.opened.is_some_and(|o| o.message == mail.message))
+                    .cursor(self.cursor.as_ref() == Some(&spot))
+                    .on_press(Message::Press(spot))
+            }
+            // Not read yet: the card's frame, empty.
+            _ => ui::fold_mail(cx.look, "", "", ""),
+        };
+        fold_piece(piece)
+    }
+
+    /// A fold leaving was open.
+    fn ghost_open(&self, source: &str) -> bool {
+        self.moves()
+            .ghosts
+            .iter()
+            .any(|g| matches!(&g.gone, Gone::Fold { fold, open: true } if fold.source == source))
     }
 
     fn row<'a>(&'a self, cx: Context<'a>, row: &'a RowRead) -> Element<'a, Message> {
@@ -409,6 +509,13 @@ pub(crate) fn saved_when(lang: Lang, clock: &Clock, at: i64) -> String {
 /// mockup's), else its newest mail's date.
 pub(crate) fn shown_at(row: &RowRead) -> i64 {
     row.back.map_or(row.date, |back| back.at)
+}
+
+/// A piece of a fold's card in the list, inside the list's margins.
+fn fold_piece<'a>(piece: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
+    container(piece)
+        .padding(Padding::default().left(8.0).right(8.0))
+        .into()
 }
 
 /// A fold's line under its title (triage.md, section 7): the labels

@@ -45,12 +45,22 @@ impl Window {
             Some(foot) => stack![page, foot].into(),
             None => page,
         };
-        let page = match self.trash_sheet(look) {
-            Some(sheet) => sheet.over(page, Some(Message::Triage(crate::triage::Msg::TrashCancel))),
+        // A sheet comes faded, from a little above its place.
+        let pose = self.sheet_pose();
+        let sheet_look = look.faded(pose.opacity);
+        let page = match self.trash_sheet(sheet_look) {
+            Some(sheet) => sheet
+                .offset(pose.offset())
+                .over(page, Some(Message::Triage(crate::triage::Msg::TrashCancel))),
             None => page,
         };
-        let page = match self.reader.link_sheet(look, self.lang, Message::Reader) {
-            Some(sheet) => sheet.over(page, Some(Message::Reader(reader::Msg::CloseSheet))),
+        let page = match self
+            .reader
+            .link_sheet(sheet_look, self.lang, Message::Reader)
+        {
+            Some(sheet) => sheet
+                .offset(pose.offset())
+                .over(page, Some(Message::Reader(reader::Msg::CloseSheet))),
             None => page,
         };
         self.sheets.view(self.around(), page)
@@ -68,9 +78,12 @@ impl Window {
             .map(|bar| bar.map(Message::Sending))
             .collect();
         if let Some(toast) = self.triage.toast.as_ref() {
-            let mut card = ui::toast(look, toast.words.clone())
+            let pose = self.toast_pose();
+            // With reduced motion its countdown is still, whole.
+            let left = if self.still() { 1.0 } else { toast.left };
+            let mut card = ui::toast(look.faded(pose.opacity), toast.words.clone())
                 .line(toast.line.clone())
-                .left(toast.left)
+                .left(left)
                 .on_close(
                     owl_words::toast::CLOSE.get(self.lang),
                     Message::Triage(Msg::Close),
@@ -81,7 +94,7 @@ impl Window {
                     Message::Triage(Msg::Undo),
                 );
             }
-            foot.push(card.into());
+            foot.push(ui::moving(card).offset(pose.offset()).into());
         }
         if foot.is_empty() {
             return None;

@@ -139,6 +139,9 @@ pub struct Head<Message> {
     cursor: bool,
     on_press: Option<Message>,
     archive: Option<(String, Message)>,
+    /// Archived, leaving: its button in the account's colour
+    /// (`.fold.leaving .fh .btn`).
+    leaving: bool,
 }
 
 pub fn fold_head<Message>(
@@ -156,6 +159,7 @@ pub fn fold_head<Message>(
         cursor: false,
         on_press: None,
         archive: None,
+        leaving: false,
     }
 }
 
@@ -168,6 +172,12 @@ impl<Message> Head<Message> {
 
     pub fn open(mut self, open: bool) -> Self {
         self.open = open;
+        self
+    }
+
+    /// Archived whole, while it leaves.
+    pub fn leaving(mut self, leaving: bool) -> Self {
+        self.leaving = leaving;
         self
     }
 
@@ -215,12 +225,11 @@ impl<'a, Message: Clone + 'a> From<Head<Message>> for Element<'a, Message> {
         };
         let mut tail = row![].spacing(4).align_y(Alignment::Center);
         if let Some((words, message)) = h.archive {
-            tail = tail.push(
-                crate::ui::button(look, words)
-                    .small()
-                    .icon(Icon::Archive)
-                    .on_press(message),
-            );
+            let button = crate::ui::button(look, words)
+                .small()
+                .icon(Icon::Archive)
+                .on_press(message);
+            tail = tail.push(if h.leaving { button.primary() } else { button });
         }
         tail = tail.push(icon(chevron, 14.0, t.faint));
         let content = row![avatar(look, &h.title).automated(), lines, tail]
