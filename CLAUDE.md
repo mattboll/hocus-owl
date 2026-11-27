@@ -123,8 +123,10 @@ not `cargo test`. Tests run with `TZ=UTC` and `LANG=C.UTF-8`
 (`.cargo/config.toml`). A test fails, never skips, when a program it
 needs is missing (ours: `cargo programs`; the system's: Dovecot,
 `dbus-daemon`, `gnome-keyring-daemon`). A test that fails by chance gets
-an issue and a root fix, never a rerun. While working, run the tests of
-the crates you change; the full suite runs once, at the end of a lot.
+an issue and a root fix. CI retries a failed test once so that the run
+stays green, but nextest reports it FLAKY: `weekly-stress` (below) lists
+the week's FLAKY tests from CI's logs, and each gets an issue too. While
+working, run the tests of the crates you change; the full suite runs once, at the end of a lot.
 After changing a program's sources, run `cargo programs` before the tests
 that start it (`--workspace` builds them itself).
 
