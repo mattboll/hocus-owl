@@ -307,6 +307,12 @@ impl GestureSession {
         Ok(Some(sent))
     }
 
+    /// The largest copy [`append_sent`](Self::append_sent) carries: the
+    /// server's `APPENDLIMIT`, else 35 MB.
+    pub fn append_limit(&self) -> u64 {
+        self.rules.append_limit
+    }
+
     /// The server files its own copy (`ServerSaves`): no `APPEND` from now
     /// on.
     pub fn no_copies_to_sent(&mut self) {

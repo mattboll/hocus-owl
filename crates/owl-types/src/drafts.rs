@@ -225,6 +225,12 @@ named! {
 }
 
 impl SentCopy {
+    /// A copy the account still owes, on a plain server that does not file
+    /// its own: to append, or perhaps appended.
+    pub fn owed(self) -> bool {
+        matches!(self, SentCopy::Pending | SentCopy::Appending)
+    }
+
     /// Whether a copy in `self` may move to `next`. A plain server's:
     /// `pending` → `appending` → `appended`, back to `pending` when the
     /// server refused it; `none` when there is no Sent; `server_saves`

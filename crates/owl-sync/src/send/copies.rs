@@ -60,10 +60,7 @@ impl<S: Storage> Sender<'_, S> {
         }
         let owed: Vec<OutboxEntry> = entries
             .into_iter()
-            .filter(|e| {
-                e.state == OutboxState::Accepted
-                    && matches!(e.sent_copy, SentCopy::Pending | SentCopy::Appending)
-            })
+            .filter(|e| e.state == OutboxState::Accepted && e.sent_copy.owed())
             .collect();
         if owed.is_empty() {
             return Ok(Copied::Done);
@@ -121,9 +118,24 @@ impl<S: Storage> Sender<'_, S> {
             tracing::error!(entry = id.0, "a sent copy's bytes are missing or altered");
             return Ok(One::Unsendable);
         };
+        // The server's Sent takes nothing larger: never tried, it would be
+        // refused each time. The mail is sent; its bytes stay here.
+        let too_large = bytes.len() as u64 > session.append_limit();
+        if too_large && entry.sent_copy == SentCopy::Pending {
+            tracing::warn!(
+                entry = id.0,
+                "a sent copy larger than the server takes: no copy"
+            );
+            self.settle(id, SentCopy::None).await?;
+            return Ok(One::Settled);
+        }
         if entry.sent_copy == SentCopy::Appending {
             match self.count(session, &entry.message_id).await? {
                 Err(words) => return Ok(One::Refused(words)),
+                Ok(0) if too_large => {
+                    // The limit fell since: pending again, then none.
+                    return Ok(One::Refused("larger than the server takes".to_owned()));
+                }
                 Ok(0) => tracing::info!(entry = id.0, "a copy perhaps made is not in Sent"),
                 Ok(n) => {
                     tracing::info!(entry = id.0, "a copy perhaps made is in Sent");

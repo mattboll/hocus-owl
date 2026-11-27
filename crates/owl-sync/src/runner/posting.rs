@@ -61,11 +61,6 @@ pub(super) struct CopyWait {
     backoff: Backoff,
 }
 
-/// Whether a copy, in `copy`, is one the account appends itself.
-fn appended_here(copy: SentCopy) -> bool {
-    matches!(copy, SentCopy::Pending | SentCopy::Appending)
-}
-
 /// What *leaving* keeps between its rounds.
 struct Leaving {
     held: HashMap<OutboxId, Instant>,
@@ -339,7 +334,7 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
                         // *Settling* takes it from here.
                         self.post.ring();
                     }
-                    if to == OutboxState::Accepted && appended_here(entry.sent_copy) {
+                    if to == OutboxState::Accepted && entry.sent_copy.owed() {
                         // The gestures' sender appends its copy.
                         self.outbox.ring();
                     }
@@ -411,17 +406,14 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
                 e.id == *id && matches!(e.state, OutboxState::Accepted | OutboxState::Checking)
             })
         });
-        self.copy_waits().retain(|id, _| {
-            entries
-                .iter()
-                .any(|e| e.id == *id && appended_here(e.sent_copy))
-        });
+        self.copy_waits()
+            .retain(|id, _| entries.iter().any(|e| e.id == *id && e.sent_copy.owed()));
         let mut until: Option<Instant> = None;
         let mut soon = |at: Instant| until = Some(until.map_or(at, |u| u.min(at)));
         for entry in entries {
             let id = entry.id;
             let mut state = entry.state;
-            if appended_here(entry.sent_copy) {
+            if entry.sent_copy.owed() {
                 // The account appends its own copy: an `unknown` cannot be
                 // looked for, and the user is asked at once; an `accepted`
                 // one's copy is the gestures' sender's.
@@ -520,9 +512,9 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
     /// Whether one of `entries`, accepted, owes its copy in Envoyés and may
     /// append it now: the gestures' sender has work.
     pub(super) fn copies_due(&self, entries: &[OutboxEntry]) -> bool {
-        entries.iter().any(|e| {
-            e.state == OutboxState::Accepted && appended_here(e.sent_copy) && self.copy_due(e.id)
-        })
+        entries
+            .iter()
+            .any(|e| e.state == OutboxState::Accepted && e.sent_copy.owed() && self.copy_due(e.id))
     }
 
     /// The server refused the copy of `id`: not again before the account's
