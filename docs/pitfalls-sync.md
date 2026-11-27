@@ -1812,7 +1812,7 @@ the Gmail app on a test phone. Never on the user's own accounts.
     servers")? To ask Google during the verification process. How long does
     a Workspace session-control policy let a refresh token live?
     *The first part answered (2026-11-27,
-    [opening.md](spec/opening.md) section 2.5): yes, every year; local
+    [opening.md](spec/opening.md) section 9.1): yes, every year; local
     desktop clients were asked for it.*
 
 ## A decision this catalogue puts to the maintainer
