@@ -134,6 +134,15 @@ tracing-subscriber = { version = "0.3.23", default-features = false, features = 
 zeroize = "1.8"
 zstd = "0.14.4"
 
+# Debug builds keep line tables only (a backtrace still names file and
+# line) and dependencies none: with full debug info a test program weighed
+# 1.1 GB, 0.9 GB of it DWARF, and each one is linked again at every change.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
 # The store's tests hash, compress and query thousands of messages:
 # these three optimised even in debug builds keep them quick.
 [profile.dev.package.sha2]
