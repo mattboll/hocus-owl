@@ -428,7 +428,8 @@ outgrows that, Hocuspanda's per-change test selection comes back.
 | Sending gestures to Gmail, later, important, the other gesture kinds | Sprint 6 |
 | Drafts (APPEND, then `UID MOVE` of the old version to `\Trash`, never `\Deleted` + `EXPUNGE`: spike 7), SMTP, an SMTP server in the bench | Sprint 7 |
 | The package, starting with the session, an old background process after an upgrade, pruning the journal and the change feed | Sprint 8: [daily-use](daily-use.md) sections 2, 3 and 11 |
-| Our own OAuth client, the keyring through Flatpak's portal | Sprint 9 |
+| Our own OAuth client | someday, maybe: [opening](opening.md) section 9.1 (out of Sprint 9, 2026-11-27) |
+| The keyring through Flatpak's portal | someday, maybe: [opening](opening.md) section 9.2 (out of Sprint 9, 2026-11-27) |
 | Encryption at rest (declined, decision 0004); export to Maildir or mbox | not planned |
 
 ## Choices to confirm

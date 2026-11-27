@@ -23,7 +23,7 @@
   --stuck:#F2945B; --stuckT:#A84A14; --stuckBg:rgba(242,148,91,.16);
   --back:#6CC287; --backT:#2E7D4A; --backBg:rgba(108,194,135,.18);
   --you:#9B84F0; --youT:#5B45B8; --youBg:rgba(155,132,240,.15);
-  --workT:#2F5FC4; --persoT:#A8326F; --leoT:#1D766F;
+  --workT:#2F5FC4; --persoT:#A8326F; --leoT:#1D766F; --assoT:#8F5E0A;
   --deskacc:#6CC287; --onAcc:#0B1020;
   --desk:radial-gradient(110% 90% at 12% 0%,#C9D6F5 0%,rgba(201,214,245,0) 55%),radial-gradient(90% 80% at 100% 100%,#E2D5F3 0%,rgba(226,213,243,0) 60%),linear-gradient(160deg,#EEF1F8,#DDE3EF);
   --mailpaper:#FFFFFF; --mailtext:#1F2430;
@@ -38,7 +38,7 @@
   --bar1:rgba(22,27,42,.70); --bar2:rgba(14,17,28,.78); --pop1:rgba(22,27,42,.88); --pop2:rgba(14,17,28,.94); --barrim:rgba(255,255,255,.10);
   --waitT:#F5B44A; --waitBg:rgba(245,180,74,.13); --stuckT:#F7B98A; --stuckBg:rgba(229,121,63,.16);
   --backT:#7EE0A0; --backBg:rgba(108,194,135,.13); --youT:#C3B4FF; --youBg:rgba(155,132,240,.16);
-  --workT:#8FB3FF; --persoT:#F2A6D0; --leoT:#7FD8D0;
+  --workT:#8FB3FF; --persoT:#F2A6D0; --leoT:#7FD8D0; --assoT:#F5C56E;
   --desk:radial-gradient(110% 90% at 12% 0%,#22305a 0%,rgba(34,48,90,0) 55%),radial-gradient(90% 80% at 100% 100%,#3a2a5c 0%,rgba(58,42,92,0) 60%),linear-gradient(160deg,#121a30,#0b0f1c);
   --mailpaper:#F7F7F5; --mailtext:#1F2430;
 }
@@ -96,6 +96,7 @@ svg{flex:none}
 .win[data-acct="work"]{--acc:#8FB3FF;--accT:var(--workT);--accBg:rgba(143,179,255,.15);--accLine:rgba(143,179,255,.7)}
 .win[data-acct="perso"]{--acc:#E07AB5;--accT:var(--persoT);--accBg:rgba(224,122,181,.14);--accLine:rgba(224,122,181,.7)}
 .win[data-acct="leo"]{--acc:#3FB8AF;--accT:var(--leoT);--accBg:rgba(63,184,175,.15);--accLine:rgba(63,184,175,.7)}
+.win[data-acct="asso"]{--acc:#F5B44A;--accT:var(--assoT);--accBg:rgba(245,180,74,.15);--accLine:rgba(245,180,74,.7)}
 .win[data-acct="none"]{--acc:#8C96A8;--accT:var(--dim);--accBg:var(--sel);--accLine:var(--ctlrim)}
 .wh{display:flex;align-items:center;gap:12px;height:48px;padding:0 10px 0 14px;border-bottom:1px solid var(--div);position:relative;flex:none}
 .wh::after{content:"";position:absolute;left:0;right:0;bottom:-1px;height:2px;background:linear-gradient(90deg,var(--accLine),transparent 70%);transition:background .3s}
@@ -742,6 +743,29 @@ svg{flex:none}
 .owlp .tile{display:grid;place-items:center}
 .owlp .lbl{font-size:11px;color:var(--dim);font-weight:700;letter-spacing:.04em;margin:0 0 4px}
 
+/* ---------- Sprint 9: opening ---------- */
+.sc.s9{border-color:var(--deskacc);color:var(--text)}
+.sc.s9::after{content:"";position:absolute;top:-3px;right:-3px;width:8px;height:8px;border-radius:2px;background:var(--deskacc);box-shadow:0 0 0 2px var(--page)}
+.sleg i.s9{border-radius:2px}
+.s9f .fld>small,.s9f .fld .srv small{grid-column:2;font-size:12px;color:var(--faint);margin-top:-6px}
+.s9f .fld .srv{display:flex;flex-wrap:wrap;gap:4px 6px;align-items:baseline;font-size:13px;color:var(--text2)}
+.s9f .fld .srv small{flex-basis:100%;margin-top:0}
+.deskn{position:absolute;right:236px;top:150px;z-index:45;display:flex;flex-direction:column;gap:10px;align-items:flex-end}
+.deskn .mknote{white-space:normal;line-height:1.45;padding:6px 10px;font-size:12px}
+.launch{border-radius:14px;padding:12px 16px 14px;display:flex;flex-direction:column;gap:8px;color:var(--text)}
+.launch .cap{font-size:11px;font-weight:700;letter-spacing:.04em;color:var(--dim)}
+.launch figure{margin:0;display:flex;flex-direction:column;align-items:center;gap:6px;width:112px;text-align:center}
+.launch figure b{font-size:13px}
+.launch figure span{font-size:11.5px;color:var(--dim)}
+body.deskonly header.mk,body.deskonly #scen,body.deskonly #look{display:none}
+body.deskonly .stage{padding-top:16px}
+body.deskonly .desk{min-height:calc(100vh - 32px)}
+/* "Mouvement réduit", as the desktop sets it (opening.md §6.2): nothing moves; countdowns stand still. */
+html.rm *,html.rm *::before,html.rm *::after{animation:none!important;transition:none!important}
+html.rm .toast i.cd,html.rm .bub .cd{transform:none}
+html.rm .spin{border:0;width:auto;height:auto;border-radius:0}
+html.rm .spin::before{content:"…";color:var(--dim);font-weight:800}
+
 /* bubbles */
 .bubbles{position:absolute;top:8px;right:212px;width:340px;display:flex;flex-direction:column;gap:8px;z-index:50;pointer-events:none}
 .bubbles>*{pointer-events:auto}
@@ -1046,7 +1070,7 @@ button.mknote:hover{background:rgba(183,156,255,.18)}
 <header class="mk">
   <div class="mk-id">
     <span class="mk-mark">hocus-owl</span>
-    <span class="mk-sub">Maquette 2 · la référence des Sprints 5, « la lecture », 6, « le tri », 7, « l'écriture », et 8, « l'usage quotidien » · le nom affiché reste à choisir · rien n'est codé · personnes, sociétés et projets inventés</span>
+    <span class="mk-sub">Maquette 2 · la référence des Sprints 5, « la lecture », 6, « le tri », 7, « l'écriture », 8, « l'usage quotidien », et 9, « l'ouverture » · le nom affiché : Hocus Owl, dans la vue du Sprint 9 · rien n'est codé · personnes, sociétés et projets inventés</span>
   </div>
   <div class="mk-ctl">
     <div class="seg" id="viewSeg" role="group" aria-label="La fenêtre montrée">
@@ -1055,6 +1079,7 @@ button.mknote:hover{background:rgba(183,156,255,.18)}
       <button type="button" data-view="s6" title="Le Sprint 5, plus le tri du Sprint 6 : cocher, ranger, plus tard, annuler, l'importance, les gestes des agents ; sans l'écriture ni les bulles">Au Sprint 6</button>
       <button type="button" data-view="s7" title="Le Sprint 6, plus l'écriture du Sprint 7 : nouveau message, réponses, brouillons, envoyer sans risque, les brouillons des agents ; sans les bulles">Au Sprint 7</button>
       <button type="button" data-view="s8" title="Le Sprint 7, plus l'usage quotidien du Sprint 8 : les bulles, la chouette et son point, une connexion qui expire, un envoi bloqué, les liens mailto:, les infobulles ; et, proposés, la colonne plus large et le courrier en texte dans les couleurs du thème (#173, #174)">Au Sprint 8</button>
+      <button type="button" data-view="s9" title="Le Sprint 8, plus l'ouverture du Sprint 9 : son nom, Hocus Owl, partout ; un serveur de courrier autre que Gmail, qui envoie ; Gmail par un mot de passe d'application hors de GNOME ; le mouvement et le mouvement réduit">Au Sprint 9</button>
       <button type="button" data-view="full" title="Avec le tri, l'écriture et les notifications des sprints suivants">Complète (v1)</button>
     </div>
     <div class="seg" id="varSeg" role="group" aria-label="La boîte">
@@ -1069,7 +1094,7 @@ button.mknote:hover{background:rgba(183,156,255,.18)}
     </div>
     <button type="button" class="mk-btn" data-act="keys">Raccourcis <kbd>?</kbd></button>
     <button type="button" class="mk-btn" data-act="owlpage" title="Sprint 8, #82 : trois propositions de chouette, à leurs vraies tailles, sur une barre sombre et une claire">La chouette, en petit</button>
-    <div class="sleg" aria-label="Légende des scénarios"><span><i></i>Sprint 5, la lecture</span><span><i class="p"></i>Sprint 5 en partie</span><span><i class="s6"></i>Sprint 6, le tri</span><span><i class="s7"></i>Sprint 7, l'écriture</span><span><i class="s8"></i>Sprint 8, l'usage quotidien</span><span><i class="l"></i>abandonné</span></div>
+    <div class="sleg" aria-label="Légende des scénarios"><span><i></i>Sprint 5, la lecture</span><span><i class="p"></i>Sprint 5 en partie</span><span><i class="s6"></i>Sprint 6, le tri</span><span><i class="s7"></i>Sprint 7, l'écriture</span><span><i class="s8"></i>Sprint 8, l'usage quotidien</span><span><i class="s9"></i>Sprint 9, l'ouverture</span><span><i class="l"></i>abandonné</span></div>
   </div>
 </header>
 <nav class="scen" id="scen" aria-label="Scénarios"></nav>
@@ -1088,6 +1113,7 @@ button.mknote:hover{background:rgba(183,156,255,.18)}
   <div class="phone" id="phone" hidden></div>
   <div class="off" id="off" hidden></div>
   <div class="closedn" id="closedn" hidden></div>
+  <div class="deskn" id="deskn" hidden></div>
   <div class="owlp" id="owlp" hidden></div>
 </div></main>
 <script>
@@ -1096,8 +1122,13 @@ button.mknote:hover{background:rgba(183,156,255,.18)}
 // ================= helpers =================
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+// The displayed name, Hocus Owl (opening.md §1, the maintainer's choice of 2026-11-27): in the "Au Sprint 9" view
+// every text the window, the bar and the bubbles show says it; folders and the command keep hocus-owl (§1.2).
+const NAME = 'Hocus Owl';
+let RM = false; // the desktop's reduced motion, as S39 sets it (opening.md §6.2)
+const named = h => (S && S.view === 's9') ? h.replace(/(?<![\/\w.-])hocus-owl(?![\/\w-])/g, NAME) : h;
 // French typography: a narrow no-break space before : ; ? ! » and after «.
-const fr = h => h.replace(/ ([:;?!»])/g, ' $1').replace(/« /g, '« ');
+const fr = h => named(h.replace(/ ([:;?!»])/g, ' $1').replace(/« /g, '« '));
 const put = (el, html) => { el.innerHTML = fr(html); };
 const svg = (p, s = 16, w = 1.7) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round">${p}</svg>`;
 const ic = {
@@ -1232,6 +1263,8 @@ const ACC = {
   work: { id: 'work', name: 'Travail', addr: 'alex.martin@ondine.example', color: '#8FB3FF', who: 'Alex Martin', total: '48 213', msgs: 48213, size: '21 Go', since: 'mars 2011', recent: 1904, recentSize: '410 Mo', days: 'environ 11 jours', spam: 312, quota: '21,4 Go utilisés sur 30', kind: 'Google Workspace', dir: 'travail' },
   perso: { id: 'perso', name: 'Perso', addr: 'alex.martin@example.com', color: '#E07AB5', who: 'Alex Martin', total: '31 870', msgs: 31870, size: '14 Go', since: 'juin 2008', recent: 1120, recentSize: '260 Mo', days: 'environ 7 jours', spam: 1046, quota: '14,2 Go utilisés sur 15', quotaWarn: 95, kind: 'Gmail', dir: 'perso' },
   leo: { id: 'leo', name: 'Léo', addr: 'leo.martin@lycee-jean-moulin.example', color: '#3FB8AF', who: 'Léo Martin', total: '1 204', msgs: 1204, size: '0,6 Go', since: 'septembre 2024', recent: 86, recentSize: '12 Mo', days: 'moins d\'une heure', spam: 12, kind: 'IMAP', imap: 'imap.lycee-jean-moulin.example:993', dir: 'leo' },
+  // Sprint 9 (opening.md §3): the sailing club's account, on the club's own domain, hosted at Fastmail (its SRV records name its servers)
+  asso: { id: 'asso', name: 'Club', addr: 'tresorier@club-voile-du-lac.example', color: '#F5B44A', who: 'Alex Martin', total: '2 310', msgs: 2310, size: '0,9 Go', since: 'avril 2019', recent: 140, recentSize: '30 Mo', days: 'moins d\'une heure', spam: 40, kind: 'IMAP', imap: 'imap.fastmail.com:993', smtp: 'smtp.fastmail.com:465', found: 'le DNS de club-voile-du-lac.example', archive: 'Archive', sentBox: 'Sent', dir: 'club' },
 };
 const grp = n => Math.round(n).toLocaleString('fr-FR');
 // A fold is generic (window-reading.md §5): its source is the List-Id, else the sender's address; its title the List-Id's phrase,
@@ -1350,6 +1383,11 @@ function world() {
   C.push(conv({ id: 'l1', acct: 'leo', from: 'Les Aiglons Handball', subj: 'Convocation : tournoi du samedi 5 décembre', snip: 'Rendez-vous au gymnase à 8:30, maillot bleu.', at: D(0, 7, 2), cat: 'can' }));
   C.push(conv({ id: 'l2', acct: 'leo', from: 'Collège Jean-Moulin', subj: 'Bulletin du premier trimestre disponible', snip: 'Le bulletin est en ligne sur l\'espace des familles.', at: D(-1, 17, 0), cat: 'can' }));
   C.push(conv({ id: 'l3', acct: 'leo', from: 'Plateforme Lumio', subj: 'Ton code de vérification', snip: 'Ton code est 418 207. Il expire dans 10 minutes.', at: D(-2, 20, 14), cat: 'can', unread: false, secret: 'il contient un code de vérification' }));
+  // ---------- Club (Sprint 9, S37): hidden until its scenario adds the account ----------
+  C.push(conv({ id: 'a1', acct: 'asso', from: 'Odile Ferrand', email: 'odile.ferrand@example.net', subj: 'Cotisation 2027 : virement fait', snip: 'Bonjour Alex, j\'ai fait le virement de ma cotisation ce matin. Tu me confirmes quand tu le vois ? Merci, Odile', at: D(0, 8, 12), cat: 'you', human: true, tu: true, hidden: true }));
+  C.push(conv({ id: 'a2', acct: 'asso', from: 'Mairie de Saint-Lac', email: 'urbanisme@saint-lac.example', subj: 'Convention d\'usage du ponton, 2027', snip: 'Vous trouverez ci-joint la convention à signer avant le 15 décembre.', at: D(-1, 16, 40), cat: 'can', human: true, attach: [['convention-ponton-2027.pdf', '310 Ko', 'PDF', 'ok']], hidden: true }));
+  C.push(conv({ id: 'a3', acct: 'asso', from: 'Ligue de voile du Lac', email: 'infos@ligue-voile-du-lac.example', subj: 'Calendrier des régates 2027', snip: 'Le calendrier provisoire de la saison, à vérifier avec vos dates de club.', at: D(-2, 10, 0), cat: 'can', hidden: true }));
+  C.push(conv({ id: 'a4', acct: 'asso', from: 'Secrétariat du club', email: 'secretariat@club-voile-du-lac.example', subj: 'Ordre du jour de l\'AG du 12 décembre', snip: 'L\'ordre du jour, et le pouvoir à remplir si tu ne viens pas.', at: D(-3, 18, 5), cat: 'can', human: true, unread: false, hidden: true }));
   // sent mail (Sprint 4 dropped "Tu attends": the agent follows up, not the client)
   [['s3', 'work', 'Bastien Roux', 'bastien.roux@ondine.example', '', 'Contrat de maintenance 2027 : tes remarques', D(-12, 9, 30), 'Salut Bastien,\n\nTu peux relire le contrat de maintenance 2027 avant vendredi ? Surtout l\'article 4, sur les délais.\n\nMerci,\nAlex'],
    ['s1', 'work', 'Laurent Petit', 'laurent@maison-petit.example', 'Maison Petit', 'Devis signé ?', D(-9, 10, 14), 'Bonjour Laurent,\n\nAvez-vous pu signer le devis ? Nous pourrions commencer le 7 décembre.\n\nBien à vous,\nAlex'],
@@ -1390,7 +1428,7 @@ function base() {
     // each account's sync (copy.md §10): its phase 1-3 while copying (4: done), and a state when it is not simply copying or up to date
     sync: { work: { phase: 4 }, perso: { phase: 4 }, leo: { phase: 4, checked: D(0, 8, 40) } },
     pop: null, modal: null, comp: null, out: null, toast: null, bubbles: [], phone: null, off: null,
-    looked: 0, trayTip: false, closed: false, closedNote: null,
+    looked: 0, trayTip: false, closed: false, closedNote: null, launch: false,
     banners: [], journal: seedJournal(), rules: [], quiet: null, leaving: new Set(), fresh: new Set(), bump: null, pulse: null,
     asst: 'triage', asstQ: '', story: null, loaded: new Set(), openMsgs: new Set(), linkWarn: null, readOnOpen: true, undos: [], pendIds: new Set(),
   };
@@ -1429,7 +1467,7 @@ function impWhy(c) {
 // ================= rendering: the window =================
 function renderAll() {
   renderWH(); renderBanners(); renderSide(); renderMain(); renderPop();
-  renderOutbox(); renderBar(); renderBubbles(); renderPhone(); renderOff(); renderClosed(); renderChrome();
+  renderOutbox(); renderBar(); renderBubbles(); renderPhone(); renderOff(); renderClosed(); renderDeskNote(); renderChrome();
 }
 // Sprint 8: what happens while the window is closed (a sign-in, a send stuck) shows on the desktop alone.
 function renderClosed() {
@@ -1448,15 +1486,18 @@ function ago(d) {
 // ================= Sprint 5: what the window shows of each account =================
 const R5 = () => S.view === 's5';
 const R6 = () => S.view === 's6';
-// "Au Sprint 8" keeps Sprint 7's writing as it was built (the MVP): what R7 says of s7 holds for s8.
-const R7 = () => S.view === 's7' || S.view === 's8';
-const R8 = () => S.view === 's8';
-// What Sprint 8 brings (daily-use.md sections 4 to 10): in its view and the full one.
-const V8 = () => S.view === 's8' || S.view === 'full';
+// "Au Sprint 8" and "Au Sprint 9" keep Sprint 7's writing as it was built (the MVP): what R7 says of s7 holds for both.
+const R7 = () => S.view === 's7' || S.view === 's8' || S.view === 's9';
+// What Sprint 8 built holds in Sprint 9's view too.
+const R8 = () => S.view === 's8' || S.view === 's9';
+// What Sprint 9 adds (opening.md): its view only.
+const R9 = () => S.view === 's9';
+// What Sprint 8 brings (daily-use.md sections 4 to 10): in its view, Sprint 9's and the full one.
+const V8 = () => S.view === 's8' || S.view === 's9' || S.view === 'full';
 // Writing (Sprint 7): absent from the Sprint 5 and Sprint 6 views.
 const NW = () => S.view === 's5' || S.view === 's6';
 // Notifications (Sprint 8): absent from every view before it.
-const NN = () => S.view !== 'full' && S.view !== 's8';
+const NN = () => S.view !== 'full' && S.view !== 's8' && S.view !== 's9';
 function stateOf(id) {
   const y = S.sync[id] || {};
   if (S.net === 'offline') return 'offline';
@@ -2213,7 +2254,7 @@ function renderBar() {
     <div><div class="grp-h">AGENTS <span style="letter-spacing:0">2</span></div>
       <div class="agent"><span class="pd"></span><span class="nn">pagination-exports</span><span class="s">12 min</span></div>
       <div class="agent"><span class="pd"></span><span class="nn">infra-certs</span><span class="s">repos</span></div></div>
-    <div class="fade">… le reste de la barre</div>`);
+    ${RM ? `<div class="quiet">Mouvement réduit : un réglage du bureau, que hocus-owl suit</div>` : ""}<div class="fade">… le reste de la barre</div>`);
 }
 function bubbleHTML(b) {
   const a = acct(b.acct);
@@ -2411,6 +2452,7 @@ function renderModal() {
   else if (M.type === 'keys') put(el, keysHTML());
   else if (M.type === 'link') put(el, linkSheetHTML(M));
   else if (M.type === 'reauth') put(el, reauthHTML(M));
+  else if (M.type === 'servers') put(el, serversHTML(M));
   else if (M.type === 'trash') { const n = M.ids.length, a = acct(cv(M.ids[0]).acct); put(el, `<div class="sheet" role="dialog" aria-label="Corbeille"><h2>Mettre ${n} conversation${n > 1 ? 's' : ''} à la corbeille ?</h2>
     <p>Elles quittent ta boîte et tes recherches, ici et sur ${srv(a)}. Elles restent 30 jours dans la corbeille${isG(a) ? ', puis Gmail les supprime' : ''} : d'ici là, « Remettre » les rend. Ta copie les garde aussi longtemps qu'elles y sont.</p>
     <div class="sb"><button type="button" class="btn" data-act="modalclose">Annuler</button><button type="button" class="btn pri" data-act="trashgo">Mettre à la corbeille</button></div></div>`); }
@@ -2465,14 +2507,14 @@ function acctSetHTML(M) {
   const later5 = R5();
   return `<div class="sheet acs" role="dialog" aria-label="Régler un compte" ${st}>
     <h2>Régler ${esc(a.name)}</h2>
-    <div class="conn"><span class="dotk${I.kind === 'warn' ? ' warn' : I.go ? ' go' : ''}"></span><b>${esc(a.addr)}</b><span>· par ${S.method[M.id] === 'goa' ? 'les comptes en ligne de GNOME' : 'un mot de passe d\'application, dans le trousseau'} · ${esc(I.pill.toLowerCase())} · ${a.total} conversations, ${a.size}</span><button type="button" class="lk" data-act="reauth" data-id="${M.id}">Se reconnecter</button></div>
+    <div class="conn"><span class="dotk${I.kind === 'warn' ? ' warn' : I.go ? ' go' : ''}"></span><b>${esc(a.addr)}</b><span>· ${R9() && !isG(a) ? `${esc(srvOf(a).imap.replace(/:993$/, ''))} · ${esc(srvOf(a).smtp)} · ` : ''}par ${S.method[M.id] === 'goa' ? 'les comptes en ligne de GNOME' : 'un mot de passe d\'application, dans le trousseau'} · ${esc(I.pill.toLowerCase())} · ${a.total} conversations, ${a.size}</span>${R9() && !isG(a) ? '<button type="button" class="lk" data-act="srvset" style="margin-right:14px">Modifier les serveurs</button>' : ''}<button type="button" class="lk" data-act="reauth" data-id="${M.id}">Se reconnecter</button></div>
     <div class="fld"><label for="a-name">Nom</label><input id="a-name" class="inp" value="${esc(M.name ?? a.name)}"></div>
     <div class="fld"><label>Couleur</label><div class="sw">${COLORS.map(c => `<button type="button" data-act="acolor" data-c="${c}" style="background:${c}" aria-pressed="${c === a.color}" aria-label="Couleur ${c}"></button>`).join('')}</div></div>
     <div class="choice"><span>Ce compte</span>${modeCho('amode', mode)}</div>
     <div class="choice"><span>Ce que les agents (MCP) peuvent lire dans ${esc(a.name)}</span>${cho('aimode', 'all', ai, 'Tout', 'ils y cherchent et y lisent tout')}${cho('aimode', 'most', ai, 'Tout, sauf ce qui est mis à part', 'd\'un mail mis à part, les agents ne voient que l\'expéditeur et la date (ci-dessous)')}${cho('aimode', 'never', ai, 'Rien', 'le choix d\'un nouveau compte : les agents voient son nom, et que tu l\'as fermé, rien d\'autre')}</div>
     ${ai !== 'never' ? `<div class="choice"><span>Ce qu'ils peuvent faire</span>${cho('agdo', 'read', S.agDo[M.id], 'Lire seulement', 'chercher et lire, rien d\'autre')}${R6() ? '' : cho('agdo', 'drafts', S.agDo[M.id], 'Aussi préparer des brouillons', 'qui t\'attendent dans Brouillons, marqués « préparé par un agent » ; c\'est toi qui envoies', later5 && 'arrive avec l\'écriture')}${cho('agdo', 'tidy', S.agDo[M.id], 'Aussi ranger, marquer lu, mettre à plus tard', 'les mêmes gestes que toi, qui s\'annulent pareil', later5 && 'arrive avec le tri')}</div>
     <p class="note2">Jamais : envoyer, supprimer. Aucun réglage ne le permet.</p>` : ''}
-    ${!R5() && !isG(a) ? `<div class="choice"><span>Ranger</span><p class="note2">Ranger met dans : Archives</p></div>` : ''}
+    ${!R5() && !isG(a) ? `<div class="choice"><span>Ranger</span><p class="note2">Ranger met dans : ${esc(a.archive || 'Archives')}</p>${R9() ? `<p class="note2">Les envoyés vont dans : ${esc(a.sentBox || 'Sent')}</p>` : ''}</div>` : ''}
     ${ai === 'most' ? `<div class="choice"><span>Mis à part pour les agents</span>${tg('pw', 'Les mots de passe, codes et clés', '« mot de passe : », « code de vérification », une clé privée, un fichier .kdbx ou .pem… ; « code review » ou « code postal » ne comptent pas')}${tg('nda', 'Ce qui est marqué confidentiel', '« confidentiel », « NDA », « ne pas diffuser » dans l\'objet ou sur une ligne à part ; les mentions légales en bas des mails ne comptent pas')}</div>
     <div class="choice"><span>Et tout ce qui vient de ces expéditeurs</span><div class="sendr">${S.apartSenders.map(x => `<span class="rc">${esc(x)}<button type="button" data-act="sdrop" data-k="${esc(x)}" aria-label="Retirer ${esc(x)}">${ic.x(11)}</button></span>`).join('')}<input id="s-add" placeholder="une adresse, ou @domaine" aria-label="Ajouter un expéditeur"><button type="button" class="btn sm" data-act="sadd">Ajouter</button></div></div>
     <div class="apartn"><span>Toujours mis à part : ce que tu mets à part à la main (« Pas pour les agents », sur un mail), et ce qui n'a pas pu être vérifié (un mail chiffré ou abîmé). Dans le doute, mis à part. La vérification est simple et se fait sur cet ordinateur.</span>
@@ -2490,6 +2532,7 @@ function setupHTML(M) {
   if (M.step === 'goawait') return `<div class="sheet" role="dialog" aria-label="Ajouter un compte" ${st}>${dots(1)}<h2>Ajouter ton compte à GNOME</h2>
     <div class="waitbox"><span class="spin"></span><span>Les comptes en ligne de GNOME sont ouverts, dans leur propre fenêtre. Choisis Google et connecte-toi : ton compte apparaîtra ici tout seul. C'est Google qui te demande ton mot de passe, jamais hocus-owl.</span></div>
     <div class="sb"><button type="button" class="mknote left" data-act="goadone">Maquette : le compte est ajouté dans GNOME</button><button type="button" class="btn" data-act="setstep" data-k="acct">Retour</button></div></div>`;
+  if (M.step === 'other' && R9()) return otherHTML9(M, a, st, dots);
   if (M.step === 'other') {
     const addr = M.addr ?? a.addr, dom = (addr.split('@')[1] || ''), gm = /(^|\.)(gmail|googlemail)\.com$/.test(dom) || isG(a);
     const host = M.host ?? (gm ? 'imap.gmail.com:993' : (a.imap || 'imap.' + dom + ':993'));
@@ -2525,12 +2568,43 @@ function setupHTML(M) {
   const none = M.goa === 'none';
   const rows = S.goa.map(x => { const added = S.accounts.includes(x); return `<button type="button" class="cho" role="radio" data-act="${added ? '' : 'goapick'}" data-k="${x}" aria-checked="${M.pick === x}" ${added ? 'aria-disabled="true"' : ''}><i></i><b>${esc(ACC[x].addr)}</b><span>${ACC[x].kind} · ${added ? 'déjà dans hocus-owl' : 'dans les comptes en ligne du bureau'}</span></button>`; }).join('');
   const canGo = !none && M.pick && !S.accounts.includes(M.pick);
-  return `<div class="sheet" role="dialog" aria-label="Ajouter un compte" ${st}>${dots(1)}
+  return `<div class="sheet${R9() ? ' s9f' : ''}" role="dialog" aria-label="Ajouter un compte" ${st}>${dots(1)}
     <h2>${first ? 'Ajouter un compte' : 'Ajouter un autre compte'}</h2>
     ${none ? '' : `<div class="goa"><span>Un compte des comptes en ligne de ton bureau<em>hocus-owl ne voit jamais son mot de passe</em></span>${rows || '<div class="waitbox">Aucun compte pour l\'instant.</div>'}</div>
     <div class="row2">Ton compte n'y est pas ? <button type="button" class="lk" data-act="goaadd">L'ajouter aux comptes en ligne</button></div>`}
-    <div class="choice"><span>${none ? 'Un serveur de courrier' : 'Ou un serveur de courrier'}</span><button type="button" class="cho" data-act="setstep" data-k="other"><i></i><b>Un serveur IMAP</b><span>son adresse et son mot de passe ; le serveur est trouvé depuis l'adresse</span></button></div>
+    <div class="choice"><span>${none ? 'Un serveur de courrier' : 'Ou un serveur de courrier'}</span><button type="button" class="cho" data-act="setstep" data-k="other"><i></i><b>${R9() ? 'Un serveur de courrier' : 'Un serveur IMAP'}</b><span>${R9() ? 'son adresse et son mot de passe ; les serveurs sont trouvés depuis l\'adresse' : 'son adresse et son mot de passe ; le serveur est trouvé depuis l\'adresse'}</span></button></div>
     <div class="sb">${first ? '' : '<button type="button" class="btn" data-act="modalclose">Annuler</button>'}${none ? '' : `<button type="button" class="btn pri" data-act="setupnext" ${canGo ? '' : 'aria-disabled="true"'}>Se connecter</button>`}</div></div>`;
+}
+// Sprint 9 (opening.md §3.3): an account's IMAP and SMTP servers, found from the address (SRV, Google's MX, imap./smtp.).
+function srvOf(a, addr) {
+  const dom = ((addr || a.addr).split('@')[1] || ''), gm = /(^|\.)(gmail|googlemail)\.com$/.test(dom) || isG(a);
+  return gm ? { imap: 'imap.gmail.com:993', smtp: 'smtp.gmail.com:465', gm } : { imap: a.imap || 'imap.' + dom + ':993', smtp: a.smtp || 'smtp.' + dom + ':465', gm };
+}
+// "Un serveur de courrier": what is asked (the address, the password), what is found (both servers), and "Modifier".
+function otherHTML9(M, a, st, dots) {
+  const addr = M.addr ?? a.addr, dom = addr.split('@')[1] || '', s = srvOf(a, addr);
+  const prov = M.ms ? '' : s.gm ? 'Gmail' : /fastmail/.test(s.imap) ? 'Fastmail' : /mail\.me\.com/.test(s.imap) ? 'iCloud' : '';
+  const hint = prov ? `<p class="note2">${prov} demande un mot de passe d'application, pas celui du compte${s.gm ? ' (validation en deux étapes d\'abord)' : ''}. <button type="button" class="lk" data-act="apppage">${ic.ext(13)}Le créer</button></p>` : '';
+  const servers = M.ms ? `<div class="errline">${ic.warn(16)}<span>Outlook et Microsoft 365 demandent une connexion Microsoft, que hocus-owl ne sait pas encore faire. Le courrier de ${esc(dom)} est chez Microsoft.</span></div>`
+    : M.edit ? `<div class="fld"><label for="f-imap">Serveur IMAP</label><input id="f-imap" class="inp" value="${esc(s.imap)}"></div>
+      <div class="fld"><label for="f-smtp">Serveur SMTP</label><input id="f-smtp" class="inp" value="${esc(s.smtp)}"></div>
+      <div class="fld"><label for="f-user">Identifiant</label><input id="f-user" class="inp" value="${esc(addr)}"></div>`
+    : `<div class="fld"><label>Serveurs</label><div class="srv"><span class="path">${esc(s.imap.replace(/:993$/, ''))}</span>·<span class="path">${esc(s.smtp)}</span><button type="button" class="lk" data-act="srvedit">Modifier</button><small>trouvés depuis l'adresse${a.found ? ' (' + a.found + ')' : ''}</small></div></div>`;
+  const err = M.err && !M.ms ? `<div class="errline">${ic.warn(16)}<span>${M.err === 'required' ? `Gmail veut un mot de passe d'application pour ${esc(addr)}, pas le mot de passe du compte.` : 'Le serveur a refusé ce mot de passe.'}</span></div>` : '';
+  return `<div class="sheet s9f" role="dialog" aria-label="Un serveur de courrier" ${st}>${dots(1)}<h2>Un serveur de courrier</h2>
+    <div class="fld"><label for="f-addr">Adresse</label><input id="f-addr" class="inp" value="${esc(addr)}"></div>
+    <div class="fld"><label>Mot de passe</label><label class="pw">${ic.shield(15)}<input type="password" value="abcdabcdabcdabcd" aria-label="Le mot de passe"></label><small>Il va dans le trousseau du bureau : jamais montré, jamais écrit dans un fichier.</small></div>
+    ${hint}${servers}${err}
+    <div class="sb"><button type="button" class="btn left" data-act="setstep" data-k="acct">Retour</button><button type="button" class="btn pri" data-act="${M.ms ? '' : 'setappgo'}" ${M.ms ? 'aria-disabled="true"' : ''}>Se connecter</button></div></div>`;
+}
+// The account's settings, "Modifier les serveurs": tried before they are kept (opening.md §3.3).
+function serversHTML(M) {
+  const a = acct(M.id), s = srvOf(a), st = `style="--acc:${a.color};--accBg:${a.color}22;--accLine:${a.color}"`;
+  return `<div class="sheet s9f" role="dialog" aria-label="Les serveurs" ${st}><h2>Les serveurs de ${esc(a.name)}</h2>
+    <div class="fld"><label for="v-imap">Serveur IMAP</label><input id="v-imap" class="inp" value="${esc(s.imap)}"></div>
+    <div class="fld"><label for="v-smtp">Serveur SMTP</label><input id="v-smtp" class="inp" value="${esc(s.smtp)}"></div>
+    <div class="fld"><label for="v-user">Identifiant</label><input id="v-user" class="inp" value="${esc(a.addr)}"></div>
+    <div class="sb"><button type="button" class="btn" data-act="acctset" data-id="${M.id}">Annuler</button><button type="button" class="btn pri" data-act="srvkeep">Essayer et garder</button></div></div>`;
 }
 function keysHTML() {
   const g = (t, rows, note) => `<div><h3>${t}${note ? ` <span class="mknote">${note}</span>` : ''}</h3><dl>${rows.map(([k, d]) => `<dt>${k.split(' ').map(x => `<kbd>${x}</kbd>`).join(' ')}</dt><dd>${d}</dd>`).join('')}</dl></div>`;
@@ -2653,7 +2727,7 @@ function outWord() {
 function send(path = 'ok') {
   const C = S.comp; if (!C) return;
   if (C.viewing != null) return;
-  S.out = { cid: C.cid, to: C.to.join(', '), subj: C.subj, state: 'countdown', secs: R7() ? 10 : 5, path, comp: C, id: ++uid };
+  S.out = { cid: C.cid, acct: C.acct, to: C.to.join(', '), subj: C.subj, state: 'countdown', secs: R7() ? 10 : 5, path, comp: C, id: ++uid };
   S.comp = null; compEl = null;
   renderAll();
   const id = S.out.id;
@@ -2671,7 +2745,7 @@ function proceed() {
 }
 function done(o, found) {
   o.state = 'sent'; o.at = new Date(S.now);
-  if (!o.j) jadd('Envoyer', `« ${o.subj} » à ${o.to}`, 'done', 'Gmail l\'a accepté, copie dans Envoyés');
+  if (!o.j) jadd('Envoyer', `« ${o.subj} » à ${o.to}`, 'done', isG(acct(o.acct || S.acct)) ? 'Gmail l\'a accepté, copie dans Envoyés' : 'Le serveur l\'a accepté ; copie ajoutée dans Envoyés');
   else if (o.j.st !== 'done') { o.j.st = 'done'; o.j.ans = 'Parti au retour du réseau, une seule fois'; }
   if (o.cid) { const c = cv(o.cid); c.draft = null; c.unread = false; }
   if (o.comp.key === 'report') S.report = 'sent';
@@ -2699,6 +2773,12 @@ function renderOutbox() {
   // Sprint 8 shows the bars as Sprint 7 built them: the second line names the message, no explaining sentence
   if (R8() && ['queued', 'notfound', 'unknown', 'checking'].includes(o.state)) T[1] = `à ${esc(o.to)} · ${esc(o.subj)}`;
   if (o.why === 'signin' && o.state === 'queued') T[0] = `En attente d'envoi : ${esc(acct(o.acct).name)} doit être reconnecté`;
+  // Sprint 9 (opening.md §3.2): a plain server keeps no copy to check: its copy in Envoyés is ours, and an uncertain send asks at once
+  const oa = acct(o.acct || S.acct);
+  if (R9() && oa && !isG(oa)) {
+    if (o.state === 'sent') T[1] = `à ${esc(o.to)} · copié dans Envoyés`;
+    if (o.state === 'unknown') { T[0] = `Envoi incertain : ${esc(srvOf(oa).smtp.replace(/:\d+$/, ''))} n'a pas répondu après le message`; T[1] = `Il est peut-être parti · à ${esc(o.to)} · ${esc(o.subj)}`; T[2] = '<button type="button" data-act="resend">Renvoyer</button><button type="button" data-act="unsend">Garder en brouillon</button>'; }
+  }
   const cls = { unknown: 'unknown', checking: 'unknown checking', notfound: 'unknown', rejected: 'unknown', sent: 'sent' }[o.state] || '';
   el.innerHTML = fr(`<div class="outb ${cls}"><span class="sd"></span><div class="tx"><b>${T[0]}</b><span>${T[1]}</span></div><div class="bb">${T[2]}</div></div>`);
 }
@@ -2767,7 +2847,7 @@ function leaveThen(ids, fn) {
   const nxt = ids.includes(S.sel) ? nextSel(ids) : S.sel;
   ids.forEach(i => S.leaving.add(i)); renderMain();
   const folding = [...S.leaving].some(x => x.startsWith('f-'));
-  later(folding ? 460 : 290, () => { ids.forEach(i => S.leaving.delete(i)); [...S.leaving].filter(x => x.startsWith('f-')).forEach(x => S.leaving.delete(x)); fn(); if (ids.includes(S.sel)) { S.sel = nxt; if (S.comp && ids.includes(S.comp.cid)) closeComposer(); } S.checked.clear(); renderAll(); });
+  later(RM ? 0 : folding ? 460 : 290, () => { ids.forEach(i => S.leaving.delete(i)); [...S.leaving].filter(x => x.startsWith('f-')).forEach(x => S.leaving.delete(x)); fn(); if (ids.includes(S.sel)) { S.sel = nxt; if (S.comp && ids.includes(S.comp.cid)) closeComposer(); } S.checked.clear(); renderAll(); });
 }
 const title = c => `« ${c.subj.length > 46 ? c.subj.slice(0, 44) + '…' : c.subj} »`;
 function archive(ids, o = {}) {
@@ -2939,17 +3019,18 @@ function netBack() {
 }
 
 // ================= scenarios =================
-const GROUPS = [['Premiers pas', 1, 4], ['Ce qui compte', 5, 11], ['Plus tard', 12, 15], ['Écrire', 16, 20], ['Chercher', 21, 23], ['Les agents (MCP)', 24, 26], ['Tri et sûreté', 27, 31], ['Comptes', 32, 33], ['Écrire (suite)', 34, 34], ['Lire (#173, #174)', 35, 35]];
-const LAST = 35;
+const GROUPS = [['Premiers pas', 1, 4], ['Ce qui compte', 5, 11], ['Plus tard', 12, 15], ['Écrire', 16, 20], ['Chercher', 21, 23], ['Les agents (MCP)', 24, 26], ['Tri et sûreté', 27, 31], ['Comptes', 32, 33], ['Écrire (suite)', 34, 34], ['Lire (#173, #174)', 35, 35], ['Ouvrir (Sprint 9)', 36, 39]];
+const LAST = 39;
 // What Sprint 5 delivers (reading) and what comes later (docs/roadmap.md; search-mcp.md §12, copy.md §14 for the window's parts).
-const SPR = { 1: [5], 2: [5], 3: [5], 4: [5, 8], 5: [8], 6: [8], 7: [8], 8: [5, 6], 9: [8], 10: [6], 11: [8], 12: [6], 13: [6], 14: [6], 15: [6], 16: [7], 17: [7], 18: [7], 19: [7], 20: [7], 21: [5], 22: [5], 23: [5], 24: [6], 25: [7], 26: [5, 7], 27: [6], 28: [6], 29: [6], 30: [6], 31: [5], 32: [5], 33: [5], 34: [7], 35: [8] };
-const SPRN = { 5: 'la lecture', 6: 'le tri', 7: 'l\'écriture', 8: 'l\'usage quotidien' };
-// S11 (quiet hours and focus) was dropped on 2026-11-25: the desktop's do-not-disturb does it.
-const DROPPED = { 11: 'Abandonné le 25 novembre 2026 : le « ne pas déranger » du bureau' };
+const SPR = { 1: [5], 2: [5], 3: [5], 4: [5, 8], 5: [8], 6: [8], 7: [8], 8: [5, 6], 9: [8], 10: [6], 11: [8], 12: [6], 13: [6], 14: [6], 15: [6], 16: [7], 17: [7], 18: [7], 19: [7], 20: [7], 21: [5], 22: [5], 23: [5], 24: [6], 25: [7], 26: [5, 7], 27: [6], 28: [6], 29: [6], 30: [6], 31: [5], 32: [5], 33: [5], 34: [7], 35: [8], 36: [9], 37: [9], 38: [9], 39: [9] };
+const SPRN = { 5: 'la lecture', 6: 'le tri', 7: 'l\'écriture', 8: 'l\'usage quotidien', 9: 'l\'ouverture' };
+// S11 (quiet hours and focus) was dropped on 2026-11-25: the desktop's do-not-disturb does it. S38 (our own Google
+// sign-in) left Sprint 9 on 2026-11-27: app passwords outside GNOME's accounts (opening.md §2).
+const DROPPED = { 11: 'Abandonné le 25 novembre 2026 : le « ne pas déranger » du bureau', 38: 'Retiré du Sprint 9 le 27 novembre 2026 : plus tard' };
 // Proposed after Sprint 8, for the maintainer's approval (window-reading.md §6): shown in the Sprint 8 view.
 const PROPOSED = { 35: 'Proposé après le Sprint 8 · #173 et #174, à valider' };
-const sprOf = n => { if (DROPPED[n]) return 'later'; const s = SPR[n]; return s[0] === 5 ? (s.length > 1 ? 's5p' : 's5') : s[0] === 6 ? 's6' : s[0] === 7 ? 's7' : s[0] === 8 ? 's8' : 'later'; };
-const sprLabel = n => { if (DROPPED[n]) return DROPPED[n]; if (PROPOSED[n]) return PROPOSED[n]; const s = SPR[n]; return s[0] === 5 ? (s.length > 1 ? `Sprint 5 en partie · le reste au Sprint ${s[1]}, ${SPRN[s[1]]}` : 'Sprint 5 · la lecture') : s[0] === 6 ? 'Sprint 6 · le tri' : s[0] === 7 ? 'Sprint 7 · l\'écriture' : s[0] === 8 ? 'Sprint 8 · l\'usage quotidien' : `Plus tard · Sprint ${s[0]}, ${SPRN[s[0]]}`; };
+const sprOf = n => { if (DROPPED[n]) return 'later'; const s = SPR[n]; return s[0] === 5 ? (s.length > 1 ? 's5p' : 's5') : s[0] === 6 ? 's6' : s[0] === 7 ? 's7' : s[0] === 8 ? 's8' : s[0] === 9 ? 's9' : 'later'; };
+const sprLabel = n => { if (DROPPED[n]) return DROPPED[n]; if (PROPOSED[n]) return PROPOSED[n]; const s = SPR[n]; return s[0] === 5 ? (s.length > 1 ? `Sprint 5 en partie · le reste au Sprint ${s[1]}, ${SPRN[s[1]]}` : 'Sprint 5 · la lecture') : s[0] === 6 ? 'Sprint 6 · le tri' : s[0] === 7 ? 'Sprint 7 · l\'écriture' : s[0] === 8 ? 'Sprint 8 · l\'usage quotidien' : s[0] === 9 ? 'Sprint 9 · l\'ouverture' : `Plus tard · Sprint ${s[0]}, ${SPRN[s[0]]}`; };
 function setView(v) { S.view = v; if (NW()) { if ((R5() ? ['later', 'drafts', 'outbox'] : ['drafts', 'outbox']).includes(S.folder)) S.folder = 'inbox'; if (S.comp) closeComposer(); if (R5()) S.checked.clear(); } renderAll(); renderModal(); renderLook(); }
 // Scenario helpers: carry the first-run sheet forward, add an account as its sheet would.
 function ensureAdded(id) {
@@ -3144,6 +3225,79 @@ sc(35, 'Lire en grand, et en sombre', '#173 et #174, proposés. Sur une fenêtre
    ['Plus tard : adapter les couleurs (vue complète)', () => { setView('full'); setTheme('dark'); S.openMsgs.add('w28:0'); openConv('w28'); }],
    ['Adapter, pour ce mail', () => { if (S.view !== 'full') setView('full'); S.openMsgs.add('w28:0'); S.adapt.add('w28:0'); openConv('w28'); }]]);
 
+// ================= Sprint 9: opening (opening.md) =================
+// S36 (§1): the name, Hocus Owl, wherever he reads it.
+function pinName() {
+  document.querySelectorAll('.tipf').forEach(x => x.remove());
+  const el = document.querySelector('#wh .wh-id'); if (!el) return;
+  if (el.getAttribute('title')) { el.dataset.tip = el.getAttribute('title'); el.removeAttribute('title'); }
+  const t = document.createElement('div'); t.className = 'tipf'; t.innerHTML = fr(tipFor(el)); placeTip(el, t);
+}
+// The desktop's own launcher: the desktop file's name, comment and icon (S36). The reduced-motion switch (S39) is the bar's.
+function renderDeskNote() {
+  const el = $('#deskn'); if (!el || !S) return;
+  const parts = [];
+  if (S.launch) parts.push(`<div class="launch glass"><span class="cap">LE LANCEUR DU BUREAU</span><figure>${launcherSVG(MARKV, 64)}<b>hocus-owl</b><span>Le courrier, chaque compte à part</span></figure></div>`);
+  el.hidden = !parts.length; el.innerHTML = parts.length ? fr(parts.join('')) : '';
+}
+sc(36, 'Son nom', 'Hocus Owl, le nom du dépôt écrit comme un nom (choisi le 27 novembre 2026), partout où tu le lis : la tête de la fenêtre (son infobulle), la chouette dans la barre, l\'application d\'une bulle et de son entrée dans la cloche, le lanceur du bureau, et chaque phrase de la fenêtre. Rien de technique ne bouge : la commande, les dossiers et le trousseau gardent le nom du dépôt. Pas de fenêtre « À propos ».',
+  () => { S.acct = 'work'; },
+  [['La tête de la fenêtre', () => pinName()],
+   ['La chouette dans la barre', () => { S.trayTip = true; renderBar(); }],
+   ['Une bulle', () => { courrierNotify({ acct: 'perso', title: 'Françoise Martin', body: 'Re: Noël chez nous ?', acts: [['open', 'Ouvrir']] }); }],
+   ['Le lanceur', () => { S.launch = true; renderDeskNote(); }]]);
+// S37 (§3): the club's account at Fastmail, on its own domain: found, read, tidied, sent from.
+function s37sheet(o = {}) { S.modal = Object.assign({ type: 'setup', step: 'other', id: 'asso', mode: 'window', method: 'app' }, o); renderModal(); return S.modal; }
+function s37open() {
+  if (S.modal && ['setup', 'acctset', 'servers'].includes(S.modal.type)) { S.modal = null; renderModal(); }
+  if (!S.accounts.includes('asso')) { S.accounts.push('asso'); S.modes.asso = 'window'; S.method.asso = 'app'; S.ai.asso = 'never'; S.agDo.asso = 'read'; S.sync.asso = { phase: 4 }; }
+  if (S.acct !== 'asso') setAcct('asso'); else renderAll();
+}
+const REPLY37 = 'Bonjour Odile,\n\nBien reçu ce matin, merci : ta cotisation 2027 est réglée.\n\nAlex';
+function s37reply() { s37open(); if (S.out && S.out.state !== 'sent') S.out = null; openConv('a1', { keep: true }); S.comp = newComp(cv('a1'), { text: REPLY37 }); renderAll(); focusComposer(); }
+sc(37, 'Un serveur de courrier', 'Le club de voile a son courrier chez Fastmail, sur son propre domaine. « Un serveur de courrier » demande l\'adresse et le mot de passe ; les deux serveurs, IMAP pour lire et SMTP pour envoyer, sont trouvés depuis l\'adresse (le DNS du domaine les nomme), et « Modifier » les montre. Fastmail demande un mot de passe d\'application, comme Gmail. Le compte se lit et se range comme les autres ; une réponse part par son serveur SMTP, et sa copie va dans Envoyés, ajoutée par hocus-owl. Un envoi incertain demande tout de suite : ce serveur ne garde rien à vérifier. Une adresse dont le courrier est chez Microsoft est refusée en mots. Le dernier bouton : sur un bureau sans les comptes en ligne de GNOME, un compte Gmail s\'ajoute ici aussi, par un mot de passe d\'application, et reste un compte Gmail (ses libellés, son serveur d\'envoi).',
+  () => { S.convs.filter(c => c.acct === 'asso').forEach(c => { c.hidden = false; }); s37sheet(); },
+  [['Un serveur de courrier', () => s37sheet()],
+   ['Modifier les serveurs', () => { const M = S.modal && S.modal.type === 'setup' && S.modal.step === 'other' ? S.modal : s37sheet(); M.edit = true; renderModal(); }],
+   ['Se connecter', () => { if (!S.modal || S.modal.type !== 'setup') s37sheet(); ACT.setappgo(); }],
+   ['Ouvrir Club', () => s37open()],
+   ['Ranger la lettre de la ligue', () => { s37open(); archive(['a3']); }],
+   ['Répondre à Odile', () => s37reply()],
+   ['Envoyer', () => { if (!S.comp) s37reply(); send('ok'); }],
+   ['Un envoi incertain', () => { s37open(); if (S.comp) closeComposer(false); S.sel = 'a1'; const j = jadd('Envoyer', '« Re: Cotisation 2027 : virement fait » à Odile Ferrand', 'pend', 'La connexion a coupé après le message : issue inconnue'); S.out = { acct: 'asso', cid: 'a1', to: 'Odile Ferrand', subj: 'Re: Cotisation 2027 : virement fait', state: 'unknown', comp: newComp(cv('a1'), { text: REPLY37 }), j, id: ++uid }; renderAll(); }],
+   ['Une adresse chez Microsoft', () => s37sheet({ addr: 'alex@cabinet-durand.example', ms: true })],
+   ['Régler Club', () => { s37open(); S.modal = { type: 'acctset', id: 'asso' }; renderModal(); }],
+   ['Modifier ses serveurs', () => { s37open(); S.modal = { type: 'servers', id: 'asso' }; renderModal(); }],
+   ['Gmail, sans les comptes de GNOME', () => { S.goa = []; S.modal = { type: 'setup', step: 'other', id: 'perso', mode: 'notify', method: 'app', goa: 'none' }; renderModal(); }]]);
+// S38: our own "Se connecter avec Google", taken out of Sprint 9 by the maintainer (2026-11-27, opening.md §9.1).
+sc(38, 'Plus tard : Google, sans GNOME', 'Retiré du Sprint 9 le 27 novembre 2026. Sur un bureau sans les comptes en ligne de GNOME, un compte Gmail s\'ajoute par « Un serveur de courrier » et un mot de passe d\'application (S37, son dernier bouton). Une connexion Google à hocus-owl viendra plus tard, si elle vaut la vérification de Google et son audit annuel.',
+  () => { S.variant = 'date'; });
+// S39 (§6): what moves, and nothing when the desktop asks for reduced motion.
+function setRM(on) { RM = on; document.documentElement.classList.toggle('rm', on); if (S) renderBar(); }
+function s39arch() {
+  S.modal = null; renderModal(); S.folder = 'inbox';
+  const ids = CAN10.slice(1, 5);
+  ids.forEach(id => { const c = cv(id); if (!c.inbox) { c.inbox = true; c.unread = true; } });
+  if (S.toast) { S.toast = null; renderToast(); }
+  renderAll(); later(60, () => archive(ids));
+}
+function s39send() {
+  S.modal = null; renderModal();
+  if (S.out && !['sent'].includes(S.out.state)) return;
+  S.out = null; s20comp(); renderAll(); later(500, () => send('ok'));
+}
+sc(39, 'Le mouvement, et le calme', 'Ce qui bouge, et pourquoi : une ligne qui part dit où elle va, une ligne qui arrive d\'où elle vient ; une feuille, un toast et la barre d\'envoi apparaissent en montant un peu. Jamais le texte que tu lis. Puis « Le bureau : mouvement réduit », réglé dans le bureau (hocus-owl le lit et le suit en direct) : les mêmes gestes, et rien ne bouge ; les comptes à rebours restent immobiles, la barre d\'envoi compte en texte.',
+  () => { S.acct = 'work'; },
+  [['Lire et ranger quatre mails', () => s39arch()],
+   ['Annuler (z)', () => undo()],
+   ['Un mail arrive', () => { S.modal = null; renderModal(); const c = cv('w28'); c.hidden = false; c.inbox = true; c.unread = true; c.at = new Date(S.now); S.folder = 'inbox'; flash(['w28']); renderAll(); }],
+   ['Une feuille', () => { S.modal = { type: 'acctset', id: S.acct }; renderModal(); }],
+   ['Envoyer une réponse', () => s39send()],
+   ['Le bureau : mouvement réduit', () => setRM(true)],
+   ['Réduit : lire et ranger', () => { setRM(true); s39arch(); }],
+   ['Réduit : envoyer', () => { setRM(true); s39send(); }],
+   ['Le bureau : mouvement normal', () => setRM(false)]]);
+
 // Sprint 8 (daily-use.md §6): a mailto: link opens a new message with to, cc, subject and body only; what it also asked
 // is named, by kind; from the desktop, De is a choice until the first keystroke.
 function mailtoComp(o = {}) {
@@ -3275,14 +3429,15 @@ function renderLook() {
   const s = SC[S.scen];
   const menu = `<select class="scsel" data-k="scsel" aria-label="Choisir un scénario">${GROUPS.map(([g, a, b]) => `<optgroup label="${esc(g)}">${Array.from({ length: b - a + 1 }, (_, i) => a + i).map(n => `<option value="${n}"${n === s.n ? ' selected' : ''}>S${n} · ${esc(SC[n].t)}</option>`).join('')}</optgroup>`).join('')}</select>`;
   const k = sprOf(s.n);
-  put($('#look'), `<div class="lt">${menu}<span class="sprb${k === 's5' || k === 's6' || k === 's7' || k === 's8' ? '' : k === 's5p' ? ' p' : ' l'}">${esc(sprLabel(s.n))}</span></div><div class="lh"><em>À regarder :</em>${esc(s.look)}</div>
+  put($('#look'), `<div class="lt">${menu}<span class="sprb${k === 's5' || k === 's6' || k === 's7' || k === 's8' || k === 's9' ? '' : k === 's5p' ? ' p' : ' l'}">${esc(sprLabel(s.n))}</span></div><div class="lh"><em>À regarder :</em>${esc(s.look)}</div>
     <div class="ls">${s.steps.map(([l], i) => `<button type="button" class="btn sm" data-act="step" data-i="${i}">${esc(l)}</button>`).join('')}<button type="button" class="btn sm ghost" data-act="scen" data-n="${s.n}" title="Remettre ce scénario à son début">Recommencer</button></div>
     <div class="nav"><button type="button" class="btn sm ghost" data-act="scen" data-n="${s.n > 1 ? s.n - 1 : LAST}" aria-label="Scénario précédent">‹</button><button type="button" class="btn sm ghost" data-act="scen" data-n="${s.n < LAST ? s.n + 1 : 1}" aria-label="Scénario suivant">›</button></div>`);
 }
 function choose(n) {
   clearRun();
+  RM = false; document.documentElement.classList.remove('rm'); document.querySelectorAll('.tipf').forEach(x => x.remove());
   const v = S ? S.variant : 'date';
-  S = base(); S.variant = v; S.scen = n; S.view = { later: 's8', s6: 's6', s7: 's7', s8: 's8' }[sprOf(n)] || 's5';
+  S = base(); S.variant = v; S.scen = n; S.view = { later: 's8', s6: 's6', s7: 's7', s8: 's8', s9: 's9' }[sprOf(n)] || 's5';
   compEl = null; compKey = null;
   $('#toastbox').innerHTML = ''; $('#toastbox').dataset.id = ''; $('#outbox').innerHTML = ''; $('#outbox').dataset.k = ''; $('#bubbles').innerHTML = '';
   Object.keys(scrollMem).forEach(k => delete scrollMem[k]);
@@ -3435,6 +3590,10 @@ const ACT = {
     S.banners.push({ kind: 'ok', title: `${a.name} est reconnecté`, html: `<span>${R5() ? 'La copie reprend où elle en était.' : NW() ? 'Les 2 gestes en attente sont faits.' : 'Les 2 gestes en attente sont faits, et le brouillon est enregistré sur Gmail.'}</span>` });
     renderAll();
   },
+  // Sprint 9 (opening.md §3)
+  srvedit: () => { S.modal.edit = !S.modal.edit; renderModal(); },
+  srvset: () => { S.modal = { type: 'servers', id: (S.modal && S.modal.id) || S.acct }; renderModal(); },
+  srvkeep: () => { const id = S.modal.id; S.modal = { type: 'acctset', id }; renderModal(); toast('Serveurs gardés', 'Essayés d\'abord : IMAP et SMTP ont répondu.'); },
   addacct: () => {
     const id = ['work', 'perso', 'leo'].find(x => !S.accounts.includes(x));
     if (!id) { toast('Les trois comptes de la maquette sont déjà là', ''); return; }
@@ -3624,8 +3783,12 @@ document.getElementById('win').addEventListener('pointerdown', () => { if (S) co
 // (&shot: a screenshot's resize keeps the popover open)
 const LH = new URLSearchParams(location.hash.slice(1));
 if (SC[+LH.get('s')]) start = +LH.get('s');
+// Sprint 9: &rm sets the desktop's reduced motion (S39), &desk shows the desktop alone (the mockup's own controls
+// hidden), so a screenshot holds the whole window
+if (LH.has('desk')) document.body.classList.add('deskonly');
 choose(SC[start] ? start : 1);
-if (['s5', 's6', 's7', 's8', 'full'].includes(LH.get('v'))) setView(LH.get('v'));
+if (['s5', 's6', 's7', 's8', 's9', 'full'].includes(LH.get('v'))) setView(LH.get('v'));
+if (LH.has('rm')) setRM(true);
 if (LH.get('m') && MARKS[LH.get('m')]) { MARKV = LH.get('m'); renderAll(); }
 if (LH.get('p') === 'owl') { OWLP = true; renderOwlPage(); }
 if (LH.has('tips')) later(1200, () => pinTips());
