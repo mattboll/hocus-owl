@@ -519,36 +519,43 @@ keeps iced's default step).
 
 #### 6.4.2 Read and unread in the list (#182)
 
-Drawn in the mockup's S41, against today's rows (its first step), each
-proposal shown on the inbox with its folds closed, a fold open, and the
-search. The maintainer's decisions: no "new since the last look" (the
-new mail is the mail at the top); no timid mark (a dot, a word, a thin
-bar); no card that does not mean "unread". Round 2's raised cards were
-rejected: the folds are cards too, so a card no longer said "unread".
+Drawn in the mockup's S41, against today's rows (its first step); each
+style on the inbox with a fold open, the open row, and two checked rows
+(one unread, one read). The maintainer's decisions: no "new since the
+last look" (the new mail is the mail at the top); no timid mark (a dot,
+a word, a thin bar); no card that does not mean "unread". Round 2's
+raised cards were rejected: the folds are cards too, so a card no longer
+said "unread". Variant B (no tint, the unread on two lines, the read on
+one) was rejected.
 
-One language for every row, folds included: the list has no cards. Rows
-lie edge to edge on hairlines; a fold is a row like the others (its
-header aligned with the rows' avatars, its mails under it on a hairline
-guide, no frame), and its header follows the rule: unread when one of
-its mails is. The unread dot goes. Proposed:
+**A, decided** (his choice): one language for every row, folds
+included: the list has no cards. Rows lie edge to edge on hairlines; a
+fold is a row like the others (its header aligned with the rows'
+avatars, its mails under it on a hairline guide, no frame), and its
+header follows the rule: unread when one of its mails is. The unread
+dot goes. The unread is lit: its sender and subject ExtraBold in
+`text`, its time Bold in `text`, its avatar in colour; the read is not:
+Medium in `dim`, its snippet and time in `faint`, its avatar grey. A
+checked row is a 2 px ring of the account's colour (`--accT`), never a
+fill, so read or unread shows through it. The open row is its own band
+with a 4 px bar, its text and avatar back to full strength (read, not
+bold). *Better than Gmail*: Gmail's unread and read differ by two greys
+that almost meet in its dark theme, and its checked row hides them.
 
-- **A** (proposed): the unread is lit, the read is not. An unread row,
-  fold header or fold's mail is tinted with the account's colour
-  (`color-mix` of `--acc`: 28 % over white in the light theme, 22 % over
-  `--win` in the dark), its sender, subject and time ExtraBold in
-  `text`, its avatar in colour; a read one lies on the list's
-  background, Medium in `dim`, its snippet and time in `faint`, its
-  avatar grey. The open row is `--sel` with the account's bar.
-  *Better than Gmail*: Gmail's unread and read differ by two greys that
-  almost meet in its dark theme; here the unread carries the account's
-  own colour in both themes, so a glance tells unread and whose, folds
-  and search alike.
-- **B**: no tint; the unread on two lines (sender, then subject and
-  snippet, ExtraBold, avatar in colour), the read on one dim line with a
-  small grey avatar; a fold header closed and read on one line too, a
-  fold's unread mail on two. Denser: read mail takes half the height.
+Three styles of the light, awaiting his choice:
 
-Awaiting his choice between A and B.
+- **A1, the account's tint**: the unread row a field of the account's
+  hue, mixed in OKLCH so it keeps its colour in the dark (13 % of
+  `--accT` over white; 21 % of `--acc` over `--win`), each lit row edged
+  by a deeper line of its hue (light) or a gap of the list (dark); the
+  open row a grey band with the account's bar.
+- **A2, the account's edge**: a solid 4 px bar of the account's colour
+  flush left on the unread row, its light fading across the row (13 % /
+  24 % to nothing at 80 %); the open row a grey band with an ink bar.
+- **A3, the paper**: no hue on the unread: it lies on the brightest
+  surface (white; `#232A3C` in the dark), the read sunk in the list
+  (`#ECEEF3`; `#11151F`); the account's colour is the open row's alone,
+  its tint and its bar.
 
 ### 6.5 Tests
 
@@ -604,8 +611,9 @@ scenarios, in a new group "Ouvrir (Sprint 9)":
   moves, the countdowns still.
 - **S40 "Le lecteur : trier en haut, répondre en bas"** and **S41 "Lu
   et non lu"** (#181, #182, group "Lire et trier"): sections 6.4.1 and
-  6.4.2: S40 as decided; S41 today's rows, then A and B, each on the
-  inbox, a fold open and the search, for the maintainer to choose.
+  6.4.2: S40 as decided; S41 today's rows, then A's three styles
+  (A1, A2, A3), each on the inbox with a fold open, the open row and
+  two checked, for the maintainer to choose.
 
 S3's "Un serveur IMAP" shows Sprint 9's sheet in this view. Links:
 `#s=37&v=s9&t=light&do=0,1` (a scenario, the view, the theme, its

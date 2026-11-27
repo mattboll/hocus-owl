@@ -14,7 +14,7 @@
 :root{
   color-scheme:light;
   --page:#DFE4EC; --page2:#F4F6FA; --text:#141926; --text2:#2A3142; --dim:#4A5466; --faint:#5C6678;
-  --win:#F5F6F9; --litBase:#FFFFFF; --litP:28%; --side:#E9ECF2; --paper:#FFFFFF; --card:#FFFFFF; --rim:rgba(20,25,38,.09); --div:rgba(20,25,38,.08);
+  --win:#F5F6F9; --side:#E9ECF2; --paper:#FFFFFF; --card:#FFFFFF; --rim:rgba(20,25,38,.09); --div:rgba(20,25,38,.08);
   --ctl:#FFFFFF; --ctlrim:rgba(20,25,38,.16); --menu:#FFFFFF; --hover:rgba(20,25,38,.07); --sel:rgba(20,25,38,.10); --soft:rgba(20,25,38,.05);
   --seg:rgba(20,25,38,.06); --segon:#FFFFFF; --swoff:rgba(20,25,38,.22); --shadow:rgba(20,25,38,.16);
   --bar1:rgba(245,246,249,.62); --bar2:rgba(238,240,245,.72); --pop1:rgba(245,246,249,.86); --pop2:rgba(238,240,245,.92); --barrim:rgba(20,25,38,.12);
@@ -32,7 +32,7 @@
 :root[data-theme="dark"]{
   color-scheme:dark;
   --page:#070A12; --page2:#0E121C; --text:#EEF1F6; --text2:#D5DBE5; --dim:#A9B2C2; --faint:#8C96A8;
-  --win:#141926; --litBase:#141926; --litP:22%; --side:#0F131C; --paper:#181D2B; --card:rgba(255,255,255,.035); --rim:rgba(255,255,255,.07); --div:rgba(255,255,255,.06);
+  --win:#141926; --side:#0F131C; --paper:#181D2B; --card:rgba(255,255,255,.035); --rim:rgba(255,255,255,.07); --div:rgba(255,255,255,.06);
   --ctl:rgba(255,255,255,.06); --ctlrim:rgba(255,255,255,.12); --menu:#1F2534; --hover:rgba(255,255,255,.055); --sel:rgba(255,255,255,.08); --soft:rgba(255,255,255,.04);
   --seg:rgba(255,255,255,.05); --segon:rgba(255,255,255,.13); --swoff:rgba(255,255,255,.18); --shadow:rgba(0,0,0,.42);
   --bar1:rgba(22,27,42,.70); --bar2:rgba(14,17,28,.78); --pop1:rgba(22,27,42,.88); --pop2:rgba(14,17,28,.94); --barrim:rgba(255,255,255,.10);
@@ -752,55 +752,64 @@ svg{flex:none}
 .rfoot{flex:none;border-top:1px solid var(--div);background:var(--paper);padding:12px 0}
 .rfoot .rfin{max-width:1100px;margin:0 auto;padding:0 24px 0 68px;display:flex;gap:10px;flex-wrap:wrap}
 .rfoot .btn{padding:8px 18px;font-size:13px;gap:8px}
-/* #182 (S41, to choose): one language for every row, fold or not: no cards in the list, rows edge to edge on hairlines.
-   A: the unread is lit (a tint of the account's colour, ExtraBold, the strongest text, its avatar in colour), the read
-   unlit (the list's background, Medium, dim, its avatar grey). B: no tint; the unread on two lines, the read on one. */
-.win[data-rows]{--lit:color-mix(in srgb,var(--acc) var(--litP),var(--litBase));--litHi:color-mix(in srgb,var(--acc) calc(var(--litP) + 8%),var(--litBase))}
+/* #182 (S41): A decided: one language for every row, fold or not, rows edge to edge on hairlines; the unread lit (ExtraBold,
+   the strongest text, its avatar in colour), the read unlit (Medium, dim, its avatar grey). Three styles of the light, to
+   choose: A1 the account's tint, A2 the account's edge, A3 the paper (neutral, the account's colour left to the open row).
+   Checked is a ring, never a fill, so read or unread shows through it; open is its own band and bar. */
+.win[data-rows]{--ring:var(--accT)}
 .win[data-rows] .av.dot::after{display:none}
 .win[data-rows] .lscroll{padding:0 0 24px}
 .win[data-rows] .dayh{padding:12px 14px 5px;box-shadow:inset 0 -1px 0 var(--div)}
 .win[data-rows] .row{border-radius:0;margin:0;padding:9px 14px 9px 8px;box-shadow:inset 0 -1px 0 var(--div)}
 .win[data-rows] .row:hover,.win[data-rows] .fh:hover,.win[data-rows] .fi:hover{background:var(--hover)}
-.win[data-rows] .row.checked{background:var(--sel)}
-.win[data-rows] .row.open{background:var(--sel)}
-.win[data-rows] .row.open::before{left:0;top:0;bottom:0;border-radius:0}
-.win[data-rows] .row.unread .who,.win[data-rows] .row.unread .l2 b,.win[data-rows] .row.unread .tm{font-weight:800;color:var(--text)}
+.win[data-rows] .row.checked{background:transparent}
+.win[data-rows] .row.open{background:var(--open)}
+.win[data-rows] .row.open::before{left:0;top:0;bottom:0;width:4px;border-radius:0;background:var(--openBar)}
+.win[data-rows] .row.unread .who,.win[data-rows] .row.unread .l2 b{font-weight:800;color:var(--text)}
+.win[data-rows] .row.unread .tm{font-weight:700;color:var(--text)}
 .win[data-rows] .row.unread .l2{color:var(--text2)}
 .win[data-rows] .row:not(.unread) .who,.win[data-rows] .row:not(.unread) .l2 b{font-weight:500;color:var(--dim)}
 .win[data-rows] .row:not(.unread) .l2,.win[data-rows] .row:not(.unread) .tm{font-weight:400;color:var(--faint)}
 .win[data-rows] .row:not(.unread) .av,.win[data-rows] .fi:not(.unread) .av,.win[data-rows] .fold:not(.lit) .fh .av{filter:grayscale(1);opacity:.55}
+.win[data-rows] .row.open .who,.win[data-rows] .row.open .l2 b{color:var(--text)}
+.win[data-rows] .row.open .l2,.win[data-rows] .row.open .tm{color:var(--text2)}
+.win[data-rows] .row.open .av{filter:none;opacity:1}
 .win[data-rows] .fold{border:0;border-radius:0;background:none;margin:0;box-shadow:inset 0 -1px 0 var(--div)}
 .win[data-rows] .fh{padding:9px 14px 9px 35px}
 .win[data-rows] .fold.lit .fh .ft b,.win[data-rows] .fold.lit .fh .ft b .fc{font-weight:800;color:var(--text)}
 .win[data-rows] .fold.lit .fh .ft span{color:var(--text2)}
 .win[data-rows] .fold:not(.lit) .fh .ft b{font-weight:500;color:var(--dim)}
 .win[data-rows] .fold:not(.lit) .fh .ft b .fc{color:var(--faint)}
-.win[data-rows] .fitems{border:0;padding:0 0 6px;margin-left:49px;box-shadow:inset 2px 0 0 var(--div)}
-.win[data-rows] .fi{border-radius:0;min-height:30px;padding:0 14px 0 16px;font-size:13px}
-.win[data-rows] .fi.unread .t,.win[data-rows] .fi.unread .tm{color:var(--text2)}
-.win[data-rows] .fi.unread .t b,.win[data-rows] .fi.unread .tm{font-weight:800;color:var(--text)}
+.win[data-rows] .fitems{border:0;padding:0;margin-left:49px;box-shadow:inset 2px 0 0 var(--div)}
+.win[data-rows] .fi{border-radius:0;min-height:32px;padding:0 14px 0 16px;font-size:13px}
+.win[data-rows] .fi.unread .t{color:var(--text2)}
+.win[data-rows] .fi.unread .t b{font-weight:800;color:var(--text)}
+.win[data-rows] .fi.unread .tm{font-weight:700;color:var(--text)}
 .win[data-rows] .fi:not(.unread) .t b{font-weight:500;color:var(--dim)}
 .win[data-rows] .fi:not(.unread) .t,.win[data-rows] .fi:not(.unread) .tm{color:var(--faint)}
-.win[data-rows="a"] .row.unread,.win[data-rows="a"] .fold.lit .fh,.win[data-rows="a"] .fi.unread{background:var(--lit)}
-.win[data-rows="a"] .row.unread:hover,.win[data-rows="a"] .fold.lit .fh:hover,.win[data-rows="a"] .fi.unread:hover{background:var(--litHi)}
-.win[data-rows="b"] .row:not(.unread){padding-top:6px;padding-bottom:6px}
-.win[data-rows="b"] .row:not(.unread) .av{width:22px;height:22px;font-size:9.5px;justify-self:center}
-.win[data-rows="b"] .row:not(.unread) .mn{flex-direction:row;flex-wrap:wrap;align-items:center;gap:2px 8px}
-.win[data-rows="b"] .row:not(.unread) .l1{display:contents}
-.win[data-rows="b"] .row:not(.unread) .who{flex:0 1 auto;max-width:38%}
-.win[data-rows="b"] .row:not(.unread) .l2{flex:1 1 0;min-width:0;order:1}
-.win[data-rows="b"] .row:not(.unread) .sp{display:none}
-.win[data-rows="b"] .row:not(.unread) .l1>:not(.who):not(.n){order:2}
-.win[data-rows="b"] .row:not(.unread) .l3{order:3;flex-basis:100%;margin:0}
-.win[data-rows="b"] .fold:not(.lit) .fh{padding-top:6px;padding-bottom:6px}
-.win[data-rows="b"] .fold:not(.lit) .fh .av{width:22px;height:22px;font-size:9.5px;justify-self:center}
-.win[data-rows="b"] .fold:not(.lit) .fh .ft{flex-direction:row;align-items:baseline;gap:8px}
-.win[data-rows="b"] .fold:not(.lit) .fh .ft b{flex:none}
-.win[data-rows="b"] .fi.unread{min-height:44px}
-.win[data-rows="b"] .fi.unread .t{display:flex;flex-direction:column;gap:1px}
-.win[data-rows="b"] .fi.unread .t>*{overflow:hidden;text-overflow:ellipsis}
-.win[data-rows="b"] .fi.unread .av{width:26px;height:26px;font-size:10px}
-.win[data-rows="b"] .fi:not(.unread){min-height:26px}
+/* A1: a field of the account's own hue, mixed in OKLCH so it keeps its colour in the dark; a deeper line of the same hue
+   (light) or a gap of the list (dark) gives each lit row its edge. The open row is neutral: grey band, the account's bar. */
+.win[data-rows="a1"]{--lit:color-mix(in oklch,var(--accT) 13%,#fff);--litHi:color-mix(in oklch,var(--accT) 19%,#fff);--litLine:color-mix(in oklch,var(--accT) 26%,#fff);--open:var(--sel);--openBar:var(--accT)}
+:root[data-theme="dark"] .win[data-rows="a1"]{--open:rgba(255,255,255,.11);--lit:color-mix(in oklch,var(--acc) 21%,#141926);--litHi:color-mix(in oklch,var(--acc) 28%,#141926);--litLine:#141926}
+.win[data-rows="a1"] .row.unread,.win[data-rows="a1"] .fold.lit .fh,.win[data-rows="a1"] .fi.unread{background:var(--lit);box-shadow:inset 0 -1px 0 var(--litLine)}
+.win[data-rows="a1"] .row.unread:hover,.win[data-rows="a1"] .fold.lit .fh:hover,.win[data-rows="a1"] .fi.unread:hover{background:var(--litHi)}
+/* A2: the account's edge, a solid bar flush left, and its light fading across the row; the text stays on the list's own
+   ground. The open row: grey band, an ink bar. */
+.win[data-rows="a2"]{--edge:var(--accT);--wash:color-mix(in oklch,var(--accT) 13%,transparent);--open:var(--sel);--openBar:var(--text)}
+:root[data-theme="dark"] .win[data-rows="a2"]{--open:rgba(255,255,255,.11);--edge:var(--acc);--wash:color-mix(in oklch,var(--acc) 24%,transparent)}
+.win[data-rows="a2"] .row.unread,.win[data-rows="a2"] .fold.lit .fh,.win[data-rows="a2"] .fi.unread{background:linear-gradient(90deg,var(--wash),transparent 80%);box-shadow:inset 4px 0 0 var(--edge),inset 0 -1px 0 var(--div)}
+.win[data-rows="a2"] .row.unread:hover,.win[data-rows="a2"] .fold.lit .fh:hover,.win[data-rows="a2"] .fi.unread:hover{background:linear-gradient(90deg,var(--wash),transparent 80%),var(--hover)}
+.win[data-rows="a2"] .fi.unread{box-shadow:inset 3px 0 0 var(--edge)}
+/* A3: the paper: the unread on the brightest surface, the read sunk in the list; no hue on the unread, so the account's
+   colour is the open row's alone (its tint and its bar). */
+.win[data-rows="a3"]{--paperRow:#FFFFFF;--sunk:#ECEEF3;--open:color-mix(in oklch,var(--accT) 16%,#ECEEF3);--openBar:var(--accT)}
+:root[data-theme="dark"] .win[data-rows="a3"]{--paperRow:#232A3C;--sunk:#11151F;--open:color-mix(in oklch,var(--acc) 22%,#11151F)}
+.win[data-rows="a3"] .list{background:var(--sunk)}
+.win[data-rows="a3"] .row.unread,.win[data-rows="a3"] .fold.lit .fh,.win[data-rows="a3"] .fi.unread{background:var(--paperRow)}
+.win[data-rows="a3"] .row.unread:hover,.win[data-rows="a3"] .fold.lit .fh:hover,.win[data-rows="a3"] .fi.unread:hover{background:linear-gradient(var(--hover),var(--hover)),var(--paperRow)}
+:root[data-theme="dark"] .win[data-rows="a3"] .row.unread,:root[data-theme="dark"] .win[data-rows="a3"] .fold.lit .fh{box-shadow:inset 0 1px 0 rgba(255,255,255,.05),inset 0 -1px 0 rgba(0,0,0,.35)}
+.win[data-rows] .row.checked.checked{box-shadow:inset 0 0 0 2px var(--ring)}
+.win[data-rows="a2"] .row.checked.unread{box-shadow:inset 4px 0 0 var(--edge),inset 0 0 0 2px var(--ring)}
 .deskn{position:absolute;right:236px;top:150px;z-index:45;display:flex;flex-direction:column;gap:10px;align-items:flex-end}
 .deskn .mknote{white-space:normal;line-height:1.45;padding:6px 10px;font-size:12px}
 .launch{border-radius:14px;padding:12px 16px 14px;display:flex;flex-direction:column;gap:8px;color:var(--text)}
@@ -3377,26 +3386,23 @@ sc(40, 'Le lecteur : trier en haut, répondre en bas', '#181. En haut, le tri : 
    ['Un seul destinataire', () => s40('w9')],
    ['Hors de la boîte', () => s40('w23', { out: true })],
    ['Dans la corbeille', () => s40('w7', { out: true, trash: true })]]);
-// S41 (#182, opening.md §6.4.2): one language for every row, folds included; A lit and unlit, B two lines and one.
-function s41(rows, o = {}) {
-  S.modal = null; renderModal(); S.rows = rows; S.sel = null;
-  const k = foldsOf('work')[0].k; if (o.fold) S.openFolds.add(k); else S.openFolds.delete(k);
-  if (o.search) runSearch('Lenoir', 'work'); else { S.query = null; S.folder = 'inbox'; }
+// S41 (#182, opening.md §6.4.2): A decided, three styles of its light; each with a fold open, an open row and two checked.
+function s41(rows) {
+  S.modal = null; renderModal(); S.rows = rows; S.query = null; S.folder = 'inbox';
+  S.openFolds.clear(); S.openFolds.add(foldsOf('work').find(f => FOLDS[f.k].name === 'portail-client').k);
+  S.sel = 'w12'; S.checked = new Set(['w9', 'w13']);
   renderAll();
 }
-sc(41, 'Lu et non lu', '#182. Une seule règle pour toutes les lignes, replis compris : plus de cartes dans la liste. A : le non-lu éclairé, teinté de la couleur du compte, en gras, son avatar en couleur ; le lu éteint, à plat, pâle, son avatar gris. B : sans teinte, le non-lu sur deux lignes, le lu sur une seule.',
+sc(41, 'Lu et non lu', '#182. A est choisi : une seule règle pour toutes les lignes, replis compris ; le non-lu éclairé, en gras, son avatar en couleur ; le lu éteint, pâle, son avatar gris. Coché est un anneau, ouvert sa propre bande. Trois styles de la lumière, à choisir : A1 la teinte du compte ; A2 le liseré du compte ; A3 le papier, neutre, la couleur du compte laissée à la ligne ouverte.',
   () => {
     S.acct = 'work';
     S.convs.filter(c => c.acct === 'work' && (['La Lettre du Bâtiment numérique', 'Nimbus Hébergement'].includes(c.from) || (c.from === 'Claire Dumas' && /^Invitation/.test(c.subj)))).forEach(c => { c.unread = false; });
-    foldsOf('work').forEach((f, i) => f.items.slice(i === 0 ? 2 : i === 1 ? 0 : 1).forEach(c => { c.unread = false; }));
+    foldsOf('work').forEach(f => f.items.forEach((c, n) => { c.unread = n < ({ 'portail-client': 3, 'infra': 0 }[FOLDS[f.k].name] ?? 2); }));
   },
   [['Aujourd\'hui', () => s41(null)],
-   ['A · La boîte', () => s41('a')],
-   ['A · Un repli ouvert', () => s41('a', { fold: true })],
-   ['A · La recherche', () => s41('a', { search: true })],
-   ['B · La boîte', () => s41('b')],
-   ['B · Un repli ouvert', () => s41('b', { fold: true })],
-   ['B · La recherche', () => s41('b', { search: true })]]);
+   ['A1 · La teinte du compte', () => s41('a1')],
+   ['A2 · Le liseré du compte', () => s41('a2')],
+   ['A3 · Le papier', () => s41('a3')]]);
 
 // Sprint 8 (daily-use.md §6): a mailto: link opens a new message with to, cc, subject and body only; what it also asked
 // is named, by kind; from the desktop, De is a choice until the first keystroke.
