@@ -12,7 +12,9 @@
 use std::time::Duration;
 
 use owl_bench::{Act, Fate, GMAIL_SIZE, PASSWORD, Smtp, SmtpSetup, SmtpTls, Step, Tokens, USER};
-use owl_smtp::{Credentials, Kind, Security, Server, SmtpSession, Submission, Timeouts, connect};
+use owl_smtp::{
+    Credentials, Kind, Security, Server, SmtpSession, Submission, Timeouts, connect, probe,
+};
 use owl_types::{BlobHash, Wire};
 use sha2::{Digest, Sha256};
 
@@ -454,4 +456,62 @@ async fn another_certificate_is_refused_before_anything() {
     assert_eq!(error.kind(), &Kind::Certificate, "{error}");
     assert!(smtp.lines().is_empty());
     assert!(wire.counts().sent.is_empty());
+}
+
+#[tokio::test]
+async fn a_probe_reads_what_the_server_offers_and_gives_it_nothing() {
+    // TLS from the first byte: EHLO, then QUIT.
+    let (smtp, _) = responder();
+    let wire = Wire::default();
+    let offered = probe(&server(&smtp), &wire).await.expect("it answers");
+    assert!(offered.plain);
+    assert_eq!(offered.size, Some(GMAIL_SIZE));
+    assert_eq!(lines(&smtp), ["EHLO [127.0.0.1]", "QUIT"]);
+
+    // After STARTTLS.
+    let (smtp, server_587) = on_587();
+    let offered = probe(&server_587, &wire)
+        .await
+        .expect("it answers after STARTTLS");
+    assert!(offered.plain);
+    assert_eq!(
+        lines(&smtp),
+        ["EHLO [127.0.0.1]", "STARTTLS", "EHLO [127.0.0.1]", "QUIT"]
+    );
+
+    // No PLAIN: read, and still nothing asked.
+    let (smtp, _) = responder();
+    smtp.script(
+        Step::Ehlo,
+        Act::Answer("250-owl-bench at your service\r\n250 AUTH XOAUTH2".to_owned()),
+    );
+    let offered = probe(&server(&smtp), &wire).await.expect("it answers");
+    assert!(!offered.plain);
+    assert_eq!(lines(&smtp), ["EHLO [127.0.0.1]", "QUIT"]);
+
+    // TLS from the first byte at a server that greets in clear: no TLS,
+    // no command but the handshake's bytes.
+    let (smtp, _) = on_587();
+    let error = probe(&server(&smtp), &wire).await.unwrap_err();
+    assert_eq!(error.kind(), &Kind::Tls, "{error}");
+    assert!(
+        !lines(&smtp).iter().any(|l| l.starts_with("EHLO")),
+        "{:?}",
+        lines(&smtp)
+    );
+
+    // On 587 without STARTTLS: said, nothing after EHLO.
+    let (smtp, server_587) = on_587();
+    smtp.script(
+        Step::Ehlo,
+        Act::Answer("250-owl-bench at your service\r\n250 AUTH PLAIN".to_owned()),
+    );
+    let error = probe(&server_587, &wire).await.unwrap_err();
+    assert_eq!(error.kind(), &Kind::NoStartTls, "{error}");
+    nothing_signed(&smtp, &["EHLO [127.0.0.1]"]);
+
+    let counts = wire.counts();
+    assert!(!counts.sent.contains_key("SMTP AUTH"), "{counts:?}");
+    assert!(!counts.sent.contains_key("SMTP MAIL"), "{counts:?}");
+    assert!(counts.refused.is_empty(), "{counts:?}");
 }

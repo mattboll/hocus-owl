@@ -610,3 +610,58 @@ fn the_counts_hold_verbs_only() {
         "{words}"
     );
 }
+
+#[test]
+fn a_probe_reads_what_is_offered_and_gives_nothing() {
+    // Its whole way from the first byte: EHLO, then QUIT.
+    let whole = [
+        S("220 ready\r\n"),
+        c("EHLO [127.0.0.1]\r\n"),
+        S(EHLO_ANSWER),
+        c("NOOP\r\n"),
+        S("250 2.0.0 OK\r\n"),
+        c("QUIT\r\n"),
+    ];
+    let mut guard = Guard::probing(Wire::default(), true);
+    assert_eq!(play(&mut guard, &whole, false), Ok(written(&whole)));
+    assert!(guard.offers_auth("PLAIN"));
+    assert_eq!(guard.size(), Some(35_882_577));
+    // By STARTTLS: in clear, the handshake, EHLO again.
+    let mut guard = Guard::probing(Wire::default(), false);
+    let clear = through_starttls(EHLO_IN_CLEAR);
+    assert_eq!(play(&mut guard, &clear, false), Ok(written(&clear)));
+    assert!(guard.tls_up());
+    let up = [c("EHLO [127.0.0.1]\r\n"), S(EHLO_ANSWER), c("QUIT\r\n")];
+    assert_eq!(play(&mut guard, &up, false), Ok(written(&up)));
+
+    // Nothing signs in, nothing is given: each refused, counted, nothing
+    // after it.
+    let given = [
+        ("AUTH PLAIN AGFkYQBzZWNyZXQ=\r\n", "SMTP AUTH"),
+        (
+            "AUTH XOAUTH2 dXNlcj1hZGEBYXV0aD1CZWFyZXIgeAEB\r\n",
+            "SMTP AUTH",
+        ),
+        ("MAIL FROM:<ada@example.com>\r\n", "SMTP MAIL"),
+        ("MAIL FROM:<>\r\n", "SMTP MAIL"),
+        ("RCPT TO:<bob@example.org>\r\n", "SMTP RCPT"),
+        ("DATA\r\n", "SMTP DATA"),
+    ];
+    for (line, verb) in given {
+        let wire = Wire::default();
+        let mut guard = Guard::probing(wire.clone(), true);
+        let turns = [
+            S("220 ready\r\n"),
+            c("EHLO [127.0.0.1]\r\n"),
+            S(EHLO_ANSWER),
+            c(line),
+        ];
+        assert_eq!(
+            play(&mut guard, &turns, false),
+            Err(verb.to_owned()),
+            "{line}"
+        );
+        assert_eq!(wire.counts().refused.get(verb), Some(&1), "{line}");
+        assert!(guard.write(b"QUIT\r\n").is_err(), "{line}");
+    }
+}
