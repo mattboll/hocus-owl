@@ -479,6 +479,45 @@ coded:
   new since he last looked (Sprint 8's `arrived_at` after `looked_at`)
   standing out from mail unread but already seen.
 
+#### 6.4.1 The reader's bar (#181): awaiting the maintainer's choice
+
+Drawn in the mockup's S40. The primary is the kit's filled accent button
+(`.btn.pri`, the account's colour), the secondary its outlined one; both
+keep their key; the other actions stay flat `tool_button`s.
+
+- **A**: À tous primary, Ranger secondary, the order unchanged. À tous
+  stays primary on a mail with one recipient, where it does what
+  Répondre does.
+- **B**: the primary follows the mail: À tous when the mail has other
+  recipients, Répondre when it has one; Ranger secondary.
+- **C**: as A, the two moved to the head of the bar (À tous, Ranger,
+  then Répondre, Transférer, Plus tard, Non lu, …).
+
+In all three, the secondary follows where the conversation is: Ranger
+in the inbox, Remettre dans la boîte out of it, Restaurer in the Trash.
+
+#### 6.4.2 Read, unread and new in the list (#182): awaiting the maintainer's choice
+
+Drawn in the mockup's S41, against today's rows (its first step).
+
+- **Read and unread**, one of:
+  - **A**: read rows dimmer (sender and subject in `dim`, medium
+    weight, the snippet in `faint`, the avatar at half opacity); the
+    unread dot larger (8 px).
+  - **B**: read rows dimmer as in A; the dot replaced by a 3 px bar in
+    the account's colour at the unread row's edge.
+- **New since the last look** (Sprint 8's `arrived_at` after the look
+  before the window was shown, so focusing the window does not clear
+  it), one of:
+  - **A line**: "Nouveau depuis ta dernière visite" (and its count) in
+    the account's colour heads the list; the new rows and the folds
+    holding new mail come first under it, the day groups follow.
+  - **A word**: "nouveau", in the account's colour, before the row's
+    time; the order unchanged.
+- **Folds and search** follow the same rule: a fold's rows dimmer when
+  read, the unread mark, the word on its new rows; the search's rows
+  are the list's rows (the word, not the line: they stay by date).
+
 ### 6.5 Tests
 
 The window's `motion::`, on a test clock: a leaving row's offset at 0,
@@ -531,6 +570,9 @@ scenarios, in a new group "Ouvrir (Sprint 9)":
   undo, a mail arriving, a sheet, a send held; then "Le bureau :
   mouvement réduit" (said in the desktop's bar): the same steps, nothing
   moves, the countdowns still.
+- **S40 "La barre : un bouton principal"** and **S41 "Lu, non lu, et le
+  nouveau"** (#181, #182, group "Lire et trier"): the alternatives of
+  sections 6.4.1 and 6.4.2, step by step, for the maintainer to choose.
 
 S3's "Un serveur IMAP" shows Sprint 9's sheet in this view. Links:
 `#s=37&v=s9&t=light&do=0,1` (a scenario, the view, the theme, its

@@ -750,6 +750,24 @@ svg{flex:none}
 .s9f .fld>small,.s9f .fld .srv small{grid-column:2;font-size:12px;color:var(--faint);margin-top:-6px}
 .s9f .fld .srv{display:flex;flex-wrap:wrap;gap:4px 6px;align-items:baseline;font-size:13px;color:var(--text2)}
 .s9f .fld .srv small{flex-basis:100%;margin-top:0}
+/* #181 (S40, to choose): the reader's primary (the kit's filled accent) and secondary (its outlined button) */
+.rtool .btn{margin:0 2px;padding:5px 9px}
+.rtool .btn kbd{opacity:.85}
+/* #182 (S41, to choose): read rows dimmer, a stronger unread mark (A: a larger dot, B: a bar at the edge), the new */
+.win[data-rows] .row:not(.unread) .who,.win[data-rows] .row:not(.unread) .l2 b{color:var(--dim);font-weight:500}
+.win[data-rows] .row:not(.unread) .l2{color:var(--faint)}
+.win[data-rows] .row:not(.unread) .av,.win[data-rows] .fi:not(.unread) .av{opacity:.5}
+.win[data-rows="a"] .av.dot::after{left:-8px;width:8px;height:8px;margin-top:-4px}
+.win[data-rows="b"] .av.dot::after{display:none}
+.win[data-rows="b"] .row.unread::after{content:"";position:absolute;left:0;top:7px;bottom:7px;width:3px;border-radius:2px;background:var(--acc)}
+.win[data-rows] .fi .t b{color:var(--dim);font-weight:500}
+.win[data-rows] .fi.unread .t{color:var(--text2)}
+.win[data-rows] .fi.unread .t b{color:var(--text);font-weight:800}
+.win[data-rows="a"] .fi .av.dot::after{left:-7px;width:6px;height:6px;margin-top:-3px}
+.win[data-rows="b"] .fi.unread{box-shadow:inset 3px 0 0 var(--acc)}
+.dayh.newh,.dayh.newh span{color:var(--accT)}
+.newm{font-size:11px;font-weight:800;color:var(--accT);flex:none}
+.fi .newm{margin-right:6px}
 .deskn{position:absolute;right:236px;top:150px;z-index:45;display:flex;flex-direction:column;gap:10px;align-items:flex-end}
 .deskn .mknote{white-space:normal;line-height:1.45;padding:6px 10px;font-size:12px}
 .launch{border-radius:14px;padding:12px 16px 14px;display:flex;flex-direction:column;gap:8px;color:var(--text)}
@@ -1466,6 +1484,7 @@ function impWhy(c) {
 
 // ================= rendering: the window =================
 function renderAll() {
+  const W = $('#win'); if (S.rows) W.dataset.rows = S.rows; else delete W.dataset.rows;
   renderWH(); renderBanners(); renderSide(); renderMain(); renderPop();
   renderOutbox(); renderBar(); renderBubbles(); renderPhone(); renderOff(); renderClosed(); renderDeskNote(); renderChrome();
 }
@@ -1890,9 +1909,14 @@ function dayGroup(d) {
   return n <= 0 ? ["Aujourd'hui", longDay(S.now)] : n === 1 ? ['Hier', ''] : n < 7 ? ['Cette semaine', ''] : ['Plus tôt', ''];
 }
 function dateHTML() {
-  const entries = [...visible().map(c => ({ t: c.top ? 9e15 : +(c.back ? c.back.at : c.at), c })), ...foldsOf().map(f => ({ t: +f.at, f }))].sort((x, y) => y.t - x.t);
+  let entries = [...visible().map(c => ({ t: c.top ? 9e15 : +(c.back ? c.back.at : c.at), c })), ...foldsOf().map(f => ({ t: +f.at, f }))].sort((x, y) => y.t - x.t);
   if (!entries.length) return `<div class="empty"><div><b>Boîte vide</b>Rien n'attend ici.</div></div>`;
   let out = '', g = null;
+  // #182 (S41, the line): what is new since he last looked first, a fold with new mail whole
+  if (S.newm === 'line') {
+    const nw = entries.filter(e => e.c ? isNew(e.c) : e.f.items.some(isNew));
+    if (nw.length) { out += `<div class="dayh newh">Nouveau depuis ta dernière visite<span>${nw.length}</span></div>` + nw.map(e => e.c ? rowHTML(e.c) : foldHTML(e.f.k, e.f.items)).join(''); entries = entries.filter(e => !nw.includes(e)); }
+  }
   entries.forEach(e => {
     const d = e.c ? (e.c.top ? S.now : e.c.back ? e.c.back.at : e.c.at) : e.f.at;
     const [gl, gs] = dayGroup(d);
@@ -1922,8 +1946,11 @@ function pendingHTML() {
 function wrowHTML(c) {
   return `<div class="wrow${S.sel === c.id ? ' open' : ''}" data-act="waitopen" data-cid="${c.id}" tabindex="0" title="${NW() ? 'Relire ce que tu as envoyé' : 'Écrire une relance'}"><span class="av" style="background:${c.color}">${esc(c.av)}</span><div class="mn"><b>${esc(c.toName)}${c.org ? ` <span style="font-weight:500;color:var(--faint)">· ${esc(c.org)}</span>` : ''}</b><span>${esc(c.subj)}</span></div><span class="d">${waitDays(c)} j sans réponse</span></div>`;
 }
+// #182 (S41): new since the look before this one (the window shown keeps it), arrived as the tray's dot counts it
+const isNew = c => c.unread && c.inbox && c.arr && c.arr > (S.lookedList || S.looked);
 function rowHTML(c, o = {}) {
   const cls = ['row', c.unread && 'unread', S.sel === c.id && 'open', S.checked.has(c.id) && 'checked', S.leaving.has(c.id) && 'leaving', S.fresh.has(c.id) && 'fresh', S.returning && S.returning.has(c.id) && 'returning'].filter(Boolean).join(' ');
+  const nw = S.newm === 'mark' && isNew(c) ? '<span class="newm">nouveau</span>' : '';
   const hdr = copiedOf(c) === 'headers';
   const l3 = [];
   if (c.back) l3.push(`<span class="chip c-back">${ic.clock(12)}${c.back.gmail ? 'de retour dans la boîte' : 'revenu' + (c.back.late ? ' en retard' : '')}</span><span class="tagline">${c.back.late ? `prévu ${when(c.back.planned)}, l'ordinateur était éteint` : c.back.gmail ? 'remis ailleurs ; hocus-owl n\'y a pas touché' : `prévu ${hm(c.back.planned)}`}</span>`);
@@ -1942,7 +1969,7 @@ function rowHTML(c, o = {}) {
   return `<div class="${cls}" data-cid="${c.id}" data-act="open" role="option" aria-selected="${S.sel === c.id}" tabindex="-1">
     ${R5() ? '' : `<button type="button" class="cbx" data-act="check" data-cid="${c.id}" role="checkbox" aria-checked="${S.checked.has(c.id)}" aria-label="Cocher ${esc(c.from)}"></button>`}
     <span class="av${c.sq ? ' sq' : ''}${c.bot ? ' bot' : ''}${c.unread ? ' dot' : ''}" style="background:${c.color}">${esc(c.av)}</span>
-    <div class="mn"><div class="l1"><span class="who">${esc(who)}</span>${c.n > 1 ? `<span class="n">${c.n}</span>` : ''}<span class="sp"></span>${at}${c.cat === 'susp' ? `<span class="chip c-susp">${ic.shield(12)}suspect</span>` : ''}${impOf(c) ? '<span class="impdot" title="Important"></span>' : ''}<span class="tm">${!R5() && S.pendIds.has(c.id) ? `<span title="en attente" aria-label="en attente">${ic.clock(11)}</span> ` : ''}${tm}</span></div>
+    <div class="mn"><div class="l1"><span class="who">${esc(who)}</span>${c.n > 1 ? `<span class="n">${c.n}</span>` : ''}<span class="sp"></span>${at}${c.cat === 'susp' ? `<span class="chip c-susp">${ic.shield(12)}suspect</span>` : ''}${impOf(c) ? '<span class="impdot" title="Important"></span>' : ''}${nw}<span class="tm">${!R5() && S.pendIds.has(c.id) ? `<span title="en attente" aria-label="en attente">${ic.clock(11)}</span> ` : ''}${tm}</span></div>
       <div class="l2">${l2}</div>${l3.length ? `<div class="l3">${l3.join('')}</div>` : ''}</div>
     ${R5() ? '' : `<div class="hov">${c.inbox ? `<button type="button" class="ib" data-act="archive" data-cid="${c.id}" title="Lire et ranger (e)">${ic.archive(16)}</button>` : `<button type="button" class="ib" data-act="tobox" data-cid="${c.id}" title="Remettre dans la boîte">${ic.inbox(16)}</button>`}
       <button type="button" class="ib" data-act="later" data-cid="${c.id}" title="Plus tard (b)">${ic.clock(16)}</button>
@@ -1962,7 +1989,7 @@ function foldHTML(k, items) {
     <div class="fh" data-act="fold" data-k="${k}" role="button" tabindex="0" aria-expanded="${open}"><span class="av sq bot">${f.ic}</span>
       <div class="ft"><b><span class="fn">${f.name}</span><span class="fc${S.bump === k ? ' bump' : ''}">${n}</span></b><span>${esc(sum)}</span></div>
       <div class="fa">${R5() ? '' : `<button type="button" class="btn sm" data-act="foldarch" data-k="${k}" title="Lire et ranger les ${n}">${ic.archive(14)}Lire et ranger</button>`}<span class="chev">${ic.chev(14)}</span></div></div>
-    ${open ? `<div class="fitems">${items.map(i => `<div class="fi" data-act="open" data-cid="${i.id}" role="button" tabindex="0"><span class="av sq bot">${i.av}</span><span class="t"><b>${esc(i.from)}</b> <span>${esc(i.subj)}</span></span><span class="tm">${short(i.at)}</span></div>`).join('')}</div>` : ''}
+    ${open ? `<div class="fitems">${items.map(i => `<div class="fi${S.rows && i.unread ? ' unread' : ''}" data-act="open" data-cid="${i.id}" role="button" tabindex="0"><span class="av sq bot${S.rows === 'a' && i.unread ? ' dot' : ''}">${i.av}</span><span class="t"><b>${esc(i.from)}</b> <span>${esc(i.subj)}</span></span><span class="tm">${S.newm === 'mark' && isNew(i) ? '<span class="newm">nouveau</span>' : ''}${short(i.at)}</span></div>`).join('')}</div>` : ''}
   </div>`;
 }
 function folderHTML(f) {
@@ -2155,6 +2182,19 @@ function headersOnlyHTML(c) {
   return `<div class="msg">${msgHead(m, c, true)}<div class="hdronly"><b>Seul son en-tête est copié pour l'instant.</b><span>${recent ? 'Son texte et ses pièces jointes arrivent avec les 30 derniers jours, d\'ici quelques minutes.' : 'Son texte et ses pièces jointes arrivent avec le reste de la copie, du plus récent au plus ancien.'} Il se cherche déjà par personne, objet et date.</span>
     ${stopped ? `<span class="tagline">La copie est arrêtée (${esc(stateInfo(c.acct).pill.toLowerCase())}) : il viendra quand elle reprendra.</span>` : `<button type="button" class="btn sm" data-act="fetchnow" data-cid="${c.id}">${ic.out(13)}Le copier maintenant</button><span class="tagline">Compté dans les 2 Go par 24 heures.</span>`}</div></div>`;
 }
+// #181 (S40, to choose): a primary and a secondary button. A: À tous always, the order kept; B: the primary follows the
+// mail (Répondre with one recipient); C: the two first. The secondary follows where the conversation is.
+function barTools(c, tb, plainBtn, apartBtn) {
+  const btn = (cls, act, icon, t, k) => `<button type="button" class="btn${cls}" data-act="${act}" data-cid="${c.id}" title="${t}${k ? ' (' + k + ')' : ''}">${icon}<span>${t}</span>${k ? `<kbd>${k}</kbd>` : ''}</button>`;
+  const allPri = !(S.bar === 'b' && !(c.cc || []).length);
+  const reply = allPri ? tb('reply', ic.reply(15), 'Répondre', 'r') : btn(' pri', 'reply', ic.reply(15), 'Répondre', 'r');
+  const all = allPri ? btn(' pri', 'replyall', ic.replyAll(15), 'À tous', 'a') : tb('replyall', ic.replyAll(15), 'À tous', 'a');
+  const fwd = `<button type="button" class="tb" data-act="fwd" data-cid="${c.id}" title="Transférer (f)" aria-label="Transférer">${ic.fwd(15)}</button>`;
+  const sec = c.trash ? btn('', 'tobox', ic.inbox(15), 'Restaurer', '') : c.inbox ? btn('', 'archive', ic.archive(15), 'Ranger', 'e') : btn('', 'tobox', ic.inbox(15), 'Remettre dans la boîte', '');
+  const later = tb('later', ic.clock(15), 'Plus tard', 'b'), unread = tb('unread', ic.unread(15), 'Non lu', '⇧u'), sep = '<span class="vsep"></span>';
+  return S.bar === 'c' ? `${all}${sec}${sep}${reply}${fwd}${sep}${later}${unread}${sep}${plainBtn}${apartBtn}`
+    : `${reply}${all}${fwd}${sep}${later}${sec}${unread}${sep}${plainBtn}${apartBtn}`;
+}
 function readerHTML() {
   if (S.comp && !S.comp.cid) return `<div id="compSlot"></div>`;
   const c = S.sel && cv(S.sel);
@@ -2170,6 +2210,7 @@ function readerHTML() {
   const plainBtn = c.html && !hdr ? tb('plain', ic.list(15), 'Texte brut', 't', `aria-pressed="${S.plain.has(c.id)}"`) : '';
   const apartBtn = tb('apart', ic.shield(15), 'Pas pour les agents', '', `aria-pressed="${S.apartHand.has(c.id)}"`);
   const tools = R5() ? `${plainBtn}${apartBtn}`
+    : S.bar ? barTools(c, tb, plainBtn, apartBtn)
     : R6() ? `${tb('later', ic.clock(15), 'Plus tard', 'b')}${c.inbox ? tb('archive', ic.archive(15), 'Ranger', 'e') : tb('tobox', ic.inbox(15), 'Remettre dans la boîte', '')}${tb('unread', ic.unread(15), 'Non lu', '⇧u')}<span class="vsep"></span>${plainBtn}${apartBtn}`
     : `${tb('reply', ic.reply(15), 'Répondre', 'r')}${tb('replyall', ic.replyAll(15), 'À tous', 'a')}<button type="button" class="tb" data-act="fwd" data-cid="${c.id}" title="Transférer (f)" aria-label="Transférer">${ic.fwd(15)}</button><span class="vsep"></span>
       ${tb('later', ic.clock(15), 'Plus tard', 'b')}${c.inbox ? tb('archive', ic.archive(15), 'Ranger', 'e') : tb('tobox', ic.inbox(15), 'Remettre dans la boîte', '')}${tb('unread', ic.unread(15), 'Non lu', '⇧u')}<span class="vsep"></span>${plainBtn}${apartBtn}`;
@@ -3019,16 +3060,16 @@ function netBack() {
 }
 
 // ================= scenarios =================
-const GROUPS = [['Premiers pas', 1, 4], ['Ce qui compte', 5, 11], ['Plus tard', 12, 15], ['Écrire', 16, 20], ['Chercher', 21, 23], ['Les agents (MCP)', 24, 26], ['Tri et sûreté', 27, 31], ['Comptes', 32, 33], ['Écrire (suite)', 34, 34], ['Lire (#173, #174)', 35, 35], ['Ouvrir (Sprint 9)', 36, 39]];
-const LAST = 39;
+const GROUPS = [['Premiers pas', 1, 4], ['Ce qui compte', 5, 11], ['Plus tard', 12, 15], ['Écrire', 16, 20], ['Chercher', 21, 23], ['Les agents (MCP)', 24, 26], ['Tri et sûreté', 27, 31], ['Comptes', 32, 33], ['Écrire (suite)', 34, 34], ['Lire (#173, #174)', 35, 35], ['Ouvrir (Sprint 9)', 36, 39], ['Lire et trier (#181, #182)', 40, 41]];
+const LAST = 41;
 // What Sprint 5 delivers (reading) and what comes later (docs/roadmap.md; search-mcp.md §12, copy.md §14 for the window's parts).
-const SPR = { 1: [5], 2: [5], 3: [5], 4: [5, 8], 5: [8], 6: [8], 7: [8], 8: [5, 6], 9: [8], 10: [6], 11: [8], 12: [6], 13: [6], 14: [6], 15: [6], 16: [7], 17: [7], 18: [7], 19: [7], 20: [7], 21: [5], 22: [5], 23: [5], 24: [6], 25: [7], 26: [5, 7], 27: [6], 28: [6], 29: [6], 30: [6], 31: [5], 32: [5], 33: [5], 34: [7], 35: [8], 36: [9], 37: [9], 38: [9], 39: [9] };
+const SPR = { 1: [5], 2: [5], 3: [5], 4: [5, 8], 5: [8], 6: [8], 7: [8], 8: [5, 6], 9: [8], 10: [6], 11: [8], 12: [6], 13: [6], 14: [6], 15: [6], 16: [7], 17: [7], 18: [7], 19: [7], 20: [7], 21: [5], 22: [5], 23: [5], 24: [6], 25: [7], 26: [5, 7], 27: [6], 28: [6], 29: [6], 30: [6], 31: [5], 32: [5], 33: [5], 34: [7], 35: [8], 36: [9], 37: [9], 38: [9], 39: [9], 40: [9], 41: [9] };
 const SPRN = { 5: 'la lecture', 6: 'le tri', 7: 'l\'écriture', 8: 'l\'usage quotidien', 9: 'l\'ouverture' };
 // S11 (quiet hours and focus) was dropped on 2026-11-25: the desktop's do-not-disturb does it. S38 (our own Google
 // sign-in) left Sprint 9 on 2026-11-27: app passwords outside GNOME's accounts (opening.md §2).
 const DROPPED = { 11: 'Abandonné le 25 novembre 2026 : le « ne pas déranger » du bureau', 38: 'Retiré du Sprint 9 le 27 novembre 2026 : plus tard' };
 // Proposed after Sprint 8, for the maintainer's approval (window-reading.md §6): shown in the Sprint 8 view.
-const PROPOSED = { 35: 'Proposé après le Sprint 8 · #173 et #174, à valider' };
+const PROPOSED = { 35: 'Proposé après le Sprint 8 · #173 et #174, à valider', 40: 'Sprint 9 · #181, à choisir', 41: 'Sprint 9 · #182, à choisir' };
 const sprOf = n => { if (DROPPED[n]) return 'later'; const s = SPR[n]; return s[0] === 5 ? (s.length > 1 ? 's5p' : 's5') : s[0] === 6 ? 's6' : s[0] === 7 ? 's7' : s[0] === 8 ? 's8' : s[0] === 9 ? 's9' : 'later'; };
 const sprLabel = n => { if (DROPPED[n]) return DROPPED[n]; if (PROPOSED[n]) return PROPOSED[n]; const s = SPR[n]; return s[0] === 5 ? (s.length > 1 ? `Sprint 5 en partie · le reste au Sprint ${s[1]}, ${SPRN[s[1]]}` : 'Sprint 5 · la lecture') : s[0] === 6 ? 'Sprint 6 · le tri' : s[0] === 7 ? 'Sprint 7 · l\'écriture' : s[0] === 8 ? 'Sprint 8 · l\'usage quotidien' : s[0] === 9 ? 'Sprint 9 · l\'ouverture' : `Plus tard · Sprint ${s[0]}, ${SPRN[s[0]]}`; };
 function setView(v) { S.view = v; if (NW()) { if ((R5() ? ['later', 'drafts', 'outbox'] : ['drafts', 'outbox']).includes(S.folder)) S.folder = 'inbox'; if (S.comp) closeComposer(); if (R5()) S.checked.clear(); } renderAll(); renderModal(); renderLook(); }
@@ -3297,6 +3338,43 @@ sc(39, 'Le mouvement, et le calme', 'Ce qui bouge, et pourquoi : une ligne qui p
    ['Réduit : lire et ranger', () => { setRM(true); s39arch(); }],
    ['Réduit : envoyer', () => { setRM(true); s39send(); }],
    ['Le bureau : mouvement normal', () => setRM(false)]]);
+// S40 (#181, opening.md §6.4.1): the reader's primary and secondary buttons, three ways for the maintainer to choose.
+function s40(bar, id, o = {}) {
+  S.modal = null; renderModal(); S.bar = bar;
+  const c = cv(id);
+  if (o.out) { c.inbox = false; c.trash = !!o.trash; S.folder = 'all'; } else S.folder = 'inbox';
+  openConv(id, { keep: true }); renderAll();
+}
+sc(40, 'La barre : un bouton principal', '#181, à choisir. Dans la barre du lecteur, un bouton principal, plein, de la couleur du compte, et un secondaire, cerné : les boutons du kit. A : À tous, puis Ranger ; l\'ordre ne bouge pas, et À tous reste le principal quand le mail n\'a qu\'un destinataire. B : le principal suit le mail, Répondre quand il n\'a qu\'un destinataire. C : les deux en tête de la barre. Hors de la boîte, le secondaire devient Remettre dans la boîte ; dans la corbeille, Restaurer. Les touches restent.',
+  () => { S.acct = 'work'; S.bar = 'a'; S.sel = 'w1'; },
+  [['A · À tous, puis Ranger', () => s40('a', 'w1')],
+   ['A · Un seul destinataire', () => s40('a', 'w9')],
+   ['B · Un seul destinataire : Répondre', () => s40('b', 'w9')],
+   ['C · Les deux en tête', () => s40('c', 'w1')],
+   ['Hors de la boîte', () => s40(S.bar, 'w23', { out: true })],
+   ['Dans la corbeille', () => s40(S.bar, 'w7', { out: true, trash: true })]]);
+// S41 (#182, opening.md §6.4.2): read and unread apart, and what came since he last looked; ways to choose.
+function s41(rows, newm, o = {}) {
+  S.modal = null; renderModal(); S.rows = rows; S.newm = newm; S.sel = null;
+  if (o.fold) { S.folder = 'inbox'; S.openFolds.add(foldsOf('work')[0].k); }
+  if (o.search) runSearch('Lenoir', 'work'); else { S.query = null; S.folder = 'inbox'; }
+  renderAll();
+}
+sc(41, 'Lu, non lu, et le nouveau', '#182, à choisir. Lu et non lu se distinguent d\'un coup d\'œil, et ce qui est arrivé depuis ta dernière visite passe avant le non-lu déjà vu. A : les lus plus pâles, le point des non-lus plus grand. B : les lus plus pâles, une barre de la couleur du compte au bord des non-lus. Le nouveau : une ligne « Nouveau depuis ta dernière visite » qui le met en tête (un repli avec du nouveau y passe entier), ou le mot « nouveau » près de l\'heure. Les lignes d\'un repli et de la recherche suivent la même règle.',
+  () => {
+    S.acct = 'work'; S.looked = S.lookedList = ++uid;
+    S.convs.filter(c => c.acct === 'work' && (['Gérard Lenoir', 'Malik Benali', 'Hélène Vauquois'].includes(c.from) && c.inbox && c.unread)).forEach(c => { c.arr = ++uid; });
+    const f = foldsOf('work')[0]; if (f) f.items[0].arr = ++uid;
+    S.convs.filter(c => c.acct === 'work' && (['La Lettre du Bâtiment numérique', 'Nimbus Hébergement'].includes(c.from) || (c.from === 'Claire Dumas' && /^Invitation/.test(c.subj)))).forEach(c => { c.unread = false; });
+    if (f) f.items.slice(2).forEach(c => { c.unread = false; });
+  },
+  [['Aujourd\'hui', () => s41(null, null)],
+   ['A · Lu plus pâle, point plus grand', () => s41('a', null)],
+   ['B · Une barre au bord', () => s41('b', null)],
+   ['Le nouveau : une ligne', () => s41('a', 'line')],
+   ['Le nouveau : un mot', () => s41('a', 'mark')],
+   ['Un repli', () => s41('a', 'mark', { fold: true })],
+   ['La recherche', () => s41('a', 'mark', { search: true })]]);
 
 // Sprint 8 (daily-use.md §6): a mailto: link opens a new message with to, cc, subject and body only; what it also asked
 // is named, by kind; from the desktop, De is a choice until the first keystroke.
