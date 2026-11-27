@@ -29,7 +29,9 @@ use owl_imap::{Server, Wire};
 use owl_secrets::{Credentials, ScriptedSignIn, Secret, SignIn, SignInOutcome};
 use owl_store::{DraftError, DraftFields, NewDraft, NewSend, Pace, Person, Who};
 use owl_sync::{Control, Opener, Post, RunSettings, Runner, Schedule, State, Storage, StoreThread};
-use owl_types::{AccountId, DraftMode, DraftState, OutboxId, OutboxState, SentCopy, SentCopyBy};
+use owl_types::{
+    AccountId, DraftMode, DraftState, OutboxId, OutboxState, SendTrouble, SentCopy, SentCopyBy,
+};
 use tokio::sync::{mpsc, watch};
 use tokio::task::JoinHandle;
 
@@ -208,6 +210,8 @@ struct Running {
     controls: mpsc::UnboundedSender<Control>,
     /// Every state it went through, in order.
     states: Arc<Mutex<Vec<State>>>,
+    /// What its submission server lacks, as last told.
+    trouble: watch::Receiver<Option<SendTrouble>>,
     task: JoinHandle<()>,
 }
 
@@ -256,6 +260,7 @@ fn run<I: SignIn + Send + Sync + 'static>(
         },
     )
     .submitting(smtp, post.clone());
+    let trouble = runner.send_trouble();
     let (controls, receiver) = mpsc::unbounded_channel();
     let (sender, mut state) = watch::channel(State::Connecting);
     let states = Arc::new(Mutex::new(Vec::new()));
@@ -272,6 +277,7 @@ fn run<I: SignIn + Send + Sync + 'static>(
     Running {
         controls,
         states,
+        trouble,
         task,
     }
 }
@@ -1463,6 +1469,99 @@ async fn plain_sync_20_a_cut_after_the_dot_asks_at_once_and_nothing_goes_by_itse
     assert_eq!(got[0].bytes, got[1].bytes, "Renvoyer sends the same bytes");
     assert_eq!(got[1].fate, Fate::Accepted);
     assert_eq!(sent_uids(&bench, &sent.message_id).len(), 1);
+    running.stop().await;
+}
+
+/// A server that answers without what sending needs (opening.md section
+/// 3.2): no `STARTTLS` on 587, or no `AUTH PLAIN` once TLS is up. Nothing
+/// is written after `EHLO`, the entry waits `queued`, and the account's
+/// trouble says why, for as long as the server says the same; once it
+/// offers them again, the entry goes, once, and the trouble is gone.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn plain_a_server_without_tls_or_plain_is_said_and_nothing_goes() {
+    let sandbox = Sandbox::new();
+    let bench = plain_bench(&sandbox);
+    let storage = Arc::new(StoreThread::spawn(bench.open()));
+    let (post, wire) = (Post::default(), Wire::default());
+    let sent = envoyer_on(
+        &*storage,
+        Filed::OnAPlainServer,
+        ADA,
+        &[BOB],
+        &[],
+        "Sans TLS",
+    )
+    .await;
+    let told = |trouble| move |now: &Option<SendTrouble>| *now == Some(trouble);
+    let in_clear = |offers: &str| {
+        Act::Answer(format!(
+            "250-owl-bench at your service\r\n250-SIZE 35882577\r\n250 {offers}"
+        ))
+    };
+
+    // No STARTTLS, each time: said, nothing after EHLO.
+    let smtp = plain_responder();
+    for _ in 0..100 {
+        smtp.script(Step::Ehlo, in_clear("AUTH PLAIN"));
+    }
+    let mut running = run(
+        &bench,
+        storage.clone(),
+        &account(),
+        ADA,
+        password(&account()),
+        plain_server_of(&smtp),
+        &post,
+        &wire,
+        fast(),
+    );
+    tokio::time::timeout(PATIENCE, running.trouble.wait_for(told(SendTrouble::NoTls)))
+        .await
+        .expect("no TLS, said")
+        .unwrap();
+    assert_eq!(state_of(&*storage, sent.entry).await, OutboxState::Queued);
+    let lines = smtp.lines();
+    assert!(lines.iter().all(|l| l.line == "EHLO [127.0.0.1]"), "{lines:?}");
+    running.stop().await;
+
+    // STARTTLS, but no PLAIN once TLS is up, a few times: said, never an
+    // AUTH; then offered again, the entry goes once, the trouble gone.
+    let smtp = plain_responder();
+    for _ in 0..4 {
+        smtp.script(Step::Ehlo, in_clear("STARTTLS"));
+        smtp.script(Step::Ehlo, in_clear("AUTH XOAUTH2"));
+    }
+    let mut running = run(
+        &bench,
+        storage.clone(),
+        &account(),
+        ADA,
+        password(&account()),
+        plain_server_of(&smtp),
+        &post,
+        &wire,
+        fast(),
+    );
+    tokio::time::timeout(
+        PATIENCE,
+        running.trouble.wait_for(told(SendTrouble::NoPlain)),
+    )
+    .await
+    .expect("no PLAIN, said")
+    .unwrap();
+    until(&*storage, sent.entry, OutboxState::Sent, PATIENCE).await;
+    tokio::time::timeout(PATIENCE, running.trouble.wait_for(Option::is_none))
+        .await
+        .expect("the trouble gone once a session signed in")
+        .unwrap();
+    let auths = smtp
+        .lines()
+        .into_iter()
+        .filter(|l| l.line.starts_with("AUTH"))
+        .count();
+    assert_eq!(auths, 1, "an AUTH only where PLAIN was offered");
+    assert_eq!(received(&smtp, &sent.message_id).len(), 1);
+    assert!(wire.counts().refused.is_empty(), "{:?}", wire.counts());
     running.stop().await;
 }
 

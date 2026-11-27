@@ -35,7 +35,7 @@ use owl_config::{Account, Presence};
 use owl_imap::{Class, Examined, GestureSession, Idled, Kind, Owned, ReadSession};
 use owl_secrets::{SignIn, words};
 use owl_store::CopyPhase;
-use owl_types::{OutboxId, Words};
+use owl_types::{OutboxId, SendTrouble, Words};
 use tokio::sync::{Mutex, Notify, mpsc, watch};
 
 use crate::clock::Clock;
@@ -222,6 +222,9 @@ pub struct Runner<S, C, I> {
     submit_to: Option<owl_smtp::Server>,
     /// Rings when an outbox entry was written or moved by the user.
     post: Post,
+    /// Why the submission server takes nothing now though it answers (no
+    /// TLS, no `PLAIN`, its certificate): the account's state says it.
+    trouble: watch::Sender<Option<SendTrouble>>,
     /// Message-IDs looked for where the server files its copy (All Mail,
     /// a plain server's Sent), served by *work*.
     lookups: Lookups,
@@ -463,6 +466,7 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
             outbox: Outbox::default(),
             submit_to: None,
             post: Post::default(),
+            trouble: watch::Sender::new(None),
             lookups: Lookups::default(),
             copy_waits: std::sync::Mutex::default(),
             owned: watch::channel(Owned::default()).1,
@@ -499,6 +503,14 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
         self.submit_to = Some(server);
         self.post = post;
         self
+    }
+
+    /// Why the submission server takes nothing now though it answers (no
+    /// TLS, no `AUTH PLAIN`, its certificate refused), as the last session
+    /// tried found it; `None` once one opens (opening.md section 3.2). The
+    /// entries wait, `queued`, on the account's backoff.
+    pub fn send_trouble(&self) -> watch::Receiver<Option<SendTrouble>> {
+        self.trouble.subscribe()
     }
 
     /// What hocus-owl owns on the account (Plus tard's roots, the archive
