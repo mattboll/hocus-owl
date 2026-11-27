@@ -12,8 +12,8 @@
 
 mod gestures;
 
-pub use gestures::{APPEND_LIMIT, Rules};
 pub(crate) use gestures::is_day;
+pub use gestures::{APPEND_LIMIT, Rules};
 pub use owl_types::{Wire, WireCounts};
 
 /// A line longer than this, still without its end, is refused: no command

@@ -227,7 +227,9 @@ pub async fn connect(
     .ok_or(Error::new(Kind::Certificate, DURING))?;
     let connector = TlsConnector::from(config);
     let link = match server.security {
-        Security::Implicit => Link::Tls(Box::new(handshake(&connector, name.clone(), tcp, within).await?)),
+        Security::Implicit => Link::Tls(Box::new(
+            handshake(&connector, name.clone(), tcp, within).await?,
+        )),
         Security::StartTls => Link::Plain(tcp),
     };
     let link = SharedLink::new(link);
@@ -362,9 +364,10 @@ impl SmtpSession {
             // Bytes in clear after the go-ahead: never taken as TLS's.
             return Err(Error::new(Kind::Tls, DURING));
         }
-        let tcp = link
-            .take_plain()
-            .ok_or(Error::new(Kind::Misuse("STARTTLS on a link not in clear"), DURING))?;
+        let tcp = link.take_plain().ok_or(Error::new(
+            Kind::Misuse("STARTTLS on a link not in clear"),
+            DURING,
+        ))?;
         let tls = handshake(connector, name, tcp, within).await?;
         link.set_tls(tls);
         let hello = format!("EHLO {HELLO}");

@@ -821,9 +821,7 @@ fn enqueue(
         date: owl_compose::local_date(chrono::Utc::now().timestamp())
             .unwrap_or_else(|| chrono::Utc::now().fixed_offset()),
     };
-    let known = store
-        .server_limits()
-        .map_err(|e| store_problem(name, e))?;
+    let known = store.server_limits().map_err(|e| store_problem(name, e))?;
     let limits = Limits {
         size: known.smtp_size.unwrap_or(Limits::GMAIL.size),
         ..Limits::GMAIL
@@ -832,10 +830,9 @@ fn enqueue(
     // Who files the copy in Envoyés (writing.md section 6): Gmail, or a
     // plain server seen doing it; else the account appends it, with the
     // Bcc the message never says (CONT-02).
-    let server_files =
-        provider == Provider::Gmail || known.sent_copy == Some(SentCopyBy::Server);
-    let with_bcc =
-        (provider == Provider::Imap).then(|| owl_compose::with_bcc_field(&built.bytes, &composed.bcc));
+    let server_files = provider == Provider::Gmail || known.sent_copy == Some(SentCopyBy::Server);
+    let with_bcc = (provider == Provider::Imap)
+        .then(|| owl_compose::with_bcc_field(&built.bytes, &composed.bcc));
     let (entry, _) = store
         .enqueue(
             id,

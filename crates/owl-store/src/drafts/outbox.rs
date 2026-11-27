@@ -265,11 +265,8 @@ impl Store {
             .db
             .transaction()
             .map_err(err("starting to keep who files the copy"))?;
-        tx.execute(
-            "UPDATE meta SET sent_copy = 'server' WHERE id = 1",
-            [],
-        )
-        .map_err(err("keeping who files the sent copy"))?;
+        tx.execute("UPDATE meta SET sent_copy = 'server' WHERE id = 1", [])
+            .map_err(err("keeping who files the sent copy"))?;
         let waiting: Vec<(i64, i64)> = tx
             .prepare(
                 "SELECT id, draft FROM outbox
@@ -286,8 +283,7 @@ impl Store {
             .map_err(err("keeping a sent copy's state"))?;
             add_outbox_change(&tx, OutboxId(*entry), DraftId(*draft))?;
         }
-        tx.commit()
-            .map_err(err("committing who files the copy"))?;
+        tx.commit().map_err(err("committing who files the copy"))?;
         tracing::info!(
             entries = waiting.len(),
             "the server files its own sent copies: none appended from now on"

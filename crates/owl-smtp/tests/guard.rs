@@ -573,7 +573,11 @@ fn around_starttls_every_other_form_is_refused() {
     let wire = Wire::default();
     let mut guard = Guard::new(wire.clone(), record(MESSAGE), true);
     assert_eq!(
-        play(&mut guard, &and(signed_in(), vec![c("STARTTLS\r\n")]), false),
+        play(
+            &mut guard,
+            &and(signed_in(), vec![c("STARTTLS\r\n")]),
+            false
+        ),
         Err("SMTP STARTTLS".to_owned())
     );
 }

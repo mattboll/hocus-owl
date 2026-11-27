@@ -427,7 +427,10 @@ async fn on_dovecot_a_sent_copy_goes_to_sent_and_nothing_else_is_appended() {
     proxy.answer_no("APPEND", "[OVERQUOTA] Quota exceeded", 1);
     let refused = session.append_sent(COPY).await.unwrap_err();
     assert_eq!(refused.kind(), &Kind::Limited, "{refused}");
-    assert_eq!(session.said().as_deref(), Some("[OVERQUOTA] Quota exceeded"));
+    assert_eq!(
+        session.said().as_deref(),
+        Some("[OVERQUOTA] Quota exceeded")
+    );
     session.read().noop().await.unwrap();
     assert!(dovecot.uids("Sent").is_empty());
 
@@ -445,7 +448,9 @@ async fn on_dovecot_a_sent_copy_goes_to_sent_and_nothing_else_is_appended() {
             .unwrap()
             .is_empty()
     );
-    assert!(misuse(&session.find_in_sent("a\" OR ALL").await.unwrap_err()));
+    assert!(misuse(
+        &session.find_in_sent("a\" OR ALL").await.unwrap_err()
+    ));
     // Taken back: the server files its own.
     session.no_copies_to_sent();
     assert!(misuse(&session.append_sent(COPY).await.unwrap_err()));
@@ -511,14 +516,10 @@ async fn on_gmail_no_copy_is_ever_appended() {
     let dovecot = sandbox.gmail_dovecot();
     let proxy = Proxy::gmail(dovecot.addr(), Gmail::new(Locale::French));
     let wire = Wire::default();
-    let mut session = connect_gestures(
-        &server(proxy.addr()),
-        &bench_credentials(),
-        &wire,
-        &owned(),
-    )
-    .await
-    .unwrap();
+    let mut session =
+        connect_gestures(&server(proxy.addr()), &bench_credentials(), &wire, &owned())
+            .await
+            .unwrap();
     assert!(session.sent().is_none(), "Gmail files its own");
     assert!(misuse(&session.copies_to_sent().unwrap_err()));
     assert!(misuse(&session.append_sent(COPY).await.unwrap_err()));

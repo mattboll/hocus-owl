@@ -236,7 +236,11 @@ impl fmt::Display for DraftError {
                 write!(f, "outbox entry {}: {from} never becomes {to}", entry.0)
             }
             DraftError::CopyTransition { entry, from, to } => {
-                write!(f, "outbox entry {}: a copy {from} never becomes {to} now", entry.0)
+                write!(
+                    f,
+                    "outbox entry {}: a copy {from} never becomes {to} now",
+                    entry.0
+                )
             }
             DraftError::Paused(pause) => write!(f, "not written: {pause}"),
             DraftError::Store(e) => write!(f, "the draft could not be written: {e}"),

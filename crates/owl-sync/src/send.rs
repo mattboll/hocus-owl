@@ -46,9 +46,7 @@ use owl_store::{
     Answer, Answered, Attribute, Outcome, Place, Record, RecordId, RecordState, StoreError,
     TargetResult, TargetState,
 };
-use owl_types::{
-    GestureKind, LocalId, Origin, OutboxId, Uid, UidValidity, later_day, later_label,
-};
+use owl_types::{GestureKind, LocalId, Origin, OutboxId, Uid, UidValidity, later_day, later_label};
 use tokio::sync::watch;
 
 use crate::copy::CopyError;
@@ -289,7 +287,12 @@ impl<'s, S: Storage> Sender<'s, S> {
     /// The entries whose copy the server refused in this sending, taken:
     /// each is tried again later, never at once.
     pub fn copies_refused(&self) -> Vec<OutboxId> {
-        std::mem::take(&mut *self.copies_refused.lock().unwrap_or_else(|e| e.into_inner()))
+        std::mem::take(
+            &mut *self
+                .copies_refused
+                .lock()
+                .unwrap_or_else(|e| e.into_inner()),
+        )
     }
 
     /// Once nothing waits, on Gmail, removes the Plus tard labels hocus-owl

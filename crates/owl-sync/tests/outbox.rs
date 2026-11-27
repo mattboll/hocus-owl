@@ -1130,9 +1130,11 @@ async fn plain_sync_14_an_append_whose_answer_was_cut_is_found_not_made_twice() 
     );
     until(&*storage, sent.entry, OutboxState::Sent, PATIENCE).await;
     assert!(
-        bench.proxy.record().iter().any(
-            |e| matches!(e, Event::CutAfterAnswer { command, .. } if command == "APPEND")
-        ),
+        bench
+            .proxy
+            .record()
+            .iter()
+            .any(|e| matches!(e, Event::CutAfterAnswer { command, .. } if command == "APPEND")),
         "the APPEND's answer was not cut"
     );
     assert_eq!(appends(&bench).len(), 1, "appended twice");
@@ -1320,7 +1322,10 @@ async fn plain_sync_20_a_cut_after_the_dot_asks_at_once_and_nothing_goes_by_itse
     tokio::time::sleep(fast().check_for + fast().check_every * 2).await;
     assert_eq!(state_of(&*storage, sent.entry).await, OutboxState::Unknown);
     assert_eq!(mails(&smtp).len(), 1, "sent again by itself");
-    assert!(appends(&bench).is_empty(), "a copy of what may not have left");
+    assert!(
+        appends(&bench).is_empty(),
+        "a copy of what may not have left"
+    );
     assert!(
         !bench
             .proxy

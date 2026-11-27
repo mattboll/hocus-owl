@@ -472,7 +472,11 @@ impl Guard {
         let positive = (200..300).contains(&code);
         match awaiting {
             Awaiting::StartTls => {
-                self.tls = if code == 220 { Tls::Granted } else { Tls::Plain };
+                self.tls = if code == 220 {
+                    Tls::Granted
+                } else {
+                    Tls::Plain
+                };
             }
             Awaiting::Auth if code == 334 => self.expect = Expect::Sasl,
             Awaiting::Mail => self.mail = if positive { Mail::Accepted } else { Mail::Over },

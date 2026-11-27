@@ -218,7 +218,12 @@ fn synchronising(line: &[u8]) -> bool {
     let line = line.strip_suffix(b"\n").unwrap_or(line);
     let line = line.strip_suffix(b"\r").unwrap_or(line);
     line.strip_suffix(b"}")
-        .and_then(|inner| inner.iter().rposition(|b| *b == b'{').map(|o| &inner[o + 1..]))
+        .and_then(|inner| {
+            inner
+                .iter()
+                .rposition(|b| *b == b'{')
+                .map(|o| &inner[o + 1..])
+        })
         .is_some_and(|digits| !digits.is_empty() && digits.iter().all(u8::is_ascii_digit))
 }
 

@@ -17,12 +17,12 @@ use std::time::{Duration, Instant};
 use owl_bench::{
     FakeGoa, Gmail, GoaAccount, Locale, PASSWORD, Proxy, Smtp, SmtpSetup, SmtpTls, USER,
 };
-use owl_secrets::{Keyring, Secret};
 use owl_config::{Presence, SignInMethod};
 use owl_link::{
     CallError, Client, DraftFieldsLine, Event, OutboxAction, Person, Problem, RecordState, Request,
     ServerLine, SyncState,
 };
+use owl_secrets::{Keyring, Secret};
 use owl_types::{
     ConversationId, DraftId, DraftMode, DraftState, Gesture, GestureKind, LeftOut, LocalId, Origin,
     OutboxId, OutboxState,
@@ -697,7 +697,10 @@ async fn a_plain_account_sends_through_starttls_and_appends_its_copy_with_its_ev
     );
     let copies = dovecot.uids("Sent");
     assert_eq!(copies.len(), 1, "one copy in Sent");
-    assert_eq!(dovecot.header("Sent", copies[0], "Bcc"), format!("<{CAROL}>"));
+    assert_eq!(
+        dovecot.header("Sent", copies[0], "Bcc"),
+        format!("<{CAROL}>")
+    );
     let appends: Vec<_> = proxy
         .commands()
         .into_iter()

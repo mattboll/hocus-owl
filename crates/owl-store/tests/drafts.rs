@@ -396,7 +396,11 @@ fn a_plain_server_s_copy_goes_along_its_own_graph() {
     }
     assert!(store.copy_appending(entry).unwrap());
     assert!(!store.copy_appending(entry).unwrap(), "appending twice");
-    assert!(store.copy_refused(entry, "[OVERQUOTA] Quota exceeded").unwrap());
+    assert!(
+        store
+            .copy_refused(entry, "[OVERQUOTA] Quota exceeded")
+            .unwrap()
+    );
     let refused = store.outbox_entry(entry).unwrap().unwrap();
     assert_eq!(
         (refused.state, refused.sent_copy),
@@ -430,7 +434,10 @@ fn a_plain_server_s_copy_goes_along_its_own_graph() {
     );
     let looked_for = store.outbox_entry(waiting).unwrap().unwrap();
     assert_eq!(looked_for.sent_copy, SentCopy::ServerSaves);
-    assert_eq!(store.outbox_entry(entry).unwrap().unwrap().sent_copy, SentCopy::Appended);
+    assert_eq!(
+        store.outbox_entry(entry).unwrap().unwrap().sent_copy,
+        SentCopy::Appended
+    );
 
     // Sent: by its special use first, else by name, at the top first.
     assert_eq!(store.sent_folder().unwrap(), None);
@@ -451,9 +458,7 @@ fn a_plain_server_s_copy_goes_along_its_own_graph() {
         .mailboxes_listed(&[listed("Sent Items", None)])
         .unwrap();
     assert_eq!(store.sent_folder().unwrap().as_deref(), Some("INBOX.Sent"));
-    store
-        .mailboxes_listed(&[listed("Sent", None)])
-        .unwrap();
+    store.mailboxes_listed(&[listed("Sent", None)]).unwrap();
     assert_eq!(store.sent_folder().unwrap().as_deref(), Some("Sent"));
     store
         .mailboxes_listed(&[listed("Envoy&AOk-s", Some("\\Sent"))])

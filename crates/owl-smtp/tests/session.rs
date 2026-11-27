@@ -321,8 +321,14 @@ fn lines(smtp: &Smtp<'_>) -> Vec<String> {
 async fn on_587_starttls_then_auth_plain_then_the_whole_submission() {
     let (smtp, server) = on_587();
     assert_eq!(server.security(), Security::StartTls);
-    assert_eq!(Server::at("smtp.example.com", 587).security(), Security::StartTls);
-    assert_eq!(Server::at("smtp.example.com", 465).security(), Security::Implicit);
+    assert_eq!(
+        Server::at("smtp.example.com", 587).security(),
+        Security::StartTls
+    );
+    assert_eq!(
+        Server::at("smtp.example.com", 465).security(),
+        Security::Implicit
+    );
     let wire = Wire::default();
     let session = connect(&server, &PLAIN, record(ADA), &wire)
         .await
@@ -379,7 +385,11 @@ async fn on_587_without_starttls_or_with_its_upgrade_cut_nothing_goes_after_ehlo
         .await
         .unwrap_err();
     assert_eq!(error.kind(), &Kind::NoStartTls, "{error}");
-    assert!(error.words().is_some_and(|w| w.contains("TLS not available")));
+    assert!(
+        error
+            .words()
+            .is_some_and(|w| w.contains("TLS not available"))
+    );
     nothing_signed(&smtp, &["EHLO [127.0.0.1]", "STARTTLS"]);
 
     // The upgrade cut.

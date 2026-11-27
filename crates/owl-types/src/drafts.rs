@@ -258,7 +258,9 @@ pub const SENT_NAMES: [&str; 5] = [
 /// `None` for any other name.
 pub fn sent_name_rank(name: &str) -> Option<usize> {
     let (leaf, under_inbox) = match name.get(..6) {
-        Some(head) if head.eq_ignore_ascii_case("INBOX.") || head.eq_ignore_ascii_case("INBOX/") => {
+        Some(head)
+            if head.eq_ignore_ascii_case("INBOX.") || head.eq_ignore_ascii_case("INBOX/") =>
+        {
             (&name[6..], 1)
         }
         _ => (name, 0),
@@ -336,7 +338,14 @@ mod tests {
         assert_eq!(sent_name_rank("inbox/sent items"), Some(3));
         assert_eq!(sent_name_rank("Envoyés"), Some(6));
         assert_eq!(sent_name_rank("ÉLÉMENTS ENVOYÉS"), Some(8));
-        for other in ["Sent/2025", "Drafts", "INBOX", "Outbox", "Envoyé", "INBOX.Archive"] {
+        for other in [
+            "Sent/2025",
+            "Drafts",
+            "INBOX",
+            "Outbox",
+            "Envoyé",
+            "INBOX.Archive",
+        ] {
             assert_eq!(sent_name_rank(other), None, "{other}");
         }
     }

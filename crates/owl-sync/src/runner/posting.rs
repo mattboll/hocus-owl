@@ -472,7 +472,10 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
                 Looked::Missing
                     if state == OutboxState::Checking && now >= look.since + sched.check_for =>
                 {
-                    tracing::info!(entry = id.0, "not found where it is filed: the user chooses");
+                    tracing::info!(
+                        entry = id.0,
+                        "not found where it is filed: the user chooses"
+                    );
                     looking.remove(&id);
                     move_to(&self.storage, id, OutboxState::NotFound, None).await?;
                 }

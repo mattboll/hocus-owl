@@ -548,7 +548,10 @@ const PLAIN_COPY_REFUSED: &[(&str, &str)] = &[
     ("a1 APPEND \"Sent\" (\\Flagged) {5}\r\n", "APPEND"),
     ("a1 APPEND Sent (\\Seen) {5}\r\n", "APPEND"),
     ("a1 APPEND \"Sent\" (\\Seen) \"tomorrow\" {5}\r\n", "APPEND"),
-    ("a1 APPEND \"Sent\" (\\Seen) \"27-Now-2026 10:00:00 +0100\" {5}\r\n", "APPEND"),
+    (
+        "a1 APPEND \"Sent\" (\\Seen) \"27-Now-2026 10:00:00 +0100\" {5}\r\n",
+        "APPEND",
+    ),
     // Over the limit, empty, or not one synchronising literal.
     ("a1 APPEND \"Sent\" (\\Seen) {65}\r\n", "APPEND"),
     ("a1 APPEND \"Sent\" (\\Seen) {0}\r\n", "APPEND"),

@@ -25,8 +25,8 @@ pub use connect::{Credentials, Server, Timeouts, connect, connect_gestures, prob
 pub use error::{Action, Class, Error, Kind, Result};
 pub use fetch::{Fetched, InternalDate, Item};
 pub use gesture::{
-    Appended, Archive, CopyUid, Created, Deleted, Delta, Flag, GestureSession, Label, Moved,
-    Owned, SentFolder, Stored, uid_set,
+    Appended, Archive, CopyUid, Created, Deleted, Delta, Flag, GestureSession, Label, Moved, Owned,
+    SentFolder, Stored, uid_set,
 };
 pub use guard::{Wire, WireCounts};
 pub use session::{

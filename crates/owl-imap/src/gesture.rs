@@ -1032,10 +1032,7 @@ mod tests {
         let sent = sent_of(&named[..2]).unwrap();
         assert_eq!(sent.wire, "Envoy&AOk-s");
         // A folder that cannot be selected, or with another use, is none.
-        assert_eq!(
-            found(&[inbox.clone(), mailbox("Sent", None, false)]),
-            None
-        );
+        assert_eq!(found(&[inbox.clone(), mailbox("Sent", None, false)]), None);
         assert_eq!(
             found(&[inbox.clone(), mailbox("Sent", Some(Role::Drafts), true)]),
             None
