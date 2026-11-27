@@ -5,7 +5,7 @@
 //! the banner with its actions, the copy panel's note.
 
 use owl_link::{Phase, SyncState, SyncStatus};
-use owl_types::Reason;
+use owl_types::{Reason, SendTrouble};
 use owl_words::when::{self, Moment};
 use owl_words::{Lang, sign_in, state, status};
 
@@ -25,6 +25,10 @@ pub enum AccountState {
     Incomplete,
     /// Up to date, the server's storage over 90 %.
     QuotaHigh,
+    /// Up to date, but its submission server takes nothing: no TLS, no
+    /// sign-in by password, or its certificate refused (opening.md section
+    /// 3.2). What waits in the outbox waits.
+    CannotSend(SendTrouble),
     WaitingToStart,
     Connecting,
     Copying {
@@ -91,6 +95,8 @@ pub enum Action {
     ShowCopy,
     /// The background process's report, on the clipboard.
     CopyReport,
+    /// "Modifier les serveurs": the account's settings, at its servers.
+    EditServers,
 }
 
 /// Which of Gmail's settings.
@@ -115,6 +121,7 @@ impl Action {
             Action::SeeStorage => state::action::SEE_STORAGE,
             Action::ShowCopy => state::action::SHOW_COPY,
             Action::CopyReport => state::action::COPY_REPORT,
+            Action::EditServers => state::action::EDIT_SERVERS,
         };
         text.get(lang)
     }
@@ -130,6 +137,8 @@ pub struct Said<'a> {
     pub gmail: bool,
     /// Its IMAP server's host, for an IMAP account.
     pub host: Option<&'a str>,
+    /// Its submission server, `host:port`, for a plain account.
+    pub smtp: Option<&'a str>,
     /// It signs in through GNOME's accounts, not with a password.
     pub goa: bool,
 }
@@ -147,6 +156,14 @@ impl Said<'_> {
         match self.host {
             Some(host) => host.split(':').next().unwrap_or(host),
             None => "imap.gmail.com",
+        }
+    }
+
+    /// The submission server's host, or "le serveur".
+    fn smtp_host(&self) -> &str {
+        match self.smtp.filter(|s| !s.is_empty()) {
+            Some(smtp) => smtp.rsplit_once(':').map_or(smtp, |(h, _)| h),
+            None => sign_in::service::SERVER.get(self.lang),
         }
     }
 
@@ -209,7 +226,9 @@ impl AccountState {
                 resumes: at(sync.budget.resumes_at.as_ref()),
             },
             (SyncState::UpToDate, _) => {
-                if sync.warnings.iter().any(|w| w == "all_mail_hidden") {
+                if let Some(trouble) = sync.warnings.iter().find_map(|w| SendTrouble::parse(w)) {
+                    AccountState::CannotSend(trouble)
+                } else if sync.warnings.iter().any(|w| w == "all_mail_hidden") {
                     AccountState::Incomplete
                 } else if sync.warnings.iter().any(|w| w == "quota") {
                     AccountState::QuotaHigh
@@ -249,6 +268,7 @@ impl AccountState {
                 (Dot::Good, words(state::UP_TO_DATE))
             }
             AccountState::Incomplete => (Dot::Bad, words(state::INCOMPLETE)),
+            AccountState::CannotSend(_) => (Dot::Bad, words(state::CANNOT_SEND)),
             AccountState::WaitingToStart => (Dot::Waiting, words(state::WAITING_TO_START)),
             AccountState::Connecting => (Dot::Busy, words(state::CONNECTING)),
             AccountState::Copying { percent } => (Dot::Busy, state::copying(lang, percent)),
@@ -279,6 +299,7 @@ impl AccountState {
         matches!(
             self,
             AccountState::Incomplete
+                | AccountState::CannotSend(_)
                 | AccountState::ServerLimit { .. }
                 | AccountState::SignIn(_)
                 | AccountState::Unavailable
@@ -347,6 +368,23 @@ impl AccountState {
                     state::banner::quota_server(lang, name)
                 };
                 (title, vec![gmail_only(Action::SeeStorage)])
+            }
+            AccountState::CannotSend(trouble) => {
+                let host = s.smtp_host();
+                let title = match trouble {
+                    SendTrouble::NoTls => {
+                        state::banner::smtp_no_tls(lang, state::banner::SmtpNoTls { name, host })
+                    }
+                    SendTrouble::NoPlain => state::banner::smtp_no_plain(
+                        lang,
+                        state::banner::SmtpNoPlain { name, host },
+                    ),
+                    SendTrouble::Certificate => state::banner::smtp_certificate(
+                        lang,
+                        state::banner::SmtpCertificate { name, host },
+                    ),
+                };
+                (title, vec![one(Action::EditServers)])
             }
             AccountState::WaitingToStart => (
                 state::banner::waiting_to_start(lang, name),
@@ -581,5 +619,31 @@ mod tests {
             of(SyncState::NeedsSignIn, None),
             AccountState::SignIn(SignIn::Other)
         );
+    }
+
+    #[test]
+    fn a_server_that_takes_nothing_is_said_with_what_mends_it() {
+        let mut up = sync(SyncState::UpToDate, None);
+        up.warnings = vec!["quota".to_owned(), "smtp_no_tls".to_owned()];
+        let state = AccountState::of(&up, &Clock::System);
+        assert_eq!(state, AccountState::CannotSend(SendTrouble::NoTls));
+        assert!(state.needs_user());
+        let said = Said {
+            lang: Lang::French,
+            name: "Club",
+            address: "tresorier@club.example",
+            gmail: false,
+            host: Some("imap.club.example:993"),
+            smtp: Some("smtp.club.example:587"),
+            goa: false,
+        };
+        let banner = state.banner(&said).unwrap();
+        assert_eq!(
+            banner.title,
+            "Club n’envoie rien\u{202F}: smtp.club.example ne propose pas de connexion chiffrée, \
+             et rien ne part sans"
+        );
+        assert_eq!(banner.actions, [(Action::EditServers, true)]);
+        assert_eq!(state.pill(&said).1, "N’envoie rien");
     }
 }

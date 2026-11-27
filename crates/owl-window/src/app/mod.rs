@@ -1008,6 +1008,7 @@ impl Window {
                 let dir = self.paths.store_dir(&account);
                 Task::perform(self.desktop.clone().open_folder(dir), opened)
             }
+            Action::EditServers => Task::done(Message::Sheet(sheets::Msg::OpenServers(account))),
             Action::CopyReport => {
                 let Some(client) = self.link.client() else {
                     return Task::none();
@@ -1065,6 +1066,10 @@ impl Window {
         let settings = self.sheets.settings().is_some();
         let (sheets, ctx) = self.sheets_with_ctx();
         let (task, show) = sheets.update(msg, &ctx);
+        // "Serveurs gardés", said once the sheet's answer came.
+        if let Some((words, line)) = self.sheets.take_told() {
+            self.triage.toast = Some(crate::triage::Toast::new(words, Some(line), Vec::new()));
+        }
         let shown = match show {
             Some((account, Place::Inbox)) => self.select(account),
             // "Voir lesquelles": that list, as the sidebar's place would.

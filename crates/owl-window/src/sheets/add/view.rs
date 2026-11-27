@@ -3,15 +3,15 @@
 use iced::widget::{column, rich_text, row, span, text};
 use iced::{Alignment, Element, Length};
 use owl_link::{AppPassword, DesktopAccount};
-use owl_words::{Lang, account, add as words, sheet, state, window};
+use owl_words::{Lang, account, add as words, sheet, window};
 
 use super::{
-    Add, Added, Before, Finding, Gnome, Imap, Listing, Msg, Naming, Step, Survey, Which,
+    Add, Added, Before, Finding, Gnome, Listing, Mail, Msg, Naming, Step, Survey, Which,
     before_said, kind_words, mails_size, on,
 };
 use crate::app::Message;
 use crate::fonts;
-use crate::sheets::{Msg as SheetMsg, Seen, ids};
+use crate::sheets::{AppPasswords, Msg as SheetMsg, Seen, ids};
 use crate::theme::Look;
 use crate::ui::{self, note::Kind, sheet::Sheet};
 
@@ -57,13 +57,13 @@ impl Add {
         match &self.step {
             Step::Which(which) => self.which(pen, which),
             Step::Gnome(gnome) => gnome_view(pen, gnome),
-            Step::Imap(imap) => imap_view(pen, imap),
+            Step::Mail(mail) => mail_view(pen, mail),
             Step::Naming(naming) => naming_view(pen, naming),
             Step::Before(before) => before_view(pen, see, before),
         }
     }
 
-    /// Step 1: the desktop's accounts, or an IMAP server.
+    /// Step 1: the desktop's accounts, or a mail server.
     fn which<'a>(&'a self, pen: Pen, which: &'a Which) -> Sheet<'a, Message> {
         let Pen { look, lang, .. } = pen;
         let mut s = pen.sheet(self.title().get(lang), 1);
@@ -93,12 +93,10 @@ impl Add {
         s = s.push_maybe(pen.refusal(&which.refusal)).push(ui::choices(
             look,
             self.server_label().get(lang),
-            [
-                ui::choice(look, state::action::IMAP_SERVER.get(lang), false)
-                    .line(words::IMAP_LINE.get(lang))
-                    .on_press(on(Msg::Imap))
-                    .into(),
-            ],
+            [ui::choice(look, words::MAIL_SERVER.get(lang), false)
+                .line(words::MAIL_SERVER_LINE.get(lang))
+                .on_press(on(Msg::MailServer))
+                .into()],
         ));
         if !self.first {
             s = s.action(
@@ -129,54 +127,103 @@ fn gnome_view<'a>(pen: Pen, gnome: &Gnome) -> Sheet<'a, Message> {
         .back(pen.back())
 }
 
-/// Step 1: an IMAP server's address, server and password.
-fn imap_view<'a>(pen: Pen, imap: &'a Imap) -> Sheet<'a, Message> {
+/// Step 1: "Un serveur de courrier" (opening.md section 3.3): the address
+/// and the password asked; the provider's app password said; both servers
+/// found, or behind "Modifier", as fields with the name it signs in with;
+/// Outlook's refusal in their place.
+fn mail_view<'a>(pen: Pen, mail: &'a Mail) -> Sheet<'a, Message> {
     let Pen { look, lang, .. } = pen;
-    let hint = match &imap.finding {
-        Finding::Idle => None,
-        Finding::Asking => Some(words::FINDING),
-        Finding::Found(found) if imap.edited && imap.server != found.server => None,
-        Finding::Found(found) if found.answered => Some(words::FOUND),
-        Finding::Found(_) => Some(words::FOUND_SILENT),
-    };
-    let mut server = ui::field(look, words::SERVER.get(lang), &imap.server)
-        .id(ids::server())
-        .on_input(|s| on(Msg::Server(s)));
-    if let Some(hint) = hint {
-        server = server.hint(hint.get(lang));
-    }
     let mut s = pen
-        .sheet(state::action::IMAP_SERVER.get(lang), 1)
+        .sheet(words::MAIL_SERVER.get(lang), 1)
         .push(
-            ui::field(look, words::ADDRESS.get(lang), &imap.address)
+            ui::field(look, words::ADDRESS.get(lang), &mail.address)
                 .id(ids::address())
                 .on_input(|a| on(Msg::Address(a)))
                 .on_submit(on(Msg::FindNow)),
         )
-        .push(server)
         .push(
-            ui::field(look, words::PASSWORD.get(lang), imap.password.expose())
+            ui::field(look, words::PASSWORD.get(lang), mail.password.expose())
                 .password()
                 .id(ids::password())
+                .hint(words::PASSWORD_KEPT.get(lang))
                 .on_input(|p| on(Msg::Password(AppPassword::new(p))))
                 .on_submit(on(Msg::SignIn)),
         );
     // One statement, one action: a refusal asking for an app password
     // carries "Le créer" in place of the line.
-    match &imap.refusal {
-        Some(case) if imap.create => s = s.push(create_refusal(look, lang, case)),
-        said => {
-            if imap.gmail() {
-                s = s.push(gmail_note(look, lang));
-            }
-            s = s.push_maybe(pen.refusal(said));
+    let create = mail.refusal.is_some() && mail.create;
+    if !create && let Some(provider) = mail.app_passwords() {
+        s = s.push(app_password_note(look, lang, provider));
+    }
+    match &mail.finding {
+        Finding::Microsoft(domain) => {
+            s = s.push(ui::note(
+                look,
+                Kind::Refused,
+                words::microsoft(lang, domain),
+            ));
         }
+        _ if mail.editing => {
+            s = s
+                .push(
+                    ui::field(look, words::IMAP_SERVER.get(lang), &mail.imap)
+                        .id(ids::server())
+                        .on_input(|i| on(Msg::Imap(i))),
+                )
+                .push(
+                    ui::field(look, words::SMTP_SERVER.get(lang), &mail.smtp)
+                        .id(ids::smtp())
+                        .on_input(|i| on(Msg::Smtp(i))),
+                )
+                .push(
+                    ui::field(look, words::USER.get(lang), mail.user_shown())
+                        .id(ids::user())
+                        .on_input(|u| on(Msg::User(u)))
+                        .on_submit(on(Msg::SignIn)),
+                );
+        }
+        Finding::Asking => {
+            s = s.push(
+                ui::labelled(
+                    look,
+                    words::SERVERS.get(lang),
+                    ui::text("…").color(look.t.faint),
+                )
+                .hint(words::FINDING.get(lang)),
+            );
+        }
+        Finding::Found(_) => {
+            let mut servers = row![ui::path(look, imap_host(&mail.imap))]
+                .spacing(6)
+                .align_y(Alignment::Center);
+            if !mail.smtp.is_empty() {
+                servers = servers
+                    .push(text("·").size(13.0).color(look.t.text2))
+                    .push(ui::path(look, mail.smtp.clone()));
+            }
+            servers = servers.push(ui::link(look, words::EDIT.get(lang)).on_press(on(Msg::Edit)));
+            let mut found = ui::labelled(look, words::SERVERS.get(lang), servers.wrap());
+            if let Some(said) = mail.found_said(lang) {
+                found = found.hint(said);
+            }
+            s = s.push(found);
+        }
+        Finding::Idle | Finding::Failed => {}
+    }
+    match &mail.refusal {
+        Some(case) if mail.create => s = s.push(create_refusal(look, lang, case)),
+        said => s = s.push_maybe(pen.refusal(said)),
     }
     let mut sign_in = ui::button(look, sheet::SIGN_IN.get(lang)).primary();
-    if imap.can_sign_in() {
+    if mail.can_sign_in() {
         sign_in = sign_in.on_press(on(Msg::SignIn));
     }
     s.back(pen.back()).action(sign_in)
+}
+
+/// An IMAP server as the sheet names it: its port when not IMAP's own.
+fn imap_host(imap: &str) -> String {
+    imap.strip_suffix(":993").unwrap_or(imap).to_owned()
 }
 
 /// Step 2: its name, colour and presence, while it is surveyed.
@@ -267,14 +314,16 @@ fn desktop_row<'a>(
     card.into()
 }
 
-/// "Gmail demande un mot de passe d'application… Le créer", the link in
-/// the line.
-fn gmail_note<'a>(look: Look, lang: Lang) -> Element<'a, Message> {
+/// "Fastmail demande un mot de passe d'application… Le créer", Gmail's
+/// with its 2-Step Verification first, the link in the line.
+fn app_password_note<'a>(look: Look, lang: Lang, provider: AppPasswords) -> Element<'a, Message> {
     let t = look.t;
+    let said = match provider {
+        AppPasswords::Google => words::GMAIL_APP_PASSWORD.get(lang).to_owned(),
+        other => words::app_password(lang, other.name()),
+    };
     rich_text([
-        span(format!("{} ", words::GMAIL_APP_PASSWORD.get(lang)))
-            .font(fonts::MANROPE)
-            .color(t.text2),
+        span(format!("{said} ")).font(fonts::MANROPE).color(t.text2),
         span(words::CREATE_IT.get(lang))
             .font(fonts::MANROPE_BOLD)
             .color(look.accent.text)

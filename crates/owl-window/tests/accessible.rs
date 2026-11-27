@@ -273,7 +273,7 @@ async fn sheets_are_modal_dialogs_and_a_screen_reader_presses_their_buttons() {
     assert!(!window.sheets().is_open());
 
     // Adding an account: the first step, its choices and buttons; the
-    // IMAP server's pressed through the tree, the next step's fields.
+    // mail server's pressed through the tree, the next step's fields.
     let task = window.update(Message::Sheet(sheets::Msg::OpenAdd));
     run(&mut window, task).await;
     let (tree, acts) = window.accessible();
@@ -281,17 +281,17 @@ async fn sheets_are_modal_dialogs_and_a_screen_reader_presses_their_buttons() {
     assert_eq!(add.role, Role::Dialog);
     assert_eq!(add.name, "Ajouter un autre compte");
     assert_eq!(add.description.as_deref(), Some("1 sur 3"));
-    let imap = acts
+    let mail_server = acts
         .on
         .iter()
-        .find(|(k, _)| k == "add:imap")
+        .find(|(k, _)| k == "add:mail-server")
         .map(|(_, m)| m.clone())
-        .expect("the IMAP server's choice");
-    let task = window.update(imap);
+        .expect("the mail server's choice");
+    let task = window.update(mail_server);
     run(&mut window, task).await;
     let (tree, _) = window.accessible();
     let add = find(&tree, "add");
-    assert_eq!(add.name, "Un serveur IMAP");
+    assert_eq!(add.name, "Un serveur de courrier");
     assert_eq!(find(&tree, "add:address").role, Role::TextField);
     let password = find(&tree, "add:password");
     assert_eq!(

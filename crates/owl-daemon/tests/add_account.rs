@@ -6,15 +6,18 @@
 //! and copy nothing before `start_copy`; no password in logs or the
 //! configuration; a missing GNOME account says what to do. The window's
 //! way (`try_sign_in`, then `add_account` from its attempt) is
-//! `window::`'s.
+//! `window::`'s, but for a plain account's submission server and user,
+//! kept as tried (opening.md section 3.3).
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use owl_bench::{FakeGoa, Gmail, GoaAccount, Locale, Proxy};
-use owl_config::{Presence, SignInMethod};
-use owl_link::{AddAccountAnswer, AppPassword, CallError, Client, Problem};
+use owl_bench::{Act, FakeGoa, Gmail, GoaAccount, Locale, Proxy, Smtp, SmtpSetup, Step};
+use owl_config::{Presence, SignInMethod, SmtpTls};
+use owl_link::{
+    AddAccount, AddAccountAnswer, AppPassword, CallError, Client, Problem, Request, TrySignInAnswer,
+};
 use owl_secrets::{Keyring, Secret};
 use owl_types::Origin;
 use rustix::process::{Pid, Signal, kill_process};
@@ -283,4 +286,125 @@ async fn reading_the_configuration_again_while_adding_opens_the_store_once() {
     assert_eq!(opened, 1, "{log}");
     let status = client.status().await.unwrap();
     assert_eq!(status.accounts.len(), 1, "{log}");
+}
+
+/// `try_sign_in` for a plain server, the window's way.
+fn plain(address: &str, smtp: Option<&str>) -> Request {
+    let domain = address.rsplit_once('@').map_or("", |(_, d)| d);
+    Request::TrySignIn {
+        address: address.to_owned(),
+        sign_in: SignInMethod::AppPassword,
+        goa_account: None,
+        server: Some(format!("imap.{domain}:993")),
+        app_password: Some(AppPassword::new(owl_bench::PASSWORD)),
+        smtp: smtp.map(str::to_owned),
+        smtp_tls: smtp.map(|_| SmtpTls::Starttls),
+        user: Some(owl_bench::USER.to_owned()),
+    }
+}
+
+/// A plain account added the window's way (opening.md section 3.3): its
+/// submission server tried before the attempt is held, refused in words
+/// when it offers no TLS, nothing written then; kept with how its TLS
+/// begins, and the name it signs in with, once added; with none given,
+/// the one found from the address (the IMAP host's `smtp.` on 465, then
+/// 587), as `find_server` finds it.
+#[tokio::test]
+async fn a_plain_account_keeps_its_submission_server_and_its_user() {
+    let bench = Bench::new();
+    let keyring = bench.sandbox.keyring().await;
+    let bus = keyring.bus();
+    let dovecot = bench.sandbox.dovecot();
+    let dns = bench.sandbox.root().join("dns.json");
+    std::fs::write(&dns, r#"{"mx": {"club.example": ["mx.club.example."]}}"#).unwrap();
+    let smtp = Smtp::start(SmtpSetup {
+        tls: owl_bench::SmtpTls::StartTls,
+        ..SmtpSetup::default()
+    });
+    let certificate = bench.sandbox.root().join("smtp.der");
+    std::fs::write(&certificate, smtp.certificate_der()).unwrap();
+    let (imap, submission) = (dovecot.addr().to_string(), smtp.addr().to_string());
+    let daemon = bench
+        .start_with(&[
+            ("DBUS_SESSION_BUS_ADDRESS", bus.address()),
+            ("OWL_TEST_DNS", dns.to_str().unwrap()),
+            ("OWL_TEST_IMAP", &imap),
+            ("OWL_TEST_SMTP", &submission),
+            ("OWL_TEST_SMTP_CERT", certificate.to_str().unwrap()),
+        ])
+        .await;
+    let window = daemon.connect(Origin::Window, None).await;
+
+    // No STARTTLS on 587, then no TLS from the first byte either: refused,
+    // nothing written.
+    smtp.script(
+        Step::Ehlo,
+        Act::Answer("250-owl-bench at your service\r\n250 AUTH PLAIN".to_owned()),
+    );
+    let refused = match window
+        .call(plain(
+            "tresorier@club.example",
+            Some("smtp.club.example:587"),
+        ))
+        .await
+    {
+        Err(CallError::Answer(problem)) => problem,
+        other => panic!("not refused: {other:?}\n{}", daemon.log()),
+    };
+    assert_eq!(refused.code, "smtp_no_tls", "{refused}");
+    assert!(refused.words.contains("smtp.club.example:587"), "{refused}");
+    assert_eq!(config(&bench), "");
+
+    // Offered: kept, with its TLS and the user.
+    let tried: TrySignInAnswer = window
+        .typed(plain(
+            "tresorier@club.example",
+            Some("smtp.club.example:587"),
+        ))
+        .await
+        .unwrap_or_else(|e| panic!("refused: {e}\n{}", daemon.log()));
+    let added: AddAccountAnswer = window
+        .typed(Request::AddAccount(AddAccount::Attempt {
+            attempt: tried.attempt,
+            name: "Club".to_owned(),
+            colour: None,
+            presence: Presence::Window,
+        }))
+        .await
+        .unwrap();
+    assert_eq!(added.account, id("club"));
+    let written = config(&bench);
+    for line in [
+        "provider = \"imap\"",
+        "imap = \"imap.club.example:993\"",
+        "smtp = \"smtp.club.example:587\"",
+        "smtp-tls = \"starttls\"",
+        "user = \"owl\"",
+    ] {
+        assert!(written.contains(line), "{line}\n{written}");
+    }
+
+    // None given: found from the address, 465 tried first.
+    let tried: TrySignInAnswer = window
+        .typed(plain("ada@elsewhere.example", None))
+        .await
+        .unwrap_or_else(|e| panic!("refused: {e}\n{}", daemon.log()));
+    let _: AddAccountAnswer = window
+        .typed(Request::AddAccount(AddAccount::Attempt {
+            attempt: tried.attempt,
+            name: "Ailleurs".to_owned(),
+            colour: None,
+            presence: Presence::Window,
+        }))
+        .await
+        .unwrap();
+    let written = config(&bench);
+    assert!(
+        written.contains("smtp = \"smtp.elsewhere.example:587\"")
+            && written.matches("smtp-tls = \"starttls\"").count() == 2,
+        "{written}"
+    );
+    assert!(!smtp.lines().iter().any(|l| l.line.starts_with("AUTH")));
+    assert!(!daemon.log().contains(owl_bench::PASSWORD));
+    daemon.stop().await;
 }

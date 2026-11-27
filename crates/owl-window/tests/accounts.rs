@@ -247,8 +247,8 @@ async fn an_imap_server_found_refused_then_added_and_a_second_closed_at_step_2()
     })
     .await;
     assert!(!w.shows(words::DESKTOP.get(FR)));
-    w.click(state::action::IMAP_SERVER.get(FR));
-    assert_eq!(add_at(&w.window), Some(At::Imap));
+    w.click(words::MAIL_SERVER_LINE.get(FR));
+    assert_eq!(add_at(&w.window), Some(At::MailServer));
 
     // The server found from the address; Gmail's app password said.
     w.type_into(ids::address(), ADA);
@@ -256,7 +256,13 @@ async fn an_imap_server_found_refused_then_added_and_a_second_closed_at_step_2()
         w.sheets().add().and_then(add::Add::server) == Some("imap.gmail.com:993")
     })
     .await;
-    assert!(w.shows(words::FOUND.get(FR)));
+    // Both servers shown, Gmail's own submission server beside its IMAP.
+    assert!(w.shows(words::SERVERS.get(FR)));
+    assert!(w.shows("imap.gmail.com"));
+    assert_eq!(
+        w.window.sheets().add().and_then(add::Add::smtp),
+        Some("smtp.gmail.com:465")
+    );
     let password = |w: &mut Driven, text: &str| {
         w.update(Message::Sheet(Msg::Add(add::Msg::Password(
             AppPassword::new(""),
@@ -322,7 +328,7 @@ async fn an_imap_server_found_refused_then_added_and_a_second_closed_at_step_2()
     w.until("the add sheet", |w| shows(w, words::TITLE.get(FR)))
         .await;
     assert!(w.shows(sheet::CANCEL.get(FR)));
-    w.click(state::action::IMAP_SERVER.get(FR));
+    w.click(words::MAIL_SERVER_LINE.get(FR));
     w.type_into(ids::address(), BRUNO);
     w.update(Message::Sheet(Msg::Add(add::Msg::FindNow)));
     w.until("the server found", |w| {

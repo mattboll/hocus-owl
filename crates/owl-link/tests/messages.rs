@@ -77,6 +77,9 @@ fn requests() -> Vec<Request> {
             goa_account: None,
             server: Some("imap.example.net:993".to_owned()),
             app_password: Some(AppPassword::new("abcd efgh ijkl mnop")),
+            smtp: Some("smtp.example.net:587".to_owned()),
+            smtp_tls: Some(owl_config::SmtpTls::Starttls),
+            user: Some("ada".to_owned()),
         },
         Request::ForgetAttempt { attempt: 3 },
         Request::AddAccount(AddAccount::Attempt {
@@ -95,6 +98,26 @@ fn requests() -> Vec<Request> {
             agents_do: None,
             archive_folder: None,
             display_name: None,
+            imap: None,
+            smtp: None,
+            smtp_tls: None,
+            user: None,
+        },
+        // Sprint 9's: "Modifier les serveurs" (opening.md section 3.3).
+        Request::SetAccount {
+            account: account("club"),
+            name: None,
+            colour: None,
+            presence: None,
+            set_apart_secrets: None,
+            set_apart_confidential: None,
+            agents_do: None,
+            archive_folder: None,
+            display_name: None,
+            imap: Some("imap.fastmail.com:993".to_owned()),
+            smtp: Some(String::new()),
+            smtp_tls: None,
+            user: Some("tresorier@club.example".to_owned()),
         },
         // Sprint 6's (triage.md, section 12).
         Request::Gesture {
@@ -138,6 +161,10 @@ fn requests() -> Vec<Request> {
             agents_do: Some(AgentsDo::Tidy),
             archive_folder: Some("Archives".to_owned()),
             display_name: Some("Ada Lovelace".to_owned()),
+            imap: None,
+            smtp: None,
+            smtp_tls: None,
+            user: None,
         },
         Request::RemoveAccount {
             account: account("perso"),
@@ -419,6 +446,7 @@ fn every_server_line_reads_back() {
             state: OutboxState::Held,
             hold_ms: Some(10_000),
             words: None,
+            sent_copy: Some(owl_types::SentCopy::Pending),
         }))),
         ServerLine::Event(Event::Show {
             account: None,

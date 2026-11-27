@@ -11,8 +11,8 @@ use owl_types::{AccountId, Reason};
 use owl_words::{Lang, add as words, reconnect, sheet, state};
 
 use super::{
-    Answer, Ask, Ctx, Effect, Msg as SheetMsg, Outside, Seen, Signing, button_described,
-    field_described, ids, note_described, refused,
+    Answer, AppPasswords, Ask, Ctx, Effect, Msg as SheetMsg, Outside, Seen, Signing,
+    button_described, field_described, ids, note_described, refused,
 };
 use crate::a11y::{Acts, Node, Role};
 use crate::app::Message;
@@ -139,6 +139,7 @@ impl Reconnect {
         Signing {
             address: &self.address,
             server: self.server.as_deref(),
+            smtp: None,
             gmail: self.gmail,
         }
     }
@@ -167,7 +168,13 @@ impl Reconnect {
                 *refusal = None;
                 Effect::None
             }
-            (Msg::CreateAppPassword, Step::Password { .. }) => Effect::Start(Outside::AppPasswords),
+            (Msg::CreateAppPassword, Step::Password { .. }) => {
+                let provider =
+                    AppPasswords::of(self.server.as_deref().unwrap_or_default(), &self.address);
+                Effect::Start(Outside::AppPasswords(
+                    provider.unwrap_or(AppPasswords::Google),
+                ))
+            }
             (
                 Msg::SignIn,
                 Step::Password {
@@ -239,7 +246,7 @@ impl Reconnect {
             Answer::Opened(outside, Err(_)) => {
                 let words = match outside {
                     Outside::OnlineAccounts => words::GOA_NOT_OPENED,
-                    Outside::AppPasswords => words::BROWSER_NOT_OPENED,
+                    Outside::AppPasswords(_) => words::BROWSER_NOT_OPENED,
                 };
                 if let Step::Waiting { refusal, .. } | Step::Password { refusal, .. } =
                     &mut self.step

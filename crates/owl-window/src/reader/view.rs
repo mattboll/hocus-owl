@@ -37,7 +37,7 @@ pub struct Cx<'a> {
     /// Transférer, "Répondre à <prénom>…".
     pub writes: bool,
     /// A reply of the conversation on its way: "Ta réponse · <état>".
-    pub going: Option<owl_types::OutboxState>,
+    pub going: Option<crate::sending::Going>,
 }
 
 impl Cx<'_> {
@@ -131,12 +131,12 @@ impl Reader {
         content = content.push(ui::message_head::divider(cx.look));
         if let Some(below) = below {
             content = content.push(container(below).padding(Padding::default().top(20.0)));
-        } else if let Some(state) = cx.going.filter(|s| *s != owl_types::OutboxState::Held) {
+        } else if let Some(going) = cx.going.filter(|g| g.state != owl_types::OutboxState::Held) {
             content = content.push(
                 container(ui::reply::pending(
                     cx.look,
                     owl_words::outbox::YOUR_REPLY.get(cx.lang),
-                    crate::sending::short(cx.lang, state),
+                    crate::sending::short(cx.lang, going),
                 ))
                 .padding(Padding::default().top(14.0).left(INDENT)),
             );
@@ -946,6 +946,7 @@ fn headers_only<'a>(cx: Cx<'a>, mail: &'a Mail) -> Element<'a, Msg> {
                 address: cx.address().unwrap_or_default(),
                 gmail: cx.gmail(),
                 host: settings.and_then(|s| s.server.as_deref()),
+                smtp: settings.map(|s| s.smtp.as_str()),
                 goa: settings.is_some_and(|s| s.sign_in == owl_config::SignInMethod::Goa),
             };
             let (_, words) = state.pill(&said);

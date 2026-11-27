@@ -884,7 +884,7 @@ mod sheets {
     }
 
     fn imap(window: &mut Window, address: &str, server: &str, by: FoundBy) {
-        sheet(window, Msg::Add(add::Msg::Imap));
+        sheet(window, Msg::Add(add::Msg::MailServer));
         sheet(window, Msg::Add(add::Msg::Address(address.to_owned())));
         answer(
             window,
@@ -894,6 +894,7 @@ mod sheets {
                     server: server.to_owned(),
                     found_by: by,
                     answered: true,
+                    smtp: None,
                 }),
             ),
         );
@@ -1278,7 +1279,10 @@ mod settings {
                 // Léo, on its school's server: where Ranger puts its mail.
                 let mut w = window(lang, scheme, true);
                 open(&mut w, "leo");
-                answer(&mut w, Answer::ArchiveFolder(id("leo"), None));
+                answer(
+                    &mut w,
+                    Answer::Folders(id("leo"), owl_window::sheets::Folders::default()),
+                );
                 shot("server-archive", &w);
 
                 // Removing Travail (GNOME's): kept, then erased.
@@ -2970,6 +2974,7 @@ async fn the_places_of_writing() {
                         state,
                         hold_ms: (state == OutboxState::Held).then_some(10_000),
                         words: words.map(str::to_owned),
+                        sent_copy: None,
                     },
                 )))))
             };
@@ -3130,6 +3135,7 @@ async fn what_a_notification_opens() {
                         draft: reply.0,
                         state: OutboxState::Rejected,
                         hold_ms: None,
+                        sent_copy: None,
                         words: Some(
                             "550 5.1.1 The email account that you tried to reach does not exist."
                                 .to_owned(),

@@ -656,7 +656,10 @@ fn a_send_stuck_is_told_once_per_state_it_reaches() {
         .outbox_move(uncertain, OutboxState::Queued, None)
         .unwrap();
     let open = [(uncertain, OutboxState::Unknown)];
-    assert_eq!(store.take_stuck_sends(1000, &open).unwrap().done, [uncertain]);
+    assert_eq!(
+        store.take_stuck_sends(1000, &open).unwrap().done,
+        [uncertain]
+    );
 }
 
 /// An agent's record cannot hold a discard: refused, nothing recorded, the

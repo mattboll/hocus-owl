@@ -40,6 +40,7 @@ impl Settings {
             At::Remove { keep } => self.removing(&looks, settings, keep),
             At::Kept => self.kept(&looks, settings),
             At::Erase => self.erasing(&looks),
+            At::Servers => self.servers_step(&looks),
         })
     }
 
@@ -88,7 +89,7 @@ impl Settings {
             s = s.push_maybe(self.refused(looks, Part::Do));
         }
         if let Some(folder) = self.archive_folder(settings) {
-            s = s.push(archive_in(looks, folder));
+            s = s.push(archive_in(looks, folder, self.sent_folder(settings)));
         }
         if rights.agents_read == AgentsRead::AllButSetApart {
             s = self.set_apart(s, looks, settings);
@@ -160,10 +161,29 @@ impl Settings {
                 AccountState::of(sync, &see.around.clock).pill(&sidebar::said(lang, rights));
             top = top.push(ui::pill(look, dot, words));
         }
-        top = top.push(Space::new().width(Length::Fill)).push(
+        top = top.push(Space::new().width(Length::Fill));
+        if !looks.gmail {
+            top = top.push(
+                ui::link(look, state::action::EDIT_SERVERS.get(lang))
+                    .on_press(on(Msg::EditServers)),
+            );
+        }
+        top = top.push(
             ui::link(look, state::action::SIGN_IN_AGAIN.get(lang)).on_press(on(Msg::Reconnect)),
         );
-        let mut line = sign_in_words(settings, looks.gmail).get(lang).to_owned();
+        // A plain server's: its servers first (opening.md section 3.3).
+        let mut line = String::new();
+        if !looks.gmail {
+            if let Some(imap) = &settings.server {
+                line.push_str(imap.strip_suffix(":993").unwrap_or(imap));
+                line.push_str(" · ");
+            }
+            if !settings.smtp.is_empty() {
+                line.push_str(&settings.smtp);
+                line.push_str(" · ");
+            }
+        }
+        line.push_str(sign_in_words(settings, looks.gmail).get(lang));
         if let Some((messages, bytes)) = self.size {
             line.push_str(" · ");
             line.push_str(&add::mails_size(lang, messages, bytes));
@@ -319,6 +339,39 @@ impl Settings {
         )
     }
 
+    /// "Les serveurs de <compte>": the three fields, tried before they are
+    /// kept.
+    fn servers_step<'a>(&'a self, looks: &Looks<'_>) -> Sheet<'a, Message> {
+        let (look, lang) = (looks.look, looks.lang);
+        let servers = &self.servers;
+        let mut s = ui::sheet(look, words::servers_title(lang, looks.name))
+            .push(
+                ui::field(look, owl_words::add::IMAP_SERVER.get(lang), &servers.imap)
+                    .id(ids::settings_imap())
+                    .on_input(move |i| on(Msg::Imap(i))),
+            )
+            .push(
+                ui::field(look, owl_words::add::SMTP_SERVER.get(lang), &servers.smtp)
+                    .id(ids::settings_smtp())
+                    .placeholder(owl_words::add::SERVERS_FOUND.get(lang))
+                    .on_input(move |i| on(Msg::Smtp(i))),
+            )
+            .push(
+                ui::field(look, owl_words::add::USER.get(lang), &servers.user)
+                    .id(ids::settings_user())
+                    .on_input(move |u| on(Msg::User(u)))
+                    .on_submit(on(Msg::KeepServers)),
+            );
+        s = s.push_maybe(self.refused(looks, Part::Servers));
+        let mut keep = ui::button(look, words::TRY_AND_KEEP.get(lang)).primary();
+        let mut cancel = ui::button(look, sheet::CANCEL.get(lang));
+        if !servers.trying {
+            keep = keep.on_press(on(Msg::KeepServers));
+            cancel = cancel.on_press(on(Msg::Back));
+        }
+        s.action(cancel).action(keep)
+    }
+
     fn erasing<'a>(&self, looks: &Looks<'_>) -> Sheet<'a, Message> {
         let (look, lang) = (looks.look, looks.lang);
         let mut s = ui::sheet(look, words::erase_title(lang, looks.name)).push(ui::facts(
@@ -375,17 +428,27 @@ fn note2<'a>(look: Look, words: impl Into<String>) -> Element<'a, Message> {
         .into()
 }
 
-/// "Ranger", and where it puts a plain server's mail.
-fn archive_in<'a>(looks: &Looks<'_>, folder: String) -> Element<'a, Message> {
+/// "Ranger", where it puts a plain server's mail, and where its sent
+/// mail's copy goes, once read (opening.md section 3.3).
+fn archive_in<'a>(
+    looks: &Looks<'_>,
+    folder: String,
+    sent: Option<Option<String>>,
+) -> Element<'a, Message> {
     let (look, lang) = (looks.look, looks.lang);
-    column![
+    let mut said = column![
         ui::text(words::ARCHIVE.get(lang))
             .size(12.5)
             .font(fonts::MANROPE_BOLD)
             .color(look.t.dim),
         note2(look, words::archive_in(lang, folder)),
-    ]
-    .into()
+    ];
+    match sent {
+        Some(Some(sent)) => said = said.push(note2(look, words::sent_in(lang, sent))),
+        Some(None) => said = said.push(note2(look, words::SENT_NOWHERE.get(lang))),
+        None => {}
+    }
+    said.into()
 }
 
 /// "Dans Travail, 4 conversations sont mises à part : …", and "Voir

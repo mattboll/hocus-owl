@@ -192,10 +192,10 @@ impl Reader {
         }
         // Under the last mail: the reply on its way, else the reply's
         // field (writing.md, sections 6 and 8).
-        if let Some(state) = cx.going.filter(|s| *s != owl_types::OutboxState::Held) {
+        if let Some(going) = cx.going.filter(|g| g.state != owl_types::OutboxState::Held) {
             let words = join(&[
                 owl_words::outbox::YOUR_REPLY.get(lang),
-                crate::sending::short(lang, state),
+                crate::sending::short(lang, going),
             ]);
             reader = reader.child(Node::new("reader:going", Role::Status, words).polite());
         } else if let Some(name) = self.reply_to(cx) {

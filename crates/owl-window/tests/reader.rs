@@ -577,6 +577,9 @@ async fn a_header_only_message_is_copied_now_and_drawn_whole() {
             goa_account: Some(GOA.to_owned()),
             server: None,
             app_password: None,
+            smtp: None,
+            smtp_tls: None,
+            user: None,
         })
         .await
         .unwrap();

@@ -72,6 +72,7 @@ pub fn moved(entry: i64, state: OutboxState, words: Option<&str>) -> Message {
             state,
             hold_ms: (state == OutboxState::Held).then_some(10_000),
             words: words.map(str::to_owned),
+            sent_copy: None,
         },
     )))))
 }

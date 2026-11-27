@@ -7,7 +7,7 @@ use owl_types::{DraftId, DraftMode};
 use owl_words::{drafts as words, list, sidebar};
 
 use super::view::{Cx, short};
-use super::{Msg, Sending};
+use super::{Going, Msg, Sending};
 use crate::a11y::{Acts, Node, Role, join};
 
 impl Sending {
@@ -106,7 +106,13 @@ impl Sending {
                     join(&[
                         &list::to(lang, &entry.to),
                         &entry.subject,
-                        short(lang, entry.state),
+                        short(
+                            lang,
+                            Going {
+                                state: entry.state,
+                                sent_copy: entry.sent_copy,
+                            },
+                        ),
                     ]),
                 )
                 .set(n + 1, count),

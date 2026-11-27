@@ -3,7 +3,7 @@
 //! report. The background process writes every setting; these say what it
 //! now holds, never the window's guess.
 
-use owl_config::{Colour, Presence, Provider, SignInMethod};
+use owl_config::{Colour, Presence, Provider, SignInMethod, SmtpTls};
 use owl_types::AccountId;
 use serde::{Deserialize, Serialize};
 
@@ -11,6 +11,10 @@ use crate::message::{CopyFacts, Problem};
 
 fn is_false(b: &bool) -> bool {
     !*b
+}
+
+fn is_by_port(tls: &SmtpTls) -> bool {
+    *tls == SmtpTls::ByPort
 }
 
 /// An account's settings, for the user's programs (never an agent's):
@@ -28,6 +32,16 @@ pub struct AccountSettings {
     /// `host:port`, for an IMAP server's account.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub server: Option<String>,
+    /// Its submission server, `host:port`, for a plain account; empty, it
+    /// sends nothing.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub smtp: String,
+    /// How `smtp`'s TLS begins, as kept.
+    #[serde(default, skip_serializing_if = "is_by_port")]
+    pub smtp_tls: SmtpTls,
+    /// The name it signs in with, when not its address.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub user: String,
     /// Removed, its copy kept: read-only, never connected.
     #[serde(default, skip_serializing_if = "is_false")]
     pub kept: bool,
@@ -71,28 +85,45 @@ pub enum GoogleKind {
     Workspace,
 }
 
-/// `find_server`'s answer: the candidate, how it was found, and whether
-/// it answered (TLS, then `CAPABILITY`).
+/// `find_server`'s answer: the IMAP candidate, how it was found, and
+/// whether it answered (TLS, then `CAPABILITY`); the submission server
+/// beside it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FoundServer {
     /// `host:port`.
     pub server: String,
     pub found_by: FoundBy,
     pub answered: bool,
+    /// The submission server (opening.md section 3.3).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub smtp: Option<FoundSmtp>,
 }
 
-/// How a server was found from an address (section 8), in the order they
-/// are tried.
+/// The submission server found from an address: the first candidate that
+/// answered (TLS, then `EHLO`), else the first one tried.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FoundSmtp {
+    /// `host:port`.
+    pub server: String,
+    /// How its TLS begins.
+    pub tls: SmtpTls,
+    pub found_by: FoundBy,
+    pub answered: bool,
+}
+
+/// How a server was found from an address (window-reading.md section 8,
+/// opening.md section 3.3), in the order they are tried.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum FoundBy {
     /// `gmail.com`, `googlemail.com`.
     Gmail,
-    /// DNS SRV `_imaps._tcp` (RFC 6186).
+    /// DNS SRV (RFC 6186, RFC 8314): `_imaps._tcp`; `_submissions._tcp`,
+    /// then `_submission._tcp`.
     Srv,
     /// The domain's mail goes to Google: Google Workspace.
     Mx,
-    /// `imap.<domain>:993`.
+    /// `imap.<domain>:993`; the IMAP host's `smtp.` on 465, then 587.
     Guess,
 }
 

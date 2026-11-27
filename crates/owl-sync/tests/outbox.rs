@@ -1521,7 +1521,10 @@ async fn plain_a_server_without_tls_or_plain_is_said_and_nothing_goes() {
         .unwrap();
     assert_eq!(state_of(&*storage, sent.entry).await, OutboxState::Queued);
     let lines = smtp.lines();
-    assert!(lines.iter().all(|l| l.line == "EHLO [127.0.0.1]"), "{lines:?}");
+    assert!(
+        lines.iter().all(|l| l.line == "EHLO [127.0.0.1]"),
+        "{lines:?}"
+    );
     running.stop().await;
 
     // STARTTLS, but no PLAIN once TLS is up, a few times: said, never an

@@ -384,7 +384,10 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
         self.trouble.send_if_modified(|now| {
             let changed = *now != trouble;
             if changed {
-                tracing::info!(trouble = trouble.map(SendTrouble::as_str), "the submission server");
+                tracing::info!(
+                    trouble = trouble.map(SendTrouble::as_str),
+                    "the submission server"
+                );
                 *now = trouble;
             }
             changed

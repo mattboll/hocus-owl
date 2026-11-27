@@ -20,7 +20,7 @@ use owl_window::reader::{self, Key};
 use owl_window::sheets::add::{self, At};
 use owl_window::sheets::{Msg, ids, settings};
 use owl_window::{search, sidebar};
-use owl_words::{Lang, add as words, sheet, state};
+use owl_words::{Lang, add as words, sheet};
 
 use crate::common::{Bench, add_at, id};
 use crate::driven::{Driven, shows};
@@ -130,7 +130,7 @@ async fn every_flow_of_the_window_leaves_the_server_as_it_was() {
     w.update(Message::Sheet(Msg::OpenAdd));
     w.until("the add sheet", |w| add_at(w) == Some(At::Which))
         .await;
-    w.click(state::action::IMAP_SERVER.get(FR));
+    w.click(words::MAIL_SERVER_LINE.get(FR));
     w.type_into(ids::address(), PERSO);
     w.until("the server found", |w| {
         w.sheets()
