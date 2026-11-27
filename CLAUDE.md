@@ -264,7 +264,8 @@ session for one outbox record (TLS from the first byte, `Server::gmail()`,
 port)` picks STARTTLS on 587; `.trusting(der)` or
 `.standing_in(addr, der)` in tests; `AUTH XOAUTH2` or `PLAIN`, only as
 `EHLO` offers it, else `Kind::NoMechanism`; a 587 without STARTTLS is
-`Kind::NoStartTls`, nothing after `EHLO`), lettre's
+`Kind::NoStartTls`, nothing after `EHLO`; `Error::trouble` names what a
+server that answered lacks, `owl_types::SendTrouble`), lettre's
 `AsyncSmtpConnection` over our own stream (the STARTTLS handshake ours,
 under lettre), its steps driven one by one
 (`mail`, `rcpt`, `data`, `message`, `quit`; `raw` for its own tests). Its
@@ -272,8 +273,12 @@ guard (`owl_smtp::guard`) reads every line and answer against the
 `Submission` (from, recipients, size, blob hash): a refused line is never
 written, the error `is_bug()`, counted as `SMTP <VERB>` in the account's
 `Wire` (now `owl_types::Wire`); `Error::after_dot` tells a failure after
-the final dot (SYNC-20). Its tests: `owl-smtp`'s `guard::` (the table)
-and `session::` (on the bench's responder). The gesture session's one
+the final dot (SYNC-20). `probe(&Server, &Wire)` tries a server before
+it shows or is kept (opening.md section 3.3): greeting, TLS, `EHLO`,
+`QUIT`, its guard with no record (`Guard::probing`: no `AUTH`, no
+transaction), what it offers (`Offered`: `PLAIN`, `SIZE`). Its tests:
+`owl-smtp`'s `guard::` (the table) and `session::` (on the bench's
+responder). The gesture session's one
 `APPEND` is a sent message's copy to a plain server's Sent (writing.md
 section 12's form): `sent()` (its `\Sent`, else by `SENT_NAMES`, never
 created), `copies_to_sent()` (the guard lets it through from then on),
@@ -308,11 +313,17 @@ there makes the account `ServerSaves` with nothing appended
 (`Store::server_filed`); after an APPEND, one copy makes it
 `ClientSaves` (no search first from then on), two `ServerSaves`.
 Never sent again but by the user's Renvoyer. The daemon's writer rings
-the `Post` when the change feed names an outbox entry.
+the `Post` when the change feed names an outbox entry. A server that
+answers without what sending needs (no TLS, no `PLAIN`, its certificate
+refused) is `Runner::send_trouble` until a session signs in, its entries
+waiting `queued`; the daemon makes it a warning of the account's `sync`
+(`smtp_no_tls`, `smtp_no_plain`, `smtp_certificate`), which the window
+says in a banner ("Modifier les serveurs") and on the bar.
 `OWL_TEST_SMTP=127.0.0.1:PORT` with `OWL_TEST_SMTP_CERT=FILE` (DER) sends
-every account to the tests' responder, its TLS the account's server's
-(STARTTLS for a plain `smtp` on 587); under `OWL_TEST_IMAP` without it,
-nothing is submitted. Its tests: `owl-sync`'s `outbox::` (`outbox::child`
+every account to the tests' responder, its TLS the account's server's (a
+plain account's `smtp-tls`: `implicit`, `starttls`, or, left empty,
+STARTTLS on 587); under `OWL_TEST_IMAP` without it, nothing is submitted,
+and nothing is probed. Its tests: `owl-sync`'s `outbox::` (`outbox::child`
 killed after each move, `Step::OutboxMoved`, which counts a copy's
 `appending` too; `outbox::plain…` on a plain Dovecot with the responder
 on 587), the daemon's `outbox::`.
@@ -531,7 +542,17 @@ the store's `sync_state`; `start_copy`, the user's go, moves its phase
 from `not_started` to `headers` and starts the copy. The window signs in
 first (`try_sign_in`, an attempt held in memory) and adds from the
 attempt; the request's older form (address and sign-in at once) stays in
-the link. The daemon reaches GNOME's accounts and the keyring on
+the link. A plain server's account (opening.md section 3.3, the daemon's
+`src/servers.rs`): `try_sign_in` takes `smtp`, `smtp_tls` (as found) and
+`user`, the submission server tried by owl-smtp's probe before the attempt
+is held (refused in words, `smtp_silent` or a `SendTrouble`'s name; none
+given, the one found from the address, else none); `add_account` keeps
+`smtp`, `smtp-tls` and `user`; `set_account`'s `imap`, `smtp`, `user`
+("Modifier les serveurs") are tried, IMAP signed in to read only with the
+keyring's password, before they are kept, and the sync starts again on
+them. An address whose mail is at Microsoft (`outlook.com`, `hotmail.*`,
+`live.*`, `msn.com`, an MX at `*.protection.outlook.com`) is refused,
+`microsoft`, at `find_server` and `try_sign_in`. The daemon reaches GNOME's accounts and the keyring on
 `DBUS_SESSION_BUS_ADDRESS`, so by hand it runs on a sandbox and a bus of
 its own, never the session's. `OWL_TEST_IMAP=127.0.0.1:PORT` sends every
 account to that server in plaintext (loopback only: the tests' proxy);
@@ -539,10 +560,21 @@ the tests are the daemon's `add_account::` and `window::`.
 
 The window's requests (window-reading.md section 14: `try_sign_in` and
 `add_account` by attempt, the settings, `remove_account`, `fetch_now`…) are
-tested in the daemon's `window::`. `OWL_TEST_DNS=FILE` gives `find_server`
-a test's DNS answers instead of the system's (JSON: `{"srv": {"domain":
-[{"priority", "weight", "port", "target"}]}, "mx": {"domain": ["host."]}}`):
-tests never ask a real DNS.
+tested in the daemon's `window::`. `find_server` answers the IMAP server
+and the submission server (`smtp`: SRV `_submissions`, then
+`_submission`, Gmail's for Gmail and an MX at Google, else the IMAP host's
+`smtp.` on 465 then 587; the first that answers). `OWL_TEST_DNS=FILE`
+gives it a test's DNS answers instead of the system's (JSON: `{"srv":
+{"domain": [{"priority", "weight", "port", "target"}]}, "mx": {"domain":
+["host."]}}`; an SRV key is the name whole, `_submissions._tcp.domain`,
+or the domain alone for `_imaps._tcp`): tests never ask a real DNS, and
+under `OWL_TEST_IMAP` without it, DNS answers nothing. The
+window's "Un serveur de courrier" (`sheets/add`, `At::MailServer`) shows
+both servers found, "Modifier" (IMAP, SMTP, Identifiant), a provider's
+app-password words (`AppPasswords`: Gmail, Fastmail, iCloud); its tests
+are the window's `accounts::a_mail_server…` and `read_only::a_plain…`,
+its screenshots `shots::opening::the_mail_servers` and
+`shots::the_outbox_on_a_plain_server`.
 
 The user's own requests the window sends (search-mcp.md section 9):
 `set_agents_rights` (which alone writes `config.toml`), `search` under a

@@ -96,7 +96,7 @@ pub(super) fn asked(client: Option<Arc<Client>>, n: u64, ask: Ask) -> Task<Messa
                 set.presence = Some(presence);
             }),
             n,
-            Answer::Set,
+            |set: Result<AccountRights, Problem>| Answer::Set(set.map(Box::new)),
         ),
         Ask::StartCopy(account) => call(client, Request::StartCopy { account }, n, Answer::Started),
         Ask::ForgetAttempt(attempt) => call(

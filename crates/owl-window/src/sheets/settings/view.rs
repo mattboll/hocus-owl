@@ -188,10 +188,12 @@ impl Settings {
             line.push_str(" · ");
             line.push_str(&add::mails_size(lang, messages, bytes));
         }
+        // A plain server's line is long: it wraps, as the mockup's.
         column![
             top,
-            ui::text(line)
+            iced::widget::text(line)
                 .size(13.0)
+                .line_height(1.45)
                 .font(fonts::MANROPE)
                 .color(t.text2)
         ]

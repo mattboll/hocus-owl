@@ -102,7 +102,7 @@ pub enum Answer {
     Found(String, Result<FoundServer, Problem>),
     Tried(Result<TrySignInAnswer, Problem>),
     Added(Result<AddAccountAnswer, Problem>),
-    Set(Result<AccountRights, Problem>),
+    Set(Result<Box<AccountRights>, Problem>),
     Started(Result<StartCopyAnswer, Problem>),
     Reconnected(Result<DoneAnswer, Problem>),
     Forgot(Result<DoneAnswer, Problem>),
