@@ -241,8 +241,11 @@ is a scripted responder of ours on 127.0.0.1, TLS from the first byte
 the tokens and `AUTH PLAIN` as `owl`/`owl-bench`; it delivers nowhere.
 `Smtp::gmail(setup, &proxy, &dovecot)` files each message it keeps into
 Sent, `\Seen`, threaded through the proxy's Gmail layer (Gmail's own
-copy); `Smtp::start` keeps none (a plain server). The test scripts each
-step (`Step::Greeting`, `Ehlo`, `Auth`, `Mail`, `Rcpt`, `Data`, `Dot`)
+copy); `Smtp::filing(setup, &dovecot)` files it without the layer (a
+plain server that keeps its own too); `Smtp::start` keeps none (a plain
+server). The test scripts each step (`Step::Greeting`, `Ehlo`,
+`StartTls`, `Auth`, `Mail`, `Rcpt`, `Data`, `Dot`; a multi-line answer
+is one `Answer` with `\r\n` inside)
 with `smtp.script(step, Act::Answer("451 4.3.0 …"))`, `Act::Delay`,
 `Act::Cut`, and at the final dot `Act::CutKept` (kept, unanswered:
 SYNC-20); `script_where(step, "bob@example.org", act)` for the session
@@ -250,21 +253,33 @@ whose lines hold those words; and reads `lines()` (each with its answer,
 an `AUTH`'s secret never), `messages()` (envelope, bytes, `Fate`, the
 UID `filed` in Sent), `wait_for`. `Proxy::smtp(smtp.addr())` puts the
 fault proxy in front, reading nothing of SMTP: its byte and connection
-faults only.
+faults only. `dovecot.header(mailbox, uid, "Bcc")` reads what a copy in
+Sent kept; `proxy.answer_no("APPEND", …)` answers before the literal,
+which then never comes.
 
-Sending (writing.md sections 6 and 12) is `owl-smtp`: `connect(&Server,
-&Credentials, Submission, &Wire)` opens one session for one outbox record
-(implicit TLS only, `Server::gmail()`, or `Server::tls(host,
-port).trusting(der)` in tests; `AUTH XOAUTH2` or `PLAIN`), lettre's
-`AsyncSmtpConnection` over our own stream, its steps driven one by one
+Sending (writing.md sections 6 and 12, opening.md section 3.2) is
+`owl-smtp`: `connect(&Server, &Credentials, Submission, &Wire)` opens one
+session for one outbox record (TLS from the first byte, `Server::gmail()`,
+`Server::tls`, or after `STARTTLS`, `Server::starttls`; `Server::at(host,
+port)` picks STARTTLS on 587; `.trusting(der)` or
+`.standing_in(addr, der)` in tests; `AUTH XOAUTH2` or `PLAIN`, only as
+`EHLO` offers it, else `Kind::NoMechanism`; a 587 without STARTTLS is
+`Kind::NoStartTls`, nothing after `EHLO`), lettre's
+`AsyncSmtpConnection` over our own stream (the STARTTLS handshake ours,
+under lettre), its steps driven one by one
 (`mail`, `rcpt`, `data`, `message`, `quit`; `raw` for its own tests). Its
 guard (`owl_smtp::guard`) reads every line and answer against the
 `Submission` (from, recipients, size, blob hash): a refused line is never
 written, the error `is_bug()`, counted as `SMTP <VERB>` in the account's
 `Wire` (now `owl_types::Wire`); `Error::after_dot` tells a failure after
 the final dot (SYNC-20). Its tests: `owl-smtp`'s `guard::` (the table)
-and `session::` (on the bench's responder). The gesture session still
-has no `APPEND` (deferred, MVP). What owl-imap and owl-smtp share below
+and `session::` (on the bench's responder). The gesture session's one
+`APPEND` is a sent message's copy to a plain server's Sent (writing.md
+section 12's form): `sent()` (its `\Sent`, else by `SENT_NAMES`, never
+created), `copies_to_sent()` (the guard lets it through from then on),
+`append_sent(bytes)`, `find_in_sent(message_id)`; its tests are
+owl-imap's `guard::a_gesture_guard_lets_a_sent_copy…` and
+`gestures::on_dovecot_a_sent_copy…`. What owl-imap and owl-smtp share below
 their protocols is `owl-net`: the process's TLS configuration (the
 system's certificates read once), a TLS failure's class, `Heard` (when
 bytes last moved) and the XOAUTH2 string. The problem codes every side
@@ -272,18 +287,31 @@ matches are `owl_types::code` (`owl_link::code`).
 
 The outbox's sender (writing.md section 6) is the runner's, for an
 account given a submission server (`Runner::submitting(server, post)`:
-Gmail's only, MVP; `owl-sync`'s `runner/posting.rs` and `post.rs`): an
+Gmail's, or a plain account's `smtp`; `owl-sync`'s `runner/posting.rs`
+and `post.rs`): an
 entry held `Schedule::hold` (10 s) from when it first sees it, then each
-`queued` one submitted alone with the opener's credentials and wire,
-`submitting` once signed in; `accepted` and `checking` looked for in All
-Mail (`X-GM-RAW "rfc822msgid:"`) by *work* between two steps, never on a
-connection of its own; `not_found` after `check_for`; never sent again
-but by the user's Renvoyer. The daemon's writer rings the `Post` when the
-change feed names an outbox entry. `OWL_TEST_SMTP=127.0.0.1:PORT` with
-`OWL_TEST_SMTP_CERT=FILE` (DER) sends Gmail accounts to the tests'
-responder; under `OWL_TEST_IMAP` without it, nothing is submitted. Its
-tests: `owl-sync`'s `outbox::` (`outbox::child` killed after each move,
-`Step::OutboxMoved`), the daemon's `outbox::`.
+`queued` one submitted alone with the opener's credentials (the
+account's `user` when set) and wire,
+`submitting` once signed in. Where the server files the copy
+(`SentCopy::ServerSaves`: Gmail, a plain server seen doing it),
+`accepted` and `checking` are looked for by *work* between two steps,
+never on a connection of its own, in All Mail (`X-GM-RAW
+"rfc822msgid:"`) or a plain server's Sent (`HEADER Message-ID`);
+`not_found` after `check_for`. Where the account appends it (`Pending`),
+the gestures' sender appends it once `accepted` (`send/copies.rs`, on the
+gesture session): `appending` committed first and searched for after a
+cut (SYNC-14), a refusal leaving the mail sent and the copy tried again
+after the account's backoff (SYNC-22), two copies in Sent making the
+account `ServerSaves` (SYNC-11); there `unknown` asks the user at once.
+Never sent again but by the user's Renvoyer. The daemon's writer rings
+the `Post` when the change feed names an outbox entry.
+`OWL_TEST_SMTP=127.0.0.1:PORT` with `OWL_TEST_SMTP_CERT=FILE` (DER) sends
+every account to the tests' responder, its TLS the account's server's
+(STARTTLS for a plain `smtp` on 587); under `OWL_TEST_IMAP` without it,
+nothing is submitted. Its tests: `owl-sync`'s `outbox::` (`outbox::child`
+killed after each move, `Step::OutboxMoved`, which counts a copy's
+`appending` too; `outbox::plain…` on a plain Dovecot with the responder
+on 587), the daemon's `outbox::`.
 
 The link's drafts and outbox (writing.md section 12, the daemon's
 `src/drafts.rs`; drafts stay local, MVP): `draft_open` (a `draft` again,
@@ -292,14 +320,15 @@ from the message answered, a forward's files copied in), `draft_save`,
 `draft_attach` (a path the user's program names, read whole, 25 MB at
 most), `draft_detach`, `draft_close`; `draft_discard`, `send` and
 `outbox`'s Renvoyer on a `window` hello only, and no draft request at all
-on an `mcp` one. `send` builds the bytes and holds the entry in one writer
-job (Gmail accounts only); `undo` from the user's programs cancels the
+on an `mcp` one. `send` builds the bytes (a plain account's copy with
+its `Bcc:` beside them) and holds the entry in one writer job (a plain
+account without `smtp`: `no_smtp`); `undo` from the user's programs cancels the
 newest send still held first (`UndoAnswer::entry`, `undone: 0`). A draft
 never on the server is discarded by a record `done` at once, so nothing
 waits behind it (#112). The writer's events are one channel
 (`Writer::events`): `gesture`, then `draft`, then `outbox`, each when it
 changed. Its tests: the daemon's `drafts::` (on the Gmail bench with the
-responder).
+responder, and a plain account on Dovecot with the responder on 587).
 
 For the copy's tests: `dovecot.append(mailbox, &[(bytes, date)])` seeds
 thousands of messages with their INTERNALDATE in one connection,
