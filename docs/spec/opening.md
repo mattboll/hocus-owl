@@ -537,25 +537,34 @@ dot goes. The unread is lit: its sender and subject ExtraBold in
 `text`, its time Bold in `text`, its avatar in colour; the read is not:
 Medium in `dim`, its snippet and time in `faint`, its avatar grey. A
 checked row is a 2 px ring of the account's colour (`--accT`), never a
-fill, so read or unread shows through it. The open row is its own band
-with a 4 px bar, its text and avatar back to full strength (read, not
-bold). *Better than Gmail*: Gmail's unread and read differ by two greys
+fill, so read or unread shows through it. The open row stands apart
+from both, its text and avatar back to full strength (read, not bold;
+its sender Bold). *Better than Gmail*: Gmail's unread and read differ by two greys
 that almost meet in its dark theme, and its checked row hides them.
 
-Three styles of the light, awaiting his choice:
+**A2, decided** (his choice, "A2 c'est le mieux"), the account's
+mark: the unread row marked in the account's colour (`--accT`; `--acc`
+in the dark), the text on the list's own ground. A1 (the account's
+tint) and A3 (the paper, the colour left to the open row) were
+rejected. He asked for better still, on the mark and on the open row
+(A2's grey band with a black or white bar read heavy, outside the
+palette, and close to the unread's fade in the dark); three
+refinements, each a choice on both, awaiting his choice:
 
-- **A1, the account's tint**: the unread row a field of the account's
-  hue, mixed in OKLCH so it keeps its colour in the dark (13 % of
-  `--accT` over white; 21 % of `--acc` over `--win`), each lit row edged
-  by a deeper line of its hue (light) or a gap of the list (dark); the
-  open row a grey band with the account's bar.
-- **A2, the account's edge**: a solid 4 px bar of the account's colour
-  flush left on the unread row, its light fading across the row (13 % /
-  24 % to nothing at 80 %); the open row a grey band with an ink bar.
-- **A3, the paper**: no hue on the unread: it lies on the brightest
-  surface (white; `#232A3C` in the dark), the read sunk in the list
-  (`#ECEEF3`; `#11151F`); the account's colour is the open row's alone,
-  its tint and its bar.
+- **A2a, the pill and the tab**: each unread row its own rounded 4 px
+  pill, inset, a run counted one by one, the fold's items lighting its
+  guide line; a soft fade (9 % / 15 %, gone at 55 %). The open row the
+  reader's tab: raised (white; `#2B3448` in the dark), the account's
+  4 px bar on the reader's side.
+- **A2b, the rail and the band**: one square 4 px rail flush left,
+  unbroken down a run of unread, the fold's items on the same line; no
+  fade. The account's colour as a field is the open row's alone (15 %
+  of `--accT` over white; 30 % of `--acc` over `--win`), cut on the
+  reader's side by a notch of the reader's paper.
+- **A2c, the lit face and the card**: no edge; a 2.5 px ring of the
+  account's colour around each unread avatar, apart by 2 px, where the
+  eye starts the row; the ground stays the list's. The open row a card
+  raised above the list, neutral, rounded 10 px, shadowed.
 
 ### 6.5 Tests
 
@@ -611,9 +620,9 @@ scenarios, in a new group "Ouvrir (Sprint 9)":
   moves, the countdowns still.
 - **S40 "Le lecteur : trier en haut, répondre en bas"** and **S41 "Lu
   et non lu"** (#181, #182, group "Lire et trier"): sections 6.4.1 and
-  6.4.2: S40 as decided; S41 today's rows, then A's three styles
-  (A1, A2, A3), each on the inbox with a fold open, the open row and
-  two checked, for the maintainer to choose.
+  6.4.2: S40 as decided; S41 today's rows, then A2's three
+  refinements (A2a, A2b, A2c), each on the inbox with a fold open, the
+  open row and two checked, for the maintainer to choose.
 
 S3's "Un serveur IMAP" shows Sprint 9's sheet in this view. Links:
 `#s=37&v=s9&t=light&do=0,1` (a scenario, the view, the theme, its

@@ -752,10 +752,9 @@ svg{flex:none}
 .rfoot{flex:none;border-top:1px solid var(--div);background:var(--paper);padding:12px 0}
 .rfoot .rfin{max-width:1100px;margin:0 auto;padding:0 24px 0 68px;display:flex;gap:10px;flex-wrap:wrap}
 .rfoot .btn{padding:8px 18px;font-size:13px;gap:8px}
-/* #182 (S41): A decided: one language for every row, fold or not, rows edge to edge on hairlines; the unread lit (ExtraBold,
-   the strongest text, its avatar in colour), the read unlit (Medium, dim, its avatar grey). Three styles of the light, to
-   choose: A1 the account's tint, A2 the account's edge, A3 the paper (neutral, the account's colour left to the open row).
-   Checked is a ring, never a fill, so read or unread shows through it; open is its own band and bar. */
+/* #182 (S41): A2 decided: one language for every row, fold or not, rows edge to edge on hairlines; the unread lit (ExtraBold,
+   the strongest text, its avatar in colour, the account's mark), the read unlit (Medium, dim, its avatar grey). Checked is a
+   ring, never a fill, so read or unread shows through it. Three refinements of the mark and of the open row, to choose. */
 .win[data-rows]{--ring:var(--accT)}
 .win[data-rows] .av.dot::after{display:none}
 .win[data-rows] .lscroll{padding:0 0 24px}
@@ -763,8 +762,6 @@ svg{flex:none}
 .win[data-rows] .row{border-radius:0;margin:0;padding:9px 14px 9px 8px;box-shadow:inset 0 -1px 0 var(--div)}
 .win[data-rows] .row:hover,.win[data-rows] .fh:hover,.win[data-rows] .fi:hover{background:var(--hover)}
 .win[data-rows] .row.checked{background:transparent}
-.win[data-rows] .row.open{background:var(--open)}
-.win[data-rows] .row.open::before{left:0;top:0;bottom:0;width:4px;border-radius:0;background:var(--openBar)}
 .win[data-rows] .row.unread .who,.win[data-rows] .row.unread .l2 b{font-weight:800;color:var(--text)}
 .win[data-rows] .row.unread .tm{font-weight:700;color:var(--text)}
 .win[data-rows] .row.unread .l2{color:var(--text2)}
@@ -787,29 +784,42 @@ svg{flex:none}
 .win[data-rows] .fi.unread .tm{font-weight:700;color:var(--text)}
 .win[data-rows] .fi:not(.unread) .t b{font-weight:500;color:var(--dim)}
 .win[data-rows] .fi:not(.unread) .t,.win[data-rows] .fi:not(.unread) .tm{color:var(--faint)}
-/* A1: a field of the account's own hue, mixed in OKLCH so it keeps its colour in the dark; a deeper line of the same hue
-   (light) or a gap of the list (dark) gives each lit row its edge. The open row is neutral: grey band, the account's bar. */
-.win[data-rows="a1"]{--lit:color-mix(in oklch,var(--accT) 13%,#fff);--litHi:color-mix(in oklch,var(--accT) 19%,#fff);--litLine:color-mix(in oklch,var(--accT) 26%,#fff);--open:var(--sel);--openBar:var(--accT)}
-:root[data-theme="dark"] .win[data-rows="a1"]{--open:rgba(255,255,255,.11);--lit:color-mix(in oklch,var(--acc) 21%,#141926);--litHi:color-mix(in oklch,var(--acc) 28%,#141926);--litLine:#141926}
-.win[data-rows="a1"] .row.unread,.win[data-rows="a1"] .fold.lit .fh,.win[data-rows="a1"] .fi.unread{background:var(--lit);box-shadow:inset 0 -1px 0 var(--litLine)}
-.win[data-rows="a1"] .row.unread:hover,.win[data-rows="a1"] .fold.lit .fh:hover,.win[data-rows="a1"] .fi.unread:hover{background:var(--litHi)}
-/* A2: the account's edge, a solid bar flush left, and its light fading across the row; the text stays on the list's own
-   ground. The open row: grey band, an ink bar. */
-.win[data-rows="a2"]{--edge:var(--accT);--wash:color-mix(in oklch,var(--accT) 13%,transparent);--open:var(--sel);--openBar:var(--text)}
-:root[data-theme="dark"] .win[data-rows="a2"]{--open:rgba(255,255,255,.11);--edge:var(--acc);--wash:color-mix(in oklch,var(--acc) 24%,transparent)}
-.win[data-rows="a2"] .row.unread,.win[data-rows="a2"] .fold.lit .fh,.win[data-rows="a2"] .fi.unread{background:linear-gradient(90deg,var(--wash),transparent 80%);box-shadow:inset 4px 0 0 var(--edge),inset 0 -1px 0 var(--div)}
-.win[data-rows="a2"] .row.unread:hover,.win[data-rows="a2"] .fold.lit .fh:hover,.win[data-rows="a2"] .fi.unread:hover{background:linear-gradient(90deg,var(--wash),transparent 80%),var(--hover)}
-.win[data-rows="a2"] .fi.unread{box-shadow:inset 3px 0 0 var(--edge)}
-/* A3: the paper: the unread on the brightest surface, the read sunk in the list; no hue on the unread, so the account's
-   colour is the open row's alone (its tint and its bar). */
-.win[data-rows="a3"]{--paperRow:#FFFFFF;--sunk:#ECEEF3;--open:color-mix(in oklch,var(--accT) 16%,#ECEEF3);--openBar:var(--accT)}
-:root[data-theme="dark"] .win[data-rows="a3"]{--paperRow:#232A3C;--sunk:#11151F;--open:color-mix(in oklch,var(--acc) 22%,#11151F)}
-.win[data-rows="a3"] .list{background:var(--sunk)}
-.win[data-rows="a3"] .row.unread,.win[data-rows="a3"] .fold.lit .fh,.win[data-rows="a3"] .fi.unread{background:var(--paperRow)}
-.win[data-rows="a3"] .row.unread:hover,.win[data-rows="a3"] .fold.lit .fh:hover,.win[data-rows="a3"] .fi.unread:hover{background:linear-gradient(var(--hover),var(--hover)),var(--paperRow)}
-:root[data-theme="dark"] .win[data-rows="a3"] .row.unread,:root[data-theme="dark"] .win[data-rows="a3"] .fold.lit .fh{box-shadow:inset 0 1px 0 rgba(255,255,255,.05),inset 0 -1px 0 rgba(0,0,0,.35)}
+/* A2a, the pill and the tab: each unread row its own rounded pill, inset, so a run of unread counts one by one; the
+   fold's items light the guide line itself; a short, soft fade. The open row is the reader's tab: raised on the reader's
+   ground, the account's bar on the reader's side, pointing at what the reader shows. */
+.win[data-rows^="a2"]{--edge:var(--accT)}
+:root[data-theme="dark"] .win[data-rows^="a2"]{--edge:var(--acc)}
+.win[data-rows^="a2"] .fh,.win[data-rows^="a2"] .fi{position:relative}
+.win[data-rows^="a2"] .row.open .who{font-weight:700}
+.win[data-rows="a2a"]{--wash:color-mix(in oklch,var(--accT) 9%,transparent);--tab:#FFFFFF}
+:root[data-theme="dark"] .win[data-rows="a2a"]{--wash:color-mix(in oklch,var(--acc) 15%,transparent);--tab:#2B3448}
+.win[data-rows="a2a"] .row.unread,.win[data-rows="a2a"] .fold.lit .fh{background:linear-gradient(90deg,var(--wash),transparent 55%)}
+.win[data-rows="a2a"] .row.unread:hover,.win[data-rows="a2a"] .fold.lit .fh:hover{background:linear-gradient(90deg,var(--wash),transparent 55%),var(--hover)}
+.win[data-rows="a2a"] .row.unread::before,.win[data-rows="a2a"] .fold.lit .fh::before,.win[data-rows="a2a"] .fi.unread::before{content:"";position:absolute;left:3px;top:9px;bottom:9px;width:4px;border-radius:3px;background:var(--edge)}
+.win[data-rows="a2a"] .fi.unread::before{left:-1px;top:6px;bottom:6px}
+.win[data-rows="a2a"] .row.open{background:var(--tab);box-shadow:inset 0 1px 0 var(--rim),inset 0 -1px 0 var(--rim),0 4px 14px var(--shadow);z-index:1}
+.win[data-rows="a2a"] .row.open::before{display:none}
+.win[data-rows="a2a"] .row.open::after{content:"";position:absolute;right:0;top:0;bottom:0;width:4px;background:var(--edge)}
+/* A2b, the rail and the band: one square rail flush left, unbroken down a run of unread (the fold's items on the same line,
+   not on the guide), so a block of unread reads as one; no fade. The account's colour as a field is the open row's alone: a
+   band of its hue, cut on the reader's side by a notch of the reader's paper. */
+.win[data-rows="a2b"]{--band:color-mix(in oklch,var(--accT) 15%,#FFFFFF)}
+:root[data-theme="dark"] .win[data-rows="a2b"]{--band:color-mix(in oklch,var(--acc) 30%,#141926)}
+.win[data-rows="a2b"] .row.unread,.win[data-rows="a2b"] .fold.lit .fh{box-shadow:inset 4px 0 0 var(--edge),inset 0 -1px 0 var(--div)}
+.win[data-rows="a2b"] .fi.unread::before{content:"";position:absolute;left:-49px;top:0;bottom:0;width:4px;background:var(--edge)}
+.win[data-rows="a2b"] .row.open{background:var(--band)}
+.win[data-rows="a2b"] .row.open:hover{background:linear-gradient(var(--hover),var(--hover)),var(--band)}
+.win[data-rows="a2b"] .row.open::before{display:none}
+.win[data-rows="a2b"] .row.open::after{content:"";position:absolute;right:0;top:50%;margin-top:-9px;border:9px solid transparent;border-right-color:var(--paper)}
+/* A2c, the lit face and the card: no edge; the account's ring around the avatar of each unread, where the eye starts
+   reading the row; the ground stays the list's. The open row is a card raised above the list, neutral, rounded. */
+.win[data-rows="a2c"]{--card2:#FFFFFF;--gap:var(--win)}
+:root[data-theme="dark"] .win[data-rows="a2c"]{--card2:#262E42}
+.win[data-rows="a2c"] .row.unread .av,.win[data-rows="a2c"] .fold.lit .fh .av,.win[data-rows="a2c"] .fi.unread .av{box-shadow:0 0 0 2px var(--gap),0 0 0 4.5px var(--edge)}
+.win[data-rows="a2c"] .row.open{margin:5px 6px;padding:9px 8px 9px 2px;border-radius:10px;background:var(--card2);box-shadow:0 0 0 1px var(--rim),0 2px 4px var(--shadow),0 8px 22px var(--shadow)}
+.win[data-rows="a2c"] .row.open::before{display:none}
 .win[data-rows] .row.checked.checked{box-shadow:inset 0 0 0 2px var(--ring)}
-.win[data-rows="a2"] .row.checked.unread{box-shadow:inset 4px 0 0 var(--edge),inset 0 0 0 2px var(--ring)}
+.win[data-rows="a2b"] .row.checked.unread{box-shadow:inset 4px 0 0 var(--edge),inset 0 0 0 2px var(--ring)}
 .deskn{position:absolute;right:236px;top:150px;z-index:45;display:flex;flex-direction:column;gap:10px;align-items:flex-end}
 .deskn .mknote{white-space:normal;line-height:1.45;padding:6px 10px;font-size:12px}
 .launch{border-radius:14px;padding:12px 16px 14px;display:flex;flex-direction:column;gap:8px;color:var(--text)}
@@ -3386,23 +3396,24 @@ sc(40, 'Le lecteur : trier en haut, répondre en bas', '#181. En haut, le tri : 
    ['Un seul destinataire', () => s40('w9')],
    ['Hors de la boîte', () => s40('w23', { out: true })],
    ['Dans la corbeille', () => s40('w7', { out: true, trash: true })]]);
-// S41 (#182, opening.md §6.4.2): A decided, three styles of its light; each with a fold open, an open row and two checked.
+// S41 (#182, opening.md §6.4.2): A2 decided, three refinements of its mark and of the open row; each with a fold open, an
+// open row and two checked.
 function s41(rows) {
   S.modal = null; renderModal(); S.rows = rows; S.query = null; S.folder = 'inbox';
   S.openFolds.clear(); S.openFolds.add(foldsOf('work').find(f => FOLDS[f.k].name === 'portail-client').k);
   S.sel = 'w12'; S.checked = new Set(['w9', 'w13']);
   renderAll();
 }
-sc(41, 'Lu et non lu', '#182. A est choisi : une seule règle pour toutes les lignes, replis compris ; le non-lu éclairé, en gras, son avatar en couleur ; le lu éteint, pâle, son avatar gris. Coché est un anneau, ouvert sa propre bande. Trois styles de la lumière, à choisir : A1 la teinte du compte ; A2 le liseré du compte ; A3 le papier, neutre, la couleur du compte laissée à la ligne ouverte.',
+sc(41, 'Lu et non lu', '#182. A2 est choisi : une seule règle pour toutes les lignes, replis compris ; le non-lu éclairé, en gras, son avatar en couleur, la marque du compte ; le lu éteint, pâle, son avatar gris. Coché est un anneau. Trois façons de la marque et de la ligne ouverte, à choisir : A2a la pastille et l\'onglet ; A2b le rail et la bande ; A2c le visage éclairé et la carte.',
   () => {
     S.acct = 'work';
     S.convs.filter(c => c.acct === 'work' && (['La Lettre du Bâtiment numérique', 'Nimbus Hébergement'].includes(c.from) || (c.from === 'Claire Dumas' && /^Invitation/.test(c.subj)))).forEach(c => { c.unread = false; });
     foldsOf('work').forEach(f => f.items.forEach((c, n) => { c.unread = n < ({ 'portail-client': 3, 'infra': 0 }[FOLDS[f.k].name] ?? 2); }));
   },
   [['Aujourd\'hui', () => s41(null)],
-   ['A1 · La teinte du compte', () => s41('a1')],
-   ['A2 · Le liseré du compte', () => s41('a2')],
-   ['A3 · Le papier', () => s41('a3')]]);
+   ['A2a · La pastille et l\'onglet', () => s41('a2a')],
+   ['A2b · Le rail et la bande', () => s41('a2b')],
+   ['A2c · Le visage éclairé et la carte', () => s41('a2c')]]);
 
 // Sprint 8 (daily-use.md §6): a mailto: link opens a new message with to, cc, subject and body only; what it also asked
 // is named, by kind; from the desktop, De is a choice until the first keystroke.
