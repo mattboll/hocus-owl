@@ -481,35 +481,35 @@ coded:
 
 #### 6.4.1 The reader's buttons (#181)
 
-Drawn in the mockup's S40. The maintainer's decisions (2026-11-27), with
+Drawn in the mockup's S40. Decided by the maintainer (2026-11-27), with
 Gmail as the bar to beat, not the model:
 
 - Répondre, Répondre à tous and Transférer leave the top bar for a bar
   pinned at the reader's foot, always visible, no scrolling to reach
-  them, hidden while the conversation's composer is open. Each reply
-  names who gets it: "Répondre à Gérard", "Répondre à Gérard et Claire";
-  with one recipient, no reply to all. *Better than Gmail*: Gmail's
-  buttons sit after the last message, a scroll away, and never say who
-  the reply goes to.
+  them, hidden while the conversation's composer is open. Their words
+  are plain, never a name: "Répondre", "Répondre à tous", "Transférer".
+  Répondre à tous is filled in the account's colour (`.btn.pri`) when
+  the mail has other recipients, else Répondre is; the others are
+  outlined (`.btn`). With one recipient, no Répondre à tous. *Better
+  than Gmail*: Gmail's buttons sit after the last message, a scroll
+  away, and none says which reply is the likely one.
 - The top bar keeps the triage, flat: Plus tard, Ranger (Remettre dans
   la boîte out of the inbox, Restaurer in the Trash), Non lu, Pas pour
   les agents.
 - **Texte brut** leaves the bar; its key `t` stays only if it costs
   nothing to keep.
-- Keys move from the buttons to their tooltips, in words ("Maj+U", not
-  "⇧U"), everywhere a key is named; the buttons get more padding.
+- No button or control shows its key: the key is in its tooltip, in
+  words ("Maj+U", "Ctrl+Entrée", not "⇧U"), everywhere in the window
+  (Nouveau message, the reader's bars, the list's checked-rows bar, the
+  composer's Envoyer, Plus tard's choices, the toasts' and the outbox's
+  Annuler, the search field). Only the keyboard sheet (`?`) and the
+  empty states' sentences show keys. Lot 5's code follows the same
+  rule. The buttons get more padding.
 - The column is wider: fluid with the window, up to 1100 px, the text
   of a mail up to 840 px (today 616, `.main.wide`, #173), HTML mail
   still up to 800. *Better than Gmail*: as wide as the window allows,
   but never a line past a readable measure, where Gmail's runs the
   whole width.
-
-Awaiting his choice:
-
-- **A** (proposed): the reply to all filled in the account's colour
-  (`.btn.pri`) when the mail has other recipients, else the reply; the
-  rest outlined (`.btn`).
-- **B**: the three outlined, alike.
 
 Two window bugs he found, for lot 5's code (the mockup does not have
 them): the words of the bar's buttons sit at their top instead of their
@@ -519,27 +519,36 @@ keeps iced's default step).
 
 #### 6.4.2 Read and unread in the list (#182)
 
-Drawn in the mockup's S41, against today's rows (its first step). The
-maintainer's decisions: no "new since the last look" (the new mail is
-the mail at the top); no dot alone, no bar at the edge.
+Drawn in the mockup's S41, against today's rows (its first step), each
+proposal shown on the inbox with its folds closed, a fold open, and the
+search. The maintainer's decisions: no "new since the last look" (the
+new mail is the mail at the top); no timid mark (a dot, a word, a thin
+bar); no card that does not mean "unread". Round 2's raised cards were
+rejected: the folds are cards too, so a card no longer said "unread".
 
-The proposal: the unread rises, the read lies flat; four cues at once.
-An unread row is a card (`--urow`: white in the light theme, #232A3B in
-the dark, a hairline rim and a soft shadow), its sender, subject and
-time ExtraBold in `text`, its avatar in colour; a read row lies on the
-list's background, Medium in `dim`, its snippet and time in `faint`, its
-avatar grey. The unread dot goes. A fold's rows and the search's rows
-follow the same rule. Contrast (WCAG): unread text on its card 17.5
-(light) and 12.7 (dark); a read row's name 7.1 and 8.2, its snippet 5.4
-and 5.9. *Better than Gmail*: Gmail tells them apart by a grey
-background and bold type; here the colour of the avatars alone shows
-the unread at a glance across the whole list, and the card holds in the
-dark theme, where Gmail's two greys almost meet.
+One language for every row, folds included: the list has no cards. Rows
+lie edge to edge on hairlines; a fold is a row like the others (its
+header aligned with the rows' avatars, its mails under it on a hairline
+guide, no frame), and its header follows the rule: unread when one of
+its mails is. The unread dot goes. Proposed:
 
-Awaiting his choice:
+- **A** (proposed): the unread is lit, the read is not. An unread row,
+  fold header or fold's mail is tinted with the account's colour
+  (`color-mix` of `--acc`: 28 % over white in the light theme, 22 % over
+  `--win` in the dark), its sender, subject and time ExtraBold in
+  `text`, its avatar in colour; a read one lies on the list's
+  background, Medium in `dim`, its snippet and time in `faint`, its
+  avatar grey. The open row is `--sel` with the account's bar.
+  *Better than Gmail*: Gmail's unread and read differ by two greys that
+  almost meet in its dark theme; here the unread carries the account's
+  own colour in both themes, so a glance tells unread and whose, folds
+  and search alike.
+- **B**: no tint; the unread on two lines (sender, then subject and
+  snippet, ExtraBold, avatar in colour), the read on one dim line with a
+  small grey avatar; a fold header closed and read on one line too, a
+  fold's unread mail on two. Denser: read mail takes half the height.
 
-- **A** (proposed): today's rounded rows, a little apart.
-- **B**: rows edge to edge, a hairline between them (denser).
+Awaiting his choice between A and B.
 
 ### 6.5 Tests
 
@@ -595,7 +604,8 @@ scenarios, in a new group "Ouvrir (Sprint 9)":
   moves, the countdowns still.
 - **S40 "Le lecteur : trier en haut, répondre en bas"** and **S41 "Lu
   et non lu"** (#181, #182, group "Lire et trier"): sections 6.4.1 and
-  6.4.2, their A and B side by side, for the maintainer to choose.
+  6.4.2: S40 as decided; S41 today's rows, then A and B, each on the
+  inbox, a fold open and the search, for the maintainer to choose.
 
 S3's "Un serveur IMAP" shows Sprint 9's sheet in this view. Links:
 `#s=37&v=s9&t=light&do=0,1` (a scenario, the view, the theme, its
