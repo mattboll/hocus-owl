@@ -19,15 +19,17 @@ extends and does not redesign. Needs §3 ("free and open source"), §6,
 Sprint 9 lets others install hocus-owl: its name, **Hocus Owl** (1);
 Gmail where GNOME's accounts are absent, with an **app password**, as it
 already works (2); **servers other than Gmail**, read, tidied and now
-sent from (3); a **Flatpak**, in a local repository (4); the **public
-repository** (5); and the mockup's **motion**, stilled when the desktop
-asks (6). The acceptance (7), the mockup (8), what is left for later (9)
-and what waits outside the repository (10) close it.
+sent from (3); the **public repository** (5); and the mockup's
+**motion**, stilled when the desktop asks (6). The acceptance (7), the
+mockup (8), what is left for later (9) and what waits outside the
+repository (10) close it. Others install it from the .deb, or build it.
 
-Our own "Se connecter avec Google" (#16) is not in it (choice 3): Google
-reviews an application asking for the mail scope in about six weeks,
-then asks a paid security assessment every year, local clients
-included. What this spec found is kept in section 9.1.
+Two things are not in it, both in the milestone "Someday, maybe": our
+own "Se connecter avec Google" (#16, choice 3), since Google reviews an
+application asking for the mail scope in about six weeks, then asks a
+paid security assessment every year, local clients included; and the
+**Flatpak** (#147, 2026-11-27), heavy for a use not yet sure. What this
+spec found about each is kept in sections 9.1 and 9.2.
 
 | Scenario | What this sprint gives it |
 |---|---|
@@ -50,11 +52,10 @@ name, so nothing technical moves (1.2).
 | Place | Today | Sprint 9 |
 |---|---|---|
 | The window's title | `hocus-owl` | Hocus Owl |
-| The window's application id (Wayland `app_id`) | `hocus-owl` | `io.github.mattboll.hocus-owl` (section 4.1), so the desktop matches the window to its launcher in the .deb and the Flatpak alike |
 | The header's mark | its accessible name `hocus-owl` | Hocus Owl |
 | The owl in the tray | `Title` and the tooltip's first line | Hocus Owl |
-| Notifications | `app_name` `hocus-owl`, hint `desktop-entry` `hocus-owl` | Hocus Owl; the hint the application id |
-| The launcher | `hocus-owl.desktop`, `Name=hocus-owl`, icons `hocus-owl.png` | `io.github.mattboll.hocus-owl.desktop`, `Name=Hocus Owl`, icons by the application id (Flatpak requires both) |
+| Notifications | `app_name` `hocus-owl` | Hocus Owl (the hint `desktop-entry` stays `hocus-owl`) |
+| The launcher | `hocus-owl.desktop`, `Name=hocus-owl` | `Name=Hocus Owl` (the file and the icons keep `hocus-owl`) |
 | The catalogue | sentences that say "hocus-owl" (French and English) | Hocus Owl, written in the files (a name is not translated) |
 | The CLI, the background process | their English words say "hocus-owl" | Hocus Owl |
 | The MCP server | `serverInfo.name` `hocus-owl` | Hocus Owl |
@@ -62,9 +63,8 @@ name, so nothing technical moves (1.2).
 | The README | `hocus-owl` | Hocus Owl (section 5) |
 
 No "À propos" window (choice 14): the version is `hocus-owl --version`
-and `hocus-owl status`, the licences ship with the package (section
-5.5), and the desktop's software centre shows the rest from the metainfo
-(section 4.1).
+and `hocus-owl status`, and the licences ship with the package (section
+5.5).
 
 ### 1.2 What keeps `hocus-owl`
 
@@ -77,21 +77,28 @@ set keeps working), the five programs' file names,
 hocus-owl`, the user unit `hocus-owl.service`, the crates (`owl-*`) and
 the `OWL_*` variables. Nothing moves, nothing migrates.
 
+The window's Wayland `app_id`, the desktop files and the icons keep
+`hocus-owl` too: the desktop matches the window to `hocus-owl.desktop`
+by that id, and nothing but a Flatpak needs a reverse-DNS id (checked:
+the portals hocus-owl uses outside a sandbox, Settings, OpenURI and
+FileChooser, ask for none; notifications go to the bus name directly;
+the window's scope is named by the background process). A Flatpak would
+bring that rename (section 9.2).
+
 ### 1.3 Tests
 
 `owl-words`' build refuses a text that says "hocus-owl" other than as
 the command (a test of the catalogue); the daemon's `tray::` reads the
-title and the tooltip, and `notify::` the `app_name` and hint; the
-window's `shots::` show the header; `packaging/deb/check.sh` reads the
-desktop file's name and id.
+title and the tooltip, and `notify::` the `app_name`; the window's
+`shots::` show the header; `packaging/deb/check.sh` reads the desktop
+file's name.
 
 ## 2. Gmail where GNOME's accounts are absent: an app password
 
 Our own Google sign-in (#16) leaves Sprint 9 (choice 3; what this spec
 found about it is kept in section 9.1). Where GNOME's accounts are absent
-(KDE, Hocuspanda without GNOME's daemon, the Flatpak on such a desktop),
-a Gmail or Workspace account signs in with an **app password**, decision
-0006's fallback.
+(KDE, Hocuspanda without GNOME's daemon), a Gmail or Workspace account
+signs in with an **app password**, decision 0006's fallback.
 
 ### 2.1 What he sees
 
@@ -136,12 +143,11 @@ a Gmail or Workspace account signs in with an **app password**, decision
   has an account signing in with an app password. **Not yet on the real
   Gmail**: the test account's `gmail::` tests take GNOME's token.
 
-So it works today. Sprint 9 changes only the sheet's words (ticket 3)
-and, in the Flatpak, where the password is kept (the Secret portal,
-section 4.2, ticket 5). Its proof is the acceptance: the Gmail test
-account added with an app password on a clean user without GNOME's
-accounts (section 7), which needs an app password for the test account
-(section 10).
+So it works today. Sprint 9 changes only the sheet's words (ticket 3).
+Its proof is the acceptance: the Gmail test account added through "Un
+serveur de courrier" with an app password, the path a desktop without
+GNOME's accounts takes (the sheet offers it beside them too; section
+7), which needs an app password for the test account (section 10).
 
 ### 2.3 Safety
 
@@ -271,174 +277,13 @@ The copy's and gestures' plain-server tests stay as they are; the
 Fastmail account (choice 8), by hand, before any real account (CLAUDE.md's
 rule, for this server too).
 
-## 4. Flatpak (#147)
+## 4. Flatpak (#147): someday, maybe
 
-A Flatpak lets people outside Debian install it, with the desktop's
-sandbox around it. Sprint 9 builds one into a **local repository** and a
-single-file bundle, installed on a clean user; Flathub comes later, by the
-maintainer's own hand (choice 9; section 4.7 says why).
-
-### 4.1 What it is
-
-- **The application id**: `io.github.mattboll.hocus-owl` (choice 10).
-  Flathub's rules: "Applications using code hosting IDs must have the
-  repository URL reachable" (so the repository public, section 5), and
-  "A dash `-` is only allowed in the last component"
-  ([requirements](https://docs.flathub.org/docs/for-app-authors/requirements))
-  [V]. The desktop file, the icons, the metainfo and the window's
-  `app_id` take it, in the .deb too (section 1.1).
-- **`packaging/flatpak/`**: the manifest of the local repository (never
-  sent to Flathub, 4.7), the AppStream metainfo (summary, description,
-  screenshots of both themes, releases, the OARS rating, the MIT
-  licence, `launchable`), and `build.sh`, which builds, checks and
-  exports, as `packaging/deb/build.sh` does: never run in CI, never
-  installed on the maintainer's own session by an agent.
-- **Built from source** in `org.freedesktop.Platform` 26.08's SDK (iced
-  draws itself: no GTK runtime needed), the crates vendored offline by
-  `flatpak-cargo-generator.py` (flatpak-builder-tools, MIT [V]). Rust
-  1.99.1 is our pin; the SDK's `rust-stable` extension still ships 1.98.0
-  (its 1.99 update unmerged since 2026-10-01) [V], so until it moves the
-  local build fetches our toolchain at build time, which a local
-  `flatpak-builder` allows and Flathub would not.
-- **The five programs** in `/app/libexec/hocus-owl/`, `hocus-owl` the
-  command (`flatpak run io.github.mattboll.hocus-owl` opens the window).
-
-### 4.2 Its permissions
-
-| `finish-args` | Why |
-|---|---|
-| `--share=network` | IMAP and SMTP |
-| `--socket=wayland`, `--socket=fallback-x11`, `--share=ipc`, `--device=dri` | the window (Flathub's linter refuses X11 without `ipc`) |
-| `--talk-name=org.kde.StatusNotifierWatcher` | the owl in the tray; the item registers under its connection's unique name, not `org.kde.StatusNotifierItem-<pid>-1` (no `--own-name`), as ksni does "in some sandboxed environments (e.g., flatpak)" [V] |
-| `--talk-name=org.gnome.OnlineAccounts` | GNOME's accounts where they exist; Geary, Evolution, Planify and Errands have it on Flathub [V: their manifests]; no written policy either way |
-| `--talk-name=org.a11y.Bus` | screen readers: Flatpak proxies the accessibility bus, but `accesskit_unix` asks `org.a11y.Status` on the session bus whether to start [V: its source; ?: that the name is needed] |
-
-Nothing else: no home folder, no `org.freedesktop.secrets`, no
-`org.freedesktop.Notifications`, no `org.freedesktop.Flatpak` (refused
-on Flathub [V]). The portals answer the rest, without a permission:
-
-| Portal | For |
-|---|---|
-| Secret | the keyring: oo7 detects the sandbox and keeps a file keyring under `~/.var/app/<id>/data/keyrings/`, encrypted with the portal's per-application secret ([oo7](https://github.com/linux-credentials/oo7/blob/main/client/README.md)) [V]; foundations section 7's rule holds (no plain file) |
-| Notification | daily-use.md section 1's notifications: `AddNotification` with `buttons` and `default-action`, `RemoveNotification` to withdraw one ([Notification portal](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.Notification.html)) [V]; a second backend in `src/notify/`, chosen when sandboxed (choice 11). Flathub marks an app that uses the bus name directly "potentially unsafe" [V] |
-| OpenURI, FileChooser | links and files, as today |
-| Background | starting with the session (4.4) |
-| Flatpak (`Spawn`, `CreateUpdateMonitor`) | the reader's sandbox (4.6), updates (4.5); `org.freedesktop.portal.*` needs no `talk-name` [V] |
-
-### 4.3 Inside the sandbox
-
-- **Paths**: the XDG folders are the sandbox's
-  (`~/.var/app/io.github.mattboll.hocus-owl/{config,data}`), so the code
-  is unchanged; but only `$XDG_RUNTIME_DIR/app/<id>/` is shared between
-  the app's instances [V], so the socket and `handover.json` go there when
-  sandboxed (`owl_config::Paths`, `/.flatpak-info` present). A .deb's
-  copy and secrets are not seen from the Flatpak: one or the other.
-- **The MCP server**: `flatpak run --command=hocus-owl
-  io.github.mattboll.hocus-owl mcp --agent NAME`, stdin and stdout passed
-  straight through (`flatpak run` ends in `execvpe(bwrap…)`) [V]; the
-  README gives that line beside the .deb's.
-- **GNOME's accounts**: read as today through the bus name; "L'ajouter
-  aux comptes en ligne" cannot start GNOME's Settings from the sandbox
-  (that needs `org.freedesktop.Flatpak`): the sheet says where to add it
-  ("Paramètres, Comptes en ligne") and waits for it, as today. On a
-  desktop without them, a Gmail account takes an app password (section
-  2), kept by the Secret portal.
-- **`mailto:`**: the exported desktop file's `Exec` becomes `flatpak run
-  … %u` by itself [V]; `MimeType=x-scheme-handler/mailto;` as in the .deb.
-
-### 4.4 Starting with the session
-
-No user unit in the sandbox (the session bus is filtered; `StartUnit`
-would need `org.freedesktop.systemd1`). The window, at its first start
-in a Flatpak, asks the Background portal: `RequestBackground` with
-`autostart` true, `commandline` `["hocus-owl-daemon", "--session"]` and
-its reason ("Pour relever le courrier et garder la chouette dans la
-barre, fenêtre fermée."); the portal writes the autostart entry itself
-([Background portal](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.Background.html))
-[V]. `--session` finds no service manager and is the background process
-(daily-use.md section 3.9). **Refused**: the portal stops a window-less
-app found running twice without the permission [V: its source], so the
-background process lives only while a window is open; the window's
-banner says it once: "Le bureau refuse que <Nom> tourne fenêtre fermée :
-le courrier n'est relevé que pendant qu'elle est ouverte." Turning it
-off later is the desktop's, as with the .deb (daily-use.md, choice 6 of
-sections 2 and 3).
-
-### 4.5 Updates
-
-`flatpak update` deploys a new commit beside the running one; the
-sandbox keeps the old `/app`, so the program file never changes there,
-and re-`execve`ing it would run the old version again [V: flatpak's
-`flatpak-dir.c`]. When sandboxed, the background process asks the
-Flatpak portal for an update monitor (`CreateUpdateMonitor`); its
-`UpdateAvailable` with a `local-commit` other than the `running-commit`
-(an update installed; the portal polls every 30 minutes [V]) starts
-Sprint 8's sequence (daily-use.md section 3.4: the drain, `upgrading`,
-the windows, the notifications handed over), whose last step is `Spawn`
-with `LATEST_VERSION` (flag 2) of `hocus-owl-daemon`, the lock's
-descriptor passed in `fds`, instead of `execve`; then the old one ends.
-A window on `upgrading` does the same for itself.
-
-### 4.6 The reader's sandbox
-
-Flatpak refuses every sub-namespace inside an app: `unshare`, `clone`
-with `CLONE_NEWUSER` and `mount` answer `EPERM` [V: `flatpak-run.c`], so
-the reader's own `unshare(CLONE_NEWUSER | CLONE_NEWNET)` fails there.
-When sandboxed, the window starts `hocus-owl-reader` (and the background
-process `hocus-owl-extract`) through the Flatpak portal's `Spawn` with
-flags `SANDBOX` (4) and `NO_NETWORK` (8), plus `WATCH_BUS` (16) so it
-ends with its parent; its standard input and output passed as
-descriptors; no `sandbox-flags` (no display, no bus, no files: what it
-reads comes on stdin) [V: `org.freedesktop.portal.Flatpak.xml`, version
-8]. Without `NO_NETWORK` the sub-sandbox keeps the network [V]: a test
-checks the flag. WebKitGTK starts its web processes the same way
-(`Sandbox | NoNetwork`) [V]. The reader's `ready` says `sandbox:
-"flatpak"`; `hocus-owl status` counts it as confined.
-
-### 4.7 Flathub, or not in this sprint
-
-- **Flathub's generative-AI policy** (2026): "Flathub manifests must not
-  contain AI-generated or AI-assisted content"; "Submitters must
-  disclose any AI-generated code, documentation, packaging"; "Reviewers
-  may reject a submission, including without further review"; "AI tools
-  or agents must not open or automate Flathub submission pull requests"
-  ([requirements](https://docs.flathub.org/docs/for-app-authors/requirements))
-  [V]. hocus-owl's code is written by agents: its Flathub manifest would
-  have to be written and submitted by the maintainer's own hand, and the
-  code disclosed. Of the last 100 submissions closed (17 to 26 November
-  2026), 45 carried the label "AI Slop" and 29 "too-new" [V: counted with
-  `gh`].
-- "Applications that have only existed for a very short period of time
-  will generally not be accepted" (same page) [V]: the repository is
-  public only from this sprint.
-- The rust extension's 1.98 (4.1) would also stop a from-source build
-  there today.
-
-So Sprint 9's Flatpak is the **local repository** and a bundle
-(`flatpak build-bundle`) that he may attach to a release; Flathub is his
-decision and his hand, later (choice 9).
-
-### 4.8 Tests
-
-- **In CI**, nothing Flatpak-specific runs (no `flatpak-builder` there);
-  what the code does differently when sandboxed is tested with fakes on
-  the bench's bus: a fake `org.freedesktop.portal.Flatpak` that records
-  `Spawn`'s flags and descriptors and runs the program itself, and
-  sends `UpdateAvailable` on demand; fake Background, Notification and
-  Secret portals; `OWL_TEST_SANDBOX=flatpak` standing for
-  `/.flatpak-info`. Tests: the window's `reader::flatpak…` (flags 4, 8
-  and 16, never without 8), the daemon's `upgrade::flatpak…` (the
-  sequence ends in `Spawn` with flag 2 and the lock's descriptor, no
-  `execve`), `notify::portal…` (Sprint 8's notification tests through the
-  portal's fake), `session::background…` (the request; a refusal's
-  banner), `owl-config`'s paths when sandboxed.
-- **`packaging/flatpak/build.sh`**, on the maintainer's machine:
-  `flatpak-builder-lint` on the manifest and the repository,
-  `appstreamcli validate` on the metainfo.
-- **The maintainer's acceptance**: installed from the local repository
-  on a clean user (section 7); `hocus-owl status` (through `flatpak
-  run`) says the reader is confined by the Flatpak's sandbox, without
-  network.
+Taken out of Sprint 9 on 2026-11-27 (milestone "Someday, maybe"): heavy
+for a use not yet sure. Others install the .deb, or build from source.
+What this spec found (the permissions, the portals, the socket's path,
+updates, the reader's sub-sandbox, Flathub's 2026 rules) is kept in
+section 9.2.
 
 ## 5. The public repository (#146)
 
@@ -450,7 +295,7 @@ decision and his hand, later (choice 9).
    finding handled (5.3).
 3. The README for people who install it, `CONTRIBUTING.md`,
    `SECURITY.md`, the issue templates (5.4); the third-party licences
-   with the packages (5.5).
+   with the package (5.5).
 4. The scan run once more on the final history; then **he** makes it
    public. CI then runs on GitHub's public runners as it is (free
    minutes on public repositories).
@@ -530,10 +375,10 @@ scan yet: gitleaks is not installed here):
 ### 5.4 What a newcomer reads
 
 - **README**: what it is and what it never does (needs §6, in four
-  lines), its state ("beta"), installing (the Flatpak, the .deb),
-  signing in (GNOME's accounts, an app password for Gmail elsewhere, another server;
-  what each needs), the MCP line, building from source, the licence. In
-  English, with one screenshot per theme.
+  lines), its state ("beta"), installing (the .deb, or building from
+  source), signing in (GNOME's accounts, an app password for Gmail
+  elsewhere, another server; what each needs), the MCP line, the
+  licence. In English, with one screenshot per theme.
 - **CONTRIBUTING.md**: how work goes here (an issue, a spec before code,
   tests, the commit format), what is not taken (AI in the client,
   sending or deleting by agents), CLAUDE.md for agents.
@@ -548,10 +393,10 @@ scan yet: gitleaks is not installed here):
 
 `cargo about` (MIT OR Apache-2.0, run, not linked) writes the licences of
 every crate built into the five programs, from `deny.toml`'s accepted
-list, into one `THIRD-PARTY.md`: in `/usr/share/doc/hocus-owl/` in the
+list, into one `THIRD-PARTY.md`, in `/usr/share/doc/hocus-owl/` in the
 .deb (beside today's `copyright`, which names the reader's MPL and LGPL
-crates) and `/app/share/licenses/<app id>/` in the Flatpak. Built by the
-packaging scripts, never committed (it follows `Cargo.lock`).
+crates). Built by the packaging script, never committed (it follows
+`Cargo.lock`).
 
 ### 5.6 Tests
 
@@ -638,17 +483,16 @@ the maintainer approves.
 The sprint's last lot:
 
 - **`docs/acceptance/sprint-9.md`**, in French, the maintainer's steps:
-  the name in the window, the tray, a notification and the launcher; the
-  Flatpak installed from the local repository on a clean user (section
-  4.7); on that user, with no GNOME accounts, the Gmail test account added
-  with an app password (section 2), its copy, reading, a gesture and a
-  send to itself, the reader still without network, then an update; the
-  Fastmail test account added, read, a mail archived, a reply sent to
-  himself and its copy in Envoyés; the desktop's reduced motion on, then
-  off; the public repository read as a newcomer, from its README.
-- **`CLAUDE.md`**: the new tests (`outbox::plain…`, `motion::`, the
-  Flatpak's fakes and `OWL_TEST_SANDBOX`), the link's new fields, the
-  Flatpak's build, the scans.
+  the .deb built and installed as today (daily-use.md section 2); the
+  name in the window, the tray, a notification and the launcher; the
+  Gmail test account added through "Un serveur de courrier" with an app
+  password (section 2), its copy, reading, a gesture and a send to
+  itself; the Fastmail test account added, read, a mail archived, a reply
+  sent to himself and its copy in Envoyés; the desktop's reduced motion
+  on, then off; the public repository read as a newcomer, from its
+  README.
+- **`CLAUDE.md`**: the new tests (`outbox::plain…`, `motion::`), the
+  link's new fields, the scans.
 - **The cleanup pass** over the sprint's diff, before the pull request to
   `main`.
 
@@ -687,15 +531,16 @@ English words are the catalogue's.
 
 | What | When |
 |---|---|
-| Our own Google sign-in (#16) and Google's verification (9.1) | when the maintainer decides, outside Sprint 9 |
+| Our own Google sign-in (#16) and Google's verification (9.1) | someday, maybe (the milestone "Someday, maybe") |
+| A Flatpak (#147), the rename to `io.github.mattboll.hocus-owl` it brings, Flathub (9.2) | someday, maybe (the milestone "Someday, maybe") |
 | Outlook and Microsoft 365 (a Microsoft sign-in) | when asked |
 | Proton Mail (its Bridge, a local IMAP server) | when asked |
 | Drafts on the server, for every account | Sprint 10 |
-| The Flathub submission (choice 9) | the maintainer's, by his own hand, after the public repository |
 
-### 9.1 Our own Google sign-in (#16): what was found
+### 9.1 Our own Google sign-in (#16): what was found (someday, maybe)
 
-Taken out of Sprint 9 on 2026-11-27 (choice 3). What this spec found,
+Taken out of Sprint 9 on 2026-11-27 (choice 3; milestone "Someday,
+maybe"). What this spec found,
 kept for when it comes back (read on 2026-11-26 and 27; [V] read on the
 page, [?] a secondary source):
 
@@ -750,6 +595,102 @@ page, [?] a secondary source):
   the repository (choice 5). Hocuspanda decides its own Google project
   later (choice 6).
 
+### 9.2 Flatpak (#147): what was found (someday, maybe)
+
+Taken out of Sprint 9 on 2026-11-27 (milestone "Someday, maybe"). What
+this spec found, kept for when it comes back (read on 2026-11-26 and 27;
+[V] read on the page or in the source, [?] inferred):
+
+- **The application id and its rename**: `io.github.mattboll.hocus-owl`
+  (choice 10). Flathub: "Applications using code hosting IDs must have
+  the repository URL reachable" (the repository public), "A dash `-` is
+  only allowed in the last component"
+  ([requirements](https://docs.flathub.org/docs/for-app-authors/requirements))
+  [V]. A Flatpak names the desktop file, the icons, the metainfo and the
+  window's Wayland `app_id` by it: that rename comes with it (section
+  1.2), in the .deb too, so both match their launcher.
+- **The build**: from source in `org.freedesktop.Platform` 26.08's SDK
+  (iced needs no GTK), the crates vendored by `flatpak-cargo-generator.py`
+  (flatpak-builder-tools, MIT) [V]. The SDK's `rust-stable` extension
+  ships 1.98.0, its 1.99 update unmerged since 2026-10-01, where we pin
+  1.99.1 [V]: a local build would fetch our toolchain at build time
+  (Flathub refuses network during builds). Binaries built on Debian
+  testing could need a newer glibc than the runtime's [?].
+- **Permissions** (`finish-args`): `--share=network`; `--socket=wayland`,
+  `--socket=fallback-x11`, `--share=ipc` (the linter refuses X11 without
+  it), `--device=dri`; `--talk-name=org.kde.StatusNotifierWatcher`, the
+  tray item registered under its connection's unique name, as ksni does
+  "in some sandboxed environments (e.g., flatpak)" [V];
+  `--talk-name=org.gnome.OnlineAccounts`, which Geary, Evolution, Planify
+  and Errands have on Flathub [V], with no written policy;
+  `--talk-name=org.a11y.Bus` for `accesskit_unix`'s `org.a11y.Status`
+  check [V: its source; ?: that it is needed]. Not
+  `org.freedesktop.secrets`, `org.freedesktop.Notifications` (Flathub
+  then lists the app "potentially unsafe" [V]), nor
+  `org.freedesktop.Flatpak` (refused on Flathub [V]).
+- **Portals**, which need no permission (`org.freedesktop.portal.*` is
+  let through [V]):
+  - *Secret*: oo7 detects the sandbox and keeps a file keyring encrypted
+    with the portal's per-application secret
+    ([oo7](https://github.com/linux-credentials/oo7/blob/main/client/README.md))
+    [V].
+  - *Notification*: `AddNotification` with `buttons` and
+    `default-action`, `RemoveNotification` to withdraw one
+    ([Notification portal](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.Notification.html))
+    [V]; a second backend beside today's (choice 11).
+  - *Background*: `RequestBackground` with `autostart` and a
+    `commandline` (`hocus-owl-daemon --session`) writes the autostart
+    entry itself
+    ([Background portal](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.Background.html))
+    [V]; no user unit in the sandbox; refused, the portal stops a
+    window-less app found running twice [V: its source], so the
+    background process would live only while a window is open.
+  - *OpenURI*, *FileChooser*: as today.
+- **Inside the sandbox**: the XDG folders are the sandbox's
+  (`~/.var/app/<id>/`), but only `$XDG_RUNTIME_DIR/app/<id>/` is shared
+  between the app's instances [V]: the socket and `handover.json` would
+  go there. The MCP server would be `flatpak run --command=hocus-owl <id>
+  mcp --agent NAME`, its stdin and stdout passed straight through [V].
+  GNOME's Settings cannot be started from the sandbox. The exported
+  desktop file's `Exec` becomes `flatpak run … %u` by itself, `mailto:`
+  included [V].
+- **Updates**: `flatpak update` deploys a new commit beside the running
+  one, so the program file never changes inside and re-`execve`ing it
+  reruns the old version [V: `flatpak-dir.c`]. The Flatpak portal's
+  `CreateUpdateMonitor` signals `UpdateAvailable` (`local-commit` other
+  than `running-commit`, polled every 30 minutes [V]), then Sprint 8's
+  sequence would end in `Spawn` with `LATEST_VERSION` (flag 2) and the
+  lock's descriptor in `fds`, not `execve`. The `/app/.updated` marker
+  flatpak writes is undocumented [V].
+- **The reader's sandbox**: Flatpak refuses `unshare`, `clone` with
+  `CLONE_NEWUSER` and `mount` (`EPERM`) [V: `flatpak-run.c`]; the reader
+  and the extractor would start through the portal's `Spawn` with
+  `SANDBOX` (4), `NO_NETWORK` (8) and `WATCH_BUS` (16), no
+  `sandbox-flags`, their stdin and stdout as descriptors
+  (flatpak's `data/org.freedesktop.portal.Flatpak.xml`, version 8) [V].
+  Without `NO_NETWORK` the sub-sandbox keeps the network [V]. WebKitGTK
+  starts its web processes that way [V].
+- **Flathub in 2026**: "Flathub manifests must not contain AI-generated
+  or AI-assisted content"; "Submitters must disclose any AI-generated
+  code, documentation, packaging"; "Reviewers may reject a submission,
+  including without further review"; "AI tools or agents must not open
+  or automate Flathub submission pull requests"; "Applications that have
+  only existed for a very short period of time will generally not be
+  accepted"; stable software only
+  ([requirements](https://docs.flathub.org/docs/for-app-authors/requirements))
+  [V]. Of the last 100 submissions closed (17 to 26 November 2026), 45
+  carried the label "AI Slop" and 29 "too-new"; the accepted ones took 0
+  to 8 days [V: counted with `gh`].
+- **Tests it would need**: fakes of the portals on the bench's bus
+  (`Spawn` recording its flags, `UpdateAvailable` on demand, Background,
+  Notification, Secret) and a variable standing for `/.flatpak-info`;
+  `flatpak-builder-lint` and `appstreamcli validate` on the maintainer's
+  machine; an install on a clean user.
+- **The maintainer's answers for then** (2026-11-27): a local repository
+  and a bundle first, Flathub later by his own hand (choice 9); the id
+  `io.github.mattboll.hocus-owl` (choice 10); notifications through the
+  portal (choice 11).
+
 ## 10. Outside the repository
 
 What the sprint waits on that is not code (the tickets say which lot):
@@ -759,7 +700,6 @@ What the sprint waits on that is not code (the tickets say which lot):
 | A Fastmail test account, with an app password (choice 8) | the maintainer |
 | An app password for the Gmail test account (its 2-Step Verification on), for section 2's acceptance | the maintainer |
 | "Hocus Owl" checked by hand in the trademark registers (EUIPO, INPI) before the repository is public | the maintainer |
-| `flatpak` and `flatpak-builder` on his machine, and a clean user to install on | the maintainer |
 | Reading the address scan's list against his own addresses and the test account's; making the repository public | the maintainer |
 | Hocuspanda's portal serving `reduced-motion` (section 6.2) | a Hocuspanda ticket |
 
@@ -777,23 +717,17 @@ Technical choices the spec makes, said so the maintainer can disagree:
 3. **Outlook refused in words** at "Se connecter", rather than a
    password refused by the server, which would send him hunting for the
    wrong cause.
-4. **The Flatpak built from source in the freedesktop runtime**, our
-   pinned Rust fetched at build time until the SDK's extension carries
-   it: binaries built on Debian testing could need a newer glibc than the
-   runtime's.
-5. **In the Flatpak, the reader and the extractor through the portal's
-   `Spawn`** with `NO_NETWORK`: the only sub-sandbox Flatpak allows, and
-   WebKitGTK's way.
-6. **Updates in the Flatpak through the update monitor**, not the
-   `/app/.updated` marker flatpak writes: the monitor is documented, the
-   marker is not; 30 minutes late at worst.
-7. **The licences with `cargo about`**, generated by the packaging
-   scripts, never committed.
-8. **The scans with gitleaks and our own address script**; trufflehog
+4. **The licences with `cargo about`**, generated by the packaging
+   script, never committed.
+5. **The scans with gitleaks and our own address script**; trufflehog
    only without verification, which would send what it finds to the
    providers.
-9. **Motion through iced's `Animation`**, frames requested only while
+6. **Motion through iced's `Animation`**, frames requested only while
    something moves.
+
+The Flatpak's own technical choices (built from source, the reader
+through `Spawn`, updates through the monitor) went with it to section
+9.2.
 
 ## Choices, confirmed
 
@@ -812,10 +746,12 @@ The maintainer's answers of 2026-11-27.
 7. **Providers**: any standard IMAP and SMTP server with a password; the
    app-password words for Gmail, Fastmail and iCloud.
 8. **The non-Gmail test account**: Fastmail, created by the maintainer.
-9. **Flatpak**: a local repository and a bundle in this sprint; Flathub
-   later, by his own hand.
-10. **The application id**: `io.github.mattboll.hocus-owl`.
-11. **Notifications in the Flatpak**: through the portal.
+9. **Flatpak**, for when it comes back (section 9.2): a local repository
+   and a bundle first; Flathub later, by his own hand.
+10. **The application id**, for when Flatpak comes back:
+    `io.github.mattboll.hocus-owl`.
+11. **Notifications in the Flatpak**, for when it comes back: through the
+    portal.
 12. **His work address**: kept everywhere, in past and future commits and
     the package's `Maintainer:`; the address scan allows it there and
     nowhere else.

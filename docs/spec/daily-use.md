@@ -289,7 +289,7 @@ for the maintainer's Debian (forky/sid), built from a release build by a
 script of ours. The need, in his words: "un simple dpkg -i va redémarrer
 hocus-owl donc ce sera à jour directement". Installing a newer package
 leaves every program running the new version, nothing stopped or
-started by hand, nothing lost (section 3.4). Flatpak is Sprint 9 (#147, [opening](opening.md) section 4).
+started by hand, nothing lost (section 3.4). A Flatpak is someday, maybe (#147, [opening](opening.md) section 9.2).
 
 | Scenario | What this section gives it |
 |---|---|
