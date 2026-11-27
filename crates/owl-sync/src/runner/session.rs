@@ -251,17 +251,7 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
                 .await;
             w.send_due = false;
             return match waiting {
-                Ok(Ok((records, entries)))
-                    if !records.is_empty()
-                        || entries.iter().any(|e| {
-                            e.state == owl_types::OutboxState::Accepted
-                                && matches!(
-                                    e.sent_copy,
-                                    owl_types::SentCopy::Pending | owl_types::SentCopy::Appending
-                                )
-                                && self.copy_due(e.id)
-                        }) =>
-                {
+                Ok(Ok((records, entries))) if !records.is_empty() || self.copies_due(&entries) => {
                     tracing::info!("records or copies wait: connecting again to send them");
                     w.planned = true;
                     Next::LogOut(End::Again)

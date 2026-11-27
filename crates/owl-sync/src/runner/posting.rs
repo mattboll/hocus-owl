@@ -30,6 +30,7 @@ use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use owl_secrets::{Credentials, SignIn};
+use owl_store::OutboxEntry;
 use owl_types::{OutboxId, OutboxState, SentCopy};
 use tokio::sync::watch;
 
@@ -514,6 +515,14 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
         self.copy_waits()
             .get(&id)
             .is_none_or(|wait| Instant::now() >= wait.next)
+    }
+
+    /// Whether one of `entries`, accepted, owes its copy in Envoyés and may
+    /// append it now: the gestures' sender has work.
+    pub(super) fn copies_due(&self, entries: &[OutboxEntry]) -> bool {
+        entries.iter().any(|e| {
+            e.state == OutboxState::Accepted && appended_here(e.sent_copy) && self.copy_due(e.id)
+        })
     }
 
     /// The server refused the copy of `id`: not again before the account's

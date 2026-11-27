@@ -25,6 +25,7 @@
 //! look reads it afresh, so a suspend or a clock set otherwise is seen at
 //! the next look; the looks themselves are paced on the monotonic clock.
 
+use std::collections::HashMap;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -34,7 +35,7 @@ use owl_config::{Account, Presence};
 use owl_imap::{Class, Examined, GestureSession, Idled, Kind, Owned, ReadSession};
 use owl_secrets::{SignIn, words};
 use owl_store::CopyPhase;
-use owl_types::Words;
+use owl_types::{OutboxId, Words};
 use tokio::sync::{Mutex, Notify, mpsc, watch};
 
 use crate::clock::Clock;
@@ -226,7 +227,7 @@ pub struct Runner<S, C, I> {
     lookups: Lookups,
     /// The copies in Envoyés the server refused, by entry: when each may
     /// be appended again (SYNC-22).
-    copy_waits: std::sync::Mutex<std::collections::HashMap<owl_types::OutboxId, posting::CopyWait>>,
+    copy_waits: std::sync::Mutex<HashMap<OutboxId, posting::CopyWait>>,
     /// What hocus-owl owns on the account, as the settings say it now: the
     /// gesture sessions' rules. A session opened under other names is opened
     /// again before it sends.
