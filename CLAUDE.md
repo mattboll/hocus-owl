@@ -90,6 +90,12 @@ pitfall catalogues ([sync](docs/pitfalls-sync.md),
 - `unsafe` only at FFI boundaries, each block with a `// SAFETY:` comment.
 - Every dependency's version is declared once, in the root `Cargo.toml`'s
   `[workspace.dependencies]`; a crate takes it with `workspace = true`.
+- The name people read is **Hocus Owl** (`owl_types::NAME`; written as
+  is in the catalogue and in the English words of the programs).
+  `hocus-owl` stays wherever a person types it or a machine keeps it: the
+  command and the programs, the folders, the keyring's attribute, the
+  unit, the window's app id, the tray item's id, the desktop files' and
+  icons' file names, `--version` (opening.md section 1).
 
 ## Commands
 
@@ -633,8 +639,9 @@ Hocuspanda's `hocus-words`) into `owl_words::<section>::<KEY>.get(lang)`
 for a text, `owl_words::<section>::<key>(lang, …)` for one with
 placeholders (a struct of named fields when several) or a plural (`{ one
 = "…", other = "…" }`, both forms in both files), and lists. The build
-stops on a key one file lacks, a placeholder the other does not have, or
-a plural without its forms, naming them; French's narrow no-break spaces
+stops on a key one file lacks, a placeholder the other does not have, a
+plural without its forms, or "hocus-owl" in a text but as the command
+(the name is Hocus Owl), naming them; French's narrow no-break spaces
 are put by the compiler, so the files have plain ones. `Lang` comes from
 `LC_ALL`, `LC_MESSAGES`, `LANG` (`Lang::from_lookup` in tests);
 `owl_words::when` and `owl_words::number` write dates and numbers as the
