@@ -451,13 +451,13 @@ pub fn table() -> Vec<Case> {
             fr: said(
                 "Arrêté",
                 "arrêté",
-                Some("Travail s’est arrêté sur un bug de hocus-owl"),
+                Some("Travail s’est arrêté sur un bug de Hocus Owl"),
                 &["Copier le rapport"],
             ),
             en: said(
                 "Stopped",
                 "stopped",
-                Some("Travail stopped on a bug of hocus-owl"),
+                Some("Travail stopped on a bug of Hocus Owl"),
                 &["Copy the report"],
             ),
         },
