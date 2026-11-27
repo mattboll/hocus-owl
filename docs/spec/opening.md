@@ -1,8 +1,8 @@
 # Sprint 9: opening
 
-Status: **proposed**, for the maintainer's approval, with the mockup's
-"Au Sprint 9" view (section 8); his choices of 2026-11-27 are in
-"Choices, confirmed" at the end. Tickets:
+Status: **approved** by the maintainer on 2026-11-27, with the mockup's
+"Au Sprint 9" view (section 8); his choices are in "Choices, confirmed"
+at the end. Tickets:
 [sprint-9-tickets.md](sprint-9-tickets.md). Built on decisions
 [0003](../decisions/0003-html-rendering.md) (licences) and
 [0006](../decisions/0006-sign-in.md) (signing in), and on
