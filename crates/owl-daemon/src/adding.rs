@@ -33,28 +33,41 @@ pub struct Network {
     /// `OWL_TEST_IMAP`: every account's server, in plaintext on this
     /// machine (the tests' proxy). Never a real server.
     pub test_imap: Option<SocketAddr>,
-    /// `OWL_TEST_SMTP` and `OWL_TEST_SMTP_CERT`: every Gmail account's
+    /// `OWL_TEST_SMTP` and `OWL_TEST_SMTP_CERT`: every account's
     /// submission server, on this machine, trusted by that certificate
     /// alone (the tests' responder). Never a real server.
-    pub test_smtp: Option<owl_smtp::Server>,
+    pub test_smtp: Option<TestSmtp>,
     /// DNS, to find a server from an address: the system's, or a test's
     /// answers (`OWL_TEST_DNS`).
     pub resolver: Resolver,
 }
 
+/// The tests' SMTP responder: where it listens, the certificate it is
+/// trusted by.
+#[derive(Debug, Clone)]
+pub struct TestSmtp {
+    pub addr: SocketAddr,
+    pub certificate: Vec<u8>,
+}
+
 impl Network {
-    /// Where `account` submits its outbox (writing.md section 6): Gmail's
-    /// server, or the tests' responder. None for other servers (MVP), and
-    /// none under `OWL_TEST_IMAP` without the tests' responder: a test
-    /// never reaches Gmail.
+    /// Where `account` submits its outbox (writing.md section 6, opening.md
+    /// section 3.2): Gmail's server; a plain account's `smtp`, its TLS by
+    /// its port; or the tests' responder standing in for either. None for
+    /// a plain account without `smtp`, and none under `OWL_TEST_IMAP`
+    /// without the tests' responder: a test never reaches a real server.
     pub fn submission(&self, account: &Account) -> Option<owl_smtp::Server> {
-        if account.provider != Provider::Gmail {
-            return None;
-        }
+        let server = match account.provider {
+            Provider::Gmail => owl_smtp::Server::gmail(),
+            Provider::Imap => {
+                let (host, port) = account.smtp_server()?;
+                owl_smtp::Server::at(host, port)
+            }
+        };
         match (&self.test_smtp, self.test_imap) {
-            (Some(server), _) => Some(server.clone()),
+            (Some(test), _) => Some(server.standing_in(test.addr, test.certificate.clone())),
             (None, Some(_)) => None,
-            (None, None) => Some(owl_smtp::Server::gmail()),
+            (None, None) => Some(server),
         }
     }
 

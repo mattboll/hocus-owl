@@ -238,8 +238,10 @@ fn network() -> Result<Network, String> {
 }
 
 /// `OWL_TEST_SMTP=127.0.0.1:PORT`, trusted by the certificate (DER) in
-/// `OWL_TEST_SMTP_CERT`: the tests' responder, on this machine only.
-fn test_smtp() -> Result<Option<owl_smtp::Server>, String> {
+/// `OWL_TEST_SMTP_CERT`: the tests' responder, on this machine only. It
+/// speaks TLS as the account's own server would: from the first byte for
+/// Gmail, by `STARTTLS` for a plain account's port 587.
+fn test_smtp() -> Result<Option<adding::TestSmtp>, String> {
     let Ok(addr) = std::env::var("OWL_TEST_SMTP") else {
         return Ok(None);
     };
@@ -251,11 +253,9 @@ fn test_smtp() -> Result<Option<owl_smtp::Server>, String> {
     }
     let certificate =
         std::env::var_os("OWL_TEST_SMTP_CERT").ok_or("OWL_TEST_SMTP needs OWL_TEST_SMTP_CERT")?;
-    let der = std::fs::read(&certificate)
+    let certificate = std::fs::read(&certificate)
         .map_err(|e| format!("OWL_TEST_SMTP_CERT cannot be read: {e}"))?;
-    Ok(Some(
-        owl_smtp::Server::tls(addr.ip().to_string(), addr.port()).trusting(der),
-    ))
+    Ok(Some(adding::TestSmtp { addr, certificate }))
 }
 
 async fn run(start: Start, spawner: Spawner) -> Ended {
