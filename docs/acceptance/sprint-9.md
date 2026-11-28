@@ -120,7 +120,7 @@ des comptes de GNOME).
    S'il y en a deux après ce premier envoi, c'est Fastmail qui garde la
    sienne : Hocus Owl le note et n'en ajoute plus. Envoie un second
    message pour le vérifier : une seule copie.
-7. Une adresse chez Microsoft (`quelquun@outlook.com`, rien n'est
+7. Une adresse chez Microsoft (n'importe quelle adresse en `@outlook.com`, rien n'est
    envoyé) dans « Un serveur de courrier ». Attendu : « Outlook et
    Microsoft 365 demandent une connexion Microsoft, que Hocus Owl ne
    sait pas encore faire. »
