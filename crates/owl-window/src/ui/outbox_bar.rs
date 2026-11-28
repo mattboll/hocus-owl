@@ -1,16 +1,16 @@
 //! `OutboxBar`: a message on its way, at the window's foot (the mockup's
 //! `.outb`, writing.md section 6): its state's dot, what happens to it and
-//! to whom, and what the user may do now ("Annuler `z`", "Renvoyer", "Le
-//! garder en brouillon"…). On the toast's dark card, in both schemes; a
-//! held one's countdown along its bottom, an uncertain one's dot
-//! breathing while it is checked (opening.md, section 6.1).
+//! to whom, and what the user may do now ("Annuler", its `z` in its tip,
+//! "Renvoyer", "Le garder en brouillon"…). On the toast's dark card, in
+//! both schemes; a held one's countdown along its bottom, an uncertain
+//! one's dot breathing while it is checked (opening.md, section 6.1).
 
 use iced::widget::{Space, column, container, row, stack, text};
 use iced::{Alignment, Border, Color, Element, Length, Padding};
 
 use crate::fonts;
 use crate::theme::Look;
-use crate::ui::toast::{GREEN, QUIET, countdown, dark_card, pressable, z_key};
+use crate::ui::toast::{GREEN, QUIET, countdown, dark_card, pressable, undoing};
 
 /// What the dot says (`.outb .sd`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -64,7 +64,7 @@ pub fn outbox_bar<Message>(
 }
 
 impl<Message> OutboxBar<Message> {
-    /// A button at its right, `z` after its words when `z` does the same.
+    /// A button at its right, `z` in its tip when `z` does the same.
     pub fn action(mut self, words: impl Into<String>, z: bool, on_press: Message) -> Self {
         self.actions.push((words.into(), z, on_press));
         self
@@ -115,18 +115,17 @@ impl<'a, Message: Clone + 'a> From<OutboxBar<Message>> for Element<'a, Message> 
         .width(Length::Fill);
         let mut buttons = row![].spacing(2).align_y(Alignment::Center);
         for (words, z, on_press) in bar.actions {
-            let mut inside = row![
-                text(words)
-                    .size(13.0)
-                    .font(fonts::MANROPE_EXTRABOLD)
-                    .color(green)
-            ]
-            .spacing(6)
-            .align_y(Alignment::Center);
-            if z {
-                inside = inside.push(z_key(look));
-            }
-            buttons = buttons.push(pressable(look, inside.into(), on_press));
+            let inside = text(words)
+                .size(13.0)
+                .font(fonts::MANROPE_EXTRABOLD)
+                .color(green)
+                .into();
+            // Its key `z`, if it has one, in its tip.
+            buttons = buttons.push(if z {
+                undoing(look, inside, on_press)
+            } else {
+                pressable(look, inside, on_press)
+            });
         }
         let content = row![dot, said, buttons]
             .spacing(12)

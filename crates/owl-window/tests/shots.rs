@@ -240,11 +240,11 @@ fn kit_button(look: Look, lang: Lang) -> Element<'static, Message> {
                     .on_press(Message::Done),
                 ui::button(look, say(lang, "Chercher", "Search"))
                     .small()
-                    .key("/")
+                    .tip_key("/")
                     .on_press(Message::Done),
                 ui::button(look, say(lang, "Suivant", "Next"))
                     .primary()
-                    .key("↵"),
+                    .tip_key("↵"),
             ]
             .spacing(8)
             .align_y(iced::Alignment::Center)
@@ -3374,8 +3374,8 @@ async fn tips() {
                 Message::List(list::Message::Press(Spot::Conversation(first))),
             );
             pump.settle(&mut window, quiet).await;
-            let all = at(&window, owl_words::reader::REPLY_ALL.get(lang));
-            let forward = iced::Point::new(all.x + all.width + 30.0, all.center_y());
+            // Transférer, at the reader's foot: its key in its tip.
+            let forward = at(&window, owl_words::reader::FORWARD.get(lang)).center();
             shoot_at(
                 &dir,
                 &format!("tips-forward-{suffix}"),

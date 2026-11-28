@@ -305,13 +305,18 @@ pub(crate) fn row_tools<M: Clone>(
         (Act::ToInbox, triage::TO_INBOX, "to-inbox", None)
     };
     let second = if row.unread {
-        (Act::Read, triage::MARK_READ, "read", Some(shortcut::READ))
+        (
+            Act::Read,
+            triage::MARK_READ,
+            "read",
+            Some(shortcut::read(lang)),
+        )
     } else {
         (
             Act::Unread,
             triage::KEEP_UNREAD,
             "unread",
-            Some(shortcut::UNREAD),
+            Some(shortcut::unread(lang)),
         )
     };
     let (a, words, name, hot) = first;
@@ -368,7 +373,7 @@ pub(crate) fn batch_bar<M: Clone>(
             Some(shortcut::ARCHIVE),
         ),
     };
-    let read = (Act::Read, triage::READ, "read", Some(shortcut::READ));
+    let read = (Act::Read, triage::READ, "read", Some(shortcut::read(lang)));
     for (a, words, name, hot) in [first, read] {
         if !offers.allows(a) {
             continue;

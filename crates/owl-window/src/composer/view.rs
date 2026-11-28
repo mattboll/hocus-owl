@@ -329,8 +329,7 @@ impl Draft {
         };
         let mut send = ui::button(look, words::SEND.get(lang))
             .primary()
-            .icon(Icon::Sent)
-            .key(words::SEND_KEY.get(lang));
+            .icon(Icon::Sent);
         if why.is_none() && !quiet {
             send = send.on_press(Msg::Send);
         }
@@ -367,7 +366,15 @@ impl Draft {
                 }
                 b.into()
             }),
-            ring(Spot::Send, ui::tip(look, send, why.unwrap_or_default())),
+            ring(
+                Spot::Send,
+                // Why it waits, if it does, and its key (Ctrl+Entrée).
+                ui::hinted(
+                    look,
+                    send,
+                    ui::hint(why.unwrap_or_default()).key(crate::shortcut::send(lang)),
+                ),
+            ),
         ]);
         kit::foot(look, kept, said, buttons)
     }

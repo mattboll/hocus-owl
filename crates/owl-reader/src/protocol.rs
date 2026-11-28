@@ -28,8 +28,15 @@ pub const TILE_HEIGHT: u32 = 512;
 /// Text's measure (section 6, "The body's width"): plain mail, the `t`
 /// view and text mail are laid out on a page this wide at most, in
 /// logical pixels; what is wider in a text mail widens it, up to the
-/// body's width. The window's fallback text keeps it too.
-pub const MEASURE: u32 = 612;
+/// body's width. The window's fallback text keeps it too. 840 px of
+/// 16 px Literata is about 95 characters a line, the long end of a
+/// readable measure (opening.md, section 6.4.1).
+pub const MEASURE: u32 = 840;
+
+/// An HTML mail's page at most, in logical pixels: what a designed mail
+/// is drawn for (600 to 700 px), with room for its card; a wider body
+/// leaves it at this width rather than stretching it (section 6.4.1).
+pub const DESIGN: u32 = 800;
 
 /// What the window asks of the reader.
 #[derive(Debug, Clone, PartialEq)]

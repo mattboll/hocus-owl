@@ -51,6 +51,7 @@ pub mod tip;
 pub mod toast;
 pub mod tool_button;
 pub mod virtual_list;
+pub mod wheel;
 
 pub use anchored::anchored;
 pub use attachment::attachment;
@@ -95,3 +96,4 @@ pub use tip::{Hint, hint, hinted, tip, tip_below};
 pub use toast::toast;
 pub use tool_button::tool_button;
 pub use virtual_list::{Heights, virtual_list};
+pub use wheel::wheel;

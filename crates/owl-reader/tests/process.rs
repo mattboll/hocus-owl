@@ -119,7 +119,7 @@ fn median(mut v: Vec<f64>) -> f64 {
 
 /// Time to the first tile: a short mail under 30 ms, a 300 KB newsletter
 /// under 100 ms (spike 5: 29 and 90, reader start included); each also in
-/// a body of 800 px in the dark theme, where a text mail's colours are
+/// a body of 840 px in the dark theme, where a text mail's colours are
 /// rewritten (#173, #174). Run on purpose, on a release build:
 /// `cargo build --release -p owl-reader && cargo nextest run --release -p
 /// owl-reader process::budget --run-ignored only --no-capture`.
@@ -136,7 +136,7 @@ fn budget() {
         (
             "a person's reply, wide, dark",
             &reply,
-            800,
+            840,
             Theme::Dark,
             30.0,
         ),
@@ -144,7 +144,7 @@ fn budget() {
         (
             "a 300 KB newsletter, wide, dark",
             &newsletter,
-            800,
+            840,
             Theme::Dark,
             100.0,
         ),

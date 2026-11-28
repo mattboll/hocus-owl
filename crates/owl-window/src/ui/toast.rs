@@ -1,5 +1,6 @@
 //! `Toast`: what a gesture did, at the window's foot (the mockup's
-//! `.toast`): its words, a line under them, "Annuler" with its key, ✕, and
+//! `.toast`): its words, a line under them, "Annuler" (its key `z` in its
+//! tip, opening.md section 6.4.1), ✕, and
 //! the countdown's line along its bottom. Its colours are the toast's in
 //! both schemes, as the mockup draws it; a faded look fades them all, as
 //! it rises (opening.md, section 6.1).
@@ -23,12 +24,6 @@ pub(crate) const QUIET: Color = Color::from_rgb(
     0xB2 as f32 / 255.0,
     0xC2 as f32 / 255.0,
 );
-pub(crate) const KEY: Color = Color::from_rgb(
-    0xD5 as f32 / 255.0,
-    0xDB as f32 / 255.0,
-    0xE5 as f32 / 255.0,
-);
-
 /// Its widest (`.wfoot`).
 pub const WIDTH: f32 = 560.0;
 
@@ -104,11 +99,10 @@ impl<'a, Message: Clone + 'a> From<Toast<Message>> for Element<'a, Message> {
                     .size(13.0)
                     .font(fonts::MANROPE_EXTRABOLD)
                     .color(green),
-                z_key(look),
             ]
             .spacing(6)
             .align_y(Alignment::Center);
-            content = content.push(pressable(look, inside.into(), on_press));
+            content = content.push(undoing(look, inside.into(), on_press));
         }
         if let Some((words, on_press)) = toast.close {
             content = content.push(crate::ui::tip(
@@ -177,27 +171,22 @@ pub(crate) fn pressable<'a, Message: Clone + 'a>(
         .into()
 }
 
-/// `z`, as the toast's buttons show their key.
-pub(crate) fn z_key<'a, Message: 'a>(look: Look) -> Element<'a, Message> {
-    let (wash, rim) = (
-        look.ink(Color::from_rgba(1.0, 1.0, 1.0, 0.08)),
-        look.ink(Color::from_rgba(1.0, 1.0, 1.0, 0.2)),
-    );
-    container(
-        text("z")
-            .size(10.5)
-            .line_height(1.0)
-            .font(fonts::MANROPE_BOLD)
-            .color(look.ink(KEY)),
+/// An action of the toast's or the outbox's, its key `z` said in its
+/// tip.
+pub(crate) fn undoing<'a, Message: Clone + 'a>(
+    look: Look,
+    inside: Element<'a, Message>,
+    on_press: Message,
+) -> Element<'a, Message> {
+    crate::ui::hinted(
+        look,
+        pressable(look, inside, on_press),
+        crate::ui::Hint::key_only(UNDO_KEY),
     )
-    .padding([2, 4])
-    .style(move |_| container::Style {
-        background: Some(wash.into()),
-        border: Border::default().rounded(5.0).width(1.0).color(rim),
-        ..container::Style::default()
-    })
-    .into()
 }
+
+/// Annuler's key, the toast's and the outbox's.
+pub(crate) const UNDO_KEY: &str = "z";
 
 /// The toast's dark card (`.toast`, `.outb`): its ground in both schemes,
 /// rounded, its shadow.

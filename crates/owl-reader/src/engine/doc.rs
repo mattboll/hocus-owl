@@ -24,7 +24,7 @@ use peniko::kurbo::{Affine, Rect, Stroke};
 use peniko::{Color, Fill};
 
 use super::inspect::{Inspection, Numbering, inspect};
-use crate::protocol::{self, MEASURE, TILE_HEIGHT, Theme};
+use crate::protocol::{self, DESIGN, MEASURE, TILE_HEIGHT, Theme};
 
 /// Where relative URLs resolve: nowhere our provider answers.
 const BASE_URL: &str = "hocus-owl-reader://mail/";
@@ -187,6 +187,11 @@ impl Doc {
         background: Color,
     ) -> (Doc, Inspection) {
         let (scale, width) = (pane.scale, pane.width as f32);
+        // A designed mail keeps its page whatever the body's width.
+        let width = match source {
+            Source::Mail => width.min(DESIGN as f32),
+            Source::TextMail | Source::Generated => width,
+        };
         let mut css_width = match source {
             Source::Mail => width,
             Source::TextMail | Source::Generated => width.min(MEASURE as f32),

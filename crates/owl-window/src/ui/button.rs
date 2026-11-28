@@ -1,6 +1,7 @@
 //! `Button`: the mockup's `.btn`, plain, primary (the account's colour),
-//! ghost, warning; small or large; as wide as asked, its words centred;
-//! with an icon and a key's hint (`kbd`).
+//! ghost, warning; small, large or roomy; as wide as asked, its words
+//! centred; with an icon. Its key is said in its tip, never drawn on it
+//! (opening.md, section 6.4.1); [`key`] draws one for the keyboard sheet.
 
 use iced::widget::{Space, button as stock, container, row, stack, text};
 use iced::{Alignment, Border, Color, Element, Length, Padding};
@@ -34,6 +35,8 @@ enum Size {
     Small,
     Normal,
     Large,
+    /// The reader's foot (`.rfoot .btn`): 13 px words, more room.
+    Roomy,
 }
 
 pub struct Button<'a, Message> {
@@ -43,7 +46,6 @@ pub struct Button<'a, Message> {
     size: Size,
     width: Option<Length>,
     icon: Option<Icon>,
-    key: Option<&'a str>,
     /// A key it does the same as, not drawn: said in a tip.
     tip_key: Option<&'a str>,
     on_press: Option<Message>,
@@ -58,7 +60,6 @@ pub fn button<'a, Message>(look: Look, label: impl Into<String>) -> Button<'a, M
         size: Size::Normal,
         width: None,
         icon: None,
-        key: None,
         tip_key: None,
         on_press: None,
     }
@@ -102,6 +103,12 @@ impl<'a, Message> Button<'a, Message> {
         self
     }
 
+    /// The reader's foot's room (`padding: 8px 18px`).
+    pub fn roomy(mut self) -> Self {
+        self.size = Size::Roomy;
+        self
+    }
+
     /// This wide, its content centred (`.hc`, `.calgo`).
     pub fn width(mut self, width: impl Into<Length>) -> Self {
         self.width = Some(width.into());
@@ -110,12 +117,6 @@ impl<'a, Message> Button<'a, Message> {
 
     pub fn icon(mut self, icon: Icon) -> Self {
         self.icon = Some(icon);
-        self
-    }
-
-    /// The key that does the same, shown after the label.
-    pub fn key(mut self, key: &'a str) -> Self {
-        self.key = Some(key);
         self
     }
 
@@ -148,9 +149,10 @@ impl<'a, Message: Clone + 'a> From<Button<'a, Message>> for Element<'a, Message>
         let size = match b.size {
             Size::Small => 12.0,
             Size::Normal => 12.5,
-            Size::Large => 13.0,
+            Size::Large | Size::Roomy => 13.0,
         };
-        let mut content = row![].spacing(6).align_y(Alignment::Center);
+        let gap = if b.size == Size::Roomy { 8 } else { 6 };
+        let mut content = row![].spacing(gap).align_y(Alignment::Center);
         if let Some(i) = b.icon {
             content = content.push(icon(i, size + 1.5, ink));
         }
@@ -161,15 +163,13 @@ impl<'a, Message: Clone + 'a> From<Button<'a, Message>> for Element<'a, Message>
                 .font(fonts::MANROPE_BOLD)
                 .color(ink),
         );
-        if let Some(k) = b.key {
-            content = content.push(key(b.look, k, b.kind == Kind::Primary));
-        }
         // The mockup's paddings, less its 1 px border, which iced draws
         // inside; a width given centres the content, without side padding.
         let (y, x) = match b.size {
             Size::Small => (3.0, 7.0),
             Size::Normal => (5.0, 10.0),
             Size::Large => (7.0, 10.0),
+            Size::Roomy => (7.0, 17.0),
         };
         let x = if b.width.is_some() { 0.0 } else { x };
         let kind = b.kind;

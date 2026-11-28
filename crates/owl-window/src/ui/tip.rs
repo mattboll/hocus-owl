@@ -63,6 +63,15 @@ pub fn tip_below<'a, Message: 'a>(
     placed(look, content, hint(words), tooltip::Position::Bottom)
 }
 
+/// [`hinted`], its tip under it: at the window's top edge.
+pub fn hinted_below<'a, Message: 'a>(
+    look: Look,
+    content: impl Into<Element<'a, Message>>,
+    hint: Hint,
+) -> Element<'a, Message> {
+    placed(look, content, hint, tooltip::Position::Bottom)
+}
+
 /// `content`, saying its hint's words and key while the pointer is over
 /// it; nothing more when the hint is empty.
 pub fn hinted<'a, Message: 'a>(

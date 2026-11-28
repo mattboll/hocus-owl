@@ -100,15 +100,31 @@ impl Window {
             return None;
         }
         let width = ui::toast::WIDTH.min(self.width - 32.0).max(0.0);
+        // Above the reader's foot, never over its buttons (S40's
+        // `.win:has(.rfoot) .wfoot{bottom:72px}`).
+        let bottom = if self.reader_foot(look) { 72.0 } else { 16.0 };
         Some(
             container(column(foot).spacing(8).width(width))
                 .width(Length::Fill)
                 .height(Length::Fill)
-                .padding(iced::Padding::default().bottom(16.0))
+                .padding(iced::Padding::default().bottom(bottom))
                 .align_x(Alignment::Center)
                 .align_y(Alignment::End)
                 .into(),
         )
+    }
+
+    /// Whether the reader shows its foot's buttons (Répondre…).
+    fn reader_foot(&self, look: Look) -> bool {
+        let Some(account) = self
+            .reader
+            .shown()
+            .and_then(|shown| self.rights(&shown.account))
+        else {
+            return false;
+        };
+        self.reader
+            .writes_at_foot(&self.reader_view_cx(look, account))
     }
 
     /// The Trash's sheet (triage.md, section 11), while it asks: how many,
@@ -506,14 +522,10 @@ fn search_field<'a>(
             .on_submit(Message::Search(search::Msg::Run));
     }
     let (background, rim) = (t.seg, t.rim);
-    container(
-        row![
-            ui::icon(Icon::Search, 15.0, t.dim),
-            input,
-            ui::key(look, "/", false),
-        ]
-        .spacing(8)
-        .align_y(Alignment::Center),
+    let field = container(
+        row![ui::icon(Icon::Search, 15.0, t.dim), input]
+            .spacing(8)
+            .align_y(Alignment::Center),
     )
     .height(34)
     .max_width(620)
@@ -524,8 +536,9 @@ fn search_field<'a>(
         background: Some(background.into()),
         border: Border::default().rounded(10.0).color(rim).width(1.0),
         ..container::Style::default()
-    })
-    .into()
+    });
+    // Its key `/` in its tip, never drawn (opening.md, section 6.4.1).
+    ui::tip::hinted_below(look, field, ui::Hint::key_only("/"))
 }
 
 /// The header's bottom: its line, and over it the account's colour fading

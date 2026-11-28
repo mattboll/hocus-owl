@@ -1,15 +1,16 @@
 //! Writing in the window's places (writing.md, section 8): "Nouveau
-//! message" at the sidebar's top (the mockup's `.newmsg`), "Répondre à
-//! <prénom>… `r`" under a conversation's last mail (`.replyhint`), and
-//! "Ta réponse · <état>" there while it is on its way (`.pendmsg`).
+//! message" at the sidebar's top (the mockup's `.newmsg`), its key `c` in
+//! its tip (opening.md, section 6.4.1), and "Ta réponse · <état>" under a
+//! conversation's last mail while it is on its way (`.pendmsg`).
 
 use iced::widget::{button, container, row, text};
 use iced::{Alignment, Border, Color, Element, Length};
 
 use crate::fonts;
 use crate::theme::Look;
-use crate::ui::button::{brighter, key};
+use crate::ui::button::brighter;
 use crate::ui::icon::{Icon, icon};
+use crate::ui::tip::Hint;
 
 /// The mockup's dark ink on the account's colour.
 const ON_ACCENT: Color = Color::from_rgb(
@@ -18,27 +19,14 @@ const ON_ACCENT: Color = Color::from_rgb(
     0x17 as f32 / 255.0,
 );
 
-/// "Nouveau message" with its key: 40 px, the account's colour, the
-/// sidebar's width.
+/// "Nouveau message", its key in its tip: 40 px, the account's colour,
+/// the sidebar's width.
 pub fn new_message<'a, Message: Clone + 'a>(
     look: Look,
     words: impl Into<String>,
     on_press: Message,
 ) -> Element<'a, Message> {
     let acc = look.accent.acc;
-    let hint = container(
-        text(crate::shortcut::NEW)
-            .size(10.5)
-            .line_height(1.0)
-            .font(fonts::MANROPE_BOLD)
-            .color(ON_ACCENT),
-    )
-    .padding([2, 5])
-    .style(|_| container::Style {
-        background: Some(Color::from_rgba(0.0, 0.0, 0.0, 0.14).into()),
-        border: Border::default().rounded(5.0),
-        ..container::Style::default()
-    });
     let content = row![
         icon(Icon::Pen, 16.0, ON_ACCENT),
         text(words.into())
@@ -46,12 +34,11 @@ pub fn new_message<'a, Message: Clone + 'a>(
             .font(fonts::MANROPE_BOLD)
             .color(ON_ACCENT)
             .width(Length::Fill),
-        hint,
     ]
     .spacing(9)
     .height(Length::Fill)
     .align_y(Alignment::Center);
-    button(content)
+    let button = button(content)
         .height(40)
         .width(Length::Fill)
         .padding([0, 14])
@@ -67,46 +54,8 @@ pub fn new_message<'a, Message: Clone + 'a>(
                 border: Border::default().rounded(12.0),
                 ..button::Style::default()
             }
-        })
-        .into()
-}
-
-/// "Répondre à <prénom>… `r`": a field's look, which opens the reply.
-pub fn hint<'a, Message: Clone + 'a>(
-    look: Look,
-    words: impl Into<String>,
-    on_press: Message,
-) -> Element<'a, Message> {
-    let t = look.t;
-    let line = look.accent.line;
-    let content = row![
-        icon(Icon::Reply, 16.0, t.faint),
-        text(words.into())
-            .size(13.5)
-            .font(fonts::MANROPE)
-            .color(t.faint)
-            .width(Length::Fill),
-        key(look, "r", false),
-    ]
-    .spacing(10)
-    .align_y(Alignment::Center);
-    button(content)
-        .padding([12, 14])
-        .width(Length::Fill)
-        .on_press(on_press)
-        .style(move |_, status| {
-            let rim = match status {
-                button::Status::Hovered | button::Status::Pressed => line,
-                _ => t.ctlrim,
-            };
-            button::Style {
-                background: None,
-                text_color: t.faint,
-                border: Border::default().rounded(12.0).width(1.0).color(rim),
-                ..button::Style::default()
-            }
-        })
-        .into()
+        });
+    crate::ui::hinted(look, button, Hint::key_only(crate::shortcut::NEW))
 }
 
 /// "**Ta réponse** · <état>": the reply sent from here, until its copy
