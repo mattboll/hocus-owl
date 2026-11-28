@@ -1244,21 +1244,6 @@ impl Screen {
         ui.draw(&mut self.renderer, &theme, &style, cursor);
         self.cache = Some(ui.into_cache());
     }
-
-    /// One frame of `window`, written as a PNG at `path`: a recording's
-    /// frame (`shots::motion`).
-    pub fn shoot(&mut self, window: &Window, path: &std::path::Path) {
-        use iced_test::core::renderer::Headless;
-        use iced_test::core::theme::Base;
-        self.frame(window, None);
-        let size = iced::Size::new(self.size.width as u32, self.size.height as u32);
-        let background = window.theme().base().background_color;
-        let rgba = self.renderer.screenshot(size, 1.0, background);
-        image::RgbaImage::from_raw(size.width, size.height, rgba)
-            .expect("a whole frame")
-            .save(path)
-            .unwrap();
-    }
 }
 
 /// Presses what shows `words` in `window`, and runs what it asks: every

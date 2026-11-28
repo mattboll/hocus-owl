@@ -719,13 +719,8 @@ outbox's bars take their pose from it, and the window asks
 motion comes from the Settings portal (`reduced-motion`, else GNOME's
 `enable-animations`; `FakePortal::set_reduced_motion`,
 `set_animations`) as `Message::Motion`: everything shows its end at once.
-Tests: the window's `motion::` (frames by hand, `Screen::frame`); S39
-filmed, 16 ms a frame, both themes (about 15 minutes), then assembled:
-
-```sh
-OWL_SHOTS=/tmp/shots cargo nextest run -p owl-window shots::motion --run-ignored only
-ffmpeg -framerate 60 -i /tmp/shots/motion-light-%04d.png -pix_fmt yuv420p motion-light.mp4
-```
+Tests: the window's `motion::` (frames by hand, `Screen::frame`); the
+rest is judged by hand, in the window.
 
 ## Screen readers (AccessKit, AT-SPI)
 

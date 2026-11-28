@@ -82,8 +82,8 @@ pub enum Action {
     SignInAgain,
     /// GNOME's Settings, on the online accounts.
     OpenOnlineAccounts,
-    /// The reconnecting sheet, with a password for the IMAP server.
-    ImapServer,
+    /// The add sheet: signing in through a mail server instead.
+    MailServer,
     /// Google's app-password page.
     CreateAppPassword,
     /// The reconnecting sheet, for the new app password.
@@ -114,7 +114,7 @@ impl Action {
             Action::SeeBeforeCopying => state::action::SEE_BEFORE_COPYING,
             Action::SignInAgain => state::action::SIGN_IN_AGAIN,
             Action::OpenOnlineAccounts => state::action::OPEN_ONLINE_ACCOUNTS,
-            Action::ImapServer => state::action::IMAP_SERVER,
+            Action::MailServer => state::action::MAIL_SERVER,
             Action::CreateAppPassword => state::action::CREATE_APP_PASSWORD,
             Action::PasteNew => state::action::PASTE_NEW,
             Action::OpenGmailSettings(_) => state::action::OPEN_GMAIL_SETTINGS,
@@ -425,7 +425,7 @@ impl AccountState {
                     ),
                     SignIn::GoaMissing => (
                         sign_in::goa_missing(lang, address),
-                        vec![one(Action::OpenOnlineAccounts), other(Action::ImapServer)],
+                        vec![one(Action::OpenOnlineAccounts), other(Action::MailServer)],
                     ),
                     SignIn::GoaMailOff => (
                         sign_in::goa_mail_off(lang, address),
@@ -459,7 +459,7 @@ impl AccountState {
             }
             AccountState::Unavailable => (
                 sign_in::goa_unavailable(lang, name),
-                vec![one(Action::ImapServer)],
+                vec![one(Action::MailServer)],
             ),
             AccountState::ImapOff => (
                 sign_in::imap_off(lang, address),

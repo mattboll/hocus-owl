@@ -583,9 +583,8 @@ The window's `motion::`, on a test clock: a leaving row's offset at 0,
 140 and 280 ms; an undo halfway; no frame subscription at rest; with
 `reduced-motion` 1 from a fake portal on the bench's bus, the end state
 in the first frame and no frame subscription at all; the key changed
-while open, followed. `shots::motion` writes a sequence of frames (16 ms
-apart) of S39's steps, both themes, assembled into the screen recording
-the maintainer approves.
+while open, followed. The maintainer judges the motion by hand, in the
+window; no recording is made.
 
 ## 7. Acceptance and cleanup (#135)
 

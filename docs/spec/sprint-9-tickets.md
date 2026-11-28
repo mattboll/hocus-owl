@@ -108,9 +108,9 @@ the sheets, the toasts and the outbox's bars; frames only while
 something moves; the Settings portal's `reduced-motion` (and GNOME's
 `enable-animations`) read and followed; with it, nothing moves and the
 countdowns are still, the outbox bar's seconds in text (choice 15).
-**Done when**: section 6.5's `motion::` tests pass; `shots::motion`'s
-frames, both themes, assembled into the recording the maintainer
-approves; with reduced motion, nothing moves.
+**Done when**: section 6.5's `motion::` tests pass; the maintainer
+judges the motion by hand, in the window (no recording); with reduced
+motion, nothing moves.
 **Size**: M
 
 ## 5. The polish pass (#149)

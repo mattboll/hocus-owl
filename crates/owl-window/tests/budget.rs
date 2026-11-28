@@ -236,11 +236,22 @@ async fn a_frame_and_a_j_over_fifty_thousand_conversations() {
         keys_ours.push(ours);
     }
     let (f50, f99, fmax) = stats(frames);
+    // The first `j` opens a line, whose notch (ui/marks.rs) is the list's
+    // one mesh: that frame pays the renderer's first mesh draw (lavapipe
+    // builds a shader's variant at its first draw; iced creates the
+    // pipelines at start, when a GPU's driver compiles them), about 25 ms
+    // more idle, far more under load. Not the list's, so the worst is said
+    // with where it fell, and not bounded.
+    let j_max_at = keys
+        .iter()
+        .enumerate()
+        .max_by_key(|(_, d)| **d)
+        .map_or(0, |(i, _)| i);
     let (j50, j99, jmax) = stats(keys);
     let (o50, o99, _) = stats(frames_ours);
     let (k50, k99, _) = stats(keys_ours);
     println!(
-        "{{\"backend\":\"{backend}\",\"conversations\":{CONVERSATIONS},\"frame_p50_ms\":{f50:.2},\"frame_p99_ms\":{f99:.2},\"frame_max_ms\":{fmax:.2},\"j_p50_ms\":{j50:.2},\"j_p99_ms\":{j99:.2},\"j_max_ms\":{jmax:.2},\"list_frame_p50_ms\":{o50:.2},\"list_frame_p99_ms\":{o99:.2},\"list_j_p50_ms\":{k50:.2},\"list_j_p99_ms\":{k99:.2}}}"
+        "{{\"backend\":\"{backend}\",\"conversations\":{CONVERSATIONS},\"frame_p50_ms\":{f50:.2},\"frame_p99_ms\":{f99:.2},\"frame_max_ms\":{fmax:.2},\"j_p50_ms\":{j50:.2},\"j_p99_ms\":{j99:.2},\"j_max_ms\":{jmax:.2},\"j_max_at\":{j_max_at},\"list_frame_p50_ms\":{o50:.2},\"list_frame_p99_ms\":{o99:.2},\"list_j_p50_ms\":{k50:.2},\"list_j_p99_ms\":{k99:.2}}}"
     );
     if backend == "wgpu" {
         assert!(f99 < 16.0, "a frame's p99: {f99:.2} ms");
