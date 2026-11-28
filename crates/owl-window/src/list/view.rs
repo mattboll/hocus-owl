@@ -26,32 +26,49 @@ pub const LINE: f32 = 1.0;
 const HEAD: f32 = 41.0;
 
 /// The list's pane, or the search's in its place: `content` at the list's
-/// width, or filling a narrow window, and its line at the right.
+/// width, or filling a narrow window, and its line at the right. While a
+/// line is `open`, that edge takes the account's colour, drawn under the
+/// lines so the open band covers it at its height (opening.md, section
+/// 6.4.2): band, edge and reader read as one shape.
 pub fn pane<'a, M: 'a>(
     look: Look,
     fill: bool,
+    open: bool,
     content: impl Into<Element<'a, M>>,
 ) -> Element<'a, M> {
-    let (win, div) = (look.t.win, look.t.div);
-    row![
-        container(content)
-            .width(if fill {
-                Length::Fill
-            } else {
-                Length::Fixed(WIDTH)
-            })
-            .height(Length::Fill)
-            .style(move |_| container::Style {
-                background: Some(win.into()),
+    let win = look.t.win;
+    let (edge, width) = if open {
+        (look.marks().brim, OPEN_LINE)
+    } else {
+        (look.t.div, LINE)
+    };
+    let ground = container(
+        container(Space::new().width(width).height(Length::Fill)).style(move |_| {
+            container::Style {
+                background: Some(edge.into()),
                 ..container::Style::default()
-            }),
-        container(Space::new().width(LINE).height(Length::Fill)).style(move |_| container::Style {
-            background: Some(div.into()),
-            ..container::Style::default()
+            }
         }),
-    ]
-    .into()
+    )
+    .width(Length::Fill)
+    .height(Length::Fill)
+    .align_x(Alignment::End)
+    .style(move |_| container::Style {
+        background: Some(win.into()),
+        ..container::Style::default()
+    });
+    stack![ground, container(content).height(Length::Fill)]
+        .width(if fill {
+            Length::Fill
+        } else {
+            Length::Fixed(WIDTH + LINE)
+        })
+        .height(Length::Fill)
+        .into()
 }
+
+/// The list's edge while a line is open (`.list:has(.open)`).
+const OPEN_LINE: f32 = 1.5;
 
 /// A list's title and its account's name, what `right` holds at its right
 /// end (`.lh`).
@@ -214,7 +231,7 @@ impl List {
                 .map(|p| p.view(look, cx.lang, &self.clock, Message::Later));
             parts = parts.push(batch_bar(look, cx.lang, batch, picker));
         }
-        pane(cx.look, cx.fill, parts.push(list))
+        pane(cx.look, cx.fill, self.opened.is_some(), parts.push(list))
     }
 
     /// The batch bar while conversations are checked, for the view and
@@ -290,9 +307,9 @@ impl List {
             let wash = Glow {
                 ground: look.accent.bg,
                 line: look.accent.line,
-                radius: 10.0,
-                // The row's own ground: right of its bar, inside its padding.
-                inset: Padding::default().left(3.0 + ui::row::BAR).right(6.0),
+                radius: 0.0,
+                // Edge to edge, as the row.
+                inset: Padding::default(),
                 over: false,
             };
             moved = moved.glow(wash, glow);
@@ -338,7 +355,7 @@ impl List {
                 };
                 return self.mail_piece(cx, fold, m);
             }
-            Item::End(_) => return fold_piece(ui::fold_end(look)),
+            Item::End(_) => return ui::fold_end(look),
             Item::Gone(g, piece) => match (self.moves().ghosts.get(g).map(|g| &g.gone), piece) {
                 (Some(Gone::Row { row, .. }), _) => self.row(cx, row),
                 (Some(Gone::Fold { fold, .. }), Piece::Head) => {
@@ -347,17 +364,13 @@ impl List {
                 (Some(Gone::Fold { fold, .. }), Piece::Mail(m)) => {
                     return self.mail_piece(cx, fold, m);
                 }
-                (Some(Gone::Fold { .. }), _) => return fold_piece(ui::fold_end(look)),
+                (Some(Gone::Fold { .. }), _) => return ui::fold_end(look),
                 (None, _) => return Space::new().height(height).into(),
             },
         };
         // The entry said its height: the row keeps to it, whatever its data
         // says until the entries are read again.
-        container(content)
-            .padding(Padding::default().left(3.0).right(6.0))
-            .height(height)
-            .clip(true)
-            .into()
+        container(content).height(height).clip(true).into()
     }
 
     /// A fold's head; `leaving`, archived whole and going.
@@ -379,6 +392,7 @@ impl List {
             fold.mails.len() as u64,
             fold_line(fold),
         )
+        .unread(fold.unread)
         .open(open)
         .cursor(!leaving && self.cursor.as_ref() == Some(&spot))
         .leaving(leaving)
@@ -391,7 +405,7 @@ impl List {
         } else {
             piece
         };
-        fold_piece(piece)
+        piece.into()
     }
 
     /// A fold's mail `m`, opened.
@@ -413,10 +427,10 @@ impl List {
                     .cursor(self.cursor.as_ref() == Some(&spot))
                     .on_press(Message::Press(spot))
             }
-            // Not read yet: the card's frame, empty.
+            // Not read yet: its line, empty.
             _ => ui::fold_mail(cx.look, "", "", ""),
         };
-        fold_piece(piece)
+        piece.into()
     }
 
     /// A fold leaving was open.
@@ -509,13 +523,6 @@ pub(crate) fn saved_when(lang: Lang, clock: &Clock, at: i64) -> String {
 /// mockup's), else its newest mail's date.
 pub(crate) fn shown_at(row: &RowRead) -> i64 {
     row.back.map_or(row.date, |back| back.at)
-}
-
-/// A piece of a fold's card in the list, inside the list's margins.
-fn fold_piece<'a>(piece: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
-    container(piece)
-        .padding(Padding::default().left(8.0).right(8.0))
-        .into()
 }
 
 /// A fold's line under its title (triage.md, section 7): the labels

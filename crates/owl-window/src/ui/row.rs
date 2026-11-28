@@ -1,8 +1,11 @@
-//! `Row`: a conversation in a list (the mockup's `.row`): the avatar with
-//! the unread dot; who, the message count, "suspect", the red dot, the
-//! time; the subject in bold and the snippet; then, when one applies, its
-//! chips and their line. Open, it takes the account's wash and its bar. In
-//! an all-accounts search, its account in its colour; in a search, where
+//! `Row`: a conversation in a list (the mockup's `.row`): the avatar; who,
+//! the message count, "suspect", the red dot, the time; the subject and
+//! the snippet; then, when one applies, its chips and their line. Edge to
+//! edge on its hairline, marked as [`super::marks`] marks every line: the
+//! unread lit (ExtraBold, the strongest text, its face in colour, the
+//! account's rail), the read not (dim, faint, its face grey), the open one
+//! the account's band (opening.md, section 6.4.2). In an all-accounts
+//! search, its account in its colour; in a search, where
 //! a word was found when only an attachment's text holds it. From Sprint
 //! 6, its checkbox before the face (on hover, or always once one is
 //! checked), a clock before its time while a gesture waits, and its
@@ -16,6 +19,7 @@ use crate::theme::Look;
 use crate::ui::avatar::avatar;
 use crate::ui::chip::{self, chip};
 use crate::ui::icon::{Icon, icon};
+use crate::ui::marks::{self, Marks};
 use crate::ui::text;
 use crate::ui::tip::Hint;
 
@@ -23,8 +27,10 @@ use crate::ui::tip::Hint;
 pub const HEIGHT: f32 = 54.0;
 /// With its third line (3 + 19 more, and the gap).
 pub const HEIGHT_CHIPS: f32 = 76.0;
-/// The open row's bar, left of it (`.row.open::before`).
-pub const BAR: f32 = 3.0;
+/// Its padding left of the checkbox's column, and right (`.row{padding:9px
+/// 14px 9px 8px}`); left of the face without a checkbox.
+const LEFT: f32 = 8.0;
+const RIGHT: f32 = 14.0;
 
 /// What a row's third line holds.
 pub struct Chip<Message> {
@@ -329,38 +335,58 @@ impl<'a, Message: Clone + 'a> From<Row<Message>> for Element<'a, Message> {
         let t = look.t;
         let height = r.height();
         let third = r.third_line();
-        let (who_font, who_ink, time_font, time_ink, subject_font, subject_ink) = if r.unread {
+        // Lit, unlit, or open: back to full strength, read, its sender Bold.
+        // The mockup's Medium (500) is Regular here: the window bundles no
+        // Medium.
+        let subject_font = if r.unread {
+            fonts::MANROPE_EXTRABOLD
+        } else {
+            fonts::MANROPE
+        };
+        let (who_font, who_ink, time_font, time_ink, subject_ink, snippet_ink) = if r.open {
+            let time_font = if r.unread {
+                fonts::MANROPE_BOLD
+            } else {
+                fonts::MANROPE
+            };
+            (
+                fonts::MANROPE_BOLD,
+                t.text,
+                time_font,
+                t.text2,
+                t.text,
+                t.text2,
+            )
+        } else if r.unread {
             (
                 fonts::MANROPE_EXTRABOLD,
                 t.text,
                 fonts::MANROPE_BOLD,
-                t.text2,
-                fonts::MANROPE_BOLD,
                 t.text,
+                t.text,
+                t.text2,
             )
         } else {
             (
-                fonts::MANROPE_SEMIBOLD,
-                t.text2,
+                fonts::MANROPE,
+                t.dim,
                 fonts::MANROPE,
                 t.faint,
-                fonts::MANROPE_SEMIBOLD,
-                t.text2,
+                t.dim,
+                t.faint,
             )
         };
 
-        let mut face = avatar(look, &r.avatar).unread(r.unread);
+        let mut face = avatar(look, &r.avatar).unlit(!r.unread && !r.open);
         if r.automated {
             face = face.automated();
         }
         if let Some(glyph) = r.glyph {
             face = face.glyph(glyph);
         }
-        // The dot overhangs the avatar's left: the slot keeps the faces in
-        // one column, read or not.
-        let face = container(face).width(35).align_x(Alignment::End);
         // The checkbox's column (18 px, 9 before the face, as `.row`'s
         // grid): the box shows there, or on hover over the row.
+        let has_check = r.check.is_some();
         let checked = r.check.as_ref().is_some_and(|c| c.checked);
         let (face, floating): (Element<'a, Message>, Option<Element<'a, Message>>) = match r.check {
             None => (face.into(), None),
@@ -373,13 +399,10 @@ impl<'a, Message: Clone + 'a> From<Row<Message>> for Element<'a, Message> {
                 } else {
                     (super::checkbox::room(), Some(toggle))
                 };
-                let slot = container(inside)
-                    .width(23)
-                    .padding(Padding::default().left(5.0))
-                    .align_x(Alignment::Center);
+                let slot = container(inside).width(18).align_x(Alignment::Center);
                 (
                     row![slot, face]
-                        .spacing(4)
+                        .spacing(9)
                         .align_y(Alignment::Center)
                         .into(),
                     floating,
@@ -425,7 +448,9 @@ impl<'a, Message: Clone + 'a> From<Row<Message>> for Element<'a, Message> {
 
         let after = match (&r.not_copied, &r.snippet) {
             (Some(words), _) => Some((format!(" · {words}"), t.faint)),
-            (None, Some(snippet)) if !snippet.is_empty() => Some((format!(" — {snippet}"), t.dim)),
+            (None, Some(snippet)) if !snippet.is_empty() => {
+                Some((format!(" — {snippet}"), snippet_ink))
+            }
             _ => None,
         };
         let mut l2 = row![
@@ -467,24 +492,25 @@ impl<'a, Message: Clone + 'a> From<Row<Message>> for Element<'a, Message> {
             .spacing(9)
             .align_y(Alignment::Center)
             .height(Length::Fill);
-        let (open, cursor) = (r.open, r.cursor);
+        let state = Marks {
+            unread: r.unread,
+            open: r.open,
+            checked,
+            rule: true,
+        };
+        let cursor = r.cursor;
         let actions = r.actions;
         let mut body = button(content)
             .padding(Padding {
                 top: 7.0,
-                right: 8.0,
+                right: RIGHT,
                 bottom: 7.0,
-                left: 1.0,
+                left: if has_check { LEFT } else { RIGHT },
             })
             .width(Length::Fill)
             .height(height)
             .style(move |_, status| button::Style {
-                background: if checked {
-                    Some(t.sel.into())
-                } else {
-                    ground(look, open, cursor, status).map(Into::into)
-                },
-                border: Border::default().rounded(10.0),
+                background: marks::ground(look, cursor, status),
                 ..button::Style::default()
             });
         if let Some(message) = r.on_press {
@@ -497,7 +523,7 @@ impl<'a, Message: Clone + 'a> From<Row<Message>> for Element<'a, Message> {
         if let Some(toggle) = floating {
             over = over.push(
                 container(toggle)
-                    .padding(Padding::default().left(7.0))
+                    .padding(Padding::default().left(LEFT))
                     .height(Length::Fill)
                     .align_y(Alignment::Center),
             );
@@ -515,7 +541,9 @@ impl<'a, Message: Clone + 'a> From<Row<Message>> for Element<'a, Message> {
         } else {
             hover(body, over)
         };
-        row![bar(look, open, height), body].into()
+        container(marks::marked(look, state, body))
+            .height(height)
+            .into()
     }
 }
 
@@ -541,40 +569,4 @@ fn hover_actions<'a, Message: Clone + 'a>(
             ..container::Style::default()
         })
         .into()
-}
-
-/// A line's ground in a list: the account's wash when open, else the
-/// cursor's, else the pointer's over it.
-pub fn ground(look: Look, open: bool, cursor: bool, status: button::Status) -> Option<Color> {
-    if open {
-        Some(look.accent.bg)
-    } else if cursor {
-        Some(look.t.sel)
-    } else if matches!(status, button::Status::Hovered | button::Status::Pressed) {
-        Some(look.t.hover)
-    } else {
-        None
-    }
-}
-
-/// The open row's bar: 3 px of the account's colour, 10 px from its top
-/// and bottom; room kept when closed.
-pub fn bar<'a, Message: 'a>(look: Look, open: bool, height: f32) -> Element<'a, Message> {
-    let colour = look.accent.acc;
-    let slot = container(Space::new().width(BAR).height(Length::Fill))
-        .padding(Padding::default().top(10.0).bottom(10.0))
-        .height(height);
-    if !open {
-        return slot.into();
-    }
-    container(
-        container(Space::new().width(BAR).height(Length::Fill)).style(move |_| container::Style {
-            background: Some(colour.into()),
-            border: Border::default().rounded(2.0),
-            ..container::Style::default()
-        }),
-    )
-    .padding(Padding::default().top(10.0).bottom(10.0))
-    .height(height)
-    .into()
 }

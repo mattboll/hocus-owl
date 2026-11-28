@@ -181,15 +181,12 @@ fn kit_avatar(look: Look) -> Element<'static, Message> {
         look,
         vec![
             row![
-                ui::avatar(look, "Gérard Lenoir").unread(true),
-                ui::avatar(look, "Hélène Vauquois"),
-                ui::avatar(look, "Sophie Garnier").unread(true),
+                ui::avatar(look, "Gérard Lenoir"),
+                ui::avatar(look, "Hélène Vauquois").unlit(true),
+                ui::avatar(look, "Sophie Garnier"),
                 ui::avatar(look, "Alex Martin").me(),
                 ui::avatar(look, "GitHub").automated().initials("GH"),
-                ui::avatar(look, "GitLab")
-                    .automated()
-                    .initials("GL")
-                    .unread(true),
+                ui::avatar(look, "GitLab").automated().initials("GL"),
             ]
             .spacing(14)
             .into(),

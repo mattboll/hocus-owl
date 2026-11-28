@@ -4,8 +4,8 @@
 
 use std::collections::HashMap;
 
-use iced::widget::{column, container, scrollable};
-use iced::{Element, Length, Padding};
+use iced::widget::{column, scrollable};
+use iced::{Element, Length};
 use owl_link::{AccountRights, OutboxAction, SyncStatus};
 use owl_types::{AccountId, DraftId, DraftMode, OutboxState, SendTrouble, SentCopy};
 use owl_words::{Lang, drafts as words, list, outbox as said, when};
@@ -265,7 +265,7 @@ impl Sending {
                 .map(|draft| self.draft_row(cx, &account.id, draft, open == Some(draft.id)));
             rows_of(rows)
         };
-        crate::list::pane(look, fill, column![head, body])
+        crate::list::pane(look, fill, open.is_some(), column![head, body])
     }
 
     fn draft_row<'a>(
@@ -305,9 +305,7 @@ impl Sending {
             Some(first) if attached => row.avatar(first.as_str()),
             _ => row.glyph(Icon::Pen),
         };
-        container(row)
-            .padding(Padding::default().left(3.0).right(6.0))
-            .into()
+        row.into()
     }
 
     /// Boîte d'envoi: what waits, oldest first, each with its state.
@@ -328,7 +326,7 @@ impl Sending {
             .waiting(&account.id)
             .into_iter()
             .map(|entry| entry_row(cx, entry));
-        crate::list::pane(look, fill, column![head, rows_of(rows)])
+        crate::list::pane(look, fill, false, column![head, rows_of(rows)])
     }
 }
 
@@ -351,9 +349,7 @@ fn entry_row<'a>(cx: Cx<'_>, entry: Entry) -> Element<'a, Msg> {
                 },
             ),
         );
-    container(row)
-        .padding(Padding::default().left(3.0).right(6.0))
-        .into()
+    row.into()
 }
 
 /// Rows in the list's pane, scrolled, at the list's spacing.

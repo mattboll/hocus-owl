@@ -1,132 +1,42 @@
-//! `Fold`: automated mail of one source in one card (the mockup's `.fold`):
-//! its head (a square avatar, the source's title and count, the line under
-//! it, a chevron), and, opened, every mail, one a line. In a virtual list
-//! each piece is an item of its own (the head, each mail, the card's end),
-//! so a fold of thousands of mails builds only those on screen; each piece
-//! draws its part of the card: the rim as a 1 px frame, the card inside.
+//! `Fold`: automated mail of one source (the mockup's `.fold`): its head
+//! (a square avatar, the source's title and count, the line under it, a
+//! chevron), and, opened, every mail, one a line under it on a guide. No
+//! card (opening.md, section 6.4.2): a fold is a row like the others, its
+//! head aligned with the rows' faces and lit when one of its mails is
+//! unread, its mails marked as rows are. In a virtual list each piece is
+//! an item of its own (the head, each mail, the fold's end), so a fold of
+//! thousands of mails builds only those on screen.
 
-use iced::border::Radius;
 use iced::widget::{Space, button, column, container, row};
-use iced::{Alignment, Border, Color, Element, Length, Padding};
+use iced::{Alignment, Element, Length, Padding};
 
 use crate::fonts;
-use crate::theme::{Look, over};
+use crate::theme::Look;
 use crate::ui::avatar::avatar;
 use crate::ui::icon::{Icon, icon};
-use crate::ui::row::ground;
+use crate::ui::marks::{self, Marks};
 use crate::ui::text;
 
-/// The card's margin above and below (`.fold{margin:4px 2px 6px}`).
-const ABOVE: f32 = 4.0;
-const BELOW: f32 = 6.0;
-/// The head: 8 + 36.4 (two lines) + 8, rounded.
-const HEAD: f32 = 52.0;
-const RADIUS: f32 = 12.0;
-/// A mail's line (`.fi{min-height:28px}`).
-pub const MAIL: f32 = 28.0;
-/// The mails' padding above and below (`.fitems{padding:4px 6px 6px}`).
-const MAILS_ABOVE: f32 = 4.0;
-const MAILS_BELOW: f32 = 6.0;
+/// The head: 9 + 36.4 (two lines) + 9, rounded (`.fh{padding:9px 14px 9px
+/// 35px}`).
+const HEAD: f32 = 54.0;
+/// The head's face lines up with the rows' (8 + the checkbox's 18 + 9).
+const HEAD_LEFT: f32 = 35.0;
+/// A mail's line (`.fi{min-height:32px}`).
+pub const MAIL: f32 = 32.0;
+/// The mails' guide, its place and width (`.fitems{margin-left:49px;
+/// box-shadow:inset 2px 0 0 var(--div)}`), and the mail's padding after it.
+const GUIDE_AT: f32 = 49.0;
+const GUIDE: f32 = 2.0;
+const MAIL_LEFT: f32 = 14.0;
+const RIGHT: f32 = 14.0;
 
-/// The head's height in a list, closed: margin, rim, head, rim, margin.
-pub const HEAD_CLOSED: f32 = ABOVE + 1.0 + HEAD + 1.0 + BELOW;
-/// Opened: margin, rim, head, the line under it, the mails' padding.
-pub const HEAD_OPEN: f32 = ABOVE + 1.0 + HEAD + 1.0 + MAILS_ABOVE;
-/// The card's end under its mails: padding, rim, margin.
-pub const END: f32 = MAILS_BELOW + 1.0 + BELOW;
-
-/// Which part of the card a piece is. A middle piece is a mail's line,
-/// [`MAIL`] high.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Part {
-    Whole,
-    Top,
-    Middle,
-    Bottom,
-}
-
-/// The card's colours, opaque over the window: the rim and the card are
-/// washes, and pieces drawn one inside the other must not add up.
-fn colours(look: Look) -> (Color, Color) {
-    let t = look.t;
-    (over(t.rim, t.win), over(t.card, t.win))
-}
-
-/// `content` in its part of the card.
-fn piece<'a, Message: 'a>(
-    look: Look,
-    part: Part,
-    content: Element<'a, Message>,
-) -> Element<'a, Message> {
-    let (rim, card) = colours(look);
-    if part == Part::Middle {
-        // Side by side, never one over the other: a mail's line has no
-        // edge for a fractional scale to blend with the next one's.
-        let line = move || {
-            container(Space::new().width(1).height(MAIL)).style(move |_| container::Style {
-                background: Some(rim.into()),
-                ..container::Style::default()
-            })
-        };
-        return row![
-            line(),
-            container(content)
-                .width(Length::Fill)
-                .style(move |_| container::Style {
-                    background: Some(card.into()),
-                    ..container::Style::default()
-                }),
-            line(),
-        ]
-        .into();
-    }
-    let (outer, inner, frame) = match part {
-        Part::Whole => (
-            Radius::new(RADIUS),
-            Radius::new(RADIUS - 1.0),
-            Padding::new(1.0),
-        ),
-        Part::Top => (
-            Radius::new(0.0).top_left(RADIUS).top_right(RADIUS),
-            Radius::new(0.0)
-                .top_left(RADIUS - 1.0)
-                .top_right(RADIUS - 1.0),
-            Padding::new(1.0).bottom(0.0),
-        ),
-        // Drawn above.
-        Part::Middle => (Radius::new(0.0), Radius::new(0.0), Padding::new(0.0)),
-        Part::Bottom => (
-            Radius::new(0.0).bottom_left(RADIUS).bottom_right(RADIUS),
-            Radius::new(0.0)
-                .bottom_left(RADIUS - 1.0)
-                .bottom_right(RADIUS - 1.0),
-            Padding::new(1.0).top(0.0),
-        ),
-    };
-    container(
-        container(content)
-            .width(Length::Fill)
-            .style(move |_| container::Style {
-                background: Some(card.into()),
-                border: Border {
-                    radius: inner,
-                    ..Border::default()
-                },
-                ..container::Style::default()
-            }),
-    )
-    .padding(frame)
-    .width(Length::Fill)
-    .style(move |_| container::Style {
-        background: Some(rim.into()),
-        border: Border {
-            radius: outer,
-            ..Border::default()
-        },
-        ..container::Style::default()
-    })
-    .into()
-}
+/// The head's height in a list, closed, its hairline in it.
+pub const HEAD_CLOSED: f32 = HEAD;
+/// Opened: the hairline goes under its last mail.
+pub const HEAD_OPEN: f32 = HEAD;
+/// The fold's end under its mails: its hairline.
+pub const END: f32 = 1.0;
 
 /// A fold's head: its source's title and count, the line under it (what
 /// agents counted, its source), "Lire et ranger", the chevron.
@@ -135,6 +45,7 @@ pub struct Head<Message> {
     title: String,
     count: u64,
     line: String,
+    unread: bool,
     open: bool,
     cursor: bool,
     on_press: Option<Message>,
@@ -155,6 +66,7 @@ pub fn fold_head<Message>(
         title: title.into(),
         count,
         line: line.into(),
+        unread: false,
         open: false,
         cursor: false,
         on_press: None,
@@ -167,6 +79,12 @@ impl<Message> Head<Message> {
     /// Its button before the chevron (`.fa .btn`): every mail it lists.
     pub fn archive(mut self, words: impl Into<String>, message: Message) -> Self {
         self.archive = Some((words.into(), message));
+        self
+    }
+
+    /// One of its mails is unread: lit as an unread row (`.fold.lit`).
+    pub fn unread(mut self, unread: bool) -> Self {
+        self.unread = unread;
         self
     }
 
@@ -203,19 +121,27 @@ impl<'a, Message: Clone + 'a> From<Head<Message>> for Element<'a, Message> {
         let t = look.t;
         let height = h.height();
         let count = h.count.to_string();
+        let (title_font, title_ink, count_ink, line_ink) = if h.unread {
+            (fonts::MANROPE_EXTRABOLD, t.text, t.text, t.text2)
+        } else {
+            (fonts::MANROPE, t.dim, t.faint, t.faint)
+        };
         let title = row![
             text(h.title.clone())
                 .size(13.0)
-                .font(fonts::MANROPE_BOLD)
-                .color(t.text)
+                .font(title_font)
+                .color(title_ink)
                 .reserve(count.len() as f32 * 8.5 + 6.0),
-            text(count).size(11.5).font(fonts::UNBOUNDED).color(t.dim),
+            text(count)
+                .size(11.5)
+                .font(fonts::UNBOUNDED)
+                .color(count_ink),
         ]
         .spacing(6)
         .align_y(Alignment::Center);
         let lines = column![
             title,
-            text(h.line).size(12.0).color(t.faint).width(Length::Fill),
+            text(h.line).size(12.0).color(line_ink).width(Length::Fill),
         ]
         .width(Length::Fill);
         let chevron = if h.open {
@@ -232,55 +158,33 @@ impl<'a, Message: Clone + 'a> From<Head<Message>> for Element<'a, Message> {
             tail = tail.push(if h.leaving { button.primary() } else { button });
         }
         tail = tail.push(icon(chevron, 14.0, t.faint));
-        let content = row![avatar(look, &h.title).automated(), lines, tail]
+        let face = avatar(look, &h.title).automated().unlit(!h.unread);
+        let content = row![face, lines, tail]
             .spacing(9)
             .align_y(Alignment::Center);
         let cursor = h.cursor;
-        let radius = if h.open {
-            Radius::new(0.0)
-                .top_left(RADIUS - 1.0)
-                .top_right(RADIUS - 1.0)
-        } else {
-            Radius::new(RADIUS - 1.0)
-        };
         let mut head = button(content)
-            .padding(8)
+            .padding(Padding {
+                top: 9.0,
+                right: RIGHT,
+                bottom: 9.0,
+                left: HEAD_LEFT,
+            })
             .width(Length::Fill)
             .height(HEAD)
             .style(move |_, status| button::Style {
-                background: ground(look, false, cursor, status).map(Into::into),
-                border: Border {
-                    radius,
-                    ..Border::default()
-                },
+                background: marks::ground(look, cursor, status),
                 ..button::Style::default()
             });
         if let Some(message) = h.on_press {
             head = head.on_press(message);
         }
-        let card: Element<'a, Message> = if h.open {
-            let div = t.div;
-            piece(
-                look,
-                Part::Top,
-                column![
-                    head,
-                    container(Space::new().width(Length::Fill).height(1)).style(move |_| {
-                        container::Style {
-                            background: Some(div.into()),
-                            ..container::Style::default()
-                        }
-                    }),
-                    Space::new().height(MAILS_ABOVE),
-                ]
-                .into(),
-            )
-        } else {
-            piece(look, Part::Whole, head.into())
+        let state = Marks {
+            unread: h.unread,
+            rule: !h.open,
+            ..Marks::default()
         };
-        let below = if h.open { 0.0 } else { BELOW };
-        container(card)
-            .padding(Padding::default().top(ABOVE).bottom(below))
+        container(marks::marked(look, state, head))
             .height(height)
             .into()
     }
@@ -343,56 +247,92 @@ impl<'a, Message: Clone + 'a> From<Mail<Message>> for Element<'a, Message> {
     fn from(m: Mail<Message>) -> Self {
         let look = m.look;
         let t = look.t;
-        let (who_font, who_ink) = if m.unread {
-            (fonts::MANROPE_EXTRABOLD, t.text)
+        let (who_font, who_ink, subject_ink, time_font, time_ink) = if m.open {
+            (
+                fonts::MANROPE_BOLD,
+                t.text,
+                t.text2,
+                fonts::MANROPE,
+                t.text2,
+            )
+        } else if m.unread {
+            (
+                fonts::MANROPE_EXTRABOLD,
+                t.text,
+                t.text2,
+                fonts::MANROPE_BOLD,
+                t.text,
+            )
         } else {
-            (fonts::MANROPE_BOLD, t.text2)
+            (fonts::MANROPE, t.dim, t.faint, fonts::MANROPE, t.faint)
         };
         let words = row![
-            text(m.who.clone()).size(12.5).font(who_font).color(who_ink),
-            text(m.subject).size(12.5).color(t.dim).width(Length::Fill),
+            text(m.who.clone()).size(13.0).font(who_font).color(who_ink),
+            text(m.subject)
+                .size(13.0)
+                .color(subject_ink)
+                .width(Length::Fill),
         ]
         .spacing(4)
         .width(Length::Fill);
+        let face = avatar(look, &m.who)
+            .automated()
+            .size(20.0)
+            .unlit(!m.unread && !m.open);
         let content = row![
-            container(avatar(look, &m.who).automated().size(20.0).unread(m.unread))
-                .width(27)
-                .align_x(Alignment::End),
+            container(face).width(22).align_x(Alignment::Center),
             words,
-            text(m.time).size(11.5).color(t.faint),
+            text(m.time).size(11.5).font(time_font).color(time_ink),
         ]
         .spacing(8)
         .align_y(Alignment::Center)
         .height(Length::Fill);
-        let (open, cursor) = (m.open, m.cursor);
+        // The guide the fold's mails hang on; the open band covers it.
+        let div = t.div;
+        let guide = container(Space::new().width(GUIDE).height(Length::Fill)).style(move |_| {
+            container::Style {
+                background: (!m.open).then(|| div.into()),
+                ..container::Style::default()
+            }
+        });
+        let content = row![
+            Space::new().width(GUIDE_AT),
+            guide,
+            container(content)
+                .padding(Padding::default().left(MAIL_LEFT).right(RIGHT))
+                .width(Length::Fill),
+        ]
+        .height(Length::Fill);
+        let cursor = m.cursor;
         let mut line = button(content)
-            .padding(Padding::from([0.0, 4.0]).left(0.0))
+            .padding(0)
             .width(Length::Fill)
             .height(MAIL)
             .style(move |_, status| button::Style {
-                background: ground(look, open, cursor, status).map(Into::into),
-                border: Border::default().rounded(6.0),
+                background: marks::ground(look, cursor, status),
                 ..button::Style::default()
             });
         if let Some(message) = m.on_press {
             line = line.on_press(message);
         }
-        piece(
-            look,
-            Part::Middle,
-            container(line).padding([0.0, 6.0]).into(),
-        )
+        let state = Marks {
+            unread: m.unread,
+            open: m.open,
+            ..Marks::default()
+        };
+        container(marks::marked(look, state, line))
+            .height(MAIL)
+            .into()
     }
 }
 
-/// The card's end, under its last mail.
+/// The fold's end, under its last mail: its hairline.
 pub fn fold_end<'a, Message: 'a>(look: Look) -> Element<'a, Message> {
-    container(piece(
-        look,
-        Part::Bottom,
-        Space::new().width(Length::Fill).height(MAILS_BELOW).into(),
-    ))
-    .padding(Padding::default().bottom(BELOW))
-    .height(END)
-    .into()
+    let div = look.t.div;
+    container(Space::new().width(Length::Fill).height(END))
+        .style(move |_| container::Style {
+            background: Some(div.into()),
+            ..container::Style::default()
+        })
+        .into()
 }
