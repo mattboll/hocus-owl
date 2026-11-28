@@ -1020,9 +1020,9 @@ impl Window {
             Action::SignInAgain | Action::PasteNew => {
                 Task::done(Message::Sheet(sheets::Msg::OpenReconnect(account)))
             }
-            // Signing in another way: the add sheet's "Un serveur IMAP";
+            // Signing in another way: the add sheet's "Un serveur de courrier";
             // the same address keeps its account.
-            Action::ImapServer => Task::done(Message::Sheet(sheets::Msg::OpenAdd)),
+            Action::MailServer => Task::done(Message::Sheet(sheets::Msg::OpenAdd)),
             Action::OpenOnlineAccounts => {
                 let program = self.desktop.online_accounts.clone();
                 Task::perform(
