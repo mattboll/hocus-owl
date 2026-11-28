@@ -26,11 +26,11 @@ use owl_words::Lang;
 
 use crate::common::{self, Bench, Screen, WAIT, id, put_mail, run};
 
-pub(crate) const TRAVAIL: &str = "alex.martin@ondine.example";
-pub(crate) const SIZE: (f32, f32) = (1280.0, 800.0);
+const TRAVAIL: &str = "alex.martin@ondine.example";
+const SIZE: (f32, f32) = (1280.0, 800.0);
 
 /// A mail that comes while the window is open.
-pub(crate) const NEW_MAIL: &[u8] = b"From: =?utf-8?q?L=C3=A9a_Roux?= <lea.roux@ondine.example>\r\n\
+const NEW_MAIL: &[u8] = b"From: =?utf-8?q?L=C3=A9a_Roux?= <lea.roux@ondine.example>\r\n\
 To: Alex Martin <alex.martin@ondine.example>\r\n\
 Subject: =?utf-8?q?Salle_r=C3=A9serv=C3=A9e_pour_jeudi?=\r\n\
 Date: Thu, 26 Nov 2026 08:51:00 +0100\r\n\
@@ -50,7 +50,7 @@ fn rights() -> Rights<'static> {
     }
 }
 
-pub(crate) async fn update(window: &mut Window, message: Message) {
+async fn update(window: &mut Window, message: Message) {
     let task = window.update(message);
     run(window, task).await;
 }
@@ -68,7 +68,7 @@ async fn world(bench: &Bench) -> (Window, Pace) {
 }
 
 /// The list's conversations, newest first.
-pub(crate) fn conversations(window: &Window) -> Vec<ConversationId> {
+fn conversations(window: &Window) -> Vec<ConversationId> {
     window
         .list()
         .listing()
@@ -107,11 +107,7 @@ fn leaving(window: &Window) -> Vec<usize> {
 
 /// `conversations` archived as the background process records it: the
 /// store shows it, and says it changed.
-pub(crate) async fn archive(
-    bench: &Bench,
-    window: &mut Window,
-    conversations: Vec<ConversationId>,
-) {
+async fn archive(bench: &Bench, window: &mut Window, conversations: Vec<ConversationId>) {
     bench
         .writer("travail")
         .record(
@@ -134,7 +130,7 @@ async fn undo_in_store(bench: &Bench, window: &mut Window) {
     changed(window).await;
 }
 
-pub(crate) async fn changed(window: &mut Window) {
+async fn changed(window: &mut Window) {
     update(
         window,
         Message::Link(LinkEvent::Event(Box::new(Event::Changed {
@@ -146,13 +142,13 @@ pub(crate) async fn changed(window: &mut Window) {
 }
 
 /// `ms` later, a frame.
-pub(crate) async fn frame(window: &mut Window, pace: &Pace, ms: u64) {
+async fn frame(window: &mut Window, pace: &Pace, ms: u64) {
     pace.advance(Duration::from_millis(ms));
     update(window, Message::Frame(pace.now())).await;
 }
 
 /// The toast a gesture's answer shows.
-pub(crate) async fn toasted(window: &mut Window, n: u64) {
+async fn toasted(window: &mut Window, n: u64) {
     update(
         window,
         Message::Triage(Msg::Answered {
@@ -173,7 +169,7 @@ pub(crate) async fn toasted(window: &mut Window, n: u64) {
 }
 
 /// A send held, as the background process tells it.
-pub(crate) fn held(entry: i64) -> Message {
+fn held(entry: i64) -> Message {
     Message::Link(LinkEvent::Event(Box::new(Event::Outbox(Box::new(
         OutboxEvent {
             account: id("travail"),
