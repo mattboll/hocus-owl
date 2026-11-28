@@ -6,6 +6,13 @@ title = "hocus-owl"
 [extend]
 useDefault = true
 
+# owl-apart's test fixtures (issue #49, see their SOURCE): mail made up to
+# trip its secret rules, so the keys and tokens in them are invented and
+# shaped to look real. Only those files; every rule.
+[[allowlists]]
+description = "owl-apart's invented secrets"
+paths = ['''^crates/owl-apart/fixtures/secret-[a-z-]+\.toml$''']
+
 [[rules]]
 id = "google-oauth-client-secret"
 description = "A Google OAuth client's secret"
@@ -36,7 +43,8 @@ regex = '''(?i:app[_ -]?password|password|passwd|mot de passe)[^\n]{0,40}?['"=]\
 secretGroup = 1
 keywords = ["password", "passwd", "mot de passe"]
 
-  # The tests' own, which no account holds.
+  # The tests' own, which no account holds, and the mockup's placeholder
+  # in its password fields (abcd four times).
   [[rules.allowlists]]
   regexTarget = "secret"
-  regexes = ['''^(abcd ?efgh ?ijkl ?mnop|qrst ?uvwx ?yzab ?cdef)$''']
+  regexes = ['''^(abcd ?efgh ?ijkl ?mnop|qrst ?uvwx ?yzab ?cdef|abcd ?abcd ?abcd ?abcd)$''']
