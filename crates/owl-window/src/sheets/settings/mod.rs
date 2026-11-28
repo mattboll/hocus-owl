@@ -83,7 +83,7 @@ pub enum Msg {
 pub enum At {
     /// An account's settings.
     Settings,
-    /// "Retirer <compte> de hocus-owl ?"
+    /// "Retirer <compte> de Hocus Owl ?"
     Remove { keep: bool },
     /// A kept copy's settings.
     Kept,

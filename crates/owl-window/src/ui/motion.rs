@@ -208,11 +208,6 @@ impl Tween {
     pub fn back(&mut self, now: Instant) {
         self.0.go_mut(false, now);
     }
-
-    /// Going back toward its start.
-    pub fn going_back(&self) -> bool {
-        !self.0.value()
-    }
 }
 
 /// Where a part stands, at a point of its movement: moved by `x` and `y`,
@@ -244,10 +239,6 @@ impl Pose {
 
     pub fn offset(self) -> Vector {
         Vector::new(self.x, self.y)
-    }
-
-    pub fn is_rest(self) -> bool {
-        self == Pose::REST
     }
 }
 
