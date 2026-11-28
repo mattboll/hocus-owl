@@ -169,7 +169,7 @@ svg{flex:none}
 .bellnote{font-size:11.5px;color:var(--faint);line-height:1.4}
 .newmsg{all:unset;cursor:pointer;display:flex;align-items:center;gap:9px;height:40px;padding:0 14px;margin:0 0 12px;border-radius:12px;background:var(--acc);color:#0B0F17;font-weight:700;font-size:14px;box-shadow:0 2px 10px var(--shadow)}
 .c-new{font-weight:800;font-size:17px;padding:2px 2px 8px}
-.newmsg:hover{filter:brightness(1.06)} .newmsg kbd{margin-left:auto;background:rgba(0,0,0,.14);color:#0B0F17;border-color:transparent;box-shadow:none}
+.newmsg:hover{filter:brightness(1.06)}
 .srch-in{flex:1;min-width:0;max-width:620px;display:flex;align-items:center;gap:8px;height:34px;padding:0 10px;border-radius:10px;background:var(--seg);border:1px solid var(--rim);color:var(--dim)}
 .srch-in input{all:unset;flex:1;min-width:0;font-size:13.5px;color:var(--text)}
 .srch-in input::placeholder{color:var(--faint)}
@@ -331,7 +331,6 @@ svg{flex:none}
 .btn:hover{background:var(--hover)}
 .btn.pri{background:var(--acc,var(--deskacc));color:var(--onAcc);border-color:transparent}
 .btn.pri:hover{filter:brightness(1.06)}
-.btn.pri kbd{background:rgba(11,16,32,.12);border-color:rgba(11,16,32,.2);color:var(--onAcc)}
 .btn.sm{font-size:12px;padding:4px 8px}
 .btn.ghost{background:transparent;border-color:transparent}
 .btn.ghost:hover{background:var(--hover)}
@@ -349,7 +348,6 @@ svg{flex:none}
 .rtool .gap{flex:1}
 .tb{all:unset;cursor:pointer;height:30px;padding:0 7px;border-radius:8px;display:inline-flex;align-items:center;gap:5px;font-size:12.5px;font-weight:600;color:var(--text2);white-space:nowrap}
 .tb:hover{background:var(--hover);color:var(--text)}
-.tb kbd{opacity:.85}
 .tb.web{color:var(--dim);font-weight:500}
 .tb.back{display:none}
 .vsep{width:1px;height:18px;background:var(--div);margin:0 4px}
@@ -361,7 +359,6 @@ svg{flex:none}
 .rwhy .lk:hover{text-decoration:underline}
 .rwhy .lk.web{margin-left:auto;color:var(--dim);font-weight:600;display:inline-flex;gap:5px;align-items:center}
 .reader{container-type:inline-size}
-@container (max-width:620px){.tb kbd{display:none}}
 .msg{border-top:1px solid var(--div)}
 .msg:last-of-type{border-bottom:1px solid var(--div)}
 .mh{display:grid;grid-template-columns:34px minmax(0,1fr) auto;gap:10px;align-items:center;padding:10px 0;cursor:pointer}
@@ -471,7 +468,6 @@ svg{flex:none}
 .toast .tx span,.outb .tx span{color:#A9B2C2;font-size:12px}
 .toast button,.outb button{all:unset;cursor:pointer;font-weight:800;color:#7EE0A0;padding:4px 8px;border-radius:6px;white-space:nowrap;display:inline-flex;gap:6px;align-items:center}
 .toast button:hover,.outb button:hover{background:rgba(255,255,255,.08)}
-.toast button kbd,.outb button kbd{background:rgba(255,255,255,.08);border-color:rgba(255,255,255,.2);color:#D5DBE5}
 .toast i.cd{position:absolute;left:0;bottom:0;height:2px;background:#7EE0A0;width:100%;transform-origin:left;animation:count linear forwards}
 @keyframes count{from{transform:scaleX(1)}to{transform:scaleX(0)}}
 .outb .sd{width:10px;height:10px;border-radius:50%;flex:none;background:#F5B44A}
@@ -485,12 +481,11 @@ svg{flex:none}
 .pop{position:absolute;pointer-events:auto;width:340px;border-radius:14px;background:var(--menu);border:1px solid var(--ctlrim);box-shadow:0 18px 50px var(--shadow);padding:8px;animation:fadein .14s ease-out;display:flex;flex-direction:column;gap:2px;max-width:calc(100% - 24px)}
 .pop .pt{font-size:13px;font-weight:800;padding:6px 8px 2px;display:flex;justify-content:space-between;align-items:center;gap:8px}
 .pop .ps{font-size:12px;color:var(--faint);padding:0 8px 6px}
-.opt{all:unset;cursor:pointer;display:grid;grid-template-columns:18px 1fr auto;gap:2px 10px;align-items:center;padding:7px 8px;border-radius:9px;font-size:13.5px}
+.opt{all:unset;cursor:pointer;display:grid;grid-template-columns:1fr auto;gap:2px 10px;align-items:center;padding:7px 8px;border-radius:9px;font-size:13.5px}
 .opt:hover,.opt:focus-visible{background:var(--sel);outline:none}
 .opt b{font-weight:700}
 .opt .ov{font-size:12px;color:var(--dim);text-align:right;white-space:nowrap}
-.opt kbd{grid-column:1;grid-row:1;justify-self:center;padding:2px 4px 1px;font-size:10px}
-.opt em{grid-column:2/4;font-style:normal;font-size:11.5px;color:var(--faint)}
+.opt em{grid-column:1/3;font-style:normal;font-size:11.5px;color:var(--faint)}
 .opt.evt{background:var(--backBg)}
 .opt.evt b{color:var(--backT)}
 .pop .pf{font-size:11.5px;color:var(--faint);padding:8px 8px 4px;border-top:1px solid var(--div);margin-top:4px;line-height:1.45}
@@ -750,6 +745,73 @@ svg{flex:none}
 .s9f .fld>small,.s9f .fld .srv small{grid-column:2;font-size:12px;color:var(--faint);margin-top:-6px}
 .s9f .fld .srv{display:flex;flex-wrap:wrap;gap:4px 6px;align-items:baseline;font-size:13px;color:var(--text2)}
 .s9f .fld .srv small{flex-basis:100%;margin-top:0}
+/* #181 (decided, from Sprint 9's view on): triage on top, writing pinned at the reader's foot; keys in the tooltips; a wider column */
+.win[data-bar] .rtool .tb{height:32px;padding:0 12px;gap:7px}
+.win[data-bar] .main.wide .rin{max-width:1100px;padding:0 24px}
+.win[data-bar] .main.wide .mbody,.win[data-bar] .main.wide .plain{max-width:840px}
+.rfoot{flex:none;border-top:1px solid var(--div);background:var(--paper);padding:12px 0}
+.rfoot .rfin{max-width:1100px;margin:0 auto;padding:0 24px 0 68px;display:flex;gap:10px;flex-wrap:wrap}
+.rfoot .btn{padding:8px 18px;font-size:13px;gap:8px}
+/* the send state and the toast sit above the foot's buttons, never over them */
+.win:has(.rfoot) .wfoot{bottom:72px}
+/* #182 (decided, from Sprint 9's view on): A2: one language for every row, fold or not, rows edge to edge on hairlines; the unread lit (ExtraBold,
+   the strongest text, its avatar in colour, the account's mark), the read unlit (Medium, dim, its avatar grey). Checked is a
+   ring, never a fill, so read or unread shows through it. The final style takes A2a's fade, A2b's rail and A2b's band. */
+.win[data-rows]{--ring:var(--accT)}
+.win[data-rows] .av.dot::after{display:none}
+.win[data-rows] .lscroll{padding:0 0 24px}
+.win[data-rows] .dayh{padding:12px 14px 5px;box-shadow:inset 0 -1px 0 var(--div)}
+.win[data-rows] .row{border-radius:0;margin:0;padding:9px 14px 9px 8px;box-shadow:inset 0 -1px 0 var(--div)}
+.win[data-rows] .row:hover,.win[data-rows] .fh:hover,.win[data-rows] .fi:hover{background:var(--hover)}
+.win[data-rows] .row.checked{background:transparent}
+.win[data-rows] .row.unread .who,.win[data-rows] .row.unread .l2 b{font-weight:800;color:var(--text)}
+.win[data-rows] .row.unread .tm{font-weight:700;color:var(--text)}
+.win[data-rows] .row.unread .l2{color:var(--text2)}
+.win[data-rows] .row:not(.unread) .who,.win[data-rows] .row:not(.unread) .l2 b{font-weight:500;color:var(--dim)}
+.win[data-rows] .row:not(.unread) .l2,.win[data-rows] .row:not(.unread) .tm{font-weight:400;color:var(--faint)}
+.win[data-rows] .row:not(.unread) .av,.win[data-rows] .fi:not(.unread) .av,.win[data-rows] .fold:not(.lit) .fh .av{filter:grayscale(1);opacity:.55}
+.win[data-rows] .row.open .who,.win[data-rows] .row.open .l2 b{color:var(--text)}
+.win[data-rows] .row.open .l2,.win[data-rows] .row.open .tm{color:var(--text2)}
+.win[data-rows] .row.open .av{filter:none;opacity:1}
+.win[data-rows] .fold{border:0;border-radius:0;background:none;margin:0;box-shadow:inset 0 -1px 0 var(--div)}
+.win[data-rows] .fh{padding:9px 14px 9px 35px}
+.win[data-rows] .fold.lit .fh .ft b,.win[data-rows] .fold.lit .fh .ft b .fc{font-weight:800;color:var(--text)}
+.win[data-rows] .fold.lit .fh .ft span{color:var(--text2)}
+.win[data-rows] .fold:not(.lit) .fh .ft b{font-weight:500;color:var(--dim)}
+.win[data-rows] .fold:not(.lit) .fh .ft b .fc{color:var(--faint)}
+.win[data-rows] .fitems{border:0;padding:0;margin-left:49px;box-shadow:inset 2px 0 0 var(--div)}
+.win[data-rows] .fi{border-radius:0;min-height:32px;padding:0 14px 0 16px;font-size:13px}
+.win[data-rows] .fi.unread .t{color:var(--text2)}
+.win[data-rows] .fi.unread .t b{font-weight:800;color:var(--text)}
+.win[data-rows] .fi.unread .tm{font-weight:700;color:var(--text)}
+.win[data-rows] .fi:not(.unread) .t b{font-weight:500;color:var(--dim)}
+.win[data-rows] .fi:not(.unread) .t,.win[data-rows] .fi:not(.unread) .tm{color:var(--faint)}
+/* The mark of the unread: the account's rail flush left, unbroken down a run of unread (the fold's items on the same line),
+   and its light fading across the row from it, so the rail is the fade's source: one mark, not two. */
+.win[data-rows="a2"]{--edge:var(--accT);--wash:color-mix(in oklch,var(--accT) 15%,transparent);--band:color-mix(in oklch,var(--accT) 19%,#FFFFFF);--brim:color-mix(in oklch,var(--accT) 60%,transparent)}
+:root[data-theme="dark"] .win[data-rows="a2"]{--edge:var(--acc);--wash:color-mix(in oklch,var(--acc) 17%,transparent);--band:color-mix(in oklab,var(--acc) 30%,#141926);--brim:color-mix(in oklch,var(--acc) 60%,transparent)}
+.win[data-rows="a2"] .fh,.win[data-rows="a2"] .fi{position:relative}
+.win[data-rows="a2"] .fi{isolation:isolate}
+.win[data-rows="a2"] .row.open .who{font-weight:700}
+.win[data-rows="a2"] .row.unread,.win[data-rows="a2"] .fold.lit .fh{background:linear-gradient(90deg,var(--wash),transparent 60%);box-shadow:inset 4px 0 0 var(--edge),inset 0 -1px 0 var(--div)}
+.win[data-rows="a2"] .row.unread:hover,.win[data-rows="a2"] .fold.lit .fh:hover{background:linear-gradient(90deg,var(--wash),transparent 60%),var(--hover)}
+.win[data-rows="a2"] .fi.unread::before{content:"";position:absolute;z-index:-1;left:-49px;right:0;top:0;bottom:0;background:linear-gradient(90deg,var(--edge) 4px,var(--wash) 4px,transparent 60%)}
+/* The open row is the reader's tab: a band of the account's hue, edged above and below in that hue, running to the list's
+   edge; there the edge between list and reader takes the same hue (drawn under the rows, so the band covers it at its
+   height), and the reader's paper enters the band as a notch. Band and reader read as one shape. */
+.win[data-rows="a2"] .list{border-right:0;box-shadow:inset -1px 0 0 var(--div)}
+.win[data-rows="a2"] .list:has(.open){box-shadow:inset -1.5px 0 0 var(--brim)}
+.win[data-rows="a2"] .row.open,.win[data-rows="a2"] .fi.open{background:var(--band);box-shadow:inset 0 1.5px 0 var(--brim),inset 0 -1.5px 0 var(--brim);z-index:1}
+.win[data-rows="a2"] .fi.open{box-shadow:inset 0 1.5px 0 var(--brim),inset 0 -1.5px 0 var(--brim),-49px 0 0 var(--band),-49px 1.5px 0 var(--brim),-49px -1.5px 0 var(--brim)}
+.win[data-rows="a2"] .row.open:hover,.win[data-rows="a2"] .fi.open:hover{background:linear-gradient(var(--hover),var(--hover)),var(--band)}
+.win[data-rows="a2"] .row.open::before{display:none}
+.win[data-rows="a2"] .fi.open .t b{font-weight:700;color:var(--text)}
+.win[data-rows="a2"] .fi.open .t,.win[data-rows="a2"] .fi.open .tm{color:var(--text2)}
+.win[data-rows="a2"] .fi.open .av{filter:none;opacity:1}
+.win[data-rows="a2"] .row.open::after,.win[data-rows="a2"] .fi.open::after{content:"";position:absolute;right:0;top:50%;margin-top:-13px;border:13px solid transparent;border-left-width:0;border-right-color:var(--paper);border-right-width:12px}
+/* Checked is a ring, over whatever the row is. */
+.win[data-rows] .row.checked.checked{box-shadow:inset 0 0 0 2px var(--ring)}
+.win[data-rows="a2"] .row.checked.unread{box-shadow:inset 4px 0 0 var(--edge),inset 0 0 0 2px var(--ring)}
 .deskn{position:absolute;right:236px;top:150px;z-index:45;display:flex;flex-direction:column;gap:10px;align-items:flex-end}
 .deskn .mknote{white-space:normal;line-height:1.45;padding:6px 10px;font-size:12px}
 .launch{border-radius:14px;padding:12px 16px 14px;display:flex;flex-direction:column;gap:8px;color:var(--text)}
@@ -1048,7 +1110,7 @@ button.mknote:hover{background:rgba(183,156,255,.18)}
   .story{grid-template-columns:1fr}
   .wh-acct,.net{display:none}
   .srch{flex:0 0 34px;min-width:0;max-width:34px;padding:0;justify-content:center;margin-right:0}
-  .srch span,.srch kbd{display:none}
+  .srch span{display:none}
   .tb.back{display:inline-flex}
   .facts{grid-template-columns:1fr}
   .facts>div:nth-child(2){border-top:1px solid var(--div)}
@@ -1092,7 +1154,7 @@ button.mknote:hover{background:rgba(183,156,255,.18)}
       <button type="button" data-theme="dark">Sombre</button>
       <button type="button" data-theme="light">Clair</button>
     </div>
-    <button type="button" class="mk-btn" data-act="keys">Raccourcis <kbd>?</kbd></button>
+    <button type="button" class="mk-btn" data-act="keys" title="Raccourcis (?)">Raccourcis</button>
     <button type="button" class="mk-btn" data-act="owlpage" title="Sprint 8, #82 : trois propositions de chouette, à leurs vraies tailles, sur une barre sombre et une claire">La chouette, en petit</button>
     <div class="sleg" aria-label="Légende des scénarios"><span><i></i>Sprint 5, la lecture</span><span><i class="p"></i>Sprint 5 en partie</span><span><i class="s6"></i>Sprint 6, le tri</span><span><i class="s7"></i>Sprint 7, l'écriture</span><span><i class="s8"></i>Sprint 8, l'usage quotidien</span><span><i class="s9"></i>Sprint 9, l'ouverture</span><span><i class="l"></i>abandonné</span></div>
   </div>
@@ -1466,6 +1528,7 @@ function impWhy(c) {
 
 // ================= rendering: the window =================
 function renderAll() {
+  const W = $('#win'); if (ROWS()) W.dataset.rows = ROWS(); else delete W.dataset.rows; if (BAR()) W.dataset.bar = BAR(); else delete W.dataset.bar;
   renderWH(); renderBanners(); renderSide(); renderMain(); renderPop();
   renderOutbox(); renderBar(); renderBubbles(); renderPhone(); renderOff(); renderClosed(); renderDeskNote(); renderChrome();
 }
@@ -1492,6 +1555,10 @@ const R7 = () => S.view === 's7' || S.view === 's8' || S.view === 's9';
 const R8 = () => S.view === 's8' || S.view === 's9';
 // What Sprint 9 adds (opening.md): its view only.
 const R9 = () => S.view === 's9';
+// #181 and #182, decided (opening.md 6.4.1, 6.4.2): from Sprint 9's view on, the reader's writing at its foot and the
+// list's A2 rows; the older views keep the look their sprint shipped.
+const BAR = () => S.bar || (S.view === 's9' || S.view === 'full' ? 'a' : null);
+const ROWS = () => S.rows || (S.view === 's9' || S.view === 'full' ? 'a2' : null);
 // What Sprint 8 brings (daily-use.md sections 4 to 10): in its view, Sprint 9's and the full one.
 const V8 = () => S.view === 's8' || S.view === 's9' || S.view === 'full';
 // Writing (Sprint 7): absent from the Sprint 5 and Sprint 6 views.
@@ -1585,7 +1652,7 @@ function renderWH() {
   }
   put($('#wh'), `
     <div class="wh-id" title="hocus-owl"><span class="logo owl" aria-label="hocus-owl">${V8() ? faceSVG(MARKV, 24) : ic.owl(18)}</span>${a ? `<span class="wh-acct"><strong>${esc(a.name)}</strong> ${esc(a.addr)}</span>` : ''}</div>
-    <label class="srch-in">${ic.search(15)}<input id="hq" data-k="hq" value="${esc(S.qDraft ?? S.query ?? '')}" placeholder="${a ? `Chercher dans ${esc(a.name)} : des mots, from:, has:attachment, after:mars 2024…` : 'Chercher'}" autocomplete="off" ${a ? '' : 'disabled'}><kbd>/</kbd></label>
+    <label class="srch-in">${ic.search(15)}<input id="hq" data-k="hq" value="${esc(S.qDraft ?? S.query ?? '')}" placeholder="${a ? `Chercher dans ${esc(a.name)} : des mots, from:, has:attachment, after:mars 2024…` : 'Chercher'}" autocomplete="off" title="Chercher (/)" ${a ? '' : 'disabled'}></label>
     <div class="wh-r">${net}</div>`);
 }
 
@@ -1664,7 +1731,7 @@ function renderSide() {
   const outN = S.out && !['sent', 'countdown'].includes(S.out.state) && (!S.out.acct || S.out.acct === id) ? 1 : 0;
   const apartN = S.ai[id] === 'most' ? inAcct(id).filter(apartOn).length : 0;
   put(el, `<div class="side-s">
-    ${NW() ? '' : `<button type="button" class="newmsg" data-act="newmsg" title="Nouveau message (c)">${ic.pen(16)}<span>Nouveau message</span><kbd>c</kbd></button>`}
+    ${NW() ? '' : `<button type="button" class="newmsg" data-act="newmsg" title="Nouveau message (c)">${ic.pen(16)}<span>Nouveau message</span></button>`}
     <div class="sh-t">Comptes<button type="button" class="ib" style="width:22px;height:22px" data-act="addacct" title="Ajouter un compte">${ic.plus(14)}</button></div>
     ${main.map(roomHTML).join('')}
     ${dem.length ? `<div class="sh-t">À la demande</div>${dem.map(roomHTML).join('')}` : ''}
@@ -1865,10 +1932,10 @@ function batchHTML() {
   if (!S.checked.size || R5()) return '';
   const n = S.checked.size;
   return `<div class="batch"><span class="bc">${n} cochée${n > 1 ? 's' : ''}</span>
-    <button type="button" class="btn sm pri" data-act="batch" data-k="archive">${ic.archive(14)}Lire et ranger <kbd>e</kbd></button>
-    <button type="button" class="btn sm" data-act="batch" data-k="read">Lu <kbd>⇧i</kbd></button>
-    <button type="button" class="btn sm" data-act="batch" data-k="later">Plus tard <kbd>b</kbd></button>
-    <button type="button" class="btn sm ghost trash" data-act="trashask">Corbeille <kbd>#</kbd></button>
+    <button type="button" class="btn sm pri" data-act="batch" data-k="archive" title="Lire et ranger (e)">${ic.archive(14)}Lire et ranger</button>
+    <button type="button" class="btn sm" data-act="batch" data-k="read" title="Lu (Maj+I)">Lu</button>
+    <button type="button" class="btn sm" data-act="batch" data-k="later" title="Plus tard (b)">Plus tard</button>
+    <button type="button" class="btn sm ghost trash" data-act="trashask" title="Corbeille (#)">Corbeille</button>
     <button type="button" class="btn sm ghost" data-act="uncheck">Décocher</button></div>`;
 }
 function listHTML(v, half) {
@@ -1958,11 +2025,11 @@ function foldLabels(items) {
 function foldHTML(k, items) {
   const f = FOLDS[k], open = S.openFolds.has(k), n = items.length;
   const sum = [...(R5() ? [] : foldLabels(items)), f.addr].join(' · ');
-  return `<div class="fold${open ? ' open' : ''}${S.fresh.has('f-' + k) ? ' fresh' : ''}${S.leaving.has('f-' + k) ? ' leaving' : ''}">
+  return `<div class="fold${open ? ' open' : ''}${ROWS() && items.some(i => i.unread) ? ' lit' : ''}${S.fresh.has('f-' + k) ? ' fresh' : ''}${S.leaving.has('f-' + k) ? ' leaving' : ''}">
     <div class="fh" data-act="fold" data-k="${k}" role="button" tabindex="0" aria-expanded="${open}"><span class="av sq bot">${f.ic}</span>
       <div class="ft"><b><span class="fn">${f.name}</span><span class="fc${S.bump === k ? ' bump' : ''}">${n}</span></b><span>${esc(sum)}</span></div>
       <div class="fa">${R5() ? '' : `<button type="button" class="btn sm" data-act="foldarch" data-k="${k}" title="Lire et ranger les ${n}">${ic.archive(14)}Lire et ranger</button>`}<span class="chev">${ic.chev(14)}</span></div></div>
-    ${open ? `<div class="fitems">${items.map(i => `<div class="fi" data-act="open" data-cid="${i.id}" role="button" tabindex="0"><span class="av sq bot">${i.av}</span><span class="t"><b>${esc(i.from)}</b> <span>${esc(i.subj)}</span></span><span class="tm">${short(i.at)}</span></div>`).join('')}</div>` : ''}
+    ${open ? `<div class="fitems">${items.map(i => `<div class="fi${ROWS() && i.unread ? ' unread' : ''}${ROWS() && S.sel === i.id ? ' open' : ''}" data-act="open" data-cid="${i.id}" role="button" tabindex="0"><span class="av sq bot">${i.av}</span><span class="t"><b>${esc(i.from)}</b> <span>${esc(i.subj)}</span></span><span class="tm">${short(i.at)}</span></div>`).join('')}</div>` : ''}
   </div>`;
 }
 function folderHTML(f) {
@@ -1999,7 +2066,7 @@ function folderHTML(f) {
   }
   // all mail
   const old = inAcct().filter(c => !c.inbox && !c.later && !c.fold);
-  return head('Tout le courrier', `${a.total} conversations, copiées ici depuis ${a.since}. C'est ta sauvegarde, ce que la recherche lit, et ce que les agents branchés peuvent lire si tu le permets.`) + `<div class="scrollable lscroll" data-scroll="all"><div class="mem"><b>Retrouver</b><span>Par un mot, une personne, une date, jusque dans le texte des pièces jointes.</span><button type="button" class="btn sm" data-act="search">${ic.search(14)}Chercher <kbd>/</kbd></button></div>${old.length ? `<div class="dayh">Rangées récemment</div>${old.sort((x, y) => y.at - x.at).map(c => rowHTML(c)).join('')}` : ''}</div>`;
+  return head('Tout le courrier', `${a.total} conversations, copiées ici depuis ${a.since}. C'est ta sauvegarde, ce que la recherche lit, et ce que les agents branchés peuvent lire si tu le permets.`) + `<div class="scrollable lscroll" data-scroll="all"><div class="mem"><b>Retrouver</b><span>Par un mot, une personne, une date, jusque dans le texte des pièces jointes.</span><button type="button" class="btn sm" data-act="search" title="Chercher (/)">${ic.search(14)}Chercher</button></div>${old.length ? `<div class="dayh">Rangées récemment</div>${old.sort((x, y) => y.at - x.at).map(c => rowHTML(c)).join('')}` : ''}</div>`;
 }
 
 // ---------- the reader ----------
@@ -2155,24 +2222,39 @@ function headersOnlyHTML(c) {
   return `<div class="msg">${msgHead(m, c, true)}<div class="hdronly"><b>Seul son en-tête est copié pour l'instant.</b><span>${recent ? 'Son texte et ses pièces jointes arrivent avec les 30 derniers jours, d\'ici quelques minutes.' : 'Son texte et ses pièces jointes arrivent avec le reste de la copie, du plus récent au plus ancien.'} Il se cherche déjà par personne, objet et date.</span>
     ${stopped ? `<span class="tagline">La copie est arrêtée (${esc(stateInfo(c.acct).pill.toLowerCase())}) : il viendra quand elle reprendra.</span>` : `<button type="button" class="btn sm" data-act="fetchnow" data-cid="${c.id}">${ic.out(13)}Le copier maintenant</button><span class="tagline">Compté dans les 2 Go par 24 heures.</span>`}</div></div>`;
 }
+// #181 (decided): the top bar keeps the triage, flat, its keys in the tooltips; no Texte brut.
+function topTools(c, apartBtn) {
+  const tb = (act, icon, t, k) => `<button type="button" class="tb" data-act="${act}" data-cid="${c.id}" title="${t}${k ? ' (' + k + ')' : ''}">${icon}<span>${t}</span></button>`;
+  const sec = c.trash ? tb('tobox', ic.inbox(15), 'Restaurer', '') : c.inbox ? tb('archive', ic.archive(15), 'Ranger', 'e') : tb('tobox', ic.inbox(15), 'Remettre dans la boîte', '');
+  return `${tb('later', ic.clock(15), 'Plus tard', 'b')}${sec}${tb('unread', ic.unread(15), 'Non lu', 'Maj+U')}<span class="vsep"></span>${apartBtn}`;
+}
+// ... and writing pinned at the reader's foot, in plain words: the reply to all filled in the account's colour when the
+// mail has other recipients, else the reply; one recipient, no reply to all.
+function footHTML(c) {
+  if (NW() || c.phish || (S.comp && S.comp.cid === c.id)) return '';
+  const many = (c.cc || []).length > 0;
+  const b = (cls, act, icon, t, k) => `<button type="button" class="btn${cls}" data-act="${act}" data-cid="${c.id}" title="${t} (${k})">${icon}${t}</button>`;
+  return `<div class="rfoot"><div class="rfin">${b(many ? '' : ' pri', 'reply', ic.reply(15), 'Répondre', 'r')}${many ? b(' pri', 'replyall', ic.replyAll(15), 'Répondre à tous', 'a') : ''}${b('', 'fwd', ic.fwd(15), 'Transférer', 'f')}</div></div>`;
+}
 function readerHTML() {
   if (S.comp && !S.comp.cid) return `<div id="compSlot"></div>`;
   const c = S.sel && cv(S.sel);
   if (!c) return `<div class="empty"><div><b>Rien d'ouvert</b><kbd>j</kbd> <kbd>k</kbd> pour parcourir, <kbd>Entrée</kbd> pour lire, <kbd>/</kbd> pour chercher${NW() ? '' : ', <kbd>c</kbd> pour écrire'}, <kbd>?</kbd> pour tous les raccourcis.${NW() ? '' : `<br><br><button type="button" class="btn" data-act="newmsg">${ic.pen(14)}Nouveau message</button>`}</div></div>`;
-  const tb = (act, icon, t, k, x = '') => `<button type="button" class="tb" data-act="${act}" data-cid="${c.id}" title="${t}${k ? ' (' + k + ')' : ''}" ${x}>${icon}<span>${t}</span>${k ? `<kbd>${k}</kbd>` : ''}</button>`;
+  const tb = (act, icon, t, k, x = '') => `<button type="button" class="tb" data-act="${act}" data-cid="${c.id}" title="${t}${k ? ' (' + k + ')' : ''}" ${x}>${icon}<span>${t}</span></button>`;
   const hdr = copiedOf(c) === 'headers';
   const thread = (c.thread || [{ from: c.from, email: c.email || '', at: c.at, to: 'toi', body: (c.snip || c.subj) + '\n\n' + (c.bot ? '— Reply to this email directly or view it on the web.' : '') }]);
   const pend = S.out && S.out.cid === c.id && S.out.state !== 'sent' && S.out.state !== 'countdown' ? `<div class="pendmsg">${ic.out(16)}<span><b>Ta réponse</b> · ${outWord()}</span></div>` : '';
   const sentNote = S.out && S.out.cid === c.id && S.out.state === 'sent' ? `<div class="pendmsg" style="border-style:solid;border-color:var(--back)">${ic.check(16)}<span><b>Ta réponse est partie</b> à ${hm(S.out.at || S.now)}, une seule fois. Elle est dans Envoyés.</span></div>` : '';
   let compose = '';
   if (S.comp && S.comp.cid === c.id) compose = `<div id="compSlot"></div>`;
-  else if (!NW() && !c.bot && !c.phish && !c.sent && !(S.out && S.out.cid === c.id)) compose = `<button type="button" class="replyhint" data-act="reply" data-cid="${c.id}">${ic.reply(16)}<span>Répondre à ${esc(c.from.split(' ')[0])}…</span><kbd>r</kbd></button>`;
+  else if (!NW() && !c.bot && !c.phish && !c.sent && !(S.out && S.out.cid === c.id)) compose = `<button type="button" class="replyhint" data-act="reply" data-cid="${c.id}" title="Répondre (r)">${ic.reply(16)}<span>Répondre à ${esc(c.from.split(' ')[0])}…</span></button>`;
   const plainBtn = c.html && !hdr ? tb('plain', ic.list(15), 'Texte brut', 't', `aria-pressed="${S.plain.has(c.id)}"`) : '';
   const apartBtn = tb('apart', ic.shield(15), 'Pas pour les agents', '', `aria-pressed="${S.apartHand.has(c.id)}"`);
   const tools = R5() ? `${plainBtn}${apartBtn}`
-    : R6() ? `${tb('later', ic.clock(15), 'Plus tard', 'b')}${c.inbox ? tb('archive', ic.archive(15), 'Ranger', 'e') : tb('tobox', ic.inbox(15), 'Remettre dans la boîte', '')}${tb('unread', ic.unread(15), 'Non lu', '⇧u')}<span class="vsep"></span>${plainBtn}${apartBtn}`
+    : BAR() ? topTools(c, apartBtn)
+    : R6() ? `${tb('later', ic.clock(15), 'Plus tard', 'b')}${c.inbox ? tb('archive', ic.archive(15), 'Ranger', 'e') : tb('tobox', ic.inbox(15), 'Remettre dans la boîte', '')}${tb('unread', ic.unread(15), 'Non lu', 'Maj+U')}<span class="vsep"></span>${plainBtn}${apartBtn}`
     : `${tb('reply', ic.reply(15), 'Répondre', 'r')}${tb('replyall', ic.replyAll(15), 'À tous', 'a')}<button type="button" class="tb" data-act="fwd" data-cid="${c.id}" title="Transférer (f)" aria-label="Transférer">${ic.fwd(15)}</button><span class="vsep"></span>
-      ${tb('later', ic.clock(15), 'Plus tard', 'b')}${c.inbox ? tb('archive', ic.archive(15), 'Ranger', 'e') : tb('tobox', ic.inbox(15), 'Remettre dans la boîte', '')}${tb('unread', ic.unread(15), 'Non lu', '⇧u')}<span class="vsep"></span>${plainBtn}${apartBtn}`;
+      ${tb('later', ic.clock(15), 'Plus tard', 'b')}${c.inbox ? tb('archive', ic.archive(15), 'Ranger', 'e') : tb('tobox', ic.inbox(15), 'Remettre dans la boîte', '')}${tb('unread', ic.unread(15), 'Non lu', 'Maj+U')}<span class="vsep"></span>${plainBtn}${apartBtn}`;
   const why = apartOn(c) ? apartWhy(c) : [];
   const fa = S.folder === 'search' && S.query ? foundInAtt(c, S.query) : null;
   const rwhy = [
@@ -2191,8 +2273,8 @@ function readerHTML() {
       ${fa ? `<div class="found">${ic.clip(13)} Trouvé dans le texte de <b>${esc(fa.name)}</b>, lu sur cet ordinateur : « ${fa.html} »</div>` : ''}
       ${hdr ? headersOnlyHTML(c) : c.html ? htmlMailHTML(c) : thread.map((m, i) => msgHTML(m, i, i === thread.length - 1, c)).join('')}
       ${hdr || (c.attach && (c.thread || c.html)) ? '' : attHTML(c.attach)}
-      ${pend}${sentNote}${compose}
-    </div></div>`;
+      ${pend}${sentNote}${BAR() && !compose.includes('compSlot') ? '' : compose}
+    </div></div>${BAR() ? footHTML(c) : ''}`;
 }
 // The reader's status line: a link's real target, as spike 5 put it in the window's own line.
 function renderStatus() {
@@ -2371,7 +2453,7 @@ function renderPop() {
     const free = R6() ? ['Choisir une date…', 'même dans un an'] : ['Choisir le jour et l\'heure…', ''];
     put(el, `<div class="pop" style="${pos}" role="dialog" aria-label="Plus tard">
       <div class="pt">Plus tard${n > 1 ? ` · ${n} conversations` : ''}<button type="button" class="ib" style="width:24px;height:24px" data-act="popclose" aria-label="Fermer">${ic.x(13)}</button></div>
-      ${P.cal ? pick : opts.map(([k, t, v, d, em], i) => `<button type="button" class="opt${k === 'evt' ? ' evt' : ''}" data-act="snz" data-k="${k}"><kbd>${pkey(k, i)}</kbd><b>${t}</b><span class="ov">${v}</span>${em ? `<em>${em}</em>` : ''}</button>`).join('') + `<button type="button" class="opt" data-act="cal"><kbd>${pkey('cal', opts.length)}</kbd><b>${free[0]}</b><span class="ov">${free[1]}</span></button>`}
+      ${P.cal ? pick : opts.map(([k, t, v, d, em], i) => `<button type="button" class="opt${k === 'evt' ? ' evt' : ''}" data-act="snz" data-k="${k}" title="${t} (${pkey(k, i)})"><b>${t}</b><span class="ov">${v}</span>${em ? `<em>${em}</em>` : ''}</button>`).join('') + `<button type="button" class="opt" data-act="cal" title="${free[0]} (${pkey('cal', opts.length)})"><b>${free[0]}</b><span class="ov">${free[1]}</span></button>`}
       <div class="pf"><b>Sur Gmail</b> : sorti de la boîte, avec un libellé <b>Plus tard/date</b>. Il revient quand hocus-owl tourne ; si l'ordinateur est éteint à l'heure dite, il revient au démarrage suivant, marqué en retard.</div></div>`);
     // a taller chooser stays inside the window
     const box = el.querySelector('.pop'), W = $('#win').getBoundingClientRect(), r = box.getBoundingClientRect();
@@ -2611,7 +2693,7 @@ function keysHTML() {
   return `<div class="sheet" style="width:min(820px,100%)" role="dialog" aria-label="Raccourcis"><h2>Raccourcis</h2><p>Ceux de Gmail, quand ils existent : tes doigts les connaissent déjà.</p>
     <div class="keys">${g('Lire', [['j', 'conversation suivante'], ['k', 'précédente'], ['↵', 'ouvrir'], ['t', 'texte brut d\'un mail mis en page, et retour'], ['Échap', 'fermer'], ['Alt+1 Alt+2', 'changer de compte']])}
     ${g('Chercher', [['/', 'chercher'], ['↵', 'lancer la recherche'], ['Échap', 'revenir à la boîte'], ['?', 'ces raccourcis']])}
-    ${g('Trier', [['x', 'cocher'], ['e', 'lire et ranger'], ['⇧i', 'marquer lu'], ['⇧u', 'non lu, gardé en haut'], ['b', 'plus tard'], ...(R5() || R6() ? [] : [['b 4', 'plus tard, le jour et l\'heure : ← → ↑ ↓ le jour, l\'heure au clavier, ↵']]), ['#', 'corbeille, après confirmation'], ['* a', 'tout cocher'], ['* n', 'tout décocher'], ['z', 'annuler le dernier geste, un par appui']], R5() && 'Sprint 6')}
+    ${g('Trier', [['x', 'cocher'], ['e', 'lire et ranger'], ['Maj+I', 'marquer lu'], ['Maj+U', 'non lu, gardé en haut'], ['b', 'plus tard'], ...(R5() || R6() ? [] : [['b 4', 'plus tard, le jour et l\'heure : ← → ↑ ↓ le jour, l\'heure au clavier, ↵']]), ['#', 'corbeille, après confirmation'], ['* a', 'tout cocher'], ['* n', 'tout décocher'], ['z', 'annuler le dernier geste, un par appui']], R5() && 'Sprint 6')}
     ${g('Écrire', [['r', 'répondre'], ['a', 'répondre à tous'], ['c', 'nouveau mail'], ['Ctrl+↵', 'envoyer']], NW() && 'Sprint 7')}</div>
     <div class="sb"><button type="button" class="btn pri" data-act="modalclose">Fermer</button></div></div>`;
 }
@@ -2655,7 +2737,7 @@ function buildComposer() {
       ${C.attach.length ? `<div class="c-att">${C.attach.map(([n, s]) => `<span class="rc" style="padding-left:8px">${ic.clip(13)}${esc(n)} <span style="color:var(--faint);font-weight:500">${s}</span></span>`).join('')}</div>` : ''}
       ${C.mode === 'all' && !R7() ? `<div class="c-thr">${ic.info(13)}Ta réponse arrivera dans la même conversation chez eux, qu'ils lisent sur Gmail ou sur Outlook ; tous les destinataires du mail de Gérard y sont.</div>` : ''}</div>
       ${C.hist && !R7() ? `<aside class="c-hist"><h4>Versions de ce brouillon</h4>${VERSIONS.map((x, i) => `<button type="button" class="ver" data-act="ver" data-i="${i}" aria-current="${(C.viewing ?? VERSIONS.length - 1) === i}"><i class="${x.phone ? 'ph' : ''}"></i><b>${DOW[x.at.getDay()]} ${hm(x.at)}</b><em>${x.words} mots</em><span>${x.dev}${i === VERSIONS.length - 1 ? ', la dernière' : ''}</span></button>`).join('')}${R7() ? '' : '<p>Un seul brouillon sur Gmail, mis à jour à chaque fois. Les versions restent ici 30 jours.</p>'}</aside>` : ''}</div>
-    <div class="c-foot">${savedHTML(C)}${C.hist && !R7() ? '' : `<button type="button" class="btn sm ghost" data-act="attachadd">${ic.clip(14)}Joindre</button>`}<button type="button" class="btn sm ghost" data-act="compdel" title="Supprimer ce brouillon, ici et sur Gmail (s'annule quelques secondes)">${ic.x(14)}Supprimer</button><button type="button" class="btn sm ghost" data-act="compclose" title="${C.cid ? 'Le brouillon reste, accroché à sa conversation' : 'Le brouillon reste dans Brouillons'}">Fermer</button><button type="button" class="btn pri" data-act="send">${ic.sent(14)}Envoyer <kbd>Ctrl ↵</kbd></button></div>`);
+    <div class="c-foot">${savedHTML(C)}${C.hist && !R7() ? '' : `<button type="button" class="btn sm ghost" data-act="attachadd">${ic.clip(14)}Joindre</button>`}<button type="button" class="btn sm ghost" data-act="compdel" title="Supprimer ce brouillon, ici et sur Gmail (s'annule quelques secondes)">${ic.x(14)}Supprimer</button><button type="button" class="btn sm ghost" data-act="compclose" title="${C.cid ? 'Le brouillon reste, accroché à sa conversation' : 'Le brouillon reste dans Brouillons'}">Fermer</button><button type="button" class="btn pri" data-act="send" title="Envoyer (Ctrl+Entrée)">${ic.sent(14)}Envoyer</button></div>`);
   const ta = el.querySelector('textarea');
   ta.value = v ? REPORT.slice(0, v.cut) : C.text;
   ta.readOnly = !!v;
@@ -2761,7 +2843,7 @@ function renderOutbox() {
   if (el.dataset.k === k && o.state === 'countdown') { const s = el.querySelector('.secs'); if (s) s.textContent = o.secs; return; }
   el.dataset.k = k;
   const T = {
-    countdown: [`Part dans <span class="secs">${o.secs}</span> s`, `à ${esc(o.to)} · ${esc(o.subj)}`, `<button type="button" data-act="unsend">Annuler <kbd>z</kbd></button>`],
+    countdown: [`Part dans <span class="secs">${o.secs}</span> s`, `à ${esc(o.to)} · ${esc(o.subj)}`, `<button type="button" data-act="unsend" title="Annuler (z)">Annuler</button>`],
     submitting: ['Envoi en cours…', `à ${esc(o.to)}`, ''],
     queued: ['En attente d\'envoi : pas de réseau', 'Il partira tout seul au retour du réseau, une seule fois. Tu peux fermer hocus-owl : il reste dans la boîte d\'envoi.', `<button type="button" data-act="unsend">Le garder en brouillon</button>`],
     unknown: ['Envoi incertain', 'La connexion a coupé juste après l\'envoi : Gmail l\'a peut-être reçu. hocus-owl ne renvoie rien ; il vérifie d\'abord dans Envoyés.', ''],
@@ -2800,7 +2882,7 @@ function renderToast() {
   if (!T) { el.innerHTML = ''; el.dataset.id = ''; return; }
   if (el.dataset.id === String(T.id)) return;
   el.dataset.id = T.id;
-  el.innerHTML = fr(`<div class="toast"><div class="tx"><b>${T.text}</b>${T.sub ? `<span>${T.sub}</span>` : ''}</div>${T.undo ? `<button type="button" data-act="undo">${ic.undo(14)}Annuler <kbd>z</kbd></button>` : ''}<button type="button" data-act="toastx" aria-label="Fermer" style="color:#A9B2C2">${ic.x(12)}</button><i class="cd" style="animation-duration:${T.secs}s;--d:${T.secs}s"></i></div>`);
+  el.innerHTML = fr(`<div class="toast"><div class="tx"><b>${T.text}</b>${T.sub ? `<span>${T.sub}</span>` : ''}</div>${T.undo ? `<button type="button" data-act="undo" title="Annuler (z)">${ic.undo(14)}Annuler</button>` : ''}<button type="button" data-act="toastx" aria-label="Fermer" style="color:#A9B2C2">${ic.x(12)}</button><i class="cd" style="animation-duration:${T.secs}s;--d:${T.secs}s"></i></div>`);
 }
 function undo() {
   if (S.out && S.out.state === 'countdown') { unsend(); return; }
@@ -3019,16 +3101,16 @@ function netBack() {
 }
 
 // ================= scenarios =================
-const GROUPS = [['Premiers pas', 1, 4], ['Ce qui compte', 5, 11], ['Plus tard', 12, 15], ['Écrire', 16, 20], ['Chercher', 21, 23], ['Les agents (MCP)', 24, 26], ['Tri et sûreté', 27, 31], ['Comptes', 32, 33], ['Écrire (suite)', 34, 34], ['Lire (#173, #174)', 35, 35], ['Ouvrir (Sprint 9)', 36, 39]];
-const LAST = 39;
+const GROUPS = [['Premiers pas', 1, 4], ['Ce qui compte', 5, 11], ['Plus tard', 12, 15], ['Écrire', 16, 20], ['Chercher', 21, 23], ['Les agents (MCP)', 24, 26], ['Tri et sûreté', 27, 31], ['Comptes', 32, 33], ['Écrire (suite)', 34, 34], ['Lire (#173, #174)', 35, 35], ['Ouvrir (Sprint 9)', 36, 39], ['Lire et trier (#181, #182)', 40, 41]];
+const LAST = 41;
 // What Sprint 5 delivers (reading) and what comes later (docs/roadmap.md; search-mcp.md §12, copy.md §14 for the window's parts).
-const SPR = { 1: [5], 2: [5], 3: [5], 4: [5, 8], 5: [8], 6: [8], 7: [8], 8: [5, 6], 9: [8], 10: [6], 11: [8], 12: [6], 13: [6], 14: [6], 15: [6], 16: [7], 17: [7], 18: [7], 19: [7], 20: [7], 21: [5], 22: [5], 23: [5], 24: [6], 25: [7], 26: [5, 7], 27: [6], 28: [6], 29: [6], 30: [6], 31: [5], 32: [5], 33: [5], 34: [7], 35: [8], 36: [9], 37: [9], 38: [9], 39: [9] };
+const SPR = { 1: [5], 2: [5], 3: [5], 4: [5, 8], 5: [8], 6: [8], 7: [8], 8: [5, 6], 9: [8], 10: [6], 11: [8], 12: [6], 13: [6], 14: [6], 15: [6], 16: [7], 17: [7], 18: [7], 19: [7], 20: [7], 21: [5], 22: [5], 23: [5], 24: [6], 25: [7], 26: [5, 7], 27: [6], 28: [6], 29: [6], 30: [6], 31: [5], 32: [5], 33: [5], 34: [7], 35: [8], 36: [9], 37: [9], 38: [9], 39: [9], 40: [9], 41: [9] };
 const SPRN = { 5: 'la lecture', 6: 'le tri', 7: 'l\'écriture', 8: 'l\'usage quotidien', 9: 'l\'ouverture' };
 // S11 (quiet hours and focus) was dropped on 2026-11-25: the desktop's do-not-disturb does it. S38 (our own Google
 // sign-in) left Sprint 9 on 2026-11-27: app passwords outside GNOME's accounts (opening.md §2).
 const DROPPED = { 11: 'Abandonné le 25 novembre 2026 : le « ne pas déranger » du bureau', 38: 'Retiré du Sprint 9 le 27 novembre 2026 : plus tard' };
 // Proposed after Sprint 8, for the maintainer's approval (window-reading.md §6): shown in the Sprint 8 view.
-const PROPOSED = { 35: 'Proposé après le Sprint 8 · #173 et #174, à valider' };
+const PROPOSED = { 35: 'Proposé après le Sprint 8 · #173 et #174, à valider', 40: 'Sprint 9 · #181, décidé', 41: 'Sprint 9 · #182, décidé' };
 const sprOf = n => { if (DROPPED[n]) return 'later'; const s = SPR[n]; return s[0] === 5 ? (s.length > 1 ? 's5p' : 's5') : s[0] === 6 ? 's6' : s[0] === 7 ? 's7' : s[0] === 8 ? 's8' : s[0] === 9 ? 's9' : 'later'; };
 const sprLabel = n => { if (DROPPED[n]) return DROPPED[n]; if (PROPOSED[n]) return PROPOSED[n]; const s = SPR[n]; return s[0] === 5 ? (s.length > 1 ? `Sprint 5 en partie · le reste au Sprint ${s[1]}, ${SPRN[s[1]]}` : 'Sprint 5 · la lecture') : s[0] === 6 ? 'Sprint 6 · le tri' : s[0] === 7 ? 'Sprint 7 · l\'écriture' : s[0] === 8 ? 'Sprint 8 · l\'usage quotidien' : s[0] === 9 ? 'Sprint 9 · l\'ouverture' : `Plus tard · Sprint ${s[0]}, ${SPRN[s[0]]}`; };
 function setView(v) { S.view = v; if (NW()) { if ((R5() ? ['later', 'drafts', 'outbox'] : ['drafts', 'outbox']).includes(S.folder)) S.folder = 'inbox'; if (S.comp) closeComposer(); if (R5()) S.checked.clear(); } renderAll(); renderModal(); renderLook(); }
@@ -3297,6 +3379,41 @@ sc(39, 'Le mouvement, et le calme', 'Ce qui bouge, et pourquoi : une ligne qui p
    ['Réduit : lire et ranger', () => { setRM(true); s39arch(); }],
    ['Réduit : envoyer', () => { setRM(true); s39send(); }],
    ['Le bureau : mouvement normal', () => setRM(false)]]);
+// S40 (#181, opening.md §6.4.1, decided): triage on top, writing at the foot in plain words.
+function s40(id, o = {}) {
+  S.modal = null; renderModal(); S.bar = 'a';
+  const c = cv(id);
+  if (o.out) { c.inbox = false; c.trash = !!o.trash; S.folder = 'all'; } else S.folder = 'inbox';
+  openConv(id, { keep: true }); renderAll();
+}
+sc(40, 'Le lecteur : trier en haut, répondre en bas', '#181. En haut, le tri : Plus tard, Ranger, Non lu, Pas pour les agents. En bas, toujours visibles : Répondre, Répondre à tous, Transférer ; la réponse à tous pleine quand le mail a d\'autres destinataires, sinon la réponse ; un seul destinataire, pas de réponse à tous. Les touches sont dans les infobulles, en mots (Maj+U). La colonne suit la fenêtre, jusqu\'à 840 px de texte.',
+  () => { S.acct = 'work'; S.bar = 'a'; S.sel = 'w1'; },
+  [['Plusieurs destinataires', () => s40('w1')],
+   ['Un seul destinataire', () => s40('w9')],
+   ['Hors de la boîte', () => s40('w23', { out: true })],
+   ['Dans la corbeille', () => s40('w7', { out: true, trash: true })]]);
+// S41 (#182, opening.md §6.4.2, decided): A2, the Sprint 9 view's rows (the fade, the rail, the band tied to the reader);
+// in the inbox, a search and a fold open, two checked each time.
+function s41(o = {}) {
+  S.modal = null; renderModal(); S.rows = null; S.openFolds.clear(); S.checked = new Set(['w9', 'w13']);
+  const f = foldsOf('work').find(f => FOLDS[f.k].name === 'portail-client');
+  if (o.fold) S.openFolds.add(f.k);
+  if (o.q) { S.query = o.q; S.qDraft = null; S.qScope = 'work'; S.folder = 'search'; } else { S.query = null; S.folder = 'inbox'; }
+  const hits = o.q ? searchHits(o.q, 'work') : [];
+  if (o.q) S.checked = new Set([hits.find(c => c.unread).id]);
+  S.sel = o.q ? hits.find(c => !c.unread).id : o.inFold ? f.items[3].id : 'w12';
+  renderAll();
+}
+sc(41, 'Lu et non lu', '#182. A2, décidé : une seule règle pour toutes les lignes, replis compris ; le non-lu éclairé, en gras, son avatar en couleur, le rail du compte au bord et sa lumière qui s\'efface sur la ligne ; le lu éteint, pâle, son avatar gris. La ligne ouverte est une bande de la couleur du compte, qui court jusqu\'au lecteur : le trait entre la liste et le lecteur s\'arrête à sa hauteur et le papier du lecteur entre dans la ligne. Coché est un anneau.',
+  () => {
+    S.acct = 'work';
+    S.convs.filter(c => c.acct === 'work' && (['La Lettre du Bâtiment numérique', 'Nimbus Hébergement'].includes(c.from) || (c.from === 'Claire Dumas' && /^Invitation/.test(c.subj)))).forEach(c => { c.unread = false; });
+    foldsOf('work').forEach(f => f.items.forEach((c, n) => { c.unread = n < ({ 'portail-client': 3, 'infra': 0 }[FOLDS[f.k].name] ?? 2); }));
+  },
+  [['La boîte, un repli ouvert', () => s41({ fold: true })],
+   ['La boîte', () => s41()],
+   ['Une recherche', () => s41({ q: 'Lenoir' })],
+   ['Une ligne du repli ouverte', () => s41({ fold: true, inFold: true })]]);
 
 // Sprint 8 (daily-use.md §6): a mailto: link opens a new message with to, cc, subject and body only; what it also asked
 // is named, by kind; from the desktop, De is a choice until the first keystroke.
@@ -3310,7 +3427,7 @@ function mailtoComp(o = {}) {
 function tipFor(el) {
   const raw = el.dataset.tip || el.getAttribute('title') || el.getAttribute('aria-label') || '';
   const m = raw.match(/^(.*?)\s*\(([^()]+)\)$/);
-  return m ? `<span>${esc(m[1])}</span><kbd>${esc(m[2].replace(/^Maj\+/, '⇧'))}</kbd>` : `<span>${esc(raw)}</span>`;
+  return m ? `<span>${esc(m[1])}</span><kbd>${esc(m[2].replace(/^Maj\+(.)$/, (_, k) => 'Maj+' + k.toUpperCase()))}</kbd>` : `<span>${esc(raw)}</span>`;
 }
 function placeTip(el, tip) {
   const r = el.getBoundingClientRect(); document.body.appendChild(tip);
