@@ -11,7 +11,7 @@ use owl_words::{Lang, composer as words, number, when};
 use super::{Composing, Draft, Line, Msg, Quote, Spot, subject_id, text_id};
 use crate::clock::Clock;
 use crate::fonts;
-use crate::theme::Look;
+use crate::theme::{Accent, Look};
 use crate::ui::composer::{self as kit, Kept};
 use crate::ui::recipient_field::{Recipient, recipient_field};
 use crate::ui::{self, Icon};
@@ -186,9 +186,15 @@ impl Draft {
                     .as_ref()
                     .map(|s| s.address.clone())
                     .unwrap_or_default();
+                let colour = account.settings.as_ref().map_or_else(
+                    || Accent::none(look.scheme).acc,
+                    |s| Accent::of_colour(&s.colour, look.scheme).acc,
+                );
                 menu = menu.push(
                     ui::popover::choice(look, account.name.clone(), Msg::From(account.id.clone()))
-                        .value(address),
+                        .dot(colour)
+                        .value(address)
+                        .checked(cx.account.is_some_and(|a| a.id == account.id)),
                 );
             }
             Element::from(menu)
