@@ -549,6 +549,13 @@ unchecked = "not checked yet"
 # The reader (window-reading.md, section 6): a conversation's lines of
 # fact, its messages, what the window says about a mail outside it.
 [reader]
+# Nothing open: the empty reader, its keys between the words.
+nothing_open = "Nothing open"
+to_browse = "to browse,"
+to_read = "to read,"
+to_search = "to search,"
+to_write = "to write,"
+for_every_key = "for every shortcut."
 # The writing tools (writing.md, section 8), at the reader's foot
 # (opening.md, section 6.4.1).
 reply = "Reply"

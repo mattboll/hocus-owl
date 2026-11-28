@@ -518,6 +518,13 @@ unchecked = "pas encore vérifié"
 # Le lecteur (window-reading.md, section 6) : les lignes de faits d’une
 # conversation, ses messages, ce que la fenêtre dit d’un mail hors de lui.
 [reader]
+# Rien d’ouvert : le lecteur vide, ses touches entre les mots.
+nothing_open = "Rien d’ouvert"
+to_browse = "pour parcourir,"
+to_read = "pour lire,"
+to_search = "pour chercher,"
+to_write = "pour écrire,"
+for_every_key = "pour tous les raccourcis."
 # Les outils d’écriture (writing.md, section 8), au pied du lecteur
 # (opening.md, section 6.4.1).
 reply = "Répondre"

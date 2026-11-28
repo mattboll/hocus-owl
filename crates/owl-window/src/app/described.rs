@@ -152,6 +152,25 @@ impl Window {
                 tree.nodes.push(described.node);
                 tree.subtrees = described.subtrees;
                 focus = described.focus.or(focus);
+            } else if self.opened().is_none()
+                && (self.composer_below() || self.composer_cx(look, true).is_none())
+            {
+                // Rien d'ouvert: its words, and Nouveau message for an
+                // account that sends.
+                let writes = crate::sidebar::group_of(account) != crate::sidebar::Group::Kept;
+                let words = owl_words::reader::NOTHING_OPEN.get(lang);
+                let mut empty = Node::new("reader:nothing-open", Role::Group, words);
+                if writes {
+                    let new = Node::new(
+                        "reader:new-message",
+                        Role::Button,
+                        owl_words::sidebar::NEW_MESSAGE.get(lang),
+                    );
+                    empty = empty.child(
+                        acts.click(new, Message::Sidebar(crate::sidebar::Message::NewMessage)),
+                    );
+                }
+                tree.nodes.push(empty);
             }
             if let Some(sheet) = self.reader.link_sheet_accessible(lang, &mut read) {
                 focus = Some(sheet.key.clone());

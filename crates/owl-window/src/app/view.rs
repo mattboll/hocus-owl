@@ -4,6 +4,7 @@
 
 use iced::widget::{Space, column, container, row, stack, text_input};
 use iced::{Alignment, Background, Border, Color, Element, Length};
+use owl_link::AccountRights;
 use owl_words::window;
 
 use super::{Link, Message, Window};
@@ -157,6 +158,61 @@ impl Window {
 
     /// The list and the reader, once an account is shown; narrow, the
     /// list, or the reader with its way back.
+    /// The reader with nothing open: its keys, and Nouveau message for an
+    /// account that sends (the mockup's "Rien d'ouvert").
+    fn nothing_open(&self, look: Look, account: &AccountRights) -> Element<'static, Message> {
+        use owl_words::{a11y, reader as words};
+        let t = look.t;
+        let lang = self.lang;
+        let writes = sidebar::group_of(account) != sidebar::Group::Kept;
+        let said = |w: &'static str| -> Element<'static, Message> {
+            iced::widget::text(w).size(13.0).color(t.faint).into()
+        };
+        let key = |k: &'static str| ui::key(look, k, false);
+        let mut line: Vec<Element<'static, Message>> = vec![
+            key("j"),
+            key("k"),
+            said(words::TO_BROWSE.get(lang)),
+            key(a11y::ENTER.get(lang)),
+            said(words::TO_READ.get(lang)),
+            key("/"),
+            said(words::TO_SEARCH.get(lang)),
+        ];
+        if writes {
+            line.extend([key(crate::shortcut::NEW), said(words::TO_WRITE.get(lang))]);
+        }
+        line.extend([key("?"), said(words::FOR_EVERY_KEY.get(lang))]);
+        let mut inside = column![
+            iced::widget::text(words::NOTHING_OPEN.get(lang))
+                .size(14.0)
+                .font(fonts::MANROPE_BOLD)
+                .color(t.dim),
+            container(
+                iced::widget::Row::with_children(line)
+                    .spacing(4)
+                    .align_y(Alignment::Center)
+                    .wrap()
+                    .vertical_spacing(4)
+                    .align_x(Alignment::Center),
+            )
+            .max_width(380),
+        ]
+        .spacing(6)
+        .align_x(Alignment::Center);
+        if writes {
+            inside = inside.push(
+                container(
+                    ui::button(look, owl_words::sidebar::NEW_MESSAGE.get(lang))
+                        .icon(Icon::Pen)
+                        .small()
+                        .on_press(Message::Sidebar(sidebar::Message::NewMessage)),
+                )
+                .padding(iced::Padding::default().top(18.0)),
+            );
+        }
+        container(inside).padding(24).center(Length::Fill).into()
+    }
+
     fn panes(&self, look: Look) -> Element<'_, Message> {
         let paper = look.t.paper;
         let narrow = self.narrow();
@@ -203,6 +259,9 @@ impl Window {
             }
             let shown = match alone {
                 Some(alone) => alone.map(Message::Composer),
+                None if self.opened().is_none() && self.reader.shown().is_none() => {
+                    self.nothing_open(look, account)
+                }
                 None => {
                     let read = self.reader_view_cx(look, account);
                     let composer = self
