@@ -1,0 +1,19 @@
+# Addresses packaging/scan-addresses.py lets through (opening.md, section
+# 5.3): `ADDRESS-REGEX PATH-GLOB  # why`, each regex matching the whole
+# address, case aside. Keep it narrow: an invented address belongs in
+# example.com or `.example`; a real provider's domain only where the code
+# under test needs that domain, with a local part no one could own.
+# The maintainer's own address is never allowed here.
+
+# Gmail's dots rule, Gmail's and Microsoft's domains recognised by name:
+# local parts that begin with an underscore. Gmail names hold letters,
+# digits and dots only; Microsoft's (outlook.*, hotmail.*, live.*,
+# msn.com) and Apple's (icloud.com) begin with a letter.
+_[a-z0-9._+-]*@(gmail|googlemail)\.com  crates/*
+_[a-z0-9._+-]*@(gmail|googlemail)\.com  docs/*
+_[a-z0-9._+-]*@(outlook|hotmail|live)\.(com|fr|co\.uk)  crates/*
+_[a-z0-9._+-]*@(msn|icloud)\.com  crates/*
+
+# mail-parser's issue 70, copied unchanged with its project's placeholders
+# (tests/fixtures/mail-parser/SOURCE).
+(X@X|Y@Y)\.org  crates/owl-mime/tests/fixtures/mail-parser/issues/70.eml

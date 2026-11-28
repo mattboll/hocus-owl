@@ -1,0 +1,51 @@
+name: Scan
+
+# What must not become public (opening.md, section 5.6): the new commits'
+# secrets and mail addresses, by packaging/scan.sh. Apart from CI's job,
+# since docs and mockups hold addresses too; a minute or less.
+on:
+  push:
+    branches: [main, 'sprint/**']
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: scan-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # The same version as Debian's package, the archive's checksum from its
+  # release's checksums file.
+  GITLEAKS_VERSION: 8.26.0
+  GITLEAKS_SHA256: 32faa8a77f6ce4b483921072ea89f78a794ad1d96471f2ad6e01ad3b0ebafa00
+
+jobs:
+  scan:
+    if: github.event_name != 'pull_request' || !startsWith(github.head_ref, 'sprint/')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: gitleaks
+        run: |
+          archive=gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz
+          curl -sSfL --retry 3 -o "$archive" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/$archive"
+          echo "$GITLEAKS_SHA256  $archive" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/bin"
+          tar -xzf "$archive" -C "$RUNNER_TEMP/bin" gitleaks
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: The new commits
+        # A pull request's from its base; a push's from what the branch
+        # held before, else (a new branch, a forced push) from main.
+        env:
+          BEFORE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if git cat-file -e "$BEFORE^{commit}" 2> /dev/null; then
+            base=$BEFORE
+          else
+            base=$(git merge-base origin/main HEAD)
+          fi
+          packaging/scan.sh "$base"
