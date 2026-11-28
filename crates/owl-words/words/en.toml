@@ -549,13 +549,11 @@ unchecked = "not checked yet"
 # The reader (window-reading.md, section 6): a conversation's lines of
 # fact, its messages, what the window says about a mail outside it.
 [reader]
-# The writing tools (writing.md, section 8), and the reply under the
-# last mail.
+# The writing tools (writing.md, section 8), at the reader's foot
+# (opening.md, section 6.4.1).
 reply = "Reply"
 reply_all = "Reply all"
 forward = "Forward"
-reply_to = "Reply to {name}…"
-plain_text = "Plain text"
 not_for_agents = "Not for agents"
 this_mail = "This mail"
 all_from = "Everything from {who}"
@@ -680,6 +678,9 @@ columns = { one = "{n} column", other = "{n} columns" }
 attachment = "attachment {name}"
 enter = "Enter"
 escape = "Escape"
+# A key with Shift, in a tip and its description.
+shift_i = "Shift+I"
+shift_u = "Shift+U"
 # A command's key, in its description (daily-use.md, section 9).
 shortcut = "shortcut: {key}"
 space = "Space"
@@ -895,7 +896,7 @@ not_attached = "“{name}” is not attached: {why}"
 discard = "Delete"
 close = "Close"
 send = "Send"
-send_key = "Ctrl ↵"
+send_key = "Ctrl+Enter"
 # Why Envoyer waits, on hover.
 why_no_recipient = "Add a recipient first."
 why_incomplete = "“{address}” is not a complete address."

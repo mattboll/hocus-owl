@@ -530,7 +530,8 @@ cleaning it sorts each HTML mail by what it declares (`engine/sort.rs`,
 #174: dark styles, designed on its paper card, else text mail on the pane,
 its colours kept at their contrast on white in the dark theme by
 `engine/colour.rs`); plain and text mail are laid out at
-`protocol::MEASURE` (612 px) in a body of up to 800 (#173). The window
+`protocol::MEASURE` (840 px) in a body of up to 840, an HTML mail's page
+at `protocol::DESIGN` (800) at most (#173, #181). The window
 runs it with the library's `Reader`, taking the crate with
 `default-features = false` (no Blitz). `cargo programs` builds it, and its
 tests (`owl-reader`'s `reading::`, `colours::`, `network::`, `process::`,

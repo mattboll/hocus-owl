@@ -137,8 +137,9 @@ fn card<'a, Message: 'a>(look: Look, content: Element<'a, Message>) -> Element<'
         .into()
 }
 
-/// A popover's choice (`.opt`): its words, and, when it has them, its key
-/// before and what it means at its right, the words then in bold.
+/// A popover's choice (`.opt`): its words, and, when it has them, what it
+/// means at its right and its key in its tip (opening.md, section 6.4.1),
+/// the words then in bold.
 pub struct Choice<'a, Message> {
     look: Look,
     words: String,
@@ -185,13 +186,6 @@ impl<'a, Message: Clone + 'a> From<Choice<'a, Message>> for Element<'a, Message>
         let words = text(c.words).size(13.5).font(font).color(t.text);
         let content: Element<'a, Message> = if keyed || c.value.is_some() {
             let mut line = row![].spacing(10).align_y(Alignment::Center);
-            if let Some(key) = c.key {
-                line = line.push(
-                    container(crate::ui::button::key(c.look, key, false))
-                        .width(18)
-                        .align_x(Alignment::Center),
-                );
-            }
             line = line.push(words.width(Length::Fill));
             if let Some(value) = c.value {
                 line = line.push(text(value).size(12.0).color(t.dim));
@@ -200,7 +194,7 @@ impl<'a, Message: Clone + 'a> From<Choice<'a, Message>> for Element<'a, Message>
         } else {
             words.into()
         };
-        button(content)
+        let choice = button(content)
             .width(Length::Fill)
             .padding([7, 8])
             .on_press(c.on_press)
@@ -209,7 +203,10 @@ impl<'a, Message: Clone + 'a> From<Choice<'a, Message>> for Element<'a, Message>
                     .then_some(t.sel.into()),
                 border: Border::default().rounded(9.0),
                 ..button::Style::default()
-            })
-            .into()
+            });
+        match c.key {
+            Some(key) => crate::ui::hinted(c.look, choice, crate::ui::Hint::key_only(key)),
+            None => choice.into(),
+        }
     }
 }

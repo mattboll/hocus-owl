@@ -1,17 +1,17 @@
 //! `ToolButton`: a button of the reader's toolbar (the mockup's `.tb`): an
-//! icon, its words and its key, without a frame until hovered; pressed,
-//! on the account's tint ("Texte brut" on, "Pas pour les agents" set by
-//! hand). Without words, [`tool`](crate::ui::tool), or [`ToolButton::bare`]:
-//! its words and its key then in a tip (daily-use.md, section 9).
+//! icon and its words, without a frame until hovered; pressed, on the
+//! account's tint ("Pas pour les agents" set by hand). Its key is said in
+//! its tip, never drawn (opening.md, section 6.4.1). Without words,
+//! [`tool`](crate::ui::tool), or [`ToolButton::bare`]: its words then in
+//! the tip too (daily-use.md, section 9).
 
-use iced::widget::{button, row, text};
-use iced::{Alignment, Border, Color, Element};
+use iced::widget::{button, container, row, text};
+use iced::{Alignment, Border, Color, Element, Length};
 
 use crate::fonts;
 use crate::theme::Look;
-use crate::ui::button::key;
 use crate::ui::icon::{Icon, icon};
-use crate::ui::tip::{Hint, hint, hinted};
+use crate::ui::tip::{Hint, hinted};
 
 pub struct ToolButton<'a, Message> {
     look: Look,
@@ -77,7 +77,7 @@ impl<'a, Message: Clone + 'a> From<ToolButton<'a, Message>> for Element<'a, Mess
         let accent = look.accent;
         let ink = if b.pressed { accent.text } else { t.text2 };
         let mut content = row![icon(b.icon, 15.0, ink)]
-            .spacing(5)
+            .spacing(7)
             .align_y(Alignment::Center);
         let hint = if b.bare {
             Hint {
@@ -88,18 +88,23 @@ impl<'a, Message: Clone + 'a> From<ToolButton<'a, Message>> for Element<'a, Mess
             content = content.push(
                 text(b.label)
                     .size(12.5)
+                    .line_height(1.2)
                     .font(fonts::MANROPE_SEMIBOLD)
                     .color(ink),
             );
-            if let Some(k) = b.key {
-                content = content.push(key(look, k, false));
+            Hint {
+                words: String::new(),
+                key: b.key.map(str::to_owned),
             }
-            hint(String::new())
         };
         let pressed = b.pressed;
+        // A button lays its content out at its top: given a height, the
+        // words sat high. Their own box, as tall as the button and
+        // centred in it, puts them in its middle.
+        let content = container(content).center_y(Length::Fill);
         let button = button(content)
-            .height(30)
-            .padding([0, 7])
+            .height(32)
+            .padding([0, 12])
             .on_press_maybe(b.on_press)
             .style(move |_, status| {
                 let background = match (pressed, status) {

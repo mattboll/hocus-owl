@@ -386,18 +386,19 @@ async fn triage_s_controls_have_names() {
         .iter()
         .map(|n| n.name.as_str())
         .collect();
+    // The triage on top (S40), writing at the foot.
     assert_eq!(
-        &tools[..6],
-        [
-            "Répondre",
-            "À tous",
-            "Transférer",
-            "Plus tard",
-            "Ranger",
-            "Non lu"
-        ],
+        tools,
+        ["Plus tard", "Ranger", "Non lu", "Pas pour les agents"],
         "{tools:?}"
     );
+    let writing: Vec<&str> = find(&tree, "reader:writing")
+        .children
+        .iter()
+        .map(|n| n.name.as_str())
+        .collect();
+    assert_eq!(writing.first(), Some(&"Répondre"), "{writing:?}");
+    assert_eq!(writing.last(), Some(&"Transférer"), "{writing:?}");
     let task = window.update(Message::Triage(Triage::Key(owl_window::triage::Key::Undo)));
     run(&mut window, task).await;
     let (tree, _) = window.accessible();
@@ -669,7 +670,7 @@ async fn every_control_has_a_name_and_says_its_key() {
         ("reader:forward", "f"),
         ("reader:later", "b"),
         ("reader:archive", "e"),
-        ("reader:unread", "⇧u"),
+        ("reader:unread", "Maj+U"),
     ] {
         says_key(&tree, key, shortcut);
     }
@@ -685,7 +686,7 @@ async fn every_control_has_a_name_and_says_its_key() {
     let (tree, _) = window.accessible();
     every_control_is_named(&tree);
     says_key(&tree, "composer:close", "Échap");
-    says_key(&tree, "composer:send", "Ctrl ↵");
+    says_key(&tree, "composer:send", "Ctrl+Entrée");
     let send_node = find(&tree, "composer:send");
     assert!(
         send_node

@@ -574,10 +574,10 @@ pub(crate) fn with_actions<Message>(
         r = r.action(Icon::Clock, hint, later);
     }
     if row.unread {
-        let hint = said(triage::MARK_READ).key(key::READ);
+        let hint = said(triage::MARK_READ).key(key::read(lang));
         r.action(Icon::Check, hint, act(Act::Read))
     } else {
-        let hint = said(triage::KEEP_UNREAD).key(key::UNREAD);
+        let hint = said(triage::KEEP_UNREAD).key(key::unread(lang));
         r.action(Icon::Unread, hint, act(Act::Unread))
     }
 }
@@ -671,13 +671,13 @@ pub(crate) fn batch_bar<'a, M: Clone + 'a>(
                 .small()
                 .primary()
                 .icon(Icon::Archive)
-                .key(crate::shortcut::ARCHIVE)
+                .tip_key(crate::shortcut::ARCHIVE)
                 .on_press(act(Act::Archive)),
         ),
     };
     let later = ui::button(look, owl_words::later::TITLE.get(lang))
         .small()
-        .key(crate::shortcut::LATER)
+        .tip_key(crate::shortcut::LATER)
         .on_press(later);
     let later: Element<'a, M> = match picker {
         Some(picker) => ui::anchored(later, Some(picker), close).into(),
@@ -690,7 +690,7 @@ pub(crate) fn batch_bar<'a, M: Clone + 'a>(
     bar = bar.action(
         ui::button(look, triage::READ.get(lang))
             .small()
-            .key(crate::shortcut::READ)
+            .tip_key(crate::shortcut::read(lang))
             .on_press(act(Act::Read)),
     );
     if offers.later {
@@ -701,7 +701,7 @@ pub(crate) fn batch_bar<'a, M: Clone + 'a>(
             ui::button(look, triage::TRASH.get(lang))
                 .small()
                 .kind(ui::button::Kind::GhostWarning)
-                .key(crate::shortcut::TRASH)
+                .tip_key(crate::shortcut::TRASH)
                 .on_press(trash),
         );
     }

@@ -1181,6 +1181,7 @@ impl Window {
                 .filter(|p| p.from == crate::later::From::Reader),
             offers: self.offers(&reading.id),
             writes: self.writes(&reading.id),
+            composing: self.composing.get().is_some(),
             going: self
                 .reader
                 .shown()

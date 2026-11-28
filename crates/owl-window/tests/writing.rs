@@ -1,7 +1,7 @@
 //! Writing's places and entry points (writing.md, sections 6, 8 and 14),
 //! through iced's simulator over the world's seeded Travail and a fake
-//! background process: Nouveau message and its key, the reader's Répondre,
-//! À tous, Transférer and "Répondre à <prénom>…", Brouillons and a row's
+//! background process: Nouveau message and its key, the reader's foot
+//! (Répondre, Répondre à tous, Transférer), Brouillons and a row's
 //! "brouillon en cours", the outbox's bar through every state with its
 //! buttons, `z` during the hold, Boîte d'envoi, "Ta réponse · <état>" and
 //! the banner's count. Each control's requests, in order; nothing is sent
@@ -120,21 +120,23 @@ async fn the_reader_s_buttons_and_keys_open_their_answers() {
         Message::List(list::Message::Press(Spot::Conversation(conversation))),
     )
     .await;
-    for words in ["Répondre", "À tous", "Répondre à Gérard…"] {
+    // At the foot: Gérard wrote to Alex and Claire, so Répondre à tous.
+    for words in ["Répondre", "Répondre à tous", "Transférer"] {
         assert!(shows(&window, words), "{words}");
     }
+    assert!(!shows(&window, "Texte brut"), "its key alone");
 
-    press(&mut pump, &mut window, "Répondre à Gérard…").await;
+    press(&mut pump, &mut window, "Répondre").await;
     assert!(
-        !shows(&window, "Répondre à Gérard…"),
-        "the composer in its place"
+        !shows(&window, "Répondre à tous"),
+        "the foot hides while the composer is open"
     );
     send(&mut pump, &mut window, Message::Composer(Msg::Close)).await;
-    press(&mut pump, &mut window, "Répondre").await;
+    press(&mut pump, &mut window, "Répondre à tous").await;
     send(&mut pump, &mut window, Message::Composer(Msg::Close)).await;
-    press(&mut pump, &mut window, "À tous").await;
+    press(&mut pump, &mut window, "Transférer").await;
     send(&mut pump, &mut window, Message::Composer(Msg::Close)).await;
-    // Transférer is an icon: its key, and `r`, `a` (no star before it).
+    // Their keys: `f`, `r`, `a` (no star before it).
     send(&mut pump, &mut window, Message::Write(Write::Forward)).await;
     send(&mut pump, &mut window, Message::Composer(Msg::Close)).await;
     send(&mut pump, &mut window, Message::Write(Write::Reply)).await;
@@ -150,8 +152,8 @@ async fn the_reader_s_buttons_and_keys_open_their_answers() {
         opened(&fake),
         [
             (DraftMode::Reply, c, None),
-            (DraftMode::Reply, c, None),
             (DraftMode::ReplyAll, c, None),
+            (DraftMode::Forward, c, None),
             (DraftMode::Forward, c, None),
             (DraftMode::Reply, c, None),
             (DraftMode::ReplyAll, c, None),
@@ -662,7 +664,6 @@ async fn z_in_the_hold_cancels_the_send_and_a_waiting_reply_is_said() {
     send(&mut pump, &mut window, moved(5, OutboxState::Queued, None)).await;
     assert!(shows(&window, "Ta réponse"));
     assert!(shows(&window, "· en attente d’envoi"));
-    assert!(!shows(&window, "Répondre à Gérard…"));
     assert_eq!(window.sending().waiting(&id("travail")).len(), 1);
     press(&mut pump, &mut window, "Boîte d’envoi").await;
     assert_eq!(window.list().place(), Place::Outbox);

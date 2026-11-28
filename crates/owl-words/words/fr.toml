@@ -518,13 +518,11 @@ unchecked = "pas encore vérifié"
 # Le lecteur (window-reading.md, section 6) : les lignes de faits d’une
 # conversation, ses messages, ce que la fenêtre dit d’un mail hors de lui.
 [reader]
-# Les outils d’écriture (writing.md, section 8), et la réponse sous le
-# dernier mail.
+# Les outils d’écriture (writing.md, section 8), au pied du lecteur
+# (opening.md, section 6.4.1).
 reply = "Répondre"
-reply_all = "À tous"
+reply_all = "Répondre à tous"
 forward = "Transférer"
-reply_to = "Répondre à {name}…"
-plain_text = "Texte brut"
 not_for_agents = "Pas pour les agents"
 this_mail = "Ce mail"
 all_from = "Tout ce qui vient de {who}"
@@ -646,6 +644,9 @@ columns = { one = "{n} colonne", other = "{n} colonnes" }
 attachment = "pièce jointe {name}"
 enter = "Entrée"
 escape = "Échap"
+# Une touche avec Maj, dans une infobulle et sa description.
+shift_i = "Maj+I"
+shift_u = "Maj+U"
 # La touche d’une commande, dans sa description (daily-use.md, section 9).
 shortcut = "raccourci : {key}"
 space = "Espace"
@@ -843,7 +844,7 @@ not_attached = "« {name} » n’est pas joint : {why}"
 discard = "Supprimer"
 close = "Fermer"
 send = "Envoyer"
-send_key = "Ctrl ↵"
+send_key = "Ctrl+Entrée"
 why_no_recipient = "Ajoute au moins un destinataire."
 why_incomplete = "« {address} » n’est pas une adresse complète."
 why_too_many = "{count} destinataires : {server} en prend {limit} au plus."

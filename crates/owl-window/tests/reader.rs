@@ -4,8 +4,9 @@
 //! link's sheet and the portal for a plain one, one check a line and both
 //! the box and the chip, a program only saved and a save never over a
 //! file, a killed reader's plain alternative, a header-only message copied
-//! whole on its `changed`; the column following the pane up to 908 px,
-//! its body up to 800, text at its measure (#173).
+//! whole on its `changed`; the column following the pane up to 1100 px,
+//! its body up to 840, a designed mail's page up to 800, text at its
+//! measure (#173, opening.md section 6.4.1).
 
 use std::sync::Arc;
 
@@ -430,12 +431,12 @@ fn laid_widths(w: &owl_window::Window, message: LocalId) -> Option<(f32, f32)> {
     }
 }
 
-/// #173: in panes of 600, 720, 908 and 1,400 px, the column is the pane's
-/// width up to 908 px, a designed mail's body 492, 612, 800 and 800 px wide
-/// as iced lays it out, plain mail at text's measure, the reader's
-/// fallback text too.
+/// #173, section 6.4.1: in panes of 600, 720, 932 and 1,400 px, the
+/// column is the pane's width up to 1100 px, the body 508, 628, 840 and
+/// 840 px wide as iced lays it out, a designed mail's page up to 800 in
+/// it, plain mail at text's measure (840), the reader's fallback text too.
 #[tokio::test]
-async fn the_column_follows_the_pane_up_to_908_px() {
+async fn the_column_follows_the_pane_up_to_1100_px() {
     use iced::Size;
     use owl_window::reader::PageEvent;
 
@@ -444,10 +445,10 @@ async fn the_column_follows_the_pane_up_to_908_px() {
     let lenoir = s.mail("inbox-01-lenoir.eml");
     let aside = owl_window::sidebar::WIDTH + owl_window::list::WIDTH + owl_window::list::LINE;
     for (pane, body) in [
-        (600.0, 492.0),
-        (720.0, 612.0),
-        (908.0, 800.0),
-        (1400.0, 800.0),
+        (600.0, 508.0),
+        (720.0, 628.0),
+        (932.0, 840.0),
+        (1400.0, 840.0),
     ] {
         let size = (pane + aside, 900.0);
         s.w.size = size;
@@ -459,7 +460,7 @@ async fn the_column_follows_the_pane_up_to_908_px() {
         .await;
         // Plain mail keeps text's measure.
         let (_, page) = laid_widths(&s.w.window, lenoir).unwrap();
-        assert_eq!(page, body.min(612.0), "pane {pane}");
+        assert_eq!(page, body.min(MEASURE), "pane {pane}");
 
         s.open("inbox-06-lettre.eml").await;
         s.w.until("the newsletter laid out at the pane's", move |w| {
@@ -468,14 +469,14 @@ async fn the_column_follows_the_pane_up_to_908_px() {
         .await;
         assert_eq!(
             laid_widths(&s.w.window, newsletter),
-            Some((body, body)),
+            Some((body, body.min(800.0))),
             "pane {pane}"
         );
         // As iced lays the window out: the column, and the body's page
         // as wide as the reader was asked (else it asks again).
         let mut ui = crate::common::simulator(&s.w.window, size);
         let column = ui.find(reader::column_id()).unwrap().bounds();
-        assert_eq!(column.width, pane.min(908.0), "pane {pane}");
+        assert_eq!(column.width, pane.min(1100.0), "pane {pane}");
         ui.simulate([iced::Event::Window(iced::window::Event::RedrawRequested(
             iced::time::Instant::now(),
         ))]);
@@ -506,8 +507,11 @@ async fn the_column_follows_the_pane_up_to_908_px() {
     let plain = owl_mime::display(&raw).unwrap().text.unwrap();
     let mut ui = crate::common::simulator(&s.w.window, s.w.size);
     let text = ui.find(plain.trim()).unwrap().bounds();
-    assert_eq!(text.width, 612.0);
+    assert_eq!(text.width, MEASURE);
 }
+
+/// Text's measure, plain mail's page at most.
+const MEASURE: f32 = owl_reader::protocol::MEASURE as f32;
 
 #[tokio::test]
 async fn a_killed_reader_shows_the_plain_alternative() {
