@@ -27,9 +27,9 @@ use tokio::task::JoinHandle;
 
 use crate::bench::{BUDGET, Bench, T0, account, count, eventually, found, mail, mails, search};
 
-const ADDRESS: &str = "adalovelace@gmail.com";
+const ADDRESS: &str = "_adalovelace@gmail.com";
 /// As the user typed it at Google's sign-in: the dots rule finds it.
-const IDENTITY: &str = "Ada.Lovelace@gmail.com";
+const IDENTITY: &str = "_Ada.Lovelace@gmail.com";
 const GOA_ID: &str = "account_1763000000_0";
 
 /// Minutes in tenths of seconds.

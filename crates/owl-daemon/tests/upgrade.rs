@@ -234,8 +234,8 @@ async fn a_status_says_the_process_its_program_and_the_drain() {
 // --- Nothing lost (section 3.5), on the bench's Dovecot behind the Gmail
 // layer, its sends to the tests' responder.
 
-const ADDRESS: &str = "adalovelace@gmail.com";
-const IDENTITY: &str = "Ada.Lovelace@gmail.com";
+const ADDRESS: &str = "_adalovelace@gmail.com";
+const IDENTITY: &str = "_Ada.Lovelace@gmail.com";
 const GOA_ID: &str = "account_1763000000_0";
 const BOB: &str = "bob@example.org";
 const PATIENCE: Duration = Duration::from_secs(90);
@@ -249,7 +249,7 @@ fn now() -> i64 {
 
 fn devis() -> Vec<u8> {
     crlf(
-        "From: Gérard Lenoir <gerard@lenoir.example>\nTo: adalovelace@gmail.com\n\
+        "From: Gérard Lenoir <gerard@lenoir.example>\nTo: _adalovelace@gmail.com\n\
          Subject: Le devis\nMessage-ID: <devis@lenoir.example>\n\
          Date: Wed, 25 Nov 2026 08:00:00 +0000\n\
          Content-Type: text/plain; charset=utf-8\n\nBonjour.\n",

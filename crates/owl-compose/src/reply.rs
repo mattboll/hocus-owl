@@ -199,7 +199,7 @@ mod tests {
 
     #[test]
     fn tags_are_dropped_but_not_plus_signs_alone() {
-        assert_eq!(untagged("me.perso+news@gmail.com"), "me.perso@gmail.com");
+        assert_eq!(untagged("_me.perso+news@gmail.com"), "_me.perso@gmail.com");
         assert_eq!(untagged("+news@x.example"), "+news@x.example");
         assert_eq!(untagged("a+b+c@x.example"), "a@x.example");
         assert_eq!(untagged("plain@x.example"), "plain@x.example");

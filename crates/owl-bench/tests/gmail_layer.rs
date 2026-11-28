@@ -295,8 +295,8 @@ fn xoauth2_accepted_and_refused() {
     let sandbox = Sandbox::new();
     let dovecot = sandbox.gmail_dovecot();
     let tokens = Tokens::default();
-    let token = tokens.issue("Ada.Lovelace@gmail.com", Duration::from_secs(3600));
-    let expired = tokens.issue("Ada.Lovelace@gmail.com", Duration::ZERO);
+    let token = tokens.issue("_Ada.Lovelace@gmail.com", Duration::from_secs(3600));
+    let expired = tokens.issue("_Ada.Lovelace@gmail.com", Duration::ZERO);
     let proxy = Proxy::gmail(dovecot.addr(), Gmail::new(Locale::French).tokens(&tokens));
     let sasl = |user: &str, token: &str| {
         base64_encode(format!("user={user}\x01auth=Bearer {token}\x01\x01").as_bytes())
@@ -309,7 +309,7 @@ fn xoauth2_accepted_and_refused() {
         "a1",
         &format!(
             "AUTHENTICATE XOAUTH2 {}",
-            sasl("adalovelace@gmail.com", &token)
+            sasl("_adalovelace@gmail.com", &token)
         ),
     );
     ok(&accepted, "a1");
@@ -319,13 +319,13 @@ fn xoauth2_accepted_and_refused() {
     raw.line();
     raw.send("b1 AUTHENTICATE XOAUTH2");
     assert_eq!(raw.line(), "+", "an empty continuation");
-    raw.send(&sasl("Ada.Lovelace@gmail.com", &token));
+    raw.send(&sasl("_Ada.Lovelace@gmail.com", &token));
     assert!(raw.line().starts_with("b1 OK"));
 
     for refused in [
-        sasl("Ada.Lovelace@gmail.com", "ya29.not-ours"),
-        sasl("Ada.Lovelace@gmail.com", &expired),
-        sasl("bruno@gmail.com", &token),
+        sasl("_Ada.Lovelace@gmail.com", "ya29.not-ours"),
+        sasl("_Ada.Lovelace@gmail.com", &expired),
+        sasl("_bruno@gmail.com", &token),
         "not base64".replace(' ', "!"),
     ] {
         let mut raw = Raw::connect(proxy.addr());

@@ -20,8 +20,8 @@ use serde_json::{Value, json};
 
 use crate::common::{Bench, Daemon, Mcp, crlf, journal, start_mcp};
 
-const TRAVAIL: &str = "adalovelace@gmail.com";
-const PERSO: &str = "grace.hopper@gmail.com";
+const TRAVAIL: &str = "_adalovelace@gmail.com";
+const PERSO: &str = "_grace.hopper@gmail.com";
 const INBOX: &str = "INBOX";
 const CLOSED: &str = "The account \"Perso\" is closed to agents: in its settings, the user chose \
                       that agents read nothing of it.";
@@ -44,11 +44,11 @@ fn client_history() -> Vec<(Vec<u8>, i64)> {
             let (from, to) = if theirs {
                 (
                     "=?utf-8?q?H=C3=A9l=C3=A8ne_Vauquois?= <helene@ateliers-vauquois.example>",
-                    "Ada Lovelace <adalovelace@gmail.com>",
+                    "Ada Lovelace <_adalovelace@gmail.com>",
                 )
             } else {
                 (
-                    "Ada Lovelace <adalovelace@gmail.com>",
+                    "Ada Lovelace <_adalovelace@gmail.com>",
                     "=?utf-8?q?H=C3=A9l=C3=A8ne_Vauquois?= <helene@ateliers-vauquois.example>",
                 )
             };
@@ -197,7 +197,7 @@ async fn the_secretary_reads_what_the_user_lets_it_and_changes_nothing() {
     let goa = FakeGoa::start(
         &bus,
         [
-            GoaAccount::google("account_1763000000_0", "Ada.Lovelace@gmail.com"),
+            GoaAccount::google("account_1763000000_0", "_Ada.Lovelace@gmail.com"),
             GoaAccount::google("account_1763000000_1", PERSO),
         ],
     );
@@ -497,7 +497,7 @@ async fn the_secretary_reads_what_the_user_lets_it_and_changes_nothing() {
     for (raw, sender) in [
         (
             crlf(
-                "From: Livraisons <livraison@example.org>\nTo: <adalovelace@gmail.com>\n\
+                "From: Livraisons <livraison@example.org>\nTo: <_adalovelace@gmail.com>\n\
                  Subject: Livraison des tuiles\nMessage-ID: <tuiles@example.org>\n\
                  Content-Type: text/plain; charset=utf-8\n\nLes tuiles arrivent lundi.\n",
             ),
@@ -505,7 +505,7 @@ async fn the_secretary_reads_what_the_user_lets_it_and_changes_nothing() {
         ),
         (
             crlf(
-                "From: Banque <alertes@example.com>\nTo: <adalovelace@gmail.com>\n\
+                "From: Banque <alertes@example.com>\nTo: <_adalovelace@gmail.com>\n\
                  Subject: Votre code de connexion\nMessage-ID: <code@example.com>\n\
                  Content-Type: text/plain; charset=utf-8\n\nCode de vérification : 482913\n",
             ),

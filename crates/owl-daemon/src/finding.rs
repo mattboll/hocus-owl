@@ -562,7 +562,7 @@ mod tests {
                 ("lookalike.example", &["mx.notgoogle.com."]),
             ],
         );
-        for gmail in ["ada@gmail.com", "Ada.Lovelace@GoogleMail.com"] {
+        for gmail in ["_ada@gmail.com", "_Ada.Lovelace@GoogleMail.com"] {
             assert_eq!(
                 found(&dns, gmail).await,
                 ("imap.gmail.com".to_owned(), 993, FoundBy::Gmail)
@@ -628,7 +628,7 @@ mod tests {
             smtp_found(&dns, "ada@odd.example").await,
             [("mail.odd.example:2525".to_owned(), Starttls, FoundBy::Srv)]
         );
-        for google in ["ada@gmail.com", "ada@workspace.example"] {
+        for google in ["_ada@gmail.com", "ada@workspace.example"] {
             let by = if google.ends_with("gmail.com") {
                 FoundBy::Gmail
             } else {
@@ -677,12 +677,12 @@ mod tests {
             ],
         );
         for refused in [
-            "ada@outlook.com",
-            "ada@hotmail.com",
-            "ada@hotmail.fr",
-            "ada@live.co.uk",
-            "ada@msn.com",
-            "ada@outlook.fr",
+            "_ada@outlook.com",
+            "_ada@hotmail.com",
+            "_ada@hotmail.fr",
+            "_ada@live.co.uk",
+            "_ada@msn.com",
+            "_ada@outlook.fr",
             "alex@cabinet-durand.example",
         ] {
             let problem = candidates(&dns, refused).await.unwrap_err();
@@ -697,7 +697,7 @@ mod tests {
             "ada@acme.example",
             "ada@live.acme.example",
             "ada@outlook-fan.example",
-            "ada@gmail.com",
+            "_ada@gmail.com",
         ] {
             assert!(candidates(&dns, kept).await.is_ok(), "{kept}");
             assert!(at_microsoft_address(&dns, kept).await.is_ok(), "{kept}");

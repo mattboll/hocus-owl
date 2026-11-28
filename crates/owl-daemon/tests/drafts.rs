@@ -31,8 +31,8 @@ use owl_types::{
 
 use crate::common::{Bench, Daemon, id};
 
-const ADDRESS: &str = "adalovelace@gmail.com";
-const IDENTITY: &str = "Ada.Lovelace@gmail.com";
+const ADDRESS: &str = "_adalovelace@gmail.com";
+const IDENTITY: &str = "_Ada.Lovelace@gmail.com";
 const GOA_ID: &str = "account_1763000000_0";
 const BOB: &str = "bob@example.org";
 /// Envoyer's undo delay, which the background process does not shorten.

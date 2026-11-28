@@ -17,9 +17,9 @@ use owl_secrets::{
 use owl_sync::{Opener, Stopped};
 use owl_types::{AccountId, Reason, Words};
 
-const ADDRESS: &str = "adalovelace@gmail.com";
+const ADDRESS: &str = "_adalovelace@gmail.com";
 /// As the user typed it at Google's sign-in: the dots rule finds it.
-const IDENTITY: &str = "Ada.Lovelace@gmail.com";
+const IDENTITY: &str = "_Ada.Lovelace@gmail.com";
 const GOA_ID: &str = "account_1763000000_0";
 
 fn account() -> Account {
@@ -82,7 +82,7 @@ async fn gnome_s_accounts_rows() {
         &bus,
         [
             GoaAccount::google(GOA_ID, IDENTITY),
-            GoaAccount::google("account_2", "bruno@gmail.com"),
+            GoaAccount::google("account_2", "_bruno@gmail.com"),
         ],
     );
     let connection = bus.connection().await;
@@ -94,7 +94,7 @@ async fn gnome_s_accounts_rows() {
         stopped(&mut travail).await,
         needs_sign_in(
             Reason::GoaMailOff,
-            "Mail is turned off for adalovelace@gmail.com in GNOME's online accounts."
+            "Mail is turned off for _adalovelace@gmail.com in GNOME's online accounts."
         )
     );
     goa.set_mail_disabled(GOA_ID, false);
@@ -105,7 +105,7 @@ async fn gnome_s_accounts_rows() {
         stopped(&mut travail).await,
         needs_sign_in(
             Reason::GoaAttention,
-            "Google asks you to sign in to adalovelace@gmail.com again, in GNOME's online accounts."
+            "Google asks you to sign in to _adalovelace@gmail.com again, in GNOME's online accounts."
         )
     );
 
@@ -113,7 +113,7 @@ async fn gnome_s_accounts_rows() {
     goa.remove(GOA_ID);
     let missing = needs_sign_in(
         Reason::GoaMissing,
-        "adalovelace@gmail.com is no longer in GNOME's online accounts. Add it again, or sign \
+        "_adalovelace@gmail.com is no longer in GNOME's online accounts. Add it again, or sign \
          in another way.",
     );
     // The removal reaches the bus on the fake's own thread.
@@ -158,7 +158,7 @@ async fn gmail_s_rows() {
         Stopped::UserAction {
             words: Words::of(
                 Reason::ImapOff,
-                "IMAP is turned off for adalovelace@gmail.com in Gmail's settings (Forwarding \
+                "IMAP is turned off for _adalovelace@gmail.com in Gmail's settings (Forwarding \
                  and POP/IMAP)."
             )
         }
@@ -173,7 +173,7 @@ async fn gmail_s_rows() {
     assert_eq!(crowded.words().reason(), Some(Reason::Connections));
     assert_eq!(
         crowded.words().as_str(),
-        "Gmail has too many connections open for adalovelace@gmail.com, the phone's included. \
+        "Gmail has too many connections open for _adalovelace@gmail.com, the phone's included. \
          Trying again with one."
     );
     layer.refuse_logins(None);
@@ -190,7 +190,7 @@ async fn gmail_s_rows() {
     assert!(*until >= before + Duration::from_secs(3600), "{limited:?}");
     let words = |at: &str| {
         format!(
-            "Gmail paused downloads for adalovelace@gmail.com until about {at}; the phone may \
+            "Gmail paused downloads for _adalovelace@gmail.com until about {at}; the phone may \
              be paused too."
         )
     };
@@ -211,7 +211,7 @@ async fn gmail_s_rows() {
         stopped(&mut refused).await,
         needs_sign_in(
             Reason::PasswordRefused,
-            "Gmail refused the app password of adalovelace@gmail.com. Changing the account's \
+            "Gmail refused the app password of _adalovelace@gmail.com. Changing the account's \
              password revokes them: create a new one."
         )
     );
@@ -222,7 +222,7 @@ async fn gmail_s_rows() {
         stopped(&mut with_password()).await,
         needs_sign_in(
             Reason::AppPasswordRequired,
-            "Gmail wants an app password for adalovelace@gmail.com, not the account's password."
+            "Gmail wants an app password for _adalovelace@gmail.com, not the account's password."
         )
     );
 }
@@ -301,7 +301,7 @@ async fn a_refused_token_gets_one_new_token_then_needs_sign_in() {
     goa.revoke(GOA_ID);
     let asks_again = needs_sign_in(
         Reason::GoaAttention,
-        "Google asks you to sign in to adalovelace@gmail.com again, in GNOME's online accounts.",
+        "Google asks you to sign in to _adalovelace@gmail.com again, in GNOME's online accounts.",
     );
     assert_eq!(stopped(&mut travail).await, asks_again);
     assert_eq!(logins(&proxy), 3, "one try, and one with a new token");

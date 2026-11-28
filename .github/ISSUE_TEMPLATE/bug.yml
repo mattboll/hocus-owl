@@ -1,0 +1,38 @@
+name: Bug
+description: Something Hocus Owl did wrong, or did not do.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Never paste a mail, an address or a token here**: issues are public.
+        Write `ada@example.com` for an address, describe a mail in your own
+        words. A security problem goes through SECURITY.md, not an issue.
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened
+      description: What you did, step by step, and what Hocus Owl did.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: status
+    attributes:
+      label: "`hocus-owl status`"
+      description: >-
+        Its output, run in a terminal while the problem shows. Replace your
+        addresses in it with invented ones first.
+      render: text
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: Your system
+      description: The distribution and its version, the desktop (GNOME, KDE…).

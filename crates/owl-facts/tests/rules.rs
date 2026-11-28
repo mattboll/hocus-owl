@@ -231,7 +231,7 @@ fn every_fixture_is_a_case_and_each_fact_has_both_languages() {
 #[test]
 fn yourself_by_the_dots_rule() {
     let account = Account {
-        address: "A.D.A@gmail.com".to_owned(),
+        address: "_A.D.A@gmail.com".to_owned(),
         server: Server::Gmail,
     };
     let mail = |from: &str, to: &str| {
@@ -243,9 +243,9 @@ fn yourself_by_the_dots_rule() {
             .as_bytes(),
         )
     };
-    let to_you = mail("Grace <grace@navy.example>", "ada@gmail.com");
+    let to_you = mail("Grace <grace@navy.example>", "_ada@gmail.com");
     assert!(owl_facts::of_message(&to_you, &account).direct);
-    let from_you = mail("Ada <a.da@gmail.com>", "ada@gmail.com");
+    let from_you = mail("Ada <_a.da@gmail.com>", "_ada@gmail.com");
     assert!(!owl_facts::of_message(&from_you, &account).direct);
     // Elsewhere, a dot makes another mailbox.
     let other = Account {

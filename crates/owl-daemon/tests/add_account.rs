@@ -24,9 +24,9 @@ use rustix::process::{Pid, Signal, kill_process};
 
 use crate::common::{Bench, Daemon, id};
 
-const ADDRESS: &str = "adalovelace@gmail.com";
+const ADDRESS: &str = "_adalovelace@gmail.com";
 /// As the user typed it at Google's sign-in: the dots rule finds it.
-const IDENTITY: &str = "Ada.Lovelace@gmail.com";
+const IDENTITY: &str = "_Ada.Lovelace@gmail.com";
 const GOA_ID: &str = "account_1763000000_0";
 /// Gmail's app passwords look like this.
 const PASSWORD: &str = "abcd efgh ijkl mnop";
@@ -115,7 +115,7 @@ async fn through_gnome_s_accounts_nothing_is_copied_before_start_copy() {
     for line in [
         "id = \"travail\"",
         "name = \"Travail\"",
-        "address = \"adalovelace@gmail.com\"",
+        "address = \"_adalovelace@gmail.com\"",
         "sign-in = \"goa\"",
         &format!("goa-account = \"{GOA_ID}\""),
     ] {
@@ -186,7 +186,7 @@ async fn with_an_app_password_never_logged_nor_written_but_to_the_keyring() {
     .await;
     assert_eq!(
         refusal(wrong, &daemon).words,
-        "Gmail refused the app password of adalovelace@gmail.com. Changing the account's \
+        "Gmail refused the app password of _adalovelace@gmail.com. Changing the account's \
          password revokes them: create a new one."
     );
     assert_eq!(config(&bench), "", "nothing written");
@@ -218,7 +218,7 @@ async fn with_an_app_password_never_logged_nor_written_but_to_the_keyring() {
 async fn a_missing_gnome_account_says_what_to_do() {
     let bench = Bench::new();
     let bus = bench.sandbox.bus();
-    let _goa = FakeGoa::start(&bus, [GoaAccount::google("account_2", "bruno@gmail.com")]);
+    let _goa = FakeGoa::start(&bus, [GoaAccount::google("account_2", "_bruno@gmail.com")]);
     // Nothing listens there: no server may be reached.
     let daemon = bench
         .start_with(&[
@@ -230,7 +230,7 @@ async fn a_missing_gnome_account_says_what_to_do() {
     let missing = add(&client, "Travail", Presence::Notify, None).await;
     assert_eq!(
         refusal(missing, &daemon).words,
-        "adalovelace@gmail.com is not in GNOME's online accounts. Add it there first: \
+        "_adalovelace@gmail.com is not in GNOME's online accounts. Add it there first: \
          GNOME's Settings, Online Accounts, Google. Outside GNOME, open them with \
          `XDG_CURRENT_DESKTOP=GNOME gnome-control-center online-accounts`. Then add the \
          account here again, or sign in with an app password instead."

@@ -424,7 +424,7 @@ async fn wait_for_changes_wakes_on_a_stored_mail_or_ends_empty() {
         &bus,
         [GoaAccount::google(
             "account_1763000000_0",
-            "Ada.Lovelace@gmail.com",
+            "_Ada.Lovelace@gmail.com",
         )],
     );
     let proxy = Proxy::gmail(
@@ -441,7 +441,7 @@ async fn wait_for_changes_wakes_on_a_stored_mail_or_ends_empty() {
     let user = daemon.connect(Origin::Cli, None).await;
     user.add_account(
         "Travail",
-        "adalovelace@gmail.com",
+        "_adalovelace@gmail.com",
         SignInMethod::Goa,
         Presence::Notify,
         None,

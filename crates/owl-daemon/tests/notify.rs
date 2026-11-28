@@ -20,9 +20,9 @@ use rustix::process::Signal;
 use crate::common::{Bench, Daemon, crlf, id};
 use crate::notifications::{Call, Notified, Server};
 
-pub(crate) const TRAVAIL: &str = "ada.travail@gmail.com";
-pub(crate) const PERSO: &str = "ada.perso@gmail.com";
-const ARCHIVES: &str = "ada.archives@gmail.com";
+pub(crate) const TRAVAIL: &str = "_ada.travail@gmail.com";
+pub(crate) const PERSO: &str = "_ada.perso@gmail.com";
+const ARCHIVES: &str = "_ada.archives@gmail.com";
 pub(crate) const INBOX: &str = "INBOX";
 /// A copy of a few mails, new mail through IDLE, under load.
 pub(crate) const PATIENCE: Duration = Duration::from_secs(60);

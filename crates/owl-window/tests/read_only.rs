@@ -30,8 +30,8 @@ use crate::reader::{reader_desktop, settled};
 
 const FR: Lang = Lang::French;
 const GOA: &str = "account_1763000000_0";
-const TRAVAIL: &str = "alex.martin@gmail.com";
-const PERSO: &str = "alex.perso@gmail.com";
+const TRAVAIL: &str = "_alex.martin@gmail.com";
+const PERSO: &str = "_alex.perso@gmail.com";
 const PASSWORD: &str = "abcd efgh ijkl mnop";
 
 /// The journal's records in `account`'s store that are not openings: a

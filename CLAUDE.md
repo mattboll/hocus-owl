@@ -79,6 +79,15 @@ pitfall catalogues ([sync](docs/pitfalls-sync.md),
   the window shows come from a catalogue, in French and English (Sprint 5).
 - CI minutes are limited (private repository): do not push to trigger CI
   for nothing; run the checks locally first.
+- Before each pull request, `packaging/scan.sh origin/main` (gitleaks
+  and `packaging/scan-addresses.py` on the new commits; CI's `scan` job
+  runs it too): no secret, no address but invented ones. A test address
+  at a real provider's domain (Gmail's dots rule, a domain recognised by
+  name) gets a local part beginning with `_`, which no one can own there
+  (`packaging/scan-addresses.allow`). `packaging/scan.sh --all OUTDIR`
+  scans everything that would become public (opening.md section 5.2).
+  The package's crate licences need cargo-about (`cargo install --locked
+  cargo-about --features cli`).
 
 ## Style
 

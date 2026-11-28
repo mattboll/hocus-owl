@@ -688,7 +688,7 @@ mod sheets {
     use crate::common::{accounts, id, up_to_date};
 
     const SIZE: (f32, f32) = (1280.0, 800.0);
-    const PERSO: &str = "alex.martin.perso@gmail.com";
+    const PERSO: &str = "_alex.martin.perso@gmail.com";
     const LEO: &str = "leo.martin@lycee-jean-moulin.example";
 
     pub(super) fn window(lang: Lang, scheme: Scheme, world: bool) -> Window {
