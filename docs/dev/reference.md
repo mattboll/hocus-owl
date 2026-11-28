@@ -245,7 +245,9 @@ newest send still held first (`UndoAnswer::entry`, `undone: 0`). A draft
 never on the server is discarded by a record `done` at once, so nothing
 waits behind it (#112). The writer's events are one channel
 (`Writer::events`): `gesture`, then `draft`, then `outbox`, each when it
-changed. Its tests: the daemon's `drafts::` (on the Gmail bench with the
+changed; an `outbox` event carries its `sent_copy` (a plain server's copy
+still owed, `pending` or `appending`: an uncertain send asks at once, and
+"Envoyé ; copie dans Envoyés pas encore faite"). Its tests: the daemon's `drafts::` (on the Gmail bench with the
 responder, and a plain account on Dovecot with the responder on 587).
 
 ## The copy's tests and its rate
@@ -419,8 +421,12 @@ programs alone (no test feature), `OWL_VERSION` set to
 `<Cargo's>+<UTC time>.g<commit>`, laid out by `packaging/install.sh`
 (the five in `/usr/libexec/hocus-owl/`, `/usr/bin/hocus-owl` a link, the
 desktop file, the icons, the user unit, the one autostart entry), then
-checked by `packaging/deb/check.sh` (files and modes, each program's
-`--version`, lintian when installed). Never `dpkg -i` it on the
+checked by `packaging/deb/check.sh` (files and modes, both desktop
+entries' `Name=Hocus Owl`, each program's `--version`, lintian when
+installed). `packaging/deb/third-party.py` (cargo-about, `cargo install
+--locked cargo-about --features cli`) writes every crate's licence into
+`/usr/share/doc/hocus-owl/THIRD-PARTY.md.gz`, from `deny.toml`'s accepted
+list (opening.md section 5.5); never committed. Never `dpkg -i` it on the
 developer's session: installing is the maintainer's.
 
 ```sh
