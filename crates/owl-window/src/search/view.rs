@@ -90,7 +90,7 @@ impl Search {
             }
         };
         parts.push(body);
-        list::pane(cx.look, cx.fill, column(parts))
+        list::pane(cx.look, cx.fill, self.opened().is_some(), column(parts))
     }
 
     /// The results, virtualised, the group on screen kept at the top.
@@ -167,11 +167,7 @@ impl Search {
             None => Space::new().width(Length::Fill).height(height).into(),
         };
         // The entry said its height: the row keeps to it.
-        container(content)
-            .padding(Padding::default().left(3.0).right(6.0))
-            .height(height)
-            .clip(true)
-            .into()
+        container(content).height(height).clip(true).into()
     }
 
     fn row<'a>(

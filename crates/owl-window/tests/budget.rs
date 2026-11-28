@@ -95,6 +95,7 @@ fn listing() -> (Listing, Vec<RowRead>) {
                 date,
                 mails,
                 labels: Vec::new(),
+                unread: n % 2 == 0,
             });
             listing.entries.push(Entry {
                 date,

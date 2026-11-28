@@ -52,6 +52,25 @@ fn inbox_unread_query() -> Query {
     }
 }
 
+/// The conversations with unread mail in the inbox at `snapshot`, as the
+/// user sees them: a fold's head is lit when one of them is its
+/// (opening.md, section 6.4.2).
+pub(crate) fn inbox_unread_conversations(
+    db: &Connection,
+    snapshot: i64,
+) -> Result<std::collections::HashSet<i64>, StoreError> {
+    let Built { ctes, bind } = build(db, &inbox_unread_query(), None, snapshot)?;
+    let sql = format!("WITH {} SELECT DISTINCT c FROM matched", ctes.join(", "));
+    db.prepare(&sql)
+        .and_then(|mut s| {
+            s.query_map(params_from_iter(&bind), |r| r.get(0))?
+                .collect()
+        })
+        .map_err(StoreError::sqlite(
+            "listing the inbox's unread conversations",
+        ))
+}
+
 pub(crate) fn inbox_unread(db: &Connection) -> Result<InboxUnread, StoreError> {
     let Built { ctes, bind } = build(db, &inbox_unread_query(), None, snapshot_now(db)?)?;
     let important = Mark::read(db)?.conversation("u.c");

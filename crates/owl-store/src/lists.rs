@@ -101,6 +101,9 @@ pub struct Fold {
     /// mails carry each, most first (triage.md, section 7): in the
     /// agents' own words; none set by the user or the server.
     pub labels: Vec<(String, u64)>,
+    /// One of its conversations has unread mail in the inbox: its head
+    /// is lit as an unread row (opening.md, section 6.4.2).
+    pub unread: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -355,6 +358,11 @@ pub(crate) fn listing(
         fold_mails(db, &ctes, &bind.0, folded.keys().copied())?
     };
 
+    let unread = if folded.is_empty() {
+        HashSet::new()
+    } else {
+        crate::inbox::inbox_unread_conversations(db, snapshot)?
+    };
     let refused = refused_conversations(db)?;
     let marked = marked_conversations(db)?;
     let mut listing = Listing {
@@ -387,6 +395,7 @@ pub(crate) fn listing(
                     date: g.date,
                     mails: Vec::new(),
                     labels: Vec::new(),
+                    unread: false,
                 });
                 listing.entries.push(Entry {
                     date: g.date,
@@ -398,6 +407,7 @@ pub(crate) fn listing(
         listing.folds[at]
             .mails
             .extend(mails.get(&g.key).into_iter().flatten().copied());
+        listing.folds[at].unread |= unread.contains(&g.key);
     }
     let waiting = if listing.folds.is_empty() {
         Waiting::default()

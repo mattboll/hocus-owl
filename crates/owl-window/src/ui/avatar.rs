@@ -1,12 +1,13 @@
 //! `Avatar`: a sender's initials on their name's colour, round for a
-//! person, square and grey for automated mail, with the unread dot at its
-//! left (the mockup's `.av`, `.av.sq.bot`, `.av.dot`).
+//! person, square and grey for automated mail (the mockup's `.av`,
+//! `.av.sq.bot`); a read line's in grey, faint (opening.md, section
+//! 6.4.2).
 
-use iced::widget::{Space, container, stack, text};
-use iced::{Border, Color, Element, Length, Padding, alignment};
+use iced::widget::{container, text};
+use iced::{Border, Color, Element};
 
 use crate::fonts;
-use crate::theme::Look;
+use crate::theme::{Look, greyscale};
 
 /// The mockup's palette for people (`PAL`).
 const PALETTE: [Color; 8] = [
@@ -54,7 +55,7 @@ pub struct Avatar {
     colour: Color,
     kind: Kind,
     size: f32,
-    unread: bool,
+    unlit: bool,
     /// An icon instead of the initials: a new message's pen.
     glyph: Option<crate::ui::Icon>,
 }
@@ -67,7 +68,7 @@ pub fn avatar(look: Look, name: &str) -> Avatar {
         colour: colour_of(name),
         kind: Kind::Person,
         size: 30.0,
-        unread: false,
+        unlit: false,
         glyph: None,
     }
 }
@@ -105,16 +106,16 @@ impl Avatar {
         self
     }
 
-    /// The unread dot at its left.
-    pub fn unread(mut self, unread: bool) -> Self {
-        self.unread = unread;
+    /// A read line's: grey and faint (`filter:grayscale(1);
+    /// opacity:.55`).
+    pub fn unlit(mut self, unlit: bool) -> Self {
+        self.unlit = unlit;
         self
     }
 }
 
-/// How far the dot reaches left of the avatar, and its size.
-const DOT_OUT: f32 = 5.0;
-const DOT: f32 = 6.0;
+/// A read line's avatar's opacity.
+const UNLIT: f32 = 0.55;
 
 impl<'a, Message: 'a> From<Avatar> for Element<'a, Message> {
     fn from(a: Avatar) -> Self {
@@ -123,6 +124,12 @@ impl<'a, Message: 'a> From<Avatar> for Element<'a, Message> {
             Kind::Person => (a.colour, t.on_acc),
             Kind::Me => (a.look.accent.acc, t.on_acc),
             Kind::Automated => (t.sel, t.dim),
+        };
+        let (background, ink) = if a.unlit {
+            let unlit = |c: Color| greyscale(c).scale_alpha(UNLIT);
+            (unlit(background), unlit(ink))
+        } else {
+            (background, ink)
         };
         let radius = match a.kind {
             // 8 of 30, 5 of 20: the mockup's squares.
@@ -139,31 +146,14 @@ impl<'a, Message: 'a> From<Avatar> for Element<'a, Message> {
                 .color(ink)
                 .into(),
         };
-        let face = container(inside)
+        container(inside)
             .center(a.size)
             .style(move |_| container::Style {
                 background: Some(background.into()),
                 border: Border::default().rounded(radius),
                 ..container::Style::default()
-            });
-        if !a.unread {
-            return face.into();
-        }
-        let dot_colour = a.look.accent.acc;
-        let dot = container(Space::new().width(DOT).height(DOT)).style(move |_| container::Style {
-            background: Some(dot_colour.into()),
-            border: Border::default().rounded(DOT / 2.0),
-            ..container::Style::default()
-        });
-        // The dot overhangs the avatar's left edge, as `.av.dot::after`
-        // does: the avatar keeps its place, the dot sits in its margin.
-        stack![
-            container(face).padding(Padding::default().left(DOT_OUT)),
-            container(dot)
-                .height(Length::Fixed(a.size))
-                .align_y(alignment::Vertical::Center),
-        ]
-        .into()
+            })
+            .into()
     }
 }
 

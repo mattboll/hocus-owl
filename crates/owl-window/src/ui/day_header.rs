@@ -1,8 +1,8 @@
 //! `DayHeader`: a list's group of days ("Aujourd'hui" and the date at its
 //! right, "Hier", "Cette semaine", "Plus tôt"; the mockup's `.dayh`).
 
-use iced::widget::{Space, container, row};
-use iced::{Alignment, Element, Length, Padding};
+use iced::widget::{Space, column, container, row};
+use iced::{Alignment, Color, Element, Length, Padding};
 
 use crate::fonts;
 use crate::theme::Look;
@@ -11,10 +11,12 @@ use crate::ui::{Heights, text};
 /// Its height in a list: 10 + 17.4 + 4, rounded.
 pub const HEIGHT: f32 = 31.0;
 
-pub fn day_header<'a, Message: 'a>(
+/// The header, on `ground` when it has one.
+fn day_header<'a, Message: 'a>(
     look: Look,
     title: impl Into<String>,
     aside: Option<String>,
+    ground: Option<Color>,
 ) -> Element<'a, Message> {
     let t = look.t;
     let mut line = row![
@@ -32,22 +34,25 @@ pub fn day_header<'a, Message: 'a>(
                 .color(t.faint),
         );
     }
-    let win = t.win;
     container(line)
         .padding(Padding {
             top: 10.0,
-            right: 8.0,
+            right: SIDE,
             bottom: 4.0,
-            left: 8.0,
+            left: SIDE,
         })
         .width(Length::Fill)
         .height(HEIGHT)
         .style(move |_| container::Style {
-            background: Some(win.into()),
+            background: ground.map(Into::into),
             ..container::Style::default()
         })
         .into()
 }
+
+/// Its words' room left and right, as the rows' (`.dayh{padding:12px 14px
+/// 5px}`).
+const SIDE: f32 = 14.0;
 
 /// A header between a list's items.
 pub fn in_list<'a, Message: 'a>(
@@ -55,9 +60,18 @@ pub fn in_list<'a, Message: 'a>(
     title: impl Into<String>,
     aside: Option<String>,
 ) -> Element<'a, Message> {
-    container(day_header(look, title, aside))
-        .padding(Padding::default().left(6.0).right(6.0))
-        .into()
+    // Edge to edge on its hairline, as the rows (opening.md, section
+    // 6.4.2); no ground of its own: the list's edge shows through.
+    let div = look.t.div;
+    column![
+        day_header(look, title, aside, None),
+        container(Space::new().width(Length::Fill).height(1)).style(move |_| container::Style {
+            background: Some(div.into()),
+            ..container::Style::default()
+        }),
+    ]
+    .height(HEIGHT)
+    .into()
 }
 
 /// The header kept over a list's top, `room` of it showing.
@@ -67,8 +81,9 @@ pub fn sticky<'a, Message: 'a>(
     aside: Option<String>,
     room: f32,
 ) -> Element<'a, Message> {
-    container(day_header(look, title, aside))
-        .padding(Padding::default().left(6.0).right(12.0))
+    // Short of the scrollbar, and of the list's edge.
+    container(day_header(look, title, aside, Some(look.t.win)))
+        .padding(Padding::default().right(12.0))
         .height(room)
         .align_y(Alignment::End)
         .clip(true)
