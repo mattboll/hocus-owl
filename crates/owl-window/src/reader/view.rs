@@ -198,7 +198,14 @@ impl Reader {
     /// Whether the foot's buttons show: the account writes and the
     /// conversation's composer is closed.
     pub fn writes_at_foot(&self, cx: &Cx<'_>) -> bool {
-        self.shown.is_some() && cx.writes && !cx.composing
+        // A suspect mail offers no reply at hand (the mockup's S40): its
+        // facts are read first, and replying stays a deliberate key.
+        let suspect = self.shown.as_ref().is_some_and(|s| {
+            s.mails
+                .iter()
+                .any(|m| m.trust.as_ref().is_some_and(|t| t.suspect()))
+        });
+        self.shown.is_some() && cx.writes && !cx.composing && !suspect
     }
 
     /// Whether the last mail has recipients besides its sender and the

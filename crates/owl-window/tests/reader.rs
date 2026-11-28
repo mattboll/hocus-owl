@@ -658,3 +658,13 @@ async fn a_header_only_message_is_copied_now_and_drawn_whole() {
     ));
     assert!(!w.shows(words::HEADERS_ONLY.get(FR)));
 }
+
+/// S40: a suspect mail offers no reply at its foot; a plain one does.
+#[tokio::test]
+async fn a_suspect_mail_has_no_reply_at_its_foot() {
+    let mut s = scene(true).await;
+    s.open("inbox-22-ondine.eml").await;
+    assert!(s.w.shows("Transférer"), "a plain mail: the foot");
+    s.open("inbox-02-colibri.eml").await;
+    assert!(!s.w.shows("Transférer"), "a suspect mail: no foot");
+}
