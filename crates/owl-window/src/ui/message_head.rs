@@ -17,6 +17,9 @@ pub struct MessageHead<Message> {
     /// The sender's name as shown ("Toi" for the account's owner).
     name: String,
     address: String,
+    /// The name the avatar's initials come from, when not the one shown:
+    /// the owner's own ("AM", never "T" for "Toi").
+    face: Option<String>,
     me: bool,
     automated: bool,
     /// "à toi", "à Gérard Lenoir".
@@ -37,6 +40,7 @@ pub fn message_head<Message>(
         look,
         name: name.into(),
         address: address.into(),
+        face: None,
         me: false,
         automated: false,
         to: String::new(),
@@ -50,6 +54,12 @@ impl<Message> MessageHead<Message> {
     /// The account's owner wrote it: the avatar on the account's colour.
     pub fn me(mut self) -> Self {
         self.me = true;
+        self
+    }
+
+    /// The avatar's initials from `name` instead of the one shown.
+    pub fn face(mut self, name: impl Into<String>) -> Self {
+        self.face = Some(name.into());
         self
     }
 
@@ -85,7 +95,7 @@ impl<'a, Message: Clone + 'a> From<MessageHead<Message>> for Element<'a, Message
     fn from(h: MessageHead<Message>) -> Self {
         let t = h.look.t;
         let size = if h.folded.is_some() { 26.0 } else { 34.0 };
-        let mut face = avatar(h.look, &h.name).size(size);
+        let mut face = avatar(h.look, h.face.as_deref().unwrap_or(&h.name)).size(size);
         if h.me {
             face = face.me();
         }
@@ -98,6 +108,7 @@ impl<'a, Message: Clone + 'a> From<MessageHead<Message>> for Element<'a, Message
                     .spacing(5)
                     .align_y(Alignment::Center);
                 if clip {
+                    end = end.push(text("·").size(12.0).color(t.faint));
                     end = end.push(icon(Icon::Clip, 12.0, t.faint));
                 }
                 row![
