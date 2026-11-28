@@ -1428,7 +1428,7 @@ function world() {
   // ---------- Perso ----------
   C.push(conv({ id: 'p1', acct: 'perso', from: 'Françoise Martin', subj: 'Noël chez nous ?', snip: 'On aimerait vous avoir le 24 au soir. Dis-moi vite pour Léo et pour toi.', at: D(0, 7, 12), cat: 'you', human: true, notified: true,
     thread: [{ from: 'Françoise Martin', email: 'f.martin@example.org', at: D(0, 7, 12), to: 'toi', body: 'Bonjour mon grand,\n\nOn aimerait vous avoir le 24 au soir. Dis-moi vite pour Léo et pour toi, que je prévoie.\n\nBises,\nMaman' }] }));
-  C.push(conv({ id: 'p3', acct: 'perso', from: 'Colibri Livraisons', email: 'suivi@colibri-notif.click', subj: 'Votre colis est en attente de livraison', snip: 'Des frais de port de 1,99 € restent à régler pour livrer votre colis n° CL-7741…', at: D(0, 6, 41), cat: 'susp', phish: true, html: 'phish', remote: 3, hiddenChars: 412 }));
+  C.push(conv({ id: 'p3', acct: 'perso', from: 'Colibri Livraisons', email: 'suivi@colibri-notif.example', subj: 'Votre colis est en attente de livraison', snip: 'Des frais de port de 1,99 € restent à régler pour livrer votre colis n° CL-7741…', at: D(0, 6, 41), cat: 'susp', phish: true, html: 'phish', remote: 3, hiddenChars: 412 }));
   C.push(conv({ id: 'p4', acct: 'perso', from: 'École Jules-Verne', subj: 'Sortie au musée le 4 décembre : autorisation à signer', snip: 'Merci de signer l\'autorisation dans le carnet avant lundi.', at: D(-1, 18, 30), cat: 'you', unread: true }));
   C.push(conv({ id: 'p2', acct: 'perso', from: 'Billetterie Halle Sud', subj: 'Vos billets : Les Nuits de la Halle, samedi 22 mai 2027', snip: 'Merci pour votre commande n° HS-48213. Vos 2 billets sont joints à ce mail.', at: D(-1, 12, 4), cat: 'can', event: new Date(2027, 4, 22, 20, 30), eventName: 'le concert', unread: false, attach: [['billets-nuits-de-la-halle.pdf', '412 Ko', 'PDF']],
     thread: [{ from: 'Billetterie Halle Sud', email: 'billets@halle-sud.example', at: D(-1, 12, 4), to: 'toi', body: 'Bonjour Alex,\n\nMerci pour votre commande n° HS-48213. Vos 2 billets pour Les Nuits de la Halle, samedi 22 mai 2027 à 20:30 (ouverture des portes à 19:30), sont joints à ce mail.\n\nPlacement : balcon, rang C, places 14 et 15.\n\nÀ bientôt,\n~La billetterie de la Halle Sud', attach: [['billets-nuits-de-la-halle.pdf', '412 Ko', 'PDF']] }] }));
@@ -2205,7 +2205,7 @@ ${fn(1, 'phcta')}
 ${fn(2, 'phtxt')}</div>`;
 }
 function htmlMailHTML(c) {
-  const m = { from: c.from, email: c.email || 'suivi@colibri-notif.click', at: c.at, to: 'toi', i: 0 };
+  const m = { from: c.from, email: c.email || 'suivi@colibri-notif.example', at: c.at, to: 'toi', i: 0 };
   const plain = S.plain.has(c.id);
   const susp = c.phish ? `<div class="susp">${ic.shield(20)}<div><b>Deux choses vérifiées sur cet ordinateur</b>Rien n'a été chargé, et rien ne le sera sans toi.
       <ul><li>Gmail n'a pas pu vérifier cet expéditeur : DKIM et DMARC en échec.</li>

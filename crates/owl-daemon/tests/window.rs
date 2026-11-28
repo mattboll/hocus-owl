@@ -28,8 +28,8 @@ use serde::de::DeserializeOwned;
 
 use crate::common::{Bench, Daemon, Seeder, crlf, id};
 
-const ADDRESS: &str = "adalovelace@gmail.com";
-const IDENTITY: &str = "Ada.Lovelace@gmail.com";
+const ADDRESS: &str = "_adalovelace@gmail.com";
+const IDENTITY: &str = "_Ada.Lovelace@gmail.com";
 const GOA_ID: &str = "account_1763000000_0";
 /// Gmail's app passwords look like this.
 const PASSWORD: &str = "abcd efgh ijkl mnop";
@@ -210,7 +210,7 @@ async fn nothing_is_written_before_add_account_nor_after_a_dropped_attempt() {
     for line in [
         "id = \"perso\"",
         "name = \"Perso\"",
-        "address = \"adalovelace@gmail.com\"",
+        "address = \"_adalovelace@gmail.com\"",
         "colour = \"#2f7d5b\"",
         "presence = \"window\"",
         "provider = \"gmail\"",
@@ -245,7 +245,7 @@ async fn each_sign_in_case_gives_its_reason() {
         bus,
         [
             GoaAccount::google(GOA_ID, IDENTITY),
-            GoaAccount::google("account_2", "bruno@gmail.com"),
+            GoaAccount::google("account_2", "_bruno@gmail.com"),
         ],
     );
     let proxy = Proxy::gmail(
@@ -275,7 +275,7 @@ async fn each_sign_in_case_gives_its_reason() {
     };
     let code = async |request| refused(&window, request).await.code;
 
-    assert_eq!(code(with_goa("carla@gmail.com")).await, "goa_missing");
+    assert_eq!(code(with_goa("_carla@gmail.com")).await, "goa_missing");
     goa.set_mail_disabled(GOA_ID, true);
     assert_eq!(code(with_goa(ADDRESS)).await, "goa_mail_off");
     goa.set_mail_disabled(GOA_ID, false);
@@ -737,7 +737,7 @@ async fn desktop_accounts_follow_gnome_s() {
             GoaAccount::google("account_2", "carla@atelier.example"),
             GoaAccount {
                 mail_disabled: true,
-                ..GoaAccount::google("account_3", "dora@gmail.com")
+                ..GoaAccount::google("account_3", "_dora@gmail.com")
             },
         ],
     );
@@ -796,7 +796,7 @@ async fn find_server_goes_gmail_srv_mx_then_a_guess() {
         .await;
     let window = daemon.connect(Origin::Window, None).await;
     for (address, server, by) in [
-        ("ada@googlemail.com", "imap.gmail.com:993", FoundBy::Gmail),
+        ("_ada@googlemail.com", "imap.gmail.com:993", FoundBy::Gmail),
         ("ada@srv.example", "mail.srv.example:993", FoundBy::Srv),
         ("ada@workspace.example", "imap.gmail.com:993", FoundBy::Mx),
         (
@@ -1031,7 +1031,7 @@ async fn find_server_s_smtp_side_goes_in_its_order_and_outlook_is_refused() {
             false,
         ),
         (
-            "ada@googlemail.com",
+            "_ada@googlemail.com",
             "imap.gmail.com:993",
             "smtp.gmail.com:465",
             Tls::Implicit,
@@ -1051,8 +1051,8 @@ async fn find_server_s_smtp_side_goes_in_its_order_and_outlook_is_refused() {
 
     // Outlook and Microsoft 365: refused in words, before any server.
     for address in [
-        "ada@hotmail.fr",
-        "ada@outlook.com",
+        "_ada@hotmail.fr",
+        "_ada@outlook.com",
         "alex@cabinet-durand.example",
     ] {
         let problem = refused(&window, find(address)).await;

@@ -557,7 +557,7 @@ async fn a_killed_reader_shows_the_plain_alternative() {
 async fn a_header_only_message_is_copied_now_and_drawn_whole() {
     use owl_bench::{FakeGoa, Gmail, GoaAccount, Locale, Proxy};
     const GOA: &str = "account_1763000000_0";
-    const ADDRESS: &str = "ada.lovelace@gmail.com";
+    const ADDRESS: &str = "_ada.lovelace@gmail.com";
 
     let bench = Bench::new();
     let bus = bench.sandbox.bus();

@@ -17,8 +17,8 @@ use rustix::process::Signal;
 
 use crate::common::{Bench, Daemon, id};
 
-const ADDRESS: &str = "adalovelace@gmail.com";
-const IDENTITY: &str = "Ada.Lovelace@gmail.com";
+const ADDRESS: &str = "_adalovelace@gmail.com";
+const IDENTITY: &str = "_Ada.Lovelace@gmail.com";
 const GOA_ID: &str = "account_1763000000_0";
 const DAY: i64 = 24 * 60 * 60;
 /// Long enough under load for a copy of a few hundred kilobytes, slowed.
@@ -186,7 +186,7 @@ async fn status_follows_a_copy_through_its_phases() {
     assert!(ok, "{said}");
     assert!(
         accounts_said(&said)
-            .starts_with("Travail, adalovelace@gmail.com: copying the rest, newest first, "),
+            .starts_with("Travail, _adalovelace@gmail.com: copying the rest, newest first, "),
         "{said}"
     );
     assert!(said.contains(" of today's 2 GB; "), "{said}");
@@ -280,7 +280,7 @@ async fn status_follows_a_copy_through_its_phases() {
     assert!(ok, "{said}");
     assert!(
         accounts_said(&said).starts_with(
-            "Travail, adalovelace@gmail.com: Travail is up to date: every message is here.\n"
+            "Travail, _adalovelace@gmail.com: Travail is up to date: every message is here.\n"
         ),
         "{said}"
     );
@@ -334,7 +334,7 @@ async fn a_paused_copy_stays_paused_then_resumes_and_goes_offline() {
     assert!(ok, "{said}");
     assert!(
         accounts_said(&said).starts_with(
-            "Travail, adalovelace@gmail.com: Travail's copy is paused: nothing more is fetched \
+            "Travail, _adalovelace@gmail.com: Travail's copy is paused: nothing more is fetched \
              until you resume it. ("
         ),
         "{said}"
@@ -477,7 +477,7 @@ async fn needs_sign_in_then_limited_by_the_budget() {
     let needs = until(&client, &daemon, &mut seen, is(SyncState::NeedsSignIn)).await;
     assert_eq!(
         needs.words,
-        "Google asks you to sign in to adalovelace@gmail.com again, in GNOME's online accounts."
+        "Google asks you to sign in to _adalovelace@gmail.com again, in GNOME's online accounts."
     );
     let logins = proxy.commands().len();
     tokio::time::sleep(Duration::from_secs(3)).await;

@@ -317,8 +317,8 @@ async fn or_and_an_impossible_date_give_their_words_and_spans() {
     assert!(shows(&window, "older_than: newer_than:"));
 }
 
-const IDENTITY: &str = "Ada.Lovelace@gmail.com";
-const ADDRESS: &str = "adalovelace@gmail.com";
+const IDENTITY: &str = "_Ada.Lovelace@gmail.com";
+const ADDRESS: &str = "_adalovelace@gmail.com";
 const GOA_ID: &str = "account_1763000000_0";
 
 /// Offline (S23): the account's copy done on the bench, up to date and

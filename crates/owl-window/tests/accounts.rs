@@ -154,9 +154,9 @@ use crate::common::{Bench, add_at, id, run};
 use crate::driven::{Driven, Recorder, noted, noting_desktop, shows};
 
 const FR: Lang = Lang::French;
-const ADA: &str = "adalovelace@gmail.com";
-const ADA_GOA: &str = "Ada.Lovelace@gmail.com";
-const BRUNO: &str = "bruno@gmail.com";
+const ADA: &str = "_adalovelace@gmail.com";
+const ADA_GOA: &str = "_Ada.Lovelace@gmail.com";
+const BRUNO: &str = "_bruno@gmail.com";
 /// Gmail's app passwords look like this.
 const PASSWORD: &str = "abcd efgh ijkl mnop";
 const BRUNO_PASSWORD: &str = "qrst uvwx yzab cdef";

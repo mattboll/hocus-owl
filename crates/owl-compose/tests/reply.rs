@@ -28,8 +28,8 @@ fn both(name: &str) -> [(Vec<String>, Vec<String>); 2] {
 /// the dots rule needs gmail.com addresses, and fixture files hold
 /// `.example` ones only.
 const CONT_03: &str = "From: a@x.example\r\n\
-    To: me.perso+news@gmail.com, ME@work.example, b@y.example\r\n\
-    Cc: mepersO@gmail.com\r\n\
+    To: _me.perso+news@gmail.com, ME@work.example, b@y.example\r\n\
+    Cc: _mepersO@gmail.com\r\n\
     Subject: Point\r\n\
     Date: Thu, 26 Nov 2026 08:31:00 +0100\r\n\
     Message-ID: <point-1@x.example>\r\n\
@@ -38,13 +38,13 @@ const CONT_03: &str = "From: a@x.example\r\n\
 
 #[test]
 fn cont_03_reply_all_leaves_out_every_address_of_mine() {
-    let me = Me::new(["me@work.example", "meperso@gmail.com"]);
+    let me = Me::new(["me@work.example", "_meperso@gmail.com"]);
     let d = answer(CONT_03.as_bytes(), Answer::ReplyAll, &me);
     assert_eq!(addresses(&d.to), ["a@x.example", "b@y.example"]);
     assert!(d.cc.is_empty(), "{:?}", d.cc);
 
     // Case and `+tag` everywhere; dots on gmail.com only.
-    assert!(me.contains("Me.Perso+x@GMAIL.com"));
+    assert!(me.contains("_Me.Perso+x@GMAIL.com"));
     assert!(me.contains("me+anything@Work.Example"));
     assert!(!me.contains("m.e@work.example"));
     assert!(!me.contains("meperso@perso.example"));

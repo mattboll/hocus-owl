@@ -15,8 +15,8 @@ use serde_json::{Value, json};
 
 use crate::common::{Bench, Daemon, Mcp, Seeder, crlf, id, start_mcp};
 
-const TRAVAIL: &str = "adalovelace@gmail.com";
-const IDENTITY: &str = "Ada.Lovelace@gmail.com";
+const TRAVAIL: &str = "_adalovelace@gmail.com";
+const IDENTITY: &str = "_Ada.Lovelace@gmail.com";
 const INBOX: &str = "INBOX";
 const SEEN: &str = "\\Seen";
 const MARK: &str = "Marqué important";

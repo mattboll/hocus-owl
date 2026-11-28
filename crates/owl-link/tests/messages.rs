@@ -474,7 +474,7 @@ fn every_server_line_reads_back() {
             available: true,
             accounts: vec![DesktopAccount {
                 goa_account: "account_1763000000_0".to_owned(),
-                address: "Ada.Lovelace@gmail.com".to_owned(),
+                address: "_Ada.Lovelace@gmail.com".to_owned(),
                 kind: GoogleKind::Gmail,
                 added: Some(account("perso")),
             }],

@@ -241,8 +241,8 @@ silently.
 
 **Test.**
 
-- Fixture: From `a@x`; To `me.perso+news@gmail.com`, `ME@work.example`,
-  `b@y`; Cc `mepersO@gmail.com`. Reply-all from work.
+- Fixture: From `a@x`; To `_me.perso+news@gmail.com`, `ME@work.example`,
+  `b@y`; Cc `_mepersO@gmail.com`. Reply-all from work.
 - Assert:
   - To is `a@x, b@y`.
   - Cc is empty.
@@ -2371,7 +2371,7 @@ jusqu’à lundi". Each of these finds it:
 
 **What happens.**
 
-- "FA-2019-00123", "jean.dupont@acme.fr" and "06 12 34 56 78" are split
+- "FA-2019-00123", "jean.dupont@acme.example" and "06 12 34 56 78" are split
   into pieces.
 - tantivy's default analyzer drops tokens over 40 bytes.
 - A multi-token query becomes a phrase query, which errors when positions
@@ -2401,11 +2401,11 @@ the user's use case.
 - A CJK tokenizer applies only to text detected as CJK.
 
 **Test.** Body "Facture n° FA-2019-00123, appelez le 06 12 34 56 78 ou
-jean.dupont@acme.fr". Each of these hits:
+jean.dupont@acme.example". Each of these hits:
 
 - `FA-2019-00123`, `fa201900123`, `00123`;
 - `0612345678`, `+33612345678`;
-- `jean.dupont@acme.fr`, `dupont`.
+- `jean.dupont@acme.example`, `dupont`.
 
 ### CONT-55: The index is derived data: crashes, commits, schema changes
 
@@ -2534,7 +2534,7 @@ personal account last week; one "Jean Martin via dev-list".
 
 - "DUPONT Jean";
 - "Dupont, Jean";
-- "'jean@x.com'";
+- "'jean@x.example'";
 - "Jean-Pierre Martin (Acme)";
 - encoded words;
 - "Mme Claire Durand";
@@ -2577,7 +2577,7 @@ client.
 | "DUPONT Jean" | Jean |
 | "Dupont, Jean-Pierre" | Jean-Pierre |
 | `=?utf-8?q?C=C3=A9line_Faure?=` | Céline |
-| "'jean@x.com'" | the greeting history, else a choice |
+| "'jean@x.example'" | the greeting history, else a choice |
 | "Mme Claire Durand" | Claire, with "Madame" kept |
 | "Anne de La Tour" | Anne |
 

@@ -147,7 +147,7 @@ mod tests {
     #[test]
     fn each_sign_in_refusal_has_its_words_naming_the_address() {
         let gmail = Signing {
-            address: "ada@gmail.com",
+            address: "_ada@gmail.com",
             server: Some("imap.gmail.com:993"),
             smtp: None,
             gmail: true,
@@ -167,7 +167,7 @@ mod tests {
                 match reason {
                     Reason::Budget | Reason::Bug => assert_eq!(words, other, "{reason:?}"),
                     Reason::Certificate => assert!(words.contains("imap.gmail.com"), "{words}"),
-                    _ => assert!(words.contains("ada@gmail.com"), "{reason:?}: {words}"),
+                    _ => assert!(words.contains("_ada@gmail.com"), "{reason:?}: {words}"),
                 }
                 assert!(!words.contains("English"), "{words}");
                 said.push(words);
@@ -201,7 +201,7 @@ mod tests {
                 &Problem::new("app_password_required", "x"),
                 gmail
             ),
-            "Gmail veut un mot de passe d’application pour ada@gmail.com, pas le mot de passe du \
+            "Gmail veut un mot de passe d’application pour _ada@gmail.com, pas le mot de passe du \
              compte."
         );
     }
@@ -213,13 +213,13 @@ mod tests {
             of("imap.gmail.com:993", "ada@workspace.example"),
             Some(AppPasswords::Google)
         );
-        assert_eq!(of("", "ada@gmail.com"), Some(AppPasswords::Google));
+        assert_eq!(of("", "_ada@gmail.com"), Some(AppPasswords::Google));
         assert_eq!(
             of("imap.fastmail.com:993", "t@club.example"),
             Some(AppPasswords::Fastmail)
         );
         assert_eq!(
-            of("imap.mail.me.com:993", "ada@icloud.com"),
+            of("imap.mail.me.com:993", "_ada@icloud.com"),
             Some(AppPasswords::Icloud)
         );
         assert_eq!(of("imap.lycee.example:993", "leo@lycee.example"), None);
@@ -231,7 +231,7 @@ mod tests {
         assert!(is_gmail_server("imap.gmail.com:993"));
         assert!(is_gmail_server("IMAP.gmail.com"));
         assert!(!is_gmail_server("imap.lycee.example:993"));
-        assert!(is_gmail_address("Ada@GoogleMail.com"));
+        assert!(is_gmail_address("_Ada@GoogleMail.com"));
         assert!(!is_gmail_address("ada@workspace.example"));
     }
 }
