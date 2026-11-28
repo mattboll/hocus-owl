@@ -501,6 +501,7 @@ impl Reader {
         let m = &mail.read;
         let Head {
             name,
+            face,
             address,
             me,
             to,
@@ -513,13 +514,13 @@ impl Reader {
                 .date(date)
                 .on_press(Msg::Toggle(m.id));
             if me {
-                head = head.me();
+                head = head.me().face(face);
             }
             return head.into();
         }
         let mut head = ui::message_head(look, name, address).to(to).date(date);
         if me {
-            head = head.me();
+            head = head.me().face(face);
         }
         if !last {
             head = head.on_press(Msg::Toggle(m.id));
@@ -565,6 +566,11 @@ impl Reader {
                 .or_else(|| from.map(|f| f.address.clone()))
                 .unwrap_or_else(|| m.sender.clone())
         };
+        // The avatar's initials: the owner's own name, not "Toi".
+        let face = from
+            .and_then(|f| f.name.clone())
+            .or_else(|| from.map(|f| f.address.clone()))
+            .unwrap_or_else(|| m.sender.clone());
         let address = if me {
             String::new()
         } else {
@@ -584,6 +590,7 @@ impl Reader {
                 .unwrap_or_default();
             return Head {
                 name,
+                face,
                 address,
                 me,
                 to: String::new(),
@@ -604,12 +611,13 @@ impl Reader {
         };
         Head {
             name,
+            face,
             address,
             me,
             to,
             date: format!(
                 "{}, {}",
-                when::day(lang, moment.day, today),
+                when::long_day(lang, moment.day, today),
                 when::time(lang, moment)
             ),
             start: String::new(),
@@ -883,6 +891,8 @@ impl Reader {
 /// A message's head in words.
 pub(super) struct Head {
     pub name: String,
+    /// Whose initials the avatar shows: the sender's own name.
+    pub face: String,
     /// Empty for the user's own mail.
     pub address: String,
     pub me: bool,
