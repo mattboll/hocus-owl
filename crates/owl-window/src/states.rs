@@ -343,6 +343,8 @@ impl AccountState {
         let (address, name) = (s.address, s.name);
         let tone = if self.needs_user() {
             Tone::Warning
+        } else if matches!(self, AccountState::Offline { .. }) {
+            Tone::Offline
         } else {
             Tone::Info
         };
