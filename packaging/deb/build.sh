@@ -8,7 +8,8 @@
 #
 #   packaging/deb/build.sh [OUTDIR]     (default: CARGO_TARGET_DIR/packages)
 #
-# Needs dpkg-dev and git. CARGO names cargo (default cargo).
+# Needs dpkg-dev, git, python3 and cargo-about (`cargo install --locked
+# cargo-about --features cli`). CARGO names cargo (default cargo).
 set -eu
 umask 022
 
@@ -71,6 +72,10 @@ mkdir -p "$root/usr/share/doc/hocus-owl"
     sed -n -e 's/\r$//' -e '/^-----/,$p' "$top/crates/owl-window/fonts/Manrope-OFL.txt" \
         | sed -e 's/^$/./' -e 's/^/ /'
 } > "$root/usr/share/doc/hocus-owl/copyright"
+# The licence of every crate in the five programs (opening.md, section
+# 5.5), compressed as Debian's policy wants a long document.
+(cd "$top" && python3 packaging/deb/third-party.py) | gzip -9n \
+    > "$root/usr/share/doc/hocus-owl/THIRD-PARTY.md.gz"
 
 mkdir -p "$root/DEBIAN"
 # The autostart entry is the administrator's to change (or hide), kept on
