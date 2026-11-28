@@ -13,6 +13,9 @@ use crate::ui::icon::{Icon, icon};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tone {
     Info,
+    /// Information, the network gone: the sidebar's crossed-out cloud
+    /// rather than the "i" (the mockup's offline banner).
+    Offline,
     Warning,
     Done,
 }
@@ -58,6 +61,7 @@ impl<'a, Message: 'a> From<Banner<'a, Message>> for Element<'a, Message> {
         let t = b.look.t;
         let (background, mark, sign) = match b.tone {
             Tone::Info => (t.soft, t.dim, Icon::Info),
+            Tone::Offline => (t.soft, t.dim, Icon::CloudOff),
             Tone::Warning => (t.stuck_bg, t.stuck_t, Icon::Warn),
             Tone::Done => (t.back_bg, t.back_t, Icon::Check),
         };
