@@ -481,12 +481,15 @@ coded:
 
 #### 6.4.1 The reader's buttons (#181)
 
-Drawn in the mockup's S40. Decided by the maintainer (2026-11-27), with
-Gmail as the bar to beat, not the model:
+**Decided by the maintainer (2026-11-28)**, as the mockup's S40 draws
+it, with Gmail as the bar to beat, not the model. The mockup's Sprint 9
+view (and the full one) shows this reader in every scenario; the views
+of Sprints 5 to 8 keep the reader their sprint shipped.
 
 - Répondre, Répondre à tous and Transférer leave the top bar for a bar
   pinned at the reader's foot, always visible, no scrolling to reach
-  them, hidden while the conversation's composer is open. Their words
+  them, hidden while the conversation's composer is open; the send
+  state and the toasts sit above it, never over it. Their words
   are plain, never a name: "Répondre", "Répondre à tous", "Transférer".
   Répondre à tous is filled in the account's colour (`.btn.pri`) when
   the mail has other recipients, else Répondre is; the others are
@@ -503,25 +506,31 @@ Gmail as the bar to beat, not the model:
   (Nouveau message, the reader's bars, the list's checked-rows bar, the
   composer's Envoyer, Plus tard's choices, the toasts' and the outbox's
   Annuler, the search field). Only the keyboard sheet (`?`) and the
-  empty states' sentences show keys. Lot 5's code follows the same
-  rule. The buttons get more padding.
+  empty states' sentences show keys. The buttons get more padding.
 - The column is wider: fluid with the window, up to 1100 px, the text
   of a mail up to 840 px (today 616, `.main.wide`, #173), HTML mail
   still up to 800. *Better than Gmail*: as wide as the window allows,
   but never a line past a readable measure, where Gmail's runs the
   whole width.
 
-Two window bugs he found, for lot 5's code (the mockup does not have
-them): the words of the bar's buttons sit at their top instead of their
-middle (the kit's `tool_button`, `reader/view.rs`'s `toolbar`), and the
-reader's scroll is slow (the reader's `scrollable` in `reader/view.rs`
-keeps iced's default step).
+Lot 5's code work, besides the bars and the column above (the mockup
+does not have these bugs):
+
+- No key shown in any button, anywhere in the window: keys live in the
+  tooltips, in words ("Maj+U", "Ctrl+Entrée").
+- The words of the bar's buttons sit at their top instead of their
+  middle (the kit's `tool_button`, `reader/view.rs`'s `toolbar`).
+- The reader's scroll is slow: its `scrollable` in `reader/view.rs`
+  keeps iced's default step.
 
 #### 6.4.2 Read and unread in the list (#182)
 
-Drawn in the mockup's S41, against today's rows (its first step); the
-final style on the inbox, on a search and with a fold open, each with
-the open row and checked rows (unread and read). The maintainer's decisions: no "new since the
+**Decided by the maintainer (2026-11-28)**: A2 in its final style, as
+the mockup's S41 draws it on the inbox, on a search and with a fold
+open, each with the open row and checked rows (unread and read). The
+mockup's Sprint 9 view (and the full one) shows these rows in every
+scenario; the views of Sprints 5 to 8 keep their sprint's rows. The
+maintainer's decisions on the way: no "new since the
 last look" (the new mail is the mail at the top); no timid mark (a dot,
 a word, a thin bar); no card that does not mean "unread". Round 2's
 raised cards were rejected: the folds are cards too, so a card no longer
@@ -548,8 +557,7 @@ in the dark), the text on the list's own ground. A1 (the account's
 tint) and A3 (the paper, the colour left to the open row) were
 rejected.
 
-**A2's final style** (his choice, pending his last look at S41's step
-"A2"): of three refinements he kept A2a's fade, A2b's rail and A2b's
+**A2's final style** (his choice, approved 2026-11-28): of three refinements he kept A2a's fade, A2b's rail and A2b's
 band with its notch; A2a's pills and tab and A2c's lit faces and card
 were dropped.
 
@@ -559,7 +567,8 @@ were dropped.
   (15 % of `--accT`; 17 % of `--acc` in the dark; gone at 60 %): the
   rail is the fade's source, one mark. A lit fold header carries it too.
 - **The open row, tied to the reader**: a band of the account's colour
-  (19 % of `--accT` over white; 30 % of `--acc` over `--win`), its top
+  (19 % of `--accT` over white; 30 % of `--acc` over `--win`, mixed in
+  Oklab so a warm colour never turns through magenta), its top
   and bottom edged 1.5 px in that colour (60 %), running to the list's
   edge. While a row is open, the edge between list and reader takes the
   same colour, and at the band's height the band covers it; the reader's

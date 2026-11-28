@@ -745,14 +745,16 @@ svg{flex:none}
 .s9f .fld>small,.s9f .fld .srv small{grid-column:2;font-size:12px;color:var(--faint);margin-top:-6px}
 .s9f .fld .srv{display:flex;flex-wrap:wrap;gap:4px 6px;align-items:baseline;font-size:13px;color:var(--text2)}
 .s9f .fld .srv small{flex-basis:100%;margin-top:0}
-/* #181 (S40, to choose): triage on top, writing pinned at the reader's foot; keys in the tooltips; a wider column */
+/* #181 (decided, from Sprint 9's view on): triage on top, writing pinned at the reader's foot; keys in the tooltips; a wider column */
 .win[data-bar] .rtool .tb{height:32px;padding:0 12px;gap:7px}
 .win[data-bar] .main.wide .rin{max-width:1100px;padding:0 24px}
 .win[data-bar] .main.wide .mbody,.win[data-bar] .main.wide .plain{max-width:840px}
 .rfoot{flex:none;border-top:1px solid var(--div);background:var(--paper);padding:12px 0}
 .rfoot .rfin{max-width:1100px;margin:0 auto;padding:0 24px 0 68px;display:flex;gap:10px;flex-wrap:wrap}
 .rfoot .btn{padding:8px 18px;font-size:13px;gap:8px}
-/* #182 (S41): A2 decided: one language for every row, fold or not, rows edge to edge on hairlines; the unread lit (ExtraBold,
+/* the send state and the toast sit above the foot's buttons, never over them */
+.win:has(.rfoot) .wfoot{bottom:72px}
+/* #182 (decided, from Sprint 9's view on): A2: one language for every row, fold or not, rows edge to edge on hairlines; the unread lit (ExtraBold,
    the strongest text, its avatar in colour, the account's mark), the read unlit (Medium, dim, its avatar grey). Checked is a
    ring, never a fill, so read or unread shows through it. The final style takes A2a's fade, A2b's rail and A2b's band. */
 .win[data-rows]{--ring:var(--accT)}
@@ -787,7 +789,7 @@ svg{flex:none}
 /* The mark of the unread: the account's rail flush left, unbroken down a run of unread (the fold's items on the same line),
    and its light fading across the row from it, so the rail is the fade's source: one mark, not two. */
 .win[data-rows="a2"]{--edge:var(--accT);--wash:color-mix(in oklch,var(--accT) 15%,transparent);--band:color-mix(in oklch,var(--accT) 19%,#FFFFFF);--brim:color-mix(in oklch,var(--accT) 60%,transparent)}
-:root[data-theme="dark"] .win[data-rows="a2"]{--edge:var(--acc);--wash:color-mix(in oklch,var(--acc) 17%,transparent);--band:color-mix(in oklch,var(--acc) 30%,#141926);--brim:color-mix(in oklch,var(--acc) 60%,transparent)}
+:root[data-theme="dark"] .win[data-rows="a2"]{--edge:var(--acc);--wash:color-mix(in oklch,var(--acc) 17%,transparent);--band:color-mix(in oklab,var(--acc) 30%,#141926);--brim:color-mix(in oklch,var(--acc) 60%,transparent)}
 .win[data-rows="a2"] .fh,.win[data-rows="a2"] .fi{position:relative}
 .win[data-rows="a2"] .fi{isolation:isolate}
 .win[data-rows="a2"] .row.open .who{font-weight:700}
@@ -1526,7 +1528,7 @@ function impWhy(c) {
 
 // ================= rendering: the window =================
 function renderAll() {
-  const W = $('#win'); if (S.rows) W.dataset.rows = S.rows; else delete W.dataset.rows; if (S.bar) W.dataset.bar = S.bar; else delete W.dataset.bar;
+  const W = $('#win'); if (ROWS()) W.dataset.rows = ROWS(); else delete W.dataset.rows; if (BAR()) W.dataset.bar = BAR(); else delete W.dataset.bar;
   renderWH(); renderBanners(); renderSide(); renderMain(); renderPop();
   renderOutbox(); renderBar(); renderBubbles(); renderPhone(); renderOff(); renderClosed(); renderDeskNote(); renderChrome();
 }
@@ -1553,6 +1555,10 @@ const R7 = () => S.view === 's7' || S.view === 's8' || S.view === 's9';
 const R8 = () => S.view === 's8' || S.view === 's9';
 // What Sprint 9 adds (opening.md): its view only.
 const R9 = () => S.view === 's9';
+// #181 and #182, decided (opening.md 6.4.1, 6.4.2): from Sprint 9's view on, the reader's writing at its foot and the
+// list's A2 rows; the older views keep the look their sprint shipped.
+const BAR = () => S.bar || (S.view === 's9' || S.view === 'full' ? 'a' : null);
+const ROWS = () => S.rows || (S.view === 's9' || S.view === 'full' ? 'a2' : null);
 // What Sprint 8 brings (daily-use.md sections 4 to 10): in its view, Sprint 9's and the full one.
 const V8 = () => S.view === 's8' || S.view === 's9' || S.view === 'full';
 // Writing (Sprint 7): absent from the Sprint 5 and Sprint 6 views.
@@ -2019,11 +2025,11 @@ function foldLabels(items) {
 function foldHTML(k, items) {
   const f = FOLDS[k], open = S.openFolds.has(k), n = items.length;
   const sum = [...(R5() ? [] : foldLabels(items)), f.addr].join(' · ');
-  return `<div class="fold${open ? ' open' : ''}${S.rows && items.some(i => i.unread) ? ' lit' : ''}${S.fresh.has('f-' + k) ? ' fresh' : ''}${S.leaving.has('f-' + k) ? ' leaving' : ''}">
+  return `<div class="fold${open ? ' open' : ''}${ROWS() && items.some(i => i.unread) ? ' lit' : ''}${S.fresh.has('f-' + k) ? ' fresh' : ''}${S.leaving.has('f-' + k) ? ' leaving' : ''}">
     <div class="fh" data-act="fold" data-k="${k}" role="button" tabindex="0" aria-expanded="${open}"><span class="av sq bot">${f.ic}</span>
       <div class="ft"><b><span class="fn">${f.name}</span><span class="fc${S.bump === k ? ' bump' : ''}">${n}</span></b><span>${esc(sum)}</span></div>
       <div class="fa">${R5() ? '' : `<button type="button" class="btn sm" data-act="foldarch" data-k="${k}" title="Lire et ranger les ${n}">${ic.archive(14)}Lire et ranger</button>`}<span class="chev">${ic.chev(14)}</span></div></div>
-    ${open ? `<div class="fitems">${items.map(i => `<div class="fi${S.rows && i.unread ? ' unread' : ''}${S.rows && S.sel === i.id ? ' open' : ''}" data-act="open" data-cid="${i.id}" role="button" tabindex="0"><span class="av sq bot">${i.av}</span><span class="t"><b>${esc(i.from)}</b> <span>${esc(i.subj)}</span></span><span class="tm">${short(i.at)}</span></div>`).join('')}</div>` : ''}
+    ${open ? `<div class="fitems">${items.map(i => `<div class="fi${ROWS() && i.unread ? ' unread' : ''}${ROWS() && S.sel === i.id ? ' open' : ''}" data-act="open" data-cid="${i.id}" role="button" tabindex="0"><span class="av sq bot">${i.av}</span><span class="t"><b>${esc(i.from)}</b> <span>${esc(i.subj)}</span></span><span class="tm">${short(i.at)}</span></div>`).join('')}</div>` : ''}
   </div>`;
 }
 function folderHTML(f) {
@@ -2216,7 +2222,7 @@ function headersOnlyHTML(c) {
   return `<div class="msg">${msgHead(m, c, true)}<div class="hdronly"><b>Seul son en-tête est copié pour l'instant.</b><span>${recent ? 'Son texte et ses pièces jointes arrivent avec les 30 derniers jours, d\'ici quelques minutes.' : 'Son texte et ses pièces jointes arrivent avec le reste de la copie, du plus récent au plus ancien.'} Il se cherche déjà par personne, objet et date.</span>
     ${stopped ? `<span class="tagline">La copie est arrêtée (${esc(stateInfo(c.acct).pill.toLowerCase())}) : il viendra quand elle reprendra.</span>` : `<button type="button" class="btn sm" data-act="fetchnow" data-cid="${c.id}">${ic.out(13)}Le copier maintenant</button><span class="tagline">Compté dans les 2 Go par 24 heures.</span>`}</div></div>`;
 }
-// #181 (S40, to choose): the top bar keeps the triage, flat, its keys in the tooltips; no Texte brut.
+// #181 (decided): the top bar keeps the triage, flat, its keys in the tooltips; no Texte brut.
 function topTools(c, apartBtn) {
   const tb = (act, icon, t, k) => `<button type="button" class="tb" data-act="${act}" data-cid="${c.id}" title="${t}${k ? ' (' + k + ')' : ''}">${icon}<span>${t}</span></button>`;
   const sec = c.trash ? tb('tobox', ic.inbox(15), 'Restaurer', '') : c.inbox ? tb('archive', ic.archive(15), 'Ranger', 'e') : tb('tobox', ic.inbox(15), 'Remettre dans la boîte', '');
@@ -2245,7 +2251,7 @@ function readerHTML() {
   const plainBtn = c.html && !hdr ? tb('plain', ic.list(15), 'Texte brut', 't', `aria-pressed="${S.plain.has(c.id)}"`) : '';
   const apartBtn = tb('apart', ic.shield(15), 'Pas pour les agents', '', `aria-pressed="${S.apartHand.has(c.id)}"`);
   const tools = R5() ? `${plainBtn}${apartBtn}`
-    : S.bar ? topTools(c, apartBtn)
+    : BAR() ? topTools(c, apartBtn)
     : R6() ? `${tb('later', ic.clock(15), 'Plus tard', 'b')}${c.inbox ? tb('archive', ic.archive(15), 'Ranger', 'e') : tb('tobox', ic.inbox(15), 'Remettre dans la boîte', '')}${tb('unread', ic.unread(15), 'Non lu', 'Maj+U')}<span class="vsep"></span>${plainBtn}${apartBtn}`
     : `${tb('reply', ic.reply(15), 'Répondre', 'r')}${tb('replyall', ic.replyAll(15), 'À tous', 'a')}<button type="button" class="tb" data-act="fwd" data-cid="${c.id}" title="Transférer (f)" aria-label="Transférer">${ic.fwd(15)}</button><span class="vsep"></span>
       ${tb('later', ic.clock(15), 'Plus tard', 'b')}${c.inbox ? tb('archive', ic.archive(15), 'Ranger', 'e') : tb('tobox', ic.inbox(15), 'Remettre dans la boîte', '')}${tb('unread', ic.unread(15), 'Non lu', 'Maj+U')}<span class="vsep"></span>${plainBtn}${apartBtn}`;
@@ -2267,8 +2273,8 @@ function readerHTML() {
       ${fa ? `<div class="found">${ic.clip(13)} Trouvé dans le texte de <b>${esc(fa.name)}</b>, lu sur cet ordinateur : « ${fa.html} »</div>` : ''}
       ${hdr ? headersOnlyHTML(c) : c.html ? htmlMailHTML(c) : thread.map((m, i) => msgHTML(m, i, i === thread.length - 1, c)).join('')}
       ${hdr || (c.attach && (c.thread || c.html)) ? '' : attHTML(c.attach)}
-      ${pend}${sentNote}${S.bar && !compose.includes('compSlot') ? '' : compose}
-    </div></div>${S.bar ? footHTML(c) : ''}`;
+      ${pend}${sentNote}${BAR() && !compose.includes('compSlot') ? '' : compose}
+    </div></div>${BAR() ? footHTML(c) : ''}`;
 }
 // The reader's status line: a link's real target, as spike 5 put it in the window's own line.
 function renderStatus() {
@@ -3104,7 +3110,7 @@ const SPRN = { 5: 'la lecture', 6: 'le tri', 7: 'l\'écriture', 8: 'l\'usage quo
 // sign-in) left Sprint 9 on 2026-11-27: app passwords outside GNOME's accounts (opening.md §2).
 const DROPPED = { 11: 'Abandonné le 25 novembre 2026 : le « ne pas déranger » du bureau', 38: 'Retiré du Sprint 9 le 27 novembre 2026 : plus tard' };
 // Proposed after Sprint 8, for the maintainer's approval (window-reading.md §6): shown in the Sprint 8 view.
-const PROPOSED = { 35: 'Proposé après le Sprint 8 · #173 et #174, à valider', 40: 'Sprint 9 · #181, décidé', 41: 'Sprint 9 · #182, à choisir' };
+const PROPOSED = { 35: 'Proposé après le Sprint 8 · #173 et #174, à valider', 40: 'Sprint 9 · #181, décidé', 41: 'Sprint 9 · #182, décidé' };
 const sprOf = n => { if (DROPPED[n]) return 'later'; const s = SPR[n]; return s[0] === 5 ? (s.length > 1 ? 's5p' : 's5') : s[0] === 6 ? 's6' : s[0] === 7 ? 's7' : s[0] === 8 ? 's8' : s[0] === 9 ? 's9' : 'later'; };
 const sprLabel = n => { if (DROPPED[n]) return DROPPED[n]; if (PROPOSED[n]) return PROPOSED[n]; const s = SPR[n]; return s[0] === 5 ? (s.length > 1 ? `Sprint 5 en partie · le reste au Sprint ${s[1]}, ${SPRN[s[1]]}` : 'Sprint 5 · la lecture') : s[0] === 6 ? 'Sprint 6 · le tri' : s[0] === 7 ? 'Sprint 7 · l\'écriture' : s[0] === 8 ? 'Sprint 8 · l\'usage quotidien' : s[0] === 9 ? 'Sprint 9 · l\'ouverture' : `Plus tard · Sprint ${s[0]}, ${SPRN[s[0]]}`; };
 function setView(v) { S.view = v; if (NW()) { if ((R5() ? ['later', 'drafts', 'outbox'] : ['drafts', 'outbox']).includes(S.folder)) S.folder = 'inbox'; if (S.comp) closeComposer(); if (R5()) S.checked.clear(); } renderAll(); renderModal(); renderLook(); }
@@ -3386,10 +3392,10 @@ sc(40, 'Le lecteur : trier en haut, répondre en bas', '#181. En haut, le tri : 
    ['Un seul destinataire', () => s40('w9')],
    ['Hors de la boîte', () => s40('w23', { out: true })],
    ['Dans la corbeille', () => s40('w7', { out: true, trash: true })]]);
-// S41 (#182, opening.md §6.4.2): A2 decided, its final style (the fade, the rail, the band tied to the reader); in the
-// inbox, a search and a fold open, two checked each time.
+// S41 (#182, opening.md §6.4.2, decided): A2, the Sprint 9 view's rows (the fade, the rail, the band tied to the reader);
+// in the inbox, a search and a fold open, two checked each time.
 function s41(o = {}) {
-  S.modal = null; renderModal(); S.rows = o.rows || null; S.openFolds.clear(); S.checked = new Set(['w9', 'w13']);
+  S.modal = null; renderModal(); S.rows = null; S.openFolds.clear(); S.checked = new Set(['w9', 'w13']);
   const f = foldsOf('work').find(f => FOLDS[f.k].name === 'portail-client');
   if (o.fold) S.openFolds.add(f.k);
   if (o.q) { S.query = o.q; S.qDraft = null; S.qScope = 'work'; S.folder = 'search'; } else { S.query = null; S.folder = 'inbox'; }
@@ -3398,16 +3404,16 @@ function s41(o = {}) {
   S.sel = o.q ? hits.find(c => !c.unread).id : o.inFold ? f.items[3].id : 'w12';
   renderAll();
 }
-sc(41, 'Lu et non lu', '#182. A2 est choisi : une seule règle pour toutes les lignes, replis compris ; le non-lu éclairé, en gras, son avatar en couleur, le rail du compte au bord et sa lumière qui s\'efface sur la ligne ; le lu éteint, pâle, son avatar gris. La ligne ouverte est une bande de la couleur du compte, qui court jusqu\'au lecteur : le trait entre la liste et le lecteur s\'arrête à sa hauteur et le papier du lecteur entre dans la ligne. Coché est un anneau.',
+sc(41, 'Lu et non lu', '#182. A2, décidé : une seule règle pour toutes les lignes, replis compris ; le non-lu éclairé, en gras, son avatar en couleur, le rail du compte au bord et sa lumière qui s\'efface sur la ligne ; le lu éteint, pâle, son avatar gris. La ligne ouverte est une bande de la couleur du compte, qui court jusqu\'au lecteur : le trait entre la liste et le lecteur s\'arrête à sa hauteur et le papier du lecteur entre dans la ligne. Coché est un anneau.',
   () => {
     S.acct = 'work';
     S.convs.filter(c => c.acct === 'work' && (['La Lettre du Bâtiment numérique', 'Nimbus Hébergement'].includes(c.from) || (c.from === 'Claire Dumas' && /^Invitation/.test(c.subj)))).forEach(c => { c.unread = false; });
     foldsOf('work').forEach(f => f.items.forEach((c, n) => { c.unread = n < ({ 'portail-client': 3, 'infra': 0 }[FOLDS[f.k].name] ?? 2); }));
   },
-  [['Aujourd\'hui', () => s41({ fold: true })],
-   ['A2', () => s41({ rows: 'a2' })],
-   ['A2 · Une recherche', () => s41({ rows: 'a2', q: 'Lenoir' })],
-   ['A2 · Un repli ouvert', () => s41({ rows: 'a2', fold: true, inFold: true })]]);
+  [['La boîte, un repli ouvert', () => s41({ fold: true })],
+   ['La boîte', () => s41()],
+   ['Une recherche', () => s41({ q: 'Lenoir' })],
+   ['Une ligne du repli ouverte', () => s41({ fold: true, inFold: true })]]);
 
 // Sprint 8 (daily-use.md §6): a mailto: link opens a new message with to, cc, subject and body only; what it also asked
 // is named, by kind; from the desktop, De is a choice until the first keystroke.
