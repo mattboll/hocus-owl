@@ -498,7 +498,7 @@ svg{flex:none}
 .cal .cg button:hover{background:var(--sel)}
 .cal .cg button.ev{box-shadow:inset 0 0 0 1.5px var(--back);font-weight:800}
 .cal .cg button.pick{background:var(--acc);color:var(--onAcc);font-weight:800}
-.cal .cg button[disabled]{color:var(--faint);text-decoration:line-through;text-decoration-color:var(--ctlrim);pointer-events:none}
+.cal .cg button[disabled]{color:var(--faint);pointer-events:none}
 .cal .cg button.tod:not(.pick){box-shadow:inset 0 0 0 1.5px var(--acc);font-weight:800}
 .cal .hrow{display:flex;gap:4px;align-items:center;padding:8px 0 0;border-top:1px solid var(--div);margin-top:6px}
 .cal .hc{all:unset;cursor:pointer;font-size:12.5px;font-weight:700;padding:5px 0;width:46px;text-align:center;border-radius:7px;background:var(--ctl);border:1px solid var(--ctlrim);font-variant-numeric:tabular-nums}
@@ -1026,7 +1026,6 @@ button.mknote:hover{background:rgba(183,156,255,.18)}
 .conn .dotk.go{background:var(--acc)}
 .forge .lk{all:unset;cursor:pointer;color:var(--accT);font-weight:700}
 .forge .lk:hover{text-decoration:underline}
-.facts .path{word-break:normal;white-space:nowrap}
 .cho span.mknote,.cho em.mknote,.keys .mknote{font-size:10.5px;color:#7A5BE0;grid-column:auto}
 :root[data-theme="dark"] .cho span.mknote,:root[data-theme="dark"] .cho em.mknote,:root[data-theme="dark"] .keys .mknote{color:#C9B8FF}
 .nochk .row{grid-template-columns:30px minmax(0,1fr)}
@@ -1942,9 +1941,9 @@ function listHTML(v, half) {
   const a = acct(S.acct);
   const canN = visible().filter(c => !impOf(c) && !c.back).length;
   const title = v === 'pending' ? 'Ce qui attend' : 'Boîte de réception';
-  const sub = v === 'pending' ? 'Ce qui est important, ce que tu attends, ce qui revient, puis le reste.' : 'Par date, le plus récent en haut. Un point rouge : important.';
+  const sub = v === 'pending' ? 'Ce qui est important, ce que tu attends, ce qui revient, puis le reste.' : '';
   return `<div class="lhead"><h2>${title}<small>${esc(a.name)}</small></h2>${R5() ? '' : chkAll(visible().map(c => c.id))}</div>
-    <div class="lsub">${sub}</div>${batchHTML()}
+    ${sub ? `<div class="lsub">${sub}</div>` : ''}${batchHTML()}
     <div class="scrollable lscroll${S.checked.size ? ' anychk' : ''}" data-scroll="list-${v}-${S.acct}" role="listbox" aria-label="${title}">${v === 'pending' ? pendingHTML() : dateHTML()}</div>`;
 }
 function foldsOf(id = S.acct) {
@@ -2001,7 +2000,6 @@ function rowHTML(c, o = {}) {
   if (c.draft && !NW()) l3.push(`<button type="button" class="chip c-draft" data-act="opendraft" data-cid="${c.id}">${ic.pen(12)}${c.draft.agent ? 'brouillon d\'un agent' : 'brouillon en cours'}</button><span class="tagline">enregistré ${short(c.draft.saved)} ${hm(c.draft.saved)}</span>`);
   if (c.refused && !R5()) l3.push(`<span class="chip c-wait">pas fait sur ${srv(acct(c.acct))}</span>`);
   if (c.later) l3.push(`<span class="chip c-later">${ic.clock(12)}revient ${when(c.later.at)}</span>`);
-  if (S.out && S.out.cid === c.id && S.out.state !== 'sent') l3.push(`<span class="chip c-wait">${ic.out(12)}${['unknown', 'checking', 'notfound'].includes(S.out.state) ? 'envoi incertain' : 'en attente d\'envoi'}</span>`);
   const tm = short(c.back ? c.back.at : c.at);
   const who = c.sent ? 'À : ' + c.toName : c.from + (c.viaForge && c.email ? ' · via ' + c.email.split('@')[1] : '');
   const at = o.all ? `<span class="acctg" style="color:var(--${c.acct}T)"><i style="background:${acct(c.acct).color}"></i>${esc(acct(c.acct).name)}</span>` : '';
@@ -2555,9 +2553,9 @@ function reauthHTML(M) {
     <ol class="howto"><li><div><b>Crée-le sur la page de Google</b><button type="button" class="btn sm" data-act="apppage">${ic.ext(13)}Ouvrir la page des mots de passe d'application</button><small>Dans ton navigateur, connecté à ${esc(a.addr)}. Donne-lui un nom, par exemple « hocus-owl ».</small></div></li>
     <li><div><b>Colle-le ici, une fois</b><label class="pw">${ic.shield(15)}<input type="password" value="abcdabcdabcdabcd" aria-label="Le mot de passe d'application"></label><small>Il remplace l'ancien dans le trousseau de ton bureau. Jamais montré, jamais écrit dans un fichier.</small></div></li></ol>
     <div class="sb"><button type="button" class="btn" data-act="modalclose">Plus tard</button><button type="button" class="btn pri" data-act="reauth3" data-id="${id}">Se connecter</button></div></div>`;
-  if (M.step === 'wait') return `<div class="sheet" ${st}><h2>Se reconnecter à ${esc(a.name)}</h2><div class="waitbox"><span class="spin"></span><span>Les comptes en ligne de GNOME sont ouverts, dans leur propre fenêtre. Reconnecte <b>${esc(a.addr)}</b> là-bas : hocus-owl le voit tout seul et reprend.</span></div>
+  if (M.step === 'wait') return `<div class="sheet" ${st}><h2>Se reconnecter à ${esc(a.name)}</h2><div class="waitbox"><span class="spin"></span><span>Les comptes en ligne de GNOME sont ouverts, dans leur propre fenêtre. Reconnecte ${esc(a.addr)} là-bas : hocus-owl le voit tout seul et reprend.</span></div>
     <div class="sb"><button type="button" class="mknote left" data-act="reauth3" data-id="${id}">Maquette : Google a accepté</button><button type="button" class="btn" data-act="modalclose">Plus tard</button></div></div>`;
-  return `<div class="sheet" ${st}><h2>Se reconnecter à ${esc(a.name)}</h2><p>Google demande de te reconnecter à <b>${esc(a.addr)}</b>. Ça se passe dans les comptes en ligne de GNOME : ils vont s'ouvrir, connecte-toi là-bas, puis reviens. hocus-owl ne voit jamais ton mot de passe.</p><div class="sb"><button type="button" class="btn" data-act="modalclose">Plus tard</button><button type="button" class="btn pri" data-act="reauth2" data-id="${id}">Ouvrir les comptes en ligne de GNOME</button></div></div>`;
+  return `<div class="sheet" ${st}><h2>Se reconnecter à ${esc(a.name)}</h2><p>Google demande de te reconnecter à ${esc(a.addr)}. Ça se passe dans les comptes en ligne de GNOME : ils vont s'ouvrir, connecte-toi là-bas, puis reviens. hocus-owl ne voit jamais ton mot de passe.</p><div class="sb"><button type="button" class="btn" data-act="modalclose">Plus tard</button><button type="button" class="btn pri" data-act="reauth2" data-id="${id}">Ouvrir les comptes en ligne de GNOME</button></div></div>`;
 }
 const MODES = {
   notify: ['Me prévient', 'le point de l\'icône dit quand il y a du nouveau, rouge quand c\'est important ; et une bulle pour chaque mail important'],
@@ -2637,10 +2635,10 @@ function setupHTML(M) {
   if (M.step === 'plan') return `<div class="sheet" role="dialog" aria-label="Avant de copier" ${st}>${dots(3)}
     <h2>Avant de copier ${esc(name)}</h2>
     <div class="facts">
-      <div class="k">Ce qui sera copié</div><div>Tout le courrier du compte : <strong>${grp(a.msgs)} mails</strong> depuis ${a.since}, ${isG(a) ? `de « Tous les messages » et de la corbeille, avec leurs pièces jointes et leurs libellés. Le spam (${grp(a.spam)} mails) : leurs en-têtes seulement.` : `de toutes ses boîtes, avec leurs pièces jointes. Les indésirables : leurs en-têtes seulement.`}</div>
-      <div class="k">Où</div><div>Sur cet ordinateur seulement, dans <span class="path">~/.local/share/hocus-owl/${a.dir}</span>, sur un disque où il reste 318 Go. C'est ta sauvegarde, ce que lit la recherche, et ce que tes agents pourront lire si tu le permets (pour l'instant : rien).</div>
-      <div class="k">La place</div><div>Environ <strong>${a.size}</strong>.</div>
-      <div class="k">Le temps</div><div>D'abord les en-têtes de tout, en quelques minutes : tu cherches déjà par personne, objet et date. Puis les 30 derniers jours (${grp(a.recent)} mails, ${a.recentSize}) : <strong>moins d'une heure</strong>. Puis le reste, du plus récent au plus ancien : <strong>${a.days}</strong>${a.msgs > 5000 ? ', au plus 2 Go par 24 heures' + (isG(a) ? ' : Gmail en permet 2,5, hocus-owl reste en dessous' : '') : ''}. Pause, arrêt, coupure : la copie reprend où elle en était.</div>
+      <div class="k">Ce qui sera copié</div><div>Tout le courrier du compte : ${grp(a.msgs)} mails depuis ${a.since}, ${isG(a) ? `de « Tous les messages » et de la corbeille, avec leurs pièces jointes et leurs libellés. Le spam (${grp(a.spam)} mails) : leurs en-têtes seulement.` : `de toutes ses boîtes, avec leurs pièces jointes. Les indésirables : leurs en-têtes seulement.`}</div>
+      <div class="k">Où</div><div>Sur cet ordinateur seulement, dans ~/.local/share/hocus-owl/${a.dir}, sur un disque où il reste 318 Go. C'est ta sauvegarde, ce que lit la recherche, et ce que tes agents pourront lire si tu le permets (pour l'instant : rien).</div>
+      <div class="k">La place</div><div>Environ ${a.size}.</div>
+      <div class="k">Le temps</div><div>D'abord les en-têtes de tout, en quelques minutes : tu cherches déjà par personne, objet et date. Puis les 30 derniers jours (${grp(a.recent)} mails, ${a.recentSize}) : moins d'une heure. Puis le reste, du plus récent au plus ancien : ${a.days}${a.msgs > 5000 ? ', au plus 2 Go par 24 heures' + (isG(a) ? ' : Gmail en permet 2,5, hocus-owl reste en dessous' : '') : ''}. Pause, arrêt, coupure : la copie reprend où elle en était.</div>
       <div class="k safe">Sur ${isG(a) ? 'Gmail' : 'le serveur'}</div><div class="safe"><strong>Rien ne change.</strong> La copie lit seulement : rien n'est marqué lu, rangé ni supprimé.</div>
       ${a.quotaWarn ? `<div class="k warnk">Son stockage</div><div class="warnv">Le stockage de Gmail est plein à ${a.quotaWarn} % (${a.quota} Go). Une fois plein, Gmail refusera les nouveaux mails. La copie n'y est pour rien : elle ne prend aucune place là-bas.</div>` : (a.quota ? `<div class="k">Son stockage</div><div>${a.quota} Go, sur ${srv(a)}.</div>` : '')}
       ${M.hidden ? `<div class="k warnk">Attention</div><div class="warnv">Gmail cache « Tous les messages » à IMAP (ses réglages, Libellés, « Afficher dans IMAP ») : la copie ne sera pas complète tant qu'il est caché.</div>` : ''}
