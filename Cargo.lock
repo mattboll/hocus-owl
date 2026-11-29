@@ -4275,6 +4275,7 @@ dependencies = [
 name = "owl-daemon"
 version = "0.1.0"
 dependencies = [
+ "accesskit",
  "base64 0.22.1",
  "chrono",
  "hickory-resolver",
@@ -4289,6 +4290,7 @@ dependencies = [
  "owl-link",
  "owl-mime",
  "owl-query",
+ "owl-reader",
  "owl-sanitize",
  "owl-secrets",
  "owl-smtp",
