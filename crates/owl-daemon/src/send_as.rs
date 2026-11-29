@@ -11,14 +11,13 @@
 use std::sync::Arc;
 
 use owl_config::{AddressState, Provider, SendAddress};
-use owl_link::{Event, Peer, Problem};
+use owl_link::{Event, Problem};
 use owl_sync::Storage;
 use owl_types::{AccountId, OutboxState, same_identity};
-use serde_json::Value;
 use tokio::sync::broadcast;
 
 use crate::code;
-use crate::daemon::{Daemon, only_the_user};
+use crate::daemon::Daemon;
 
 /// More than anyone keeps.
 const MOST_ADDRESSES: usize = 50;
@@ -27,20 +26,16 @@ fn bad(words: impl Into<String>) -> Problem {
     Problem::new(code::BAD_REQUEST, words)
 }
 
-/// `set_addresses`: the whole list. On Gmail, an address at another
-/// provider is refused (choice 5), and one not found in Envoyés waits for
-/// the mail he sends from it (`checking`) before it is offered; a plain
-/// server's are offered as typed (section 3.4).
+/// `set_account`'s `addresses`: the whole list, kept before the rest of
+/// the change (its caller checked the peer). On Gmail, an address at
+/// another provider is refused (choice 5), and one not found in Envoyés
+/// waits for the mail he sends from it (`checking`) before it is offered;
+/// a plain server's are offered as typed (section 3.4).
 pub(crate) async fn set_addresses(
     daemon: &Arc<Daemon>,
-    peer: &Peer,
     id: &AccountId,
     asked: Vec<SendAddress>,
-) -> Result<Value, Problem> {
-    only_the_user(
-        peer,
-        "Agents cannot change Hocus Owl's settings: the user does, in its window.",
-    )?;
+) -> Result<(), Problem> {
     if asked.len() > MOST_ADDRESSES {
         return Err(bad(format!(
             "At most {MOST_ADDRESSES} addresses send from an account."
@@ -105,6 +100,14 @@ pub(crate) async fn set_addresses(
                 a.default &= !seen;
                 seen |= a.default;
             }
+            // De lists them by use (section 3.2): the most sent from first,
+            // as Envoyés counts them now; typed ones after, as typed.
+            list.sort_by_key(|a| {
+                found
+                    .iter()
+                    .position(|f| *f == a.address)
+                    .unwrap_or(usize::MAX)
+            });
             entry.addresses = list;
             Ok(())
         })
@@ -114,7 +117,7 @@ pub(crate) async fn set_addresses(
         addresses = settings.addresses.len(),
         "the account's addresses set"
     );
-    crate::settings::account_now(daemon, id).await
+    Ok(())
 }
 
 /// What Gmail's address may be: offered only when found in Envoyés or

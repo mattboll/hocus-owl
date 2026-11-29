@@ -235,6 +235,7 @@ struct Set {
     smtp: Option<String>,
     smtp_tls: Option<owl_config::SmtpTls>,
     user: Option<String>,
+    addresses: Option<Vec<owl_config::SendAddress>>,
 }
 
 /// `set_account` for `account`, setting what `change` names.
@@ -256,5 +257,6 @@ fn set_account(account: AccountId, change: impl FnOnce(&mut Set)) -> Request {
         smtp: set.smtp,
         smtp_tls: set.smtp_tls,
         user: set.user,
+        addresses: set.addresses,
     }
 }

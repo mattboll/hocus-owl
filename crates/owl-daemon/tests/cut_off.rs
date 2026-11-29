@@ -99,6 +99,7 @@ async fn the_kill_switch_discards_an_agent_s_draft_the_user_did_not_edit() {
             smtp: None,
             smtp_tls: None,
             user: None,
+            addresses: None,
         })
         .await
         .unwrap();

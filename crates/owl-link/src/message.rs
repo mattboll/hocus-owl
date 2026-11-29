@@ -380,13 +380,11 @@ pub enum Request {
         /// The name it signs in with; empty, its address.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         user: Option<String>,
-    },
-    /// The account's other addresses, the whole list (richer-writing.md
-    /// section 3): those found in Envoyés he ticked, and those he typed.
-    /// [`AccountSettings`](crate::AccountSettings).
-    SetAddresses {
-        account: AccountId,
-        addresses: Vec<owl_config::SendAddress>,
+        /// The account's other addresses, the whole list (richer-writing.md
+        /// section 3.5): those found in Envoyés he ticked, and those he
+        /// typed. Kept before the rest: a refusal keeps nothing.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        addresses: Option<Vec<owl_config::SendAddress>>,
     },
     /// The senders whose mail is set apart for agents, the whole list:
     /// addresses, or `@domain`. [`AccountRights`](crate::AccountRights).

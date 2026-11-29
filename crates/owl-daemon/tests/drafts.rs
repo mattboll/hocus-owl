@@ -829,6 +829,7 @@ async fn a_send_held_cancelled_then_sent_once_with_its_events_in_order() {
             smtp: None,
             smtp_tls: None,
             user: None,
+            addresses: None,
         })
         .await
         .unwrap();

@@ -419,6 +419,7 @@ async fn the_mark_notifies_and_a_reply_replaces_it() {
         smtp: None,
         smtp_tls: None,
         user: None,
+        addresses: None,
     })
     .await
     .unwrap();

@@ -33,6 +33,27 @@ fn typed(address: &str) -> SendAddress {
     }
 }
 
+/// `set_account` with its `addresses` only.
+fn set_addresses(addresses: Vec<SendAddress>) -> Request {
+    Request::SetAccount {
+        account: id("travail"),
+        name: None,
+        colour: None,
+        presence: None,
+        set_apart_secrets: None,
+        set_apart_confidential: None,
+        agents_do: None,
+        archive_folder: None,
+        display_name: None,
+        signature: None,
+        imap: None,
+        smtp: None,
+        smtp_tls: None,
+        user: None,
+        addresses: Some(addresses),
+    }
+}
+
 async fn addresses(client: &Client) -> Vec<SendAddress> {
     let accounts = client.accounts().await.unwrap();
     accounts.accounts[0]
@@ -132,10 +153,7 @@ async fn a_typed_alias_is_offered_when_its_copy_keeps_it_and_dropped_when_rewrit
 
     // Choice 5: an address at another provider is refused, in words.
     let refused = window
-        .call(Request::SetAddresses {
-            account: id("travail"),
-            addresses: vec![typed("ada@ondine.example")],
-        })
+        .call(set_addresses(vec![typed("ada@ondine.example")]))
         .await;
     match refused {
         Err(CallError::Answer(problem)) => {
@@ -146,13 +164,7 @@ async fn a_typed_alias_is_offered_when_its_copy_keeps_it_and_dropped_when_rewrit
     // Typed, never offered before its check, whatever the window asks.
     let mut asked = vec![typed(CONTACT), typed(FACTURES)];
     asked[1].state = AddressState::Offered;
-    window
-        .call(Request::SetAddresses {
-            account: id("travail"),
-            addresses: asked,
-        })
-        .await
-        .unwrap();
+    window.call(set_addresses(asked)).await.unwrap();
     let states: Vec<AddressState> = addresses(&window).await.iter().map(|a| a.state).collect();
     assert_eq!(states, [AddressState::Checking, AddressState::Checking]);
     // An address it does not send from is no From.

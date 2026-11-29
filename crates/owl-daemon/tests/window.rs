@@ -417,6 +417,7 @@ async fn each_setting_is_in_the_configuration_and_the_accounts_event() {
             smtp: None,
             smtp_tls: None,
             user: None,
+            addresses: None,
         },
     )
     .await;
@@ -529,6 +530,7 @@ async fn each_setting_is_in_the_configuration_and_the_accounts_event() {
             smtp: None,
             smtp_tls: None,
             user: None,
+            addresses: None,
         },
     )
     .await;
@@ -1119,6 +1121,7 @@ fn servers(imap: Option<&str>, smtp: Option<&str>, user: Option<&str>) -> Reques
         smtp: smtp.map(str::to_owned),
         smtp_tls: None,
         user: user.map(str::to_owned),
+        addresses: None,
     }
 }
 

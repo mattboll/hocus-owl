@@ -1188,6 +1188,7 @@ impl Handler for Link {
                 smtp,
                 smtp_tls,
                 user,
+                addresses,
             } => {
                 let change = settings::Change {
                     name,
@@ -1205,11 +1206,9 @@ impl Handler for Link {
                         smtp_tls,
                         user,
                     },
+                    addresses,
                 };
                 settings::set_account(daemon, peer, &account, change).await
-            }
-            Request::SetAddresses { account, addresses } => {
-                crate::send_as::set_addresses(daemon, peer, &account, addresses).await
             }
             Request::SetApartSenders { account, senders } => {
                 settings::set_apart_senders(daemon, peer, &account, senders).await
