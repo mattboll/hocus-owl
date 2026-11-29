@@ -33,6 +33,8 @@ pub const BIG_EVERY: i64 = 600;
 pub const IDLE: i64 = 30;
 /// Bytes uploaded in 24 hours past which drafts wait here (SYNC-50).
 pub const DAY_BYTES: u64 = 300 * 1024 * 1024;
+/// The words of a send stopped at the check: its draft changed elsewhere.
+pub const STOPPED: &str = "Changed elsewhere since: not sent.";
 
 /// A version of ours to append, and what the sender reads first.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -51,6 +53,19 @@ pub struct Upload {
     pub in_reply_to: Option<String>,
     /// Every version's Message-ID, ours or taken: none of them is a
     /// successor.
+    pub known: Vec<String>,
+}
+
+/// What the base's reading needs of a draft, with no version to upload:
+/// the check while it is open or idle, and the one before a send.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Lineage {
+    pub base: Option<Base>,
+    /// The base's Gmail conversation, else the draft's.
+    pub thread: Option<u64>,
+    pub changed_since_base: bool,
+    pub in_reply_to: Option<String>,
+    /// Every version's Message-ID, ours or taken.
     pub known: Vec<String>,
 }
 
@@ -189,6 +204,55 @@ fn other_version(db: &Connection, draft: DraftId) -> Result<Option<(u32, String)
 }
 
 /// The draft's base set to version `number`'s server identity.
+/// In `db`: a draft's base, and what tells a successor from ours.
+fn lineage(db: &Connection, draft: DraftId) -> Result<Lineage, StoreError> {
+    let err = StoreError::sqlite;
+    let (base, changed, in_reply_to, conversation): (
+        Option<Base>,
+        bool,
+        Option<String>,
+        Option<i64>,
+    ) = db
+        .query_row(
+            "SELECT base_gm_msgid, base_mailbox, base_uidvalidity, base_uid,
+                    changed_since_base, in_reply_to, conversation_gm_thrid
+             FROM drafts WHERE id = ?1",
+            params![draft.0],
+            |r| {
+                Ok((
+                    server_of(r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?),
+                    r.get(4)?,
+                    r.get(5)?,
+                    r.get(6)?,
+                ))
+            },
+        )
+        .map_err(err("reading a draft's base"))?;
+    let base_thread: Option<i64> = match &base {
+        Some(Base::Gmail(gm)) => db
+            .query_row(
+                "SELECT gm_thrid FROM draft_versions
+                 WHERE draft = ?1 AND gm_msgid = ?2 AND gm_thrid IS NOT NULL LIMIT 1",
+                params![draft.0, gm.0 as i64],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(err("reading a base's conversation"))?,
+        _ => None,
+    };
+    let known: Vec<String> = db
+        .prepare("SELECT DISTINCT message_id FROM draft_versions WHERE draft = ?1")
+        .and_then(|mut s| s.query_map(params![draft.0], |r| r.get(0))?.collect())
+        .map_err(err("reading a draft's versions"))?;
+    Ok(Lineage {
+        base,
+        thread: base_thread.or(conversation).map(|t| t as u64),
+        changed_since_base: changed,
+        in_reply_to,
+        known,
+    })
+}
+
 fn base_to(
     tx: &Transaction<'_>,
     draft: DraftId,
@@ -385,43 +449,7 @@ impl Store {
                 (number, message_id, blob)
             }
         };
-        let (base, changed, in_reply_to, conversation): (
-            Option<Base>,
-            bool,
-            Option<String>,
-            Option<i64>,
-        ) = tx
-            .query_row(
-                "SELECT base_gm_msgid, base_mailbox, base_uidvalidity, base_uid,
-                        changed_since_base, in_reply_to, conversation_gm_thrid
-                 FROM drafts WHERE id = ?1",
-                params![draft.0],
-                |r| {
-                    Ok((
-                        server_of(r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?),
-                        r.get(4)?,
-                        r.get(5)?,
-                        r.get(6)?,
-                    ))
-                },
-            )
-            .map_err(err("reading a draft's base"))?;
-        let base_thread: Option<i64> = match &base {
-            Some(Base::Gmail(gm)) => tx
-                .query_row(
-                    "SELECT gm_thrid FROM draft_versions
-                     WHERE draft = ?1 AND gm_msgid = ?2 AND gm_thrid IS NOT NULL LIMIT 1",
-                    params![draft.0, gm.0 as i64],
-                    |r| r.get(0),
-                )
-                .optional()
-                .map_err(err("reading a base's conversation"))?,
-            _ => None,
-        };
-        let known: Vec<String> = tx
-            .prepare("SELECT DISTINCT message_id FROM draft_versions WHERE draft = ?1")
-            .and_then(|mut s| s.query_map(params![draft.0], |r| r.get(0))?.collect())
-            .map_err(err("reading a draft's versions"))?;
+        let lineage = lineage(&tx, draft)?;
         tx.commit().map_err(err("committing an upload's version"))?;
         let bytes = self.draft_blob(&blob)?.ok_or_else(|| StoreError::Corrupt {
             doing: "reading an upload's version",
@@ -432,11 +460,11 @@ impl Store {
             number,
             message_id,
             bytes,
-            base,
-            thread: base_thread.or(conversation).map(|t| t as u64),
-            changed_since_base: changed,
-            in_reply_to,
-            known,
+            base: lineage.base,
+            thread: lineage.thread,
+            changed_since_base: lineage.changed_since_base,
+            in_reply_to: lineage.in_reply_to,
+            known: lineage.known,
         }))
     }
 
@@ -573,7 +601,7 @@ impl Store {
     pub fn take_successor(
         &mut self,
         draft: DraftId,
-        record: RecordId,
+        record: Option<RecordId>,
         version: &Elsewhere<'_>,
     ) -> Result<i64, DraftError> {
         let hash = self.write_draft_blob(version.bytes)?;
@@ -585,10 +613,10 @@ impl Store {
             params![draft.0],
         )
         .map_err(err("replacing a draft's versions"))?;
-        let number = insert_elsewhere(&tx, draft, version, &hash, Some(record))?;
+        let number = insert_elsewhere(&tx, draft, version, &hash, record)?;
         take_fields(&tx, draft, version.fields)?;
         base_to(&tx, draft, Some(number), false)?;
-        add_draft_change(&tx, ChangeKind::Draft, draft, Some(record))?;
+        add_draft_change(&tx, ChangeKind::Draft, draft, record)?;
         tx.commit().map_err(err("committing a successor"))?;
         tracing::info!(
             draft = draft.0,
@@ -603,7 +631,7 @@ impl Store {
     pub fn draft_conflict(
         &mut self,
         draft: DraftId,
-        record: RecordId,
+        record: Option<RecordId>,
         version: &Elsewhere<'_>,
     ) -> Result<i64, DraftError> {
         let hash = self.write_draft_blob(version.bytes)?;
@@ -615,9 +643,9 @@ impl Store {
             params![draft.0],
         )
         .map_err(err("replacing a draft's versions"))?;
-        let number = insert_elsewhere(&tx, draft, version, &hash, Some(record))?;
+        let number = insert_elsewhere(&tx, draft, version, &hash, record)?;
         set_draft_state(&tx, draft, DraftState::Conflict)?;
-        add_draft_change(&tx, ChangeKind::Draft, draft, Some(record))?;
+        add_draft_change(&tx, ChangeKind::Draft, draft, record)?;
         tx.commit().map_err(err("committing a conflict"))?;
         tracing::info!(
             draft = draft.0,
@@ -628,7 +656,11 @@ impl Store {
     }
 
     /// The base gone and no successor: "supprimé ou envoyé ailleurs".
-    pub fn draft_gone(&mut self, draft: DraftId, record: RecordId) -> Result<i64, DraftError> {
+    pub fn draft_gone(
+        &mut self,
+        draft: DraftId,
+        record: Option<RecordId>,
+    ) -> Result<i64, DraftError> {
         let err = StoreError::sqlite;
         let tx = self
             .db
@@ -641,7 +673,7 @@ impl Store {
         )
         .map_err(err("replacing a draft's versions"))?;
         set_draft_state(&tx, draft, DraftState::GoneElsewhere)?;
-        add_draft_change(&tx, ChangeKind::Draft, draft, Some(record))?;
+        add_draft_change(&tx, ChangeKind::Draft, draft, record)?;
         tx.commit().map_err(err("committing a draft gone"))?;
         tracing::info!(draft = draft.0, "a draft gone from the server");
         Ok(last_seq(&self.db)?)
@@ -719,6 +751,108 @@ impl Store {
         }
         add_draft_change(&tx, ChangeKind::Draft, draft, None)?;
         tx.commit().map_err(err("committing an answer"))?;
+        Ok(last_seq(&self.db)?)
+    }
+
+    /// A draft's base, and what tells a successor from ours, for the
+    /// base's reading without an upload.
+    pub fn draft_lineage(&self, draft: DraftId) -> Result<Lineage, StoreError> {
+        lineage(&self.db, draft)
+    }
+
+    /// The drafts whose base is read while their composer is open, typing
+    /// or idle (section 4): on the server, not changed here since, nothing
+    /// of theirs waiting to go. Empty where drafts stay here. A closed one
+    /// is read at its next upload.
+    pub fn drafts_to_watch(&self) -> Result<Vec<DraftId>, StoreError> {
+        if self.server_drafts()? != Some(true) {
+            return Ok(Vec::new());
+        }
+        let mut statement = self
+            .db
+            .prepare(
+                "SELECT d.id FROM drafts d
+                 WHERE d.changed_since_base = 0 AND d.state = 'open'
+                   AND (d.base_gm_msgid IS NOT NULL OR d.base_uid IS NOT NULL)
+                   AND NOT EXISTS (
+                       SELECT 1 FROM journal j
+                       WHERE j.kind IN ('save_draft', 'create_draft', 'update_draft',
+                                        'discard_draft')
+                         AND j.state IN ('recorded', 'waiting', 'sending', 'checking')
+                         AND json_extract(j.args, '$.draft') = d.id)
+                 ORDER BY d.id",
+            )
+            .map_err(StoreError::sqlite("finding the drafts to watch"))?;
+        statement
+            .query_map([], |r| r.get(0).map(DraftId))
+            .and_then(|rows| rows.collect())
+            .map_err(StoreError::sqlite("finding the drafts to watch"))
+    }
+
+    /// The base read while the draft is open or idle, and gone: `version`,
+    /// the successor, taken; none, "supprimé ou envoyé ailleurs". Nothing
+    /// when the draft moved on since it was read (a save, a send, a record
+    /// of its own waiting): its next upload reads the base again, and
+    /// raises the conflict if there is one. Whether it wrote.
+    pub fn found_elsewhere(
+        &mut self,
+        draft: DraftId,
+        base: &Base,
+        version: Option<&Elsewhere<'_>>,
+    ) -> Result<bool, DraftError> {
+        let still = {
+            let row = row(&self.db, draft)?;
+            let lineage = lineage(&self.db, draft)?;
+            row.state == DraftState::Open
+                && lineage.base.as_ref() == Some(base)
+                && self.drafts_to_watch()?.contains(&draft)
+        };
+        if !still {
+            return Ok(false);
+        }
+        match version {
+            Some(version) => self.take_successor(draft, None, version)?,
+            None => self.draft_gone(draft, None)?,
+        };
+        Ok(true)
+    }
+
+    /// A send stopped at the check (SYNC-13): its draft's base changed
+    /// elsewhere. The entry, still `queued`, is `cancelled` with why, its
+    /// draft back in Brouillons as changed here (the user meant this text),
+    /// so that its next upload reads the base and raises the conflict, or
+    /// says it is gone. Nothing was given to SMTP.
+    pub fn send_stopped(&mut self, entry: owl_types::OutboxId) -> Result<i64, DraftError> {
+        let err = StoreError::sqlite;
+        let tx = self
+            .db
+            .transaction()
+            .map_err(err("starting a stopped send"))?;
+        let draft: i64 = tx
+            .query_row(
+                "SELECT draft FROM outbox WHERE id = ?1",
+                params![entry.0],
+                |r| r.get(0),
+            )
+            .map_err(err("reading a stopped send"))?;
+        super::outbox::move_in(
+            &tx,
+            entry,
+            owl_types::OutboxState::Cancelled,
+            Some(STOPPED),
+            None,
+        )?;
+        tx.execute(
+            "UPDATE drafts SET changed_since_base = 1 WHERE id = ?1",
+            params![draft],
+        )
+        .map_err(err("keeping a stopped send's draft"))?;
+        tx.commit().map_err(err("committing a stopped send"))?;
+        tracing::info!(
+            entry = entry.0,
+            draft,
+            "a send stopped: its draft changed elsewhere"
+        );
         Ok(last_seq(&self.db)?)
     }
 

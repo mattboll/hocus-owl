@@ -54,6 +54,7 @@ use crate::storage::Storage;
 
 mod copies;
 mod drafts;
+pub use drafts::{Watched, check_draft_base};
 mod trash;
 
 /// At most this many UIDs in one command (section 3).
@@ -1363,6 +1364,8 @@ fn attribute_of(delta: &Delta) -> Option<(Attribute, bool)> {
     let flag = |f: &Flag| match f {
         Flag::Seen => Attribute::Seen,
         Flag::Important => Attribute::Label("$Important".to_owned()),
+        // Never a gesture's: only a draft's version kept carries it.
+        Flag::Flagged => Attribute::Label("\\Flagged".to_owned()),
     };
     let label = |l: &Label| match l {
         Label::Inbox => Attribute::Inbox,

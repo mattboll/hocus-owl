@@ -658,6 +658,24 @@ fn a_gesture_guard_lets_a_draft_through_to_drafts_only() {
             ("a1 APPEND \"Drafts\" (\\Seen) {5}\r\n", "APPEND"),
         ],
     );
+    // A star carried to the version kept (SYNC-13): added in Drafts only.
+    passes(
+        &gmail(),
+        &["a0 SELECT \"[Gmail]/Brouillons\"\r\na1 UID STORE 5 +FLAGS (\\Flagged)\r\n"],
+    );
+    refuses(
+        &gmail(),
+        &[
+            (
+                "a0 SELECT \"INBOX\"\r\na1 UID STORE 5 +FLAGS (\\Flagged)\r\n",
+                "UID STORE",
+            ),
+            (
+                "a0 SELECT \"[Gmail]/Brouillons\"\r\na1 UID STORE 5 -FLAGS (\\Flagged)\r\n",
+                "UID STORE",
+            ),
+        ],
+    );
     // Where drafts stay here, no APPEND to Drafts at all.
     let here = Rules {
         drafts: None,

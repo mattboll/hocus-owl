@@ -20,11 +20,15 @@
 
 use std::num::NonZeroU32;
 
-use owl_imap::{Fetched, GestureSession, Item, Kind};
-use owl_store::{Base, DraftFields, Elsewhere, KeptHere, Person, Record, RecordState, Upload};
+use owl_imap::{Delta, Fetched, Flag, GestureSession, Item, Kind, ReadSession};
+use owl_store::{
+    Base, DraftError, DraftFields, Elsewhere, KeptHere, Lineage, Person, Record, RecordState,
+    Upload,
+};
 use owl_types::{DraftId, GestureKind, GmMsgId, UidValidity};
 
 use super::{Sender, Server, Stop, failure};
+use crate::copy::CopyError;
 use crate::storage::Storage;
 
 /// A message of Drafts, as read before an upload.
@@ -37,6 +41,8 @@ struct Entry {
     message_id: Option<String>,
     in_reply_to: Option<String>,
     references: Vec<String>,
+    /// `\Flagged`: a star.
+    flagged: bool,
 }
 
 /// Drafts as read: its messages, and its UIDVALIDITY.
@@ -154,17 +160,20 @@ impl<S: Storage> Sender<'_, S> {
         }
         let mut step = 0u32;
         let mut extra = Vec::new();
+        let kept;
         if let Some((&first, rest)) = mine.split_first() {
+            kept = first;
             extra.extend_from_slice(rest);
             let at = self.identity(session, server, drafts, first, &read).await?;
             let number = up.number;
             self.store_draft(move |s| s.version_appended(draft, number, &at.0, at.1))
                 .await?;
         } else {
-            match decide(&up, entries, server.gmail) {
+            match decide(&lineage_of(&up), entries, server.gmail) {
                 Decision::Upload => {}
                 Decision::Gone => {
-                    self.store_draft(move |s| s.draft_gone(draft, id)).await?;
+                    self.store_draft(move |s| s.draft_gone(draft, Some(id)))
+                        .await?;
                     self.store(move |s| s.draft_record_done(id)).await?;
                     return Ok(());
                 }
@@ -215,6 +224,7 @@ impl<S: Storage> Sender<'_, S> {
                     uid
                 }
             };
+            kept = uid;
             let fresh = Read {
                 entries: Vec::new(),
                 validity: read.validity,
@@ -234,7 +244,11 @@ impl<S: Storage> Sender<'_, S> {
             .filter_map(|v| find(entries, &v.server).map(|uid| (Some(v.number), uid)))
             .collect();
         moving.extend(extra.into_iter().map(|uid| (None, uid)));
+        self.carry_marks(session, entries, kept, &moving).await?;
         self.to_trash(session, server, draft, &moving).await?;
+        if !moving.is_empty() {
+            self.step_done(id, &mut step, Vec::new()).await?;
+        }
         self.store(move |s| s.draft_record_done(id)).await?;
         tracing::info!(
             record = id.0,
@@ -344,8 +358,8 @@ impl<S: Storage> Sender<'_, S> {
                 fields: &fields,
             };
             match changed {
-                false => s.take_successor(draft, id, &version),
-                true => s.draft_conflict(draft, id, &version),
+                false => s.take_successor(draft, Some(id), &version),
+                true => s.draft_conflict(draft, Some(id), &version),
             }
         })
         .await?;
@@ -388,6 +402,33 @@ impl<S: Storage> Sender<'_, S> {
             draft = draft.0,
             "a draft's versions to the Trash"
         );
+        Ok(())
+    }
+
+    /// The star the versions going to the Trash carried, added to the one
+    /// kept (SYNC-13): a star given on the phone is not lost with the
+    /// version it was given to. Only added, never taken. Gmail's labels are
+    /// not carried yet: the bench's Gmail layer stores them from All Mail
+    /// only, so that path could not be tried.
+    async fn carry_marks(
+        &self,
+        session: &mut GestureSession,
+        entries: &[Entry],
+        kept: u32,
+        moving: &[(Option<u32>, u32)],
+    ) -> Result<(), Stop> {
+        let had = entries.iter().find(|e| e.uid == kept);
+        let leaving: Vec<&Entry> = moving
+            .iter()
+            .filter_map(|(_, uid)| entries.iter().find(|e| e.uid == *uid))
+            .collect();
+        let star = leaving.iter().any(|e| e.flagged) && !had.is_some_and(|e| e.flagged);
+        if star {
+            session
+                .uid_store(&[kept], &Delta::AddFlags(vec![Flag::Flagged]), None)
+                .await
+                .map_err(|e| self.stop(failure(e, None), true))?;
+        }
         Ok(())
     }
 
@@ -435,8 +476,19 @@ impl<S: Storage> Sender<'_, S> {
     }
 }
 
+/// What the base's reading needs of an upload.
+fn lineage_of(up: &Upload) -> Lineage {
+    Lineage {
+        base: up.base.clone(),
+        thread: up.thread,
+        changed_since_base: up.changed_since_base,
+        in_reply_to: up.in_reply_to.clone(),
+        known: up.known.clone(),
+    }
+}
+
 /// Section 4's table: the base there (or none yet), a successor, or gone.
-fn decide(up: &Upload, entries: &[Entry], gmail: bool) -> Decision {
+fn decide(up: &Lineage, entries: &[Entry], gmail: bool) -> Decision {
     let Some(base) = &up.base else {
         return Decision::Upload;
     };
@@ -487,12 +539,15 @@ fn find(entries: &[Entry], server: &Base) -> Option<u32> {
 fn entry(f: &Fetched) -> Entry {
     let header = f.header.as_deref().unwrap_or_default();
     let ids = |name: &str| msg_ids(&field(header, name));
+    let flag = |name: &str| {
+        f.flags
+            .as_ref()
+            .is_some_and(|flags| flags.iter().any(|x| x.eq_ignore_ascii_case(name)))
+    };
     Entry {
         uid: f.uid,
-        draft: f
-            .flags
-            .as_ref()
-            .is_some_and(|flags| flags.iter().any(|x| x.eq_ignore_ascii_case("\\Draft"))),
+        draft: flag("\\Draft"),
+        flagged: flag("\\Flagged"),
         gm_msgid: f.gm_msgid,
         gm_thrid: f.gm_thrid,
         message_id: ids("Message-ID").into_iter().next(),
@@ -558,6 +613,137 @@ fn fields_of(raw: &[u8]) -> DraftFields {
         bcc: people(owl_mime::Role::Bcc),
         subject: message.subject.clone(),
         text: message.visible_text.trim_end().to_owned(),
+    }
+}
+
+/// What reading a draft's base found, on the account's own session
+/// (writing.md section 4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Watched {
+    /// Still in Drafts, or the draft has no base there: nothing changed.
+    There,
+    /// Gone. Before a send, the send stops; while the draft is open or
+    /// idle, its successor was taken, or the draft said gone elsewhere.
+    Changed,
+    /// Not read: Drafts not known yet, or the server said no.
+    Failed,
+}
+
+/// Reads the base of `draft` in Drafts over `session`, without changing
+/// anything there: before a send (`sending`: only whether it is still
+/// there), or while the draft is open or idle, when the phone's version,
+/// written while nothing changed here, is taken at once, or the draft is
+/// said gone elsewhere (section 4's table, rows 2 and 4). A draft changed
+/// here is left to its next upload, which reads the base again.
+pub async fn check_draft_base<S: Storage>(
+    storage: &S,
+    session: &mut ReadSession,
+    draft: DraftId,
+    sending: bool,
+) -> Result<Watched, CopyError> {
+    let lineage = storage.run(move |s| s.draft_lineage(draft)).await??;
+    let Some(base) = lineage.base.clone() else {
+        return Ok(Watched::There);
+    };
+    let Some(drafts) = storage.run(|s| s.mailbox_of_use("\\Drafts")).await?? else {
+        return Ok(Watched::Failed);
+    };
+    let gmail = session.is_gmail();
+    let examined = session.examine(&drafts).await?;
+    let mut entries = Vec::new();
+    if examined.exists > 0 {
+        let mut items = vec![
+            Item::Flags,
+            Item::HeaderFields(vec![
+                "Message-ID".to_owned(),
+                "In-Reply-To".to_owned(),
+                "References".to_owned(),
+            ]),
+        ];
+        if gmail {
+            items.extend([Item::GmMsgId, Item::GmThrId]);
+        }
+        entries = session
+            .uid_fetch("1:*", &items, None)
+            .await?
+            .iter()
+            .map(entry)
+            .collect();
+    }
+    let decision = decide(&lineage, &entries, gmail);
+    if matches!(decision, Decision::Upload) {
+        return Ok(Watched::There);
+    }
+    if sending {
+        return Ok(Watched::Changed);
+    }
+    let found = match decision {
+        Decision::Successor(uid) => {
+            let fetched = session
+                .uid_fetch(&uid.to_string(), &[Item::Message], None)
+                .await?;
+            let Some(bytes) = fetched
+                .into_iter()
+                .find(|f| f.uid == uid)
+                .and_then(|f| f.message)
+            else {
+                // Gone between the two reads: read again next time.
+                return Ok(Watched::Failed);
+            };
+            let Some(e) = entries.iter().find(|e| e.uid == uid) else {
+                return Ok(Watched::Failed);
+            };
+            let server = match (gmail, e.gm_msgid, examined.uid_validity) {
+                (true, Some(m), _) => Base::Gmail(GmMsgId(m)),
+                (false, _, Some(v)) => match (NonZeroU32::new(v), NonZeroU32::new(uid)) {
+                    (Some(v), Some(uid)) => Base::Place(owl_types::Uid {
+                        mailbox: drafts.clone(),
+                        validity: UidValidity(v),
+                        uid,
+                    }),
+                    _ => return Ok(Watched::Failed),
+                },
+                _ => return Ok(Watched::Failed),
+            };
+            Some((
+                e.message_id.clone().unwrap_or_default(),
+                bytes,
+                server,
+                e.gm_thrid,
+            ))
+        }
+        _ => None,
+    };
+    let wrote = storage
+        .run(move |s| match &found {
+            Some((message_id, bytes, server, thread)) => {
+                let fields = fields_of(bytes);
+                let version = Elsewhere {
+                    message_id,
+                    bytes,
+                    server,
+                    thread: *thread,
+                    fields: &fields,
+                };
+                s.found_elsewhere(draft, &base, Some(&version))
+            }
+            None => s.found_elsewhere(draft, &base, None),
+        })
+        .await?;
+    match wrote {
+        Ok(true) => {
+            tracing::info!(
+                draft = draft.0,
+                "a draft changed elsewhere, read while idle"
+            );
+            Ok(Watched::Changed)
+        }
+        Ok(false) => Ok(Watched::There),
+        Err(DraftError::Store(e)) => Err(e.into()),
+        Err(e) => {
+            tracing::warn!(draft = draft.0, error = %e, "a draft's base read while idle");
+            Ok(Watched::There)
+        }
     }
 }
 

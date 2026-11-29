@@ -43,8 +43,8 @@ pub use read::{DraftRef, DraftRow};
 pub(crate) use read::{draft, drafted_conversations, drafts, key_of, outbox};
 pub(crate) use server::draft_server;
 pub use server::{
-    BIG, BIG_EVERY, DAY_BYTES, DraftServer, Elsewhere, Gone, IDLE, Keep, KeptHere, OtherVersion,
-    ServerVersion, Upload,
+    BIG, BIG_EVERY, DAY_BYTES, DraftServer, Elsewhere, Gone, IDLE, Keep, KeptHere, Lineage,
+    OtherVersion, STOPPED, ServerVersion, Upload,
 };
 pub use told::{StuckSend, StuckSends, Unsent};
 

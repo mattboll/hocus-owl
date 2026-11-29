@@ -436,3 +436,331 @@ async fn a_server_without_move_keeps_drafts_here() {
     assert_eq!(go, Some(false));
     assert!(due.is_empty());
 }
+
+/// The phone replaces `uid` of Drafts by `bytes`: on Gmail, its web
+/// page's way; on a plain server, another client's (a new `\Draft`, the
+/// old one expunged on its own server).
+fn phone_replaces(lot: &Lot<'_>, uid: u32, bytes: &[u8]) {
+    let dovecot = &lot.bench.dovecot;
+    if lot.gmail() {
+        lot.bench
+            .proxy
+            .gmail_layer()
+            .replace_draft(dovecot, uid, bytes);
+    } else {
+        let new = dovecot.seed("Drafts", bytes);
+        dovecot.phone().flag("Drafts", new, "\\Draft");
+        dovecot.phone().expunge("Drafts", uid);
+    }
+}
+
+/// A draft uploaded once, then replaced on the phone.
+async fn replaced_on(lot: &Lot<'_>) -> DraftId {
+    lot.copy().await;
+    let draft = new_draft(lot, "début").await;
+    upload(lot, draft, "v1.idle@example.com", None).await;
+    lot.sent().await;
+    let uids = lot.bench.dovecot.uids("Drafts");
+    assert_eq!(uids.len(), 1);
+    let phone = version(
+        "web.idle@example.com",
+        Some("v1.idle@example.com"),
+        "Écrit sur le téléphone",
+    );
+    phone_replaces(lot, uids[0], &phone);
+    draft
+}
+
+/// SYNC-13 on a plain server: the successor (a `\Draft` naming ours in
+/// its References) is taken at the next upload, nothing appended.
+#[tokio::test]
+async fn sync_13_the_phone_s_version_is_taken_on_a_plain_server() {
+    let sandbox = Sandbox::new();
+    let lot = Lot::new(&sandbox, Kind::Plain);
+    let draft = replaced_on(&lot).await;
+    let from = lot.bench.proxy.commands().len();
+    upload(
+        &lot,
+        draft,
+        "v2.idle@example.com",
+        Some("v1.idle@example.com"),
+    )
+    .await;
+    lot.sent().await;
+    assert_eq!(appends(&lot.commands_since(from)), 0);
+    let kept = state_of(&lot, draft).await;
+    assert_eq!(kept.fields.text, "Écrit sur le téléphone");
+    assert!(matches!(kept.base, Some(owl_store::Base::Place(_))));
+    nothing_deleted(&lot.commands_since(from));
+}
+
+/// Section 4: an open draft's base read while it is idle, on the
+/// account's own session: the phone's version taken without an upload;
+/// the base gone with no successor, "supprimé ou envoyé ailleurs".
+async fn read_while_open(kind: Kind) {
+    let sandbox = Sandbox::new();
+    let lot = Lot::new(&sandbox, kind);
+    let draft = replaced_on(&lot).await;
+    let watched = lot
+        .storage
+        .run(|s| s.drafts_to_watch())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(watched, [draft]);
+    let from = lot.bench.proxy.commands().len();
+    let mut reading = lot.reading().await;
+    let got = owl_sync::check_draft_base(&*lot.storage, &mut reading, draft, false)
+        .await
+        .unwrap();
+    assert_eq!(got, owl_sync::Watched::Changed);
+    let kept = state_of(&lot, draft).await;
+    assert_eq!(kept.fields.text, "Écrit sur le téléphone");
+    assert_eq!(kept.state, DraftState::Open);
+    assert!(elsewhere(&lot, draft).await.expect("taken").taken);
+    // Read again: the version taken is the base, still there.
+    let again = owl_sync::check_draft_base(&*lot.storage, &mut reading, draft, false)
+        .await
+        .unwrap();
+    assert_eq!(again, owl_sync::Watched::There);
+    assert!(changing(&lot.commands_since(from)).is_empty());
+
+    // Deleted on the phone: gone, said.
+    let uids = lot.bench.dovecot.uids("Drafts");
+    lot.bench
+        .dovecot
+        .phone()
+        .move_to("Drafts", uids[0], "Trash");
+    let gone = owl_sync::check_draft_base(&*lot.storage, &mut reading, draft, false)
+        .await
+        .unwrap();
+    assert_eq!(gone, owl_sync::Watched::Changed);
+    assert_eq!(state_of(&lot, draft).await.state, DraftState::GoneElsewhere);
+}
+
+#[tokio::test]
+async fn sync_13_an_open_draft_takes_the_phone_s_version_on_gmail_without_an_upload() {
+    read_while_open(Kind::Gmail).await;
+}
+
+#[tokio::test]
+async fn sync_13_an_open_draft_takes_the_phone_s_version_on_a_plain_server_without_an_upload() {
+    read_while_open(Kind::Plain).await;
+}
+
+/// SYNC-13: a send of a draft whose base changed stops at the check:
+/// nothing given, the entry cancelled with why, the draft back as changed
+/// here; its next upload raises the conflict.
+#[tokio::test]
+async fn sync_13_a_send_whose_base_changed_stops_at_the_check() {
+    let sandbox = Sandbox::new();
+    let lot = Lot::new(&sandbox, Kind::Gmail);
+    lot.copy().await;
+    let draft = new_draft(&lot, "début").await;
+    upload(&lot, draft, "v1.send@example.com", None).await;
+    lot.sent().await;
+    let mut reading = lot.reading().await;
+    let there = owl_sync::check_draft_base(&*lot.storage, &mut reading, draft, true)
+        .await
+        .unwrap();
+    assert_eq!(there, owl_sync::Watched::There);
+
+    let uids = lot.bench.dovecot.uids("Drafts");
+    let phone = version(
+        "web.send@example.com",
+        Some("v1.send@example.com"),
+        "Écrit sur le téléphone",
+    );
+    phone_replaces(&lot, uids[0], &phone);
+    let entry = lot
+        .storage
+        .run(move |s| {
+            let bytes = version("sent.send@example.com", None, "début");
+            s.enqueue(
+                draft,
+                &owl_store::NewSend {
+                    fields: &fields("début"),
+                    message_id: "sent.send@example.com",
+                    bytes: &bytes,
+                    with_bcc: None,
+                    from: ME,
+                    recipients: &["jean@example.com".to_owned()],
+                    sent_copy: owl_types::SentCopy::ServerSaves,
+                },
+            )
+        })
+        .await
+        .unwrap()
+        .unwrap()
+        .0;
+    lot.storage
+        .run(move |s| s.outbox_move(entry, owl_types::OutboxState::Queued, None))
+        .await
+        .unwrap()
+        .unwrap();
+    let changed = owl_sync::check_draft_base(&*lot.storage, &mut reading, draft, true)
+        .await
+        .unwrap();
+    assert_eq!(changed, owl_sync::Watched::Changed);
+    // Before a send, nothing taken: the send's own place decides.
+    assert_eq!(state_of(&lot, draft).await.state, DraftState::Sending);
+    lot.storage
+        .run(move |s| s.send_stopped(entry))
+        .await
+        .unwrap()
+        .unwrap();
+    let stopped = lot
+        .storage
+        .run(move |s| s.outbox_entry(entry))
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    assert_eq!(stopped.state, owl_types::OutboxState::Cancelled);
+    assert_eq!(stopped.words.as_deref(), Some(owl_store::STOPPED));
+    let back = state_of(&lot, draft).await;
+    assert_eq!(back.state, DraftState::Closed);
+    assert!(back.changed_since_base);
+
+    let from = lot.bench.proxy.commands().len();
+    upload(
+        &lot,
+        draft,
+        "v2.send@example.com",
+        Some("v1.send@example.com"),
+    )
+    .await;
+    lot.sent().await;
+    assert_eq!(appends(&lot.commands_since(from)), 0);
+    assert_eq!(state_of(&lot, draft).await.state, DraftState::Conflict);
+}
+
+/// SYNC-13: a star given elsewhere to the version replaced is carried to
+/// the one kept; nothing is taken away.
+async fn marks_carried(kind: Kind) {
+    let sandbox = Sandbox::new();
+    let lot = Lot::new(&sandbox, kind);
+    lot.copy().await;
+    let draft = new_draft(&lot, "début").await;
+    upload(&lot, draft, "v1.star@example.com", None).await;
+    lot.sent().await;
+    let old = lot.bench.dovecot.uids("Drafts")[0];
+    lot.bench.dovecot.phone().flag("Drafts", old, "\\Flagged");
+    save(&lot, draft, "suite").await;
+    let from = lot.bench.proxy.commands().len();
+    upload(
+        &lot,
+        draft,
+        "v2.star@example.com",
+        Some("v1.star@example.com"),
+    )
+    .await;
+    lot.sent().await;
+    let uids = lot.bench.dovecot.uids("Drafts");
+    assert_eq!(uids.len(), 1);
+    let flags = lot.bench.dovecot.flags("Drafts", uids[0]).unwrap();
+    assert!(flags.iter().any(|f| f == "\\Flagged"), "{flags:?}");
+    nothing_deleted(&lot.commands_since(from));
+}
+
+#[tokio::test]
+async fn sync_13_a_star_given_elsewhere_goes_to_the_version_kept_on_gmail() {
+    marks_carried(Kind::Gmail).await;
+}
+
+#[tokio::test]
+async fn sync_13_a_star_given_elsewhere_goes_to_the_version_kept_on_a_plain_server() {
+    marks_carried(Kind::Plain).await;
+}
+
+/// S30: an upload killed after each of its steps (the version appended,
+/// the replaced one moved to the Trash): at the next start it ends done,
+/// one draft in Drafts, never appended twice.
+fn upload_killed_at_each_step(kind: Kind) {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    for kill in 1..=2u64 {
+        let sandbox = Sandbox::new();
+        let lot = Lot::new(&sandbox, kind);
+        let (draft, record) = runtime.block_on(async {
+            lot.copy().await;
+            let draft = new_draft(&lot, "début").await;
+            upload(&lot, draft, "v1.kill@example.com", None).await;
+            lot.sent().await;
+            save(&lot, draft, "suite").await;
+            let record = upload(
+                &lot,
+                draft,
+                "v2.kill@example.com",
+                Some("v1.kill@example.com"),
+            )
+            .await;
+            (draft, record)
+        });
+        let Lot { bench, storage, .. } = lot;
+        drop(storage);
+        let before = bench.proxy.commands().len();
+        let mut command = std::process::Command::new(std::env::current_exe().unwrap());
+        command
+            .args(["sending::child", "--exact", "--ignored", "--nocapture"])
+            .env_clear()
+            .envs(bench.sandbox.vars())
+            .env("OWL_SEND_STORE", &bench.store)
+            .env("OWL_SEND_PROXY", bench.proxy.addr().to_string())
+            .env("OWL_SEND_KILL", kill.to_string())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::null());
+        let mut child = owl_bench::Helper::spawn("sender", command);
+        let status = child.child().wait().unwrap();
+        assert!(!status.success(), "step {kill}: the sender was not killed");
+        assert_eq!(appends(&bench.proxy.commands()[before..]), 1, "step {kill}");
+
+        let resumed = bench.proxy.commands().len();
+        runtime.block_on(async {
+            let storage = owl_sync::StoreThread::spawn(bench.open());
+            let mut session = owl_imap::connect_gestures(
+                &crate::sending::server(bench.proxy.addr()),
+                &crate::sending::credentials(),
+                &owl_imap::Wire::default(),
+                &owl_imap::Owned::default(),
+            )
+            .await
+            .unwrap();
+            owl_sync::Sender::new(&storage)
+                .send(&mut session)
+                .await
+                .unwrap();
+            let done = storage
+                .run(move |s| s.record_of(record))
+                .await
+                .unwrap()
+                .unwrap()
+                .unwrap();
+            assert_eq!(done.state, RecordState::Done, "step {kill}");
+            let kept = storage
+                .run(move |s| s.draft(draft))
+                .await
+                .unwrap()
+                .unwrap()
+                .unwrap();
+            assert!(kept.base.is_some(), "step {kill}");
+        });
+        let after = &bench.proxy.commands()[resumed..];
+        assert_eq!(appends(after), 0, "step {kill}: appended twice");
+        nothing_deleted(after);
+        assert_eq!(bench.dovecot.uids("Drafts").len(), 1, "step {kill}");
+        assert_eq!(bench.dovecot.uids("Trash").len(), 1, "step {kill}");
+    }
+}
+
+#[test]
+fn s30_an_upload_killed_at_each_step_ends_once_on_gmail() {
+    upload_killed_at_each_step(Kind::Gmail);
+}
+
+#[test]
+fn s30_an_upload_killed_at_each_step_ends_once_on_a_plain_server() {
+    upload_killed_at_each_step(Kind::Plain);
+}
