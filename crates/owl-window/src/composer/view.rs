@@ -1,7 +1,7 @@
 //! The composer as the mockup draws it ("Au Sprint 7"): De, À (and Cc,
 //! Cci), Objet, the text, the folded quote, the files, the foot.
 
-use iced::widget::text_editor::{self, Binding, KeyPress, Status};
+use iced::widget::text_editor::{self, Binding, Content, KeyPress, Status};
 use iced::widget::{Row, Space, container, row, text, text_input};
 use iced::{Alignment, Border, Color, Element, Length, Padding};
 use owl_link::AccountRights;
@@ -12,7 +12,7 @@ use iced::widget::text::{LineHeight, Wrapping};
 use iced::widget::{canvas, stack};
 use owl_compose::rich::{Colour, Kind, Mark};
 
-use super::rich::{self, Format};
+use super::rich::{self, Format, Rich};
 use super::{Composing, Draft, Line, Msg, Quote, Spot, subject_id, text_id};
 use crate::ui::format_bar::{Glyph, Swatch, format_bar};
 
@@ -325,54 +325,8 @@ impl Draft {
         ui::anchored(field, list, Msg::Unsuggest).into()
     }
 
-    /// The text: plain, Literata as plain mail; our keys for undo, redo,
-    /// sending.
     fn editor<'a>(&'a self, cx: Cx<'a>) -> Element<'a, Msg> {
-        let t = cx.look.t;
-        let selection = cx.look.accent.bg;
-        let line_height = LineHeight::Relative(1.65).to_absolute(SIZE.into()).0;
-        let editor = iced::widget::text_editor(self.content())
-            .id(text_id())
-            .placeholder(words::TEXT.get(cx.lang))
-            .on_action(Msg::Edit)
-            .key_binding(keys)
-            .font(fonts::LITERATA)
-            .size(SIZE)
-            .line_height(LineHeight::Absolute(line_height.into()))
-            .wrapping(Wrapping::Word)
-            .padding(Padding::from([PAD.1, PAD.0]))
-            .min_height(200.0)
-            .height(Length::Shrink)
-            .style(move |_, _| text_editor::Style {
-                background: Color::TRANSPARENT.into(),
-                border: Border::default(),
-                placeholder: t.faint,
-                value: t.text,
-                selection,
-            })
-            .highlight_with::<rich::hl::Hl>(
-                rich::hl::Settings {
-                    formats: self.rich.formats.clone(),
-                    accent: cx.look.accent.text,
-                    faint: t.faint,
-                },
-                rich::hl::to_format,
-            );
-        // The underlines, over the editor; always in the tree so that the
-        // editor keeps its state.
-        let over = canvas(rich::under::Overlay {
-            under: &self.rich.under,
-            content: self.content(),
-            formats: &self.rich.formats,
-            plain: self.rich.plain,
-            text: t.text,
-            pad: PAD,
-            size: SIZE,
-            line_height,
-        })
-        .width(Length::Fill)
-        .height(Length::Fill);
-        stack![editor, over].into()
+        editor(self.content(), &self.rich, cx.look, cx.lang)
     }
 
     /// The formatting bar (richer-writing.md 4.3), under Objet, above the
@@ -777,4 +731,60 @@ fn keys(press: KeyPress) -> Option<Binding<Msg>> {
         }
     }
     Binding::from_key_press(press)
+}
+
+/// The text: plain, Literata as plain mail; our keys for undo, redo,
+/// sending; the formats drawn by the highlighter and the underlines' canvas
+/// over it. Public for the composer's budget (`budget::`).
+pub fn editor<'a>(
+    content: &'a Content,
+    rich: &'a Rich,
+    look: Look,
+    lang: Lang,
+) -> Element<'a, Msg> {
+    let t = look.t;
+    let selection = look.accent.bg;
+    let line_height = LineHeight::Relative(1.65).to_absolute(SIZE.into()).0;
+    let editor = iced::widget::text_editor(content)
+        .id(text_id())
+        .placeholder(words::TEXT.get(lang))
+        .on_action(Msg::Edit)
+        .key_binding(keys)
+        .font(fonts::LITERATA)
+        .size(SIZE)
+        .line_height(LineHeight::Absolute(line_height.into()))
+        .wrapping(Wrapping::Word)
+        .padding(Padding::from([PAD.1, PAD.0]))
+        .min_height(200.0)
+        .height(Length::Shrink)
+        .style(move |_, _| text_editor::Style {
+            background: Color::TRANSPARENT.into(),
+            border: Border::default(),
+            placeholder: t.faint,
+            value: t.text,
+            selection,
+        })
+        .highlight_with::<rich::hl::Hl>(
+            rich::hl::Settings {
+                formats: rich.formats.clone(),
+                accent: look.accent.text,
+                faint: t.faint,
+            },
+            rich::hl::to_format,
+        );
+    // The underlines, over the editor; always in the tree so that the
+    // editor keeps its state.
+    let over = canvas(rich::under::Overlay {
+        under: &rich.under,
+        content,
+        formats: &rich.formats,
+        plain: rich.plain,
+        text: t.text,
+        pad: PAD,
+        size: SIZE,
+        line_height,
+    })
+    .width(Length::Fill)
+    .height(Length::Fill);
+    stack![editor, over].into()
 }

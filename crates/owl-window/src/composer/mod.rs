@@ -19,6 +19,8 @@ pub mod rich;
 mod sender;
 mod view;
 
+pub use view::editor;
+
 pub use elsewhere::By;
 pub use people::Suggested;
 pub use view::Cx;

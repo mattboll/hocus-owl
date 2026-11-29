@@ -258,3 +258,220 @@ async fn a_frame_and_a_j_over_fifty_thousand_conversations() {
         assert!(j99 < 16.0, "a j's p99: {j99:.2} ms");
     }
 }
+
+/// Spike 13's draft: 2,000 lines of 4 to 37 words, a few list items and
+/// quotes, and 500 runs, every fourth line's second to fourth word, in
+/// turn bold, italic, underlined, coloured and a link.
+fn long_draft() -> (String, owl_compose::rich::Formats) {
+    use owl_compose::rich::{Colour, Formats, Kind, Marks, Pos, set_kind};
+    const WORDS: [&str; 12] = [
+        "la",
+        "réunion",
+        "de",
+        "jeudi",
+        "été",
+        "déplacée",
+        "à",
+        "vendredi",
+        "matin",
+        "pour",
+        "l'équipe",
+        "café",
+    ];
+    let mut seed = 0x5eed_u64;
+    let mut lines = Vec::new();
+    for i in 0..2000 {
+        seed = seed
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        let n = 4 + (seed >> 33) % 34;
+        let mut l = "Ligne".to_owned();
+        for k in 0..n {
+            l.push(' ');
+            l.push_str(WORDS[((seed >> (k % 40)) as usize + k as usize) % WORDS.len()]);
+        }
+        if i % 50 == 7 {
+            l.push_str(" 🎉");
+        }
+        lines.push(l);
+    }
+    let mut f = Formats::plain(lines.len());
+    for i in (0..2000).step_by(40) {
+        set_kind(&mut lines, &mut f, i + 10, i + 11, Kind::Bullet(0));
+        set_kind(&mut lines, &mut f, i + 20, i + 20, Kind::Numbered(0));
+        set_kind(&mut lines, &mut f, i + 30, i + 30, Kind::Quote);
+    }
+    let ends: Vec<usize> = lines.iter().map(String::len).collect();
+    for i in (0..2000).step_by(4) {
+        let spaces: Vec<usize> = lines[i].match_indices(' ').map(|(p, _)| p).collect();
+        let from = Pos {
+            line: i,
+            col: spaces[1] + 1,
+        };
+        let to = Pos {
+            line: i,
+            col: spaces[3],
+        };
+        let mut m = Marks::default();
+        match (i / 4) % 5 {
+            0 => m.bold = true,
+            1 => m.italic = true,
+            2 => m.underline = true,
+            3 => m.colour = Some(Colour::ALL[i % 5]),
+            _ => m.link = Some("https://example.com/".to_owned()),
+        }
+        f.apply(from, to, &ends, |_| m.clone());
+    }
+    (lines.join("\n"), f)
+}
+
+/// The resident memory, in bytes.
+fn resident() -> u64 {
+    let statm = std::fs::read_to_string("/proc/self/statm").unwrap();
+    let pages: u64 = statm.split_whitespace().nth(1).unwrap().parse().unwrap();
+    pages * 4096
+}
+
+/// The composer's budget (richer-writing.md 4.2, spike 13): the
+/// underlines' second layout's memory on 2,000 lines with 500 runs, and a
+/// frame with a keystroke at line 3 or a Ctrl+B on a word at line 5, the
+/// editor grown inside its scrollable as the composer has it, in a 900×700
+/// window. Run as the list's (see the module's comment), with
+/// `budget::the_composer`.
+#[tokio::test]
+#[ignore = "the composer's budget, run on purpose: see the module's comment"]
+async fn the_composer_over_two_thousand_lines() {
+    use std::cell::RefCell;
+
+    use iced::widget::scrollable;
+    use iced::widget::text_editor::{Action, Content, Edit, Motion};
+    use owl_compose::rich::Mark;
+    use owl_window::composer::{self, rich};
+    use owl_window::ui::history::History;
+
+    const WINDOW: Size = Size::new(900.0, 700.0);
+    let backend = std::env::var("OWL_BUDGET_BACKEND").unwrap_or_else(|_| "tiny-skia".to_owned());
+    let settings = iced::Settings {
+        fonts: fonts::all(),
+        default_font: fonts::MANROPE,
+        ..iced::Settings::default()
+    };
+    drop(iced_test::Simulator::<()>::with_settings(
+        settings,
+        Space::new(),
+    ));
+    let mut renderer = iced::Renderer::new(fonts::MANROPE, Pixels(14.0), Some(&backend))
+        .await
+        .expect("a headless renderer");
+    let look = Look::new(
+        Scheme::Dark,
+        Accent::of(parse("#8FB3FF").unwrap(), Scheme::Dark),
+    );
+    let theme = look.theme();
+    let style = Style {
+        text_color: look.t.text,
+    };
+
+    let (text, formats) = long_draft();
+    let mut content = Content::with_text(&text);
+    let mut rich = rich::Rich {
+        formats: Arc::new(formats),
+        ..rich::Rich::default()
+    };
+    let mut history: History<rich::Beside> = History::default();
+
+    // The second layout alone, as the canvas syncs it, at the editor's
+    // width: what it keeps in memory.
+    let (size, line_height) = (16.0, 16.0 * 1.65);
+    let width = WINDOW.width - 2.0 * 16.0;
+    let mut kept = 0;
+    for _ in 0..3 {
+        let before = resident();
+        let under = RefCell::new(rich::under::Under::default());
+        under
+            .borrow_mut()
+            .sync(&content, &rich.formats, width, size, line_height);
+        kept = kept.max(resident().saturating_sub(before));
+        drop(under);
+    }
+
+    let mut cache = Cache::default();
+    let draw =
+        |content: &Content, rich: &rich::Rich, cache: Cache, renderer: &mut iced::Renderer| {
+            let view: Element<'_, composer::Msg> =
+                scrollable(composer::editor(content, rich, look, Lang::French))
+                    .height(Length::Fill)
+                    .into();
+            let mut ui = UserInterface::build(view, WINDOW, cache, renderer);
+            ui.draw(renderer, &theme, &style, Cursor::Unavailable);
+            let cache = ui.into_cache();
+            let _pixels = renderer.screenshot(
+                Size::new(WINDOW.width as u32, WINDOW.height as u32),
+                1.0,
+                look.t.win,
+            );
+            cache
+        };
+    for _ in 0..30 {
+        cache = draw(&content, &rich, cache, &mut renderer);
+    }
+
+    // 300 keystrokes at line 3.
+    content.perform(Action::Move(Motion::DocumentStart));
+    for _ in 0..3 {
+        content.perform(Action::Move(Motion::Down));
+    }
+    // The second layout's own sync after each keystroke, on a layout of its
+    // own at the editor's width.
+    let mut shadow = rich::under::Under::default();
+    shadow.sync(&content, &rich.formats, width, size, line_height);
+    let (mut keys, mut syncs) = (Vec::new(), Vec::new());
+    for n in 0..300 {
+        let start = Instant::now();
+        rich::Ed {
+            content: &mut content,
+            history: &mut history,
+            rich: &mut rich,
+        }
+        .edit(Action::Edit(Edit::Insert(if n % 6 == 5 {
+            ' '
+        } else {
+            'e'
+        })));
+        cache = draw(&content, &rich, cache, &mut renderer);
+        keys.push(start.elapsed());
+        let start = Instant::now();
+        shadow.sync(&content, &rich.formats, width, size, line_height);
+        syncs.push(start.elapsed());
+    }
+
+    // 120 Ctrl+B on a word at line 5.
+    content.perform(Action::Move(Motion::DocumentStart));
+    for _ in 0..5 {
+        content.perform(Action::Move(Motion::Down));
+    }
+    for _ in 0..8 {
+        content.perform(Action::Move(Motion::Right));
+    }
+    content.perform(Action::SelectWord);
+    let mut toggles = Vec::new();
+    for _ in 0..120 {
+        let start = Instant::now();
+        rich::Ed {
+            content: &mut content,
+            history: &mut history,
+            rich: &mut rich,
+        }
+        .format(rich::Format::Mark(Mark::Bold));
+        cache = draw(&content, &rich, cache, &mut renderer);
+        toggles.push(start.elapsed());
+    }
+    let (k50, k99, kmax) = stats(keys);
+    let (b50, b99, bmax) = stats(toggles);
+    let (s50, s99, _) = stats(syncs);
+    println!(
+        "{{\"backend\":\"{backend}\",\"lines\":2000,\"under_kept_mb\":{:.1},\"sync_p50_ms\":{s50:.2},\"sync_p99_ms\":{s99:.2},\"rss_mb\":{:.0},\"key_p50_ms\":{k50:.2},\"key_p99_ms\":{k99:.2},\"key_max_ms\":{kmax:.2},\"ctrl_b_p50_ms\":{b50:.2},\"ctrl_b_p99_ms\":{b99:.2},\"ctrl_b_max_ms\":{bmax:.2}}}",
+        kept as f64 / 1e6,
+        resident() as f64 / 1e6,
+    );
+}
