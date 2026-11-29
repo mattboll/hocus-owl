@@ -636,24 +636,7 @@ impl Store {
             .transaction()
             .map_err(StoreError::sqlite("starting a discard"))?;
         live(&tx, draft)?;
-        supersede(&tx, draft)?;
-        set_draft_state(&tx, draft, DraftState::Discarded)?;
-        let record = insert_draft_record(
-            &tx,
-            who,
-            GestureKind::DiscardDraft,
-            draft,
-            None,
-            Undoable::Yes,
-        )?;
-        // A draft never on the server has nothing to move to its Trash:
-        // its record is done at once, so it never waits, nor holds back the
-        // records after it (#112). Annuler still brings the draft back.
-        let local = !on_server(&tx, draft)?;
-        if local {
-            set_state(&tx, record, RecordState::Done)?;
-            add_draft_change(&tx, ChangeKind::Draft, draft, Some(record))?;
-        }
+        let (record, local) = discard(&tx, who, draft)?;
         tx.commit()
             .map_err(StoreError::sqlite("committing a discard"))?;
         tracing::info!(draft = draft.0, record = record.0, local, "draft discarded");
@@ -662,6 +645,51 @@ impl Store {
             false => self.apply(record)?,
         };
         Ok(DraftRecorded { record, seq })
+    }
+
+    /// "Tout couper" (section 13): the agents' records not yet sent are
+    /// cancelled, and each agent's draft the user never edited is
+    /// discarded as Supprimer does, `who`'s gesture: ended here, its
+    /// versions on the server to its Trash once the record is sent,
+    /// Annuler bringing it back. The user's edited ones stay his. One in
+    /// `conflict` or gone elsewhere is left too: a version made elsewhere,
+    /// perhaps by the user, is in it.
+    pub fn cut_off_agents(&mut self, who: &Who) -> Result<CutOff, StoreError> {
+        let err = StoreError::sqlite;
+        let tx = self
+            .db
+            .transaction()
+            .map_err(err("starting to cut agents off"))?;
+        let cancelled = crate::journal::cancel_agents(&tx)?;
+        let drafts: Vec<DraftId> = tx
+            .prepare(
+                "SELECT id FROM drafts
+                 WHERE origin LIKE 'agent:%' AND edited_by_user = 0
+                   AND state IN ('open', 'closed')
+                 ORDER BY id",
+            )
+            .and_then(|mut s| s.query_map([], |r| r.get(0).map(DraftId))?.collect())
+            .map_err(err("finding agents' drafts"))?;
+        let mut discards = Vec::with_capacity(drafts.len());
+        for draft in drafts {
+            discards.push(discard(&tx, who, draft)?);
+        }
+        tx.commit().map_err(err("committing agents cut off"))?;
+        for (record, local) in &discards {
+            if !local {
+                self.apply(*record)?;
+            }
+        }
+        if !discards.is_empty() {
+            tracing::info!(
+                drafts = discards.len(),
+                "agents cut off: their drafts discarded"
+            );
+        }
+        Ok(CutOff {
+            cancelled,
+            discarded: discards.into_iter().map(|(record, _)| record).collect(),
+        })
     }
 
     /// The composer opened or closed on the draft: `open` and `closed`
@@ -1094,6 +1122,57 @@ pub(crate) fn cancelled(
         _ => {}
     }
     add_draft_change(tx, ChangeKind::Cancelled, draft, Some(record))
+}
+
+/// What "Tout couper" did in an account: the agents' records cancelled,
+/// and the discards of their drafts.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CutOff {
+    pub cancelled: Vec<RecordId>,
+    pub discarded: Vec<RecordId>,
+}
+
+/// Supprimer's steps in `tx`, on a live draft: its waiting uploads
+/// cancelled, the draft ended here, a `discard_draft` record, and whether
+/// that record is already done.
+fn discard(
+    tx: &Transaction<'_>,
+    who: &Who,
+    draft: DraftId,
+) -> Result<(RecordId, bool), StoreError> {
+    supersede(tx, draft)?;
+    set_draft_state(tx, draft, DraftState::Discarded)?;
+    let record = insert_draft_record(
+        tx,
+        who,
+        GestureKind::DiscardDraft,
+        draft,
+        None,
+        Undoable::Yes,
+    )?;
+    // A draft never on the server has nothing to move to its Trash: its
+    // record is done at once, so it never waits, nor holds back the records
+    // after it (#112). Annuler still brings the draft back. An upload on
+    // its way may still land there: the record then waits behind it.
+    let local = !on_server(tx, draft)? && !upload_out(tx, draft)?;
+    if local {
+        set_state(tx, record, RecordState::Done)?;
+        add_draft_change(tx, ChangeKind::Draft, draft, Some(record))?;
+    }
+    Ok((record, local))
+}
+
+/// Whether one of the draft's uploads is being sent.
+fn upload_out(db: &Connection, draft: DraftId) -> Result<bool, StoreError> {
+    db.query_row(
+        "SELECT EXISTS (SELECT 1 FROM journal
+                        WHERE kind IN ('save_draft', 'create_draft', 'update_draft')
+                          AND state IN ('sending', 'checking')
+                          AND json_extract(args, '$.draft') = ?1)",
+        params![draft.0],
+        |r| r.get(0),
+    )
+    .map_err(StoreError::sqlite("reading a draft's uploads"))
 }
 
 /// The draft ends here: discarded, its uploads still waiting cancelled.

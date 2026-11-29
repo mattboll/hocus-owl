@@ -7,13 +7,13 @@ use std::sync::Arc;
 
 use owl_config::{Colour, Presence, Provider};
 use owl_link::{AccountRights, DoneAnswer, Peer, Problem};
-use owl_store::Reader;
+use owl_store::{Reader, Who};
 use owl_sync::Storage;
 use owl_types::{AccountId, AgentsDo, LocalId, same_identity};
 use serde_json::Value;
 
 use crate::code;
-use crate::daemon::{Daemon, answer, no_such_account, only_the_user};
+use crate::daemon::{Daemon, answer, no_such_account, only_the_user, who};
 
 /// The most senders an account sets apart: a list people read and edit.
 const MOST_SENDERS: usize = 500;
@@ -158,7 +158,8 @@ pub(crate) async fn set_apart_senders(
 
 /// `set_agents`: "Les agents (MCP)", in every account. Off is the kill
 /// switch ("Tout couper"): every agent's record not yet sent is cancelled
-/// too (triage.md, section 3).
+/// too (triage.md, section 3), and every agent's draft the user did not
+/// edit is discarded, as Supprimer does (writing.md, section 13).
 pub(crate) async fn set_agents(
     daemon: &Arc<Daemon>,
     peer: &Peer,
@@ -173,8 +174,9 @@ pub(crate) async fn set_agents(
         .await?;
     tracing::info!(on, "agents turned on or off");
     if !on {
+        let who = who(peer);
         for writer in daemon.writers() {
-            cancel_agents(&writer).await;
+            cut_off_agents(&writer, &who).await;
         }
     }
     let words = if on {
@@ -185,6 +187,25 @@ pub(crate) async fn set_agents(
     answer(DoneAnswer {
         words: words.to_owned(),
     })
+}
+
+async fn cut_off_agents(writer: &crate::writer::Writer, who: &Who) {
+    let who = who.clone();
+    match writer.run(move |store| store.cut_off_agents(&who)).await {
+        Ok(Ok(cut)) => {
+            // A discard of a draft on the server has its versions to move.
+            if !cut.discarded.is_empty() {
+                writer.outbox().ring();
+            }
+        }
+        Ok(Err(e)) => tracing::error!(
+            account = %writer.account(),
+            error = %e,
+            "cutting agents off"
+        ),
+        // Its store is closing: nothing of it is sent.
+        Err(_) => {}
+    }
 }
 
 /// A right taken back stops what it allowed: the account's agents'

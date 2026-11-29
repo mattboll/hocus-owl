@@ -1165,3 +1165,106 @@ fn a_draft_s_upload_is_due_when_still_or_closed() {
     let saved = store.draft(draft).unwrap().unwrap().saved_at;
     assert_eq!(store.drafts_due(saved).unwrap(), [draft]);
 }
+
+/// "Tout couper" (writing.md section 13, #187): each agent's draft the
+/// user did not edit is discarded as Supprimer does, by the user: on the
+/// server, its record waits to move it to the Trash; never there, done at
+/// once; an upload on its way, it waits behind it. The one he edited stays
+/// his, and the drafts' pass finds no other to upload.
+#[test]
+fn the_kill_switch_discards_an_agent_s_draft_he_did_not_edit() {
+    let bench = Bench::new();
+    let mut store = bench.open();
+    store.set_server_drafts(true).unwrap();
+    let agent = agent();
+    let drafts = rights(AgentsDo::Drafts);
+    let create = |store: &mut Store| {
+        let created = store
+            .create_draft(
+                &agent,
+                &new_draft_fields(),
+                &drafts,
+                &mut Pace::new(),
+                Instant::now(),
+            )
+            .unwrap();
+        mark_done(&bench, created.record.unwrap());
+        created.draft
+    };
+    // On the server.
+    let uploaded = create(&mut store);
+    let version = store
+        .add_version(
+            uploaded,
+            &NewVersion {
+                message_id: "v1@example.org",
+                bytes: b"version one",
+                words: 1,
+                written: Written::Here,
+                record: None,
+            },
+        )
+        .unwrap();
+    store
+        .version_on_server(uploaded, version, &Base::Gmail(owl_types::GmMsgId(42)))
+        .unwrap();
+    // Its upload recorded, not yet sent.
+    let waiting = create(&mut store);
+    let upload = store.record_upload(&Who::user(), waiting).unwrap().record;
+    assert_eq!(
+        store.record_of(upload).unwrap().unwrap().who.actor,
+        Actor::Agent(AgentName::new("secretaire").unwrap())
+    );
+    // Its upload on its way.
+    let out = create(&mut store);
+    let sending = store.record_upload(&Who::user(), out).unwrap().record;
+    bench
+        .sql()
+        .execute(
+            "UPDATE journal SET state = 'sending' WHERE id = ?1",
+            [sending.0],
+        )
+        .unwrap();
+    // The user's now.
+    let edited = create(&mut store);
+    store
+        .save_draft(edited, &fields("Le rapport, relu"))
+        .unwrap();
+    store.set_draft_open(edited, false).unwrap();
+
+    let cut = store.cut_off_agents(&Who::user()).unwrap();
+    assert_eq!(cut.cancelled, [upload]);
+    assert_eq!(cut.discarded.len(), 3, "{cut:?}");
+    let discards: Vec<_> = cut
+        .discarded
+        .iter()
+        .map(|r| store.record_of(*r).unwrap().unwrap())
+        .collect();
+    for (discard, draft) in discards.iter().zip([uploaded, waiting, out]) {
+        assert_eq!(discard.kind, GestureKind::DiscardDraft);
+        assert_eq!(discard.who.actor, Actor::User);
+        assert_eq!(discard.draft, Some(draft));
+        assert_eq!(
+            store.draft(draft).unwrap().unwrap().state,
+            DraftState::Discarded
+        );
+    }
+    let states: Vec<_> = discards.iter().map(|d| d.state).collect();
+    assert_eq!(
+        states,
+        [
+            RecordState::Waiting,
+            RecordState::Done,
+            RecordState::Waiting
+        ]
+    );
+    assert_eq!(
+        store.draft(edited).unwrap().unwrap().state,
+        DraftState::Closed
+    );
+    assert_eq!(store.drafts_due(i64::MAX / 2).unwrap(), [edited]);
+
+    // Annuler on the last: the draft back, its upload to come.
+    store.undo(&Who::user(), &drafts).unwrap();
+    assert_eq!(store.draft(out).unwrap().unwrap().state, DraftState::Closed);
+}
