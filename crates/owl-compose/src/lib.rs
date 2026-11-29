@@ -25,6 +25,7 @@ pub mod mailto;
 mod original;
 mod quote;
 mod reply;
+pub mod rich;
 mod signature;
 
 use std::fmt;
@@ -180,6 +181,9 @@ pub struct Draft {
     pub subject: String,
     /// As typed: sent as it is, never hard-wrapped (CONT-40).
     pub text: String,
+    /// The text's formats (richer-writing.md section 4); `None` in plain
+    /// text ("Texte brut"), which sends Sprint 7's generated HTML twin.
+    pub formats: Option<rich::Formats>,
     /// Under the text, above the quote; none when left out of this mail.
     pub signature: Option<Signature>,
     pub quote: Option<Quote>,

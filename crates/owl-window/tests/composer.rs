@@ -196,6 +196,7 @@ pub fn reply_all(conversation: ConversationId, answered: LocalId) -> DraftAnswer
             bcc: Vec::new(),
             subject: "Re: Devis pour la refonte du portail client".to_owned(),
             text: String::new(),
+            formats: Some("[]".to_owned()),
             signed: false,
         },
         attachments: vec![DraftFile {

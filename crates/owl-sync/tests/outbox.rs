@@ -137,6 +137,7 @@ async fn envoyer_on<S: Storage>(
     let author = Mailbox::new(Some("Ada Lovelace"), from);
     let draft = owl_compose::Draft {
         signature: None,
+        formats: None,
         from: author.clone(),
         to: to.iter().map(|a| Mailbox::new(None, a)).collect(),
         cc: Vec::new(),

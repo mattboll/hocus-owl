@@ -261,6 +261,7 @@ fn draft_answer(draft: Draft, created: bool) -> DraftAnswer {
             subject: draft.fields.subject,
             text: draft.fields.text,
             signed: draft.fields.signed,
+            formats: draft.fields.formats,
         },
         attachments: draft.attachments.into_iter().map(file).collect(),
         conversation: draft.conversation,
@@ -417,6 +418,9 @@ pub(crate) async fn draft_open(
 
 /// A new message's fields from a `mailto:` link: To, Cc, the subject, the
 /// text; never a Bcc.
+/// A formatted draft with no format yet.
+const FORMATTED: &str = "[]";
+
 fn from_link(link: &owl_compose::Mailto) -> DraftFields {
     let people = |list: &[Mailbox]| {
         list.iter()
@@ -433,6 +437,8 @@ fn from_link(link: &owl_compose::Mailto) -> DraftFields {
         subject: link.subject.clone(),
         text: link.body.clone(),
         signed: false,
+        // A new mail starts formatted (richer-writing.md, choice 8).
+        formats: Some(FORMATTED.to_owned()),
     }
 }
 
@@ -514,7 +520,10 @@ fn resolve(
                 conversation: None,
                 answered: None,
                 from,
-                fields: DraftFields::default(),
+                fields: DraftFields {
+                    formats: Some(FORMATTED.to_owned()),
+                    ..DraftFields::default()
+                },
                 in_reply_to: None,
                 references: Vec::new(),
             },
@@ -588,6 +597,11 @@ fn resolve(
                 subject: composed.subject,
                 text: composed.text,
                 signed: false,
+                // A reply to a mail with no HTML part starts in plain
+                // text (richer-writing.md, choice 8).
+                formats: (mode == DraftMode::Forward
+                    || composed.quote.as_ref().is_some_and(|q| q.html.is_some()))
+                .then(|| FORMATTED.to_owned()),
             },
             in_reply_to: composed.in_reply_to,
             references: composed.references,
@@ -638,6 +652,7 @@ pub(crate) async fn draft_save(
         subject: fields.subject,
         text: fields.text,
         signed: fields.signed,
+        formats: fields.formats,
     };
     let saved = on_store(&account, move |store| {
         store
@@ -1063,6 +1078,11 @@ fn composed(
         bcc: mailboxes(&draft.fields.bcc),
         subject: draft.fields.subject.clone(),
         text: draft.fields.text.clone(),
+        formats: draft
+            .fields
+            .formats
+            .as_deref()
+            .map(|json| owl_compose::rich::Formats::from_json(json, &draft.fields.text)),
         signature: draft.fields.signed.then(|| {
             let dir = crate::signatures::dir(store.dir(), &draft.from.address);
             crate::signatures::load(&dir, plain.of(&draft.from.address))

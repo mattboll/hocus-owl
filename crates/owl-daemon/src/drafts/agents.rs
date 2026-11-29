@@ -524,6 +524,8 @@ pub(crate) async fn create_draft(
                     subject: asked.subject.unwrap_or_default(),
                     text: String::new(),
                     signed: false,
+                    // An agent writes plain text.
+                    formats: None,
                 },
                 in_reply_to: None,
                 references: Vec::new(),

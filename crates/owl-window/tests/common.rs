@@ -896,6 +896,7 @@ fn from_link(account: &AccountId, link: &str, n: usize) -> Result<owl_link::Draf
             subject: read.subject,
             text: read.body,
             signed: false,
+            formats: Some("[]".to_owned()),
         },
         left_out: read.left_out,
         ..new_draft(owl_types::DraftMode::New)

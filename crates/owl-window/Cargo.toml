@@ -38,6 +38,9 @@ iced = { workspace = true, features = [
 ] }
 # Times the background process sends, in the user's time zone.
 chrono.workspace = true
+# The underline's second layout over the editor (richer-writing.md 4.2).
+cosmic-text.workspace = true
+iced_graphics.workspace = true
 # The focus a notification's click gives (xdg-activation), on winit's own
 # display and surface.
 raw-window-handle.workspace = true

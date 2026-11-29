@@ -44,6 +44,10 @@ iced_test = "=0.14.0"
 # The window's tests run its tasks (`task::into_stream`), which iced keeps to
 # its runtime.
 iced_runtime = "=0.14.0"
+# The underline's second layout (richer-writing.md 4.2): iced's own font
+# system and attributes, at the versions iced 0.14 uses.
+iced_graphics = "=0.14.0"
+cosmic-text = "=0.15.0"
 # The attachments' text worker's readers (decision 0004, CONT-56).
 calamine = "0.38.0"
 pdf-extract = "0.12.1"

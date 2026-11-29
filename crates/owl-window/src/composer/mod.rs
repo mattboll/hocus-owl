@@ -15,6 +15,7 @@
 mod described;
 mod elsewhere;
 mod people;
+pub mod rich;
 mod sender;
 mod view;
 
@@ -265,6 +266,18 @@ pub enum Msg {
         size: Option<u64>,
     },
     Edit(text_editor::Action),
+    /// A press on the formatting bar, or its key (richer-writing.md 4.3).
+    Format(rich::Format),
+    /// "Couleur du texte": its palette opened or closed.
+    Palette,
+    /// "Texte brut" (`true`) or "Mise en forme" for this mail.
+    Plain(bool),
+    /// The link's field: typed, kept (↵), closed (Échap).
+    LinkTyped(String),
+    LinkKeep,
+    LinkCancel,
+    /// "Retirer le lien".
+    Unlink,
     Undo,
     Redo,
     /// A recipients' field's text.
@@ -465,7 +478,9 @@ pub struct Draft {
     pub signature: String,
     /// ✕ was the last gesture: Ctrl+Z brings the signature back.
     pub unsigned_last: bool,
-    history: History,
+    history: History<rich::Beside>,
+    /// The formats beside the text, "Texte brut" (richer-writing.md 4).
+    pub rich: rich::Rich,
     pub attachments: Vec<DraftFile>,
     pub quote: Option<Quote>,
     pub quote_open: bool,
@@ -819,6 +834,7 @@ impl Composing {
             typed: Default::default(),
             subject: fields.subject,
             content: text_editor::Content::with_text(&fields.text),
+            rich: rich::Rich::of(&fields.text, fields.formats.as_deref()),
             signed: fields.signed,
             signature: answer.signature,
             unsigned_last: false,
@@ -1060,8 +1076,58 @@ impl Composer {
                 draft.focused = None;
                 let edits = action.is_edit();
                 draft.unsigned_last &= !edits;
-                draft.history.perform(&mut draft.content, action);
+                draft.ed().edit(action);
                 if edits { draft.changed() } else { Task::none() }
+            }
+            Msg::Format(format) => {
+                draft.focused = None;
+                let steps = draft.history.steps();
+                draft.ed().format(format);
+                let focus = iced::widget::operation::focus(text_id());
+                if draft.history.steps() != steps {
+                    Task::batch([focus, draft.changed()])
+                } else {
+                    focus
+                }
+            }
+            Msg::Palette => {
+                if !draft.rich.plain {
+                    draft.rich.palette = !draft.rich.palette;
+                }
+                Task::none()
+            }
+            Msg::Plain(plain) => {
+                if draft.ed().set_plain(plain) {
+                    draft.changed()
+                } else {
+                    Task::none()
+                }
+            }
+            Msg::LinkTyped(value) => {
+                if let Some(field) = &mut draft.rich.link {
+                    field.value = value;
+                }
+                Task::none()
+            }
+            Msg::LinkKeep => {
+                let focus = iced::widget::operation::focus(text_id());
+                if draft.ed().link_kept() {
+                    Task::batch([focus, draft.changed()])
+                } else {
+                    focus
+                }
+            }
+            Msg::LinkCancel => {
+                draft.rich.link = None;
+                draft.rich.palette = false;
+                iced::widget::operation::focus(text_id())
+            }
+            Msg::Unlink => {
+                if draft.ed().unlink() {
+                    draft.changed()
+                } else {
+                    Task::none()
+                }
             }
             Msg::Undo if draft.unsigned_last => {
                 draft.unsigned_last = false;
@@ -1069,14 +1135,14 @@ impl Composer {
                 draft.changed()
             }
             Msg::Undo => {
-                if draft.history.undo(&mut draft.content) {
+                if draft.ed().undo() {
                     draft.changed()
                 } else {
                     Task::none()
                 }
             }
             Msg::Redo => {
-                if draft.history.redo(&mut draft.content) {
+                if draft.ed().redo() {
                     draft.changed()
                 } else {
                     Task::none()
@@ -1342,6 +1408,15 @@ impl Draft {
             || !self.typed[line.index()].is_empty()
     }
 
+    /// The text, its history and its formats, to edit together.
+    fn ed(&mut self) -> rich::Ed<'_> {
+        rich::Ed {
+            content: &mut self.content,
+            history: &mut self.history,
+            rich: &mut self.rich,
+        }
+    }
+
     pub fn content(&self) -> &text_editor::Content {
         &self.content
     }
@@ -1455,6 +1530,7 @@ impl Draft {
 
     /// The draft as it is saved: its chips, its subject, its text.
     pub fn fields(&self) -> DraftFieldsLine {
+        let formats = (!self.rich.plain).then(|| self.rich.formats.to_json());
         DraftFieldsLine {
             to: self.recipients[0].clone(),
             cc: self.recipients[1].clone(),
@@ -1462,6 +1538,7 @@ impl Draft {
             subject: self.subject.clone(),
             text: self.text(),
             signed: self.signed,
+            formats,
         }
     }
 

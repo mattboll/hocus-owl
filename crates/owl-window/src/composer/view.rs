@@ -8,7 +8,33 @@ use owl_link::AccountRights;
 use owl_types::{DraftMode, DraftState};
 use owl_words::{Lang, composer as words, number, when};
 
+use iced::widget::text::{LineHeight, Wrapping};
+use iced::widget::{canvas, column, stack};
+use owl_compose::rich::{Colour, Kind, Mark};
+
+use super::rich::{self, Format};
 use super::{Composing, Draft, Line, Msg, Quote, Spot, subject_id, text_id};
+use crate::ui::format_bar::{Glyph, format_bar};
+use crate::ui::popover;
+
+/// The text's size and the editor's padding (left, top): the underline's
+/// second layout takes the same.
+const SIZE: f32 = 16.0;
+const PAD: (f32, f32) = (16.0, 12.0);
+/// The italic toggle's "I": Literata's italic.
+const ITALIC: iced::Font = iced::Font {
+    style: iced::font::Style::Italic,
+    weight: iced::font::Weight::Semibold,
+    ..fonts::LITERATA
+};
+
+/// A small text button of the link's line.
+fn kit_button<'a>(look: Look, words: &'static str, msg: Msg) -> Element<'a, Msg> {
+    crate::ui::button::button(look, words)
+        .ghost()
+        .on_press(msg)
+        .into()
+}
 use crate::clock::Clock;
 use crate::fonts;
 use crate::theme::{Accent, Look};
@@ -83,6 +109,10 @@ impl Draft {
         }
         for line in self.why_lines(lang) {
             c = c.push(kit::note(look, line));
+        }
+        c = c.push(self.format_bar(cx));
+        if let Some(line) = self.link_line(cx) {
+            c = c.push(line);
         }
         c = c.push(kit::body(self.editor(cx)));
         if !self.signature.trim().is_empty() {
@@ -298,15 +328,17 @@ impl Draft {
     fn editor<'a>(&'a self, cx: Cx<'a>) -> Element<'a, Msg> {
         let t = cx.look.t;
         let selection = cx.look.accent.bg;
-        iced::widget::text_editor(self.content())
+        let line_height = LineHeight::Relative(1.65).to_absolute(SIZE.into()).0;
+        let editor = iced::widget::text_editor(self.content())
             .id(text_id())
             .placeholder(words::TEXT.get(cx.lang))
             .on_action(Msg::Edit)
             .key_binding(keys)
             .font(fonts::LITERATA)
-            .size(16.0)
-            .line_height(1.65)
-            .padding(Padding::from([12.0, 16.0]))
+            .size(SIZE)
+            .line_height(LineHeight::Absolute(line_height.into()))
+            .wrapping(Wrapping::Word)
+            .padding(Padding::from([PAD.1, PAD.0]))
             .min_height(200.0)
             .height(Length::Shrink)
             .style(move |_, _| text_editor::Style {
@@ -316,7 +348,167 @@ impl Draft {
                 value: t.text,
                 selection,
             })
-            .into()
+            .highlight_with::<rich::hl::Hl>(
+                rich::hl::Settings {
+                    formats: self.rich.formats.clone(),
+                    accent: cx.look.accent.text,
+                    faint: t.faint,
+                },
+                rich::hl::to_format,
+            );
+        // The underlines, over the editor; always in the tree so that the
+        // editor keeps its state.
+        let over = canvas(rich::under::Overlay {
+            under: &self.rich.under,
+            content: self.content(),
+            formats: &self.rich.formats,
+            plain: self.rich.plain,
+            text: t.text,
+            pad: PAD,
+            size: SIZE,
+            line_height,
+        })
+        .width(Length::Fill)
+        .height(Length::Fill);
+        stack![editor, over].into()
+    }
+
+    /// The formatting bar (richer-writing.md 4.3), under Objet, above the
+    /// text; its palette under it when open.
+    fn format_bar<'a>(&'a self, cx: Cx<'a>) -> Element<'a, Msg> {
+        let (look, lang) = (cx.look, cx.lang);
+        let marks = rich::marks(self.content(), &self.rich);
+        let kind = rich::kind(self.content(), &self.rich);
+        let plain = self.rich.plain;
+        let shown = |on: bool| on && !plain;
+        let colour_name = |c: Option<Colour>| {
+            match c {
+                None => words::AUTOMATIC,
+                Some(Colour::Red) => words::RED,
+                Some(Colour::Orange) => words::ORANGE,
+                Some(Colour::Green) => words::GREEN,
+                Some(Colour::Blue) => words::BLUE,
+                Some(Colour::Violet) => words::VIOLET,
+            }
+            .get(lang)
+        };
+        let at_caret = marks.colour.map_or(look.t.text, rich::hl::colour);
+        let bar = format_bar(look, plain)
+            .toggle(
+                Glyph::Letter(words::BOLD_GLYPH.get(lang), fonts::MANROPE_EXTRABOLD),
+                words::BOLD.get(lang).to_owned(),
+                "Ctrl+B",
+                shown(marks.bold),
+                Msg::Format(Format::Mark(Mark::Bold)),
+            )
+            .toggle(
+                Glyph::Letter(words::ITALIC_GLYPH.get(lang), ITALIC),
+                words::ITALIC.get(lang).to_owned(),
+                "Ctrl+I",
+                shown(marks.italic),
+                Msg::Format(Format::Mark(Mark::Italic)),
+            )
+            .toggle(
+                Glyph::Underlined(words::UNDERLINE_GLYPH.get(lang)),
+                words::UNDERLINE.get(lang).to_owned(),
+                "Ctrl+U",
+                shown(marks.underline),
+                Msg::Format(Format::Mark(Mark::Underline)),
+            )
+            .colour(
+                at_caret,
+                words::text_colour_is(lang, colour_name(marks.colour).to_lowercase()),
+                self.rich.palette,
+                Msg::Palette,
+            )
+            .rule()
+            .toggle(
+                Glyph::Text("•"),
+                words::BULLETS.get(lang).to_owned(),
+                "Ctrl+Maj+8",
+                shown(matches!(kind, Kind::Bullet(_))),
+                Msg::Format(Format::Bullets),
+            )
+            .toggle(
+                Glyph::Text("1."),
+                words::NUMBERS.get(lang).to_owned(),
+                "Ctrl+Maj+7",
+                shown(matches!(kind, Kind::Numbered(_))),
+                Msg::Format(Format::Numbers),
+            )
+            .rule()
+            .toggle(
+                Glyph::Text("↗"),
+                words::LINK.get(lang).to_owned(),
+                "Ctrl+K",
+                shown(marks.link.is_some()),
+                Msg::Format(Format::Link),
+            )
+            .toggle(
+                Glyph::Text("❝"),
+                words::QUOTE_FORMAT.get(lang).to_owned(),
+                "Ctrl+Maj+9",
+                shown(kind == Kind::Quote),
+                Msg::Format(Format::Quote),
+            )
+            .modes(
+                words::FORMATTING.get(lang).to_owned(),
+                words::PLAIN_TEXT.get(lang).to_owned(),
+                Msg::Plain,
+            );
+        if !self.rich.palette || plain {
+            return bar;
+        }
+        let choices = std::iter::once(None)
+            .chain(Colour::ALL.into_iter().map(Some))
+            .map(|c| {
+                let mut choice = popover::choice(
+                    look,
+                    colour_name(c).to_owned(),
+                    Msg::Format(Format::Colour(c)),
+                )
+                .checked(marks.colour == c);
+                if let Some(c) = c {
+                    choice = choice.dot(rich::hl::colour(c));
+                }
+                Element::from(choice)
+            });
+        column![
+            bar,
+            row![Space::new().width(150), column(choices).width(220)]
+        ]
+        .into()
+    }
+
+    /// Under the bar: the link's field, or the address of the link at the
+    /// caret with "Modifier" and "Retirer le lien".
+    fn link_line<'a>(&'a self, cx: Cx<'a>) -> Option<Element<'a, Msg>> {
+        let (look, lang) = (cx.look, cx.lang);
+        if self.rich.plain {
+            return None;
+        }
+        if let Some(field) = &self.rich.link {
+            let input = text_input(words::LINK_ADDRESS.get(lang), &field.value)
+                .on_input(Msg::LinkTyped)
+                .on_submit(Msg::LinkKeep)
+                .size(13.5)
+                .padding(Padding::from([6.0, 10.0]));
+            return Some(
+                container(row![input].align_y(Alignment::Center))
+                    .padding(Padding::from([6.0, 12.0]))
+                    .into(),
+            );
+        }
+        let address = rich::marks(self.content(), &self.rich).link?;
+        let line = row![
+            text(address).size(12.5).color(look.accent.text),
+            Space::new().width(Length::Fill),
+            kit_button(look, words::LINK_EDIT.get(lang), Msg::Format(Format::Link)),
+            kit_button(look, words::LINK_REMOVE.get(lang), Msg::Unlink),
+        ]
+        .spacing(8)
+        .align_y(Alignment::Center);
+        Some(container(line).padding(Padding::from([4.0, 16.0])).into())
     }
 
     fn quote_view<'a>(&'a self, cx: Cx<'a>, quote: &'a Quote) -> Element<'a, Msg> {
@@ -514,8 +706,23 @@ fn subject<'a>(look: Look, value: &'a str) -> Element<'a, Msg> {
 /// The editor's keys: Ctrl+Z and Ctrl+Shift+Z (Ctrl+Y too) ours, Ctrl+Enter
 /// sends; the rest iced's.
 fn keys(press: KeyPress) -> Option<Binding<Msg>> {
+    use iced::keyboard::key::{Code, Physical};
     use iced::keyboard::{Key, key::Named};
     if matches!(press.status, Status::Focused { .. }) && press.modifiers.command() {
+        // Gmail's keys, which his fingers know (richer-writing.md 4.1).
+        let format = match (&press.physical_key, press.modifiers.shift()) {
+            (Physical::Code(Code::KeyB), false) => Some(Format::Mark(Mark::Bold)),
+            (Physical::Code(Code::KeyI), false) => Some(Format::Mark(Mark::Italic)),
+            (Physical::Code(Code::KeyU), false) => Some(Format::Mark(Mark::Underline)),
+            (Physical::Code(Code::KeyK), false) => Some(Format::Link),
+            (Physical::Code(Code::Digit8), true) => Some(Format::Bullets),
+            (Physical::Code(Code::Digit7), true) => Some(Format::Numbers),
+            (Physical::Code(Code::Digit9), true) => Some(Format::Quote),
+            _ => None,
+        };
+        if let Some(format) = format {
+            return Some(Binding::Custom(Msg::Format(format)));
+        }
         let undo = match press.key.as_ref() {
             Key::Character(c) if c.eq_ignore_ascii_case("z") => Some(if press.modifiers.shift() {
                 Msg::Redo
