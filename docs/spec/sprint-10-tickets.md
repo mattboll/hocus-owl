@@ -45,8 +45,8 @@ one after the other; #185 fills the second slot when it is not done.
 
 **What**: richer-writing.md, these tickets, the mockup's "Au Sprint 10"
 view (S42, S43, S44).
-**Done when**: the maintainer approved the spec (his choices are in it)
-and checked the view.
+**Done when**: the maintainer approved the spec (his choices, confirmed
+on 2026-11-29, are in it) and checked the view.
 **Size**: M
 
 ## 1. The composer's deferred parts (#150)
@@ -110,21 +110,25 @@ beside S42; on the bench, the logo shows in our reader with no request.
 ## 7. Gmail's send-as aliases (#103)
 
 **What**: richer-writing.md section 3: the store's query of the From
-addresses Gmail wrote; the settings' addresses, ticked, typed and
+addresses Gmail wrote, at Google's domains only (choice 5: an address
+at another provider never listed, never in De, refused when typed); the
+settings' addresses, ticked, typed and
 checked by a mail to himself; the De picker and its default; the
 signature swapped; `MAIL FROM` and Message-ID at the alias; the check of
-the copy's From after each send; January 2027 said (choice 5); a plain
-server's typed addresses.
+the copy's From after each send; a plain server's typed addresses.
 **Done when**: section 3.6's tests; `shots::` beside S43.
 **Size**: M
 
 ## 8. Rich text in the mails written (#104)
 
 **What**: richer-writing.md section 4: first the editor's spike
-(section 4.2: a frame per keystroke on 2,000 lines, input methods,
-Orca; the clipboard's HTML crate under `cargo deny`), reported to the
-maintainer before more code if it fails; then the formats beside the
-text, the highlighter, the bar and its keys, links, paste, "Texte
+(section 4.2: a frame per keystroke on 2,000 lines, the underline
+drawn over the editor from a second layout and on its glyphs to the
+pixel, input methods, Orca; the clipboard's HTML crate under `cargo
+deny`), reported to the maintainer before more code if it fails; then
+the eight formats beside the text (underline and the five-colour
+palette among them, choice 6), the highlighter, the bar and its keys,
+the palette's menu, links, paste, "Texte
 brut", the message's HTML and plain parts, drafts here and on Gmail
 with what the phone's edit dropped said; the formatting bar in the
 signature's text too.

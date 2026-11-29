@@ -1,10 +1,11 @@
 # Sprint 10: richer writing
 
 Status: **proposed**, for the maintainer's approval, with the mockup's
-"Au Sprint 10" view (section 5); his choices go in "Choices to confirm"
-at the end. Tickets: [sprint-10-tickets.md](sprint-10-tickets.md).
-Built on [writing](writing.md) (sections 2 and 5: the composer and the
-message sent; #151's notes there: the display name and the plain
+"Au Sprint 10" view (section 5); his choices of 2026-11-29 are in
+"Choices, confirmed" at the end. Tickets:
+[sprint-10-tickets.md](sprint-10-tickets.md). Built on
+[writing](writing.md) (sections 2 and 5: the composer and the message
+sent; #151's notes there: the display name and the plain
 signature, as built), [opening](opening.md) section 3 (sending from a
 plain server), decisions [0002](../decisions/0002-sync-protocol.md) (no
 Gmail API; GOA's token answers 403 `accessNotConfigured` to it) and
@@ -27,12 +28,14 @@ three things this spec designs, so that he writes as in Gmail's page:
   received; sent **inside** the mail (`cid:`), never as a link to fetch;
   its plain-text part says it in words.
 - **His other addresses** (#103): the addresses Gmail sent his mail
-  from, **found in Envoyés**; a **De** picker among one account's
-  addresses (never another account's); a reply leaves from the address
-  it was written to.
-- **Formatting** (#104): bold, italic, two kinds of list, links,
-  quotes; a bar, and Gmail's keys; sent as HTML with a plain-text part
-  that says the same; plain text stays a choice per mail.
+  from, **found in Envoyés**, at Google only (never another provider's:
+  Gmail stops sending as those in January 2027); a **De** picker among
+  one account's addresses (never another account's); a reply leaves
+  from the address it was written to.
+- **Formatting** (#104): bold, italic, underline, a text colour from a
+  short palette, two kinds of list, links, quotes; a bar, and Gmail's
+  keys; sent as HTML with a plain-text part that says the same; plain
+  text stays a choice per mail.
 
 **No Gmail API, no new permission.** Gmail keeps signatures and aliases
 in settings that neither IMAP nor SMTP reach, and GOA's token cannot
@@ -44,7 +47,7 @@ of 2026-11-25, on #151).
 |---|---|
 | S42 (new) | "Ta signature de Gmail": his signature with its logo, taken from a mail Gmail sent, previewed, kept; pasted HTML cleaned and what was removed said |
 | S43 (new) | "Écrire depuis une autre adresse": a reply to a mail written to contact@ leaves from contact@, with its name and signature; De lists the account's addresses |
-| S44 (new) | "Mettre en forme": bold, a list, a link; plain text for one mail; a draft edited on the phone says what it dropped |
+| S44 (new) | "Mettre en forme": bold, underline, a colour, a list, a link; plain text for one mail; a draft edited on the phone says what it dropped |
 | S16, S17 | Drafts on Gmail, one per draft, the phone's edit taken or asked (#110, writing.md section 4) |
 | S18 | Recipients suggested from the people this account wrote to (#116) |
 | S19 | The forgotten-attachment check; a file dropped on the composer (#150) |
@@ -78,7 +81,7 @@ account's. Each is one of three kinds:
 - **Texte**: #151's, plain, typed in the settings.
 - **Texte et image**: the same text with images under it (a logo),
   added from a file. After #104, the text takes the formats of section
-  4.1 too (bold, italic, links), with the same bar.
+  4.1 too (bold, italic, underline, a colour, links), with the same bar.
 - **HTML**: taken from Gmail (2.2) or pasted (2.3). Kept cleaned, shown
   in the preview; not edited here: "Remplacer…" or "Revenir au texte".
 
@@ -252,15 +255,27 @@ account's address or a verified alias: another `From:` is rewritten to
 the account's address (SYNC-24, [I]: checked on the test account by
 this ticket). So **the From addresses of the mails in Envoyés that
 Gmail itself wrote** (Message-ID `@mail.gmail.com`) are addresses Gmail
-accepted, each at the time of its mail (choice 4):
+accepted, each at the time of its mail (choice 4).
+
+**Google's addresses only** (choice 5): on a gmail.com account,
+addresses at `gmail.com` or `googlemail.com`; on a Google Workspace
+account, addresses at the account's own domain. An address at another
+provider is never listed, never in De, never kept: CONT-01 quotes
+Google's help, "Starting January 2027, Gmail will no longer support the
+"Send as" feature for third-party email addresses", and offering one
+now would offer what stops in weeks.
 
 - **Found**: the store's reader query lists the distinct From addresses
-  of those mails, other than the account's own, with how many, the
-  newest date and the newest display name. The settings show them, and
+  of those mails at Google's domains above, other than the account's
+  own, with how many, the newest date and the newest display name. The
+  settings show them, and
   he ticks the ones the picker offers ("Proposer"); none is offered
   before he ticks it.
 - **Typed**: "Ajouter une adresse…", for an alias Gmail has not sent
-  from yet. Checked by a mail **he** sends from it to the account's own
+  from yet; one at another provider is refused as typed ("Seulement une
+  adresse en @ondine.example : Gmail n'envoie plus depuis les autres
+  fournisseurs à partir de janvier 2027"). Checked by a mail **he**
+  sends from it to the account's own
   address ("Vérifier en t'envoyant un mail", his gesture; writing.md
   section 6's outbox, with its hold and undo): its copy in Envoyés says
   whether Gmail kept the From. Kept: offered. Rewritten: "Gmail l'a
@@ -272,14 +287,6 @@ accepted, each at the time of its mail (choice 4):
   stops being offered and the outbox's line says "Parti, mais de
   alex.martin@… : Gmail n'accepte plus contact@ comme adresse d'envoi."
   This is how an alias Gmail dropped is found.
-
-**January 2027** (choice 5). CONT-01 quotes Google's help: "Starting
-January 2027, Gmail will no longer support the "Send as" feature for
-third-party email addresses". On a gmail.com account, every alias at
-another domain is such an address; a Workspace account's aliases at its
-own domains are not. The settings show it beside each such alias, in
-one line: "Gmail cesse ces adresses en janvier 2027". The check after
-each send (above) finds the day it happens.
 
 ### 3.2 The De picker
 
@@ -301,9 +308,11 @@ each send (above) finds the day it happens.
 - **A draft whose From is not offered** (written on the phone from an
   alias not ticked): found in the list, the composer offers to tick it
   in one line ("Ce brouillon part de factures@ : la proposer ?");
-  unknown, De falls back to the default and says so in that line.
+  unknown, or at another provider, De falls back to the default and
+  says so in that line.
 - **Reply to all** removes every alias, found or typed, offered or not,
-  from the recipients (CONT-03).
+  from the recipients (CONT-03), and the From addresses at other
+  providers Gmail sent his mail from, though they are never offered.
 - **Agents' drafts** (#113) follow the same default; they do not choose
   De (section 7).
 
@@ -324,7 +333,8 @@ A plain server (Sprint 9) lists nothing either. "Ajouter une adresse…"
 there is typed only, not checked (most servers refuse a From the login
 does not own, at `MAIL FROM` or after `DATA`): a refusal is the
 outbox's "Refusé : <ce que dit le serveur>", and the address stays
-offered until he removes it.
+offered until he removes it. Choice 5 is Gmail's: a plain server's
+typed addresses are not limited to a domain.
 
 ### 3.5 Where they are kept
 
@@ -338,7 +348,10 @@ not configuration: the reader query computes it when the settings open.
 - The store's query: Gmail-written sent mails from the account,
   contact@ and an alias last used in 2023; one of ours sent from an
   unverified address (its copy rewritten to the account's) listed as
-  nothing; counts and dates.
+  nothing; one Gmail wrote from an address at another provider not
+  listed; counts and dates. Typed, an address at another provider is
+  refused in words; on a gmail.com account, a `gmail.com` alias is
+  accepted.
 - The default: `To` contact@ gives contact@; `Cc` factures@ gives
   factures@; `_alex.martin+devis@gmail.com` matches
   `_alexmartin@gmail.com`; CONT-01's fixture (a colleague at the same
@@ -347,7 +360,8 @@ not configuration: the reader query computes it when the settings open.
   alias; Message-ID at its domain.
 - The check after a send: the bench's Gmail layer rewrites the From;
   the alias stops being offered and the words are said.
-- CONT-03: a reply to all removes every alias.
+- CONT-03: a reply to all removes every alias, and an address at
+  another provider Gmail sent from.
 - The window: the picker's menu, keys (↑ ↓ ↵, Échap) and accessible
   names; `shots::` both themes and languages.
 
@@ -355,19 +369,39 @@ not configuration: the reader query computes it when the settings open.
 
 ### 4.1 The formats
 
-Six (choice 6), with Gmail's keys, which his fingers know:
+Eight (choice 6), with Gmail's keys, which his fingers know:
 
 | Format | Key | In the plain part |
 |---|---|---|
 | Gras | Ctrl+B | the text |
 | Italique | Ctrl+I | the text |
+| Souligné | Ctrl+U | the text |
+| Couleur du texte | none (Gmail has none) | the text |
 | Liste à puces (two levels: Tab, Maj+Tab) | Ctrl+Maj+8 | `- ` |
 | Liste numérotée | Ctrl+Maj+7 | `1. ` |
 | Lien | Ctrl+K | `texte <https://…>` |
 | Citation | Ctrl+Maj+9 | `> ` |
 
-Not in the list: underline (it reads as a link), colours, headings,
-fonts and sizes, alignment, images in the text, tables.
+**The palette**: "Automatique" (no colour set: the reader's own, black
+on Gmail's page, light on a dark reader) and five colours, each at
+least 3.6:1 on Gmail's white page and on the reader's dark paper
+(`#181D2B`) at once, about the most one colour can have on both:
+
+| Name | Colour | On white | On `#181D2B` |
+|---|---|---|---|
+| Rouge | `#E0382C` | 4.4 | 3.8 |
+| Orange | `#C45C00` | 4.3 | 3.9 |
+| Vert | `#1E8E3E` | 4.2 | 4.0 |
+| Bleu | `#2F7BEA` | 4.1 | 4.1 |
+| Violet | `#A142F4` | 4.6 | 3.7 |
+
+No black, grey or white: "Automatique" is the text's colour in every
+theme, and a fixed black vanishes on a dark reader. The editor draws a
+colour as it will be sent, in both themes.
+
+Not in the list: headings, fonts and sizes, a highlight (a background
+colour), a colour outside the palette, alignment, images in the text,
+tables.
 
 ### 4.2 The editor
 
@@ -377,7 +411,8 @@ any run of a line a colour and a font (weight, style). So (choice 7)
 selection, clipboard, accessible role and Sprint 7's undo
 (`ui::history`), and **the formats live beside the text**:
 
-- **Runs**: a range and a mark (bold, italic, a link and its address),
+- **Runs**: a range and a mark (bold, italic, underline, a palette
+  colour, a link and its address),
   kept by the composer and moved by each edit (an insertion shifts what
   follows and takes the marks of the character before; a deletion
   shrinks or drops them). Typing inside a mark extends it; a mark
@@ -389,23 +424,41 @@ selection, clipboard, accessible role and Sprint 7's undo
   item's start turns it back into a paragraph; numbers follow their
   items. A quote's line starts with `> `, drawn faint. What the editor
   shows is what the plain part says (lists' `• ` as `- `).
-- **The highlighter** draws runs and lines from that model; a change of
-  formats re-highlights from the first changed line.
+- **The highlighter** draws runs and lines from that model (a colour,
+  and a font's weight and style); a change of formats re-highlights
+  from the first changed line.
+- **Underline** is not the highlighter's (iced 0.14's `Format` holds a
+  colour and a font only), and `text_editor` gives no glyph positions.
+  The editor grows with its text inside the composer's scrollable (no
+  scrolling of its own), so a cosmic-text layout of the same text, font,
+  size, line height, width and wrapping, kept beside it, places each
+  underlined run and each link; a canvas laid over the editor
+  (`stack!`) draws their lines, in the run's colour.
 - **Undo**: `ui::history`'s entries carry the formats with the text, so
   Ctrl+Z undoes a Ctrl+B as it undoes a word.
 - **A spike first**, in the ticket, half a day: 2,000 lines with 500
-  runs, a keystroke within a frame (16 ms); dead keys and compose
+  runs, a keystroke within a frame (16 ms), the underline's second
+  layout included; the underlines on their glyphs, to the pixel, across
+  wrapped lines, accents, emoji and a resize; dead keys and compose
   unaffected; Orca reads the text. If it fails, the maintainer chooses
-  again between choice 7's other options before more code.
+  again (our own editor widget on iced's rich text, two to three weeks,
+  or no underline) before more code.
 
 ### 4.3 The bar
 
-Under Objet, above the text, while "Mise en forme" is on: the six
-formats as toggle buttons, **filled in the account's colour when the
-caret or the selection is in that format**, each with its key on hover;
-on its right, "Texte brut" (this mail only). A screen reader hears each
-button's name and state ("Gras, activé"), and each change ("Gras
-activé").
+Under Objet, above the text, while "Mise en forme" is on: seven formats
+as toggle buttons, **filled in the account's colour when the caret or
+the selection is in that format**, each with its key on hover, and
+"Couleur du texte"; on its right, "Texte brut" (this mail only). A
+screen reader hears each button's name and state ("Gras, activé"), and
+each change ("Gras activé").
+
+**A colour**: "Couleur du texte" is an "A" over a bar in the colour at
+the caret (the text's own for "Automatique"); it opens the palette
+under it, "Automatique" first then the five, each a swatch with its
+name, the one at the caret ticked (← → ↵, Échap). On a selection it
+colours the selection, else what is typed next. Its accessible name
+says the colour ("Couleur du texte : rouge").
 
 **A link**: Ctrl+K or its button opens a field under the bar, "Adresse
 du lien" (`https`, `http` or `mailto`; `www.…` gets `https://`), ↵
@@ -415,7 +468,7 @@ with "Modifier" and "Retirer le lien". An address typed in the text
 (`https://…`) becomes a link when sent, as in Sprint 7.
 
 **"Texte brut"** turns the mail into plain text: the formats are
-dropped (lists keep their `- `, quotes their `> `), Ctrl+Z restores
+dropped, colours and underline with them (lists keep their `- `, quotes their `> `), Ctrl+Z restores
 them; it is sent as Sprint 7's plain text with its generated HTML twin.
 "Mise en forme" turns it back. **A new mail starts formatted; a reply to
 a mail with no HTML part starts in plain text** (choice 8).
@@ -426,7 +479,11 @@ When the clipboard offers `text/html` (iced 0.14's clipboard reads
 text only: a permissive crate reads the HTML flavour, arboard or
 wl-clipboard-rs, chosen in the spike with `cargo deny`), it is cleaned
 by the reader's sanitizer and **mapped to the list**: `b`, `strong` or
-a weight of 600 and more to bold; `i`, `em` to italic; `ul`, `ol`, `li`
+a weight of 600 and more to bold; `i`, `em` to italic; `u` or an
+underline outside a link to underline; a colour (a `color` style,
+`<font color>`) to the nearest of the palette by hue, and a colour with
+little saturation (black, greys, white) to "Automatique", so that a
+page's dark text never stays fixed for a dark reader; `ul`, `ol`, `li`
 to lists; `a` with an allowed address to a link; `blockquote` to a
 quote; everything else to its text, paragraphs and line breaks kept.
 Ctrl+Maj+V pastes the plain text.
@@ -436,9 +493,11 @@ Ctrl+Maj+V pastes the plain text.
 `multipart/alternative`, as writing.md section 5, with:
 
 - **text/html** written by us, short: a `div` per paragraph, `b`, `i`,
-  `ul`, `ol`, `li`, `a href`, `blockquote` with Gmail's quote style
-  inline (`margin:0 0 0 .8ex;border-left:1px solid #ccc;padding-left:1ex`);
-  no class, font or colour set, so the recipient's client shows its own;
+  `u`, `span style="color:#e0382c"` (the palette's), `ul`, `ol`, `li`,
+  `a href`, `blockquote` with Gmail's quote style inline
+  (`margin:0 0 0 .8ex;border-left:1px solid #ccc;padding-left:1ex`);
+  no class or font set, and a colour only where he chose one, so the
+  recipient's client shows its own;
   then the signature (2.6) and the quote (CONT-33, unchanged).
 - **text/plain**: as the table of 4.1 says; then `-- ` and the
   signature, then the quote with `> ` (unchanged). It reads alone.
@@ -453,10 +512,11 @@ Ctrl+Maj+V pastes the plain text.
   again, our own HTML reads back to the same text and formats (a round
   trip, tested).
 - **Edited on the phone** (Gmail's app writes its own HTML): read back
-  by 4.4's mapping. What the list cannot hold (a colour, an underline,
-  a size, an image in the text) is dropped and said once, over the
-  text: "Modifié ailleurs : la couleur et le souligné ne sont pas
-  gardés ici." **Nothing is written to the server until he changes
+  by 4.4's mapping: its colours take the palette's nearest. What the
+  list cannot hold (a highlight, a size, a font, an image in the text)
+  is dropped and said once, over the text, with the colours if one
+  changed: "Modifié ailleurs : le surlignage n'est pas gardé ici, les
+  couleurs prennent celles de la palette." **Nothing is written to the server until he changes
   the draft**: opening it does not strip the phone's formats from
   Gmail's copy.
 
@@ -469,10 +529,17 @@ The quote is writing.md section 5's: the original's HTML cleaned, under
 
 - `owl-compose`: each format to HTML and to plain text; our HTML read
   back gives the same formats (round trip); a fixture shaped like
-  Gmail's app's HTML (`<div dir="ltr">`, `<font color>`, `<u>`,
-  written by us) gives the kept formats and the dropped ones' names.
+  Gmail's app's HTML (`<div dir="ltr">`, `<font color>`, `<u>`, a
+  highlight, written by us) gives the underline kept, the colour moved
+  to the palette's nearest, and the highlight's name said; a grey and a
+  black give "Automatique".
+- The palette: each colour at least 3.6:1 on `#FFFFFF` and on
+  `#181D2B` (a unit test on its constants).
 - The editor's model, unit tests: insertions and deletions across runs,
   Enter and Backspace in lists, numbering, undo and redo with formats.
+- The underline's layout: underlined runs and links over wrapped lines,
+  accents and emoji, each line under its glyphs, compared with the
+  editor's own drawing in a `shots::` capture.
 - Paste: HTML fixtures (a styled page, a word processor's markup,
   written by us) mapped to the list.
 - The window, through the simulator: each key toggles its format and
@@ -480,7 +547,7 @@ The quote is writing.md section 5's: the original's HTML cleaned, under
   themes and languages, beside the mockup's S44.
 - The bench: a mail with every format sent to the bench's SMTP and read
   in our reader; its plain part alone holds every word, `- `, `1. `,
-  `> ` and the links' addresses.
+  `> ` and the links' addresses, and no colour.
 - `gmail::` (#152): a draft with every format saved to Gmail and read
   back the same.
 
@@ -497,11 +564,12 @@ spec, its scenarios in a new group "Écrire mieux (Sprint 10)":
 - **S43 "Écrire depuis une autre adresse"**: Travail's addresses
   (contact@ found in Envoyés, factures@ typed and checked); a reply to
   a mail written to contact@, De on contact@ with its signature; the
-  menu; De switched, the signature swapped; Perso's alias at another
-  domain with January 2027 said.
-- **S44 "Mettre en forme"**: a new message with bold, a list, a link,
-  the bar's states following the caret; a link being added; "Texte
-  brut"; a draft edited on the phone, with what was dropped said.
+  menu; De switched, the signature swapped. No address at another
+  provider anywhere (choice 5).
+- **S44 "Mettre en forme"**: a new message with bold, underline, a
+  colour, a list, a link, the bar's states following the caret; the
+  palette open; a link being added; "Texte brut"; a draft edited on the
+  phone, with what was dropped said.
 
 Links: `#s=42&v=s10&t=light&do=0,1` (a scenario, the view, the theme,
 its steps); `&desk` the window alone. The view stays in French, as
@@ -526,7 +594,8 @@ every view does.
 | The signature and the aliases kept current from Gmail's settings, through the API's settings scope | with our own Google sign-in (#16), someday, maybe |
 | A signature changed for one mail only | when asked |
 | Agents choosing De, or writing formats (`create_draft`'s `from`, an HTML body) | when asked |
-| Underline, colours, headings, fonts, alignment, images in the text, tables | when asked (they need our own editor widget, choice 7's B) |
+| Headings, fonts and sizes, a highlight, any colour, alignment, images in the text, tables | when asked (they need our own editor widget on iced's rich text) |
+| A Google Workspace account's other domains (secondary or alias domains) as addresses: only the account's own domain is known without the API | when asked |
 | Templates, spell checking, sending later | when asked (writing.md section 17) |
 
 ## Settled here, and why
@@ -552,47 +621,39 @@ Technical choices the docs settle, said so the maintainer can disagree:
    highlighter cannot draw what is not in the text, and the plain part
    says the same.
 
-## Choices to confirm
+8. **No address at another provider** (choice 5): Gmail stops sending
+   as third-party addresses in January 2027 (CONT-01); offering one now
+   would offer what stops in weeks.
+9. **Five colours, about 4:1 on white and on dark at once**: the most
+   one colour can have on both, so that a colour he picks reads on
+   Gmail's page and on a dark reader alike; no black or grey, which
+   "Automatique" already is.
+10. **Underline drawn over the editor from a second layout**: iced's
+    highlighter has no underline and `text_editor` no glyph positions;
+    the editor growing with its text makes a layout beside it exact
+    (the spike checks it to the pixel).
 
-1. **A signature for each address, or one per account?**
-   A. For each address; an alias without its own takes the account's
-   (Gmail does the same). *Recommended.*
-   B. One per account, whatever De says.
-   C. For each address, each set separately, none shared.
-2. **Where the signature sits in the composer.**
-   A. A block under the text, drawn as sent, ✕ for this mail, swapped
-   when De changes; #151's plain one moves there too. *Recommended.*
-   B. In the text, as #151 built it; an image as a placeholder chip.
-   C. A block, with "Modifier pour ce mail" turning it into text.
-3. **A signature changed on Gmail.**
-   A. He takes it again by hand. *Recommended.*
-   B. Offered when a newer mail sent from Gmail holds another block.
-4. **How the aliases are learnt.**
-   A. Found in Envoyés and ticked by him; one typed by hand is checked
-   by a mail he sends himself from it. *Recommended.*
-   B. Found in Envoyés only.
-   C. Typed by hand only, each checked by a mail to himself.
-   D. Not before our own Google sign-in and the API (#16).
-5. **Aliases at another provider, given January 2027.**
-   A. Offered, with "Gmail cesse ces adresses en janvier 2027" beside
-   each in the settings. *Recommended.*
-   B. Offered, nothing said until a send shows Gmail rewrote one.
-   C. Not offered on a gmail.com account.
-6. **The formats.**
-   A. Bold, italic, bullet and numbered lists, links, quotes.
-   *Recommended.*
-   B. The same, plus underline and a few colours (needs choice 7's B).
-   C. Bold, italic and links only.
-7. **The editor.**
-   A. iced's editor, the formats kept beside the text and drawn by its
-   highlighter, after a half-day spike. *Recommended.*
-   B. Our own editor widget on iced's rich text: every format possible,
-   the caret, selection, input methods and accessibility ours (two to
-   three weeks).
-   C. Markdown typed in the plain editor (`**gras**`), drawn styled,
-   sent as HTML.
-8. **A new mail: formatted or plain?**
-   A. Formatted; a reply to a mail with no HTML part starts in plain
-   text. *Recommended.*
-   B. Always formatted; plain by hand only.
-   C. A setting per account.
+## Choices, confirmed
+
+The maintainer's answers, 2026-11-29:
+
+1. **A signature for each address**; an alias without its own takes
+   the account's (section 2.1).
+2. **In the composer, a block under the text**, drawn as sent, ✕ for
+   this mail, swapped when De changes; #151's plain signature moves
+   there too (section 2.6).
+3. **A signature changed on Gmail**: he takes it again by hand (section
+   2.2).
+4. **The aliases**: found in Envoyés and ticked by him; one typed by
+   hand is checked by a mail he sends himself from it (section 3.1).
+5. **Aliases at another provider** (not gmail.com, not his Google
+   domain): **not offered at all**, neither in De nor in the settings
+   (section 3.1).
+6. **The formats**: bold, italic, bulleted and numbered lists, links,
+   quotes, **plus underline and a text colour**; the spec picks the
+   palette (section 4.1); the plain part drops colour.
+7. **The editor**: iced's `text_editor`, the formats kept beside the
+   text, after the half-day spike (section 4.2).
+8. **A new mail starts formatted**; a reply to a mail with no HTML part
+   starts in plain text; plain text stays possible for each mail
+   (section 4.3).
