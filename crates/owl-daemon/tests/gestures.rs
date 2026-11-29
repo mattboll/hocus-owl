@@ -99,6 +99,7 @@ fn set_agents_do(agents_do: Option<AgentsDo>, archive_folder: Option<&str>) -> R
         smtp: None,
         smtp_tls: None,
         user: None,
+        addresses: None,
     }
 }
 

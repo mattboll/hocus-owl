@@ -555,6 +555,28 @@ impl Store {
         Ok(last_seq(&self.db)?)
     }
 
+    /// The user's De changed (richer-writing.md section 3.2): the draft's
+    /// From, and whether that address's signature goes under the text,
+    /// committed before the answer.
+    pub fn set_draft_from(
+        &mut self,
+        draft: DraftId,
+        from: &Person,
+        signed: bool,
+    ) -> Result<i64, DraftError> {
+        let tx = self
+            .db
+            .transaction()
+            .map_err(StoreError::sqlite("starting a draft's From"))?;
+        live(&tx, draft)?;
+        if write_from(&tx, draft, from, signed)? {
+            add_draft_change(&tx, ChangeKind::Draft, draft, None)?;
+        }
+        tx.commit()
+            .map_err(StoreError::sqlite("committing a draft's From"))?;
+        Ok(last_seq(&self.db)?)
+    }
+
     /// An agent's `update_draft`: its own draft, until the user took it
     /// over; the fields saved and their upload recorded, the one waiting
     /// cancelled.
@@ -1059,6 +1081,26 @@ fn write_fields(
             ],
         )
         .map_err(StoreError::sqlite("saving a draft"))?;
+    Ok(changed > 0)
+}
+
+/// The draft's From, when another: `true` when it changed.
+fn write_from(
+    tx: &Transaction<'_>,
+    draft: DraftId,
+    from: &Person,
+    signed: bool,
+) -> Result<bool, StoreError> {
+    let changed = tx
+        .execute(
+            "UPDATE drafts
+             SET from_name = ?2, from_address = ?3, signed = ?5, saved_at = ?4,
+                 changed_since_base = 1
+             WHERE id = ?1
+               AND (from_name IS NOT ?2 OR from_address IS NOT ?3 OR signed IS NOT ?5)",
+            params![draft.0, from.name, from.address, now(), signed],
+        )
+        .map_err(StoreError::sqlite("saving a draft's From"))?;
     Ok(changed > 0)
 }
 

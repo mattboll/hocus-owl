@@ -921,6 +921,7 @@ impl Window {
     pub(super) fn close(&mut self, why: &'static str) -> Task<Message> {
         tracing::info!(why, "the window closes");
         let cx = composer::Ctx {
+            account: None,
             lang: self.lang,
             client: self.link.client(),
             store: None,

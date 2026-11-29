@@ -103,6 +103,7 @@ fn requests() -> Vec<Request> {
             smtp: None,
             smtp_tls: None,
             user: None,
+            addresses: None,
         },
         // Sprint 9's: "Modifier les serveurs" (opening.md section 3.3).
         Request::SetAccount {
@@ -120,6 +121,7 @@ fn requests() -> Vec<Request> {
             smtp: Some(String::new()),
             smtp_tls: None,
             user: Some("tresorier@club.example".to_owned()),
+            addresses: None,
         },
         // Sprint 6's (triage.md, section 12).
         Request::Gesture {
@@ -168,6 +170,7 @@ fn requests() -> Vec<Request> {
             smtp: None,
             smtp_tls: None,
             user: None,
+            addresses: None,
         },
         Request::RemoveAccount {
             account: account("perso"),
@@ -453,6 +456,8 @@ fn every_server_line_reads_back() {
             hold_ms: Some(10_000),
             words: None,
             sent_copy: Some(owl_types::SentCopy::Pending),
+            from: None,
+            copy_from: None,
         }))),
         ServerLine::Event(Event::Show {
             account: None,

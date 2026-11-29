@@ -83,6 +83,8 @@ impl Settings {
                     .on_input(move |n| on(Msg::Name(n)))
                     .on_submit(on(Msg::SubmitName)),
             )
+            .push(self.addresses_part(look, lang, &see.around.clock, settings))
+            .push_maybe(self.refused(looks, Part::Addresses))
             .push(
                 ui::field(look, words::DISPLAY_NAME.get(lang), &self.display_name)
                     .id(ids::display_name())

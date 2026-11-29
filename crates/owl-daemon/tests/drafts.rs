@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 use owl_bench::{
     Act, FakeGoa, Gmail, GoaAccount, Locale, PASSWORD, Proxy, Smtp, SmtpSetup, SmtpTls, Step, USER,
 };
-use owl_config::{Presence, SignInMethod};
+use owl_config::{AddressState, Presence, SendAddress, SignInMethod};
 use owl_link::{
     CallError, Client, DraftFieldsLine, Event, OutboxAction, Person, Problem, RecordState, Request,
     ServerLine, SyncState,
@@ -36,6 +36,9 @@ pub(crate) const IDENTITY: &str = "_Ada.Lovelace@gmail.com";
 pub(crate) const GOA_ID: &str = "account_1763000000_0";
 pub(crate) const BOB: &str = "bob@example.org";
 /// Envoyer's undo delay, which the background process does not shorten.
+/// An alias at Google's domain, with its own signature (CONT-36).
+const CONTACT: &str = "_ada.contact@gmail.com";
+const CONTACT_SIGNATURE: &str = "Le contact d'Ada";
 const HOLD: Duration = Duration::from_secs(10);
 const PATIENCE: Duration = Duration::from_secs(90);
 
@@ -829,6 +832,14 @@ async fn a_send_held_cancelled_then_sent_once_with_its_events_in_order() {
             smtp: None,
             smtp_tls: None,
             user: None,
+            // An alias with its own signature: De switches to it below.
+            addresses: Some(vec![SendAddress {
+                address: CONTACT.to_owned(),
+                name: "Ada, contact".to_owned(),
+                signature: CONTACT_SIGNATURE.to_owned(),
+                default: false,
+                state: AddressState::Offered,
+            }]),
         })
         .await
         .unwrap();
@@ -888,6 +899,26 @@ async fn a_send_held_cancelled_then_sent_once_with_its_events_in_order() {
         ),
         (false, typed.as_str(), true)
     );
+    // CONT-36: De switched to the alias and back, its block swapped each
+    // time and the draft saved with it: one signature when it goes, the
+    // account's.
+    for (from, signature) in [
+        (CONTACT, CONTACT_SIGNATURE),
+        (ADDRESS, "Ada\nLovelace & Co"),
+    ] {
+        let switched = window
+            .call(Request::DraftFrom {
+                account: account.clone(),
+                draft,
+                from: from.to_owned(),
+            })
+            .await
+            .unwrap();
+        assert_eq!(switched["from"]["address"], from, "{switched}");
+        assert_eq!(switched["signature"], signature, "{switched}");
+        assert_eq!(switched["signed"], true, "{switched}");
+        assert_eq!(switched["text"], typed.as_str(), "{switched}");
+    }
     said_until(&window, &mut said, |s| {
         s.contains(&Said::Draft(d, DraftState::Open))
     })
@@ -1013,6 +1044,7 @@ async fn a_send_held_cancelled_then_sent_once_with_its_events_in_order() {
     };
     let shown = &sent.visible_text;
     assert_eq!(shown.matches("Lovelace & Co").count(), 1, "{shown}");
+    assert!(!shown.contains(CONTACT_SIGNATURE), "{shown}");
     let (typed_at, signed_at, quoted_at) = (
         shown.find("Le point de la semaine.").unwrap(),
         shown.find("Lovelace & Co").unwrap(),

@@ -107,6 +107,12 @@ pub struct Store {
 }
 
 impl Store {
+    /// [`crate::Reader::sent_from`], on the writer: a reply to all leaves
+    /// every address Gmail sent his mail from out (CONT-03).
+    pub fn sent_from(&self, own: &str) -> Result<Vec<crate::SentFrom>, StoreError> {
+        crate::people::sent_from(&self.db, own)
+    }
+
     /// Opens the store of `account` in `dir`, making it if needed:
     /// migrated, then recovered, before any write.
     pub fn open(dir: &Path, account: &AccountId, options: Options) -> Result<Store, OpenError> {

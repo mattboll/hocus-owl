@@ -282,6 +282,22 @@ impl Client {
         .await
     }
 
+    /// De changed: the draft goes from `from`, its signature swapped
+    /// (richer-writing.md section 3.2).
+    pub async fn draft_from(
+        &self,
+        account: AccountId,
+        draft: DraftId,
+        from: String,
+    ) -> Result<DraftAnswer, CallError> {
+        self.typed(Request::DraftFrom {
+            account,
+            draft,
+            from,
+        })
+        .await
+    }
+
     pub async fn draft_attach(
         &self,
         account: AccountId,

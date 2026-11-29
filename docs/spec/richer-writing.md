@@ -387,6 +387,35 @@ not configuration: the reader query computes it when the settings open.
 - The window: the picker's menu, keys (↑ ↓ ↵, Échap) and accessible
   names; `shots::` both themes and languages.
 
+### 3.7 As built
+
+- **The copy's From** is read by the look in All Mail itself (`UID
+  FETCH` of the found copy's `From` header), kept on the outbox entry
+  (store schema v17, `outbox.copy_from`), and carried by its `sent`
+  event: Gmail's Sent is a label the catch-up may not look at for a
+  while, so waiting for it to store the copy left a typed alias
+  `checking`.
+- **The addresses** go with `set_account`'s `addresses` (the whole
+  list), kept before the rest of the change, as its servers are: a
+  refusal keeps nothing. De's change is its own request, `draft_from`
+  (the draft saved from that address, its signature answered), since
+  the composer's block must be swapped at once.
+- **De's order**: its own address, then the aliases as the background
+  process keeps them, those found in Envoyés by how many mails Gmail
+  sent from each when he last set the list, those typed after.
+- **"reçu ici"** comes with `draft_open`'s answer (`received`), not
+  kept, as `why`: a reply opened again has none.
+- **The settings' list** ("Tes adresses", in "Régler <compte>" above
+  "Nom affiché"): its own address, those kept, then those found and not
+  kept. "Proposer" on keeps a found address with its newest name; off
+  forgets it, its name and signature with it. Only an address kept can
+  be picked: "Nom affiché" and the signature below are then its own
+  (empty in the configuration while they are the account's, so that
+  they follow it). "Vérifier en t'envoyant un mail" keeps it `checking`,
+  then closes the sheet on a new message from it to the account's own.
+  An address at another provider is refused in the window, before any
+  request.
+
 ## 4. Rich text in the mails written (#104)
 
 ### 4.1 The formats

@@ -206,6 +206,60 @@ pub(crate) fn sent_by_gmail(
     Ok(rows)
 }
 
+/// An address Gmail sent the account's mail from (richer-writing.md
+/// section 3.1): what the settings list, and what a reply to all leaves
+/// out.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SentFrom {
+    /// Lower case.
+    pub address: String,
+    /// The newest mail's display name.
+    pub name: Option<String>,
+    pub count: u32,
+    /// The newest mail's date, seconds since the epoch.
+    pub newest: i64,
+}
+
+/// What [`crate::Reader::sent_from`] reads: the From addresses of the
+/// mails in Sent that Gmail itself wrote (Message-ID `@mail.gmail.com`),
+/// other than `own`, the most used first. Gmail rewrites a From it does
+/// not accept to the account's, so each was accepted at its mail's time;
+/// ours carry our own Message-ID, never Gmail's, and are never taken.
+pub(crate) fn sent_from(db: &Connection, own: &str) -> Result<Vec<SentFrom>, StoreError> {
+    let err = |e| StoreError::sqlite("reading the addresses Gmail sent from")(e);
+    // SQLite gives a bare column the row of max()'s: the newest name.
+    let mut statement = db
+        .prepare_cached(
+            "SELECT lower(f.address), f.name, count(*), max(coalesce(m.date, m.internal_date))
+             FROM addresses f JOIN messages m ON m.id = f.message
+             WHERE f.role = 'from' AND m.draft = 0 AND m.state != 'damaged'
+               AND rtrim(lower(m.message_id), '>') LIKE '%@mail.gmail.com'
+               AND (EXISTS (SELECT 1 FROM labels g WHERE g.message = m.id AND g.label = '\\Sent')
+                 OR EXISTS (SELECT 1 FROM locations l JOIN mailboxes b ON b.id = l.mailbox
+                            WHERE l.message = m.id AND b.special_use = '\\Sent'))
+             GROUP BY lower(f.address)
+             ORDER BY count(*) DESC, lower(f.address)",
+        )
+        .map_err(err)?;
+    let rows: Vec<SentFrom> = statement
+        .query_map([], |r| {
+            Ok(SentFrom {
+                address: r.get(0)?,
+                name: r
+                    .get::<_, Option<String>>(1)?
+                    .filter(|n| !n.trim().is_empty()),
+                count: r.get(2)?,
+                newest: r.get(3)?,
+            })
+        })
+        .and_then(|rows| rows.collect())
+        .map_err(err)?;
+    Ok(rows
+        .into_iter()
+        .filter(|f| !owl_types::same_identity(&f.address, own))
+        .collect())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

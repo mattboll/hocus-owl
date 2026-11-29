@@ -15,6 +15,7 @@
 mod described;
 mod elsewhere;
 mod people;
+mod sender;
 mod view;
 
 pub use elsewhere::By;
@@ -48,6 +49,9 @@ pub const PACE: Duration = Duration::from_secs(1);
 /// (writing.md section 8) open it with [`Msg::Open`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Open {
+    /// De set to this address once open: "Vérifier en t'envoyant un
+    /// mail" (richer-writing.md section 3.1).
+    pub from: Option<String>,
     pub account: AccountId,
     pub mode: DraftMode,
     pub conversation: Option<ConversationId>,
@@ -70,6 +74,7 @@ impl Open {
             draft: None,
             mailto: None,
             pick: false,
+            from: None,
         }
     }
 
@@ -79,6 +84,7 @@ impl Open {
         Open {
             mailto: Some(link),
             pick,
+            from: None,
             ..Open::new(account)
         }
     }
@@ -362,6 +368,20 @@ pub enum Msg {
     PressFocused,
     /// The pointer pressed: the focus Tab gave a button goes.
     Pointer,
+    /// An address chosen in De's menu (richer-writing.md section 3.2).
+    FromAddress(String),
+    FromChanged {
+        draft: i64,
+        answer: Result<Box<DraftAnswer>, Problem>,
+    },
+    /// What Gmail sent the account's mail from, read for a draft whose
+    /// From is not offered.
+    Found {
+        draft: i64,
+        found: Vec<String>,
+    },
+    /// "La proposer": the draft's From offered from now on.
+    Propose,
     /// An answer that changes nothing here; a refusal logged.
     Done,
 }
@@ -403,6 +423,8 @@ pub enum Told {
 /// What the composer reads of the window.
 pub struct Ctx<'a> {
     pub lang: Lang,
+    /// The draft's account: De's addresses (richer-writing.md section 3).
+    pub account: Option<&'a owl_link::AccountRights>,
     pub client: Option<Arc<Client>>,
     /// The draft's account's store, for the quote.
     pub store: Option<&'a Store>,
@@ -485,6 +507,14 @@ pub struct Draft {
     pub suggested: Option<people::Suggested>,
     /// An agent's draft: its first line says who prepared it.
     pub by: Option<By>,
+    /// The addresses De offers, as the account's settings last said.
+    offered: Vec<owl_link::Person>,
+    /// De's menu among them, open: the row ↑ ↓ are on.
+    pub from_menu: Option<usize>,
+    /// The offered address the message answered was written to.
+    pub received: Option<String>,
+    /// A From the account does not offer, said in one line.
+    pub offer: Option<sender::Offer>,
 }
 
 /// The attachment check's question, for a draft.
@@ -591,7 +621,31 @@ impl Composing {
     }
 
     pub fn update(&mut self, msg: Msg, cx: &Ctx<'_>) -> (Task<Msg>, Option<Told>) {
+        let menu = match self.composer.as_mut().and_then(|c| c.draft.as_mut()) {
+            Some(draft) => {
+                draft.offered = sender::offered(cx.account);
+                draft.from_menu.is_some()
+            }
+            None => false,
+        };
         match msg {
+            // De's menu open: ↑ ↓ move in it, ↵ chooses, Échap closes it.
+            Msg::Step { down } if menu => {
+                if let Some(draft) = self.composer.as_mut().and_then(|c| c.draft.as_mut()) {
+                    draft.step_from(down);
+                }
+                (Task::none(), None)
+            }
+            Msg::PressFocused if menu => match self.draft().and_then(Draft::highlighted_address) {
+                Some(address) => self.update(Msg::FromAddress(address), cx),
+                None => (Task::none(), None),
+            },
+            Msg::Close if menu => {
+                if let Some(draft) = self.composer.as_mut().and_then(|c| c.draft.as_mut()) {
+                    draft.from_menu = None;
+                }
+                (Task::none(), None)
+            }
             Msg::Open(open) => (self.open(open, cx), None),
             Msg::Close => (self.close(cx), None),
             Msg::Discard => (self.discard(cx), None),
@@ -790,6 +844,10 @@ impl Composing {
             people: Arc::default(),
             suggested: None,
             by: None,
+            offered: sender::offered(cx.account),
+            from_menu: None,
+            received: answer.received,
+            offer: None,
         };
         // A new message starts at its recipients, an answer at its text.
         let focus = if draft.mode == DraftMode::New && draft.recipients[0].is_empty() {
@@ -800,9 +858,21 @@ impl Composing {
         let read = read(cx.store, &draft);
         let server = elsewhere::read_server(cx.store, draft.id);
         let people = people::read(cx.store, draft.id.0, draft.from.address.clone());
+        let mut draft = draft;
+        let checked = match composer.open.from.clone() {
+            // "Vérifier en t'envoyant un mail": from the alias checked.
+            Some(from) => draft.send_from(&composer.account, from, cx),
+            None => draft.check_from(cx),
+        };
         composer.draft = Some(draft);
         (
-            Task::batch([read, server, people, iced::widget::operation::focus(focus)]),
+            Task::batch([
+                read,
+                server,
+                people,
+                checked,
+                iced::widget::operation::focus(focus),
+            ]),
             None,
         )
     }
@@ -1058,11 +1128,33 @@ impl Composer {
                 }
             }
             Msg::FromMenu => {
-                if let Some(link) = &mut draft.link {
+                if let Some(link) = draft.link.as_mut().filter(|l| l.sender.picks()) {
                     link.sender = link.sender.toggled();
+                    Task::none()
+                } else if draft.picks_address() || draft.from_menu.is_some() {
+                    draft.toggle_from_menu()
+                } else {
+                    Task::none()
+                }
+            }
+            Msg::FromAddress(address) => {
+                draft.focused = Some(Spot::From);
+                draft.send_from(&account, address, cx)
+            }
+            Msg::FromChanged { draft: id, answer } if id == draft.id.0 => {
+                match answer {
+                    Ok(answer) => draft.took_from(*answer),
+                    Err(problem) => {
+                        tracing::warn!(code = %problem.code, "De was not changed");
+                        draft.said = Some(crate::words::refusal(cx.lang, &problem).to_owned());
+                    }
                 }
                 Task::none()
             }
+            Msg::Found { draft: id, found } if id == draft.id.0 => {
+                draft.found(&account, &found, cx)
+            }
+            Msg::Propose => draft.propose(&account, cx),
             Msg::CcBcc => {
                 draft.cc_bcc = true;
                 iced::widget::operation::focus(Line::Cc.id())
@@ -1302,7 +1394,7 @@ impl Draft {
     /// The places Tab goes through now, in order.
     pub fn spots(&self, lang: Lang) -> Vec<Spot> {
         let mut spots = Vec::new();
-        if self.link.as_ref().is_some_and(|l| l.sender.picks()) {
+        if self.link.as_ref().is_some_and(|l| l.sender.picks()) || self.picks_address() {
             spots.push(Spot::From);
         }
         spots.extend(

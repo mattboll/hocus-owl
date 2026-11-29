@@ -1346,6 +1346,96 @@ mod settings {
             }
         }
     }
+
+    /// Travail's addresses (richer-writing.md section 3), beside the
+    /// mockup's "Au Sprint 10", scenario 43, "Les adresses de Travail":
+    /// contact@ found in Envoyés and offered, factures@ typed and offered,
+    /// projets@ found and not; then factures@ picked, its name and its own
+    /// signature; an address at another provider refused as typed.
+    #[test]
+    #[ignore = "the maintainer's screenshots: OWL_SHOTS=<folder> … --run-ignored only"]
+    fn the_account_s_addresses() {
+        use owl_config::{AddressState, SendAddress};
+        use owl_store::SentFrom;
+
+        let dir = shots();
+        let alias = |address: &str, name: &str, signature: &str| SendAddress {
+            address: address.to_owned(),
+            name: name.to_owned(),
+            signature: signature.to_owned(),
+            default: false,
+            state: AddressState::Offered,
+        };
+        let found = vec![
+            SentFrom {
+                address: "contact@ondine.example".to_owned(),
+                name: Some("Ondine, studio web".to_owned()),
+                count: 412,
+                newest: 1_795_797_600,
+            },
+            SentFrom {
+                address: "projets@ondine.example".to_owned(),
+                name: Some("Alex Martin".to_owned()),
+                count: 3,
+                newest: 1_710_410_400,
+            },
+        ];
+        for scheme in [Scheme::Light, Scheme::Dark] {
+            for lang in Lang::ALL {
+                let suffix = format!("{}-{}", scheme_name(scheme), lang.code());
+                let shot = |name: &str, window: &Window| {
+                    shoot(
+                        &dir,
+                        &format!("settings-{name}-{suffix}"),
+                        SIZE,
+                        window.look(),
+                        window.view(),
+                    );
+                };
+                let mut w = window(lang, scheme, true);
+                told(&mut w, true, |a| {
+                    let settings = of(a, "travail").settings.as_mut().unwrap();
+                    settings.display_name = "Alex Martin".to_owned();
+                    settings.signature =
+                        "Alex Martin\nOndine · direction technique\n06 00 00 00 00".to_owned();
+                    settings.addresses = vec![
+                        alias("contact@ondine.example", "Ondine, studio web", ""),
+                        alias(
+                            "factures@ondine.example",
+                            "Ondine, facturation",
+                            "Ondine, facturation\nfactures@ondine.example · 02 40 00 00 00",
+                        ),
+                    ];
+                });
+                open(&mut w, "travail");
+                answer(&mut w, Answer::FoundAliases(id("travail"), found.clone()));
+                shot("addresses", &w);
+
+                sheet(
+                    &mut w,
+                    Msg::Settings(settings::Msg::PickAddress(
+                        "factures@ondine.example".to_owned(),
+                    )),
+                );
+                shot("address-signature", &w);
+                sheet(
+                    &mut w,
+                    Msg::Settings(settings::Msg::PickAddress(
+                        "contact@ondine.example".to_owned(),
+                    )),
+                );
+                shot("address-same-signature", &w);
+
+                sheet(&mut w, Msg::Settings(settings::Msg::AddAddress));
+                sheet(
+                    &mut w,
+                    Msg::Settings(settings::Msg::NewAddress("devis@autre.example".to_owned())),
+                );
+                sheet(&mut w, Msg::Settings(settings::Msg::KeepAddress));
+                shot("address-refused", &w);
+            }
+        }
+    }
 }
 
 #[tokio::test]
@@ -3138,6 +3228,8 @@ async fn the_places_of_writing() {
                         hold_ms: (state == OutboxState::Held).then_some(10_000),
                         words: words.map(str::to_owned),
                         sent_copy: None,
+                        from: None,
+                        copy_from: None,
                     },
                 )))))
             };
@@ -3386,6 +3478,8 @@ async fn what_a_notification_opens() {
                         state: OutboxState::Rejected,
                         hold_ms: None,
                         sent_copy: None,
+                        from: None,
+                        copy_from: None,
                         words: Some(
                             "550 5.1.1 The email account that you tried to reach does not exist."
                                 .to_owned(),
@@ -4027,6 +4121,8 @@ async fn the_outbox_on_a_plain_server() {
                         hold_ms: None,
                         words: words.map(str::to_owned),
                         sent_copy: Some(copy),
+                        from: None,
+                        copy_from: None,
                     },
                 )))))
             };
@@ -4387,6 +4483,108 @@ async fn the_signature() {
             assert!(!w.window.composer().draft().unwrap().signed);
             w.update(Message::Composer(composer::Msg::Undo));
             assert!(w.window.composer().draft().unwrap().signed);
+        }
+    }
+}
+
+/// De among Travail's addresses (richer-writing.md section 3.2), beside
+/// the mockup's "Au Sprint 10", scenario 43: Gérard's mail answered from
+/// contact@, the address it was written to, the menu open on it ("reçu
+/// ici"); then factures@ chosen, its name and signature swapped.
+#[tokio::test]
+#[ignore = "the maintainer's screenshots: OWL_SHOTS=<folder> … --run-ignored only"]
+async fn de_among_the_account_s_addresses() {
+    use std::time::Duration;
+
+    use owl_types::DraftMode;
+    use owl_window::composer::{Msg, Open};
+    use owl_window::list::{self, Spot};
+
+    use crate::common::{accounts_with, alias_name, linked_in, new_draft, with_aliases};
+    use crate::composer::{Pump, conversation_of, mail, person};
+
+    let dir = shots();
+    for scheme in [Scheme::Light, Scheme::Dark] {
+        for lang in Lang::ALL {
+            let suffix = format!("{}-{}", scheme_name(scheme), lang.code());
+            let bench = Bench::new();
+            bench.configure_world();
+            let ids = bench.seed_world("travail", "alex.martin@ondine.example");
+            let names: Vec<(String, owl_types::LocalId)> =
+                owl_bench::fixture_messages("world/travail")
+                    .iter()
+                    .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
+                    .zip(ids)
+                    .collect();
+            let (mut window, fake, _link) = linked_in(
+                &bench,
+                lang,
+                scheme,
+                owl_window::desktop::Desktop::none(),
+                vec![(id("travail"), up_to_date())],
+                owl_window::clock::Clock::mockup(),
+            )
+            .await;
+            let task = window.update(Message::Link(LinkEvent::Event(Box::new(accounts_with(
+                |a| with_aliases(a),
+            )))));
+            run(&mut window, task).await;
+            let mut pump = Pump::new();
+            let look = window.look();
+            let quiet = Duration::from_millis(300);
+
+            let lenoir = mail(&names, "inbox-01-");
+            let conversation = conversation_of(&window, lenoir).await;
+            pump.send(
+                &mut window,
+                Message::List(list::Message::Press(Spot::Conversation(conversation))),
+            );
+            pump.settle(&mut window, quiet).await;
+            let contact = "contact@ondine.example";
+            let mut answer = new_draft(DraftMode::Reply);
+            answer.conversation = Some(conversation);
+            answer.answered = Some(lenoir);
+            answer.from = person(alias_name(contact), contact);
+            answer.received = Some(contact.to_owned());
+            answer.fields.to = vec![person(
+                "Gérard Lenoir",
+                "gerard.lenoir@verrieres-lenoir.example",
+            )];
+            answer.fields.subject = "Re: Devis refonte du site".to_owned();
+            answer.fields.text = say(lang, "Bonjour Gérard,", "Hello Gérard,");
+            answer.fields.signed = true;
+            answer.signature = format!("{}\nOndine, studio web", alias_name(contact));
+            fake.open_as(answer);
+            pump.send(
+                &mut window,
+                Message::Composer(Msg::Open(Open::reply(
+                    id("travail"),
+                    conversation,
+                    Some(lenoir),
+                ))),
+            );
+            pump.settle(&mut window, quiet).await;
+            pump.send(&mut window, Message::Composer(Msg::FromMenu));
+            pump.settle(&mut window, quiet).await;
+            shoot(
+                &dir,
+                &format!("de-menu-{suffix}"),
+                (1280.0, 900.0),
+                look,
+                window.view(),
+            );
+            pump.send(
+                &mut window,
+                Message::Composer(Msg::FromAddress("factures@ondine.example".to_owned())),
+            );
+            pump.settle(&mut window, quiet).await;
+            shoot(
+                &dir,
+                &format!("de-chosen-{suffix}"),
+                (1280.0, 900.0),
+                look,
+                window.view(),
+            );
         }
     }
 }

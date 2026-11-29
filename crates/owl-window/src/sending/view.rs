@@ -201,7 +201,13 @@ impl Sending {
                 if bar.sent_copy == Some(SentCopy::Appended) && !bar.to.is_empty() {
                     line = said::to_copied(lang, &bar.to);
                 }
-                (Tone::Sent, said::sent(lang, time))
+                match &bar.rewritten {
+                    Some((copy, alias)) => (
+                        Tone::Unsure,
+                        said::sent_rewritten(lang, said::SentRewritten { alias, copy }),
+                    ),
+                    None => (Tone::Sent, said::sent(lang, time)),
+                }
             }
         };
         Said {

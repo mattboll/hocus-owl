@@ -112,9 +112,61 @@ pub fn is_mailto(link: &str) -> bool {
         .is_some_and(|scheme| scheme.eq_ignore_ascii_case("mailto:"))
 }
 
+/// Whether Gmail may send from `alias` for the account at `account`
+/// (richer-writing.md section 3.1, choice 5): on a gmail.com account, an
+/// address at `gmail.com` or `googlemail.com`; on a Google Workspace
+/// account, one at the account's own domain. Gmail stops sending from
+/// other providers' addresses in January 2027.
+pub fn google_send_as(account: &str, alias: &str) -> bool {
+    fn domain(address: &str) -> Option<String> {
+        address
+            .trim()
+            .rsplit_once('@')
+            .map(|(_, d)| d.to_ascii_lowercase())
+    }
+    let (Some(own), Some(other)) = (domain(account), domain(alias)) else {
+        return false;
+    };
+    if !valid(alias.trim()) {
+        return false;
+    }
+    let consumer = |d: &str| d == "gmail.com" || d == "googlemail.com";
+    if consumer(&own) {
+        consumer(&other)
+    } else {
+        other == own
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn google_send_as_keeps_to_google_s_domains() {
+        assert!(google_send_as(
+            "_alexmartin@gmail.com",
+            "_alex.factures@googlemail.com"
+        ));
+        assert!(google_send_as(
+            "_alexmartin@gmail.com",
+            "_alex.martin@gmail.com"
+        ));
+        assert!(!google_send_as(
+            "_alexmartin@gmail.com",
+            "alex@ondine.example"
+        ));
+        assert!(google_send_as(
+            "alex@ondine.example",
+            "contact@Ondine.example"
+        ));
+        assert!(!google_send_as(
+            "alex@ondine.example",
+            "contact@other.example"
+        ));
+        assert!(!google_send_as("alex@ondine.example", "_contact@gmail.com"));
+        assert!(!google_send_as("alex@ondine.example", "not an address"));
+    }
 
     #[test]
     fn addresses_that_parse() {

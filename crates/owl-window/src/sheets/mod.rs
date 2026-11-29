@@ -43,6 +43,7 @@ use crate::ui::motion::Pose;
 
 pub use add::Add;
 use asked::asked;
+pub(crate) use asked::set_addresses;
 use parts::{
     button_described, colours, colours_described, field_described, note_described, presences,
     presences_described,
@@ -141,6 +142,9 @@ pub enum Answer {
     Counted(AccountId, AgentsApart, Option<ApartCounts>),
     /// A plain server's folders as its store lists them.
     Folders(AccountId, Folders),
+    /// What Gmail sent the account's mail from, at Google's domains, read
+    /// from its store (richer-writing.md section 3.1).
+    FoundAliases(AccountId, Vec<owl_store::SentFrom>),
 }
 
 /// A plain server's folders hocus-owl puts mail in, as its store last
@@ -180,6 +184,9 @@ pub enum Setting {
         smtp_tls: Option<SmtpTls>,
         user: String,
     },
+    /// The account's other addresses, the whole list (richer-writing.md
+    /// section 3.5).
+    Addresses(Vec<owl_config::SendAddress>),
 }
 
 /// What a sheet asks of the background process.
@@ -283,6 +290,12 @@ pub enum Effect {
     },
     /// The file chooser, for a signature's image or HTML.
     ChooseSignatureFile(SignatureFile),
+    /// What Gmail sent the account's mail from, other than its own
+    /// address (the second), read from its store.
+    FoundAliases(AccountId, String),
+    /// The sheet closes on a new message: "Vérifier en t'envoyant un
+    /// mail" (richer-writing.md section 3.1).
+    Write(Box<crate::composer::Open>),
     Many(Vec<Effect>),
 }
 
@@ -693,6 +706,32 @@ impl Sheets {
                 self.told = Some((words, line));
                 Task::none()
             }
+            Effect::FoundAliases(account, own) => {
+                let Some(Ok(store)) = ctx.stores.get(&account) else {
+                    return Task::none();
+                };
+                let store = store.clone();
+                Task::perform(
+                    async move {
+                        let found = store
+                            .try_read(move |r| r.found_aliases(&own))
+                            .await
+                            .inspect_err(|e| {
+                                tracing::warn!(error = %e, "reading the addresses Gmail sent from");
+                            })
+                            .unwrap_or_default();
+                        (account, found)
+                    },
+                    move |(account, found)| {
+                        let found = Answer::FoundAliases(account, found);
+                        Message::Sheet(Msg::Answer(n, Box::new(found)))
+                    },
+                )
+            }
+            Effect::Write(open) => {
+                self.open = None;
+                Task::done(Message::Composer(crate::composer::Msg::Open(*open)))
+            }
             Effect::ReadSignature(account, address) => {
                 let dir = ctx.paths.store_dir(&account);
                 Task::perform(crate::signed::kept(dir, address.clone()), move |kept| {
@@ -943,6 +982,10 @@ pub mod ids {
 
     pub fn display_name() -> Id {
         Id::new("settings-display-name")
+    }
+
+    pub fn new_address() -> Id {
+        Id::new("settings-new-address")
     }
 
     pub fn signature() -> Id {

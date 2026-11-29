@@ -884,6 +884,8 @@ fn outbox_event(account: &AccountId, entry: &owl_store::OutboxEntry) -> OutboxEv
         hold_ms: (entry.state == OutboxState::Held).then(crate::drafts::hold_ms),
         words: entry.words.clone(),
         sent_copy: Some(entry.sent_copy),
+        from: Some(entry.from.clone()),
+        copy_from: entry.copy_from.clone(),
     }
 }
 

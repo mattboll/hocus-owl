@@ -45,6 +45,9 @@ pub(crate) struct Change {
     pub signature: Option<String>,
     /// "Modifier les serveurs": tried before they are kept.
     pub servers: crate::servers::Servers,
+    /// The account's other addresses, the whole list (richer-writing.md
+    /// section 3).
+    pub addresses: Option<Vec<owl_config::SendAddress>>,
 }
 
 /// `set_account`.
@@ -59,6 +62,9 @@ pub(crate) async fn set_account(
     if change.servers.asked() {
         // Tried, then kept, before the rest: a refusal keeps nothing.
         crate::servers::set_servers(daemon, peer, id, change.servers).await?;
+    }
+    if let Some(addresses) = change.addresses {
+        crate::send_as::set_addresses(daemon, id, addresses).await?;
     }
     let archive_folder = change
         .archive_folder

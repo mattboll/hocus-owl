@@ -38,10 +38,14 @@ fn bad(words: impl Into<String>) -> Problem {
     Problem::new(code::BAD_REQUEST, words)
 }
 
-/// The account's own address (an alias's after #103), lower case.
+/// The account's own address or one of its aliases', lower case.
 fn own_address(settings: &owl_config::Account, address: &str) -> Result<String, Problem> {
     let address = address.trim().to_lowercase();
-    if address != settings.address.trim().to_lowercase() {
+    let alias = settings
+        .addresses
+        .iter()
+        .any(|a| a.address.eq_ignore_ascii_case(&address));
+    if address != settings.address.trim().to_lowercase() && !alias {
         return Err(bad(format!(
             "{address} is not an address {} sends from.",
             settings.name
@@ -210,9 +214,10 @@ pub(crate) async fn set_signature(
         given.push((image.src, from));
     }
     let name = allowed.name.clone();
+    let at = address.clone();
     let kept = writer
         .run(move |store| {
-            let dir = super::dir(store.dir(), &address);
+            let dir = super::dir(store.dir(), &at);
             let Some(html) = html else {
                 super::forget(&dir).map_err(|e| Refused::Disk(e.to_string()))?;
                 return Ok((None, 0));
@@ -240,13 +245,22 @@ pub(crate) async fn set_signature(
         Some(plain) => {
             daemon
                 .configure_account(id, |entry| {
-                    entry.signature = plain.clone();
+                    match entry
+                        .addresses
+                        .iter_mut()
+                        .find(|a| a.address.eq_ignore_ascii_case(&address))
+                    {
+                        Some(alias) => alias.signature = plain.clone(),
+                        None => entry.signature = plain.clone(),
+                    }
                     Ok(())
                 })
                 .await?;
             plain
         }
-        None => crate::drafts::plain_signature(daemon, id),
+        None => crate::drafts::plain_signature(daemon, id)
+            .of(&address)
+            .to_owned(),
     };
     answer(SignatureKeptAnswer { text, images })
 }

@@ -74,7 +74,7 @@ type Pasted = Result<Cleaned, usize>;
 
 /// The signature's part of the sheet.
 pub(super) struct Sig {
-    /// The address set: the account's (its aliases come with #103).
+    /// The address set: the account's own or an alias's.
     address: String,
     /// What the account's folder keeps for it: `None` until read,
     /// `Some(None)` for a text signature.
@@ -95,8 +95,13 @@ pub(super) struct Sig {
 
 impl Sig {
     pub(super) fn new(settings: &AccountSettings) -> Sig {
+        Sig::of(settings.address.trim().to_lowercase())
+    }
+
+    /// The signature of `address`, lower case, not read yet.
+    pub(super) fn of(address: String) -> Sig {
         Sig {
-            address: settings.address.trim().to_lowercase(),
+            address,
             kept: None,
             theme: None,
             plain: false,
@@ -386,12 +391,14 @@ impl Settings {
     ) -> Element<'a, Message> {
         let sig = &self.sig;
         let rich = sig.kept.as_ref().and_then(|k| k.as_ref());
-        let kind = match rich {
-            None => words::SIG_KIND_TEXT.get(lang),
+        let same = rich.is_none() && super::addresses::signs_as_account(settings, &sig.address);
+        let kind: String = match rich {
+            None if same => words::sig_same_as(lang, settings.address.trim()),
+            None => words::SIG_KIND_TEXT.get(lang).to_owned(),
             Some(kept) if !kept.images.is_empty() && !kept.html.contains("<table") => {
-                words::SIG_KIND_IMAGE.get(lang)
+                words::SIG_KIND_IMAGE.get(lang).to_owned()
             }
-            Some(_) => words::SIG_KIND_HTML.get(lang),
+            Some(_) => words::SIG_KIND_HTML.get(lang).to_owned(),
         };
         let t = look.t;
         let mut head = row![
@@ -399,10 +406,7 @@ impl Settings {
                 .size(13.0)
                 .font(fonts::MANROPE_BOLD)
                 .color(t.text),
-            text(kind.to_owned())
-                .size(12.0)
-                .font(fonts::MANROPE)
-                .color(t.faint),
+            text(kind).size(12.0).font(fonts::MANROPE).color(t.faint),
             iced::widget::Space::new().width(Length::Fill),
         ]
         .spacing(10)
@@ -412,7 +416,8 @@ impl Settings {
             Some(_) => {
                 head = head.push(themes(look, lang, sig.theme.unwrap_or(window)));
                 c = c.push(head).push(paper(look, asides));
-                c = c.push(plain_fold(look, lang, sig.plain, &settings.signature));
+                let plain = super::addresses::signature_of(settings, &sig.address);
+                c = c.push(plain_fold(look, lang, sig.plain, plain));
             }
             None => {
                 c = c.push(head).push(

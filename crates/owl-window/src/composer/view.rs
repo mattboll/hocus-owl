@@ -65,6 +65,9 @@ impl Draft {
             c = c.head(words::new_message(lang, cx.name()));
         }
         c = c.line(words::FROM.get(lang), self.sender(cx));
+        if let Some(line) = self.offer_line(look, lang) {
+            c = c.push(line);
+        }
         for (line, label) in [
             (Line::To, words::TO),
             (Line::Cc, words::CC),
@@ -169,6 +172,9 @@ impl Draft {
     fn sender<'a>(&'a self, cx: Cx<'a>) -> Element<'a, Msg> {
         if let Some(link) = self.link().filter(|l| l.sender.picks()) {
             return self.sender_choice(cx, link.sender == super::Sender::Menu);
+        }
+        if self.picks_address() {
+            return self.address_choice(cx);
         }
         let t = cx.look.t;
         let acc = cx.look.accent.acc;

@@ -45,7 +45,7 @@ pub use forward::forward;
 pub use mailto::{Mailto, Malformed, mailto};
 pub use original::Original;
 pub use owl_types::Limits;
-pub use reply::{Answer, Me, Replied, reply};
+pub use reply::{Answer, Me, Replied, received_at, reply};
 pub use signature::{signed, unsigned};
 
 /// The class Gmail marks its signature with, and ours: a draft's own

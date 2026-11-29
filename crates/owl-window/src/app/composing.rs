@@ -23,7 +23,9 @@ impl Window {
             _ => self.composing.get().map(|c| c.account.clone()),
         };
         let store = account.as_ref().and_then(|id| self.store(id)).cloned();
+        let rights = account.as_ref().and_then(|id| self.rights(id)).cloned();
         let cx = composer::Ctx {
+            account: rights.as_ref(),
             lang: self.lang,
             client: self.link.client(),
             store: store.as_ref(),

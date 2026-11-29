@@ -18,6 +18,7 @@ mod notify;
 mod outbox;
 mod prune;
 mod reading;
+mod send_as;
 mod session;
 mod signatures;
 mod signin;
