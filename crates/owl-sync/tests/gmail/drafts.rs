@@ -6,7 +6,7 @@
 //! version replaced, the one before in the Trash; the test label the phone
 //! gave a version carried to the one kept (the bench's Gmail layer could
 //! not try it); the phone's own version raising the conflict, answered
-//! "Garder la mienne"; Supprimer. Each ends with the wire's counts free of
+//! "Garder celle-ci"; Supprimer. Each ends with the wire's counts free of
 //! `EXPUNGE` and `CLOSE`, nothing refused.
 //!
 //! The drafts are addressed to the test account itself and never sent.
@@ -265,7 +265,7 @@ async fn a_formatted_draft_replaced_keeps_its_label_then_is_discarded() {
 }
 
 /// SYNC-13, S16: the phone replaces the version while it changed here: the
-/// next upload raises the conflict and appends nothing; "Garder la mienne"
+/// next upload raises the conflict and appends nothing; "Garder celle-ci"
 /// uploads ours and moves the phone's to the Trash.
 #[tokio::test(flavor = "current_thread")]
 #[ignore = "on the Gmail test account: OWL_TEST_GMAIL=<its address>, on purpose only"]

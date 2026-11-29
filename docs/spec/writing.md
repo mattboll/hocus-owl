@@ -482,6 +482,19 @@ draft (the copy in the Trash stays there): nothing depends on what
 Gmail does with a mail moved out of its Trash. This is the deletion
 needs §6.3 allows, in its gentlest form: nothing is deleted for good.
 
+As built (Sprint 10, #110, #186, #152): as above, on Gmail and on a
+server with MOVE, UIDPLUS, `\Drafts` and `\Trash` (any other keeps its
+drafts here); never `EXPUNGE` nor `\Deleted`. A send reads its draft's
+base in Drafts before SMTP, on the account's own session: changed
+elsewhere, the entry is cancelled and the draft is back here, marked as
+changed. An open draft unchanged here has its base read every minute
+(the phone's version taken, or the draft said gone); a closed draft is
+read at its next upload only. The star and Gmail's labels (the user's
+own) of the versions moved to the Trash are added to the one kept, never
+taken. Tried on the Gmail test account (`gmail::drafts::`): a formatted
+version read back, a label carried, the conflict raised by the phone's
+version and answered, Supprimer.
+
 ## 5. The message sent
 
 `owl-compose` builds it with **mail-builder** (Apache-2.0 OR MIT), our
@@ -614,7 +627,9 @@ held ──(the delay ends)──► queued ──► submitting ──► accep
 - **At start**, a record found `submitting` becomes `unknown`, never
   `queued` (SYNC-20).
 
-As built (MVP, 2026-11-23: Gmail only, no draft on the server):
+As built (MVP, 2026-11-23: Gmail only, no draft on the server; since
+Sprint 10, drafts go to the server as section 4's as-built note says, and
+a send first reads its draft's base there):
 
 - The sender runs for Gmail accounts only, beside the account's runner;
   its SMTP session is its own, one per message, but it looks in All Mail
@@ -858,7 +873,9 @@ now names its `draft`.
   ordinateur : le serveur ne les prend pas", as the gesture session
   found the server.
 
-As built (ticket 11, MVP: drafts on this machine only):
+As built (ticket 11, MVP: drafts on this machine only; Sprint 10 added
+the drafts written elsewhere, the agents' drafts and the conflicts to
+Brouillons, #110 and #116):
 
 - Nouveau message is not offered on a kept copy (no server to send
   from); `c` neither. `r`, `a`, `f` act on what the reader shows; `a`
@@ -1022,7 +1039,9 @@ and a held send.
 only). The undo delay is not a setting (10 seconds, confirmed).
 
 As built (MVP, 2026-11-23: drafts stay here, Gmail sends, agents write
-no draft):
+no draft; Sprint 10 added drafts on the server, `draft_choose` (the
+conflict's answer, in place of `draft_resolve`) and the agents' drafts
+below):
 
 - Not built: `draft_resolve`, `mailto`, `set_account`'s `smtp`
   (Sprint 9's servers take its place). `display-name` (empty: the address alone in `From`) and
