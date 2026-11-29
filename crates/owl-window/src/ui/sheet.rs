@@ -8,6 +8,7 @@ use iced::{Alignment, Border, Color, Element, Length, Padding, Shadow, Vector};
 use crate::fonts;
 use crate::theme::Look;
 use crate::ui::motion::moving;
+use crate::ui::wheel::wheel;
 
 pub struct Sheet<'a, Message> {
     look: Look,
@@ -20,6 +21,8 @@ pub struct Sheet<'a, Message> {
     actions: Vec<Element<'a, Message>>,
     /// Where it is as it comes, from its place (opening.md, section 6.1).
     offset: Vector,
+    /// The desktop's reduced motion: no carry after a flick.
+    still: bool,
 }
 
 pub fn sheet<'a, Message>(look: Look, title: impl Into<String>) -> Sheet<'a, Message> {
@@ -31,6 +34,7 @@ pub fn sheet<'a, Message>(look: Look, title: impl Into<String>) -> Sheet<'a, Mes
         back: None,
         actions: Vec::new(),
         offset: Vector::ZERO,
+        still: false,
     }
 }
 
@@ -66,6 +70,12 @@ impl<'a, Message: 'a> Sheet<'a, Message> {
         self
     }
 
+    /// The desktop's reduced motion: a flick does not carry the sheet on.
+    pub fn still(mut self, still: bool) -> Self {
+        self.still = still;
+        self
+    }
+
     /// A button alone at the left: "Retour".
     pub fn back(mut self, back: impl Into<Element<'a, Message>>) -> Self {
         self.back = Some(back.into());
@@ -86,24 +96,28 @@ impl<'a, Message: 'a> Sheet<'a, Message> {
         // `fadein`, not `.modal`'s).
         let backdrop = self.look.scheme.tokens().backdrop;
         let offset = self.offset;
+        let still = self.still;
         // A click on the card is the card's: only one outside it closes.
         let card = opaque(moving(self.card()).offset(offset));
         // A sheet taller than the window scrolls (the mockup's
         // `overflow: auto`).
         let mut veil = mouse_area(
             container(
-                scrollable(
-                    container(card)
-                        .width(Length::Fill)
-                        .padding(Padding {
-                            top: 20.0,
-                            right: 16.0,
-                            bottom: 16.0,
-                            left: 16.0,
-                        })
-                        .align_x(Alignment::Center),
+                wheel(
+                    scrollable(
+                        container(card)
+                            .width(Length::Fill)
+                            .padding(Padding {
+                                top: 20.0,
+                                right: 16.0,
+                                bottom: 16.0,
+                                left: 16.0,
+                            })
+                            .align_x(Alignment::Center),
+                    )
+                    .height(Length::Fill),
                 )
-                .height(Length::Fill),
+                .still(still),
             )
             .width(Length::Fill)
             .height(Length::Fill)

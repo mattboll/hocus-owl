@@ -702,14 +702,22 @@ impl Sheets {
             Some(Open::Add(add)) => add
                 .view(&see)
                 .offset(offset)
+                .still(around.still)
                 .over(under, add.closable().then_some(Message::Sheet(Msg::Close))),
-            Some(Open::Reconnect(r)) => r.view(&see).offset(offset).over(under, close),
+            Some(Open::Reconnect(r)) => r
+                .view(&see)
+                .offset(offset)
+                .still(around.still)
+                .over(under, close),
             Some(Open::Settings(s)) => match s.view(&see) {
-                Some(sheet) => sheet.offset(offset).over(under, close),
+                Some(sheet) => sheet.offset(offset).still(around.still).over(under, close),
                 // Its account gone: nothing to set.
                 None => under,
             },
-            Some(Open::Keys) => keys::view(&see).offset(offset).over(under, close),
+            Some(Open::Keys) => keys::view(&see)
+                .offset(offset)
+                .still(around.still)
+                .over(under, close),
         }
     }
 

@@ -215,6 +215,7 @@ impl List {
                 offset: viewport.absolute_offset().y,
                 height: viewport.bounds().height,
             },
+            self.motion.still,
         );
         let body = sensor(body)
             .on_show(Message::Resized)

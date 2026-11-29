@@ -52,6 +52,7 @@ impl Window {
         let page = match self.trash_sheet(sheet_look) {
             Some(sheet) => sheet
                 .offset(pose.offset())
+                .still(self.still())
                 .over(page, Some(Message::Triage(crate::triage::Msg::TrashCancel))),
             None => page,
         };
@@ -61,6 +62,7 @@ impl Window {
         {
             Some(sheet) => sheet
                 .offset(pose.offset())
+                .still(self.still())
                 .over(page, Some(Message::Reader(reader::Msg::CloseSheet))),
             None => page,
         };
@@ -310,6 +312,7 @@ impl Window {
                 picker: self
                     .picker()
                     .filter(|p| p.from != crate::later::From::Reader),
+                still: self.still(),
             };
             self.search.view(cx).map(Message::Search)
         } else {
