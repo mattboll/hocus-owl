@@ -32,15 +32,15 @@ use owl_types::{
 use crate::common::{Bench, Daemon, id};
 
 const ADDRESS: &str = "_adalovelace@gmail.com";
-const IDENTITY: &str = "_Ada.Lovelace@gmail.com";
-const GOA_ID: &str = "account_1763000000_0";
-const BOB: &str = "bob@example.org";
+pub(crate) const IDENTITY: &str = "_Ada.Lovelace@gmail.com";
+pub(crate) const GOA_ID: &str = "account_1763000000_0";
+pub(crate) const BOB: &str = "bob@example.org";
 /// Envoyer's undo delay, which the background process does not shorten.
 const HOLD: Duration = Duration::from_secs(10);
 const PATIENCE: Duration = Duration::from_secs(90);
 
 /// The daemon started with `vars`, the Gmail account added and copied.
-async fn copied(bench: &Bench, vars: &[(&str, &str)]) -> Daemon {
+pub(crate) async fn copied(bench: &Bench, vars: &[(&str, &str)]) -> Daemon {
     let daemon = bench.start_with(vars).await;
     let client = daemon.connect(Origin::Cli, None).await;
     client
@@ -98,7 +98,7 @@ fn person(address: &str) -> Person {
     }
 }
 
-fn fields(to: &str, subject: &str, text: &str) -> DraftFieldsLine {
+pub(crate) fn fields(to: &str, subject: &str, text: &str) -> DraftFieldsLine {
     DraftFieldsLine {
         to: vec![person(to)],
         subject: subject.to_owned(),
