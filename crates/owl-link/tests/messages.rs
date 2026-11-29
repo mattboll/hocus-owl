@@ -432,6 +432,7 @@ fn every_server_line_reads_back() {
             moot: 1,
             refused: 1,
             words: Some("[CANNOT] Not now".to_owned()),
+            draft: None,
         }))),
         ServerLine::Event(Event::Draft(Box::new(DraftEvent {
             account: account("travail"),
@@ -762,6 +763,7 @@ fn the_gesture_lines_read() {
                 moot: 1,
                 refused: 1,
                 words: Some("[CANNOT] Not now".to_owned()),
+                draft: None,
             }
         )))))
     );

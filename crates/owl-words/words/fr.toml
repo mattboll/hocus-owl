@@ -249,6 +249,8 @@ read_nothing_line = "le choix d’un nouveau compte : les agents voient son nom,
 agents_do = "Ce qu’ils peuvent faire"
 do_read = "Lire seulement"
 do_read_line = "chercher et lire, rien d’autre"
+do_drafts = "Aussi préparer des brouillons"
+do_drafts_line = "qui t’attendent dans Brouillons, marqués « préparé par un agent » ; c’est toi qui envoies"
 do_tidy = "Aussi ranger, marquer lu, mettre à plus tard"
 do_tidy_line = "les mêmes gestes que toi, qui s’annulent pareil"
 never = "Jamais : envoyer, supprimer. Aucun réglage ne le permet."
@@ -256,6 +258,8 @@ archive = "Ranger"
 archive_in = "Ranger met dans : {folder}"
 sent_in = "Les envoyés vont dans : {folder}"
 sent_nowhere = "Les envoyés : le serveur n’a pas de dossier Envoyés, aucune copie n’est gardée"
+drafts_in = "Les brouillons vont dans : {folder}"
+drafts_here = "Les brouillons restent sur cet ordinateur : le serveur ne les prend pas"
 servers_title = "Les serveurs de {name}"
 try_and_keep = "Essayer et garder"
 servers_kept = "Serveurs gardés"
@@ -508,6 +512,7 @@ outbox = "Boîte d’envoi"
 # La ligne d’une conversation qui tient un brouillon : il s’ouvre.
 draft = "brouillon en cours"
 draft_saved = "enregistré {when}"
+agent_draft = "brouillon d’un agent"
 
 # Pourquoi les agents ne lisent pas une conversation (search-mcp.md,
 # section 7).
@@ -779,6 +784,8 @@ agent_label = { one = "{agent} a mis un libellé sur {n} conversation", other = 
 agent_unlabel = { one = "{agent} a retiré un libellé de {n} conversation", other = "{agent} a retiré un libellé de {n} conversations" }
 agent_important = { one = "{agent} a marqué importante {n} conversation", other = "{agent} a marqué importantes {n} conversations" }
 agent_unimportant = { one = "{agent} a marqué pas importante {n} conversation", other = "{agent} a marqué pas importantes {n} conversations" }
+agent_draft = "{agent} a préparé un brouillon : « {subject} »"
+open = "Ouvrir"
 network_back_gmail = { one = "Réseau revenu : {n} geste fait sur Gmail", other = "Réseau revenu : {n} gestes faits sur Gmail" }
 network_back_server = { one = "Réseau revenu : {n} geste fait sur le serveur", other = "Réseau revenu : {n} gestes faits sur le serveur" }
 later_one = "Revient {when}"
@@ -841,6 +848,12 @@ cc_bcc = "Cc Cci"
 text = "Ton message"
 text_named = "Le message"
 incomplete = "adresse incomplète"
+# Un brouillon d’agent (writing.md, section 7) : sa première ligne.
+prepared = "Préparé par {agent} (MCP)"
+prepared_edited = "Préparé par {agent}"
+prepared_at = "à {time}"
+edited_by_you = "modifié par toi"
+suggestions = "Suggestions"
 remove = "Retirer {who}"
 quote_reply = "Le {day}, {who} a écrit…"
 quote_forward = "Message transféré de {who}, {day}"

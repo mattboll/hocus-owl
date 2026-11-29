@@ -367,6 +367,7 @@ async fn an_agent_s_gesture_is_toasted_and_undone() {
         moot: 0,
         refused: 0,
         words: None,
+        draft: None,
     };
     for state in [RecordState::Waiting, RecordState::Done] {
         update(

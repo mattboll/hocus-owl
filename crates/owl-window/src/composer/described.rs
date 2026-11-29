@@ -15,6 +15,14 @@ impl Composing {
         let draft = self.draft()?;
         let lang = cx.lang;
         let mut group = Node::new("composer", Role::Group, words::NAMED.get(lang));
+        if let Some(by) = &draft.by {
+            let (bold, rest) = by.said(lang, &cx.clock);
+            group = group.child(Node::new(
+                "composer:prepared",
+                Role::Label,
+                join(&[&bold, &rest]),
+            ));
+        }
         match draft.link().filter(|l| l.sender.picks()) {
             // A link from the desktop: De is a choice until a key is typed.
             Some(link) => {
@@ -78,6 +86,22 @@ impl Composing {
                 Node::new(format!("{key}:field"), Role::TextField, named.get(lang))
                     .value(draft.typing(line)),
             );
+            if let Some(list) = draft.suggested.as_ref().filter(|s| s.line == line) {
+                let mut node = Node::new(
+                    format!("{key}:suggestions"),
+                    Role::ListBox,
+                    words::SUGGESTIONS.get(lang),
+                );
+                let count = list.people.len();
+                for (n, p) in list.people.iter().enumerate() {
+                    let who = join(&[p.name.as_deref().unwrap_or_default(), &p.address]);
+                    let row = Node::new(format!("{key}:suggestion:{n}"), Role::Row, who)
+                        .selected(list.chosen == Some(n))
+                        .set(n + 1, count);
+                    node = node.child(acts.click(row, Msg::Suggestion(line, n)));
+                }
+                field = field.child(node);
+            }
             group = group.child(field);
         }
         if !(draft.shows(Line::Cc) && draft.shows(Line::Bcc)) {

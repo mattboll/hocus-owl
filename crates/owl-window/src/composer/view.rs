@@ -55,6 +55,10 @@ impl Draft {
     fn view<'a>(&'a self, cx: Cx<'a>) -> Element<'a, Msg> {
         let (look, lang) = (cx.look, cx.lang);
         let mut c = kit::composer(look).full(cx.full);
+        if let Some(by) = &self.by {
+            let (bold, rest) = by.said(lang, &cx.clock);
+            c = c.prepared(bold, rest);
+        }
         if cx.full && self.mode == DraftMode::New {
             c = c.head(words::new_message(lang, cx.name()));
         }
@@ -262,7 +266,8 @@ impl Draft {
                     .on_press(Msg::CcBcc),
             );
         }
-        field.into()
+        let list = self.suggestions_view(cx.look, line);
+        ui::anchored(field, list, Msg::Unsuggest).into()
     }
 
     /// The text: plain, Literata as plain mail; our keys for undo, redo,

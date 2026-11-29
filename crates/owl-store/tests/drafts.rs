@@ -662,6 +662,67 @@ fn a_send_stuck_is_told_once_per_state_it_reaches() {
     );
 }
 
+/// An agent's draft stays its own through its upload (the agent's record,
+/// not the user's) and through the user opening and closing it unchanged
+/// (the agent may update it again); the user's first change makes it his,
+/// and his uploads from then on (the maintainer's answers, 2026-11-29).
+#[test]
+fn an_agent_s_draft_is_the_user_s_only_once_he_changes_it() {
+    let bench = Bench::new();
+    let mut store = bench.open();
+    let agent = agent();
+    let drafts = rights(AgentsDo::Drafts);
+    let draft = store
+        .create_draft(
+            &agent,
+            &new_draft_fields(),
+            &drafts,
+            &mut Pace::new(),
+            Instant::now(),
+        )
+        .unwrap()
+        .draft;
+    let upload = store.record_upload(&Who::user(), draft).unwrap().record;
+    assert_eq!(store.record_of(upload).unwrap().unwrap().who, agent);
+    assert!(!store.draft(draft).unwrap().unwrap().edited_by_user);
+
+    // Opened and closed by the user, saved as it was: still the agent's.
+    let kept = store.draft(draft).unwrap().unwrap().fields;
+    store.set_draft_open(draft, true).unwrap();
+    store.save_draft(draft, &kept).unwrap();
+    store.set_draft_open(draft, false).unwrap();
+    assert!(!store.draft(draft).unwrap().unwrap().edited_by_user);
+    store
+        .update_draft(
+            &agent,
+            draft,
+            &fields("Le rapport, revu"),
+            &drafts,
+            &mut Pace::new(),
+            Instant::now(),
+        )
+        .unwrap();
+
+    // His change: his draft, his upload, the agent refused.
+    store
+        .save_draft(draft, &fields("Le rapport, à ma façon"))
+        .unwrap();
+    assert!(store.draft(draft).unwrap().unwrap().edited_by_user);
+    let upload = store.record_upload(&Who::user(), draft).unwrap().record;
+    assert_eq!(store.record_of(upload).unwrap().unwrap().who, Who::user());
+    assert!(matches!(
+        store.update_draft(
+            &agent,
+            draft,
+            &fields("Encore"),
+            &drafts,
+            &mut Pace::new(),
+            Instant::now()
+        ),
+        Err(DraftError::Refused(Refusal::TakenOver))
+    ));
+}
+
 /// An agent's record cannot hold a discard: refused, nothing recorded, the
 /// draft as it was. Its own draft: recorded to be uploaded; Annuler by the
 /// user removes it, waiting or sent; the agent cannot undo it (that would

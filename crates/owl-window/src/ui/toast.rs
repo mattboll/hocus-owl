@@ -32,6 +32,8 @@ pub struct Toast<Message> {
     words: String,
     line: Option<String>,
     undo: Option<(String, Message)>,
+    /// A plain action before Annuler: "Ouvrir".
+    action: Option<(String, Message)>,
     close: Option<(String, Message)>,
     /// What is left of its time, from 1 to 0.
     left: f32,
@@ -43,6 +45,7 @@ pub fn toast<Message>(look: Look, words: impl Into<String>) -> Toast<Message> {
         words: words.into(),
         line: None,
         undo: None,
+        action: None,
         close: None,
         left: 1.0,
     }
@@ -58,6 +61,12 @@ impl<Message> Toast<Message> {
     /// "Annuler", in these words.
     pub fn undo(mut self, words: impl Into<String>, on_press: Message) -> Self {
         self.undo = Some((words.into(), on_press));
+        self
+    }
+
+    /// An action before Annuler, in these words: "Ouvrir".
+    pub fn action(mut self, words: impl Into<String>, on_press: Message) -> Self {
+        self.action = Some((words.into(), on_press));
         self
     }
 
@@ -92,6 +101,13 @@ impl<'a, Message: Clone + 'a> From<Toast<Message>> for Element<'a, Message> {
             said = said.push(text(line).size(12.0).line_height(1.45).color(quiet));
         }
         let mut content = row![said].spacing(12).align_y(Alignment::Center);
+        if let Some((words, on_press)) = toast.action {
+            let inside = text(words)
+                .size(13.0)
+                .font(fonts::MANROPE_EXTRABOLD)
+                .color(ink);
+            content = content.push(pressable(look, inside.into(), on_press));
+        }
         if let Some((words, on_press)) = toast.undo {
             let inside = row![
                 icon(Icon::Undo, 14.0, green),

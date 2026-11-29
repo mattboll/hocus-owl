@@ -70,6 +70,9 @@ pub struct Draft {
     pub saved_at: i64,
     /// Changed here and elsewhere, or gone elsewhere: the row says it.
     pub state: Option<owl_types::DraftState>,
+    /// The agent that prepared it, while it is the agent's (the user's
+    /// first change makes it his): "brouillon d'un agent".
+    pub agent: Option<String>,
 }
 
 /// An outbox entry still going, as the store keeps it.
@@ -781,6 +784,12 @@ fn read_kept(reader: &StoreReader) -> Result<Kept, StoreError> {
                 start: row.start,
                 saved_at: row.saved_at,
                 state: row.state,
+                agent: match row.origin {
+                    Some(owl_types::Actor::Agent(name)) if !row.edited_by_user => {
+                        Some(name.as_str().to_owned())
+                    }
+                    _ => None,
+                },
             })
         })
         .collect();

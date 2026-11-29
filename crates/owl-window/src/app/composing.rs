@@ -117,6 +117,7 @@ impl Window {
                 })
             }),
             composer::Key::Press => self.on_composer(composer::Msg::PressFocused),
+            composer::Key::Step { down } => self.on_composer(composer::Msg::Step { down }),
         }
     }
 

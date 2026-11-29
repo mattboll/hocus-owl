@@ -1,0 +1,198 @@
+//! The recipients' suggestions (writing.md, sections 2 and 14; CONT-57's
+//! test): ranked per account by the mail written, the older counting
+//! less; never a newsletter, a list, a "via" name, nor someone only
+//! received from.
+
+use owl_config::Paths;
+use owl_facts::{Facts, Fold};
+use owl_store::{Address, AddressRole, Options, Reader, Store, suggestions};
+
+use crate::common::{Bench, Mail, account};
+
+const NOW: i64 = 1_796_000_000; // 2026-11-29
+const DAY: i64 = 24 * 3600;
+const IN_2019: i64 = 1_560_000_000;
+const IN_2015: i64 = 1_430_000_000;
+
+fn address(role: AddressRole, name: Option<&str>, address: &str) -> Address {
+    Address {
+        role,
+        name: name.map(str::to_owned),
+        address: address.to_owned(),
+    }
+}
+
+/// Mail `n`, from `from` to `to`, at `at`, in conversation `thread`.
+fn put(store: &mut Store, n: u64, from: Address, to: &[&str], at: i64, thread: u64, facts: Facts) {
+    let mail = Mail::new(n);
+    let mut addresses = vec![from];
+    addresses.extend(to.iter().map(|a| address(AddressRole::To, None, a)));
+    let message = owl_store::NewMessage {
+        gm_thrid: Some(thread),
+        internal_date: at,
+        date: Some(at),
+        addresses,
+        facts: Some(facts),
+        ..mail.message()
+    };
+    store.put(&message).unwrap();
+}
+
+fn sent(store: &mut Store, me: &str, n: u64, to: &[&str], at: i64) {
+    let from = address(AddressRole::From, Some("Moi"), me);
+    put(store, n, from, to, at, 9_000 + n, Facts::default());
+}
+
+fn found(reader: &Reader, me: &str, typed: &str) -> Vec<String> {
+    let people = reader.correspondents(&[me.to_owned()], NOW).unwrap();
+    suggestions(&people, typed, 6)
+        .into_iter()
+        .map(|p| p.address.clone())
+        .collect()
+}
+
+#[test]
+fn ranked_per_account_by_the_mail_written_never_a_list() {
+    let bench = Bench::new();
+    let work = "moi@travail.example";
+    let mut store = bench.open();
+    for n in 1..=3 {
+        sent(
+            &mut store,
+            work,
+            n,
+            &["jean@client.example"],
+            IN_2019 + n as i64 * DAY,
+        );
+    }
+    sent(&mut store, work, 4, &["jeanne@perso.example"], IN_2015);
+    // Fifty newsletters, one of them answered; the user once wrote to it.
+    let news = Facts {
+        automated: true,
+        fold: Some(Fold {
+            source: "news@shop.example".to_owned(),
+            title: "Shop".to_owned(),
+        }),
+        ..Facts::default()
+    };
+    for n in 10..60 {
+        let from = address(AddressRole::From, Some("Jeanshop"), "news@shop.example");
+        put(
+            &mut store,
+            n,
+            from,
+            &[work],
+            NOW - n as i64 * DAY,
+            100 + n,
+            news.clone(),
+        );
+    }
+    sent(&mut store, work, 60, &["news@shop.example"], NOW - 9 * DAY);
+    // A list's munged From, answered in its conversation.
+    let list = Facts {
+        automated: true,
+        ..Facts::default()
+    };
+    let via = address(
+        AddressRole::From,
+        Some("Jean Martin via dev-list"),
+        "jeandev-list@lists.example",
+    );
+    put(&mut store, 61, via, &[work], NOW - 3 * DAY, 700, list);
+    let reply = address(AddressRole::From, Some("Moi"), work);
+    put(
+        &mut store,
+        62,
+        reply,
+        &["jeandev-list@lists.example"],
+        NOW - 2 * DAY,
+        700,
+        Facts::default(),
+    );
+    // Someone who wrote and was answered; someone only received from.
+    let jeanine = address(AddressRole::From, Some("Jeanine Roux"), "jr@client.example");
+    put(
+        &mut store,
+        63,
+        jeanine,
+        &[work],
+        NOW - 40 * DAY,
+        800,
+        Facts::default(),
+    );
+    let answer = address(AddressRole::From, Some("Moi"), work);
+    put(
+        &mut store,
+        64,
+        answer,
+        &["autre@client.example"],
+        NOW - 39 * DAY,
+        800,
+        Facts::default(),
+    );
+    let jeannot = address(AddressRole::From, Some("Jeannot"), "jeannot@client.example");
+    put(
+        &mut store,
+        65,
+        jeannot,
+        &[work],
+        NOW - DAY,
+        900,
+        Facts::default(),
+    );
+    drop(store);
+
+    let reader = Reader::open(&bench.dir, &bench.account).unwrap();
+    let at_work = found(&reader, work, "jea");
+    assert_eq!(
+        at_work,
+        [
+            "jr@client.example",
+            "jean@client.example",
+            "jeanne@perso.example"
+        ],
+        "the answered first (recent), then jean (2019) over jeanne (2015)"
+    );
+    for never in [
+        "news@shop.example",
+        "jeandev-list@lists.example",
+        "jeannot@client.example",
+    ] {
+        let people = reader.correspondents(&[work.to_owned()], NOW).unwrap();
+        assert!(people.iter().all(|p| p.address != never), "{never} offered");
+    }
+    assert_eq!(found(&reader, work, "roux"), ["jr@client.example"]);
+    assert!(
+        found(&reader, work, "moi").is_empty(),
+        "never the account itself"
+    );
+
+    // The personal account: jeanne, written to last week, before jean.
+    let perso = account("perso");
+    let dir = Paths::from_lookup(|name| bench.sandbox.var(name))
+        .unwrap()
+        .store_dir(&perso);
+    let mine = "moi@perso.example";
+    let mut store = Store::open(&dir, &perso, Options::default()).unwrap();
+    sent(&mut store, mine, 1, &["jean@client.example"], IN_2019);
+    sent(
+        &mut store,
+        mine,
+        2,
+        &["jeanne@perso.example"],
+        NOW - 7 * DAY,
+    );
+    sent(
+        &mut store,
+        mine,
+        3,
+        &["jeanne@perso.example"],
+        NOW - 6 * DAY,
+    );
+    drop(store);
+    let reader = Reader::open(&dir, &perso).unwrap();
+    assert_eq!(
+        found(&reader, mine, "jea"),
+        ["jeanne@perso.example", "jean@client.example"]
+    );
+}

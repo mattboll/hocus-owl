@@ -137,6 +137,8 @@ pub struct Folders {
     pub archive: Option<String>,
     /// Where sent mail's copy goes; none: no copy (none is created).
     pub sent: Option<String>,
+    /// Where drafts live: `Some(None)` here; `None` not known yet.
+    pub drafts: Option<Option<String>>,
 }
 
 /// A setting the settings sheet asks for an account.
@@ -630,6 +632,7 @@ impl Sheets {
                                 Ok::<_, owl_store::StoreError>(Folders {
                                     archive: r.archive_folder()?,
                                     sent: r.sent_folder()?,
+                                    drafts: r.drafts_folder()?,
                                 })
                             })
                             .await

@@ -264,6 +264,16 @@ impl Settings {
         Some(self.folders.as_ref()?.sent.clone())
     }
 
+    /// Where a plain server's drafts live, as its store says: its
+    /// `\Drafts`, or `Some(None)` on this computer. `None` on Gmail, and
+    /// until its gesture session found out.
+    fn drafts_folder(&self, settings: &AccountSettings) -> Option<Option<String>> {
+        if settings.provider == Provider::Gmail {
+            return None;
+        }
+        self.folders.as_ref()?.drafts.clone()
+    }
+
     /// The servers' step is being tried.
     pub fn trying_servers(&self) -> bool {
         self.at == At::Servers && self.servers.trying
@@ -423,7 +433,7 @@ impl Settings {
                 self.ask(Setting::Presence(presence))
             }
             Msg::Read(asked) if asked != read => self.ask(Setting::Read(asked)),
-            Msg::Do(asked) if asked != doing(rights.agents_do) => self.ask(Setting::Do(asked)),
+            Msg::Do(asked) if asked != rights.agents_do => self.ask(Setting::Do(asked)),
             Msg::Secrets(on) => self.ask(Setting::Secrets(on)),
             Msg::Confidential(on) => self.ask(Setting::Confidential(on)),
             Msg::Sender(typed) => {
@@ -735,22 +745,13 @@ const READS: [(AgentsRead, Text, Text); 3] = [
     ),
 ];
 
-/// What agents may do of an account: each choice, its words. "Aussi
-/// préparer des brouillons" comes with Sprint 7, absent until then.
-const DOES: [(AgentsDo, Text, Text); 2] = [
+/// What agents may do of an account: each choice, its words, ordered as
+/// the rights are (writing.md, section 7: drafts between the two).
+const DOES: [(AgentsDo, Text, Text); 3] = [
     (AgentsDo::Read, words::DO_READ, words::DO_READ_LINE),
+    (AgentsDo::Drafts, words::DO_DRAFTS, words::DO_DRAFTS_LINE),
     (AgentsDo::Tidy, words::DO_TIDY, words::DO_TIDY_LINE),
 ];
-
-/// The choice `agents_do` shows: drafts count as reading only until
-/// Sprint 7 brings them.
-fn doing(agents_do: AgentsDo) -> AgentsDo {
-    if agents_do >= AgentsDo::Tidy {
-        AgentsDo::Tidy
-    } else {
-        AgentsDo::Read
-    }
-}
 
 /// How the account signs in: an app password where the provider asks for
 /// one (Gmail, Fastmail, iCloud), else a password.

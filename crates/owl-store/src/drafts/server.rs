@@ -334,7 +334,8 @@ impl Store {
     /// A version built for an upload, and its `save_draft` record, in one
     /// transaction: the version's Message-ID is the record's marker
     /// (SYNC-14); the upload still waiting is cancelled (SYNC-41). The
-    /// version's number.
+    /// record is `who`'s, or the agent's while the draft is still its own
+    /// (an upload is not the user's edit). The version's number.
     pub fn record_version(
         &mut self,
         who: &Who,
@@ -343,7 +344,7 @@ impl Store {
         bytes: &[u8],
         words: u32,
     ) -> Result<(DraftRecorded, u32), DraftError> {
-        row(&self.db, draft)?;
+        let who = &super::uploader(&row(&self.db, draft)?, who);
         let hash = self.write_draft_blob(bytes)?;
         let marker = message_id.trim_matches(['<', '>', ' ']);
         let err = StoreError::sqlite;

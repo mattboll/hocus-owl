@@ -19,6 +19,7 @@ const LABEL: f32 = 56.0;
 pub struct Composer<'a, Message> {
     look: Look,
     full: bool,
+    prepared: Option<(String, String)>,
     head: Option<String>,
     lines: Vec<Element<'a, Message>>,
     body: Vec<Element<'a, Message>>,
@@ -29,6 +30,7 @@ pub fn composer<'a, Message>(look: Look) -> Composer<'a, Message> {
     Composer {
         look,
         full: false,
+        prepared: None,
         head: None,
         lines: Vec::new(),
         body: Vec::new(),
@@ -40,6 +42,13 @@ impl<'a, Message: 'a> Composer<'a, Message> {
     /// Alone in the pane, without its card (`.reader.full .comp`).
     pub fn full(mut self, full: bool) -> Self {
         self.full = full;
+        self
+    }
+
+    /// Its first line, an agent's draft's (the mockup's `.c-asst`): the
+    /// pen, "Préparé par secretaire (MCP)" in bold, then "à 8:40".
+    pub fn prepared(mut self, bold: impl Into<String>, rest: impl Into<String>) -> Self {
+        self.prepared = Some((bold.into(), rest.into()));
         self
     }
 
@@ -94,6 +103,32 @@ impl<'a, Message: 'a> From<Composer<'a, Message>> for Element<'a, Message> {
     fn from(c: Composer<'a, Message>) -> Self {
         let t = c.look.t;
         let mut inside = column![];
+        if let Some((bold, rest)) = c.prepared {
+            let (ground, ink) = (t.you_bg, t.you_t);
+            let said = iced::widget::rich_text::<(), _, _, _>([
+                iced::widget::span(bold)
+                    .font(fonts::MANROPE_BOLD)
+                    .color(ink),
+                iced::widget::span(format!(", {rest}"))
+                    .font(fonts::MANROPE)
+                    .color(t.text2),
+            ])
+            .size(13.0)
+            .line_height(1.45);
+            inside = inside.push(
+                container(
+                    row![icon(Icon::Pen, 16.0, ink), said]
+                        .spacing(10)
+                        .align_y(Alignment::Start),
+                )
+                .width(Length::Fill)
+                .padding(Padding::from([10.0, 14.0]))
+                .style(move |_| container::Style {
+                    background: Some(ground.into()),
+                    ..container::Style::default()
+                }),
+            );
+        }
         if let Some(head) = c.head {
             // The mockup's `.c-new`, on its quiet band.
             let soft = t.soft;

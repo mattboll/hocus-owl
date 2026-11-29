@@ -901,6 +901,7 @@ fn gesture_event(account: &AccountId, record: &Record) -> GestureEvent {
         moot: count(TargetState::Moot),
         refused: count(TargetState::Refused),
         words: record.words.clone(),
+        draft: record.draft.map(|d| d.0),
     }
 }
 

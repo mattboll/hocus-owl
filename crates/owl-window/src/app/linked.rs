@@ -274,10 +274,7 @@ impl Window {
             Event::Survey(survey) => self.sheet(sheets::Msg::Survey(survey)),
             // An agent's gesture is toasted; the rows follow the store
             // through `changed`.
-            Event::Gesture(gesture) => {
-                self.on_gesture(&gesture);
-                Task::none()
-            }
+            Event::Gesture(gesture) => self.on_gesture(&gesture),
             // The composer's foot; the rows follow the store through
             // `changed`.
             Event::Draft(draft) => self.on_composer(crate::composer::Msg::Changed(*draft)),
