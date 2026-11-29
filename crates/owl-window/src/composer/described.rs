@@ -95,6 +95,9 @@ impl Composing {
         if let Some(line) = draft.left_out_line(lang) {
             group = group.child(Node::new("composer:left-out", Role::Label, line));
         }
+        for (n, line) in draft.why_lines(lang).into_iter().enumerate() {
+            group = group.child(Node::new(format!("composer:why:{n}"), Role::Label, line));
+        }
         group = group.child(
             Node::new(
                 "composer:text",
@@ -122,6 +125,24 @@ impl Composing {
         }
         if let Some(said) = draft.said() {
             group = group.child(Node::new("composer:said", Role::Status, said).polite());
+        }
+        if draft.asks_attachment() {
+            group = group.child(
+                Node::new(
+                    "composer:ask",
+                    Role::Status,
+                    words::ATTACHMENT_ASK.get(lang),
+                )
+                .polite(),
+            );
+            let attach = Node::new(
+                "composer:ask:attach",
+                Role::Button,
+                words::ATTACHMENT_ATTACH.get(lang),
+            );
+            group = group.child(acts.click(attach, Msg::Attach));
+            let send = Node::new("composer:ask:send", Role::Button, words::SEND.get(lang));
+            group = group.child(acts.click(send, Msg::Send));
         }
         let (_, kept) = draft.kept(cx);
         group = group.child(Node::new("composer:kept", Role::Status, kept).polite());

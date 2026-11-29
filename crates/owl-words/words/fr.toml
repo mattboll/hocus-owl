@@ -874,6 +874,18 @@ left_from = "un expéditeur"
 left_headers = "d’autres en-têtes"
 write_from = "Écrire depuis"
 from_choice = "De : {account}, à choisir"
+# La question avant l’envoi (writing.md, section 5 ; CONT-05) : le texte
+# parle d’une pièce jointe et il n’y en a pas. Ses mots, entiers, casse et
+# accents ignorés, séparés par des virgules ; ceux des deux langues sont lus.
+attachment_words = "PJ, en PJ, ci-joint, ci-jointe, ci-joints, ci-jointes, pièce jointe, pièces jointes, en annexe, joint"
+attachment_ask = "Tu parles d’une pièce jointe, il n’y en a pas. Envoyer quand même ?"
+attachment_attach = "Joindre…"
+# Pourquoi une réponse va où elle va (writing.md, section 3) : une ligne
+# chacun sous les destinataires.
+reply_bcc = "Tu étais en copie cachée : la réponse ne va qu’à {who}"
+reply_removed = "Ton adresse {address} est retirée de la réponse"
+reply_to_asked = "Réponse à l’adresse que {who} a demandée (Reply-To)"
+reply_to_me = "La réponse va à ton adresse {address}"
 
 # Brouillons (writing.md, section 8) : ses lignes, leur puce.
 [drafts]

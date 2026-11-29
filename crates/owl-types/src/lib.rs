@@ -24,8 +24,8 @@ pub use acting::{
 };
 pub use conversation::{ConversationId, InvalidConversationId, ThreadId};
 pub use drafts::{
-    DraftId, DraftMode, DraftState, HOLD, LeftOut, Limits, OutboxId, OutboxState, SENT_NAMES,
-    SendTrouble, SentCopy, SentCopyBy, VersionState, Written, sent_name_rank,
+    DraftId, DraftMode, DraftState, HOLD, LeftOut, Limits, OutboxId, OutboxState, ReplyWhy,
+    SENT_NAMES, SendTrouble, SentCopy, SentCopyBy, VersionState, Written, sent_name_rank,
 };
 pub use message::{BlobHash, GmMsgId, LocalId, MessageIdentity, Uid, UidValidity};
 pub use wire::{Wire, WireCounts};

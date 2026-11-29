@@ -177,10 +177,27 @@ Being the desktop's handler for `mailto:` comes with the package
 As built (MVP, 2026-11-24; ticket 10, `owl-window`'s `composer/` and the
 kit's `ui::composer`, `ui::recipient_field`, `ui::history`, `ui::tip`):
 
-- Not built (the MVP cut): the suggestions, the
-  attachment-word check, a dropped file, `mailto:`, the lines that say
-  why a recipient is there, Subject's "Gmail en fera une nouvelle
-  conversation".
+- Not built (the MVP cut): the suggestions, Subject's "Gmail en fera
+  une nouvelle conversation". Built in Sprint 10 (#150): the
+  attachment-word check, a dropped file, the lines that say why a
+  recipient is there (below).
+- **Why** (#150): `draft_open`'s `why`, one line each above the text on
+  the mockup's `.c-left` ground (the `mailto:` line's): "Tu étais en
+  copie cachée : la réponse ne va qu'à <nom>", "Réponse à l'adresse que
+  <nom> a demandée (Reply-To)", "Ton adresse <adresse> est retirée de la
+  réponse", and, for CONT-04's warning, "La réponse va à ton adresse
+  <adresse>". Said as the draft is made, not kept: a draft opened again
+  has none.
+- **The attachment check** (#150; CONT-05): `owl_compose::speaks_of_attachment`
+  reads the text above the last `-- ` line, quoted lines (`>`) left
+  out, against both catalogues' `composer.attachment_words`. Asked
+  once a draft, above the foot, with "Joindre…" and "Envoyer"; a file
+  attached answers it.
+- **A dropped file** (#150) is attached as a chosen one is, wherever on
+  the window it falls, while a composer is open. Off Wayland, winit's
+  event; on Wayland (winit 0.30 has none), the window's own
+  `wl_data_device` on winit's display (`owl-window`'s `dropped`), which
+  reads a drop's `text/uri-list` and keeps its local `file:` paths.
 - **Opening**: `Message::Composer(composer::Msg::Open(Open::new |
   reply | reply_all | forward | draft))` (ticket 11's entry points use
   it): `draft_open`, after the composer open before is closed (its
@@ -275,8 +292,7 @@ agents is the user's own gesture: no restriction.
 
 **As built in Sprint 7** (`owl_compose::reply` and `forward`, from the
 original's bytes and its INTERNALDATE, giving a `Draft` with its text
-empty; the MVP cut leaves out the lines that say why, so nothing is said
-yet of an address removed, a Bcc or a Reply-To):
+empty; the lines that say why came in Sprint 10, #150: `Replied::why`):
 
 - **"Me"** is `owl_compose::Me`, built from every account's address and
   alias: case-blind, the local part's `+tag` ignored on every domain,
@@ -981,7 +997,7 @@ As built (MVP, 2026-11-23: drafts stay here, Gmail sends, agents write
 no draft):
 
 - Not built: `draft_attach_bytes`, `draft_attach_mail`, `draft_resolve`,
-  `mailto`, the lines ("tu étais en copie cachée"…), `set_account`'s
+  `mailto`, `set_account`'s
   `smtp` (Sprint 9's servers take its place), the agents' drafts in
   `undo`. `display-name` (empty: the address alone in `From`) and
   `signature` join the configuration (Sprint 10, #151): the signature is

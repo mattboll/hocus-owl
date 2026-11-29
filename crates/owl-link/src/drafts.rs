@@ -4,7 +4,8 @@
 //! is on a server yet.
 
 use owl_types::{
-    AccountId, ConversationId, DraftMode, DraftState, LeftOut, LocalId, OutboxState, SentCopy,
+    AccountId, ConversationId, DraftMode, DraftState, LeftOut, LocalId, OutboxState, ReplyWhy,
+    SentCopy,
 };
 use serde::{Deserialize, Serialize};
 
@@ -67,6 +68,10 @@ pub struct DraftAnswer {
     /// kind (daily-use.md, section 6.1): the composer says it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub left_out: Vec<LeftOut>,
+    /// A reply's lines, as it is made: why it goes where it goes
+    /// (writing.md, section 3). Not kept: a draft opened again has none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub why: Vec<ReplyWhy>,
 }
 
 /// `draft_save`'s, `draft_detach`'s and `draft_close`'s answer: the draft

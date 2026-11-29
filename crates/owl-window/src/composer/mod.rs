@@ -177,6 +177,9 @@ pub enum Spot {
     Text,
     File(i64),
     Retry,
+    /// The attachment check's question: "Joindre…", "Envoyer".
+    AskAttach,
+    AskSend,
     Attach,
     Discard,
     Close,
@@ -213,7 +216,8 @@ impl Spot {
             Spot::From => Msg::FromMenu,
             Spot::File(id) => Msg::Detach(id),
             Spot::Retry => Msg::Retry,
-            Spot::Attach => Msg::Attach,
+            Spot::AskAttach | Spot::Attach => Msg::Attach,
+            Spot::AskSend => Msg::Send,
             Spot::Discard => Msg::Discard,
             Spot::Close => Msg::Close,
             Spot::Send => Msg::Send,
@@ -269,6 +273,9 @@ pub enum Msg {
     /// Joindre: the file chooser.
     Attach,
     Chosen(Result<Vec<PathBuf>, String>),
+    /// A file dropped on the window while the composer is open: attached
+    /// as a chosen one is.
+    FileDropped(PathBuf),
     Attached {
         draft: i64,
         name: String,
@@ -404,6 +411,11 @@ pub struct Draft {
     said: Option<String>,
     /// Envoyer pressed, its answer awaited.
     sending: bool,
+    /// The attachment check's question (section 5; CONT-05): asked once
+    /// for the draft, shown until it is answered.
+    attachment: Asked,
+    /// A reply's lines, as it was made: why it goes where it goes.
+    pub why: Vec<owl_types::ReplyWhy>,
     /// Held by each request on the draft, so that they go in order.
     lock: Arc<tokio::sync::Mutex<()>>,
     /// Opened on a `mailto:` link, untouched yet: what it left out, De's
@@ -412,6 +424,17 @@ pub struct Draft {
     /// Where Tab last brought the focus: a button's focus is ours, a
     /// field's iced's (this then says where it was sent).
     focused: Option<Spot>,
+}
+
+/// The attachment check's question, for a draft.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+enum Asked {
+    #[default]
+    Not,
+    /// Shown, above the foot.
+    Asking,
+    /// Answered: Envoyer sends.
+    Answered,
 }
 
 /// A draft from a `mailto:` link, while nothing is typed (daily-use.md,
@@ -555,6 +578,14 @@ impl Composing {
                 self.choosing = true;
                 self.update(Msg::Attach, cx)
             }
+            // Attached as a file chosen is, the chooser open or not.
+            Msg::FileDropped(path) => match &mut self.composer {
+                Some(composer) if composer.draft.is_some() => {
+                    tracing::info!("a file dropped on the composer");
+                    (composer.update(Msg::Chosen(Ok(vec![path])), cx), None)
+                }
+                _ => (Task::none(), None),
+            },
             // The chooser closed, whether the composer is still open or not.
             Msg::Chosen(chosen) if self.choosing => {
                 self.choosing = false;
@@ -656,6 +687,8 @@ impl Composing {
             refused: None,
             said: None,
             sending: false,
+            attachment: Asked::Not,
+            why: answer.why,
             lock: Arc::new(tokio::sync::Mutex::new(())),
             link,
             focused: None,
@@ -970,6 +1003,9 @@ impl Composer {
                         draft.attachments.push(file);
                         draft.said = None;
                         draft.link = None;
+                        if draft.attachment == Asked::Asking {
+                            draft.attachment = Asked::Answered;
+                        }
                     }
                     Err(problem) => {
                         tracing::warn!(code = %problem.code, "a file was not attached");
@@ -1101,6 +1137,12 @@ impl Draft {
         self.said.as_deref()
     }
 
+    /// The attachment check's question is shown: "Tu parles d'une pièce
+    /// jointe, il n'y en a pas. Envoyer quand même ?"
+    pub fn asks_attachment(&self) -> bool {
+        self.attachment == Asked::Asking && !self.sending
+    }
+
     pub fn sending(&self) -> bool {
         self.sending
     }
@@ -1132,6 +1174,9 @@ impl Draft {
         spots.extend(self.attachments.iter().map(|a| Spot::File(a.id)));
         if self.refused.is_some() {
             spots.push(Spot::Retry);
+        }
+        if self.asks_attachment() {
+            spots.extend([Spot::AskAttach, Spot::AskSend]);
         }
         if !self.sending {
             spots.extend([Spot::Attach, Spot::Discard, Spot::Close]);
@@ -1308,6 +1353,16 @@ impl Draft {
             self.said = Some(why);
             return Task::none();
         }
+        // The text speaks of a file and none is attached: asked once.
+        if self.attachment == Asked::Not
+            && self.attachments.is_empty()
+            && owl_compose::speaks_of_attachment(&self.text())
+        {
+            tracing::info!("the attachment check asks");
+            self.attachment = Asked::Asking;
+            return Task::none();
+        }
+        self.attachment = Asked::Answered;
         self.sending = true;
         self.said = None;
         let fields = self.fields();

@@ -4256,6 +4256,7 @@ dependencies = [
  "owl-sanitize",
  "owl-types",
  "owl-words",
+ "unicode-normalization",
 ]
 
 [[package]]

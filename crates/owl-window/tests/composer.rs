@@ -6,7 +6,8 @@
 //! once on Fermer, the quote folded and unfolded, a file through the
 //! file chooser, Échap, Supprimer and its toast, the window's close (its
 //! draft saved before it ends), and the composer's fields for screen
-//! readers. Nothing is sent but on Envoyer.
+//! readers; the attachment check's question, a dropped file, a reply's
+//! lines that say why. Nothing is sent but on Envoyer.
 
 use std::time::{Duration, Instant};
 
@@ -847,4 +848,152 @@ async fn tab_goes_through_the_composer_in_its_order() {
     .await;
     assert!(!window.composer().is_open());
     assert_eq!(asked(&fake).last().map(String::as_str), Some("close"));
+}
+
+/// A new message to Gérard holding `text`, as the background process
+/// answers it.
+fn to_gerard(text: &str) -> DraftAnswer {
+    DraftAnswer {
+        fields: DraftFieldsLine {
+            to: vec![person(
+                "Gérard Lenoir",
+                "gerard.lenoir@verrieres-lenoir.example",
+            )],
+            subject: "Le rapport".to_owned(),
+            text: text.to_owned(),
+            ..DraftFieldsLine::default()
+        },
+        ..new_draft(DraftMode::New)
+    }
+}
+
+#[tokio::test]
+async fn cont_05_the_attachment_check_asks_once_then_envoyer_sends() {
+    let bench = Bench::new();
+    let (mut window, fake, _link, _) = world(&bench, Desktop::none()).await;
+    let mut pump = Pump::new();
+    let ask = owl_words::composer::ATTACHMENT_ASK.get(owl_words::Lang::French);
+
+    // "pièce jointe" in the signature only: no question.
+    fake.open_as(to_gerard("Bonjour,\n\n-- \nAlex\nPièce jointe : aucune"));
+    open(&mut pump, &mut window, Open::new(id("travail"))).await;
+    let pressed = clicked(&window, "Envoyer");
+    apply(&mut pump, &mut window, pressed).await;
+    assert_eq!(asked(&fake)[1..], ["save", "send"]);
+
+    // "en PJ" in the text, nothing attached: Envoyer asks, sends nothing.
+    fake.open_as(to_gerard("Voir le rapport en PJ.\n\n-- \nAlex"));
+    open(&mut pump, &mut window, Open::new(id("travail"))).await;
+    let before = fake.drafts().len();
+    let pressed = clicked(&window, "Envoyer");
+    apply(&mut pump, &mut window, pressed).await;
+    assert!(shows(&window, ask), "{ask}");
+    assert!(shows(&window, "Joindre…"));
+    assert!(!asked(&fake)[before..].contains(&"send".to_owned()));
+    let spots = window
+        .composer()
+        .draft()
+        .unwrap()
+        .spots(owl_words::Lang::French);
+    assert!(spots.contains(&owl_window::composer::Spot::AskAttach));
+
+    // Asked once: its Envoyer sends.
+    apply(&mut pump, &mut window, vec![Message::Composer(Msg::Send)]).await;
+    assert_eq!(asked(&fake)[before..], ["save", "send"]);
+    assert!(!window.composer().is_open());
+}
+
+#[tokio::test]
+async fn cont_05_joindre_from_the_question_and_a_dropped_file_attach() {
+    let bench = Bench::new();
+    let pdf = bench.sandbox.home().join("rapport.pdf");
+    std::fs::write(&pdf, b"%PDF-1.4 a report").unwrap();
+    let dropped = bench.sandbox.home().join("annexe.pdf");
+    std::fs::write(&dropped, b"%PDF-1.4 an annex").unwrap();
+    let desktop = Desktop {
+        chosen: Some(vec![pdf.clone()]),
+        ..Desktop::none()
+    };
+    let (mut window, fake, _link, _) = world(&bench, desktop).await;
+    let mut pump = Pump::new();
+    let ask = owl_words::composer::ATTACHMENT_ASK.get(owl_words::Lang::French);
+    let attached = |fake: &FakeDaemon| -> Vec<std::path::PathBuf> {
+        fake.drafts()
+            .into_iter()
+            .filter_map(|(_, r)| match r {
+                Request::DraftAttach { path, .. } => Some(path),
+                _ => None,
+            })
+            .collect()
+    };
+
+    // No composer open: a file dropped is nobody's.
+    apply(
+        &mut pump,
+        &mut window,
+        vec![Message::Composer(Msg::FileDropped(dropped.clone()))],
+    )
+    .await;
+    assert!(fake.drafts().is_empty());
+
+    fake.open_as(to_gerard("Le rapport ci-joint."));
+    open(&mut pump, &mut window, Open::new(id("travail"))).await;
+    apply(&mut pump, &mut window, vec![Message::Composer(Msg::Send)]).await;
+    assert!(shows(&window, ask));
+    let pressed = clicked(&window, "Joindre…");
+    apply(&mut pump, &mut window, pressed).await;
+    assert_eq!(attached(&fake), [pdf]);
+    assert!(!shows(&window, ask), "a file attached answers it");
+
+    apply(
+        &mut pump,
+        &mut window,
+        vec![Message::Composer(Msg::FileDropped(dropped.clone()))],
+    )
+    .await;
+    assert_eq!(attached(&fake)[1..], [dropped]);
+    assert_eq!(window.composer().draft().unwrap().attachments.len(), 2);
+    assert!(shows(&window, "annexe.pdf"));
+    assert!(!asked(&fake).contains(&"send".to_owned()));
+}
+
+#[tokio::test]
+async fn a_reply_says_why_it_goes_where_it_goes() {
+    use owl_types::ReplyWhy;
+    let bench = Bench::new();
+    let (mut window, fake, _link, names) = world(&bench, Desktop::none()).await;
+    let mut pump = Pump::new();
+    let lenoir = mail(&names, "inbox-01-");
+    let conversation = conversation_of(&window, lenoir).await;
+    fake.open_as(DraftAnswer {
+        why: vec![
+            ReplyWhy::Bcc {
+                to: "Gérard Lenoir".to_owned(),
+            },
+            ReplyWhy::ReplyTo {
+                name: "Gérard Lenoir".to_owned(),
+            },
+            ReplyWhy::Removed {
+                address: "_alex.martin@gmail.com".to_owned(),
+            },
+            ReplyWhy::ToMe {
+                address: "alex@perso.example".to_owned(),
+            },
+        ],
+        ..reply_all(conversation, lenoir)
+    });
+    open(
+        &mut pump,
+        &mut window,
+        Open::reply_all(id("travail"), conversation, Some(lenoir)),
+    )
+    .await;
+    for words in [
+        "Tu étais en copie cachée\u{202f}: la réponse ne va qu’à Gérard Lenoir",
+        "Réponse à l’adresse que Gérard Lenoir a demandée (Reply-To)",
+        "Ton adresse _alex.martin@gmail.com est retirée de la réponse",
+        "La réponse va à ton adresse alex@perso.example",
+    ] {
+        assert!(shows(&window, words), "{words}");
+    }
 }

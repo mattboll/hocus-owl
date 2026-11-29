@@ -23,6 +23,8 @@ owl-types.workspace = true
 # The reader's sanitizer, which a reply's HTML quote goes through.
 owl-sanitize.workspace = true
 owl-words.workspace = true
+# The attachment check's words, accents ignored (CONT-05).
+unicode-normalization.workspace = true
 
 [[test]]
 name = "main"

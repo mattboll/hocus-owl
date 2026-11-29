@@ -9,6 +9,7 @@ pub mod app;
 pub mod clock;
 pub mod composer;
 pub mod desktop;
+pub mod dropped;
 pub mod fonts;
 pub mod later;
 pub mod link;

@@ -720,7 +720,7 @@ impl Window {
                     Some(token) => activated(id, token),
                     None => Task::none(),
                 };
-                Task::batch([scale, focus])
+                Task::batch([scale, focus, dropped(id)])
             }
             Message::Focused(on) => {
                 self.focused = on;
@@ -1331,6 +1331,20 @@ pub(crate) fn activated(id: iced::window::Id, token: String) -> Task<Message> {
             }
         },
     )
+}
+
+/// The files dropped on the window, on Wayland, as they come: the composer
+/// attaches them (off Wayland, winit's own event tells them).
+fn dropped(id: iced::window::Id) -> Task<Message> {
+    iced::window::run(id, crate::dropped::watch).then(|watched| match watched {
+        Ok(files) => Task::run(files, |path| {
+            Message::Composer(crate::composer::Msg::FileDropped(path))
+        }),
+        Err(e) => {
+            tracing::info!(error = %e, "dropped files left to winit");
+            Task::none()
+        }
+    })
 }
 
 /// Something started outside the window; a failure logged.

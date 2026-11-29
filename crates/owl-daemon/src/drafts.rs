@@ -204,6 +204,7 @@ fn draft_answer(draft: Draft, created: bool) -> DraftAnswer {
         answered: draft.answered,
         saved_at: utc(draft.saved_at),
         left_out: Vec::new(),
+        why: Vec::new(),
     }
 }
 
@@ -286,6 +287,7 @@ pub(crate) async fn draft_open(
         }
         let me = Me::new(&me);
         let mut new = resolve(store, &name, &opening, from, &me, lang)?;
+        let why = std::mem::take(&mut new.why);
         let left_out = match link {
             Some(link) => {
                 new.draft.fields = from_link(&link);
@@ -323,6 +325,7 @@ pub(crate) async fn draft_open(
         );
         let mut answer = draft_answer(kept(store, &name, created.draft)?, true);
         answer.left_out = left_out;
+        answer.why = why;
         Ok(answer)
     })
     .await?;
@@ -400,6 +403,8 @@ fn conversation_draft(
 struct Resolved {
     draft: NewDraft,
     attachments: Vec<owl_compose::Attachment>,
+    /// A reply's lines: why it goes where it goes.
+    why: Vec<owl_types::ReplyWhy>,
 }
 
 /// Its fields resolved by `owl-compose` from the message answered
@@ -427,6 +432,7 @@ fn resolve(
                 references: Vec::new(),
             },
             attachments: Vec::new(),
+            why: Vec::new(),
         });
     };
     let answered = match opening.message {
@@ -449,10 +455,16 @@ fn resolve(
         internal_date,
     };
     let mailbox = mailbox(&from);
-    let composed = match mode {
-        DraftMode::Forward => owl_compose::forward(&original, mailbox, lang),
-        DraftMode::ReplyAll => owl_compose::reply(&original, Reply::ReplyAll, me, mailbox, lang),
-        _ => owl_compose::reply(&original, Reply::Reply, me, mailbox, lang),
+    let replied = |answer| {
+        owl_compose::reply(&original, answer, me, mailbox.clone(), lang)
+            .map(|replied| (replied.draft, replied.why))
+    };
+    let (composed, why) = match mode {
+        DraftMode::Forward => {
+            owl_compose::forward(&original, mailbox.clone(), lang).map(|draft| (draft, Vec::new()))
+        }
+        DraftMode::ReplyAll => replied(Reply::ReplyAll),
+        _ => replied(Reply::Reply),
     }
     .ok_or_else(|| {
         Problem::new(
@@ -485,6 +497,7 @@ fn resolve(
             references: composed.references,
         },
         attachments: composed.attachments,
+        why,
     })
 }
 
@@ -887,7 +900,8 @@ fn quoted(
     };
     let composed = match draft.mode {
         DraftMode::Forward => owl_compose::forward(&original, from.clone(), lang),
-        _ => owl_compose::reply(&original, Reply::Reply, &Me::default(), from.clone(), lang),
+        _ => owl_compose::reply(&original, Reply::Reply, &Me::default(), from.clone(), lang)
+            .map(|replied| replied.draft),
     };
     match composed {
         Some(composed) => (composed.quote, composed.inline),

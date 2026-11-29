@@ -2888,6 +2888,133 @@ async fn the_composer() {
     }
 }
 
+/// The composer's deferred parts (writing.md, sections 3 and 5), beside
+/// the mockup's "Au Sprint 7" (its `.c-left` line; the question is not
+/// drawn there): a reply to all saying why it goes where it goes (an
+/// address of the other account left out, a Reply-To), one where the user
+/// was in blind copy, and the attachment check's question over the foot.
+#[tokio::test]
+#[ignore = "the maintainer's screenshots: OWL_SHOTS=<folder> … --run-ignored only"]
+async fn the_composer_s_checks() {
+    use std::time::Duration;
+
+    use owl_link::DraftFieldsLine;
+    use owl_types::{DraftMode, ReplyWhy};
+    use owl_window::composer::{Msg, Open};
+    use owl_window::list::{self, Spot};
+
+    use crate::common::{linked_in, new_draft};
+    use crate::composer::{Pump, conversation_of, mail, person, reply_all};
+
+    let dir = shots();
+    for scheme in [Scheme::Light, Scheme::Dark] {
+        for lang in Lang::ALL {
+            let suffix = format!("{}-{}", scheme_name(scheme), lang.code());
+            let bench = Bench::new();
+            bench.configure_world();
+            let ids = bench.seed_world("travail", "alex.martin@ondine.example");
+            let names: Vec<(String, owl_types::LocalId)> =
+                owl_bench::fixture_messages("world/travail")
+                    .iter()
+                    .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
+                    .zip(ids)
+                    .collect();
+            let (mut window, fake, _link) = linked_in(
+                &bench,
+                lang,
+                scheme,
+                owl_window::desktop::Desktop::none(),
+                vec![(id("travail"), up_to_date())],
+                owl_window::clock::Clock::mockup(),
+            )
+            .await;
+            let mut pump = Pump::new();
+            let look = window.look();
+            let quiet = Duration::from_millis(300);
+            let lenoir = mail(&names, "inbox-01-");
+            let conversation = conversation_of(&window, lenoir).await;
+            pump.send(
+                &mut window,
+                Message::List(list::Message::Press(Spot::Conversation(conversation))),
+            );
+            pump.settle(&mut window, quiet).await;
+
+            for (name, why) in [
+                (
+                    "why",
+                    vec![
+                        ReplyWhy::ReplyTo {
+                            name: "Gérard Lenoir".to_owned(),
+                        },
+                        ReplyWhy::Removed {
+                            address: "alex.martin@perso.example".to_owned(),
+                        },
+                    ],
+                ),
+                (
+                    "bcc",
+                    vec![ReplyWhy::Bcc {
+                        to: "Gérard Lenoir".to_owned(),
+                    }],
+                ),
+            ] {
+                let mut answer = reply_all(conversation, lenoir);
+                if name == "bcc" {
+                    answer.fields.cc.clear();
+                }
+                answer.why = why;
+                fake.open_as(answer);
+                pump.send(
+                    &mut window,
+                    Message::Composer(Msg::Open(Open::reply_all(
+                        id("travail"),
+                        conversation,
+                        Some(lenoir),
+                    ))),
+                );
+                pump.settle(&mut window, quiet).await;
+                shoot(
+                    &dir,
+                    &format!("composer-{name}-{suffix}"),
+                    (1280.0, 800.0),
+                    look,
+                    window.view(),
+                );
+            }
+
+            // A new message that speaks of a file and has none: Envoyer
+            // asks.
+            fake.open_as(owl_link::DraftAnswer {
+                fields: DraftFieldsLine {
+                    to: vec![person("Claire Dumas", "claire.dumas@ondine.example")],
+                    subject: say(lang, "Rapport hebdo", "Weekly report"),
+                    text: say(
+                        lang,
+                        "Bonjour Claire,\n\nLe rapport de la semaine est en PJ.\n\nAlex",
+                        "Hello Claire,\n\nThe week's report is attached.\n\nAlex",
+                    ),
+                    ..DraftFieldsLine::default()
+                },
+                ..new_draft(DraftMode::New)
+            });
+            pump.send(
+                &mut window,
+                Message::Composer(Msg::Open(Open::new(id("travail")))),
+            );
+            pump.settle(&mut window, quiet).await;
+            pump.send(&mut window, Message::Composer(Msg::Send));
+            pump.settle(&mut window, quiet).await;
+            shoot(
+                &dir,
+                &format!("composer-ask-{suffix}"),
+                (1280.0, 800.0),
+                look,
+                window.view(),
+            );
+        }
+    }
+}
+
 /// Writing's places (writing.md, sections 6 and 8), beside the mockup's
 /// "Au Sprint 7" (scenarios 17, 19, 20 and 34): Brouillons with a new
 /// message and a reply; the reader's Répondre, À tous, Transférer and

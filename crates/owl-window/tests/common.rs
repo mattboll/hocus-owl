@@ -858,6 +858,7 @@ pub fn new_draft(mode: owl_types::DraftMode) -> owl_link::DraftAnswer {
         answered: None,
         saved_at: "2026-11-26T07:52:00Z".to_owned(),
         left_out: Vec::new(),
+        why: Vec::new(),
     }
 }
 

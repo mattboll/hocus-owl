@@ -17,6 +17,7 @@
 //! original's parts once. A new message from a `mailto:` link takes only
 //! what [`mailto`] reads of it (CONT-14).
 
+mod attachment;
 mod body;
 mod encode;
 mod forward;
@@ -39,11 +40,12 @@ use mail_builder::headers::text::Text;
 use mail_builder::mime::MimePart;
 use owl_words::Lang;
 
+pub use attachment::speaks_of_attachment;
 pub use forward::forward;
 pub use mailto::{Mailto, Malformed, mailto};
 pub use original::Original;
 pub use owl_types::Limits;
-pub use reply::{Answer, Me, reply};
+pub use reply::{Answer, Me, Replied, reply};
 pub use signature::signed;
 
 /// A name and an address, as a header shows them.

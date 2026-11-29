@@ -349,9 +349,10 @@ pub fn file<'a, Message: Clone + 'a>(
         .into()
 }
 
-/// What a `mailto:` link asked and did not get (the mockup's `.c-left`):
-/// the info's mark and its line, on the soft ground, above the text.
-pub fn left_out<'a, Message: 'a>(look: Look, words: impl Into<String>) -> Element<'a, Message> {
+/// A line the composer says above the text (the mockup's `.c-left`): the
+/// info's mark and its words, on the soft ground. What a `mailto:` link
+/// asked and did not get; why a reply goes where it goes.
+pub fn note<'a, Message: 'a>(look: Look, words: impl Into<String>) -> Element<'a, Message> {
     let t = look.t;
     let (background, rim) = (t.soft, t.rim);
     let line = container(
@@ -378,6 +379,40 @@ pub fn left_out<'a, Message: 'a>(look: Look, words: impl Into<String>) -> Elemen
             right: 16.0,
             bottom: 0.0,
             left: 16.0,
+        })
+        .into()
+}
+
+/// A question above the foot's buttons, on the soft ground: its words,
+/// then its answers. The attachment check's (writing.md, section 5).
+pub fn question<'a, Message: 'a>(
+    look: Look,
+    words: impl Into<String>,
+    answers: Vec<Element<'a, Message>>,
+) -> Element<'a, Message> {
+    let t = look.t;
+    let (background, rim) = (t.soft, t.rim);
+    let mut line = row![
+        icon(Icon::Clip, 14.0, t.dim),
+        text(words.into())
+            .size(13.0)
+            .line_height(1.35)
+            .font(fonts::MANROPE_SEMIBOLD)
+            .color(t.text)
+            .width(Length::Fill),
+    ]
+    .spacing(8)
+    .align_y(Alignment::Center);
+    for answer in answers {
+        line = line.push(answer);
+    }
+    container(line)
+        .width(Length::Fill)
+        .padding([8, 10])
+        .style(move |_| container::Style {
+            background: Some(background.into()),
+            border: Border::default().rounded(8.0).color(rim).width(1.0),
+            ..container::Style::default()
         })
         .into()
 }

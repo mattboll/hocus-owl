@@ -1,17 +1,27 @@
 //! Who a reply goes to (CONT-02, CONT-03, CONT-04), its subject and its
 //! threading headers (CONT-32, CONT-50): writing.md, section 3.
 
-use owl_compose::{Answer, Draft, Heading, Me, Original, reply};
+use owl_compose::{Answer, Draft, Heading, Mailbox, Me, Original, Replied, reply};
+use owl_types::ReplyWhy;
 use owl_words::Lang;
 
 use crate::common::{addresses, ana, build, fixture, header_block, me};
 
 fn answer(raw: &[u8], answer: Answer, me: &Me) -> Draft {
+    replied(raw, answer, me, ana()).draft
+}
+
+fn replied(raw: &[u8], answer: Answer, me: &Me, account: Mailbox) -> Replied {
     let original = Original {
         raw,
         internal_date: 0,
     };
-    reply(&original, answer, me, ana(), Lang::French).unwrap()
+    reply(&original, answer, me, account, Lang::French).unwrap()
+}
+
+/// The lines that say why, for a reply and a reply-all to a fixture.
+fn why(raw: &[u8]) -> [Vec<ReplyWhy>; 2] {
+    [Answer::Reply, Answer::ReplyAll].map(|a| replied(raw, a, &me(), ana()).why)
 }
 
 /// To and Cc of a reply and of a reply-all to a fixture.
@@ -102,6 +112,89 @@ fn cont_04_mail_reply_to_and_mail_followup_to() {
     assert_eq!(reply, (vec!["bob.prive@x.example".to_owned()], vec![]));
     // Mail-Followup-To replaces To and Cc, without Ana.
     assert_eq!(all, (vec!["dev@lists.example".to_owned()], vec![]));
+}
+
+#[test]
+fn cont_03_the_other_accounts_address_left_out_is_said_once() {
+    let me = Me::new(["me@work.example", "_meperso@gmail.com"]);
+    let work = Mailbox::new(None, "me@work.example");
+    let all = replied(CONT_03.as_bytes(), Answer::ReplyAll, &me, work.clone());
+    // The account's own address goes silently; the personal one is said
+    // once, as To first wrote it, though Cc has it too.
+    assert_eq!(
+        all.why,
+        [ReplyWhy::Removed {
+            address: "_me.perso+news@gmail.com".to_owned()
+        }]
+    );
+    assert!(
+        replied(CONT_03.as_bytes(), Answer::Reply, &me, work)
+            .why
+            .is_empty()
+    );
+    let [reply, all] = why(&fixture("sent.eml"));
+    assert!(reply.is_empty(), "{reply:?}");
+    assert_eq!(
+        all,
+        [ReplyWhy::Removed {
+            address: "ana+devis@perso.example".to_owned()
+        }]
+    );
+}
+
+#[test]
+fn cont_02_a_bcc_said_on_reply_all_only() {
+    let [reply, all] = why(&fixture("bcc.eml"));
+    assert!(reply.is_empty(), "{reply:?}");
+    assert_eq!(
+        all,
+        [ReplyWhy::Bcc {
+            to: "Gérard Lenoir".to_owned()
+        }]
+    );
+}
+
+#[test]
+fn cont_04_reply_to_said_when_it_chose_another_address() {
+    // Mail-Reply-To chose Bob's own other address; Mail-Followup-To then
+    // decides reply-all, without Reply-To.
+    let [reply, all] = why(&fixture("followup.eml"));
+    assert_eq!(
+        reply,
+        [ReplyWhy::ReplyTo {
+            name: "Bob Durand".to_owned()
+        }]
+    );
+    assert!(all.is_empty(), "{all:?}");
+    // A list's Reply-To to itself chose nothing; the user's own message
+    // asking Reply-To tells him nothing new.
+    for name in ["list.eml", "reply-to-client.eml"] {
+        assert_eq!(why(&fixture(name)), [vec![], vec![]], "{name}");
+    }
+}
+
+#[test]
+fn cont_04_a_reply_to_my_own_address_is_said() {
+    let raw = "From: Carl <carl@z.example>\r\n\
+        To: ana@work.example\r\n\
+        Reply-To: Ana Perso <ana@perso.example>\r\n\
+        Subject: Pour toi\r\n\
+        Date: Thu, 26 Nov 2026 08:31:00 +0100\r\n\
+        Message-ID: <toi-1@z.example>\r\n\
+        \r\n\
+        Bonjour.\r\n";
+    let [reply, _] = why(raw.as_bytes());
+    assert_eq!(
+        reply,
+        [
+            ReplyWhy::ReplyTo {
+                name: "Carl".to_owned()
+            },
+            ReplyWhy::ToMe {
+                address: "ana@perso.example".to_owned()
+            }
+        ]
+    );
 }
 
 #[test]
