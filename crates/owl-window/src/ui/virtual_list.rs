@@ -91,6 +91,7 @@ pub fn virtual_list<'a, Message: 'a>(
     range: Range<usize>,
     item: impl Fn(usize) -> Element<'a, Message>,
     on_scroll: impl Fn(Viewport) -> Message + 'a,
+    still: bool,
 ) -> Element<'a, Message> {
     let above = heights.top(range.start);
     let below = heights.total() - heights.top(range.end);
@@ -108,7 +109,7 @@ pub fn virtual_list<'a, Message: 'a>(
         Space::new().width(Length::Fill).height(below),
     ];
     let thumb = look.t.swoff;
-    scrollable(content)
+    let pane = scrollable(content)
         .id(id)
         .direction(Direction::Vertical(
             Scrollbar::new().width(6).scroller_width(6).margin(2),
@@ -125,8 +126,9 @@ pub fn virtual_list<'a, Message: 'a>(
                 rail.scroller.border = Border::default().rounded(3.0);
             }
             style
-        })
-        .into()
+        });
+    // A notch steps as GTK's, a flick carries on (#185).
+    super::wheel(pane).still(still).into()
 }
 
 #[cfg(test)]

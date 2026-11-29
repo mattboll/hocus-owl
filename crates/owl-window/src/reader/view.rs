@@ -41,7 +41,8 @@ pub struct Cx<'a> {
     pub composing: bool,
     /// A reply of the conversation on its way: "Ta réponse · <état>".
     pub going: Option<crate::sending::Going>,
-    /// The desktop's reduced motion: a still spinner.
+    /// The desktop's reduced motion: a still spinner, no carry after a
+    /// flick.
     pub still: bool,
 }
 
@@ -162,7 +163,8 @@ impl Reader {
             scrollable(container(column).center_x(Length::Fill))
                 .id(super::scrollable_id())
                 .height(Length::Fill),
-        );
+        )
+        .still(cx.still);
         let mut layers = stack![scroll].width(Length::Fill).height(Length::Fill);
         if let Some(status) = self.status(cx) {
             layers = layers.push(
