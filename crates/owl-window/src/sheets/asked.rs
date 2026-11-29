@@ -238,6 +238,15 @@ struct Set {
     addresses: Option<Vec<owl_config::SendAddress>>,
 }
 
+/// `set_account` with the account's addresses, the whole list
+/// (richer-writing.md section 3.5).
+pub(crate) fn set_addresses(
+    account: AccountId,
+    addresses: Vec<owl_config::SendAddress>,
+) -> Request {
+    set_account(account, |set| set.addresses = Some(addresses))
+}
+
 /// `set_account` for `account`, setting what `change` names.
 fn set_account(account: AccountId, change: impl FnOnce(&mut Set)) -> Request {
     let mut set = Set::default();

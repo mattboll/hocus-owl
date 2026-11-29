@@ -998,3 +998,94 @@ async fn a_reply_says_why_it_goes_where_it_goes() {
         assert!(shows(&window, words), "{words}");
     }
 }
+
+/// De among Travail's addresses (richer-writing.md section 3.2; S43): a
+/// reply to a mail written to contact@ leaves from it, "reçu ici" in the
+/// menu; ↓ ↵ choose factures@, its name and signature swapped; Échap
+/// closes the menu, not the composer; only offered addresses are listed.
+#[tokio::test]
+async fn de_offers_the_account_s_addresses_and_swaps_the_signature() {
+    use owl_window::composer::Key as ComposerKey;
+    use owl_window::theme::Scheme;
+    use owl_words::Lang;
+
+    use crate::common::{accounts_with, alias_name, linked_in, with_aliases};
+
+    let bench = Bench::new();
+    bench.configure_world();
+    bench.seed_world("travail", "alex.martin@ondine.example");
+    let lang = Lang::French;
+    let (mut window, fake, _link) = linked_in(
+        &bench,
+        lang,
+        Scheme::Light,
+        owl_window::desktop::Desktop::none(),
+        vec![(id("travail"), crate::common::up_to_date())],
+        owl_window::clock::Clock::mockup(),
+    )
+    .await;
+    let task = window.update(Message::Link(LinkEvent::Event(Box::new(accounts_with(
+        |a| with_aliases(a),
+    )))));
+    crate::common::run(&mut window, task).await;
+    let mut pump = Pump::new();
+    let quiet = Duration::from_millis(300);
+    let contact = "contact@ondine.example";
+    let mut answer = new_draft(owl_types::DraftMode::New);
+    answer.from = person(alias_name(contact), contact);
+    answer.received = Some(contact.to_owned());
+    answer.signature = "Alex Martin".to_owned();
+    answer.fields.signed = true;
+    fake.open_as(answer);
+    pump.send(
+        &mut window,
+        Message::Composer(Msg::Open(Open::new(id("travail")))),
+    );
+    pump.settle(&mut window, quiet).await;
+    let draft = window.composer().draft().unwrap();
+    assert!(draft.picks_address());
+
+    pump.send(&mut window, Message::Composer(Msg::FromMenu));
+    pump.settle(&mut window, quiet).await;
+    let (tree, _) = window.accessible();
+    let from = tree.find("composer:from").expect("De's node");
+    assert_eq!(from.name, "Écrire depuis Travail");
+    let items: Vec<(&str, bool)> = from
+        .children
+        .iter()
+        .filter(|n| n.key.starts_with("composer:from:"))
+        .map(|n| (n.name.as_str(), n.checked == Some(true)))
+        .collect();
+    assert_eq!(
+        items,
+        [
+            ("Alex Martin, alex.martin@ondine.example", false),
+            ("Ondine, studio web, contact@ondine.example, reçu ici", true),
+            ("Ondine, facturation, factures@ondine.example", false),
+        ],
+        "projets@, not offered, is not listed"
+    );
+
+    // ↓ then ↵: factures@, asked of the background process.
+    pump.send(
+        &mut window,
+        Message::ComposerKey(ComposerKey::Step { down: true }, None),
+    );
+    pump.send(&mut window, Message::ComposerKey(ComposerKey::Press, None));
+    pump.settle(&mut window, quiet).await;
+    let draft = window.composer().draft().unwrap();
+    assert_eq!(draft.from.address, "factures@ondine.example");
+    assert_eq!(draft.signature, "Ondine, facturation\nOndine, studio web");
+    assert!(draft.from_menu.is_none());
+    assert!(fake.drafts().iter().any(|(_, r)| matches!(
+        r,
+        Request::DraftFrom { from, .. } if from == "factures@ondine.example"
+    )));
+
+    // Échap closes the menu, the composer stays.
+    pump.send(&mut window, Message::Composer(Msg::FromMenu));
+    pump.send(&mut window, Message::Composer(Msg::Close));
+    pump.settle(&mut window, quiet).await;
+    assert!(window.composer().is_open());
+    assert!(window.composer().draft().unwrap().from_menu.is_none());
+}

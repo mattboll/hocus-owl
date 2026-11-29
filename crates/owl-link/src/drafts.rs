@@ -80,6 +80,11 @@ pub struct DraftAnswer {
     /// section 2.6).
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub signature: String,
+    /// A reply's or a forward's: the offered address the message answered
+    /// was written to, De's "reçu ici" (richer-writing.md section 3.2).
+    /// Not kept, as `why`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub received: Option<String>,
 }
 
 /// `draft_save`'s, `draft_detach`'s and `draft_close`'s answer: the draft

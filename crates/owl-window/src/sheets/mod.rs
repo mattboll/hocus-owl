@@ -43,6 +43,7 @@ use crate::ui::motion::Pose;
 
 pub use add::Add;
 use asked::asked;
+pub(crate) use asked::set_addresses;
 use parts::{
     button_described, colours, colours_described, field_described, note_described, presences,
     presences_described,

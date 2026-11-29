@@ -46,6 +46,9 @@ impl Composing {
                 }
                 group = group.child(acts.click(choice, Msg::FromMenu));
             }
+            None if draft.picks_address() || draft.offer.is_some() => {
+                group = group.child(super::sender::accessible(draft, lang, cx.name(), acts));
+            }
             None => {
                 let from = join(&[
                     draft.from.name.as_deref().unwrap_or_default(),

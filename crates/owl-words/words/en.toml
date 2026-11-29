@@ -986,6 +986,13 @@ left_bcc = "a blind copy"
 left_from = "a sender"
 left_headers = "other headers"
 write_from = "Write from"
+write_from_account = "Write from {account}"
+received_here = "received here"
+# A draft from an address De does not offer (richer-writing.md,
+# section 3.2).
+propose_line = "This draft is from {address}: offer it?"
+propose = "Offer it"
+fell_back = "This draft was from {was}, which this account does not send from: it now goes from {now}."
 from_choice = "From: {account}, to choose"
 # The question before sending (writing.md, section 5; CONT-05): the text
 # speaks of an attachment and there is none. Its words, whole, case and

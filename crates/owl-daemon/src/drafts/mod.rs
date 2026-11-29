@@ -269,6 +269,7 @@ fn draft_answer(draft: Draft, created: bool) -> DraftAnswer {
         left_out: Vec::new(),
         why: Vec::new(),
         signature: String::new(),
+        received: None,
     }
 }
 
@@ -359,6 +360,7 @@ pub(crate) async fn draft_open(
         let me = Me::new(&me);
         let mut new = resolve(store, &name, &opening, from, &offered, &me, lang)?;
         let why = std::mem::take(&mut new.why);
+        let received = new.received.take();
         let left_out = match link {
             Some(link) => {
                 new.draft.fields = from_link(&link);
@@ -400,6 +402,7 @@ pub(crate) async fn draft_open(
         let mut answer = draft_answer(kept(store, &name, created.draft)?, true);
         answer.left_out = left_out;
         answer.why = why;
+        answer.received = received;
         Ok(answer)
     })
     .await?;
@@ -486,6 +489,8 @@ struct Resolved {
     attachments: Vec<owl_compose::Attachment>,
     /// A reply's lines: why it goes where it goes.
     why: Vec<owl_types::ReplyWhy>,
+    /// The offered address the message answered was written to.
+    received: Option<String>,
 }
 
 /// Its fields resolved by `owl-compose` from the message answered
@@ -515,6 +520,7 @@ fn resolve(
             },
             attachments: Vec::new(),
             why: Vec::new(),
+            received: None,
         });
     };
     let answered = match opening.message {
@@ -538,10 +544,11 @@ fn resolve(
     };
     // The address it was written to, when offered (section 3.2).
     let addresses: Vec<String> = offered.iter().map(|o| o.address.clone()).collect();
-    let from = owl_compose::received_at(&original, &addresses)
+    let received = owl_compose::received_at(&original, &addresses)
         .and_then(|at| offered.iter().find(|o| o.address == at))
-        .cloned()
-        .map_or(from, as_person);
+        .cloned();
+    let from = received.clone().map_or(from, as_person);
+    let received = received.map(|r| r.address);
     let mailbox = mailbox(&from);
     let replied = |answer| {
         owl_compose::reply(&original, answer, me, mailbox.clone(), lang)
@@ -587,6 +594,7 @@ fn resolve(
         },
         attachments: composed.attachments,
         why,
+        received,
     })
 }
 

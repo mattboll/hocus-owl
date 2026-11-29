@@ -1186,7 +1186,9 @@ pub struct Answer {
     pub outcome: Result<Value, Problem>,
 }
 
-/// A line a client sends.
+/// A line a client sends. Read once and handed on, never kept in a
+/// collection: its size is a request's.
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ClientLine {
     Hello(Hello),
