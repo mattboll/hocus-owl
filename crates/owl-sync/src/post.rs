@@ -1,7 +1,8 @@
 //! The outbox's sender's parts (writing.md section 6): the ring the
 //! background process tells it by ([`Post`]), the Message-IDs it has looked
-//! for in Gmail's All Mail over the session the account holds
-//! ([`Lookups`]), and one entry's SMTP session ([`submit`]). When and in
+//! for where the server files what it sends (Gmail's All Mail, a plain
+//! server's Sent) over the session the account holds ([`Lookups`]), and
+//! one entry's SMTP session ([`submit`]). When and in
 //! what order entries go is the runner's (`runner/posting.rs`).
 //!
 //! Sending is never a gesture: an entry is written by the window's `send`
@@ -44,21 +45,22 @@ impl Post {
     }
 }
 
-/// What a look in All Mail found.
+/// What a look where the server files what it sends found.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Looked {
     Found,
     Missing,
-    /// No search ran: no session, no All Mail known, or the server said no.
+    /// No search ran: no session, no All Mail or Sent known, or the server
+    /// said no.
     Failed,
 }
 
 type Asked = (String, oneshot::Sender<Looked>);
 
-/// Message-IDs to look for in Gmail's All Mail (`X-GM-RAW
-/// "rfc822msgid:…"`), asked by the outbox's sender and served by *work*
-/// between two steps, on the account's own session (SYNC-51). Cloned, it is
-/// the same queue.
+/// Message-IDs to look for where the server files what it sends (Gmail's
+/// All Mail, a plain server's Sent), asked by the outbox's sender and
+/// served by *work* between two steps, on the account's own session
+/// (SYNC-51). Cloned, it is the same queue.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Lookups(Arc<Inner>);
 
@@ -93,8 +95,10 @@ impl Lookups {
         self.0.queue.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// Looks for every waiting Message-ID in All Mail over `session`, each
-    /// answered. A session's error ends it: the looks after stay queued.
+    /// Looks for every waiting Message-ID where the server files what it
+    /// sends over `session`, each answered: Gmail's All Mail (`X-GM-RAW
+    /// "rfc822msgid:…"`), a plain server's Sent (`HEADER Message-ID`). A
+    /// session's error ends it: the looks after stay queued.
     pub(crate) async fn serve<S: Storage>(
         &self,
         storage: &S,
@@ -103,28 +107,35 @@ impl Lookups {
         if !self.is_waiting() {
             return Ok(());
         }
-        let all = storage.run(|s| s.mailbox_of_use("\\All")).await??;
-        let Some(all) = all else {
+        let gmail = session.is_gmail();
+        let filed = if gmail {
+            storage.run(|s| s.mailbox_of_use("\\All")).await??
+        } else {
+            storage.run(|s| s.sent_folder()).await??
+        };
+        let Some(filed) = filed else {
             // Before the copy listed it: asked again later.
             while let Some((_, tx)) = self.next() {
                 let _ = tx.send(Looked::Failed);
             }
             return Ok(());
         };
-        session.examine(&all).await?;
+        session.examine(&filed).await?;
         while let Some((id, tx)) = self.next() {
             if tx.is_closed() {
                 continue;
             }
             // Ours are `<random@domain>`: anything else cannot be one.
-            if id.is_empty() || !id.is_ascii() || id.contains([' ', '"', '\\', '{']) {
+            if id.is_empty() || !id.is_ascii() || id.contains([' ', '"', '\\', '{', '<', '>']) {
                 let _ = tx.send(Looked::Missing);
                 continue;
             }
-            match session
-                .uid_search(&format!("X-GM-RAW \"rfc822msgid:{id}\""))
-                .await
-            {
+            let criteria = if gmail {
+                format!("X-GM-RAW \"rfc822msgid:{id}\"")
+            } else {
+                format!("HEADER Message-ID \"<{id}>\"")
+            };
+            match session.uid_search(&criteria).await {
                 Ok(found) => {
                     let looked = if found.is_empty() {
                         Looked::Missing
@@ -134,7 +145,7 @@ impl Lookups {
                     let _ = tx.send(looked);
                 }
                 Err(e) if matches!(e.kind(), Kind::No { .. }) => {
-                    tracing::warn!(error = %e, "looking for a sent message in All Mail");
+                    tracing::warn!(error = %e, "looking for a sent message");
                     let _ = tx.send(Looked::Failed);
                 }
                 Err(e) => {
@@ -239,7 +250,7 @@ async fn steps(
 fn fate(e: &owl_smtp::Error) -> (OutboxState, Option<String>, Option<owl_smtp::Error>) {
     use owl_smtp::Kind as K;
     if e.is_bug() {
-        let words = format!("hocus-owl refused to send it: a bug of hocus-owl ({e})");
+        let words = format!("Hocus Owl refused to send it: a bug of Hocus Owl ({e})");
         return (OutboxState::Rejected, Some(words), Some(e.clone()));
     }
     let words = e.words().map(str::to_owned);

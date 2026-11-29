@@ -14,6 +14,7 @@ use async_imap::imap_proto::{
     self, MailboxDatum, NameAttribute, Outcome, RequestId, Response, ResponseCode, Status,
     StatusAttribute,
 };
+use tokio::io::AsyncWriteExt;
 use tokio::time::{Instant, sleep_until, timeout};
 
 use crate::connect::Timeouts;
@@ -109,6 +110,9 @@ pub(crate) struct Tagged {
     /// `[MODIFIED …]` (RFC 7162): the UIDs a conditional store left alone.
     /// The parser does not know the code: it is read from the text.
     pub(crate) modified: Option<Vec<RangeInclusive<u32>>>,
+    /// `APPENDUID` (RFC 4315): the mailbox's UIDVALIDITY and the message's
+    /// UID there.
+    pub(crate) append_uid: Option<(u32, u32)>,
 }
 
 impl Tagged {
@@ -118,6 +122,11 @@ impl Tagged {
             Some(ResponseCode::ReadOnly) => tagged.read_only = true,
             Some(ResponseCode::CopyUid(validity, from, to)) => {
                 tagged.copy_uid = Some((*validity, from.clone(), to.clone()));
+            }
+            Some(ResponseCode::AppendUid(validity, uids)) => {
+                if let [UidSetMember::Uid(uid)] = uids.as_slice() {
+                    tagged.append_uid = Some((*validity, *uid));
+                }
             }
             Some(_) => {}
             None => {
@@ -244,6 +253,14 @@ impl ReadSession {
     /// (copy.md section 2).
     pub fn is_gmail(&self) -> bool {
         self.has("X-GM-EXT-1")
+    }
+
+    /// The largest message `APPEND` takes, as `APPENDLIMIT=n` says (RFC
+    /// 7889); `None` when the server names none for every mailbox.
+    pub fn append_limit(&self) -> Option<u64> {
+        self.capabilities
+            .iter()
+            .find_map(|c| c.strip_prefix("APPENDLIMIT=")?.parse().ok())
     }
 
     /// Whether an extension was enabled (`ENABLE`).
@@ -713,10 +730,84 @@ impl ReadSession {
         &mut self,
         during: &'static str,
         text: &str,
-        mut each: impl FnMut(&Response<'_>) -> Result<()>,
+        each: impl FnMut(&Response<'_>) -> Result<()>,
     ) -> Result<Tagged> {
         let tag = self.send(during, text).await?;
         self.said = None;
+        self.until_tagged(during, &tag, each).await
+    }
+
+    /// One command whose line ends with one synchronising literal
+    /// (`APPEND`): the line, the server's `+`, `bytes` and the line's end,
+    /// then its answer, as [`ReadSession::command`] reads it. Answered
+    /// before its `+` (a `NO`), nothing of `bytes` is written and the guard
+    /// is told the literal never comes.
+    pub(crate) async fn literal_command(
+        &mut self,
+        during: &'static str,
+        text: &str,
+        bytes: &[u8],
+    ) -> Result<Tagged> {
+        let tag = self.send(during, text).await?;
+        self.said = None;
+        loop {
+            let within = self.timeouts.answer;
+            let mut said = None;
+            let stepped = self
+                .next(during, within, |r| match r {
+                    Response::Continue { .. } => None,
+                    r => {
+                        if let Response::Done {
+                            tag: done,
+                            status: Status::No,
+                            outcome,
+                        } = r
+                            && *done == tag
+                        {
+                            said = outcome.information.as_deref().map(str::to_owned);
+                        }
+                        Some(step(r, &tag, during, |_| ()))
+                    }
+                })
+                .await?;
+            match stepped {
+                None => break,
+                Some(Step::Untagged(())) => {}
+                Some(Step::Bye(kind)) => self.bye = Some(kind),
+                Some(Step::Done(result)) => {
+                    self.session.get_mut().guard_mut().no_literal();
+                    self.said = said;
+                    return result;
+                }
+            }
+        }
+        // A large message goes in pieces, each in the answer's time: a
+        // link that stops taking bytes is dead.
+        const PIECE: usize = 64 * 1024;
+        for piece in bytes.chunks(PIECE).chain(std::iter::once(&b"\r\n"[..])) {
+            let written = timeout(self.timeouts.answer, async {
+                let stream = self.session.get_mut();
+                stream.write_all(piece).await?;
+                stream.flush().await
+            })
+            .await;
+            match written {
+                Ok(Ok(())) => {}
+                Ok(Err(e)) => return Err(self.io_error(e, during)),
+                Err(_) => return Err(self.broke(Kind::DeadLink, during)),
+            }
+        }
+        self.until_tagged(during, &tag, |_| Ok(())).await
+    }
+
+    /// Reads up to `tag`'s answer, giving each untagged response to
+    /// `each`.
+    async fn until_tagged(
+        &mut self,
+        during: &'static str,
+        tag: &RequestId,
+        mut each: impl FnMut(&Response<'_>) -> Result<()>,
+    ) -> Result<Tagged> {
         let mut failed = None;
         loop {
             let within = self.timeouts.answer;
@@ -728,11 +819,11 @@ impl ReadSession {
                         status: Status::No,
                         outcome,
                     } = r
-                        && *done == tag
+                        && done == tag
                     {
                         said = outcome.information.as_deref().map(str::to_owned);
                     }
-                    step(r, &tag, during, &mut each)
+                    step(r, tag, during, &mut each)
                 })
                 .await?;
             if said.is_some() {

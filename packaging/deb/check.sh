@@ -1,17 +1,19 @@
 #!/bin/sh
 # Checks a .deb of hocus-owl (docs/spec/daily-use.md, section 2.7): it
-# holds the files of section 2.2, no more and no fewer, with their modes,
-# owned by root; its autostart entry is a conffile; its launcher entry
-# offers it for mailto: links (section 6.3) and desktop-file-validate
-# passes (skipped, and said, without it); each program answers --version
-# with the package's version; lintian has nothing to say but
+# holds the files of section 2.2 and opening.md section 5.5's third-party
+# licences, no more and no fewer, with their modes, owned by root; its
+# autostart entry is a conffile; its launcher entry
+# offers it for mailto: links (section 6.3); both entries say the name,
+# Hocus Owl (opening.md, section 1), and desktop-file-validate passes
+# (skipped, and said, without it); each program answers --version with
+# the package's version; lintian has nothing to say but
 # packaging/deb/lintian-overrides (skipped, and said, without lintian).
 # build.sh runs it on the package it builds.
 #
 #   packaging/deb/check.sh PACKAGE.deb
 set -eu
 
-[ $# -eq 1 ] || { sed -n '2,11p' "$0"; exit 2; }
+[ $# -eq 1 ] || { sed -n '2,13p' "$0"; exit 2; }
 deb=$(realpath "$1")
 here=$(cd "$(dirname "$0")" && pwd)
 work=$(mktemp -d)
@@ -28,6 +30,7 @@ lrwxrwxrwx ./usr/bin/hocus-owl
 -rwxr-xr-x ./usr/libexec/hocus-owl/hocus-owl-window
 -rw-r--r-- ./usr/share/applications/hocus-owl.desktop
 -rw-r--r-- ./usr/share/doc/hocus-owl/copyright
+-rw-r--r-- ./usr/share/doc/hocus-owl/THIRD-PARTY.md.gz
 -rw-r--r-- ./usr/share/icons/hicolor/128x128/apps/hocus-owl.png
 -rw-r--r-- ./usr/share/icons/hicolor/16x16/apps/hocus-owl.png
 -rw-r--r-- ./usr/share/icons/hicolor/24x24/apps/hocus-owl.png
@@ -77,14 +80,23 @@ dpkg-deb --extract "$deb" "$work/root"
 # The desktop offers it for mailto: links, and hands it the link; choosing
 # it is the desktop's (section 6.3).
 entry="$work/root/usr/share/applications/hocus-owl.desktop"
+autostart="$work/root/etc/xdg/autostart/hocus-owl-daemon.desktop"
 for line in 'Exec=hocus-owl %u' 'MimeType=x-scheme-handler/mailto;'; do
     grep -qxF "$line" "$entry" || {
         echo "$deb: the launcher entry has no \"$line\"" >&2
         exit 1
     }
 done
+# The name people read; the files, the command and the icons keep
+# hocus-owl.
+for desktop in "$entry" "$autostart"; do
+    grep -qxF 'Name=Hocus Owl' "$desktop" || {
+        echo "$deb: $(basename "$desktop") is not named \"Hocus Owl\"" >&2
+        exit 1
+    }
+done
 if command -v desktop-file-validate > /dev/null 2>&1; then
-    for desktop in "$entry" "$work/root/etc/xdg/autostart/hocus-owl-daemon.desktop"; do
+    for desktop in "$entry" "$autostart"; do
         desktop-file-validate "$desktop"
     done
 else
@@ -104,4 +116,4 @@ if command -v lintian > /dev/null 2>&1; then
 else
     echo "$deb: lintian is not installed: skipped" >&2
 fi
-echo "$deb: $(wc -l < "$work/found") files, as expected; each program says $version"
+echo "$deb: $(wc -l < "$work/found") files, as expected; named Hocus Owl; each program says $version"

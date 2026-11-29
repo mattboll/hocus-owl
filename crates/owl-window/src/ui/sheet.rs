@@ -7,6 +7,7 @@ use iced::{Alignment, Border, Color, Element, Length, Padding, Shadow, Vector};
 
 use crate::fonts;
 use crate::theme::Look;
+use crate::ui::motion::moving;
 
 pub struct Sheet<'a, Message> {
     look: Look,
@@ -17,6 +18,8 @@ pub struct Sheet<'a, Message> {
     /// At the left of the buttons: "Retour".
     back: Option<Element<'a, Message>>,
     actions: Vec<Element<'a, Message>>,
+    /// Where it is as it comes, from its place (opening.md, section 6.1).
+    offset: Vector,
 }
 
 pub fn sheet<'a, Message>(look: Look, title: impl Into<String>) -> Sheet<'a, Message> {
@@ -27,6 +30,7 @@ pub fn sheet<'a, Message>(look: Look, title: impl Into<String>) -> Sheet<'a, Mes
         body: Vec::new(),
         back: None,
         actions: Vec::new(),
+        offset: Vector::ZERO,
     }
 }
 
@@ -56,6 +60,12 @@ impl<'a, Message: 'a> Sheet<'a, Message> {
         self
     }
 
+    /// Moved by `offset` from its place, as it comes; its look fades it.
+    pub fn offset(mut self, offset: Vector) -> Self {
+        self.offset = offset;
+        self
+    }
+
     /// A button alone at the left: "Retour".
     pub fn back(mut self, back: impl Into<Element<'a, Message>>) -> Self {
         self.back = Some(back.into());
@@ -72,9 +82,12 @@ impl<'a, Message: 'a> Sheet<'a, Message> {
     where
         Message: Clone,
     {
-        let backdrop = self.look.t.backdrop;
+        // The window behind dims at once; only the card comes (`.sheet`'s
+        // `fadein`, not `.modal`'s).
+        let backdrop = self.look.scheme.tokens().backdrop;
+        let offset = self.offset;
         // A click on the card is the card's: only one outside it closes.
-        let card = opaque(self.card());
+        let card = opaque(moving(self.card()).offset(offset));
         // A sheet taller than the window scrolls (the mockup's
         // `overflow: auto`).
         let mut veil = mouse_area(
@@ -158,7 +171,7 @@ impl<'a, Message: 'a> Sheet<'a, Message> {
                 background: Some(win.into()),
                 border: Border::default().rounded(16.0).color(rim).width(1.0),
                 shadow: Shadow {
-                    color: Color::from_rgba(0.0, 0.0, 0.0, 0.45),
+                    color: self.look.ink(Color::from_rgba(0.0, 0.0, 0.0, 0.45)),
                     offset: Vector::new(0.0, 30.0),
                     blur_radius: 80.0,
                 },

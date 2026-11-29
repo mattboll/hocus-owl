@@ -5,19 +5,21 @@
 //! every build: a form not allowed is never written, and the session sends
 //! nothing more.
 //!
-//! Nothing here expunges a mailbox, closes one, appends or renames. A move
-//! without MOVE marks `\Deleted` and expunges exactly the UIDs it copied;
-//! a label is deleted only on Gmail, a Plus tard label hocus-owl created,
-//! its day past, `STATUS` 0 just before.
+//! Nothing here expunges a mailbox, closes one, or renames. A move without
+//! MOVE marks `\Deleted` and expunges exactly the UIDs it copied; a label
+//! is deleted only on Gmail, a Plus tard label hocus-owl created, its day
+//! past, `STATUS` 0 just before. The one `APPEND` is a sent message's copy
+//! to a plain server's Sent, found and never created, once the account is
+//! known to append its own copies ([`GestureSession::copies_to_sent`]).
 
 use async_imap::imap_proto::rfc4315::UidSetMember;
 use async_imap::imap_proto::{Response, ResponseCode, Status};
-use owl_types::ARCHIVE_NAMES;
+use owl_types::{ARCHIVE_NAMES, sent_name_rank};
 
 use crate::error::{Error, Kind, Result};
 use crate::fetch::{self, Fetched};
-use crate::guard::{Rules, is_day};
-use crate::session::{Opened, ReadSession, Role, Selected};
+use crate::guard::{APPEND_LIMIT, Rules, is_day};
+use crate::session::{Mailbox, Opened, ReadSession, Role, Selected};
 
 /// What hocus-owl owns on an account, by the names people read: what a
 /// gesture session may create and, on Gmail, remove.
@@ -116,6 +118,25 @@ pub struct Created {
     pub existed: bool,
 }
 
+/// A plain server's Sent folder (opening.md section 3.2): its `\Sent`,
+/// else an existing folder of [`owl_types::SENT_NAMES`]. Never created: a
+/// folder the phone does not show would hide mail.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SentFolder {
+    /// Its name on the wire, for `APPEND` and `EXAMINE`.
+    pub wire: String,
+    /// Its name for people: "Les envoyés vont dans : Sent".
+    pub name: String,
+}
+
+/// What an `APPEND` was answered.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Appended {
+    /// `APPENDUID`: the mailbox's UIDVALIDITY and the message's UID there,
+    /// when the server says it.
+    pub uid: Option<(u32, u32)>,
+}
+
 /// What [`GestureSession::delete_later`] did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Deleted {
@@ -143,6 +164,8 @@ pub struct GestureSession {
     /// The `\Trash` and `\All` mailboxes, on the wire.
     trash: Option<String>,
     all: Option<String>,
+    /// A plain server's Sent folder, when it has one.
+    sent: Option<SentFolder>,
 }
 
 /// A plain server's archive folder.
@@ -172,6 +195,7 @@ impl GestureSession {
             gmail: read.is_gmail(),
             moves: read.has("MOVE"),
             uidplus: read.has("UIDPLUS"),
+            append_limit: read.append_limit().unwrap_or(APPEND_LIMIT),
             ..Rules::default()
         };
         let (mut trash, mut all) = (None, None);
@@ -207,6 +231,8 @@ impl GestureSession {
             let wire = |name: &str| read.wire_form(name, DURING);
             Some(archive_of(&mailboxes, owned.archive.as_deref(), wire)?)
         };
+        // Gmail files its own copy: no Sent of ours there.
+        let sent = (!rules.gmail).then(|| sent_of(&mailboxes)).flatten();
         if let Some(archive) = &archive {
             rules.destinations.insert(archive.wire.clone());
             rules.creatable.insert(archive.wire.clone());
@@ -242,7 +268,98 @@ impl GestureSession {
             archive,
             trash,
             all,
+            sent,
         })
+    }
+
+    /// A plain server's Sent folder, by its special use, else by name;
+    /// `None` on Gmail, or when the server has none (no copy is made, and
+    /// none is created).
+    pub fn sent(&self) -> Option<&SentFolder> {
+        self.sent.as_ref()
+    }
+
+    /// The account appends its own copy of what it sends (`ClientSaves`):
+    /// from now on this session's guard lets through exactly writing.md
+    /// section 12's `APPEND` to its Sent. `None` when the server has no
+    /// Sent folder; a misuse on Gmail, which files its own.
+    pub fn copies_to_sent(&mut self) -> Result<Option<&SentFolder>> {
+        const DURING: &str = "APPEND";
+        if self.read.is_gmail() {
+            return Err(Error::misuse("a copy appended on Gmail", DURING));
+        }
+        let Some(sent) = &self.sent else {
+            return Ok(None);
+        };
+        if !self
+            .read
+            .session
+            .get_mut()
+            .guard_mut()
+            .sent(Some(&sent.wire))
+        {
+            return Err(Error::misuse(
+                "a gesture session without its own guard",
+                DURING,
+            ));
+        }
+        self.rules.sent = Some(sent.wire.clone());
+        Ok(Some(sent))
+    }
+
+    /// The largest copy [`append_sent`](Self::append_sent) carries: the
+    /// server's `APPENDLIMIT`, else 35 MB.
+    pub fn append_limit(&self) -> u64 {
+        self.rules.append_limit
+    }
+
+    /// The server files its own copy (`ServerSaves`): no `APPEND` from now
+    /// on.
+    pub fn no_copies_to_sent(&mut self) {
+        self.read.session.get_mut().guard_mut().sent(None);
+        self.rules.sent = None;
+    }
+
+    /// `APPEND` of a sent message's `bytes` to Sent with `(\Seen)`, one
+    /// literal of at most the server's limit (writing.md section 12),
+    /// once [`copies_to_sent`](Self::copies_to_sent) allowed it. A `NO`
+    /// (`[OVERQUOTA]`…) is the server's refusal: nothing was made.
+    pub async fn append_sent(&mut self, bytes: &[u8]) -> Result<Appended> {
+        const DURING: &str = "APPEND";
+        let Some(sent) = self.rules.sent.clone() else {
+            return Err(Error::misuse("an APPEND where none was allowed", DURING));
+        };
+        let size = bytes.len() as u64;
+        if size == 0 || size > self.rules.append_limit {
+            return Err(Error::misuse("an APPEND over the server's limit", DURING));
+        }
+        let text = format!(
+            "APPEND {} (\\Seen) {{{size}}}",
+            self.read.quote(&sent, DURING)?
+        );
+        let tagged = self.read.literal_command(DURING, &text, bytes).await?;
+        Ok(Appended {
+            uid: tagged.append_uid,
+        })
+    }
+
+    /// The UIDs in Sent of the message whose Message-ID is `id` (without
+    /// its angle brackets): where a sent copy is, ours perhaps appended
+    /// with its answer lost (SYNC-14), or the server's own (SYNC-11). Sent
+    /// is examined: the session holds nothing selected read-write after.
+    pub async fn find_in_sent(&mut self, id: &str) -> Result<Vec<u32>> {
+        const DURING: &str = "UID SEARCH";
+        let Some(sent) = self.sent.clone() else {
+            return Err(Error::misuse("a search in a Sent folder not found", DURING));
+        };
+        // Ours are `<random@domain>`: anything else cannot be one.
+        if id.is_empty() || !id.is_ascii() || id.contains([' ', '"', '\\', '{', '<', '>']) {
+            return Err(Error::misuse("not a Message-ID of ours", DURING));
+        }
+        self.read.examine(&sent.wire).await?;
+        self.read
+            .uid_search(&format!("HEADER Message-ID \"<{id}>\""))
+            .await
     }
 
     /// The `\Trash` mailbox on the wire: without one, no Corbeille
@@ -469,7 +586,7 @@ impl GestureSession {
             return misuse("DELETE of a Plus tard label not yet past");
         }
         if !self.rules.created.contains(&wire) {
-            return misuse("DELETE of a label hocus-owl did not create");
+            return misuse("DELETE of a label Hocus Owl did not create");
         }
         let status = match self.read.status(&wire).await {
             Ok(status) => status,
@@ -634,6 +751,26 @@ fn archive_of(
             name: ARCHIVE_NAMES[1].to_owned(),
             listed: false,
         },
+    })
+}
+
+/// The Sent folder: its `\Sent`, else an existing folder of no special use
+/// named as [`owl_types::sent_name_rank`] ranks them, the best first.
+fn sent_of(mailboxes: &[Mailbox]) -> Option<SentFolder> {
+    let found = mailboxes
+        .iter()
+        .find(|m| m.role == Some(Role::Sent) && m.selectable)
+        .or_else(|| {
+            mailboxes
+                .iter()
+                .filter(|m| m.role.is_none() && m.selectable)
+                .filter_map(|m| sent_name_rank(&m.name).map(|rank| (rank, m)))
+                .min_by_key(|(rank, _)| *rank)
+                .map(|(_, m)| m)
+        })?;
+    Some(SentFolder {
+        wire: found.wire.clone(),
+        name: found.name.clone(),
     })
 }
 
@@ -872,6 +1009,42 @@ mod tests {
         let a = archive_of(&all, Some("Rangées"), wire).unwrap();
         assert_eq!(a.wire, "Rang&AOk-es");
         assert_eq!(found(&all, Some(" ")), ("Classement".to_owned(), true));
+    }
+
+    #[test]
+    fn the_sent_folder_is_found_by_its_use_else_by_name_never_made() {
+        let mailbox = |name: &str, role: Option<Role>, selectable: bool| Mailbox {
+            wire: crate::utf7::encode(name),
+            name: name.to_owned(),
+            delimiter: Some(".".to_owned()),
+            role,
+            selectable,
+        };
+        let found = |boxes: &[Mailbox]| sent_of(boxes).map(|s| s.name);
+        let inbox = mailbox("INBOX", Some(Role::Inbox), true);
+        let named = [
+            inbox.clone(),
+            mailbox("Envoyés", None, true),
+            mailbox("INBOX.Sent", None, true),
+            mailbox("Sent Items", None, true),
+        ];
+        // `\Sent` first, whatever its name.
+        let mut with_use = named.to_vec();
+        with_use.push(mailbox("Courrier envoyé", Some(Role::Sent), true));
+        assert_eq!(found(&with_use).as_deref(), Some("Courrier envoyé"));
+        // Then by name: the list's order, at the top before under INBOX.
+        assert_eq!(found(&named).as_deref(), Some("INBOX.Sent"));
+        assert_eq!(found(&named[..2]).as_deref(), Some("Envoyés"));
+        let sent = sent_of(&named[..2]).unwrap();
+        assert_eq!(sent.wire, "Envoy&AOk-s");
+        // A folder that cannot be selected, or with another use, is none.
+        assert_eq!(found(&[inbox.clone(), mailbox("Sent", None, false)]), None);
+        assert_eq!(
+            found(&[inbox.clone(), mailbox("Sent", Some(Role::Drafts), true)]),
+            None
+        );
+        // None at all: none made.
+        assert_eq!(found(&[inbox, mailbox("Projets", None, true)]), None);
     }
 
     #[test]

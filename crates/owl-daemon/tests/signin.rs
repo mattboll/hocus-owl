@@ -23,10 +23,10 @@ use owl_types::{ConversationId, DraftId, DraftMode, Gesture, GestureKind, Origin
 use crate::common::{Bench, Daemon, crlf, id};
 use crate::notifications::{Call, Server};
 
-const TRAVAIL: &str = "ada.travail@gmail.com";
-const PERSO: &str = "ada.perso@gmail.com";
-const ASSO: &str = "ada.asso@gmail.com";
-const CLUB: &str = "ada.club@gmail.com";
+const TRAVAIL: &str = "_ada.travail@gmail.com";
+const PERSO: &str = "_ada.perso@gmail.com";
+const ASSO: &str = "_ada.asso@gmail.com";
+const CLUB: &str = "_ada.club@gmail.com";
 const PASSWORD: &str = "abcdefghijklmnop";
 const BOB: &str = "bob@example.org";
 const INBOX: &str = "INBOX";
@@ -272,10 +272,11 @@ async fn told_once_an_episode_and_again_after_a_restart() {
                 .to_vec(),
             Some("network.error"),
             Some(false),
-            "hocus-owl",
+            "Hocus Owl",
         )
     );
     assert_eq!(told.image, Some((48, 48)));
+    assert_eq!(told.desktop_entry.as_deref(), Some("hocus-owl"));
     until_state(&daemon, &user, "perso", SyncState::NeedsSignIn).await;
 
     // GNOME's account mended, but Gmail still refuses its token: one try

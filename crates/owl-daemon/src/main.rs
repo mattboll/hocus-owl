@@ -28,6 +28,7 @@ mod removing;
 mod repair;
 mod rescan;
 mod rights;
+mod servers;
 mod session;
 mod settings;
 mod signing;
@@ -65,9 +66,9 @@ const WINDOWS_LEAVE: Duration = Duration::from_secs(10);
 
 const USAGE: &str = "usage: hocus-owl-daemon [--session]
 
-The background process of hocus-owl: it keeps the mail stores and writes them,
+The background process of Hocus Owl: it keeps the mail stores and writes them,
 alone. With --session, the user's service manager starts it, when it has
-hocus-owl's service.";
+hocus-owl.service.";
 
 fn main() -> ExitCode {
     // Before anything could replace the program.
@@ -224,10 +225,12 @@ fn network() -> Result<Network, String> {
         ),
         Err(_) => None,
     };
-    // A test's DNS answers, never a real lookup in tests.
-    let resolver = match std::env::var_os("OWL_TEST_DNS") {
-        Some(path) => finding::Resolver::table(std::path::Path::new(&path))?,
-        None => finding::Resolver::system(),
+    // A test's DNS answers, never a real lookup in tests: a test's server
+    // without a test's DNS answers nothing, as a domain without records.
+    let resolver = match (std::env::var_os("OWL_TEST_DNS"), test_imap) {
+        (Some(path), _) => finding::Resolver::table(std::path::Path::new(&path))?,
+        (None, Some(_)) => finding::Resolver::Unset,
+        (None, None) => finding::Resolver::system(),
     };
     Ok(Network {
         session_bus: std::env::var("DBUS_SESSION_BUS_ADDRESS").ok(),
@@ -238,8 +241,11 @@ fn network() -> Result<Network, String> {
 }
 
 /// `OWL_TEST_SMTP=127.0.0.1:PORT`, trusted by the certificate (DER) in
-/// `OWL_TEST_SMTP_CERT`: the tests' responder, on this machine only.
-fn test_smtp() -> Result<Option<owl_smtp::Server>, String> {
+/// `OWL_TEST_SMTP_CERT`: the tests' responder, on this machine only. It
+/// stands for every submission server, tried with the TLS the account's
+/// own server would have: from the first byte for Gmail, as a plain
+/// account's `smtp-tls` says (STARTTLS on 587 when not said).
+fn test_smtp() -> Result<Option<adding::TestSmtp>, String> {
     let Ok(addr) = std::env::var("OWL_TEST_SMTP") else {
         return Ok(None);
     };
@@ -251,11 +257,9 @@ fn test_smtp() -> Result<Option<owl_smtp::Server>, String> {
     }
     let certificate =
         std::env::var_os("OWL_TEST_SMTP_CERT").ok_or("OWL_TEST_SMTP needs OWL_TEST_SMTP_CERT")?;
-    let der = std::fs::read(&certificate)
+    let certificate = std::fs::read(&certificate)
         .map_err(|e| format!("OWL_TEST_SMTP_CERT cannot be read: {e}"))?;
-    Ok(Some(
-        owl_smtp::Server::tls(addr.ip().to_string(), addr.port()).trusting(der),
-    ))
+    Ok(Some(adding::TestSmtp { addr, certificate }))
 }
 
 async fn run(start: Start, spawner: Spawner) -> Ended {

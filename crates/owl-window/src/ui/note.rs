@@ -21,10 +21,10 @@ pub enum Kind {
     /// A fact found, on a soft tint (`.survey`, done).
     Found,
     /// Under way, at the spinner's phase, on a soft tint (`.survey`).
-    Busy(f32),
+    Busy(Option<f32>),
     /// Waited for, outside hocus-owl (`.waitbox`), at the spinner's
     /// phase.
-    Waiting(f32),
+    Waiting(Option<f32>),
     /// A fact counted, on a soft tint, no mark (`.apartn`).
     Plain,
 }

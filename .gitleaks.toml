@@ -1,0 +1,50 @@
+# gitleaks's configuration (opening.md, section 5.2): its default rules,
+# and the secrets a Gmail client could leak. Run by packaging/scan.sh.
+
+title = "hocus-owl"
+
+[extend]
+useDefault = true
+
+# owl-apart's test fixtures (issue #49, see their SOURCE): mail made up to
+# trip its secret rules, so the keys and tokens in them are invented and
+# shaped to look real. Only those files; every rule.
+[[allowlists]]
+description = "owl-apart's invented secrets"
+paths = ['''^crates/owl-apart/fixtures/secret-[a-z-]+\.toml$''']
+
+[[rules]]
+id = "google-oauth-client-secret"
+description = "A Google OAuth client's secret"
+regex = '''GOCSPX-[0-9A-Za-z_-]{28}'''
+keywords = ["gocspx-"]
+
+[[rules]]
+id = "google-oauth-refresh-token"
+description = "A Google OAuth refresh token"
+regex = '''\b1//0[0-9A-Za-z_-]{40,}'''
+keywords = ["1//0"]
+
+# Real access tokens run to some 150 characters; the tests' fakes
+# (`ya29.not-a-real-token`) stay well under 50.
+[[rules]]
+id = "google-oauth-access-token"
+description = "A Google OAuth access token"
+regex = '''\bya29\.[0-9A-Za-z_-]{50,}'''
+keywords = ["ya29."]
+
+# Google's app passwords: sixteen lower-case letters, shown in fours. Only
+# where a password is named on the same line and the value is quoted or
+# assigned: four short words in a row are everywhere else.
+[[rules]]
+id = "app-password"
+description = "An app password (Gmail's shape)"
+regex = '''(?i:app[_ -]?password|password|passwd|mot de passe)[^\n]{0,40}?['"=]\s*([a-z]{4} [a-z]{4} [a-z]{4} [a-z]{4}|[a-z]{16})['"]?'''
+secretGroup = 1
+keywords = ["password", "passwd", "mot de passe"]
+
+  # The tests' own, which no account holds, and the mockup's placeholder
+  # in its password fields (abcd four times).
+  [[rules.allowlists]]
+  regexTarget = "secret"
+  regexes = ['''^(abcd ?efgh ?ijkl ?mnop|qrst ?uvwx ?yzab ?cdef|abcd ?abcd ?abcd ?abcd)$''']

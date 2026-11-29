@@ -417,8 +417,8 @@ The mockup's motion, now in the window: quick, for one purpose each
 |---|---|---|
 | A row leaving (Ranger, Plus tard, Corbeille, a fold read and archived) | slides 32 px right and fades, then its height closes | 280 ms, ease-in |
 | A fold archived whole | its rows fold up, then the fold leaves as a row does | 160 ms, then 300 ms |
-| A row arriving (new mail, an undo bringing it back) | drops 8 px and fades in; its background glows in the account's colour, then fades | 320 ms; the glow 1.2 s |
-| A row coming back (Plus tard's return) | slides in from the right, the same glow | 300 ms |
+| A row arriving (new mail, Plus tard's return) | drops 8 px and fades in; its background glows in the account's colour, then fades | 320 ms; the glow 1.2 s |
+| A row coming back (an undo bringing it back) | slides in from the right, where it went, the same glow | 300 ms |
 | A sheet | fades in, rising 4 px | 180 ms |
 | A toast, an outbox bar | rises 10 px and fades in | 200 ms |
 | A toast's or a held send's countdown | a line shrinking over its time | 10 s |
@@ -468,15 +468,123 @@ Every screen against the mockup, in both themes and both languages:
 either fixed or listed in the pull request with why (iced's limits, such
 as Sprint 7's dashed borders).
 
+Two changes the maintainer asked for after using the window (added on
+2026-11-27), each drawn in the mockup and approved by him before it is
+coded:
+
+- **#181**: the reader's bar gets a primary and a secondary button (his
+  proposal: À tous primary, Ranger secondary), so the actions are found
+  at a glance.
+- **#182**: read and unread rows told apart at a glance, and the mail
+  new since he last looked (Sprint 8's `arrived_at` after `looked_at`)
+  standing out from mail unread but already seen.
+
+#### 6.4.1 The reader's buttons (#181)
+
+**Decided by the maintainer (2026-11-28)**, as the mockup's S40 draws
+it, with Gmail as the bar to beat, not the model. The mockup's Sprint 9
+view (and the full one) shows this reader in every scenario; the views
+of Sprints 5 to 8 keep the reader their sprint shipped.
+
+- Répondre, Répondre à tous and Transférer leave the top bar for a bar
+  pinned at the reader's foot, always visible, no scrolling to reach
+  them, hidden while the conversation's composer is open; the send
+  state and the toasts sit above it, never over it. Their words
+  are plain, never a name: "Répondre", "Répondre à tous", "Transférer".
+  Répondre à tous is filled in the account's colour (`.btn.pri`) when
+  the mail has other recipients, else Répondre is; the others are
+  outlined (`.btn`). With one recipient, no Répondre à tous. *Better
+  than Gmail*: Gmail's buttons sit after the last message, a scroll
+  away, and none says which reply is the likely one.
+- The top bar keeps the triage, flat: Plus tard, Ranger (Remettre dans
+  la boîte out of the inbox, Restaurer in the Trash), Non lu, Pas pour
+  les agents.
+- **Texte brut** leaves the bar; its key `t` stays only if it costs
+  nothing to keep.
+- No button or control shows its key: the key is in its tooltip, in
+  words ("Maj+U", "Ctrl+Entrée", not "⇧U"), everywhere in the window
+  (Nouveau message, the reader's bars, the list's checked-rows bar, the
+  composer's Envoyer, Plus tard's choices, the toasts' and the outbox's
+  Annuler, the search field). Only the keyboard sheet (`?`) and the
+  empty states' sentences show keys. The buttons get more padding.
+- The column is wider: fluid with the window, up to 1100 px, the text
+  of a mail up to 840 px (today 616, `.main.wide`, #173), HTML mail
+  still up to 800. *Better than Gmail*: as wide as the window allows,
+  but never a line past a readable measure, where Gmail's runs the
+  whole width.
+
+Lot 5's code work, besides the bars and the column above (the mockup
+does not have these bugs):
+
+- No key shown in any button, anywhere in the window: keys live in the
+  tooltips, in words ("Maj+U", "Ctrl+Entrée").
+- The words of the bar's buttons sit at their top instead of their
+  middle (the kit's `tool_button`, `reader/view.rs`'s `toolbar`).
+- The reader's scroll is slow: its `scrollable` in `reader/view.rs`
+  keeps iced's default step.
+
+#### 6.4.2 Read and unread in the list (#182)
+
+**Decided by the maintainer (2026-11-28)**: A2 in its final style, as
+the mockup's S41 draws it on the inbox, on a search and with a fold
+open, each with the open row and checked rows (unread and read). The
+mockup's Sprint 9 view (and the full one) shows these rows in every
+scenario; the views of Sprints 5 to 8 keep their sprint's rows. The
+maintainer's decisions on the way: no "new since the
+last look" (the new mail is the mail at the top); no timid mark (a dot,
+a word, a thin bar); no card that does not mean "unread". Round 2's
+raised cards were rejected: the folds are cards too, so a card no longer
+said "unread". Variant B (no tint, the unread on two lines, the read on
+one) was rejected.
+
+**A, decided** (his choice): one language for every row, folds
+included: the list has no cards. Rows lie edge to edge on hairlines; a
+fold is a row like the others (its header aligned with the rows'
+avatars, its mails under it on a hairline guide, no frame), and its
+header follows the rule: unread when one of its mails is. The unread
+dot goes. The unread is lit: its sender and subject ExtraBold in
+`text`, its time Bold in `text`, its avatar in colour; the read is not:
+Medium in `dim`, its snippet and time in `faint`, its avatar grey. A
+checked row is a 2 px ring of the account's colour (`--accT`), never a
+fill, so read or unread shows through it. The open row stands apart
+from both, its text and avatar back to full strength (read, not bold;
+its sender Bold). *Better than Gmail*: Gmail's unread and read differ by two greys
+that almost meet in its dark theme, and its checked row hides them.
+
+**A2, decided** (his choice, "A2 c'est le mieux"), the account's
+mark: the unread row marked in the account's colour (`--accT`; `--acc`
+in the dark), the text on the list's own ground. A1 (the account's
+tint) and A3 (the paper, the colour left to the open row) were
+rejected.
+
+**A2's final style** (his choice, approved 2026-11-28): of three refinements he kept A2a's fade, A2b's rail and A2b's
+band with its notch; A2a's pills and tab and A2c's lit faces and card
+were dropped.
+
+- **The unread's mark**: one square 4 px rail of the account's colour
+  flush left, unbroken down a run of unread (a fold's items on the same
+  line as the rows'), and from it a fade of that colour across the row
+  (15 % of `--accT`; 17 % of `--acc` in the dark; gone at 60 %): the
+  rail is the fade's source, one mark. A lit fold header carries it too.
+- **The open row, tied to the reader**: a band of the account's colour
+  (19 % of `--accT` over white; 30 % of `--acc` over `--win`, mixed in
+  Oklab so a warm colour never turns through magenta), its top
+  and bottom edged 1.5 px in that colour (60 %), running to the list's
+  edge. While a row is open, the edge between list and reader takes the
+  same colour, and at the band's height the band covers it; the reader's
+  paper enters the band there as a 12 px notch. Band, edge and reader
+  read as one shape: the reader is this row's. An open fold item is the
+  same band across the whole list's width.
+- **Checked** stays the 2 px ring, over the rail when the row is unread.
+
 ### 6.5 Tests
 
 The window's `motion::`, on a test clock: a leaving row's offset at 0,
 140 and 280 ms; an undo halfway; no frame subscription at rest; with
 `reduced-motion` 1 from a fake portal on the bench's bus, the end state
 in the first frame and no frame subscription at all; the key changed
-while open, followed. `shots::motion` writes a sequence of frames (16 ms
-apart) of S39's steps, both themes, assembled into the screen recording
-the maintainer approves.
+while open, followed. The maintainer judges the motion by hand, in the
+window; no recording is made.
 
 ## 7. Acceptance and cleanup (#135)
 
@@ -520,6 +628,11 @@ scenarios, in a new group "Ouvrir (Sprint 9)":
   undo, a mail arriving, a sheet, a send held; then "Le bureau :
   mouvement réduit" (said in the desktop's bar): the same steps, nothing
   moves, the countdowns still.
+- **S40 "Le lecteur : trier en haut, répondre en bas"** and **S41 "Lu
+  et non lu"** (#181, #182, group "Lire et trier"): sections 6.4.1 and
+  6.4.2: S40 as decided; S41 today's rows, then A2's final style on
+  the inbox, on a search, and with a fold open and one of its mails
+  open, each with the open row and checked rows.
 
 S3's "Un serveur IMAP" shows Sprint 9's sheet in this view. Links:
 `#s=37&v=s9&t=light&do=0,1` (a scenario, the view, the theme, its

@@ -246,7 +246,10 @@ pub fn table() -> Vec<Case> {
                 Some(
                     "alex.martin@ondine.example n’est plus dans les comptes en ligne de GNOME. Ajoute-le à nouveau, ou connecte-toi autrement",
                 ),
-                &["Ouvrir les comptes en ligne de GNOME", "Un serveur IMAP"],
+                &[
+                    "Ouvrir les comptes en ligne de GNOME",
+                    "Un serveur de courrier",
+                ],
             ),
             en: said(
                 "Sign in again",
@@ -254,7 +257,7 @@ pub fn table() -> Vec<Case> {
                 Some(
                     "alex.martin@ondine.example is no longer in GNOME's online accounts. Add it again, or sign in another way",
                 ),
-                &["Open GNOME's online accounts", "An IMAP server"],
+                &["Open GNOME's online accounts", "A mail server"],
             ),
         },
         Case {
@@ -351,13 +354,13 @@ pub fn table() -> Vec<Case> {
                 Some(
                     "Les comptes en ligne de GNOME ne sont pas disponibles ici : Travail ne peut pas se connecter",
                 ),
-                &["Un serveur IMAP"],
+                &["Un serveur de courrier"],
             ),
             en: said(
                 "Cannot connect",
                 "cannot connect",
                 Some("GNOME's online accounts are not available here, so Travail cannot sign in"),
-                &["An IMAP server"],
+                &["A mail server"],
             ),
         },
         Case {
@@ -451,13 +454,13 @@ pub fn table() -> Vec<Case> {
             fr: said(
                 "Arrêté",
                 "arrêté",
-                Some("Travail s’est arrêté sur un bug de hocus-owl"),
+                Some("Travail s’est arrêté sur un bug de Hocus Owl"),
                 &["Copier le rapport"],
             ),
             en: said(
                 "Stopped",
                 "stopped",
-                Some("Travail stopped on a bug of hocus-owl"),
+                Some("Travail stopped on a bug of Hocus Owl"),
                 &["Copy the report"],
             ),
         },
@@ -548,7 +551,7 @@ const ACTIONS: [&str; 19] = [
     "Voir avant de copier",
     "Se reconnecter",
     "Ouvrir les comptes en ligne de GNOME",
-    "Un serveur IMAP",
+    "Un serveur de courrier",
     "Créer un mot de passe d’application",
     "Coller le nouveau",
     "Ouvrir les réglages de Gmail",
@@ -556,7 +559,7 @@ const ACTIONS: [&str; 19] = [
     "Copier le rapport",
     "See before copying",
     "Open GNOME's online accounts",
-    "An IMAP server",
+    "A mail server",
     "Create an app password",
     "Paste the new one",
     "Open Gmail's settings",
@@ -758,7 +761,7 @@ async fn each_action_asks_its_request_or_opens_its_page() {
     // Signing in again; another way, the add sheet.
     for (reason, words, reconnecting) in [
         (Some(Reason::GoaAttention), "Se reconnecter", true),
-        (Some(Reason::GoaMissing), "Un serveur IMAP", false),
+        (Some(Reason::GoaMissing), "Un serveur de courrier", false),
         (Some(Reason::AppPasswordRequired), "Coller le nouveau", true),
         // No reason, a GNOME account: GNOME's way again.
         (None, "Se reconnecter", true),

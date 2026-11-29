@@ -98,7 +98,7 @@ impl Mail {
 
     #[tool(
         description = concat!(
-            "Marks conversations unread, as the user would: hocus-owl keeps them at the top of \
+            "Marks conversations unread, as the user would: Hocus Owl keeps them at the top of \
              the inbox until they are opened.",
             as_the_user!()
         ),
@@ -137,7 +137,7 @@ impl Mail {
     #[tool(
         description = concat!(
             "Takes conversations out of the inbox until a date, or a date and time; they come \
-             back unread, at the top, when hocus-owl runs then.",
+             back unread, at the top, when Hocus Owl runs then.",
             as_the_user!()
         ),
         annotations(read_only_hint = false, destructive_hint = false, open_world_hint = false)
@@ -151,7 +151,7 @@ impl Mail {
     #[tool(
         description = concat!(
             "Puts a Gmail label on conversations. System labels (\\Inbox, \\Trash…), Gmail's \
-             own folders and hocus-owl's own labels are refused: other tools do those.",
+             own folders and Hocus Owl's own labels are refused: other tools do those.",
             as_the_user!()
         ),
         annotations(read_only_hint = false, destructive_hint = false, open_world_hint = false)
@@ -164,7 +164,7 @@ impl Mail {
     #[tool(
         description = concat!(
             "Takes a Gmail label off conversations. System labels (\\Inbox, \\Trash…), Gmail's \
-             own folders and hocus-owl's own labels are refused: other tools do those.",
+             own folders and Hocus Owl's own labels are refused: other tools do those.",
             as_the_user!()
         ),
         annotations(read_only_hint = false, destructive_hint = false, open_world_hint = false)
@@ -176,7 +176,7 @@ impl Mail {
 
     #[tool(
         description = concat!(
-            "Marks conversations important: the red dot in hocus-owl, a label of hocus-owl's \
+            "Marks conversations important: the red dot in Hocus Owl, a label of Hocus Owl's \
              own on the server.",
             as_the_user!()
         ),
@@ -189,7 +189,7 @@ impl Mail {
 
     #[tool(
         description = concat!(
-            "Takes hocus-owl's important mark off conversations: no red dot, unless a mail \
+            "Takes Hocus Owl's important mark off conversations: no red dot, unless a mail \
              was written to the user directly.",
             as_the_user!()
         ),

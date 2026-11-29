@@ -31,7 +31,7 @@ fn main() -> ExitCode {
     let Some(hint) = hint() else {
         eprintln!(
             "usage: hocus-owl-extract --type MIME [--ext EXTENSION]\n\nReads one attachment on \
-             standard input and writes its text. Run by hocus-owl's background process."
+             standard input and writes its text. Run by Hocus Owl's background process."
         );
         return ExitCode::from(2);
     };

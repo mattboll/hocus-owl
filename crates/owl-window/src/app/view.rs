@@ -4,6 +4,7 @@
 
 use iced::widget::{Space, column, container, row, stack, text_input};
 use iced::{Alignment, Background, Border, Color, Element, Length};
+use owl_link::AccountRights;
 use owl_words::window;
 
 use super::{Link, Message, Window};
@@ -45,12 +46,22 @@ impl Window {
             Some(foot) => stack![page, foot].into(),
             None => page,
         };
-        let page = match self.trash_sheet(look) {
-            Some(sheet) => sheet.over(page, Some(Message::Triage(crate::triage::Msg::TrashCancel))),
+        // A sheet comes faded, from a little above its place.
+        let pose = self.sheet_pose();
+        let sheet_look = look.faded(pose.opacity);
+        let page = match self.trash_sheet(sheet_look) {
+            Some(sheet) => sheet
+                .offset(pose.offset())
+                .over(page, Some(Message::Triage(crate::triage::Msg::TrashCancel))),
             None => page,
         };
-        let page = match self.reader.link_sheet(look, self.lang, Message::Reader) {
-            Some(sheet) => sheet.over(page, Some(Message::Reader(reader::Msg::CloseSheet))),
+        let page = match self
+            .reader
+            .link_sheet(sheet_look, self.lang, Message::Reader)
+        {
+            Some(sheet) => sheet
+                .offset(pose.offset())
+                .over(page, Some(Message::Reader(reader::Msg::CloseSheet))),
             None => page,
         };
         self.sheets.view(self.around(), page)
@@ -68,9 +79,12 @@ impl Window {
             .map(|bar| bar.map(Message::Sending))
             .collect();
         if let Some(toast) = self.triage.toast.as_ref() {
-            let mut card = ui::toast(look, toast.words.clone())
+            let pose = self.toast_pose();
+            // With reduced motion its countdown is still, whole.
+            let left = if self.still() { 1.0 } else { toast.left };
+            let mut card = ui::toast(look.faded(pose.opacity), toast.words.clone())
                 .line(toast.line.clone())
-                .left(toast.left)
+                .left(left)
                 .on_close(
                     owl_words::toast::CLOSE.get(self.lang),
                     Message::Triage(Msg::Close),
@@ -81,21 +95,37 @@ impl Window {
                     Message::Triage(Msg::Undo),
                 );
             }
-            foot.push(card.into());
+            foot.push(ui::moving(card).offset(pose.offset()).into());
         }
         if foot.is_empty() {
             return None;
         }
         let width = ui::toast::WIDTH.min(self.width - 32.0).max(0.0);
+        // Above the reader's foot, never over its buttons (S40's
+        // `.win:has(.rfoot) .wfoot{bottom:72px}`).
+        let bottom = if self.reader_foot(look) { 72.0 } else { 16.0 };
         Some(
             container(column(foot).spacing(8).width(width))
                 .width(Length::Fill)
                 .height(Length::Fill)
-                .padding(iced::Padding::default().bottom(16.0))
+                .padding(iced::Padding::default().bottom(bottom))
                 .align_x(Alignment::Center)
                 .align_y(Alignment::End)
                 .into(),
         )
+    }
+
+    /// Whether the reader shows its foot's buttons (Répondre…).
+    fn reader_foot(&self, look: Look) -> bool {
+        let Some(account) = self
+            .reader
+            .shown()
+            .and_then(|shown| self.rights(&shown.account))
+        else {
+            return false;
+        };
+        self.reader
+            .writes_at_foot(&self.reader_view_cx(look, account))
     }
 
     /// The Trash's sheet (triage.md, section 11), while it asks: how many,
@@ -128,6 +158,61 @@ impl Window {
 
     /// The list and the reader, once an account is shown; narrow, the
     /// list, or the reader with its way back.
+    /// The reader with nothing open: its keys, and Nouveau message for an
+    /// account that sends (the mockup's "Rien d'ouvert").
+    fn nothing_open(&self, look: Look, account: &AccountRights) -> Element<'static, Message> {
+        use owl_words::{a11y, reader as words};
+        let t = look.t;
+        let lang = self.lang;
+        let writes = sidebar::group_of(account) != sidebar::Group::Kept;
+        let said = |w: &'static str| -> Element<'static, Message> {
+            iced::widget::text(w).size(13.0).color(t.faint).into()
+        };
+        let key = |k: &'static str| ui::key(look, k, false);
+        let mut line: Vec<Element<'static, Message>> = vec![
+            key("j"),
+            key("k"),
+            said(words::TO_BROWSE.get(lang)),
+            key(a11y::ENTER.get(lang)),
+            said(words::TO_READ.get(lang)),
+            key("/"),
+            said(words::TO_SEARCH.get(lang)),
+        ];
+        if writes {
+            line.extend([key(crate::shortcut::NEW), said(words::TO_WRITE.get(lang))]);
+        }
+        line.extend([key("?"), said(words::FOR_EVERY_KEY.get(lang))]);
+        let mut inside = column![
+            iced::widget::text(words::NOTHING_OPEN.get(lang))
+                .size(14.0)
+                .font(fonts::MANROPE_BOLD)
+                .color(t.dim),
+            container(
+                iced::widget::Row::with_children(line)
+                    .spacing(4)
+                    .align_y(Alignment::Center)
+                    .wrap()
+                    .vertical_spacing(4)
+                    .align_x(Alignment::Center),
+            )
+            .max_width(380),
+        ]
+        .spacing(6)
+        .align_x(Alignment::Center);
+        if writes {
+            inside = inside.push(
+                container(
+                    ui::button(look, owl_words::sidebar::NEW_MESSAGE.get(lang))
+                        .icon(Icon::Pen)
+                        .small()
+                        .on_press(Message::Sidebar(sidebar::Message::NewMessage)),
+                )
+                .padding(iced::Padding::default().top(18.0)),
+            );
+        }
+        container(inside).padding(24).center(Length::Fill).into()
+    }
+
     fn panes(&self, look: Look) -> Element<'_, Message> {
         let paper = look.t.paper;
         let narrow = self.narrow();
@@ -174,6 +259,9 @@ impl Window {
             }
             let shown = match alone {
                 Some(alone) => alone.map(Message::Composer),
+                None if self.opened().is_none() && self.reader.shown().is_none() => {
+                    self.nothing_open(look, account)
+                }
                 None => {
                     let read = self.reader_view_cx(look, account);
                     let composer = self
@@ -397,8 +485,9 @@ pub(super) struct BannerSaid {
 }
 
 /// The header strip (the mockup's `.wh`): the owl on the account's
-/// colour, the account's name and address, the search field, the state's
-/// pill; no window controls (the desktop's title bar is above).
+/// colour, saying Hocus Owl on hover, the account's name and address, the
+/// search field, the state's pill; no window controls (the desktop's title
+/// bar is above).
 fn header<'a>(w: &'a Window, look: Look) -> Element<'a, Message> {
     let t = look.t;
     let accent = look.accent;
@@ -409,6 +498,7 @@ fn header<'a>(w: &'a Window, look: Look) -> Element<'a, Message> {
             border: Border::default().rounded(8.0),
             ..container::Style::default()
         });
+    let owl = ui::tip_below(look, owl, owl_types::NAME);
     let account = w.current.as_ref().and_then(|id| w.rights(id));
     let mut id = row![owl].spacing(9).align_y(Alignment::Center);
     if let Some(account) = account.filter(|_| !w.narrow()) {
@@ -491,14 +581,10 @@ fn search_field<'a>(
             .on_submit(Message::Search(search::Msg::Run));
     }
     let (background, rim) = (t.seg, t.rim);
-    container(
-        row![
-            ui::icon(Icon::Search, 15.0, t.dim),
-            input,
-            ui::key(look, "/", false),
-        ]
-        .spacing(8)
-        .align_y(Alignment::Center),
+    let field = container(
+        row![ui::icon(Icon::Search, 15.0, t.dim), input]
+            .spacing(8)
+            .align_y(Alignment::Center),
     )
     .height(34)
     .max_width(620)
@@ -509,8 +595,9 @@ fn search_field<'a>(
         background: Some(background.into()),
         border: Border::default().rounded(10.0).color(rim).width(1.0),
         ..container::Style::default()
-    })
-    .into()
+    });
+    // Its key `/` in its tip, never drawn (opening.md, section 6.4.1).
+    ui::tip::hinted_below(look, field, ui::Hint::key_only("/"))
 }
 
 /// The header's bottom: its line, and over it the account's colour fading

@@ -14,6 +14,22 @@ mod view;
 
 pub use view::{Cx, short};
 
+/// An entry's state as its words tell it, and where its copy in Envoyés
+/// stands: an uncertain send whose copy the account appends asks at once
+/// (opening.md section 3.2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Going {
+    pub state: OutboxState,
+    pub sent_copy: Option<SentCopy>,
+}
+
+impl Going {
+    /// Uncertain where nothing can be looked for: the user chooses now.
+    pub fn asks_at_once(self) -> bool {
+        self.state == OutboxState::Unknown && self.sent_copy.is_some_and(SentCopy::owed)
+    }
+}
+
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -21,12 +37,15 @@ use std::time::{Duration, Instant};
 use iced::Task;
 use owl_link::{Client, OutboxAction, OutboxAnswer, OutboxEvent, Problem};
 use owl_store::{DraftRef, Reader as StoreReader, StoreError};
-use owl_types::{AccountId, ConversationId, DraftId, DraftMode, HOLD, OutboxId, OutboxState};
+use owl_types::{
+    AccountId, ConversationId, DraftId, DraftMode, HOLD, OutboxId, OutboxState, SentCopy,
+};
 use owl_words::Lang;
 
 use crate::clock::Clock;
 use crate::composer::Open;
 use crate::stores::Store;
+use crate::ui::motion::{self, Motion, Pose, Tween};
 
 /// "Envoyé à 8:53" shows this long.
 pub const SENT_SHOWN: Duration = Duration::from_secs(6);
@@ -57,8 +76,10 @@ pub struct Entry {
     pub id: i64,
     pub draft: i64,
     pub state: OutboxState,
-    /// The server's words: a refusal.
+    /// The server's words: a refusal, a copy refused.
     pub words: Option<String>,
+    /// Where its copy in Envoyés stands.
+    pub sent_copy: Option<SentCopy>,
     pub conversation: Option<ConversationId>,
     /// Its draft's recipients, named, and its subject.
     pub to: String,
@@ -91,11 +112,14 @@ pub struct Bar {
     pub draft: i64,
     pub state: OutboxState,
     pub words: Option<String>,
+    pub sent_copy: Option<SentCopy>,
     pub to: String,
     pub subject: String,
     pub conversation: Option<ConversationId>,
-    /// Held: when its hold ends, on the monotonic clock.
+    /// Held: when its hold ends, on the monotonic clock, and how long it
+    /// is.
     until: Option<Instant>,
+    hold: Duration,
     /// Sent: when, in seconds since the epoch, and when its bar goes.
     sent: Option<(i64, Instant)>,
 }
@@ -110,11 +134,20 @@ impl Bar {
             draft: entry.draft,
             state: entry.state,
             words: entry.words.clone(),
+            sent_copy: entry.sent_copy,
             to: entry.to.clone(),
             subject: entry.subject.clone(),
             conversation: entry.conversation,
             until: (entry.state == OutboxState::Held).then(|| now + HOLD),
+            hold: HOLD,
             sent: None,
+        }
+    }
+
+    pub fn going(&self) -> Going {
+        Going {
+            state: self.state,
+            sent_copy: self.sent_copy,
         }
     }
 }
@@ -193,6 +226,21 @@ pub struct Sending {
     /// The entry a notification's click asked for (daily-use.md, section
     /// 5.3), until its bar is first.
     first: Option<(AccountId, i64)>,
+    motion: Motion,
+    /// The bars rising as they come, by account and entry.
+    rises: HashMap<(AccountId, i64), Tween>,
+    /// When the dots that breathe started to.
+    breathing: Option<Instant>,
+}
+
+/// "Envoi incertain : vérification dans Envoyés…": its dot breathes
+/// (opening.md, section 6.1).
+fn breathes(bar: &Bar) -> bool {
+    match bar.state {
+        OutboxState::Checking => true,
+        OutboxState::Unknown => !bar.going().asks_at_once(),
+        _ => false,
+    }
 }
 
 /// The states Boîte d'envoi shows (section 6): waiting, uncertain,
@@ -206,6 +254,71 @@ pub fn waits(state: OutboxState) -> bool {
 }
 
 impl Sending {
+    /// Whether movements start, and the clock they run on.
+    pub fn set_motion(&mut self, motion: Motion) {
+        if !motion.moves {
+            self.rises.clear();
+        }
+        self.motion = motion;
+    }
+
+    /// A bar put at `at`, rising as it comes.
+    fn add(&mut self, at: usize, bar: Bar) {
+        self.rise(&bar);
+        self.bars.insert(at, bar);
+    }
+
+    fn rise(&mut self, bar: &Bar) {
+        if let Some(rise) = self.motion.start(motion::RISE) {
+            self.rises.insert((bar.account.clone(), bar.entry), rise);
+        }
+    }
+
+    /// Something moves on a bar: it rises, its countdown shrinks, its dot
+    /// breathes. Never with reduced motion.
+    pub fn moving(&self) -> bool {
+        if self.motion.still {
+            return false;
+        }
+        let now = self.motion.now();
+        self.rises.values().any(|r| r.moving(now))
+            || self
+                .bars()
+                .iter()
+                .any(|b| self.left(b).is_some() || breathes(b))
+    }
+
+    /// Where `bar` is as it comes.
+    pub(crate) fn pose(&self, bar: &Bar) -> Pose {
+        let now = self.motion.now();
+        self.rises
+            .get(&(bar.account.clone(), bar.entry))
+            .map_or(Pose::REST, |rise| motion::rising(rise.at(now)))
+    }
+
+    /// A held bar's countdown, from 1 to 0: still, whole, with reduced
+    /// motion (choice 15: its seconds count in its words).
+    pub(crate) fn left(&self, bar: &Bar) -> Option<f32> {
+        self.seconds_left(bar)?;
+        if self.motion.still {
+            return Some(1.0);
+        }
+        let (until, now) = (bar.until?, self.now?);
+        let left = until.saturating_duration_since(now).as_secs_f32();
+        Some((left / bar.hold.as_secs_f32().max(0.001)).clamp(0.0, 1.0))
+    }
+
+    /// How opaque `bar`'s dot is: an uncertain send being checked
+    /// breathes, but with reduced motion.
+    pub(crate) fn dot(&self, bar: &Bar) -> f32 {
+        match self.breathing {
+            Some(from) if breathes(bar) && !self.motion.still => {
+                motion::breath(self.motion.now().saturating_duration_since(from))
+            }
+            _ => 1.0,
+        }
+    }
+
     /// What `account`'s store keeps, once read.
     pub fn kept(&self, account: &AccountId) -> Option<&Kept> {
         self.kept.get(account)
@@ -232,6 +345,7 @@ impl Sending {
             if let Some(bar) = self.bar(account, entry.id) {
                 entry.state = bar.state;
                 entry.words.clone_from(&bar.words);
+                entry.sent_copy = bar.sent_copy.or(entry.sent_copy);
             }
         }
         for bar in self.bars.iter().rev() {
@@ -241,6 +355,7 @@ impl Sending {
                     draft: bar.draft,
                     state: bar.state,
                     words: bar.words.clone(),
+                    sent_copy: bar.sent_copy,
                     conversation: bar.conversation,
                     to: bar.to.clone(),
                     subject: bar.subject.clone(),
@@ -269,16 +384,15 @@ impl Sending {
 
     /// A reply of `conversation` on its way, not sent: "Ta réponse ·
     /// <état>" once its hold is over (the bar says the hold).
-    pub fn going_in(
-        &self,
-        account: &AccountId,
-        conversation: ConversationId,
-    ) -> Option<OutboxState> {
+    pub fn going_in(&self, account: &AccountId, conversation: ConversationId) -> Option<Going> {
         self.entries(account)
             .into_iter()
             .rev()
             .find(|e| e.conversation == Some(conversation))
-            .map(|e| e.state)
+            .map(|e| Going {
+                state: e.state,
+                sent_copy: e.sent_copy,
+            })
     }
 
     /// The newest bar still in its hold: what `z` cancels.
@@ -363,11 +477,12 @@ impl Sending {
                     .get(&account)
                     .and_then(|k| k.entries.iter().find(|e| e.id == entry));
                 match kept {
-                    Some(kept) => Bar::of(&account, kept, Instant::now()),
+                    Some(kept) => Bar::of(&account, kept, self.motion.now()),
                     None => return,
                 }
             }
         };
+        self.rise(&bar);
         self.bars.insert(0, bar);
         self.first = None;
     }
@@ -380,12 +495,13 @@ impl Sending {
 
     /// Envoyer answered: the entry's bar, held, before its first event.
     pub fn sent(&mut self, sent: Sent) {
-        let now = Instant::now();
+        let now = self.motion.now();
         self.now = Some(self.now.map_or(now, |n| n.max(now)));
         if self.bar(&sent.account, sent.entry).is_some() {
             return;
         }
-        self.bars.insert(
+        let hold = Duration::from_millis(sent.hold_ms);
+        self.add(
             0,
             Bar {
                 account: sent.account,
@@ -393,10 +509,12 @@ impl Sending {
                 draft: sent.draft,
                 state: OutboxState::Held,
                 words: None,
+                sent_copy: None,
                 to: sent.to,
                 subject: sent.subject,
                 conversation: sent.conversation,
-                until: Some(now + Duration::from_millis(sent.hold_ms)),
+                until: Some(now + hold),
+                hold,
                 sent: None,
             },
         );
@@ -413,6 +531,13 @@ impl Sending {
                 self.now = Some(self.now.map_or(at, |n| n.max(at)));
                 self.bars
                     .retain(|b| !b.sent.is_some_and(|(_, gone)| gone <= at));
+                let now = self.motion.now();
+                self.rises.retain(|_, rise| rise.moving(now));
+                if self.bars.iter().any(breathes) {
+                    self.breathing.get_or_insert(now);
+                } else {
+                    self.breathing = None;
+                }
                 (Task::none(), None)
             }
             Msg::Do {
@@ -445,10 +570,11 @@ impl Sending {
                 // Read once: what waits gets its bar, the window opened on
                 // it (writing.md section 6: it is said when the window opens).
                 if self.seeded.insert(account.clone()) {
-                    let now = Instant::now();
+                    let now = self.motion.now();
                     for entry in kept.entries.iter().rev() {
                         if self.bar(&account, entry.id).is_none() {
-                            self.bars.push(Bar::of(&account, entry, now));
+                            let at = self.bars.len();
+                            self.add(at, Bar::of(&account, entry, now));
                         }
                     }
                     self.now = Some(self.now.map_or(now, |n| n.max(now)));
@@ -474,7 +600,7 @@ impl Sending {
 
     /// An entry moved: its bar follows, made if it had none.
     fn moved(&mut self, event: OutboxEvent, clock: &Clock) {
-        let now = Instant::now();
+        let now = self.motion.now();
         self.now = Some(self.now.map_or(now, |n| n.max(now)));
         if let Some(kept) = self.kept.get_mut(&event.account) {
             if event.state.ended() {
@@ -482,6 +608,7 @@ impl Sending {
             } else if let Some(entry) = kept.entries.iter_mut().find(|e| e.id == event.entry) {
                 entry.state = event.state;
                 entry.words.clone_from(&event.words);
+                entry.sent_copy = event.sent_copy.or(entry.sent_copy);
             }
         }
         if event.state == OutboxState::Cancelled {
@@ -494,7 +621,7 @@ impl Sending {
                 .kept
                 .get(&event.account)
                 .and_then(|k| k.entries.iter().find(|e| e.id == event.entry));
-            self.bars.insert(
+            self.add(
                 0,
                 Bar {
                     account: event.account.clone(),
@@ -502,10 +629,12 @@ impl Sending {
                     draft: event.draft,
                     state: event.state,
                     words: None,
+                    sent_copy: entry.and_then(|e| e.sent_copy),
                     to: entry.map(|e| e.to.clone()).unwrap_or_default(),
                     subject: entry.map(|e| e.subject.clone()).unwrap_or_default(),
                     conversation: entry.and_then(|e| e.conversation),
                     until: None,
+                    hold: HOLD,
                     sent: None,
                 },
             );
@@ -515,8 +644,10 @@ impl Sending {
         };
         bar.state = event.state;
         bar.words = event.words;
+        bar.sent_copy = event.sent_copy.or(bar.sent_copy);
+        bar.hold = event.hold_ms.map_or(HOLD, Duration::from_millis);
         bar.until = match event.state {
-            OutboxState::Held => Some(now + event.hold_ms.map_or(HOLD, Duration::from_millis)),
+            OutboxState::Held => Some(now + bar.hold),
             _ => None,
         };
         if event.state == OutboxState::Sent && bar.sent.is_none() {
@@ -553,6 +684,7 @@ impl Sending {
                         draft,
                         state: answer.state,
                         hold_ms: None,
+                        sent_copy: bar.as_ref().and_then(|b| b.sent_copy),
                         words: bar.and_then(|b| b.words),
                     },
                     cx.clock,
@@ -673,6 +805,7 @@ fn read_kept(reader: &StoreReader) -> Result<Kept, StoreError> {
             draft: entry.draft.0,
             state: entry.state,
             words: entry.words,
+            sent_copy: Some(entry.sent_copy),
             conversation: entry.conversation,
             to,
             subject,

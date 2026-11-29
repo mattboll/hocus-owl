@@ -24,7 +24,7 @@ const USAGE: &str = "usage: hocus-owl-window [--account ACCOUNT [--conversation 
                          [--outbox ENTRY]] [--size WxH] [--maximized]
                          [--mailto LINK]
 
-The window of hocus-owl; `hocus-owl` starts it.";
+The window of Hocus Owl; `hocus-owl` starts it.";
 
 /// What the command line asks.
 #[derive(Default)]

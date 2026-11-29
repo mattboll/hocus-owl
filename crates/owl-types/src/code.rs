@@ -37,6 +37,14 @@ pub const NOT_SIGNED_IN: &str = "not_signed_in";
 pub const SURVEY_FAILED: &str = "survey_failed";
 pub const KEYRING: &str = "keyring";
 pub const CONFIG: &str = "config";
+/// Outlook and Microsoft 365: their sign-in is Microsoft's own, not built
+/// (opening.md section 3.3, SYNC-71).
+pub const MICROSOFT: &str = "microsoft";
+/// A submission server tried before it is kept that does not answer. One
+/// that answers without what sending needs is refused by its
+/// [`crate::SendTrouble`]'s name (`smtp_no_tls`, `smtp_no_plain`,
+/// `smtp_certificate`).
+pub const SMTP_SILENT: &str = "smtp_silent";
 
 // Reading (search-mcp.md, section 5).
 pub const AGENTS_OFF: &str = "agents_off";
@@ -87,9 +95,11 @@ pub const NOT_COPIED: &str = "not_copied";
 /// parse, too large.
 pub const CANNOT_SEND: &str = "cannot_send";
 pub const NO_SUCH_ENTRY: &str = "no_such_entry";
-/// Sending from a server other than Gmail comes later (the MVP cut), and
-/// labels off Gmail.
+/// Labels off Gmail.
 pub const GMAIL_ONLY: &str = "gmail_only";
+/// A plain account whose submission server (`smtp`) is not set: nothing
+/// can leave it (opening.md section 3.2).
+pub const NO_SMTP: &str = "no_smtp";
 /// A `mailto:` link that does not decode (daily-use.md, section 6.1).
 pub const BAD_MAILTO: &str = "bad_mailto";
 

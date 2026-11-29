@@ -648,7 +648,7 @@ mod tests {
     use super::*;
 
     fn tree() -> Tree {
-        let mut tree = Tree::new("hocus-owl, Travail");
+        let mut tree = Tree::new("Hocus Owl, Travail");
         tree.nodes =
             vec![
                 Node::new("list", Role::ListBox, "Boîte de réception, Travail").children([

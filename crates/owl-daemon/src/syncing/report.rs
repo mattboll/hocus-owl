@@ -16,7 +16,7 @@ use owl_words::number::{grouped, size};
 use owl_words::{Lang, status};
 
 use owl_imap::Wire;
-use owl_types::Reason;
+use owl_types::{Reason, SendTrouble};
 
 use super::{Run, Running};
 use crate::writer::Writer;
@@ -133,6 +133,9 @@ async fn measured_status(
     {
         warnings.push("quota".to_owned());
     }
+    if let Some(trouble) = running.trouble {
+        warnings.push(trouble.as_str().to_owned());
+    }
     // Before the runner looked, the store says enough.
     let run = match (run, state.phase) {
         (Run::Starting, CopyPhase::NotStarted) => &Run::WaitingToStart,
@@ -140,7 +143,7 @@ async fn measured_status(
         (Run::Starting, _) => &Run::Connecting(None),
         (run, _) => run,
     };
-    let (sync_state, words) = words(run, &copy, &warnings, settings);
+    let (sync_state, words) = words(run, &copy, &warnings, running.trouble, settings);
     let status = SyncStatus {
         state: sync_state,
         reason: reason(run),
@@ -159,6 +162,30 @@ async fn measured_status(
         warnings,
     };
     Some((status, took))
+}
+
+/// What an account's submission server lacks, in words naming the
+/// account and the server (the CLI's, and the window's banner).
+pub(crate) fn send_trouble(lang: Lang, trouble: SendTrouble, name: &str, host: &str) -> String {
+    use owl_words::state::banner as said;
+    let args = said::SmtpNoTls { name, host };
+    match trouble {
+        SendTrouble::NoTls => said::smtp_no_tls(lang, args),
+        SendTrouble::NoPlain => said::smtp_no_plain(
+            lang,
+            said::SmtpNoPlain {
+                name: args.name,
+                host: args.host,
+            },
+        ),
+        SendTrouble::Certificate => said::smtp_certificate(
+            lang,
+            said::SmtpCertificate {
+                name: args.name,
+                host: args.host,
+            },
+        ),
+    }
 }
 
 /// UTC seconds as the link writes instants.
@@ -258,9 +285,13 @@ fn words(
     run: &Run,
     copy: &CopyStatus,
     warnings: &[String],
+    trouble: Option<SendTrouble>,
     settings: &Account,
 ) -> (SyncState, String) {
     let name = settings.name.as_str();
+    let copy_warnings = warnings
+        .iter()
+        .any(|w| w != "quota" && SendTrouble::parse(w).is_none());
     match run {
         Run::Starting | Run::Connecting(None) => {
             (SyncState::Connecting, status::connecting(LANG, name))
@@ -307,8 +338,10 @@ fn words(
                 ),
             )
         }
-        Run::UpToDate if warnings.iter().any(|w| w != "quota") => {
-            (SyncState::UpToDate, status::maybe_hidden(LANG, name))
+        Run::UpToDate if copy_warnings => (SyncState::UpToDate, status::maybe_hidden(LANG, name)),
+        Run::UpToDate if let Some(trouble) = trouble => {
+            let host = settings.smtp_server().map_or("", |(host, _)| host);
+            (SyncState::UpToDate, send_trouble(LANG, trouble, name, host))
         }
         Run::UpToDate => (SyncState::UpToDate, status::up_to_date(LANG, name)),
         Run::Offline(words) => (SyncState::Offline, words.to_string()),

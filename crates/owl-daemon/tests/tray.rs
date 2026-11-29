@@ -90,6 +90,8 @@ trait Item {
     #[zbus(property)]
     fn id(&self) -> zbus::Result<String>;
     #[zbus(property)]
+    fn title(&self) -> zbus::Result<String>;
+    #[zbus(property)]
     fn status(&self) -> zbus::Result<String>;
     #[zbus(property)]
     fn icon_pixmap(&self) -> zbus::Result<Vec<(i32, i32, Vec<u8>)>>;
@@ -139,7 +141,7 @@ async fn shows_within(item: &ItemProxy<'_>, want: (&str, &str, &str), within: Du
     loop {
         let status = item.status().await.unwrap();
         let (_, _, title, text) = item.tool_tip().await.unwrap();
-        assert_eq!(title, "hocus-owl");
+        assert_eq!(title, "Hocus Owl");
         let now = (dot(item).await, status.as_str(), text.as_str());
         if now == want {
             return;
@@ -184,10 +186,11 @@ async fn the_watcher_sees_the_item_and_again_after_it_restarts() {
         format!("org.kde.StatusNotifierItem-{}-1", daemon.pid())
     );
     let connection = bus.connection().await;
-    assert_eq!(
-        item(&connection, &name).await.id().await.unwrap(),
-        "hocus-owl"
-    );
+    // Its id, which hosts may keep, is the repository's name; its title
+    // the name he reads.
+    let seen = item(&connection, &name).await;
+    assert_eq!(seen.id().await.unwrap(), "hocus-owl");
+    assert_eq!(seen.title().await.unwrap(), "Hocus Owl");
 
     // The shell restarts: the new one is told too, and again.
     watcher.stop().await;

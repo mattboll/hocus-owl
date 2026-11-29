@@ -10,7 +10,7 @@ use std::net::SocketAddr;
 use std::path::Path;
 use std::sync::Arc;
 
-use owl_config::{Account, Colour, Config, Presence, Provider, SignInMethod};
+use owl_config::{Account, Colour, Config, Presence, Provider, SignInMethod, SmtpTls};
 use owl_imap::{ReadSession, Server, Wire};
 use owl_link::StartCopyAnswer;
 use owl_link::{AddAccountAnswer, AppPassword, CopyFacts, DoneAnswer, Peer, Problem, QuotaFacts};
@@ -19,10 +19,11 @@ use owl_sync::survey::{self, DAILY_BUDGET};
 use owl_sync::{Opener, Stopped};
 use owl_types::{AccountId, Reason, same_identity};
 use serde_json::Value;
+use tokio::time::timeout;
 
 use crate::code;
 use crate::daemon::{Daemon, answer, no_such_account, only_the_user, read, stopping};
-use crate::finding::{self, GMAIL, Resolver};
+use crate::finding::{self, GMAIL, GMAIL_SMTP, Resolver, TRY_WITHIN};
 use crate::writer::Stopped as WriterStopped;
 
 /// Where the network is, read once at start.
@@ -33,28 +34,88 @@ pub struct Network {
     /// `OWL_TEST_IMAP`: every account's server, in plaintext on this
     /// machine (the tests' proxy). Never a real server.
     pub test_imap: Option<SocketAddr>,
-    /// `OWL_TEST_SMTP` and `OWL_TEST_SMTP_CERT`: every Gmail account's
+    /// `OWL_TEST_SMTP` and `OWL_TEST_SMTP_CERT`: every account's
     /// submission server, on this machine, trusted by that certificate
     /// alone (the tests' responder). Never a real server.
-    pub test_smtp: Option<owl_smtp::Server>,
+    pub test_smtp: Option<TestSmtp>,
     /// DNS, to find a server from an address: the system's, or a test's
     /// answers (`OWL_TEST_DNS`).
     pub resolver: Resolver,
 }
 
+/// The tests' SMTP responder: where it listens, the certificate it is
+/// trusted by.
+#[derive(Debug, Clone)]
+pub struct TestSmtp {
+    pub addr: SocketAddr,
+    pub certificate: Vec<u8>,
+}
+
+/// What trying a submission server found.
+#[derive(Debug)]
+pub(crate) enum Probed {
+    /// It answered, TLS up: what it offers.
+    Offered(owl_smtp::Offered),
+    Failed(owl_smtp::Error),
+    /// Nothing within its time.
+    Silent,
+    /// Not tried: a test without its responder never reaches a server.
+    NotTried,
+}
+
 impl Network {
-    /// Where `account` submits its outbox (writing.md section 6): Gmail's
-    /// server, or the tests' responder. None for other servers (MVP), and
-    /// none under `OWL_TEST_IMAP` without the tests' responder: a test
-    /// never reaches Gmail.
+    /// Where `account` submits its outbox (writing.md section 6, opening.md
+    /// section 3.2): Gmail's server; a plain account's `smtp`, its TLS as
+    /// kept (the port's habit when not said); or the tests' responder
+    /// standing in for either. None for a plain account without `smtp`,
+    /// and none under `OWL_TEST_IMAP` without the tests' responder.
     pub fn submission(&self, account: &Account) -> Option<owl_smtp::Server> {
-        if account.provider != Provider::Gmail {
-            return None;
+        match account.provider {
+            Provider::Gmail => self.smtp_at(GMAIL_SMTP.0, GMAIL_SMTP.1, SmtpTls::Implicit),
+            Provider::Imap => {
+                let (host, port) = account.smtp_server()?;
+                self.smtp_at(host, port, account.smtp_tls)
+            }
         }
+    }
+
+    /// The submission server at `host:port`, its TLS beginning as `tls`
+    /// says there; the tests' responder standing in for it. None under
+    /// `OWL_TEST_IMAP` without the tests' responder: a test never reaches a
+    /// real server.
+    pub fn smtp_at(&self, host: &str, port: u16, tls: SmtpTls) -> Option<owl_smtp::Server> {
+        let server = match tls.on(port) {
+            SmtpTls::Starttls => owl_smtp::Server::starttls(host, port),
+            _ => owl_smtp::Server::tls(host, port),
+        };
         match (&self.test_smtp, self.test_imap) {
-            (Some(server), _) => Some(server.clone()),
+            (Some(test), _) => Some(server.standing_in(test.addr, test.certificate.clone())),
             (None, Some(_)) => None,
-            (None, None) => Some(owl_smtp::Server::gmail()),
+            (None, None) => Some(server),
+        }
+    }
+
+    /// The submission server at `host:port` tried, its TLS as `tls` says:
+    /// the greeting, TLS, `EHLO`, `QUIT` (owl-smtp's probe: nothing signed
+    /// in, nothing given), within [`TRY_WITHIN`] a step.
+    pub(crate) async fn probe_smtp(&self, host: &str, port: u16, tls: SmtpTls) -> Probed {
+        let Some(mut server) = self.smtp_at(host, port, tls) else {
+            return Probed::NotTried;
+        };
+        server.timeouts = owl_smtp::Timeouts {
+            connect: TRY_WITHIN,
+            answer: TRY_WITHIN,
+            dot: TRY_WITHIN,
+        };
+        // Its own counts: a server tried is no account's yet.
+        let wire = owl_types::Wire::default();
+        match timeout(TRY_WITHIN * 3, owl_smtp::probe(&server, &wire)).await {
+            Ok(Ok(offered)) => Probed::Offered(offered),
+            Ok(Err(e)) => {
+                tracing::info!(error = %e, "a submission server tried");
+                Probed::Failed(e)
+            }
+            Err(_) => Probed::Silent,
         }
     }
 
@@ -78,6 +139,13 @@ pub(crate) struct Signing {
     /// `host:port`; Gmail's when `None`.
     pub server: Option<String>,
     pub app_password: Option<AppPassword>,
+    /// A plain server's submission server, `host:port`; found from the
+    /// address when `None` or empty.
+    pub smtp: Option<String>,
+    /// How `smtp`'s TLS begins, as found: tried first.
+    pub smtp_tls: Option<SmtpTls>,
+    /// The name it signs in with; its address when `None`.
+    pub user: Option<String>,
 }
 
 /// Signed in: the account as signing in found it (its provider, its
@@ -167,8 +235,9 @@ pub(crate) fn server_of(account: &Account) -> Result<(String, u16), Problem> {
 }
 
 impl Signing {
-    /// The account it would be, before its name: checked, the server
-    /// read, GNOME's account found. `id` is provisional until added.
+    /// The account it would be, before its name: checked, the servers
+    /// read, a plain server's submission server tried (opening.md section
+    /// 3.3), GNOME's account found. `id` is provisional until added.
     pub(crate) async fn account(
         self,
         network: &Network,
@@ -176,6 +245,10 @@ impl Signing {
     ) -> Result<(Account, Option<Secret>), Problem> {
         let address = self.address.trim().to_owned();
         let domain = finding::domain_of(&address)?;
+        if self.sign_in == SignInMethod::AppPassword {
+            // Refused in words, before a password goes anywhere.
+            finding::at_microsoft_address(&network.resolver, &address).await?;
+        }
         let password = match (self.sign_in, self.app_password) {
             (SignInMethod::AppPassword, Some(password)) if !password.expose().is_empty() => {
                 Some(Secret::new(password.expose()))
@@ -199,7 +272,7 @@ impl Signing {
             }
             None => {
                 return Err(bad(format!(
-                    "Which server does {address} sign in to? hocus-owl can find it from the \
+                    "Which server does {address} sign in to? Hocus Owl can find it from the \
                      address."
                 )));
             }
@@ -214,11 +287,21 @@ impl Signing {
         // Named by its address until it has a name.
         let mut account = Account::new(id, &address, &address);
         account.sign_in = self.sign_in;
+        account.user = sign_in_user(self.user.as_deref(), &address);
         if gmail {
             account.provider = Provider::Gmail;
         } else {
             account.provider = Provider::Imap;
             account.imap = Some(format!("{host}:{port}"));
+            let (smtp, tls) = crate::servers::submission_for(
+                network,
+                &account,
+                self.smtp.as_deref(),
+                self.smtp_tls,
+            )
+            .await?;
+            account.smtp = smtp;
+            account.smtp_tls = tls;
         }
         if self.sign_in == SignInMethod::Goa {
             account.goa_account = Some(find_goa(network, &account, self.goa_account).await?);
@@ -377,6 +460,9 @@ impl Daemon {
                 old.goa_account = account.goa_account.clone();
                 old.provider = account.provider;
                 old.imap = account.imap.clone();
+                old.smtp = account.smtp.clone();
+                old.smtp_tls = account.smtp_tls;
+                old.user = account.user.clone();
                 old.kept = false;
                 if coloured {
                     old.colour = account.colour.clone();
@@ -492,7 +578,7 @@ pub(crate) async fn reconnect(
 ) -> Result<Value, Problem> {
     only_the_user(
         peer,
-        "Agents cannot sign an account in: the user does, in hocus-owl's window.",
+        "Agents cannot sign an account in: the user does, in Hocus Owl's window.",
     )?;
     let settings = read(&daemon.config)
         .accounts
@@ -557,6 +643,15 @@ fn goa_missing(address: &str) -> String {
 
 fn bad(words: impl Into<String>) -> Problem {
     Problem::new(code::BAD_ACCOUNT, words)
+}
+
+/// The `user` the configuration keeps: empty for the address itself
+/// ("Identifiant", the address unless he changes it).
+pub(crate) fn sign_in_user(user: Option<&str>, address: &str) -> String {
+    match user.map(str::trim) {
+        Some(user) if !user.is_empty() && !same_identity(user, address) => user.to_owned(),
+        _ => String::new(),
+    }
 }
 
 /// Bytes free for this user on the disk that holds, or would hold, `dir`:

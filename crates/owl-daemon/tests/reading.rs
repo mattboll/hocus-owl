@@ -366,7 +366,7 @@ async fn agents_off_after_sighup_are_refused_at_once() {
     bench.write_config(&config("all", "all", false));
     daemon.signal(Signal::HUP);
     daemon.logged("configuration read again").await;
-    let words = "The user turned agents off in hocus-owl (\"Les agents (MCP)\"). Nothing can be \
+    let words = "The user turned agents off in Hocus Owl (\"Les agents (MCP)\"). Nothing can be \
                  read until they turn it back on.";
     assert_eq!(refused(agent.accounts().await).words, words);
     assert_eq!(

@@ -410,6 +410,178 @@ fn every_other_form_is_refused_never_written() {
     }
 }
 
+/// Port 587's way: `EHLO` and `STARTTLS` in clear, its `220`, the
+/// handshake, then `EHLO` again and the rest.
+fn through_starttls(ehlo: &'static str) -> Vec<Turn> {
+    vec![
+        S("220 ready\r\n"),
+        c("EHLO [127.0.0.1]\r\n"),
+        S(ehlo),
+        c("STARTTLS\r\n"),
+        S("220 2.0.0 Ready to start TLS\r\n"),
+    ]
+}
+
+const EHLO_IN_CLEAR: &str =
+    "250-owl-bench at your service\r\n250-SIZE 12\r\n250-STARTTLS\r\n250 PIPELINING\r\n";
+
+#[test]
+fn starttls_is_followed_and_nothing_goes_in_clear_after_its_go_ahead() {
+    // The whole way: in clear what it offered, then TLS's EHLO alone.
+    let wire = Wire::default();
+    let mut guard = Guard::new(wire.clone(), record(MESSAGE), false);
+    let before = through_starttls(EHLO_IN_CLEAR);
+    assert_eq!(play(&mut guard, &before, false), Ok(written(&before)));
+    assert!(!guard.offers_auth("PLAIN"));
+    assert_eq!(guard.size(), Some(12));
+    assert!(guard.tls_up(), "the handshake may begin");
+    assert_eq!(guard.size(), None, "what came in clear is forgotten");
+    let after = [
+        c("EHLO [127.0.0.1]\r\n"),
+        S(EHLO_ANSWER),
+        c("AUTH PLAIN AG93bABvd2wtYmVuY2g=\r\n"),
+        S("235 2.7.0 Accepted\r\n"),
+        c(&format!(
+            "MAIL FROM:<ada@example.com> SIZE={}\r\n",
+            MESSAGE.len()
+        )),
+        S("250 OK\r\n"),
+        c("RCPT TO:<bob@example.org>\r\n"),
+        S("250 OK\r\n"),
+        c("DATA\r\n"),
+        S("354 Go ahead\r\n"),
+        C(stuffed(MESSAGE)),
+        S("250 OK\r\n"),
+        c("QUIT\r\n"),
+    ];
+    assert_eq!(play(&mut guard, &after, true), Ok(written(&after)));
+    assert!(guard.offers_auth("plain") && guard.offers_auth("XOAUTH2"));
+    assert!(!guard.offers_starttls());
+    assert_eq!(guard.size(), Some(35_882_577));
+    assert!(guard.dot_written());
+    assert!(wire.counts().refused.is_empty());
+    assert_eq!(wire.counts().sent.get("SMTP STARTTLS"), Some(&1));
+
+    // The older `AUTH=` form, and an EHLO's answer naming nothing.
+    let mut guard = Guard::new(Wire::default(), record(MESSAGE), true);
+    play(
+        &mut guard,
+        &[
+            S("220 ready\r\n"),
+            c("EHLO [127.0.0.1]\r\n"),
+            S("250-x\r\n250 AUTH=PLAIN LOGIN\r\n"),
+        ],
+        false,
+    )
+    .unwrap();
+    assert!(guard.offers_auth("PLAIN") && !guard.offers_auth("XOAUTH2"));
+    play(
+        &mut guard,
+        &[c("EHLO [127.0.0.1]\r\n"), S("250 x\r\n")],
+        false,
+    )
+    .unwrap();
+    assert!(!guard.offers_auth("PLAIN") && !guard.offers_starttls());
+
+    // Refused: STARTTLS answered otherwise leaves it in clear, where AUTH
+    // never goes.
+    let mut guard = Guard::new(Wire::default(), record(MESSAGE), false);
+    let mut turns = through_starttls(EHLO_IN_CLEAR);
+    turns.pop();
+    turns.push(S("454 4.7.0 TLS not available\r\n"));
+    play(&mut guard, &turns, false).unwrap();
+    assert!(!guard.tls_up());
+    assert_eq!(
+        play(&mut guard, &[c("AUTH PLAIN AG93bA==\r\n")], false),
+        Err("SMTP AUTH".to_owned())
+    );
+
+    // A byte in clear after the go-ahead: TLS never begins on it.
+    let mut guard = Guard::new(Wire::default(), record(MESSAGE), false);
+    let mut turns = through_starttls(EHLO_IN_CLEAR);
+    turns.pop();
+    turns.push(S("220 2.0.0 Ready\r\n250-AUTH PLAIN\r\n"));
+    play(&mut guard, &turns, false).unwrap();
+    assert!(!guard.tls_up());
+}
+
+#[test]
+fn around_starttls_every_other_form_is_refused() {
+    let cases: Vec<(&str, Vec<Turn>, &str)> = vec![
+        (
+            "a line in clear after the go-ahead",
+            and(
+                through_starttls(EHLO_IN_CLEAR),
+                vec![c("EHLO [127.0.0.1]\r\n")],
+            ),
+            "SMTP EHLO",
+        ),
+        (
+            "AUTH in clear after the go-ahead",
+            and(
+                through_starttls(EHLO_IN_CLEAR),
+                vec![c("AUTH PLAIN AG93bA==\r\n")],
+            ),
+            "SMTP AUTH",
+        ),
+        (
+            "STARTTLS twice",
+            vec![
+                S("220 ready\r\n"),
+                c("EHLO [127.0.0.1]\r\n"),
+                S(EHLO_IN_CLEAR),
+                c("STARTTLS\r\n"),
+                S("454 4.7.0 Not now\r\n"),
+                c("STARTTLS\r\n"),
+                c("STARTTLS\r\n"),
+            ],
+            "SMTP STARTTLS",
+        ),
+        (
+            "STARTTLS with an argument",
+            vec![
+                S("220 ready\r\n"),
+                c("EHLO [127.0.0.1]\r\n"),
+                S(EHLO_IN_CLEAR),
+                c("STARTTLS now\r\n"),
+            ],
+            "SMTP STARTTLS",
+        ),
+        (
+            "MAIL in clear",
+            vec![
+                S("220 ready\r\n"),
+                c("EHLO [127.0.0.1]\r\n"),
+                S(EHLO_IN_CLEAR),
+                c("MAIL FROM:<ada@example.com>\r\n"),
+            ],
+            "SMTP MAIL",
+        ),
+    ];
+    for (name, turns, verb) in cases {
+        for one_by_one in [false, true] {
+            let wire = Wire::default();
+            let mut guard = Guard::new(wire.clone(), record(MESSAGE), false);
+            let refused = play(&mut guard, &turns, one_by_one);
+            assert_eq!(refused, Err(verb.to_owned()), "{name}");
+            assert_eq!(wire.counts().refused.get(verb), Some(&1), "{name}");
+            assert!(guard.write(b"QUIT\r\n").is_err(), "{name}");
+            assert!(!guard.tls_up(), "{name}");
+        }
+    }
+    // Once TLS is up from the first byte, STARTTLS is not ours.
+    let wire = Wire::default();
+    let mut guard = Guard::new(wire.clone(), record(MESSAGE), true);
+    assert_eq!(
+        play(
+            &mut guard,
+            &and(signed_in(), vec![c("STARTTLS\r\n")]),
+            false
+        ),
+        Err("SMTP STARTTLS".to_owned())
+    );
+}
+
 #[test]
 fn the_counts_hold_verbs_only() {
     let wire = Wire::default();
@@ -437,4 +609,59 @@ fn the_counts_hold_verbs_only() {
         !words.contains("example") && !words.contains("dXNl"),
         "{words}"
     );
+}
+
+#[test]
+fn a_probe_reads_what_is_offered_and_gives_nothing() {
+    // Its whole way from the first byte: EHLO, then QUIT.
+    let whole = [
+        S("220 ready\r\n"),
+        c("EHLO [127.0.0.1]\r\n"),
+        S(EHLO_ANSWER),
+        c("NOOP\r\n"),
+        S("250 2.0.0 OK\r\n"),
+        c("QUIT\r\n"),
+    ];
+    let mut guard = Guard::probing(Wire::default(), true);
+    assert_eq!(play(&mut guard, &whole, false), Ok(written(&whole)));
+    assert!(guard.offers_auth("PLAIN"));
+    assert_eq!(guard.size(), Some(35_882_577));
+    // By STARTTLS: in clear, the handshake, EHLO again.
+    let mut guard = Guard::probing(Wire::default(), false);
+    let clear = through_starttls(EHLO_IN_CLEAR);
+    assert_eq!(play(&mut guard, &clear, false), Ok(written(&clear)));
+    assert!(guard.tls_up());
+    let up = [c("EHLO [127.0.0.1]\r\n"), S(EHLO_ANSWER), c("QUIT\r\n")];
+    assert_eq!(play(&mut guard, &up, false), Ok(written(&up)));
+
+    // Nothing signs in, nothing is given: each refused, counted, nothing
+    // after it.
+    let given = [
+        ("AUTH PLAIN AGFkYQBzZWNyZXQ=\r\n", "SMTP AUTH"),
+        (
+            "AUTH XOAUTH2 dXNlcj1hZGEBYXV0aD1CZWFyZXIgeAEB\r\n",
+            "SMTP AUTH",
+        ),
+        ("MAIL FROM:<ada@example.com>\r\n", "SMTP MAIL"),
+        ("MAIL FROM:<>\r\n", "SMTP MAIL"),
+        ("RCPT TO:<bob@example.org>\r\n", "SMTP RCPT"),
+        ("DATA\r\n", "SMTP DATA"),
+    ];
+    for (line, verb) in given {
+        let wire = Wire::default();
+        let mut guard = Guard::probing(wire.clone(), true);
+        let turns = [
+            S("220 ready\r\n"),
+            c("EHLO [127.0.0.1]\r\n"),
+            S(EHLO_ANSWER),
+            c(line),
+        ];
+        assert_eq!(
+            play(&mut guard, &turns, false),
+            Err(verb.to_owned()),
+            "{line}"
+        );
+        assert_eq!(wire.counts().refused.get(verb), Some(&1), "{line}");
+        assert!(guard.write(b"QUIT\r\n").is_err(), "{line}");
+    }
 }

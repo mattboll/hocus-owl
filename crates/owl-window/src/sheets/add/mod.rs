@@ -1,6 +1,7 @@
 //! "Ajouter un compte" (window-reading.md, section 8), three steps in one
-//! sheet: which account (one of the desktop's online accounts, or an IMAP
-//! server found from its address), signed in by `try_sign_in` while the
+//! sheet: which account (one of the desktop's online accounts, or "Un
+//! serveur de courrier", its IMAP and SMTP servers found from its address,
+//! opening.md section 3.3), signed in by `try_sign_in` while the
 //! daemon surveys it; its name, colour and presence, written by
 //! `add_account` at "Suivant" and not before; "Avant de copier", then the
 //! copy started or left waiting. Closed before "Suivant", nothing remains
@@ -12,18 +13,15 @@ mod view;
 
 use std::path::PathBuf;
 
-use owl_config::{Colour, Presence, SignInMethod};
+use owl_config::{Colour, Presence, SignInMethod, SmtpTls};
 use owl_link::{
-    AddAccountAnswer, AppPassword, CopyFacts, DesktopAccount, DesktopAccountsAnswer, FoundServer,
-    GoogleKind, Problem, SurveyEvent, TrySignInAnswer,
+    AddAccountAnswer, AppPassword, CopyFacts, DesktopAccount, DesktopAccountsAnswer, FoundBy,
+    FoundServer, GoogleKind, Problem, SurveyEvent, TrySignInAnswer, code,
 };
 use owl_types::AccountId;
 use owl_words::{Lang, Text, add as words, refusal};
 
-use super::{
-    Answer, Ask, Ctx, Effect, Msg as SheetMsg, Outside, Signing, is_gmail_address, is_gmail_server,
-    refused,
-};
+use super::{Answer, AppPasswords, Ask, Ctx, Effect, Msg as SheetMsg, Outside, Signing, refused};
 use crate::app::Message;
 use facts::before_said;
 pub(super) use facts::mails_size;
@@ -35,16 +33,21 @@ pub enum Msg {
     Pick(String),
     /// "L'ajouter aux comptes en ligne".
     AddOnline,
-    /// "Un serveur IMAP".
-    Imap,
+    /// "Un serveur de courrier".
+    MailServer,
     Address(String),
-    Server(String),
     Password(AppPassword),
+    /// "Modifier": the servers and the name it signs in with, as fields.
+    Edit,
+    /// The fields behind "Modifier".
+    Imap(String),
+    Smtp(String),
+    User(String),
     /// The address rested: its server looked up, if it is still `n`.
     Find(u64),
     /// Enter in the address.
     FindNow,
-    /// "Le créer": Google's page for app passwords.
+    /// "Le créer": the provider's page for app passwords.
     CreateAppPassword,
     /// "Se connecter".
     SignIn,
@@ -64,12 +67,13 @@ pub enum Msg {
 /// Which step the sheet is at.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum At {
-    /// Step 1: the desktop's accounts, or an IMAP server.
+    /// Step 1: the desktop's accounts, or a mail server.
     Which,
     /// Step 1: GNOME's Settings opened, the account waited for.
     Gnome,
-    /// Step 1: an IMAP server's address, server and password.
-    Imap,
+    /// Step 1: "Un serveur de courrier", its address and password, its
+    /// servers found.
+    MailServer,
     /// Step 2: its name, colour and presence, while it is surveyed.
     Naming,
     /// Step 3: "Avant de copier".
@@ -89,7 +93,7 @@ enum Listing {
 enum Step {
     Which(Which),
     Gnome(Gnome),
-    Imap(Imap),
+    Mail(Mail),
     Naming(Box<Naming>),
     Before(Box<Before>),
 }
@@ -109,14 +113,27 @@ struct Gnome {
     refusal: Option<String>,
 }
 
+/// "Un serveur de courrier": what is asked (the address, the password),
+/// what is found (both servers), and behind "Modifier", the servers and the
+/// name it signs in with as fields.
 #[derive(Debug)]
-struct Imap {
+struct Mail {
     address: String,
-    server: String,
-    /// The user wrote the server: what is found no longer replaces it.
+    password: AppPassword,
+    /// `host:port`, as found or typed.
+    imap: String,
+    smtp: String,
+    /// How `smtp`'s TLS begins, as found: sent with it, tried first; none
+    /// once typed.
+    smtp_tls: Option<SmtpTls>,
+    /// The name it signs in with, typed behind "Modifier"; none, the
+    /// address.
+    user: Option<String>,
+    /// "Modifier" pressed, or nothing found: the fields shown.
+    editing: bool,
+    /// A server typed: what is found no longer replaces them.
     edited: bool,
     finding: Finding,
-    password: AppPassword,
     /// Each change of the address: a lookup is for the last one only.
     typed: u64,
     signing: bool,
@@ -126,14 +143,18 @@ struct Imap {
     create: bool,
 }
 
-impl Default for Imap {
+impl Default for Mail {
     fn default() -> Self {
-        Imap {
+        Mail {
             address: String::new(),
-            server: String::new(),
+            password: AppPassword::new(""),
+            imap: String::new(),
+            smtp: String::new(),
+            smtp_tls: None,
+            user: None,
+            editing: false,
             edited: false,
             finding: Finding::Idle,
-            password: AppPassword::new(""),
             typed: 0,
             signing: false,
             refusal: None,
@@ -142,11 +163,17 @@ impl Default for Imap {
     }
 }
 
+/// The servers found from the address.
 #[derive(Debug)]
 enum Finding {
     Idle,
     Asking,
     Found(FoundServer),
+    /// The address's mail is at Microsoft (Outlook, Microsoft 365): said in
+    /// words, its domain named; nothing to sign in to.
+    Microsoft(String),
+    /// Nothing found: the fields, to write them.
+    Failed,
 }
 
 #[derive(Debug)]
@@ -227,7 +254,7 @@ impl Step {
         match self {
             Step::Which(_) => At::Which,
             Step::Gnome(_) => At::Gnome,
-            Step::Imap(_) => At::Imap,
+            Step::Mail(_) => At::MailServer,
             Step::Naming(_) => At::Naming,
             Step::Before(_) => At::Before,
         }
@@ -297,7 +324,7 @@ impl Add {
         match &self.step {
             Step::Which(w) => w.refusal.as_deref(),
             Step::Gnome(g) => g.refusal.as_deref(),
-            Step::Imap(i) => i.refusal.as_deref(),
+            Step::Mail(m) => m.refusal.as_deref(),
             Step::Naming(n) => n.refusal.as_deref().or(match &n.survey {
                 Survey::Failed(why) => Some(why.as_str()),
                 _ => None,
@@ -311,18 +338,31 @@ impl Add {
         match &self.step {
             Step::Which(w) => w.signing,
             Step::Gnome(_) => false,
-            Step::Imap(i) => i.signing || matches!(i.finding, Finding::Asking),
+            Step::Mail(m) => m.signing || matches!(m.finding, Finding::Asking),
             Step::Naming(n) => n.asking,
             Step::Before(b) => b.starting,
         }
     }
 
-    /// The server shown, at the IMAP step.
+    /// The IMAP server shown, at the mail server's step.
     pub fn server(&self) -> Option<&str> {
         match &self.step {
-            Step::Imap(i) => Some(&i.server),
+            Step::Mail(m) => Some(&m.imap),
             _ => None,
         }
+    }
+
+    /// The submission server shown, at the mail server's step.
+    pub fn smtp(&self) -> Option<&str> {
+        match &self.step {
+            Step::Mail(m) => Some(&m.smtp),
+            _ => None,
+        }
+    }
+
+    /// The address's mail is at Microsoft, refused in words.
+    pub fn at_microsoft(&self) -> bool {
+        matches!(&self.step, Step::Mail(m) if matches!(m.finding, Finding::Microsoft(_)))
     }
 
     /// Its survey is done, at the naming step.
@@ -369,7 +409,7 @@ impl Add {
     fn signing(&self) -> bool {
         match &self.step {
             Step::Which(w) => w.signing,
-            Step::Imap(i) => i.signing,
+            Step::Mail(m) => m.signing,
             _ => false,
         }
     }
@@ -390,7 +430,7 @@ impl Add {
         match &mut self.step {
             Step::Which(w) => w.refusal = Some(words),
             Step::Gnome(g) => g.refusal = Some(words),
-            Step::Imap(i) => i.refusal = Some(words),
+            Step::Mail(m) => m.refusal = Some(words),
             Step::Naming(n) => n.refusal = Some(words),
             Step::Before(b) => b.refusal = Some(words),
         }
@@ -413,12 +453,12 @@ impl Add {
         }
     }
 
-    /// Whether the desktop's accounts are shown, above the IMAP server.
+    /// Whether the desktop's accounts are shown, above the mail server.
     fn listed_here(&self) -> bool {
         matches!(self.listing, Listing::Listed(_))
     }
 
-    /// The IMAP server's label: "or", under the desktop's accounts.
+    /// The mail server's label: "or", under the desktop's accounts.
     fn server_label(&self) -> Text {
         if self.listed_here() {
             words::SERVER_OR
@@ -457,41 +497,44 @@ impl Add {
                 });
                 Effect::Start(Outside::OnlineAccounts)
             }
-            (Msg::Imap, Step::Which(_)) => {
-                self.step = Step::Imap(Imap::default());
+            (Msg::MailServer, Step::Which(_)) => {
+                self.step = Step::Mail(Mail::default());
                 Effect::None
             }
-            (Msg::Address(address), Step::Imap(imap)) => {
-                imap.address = address;
-                imap.typed += 1;
-                imap.refusal = None;
-                imap.create = false;
-                if !imap.edited {
-                    imap.server.clear();
-                    imap.finding = Finding::Idle;
-                }
-                if looks_whole(&imap.address) && !imap.edited {
-                    Effect::FindLater(imap.typed)
-                } else {
-                    Effect::None
-                }
-            }
-            (Msg::Find(typed), Step::Imap(imap)) if typed == imap.typed => imap.find(),
-            (Msg::FindNow, Step::Imap(imap)) => imap.find(),
-            (Msg::Server(server), Step::Imap(imap)) => {
-                imap.server = server;
-                imap.edited = true;
-                imap.refusal = None;
-                imap.create = false;
+            (Msg::Address(address), Step::Mail(mail)) => mail.address(address),
+            (Msg::Find(typed), Step::Mail(mail)) if typed == mail.typed => mail.find(),
+            (Msg::FindNow, Step::Mail(mail)) => mail.find(),
+            (Msg::Edit, Step::Mail(mail)) => {
+                mail.editing = true;
                 Effect::None
             }
-            (Msg::Password(password), Step::Imap(imap)) => {
-                imap.password = password;
-                imap.refusal = None;
-                imap.create = false;
+            (Msg::Imap(imap), Step::Mail(mail)) => {
+                mail.imap = imap;
+                mail.typed_in();
                 Effect::None
             }
-            (Msg::CreateAppPassword, Step::Imap(_)) => Effect::Start(Outside::AppPasswords),
+            (Msg::Smtp(smtp), Step::Mail(mail)) => {
+                mail.smtp = smtp;
+                // Typed: its TLS is found when it is tried.
+                mail.smtp_tls = None;
+                mail.typed_in();
+                Effect::None
+            }
+            (Msg::User(user), Step::Mail(mail)) => {
+                mail.user = Some(user);
+                mail.refusal = None;
+                mail.create = false;
+                Effect::None
+            }
+            (Msg::Password(password), Step::Mail(mail)) => {
+                mail.password = password;
+                mail.refusal = None;
+                mail.create = false;
+                Effect::None
+            }
+            (Msg::CreateAppPassword, Step::Mail(mail)) => Effect::Start(Outside::AppPasswords(
+                mail.app_passwords().unwrap_or(AppPasswords::Google),
+            )),
             (Msg::SignIn, Step::Which(which)) => {
                 let Some(picked) = which.picked.clone() else {
                     return Effect::None;
@@ -518,24 +561,13 @@ impl Add {
                     goa_account: Some(account.goa_account),
                     server: None,
                     app_password: None,
+                    smtp: None,
+                    smtp_tls: None,
+                    user: None,
                 })
             }
-            (Msg::SignIn, Step::Imap(imap)) => {
-                if imap.signing || !imap.complete() {
-                    return Effect::None;
-                }
-                imap.signing = true;
-                imap.refusal = None;
-                imap.create = false;
-                Effect::Ask(Ask::TrySignIn {
-                    address: imap.address.trim().to_owned(),
-                    sign_in: SignInMethod::AppPassword,
-                    goa_account: None,
-                    server: Some(imap.server.trim().to_owned()),
-                    app_password: Some(imap.password.clone()),
-                })
-            }
-            (Msg::Back, Step::Gnome(_) | Step::Imap(_)) => {
+            (Msg::SignIn, Step::Mail(mail)) => mail.sign_in(),
+            (Msg::Back, Step::Gnome(_) | Step::Mail(_)) => {
                 self.step = Step::Which(Which::default());
                 self.preselect();
                 Effect::None
@@ -548,7 +580,7 @@ impl Add {
                 self.step = *back;
                 match &mut self.step {
                     Step::Which(w) => w.signing = false,
-                    Step::Imap(i) => i.signing = false,
+                    Step::Mail(m) => m.signing = false,
                     _ => {}
                 }
                 // The attempt dropped, its password wiped.
@@ -616,21 +648,10 @@ impl Add {
         match answer {
             Answer::Desktop(listing) => self.listed_again(listing),
             Answer::Found(address, found) => {
-                if let Step::Imap(imap) = &mut self.step
-                    && imap.address.trim() == address
+                if let Step::Mail(mail) = &mut self.step
+                    && mail.address.trim() == address
                 {
-                    match found {
-                        Ok(found) => {
-                            if !imap.edited {
-                                imap.server = found.server.clone();
-                            }
-                            imap.finding = Finding::Found(found);
-                        }
-                        Err(problem) => {
-                            tracing::info!(code = %problem.code, "no server found");
-                            imap.finding = Finding::Idle;
-                        }
-                    }
+                    mail.found(found);
                 }
                 Effect::None
             }
@@ -705,7 +726,7 @@ impl Add {
             Answer::Opened(outside, Err(_)) => {
                 let words = match outside {
                     Outside::OnlineAccounts => words::GOA_NOT_OPENED,
-                    Outside::AppPasswords => words::BROWSER_NOT_OPENED,
+                    Outside::AppPasswords(_) => words::BROWSER_NOT_OPENED,
                 };
                 self.set_refusal(words.get(lang).to_owned());
                 Effect::None
@@ -720,7 +741,7 @@ impl Add {
             | Answer::Erased(_)
             | Answer::Status(_)
             | Answer::Counted(..)
-            | Answer::ArchiveFolder(..) => Effect::None,
+            | Answer::Folders(..) => Effect::None,
         }
     }
 
@@ -772,7 +793,7 @@ impl Add {
             return forget(tried);
         }
         let step = self.take();
-        let (address, server, gmail_guess) = match &step {
+        let (address, server, smtp, provider) = match &step {
             Step::Which(which) => {
                 let address = which
                     .picked
@@ -780,18 +801,20 @@ impl Add {
                     .and_then(|p| self.listed().iter().find(|a| &a.goa_account == p))
                     .map(|a| a.address.clone())
                     .unwrap_or_default();
-                (address, None, true)
+                (address, None, None, Some(AppPasswords::Google))
             }
-            Step::Imap(imap) => (
-                imap.address.trim().to_owned(),
-                Some(imap.server.trim().to_owned()),
-                imap.gmail(),
+            Step::Mail(mail) => (
+                mail.address.trim().to_owned(),
+                Some(mail.imap.trim().to_owned()),
+                Some(mail.smtp.trim().to_owned()).filter(|s| !s.is_empty()),
+                mail.app_passwords(),
             ),
             _ => {
                 self.step = step;
                 return Effect::None;
             }
         };
+        let gmail_guess = provider == Some(AppPasswords::Google);
         match tried {
             Ok(tried) => {
                 let survey = self
@@ -803,7 +826,7 @@ impl Add {
                 let mut back = step;
                 match &mut back {
                     Step::Which(w) => w.signing = false,
-                    Step::Imap(i) => i.signing = false,
+                    Step::Mail(m) => m.signing = false,
                     _ => {}
                 }
                 self.step = Step::Naming(Box::new(Naming {
@@ -826,6 +849,7 @@ impl Add {
                     Signing {
                         address: &address,
                         server: server.as_deref(),
+                        smtp: smtp.as_deref(),
                         gmail: gmail_guess,
                     },
                 );
@@ -835,10 +859,12 @@ impl Add {
                         w.signing = false;
                         w.refusal = Some(words);
                     }
-                    Step::Imap(i) => {
-                        i.signing = false;
-                        i.refusal = Some(words);
-                        i.create = gmail_guess
+                    Step::Mail(m) => {
+                        m.signing = false;
+                        m.refusal = Some(words);
+                        // A provider that asks for an app password: its
+                        // page, beside the refusal.
+                        m.create = provider.is_some()
                             && matches!(
                                 owl_types::Reason::from_code(&problem.code),
                                 Some(
@@ -898,8 +924,37 @@ impl Add {
     }
 }
 
-impl Imap {
-    /// Its server looked up now, unless the user wrote one.
+impl Mail {
+    /// The address typed: what was found for the former one forgotten, its
+    /// servers looked up once it rests, unless the user wrote them.
+    fn address(&mut self, address: String) -> Effect {
+        self.address = address;
+        self.typed += 1;
+        self.refusal = None;
+        self.create = false;
+        if !self.edited {
+            self.imap.clear();
+            self.smtp.clear();
+            self.smtp_tls = None;
+            self.finding = Finding::Idle;
+        } else if matches!(self.finding, Finding::Microsoft(_)) {
+            self.finding = Finding::Idle;
+        }
+        if looks_whole(&self.address) && !self.edited {
+            Effect::FindLater(self.typed)
+        } else {
+            Effect::None
+        }
+    }
+
+    /// A server typed: kept as typed from now on.
+    fn typed_in(&mut self) {
+        self.edited = true;
+        self.refusal = None;
+        self.create = false;
+    }
+
+    /// Its servers looked up now, unless the user wrote them.
     fn find(&mut self) -> Effect {
         let address = self.address.trim().to_owned();
         // Asked or found already for this address (a change of it sets
@@ -911,20 +966,107 @@ impl Imap {
         Effect::Ask(Ask::FindServer(address))
     }
 
-    /// Complete, and not signing in yet.
+    /// `find_server`'s answer: both servers, unless the user wrote them;
+    /// Outlook's refusal in words; nothing found, the fields to write them.
+    fn found(&mut self, found: Result<FoundServer, Problem>) {
+        match found {
+            Ok(found) => {
+                if !self.edited {
+                    self.imap = found.server.clone();
+                    if let Some(smtp) = &found.smtp {
+                        self.smtp = smtp.server.clone();
+                        self.smtp_tls = Some(smtp.tls);
+                    }
+                }
+                self.finding = Finding::Found(found);
+            }
+            Err(problem) if problem.code == code::MICROSOFT => {
+                let domain = self.address.trim().rsplit_once('@').map(|(_, d)| d);
+                self.finding = Finding::Microsoft(domain.unwrap_or_default().to_lowercase());
+            }
+            Err(problem) => {
+                tracing::info!(code = %problem.code, "no server found");
+                self.finding = Finding::Failed;
+                self.editing = true;
+            }
+        }
+    }
+
+    /// "Se connecter": the address, the password and both servers tried.
+    fn sign_in(&mut self) -> Effect {
+        if !self.can_sign_in() {
+            return Effect::None;
+        }
+        self.signing = true;
+        self.refusal = None;
+        self.create = false;
+        let address = self.address.trim().to_owned();
+        let smtp = Some(self.smtp.trim().to_owned()).filter(|s| !s.is_empty());
+        let user = self
+            .user
+            .as_deref()
+            .map(str::trim)
+            .filter(|u| !u.is_empty() && *u != address)
+            .map(str::to_owned);
+        Effect::Ask(Ask::TrySignIn {
+            address,
+            sign_in: SignInMethod::AppPassword,
+            goa_account: None,
+            server: Some(self.imap.trim().to_owned()),
+            app_password: Some(self.password.clone()),
+            smtp_tls: smtp.as_ref().and(self.smtp_tls),
+            smtp,
+            user,
+        })
+    }
+
+    /// Complete, not at Microsoft, and not signing in yet.
     fn can_sign_in(&self) -> bool {
-        self.complete() && !self.signing
+        self.complete() && !self.signing && !matches!(self.finding, Finding::Microsoft(_))
     }
 
     fn complete(&self) -> bool {
         looks_whole(self.address.trim())
-            && !self.server.trim().is_empty()
+            && !self.imap.trim().is_empty()
             && !self.password.expose().is_empty()
     }
 
-    /// Gmail's: its app password is said.
-    fn gmail(&self) -> bool {
-        is_gmail_server(self.server.trim()) || is_gmail_address(self.address.trim())
+    /// The provider that asks for an app password, by the address or the
+    /// IMAP server found: its words and "Le créer".
+    fn app_passwords(&self) -> Option<AppPasswords> {
+        if matches!(self.finding, Finding::Microsoft(_)) {
+            return None;
+        }
+        AppPasswords::of(self.imap.trim(), self.address.trim())
+    }
+
+    /// The name it signs in with, as its field shows it: the address
+    /// unless he changed it.
+    fn user_shown(&self) -> &str {
+        self.user.as_deref().unwrap_or(self.address.trim())
+    }
+
+    /// How the servers were found, said under them; none while they are
+    /// not shown.
+    fn found_said(&self, lang: Lang) -> Option<String> {
+        let Finding::Found(found) = &self.finding else {
+            return None;
+        };
+        let silent = |server: &str| {
+            let host = server.strip_suffix(":993").unwrap_or(server);
+            words::servers_silent(lang, host)
+        };
+        if !found.answered {
+            return Some(silent(&found.server));
+        }
+        if let Some(smtp) = found.smtp.as_ref().filter(|s| !s.answered) {
+            return Some(silent(&smtp.server));
+        }
+        let domain = self.address.trim().rsplit_once('@').map(|(_, d)| d);
+        Some(match (found.found_by, domain) {
+            (FoundBy::Srv, Some(domain)) => words::servers_found_dns(lang, domain),
+            _ => words::SERVERS_FOUND.get(lang).to_owned(),
+        })
     }
 }
 

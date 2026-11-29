@@ -49,7 +49,7 @@ async fn accounts_tokens_and_their_errors_on_the_private_bus_only() {
     let other = sandbox.bus();
     let mut mail_off = GoaAccount::google("account_2", "bruno@example.com");
     mail_off.mail_disabled = true;
-    let ada = GoaAccount::google("account_1", "Ada.Lovelace@gmail.com");
+    let ada = GoaAccount::google("account_1", "_Ada.Lovelace@gmail.com");
     let goa = FakeGoa::start(&bus, [ada.clone(), mail_off]);
     let connection = bus.connection().await;
 
@@ -86,7 +86,7 @@ async fn accounts_tokens_and_their_errors_on_the_private_bus_only() {
         .1;
     let text = |name: &str| String::try_from(properties[name].try_clone().unwrap()).unwrap();
     assert_eq!(text("ProviderType"), "google");
-    assert_eq!(text("Identity"), "Ada.Lovelace@gmail.com", "as typed");
+    assert_eq!(text("Identity"), "_Ada.Lovelace@gmail.com", "as typed");
     assert!(
         account
             .iter()
@@ -111,7 +111,7 @@ async fn accounts_tokens_and_their_errors_on_the_private_bus_only() {
     // A token GOA holds while it lasts, which Gmail takes.
     let (first, expires_in) = token(&connection, &ada.path()).await.unwrap();
     assert!((3590..=3600).contains(&expires_in), "{expires_in}");
-    assert!(goa.tokens().accepts("adalovelace@gmail.com", &first));
+    assert!(goa.tokens().accepts("_adalovelace@gmail.com", &first));
     assert_eq!(token(&connection, &ada.path()).await.unwrap().0, first);
 
     goa.set_attention_needed("account_1", true);
@@ -167,7 +167,7 @@ async fn goa_s_token_signs_in_through_the_gmail_layer() {
     let sandbox = Sandbox::new();
     let bus = sandbox.bus();
     let dovecot = sandbox.gmail_dovecot();
-    let ada = GoaAccount::google("account_1", "Ada.Lovelace@gmail.com");
+    let ada = GoaAccount::google("account_1", "_Ada.Lovelace@gmail.com");
     let goa = FakeGoa::start(&bus, [ada.clone()]);
     let proxy = Proxy::gmail(
         dovecot.addr(),
@@ -178,7 +178,7 @@ async fn goa_s_token_signs_in_through_the_gmail_layer() {
         let mut raw = Raw::connect(proxy.addr());
         raw.line();
         let ir = base64_encode(
-            format!("user=adalovelace@gmail.com\x01auth=Bearer {token}\x01\x01").as_bytes(),
+            format!("user=_adalovelace@gmail.com\x01auth=Bearer {token}\x01\x01").as_bytes(),
         );
         raw.send(&format!("a1 AUTHENTICATE XOAUTH2 {ir}"));
         let first = raw.line();

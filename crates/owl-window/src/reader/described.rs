@@ -9,7 +9,7 @@ use accesskit::{NodeId, TreeUpdate};
 use owl_words::{Lang, a11y as said, number, reader as words, triage};
 
 use super::view::{Cx, auth_words, important_said, refused_said, text_status};
-use super::{Body, FetchNow, Key, Mail, Msg, Reader, files, flow::is_html};
+use super::{Body, FetchNow, Mail, Msg, Reader, files};
 use crate::a11y::{self, Acts, Node, Role, join};
 use crate::shortcut;
 use crate::triage::Act;
@@ -33,32 +33,6 @@ impl Reader {
 
         // The toolbar.
         let mut tools = Node::new("reader:tools", Role::Toolbar, "");
-        if cx.writes {
-            use crate::composer::Open;
-            for (key, words, open, shortcut) in [
-                (
-                    "reader:reply",
-                    words::REPLY,
-                    Open::reply as fn(_, _, _) -> Open,
-                    shortcut::REPLY,
-                ),
-                (
-                    "reader:reply-all",
-                    words::REPLY_ALL,
-                    Open::reply_all,
-                    shortcut::REPLY_ALL,
-                ),
-                (
-                    "reader:forward",
-                    words::FORWARD,
-                    Open::forward,
-                    shortcut::FORWARD,
-                ),
-            ] {
-                let node = Node::new(key, Role::Button, words.get(lang)).shortcut(lang, shortcut);
-                tools = tools.child(acts.click(node, self.write(open)));
-            }
-        }
         if let Some(row) = shown.read.as_ref().and_then(|r| r.row.as_ref()) {
             if !row.trashed && cx.offers.later {
                 let node = Node::new(
@@ -95,7 +69,7 @@ impl Reader {
                     "reader:unread",
                     triage::UNREAD,
                     Act::Unread,
-                    Some(shortcut::UNREAD),
+                    Some(shortcut::unread(lang)),
                 ),
             ] {
                 if !cx.offers.allows(act) {
@@ -111,21 +85,6 @@ impl Reader {
                     node
                 });
             }
-        }
-        let html: Vec<&Mail> = shown
-            .mails
-            .iter()
-            .filter(|m| m.open && is_html(m))
-            .collect();
-        if !html.is_empty() {
-            let plain = Node::new(
-                "reader:plain",
-                Role::ToggleButton,
-                words::PLAIN_TEXT.get(lang),
-            )
-            .checked(html.iter().any(|m| m.plain))
-            .shortcut(lang, shortcut::PLAIN);
-            tools = tools.child(acts.click(plain, Msg::Key(Key::Plain)));
         }
         let by_hand = shown.read.as_ref().is_some_and(|r| r.by_hand);
         let apart = Node::new(
@@ -192,15 +151,49 @@ impl Reader {
         }
         // Under the last mail: the reply on its way, else the reply's
         // field (writing.md, sections 6 and 8).
-        if let Some(state) = cx.going.filter(|s| *s != owl_types::OutboxState::Held) {
+        if let Some(going) = cx.going.filter(|g| g.state != owl_types::OutboxState::Held) {
             let words = join(&[
                 owl_words::outbox::YOUR_REPLY.get(lang),
-                crate::sending::short(lang, state),
+                crate::sending::short(lang, going),
             ]);
             reader = reader.child(Node::new("reader:going", Role::Status, words).polite());
-        } else if let Some(name) = self.reply_to(cx) {
-            let hint = Node::new("reader:reply-to", Role::Button, words::reply_to(lang, name));
-            reader = reader.child(acts.click(hint, self.write(crate::composer::Open::reply)));
+        }
+        // The writing at the foot (S40), after the conversation as it
+        // shows: Répondre à tous only when the mail has other recipients.
+        if self.writes_at_foot(&cx) {
+            use crate::composer::Open;
+            let others = self.others(&cx);
+            let mut foot = Node::new("reader:writing", Role::Toolbar, "");
+            for (key, words, open, shortcut, shown) in [
+                (
+                    "reader:reply",
+                    words::REPLY,
+                    Open::reply as fn(_, _, _) -> Open,
+                    shortcut::REPLY,
+                    true,
+                ),
+                (
+                    "reader:reply-all",
+                    words::REPLY_ALL,
+                    Open::reply_all,
+                    shortcut::REPLY_ALL,
+                    others,
+                ),
+                (
+                    "reader:forward",
+                    words::FORWARD,
+                    Open::forward,
+                    shortcut::FORWARD,
+                    true,
+                ),
+            ] {
+                if shown {
+                    let node =
+                        Node::new(key, Role::Button, words.get(lang)).shortcut(lang, shortcut);
+                    foot = foot.child(acts.click(node, self.write(open)));
+                }
+            }
+            reader = reader.child(foot);
         }
 
         if let Some(status) = self.status_described(lang) {

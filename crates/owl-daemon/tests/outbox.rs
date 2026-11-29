@@ -31,8 +31,8 @@ use owl_types::{AgentsDo, DraftId, DraftMode, Origin, OutboxId, OutboxState, Sen
 use crate::common::{Bench, Daemon, id};
 use crate::notifications::{Call, Notified, Server};
 
-const ADDRESS: &str = "adalovelace@gmail.com";
-const IDENTITY: &str = "Ada.Lovelace@gmail.com";
+const ADDRESS: &str = "_adalovelace@gmail.com";
+const IDENTITY: &str = "_Ada.Lovelace@gmail.com";
 const GOA_ID: &str = "account_1763000000_0";
 const BOB: &str = "bob@example.org";
 /// Envoyer's undo delay, which the background process does not shorten.
@@ -180,7 +180,7 @@ async fn a_send_left_held_goes_once_after_the_whole_hold_and_status_counts_its_v
     drop(client);
     daemon.stop().await;
 
-    let message_id = "4f1c2a@gmail.com";
+    let message_id = "4f1c2a@mail.gmail.example";
     let entry = envoyer(&bench, message_id);
     let started = Instant::now();
     let daemon = bench.start_with(&vars).await;
@@ -229,8 +229,8 @@ async fn a_send_left_held_goes_once_after_the_whole_hold_and_status_counts_its_v
     daemon.stop().await;
 }
 
-const TRAVAIL: &str = "ada.travail@gmail.com";
-const PERSO: &str = "ada.perso@gmail.com";
+const TRAVAIL: &str = "_ada.travail@gmail.com";
+const PERSO: &str = "_ada.perso@gmail.com";
 /// Longer than a look (once a second) after a move.
 const SETTLE: Duration = Duration::from_millis(2_500);
 /// A send perhaps sent is looked for in All Mail this many seconds.

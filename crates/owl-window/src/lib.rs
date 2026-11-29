@@ -29,8 +29,9 @@ pub mod words;
 
 pub use app::{Boot, Message, Restart, Window, Write};
 
-/// The window's title and its application id, as the desktop file names
-/// it (`hocus-owl.desktop`).
+/// The window's application id, as the desktop file names it
+/// (`hocus-owl.desktop`): the desktop ties the window to its launcher by
+/// it. Its title is the name people read (`Window::title`).
 pub const APP_ID: &str = "hocus-owl";
 /// The window's program, beside the others.
 pub const PROGRAM: &str = "hocus-owl-window";
@@ -66,7 +67,7 @@ pub fn run(boot: Boot) -> iced::Result {
         Window::update,
         Window::view,
     )
-    .title(|_: &Window| APP_ID.to_owned())
+    .title(Window::title)
     .subscription(Window::subscription)
     .theme(Window::theme)
     .window(window)

@@ -95,6 +95,10 @@ async fn the_tools_are_sixteen_none_that_sends_deletes_or_trashes() {
     let bench = Bench::new();
     let mcp = start_mcp(&bench).await;
     let info = mcp.client().peer_info().expect("the server's info");
+    assert_eq!(
+        info.server_info.as_ref().map(|s| s.name.as_str()),
+        Some("Hocus Owl")
+    );
     assert_eq!(info.instructions.as_deref(), Some(owl_mcp::INSTRUCTIONS));
     assert!(
         owl_mcp::INSTRUCTIONS.ends_with(
@@ -420,7 +424,7 @@ async fn wait_for_changes_wakes_on_a_stored_mail_or_ends_empty() {
         &bus,
         [GoaAccount::google(
             "account_1763000000_0",
-            "Ada.Lovelace@gmail.com",
+            "_Ada.Lovelace@gmail.com",
         )],
     );
     let proxy = Proxy::gmail(
@@ -437,7 +441,7 @@ async fn wait_for_changes_wakes_on_a_stored_mail_or_ends_empty() {
     let user = daemon.connect(Origin::Cli, None).await;
     user.add_account(
         "Travail",
-        "adalovelace@gmail.com",
+        "_adalovelace@gmail.com",
         SignInMethod::Goa,
         Presence::Notify,
         None,

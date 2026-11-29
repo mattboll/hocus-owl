@@ -300,6 +300,14 @@ impl Dovecot<'_> {
             .unwrap_or_else(|e| panic!("{e}\n{}", self.logs()))
     }
 
+    /// The header `field` (`Bcc`) of `uid` in `mailbox`, as written; empty
+    /// when it has none: what a sent copy kept.
+    pub fn header(&self, mailbox: &str, uid: u32, field: &str) -> String {
+        self.doveadm_handle()
+            .header(mailbox, uid, field)
+            .unwrap_or_else(|e| panic!("{e}\n{}", self.logs()))
+    }
+
     /// Each message of `mailbox` with the `X-GM-MSGID` the Gmail layer
     /// gives it, in one read: a mail the client moves meanwhile is in one
     /// answer or the other, never listed and then missing.
@@ -436,19 +444,17 @@ impl Doveadm {
 
     /// The Message-ID header of `uid` in `mailbox`, as written.
     pub(crate) fn message_id(&self, mailbox: &str, uid: u32) -> Result<String, String> {
+        self.header(mailbox, uid, "message-id")
+    }
+
+    /// The header `field` (`bcc`) of `uid` in `mailbox`, as written;
+    /// empty when it has none.
+    pub(crate) fn header(&self, mailbox: &str, uid: u32, field: &str) -> Result<String, String> {
         let uid = uid.to_string();
+        let field = format!("hdr.{}", field.to_ascii_lowercase());
         let out = self.run(
             &[
-                "-f",
-                "tab",
-                "fetch",
-                "-u",
-                USER,
-                "hdr.message-id",
-                "mailbox",
-                mailbox,
-                "uid",
-                &uid,
+                "-f", "tab", "fetch", "-u", USER, &field, "mailbox", mailbox, "uid", &uid,
             ],
             b"",
         )?;

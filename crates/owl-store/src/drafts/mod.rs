@@ -37,8 +37,8 @@ use crate::reading::Person;
 use crate::store::{Pause, Store, now};
 use crate::{BLOBS, TMP};
 
-pub(crate) use outbox::server_limits;
 pub use outbox::{NewSend, OutboxEntry, OutboxMoved, ServerLimits};
+pub(crate) use outbox::{sent_folder, server_limits};
 pub use read::{DraftRef, DraftRow};
 pub(crate) use read::{draft, drafted_conversations, drafts, key_of, outbox};
 pub use told::{StuckSend, StuckSends, Unsent};
@@ -204,6 +204,13 @@ pub enum DraftError {
         from: owl_types::OutboxState,
         to: owl_types::OutboxState,
     },
+    /// Not in the copy's graph ([`owl_types::SentCopy::may_become`]), or
+    /// the entry not where its copy goes on.
+    CopyTransition {
+        entry: owl_types::OutboxId,
+        from: owl_types::SentCopy,
+        to: owl_types::SentCopy,
+    },
     /// The disk refused a blob.
     Paused(Pause),
     Store(StoreError),
@@ -227,6 +234,13 @@ impl fmt::Display for DraftError {
             DraftError::NoSuchEntry(e) => write!(f, "there is no outbox entry {} here", e.0),
             DraftError::Transition { entry, from, to } => {
                 write!(f, "outbox entry {}: {from} never becomes {to}", entry.0)
+            }
+            DraftError::CopyTransition { entry, from, to } => {
+                write!(
+                    f,
+                    "outbox entry {}: a copy {from} never becomes {to} now",
+                    entry.0
+                )
             }
             DraftError::Paused(pause) => write!(f, "not written: {pause}"),
             DraftError::Store(e) => write!(f, "the draft could not be written: {e}"),

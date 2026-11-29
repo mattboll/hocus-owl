@@ -181,15 +181,12 @@ fn kit_avatar(look: Look) -> Element<'static, Message> {
         look,
         vec![
             row![
-                ui::avatar(look, "Gérard Lenoir").unread(true),
-                ui::avatar(look, "Hélène Vauquois"),
-                ui::avatar(look, "Sophie Garnier").unread(true),
+                ui::avatar(look, "Gérard Lenoir"),
+                ui::avatar(look, "Hélène Vauquois").unlit(true),
+                ui::avatar(look, "Sophie Garnier"),
                 ui::avatar(look, "Alex Martin").me(),
                 ui::avatar(look, "GitHub").automated().initials("GH"),
-                ui::avatar(look, "GitLab")
-                    .automated()
-                    .initials("GL")
-                    .unread(true),
+                ui::avatar(look, "GitLab").automated().initials("GL"),
             ]
             .spacing(14)
             .into(),
@@ -240,11 +237,11 @@ fn kit_button(look: Look, lang: Lang) -> Element<'static, Message> {
                     .on_press(Message::Done),
                 ui::button(look, say(lang, "Chercher", "Search"))
                     .small()
-                    .key("/")
+                    .tip_key("/")
                     .on_press(Message::Done),
                 ui::button(look, say(lang, "Suivant", "Next"))
                     .primary()
-                    .key("↵"),
+                    .tip_key("↵"),
             ]
             .spacing(8)
             .align_y(iced::Alignment::Center)
@@ -691,7 +688,7 @@ mod sheets {
     use crate::common::{accounts, id, up_to_date};
 
     const SIZE: (f32, f32) = (1280.0, 800.0);
-    const PERSO: &str = "alex.martin.perso@gmail.com";
+    const PERSO: &str = "_alex.martin.perso@gmail.com";
     const LEO: &str = "leo.martin@lycee-jean-moulin.example";
 
     pub(super) fn window(lang: Lang, scheme: Scheme, world: bool) -> Window {
@@ -884,7 +881,7 @@ mod sheets {
     }
 
     fn imap(window: &mut Window, address: &str, server: &str, by: FoundBy) {
-        sheet(window, Msg::Add(add::Msg::Imap));
+        sheet(window, Msg::Add(add::Msg::MailServer));
         sheet(window, Msg::Add(add::Msg::Address(address.to_owned())));
         answer(
             window,
@@ -894,6 +891,7 @@ mod sheets {
                     server: server.to_owned(),
                     found_by: by,
                     answered: true,
+                    smtp: None,
                 }),
             ),
         );
@@ -1278,7 +1276,10 @@ mod settings {
                 // Léo, on its school's server: where Ranger puts its mail.
                 let mut w = window(lang, scheme, true);
                 open(&mut w, "leo");
-                answer(&mut w, Answer::ArchiveFolder(id("leo"), None));
+                answer(
+                    &mut w,
+                    Answer::Folders(id("leo"), owl_window::sheets::Folders::default()),
+                );
                 shot("server-archive", &w);
 
                 // Removing Travail (GNOME's): kept, then erased.
@@ -2970,6 +2971,7 @@ async fn the_places_of_writing() {
                         state,
                         hold_ms: (state == OutboxState::Held).then_some(10_000),
                         words: words.map(str::to_owned),
+                        sent_copy: None,
                     },
                 )))))
             };
@@ -3130,6 +3132,7 @@ async fn what_a_notification_opens() {
                         draft: reply.0,
                         state: OutboxState::Rejected,
                         hold_ms: None,
+                        sent_copy: None,
                         words: Some(
                             "550 5.1.1 The email account that you tried to reach does not exist."
                                 .to_owned(),
@@ -3253,6 +3256,36 @@ async fn the_mailto_links() {
     }
 }
 
+/// The name (opening.md, section 1; the mockup's "Au Sprint 9", S36's
+/// "La tête de la fenêtre"): the pointer on the header's owl, Hocus Owl
+/// under it.
+#[tokio::test]
+#[ignore = "the maintainer's screenshots: OWL_SHOTS=<folder> … --run-ignored only"]
+async fn the_name() {
+    let dir = shots();
+    let bench = Bench::new();
+    bench.configure_world();
+    bench.seed_world("travail", "alex.martin@ondine.example");
+    let size = (1280.0, 800.0);
+    // The owl's centre: the strip's 14 px of padding, half its 28, half
+    // the strip's 46.
+    let owl = iced::Point::new(28.0, 23.0);
+    for scheme in [Scheme::Light, Scheme::Dark] {
+        for lang in Lang::ALL {
+            let suffix = format!("{}-{}", scheme_name(scheme), lang.code());
+            let window = crate::common::travail_window(&bench, lang, scheme).await;
+            shoot_at(
+                &dir,
+                &format!("name-header-{suffix}"),
+                size,
+                window.look(),
+                window.view(),
+                Some(owl),
+            );
+        }
+    }
+}
+
 /// Tips (daily-use.md, section 9; the mockup's "Au Sprint 8", S27's
 /// "Les infobulles"): the pointer over the reader's Transférer, a row's
 /// Plus tard, "Ajouter un compte", the composer's Fermer (its key only),
@@ -3338,8 +3371,8 @@ async fn tips() {
                 Message::List(list::Message::Press(Spot::Conversation(first))),
             );
             pump.settle(&mut window, quiet).await;
-            let all = at(&window, owl_words::reader::REPLY_ALL.get(lang));
-            let forward = iced::Point::new(all.x + all.width + 30.0, all.center_y());
+            // Transférer, at the reader's foot: its key in its tip.
+            let forward = at(&window, owl_words::reader::FORWARD.get(lang)).center();
             shoot_at(
                 &dir,
                 &format!("tips-forward-{suffix}"),
@@ -3401,6 +3434,390 @@ async fn tips() {
                 look,
                 window.view(),
             );
+        }
+    }
+}
+
+mod opening {
+    //! Sprint 9's "Un serveur de courrier" and a plain account's settings
+    //! (opening.md section 3.3; the mockup's "Au Sprint 9", S37): the club's
+    //! address at Fastmail, its servers found, then behind "Modifier"; an
+    //! address at Microsoft refused; Gmail where GNOME's accounts are
+    //! absent; the club's settings with its servers line and where its mail
+    //! goes, "Modifier les serveurs" and a refusal there; a server that
+    //! takes nothing, said by its banner. The daemon's answers are the
+    //! test's own.
+
+    use owl_config::{Colour, Presence, Provider, SignInMethod, SmtpTls};
+    use owl_link::{
+        AccountStatus, DesktopAccountsAnswer, Event, FoundBy, FoundServer, FoundSmtp, Problem,
+        StatusAnswer,
+    };
+    use owl_window::link::LinkEvent;
+    use owl_window::sheets::{Answer, Folders, Msg, Setting, add, settings};
+    use owl_window::theme::Scheme;
+    use owl_window::{Message, Window, sidebar};
+    use owl_words::Lang;
+
+    use super::sheets::{answer, send, sheet, window};
+    use super::{scheme_name, shoot, shots};
+    use crate::common::{accounts_with, id, up_to_date};
+
+    const SIZE: (f32, f32) = (1280.0, 800.0);
+    /// Tall enough for the whole settings sheet.
+    const TALL: (f32, f32) = (1280.0, 1400.0);
+    const CLUB: &str = "tresorier@club-voile-du-lac.example";
+
+    fn found(imap: &str, smtp: &str, by: FoundBy) -> FoundServer {
+        FoundServer {
+            server: imap.to_owned(),
+            found_by: by,
+            answered: true,
+            smtp: Some(FoundSmtp {
+                server: smtp.to_owned(),
+                tls: SmtpTls::Implicit,
+                found_by: by,
+                answered: true,
+            }),
+        }
+    }
+
+    /// "Un serveur de courrier" open, `address` typed, GNOME's accounts
+    /// there or not.
+    fn mail_server(lang: Lang, scheme: Scheme, gnome: bool, address: &str) -> Window {
+        let mut w = window(lang, scheme, true);
+        sheet(&mut w, Msg::OpenAdd);
+        answer(
+            &mut w,
+            Answer::Desktop(Ok(DesktopAccountsAnswer {
+                available: gnome,
+                accounts: Vec::new(),
+            })),
+        );
+        sheet(&mut w, Msg::Add(add::Msg::MailServer));
+        sheet(&mut w, Msg::Add(add::Msg::Address(address.to_owned())));
+        sheet(
+            &mut w,
+            Msg::Add(add::Msg::Password(owl_link::AppPassword::new(
+                "abcdabcdabcdabcd",
+            ))),
+        );
+        w
+    }
+
+    /// Léo's account told as the club's, at Fastmail, on its own domain.
+    fn club(window: &mut Window) {
+        let accounts = accounts_with(|accounts| {
+            let leo = accounts.iter_mut().find(|a| a.id == id("leo")).unwrap();
+            leo.name = "Club".to_owned();
+            let s = leo.settings.as_mut().unwrap();
+            s.address = CLUB.to_owned();
+            s.colour = Colour::try_from("#F5B44A".to_owned()).unwrap();
+            s.presence = Presence::Window;
+            s.provider = Provider::Imap;
+            s.sign_in = SignInMethod::AppPassword;
+            s.server = Some("imap.fastmail.com:993".to_owned());
+            s.smtp = "smtp.fastmail.com:465".to_owned();
+            s.smtp_tls = SmtpTls::Implicit;
+        });
+        send(window, Message::Link(LinkEvent::Event(Box::new(accounts))));
+        send(
+            window,
+            Message::Link(LinkEvent::Event(Box::new(Event::Sync {
+                account: id("leo"),
+                sync: Box::new(up_to_date()),
+            }))),
+        );
+    }
+
+    /// The club's settings open, its size and folders as the daemon and
+    /// the store would say.
+    fn settings_of_club(window: &mut Window) {
+        sheet(window, Msg::OpenSettings(id("leo")));
+        let status = StatusAnswer {
+            accounts: vec![AccountStatus {
+                id: id("leo"),
+                name: "Club".to_owned(),
+                state: "ready".to_owned(),
+                words: None,
+                messages: 2_310,
+                size: 900_000_000,
+                address: None,
+                sync: None,
+                wire: None,
+                pruned: None,
+            }],
+            ..StatusAnswer::default()
+        };
+        answer(window, Answer::Status(Ok(status)));
+        answer(
+            window,
+            Answer::Folders(
+                id("leo"),
+                Folders {
+                    archive: Some("Archive".to_owned()),
+                    sent: Some("Sent".to_owned()),
+                },
+            ),
+        );
+    }
+
+    #[test]
+    #[ignore = "the maintainer's screenshots: OWL_SHOTS=<folder> … --run-ignored only"]
+    fn the_mail_servers() {
+        let dir = shots();
+        for scheme in [Scheme::Light, Scheme::Dark] {
+            for lang in Lang::ALL {
+                let suffix = format!("{}-{}", scheme_name(scheme), lang.code());
+                let shot = |name: &str, window: &Window, size: (f32, f32)| {
+                    shoot(
+                        &dir,
+                        &format!("mail-{name}-{suffix}"),
+                        size,
+                        window.look(),
+                        window.view(),
+                    );
+                };
+
+                // S37 step 1: the club's servers found from its DNS.
+                let mut w = mail_server(lang, scheme, true, CLUB);
+                answer(
+                    &mut w,
+                    Answer::Found(
+                        CLUB.to_owned(),
+                        Ok(found(
+                            "imap.fastmail.com:993",
+                            "smtp.fastmail.com:465",
+                            FoundBy::Srv,
+                        )),
+                    ),
+                );
+                shot("1-found", &w, SIZE);
+                // Step 2: "Modifier".
+                sheet(&mut w, Msg::Add(add::Msg::Edit));
+                shot("2-modifier", &w, SIZE);
+
+                // Step 9: an address whose mail is at Microsoft.
+                let address = "alex@cabinet-durand.example";
+                let mut w = mail_server(lang, scheme, true, address);
+                answer(
+                    &mut w,
+                    Answer::Found(address.to_owned(), Err(Problem::new("microsoft", "x"))),
+                );
+                shot("9-microsoft", &w, SIZE);
+
+                // Step 12: Gmail where GNOME's accounts are absent.
+                let mut w = window(lang, scheme, true);
+                sheet(&mut w, Msg::OpenAdd);
+                answer(
+                    &mut w,
+                    Answer::Desktop(Ok(DesktopAccountsAnswer {
+                        available: false,
+                        accounts: Vec::new(),
+                    })),
+                );
+                shot("12-which-no-gnome", &w, SIZE);
+                let gmail = "alex.martin@example.com";
+                let mut w = mail_server(lang, scheme, false, gmail);
+                answer(
+                    &mut w,
+                    Answer::Found(
+                        gmail.to_owned(),
+                        Ok(found(
+                            "imap.gmail.com:993",
+                            "smtp.gmail.com:465",
+                            FoundBy::Mx,
+                        )),
+                    ),
+                );
+                shot("12-gmail-no-gnome", &w, SIZE);
+
+                // Step 10: the club's settings, its servers and its folders.
+                let mut w = window(lang, scheme, true);
+                club(&mut w);
+                settings_of_club(&mut w);
+                shot("10-settings", &w, TALL);
+                // Step 11: "Modifier les serveurs", then a refusal there.
+                sheet(&mut w, Msg::Settings(settings::Msg::EditServers));
+                shot("11-servers", &w, SIZE);
+                sheet(&mut w, Msg::Settings(settings::Msg::KeepServers));
+                answer(
+                    &mut w,
+                    Answer::Setting(
+                        Setting::Servers {
+                            imap: "imap.fastmail.com:993".to_owned(),
+                            smtp: "smtp.fastmail.com:465".to_owned(),
+                            smtp_tls: Some(SmtpTls::Implicit),
+                            user: CLUB.to_owned(),
+                        },
+                        Err(Problem::new("smtp_no_plain", "x")),
+                    ),
+                );
+                shot("11-servers-refused", &w, SIZE);
+
+                // A server that takes nothing: the club's banner.
+                let mut w = window(lang, scheme, true);
+                club(&mut w);
+                let mut troubled = up_to_date();
+                troubled.warnings = vec!["smtp_no_tls".to_owned()];
+                send(
+                    &mut w,
+                    Message::Link(LinkEvent::Event(Box::new(Event::Sync {
+                        account: id("leo"),
+                        sync: Box::new(troubled),
+                    }))),
+                );
+                send(&mut w, Message::Sidebar(sidebar::Message::Room(id("leo"))));
+                shot("cannot-send", &w, SIZE);
+            }
+        }
+    }
+}
+
+/// A plain account's outbox bars (opening.md section 3.2; S37's steps 7 and
+/// 8): Travail told as the club's account at Fastmail, its reply sent:
+/// uncertain, asking at once; its copy refused for now; sent, its copy in
+/// Envoyés; waiting on a server without TLS.
+#[tokio::test]
+#[ignore = "the maintainer's screenshots: OWL_SHOTS=<folder> … --run-ignored only"]
+async fn the_outbox_on_a_plain_server() {
+    use std::time::Duration;
+
+    use owl_config::{Colour, Provider, SignInMethod, SmtpTls};
+    use owl_link::OutboxEvent;
+    use owl_store::{NewSend, Reader as StoreReader};
+    use owl_types::{OutboxState, SentCopy};
+    use owl_window::list::{self, Place, Spot};
+
+    use crate::composer::Pump;
+    use crate::writing::with_drafts;
+
+    let dir = shots();
+    for scheme in [Scheme::Light, Scheme::Dark] {
+        for lang in Lang::ALL {
+            let suffix = format!("{}-{}", scheme_name(scheme), lang.code());
+            let bench = Bench::new();
+            let (mut window, _fake, _link, _new, reply, conversation) =
+                with_drafts(&bench, lang, scheme).await;
+            let mut pump = Pump::new();
+            let quiet = Duration::from_millis(300);
+            let club = crate::common::accounts_with(|accounts| {
+                let travail = accounts.iter_mut().find(|a| a.id == id("travail")).unwrap();
+                travail.name = "Club".to_owned();
+                let s = travail.settings.as_mut().unwrap();
+                s.colour = Colour::try_from("#F5B44A".to_owned()).unwrap();
+                s.provider = Provider::Imap;
+                s.sign_in = SignInMethod::AppPassword;
+                s.server = Some("imap.fastmail.com:993".to_owned());
+                s.smtp = "smtp.fastmail.com:465".to_owned();
+                s.smtp_tls = SmtpTls::Implicit;
+            });
+            pump.send(&mut window, Message::Link(LinkEvent::Event(Box::new(club))));
+            pump.settle(&mut window, quiet).await;
+            let look = window.look();
+            let shot = |window: &Window, name: &str| {
+                shoot(
+                    &dir,
+                    &format!("plain-{name}-{suffix}"),
+                    (1280.0, 800.0),
+                    look,
+                    window.view(),
+                );
+            };
+
+            // The reply sent, its copy the account's to append.
+            let entry = {
+                let reader =
+                    StoreReader::open(&bench.store_dir("travail"), &id("travail")).unwrap();
+                let fields = reader.draft(reply).unwrap().unwrap().fields;
+                drop(reader);
+                let recipients = vec!["gerard.lenoir@verrieres-lenoir.example".to_owned()];
+                let mut store = bench.writer("travail");
+                let (entry, _) = store
+                    .enqueue(
+                        reply,
+                        &NewSend {
+                            fields: &fields,
+                            message_id: "reply-1@ondine.example",
+                            bytes: b"the bytes",
+                            with_bcc: None,
+                            from: "alex.martin@ondine.example",
+                            recipients: &recipients,
+                            sent_copy: SentCopy::Pending,
+                        },
+                    )
+                    .unwrap();
+                entry.0
+            };
+            pump.send(
+                &mut window,
+                Message::Link(LinkEvent::Event(Box::new(Event::Changed {
+                    account: id("travail"),
+                    seq: 1,
+                }))),
+            );
+            pump.send(&mut window, Message::Show(Place::Inbox));
+            pump.settle(&mut window, quiet).await;
+            pump.send(
+                &mut window,
+                Message::List(list::Message::Press(Spot::Conversation(conversation))),
+            );
+            pump.settle(&mut window, quiet).await;
+            let moved = |state: OutboxState, words: Option<&str>, copy: SentCopy| {
+                Message::Link(LinkEvent::Event(Box::new(Event::Outbox(Box::new(
+                    OutboxEvent {
+                        account: id("travail"),
+                        entry,
+                        draft: reply.0,
+                        state,
+                        hold_ms: None,
+                        words: words.map(str::to_owned),
+                        sent_copy: Some(copy),
+                    },
+                )))))
+            };
+            pump.send(
+                &mut window,
+                moved(OutboxState::Unknown, None, SentCopy::Pending),
+            );
+            pump.settle(&mut window, quiet).await;
+            shot(&window, "bar-unsure");
+
+            pump.send(
+                &mut window,
+                moved(
+                    OutboxState::Accepted,
+                    Some("NO [OVERQUOTA] Quota exceeded (mailbox for user is full)"),
+                    SentCopy::Pending,
+                ),
+            );
+            pump.settle(&mut window, quiet).await;
+            shot(&window, "bar-copy-refused");
+
+            pump.send(
+                &mut window,
+                moved(OutboxState::Sent, None, SentCopy::Appended),
+            );
+            pump.settle(&mut window, quiet).await;
+            shot(&window, "bar-sent");
+
+            // Waiting on a server that offers no TLS: said on the bar and
+            // the banner.
+            let mut troubled = up_to_date();
+            troubled.warnings = vec!["smtp_no_tls".to_owned()];
+            pump.send(
+                &mut window,
+                Message::Link(LinkEvent::Event(Box::new(Event::Sync {
+                    account: id("travail"),
+                    sync: Box::new(troubled),
+                }))),
+            );
+            pump.send(
+                &mut window,
+                moved(OutboxState::Queued, None, SentCopy::Pending),
+            );
+            pump.settle(&mut window, quiet).await;
+            shot(&window, "bar-no-tls");
         }
     }
 }

@@ -8,12 +8,14 @@ use owl_store::{ApartReason, EntryKind, Pending, RowRead};
 use owl_words::when::Day;
 use owl_words::{Lang, apart, date, list as words, triage, when};
 
-use super::{Days, Item, List, Message, Place, Spot, scrollable_id};
+use super::moves::{Gone, Posed};
+use super::{Days, Item, List, Message, Piece, Place, Spot, piece_of, scrollable_id};
 use crate::clock::Clock;
 use crate::fonts;
 use crate::later::{self, From, Picker};
 use crate::theme::Look;
 use crate::triage::{Act, Offers, grouped};
+use crate::ui::motion::Glow;
 use crate::ui::{self, Icon, chip, day_header};
 
 /// The list's width (section 4).
@@ -24,32 +26,49 @@ pub const LINE: f32 = 1.0;
 const HEAD: f32 = 41.0;
 
 /// The list's pane, or the search's in its place: `content` at the list's
-/// width, or filling a narrow window, and its line at the right.
+/// width, or filling a narrow window, and its line at the right. While a
+/// line is `open`, that edge takes the account's colour, drawn under the
+/// lines so the open band covers it at its height (opening.md, section
+/// 6.4.2): band, edge and reader read as one shape.
 pub fn pane<'a, M: 'a>(
     look: Look,
     fill: bool,
+    open: bool,
     content: impl Into<Element<'a, M>>,
 ) -> Element<'a, M> {
-    let (win, div) = (look.t.win, look.t.div);
-    row![
-        container(content)
-            .width(if fill {
-                Length::Fill
-            } else {
-                Length::Fixed(WIDTH)
-            })
-            .height(Length::Fill)
-            .style(move |_| container::Style {
-                background: Some(win.into()),
+    let win = look.t.win;
+    let (edge, width) = if open {
+        (look.marks().brim, OPEN_LINE)
+    } else {
+        (look.t.div, LINE)
+    };
+    let ground = container(
+        container(Space::new().width(width).height(Length::Fill)).style(move |_| {
+            container::Style {
+                background: Some(edge.into()),
                 ..container::Style::default()
-            }),
-        container(Space::new().width(LINE).height(Length::Fill)).style(move |_| container::Style {
-            background: Some(div.into()),
-            ..container::Style::default()
+            }
         }),
-    ]
-    .into()
+    )
+    .width(Length::Fill)
+    .height(Length::Fill)
+    .align_x(Alignment::End)
+    .style(move |_| container::Style {
+        background: Some(win.into()),
+        ..container::Style::default()
+    });
+    stack![ground, container(content).height(Length::Fill)]
+        .width(if fill {
+            Length::Fill
+        } else {
+            Length::Fixed(WIDTH + LINE)
+        })
+        .height(Length::Fill)
+        .into()
 }
+
+/// The list's edge while a line is open (`.list:has(.open)`).
+const OPEN_LINE: f32 = 1.5;
 
 /// A list's title and its account's name, what `right` holds at its right
 /// end (`.lh`).
@@ -212,7 +231,7 @@ impl List {
                 .map(|p| p.view(look, cx.lang, &self.clock, Message::Later));
             parts = parts.push(batch_bar(look, cx.lang, batch, picker));
         }
-        pane(cx.look, cx.fill, parts.push(list))
+        pane(cx.look, cx.fill, self.opened.is_some(), parts.push(list))
     }
 
     /// The batch bar while conversations are checked, for the view and
@@ -251,7 +270,61 @@ impl List {
         Some(day_header::sticky(cx.look, title, aside, room))
     }
 
+    /// Item `i`, where what moves is now (opening.md, section 6.1).
     fn item<'a>(&'a self, cx: Context<'a>, i: usize) -> Element<'a, Message> {
+        let item = self.items[i];
+        if !self.moves().moving() || matches!(item, Item::Day(_)) {
+            return self.still(cx, i);
+        }
+        let now = self.motion_now();
+        let (posed, inert) = match item {
+            Item::Gone(g, piece) => (
+                Some(Posed {
+                    pose: self.moves().ghost(g, piece, now),
+                    glow: 0.0,
+                }),
+                true,
+            ),
+            _ => (
+                self.entering_key(item)
+                    .and_then(|key| self.moves().entering(&key, piece_of(item), now)),
+                false,
+            ),
+        };
+        let Some(Posed { pose, glow }) = posed else {
+            return self.still(cx, i);
+        };
+        let height = self.heights.height(i);
+        // Faded out, it is only the room it keeps while that closes.
+        if pose.opacity <= 0.0 {
+            return Space::new().width(Length::Fill).height(height).into();
+        }
+        let look = cx.look;
+        let row = matches!(item, Item::Row(_) | Item::Gone(_, Piece::Row));
+        let mut moved =
+            ui::moving(container(self.still(cx, i)).height(height)).pose(pose, look.t.win);
+        if row {
+            let wash = Glow {
+                ground: look.accent.bg,
+                line: look.accent.line,
+                radius: 0.0,
+                // Edge to edge, as the row.
+                inset: Padding::default(),
+                over: false,
+            };
+            moved = moved.glow(wash, glow);
+        }
+        if pose.height < 1.0 {
+            moved = moved.clip();
+        }
+        if inert {
+            moved = moved.inert();
+        }
+        moved.into()
+    }
+
+    /// Item `i`, standing still.
+    fn still<'a>(&'a self, cx: Context<'a>, i: usize) -> Element<'a, Message> {
         let look = cx.look;
         let height = self.heights.height(i);
         let content: Element<'a, Message> = match self.items[i] {
@@ -274,57 +347,98 @@ impl List {
                 let Some(fold) = self.listing.folds.get(f) else {
                     return Space::new().height(height).into();
                 };
-                let spot = Spot::Fold(fold.source.clone());
-                let piece =
-                    ui::fold_head(look, &fold.title, fold.mails.len() as u64, fold_line(fold))
-                        .open(self.open_folds.contains(&fold.source))
-                        .cursor(self.cursor.as_ref() == Some(&spot))
-                        .on_press(Message::Press(spot));
-                let piece = if cx.offers.archive {
-                    piece.archive(
-                        triage::READ_AND_ARCHIVE.get(cx.lang),
-                        Message::ArchiveFold(fold.source.clone()),
-                    )
-                } else {
-                    piece
-                };
-                return container(piece)
-                    .padding(Padding::default().left(8.0).right(8.0))
-                    .into();
+                return self.head_piece(cx, fold, false);
             }
             Item::Mail(f, m) => {
-                let mail = self.listing.folds.get(f).and_then(|fold| fold.mails.get(m));
-                let row = mail.and_then(|mail| self.rows.get(&mail.message));
-                let piece = match (mail, row) {
-                    (Some(mail), Some(row)) => {
-                        let spot = Spot::Mail(mail.message);
-                        let time = when::short(cx.lang, self.clock.local(row.date), self.today);
-                        ui::fold_mail(look, &row.who, &row.subject, time)
-                            .unread(row.unread)
-                            .open(self.opened.is_some_and(|o| o.message == mail.message))
-                            .cursor(self.cursor.as_ref() == Some(&spot))
-                            .on_press(Message::Press(spot))
-                    }
-                    // Not read yet: the card's frame, empty.
-                    _ => ui::fold_mail(look, "", "", ""),
+                let Some(fold) = self.listing.folds.get(f) else {
+                    return Space::new().height(height).into();
                 };
-                return container(piece)
-                    .padding(Padding::default().left(8.0).right(8.0))
-                    .into();
+                return self.mail_piece(cx, fold, m);
             }
-            Item::End(_) => {
-                return container(ui::fold_end(look))
-                    .padding(Padding::default().left(8.0).right(8.0))
-                    .into();
-            }
+            Item::End(_) => return ui::fold_end(look),
+            Item::Gone(g, piece) => match (self.moves().ghosts.get(g).map(|g| &g.gone), piece) {
+                (Some(Gone::Row { row, .. }), _) => self.row(cx, row),
+                (Some(Gone::Fold { fold, .. }), Piece::Head) => {
+                    return self.head_piece(cx, fold, true);
+                }
+                (Some(Gone::Fold { fold, .. }), Piece::Mail(m)) => {
+                    return self.mail_piece(cx, fold, m);
+                }
+                (Some(Gone::Fold { .. }), _) => return ui::fold_end(look),
+                (None, _) => return Space::new().height(height).into(),
+            },
         };
         // The entry said its height: the row keeps to it, whatever its data
         // says until the entries are read again.
-        container(content)
-            .padding(Padding::default().left(3.0).right(6.0))
-            .height(height)
-            .clip(true)
-            .into()
+        container(content).height(height).clip(true).into()
+    }
+
+    /// A fold's head; `leaving`, archived whole and going.
+    fn head_piece<'a>(
+        &'a self,
+        cx: Context<'a>,
+        fold: &'a owl_store::Fold,
+        leaving: bool,
+    ) -> Element<'a, Message> {
+        let spot = Spot::Fold(fold.source.clone());
+        let open = if leaving {
+            self.ghost_open(&fold.source)
+        } else {
+            self.open_folds.contains(&fold.source)
+        };
+        let piece = ui::fold_head(
+            cx.look,
+            &fold.title,
+            fold.mails.len() as u64,
+            fold_line(fold),
+        )
+        .unread(fold.unread)
+        .open(open)
+        .cursor(!leaving && self.cursor.as_ref() == Some(&spot))
+        .leaving(leaving)
+        .on_press(Message::Press(spot));
+        let piece = if cx.offers.archive {
+            piece.archive(
+                triage::READ_AND_ARCHIVE.get(cx.lang),
+                Message::ArchiveFold(fold.source.clone()),
+            )
+        } else {
+            piece
+        };
+        piece.into()
+    }
+
+    /// A fold's mail `m`, opened.
+    fn mail_piece<'a>(
+        &'a self,
+        cx: Context<'a>,
+        fold: &'a owl_store::Fold,
+        m: usize,
+    ) -> Element<'a, Message> {
+        let mail = fold.mails.get(m);
+        let row = mail.and_then(|mail| self.rows.get(&mail.message));
+        let piece = match (mail, row) {
+            (Some(mail), Some(row)) => {
+                let spot = Spot::Mail(mail.message);
+                let time = when::short(cx.lang, self.clock.local(row.date), self.today);
+                ui::fold_mail(cx.look, &row.who, &row.subject, time)
+                    .unread(row.unread)
+                    .open(self.opened.is_some_and(|o| o.message == mail.message))
+                    .cursor(self.cursor.as_ref() == Some(&spot))
+                    .on_press(Message::Press(spot))
+            }
+            // Not read yet: its line, empty.
+            _ => ui::fold_mail(cx.look, "", "", ""),
+        };
+        piece.into()
+    }
+
+    /// A fold leaving was open.
+    fn ghost_open(&self, source: &str) -> bool {
+        self.moves()
+            .ghosts
+            .iter()
+            .any(|g| matches!(&g.gone, Gone::Fold { fold, open: true } if fold.source == source))
     }
 
     fn row<'a>(&'a self, cx: Context<'a>, row: &'a RowRead) -> Element<'a, Message> {
@@ -467,10 +581,10 @@ pub(crate) fn with_actions<Message>(
         r = r.action(Icon::Clock, hint, later);
     }
     if row.unread {
-        let hint = said(triage::MARK_READ).key(key::READ);
+        let hint = said(triage::MARK_READ).key(key::read(lang));
         r.action(Icon::Check, hint, act(Act::Read))
     } else {
-        let hint = said(triage::KEEP_UNREAD).key(key::UNREAD);
+        let hint = said(triage::KEEP_UNREAD).key(key::unread(lang));
         r.action(Icon::Unread, hint, act(Act::Unread))
     }
 }
@@ -564,13 +678,13 @@ pub(crate) fn batch_bar<'a, M: Clone + 'a>(
                 .small()
                 .primary()
                 .icon(Icon::Archive)
-                .key(crate::shortcut::ARCHIVE)
+                .tip_key(crate::shortcut::ARCHIVE)
                 .on_press(act(Act::Archive)),
         ),
     };
     let later = ui::button(look, owl_words::later::TITLE.get(lang))
         .small()
-        .key(crate::shortcut::LATER)
+        .tip_key(crate::shortcut::LATER)
         .on_press(later);
     let later: Element<'a, M> = match picker {
         Some(picker) => ui::anchored(later, Some(picker), close).into(),
@@ -583,7 +697,7 @@ pub(crate) fn batch_bar<'a, M: Clone + 'a>(
     bar = bar.action(
         ui::button(look, triage::READ.get(lang))
             .small()
-            .key(crate::shortcut::READ)
+            .tip_key(crate::shortcut::read(lang))
             .on_press(act(Act::Read)),
     );
     if offers.later {
@@ -594,7 +708,7 @@ pub(crate) fn batch_bar<'a, M: Clone + 'a>(
             ui::button(look, triage::TRASH.get(lang))
                 .small()
                 .kind(ui::button::Kind::GhostWarning)
-                .key(crate::shortcut::TRASH)
+                .tip_key(crate::shortcut::TRASH)
                 .on_press(trash),
         );
     }

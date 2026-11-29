@@ -9,6 +9,7 @@
 //! conversation out of the list opens the next one down.
 
 mod described;
+mod moves;
 mod view;
 
 pub(crate) use described::{batch_bar as batch_described, row_tools, row_words};
@@ -32,7 +33,10 @@ use owl_words::when::Day;
 use crate::clock::Clock;
 use crate::stores::Store;
 use crate::triage::{Act, Checks, MOST};
+use crate::ui::motion::{Motion, Pose};
 use crate::ui::{Heights, day_header, fold, row};
+pub use moves::Piece;
+use moves::{Before, Gone, Key as Kept, Moves};
 
 /// Rows read from the store at once.
 pub const PAGE: usize = 100;
@@ -177,6 +181,9 @@ pub enum Item {
     Mail(usize, usize),
     /// An open fold's card, closed under its mails.
     End(usize),
+    /// A piece of what the store no longer lists, while it leaves (opening.md
+    /// section 6.1): `moves.ghosts[n]`'s.
+    Gone(usize, Piece),
 }
 
 /// A page of rows to read: of the entries, or of a fold's mails.
@@ -296,6 +303,11 @@ pub struct List {
     /// A gesture of this window takes these out of the list: when the
     /// open one is among them, the next one down opens, at this item.
     leaving: Option<(HashSet<ConversationId>, usize)>,
+    motion: Motion,
+    moves: Moves,
+    /// The listing shown is this list's, read since it was shown: a new
+    /// one moves from it.
+    read_once: bool,
 }
 
 impl List {
@@ -323,6 +335,69 @@ impl List {
             height: FIRST_HEIGHT,
             checked: Checks::default(),
             leaving: None,
+            motion: Motion::default(),
+            moves: Moves::default(),
+            read_once: false,
+        }
+    }
+
+    /// Whether movements start, and the clock they run on: what left
+    /// moving is ended when they no longer do.
+    pub fn set_motion(&mut self, motion: Motion) {
+        if !motion.moves && self.moves.moving() {
+            self.moves.still();
+            self.rebuild();
+            self.offset = self.clamp(self.offset);
+        }
+        self.motion = motion;
+    }
+
+    /// Something moves: frames are drawn.
+    pub fn moving(&self) -> bool {
+        self.moves.moving()
+    }
+
+    /// A frame: what is done moving is dropped, the heights follow what
+    /// closes or opens.
+    pub fn frame(&mut self) {
+        let now = self.motion.now();
+        let heights = self.moves.heights_move(now);
+        if self.moves.frame(now) {
+            self.rebuild();
+        } else if heights {
+            self.heights = self.measure();
+        }
+        self.offset = self.clamp(self.offset);
+    }
+
+    /// An undo was asked: what it brings back returns from where it went.
+    pub fn undoing(&mut self) {
+        self.moves.undoing(self.motion.now());
+    }
+
+    /// What moves, for the view.
+    pub(crate) fn moves(&self) -> &Moves {
+        &self.moves
+    }
+
+    /// Now, on the clock motion runs on.
+    pub(crate) fn motion_now(&self) -> std::time::Instant {
+        self.motion.now()
+    }
+
+    /// Where item `i` is now, and how much of it shows, as it moves
+    /// (opening.md, section 6.1).
+    pub fn pose(&self, i: usize) -> Pose {
+        let Some(item) = self.items.get(i).copied() else {
+            return Pose::REST;
+        };
+        let now = self.motion.now();
+        match item {
+            Item::Gone(g, piece) => self.moves.ghost(g, piece, now),
+            _ => self
+                .entering_key(item)
+                .and_then(|key| self.moves.entering(&key, piece_of(item), now))
+                .map_or(Pose::REST, |posed| posed.pose),
         }
     }
 
@@ -484,6 +559,8 @@ impl List {
             self.offset = 0.0;
             self.uncheck();
             self.leaving = None;
+            self.moves = Moves::default();
+            self.read_once = false;
             self.rebuild();
         }
         self.store = Some(store);
@@ -508,7 +585,9 @@ impl List {
 
     /// No account to show.
     pub fn clear(&mut self) {
+        let motion = std::mem::take(&mut self.motion);
         *self = List::new(self.clock);
+        self.motion = motion;
     }
 
     /// A minute went by: past midnight, the day headers and times move.
@@ -635,9 +714,24 @@ impl List {
     }
 
     /// New entries: the items again, the first row on screen kept where
-    /// it was.
+    /// it was; at the list's top, the top: new mail shows as it arrives
+    /// (opening.md, section 6.1).
     fn loaded(&mut self, listing: Arc<Listing>) -> Task<Message> {
-        let anchor = self.anchor();
+        let anchor = if self.offset > 0.0 {
+            self.anchor()
+        } else {
+            None
+        };
+        if self.read_once && self.motion.moves {
+            let before = Before {
+                listing: &self.listing,
+                order: self.order(),
+                rows: &self.rows,
+                open_folds: &self.open_folds,
+            };
+            self.moves.read(&before, &listing, self.motion.now());
+        }
+        self.read_once = true;
         self.listing = listing;
         self.asked.clear();
         self.open_folds
@@ -705,8 +799,52 @@ impl List {
             },
             Item::Head(f) => Some(Spot::Fold(self.listing.folds.get(f)?.source.clone())),
             Item::Mail(f, m) => Some(Spot::Mail(self.listing.folds.get(f)?.mails.get(m)?.message)),
-            Item::Day(_) | Item::End(_) => None,
+            Item::Day(_) | Item::End(_) | Item::Gone(..) => None,
         }
+    }
+
+    /// The entries and what leaves, in the order shown, once each: its
+    /// key, the day it shows under, and whether it is on screen.
+    fn order(&self) -> Vec<(Kept, Days, bool)> {
+        let screen = self.on_screen();
+        let mut days = Days::Today;
+        let mut order: Vec<(Kept, Days, bool)> = Vec::new();
+        for (i, item) in self.items.iter().enumerate() {
+            let key = match *item {
+                Item::Day(d) => {
+                    days = d;
+                    None
+                }
+                Item::Row(n) => self
+                    .listing
+                    .entries
+                    .get(n)
+                    .and_then(|e| Kept::of(&self.listing, e.kind)),
+                Item::Head(f) => self
+                    .listing
+                    .folds
+                    .get(f)
+                    .map(|fold| Kept::Fold(fold.source.clone())),
+                Item::Gone(g, Piece::Row | Piece::Head) => {
+                    self.moves.ghosts.get(g).map(|ghost| ghost.key.clone())
+                }
+                _ => None,
+            };
+            let on = screen.contains(&i);
+            match key {
+                Some(key) => order.push((key, days, on)),
+                // A fold's pieces under its head: on screen if any is.
+                None if on => {
+                    if let Some(last) = order.last_mut()
+                        && matches!(item, Item::Mail(..) | Item::End(_) | Item::Gone(..))
+                    {
+                        last.2 = true;
+                    }
+                }
+                None => {}
+            }
+        }
+        order
     }
 
     fn find(&self, spot: &Spot) -> Option<usize> {
@@ -720,7 +858,32 @@ impl List {
         self.items.clear();
         self.days.clear();
         let mut group = None;
+        // What leaves shows where it was: before the entry it was above.
+        let mut before: HashMap<Kept, Vec<usize>> = HashMap::new();
+        let mut at_end = Vec::new();
+        if !self.moves.ghosts.is_empty() {
+            let listed: HashSet<Kept> = listing
+                .entries
+                .iter()
+                .filter_map(|e| Kept::of(&listing, e.kind))
+                .collect();
+            for (g, ghost) in self.moves.ghosts.iter().enumerate() {
+                match &ghost.before {
+                    Some(key) if listed.contains(key) => {
+                        before.entry(key.clone()).or_default().push(g);
+                    }
+                    _ => at_end.push(g),
+                }
+            }
+        }
         for (n, entry) in listing.entries.iter().enumerate() {
+            if !before.is_empty()
+                && let Some(ghosts) = Kept::of(&listing, entry.kind).and_then(|k| before.get(&k))
+            {
+                for g in ghosts.clone() {
+                    self.push_ghost(g, &mut group);
+                }
+            }
             // Plus tard is by due time: one header over all. One kept at the
             // top (Non lu) heads the inbox under today, as the mockup does.
             let days = if self.place == Place::Later {
@@ -750,13 +913,87 @@ impl List {
                 }
             }
         }
-        self.heights = Heights::new(self.items.iter().map(|item| self.height_of(*item)));
+        for g in at_end {
+            self.push_ghost(g, &mut group);
+        }
+        self.heights = self.measure();
         self.at = self.cursor.as_ref().and_then(|spot| self.find(spot));
     }
 
-    fn height_of(&self, item: Item) -> f32 {
+    /// Ghost `g`'s pieces, under its day's header.
+    fn push_ghost(&mut self, g: usize, group: &mut Option<Days>) {
+        let Some(ghost) = self.moves.ghosts.get(g) else {
+            return;
+        };
+        if *group != Some(ghost.days) {
+            *group = Some(ghost.days);
+            self.days.push(self.items.len());
+            self.items.push(Item::Day(ghost.days));
+        }
+        match &ghost.gone {
+            Gone::Row { .. } => self.items.push(Item::Gone(g, Piece::Row)),
+            Gone::Fold { fold, open } => {
+                self.items.push(Item::Gone(g, Piece::Head));
+                if *open {
+                    let mails = fold.mails.len();
+                    self.items
+                        .extend((0..mails).map(|m| Item::Gone(g, Piece::Mail(m))));
+                    self.items.push(Item::Gone(g, Piece::End));
+                }
+            }
+        }
+    }
+
+    /// The items' heights as they show now: what leaves or comes back
+    /// closes or opens.
+    fn measure(&self) -> Heights {
+        if !self.moves.moving() {
+            return Heights::new(self.items.iter().map(|item| self.whole_height(*item)));
+        }
+        let now = self.motion.now();
+        // Only what comes back while it closed opens again.
+        let backs = self.moves.backs();
+        Heights::new(self.items.iter().map(|item| {
+            let item = *item;
+            let kept = match item {
+                Item::Gone(g, piece) => self.moves.ghost(g, piece, now).height,
+                Item::Row(_) | Item::Head(_) | Item::Mail(..) | Item::End(_) if backs => self
+                    .entering_key(item)
+                    .and_then(|key| self.moves.entering(&key, piece_of(item), now))
+                    .map_or(1.0, |posed| posed.pose.height),
+                _ => 1.0,
+            };
+            self.whole_height(item) * kept
+        }))
+    }
+
+    /// The entry an item shows, when it is coming into the list.
+    pub(crate) fn entering_key(&self, item: Item) -> Option<Kept> {
+        if self.moves.entering.is_empty() {
+            return None;
+        }
+        let key = match item {
+            Item::Row(n) => Kept::of(&self.listing, self.listing.entries.get(n)?.kind)?,
+            Item::Head(f) | Item::Mail(f, _) | Item::End(f) => {
+                Kept::Fold(self.listing.folds.get(f)?.source.clone())
+            }
+            Item::Day(_) | Item::Gone(..) => return None,
+        };
+        self.moves.entering.contains_key(&key).then_some(key)
+    }
+
+    /// An item's height when it stands still.
+    fn whole_height(&self, item: Item) -> f32 {
         match item {
             Item::Day(_) => day_header::HEIGHT,
+            Item::Gone(g, piece) => match (self.moves.ghosts.get(g).map(|g| &g.gone), piece) {
+                (Some(Gone::Row { chips: true, .. }), _) => row::HEIGHT_CHIPS,
+                (Some(Gone::Fold { open: false, .. }), Piece::Head) => fold::HEAD_CLOSED,
+                (Some(Gone::Fold { .. }), Piece::Head) => fold::HEAD_OPEN,
+                (Some(Gone::Fold { .. }), Piece::Mail(_)) => fold::MAIL,
+                (Some(Gone::Fold { .. }), Piece::End) => fold::END,
+                _ => row::HEIGHT,
+            },
             Item::Row(n) => match self.listing.entries.get(n).map(|e| e.kind) {
                 Some(EntryKind::Conversation { chips: true, .. }) => row::HEIGHT_CHIPS,
                 _ => row::HEIGHT,
@@ -981,6 +1218,17 @@ impl List {
         };
         self.offset = self.clamp(offset);
         self.scroll_to(self.offset)
+    }
+}
+
+/// The piece of its entry an item of the listing is.
+pub(crate) fn piece_of(item: Item) -> Piece {
+    match item {
+        Item::Head(_) => Piece::Head,
+        Item::Mail(_, m) => Piece::Mail(m),
+        Item::End(_) => Piece::End,
+        Item::Gone(_, piece) => piece,
+        Item::Row(_) | Item::Day(_) => Piece::Row,
     }
 }
 

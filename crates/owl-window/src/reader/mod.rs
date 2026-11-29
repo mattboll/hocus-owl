@@ -55,13 +55,15 @@ const FIRST_PAINT: f32 = 2.0 * owl_reader::protocol::TILE_HEIGHT as f32;
 /// A press and release this close is a click, not a drag.
 const CLICK_SLOP: f32 = 4.0;
 /// The body's width before the pane says it: a 1280 px window's.
-const FIRST_WIDTH: f32 = 539.0;
+const FIRST_WIDTH: f32 = 555.0;
 
-/// A body's width in a pane this wide: the conversation's column (908 px
-/// at most, 32 px margins), less the heads' indent: 800 px at most, 612
-/// in a pane of 720 (#173).
+/// A body's width in a pane this wide: the conversation's column (1100 px
+/// at most, 24 px margins), less the heads' indent, up to text's measure
+/// (840 px; an HTML mail's page stays at 800 in it): 584 in a pane of 700
+/// (#173, opening.md section 6.4.1).
 pub fn body_width(pane: f32) -> f32 {
-    (pane.min(view::COLUMN) - 64.0 - crate::ui::message_head::INDENT).max(120.0)
+    (pane.min(view::COLUMN) - 2.0 * view::MARGIN - crate::ui::message_head::INDENT)
+        .clamp(120.0, owl_reader::protocol::MEASURE as f32)
 }
 
 /// The conversation's scrollable.
@@ -443,6 +445,11 @@ impl Reader {
     /// A sheet or the popover is open: it takes the keyboard.
     pub fn modal(&self) -> bool {
         self.sheet.is_some() || self.popover
+    }
+
+    /// A link's sheet asks before it opens.
+    pub fn has_sheet(&self) -> bool {
+        self.sheet.is_some()
     }
 
     /// A link has the keyboard's focus: Enter opens it.

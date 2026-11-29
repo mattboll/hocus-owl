@@ -96,14 +96,21 @@ pub fn stuck(send: &StuckSend, account: Option<&str>, gmail: bool, lang: Lang) -
     } else {
         send.to.clone()
     };
-    let mut summary = w::stuck(lang, to);
+    // Uncertain where nothing can be looked for (a plain server that does
+    // not file its own copy): it may have left, so not "Pas parti".
+    let unsure = send.state == OutboxState::Unknown;
+    let mut summary = if unsure {
+        w::stuck_unsure(lang, to)
+    } else {
+        w::stuck(lang, to)
+    };
     if let Some(account) = account {
         summary = format!("{summary} · {account}");
     }
-    let why = if send.state == OutboxState::NotFound {
-        w::STUCK_NOT_FOUND.get(lang).to_owned()
-    } else {
-        w::stuck_refused(lang, service(gmail, lang))
+    let why = match send.state {
+        OutboxState::NotFound => w::STUCK_NOT_FOUND.get(lang).to_owned(),
+        OutboxState::Unknown => w::stuck_maybe_left(lang, service(gmail, lang)),
+        _ => w::stuck_refused(lang, service(gmail, lang)),
     };
     let subject = cut(&send.subject);
     let body = if subject.is_empty() {
@@ -449,6 +456,21 @@ mod tests {
         assert_eq!(
             english.summary,
             "Not sent: your message to Gérard Lenoir and 2 others"
+        );
+        // Uncertain on a plain server that cannot be read: it may have left.
+        let unsure = StuckSend {
+            state: OutboxState::Unknown,
+            ..many
+        };
+        let note = stuck(&unsure, Some("Club"), false, Lang::French);
+        assert_eq!(
+            note.summary,
+            "Envoi incertain\u{202F}: ton message à Gérard Lenoir et 2 autres · Club"
+        );
+        assert_eq!(
+            note.body,
+            "Re: Devis &lt;final&gt; · Le serveur n’a pas répondu après le message\u{202F}: il est \
+             peut-être parti."
         );
     }
 }

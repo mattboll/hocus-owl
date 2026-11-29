@@ -81,6 +81,18 @@ pub struct Account {
     /// comes from its provider.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub imap: Option<String>,
+    /// `host:port` of the submission server, for `provider = "imap"`
+    /// (opening.md section 3.2). Empty, the account sends nothing; Gmail's
+    /// is `smtp.gmail.com:465`, whatever this says.
+    #[serde(default)]
+    pub smtp: String,
+    /// How `smtp`'s TLS begins, as found or tried when it was kept.
+    #[serde(default)]
+    pub smtp_tls: SmtpTls,
+    /// The name it signs in with at both its servers, with an app
+    /// password; empty, its address (opening.md section 3.3).
+    #[serde(default)]
+    pub user: String,
     /// Where "Lire et ranger" puts mail on a plain server (triage.md,
     /// section 2); empty until found or chosen. Gmail archives by taking
     /// the inbox's label away.
@@ -130,6 +142,9 @@ impl Account {
             kept: false,
             daily_budget_mb: daily_budget_mb(),
             imap: None,
+            smtp: String::new(),
+            smtp_tls: SmtpTls::ByPort,
+            user: String::new(),
             archive_folder: String::new(),
             later_label: String::new(),
             important_label: String::new(),
@@ -139,6 +154,55 @@ impl Account {
     /// The copy's budget, in bytes per rolling 24 hours.
     pub fn daily_budget(&self) -> u64 {
         self.daily_budget_mb.saturating_mul(1_000_000)
+    }
+
+    /// The name it signs in with, with an app password: its `user`, else
+    /// its address.
+    pub fn sign_in_user(&self) -> &str {
+        match self.user.trim() {
+            "" => &self.address,
+            user => user,
+        }
+    }
+
+    /// Its submission server, `smtp`'s host and port: `None` when empty or
+    /// not `host:port`.
+    pub fn smtp_server(&self) -> Option<(&str, u16)> {
+        let (host, port) = self.smtp.trim().rsplit_once(':')?;
+        let port = port.parse().ok().filter(|port| *port != 0)?;
+        let host_like = !host.is_empty() && !host.contains(|c: char| c.is_whitespace() || c == '/');
+        host_like.then_some((host, port))
+    }
+}
+
+/// How a submission server's TLS begins (opening.md sections 3.2 and 3.3):
+/// never without it. Kept with `smtp` when it is found or tried, since a
+/// port says it only by habit (an SRV record may name STARTTLS on any).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum SmtpTls {
+    /// Not said: an `smtp` kept before it was. STARTTLS on 587, TLS from
+    /// the first byte on any other port.
+    #[default]
+    #[serde(rename = "")]
+    ByPort,
+    /// From the first byte (RFC 8314, 465).
+    Implicit,
+    /// After `STARTTLS` (RFC 3207, 587).
+    Starttls,
+}
+
+impl SmtpTls {
+    /// The submission port's habit (RFC 6409): STARTTLS on 587.
+    pub const SUBMISSION_PORT: u16 = 587;
+
+    /// What it is on `port`: itself, or the port's habit when not said.
+    pub fn on(self, port: u16) -> SmtpTls {
+        match self {
+            SmtpTls::ByPort if port == Self::SUBMISSION_PORT => SmtpTls::Starttls,
+            SmtpTls::ByPort => SmtpTls::Implicit,
+            said => said,
+        }
     }
 }
 
@@ -276,7 +340,7 @@ impl Config {
             return Err(Invalid {
                 at: Some(file.version.span().start),
                 words: format!(
-                    "version {} is not one this hocus-owl reads (it reads version {VERSION})",
+                    "version {} is not one this Hocus Owl reads (it reads version {VERSION})",
                     file.version.get_ref()
                 ),
             });

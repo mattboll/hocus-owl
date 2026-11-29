@@ -6,7 +6,7 @@
 use owl_types::{
     ConversationId, DraftId, DraftState, LocalId, OutboxId, OutboxState, SentCopy, SentCopyBy,
 };
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, Transaction, params};
 
 use super::{DraftError, DraftFields, check_text, live, supersede, write_fields};
 use crate::error::StoreError;
@@ -141,32 +141,63 @@ impl Store {
         to: OutboxState,
         words: Option<&str>,
     ) -> Result<OutboxMoved, DraftError> {
+        self.move_entry(entry, to, words, None)
+    }
+
+    /// The entry is sent, its copy in Envoyés settled with it, in one
+    /// transaction: found (Gmail, or a server that files its own),
+    /// appended, or none to make (a plain server without Sent).
+    pub fn outbox_sent(
+        &mut self,
+        entry: OutboxId,
+        copy: SentCopy,
+    ) -> Result<OutboxMoved, DraftError> {
+        self.move_entry(entry, OutboxState::Sent, None, Some(copy))
+    }
+
+    /// A plain server filed its own copy of the entry before any `APPEND`
+    /// (found in Sent while the account's filing was unknown): the account
+    /// files its own from now on, the entry is sent, its copy `found`, and
+    /// the copies still owed are looked for instead, in one transaction.
+    /// Nothing is appended, so nothing is there twice.
+    pub fn server_filed(&mut self, entry: OutboxId) -> Result<OutboxMoved, DraftError> {
+        let err = StoreError::sqlite;
+        let tx = self
+            .db
+            .transaction()
+            .map_err(err("starting a copy the server filed"))?;
+        let from = move_in(&tx, entry, OutboxState::Sent, None, Some(SentCopy::Found))?;
+        let others = server_files_in(&tx)?;
+        tx.commit()
+            .map_err(err("committing a copy the server filed"))?;
+        tracing::info!(
+            entry = entry.0,
+            others,
+            "the server filed its own copy: sent, none appended from now on"
+        );
+        self.moved(from)
+    }
+
+    fn move_entry(
+        &mut self,
+        entry: OutboxId,
+        to: OutboxState,
+        words: Option<&str>,
+        copy: Option<SentCopy>,
+    ) -> Result<OutboxMoved, DraftError> {
         let err = StoreError::sqlite;
         let tx = self
             .db
             .transaction()
             .map_err(err("starting an outbox move"))?;
-        let (from, draft) = state_of(&tx, entry)?;
-        if !from.may_become(to) {
-            return Err(DraftError::Transition { entry, from, to });
-        }
-        tx.execute(
-            "UPDATE outbox SET state = ?2, words = ?3,
-                    attempts = attempts + (?2 = 'submitting'),
-                    accepted_at = CASE WHEN ?2 = 'accepted' THEN ?4 ELSE accepted_at END,
-                    sent_at = CASE WHEN ?2 = 'sent' THEN ?4 ELSE sent_at END
-             WHERE id = ?1",
-            params![entry.0, to.as_str(), words, now()],
-        )
-        .map_err(err("moving an outbox entry"))?;
-        match to {
-            OutboxState::Sent => super::set_draft_state(&tx, draft, DraftState::Sent)?,
-            OutboxState::Cancelled => super::set_draft_state(&tx, draft, DraftState::Closed)?,
-            _ => {}
-        }
-        add_outbox_change(&tx, entry, draft)?;
+        let from = move_in(&tx, entry, to, words, copy)?;
         tx.commit().map_err(err("committing an outbox move"))?;
         tracing::info!(entry = entry.0, from = %from, to = %to, "outbox entry moved");
+        self.moved(from)
+    }
+
+    /// A move committed: a step of the send ([`Step::OutboxMoved`]).
+    fn moved(&self, from: OutboxState) -> Result<OutboxMoved, DraftError> {
         next_move();
         hook(Step::OutboxMoved)
             .map_err(|e| StoreError::io("moving an outbox entry", &self.dir, e))?;
@@ -176,19 +207,74 @@ impl Store {
         })
     }
 
-    /// Where the entry's copy in Envoyés stands.
-    pub fn set_sent_copy(&mut self, entry: OutboxId, copy: SentCopy) -> Result<i64, DraftError> {
+    /// A plain server's copy is about to be appended (SYNC-14): `pending`
+    /// → `appending`, committed before the `APPEND` leaves, so a cut or a
+    /// stop after it is searched for before anything goes again. A step of
+    /// the send: [`Step::OutboxMoved`] counts it. `false` when the entry is
+    /// no longer `accepted` with its copy `pending`.
+    pub fn copy_appending(&mut self, entry: OutboxId) -> Result<bool, DraftError> {
+        self.move_copy(entry, SentCopy::Appending, None)
+    }
+
+    /// The server refused the copy, in `words` (`[OVERQUOTA]`…): nothing was
+    /// made, `appending` → `pending`, tried again later. The mail stays
+    /// sent (SYNC-22): the entry keeps `accepted`, the words beside it.
+    pub fn copy_refused(&mut self, entry: OutboxId, words: &str) -> Result<bool, DraftError> {
+        self.move_copy(entry, SentCopy::Pending, Some(words))
+    }
+
+    fn move_copy(
+        &mut self,
+        entry: OutboxId,
+        to: SentCopy,
+        words: Option<&str>,
+    ) -> Result<bool, DraftError> {
         let err = StoreError::sqlite;
         let tx = self.db.transaction().map_err(err("starting a sent copy"))?;
-        let (_, draft) = state_of(&tx, entry)?;
+        let (state, draft) = state_of(&tx, entry)?;
+        let from = copy_of(&tx, entry)?;
+        if state != OutboxState::Accepted || !from.may_become(to) {
+            return Ok(false);
+        }
         tx.execute(
-            "UPDATE outbox SET sent_copy = ?2 WHERE id = ?1",
-            params![entry.0, copy.as_str()],
+            "UPDATE outbox SET sent_copy = ?2, words = coalesce(?3, words) WHERE id = ?1",
+            params![entry.0, to.as_str(), words],
         )
         .map_err(err("keeping a sent copy's state"))?;
         add_outbox_change(&tx, entry, draft)?;
         tx.commit().map_err(err("committing a sent copy"))?;
-        Ok(last_seq(&self.db)?)
+        tracing::info!(entry = entry.0, from = %from, to = %to, "sent copy moved");
+        next_move();
+        hook(Step::OutboxMoved).map_err(|e| StoreError::io("moving a sent copy", &self.dir, e))?;
+        Ok(true)
+    }
+
+    /// The account's plain server files its own copy of what it sends (two
+    /// in Sent after one send, SYNC-11): `server` from now on, and the
+    /// entries whose copy was still to append, or perhaps appended, are
+    /// looked for instead: the server's own is there. An extra copy stays
+    /// where it is.
+    pub fn server_files_copies(&mut self) -> Result<(), StoreError> {
+        let err = StoreError::sqlite;
+        let tx = self
+            .db
+            .transaction()
+            .map_err(err("starting to keep who files the copy"))?;
+        let entries = server_files_in(&tx)?;
+        tx.commit().map_err(err("committing who files the copy"))?;
+        tracing::info!(
+            entries,
+            "the server files its own sent copies: none appended from now on"
+        );
+        Ok(())
+    }
+
+    /// The account's Sent folder on the wire, as the copy last listed it:
+    /// its `\Sent`, else one of [`owl_types::SENT_NAMES`] of no special
+    /// use. Where a send perhaps made is looked for on a plain server that
+    /// files its own copy.
+    pub fn sent_folder(&self) -> Result<Option<String>, StoreError> {
+        sent_folder(&self.db)
     }
 
     pub fn outbox_entry(&self, entry: OutboxId) -> Result<Option<OutboxEntry>, StoreError> {
@@ -290,6 +376,124 @@ fn state_of(db: &Connection, entry: OutboxId) -> Result<(OutboxState, DraftId), 
         what: state,
     })?;
     Ok((state, DraftId(draft)))
+}
+
+/// Moves `entry` to `to` in `tx`, and its copy to `copy` when given, each
+/// along its graph; the state it was in.
+fn move_in(
+    tx: &Transaction<'_>,
+    entry: OutboxId,
+    to: OutboxState,
+    words: Option<&str>,
+    copy: Option<SentCopy>,
+) -> Result<OutboxState, DraftError> {
+    let err = StoreError::sqlite;
+    let (from, draft) = state_of(tx, entry)?;
+    if !from.may_become(to) {
+        return Err(DraftError::Transition { entry, from, to });
+    }
+    if let Some(copy) = copy {
+        let was = copy_of(tx, entry)?;
+        if !was.may_become(copy) {
+            return Err(DraftError::CopyTransition {
+                entry,
+                from: was,
+                to: copy,
+            });
+        }
+        tx.execute(
+            "UPDATE outbox SET sent_copy = ?2 WHERE id = ?1",
+            params![entry.0, copy.as_str()],
+        )
+        .map_err(err("keeping a sent copy's state"))?;
+    }
+    tx.execute(
+        "UPDATE outbox SET state = ?2, words = ?3,
+                attempts = attempts + (?2 = 'submitting'),
+                accepted_at = CASE WHEN ?2 = 'accepted' THEN ?4 ELSE accepted_at END,
+                sent_at = CASE WHEN ?2 = 'sent' THEN ?4 ELSE sent_at END
+         WHERE id = ?1",
+        params![entry.0, to.as_str(), words, now()],
+    )
+    .map_err(err("moving an outbox entry"))?;
+    match to {
+        OutboxState::Sent => super::set_draft_state(tx, draft, DraftState::Sent)?,
+        OutboxState::Cancelled => super::set_draft_state(tx, draft, DraftState::Closed)?,
+        _ => {}
+    }
+    add_outbox_change(tx, entry, draft)?;
+    Ok(from)
+}
+
+/// In `tx`: the account's server files its own copy from now on, and the
+/// copies still owed, to append or perhaps appended, are looked for
+/// instead. How many.
+fn server_files_in(tx: &Transaction<'_>) -> Result<usize, StoreError> {
+    let err = StoreError::sqlite;
+    tx.execute("UPDATE meta SET sent_copy = 'server' WHERE id = 1", [])
+        .map_err(err("keeping who files the sent copy"))?;
+    let owed: Vec<(i64, i64)> = tx
+        .prepare(
+            "SELECT id, draft FROM outbox
+             WHERE sent_copy IN ('pending', 'appending')
+               AND state NOT IN ('sent', 'cancelled')",
+        )
+        .and_then(|mut s| s.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect())
+        .map_err(err("listing the copies to append"))?;
+    for (entry, draft) in &owed {
+        tx.execute(
+            "UPDATE outbox SET sent_copy = 'server_saves' WHERE id = ?1",
+            params![entry],
+        )
+        .map_err(err("keeping a sent copy's state"))?;
+        add_outbox_change(tx, OutboxId(*entry), DraftId(*draft))?;
+    }
+    Ok(owed.len())
+}
+
+fn copy_of(db: &Connection, entry: OutboxId) -> Result<SentCopy, DraftError> {
+    let copy: String = db
+        .query_row(
+            "SELECT sent_copy FROM outbox WHERE id = ?1",
+            params![entry.0],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(StoreError::sqlite("reading an outbox entry's copy"))?
+        .ok_or(DraftError::NoSuchEntry(entry))?;
+    Ok(SentCopy::parse(&copy).ok_or_else(|| StoreError::Corrupt {
+        doing: "reading an outbox entry's copy",
+        what: copy,
+    })?)
+}
+
+/// The Sent folder's name on the wire, as the copy last listed it:
+/// [`Store::sent_folder`]'s, and the reader's.
+pub(crate) fn sent_folder(db: &Connection) -> Result<Option<String>, StoreError> {
+    let special: Option<String> = db
+        .query_row(
+            "SELECT name FROM mailboxes WHERE special_use = '\\Sent' ORDER BY name LIMIT 1",
+            [],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(StoreError::sqlite("reading the Sent folder"))?;
+    if special.is_some() {
+        return Ok(special);
+    }
+    let names: Vec<String> = db
+        .prepare("SELECT name FROM mailboxes WHERE special_use IS NULL")
+        .and_then(|mut s| s.query_map([], |r| r.get(0))?.collect())
+        .map_err(StoreError::sqlite("listing the mailboxes"))?;
+    // The copy keeps names as the server sends them.
+    Ok(names
+        .into_iter()
+        .filter_map(|wire| {
+            let name = owl_types::utf7::decode(&wire).unwrap_or_else(|_| wire.clone());
+            owl_types::sent_name_rank(&name).map(|rank| (rank, wire))
+        })
+        .min()
+        .map(|(_, wire)| wire))
 }
 
 pub(crate) fn server_limits(db: &Connection) -> Result<ServerLimits, StoreError> {

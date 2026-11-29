@@ -1,5 +1,5 @@
 [Unit]
-Description=hocus-owl's background process
+Description=Hocus Owl's background process
 PartOf=graphical-session.target
 After=graphical-session.target
 

@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use iced::Task;
 use owl_link::{AccountRights, AddAccount, AgentsRightsAnswer, Client, Problem, Request};
+use owl_types::AccountId;
 use serde::de::DeserializeOwned;
 
 use super::{Answer, Ask, Msg, Setting};
@@ -48,6 +49,9 @@ pub(super) fn asked(client: Option<Arc<Client>>, n: u64, ask: Ask) -> Task<Messa
             goa_account,
             server,
             app_password,
+            smtp,
+            smtp_tls,
+            user,
         } => call(
             client,
             Request::TrySignIn {
@@ -56,6 +60,9 @@ pub(super) fn asked(client: Option<Arc<Client>>, n: u64, ask: Ask) -> Task<Messa
                 goa_account,
                 server,
                 app_password,
+                smtp,
+                smtp_tls,
+                user,
             },
             n,
             Answer::Tried,
@@ -83,19 +90,13 @@ pub(super) fn asked(client: Option<Arc<Client>>, n: u64, ask: Ask) -> Task<Messa
             presence,
         } => call(
             client,
-            Request::SetAccount {
-                account,
-                name: Some(name),
-                colour: Some(colour),
-                presence: Some(presence),
-                set_apart_secrets: None,
-                set_apart_confidential: None,
-                agents_do: None,
-                archive_folder: None,
-                display_name: None,
-            },
+            set_account(account, |set| {
+                set.name = Some(name);
+                set.colour = Some(colour);
+                set.presence = Some(presence);
+            }),
             n,
-            Answer::Set,
+            |set: Result<AccountRights, Problem>| Answer::Set(set.map(Box::new)),
         ),
         Ask::StartCopy(account) => call(client, Request::StartCopy { account }, n, Answer::Started),
         Ask::ForgetAttempt(attempt) => call(
@@ -121,52 +122,46 @@ pub(super) fn asked(client: Option<Arc<Client>>, n: u64, ask: Ask) -> Task<Messa
             let rights = move |r: Result<AccountRights, Problem>| {
                 Answer::Setting(asked.clone(), r.map(|r| Some(Box::new(r))))
             };
-            let set = |name, colour, presence, secrets, confidential| Request::SetAccount {
-                account: account.clone(),
-                name,
-                colour,
-                presence,
-                set_apart_secrets: secrets,
-                set_apart_confidential: confidential,
-                agents_do: None,
-                archive_folder: None,
-                display_name: None,
-            };
+            let set = |change: &dyn Fn(&mut Set)| set_account(account.clone(), change);
             match setting {
                 Setting::Name(name) => {
-                    call(client, set(Some(name), None, None, None, None), n, rights)
+                    call(client, set(&|s| s.name = Some(name.clone())), n, rights)
                 }
-                Setting::Colour(c) => call(client, set(None, Some(c), None, None, None), n, rights),
-                Setting::Presence(p) => {
-                    call(client, set(None, None, Some(p), None, None), n, rights)
-                }
+                Setting::Colour(c) => call(client, set(&|s| s.colour = Some(c.clone())), n, rights),
+                Setting::Presence(p) => call(client, set(&|s| s.presence = Some(p)), n, rights),
                 Setting::Secrets(on) => {
-                    call(client, set(None, None, None, Some(on), None), n, rights)
+                    call(client, set(&|s| s.set_apart_secrets = Some(on)), n, rights)
                 }
-                Setting::Confidential(on) => {
-                    call(client, set(None, None, None, None, Some(on)), n, rights)
+                Setting::Confidential(on) => call(
+                    client,
+                    set(&|s| s.set_apart_confidential = Some(on)),
+                    n,
+                    rights,
+                ),
+                Setting::Do(agents_do) => {
+                    call(client, set(&|s| s.agents_do = Some(agents_do)), n, rights)
                 }
+                Setting::Servers {
+                    imap,
+                    smtp,
+                    smtp_tls,
+                    user,
+                } => call(
+                    client,
+                    set(&|s| {
+                        s.imap = Some(imap.clone());
+                        s.smtp = Some(smtp.clone());
+                        s.smtp_tls = smtp_tls;
+                        s.user = Some(user.clone());
+                    }),
+                    n,
+                    rights,
+                ),
                 Setting::Senders(senders) => call(
                     client,
                     Request::SetApartSenders {
                         account: account.clone(),
                         senders,
-                    },
-                    n,
-                    rights,
-                ),
-                Setting::Do(agents_do) => call(
-                    client,
-                    Request::SetAccount {
-                        account: account.clone(),
-                        name: None,
-                        colour: None,
-                        presence: None,
-                        set_apart_secrets: None,
-                        set_apart_confidential: None,
-                        agents_do: Some(agents_do),
-                        archive_folder: None,
-                        display_name: None,
                     },
                     n,
                     rights,
@@ -195,5 +190,42 @@ pub(super) fn asked(client: Option<Arc<Client>>, n: u64, ask: Ask) -> Task<Messa
         ),
         Ask::Erase(account) => call(client, Request::EraseCopy { account }, n, Answer::Erased),
         Ask::Status => call(client, Request::Status, n, Answer::Status),
+    }
+}
+
+/// What a `set_account` the sheets ask sets: those named, the rest left as
+/// the background process has them.
+#[derive(Default)]
+struct Set {
+    name: Option<String>,
+    colour: Option<owl_config::Colour>,
+    presence: Option<owl_config::Presence>,
+    set_apart_secrets: Option<bool>,
+    set_apart_confidential: Option<bool>,
+    agents_do: Option<owl_types::AgentsDo>,
+    imap: Option<String>,
+    smtp: Option<String>,
+    smtp_tls: Option<owl_config::SmtpTls>,
+    user: Option<String>,
+}
+
+/// `set_account` for `account`, setting what `change` names.
+fn set_account(account: AccountId, change: impl FnOnce(&mut Set)) -> Request {
+    let mut set = Set::default();
+    change(&mut set);
+    Request::SetAccount {
+        account,
+        name: set.name,
+        colour: set.colour,
+        presence: set.presence,
+        set_apart_secrets: set.set_apart_secrets,
+        set_apart_confidential: set.set_apart_confidential,
+        agents_do: set.agents_do,
+        archive_folder: None,
+        display_name: None,
+        imap: set.imap,
+        smtp: set.smtp,
+        smtp_tls: set.smtp_tls,
+        user: set.user,
     }
 }

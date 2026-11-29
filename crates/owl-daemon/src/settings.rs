@@ -22,7 +22,7 @@ const MOST_IMAGES_FROM: usize = 2_000;
 /// An account's name: a line people read.
 const LONGEST_NAME: usize = 100;
 
-const AGENTS_NO: &str = "Agents cannot change hocus-owl's settings: the user does, in its window.";
+const AGENTS_NO: &str = "Agents cannot change Hocus Owl's settings: the user does, in its window.";
 
 /// What `set_account` changes: those named.
 #[derive(Debug, Default)]
@@ -38,6 +38,8 @@ pub(crate) struct Change {
     pub archive_folder: Option<String>,
     /// The name mail sent shows beside the address.
     pub display_name: Option<String>,
+    /// "Modifier les serveurs": tried before they are kept.
+    pub servers: crate::servers::Servers,
 }
 
 /// `set_account`.
@@ -49,6 +51,10 @@ pub(crate) async fn set_account(
 ) -> Result<Value, Problem> {
     only_the_user(peer, AGENTS_NO)?;
     let name = change.name.as_deref().map(account_name).transpose()?;
+    if change.servers.asked() {
+        // Tried, then kept, before the rest: a refusal keeps nothing.
+        crate::servers::set_servers(daemon, peer, id, change.servers).await?;
+    }
     if change.agents_do == Some(AgentsDo::Drafts) {
         return Err(bad(
             "Agents do not prepare drafts in this version: they read only, or also tidy.",

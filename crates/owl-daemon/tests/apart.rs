@@ -18,7 +18,7 @@ use rustix::process::Signal;
 
 use crate::common::{Bench, Daemon, account, id};
 
-const IDENTITY: &str = "Ada.Lovelace@gmail.com";
+const IDENTITY: &str = "_Ada.Lovelace@gmail.com";
 const GOA_ID: &str = "account_1763000000_0";
 /// Long enough under load.
 const PATIENCE: Duration = Duration::from_secs(90);
@@ -122,7 +122,7 @@ async fn copied_mail_comes_checked_and_set_apart_by_hand_keeps_its_replies() {
     client
         .add_account(
             "Travail",
-            "adalovelace@gmail.com",
+            "_adalovelace@gmail.com",
             SignInMethod::Goa,
             Presence::Notify,
             None,

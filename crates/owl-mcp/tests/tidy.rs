@@ -15,8 +15,8 @@ use serde_json::{Value, json};
 
 use crate::common::{Bench, Daemon, Mcp, Seeder, crlf, id, start_mcp};
 
-const TRAVAIL: &str = "adalovelace@gmail.com";
-const IDENTITY: &str = "Ada.Lovelace@gmail.com";
+const TRAVAIL: &str = "_adalovelace@gmail.com";
+const IDENTITY: &str = "_Ada.Lovelace@gmail.com";
 const INBOX: &str = "INBOX";
 const SEEN: &str = "\\Seen";
 const MARK: &str = "Marqué important";
@@ -45,8 +45,13 @@ fn mail(n: u32) -> Vec<u8> {
 
 /// A mail on the server, found by its Message-ID: whether it is in the
 /// inbox, and its flags and labels (as the Gmail layer keeps them, labels
-/// decoded).
-fn on_server(dovecot: &Dovecot<'_>, n: u32) -> (bool, Vec<String>) {
+/// decoded); `None` while it is between two All Mail UIDs.
+///
+/// These are several `doveadm` reads, and a mail entering or leaving INBOX
+/// gets a new All Mail UID meanwhile (#183): the UID listed first may be
+/// gone when its Message-ID or its flags are read. Such a read tells
+/// nothing yet; a later one finds the mail under its new UID.
+fn on_server(dovecot: &Dovecot<'_>, n: u32) -> Option<(bool, Vec<String>)> {
     let message_id = format!("<visite{n}@example.com>");
     let find = |mailbox: &str| {
         dovecot
@@ -55,14 +60,12 @@ fn on_server(dovecot: &Dovecot<'_>, n: u32) -> (bool, Vec<String>) {
             .find(|uid| dovecot.message_id(mailbox, *uid) == message_id)
     };
     let inbox = find(INBOX).is_some();
-    let all = find(ALL_MAIL).expect("every mail is in All Mail");
     let flags = dovecot
-        .flags(ALL_MAIL, all)
-        .unwrap_or_default()
+        .flags(ALL_MAIL, find(ALL_MAIL)?)?
         .iter()
         .map(|f| keyword_label(f))
         .collect();
-    (inbox, flags)
+    Some((inbox, flags))
 }
 
 /// Waits until the server shows mail `n` as `want` says.
@@ -75,13 +78,16 @@ async fn until_server(
 ) {
     let deadline = Instant::now() + PATIENCE;
     loop {
-        let (inbox, flags) = on_server(dovecot, n);
-        if want(inbox, &flags) {
+        let seen = on_server(dovecot, n);
+        if seen
+            .as_ref()
+            .is_some_and(|(inbox, flags)| want(*inbox, flags))
+        {
             return;
         }
         assert!(
             Instant::now() < deadline,
-            "{what}: mail {n} is {inbox} in the inbox, {flags:?}\n{}",
+            "{what}: mail {n} is (in the inbox, its flags) {seen:?}\n{}",
             daemon.log()
         );
         tokio::time::sleep(Duration::from_millis(50)).await;
@@ -220,6 +226,10 @@ async fn each_tool_acts_as_the_user_and_the_window_undoes_it() {
         agents_do: Some(AgentsDo::Tidy),
         archive_folder: None,
         display_name: None,
+        imap: None,
+        smtp: None,
+        smtp_tls: None,
+        user: None,
     })
     .await
     .unwrap();
@@ -453,31 +463,31 @@ async fn each_refusal_in_words_and_the_limits() {
             "remove_label",
             json!({"account": "travail", "conversations": one, "label": "\\Inbox"}),
             "\"\\Inbox\" is not a label this gesture may set or remove: system labels, Gmail's \
-             own folders and hocus-owl's own labels are done by other gestures.",
+             own folders and Hocus Owl's own labels are done by other gestures.",
         ),
         (
             "add_label",
             json!({"account": "travail", "conversations": one, "label": "[Gmail]/Spam"}),
             "\"[Gmail]/Spam\" is not a label this gesture may set or remove: system labels, \
-             Gmail's own folders and hocus-owl's own labels are done by other gestures.",
+             Gmail's own folders and Hocus Owl's own labels are done by other gestures.",
         ),
         (
             "add_label",
             json!({"account": "travail", "conversations": one, "label": "Starred"}),
             "\"Starred\" is not a label this gesture may set or remove: system labels, Gmail's \
-             own folders and hocus-owl's own labels are done by other gestures.",
+             own folders and Hocus Owl's own labels are done by other gestures.",
         ),
         (
             "remove_label",
             json!({"account": "travail", "conversations": one, "label": MARK}),
             "\"Marqué important\" is not a label this gesture may set or remove: system labels, \
-             Gmail's own folders and hocus-owl's own labels are done by other gestures.",
+             Gmail's own folders and Hocus Owl's own labels are done by other gestures.",
         ),
         (
             "add_label",
             json!({"account": "travail", "conversations": one, "label": "Plus tard/2030-01-07"}),
             "\"Plus tard/2030-01-07\" is not a label this gesture may set or remove: system \
-             labels, Gmail's own folders and hocus-owl's own labels are done by other gestures.",
+             labels, Gmail's own folders and Hocus Owl's own labels are done by other gestures.",
         ),
         (
             "later",
@@ -588,6 +598,10 @@ async fn the_do_right_reaches_an_agent_at_its_next_call() {
         agents_do: Some(agents_do),
         archive_folder: None,
         display_name: None,
+        imap: None,
+        smtp: None,
+        smtp_tls: None,
+        user: None,
     };
     let one = json!({"account": "travail", "conversations": [conversation(&mcp, 1).await]});
     let read_only = "In \"Travail\", the user allows agents to read only; tidying needs \"Aussi \

@@ -8,7 +8,8 @@
 #
 #   packaging/deb/build.sh [OUTDIR]     (default: CARGO_TARGET_DIR/packages)
 #
-# Needs dpkg-dev and git. CARGO names cargo (default cargo).
+# Needs dpkg-dev, git, python3 and cargo-about (`cargo install --locked
+# cargo-about --features cli`). CARGO names cargo (default cargo).
 set -eu
 umask 022
 
@@ -40,7 +41,7 @@ CARGO_TARGET_DIR="$target" "$top/packaging/install.sh" "$root"
 mkdir -p "$root/usr/share/doc/hocus-owl"
 {
     printf 'Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/\n'
-    printf 'Upstream-Name: hocus-owl\n'
+    printf 'Upstream-Name: Hocus Owl\n'
     printf 'Source: https://github.com/mattboll/hocus-owl\n\n'
     printf 'Files: *\n'
     printf 'Copyright: %s\n' "$(sed -n 's/^Copyright (c) //p' "$top/LICENSE")"
@@ -71,6 +72,10 @@ mkdir -p "$root/usr/share/doc/hocus-owl"
     sed -n -e 's/\r$//' -e '/^-----/,$p' "$top/crates/owl-window/fonts/Manrope-OFL.txt" \
         | sed -e 's/^$/./' -e 's/^/ /'
 } > "$root/usr/share/doc/hocus-owl/copyright"
+# The licence of every crate in the five programs (opening.md, section
+# 5.5), compressed as Debian's policy wants a long document.
+(cd "$top" && python3 packaging/deb/third-party.py) | gzip -9n \
+    > "$root/usr/share/doc/hocus-owl/THIRD-PARTY.md.gz"
 
 mkdir -p "$root/DEBIAN"
 # The autostart entry is the administrator's to change (or hide), kept on
@@ -110,7 +115,7 @@ Section: mail
 Priority: optional
 Homepage: https://github.com/mattboll/hocus-owl
 Description: mail client for Gmail accounts, each account apart
- hocus-owl keeps a full copy of each account on this computer: a
+ Hocus Owl keeps a full copy of each account on this computer: a
  background process, started with the session, copies and keeps it up,
  and sends every change; the window and an MCP server for the user's own
  agents read the copy. Nothing is ever deleted on a server.

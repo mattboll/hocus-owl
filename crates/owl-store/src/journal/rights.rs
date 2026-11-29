@@ -210,7 +210,7 @@ impl fmt::Display for Refusal {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Refusal::AgentsOff => f.write_str(
-                "Agents are off: the user turned off \"Les agents (MCP)\" in hocus-owl's settings.",
+                "Agents are off: the user turned off \"Les agents (MCP)\" in Hocus Owl's settings.",
             ),
             Refusal::NotAllowed {
                 account,
@@ -245,12 +245,12 @@ impl fmt::Display for Refusal {
                  and try again in a minute."
             ),
             Refusal::NeverForAgents(GestureKind::DiscardDraft) => f.write_str(
-                "Agents never discard a draft: only the user does, in hocus-owl's window. No \
+                "Agents never discard a draft: only the user does, in Hocus Owl's window. No \
                  tool sends, discards or deletes.",
             ),
             Refusal::NeverForAgents(_) => f.write_str(
                 "Agents never put mail in the Trash nor take it out: only the user does, in \
-                 hocus-owl's window. No tool deletes or trashes.",
+                 Hocus Owl's window. No tool deletes or trashes.",
             ),
             Refusal::SetApart { account } => write!(
                 f,
@@ -290,7 +290,7 @@ impl fmt::Display for Refusal {
             Refusal::NotALabel { label, .. } => write!(
                 f,
                 "\"{label}\" is not a label this gesture may set or remove: system labels, \
-                 Gmail's own folders and hocus-owl's own labels are done by other gestures."
+                 Gmail's own folders and Hocus Owl's own labels are done by other gestures."
             ),
             Refusal::LabelsOffGmail { account } => write!(
                 f,
@@ -314,7 +314,7 @@ impl fmt::Display for Refusal {
             }
             Refusal::NoTrash { account } => write!(
                 f,
-                "The server of \"{account}\" has no Trash: hocus-owl puts nothing in a Trash \
+                "The server of \"{account}\" has no Trash: Hocus Owl puts nothing in a Trash \
                  there, and deletes nothing."
             ),
         }

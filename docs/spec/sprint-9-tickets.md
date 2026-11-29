@@ -108,18 +108,21 @@ the sheets, the toasts and the outbox's bars; frames only while
 something moves; the Settings portal's `reduced-motion` (and GNOME's
 `enable-animations`) read and followed; with it, nothing moves and the
 countdowns are still, the outbox bar's seconds in text (choice 15).
-**Done when**: section 6.5's `motion::` tests pass; `shots::motion`'s
-frames, both themes, assembled into the recording the maintainer
-approves; with reduced motion, nothing moves.
+**Done when**: section 6.5's `motion::` tests pass; the maintainer
+judges the motion by hand, in the window (no recording); with reduced
+motion, nothing moves.
 **Size**: M
 
 ## 5. The polish pass (#149)
 
 **What**: opening.md section 6.4: every screen against the mockup, both
 themes and languages, `shots::` regenerated; each difference fixed or
-listed with why.
-**Done when**: the maintainer approves the screenshots beside the
-mockup's views.
+listed with why. With it, #181 (the reader's primary and secondary
+buttons) and #182 (read and unread told apart, the new mail standing
+out): first their mockup and the maintainer's approval, then the code.
+**Done when**: the maintainer approved #181's and #182's mockup, and
+approves the screenshots beside the mockup's views; the list's budget
+still holds.
 **Size**: M
 
 ## 6. The public repository (#146)

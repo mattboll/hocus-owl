@@ -8,8 +8,9 @@ use iced::futures::channel::mpsc;
 use owl_bench::{ColorScheme, FakePortal, Sandbox};
 use owl_config::Paths;
 use owl_window::link::{Daemon, LinkEvent};
+use owl_window::portal::{self, Setting};
 use owl_window::theme::{self, Scheme};
-use owl_window::{Boot, Message, Window, portal};
+use owl_window::{Boot, Message, Window};
 use owl_words::Lang;
 
 use crate::common::{WAIT, accounts, id};
@@ -33,11 +34,18 @@ fn window(sandbox: &Sandbox) -> Window {
     Window::new(boot).0
 }
 
-async fn next(schemes: &mut mpsc::Receiver<Scheme>) -> Scheme {
-    tokio::time::timeout(WAIT, schemes.next())
-        .await
-        .expect("no scheme in time")
-        .expect("the portal's follower ended")
+/// The next scheme the portal's follower says, past what it says of
+/// motion (`motion::`'s).
+async fn next(settings: &mut mpsc::Receiver<Setting>) -> Scheme {
+    loop {
+        let setting = tokio::time::timeout(WAIT, settings.next())
+            .await
+            .expect("no scheme in time")
+            .expect("the portal's follower ended");
+        if let Setting::Scheme(scheme) = setting {
+            return scheme;
+        }
+    }
 }
 
 #[tokio::test]

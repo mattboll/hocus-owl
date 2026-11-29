@@ -549,7 +549,7 @@ async fn each_return_says_how_it_came_back() {
     );
     assert!(
         said(rows[4]).contains(
-            "de retour dans la boîte, remis ailleurs\u{202F}; hocus-owl n’y a pas touché"
+            "de retour dans la boîte, remis ailleurs\u{202F}; Hocus Owl n’y a pas touché"
         ),
         "{}",
         said(rows[4])

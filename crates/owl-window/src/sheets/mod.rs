@@ -21,7 +21,7 @@ use std::time::{Duration, Instant};
 
 use iced::widget::Id;
 use iced::{Element, Subscription, Task};
-use owl_config::{Colour, Presence, SignInMethod};
+use owl_config::{Colour, Presence, SignInMethod, SmtpTls};
 use owl_link::{
     AccountRights, AddAccountAnswer, AppPassword, Client, CopyFacts, DesktopAccountsAnswer,
     DoneAnswer, FoundServer, Problem, StartCopyAnswer, StatusAnswer, SurveyEvent, SyncStatus,
@@ -39,6 +39,7 @@ use crate::list::Place;
 use crate::stores::{Store, StoreFailure};
 use crate::theme::{Accent, Look, Scheme};
 use crate::ui;
+use crate::ui::motion::Pose;
 
 pub use add::Add;
 use asked::asked;
@@ -47,7 +48,7 @@ use parts::{
     presences_described,
 };
 pub use reconnect::Reconnect;
-pub use refused::{Signing, is_gmail_address, is_gmail_server, refused};
+pub use refused::{AppPasswords, Signing, is_gmail_address, is_gmail_server, refused};
 pub use settings::Settings;
 
 /// What the window holds of the accounts, for a sheet.
@@ -73,6 +74,9 @@ pub enum Msg {
     SeeBefore(AccountId),
     /// "Régler <compte>".
     OpenSettings(AccountId),
+    /// "Modifier les serveurs", from the account's banner: its settings,
+    /// at its servers.
+    OpenServers(AccountId),
     /// `?`: the keyboard sheet.
     OpenKeys,
     /// "Annuler", "Plus tard", Escape, a click outside.
@@ -99,7 +103,7 @@ pub enum Answer {
     Found(String, Result<FoundServer, Problem>),
     Tried(Result<TrySignInAnswer, Problem>),
     Added(Result<AddAccountAnswer, Problem>),
-    Set(Result<AccountRights, Problem>),
+    Set(Result<Box<AccountRights>, Problem>),
     Started(Result<StartCopyAnswer, Problem>),
     Reconnected(Result<DoneAnswer, Problem>),
     Forgot(Result<DoneAnswer, Problem>),
@@ -121,9 +125,18 @@ pub enum Answer {
     /// What is set apart in an account under these settings, counted from
     /// its store.
     Counted(AccountId, AgentsApart, Option<ApartCounts>),
-    /// A plain server's archive folder found in its store (none: the first
-    /// Ranger creates "Archives").
-    ArchiveFolder(AccountId, Option<String>),
+    /// A plain server's folders as its store lists them.
+    Folders(AccountId, Folders),
+}
+
+/// A plain server's folders hocus-owl puts mail in, as its store last
+/// listed them.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Folders {
+    /// Where Ranger puts mail; none: the first Ranger creates "Archives".
+    pub archive: Option<String>,
+    /// Where sent mail's copy goes; none: no copy (none is created).
+    pub sent: Option<String>,
 }
 
 /// A setting the settings sheet asks for an account.
@@ -139,6 +152,14 @@ pub enum Setting {
     Senders(Vec<String>),
     /// What agents may do ("Ce qu'ils peuvent faire").
     Do(AgentsDo),
+    /// "Modifier les serveurs": tried before they are kept.
+    Servers {
+        imap: String,
+        /// Empty: found from the address.
+        smtp: String,
+        smtp_tls: Option<SmtpTls>,
+        user: String,
+    },
 }
 
 /// What a sheet asks of the background process.
@@ -152,6 +173,9 @@ pub enum Ask {
         goa_account: Option<String>,
         server: Option<String>,
         app_password: Option<AppPassword>,
+        smtp: Option<String>,
+        smtp_tls: Option<SmtpTls>,
+        user: Option<String>,
     },
     AddAccount {
         attempt: u64,
@@ -193,8 +217,8 @@ pub enum Ask {
 pub enum Outside {
     /// GNOME's Settings, on their online accounts.
     OnlineAccounts,
-    /// Google's page for app passwords, in the browser.
-    AppPasswords,
+    /// A provider's page for app passwords, in the browser.
+    AppPasswords(AppPasswords),
 }
 
 /// What a step of a sheet does next.
@@ -215,8 +239,10 @@ pub enum Effect {
     /// What is set apart in `account` under these settings, counted from
     /// its store.
     Count(AccountId, AgentsApart),
-    /// A plain server's archive folder, as its store last listed it.
-    ArchiveFolder(AccountId),
+    /// A plain server's folders, as its store last listed them.
+    Folders(AccountId),
+    /// Said in a toast: its words and its line.
+    Told(String, String),
     Many(Vec<Effect>),
 }
 
@@ -237,6 +263,9 @@ pub struct Sheets {
     /// When the spinners started, and where they are.
     clock: Instant,
     phase: f32,
+    /// What a sheet said in a toast, for the window to show: its words
+    /// and its line.
+    told: Option<(String, String)>,
 }
 
 /// Six colours, the mockup's.
@@ -255,7 +284,13 @@ impl Sheets {
             desktop,
             clock: Instant::now(),
             phase: 0.0,
+            told: None,
         }
+    }
+
+    /// What a sheet said in a toast since last asked: "Serveurs gardés".
+    pub fn take_told(&mut self) -> Option<(String, String)> {
+        self.told.take()
     }
 
     pub fn is_open(&self) -> bool {
@@ -405,16 +440,25 @@ impl Sheets {
                 self.open = Some(Open::Keys);
                 Effect::None
             }
+            Msg::OpenSettings(_) | Msg::OpenServers(_) if self.open.is_some() => {
+                return (Task::none(), None);
+            }
             Msg::OpenSettings(account) => {
-                if self.open.is_some() {
-                    return (Task::none(), None);
-                }
                 let Some((settings, effect)) = Settings::open(&account, ctx) else {
                     return (Task::none(), None);
                 };
                 self.n += 1;
                 self.open = Some(Open::Settings(Box::new(settings)));
                 effect
+            }
+            Msg::OpenServers(account) => {
+                let Some((mut settings, effect)) = Settings::open(&account, ctx) else {
+                    return (Task::none(), None);
+                };
+                let at_servers = settings.update(settings::Msg::EditServers, ctx);
+                self.n += 1;
+                self.open = Some(Open::Settings(Box::new(settings)));
+                Effect::Many(vec![effect, at_servers])
             }
             Msg::Close => match &mut self.open {
                 Some(Open::Add(add)) => add.close(),
@@ -509,10 +553,8 @@ impl Sheets {
                                 .start(&[])
                                 .map_err(|e| e.to_string()),
                             // Through the portal, else the browser.
-                            Outside::AppPasswords => {
-                                desktop
-                                    .open_page(crate::desktop::APP_PASSWORDS.to_owned())
-                                    .await
+                            Outside::AppPasswords(provider) => {
+                                desktop.open_page(provider.page().to_owned()).await
                             }
                         };
                         started.inspect_err(|e| {
@@ -572,7 +614,7 @@ impl Sheets {
                     },
                 )
             }
-            Effect::ArchiveFolder(account) => {
+            Effect::Folders(account) => {
                 let Some(Ok(store)) = ctx.stores.get(&account) else {
                     return Task::none();
                 };
@@ -580,27 +622,35 @@ impl Sheets {
                 Task::perform(
                     async move {
                         let found = store
-                            .try_read(|r| r.archive_folder())
+                            .try_read(|r| {
+                                Ok::<_, owl_store::StoreError>(Folders {
+                                    archive: r.archive_folder()?,
+                                    sent: r.sent_folder()?,
+                                })
+                            })
                             .await
                             .inspect_err(|e| {
-                                tracing::warn!(error = %e, "reading the archive folder");
+                                tracing::warn!(error = %e, "reading the folders");
                             })
-                            .ok()
-                            .flatten();
+                            .unwrap_or_default();
                         (account, found)
                     },
                     move |(account, found)| {
-                        let found = Answer::ArchiveFolder(account, found);
+                        let found = Answer::Folders(account, found);
                         Message::Sheet(Msg::Answer(n, Box::new(found)))
                     },
                 )
             }
+            Effect::Told(words, line) => {
+                self.told = Some((words, line));
+                Task::none()
+            }
         }
     }
 
-    /// Ticks while a spinner turns; the window's focus and Escape while a
-    /// sheet is open.
-    pub fn subscription(&self) -> Subscription<Message> {
+    /// Ticks while a spinner turns (none with reduced motion, `still`);
+    /// the window's focus and Escape while a sheet is open.
+    pub fn subscription(&self, still: bool) -> Subscription<Message> {
         let Some(open) = &self.open else {
             return Subscription::none();
         };
@@ -617,7 +667,7 @@ impl Sheets {
             }) => Some(Message::Sheet(Msg::Close)),
             _ => None,
         });
-        if spinning {
+        if spinning && !still {
             Subscription::batch([
                 events,
                 iced::time::every(Duration::from_millis(40))
@@ -637,23 +687,25 @@ impl Sheets {
         let see = Seen {
             lang: around.lang,
             scheme: around.scheme,
-            phase: self.phase,
+            phase: (!around.still).then_some(self.phase),
             desktop: &self.desktop,
             around,
         };
         let close = Some(Message::Sheet(Msg::Close));
+        let offset = around.pose.offset();
         match &self.open {
             None => under,
             Some(Open::Add(add)) => add
                 .view(&see)
+                .offset(offset)
                 .over(under, add.closable().then_some(Message::Sheet(Msg::Close))),
-            Some(Open::Reconnect(r)) => r.view(&see).over(under, close),
+            Some(Open::Reconnect(r)) => r.view(&see).offset(offset).over(under, close),
             Some(Open::Settings(s)) => match s.view(&see) {
-                Some(sheet) => sheet.over(under, close),
+                Some(sheet) => sheet.offset(offset).over(under, close),
                 // Its account gone: nothing to set.
                 None => under,
             },
-            Some(Open::Keys) => keys::view(&see).over(under, close),
+            Some(Open::Keys) => keys::view(&see).offset(offset).over(under, close),
         }
     }
 
@@ -693,13 +745,17 @@ pub struct Around<'a> {
     pub clock: Clock,
     /// "Les agents (MCP)", in every account.
     pub agents_on: bool,
+    /// The desktop's reduced motion: spinners are still.
+    pub still: bool,
+    /// Where the sheet is as it comes (opening.md, section 6.1).
+    pub pose: Pose,
 }
 
 /// What a sheet's view is drawn with.
 pub struct Seen<'a> {
     pub lang: Lang,
     pub scheme: Scheme,
-    pub phase: f32,
+    pub phase: Option<f32>,
     pub desktop: &'a Desktop,
     pub around: Around<'a>,
 }
@@ -708,6 +764,7 @@ impl Seen<'_> {
     /// The look of an account in `colour`.
     pub fn look(&self, colour: &Colour) -> Look {
         Look::new(self.scheme, Accent::of_colour(colour, self.scheme))
+            .faded(self.around.pose.opacity)
     }
 
     /// The look of the account shown, as the window has it.
@@ -721,7 +778,9 @@ impl Seen<'_> {
         });
         match colour {
             Some(settings) => self.look(&settings.colour),
-            None => Look::new(self.scheme, Accent::none(self.scheme)),
+            None => {
+                Look::new(self.scheme, Accent::none(self.scheme)).faded(self.around.pose.opacity)
+            }
         }
     }
 }
@@ -740,6 +799,26 @@ pub mod ids {
 
     pub fn server() -> Id {
         Id::new("add-server")
+    }
+
+    pub fn smtp() -> Id {
+        Id::new("add-smtp")
+    }
+
+    pub fn user() -> Id {
+        Id::new("add-user")
+    }
+
+    pub fn settings_imap() -> Id {
+        Id::new("settings-imap")
+    }
+
+    pub fn settings_smtp() -> Id {
+        Id::new("settings-smtp")
+    }
+
+    pub fn settings_user() -> Id {
+        Id::new("settings-user")
     }
 
     pub fn password() -> Id {

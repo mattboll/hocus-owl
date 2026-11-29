@@ -6,15 +6,23 @@
 //!
 //! | Line | Only when |
 //! |---|---|
-//! | `EHLO`, `STARTTLS`, `AUTH XOAUTH2`/`PLAIN`, `NOOP`, `RSET`, `QUIT` | always (the AUTH line's secret skipped); before TLS, all but `AUTH` |
+//! | `EHLO`, `AUTH XOAUTH2`/`PLAIN`, `NOOP`, `RSET`, `QUIT` | always (the AUTH line's secret skipped); before TLS, all but `AUTH` |
+//! | `STARTTLS` | before TLS only |
 //! | `MAIL FROM:<a>` | `a` the record's, `SIZE=` its size; once |
 //! | `RCPT TO:<r>` | after `MAIL` was accepted; `r` one of the record's recipients, each once |
 //! | `DATA` | after at least one accepted `RCPT`; once |
 //! | the message | its bytes hash to the record's blob |
 //!
+//! A probe (a server tried before it shows or is kept, opening.md section
+//! 3.3) has no record: `EHLO`, `STARTTLS`, `NOOP`, `RSET` and `QUIT` only,
+//! never `AUTH` nor a transaction.
+//!
 //! `MAIL`, `RCPT` and `DATA` go only once the answer before them came. The
 //! message is held here whole until its final dot, then let through only
-//! when it is the record's.
+//! when it is the record's. Once `STARTTLS` is answered `220`, nothing more
+//! is written in clear, and a byte the server sends in clear before the
+//! handshake (an answer slipped in ahead of TLS) ends the connection: TLS
+//! never begins on it.
 
 use owl_types::{BlobHash, Wire};
 use sha2::{Digest, Sha256};
@@ -35,6 +43,15 @@ pub struct Submission {
     pub size: u64,
     /// The SHA-256 of those bytes: the record's blob.
     pub blob: BlobHash,
+}
+
+/// What a connection is opened for: the guard's whole allowance.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Purpose {
+    /// One outbox record's submission.
+    Submit(Submission),
+    /// A server tried: what it offers is read, nothing is given to it.
+    Probe,
 }
 
 /// A line the guard would not write: its verb, as far as it could be read
@@ -58,13 +75,30 @@ enum Expect {
 /// The command whose answer is awaited.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Awaiting {
-    Ehlo,
+    /// `EHLO`; `true` until its answer's first line, which replaces what an
+    /// earlier `EHLO` was told.
+    Ehlo(bool),
+    StartTls,
     Auth,
     Mail,
     Rcpt,
     Data,
     Dot,
     Other,
+}
+
+/// Where the connection's TLS is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Tls {
+    /// In clear (587, before `STARTTLS`).
+    Plain,
+    /// `STARTTLS` written, its answer not yet read.
+    Asked,
+    /// `STARTTLS` answered `220`: nothing more in clear, either way, until
+    /// the handshake.
+    Granted,
+    /// Up: from the first byte (465), or after `STARTTLS`.
+    Up,
 }
 
 /// How far the transaction went.
@@ -81,9 +115,10 @@ enum Mail {
 #[derive(Debug)]
 pub struct Guard {
     wire: Wire,
-    record: Submission,
-    /// TLS is up: implicit TLS from the first byte.
-    tls: bool,
+    purpose: Purpose,
+    tls: Tls,
+    /// The server sent bytes in clear after its `220` to `STARTTLS`.
+    slipped_in: bool,
     expect: Expect,
     awaiting: Option<Awaiting>,
     /// The client's line being written, then the message's.
@@ -101,20 +136,38 @@ pub struct Guard {
     content: Vec<u8>,
     /// The final dot was let through: the server may have the message.
     dot: bool,
-    /// `SIZE` in the answer to `EHLO`.
+    /// What the last `EHLO`'s answer offered: `SIZE`, `STARTTLS`, `AUTH`'s
+    /// mechanisms (in capitals).
     size: Option<u64>,
+    starttls: bool,
+    mechanisms: Vec<String>,
     refused: Option<Refusal>,
 }
 
 impl Guard {
     /// The guard of a connection opened for `record`, counting in `wire`;
-    /// `tls` when TLS is up from the first byte.
+    /// `tls` when TLS is up from the first byte, else it comes by
+    /// `STARTTLS` ([`Guard::tls_up`]).
     pub fn new(wire: Wire, record: Submission, tls: bool) -> Guard {
-        let written = vec![false; record.recipients.len()];
+        Guard::of(wire, Purpose::Submit(record), tls)
+    }
+
+    /// The guard of a probe: what the server offers is read, and nothing
+    /// is given to it, no `AUTH`, no transaction.
+    pub fn probing(wire: Wire, tls: bool) -> Guard {
+        Guard::of(wire, Purpose::Probe, tls)
+    }
+
+    fn of(wire: Wire, purpose: Purpose, tls: bool) -> Guard {
+        let written = match &purpose {
+            Purpose::Submit(record) => vec![false; record.recipients.len()],
+            Purpose::Probe => Vec::new(),
+        };
         Guard {
             wire,
-            record,
-            tls,
+            purpose,
+            tls: if tls { Tls::Up } else { Tls::Plain },
+            slipped_in: false,
             expect: Expect::Command,
             awaiting: None,
             line: Vec::new(),
@@ -127,6 +180,8 @@ impl Guard {
             content: Vec::new(),
             dot: false,
             size: None,
+            starttls: false,
+            mechanisms: Vec::new(),
             refused: None,
         }
     }
@@ -134,6 +189,35 @@ impl Guard {
     /// Whether, and why, this connection refused a line.
     pub fn refusal(&self) -> Option<&Refusal> {
         self.refused.as_ref()
+    }
+
+    /// Whether the last `EHLO`'s answer offered `STARTTLS`.
+    pub fn offers_starttls(&self) -> bool {
+        self.starttls
+    }
+
+    /// Whether the last `EHLO`'s answer offered `AUTH` by `mechanism`
+    /// (`PLAIN`, `XOAUTH2`).
+    pub fn offers_auth(&self, mechanism: &str) -> bool {
+        self.mechanisms
+            .iter()
+            .any(|m| m.eq_ignore_ascii_case(mechanism))
+    }
+
+    /// The handshake after `STARTTLS` may begin: its `220` read, and
+    /// nothing in clear after it. Whether TLS is up now; once refused, the
+    /// connection is done.
+    pub fn tls_up(&mut self) -> bool {
+        if self.tls != Tls::Granted || self.slipped_in || self.refused.is_some() {
+            return false;
+        }
+        self.tls = Tls::Up;
+        // What the server offered in clear is not to be trusted: the next
+        // `EHLO`'s answer says it again.
+        self.size = None;
+        self.starttls = false;
+        self.mechanisms.clear();
+        true
     }
 
     /// Whether the message's final dot was let through: from then on the
@@ -181,6 +265,11 @@ impl Guard {
     /// command before it did.
     pub fn read(&mut self, bytes: &[u8]) {
         for &b in bytes {
+            if self.tls == Tls::Granted {
+                // In clear after the go-ahead: not the server's to send.
+                self.slipped_in = true;
+                return;
+            }
             if self.answer.len() < MAX_LINE {
                 self.answer.push(b);
             }
@@ -211,6 +300,10 @@ impl Guard {
     fn command(&mut self, line: &[u8]) -> Result<(), (String, &'static str)> {
         let verb = verb_of(line);
         let refuse = |why| Err((verb.clone(), why));
+        if self.tls == Tls::Granted {
+            // Between STARTTLS's go-ahead and the handshake.
+            return refuse("a line in clear after STARTTLS");
+        }
         let Some(text) = line.strip_suffix(b"\r\n") else {
             return refuse("a line without its CRLF");
         };
@@ -219,11 +312,22 @@ impl Guard {
         }
         let text = String::from_utf8_lossy(text);
         let (word, args) = text.split_once(' ').unwrap_or((&text, ""));
+        let tls = self.tls == Tls::Up;
         let awaiting = match word.to_ascii_uppercase().as_str() {
-            "EHLO" if !args.is_empty() && !args.contains(' ') => Awaiting::Ehlo,
-            "STARTTLS" | "NOOP" | "RSET" | "QUIT" if args.is_empty() => Awaiting::Other,
+            "EHLO" if !args.is_empty() && !args.contains(' ') => Awaiting::Ehlo(true),
+            "STARTTLS" if args.is_empty() => {
+                if self.tls != Tls::Plain || self.awaiting.is_some() {
+                    return refuse("a STARTTLS once TLS is up or asked for");
+                }
+                self.tls = Tls::Asked;
+                Awaiting::StartTls
+            }
+            "NOOP" | "RSET" | "QUIT" if args.is_empty() => Awaiting::Other,
             "AUTH" => {
-                if !self.tls {
+                if self.purpose == Purpose::Probe {
+                    return refuse("an AUTH on a probe");
+                }
+                if !tls {
                     return refuse("AUTH before TLS");
                 }
                 let (mechanism, initial) = args.split_once(' ').unwrap_or((args, ""));
@@ -238,16 +342,16 @@ impl Guard {
                 Awaiting::Auth
             }
             "MAIL" => {
-                self.transaction_step(&verb)?;
+                let record = self.transaction_step(&verb)?;
                 if self.mail != Mail::NotYet {
                     return refuse("a second MAIL on one session");
                 }
                 let (from, parameters) =
                     path(args, "FROM:").ok_or((verb.clone(), "an unreadable MAIL"))?;
-                if from != self.record.from {
+                if from != record.from {
                     return refuse("a MAIL FROM other than the record's");
                 }
-                let size = format!("SIZE={}", self.record.size);
+                let size = format!("SIZE={}", record.size);
                 if !(parameters.is_empty() || parameters.eq_ignore_ascii_case(&size)) {
                     return refuse("a MAIL with parameters other than the record's SIZE");
                 }
@@ -255,7 +359,7 @@ impl Guard {
                 Awaiting::Mail
             }
             "RCPT" => {
-                self.transaction_step(&verb)?;
+                let record = self.transaction_step(&verb)?;
                 if self.mail != Mail::Accepted || self.data {
                     return refuse("a RCPT outside its transaction");
                 }
@@ -264,8 +368,7 @@ impl Guard {
                 if !parameters.is_empty() {
                     return refuse("a RCPT with parameters");
                 }
-                let unwritten = self
-                    .record
+                let unwritten = record
                     .recipients
                     .iter()
                     .zip(&self.written)
@@ -284,9 +387,14 @@ impl Guard {
                 self.data = true;
                 Awaiting::Data
             }
-            _ => return refuse("a verb hocus-owl never sends"),
+            _ => return refuse("a verb Hocus Owl never sends"),
         };
-        if !self.tls && !matches!(awaiting, Awaiting::Ehlo | Awaiting::Other) {
+        if !tls
+            && !matches!(
+                awaiting,
+                Awaiting::Ehlo(_) | Awaiting::StartTls | Awaiting::Other
+            )
+        {
             return refuse("a transaction before TLS");
         }
         self.awaiting = Some(awaiting);
@@ -295,15 +403,18 @@ impl Guard {
     }
 
     /// `MAIL`, `RCPT` and `DATA` wait for the answer before them, and for
-    /// TLS.
-    fn transaction_step(&self, verb: &str) -> Result<(), (String, &'static str)> {
-        if !self.tls {
+    /// TLS, on a submission only: its record.
+    fn transaction_step(&self, verb: &str) -> Result<&Submission, (String, &'static str)> {
+        let Purpose::Submit(record) = &self.purpose else {
+            return Err((verb.to_owned(), "a transaction on a probe"));
+        };
+        if self.tls != Tls::Up {
             return Err((verb.to_owned(), "a transaction before TLS"));
         }
         if self.awaiting.is_some() {
             return Err((verb.to_owned(), "a command before the last one's answer"));
         }
-        Ok(())
+        Ok(record)
     }
 
     /// The client's answer to a `334`: base64 or nothing, never logged.
@@ -328,6 +439,11 @@ impl Guard {
         out: &mut Vec<u8>,
     ) -> Result<(), (String, &'static str)> {
         let refuse = |why| Err(("SMTP MESSAGE".to_owned(), why));
+        // Only after `DATA`, which a probe never writes.
+        let Purpose::Submit(record) = &self.purpose else {
+            return refuse("a message on a probe");
+        };
+        let size = record.size;
         if line == b".\r\n" {
             if !self.is_the_record() {
                 return refuse("bytes other than the record's");
@@ -343,7 +459,7 @@ impl Guard {
         }
         let unstuffed = line.strip_prefix(b".").unwrap_or(line);
         // The terminator's CRLF ends a message that had none.
-        if (self.content.len() + unstuffed.len()) as u64 > self.record.size + 2 {
+        if (self.content.len() + unstuffed.len()) as u64 > size + 2 {
             return refuse("a message longer than the record's");
         }
         self.held.extend_from_slice(line);
@@ -354,13 +470,16 @@ impl Guard {
     /// The message is the record's: its bytes, or its bytes and the CRLF
     /// the final dot's line adds to a message that did not end with one.
     fn is_the_record(&self) -> bool {
+        let Purpose::Submit(record) = &self.purpose else {
+            return false;
+        };
         let hash = |bytes: &[u8]| BlobHash(Sha256::digest(bytes).into());
         let content = &self.content[..];
-        let size = self.record.size;
-        (content.len() as u64 == size && hash(content) == self.record.blob)
+        let size = record.size;
+        (content.len() as u64 == size && hash(content) == record.blob)
             || (content.len() as u64 == size + 2
                 && !content[..content.len() - 2].ends_with(b"\r\n")
-                && hash(&content[..content.len() - 2]) == self.record.blob)
+                && hash(&content[..content.len() - 2]) == record.blob)
     }
 
     /// One line of the server's answer.
@@ -371,14 +490,16 @@ impl Guard {
             return;
         };
         let more = text.as_bytes().get(3) == Some(&b'-');
-        if self.awaiting == Some(Awaiting::Ehlo) {
-            let keyword = text.get(4..).unwrap_or("");
-            if let Some(size) = keyword
-                .strip_prefix("SIZE ")
-                .and_then(|n| n.trim().parse().ok())
-            {
-                self.size = Some(size);
+        match self.awaiting {
+            // The first line names the server: what it offers follows.
+            Some(Awaiting::Ehlo(true)) => {
+                self.size = None;
+                self.starttls = false;
+                self.mechanisms.clear();
+                self.awaiting = Some(Awaiting::Ehlo(false));
             }
+            Some(Awaiting::Ehlo(false)) => self.offered(text.get(4..).unwrap_or("")),
+            _ => {}
         }
         if more {
             return;
@@ -389,11 +510,45 @@ impl Guard {
         };
         let positive = (200..300).contains(&code);
         match awaiting {
+            Awaiting::StartTls => {
+                self.tls = if code == 220 {
+                    Tls::Granted
+                } else {
+                    Tls::Plain
+                };
+            }
             Awaiting::Auth if code == 334 => self.expect = Expect::Sasl,
             Awaiting::Mail => self.mail = if positive { Mail::Accepted } else { Mail::Over },
             Awaiting::Rcpt if positive => self.accepted += 1,
             Awaiting::Data if code == 354 => self.expect = Expect::Message,
             Awaiting::Dot => self.mail = Mail::Over,
+            _ => {}
+        }
+    }
+
+    /// One keyword of an `EHLO`'s answer: `SIZE 35882577`, `STARTTLS`,
+    /// `AUTH PLAIN XOAUTH2` (or the older `AUTH=PLAIN`).
+    fn offered(&mut self, keyword: &str) {
+        let mut words = keyword.split_ascii_whitespace();
+        let Some(first) = words.next() else { return };
+        let (name, inline) = match first.split_once('=') {
+            Some((name, value)) => (name, Some(value)),
+            None => (first, None),
+        };
+        match name.to_ascii_uppercase().as_str() {
+            "SIZE" => {
+                if let Some(size) = words.next().and_then(|n| n.parse().ok()) {
+                    self.size = Some(size);
+                }
+            }
+            "STARTTLS" => self.starttls = true,
+            "AUTH" => self.mechanisms.extend(
+                inline
+                    .into_iter()
+                    .chain(words)
+                    .filter(|m| !m.is_empty())
+                    .map(str::to_ascii_uppercase),
+            ),
             _ => {}
         }
     }

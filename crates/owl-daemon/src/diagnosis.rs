@@ -18,7 +18,7 @@ use crate::daemon::{Daemon, answer, only_the_user, stopping};
 
 /// `report`.
 pub(crate) async fn report(daemon: &Arc<Daemon>, peer: &Peer) -> Result<Value, Problem> {
-    only_the_user(peer, "Agents do not read hocus-owl's report.")?;
+    only_the_user(peer, "Agents do not read Hocus Owl's report.")?;
     let (agents_on, status) = daemon.report_status().await;
     let mut text = String::new();
     // Writing to a String cannot fail.

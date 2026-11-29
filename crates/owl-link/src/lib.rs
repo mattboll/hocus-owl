@@ -40,6 +40,6 @@ pub use reading::{
 pub use server::{Handler, Peer, Server};
 pub use window::{
     AccountSettings, DamagedAnswer, DesktopAccount, DesktopAccountsAnswer, DoneAnswer,
-    FetchNowAnswer, FoundBy, FoundServer, GoogleKind, ReportAnswer, ShowAnswer, SurveyEvent,
-    TrySignInAnswer,
+    FetchNowAnswer, FoundBy, FoundServer, FoundSmtp, GoogleKind, ReportAnswer, ShowAnswer,
+    SurveyEvent, TrySignInAnswer,
 };

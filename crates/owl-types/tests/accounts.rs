@@ -39,11 +39,14 @@ fn only_safe_folder_names_are_ids() {
 
 #[test]
 fn gmail_identities_compare_without_dots() {
-    assert!(same_identity("A.D.A@Gmail.com", "ada@gmail.com"));
-    assert!(same_identity("a.d.a@googlemail.com", "ada@googlemail.com"));
+    assert!(same_identity("_A.D.A@Gmail.com", "_ada@gmail.com"));
+    assert!(same_identity(
+        "_a.d.a@googlemail.com",
+        "_ada@googlemail.com"
+    ));
     // Elsewhere, a dot is a different mailbox; case never matters.
     assert!(!same_identity("a.d.a@example.com", "ada@example.com"));
     assert!(same_identity("Ada@Example.com", "ada@example.com"));
     // Only the local part loses its dots.
-    assert!(!same_identity("ada@gmail.com", "ada@gmailcom"));
+    assert!(!same_identity("_ada@gmail.com", "_ada@gmailcom"));
 }

@@ -110,6 +110,7 @@ pub fn said(lang: Lang, account: &AccountRights) -> Said<'_> {
         address: settings.map_or("", |s| s.address.as_str()),
         gmail: gmail(account),
         host: settings.and_then(|s| s.server.as_deref()),
+        smtp: settings.map(|s| s.smtp.as_str()),
         goa: settings.is_some_and(|s| s.sign_in == owl_config::SignInMethod::Goa),
     }
 }
@@ -127,6 +128,8 @@ pub struct Context<'a> {
     /// sent (writing.md, sections 6 and 8).
     pub drafts: u64,
     pub waiting: u64,
+    /// The desktop's reduced motion: a still spinner.
+    pub still: bool,
 }
 
 impl Sidebar {
@@ -331,7 +334,7 @@ impl Sidebar {
             Some(Side::Ring(percent)) => room::Side::Ring(percent),
             Some(Side::Pause) => room::Side::Pause,
             Some(Side::Offline) => room::Side::Offline,
-            Some(Side::Spinner) => room::Side::Spinner(self.turn),
+            Some(Side::Spinner) => room::Side::Spinner((!cx.still).then_some(self.turn)),
             Some(Side::Counts) | None => self.counted_side(account),
         };
         room(look, colour, account.name.as_str(), line)

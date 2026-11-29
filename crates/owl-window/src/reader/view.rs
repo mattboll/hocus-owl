@@ -1,7 +1,8 @@
-//! The reader's pane as the mockup draws it ("Au Sprint 5"): its toolbar,
-//! the conversation's column (subject, lines of fact, messages), the
-//! status line at its bottom left, the "Pas pour les agents" popover; and
-//! the deceptive link's sheet over the window.
+//! The reader's pane as the mockup draws it (S40): its toolbar (the
+//! triage), the conversation's column (subject, lines of fact, messages),
+//! the status line at its bottom left, the "Pas pour les agents" popover,
+//! the writing pinned at its foot; and the deceptive link's sheet over the
+//! window.
 
 use iced::widget::{Space, column, container, mouse_area, opaque, row, scrollable, stack, text};
 use iced::{Alignment, Border, Element, Length, Padding};
@@ -11,7 +12,7 @@ use owl_types::IMPORTANT_KEYWORD;
 use owl_words::{Lang, number, reader as words, triage, when, window};
 
 use super::page::{PageEvent, page};
-use super::{Body, FetchNow, Images, Mail, Msg, Reader, always_offered, files, flow::is_html};
+use super::{Body, FetchNow, Images, Mail, Msg, Reader, always_offered, files};
 use crate::clock::Clock;
 use crate::fonts;
 use crate::states::{AccountState, Said};
@@ -33,11 +34,15 @@ pub struct Cx<'a> {
     pub picker: Option<&'a crate::later::Picker>,
     /// What the account's server lets the window offer.
     pub offers: crate::triage::Offers,
-    /// The account writes (writing.md, section 8): Répondre, À tous,
-    /// Transférer, "Répondre à <prénom>…".
+    /// The account writes (writing.md, section 8): Répondre, Répondre à
+    /// tous, Transférer at the foot.
     pub writes: bool,
+    /// The conversation's composer is open: the foot's buttons hide.
+    pub composing: bool,
     /// A reply of the conversation on its way: "Ta réponse · <état>".
-    pub going: Option<owl_types::OutboxState>,
+    pub going: Option<crate::sending::Going>,
+    /// The desktop's reduced motion: a still spinner.
+    pub still: bool,
 }
 
 impl Cx<'_> {
@@ -81,8 +86,11 @@ pub(super) fn important_said(lang: Lang, important: &Important) -> (String, bool
     }
 }
 
-/// The conversation's column, at most (`.rin`; #173): a body of 800 px.
-pub(super) const COLUMN: f32 = 908.0;
+/// The conversation's column, at most (`.rin`; #173, opening.md section
+/// 6.4.1): fluid with the pane up to 1100 px, a mail's text up to 840.
+pub(super) const COLUMN: f32 = 1100.0;
+/// The column's margins, each side (`.rin`'s `padding: 0 24px`).
+pub(super) const MARGIN: f32 = 24.0;
 
 impl Reader {
     pub fn view<'a>(&'a self, cx: Cx<'a>) -> Element<'a, Msg> {
@@ -131,23 +139,14 @@ impl Reader {
         content = content.push(ui::message_head::divider(cx.look));
         if let Some(below) = below {
             content = content.push(container(below).padding(Padding::default().top(20.0)));
-        } else if let Some(state) = cx.going.filter(|s| *s != owl_types::OutboxState::Held) {
+        } else if let Some(going) = cx.going.filter(|g| g.state != owl_types::OutboxState::Held) {
             content = content.push(
                 container(ui::reply::pending(
                     cx.look,
                     owl_words::outbox::YOUR_REPLY.get(cx.lang),
-                    crate::sending::short(cx.lang, state),
+                    crate::sending::short(cx.lang, going),
                 ))
                 .padding(Padding::default().top(14.0).left(INDENT)),
-            );
-        } else if let Some(name) = self.reply_to(cx) {
-            content = content.push(
-                container(ui::reply::hint(
-                    cx.look,
-                    words::reply_to(cx.lang, name),
-                    self.write(crate::composer::Open::reply),
-                ))
-                .padding(Padding::default().top(20.0)),
             );
         }
         let column = container(content.width(Length::Fill))
@@ -155,13 +154,15 @@ impl Reader {
             .max_width(COLUMN)
             .padding(Padding {
                 top: 24.0,
-                right: 32.0,
+                right: MARGIN,
                 bottom: 60.0,
-                left: 32.0,
+                left: MARGIN,
             });
-        let scroll = scrollable(container(column).center_x(Length::Fill))
-            .id(super::scrollable_id())
-            .height(Length::Fill);
+        let scroll = ui::wheel(
+            scrollable(container(column).center_x(Length::Fill))
+                .id(super::scrollable_id())
+                .height(Length::Fill),
+        );
         let mut layers = stack![scroll].width(Length::Fill).height(Length::Fill);
         if let Some(status) = self.status(cx) {
             layers = layers.push(
@@ -185,29 +186,124 @@ impl Reader {
                     .align_x(Alignment::End),
             );
         }
-        column![self.toolbar(cx), ui::banner::rule(t.div), layers]
+        let mut pane = column![self.toolbar(cx), ui::banner::rule(t.div), layers]
             .width(Length::Fill)
-            .height(Length::Fill)
-            .into()
+            .height(Length::Fill);
+        if let Some(foot) = self.foot(cx) {
+            pane = pane.push(foot);
+        }
+        pane.into()
     }
 
-    /// Whom "Répondre à <prénom>…" names: the last mail's sender's first
-    /// name; none on automated mail, a suspect one, or the user's own.
-    pub(super) fn reply_to<'a>(&'a self, cx: Cx<'a>) -> Option<&'a str> {
-        let shown = self.shown.as_ref()?;
-        let row = shown.read.as_ref()?.row.as_ref()?;
-        let last = shown.mails.last()?;
-        let own = cx.address().is_some_and(|me| {
-            last.read
-                .from
+    /// Whether the foot's buttons show: the account writes and the
+    /// conversation's composer is closed.
+    pub fn writes_at_foot(&self, cx: &Cx<'_>) -> bool {
+        // A suspect mail offers no reply at hand (the mockup's S40): its
+        // facts are read first, and replying stays a deliberate key.
+        let suspect = self.shown.as_ref().is_some_and(|s| {
+            s.mails
                 .iter()
-                .any(|p| p.address.eq_ignore_ascii_case(me))
+                .any(|m| m.trust.as_ref().is_some_and(|t| t.suspect()))
         });
-        // A reply on its way, even held, takes its place.
-        if !cx.writes || cx.going.is_some() || row.automated || row.suspect || own {
+        self.shown.is_some() && cx.writes && !cx.composing && !suspect
+    }
+
+    /// Whether the last mail has recipients besides its sender and the
+    /// user: then Répondre à tous shows, filled.
+    pub(super) fn others(&self, cx: &Cx<'_>) -> bool {
+        let Some(last) = self.shown.as_ref().and_then(|s| s.mails.last()) else {
+            return false;
+        };
+        let me = cx.address();
+        let mut seen: Vec<&str> = Vec::new();
+        for person in last
+            .read
+            .from
+            .iter()
+            .chain(&last.read.to)
+            .chain(&last.read.cc)
+        {
+            let address = person.address.as_str();
+            if me.is_some_and(|me| address.eq_ignore_ascii_case(me))
+                || seen.iter().any(|s| s.eq_ignore_ascii_case(address))
+            {
+                continue;
+            }
+            seen.push(address);
+        }
+        seen.len() > 1
+    }
+
+    /// The writing pinned at the reader's foot (`.rfoot`, S40): Répondre,
+    /// Répondre à tous when the mail has other recipients, Transférer;
+    /// the likely reply filled in the account's colour, the others
+    /// outlined; their keys in their tips. Under the scrolled column, so
+    /// it never scrolls away.
+    fn foot<'a>(&'a self, cx: Cx<'a>) -> Option<Element<'a, Msg>> {
+        use crate::composer::Open;
+        use crate::shortcut;
+        if !self.writes_at_foot(&cx) {
             return None;
         }
-        last.read.sender.split_whitespace().next()
+        let (look, lang) = (cx.look, cx.lang);
+        let others = self.others(&cx);
+        let kind = |filled: bool| {
+            if filled {
+                ui::button::Kind::Primary
+            } else {
+                ui::button::Kind::Plain
+            }
+        };
+        let mut buttons = row![
+            ui::button(look, words::REPLY.get(lang))
+                .roomy()
+                .kind(kind(!others))
+                .icon(Icon::Reply)
+                .tip_key(shortcut::REPLY)
+                .on_press(self.write(Open::reply))
+        ]
+        .spacing(10);
+        if others {
+            buttons = buttons.push(
+                ui::button(look, words::REPLY_ALL.get(lang))
+                    .roomy()
+                    .primary()
+                    .icon(Icon::ReplyAll)
+                    .tip_key(shortcut::REPLY_ALL)
+                    .on_press(self.write(Open::reply_all)),
+            );
+        }
+        buttons = buttons.push(
+            ui::button(look, words::FORWARD.get(lang))
+                .roomy()
+                .icon(Icon::Forward)
+                .tip_key(shortcut::FORWARD)
+                .on_press(self.write(Open::forward)),
+        );
+        // `.rfin`: the column's width, its buttons under the bodies.
+        let inner = container(buttons.wrap().vertical_spacing(10))
+            .max_width(COLUMN)
+            .width(Length::Fill)
+            .padding(Padding {
+                top: 0.0,
+                right: MARGIN,
+                bottom: 0.0,
+                left: MARGIN + INDENT,
+            });
+        let (paper, div) = (look.t.paper, look.t.div);
+        Some(
+            column![
+                ui::banner::rule(div),
+                container(container(inner).center_x(Length::Fill))
+                    .width(Length::Fill)
+                    .padding([12, 0])
+                    .style(move |_| container::Style {
+                        background: Some(paper.into()),
+                        ..container::Style::default()
+                    }),
+            ]
+            .into(),
+        )
     }
 
     /// The composer opened by `open` on the conversation shown, its newest
@@ -230,11 +326,11 @@ impl Reader {
         }
     }
 
-    /// The toolbar (`.rtool`): Répondre, À tous and Transférer when the
-    /// account writes; "Plus tard" (its picker hangs under it),
-    /// "Ranger" (or "Remettre dans la boîte" out of the inbox, "Remettre"
-    /// out of the trash) and "Non lu", then "Texte brut" for an HTML mail,
-    /// "Pas pour les agents", pressed when set apart by hand.
+    /// The toolbar (`.rtool`, S40): the triage, flat. "Plus tard" (its
+    /// picker hangs under it), "Ranger" (or "Remettre dans la boîte" out
+    /// of the inbox, "Restaurer" out of the trash) and "Non lu", then "Pas
+    /// pour les agents", pressed when set apart by hand. Writing is at the
+    /// foot; "Texte brut" is its key `t` alone.
     fn toolbar<'a>(&'a self, cx: Cx<'a>) -> Element<'a, Msg> {
         let Some(shown) = &self.shown else {
             return Space::new().into();
@@ -251,28 +347,6 @@ impl Reader {
             }))
             .padding([0, 4])
         };
-        if cx.writes {
-            use crate::composer::Open;
-            let lang = cx.lang;
-            tools = tools
-                .push(
-                    ui::tool_button(cx.look, Icon::Reply, words::REPLY.get(lang))
-                        .key(crate::shortcut::REPLY)
-                        .on_press(self.write(Open::reply)),
-                )
-                .push(
-                    ui::tool_button(cx.look, Icon::ReplyAll, words::REPLY_ALL.get(lang))
-                        .key(crate::shortcut::REPLY_ALL)
-                        .on_press(self.write(Open::reply_all)),
-                )
-                .push(
-                    ui::tool_button(cx.look, Icon::Forward, words::FORWARD.get(lang))
-                        .bare()
-                        .key(crate::shortcut::FORWARD)
-                        .on_press(self.write(Open::forward)),
-                )
-                .push(vsep());
-        }
         if let Some(row) = shown.read.as_ref().and_then(|r| r.row.as_ref()) {
             let lang = cx.lang;
             if !row.trashed && cx.offers.later {
@@ -316,23 +390,10 @@ impl Reader {
             }
             tools = tools.push(
                 ui::tool_button(cx.look, Icon::Unread, triage::UNREAD.get(lang))
-                    .key(crate::shortcut::UNREAD)
+                    .key(crate::shortcut::unread(lang))
                     .on_press_maybe(cx.linked.then_some(Msg::Act(Act::Unread))),
             );
             tools = tools.push(vsep());
-        }
-        let html: Vec<&Mail> = shown
-            .mails
-            .iter()
-            .filter(|m| m.open && is_html(m))
-            .collect();
-        if !html.is_empty() {
-            tools = tools.push(
-                ui::tool_button(cx.look, Icon::List, words::PLAIN_TEXT.get(cx.lang))
-                    .key(crate::shortcut::PLAIN)
-                    .pressed(html.iter().any(|m| m.plain))
-                    .on_press(Msg::Key(super::Key::Plain)),
-            );
         }
         let by_hand = shown.read.as_ref().is_some_and(|r| r.by_hand);
         let mut apart = ui::tool_button(cx.look, Icon::Shield, words::NOT_FOR_AGENTS.get(cx.lang))
@@ -440,6 +501,7 @@ impl Reader {
         let m = &mail.read;
         let Head {
             name,
+            face,
             address,
             me,
             to,
@@ -452,13 +514,13 @@ impl Reader {
                 .date(date)
                 .on_press(Msg::Toggle(m.id));
             if me {
-                head = head.me();
+                head = head.me().face(face);
             }
             return head.into();
         }
         let mut head = ui::message_head(look, name, address).to(to).date(date);
         if me {
-            head = head.me();
+            head = head.me().face(face);
         }
         if !last {
             head = head.on_press(Msg::Toggle(m.id));
@@ -476,10 +538,14 @@ impl Reader {
         }
         column![
             head,
-            row![
+            // `.mbody`: text's measure at most, in a wider column. The cap
+            // is on the row: a row gives a Fill child its whole share as
+            // its least width, past the child's own max_width.
+            container(row![
                 Space::new().width(INDENT),
                 container(inside.width(Length::Fill)).padding(Padding::default().bottom(18.0))
-            ]
+            ])
+            .max_width(INDENT + owl_reader::protocol::MEASURE as f32)
         ]
         .into()
     }
@@ -500,6 +566,11 @@ impl Reader {
                 .or_else(|| from.map(|f| f.address.clone()))
                 .unwrap_or_else(|| m.sender.clone())
         };
+        // The avatar's initials: the owner's own name, not "Toi".
+        let face = from
+            .and_then(|f| f.name.clone())
+            .or_else(|| from.map(|f| f.address.clone()))
+            .unwrap_or_else(|| m.sender.clone());
         let address = if me {
             String::new()
         } else {
@@ -519,6 +590,7 @@ impl Reader {
                 .unwrap_or_default();
             return Head {
                 name,
+                face,
                 address,
                 me,
                 to: String::new(),
@@ -539,12 +611,13 @@ impl Reader {
         };
         Head {
             name,
+            face,
             address,
             me,
             to,
             date: format!(
                 "{}, {}",
-                when::day(lang, moment.day, today),
+                when::long_day(lang, moment.day, today),
                 when::time(lang, moment)
             ),
             start: String::new(),
@@ -818,6 +891,8 @@ impl Reader {
 /// A message's head in words.
 pub(super) struct Head {
     pub name: String,
+    /// Whose initials the avatar shows: the sender's own name.
+    pub face: String,
     /// Empty for the user's own mail.
     pub address: String,
     pub me: bool,
@@ -946,13 +1021,14 @@ fn headers_only<'a>(cx: Cx<'a>, mail: &'a Mail) -> Element<'a, Msg> {
                 address: cx.address().unwrap_or_default(),
                 gmail: cx.gmail(),
                 host: settings.and_then(|s| s.server.as_deref()),
+                smtp: settings.map(|s| s.smtp.as_str()),
                 goa: settings.is_some_and(|s| s.sign_in == owl_config::SignInMethod::Goa),
             };
             let (_, words) = state.pill(&said);
             parts = parts.push(text(words).size(12.5).color(t.faint));
         }
         (None, FetchNow::Asking) => {
-            parts = parts.push(ui::spinner(look, 0.0));
+            parts = parts.push(ui::spinner(look, (!cx.still).then_some(0.0)));
         }
         (None, fetch) => {
             let mut fetch_button = ui::button(look, words::FETCH_NOW.get(lang))

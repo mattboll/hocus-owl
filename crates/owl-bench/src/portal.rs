@@ -1,13 +1,16 @@
-//! A fake Settings portal (window-reading.md, section 3): the desktop's
-//! `org.freedesktop.appearance` `color-scheme`, on a bench's private bus
-//! only, which the test sets and changes; each change is signalled as the
-//! portal does (`SettingChanged`).
+//! A fake Settings portal (window-reading.md, section 3; opening.md,
+//! section 6.2): the desktop's `org.freedesktop.appearance`
+//! `color-scheme` and `reduced-motion`, and GNOME's
+//! `org.gnome.desktop.interface` `enable-animations`, on a bench's private
+//! bus only, which the test sets and changes; each change is signalled as
+//! the portal does (`SettingChanged`). A setting not set is one the portal
+//! does not have.
 //!
 //! It runs on a thread and a runtime of its own, as the fake GOA does.
 
 use std::marker::PhantomData;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicI32, AtomicU32, Ordering};
 use std::thread::JoinHandle;
 
 use tokio::sync::mpsc;
@@ -22,6 +25,34 @@ pub const PORTAL_PATH: &str = "/org/freedesktop/portal/desktop";
 
 const NAMESPACE: &str = "org.freedesktop.appearance";
 const KEY: &str = "color-scheme";
+const REDUCED: &str = "reduced-motion";
+const GNOME: &str = "org.gnome.desktop.interface";
+const ANIMATIONS: &str = "enable-animations";
+
+/// A setting the portal may not have: -1.
+const ABSENT: i32 = -1;
+
+/// What the portal says, shared with its thread.
+#[derive(Debug)]
+struct Said {
+    scheme: AtomicU32,
+    /// `reduced-motion`: 0, 1, or [`ABSENT`].
+    reduced: AtomicI32,
+    /// `enable-animations`: 0, 1, or [`ABSENT`].
+    animations: AtomicI32,
+}
+
+/// Which setting changed.
+#[derive(Debug, Clone, Copy)]
+enum Changed {
+    Scheme,
+    Reduced,
+    Animations,
+}
+
+fn tri(value: Option<bool>) -> i32 {
+    value.map_or(ABSENT, i32::from)
+}
 
 /// The desktop's colour scheme, as the portal says it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -34,9 +65,9 @@ pub enum ColorScheme {
 /// The fake portal, serving on a private bus until dropped.
 #[derive(Debug)]
 pub struct FakePortal<'b> {
-    scheme: Arc<AtomicU32>,
+    said: Arc<Said>,
     /// Closed when dropped, which ends the service.
-    changes: Option<mpsc::UnboundedSender<()>>,
+    changes: Option<mpsc::UnboundedSender<Changed>>,
     thread: Option<JoinHandle<()>>,
     _bus: PhantomData<&'b ()>,
 }
@@ -45,7 +76,11 @@ impl<'b> FakePortal<'b> {
     /// Serves `scheme` on `bus`, a bench's private bus: [`connect`] refuses
     /// any other. Returns once it owns the portal's name.
     pub fn start(bus: &'b PrivateBus<'_>, scheme: ColorScheme) -> Self {
-        let shared = Arc::new(AtomicU32::new(scheme as u32));
+        let shared = Arc::new(Said {
+            scheme: AtomicU32::new(scheme as u32),
+            reduced: AtomicI32::new(ABSENT),
+            animations: AtomicI32::new(ABSENT),
+        });
         let (changes, receiver) = mpsc::unbounded_channel();
         let (ready, started) = std::sync::mpsc::channel();
         let address = bus.address().to_owned();
@@ -68,7 +103,7 @@ impl<'b> FakePortal<'b> {
             Err(_) => panic!("the fake portal ended before serving"),
         }
         FakePortal {
-            scheme: shared,
+            said: shared,
             changes: Some(changes),
             thread: Some(thread),
             _bus: PhantomData,
@@ -77,9 +112,32 @@ impl<'b> FakePortal<'b> {
 
     /// The user picks another scheme in the desktop's settings.
     pub fn set(&self, scheme: ColorScheme) {
-        self.scheme.store(scheme as u32, Ordering::SeqCst);
+        self.said.scheme.store(scheme as u32, Ordering::SeqCst);
+        self.changed(Changed::Scheme);
+    }
+
+    /// The desktop's reduced motion, `reduced-motion`: on, off, or a
+    /// portal without the key (before xdg-desktop-portal 1.21). Set before
+    /// the window reads it, or changed while it follows.
+    pub fn set_reduced_motion(&self, reduced: Option<bool>) {
+        self.said.reduced.store(tri(reduced), Ordering::SeqCst);
+        if reduced.is_some() {
+            self.changed(Changed::Reduced);
+        }
+    }
+
+    /// GNOME's `enable-animations`, which the portal serves under its own
+    /// namespace; none, a desktop without it.
+    pub fn set_animations(&self, on: Option<bool>) {
+        self.said.animations.store(tri(on), Ordering::SeqCst);
+        if on.is_some() {
+            self.changed(Changed::Animations);
+        }
+    }
+
+    fn changed(&self, which: Changed) {
         if let Some(changes) = &self.changes {
-            let _ = changes.send(());
+            let _ = changes.send(which);
         }
     }
 }
@@ -95,8 +153,8 @@ impl Drop for FakePortal<'_> {
 
 async fn serve(
     address: &str,
-    scheme: Arc<AtomicU32>,
-    mut changes: mpsc::UnboundedReceiver<()>,
+    said: Arc<Said>,
+    mut changes: mpsc::UnboundedReceiver<Changed>,
     ready: std::sync::mpsc::Sender<Result<(), String>>,
 ) {
     let connection = match connect(address).await {
@@ -112,7 +170,7 @@ async fn serve(
             .at(
                 PORTAL_PATH,
                 Settings {
-                    scheme: Arc::clone(&scheme),
+                    said: Arc::clone(&said),
                 },
             )
             .await?;
@@ -124,29 +182,52 @@ async fn serve(
         return;
     }
     let _ = ready.send(Ok(()));
-    while changes.recv().await.is_some() {
+    while let Some(which) = changes.recv().await {
         let Ok(emitter) = SignalEmitter::new(&connection, PORTAL_PATH) else {
             continue;
         };
-        let value = Variant::U32(scheme.load(Ordering::SeqCst));
-        let _ = Settings::setting_changed(&emitter, NAMESPACE, KEY, value).await;
+        let (namespace, key, value) = match which {
+            Changed::Scheme => (
+                NAMESPACE,
+                KEY,
+                Variant::U32(said.scheme.load(Ordering::SeqCst)),
+            ),
+            Changed::Reduced => (
+                NAMESPACE,
+                REDUCED,
+                Variant::U32(said.reduced.load(Ordering::SeqCst).max(0) as u32),
+            ),
+            Changed::Animations => (
+                GNOME,
+                ANIMATIONS,
+                Variant::Bool(said.animations.load(Ordering::SeqCst) == 1),
+            ),
+        };
+        let _ = Settings::setting_changed(&emitter, namespace, key, value).await;
     }
 }
 
 #[derive(Debug)]
 struct Settings {
-    scheme: Arc<AtomicU32>,
+    said: Arc<Said>,
 }
 
 #[interface(name = "org.freedesktop.portal.Settings")]
 impl Settings {
     fn read_one(&self, namespace: &str, key: &str) -> zbus::fdo::Result<OwnedVariant> {
-        if namespace != NAMESPACE || key != KEY {
-            return Err(zbus::fdo::Error::Failed(format!(
-                "no setting {namespace} {key}"
-            )));
+        let absent = || zbus::fdo::Error::Failed(format!("no setting {namespace} {key}"));
+        match (namespace, key) {
+            (NAMESPACE, KEY) => Ok(OwnedVariant::from(self.said.scheme.load(Ordering::SeqCst))),
+            (NAMESPACE, REDUCED) => match self.said.reduced.load(Ordering::SeqCst) {
+                ABSENT => Err(absent()),
+                n => Ok(OwnedVariant::from(n as u32)),
+            },
+            (GNOME, ANIMATIONS) => match self.said.animations.load(Ordering::SeqCst) {
+                ABSENT => Err(absent()),
+                n => Ok(OwnedVariant::from(n == 1)),
+            },
+            _ => Err(absent()),
         }
-        Ok(OwnedVariant::from(self.scheme.load(Ordering::SeqCst)))
     }
 
     #[zbus(signal)]

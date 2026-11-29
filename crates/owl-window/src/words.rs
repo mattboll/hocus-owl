@@ -52,6 +52,12 @@ pub fn refusal(lang: Lang, problem: &Problem) -> &'static str {
         code::CANNOT_SEND => refusal::CANNOT_SEND,
         code::NO_SUCH_ENTRY => refusal::NO_SUCH_ENTRY,
         code::GMAIL_ONLY => refusal::GMAIL_ONLY,
+        code::NO_SMTP => refusal::NO_SMTP,
+        code::MICROSOFT => refusal::MICROSOFT,
+        code::SMTP_SILENT => refusal::SMTP_SILENT,
+        "smtp_no_tls" => refusal::SMTP_NO_TLS,
+        "smtp_no_plain" => refusal::SMTP_NO_PLAIN,
+        "smtp_certificate" => refusal::SMTP_CERTIFICATE,
         // The reader's words: the link is refused whole, as there.
         code::BAD_MAILTO => owl_words::reader::MAILTO_MALFORMED,
         _ => refusal::OTHER,
@@ -76,6 +82,12 @@ mod tests {
             code::BAD_FILE,
             code::CANNOT_SEND,
             code::GMAIL_ONLY,
+            code::NO_SMTP,
+            code::MICROSOFT,
+            code::SMTP_SILENT,
+            "smtp_no_tls",
+            "smtp_no_plain",
+            "smtp_certificate",
             code::BAD_MAILTO,
             code::NO_SUCH_ENTRY,
             code::NOT_NOW,
@@ -87,7 +99,7 @@ mod tests {
         }
         assert_eq!(
             refusal(Lang::French, &Problem::new("new_code", "x")),
-            "hocus-owl n’a pas pu le faire."
+            "Hocus Owl n’a pas pu le faire."
         );
     }
 }

@@ -25,6 +25,7 @@
 //! look reads it afresh, so a suspend or a clock set otherwise is seen at
 //! the next look; the looks themselves are paced on the monotonic clock.
 
+use std::collections::HashMap;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -34,7 +35,7 @@ use owl_config::{Account, Presence};
 use owl_imap::{Class, Examined, GestureSession, Idled, Kind, Owned, ReadSession};
 use owl_secrets::{SignIn, words};
 use owl_store::CopyPhase;
-use owl_types::Words;
+use owl_types::{OutboxId, SendTrouble, Words};
 use tokio::sync::{Mutex, Notify, mpsc, watch};
 
 use crate::clock::Clock;
@@ -98,8 +99,8 @@ pub struct Schedule {
     pub hold: Duration,
     /// A deferred message is rejected after this long.
     pub deferred_for: Duration,
-    /// A message sent, or perhaps sent, is looked for in All Mail this
-    /// often…
+    /// A message sent, or perhaps sent, is looked for where the server
+    /// files it (All Mail, a plain server's Sent) this often…
     pub check_every: Duration,
     /// …and, perhaps sent, is not found after this long.
     pub check_for: Duration,
@@ -221,8 +222,15 @@ pub struct Runner<S, C, I> {
     submit_to: Option<owl_smtp::Server>,
     /// Rings when an outbox entry was written or moved by the user.
     post: Post,
-    /// Message-IDs looked for in All Mail, served by *work*.
+    /// Why the submission server takes nothing now though it answers (no
+    /// TLS, no `PLAIN`, its certificate): the account's state says it.
+    trouble: watch::Sender<Option<SendTrouble>>,
+    /// Message-IDs looked for where the server files its copy (All Mail,
+    /// a plain server's Sent), served by *work*.
     lookups: Lookups,
+    /// The copies in Envoyés the server refused, by entry: when each may
+    /// be appended again (SYNC-22).
+    copy_waits: std::sync::Mutex<HashMap<OutboxId, posting::CopyWait>>,
     /// What hocus-owl owns on the account, as the settings say it now: the
     /// gesture sessions' rules. A session opened under other names is opened
     /// again before it sends.
@@ -458,7 +466,9 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
             outbox: Outbox::default(),
             submit_to: None,
             post: Post::default(),
+            trouble: watch::Sender::new(None),
             lookups: Lookups::default(),
+            copy_waits: std::sync::Mutex::default(),
             owned: watch::channel(Owned::default()).1,
             later: std::sync::Mutex::new(LaterClock::default()),
             drain: watch::channel(false).1,
@@ -493,6 +503,14 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
         self.submit_to = Some(server);
         self.post = post;
         self
+    }
+
+    /// Why the submission server takes nothing now though it answers (no
+    /// TLS, no `AUTH PLAIN`, its certificate refused), as the last session
+    /// tried found it; `None` once one opens (opening.md section 3.2). The
+    /// entries wait, `queued`, on the account's backoff.
+    pub fn send_trouble(&self) -> watch::Receiver<Option<SendTrouble>> {
+        self.trouble.subscribe()
     }
 
     /// What hocus-owl owns on the account (Plus tard's roots, the archive
@@ -591,11 +609,22 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
         let tidy = today
             .clone()
             .filter(|t| self.later_clock().tidied.as_ref() != Some(t));
-        let sent = Sender::new(&self.storage)
+        // The copies in Envoyés a plain server's account owes, each when
+        // its time comes.
+        let due = |id| self.copy_due(id);
+        let sender = Sender::new(&self.storage)
             .while_fresh(&fresh)
             .tidying(tidy)
-            .send(session)
-            .await;
+            .copying(&due);
+        let sent = sender.send(session).await;
+        let refused = sender.copies_refused();
+        if !refused.is_empty() {
+            for id in refused {
+                self.copy_refused(id);
+            }
+            // *Settling* rings again when their time comes.
+            self.post.ring();
+        }
         if let Ok(crate::send::Sent::All) = sent {
             self.later_clock().tidied = today;
         }

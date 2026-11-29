@@ -312,8 +312,11 @@ impl Session<'_> {
         if self.tls {
             return self.simple(line, "503 5.5.1 TLS already active.");
         }
-        if let Next::Stop = self.simple(line, "220 2.0.0 Ready to start TLS") {
-            return Next::Stop;
+        let index = self.record(line);
+        match self.answer(Step::StartTls, index, "220 2.0.0 Ready to start TLS") {
+            None => return Next::Stop,
+            Some(false) => return Next::Go,
+            Some(true) => {}
         }
         // Bytes sent before the handshake would be read as if in TLS.
         if !self.reader.buffer().is_empty() {
@@ -540,14 +543,17 @@ impl Session<'_> {
             None => Fate::Refused(text.clone()),
         };
         if kept && let Some(filing) = &self.server.filing {
-            match crate::gmail_layer::file(
-                &filing.layer,
-                &filing.doveadm,
-                filing.dovecot,
-                "Sent",
-                &bytes,
-                "\\Seen",
-            ) {
+            let filed_as = match filing {
+                Filing::Gmail {
+                    layer,
+                    doveadm,
+                    dovecot,
+                } => crate::gmail_layer::file(layer, doveadm, *dovecot, "Sent", &bytes, "\\Seen"),
+                Filing::Plain { doveadm } => doveadm
+                    .save("Sent", &bytes)
+                    .and_then(|uid| doveadm.flag("Sent", uid, "\\Seen").map(|()| uid)),
+            };
+            match filed_as {
                 Ok(uid) => filed = Some(uid),
                 Err(why) => {
                     eprintln!("the SMTP responder could not file a message into Sent: {why}");

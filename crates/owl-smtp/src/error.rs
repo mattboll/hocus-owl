@@ -6,6 +6,8 @@
 use std::fmt;
 use std::io;
 
+use owl_types::SendTrouble;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Kind {
     /// No route, refused, reset before anything: the network's.
@@ -18,6 +20,12 @@ pub enum Kind {
     /// The server's certificate did not verify: a state of the account in
     /// words, never bypassed.
     Certificate,
+    /// On 587, the server offers no `STARTTLS`, or refused it: nothing is
+    /// sent without TLS.
+    NoStartTls,
+    /// The server offers no `AUTH` by this mechanism (`PLAIN`): nothing is
+    /// tried, so no refusal is taken for a wrong password.
+    NoMechanism(&'static str),
     /// `AUTH` refused: the account's sign-in state (S4).
     SignIn {
         code: u16,
@@ -49,6 +57,8 @@ impl fmt::Display for Kind {
             Kind::Closed => f.write_str("the server closed the connection"),
             Kind::Tls => f.write_str("TLS failed"),
             Kind::Certificate => f.write_str("the server's certificate did not verify"),
+            Kind::NoStartTls => f.write_str("the server offers no STARTTLS"),
+            Kind::NoMechanism(mechanism) => write!(f, "the server offers no AUTH {mechanism}"),
             Kind::SignIn { code } => write!(f, "sign-in refused ({code})"),
             Kind::Transient { code } => write!(f, "refused for now ({code})"),
             Kind::Permanent { code } => write!(f, "refused ({code})"),
@@ -116,6 +126,19 @@ impl Error {
     /// `error`, as an IMAP guard's refusal does.
     pub fn is_bug(&self) -> bool {
         matches!(self.kind, Kind::Refused { .. } | Kind::Misuse(_))
+    }
+
+    /// What the server lacks for sending, when it answered without it
+    /// (opening.md section 3.2): never sent without TLS, never a password
+    /// where `PLAIN` is not offered, never a certificate bypassed. `None`
+    /// for the network, a refusal, a bug.
+    pub fn trouble(&self) -> Option<SendTrouble> {
+        match self.kind {
+            Kind::NoStartTls | Kind::Tls => Some(SendTrouble::NoTls),
+            Kind::NoMechanism(_) => Some(SendTrouble::NoPlain),
+            Kind::Certificate => Some(SendTrouble::Certificate),
+            _ => None,
+        }
     }
 }
 

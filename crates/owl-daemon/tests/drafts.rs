@@ -5,18 +5,25 @@
 //! only the window sends and discards. The `draft` and `outbox` events in
 //! order for a draft saved, a send held, cancelled (by Annuler and by the
 //! bar) and sent once; a discard holds back no gesture after it (#112); an
-//! unknown field still ignored.
+//! unknown field still ignored. A plain account (opening.md section 3.5)
+//! on Dovecot without the layer: sent through STARTTLS with its `user`
+//! (a server without STARTTLS said in the account's state until it offers
+//! it), its copy appended to Sent with its Bcc; one without a server to
+//! send through refused in words.
 
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
 use std::time::{Duration, Instant};
 
-use owl_bench::{FakeGoa, Gmail, GoaAccount, Locale, Proxy, Smtp, SmtpSetup};
+use owl_bench::{
+    Act, FakeGoa, Gmail, GoaAccount, Locale, PASSWORD, Proxy, Smtp, SmtpSetup, SmtpTls, Step, USER,
+};
 use owl_config::{Presence, SignInMethod};
 use owl_link::{
     CallError, Client, DraftFieldsLine, Event, OutboxAction, Person, Problem, RecordState, Request,
     ServerLine, SyncState,
 };
+use owl_secrets::{Keyring, Secret};
 use owl_types::{
     ConversationId, DraftId, DraftMode, DraftState, Gesture, GestureKind, LeftOut, LocalId, Origin,
     OutboxId, OutboxState,
@@ -24,8 +31,8 @@ use owl_types::{
 
 use crate::common::{Bench, Daemon, id};
 
-const ADDRESS: &str = "adalovelace@gmail.com";
-const IDENTITY: &str = "Ada.Lovelace@gmail.com";
+const ADDRESS: &str = "_adalovelace@gmail.com";
+const IDENTITY: &str = "_Ada.Lovelace@gmail.com";
 const GOA_ID: &str = "account_1763000000_0";
 const BOB: &str = "bob@example.org";
 /// Envoyer's undo delay, which the background process does not shorten.
@@ -554,6 +561,198 @@ async fn a_mailto_link_fills_a_new_message_and_nothing_else() {
 }
 
 #[tokio::test]
+async fn a_plain_account_sends_through_starttls_and_appends_its_copy_with_its_events() {
+    const PLAIN: &str = "ada@example.com";
+    const CAROL: &str = "carol@example.net";
+    let bench = Bench::new();
+    let keyring = bench.sandbox.keyring().await;
+    let bus = keyring.bus();
+    let dovecot = bench.sandbox.dovecot();
+    let proxy = Proxy::start(dovecot.addr());
+    let smtp = Smtp::start(SmtpSetup {
+        tls: SmtpTls::StartTls,
+        ..SmtpSetup::default()
+    });
+    let certificate = bench.sandbox.root().join("smtp.der");
+    std::fs::write(&certificate, smtp.certificate_der()).unwrap();
+    // Travail signs in as the bench's user at both its servers, and sends
+    // through 587; Perso has no server to send through.
+    bench.write_config(&format!(
+        "version = 1\n\
+         [[account]]\nid = \"travail\"\nname = \"Travail\"\naddress = \"{PLAIN}\"\n\
+         sign-in = \"app-password\"\nprovider = \"imap\"\nimap = \"imap.example.com:993\"\n\
+         smtp = \"smtp.example.com:587\"\nuser = \"{USER}\"\n\
+         [[account]]\nid = \"perso\"\nname = \"Perso\"\naddress = \"perso@example.com\"\n\
+         sign-in = \"app-password\"\nprovider = \"imap\"\nimap = \"imap.example.com:993\"\n"
+    ));
+    let keys = Keyring::on(bus.connection().await);
+    keys.store_app_password(&id("travail"), &Secret::new(PASSWORD))
+        .await
+        .unwrap();
+    let (imap, submission) = (proxy.addr().to_string(), smtp.addr().to_string());
+    let certificate = certificate.to_string_lossy().into_owned();
+    let daemon = bench
+        .start_with(&[
+            ("DBUS_SESSION_BUS_ADDRESS", bus.address()),
+            ("OWL_TEST_IMAP", imap.as_str()),
+            ("OWL_TEST_SMTP", submission.as_str()),
+            ("OWL_TEST_SMTP_CERT", certificate.as_str()),
+        ])
+        .await;
+    let account = id("travail");
+    let window = daemon.connect(Origin::Window, None).await;
+    window.start_copy(account.clone()).await.unwrap();
+    let deadline = Instant::now() + PATIENCE;
+    loop {
+        let status = window.status().await.unwrap();
+        let travail = status.accounts.iter().find(|a| a.id == account).unwrap();
+        if travail.sync.as_ref().map(|s| s.state) == Some(SyncState::UpToDate) {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "never up to date\n{}",
+            daemon.log()
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    window.subscribe(account.clone(), 0).await.unwrap();
+    let mut said = Vec::new();
+
+    // Perso cannot send: no server to send through, in words.
+    let perso = window
+        .draft_open(id("perso"), DraftMode::New, None, None, None, None)
+        .await
+        .unwrap();
+    let nowhere = refused(
+        &window,
+        Request::Send {
+            account: id("perso"),
+            draft: DraftId(perso.draft),
+        },
+    )
+    .await;
+    assert_eq!(nowhere.code, "no_smtp", "{}", nowhere.words);
+    assert!(nowhere.words.contains("Perso"), "{}", nowhere.words);
+
+    let opened = window
+        .draft_open(account.clone(), DraftMode::New, None, None, None, None)
+        .await
+        .unwrap();
+    let draft = DraftId(opened.draft);
+    let d = draft.0;
+    window
+        .draft_save(
+            account.clone(),
+            draft,
+            DraftFieldsLine {
+                bcc: vec![person(CAROL)],
+                ..fields(BOB, "Compte rendu", "Le point de la semaine.")
+            },
+        )
+        .await
+        .unwrap();
+    // Its first two sessions find no STARTTLS: said in the account's
+    // state, nothing written after EHLO, the entry waiting; then it goes.
+    for _ in 0..2 {
+        smtp.script(
+            Step::Ehlo,
+            Act::Answer("250-owl-bench at your service\r\n250 AUTH PLAIN".to_owned()),
+        );
+    }
+    let sending = window.send(account.clone(), draft).await.unwrap();
+    assert_eq!(sending.state, OutboxState::Held);
+    let entry = sending.entry;
+    let deadline = Instant::now() + PATIENCE;
+    loop {
+        let status = window.status().await.unwrap();
+        let sync = status
+            .accounts
+            .iter()
+            .find(|a| a.id == account)
+            .and_then(|a| a.sync.clone())
+            .unwrap();
+        if sync.warnings.iter().any(|w| w == "smtp_no_tls") {
+            assert_eq!(sync.state, SyncState::UpToDate);
+            assert!(sync.words.contains("smtp.example.com"), "{}", sync.words);
+            break;
+        }
+        assert!(Instant::now() < deadline, "never said\n{}", daemon.log());
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    said_until(&window, &mut said, |s| {
+        s.contains(&Said::Outbox(entry, OutboxState::Sent))
+            && s.contains(&Said::Draft(d, DraftState::Sent))
+    })
+    .await;
+    let status = window.status().await.unwrap();
+    let travail = status.accounts.iter().find(|a| a.id == account).unwrap();
+    assert!(
+        !travail
+            .sync
+            .as_ref()
+            .unwrap()
+            .warnings
+            .iter()
+            .any(|w| w.starts_with("smtp_")),
+        "{travail:?}"
+    );
+    // Along the outbox's graph, through `accepted`, to `sent`.
+    let states: Vec<OutboxState> = said
+        .iter()
+        .filter_map(|s| match s {
+            Said::Outbox(e, state) if *e == entry => Some(*state),
+            _ => None,
+        })
+        .collect();
+    let mut state = states[0];
+    assert_eq!(state, OutboxState::Held, "{said:#?}");
+    for next in &states[1..] {
+        assert!(state.may_become(*next), "{state} → {next}: {said:#?}");
+        state = *next;
+    }
+    assert!(states.contains(&OutboxState::Accepted), "{said:#?}");
+    assert_eq!(state, OutboxState::Sent);
+
+    // Submitted through STARTTLS as the bench's user, Bcc in the envelope
+    // only; its copy in Sent, with its Bcc, appended once.
+    let received = smtp.messages();
+    assert_eq!(received.len(), 1, "{received:#?}");
+    assert_eq!(
+        (received[0].from.as_str(), received[0].to.clone()),
+        (PLAIN, vec![BOB.to_owned(), CAROL.to_owned()])
+    );
+    assert!(!String::from_utf8_lossy(&received[0].bytes).contains(CAROL));
+    let lines: Vec<String> = smtp.lines().into_iter().map(|l| l.line).collect();
+    assert_eq!(
+        lines[..6],
+        [
+            "EHLO [127.0.0.1]",
+            "EHLO [127.0.0.1]",
+            "EHLO [127.0.0.1]",
+            "STARTTLS",
+            "EHLO [127.0.0.1]",
+            "AUTH PLAIN"
+        ]
+    );
+    let copies = dovecot.uids("Sent");
+    assert_eq!(copies.len(), 1, "one copy in Sent");
+    assert_eq!(
+        dovecot.header("Sent", copies[0], "Bcc"),
+        format!("<{CAROL}>")
+    );
+    let appends: Vec<_> = proxy
+        .commands()
+        .into_iter()
+        .filter(|c| c.verb == "APPEND")
+        .collect();
+    assert_eq!(appends.len(), 1, "{appends:#?}");
+    let log = daemon.log();
+    assert!(!log.contains(BOB) && !log.contains(CAROL), "{log}");
+    daemon.stop().await;
+}
+
+#[tokio::test]
 async fn a_send_held_cancelled_then_sent_once_with_its_events_in_order() {
     let bench = Bench::new();
     let bus = bench.sandbox.bus();
@@ -599,6 +798,10 @@ async fn a_send_held_cancelled_then_sent_once_with_its_events_in_order() {
             agents_do: None,
             archive_folder: None,
             display_name: Some(" Ada Lovelace ".to_owned()),
+            imap: None,
+            smtp: None,
+            smtp_tls: None,
+            user: None,
         })
         .await
         .unwrap();

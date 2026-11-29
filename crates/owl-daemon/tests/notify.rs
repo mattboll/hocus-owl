@@ -20,9 +20,9 @@ use rustix::process::Signal;
 use crate::common::{Bench, Daemon, crlf, id};
 use crate::notifications::{Call, Notified, Server};
 
-pub(crate) const TRAVAIL: &str = "ada.travail@gmail.com";
-pub(crate) const PERSO: &str = "ada.perso@gmail.com";
-const ARCHIVES: &str = "ada.archives@gmail.com";
+pub(crate) const TRAVAIL: &str = "_ada.travail@gmail.com";
+pub(crate) const PERSO: &str = "_ada.perso@gmail.com";
+const ARCHIVES: &str = "_ada.archives@gmail.com";
 pub(crate) const INBOX: &str = "INBOX";
 /// A copy of a few mails, new mail through IDLE, under load.
 pub(crate) const PATIENCE: Duration = Duration::from_secs(60);
@@ -343,7 +343,8 @@ async fn a_person_s_mail_notifies_once_and_nothing_else_does() {
         Notified {
             id: sent.id,
             replaces: 0,
-            app: "hocus-owl".to_owned(),
+            // The name he reads; the launcher's file ties it to the window.
+            app: "Hocus Owl".to_owned(),
             icon: String::new(),
             summary: "Gérard Lenoir".to_owned(),
             body: "Le devis du portail 3".to_owned(),
@@ -354,6 +355,7 @@ async fn a_person_s_mail_notifies_once_and_nothing_else_does() {
             urgency: Some(1),
             transient: Some(false),
             image: Some((48, 48)),
+            desktop_entry: Some("hocus-owl".to_owned()),
             expire: -1,
         }
     );
@@ -412,6 +414,10 @@ async fn the_mark_notifies_and_a_reply_replaces_it() {
         agents_do: Some(AgentsDo::Tidy),
         archive_folder: None,
         display_name: None,
+        imap: None,
+        smtp: None,
+        smtp_tls: None,
+        user: None,
     })
     .await
     .unwrap();

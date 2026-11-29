@@ -90,7 +90,8 @@ async fn status_says_a_reader_running_without_its_namespaces() {
     let daemon = bench.start().await;
     let (ok, said) = run(&bench, &["status"]);
     assert!(ok, "{said}");
-    assert!(!said.contains("reader"), "{said}");
+    // Its own sentence, not the word: the program's path may hold "reader".
+    assert!(!said.contains("The window's reader"), "{said}");
 
     let agent = daemon.connect(Origin::Mcp, Some("secretary")).await;
     match agent.call(Request::ReaderRefused { errno: 1 }).await {
@@ -180,7 +181,7 @@ async fn status_shows_each_account() {
     assert!(
         lines[4].starts_with(
             "Archives 2019, archives@example.com: This store was written by a newer version of \
-             hocus-owl"
+             Hocus Owl"
         ),
         "{said}"
     );

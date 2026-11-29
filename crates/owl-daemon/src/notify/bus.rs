@@ -102,6 +102,11 @@ pub struct Icon {
     pub rgba: Vec<u8>,
 }
 
+/// The launcher's file, `hocus-owl.desktop`, which also names the window
+/// (its app id): the desktop ties the notifications to them by it, whatever
+/// the name they show.
+const DESKTOP_ENTRY: &str = "hocus-owl";
+
 /// Sends `note`: the server's id for it.
 pub async fn send(
     server: &ServerProxy<'_>,
@@ -133,10 +138,11 @@ pub async fn send(
         ("urgency", Variant::U8(1)),
         ("transient", Variant::Bool(note.transient)),
         ("image-data", Variant::Structure(image)),
+        ("desktop-entry", Variant::from(DESKTOP_ENTRY)),
     ]);
     server
         .notify(
-            "hocus-owl",
+            owl_types::NAME,
             sending.replaces,
             "",
             &note.summary,

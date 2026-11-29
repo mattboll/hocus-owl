@@ -2,11 +2,11 @@
 //! draws it: a modal dialog named by its title, its step said, its
 //! choices, fields, notes and buttons.
 
-use owl_words::{Lang, account, add as words, sheet, state, window};
+use owl_words::{Lang, account, add as words, sheet, window};
 
 use super::{
-    Add, Before, Gnome, Imap, Listing, Msg, Naming, Step, Survey, Which, before_said, kind_words,
-    mails_size, on,
+    Add, Before, Finding, Gnome, Listing, Mail, Msg, Naming, Step, Survey, Which, before_said,
+    kind_words, mails_size, on,
 };
 use crate::a11y::{Acts, Node, Role, join};
 use crate::app::Message;
@@ -50,7 +50,7 @@ impl Add {
         match &self.step {
             Step::Which(which) => self.which_described(lang, which, acts),
             Step::Gnome(gnome) => gnome_described(lang, gnome, acts),
-            Step::Imap(imap) => imap_described(lang, imap, acts),
+            Step::Mail(mail) => mail_described(lang, mail, acts),
             Step::Naming(naming) => naming_described(lang, naming, acts),
             Step::Before(before) => before_described(lang, desktop, before, acts),
         }
@@ -99,13 +99,13 @@ impl Add {
         d = with(d, refusal(&which.refusal)).child(
             button_described(
                 acts,
-                "add:imap",
-                state::action::IMAP_SERVER.get(lang),
-                Some(on(Msg::Imap)),
+                "add:mail-server",
+                words::MAIL_SERVER.get(lang),
+                Some(on(Msg::MailServer)),
             )
             .describe(join(&[
                 self.server_label().get(lang),
-                words::IMAP_LINE.get(lang),
+                words::MAIL_SERVER_LINE.get(lang),
             ])),
         );
         if !self.first {
@@ -134,26 +134,18 @@ fn gnome_described(lang: Lang, gnome: &Gnome, acts: &mut Acts<Message>) -> Node 
     with(d, refusal(&gnome.refusal)).child(back(lang, acts))
 }
 
-fn imap_described(lang: Lang, imap: &Imap, acts: &mut Acts<Message>) -> Node {
-    let mut d = dialog(lang, state::action::IMAP_SERVER.get(lang), 1)
+fn mail_described(lang: Lang, mail: &Mail, acts: &mut Acts<Message>) -> Node {
+    let mut d = dialog(lang, words::MAIL_SERVER.get(lang), 1)
         .child(field_described(
             "add:address",
             words::ADDRESS.get(lang),
-            &imap.address,
+            &mail.address,
             false,
         ))
-        .child(field_described(
-            "add:server",
-            words::SERVER.get(lang),
-            &imap.server,
-            false,
-        ))
-        .child(field_described(
-            "add:password",
-            words::PASSWORD.get(lang),
-            "",
-            true,
-        ));
+        .child(
+            field_described("add:password", words::PASSWORD.get(lang), "", true)
+                .describe(words::PASSWORD_KEPT.get(lang)),
+        );
     let create = |acts: &mut Acts<Message>| {
         button_described(
             acts,
@@ -162,30 +154,84 @@ fn imap_described(lang: Lang, imap: &Imap, acts: &mut Acts<Message>) -> Node {
             Some(on(Msg::CreateAppPassword)),
         )
     };
-    match &imap.refusal {
-        Some(case) if imap.create => {
+    let create_said = mail.refusal.is_some() && mail.create;
+    if !create_said && let Some(provider) = mail.app_passwords() {
+        let said = match provider {
+            crate::sheets::AppPasswords::Google => words::GMAIL_APP_PASSWORD.get(lang).to_owned(),
+            other => words::app_password(lang, other.name()),
+        };
+        d = d
+            .child(Node::new("add:app-password", Role::Label, said))
+            .child(create(acts));
+    }
+    match &mail.finding {
+        Finding::Microsoft(domain) => {
+            d = d.child(note_described(
+                "add:microsoft",
+                words::microsoft(lang, domain),
+            ));
+        }
+        _ if mail.editing => {
+            d = d
+                .child(field_described(
+                    "add:imap",
+                    words::IMAP_SERVER.get(lang),
+                    &mail.imap,
+                    false,
+                ))
+                .child(field_described(
+                    "add:smtp",
+                    words::SMTP_SERVER.get(lang),
+                    &mail.smtp,
+                    false,
+                ))
+                .child(field_described(
+                    "add:user",
+                    words::USER.get(lang),
+                    mail.user_shown(),
+                    false,
+                ));
+        }
+        Finding::Asking => {
+            d = d.child(Node::new(
+                "add:servers",
+                Role::Label,
+                join(&[words::SERVERS.get(lang), words::FINDING.get(lang)]),
+            ));
+        }
+        Finding::Found(_) => {
+            let mut said = vec![words::SERVERS.get(lang).to_owned(), mail.imap.clone()];
+            if !mail.smtp.is_empty() {
+                said.push(mail.smtp.clone());
+            }
+            if let Some(how) = mail.found_said(lang) {
+                said.push(how);
+            }
+            let said: Vec<&str> = said.iter().map(String::as_str).collect();
+            d = d
+                .child(Node::new("add:servers", Role::Label, join(&said)))
+                .child(button_described(
+                    acts,
+                    "add:edit",
+                    words::EDIT.get(lang),
+                    Some(on(Msg::Edit)),
+                ));
+        }
+        Finding::Idle | Finding::Failed => {}
+    }
+    match &mail.refusal {
+        Some(case) if mail.create => {
             d = d
                 .child(note_described("add:refusal", case.clone()))
                 .child(create(acts));
         }
-        said => {
-            if imap.gmail() {
-                d = d
-                    .child(Node::new(
-                        "add:gmail",
-                        Role::Label,
-                        words::GMAIL_APP_PASSWORD.get(lang),
-                    ))
-                    .child(create(acts));
-            }
-            d = with(d, refusal(said));
-        }
+        said => d = with(d, refusal(said)),
     }
     d.child(back(lang, acts)).child(button_described(
         acts,
         "add:sign-in",
         sheet::SIGN_IN.get(lang),
-        imap.can_sign_in().then(|| on(Msg::SignIn)),
+        mail.can_sign_in().then(|| on(Msg::SignIn)),
     ))
 }
 

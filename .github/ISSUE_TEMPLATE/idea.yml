@@ -1,0 +1,22 @@
+name: Idea
+description: Something you need that Hocus Owl does not do.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Tell the need, not the solution: what you were trying to do, and
+        what got in the way. Hocus Owl will have no AI inside, and agents
+        never send nor delete (CONTRIBUTING.md, "What is not taken").
+  - type: textarea
+    id: need
+    attributes:
+      label: The need
+      description: What you were trying to do, when, and how often.
+    validations:
+      required: true
+  - type: textarea
+    id: today
+    attributes:
+      label: How you do it today
+      description: In Hocus Owl, in another client, or not at all.

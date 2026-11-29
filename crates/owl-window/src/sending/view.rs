@@ -4,13 +4,13 @@
 
 use std::collections::HashMap;
 
-use iced::widget::{column, container, scrollable};
-use iced::{Element, Length, Padding};
+use iced::widget::{column, scrollable};
+use iced::{Element, Length};
 use owl_link::{AccountRights, OutboxAction, SyncStatus};
-use owl_types::{AccountId, DraftId, DraftMode, OutboxState};
+use owl_types::{AccountId, DraftId, DraftMode, OutboxState, SendTrouble, SentCopy};
 use owl_words::{Lang, drafts as words, list, outbox as said, when};
 
-use super::{Bar, Draft, Entry, Msg, Sending};
+use super::{Bar, Draft, Entry, Going, Msg, Sending};
 use crate::clock::Clock;
 use crate::states::AccountState;
 use crate::theme::Look;
@@ -30,6 +30,26 @@ impl Cx<'_> {
     fn account(&self, id: &AccountId) -> Option<&AccountRights> {
         self.accounts.iter().find(|a| &a.id == id)
     }
+
+    /// What `account`'s submission server lacks, as its state says.
+    fn trouble(&self, account: &AccountId) -> Option<SendTrouble> {
+        self.states
+            .get(account)?
+            .warnings
+            .iter()
+            .find_map(|w| SendTrouble::parse(w))
+    }
+}
+
+/// A plain account's submission host, as the bar names it; "le serveur"
+/// without one.
+fn smtp_host(lang: Lang, account: Option<&AccountRights>) -> String {
+    account
+        .and_then(|a| a.settings.as_ref())
+        .map(|s| s.smtp.as_str())
+        .filter(|smtp| !smtp.is_empty())
+        .map(|smtp| smtp.rsplit_once(':').map_or(smtp, |(h, _)| h).to_owned())
+        .unwrap_or_else(|| said::THE_SERVER.get(lang).to_owned())
 }
 
 /// What a bar says and offers: for the view and screen readers.
@@ -43,9 +63,12 @@ pub(crate) struct Said {
 
 /// An entry's state in a few words: Boîte d'envoi's chips, "Ta réponse ·
 /// <état>".
-pub fn short(lang: Lang, state: OutboxState) -> &'static str {
+pub fn short(lang: Lang, going: Going) -> &'static str {
     use OutboxState::*;
-    match state {
+    if going.asks_at_once() {
+        return said::SHORT_UNSURE_ASKS.get(lang);
+    }
+    match going.state {
         Held | Submitting | Accepted => said::SHORT_SUBMITTING.get(lang),
         Queued | Deferred => said::SHORT_WAITING.get(lang),
         Unknown | Checking => said::SHORT_UNSURE.get(lang),
@@ -77,6 +100,7 @@ impl Sending {
             action,
         };
         let mut actions = Vec::new();
+        let mut line = line(lang, &bar.to, &bar.subject);
         let (tone, words) = match bar.state {
             Held => match self.seconds_left(bar) {
                 Some(seconds) => {
@@ -90,6 +114,12 @@ impl Sending {
                 // The hold is over: the background process moves it now.
                 None => (Tone::Going, said::SUBMITTING.get(lang).to_owned()),
             },
+            // Sent, its copy refused by the server for now (SYNC-22): said,
+            // in the server's words; it is tried again by itself.
+            Accepted if bar.sent_copy.is_some_and(SentCopy::owed) && bar.words.is_some() => {
+                let words = bar.words.as_deref().unwrap_or_default();
+                (Tone::Sent, said::copy_pending(lang, words))
+            }
             Submitting | Accepted => (Tone::Going, said::SUBMITTING.get(lang).to_owned()),
             Queued | Deferred => {
                 actions.push((
@@ -100,16 +130,40 @@ impl Sending {
                 let state = account
                     .and_then(|a| cx.states.get(&a.id))
                     .map(|sync| AccountState::of(sync, cx.clock));
-                let words = match (state, account) {
-                    (Some(AccountState::Offline { .. }), _) => {
+                let host = || smtp_host(lang, account);
+                let words = match (state, account, cx.trouble(&bar.account)) {
+                    (Some(AccountState::Offline { .. }), ..) => {
                         said::WAITING_NETWORK.get(lang).to_owned()
                     }
-                    (Some(AccountState::SignIn(_)), Some(a)) => {
+                    (Some(AccountState::SignIn(_)), Some(a), _) => {
                         said::waiting_sign_in(lang, a.name.as_str())
                     }
+                    // The server answers without what sending needs.
+                    (.., Some(SendTrouble::NoTls)) => said::waiting_no_tls(lang, host()),
+                    (.., Some(SendTrouble::NoPlain)) => said::waiting_no_plain(lang, host()),
+                    (.., Some(SendTrouble::Certificate)) => said::waiting_certificate(lang, host()),
                     _ => said::WAITING.get(lang).to_owned(),
                 };
                 (Tone::Going, words)
+            }
+            // Where the account appends its own copy, nothing can tell
+            // whether it left: asked at once (opening.md section 3.2).
+            Unknown if bar.going().asks_at_once() => {
+                actions.push((
+                    said::RESEND.get(lang).to_owned(),
+                    false,
+                    act(OutboxAction::Resend),
+                ));
+                actions.push((
+                    said::KEEP.get(lang).to_owned(),
+                    false,
+                    act(OutboxAction::KeepAsDraft),
+                ));
+                line = said::maybe_left(lang, line);
+                (
+                    Tone::Unsure,
+                    said::unsure_asks(lang, smtp_host(lang, account)),
+                )
             }
             Unknown | Checking => (Tone::Unsure, said::UNSURE.get(lang).to_owned()),
             NotFound => {
@@ -143,13 +197,17 @@ impl Sending {
             Sent | Cancelled => {
                 let at = Sending::sent_at(bar).unwrap_or_default();
                 let time = when::time(lang, cx.clock.local(at));
+                // A plain server's copy, appended by the account.
+                if bar.sent_copy == Some(SentCopy::Appended) && !bar.to.is_empty() {
+                    line = said::to_copied(lang, &bar.to);
+                }
                 (Tone::Sent, said::sent(lang, time))
             }
         };
         Said {
             tone,
             words,
-            line: line(lang, &bar.to, &bar.subject),
+            line,
             actions,
         }
     }
@@ -160,11 +218,17 @@ impl Sending {
             .iter()
             .map(|bar| {
                 let said = self.said(bar, cx);
-                let mut built = ui::outbox_bar(cx.look, said.tone, said.words, said.line);
+                let pose = self.pose(bar);
+                let look = cx.look.faded(pose.opacity);
+                let mut built =
+                    ui::outbox_bar(look, said.tone, said.words, said.line).dot(self.dot(bar));
+                if let Some(left) = self.left(bar) {
+                    built = built.countdown(left);
+                }
                 for (words, z, msg) in said.actions {
                     built = built.action(words, z, msg);
                 }
-                built.into()
+                ui::moving(built).offset(pose.offset()).into()
             })
             .collect()
     }
@@ -201,7 +265,7 @@ impl Sending {
                 .map(|draft| self.draft_row(cx, &account.id, draft, open == Some(draft.id)));
             rows_of(rows)
         };
-        crate::list::pane(look, fill, column![head, body])
+        crate::list::pane(look, fill, open.is_some(), column![head, body])
     }
 
     fn draft_row<'a>(
@@ -241,9 +305,7 @@ impl Sending {
             Some(first) if attached => row.avatar(first.as_str()),
             _ => row.glyph(Icon::Pen),
         };
-        container(row)
-            .padding(Padding::default().left(3.0).right(6.0))
-            .into()
+        row.into()
     }
 
     /// Boîte d'envoi: what waits, oldest first, each with its state.
@@ -264,7 +326,7 @@ impl Sending {
             .waiting(&account.id)
             .into_iter()
             .map(|entry| entry_row(cx, entry));
-        crate::list::pane(look, fill, column![head, rows_of(rows)])
+        crate::list::pane(look, fill, false, column![head, rows_of(rows)])
     }
 }
 
@@ -277,10 +339,17 @@ fn entry_row<'a>(cx: Cx<'_>, entry: Entry) -> Element<'a, Msg> {
     let row = ui::conversation_row(cx.look, list::to(lang, entry.to), "")
         .glyph(Icon::Out)
         .subject(subject)
-        .tag(chip::Kind::Outbox, short(lang, entry.state));
-    container(row)
-        .padding(Padding::default().left(3.0).right(6.0))
-        .into()
+        .tag(
+            chip::Kind::Outbox,
+            short(
+                lang,
+                Going {
+                    state: entry.state,
+                    sent_copy: entry.sent_copy,
+                },
+            ),
+        );
+    row.into()
 }
 
 /// Rows in the list's pane, scrolled, at the list's spacing.

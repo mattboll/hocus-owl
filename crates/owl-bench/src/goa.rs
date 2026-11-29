@@ -524,12 +524,12 @@ mod tests {
     #[test]
     fn identities_compare_as_gmail_does() {
         assert!(same_identity(
-            "Ada.Lovelace@gmail.com",
-            "adalovelace@gmail.com"
+            "_Ada.Lovelace@gmail.com",
+            "_adalovelace@gmail.com"
         ));
         assert!(same_identity(
-            "ada.lovelace@googlemail.com",
-            "adalovelace@gmail.com"
+            "_ada.lovelace@googlemail.com",
+            "_adalovelace@gmail.com"
         ));
         assert!(!same_identity(
             "ada.lovelace@example.com",
@@ -541,13 +541,13 @@ mod tests {
     #[test]
     fn a_token_lasts_its_lifetime_and_no_more() {
         let tokens = Tokens::default();
-        let token = tokens.issue("ada.lovelace@gmail.com", Duration::from_secs(60));
-        assert!(tokens.accepts("adalovelace@gmail.com", &token));
-        assert!(!tokens.accepts("bruno@gmail.com", &token));
-        assert!(!tokens.accepts("adalovelace@gmail.com", "ya29.other"));
+        let token = tokens.issue("_ada.lovelace@gmail.com", Duration::from_secs(60));
+        assert!(tokens.accepts("_adalovelace@gmail.com", &token));
+        assert!(!tokens.accepts("_bruno@gmail.com", &token));
+        assert!(!tokens.accepts("_adalovelace@gmail.com", "ya29.other"));
         let gone = tokens.issue("ada@example.com", Duration::ZERO);
         assert!(!tokens.accepts("ada@example.com", &gone));
-        tokens.revoke("adalovelace@gmail.com");
-        assert!(!tokens.accepts("adalovelace@gmail.com", &token));
+        tokens.revoke("_adalovelace@gmail.com");
+        assert!(!tokens.accepts("_adalovelace@gmail.com", &token));
     }
 }

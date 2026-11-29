@@ -174,3 +174,60 @@ impl<'a, Message: Clone + 'a> From<Field<'a, Message>> for Element<'a, Message> 
         }
     }
 }
+
+/// What a field's label stands across from when it is no input: words and
+/// a link ("Serveurs : imap… · smtp… Modifier"), a hint under them.
+pub struct Labelled<'a, Message> {
+    look: Look,
+    label: String,
+    value: Element<'a, Message>,
+    hint: Option<String>,
+}
+
+/// `value` across from `label`, where a field's input would be.
+pub fn labelled<'a, Message>(
+    look: Look,
+    label: impl Into<String>,
+    value: impl Into<Element<'a, Message>>,
+) -> Labelled<'a, Message> {
+    Labelled {
+        look,
+        label: label.into(),
+        value: value.into(),
+        hint: None,
+    }
+}
+
+impl<Message> Labelled<'_, Message> {
+    /// A line under the value, in small words.
+    pub fn hint(mut self, hint: impl Into<String>) -> Self {
+        self.hint = Some(hint.into());
+        self
+    }
+}
+
+impl<'a, Message: 'a> From<Labelled<'a, Message>> for Element<'a, Message> {
+    fn from(l: Labelled<'a, Message>) -> Self {
+        let t = l.look.t;
+        let mut value = column![l.value].spacing(4).width(Length::Fill);
+        if let Some(hint) = l.hint {
+            value = value.push(
+                text(hint)
+                    .size(12.0)
+                    .line_height(1.45)
+                    .font(fonts::MANROPE)
+                    .color(t.faint),
+            );
+        }
+        row![
+            text(l.label)
+                .size(12.5)
+                .font(fonts::MANROPE_SEMIBOLD)
+                .color(t.dim)
+                .width(110),
+            value,
+        ]
+        .spacing(10)
+        .into()
+    }
+}
