@@ -52,9 +52,11 @@ async fn pass(daemon: &Arc<Daemon>, writer: &Writer) {
         Err(_) => return,
     };
     let lang = crate::gestures::account_lang(writer).await;
+    let signature = crate::drafts::plain_signature(daemon, &account);
     let mut recorded = false;
     for draft in drafts {
         let name = name.clone();
+        let signature = signature.clone();
         let over_day = uploaded >= DAY_BYTES;
         let done = writer
             .run(move |store| {
@@ -64,9 +66,11 @@ async fn pass(daemon: &Arc<Daemon>, writer: &Writer) {
                     }
                     return Ok(None);
                 }
-                Ok(crate::drafts::record_upload(store, &name, draft, lang)
-                    .ok()
-                    .flatten())
+                Ok(
+                    crate::drafts::record_upload(store, &name, draft, lang, &signature)
+                        .ok()
+                        .flatten(),
+                )
             })
             .await;
         match done {

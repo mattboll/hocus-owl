@@ -48,6 +48,10 @@ pub use owl_types::Limits;
 pub use reply::{Answer, Me, Replied, reply};
 pub use signature::{signed, unsigned};
 
+/// The class Gmail marks its signature with, and ours: a draft's own
+/// block is found by it (CONT-36).
+pub const SIGNATURE_CLASS: &str = "gmail_signature";
+
 /// A name and an address, as a header shows them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Mailbox {
@@ -88,6 +92,44 @@ pub struct Inline {
     /// Without its angle brackets.
     pub content_id: String,
     pub name: Option<String>,
+    pub mime_type: String,
+    pub bytes: Vec<u8>,
+}
+
+/// The signature of the address the mail goes from (richer-writing.md,
+/// section 2.6): a block under the text, above the quote (CONT-36).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Signature {
+    /// The plain-text version, after `-- ` in the plain part; the HTML
+    /// part draws it too when there is no `html`.
+    pub text: String,
+    /// Cleaned when it was kept (owl-sanitize's `signature::keep`), its
+    /// images named `cid:` + their [`SignatureImage::reference`].
+    pub html: Option<String>,
+    pub images: Vec<SignatureImage>,
+}
+
+impl Signature {
+    /// Plain text only.
+    pub fn plain(text: &str) -> Signature {
+        Signature {
+            text: text.to_owned(),
+            ..Signature::default()
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.text.trim().is_empty() && self.html.is_none()
+    }
+}
+
+/// An image of a signature, kept with it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SignatureImage {
+    /// The `cid:` reference the kept HTML uses (its content hash): each
+    /// message sends it under a new Content-ID (CONT-35).
+    pub reference: String,
+    pub name: String,
     pub mime_type: String,
     pub bytes: Vec<u8>,
 }
@@ -136,9 +178,10 @@ pub struct Draft {
     /// In the envelope only, never in a header (CONT-02).
     pub bcc: Vec<Mailbox>,
     pub subject: String,
-    /// As typed, the signature with it: sent as it is, never hard-wrapped
-    /// (CONT-40).
+    /// As typed: sent as it is, never hard-wrapped (CONT-40).
     pub text: String,
+    /// Under the text, above the quote; none when left out of this mail.
+    pub signature: Option<Signature>,
     pub quote: Option<Quote>,
     /// Without angle brackets; fixed when the draft was created (CONT-32).
     pub in_reply_to: Option<String>,
@@ -304,16 +347,22 @@ pub fn with_bcc_field(sent: &[u8], bcc: &[Mailbox]) -> Vec<u8> {
 }
 
 fn write(draft: &Draft, stamp: &Stamp) -> Result<Vec<u8>, Refusal> {
-    let (plain, html) = body::bodies(draft);
-    let mut message = multipart(
-        "multipart/alternative",
-        vec![
-            encode::text_part("text/plain", &plain),
-            encode::text_part("text/html", &html),
-        ],
-    )?;
-    if !draft.inline.is_empty() {
-        let mut parts = vec![message];
+    // A new Content-ID for each signature image in each message, so that
+    // it never meets a forwarded mail's (CONT-35).
+    let signature = draft.signature.as_ref().filter(|s| !s.is_empty());
+    let mut renamed = Vec::new();
+    if let Some(signature) = signature {
+        let domain = draft.from.domain().ok_or_else(|| Refusal::BadAddress {
+            address: draft.from.address.clone(),
+        })?;
+        for image in &signature.images {
+            renamed.push((image, format!("{}@{domain}", random_hex()?)));
+        }
+    }
+    let (plain, html) = body::bodies(draft, signature, &renamed);
+    let mut html = encode::text_part("text/html", &html);
+    if !draft.inline.is_empty() || !renamed.is_empty() {
+        let mut parts = vec![html];
         parts.extend(draft.inline.iter().map(|part| {
             encode::binary_part(
                 &part.mime_type,
@@ -323,8 +372,23 @@ fn write(draft: &Draft, stamp: &Stamp) -> Result<Vec<u8>, Refusal> {
                 &part.bytes,
             )
         }));
-        message = multipart("multipart/related", parts)?;
+        // `inline` with a file name: without them Apple Mail lists the
+        // part as an attachment (lettre #723).
+        parts.extend(renamed.iter().map(|(image, cid)| {
+            encode::binary_part(
+                &image.mime_type,
+                Some(&image.name),
+                "inline",
+                Some(cid),
+                &image.bytes,
+            )
+        }));
+        html = multipart("multipart/related", parts)?;
     }
+    let mut message = multipart(
+        "multipart/alternative",
+        vec![encode::text_part("text/plain", &plain), html],
+    )?;
     if !draft.attachments.is_empty() {
         let mut parts = vec![message];
         parts.extend(draft.attachments.iter().map(|file| {

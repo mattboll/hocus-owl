@@ -29,6 +29,8 @@ pub struct Cx<'a> {
     pub full: bool,
     /// Every account: those that send, for De's choice.
     pub accounts: &'a [AccountRights],
+    /// The signature's block as the reader drew it.
+    pub asides: &'a crate::reader::aside::Asides,
 }
 
 impl Cx<'_> {
@@ -80,6 +82,21 @@ impl Draft {
             c = c.push(kit::note(look, line));
         }
         c = c.push(kit::body(self.editor(cx)));
+        if !self.signature.trim().is_empty() {
+            c = c.push(kit::signature_block(
+                look,
+                kit::Signature {
+                    heading: words::SIGNATURE.get(lang),
+                    address: &self.from.address,
+                    text: &self.signature,
+                    leave_out: words::SIGNATURE_NONE.get(lang),
+                    back: words::SIGNATURE_BACK.get(lang),
+                },
+                cx.asides.view(crate::reader::aside::Where::Composer),
+                self.signed,
+                Msg::Signed,
+            ));
+        }
         if let Some(quote) = &self.quote {
             c = c.push(kit::below(self.quote_view(cx, quote)));
         }

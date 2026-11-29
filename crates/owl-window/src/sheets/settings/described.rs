@@ -73,6 +73,7 @@ impl Settings {
             At::Kept => self.kept_described(&said, acts),
             At::Erase => self.erasing_described(&said, acts),
             At::Servers => self.servers_described(&said, acts),
+            At::Gmail | At::Html => self.signature_step_described(&said, acts),
         })
     }
 
@@ -151,6 +152,24 @@ impl Settings {
                 account_words::NAME.get(lang),
                 &self.name,
                 false,
+            ))
+            .child(button_described(
+                acts,
+                "settings:signature-gmail",
+                words::SIG_FROM_GMAIL.get(lang),
+                gmail.then(|| on(Msg::Sig(super::SigMsg::FromGmail))),
+            ))
+            .child(button_described(
+                acts,
+                "settings:signature-image",
+                words::SIG_IMAGE.get(lang),
+                Some(on(Msg::Sig(super::SigMsg::Image))),
+            ))
+            .child(button_described(
+                acts,
+                "settings:signature-html",
+                words::SIG_HTML.get(lang),
+                Some(on(Msg::Sig(super::SigMsg::Html))),
             ))
             .child(colours_described(
                 lang,
@@ -392,6 +411,29 @@ impl Settings {
                 "settings:keep-servers",
                 words::TRY_AND_KEEP.get(lang),
                 idle(Msg::KeepServers),
+            ))
+    }
+
+    /// "Ta signature sur Gmail", "Coller du HTML".
+    fn signature_step_described(&self, said: &Said<'_>, acts: &mut Acts<Message>) -> Node {
+        let lang = said.lang;
+        let title = if self.at == At::Gmail {
+            words::SIG_GMAIL_TITLE
+        } else {
+            words::SIG_HTML_TITLE
+        };
+        Node::new("settings", Role::Dialog, title.get(lang))
+            .child(button_described(
+                acts,
+                "settings:cancel",
+                sheet::CANCEL.get(lang),
+                Some(on(Msg::Back)),
+            ))
+            .child(button_described(
+                acts,
+                "settings:keep-signature",
+                words::SIG_KEEP.get(lang),
+                Some(on(Msg::Sig(super::SigMsg::Keep))),
             ))
     }
 

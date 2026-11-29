@@ -4275,9 +4275,11 @@ dependencies = [
 name = "owl-daemon"
 version = "0.1.0"
 dependencies = [
+ "accesskit",
  "base64 0.22.1",
  "chrono",
  "hickory-resolver",
+ "mail-parser",
  "owl-bench",
  "owl-compose",
  "owl-config",
@@ -4288,6 +4290,8 @@ dependencies = [
  "owl-link",
  "owl-mime",
  "owl-query",
+ "owl-reader",
+ "owl-sanitize",
  "owl-secrets",
  "owl-smtp",
  "owl-store",
@@ -4299,6 +4303,7 @@ dependencies = [
  "rustix 1.1.6",
  "serde",
  "serde_json",
+ "tempfile",
  "tokio",
  "tracing",
  "tracing-subscriber",
@@ -4469,6 +4474,8 @@ version = "0.1.0"
 dependencies = [
  "ammonia",
  "cssparser",
+ "html5ever",
+ "markup5ever_rcdom",
 ]
 
 [[package]]
@@ -4536,6 +4543,7 @@ dependencies = [
  "owl-imap",
  "owl-mime",
  "owl-query",
+ "owl-sanitize",
  "owl-secrets",
  "owl-smtp",
  "owl-store",
@@ -4568,6 +4576,7 @@ version = "0.1.0"
 dependencies = [
  "accesskit",
  "accesskit_unix",
+ "base64 0.22.1",
  "chrono",
  "iced",
  "iced_runtime",
@@ -4582,6 +4591,7 @@ dependencies = [
  "owl-net",
  "owl-query",
  "owl-reader",
+ "owl-sanitize",
  "owl-secrets",
  "owl-store",
  "owl-sync",

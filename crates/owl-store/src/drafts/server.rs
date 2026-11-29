@@ -134,6 +134,8 @@ struct FieldsJson {
     bcc: Vec<Person>,
     subject: String,
     text: String,
+    #[serde(default)]
+    signed: bool,
 }
 
 fn fields_json(fields: &DraftFields) -> Result<String, StoreError> {
@@ -143,6 +145,7 @@ fn fields_json(fields: &DraftFields) -> Result<String, StoreError> {
         bcc: fields.bcc.clone(),
         subject: fields.subject.clone(),
         text: fields.text.clone(),
+        signed: fields.signed,
     })
 }
 
@@ -154,6 +157,7 @@ fn fields_of(text: &str) -> Option<DraftFields> {
         bcc: f.bcc,
         subject: f.subject,
         text: f.text,
+        signed: f.signed,
     })
 }
 

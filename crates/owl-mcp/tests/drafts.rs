@@ -243,16 +243,17 @@ async fn each_tool_acts_and_the_window_s_undo_removes_an_agent_s_draft() {
     assert_eq!(changed["attachments"], 0);
     assert!(changed["journal"].as_i64() > new["journal"].as_i64());
     let (_, text, sizes) = kept(&bench, n);
-    assert_eq!(text, "Le devis suit.\n\n-- \nTravail SA");
+    // The signature is a block the message gets when built, not text.
+    assert_eq!(text, "Le devis suit.");
     assert!(sizes.is_empty());
-    // Its text read back and given again, changed: one signature still.
-    let again = text.replace("suit", "suivra");
+    // An agent echoing the signature under its text has it taken out.
+    let again = format!("{}\n\n-- \nTravail SA", text.replace("suit", "suivra"));
     mcp.answer(
         "update_draft",
         json!({"account": "travail", "draft": new["draft"], "text": again}),
     )
     .await;
-    assert_eq!(kept(&bench, n).1, "Le devis suivra.\n\n-- \nTravail SA");
+    assert_eq!(kept(&bench, n).1, "Le devis suivra.");
 
     // Z in the window: the agent's last draft removed, naming it.
     let last = mcp

@@ -5,7 +5,7 @@
 //! with the quote in Gmail's markup, so that Gmail and Outlook show a
 //! normal mail and fold the quote (CONT-33).
 
-use crate::{Draft, Heading, quote};
+use crate::{Draft, Heading, Signature, SignatureImage, quote};
 
 /// Gmail's quote: its container, its attribution, its blockquote, plus
 /// `type="cite"` (CONT-33).
@@ -18,11 +18,50 @@ const QUOTE_CLOSE: &str = "</blockquote></div>";
 const FORWARD_OPEN: &str = "<br></div><br><br>";
 const FORWARD_CLOSE: &str = "</div>";
 
-/// The plain body and the HTML body.
-pub(crate) fn bodies(draft: &Draft) -> (String, String) {
+/// Gmail's signature block, which its page and app treat as one.
+const SIGNATURE_OPEN: &str =
+    "<br><div dir=\"ltr\" class=\"gmail_signature\" data-smartmail=\"gmail_signature\">";
+
+/// The plain body and the HTML body. `renamed` gives each signature
+/// image its Content-ID in this message.
+pub(crate) fn bodies(
+    draft: &Draft,
+    signature: Option<&Signature>,
+    renamed: &[(&SignatureImage, String)],
+) -> (String, String) {
     let text = draft.text.replace("\r\n", "\n");
     let mut plain = text.clone();
     let mut html = format!("<div dir=\"ltr\">{}</div>", text_html(&text));
+    if let Some(signature) = signature {
+        let sig = signature.text.replace("\r\n", "\n");
+        let sig = sig.trim_matches('\n');
+        let kept = plain.trim_end_matches('\n').len();
+        plain.truncate(kept);
+        if !plain.is_empty() {
+            plain.push_str("\n\n");
+        }
+        plain.push_str("-- \n");
+        plain.push_str(sig);
+        plain.push('\n');
+        html.push_str(SIGNATURE_OPEN);
+        match &signature.html {
+            // The kept HTML is the sanitizer's output; its references are
+            // our own content hashes, so swapping one for this message's
+            // Content-ID adds no markup.
+            Some(kept) => {
+                let mut kept = kept.clone();
+                for (image, cid) in renamed {
+                    kept = kept.replace(
+                        &format!("\"cid:{}\"", image.reference),
+                        &format!("\"cid:{cid}\""),
+                    );
+                }
+                html.push_str(&kept);
+            }
+            None => html.push_str(&text_html(sig)),
+        }
+        html.push_str("</div>");
+    }
     if let Some(q) = &draft.quote {
         let quoted = q.text.replace("\r\n", "\n");
         let quoted = quoted.trim_end_matches('\n');

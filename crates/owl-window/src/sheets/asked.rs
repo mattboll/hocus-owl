@@ -202,6 +202,20 @@ pub(super) fn asked(client: Option<Arc<Client>>, n: u64, ask: Ask) -> Task<Messa
         ),
         Ask::Erase(account) => call(client, Request::EraseCopy { account }, n, Answer::Erased),
         Ask::Status => call(client, Request::Status, n, Answer::Status),
+        Ask::FindGmailSignature {
+            account,
+            address,
+            skip,
+        } => call(
+            client,
+            Request::FindGmailSignature {
+                account,
+                address,
+                skip,
+            },
+            n,
+            Answer::GmailSignature,
+        ),
     }
 }
 

@@ -268,6 +268,18 @@ impl Reader {
         crate::people::correspondents(&self.db, me, now)
     }
 
+    /// The newest `limit` mails sent from `address` by Gmail's page or
+    /// app, whole and not damaged, newest first, each with its date:
+    /// where "Reprendre ta signature de Gmail" looks (richer-writing.md,
+    /// section 2.2).
+    pub fn sent_by_gmail(
+        &self,
+        address: &str,
+        limit: u32,
+    ) -> Result<Vec<(LocalId, i64)>, StoreError> {
+        crate::people::sent_by_gmail(&self.db, address, limit)
+    }
+
     /// Brouillons: our drafts not ended, and those written elsewhere,
     /// newest first.
     pub fn drafts(&self) -> Result<Vec<crate::DraftRow>, StoreError> {

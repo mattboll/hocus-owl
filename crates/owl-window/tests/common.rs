@@ -859,6 +859,7 @@ pub fn new_draft(mode: owl_types::DraftMode) -> owl_link::DraftAnswer {
         saved_at: "2026-11-26T07:52:00Z".to_owned(),
         left_out: Vec::new(),
         why: Vec::new(),
+        signature: String::new(),
     }
 }
 
@@ -892,6 +893,7 @@ fn from_link(account: &AccountId, link: &str, n: usize) -> Result<owl_link::Draf
             bcc: Vec::new(),
             subject: read.subject,
             text: read.body,
+            signed: false,
         },
         left_out: read.left_out,
         ..new_draft(owl_types::DraftMode::New)

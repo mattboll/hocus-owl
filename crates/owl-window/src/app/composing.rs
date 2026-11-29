@@ -75,6 +75,7 @@ impl Window {
             account: self.rights(&composer.account),
             full,
             accounts: &self.accounts,
+            asides: self.reader.asides(),
         })
     }
 

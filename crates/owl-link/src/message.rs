@@ -532,6 +532,46 @@ pub enum Request {
         #[serde(default)]
         last: bool,
     },
+    /// "Reprendre ta signature de Gmail" (richer-writing.md section 2.2):
+    /// the newest block Gmail's page or app put in a mail sent from
+    /// `address`, outside any quote, after `skip` different ones. Reads
+    /// the copy only. The window's alone:
+    /// [`GmailSignatureAnswer`](crate::GmailSignatureAnswer).
+    FindGmailSignature {
+        account: AccountId,
+        address: String,
+        #[serde(default)]
+        skip: usize,
+    },
+    /// A piece of a signature's HTML or of an image the window fetched,
+    /// at most 512 KiB at a time, in base64, as `draft_attach_bytes`
+    /// gives an agent's file: what does not fit in one line.
+    /// `set_signature` names it. The window's alone:
+    /// [`StagedAnswer`](crate::StagedAnswer).
+    SignatureBytes {
+        account: AccountId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        staged: Option<u64>,
+        piece: String,
+        #[serde(default)]
+        last: bool,
+    },
+    /// Keeps `address`'s signature (richer-writing.md sections 2.1 to
+    /// 2.4): `html` (or `html_staged`, given in pieces) cleaned again,
+    /// its images from `images`, the limits checked again; the
+    /// plain-text version written to the configuration. Neither:
+    /// back to a text signature, the HTML and images forgotten. The
+    /// window's alone: [`SignatureKeptAnswer`](crate::SignatureKeptAnswer).
+    SetSignature {
+        account: AccountId,
+        address: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        html: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        html_staged: Option<u64>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        images: Vec<crate::SignatureImageLine>,
+    },
     /// An agent's new draft (writing.md, section 7): a reply in
     /// `conversation`, its recipients resolved as the user's would be
     /// (`cc` added to them), or a new message to `to`. One `create_draft`

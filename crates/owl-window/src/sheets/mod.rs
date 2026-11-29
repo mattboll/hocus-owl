@@ -116,6 +116,20 @@ pub enum Answer {
     Setting(Setting, Result<Option<Box<AccountRights>>, Problem>),
     /// "Tout couper", "Rebrancher".
     Agents(bool, Result<DoneAnswer, Problem>),
+    /// "Reprendre ta signature de Gmail"'s find.
+    GmailSignature(Result<owl_link::GmailSignatureAnswer, Problem>),
+    /// An address's kept signature, read; none for a text one.
+    KeptSignature(
+        AccountId,
+        String,
+        Option<std::sync::Arc<owl_store::KeptSignature>>,
+    ),
+    /// A signature kept, or set back to text.
+    SignatureKept(Result<settings::KeptNow, Problem>),
+    /// The file chosen for a signature, none when none was.
+    SignatureChosen(SignatureFile, Option<std::path::PathBuf>),
+    /// A chosen HTML file's text, or why it was not read.
+    SignatureHtml(Result<String, String>),
     /// Removed, its copy kept or not.
     Removed(bool, Result<DoneAnswer, Problem>),
     /// A kept copy erased.
@@ -198,6 +212,12 @@ pub enum Ask {
         presence: Presence,
     },
     StartCopy(AccountId),
+    /// "Reprendre ta signature de Gmail".
+    FindGmailSignature {
+        account: AccountId,
+        address: String,
+        skip: usize,
+    },
     /// The attempt dropped: the sheet closed, or went back, before
     /// `add_account`.
     ForgetAttempt(u64),
@@ -249,7 +269,28 @@ pub enum Effect {
     Folders(AccountId),
     /// Said in a toast: its words and its line.
     Told(String, String),
+    /// An address's signature as the account's folder keeps it.
+    ReadSignature(AccountId, String),
+    /// An address's signature kept: `html` cleaned (none: back to text),
+    /// its `remote` images fetched first, "Image…"'s `file` by the source
+    /// the HTML names it with (richer-writing.md section 2).
+    KeepSignature {
+        account: AccountId,
+        address: String,
+        html: Option<String>,
+        remote: Vec<String>,
+        file: Option<(String, std::path::PathBuf)>,
+    },
+    /// The file chooser, for a signature's image or HTML.
+    ChooseSignatureFile(SignatureFile),
     Many(Vec<Effect>),
+}
+
+/// What a file chosen for a signature is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SignatureFile {
+    Image,
+    Html,
 }
 
 /// The sheet over the window, if any.
@@ -652,6 +693,52 @@ impl Sheets {
                 self.told = Some((words, line));
                 Task::none()
             }
+            Effect::ReadSignature(account, address) => {
+                let dir = ctx.paths.store_dir(&account);
+                Task::perform(crate::signed::kept(dir, address.clone()), move |kept| {
+                    let kept = Answer::KeptSignature(account.clone(), address.clone(), kept);
+                    Message::Sheet(Msg::Answer(n, Box::new(kept)))
+                })
+            }
+            Effect::KeepSignature {
+                account,
+                address,
+                html,
+                remote,
+                file,
+            } => {
+                let client = ctx.client.clone();
+                let web = self.desktop.web.clone();
+                Task::perform(
+                    keep_signature(client, web, account, address, html, remote, file),
+                    move |kept| {
+                        Message::Sheet(Msg::Answer(n, Box::new(Answer::SignatureKept(kept))))
+                    },
+                )
+            }
+            Effect::ChooseSignatureFile(kind) => {
+                let lang = ctx.lang;
+                let title = match kind {
+                    SignatureFile::Image => owl_words::settings::SIG_IMAGE_TITLE,
+                    SignatureFile::Html => owl_words::settings::SIG_HTML_FIELD,
+                }
+                .get(lang)
+                .to_owned();
+                let desktop = self.desktop.clone();
+                Task::perform(
+                    async move {
+                        let chosen = desktop.choose_files(title).await.ok();
+                        let path = chosen.and_then(|c| c.into_iter().next());
+                        match (kind, path) {
+                            (SignatureFile::Html, Some(path)) => {
+                                Answer::SignatureHtml(read_html(path).await)
+                            }
+                            (kind, path) => Answer::SignatureChosen(kind, path),
+                        }
+                    },
+                    move |answer| Message::Sheet(Msg::Answer(n, Box::new(answer))),
+                )
+            }
         }
     }
 
@@ -764,6 +851,8 @@ pub struct Around<'a> {
     pub still: bool,
     /// Where the sheet is as it comes (opening.md, section 6.1).
     pub pose: Pose,
+    /// The signature's preview, as the reader drew it.
+    pub asides: &'a crate::reader::aside::Asides,
 }
 
 /// What a sheet's view is drawn with.
@@ -860,7 +949,75 @@ pub mod ids {
         Id::new("settings-signature")
     }
 
+    pub fn signature_html() -> Id {
+        Id::new("settings-signature-html")
+    }
+
     pub fn sender() -> Id {
         Id::new("settings-sender")
     }
+}
+
+/// "La garder": the remote images fetched once, by the reader's rules
+/// (richer-writing.md section 2.2, step 5), then the signature handed to
+/// the background process; the images that did not come named, left out.
+async fn keep_signature(
+    client: Option<Arc<Client>>,
+    web: crate::reader::web::Web,
+    account: AccountId,
+    address: String,
+    html: Option<String>,
+    remote: Vec<String>,
+    file: Option<(String, std::path::PathBuf)>,
+) -> Result<settings::KeptNow, Problem> {
+    let client = client.ok_or_else(|| {
+        Problem::new(
+            crate::words::LINK,
+            "The background process does not answer.",
+        )
+    })?;
+    let fetched = if remote.is_empty() {
+        Vec::new()
+    } else {
+        web.fetch_all(remote).await
+    };
+    let failed: Vec<String> = fetched
+        .iter()
+        .filter(|(_, bytes)| bytes.is_none())
+        .map(|(url, _)| {
+            url.rsplit('/')
+                .next()
+                .filter(|n| !n.is_empty())
+                .unwrap_or(url)
+                .to_owned()
+        })
+        .collect();
+    let fetched: Vec<(String, Vec<u8>)> = fetched
+        .into_iter()
+        .filter_map(|(url, bytes)| Some((url, bytes?)))
+        .collect();
+    let keep = html.map(|html| {
+        let mut keep = crate::signed::to_keep(&html, &fetched);
+        if let Some((src, path)) = file {
+            keep.images.push((src, crate::signed::Image::Path(path)));
+        }
+        keep
+    });
+    let answer = crate::signed::keep(client, account, address, keep).await?;
+    Ok(settings::KeptNow { answer, failed })
+}
+
+/// A chosen HTML file's text, a little more than a signature's 10,000
+/// characters at most, to say it is too long; read off the event loop.
+async fn read_html(path: std::path::PathBuf) -> Result<String, String> {
+    tokio::task::spawn_blocking(move || {
+        use std::io::Read;
+        let mut text = String::new();
+        std::fs::File::open(&path)
+            .and_then(|f| f.take(256 * 1024).read_to_string(&mut text))
+            .map(|_| text)
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }

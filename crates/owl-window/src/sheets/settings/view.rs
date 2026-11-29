@@ -20,6 +20,14 @@ use crate::states::AccountState;
 use crate::theme::Look;
 use crate::ui::{self, Icon, facts::Tone, note::Kind, sheet::Sheet, strip};
 
+/// The reader's theme the window is in.
+fn window_theme(see: &Seen<'_>) -> owl_reader::Theme {
+    match see.scheme {
+        crate::theme::Scheme::Light => owl_reader::Theme::Light,
+        crate::theme::Scheme::Dark => owl_reader::Theme::Dark,
+    }
+}
+
 impl Settings {
     /// The sheet, while its account is there.
     pub(in crate::sheets) fn view<'a>(&'a self, see: &Seen<'a>) -> Option<Sheet<'a, Message>> {
@@ -41,6 +49,16 @@ impl Settings {
             At::Kept => self.kept(&looks, settings),
             At::Erase => self.erasing(&looks),
             At::Servers => self.servers_step(&looks),
+            At::Gmail => self.gmail_step(
+                looks.look,
+                looks.lang,
+                see.around.clock,
+                window_theme(see),
+                see.around.asides,
+            ),
+            At::Html => {
+                self.html_step(looks.look, looks.lang, window_theme(see), see.around.asides)
+            }
         })
     }
 
@@ -72,12 +90,14 @@ impl Settings {
                     .on_input(move |n| on(Msg::DisplayName(n)))
                     .on_submit(on(Msg::SubmitDisplayName)),
             )
-            .push(
-                ui::area(look, words::SIGNATURE.get(lang), &self.signature)
-                    .id(ids::signature())
-                    .hint(words::SIGNATURE_LINE.get(lang))
-                    .on_action(move |a| on(Msg::Signature(a))),
-            )
+            .push(self.signature_part(
+                look,
+                lang,
+                looks.gmail,
+                window_theme(see),
+                see.around.asides,
+                settings,
+            ))
             .push(colours(look, lang, &settings.colour, move |c| {
                 on(Msg::Colour(c))
             }))

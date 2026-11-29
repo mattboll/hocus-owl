@@ -243,6 +243,8 @@ pub struct Quote {
 
 #[derive(Debug, Clone)]
 pub enum Msg {
+    /// ✕ on the signature's block, or "Remettre la signature".
+    Signed,
     /// The composer opens on `Open`; one already open closes first, its
     /// draft kept.
     Open(Open),
@@ -434,6 +436,13 @@ pub struct Draft {
     cc_bcc: bool,
     pub subject: String,
     content: text_editor::Content,
+    /// The From address's signature goes under the text, as a block; ✕
+    /// leaves it out of this mail (richer-writing.md section 2.6).
+    pub signed: bool,
+    /// That signature, as its plain part carries it; empty for none.
+    pub signature: String,
+    /// ✕ was the last gesture: Ctrl+Z brings the signature back.
+    pub unsigned_last: bool,
     history: History,
     pub attachments: Vec<DraftFile>,
     pub quote: Option<Quote>,
@@ -756,6 +765,9 @@ impl Composing {
             typed: Default::default(),
             subject: fields.subject,
             content: text_editor::Content::with_text(&fields.text),
+            signed: fields.signed,
+            signature: answer.signature,
+            unsigned_last: false,
             history: History::default(),
             attachments: answer.attachments,
             quote: None,
@@ -977,8 +989,14 @@ impl Composer {
                 draft.end_typing();
                 draft.focused = None;
                 let edits = action.is_edit();
+                draft.unsigned_last &= !edits;
                 draft.history.perform(&mut draft.content, action);
                 if edits { draft.changed() } else { Task::none() }
+            }
+            Msg::Undo if draft.unsigned_last => {
+                draft.unsigned_last = false;
+                draft.signed = true;
+                draft.changed()
             }
             Msg::Undo => {
                 if draft.history.undo(&mut draft.content) {
@@ -1053,6 +1071,11 @@ impl Composer {
                 draft.end_typing();
                 draft.focused = None;
                 draft.subject = subject;
+                draft.changed()
+            }
+            Msg::Signed => {
+                draft.signed = !draft.signed;
+                draft.unsigned_last = !draft.signed;
                 draft.changed()
             }
             Msg::Quote => {
@@ -1346,6 +1369,7 @@ impl Draft {
             bcc: self.recipients[2].clone(),
             subject: self.subject.clone(),
             text: self.text(),
+            signed: self.signed,
         }
     }
 

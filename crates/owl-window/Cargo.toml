@@ -59,6 +59,11 @@ owl-query.workspace = true
 # of its own), and the bundled fonts it shares.
 owl-reader.workspace = true
 owl-store.workspace = true
+# A pasted signature cleaned before it is shown, what was removed said
+# (richer-writing.md section 2.4); the background process cleans it again.
+owl-sanitize.workspace = true
+# A signature's images given in pieces to the background process.
+base64.workspace = true
 owl-types.workspace = true
 owl-words.workspace = true
 # Remote images over https, after the user's gesture (reader/web.rs),

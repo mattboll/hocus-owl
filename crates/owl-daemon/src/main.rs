@@ -31,6 +31,9 @@ mod rights;
 mod servers;
 mod session;
 mod settings;
+// The import and the keeping wait for their requests on the link and the
+// settings sheet (#102's next lot); only the sending path uses them yet.
+mod signatures;
 mod signing;
 mod syncing;
 mod tray;

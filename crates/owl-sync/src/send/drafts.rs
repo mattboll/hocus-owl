@@ -591,10 +591,20 @@ fn msg_ids(value: &str) -> Vec<String> {
         .collect()
 }
 
-/// A version written elsewhere, read as the composer holds a draft.
+/// A version written elsewhere, read as the composer holds a draft: its
+/// signature block, found by Gmail's class in its HTML (ours too), is the
+/// block under the text again, never text (richer-writing.md section
+/// 2.6), so that reopening it never adds a second.
 fn fields_of(raw: &[u8]) -> DraftFields {
     let owl_mime::Parsed::Read(message) = owl_mime::parse(raw, 0) else {
         return DraftFields::default();
+    };
+    let text = message.visible_text.trim_end();
+    let signed = has_signature_block(raw);
+    let text = match (signed, text.rfind("\n-- \n")) {
+        (true, Some(at)) => text[..at].trim_end(),
+        (true, None) if text.starts_with("-- \n") => "",
+        _ => text,
     };
     let people = |role: owl_mime::Role| {
         message
@@ -612,8 +622,17 @@ fn fields_of(raw: &[u8]) -> DraftFields {
         cc: people(owl_mime::Role::Cc),
         bcc: people(owl_mime::Role::Bcc),
         subject: message.subject.clone(),
-        text: message.visible_text.trim_end().to_owned(),
+        text: text.to_owned(),
+        signed,
     }
+}
+
+/// Whether a message's HTML holds a signature block outside any quote,
+/// marked as Gmail marks it (ours too).
+fn has_signature_block(raw: &[u8]) -> bool {
+    owl_mime::display(raw)
+        .and_then(|d| d.html)
+        .is_some_and(|html| owl_sanitize::gmail_block(&html).is_some())
 }
 
 /// What reading a draft's base found, on the account's own session

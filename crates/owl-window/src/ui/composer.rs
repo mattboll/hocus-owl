@@ -292,6 +292,87 @@ pub fn quote_line<'a, Message: Clone + 'a>(
     .into()
 }
 
+/// The words of the signature's block.
+pub struct Signature<'a> {
+    pub heading: &'a str,
+    pub address: &'a str,
+    pub text: &'a str,
+    pub leave_out: &'a str,
+    pub back: &'a str,
+}
+
+/// The signature under the text (`.w10sb`, richer-writing.md section
+/// 2.6): "Signature", De's address, ✕ to leave it out of this mail, then
+/// the signature as sent, `drawn` by the reader with its images (its
+/// plain text until then); left out, only "Remettre la signature".
+pub fn signature_block<'a, Message: Clone + 'a>(
+    look: Look,
+    words: Signature<'_>,
+    drawn: Option<Element<'a, Message>>,
+    signed: bool,
+    toggle: Message,
+) -> Element<'a, Message> {
+    let t = look.t;
+    let accent = look.accent.text;
+    if !signed {
+        return container(
+            button(
+                text(words.back.to_owned())
+                    .size(12.5)
+                    .font(fonts::MANROPE_BOLD)
+                    .color(accent),
+            )
+            .padding(0)
+            .on_press(toggle)
+            .style(|_, _| button::Style::default()),
+        )
+        .padding([2, 16])
+        .into();
+    }
+    let (rim, faint, dim) = (t.rim, t.faint, t.dim);
+    let head = row![
+        text(words.heading.to_owned())
+            .size(11.5)
+            .font(fonts::MANROPE)
+            .color(faint),
+        text(words.address.to_owned())
+            .size(11.5)
+            .font(fonts::MANROPE_BOLD)
+            .color(t.text2),
+        iced::widget::Space::new().width(Length::Fill),
+        iced::widget::tooltip(
+            button(icon(Icon::X, 13.0, dim))
+                .padding(4)
+                .on_press(toggle)
+                .style(|_, _| button::Style::default()),
+            text(words.leave_out.to_owned()).size(12.0),
+            iced::widget::tooltip::Position::Top,
+        ),
+    ]
+    .spacing(8)
+    .align_y(Alignment::Center);
+    let body: Element<'a, Message> = match drawn {
+        Some(drawn) => drawn,
+        None => text(format!("-- \n{}", words.text))
+            .size(14.0)
+            .line_height(1.5)
+            .font(fonts::LITERATA)
+            .color(t.text2)
+            .into(),
+    };
+    container(column![head, body].spacing(6))
+        .padding([10, 14])
+        .style(move |_| container::Style {
+            border: Border {
+                color: rim,
+                width: 1.0,
+                radius: 10.0.into(),
+            },
+            ..container::Style::default()
+        })
+        .into()
+}
+
 /// The quote unfolded (`.c-qt`): its heading line, then its text, read
 /// only, under a rule at its left; pressed, it folds again.
 pub fn quote<'a, Message: Clone + 'a>(

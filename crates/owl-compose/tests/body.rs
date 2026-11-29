@@ -72,7 +72,7 @@ fn the_text_goes_as_typed_with_its_html_twin() {
 }
 
 #[test]
-fn mixed_and_related_around_the_text() {
+fn mixed_around_the_text_related_around_its_html() {
     let mut d = draft();
     d.attachments = vec![
         Attachment {
@@ -118,9 +118,9 @@ fn mixed_and_related_around_the_text() {
         kinds,
         [
             "multipart/mixed",
-            "multipart/related",
             "multipart/alternative",
             "text/plain",
+            "multipart/related",
             "text/html",
             "image/png",
             "application/pdf",

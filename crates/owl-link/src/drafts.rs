@@ -24,6 +24,11 @@ pub struct DraftFieldsLine {
     pub subject: String,
     #[serde(default)]
     pub text: String,
+    /// The From address's signature goes under the text as a block
+    /// (richer-writing.md section 2.6); `false` once the user left it out
+    /// of this mail.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub signed: bool,
 }
 
 /// A file of a draft, its bytes in the store.
@@ -70,6 +75,11 @@ pub struct DraftAnswer {
     /// (writing.md, section 3). Not kept: a draft opened again has none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub why: Vec<ReplyWhy>,
+    /// The From address's signature as its plain part carries it: the
+    /// composer's block under the text while `signed` (richer-writing.md
+    /// section 2.6).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub signature: String,
 }
 
 /// `draft_save`'s, `draft_detach`'s and `draft_close`'s answer: the draft

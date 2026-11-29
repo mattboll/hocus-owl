@@ -4163,6 +4163,7 @@ async fn drafts_on_the_server() {
                     bcc: Vec::new(),
                     subject: subject.clone(),
                     text: theirs.clone(),
+                    signed: false,
                 },
                 saved_at: at("2026-11-26T07:49:00Z"),
                 words: theirs.split_whitespace().count() as u32,
@@ -4221,6 +4222,171 @@ async fn drafts_on_the_server() {
                 look,
                 window.view(),
             );
+        }
+    }
+}
+
+/// S42, "Ta signature de Gmail" (richer-writing.md section 2): the writing
+/// settings with a kept signature and its logo, the preview in the other
+/// theme and as plain text; what Gmail's sent mail gave, its image named;
+/// pasted HTML with what was removed; a new message with the block under
+/// the text. The reader process draws each; nothing is fetched.
+#[tokio::test]
+#[ignore = "the maintainer's screenshots: OWL_SHOTS=<folder> … --run-ignored only"]
+async fn the_signature() {
+    use std::sync::Arc;
+
+    use iced::widget::text_editor::{Action, Edit};
+    use owl_link::{FoundSignature, GmailSignatureAnswer, SignatureRemote, SignatureRemoved};
+    use owl_window::composer::{self, Open};
+    use owl_window::reader::aside::Where;
+    use owl_window::sheets::settings::{Msg as SettingsMsg, SigMsg};
+    use owl_window::sheets::{Answer, Msg};
+
+    use crate::common::{FakeDaemon, new_draft, world_boot};
+    use crate::driven::Driven;
+    use crate::reader::{picture, reader_desktop};
+
+    let dir = shots();
+    let size = (1280.0, 800.0);
+    let address = "alex.martin@ondine.example";
+    let table = |logo: &str| {
+        format!(
+            "<table><tr><td style=\"padding-right:12px\"><img src=\"{logo}\" alt=\"Ondine\" width=\"46\" height=\"46\"></td>\
+             <td><b>Alex Martin</b><br><span style=\"color:#6B7385\">Directeur technique · Ondine, studio web</span><br>\
+             <a href=\"https://ondine.example\">ondine.example</a> · 01 23 45 67 89</td></tr></table>"
+        )
+    };
+    let plain = "Alex Martin\nDirecteur technique · Ondine, studio web\n[Ondine]\nondine.example <https://ondine.example>\n01 23 45 67 89";
+    for scheme in [Scheme::Light, Scheme::Dark] {
+        for lang in Lang::ALL {
+            let suffix = format!("{}-{}", scheme_name(scheme), lang.code());
+            let bench = Bench::new();
+            bench.configure_world();
+            bench.seed_world("travail", address);
+            // Kept as the background process keeps it: the HTML naming
+            // its image by `cid:`, the image beside.
+            let kept = owl_store::signature_dir(&bench.paths.store_dir(&id("travail")), address);
+            std::fs::create_dir_all(&kept).unwrap();
+            std::fs::write(kept.join("logo.png"), picture(46, 46)).unwrap();
+            std::fs::write(kept.join(owl_store::SIGNATURE_HTML), table("cid:logo.png")).unwrap();
+            let fake = FakeDaemon::start(&bench, vec![(id("travail"), up_to_date())]);
+            let (desktop, _started, web) = reader_desktop(&bench);
+            let boot = world_boot(&bench, "travail", lang, desktop);
+            let mut w = Driven::boot(&bench, Some(&bench.paths.socket()), boot);
+            w.update(Message::Scheme(scheme));
+            w.update(Message::Reader(owl_window::reader::Msg::Scale(2.0)));
+            w.update(Message::Link(LinkEvent::Event(Box::new(accounts(
+                "#8FB3FF",
+            )))));
+            w.until("a reader", |w| w.reader().pid().is_some()).await;
+            let look = w.window.look();
+            let shot = |w: &Driven, name: &str| {
+                shoot(
+                    &dir,
+                    &format!("signature-{name}-{suffix}"),
+                    size,
+                    look,
+                    w.window.view(),
+                );
+            };
+            let sig = |m: SigMsg| Message::Sheet(Msg::Settings(SettingsMsg::Sig(m)));
+            let drawn = |w: &Window| w.reader().asides().ready(Where::Settings);
+            let (other, back) = match scheme {
+                Scheme::Light => (owl_reader::Theme::Dark, owl_reader::Theme::Light),
+                Scheme::Dark => (owl_reader::Theme::Light, owl_reader::Theme::Dark),
+            };
+
+            w.update(Message::Sheet(Msg::OpenSettings(id("travail"))));
+            w.until("the kept signature drawn", drawn).await;
+            shot(&w, "kept");
+
+            w.update(sig(SigMsg::Theme(other)));
+            w.update(sig(SigMsg::Plain));
+            w.until("drawn in the other theme", drawn).await;
+            shot(&w, "other-theme");
+            w.update(sig(SigMsg::Plain));
+            w.update(sig(SigMsg::Theme(back)));
+
+            // "Reprendre ta signature de Gmail": the fake knows nothing of
+            // it; what the background process would find is given.
+            w.update(sig(SigMsg::FromGmail));
+            w.until("the fake's answer", |w| {
+                w.sheets().settings().is_some_and(|s| !s.sig_looking())
+            })
+            .await;
+            let logo = "https://lh3.googleusercontent.com/a/logo-ondine.png";
+            let found = GmailSignatureAnswer {
+                found: Some(FoundSignature {
+                    html: table(logo),
+                    removed: SignatureRemoved::default(),
+                    remote: vec![SignatureRemote {
+                        url: logo.to_owned(),
+                        name: "logo-ondine.png".to_owned(),
+                        host: "googleusercontent.com".to_owned(),
+                    }],
+                    date: 1_795_689_600,
+                    to: Some("Gérard Lenoir".to_owned()),
+                    next: 1,
+                    plain: plain.to_owned(),
+                }),
+                looked_at: 200,
+            };
+            let msg = w
+                .window
+                .sheets()
+                .answering(Answer::GmailSignature(Ok(found)));
+            w.update(Message::Sheet(msg));
+            w.until("what Gmail gave drawn", drawn).await;
+            shot(&w, "gmail");
+            assert!(web.asked().is_empty(), "nothing fetched before La garder");
+
+            // Pasted HTML: a script, a form, an event attribute removed and
+            // said; the remote banner named.
+            w.update(Message::Sheet(Msg::Settings(SettingsMsg::Back)));
+            w.update(sig(SigMsg::Html));
+            let pasted = "<div><b style=\"color:#2F6FEB\">Alex Martin</b> — Ondine, studio web<br>\n\
+                <span style=\"color:#6B7385\">Studio web à Nantes</span><br>\n\
+                <a href=\"https://ondine.example/contact\" onclick=\"track()\">ondine.example/contact</a></div>\n\
+                <script src=\"https://t.example/sig.js\"></script>\n\
+                <form action=\"https://t.example/rdv\"><input name=\"mail\"></form>\n\
+                <img src=\"https://cdn.example/banniere.png\" alt=\"Ondine\">";
+            w.update(sig(SigMsg::Paste(Action::Edit(Edit::Paste(Arc::new(
+                pasted.to_owned(),
+            ))))));
+            w.until("the paste drawn", drawn).await;
+            shot(&w, "pasted");
+            w.update(Message::Sheet(Msg::Settings(SettingsMsg::Back)));
+            w.update(Message::Sheet(Msg::Close));
+
+            // A new message: the block under the text, as the reader draws it.
+            let mut draft = new_draft(owl_types::DraftMode::New);
+            draft.fields.signed = true;
+            draft.fields.to = vec![owl_link::Person {
+                name: Some("Claire Dumas".to_owned()),
+                address: "claire.dumas@ondine.example".to_owned(),
+            }];
+            draft.fields.subject = say(lang, "Atelier de lancement", "Kick-off workshop");
+            draft.fields.text = say(
+                lang,
+                "Bonjour Claire,\n\nJe te propose l'atelier de lancement mardi à 10 h, dans nos locaux.\n",
+                "Hello Claire,\n\nHow about the kick-off workshop on Tuesday at 10, at our office?\n",
+            );
+            draft.signature = plain.to_owned();
+            fake.open_as(draft);
+            w.update(Message::Composer(composer::Msg::Open(Open::new(id(
+                "travail",
+            )))));
+            w.until("the block drawn", |w| {
+                w.reader().asides().ready(Where::Composer)
+            })
+            .await;
+            shot(&w, "composer");
+            // ✕ leaves it out; Ctrl+Z brings it back.
+            w.update(Message::Composer(composer::Msg::Signed));
+            assert!(!w.window.composer().draft().unwrap().signed);
+            w.update(Message::Composer(composer::Msg::Undo));
+            assert!(w.window.composer().draft().unwrap().signed);
         }
     }
 }

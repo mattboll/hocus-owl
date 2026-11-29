@@ -11,12 +11,13 @@ mod described;
 mod keys;
 mod linked;
 mod moving;
+mod signing;
 mod triaging;
 mod upgrading;
 mod view;
 mod writing;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use iced::{Size, Subscription, Task};
@@ -189,6 +190,13 @@ pub enum Message {
     LinkSeen,
     /// A key a composer open takes first, and what it does without it.
     ComposerKey(composer::Key, Option<Box<Message>>),
+    /// An address's signature as kept, read for the composer's block:
+    /// none for a text one.
+    SignatureRead(
+        AccountId,
+        String,
+        Option<std::sync::Arc<owl_store::KeptSignature>>,
+    ),
 }
 
 /// What a writing key opens (writing.md, section 8).
@@ -279,6 +287,11 @@ pub struct Window {
     bad_link: bool,
     /// What a key the composer was given does if it does not take it.
     beside_composer: Option<Message>,
+    /// The signatures kept, by account and address, read for the
+    /// composer's block; `None` for a text one.
+    signatures: HashMap<(AccountId, String), Option<std::sync::Arc<owl_store::KeptSignature>>>,
+    /// Those being read.
+    signatures_asked: HashSet<(AccountId, String)>,
     /// The clock motion runs on.
     pace: Pace,
     /// The desktop's reduced motion, once it said (opening.md, section
@@ -347,6 +360,8 @@ impl Window {
             start_mailto: boot.restart.mailto,
             bad_link: false,
             beside_composer: None,
+            signatures: HashMap::new(),
+            signatures_asked: HashSet::new(),
             pace: Pace::system(),
             reduced: None,
             sheet_shown: false,
@@ -546,6 +561,7 @@ impl Window {
             self.send_opening(),
             self.tell_state(),
             self.upgrade_due(),
+            self.draw_signatures(),
         ]);
         self.follow_foot();
         self.describe();
@@ -633,6 +649,9 @@ impl Window {
             }
             Message::Composer(msg) => self.on_composer(msg),
             Message::ComposerKey(key, otherwise) => self.composer_key(key, otherwise.map(|m| *m)),
+            Message::SignatureRead(account, address, kept) => {
+                self.signature_read(account, address, kept)
+            }
             // A mail's `mailto:` link writes from the mail's account, unless
             // it is a kept copy.
             Message::Reader(reader::Msg::Compose(msg)) => match *msg {
@@ -1092,6 +1111,11 @@ impl Window {
     /// A sheet's message; the account and the list it names shown once
     /// it closes. The last account removed: the first-start sheet.
     fn sheet(&mut self, msg: sheets::Msg) -> Task<Message> {
+        if let sheets::Msg::Answer(_, answer) = &msg
+            && matches!(**answer, sheets::Answer::SignatureKept(Ok(_)))
+        {
+            self.signatures_changed();
+        }
         let settings = self.sheets.settings().is_some();
         let (sheets, ctx) = self.sheets_with_ctx();
         let (task, show) = sheets.update(msg, &ctx);
@@ -1156,6 +1180,7 @@ impl Window {
             agents_on: self.agents_on,
             still: self.still(),
             pose: self.sheet_pose(),
+            asides: self.reader.asides(),
         }
     }
 

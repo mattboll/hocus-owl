@@ -11,6 +11,7 @@
 //! (CONT-07). Every read, every file and every fetch runs off the loop;
 //! its result comes back as a [`Msg`].
 
+pub mod aside;
 mod described;
 pub mod files;
 mod flow;
@@ -379,6 +380,8 @@ pub struct Reader {
     tiles_bytes: usize,
     /// A search's result found in an attachment's text: its excerpt.
     found: Option<Excerpt>,
+    /// The signatures it draws beside the mails.
+    asides: aside::Asides,
 }
 
 /// What the reader needs of the window when it changes.
@@ -410,6 +413,7 @@ impl Reader {
             reveal: None,
             tiles_bytes: 0,
             found: None,
+            asides: aside::Asides::default(),
         }
     }
 
@@ -900,11 +904,16 @@ impl Reader {
                 for message in waiting {
                     self.load(message);
                 }
+                self.asides_ready();
                 Task::none()
             }
-            Hosted::Event(event) => self.event(*event),
+            Hosted::Event(event) => match self.aside_event(*event) {
+                Some(event) => self.event(event),
+                None => Task::none(),
+            },
             Hosted::Gone => {
                 self.process = Process::Down;
+                self.asides_gone();
                 self.hover = None;
                 self.focus = None;
                 self.pressed = None;

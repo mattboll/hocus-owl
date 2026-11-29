@@ -19,6 +19,7 @@ mod outbox;
 mod prune;
 mod reading;
 mod session;
+mod signatures;
 mod signin;
 mod status;
 mod sync;
