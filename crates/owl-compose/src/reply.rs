@@ -106,6 +106,7 @@ pub fn reply(
         bcc: vec![],
         subject: owl_types::subject::answer("Re: ", &read.subject),
         text: String::new(),
+        signature: None,
         quote: Some(read.quote(Heading::Reply)),
         in_reply_to: read.message_id.clone(),
         references: trimmed(references),

@@ -924,6 +924,7 @@ fn composed(
         bcc: mailboxes(&draft.fields.bcc),
         subject: draft.fields.subject.clone(),
         text: draft.fields.text.clone(),
+        signature: None,
         quote,
         in_reply_to: draft.in_reply_to.clone(),
         references: draft.references.clone(),

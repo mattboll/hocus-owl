@@ -330,6 +330,7 @@ pub(super) async fn envoyer(
 ) -> Sent {
     let me = Mailbox::new(None, address);
     let draft = owl_compose::Draft {
+        signature: None,
         from: me.clone(),
         to: if letter.to { vec![me.clone()] } else { vec![] },
         cc: Vec::new(),
@@ -464,6 +465,7 @@ fn the_harness_refuses_any_other_recipient() {
     let me = Mailbox::new(None, account);
     let other = Mailbox::new(None, "someone@example.com");
     let draft = |to: Vec<Mailbox>, cc: Vec<Mailbox>, bcc: Vec<Mailbox>| owl_compose::Draft {
+        signature: None,
         from: me.clone(),
         to,
         cc,

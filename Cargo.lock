@@ -4469,6 +4469,7 @@ version = "0.1.0"
 dependencies = [
  "ammonia",
  "cssparser",
+ "html5ever",
 ]
 
 [[package]]
