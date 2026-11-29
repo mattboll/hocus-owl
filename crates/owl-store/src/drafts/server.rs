@@ -392,7 +392,10 @@ impl Store {
     /// What an upload record appends, and what the sender reads first.
     /// `None` when its draft is gone from the live ones (sent, discarded,
     /// in conflict): nothing to send. An undone discard's upload takes
-    /// the newest version again.
+    /// the newest version again. An agent's `create_draft` and
+    /// `update_draft` hold no version: they end with nothing sent, and
+    /// the draft, changed since its base, is built and uploaded as any
+    /// other (never an older version again in its place).
     pub fn draft_upload(&mut self, record: RecordId) -> Result<Option<Upload>, DraftError> {
         let err = StoreError::sqlite;
         let Some(draft) = draft_of_record(&self.db, record)? else {
@@ -415,8 +418,16 @@ impl Store {
             )
             .optional()
             .map_err(err("reading an upload's version"))?;
+        let kind: String = tx
+            .query_row(
+                "SELECT kind FROM journal WHERE id = ?1",
+                params![record.0],
+                |r| r.get(0),
+            )
+            .map_err(err("reading an upload's kind"))?;
         let (number, message_id, blob) = match mine {
             Some(found) => found,
+            None if kind != GestureKind::SaveDraft.name() => return Ok(None),
             None => {
                 let newest: Option<(String, String, i64, i64)> = tx
                     .query_row(

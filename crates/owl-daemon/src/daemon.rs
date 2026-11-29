@@ -128,6 +128,8 @@ pub struct Daemon {
     /// What the reading requests keep: each agent's pace, the last
     /// attachments' texts.
     pub(crate) reading: Reading,
+    /// The files agents are giving for their drafts, by connection.
+    pub(crate) staged: Mutex<crate::drafts::Staged>,
     /// One attachments' worker at a time, the queue's or a reader's.
     pub(crate) worker: tokio::sync::Mutex<()>,
     /// A window said its reader runs without namespaces of its own: the
@@ -177,6 +179,7 @@ impl Daemon {
             goa_found,
             spawner,
             reading: Reading::default(),
+            staged: Mutex::default(),
             worker: tokio::sync::Mutex::new(()),
             reader_refused: Mutex::new(None),
             waits: crate::signing::Waits::default(),
@@ -787,7 +790,7 @@ impl Daemon {
         Some(Allowed {
             name: settings.name.clone(),
             agents_on: config.agents.on,
-            agents_do: crate::rights::in_effect(settings.agents_do),
+            agents_do: settings.agents_do,
             agents_read: owl_sync::apart::audience(Origin::Mcp, settings),
         })
     }
@@ -986,6 +989,14 @@ pub(crate) fn paused_words(pause: Pause) -> &'static str {
         Pause::DiskError => owl_words::status::DISK_ERROR,
     };
     words.get(owl_words::Lang::English)
+}
+
+impl Daemon {
+    /// Each agent's pace, across every account: a draft's job takes from
+    /// it as a gesture's does.
+    pub(crate) fn pace(&self) -> Arc<Mutex<Pace>> {
+        Arc::clone(&self.pace)
+    }
 }
 
 pub(crate) fn who(peer: &Peer) -> Who {
@@ -1314,6 +1325,63 @@ impl Handler for Link {
                 draft,
                 choice,
             } => crate::drafts::draft_choose(daemon, peer, &account, draft, choice).await,
+            Request::DraftAttachBytes {
+                account,
+                name,
+                mime_type,
+                staged,
+                piece,
+                last,
+            } => {
+                let piece = crate::drafts::Piece {
+                    name,
+                    mime_type,
+                    staged,
+                    piece,
+                    last,
+                };
+                crate::drafts::draft_attach_bytes(daemon, peer, &account, piece).await
+            }
+            Request::CreateDraft {
+                account,
+                conversation,
+                reply_all,
+                to,
+                cc,
+                subject,
+                text,
+                attachments,
+            } => {
+                let asked = crate::drafts::Creating {
+                    conversation,
+                    reply_all,
+                    to,
+                    cc,
+                    subject,
+                    text,
+                    attachments,
+                };
+                crate::drafts::create_draft(daemon, peer, &account, asked).await
+            }
+            Request::UpdateDraft {
+                account,
+                draft,
+                to,
+                cc,
+                subject,
+                text,
+                attachments,
+            } => {
+                let asked = crate::drafts::Updating {
+                    draft,
+                    to,
+                    cc,
+                    subject,
+                    text,
+                    attachments,
+                };
+                crate::drafts::update_draft(daemon, peer, &account, asked).await
+            }
             Request::Send { account, draft } => {
                 crate::drafts::send(daemon, peer, &account, draft).await
             }

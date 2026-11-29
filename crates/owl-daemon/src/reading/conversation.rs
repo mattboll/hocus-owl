@@ -5,11 +5,11 @@ use std::sync::Arc;
 
 use owl_config::Provider;
 use owl_link::{
-    Authentication, ConversationAnswer, HIDDEN_WARNING, Hidden, LinkAnswer, MessageAnswer,
-    MessageStub, NOTE, Problem, Provenance, TextCut, WholeMessage,
+    Authentication, ConversationAnswer, ConversationDraft, HIDDEN_WARNING, Hidden, LinkAnswer,
+    MessageAnswer, MessageStub, NOTE, Problem, Provenance, TextCut, WholeMessage,
 };
-use owl_store::{ConversationId, MessageRead, MessageState, ReadError, Reader};
-use owl_types::{AgentName, LocalId};
+use owl_store::{ConversationId, DraftRef, MessageRead, MessageState, ReadError, Reader};
+use owl_types::{Actor, AgentName, LocalId};
 
 use super::attachments::brief;
 use super::{
@@ -108,8 +108,12 @@ async fn read_conversation_once(
             set_apart: read.set_apart,
             words: read.set_apart.then(|| set_apart_words(target.name())),
             messages: Vec::new(),
+            drafts: Vec::new(),
             next_cursor: None,
         };
+        if place.is_none() && !read.set_apart {
+            answer.drafts = drafts_of(&reader, &target, id)?;
+        }
         let mut bytes = 0;
         let mut offset = place
             .filter(|p| {
@@ -178,6 +182,62 @@ async fn read_conversation_once(
         Ok(Read::Answer(answer))
     })
     .await
+}
+
+/// The conversation's drafts (writing.md, section 7): ours whole, one
+/// written elsewhere as its row says it. A draft whose text trips a rule
+/// set apart is left out.
+fn drafts_of(
+    reader: &Reader,
+    target: &Target,
+    id: ConversationId,
+) -> Result<Vec<ConversationDraft>, Problem> {
+    let rows = reader
+        .conversation_drafts(id)
+        .map_err(|e| store_problem(target.name(), e))?;
+    let mut drafts = Vec::with_capacity(rows.len());
+    for row in rows {
+        let people = |list: Vec<owl_store::Person>| list.into_iter().map(person).collect();
+        let shown = match row.draft {
+            DraftRef::Ours(d) => {
+                let Some(draft) = reader
+                    .draft(d)
+                    .map_err(|e| store_problem(target.name(), e))?
+                else {
+                    continue;
+                };
+                ConversationDraft {
+                    draft: format!("d{}", d.0),
+                    by: match &draft.origin {
+                        Actor::User => "you".to_owned(),
+                        Actor::Agent(name) => format!("agent:{name}"),
+                    },
+                    edited_by_user: draft.edited_by_user,
+                    to: people(draft.fields.to),
+                    cc: people(draft.fields.cc),
+                    subject: draft.fields.subject,
+                    attachments: draft.attachments.into_iter().map(|a| a.name).collect(),
+                    text: draft.fields.text,
+                }
+            }
+            DraftRef::Elsewhere(m) => ConversationDraft {
+                draft: format!("m{}", m.0),
+                by: "elsewhere".to_owned(),
+                edited_by_user: false,
+                to: people(row.to),
+                cc: Vec::new(),
+                subject: row.subject,
+                attachments: Vec::new(),
+                text: row.start,
+            },
+        };
+        let hit =
+            owl_sync::apart::counted(&target.audience, owl_sync::apart::outgoing(&shown.text));
+        if hit == 0 {
+            drafts.push(shown);
+        }
+    }
+    Ok(drafts)
 }
 
 /// What a message's file says, or why it says nothing.

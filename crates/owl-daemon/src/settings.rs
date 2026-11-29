@@ -60,11 +60,6 @@ pub(crate) async fn set_account(
         // Tried, then kept, before the rest: a refusal keeps nothing.
         crate::servers::set_servers(daemon, peer, id, change.servers).await?;
     }
-    if change.agents_do == Some(AgentsDo::Drafts) {
-        return Err(bad(
-            "Agents do not prepare drafts in this version: they read only, or also tidy.",
-        ));
-    }
     let archive_folder = change
         .archive_folder
         .as_deref()

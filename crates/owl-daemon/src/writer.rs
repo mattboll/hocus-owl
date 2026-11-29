@@ -61,7 +61,7 @@ pub struct Allowed {
 pub type Settings = Box<dyn Fn() -> Allowed + Send>;
 
 /// [`Settings`] read inside the record's transaction.
-struct Now<'a>(&'a Settings);
+pub(crate) struct Now<'a>(pub(crate) &'a Settings);
 
 impl CurrentRights for Now<'_> {
     fn with<T>(&self, f: impl FnOnce(&Rights<'_>) -> T) -> T {

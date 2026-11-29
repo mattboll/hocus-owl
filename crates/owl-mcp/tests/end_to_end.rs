@@ -224,9 +224,10 @@ async fn the_secretary_reads_what_the_user_lets_it_and_changes_nothing() {
     let mcp = start_mcp(&bench).await;
 
     // Travail's "do" right is read only: the seven reading tools answer,
-    // the nine tidying ones are refused (`tidy` holds their acts).
+    // the nine tidying ones and the two drafting ones are refused (`tidy`
+    // and `drafts` hold their acts).
     let tools = mcp.client().list_all_tools().await.unwrap();
-    assert_eq!(tools.len(), 16);
+    assert_eq!(tools.len(), 18);
     assert_eq!(
         tools
             .iter()

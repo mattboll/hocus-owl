@@ -1,6 +1,5 @@
 //! The composer's requests and the outbox's (writing.md, sections 4, 6 and
-//! 12), under the MVP cut: drafts stay on this computer, only a Gmail
-//! account sends, agents write no draft. A draft opened is resolved by
+//! 12); agents' drafts are [`agents`]'. A draft opened is resolved by
 //! `owl-compose` from the message answered; Envoyer builds the exact bytes
 //! and holds them in the outbox, the window's alone; the outbox's sender
 //! (owl-sync) takes them from there. The store keeps the rules (a draft's
@@ -30,11 +29,17 @@ use serde_json::Value;
 
 use crate::code;
 use crate::daemon::{Daemon, answer, read, stopping, who};
+
+mod agents;
+
 use crate::reading::{person, utc};
 use crate::writer::Writer;
+pub(crate) use agents::{
+    Creating, Piece, Staged, Updating, create_draft, draft_attach_bytes, update_draft,
+};
 
-const AGENTS_NO: &str =
-    "Agents do not write drafts in this version of Hocus Owl: through MCP they read and tidy.";
+const AGENTS_NO: &str = "Agents prepare drafts with create_draft and update_draft only: the \
+    composer, sending and discarding are the user's.";
 /// A file attached at most: Gmail takes no message larger (CONT-27), and
 /// the background process holds the file whole while it copies it.
 const MOST_ATTACHED: u64 = Limits::GMAIL.size;
@@ -44,7 +49,7 @@ pub(crate) fn hold_ms() -> u64 {
     u64::try_from(owl_sync::Schedule::default().hold.as_millis()).unwrap_or(u64::MAX)
 }
 
-/// The user's programs only: an MCP server writes no draft (the MVP cut).
+/// The user's programs only: an agent's drafts are [`agents`]'.
 fn not_an_agent(peer: &Peer) -> Result<(), Problem> {
     crate::daemon::only_the_user(peer, AGENTS_NO)
 }

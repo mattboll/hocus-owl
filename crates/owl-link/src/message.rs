@@ -515,6 +515,63 @@ pub enum Request {
         draft: DraftId,
         choice: crate::DraftChoice,
     },
+    /// An agent's file for its draft (writing.md, section 7), a piece of
+    /// at most 512 KiB at a time, in base64; 10 MB at most. Kept in the
+    /// background process's memory for this connection until
+    /// `create_draft` or `update_draft` names it; `staged` left out on
+    /// the first piece. `mcp` connections only:
+    /// [`StagedAnswer`](crate::StagedAnswer).
+    DraftAttachBytes {
+        account: AccountId,
+        name: String,
+        #[serde(rename = "type", default, skip_serializing_if = "Option::is_none")]
+        mime_type: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        staged: Option<u64>,
+        piece: String,
+        #[serde(default)]
+        last: bool,
+    },
+    /// An agent's new draft (writing.md, section 7): a reply in
+    /// `conversation`, its recipients resolved as the user's would be
+    /// (`cc` added to them), or a new message to `to`. One `create_draft`
+    /// record, which Annuler removes. `mcp` connections only:
+    /// [`AgentDraftAnswer`](crate::AgentDraftAnswer).
+    CreateDraft {
+        account: AccountId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        conversation: Option<ConversationId>,
+        #[serde(default)]
+        reply_all: bool,
+        #[serde(default)]
+        to: Vec<String>,
+        #[serde(default)]
+        cc: Vec<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        subject: Option<String>,
+        #[serde(default)]
+        text: String,
+        #[serde(default)]
+        attachments: Vec<crate::AgentAttachment>,
+    },
+    /// What an agent gives of its own draft replaced, while the user has
+    /// not taken it over; `attachments` replaces the list. One
+    /// `update_draft` record. `mcp` connections only:
+    /// [`AgentDraftAnswer`](crate::AgentDraftAnswer).
+    UpdateDraft {
+        account: AccountId,
+        draft: DraftId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        to: Option<Vec<String>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cc: Option<Vec<String>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        subject: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        text: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        attachments: Option<Vec<crate::AgentAttachment>>,
+    },
     /// Envoyer: the draft as saved, built and held in the outbox. The
     /// window's alone, and nothing else sends:
     /// [`SendAnswer`](crate::SendAnswer).

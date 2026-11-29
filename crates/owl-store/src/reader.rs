@@ -263,6 +263,15 @@ impl Reader {
         crate::drafts::drafts(&self.db, None)
     }
 
+    /// A conversation's drafts, ours not ended and those written
+    /// elsewhere: what `read_conversation` tells an agent of them.
+    pub fn conversation_drafts(
+        &self,
+        conversation: owl_types::ConversationId,
+    ) -> Result<Vec<crate::DraftRow>, StoreError> {
+        crate::drafts::drafts(&self.db, Some(conversation))
+    }
+
     /// The outbox's entries still going: its bar, Boîte d'envoi, and "Ta
     /// réponse · <état>" in their conversations.
     pub fn outbox(&self) -> Result<Vec<crate::OutboxEntry>, StoreError> {

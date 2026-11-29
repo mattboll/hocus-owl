@@ -996,10 +996,8 @@ only). The undo delay is not a setting (10 seconds, confirmed).
 As built (MVP, 2026-11-23: drafts stay here, Gmail sends, agents write
 no draft):
 
-- Not built: `draft_attach_bytes`, `draft_attach_mail`, `draft_resolve`,
-  `mailto`, `set_account`'s
-  `smtp` (Sprint 9's servers take its place), the agents' drafts in
-  `undo`. `display-name` (empty: the address alone in `From`) and
+- Not built: `draft_resolve`, `mailto`, `set_account`'s `smtp`
+  (Sprint 9's servers take its place). `display-name` (empty: the address alone in `From`) and
   `signature` join the configuration (Sprint 10, #151): the signature is
   kept trimmed, a `-- ` typed above it left out, 20 lines and 2,000
   characters at most; the background process puts it under a draft's
@@ -1007,9 +1005,23 @@ no draft):
   when it opens one again. The settings sheet shows "Nom affiché" and
   "Signature" under the account's name; both are sent on Enter (the
   name) or as the sheet closes, one request after the other.
-- **Who**: an `mcp` hello is refused every draft request and `outbox`
-  (`not_allowed`: agents' drafts are deferred); `draft_discard`, `send`
-  and `outbox`'s `resend` need a `window` hello; the CLI does the rest.
+- **Who**: an `mcp` hello is refused every draft request but its own
+  three, and `outbox` (`not_allowed`); `draft_discard`, `send` and
+  `outbox`'s `resend` need a `window` hello; the CLI does the rest.
+- **Agents' drafts** (Sprint 10, #113): `create_draft {account,
+  conversation?, reply_all, to, cc, subject?, text, attachments}` and
+  `update_draft {account, draft, to?, cc?, subject?, text?,
+  attachments?}`, `mcp` hellos only, take the place of `draft_open` and
+  `draft_save` for an agent: one request, one record, checked whole
+  before anything is written. `draft_attach_bytes {account, name,
+  type?, staged?, piece, last}` names no draft: the pieces are kept in
+  the background process's memory for the connection (10 minutes at
+  most, 30 MB a connection) until a draft's request names the file,
+  `{"staged": n}`; an attachment of the mail is `{"attachment": id}` in
+  the same list (`draft_attach_mail` is not a request of its own). So a
+  refused file, or a draft over the server's limit, writes nothing. An
+  agent's record holds no version: it ends with nothing sent, and the
+  drafts' pass builds and uploads the draft as any other.
 - `draft_open` also takes `draft` (a draft opened again: Brouillons, its
   row's chip). A reply or a forward names its `conversation`; the message
   answered is `message`, else the conversation's newest not from the
