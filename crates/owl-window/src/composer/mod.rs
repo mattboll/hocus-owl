@@ -13,6 +13,7 @@
 //! screen readers in [`described`].
 
 mod described;
+mod elsewhere;
 mod view;
 
 pub use view::Cx;
@@ -311,6 +312,19 @@ pub enum Msg {
     },
     /// The background process told a draft changed.
     Changed(owl_link::DraftEvent),
+    /// What the store says of the draft's server side.
+    Server {
+        draft: i64,
+        server: Box<owl_store::DraftServer>,
+    },
+    /// An answer to the conflict sheet, or to "supprimé ou envoyé
+    /// ailleurs" (writing.md, section 4).
+    Choose(owl_link::DraftChoice),
+    Answered {
+        draft: i64,
+        choice: owl_link::DraftChoice,
+        answer: Result<DraftSavedAnswer, Problem>,
+    },
     /// De's choice, for a link from the desktop: its menu opened or closed.
     FromMenu,
     /// Another account chosen there: the untouched draft discarded, the
@@ -424,6 +438,14 @@ pub struct Draft {
     /// Where Tab last brought the focus: a button's focus is ours, a
     /// field's iced's (this then says where it was sent).
     focused: Option<Spot>,
+    /// Its life here: a conflict, or gone elsewhere, asks.
+    pub state: owl_types::DraftState,
+    /// Where it stands with the server, as the store says.
+    server: owl_store::DraftServer,
+    /// The version taken from elsewhere the composer shows.
+    taken_shown: Option<u32>,
+    /// An answer to the conflict or to the gone question is going.
+    answering: bool,
 }
 
 /// The attachment check's question, for a draft.
@@ -517,6 +539,13 @@ impl Composing {
         }
     }
 
+    /// The draft open changed here and elsewhere: the conflict sheet asks.
+    pub fn conflicted(&self) -> bool {
+        self.draft().is_some_and(|d| {
+            d.state == owl_types::DraftState::Conflict && d.server.elsewhere.is_some()
+        })
+    }
+
     /// The draft open, when there is one.
     pub fn draft(&self) -> Option<&Draft> {
         self.composer.as_ref()?.draft.as_ref()
@@ -541,6 +570,15 @@ impl Composing {
                 (Task::none(), Some(told))
             }
             Msg::Sent { draft, answer } => self.sent(draft, answer, cx),
+            // "Le laisser": the draft ends here, its versions kept.
+            Msg::Answered {
+                draft,
+                choice: owl_link::DraftChoice::LeaveGone,
+                answer: Ok(_),
+            } if self.draft().is_some_and(|d| d.id.0 == draft) => {
+                self.composer = None;
+                (Task::none(), None)
+            }
             Msg::From(account) => self.from(account, cx),
             Msg::Dropped(answer) => {
                 if let Err(problem) = answer {
@@ -692,6 +730,10 @@ impl Composing {
             lock: Arc::new(tokio::sync::Mutex::new(())),
             link,
             focused: None,
+            state: answer.state,
+            server: owl_store::DraftServer::default(),
+            taken_shown: None,
+            answering: false,
         };
         // A new message starts at its recipients, an answer at its text.
         let focus = if draft.mode == DraftMode::New && draft.recipients[0].is_empty() {
@@ -700,9 +742,10 @@ impl Composing {
             text_id()
         };
         let read = read(cx.store, &draft);
+        let server = elsewhere::read_server(cx.store, draft.id);
         composer.draft = Some(draft);
         (
-            Task::batch([read, iced::widget::operation::focus(focus)]),
+            Task::batch([read, server, iced::widget::operation::focus(focus)]),
             None,
         )
     }
@@ -1082,8 +1125,19 @@ impl Composer {
             Msg::Send => draft.send(&account, cx),
             Msg::Changed(event) if event.draft == draft.id.0 && event.account == account => {
                 draft.saved_at = event.saved_at;
+                draft.state = event.state;
+                elsewhere::read_server(cx.store, draft.id)
+            }
+            Msg::Server { draft: id, server } if id == draft.id.0 => {
+                draft.server_read(*server);
                 Task::none()
             }
+            Msg::Choose(choice) => draft.choose(&account, choice, cx),
+            Msg::Answered {
+                draft: id,
+                choice,
+                answer,
+            } if id == draft.id.0 => draft.answered(choice, answer, cx),
             _ => Task::none(),
         }
     }

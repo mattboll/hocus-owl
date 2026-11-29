@@ -5,7 +5,7 @@ use iced::widget::text_editor::{self, Binding, KeyPress, Status};
 use iced::widget::{Row, Space, container, row, text, text_input};
 use iced::{Alignment, Border, Color, Element, Length, Padding};
 use owl_link::AccountRights;
-use owl_types::DraftMode;
+use owl_types::{DraftMode, DraftState};
 use owl_words::{Lang, composer as words, number, when};
 
 use super::{Composing, Draft, Line, Msg, Quote, Spot, subject_id, text_id};
@@ -336,7 +336,12 @@ impl Draft {
     fn foot<'a>(&'a self, cx: Cx<'a>) -> Element<'a, Msg> {
         let (look, lang) = (cx.look, cx.lang);
         let (kept, said) = self.kept(cx);
-        let why = self.why_not(lang, cx.gmail());
+        // Changed elsewhere: nothing goes before the user's answer.
+        let why = match self.state {
+            DraftState::Conflict => Some(words::CONFLICT_TITLE.get(lang).to_owned()),
+            DraftState::GoneElsewhere => Some(words::GONE.get(lang).to_owned()),
+            _ => self.why_not(lang, cx.gmail()),
+        };
         let quiet = self.sending();
         // The button Tab brought the focus to, ringed.
         let ring =
@@ -401,6 +406,11 @@ impl Draft {
             ),
         ]);
         let foot = kit::foot(look, kept, said, buttons);
+        if self.state == DraftState::GoneElsewhere {
+            return iced::widget::column![self.gone_question(look, lang), foot]
+                .spacing(10)
+                .into();
+        }
         if !self.asks_attachment() {
             return foot;
         }
@@ -422,7 +432,7 @@ impl Draft {
             ),
         ];
         iced::widget::column![
-            kit::question(look, words::ATTACHMENT_ASK.get(lang), answers),
+            kit::question(look, Icon::Clip, words::ATTACHMENT_ASK.get(lang), answers),
             foot
         ]
         .spacing(10)
@@ -437,6 +447,9 @@ impl Draft {
         }
         if self.saving() {
             return (Kept::Saving, words::SAVING.get(lang).to_owned());
+        }
+        if let Some(kept) = self.kept_here(cx) {
+            return kept;
         }
         let time = cx
             .clock

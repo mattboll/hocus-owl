@@ -248,6 +248,15 @@ impl Reader {
         crate::drafts::draft(&self.db, draft)
     }
 
+    /// Where a draft stands with the server: the composer's foot, the
+    /// conflict sheet.
+    pub fn draft_server(
+        &self,
+        draft: owl_types::DraftId,
+    ) -> Result<Option<crate::DraftServer>, StoreError> {
+        crate::drafts::draft_server(&self.db, draft)
+    }
+
     /// Brouillons: our drafts not ended, and those written elsewhere,
     /// newest first.
     pub fn drafts(&self) -> Result<Vec<crate::DraftRow>, StoreError> {

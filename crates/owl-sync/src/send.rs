@@ -53,6 +53,7 @@ use crate::copy::CopyError;
 use crate::storage::Storage;
 
 mod copies;
+mod drafts;
 mod trash;
 
 /// At most this many UIDs in one command (section 3).
@@ -89,9 +90,6 @@ impl Outbox {
 pub enum Sent {
     /// Nothing waits any more.
     All,
-    /// A record of a kind not sent yet waits first: it, and everything
-    /// after it, stays waiting, in order.
-    Held(RecordId),
     /// The session's rules are no longer the settings' (what hocus-owl owns
     /// was named anew): the rest waits for a session opened again.
     Stale,
@@ -360,7 +358,12 @@ impl<'s, S: Storage> Sender<'s, S> {
             },
         };
         let (moves, uidplus) = (server.moves, server.uidplus);
-        self.store(move |s| s.server_can(moves, uidplus)).await?;
+        let drafts_go = session.drafts().is_some();
+        self.store(move |s| {
+            s.server_can(moves, uidplus)?;
+            s.set_server_drafts(drafts_go)
+        })
+        .await?;
         if let Some(due) = self.copy_due
             && !server.gmail
             && self.copies(session, due).await? == copies::Copied::Stale
@@ -385,21 +388,16 @@ impl<'s, S: Storage> Sender<'s, S> {
                 if !matches!(record.state, RecordState::Waiting | RecordState::Checking) {
                     continue;
                 }
-                if !sendable(&record) {
-                    tracing::info!(
-                        record = id.0,
-                        kind = record.kind.name(),
-                        "a record of a kind not sent yet: it and those after it wait"
-                    );
-                    let _ = self.unselect(session).await;
-                    return Ok(Sent::Held(id));
-                }
                 let record = match state {
                     RecordState::Checking => self.store(move |s| s.take_up(id)).await?,
                     _ => self.store(move |s| s.begin(id)).await?,
                 };
                 let Some(record) = record else { continue };
-                match self.one(session, &server, &record).await {
+                let sending = match record.kind.names_a_draft() {
+                    true => self.draft(session, &server, &record).await,
+                    false => self.one(session, &server, &record).await,
+                };
+                match sending {
                     Ok(()) => {}
                     Err(Stop::Refuse(words)) => {
                         tracing::info!(record = id.0, "the server refused what the record needs");
@@ -1247,13 +1245,6 @@ impl<'s, S: Storage> Sender<'s, S> {
         self.step_done(id, step, Vec::new()).await?;
         Ok(())
     }
-}
-
-/// Whether the sender sends this record: never a draft's, as drafts stay
-/// on this computer for now (writing.md section 4, deferred by the MVP
-/// cut).
-fn sendable(record: &Record) -> bool {
-    !record.kind.names_a_draft()
 }
 
 /// Where a plain server's message goes for what is still to send: a Plus

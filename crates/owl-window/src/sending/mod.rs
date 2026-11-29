@@ -68,6 +68,8 @@ pub struct Draft {
     pub start: String,
     /// Seconds since the epoch.
     pub saved_at: i64,
+    /// Changed here and elsewhere, or gone elsewhere: the row says it.
+    pub state: Option<owl_types::DraftState>,
 }
 
 /// An outbox entry still going, as the store keeps it.
@@ -778,6 +780,7 @@ fn read_kept(reader: &StoreReader) -> Result<Kept, StoreError> {
                 subject: row.subject,
                 start: row.start,
                 saved_at: row.saved_at,
+                state: row.state,
             })
         })
         .collect();

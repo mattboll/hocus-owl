@@ -284,6 +284,13 @@ pub fn build(draft: &Draft, stamp: &Stamp, limits: &Limits) -> Result<Built, Ref
     Ok(Built { bytes, envelope })
 }
 
+/// A draft's version for the server's Drafts (writing.md section 4): its
+/// bytes as they would be sent, with its `Bcc:` (the phone shows it), and
+/// none of the checks a send makes: a draft may have no recipient yet.
+pub fn build_draft(draft: &Draft, stamp: &Stamp) -> Result<Vec<u8>, Refusal> {
+    Ok(with_bcc_field(&write(draft, stamp)?, &draft.bcc))
+}
+
 /// A sent message with a `Bcc:` field over it: the copy a plain server's
 /// Sent folder keeps (section 6), never what is submitted.
 pub fn with_bcc_field(sent: &[u8], bcc: &[Mailbox]) -> Vec<u8> {

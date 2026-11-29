@@ -3960,3 +3960,151 @@ async fn the_outbox_on_a_plain_server() {
         }
     }
 }
+
+/// A draft and the server's Drafts (writing.md, section 4), beside the
+/// mockup's "Au Sprint 7": the conflict sheet (changed here and on the
+/// phone), "supprimé ou envoyé ailleurs" over the foot, and the foot's
+/// "Gardé ici" when Gmail is full.
+#[tokio::test]
+#[ignore = "the maintainer's screenshots: OWL_SHOTS=<folder> … --run-ignored only"]
+async fn drafts_on_the_server() {
+    use std::time::Duration;
+
+    use owl_link::DraftFieldsLine;
+    use owl_store::{DraftFields, DraftServer, KeptHere, OtherVersion};
+    use owl_types::{DraftMode, DraftState};
+    use owl_window::composer::{Msg, Open};
+
+    use crate::common::{linked_in, new_draft};
+    use crate::composer::{Pump, person};
+
+    let at = |rfc: &str| {
+        chrono::DateTime::parse_from_rfc3339(rfc)
+            .unwrap()
+            .timestamp()
+    };
+    let dir = shots();
+    for scheme in [Scheme::Light, Scheme::Dark] {
+        for lang in Lang::ALL {
+            let suffix = format!("{}-{}", scheme_name(scheme), lang.code());
+            let bench = Bench::new();
+            bench.configure_world();
+            bench.seed_world("travail", "alex.martin@ondine.example");
+            let (mut window, fake, _link) = linked_in(
+                &bench,
+                lang,
+                scheme,
+                owl_window::desktop::Desktop::none(),
+                vec![(id("travail"), up_to_date())],
+                owl_window::clock::Clock::mockup(),
+            )
+            .await;
+            let mut pump = Pump::new();
+            let look = window.look();
+            let quiet = Duration::from_millis(300);
+            let mine = say(
+                lang,
+                "Bonjour à tous,\n\nLe point de la semaine :\n– La refonte du site part en recette lundi.\n– Les maquettes de l'appli sont validées.\n\nÀ surveiller\n– La CI de main est rouge depuis ce matin.\n\nBonne fin de semaine,\nAlex",
+                "Hello all,\n\nThis week's update:\n– The site's redesign goes to testing on Monday.\n– The app's mockups are approved.\n\nTo watch\n– Main's CI has been red since this morning.\n\nHave a good weekend,\nAlex",
+            );
+            let theirs = say(
+                lang,
+                "Bonjour à tous,\n\nLe point de la semaine :\n– La refonte du site part en recette lundi.\n– Les maquettes de l'appli sont validées.\n\nÀ surveiller\n– Le devis Lenoir : réponse lundi.\n\nBonne fin de semaine,\nAlex",
+                "Hello all,\n\nThis week's update:\n– The site's redesign goes to testing on Monday.\n– The app's mockups are approved.\n\nTo watch\n– The Lenoir quote: an answer on Monday.\n\nHave a good weekend,\nAlex",
+            );
+            let to = vec![person("Claire Dumas", "claire.dumas@ondine.example")];
+            let subject = say(lang, "Le point de la semaine", "This week's update");
+            let open = |state: DraftState| owl_link::DraftAnswer {
+                state,
+                fields: DraftFieldsLine {
+                    to: to.clone(),
+                    subject: subject.clone(),
+                    text: mine.clone(),
+                    ..DraftFieldsLine::default()
+                },
+                saved_at: "2026-11-26T07:47:00Z".to_owned(),
+                ..new_draft(DraftMode::New)
+            };
+            let told = |server: DraftServer| {
+                Message::Composer(Msg::Server {
+                    draft: 1,
+                    server: Box::new(server),
+                })
+            };
+
+            // Changed here and on the phone: the sheet asks.
+            fake.open_as(open(DraftState::Conflict));
+            pump.send(
+                &mut window,
+                Message::Composer(Msg::Open(Open::new(id("travail")))),
+            );
+            pump.settle(&mut window, quiet).await;
+            let other = OtherVersion {
+                number: 2,
+                fields: DraftFields {
+                    to: Vec::new(),
+                    cc: Vec::new(),
+                    bcc: Vec::new(),
+                    subject: subject.clone(),
+                    text: theirs.clone(),
+                },
+                saved_at: at("2026-11-26T07:49:00Z"),
+                words: theirs.split_whitespace().count() as u32,
+                taken: false,
+            };
+            pump.send(
+                &mut window,
+                told(DraftServer {
+                    kept_here: None,
+                    elsewhere: Some(other),
+                }),
+            );
+            pump.settle(&mut window, quiet).await;
+            shoot(
+                &dir,
+                &format!("draft-conflict-{suffix}"),
+                (1280.0, 800.0),
+                look,
+                window.view(),
+            );
+
+            // Gone from Gmail, no other version: the question over the foot.
+            fake.open_as(open(DraftState::GoneElsewhere));
+            pump.send(
+                &mut window,
+                Message::Composer(Msg::Open(Open::new(id("travail")))),
+            );
+            pump.settle(&mut window, quiet).await;
+            shoot(
+                &dir,
+                &format!("draft-gone-{suffix}"),
+                (1280.0, 800.0),
+                look,
+                window.view(),
+            );
+
+            // Gmail full: the draft waits here, the foot says why.
+            fake.open_as(open(DraftState::Open));
+            pump.send(
+                &mut window,
+                Message::Composer(Msg::Open(Open::new(id("travail")))),
+            );
+            pump.settle(&mut window, quiet).await;
+            pump.send(
+                &mut window,
+                told(DraftServer {
+                    kept_here: Some(KeptHere::Quota),
+                    elsewhere: None,
+                }),
+            );
+            pump.settle(&mut window, quiet).await;
+            shoot(
+                &dir,
+                &format!("draft-kept-here-{suffix}"),
+                (1280.0, 800.0),
+                look,
+                window.view(),
+            );
+        }
+    }
+}

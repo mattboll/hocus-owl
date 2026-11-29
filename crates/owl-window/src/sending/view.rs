@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use iced::widget::{column, scrollable};
 use iced::{Element, Length};
 use owl_link::{AccountRights, OutboxAction, SyncStatus};
-use owl_types::{AccountId, DraftId, DraftMode, OutboxState, SendTrouble, SentCopy};
+use owl_types::{AccountId, DraftId, DraftMode, DraftState, OutboxState, SendTrouble, SentCopy};
 use owl_words::{Lang, drafts as words, list, outbox as said, when};
 
 use super::{Bar, Draft, Entry, Going, Msg, Sending};
@@ -291,9 +291,18 @@ impl Sending {
             true => words::NO_SUBJECT.get(lang).to_owned(),
             false => draft.subject.clone(),
         };
+        // A draft gone elsewhere says so in place of its start; one
+        // changed here and elsewhere, by its chip (writing.md, section 4).
+        let (snippet, tag) = match draft.state {
+            Some(DraftState::GoneElsewhere) => {
+                (owl_words::composer::GONE.get(lang).to_owned(), tag)
+            }
+            Some(DraftState::Conflict) => (draft.start.clone(), words::CHANGED.get(lang)),
+            _ => (draft.start.clone(), tag),
+        };
         let mut row = ui::conversation_row(cx.look, who, time)
             .subject(subject)
-            .snippet(Some(draft.start.clone()))
+            .snippet(Some(snippet))
             .tag(chip::Kind::Draft, tag)
             .open(open)
             .on_press(Msg::OpenDraft {

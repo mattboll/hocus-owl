@@ -319,6 +319,21 @@ impl Client {
         self.typed(Request::DraftClose { account, draft }).await
     }
 
+    /// The user's answer to a draft changed elsewhere.
+    pub async fn draft_choose(
+        &self,
+        account: AccountId,
+        draft: DraftId,
+        choice: crate::DraftChoice,
+    ) -> Result<DraftSavedAnswer, CallError> {
+        self.typed(Request::DraftChoose {
+            account,
+            draft,
+            choice,
+        })
+        .await
+    }
+
     /// Supprimer.
     pub async fn draft_discard(
         &self,

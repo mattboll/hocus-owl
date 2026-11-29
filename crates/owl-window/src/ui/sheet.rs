@@ -23,6 +23,8 @@ pub struct Sheet<'a, Message> {
     offset: Vector,
     /// The desktop's reduced motion: no carry after a flick.
     still: bool,
+    /// 760 px at most, not 620: two texts side by side.
+    wide: bool,
 }
 
 pub fn sheet<'a, Message>(look: Look, title: impl Into<String>) -> Sheet<'a, Message> {
@@ -35,6 +37,7 @@ pub fn sheet<'a, Message>(look: Look, title: impl Into<String>) -> Sheet<'a, Mes
         actions: Vec::new(),
         offset: Vector::ZERO,
         still: false,
+        wide: false,
     }
 }
 
@@ -42,6 +45,12 @@ impl<'a, Message: 'a> Sheet<'a, Message> {
     /// Step `at` of `of`: the dots above the title, with their words.
     pub fn steps(mut self, at: usize, of: usize, words: impl Into<String>) -> Self {
         self.steps = Some((at, of, words.into()));
+        self
+    }
+
+    /// Two texts side by side (the conflict sheet's `min(760px,100%)`).
+    pub fn wide(mut self) -> Self {
+        self.wide = true;
         self
     }
 
@@ -178,7 +187,7 @@ impl<'a, Message: 'a> Sheet<'a, Message> {
         }
         let (win, rim) = (t.win, t.ctlrim);
         container(parts)
-            .max_width(620)
+            .max_width(if self.wide { 760 } else { 620 })
             .width(Length::Fill)
             .padding([22, 24])
             .style(move |_| container::Style {

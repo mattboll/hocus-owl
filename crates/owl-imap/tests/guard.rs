@@ -225,6 +225,7 @@ fn gmail() -> Rules {
         returns: BTreeSet::new(),
         // Gmail files its own copy: never an APPEND, whatever is named.
         sent: Some("[Gmail]/Messages envoy&AOk-s".to_owned()),
+        drafts: Some("[Gmail]/Brouillons".to_owned()),
         append_limit: APPEND_LIMIT,
     }
 }
@@ -244,6 +245,7 @@ fn plain() -> Rules {
         trash: names(&["Trash"]),
         returns: names(&["Projets", "Sent", "Archives"]),
         sent: None,
+        drafts: Some("Drafts".to_owned()),
         append_limit: APPEND_LIMIT,
     }
 }
@@ -591,6 +593,80 @@ fn a_gesture_guard_lets_a_sent_copy_through_where_the_account_appends_it() {
     assert!(!on_gmail.sent(Some("Sent")), "never on Gmail");
     assert!(!Guard::new(Wire::default()).sent(Some("Sent")));
     assert_eq!(wire.counts().sent.get("APPEND"), Some(&1));
+}
+
+/// A draft's version (writing.md section 12): to `\\Drafts`, with
+/// `(\\Draft \\Seen)` in either order, an optional date, one literal.
+const GMAIL_DRAFT_ALLOWED: &[&str] = &[
+    "a1 APPEND \"[Gmail]/Brouillons\" (\\Draft \\Seen) {5}\r\nhello\r\n",
+    "a1 APPEND \"[Gmail]/Brouillons\" (\\Seen \\Draft) {5}\r\nhello\r\n",
+    "a1 APPEND \"[Gmail]/Brouillons\" (\\Draft \\Seen) \"27-Nov-2026 10:00:00 +0100\" {3}\r\nabc\r\n",
+];
+
+const GMAIL_DRAFT_REFUSED: &[(&str, &str)] = &[
+    // Elsewhere: INBOX, Sent on Gmail, the Trash.
+    ("a1 APPEND \"INBOX\" (\\Draft \\Seen) {5}\r\n", "APPEND"),
+    (
+        "a1 APPEND \"[Gmail]/Messages envoy&AOk-s\" (\\Seen) {5}\r\n",
+        "APPEND",
+    ),
+    (
+        "a1 APPEND \"[Gmail]/Corbeille\" (\\Draft \\Seen) {5}\r\n",
+        "APPEND",
+    ),
+    // Without `\Draft`, with another flag, without flags.
+    (
+        "a1 APPEND \"[Gmail]/Brouillons\" (\\Seen) {5}\r\n",
+        "APPEND",
+    ),
+    (
+        "a1 APPEND \"[Gmail]/Brouillons\" (\\Draft) {5}\r\n",
+        "APPEND",
+    ),
+    (
+        "a1 APPEND \"[Gmail]/Brouillons\" (\\Draft \\Seen \\Flagged) {5}\r\n",
+        "APPEND",
+    ),
+    ("a1 APPEND \"[Gmail]/Brouillons\" {5}\r\n", "APPEND"),
+    // Two literals, over the limit.
+    (
+        "a1 APPEND \"[Gmail]/Brouillons\" (\\Draft \\Seen) {5}\r\nhello (\\Draft \\Seen) {5}\r\n",
+        "APPEND",
+    ),
+    (
+        "a1 APPEND \"[Gmail]/Brouillons\" (\\Draft \\Seen) {36700161}\r\n",
+        "APPEND",
+    ),
+    // Never an expunge or a close of Drafts.
+    ("a1 EXPUNGE\r\n", "EXPUNGE"),
+    ("a1 CLOSE\r\n", "CLOSE"),
+    ("a1 CREATE \"[Gmail]/Brouillons\"\r\n", "CREATE"),
+];
+
+#[test]
+fn a_gesture_guard_lets_a_draft_through_to_drafts_only() {
+    passes(&gmail(), GMAIL_DRAFT_ALLOWED);
+    refuses(&gmail(), GMAIL_DRAFT_REFUSED);
+    passes(
+        &plain(),
+        &["a1 APPEND \"Drafts\" (\\Draft \\Seen) {5}\r\nhello\r\n"],
+    );
+    refuses(
+        &plain(),
+        &[
+            ("a1 APPEND \"Sent\" (\\Draft \\Seen) {5}\r\n", "APPEND"),
+            ("a1 APPEND \"Drafts\" (\\Seen) {5}\r\n", "APPEND"),
+        ],
+    );
+    // Where drafts stay here, no APPEND to Drafts at all.
+    let here = Rules {
+        drafts: None,
+        ..plain()
+    };
+    refuses(
+        &here,
+        &[("a1 APPEND \"Drafts\" (\\Draft \\Seen) {5}\r\n", "APPEND")],
+    );
 }
 
 fn passes(rules: &Rules, lines: &[&str]) {

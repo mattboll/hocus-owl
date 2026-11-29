@@ -120,6 +120,12 @@ fn problem(name: &str, error: DraftError) -> Problem {
                 DraftState::Sending => "This draft is in the outbox already.".to_owned(),
                 DraftState::Sent => "This draft is sent.".to_owned(),
                 DraftState::Discarded => "This draft is deleted.".to_owned(),
+                DraftState::Conflict => {
+                    "This draft also changed elsewhere: keep one version first.".to_owned()
+                }
+                DraftState::GoneElsewhere => {
+                    "This draft was deleted or sent elsewhere: keep it as a draft first.".to_owned()
+                }
                 state => format!("This draft is {state}: not now."),
             },
         ),
@@ -710,6 +716,43 @@ pub(crate) async fn draft_close(
     answer(closed)
 }
 
+/// `draft_choose`: the user's answer to a draft changed elsewhere (section
+/// 4); the window's alone. What it leaves to upload goes at once.
+pub(crate) async fn draft_choose(
+    daemon: &Arc<Daemon>,
+    peer: &Peer,
+    id: &AccountId,
+    draft: DraftId,
+    choice: owl_link::DraftChoice,
+) -> Result<Value, Problem> {
+    use owl_link::DraftChoice;
+    use owl_store::{Gone, Keep};
+    the_window(
+        peer,
+        "Only the user chooses between a draft's versions, in Hocus Owl's window.",
+    )?;
+    let account = account(daemon, id)?;
+    let name = account.name.clone();
+    let lang = crate::gestures::account_lang(&account.writer).await;
+    let chosen = on_store(&account, move |store| {
+        let done = match choice {
+            DraftChoice::KeepMine => store.resolve_conflict(draft, Keep::Mine),
+            DraftChoice::KeepTheirs => store.resolve_conflict(draft, Keep::Theirs),
+            DraftChoice::KeepBoth => store.resolve_conflict(draft, Keep::Both),
+            DraftChoice::KeepGone => store.resolve_gone(draft, Gone::Keep),
+            DraftChoice::LeaveGone => store.resolve_gone(draft, Gone::Leave),
+        };
+        done.map_err(|e| problem(&name, e))?;
+        if !matches!(choice, DraftChoice::KeepTheirs | DraftChoice::LeaveGone) {
+            record_upload(store, &name, draft, lang)?;
+        }
+        Ok(saved(&kept(store, &name, draft)?))
+    })
+    .await?;
+    account.writer.outbox().ring();
+    answer(chosen)
+}
+
 /// `draft_discard`: Supprimer, which Annuler undoes; the window's alone.
 pub(crate) async fn draft_discard(
     daemon: &Arc<Daemon>,
@@ -793,43 +836,8 @@ fn enqueue(
             },
         ));
     }
-    let mut attachments = Vec::with_capacity(draft.attachments.len());
-    for a in &draft.attachments {
-        let bytes = store
-            .draft_blob(&a.blob)
-            .map_err(|e| store_problem(name, e))?
-            .ok_or_else(|| {
-                Problem::new(
-                    code::BAD_FILE,
-                    format!(
-                        "\"{}\" is missing or damaged on this computer: attach it again.",
-                        a.name
-                    ),
-                )
-            })?;
-        attachments.push(owl_compose::Attachment {
-            name: a.name.clone(),
-            mime_type: a.mime_type.clone(),
-            bytes,
-        });
-    }
-    let from = mailbox(&draft.from);
-    let (quote, inline) = quoted(store, &draft, &from, lang);
-    let mailboxes = |list: &[owl_store::Person]| list.iter().map(mailbox).collect();
-    let composed = owl_compose::Draft {
-        from: from.clone(),
-        to: mailboxes(&draft.fields.to),
-        cc: mailboxes(&draft.fields.cc),
-        bcc: mailboxes(&draft.fields.bcc),
-        subject: draft.fields.subject.clone(),
-        text: draft.fields.text.clone(),
-        quote,
-        in_reply_to: draft.in_reply_to.clone(),
-        references: draft.references.clone(),
-        attachments,
-        inline,
-        lang,
-    };
+    let composed = composed(store, name, &draft, lang)?;
+    let from = composed.from.clone();
     let service = match provider {
         Provider::Gmail => "Gmail",
         Provider::Imap => "The server",
@@ -871,6 +879,98 @@ fn enqueue(
         )
         .map_err(|e| problem(name, e))?;
     Ok(entry)
+}
+
+/// The draft as `owl-compose` builds it: its files read from the store,
+/// a reply's or a forward's quote from the message answered as it is now.
+fn composed(
+    store: &mut Store,
+    name: &str,
+    draft: &Draft,
+    lang: Lang,
+) -> Result<owl_compose::Draft, Problem> {
+    let mut attachments = Vec::with_capacity(draft.attachments.len());
+    for a in &draft.attachments {
+        let bytes = store
+            .draft_blob(&a.blob)
+            .map_err(|e| store_problem(name, e))?
+            .ok_or_else(|| {
+                Problem::new(
+                    code::BAD_FILE,
+                    format!(
+                        "\"{}\" is missing or damaged on this computer: attach it again.",
+                        a.name
+                    ),
+                )
+            })?;
+        attachments.push(owl_compose::Attachment {
+            name: a.name.clone(),
+            mime_type: a.mime_type.clone(),
+            bytes,
+        });
+    }
+    let from = mailbox(&draft.from);
+    let (quote, inline) = quoted(store, draft, &from, lang);
+    let mailboxes = |list: &[owl_store::Person]| list.iter().map(mailbox).collect();
+    Ok(owl_compose::Draft {
+        from: from.clone(),
+        to: mailboxes(&draft.fields.to),
+        cc: mailboxes(&draft.fields.cc),
+        bcc: mailboxes(&draft.fields.bcc),
+        subject: draft.fields.subject.clone(),
+        text: draft.fields.text.clone(),
+        quote,
+        in_reply_to: draft.in_reply_to.clone(),
+        references: draft.references.clone(),
+        attachments,
+        inline,
+        lang,
+    })
+}
+
+/// A version of the draft for the server's Drafts, recorded to be
+/// uploaded (writing.md section 4): its own Message-ID, `<128 random
+/// bits@the From domain>` (CONT-39); a reply's the thread's references, a
+/// new message's `References` the previous version's, so every version
+/// stays in one Gmail conversation; `Date` the save's. `None` when the
+/// draft is no longer one to upload.
+pub(crate) fn record_upload(
+    store: &mut Store,
+    name: &str,
+    id: DraftId,
+    lang: Lang,
+) -> Result<Option<owl_store::RecordId>, Problem> {
+    let draft = kept(store, name, id)?;
+    if !matches!(draft.state, DraftState::Open | DraftState::Closed) {
+        return Ok(None);
+    }
+    let mut composed = composed(store, name, &draft, lang)?;
+    if draft.mode == DraftMode::New {
+        let versions = store.versions(id).map_err(|e| store_problem(name, e))?;
+        composed.references = versions
+            .last()
+            .map(|v| v.message_id.clone())
+            .into_iter()
+            .collect();
+    }
+    let refused = |e: owl_compose::Refusal| cannot_send(name, "The server", &e);
+    let stamp = Stamp {
+        message_id: owl_compose::new_message_id(&composed.from).map_err(refused)?,
+        date: owl_compose::local_date(chrono::Utc::now().timestamp())
+            .unwrap_or_else(|| chrono::Utc::now().fixed_offset()),
+    };
+    let bytes = owl_compose::build_draft(&composed, &stamp).map_err(refused)?;
+    let words = draft.fields.text.split_whitespace().count() as u32;
+    let (recorded, _) = store
+        .record_version(
+            &owl_store::Who::user(),
+            id,
+            &stamp.message_id,
+            &bytes,
+            words,
+        )
+        .map_err(|e| problem(name, e))?;
+    Ok(Some(recorded.record))
 }
 
 /// A reply's or a forward's quote, and a forward's parts its HTML names,
