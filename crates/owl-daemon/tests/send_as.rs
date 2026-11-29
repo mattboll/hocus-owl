@@ -178,7 +178,7 @@ async fn a_typed_alias_is_offered_when_its_copy_keeps_it_and_dropped_when_rewrit
             .call(Request::DraftFrom {
                 account: id("travail"),
                 draft: DraftId(opened.draft),
-                from: "camille@gmail.com".to_owned(),
+                from: "_camille@gmail.com".to_owned(),
             })
             .await
             .is_err()
