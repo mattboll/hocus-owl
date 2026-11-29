@@ -929,6 +929,18 @@ left_from = "a sender"
 left_headers = "other headers"
 write_from = "Write from"
 from_choice = "From: {account}, to choose"
+# The question before sending (writing.md, section 5; CONT-05): the text
+# speaks of an attachment and there is none. Its words, whole, case and
+# accents ignored, comma-separated; both languages' are read.
+attachment_words = "attached, attachment"
+attachment_ask = "You mention an attachment, but there is none. Send anyway?"
+attachment_attach = "Attach…"
+# Why a reply goes where it goes (writing.md, section 3): one line each
+# under the recipients.
+reply_bcc = "You were in blind copy: the reply goes to {who} only"
+reply_removed = "Your address {address} is left out of the reply"
+reply_to_asked = "Reply to the address {who} asked for (Reply-To)"
+reply_to_me = "The reply goes to your own address {address}"
 
 # Drafts (writing.md, section 8): its rows, their chip.
 [drafts]

@@ -152,6 +152,11 @@ impl Window {
                 iced::Event::Mouse(iced::mouse::Event::ButtonPressed(_)) => {
                     Some(Message::Composer(composer::Msg::Pointer))
                 }
+                // Off Wayland, winit tells a file dropped (on Wayland,
+                // `crate::dropped` does).
+                iced::Event::Window(iced::window::Event::FileDropped(path)) => {
+                    Some(Message::Composer(composer::Msg::FileDropped(path)))
+                }
                 _ => None,
             }
         })

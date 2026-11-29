@@ -284,6 +284,30 @@ async fn each_draft_request_through_the_link_with_each_hello() {
     // Deleted again, for good: never on the server, its record holds back
     // no gesture after it (#112). The next gesture is sent.
     window.draft_discard(account.clone(), draft).await.unwrap();
+    // Répondre à tous to a mail the user was in neither To nor Cc of: to
+    // Chloé alone, and the line that says why (CONT-02).
+    let bcc = window
+        .draft_open(
+            account.clone(),
+            DraftMode::ReplyAll,
+            Some(c2),
+            None,
+            None,
+            None,
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        bcc.why,
+        [owl_types::ReplyWhy::Bcc {
+            to: "Chloe Durand".to_owned()
+        }]
+    );
+    assert!(reply.why.is_empty() && again.why.is_empty());
+    window
+        .draft_discard(account.clone(), DraftId(bcc.draft))
+        .await
+        .unwrap();
     let archived = window
         .gesture(account.clone(), Gesture::on(GestureKind::Archive, vec![c2]))
         .await

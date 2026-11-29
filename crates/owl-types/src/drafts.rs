@@ -94,6 +94,26 @@ named! {
     }
 }
 
+/// Why a reply goes where it goes, when the composer must say it
+/// (writing.md, section 3; CONT-02, CONT-03, CONT-04): one line each under
+/// the recipients, as the draft is made. The names are the original's, as
+/// its headers gave them (the address when it named none).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ReplyWhy {
+    /// The user was in neither To nor Cc: Répondre à tous went to `to`
+    /// alone (CONT-02).
+    Bcc { to: String },
+    /// An address of another of the user's accounts, left out of a
+    /// reply-all: never silently (CONT-03).
+    Removed { address: String },
+    /// `Reply-To` (or `Mail-Reply-To`) chose another address than the
+    /// author's, `name`'s (CONT-04).
+    ReplyTo { name: String },
+    /// The reply goes to one of the user's own addresses (CONT-04).
+    ToMe { address: String },
+}
+
 named! {
     /// A draft's life here.
     DraftState {

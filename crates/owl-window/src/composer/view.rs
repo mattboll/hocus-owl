@@ -70,7 +70,10 @@ impl Draft {
         }
         c = c.line(words::SUBJECT.get(lang), subject(look, &self.subject));
         if let Some(line) = self.left_out_line(lang) {
-            c = c.push(kit::left_out(look, line));
+            c = c.push(kit::note(look, line));
+        }
+        for line in self.why_lines(lang) {
+            c = c.push(kit::note(look, line));
         }
         c = c.push(kit::body(self.editor(cx)));
         if let Some(quote) = &self.quote {
@@ -122,6 +125,21 @@ impl Draft {
             })
             .collect();
         Some(words::left_out(lang, kinds.join(", ")))
+    }
+
+    /// Why a reply goes where it goes: "Tu étais en copie cachée : la
+    /// réponse ne va qu'à Gérard Lenoir"…, one line each.
+    pub(super) fn why_lines(&self, lang: Lang) -> Vec<String> {
+        use owl_types::ReplyWhy;
+        self.why
+            .iter()
+            .map(|why| match why {
+                ReplyWhy::Bcc { to } => words::reply_bcc(lang, to),
+                ReplyWhy::Removed { address } => words::reply_removed(lang, address),
+                ReplyWhy::ReplyTo { name } => words::reply_to_asked(lang, name),
+                ReplyWhy::ToMe { address } => words::reply_to_me(lang, address),
+            })
+            .collect()
     }
 
     /// "Alex Martin alex.martin@…" on the account's colour, then "part
@@ -382,7 +400,33 @@ impl Draft {
                 ),
             ),
         ]);
-        kit::foot(look, kept, said, buttons)
+        let foot = kit::foot(look, kept, said, buttons);
+        if !self.asks_attachment() {
+            return foot;
+        }
+        let answers = vec![
+            ring(
+                Spot::AskAttach,
+                ui::button(look, words::ATTACHMENT_ATTACH.get(lang))
+                    .small()
+                    .icon(Icon::Clip)
+                    .on_press(Msg::Attach)
+                    .into(),
+            ),
+            ring(
+                Spot::AskSend,
+                ui::button(look, words::SEND.get(lang))
+                    .small()
+                    .on_press(Msg::Send)
+                    .into(),
+            ),
+        ];
+        iced::widget::column![
+            kit::question(look, words::ATTACHMENT_ASK.get(lang), answers),
+            foot
+        ]
+        .spacing(10)
+        .into()
     }
 
     /// The foot's start: being saved, refused, or saved here at its time.
