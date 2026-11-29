@@ -1,0 +1,564 @@
+//! Drafts on the server (writing.md section 4, #110): a draft's records,
+//! sent as the others are, one at a time, in order.
+//!
+//! An upload (`save_draft`; an agent's `create_draft` and `update_draft`
+//! with a version) reads Drafts first: its version already there by its
+//! marker (an `APPEND` whose answer was lost, SYNC-14) is taken as
+//! appended, an extra copy moved to `\Trash`; else the base is read
+//! (SYNC-13): there, the version is appended (`(\Draft \Seen)`); gone with
+//! a successor (a `\Draft` of the same conversation, not one of ours), the
+//! successor becomes the draft, or, changed here too, the conflict is
+//! raised; gone without one, the draft is "supprimé ou envoyé ailleurs".
+//! Once the new version is confirmed, the ones it replaced are moved to
+//! `\Trash` (SYNC-04: never the source before the destination). A discard,
+//! and a send's end, move every version still there to `\Trash`.
+//!
+//! Nothing is ever expunged or flagged `\Deleted`: drafts go on the server
+//! only where it moves (MOVE), says where (UIDPLUS), and announces a
+//! `\Drafts` and a `\Trash` ([`GestureSession::drafts`]); elsewhere they
+//! stay here and their records end at once.
+
+use std::num::NonZeroU32;
+
+use owl_imap::{Fetched, GestureSession, Item, Kind};
+use owl_store::{Base, DraftFields, Elsewhere, KeptHere, Person, Record, RecordState, Upload};
+use owl_types::{DraftId, GestureKind, GmMsgId, UidValidity};
+
+use super::{Sender, Server, Stop, failure};
+use crate::storage::Storage;
+
+/// A message of Drafts, as read before an upload.
+#[derive(Debug, Clone, Default)]
+struct Entry {
+    uid: u32,
+    draft: bool,
+    gm_msgid: Option<u64>,
+    gm_thrid: Option<u64>,
+    message_id: Option<String>,
+    in_reply_to: Option<String>,
+    references: Vec<String>,
+}
+
+/// Drafts as read: its messages, and its UIDVALIDITY.
+#[derive(Debug, Clone, Default)]
+struct Read {
+    entries: Vec<Entry>,
+    validity: Option<u32>,
+}
+
+/// What the base's reading decided (section 4's table).
+enum Decision {
+    /// The base is there, or there is none yet: the version goes.
+    Upload,
+    /// Gone, and this `\Draft` of the same conversation took its place.
+    Successor(u32),
+    /// Gone, and nothing took its place.
+    Gone,
+}
+
+impl<S: Storage> Sender<'_, S> {
+    /// A draft's record: an upload, or a discard (the user's, a send's
+    /// end).
+    pub(super) async fn draft(
+        &self,
+        session: &mut GestureSession,
+        server: &Server,
+        record: &Record,
+    ) -> Result<(), Stop> {
+        let id = record.id;
+        let Some(drafts) = session.drafts().map(str::to_owned) else {
+            // Drafts stay here on this server: nothing to send.
+            self.store(move |s| s.draft_record_done(id)).await?;
+            return Ok(());
+        };
+        match record.kind {
+            GestureKind::DiscardDraft => self.discard(session, server, record, &drafts).await,
+            _ => self.upload(session, server, record, &drafts).await,
+        }
+    }
+
+    /// Selects Drafts read-write and reads what it holds.
+    async fn read_drafts(
+        &self,
+        session: &mut GestureSession,
+        server: &Server,
+        drafts: &str,
+    ) -> Result<Read, Stop> {
+        *self.selected() = None;
+        let selected = session
+            .select(drafts)
+            .await
+            .map_err(|e| self.stop(failure(e, None), false))?;
+        if selected.read_only {
+            return Err(Stop::Refuse(
+                "the server keeps its Drafts read-only".to_owned(),
+            ));
+        }
+        *self.selected() = Some(drafts.to_owned());
+        let validity = selected.examined.uid_validity;
+        if selected.examined.exists == 0 {
+            return Ok(Read {
+                entries: Vec::new(),
+                validity,
+            });
+        }
+        let mut items = vec![
+            Item::Flags,
+            Item::HeaderFields(vec![
+                "Message-ID".to_owned(),
+                "In-Reply-To".to_owned(),
+                "References".to_owned(),
+            ]),
+        ];
+        if server.gmail {
+            items.extend([Item::GmMsgId, Item::GmThrId]);
+        }
+        let fetched = session
+            .read()
+            .uid_fetch("1:*", &items, None)
+            .await
+            .map_err(|e| self.stop(failure(e, None), false))?;
+        Ok(Read {
+            entries: fetched.iter().map(entry).collect(),
+            validity,
+        })
+    }
+
+    async fn upload(
+        &self,
+        session: &mut GestureSession,
+        server: &Server,
+        record: &Record,
+        drafts: &str,
+    ) -> Result<(), Stop> {
+        let id = record.id;
+        let Some(up) = self.store_draft(move |s| s.draft_upload(id)).await? else {
+            self.store(move |s| s.draft_record_done(id)).await?;
+            return Ok(());
+        };
+        let draft = up.draft;
+        let read = self.read_drafts(session, server, drafts).await?;
+        let entries = &read.entries;
+        let mut mine: Vec<u32> = entries
+            .iter()
+            .filter(|e| e.message_id.as_deref() == Some(up.message_id.as_str()))
+            .map(|e| e.uid)
+            .collect();
+        if record.state == RecordState::Checking {
+            // An APPEND whose answer was lost (SYNC-14): found once, done;
+            // never, sent again; twice, the extra one to the Trash.
+            mine = session
+                .find_by_marker(&up.message_id)
+                .await
+                .map_err(|e| self.stop(failure(e, None), false))?;
+        }
+        let mut step = 0u32;
+        let mut extra = Vec::new();
+        if let Some((&first, rest)) = mine.split_first() {
+            extra.extend_from_slice(rest);
+            let at = self
+                .identity(session, server, drafts, first, &read)
+                .await?;
+            let number = up.number;
+            self.store_draft(move |s| s.version_appended(draft, number, &at.0, at.1))
+                .await?;
+        } else {
+            match decide(&up, entries, server.gmail) {
+                Decision::Upload => {}
+                Decision::Gone => {
+                    self.store_draft(move |s| s.draft_gone(draft, id)).await?;
+                    self.store(move |s| s.draft_record_done(id)).await?;
+                    return Ok(());
+                }
+                Decision::Successor(uid) => {
+                    return self
+                        .successor(session, server, &up, record, drafts, uid, &read)
+                        .await;
+                }
+            }
+            let size = up.bytes.len() as u64;
+            if size > session.append_limit() {
+                tracing::info!(draft = draft.0, size, "a draft over the server's limit: kept here");
+                self.store(move |s| s.draft_kept_here(draft, KeptHere::Quota))
+                    .await?;
+                self.store(move |s| s.draft_record_done(id)).await?;
+                return Ok(());
+            }
+            let appended = match session.append_draft(&up.bytes).await {
+                Ok(appended) => appended,
+                Err(e) if matches!(e.kind(), Kind::No { .. }) => {
+                    // `[OVERQUOTA]` and its kind: the draft waits here, and
+                    // goes once there is room.
+                    let _ = session.said();
+                    tracing::info!(draft = draft.0, "the server refused a draft: kept here");
+                    self.store(move |s| s.draft_kept_here(draft, KeptHere::Quota))
+                        .await?;
+                    self.store(move |s| s.draft_record_done(id)).await?;
+                    return Ok(());
+                }
+                Err(e) => return Err(self.stop(failure(e, None), true)),
+            };
+            let uid = match appended.uid {
+                Some((_, uid)) => uid,
+                None => {
+                    let found = session
+                        .find_by_marker(&up.message_id)
+                        .await
+                        .map_err(|e| self.stop(failure(e, None), true))?;
+                    let Some(&uid) = found.first() else {
+                        return Err(Stop::Uncertain(crate::copy::CopyError::Unusable(
+                            "a draft appended that Drafts does not show",
+                        )));
+                    };
+                    uid
+                }
+            };
+            let fresh = Read {
+                entries: Vec::new(),
+                validity: read.validity,
+            };
+            let at = self.identity(session, server, drafts, uid, &fresh).await?;
+            let number = up.number;
+            self.store_draft(move |s| s.version_appended(draft, number, &at.0, at.1))
+                .await?;
+            self.step_done(id, &mut step, Vec::new()).await?;
+        }
+        // The versions it replaced, then any second copy of it: to the
+        // Trash, once it is there.
+        let versions = self.store(move |s| s.server_versions(draft)).await?;
+        let mut moving: Vec<(Option<u32>, u32)> = versions
+            .iter()
+            .filter(|v| v.state == owl_types::VersionState::Replaced)
+            .filter_map(|v| find(entries, &v.server).map(|uid| (Some(v.number), uid)))
+            .collect();
+        moving.extend(extra.into_iter().map(|uid| (None, uid)));
+        self.to_trash(session, server, draft, &moving).await?;
+        self.store(move |s| s.draft_record_done(id)).await?;
+        tracing::info!(record = id.0, draft = draft.0, "a draft's version on the server");
+        Ok(())
+    }
+
+    /// Where `uid` of Drafts is, as the store keeps a version: Gmail's id
+    /// and conversation, else the place.
+    async fn identity(
+        &self,
+        session: &mut GestureSession,
+        server: &Server,
+        drafts: &str,
+        uid: u32,
+        read: &Read,
+    ) -> Result<(Base, Option<u64>), Stop> {
+        if !server.gmail {
+            let validity = read
+                .validity
+                .and_then(NonZeroU32::new)
+                .ok_or(Stop::Refuse(
+                    "the server did not say its Drafts' UIDVALIDITY".to_owned(),
+                ))?;
+            let uid = NonZeroU32::new(uid).ok_or(Stop::Refuse(
+                "the server named no UID for a draft".to_owned(),
+            ))?;
+            return Ok((
+                Base::Place(owl_types::Uid {
+                    mailbox: drafts.to_owned(),
+                    validity: UidValidity(validity),
+                    uid,
+                }),
+                None,
+            ));
+        }
+        let known = read.entries.iter().find(|e| e.uid == uid);
+        let (msgid, thrid) = match known {
+            Some(Entry {
+                gm_msgid: Some(m),
+                gm_thrid,
+                ..
+            }) => (*m, *gm_thrid),
+            _ => {
+                // The server tells of it after a NOOP at most.
+                let _ = session.read().noop().await;
+                let fetched = session
+                    .read()
+                    .uid_fetch(&uid.to_string(), &[Item::GmMsgId, Item::GmThrId], None)
+                    .await
+                    .map_err(|e| self.stop(failure(e, None), false))?;
+                let f = fetched.into_iter().find(|f| f.uid == uid);
+                match f.and_then(|f| Some((f.gm_msgid?, f.gm_thrid))) {
+                    Some(found) => found,
+                    None => {
+                        return Err(Stop::Refuse(
+                            "Gmail did not say its id for a draft".to_owned(),
+                        ));
+                    }
+                }
+            }
+        };
+        Ok((Base::Gmail(GmMsgId(msgid)), thrid))
+    }
+
+    /// The successor read whole: taken, or, changed here too, the conflict.
+    #[allow(clippy::too_many_arguments)]
+    async fn successor(
+        &self,
+        session: &mut GestureSession,
+        server: &Server,
+        up: &Upload,
+        record: &Record,
+        drafts: &str,
+        uid: u32,
+        read: &Read,
+    ) -> Result<(), Stop> {
+        let id = record.id;
+        let draft = up.draft;
+        let fetched = session
+            .read()
+            .uid_fetch(&uid.to_string(), &[Item::Message], None)
+            .await
+            .map_err(|e| self.stop(failure(e, None), false))?;
+        let Some(bytes) = fetched.into_iter().find(|f| f.uid == uid).and_then(|f| f.message)
+        else {
+            // Gone between the two reads: read again next time.
+            return Err(Stop::Requeue(None));
+        };
+        let at = self.identity(session, server, drafts, uid, read).await?;
+        let fields = fields_of(&bytes);
+        let message_id = read
+            .entries
+            .iter()
+            .find(|e| e.uid == uid)
+            .and_then(|e| e.message_id.clone())
+            .unwrap_or_default();
+        let changed = up.changed_since_base;
+        self.store_draft(move |s| {
+            let version = Elsewhere {
+                message_id: &message_id,
+                bytes: &bytes,
+                server: &at.0,
+                thread: at.1,
+                fields: &fields,
+            };
+            match changed {
+                false => s.take_successor(draft, id, &version),
+                true => s.draft_conflict(draft, id, &version),
+            }
+        })
+        .await?;
+        self.store(move |s| s.draft_record_done(id)).await?;
+        tracing::info!(record = id.0, draft = draft.0, changed, "a draft changed elsewhere");
+        Ok(())
+    }
+
+    /// Supprimer, or a send's end: every version still in Drafts to the
+    /// Trash.
+    async fn discard(
+        &self,
+        session: &mut GestureSession,
+        server: &Server,
+        record: &Record,
+        drafts: &str,
+    ) -> Result<(), Stop> {
+        let id = record.id;
+        let Some(draft) = record.draft else {
+            self.store(move |s| s.draft_record_done(id)).await?;
+            return Ok(());
+        };
+        let versions = self.store(move |s| s.server_versions(draft)).await?;
+        if !versions.is_empty() {
+            let read = self.read_drafts(session, server, drafts).await?;
+            let moving: Vec<(Option<u32>, u32)> = versions
+                .iter()
+                .filter_map(|v| find(&read.entries, &v.server).map(|uid| (Some(v.number), uid)))
+                .collect();
+            self.to_trash(session, server, draft, &moving).await?;
+        }
+        self.store(move |s| s.draft_record_done(id)).await?;
+        tracing::info!(record = id.0, draft = draft.0, "a draft's versions to the Trash");
+        Ok(())
+    }
+
+    /// `UID MOVE` of versions from Drafts (selected) to `\Trash`, each
+    /// then kept `trashed`.
+    async fn to_trash(
+        &self,
+        session: &mut GestureSession,
+        server: &Server,
+        draft: DraftId,
+        moving: &[(Option<u32>, u32)],
+    ) -> Result<(), Stop> {
+        if moving.is_empty() {
+            return Ok(());
+        }
+        let Some(trash) = server.trash.clone() else {
+            return Ok(());
+        };
+        let uids: Vec<u32> = moving.iter().map(|(_, uid)| *uid).collect();
+        session
+            .uid_move(&uids, &trash)
+            .await
+            .map_err(|e| self.stop(failure(e, None), true))?;
+        let numbers: Vec<u32> = moving.iter().filter_map(|(n, _)| *n).collect();
+        self.store_draft(move |s| {
+            for number in numbers {
+                s.version_trashed(draft, number)?;
+            }
+            Ok(())
+        })
+        .await?;
+        Ok(())
+    }
+
+    async fn store_draft<T: Send + 'static>(
+        &self,
+        job: impl FnOnce(&mut owl_store::Store) -> Result<T, owl_store::DraftError> + Send + 'static,
+    ) -> Result<T, Stop> {
+        match self.storage.run(job).await {
+            Ok(Ok(t)) => Ok(t),
+            Ok(Err(owl_store::DraftError::Store(e))) => Err(Stop::Store(e.into())),
+            Ok(Err(e)) => Err(Stop::Refuse(e.to_string())),
+            Err(e) => Err(Stop::Store(e.into())),
+        }
+    }
+}
+
+/// Section 4's table: the base there (or none yet), a successor, or gone.
+fn decide(up: &Upload, entries: &[Entry], gmail: bool) -> Decision {
+    let Some(base) = &up.base else {
+        return Decision::Upload;
+    };
+    if find(entries, base).is_some() {
+        return Decision::Upload;
+    }
+    let ours = |e: &Entry| {
+        e.message_id
+            .as_ref()
+            .is_some_and(|id| up.known.iter().any(|k| k == id))
+    };
+    let same_conversation = |e: &Entry| {
+        if gmail {
+            return up.thread.is_some() && e.gm_thrid == up.thread;
+        }
+        match &up.in_reply_to {
+            Some(parent) => e.in_reply_to.as_ref() == Some(parent),
+            // A new message's versions name the previous one: the root of
+            // its References, or any of ours.
+            None => {
+                let named = |id: &String| up.known.iter().any(|k| k == id);
+                e.references.iter().any(named) || e.in_reply_to.as_ref().is_some_and(named)
+            }
+        }
+    };
+    entries
+        .iter()
+        .filter(|e| e.draft && !ours(e) && same_conversation(e))
+        .map(|e| e.uid)
+        .max()
+        .map_or(Decision::Gone, Decision::Successor)
+}
+
+/// The UID in Drafts of a version, by Gmail's id or its place.
+fn find(entries: &[Entry], server: &Base) -> Option<u32> {
+    match server {
+        Base::Gmail(gm) => entries
+            .iter()
+            .find(|e| e.gm_msgid == Some(gm.0))
+            .map(|e| e.uid),
+        Base::Place(at) => entries
+            .iter()
+            .find(|e| e.uid == at.uid.get())
+            .map(|e| e.uid),
+    }
+}
+
+fn entry(f: &Fetched) -> Entry {
+    let header = f.header.as_deref().unwrap_or_default();
+    let ids = |name: &str| msg_ids(&field(header, name));
+    Entry {
+        uid: f.uid,
+        draft: f
+            .flags
+            .as_ref()
+            .is_some_and(|flags| flags.iter().any(|x| x.eq_ignore_ascii_case("\\Draft"))),
+        gm_msgid: f.gm_msgid,
+        gm_thrid: f.gm_thrid,
+        message_id: ids("Message-ID").into_iter().next(),
+        in_reply_to: ids("In-Reply-To").into_iter().next(),
+        references: ids("References"),
+    }
+}
+
+/// A header field's value, unfolded; empty when absent.
+fn field(header: &[u8], name: &str) -> String {
+    let text = String::from_utf8_lossy(header);
+    let mut out = String::new();
+    let mut inside = false;
+    for line in text.split("\r\n").flat_map(|l| l.split('\n')) {
+        if line.starts_with([' ', '\t']) {
+            if inside {
+                out.push(' ');
+                out.push_str(line.trim());
+            }
+            continue;
+        }
+        inside = false;
+        if let Some((key, value)) = line.split_once(':')
+            && key.trim().eq_ignore_ascii_case(name)
+            && out.is_empty()
+        {
+            inside = true;
+            out.push_str(value.trim());
+        }
+    }
+    out
+}
+
+/// The msg-ids of a field, without their angle brackets.
+fn msg_ids(value: &str) -> Vec<String> {
+    value
+        .split('<')
+        .skip(1)
+        .filter_map(|part| part.split_once('>').map(|(id, _)| id.trim().to_owned()))
+        .filter(|id| !id.is_empty())
+        .collect()
+}
+
+/// A version written elsewhere, read as the composer holds a draft.
+fn fields_of(raw: &[u8]) -> DraftFields {
+    let owl_mime::Parsed::Read(message) = owl_mime::parse(raw, 0) else {
+        return DraftFields::default();
+    };
+    let people = |role: owl_mime::Role| {
+        message
+            .addresses
+            .iter()
+            .filter(|a| a.role == role)
+            .map(|a| Person {
+                name: a.name.clone(),
+                address: a.address.clone(),
+            })
+            .collect()
+    };
+    DraftFields {
+        to: people(owl_mime::Role::To),
+        cc: people(owl_mime::Role::Cc),
+        bcc: people(owl_mime::Role::Bcc),
+        subject: message.subject.clone(),
+        text: message.visible_text.trim_end().to_owned(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_header_s_ids_are_read_folded_or_not() {
+        let header = b"Message-ID: <v2@example.com>\r\nReferences: <root@example.com>\r\n <v1@example.com>\r\nIn-Reply-To: <v1@example.com>\r\n\r\n";
+        assert_eq!(msg_ids(&field(header, "message-id")), ["v2@example.com"]);
+        assert_eq!(
+            msg_ids(&field(header, "References")),
+            ["root@example.com", "v1@example.com"]
+        );
+        assert_eq!(msg_ids(&field(header, "In-Reply-To")), ["v1@example.com"]);
+        assert!(msg_ids(&field(header, "Subject")).is_empty());
+    }
+}

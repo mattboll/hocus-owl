@@ -4,9 +4,8 @@
 //! `update_draft`, `save_draft`, `discard_draft`) in the journal, naming
 //! the draft rather than messages. Uploading is the sender's (`owl-sync`);
 //! a newer upload of a draft cancels the one still waiting (SYNC-41).
-//! Until drafts on the server come (deferred by Sprint 7's MVP cut), the
-//! sender leaves these records alone and drafts stay on this computer: the
-//! version and upload functions below serve that later work and its tests.
+//! Where the server has no `\Drafts`, drafts stay on this computer
+//! ([`server`]).
 //!
 //! The copy brings our versions back: migration 0009's triggers link each
 //! to its draft by Message-ID and size, and mark every `\Draft` message,
@@ -14,6 +13,7 @@
 
 mod outbox;
 mod read;
+mod server;
 mod told;
 
 use std::collections::BTreeSet;
@@ -40,6 +40,9 @@ use crate::{BLOBS, TMP};
 pub use outbox::{NewSend, OutboxEntry, OutboxMoved, ServerLimits};
 pub(crate) use outbox::{sent_folder, server_limits};
 pub use read::{DraftRef, DraftRow};
+pub use server::{
+    BIG, BIG_EVERY, DAY_BYTES, Elsewhere, Gone, IDLE, Keep, KeptHere, ServerVersion, Upload,
+};
 pub(crate) use read::{draft, drafted_conversations, drafts, key_of, outbox};
 pub use told::{StuckSend, StuckSends, Unsent};
 

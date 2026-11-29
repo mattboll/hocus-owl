@@ -417,7 +417,10 @@ fn move_in(
     )
     .map_err(err("moving an outbox entry"))?;
     match to {
-        OutboxState::Sent => super::set_draft_state(tx, draft, DraftState::Sent)?,
+        OutboxState::Sent => {
+            super::set_draft_state(tx, draft, DraftState::Sent)?;
+            super::server::end_of_send(tx, draft)?;
+        }
         OutboxState::Cancelled => super::set_draft_state(tx, draft, DraftState::Closed)?,
         _ => {}
     }
