@@ -85,7 +85,7 @@ pub const MIGRATIONS: &[Migration] = &[
     },
     Migration {
         version: 17,
-        sql: include_str!("../migrations/0017_sent_copy_linked.sql"),
+        sql: include_str!("../migrations/0017_outbox_copy_from.sql"),
     },
 ];
 

@@ -13,7 +13,7 @@
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 
-use owl_imap::{Kind, ReadSession};
+use owl_imap::{Item, Kind, ReadSession};
 use owl_smtp::{Credentials, Server, SmtpSession, Submission};
 use owl_store::{DraftError, OutboxEntry};
 use owl_types::{BlobHash, DraftId, OutboxId, OutboxState, Wire};
@@ -47,9 +47,12 @@ impl Post {
 }
 
 /// What a look where the server files what it sends found.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Looked {
-    Found,
+    /// There, with the `From:` address its copy carries: Gmail's own when
+    /// it replaced an address it does not send from (SYNC-24,
+    /// richer-writing.md section 3.1). `None` when the header said none.
+    Found(Option<String>),
     Missing,
     /// No search ran: no session, no All Mail or Sent known, or the server
     /// said no.
@@ -194,10 +197,11 @@ impl Lookups {
             };
             match session.uid_search(&criteria).await {
                 Ok(found) => {
-                    let looked = if found.is_empty() {
-                        Looked::Missing
-                    } else {
-                        Looked::Found
+                    let looked = match found.iter().max() {
+                        None => Looked::Missing,
+                        // Read now, not once the catch-up stores the copy:
+                        // Gmail's Sent is a label it may not look at soon.
+                        Some(uid) => Looked::Found(copy_from(session, *uid).await?),
                     };
                     let _ = tx.send(looked);
                 }
@@ -213,6 +217,23 @@ impl Lookups {
         }
         Ok(())
     }
+}
+
+/// The `From:` address of the copy at `uid`, in the examined mailbox.
+async fn copy_from(session: &mut ReadSession, uid: u32) -> Result<Option<String>, CopyError> {
+    let items = [Item::HeaderFields(vec!["From".to_owned()])];
+    let fetched = session.uid_fetch(&uid.to_string(), &items, None).await?;
+    let Some(header) = fetched.into_iter().find_map(|f| f.header) else {
+        return Ok(None);
+    };
+    let owl_mime::Parsed::Read(parsed) = owl_mime::parse(&header, 0) else {
+        return Ok(None);
+    };
+    Ok(parsed
+        .addresses
+        .into_iter()
+        .find(|a| a.role == owl_mime::Role::From)
+        .map(|a| a.address))
 }
 
 /// How one entry's session ended.

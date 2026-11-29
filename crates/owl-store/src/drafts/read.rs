@@ -442,8 +442,8 @@ pub(crate) fn outbox(
             "SELECT o.id, o.draft, o.message_id, o.blob, o.blob_with_bcc, o.size,
                     o.envelope_from, o.recipients, o.state, o.attempts, o.words, o.held_at,
                     o.accepted_at, o.sent_at, o.sent_copy, o.sent_message, {KEY},
-                    (SELECT a.address FROM addresses a
-                     WHERE a.message = o.sent_message AND a.role = 'from' LIMIT 1)
+                    COALESCE(o.copy_from, (SELECT a.address FROM addresses a
+                     WHERE a.message = o.sent_message AND a.role = 'from' LIMIT 1))
              FROM outbox o JOIN drafts d ON d.id = o.draft
              WHERE (?1 IS NULL AND o.state NOT IN ('sent', 'cancelled')) OR o.id = ?1
              ORDER BY o.id"

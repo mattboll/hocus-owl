@@ -34,7 +34,7 @@ use std::time::{Duration, Instant};
 use owl_secrets::{Credentials, SignIn};
 use owl_store::OutboxEntry;
 use owl_types::DraftId;
-use owl_types::{OutboxId, OutboxState, SendTrouble, SentCopy};
+use owl_types::{OutboxId, OutboxState, SendTrouble};
 use tokio::sync::watch;
 
 use super::timing::{Backoff, sleep_until_instant, until_true};
@@ -536,8 +536,8 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
                 continue;
             }
             if entry.sent_message.is_some() {
-                // The catch-up stored its copy.
-                self.found(id).await?;
+                // The catch-up stored its copy: its From is read there.
+                self.found(id, None).await?;
                 continue;
             }
             let now = Instant::now();
@@ -558,9 +558,9 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
             let now = Instant::now();
             look.next = now + sched.check_every;
             match looked {
-                Looked::Found => {
+                Looked::Found(from) => {
                     looking.remove(&id);
-                    self.found(id).await?;
+                    self.found(id, from).await?;
                 }
                 Looked::Missing
                     if state == OutboxState::Checking && now >= look.since + sched.check_for =>
@@ -578,11 +578,12 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
         Ok(until)
     }
 
-    /// Its copy is where the server files it: sent.
-    async fn found(&self, id: OutboxId) -> Result<(), CopyError> {
+    /// Its copy is where the server files it: sent, with the `From:` that
+    /// copy carries when the look read it.
+    async fn found(&self, id: OutboxId, from: Option<String>) -> Result<(), CopyError> {
         match self
             .storage
-            .run(move |s| s.outbox_sent(id, SentCopy::Found))
+            .run(move |s| s.outbox_found(id, from.as_deref()))
             .await?
         {
             Ok(_) => {

@@ -159,6 +159,31 @@ impl Store {
         self.move_entry(entry, OutboxState::Sent, None, Some(copy))
     }
 
+    /// The entry's copy found where the server files it: sent, with the
+    /// `From:` that copy carries (richer-writing.md section 3.1: Gmail's
+    /// own when it replaced an address it does not send from), in one
+    /// transaction, so that the `sent` event says it.
+    pub fn outbox_found(
+        &mut self,
+        entry: OutboxId,
+        copy_from: Option<&str>,
+    ) -> Result<OutboxMoved, DraftError> {
+        let err = StoreError::sqlite;
+        let tx = self
+            .db
+            .transaction()
+            .map_err(err("starting a copy found"))?;
+        tx.execute(
+            "UPDATE outbox SET copy_from = ?2 WHERE id = ?1",
+            params![entry.0, copy_from],
+        )
+        .map_err(err("keeping a copy's From"))?;
+        let from = move_in(&tx, entry, OutboxState::Sent, None, Some(SentCopy::Found))?;
+        tx.commit().map_err(err("committing a copy found"))?;
+        tracing::info!(entry = entry.0, from = %from, to = %OutboxState::Sent, "outbox entry moved");
+        self.moved(from)
+    }
+
     /// A plain server filed its own copy of the entry before any `APPEND`
     /// (found in Sent while the account's filing was unknown): the account
     /// files its own from now on, the entry is sent, its copy `found`, and
