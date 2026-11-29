@@ -7,6 +7,7 @@
 //! (S15); and the past, unused days' labels hocus-owl created are the only
 //! ones offered for removal. Beside them, the other local mark: "Non lu"
 //! keeps a conversation at the top of the inbox until it is opened (S14).
+//! And a catch-up's INBOX place read before a settle is held back (#189).
 
 use std::num::NonZeroU32;
 use std::time::Instant;
@@ -15,7 +16,9 @@ use owl_store::{
     Attribute, CaughtUp, Changed, EntryKind, Later, List, Marks, Pace, Reader, RecordId,
     RecordState, Store, Tick, UndoneHow, Who,
 };
-use owl_types::{ConversationId, Gesture, GestureKind, Origin, ThreadId, UidValidity};
+use owl_types::{
+    ConversationId, Gesture, GestureKind, GmMsgId, Origin, ThreadId, Uid, UidValidity,
+};
 
 use crate::common::Bench;
 use crate::journal::{TIDY, send};
@@ -667,6 +670,50 @@ fn a_catch_up_never_writes_a_read_older_than_the_store_s() {
 
 /// Only a past day's label hocus-owl created, that nothing here carries
 /// nor names, is offered for removal.
+/// INBOX's places read by a catch-up while the sender settled a message
+/// (#189): its place read before is not taken (archived since, it would
+/// be back in the inbox until the next catch-up); it is named, for the
+/// catch-up to read it again. Another message's place is taken.
+#[test]
+fn a_place_read_before_a_settle_is_held_back() {
+    let bench = Bench::new();
+    let mut store = seed(&bench);
+    let began = store.last_seq().unwrap();
+    bench
+        .sql()
+        .execute(
+            "INSERT INTO changes (what, message) VALUES ('settled', 4)",
+            [],
+        )
+        .unwrap();
+    let at = |uid: u32| Uid {
+        mailbox: "INBOX".to_owned(),
+        validity: UidValidity(NonZeroU32::new(8).unwrap()),
+        uid: NonZeroU32::new(uid).unwrap(),
+    };
+    let places = [(GmMsgId(6001), at(24)), (GmMsgId(7001), at(26))];
+    let inbox_uids = |message: i64| -> Vec<i64> {
+        bench
+            .sql()
+            .prepare("SELECT uid FROM locations WHERE message = ?1 AND mailbox = 2 ORDER BY uid")
+            .unwrap()
+            .query_map([message], |r| r.get(0))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect()
+    };
+    assert_eq!(
+        store.locate(&places, Some(began)).unwrap(),
+        vec![GmMsgId(6001)]
+    );
+    assert_eq!(inbox_uids(4), Vec::<i64>::new());
+    assert_eq!(inbox_uids(5), vec![25, 26]);
+    // Read again after the settle: taken.
+    let began = store.last_seq().unwrap();
+    assert_eq!(store.locate(&places, Some(began)).unwrap(), vec![]);
+    assert_eq!(inbox_uids(4), vec![24]);
+}
+
 #[test]
 fn only_past_unused_days_hocus_owl_created_are_offered_for_removal() {
     let bench = Bench::new();

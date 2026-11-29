@@ -598,20 +598,24 @@ impl<'a, S: Storage, C: Clock> CatchUp<'a, S, C> {
                 })
                 .collect();
             let ids: Vec<GmMsgId> = pairs.iter().map(|(gm, _)| *gm).collect();
-            let known = self
+            let began = m.began;
+            let (known, held) = self
                 .copy
                 .storage
                 .run(move |s| {
                     let known = s.by_gm_msgid(&ids)?;
-                    s.locate(&pairs)?;
-                    Ok::<_, owl_store::StoreError>(known)
+                    let held = s.locate(&pairs, Some(began))?;
+                    Ok::<_, owl_store::StoreError>((known, held))
                 })
                 .await??;
-            // A message All Mail has not given yet is located next time.
+            // A message All Mail has not given yet is located next time; so
+            // is one the sender settled since this read began.
             let first_unknown = fetched
                 .iter()
                 .zip(&known)
-                .filter(|(_, k)| k.is_none())
+                .filter(|(f, k)| {
+                    k.is_none() || f.gm_msgid.is_some_and(|gm| held.contains(&GmMsgId(gm)))
+                })
                 .map(|(f, _)| f.uid)
                 .min();
             let last = fetched.iter().map(|f| f.uid).max();

@@ -941,7 +941,7 @@ fn fetch_command(line: &[u8], all_mail: bool) -> Option<(Vec<u8>, Ask)> {
 
 #[cfg(test)]
 mod tests {
-    use super::answers::{capabilities, fetch_answer};
+    use super::answers::{capabilities, expunged_meanwhile, fetch_answer};
     use super::*;
 
     fn settings() -> Settings {
@@ -1093,6 +1093,26 @@ mod tests {
                  X-GM-LABELS (\"\\\\Inbox\" \"Projets/&AMk-t&AOk-\"))\r\n"
             )
         );
+    }
+
+    /// Dovecot's word for a message a move took out of All Mail while it
+    /// was read (#189): left out, never passed on unreadable.
+    #[test]
+    fn a_message_expunged_under_a_fetch_is_left_out() {
+        let gone = b"* 2 FETCH (UID 5 FLAGS (\\Seen) INTERNALDATE \"01-Jan-1970 00:00:00 +0000\" \
+            RFC822.SIZE 0 MODSEQ (16) X-GUID  X-MAILBOX Archive BODY[HEADER.FIELDS (SUBJECT)] NIL)\r\n";
+        assert!(expunged_meanwhile(gone));
+        assert!(expunged_meanwhile(b"* 2 FETCH (UID 5 X-GUID )\r\n"));
+        let mut session = Session {
+            selected: Some(ALL_MAIL.to_owned()),
+            ..Session::default()
+        };
+        assert_eq!(
+            answers::rewrite(&settings(), &mut session, gone.to_vec()),
+            None
+        );
+        let here = b"* 2 FETCH (UID 4 X-GUID 17.M1.host,S=2 FLAGS (\\Seen) X-MAILBOX INBOX)\r\n";
+        assert!(!expunged_meanwhile(here));
     }
 
     #[test]
