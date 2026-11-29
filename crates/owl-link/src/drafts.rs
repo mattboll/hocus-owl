@@ -1,7 +1,5 @@
 //! Drafts and the outbox on the link (writing.md, section 12): the
-//! composer's requests' answers, and the `draft` and `outbox` events. A
-//! draft stays on this computer (the MVP cut): nothing here says where it
-//! is on a server yet.
+//! composer's requests' answers, and the `draft` and `outbox` events.
 
 use owl_types::{
     AccountId, ConversationId, DraftMode, DraftState, LeftOut, LocalId, OutboxState, ReplyWhy,
@@ -153,6 +151,25 @@ pub struct DraftEvent {
     pub base_changed: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub words: Option<String>,
+    /// Why it waits here rather than on the server: the composer's foot.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kept_here: Option<KeptHere>,
+    /// When the version written elsewhere it shows was saved, UTC (RFC
+    /// 3339): the conflict's other side, or the one taken. The composer
+    /// reads it from the store.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub elsewhere_at: Option<String>,
+}
+
+/// Why a draft waits here rather than on the server (writing.md section
+/// 4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum KeptHere {
+    /// "Gardé ici : <Gmail> est plein".
+    Quota,
+    /// "Gardé ici ; ira sur Gmail demain".
+    Day,
 }
 
 /// An outbox entry moved: the bar and Boîte d'envoi. To the account's

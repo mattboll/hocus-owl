@@ -886,6 +886,23 @@ reply_bcc = "Tu étais en copie cachée : la réponse ne va qu’à {who}"
 reply_removed = "Ton adresse {address} est retirée de la réponse"
 reply_to_asked = "Réponse à l’adresse que {who} a demandée (Reply-To)"
 reply_to_me = "La réponse va à ton adresse {address}"
+# Le brouillon et le serveur (writing.md, section 4) : pourquoi il attend
+# ici, repris d’ailleurs, supprimé ou envoyé ailleurs, et la feuille quand
+# il a changé ici et ailleurs.
+kept_quota = "Gardé ici : {server} est plein"
+kept_day = "Gardé ici ; ira sur {server} demain"
+taken = "Repris tel que modifié ailleurs, {time}"
+gone = "Ce brouillon a été supprimé ou envoyé ailleurs"
+keep_gone = "Le garder en brouillon"
+leave_gone = "Le laisser"
+conflict_title = "Ce brouillon a aussi changé ailleurs"
+conflict_said = "Pendant que tu l’écrivais ici, il a été modifié ailleurs. Rien n’est envoyé ni écrasé tant que tu n’as pas choisi."
+on_this_computer = "Sur cet ordinateur"
+elsewhere = "Ailleurs"
+version_at = { one = "{time} · {count} mot", other = "{time} · {count} mots" }
+keep_mine = "Garder celle-ci"
+keep_theirs = "Garder l’autre version"
+keep_both = "Garder les deux"
 
 # Brouillons (writing.md, section 8) : ses lignes, leur puce.
 [drafts]
@@ -894,6 +911,7 @@ no_subject = "(sans objet)"
 in_conversation = "accroché à sa conversation"
 new_message = "nouveau message"
 none = "Aucun brouillon"
+changed = "changé ailleurs"
 
 # L’envoi (writing.md, section 6) : la barre au pied de la fenêtre, un
 # message par barre, et ses mots courts (la Boîte d’envoi, « Ta réponse »).

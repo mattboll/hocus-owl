@@ -171,6 +171,8 @@ pub enum Kept {
     Saving,
     /// Not saved: the warning's colour.
     Refused,
+    /// Kept here, not on the server (`.c-saved.loc`): the faint dot.
+    Here,
 }
 
 /// The foot (`.c-foot`): where the draft is, then the buttons, the last
@@ -186,6 +188,7 @@ pub fn foot<'a, Message: 'a>(
         Kept::Saved => (t.back, t.faint),
         Kept::Saving => (t.wait, t.faint),
         Kept::Refused => (t.stuck, t.stuck_t),
+        Kept::Here => (t.faint, t.faint),
     };
     let said = row![
         container(Space::new().width(6).height(6)).style(move |_| container::Style {
@@ -383,17 +386,19 @@ pub fn note<'a, Message: 'a>(look: Look, words: impl Into<String>) -> Element<'a
         .into()
 }
 
-/// A question above the foot's buttons, on the soft ground: its words,
-/// then its answers. The attachment check's (writing.md, section 5).
+/// A question above the foot's buttons, on the soft ground: its icon, its
+/// words, then its answers. The attachment check's (writing.md, section
+/// 5), a draft gone elsewhere's (section 4).
 pub fn question<'a, Message: 'a>(
     look: Look,
+    mark: Icon,
     words: impl Into<String>,
     answers: Vec<Element<'a, Message>>,
 ) -> Element<'a, Message> {
     let t = look.t;
     let (background, rim) = (t.soft, t.rim);
     let mut line = row![
-        icon(Icon::Clip, 14.0, t.dim),
+        icon(mark, 14.0, t.dim),
         text(words.into())
             .size(13.0)
             .line_height(1.35)

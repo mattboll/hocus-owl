@@ -66,6 +66,19 @@ impl Window {
                 .over(page, Some(Message::Reader(reader::Msg::CloseSheet))),
             None => page,
         };
+        // Nothing closes the conflict sheet but an answer.
+        let page = match self.composing.conflict_sheet(
+            sheet_look,
+            self.lang,
+            self.clock,
+            Message::Composer,
+        ) {
+            Some(sheet) => sheet
+                .offset(pose.offset())
+                .still(self.still())
+                .over(page, None),
+            None => page,
+        };
         self.sheets.view(self.around(), page)
     }
 

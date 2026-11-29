@@ -41,8 +41,10 @@ pub use outbox::{NewSend, OutboxEntry, OutboxMoved, ServerLimits};
 pub(crate) use outbox::{sent_folder, server_limits};
 pub use read::{DraftRef, DraftRow};
 pub(crate) use read::{draft, drafted_conversations, drafts, key_of, outbox};
+pub(crate) use server::draft_server;
 pub use server::{
-    BIG, BIG_EVERY, DAY_BYTES, Elsewhere, Gone, IDLE, Keep, KeptHere, ServerVersion, Upload,
+    BIG, BIG_EVERY, DAY_BYTES, DraftServer, Elsewhere, Gone, IDLE, Keep, KeptHere, OtherVersion,
+    ServerVersion, Upload,
 };
 pub use told::{StuckSend, StuckSends, Unsent};
 

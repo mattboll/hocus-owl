@@ -647,6 +647,11 @@ impl Store {
         Ok(last_seq(&self.db)?)
     }
 
+    /// Where a draft stands with the server: its `draft` event.
+    pub fn draft_server(&self, draft: DraftId) -> Result<Option<DraftServer>, StoreError> {
+        draft_server(&self.db, draft)
+    }
+
     /// The other side of a conflict: its fields, as read from its message.
     pub fn other_version(&self, draft: DraftId) -> Result<Option<(u32, DraftFields)>, StoreError> {
         Ok(other_version(&self.db, draft)?
@@ -839,4 +844,95 @@ fn take_fields(
     )
     .map(|_| ())
     .map_err(StoreError::sqlite("taking a draft's fields"))
+}
+
+/// Where a draft stands with the server, as the composer shows it
+/// (writing.md section 4): why it waits here, and the version written
+/// elsewhere it shows (the conflict's other side, or the one taken).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DraftServer {
+    pub kept_here: Option<KeptHere>,
+    pub elsewhere: Option<OtherVersion>,
+}
+
+/// A version written elsewhere, as the conflict sheet and "Repris tel que
+/// modifié ailleurs" show it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OtherVersion {
+    pub number: u32,
+    pub fields: DraftFields,
+    /// Seconds since the epoch, UTC.
+    pub saved_at: i64,
+    pub words: u32,
+    /// It is the draft now, nothing changed here since: taken, not asked.
+    pub taken: bool,
+}
+
+/// The newest version written elsewhere, while it is the conflict's other
+/// side or the base nothing changed here since; `None` for no such draft.
+pub(crate) fn draft_server(
+    db: &Connection,
+    draft: DraftId,
+) -> Result<Option<DraftServer>, StoreError> {
+    type Line = (
+        String,
+        Option<String>,
+        bool,
+        Option<u32>,
+        Option<String>,
+        Option<i64>,
+        Option<u32>,
+        Option<bool>,
+    );
+    let line: Option<Line> = db
+        .query_row(
+            "SELECT d.state, d.kept_here, d.changed_since_base,
+                    v.number, v.fields, v.saved_at, v.words,
+                    v.gm_msgid IS d.base_gm_msgid AND v.mailbox IS d.base_mailbox
+                        AND v.uidvalidity IS d.base_uidvalidity AND v.uid IS d.base_uid
+             FROM drafts d
+             LEFT JOIN draft_versions v ON v.draft = d.id AND v.number =
+                 (SELECT max(number) FROM draft_versions
+                  WHERE draft = d.id AND written = 'elsewhere')
+             WHERE d.id = ?1",
+            params![draft.0],
+            |r| {
+                Ok((
+                    r.get(0)?,
+                    r.get(1)?,
+                    r.get(2)?,
+                    r.get(3)?,
+                    r.get(4)?,
+                    r.get(5)?,
+                    r.get(6)?,
+                    r.get(7)?,
+                ))
+            },
+        )
+        .optional()
+        .map_err(StoreError::sqlite("reading a draft's server side"))?;
+    let Some((state, kept, changed, number, fields, saved_at, words, is_base)) = line else {
+        return Ok(None);
+    };
+    let kept_here = match kept.as_deref() {
+        Some("quota") => Some(KeptHere::Quota),
+        Some("day") => Some(KeptHere::Day),
+        _ => None,
+    };
+    let conflict = state == "conflict";
+    let taken = !conflict && !changed && is_base == Some(true);
+    let elsewhere = match (number, fields.as_deref().and_then(fields_of)) {
+        (Some(number), Some(fields)) if conflict || taken => Some(OtherVersion {
+            number,
+            fields,
+            saved_at: saved_at.unwrap_or_default(),
+            words: words.unwrap_or_default(),
+            taken,
+        }),
+        _ => None,
+    };
+    Ok(Some(DraftServer {
+        kept_here,
+        elsewhere,
+    }))
 }

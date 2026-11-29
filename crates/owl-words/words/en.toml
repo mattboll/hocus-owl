@@ -941,6 +941,23 @@ reply_bcc = "You were in blind copy: the reply goes to {who} only"
 reply_removed = "Your address {address} is left out of the reply"
 reply_to_asked = "Reply to the address {who} asked for (Reply-To)"
 reply_to_me = "The reply goes to your own address {address}"
+# The draft and the server (writing.md, section 4): why it waits here,
+# taken from elsewhere, deleted or sent elsewhere, and the sheet when it
+# changed here and elsewhere.
+kept_quota = "Kept here: {server} is full"
+kept_day = "Kept here; goes to {server} tomorrow"
+taken = "Taken as changed elsewhere, {time}"
+gone = "This draft was deleted or sent elsewhere"
+keep_gone = "Keep it as a draft"
+leave_gone = "Let it go"
+conflict_title = "This draft also changed elsewhere"
+conflict_said = "While you were writing it here, it was changed elsewhere. Nothing is sent or overwritten until you choose."
+on_this_computer = "On this computer"
+elsewhere = "Elsewhere"
+version_at = { one = "{time} · {count} word", other = "{time} · {count} words" }
+keep_mine = "Keep this one"
+keep_theirs = "Keep the other version"
+keep_both = "Keep both"
 
 # Drafts (writing.md, section 8): its rows, their chip.
 [drafts]
@@ -949,6 +966,7 @@ no_subject = "(no subject)"
 in_conversation = "attached to its conversation"
 new_message = "new message"
 none = "No drafts"
+changed = "changed elsewhere"
 
 # Sending (writing.md, section 6): the bar at the window's foot, one
 # message a bar, and its short words (the Outbox, "Your reply").

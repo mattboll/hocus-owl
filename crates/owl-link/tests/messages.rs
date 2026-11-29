@@ -441,6 +441,8 @@ fn every_server_line_reads_back() {
             on_server_at: None,
             base_changed: true,
             words: None,
+            kept_here: Some(owl_link::KeptHere::Day),
+            elsewhere_at: None,
         }))),
         ServerLine::Event(Event::Outbox(Box::new(OutboxEvent {
             account: account("travail"),

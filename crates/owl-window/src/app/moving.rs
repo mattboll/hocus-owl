@@ -96,7 +96,10 @@ impl Window {
             let rise = self.motion().start(motion::RISE);
             self.triage.toast = self.triage.toast.take().map(|t| t.shown(now, rise));
         }
-        let shown = self.sheets.is_open() || self.triage.trash.is_some() || self.reader.has_sheet();
+        let shown = self.sheets.is_open()
+            || self.triage.trash.is_some()
+            || self.reader.has_sheet()
+            || self.composing.conflicted();
         if shown && !self.sheet_shown {
             self.sheet_rise = self.motion().start(motion::SHEET);
         }

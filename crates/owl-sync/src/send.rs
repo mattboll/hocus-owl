@@ -1247,9 +1247,6 @@ impl<'s, S: Storage> Sender<'s, S> {
     }
 }
 
-/// Whether the sender sends this record: never a draft's, as drafts stay
-/// on this computer for now (writing.md section 4, deferred by the MVP
-/// cut).
 /// Where a plain server's message goes for what is still to send: a Plus
 /// tard day's folder; the inbox; out of the inbox, or out of Plus tard
 /// without going back to the inbox (an undo from Tout le courrier), the

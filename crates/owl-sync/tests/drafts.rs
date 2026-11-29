@@ -267,6 +267,21 @@ async fn sync_13_the_phone_s_version_is_taken_when_nothing_changed_here() {
     assert!(!kept.changed_since_base);
     assert_eq!(kept.state, DraftState::Open);
     assert_eq!(lot.bench.dovecot.uids("Drafts").len(), 1);
+    // The composer says "Repris tel que modifié ailleurs".
+    let shown = elsewhere(&lot, draft).await.expect("the version taken");
+    assert!(shown.taken);
+    assert_eq!(shown.fields.text, "Écrit sur le téléphone");
+}
+
+/// The version written elsewhere the composer shows, as the store says.
+async fn elsewhere(lot: &Lot<'_>, draft: DraftId) -> Option<owl_store::OtherVersion> {
+    lot.storage
+        .run(move |s| s.draft_server(draft))
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap()
+        .elsewhere
 }
 
 /// SYNC-13, S16: changed here and on the phone: nothing uploaded, the
@@ -296,6 +311,10 @@ async fn conflict(keep: Keep) {
         .unwrap()
         .unwrap();
     assert_eq!(other.1.text, "Écrit sur le téléphone");
+    // The conflict sheet's other side.
+    let shown = elsewhere(&lot, draft).await.expect("the other side");
+    assert!(!shown.taken);
+    assert_eq!(shown.fields.text, "Écrit sur le téléphone");
 
     lot.storage
         .run(move |s| s.resolve_conflict(draft, keep))
@@ -331,12 +350,14 @@ async fn conflict(keep: Keep) {
         Keep::Mine => {
             assert_eq!((appends(&after), drafts, trash), (1, 1, 1));
             assert_eq!(kept.fields.text, "Écrit ici, hors ligne");
+            assert_eq!(elsewhere(&lot, draft).await, None);
         }
         // It becomes the draft; nothing sent.
         Keep::Theirs => {
             assert_eq!((appends(&after), drafts, trash), (0, 1, 0));
             assert_eq!(kept.fields.text, "Écrit sur le téléphone");
             assert!(!kept.changed_since_base);
+            assert!(elsewhere(&lot, draft).await.is_some_and(|o| o.taken));
         }
         // Ours as a second draft, the other kept.
         Keep::Both => assert_eq!((appends(&after), drafts, trash), (1, 2, 0)),

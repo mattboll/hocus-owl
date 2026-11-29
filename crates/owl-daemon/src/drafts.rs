@@ -120,6 +120,12 @@ fn problem(name: &str, error: DraftError) -> Problem {
                 DraftState::Sending => "This draft is in the outbox already.".to_owned(),
                 DraftState::Sent => "This draft is sent.".to_owned(),
                 DraftState::Discarded => "This draft is deleted.".to_owned(),
+                DraftState::Conflict => {
+                    "This draft also changed elsewhere: keep one version first.".to_owned()
+                }
+                DraftState::GoneElsewhere => {
+                    "This draft was deleted or sent elsewhere: keep it as a draft first.".to_owned()
+                }
                 state => format!("This draft is {state}: not now."),
             },
         ),

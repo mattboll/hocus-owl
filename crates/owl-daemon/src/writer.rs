@@ -822,7 +822,11 @@ impl Changed<'_> {
         for id in drafts {
             match store.draft(id) {
                 Ok(Some(draft)) => {
-                    let event = draft_event(self.account, &draft);
+                    let server = store.draft_server(id).unwrap_or_else(|e| {
+                        tracing::error!(draft = id.0, error = %e, "reading a draft's server side");
+                        None
+                    });
+                    let event = draft_event(self.account, &draft, server.unwrap_or_default());
                     if told.drafts.news(id, &event) {
                         let _ = self.events.send(Event::Draft(Box::new(event)));
                     }
@@ -847,7 +851,11 @@ impl Changed<'_> {
 }
 
 /// A draft as its `draft` event says it.
-fn draft_event(account: &AccountId, draft: &owl_store::Draft) -> DraftEvent {
+fn draft_event(
+    account: &AccountId,
+    draft: &owl_store::Draft,
+    server: owl_store::DraftServer,
+) -> DraftEvent {
     DraftEvent {
         account: account.clone(),
         draft: draft.id.0,
@@ -856,6 +864,13 @@ fn draft_event(account: &AccountId, draft: &owl_store::Draft) -> DraftEvent {
         on_server_at: draft.uploaded_at.map(crate::reading::utc),
         base_changed: draft.changed_since_base,
         words: None,
+        kept_here: server.kept_here.map(|why| match why {
+            owl_store::KeptHere::Quota => owl_link::KeptHere::Quota,
+            owl_store::KeptHere::Day => owl_link::KeptHere::Day,
+        }),
+        elsewhere_at: server
+            .elsewhere
+            .map(|other| crate::reading::utc(other.saved_at)),
     }
 }
 
