@@ -257,6 +257,17 @@ impl Reader {
         crate::drafts::draft_server(&self.db, draft)
     }
 
+    /// Everyone the account wrote to or answered, best first: what a
+    /// recipients' field suggests (writing.md, section 2). `me` is the
+    /// account's addresses, `now` seconds since the epoch.
+    pub fn correspondents(
+        &self,
+        me: &[String],
+        now: i64,
+    ) -> Result<Vec<crate::Correspondent>, StoreError> {
+        crate::people::correspondents(&self.db, me, now)
+    }
+
     /// Brouillons: our drafts not ended, and those written elsewhere,
     /// newest first.
     pub fn drafts(&self) -> Result<Vec<crate::DraftRow>, StoreError> {
@@ -352,6 +363,34 @@ impl Reader {
     pub fn sent_folder(&self) -> Result<Option<String>, StoreError> {
         let wire = crate::drafts::sent_folder(&self.db)?;
         Ok(wire.map(|wire| owl_types::utf7::decode(&wire).unwrap_or(wire)))
+    }
+
+    /// Where a plain server's drafts live, as its gesture session found
+    /// it: `Some(Some(folder))` on the server, in its `\Drafts`;
+    /// `Some(None)` on this computer (writing.md, section 4); `None` until
+    /// a session said, or its folder listed. "Les brouillons vont dans".
+    pub fn drafts_folder(&self) -> Result<Option<Option<String>>, StoreError> {
+        let err = StoreError::sqlite("reading where drafts go");
+        let on_server: Option<bool> = self
+            .db
+            .query_row("SELECT server_drafts FROM meta", [], |r| r.get(0))
+            .map_err(err)?;
+        let Some(on_server) = on_server else {
+            return Ok(None);
+        };
+        if !on_server {
+            return Ok(Some(None));
+        }
+        let wire: Option<String> = self
+            .db
+            .query_row(
+                "SELECT name FROM mailboxes WHERE special_use = '\\Drafts' ORDER BY name LIMIT 1",
+                [],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(StoreError::sqlite("reading the drafts folder"))?;
+        Ok(wire.map(|wire| Some(owl_types::utf7::decode(&wire).unwrap_or(wire))))
     }
 
     /// Who a message says it is from and what its facts say of that: its

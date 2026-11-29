@@ -124,7 +124,7 @@ impl Mark {
 /// SQL: the message `x` is suspect, as [`owl_facts::Auth::fails`] and
 /// [`owl_facts::links::from_column`] read its columns: a check failed
 /// (`fail`, `softfail`) and it has a deceptive link.
-fn suspect(x: &str) -> String {
+pub(crate) fn suspect(x: &str) -> String {
     format!(
         "(instr(' ' || coalesce({x}.auth, '') || ' ', '=fail ') > 0
           OR instr(' ' || coalesce({x}.auth, '') || ' ', '=softfail ') > 0)

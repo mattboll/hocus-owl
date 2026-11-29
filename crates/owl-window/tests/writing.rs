@@ -12,13 +12,13 @@ use std::time::{Duration, Instant};
 use owl_link::{Event, OutboxAction, OutboxEvent, Request};
 use owl_store::{Audience, DraftFields, NewDraft, Pace, Rights, Who};
 use owl_types::{AccountId, AgentsDo, ConversationId, DraftId, DraftMode, LocalId, OutboxState};
-use owl_window::composer::Msg;
+use owl_window::composer::{Line, Msg};
 use owl_window::desktop::Desktop;
 use owl_window::link::LinkEvent;
 use owl_window::list::{self, Place, Spot};
 use owl_window::{Message, Window, Write};
 
-use crate::common::{Bench, FakeDaemon, Linked, id, up_to_date};
+use crate::common::{Bench, FakeDaemon, Linked, id, simulator, up_to_date};
 use crate::composer::{
     Pump, apply, asked, clicked, conversation_of, mail, reply_all, shows, world,
 };
@@ -105,6 +105,268 @@ async fn nouveau_message_and_c_open_a_new_message_from_the_account_shown() {
         .collect();
     assert_eq!(opens, [id("travail"), id("travail")]);
     assert_eq!(asked(&fake), ["open", "close", "open"]);
+}
+
+/// What the list under À offers now: each one's address, and the one
+/// Enter takes.
+fn offered(window: &Window) -> (Vec<String>, Option<usize>) {
+    match &window.composer().draft().unwrap().suggested {
+        Some(list) => (
+            list.people.iter().map(|p| p.address.clone()).collect(),
+            list.chosen,
+        ),
+        None => (Vec::new(), None),
+    }
+}
+
+fn to(window: &Window) -> Vec<String> {
+    window
+        .composer()
+        .draft()
+        .unwrap()
+        .recipients(Line::To)
+        .iter()
+        .map(|p| p.address.clone())
+        .collect()
+}
+
+async fn typed_in_to(pump: &mut Pump, window: &mut Window, words: &str) {
+    typed_in(pump, window, Line::To.id(), words).await;
+}
+
+async fn typed_in(pump: &mut Pump, window: &mut Window, field: iced::widget::Id, words: &str) {
+    let messages = {
+        let mut ui = simulator(window, (1280.0, 800.0));
+        ui.click(field).expect("the field");
+        ui.typewrite(words);
+        ui.into_messages().collect::<Vec<_>>()
+    };
+    apply(pump, window, messages).await;
+}
+
+/// Section 14's suggestions, through the window: from the second letter,
+/// the people Travail wrote to (Bastien, Gérard, from its Envoyés);
+/// Enter takes the first, ↑ ↓ move, a click takes one; none already a
+/// recipient; each made a chip saves the draft.
+#[tokio::test]
+async fn suggestions_come_from_the_people_written_to_and_take_keys_and_a_click() {
+    let bench = Bench::new();
+    let (mut window, fake, _link, _) = world(&bench, Desktop::none()).await;
+    let mut pump = Pump::new();
+    press(&mut pump, &mut window, "Nouveau message").await;
+    assert!(window.composer().draft().is_some());
+
+    typed_in_to(&mut pump, &mut window, "r").await;
+    assert_eq!(offered(&window), (Vec::new(), None), "one letter: nothing");
+    typed_in_to(&mut pump, &mut window, "o").await;
+    assert_eq!(
+        offered(&window),
+        (vec!["bastien.roux@ondine.example".to_owned()], Some(0))
+    );
+    assert!(shows(&window, "Bastien Roux"));
+    // Enter in the field (a press on it would close the list first).
+    send(
+        &mut pump,
+        &mut window,
+        Message::Composer(Msg::Enter(Line::To)),
+    )
+    .await;
+    assert_eq!(to(&window), ["bastien.roux@ondine.example"]);
+    assert_eq!(offered(&window), (Vec::new(), None));
+
+    // Gérard, by his name's second word: ↓ and ↑ stay in the list.
+    typed_in_to(&mut pump, &mut window, "len").await;
+    let gerard = "gerard.lenoir@verrieres-lenoir.example".to_owned();
+    assert_eq!(offered(&window), (vec![gerard.clone()], Some(0)));
+    let step = |down| Message::ComposerKey(owl_window::composer::Key::Step { down }, None);
+    send(&mut pump, &mut window, step(false)).await;
+    send(&mut pump, &mut window, step(true)).await;
+    assert_eq!(offered(&window).1, Some(0));
+    // Pressed by its address (the inbox's rows show his name too).
+    press(&mut pump, &mut window, &gerard).await;
+    assert_eq!(
+        to(&window),
+        ["bastien.roux@ondine.example", gerard.as_str()]
+    );
+    // Already a recipient: not offered again.
+    typed_in_to(&mut pump, &mut window, "ro").await;
+    assert_eq!(offered(&window), (Vec::new(), None));
+    pump.settle(&mut window, QUIET).await;
+    assert!(
+        asked(&fake).contains(&"save".to_owned()),
+        "{:?}",
+        asked(&fake)
+    );
+}
+
+/// Travail's world with a reply to Gérard an agent prepared: the window
+/// on it, the fake, the draft, its conversation, and the background
+/// process's event for its record.
+pub async fn with_agent_draft(
+    bench: &Bench,
+    lang: owl_words::Lang,
+    scheme: owl_window::theme::Scheme,
+) -> (Window, FakeDaemon, Linked, DraftId, ConversationId, Message) {
+    bench.configure_world();
+    let ids = bench.seed_world("travail", TRAVAIL);
+    let names: Vec<(String, LocalId)> = owl_bench::fixture_messages("world/travail")
+        .iter()
+        .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
+        .zip(ids)
+        .collect();
+    let lenoir = mail(&names, "inbox-01-");
+    let reader = owl_store::Reader::open(&bench.store_dir("travail"), &id("travail")).unwrap();
+    let conversation = reader.briefs(&[lenoir], &Audience::User).unwrap()[0].conversation;
+    drop(reader);
+    let mut store = bench.writer("travail");
+    let secretaire = Who {
+        actor: owl_types::Actor::Agent(owl_types::AgentName::new("secretaire").unwrap()),
+        origin: owl_types::Origin::Mcp,
+    };
+    let rights = Rights {
+        account: "Travail",
+        agents_on: true,
+        agents_do: AgentsDo::Drafts,
+        agents_read: &Audience::User,
+    };
+    let created = store
+        .create_draft(
+            &secretaire,
+            &NewDraft {
+                mode: DraftMode::Reply,
+                conversation: Some(conversation),
+                answered: Some(lenoir),
+                from: owl_store::Person {
+                    name: None,
+                    address: TRAVAIL.to_owned(),
+                },
+                fields: DraftFields {
+                    to: vec![owl_store::Person {
+                        name: Some("Gérard Lenoir".to_owned()),
+                        address: GERARD.to_owned(),
+                    }],
+                    subject: SUBJECT.to_owned(),
+                    text: "Bonjour Gérard,\n\nLe devis suit.".to_owned(),
+                    ..DraftFields::default()
+                },
+                in_reply_to: None,
+                references: Vec::new(),
+            },
+            &rights,
+            &mut Pace::new(),
+            Instant::now(),
+        )
+        .unwrap();
+    drop(store);
+    let draft = created.draft;
+    let (window, fake, link) = crate::common::linked_in(
+        bench,
+        lang,
+        scheme,
+        Desktop::none(),
+        vec![(id("travail"), up_to_date())],
+        owl_window::clock::Clock::mockup(),
+    )
+    .await;
+    // Ouvrir opens it as the background process would answer.
+    let mut answer = crate::common::new_draft(DraftMode::Reply);
+    answer.draft = draft.0;
+    answer.conversation = Some(conversation);
+    answer.fields.to = vec![owl_link::Person {
+        name: Some("Gérard Lenoir".to_owned()),
+        address: GERARD.to_owned(),
+    }];
+    answer.fields.subject = SUBJECT.to_owned();
+    answer.fields.text = "Bonjour Gérard,\n\nLe devis suit.".to_owned();
+    fake.open_as(answer);
+    let told = owl_link::GestureEvent {
+        account: id("travail"),
+        record: created.record.unwrap().0,
+        kind: owl_types::GestureKind::CreateDraft,
+        who: secretaire.actor.clone(),
+        conversations: 0,
+        state: owl_types::RecordState::Done,
+        done: 0,
+        moot: 0,
+        refused: 0,
+        words: None,
+        draft: Some(draft.0),
+    };
+    let told = Message::Link(LinkEvent::Event(Box::new(Event::Gesture(Box::new(told)))));
+    (window, fake, link, draft, conversation, told)
+}
+
+const GERARD: &str = "gerard.lenoir@verrieres-lenoir.example";
+const SUBJECT: &str = "Re: Devis pour la refonte du portail client";
+
+/// An agent's draft (writing.md, sections 7 and 10): its toast names the
+/// agent and the subject, Ouvrir opens it under its conversation with its
+/// first line, the row's chip says whose it is; the user's first change
+/// makes the line "modifié par toi", and Envoyer sends it as any draft.
+#[tokio::test]
+async fn an_agent_s_draft_is_toasted_opened_with_its_line_and_sent_as_any() {
+    let bench = Bench::new();
+    let (mut window, fake, _link, draft, conversation, told) = with_agent_draft(
+        &bench,
+        owl_words::Lang::French,
+        owl_window::theme::Scheme::Light,
+    )
+    .await;
+    let subject = SUBJECT;
+    let mut pump = Pump::new();
+    pump.settle(&mut window, QUIET).await;
+    assert!(shows(&window, "brouillon d’un agent"), "its row's chip");
+
+    // The background process tells the agent's record: its toast.
+    send(&mut pump, &mut window, told).await;
+    let toast = format!("secretaire a préparé un brouillon\u{202F}: «\u{202F}{subject}\u{202F}»");
+    assert!(shows(&window, &toast), "{toast}");
+    assert!(shows(&window, "Annuler"));
+
+    // Ouvrir: under its conversation, its first line.
+    press(&mut pump, &mut window, "Ouvrir").await;
+    assert_eq!(
+        window.reader().shown().map(|s| s.conversation),
+        Some(conversation)
+    );
+    assert_eq!(
+        opened(&fake),
+        [(DraftMode::New, Some(conversation), Some(draft))]
+    );
+    let by = window
+        .composer()
+        .draft()
+        .unwrap()
+        .by
+        .clone()
+        .expect("its line");
+    assert_eq!((by.agent.as_str(), by.edited), ("secretaire", false));
+    let (bold, _) = by.said(owl_words::Lang::French, &owl_window::clock::Clock::mockup());
+    assert_eq!(bold, "Préparé par secretaire (MCP)");
+
+    // The user's first change: his, which the line says; sent as any.
+    typed_in(
+        &mut pump,
+        &mut window,
+        owl_window::composer::text_id(),
+        "Merci. ",
+    )
+    .await;
+    let by = window.composer().draft().unwrap().by.clone().unwrap();
+    assert!(by.edited);
+    assert_eq!(
+        by.said(owl_words::Lang::French, &owl_window::clock::Clock::mockup()),
+        (
+            "Préparé par secretaire".to_owned(),
+            "modifié par toi".to_owned()
+        )
+    );
+    send(&mut pump, &mut window, Message::Composer(Msg::Send)).await;
+    assert!(
+        asked(&fake).contains(&"send".to_owned()),
+        "{:?}",
+        asked(&fake)
+    );
 }
 
 #[tokio::test]

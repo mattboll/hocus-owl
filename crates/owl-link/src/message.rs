@@ -821,6 +821,10 @@ pub struct GestureEvent {
     /// A refusal, in the server's words.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub words: Option<String>,
+    /// The draft a draft's record names: an agent's, the window's toast
+    /// opens it (writing.md, section 10).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub draft: Option<i64>,
 }
 
 impl Event {

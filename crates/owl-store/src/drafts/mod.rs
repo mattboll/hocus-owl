@@ -21,8 +21,8 @@ use std::fmt;
 use std::time::Instant;
 
 use owl_types::{
-    Actor, ConversationId, DraftId, DraftMode, DraftState, GestureKind, GmMsgId, LocalId, OutboxId,
-    VersionState, Written,
+    Actor, ConversationId, DraftId, DraftMode, DraftState, GestureKind, GmMsgId, LocalId, Origin,
+    OutboxId, VersionState, Written,
 };
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 
@@ -298,7 +298,7 @@ fn check_text(fields: &DraftFields) -> Result<(), DraftError> {
 }
 
 /// What a draft's writes check: whose it is, and where it stands.
-struct Row {
+pub(crate) struct Row {
     origin: Actor,
     edited_by_user: bool,
     state: DraftState,
@@ -347,6 +347,18 @@ fn agents_own(row: &Row, who: &Actor) -> Result<(), Refusal> {
         return Err(Refusal::TakenOver);
     }
     Ok(())
+}
+
+/// Whose an upload's record is: the agent's while the draft is still its
+/// own, so that sending it makes nothing the user's (section 7).
+pub(crate) fn uploader(row: &Row, who: &Who) -> Who {
+    match &row.origin {
+        Actor::Agent(_) if !row.edited_by_user => Who {
+            actor: row.origin.clone(),
+            origin: Origin::Mcp,
+        },
+        _ => who.clone(),
+    }
 }
 
 fn set_draft_state(
@@ -584,8 +596,9 @@ impl Store {
     }
 
     /// The draft's upload, decided by the sender: a `save_draft` record,
-    /// not undoable (the editor has its own undo); the one still waiting
-    /// is cancelled.
+    /// not undoable (the editor has its own undo), `who`'s or the agent's
+    /// as [`Store::record_version`] says; the one still waiting is
+    /// cancelled.
     pub fn record_upload(
         &mut self,
         who: &Who,
@@ -595,7 +608,7 @@ impl Store {
             .db
             .transaction()
             .map_err(StoreError::sqlite("starting a draft's upload"))?;
-        live(&tx, draft)?;
+        let who = &uploader(&live(&tx, draft)?, who);
         supersede(&tx, draft)?;
         let record =
             insert_draft_record(&tx, who, GestureKind::SaveDraft, draft, None, Undoable::No)?;

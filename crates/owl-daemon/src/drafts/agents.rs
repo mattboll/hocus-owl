@@ -475,7 +475,8 @@ pub(crate) async fn create_draft(
                 references: Vec::new(),
             },
         };
-        new.fields.text = owl_compose::signed(&asked.text, &signature);
+        new.fields.text =
+            owl_compose::signed(owl_compose::unsigned(&asked.text, &signature), &signature);
         let sizes = files.iter().map(|f| f.bytes.len() as u64);
         fits(store, &name, service, weight(&new.fields.text, sizes))?;
         let created = {
@@ -569,7 +570,8 @@ pub(crate) async fn update_draft(
             fields.subject = subject;
         }
         if let Some(text) = &asked.text {
-            fields.text = owl_compose::signed(text, &signature);
+            // The text read back holds the signature already: once.
+            fields.text = owl_compose::signed(owl_compose::unsigned(text, &signature), &signature);
         }
         let sizes: Vec<u64> = match &files {
             Some(files) => files.iter().map(|f| f.bytes.len() as u64).collect(),

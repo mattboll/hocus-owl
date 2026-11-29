@@ -95,6 +95,8 @@ pub(super) fn key_with_composer(event: iced::keyboard::Event) -> Option<Message>
             back: modifiers.shift(),
         },
         Key::Named(Named::Enter | Named::Space) => composer::Key::Press,
+        Key::Named(Named::ArrowDown) => composer::Key::Step { down: true },
+        Key::Named(Named::ArrowUp) => composer::Key::Step { down: false },
         _ => return otherwise.map(|m| *m),
     };
     Some(Message::ComposerKey(taken, otherwise))

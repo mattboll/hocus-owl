@@ -1285,6 +1285,33 @@ mod settings {
                 });
                 open(&mut w, "travail");
                 shot("do-tidy", &w);
+                // Agents may prepare drafts in Travail.
+                let mut w = window(lang, scheme, true);
+                told(&mut w, true, |a| {
+                    of(a, "travail").agents_do = owl_types::AgentsDo::Drafts;
+                });
+                open(&mut w, "travail");
+                shot("do-drafts", &w);
+                // Léo: where its drafts live, on its server or here.
+                for (name, drafts) in [
+                    ("server-drafts", Some(Some("Drafts".to_owned()))),
+                    ("server-drafts-here", Some(None)),
+                ] {
+                    let mut w = window(lang, scheme, true);
+                    open(&mut w, "leo");
+                    answer(
+                        &mut w,
+                        Answer::Folders(
+                            id("leo"),
+                            owl_window::sheets::Folders {
+                                archive: Some("Archive".to_owned()),
+                                sent: Some("Sent".to_owned()),
+                                drafts,
+                            },
+                        ),
+                    );
+                    shot(name, &w);
+                }
                 // Léo, on its school's server: where Ranger puts its mail.
                 let mut w = window(lang, scheme, true);
                 open(&mut w, "leo");
@@ -3172,6 +3199,93 @@ async fn the_places_of_writing() {
     }
 }
 
+/// Agents' drafts and the recipients' suggestions (writing.md, sections
+/// 2, 7, 8 and 10; the mockup's "Au Sprint 7"): an agent's draft toasted
+/// over its row's chip, in Brouillons, opened with its first line, then
+/// changed by the user; a new message's À offering the people written to.
+#[tokio::test]
+#[ignore = "the maintainer's screenshots: OWL_SHOTS=<folder> … --run-ignored only"]
+async fn agents_drafts_and_suggestions() {
+    use std::time::Duration;
+
+    use owl_window::composer::{Line, Msg, Open};
+    use owl_window::list::Place;
+
+    use crate::composer::Pump;
+    use crate::writing::with_agent_draft;
+
+    let dir = shots();
+    for scheme in [Scheme::Light, Scheme::Dark] {
+        for lang in Lang::ALL {
+            let suffix = format!("{}-{}", scheme_name(scheme), lang.code());
+            let bench = Bench::new();
+            let (mut window, fake, _link, draft, conversation, told) =
+                with_agent_draft(&bench, lang, scheme).await;
+            let mut pump = Pump::new();
+            let look = window.look();
+            let quiet = Duration::from_millis(300);
+            pump.settle(&mut window, quiet).await;
+            let shot = |window: &Window, name: &str| {
+                shoot(
+                    &dir,
+                    &format!("agents-{name}-{suffix}"),
+                    (1280.0, 800.0),
+                    look,
+                    window.view(),
+                );
+            };
+            pump.send(&mut window, told);
+            pump.settle(&mut window, quiet).await;
+            shot(&window, "toast");
+
+            pump.send(&mut window, Message::Show(Place::Drafts));
+            pump.settle(&mut window, quiet).await;
+            shot(&window, "drafts");
+
+            pump.send(
+                &mut window,
+                Message::Sending(owl_window::sending::Msg::OpenDraft {
+                    account: id("travail"),
+                    draft,
+                    conversation: Some(conversation),
+                }),
+            );
+            pump.settle(&mut window, quiet).await;
+            shot(&window, "composer");
+            pump.send(
+                &mut window,
+                Message::Composer(Msg::Subject(
+                    "Re: Devis pour la refonte du portail client (v3)".to_owned(),
+                )),
+            );
+            pump.settle(&mut window, quiet).await;
+            shot(&window, "composer-edited");
+            pump.send(&mut window, Message::Composer(Msg::Close));
+            pump.settle(&mut window, quiet).await;
+
+            // A draft of its own (the fake's first id is the agent's).
+            let mut new = crate::common::new_draft(owl_types::DraftMode::New);
+            new.draft = 999;
+            fake.open_as(new);
+            pump.send(
+                &mut window,
+                Message::Composer(Msg::Open(Open::new(id("travail")))),
+            );
+            pump.settle(&mut window, quiet).await;
+            // Typed a letter at a time, as a hand does (two at once are a
+            // paste).
+            for typed in ["l", "le"] {
+                pump.send(
+                    &mut window,
+                    Message::Composer(Msg::Typed(Line::To, typed.to_owned())),
+                );
+            }
+            pump.settle(&mut window, quiet).await;
+            shot(&window, "suggestions");
+        }
+    }
+}
+
 /// What a notification's click opens (daily-use.md, sections 4.6 and 5.3;
 /// the mockup's "Au Sprint 8", S4 and S20): a sign-in that expired, its
 /// reconnecting sheet over Perso while the window showed Travail; a send
@@ -3696,6 +3810,7 @@ mod opening {
                 Folders {
                     archive: Some("Archive".to_owned()),
                     sent: Some("Sent".to_owned()),
+                    drafts: Some(Some("Drafts".to_owned())),
                 },
             ),
         );
@@ -4029,6 +4144,7 @@ async fn drafts_on_the_server() {
                 Message::Composer(Msg::Server {
                     draft: 1,
                     server: Box::new(server),
+                    by: None,
                 })
             };
 

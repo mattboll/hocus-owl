@@ -19,17 +19,26 @@ use crate::theme::Look;
 use crate::ui::composer::{self as kit, Kept};
 use crate::ui::{self, Icon};
 
-/// The draft's server side, as the store says it.
+/// The draft's server side, and who prepared it, as the store says.
 pub(super) fn read_server(store: Option<&Store>, draft: DraftId) -> Task<Msg> {
     let Some(store) = store.cloned() else {
         return Task::none();
     };
     Task::perform(
-        async move { store.read(move |reader| reader.draft_server(draft)).await },
+        async move {
+            store
+                .read(move |reader| {
+                    let server = reader.draft_server(draft)?;
+                    let by = reader.draft(draft)?.and_then(|d| By::of(&d));
+                    Ok::<_, owl_store::StoreError>(server.map(|s| (s, by)))
+                })
+                .await
+        },
         move |read| match read {
-            Ok(Ok(Some(server))) => Msg::Server {
+            Ok(Ok(Some((server, by)))) => Msg::Server {
                 draft: draft.0,
                 server: Box::new(server),
+                by,
             },
             Ok(Ok(None)) => Msg::Done,
             Ok(Err(e)) => {
@@ -315,4 +324,60 @@ fn version<'a, M: 'a>(
             ..container::Style::default()
         })
         .into()
+}
+
+/// An agent's draft (writing.md, section 7): who prepared it, when, and
+/// whether the user changed it since; nothing else marks what it added.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct By {
+    /// As the agent named itself when it connected.
+    pub agent: String,
+    /// Its last change, seconds since the epoch.
+    pub at: i64,
+    /// The user changed it: his from then on.
+    pub edited: bool,
+}
+
+impl By {
+    fn of(draft: &owl_store::Draft) -> Option<By> {
+        let owl_types::Actor::Agent(agent) = &draft.origin else {
+            return None;
+        };
+        Some(By {
+            agent: agent.as_str().to_owned(),
+            at: draft.saved_at,
+            edited: draft.edited_by_user,
+        })
+    }
+
+    /// Its first line: "Préparé par secretaire (MCP)", "à 8:40"; once the
+    /// user changed it, "Préparé par secretaire", "modifié par toi".
+    pub fn said(&self, lang: owl_words::Lang, clock: &crate::clock::Clock) -> (String, String) {
+        let agent = self.agent.as_str();
+        if self.edited {
+            return (
+                words::prepared_edited(lang, agent),
+                words::EDITED_BY_YOU.get(lang).to_owned(),
+            );
+        }
+        let local = clock.local(self.at);
+        let when = if local.day >= clock.today() {
+            words::prepared_at(lang, when::time(lang, local))
+        } else {
+            crate::list::saved_when(lang, clock, self.at)
+        };
+        (words::prepared(lang, agent), when)
+    }
+}
+
+impl Draft {
+    /// Who prepared it, as the store says; the user's change seen here
+    /// first stays.
+    pub(super) fn by_read(&mut self, by: Option<By>) {
+        let edited = self.by.as_ref().is_some_and(|b| b.edited);
+        self.by = by.map(|mut b| {
+            b.edited |= edited;
+            b
+        });
+    }
 }

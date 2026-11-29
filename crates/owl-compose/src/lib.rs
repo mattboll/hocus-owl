@@ -46,7 +46,7 @@ pub use mailto::{Mailto, Malformed, mailto};
 pub use original::Original;
 pub use owl_types::Limits;
 pub use reply::{Answer, Me, Replied, reply};
-pub use signature::signed;
+pub use signature::{signed, unsigned};
 
 /// A name and an address, as a header shows them.
 #[derive(Debug, Clone, PartialEq, Eq)]

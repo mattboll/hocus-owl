@@ -342,6 +342,32 @@ async fn the_do_right_reaches_an_mcp_client_at_its_next_call() {
         Some("not_allowed")
     );
 
+    // Drafts, between the two: an agent prepares one, and still cannot
+    // tidy.
+    w.click(words::DO_DRAFTS.get(FR));
+    w.until("agents may prepare drafts", |w| {
+        rights(w, "travail").agents_do == AgentsDo::Drafts
+    })
+    .await;
+    assert!(s.bench.config().contains("agents-do = \"drafts\""));
+    assert_eq!(
+        agent_cannot_tidy(&secretary, planning).await.as_deref(),
+        Some("not_allowed")
+    );
+    let prepared = secretary
+        .call(owl_link::Request::CreateDraft {
+            account: id("travail"),
+            conversation: None,
+            reply_all: false,
+            to: vec!["sophie@example.com".to_owned()],
+            cc: Vec::new(),
+            subject: Some("Planning".to_owned()),
+            text: "Bonjour Sophie,".to_owned(),
+            attachments: Vec::new(),
+        })
+        .await;
+    assert!(prepared.is_ok(), "{prepared:?}");
+
     // Closed to agents: nothing of what they may do.
     w.click(words::READ_NOTHING.get(FR));
     w.until("closed to agents", |w| {
@@ -352,7 +378,7 @@ async fn the_do_right_reaches_an_mcp_client_at_its_next_call() {
     assert!(!w.shows(words::NEVER.get(FR)));
     assert_eq!(
         s.recorder.requests("set_account").len(),
-        2,
+        3,
         "one request a choice"
     );
     w.click(sheet::CLOSE.get(FR));

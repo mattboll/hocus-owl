@@ -7,7 +7,7 @@ use owl_types::AgentsRead;
 use owl_words::{Lang, account as account_words, number, settings as words, sheet, state};
 
 use super::{
-    At, DOES, Msg, Part, READS, Settings, apart_said, doing, erase_line, kept_said, leaves, on,
+    At, DOES, Msg, Part, READS, Settings, apart_said, erase_line, kept_said, leaves, on,
     on_server_key, sign_in_words,
 };
 use crate::a11y::{Acts, Node, Role, join};
@@ -186,7 +186,7 @@ impl Settings {
         d = self.with_refused(d.child(reads), Part::Read);
         if rights.agents_read != AgentsRead::Nothing {
             let mut does = Node::new("settings:do", Role::RadioGroup, words::AGENTS_DO.get(lang));
-            let doing = doing(rights.agents_do);
+            let doing = rights.agents_do;
             for (n, (agents_do, title, line)) in DOES.into_iter().enumerate() {
                 let card = Node::new(
                     format!("settings:do:{n}"),
@@ -211,6 +211,11 @@ impl Settings {
                 Some(None) => words::SENT_NOWHERE.get(lang).to_owned(),
                 None => String::new(),
             };
+            let drafts = match self.drafts_folder(settings) {
+                Some(Some(drafts)) => words::drafts_in(lang, drafts),
+                Some(None) => words::DRAFTS_HERE.get(lang).to_owned(),
+                None => String::new(),
+            };
             d = d.child(Node::new(
                 "settings:archive",
                 Role::Label,
@@ -218,6 +223,7 @@ impl Settings {
                     words::ARCHIVE.get(lang),
                     &words::archive_in(lang, folder),
                     &sent,
+                    &drafts,
                 ]),
             ));
         }

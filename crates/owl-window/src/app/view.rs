@@ -104,6 +104,16 @@ impl Window {
                     owl_words::toast::CLOSE.get(self.lang),
                     Message::Triage(Msg::Close),
                 );
+            if let Some(open) = &toast.open {
+                card = card.action(
+                    owl_words::toast::OPEN.get(self.lang),
+                    Message::Sending(crate::sending::Msg::OpenDraft {
+                        account: open.account.clone(),
+                        draft: open.draft,
+                        conversation: open.conversation,
+                    }),
+                );
+            }
             if !toast.undo.is_empty() {
                 card = card.undo(
                     owl_words::toast::UNDO.get(self.lang),

@@ -282,7 +282,9 @@ impl Sending {
         };
         let time = when::short(lang, cx.clock.local(draft.saved_at), cx.clock.today());
         let attached = draft.conversation.is_some() && draft.mode != DraftMode::New;
-        let tag = if attached {
+        let tag = if draft.agent.is_some() {
+            list::AGENT_DRAFT.get(lang)
+        } else if attached {
             words::IN_CONVERSATION.get(lang)
         } else {
             words::NEW_MESSAGE.get(lang)

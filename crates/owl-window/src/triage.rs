@@ -173,6 +173,14 @@ pub enum Msg {
     /// The Trash's sheet: "Mettre à la corbeille", or "Annuler".
     TrashGo,
     TrashCancel,
+    /// An agent's draft, read from the store: its toast, "<agent> a
+    /// préparé un brouillon : « <objet> »", with Ouvrir and Annuler.
+    Prepared {
+        record: i64,
+        agent: String,
+        subject: String,
+        draft: Prepared,
+    },
 }
 
 /// A count as people read it: "10 000" in French.
@@ -198,6 +206,15 @@ pub fn grouped(lang: Lang, n: u64) -> Grouped {
     Grouped { n, lang }
 }
 
+/// A draft an agent prepared, as its toast's "Ouvrir" opens it: a
+/// reply's under its conversation, as Brouillons does.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Prepared {
+    pub account: AccountId,
+    pub draft: owl_types::DraftId,
+    pub conversation: Option<owl_types::ConversationId>,
+}
+
 /// The toast shown: its words, its line, the accounts its Annuler undoes
 /// (none after an undo), and how much of its time is left.
 #[derive(Debug, Clone)]
@@ -205,6 +222,8 @@ pub struct Toast {
     pub words: String,
     pub line: Option<String>,
     pub undo: Vec<AccountId>,
+    /// "Ouvrir": the draft an agent prepared (writing.md, section 10).
+    pub open: Option<Prepared>,
     shown: Instant,
     pub left: f32,
     /// As it comes (opening.md, section 6.1).
@@ -224,6 +243,7 @@ impl Toast {
             words,
             line,
             undo,
+            open: None,
             shown: Instant::now(),
             left: 1.0,
             rise: None,

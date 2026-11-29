@@ -14,8 +14,11 @@
 
 mod described;
 mod elsewhere;
+mod people;
 mod view;
 
+pub use elsewhere::By;
+pub use people::Suggested;
 pub use view::Cx;
 
 use std::path::PathBuf;
@@ -268,6 +271,19 @@ pub enum Msg {
     Remove(Line, usize),
     /// "Cc Cci": the two lines shown.
     CcBcc,
+    /// The people the account wrote to, read from its store.
+    People {
+        draft: i64,
+        people: Arc<Vec<owl_store::Correspondent>>,
+    },
+    /// A suggestion pressed: the `n`th of `line`'s list made a chip.
+    Suggestion(Line, usize),
+    /// ↑ or ↓ with a list of suggestions shown.
+    Step {
+        down: bool,
+    },
+    /// A press beside the list: it goes.
+    Unsuggest,
     Subject(String),
     /// The quote folded or unfolded.
     Quote,
@@ -312,10 +328,12 @@ pub enum Msg {
     },
     /// The background process told a draft changed.
     Changed(owl_link::DraftEvent),
-    /// What the store says of the draft's server side.
+    /// What the store says of the draft's server side, and who prepared
+    /// it.
     Server {
         draft: i64,
         server: Box<owl_store::DraftServer>,
+        by: Option<By>,
     },
     /// An answer to the conflict sheet, or to "supprimé ou envoyé
     /// ailleurs" (writing.md, section 4).
@@ -351,8 +369,14 @@ pub enum Msg {
 /// button Tab brought the focus to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Key {
-    Tab { back: bool },
+    Tab {
+        back: bool,
+    },
     Press,
+    /// ↑ or ↓: in the suggestions' list, when one shows.
+    Step {
+        down: bool,
+    },
 }
 
 /// What the window does of the composer's outcome.
@@ -446,6 +470,12 @@ pub struct Draft {
     taken_shown: Option<u32>,
     /// An answer to the conflict or to the gone question is going.
     answering: bool,
+    /// The people the account wrote to, best first (CONT-57).
+    people: Arc<Vec<owl_store::Correspondent>>,
+    /// The list of suggestions under a recipients' field.
+    pub suggested: Option<people::Suggested>,
+    /// An agent's draft: its first line says who prepared it.
+    pub by: Option<By>,
 }
 
 /// The attachment check's question, for a draft.
@@ -598,6 +628,17 @@ impl Composing {
                     None => (Task::none(), Some(Told::NotMine)),
                 }
             }
+            Msg::Step { down } => {
+                let stepped = self
+                    .composer
+                    .as_mut()
+                    .and_then(|c| c.draft.as_mut())
+                    .is_some_and(|draft| draft.step(down));
+                match stepped {
+                    true => (Task::none(), None),
+                    false => (Task::none(), Some(Told::NotMine)),
+                }
+            }
             Msg::PressFocused => match self.draft().and_then(|d| d.focused).and_then(Spot::press) {
                 Some(msg) => self.update(msg, cx),
                 None => (Task::none(), Some(Told::NotMine)),
@@ -734,6 +775,9 @@ impl Composing {
             server: owl_store::DraftServer::default(),
             taken_shown: None,
             answering: false,
+            people: Arc::default(),
+            suggested: None,
+            by: None,
         };
         // A new message starts at its recipients, an answer at its text.
         let focus = if draft.mode == DraftMode::New && draft.recipients[0].is_empty() {
@@ -743,9 +787,10 @@ impl Composing {
         };
         let read = read(cx.store, &draft);
         let server = elsewhere::read_server(cx.store, draft.id);
+        let people = people::read(cx.store, draft.id.0, draft.from.address.clone());
         composer.draft = Some(draft);
         (
-            Task::batch([read, server, iced::widget::operation::focus(focus)]),
+            Task::batch([read, server, people, iced::widget::operation::focus(focus)]),
             None,
         )
     }
@@ -958,20 +1003,34 @@ impl Composer {
                 draft.link = None;
                 draft.focused = None;
                 draft.end_typing_but(Some(line));
-                if draft.typed(line, value) {
-                    draft.changed()
-                } else {
-                    Task::none()
-                }
+                let came = draft.typed(line, value);
+                draft.suggest(line);
+                if came { draft.changed() } else { Task::none() }
             }
             Msg::Enter(line) => {
-                if draft.commit(line) {
+                if draft.take_chosen(line) || draft.commit(line) {
                     draft.changed()
                 } else {
                     Task::none()
                 }
             }
+            Msg::People { draft: id, people } if id == draft.id.0 => {
+                draft.people = people;
+                Task::none()
+            }
+            Msg::Suggestion(line, n) => {
+                if draft.take_suggestion(line, n) {
+                    Task::batch([draft.changed(), iced::widget::operation::focus(line.id())])
+                } else {
+                    Task::none()
+                }
+            }
+            Msg::Unsuggest => {
+                draft.suggested = None;
+                Task::none()
+            }
             Msg::Remove(line, n) => {
+                draft.suggested = None;
                 let list = &mut draft.recipients[line.index()];
                 if n < list.len() {
                     list.remove(n);
@@ -1128,8 +1187,13 @@ impl Composer {
                 draft.state = event.state;
                 elsewhere::read_server(cx.store, draft.id)
             }
-            Msg::Server { draft: id, server } if id == draft.id.0 => {
+            Msg::Server {
+                draft: id,
+                server,
+                by,
+            } if id == draft.id.0 => {
                 draft.server_read(*server);
+                draft.by_read(by);
                 Task::none()
             }
             Msg::Choose(choice) => draft.choose(&account, choice, cx),
@@ -1350,6 +1414,10 @@ impl Draft {
     /// The draft changed: saved when the pace allows.
     fn changed(&mut self) -> Task<Msg> {
         self.pace.dirty = true;
+        // The user's change: an agent's draft is his from now on.
+        if let Some(by) = &mut self.by {
+            by.edited = true;
+        }
         self.said = None;
         // The first keystroke: the link's line goes, De is fixed (CONT-01).
         self.link = None;
@@ -1463,6 +1531,9 @@ impl Draft {
 
     /// What `line`'s field holds made chips. Whether one came.
     fn commit(&mut self, line: Line) -> bool {
+        if self.suggested.as_ref().is_some_and(|s| s.line == line) {
+            self.suggested = None;
+        }
         let typed = std::mem::take(&mut self.typed[line.index()]);
         let chips = people(&typed);
         let came = !chips.is_empty();

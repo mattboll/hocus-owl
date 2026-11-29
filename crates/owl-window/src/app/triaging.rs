@@ -8,14 +8,14 @@ use std::collections::{HashMap, HashSet};
 
 use iced::Task;
 use owl_link::{GestureEvent, RecordState};
-use owl_types::{AccountId, Actor, ConversationId};
+use owl_types::{AccountId, Actor, ConversationId, DraftId, DraftMode, GestureKind};
 
 use super::{Message, Window};
 use crate::later::{self, From, Picker};
 use crate::list;
 use crate::search;
 use crate::states::AccountState;
-use crate::triage::{self, Act, Key, Msg, Toast};
+use crate::triage::{self, Act, Key, Msg, Prepared, Toast};
 
 /// What triage keeps between messages.
 #[derive(Debug, Default)]
@@ -190,6 +190,34 @@ impl Window {
                 Task::none()
             }
             Msg::Later(msg) => self.on_later(msg),
+            Msg::Prepared {
+                record,
+                agent,
+                subject,
+                draft,
+            } => {
+                if self.current.as_ref() == Some(&draft.account) {
+                    let subject = match subject.trim().is_empty() {
+                        true => owl_words::drafts::NO_SUBJECT.get(self.lang).to_owned(),
+                        false => subject,
+                    };
+                    let words = owl_words::toast::agent_draft(
+                        self.lang,
+                        owl_words::toast::AgentDraft {
+                            agent: &agent,
+                            subject: &subject,
+                        },
+                    );
+                    let account = draft.account.clone();
+                    self.triage
+                        .said
+                        .insert((account.clone(), record), words.clone());
+                    let mut toast = Toast::new(words, None, vec![account]);
+                    toast.open = Some(draft);
+                    self.triage.toast = Some(toast);
+                }
+                Task::none()
+            }
             Msg::TrashCancel => {
                 self.triage.trash = None;
                 Task::none()
@@ -687,10 +715,10 @@ impl Window {
     }
 
     /// A gesture's event: an agent's, on the account shown, is toasted
-    /// once, with its name.
-    pub(super) fn on_gesture(&mut self, event: &GestureEvent) {
+    /// once, with its name; a draft it prepared, once its subject is read.
+    pub(super) fn on_gesture(&mut self, event: &GestureEvent) -> Task<Message> {
         let Actor::Agent(agent) = &event.who else {
-            return;
+            return Task::none();
         };
         if self.current.as_ref() != Some(&event.account)
             || matches!(
@@ -702,18 +730,56 @@ impl Window {
                 .seen
                 .insert((event.account.clone(), event.record))
         {
-            return;
+            return Task::none();
+        }
+        if event.kind == GestureKind::CreateDraft {
+            return self.prepared(event, agent.as_str());
         }
         let lang = self.lang;
         let Some(words) = triage::agent(lang, event.kind, agent.as_str(), event.conversations)
         else {
-            return;
+            return Task::none();
         };
         self.triage.said.insert(
             (event.account.clone(), event.record),
             triage::what(lang, event.kind, event.conversations, Some(&event.who)),
         );
         self.triage.toast = Some(Toast::new(words, None, vec![event.account.clone()]));
+        Task::none()
+    }
+
+    /// An agent's draft: its subject and its conversation read from the
+    /// store, then its toast (writing.md, section 10).
+    fn prepared(&self, event: &GestureEvent, agent: &str) -> Task<Message> {
+        let (Some(draft), Some(store)) = (event.draft, self.store(&event.account).cloned()) else {
+            return Task::none();
+        };
+        let (account, record, agent) = (event.account.clone(), event.record, agent.to_owned());
+        let draft = DraftId(draft);
+        Task::perform(
+            async move { store.read(move |r| r.draft(draft)).await },
+            move |read| match read {
+                Ok(Ok(Some(kept))) => Message::Triage(Msg::Prepared {
+                    record,
+                    agent,
+                    subject: kept.fields.subject,
+                    draft: Prepared {
+                        account,
+                        draft,
+                        conversation: kept.conversation.filter(|_| kept.mode != DraftMode::New),
+                    },
+                }),
+                Ok(Ok(None)) => Message::Triage(Msg::Done(Ok(()))),
+                Ok(Err(e)) => {
+                    tracing::warn!(error = %e, "an agent's draft did not read");
+                    Message::Triage(Msg::Done(Ok(())))
+                }
+                Err(e) => {
+                    tracing::warn!(error = %e, "an agent's draft did not read");
+                    Message::Triage(Msg::Done(Ok(())))
+                }
+            },
+        )
     }
 
     /// An account's new state: back from offline, the gestures that

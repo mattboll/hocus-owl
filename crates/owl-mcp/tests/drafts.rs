@@ -20,7 +20,8 @@ const MB: usize = 1024 * 1024;
 fn config() -> String {
     "version = 1\n\n[agents]\non = true\n\n\
      [[account]]\nid = \"travail\"\nname = \"Travail\"\naddress = \"travail@example.com\"\n\
-     agents-read = \"all-but-set-apart\"\nagents-do = \"drafts\"\n\n\
+     agents-read = \"all-but-set-apart\"\nagents-do = \"drafts\"\n\
+     signature = \"Travail SA\"\n\n\
      [[account]]\nid = \"perso\"\nname = \"Perso\"\naddress = \"perso@example.com\"\n\
      agents-read = \"all\"\n"
         .to_owned()
@@ -242,8 +243,16 @@ async fn each_tool_acts_and_the_window_s_undo_removes_an_agent_s_draft() {
     assert_eq!(changed["attachments"], 0);
     assert!(changed["journal"].as_i64() > new["journal"].as_i64());
     let (_, text, sizes) = kept(&bench, n);
-    assert!(text.starts_with("Le devis suit."), "{text}");
+    assert_eq!(text, "Le devis suit.\n\n-- \nTravail SA");
     assert!(sizes.is_empty());
+    // Its text read back and given again, changed: one signature still.
+    let again = text.replace("suit", "suivra");
+    mcp.answer(
+        "update_draft",
+        json!({"account": "travail", "draft": new["draft"], "text": again}),
+    )
+    .await;
+    assert_eq!(kept(&bench, n).1, "Le devis suivra.\n\n-- \nTravail SA");
 
     // Z in the window: the agent's last draft removed, naming it.
     let last = mcp

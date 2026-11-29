@@ -193,12 +193,24 @@ impl Window {
                 .bars_accessible(self.sending_cx(look), &mut bars),
         );
         acts.extend(bars.map(Message::Sending));
-        // The toast: said as it comes, with Annuler and ✕.
+        // The toast: said as it comes, with Ouvrir, Annuler and ✕.
         if let Some(toast) = &self.triage.toast {
             use crate::triage::Msg;
             let mut node = Node::new("toast", Role::Status, toast.words.clone()).polite();
             if let Some(line) = &toast.line {
                 node = node.describe(line.clone());
+            }
+            if let Some(open) = &toast.open {
+                let button =
+                    Node::new("toast:open", Role::Button, owl_words::toast::OPEN.get(lang));
+                node = node.child(acts.click(
+                    button,
+                    Message::Sending(crate::sending::Msg::OpenDraft {
+                        account: open.account.clone(),
+                        draft: open.draft,
+                        conversation: open.conversation,
+                    }),
+                ));
             }
             if !toast.undo.is_empty() {
                 let undo = Node::new("toast:undo", Role::Button, owl_words::toast::UNDO.get(lang));

@@ -118,7 +118,7 @@ impl<'a, Message: Clone + 'a> From<Popover<'a, Message>> for Element<'a, Message
 }
 
 /// The card: the menu's ground, its rim and its shadow.
-fn card<'a, Message: 'a>(look: Look, content: Element<'a, Message>) -> Element<'a, Message> {
+pub fn card<'a, Message: 'a>(look: Look, content: Element<'a, Message>) -> Element<'a, Message> {
     let t = look.t;
     let (menu, rim, shadow) = (t.menu, t.ctlrim, t.shadow);
     container(content)

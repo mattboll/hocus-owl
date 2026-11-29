@@ -177,10 +177,21 @@ Being the desktop's handler for `mailto:` comes with the package
 As built (MVP, 2026-11-24; ticket 10, `owl-window`'s `composer/` and the
 kit's `ui::composer`, `ui::recipient_field`, `ui::history`, `ui::tip`):
 
-- Not built (the MVP cut): the suggestions, Subject's "Gmail en fera
-  une nouvelle conversation". Built in Sprint 10 (#150): the
-  attachment-word check, a dropped file, the lines that say why a
-  recipient is there (below).
+- Not built (the MVP cut): Subject's "Gmail en fera une nouvelle
+  conversation". Built in Sprint 10 (#150): the attachment-word check,
+  a dropped file, the lines that say why a recipient is there (below);
+  (#116) the suggestions.
+- **Suggestions** (#116; CONT-57): `owl-store`'s `Reader::correspondents`
+  reads, once a composer opens, everyone the account's address wrote to
+  (To 1, Cc 0.5) or who wrote and was answered in the same conversation
+  (1), each mail halved a year; never the account itself, a `noreply`,
+  an address with a "via" name, one that only ever sent automated mail
+  (a list's, a newsletter's), nor a suspect mail's sender. The list is
+  the kit's popover card hanging under the field (`ui::anchored`): each
+  person's name, the address at its right; the first is chosen unless
+  what is typed is an address already; ↑ ↓ move, Enter or a press takes
+  one; a press beside it closes it. Someone already a recipient is not
+  offered.
 - **Why** (#150): `draft_open`'s `why`, one line each above the text on
   the mockup's `.c-left` ground (the `mailto:` line's): "Tu étais en
   copie cachée : la réponse ne va qu'à <nom>", "Réponse à l'adresse que
@@ -801,6 +812,19 @@ un brouillon comme un autre… un agent ne peut pas" are not built (no
 filler). The marker is local: on Gmail it is an ordinary draft (S25),
 and another computer knows it only as a draft.
 
+As built (#116, the maintainer's answers of 2026-11-29): a draft the
+user opened and closed unchanged stays the agent's (`update_draft`
+refused only while it is open); his first change makes it his. Its
+uploads are recorded as the agent's while it is the agent's, so that
+they make nothing the user's; MCP's `changes` list them, as `in:drafts`
+does. The agent's text read back and given again keeps one signature
+(`owl_compose::unsigned`). The chip says "brouillon d'un agent" while
+the draft is the agent's (Brouillons and the conversation's row); the
+first line is "Préparé par <agent> (MCP), à 8:40" (another day:
+"hier 17:48"), then "Préparé par <agent>, modifié par toi". The toast
+comes from the `gesture` event of the agent's `create_draft`, which
+now names its `draft`.
+
 ## 8. The window's places and entry points
 
 - **Nouveau message**: the sidebar's first button, in the account's
@@ -828,7 +852,11 @@ and another computer knows it only as a draft.
   Sprint 6 said `r a f c` did nothing until now.
 - **Settings** of an account gain, under its name: **Nom affiché**
   (section 5), **Signature** (one plain text per account), and for a plain server
-  **Envoi** (`smtp`, as found) and where drafts live.
+  **Envoi** (`smtp`, as found) and where drafts live. As built (#116):
+  Envoi is the connection's line (Sprint 9's); under Ranger, "Les
+  brouillons vont dans : Drafts" or "Les brouillons restent sur cet
+  ordinateur : le serveur ne les prend pas", as the gesture session
+  found the server.
 
 As built (ticket 11, MVP: drafts on this machine only):
 

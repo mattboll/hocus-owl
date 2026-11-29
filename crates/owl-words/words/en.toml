@@ -269,6 +269,8 @@ read_nothing_line = "a new account’s choice: agents see its name, and that you
 agents_do = "What they may do"
 do_read = "Read only"
 do_read_line = "search and read, nothing else"
+do_drafts = "Also prepare drafts"
+do_drafts_line = "which wait for you in Drafts, marked “prepared by an agent”; you are the one who sends"
 do_tidy = "Also archive, mark read, set for later"
 do_tidy_line = "the same gestures as yours, undone the same way"
 never = "Never: send, delete. No setting allows it."
@@ -276,6 +278,8 @@ archive = "Archive"
 archive_in = "Archive puts mail in: {folder}"
 sent_in = "Sent mail goes in: {folder}"
 sent_nowhere = "Sent mail: the server has no Sent folder, so no copy is kept"
+drafts_in = "Drafts go in: {folder}"
+drafts_here = "Drafts stay on this computer: the server does not take them"
 servers_title = "{name}'s servers"
 try_and_keep = "Try and keep"
 servers_kept = "Servers kept"
@@ -540,6 +544,7 @@ outbox = "Outbox"
 # The row of a conversation holding a draft: it opens it.
 draft = "draft in progress"
 draft_saved = "saved {when}"
+agent_draft = "an agent’s draft"
 
 # Why agents do not read a conversation (search-mcp.md, section 7).
 [apart]
@@ -813,6 +818,8 @@ agent_label = { one = "{agent} put a label on {n} conversation", other = "{agent
 agent_unlabel = { one = "{agent} took a label off {n} conversation", other = "{agent} took a label off {n} conversations" }
 agent_important = { one = "{agent} marked {n} conversation important", other = "{agent} marked {n} conversations important" }
 agent_unimportant = { one = "{agent} marked {n} conversation not important", other = "{agent} marked {n} conversations not important" }
+agent_draft = "{agent} prepared a draft: “{subject}”"
+open = "Open"
 network_back_gmail = { one = "Network back: {n} gesture done on Gmail", other = "Network back: {n} gestures done on Gmail" }
 network_back_server = { one = "Network back: {n} gesture done on the server", other = "Network back: {n} gestures done on the server" }
 later_one = "Back {when}"
@@ -889,6 +896,12 @@ text = "Your message"
 text_named = "The message"
 # A recipient whose address does not parse: it blocks Envoyer.
 incomplete = "incomplete address"
+# An agent’s draft (writing.md, section 7): its first line.
+prepared = "Prepared by {agent} (MCP)"
+prepared_edited = "Prepared by {agent}"
+prepared_at = "at {time}"
+edited_by_you = "changed by you"
+suggestions = "Suggestions"
 remove = "Remove {who}"
 # The folded quote under a reply, and under a forward.
 quote_reply = "On {day}, {who} wrote…"
