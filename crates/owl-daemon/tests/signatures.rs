@@ -107,6 +107,7 @@ macro_rules! world {
         let $daemon = copied(&$bench, &vars).await;
     };
 }
+pub(crate) use world;
 
 #[tokio::test]
 async fn the_signature_requests_are_the_windows_alone() {
@@ -376,7 +377,7 @@ async fn the_signature_requests_are_the_windows_alone() {
 
 /// `request`'s events, up to the barrier's: a paint of a mail no request
 /// names, which answers `unknown_doc`.
-async fn ask(reader: &mut Reader, request: owl_reader::Request) -> Vec<Event> {
+pub(crate) async fn ask(reader: &mut Reader, request: owl_reader::Request) -> Vec<Event> {
     const BARRIER: u64 = u64::MAX;
     reader.send(&request).await.unwrap();
     reader
@@ -411,7 +412,7 @@ fn namespace(pid: &str) -> String {
 }
 
 /// The pixel at (`x`, `y`) of tiles drawn at a scale of 1.
-fn pixel(tiles: &[Tile], x: u32, y: u32) -> [u8; 3] {
+pub(crate) fn pixel(tiles: &[Tile], x: u32, y: u32) -> [u8; 3] {
     let tile = tiles
         .iter()
         .find(|t| (t.y..t.y + t.h).contains(&y))
