@@ -1171,6 +1171,7 @@ impl Handler for Link {
                 agents_do,
                 archive_folder,
                 display_name,
+                signature,
                 imap,
                 smtp,
                 smtp_tls,
@@ -1185,6 +1186,7 @@ impl Handler for Link {
                     agents_do,
                     archive_folder,
                     display_name,
+                    signature,
                     servers: crate::servers::Servers {
                         imap,
                         smtp,

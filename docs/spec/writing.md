@@ -177,7 +177,7 @@ Being the desktop's handler for `mailto:` comes with the package
 As built (MVP, 2026-11-24; ticket 10, `owl-window`'s `composer/` and the
 kit's `ui::composer`, `ui::recipient_field`, `ui::history`, `ui::tip`):
 
-- Not built (the MVP cut): the suggestions, the signature, the
+- Not built (the MVP cut): the suggestions, the
   attachment-word check, a dropped file, `mailto:`, the lines that say
   why a recipient is there, Subject's "Gmail en fera une nouvelle
   conversation".
@@ -982,9 +982,15 @@ no draft):
 
 - Not built: `draft_attach_bytes`, `draft_attach_mail`, `draft_resolve`,
   `mailto`, the lines ("tu étais en copie cachée"…), `set_account`'s
-  `signature` and `smtp`, the agents' drafts in `undo`. Only
-  `display-name` joins the configuration (empty: the address alone in
-  `From`).
+  `smtp` (Sprint 9's servers take its place), the agents' drafts in
+  `undo`. `display-name` (empty: the address alone in `From`) and
+  `signature` join the configuration (Sprint 10, #151): the signature is
+  kept trimmed, a `-- ` typed above it left out, 20 lines and 2,000
+  characters at most; the background process puts it under a draft's
+  text when it makes the draft (`\n\n-- \n` then the signature), never
+  when it opens one again. The settings sheet shows "Nom affiché" and
+  "Signature" under the account's name; both are sent on Enter (the
+  name) or as the sheet closes, one request after the other.
 - **Who**: an `mcp` hello is refused every draft request and `outbox`
   (`not_allowed`: agents' drafts are deferred); `draft_discard`, `send`
   and `outbox`'s `resend` need a `window` hello; the CLI does the rest.

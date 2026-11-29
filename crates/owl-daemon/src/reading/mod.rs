@@ -450,6 +450,7 @@ pub(crate) fn settings_of(settings: &owl_config::Account) -> AccountSettings {
     AccountSettings {
         address: settings.address.clone(),
         display_name: settings.display_name.clone(),
+        signature: settings.signature.clone(),
         colour: settings.colour.clone(),
         presence: settings.presence,
         provider: settings.provider,

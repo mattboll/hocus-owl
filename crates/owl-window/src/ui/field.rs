@@ -1,8 +1,9 @@
 //! `Field`: a labelled input (the mockup's `.fld`), plain or for a
 //! password, as iced's text input in the mockup's frame; a hint under it
-//! when there is a fact to say ("trouvé depuis l'adresse").
+//! when there is a fact to say ("trouvé depuis l'adresse"). `Area`: the
+//! same, several lines high (a signature).
 
-use iced::widget::{Id, column, row, text, text_input};
+use iced::widget::{Id, column, row, text, text_editor, text_input};
 use iced::{Alignment, Border, Element, Length};
 
 use crate::fonts;
@@ -225,6 +226,111 @@ impl<'a, Message: 'a> From<Labelled<'a, Message>> for Element<'a, Message> {
                 .font(fonts::MANROPE_SEMIBOLD)
                 .color(t.dim)
                 .width(110),
+            value,
+        ]
+        .spacing(10)
+        .into()
+    }
+}
+
+/// A field of several lines (a signature): a [`Field`]'s label and frame
+/// around iced's text editor, a hint under it.
+pub struct Area<'a, Message> {
+    look: Look,
+    label: String,
+    content: &'a text_editor::Content,
+    id: Option<Id>,
+    hint: Option<String>,
+    on_action: Option<Box<dyn Fn(text_editor::Action) -> Message + 'a>>,
+}
+
+/// A field of several lines showing `content`; without
+/// [`Area::on_action`] it is read-only.
+pub fn area<'a, Message>(
+    look: Look,
+    label: impl Into<String>,
+    content: &'a text_editor::Content,
+) -> Area<'a, Message> {
+    Area {
+        look,
+        label: label.into(),
+        content,
+        id: None,
+        hint: None,
+        on_action: None,
+    }
+}
+
+impl<'a, Message> Area<'a, Message> {
+    /// Its widget's id: what focuses it, what a test types into.
+    pub fn id(mut self, id: impl Into<Id>) -> Self {
+        self.id = Some(id.into());
+        self
+    }
+
+    /// A line under the input, in small words.
+    pub fn hint(mut self, hint: impl Into<String>) -> Self {
+        self.hint = Some(hint.into());
+        self
+    }
+
+    pub fn on_action(mut self, on_action: impl Fn(text_editor::Action) -> Message + 'a) -> Self {
+        self.on_action = Some(Box::new(on_action));
+        self
+    }
+}
+
+impl<'a, Message: Clone + 'a> From<Area<'a, Message>> for Element<'a, Message> {
+    fn from(a: Area<'a, Message>) -> Self {
+        let t = a.look.t;
+        let accent = a.look.accent;
+        let mut input = text_editor(a.content)
+            .size(13.5)
+            .font(fonts::MANROPE)
+            .padding([7, 9])
+            .min_height(72.0)
+            .height(Length::Shrink)
+            .style(move |_, status| {
+                // The same frame as a one-line field's.
+                let rim = match status {
+                    text_editor::Status::Focused { .. } => accent.acc,
+                    text_editor::Status::Hovered => accent.line,
+                    _ => t.ctlrim,
+                };
+                text_editor::Style {
+                    background: t.ctl.into(),
+                    border: Border::default().rounded(9.0).color(rim).width(1.0),
+                    placeholder: t.faint,
+                    value: t.text,
+                    selection: accent.bg,
+                }
+            });
+        if let Some(id) = a.id {
+            input = input.id(id);
+        }
+        if let Some(on_action) = a.on_action {
+            input = input.on_action(on_action);
+        }
+        let mut value = column![input].spacing(4).width(Length::Fill);
+        if let Some(hint) = a.hint {
+            value = value.push(
+                text(hint)
+                    .size(12.0)
+                    .line_height(1.45)
+                    .font(fonts::MANROPE)
+                    .color(t.faint),
+            );
+        }
+        row![
+            column![
+                text(a.label)
+                    .size(12.5)
+                    .font(fonts::MANROPE_SEMIBOLD)
+                    .color(t.dim)
+                    .width(110)
+                    .height(34)
+                    .align_y(Alignment::Center)
+            ],
             value,
         ]
         .spacing(10)

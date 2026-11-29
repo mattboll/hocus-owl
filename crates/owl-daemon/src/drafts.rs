@@ -64,6 +64,8 @@ struct Account {
     writer: Arc<Writer>,
     name: String,
     from: owl_store::Person,
+    /// Put under a new draft's text, once.
+    signature: String,
     provider: Provider,
     /// A plain account's submission server is set (`smtp`).
     submits: bool,
@@ -86,6 +88,7 @@ fn account(daemon: &Arc<Daemon>, id: &AccountId) -> Result<Account, Problem> {
             name: (!display.is_empty()).then(|| display.to_owned()),
             address: settings.address.clone(),
         },
+        signature: settings.signature.clone(),
         provider: settings.provider,
         submits: settings.provider == Provider::Gmail || settings.smtp_server().is_some(),
         me: config.accounts.iter().map(|a| a.address.clone()).collect(),
@@ -265,10 +268,11 @@ pub(crate) async fn draft_open(
     let account = account(daemon, id)?;
     let lang = crate::gestures::account_lang(&account.writer).await;
     let who = who(peer);
-    let (name, from, me) = (
+    let (name, from, me, signature) = (
         account.name.clone(),
         account.from.clone(),
         account.me.clone(),
+        account.signature.clone(),
     );
     let opened = on_store(&account, move |store| {
         if let Some(draft) = opening.draft {
@@ -289,6 +293,8 @@ pub(crate) async fn draft_open(
             }
             None => Vec::new(),
         };
+        // Only here, on a draft made: one opened again is as it was left.
+        new.draft.fields.text = owl_compose::signed(&new.draft.fields.text, &signature);
         let created = store
             .create_draft(
                 &who,

@@ -127,6 +127,18 @@ pub(super) fn asked(client: Option<Arc<Client>>, n: u64, ask: Ask) -> Task<Messa
                 Setting::Name(name) => {
                     call(client, set(&|s| s.name = Some(name.clone())), n, rights)
                 }
+                Setting::DisplayName(name) => call(
+                    client,
+                    set(&|s| s.display_name = Some(name.clone())),
+                    n,
+                    rights,
+                ),
+                Setting::Signature(text) => call(
+                    client,
+                    set(&|s| s.signature = Some(text.clone())),
+                    n,
+                    rights,
+                ),
                 Setting::Colour(c) => call(client, set(&|s| s.colour = Some(c.clone())), n, rights),
                 Setting::Presence(p) => call(client, set(&|s| s.presence = Some(p)), n, rights),
                 Setting::Secrets(on) => {
@@ -203,6 +215,8 @@ struct Set {
     set_apart_secrets: Option<bool>,
     set_apart_confidential: Option<bool>,
     agents_do: Option<owl_types::AgentsDo>,
+    display_name: Option<String>,
+    signature: Option<String>,
     imap: Option<String>,
     smtp: Option<String>,
     smtp_tls: Option<owl_config::SmtpTls>,
@@ -222,7 +236,8 @@ fn set_account(account: AccountId, change: impl FnOnce(&mut Set)) -> Request {
         set_apart_confidential: set.set_apart_confidential,
         agents_do: set.agents_do,
         archive_folder: None,
-        display_name: None,
+        display_name: set.display_name,
+        signature: set.signature,
         imap: set.imap,
         smtp: set.smtp,
         smtp_tls: set.smtp_tls,

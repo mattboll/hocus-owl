@@ -143,6 +143,10 @@ pub struct Folders {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Setting {
     Name(String),
+    /// "Nom affiché": the name beside the address in mail sent.
+    DisplayName(String),
+    /// "Signature": plain text, `-- ` above it left to the composer.
+    Signature(String),
     Colour(Colour),
     Presence(Presence),
     Read(AgentsRead),
@@ -835,6 +839,14 @@ pub mod ids {
 
     pub fn account_name() -> Id {
         Id::new("settings-name")
+    }
+
+    pub fn display_name() -> Id {
+        Id::new("settings-display-name")
+    }
+
+    pub fn signature() -> Id {
+        Id::new("settings-signature")
     }
 
     pub fn sender() -> Id {

@@ -360,6 +360,10 @@ pub enum Request {
         /// The name mail sent shows beside the address; empty for none.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         display_name: Option<String>,
+        /// Plain text under each new mail and reply, after `-- `; empty
+        /// for none (writing.md, section 2).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        signature: Option<String>,
         /// "Modifier les serveurs" (opening.md section 3.3), a plain
         /// account's only: its IMAP server, `host:port`. Any of `imap`,
         /// `smtp`, `user` given, the servers are tried with the account's

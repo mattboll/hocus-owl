@@ -40,6 +40,10 @@ pub struct Account {
     /// empty, the address alone (writing.md, section 5).
     #[serde(default)]
     pub display_name: String,
+    /// Plain text put under each new mail and reply, after `-- `, in the
+    /// composer; empty, none (writing.md, section 2).
+    #[serde(default)]
+    pub signature: String,
     #[serde(default = "Colour::default_colour")]
     pub colour: Colour,
     #[serde(default = "Presence::default_presence")]
@@ -128,6 +132,7 @@ impl Account {
             name: name.to_owned(),
             address: address.to_owned(),
             display_name: String::new(),
+            signature: String::new(),
             colour: Colour::default_colour(),
             presence: Presence::default_presence(),
             provider: Provider::default_provider(),

@@ -94,6 +94,7 @@ fn set_agents_do(agents_do: Option<AgentsDo>, archive_folder: Option<&str>) -> R
         agents_do,
         archive_folder: archive_folder.map(str::to_owned),
         display_name: None,
+        signature: None,
         imap: None,
         smtp: None,
         smtp_tls: None,

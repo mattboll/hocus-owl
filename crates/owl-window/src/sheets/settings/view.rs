@@ -65,6 +65,19 @@ impl Settings {
                     .on_input(move |n| on(Msg::Name(n)))
                     .on_submit(on(Msg::SubmitName)),
             )
+            .push(
+                ui::field(look, words::DISPLAY_NAME.get(lang), &self.display_name)
+                    .id(ids::display_name())
+                    .placeholder(words::DISPLAY_NAME_PLACEHOLDER.get(lang))
+                    .on_input(move |n| on(Msg::DisplayName(n)))
+                    .on_submit(on(Msg::SubmitDisplayName)),
+            )
+            .push(
+                ui::area(look, words::SIGNATURE.get(lang), &self.signature)
+                    .id(ids::signature())
+                    .hint(words::SIGNATURE_LINE.get(lang))
+                    .on_action(move |a| on(Msg::Signature(a))),
+            )
             .push(colours(look, lang, &settings.colour, move |c| {
                 on(Msg::Colour(c))
             }))
