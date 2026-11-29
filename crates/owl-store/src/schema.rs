@@ -87,6 +87,10 @@ pub const MIGRATIONS: &[Migration] = &[
         version: 17,
         sql: include_str!("../migrations/0017_outbox_copy_from.sql"),
     },
+    Migration {
+        version: 18,
+        sql: include_str!("../migrations/0018_draft_formats.sql"),
+    },
 ];
 
 /// The version this program reads and writes.

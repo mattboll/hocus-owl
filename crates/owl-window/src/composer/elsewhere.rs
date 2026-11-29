@@ -83,6 +83,7 @@ impl Draft {
         self.subject = fields.subject.clone();
         self.content = iced::widget::text_editor::Content::with_text(&fields.text);
         self.history = Default::default();
+        self.rich = super::rich::Rich::of(&fields.text, fields.formats.as_deref());
     }
 
     /// An answer to the conflict sheet, or to "supprimé ou envoyé

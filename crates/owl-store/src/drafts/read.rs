@@ -103,7 +103,7 @@ pub(crate) fn draft(db: &Connection, id: DraftId) -> Result<Option<Draft>, Store
                 d.from_address, d.to_list, d.cc_list, d.bcc_list, d.subject, d.text,
                 d.in_reply_to, d.reference_list, d.base_gm_msgid, d.base_mailbox,
                 d.base_uidvalidity, d.base_uid, d.changed_since_base, d.state, d.created_at,
-                d.saved_at, d.uploaded_at, d.signed
+                d.saved_at, d.uploaded_at, d.signed, d.formats
          FROM drafts d WHERE d.id = ?1"
     );
     let mut statement = db
@@ -152,6 +152,7 @@ fn draft_of(id: DraftId, r: &Row<'_>) -> Result<Draft, StoreError> {
             subject: r.get(10).map_err(get)?,
             text: r.get(11).map_err(get)?,
             signed: r.get(23).map_err(get)?,
+            formats: r.get(24).map_err(get)?,
         },
         in_reply_to: r.get(12).map_err(get)?,
         references: serde_json::from_str(&references).map_err(|e| bad(e.to_string()))?,

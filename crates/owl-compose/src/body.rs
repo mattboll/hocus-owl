@@ -5,7 +5,7 @@
 //! with the quote in Gmail's markup, so that Gmail and Outlook show a
 //! normal mail and fold the quote (CONT-33).
 
-use crate::{Draft, Heading, Signature, SignatureImage, quote};
+use crate::{Draft, Heading, Signature, SignatureImage, quote, rich};
 
 /// Gmail's quote: its container, its attribution, its blockquote, plus
 /// `type="cite"` (CONT-33).
@@ -30,8 +30,11 @@ pub(crate) fn bodies(
     renamed: &[(&SignatureImage, String)],
 ) -> (String, String) {
     let text = draft.text.replace("\r\n", "\n");
-    let mut plain = text.clone();
-    let mut html = format!("<div dir=\"ltr\">{}</div>", text_html(&text));
+    let (mut plain, inner) = match &draft.formats {
+        Some(formats) => (rich::plain(&text, formats), rich::html(&text, formats)),
+        None => (text.clone(), text_html(&text)),
+    };
+    let mut html = format!("<div dir=\"ltr\">{inner}</div>");
     if let Some(signature) = signature {
         let sig = signature.text.replace("\r\n", "\n");
         let sig = sig.trim_matches('\n');
@@ -132,7 +135,7 @@ pub(crate) fn text_html(text: &str) -> String {
 }
 
 /// A line escaped, its `http(s)` addresses as links.
-fn linked(line: &str) -> String {
+pub(crate) fn linked(line: &str) -> String {
     let mut out = String::new();
     let mut rest = line;
     while let Some((before, url, after)) = next_url(rest) {
@@ -194,7 +197,7 @@ fn next_url(text: &str) -> Option<(&str, &str, &str)> {
 }
 
 /// Text escaped, its runs of spaces and its tabs kept as typed.
-fn spaced(text: &str) -> String {
+pub(crate) fn spaced(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut space_before = true;
     for c in text.chars() {

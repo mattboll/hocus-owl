@@ -136,6 +136,8 @@ struct FieldsJson {
     text: String,
     #[serde(default)]
     signed: bool,
+    #[serde(default)]
+    formats: Option<String>,
 }
 
 fn fields_json(fields: &DraftFields) -> Result<String, StoreError> {
@@ -146,6 +148,7 @@ fn fields_json(fields: &DraftFields) -> Result<String, StoreError> {
         subject: fields.subject.clone(),
         text: fields.text.clone(),
         signed: fields.signed,
+        formats: fields.formats.clone(),
     })
 }
 
@@ -158,6 +161,7 @@ fn fields_of(text: &str) -> Option<DraftFields> {
         subject: f.subject,
         text: f.text,
         signed: f.signed,
+        formats: f.formats,
     })
 }
 

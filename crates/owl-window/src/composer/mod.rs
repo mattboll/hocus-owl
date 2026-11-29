@@ -15,8 +15,11 @@
 mod described;
 mod elsewhere;
 mod people;
+pub mod rich;
 mod sender;
 mod view;
+
+pub use view::editor;
 
 pub use elsewhere::By;
 pub use people::Suggested;
@@ -265,6 +268,23 @@ pub enum Msg {
         size: Option<u64>,
     },
     Edit(text_editor::Action),
+    /// A press on the formatting bar, or its key (richer-writing.md 4.3).
+    Format(rich::Format),
+    /// "Couleur du texte": its palette opened or closed.
+    Palette,
+    /// "Texte brut" (`true`) or "Mise en forme" for this mail.
+    Plain(bool),
+    /// The link's field: typed, kept (↵), closed (Échap).
+    LinkTyped(String),
+    LinkKeep,
+    LinkCancel,
+    /// Ctrl+V in the text: the clipboard's HTML asked for (iced's own
+    /// reads text only); Ctrl+Maj+V stays iced's plain paste.
+    Paste,
+    /// What the clipboard offered as HTML, if it did.
+    Pasted(Option<Arc<String>>),
+    /// "Retirer le lien".
+    Unlink,
     Undo,
     Redo,
     /// A recipients' field's text.
@@ -289,6 +309,10 @@ pub enum Msg {
     /// ↑ or ↓ with a list of suggestions shown.
     Step {
         down: bool,
+    },
+    /// ← or → with the palette open.
+    Across {
+        right: bool,
     },
     /// A press beside the list: it goes.
     Unsuggest,
@@ -399,6 +423,10 @@ pub enum Key {
     Step {
         down: bool,
     },
+    /// ← or →: in the palette, when it is open.
+    Across {
+        right: bool,
+    },
 }
 
 /// What the window does of the composer's outcome.
@@ -465,7 +493,9 @@ pub struct Draft {
     pub signature: String,
     /// ✕ was the last gesture: Ctrl+Z brings the signature back.
     pub unsigned_last: bool,
-    history: History,
+    history: History<rich::Beside>,
+    /// The formats beside the text, "Texte brut" (richer-writing.md 4).
+    pub rich: rich::Rich,
     pub attachments: Vec<DraftFile>,
     pub quote: Option<Quote>,
     pub quote_open: bool,
@@ -628,7 +658,27 @@ impl Composing {
             }
             None => false,
         };
+        let palette = self.draft().and_then(|d| d.rich.palette);
         match msg {
+            // The palette open: ← → (↑ ↓ too) move in it, ↵ chooses, Échap
+            // closes it (richer-writing.md 4.3).
+            Msg::Step { down: forward } | Msg::Across { right: forward } if palette.is_some() => {
+                if let Some(draft) = self.composer.as_mut().and_then(|c| c.draft.as_mut()) {
+                    draft.rich.palette = palette.map(|at| rich::palette_step(at, forward));
+                }
+                (Task::none(), None)
+            }
+            Msg::PressFocused if palette.is_some() => {
+                let colour = rich::palette_colour(palette.unwrap_or(0));
+                self.update(Msg::Format(rich::Format::Colour(colour)), cx)
+            }
+            Msg::Close if palette.is_some() => {
+                if let Some(draft) = self.composer.as_mut().and_then(|c| c.draft.as_mut()) {
+                    draft.rich.palette = None;
+                }
+                (iced::widget::operation::focus(text_id()), None)
+            }
+            Msg::Across { .. } => (Task::none(), Some(Told::NotMine)),
             // De's menu open: ↑ ↓ move in it, ↵ chooses, Échap closes it.
             Msg::Step { down } if menu => {
                 if let Some(draft) = self.composer.as_mut().and_then(|c| c.draft.as_mut()) {
@@ -819,6 +869,7 @@ impl Composing {
             typed: Default::default(),
             subject: fields.subject,
             content: text_editor::Content::with_text(&fields.text),
+            rich: rich::Rich::of(&fields.text, fields.formats.as_deref()),
             signed: fields.signed,
             signature: answer.signature,
             unsigned_last: false,
@@ -1060,8 +1111,72 @@ impl Composer {
                 draft.focused = None;
                 let edits = action.is_edit();
                 draft.unsigned_last &= !edits;
-                draft.history.perform(&mut draft.content, action);
+                draft.ed().edit(action);
                 if edits { draft.changed() } else { Task::none() }
+            }
+            Msg::Format(format) => {
+                draft.focused = None;
+                let steps = draft.history.steps();
+                draft.ed().format(format);
+                let focus = iced::widget::operation::focus(text_id());
+                if draft.history.steps() != steps {
+                    Task::batch([focus, draft.changed()])
+                } else {
+                    focus
+                }
+            }
+            Msg::Palette => {
+                draft.rich.palette = match draft.rich.palette {
+                    Some(_) => None,
+                    None if draft.rich.plain => None,
+                    None => Some(rich::palette_at(draft.content(), &draft.rich)),
+                };
+                Task::none()
+            }
+            Msg::Plain(plain) => {
+                if draft.ed().set_plain(plain) {
+                    draft.changed()
+                } else {
+                    Task::none()
+                }
+            }
+            Msg::LinkTyped(value) => {
+                if let Some(field) = &mut draft.rich.link {
+                    field.value = value;
+                }
+                Task::none()
+            }
+            Msg::LinkKeep => {
+                let focus = iced::widget::operation::focus(text_id());
+                if draft.ed().link_kept() {
+                    Task::batch([focus, draft.changed()])
+                } else {
+                    focus
+                }
+            }
+            Msg::LinkCancel => {
+                draft.rich.link = None;
+                draft.rich.palette = None;
+                iced::widget::operation::focus(text_id())
+            }
+            Msg::Paste => Task::perform(clipboard_html(), Msg::Pasted),
+            Msg::Pasted(Some(html)) if !draft.rich.plain => {
+                draft.ed().paste_html(&html);
+                draft.changed()
+            }
+            // No HTML (or plain text): the text, as iced pastes it.
+            Msg::Pasted(_) => iced::clipboard::read().map(|text| match text {
+                Some(text) => Msg::Edit(iced::widget::text_editor::Action::Edit(
+                    iced::widget::text_editor::Edit::Paste(Arc::new(text)),
+                )),
+                None => Msg::Done,
+            }),
+            Msg::Unlink => {
+                if draft.ed().unlink() {
+                    draft.changed()
+                } else {
+                    Task::none()
+                }
             }
             Msg::Undo if draft.unsigned_last => {
                 draft.unsigned_last = false;
@@ -1069,14 +1184,14 @@ impl Composer {
                 draft.changed()
             }
             Msg::Undo => {
-                if draft.history.undo(&mut draft.content) {
+                if draft.ed().undo() {
                     draft.changed()
                 } else {
                     Task::none()
                 }
             }
             Msg::Redo => {
-                if draft.history.redo(&mut draft.content) {
+                if draft.ed().redo() {
                     draft.changed()
                 } else {
                     Task::none()
@@ -1342,6 +1457,15 @@ impl Draft {
             || !self.typed[line.index()].is_empty()
     }
 
+    /// The text, its history and its formats, to edit together.
+    fn ed(&mut self) -> rich::Ed<'_> {
+        rich::Ed {
+            content: &mut self.content,
+            history: &mut self.history,
+            rich: &mut self.rich,
+        }
+    }
+
     pub fn content(&self) -> &text_editor::Content {
         &self.content
     }
@@ -1455,6 +1579,7 @@ impl Draft {
 
     /// The draft as it is saved: its chips, its subject, its text.
     pub fn fields(&self) -> DraftFieldsLine {
+        let formats = (!self.rich.plain).then(|| self.rich.formats.to_json());
         DraftFieldsLine {
             to: self.recipients[0].clone(),
             cc: self.recipients[1].clone(),
@@ -1462,6 +1587,7 @@ impl Draft {
             subject: self.subject.clone(),
             text: self.text(),
             signed: self.signed,
+            formats,
         }
     }
 
@@ -1535,6 +1661,8 @@ impl Draft {
             by.edited = true;
         }
         self.said = None;
+        // What the phone's copy lost is said until his first change.
+        self.rich.dropped = Default::default();
         // The first keystroke: the link's line goes, De is fixed (CONT-01).
         self.link = None;
         if self.pace.waiting {
@@ -1740,4 +1868,19 @@ fn read(store: Option<&Store>, draft: &Draft) -> Task<Msg> {
             }
         },
     )
+}
+
+/// The clipboard's HTML, when it offers some (richer-writing.md 4.4):
+/// arboard, on a blocking thread, since X11 waits for the clipboard's
+/// owner to answer.
+async fn clipboard_html() -> Option<Arc<String>> {
+    tokio::task::spawn_blocking(|| {
+        let mut clipboard = arboard::Clipboard::new()
+            .inspect_err(|e| tracing::debug!(error = %e, "no clipboard to read HTML from"))
+            .ok()?;
+        clipboard.get().html().ok().map(Arc::new)
+    })
+    .await
+    .ok()
+    .flatten()
 }

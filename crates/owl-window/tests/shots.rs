@@ -4260,6 +4260,7 @@ async fn drafts_on_the_server() {
                     subject: subject.clone(),
                     text: theirs.clone(),
                     signed: false,
+                    formats: None,
                 },
                 saved_at: at("2026-11-26T07:49:00Z"),
                 words: theirs.split_whitespace().count() as u32,
@@ -4582,6 +4583,201 @@ async fn de_among_the_account_s_addresses() {
                 &dir,
                 &format!("de-chosen-{suffix}"),
                 (1280.0, 900.0),
+                look,
+                window.view(),
+            );
+        }
+    }
+}
+
+/// S44, "Mettre en forme" (richer-writing.md section 4), beside the
+/// mockup's "Au Sprint 10": a new message with bold, underline in a
+/// colour, a list, a link and a quote, the bar saying what is at the
+/// caret; the palette open; the same mail in "Texte brut".
+#[tokio::test]
+#[ignore = "the maintainer's screenshots: OWL_SHOTS=<folder> … --run-ignored only"]
+async fn formats_in_the_composer() {
+    use std::time::Duration;
+
+    use iced::widget::text_editor::{Action, Edit, Motion};
+    use owl_compose::rich::{Colour, Mark};
+    use owl_types::DraftMode;
+    use owl_window::composer::rich::Format;
+    use owl_window::composer::{Msg, Open};
+
+    use crate::common::{linked_in, new_draft};
+    use crate::composer::Pump;
+
+    let dir = shots();
+    for scheme in [Scheme::Light, Scheme::Dark] {
+        for lang in Lang::ALL {
+            let suffix = format!("{}-{}", scheme_name(scheme), lang.code());
+            let bench = Bench::new();
+            bench.configure_world();
+            bench.seed_world("travail", "alex.martin@ondine.example");
+            let (mut window, fake, _link) = linked_in(
+                &bench,
+                lang,
+                scheme,
+                owl_window::desktop::Desktop::none(),
+                vec![(id("travail"), up_to_date())],
+                owl_window::clock::Clock::mockup(),
+            )
+            .await;
+            let mut pump = Pump::new();
+            let look = window.look();
+            let quiet = Duration::from_millis(300);
+            let mut answer = new_draft(DraftMode::New);
+            answer.fields.text = String::new();
+            answer.fields.formats = Some("[]".to_owned());
+            fake.open_as(answer);
+            pump.send(
+                &mut window,
+                Message::Composer(Msg::Open(Open::new(id("travail")))),
+            );
+            pump.settle(&mut window, quiet).await;
+            let send = |window: &mut Window, msg: Msg| {
+                let _ = window.update(Message::Composer(msg));
+            };
+            let typed = |window: &mut Window, words: &str| {
+                for c in words.chars() {
+                    let edit = if c == '\n' {
+                        Edit::Enter
+                    } else {
+                        Edit::Insert(c)
+                    };
+                    let _ = window.update(Message::Composer(Msg::Edit(Action::Edit(edit))));
+                }
+            };
+            send(&mut window, Msg::Format(Format::Mark(Mark::Bold)));
+            typed(&mut window, &say(lang, "Bonjour Gérard,", "Hello Gérard,"));
+            send(&mut window, Msg::Format(Format::Mark(Mark::Bold)));
+            typed(
+                &mut window,
+                &say(lang, "\nVoici le point ", "\nHere is where we stand "),
+            );
+            send(&mut window, Msg::Format(Format::Mark(Mark::Underline)));
+            send(&mut window, Msg::Format(Format::Colour(Some(Colour::Red))));
+            typed(&mut window, &say(lang, "avant jeudi", "before Thursday"));
+            send(&mut window, Msg::Format(Format::Mark(Mark::Underline)));
+            send(&mut window, Msg::Format(Format::Colour(None)));
+            typed(&mut window, " :\n");
+            send(&mut window, Msg::Format(Format::Bullets));
+            typed(
+                &mut window,
+                &say(
+                    lang,
+                    "le devis signé\nle planning\n\n",
+                    "the signed quote\nthe schedule\n\n",
+                ),
+            );
+            typed(
+                &mut window,
+                &say(
+                    lang,
+                    "Le détail est sur la page.\n",
+                    "The detail is on the page.\n",
+                ),
+            );
+            send(&mut window, Msg::Format(Format::Quote));
+            typed(
+                &mut window,
+                &say(
+                    lang,
+                    "Tout est prêt de notre côté.",
+                    "Everything is ready on our side.",
+                ),
+            );
+            // A link on "page", made with Ctrl+K.
+            send(&mut window, Msg::Edit(Action::Move(Motion::Up)));
+            send(&mut window, Msg::Edit(Action::Move(Motion::End)));
+            send(&mut window, Msg::Edit(Action::Move(Motion::Left)));
+            for _ in 0..4 {
+                send(&mut window, Msg::Edit(Action::Select(Motion::Left)));
+            }
+            send(&mut window, Msg::Format(Format::Link));
+            send(
+                &mut window,
+                Msg::LinkTyped("www.ondine.example/projet".to_owned()),
+            );
+            send(&mut window, Msg::LinkKeep);
+            // The caret back in the underlined words of the second line,
+            // "…jeu|di :", past " :": the bar says them.
+            send(&mut window, Msg::Edit(Action::Move(Motion::DocumentStart)));
+            send(&mut window, Msg::Edit(Action::Move(Motion::Down)));
+            send(&mut window, Msg::Edit(Action::Move(Motion::End)));
+            for _ in 0..3 {
+                send(&mut window, Msg::Edit(Action::Move(Motion::Left)));
+            }
+            pump.settle(&mut window, quiet).await;
+            let draft = window.composer().draft().unwrap();
+            let marks = owl_window::composer::rich::marks(draft.content(), &draft.rich);
+            assert!(
+                marks.underline && marks.colour == Some(Colour::Red),
+                "{marks:?} at {:?} in {:?}",
+                draft.content().cursor(),
+                draft.text()
+            );
+            let draft = window.composer().draft().unwrap();
+            assert!(draft.fields().formats.is_some());
+            let size = (1280.0, 800.0);
+            shoot(
+                &dir,
+                &format!("formats-composer-{suffix}"),
+                size,
+                look,
+                window.view(),
+            );
+            send(&mut window, Msg::Palette);
+            // → stands on the next colour; the one at the caret stays ticked.
+            send(&mut window, Msg::Across { right: true });
+            shoot(
+                &dir,
+                &format!("formats-palette-{suffix}"),
+                size,
+                look,
+                window.view(),
+            );
+            send(&mut window, Msg::Palette);
+            send(&mut window, Msg::Plain(true));
+            pump.settle(&mut window, quiet).await;
+            shoot(
+                &dir,
+                &format!("formats-plain-{suffix}"),
+                size,
+                look,
+                window.view(),
+            );
+            send(&mut window, Msg::Undo);
+            assert!(!window.composer().draft().unwrap().rich.plain);
+            // A draft changed on the phone: what it lost, said over the text.
+            send(&mut window, Msg::Close);
+            pump.settle(&mut window, quiet).await;
+            let mut phone = new_draft(DraftMode::New);
+            phone.fields.text = say(
+                lang,
+                "Je t’appelle demain pour la recette.",
+                "I will call you tomorrow about the tests.",
+            );
+            let dropped = owl_compose::rich::Dropped {
+                highlight: true,
+                colours: true,
+                ..Default::default()
+            };
+            phone.fields.formats = Some(
+                owl_compose::rich::Formats::of_text(&phone.fields.text).to_json_dropped(dropped),
+            );
+            fake.open_as(phone);
+            pump.send(
+                &mut window,
+                Message::Composer(Msg::Open(Open::new(id("travail")))),
+            );
+            pump.settle(&mut window, quiet).await;
+            assert_eq!(window.composer().draft().unwrap().rich.dropped, dropped);
+            shoot(
+                &dir,
+                &format!("formats-elsewhere-{suffix}"),
+                size,
                 look,
                 window.view(),
             );

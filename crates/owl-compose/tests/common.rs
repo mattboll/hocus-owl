@@ -20,6 +20,7 @@ pub fn draft() -> Draft {
         bcc: vec![],
         subject: "Le devis".to_owned(),
         text: "Bonjour Gérard,\n\nVoici le devis.\n\n-- \nAna\n".to_owned(),
+        formats: None,
         signature: None,
         quote: None,
         in_reply_to: None,

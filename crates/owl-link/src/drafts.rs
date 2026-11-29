@@ -29,6 +29,10 @@ pub struct DraftFieldsLine {
     /// of this mail.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub signed: bool,
+    /// The text's formats as JSON (owl_compose::rich, richer-writing.md
+    /// section 4.6); none in plain text ("Texte brut").
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub formats: Option<String>,
 }
 
 /// A file of a draft, its bytes in the store.

@@ -135,7 +135,13 @@ fn ctrl(window: &Window, field: iced::widget::Id, c: &str, shift: bool) -> Vec<M
     ui.simulate([iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
         key: Key::Character(c.into()),
         modified_key: Key::Character(c.into()),
-        physical_key: key::Physical::Unidentified(key::NativeCode::Unidentified),
+        // The composer's format keys go by their place (richer-writing.md
+        // 4.1).
+        physical_key: match c {
+            "b" => key::Physical::Code(key::Code::KeyB),
+            "8" => key::Physical::Code(key::Code::Digit8),
+            _ => key::Physical::Unidentified(key::NativeCode::Unidentified),
+        },
         location: Location::Standard,
         modifiers,
         text: None,
@@ -196,6 +202,7 @@ pub fn reply_all(conversation: ConversationId, answered: LocalId) -> DraftAnswer
             bcc: Vec::new(),
             subject: "Re: Devis pour la refonte du portail client".to_owned(),
             text: String::new(),
+            formats: Some("[]".to_owned()),
             signed: false,
         },
         attachments: vec![DraftFile {
@@ -441,6 +448,82 @@ async fn undo_and_redo_go_by_word() {
     let pressed = ctrl(&window, subject_id(), "z", false);
     apply(&mut pump, &mut window, pressed).await;
     assert_eq!(text(&window), "Bonjour Gérard, ");
+}
+
+/// Richer-writing.md 4.3: each change of format is said once ("Gras
+/// activé"), the toggle's state with it, until the next edit.
+#[tokio::test]
+async fn a_change_of_format_is_said_to_screen_readers() {
+    use owl_compose::rich::Colour;
+    use owl_window::a11y::Role;
+    use owl_window::composer::rich::Format;
+
+    let bench = Bench::new();
+    let (mut window, fake, _link, _) = world(&bench, Desktop::none()).await;
+    let mut pump = Pump::new();
+    let mut answer = new_draft(DraftMode::New);
+    answer.fields.formats = Some("[]".to_owned());
+    fake.open_as(answer);
+    open(&mut pump, &mut window, Open::new(id("travail"))).await;
+    let said = |w: &Window| {
+        let (tree, _) = w.accessible();
+        let bold = tree.find("composer:format:bold").map(|n| n.checked);
+        let node = tree.find("composer:format:said").map(|n| {
+            assert_eq!(n.role, Role::Status);
+            assert!(n.polite);
+            n.name.clone()
+        });
+        (node, bold.flatten())
+    };
+    assert_eq!(said(&window), (None, Some(false)));
+
+    let pressed = ctrl(&window, text_id(), "b", false);
+    apply(&mut pump, &mut window, pressed).await;
+    assert_eq!(said(&window), (Some("Gras activé".to_owned()), Some(true)));
+    let messages = typed(&window, text_id(), "Bonjour");
+    apply(&mut pump, &mut window, messages).await;
+    assert_eq!(said(&window).0, None, "said once");
+    // On the words typed, selected: on, then off.
+    let bold = || Message::Composer(Msg::Format(Format::Mark(owl_compose::rich::Mark::Bold)));
+    let all = Message::Composer(Msg::Edit(iced::widget::text_editor::Action::SelectAll));
+    apply(&mut pump, &mut window, vec![all, bold()]).await;
+    assert_eq!(said(&window), (Some("Gras activé".to_owned()), Some(true)));
+    apply(&mut pump, &mut window, vec![bold()]).await;
+    assert_eq!(
+        said(&window),
+        (Some("Gras désactivé".to_owned()), Some(false))
+    );
+
+    for (format, words) in [
+        (Format::Bullets, "Liste à puces activée"),
+        (Format::Bullets, "Liste à puces désactivée"),
+        (
+            Format::Colour(Some(Colour::Red)),
+            "Couleur du texte\u{202f}: rouge",
+        ),
+    ] {
+        apply(
+            &mut pump,
+            &mut window,
+            vec![Message::Composer(Msg::Format(format))],
+        )
+        .await;
+        assert_eq!(said(&window).0.as_deref(), Some(words));
+    }
+    apply(
+        &mut pump,
+        &mut window,
+        vec![Message::Composer(Msg::Plain(true))],
+    )
+    .await;
+    assert_eq!(said(&window).0.as_deref(), Some("Texte brut activé"));
+    apply(
+        &mut pump,
+        &mut window,
+        vec![Message::Composer(Msg::Plain(false))],
+    )
+    .await;
+    assert_eq!(said(&window).0.as_deref(), Some("Mise en forme activée"));
 }
 
 #[tokio::test]
