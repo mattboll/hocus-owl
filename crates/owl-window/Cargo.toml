@@ -43,6 +43,7 @@ cosmic-text.workspace = true
 # The HTML a paste offers (richer-writing.md 4.4).
 arboard.workspace = true
 iced_graphics.workspace = true
+ref-cast.workspace = true
 # The focus a notification's click gives (xdg-activation), on winit's own
 # display and surface.
 raw-window-handle.workspace = true

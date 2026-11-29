@@ -2,7 +2,7 @@
 //! around runs, Enter and Backspace in lists, undo and redo with formats,
 //! "Texte brut" and back.
 
-use iced::widget::text_editor::{Action, Content, Edit, Motion};
+use iced::widget::text_editor::{Action, Edit, Motion};
 use owl_compose::rich::{Kind, Mark, Pos};
 
 use super::*;

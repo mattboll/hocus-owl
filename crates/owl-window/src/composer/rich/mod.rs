@@ -11,7 +11,9 @@ pub mod under;
 use std::cell::RefCell;
 use std::sync::Arc;
 
-use iced::widget::text_editor::{Action, Content, Cursor, Edit, Position};
+use iced::widget::text_editor::{Action, Cursor, Edit, Position};
+
+use crate::ui::grown::Content;
 use owl_compose::rich::{
     self, Colour, Dropped, Formats, Kind, Mark, Marks, Pos, Structure, at_item_start, empty_item,
     indent_item, normalize, set_kind,
