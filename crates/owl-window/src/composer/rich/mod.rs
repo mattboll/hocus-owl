@@ -35,6 +35,52 @@ pub enum Format {
     Link,
 }
 
+/// A change of format, said by screen readers once (richer-writing.md
+/// 4.3: "Gras activé"), until the next edit or move.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Said {
+    Mark(Mark, bool),
+    Colour(Option<Colour>),
+    Bullets(bool),
+    Numbers(bool),
+    Quote(bool),
+    Link(bool),
+    /// "Texte brut" on, or "Mise en forme" back.
+    Plain(bool),
+}
+
+/// The bar's state: what a change is found in.
+fn state(content: &Content, rich: &Rich) -> (Marks, Kind) {
+    (marks(content, rich), kind(content, rich))
+}
+
+/// What changed between two states of the bar: what was turned on first,
+/// else what was turned off.
+fn said(before: &(Marks, Kind), after: &(Marks, Kind)) -> Option<Said> {
+    let ((b, bk), (a, ak)) = (before, after);
+    let kinds = |k: &Kind| {
+        [
+            matches!(k, Kind::Bullet(_)),
+            matches!(k, Kind::Numbered(_)),
+            *k == Kind::Quote,
+        ]
+    };
+    let (bk, ak) = (kinds(bk), kinds(ak));
+    let line = |i: usize, on: bool| match i {
+        0 => Said::Bullets(on),
+        1 => Said::Numbers(on),
+        _ => Said::Quote(on),
+    };
+    [Mark::Bold, Mark::Italic, Mark::Underline]
+        .into_iter()
+        .find(|m| m.of(b) != m.of(a))
+        .map(|m| Said::Mark(m, m.of(a)))
+        .or_else(|| (b.colour != a.colour).then_some(Said::Colour(a.colour)))
+        .or_else(|| (b.link.is_some() != a.link.is_some()).then_some(Said::Link(a.link.is_some())))
+        .or_else(|| (0..3).find(|&i| ak[i] && !bk[i]).map(|i| line(i, true)))
+        .or_else(|| (0..3).find(|&i| bk[i] && !ak[i]).map(|i| line(i, false)))
+}
+
 /// The link's field under the bar, open.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct LinkField {
@@ -56,6 +102,8 @@ pub struct Rich {
     /// What a read back of the server's copy, edited elsewhere, could not
     /// hold (section 4.6): said over the text until his first change.
     pub dropped: Dropped,
+    /// The last change of format, said once.
+    pub said: Option<Said>,
     pub under: RefCell<under::Under>,
 }
 
@@ -88,6 +136,7 @@ impl Rich {
         self.formats = Arc::new(f);
         self.plain = plain;
         self.pending = None;
+        self.said = None;
     }
 }
 
@@ -166,6 +215,9 @@ impl Ed<'_> {
 
     /// An action of the editor, its formats moved with it.
     pub fn edit(&mut self, action: Action) {
+        if !matches!(action, Action::Scroll { .. }) {
+            self.rich.said = None;
+        }
         if !matches!(action, Action::Edit(_)) {
             // A move ends what a toggle with no selection chose.
             if !matches!(action, Action::Scroll { .. }) {
@@ -384,6 +436,14 @@ impl Ed<'_> {
         if self.rich.plain {
             return;
         }
+        let before = state(self.content, self.rich);
+        self.format_only(format);
+        if let Some(said) = said(&before, &state(self.content, self.rich)) {
+            self.rich.said = Some(said);
+        }
+    }
+
+    fn format_only(&mut self, format: Format) {
         self.rich.palette = None;
         let (from, to) = span(self.content.cursor());
         let set: Box<dyn Fn(&mut Marks)> = match format {
@@ -454,6 +514,7 @@ impl Ed<'_> {
         let (from, to) = span(self.content.cursor());
         if from != to {
             self.marked(from, to, |m| m.link = Some(address.clone()));
+            self.rich.said = Some(Said::Link(true));
             return true;
         }
         // At the caret, the address as the link's text.
@@ -462,6 +523,7 @@ impl Ed<'_> {
         self.rich.pending = Some(marks);
         self.edit(Action::Edit(Edit::Paste(Arc::new(address))));
         self.rich.pending = None;
+        self.rich.said = Some(Said::Link(true));
         true
     }
 
@@ -490,6 +552,7 @@ impl Ed<'_> {
             (from, to)
         };
         self.marked(from, to, |m| m.link = None);
+        self.rich.said = Some(Said::Link(false));
         true
     }
 
@@ -518,6 +581,7 @@ impl Ed<'_> {
         f.touched(0);
         self.rich.formats = Arc::new(f);
         self.rich.plain = plain_text;
+        self.rich.said = Some(Said::Plain(plain_text));
         self.rich.pending = None;
         self.rich.link = None;
         self.rich.palette = None;

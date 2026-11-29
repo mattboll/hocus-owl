@@ -129,6 +129,11 @@ impl Composing {
             group = group.child(Node::new(format!("composer:why:{n}"), Role::Label, line));
         }
         group = group.child(draft.format_bar_node(cx, acts));
+        if let Some(said) = draft.rich.said {
+            group = group.child(
+                Node::new("composer:format:said", Role::Status, said_words(lang, said)).polite(),
+            );
+        }
         if let Some(line) = super::view::changed_elsewhere(lang, draft.rich.dropped) {
             group = group.child(Node::new("composer:elsewhere", Role::Label, line));
         }
@@ -207,6 +212,33 @@ impl Composing {
             group = group.child(acts.click(send, Msg::Send));
         }
         Some(group)
+    }
+}
+
+/// A change of format in words: "Gras activé", "Liste à puces
+/// désactivée", "Couleur du texte : rouge".
+pub(super) fn said_words(lang: owl_words::Lang, said: rich::Said) -> String {
+    use rich::Said;
+    let (name, on, feminine) = match said {
+        Said::Colour(c) => {
+            return words::text_colour_is(lang, colour_name(lang, c).to_lowercase());
+        }
+        Said::Mark(Mark::Bold, on) => (words::BOLD, on, false),
+        Said::Mark(Mark::Italic, on) => (words::ITALIC, on, false),
+        Said::Mark(Mark::Underline, on) => (words::UNDERLINE, on, false),
+        Said::Bullets(on) => (words::BULLETS, on, true),
+        Said::Numbers(on) => (words::NUMBERS, on, true),
+        Said::Quote(on) => (words::QUOTE_FORMAT, on, true),
+        Said::Link(on) => (words::LINK, on, false),
+        Said::Plain(true) => (words::PLAIN_TEXT, true, false),
+        Said::Plain(false) => (words::FORMATTING, true, true),
+    };
+    let name = name.get(lang);
+    match (on, feminine) {
+        (true, false) => words::format_said_on(lang, name),
+        (false, false) => words::format_said_off(lang, name),
+        (true, true) => words::format_said_on_f(lang, name),
+        (false, true) => words::format_said_off_f(lang, name),
     }
 }
 

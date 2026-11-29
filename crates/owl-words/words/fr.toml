@@ -933,8 +933,12 @@ quote_format = "Citation"
 link_address = "Adresse du lien"
 link_edit = "Modifier"
 link_remove = "Retirer le lien"
-# A toggle's state, said by screen readers.
-format_on = "{format}, activé"
+# A change of format, said once by screen readers ("Gras activé"); the _f
+# forms for a format whose name is feminine.
+format_said_on = "{format} activé"
+format_said_off = "{format} désactivé"
+format_said_on_f = "{format} activée"
+format_said_off_f = "{format} désactivée"
 # A draft edited elsewhere (on the phone), said once over the text
 # (richer-writing.md 4.6): what the formats could not hold.
 changed_elsewhere = "Modifié ailleurs : {what}."

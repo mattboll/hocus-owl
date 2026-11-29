@@ -979,8 +979,12 @@ quote_format = "Quote"
 link_address = "Link address"
 link_edit = "Edit"
 link_remove = "Remove link"
-# A toggle's state, said by screen readers.
-format_on = "{format}, on"
+# A change of format, said once by screen readers ("Bold on"); the _f
+# forms for a format whose name is feminine in French.
+format_said_on = "{format} on"
+format_said_off = "{format} off"
+format_said_on_f = "{format} on"
+format_said_off_f = "{format} off"
 # A draft edited elsewhere (on the phone), said once over the text
 # (richer-writing.md 4.6): what the formats could not hold.
 changed_elsewhere = "Changed elsewhere: {what}."

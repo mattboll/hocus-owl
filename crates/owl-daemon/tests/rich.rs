@@ -108,7 +108,11 @@ async fn a_mail_with_every_format_reads_the_same_in_our_reader() {
 
     // The plain part reads alone: every word, the lists' and the quote's
     // marks, the link's address; no colour.
-    let plain = display.text.clone().expect("a plain part").replace("\r\n", "\n");
+    let plain = display
+        .text
+        .clone()
+        .expect("a plain part")
+        .replace("\r\n", "\n");
     for piece in [
         "Bonjour Gérard, voici le point",
         "Lis la page <https://example.com/page?a=1&b=2> avant jeudi.",
@@ -173,8 +177,17 @@ async fn a_mail_with_every_format_reads_the_same_in_our_reader() {
         .collect::<Vec<_>>()
         .join(" ");
     for word in [
-        "Bonjour", "Gérard", "point", "page", "jeudi", "premier", "détail", "second", "un",
-        "deux", "Il disait",
+        "Bonjour",
+        "Gérard",
+        "point",
+        "page",
+        "jeudi",
+        "premier",
+        "détail",
+        "second",
+        "un",
+        "deux",
+        "Il disait",
     ] {
         assert!(seen.contains(word), "{word:?} not in {seen:?}");
     }
@@ -199,11 +212,7 @@ async fn a_mail_with_every_format_reads_the_same_in_our_reader() {
     })
     .collect();
     let [r, g, b] = Colour::Red.rgb();
-    let close = |p: [u8; 3]| {
-        p.iter()
-            .zip([r, g, b])
-            .all(|(&a, b)| a.abs_diff(b) <= 24)
-    };
+    let close = |p: [u8; 3]| p.iter().zip([r, g, b]).all(|(&a, b)| a.abs_diff(b) <= 24);
     let drawn_red = (red.y0 as u32..red.y1.ceil() as u32)
         .flat_map(|y| (red.x0 as u32..red.x1.ceil() as u32).map(move |x| (x, y)))
         .any(|(x, y)| close(pixel(&tiles, x, y)));
