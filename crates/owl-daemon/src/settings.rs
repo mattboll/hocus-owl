@@ -21,6 +21,9 @@ const MOST_SENDERS: usize = 500;
 const MOST_IMAGES_FROM: usize = 2_000;
 /// An account's name: a line people read.
 const LONGEST_NAME: usize = 100;
+/// A signature: a few lines under a mail, not a letter.
+const SIGNATURE_LINES: usize = 20;
+const SIGNATURE_CHARS: usize = 2_000;
 
 const AGENTS_NO: &str = "Agents cannot change Hocus Owl's settings: the user does, in its window.";
 
@@ -38,6 +41,8 @@ pub(crate) struct Change {
     pub archive_folder: Option<String>,
     /// The name mail sent shows beside the address.
     pub display_name: Option<String>,
+    /// The plain text under each new mail and reply.
+    pub signature: Option<String>,
     /// "Modifier les serveurs": tried before they are kept.
     pub servers: crate::servers::Servers,
 }
@@ -70,6 +75,7 @@ pub(crate) async fn set_account(
         .as_deref()
         .map(display_name)
         .transpose()?;
+    let signature = change.signature.as_deref().map(signature).transpose()?;
     let mut reduced = false;
     let settings = daemon
         .configure_account(id, |entry| {
@@ -94,6 +100,9 @@ pub(crate) async fn set_account(
             }
             if let Some(display_name) = display_name {
                 entry.display_name = display_name;
+            }
+            if let Some(signature) = signature {
+                entry.signature = signature;
             }
             if let Some(colour) = change.colour {
                 entry.colour = colour;
@@ -342,6 +351,43 @@ fn display_name(name: &str) -> Result<String, Problem> {
     Ok(name.to_owned())
 }
 
+/// The signature as kept: plain text, its lines' trailing blanks and the
+/// blank lines around it dropped, `-- ` above it left to the composer.
+fn signature(typed: &str) -> Result<String, Problem> {
+    let mut lines: Vec<&str> = typed.lines().map(str::trim_end).collect();
+    let blank_edges = |lines: &mut Vec<&str>| {
+        while lines.last().is_some_and(|l| l.trim().is_empty()) {
+            lines.pop();
+        }
+        let first = lines.iter().take_while(|l| l.trim().is_empty()).count();
+        lines.drain(..first);
+    };
+    blank_edges(&mut lines);
+    // The separator is the composer's: typed too, the mail would hold two.
+    if lines.first().is_some_and(|l| l.trim() == "--") {
+        lines.remove(0);
+        blank_edges(&mut lines);
+    }
+    let signature = lines.join("\n");
+    if signature
+        .chars()
+        .any(|c| c.is_control() && c != '\n' && c != '\t')
+    {
+        return Err(bad("A signature is plain text."));
+    }
+    if signature.lines().count() > SIGNATURE_LINES {
+        return Err(bad(format!(
+            "A signature has at most {SIGNATURE_LINES} lines."
+        )));
+    }
+    if signature.chars().count() > SIGNATURE_CHARS {
+        return Err(bad(format!(
+            "A signature has at most {SIGNATURE_CHARS} characters."
+        )));
+    }
+    Ok(signature.to_owned())
+}
+
 /// A sender as the list keeps it: an address, or `@domain`, lower case.
 fn sender_of(typed: &str) -> Result<String, Problem> {
     let sender = typed.trim().to_lowercase();
@@ -397,5 +443,18 @@ mod tests {
         ] {
             assert!(sender_of(wrong).is_err(), "{wrong}");
         }
+    }
+
+    #[test]
+    fn a_signature_is_kept_without_its_separator_or_blank_edges() {
+        assert_eq!(
+            signature("-- \nAda  \n\nLovelace & Co\n\n").unwrap(),
+            "Ada\n\nLovelace & Co"
+        );
+        assert_eq!(signature("--\r\n\nAda").unwrap(), "Ada");
+        assert_eq!(signature("\n -- \n").unwrap(), "");
+        assert_eq!(signature("Ada -- Lovelace").unwrap(), "Ada -- Lovelace");
+        assert!(signature("Ada\u{7}").is_err());
+        assert!(signature(&"Ada\n".repeat(SIGNATURE_LINES + 1)).is_err());
     }
 }

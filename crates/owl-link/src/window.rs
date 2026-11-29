@@ -25,6 +25,10 @@ pub struct AccountSettings {
     /// The name mail sent shows beside the address; empty for none.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub display_name: String,
+    /// Plain text under each new mail and reply, after `-- `; empty for
+    /// none.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub signature: String,
     pub colour: Colour,
     pub presence: Presence,
     pub provider: Provider,

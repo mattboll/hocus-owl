@@ -68,7 +68,7 @@ pub use composer::composer;
 pub use copy_panel::copy_panel;
 pub use empty::empty;
 pub use facts::{fact, facts};
-pub use field::{field, labelled};
+pub use field::{area, field, labelled};
 pub use fold::{fold_end, fold_head, fold_mail};
 pub use icon::{Icon, icon};
 pub use line::line;

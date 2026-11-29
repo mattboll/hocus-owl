@@ -1,7 +1,8 @@
 //! "Régler <compte>" (window-reading.md, section 9; S32, S33, S37): the
 //! account's connection (a plain server's servers, "Modifier les
 //! serveurs" tried before they are kept, opening.md section 3.3), its
-//! name, colour and presence; where Ranger and sent mail go; what agents may
+//! name, the name and the signature its mail carries (writing.md, section
+//! 8), colour and presence; where Ranger and sent mail go; what agents may
 //! read of it, what is set apart and how much; the agents' switch, in
 //! every account; removing it, its copy kept or erased, in a second step.
 //! A kept copy's own sheet reconnects the account or erases the copy, in
@@ -16,6 +17,7 @@
 mod described;
 mod view;
 
+use iced::widget::text_editor;
 use owl_config::{Colour, Presence, Provider, SignInMethod};
 use owl_link::{AccountRights, AccountSettings, Problem};
 use owl_store::ApartCounts;
@@ -35,6 +37,12 @@ pub enum Msg {
     Name(String),
     /// Enter in the name's field.
     SubmitName,
+    /// "Nom affiché" typed.
+    DisplayName(String),
+    /// Enter in its field.
+    SubmitDisplayName,
+    /// The signature edited.
+    Signature(text_editor::Action),
     Colour(Colour),
     Presence(Presence),
     Read(AgentsRead),
@@ -133,6 +141,10 @@ pub struct Settings {
     at: At,
     /// The name as typed, sent at Enter or on leaving.
     name: String,
+    /// "Nom affiché" as typed, sent at Enter or on leaving.
+    display_name: String,
+    /// The signature as typed, sent on leaving.
+    signature: text_editor::Content,
     /// A sender being typed.
     sender: String,
     /// Messages and bytes on disk, as the daemon counts them.
@@ -143,8 +155,8 @@ pub struct Settings {
     folders: Option<Folders>,
     /// The servers being set.
     servers: Servers,
-    /// Leaving once the name is taken.
-    leaving: Option<Leave>,
+    /// Leaving once what was typed is taken: what is left to send.
+    leaving: Option<(Leave, Vec<Setting>)>,
     /// Removing, erasing or reconnecting asked: its answer awaited.
     asking: bool,
     /// The account as it was when its removal or erasing was asked: the
@@ -169,6 +181,8 @@ impl Settings {
             account: account.clone(),
             at,
             name: rights.name.clone(),
+            display_name: settings.display_name.clone(),
+            signature: text_editor::Content::with_text(&settings.signature),
             sender: String::new(),
             size: None,
             counts: None,
@@ -284,22 +298,64 @@ impl Settings {
         (!name.is_empty() && name != rights.name).then(|| name.to_owned())
     }
 
+    /// "Nom affiché" typed, when it is not the account's.
+    fn typed_display_name(&self, settings: &AccountSettings) -> Option<String> {
+        let name = self.display_name.trim();
+        (name != settings.display_name).then(|| name.to_owned())
+    }
+
+    /// The signature typed, when it is not the account's.
+    fn typed_signature(&self, settings: &AccountSettings) -> Option<String> {
+        let text = self.signature.text();
+        let typed = text.trim_end_matches('\n');
+        (typed != settings.signature).then(|| typed.to_owned())
+    }
+
+    /// What was typed and not yet sent, in the sheet's order.
+    fn typed(&self, ctx: &Ctx<'_>) -> Vec<Setting> {
+        let Some(settings) = self.rights(ctx.accounts).and_then(|r| r.settings.as_ref()) else {
+            return Vec::new();
+        };
+        let mut typed = Vec::new();
+        if let Some(name) = self.typed_name(ctx) {
+            typed.push(Setting::Name(name));
+        }
+        if let Some(name) = self.typed_display_name(settings) {
+            typed.push(Setting::DisplayName(name));
+        }
+        if let Some(text) = self.typed_signature(settings) {
+            typed.push(Setting::Signature(text));
+        }
+        typed
+    }
+
+    /// The next of what was typed, or gone as `leave` says when all is
+    /// taken.
+    fn go_on(&mut self, leave: Leave, mut left: Vec<Setting>, ctx: &Ctx<'_>) -> Effect {
+        if left.is_empty() {
+            return self.left(leave, ctx);
+        }
+        let next = left.remove(0);
+        self.leaving = Some((leave, left));
+        self.ask(next)
+    }
+
     fn ask(&self, setting: Setting) -> Effect {
         Effect::Ask(Ask::Setting(self.account.clone(), setting))
     }
 
-    /// Leaving the sheet as `leave` says, the name typed taken first.
+    /// Leaving the sheet as `leave` says, what was typed taken first, one
+    /// setting after the other.
     fn leave(&mut self, leave: Leave, ctx: &Ctx<'_>) -> Effect {
         if self.leaving.is_some() {
             return Effect::None;
         }
-        match self.typed_name(ctx) {
-            Some(name) if self.at == At::Settings => {
-                self.leaving = Some(leave);
-                self.ask(Setting::Name(name))
-            }
-            _ => self.left(leave, ctx),
-        }
+        let typed = if self.at == At::Settings {
+            self.typed(ctx)
+        } else {
+            Vec::new()
+        };
+        self.go_on(leave, typed, ctx)
     }
 
     fn left(&mut self, leave: Leave, ctx: &Ctx<'_>) -> Effect {
@@ -350,6 +406,18 @@ impl Settings {
                 Some(name) => self.ask(Setting::Name(name)),
                 None => Effect::None,
             },
+            Msg::DisplayName(name) => {
+                self.display_name = name;
+                Effect::None
+            }
+            Msg::SubmitDisplayName => match self.typed_display_name(&settings) {
+                Some(name) => self.ask(Setting::DisplayName(name)),
+                None => Effect::None,
+            },
+            Msg::Signature(action) => {
+                self.signature.perform(action);
+                Effect::None
+            }
             Msg::Colour(colour) if colour != settings.colour => self.ask(Setting::Colour(colour)),
             Msg::Presence(presence) if presence != settings.presence => {
                 self.ask(Setting::Presence(presence))
@@ -514,12 +582,24 @@ impl Settings {
                 }
                 let mut effects = Vec::new();
                 match &setting {
-                    Setting::Name(_) => {
-                        if let Some(rights) = &now {
-                            self.name = rights.name.clone();
+                    Setting::Name(_) | Setting::DisplayName(_) | Setting::Signature(_) => {
+                        // As kept: trimmed, the separator left out.
+                        match (&setting, now.as_ref().and_then(|r| r.settings.as_ref())) {
+                            (Setting::Name(_), _) => {
+                                if let Some(rights) = &now {
+                                    self.name = rights.name.clone();
+                                }
+                            }
+                            (Setting::DisplayName(_), Some(kept)) => {
+                                self.display_name = kept.display_name.clone();
+                            }
+                            (Setting::Signature(_), Some(kept)) => {
+                                self.signature = text_editor::Content::with_text(&kept.signature);
+                            }
+                            _ => {}
                         }
-                        if let Some(leave) = self.leaving.take() {
-                            effects.push(self.left(leave, ctx));
+                        if let Some((leave, left)) = self.leaving.take() {
+                            effects.push(self.go_on(leave, left, ctx));
                         }
                     }
                     Setting::Senders(_) => self.sender.clear(),
@@ -540,7 +620,11 @@ impl Settings {
             Answer::Setting(setting, Err(problem)) => {
                 self.leaving = None;
                 let part = match &setting {
-                    Setting::Name(_) | Setting::Colour(_) | Setting::Presence(_) => Part::Account,
+                    Setting::Name(_)
+                    | Setting::DisplayName(_)
+                    | Setting::Signature(_)
+                    | Setting::Colour(_)
+                    | Setting::Presence(_) => Part::Account,
                     Setting::Read(_) => Part::Read,
                     Setting::Do(_) => Part::Do,
                     Setting::Secrets(_) | Setting::Confidential(_) => Part::Apart,

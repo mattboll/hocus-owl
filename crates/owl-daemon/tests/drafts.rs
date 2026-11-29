@@ -757,6 +757,7 @@ async fn a_send_held_cancelled_then_sent_once_with_its_events_in_order() {
     let bench = Bench::new();
     let bus = bench.sandbox.bus();
     let dovecot = bench.sandbox.gmail_dovecot();
+    dovecot.seed_fixture("INBOX", "three");
     let goa = FakeGoa::start(&bus, [GoaAccount::google(GOA_ID, IDENTITY)]);
     let proxy = Proxy::gmail(
         dovecot.addr(),
@@ -786,7 +787,8 @@ async fn a_send_held_cancelled_then_sent_once_with_its_events_in_order() {
     window.subscribe(account.clone(), 0).await.unwrap();
     let mut said = Vec::new();
 
-    // The name the account's mail shows, set by the window.
+    // The name and the signature the account's mail shows, set by the
+    // window; the separator typed is the composer's, left out.
     let set = window
         .call(Request::SetAccount {
             account: account.clone(),
@@ -798,6 +800,7 @@ async fn a_send_held_cancelled_then_sent_once_with_its_events_in_order() {
             agents_do: None,
             archive_folder: None,
             display_name: Some(" Ada Lovelace ".to_owned()),
+            signature: Some("-- \nAda  \nLovelace & Co\n\n".to_owned()),
             imap: None,
             smtp: None,
             smtp_tls: None,
@@ -806,22 +809,45 @@ async fn a_send_held_cancelled_then_sent_once_with_its_events_in_order() {
         .await
         .unwrap();
     assert_eq!(set["settings"]["display_name"], "Ada Lovelace", "{set}");
+    assert_eq!(set["settings"]["signature"], "Ada\nLovelace & Co", "{set}");
 
-    // Nouveau message, saved.
+    // Répondre: the signature under the text to type, once; saved, then
+    // opened again as it was left.
+    let (_, lunch) = message(&bench, "three-1@example.com");
     let opened = window
-        .draft_open(account.clone(), DraftMode::New, None, None, None, None)
-        .await
-        .unwrap();
-    let draft = DraftId(opened.draft);
-    let d = draft.0;
-    window
-        .draft_save(
+        .draft_open(
             account.clone(),
-            draft,
-            fields(BOB, "Compte rendu", "Le point de la semaine."),
+            DraftMode::Reply,
+            Some(lunch),
+            None,
+            None,
+            None,
         )
         .await
         .unwrap();
+    assert_eq!(opened.fields.text, "\n\n-- \nAda\nLovelace & Co");
+    let draft = DraftId(opened.draft);
+    let d = draft.0;
+    let typed = format!("Le point de la semaine.{}", opened.fields.text);
+    window
+        .draft_save(account.clone(), draft, fields(BOB, "Compte rendu", &typed))
+        .await
+        .unwrap();
+    let again = window
+        .draft_open(
+            account.clone(),
+            DraftMode::Reply,
+            Some(lunch),
+            None,
+            None,
+            None,
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        (again.created, again.fields.text.as_str()),
+        (false, typed.as_str())
+    );
     said_until(&window, &mut said, |s| {
         s.contains(&Said::Draft(d, DraftState::Open))
     })
@@ -940,7 +966,19 @@ async fn a_send_held_cancelled_then_sent_once_with_its_events_in_order() {
         "{from}"
     );
     assert!(text.contains("Subject: Compte rendu"), "{text}");
-    assert!(text.contains("Le point de la semaine."), "{text}");
+    // The signature once, after `-- `, above the quote.
+    assert!(text.contains("--=20\r\nAda\r\nLovelace & Co"), "{text}");
+    let owl_mime::Parsed::Read(sent) = owl_mime::parse(&received[0].bytes, 0) else {
+        panic!("not read back: {text}");
+    };
+    let shown = &sent.visible_text;
+    assert_eq!(shown.matches("Lovelace & Co").count(), 1, "{shown}");
+    let (typed_at, signed_at, quoted_at) = (
+        shown.find("Le point de la semaine.").unwrap(),
+        shown.find("Lovelace & Co").unwrap(),
+        shown.find("lunch on Friday").unwrap(),
+    );
+    assert!(typed_at < signed_at && signed_at < quoted_at, "{shown}");
     assert!(
         !proxy.commands().iter().any(|c| c.verb == "APPEND"),
         "an APPEND on Gmail"

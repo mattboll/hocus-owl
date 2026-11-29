@@ -211,14 +211,27 @@ async fn each_control_asks_its_request_and_shows_the_answer() {
     w.click(words::PLUG_BACK.get(FR));
     w.until("agents back", |w| w.agents_on()).await;
 
-    // Its name, taken as the sheet closes.
+    // Its name, the name its mail shows and its signature, each taken
+    // as the sheet closes, one after the other.
     w.type_into(ids::account_name(), " Ondine");
+    w.type_into(ids::display_name(), "Alex Martin ");
+    w.type_into(ids::signature(), "Alex, Ondine");
     w.click(sheet::CLOSE.get(FR));
-    w.until("named, closed", |w| {
-        !w.sheets().is_open() && rights(w, "travail").name == "Travail Ondine"
+    w.until("named, signed, closed", |w| {
+        let settings = rights(w, "travail").settings.as_ref().unwrap();
+        !w.sheets().is_open()
+            && rights(w, "travail").name == "Travail Ondine"
+            && settings.display_name == "Alex Martin"
+            && settings.signature == "Alex, Ondine"
     })
     .await;
     assert!(w.shows("Régler Travail Ondine"));
+    let config = s.bench.config();
+    assert!(
+        config.contains("display-name = \"Alex Martin\"")
+            && config.contains("signature = \"Alex, Ondine\""),
+        "{config}"
+    );
 
     assert_eq!(
         s.recorder.asked(&ASKED),
@@ -232,6 +245,8 @@ async fn each_control_asks_its_request_and_shows_the_answer() {
             "set_agents_rights",
             "set_agents",
             "set_agents",
+            "set_account",
+            "set_account",
             "set_account",
         ]
     );

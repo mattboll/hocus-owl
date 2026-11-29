@@ -1115,7 +1115,8 @@ mod sheets {
 mod settings {
     //! An account's settings (window-reading.md, section 9): the sheet in
     //! each agents' reading, the set-apart part with its senders, its
-    //! counts and "Voir lesquelles", a refusal, the agents cut off;
+    //! counts and "Voir lesquelles", a refusal, the agents cut off; the
+    //! name and the signature its mail carries;
     //! removing, its copy kept or erased, at Gmail and at a server; a kept
     //! copy's own sheet and its erasing. The daemon's answers are the
     //! test's own.
@@ -1252,6 +1253,17 @@ mod settings {
                     ),
                 );
                 shot("sender-refused", &w);
+
+                // The name and the signature Travail's mail carries.
+                let mut w = window(lang, scheme, true);
+                told(&mut w, true, |a| {
+                    let settings = of(a, "travail").settings.as_mut().unwrap();
+                    settings.display_name = "Alex Martin".to_owned();
+                    settings.signature =
+                        "Alex Martin\nOndine · direction technique\n06 00 00 00 00".to_owned();
+                });
+                open(&mut w, "travail");
+                shot("name-signature", &w);
 
                 // Everything; nothing (a new account's), the agents cut.
                 let mut w = window(lang, scheme, true);
