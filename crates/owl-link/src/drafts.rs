@@ -84,6 +84,22 @@ pub struct DraftSavedAnswer {
     pub saved_at: String,
 }
 
+/// The user's answer to a draft changed elsewhere (writing.md section 4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DraftChoice {
+    /// "Garder celle-ci": ours goes, the other to the Trash.
+    KeepMine,
+    /// "Garder l'autre version": it becomes the draft.
+    KeepTheirs,
+    /// "Garder les deux": ours goes as a second draft.
+    KeepBoth,
+    /// "Le garder en brouillon": a draft gone elsewhere goes again.
+    KeepGone,
+    /// "Le laisser": it ends here; its versions stay.
+    LeaveGone,
+}
+
 /// `draft_discard`'s answer: its record, which Annuler undoes.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DiscardAnswer {

@@ -6,7 +6,7 @@
 use std::time::Instant;
 
 use owl_store::{
-    Audience, ConversationId, DraftError, DraftFields, DraftRef, EntryKind, List, NewDraft,
+    Audience, Base, ConversationId, DraftError, DraftFields, DraftRef, EntryKind, List, NewDraft,
     NewSend, NewVersion, Pace, Reader, RecordId, RecordState, Refusal, Rights, Store, UndoneHow,
     Who,
 };
@@ -1005,4 +1005,48 @@ fn drafts_blobs_are_kept() {
         store.save_draft(draft, &long),
         Err(DraftError::TooLong { .. })
     ));
+}
+
+/// Section 4's "when" (SYNC-12, SYNC-50): nothing where drafts stay here;
+/// a closed draft at once, an open one once still for 30 seconds; one
+/// whose upload waits, not again; one in step with its base, never.
+#[test]
+fn a_draft_s_upload_is_due_when_still_or_closed() {
+    let bench = Bench::new();
+    let mut store = bench.open();
+    let draft = new_message(&mut store);
+    let saved = store.draft(draft).unwrap().unwrap().saved_at;
+    let still = saved + owl_store::IDLE;
+    assert!(store.drafts_due(still).unwrap().is_empty(), "not known yet");
+    store.set_server_drafts(false).unwrap();
+    assert!(store.drafts_due(still).unwrap().is_empty(), "kept here");
+    store.set_server_drafts(true).unwrap();
+    // Open, just changed: not yet; still for 30 seconds: due.
+    assert!(store.drafts_due(saved + 1).unwrap().is_empty());
+    assert_eq!(store.drafts_due(still).unwrap(), [draft]);
+    // Its upload recorded: not again while it waits.
+    let (recorded, number) = store
+        .record_version(
+            &Who::user(),
+            draft,
+            "<v1@example.org>",
+            b"Subject: x\r\n\r\nx\r\n",
+            1,
+        )
+        .unwrap();
+    assert!(store.drafts_due(still).unwrap().is_empty());
+    assert_eq!(store.waiting().unwrap(), [recorded.record]);
+    // On the server, in step: never due, closed or not.
+    store
+        .version_appended(draft, number, &Base::Gmail(owl_types::GmMsgId(7)), Some(70))
+        .unwrap();
+    mark_done(&bench, recorded.record);
+    store.set_draft_open(draft, false).unwrap();
+    let kept = store.draft(draft).unwrap().unwrap();
+    assert!(!kept.changed_since_base, "{kept:?}");
+    assert!(store.drafts_due(still).unwrap().is_empty());
+    // Changed, then closed: at once.
+    store.save_draft(draft, &fields("Bonjour, encore")).unwrap();
+    let saved = store.draft(draft).unwrap().unwrap().saved_at;
+    assert_eq!(store.drafts_due(saved).unwrap(), [draft]);
 }

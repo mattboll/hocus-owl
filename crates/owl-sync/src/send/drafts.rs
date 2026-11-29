@@ -156,9 +156,7 @@ impl<S: Storage> Sender<'_, S> {
         let mut extra = Vec::new();
         if let Some((&first, rest)) = mine.split_first() {
             extra.extend_from_slice(rest);
-            let at = self
-                .identity(session, server, drafts, first, &read)
-                .await?;
+            let at = self.identity(session, server, drafts, first, &read).await?;
             let number = up.number;
             self.store_draft(move |s| s.version_appended(draft, number, &at.0, at.1))
                 .await?;
@@ -178,7 +176,11 @@ impl<S: Storage> Sender<'_, S> {
             }
             let size = up.bytes.len() as u64;
             if size > session.append_limit() {
-                tracing::info!(draft = draft.0, size, "a draft over the server's limit: kept here");
+                tracing::info!(
+                    draft = draft.0,
+                    size,
+                    "a draft over the server's limit: kept here"
+                );
                 self.store(move |s| s.draft_kept_here(draft, KeptHere::Quota))
                     .await?;
                 self.store(move |s| s.draft_record_done(id)).await?;
@@ -234,7 +236,11 @@ impl<S: Storage> Sender<'_, S> {
         moving.extend(extra.into_iter().map(|uid| (None, uid)));
         self.to_trash(session, server, draft, &moving).await?;
         self.store(move |s| s.draft_record_done(id)).await?;
-        tracing::info!(record = id.0, draft = draft.0, "a draft's version on the server");
+        tracing::info!(
+            record = id.0,
+            draft = draft.0,
+            "a draft's version on the server"
+        );
         Ok(())
     }
 
@@ -249,12 +255,9 @@ impl<S: Storage> Sender<'_, S> {
         read: &Read,
     ) -> Result<(Base, Option<u64>), Stop> {
         if !server.gmail {
-            let validity = read
-                .validity
-                .and_then(NonZeroU32::new)
-                .ok_or(Stop::Refuse(
-                    "the server did not say its Drafts' UIDVALIDITY".to_owned(),
-                ))?;
+            let validity = read.validity.and_then(NonZeroU32::new).ok_or(Stop::Refuse(
+                "the server did not say its Drafts' UIDVALIDITY".to_owned(),
+            ))?;
             let uid = NonZeroU32::new(uid).ok_or(Stop::Refuse(
                 "the server named no UID for a draft".to_owned(),
             ))?;
@@ -315,7 +318,10 @@ impl<S: Storage> Sender<'_, S> {
             .uid_fetch(&uid.to_string(), &[Item::Message], None)
             .await
             .map_err(|e| self.stop(failure(e, None), false))?;
-        let Some(bytes) = fetched.into_iter().find(|f| f.uid == uid).and_then(|f| f.message)
+        let Some(bytes) = fetched
+            .into_iter()
+            .find(|f| f.uid == uid)
+            .and_then(|f| f.message)
         else {
             // Gone between the two reads: read again next time.
             return Err(Stop::Requeue(None));
@@ -344,7 +350,12 @@ impl<S: Storage> Sender<'_, S> {
         })
         .await?;
         self.store(move |s| s.draft_record_done(id)).await?;
-        tracing::info!(record = id.0, draft = draft.0, changed, "a draft changed elsewhere");
+        tracing::info!(
+            record = id.0,
+            draft = draft.0,
+            changed,
+            "a draft changed elsewhere"
+        );
         Ok(())
     }
 
@@ -372,7 +383,11 @@ impl<S: Storage> Sender<'_, S> {
             self.to_trash(session, server, draft, &moving).await?;
         }
         self.store(move |s| s.draft_record_done(id)).await?;
-        tracing::info!(record = id.0, draft = draft.0, "a draft's versions to the Trash");
+        tracing::info!(
+            record = id.0,
+            draft = draft.0,
+            "a draft's versions to the Trash"
+        );
         Ok(())
     }
 

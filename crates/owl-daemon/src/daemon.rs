@@ -1309,6 +1309,11 @@ impl Handler for Link {
             Request::DraftDiscard { account, draft } => {
                 crate::drafts::draft_discard(daemon, peer, &account, draft).await
             }
+            Request::DraftChoose {
+                account,
+                draft,
+                choice,
+            } => crate::drafts::draft_choose(daemon, peer, &account, draft, choice).await,
             Request::Send { account, draft } => {
                 crate::drafts::send(daemon, peer, &account, draft).await
             }

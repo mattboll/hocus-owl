@@ -177,7 +177,12 @@ fn other_version(db: &Connection, draft: DraftId) -> Result<Option<(u32, String)
         "SELECT number, fields FROM draft_versions
          WHERE draft = ?1 AND written = 'elsewhere' ORDER BY number DESC LIMIT 1",
         params![draft.0],
-        |r| Ok((r.get(0)?, r.get::<_, Option<String>>(1)?.unwrap_or_default())),
+        |r| {
+            Ok((
+                r.get(0)?,
+                r.get::<_, Option<String>>(1)?.unwrap_or_default(),
+            ))
+        },
     )
     .optional()
     .map_err(StoreError::sqlite("reading a draft's other version"))
@@ -380,11 +385,8 @@ impl Store {
                 (number, message_id, blob)
             }
         };
-        let (gm, mailbox, validity, uid, changed, in_reply_to, conversation): (
-            Option<i64>,
-            Option<String>,
-            Option<i64>,
-            Option<i64>,
+        let (base, changed, in_reply_to, conversation): (
+            Option<Base>,
             bool,
             Option<String>,
             Option<i64>,
@@ -396,10 +398,7 @@ impl Store {
                 params![draft.0],
                 |r| {
                     Ok((
-                        r.get(0)?,
-                        r.get(1)?,
-                        r.get(2)?,
-                        r.get(3)?,
+                        server_of(r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?),
                         r.get(4)?,
                         r.get(5)?,
                         r.get(6)?,
@@ -407,7 +406,6 @@ impl Store {
                 },
             )
             .map_err(err("reading a draft's base"))?;
-        let base = server_of(gm, mailbox, validity, uid);
         let base_thread: Option<i64> = match &base {
             Some(Base::Gmail(gm)) => tx
                 .query_row(
@@ -425,12 +423,10 @@ impl Store {
             .and_then(|mut s| s.query_map(params![draft.0], |r| r.get(0))?.collect())
             .map_err(err("reading a draft's versions"))?;
         tx.commit().map_err(err("committing an upload's version"))?;
-        let bytes = self
-            .draft_blob(&blob)?
-            .ok_or_else(|| StoreError::Corrupt {
-                doing: "reading an upload's version",
-                what: format!("draft {}'s version {number} has no bytes", draft.0),
-            })?;
+        let bytes = self.draft_blob(&blob)?.ok_or_else(|| StoreError::Corrupt {
+            doing: "reading an upload's version",
+            what: format!("draft {}'s version {number} has no bytes", draft.0),
+        })?;
         Ok(Some(Upload {
             draft,
             number,
@@ -455,7 +451,9 @@ impl Store {
                  WHERE draft = ?1 AND state IN ('on_server', 'replaced')
                  ORDER BY number",
             )
-            .map_err(StoreError::sqlite("reading a draft's versions on the server"))?;
+            .map_err(StoreError::sqlite(
+                "reading a draft's versions on the server",
+            ))?;
         let rows = statement
             .query_map(params![draft.0], |r| {
                 Ok((
@@ -466,7 +464,9 @@ impl Store {
                 ))
             })
             .and_then(|rows| rows.collect::<Result<Vec<_>, _>>())
-            .map_err(StoreError::sqlite("reading a draft's versions on the server"))?;
+            .map_err(StoreError::sqlite(
+                "reading a draft's versions on the server",
+            ))?;
         Ok(rows
             .into_iter()
             .filter_map(|(number, message_id, server, state)| {
@@ -590,7 +590,11 @@ impl Store {
         base_to(&tx, draft, Some(number), false)?;
         add_draft_change(&tx, ChangeKind::Draft, draft, Some(record))?;
         tx.commit().map_err(err("committing a successor"))?;
-        tracing::info!(draft = draft.0, number, "a draft taken as changed elsewhere");
+        tracing::info!(
+            draft = draft.0,
+            number,
+            "a draft taken as changed elsewhere"
+        );
         Ok(last_seq(&self.db)?)
     }
 
@@ -615,14 +619,21 @@ impl Store {
         set_draft_state(&tx, draft, DraftState::Conflict)?;
         add_draft_change(&tx, ChangeKind::Draft, draft, Some(record))?;
         tx.commit().map_err(err("committing a conflict"))?;
-        tracing::info!(draft = draft.0, number, "a draft changed here and elsewhere");
+        tracing::info!(
+            draft = draft.0,
+            number,
+            "a draft changed here and elsewhere"
+        );
         Ok(last_seq(&self.db)?)
     }
 
     /// The base gone and no successor: "supprimé ou envoyé ailleurs".
     pub fn draft_gone(&mut self, draft: DraftId, record: RecordId) -> Result<i64, DraftError> {
         let err = StoreError::sqlite;
-        let tx = self.db.transaction().map_err(err("starting a draft gone"))?;
+        let tx = self
+            .db
+            .transaction()
+            .map_err(err("starting a draft gone"))?;
         live(&tx, draft)?;
         tx.execute(
             "UPDATE draft_versions SET state = 'replaced' WHERE draft = ?1 AND state = 'on_server'",
@@ -654,10 +665,8 @@ impl Store {
         if state != DraftState::Conflict {
             return Err(DraftError::NotNow { draft, state });
         }
-        let (number, fields) = other_version(&tx, draft)?.ok_or(DraftError::NoSuchVersion {
-            draft,
-            number: 0,
-        })?;
+        let (number, fields) =
+            other_version(&tx, draft)?.ok_or(DraftError::NoSuchVersion { draft, number: 0 })?;
         match keep {
             Keep::Mine => base_to(&tx, draft, Some(number), true)?,
             Keep::Theirs => {
@@ -762,7 +771,10 @@ impl Store {
     /// A send's end, out of the outbox's own steps ([`end_of_send`]).
     pub fn record_sent_draft(&mut self, draft: DraftId) -> Result<Option<RecordId>, DraftError> {
         let err = StoreError::sqlite;
-        let tx = self.db.transaction().map_err(err("starting a send's end"))?;
+        let tx = self
+            .db
+            .transaction()
+            .map_err(err("starting a send's end"))?;
         row(&tx, draft)?;
         let record = end_of_send(&tx, draft)?;
         tx.commit().map_err(err("committing a send's end"))?;

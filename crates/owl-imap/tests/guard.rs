@@ -610,10 +610,19 @@ const GMAIL_DRAFT_REFUSED: &[(&str, &str)] = &[
         "a1 APPEND \"[Gmail]/Messages envoy&AOk-s\" (\\Seen) {5}\r\n",
         "APPEND",
     ),
-    ("a1 APPEND \"[Gmail]/Corbeille\" (\\Draft \\Seen) {5}\r\n", "APPEND"),
+    (
+        "a1 APPEND \"[Gmail]/Corbeille\" (\\Draft \\Seen) {5}\r\n",
+        "APPEND",
+    ),
     // Without `\Draft`, with another flag, without flags.
-    ("a1 APPEND \"[Gmail]/Brouillons\" (\\Seen) {5}\r\n", "APPEND"),
-    ("a1 APPEND \"[Gmail]/Brouillons\" (\\Draft) {5}\r\n", "APPEND"),
+    (
+        "a1 APPEND \"[Gmail]/Brouillons\" (\\Seen) {5}\r\n",
+        "APPEND",
+    ),
+    (
+        "a1 APPEND \"[Gmail]/Brouillons\" (\\Draft) {5}\r\n",
+        "APPEND",
+    ),
     (
         "a1 APPEND \"[Gmail]/Brouillons\" (\\Draft \\Seen \\Flagged) {5}\r\n",
         "APPEND",

@@ -147,7 +147,10 @@ async fn ten_saves(kind: Kind) {
         previous = Some(id);
     }
     let kept = state_of(&lot, draft).await;
-    assert!(kept.base.is_some() && kept.uploaded_at.is_some(), "{kept:?}");
+    assert!(
+        kept.base.is_some() && kept.uploaded_at.is_some(),
+        "{kept:?}"
+    );
     // The send's end: every version still there to the Trash.
     let end = lot
         .storage
@@ -189,7 +192,9 @@ async fn sync_14_an_append_whose_answer_was_lost_is_found_by_its_marker() {
     let after = lot.commands_since(from);
     assert_eq!(appends(&after), 0, "{:?}", changing(&after));
     assert!(
-        after.iter().any(|c| c.line.contains("rfc822msgid:<v1.cut@example.com>")),
+        after
+            .iter()
+            .any(|c| c.line.contains("rfc822msgid:<v1.cut@example.com>")),
         "searched by its marker"
     );
     assert_eq!(lot.record_of(record).await.state, RecordState::Done);
@@ -230,7 +235,10 @@ async fn replaced_by_the_phone(lot: &Lot<'_>, changed_here: bool) -> DraftId {
         Some("v1.phone@example.com"),
         "Écrit sur le téléphone",
     );
-    lot.bench.proxy.gmail_layer().replace_draft(&lot.bench.dovecot, uids[0], &phone);
+    lot.bench
+        .proxy
+        .gmail_layer()
+        .replace_draft(&lot.bench.dovecot, uids[0], &phone);
     if changed_here {
         save(lot, draft, "Écrit ici, hors ligne").await;
     }
@@ -245,7 +253,13 @@ async fn sync_13_the_phone_s_version_is_taken_when_nothing_changed_here() {
     let lot = Lot::new(&sandbox, Kind::Gmail);
     let draft = replaced_by_the_phone(&lot, false).await;
     let from = lot.bench.proxy.commands().len();
-    upload(&lot, draft, "v2.phone@example.com", Some("v1.phone@example.com")).await;
+    upload(
+        &lot,
+        draft,
+        "v2.phone@example.com",
+        Some("v1.phone@example.com"),
+    )
+    .await;
     lot.sent().await;
     assert_eq!(appends(&lot.commands_since(from)), 0);
     let kept = state_of(&lot, draft).await;
@@ -262,7 +276,13 @@ async fn conflict(keep: Keep) {
     let lot = Lot::new(&sandbox, Kind::Gmail);
     let draft = replaced_by_the_phone(&lot, true).await;
     let from = lot.bench.proxy.commands().len();
-    upload(&lot, draft, "v2.both@example.com", Some("v1.phone@example.com")).await;
+    upload(
+        &lot,
+        draft,
+        "v2.both@example.com",
+        Some("v1.phone@example.com"),
+    )
+    .await;
     lot.sent().await;
     assert_eq!(appends(&lot.commands_since(from)), 0);
     let kept = state_of(&lot, draft).await;
@@ -291,7 +311,13 @@ async fn conflict(keep: Keep) {
     let from = lot.bench.proxy.commands().len();
     if keep != Keep::Theirs {
         assert_eq!(due, [draft]);
-        upload(&lot, draft, "v3.both@example.com", Some("v1.phone@example.com")).await;
+        upload(
+            &lot,
+            draft,
+            "v3.both@example.com",
+            Some("v1.phone@example.com"),
+        )
+        .await;
         lot.sent().await;
     } else {
         assert!(due.is_empty(), "{due:?}");

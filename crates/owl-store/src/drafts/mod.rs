@@ -40,10 +40,10 @@ use crate::{BLOBS, TMP};
 pub use outbox::{NewSend, OutboxEntry, OutboxMoved, ServerLimits};
 pub(crate) use outbox::{sent_folder, server_limits};
 pub use read::{DraftRef, DraftRow};
+pub(crate) use read::{draft, drafted_conversations, drafts, key_of, outbox};
 pub use server::{
     BIG, BIG_EVERY, DAY_BYTES, Elsewhere, Gone, IDLE, Keep, KeptHere, ServerVersion, Upload,
 };
-pub(crate) use read::{draft, drafted_conversations, drafts, key_of, outbox};
 pub use told::{StuckSend, StuckSends, Unsent};
 
 /// Every blob drafts and the outbox name: the sweep keeps them, an erase

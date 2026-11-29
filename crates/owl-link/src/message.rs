@@ -507,6 +507,14 @@ pub enum Request {
     /// Supprimer, which Annuler undoes. The window's alone:
     /// [`DiscardAnswer`](crate::DiscardAnswer).
     DraftDiscard { account: AccountId, draft: DraftId },
+    /// The user's answer to a draft changed elsewhere (writing.md section
+    /// 4): the conflict sheet's three, or "supprimé ou envoyé ailleurs"'s
+    /// two. The window's alone: [`DraftSavedAnswer`](crate::DraftSavedAnswer).
+    DraftChoose {
+        account: AccountId,
+        draft: DraftId,
+        choice: crate::DraftChoice,
+    },
     /// Envoyer: the draft as saved, built and held in the outbox. The
     /// window's alone, and nothing else sends:
     /// [`SendAnswer`](crate::SendAnswer).

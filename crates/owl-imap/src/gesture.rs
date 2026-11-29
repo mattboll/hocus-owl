@@ -299,7 +299,10 @@ impl GestureSession {
     pub async fn append_draft(&mut self, bytes: &[u8]) -> Result<Appended> {
         const DURING: &str = "APPEND";
         let Some(drafts) = self.drafts.clone() else {
-            return Err(Error::misuse("a draft appended where drafts stay here", DURING));
+            return Err(Error::misuse(
+                "a draft appended where drafts stay here",
+                DURING,
+            ));
         };
         let size = bytes.len() as u64;
         if size == 0 || size > self.rules.append_limit {
