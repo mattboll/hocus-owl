@@ -1,0 +1,24 @@
+# Spike for issue #104 (richer-writing.md section 4.2): throwaway code that
+# answers questions, never part of the product.
+[package]
+name = "hocus-owl-spike-rich-editor"
+version = "0.0.0"
+edition = "2024"
+publish = false
+license = "MIT"
+
+[workspace]
+
+[dependencies]
+iced = { version = "=0.14.0", features = ["advanced", "canvas"] }
+# The editor's own font system and attributes, for the underline's second
+# layout: the same crate versions iced 0.14 uses.
+iced_graphics = "=0.14.0"
+cosmic-text = "=0.15.0"
+accesskit = "0.25.2"
+accesskit_unix = "0.24.1"
+# The clipboard's text/html flavour (iced 0.14 reads text only).
+arboard = { version = "3", default-features = false, features = ["wayland-data-control"] }
+
+[profile.release]
+debug = 1

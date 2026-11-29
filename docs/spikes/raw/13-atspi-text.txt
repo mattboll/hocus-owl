@@ -1,0 +1,16 @@
+role='entry' name='Message' states=['editable', 'enabled', 'focusable', 'focused', 'multi-line', 'sensitive', 'showing', 'visible', 'selectable-text']
+characters=477 caret=4
+text: "Gras puis la suite\nBonjour Gérard, voici le devis souligné et une phrase soulignée assez longue pour passer à la ligne suivante dans l'éditeur, avec des accents : été, œuvre, Noël, ça.\nEmoji 🎉 souligné 👍🏽 ici, et un lien vers le devis signé.\nEn rouge, en orange, en vert, en bleu, en violet, soulignés aussi.\nItalique souligné, gras souligné, gras italique, jgpqy souligné.\n• Premier point de la list"
+[0,4) 'Gras' {'weight': '700'}
+[41,179) "le devis souligné et une phrase soulignée assez longue pour passer à la ligne suivante dans l'éditeur, avec des accents : été, œuvre, Noël" {'underline': 'single'}
+[191,204) '🎉 souligné 👍🏽' {'underline': 'single'}
+[226,240) 'le devis signé' {'underline': 'single', 'fg-color': '47,123,234'}
+[245,250) 'rouge' {'underline': 'single', 'fg-color': '224,56,44'}
+[255,261) 'orange' {'underline': 'single', 'fg-color': '196,92,0'}
+[266,270) 'vert' {'underline': 'single', 'fg-color': '30,142,62'}
+[275,279) 'bleu' {'underline': 'single', 'fg-color': '47,123,234'}
+[284,290) 'violet' {'underline': 'single', 'fg-color': '161,66,244'}
+[309,326) 'Italique souligné' {'underline': 'single', 'style': 'italic'}
+[328,341) 'gras souligné' {'weight': '700', 'underline': 'single'}
+[343,356) 'gras italique' {'weight': '700', 'style': 'italic'}
+[358,372) 'jgpqy souligné' {'underline': 'single'}

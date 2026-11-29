@@ -1,0 +1,31 @@
+0: Some("Grasêéïœ puis la suite") [Run { range: 0..12, marks: Marks { bold: true, italic: false, underline: false, color: None, link: false } }]
+1: Some("Bonjour Gérard, voici le devis souligné et une phrase soulignée assez longue pour passer à la ligne suivante dans l'éditeur, avec des accents : été, œuvre, Noël, ça.") [Run { range: 23..169, 
+2: Some("Emoji 🎉 souligné 👍🏽 ici, et un lien vers le devis signé.") [Run { range: 6..29, marks: Marks { bold: false, italic: false, underline: true, color: None, link: false } }, Run { range: 51..66, 
+3: Some("En rouge, en orange, en vert, en bleu, en violet, soulignés aussi.") [Run { range: 3..8, marks: Marks { bold: false, italic: false, underline: true, color: Some(0), link: false } }, Run { ran
+4: Some("Italique souligné, gras souligné, gras italique, jgpqy souligné.") [Run { range: 0..18, marks: Marks { bold: false, italic: true, underline: true, color: None, link: false } }, Run { range: 2
+5: Some("• Premier point de la liste") []
+6: Some("• Deuxième point") []
+7: Some("1. Un élément numéroté") []
+8: Some("> Une citation de l'autre mail") []
+9: Some("Fin.") []
+0: Some("Grasêépuis la suite") [Run { range: 0..8, marks: Marks { bold: true, italic: false, underline: false, color: None, link: false } }]
+1: Some("Bonjour Gérard, voici le devis souligné et une phrase soulignée assez longue pour passer à la ligne suivante dans l'éditeur, avec des accents : été, œuvre, Noël, ça.") [Run { range: 23..169, 
+2: Some("Emoji 🎉 souligné 👍🏽 ici, et un lien vers le devis signé.") [Run { range: 6..29, marks: Marks { bold: false, italic: false, underline: true, color: None, link: false } }, Run { range: 51..66, 
+3: Some("En rouge, en orange, en vert, en bleu, en violet, soulignés aussi.") [Run { range: 3..8, marks: Marks { bold: false, italic: false, underline: true, color: Some(0), link: false } }, Run { ran
+4: Some("Italique souligné, gras souligné, gras italique, jgpqy souligné.") [Run { range: 0..18, marks: Marks { bold: false, italic: true, underline: true, color: None, link: false } }, Run { range: 2
+5: Some("• Premier point de la liste") []
+6: Some("• Deuxième point") []
+7: Some("1. Un élément numéroté") []
+8: Some("> Une citation de l'autre mail") []
+9: Some("Fin.") []
+clipboard text/html, 84 bytes: "<div><b>Gras</b> et <u>souligné</u>, <span style=\"color:#E0382C\">rouge</span></div>"
+0: Some("GrasêéGras et souligné, rougepuis la suite") [Run { range: 0..32, marks: Marks { bold: true, italic: false, underline: false, color: None, link: false } }]
+1: Some("Bonjour Gérard, voici le devis souligné et une phrase soulignée assez longue pour passer à la ligne suivante dans l'éditeur, avec des accents : été, œuvre, Noël, ça.") [Run { range: 23..169, 
+2: Some("Emoji 🎉 souligné 👍🏽 ici, et un lien vers le devis signé.") [Run { range: 6..29, marks: Marks { bold: false, italic: false, underline: true, color: None, link: false } }, Run { range: 51..66, 
+3: Some("En rouge, en orange, en vert, en bleu, en violet, soulignés aussi.") [Run { range: 3..8, marks: Marks { bold: false, italic: false, underline: true, color: Some(0), link: false } }, Run { ran
+4: Some("Italique souligné, gras souligné, gras italique, jgpqy souligné.") [Run { range: 0..18, marks: Marks { bold: false, italic: true, underline: true, color: None, link: false } }, Run { range: 2
+5: Some("• Premier point de la liste") []
+6: Some("• Deuxième point") []
+7: Some("1. Un élément numéroté") []
+8: Some("> Une citation de l'autre mail") []
+9: Some("Fin.") []
