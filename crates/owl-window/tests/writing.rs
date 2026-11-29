@@ -506,6 +506,13 @@ pub async fn with_drafts(
     (window, fake, link, new, reply, conversation)
 }
 
+/// The open composer's caret: its line and column.
+fn caret(window: &Window) -> (usize, usize) {
+    let draft = window.composer().get().and_then(|c| c.draft.as_ref());
+    let at = draft.expect("a draft open").content().cursor().position;
+    (at.line, at.column)
+}
+
 #[tokio::test]
 async fn brouillons_lists_the_drafts_here_and_each_row_opens_its_own() {
     let bench = Bench::new();
@@ -519,14 +526,33 @@ async fn brouillons_lists_the_drafts_here_and_each_row_opens_its_own() {
     pump.settle(&mut window, QUIET).await;
     assert_eq!(window.sending().draft_count(&id("travail")), 2);
 
-    // The conversation's row: its chip opens the draft, under it.
+    // The conversation's row: its chip opens the draft, under it, the
+    // caret where its writer stopped, mid-sentence (S17).
+    let mut mid_sentence = crate::common::new_draft(DraftMode::Reply);
+    mid_sentence.fields.text = "Bonjour Gérard,\n\nMerci pour".to_owned();
+    fake.open_as(mid_sentence);
     assert!(shows(&window, "brouillon en cours"));
     press(&mut pump, &mut window, "brouillon en cours").await;
     assert_eq!(
         window.reader().shown().map(|s| s.conversation),
         Some(conversation)
     );
+    assert_eq!(caret(&window), (2, "Merci pour".len()));
+    // Moved, closed and reopened: the caret back where it was left.
+    let up = iced::widget::text_editor::Action::Move(iced::widget::text_editor::Motion::Up);
+    send(&mut pump, &mut window, Message::Composer(Msg::Edit(up))).await;
     send(&mut pump, &mut window, Message::Composer(Msg::Close)).await;
+    press(&mut pump, &mut window, "brouillon en cours").await;
+    assert_eq!(caret(&window), (1, 0));
+    assert!(
+        window
+            .composer()
+            .get()
+            .and_then(|c| c.draft.as_ref())
+            .is_some_and(|d| d.text().ends_with("Merci pour"))
+    );
+    send(&mut pump, &mut window, Message::Composer(Msg::Close)).await;
+    fake.open_as(crate::common::new_draft(DraftMode::New));
 
     press(&mut pump, &mut window, "Brouillons").await;
     assert_eq!(window.list().place(), Place::Drafts);
@@ -563,6 +589,7 @@ async fn brouillons_lists_the_drafts_here_and_each_row_opens_its_own() {
     assert_eq!(
         opened(&fake),
         [
+            (DraftMode::New, c, Some(reply)),
             (DraftMode::New, c, Some(reply)),
             (DraftMode::New, None, Some(new)),
             (DraftMode::New, c, Some(reply)),

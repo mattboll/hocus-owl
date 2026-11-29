@@ -635,6 +635,89 @@ async fn sync_13_a_send_whose_base_changed_stops_at_the_check() {
     assert_eq!(state_of(&lot, draft).await.state, DraftState::Conflict);
 }
 
+/// SYNC-13 through the posting runner: the phone replaced the draft after
+/// its last upload; Envoyer's entry, once its hold is over, has its base
+/// read on the account's session, is cancelled with why, and nothing
+/// reaches the submission server.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn sync_13_the_runner_gives_nothing_of_a_send_whose_base_changed() {
+    use crate::outbox::{mails, password, responder, run, server_of, until};
+
+    let sandbox = Sandbox::new();
+    let lot = Lot::new(&sandbox, Kind::Gmail);
+    lot.copy().await;
+    let draft = new_draft(&lot, "début").await;
+    upload(&lot, draft, "v1.run@example.com", None).await;
+    lot.sent().await;
+    let uids = lot.bench.dovecot.uids("Drafts");
+    let phone = version(
+        "web.run@example.com",
+        Some("v1.run@example.com"),
+        "Écrit sur le téléphone",
+    );
+    phone_replaces(&lot, uids[0], &phone);
+    let entry = lot
+        .storage
+        .run(move |s| {
+            let bytes = version("sent.run@example.com", None, "début");
+            s.enqueue(
+                draft,
+                &owl_store::NewSend {
+                    fields: &fields("début"),
+                    message_id: "sent.run@example.com",
+                    bytes: &bytes,
+                    with_bcc: None,
+                    from: ME,
+                    recipients: &["jean@example.com".to_owned()],
+                    sent_copy: owl_types::SentCopy::ServerSaves,
+                },
+            )
+        })
+        .await
+        .unwrap()
+        .unwrap()
+        .0;
+
+    let smtp = responder(&lot.bench, owl_bench::Tokens::default());
+    let (post, wire) = (owl_sync::Post::default(), owl_imap::Wire::default());
+    let id = crate::bench::account();
+    let running = run(
+        &lot.bench,
+        lot.storage.clone(),
+        &id,
+        ME,
+        password(&id),
+        server_of(&smtp),
+        &post,
+        &wire,
+        crate::runner::fast(),
+    );
+    post.ring();
+    until(
+        &*lot.storage,
+        entry,
+        owl_types::OutboxState::Cancelled,
+        crate::bench::PATIENCE,
+    )
+    .await;
+    running.stop().await;
+
+    let stopped = lot
+        .storage
+        .run(move |s| s.outbox_entry(entry))
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    assert_eq!(stopped.words.as_deref(), Some(owl_store::STOPPED));
+    assert_eq!(stopped.attempts, 0);
+    assert!(mails(&smtp).is_empty(), "{:?}", mails(&smtp));
+    assert!(wire.counts().sent.keys().all(|v| !v.starts_with("SMTP")));
+    let back = state_of(&lot, draft).await;
+    assert_eq!(back.state, DraftState::Closed);
+    assert!(back.changed_since_base);
+}
+
 /// SYNC-13: a star given elsewhere to the version replaced is carried to
 /// the one kept; nothing is taken away.
 async fn marks_carried(kind: Kind) {

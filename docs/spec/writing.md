@@ -166,7 +166,9 @@ the quote.
 
 **Reopening a draft** (a row's "brouillon en cours", Brouillons, `r` on
 a conversation holding one) restores fields, text, attachments and the
-caret's place; the editor's undo starts afresh.
+caret's place; the editor's undo starts afresh. (As built: the window
+keeps each draft's caret while it runs; a draft it did not close itself
+reopens with the caret at its text's end.)
 
 **`mailto:` links** in the reader (Sprint 5 left them for now) open a
 new message from the current account with `to`, `cc`, `subject` and
