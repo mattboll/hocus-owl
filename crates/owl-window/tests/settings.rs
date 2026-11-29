@@ -468,3 +468,105 @@ async fn a_kept_copy_stays_readable_and_erasing_waits_for_its_second_step() {
         ["remove_account", "erase_copy", "remove_account"]
     );
 }
+
+/// "Tes adresses" (richer-writing.md section 3; S43): an address at
+/// another provider refused in words, nothing asked; one at Travail's
+/// domain kept to be checked, and the message that checks it opened from
+/// it to Travail's own; its name and signature its own, the account's
+/// untouched; "Proposer" off forgets it.
+#[tokio::test]
+async fn the_account_s_addresses_are_typed_checked_and_signed() {
+    use std::sync::Arc;
+
+    use iced::widget::text_editor::{Action, Edit};
+    use owl_config::AddressState;
+    use owl_window::composer::Line;
+
+    let mut s = scene().await;
+    let w = &mut s.w;
+    let sheet = |m: settings::Msg| Message::Sheet(Msg::Settings(m));
+    let travail = rights(&w.window, "travail").settings.clone().unwrap();
+    let aliases = |w: &owl_window::Window| {
+        rights(w, "travail")
+            .settings
+            .as_ref()
+            .unwrap()
+            .addresses
+            .clone()
+    };
+    open_settings(w, "travail").await;
+    assert!(w.shows(words::ADDRESSES.get(FR)));
+
+    // At another provider: refused as typed, in words; nothing asked.
+    w.click(words::ADDRESS_ADD.get(FR));
+    w.update(sheet(settings::Msg::NewAddress(
+        "devis@autre.example".to_owned(),
+    )));
+    w.update(sheet(settings::Msg::KeepAddress));
+    let refusal = w
+        .window
+        .sheets()
+        .settings()
+        .and_then(|s| s.refusal())
+        .unwrap_or_default()
+        .to_owned();
+    assert!(
+        refusal.contains("@ondine.example") && refusal.contains("2027"),
+        "{refusal}"
+    );
+    assert!(s.recorder.asked(&["set_account"]).is_empty());
+
+    // At Travail's domain: kept to be checked, then the message from it.
+    let factures = "factures@ondine.example";
+    w.update(sheet(settings::Msg::NewAddress(factures.to_owned())));
+    w.click(words::ADDRESS_VERIFY.get(FR));
+    w.until("the message that checks factures@", |w| {
+        w.composer()
+            .draft()
+            .is_some_and(|d| d.from.address == factures)
+    })
+    .await;
+    assert!(at(&w.window).is_none(), "the sheet closed");
+    let to = w
+        .window
+        .composer()
+        .draft()
+        .unwrap()
+        .recipients(Line::To)
+        .to_vec();
+    assert!(to.iter().any(|p| p.address == TRAVAIL), "{to:?}");
+    let kept = aliases(&w.window);
+    assert_eq!(kept.len(), 1);
+    assert_eq!(kept[0].state, AddressState::Checking);
+
+    // Its own name and signature, the account's left as they were.
+    open_settings(w, "travail").await;
+    w.update(sheet(settings::Msg::PickAddress(factures.to_owned())));
+    assert!(w.shows(&words::sig_of(FR, factures)));
+    assert!(w.shows(&words::sig_same_as(FR, TRAVAIL)));
+    w.update(sheet(settings::Msg::DisplayName(
+        "Ondine, facturation".to_owned(),
+    )));
+    w.update(sheet(settings::Msg::Signature(Action::SelectAll)));
+    w.update(sheet(settings::Msg::Signature(Action::Edit(Edit::Paste(
+        Arc::new("Ondine, facturation\n01 23 45 67 89".to_owned()),
+    )))));
+    // Another address picked: what was typed for factures@ is kept.
+    w.update(sheet(settings::Msg::PickAddress(TRAVAIL.to_owned())));
+    w.until("factures@'s name and signature kept", |w| {
+        aliases(w).first().is_some_and(|a| {
+            a.name == "Ondine, facturation" && a.signature == "Ondine, facturation\n01 23 45 67 89"
+        })
+    })
+    .await;
+    let now = rights(&w.window, "travail").settings.clone().unwrap();
+    assert_eq!(
+        (now.display_name, now.signature),
+        (travail.display_name, travail.signature)
+    );
+
+    // "Proposer" off: forgotten.
+    w.update(sheet(settings::Msg::Propose(factures.to_owned(), false)));
+    w.until("factures@ forgotten", |w| aliases(w).is_empty())
+        .await;
+}

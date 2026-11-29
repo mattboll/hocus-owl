@@ -20,6 +20,8 @@ pub enum Role {
     /// agents").
     ToggleButton,
     CheckBox,
+    /// A setting on or off ("Proposer", an account's address).
+    Switch,
     RadioButton,
     RadioGroup,
     TextField,
@@ -54,6 +56,7 @@ impl Role {
             // A button with a toggled state is AT-SPI's toggle button.
             Self::Button | Self::ToggleButton => R::Button,
             Self::CheckBox => R::CheckBox,
+            Self::Switch => R::Switch,
             Self::RadioButton => R::RadioButton,
             Self::RadioGroup => R::RadioGroup,
             Self::TextField => R::TextInput,
@@ -79,6 +82,7 @@ impl Role {
             Self::Button => "button",
             Self::ToggleButton => "toggle button",
             Self::CheckBox => "check box",
+            Self::Switch => "switch",
             Self::RadioButton => "radio button",
             Self::RadioGroup => "radio group",
             Self::TextField => "text",

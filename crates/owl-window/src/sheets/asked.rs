@@ -169,6 +169,12 @@ pub(super) fn asked(client: Option<Arc<Client>>, n: u64, ask: Ask) -> Task<Messa
                     n,
                     rights,
                 ),
+                Setting::Addresses(addresses) => call(
+                    client,
+                    set(&|s| s.addresses = Some(addresses.clone())),
+                    n,
+                    rights,
+                ),
                 Setting::Senders(senders) => call(
                     client,
                     Request::SetApartSenders {

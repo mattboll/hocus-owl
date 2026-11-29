@@ -153,6 +153,9 @@ impl Settings {
                 &self.name,
                 false,
             ))
+            .child(self.addresses_described(lang, &around.clock, settings, acts));
+        d = self.with_refused(d, Part::Addresses);
+        d = d
             .child(button_described(
                 acts,
                 "settings:signature-gmail",

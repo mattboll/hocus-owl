@@ -14,6 +14,7 @@
 //! guess; it keeps only what is typed and not yet sent, and the counts it
 //! reads from the store.
 
+mod addresses;
 mod described;
 mod signature;
 mod view;
@@ -46,6 +47,22 @@ pub enum Msg {
     SubmitDisplayName,
     /// The signature edited.
     Signature(text_editor::Action),
+    /// An address of "Tes adresses" pressed: its name and signature shown
+    /// (richer-writing.md section 3).
+    PickAddress(String),
+    /// "Proposer" on (true) or off.
+    Propose(String, bool),
+    /// "Par défaut".
+    DefaultFrom(String),
+    /// "Ajouter une adresse…": its field.
+    AddAddress,
+    /// The address being typed.
+    NewAddress(String),
+    /// "Vérifier en t'envoyant un mail" ("Ajouter" on a plain server), or
+    /// Enter in its field.
+    KeepAddress,
+    /// "Vérifier en t'envoyant un mail" on an address of the list.
+    Verify(String),
     /// A signature with an image or HTML (richer-writing.md section 2).
     Sig(SigMsg),
     Colour(Colour),
@@ -125,6 +142,8 @@ enum Part {
     Step,
     /// The servers tried.
     Servers,
+    /// "Tes adresses".
+    Addresses,
 }
 
 /// The servers as typed in their step, from the account's own.
@@ -138,11 +157,15 @@ struct Servers {
 }
 
 /// What the sheet does once the name typed is taken.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 enum Leave {
     Close,
     SeeWhich,
     Reconnect,
+    /// Another address picked: the sheet stays.
+    Stay,
+    /// A message from this address to the account's own, to check it.
+    Write(String),
 }
 
 pub struct Settings {
@@ -175,6 +198,8 @@ pub struct Settings {
     refusal: Option<(Part, String)>,
     /// The address's signature with an image or HTML.
     sig: signature::Sig,
+    /// "Tes adresses", and the one whose name and signature are shown.
+    addresses: addresses::Addresses,
 }
 
 impl Settings {
@@ -204,11 +229,13 @@ impl Settings {
             held: None,
             refusal: None,
             sig: signature::Sig::new(settings),
+            addresses: addresses::Addresses::new(settings),
         };
         let effect = Effect::Many(vec![
             Effect::Ask(Ask::Status),
             sheet.count(settings),
             sheet.sig.read(account),
+            sheet.addresses.read(account, settings),
         ]);
         Some((sheet, effect))
     }
@@ -312,7 +339,8 @@ impl Settings {
                     (At::Kept | At::Erase, false) => self.at = At::Settings,
                     _ => {}
                 }
-                self.count(settings)
+                let picked = self.keep_picked(settings);
+                Effect::Many(vec![self.count(settings), picked])
             }
         }
     }
@@ -324,20 +352,37 @@ impl Settings {
         (!name.is_empty() && name != rights.name).then(|| name.to_owned())
     }
 
-    /// "Nom affiché" typed, when it is not the account's.
+    /// "Nom affiché" typed, when it is not the picked address's.
     fn typed_display_name(&self, settings: &AccountSettings) -> Option<String> {
         let name = self.display_name.trim();
-        (name != settings.display_name).then(|| name.to_owned())
+        (name != addresses::name_of(settings, self.addresses.picked())).then(|| name.to_owned())
     }
 
-    /// The signature typed, when it is not the account's.
+    /// The signature typed, when it is not the picked address's.
     fn typed_signature(&self, settings: &AccountSettings) -> Option<String> {
         if self.sig_is_rich() {
             return None;
         }
         let text = self.signature.text();
         let typed = text.trim_end_matches('\n');
-        (typed != settings.signature).then(|| typed.to_owned())
+        (typed != addresses::signature_of(settings, self.addresses.picked()))
+            .then(|| typed.to_owned())
+    }
+
+    /// The picked address's name and signature as typed and not yet sent:
+    /// the account's own settings, or an alias's in the list.
+    fn typed_fields(&self, settings: &AccountSettings) -> Vec<Setting> {
+        if !self.picks_own(settings) {
+            return self.typed_alias(settings).into_iter().collect();
+        }
+        let mut typed = Vec::new();
+        if let Some(name) = self.typed_display_name(settings) {
+            typed.push(Setting::DisplayName(name));
+        }
+        if let Some(text) = self.typed_signature(settings) {
+            typed.push(Setting::Signature(text));
+        }
+        typed
     }
 
     /// What was typed and not yet sent, in the sheet's order.
@@ -349,12 +394,7 @@ impl Settings {
         if let Some(name) = self.typed_name(ctx) {
             typed.push(Setting::Name(name));
         }
-        if let Some(name) = self.typed_display_name(settings) {
-            typed.push(Setting::DisplayName(name));
-        }
-        if let Some(text) = self.typed_signature(settings) {
-            typed.push(Setting::Signature(text));
-        }
+        typed.extend(self.typed_fields(settings));
         typed
     }
 
@@ -390,6 +430,13 @@ impl Settings {
     fn left(&mut self, leave: Leave, ctx: &Ctx<'_>) -> Effect {
         match leave {
             Leave::Close => Effect::Close(None),
+            Leave::Stay => Effect::None,
+            Leave::Write(address) => {
+                match self.rights(ctx.accounts).and_then(|r| r.settings.as_ref()) {
+                    Some(s) => self.verify_open(s, address),
+                    None => Effect::None,
+                }
+            }
             Leave::SeeWhich => Effect::Show(self.account.clone(), Place::SetApart),
             Leave::Reconnect => {
                 let settings = self.rights(ctx.accounts).and_then(|r| r.settings.as_ref());
@@ -439,10 +486,23 @@ impl Settings {
                 self.display_name = name;
                 Effect::None
             }
+            Msg::SubmitDisplayName if !self.picks_own(&settings) => {
+                match self.typed_alias(&settings) {
+                    Some(setting) => self.ask(setting),
+                    None => Effect::None,
+                }
+            }
             Msg::SubmitDisplayName => match self.typed_display_name(&settings) {
                 Some(name) => self.ask(Setting::DisplayName(name)),
                 None => Effect::None,
             },
+            Msg::PickAddress(_)
+            | Msg::Propose(..)
+            | Msg::DefaultFrom(_)
+            | Msg::AddAddress
+            | Msg::NewAddress(_)
+            | Msg::KeepAddress
+            | Msg::Verify(_) => self.addresses_update(msg, &settings, ctx),
             Msg::Signature(action) => {
                 self.signature.perform(action);
                 Effect::None
@@ -612,6 +672,10 @@ impl Settings {
                 self.folders = Some(found);
                 Effect::None
             }
+            Answer::FoundAliases(account, found) if account == self.account => {
+                self.found_aliases(found);
+                Effect::None
+            }
             Answer::Setting(setting, Ok(now)) => {
                 if self.refusal.as_ref().is_some_and(|(p, _)| *p != Part::Step) {
                     self.refusal = None;
@@ -626,16 +690,25 @@ impl Settings {
                                     self.name = rights.name.clone();
                                 }
                             }
-                            (Setting::DisplayName(_), Some(kept)) => {
+                            // Another address picked meanwhile: its own
+                            // fields stay.
+                            (Setting::DisplayName(_), Some(kept)) if self.picks_own(kept) => {
                                 self.display_name = kept.display_name.clone();
                             }
-                            (Setting::Signature(_), Some(kept)) => {
+                            (Setting::Signature(_), Some(kept)) if self.picks_own(kept) => {
                                 self.signature = text_editor::Content::with_text(&kept.signature);
                             }
                             _ => {}
                         }
                         if let Some((leave, left)) = self.leaving.take() {
                             effects.push(self.go_on(leave, left, ctx));
+                        }
+                    }
+                    Setting::Addresses(_) => {
+                        let kept = now.as_ref().and_then(|r| r.settings.as_ref());
+                        match self.leaving.take() {
+                            Some((leave, left)) => effects.push(self.go_on(leave, left, ctx)),
+                            None => effects.push(self.addresses_kept(kept, ctx)),
                         }
                     }
                     Setting::Senders(_) => self.sender.clear(),
@@ -666,6 +739,10 @@ impl Settings {
                     Setting::Secrets(_) | Setting::Confidential(_) => Part::Apart,
                     Setting::Senders(_) => Part::Senders,
                     Setting::Servers { .. } => Part::Servers,
+                    Setting::Addresses(_) => {
+                        self.addresses_refused();
+                        Part::Addresses
+                    }
                 };
                 let words = match &setting {
                     // In the servers' own words, each named.

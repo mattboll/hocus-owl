@@ -742,6 +742,7 @@ impl Add {
             | Answer::Status(_)
             | Answer::Counted(..)
             | Answer::Folders(..)
+            | Answer::FoundAliases(..)
             | Answer::GmailSignature(_)
             | Answer::KeptSignature(..)
             | Answer::SignatureKept(_)

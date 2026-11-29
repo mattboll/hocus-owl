@@ -1346,6 +1346,96 @@ mod settings {
             }
         }
     }
+
+    /// Travail's addresses (richer-writing.md section 3), beside the
+    /// mockup's "Au Sprint 10", scenario 43, "Les adresses de Travail":
+    /// contact@ found in Envoyés and offered, factures@ typed and offered,
+    /// projets@ found and not; then factures@ picked, its name and its own
+    /// signature; an address at another provider refused as typed.
+    #[test]
+    #[ignore = "the maintainer's screenshots: OWL_SHOTS=<folder> … --run-ignored only"]
+    fn the_account_s_addresses() {
+        use owl_config::{AddressState, SendAddress};
+        use owl_store::SentFrom;
+
+        let dir = shots();
+        let alias = |address: &str, name: &str, signature: &str| SendAddress {
+            address: address.to_owned(),
+            name: name.to_owned(),
+            signature: signature.to_owned(),
+            default: false,
+            state: AddressState::Offered,
+        };
+        let found = vec![
+            SentFrom {
+                address: "contact@ondine.example".to_owned(),
+                name: Some("Ondine, studio web".to_owned()),
+                count: 412,
+                newest: 1_795_797_600,
+            },
+            SentFrom {
+                address: "projets@ondine.example".to_owned(),
+                name: Some("Alex Martin".to_owned()),
+                count: 3,
+                newest: 1_710_410_400,
+            },
+        ];
+        for scheme in [Scheme::Light, Scheme::Dark] {
+            for lang in Lang::ALL {
+                let suffix = format!("{}-{}", scheme_name(scheme), lang.code());
+                let shot = |name: &str, window: &Window| {
+                    shoot(
+                        &dir,
+                        &format!("settings-{name}-{suffix}"),
+                        SIZE,
+                        window.look(),
+                        window.view(),
+                    );
+                };
+                let mut w = window(lang, scheme, true);
+                told(&mut w, true, |a| {
+                    let settings = of(a, "travail").settings.as_mut().unwrap();
+                    settings.display_name = "Alex Martin".to_owned();
+                    settings.signature =
+                        "Alex Martin\nOndine · direction technique\n06 00 00 00 00".to_owned();
+                    settings.addresses = vec![
+                        alias("contact@ondine.example", "Ondine, studio web", ""),
+                        alias(
+                            "factures@ondine.example",
+                            "Ondine, facturation",
+                            "Ondine, facturation\nfactures@ondine.example · 02 40 00 00 00",
+                        ),
+                    ];
+                });
+                open(&mut w, "travail");
+                answer(&mut w, Answer::FoundAliases(id("travail"), found.clone()));
+                shot("addresses", &w);
+
+                sheet(
+                    &mut w,
+                    Msg::Settings(settings::Msg::PickAddress(
+                        "factures@ondine.example".to_owned(),
+                    )),
+                );
+                shot("address-signature", &w);
+                sheet(
+                    &mut w,
+                    Msg::Settings(settings::Msg::PickAddress(
+                        "contact@ondine.example".to_owned(),
+                    )),
+                );
+                shot("address-same-signature", &w);
+
+                sheet(&mut w, Msg::Settings(settings::Msg::AddAddress));
+                sheet(
+                    &mut w,
+                    Msg::Settings(settings::Msg::NewAddress("devis@autre.example".to_owned())),
+                );
+                sheet(&mut w, Msg::Settings(settings::Msg::KeepAddress));
+                shot("address-refused", &w);
+            }
+        }
+    }
 }
 
 #[tokio::test]
