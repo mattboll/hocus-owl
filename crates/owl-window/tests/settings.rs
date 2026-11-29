@@ -57,7 +57,7 @@ async fn scene() -> Scene {
     let boot = world_boot(&bench, "travail", FR, noting_desktop(&bench, &started));
     let mut w = Driven::boot(&bench, Some(recorder.socket()), boot);
     // The settings sheet whole on the screen.
-    w.size = (1280.0, 1600.0);
+    w.size = (1280.0, 2000.0);
     w.until("Travail's inbox", |w| {
         !w.list().listing().entries.is_empty()
     })
