@@ -119,7 +119,17 @@ pub fn keep(cleaned: &str, cid: &dyn Fn(&str) -> Option<String>) -> String {
         } else {
             cid(src)
         };
-        to.filter(|t| t.to_ascii_lowercase().starts_with("cid:"))
+        to.filter(|t| source(t) == Source::Cid)
+    })
+}
+
+/// The cleaned HTML, cleaned again with each image's source given by
+/// `to` (`None` leaves the image out as its `alt` text): a `cid:` image
+/// shown from its part as `data:` in a preview. A source [`clean`] would
+/// not keep is left out too.
+pub fn resolve(cleaned: &str, to: &dyn Fn(&str) -> Option<String>) -> String {
+    run(cleaned, &|src| {
+        to(src).filter(|t| source(t) != Source::Other)
     })
 }
 

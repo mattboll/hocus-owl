@@ -4278,6 +4278,7 @@ dependencies = [
  "base64 0.22.1",
  "chrono",
  "hickory-resolver",
+ "mail-parser",
  "owl-bench",
  "owl-compose",
  "owl-config",
@@ -4288,6 +4289,7 @@ dependencies = [
  "owl-link",
  "owl-mime",
  "owl-query",
+ "owl-sanitize",
  "owl-secrets",
  "owl-smtp",
  "owl-store",
@@ -4299,6 +4301,7 @@ dependencies = [
  "rustix 1.1.6",
  "serde",
  "serde_json",
+ "tempfile",
  "tokio",
  "tracing",
  "tracing-subscriber",
@@ -4470,6 +4473,7 @@ dependencies = [
  "ammonia",
  "cssparser",
  "html5ever",
+ "markup5ever_rcdom",
 ]
 
 [[package]]

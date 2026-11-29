@@ -174,6 +174,38 @@ pub fn suggestions<'a>(
         .collect()
 }
 
+/// What [`crate::Reader::sent_by_gmail`] reads. Gmail's page and app end
+/// the Message-ID they write with `@mail.gmail.com`; ours carry the From
+/// domain (writing.md section 5), so ours are never taken.
+pub(crate) fn sent_by_gmail(
+    db: &Connection,
+    address: &str,
+    limit: u32,
+) -> Result<Vec<(owl_types::LocalId, i64)>, StoreError> {
+    let err = |e| StoreError::sqlite("reading the mail Gmail sent")(e);
+    let mut statement = db
+        .prepare_cached(
+            "SELECT m.id, coalesce(m.date, m.internal_date) AS at
+             FROM addresses f JOIN messages m ON m.id = f.message
+             WHERE f.role = 'from' AND f.normalised = ?1 AND m.draft = 0
+               AND m.content = 'full' AND m.state != 'damaged'
+               AND rtrim(lower(m.message_id), '>') LIKE '%@mail.gmail.com'
+               AND (EXISTS (SELECT 1 FROM labels g WHERE g.message = m.id AND g.label = '\\Sent')
+                 OR EXISTS (SELECT 1 FROM locations l JOIN mailboxes b ON b.id = l.mailbox
+                            WHERE l.message = m.id AND b.special_use = '\\Sent'))
+             ORDER BY at DESC LIMIT ?2",
+        )
+        .map_err(err)?;
+    let rows = statement
+        .query_map(
+            rusqlite::params![address.trim().to_lowercase(), limit],
+            |r| Ok((owl_types::LocalId(r.get(0)?), r.get(1)?)),
+        )
+        .and_then(|rows| rows.collect())
+        .map_err(err)?;
+    Ok(rows)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

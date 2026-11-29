@@ -12,3 +12,4 @@ ammonia.workspace = true
 cssparser.workspace = true
 # A signature's tags counted and its plain-text version, by the tokenizer.
 html5ever.workspace = true
+markup5ever_rcdom.workspace = true

@@ -812,8 +812,9 @@ pub(crate) async fn send(
     let lang = crate::gestures::account_lang(&account.writer).await;
     let name = account.name.clone();
     let provider = account.provider;
+    let signature = account.signature.clone();
     let entry = on_store(&account, move |store| {
-        enqueue(store, &name, provider, draft, lang)
+        enqueue(store, &name, provider, draft, lang, &signature)
     })
     .await?;
     tracing::info!(draft = draft.0, entry = entry.0, "send held");
@@ -830,6 +831,7 @@ fn enqueue(
     provider: Provider,
     id: DraftId,
     lang: Lang,
+    signature: &str,
 ) -> Result<OutboxId, Problem> {
     let draft = kept(store, name, id)?;
     if !matches!(draft.state, DraftState::Open | DraftState::Closed) {
@@ -841,7 +843,8 @@ fn enqueue(
             },
         ));
     }
-    let composed = composed(store, name, &draft, lang)?;
+    let mut composed = composed(store, name, &draft, lang)?;
+    crate::signatures::sign(&mut composed, store.dir(), signature);
     let from = composed.from.clone();
     let service = match provider {
         Provider::Gmail => "Gmail",

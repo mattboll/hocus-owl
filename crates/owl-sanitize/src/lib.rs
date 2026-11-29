@@ -7,7 +7,10 @@
 //! process, takes neither Blitz nor the reader's client.
 
 pub mod css;
+mod gmail_block;
 pub mod signature;
+
+pub use gmail_block::gmail_block;
 
 use std::collections::HashSet;
 

@@ -51,6 +51,51 @@ fn found(reader: &Reader, me: &str, typed: &str) -> Vec<String> {
         .collect()
 }
 
+/// Where "Reprendre ta signature de Gmail" looks (richer-writing.md,
+/// section 2.2): Gmail's own mail from the address, in Sent, newest
+/// first; never ours, nor another address's, nor what was received.
+#[test]
+fn sent_by_gmail_is_gmails_own_mail_from_the_address() {
+    let bench = Bench::new();
+    let me = "alex@work.example";
+    let mut store = bench.open();
+    let mut put = |n: u64, from: &str, id: &str, label: &str, at: i64| {
+        let mail = Mail::new(n);
+        let message = owl_store::NewMessage {
+            gm_thrid: Some(9_000 + n),
+            internal_date: at,
+            date: Some(at),
+            message_id: Some(id.to_owned()),
+            labels: vec![label.to_owned()],
+            addresses: vec![address(AddressRole::From, None, from)],
+            ..mail.message()
+        };
+        store.put(&message).unwrap();
+    };
+    put(1, me, "<CAx1@mail.gmail.com>", "\\Sent", NOW - 3 * DAY);
+    put(2, me, "<CAx2@mail.gmail.com>", "\\Sent", NOW - DAY);
+    put(3, me, "<f00d@work.example>", "\\Sent", NOW);
+    put(
+        4,
+        "gerard@client.example",
+        "<CAx4@mail.gmail.com>",
+        "\\Sent",
+        NOW,
+    );
+    put(
+        5,
+        "Alex@Work.example",
+        "<CAx5@mail.gmail.com>",
+        "\\Inbox",
+        NOW,
+    );
+    let reader = Reader::open(&bench.dir, &bench.account).unwrap();
+    let found = reader.sent_by_gmail("Alex@work.example", 200).unwrap();
+    let dates: Vec<i64> = found.iter().map(|(_, at)| *at).collect();
+    assert_eq!(dates, [NOW - DAY, NOW - 3 * DAY]);
+    assert_eq!(reader.sent_by_gmail(me, 1).unwrap().len(), 1);
+}
+
 #[test]
 fn ranked_per_account_by_the_mail_written_never_a_list() {
     let bench = Bench::new();
