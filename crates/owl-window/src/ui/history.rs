@@ -13,7 +13,9 @@
 
 use std::collections::VecDeque;
 
-use iced::widget::text_editor::{Action, Content, Cursor, Edit, Position};
+use iced::widget::text_editor::{Action, Cursor, Edit, Position};
+
+use crate::ui::grown::Content;
 
 /// Steps kept.
 pub const STEPS: usize = 500;

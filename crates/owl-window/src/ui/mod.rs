@@ -24,6 +24,7 @@ pub mod facts;
 pub mod field;
 pub mod fold;
 pub mod format_bar;
+pub mod grown;
 pub mod history;
 pub mod icon;
 pub mod line;

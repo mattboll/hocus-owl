@@ -9,9 +9,9 @@
 use std::cell::RefCell;
 use std::hash::{DefaultHasher, Hash, Hasher};
 
+use crate::ui::grown::Content;
 use cosmic_text::{AttrsList, BufferLine, LayoutLine, LineEnding, Shaping, Wrap};
 use iced::widget::canvas;
-use iced::widget::text_editor::Content;
 use iced::{Color, Point, Rectangle, Renderer, Size, Theme, mouse};
 use iced_graphics::text::{font_system, to_attributes};
 use owl_compose::rich::{Formats, Line};

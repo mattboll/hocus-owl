@@ -485,7 +485,7 @@ pub struct Draft {
     /// "Cc Cci" pressed: both lines shown.
     cc_bcc: bool,
     pub subject: String,
-    content: text_editor::Content,
+    content: crate::ui::grown::Content,
     /// The From address's signature goes under the text, as a block; ✕
     /// leaves it out of this mail (richer-writing.md section 2.6).
     pub signed: bool,
@@ -868,7 +868,7 @@ impl Composing {
             recipients: [fields.to, fields.cc, fields.bcc],
             typed: Default::default(),
             subject: fields.subject,
-            content: text_editor::Content::with_text(&fields.text),
+            content: crate::ui::grown::Content::with_text(&fields.text),
             rich: rich::Rich::of(&fields.text, fields.formats.as_deref()),
             signed: fields.signed,
             signature: answer.signature,
@@ -1466,7 +1466,7 @@ impl Draft {
         }
     }
 
-    pub fn content(&self) -> &text_editor::Content {
+    pub fn content(&self) -> &crate::ui::grown::Content {
         &self.content
     }
 

@@ -81,7 +81,7 @@ impl Draft {
     fn take(&mut self, fields: &DraftFields) {
         self.recipients = [people(&fields.to), people(&fields.cc), people(&fields.bcc)];
         self.subject = fields.subject.clone();
-        self.content = iced::widget::text_editor::Content::with_text(&fields.text);
+        self.content = crate::ui::grown::Content::with_text(&fields.text);
         self.history = Default::default();
         self.rich = super::rich::Rich::of(&fields.text, fields.formats.as_deref());
     }

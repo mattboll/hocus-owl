@@ -4650,6 +4650,7 @@ dependencies = [
  "owl-types",
  "owl-words",
  "raw-window-handle",
+ "ref-cast",
  "rusqlite",
  "rustix 1.1.6",
  "rustls",

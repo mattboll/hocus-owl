@@ -334,19 +334,22 @@ fn resident() -> u64 {
 
 /// The composer's budget (richer-writing.md 4.2, spike 13): the
 /// underlines' second layout's memory on 2,000 lines with 500 runs, and a
-/// frame with a keystroke at line 3 or a Ctrl+B on a word at line 5, the
-/// editor grown inside its scrollable as the composer has it, in a 900×700
-/// window. Run as the list's (see the module's comment), with
+/// frame with a keystroke at line 3, at line 1990 (scrolled there) or a
+/// Ctrl+B on a word at line 5, the editor grown inside its scrollable as
+/// the composer has it, in a 900×700 window. Run as the list's (see the module's comment), with
 /// `budget::the_composer`.
 #[tokio::test]
 #[ignore = "the composer's budget, run on purpose: see the module's comment"]
 async fn the_composer_over_two_thousand_lines() {
     use std::cell::RefCell;
 
-    use iced::widget::scrollable;
-    use iced::widget::text_editor::{Action, Content, Edit, Motion};
+    use iced::advanced::widget::operation::scrollable::scroll_to;
+    use iced::widget::scrollable::AbsoluteOffset;
+    use iced::widget::text_editor::{Action, Edit, Motion};
+    use iced::widget::{Id, scrollable};
     use owl_compose::rich::Mark;
     use owl_window::composer::{self, rich};
+    use owl_window::ui::grown::Content;
     use owl_window::ui::history::History;
 
     const WINDOW: Size = Size::new(900.0, 700.0);
@@ -396,24 +399,36 @@ async fn the_composer_over_two_thousand_lines() {
     }
 
     let mut cache = Cache::default();
-    let draw =
-        |content: &Content, rich: &rich::Rich, cache: Cache, renderer: &mut iced::Renderer| {
-            let view: Element<'_, composer::Msg> =
-                scrollable(composer::editor(content, rich, look, Lang::French))
-                    .height(Length::Fill)
-                    .into();
-            let mut ui = UserInterface::build(view, WINDOW, cache, renderer);
-            ui.draw(renderer, &theme, &style, Cursor::Unavailable);
-            let cache = ui.into_cache();
-            let _pixels = renderer.screenshot(
-                Size::new(WINDOW.width as u32, WINDOW.height as u32),
-                1.0,
-                look.t.win,
-            );
-            cache
-        };
+    // `to`: the scrollable's offset, set before the frame is drawn.
+    let draw = |content: &Content,
+                rich: &rich::Rich,
+                cache: Cache,
+                renderer: &mut iced::Renderer,
+                to: Option<f32>| {
+        let view: Element<'_, composer::Msg> =
+            scrollable(composer::editor(content, rich, look, Lang::French))
+                .id("composer")
+                .height(Length::Fill)
+                .into();
+        let mut ui = UserInterface::build(view, WINDOW, cache, renderer);
+        if let Some(y) = to {
+            let to = AbsoluteOffset {
+                x: None,
+                y: Some(y),
+            };
+            ui.operate(renderer, &mut scroll_to::<()>(Id::new("composer"), to));
+        }
+        ui.draw(renderer, &theme, &style, Cursor::Unavailable);
+        let cache = ui.into_cache();
+        let _pixels = renderer.screenshot(
+            Size::new(WINDOW.width as u32, WINDOW.height as u32),
+            1.0,
+            look.t.win,
+        );
+        cache
+    };
     for _ in 0..30 {
-        cache = draw(&content, &rich, cache, &mut renderer);
+        cache = draw(&content, &rich, cache, &mut renderer, None);
     }
 
     // 300 keystrokes at line 3.
@@ -438,14 +453,38 @@ async fn the_composer_over_two_thousand_lines() {
         } else {
             'e'
         })));
-        cache = draw(&content, &rich, cache, &mut renderer);
+        cache = draw(&content, &rich, cache, &mut renderer, None);
         keys.push(start.elapsed());
         let start = Instant::now();
         shadow.sync(&content, &rich.formats, width, size, line_height);
         syncs.push(start.elapsed());
     }
 
-    // 120 Ctrl+B on a word at line 5.
+    // 300 keystrokes at line 1990, scrolled to the end.
+    content.perform(Action::Move(Motion::DocumentEnd));
+    for _ in 0..10 {
+        content.perform(Action::Move(Motion::Up));
+    }
+    cache = draw(&content, &rich, cache, &mut renderer, Some(f32::MAX));
+    let mut ends = Vec::new();
+    for n in 0..300 {
+        let start = Instant::now();
+        rich::Ed {
+            content: &mut content,
+            history: &mut history,
+            rich: &mut rich,
+        }
+        .edit(Action::Edit(Edit::Insert(if n % 6 == 5 {
+            ' '
+        } else {
+            'e'
+        })));
+        cache = draw(&content, &rich, cache, &mut renderer, None);
+        ends.push(start.elapsed());
+    }
+
+    // 120 Ctrl+B on a word at line 5, scrolled back to the top.
+    cache = draw(&content, &rich, cache, &mut renderer, Some(0.0));
     content.perform(Action::Move(Motion::DocumentStart));
     for _ in 0..5 {
         content.perform(Action::Move(Motion::Down));
@@ -463,14 +502,15 @@ async fn the_composer_over_two_thousand_lines() {
             rich: &mut rich,
         }
         .format(rich::Format::Mark(Mark::Bold));
-        cache = draw(&content, &rich, cache, &mut renderer);
+        cache = draw(&content, &rich, cache, &mut renderer, None);
         toggles.push(start.elapsed());
     }
     let (k50, k99, kmax) = stats(keys);
+    let (e50, e99, emax) = stats(ends);
     let (b50, b99, bmax) = stats(toggles);
     let (s50, s99, _) = stats(syncs);
     println!(
-        "{{\"backend\":\"{backend}\",\"lines\":2000,\"under_kept_mb\":{:.1},\"sync_p50_ms\":{s50:.2},\"sync_p99_ms\":{s99:.2},\"rss_mb\":{:.0},\"key_p50_ms\":{k50:.2},\"key_p99_ms\":{k99:.2},\"key_max_ms\":{kmax:.2},\"ctrl_b_p50_ms\":{b50:.2},\"ctrl_b_p99_ms\":{b99:.2},\"ctrl_b_max_ms\":{bmax:.2}}}",
+        "{{\"backend\":\"{backend}\",\"lines\":2000,\"under_kept_mb\":{:.1},\"sync_p50_ms\":{s50:.2},\"sync_p99_ms\":{s99:.2},\"rss_mb\":{:.0},\"key_p50_ms\":{k50:.2},\"key_p99_ms\":{k99:.2},\"key_max_ms\":{kmax:.2},\"key_end_p50_ms\":{e50:.2},\"key_end_p99_ms\":{e99:.2},\"key_end_max_ms\":{emax:.2},\"ctrl_b_p50_ms\":{b50:.2},\"ctrl_b_p99_ms\":{b99:.2},\"ctrl_b_max_ms\":{bmax:.2}}}",
         kept as f64 / 1e6,
         resident() as f64 / 1e6,
     );

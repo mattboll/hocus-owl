@@ -1,7 +1,7 @@
 //! The composer as the mockup draws it ("Au Sprint 7"): De, À (and Cc,
 //! Cci), Objet, the text, the folded quote, the files, the foot.
 
-use iced::widget::text_editor::{self, Binding, Content, KeyPress, Status};
+use iced::widget::text_editor::{self, Binding, KeyPress, Status};
 use iced::widget::{Row, Space, container, row, text, text_input};
 use iced::{Alignment, Border, Color, Element, Length, Padding};
 use owl_link::AccountRights;
@@ -15,6 +15,7 @@ use owl_compose::rich::{Colour, Kind, Mark};
 use super::rich::{self, Format, Rich};
 use super::{Composing, Draft, Line, Msg, Quote, Spot, subject_id, text_id};
 use crate::ui::format_bar::{Glyph, Swatch, format_bar};
+use crate::ui::grown::{Content, grown};
 
 /// The text's size and the editor's padding (left, top): the underline's
 /// second layout takes the same.
@@ -786,5 +787,5 @@ pub fn editor<'a>(
     })
     .width(Length::Fill)
     .height(Length::Fill);
-    stack![editor, over].into()
+    stack![grown(editor), over].into()
 }
