@@ -182,9 +182,15 @@ async fn each_gesture_request_through_the_link() {
     assert_eq!(rights.agents_do, AgentsDo::Tidy);
     let config = std::fs::read_to_string(bench.paths.config_file()).unwrap();
     assert!(config.contains("agents-do = \"tidy\""), "{config}");
-    // Drafts come with writing; Gmail has no archive folder.
-    let problem = refused(&window, set_agents_do(Some(AgentsDo::Drafts), None)).await;
-    assert_eq!(problem.code, "bad_setting");
+    // Drafts are a right between the two (writing.md section 7); Gmail
+    // has no archive folder.
+    for right in [AgentsDo::Drafts, AgentsDo::Tidy] {
+        let rights: AccountRights = window
+            .typed(set_agents_do(Some(right), None))
+            .await
+            .unwrap();
+        assert_eq!(rights.agents_do, right);
+    }
     let problem = refused(&window, set_agents_do(None, Some("Archives"))).await;
     assert_eq!(problem.code, "bad_setting");
 

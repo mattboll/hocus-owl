@@ -319,6 +319,37 @@ impl Client {
         self.typed(Request::DraftClose { account, draft }).await
     }
 
+    /// A piece of an agent's file for its draft; `staged` from the first
+    /// piece's answer on.
+    pub async fn draft_attach_bytes(
+        &self,
+        account: AccountId,
+        name: &str,
+        mime_type: Option<String>,
+        staged: Option<u64>,
+        piece: String,
+        last: bool,
+    ) -> Result<crate::StagedAnswer, CallError> {
+        self.typed(Request::DraftAttachBytes {
+            account,
+            name: name.to_owned(),
+            mime_type,
+            staged,
+            piece,
+            last,
+        })
+        .await
+    }
+
+    /// An agent's draft, made (`Request::CreateDraft`) or changed
+    /// (`Request::UpdateDraft`).
+    pub async fn agent_draft(
+        &self,
+        request: Request,
+    ) -> Result<crate::AgentDraftAnswer, CallError> {
+        self.typed(request).await
+    }
+
     /// The user's answer to a draft changed elsewhere.
     pub async fn draft_choose(
         &self,

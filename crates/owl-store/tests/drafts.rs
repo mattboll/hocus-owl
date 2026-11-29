@@ -945,6 +945,60 @@ fn a_newer_save_draft_cancels_the_waiting_one() {
     assert!(store.undo(&user, &rights(AgentsDo::Tidy)).is_err());
 }
 
+/// An agent's `create_draft` and `update_draft` hold no version: each
+/// ends with nothing to send, never an older version again in its place,
+/// and the draft, changed, is due to be built and uploaded as any other.
+#[test]
+fn an_agent_s_records_upload_no_version_of_their_own() {
+    let bench = Bench::new();
+    let mut store = bench.open();
+    store.set_server_drafts(true).unwrap();
+    let agent = agent();
+    let drafts = rights(AgentsDo::Drafts);
+    let created = store
+        .create_draft(
+            &agent,
+            &new_draft_fields(),
+            &drafts,
+            &mut Pace::new(),
+            Instant::now(),
+        )
+        .unwrap();
+    let draft = created.draft;
+    assert!(
+        store
+            .draft_upload(created.record.unwrap())
+            .unwrap()
+            .is_none()
+    );
+    mark_done(&bench, created.record.unwrap());
+    let (version, _) = store
+        .record_version(
+            &Who::user(),
+            draft,
+            "<v1@example.org>",
+            b"Subject: x\r\n\r\nx\r\n",
+            1,
+        )
+        .unwrap();
+    assert!(store.draft_upload(version.record).unwrap().is_some());
+    mark_done(&bench, version.record);
+    let updated = store
+        .update_draft(
+            &agent,
+            draft,
+            &fields("Le rapport, v2"),
+            &drafts,
+            &mut Pace::new(),
+            Instant::now(),
+        )
+        .unwrap();
+    assert!(store.draft_upload(updated.record).unwrap().is_none());
+    mark_done(&bench, updated.record);
+    assert!(store.draft(draft).unwrap().unwrap().changed_since_base);
+    assert_eq!(store.drafts_due(i64::MAX / 2).unwrap(), [draft]);
+}
+
 /// A draft's files, versions and sends are blobs the start's sweep keeps,
 /// read back by their hash; text past 512 KiB is refused.
 #[test]

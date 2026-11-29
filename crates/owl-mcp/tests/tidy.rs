@@ -340,8 +340,8 @@ async fn each_tool_acts_as_the_user_and_the_window_undoes_it() {
 }
 
 /// Travail open to agents but for what is set apart, and tidied; Perso on
-/// a plain server, tidied; Lecture's right `drafts`, which until Sprint 7
-/// lets agents read only.
+/// a plain server, tidied; Lecture's right `drafts`: read and prepare
+/// drafts, never tidy.
 fn config() -> String {
     "version = 1\n\n[agents]\non = true\n\n\
      [[account]]\nid = \"travail\"\nname = \"Travail\"\naddress = \"travail@example.com\"\n\
@@ -414,7 +414,7 @@ async fn each_refusal_in_words_and_the_limits() {
     };
     assert_eq!(
         [right("travail"), right("perso"), right("lecture")],
-        [json!("tidy"), json!("tidy"), json!("read")],
+        [json!("tidy"), json!("tidy"), json!("drafts")],
         "{accounts}"
     );
 
@@ -436,8 +436,8 @@ async fn each_refusal_in_words_and_the_limits() {
         (
             "mark_read",
             json!({"account": "lecture", "conversations": lecture}),
-            "In \"Lecture\", the user allows agents to read only; tidying needs \"Aussi \
-             ranger…\" in the account's settings.",
+            "In \"Lecture\", the user allows agents to read and prepare drafts only; tidying \
+             needs \"Aussi ranger…\" in the account's settings.",
         ),
         (
             "archive",

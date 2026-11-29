@@ -1,8 +1,8 @@
 //! The MCP server at the protocol level (search-mcp.md section 5, ticket
 //! 4.7): `hocus-owl mcp` run as a child by rmcp's client, over a
-//! background process this test started. Exactly the seven reading tools
-//! and the nine tidying ones (triage.md section 10; their acts are
-//! `tidy`'s); each reading tool's answer; refusals in the background process's words; a lost
+//! background process this test started. Exactly the seven reading tools,
+//! the nine tidying ones (triage.md section 10; their acts are `tidy`'s)
+//! and the two drafting ones (writing.md section 7; theirs, `drafts`'); each reading tool's answer; refusals in the background process's words; a lost
 //! background process said, then found again; `wait_for_changes` woken by
 //! a stored mail, or empty at its timeout.
 
@@ -37,6 +37,7 @@ const TIDYING: [&str; 9] = [
     "remove_label",
     "unmark_important",
 ];
+const DRAFTING: [&str; 2] = ["create_draft", "update_draft"];
 const CLOSED: &str = "The account \"Perso\" is closed to agents: in its settings, the user chose \
                       that agents read nothing of it.";
 
@@ -91,7 +92,7 @@ fn scene(bench: &Bench) {
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn the_tools_are_sixteen_none_that_sends_deletes_or_trashes() {
+async fn the_tools_are_eighteen_none_that_sends_deletes_or_trashes() {
     let bench = Bench::new();
     let mcp = start_mcp(&bench).await;
     let info = mcp.client().peer_info().expect("the server's info");
@@ -103,7 +104,8 @@ async fn the_tools_are_sixteen_none_that_sends_deletes_or_trashes() {
     assert!(
         owl_mcp::INSTRUCTIONS.ends_with(
             "The tidying tools act as the user's own gestures: the window and the phone \
-             follow, and the user can undo them."
+             follow, and the user can undo them. Drafts you prepare wait for the user, who \
+             reviews and sends them; no tool sends."
         ),
         "{}",
         owl_mcp::INSTRUCTIONS
@@ -111,11 +113,18 @@ async fn the_tools_are_sixteen_none_that_sends_deletes_or_trashes() {
     let tools = mcp.client().list_all_tools().await.unwrap();
     let mut names: Vec<&str> = tools.iter().map(|t| t.name.as_ref()).collect();
     names.sort_unstable();
-    let mut sixteen: Vec<&str> = READING.iter().chain(&TIDYING).copied().collect();
-    sixteen.sort_unstable();
-    assert_eq!(names, sixteen);
+    let mut eighteen: Vec<&str> = READING
+        .iter()
+        .chain(&TIDYING)
+        .chain(&DRAFTING)
+        .copied()
+        .collect();
+    eighteen.sort_unstable();
+    assert_eq!(names, eighteen);
     for name in &names {
-        for never in ["send", "delete", "trash", "empty", "setting", "rights"] {
+        for never in [
+            "send", "delete", "discard", "trash", "empty", "setting", "rights",
+        ] {
             assert!(!name.contains(never), "{name}");
         }
     }
@@ -123,7 +132,13 @@ async fn the_tools_are_sixteen_none_that_sends_deletes_or_trashes() {
         let annotations = tool.annotations.as_ref().expect("annotations");
         let reads = READING.contains(&tool.name.as_ref());
         assert_eq!(annotations.read_only_hint, Some(reads), "{}", tool.name);
-        if !reads {
+        if DRAFTING.contains(&tool.name.as_ref()) {
+            assert_eq!(annotations.destructive_hint, Some(false), "{}", tool.name);
+            let description = tool.description.as_deref().unwrap_or_default();
+            assert!(description.contains("You cannot send it"), "{description}");
+            let attachment = &tool.input_schema["$defs"]["AttachmentArg"]["properties"];
+            assert!(attachment.get("path").is_none(), "{attachment}");
+        } else if !reads {
             assert_eq!(annotations.destructive_hint, Some(false), "{}", tool.name);
             let schema = &tool.input_schema["properties"]["conversations"];
             assert_eq!(schema["minItems"], json!(1), "{}: {schema}", tool.name);

@@ -16,8 +16,9 @@ pub mod window;
 
 pub use client::{CallError, Client, LinkError};
 pub use drafts::{
-    DiscardAnswer, DraftAnswer, DraftChoice, DraftEvent, DraftFieldsLine, DraftFile,
-    DraftSavedAnswer, KeptHere, OutboxAction, OutboxAnswer, OutboxEvent, SendAnswer,
+    AgentAttachment, AgentDraftAnswer, ConversationDraft, DiscardAnswer, DraftAnswer, DraftChoice,
+    DraftEvent, DraftFieldsLine, DraftFile, DraftSavedAnswer, KeptHere, OutboxAction, OutboxAnswer,
+    OutboxEvent, SendAnswer, StagedAnswer,
 };
 pub use frame::{Read, read_line, write_line};
 pub use message::{

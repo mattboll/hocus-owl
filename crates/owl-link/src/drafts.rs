@@ -192,3 +192,52 @@ pub struct OutboxEvent {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sent_copy: Option<SentCopy>,
 }
+
+/// An agent's attachment for `create_draft` and `update_draft` (writing.md,
+/// section 7): a file it gave, staged first by `draft_attach_bytes`, or an
+/// attachment of the account's mail by its id. Never a path.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum AgentAttachment {
+    Staged { staged: u64 },
+    Mail { attachment: i64 },
+}
+
+/// `draft_attach_bytes`' answer: the file staged so far.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StagedAnswer {
+    pub staged: u64,
+    /// Its bytes so far.
+    pub size: u64,
+}
+
+/// `create_draft`'s and `update_draft`'s answer, as the agent reads it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentDraftAnswer {
+    /// Such as "d41".
+    pub draft: String,
+    /// Its journal record.
+    pub journal: i64,
+    pub state: owl_types::RecordState,
+    /// The draft's attachments now.
+    pub attachments: u64,
+}
+
+/// A draft of a conversation, as `read_conversation` gives it to an agent.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConversationDraft {
+    /// Ours, such as "d41"; one written elsewhere, its message's "m1832".
+    pub draft: String,
+    /// "you", "agent:<name>", or "elsewhere".
+    pub by: String,
+    #[serde(default)]
+    pub edited_by_user: bool,
+    pub to: Vec<Person>,
+    #[serde(default)]
+    pub cc: Vec<Person>,
+    pub subject: String,
+    /// The files' names.
+    #[serde(default)]
+    pub attachments: Vec<String>,
+    pub text: String,
+}
