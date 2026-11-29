@@ -87,6 +87,15 @@ pub(super) fn key_with_composer(event: iced::keyboard::Event) -> Option<Message>
     let Event::KeyPressed { key, modifiers, .. } = &event else {
         return otherwise.map(|m| *m);
     };
+    // Ctrl+Z out of the text: after ✕, the signature comes back
+    // (richer-writing.md section 2.6); the text's own undo otherwise.
+    if modifiers.control()
+        && !modifiers.shift()
+        && !modifiers.alt()
+        && matches!(key.as_ref(), Key::Character(c) if c.eq_ignore_ascii_case("z"))
+    {
+        return Some(Message::Composer(composer::Msg::Undo));
+    }
     if modifiers.control() || modifiers.alt() || modifiers.logo() {
         return otherwise.map(|m| *m);
     }

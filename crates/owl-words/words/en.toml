@@ -259,6 +259,48 @@ display_name = "Display name"
 display_name_placeholder = "your name, before your address"
 signature = "Signature"
 signature_line = "under each new mail and reply, after “-‌- ”"
+# The signature with an image or HTML (richer-writing.md, section 2).
+sig_of = "Signature of {address}"
+sig_kind_text = "Text"
+sig_kind_image = "Text and image"
+sig_kind_html = "HTML"
+sig_light = "Light"
+sig_dark = "Dark"
+sig_preview = "The preview"
+sig_plain = "As plain text"
+sig_from_gmail = "Take your signature from Gmail"
+sig_image = "Image…"
+sig_image_title = "An image for your signature"
+sig_html = "HTML…"
+sig_to_text = "Back to text"
+sig_gmail_title = "Your signature on Gmail"
+sig_looking = "Looking in your sent mail…"
+sig_source = "In your mail of {date} to {to}, written on Gmail, from {address}."
+sig_source_alone = "In your mail of {date}, written on Gmail, from {address}."
+sig_another = "Another"
+sig_newest = "The newest"
+sig_shown = "What will be kept"
+sig_remote = { one = "{n} remote image: {names}, downloaded once if you keep it, then attached to each mail.", other = "{n} remote images: {names}, downloaded once if you keep them, then attached to each mail." }
+sig_remote_at = "{name} at {host}"
+sig_none = "No mail sent from Gmail with a signature, among your last {n} sent from {address}."
+sig_keep = "Keep it"
+sig_html_title = "Paste HTML"
+sig_html_field = "Your signature’s HTML"
+sig_html_file = "Open a file…"
+sig_html_keep = "Keep"
+sig_html_keep_without = "Keep without the remote images"
+sig_html_keep_with = "Keep, images embedded"
+sig_removed = "Removed: {what}."
+sig_removed_scripts = { one = "{n} script", other = "{n} scripts" }
+sig_removed_forms = { one = "{n} form", other = "{n} forms" }
+sig_removed_frames = { one = "{n} frame or object", other = "{n} frames or objects" }
+sig_removed_events = { one = "{n} on… attribute", other = "{n} on… attributes" }
+sig_removed_styles = { one = "{n} style sheet", other = "{n} style sheets" }
+sig_removed_metas = { one = "{n} meta or base tag", other = "{n} meta or base tags" }
+sig_removed_links = { one = "{n} link neither to the web nor to mail", other = "{n} links neither to the web nor to mail" }
+sig_removed_images = { one = "{n} image in another format than PNG, JPEG or GIF", other = "{n} images in another format than PNG, JPEG or GIF" }
+sig_too_long = "{chars} characters; 10,000 at most for a signature."
+sig_not_fetched = "{names} could not be downloaded. The signature is kept without it."
 agents_read = "What agents (MCP) may read in {name}"
 read_all = "Everything"
 read_all_line = "they search and read all of it"

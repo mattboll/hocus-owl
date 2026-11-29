@@ -15,7 +15,10 @@
 //! reads from the store.
 
 mod described;
+mod signature;
 mod view;
+
+pub use signature::{KeptNow, SigMsg, removed_words};
 
 use iced::widget::text_editor;
 use owl_config::{Colour, Presence, Provider, SignInMethod};
@@ -43,6 +46,8 @@ pub enum Msg {
     SubmitDisplayName,
     /// The signature edited.
     Signature(text_editor::Action),
+    /// A signature with an image or HTML (richer-writing.md section 2).
+    Sig(SigMsg),
     Colour(Colour),
     Presence(Presence),
     Read(AgentsRead),
@@ -100,6 +105,10 @@ pub enum At {
     /// "Les serveurs de <compte>": its servers and the name it signs in
     /// with, tried before they are kept.
     Servers,
+    /// "Ta signature sur Gmail": what was found, before "La garder".
+    Gmail,
+    /// "Coller du HTML".
+    Html,
 }
 
 /// Where a refusal is said: under what was asked.
@@ -164,6 +173,8 @@ pub struct Settings {
     /// its answer, a refusal included.
     held: Option<Box<AccountRights>>,
     refusal: Option<(Part, String)>,
+    /// The address's signature with an image or HTML.
+    sig: signature::Sig,
 }
 
 impl Settings {
@@ -192,8 +203,13 @@ impl Settings {
             asking: false,
             held: None,
             refusal: None,
+            sig: signature::Sig::new(settings),
         };
-        let effect = Effect::Many(vec![Effect::Ask(Ask::Status), sheet.count(settings)]);
+        let effect = Effect::Many(vec![
+            Effect::Ask(Ask::Status),
+            sheet.count(settings),
+            sheet.sig.read(account),
+        ]);
         Some((sheet, effect))
     }
 
@@ -316,6 +332,9 @@ impl Settings {
 
     /// The signature typed, when it is not the account's.
     fn typed_signature(&self, settings: &AccountSettings) -> Option<String> {
+        if self.sig_is_rich() {
+            return None;
+        }
         let text = self.signature.text();
         let typed = text.trim_end_matches('\n');
         (typed != settings.signature).then(|| typed.to_owned())
@@ -428,6 +447,7 @@ impl Settings {
                 self.signature.perform(action);
                 Effect::None
             }
+            Msg::Sig(msg) => self.sig_update(msg, &settings),
             Msg::Colour(colour) if colour != settings.colour => self.ask(Setting::Colour(colour)),
             Msg::Presence(presence) if presence != settings.presence => {
                 self.ask(Setting::Presence(presence))
@@ -544,7 +564,9 @@ impl Settings {
             Msg::Back if !self.asking && !self.trying_servers() => {
                 self.at = match self.at {
                     At::Erase | At::Kept => At::Kept,
-                    At::Remove { .. } | At::Settings | At::Servers => At::Settings,
+                    At::Remove { .. } | At::Settings | At::Servers | At::Gmail | At::Html => {
+                        At::Settings
+                    }
                 };
                 self.refusal = None;
                 Effect::None
@@ -555,6 +577,10 @@ impl Settings {
     }
 
     pub(super) fn answered(&mut self, answer: Answer, ctx: &Ctx<'_>) -> Effect {
+        let answer = match self.sig_answered(answer, ctx.lang) {
+            Ok(effect) => return effect,
+            Err(answer) => *answer,
+        };
         let lang = ctx.lang;
         let said = |problem: &Problem| crate::words::refusal(lang, problem).to_owned();
         match answer {

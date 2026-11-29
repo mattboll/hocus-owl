@@ -21,6 +21,7 @@ pub mod sending;
 pub mod sheets;
 pub mod shortcut;
 pub mod sidebar;
+pub mod signed;
 pub mod states;
 pub mod stores;
 pub mod theme;

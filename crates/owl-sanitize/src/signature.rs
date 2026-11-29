@@ -110,15 +110,13 @@ pub fn clean(raw: &str) -> Result<Cleaned, TooLong> {
 
 /// The HTML kept: cleaned again with each image's source given by `cid`
 /// (an image's source as [`clean`] left it, to its `cid:…` reference, or
-/// `None` to leave the image out as its `alt` text). Every image left is
-/// a `cid:` one.
+/// `None` to leave the image out as its `alt` text; a `cid:` source it
+/// gives `None` stays as it is). Every image left is a `cid:` one.
 pub fn keep(cleaned: &str, cid: &dyn Fn(&str) -> Option<String>) -> String {
     run(cleaned, &|src| {
-        let to = if source(src) == Source::Cid {
-            Some(src.to_owned())
-        } else {
-            cid(src)
-        };
+        // A `cid:` source the caller renames ("Image…"'s file, named by
+        // the window before its bytes have a hash) takes its new name.
+        let to = cid(src).or_else(|| (source(src) == Source::Cid).then(|| src.to_owned()));
         to.filter(|t| source(t) == Source::Cid)
     })
 }

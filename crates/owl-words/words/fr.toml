@@ -239,6 +239,48 @@ display_name = "Nom affiché"
 display_name_placeholder = "ton nom, devant ton adresse"
 signature = "Signature"
 signature_line = "sous chaque nouveau mail et chaque réponse, après « -‌- »"
+# La signature avec une image ou en HTML (richer-writing.md, section 2).
+sig_of = "Signature de {address}"
+sig_kind_text = "Texte"
+sig_kind_image = "Texte et image"
+sig_kind_html = "HTML"
+sig_light = "Clair"
+sig_dark = "Sombre"
+sig_preview = "L’aperçu"
+sig_plain = "En texte brut"
+sig_from_gmail = "Reprendre ta signature de Gmail"
+sig_image = "Image…"
+sig_image_title = "Une image pour ta signature"
+sig_html = "HTML…"
+sig_to_text = "Revenir au texte"
+sig_gmail_title = "Ta signature sur Gmail"
+sig_looking = "Je cherche dans tes mails envoyés…"
+sig_source = "Dans ton mail du {date} à {to}, écrit sur Gmail, de {address}."
+sig_source_alone = "Dans ton mail du {date}, écrit sur Gmail, de {address}."
+sig_another = "Une autre"
+sig_newest = "La plus récente"
+sig_shown = "Ce qui sera gardé"
+sig_remote = { one = "{n} image à distance : {names}, téléchargée une fois si tu la gardes, puis jointe à chaque mail.", other = "{n} images à distance : {names}, téléchargées une fois si tu les gardes, puis jointes à chaque mail." }
+sig_remote_at = "{name} chez {host}"
+sig_none = "Aucun mail envoyé de Gmail avec une signature, parmi tes {n} derniers envoyés de {address}."
+sig_keep = "La garder"
+sig_html_title = "Coller du HTML"
+sig_html_field = "Le HTML de ta signature"
+sig_html_file = "Ouvrir un fichier…"
+sig_html_keep = "Garder"
+sig_html_keep_without = "Garder sans les images à distance"
+sig_html_keep_with = "Garder, images intégrées"
+sig_removed = "Retiré : {what}."
+sig_removed_scripts = { one = "{n} script", other = "{n} scripts" }
+sig_removed_forms = { one = "{n} formulaire", other = "{n} formulaires" }
+sig_removed_frames = { one = "{n} cadre ou objet", other = "{n} cadres ou objets" }
+sig_removed_events = { one = "{n} attribut on…", other = "{n} attributs on…" }
+sig_removed_styles = { one = "{n} feuille de style", other = "{n} feuilles de style" }
+sig_removed_metas = { one = "{n} balise meta ou base", other = "{n} balises meta ou base" }
+sig_removed_links = { one = "{n} lien qui n’est ni web ni mail", other = "{n} liens qui ne sont ni web ni mail" }
+sig_removed_images = { one = "{n} image d’un autre format que PNG, JPEG ou GIF", other = "{n} images d’un autre format que PNG, JPEG ou GIF" }
+sig_too_long = "{chars} caractères ; 10 000 au plus pour une signature."
+sig_not_fetched = "{names} n’a pas pu être téléchargé. La signature est gardée sans."
 agents_read = "Ce que les agents (MCP) peuvent lire dans {name}"
 read_all = "Tout"
 read_all_line = "ils y cherchent et y lisent tout"

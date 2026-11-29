@@ -303,10 +303,12 @@ pub struct Signature<'a> {
 
 /// The signature under the text (`.w10sb`, richer-writing.md section
 /// 2.6): "Signature", De's address, ✕ to leave it out of this mail, then
-/// the signature as sent; left out, only "Remettre la signature".
+/// the signature as sent, `drawn` by the reader with its images (its
+/// plain text until then); left out, only "Remettre la signature".
 pub fn signature_block<'a, Message: Clone + 'a>(
     look: Look,
     words: Signature<'_>,
+    drawn: Option<Element<'a, Message>>,
     signed: bool,
     toggle: Message,
 ) -> Element<'a, Message> {
@@ -349,11 +351,15 @@ pub fn signature_block<'a, Message: Clone + 'a>(
     ]
     .spacing(8)
     .align_y(Alignment::Center);
-    let body = text(format!("-- \n{}", words.text))
-        .size(14.0)
-        .line_height(1.5)
-        .font(fonts::LITERATA)
-        .color(t.text2);
+    let body: Element<'a, Message> = match drawn {
+        Some(drawn) => drawn,
+        None => text(format!("-- \n{}", words.text))
+            .size(14.0)
+            .line_height(1.5)
+            .font(fonts::LITERATA)
+            .color(t.text2)
+            .into(),
+    };
     container(column![head, body].spacing(6))
         .padding([10, 14])
         .style(move |_| container::Style {

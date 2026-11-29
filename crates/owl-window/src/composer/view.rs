@@ -29,6 +29,8 @@ pub struct Cx<'a> {
     pub full: bool,
     /// Every account: those that send, for De's choice.
     pub accounts: &'a [AccountRights],
+    /// The signature's block as the reader drew it.
+    pub asides: &'a crate::reader::aside::Asides,
 }
 
 impl Cx<'_> {
@@ -90,6 +92,7 @@ impl Draft {
                     leave_out: words::SIGNATURE_NONE.get(lang),
                     back: words::SIGNATURE_BACK.get(lang),
                 },
+                cx.asides.view(crate::reader::aside::Where::Composer),
                 self.signed,
                 Msg::Signed,
             ));
