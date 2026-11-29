@@ -13,7 +13,7 @@ use std::sync::Arc;
 
 use iced::widget::text_editor::{Action, Content, Cursor, Edit, Position};
 use owl_compose::rich::{
-    self, Colour, Formats, Kind, Mark, Marks, Pos, Structure, at_item_start, empty_item,
+    self, Colour, Dropped, Formats, Kind, Mark, Marks, Pos, Structure, at_item_start, empty_item,
     indent_item, normalize, set_kind,
 };
 
@@ -50,8 +50,12 @@ pub struct Rich {
     /// Marks chosen with no selection: what is typed next takes them.
     pub pending: Option<Marks>,
     pub link: Option<LinkField>,
-    /// The palette's menu, open.
-    pub palette: bool,
+    /// The palette's menu, open, and the choice ← → stand on (0 is
+    /// "Automatique").
+    pub palette: Option<usize>,
+    /// What a read back of the server's copy, edited elsewhere, could not
+    /// hold (section 4.6): said over the text until his first change.
+    pub dropped: Dropped,
     pub under: RefCell<under::Under>,
 }
 
@@ -65,6 +69,7 @@ impl Rich {
                 None => Formats::of_text(text),
             }),
             plain: formats.is_none(),
+            dropped: formats.map(Formats::dropped_of_json).unwrap_or_default(),
             ..Rich::default()
         }
     }
@@ -84,6 +89,29 @@ impl Rich {
         self.plain = plain;
         self.pending = None;
     }
+}
+
+/// The palette's choice at the caret: 0 "Automatique", then the five.
+pub fn palette_at(content: &Content, rich: &Rich) -> usize {
+    marks(content, rich)
+        .colour
+        .and_then(|c| Colour::ALL.iter().position(|a| *a == c))
+        .map_or(0, |n| n + 1)
+}
+
+/// The palette's next choice (`forward`) or previous, round its ends.
+pub fn palette_step(at: usize, forward: bool) -> usize {
+    let n = Colour::ALL.len() + 1;
+    if forward {
+        (at + 1) % n
+    } else {
+        (at + n - 1) % n
+    }
+}
+
+/// The colour of the palette's choice `at`.
+pub fn palette_colour(at: usize) -> Option<Colour> {
+    at.checked_sub(1).and_then(|n| Colour::ALL.get(n).copied())
 }
 
 fn pos(p: Position) -> Pos {
@@ -273,6 +301,57 @@ impl Ed<'_> {
         self.history.settle(self.content, &self.rich.beside());
     }
 
+    /// A paste that offered HTML (section 4.4): its text, and its
+    /// formats mapped to the list by the reader's mapping, laid on it; one
+    /// step of the history.
+    pub fn paste_html(&mut self, html: &str) {
+        let read = rich::read(html);
+        if self.rich.plain || read.formats.is_plain() {
+            return self.edit(Action::Edit(Edit::Paste(Arc::new(read.text))));
+        }
+        let before = self.rich.beside();
+        let text = plain(self.content);
+        let cursor = self.content.cursor();
+        let (from, to) = span(cursor);
+        self.content
+            .perform(Action::Edit(Edit::Paste(Arc::new(read.text.clone()))));
+        let ends: Vec<usize> = self.content.lines().map(|l| l.text.len()).collect();
+        let f = Arc::make_mut(&mut self.rich.formats);
+        f.delete(from, to);
+        // What it pasted takes its own marks, not those around it.
+        f.insert(from, &read.text, Some(&Marks::default()));
+        f.lines.resize_with(ends.len().max(1), Default::default);
+        for (n, line) in read.formats.lines.iter().enumerate() {
+            let at = from.line + n;
+            let shift = if n == 0 { from.col } else { 0 };
+            if (n > 0 || from.col == 0)
+                && let Some(l) = f.lines.get_mut(at)
+            {
+                l.kind = line.kind;
+            }
+            for run in &line.runs {
+                let p = |col: usize| Pos {
+                    line: at,
+                    col: col + shift,
+                };
+                let marks = run.marks.clone();
+                f.apply(p(run.range.start), p(run.range.end), &ends, |_| {
+                    marks.clone()
+                });
+            }
+        }
+        f.touched(from.line);
+        let mut lines = lines_of(self.content);
+        let s = normalize(&mut lines, f, None);
+        if !s.shifted.is_empty() {
+            let cursor = self.content.cursor();
+            self.reset(&lines, cursor, &s);
+        }
+        self.rich.pending = None;
+        self.history
+            .record(text, cursor, before, self.content, self.rich.beside());
+    }
+
     /// The text set whole (a list's marks changed), the caret moved with
     /// its line's start.
     fn reset(&mut self, lines: &[String], cursor: Cursor, s: &Structure) {
@@ -305,7 +384,7 @@ impl Ed<'_> {
         if self.rich.plain {
             return;
         }
-        self.rich.palette = false;
+        self.rich.palette = None;
         let (from, to) = span(self.content.cursor());
         let set: Box<dyn Fn(&mut Marks)> = match format {
             Format::Bullets => {
@@ -441,7 +520,7 @@ impl Ed<'_> {
         self.rich.plain = plain_text;
         self.rich.pending = None;
         self.rich.link = None;
-        self.rich.palette = false;
+        self.rich.palette = None;
         self.history
             .record(text, cursor, before, self.content, self.rich.beside());
         true

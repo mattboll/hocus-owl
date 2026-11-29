@@ -146,6 +146,12 @@ fn a_phones_html_keeps_the_underline_moves_the_colour_and_says_the_highlight() {
     assert!(back.dropped.highlight);
     assert!(back.dropped.colours);
     assert!(!back.dropped.image);
+    // Kept with the draft until his first change: the store's formats say
+    // it, and read back to the same lines.
+    let json = back.formats.to_json_dropped(back.dropped);
+    assert_eq!(Formats::dropped_of_json(&json), back.dropped);
+    assert_eq!(Formats::from_json(&json, &back.text), back.formats);
+    assert!(!Formats::dropped_of_json(&back.formats.to_json()).any());
 }
 
 #[test]

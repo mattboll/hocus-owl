@@ -981,6 +981,20 @@ link_edit = "Edit"
 link_remove = "Remove link"
 # A toggle's state, said by screen readers.
 format_on = "{format}, on"
+# A draft edited elsewhere (on the phone), said once over the text
+# (richer-writing.md 4.6): what the formats could not hold.
+changed_elsewhere = "Changed elsewhere: {what}."
+not_kept_highlight = "the highlight is not kept here"
+not_kept_size = "the text size is not kept here"
+not_kept_font = "the font is not kept here"
+not_kept_image = "the image in the text is not kept here"
+not_kept_many = "{what} are not kept here"
+highlight_name = "the highlight"
+size_name = "the text size"
+font_name = "the font"
+image_name = "the image in the text"
+both = "{first} and {last}"
+colours_moved = "colours take the palette’s"
 # The editor, empty; and its name for screen readers.
 text = "Your message"
 text_named = "The message"

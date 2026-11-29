@@ -172,3 +172,83 @@ fn plain_text_drops_the_formats_and_ctrl_z_restores_them() {
     let at = Pos { line: 0, col: 8 };
     assert!(f.rich.formats.marks_at(at).link.is_some());
 }
+
+#[test]
+fn a_paste_of_html_keeps_what_the_list_holds_and_drops_the_rest() {
+    let mut f = Fixture::new("Avant ");
+    f.ed().paste_html(
+        "<p><b>gras</b> et <span style=\"font-size:20px;background:yellow\">grand</span> \
+         <font color=\"#d00000\">rouge</font></p><ul><li>un</li>\
+         <li><a href=\"https://ondine.example/\">lien</a></li></ul>",
+    );
+    assert_eq!(f.text(), "Avant gras et grand rouge\n• un\n• lien");
+    let line = &f.rich.formats.lines[0];
+    let bold = line.runs.iter().find(|r| r.marks.bold).unwrap();
+    assert_eq!(bold.range, 6..10);
+    let red = line.runs.iter().find(|r| r.marks.colour.is_some()).unwrap();
+    assert_eq!(red.marks.colour, Some(Colour::Red));
+    assert!(!line.runs.iter().any(|r| r.range == (14..19)));
+    assert_eq!(f.rich.formats.lines[1].kind, Kind::Bullet(0));
+    let at = Pos { line: 2, col: 6 };
+    assert_eq!(
+        f.rich.formats.marks_at(at).link.as_deref(),
+        Some("https://ondine.example/")
+    );
+    // One step of the history: Ctrl+Z takes it all back.
+    assert!(f.ed().undo());
+    assert_eq!(f.text(), "Avant ");
+    assert!(f.rich.formats.is_plain());
+}
+
+#[test]
+fn a_paste_in_plain_text_keeps_only_the_words() {
+    let mut f = Fixture::new("");
+    f.rich.plain = true;
+    f.ed().paste_html("<b>gras</b>");
+    assert_eq!(f.text(), "gras");
+    assert!(f.rich.formats.is_plain());
+}
+
+#[test]
+fn what_the_phones_copy_lost_is_said_until_the_first_change() {
+    use crate::composer::view::changed_elsewhere;
+    use owl_compose::rich::{Dropped, Formats};
+    use owl_words::Lang;
+    let dropped = Dropped {
+        highlight: true,
+        colours: true,
+        ..Dropped::default()
+    };
+    let json = Formats::of_text("Salut").to_json_dropped(dropped);
+    let rich = Rich::of("Salut", Some(&json));
+    assert_eq!(rich.dropped, dropped);
+    assert_eq!(
+        changed_elsewhere(Lang::French, rich.dropped).as_deref(),
+        Some(
+            "Modifié ailleurs\u{202f}: le surlignage n’est pas gardé ici, \
+             les couleurs prennent celles de la palette."
+        )
+    );
+    let many = Dropped {
+        size: true,
+        font: true,
+        image: true,
+        ..Dropped::default()
+    };
+    assert_eq!(
+        changed_elsewhere(Lang::English, many).as_deref(),
+        Some(
+            "Changed elsewhere: the text size, the font and the image in the text \
+             are not kept here."
+        )
+    );
+    assert_eq!(changed_elsewhere(Lang::French, Dropped::default()), None);
+}
+
+#[test]
+fn the_palette_steps_round_its_ends() {
+    assert_eq!(palette_step(0, false), Colour::ALL.len());
+    assert_eq!(palette_step(Colour::ALL.len(), true), 0);
+    assert_eq!(palette_colour(0), None);
+    assert_eq!(palette_colour(1), Some(Colour::ALL[0]));
+}

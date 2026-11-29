@@ -4,11 +4,15 @@
 //! the colour at the caret; on the right, "Mise en forme" and "Texte brut"
 //! for this mail. In plain text the toggles are dimmed and inert.
 
-use iced::widget::{Space, button, column, container, row, text};
+use std::sync::OnceLock;
+
+use iced::widget::{Space, button, column, container, row, svg, text};
 use iced::{Alignment, Background, Border, Color, Element, Font, Length, Padding, Shadow, Vector};
 
 use crate::fonts;
 use crate::theme::Look;
+use crate::ui::anchored::anchored;
+use crate::ui::icon::{Icon, icon};
 use crate::ui::seg;
 use crate::ui::tip::{hint, hinted};
 
@@ -18,7 +22,19 @@ pub enum Glyph {
     Letter(&'static str, Font),
     /// A letter with a line under it ("S").
     Underlined(&'static str),
-    Text(&'static str),
+    /// One of the mockup's icons (lists, link, quote).
+    Icon(Icon),
+}
+
+/// A choice of the palette (the mockup's `.f10pc`): its name, its colour
+/// (none: "Automatique"), whether it is the colour at the caret, whether
+/// the arrows stand on it.
+pub struct Swatch<Message> {
+    pub name: String,
+    pub colour: Option<Color>,
+    pub checked: bool,
+    pub at: bool,
+    pub on_press: Message,
 }
 
 pub struct FormatBar<'a, Message> {
@@ -59,7 +75,7 @@ impl<'a, Message: Clone + 'a> FormatBar<'a, Message> {
         let ink = self.ink(pressed);
         let content: Element<'a, Message> = match glyph {
             Glyph::Letter(l, font) => text(l).size(16).font(font).color(ink).into(),
-            Glyph::Text(l) => text(l).size(15).font(fonts::MANROPE_BOLD).color(ink).into(),
+            Glyph::Icon(i) => icon(i, 18.0, ink),
             Glyph::Underlined(l) => column![
                 text(l).size(16).font(fonts::MANROPE_BOLD).color(ink),
                 container(Space::new())
@@ -78,25 +94,43 @@ impl<'a, Message: Clone + 'a> FormatBar<'a, Message> {
         self
     }
 
-    /// "Couleur du texte": an "A" over a bar in the colour at the caret.
-    pub fn colour(mut self, colour: Color, words: String, open: bool, on_press: Message) -> Self {
+    /// "Couleur du texte": an "A" over a bar in the colour at the caret;
+    /// its palette, when open, a menu hanging under it (`.f10p`), which a
+    /// press outside closes.
+    pub fn colour(
+        mut self,
+        colour: Color,
+        words: String,
+        palette: Option<Vec<Swatch<Message>>>,
+        on_press: Message,
+    ) -> Self {
         let ink = self.ink(false);
         let bar = if self.plain { ink } else { colour };
+        let rim = self.look.t.ctlrim;
         let content = column![
-            text("A").size(15).font(fonts::MANROPE_BOLD).color(ink),
+            text("A").size(15).font(fonts::MANROPE_EXTRABOLD).color(ink),
             container(Space::new())
-                .width(14)
-                .height(3)
+                .width(18)
+                .height(5)
                 .style(move |_| container::Style {
                     background: Some(Background::Color(bar)),
-                    border: Border::default().rounded(1.5),
+                    border: Border::default().rounded(2).color(rim).width(1),
                     ..container::Style::default()
                 }),
         ]
-        .spacing(1)
+        .spacing(2)
         .align_x(Alignment::Center);
-        let b = self.cell(content.into(), open, (!self.plain).then_some(on_press));
-        self.parts.push(hinted(self.look, b, hint(words)));
+        let open = palette.is_some();
+        let b = self.cell(
+            content.into(),
+            open,
+            (!self.plain).then_some(on_press.clone()),
+        );
+        let menu = palette
+            .filter(|_| !self.plain)
+            .map(|swatches| palette_menu(self.look, swatches));
+        self.parts
+            .push(anchored(hinted(self.look, b, hint(words)), menu, on_press).into());
         self
     }
 
@@ -190,3 +224,96 @@ impl<'a, Message: Clone + 'a> FormatBar<'a, Message> {
             .into()
     }
 }
+
+/// The palette's menu: a swatch and its name for each choice, the colour
+/// at the caret on the selection's ground, the one the arrows stand on
+/// ringed.
+fn palette_menu<'a, Message: Clone + 'a>(
+    look: Look,
+    swatches: Vec<Swatch<Message>>,
+) -> Element<'a, Message> {
+    let t = look.t;
+    let ring = look.accent.acc;
+    let choices = swatches.into_iter().map(|s| {
+        let swatch: Element<'a, Message> = match s.colour {
+            Some(c) => container(Space::new().width(18).height(18))
+                .style(move |_| container::Style {
+                    background: Some(c.into()),
+                    border: Border::default().rounded(5),
+                    ..container::Style::default()
+                })
+                .into(),
+            None => container(svg(automatic()).width(18).height(18))
+                .style(move |_| container::Style {
+                    border: Border::default().rounded(5).color(t.ctlrim).width(1),
+                    ..container::Style::default()
+                })
+                .into(),
+        };
+        let line = row![
+            swatch,
+            text(s.name)
+                .size(13)
+                .font(fonts::MANROPE_SEMIBOLD)
+                .color(t.text)
+        ]
+        .spacing(10)
+        .align_y(Alignment::Center);
+        let (checked, at) = (s.checked, s.at);
+        Element::from(
+            button(line)
+                .width(Length::Fill)
+                .padding([7, 10])
+                .on_press(s.on_press)
+                .style(move |_, status| {
+                    let hovered =
+                        matches!(status, button::Status::Hovered | button::Status::Pressed);
+                    button::Style {
+                        background: if checked {
+                            Some(t.sel.into())
+                        } else if hovered || at {
+                            Some(t.hover.into())
+                        } else {
+                            None
+                        },
+                        border: Border::default().rounded(7).color(ring).width(if at {
+                            1.5
+                        } else {
+                            0.0
+                        }),
+                        ..button::Style::default()
+                    }
+                }),
+        )
+    });
+    container(column(choices).spacing(1))
+        .width(178)
+        .padding(4)
+        .style(move |_| container::Style {
+            background: Some(t.menu.into()),
+            border: Border::default().rounded(10).color(t.rim).width(1),
+            shadow: Shadow {
+                color: t.shadow,
+                offset: Vector::new(0.0, 12.0),
+                blur_radius: 30.0,
+            },
+            ..container::Style::default()
+        })
+        .into()
+}
+
+/// "Automatique"'s swatch: Gmail's white page and the dark reader's paper,
+/// split on the diagonal (`.f10pc i.au`).
+fn automatic() -> svg::Handle {
+    static HANDLE: OnceLock<svg::Handle> = OnceLock::new();
+    HANDLE
+        .get_or_init(|| svg::Handle::from_memory(AUTOMATIC.as_bytes()))
+        .clone()
+}
+
+const AUTOMATIC: &str = concat!(
+    r#"<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 18 18">"#,
+    r#"<clipPath id="r"><rect width="18" height="18" rx="5"/></clipPath>"#,
+    r#"<g clip-path="url(#r)"><rect width="18" height="18" fill="white"/>"#,
+    r#"<path d="M18 0V18H0z" fill="rgb(24,29,43)"/></g></svg>"#
+);

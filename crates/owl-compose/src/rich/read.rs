@@ -21,13 +21,18 @@ use super::lists::{normalize, prefix};
 use super::{Colour, Formats, Kind, Line, Marks};
 
 /// What the list of formats could not hold, said once over the text.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Dropped {
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub highlight: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub size: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub font: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub image: bool,
     /// A colour outside the palette took the palette's nearest.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub colours: bool,
 }
 

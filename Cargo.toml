@@ -48,6 +48,9 @@ iced_runtime = "=0.14.0"
 # system and attributes, at the versions iced 0.14 uses.
 iced_graphics = "=0.14.0"
 cosmic-text = "=0.15.0"
+# The HTML a paste offers (richer-writing.md 4.4; spike 13): iced's
+# clipboard reads text only. On Wayland through the data-control protocol.
+arboard = { version = "3.6", default-features = false, features = ["wayland-data-control"] }
 # The attachments' text worker's readers (decision 0004, CONT-56).
 calamine = "0.38.0"
 pdf-extract = "0.12.1"

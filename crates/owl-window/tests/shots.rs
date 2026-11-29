@@ -4701,13 +4701,23 @@ async fn formats_in_the_composer() {
                 Msg::LinkTyped("www.ondine.example/projet".to_owned()),
             );
             send(&mut window, Msg::LinkKeep);
-            // The caret back in the underlined words: the bar says them.
-            for _ in 0..3 {
-                send(&mut window, Msg::Edit(Action::Move(Motion::Up)));
-            }
+            // The caret back in the underlined words of the second line,
+            // "…jeu|di :", past " :": the bar says them.
+            send(&mut window, Msg::Edit(Action::Move(Motion::DocumentStart)));
+            send(&mut window, Msg::Edit(Action::Move(Motion::Down)));
             send(&mut window, Msg::Edit(Action::Move(Motion::End)));
-            send(&mut window, Msg::Edit(Action::Move(Motion::Left)));
+            for _ in 0..3 {
+                send(&mut window, Msg::Edit(Action::Move(Motion::Left)));
+            }
             pump.settle(&mut window, quiet).await;
+            let draft = window.composer().draft().unwrap();
+            let marks = owl_window::composer::rich::marks(draft.content(), &draft.rich);
+            assert!(
+                marks.underline && marks.colour == Some(Colour::Red),
+                "{marks:?} at {:?} in {:?}",
+                draft.content().cursor(),
+                draft.text()
+            );
             let draft = window.composer().draft().unwrap();
             assert!(draft.fields().formats.is_some());
             let size = (1280.0, 800.0);
@@ -4719,6 +4729,8 @@ async fn formats_in_the_composer() {
                 window.view(),
             );
             send(&mut window, Msg::Palette);
+            // → stands on the next colour; the one at the caret stays ticked.
+            send(&mut window, Msg::Across { right: true });
             shoot(
                 &dir,
                 &format!("formats-palette-{suffix}"),
@@ -4738,6 +4750,37 @@ async fn formats_in_the_composer() {
             );
             send(&mut window, Msg::Undo);
             assert!(!window.composer().draft().unwrap().rich.plain);
+            // A draft changed on the phone: what it lost, said over the text.
+            send(&mut window, Msg::Close);
+            pump.settle(&mut window, quiet).await;
+            let mut phone = new_draft(DraftMode::New);
+            phone.fields.text = say(
+                lang,
+                "Je t’appelle demain pour la recette.",
+                "I will call you tomorrow about the tests.",
+            );
+            let dropped = owl_compose::rich::Dropped {
+                highlight: true,
+                colours: true,
+                ..Default::default()
+            };
+            phone.fields.formats = Some(
+                owl_compose::rich::Formats::of_text(&phone.fields.text).to_json_dropped(dropped),
+            );
+            fake.open_as(phone);
+            pump.send(
+                &mut window,
+                Message::Composer(Msg::Open(Open::new(id("travail")))),
+            );
+            pump.settle(&mut window, quiet).await;
+            assert_eq!(window.composer().draft().unwrap().rich.dropped, dropped);
+            shoot(
+                &dir,
+                &format!("formats-elsewhere-{suffix}"),
+                size,
+                look,
+                window.view(),
+            );
         }
     }
 }

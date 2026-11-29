@@ -8,7 +8,10 @@
 use std::collections::HashSet;
 use std::fmt::Write as _;
 
-use accesskit::{Live, NodeId, Toggled, TreeId, TreeInfo, TreeUpdate};
+use accesskit::{
+    Live, NodeId, TextDecoration, TextDecorationStyle, TextPosition, TextSelection, Toggled,
+    TreeId, TreeInfo, TreeUpdate,
+};
 
 /// What a node is, in the words screen readers use (AT-SPI's roles).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -46,6 +49,19 @@ pub enum Role {
     GridRow,
     /// A grid's cell: a day, selected when chosen.
     Cell,
+    /// A stretch of a text field's text in one format (spike 13): its
+    /// value, and its [`Style`].
+    TextRun,
+}
+
+/// A text run's format, as AT-SPI's text attributes say it.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Style {
+    pub bold: bool,
+    pub italic: bool,
+    pub underline: bool,
+    /// Its colour (a link's, a palette's), as drawn.
+    pub colour: Option<[u8; 3]>,
 }
 
 impl Role {
@@ -72,6 +88,7 @@ impl Role {
             Self::Grid => R::Grid,
             Self::GridRow => R::Row,
             Self::Cell => R::GridCell,
+            Self::TextRun => R::TextRun,
         }
     }
 
@@ -98,6 +115,7 @@ impl Role {
             Self::Grid => "table",
             Self::GridRow => "table row",
             Self::Cell => "table cell",
+            Self::TextRun => "text run",
         }
     }
 }
@@ -194,6 +212,11 @@ pub struct Node {
     /// Where another tree comes in, whole: a mail's body, from the reader
     /// process, its ids its own. Such a node has no children of ours.
     pub graft: Option<TreeId>,
+    /// A text run's format.
+    pub style: Option<Style>,
+    /// A text field's caret: its run (a child, by its place) and the
+    /// character in it.
+    pub caret: Option<(usize, usize)>,
     pub children: Vec<Node>,
 }
 
@@ -216,8 +239,25 @@ impl Node {
             acts: Vec::new(),
             polite: false,
             graft: None,
+            style: None,
+            caret: None,
             children: Vec::new(),
         }
+    }
+
+    /// A text run: `value`, in `style`.
+    pub fn run(key: impl Into<String>, value: impl Into<String>, style: Style) -> Self {
+        Self {
+            style: Some(style),
+            ..Self::new(key, Role::TextRun, "").value(value)
+        }
+    }
+
+    /// A text field's caret, in its `run`th child, at its `character`th
+    /// character.
+    pub fn caret(mut self, run: usize, character: usize) -> Self {
+        self.caret = Some((run, character));
+        self
     }
 
     pub fn describe(mut self, description: impl Into<String>) -> Self {
@@ -383,6 +423,43 @@ impl Node {
         }
         if self.role == Role::Dialog {
             node.set_modal();
+        }
+        if self.role == Role::TextRun {
+            let value = self.value.as_deref().unwrap_or_default();
+            node.set_character_lengths(
+                value
+                    .chars()
+                    .map(|c| u8::try_from(c.len_utf8()).unwrap_or(1))
+                    .collect::<Vec<u8>>(),
+            );
+        }
+        if let Some(style) = self.style {
+            if style.bold {
+                node.set_font_weight(700.0);
+            }
+            if style.italic {
+                node.set_italic();
+            }
+            let colour = style.colour.map(|[red, green, blue]| accesskit::Color {
+                red,
+                green,
+                blue,
+                alpha: 255,
+            });
+            if let Some(colour) = colour {
+                node.set_foreground_color(colour);
+            }
+            if style.underline {
+                node.set_underline(TextDecoration {
+                    style: TextDecorationStyle::Solid,
+                    color: colour.unwrap_or(accesskit::Color {
+                        red: 0,
+                        green: 0,
+                        blue: 0,
+                        alpha: 255,
+                    }),
+                });
+            }
         }
         if let Some(tree) = self.graft {
             node.set_tree_id(tree);
@@ -552,15 +629,46 @@ impl Tree {
         {
             *focus = Some(id);
         }
-        let children: Vec<NodeId> = if node.graft.is_some() {
-            Vec::new()
-        } else {
-            node.children
-                .iter()
-                .map(|c| self.add(c, graft_focus, taken, nodes, focus))
-                .collect()
-        };
-        nodes.push((id, node.kit(children)));
+        let mut children = Vec::new();
+        if node.graft.is_none() {
+            let mut before: Option<(&Node, usize)> = None;
+            for child in &node.children {
+                let child_id = self.add(child, graft_focus, taken, nodes, focus);
+                let at = nodes.len() - 1;
+                // The runs of one line are linked, or a screen reader takes
+                // each run for a line (spike 13).
+                if let Some((previous, p)) = before
+                    && child.role == Role::TextRun
+                    && previous.role == Role::TextRun
+                    && !previous
+                        .value
+                        .as_deref()
+                        .unwrap_or_default()
+                        .ends_with('\n')
+                {
+                    let previous_id = nodes[p].0;
+                    nodes[p].1.set_next_on_line(child_id);
+                    nodes[at].1.set_previous_on_line(previous_id);
+                }
+                before = Some((child, at));
+                children.push(child_id);
+            }
+        }
+        let caret = node
+            .caret
+            .and_then(|(run, character)| Some((*children.get(run)?, character)));
+        let mut kit = node.kit(children);
+        if let Some((run, character_index)) = caret {
+            let at = TextPosition {
+                node: run,
+                character_index,
+            };
+            kit.set_text_selection(TextSelection {
+                anchor: at,
+                focus: at,
+            });
+        }
+        nodes.push((id, kit));
         id
     }
 

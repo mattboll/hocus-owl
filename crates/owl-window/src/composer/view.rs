@@ -9,13 +9,12 @@ use owl_types::{DraftMode, DraftState};
 use owl_words::{Lang, composer as words, number, when};
 
 use iced::widget::text::{LineHeight, Wrapping};
-use iced::widget::{canvas, column, stack};
+use iced::widget::{canvas, stack};
 use owl_compose::rich::{Colour, Kind, Mark};
 
 use super::rich::{self, Format};
 use super::{Composing, Draft, Line, Msg, Quote, Spot, subject_id, text_id};
-use crate::ui::format_bar::{Glyph, format_bar};
-use crate::ui::popover;
+use crate::ui::format_bar::{Glyph, Swatch, format_bar};
 
 /// The text's size and the editor's padding (left, top): the underline's
 /// second layout takes the same.
@@ -113,6 +112,9 @@ impl Draft {
         c = c.push(self.format_bar(cx));
         if let Some(line) = self.link_line(cx) {
             c = c.push(line);
+        }
+        if let Some(line) = changed_elsewhere(lang, self.rich.dropped) {
+            c = c.push(kit::note(look, line));
         }
         c = c.push(kit::body(self.editor(cx)));
         if !self.signature.trim().is_empty() {
@@ -393,7 +395,20 @@ impl Draft {
             .get(lang)
         };
         let at_caret = marks.colour.map_or(look.t.text, rich::hl::colour);
-        let bar = format_bar(look, plain)
+        let palette = self.rich.palette.map(|at| {
+            std::iter::once(None)
+                .chain(Colour::ALL.into_iter().map(Some))
+                .enumerate()
+                .map(|(n, c)| Swatch {
+                    name: colour_name(c).to_owned(),
+                    colour: c.map(rich::hl::colour),
+                    checked: marks.colour == c,
+                    at: n == at,
+                    on_press: Msg::Format(Format::Colour(c)),
+                })
+                .collect()
+        });
+        format_bar(look, plain)
             .toggle(
                 Glyph::Letter(words::BOLD_GLYPH.get(lang), fonts::MANROPE_EXTRABOLD),
                 words::BOLD.get(lang).to_owned(),
@@ -418,19 +433,19 @@ impl Draft {
             .colour(
                 at_caret,
                 words::text_colour_is(lang, colour_name(marks.colour).to_lowercase()),
-                self.rich.palette,
+                palette,
                 Msg::Palette,
             )
             .rule()
             .toggle(
-                Glyph::Text("•"),
+                Glyph::Icon(Icon::Bullets),
                 words::BULLETS.get(lang).to_owned(),
                 "Ctrl+Maj+8",
                 shown(matches!(kind, Kind::Bullet(_))),
                 Msg::Format(Format::Bullets),
             )
             .toggle(
-                Glyph::Text("1."),
+                Glyph::Icon(Icon::Numbers),
                 words::NUMBERS.get(lang).to_owned(),
                 "Ctrl+Maj+7",
                 shown(matches!(kind, Kind::Numbered(_))),
@@ -438,14 +453,14 @@ impl Draft {
             )
             .rule()
             .toggle(
-                Glyph::Text("↗"),
+                Glyph::Icon(Icon::Link),
                 words::LINK.get(lang).to_owned(),
                 "Ctrl+K",
                 shown(marks.link.is_some()),
                 Msg::Format(Format::Link),
             )
             .toggle(
-                Glyph::Text("❝"),
+                Glyph::Icon(Icon::Quote),
                 words::QUOTE_FORMAT.get(lang).to_owned(),
                 "Ctrl+Maj+9",
                 shown(kind == Kind::Quote),
@@ -455,29 +470,7 @@ impl Draft {
                 words::FORMATTING.get(lang).to_owned(),
                 words::PLAIN_TEXT.get(lang).to_owned(),
                 Msg::Plain,
-            );
-        if !self.rich.palette || plain {
-            return bar;
-        }
-        let choices = std::iter::once(None)
-            .chain(Colour::ALL.into_iter().map(Some))
-            .map(|c| {
-                let mut choice = popover::choice(
-                    look,
-                    colour_name(c).to_owned(),
-                    Msg::Format(Format::Colour(c)),
-                )
-                .checked(marks.colour == c);
-                if let Some(c) = c {
-                    choice = choice.dot(rich::hl::colour(c));
-                }
-                Element::from(choice)
-            });
-        column![
-            bar,
-            row![Space::new().width(150), column(choices).width(220)]
-        ]
-        .into()
+            )
     }
 
     /// Under the bar: the link's field, or the address of the link at the
@@ -703,6 +696,47 @@ fn subject<'a>(look: Look, value: &'a str) -> Element<'a, Msg> {
         .into()
 }
 
+/// "Modifié ailleurs : …": what the server's copy, edited elsewhere, lost
+/// when it was read back (richer-writing.md 4.6).
+pub(super) fn changed_elsewhere(lang: Lang, dropped: owl_compose::rich::Dropped) -> Option<String> {
+    let lost: Vec<(&str, String)> = [
+        (
+            dropped.highlight,
+            words::HIGHLIGHT_NAME,
+            words::NOT_KEPT_HIGHLIGHT,
+        ),
+        (dropped.size, words::SIZE_NAME, words::NOT_KEPT_SIZE),
+        (dropped.font, words::FONT_NAME, words::NOT_KEPT_FONT),
+        (dropped.image, words::IMAGE_NAME, words::NOT_KEPT_IMAGE),
+    ]
+    .into_iter()
+    .filter(|(on, ..)| *on)
+    .map(|(_, name, alone)| (name.get(lang), alone.get(lang).to_owned()))
+    .collect();
+    let mut said = Vec::new();
+    match lost.as_slice() {
+        [] => {}
+        [(_, alone)] => said.push(alone.clone()),
+        [first @ .., (last, _)] => {
+            let first: Vec<&str> = first.iter().map(|(name, _)| *name).collect();
+            said.push(words::not_kept_many(
+                lang,
+                words::both(
+                    lang,
+                    words::Both {
+                        first: first.join(", "),
+                        last,
+                    },
+                ),
+            ));
+        }
+    }
+    if dropped.colours {
+        said.push(words::COLOURS_MOVED.get(lang).to_owned());
+    }
+    (!said.is_empty()).then(|| words::changed_elsewhere(lang, said.join(", ")))
+}
+
 /// The editor's keys: Ctrl+Z and Ctrl+Shift+Z (Ctrl+Y too) ours, Ctrl+Enter
 /// sends; the rest iced's.
 fn keys(press: KeyPress) -> Option<Binding<Msg>> {
@@ -722,6 +756,11 @@ fn keys(press: KeyPress) -> Option<Binding<Msg>> {
         };
         if let Some(format) = format {
             return Some(Binding::Custom(Msg::Format(format)));
+        }
+        // Ctrl+V asks for the clipboard's HTML; Ctrl+Maj+V, iced's paste,
+        // the plain text.
+        if press.physical_key == Physical::Code(Code::KeyV) && !press.modifiers.shift() {
+            return Some(Binding::Custom(Msg::Paste));
         }
         let undo = match press.key.as_ref() {
             Key::Character(c) if c.eq_ignore_ascii_case("z") => Some(if press.modifiers.shift() {

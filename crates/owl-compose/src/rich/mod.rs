@@ -223,6 +223,16 @@ struct Kept {
     runs: Vec<Run>,
 }
 
+/// A draft read back from a server's copy edited elsewhere: its lines,
+/// and what they could not hold, said once when it opens (section 4.6).
+/// The window writes the bare list back, so the line goes with his first
+/// change.
+#[derive(Serialize, Deserialize)]
+struct KeptDropped {
+    lines: Vec<Kept>,
+    dropped: Dropped,
+}
+
 fn is_para(kind: &Kind) -> bool {
     *kind == Kind::Para
 }
@@ -250,8 +260,29 @@ impl Formats {
 
     /// As a draft keeps them (section 4.6): the lines with a format.
     pub fn to_json(&self) -> String {
-        let kept: Vec<Kept> = self
-            .lines
+        serde_json::to_string(&self.kept()).unwrap_or_else(|_| "[]".to_owned())
+    }
+
+    /// As [`Formats::to_json`], with what a read back dropped, when it
+    /// dropped something.
+    pub fn to_json_dropped(&self, dropped: Dropped) -> String {
+        if !dropped.any() {
+            return self.to_json();
+        }
+        let kept = KeptDropped {
+            lines: self.kept(),
+            dropped,
+        };
+        serde_json::to_string(&kept).unwrap_or_else(|_| "[]".to_owned())
+    }
+
+    /// What a draft's formats say was dropped by their read back.
+    pub fn dropped_of_json(json: &str) -> Dropped {
+        serde_json::from_str::<KeptDropped>(json).map_or_else(|_| Dropped::default(), |k| k.dropped)
+    }
+
+    fn kept(&self) -> Vec<Kept> {
+        self.lines
             .iter()
             .enumerate()
             .filter(|(_, l)| l.kind != Kind::Para || !l.runs.is_empty())
@@ -260,8 +291,7 @@ impl Formats {
                 kind: l.kind,
                 runs: l.runs.clone(),
             })
-            .collect();
-        serde_json::to_string(&kept).unwrap_or_else(|_| "[]".to_owned())
+            .collect()
     }
 
     /// A draft's formats for `text`; what does not fit the text (a line or
@@ -269,8 +299,12 @@ impl Formats {
     pub fn from_json(json: &str, text: &str) -> Formats {
         let lines: Vec<&str> = text.split('\n').collect();
         let mut formats = Formats::plain(lines.len());
-        let Ok(kept) = serde_json::from_str::<Vec<Kept>>(json) else {
-            return formats;
+        let kept = match serde_json::from_str::<Vec<Kept>>(json) {
+            Ok(kept) => kept,
+            Err(_) => match serde_json::from_str::<KeptDropped>(json) {
+                Ok(k) => k.lines,
+                Err(_) => return formats,
+            },
         };
         for k in kept {
             let (Some(line), Some(text)) = (formats.lines.get_mut(k.at), lines.get(k.at)) else {

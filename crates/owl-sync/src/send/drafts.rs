@@ -614,7 +614,7 @@ fn fields_of(raw: &[u8]) -> DraftFields {
         .map(|html| owl_compose::rich::read(&html))
         .filter(|r| !r.formats.is_plain());
     let (text, formats) = match read {
-        Some(r) => (r.text, Some(r.formats.to_json())),
+        Some(r) => (r.text, Some(r.formats.to_json_dropped(r.dropped))),
         None => (text.to_owned(), None),
     };
     let people = |role: owl_mime::Role| {

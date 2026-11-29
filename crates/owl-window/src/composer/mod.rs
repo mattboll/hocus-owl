@@ -276,6 +276,11 @@ pub enum Msg {
     LinkTyped(String),
     LinkKeep,
     LinkCancel,
+    /// Ctrl+V in the text: the clipboard's HTML asked for (iced's own
+    /// reads text only); Ctrl+Maj+V stays iced's plain paste.
+    Paste,
+    /// What the clipboard offered as HTML, if it did.
+    Pasted(Option<Arc<String>>),
     /// "Retirer le lien".
     Unlink,
     Undo,
@@ -302,6 +307,10 @@ pub enum Msg {
     /// ↑ or ↓ with a list of suggestions shown.
     Step {
         down: bool,
+    },
+    /// ← or → with the palette open.
+    Across {
+        right: bool,
     },
     /// A press beside the list: it goes.
     Unsuggest,
@@ -411,6 +420,10 @@ pub enum Key {
     /// ↑ or ↓: in the suggestions' list, when one shows.
     Step {
         down: bool,
+    },
+    /// ← or →: in the palette, when it is open.
+    Across {
+        right: bool,
     },
 }
 
@@ -643,7 +656,27 @@ impl Composing {
             }
             None => false,
         };
+        let palette = self.draft().and_then(|d| d.rich.palette);
         match msg {
+            // The palette open: ← → (↑ ↓ too) move in it, ↵ chooses, Échap
+            // closes it (richer-writing.md 4.3).
+            Msg::Step { down: forward } | Msg::Across { right: forward } if palette.is_some() => {
+                if let Some(draft) = self.composer.as_mut().and_then(|c| c.draft.as_mut()) {
+                    draft.rich.palette = palette.map(|at| rich::palette_step(at, forward));
+                }
+                (Task::none(), None)
+            }
+            Msg::PressFocused if palette.is_some() => {
+                let colour = rich::palette_colour(palette.unwrap_or(0));
+                self.update(Msg::Format(rich::Format::Colour(colour)), cx)
+            }
+            Msg::Close if palette.is_some() => {
+                if let Some(draft) = self.composer.as_mut().and_then(|c| c.draft.as_mut()) {
+                    draft.rich.palette = None;
+                }
+                (iced::widget::operation::focus(text_id()), None)
+            }
+            Msg::Across { .. } => (Task::none(), Some(Told::NotMine)),
             // De's menu open: ↑ ↓ move in it, ↵ chooses, Échap closes it.
             Msg::Step { down } if menu => {
                 if let Some(draft) = self.composer.as_mut().and_then(|c| c.draft.as_mut()) {
@@ -1091,9 +1124,11 @@ impl Composer {
                 }
             }
             Msg::Palette => {
-                if !draft.rich.plain {
-                    draft.rich.palette = !draft.rich.palette;
-                }
+                draft.rich.palette = match draft.rich.palette {
+                    Some(_) => None,
+                    None if draft.rich.plain => None,
+                    None => Some(rich::palette_at(draft.content(), &draft.rich)),
+                };
                 Task::none()
             }
             Msg::Plain(plain) => {
@@ -1119,9 +1154,21 @@ impl Composer {
             }
             Msg::LinkCancel => {
                 draft.rich.link = None;
-                draft.rich.palette = false;
+                draft.rich.palette = None;
                 iced::widget::operation::focus(text_id())
             }
+            Msg::Paste => Task::perform(clipboard_html(), Msg::Pasted),
+            Msg::Pasted(Some(html)) if !draft.rich.plain => {
+                draft.ed().paste_html(&html);
+                draft.changed()
+            }
+            // No HTML (or plain text): the text, as iced pastes it.
+            Msg::Pasted(_) => iced::clipboard::read().map(|text| match text {
+                Some(text) => Msg::Edit(iced::widget::text_editor::Action::Edit(
+                    iced::widget::text_editor::Edit::Paste(Arc::new(text)),
+                )),
+                None => Msg::Done,
+            }),
             Msg::Unlink => {
                 if draft.ed().unlink() {
                     draft.changed()
@@ -1612,6 +1659,8 @@ impl Draft {
             by.edited = true;
         }
         self.said = None;
+        // What the phone's copy lost is said until his first change.
+        self.rich.dropped = Default::default();
         // The first keystroke: the link's line goes, De is fixed (CONT-01).
         self.link = None;
         if self.pace.waiting {
@@ -1817,4 +1866,19 @@ fn read(store: Option<&Store>, draft: &Draft) -> Task<Msg> {
             }
         },
     )
+}
+
+/// The clipboard's HTML, when it offers some (richer-writing.md 4.4):
+/// arboard, on a blocking thread, since X11 waits for the clipboard's
+/// owner to answer.
+async fn clipboard_html() -> Option<Arc<String>> {
+    tokio::task::spawn_blocking(|| {
+        let mut clipboard = arboard::Clipboard::new()
+            .inspect_err(|e| tracing::debug!(error = %e, "no clipboard to read HTML from"))
+            .ok()?;
+        clipboard.get().html().ok().map(Arc::new)
+    })
+    .await
+    .ok()
+    .flatten()
 }
