@@ -58,6 +58,26 @@ impl Me {
     }
 }
 
+/// The address a reply or a forward goes from (richer-writing.md section
+/// 3.2): the first of `offered` the original was written to, in its To,
+/// then its Cc, as CONT-03's "me" set matches (case, `+tag`, gmail.com's
+/// dots). `None`: the account's default. Only an offered address is ever
+/// given, never another of the message's (CONT-01: a colleague at the
+/// same domain is never a From).
+pub fn received_at<'a>(original: &Original<'_>, offered: &'a [String]) -> Option<&'a str> {
+    let read = crate::original::read(original)?;
+    received_among(&read.to, &read.cc, offered)
+}
+
+fn received_among<'a>(to: &[Mailbox], cc: &[Mailbox], offered: &'a [String]) -> Option<&'a str> {
+    to.iter().chain(cc).find_map(|m| {
+        offered
+            .iter()
+            .find(|o| Me::new([o.as_str()]).contains(&m.address))
+            .map(String::as_str)
+    })
+}
+
 /// The address without its local part's `+tag`.
 fn untagged(address: &str) -> String {
     let address = address.trim();
@@ -301,5 +321,37 @@ mod tests {
         // One identifier longer than the line: nothing kept rather than a
         // field no server takes.
         assert!(trimmed(vec!["y".repeat(1000)]).is_empty());
+    }
+
+    #[test]
+    fn a_reply_goes_from_the_offered_address_it_was_written_to() {
+        let m = |a: &str| Mailbox {
+            name: None,
+            address: a.to_owned(),
+        };
+        let offered = [
+            "alex@ondine.example".to_owned(),
+            "contact@ondine.example".to_owned(),
+            "factures@ondine.example".to_owned(),
+        ];
+        let at = |to: &[Mailbox], cc: &[Mailbox]| received_among(to, cc, &offered);
+        assert_eq!(
+            at(&[m("Contact@Ondine.example")], &[]),
+            Some("contact@ondine.example")
+        );
+        assert_eq!(
+            at(
+                &[m("client@client.example")],
+                &[m("factures@ondine.example")]
+            ),
+            Some("factures@ondine.example")
+        );
+        // CONT-01: a colleague at the same domain is never a From.
+        assert_eq!(at(&[m("camille@ondine.example")], &[]), None);
+        let gmail = ["_alexmartin@gmail.com".to_owned()];
+        assert_eq!(
+            received_among(&[m("_alex.martin+devis@gmail.com")], &[], &gmail),
+            Some("_alexmartin@gmail.com")
+        );
     }
 }

@@ -381,6 +381,13 @@ pub enum Request {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         user: Option<String>,
     },
+    /// The account's other addresses, the whole list (richer-writing.md
+    /// section 3): those found in Envoyés he ticked, and those he typed.
+    /// [`AccountSettings`](crate::AccountSettings).
+    SetAddresses {
+        account: AccountId,
+        addresses: Vec<owl_config::SendAddress>,
+    },
     /// The senders whose mail is set apart for agents, the whole list:
     /// addresses, or `@domain`. [`AccountRights`](crate::AccountRights).
     SetApartSenders {
@@ -485,6 +492,14 @@ pub enum Request {
         draft: DraftId,
         #[serde(flatten)]
         fields: crate::DraftFieldsLine,
+    },
+    /// De changed in the composer: the draft goes from `from`, an address
+    /// the account sends from, its signature swapped (richer-writing.md
+    /// section 3.2): [`DraftAnswer`](crate::DraftAnswer).
+    DraftFrom {
+        account: AccountId,
+        draft: DraftId,
+        from: String,
     },
     /// A file the user chose, its bytes copied into the store at once.
     /// Never on an MCP connection: the background process opens no path

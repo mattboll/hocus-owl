@@ -55,6 +55,10 @@ pub struct OutboxEntry {
     pub sent_copy: SentCopy,
     /// The message found in Envoyés: from then on readers show it.
     pub sent_message: Option<LocalId>,
+    /// That message's From address: another than `from` when Gmail
+    /// replaced an address it does not send from (richer-writing.md
+    /// section 3.1).
+    pub copy_from: Option<String>,
     /// Its draft's conversation: "Ta réponse · <état>" shows there.
     pub conversation: Option<ConversationId>,
 }

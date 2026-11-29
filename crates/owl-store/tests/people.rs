@@ -96,6 +96,84 @@ fn sent_by_gmail_is_gmails_own_mail_from_the_address() {
     assert_eq!(reader.sent_by_gmail(me, 1).unwrap().len(), 1);
 }
 
+/// The addresses Gmail sent from (richer-writing.md section 3.1): the
+/// From of the mails Gmail wrote in Sent, other than the account's, at
+/// Google's domains only; ours (our Message-ID) never, nor one Gmail
+/// rewrote; counted, with the newest date and name.
+#[test]
+fn found_aliases_are_the_froms_gmail_wrote_at_google_s_domains() {
+    let bench = Bench::new();
+    let me = "alex@ondine.example";
+    let mut store = bench.open();
+    let mut put = |n: u64, name: Option<&str>, from: &str, id: &str, at: i64| {
+        let mail = Mail::new(n);
+        let message = owl_store::NewMessage {
+            gm_thrid: Some(9_000 + n),
+            internal_date: at,
+            date: Some(at),
+            message_id: Some(id.to_owned()),
+            labels: vec!["\\Sent".to_owned()],
+            addresses: vec![address(AddressRole::From, name, from)],
+            ..mail.message()
+        };
+        store.put(&message).unwrap();
+    };
+    put(1, None, me, "<CA1@mail.gmail.com>", NOW - DAY);
+    put(
+        2,
+        Some("Ondine"),
+        "contact@ondine.example",
+        "<CA2@mail.gmail.com>",
+        NOW - 3 * DAY,
+    );
+    put(
+        3,
+        Some("Ondine, contact"),
+        "Contact@ondine.example",
+        "<CA3@mail.gmail.com>",
+        NOW - 2 * DAY,
+    );
+    // An alias last used in 2023.
+    put(
+        4,
+        None,
+        "vieux@ondine.example",
+        "<CA4@mail.gmail.com>",
+        IN_2019 + 1_000 * DAY,
+    );
+    // Ours from an address Gmail does not send from: its copy rewritten to
+    // the account's, our Message-ID.
+    put(5, None, me, "<f00d@ondine.example>", NOW);
+    // Gmail wrote it from another provider's address: never listed.
+    put(6, None, "alex@perso.example", "<CA6@mail.gmail.com>", NOW);
+    let reader = Reader::open(&bench.dir, &bench.account).unwrap();
+    let found = reader.found_aliases(me).unwrap();
+    let listed: Vec<(&str, Option<&str>, u32, i64)> = found
+        .iter()
+        .map(|f| (f.address.as_str(), f.name.as_deref(), f.count, f.newest))
+        .collect();
+    assert_eq!(
+        listed,
+        [
+            (
+                "contact@ondine.example",
+                Some("Ondine, contact"),
+                2,
+                NOW - 2 * DAY
+            ),
+            ("vieux@ondine.example", None, 1, IN_2019 + 1_000 * DAY),
+        ]
+    );
+    // A reply to all leaves the other provider's out too (CONT-03).
+    let all: Vec<String> = reader
+        .sent_from(me)
+        .unwrap()
+        .into_iter()
+        .map(|f| f.address)
+        .collect();
+    assert!(all.contains(&"alex@perso.example".to_owned()), "{all:?}");
+}
+
 #[test]
 fn ranked_per_account_by_the_mail_written_never_a_list() {
     let bench = Bench::new();

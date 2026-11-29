@@ -280,6 +280,23 @@ impl Reader {
         crate::people::sent_by_gmail(&self.db, address, limit)
     }
 
+    /// The addresses Gmail sent the account's mail from, other than
+    /// `own`, at any domain: a reply to all leaves them all out (CONT-03).
+    pub fn sent_from(&self, own: &str) -> Result<Vec<crate::SentFrom>, StoreError> {
+        crate::people::sent_from(&self.db, own)
+    }
+
+    /// Those of [`Reader::sent_from`] Gmail still sends from: at Google's
+    /// domains only (richer-writing.md section 3.1, choice 5). What the
+    /// settings list for him to tick.
+    pub fn found_aliases(&self, own: &str) -> Result<Vec<crate::SentFrom>, StoreError> {
+        Ok(self
+            .sent_from(own)?
+            .into_iter()
+            .filter(|f| owl_types::address::google_send_as(own, &f.address))
+            .collect())
+    }
+
     /// Brouillons: our drafts not ended, and those written elsewhere,
     /// newest first.
     pub fn drafts(&self) -> Result<Vec<crate::DraftRow>, StoreError> {

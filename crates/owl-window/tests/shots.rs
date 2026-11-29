@@ -3138,6 +3138,8 @@ async fn the_places_of_writing() {
                         hold_ms: (state == OutboxState::Held).then_some(10_000),
                         words: words.map(str::to_owned),
                         sent_copy: None,
+                        from: None,
+                        copy_from: None,
                     },
                 )))))
             };
@@ -3386,6 +3388,8 @@ async fn what_a_notification_opens() {
                         state: OutboxState::Rejected,
                         hold_ms: None,
                         sent_copy: None,
+                        from: None,
+                        copy_from: None,
                         words: Some(
                             "550 5.1.1 The email account that you tried to reach does not exist."
                                 .to_owned(),
@@ -4027,6 +4031,8 @@ async fn the_outbox_on_a_plain_server() {
                         hold_ms: None,
                         words: words.map(str::to_owned),
                         sent_copy: Some(copy),
+                        from: None,
+                        copy_from: None,
                     },
                 )))))
             };

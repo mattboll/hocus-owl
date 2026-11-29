@@ -453,6 +453,8 @@ fn every_server_line_reads_back() {
             hold_ms: Some(10_000),
             words: None,
             sent_copy: Some(owl_types::SentCopy::Pending),
+            from: None,
+            copy_from: None,
         }))),
         ServerLine::Event(Event::Show {
             account: None,

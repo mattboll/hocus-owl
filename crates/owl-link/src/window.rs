@@ -3,7 +3,7 @@
 //! report. The background process writes every setting; these say what it
 //! now holds, never the window's guess.
 
-use owl_config::{Colour, Presence, Provider, SignInMethod, SmtpTls};
+use owl_config::{Colour, Presence, Provider, SendAddress, SignInMethod, SmtpTls};
 use owl_types::AccountId;
 use serde::{Deserialize, Serialize};
 
@@ -29,6 +29,9 @@ pub struct AccountSettings {
     /// none.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub signature: String,
+    /// Its other addresses (richer-writing.md section 3.5).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub addresses: Vec<SendAddress>,
     pub colour: Colour,
     pub presence: Presence,
     pub provider: Provider,

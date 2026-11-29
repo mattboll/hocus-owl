@@ -762,6 +762,7 @@ pub fn accounts(colour: &str) -> Event {
         messages: None,
         copy: None,
         settings: Some(AccountSettings {
+            addresses: Vec::new(),
             address: address.to_owned(),
             display_name: String::new(),
             signature: String::new(),

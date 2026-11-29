@@ -245,6 +245,7 @@ impl Daemon {
             let account = match opening.ready().await {
                 Ok(writer) => {
                     tracing::info!(account = %id, "store open");
+                    crate::send_as::watch(self, id.clone(), writer.events());
                     Account::Open(Arc::new(writer))
                 }
                 Err(words) => Account::Broken { dir, words },
@@ -1207,6 +1208,9 @@ impl Handler for Link {
                 };
                 settings::set_account(daemon, peer, &account, change).await
             }
+            Request::SetAddresses { account, addresses } => {
+                crate::send_as::set_addresses(daemon, peer, &account, addresses).await
+            }
             Request::SetApartSenders { account, senders } => {
                 settings::set_apart_senders(daemon, peer, &account, senders).await
             }
@@ -1304,6 +1308,11 @@ impl Handler for Link {
                 draft,
                 fields,
             } => crate::drafts::draft_save(daemon, peer, &account, draft, fields).await,
+            Request::DraftFrom {
+                account,
+                draft,
+                from,
+            } => crate::drafts::draft_from(daemon, peer, &account, draft, from).await,
             Request::DraftAttach {
                 account,
                 draft,

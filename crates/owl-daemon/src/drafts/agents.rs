@@ -488,6 +488,7 @@ pub(crate) async fn create_draft(
     let who = who(peer);
     let name = account.name.clone();
     let service = service(account.provider);
+    let offered = account.offered.clone();
     let (from, me, signature) = (
         account.from.clone(),
         account.me.clone(),
@@ -506,7 +507,8 @@ pub(crate) async fn create_draft(
                     draft: None,
                     mailto: None,
                 };
-                let mut resolved = resolve(store, &name, &opening, from, &Me::new(&me), lang)?;
+                let mut resolved =
+                    resolve(store, &name, &opening, from, &offered, &Me::new(&me), lang)?;
                 resolved.draft.fields.cc.extend(cc);
                 resolved.draft
             }
@@ -529,8 +531,9 @@ pub(crate) async fn create_draft(
         };
         // The signature goes as a block under the text, once: an agent's
         // text that ends with it has it taken out.
-        new.fields.text = owl_compose::unsigned(&asked.text, &signature).to_owned();
-        new.fields.signed = super::has_signature(store.dir(), &new.from.address, &signature);
+        let plain = signature.of(&new.from.address);
+        new.fields.text = owl_compose::unsigned(&asked.text, plain).to_owned();
+        new.fields.signed = super::has_signature(store.dir(), &new.from.address, plain);
         let sizes = files.iter().map(|f| f.bytes.len() as u64);
         fits(store, &name, service, weight(&new.fields.text, sizes))?;
         let created = {
@@ -625,7 +628,8 @@ pub(crate) async fn update_draft(
         }
         if let Some(text) = &asked.text {
             // The signature is a block under the text: once.
-            fields.text = owl_compose::unsigned(text, &signature).to_owned();
+            fields.text =
+                owl_compose::unsigned(text, signature.of(&before.from.address)).to_owned();
         }
         let sizes: Vec<u64> = match &files {
             Some(files) => files.iter().map(|f| f.bytes.len() as u64).collect(),

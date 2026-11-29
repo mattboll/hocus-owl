@@ -434,14 +434,16 @@ pub(crate) fn outbox(
         Option<String>,
         (i64, Option<i64>, Option<i64>),
         String,
-        Option<i64>,
+        (Option<i64>, Option<String>),
         Option<i64>,
     );
     let rows: Vec<Fields> = db
         .prepare_cached(&format!(
             "SELECT o.id, o.draft, o.message_id, o.blob, o.blob_with_bcc, o.size,
                     o.envelope_from, o.recipients, o.state, o.attempts, o.words, o.held_at,
-                    o.accepted_at, o.sent_at, o.sent_copy, o.sent_message, {KEY}
+                    o.accepted_at, o.sent_at, o.sent_copy, o.sent_message, {KEY},
+                    (SELECT a.address FROM addresses a
+                     WHERE a.message = o.sent_message AND a.role = 'from' LIMIT 1)
              FROM outbox o JOIN drafts d ON d.id = o.draft
              WHERE (?1 IS NULL AND o.state NOT IN ('sent', 'cancelled')) OR o.id = ?1
              ORDER BY o.id"
@@ -462,7 +464,7 @@ pub(crate) fn outbox(
                     r.get(10)?,
                     (r.get(11)?, r.get(12)?, r.get(13)?),
                     r.get(14)?,
-                    r.get(15)?,
+                    (r.get(15)?, r.get(17)?),
                     r.get(16)?,
                 ))
             })?
@@ -486,7 +488,7 @@ pub(crate) fn outbox(
                 words,
                 (held_at, accepted_at, sent_at),
                 sent_copy,
-                sent_message,
+                (sent_message, copy_from),
                 c,
             )| {
                 Ok(OutboxEntry {
@@ -507,6 +509,7 @@ pub(crate) fn outbox(
                     sent_at,
                     sent_copy: SentCopy::parse(&sent_copy).ok_or_else(|| bad(sent_copy.clone()))?,
                     sent_message: sent_message.map(LocalId),
+                    copy_from,
                     conversation: c.map(ConversationId::from_key),
                 })
             },

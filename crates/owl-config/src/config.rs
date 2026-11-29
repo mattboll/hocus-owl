@@ -44,6 +44,10 @@ pub struct Account {
     /// composer; empty, none (writing.md, section 2).
     #[serde(default)]
     pub signature: String,
+    /// Its other addresses, Gmail's send-as aliases or a plain server's
+    /// (richer-writing.md section 3.5); its own address is not among them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub addresses: Vec<SendAddress>,
     #[serde(default = "Colour::default_colour")]
     pub colour: Colour,
     #[serde(default = "Presence::default_presence")]
@@ -133,6 +137,7 @@ impl Account {
             address: address.to_owned(),
             display_name: String::new(),
             signature: String::new(),
+            addresses: Vec::new(),
             colour: Colour::default_colour(),
             presence: Presence::default_presence(),
             provider: Provider::default_provider(),
@@ -170,6 +175,74 @@ impl Account {
         }
     }
 
+    /// The address mail is written from when nothing else decides: the
+    /// alias marked `default`, offered, else its own.
+    pub fn default_from(&self) -> SendingAs {
+        self.addresses
+            .iter()
+            .find(|a| a.default && a.state == AddressState::Offered)
+            .map(|a| self.as_alias(a))
+            .unwrap_or_else(|| self.as_own())
+    }
+
+    /// What the De picker offers, its own address first (richer-writing.md
+    /// section 3.2).
+    pub fn offered(&self) -> Vec<SendingAs> {
+        let mut list = vec![self.as_own()];
+        list.extend(
+            self.addresses
+                .iter()
+                .filter(|a| a.state == AddressState::Offered)
+                .map(|a| self.as_alias(a)),
+        );
+        list
+    }
+
+    /// The address a draft may go from, case aside: its own, an offered
+    /// alias, or one being checked by the mail he sends from it.
+    pub fn sends_from(&self, address: &str) -> Option<SendingAs> {
+        let address = address.trim();
+        if address.eq_ignore_ascii_case(self.address.trim()) {
+            return Some(self.as_own());
+        }
+        self.addresses
+            .iter()
+            .find(|a| {
+                a.address.eq_ignore_ascii_case(address)
+                    && matches!(a.state, AddressState::Offered | AddressState::Checking)
+            })
+            .map(|a| self.as_alias(a))
+    }
+
+    /// The plain-text signature of `address`: the alias's own, else the
+    /// account's (richer-writing.md, choice 1).
+    pub fn signature_of(&self, address: &str) -> &str {
+        self.addresses
+            .iter()
+            .find(|a| a.address.eq_ignore_ascii_case(address.trim()))
+            .map(|a| a.signature.as_str())
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or(&self.signature)
+    }
+
+    fn as_own(&self) -> SendingAs {
+        SendingAs {
+            address: self.address.trim().to_owned(),
+            name: self.display_name.trim().to_owned(),
+        }
+    }
+
+    fn as_alias(&self, alias: &SendAddress) -> SendingAs {
+        let name = match alias.name.trim() {
+            "" => self.display_name.trim(),
+            name => name,
+        };
+        SendingAs {
+            address: alias.address.trim().to_owned(),
+            name: name.to_owned(),
+        }
+    }
+
     /// Its submission server, `smtp`'s host and port: `None` when empty or
     /// not `host:port`.
     pub fn smtp_server(&self) -> Option<(&str, u16)> {
@@ -178,6 +251,48 @@ impl Account {
         let host_like = !host.is_empty() && !host.contains(|c: char| c.is_whitespace() || c == '/');
         host_like.then_some((host, port))
     }
+}
+
+/// One of an account's other addresses (richer-writing.md section 3.5).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", deny_unknown_fields)]
+pub struct SendAddress {
+    pub address: String,
+    /// Beside it in `From`; empty, the account's `display-name`.
+    #[serde(default)]
+    pub name: String,
+    /// Its plain-text signature; empty, the account's.
+    #[serde(default)]
+    pub signature: String,
+    /// A new message is written from it.
+    #[serde(default)]
+    pub default: bool,
+    #[serde(default)]
+    pub state: AddressState,
+}
+
+/// Where an address stands with the server that sends from it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum AddressState {
+    /// In the De picker: found in Envoyés and ticked, checked, or typed
+    /// for a plain server.
+    #[default]
+    Offered,
+    /// Typed for Gmail: offered once a mail he sends from it keeps its
+    /// From in Envoyés.
+    Checking,
+    /// Gmail replaced it with the account's address: not offered until
+    /// he checks it again.
+    Rewritten,
+}
+
+/// An address mail goes from, with the name beside it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SendingAs {
+    pub address: String,
+    /// Empty for none.
+    pub name: String,
 }
 
 /// How a submission server's TLS begins (opening.md sections 3.2 and 3.3):

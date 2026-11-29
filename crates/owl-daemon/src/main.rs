@@ -28,6 +28,7 @@ mod removing;
 mod repair;
 mod rescan;
 mod rights;
+mod send_as;
 mod servers;
 mod session;
 mod settings;

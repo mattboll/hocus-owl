@@ -73,6 +73,8 @@ pub fn moved(entry: i64, state: OutboxState, words: Option<&str>) -> Message {
             hold_ms: (state == OutboxState::Held).then_some(10_000),
             words: words.map(str::to_owned),
             sent_copy: None,
+            from: None,
+            copy_from: None,
         },
     )))))
 }
@@ -750,6 +752,8 @@ fn on_leo(
             hold_ms: None,
             words: words.map(str::to_owned),
             sent_copy: Some(sent_copy),
+            from: None,
+            copy_from: None,
         },
     )))))
 }

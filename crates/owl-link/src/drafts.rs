@@ -201,6 +201,14 @@ pub struct OutboxEvent {
     /// looked for, so an uncertain send asks at once.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sent_copy: Option<SentCopy>,
+    /// The address it went from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<String>,
+    /// Sent: the From of its copy in Envoyés, another than `from` when
+    /// Gmail replaced an address it does not send from (richer-writing.md
+    /// section 3.1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub copy_from: Option<String>,
 }
 
 /// An agent's attachment for `create_draft` and `update_draft` (writing.md,
