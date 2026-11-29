@@ -118,7 +118,7 @@ async fn conversation(mcp: &Mcp, n: u32) -> String {
 }
 
 /// A tidying tool on one conversation: done by the server within its 5 s.
-async fn tidy(mcp: &Mcp, tool: &str, mut args: Value) {
+async fn tidy(mcp: &Mcp, daemon: &Daemon, tool: &str, mut args: Value) {
     args["account"] = json!("travail");
     let said = mcp.answer(tool, args).await;
     assert!(said["journal"].as_i64().is_some(), "{tool}: {said}");
@@ -126,7 +126,8 @@ async fn tidy(mcp: &Mcp, tool: &str, mut args: Value) {
     assert_eq!(
         (&said["conversations"], &said["messages"]),
         (&json!(1), &json!(1)),
-        "{tool}: {said}"
+        "{tool}: {said}\n{}",
+        daemon.log()
     );
 }
 
@@ -245,7 +246,7 @@ async fn each_tool_acts_as_the_user_and_the_window_undoes_it() {
 
     // Lu: read on the server; the window hears the agent's gesture by its
     // name; Annuler takes it back.
-    tidy(&mcp, "mark_read", on(&c1)).await;
+    tidy(&mcp, &daemon, "mark_read", on(&c1)).await;
     until_server(&dovecot, &daemon, 1, "read", |_, f| has(f, SEEN)).await;
     let event = agent_s_event(&window).await;
     assert_eq!(event.kind, GestureKind::MarkRead);
@@ -258,13 +259,13 @@ async fn each_tool_acts_as_the_user_and_the_window_undoes_it() {
         has(f, SEEN)
     })
     .await;
-    tidy(&mcp, "mark_unread", on(&c1)).await;
+    tidy(&mcp, &daemon, "mark_unread", on(&c1)).await;
     until_server(&dovecot, &daemon, 1, "unread", |_, f| !has(f, SEEN)).await;
     undo(&window, "marked as unread").await;
     until_server(&dovecot, &daemon, 1, "read again", |_, f| has(f, SEEN)).await;
 
     // Lire et ranger.
-    tidy(&mcp, "archive", on(&c1)).await;
+    tidy(&mcp, &daemon, "archive", on(&c1)).await;
     until_server(&dovecot, &daemon, 1, "archived", |i, _| !i).await;
     undo(&window, "read and archived").await;
     until_server(&dovecot, &daemon, 1, "in the inbox again", |i, _| i).await;
@@ -276,7 +277,7 @@ async fn each_tool_acts_as_the_user_and_the_window_undoes_it() {
         .to_string();
     let mut args = on(&c1);
     args["until"] = json!(day);
-    tidy(&mcp, "later", args).await;
+    tidy(&mcp, &daemon, "later", args).await;
     until_server(&dovecot, &daemon, 1, "later", |i, f| !i && later_label(f)).await;
     undo(&window, "set for later").await;
     until_server(&dovecot, &daemon, 1, "back from later", |i, f| {
@@ -287,7 +288,7 @@ async fn each_tool_acts_as_the_user_and_the_window_undoes_it() {
     // Remettre dans la boîte, on a mail the user archived.
     by_the_user(&window, GestureKind::Archive, &c1).await;
     until_server(&dovecot, &daemon, 1, "archived by the user", |i, _| !i).await;
-    tidy(&mcp, "move_to_inbox", on(&c1)).await;
+    tidy(&mcp, &daemon, "move_to_inbox", on(&c1)).await;
     until_server(&dovecot, &daemon, 1, "in the inbox", |i, _| i).await;
     undo(&window, "put back in the inbox").await;
     until_server(&dovecot, &daemon, 1, "archived again", |i, _| !i).await;
@@ -295,7 +296,7 @@ async fn each_tool_acts_as_the_user_and_the_window_undoes_it() {
     // A label on, then off.
     let mut args = on(&c1);
     args["label"] = json!("Clients");
-    tidy(&mcp, "add_label", args).await;
+    tidy(&mcp, &daemon, "add_label", args).await;
     until_server(&dovecot, &daemon, 1, "labelled", |_, f| has(f, "Clients")).await;
     undo(&window, "labelled").await;
     until_server(&dovecot, &daemon, 1, "unlabelled", |_, f| {
@@ -304,7 +305,7 @@ async fn each_tool_acts_as_the_user_and_the_window_undoes_it() {
     .await;
     let mut args = on(&c2);
     args["label"] = json!("Projets");
-    tidy(&mcp, "remove_label", args).await;
+    tidy(&mcp, &daemon, "remove_label", args).await;
     until_server(&dovecot, &daemon, 2, "unlabelled", |_, f| {
         !has(f, "Projets")
     })
@@ -316,11 +317,11 @@ async fn each_tool_acts_as_the_user_and_the_window_undoes_it() {
     .await;
 
     // The mark, on and off: hocus-owl's label in the account's language.
-    tidy(&mcp, "mark_important", on(&c1)).await;
+    tidy(&mcp, &daemon, "mark_important", on(&c1)).await;
     until_server(&dovecot, &daemon, 1, "marked", |_, f| has(f, MARK)).await;
     undo(&window, "marked as important").await;
     until_server(&dovecot, &daemon, 1, "unmarked", |_, f| !has(f, MARK)).await;
-    tidy(&mcp, "unmark_important", on(&c2)).await;
+    tidy(&mcp, &daemon, "unmark_important", on(&c2)).await;
     until_server(&dovecot, &daemon, 2, "unmarked", |_, f| !has(f, MARK)).await;
     undo(&window, "marked as not important").await;
     until_server(&dovecot, &daemon, 2, "marked again", |_, f| has(f, MARK)).await;
