@@ -598,30 +598,9 @@ impl Store {
             .db
             .transaction()
             .map_err(StoreError::sqlite("starting to cancel agents' records"))?;
-        let ids: Vec<RecordId> = {
-            let mut statement = tx
-                .prepare(
-                    "SELECT id FROM journal
-                     WHERE actor LIKE 'agent:%' AND state IN ('recorded', 'waiting')
-                     ORDER BY id",
-                )
-                .map_err(StoreError::sqlite("listing agents' records"))?;
-            statement
-                .query_map([], |r| Ok(RecordId(r.get(0)?)))
-                .and_then(|rows| rows.collect())
-                .map_err(StoreError::sqlite("listing agents' records"))?
-        };
-        for id in &ids {
-            cancel(&tx, *id)?;
-        }
+        let ids = cancel_agents(&tx)?;
         tx.commit()
             .map_err(StoreError::sqlite("committing agents' records cancelled"))?;
-        if !ids.is_empty() {
-            tracing::info!(
-                records = ids.len(),
-                "agents cut off: their waiting records cancelled"
-            );
-        }
         Ok(ids)
     }
 
@@ -989,6 +968,28 @@ pub(crate) fn refuse_apart(
         .into());
     }
     Ok(())
+}
+
+/// Every agent's record not yet sent, cancelled in `tx`.
+pub(crate) fn cancel_agents(tx: &Transaction<'_>) -> Result<Vec<RecordId>, StoreError> {
+    let ids: Vec<RecordId> = tx
+        .prepare(
+            "SELECT id FROM journal
+             WHERE actor LIKE 'agent:%' AND state IN ('recorded', 'waiting')
+             ORDER BY id",
+        )
+        .and_then(|mut s| s.query_map([], |r| Ok(RecordId(r.get(0)?)))?.collect())
+        .map_err(StoreError::sqlite("listing agents' records"))?;
+    for id in &ids {
+        cancel(tx, *id)?;
+    }
+    if !ids.is_empty() {
+        tracing::info!(
+            records = ids.len(),
+            "agents cut off: their waiting records cancelled"
+        );
+    }
+    Ok(ids)
 }
 
 /// A record still waiting, cancelled: nothing of it reaches the server,
