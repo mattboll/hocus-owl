@@ -742,6 +742,9 @@ svg{flex:none}
 .sc.s9{border-color:var(--deskacc);color:var(--text)}
 .sc.s9::after{content:"";position:absolute;top:-3px;right:-3px;width:8px;height:8px;border-radius:2px;background:var(--deskacc);box-shadow:0 0 0 2px var(--page)}
 .sleg i.s9{border-radius:2px}
+.sc.s10{border-color:var(--deskacc);color:var(--text)}
+.sc.s10::after{content:"";position:absolute;top:-4px;right:-4px;width:9px;height:9px;clip-path:polygon(50% 0,100% 100%,0 100%);background:var(--deskacc)}
+.sleg i.s10{border-radius:0;clip-path:polygon(50% 0,100% 100%,0 100%)}
 .s9f .fld>small,.s9f .fld .srv small{grid-column:2;font-size:12px;color:var(--faint);margin-top:-6px}
 .s9f .fld .srv{display:flex;flex-wrap:wrap;gap:4px 6px;align-items:baseline;font-size:13px;color:var(--text2)}
 .s9f .fld .srv small{flex-basis:100%;margin-top:0}
@@ -1125,13 +1128,122 @@ button.mknote:hover{background:rgba(183,156,255,.18)}
   *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
   .toast i.cd,.bub .cd{animation-duration:var(--d,10s)!important}
 }
+/* Sprint 10 (richer-writing.md, proposed): the formatting bar, De among one account's addresses, the signature */
+.f10{display:flex;align-items:center;gap:4px;padding:7px 12px;border-bottom:1px solid var(--div);background:var(--soft);flex-wrap:wrap}
+.f10b{all:unset;cursor:pointer;width:34px;height:32px;border-radius:8px;display:grid;place-items:center;font-size:16px;color:var(--text);border:1px solid transparent}
+.f10b b{font-weight:900;font-family:var(--f-ui)}
+.f10b i{font-family:var(--f-read);font-weight:600;font-size:17px}
+.f10b:hover{background:var(--hover)}
+.f10b[aria-pressed="true"]{background:var(--acc);color:var(--onAcc);box-shadow:0 2px 10px var(--accBg)}
+.f10b[aria-disabled="true"]{opacity:.32;pointer-events:none}
+.f10b:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+.f10s{width:1px;height:20px;background:var(--ctlrim);margin:0 5px}
+.f10x{flex:1}
+.f10m{display:inline-flex;border:1px solid var(--ctlrim);border-radius:9px;overflow:hidden;background:var(--ctl)}
+.f10m button{all:unset;cursor:pointer;font-size:12px;font-weight:700;padding:6px 11px;color:var(--dim)}
+.f10m button[aria-checked="true"]{background:var(--text);color:var(--win)}
+.f10i{display:flex;gap:8px;align-items:center;padding:6px 16px;font-size:12.5px;color:var(--text2);border-bottom:1px solid var(--div)}
+.f10i[hidden]{display:none}
+.f10i b{color:var(--accT);font-weight:700}
+.f10i .lk{all:unset;cursor:pointer;font-weight:700;color:var(--text);margin-left:6px}
+.f10l{display:flex;gap:8px;align-items:center;padding:8px 16px;border-bottom:1px solid var(--div);background:var(--accBg)}
+.f10l label{font-size:12.5px;font-weight:700;color:var(--text2)}
+.f10l input{all:unset;flex:1;min-width:120px;background:var(--ctl);border:1px solid var(--acc);border-radius:8px;padding:6px 9px;font-size:13.5px}
+.f10l span{font-size:12px;color:var(--dim)}
+.f10sel{background:var(--accBg);box-shadow:0 0 0 2px var(--accLine);border-radius:3px}
+.f10b u{font-weight:800;font-family:var(--f-ui);text-decoration-thickness:2px;text-underline-offset:3px}
+.f10cw{position:relative;display:inline-grid}
+.f10c{grid-template-rows:auto auto;gap:2px;align-content:center;justify-items:center}
+.f10c span{font-weight:900;font-family:var(--f-ui);line-height:1}
+.f10c i{width:18px;height:5px;border-radius:2px;background:var(--text);box-shadow:0 0 0 1px var(--ctlrim)}
+.f10p{position:absolute;left:0;top:calc(100% + 4px);z-index:9;background:var(--menu);border:1px solid var(--rim);border-radius:10px;box-shadow:0 12px 30px var(--shadow);padding:4px;display:flex;flex-direction:column;min-width:178px}
+.f10p[hidden]{display:none}
+.f10pc{all:unset;cursor:pointer;display:flex;gap:10px;align-items:center;padding:7px 10px;border-radius:7px;font-size:13px;font-weight:600}
+.f10pc:hover{background:var(--hover)}
+.f10pc[aria-checked="true"]{background:var(--sel)}
+.f10pc i{width:18px;height:18px;border-radius:5px;flex:none}
+.f10pc i.au{background:linear-gradient(135deg,#FFFFFF 50%,#181D2B 50%);box-shadow:0 0 0 1px var(--ctlrim)}
+.f10pc[aria-checked="true"]::after{content:"✓";margin-left:auto;font-weight:800;color:var(--accT)}
+.c-rich{font-family:var(--f-read);font-size:16px;line-height:1.65;padding:12px 16px;min-height:200px;outline:none;color:var(--text);caret-color:var(--accT);overflow-wrap:break-word}
+.c-rich ul,.c-rich ol{margin:4px 0;padding-left:26px}
+.c-rich li::marker{color:var(--accT);font-weight:800}
+.c-rich a{color:var(--accT);text-decoration:underline;text-underline-offset:2px}
+.c-rich blockquote{margin:6px 0;padding:2px 0 2px 14px;border-left:3px solid var(--accLine);color:var(--dim)}
+.c-rich.p10{white-space:pre-wrap}
+.w10ph{margin:8px 16px 0}
+.w10sb{margin:2px 16px 14px;border-radius:12px;border:1px solid var(--rim);border-left:4px solid var(--acc);background:var(--soft);overflow:hidden}
+.w10sbh{display:flex;gap:8px;align-items:center;padding:6px 8px 6px 12px;font-size:11.5px;color:var(--faint);border-bottom:1px dashed var(--div)}
+.w10sbh span{text-transform:uppercase;letter-spacing:.08em;font-weight:800}
+.w10sbh b{font-weight:600;color:var(--dim)}
+.w10x{all:unset;cursor:pointer;margin-left:auto;width:24px;height:24px;border-radius:7px;display:grid;place-items:center;color:var(--dim)}
+.w10x:hover{background:var(--hover);color:var(--text)}
+.w10sbb{padding:10px 14px 12px;font-size:14px;line-height:1.5;color:var(--text);font-family:Arial,Helvetica,sans-serif}
+.w10sbb pre{margin:0;font-family:var(--f-read);white-space:pre-wrap}
+.w10back{all:unset;cursor:pointer;margin:2px 16px 14px;font-size:12.5px;font-weight:700;color:var(--accT)}
+.w10t{border-collapse:collapse}
+.w10t td{vertical-align:middle;padding:0}
+.w10t td.w10lg{padding-right:12px;border-right:2px solid #2F6FEB}
+.w10t td+td{padding-left:12px}
+.w10m{color:#6B7385}
+.w10sbb a,.w10paper a{color:#2F6FEB;text-decoration:underline}
+:root[data-theme="dark"] .w10sbb a{color:#8FB3FF}
+:root[data-theme="dark"] .w10sbb .w10m{color:#A9B2C2}
+.w10img{margin-top:8px}
+.w10hole{display:inline-grid;place-items:center;width:46px;height:46px;border-radius:10px;border:1.5px dashed #8C96A8;color:#8C96A8;font-size:9px;text-align:center;line-height:1.1}
+.w10ban{margin-top:10px;height:46px;border-radius:8px;border:1.5px dashed #8C96A8;color:#8C96A8;display:grid;place-items:center;font-size:12px}
+.fromsel.w10fs{padding:4px 10px;gap:8px}
+.fromsel.w10fs i{width:12px;height:12px;border-radius:4px}
+.fromsel.w10fs span{color:var(--dim);font-weight:500}
+.frommenu.w10fm{min-width:340px}
+.frommenu.w10fm button{display:grid;grid-template-columns:1fr auto;gap:0 10px}
+.frommenu.w10fm button span{grid-column:1;color:var(--dim);font-size:12.5px}
+.frommenu.w10fm button b{grid-column:1}
+.frommenu.w10fm .w10rc{grid-column:2;grid-row:1/3;align-self:center;font-style:normal;font-size:11px;font-weight:800;color:var(--onAcc);background:var(--acc);padding:2px 8px;border-radius:9px}
+.sheet.w10{width:min(720px,100%)}
+.w10ads{display:flex;flex-direction:column;gap:6px}
+.w10ad{display:grid;grid-template-columns:1fr auto;align-items:center;gap:10px;border:1px solid var(--ctlrim);border-radius:11px;background:var(--ctl);padding:2px 12px 2px 2px}
+.w10ad.on{border-color:var(--acc);background:var(--accBg);box-shadow:inset 4px 0 0 var(--acc)}
+.w10pick{all:unset;cursor:pointer;display:grid;grid-template-columns:auto 1fr;gap:1px 10px;padding:9px 12px;min-width:0}
+.w10pick b{font-size:13.5px}
+.w10pick>span{font-size:13px;color:var(--text2)}
+.w10pick em{grid-column:1/3;font-style:normal;font-size:12px;color:var(--faint)}
+.w10tag{font-size:11.5px;font-weight:800;color:var(--accT)}
+.w10sw{all:unset;cursor:pointer;display:inline-flex;gap:7px;align-items:center;font-size:12.5px;font-weight:700;color:var(--dim)}
+.w10sw i{width:30px;height:18px;border-radius:9px;background:var(--swoff);position:relative;transition:background .15s}
+.w10sw i::after{content:"";position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:#fff;transition:left .15s}
+.w10sw[aria-checked="true"]{color:var(--text)}
+.w10sw[aria-checked="true"] i{background:var(--acc)}
+.w10sw[aria-checked="true"] i::after{left:14px}
+.w10addf{display:flex;gap:8px;align-items:center}
+.w10addf .inp{flex:1;padding:8px 10px;border-radius:9px;background:var(--ctl);border:1px solid var(--acc);font-size:13.5px}
+.w10sg{display:flex;flex-direction:column;gap:10px;border-top:1px solid var(--div);padding-top:14px}
+.w10sgh{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.w10sgh>span:first-child{font-size:15px;font-weight:800}
+.w10k{font-size:11.5px;font-weight:800;padding:2px 8px;border-radius:9px;background:var(--accBg);color:var(--accT)}
+.w10th{margin-left:auto}
+.w10paper{border-radius:12px;padding:18px 20px;border:1px solid var(--rim);font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5;min-height:40px}
+.w10paper[data-th="light"]{background:#FFFFFF;color:#1F2430}
+.w10paper[data-th="dark"]{background:#181D2B;color:#E8ECF3}
+.w10paper[data-th="dark"] a{color:#8FB3FF}
+.w10paper[data-th="dark"] .w10m{color:#A9B2C2}
+.w10plain summary{cursor:pointer;font-size:12.5px;font-weight:700;color:var(--dim)}
+.w10plain pre{margin:6px 0 0;padding:10px 12px;border-radius:9px;background:var(--soft);font-family:var(--f-clock);font-size:12px;white-space:pre-wrap;color:var(--text2)}
+.w10acts{display:flex;gap:8px;flex-wrap:wrap}
+.w10acts .btn.big{background:var(--acc);color:var(--onAcc);border-color:transparent;font-size:13px;padding:8px 13px}
+.w10src,.w10net{display:flex;gap:9px;align-items:center;font-size:13px;color:var(--text2);padding:10px 12px;border-radius:10px;background:var(--soft);border:1px solid var(--rim);line-height:1.45}
+.w10src svg{color:var(--backT);flex:none}
+.w10net svg{color:var(--accT);flex:none}
+.w10src .lk{margin-left:auto;white-space:nowrap}
+.w10code{margin:0;padding:12px 14px;border-radius:10px;background:var(--soft);border:1px solid var(--rim);font-family:var(--f-clock);font-size:11.5px;line-height:1.55;white-space:pre-wrap;color:var(--text2);max-height:150px;overflow:auto}
+.w10code s{color:var(--stuckT);text-decoration-thickness:2px}
+.w10line{display:flex;gap:10px;align-items:center;font-size:13px;color:var(--text2)}
 </style>
 </head>
 <body>
 <header class="mk">
   <div class="mk-id">
     <span class="mk-mark">hocus-owl</span>
-    <span class="mk-sub">Maquette 2 · la référence des Sprints 5, « la lecture », 6, « le tri », 7, « l'écriture », 8, « l'usage quotidien », et 9, « l'ouverture » · le nom affiché : Hocus Owl, dans la vue du Sprint 9 · rien n'est codé · personnes, sociétés et projets inventés</span>
+    <span class="mk-sub">Maquette 2 · la référence des Sprints 5, « la lecture », 6, « le tri », 7, « l'écriture », 8, « l'usage quotidien », 9, « l'ouverture », et 10, « écrire mieux » (proposé) · le nom affiché : Hocus Owl, dans les vues des Sprints 9 et 10 · rien n'est codé · personnes, sociétés et projets inventés</span>
   </div>
   <div class="mk-ctl">
     <div class="seg" id="viewSeg" role="group" aria-label="La fenêtre montrée">
@@ -1141,6 +1253,7 @@ button.mknote:hover{background:rgba(183,156,255,.18)}
       <button type="button" data-view="s7" title="Le Sprint 6, plus l'écriture du Sprint 7 : nouveau message, réponses, brouillons, envoyer sans risque, les brouillons des agents ; sans les bulles">Au Sprint 7</button>
       <button type="button" data-view="s8" title="Le Sprint 7, plus l'usage quotidien du Sprint 8 : les bulles, la chouette et son point, une connexion qui expire, un envoi bloqué, les liens mailto:, les infobulles ; et, proposés, la colonne plus large et le courrier en texte dans les couleurs du thème (#173, #174)">Au Sprint 8</button>
       <button type="button" data-view="s9" title="Le Sprint 8, plus l'ouverture du Sprint 9 : son nom, Hocus Owl, partout ; un serveur de courrier autre que Gmail, qui envoie ; Gmail par un mot de passe d'application hors de GNOME ; le mouvement et le mouvement réduit">Au Sprint 9</button>
+      <button type="button" data-view="s10" title="Le Sprint 9, plus l'écriture du Sprint 10, proposée : ta signature reprise de Gmail, avec son logo ; tes autres adresses chez Google, au choix dans De ; la mise en forme (gras, italique, souligné, couleur, listes, liens, citations)">Au Sprint 10</button>
       <button type="button" data-view="full" title="Avec le tri, l'écriture et les notifications des sprints suivants">Complète (v1)</button>
     </div>
     <div class="seg" id="varSeg" role="group" aria-label="La boîte">
@@ -1155,7 +1268,7 @@ button.mknote:hover{background:rgba(183,156,255,.18)}
     </div>
     <button type="button" class="mk-btn" data-act="keys" title="Raccourcis (?)">Raccourcis</button>
     <button type="button" class="mk-btn" data-act="owlpage" title="Sprint 8, #82 : trois propositions de chouette, à leurs vraies tailles, sur une barre sombre et une claire">La chouette, en petit</button>
-    <div class="sleg" aria-label="Légende des scénarios"><span><i></i>Sprint 5, la lecture</span><span><i class="p"></i>Sprint 5 en partie</span><span><i class="s6"></i>Sprint 6, le tri</span><span><i class="s7"></i>Sprint 7, l'écriture</span><span><i class="s8"></i>Sprint 8, l'usage quotidien</span><span><i class="s9"></i>Sprint 9, l'ouverture</span><span><i class="l"></i>abandonné</span></div>
+    <div class="sleg" aria-label="Légende des scénarios"><span><i></i>Sprint 5, la lecture</span><span><i class="p"></i>Sprint 5 en partie</span><span><i class="s6"></i>Sprint 6, le tri</span><span><i class="s7"></i>Sprint 7, l'écriture</span><span><i class="s8"></i>Sprint 8, l'usage quotidien</span><span><i class="s9"></i>Sprint 9, l'ouverture</span><span><i class="s10"></i>Sprint 10, écrire mieux</span><span><i class="l"></i>abandonné</span></div>
   </div>
 </header>
 <nav class="scen" id="scen" aria-label="Scénarios"></nav>
@@ -1187,7 +1300,7 @@ const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '
 // every text the window, the bar and the bubbles show says it; folders and the command keep hocus-owl (§1.2).
 const NAME = 'Hocus Owl';
 let RM = false; // the desktop's reduced motion, as S39 sets it (opening.md §6.2)
-const named = h => (S && S.view === 's9') ? h.replace(/(?<![\/\w.-])hocus-owl(?![\/\w-])/g, NAME) : h;
+const named = h => (S && (S.view === 's9' || S.view === 's10')) ? h.replace(/(?<![\/\w.-])hocus-owl(?![\/\w-])/g, NAME) : h;
 // French typography: a narrow no-break space before : ; ? ! » and after «.
 const fr = h => named(h.replace(/ ([:;?!»])/g, ' $1').replace(/« /g, '« '));
 const put = (el, html) => { el.innerHTML = fr(html); };
@@ -1549,21 +1662,23 @@ function ago(d) {
 const R5 = () => S.view === 's5';
 const R6 = () => S.view === 's6';
 // "Au Sprint 8" and "Au Sprint 9" keep Sprint 7's writing as it was built (the MVP): what R7 says of s7 holds for both.
-const R7 = () => S.view === 's7' || S.view === 's8' || S.view === 's9';
+const R7 = () => S.view === 's7' || S.view === 's8' || S.view === 's9' || S.view === 's10';
 // What Sprint 8 built holds in Sprint 9's view too.
-const R8 = () => S.view === 's8' || S.view === 's9';
-// What Sprint 9 adds (opening.md): its view only.
-const R9 = () => S.view === 's9';
+const R8 = () => S.view === 's8' || S.view === 's9' || S.view === 's10';
+// What Sprint 9 adds (opening.md): its view and Sprint 10's.
+const R9 = () => S.view === 's9' || S.view === 's10';
+// What Sprint 10 adds (richer-writing.md, proposed): its view only.
+const R10 = () => S.view === 's10';
 // #181 and #182, decided (opening.md 6.4.1, 6.4.2): from Sprint 9's view on, the reader's writing at its foot and the
 // list's A2 rows; the older views keep the look their sprint shipped.
-const BAR = () => S.bar || (S.view === 's9' || S.view === 'full' ? 'a' : null);
-const ROWS = () => S.rows || (S.view === 's9' || S.view === 'full' ? 'a2' : null);
+const BAR = () => S.bar || (S.view === 's9' || S.view === 's10' || S.view === 'full' ? 'a' : null);
+const ROWS = () => S.rows || (S.view === 's9' || S.view === 's10' || S.view === 'full' ? 'a2' : null);
 // What Sprint 8 brings (daily-use.md sections 4 to 10): in its view, Sprint 9's and the full one.
-const V8 = () => S.view === 's8' || S.view === 's9' || S.view === 'full';
+const V8 = () => S.view === 's8' || S.view === 's9' || S.view === 's10' || S.view === 'full';
 // Writing (Sprint 7): absent from the Sprint 5 and Sprint 6 views.
 const NW = () => S.view === 's5' || S.view === 's6';
 // Notifications (Sprint 8): absent from every view before it.
-const NN = () => S.view !== 'full' && S.view !== 's8' && S.view !== 's9';
+const NN = () => S.view !== 'full' && S.view !== 's8' && S.view !== 's9' && S.view !== 's10';
 function stateOf(id) {
   const y = S.sync[id] || {};
   if (S.net === 'offline') return 'offline';
@@ -2533,6 +2648,7 @@ function renderModal() {
   else if (M.type === 'link') put(el, linkSheetHTML(M));
   else if (M.type === 'reauth') put(el, reauthHTML(M));
   else if (M.type === 'servers') put(el, serversHTML(M));
+  else if (M.type === 'w10') put(el, w10SheetHTML(M));
   else if (M.type === 'trash') { const n = M.ids.length, a = acct(cv(M.ids[0]).acct); put(el, `<div class="sheet" role="dialog" aria-label="Corbeille"><h2>Mettre ${n} conversation${n > 1 ? 's' : ''} à la corbeille ?</h2>
     <p>Elles quittent ta boîte et tes recherches, ici et sur ${srv(a)}. Elles restent 30 jours dans la corbeille${isG(a) ? ', puis Gmail les supprime' : ''} : d'ici là, « Remettre » les rend. Ta copie les garde aussi longtemps qu'elles y sont.</p>
     <div class="sb"><button type="button" class="btn" data-act="modalclose">Annuler</button><button type="button" class="btn pri" data-act="trashgo">Mettre à la corbeille</button></div></div>`); }
@@ -2590,6 +2706,7 @@ function acctSetHTML(M) {
     <div class="conn"><span class="dotk${I.kind === 'warn' ? ' warn' : I.go ? ' go' : ''}"></span><b>${esc(a.addr)}</b><span>· ${R9() && !isG(a) ? `${esc(srvOf(a).imap.replace(/:993$/, ''))} · ${esc(srvOf(a).smtp)} · ` : ''}par ${S.method[M.id] === 'goa' ? 'les comptes en ligne de GNOME' : 'un mot de passe d\'application, dans le trousseau'} · ${esc(I.pill.toLowerCase())} · ${a.total} conversations, ${a.size}</span>${R9() && !isG(a) ? '<button type="button" class="lk" data-act="srvset" style="margin-right:14px">Modifier les serveurs</button>' : ''}<button type="button" class="lk" data-act="reauth" data-id="${M.id}">Se reconnecter</button></div>
     <div class="fld"><label for="a-name">Nom</label><input id="a-name" class="inp" value="${esc(M.name ?? a.name)}"></div>
     <div class="fld"><label>Couleur</label><div class="sw">${COLORS.map(c => `<button type="button" data-act="acolor" data-c="${c}" style="background:${c}" aria-pressed="${c === a.color}" aria-label="Couleur ${c}"></button>`).join('')}</div></div>
+    ${R10() && W().A[M.id] ? `<div class="fld"><label>Écrire</label><div class="w10line"><span>${W().A[M.id].filter(x => x.on).length} adresses dans De · ${esc(W10SIG[w10sigOf(M.id, W().A[M.id][0].a).k].kind.toLowerCase())}</span><button type="button" class="btn sm" data-act="w10open" data-id="${M.id}">Adresses et signatures…</button></div></div>` : ''}
     <div class="choice"><span>Ce compte</span>${modeCho('amode', mode)}</div>
     <div class="choice"><span>Ce que les agents (MCP) peuvent lire dans ${esc(a.name)}</span>${cho('aimode', 'all', ai, 'Tout', 'ils y cherchent et y lisent tout')}${cho('aimode', 'most', ai, 'Tout, sauf ce qui est mis à part', 'd\'un mail mis à part, les agents ne voient que l\'expéditeur et la date (ci-dessous)')}${cho('aimode', 'never', ai, 'Rien', 'le choix d\'un nouveau compte : les agents voient son nom, et que tu l\'as fermé, rien d\'autre')}</div>
     ${ai !== 'never' ? `<div class="choice"><span>Ce qu'ils peuvent faire</span>${cho('agdo', 'read', S.agDo[M.id], 'Lire seulement', 'chercher et lire, rien d\'autre')}${R6() ? '' : cho('agdo', 'drafts', S.agDo[M.id], 'Aussi préparer des brouillons', 'qui t\'attendent dans Brouillons, marqués « préparé par un agent » ; c\'est toi qui envoies', later5 && 'arrive avec l\'écriture')}${cho('agdo', 'tidy', S.agDo[M.id], 'Aussi ranger, marquer lu, mettre à plus tard', 'les mêmes gestes que toi, qui s\'annulent pareil', later5 && 'arrive avec le tri')}</div>
@@ -2726,16 +2843,17 @@ function buildComposer() {
     ${C.agent ? (R7() ? `<div class="c-asst">${ic.pen(16)}<span><b>Préparé par ${esc(C.agent)} (MCP)</b>, à ${hm(C.resumed || S.now)}</span></div>` : `<div class="c-asst">${ic.pen(16)}<span><b>Préparé par un agent (${esc(C.agent)}, par MCP)</b>, ${hm(C.resumed || S.now)}. C'est un brouillon comme un autre : relis, change ce que tu veux. Envoyer, c'est toi : un agent ne peut pas.</span></div>`) : ''}
     ${v ? `<div class="c-note">${ic.hist(14)}<span>Tu relis la version du ${longDay(v.at)}, ${hm(v.at)}, écrite sur ${v.dev}.</span><button type="button" class="btn sm" data-act="vback">Revenir à la dernière</button></div>` : ''}
     ${!C.cid && C.key !== 'report' ? `<div class="c-new">Nouveau message · ${esc(a.name)}</div>` : ''}
-    <div class="c-f"><span class="lab">De</span><div class="vals">${C.pick ? `<span class="fromwrap"><button type="button" class="fromsel" data-act="frompick" aria-haspopup="menu" aria-expanded="${!!C.fromOpen}">${esc(a.name)} ${ic.chev(11).replace('<svg', '<svg style="transform:rotate(90deg)"')}</button><span class="fromc" style="font-weight:500">${esc(a.addr)}</span>${C.fromOpen ? `<span class="frommenu" role="menu"><em>Écrire depuis</em>${S.accounts.filter(id => isG(acct(id)) && S.modes[id] !== 'archive').map(id => `<button type="button" role="menuitemradio" aria-checked="${id === C.acct}" data-act="fromto" data-id="${id}"><i style="background:${acct(id).color}"></i>${esc(acct(id).name)} <span>${esc(acct(id).addr)}</span></button>`).join('')}</span>` : ''}</span>` : `<span class="fromc"><i></i>${esc(a.who)} <span>${esc(a.addr)}</span></span><span class="lock">part seulement de ${esc(a.name)}</span>`}</div></div>
+    <div class="c-f"><span class="lab">De</span><div class="vals">${R10() && w10multi(C.acct) ? w10FromHTML(C, a) : C.pick ? `<span class="fromwrap"><button type="button" class="fromsel" data-act="frompick" aria-haspopup="menu" aria-expanded="${!!C.fromOpen}">${esc(a.name)} ${ic.chev(11).replace('<svg', '<svg style="transform:rotate(90deg)"')}</button><span class="fromc" style="font-weight:500">${esc(a.addr)}</span>${C.fromOpen ? `<span class="frommenu" role="menu"><em>Écrire depuis</em>${S.accounts.filter(id => isG(acct(id)) && S.modes[id] !== 'archive').map(id => `<button type="button" role="menuitemradio" aria-checked="${id === C.acct}" data-act="fromto" data-id="${id}"><i style="background:${acct(id).color}"></i>${esc(acct(id).name)} <span>${esc(acct(id).addr)}</span></button>`).join('')}</span>` : ''}</span>` : `<span class="fromc"><i></i>${esc(a.who)} <span>${esc(a.addr)}</span></span><span class="lock">part seulement de ${esc(a.name)}</span>`}</div></div>
     <div class="c-f"><span class="lab">À</span><div class="vals">${chips(C.to)}<input aria-label="Ajouter un destinataire" data-k="to" placeholder="${C.to.length ? '' : 'Un nom ou une adresse'}"></div></div>
     ${C.cc.length ? `<div class="c-f"><span class="lab">Cc</span><div class="vals">${chips(C.cc)}</div></div>` : ''}
     <div class="c-f subj"><span class="lab">Objet</span><div class="vals"><input value="${esc(C.subj)}" aria-label="Objet" data-k="subj"></div></div>
-    <div class="c-bw"><div style="flex:1;min-width:0;display:flex;flex-direction:column">${C.left && !C.typed ? `<div class="c-left">${ic.info(13)}<span>Pas repris de ce lien : ${C.left.join(', ')}</span></div>` : ''}<div class="c-body"><div class="c-mirror" aria-hidden="true"></div><textarea id="cbody" aria-label="Le message" spellcheck="false" placeholder="${'Ton message'}"></textarea></div>
+    <div class="c-bw"><div style="flex:1;min-width:0;display:flex;flex-direction:column">${C.left && !C.typed ? `<div class="c-left">${ic.info(13)}<span>Pas repris de ce lien : ${C.left.join(', ')}</span></div>` : ''}${R10() ? w10BodyHTML(C) : `<div class="c-body"><div class="c-mirror" aria-hidden="true"></div><textarea id="cbody" aria-label="Le message" spellcheck="false" placeholder="${'Ton message'}"></textarea></div>`}
       ${parent ? (C.quote ? `<div class="c-qt">Le ${longDay(parent.at)} à ${hm(parent.at)}, ${esc(parent.from)} a écrit :\n${esc((parent.thread ? parent.thread[parent.thread.length - 1].body : parent.snip).replace(/~/g, ''))}</div>` : `<button type="button" class="c-quote" data-act="quote">${ic.chev(12)}Le ${longDay(parent.at)}, ${esc(parent.from)} a écrit… (cité sous ta réponse, replié)</button>`) : ''}
       ${C.attach.length ? `<div class="c-att">${C.attach.map(([n, s]) => `<span class="rc" style="padding-left:8px">${ic.clip(13)}${esc(n)} <span style="color:var(--faint);font-weight:500">${s}</span></span>`).join('')}</div>` : ''}
       ${C.mode === 'all' && !R7() ? `<div class="c-thr">${ic.info(13)}Ta réponse arrivera dans la même conversation chez eux, qu'ils lisent sur Gmail ou sur Outlook ; tous les destinataires du mail de Gérard y sont.</div>` : ''}</div>
       ${C.hist && !R7() ? `<aside class="c-hist"><h4>Versions de ce brouillon</h4>${VERSIONS.map((x, i) => `<button type="button" class="ver" data-act="ver" data-i="${i}" aria-current="${(C.viewing ?? VERSIONS.length - 1) === i}"><i class="${x.phone ? 'ph' : ''}"></i><b>${DOW[x.at.getDay()]} ${hm(x.at)}</b><em>${x.words} mots</em><span>${x.dev}${i === VERSIONS.length - 1 ? ', la dernière' : ''}</span></button>`).join('')}${R7() ? '' : '<p>Un seul brouillon sur Gmail, mis à jour à chaque fois. Les versions restent ici 30 jours.</p>'}</aside>` : ''}</div>
     <div class="c-foot">${savedHTML(C)}${C.hist && !R7() ? '' : `<button type="button" class="btn sm ghost" data-act="attachadd">${ic.clip(14)}Joindre</button>`}<button type="button" class="btn sm ghost" data-act="compdel" title="Supprimer ce brouillon, ici et sur Gmail (s'annule quelques secondes)">${ic.x(14)}Supprimer</button><button type="button" class="btn sm ghost" data-act="compclose" title="${C.cid ? 'Le brouillon reste, accroché à sa conversation' : 'Le brouillon reste dans Brouillons'}">Fermer</button><button type="button" class="btn pri" data-act="send" title="Envoyer (Ctrl+Entrée)">${ic.sent(14)}Envoyer</button></div>`);
+  if (R10()) return w10Wire(el, C);
   const ta = el.querySelector('textarea');
   ta.value = v ? REPORT.slice(0, v.cut) : C.text;
   ta.readOnly = !!v;
@@ -2751,6 +2869,7 @@ function buildComposer() {
 function syncGhost() {
   const C = S.comp; if (!C || !compEl) return;
   const ta = compEl.querySelector('textarea'), mi = compEl.querySelector('.c-mirror');
+  if (!ta) return;
   ta.style.height = 'auto'; ta.style.height = ta.scrollHeight + 'px';
   const atEnd = ta.selectionStart === ta.value.length;
   C.ghost = atEnd && C.ghostOff !== ta.value ? ghostFor(C, ta.value) : '';
@@ -2771,7 +2890,7 @@ function mountComposer() {
   slot.replaceWith(compEl);
   syncGhost();
 }
-function focusComposer() { setTimeout(() => { const ta = compEl && compEl.querySelector('textarea'); if (ta) { ta.focus({ preventScroll: false }); ta.selectionStart = ta.selectionEnd = ta.value.length; syncGhost(); ta.scrollIntoView({ block: 'nearest' }); } }, 30); }
+function focusComposer() { setTimeout(() => { const ed = compEl && compEl.querySelector('#crich'); if (ed) { ed.focus({ preventScroll: true }); compEl.scrollIntoView({ block: 'nearest' }); return; } const ta = compEl && compEl.querySelector('textarea'); if (ta) { ta.focus({ preventScroll: false }); ta.selectionStart = ta.selectionEnd = ta.value.length; syncGhost(); ta.scrollIntoView({ block: 'nearest' }); } }, 30); }
 function newComp(c, o = {}) {
   const C = Object.assign({ key: 'c' + (++uid), cid: c ? c.id : null, acct: c ? c.acct : S.acct, mode: 'reply', to: c ? [c.from] : [], cc: [], subj: c ? 'Re: ' + c.subj.replace(/^Re: /, '') : '', text: '', attach: [], first: c && !c.bot ? c.from.split(' ')[0] : '', tu: c ? !!c.tu : false }, o);
   return C;
@@ -3099,17 +3218,17 @@ function netBack() {
 }
 
 // ================= scenarios =================
-const GROUPS = [['Premiers pas', 1, 4], ['Ce qui compte', 5, 11], ['Plus tard', 12, 15], ['Écrire', 16, 20], ['Chercher', 21, 23], ['Les agents (MCP)', 24, 26], ['Tri et sûreté', 27, 31], ['Comptes', 32, 33], ['Écrire (suite)', 34, 34], ['Lire (#173, #174)', 35, 35], ['Ouvrir (Sprint 9)', 36, 39], ['Lire et trier (#181, #182)', 40, 41]];
-const LAST = 41;
+const GROUPS = [['Premiers pas', 1, 4], ['Ce qui compte', 5, 11], ['Plus tard', 12, 15], ['Écrire', 16, 20], ['Chercher', 21, 23], ['Les agents (MCP)', 24, 26], ['Tri et sûreté', 27, 31], ['Comptes', 32, 33], ['Écrire (suite)', 34, 34], ['Lire (#173, #174)', 35, 35], ['Ouvrir (Sprint 9)', 36, 39], ['Lire et trier (#181, #182)', 40, 41], ['Écrire mieux (Sprint 10)', 42, 44]];
+const LAST = 44;
 // What Sprint 5 delivers (reading) and what comes later (docs/roadmap.md; search-mcp.md §12, copy.md §14 for the window's parts).
-const SPR = { 1: [5], 2: [5], 3: [5], 4: [5, 8], 5: [8], 6: [8], 7: [8], 8: [5, 6], 9: [8], 10: [6], 11: [8], 12: [6], 13: [6], 14: [6], 15: [6], 16: [7], 17: [7], 18: [7], 19: [7], 20: [7], 21: [5], 22: [5], 23: [5], 24: [6], 25: [7], 26: [5, 7], 27: [6], 28: [6], 29: [6], 30: [6], 31: [5], 32: [5], 33: [5], 34: [7], 35: [8], 36: [9], 37: [9], 38: [9], 39: [9], 40: [9], 41: [9] };
-const SPRN = { 5: 'la lecture', 6: 'le tri', 7: 'l\'écriture', 8: 'l\'usage quotidien', 9: 'l\'ouverture' };
+const SPR = { 1: [5], 2: [5], 3: [5], 4: [5, 8], 5: [8], 6: [8], 7: [8], 8: [5, 6], 9: [8], 10: [6], 11: [8], 12: [6], 13: [6], 14: [6], 15: [6], 16: [7], 17: [7], 18: [7], 19: [7], 20: [7], 21: [5], 22: [5], 23: [5], 24: [6], 25: [7], 26: [5, 7], 27: [6], 28: [6], 29: [6], 30: [6], 31: [5], 32: [5], 33: [5], 34: [7], 35: [8], 36: [9], 37: [9], 38: [9], 39: [9], 40: [9], 41: [9], 42: [10], 43: [10], 44: [10] };
+const SPRN = { 5: 'la lecture', 6: 'le tri', 7: 'l\'écriture', 8: 'l\'usage quotidien', 9: 'l\'ouverture', 10: 'écrire mieux' };
 // S11 (quiet hours and focus) was dropped on 2026-11-25: the desktop's do-not-disturb does it. S38 (our own Google
 // sign-in) left Sprint 9 on 2026-11-27: app passwords outside GNOME's accounts (opening.md §2).
 const DROPPED = { 11: 'Abandonné le 25 novembre 2026 : le « ne pas déranger » du bureau', 38: 'Retiré du Sprint 9 le 27 novembre 2026 : plus tard' };
 // Proposed after Sprint 8, for the maintainer's approval (window-reading.md §6): shown in the Sprint 8 view.
-const PROPOSED = { 35: 'Proposé après le Sprint 8 · #173 et #174, à valider', 40: 'Sprint 9 · #181, décidé', 41: 'Sprint 9 · #182, décidé' };
-const sprOf = n => { if (DROPPED[n]) return 'later'; const s = SPR[n]; return s[0] === 5 ? (s.length > 1 ? 's5p' : 's5') : s[0] === 6 ? 's6' : s[0] === 7 ? 's7' : s[0] === 8 ? 's8' : s[0] === 9 ? 's9' : 'later'; };
+const PROPOSED = { 35: 'Proposé après le Sprint 8 · #173 et #174, à valider', 40: 'Sprint 9 · #181, décidé', 41: 'Sprint 9 · #182, décidé', 42: 'Sprint 10 · #102, proposé', 43: 'Sprint 10 · #103, proposé', 44: 'Sprint 10 · #104, proposé' };
+const sprOf = n => { if (DROPPED[n]) return 'later'; const s = SPR[n]; return s[0] === 5 ? (s.length > 1 ? 's5p' : 's5') : s[0] === 6 ? 's6' : s[0] === 7 ? 's7' : s[0] === 8 ? 's8' : s[0] === 9 ? 's9' : s[0] === 10 ? 's10' : 'later'; };
 const sprLabel = n => { if (DROPPED[n]) return DROPPED[n]; if (PROPOSED[n]) return PROPOSED[n]; const s = SPR[n]; return s[0] === 5 ? (s.length > 1 ? `Sprint 5 en partie · le reste au Sprint ${s[1]}, ${SPRN[s[1]]}` : 'Sprint 5 · la lecture') : s[0] === 6 ? 'Sprint 6 · le tri' : s[0] === 7 ? 'Sprint 7 · l\'écriture' : s[0] === 8 ? 'Sprint 8 · l\'usage quotidien' : s[0] === 9 ? 'Sprint 9 · l\'ouverture' : `Plus tard · Sprint ${s[0]}, ${SPRN[s[0]]}`; };
 function setView(v) { S.view = v; if (NW()) { if ((R5() ? ['later', 'drafts', 'outbox'] : ['drafts', 'outbox']).includes(S.folder)) S.folder = 'inbox'; if (S.comp) closeComposer(); if (R5()) S.checked.clear(); } renderAll(); renderModal(); renderLook(); }
 // Scenario helpers: carry the first-run sheet forward, add an account as its sheet would.
@@ -3544,7 +3663,7 @@ function renderLook() {
   const s = SC[S.scen];
   const menu = `<select class="scsel" data-k="scsel" aria-label="Choisir un scénario">${GROUPS.map(([g, a, b]) => `<optgroup label="${esc(g)}">${Array.from({ length: b - a + 1 }, (_, i) => a + i).map(n => `<option value="${n}"${n === s.n ? ' selected' : ''}>S${n} · ${esc(SC[n].t)}</option>`).join('')}</optgroup>`).join('')}</select>`;
   const k = sprOf(s.n);
-  put($('#look'), `<div class="lt">${menu}<span class="sprb${k === 's5' || k === 's6' || k === 's7' || k === 's8' || k === 's9' ? '' : k === 's5p' ? ' p' : ' l'}">${esc(sprLabel(s.n))}</span></div><div class="lh"><em>À regarder :</em>${esc(s.look)}</div>
+  put($('#look'), `<div class="lt">${menu}<span class="sprb${k === 's5' || k === 's6' || k === 's7' || k === 's8' || k === 's9' || k === 's10' ? '' : k === 's5p' ? ' p' : ' l'}">${esc(sprLabel(s.n))}</span></div><div class="lh"><em>À regarder :</em>${esc(s.look)}</div>
     <div class="ls">${s.steps.map(([l], i) => `<button type="button" class="btn sm" data-act="step" data-i="${i}">${esc(l)}</button>`).join('')}<button type="button" class="btn sm ghost" data-act="scen" data-n="${s.n}" title="Remettre ce scénario à son début">Recommencer</button></div>
     <div class="nav"><button type="button" class="btn sm ghost" data-act="scen" data-n="${s.n > 1 ? s.n - 1 : LAST}" aria-label="Scénario précédent">‹</button><button type="button" class="btn sm ghost" data-act="scen" data-n="${s.n < LAST ? s.n + 1 : 1}" aria-label="Scénario suivant">›</button></div>`);
 }
@@ -3552,7 +3671,7 @@ function choose(n) {
   clearRun();
   RM = false; document.documentElement.classList.remove('rm'); document.querySelectorAll('.tipf').forEach(x => x.remove());
   const v = S ? S.variant : 'date';
-  S = base(); S.variant = v; S.scen = n; S.view = { later: 's8', s6: 's6', s7: 's7', s8: 's8', s9: 's9' }[sprOf(n)] || 's5';
+  S = base(); S.variant = v; S.scen = n; S.view = { later: 's8', s6: 's6', s7: 's7', s8: 's8', s9: 's9', s10: 's10' }[sprOf(n)] || 's5';
   compEl = null; compKey = null;
   $('#toastbox').innerHTML = ''; $('#toastbox').dataset.id = ''; $('#outbox').innerHTML = ''; $('#outbox').dataset.k = ''; $('#bubbles').innerHTML = '';
   Object.keys(scrollMem).forEach(k => delete scrollMem[k]);
@@ -3561,6 +3680,243 @@ function choose(n) {
   if (S.pop && S.pop.anchor) requestAnimationFrame(() => { const el = document.querySelector(S.pop.anchor); if (el) el.scrollIntoView({ block: 'nearest' }); renderPop(); });
   try { localStorage.setItem('owl-mock-scen', n); } catch (e) { /* storage may be off */ }
 }
+
+// ================= Sprint 10 (richer-writing.md, proposed): the signature, the addresses, the formats =================
+// Each account's addresses (§3): its own, then the aliases found in Envoyés (mails Gmail wrote) or typed and checked.
+const W10A = {
+  work: [
+    { a: 'alex.martin@ondine.example', n: 'Alex Martin', own: true, on: true },
+    { a: 'contact@ondine.example', n: 'Ondine, studio web', on: true, found: 'trouvée dans Envoyés · 412 mails, le dernier le 27 nov.' },
+    { a: 'factures@ondine.example', n: 'Ondine, facturation', on: true, found: 'ajoutée à la main · vérifiée le 28 nov. par un mail à toi-même' },
+    { a: 'projets@ondine.example', n: 'Alex Martin', on: false, found: 'trouvée dans Envoyés · 3 mails, le dernier en mars 2024' }],
+  perso: [
+    { a: 'alex.martin@example.com', n: 'Alex Martin', own: true, on: true }]
+};
+const W = () => S.w10 || (S.w10 = { A: JSON.parse(JSON.stringify(W10A)), sig: { 'alex.martin@ondine.example': 'text', 'contact@ondine.example': 'contact', 'alex.martin@example.com': 'ptext' } });
+const w10multi = id => !!W().A[id] && W().A[id].filter(x => x.on).length > 1;
+const W10LOGO = s => `<svg width="${s}" height="${s}" viewBox="0 0 48 48" role="img" aria-label="Ondine" style="display:block"><rect width="48" height="48" rx="11" fill="#2F6FEB"/><path d="M8 20c5-6 9-6 13 0s8 6 13 0 6-4 6-4" fill="none" stroke="#9EC1FF" stroke-width="4.5" stroke-linecap="round"/><path d="M8 30c5-6 9-6 13 0s8 6 13 0 6-4 6-4" fill="none" stroke="#fff" stroke-width="4.5" stroke-linecap="round"/></svg>`;
+const W10HOLE = '<span class="w10hole">logo-ondine<br>.png</span>';
+const W10SIG = {
+  text: { kind: 'Texte', html: () => `<div>Alex Martin<br>Ondine, studio web · 01 23 45 67 89</div>`, plain: 'Alex Martin\nOndine, studio web · 01 23 45 67 89' },
+  gmail: { kind: 'HTML, repris de Gmail', html: (o = {}) => `<table class="w10t"><tr><td class="w10lg">${o.hole ? W10HOLE : W10LOGO(46)}</td><td><b>Alex Martin</b><br><span class="w10m">${o.alt ? 'Développeur' : 'Directeur technique'} · Ondine, studio web</span><br><a>ondine.example</a> · 01 23 45 67 89</td></tr></table>`, plain: 'Alex Martin\nDirecteur technique · Ondine, studio web\n[Ondine]\nondine.example <https://ondine.example>\n01 23 45 67 89' },
+  contact: { kind: 'Texte et image', html: () => `<div><b>L'équipe Ondine</b><br>Studio web à Nantes · <a>ondine.example</a></div><div class="w10img">${W10LOGO(36)}</div>`, plain: 'L\'équipe Ondine\nStudio web à Nantes · ondine.example <https://ondine.example>\n[Ondine]' },
+  pasted: { kind: 'HTML, collé', html: (o = {}) => `<div><b style="color:#2F6FEB">Alex Martin</b> — Ondine, studio web<br><span class="w10m">Studio web à Nantes</span><br><a>ondine.example/contact</a></div>${o.ban ? '<div class="w10ban">banniere.png · chez cdn.example, intégrée si tu la gardes</div>' : ''}`, plain: 'Alex Martin — Ondine, studio web\nStudio web à Nantes\nondine.example/contact <https://ondine.example/contact>' },
+  ptext: { kind: 'Texte', html: () => `<div>Alex</div>`, plain: 'Alex' }
+};
+// An address without its own signature takes the account's (choice 1, A).
+function w10sigOf(id, addr) {
+  const k = W().sig[addr]; if (k) return { k, own: true };
+  const main = W().A[id][0].a; return { k: W().sig[main] || 'text', own: false, from: main };
+}
+function w10M() { if (!S.modal || S.modal.type !== 'w10') { S.modal = { type: 'w10', id: 'work' }; } return S.modal; }
+function w10SheetHTML(M) {
+  const a = acct(M.id), st = `style="--acc:${a.color};--accBg:${a.color}22;--accLine:${a.color}"`;
+  const A = W().A[M.id], cur = M.addr || A[0].a, ent = A.find(x => x.a === cur), th = M.th || THEME;
+  const paper = (html, t = th) => `<div class="w10paper" data-th="${t}">${html}</div>`;
+  const ths = `<div class="seg w10th" role="group" aria-label="L'aperçu"><button type="button" data-act="w10th" data-k="light" aria-pressed="${th === 'light'}">Clair</button><button type="button" data-act="w10th" data-k="dark" aria-pressed="${th === 'dark'}">Sombre</button></div>`;
+  if (M.step === 'gmail') return `<div class="sheet acs w10" role="dialog" aria-label="Ta signature sur Gmail" ${st}>
+    <h2>Ta signature sur Gmail</h2>
+    <div class="w10src">${ic.check(16)}<span>Dans ton mail du ${M.alt ? 'lundi 12 octobre à Claire Dumas' : 'jeudi 26 novembre à Gérard Lenoir'}, écrit sur Gmail, de ${esc(cur)}.</span><button type="button" class="lk" data-act="w10alt">${M.alt ? 'La plus récente' : 'Une autre'}</button></div>
+    <div class="w10sgh"><span>Ce qui sera gardé</span>${ths}</div>
+    ${paper(W10SIG.gmail.html({ hole: true, alt: M.alt }))}
+    <div class="w10net">${ic.img(16)}<span><b>1 image chez googleusercontent.com</b> : logo-ondine.png, téléchargée une fois si tu la gardes, puis jointe à chaque mail.</span></div>
+    <div class="sb"><button type="button" class="btn" data-act="w10back">Annuler</button><button type="button" class="btn pri" data-act="w10keep">La garder</button></div></div>`;
+  if (M.step === 'html') return `<div class="sheet acs w10" role="dialog" aria-label="Coller du HTML" ${st}>
+    <h2>Coller du HTML</h2>
+    <pre class="w10code">${esc('<div><b style="color:#2F6FEB">Alex Martin</b> — Ondine, studio web<br>\n<span style="color:#6B7385">Studio web à Nantes</span><br>\n<a href="https://ondine.example/contact"')}<s>${esc(' onclick="track()"')}</s>${esc('>ondine.example/contact</a></div>\n')}<s>${esc('<script src="https://t.example/sig.js"><\/script>')}</s>\n<s>${esc('<form action="https://t.example/rdv"><input name="mail"></form>')}</s>\n${esc('<img src="https://cdn.example/banniere.png" alt="Ondine">')}</pre>
+    <div class="errline">${ic.warn(16)}<span><b>Retiré :</b> 1 script, 1 formulaire, 1 attribut onclick.</span></div>
+    <div class="w10net">${ic.img(16)}<span><b>1 image à distance</b> : banniere.png chez cdn.example.</span></div>
+    <div class="w10sgh"><span>Ce qui sera gardé</span>${ths}</div>
+    ${paper(W10SIG.pasted.html({ ban: true }))}
+    <div class="sb"><button type="button" class="btn left" data-act="w10back">Ouvrir un fichier…</button><button type="button" class="btn" data-act="w10back">Annuler</button><button type="button" class="btn" data-act="w10paste" data-k="0">Garder sans l'image</button><button type="button" class="btn pri" data-act="w10paste" data-k="1">Garder, image intégrée</button></div></div>`;
+  const facts = x => x.own ? '<em>ton adresse, par défaut</em>' : `<em>${esc(x.found)}</em>`;
+  const rows = A.map(x => `<div class="w10ad${x.a === cur ? ' on' : ''}"><button type="button" class="w10pick" data-act="w10addr" data-k="${x.a}" aria-pressed="${x.a === cur}"><b>${esc(x.n)}</b><span>${esc(x.a)}</span>${facts(x)}</button>${x.own ? '<span class="w10tag">De, par défaut</span>' : `<button type="button" class="w10sw" role="switch" aria-checked="${x.on}" data-act="w10on" data-k="${x.a}"><i></i>Dans De</button>`}</div>`).join('');
+  const sg = w10sigOf(M.id, cur), S10 = W10SIG[sg.k];
+  return `<div class="sheet acs w10" role="dialog" aria-label="Écrire depuis ${esc(a.name)}" ${st}>
+    <h2>Écrire depuis ${esc(a.name)}</h2>
+    <div class="choice"><span>Tes adresses</span><div class="w10ads">${rows}</div>
+      ${M.adding ? `<div class="w10addf"><input class="inp" value="devis@ondine.example" aria-label="L'adresse"><button type="button" class="btn pri" data-act="w10back">Vérifier en t'envoyant un mail</button></div>` : `<div><button type="button" class="btn sm ghost" data-act="w10add">${ic.plus ? ic.plus(13) : '+'}Ajouter une adresse…</button></div>`}</div>
+    <div class="fld"><label for="w10n">Nom affiché</label><input id="w10n" class="inp" value="${esc(ent.n)}"></div>
+    <div class="w10sg">
+      <div class="w10sgh"><span>Signature de ${esc(cur)}</span><span class="w10k">${sg.own ? S10.kind : 'la même que ' + esc(sg.from)}</span>${ths}</div>
+      ${paper(S10.html())}
+      <details class="w10plain"><summary>En texte brut</summary><pre>-- \n${esc(S10.plain)}</pre></details>
+      <div class="w10acts">${isG(a) ? `<button type="button" class="btn big" data-act="w10gm">${ic.reply(15).replace('<svg', '<svg style="transform:scaleX(-1)"')}Reprendre ta signature de Gmail</button>` : ''}<button type="button" class="btn" data-act="w10img">${ic.img(15)}Image…</button><button type="button" class="btn" data-act="w10html">HTML…</button>${sg.own && sg.k !== 'text' && sg.k !== 'ptext' ? '<button type="button" class="btn ghost" data-act="w10text">Revenir au texte</button>' : ''}</div>
+    </div>
+    <div class="sb"><button type="button" class="btn pri" data-act="w10close">Fermer</button></div></div>`;
+}
+// The composer: De among the account's addresses (§3.2), the bar (§4.3), the text, the signature's block (§2.6).
+function w10FromHTML(C, a) {
+  const A = W().A[C.acct].filter(x => x.on), f = A.find(x => x.a === C.from10) || A[0];
+  const chev = ic.chev(11).replace('<svg', '<svg style="transform:rotate(90deg)"');
+  return `<span class="fromwrap"><button type="button" class="fromsel w10fs" data-act="w10fromopen" aria-haspopup="menu" aria-expanded="${!!C.fromOpen}"><i style="background:${a.color}"></i>${esc(f.n)} <span>${esc(f.a)}</span>${chev}</button>${C.fromOpen ? `<span class="frommenu w10fm" role="menu"><em>Écrire depuis ${esc(a.name)}</em>${A.map(x => `<button type="button" role="menuitemradio" aria-checked="${x.a === f.a}" data-act="w10from" data-k="${x.a}"><b>${esc(x.n)}</b><span>${esc(x.a)}</span>${x.a === C.recv ? '<em class="w10rc">reçu ici</em>' : ''}</button>`).join('')}</span>` : ''}</span><span class="lock">part seulement de ${esc(a.name)}</span>`;
+}
+const W10I = {
+  ul: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="5" cy="7" r="1.3" fill="currentColor"/><circle cx="5" cy="12" r="1.3" fill="currentColor"/><circle cx="5" cy="17" r="1.3" fill="currentColor"/><path d="M10 7h10M10 12h10M10 17h10"/></svg>',
+  ol: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M10 7h10M10 12h10M10 17h10"/><text x="2.4" y="9.2" font-size="7" font-weight="800" fill="currentColor" stroke="none" font-family="sans-serif">1</text><text x="2.4" y="14.2" font-size="7" font-weight="800" fill="currentColor" stroke="none" font-family="sans-serif">2</text><text x="2.4" y="19.2" font-size="7" font-weight="800" fill="currentColor" stroke="none" font-family="sans-serif">3</text></svg>',
+  q: '<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M4 17.5V13c0-4 2-6.5 5.5-7.5l.7 1.6C8.3 8 7.4 9.4 7.3 11H10v6.5zm9.5 0V13c0-4 2-6.5 5.5-7.5l.7 1.6c-1.9.9-2.8 2.3-2.9 3.9h2.7v6.5z"/></svg>'
+};
+// The palette (§4.1): "Automatique", then five colours that read on Gmail's white page and on a dark reader alike.
+const W10PAL = [['auto', 'Automatique', ''], ['rouge', 'Rouge', '#E0382C'], ['orange', 'Orange', '#C45C00'], ['vert', 'Vert', '#1E8E3E'], ['bleu', 'Bleu', '#2F7BEA'], ['violet', 'Violet', '#A142F4']];
+const w10rgb = h => `rgb(${parseInt(h.slice(1, 3), 16)}, ${parseInt(h.slice(3, 5), 16)}, ${parseInt(h.slice(5, 7), 16)})`;
+function w10ColHTML(C) {
+  return `<span class="f10cw"><button type="button" class="f10b f10c" data-act="w10colopen" aria-haspopup="menu" aria-expanded="false" aria-label="Couleur du texte : automatique" title="Couleur du texte"${C.plain10 ? ' aria-disabled="true"' : ''}><span>A</span><i></i></button><span class="f10p" role="menu" aria-label="Couleur du texte" hidden>${W10PAL.map(([k, n, h]) => `<button type="button" class="f10pc" role="menuitemradio" aria-checked="${k === 'auto'}" data-act="w10col" data-k="${k}"><i${h ? ` style="background:${h}"` : ' class="au"'}></i>${n}</button>`).join('')}</span></span>`;
+}
+function w10color(k) {
+  const C = S.comp; if (!C || C.plain10 || !compEl) return;
+  const ed = compEl.querySelector('#crich'), h = (W10PAL.find(x => x[0] === k) || [])[2]; ed.focus();
+  if (h) { document.execCommand('styleWithCSS', false, true); document.execCommand('foreColor', false, h); document.execCommand('styleWithCSS', false, false); }
+  else { const n = w10node(), c = n && n.closest('#crich [style*="color"]'); if (c) c.replaceWith(...c.childNodes); }
+  const p = compEl.querySelector('.f10p'); if (p) p.hidden = true;
+  C.html = ed.innerHTML; C.text = ed.innerText; markSaving(); w10state();
+}
+function w10BodyHTML(C) {
+  const B = (k, lab, key, icon) => `<button type="button" class="f10b" data-act="w10fmt" data-k="${k}" aria-pressed="false" aria-label="${lab}" title="${lab} (${key})"${C.plain10 ? ' aria-disabled="true"' : ''}>${icon}</button>`;
+  return `<div class="f10" role="toolbar" aria-label="Mise en forme">${B('b', 'Gras', 'Ctrl+B', '<b>G</b>')}${B('i', 'Italique', 'Ctrl+I', '<i>I</i>')}${B('u', 'Souligné', 'Ctrl+U', '<u>S</u>')}${w10ColHTML(C)}<span class="f10s"></span>${B('ul', 'Liste à puces', 'Ctrl+Maj+8', W10I.ul)}${B('ol', 'Liste numérotée', 'Ctrl+Maj+7', W10I.ol)}<span class="f10s"></span>${B('a', 'Lien', 'Ctrl+K', ic.link(18))}${B('q', 'Citation', 'Ctrl+Maj+9', W10I.q)}<span class="f10x"></span><div class="f10m" role="radiogroup" aria-label="Ce mail"><button type="button" role="radio" data-act="w10plain" data-k="0" aria-checked="${!C.plain10}">Mise en forme</button><button type="button" role="radio" data-act="w10plain" data-k="1" aria-checked="${!!C.plain10}">Texte brut</button></div></div>
+    <div class="f10i" hidden></div>
+    ${C.phone10 ? `<div class="c-left w10ph">${ic.info(13)}<span>Modifié sur le téléphone à 9:12 : le surlignage n'est pas gardé ici, les couleurs prennent celles de la palette.</span></div>` : ''}
+    <div class="c-body"><div class="c-rich${C.plain10 ? ' p10' : ''}" id="crich" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Le message" spellcheck="false"></div></div>
+    ${w10SigBlock(C)}`;
+}
+function w10SigBlock(C) {
+  if (!W().A[C.acct]) return '';
+  if (C.nosig) return `<button type="button" class="w10back" data-act="w10nosig">Remettre la signature</button>`;
+  const addr = C.from10 || W().A[C.acct][0].a, sg = W10SIG[w10sigOf(C.acct, addr).k];
+  return `<div class="w10sb"><div class="w10sbh"><span>Signature</span><b>${esc(addr)}</b><button type="button" class="w10x" data-act="w10nosig" aria-label="Sans signature pour ce mail" title="Sans signature pour ce mail">${ic.x(13)}</button></div><div class="w10sbb">${C.plain10 ? `<pre>-- \n${esc(sg.plain)}</pre>` : sg.html()}</div></div>`;
+}
+// What "Texte brut" makes of the formats (§4.3): lists keep "- " or "1. ", quotes "> ", a link its address.
+function w10plainOf(html) {
+  const d = document.createElement('div'); d.innerHTML = html; const out = [];
+  const txt = n => [...n.childNodes].map(x => x.nodeType === 3 ? x.textContent : x.tagName === 'A' ? `${x.textContent} <${x.dataset.u || 'https://' + x.textContent}>` : x.tagName === 'BR' ? '' : txt(x)).join('');
+  [...d.children].forEach(b => {
+    if (b.tagName === 'UL' || b.tagName === 'OL') [...b.children].forEach((li, i) => out.push((b.tagName === 'UL' ? '- ' : (i + 1) + '. ') + txt(li)));
+    else if (b.tagName === 'BLOCKQUOTE') out.push('> ' + txt(b));
+    else out.push(txt(b));
+  });
+  return out.map(l => `<div>${l ? esc(l) : '<br>'}</div>`).join('');
+}
+function w10Wire(el, C) {
+  const ed = el.querySelector('#crich');
+  if (C.html == null) C.html = (C.text || '').split('\n').map(l => `<div>${l ? esc(l) : '<br>'}</div>`).join('') || '<div><br></div>';
+  ed.innerHTML = C.plain10 ? w10plainOf(C.html) : C.html;
+  ed.addEventListener('input', () => { if (!C.plain10) C.html = ed.innerHTML; C.text = ed.innerText; markSaving(); });
+  ed.addEventListener('keydown', e => {
+    const k = e.key.toLowerCase(), ctl = e.ctrlKey || e.metaKey;
+    if (ctl && e.key === 'Enter') { e.preventDefault(); send('ok'); }
+    else if (ctl && !e.shiftKey && ['b', 'i', 'u', 'k'].includes(k)) { e.preventDefault(); w10fmt({ b: 'b', i: 'i', u: 'u', k: 'a' }[k]); }
+    else if (ctl && e.shiftKey && ['Digit7', 'Digit8', 'Digit9'].includes(e.code)) { e.preventDefault(); w10fmt({ Digit7: 'ol', Digit8: 'ul', Digit9: 'q' }[e.code]); }
+  });
+  el.querySelector('.f10').addEventListener('mousedown', e => { if (e.target.closest('.f10b, .f10pc')) e.preventDefault(); });
+  return el;
+}
+function w10node() { const s = getSelection(); if (!s.rangeCount) return null; const n = s.anchorNode; return n && (n.nodeType === 3 ? n.parentElement : n); }
+function w10state() {
+  if (!S || !R10() || !compEl || !S.comp) return;
+  const ed = compEl.querySelector('#crich'), n = w10node(); if (!ed || !n || !ed.contains(n)) return;
+  const st = { b: document.queryCommandState('bold'), i: document.queryCommandState('italic'), u: !!n.closest('#crich u'), ul: !!n.closest('ul'), ol: !!n.closest('ol'), a: !!n.closest('a'), q: !!n.closest('blockquote') };
+  compEl.querySelectorAll('.f10b[data-k]').forEach(b => b.setAttribute('aria-pressed', String(!!st[b.dataset.k] && !S.comp.plain10)));
+  const ce = n.closest('#crich [style*="color"]'), pk = (ce && W10PAL.find(x => x[2] && w10rgb(x[2]) === getComputedStyle(ce).color)) || W10PAL[0], cb = compEl.querySelector('.f10c');
+  if (cb) { cb.querySelector('i').style.background = pk[2]; cb.setAttribute('aria-label', 'Couleur du texte : ' + pk[1].toLowerCase()); }
+  compEl.querySelectorAll('.f10pc').forEach(b => b.setAttribute('aria-checked', String(b.dataset.k === pk[0])));
+  const inf = compEl.querySelector('.f10i'), a = n.closest('a');
+  if (inf && !compEl.querySelector('.f10l')) { inf.hidden = !a; if (a) inf.innerHTML = fr(`${ic.link(14)}<b>${esc(a.dataset.u || 'https://' + a.textContent)}</b><button type="button" class="lk">Modifier</button><button type="button" class="lk">Retirer le lien</button>`); }
+}
+document.addEventListener('selectionchange', w10state);
+function w10fmt(k) {
+  const C = S.comp; if (!C || C.plain10 || !compEl) return;
+  const ed = compEl.querySelector('#crich'); ed.focus();
+  if (k === 'a') { w10link(); return; }
+  if (k === 'b') document.execCommand('bold'); else if (k === 'i') document.execCommand('italic'); else if (k === 'u') document.execCommand('underline');
+  else if (k === 'ul') document.execCommand('insertUnorderedList'); else if (k === 'ol') document.execCommand('insertOrderedList');
+  else if (k === 'q') { const n = w10node(); document.execCommand('formatBlock', false, n && n.closest('blockquote') ? 'div' : 'blockquote'); }
+  C.html = ed.innerHTML; C.text = ed.innerText; markSaving(); w10state();
+}
+// Ctrl+K: the words chosen stay marked while the address is typed under the bar.
+function w10link(url = 'https://') {
+  const s = getSelection(); if (!s.rangeCount || s.isCollapsed) return;
+  const r = s.getRangeAt(0), sp = document.createElement('span'); sp.className = 'f10sel';
+  try { r.surroundContents(sp); } catch (e) { return; }
+  const words = sp.textContent;
+  const f = document.createElement('div'); f.className = 'f10l';
+  f.innerHTML = fr(`<label for="f10u">Adresse du lien</label><input id="f10u" value="${esc(url)}"><button type="button" class="btn sm pri" data-act="w10linkok">Lier</button><span>sur « ${esc(words)} »</span>`);
+  const inf = compEl.querySelector('.f10i'); inf.hidden = true; inf.after(f);
+  const i = f.querySelector('input'); i.focus(); i.selectionStart = i.selectionEnd = i.value.length;
+  i.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); W10ACT.w10linkok(); } });
+}
+function w10selWords(words) {
+  const ed = compEl && compEl.querySelector('#crich'); if (!ed) return;
+  const w = document.createTreeWalker(ed, NodeFilter.SHOW_TEXT); let t;
+  while ((t = w.nextNode())) { const i = t.textContent.indexOf(words); if (i >= 0) { ed.focus(); const r = document.createRange(); r.setStart(t, i); r.setEnd(t, i + words.length); const s = getSelection(); s.removeAllRanges(); s.addRange(r); return; } }
+}
+function w10caret(sel) {
+  const ed = compEl && compEl.querySelector('#crich'), n = ed && ed.querySelector(sel); if (!n) return;
+  ed.focus(); const t = n.firstChild || n, r = document.createRange(); r.setStart(t, Math.min(3, (t.textContent || '').length)); r.collapse(true);
+  const s = getSelection(); s.removeAllRanges(); s.addRange(r); w10state();
+}
+const W10ACT = {
+  w10open: t => { S.modal = { type: 'w10', id: t.dataset.id }; renderModal(); },
+  w10close: () => { S.modal = null; renderModal(); },
+  w10addr: t => { const M = w10M(); M.addr = t.dataset.k; M.adding = false; renderModal(); },
+  w10on: t => { const M = w10M(), x = W().A[M.id].find(y => y.a === t.dataset.k); x.on = !x.on; renderModal(); },
+  w10add: () => { w10M().adding = true; renderModal(); },
+  w10th: t => { w10M().th = t.dataset.k; renderModal(); },
+  w10gm: () => { const M = w10M(); M.step = 'gmail'; M.alt = false; renderModal(); },
+  w10alt: () => { const M = w10M(); M.alt = !M.alt; renderModal(); },
+  w10keep: () => { const M = w10M(); W().sig[M.addr || W().A[M.id][0].a] = 'gmail'; M.step = null; renderModal(); },
+  w10html: () => { w10M().step = 'html'; renderModal(); },
+  w10paste: () => { const M = w10M(); W().sig[M.addr || W().A[M.id][0].a] = 'pasted'; M.step = null; renderModal(); },
+  w10img: () => {},
+  w10text: () => { const M = w10M(); W().sig[M.addr || W().A[M.id][0].a] = M.id === 'perso' ? 'ptext' : 'text'; renderModal(); },
+  w10back: () => { const M = w10M(); M.step = null; M.adding = false; renderModal(); },
+  w10fromopen: () => { const C = S.comp; if (!C) return; C.fromOpen = !C.fromOpen; C.html = compEl ? compEl.querySelector('#crich').innerHTML : C.html; compEl = null; renderMain(); if (C.fromOpen) later(40, () => compEl && compEl.scrollIntoView({ block: 'start' })); },
+  w10from: t => { const C = S.comp; if (!C) return; C.from10 = t.dataset.k; C.fromOpen = false; C.html = compEl.querySelector('#crich').innerHTML; compEl = null; renderMain(); markSaving(); },
+  w10fmt: t => w10fmt(t.dataset.k),
+  w10colopen: () => { const p = compEl && compEl.querySelector('.f10p'), b = compEl && compEl.querySelector('.f10c'); if (!p || S.comp.plain10) return; p.hidden = !p.hidden; b.setAttribute('aria-expanded', String(!p.hidden)); },
+  w10col: t => w10color(t.dataset.k),
+  w10plain: t => { const C = S.comp; if (!C) return; const ed = compEl && compEl.querySelector('#crich'); if (ed && !C.plain10) C.html = ed.innerHTML; C.plain10 = t.dataset.k === '1'; compEl = null; renderMain(); },
+  w10nosig: () => { const C = S.comp; if (!C) return; C.html = compEl ? compEl.querySelector('#crich').innerHTML : C.html; C.nosig = !C.nosig; compEl = null; renderMain(); },
+  w10linkok: () => {
+    const f = compEl && compEl.querySelector('.f10l'), sp = compEl && compEl.querySelector('.f10sel'); if (!f || !sp) return;
+    const u = f.querySelector('input').value, a = document.createElement('a'); a.dataset.u = u; a.textContent = sp.textContent; sp.replaceWith(a); f.remove();
+    const C = S.comp, ed = compEl.querySelector('#crich'); C.html = ed.innerHTML; C.text = ed.innerText; markSaving(); w10caret('a');
+  }
+};
+// The scenarios' setups.
+const W10TXT = `<div>Bonjour Gérard,</div><div><br></div><div>Voici le planning de la refonte, <b>validé ce matin</b> avec l'équipe :</div><ul><li>maquettes : semaine du 7 décembre</li><li>recette : <i>du 4 au 15 janvier</i></li><li>mise en ligne : <span style="color:#E0382C">le 18 janvier</span></li></ul><div>Le détail est sur <a data-u="https://ondine.example/projets/refonte">le tableau du projet</a>.</div><blockquote>Le délai de huit semaines tient-il si nous validons la v2 lundi ?</blockquote><div>Oui, il tient, <u>si la v2 est validée lundi</u>.</div><div><br></div><div>Alex</div>`;
+function w10new(o = {}) {
+  S.modal = null; renderModal(); if (S.comp) closeComposer(); S.acct = 'work'; S.sel = null;
+  S.comp = newComp(null, Object.assign({ mode: 'new', acct: 'work', to: ['Gérard Lenoir'], subj: 'Planning de la refonte', html: W10TXT }, o));
+  renderAll(); focusComposer();
+}
+function w10reply() {
+  S.modal = null; renderModal();
+  const c = cv('w1'); if (c.thread) c.thread[c.thread.length - 1].to = 'contact@ondine.example';
+  openConv('w1', { keep: true }); if (S.comp) closeComposer();
+  S.comp = newComp(c, { from10: 'contact@ondine.example', recv: 'contact@ondine.example', html: '<div>Bonjour Gérard,</div><div><br></div><div>Oui, le délai de huit semaines tient si la v2 est validée lundi. Pour le paiement, 30 % à la commande nous conviennent.</div><div><br></div><div>Bonne journée,</div>' });
+  renderAll(); focusComposer();
+}
+sc(42, 'Ta signature de Gmail', 'Ta signature est déjà sur Gmail : hocus-owl la reprend du dernier mail que Gmail a envoyé pour toi, avec son logo, et te la montre avant de la garder. Rien n\'est téléchargé avant « La garder », et seulement l\'image nommée ; ensuite, le logo part dans chaque mail, jamais comme un lien à charger. Un HTML collé est nettoyé, et ce qui en est retiré est dit avant de le garder. L\'aperçu se voit en clair et en sombre, et en texte brut. Une signature par adresse.',
+  () => { S.acct = 'work'; W(); S.modal = { type: 'w10', id: 'work' }; },
+  [['Régler l\'écriture de Travail', () => { S.modal = { type: 'w10', id: 'work' }; renderModal(); }],
+   ['Reprendre ta signature de Gmail', () => { const M = w10M(); M.step = 'gmail'; renderModal(); }],
+   ['La garder', () => { W10ACT.w10keep(); }],
+   ['L\'aperçu en sombre', () => { const M = w10M(); W().sig['alex.martin@ondine.example'] = 'gmail'; M.step = null; M.th = 'dark'; renderModal(); }],
+   ['Coller du HTML', () => { const M = w10M(); M.step = 'html'; renderModal(); }],
+   ['Un nouveau message', () => { W().sig['alex.martin@ondine.example'] = 'gmail'; w10new({ to: ['Claire Dumas'], subj: 'Atelier de lancement', html: '<div>Bonjour Claire,</div><div><br></div><div>Je te propose l\'atelier de lancement mardi à 10 h, dans nos locaux.</div><div><br></div>' }); }]]);
+sc(43, 'Écrire depuis une autre adresse', 'Gérard a écrit à contact@ondine.example, une adresse que Gmail envoie pour toi : ta réponse part de là, avec son nom et sa signature. De ne propose que les adresses de Travail, celles que Gmail a déjà envoyées (trouvées dans Envoyés) et celles que tu as ajoutées et vérifiées ; jamais celle d\'un autre compte. Changer De change la signature. Seules les adresses chez Google sont proposées : Gmail cesse d\'envoyer depuis les autres fournisseurs en janvier 2027.',
+  () => { S.acct = 'work'; W().sig['alex.martin@ondine.example'] = 'gmail'; const c = cv('w1'); if (c.thread) c.thread[c.thread.length - 1].to = 'contact@ondine.example'; openConv('w1', { keep: true }); },
+  [['Les adresses de Travail', () => { S.modal = { type: 'w10', id: 'work', addr: 'contact@ondine.example' }; renderModal(); }],
+   ['Répondre à Gérard', () => w10reply()],
+   ['Choisir De', () => { if (!S.comp) w10reply(); W10ACT.w10fromopen(); }],
+   ['Depuis alex.martin@', () => { if (!S.comp) w10reply(); W10ACT.w10from({ dataset: { k: 'alex.martin@ondine.example' } }); }]]);
+sc(44, 'Mettre en forme', 'Gras, italique, souligné, une couleur, deux listes, un lien, une citation : la barre les montre, remplis de la couleur du compte là où est le curseur, et les raccourcis sont ceux de Gmail. Cinq couleurs, choisies pour se lire sur la page blanche de Gmail comme sur un lecteur sombre ; « Automatique » laisse celle du lecteur. Le mail part en HTML, avec une partie en texte qui dit la même chose (les listes en tirets, les liens avec leur adresse, sans couleur). « Texte brut » vaut pour ce mail. Un brouillon changé sur le téléphone dit ce qui n\'a pas été gardé.',
+  () => { W(); w10new(); },
+  [['Le gras, au curseur', () => { if (!S.comp) w10new(); w10caret('b'); }],
+   ['Une liste, en italique', () => { if (!S.comp) w10new(); w10caret('li i'); }],
+   ['Une couleur, la palette', () => { if (!S.comp) w10new(); w10caret('li span[style]'); W10ACT.w10colopen(); }],
+   ['Un lien (Ctrl+K)', () => { if (!S.comp) w10new(); w10selWords('planning de la refonte'); w10link('https://ondine.example/projets/refonte'); }],
+   ['Texte brut', () => { if (!S.comp) w10new(); W10ACT.w10plain({ dataset: { k: '1' } }); }],
+   ['Changé sur le téléphone', () => { w10new({ phone10: true, html: W10TXT.replace('<div>Alex</div>', '<div>Je t\'appelle demain pour la recette.</div><div><br></div><div>Alex</div>') }); }]]);
 
 // ================= clicks =================
 const ACT = {
@@ -3792,6 +4148,7 @@ function toggleCheck(id, range) {
   } else S.checked.has(id) ? S.checked.delete(id) : S.checked.add(id);
   lastCheck = id; renderMain();
 }
+Object.assign(ACT, W10ACT);
 document.addEventListener('click', e => {
   const t = e.target.closest('[data-act]');
   if (S.pop && !e.target.closest('.pop') && !(t && ['why', 'later', 'batch'].includes(t.dataset.act))) { S.pop = null; renderPop(); }
@@ -3902,7 +4259,7 @@ if (SC[+LH.get('s')]) start = +LH.get('s');
 // hidden), so a screenshot holds the whole window
 if (LH.has('desk')) document.body.classList.add('deskonly');
 choose(SC[start] ? start : 1);
-if (['s5', 's6', 's7', 's8', 's9', 'full'].includes(LH.get('v'))) setView(LH.get('v'));
+if (['s5', 's6', 's7', 's8', 's9', 's10', 'full'].includes(LH.get('v'))) setView(LH.get('v'));
 if (LH.has('rm')) setRM(true);
 if (LH.get('m') && MARKS[LH.get('m')]) { MARKV = LH.get('m'); renderAll(); }
 if (LH.get('p') === 'owl') { OWLP = true; renderOwlPage(); }
