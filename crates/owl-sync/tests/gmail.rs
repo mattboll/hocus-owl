@@ -36,6 +36,7 @@ use tokio::sync::{mpsc, watch};
 use crate::bench::{DAY, T0, account, assert_windows_under, count, db, eventually};
 
 mod daily;
+mod drafts;
 mod gestures;
 mod sending;
 

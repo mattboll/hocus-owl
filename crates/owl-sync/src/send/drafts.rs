@@ -20,7 +20,7 @@
 
 use std::num::NonZeroU32;
 
-use owl_imap::{Delta, Fetched, Flag, GestureSession, Item, Kind, ReadSession};
+use owl_imap::{Delta, Fetched, Flag, GestureSession, Item, Kind, Label, ReadSession};
 use owl_store::{
     Base, DraftError, DraftFields, Elsewhere, KeptHere, Lineage, Person, Record, RecordState,
     Upload,
@@ -43,6 +43,9 @@ struct Entry {
     references: Vec<String>,
     /// `\Flagged`: a star.
     flagged: bool,
+    /// Gmail's labels of the user's own (the system's, `\Draft`,
+    /// `\Important`…, left out).
+    labels: Vec<String>,
 }
 
 /// Drafts as read: its messages, and its UIDVALIDITY.
@@ -117,7 +120,7 @@ impl<S: Storage> Sender<'_, S> {
             ]),
         ];
         if server.gmail {
-            items.extend([Item::GmMsgId, Item::GmThrId]);
+            items.extend([Item::GmMsgId, Item::GmThrId, Item::GmLabels]);
         }
         let fetched = session
             .read()
@@ -405,11 +408,12 @@ impl<S: Storage> Sender<'_, S> {
         Ok(())
     }
 
-    /// The star the versions going to the Trash carried, added to the one
-    /// kept (SYNC-13): a star given on the phone is not lost with the
-    /// version it was given to. Only added, never taken. Gmail's labels are
-    /// not carried yet: the bench's Gmail layer stores them from All Mail
-    /// only, so that path could not be tried.
+    /// The star and Gmail's labels the versions going to the Trash
+    /// carried, added to the one kept (SYNC-13): a star or a label given on
+    /// the phone is not lost with the version it was given to. Only added,
+    /// never taken. The labels' path is tried on the Gmail test account
+    /// (`gmail::drafts::`): the bench's Gmail layer stores labels from All
+    /// Mail only.
     async fn carry_marks(
         &self,
         session: &mut GestureSession,
@@ -426,6 +430,19 @@ impl<S: Storage> Sender<'_, S> {
         if star {
             session
                 .uid_store(&[kept], &Delta::AddFlags(vec![Flag::Flagged]), None)
+                .await
+                .map_err(|e| self.stop(failure(e, None), true))?;
+        }
+        let mut labels: Vec<Label> = Vec::new();
+        for name in leaving.iter().flat_map(|e| &e.labels) {
+            let label = Label::Named(name.clone());
+            if !had.is_some_and(|e| e.labels.contains(name)) && !labels.contains(&label) {
+                labels.push(label);
+            }
+        }
+        if !labels.is_empty() {
+            session
+                .uid_store(&[kept], &Delta::AddLabels(labels), None)
                 .await
                 .map_err(|e| self.stop(failure(e, None), true))?;
         }
@@ -548,6 +565,13 @@ fn entry(f: &Fetched) -> Entry {
         uid: f.uid,
         draft: flag("\\Draft"),
         flagged: flag("\\Flagged"),
+        labels: f
+            .gm_labels
+            .iter()
+            .flatten()
+            .filter(|l| !l.starts_with('\\'))
+            .cloned()
+            .collect(),
         gm_msgid: f.gm_msgid,
         gm_thrid: f.gm_thrid,
         message_id: ids("Message-ID").into_iter().next(),

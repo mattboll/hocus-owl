@@ -4584,6 +4584,7 @@ name = "owl-sync"
 version = "0.1.0"
 dependencies = [
  "chrono",
+ "mail-parser",
  "owl-apart",
  "owl-bench",
  "owl-compose",
@@ -4599,6 +4600,7 @@ dependencies = [
  "owl-sync",
  "owl-types",
  "owl-words",
+ "png 0.18.1",
  "rcgen",
  "rusqlite",
  "rustix 1.1.6",

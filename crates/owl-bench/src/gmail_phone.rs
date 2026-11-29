@@ -145,10 +145,15 @@ impl GmailPhone {
 
     /// Appends `mail` to INBOX.
     pub async fn append(&mut self, mail: &[u8]) {
+        self.append_to("INBOX", "", mail).await;
+    }
+
+    /// Appends `mail` to `mailbox` (its name on the wire) with `flags`,
+    /// written as IMAP does (`(\Draft) `), or none when empty.
+    pub async fn append_to(&mut self, mailbox: &str, flags: &str, mail: &[u8]) {
         let tag = self.raw.tag();
-        self.raw
-            .write(format!("{tag} APPEND INBOX {{{}}}\r\n", mail.len()).as_bytes())
-            .await;
+        let line = format!("{tag} APPEND \"{mailbox}\" {flags}{{{}}}\r\n", mail.len());
+        self.raw.write(line.as_bytes()).await;
         let go = self.raw.line().await;
         assert!(go.starts_with('+'), "APPEND: {go}");
         let mut bytes = mail.to_vec();
@@ -156,6 +161,34 @@ impl GmailPhone {
         self.raw.write(&bytes).await;
         let (_, done) = self.raw.tagged(&tag).await;
         assert!(done.starts_with("OK"), "APPEND: {done}");
+    }
+
+    /// The message `message_id` of `from` moved to `to` (names on the
+    /// wire), as the phone does with a draft it replaced: Gmail's own
+    /// move, nothing expunged by us.
+    pub async fn move_to(&mut self, from: &str, message_id: &str, to: &str) {
+        let (_, done) = self.raw.command(&format!("SELECT \"{from}\"")).await;
+        assert!(done.starts_with("OK"), "SELECT: {done}");
+        let uid = self.uid_of(message_id).await;
+        let (_, done) = self.raw.command(&format!("UID MOVE {uid} \"{to}\"")).await;
+        assert!(done.starts_with("OK"), "MOVE: {done}");
+        let (_, done) = self.raw.command("UNSELECT").await;
+        assert!(done.starts_with("OK"), "UNSELECT: {done}");
+    }
+
+    /// The UID of the message `message_id` in the mailbox selected.
+    async fn uid_of(&mut self, message_id: &str) -> String {
+        let (found, done) = self
+            .raw
+            .command(&format!("UID SEARCH HEADER Message-ID \"{message_id}\""))
+            .await;
+        assert!(done.starts_with("OK"), "SEARCH: {done}");
+        found
+            .iter()
+            .find_map(|l| l.strip_prefix("* SEARCH "))
+            .and_then(|uids| uids.split_whitespace().next())
+            .unwrap_or_else(|| panic!("the mail is not there: {found:?}"))
+            .to_owned()
     }
 
     /// The test label set on the message `message_id`, in All Mail.
@@ -178,17 +211,7 @@ impl GmailPhone {
             .command(&format!("SELECT \"{}\"", self.all_mail))
             .await;
         assert!(done.starts_with("OK"), "SELECT: {done}");
-        let (found, done) = self
-            .raw
-            .command(&format!("UID SEARCH HEADER Message-ID \"{message_id}\""))
-            .await;
-        assert!(done.starts_with("OK"), "SEARCH: {done}");
-        let uid = found
-            .iter()
-            .find_map(|l| l.strip_prefix("* SEARCH "))
-            .and_then(|uids| uids.split_whitespace().next())
-            .unwrap_or_else(|| panic!("the appended mail is not in All Mail: {found:?}"))
-            .to_owned();
+        let uid = self.uid_of(message_id).await;
         let (_, done) = self.raw.command(&format!("UID STORE {uid} {change}")).await;
         assert!(done.starts_with("OK"), "STORE: {done}");
         let (_, done) = self.raw.command("UNSELECT").await;
