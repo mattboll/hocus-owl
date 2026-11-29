@@ -47,6 +47,8 @@ pub enum Flag {
     Seen,
     /// `$Important` (RFC 8457): the mark, on a plain server.
     Important,
+    /// `\Flagged`: a star, carried to a draft's version in Drafts only.
+    Flagged,
 }
 
 impl Flag {
@@ -54,6 +56,7 @@ impl Flag {
         match self {
             Flag::Seen => "\\Seen",
             Flag::Important => "$Important",
+            Flag::Flagged => "\\Flagged",
         }
     }
 }

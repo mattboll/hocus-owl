@@ -259,7 +259,7 @@ impl State {
             }
             "UID STORE" => {
                 let store = Store::read(&mut args).ok_or(refuse("an unreadable STORE"))?;
-                if let Some(uids) = store.check(rules).map_err(refuse)? {
+                if let Some(uids) = store.check(rules, selected).map_err(refuse)? {
                     self.deleted = Some(uids);
                 }
             }
@@ -468,7 +468,7 @@ impl Store {
 
     /// Whether the rules let it go: `Some(uids)` when it marks them
     /// `\Deleted`, the first half of a move without MOVE.
-    fn check(&self, rules: &Rules) -> Result<Option<String>, &'static str> {
+    fn check(&self, rules: &Rules, selected: Option<&str>) -> Result<Option<String>, &'static str> {
         match self.item {
             Item::AddFlags | Item::RemoveFlags => {
                 if self.list.iter().any(|v| v.is_flag("\\Deleted")) {
@@ -484,9 +484,14 @@ impl Store {
                         Err("\\Deleted outside a move without MOVE")
                     };
                 }
+                // A star carried to the draft's version kept (SYNC-13): added
+                // in Drafts only, never taken away.
+                let in_drafts = self.item == Item::AddFlags
+                    && selected.is_some_and(|s| rules.drafts.as_deref() == Some(s));
                 for value in &self.list {
-                    let ok =
-                        value.is_flag("\\Seen") || (!rules.gmail && value.is_flag("$Important"));
+                    let ok = value.is_flag("\\Seen")
+                        || (!rules.gmail && value.is_flag("$Important"))
+                        || (in_drafts && value.is_flag("\\Flagged"));
                     if !ok {
                         return Err("a flag gestures do not set");
                     }

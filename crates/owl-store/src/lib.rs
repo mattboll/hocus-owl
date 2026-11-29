@@ -39,8 +39,9 @@ pub use copy::{
 pub use drafts::{
     BIG, BIG_EVERY, Base, DAY_BYTES, Draft, DraftAttachment, DraftAttachmentId, DraftCreated,
     DraftError, DraftFields, DraftRecorded, DraftRef, DraftRow, DraftServer, DraftVersion,
-    Elsewhere, Gone, IDLE, Keep, KeptHere, MAX_TEXT, NewDraft, NewSend, NewVersion, OtherVersion,
-    OutboxEntry, OutboxMoved, ServerLimits, ServerVersion, StuckSend, StuckSends, Unsent, Upload,
+    Elsewhere, Gone, IDLE, Keep, KeptHere, Lineage, MAX_TEXT, NewDraft, NewSend, NewVersion,
+    OtherVersion, OutboxEntry, OutboxMoved, STOPPED, ServerLimits, ServerVersion, StuckSend,
+    StuckSends, Unsent, Upload,
 };
 pub use error::{OpenError, PutError, ReadError, StoreError};
 pub use faults::Step;

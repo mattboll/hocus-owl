@@ -57,6 +57,7 @@ pub(crate) fn fast() -> Schedule {
         deferred_for: ms(6_000),
         check_every: ms(300),
         check_for: ms(2_000),
+        drafts_every: ms(600),
     }
 }
 

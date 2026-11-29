@@ -104,6 +104,10 @@ pub struct Schedule {
     pub check_every: Duration,
     /// …and, perhaps sent, is not found after this long.
     pub check_for: Duration,
+    /// An open draft's base is read in Drafts this often, so that the
+    /// phone's version is taken without waiting for an upload (writing.md
+    /// section 4).
+    pub drafts_every: Duration,
 }
 
 impl Default for Schedule {
@@ -131,6 +135,7 @@ impl Default for Schedule {
             deferred_for: Duration::from_secs(24 * 60 * MIN),
             check_every: Duration::from_secs(30),
             check_for: Duration::from_secs(5 * MIN),
+            drafts_every: Duration::from_secs(MIN),
         }
     }
 }
@@ -731,7 +736,8 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
             self.watch(&shared),
             self.monitor(&shared),
             self.later(&shared),
-            self.posting(&shared)
+            self.posting(&shared),
+            self.watching_drafts(&shared)
         );
         tracing::info!("sync stopped");
     }

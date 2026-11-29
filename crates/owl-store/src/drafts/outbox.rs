@@ -380,7 +380,7 @@ fn state_of(db: &Connection, entry: OutboxId) -> Result<(OutboxState, DraftId), 
 
 /// Moves `entry` to `to` in `tx`, and its copy to `copy` when given, each
 /// along its graph; the state it was in.
-fn move_in(
+pub(super) fn move_in(
     tx: &Transaction<'_>,
     entry: OutboxId,
     to: OutboxState,
