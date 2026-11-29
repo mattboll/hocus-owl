@@ -68,6 +68,10 @@ pub struct DraftFields {
     pub bcc: Vec<Person>,
     pub subject: String,
     pub text: String,
+    /// The From address's signature goes under the text, as a block
+    /// (richer-writing.md section 2.6); `false` once the user left it out
+    /// of this mail.
+    pub signed: bool,
 }
 
 /// A draft as it is created.
@@ -483,9 +487,9 @@ impl Store {
             "INSERT INTO drafts (origin, mode, conversation_gm_thrid, conversation_root,
                                  answered_gm_msgid, answered_message_id, from_name, from_address,
                                  to_list, cc_list, bcc_list, subject, text, in_reply_to,
-                                 reference_list, state, created_at, saved_at)
+                                 reference_list, state, created_at, saved_at, signed)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16,
-                     ?17, ?17)",
+                     ?17, ?17, ?18)",
             params![
                 who.actor.to_string(),
                 new.mode.as_str(),
@@ -504,6 +508,7 @@ impl Store {
                 json(&new.references)?,
                 state.as_str(),
                 at_now,
+                f.signed,
             ],
         )
         .map_err(err("writing a draft"))?;
@@ -1036,10 +1041,11 @@ fn write_fields(
             "UPDATE drafts
              SET to_list = ?2, cc_list = ?3, bcc_list = ?4, subject = ?5, text = ?6,
                  saved_at = ?7, changed_since_base = 1,
-                 edited_by_user = edited_by_user OR (?8 AND origin LIKE 'agent:%')
+                 edited_by_user = edited_by_user OR (?8 AND origin LIKE 'agent:%'),
+                 signed = ?9
              WHERE id = ?1
                AND (to_list IS NOT ?2 OR cc_list IS NOT ?3 OR bcc_list IS NOT ?4
-                    OR subject IS NOT ?5 OR text IS NOT ?6)",
+                    OR subject IS NOT ?5 OR text IS NOT ?6 OR signed IS NOT ?9)",
             params![
                 draft.0,
                 json(&fields.to)?,
@@ -1049,6 +1055,7 @@ fn write_fields(
                 fields.text,
                 now(),
                 by_user,
+                fields.signed,
             ],
         )
         .map_err(StoreError::sqlite("saving a draft"))?;

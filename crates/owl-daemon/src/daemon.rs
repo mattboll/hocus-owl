@@ -1342,6 +1342,40 @@ impl Handler for Link {
                 };
                 crate::drafts::draft_attach_bytes(daemon, peer, &account, piece).await
             }
+            Request::FindGmailSignature {
+                account,
+                address,
+                skip,
+            } => {
+                crate::signatures::find_gmail_signature(daemon, peer, &account, address, skip).await
+            }
+            Request::SignatureBytes {
+                account,
+                staged,
+                piece,
+                last,
+            } => {
+                crate::signatures::signature_bytes(daemon, peer, &account, staged, piece, last)
+                    .await
+            }
+            Request::SetSignature {
+                account,
+                address,
+                html,
+                html_staged,
+                images,
+            } => {
+                crate::signatures::set_signature(
+                    daemon,
+                    peer,
+                    &account,
+                    address,
+                    html,
+                    html_staged,
+                    images,
+                )
+                .await
+            }
             Request::CreateDraft {
                 account,
                 conversation,

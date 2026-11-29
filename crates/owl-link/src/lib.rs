@@ -12,6 +12,7 @@ pub mod message;
 mod names;
 pub mod reading;
 pub mod server;
+pub mod signatures;
 pub mod window;
 
 pub use client::{CallError, Client, LinkError};
@@ -39,6 +40,10 @@ pub use reading::{
     SetApartListAnswer, SetApartListed, Stub, TextCut, WholeMessage,
 };
 pub use server::{Handler, Peer, Server};
+pub use signatures::{
+    FoundSignature, GmailSignatureAnswer, SignatureImageFrom, SignatureImageLine,
+    SignatureKeptAnswer, SignatureRemote, SignatureRemoved,
+};
 pub use window::{
     AccountSettings, DamagedAnswer, DesktopAccount, DesktopAccountsAnswer, DoneAnswer,
     FetchNowAnswer, FoundBy, FoundServer, FoundSmtp, GoogleKind, ReportAnswer, ShowAnswer,

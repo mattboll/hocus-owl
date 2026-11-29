@@ -891,6 +891,9 @@ add_cc = "Add a recipient in copy"
 add_bcc = "Add a recipient in blind copy"
 # At the end of the To line: shows the Cc and Bcc lines.
 cc_bcc = "Cc Bcc"
+signature = "Signature"
+signature_none = "No signature for this mail"
+signature_back = "Put the signature back"
 # The editor, empty; and its name for screen readers.
 text = "Your message"
 text_named = "The message"

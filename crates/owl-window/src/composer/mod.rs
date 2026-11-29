@@ -243,6 +243,8 @@ pub struct Quote {
 
 #[derive(Debug, Clone)]
 pub enum Msg {
+    /// ✕ on the signature's block, or "Remettre la signature".
+    Signed,
     /// The composer opens on `Open`; one already open closes first, its
     /// draft kept.
     Open(Open),
@@ -434,6 +436,11 @@ pub struct Draft {
     cc_bcc: bool,
     pub subject: String,
     content: text_editor::Content,
+    /// The From address's signature goes under the text, as a block; ✕
+    /// leaves it out of this mail (richer-writing.md section 2.6).
+    pub signed: bool,
+    /// That signature, as its plain part carries it; empty for none.
+    pub signature: String,
     history: History,
     pub attachments: Vec<DraftFile>,
     pub quote: Option<Quote>,
@@ -756,6 +763,8 @@ impl Composing {
             typed: Default::default(),
             subject: fields.subject,
             content: text_editor::Content::with_text(&fields.text),
+            signed: fields.signed,
+            signature: answer.signature,
             history: History::default(),
             attachments: answer.attachments,
             quote: None,
@@ -1055,6 +1064,10 @@ impl Composer {
                 draft.subject = subject;
                 draft.changed()
             }
+            Msg::Signed => {
+                draft.signed = !draft.signed;
+                draft.changed()
+            }
             Msg::Quote => {
                 draft.quote_open = !draft.quote_open;
                 Task::none()
@@ -1346,6 +1359,7 @@ impl Draft {
             bcc: self.recipients[2].clone(),
             subject: self.subject.clone(),
             text: self.text(),
+            signed: self.signed,
         }
     }
 

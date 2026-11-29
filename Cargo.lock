@@ -4541,6 +4541,7 @@ dependencies = [
  "owl-imap",
  "owl-mime",
  "owl-query",
+ "owl-sanitize",
  "owl-secrets",
  "owl-smtp",
  "owl-store",

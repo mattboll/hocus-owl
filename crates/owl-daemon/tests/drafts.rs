@@ -835,8 +835,9 @@ async fn a_send_held_cancelled_then_sent_once_with_its_events_in_order() {
     assert_eq!(set["settings"]["display_name"], "Ada Lovelace", "{set}");
     assert_eq!(set["settings"]["signature"], "Ada\nLovelace & Co", "{set}");
 
-    // Répondre: the signature under the text to type, once; saved, then
-    // opened again as it was left.
+    // Répondre: the signature a block under the text (richer-writing.md
+    // section 2.6), not in it; saved, then opened again as it was left,
+    // never signed twice (CONT-36).
     let (_, lunch) = message(&bench, "three-1@example.com");
     let opened = window
         .draft_open(
@@ -849,12 +850,23 @@ async fn a_send_held_cancelled_then_sent_once_with_its_events_in_order() {
         )
         .await
         .unwrap();
-    assert_eq!(opened.fields.text, "\n\n-- \nAda\nLovelace & Co");
+    assert_eq!(
+        (
+            opened.fields.text.as_str(),
+            opened.fields.signed,
+            opened.signature.as_str()
+        ),
+        ("", true, "Ada\nLovelace & Co")
+    );
     let draft = DraftId(opened.draft);
     let d = draft.0;
-    let typed = format!("Le point de la semaine.{}", opened.fields.text);
+    let typed = "Le point de la semaine.".to_owned();
+    let signed = DraftFieldsLine {
+        signed: true,
+        ..fields(BOB, "Compte rendu", &typed)
+    };
     window
-        .draft_save(account.clone(), draft, fields(BOB, "Compte rendu", &typed))
+        .draft_save(account.clone(), draft, signed)
         .await
         .unwrap();
     let again = window
@@ -869,8 +881,12 @@ async fn a_send_held_cancelled_then_sent_once_with_its_events_in_order() {
         .await
         .unwrap();
     assert_eq!(
-        (again.created, again.fields.text.as_str()),
-        (false, typed.as_str())
+        (
+            again.created,
+            again.fields.text.as_str(),
+            again.fields.signed
+        ),
+        (false, typed.as_str(), true)
     );
     said_until(&window, &mut said, |s| {
         s.contains(&Said::Draft(d, DraftState::Open))
@@ -1003,6 +1019,20 @@ async fn a_send_held_cancelled_then_sent_once_with_its_events_in_order() {
         shown.find("lunch on Friday").unwrap(),
     );
     assert!(typed_at < signed_at && signed_at < quoted_at, "{shown}");
+    // The HTML part: Gmail's signature block once, before the quote.
+    let html = owl_mime::display(&received[0].bytes)
+        .and_then(|d| d.html)
+        .expect("an HTML part");
+    assert_eq!(
+        html.matches("class=\"gmail_signature\"").count(),
+        1,
+        "{html}"
+    );
+    let (signed_at, quoted_at) = (
+        html.find("gmail_signature").unwrap(),
+        html.find("gmail_quote").unwrap(),
+    );
+    assert!(signed_at < quoted_at, "{html}");
     assert!(
         !proxy.commands().iter().any(|c| c.verb == "APPEND"),
         "an APPEND on Gmail"

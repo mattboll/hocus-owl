@@ -27,6 +27,7 @@ mod reader;
 mod reading;
 mod rescan;
 pub mod schema;
+mod signatures;
 mod store;
 mod threads;
 
@@ -75,6 +76,7 @@ pub use reading::{
     MAX_ATTACHMENTS, MessageRead, Person, Summary,
 };
 pub use rescan::{RescanAt, RescanPage, ToRecheck};
+pub use signatures::{KeptSignature, SIGNATURE_HTML, read_signature, signature_dir};
 pub use store::{
     Address, AddressRole, AttachmentId, Checked, Content, DEFAULT_RESERVE, DateSource, Fetch,
     NewAttachment, NewMessage, Options, Parsed, Pause, PendingAttachment, Put, Recovered,

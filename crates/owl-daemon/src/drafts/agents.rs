@@ -64,11 +64,108 @@ impl std::fmt::Debug for Staged {
     }
 }
 
+/// A piece given, as [`Staged::add`] takes it.
+pub(crate) struct Given<'a> {
+    pub name: String,
+    pub mime_type: String,
+    /// The file's number from its first piece's answer on.
+    pub number: Option<u64>,
+    pub last: bool,
+    /// The file's bytes at most, and the words when it is over.
+    pub most: u64,
+    pub too_large: &'a str,
+}
+
 impl Staged {
     /// Those of a connection gone, or kept too long, forgotten.
     fn sweep(&mut self) {
         self.files
             .retain(|_, f| !f.peer.is_gone() && f.at.elapsed() < STAGED_FOR);
+    }
+
+    /// A piece of a file this connection gives: the file's number and its
+    /// bytes so far. A file is given in pieces of at most [`PIECE`]
+    /// bytes, its first piece starting it.
+    pub(crate) fn add(
+        &mut self,
+        peer: &Peer,
+        account: &AccountId,
+        given: Given<'_>,
+        bytes: &[u8],
+    ) -> Result<(u64, u64), Problem> {
+        self.sweep();
+        let held: u64 = self
+            .files
+            .values()
+            .filter(|f| f.peer.same(peer))
+            .map(|f| f.bytes.len() as u64)
+            .sum();
+        if held + bytes.len() as u64 > MOST_STAGED {
+            return Err(Problem::new(
+                code::TOO_LARGE,
+                "Too many files waiting: use those given first.",
+            ));
+        }
+        let number = match given.number {
+            Some(number) => {
+                let ongoing = self.files.get(&number).is_some_and(|f| {
+                    f.peer.same(peer)
+                        && &f.account == account
+                        && !f.complete
+                        && f.name == given.name
+                });
+                if !ongoing {
+                    return Err(bad(format!(
+                        "No file {number} is being given on this connection: start it again."
+                    )));
+                }
+                number
+            }
+            None => {
+                self.next += 1;
+                let number = self.next;
+                self.files.insert(
+                    number,
+                    StagedFile {
+                        peer: peer.clone(),
+                        account: account.clone(),
+                        name: given.name,
+                        mime_type: given.mime_type,
+                        bytes: Vec::new(),
+                        complete: false,
+                        at: Instant::now(),
+                    },
+                );
+                number
+            }
+        };
+        let Some(file) = self.files.get_mut(&number) else {
+            return Err(bad("The file was forgotten meanwhile: give it again."));
+        };
+        if (file.bytes.len() + bytes.len()) as u64 > given.most {
+            self.files.remove(&number);
+            return Err(Problem::new(code::TOO_LARGE, given.too_large));
+        }
+        file.bytes.extend_from_slice(bytes);
+        file.complete = given.last;
+        file.at = Instant::now();
+        Ok((number, file.bytes.len() as u64))
+    }
+
+    /// A file given whole on this connection, for this account, taken.
+    pub(crate) fn take(
+        &mut self,
+        peer: &Peer,
+        account: &AccountId,
+        number: u64,
+    ) -> Option<(String, String, Vec<u8>)> {
+        self.sweep();
+        let ours = self
+            .files
+            .get(&number)
+            .is_some_and(|f| f.peer.same(peer) && &f.account == account && f.complete);
+        let file = ours.then(|| self.files.remove(&number)).flatten()?;
+        Some((file.name, file.mime_type, file.bytes))
     }
 }
 
@@ -133,64 +230,19 @@ pub(crate) async fn draft_attach_bytes(
         .mime_type
         .filter(|t| is_mime_type(t))
         .unwrap_or_else(|| mime_type_of(&name).to_owned());
-    let mut staged = daemon.staged.lock().unwrap_or_else(|e| e.into_inner());
-    staged.sweep();
-    let held: u64 = staged
-        .files
-        .values()
-        .filter(|f| f.peer.same(peer))
-        .map(|f| f.bytes.len() as u64)
-        .sum();
-    if held + bytes.len() as u64 > MOST_STAGED {
-        return Err(Problem::new(
-            code::TOO_LARGE,
-            "Too many files waiting: create or update the draft with those given first.",
-        ));
-    }
-    let number = match piece.staged {
-        Some(number) => {
-            let ongoing = staged.files.get(&number).is_some_and(|f| {
-                f.peer.same(peer) && &f.account == id && !f.complete && f.name == name
-            });
-            if !ongoing {
-                return Err(bad(format!(
-                    "No file {number} is being given on this connection: start it again."
-                )));
-            }
-            number
-        }
-        None => {
-            staged.next += 1;
-            let number = staged.next;
-            staged.files.insert(
-                number,
-                StagedFile {
-                    peer: peer.clone(),
-                    account: id.clone(),
-                    name,
-                    mime_type,
-                    bytes: Vec::new(),
-                    complete: false,
-                    at: Instant::now(),
-                },
-            );
-            number
-        }
+    let given = Given {
+        name,
+        mime_type,
+        number: piece.staged,
+        last: piece.last,
+        most: MOST_GIVEN,
+        too_large: "This file weighs more than 10 MB: a bigger file is the user's to attach.",
     };
-    let Some(file) = staged.files.get_mut(&number) else {
-        return Err(bad("The file was forgotten meanwhile: give it again."));
-    };
-    if (file.bytes.len() + bytes.len()) as u64 > MOST_GIVEN {
-        staged.files.remove(&number);
-        return Err(Problem::new(
-            code::TOO_LARGE,
-            "This file weighs more than 10 MB: a bigger file is the user's to attach.",
-        ));
-    }
-    file.bytes.extend_from_slice(&bytes);
-    file.complete = piece.last;
-    file.at = Instant::now();
-    let size = file.bytes.len() as u64;
+    let (number, size) = daemon
+        .staged
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .add(peer, id, given, &bytes)?;
     answer(StagedAnswer {
         staged: number,
         size,
@@ -248,22 +300,21 @@ async fn gather(
     for attachment in named {
         match *attachment {
             AgentAttachment::Staged { staged } => {
-                let mut held = daemon.staged.lock().unwrap_or_else(|e| e.into_inner());
-                held.sweep();
-                let ours = held
-                    .files
-                    .get(&staged)
-                    .is_some_and(|f| f.peer.same(peer) && &f.account == id && f.complete);
-                let file = ours.then(|| held.files.remove(&staged)).flatten();
+                let file = daemon
+                    .staged
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .take(peer, id, staged);
                 let Some(file) = file else {
                     return Err(bad(format!(
                         "No file {staged} was given whole on this connection: give it again."
                     )));
                 };
+                let (name, mime_type, bytes) = file;
                 files.push(File {
-                    name: file.name,
-                    mime_type: file.mime_type,
-                    bytes: file.bytes,
+                    name,
+                    mime_type,
+                    bytes,
                 });
             }
             AgentAttachment::Mail { attachment } => {
@@ -470,13 +521,16 @@ pub(crate) async fn create_draft(
                     bcc: Vec::new(),
                     subject: asked.subject.unwrap_or_default(),
                     text: String::new(),
+                    signed: false,
                 },
                 in_reply_to: None,
                 references: Vec::new(),
             },
         };
-        new.fields.text =
-            owl_compose::signed(owl_compose::unsigned(&asked.text, &signature), &signature);
+        // The signature goes as a block under the text, once: an agent's
+        // text that ends with it has it taken out.
+        new.fields.text = owl_compose::unsigned(&asked.text, &signature).to_owned();
+        new.fields.signed = super::has_signature(store.dir(), &new.from.address, &signature);
         let sizes = files.iter().map(|f| f.bytes.len() as u64);
         fits(store, &name, service, weight(&new.fields.text, sizes))?;
         let created = {
@@ -570,8 +624,8 @@ pub(crate) async fn update_draft(
             fields.subject = subject;
         }
         if let Some(text) = &asked.text {
-            // The text read back holds the signature already: once.
-            fields.text = owl_compose::signed(owl_compose::unsigned(text, &signature), &signature);
+            // The signature is a block under the text: once.
+            fields.text = owl_compose::unsigned(text, &signature).to_owned();
         }
         let sizes: Vec<u64> = match &files {
             Some(files) => files.iter().map(|f| f.bytes.len() as u64).collect(),

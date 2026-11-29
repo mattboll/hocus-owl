@@ -20,7 +20,7 @@ pub(crate) const LOOKED_AT: u32 = 200;
 pub(crate) const MAX_IMAGES: usize = 3;
 /// The images of a signature together, in bytes.
 pub(crate) const MAX_IMAGES_BYTES: usize = 1024 * 1024;
-const HTML: &str = "signature.html";
+const HTML: &str = owl_store::SIGNATURE_HTML;
 
 /// What was found in a mail Gmail sent: shown, nothing kept before "La
 /// garder" (section 2.2).
@@ -150,9 +150,7 @@ pub(crate) enum Refused {
 /// Where an address's signature is kept: the account's folder,
 /// `signatures/<address>/`.
 pub(crate) fn dir(account_dir: &Path, address: &str) -> PathBuf {
-    account_dir
-        .join("signatures")
-        .join(address.trim().to_lowercase().replace(['/', '\\'], "_"))
+    owl_store::signature_dir(account_dir, address)
 }
 
 /// Keeps `cleaned` (a [`clean::clean`]'s HTML) with `images`, each the
@@ -174,6 +172,7 @@ pub(crate) fn keep(
                 .iter()
                 .find(|(s, _)| *s == src)
                 .map(|(_, b)| b.clone())
+                .or_else(|| kept_image(dir, &src))
         };
         if let Some(bytes) = bytes
             && !images.iter().any(|(s, _)| *s == src)
@@ -224,6 +223,16 @@ pub(crate) fn keep(
     Ok(clean::plain(&html))
 }
 
+/// An image the signature kept already names (`cid:<hash>.<ext>`), when
+/// it is kept again with a change around it.
+fn kept_image(dir: &Path, src: &str) -> Option<Vec<u8>> {
+    let file = src.strip_prefix("cid:")?;
+    if file.contains(['/', '\\']) || file.starts_with('.') {
+        return None;
+    }
+    fs::read(dir.join(file)).ok()
+}
+
 /// Back to a text signature: the HTML and its images go.
 pub(crate) fn forget(dir: &Path) -> io::Result<()> {
     match fs::remove_dir_all(dir) {
@@ -236,26 +245,16 @@ pub(crate) fn forget(dir: &Path) -> io::Result<()> {
 /// its images, with `text` (the configuration's plain-text version);
 /// `text` alone when no HTML is kept.
 pub(crate) fn load(dir: &Path, text: &str) -> Signature {
-    let Ok(html) = fs::read_to_string(dir.join(HTML)) else {
+    let Some(kept) = owl_store::read_signature(dir, &clean::image_sources) else {
         return Signature::plain(text);
     };
     let mut images = Vec::new();
-    for src in clean::image_sources(&html) {
-        let Some(file) = src.strip_prefix("cid:") else {
-            continue;
-        };
-        // Our own names only: a hash and an extension, nothing to climb.
-        if file.contains(['/', '\\']) || file.starts_with('.') {
-            continue;
-        }
-        let Ok(bytes) = fs::read(dir.join(file)) else {
-            continue;
-        };
+    for (file, bytes) in kept.images {
         let Some(mime) = image_type(&bytes) else {
             continue;
         };
         images.push(SignatureImage {
-            reference: file.to_owned(),
+            reference: file,
             name: format!("signature-{}.{}", images.len() + 1, extension(mime)),
             mime_type: mime.to_owned(),
             bytes,
@@ -263,26 +262,9 @@ pub(crate) fn load(dir: &Path, text: &str) -> Signature {
     }
     Signature {
         text: text.to_owned(),
-        html: Some(html),
+        html: Some(kept.html),
         images,
     }
-}
-
-/// Until the composer shows the signature as a block (section 2.6), the
-/// plain one [`owl_compose::signed`] put under a draft's text is taken
-/// out of it when the message is built and sent as the address's block,
-/// with its HTML and images when it has some. A signature the user took
-/// out of the text, or changed, stays as typed: nothing is added.
-pub(crate) fn sign(draft: &mut owl_compose::Draft, account_dir: &Path, plain: &str) {
-    if plain.trim().is_empty() {
-        return;
-    }
-    let text = owl_compose::unsigned(&draft.text, plain);
-    if text.len() == draft.text.len() {
-        return;
-    }
-    draft.text = text.to_owned();
-    draft.signature = Some(load(&dir(account_dir, &draft.from.address), plain));
 }
 
 /// A temporary file, `fsync`, `rename`, then the folder's `fsync`: as
@@ -296,5 +278,8 @@ fn write_whole(dir: &Path, name: &str, bytes: &[u8]) -> io::Result<()> {
     File::open(dir)?.sync_all()
 }
 
+mod requests;
 #[cfg(test)]
 mod tests;
+
+pub(crate) use requests::{find_gmail_signature, set_signature, signature_bytes};

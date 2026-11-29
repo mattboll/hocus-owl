@@ -35,7 +35,7 @@ mod agents;
 use crate::reading::{person, utc};
 use crate::writer::Writer;
 pub(crate) use agents::{
-    Creating, Piece, Staged, Updating, create_draft, draft_attach_bytes, update_draft,
+    Creating, Given, PIECE, Piece, Staged, Updating, create_draft, draft_attach_bytes, update_draft,
 };
 
 const AGENTS_NO: &str = "Agents prepare drafts with create_draft and update_draft only: the \
@@ -75,6 +75,26 @@ struct Account {
     /// A plain account's submission server is set (`smtp`).
     submits: bool,
     me: Vec<String>,
+}
+
+/// Whether an address has a signature to put under a new draft: a text
+/// in the configuration, or one kept with an image or HTML.
+pub(crate) fn has_signature(account_dir: &Path, address: &str, plain: &str) -> bool {
+    !plain.trim().is_empty()
+        || crate::signatures::dir(account_dir, address)
+            .join(owl_store::SIGNATURE_HTML)
+            .is_file()
+}
+
+/// The configuration's plain-text signature of an account, empty when
+/// it has none or is gone.
+pub(crate) fn plain_signature(daemon: &Arc<Daemon>, id: &AccountId) -> String {
+    read(&daemon.config)
+        .accounts
+        .iter()
+        .find(|a| &a.id == id)
+        .map(|a| a.signature.clone())
+        .unwrap_or_default()
 }
 
 fn account(daemon: &Arc<Daemon>, id: &AccountId) -> Result<Account, Problem> {
@@ -209,6 +229,7 @@ fn draft_answer(draft: Draft, created: bool) -> DraftAnswer {
             bcc: people(draft.fields.bcc),
             subject: draft.fields.subject,
             text: draft.fields.text,
+            signed: draft.fields.signed,
         },
         attachments: draft.attachments.into_iter().map(file).collect(),
         conversation: draft.conversation,
@@ -216,6 +237,7 @@ fn draft_answer(draft: Draft, created: bool) -> DraftAnswer {
         saved_at: utc(draft.saved_at),
         left_out: Vec::new(),
         why: Vec::new(),
+        signature: String::new(),
     }
 }
 
@@ -307,7 +329,9 @@ pub(crate) async fn draft_open(
             None => Vec::new(),
         };
         // Only here, on a draft made: one opened again is as it was left.
-        new.draft.fields.text = owl_compose::signed(&new.draft.fields.text, &signature);
+        // The signature is a block under the text (richer-writing.md
+        // section 2.6), added when the message is built.
+        new.draft.fields.signed = has_signature(store.dir(), &new.draft.from.address, &signature);
         let created = store
             .create_draft(
                 &who,
@@ -340,6 +364,10 @@ pub(crate) async fn draft_open(
         Ok(answer)
     })
     .await?;
+    let opened = DraftAnswer {
+        signature: plain_signature(daemon, id),
+        ..opened
+    };
     answer(opened)
 }
 
@@ -360,6 +388,7 @@ fn from_link(link: &owl_compose::Mailto) -> DraftFields {
         bcc: Vec::new(),
         subject: link.subject.clone(),
         text: link.body.clone(),
+        signed: false,
     }
 }
 
@@ -503,6 +532,7 @@ fn resolve(
                 bcc: people(composed.bcc),
                 subject: composed.subject,
                 text: composed.text,
+                signed: false,
             },
             in_reply_to: composed.in_reply_to,
             references: composed.references,
@@ -551,6 +581,7 @@ pub(crate) async fn draft_save(
         bcc: store_people(fields.bcc),
         subject: fields.subject,
         text: fields.text,
+        signed: fields.signed,
     };
     let saved = on_store(&account, move |store| {
         store
@@ -738,6 +769,7 @@ pub(crate) async fn draft_choose(
     )?;
     let account = account(daemon, id)?;
     let name = account.name.clone();
+    let signature = account.signature.clone();
     let lang = crate::gestures::account_lang(&account.writer).await;
     let chosen = on_store(&account, move |store| {
         let done = match choice {
@@ -749,7 +781,7 @@ pub(crate) async fn draft_choose(
         };
         done.map_err(|e| problem(&name, e))?;
         if !matches!(choice, DraftChoice::KeepTheirs | DraftChoice::LeaveGone) {
-            record_upload(store, &name, draft, lang)?;
+            record_upload(store, &name, draft, lang, &signature)?;
         }
         Ok(saved(&kept(store, &name, draft)?))
     })
@@ -843,8 +875,7 @@ fn enqueue(
             },
         ));
     }
-    let mut composed = composed(store, name, &draft, lang)?;
-    crate::signatures::sign(&mut composed, store.dir(), signature);
+    let composed = composed(store, name, &draft, lang, signature)?;
     let from = composed.from.clone();
     let service = match provider {
         Provider::Gmail => "Gmail",
@@ -890,12 +921,16 @@ fn enqueue(
 }
 
 /// The draft as `owl-compose` builds it: its files read from the store,
-/// a reply's or a forward's quote from the message answered as it is now.
+/// a reply's or a forward's quote from the message answered as it is now,
+/// and, when the draft is signed, its From address's signature as a block
+/// (`plain` the configuration's text, its HTML and images from the
+/// account's folder).
 fn composed(
     store: &mut Store,
     name: &str,
     draft: &Draft,
     lang: Lang,
+    plain: &str,
 ) -> Result<owl_compose::Draft, Problem> {
     let mut attachments = Vec::with_capacity(draft.attachments.len());
     for a in &draft.attachments {
@@ -927,7 +962,10 @@ fn composed(
         bcc: mailboxes(&draft.fields.bcc),
         subject: draft.fields.subject.clone(),
         text: draft.fields.text.clone(),
-        signature: None,
+        signature: draft.fields.signed.then(|| {
+            let dir = crate::signatures::dir(store.dir(), &draft.from.address);
+            crate::signatures::load(&dir, plain)
+        }),
         quote,
         in_reply_to: draft.in_reply_to.clone(),
         references: draft.references.clone(),
@@ -948,12 +986,13 @@ pub(crate) fn record_upload(
     name: &str,
     id: DraftId,
     lang: Lang,
+    signature: &str,
 ) -> Result<Option<owl_store::RecordId>, Problem> {
     let draft = kept(store, name, id)?;
     if !matches!(draft.state, DraftState::Open | DraftState::Closed) {
         return Ok(None);
     }
-    let mut composed = composed(store, name, &draft, lang)?;
+    let mut composed = composed(store, name, &draft, lang, signature)?;
     if draft.mode == DraftMode::New {
         let versions = store.versions(id).map_err(|e| store_problem(name, e))?;
         composed.references = versions

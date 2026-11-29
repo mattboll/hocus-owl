@@ -245,6 +245,28 @@ the plain part carries (2.6).
 - The bench: sent to the bench's SMTP and opened in our reader: the
   logo shows, and the reader's namespace makes no request.
 
+### 2.9 As built
+
+- **The link's 1 MiB line** (decided 2026-11-29): the 1 MB image limit
+  stays. "Image…" names the chosen file's path in `set_signature`
+  (`images: [{src, path}]`), read by the background process as
+  `draft_attach` reads one: window connections only, never MCP. What
+  else does not fit in a line (pasted HTML holding its images inline, an
+  image the window fetched on "La garder") goes in 512 KiB pieces by
+  `signature_bytes`, as an agent's attachment does (`draft_attach_bytes`,
+  #113), and `set_signature` names it (`html_staged`, `images: [{src,
+  staged}]`). `find_gmail_signature`'s answer carries the found block's
+  images as `data:`; a block whose images do not fit in the answer's
+  line (over about 700 KB of images) is refused in words.
+- **The block in the composer**: a draft's `signed` flag (store schema
+  v16, `DraftFieldsLine.signed`, `false` once ✕ is pressed); its text
+  never holds the signature. The message gets the From address's block
+  when it is built, sent or uploaded to the server's Drafts; a version
+  read back from the server finds its block by Gmail's class (outside
+  quotes), sets `signed` and drops the plain part's `-- ` tail. Agents'
+  drafts are signed the same way; an agent echoing the signature under
+  its text has it taken out.
+
 ## 3. Gmail's send-as aliases (#103)
 
 ### 3.1 How hocus-owl learns them

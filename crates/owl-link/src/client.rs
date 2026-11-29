@@ -319,6 +319,59 @@ impl Client {
         self.typed(Request::DraftClose { account, draft }).await
     }
 
+    /// "Reprendre ta signature de Gmail".
+    pub async fn find_gmail_signature(
+        &self,
+        account: AccountId,
+        address: &str,
+        skip: usize,
+    ) -> Result<crate::GmailSignatureAnswer, CallError> {
+        self.typed(Request::FindGmailSignature {
+            account,
+            address: address.to_owned(),
+            skip,
+        })
+        .await
+    }
+
+    /// A piece of a signature's HTML or image; `staged` from the first
+    /// piece's answer on.
+    pub async fn signature_bytes(
+        &self,
+        account: AccountId,
+        staged: Option<u64>,
+        piece: String,
+        last: bool,
+    ) -> Result<crate::StagedAnswer, CallError> {
+        self.typed(Request::SignatureBytes {
+            account,
+            staged,
+            piece,
+            last,
+        })
+        .await
+    }
+
+    /// Keeps an address's signature; `html` and `html_staged` both `None`:
+    /// back to text.
+    pub async fn set_signature(
+        &self,
+        account: AccountId,
+        address: &str,
+        html: Option<String>,
+        html_staged: Option<u64>,
+        images: Vec<crate::SignatureImageLine>,
+    ) -> Result<crate::SignatureKeptAnswer, CallError> {
+        self.typed(Request::SetSignature {
+            account,
+            address: address.to_owned(),
+            html,
+            html_staged,
+            images,
+        })
+        .await
+    }
+
     /// A piece of an agent's file for its draft; `staged` from the first
     /// piece's answer on.
     pub async fn draft_attach_bytes(

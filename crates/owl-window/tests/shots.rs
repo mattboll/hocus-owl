@@ -4163,6 +4163,7 @@ async fn drafts_on_the_server() {
                     bcc: Vec::new(),
                     subject: subject.clone(),
                     text: theirs.clone(),
+                    signed: false,
                 },
                 saved_at: at("2026-11-26T07:49:00Z"),
                 words: theirs.split_whitespace().count() as u32,
