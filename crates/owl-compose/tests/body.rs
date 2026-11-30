@@ -21,7 +21,6 @@ fn cont_40_a_long_paragraph_goes_whole_and_the_quote_is_marked() {
         date: paris(2026, 11, 26, 8, 31),
         text: "Bonjour,\n\n> Ce que tu disais\n>> et avant\nFin".to_owned(),
         html: None,
-        loaded_images: vec![],
     });
     let built = build(&d);
     assert_seven_bit_and_short(&built.bytes);
@@ -101,7 +100,6 @@ fn mixed_around_the_text_related_around_its_html() {
             .unwrap(),
         text: "Logo".to_owned(),
         html: Some("<p><img src=\"cid:logo@client.example\" alt=\"Logo\"></p>".to_owned()),
-        loaded_images: vec![],
     });
     let built = build(&d);
     assert_seven_bit_and_short(&built.bytes);

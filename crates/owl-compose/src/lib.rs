@@ -162,11 +162,9 @@ pub struct Quote {
     pub text: String,
     /// Its HTML when it had some: quoted through the reader's sanitizer
     /// in the HTML part (CONT-33). Without, the HTML part quotes `text`.
+    /// Its remote images become their `alt` text (CONT-34), loaded in
+    /// the reader or not.
     pub html: Option<String>,
-    /// The remote images the user loaded in the reader, by URL: these
-    /// stay in the quote as their URL; every other becomes its `alt` text
-    /// (CONT-34).
-    pub loaded_images: Vec<String>,
 }
 
 /// Everything the message is made of.

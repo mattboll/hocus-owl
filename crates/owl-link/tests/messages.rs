@@ -442,8 +442,6 @@ fn every_server_line_reads_back() {
             draft: 12,
             state: DraftState::Open,
             saved_at: "2026-11-23T08:52:00Z".to_owned(),
-            on_server_at: None,
-            base_changed: true,
             words: None,
             kept_here: Some(owl_link::KeptHere::Day),
             elsewhere_at: None,

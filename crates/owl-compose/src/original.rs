@@ -64,7 +64,6 @@ impl Read<'_> {
             date: self.date,
             text: self.text.clone(),
             html: self.html.clone(),
-            loaded_images: vec![],
         }
     }
 }

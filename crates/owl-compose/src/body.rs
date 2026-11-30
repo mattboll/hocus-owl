@@ -74,7 +74,7 @@ pub(crate) fn bodies(
             plain.push_str("\n\n");
         }
         let inner = match &q.html {
-            Some(raw) => quote::sanitize(raw, &q.loaded_images, &draft.inline),
+            Some(raw) => quote::sanitize(raw, &draft.inline),
             None => text_html(quoted),
         };
         html.push_str("<br>");

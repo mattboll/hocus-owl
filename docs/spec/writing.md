@@ -342,9 +342,9 @@ empty; the lines that say why came in Sprint 10, #150: `Replied::why`):
   `application/pkcs7-mime`) goes whole as `<Subject>.eml`, without a
   quote. Parts keep their names as the reader reads them (CONT-22); one
   without a name stays without.
-- The remote images the user loaded in the reader are the caller's to
-  add to the quote (`Quote::loaded_images`); the window picks the message
-  answered.
+- The remote images of the original become their `alt` text in the
+  quote, loaded in the reader or not (section 12's `draft_open`); the
+  window picks the message answered.
 
 ## 4. Drafts
 
@@ -1030,7 +1030,7 @@ Protocol 1: additions only.
 | `send {account, draft}` | the outbox record; **refused on any connection but `window`** |
 | `outbox {account, entry, do: cancel\|resend\|keep_as_draft\|reopen}` | Annuler, Renvoyer, Garder en brouillon, Rouvrir en brouillon |
 | `set_account` | gains `display_name`, `signature`, `smtp` |
-| event `draft {account, draft, state, saved_at, on_server_at, base_changed, words}` | the foot's line, the rows' chips, a conflict |
+| event `draft {account, draft, state, saved_at, words}` | the foot's line, the rows' chips, a conflict (as built: the window reads where the draft stands on the server from the store) |
 | event `outbox {account, entry, state, hold_ms, words}` | the bar and Boîte d'envoi |
 
 `undo` (Sprint 2's) covers `discard_draft`, an agent's `create_draft`

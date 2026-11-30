@@ -50,7 +50,6 @@ fn a_logo_goes_in_related_under_a_new_content_id() {
             .unwrap(),
         text: "Le devis ?".to_owned(),
         html: None,
-        loaded_images: vec![],
     });
     let first = build(&d);
     assert_seven_bit_and_short(&first.bytes);

@@ -127,11 +127,9 @@ fn who(people: &[Mailbox]) -> (String, String) {
     (text.join(", "), html.join(", "))
 }
 
-/// The original's HTML, cleaned for quoting. `loaded` are the remote
-/// images the user loaded; `inline`, the parts the message carries, whose
-/// `cid:` images stay.
-pub(crate) fn sanitize(raw: &str, loaded: &[String], inline: &[Inline]) -> String {
-    let loaded: HashSet<String> = loaded.iter().map(|u| u.trim().to_owned()).collect();
+/// The original's HTML, cleaned for quoting: no remote image (CONT-34);
+/// `inline` are the parts the message carries, whose `cid:` images stay.
+pub(crate) fn sanitize(raw: &str, inline: &[Inline]) -> String {
     let carried: HashSet<String> = inline
         .iter()
         .map(|p| {
@@ -152,9 +150,7 @@ pub(crate) fn sanitize(raw: &str, loaded: &[String], inline: &[Inline]) -> Strin
                 (!kept.is_empty()).then_some(Cow::Owned(kept))
             }
             ("img", "src") => {
-                let keep = if lv.starts_with("http:") || lv.starts_with("https:") {
-                    loaded.contains(v)
-                } else if let Some(cid) = lv.strip_prefix("cid:") {
+                let keep = if let Some(cid) = lv.strip_prefix("cid:") {
                     carried.contains(cid)
                 } else {
                     lv.starts_with("data:image/") && !lv.starts_with("data:image/svg")

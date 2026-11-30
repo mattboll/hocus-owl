@@ -31,7 +31,6 @@ fn reply(lang: Lang) -> String {
         date: paris(2026, 11, 26, 8, 31),
         text: "X\nVoici le compte rendu.".to_owned(),
         html: Some(ORIGINAL.to_owned()),
-        loaded_images: vec!["https://cdn.example/photo.jpg".to_owned()],
     });
     let built = build(&d);
     assert_seven_bit_and_short(&built.bytes);
@@ -73,14 +72,10 @@ fn cont_33_34_the_quote_takes_nothing_over_and_fetches_nothing() {
     );
     assert!(html.contains("type=\"cite\">"), "{html}");
     assert!(html.ends_with("</blockquote></div>"), "{html}");
-    // What was kept: the text, its colour, the image the user loaded, a
-    // web link; the others' text.
+    // What was kept: the text, its colour, a web link; the images' text.
     assert!(html.contains("style=\"color:red\">X</div>"), "{html}");
     assert!(html.contains("Voici le <b>compte rendu</b>."), "{html}");
-    assert!(
-        html.contains("<img src=\"https://cdn.example/photo.jpg\" alt=\"La photo\">"),
-        "{html}"
-    );
+    assert!(!html.contains("cdn.example") && html.contains("La photo"), "{html}");
     assert!(html.contains("pixel"), "{html}");
     assert!(html.contains("<a href=\"https://site.example/\""), "{html}");
     assert!(
