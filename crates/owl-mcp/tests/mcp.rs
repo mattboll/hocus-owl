@@ -563,13 +563,15 @@ async fn an_upgrade_ends_a_wait_and_the_next_call_reads_the_new_process() {
     let asked = Instant::now();
     let waiting = mcp.call("wait_for_changes", json!({"cursor": cursor, "timeout": 60}));
     let upgrade = async {
-        tokio::time::sleep(Duration::from_millis(300)).await;
+        // The wait begun on the old process, not a call that comes after
+        // it ended (a call then is answered "not running").
+        mcp.logged("waiting for changes").await;
         bench
             .sandbox
             .replace("hocus-owl-daemon", &owl_bench::ours("hocus-owl-daemon"));
     };
     let (said, ()) = tokio::join!(waiting, upgrade);
-    assert!(said.ok, "{}", said.text);
+    assert!(said.ok, "{}\n{}", said.text, mcp.log());
     assert_eq!(said.json["changes"], json!([]), "{}", said.json);
     assert!(
         asked.elapsed() < Duration::from_secs(30),

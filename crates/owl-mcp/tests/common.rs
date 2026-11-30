@@ -5,6 +5,7 @@
 
 use std::fs::{self, File};
 use std::path::PathBuf;
+use std::time::{Duration, Instant};
 
 use owl_bench::die_with_parent;
 use rmcp::model::{CallToolRequestParams, CallToolResult};
@@ -58,6 +59,19 @@ impl Mcp {
     /// What the server said on stderr.
     pub fn log(&self) -> String {
         read(&self.log)
+    }
+
+    /// Waits until the server's log says `words`.
+    pub async fn logged(&self, words: &str) {
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while !self.log().contains(words) {
+            assert!(
+                Instant::now() < deadline,
+                "the MCP server never said \"{words}\":\n{}",
+                self.log()
+            );
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
     }
 
     pub async fn call(&self, tool: &str, args: Value) -> Said {

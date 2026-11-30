@@ -18,7 +18,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use owl_link::{CallError, Client, Event, GestureEvent, Hello, LinkError, Speaker};
+use owl_link::{CallError, ChangesAnswer, Client, Event, GestureEvent, Hello, LinkError, Speaker};
 use owl_types::{AccountId, AgentName};
 use rmcp::handler::server::router::tool::ToolRouter;
 use rmcp::handler::server::wrapper::Parameters;
@@ -168,6 +168,17 @@ impl Connection {
             })
             .await
             .map(|_| ())
+    }
+
+    /// Whether the background process said `upgrading` before this
+    /// connection ended, `deadline` at most. A request's failure can come
+    /// before the event read ahead of it is counted: the events' task has
+    /// counted them all once it ends, `changed`'s sender with it.
+    async fn ended_upgrading(&self, deadline: tokio::time::Instant) -> bool {
+        let mut changed = self.changed.clone();
+        let ended =
+            tokio::time::timeout_at(deadline, async { while changed.changed().await.is_ok() {} });
+        ended.await.is_ok() && *self.upgrading.borrow()
     }
 }
 
@@ -484,7 +495,7 @@ impl Mail {
     ) -> Answer {
         let client = &connection.client;
         if let Err(e) = connection.follow().await {
-            return Err(self.failed(connection, e).await);
+            return self.wait_failed(connection, cursor, deadline, e).await;
         }
         let mut changed = connection.changed.clone();
         // Seen before reading: a commit after this read wakes the wait.
@@ -494,13 +505,18 @@ impl Mail {
             Some(cursor) => cursor,
             None => match client.changes(None, None).await {
                 Ok(now) => now.cursor,
-                Err(e) => return Err(self.failed(connection, e).await),
+                Err(e) => return self.wait_failed(connection, None, deadline, e).await,
             },
         };
+        tracing::info!("waiting for changes");
         loop {
-            let answer = match client.changes(None, Some(cursor)).await {
+            let answer = match client.changes(None, Some(cursor.clone())).await {
                 Ok(answer) => answer,
-                Err(e) => return Err(self.failed(connection, e).await),
+                Err(e) => {
+                    return self
+                        .wait_failed(connection, Some(cursor), deadline, e)
+                        .await;
+                }
             };
             if !answer.changes.is_empty() || answer.more {
                 return json(&answer);
@@ -526,10 +542,40 @@ impl Mail {
                 Ok(Ok(())) => cursor = answer.cursor,
                 Ok(Err(_)) => {
                     self.forget(connection).await;
+                    // Both may be ready at once, the select's pick then
+                    // random: `upgrading` came before the end.
+                    if connection.ended_upgrading(deadline).await {
+                        return json(&answer);
+                    }
                     return Err(refuse(NOT_RUNNING));
                 }
             }
         }
+    }
+
+    /// A request of the wait failed. When the link ended after
+    /// `upgrading`, the wait ends with no change at `cursor`, as the event
+    /// would have ended it (daily-use.md, section 3.7).
+    async fn wait_failed(
+        &self,
+        connection: &Arc<Connection>,
+        cursor: Option<String>,
+        deadline: tokio::time::Instant,
+        e: CallError,
+    ) -> Answer {
+        if let (CallError::Link(_), Some(cursor)) = (&e, cursor)
+            && connection.ended_upgrading(deadline).await
+        {
+            self.forget(connection).await;
+            return json(&ChangesAnswer {
+                note: owl_link::NOTE.to_owned(),
+                cursor,
+                changes: Vec::new(),
+                more: false,
+                left_out: Vec::new(),
+            });
+        }
+        Err(self.failed(connection, e).await)
     }
 }
 
