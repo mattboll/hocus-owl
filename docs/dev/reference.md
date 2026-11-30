@@ -112,7 +112,9 @@ message's place in INBOX (removed: moved to Archive); `UID MOVE` to Trash
 strips the labels, `COPYUID` naming All Mail's UIDs; from Trash to All
 Mail it archives. Not Gmail's: a message entering or leaving INBOX gets a
 new All Mail UID (the client hears `EXPUNGE`, `EXISTS`); the layer still
-takes the former UID in `UID FETCH`, `STORE` and `MOVE`. Find messages by
+takes the former UID in `UID FETCH`, `STORE` and `MOVE`, and other
+sessions read such a move whole (their commands wait while it runs, then
+a `NOOP` of the layer's syncs them first). Find messages by
 `X-GM-MSGID` (`dovecot.msgid`), not by an All Mail UID kept across such a
 change. Its drafts (writing.md section 14): an `APPEND` to Drafts is
 `\Draft` in All Mail, answered `[APPENDUID v uid] (Success)`, and joins

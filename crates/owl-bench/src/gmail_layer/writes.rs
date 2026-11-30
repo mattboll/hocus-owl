@@ -24,7 +24,10 @@
 //! session hears `EXPUNGE` and `EXISTS`. The layer remembers where its own
 //! moves sent a message, and a command naming the former UID (`UID FETCH`,
 //! `UID STORE`, `UID MOVE`) reaches the message under its new one, the
-//! answer giving back the UID the client named.
+//! answer giving back the UID the client named. Other sessions read such a
+//! move whole, as Gmail's is one step (#189): their commands wait while it
+//! runs, and their next one in All Mail follows a `NOOP` of the layer's,
+//! without which Dovecot shows them the new UID before they can read it.
 
 use std::collections::HashMap;
 use std::net::SocketAddr;
@@ -52,6 +55,19 @@ pub(crate) struct Job {
     pub(super) back: Vec<(u32, u32)>,
     pub(super) utf8: bool,
     pub(super) condstore: bool,
+}
+
+impl Job {
+    /// Whether the job itself moves messages between mailboxes under All
+    /// Mail, giving them new UIDs there ([`super::Settings::moving`]). The
+    /// move to Trash is the client's own command, sent after the job.
+    pub(crate) fn moves(&self) -> bool {
+        match &self.what {
+            What::Labels(labels) => labels.inbox,
+            What::Untrash => true,
+            What::Trash | What::Search { .. } | What::Appended { .. } => false,
+        }
+    }
 }
 
 #[derive(Debug, PartialEq, Eq)]

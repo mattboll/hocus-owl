@@ -524,3 +524,35 @@ fn the_phone_acts_between_two_commands_on_cue() {
     );
     assert!(dovecot.uids("Archive").is_empty(), "done on the server");
 }
+
+/// Another session in All Mail reads a message right after a label move
+/// gave it a new UID there (#189): it finds it, as on Gmail, where the UID
+/// stays. Dovecot's virtual All Mail shows that session the new UID before
+/// it can read it, until the session syncs whole.
+#[test]
+fn another_session_finds_a_message_right_after_its_move() {
+    let sandbox = Sandbox::new();
+    let dovecot = sandbox.gmail_dovecot();
+    let inbox = dovecot.seed_fixture("INBOX", "three");
+    let proxy = Proxy::gmail(dovecot.addr(), Gmail::new(Locale::French));
+    let mut writer = in_all_mail(&proxy);
+    let mut reader = in_all_mail(&proxy);
+    let msgid = dovecot.msgid("INBOX", inbox[1]);
+    let uid = all_mail_uid(&mut writer, msgid);
+    for (round, sign) in ["-", "+", "-", "+", "-", "+"].iter().enumerate() {
+        let tag = format!("t{round}");
+        let answer = writer.command(
+            &tag,
+            &format!("UID STORE {uid} {sign}X-GM-LABELS (\\Inbox)"),
+        );
+        ok(&answer, &tag);
+        let lines = reader.command("u1", "UID FETCH 1:* (UID X-GM-MSGID)");
+        ok(&lines, "u1");
+        assert!(
+            by_uid(&lines, "X-GM-MSGID")
+                .iter()
+                .any(|(_, id)| **id == msgid.to_string()),
+            "round {round}: no message {msgid} in All Mail: {lines:#?}"
+        );
+    }
+}

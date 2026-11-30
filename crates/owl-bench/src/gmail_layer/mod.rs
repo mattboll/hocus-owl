@@ -193,6 +193,7 @@ impl Gmail {
             limited: Vec::new(),
             moved: HashMap::new(),
             holds: Vec::new(),
+            moving: None,
         }
     }
 }
@@ -254,6 +255,10 @@ pub(crate) struct Settings {
     moved: HashMap<u32, u32>,
     /// New messages whose thread is not set yet: answers wait meanwhile.
     holds: Vec<Hold>,
+    /// The connection whose write is moving messages under All Mail:
+    /// other connections' commands wait meanwhile, as Gmail's label change
+    /// is one step to its other sessions (#189).
+    moving: Option<u64>,
 }
 
 /// Who holds the layer's answers back while a new message's thread is set
@@ -344,6 +349,10 @@ pub(crate) enum Out {
     /// A write the layer does on its own connection ([`act`]), out of the
     /// proxy's lock; then what it gives goes on.
     Act(Job),
+    /// The layer's `NOOP` for Dovecot ([`resync`]): what follows waits for
+    /// its answer, as Dovecot delays a `NOOP`'s sync behind the commands
+    /// that follow it.
+    Resync(Vec<u8>),
 }
 
 /// What the layer makes of a piece of an answer: whole answers for the
@@ -378,6 +387,11 @@ pub(crate) struct Session {
     /// The tag of an `APPEND` to Drafts whose message is still being
     /// sent.
     appending: Option<String>,
+    /// Another connection's write moved messages under All Mail since this
+    /// session's last command ([`resync`]).
+    stale: bool,
+    /// `NOOP`s the layer sent for [`resync`], for their tags.
+    resyncs: u32,
 }
 
 impl Session {
@@ -391,6 +405,18 @@ impl Session {
     /// The answer to a command the layer sent is read as `pending` says.
     pub(crate) fn expect(&mut self, tag: String, pending: Pending) {
         self.pending.push((tag, pending));
+    }
+
+    /// Another connection's write moved messages under All Mail.
+    pub(crate) fn moved_elsewhere(&mut self) {
+        self.stale = true;
+    }
+
+    /// Whether the layer's `NOOP` ([`resync`]) waits for its answer.
+    pub(crate) fn resyncing(&self) -> bool {
+        self.pending
+            .iter()
+            .any(|(_, p)| matches!(p, Pending::Resync))
     }
 }
 
@@ -419,6 +445,9 @@ pub(crate) enum Pending {
     Sync(Job),
     /// The answer replaced by the layer's own.
     Replace(Vec<u8>),
+    /// The layer's own `NOOP` before a client's command ([`resync`]): its
+    /// tagged answer is the layer's only.
+    Resync,
     /// A `UID MOVE`, the UIDs of its `COPYUID` to give back (current,
     /// former).
     Move(Vec<(u32, u32)>),
@@ -520,6 +549,18 @@ impl Settings {
         !self.holds.is_empty() && !self.holds.contains(&Hold::Conn(conn))
     }
 
+    /// Whether `conn`'s commands wait: another connection's write is
+    /// moving messages under All Mail.
+    pub(crate) fn moving_for(&self, conn: u64) -> bool {
+        self.moving.is_some_and(|c| c != conn)
+    }
+
+    /// `conn`'s write starts moving messages under All Mail, or `None`
+    /// once it is done.
+    pub(crate) fn set_moving(&mut self, conn: Option<u64>) {
+        self.moving = conn;
+    }
+
     /// The layer's own moves gave All Mail's message `old` the UID `new`.
     pub(crate) fn moved(&mut self, moves: &[(u32, u32)]) {
         for (old, new) in moves {
@@ -563,6 +604,42 @@ impl Settings {
 /// A piece of a command, past the faults: what goes on to Dovecot, and
 /// what the layer answers itself.
 pub(crate) fn up(settings: &mut Settings, session: &mut Session, piece: Piece) -> Vec<Out> {
+    let resync = resync(session, &piece);
+    let mut outs = command_up(settings, session, piece);
+    if let Some(noop) = resync {
+        outs.insert(0, Out::Resync(noop));
+    }
+    outs
+}
+
+/// A `NOOP` for Dovecot before the client's command, when another
+/// connection moved messages under All Mail since its last one (#189).
+/// Dovecot's virtual All Mail shows a session the move's new UID before
+/// that session can read it, and answers both UIDs empty until it syncs
+/// whole; the `NOOP` syncs it, so the command finds the message at one of
+/// them, as on Gmail, where the UID stays. Not Gmail's: the session hears
+/// `EXPUNGE` and `EXISTS` (writes.rs).
+fn resync(session: &mut Session, piece: &Piece) -> Option<Vec<u8>> {
+    if !session.stale || piece.literal || !piece.starts_line {
+        return None;
+    }
+    if !matches!(session.sasl, Sasl::None) {
+        return None;
+    }
+    let (_, command) = crate::proxy::command(&piece.bytes)?;
+    session.stale = false;
+    if session.selected.as_deref() != Some(ALL_MAIL)
+        || matches!(command.as_str(), "NOOP" | "SELECT" | "EXAMINE" | "LOGOUT")
+    {
+        return None;
+    }
+    session.resyncs += 1;
+    let tag = format!("layer-resync{}", session.resyncs);
+    session.pending.push((tag.clone(), Pending::Resync));
+    Some(line(&format!("{tag} NOOP")))
+}
+
+fn command_up(settings: &mut Settings, session: &mut Session, piece: Piece) -> Vec<Out> {
     if piece.literal {
         return vec![Out::Server(piece.bytes)];
     }
