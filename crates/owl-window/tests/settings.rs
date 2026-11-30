@@ -497,7 +497,8 @@ async fn the_account_s_addresses_are_typed_checked_and_signed() {
     open_settings(w, "travail").await;
     assert!(w.shows(words::ADDRESSES.get(FR)));
 
-    // At another provider: refused as typed, in words; nothing asked.
+    // At another domain Gmail never sent from: refused as typed, in
+    // words (a Workspace's other domains, #195); nothing asked.
     w.click(words::ADDRESS_ADD.get(FR));
     w.update(sheet(settings::Msg::NewAddress(
         "devis@autre.example".to_owned(),
@@ -511,7 +512,7 @@ async fn the_account_s_addresses_are_typed_checked_and_signed() {
         .unwrap_or_default()
         .to_owned();
     assert!(
-        refusal.contains("@ondine.example") && refusal.contains("2027"),
+        refusal.contains("@ondine.example") && refusal.contains("Gmail a déjà envoyé un mail"),
         "{refusal}"
     );
     assert!(s.recorder.asked(&["set_account"]).is_empty());

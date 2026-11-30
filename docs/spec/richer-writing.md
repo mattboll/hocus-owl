@@ -281,8 +281,16 @@ accepted, each at the time of its mail (choice 4).
 
 **Google's addresses only** (choice 5): on a gmail.com account,
 addresses at `gmail.com` or `googlemail.com`; on a Google Workspace
-account, addresses at the account's own domain. An address at another
-provider is never listed, never in De, never kept: CONT-01 quotes
+account, addresses at the account's own domain, and at **another domain
+of the same Workspace** (a secondary or alias domain) once Gmail itself
+has sent a mail from it (#195, the maintainer's rule of 2026-11-30):
+without the API, a mail Gmail wrote from it, found in Envoyés as the
+other aliases are, is the only sign of those domains. A gmail.com
+account has no domain of its own (any other address goes through
+another provider's SMTP), and no Workspace owns Google's consumer
+domains: neither takes an address there on that sign. The From check
+after each send still catches an address Gmail rewrites. Any other
+address is never listed, never in De, never kept: CONT-01 quotes
 Google's help, "Starting January 2027, Gmail will no longer support the
 "Send as" feature for third-party email addresses", and offering one
 now would offer what stops in weeks.
@@ -296,7 +304,10 @@ now would offer what stops in weeks.
 - **Typed**: "Ajouter une adresse…", for an alias Gmail has not sent
   from yet; one at another provider is refused as typed ("Seulement une
   adresse en @ondine.example : Gmail n'envoie plus depuis les autres
-  fournisseurs à partir de janvier 2027"). Checked by a mail **he**
+  fournisseurs à partir de janvier 2027"); on a Workspace account, one
+  at another domain not found in Envoyés is refused as typed ("Seulement
+  une adresse en @ondine.example, ou une adresse d'où Gmail a déjà
+  envoyé un mail : elle apparaît alors dans cette liste"). Checked by a mail **he**
   sends from it to the account's own
   address ("Vérifier en t'envoyant un mail", his gesture; writing.md
   section 6's outbox, with its hold and undo): its copy in Envoyés says
@@ -646,7 +657,7 @@ every view does.
 | A signature changed for one mail only | when asked |
 | Agents choosing De, or writing formats (`create_draft`'s `from`, an HTML body) | when asked |
 | Headings, fonts and sizes, a highlight, any colour, alignment, images in the text, tables | when asked (they need our own editor widget on iced's rich text) |
-| A Google Workspace account's other domains (secondary or alias domains) as addresses: only the account's own domain is known without the API | when asked |
+| A Google Workspace account's other domains (secondary or alias domains) typed before Gmail sent from them: without the API only the account's own domain, and those Gmail already sent from, are known (section 3.1, #195) | when asked |
 | Templates, spell checking, sending later | when asked (writing.md section 17) |
 
 ## Settled here, and why
@@ -699,7 +710,14 @@ The maintainer's answers, 2026-11-29:
    hand is checked by a mail he sends himself from it (section 3.1).
 5. **Aliases at another provider** (not gmail.com, not his Google
    domain): **not offered at all**, neither in De nor in the settings
-   (section 3.1).
+   (section 3.1). On a Google Workspace account (2026-11-30, #195): an
+   address at another domain of the same Workspace is offered when
+   Gmail itself has already sent a mail from it (found in Envoyés among
+   the mails Gmail wrote, Message-ID `@mail.gmail.com`) and he ticks
+   "Proposer"; the From check after each send still catches one Gmail
+   rewrites. A gmail.com account still offers Google's consumer domains
+   only; an address at another domain typed but never found stays
+   refused.
 6. **The formats**: bold, italic, bulleted and numbered lists, links,
    quotes, **plus underline and a text colour**; the spec picks the
    palette (section 4.1); the plain part drops colour.

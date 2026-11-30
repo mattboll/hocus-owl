@@ -9,8 +9,8 @@ use std::time::{Duration, Instant};
 
 use owl_bench::{FakeGoa, Gmail, GoaAccount, Locale, Proxy, Smtp, SmtpSetup};
 use owl_config::{AddressState, Presence, SendAddress, SignInMethod};
-use owl_link::{CallError, Client, DraftFieldsLine, Request, SyncState};
-use owl_types::{DraftId, DraftMode, Origin, OutboxId};
+use owl_link::{CallError, Client, DraftFieldsLine, Problem, Request, SyncState};
+use owl_types::{DraftId, DraftMode, Origin, OutboxId, OutboxState};
 
 use crate::common::{Bench, id};
 
@@ -66,6 +66,11 @@ async fn addresses(client: &Client) -> Vec<SendAddress> {
 /// "Vérifier en t'envoyant un mail": a new message from `from` to the
 /// account's own address, sent.
 async fn check_by_mail(window: &Client, from: &str) -> OutboxId {
+    send_from(window, from, ADDRESS).await
+}
+
+/// A new message from `from` to `to`, sent.
+async fn send_from(window: &Client, from: &str, to: &str) -> OutboxId {
     let opened = window
         .draft_open(id("travail"), DraftMode::New, None, None, None, None)
         .await
@@ -82,7 +87,7 @@ async fn check_by_mail(window: &Client, from: &str) -> OutboxId {
     let fields = DraftFieldsLine {
         to: vec![owl_link::Person {
             name: None,
-            address: ADDRESS.to_owned(),
+            address: to.to_owned(),
         }],
         subject: "Vérification".to_owned(),
         text: "Cette adresse part-elle ?".to_owned(),
@@ -95,72 +100,109 @@ async fn check_by_mail(window: &Client, from: &str) -> OutboxId {
     OutboxId(window.send(id("travail"), draft).await.unwrap().entry)
 }
 
-#[tokio::test]
-async fn a_typed_alias_is_offered_when_its_copy_keeps_it_and_dropped_when_rewritten() {
-    let bench = Bench::new();
-    let bus = bench.sandbox.bus();
-    let dovecot = bench.sandbox.gmail_dovecot();
-    let goa = FakeGoa::start(&bus, [GoaAccount::google(GOA_ID, IDENTITY)]);
-    let proxy = Proxy::gmail(
-        dovecot.addr(),
-        Gmail::new(Locale::French).tokens(goa.tokens()),
-    );
-    let smtp = Smtp::gmail(
-        SmtpSetup {
-            tokens: goa.tokens().clone(),
-            ..SmtpSetup::default()
-        },
-        &proxy,
-        &dovecot,
-    );
-    smtp.send_as(ADDRESS, &[CONTACT]);
-    let certificate = bench.sandbox.root().join("smtp.der");
-    std::fs::write(&certificate, smtp.certificate_der()).unwrap();
-    let (imap, submission) = (proxy.addr().to_string(), smtp.addr().to_string());
-    let certificate = certificate.to_string_lossy().into_owned();
-    let vars = [
-        ("DBUS_SESSION_BUS_ADDRESS", bus.address()),
-        ("OWL_TEST_IMAP", imap.as_str()),
-        ("OWL_TEST_SMTP", submission.as_str()),
-        ("OWL_TEST_SMTP_CERT", certificate.as_str()),
-    ];
-    let daemon = bench.start_with(&vars).await;
-    let window = daemon.connect(Origin::Window, None).await;
-    window
-        .add_account(
-            "Travail",
-            ADDRESS,
-            SignInMethod::Goa,
-            Presence::Notify,
-            None,
-        )
-        .await
-        .unwrap_or_else(|e| panic!("not added: {e}\n{}", daemon.log()));
-    window.start_copy(id("travail")).await.unwrap();
-    let deadline = Instant::now() + PATIENCE;
-    loop {
-        let status = window.status().await.unwrap();
-        if status.accounts[0].sync.as_ref().map(|s| s.state) == Some(SyncState::UpToDate) {
-            break;
-        }
-        assert!(
-            Instant::now() < deadline,
-            "never up to date\n{}",
-            daemon.log()
-        );
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
+/// A mail Gmail's page wrote from `from`: its Message-ID is Gmail's own.
+fn sent_by_gmail(from: &str, message_id: &str) -> Vec<u8> {
+    format!(
+        "From: Ada Lovelace <{from}>\r\nTo: Bob <bob@client.example>\r\n\
+         Subject: Devis\r\nDate: Sun, 01 Nov 2026 09:00:00 +0000\r\n\
+         Message-ID: <{message_id}>\r\nMIME-Version: 1.0\r\n\
+         Content-Type: text/plain; charset=UTF-8\r\n\r\nVoici le devis.\r\n"
+    )
+    .into_bytes()
+}
 
-    // Choice 5: an address at another provider is refused, in words.
-    let refused = window
-        .call(set_addresses(vec![typed("ada@ondine.example")]))
-        .await;
-    match refused {
-        Err(CallError::Answer(problem)) => {
-            assert!(problem.words.contains("January 2027"), "{problem:?}")
-        }
+async fn refused(client: &Client, request: Request) -> Problem {
+    match client.call(request).await {
+        Err(CallError::Answer(problem)) => problem,
         other => panic!("not refused: {other:?}"),
     }
+}
+
+/// A Gmail account "Travail" at `$address` (signed in as `$identity`),
+/// its mailbox seeded by `$seed`, Gmail sending from `$verified`: added,
+/// copied, up to date.
+macro_rules! world {
+    ($bench:ident, $daemon:ident, $smtp:ident, $window:ident,
+     $identity:expr, $address:expr, $verified:expr, |$dovecot:ident| $seed:block) => {
+        let $bench = Bench::new();
+        let bus = $bench.sandbox.bus();
+        let $dovecot = $bench.sandbox.gmail_dovecot();
+        $seed
+        let goa = FakeGoa::start(&bus, [GoaAccount::google(GOA_ID, $identity)]);
+        let proxy = Proxy::gmail(
+            $dovecot.addr(),
+            Gmail::new(Locale::French).tokens(goa.tokens()),
+        );
+        let $smtp = Smtp::gmail(
+            SmtpSetup {
+                tokens: goa.tokens().clone(),
+                ..SmtpSetup::default()
+            },
+            &proxy,
+            &$dovecot,
+        );
+        $smtp.send_as($address, $verified);
+        let certificate = $bench.sandbox.root().join("smtp.der");
+        std::fs::write(&certificate, $smtp.certificate_der()).unwrap();
+        let (imap, submission) = (proxy.addr().to_string(), $smtp.addr().to_string());
+        let certificate = certificate.to_string_lossy().into_owned();
+        let vars = [
+            ("DBUS_SESSION_BUS_ADDRESS", bus.address()),
+            ("OWL_TEST_IMAP", imap.as_str()),
+            ("OWL_TEST_SMTP", submission.as_str()),
+            ("OWL_TEST_SMTP_CERT", certificate.as_str()),
+        ];
+        let $daemon = $bench.start_with(&vars).await;
+        let $window = $daemon.connect(Origin::Window, None).await;
+        $window
+            .add_account(
+                "Travail",
+                $address,
+                SignInMethod::Goa,
+                Presence::Notify,
+                None,
+            )
+            .await
+            .unwrap_or_else(|e| panic!("not added: {e}\n{}", $daemon.log()));
+        $window.start_copy(id("travail")).await.unwrap();
+        let deadline = Instant::now() + PATIENCE;
+        loop {
+            let status = $window.status().await.unwrap();
+            if status.accounts[0].sync.as_ref().map(|s| s.state) == Some(SyncState::UpToDate) {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "never up to date\n{}",
+                $daemon.log()
+            );
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    };
+}
+
+#[tokio::test]
+async fn a_typed_alias_is_offered_when_its_copy_keeps_it_and_dropped_when_rewritten() {
+    world!(
+        bench,
+        daemon,
+        smtp,
+        window,
+        IDENTITY,
+        ADDRESS,
+        &[CONTACT],
+        |dovecot| {
+            dovecot.seed(
+                "Sent",
+                &sent_by_gmail("ada@ondine.example", "CAc1@mail.gmail.com"),
+            );
+        }
+    );
+
+    // Choice 5: an address at another provider is refused, in words, even
+    // one Gmail sent from: a gmail.com account has no domain of its own.
+    let problem = refused(&window, set_addresses(vec![typed("ada@ondine.example")])).await;
+    assert!(problem.words.contains("January 2027"), "{problem:?}");
     // Typed, never offered before its check, whatever the window asks.
     let mut asked = vec![typed(CONTACT), typed(FACTURES)];
     asked[1].state = AddressState::Offered;
@@ -224,5 +266,84 @@ async fn a_typed_alias_is_offered_when_its_copy_keeps_it_and_dropped_when_rewrit
     }
     // Nothing of an address in the log.
     assert!(!daemon.log().contains(FACTURES), "{}", daemon.log());
+    daemon.stop().await;
+}
+
+/// A Google Workspace account (#195): its other domains are known only by
+/// Gmail sending from them, so one is offered once Envoyés holds a mail
+/// Gmail wrote from it, and he ticks it.
+#[tokio::test]
+async fn a_workspace_s_other_domain_is_offered_once_gmail_sent_from_it() {
+    const OWN: &str = "ada@lovelace.example";
+    /// At the Workspace's alias domain, Gmail already sent from it.
+    const ANALYTIQUE: &str = "ada@analytique.example";
+    world!(
+        bench,
+        daemon,
+        smtp,
+        window,
+        OWN,
+        OWN,
+        &[ANALYTIQUE],
+        |dovecot| {
+            dovecot.seed("Sent", &sent_by_gmail(ANALYTIQUE, "CAw1@mail.gmail.com"));
+        }
+    );
+
+    // Listed in the settings, for him to tick.
+    let reader = owl_store::Reader::open(&bench.store_dir("travail"), &id("travail")).unwrap();
+    let found: Vec<String> = reader
+        .found_aliases(OWN)
+        .unwrap()
+        .into_iter()
+        .map(|f| f.address)
+        .collect();
+    assert_eq!(found, [ANALYTIQUE]);
+    // Another domain Gmail never sent from: refused, in words.
+    let problem = refused(&window, set_addresses(vec![typed("ada@moteur.example")])).await;
+    assert!(problem.words.contains("already sent"), "{problem:?}");
+    // "Proposer": offered at once, then in De.
+    let mut proposed = typed(ANALYTIQUE);
+    proposed.state = AddressState::Offered;
+    window.call(set_addresses(vec![proposed])).await.unwrap();
+    let now: Vec<(String, AddressState)> = addresses(&window)
+        .await
+        .into_iter()
+        .map(|a| (a.address, a.state))
+        .collect();
+    assert_eq!(now, [(ANALYTIQUE.to_owned(), AddressState::Offered)]);
+    let sent = send_from(&window, ANALYTIQUE, "bob@client.example").await;
+
+    // It left with that From, and Gmail's copy kept it: still offered.
+    let deadline = Instant::now() + PATIENCE;
+    loop {
+        let copied = crate::outbox::state_of(&bench, sent) == OutboxState::Sent;
+        if copied
+            && smtp.messages().len() == 1
+            && addresses(&window).await[0].state == AddressState::Offered
+        {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "{sent:?} not sent\n{}",
+            daemon.log()
+        );
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+    let text = String::from_utf8_lossy(&smtp.messages()[0].bytes).into_owned();
+    assert!(
+        text.contains(&format!("From: Ada, contact <{ANALYTIQUE}>"))
+            || text.contains(&format!("From: \"Ada, contact\" <{ANALYTIQUE}>")),
+        "{text}"
+    );
+    assert!(
+        smtp.lines()
+            .iter()
+            .any(|l| l.line.starts_with(&format!("MAIL FROM:<{ANALYTIQUE}>"))),
+        "{:#?}",
+        smtp.lines()
+    );
+    assert!(!daemon.log().contains(ANALYTIQUE), "{}", daemon.log());
     daemon.stop().await;
 }

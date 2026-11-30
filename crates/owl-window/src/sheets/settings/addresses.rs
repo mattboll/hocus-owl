@@ -326,12 +326,23 @@ impl Settings {
                     self.refusal = Some((Part::Addresses, words::address_not_one(lang, &typed)));
                     return Effect::None;
                 }
-                if gmail && !owl_types::address::google_send_as(&s.address, &typed) {
+                let found = self
+                    .addresses
+                    .found
+                    .as_deref()
+                    .unwrap_or_default()
+                    .iter()
+                    .any(|f| f.address.eq_ignore_ascii_case(&typed));
+                if gmail && !owl_types::address::google_send_as(&s.address, &typed, found) {
                     let domain = google_domain(&s.address);
-                    self.refusal = Some((
-                        Part::Addresses,
-                        words::address_other_provider(lang, &domain),
-                    ));
+                    // A Workspace's other domains are known only by Gmail
+                    // sending from them (section 3.1).
+                    let words = if domain == "gmail.com" {
+                        words::address_other_provider(lang, &domain)
+                    } else {
+                        words::address_not_found(lang, &domain)
+                    };
+                    self.refusal = Some((Part::Addresses, words));
                     return Effect::None;
                 }
                 if is_own(s, &typed) || alias(s, &typed).is_some() {
