@@ -162,12 +162,6 @@ pub struct DraftEvent {
     pub state: DraftState,
     /// UTC (RFC 3339): "Enregistré ici, 8:52".
     pub saved_at: String,
-    /// When it last reached the server, UTC (RFC 3339): never yet.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub on_server_at: Option<String>,
-    /// Changed here since its server version.
-    #[serde(default)]
-    pub base_changed: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub words: Option<String>,
     /// Why it waits here rather than on the server: the composer's foot.

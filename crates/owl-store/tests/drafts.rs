@@ -682,7 +682,7 @@ fn an_agent_s_draft_is_the_user_s_only_once_he_changes_it() {
         )
         .unwrap()
         .draft;
-    let upload = store.record_upload(&Who::user(), draft).unwrap().record;
+    let upload = upload_of(&mut store, &Who::user(), draft);
     assert_eq!(store.record_of(upload).unwrap().unwrap().who, agent);
     assert!(!store.draft(draft).unwrap().unwrap().edited_by_user);
 
@@ -708,7 +708,7 @@ fn an_agent_s_draft_is_the_user_s_only_once_he_changes_it() {
         .save_draft(draft, &fields("Le rapport, à ma façon"))
         .unwrap();
     assert!(store.draft(draft).unwrap().unwrap().edited_by_user);
-    let upload = store.record_upload(&Who::user(), draft).unwrap().record;
+    let upload = upload_of(&mut store, &Who::user(), draft);
     assert_eq!(store.record_of(upload).unwrap().unwrap().who, Who::user());
     assert!(matches!(
         store.update_draft(
@@ -893,6 +893,18 @@ fn new_draft_fields() -> NewDraft {
 }
 
 /// The sender's work, played: the record went and the server took it.
+/// The daemon's upload: a version built and recorded, its own marker.
+fn upload_of(store: &mut Store, who: &Who, draft: DraftId) -> RecordId {
+    static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let marker = format!("upload.{n}@owl.example");
+    store
+        .record_version(who, draft, &marker, b"Subject: x\r\n\r\nx\r\n", 1)
+        .unwrap()
+        .0
+        .record
+}
+
 fn mark_done(bench: &Bench, record: RecordId) {
     bench
         .sql()
@@ -990,10 +1002,10 @@ fn a_newer_save_draft_cancels_the_waiting_one() {
     let user = Who::user();
     let draft = new_message(&mut store);
     let other = new_message(&mut store);
-    let first = store.record_upload(&user, draft).unwrap().record;
-    let elsewhere = store.record_upload(&user, other).unwrap().record;
+    let first = upload_of(&mut store, &user, draft);
+    let elsewhere = upload_of(&mut store, &user, other);
     store.save_draft(draft, &fields("Bonjour, encore")).unwrap();
-    let second = store.record_upload(&user, draft).unwrap().record;
+    let second = upload_of(&mut store, &user, draft);
     assert_eq!(
         store.record_of(first).unwrap().unwrap().state,
         RecordState::Cancelled
@@ -1210,14 +1222,14 @@ fn the_kill_switch_discards_an_agent_s_draft_he_did_not_edit() {
         .unwrap();
     // Its upload recorded, not yet sent.
     let waiting = create(&mut store);
-    let upload = store.record_upload(&Who::user(), waiting).unwrap().record;
+    let upload = upload_of(&mut store, &Who::user(), waiting);
     assert_eq!(
         store.record_of(upload).unwrap().unwrap().who.actor,
         Actor::Agent(AgentName::new("secretaire").unwrap())
     );
     // Its upload on its way.
     let out = create(&mut store);
-    let sending = store.record_upload(&Who::user(), out).unwrap().record;
+    let sending = upload_of(&mut store, &Who::user(), out);
     bench
         .sql()
         .execute(

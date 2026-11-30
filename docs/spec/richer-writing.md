@@ -708,3 +708,7 @@ The maintainer's answers, 2026-11-29:
 8. **A new mail starts formatted**; a reply to a mail with no HTML part
    starts in plain text; plain text stays possible for each mail
    (section 4.3).
+9. **No format bar in the signature's text** (2026-11-29): the text of
+   a signature stays plain; a rich signature comes from Gmail
+   ("Reprendre ta signature de Gmail"), from HTML pasted, or from an
+   image (section 2).

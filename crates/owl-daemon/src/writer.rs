@@ -861,8 +861,6 @@ fn draft_event(
         draft: draft.id.0,
         state: draft.state,
         saved_at: crate::reading::utc(draft.saved_at),
-        on_server_at: draft.uploaded_at.map(crate::reading::utc),
-        base_changed: draft.changed_since_base,
         words: None,
         kept_here: server.kept_here.map(|why| match why {
             owl_store::KeptHere::Quota => owl_link::KeptHere::Quota,

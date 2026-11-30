@@ -79,6 +79,7 @@ pub(super) struct Letter {
     pub(super) subject: String,
     /// The message answered, without angle brackets.
     pub(super) answers: Option<String>,
+    pub(super) signature: Option<owl_compose::Signature>,
 }
 
 /// A message sent: its entry and Message-ID (without angle brackets).
@@ -330,7 +331,7 @@ pub(super) async fn envoyer(
 ) -> Sent {
     let me = Mailbox::new(None, address);
     let draft = owl_compose::Draft {
-        signature: None,
+        signature: letter.signature.clone(),
         formats: None,
         from: me.clone(),
         to: if letter.to { vec![me.clone()] } else { vec![] },
@@ -731,4 +732,139 @@ async fn a_cut_after_the_final_dot_is_settled_by_all_mail() {
     sending.assert_clean();
     sending.stop().await;
     drop(proxy);
+}
+
+/// An image's type from its first bytes, as the daemon reads it.
+fn image_type(bytes: &[u8]) -> &'static str {
+    if bytes.starts_with(b"\x89PNG") {
+        "image/png"
+    } else if bytes.starts_with(&[0xff, 0xd8]) {
+        "image/jpeg"
+    } else if bytes.starts_with(b"GIF8") {
+        "image/gif"
+    } else {
+        panic!("the signature's image is not a PNG, a JPEG nor a GIF")
+    }
+}
+
+/// A PNG of 8×8, one colour: the logo when Gmail named its own by its
+/// `https` address, which the window fetches at "La garder", not here.
+fn our_logo() -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut encoder = png::Encoder::new(&mut out, 8, 8);
+    encoder.set_color(png::ColorType::Rgb);
+    encoder.set_depth(png::BitDepth::Eight);
+    let mut writer = encoder.write_header().unwrap();
+    let pixels: Vec<u8> = (0..64).flat_map(|_| [142u8, 36, 98]).collect();
+    writer.write_image_data(&pixels).unwrap();
+    writer.finish().unwrap();
+    out
+}
+
+/// The signature with a logo the maintainer set on the test account and
+/// sent once from Gmail's page (2026-11-29), found in its sent mail as
+/// "Reprendre ta signature de Gmail" finds it (richer-writing.md section
+/// 2.2: a Message-ID of Gmail's, its block outside any quote, cleaned),
+/// then sent with its logo, to the test account itself: the copy holds
+/// the logo as a part its HTML names by `cid:`.
+#[tokio::test(flavor = "current_thread")]
+#[ignore = "on the Gmail test account: OWL_TEST_GMAIL=<its address>, on purpose only"]
+async fn a_signature_taken_from_gmail_s_sent_mail_goes_with_its_logo() {
+    use mail_parser::MessageParser;
+    use owl_sanitize::signature as clean;
+
+    let sending = Sending::start(owl_smtp::Server::gmail()).await;
+    let mut session = open(&mut opener(&sending.address, &sending.wire)).await;
+    let sent_wire = wire_of(&mut session, Role::Sent).await;
+    session.examine(&sent_wire).await.expect("EXAMINE");
+    let uids = session.uid_search("ALL").await.expect("SEARCH");
+    let newest: Vec<String> = uids.iter().rev().take(50).map(u32::to_string).collect();
+    let mut fetched = session
+        .uid_fetch(&newest.join(","), &[Item::Message], None)
+        .await
+        .expect("FETCH");
+    session.unselect().await.expect("UNSELECT");
+    let _ = session.logout().await;
+    fetched.sort_by_key(|f| std::cmp::Reverse(f.uid));
+    let found = fetched.iter().find_map(|f| {
+        let raw = f.message.as_deref()?;
+        let message = MessageParser::default().parse(raw)?;
+        let by_gmail = message
+            .message_id()
+            .is_some_and(|id| id.to_ascii_lowercase().ends_with("@mail.gmail.com"));
+        let block = owl_sanitize::gmail_block(&message.body_html(0)?).filter(|_| by_gmail)?;
+        let cleaned = clean::clean(&block).ok()?;
+        (!clean::image_sources(&cleaned.html).is_empty()).then(|| (cleaned, raw.to_vec()))
+    });
+    let (cleaned, raw) = found.expect("a mail Gmail's page sent with a signature with an image");
+    let sources = clean::image_sources(&cleaned.html);
+    let hosts: Vec<&str> = cleaned.remote.iter().map(|r| r.host.as_str()).collect();
+    println!(
+        "the signature's images: {} cid:, remote at {hosts:?}",
+        sources.iter().filter(|s| s.starts_with("cid:")).count()
+    );
+    // A `cid:` logo from the mail's own part; an `https` one is the
+    // window's to fetch, our own PNG in its place here.
+    let message = MessageParser::default().parse(&raw[..]).unwrap();
+    let first = sources[0].clone();
+    let bytes = first
+        .strip_prefix("cid:")
+        .and_then(|cid| {
+            message.parts().find(|p| {
+                p.content_id()
+                    .is_some_and(|id| id.trim_matches(['<', '>']).eq_ignore_ascii_case(cid))
+            })
+        })
+        .map(|p| p.decoded().to_vec())
+        .unwrap_or_else(our_logo);
+    let reference = "logo.test@hocus-owl";
+    let html = clean::keep(&cleaned.html, &|src| {
+        (src == first).then(|| format!("cid:{reference}"))
+    });
+    assert!(html.contains(&format!("cid:{reference}")), "the logo kept");
+    let signature = owl_compose::Signature {
+        text: clean::plain(&html),
+        html: Some(html),
+        images: vec![owl_compose::SignatureImage {
+            reference: reference.to_owned(),
+            name: "logo".to_owned(),
+            mime_type: image_type(&bytes).to_owned(),
+            bytes: bytes.clone(),
+        }],
+    };
+
+    let sent = sending
+        .envoyer(&Letter {
+            to: true,
+            subject: subject("signature"),
+            signature: Some(signature),
+            ..Letter::default()
+        })
+        .await;
+    sending
+        .until(sent.entry, OutboxState::Sent, SENT_WITHIN)
+        .await;
+    let copy = sending
+        .one_copy(&sent.message_id, &["\\Sent"], PATIENCE)
+        .await;
+    let mut session = sending.all_mail().await;
+    let whole = session
+        .uid_fetch(&copy.uid.to_string(), &[Item::Message], None)
+        .await
+        .expect("FETCH");
+    let _ = session.logout().await;
+    let raw = whole[0].message.clone().expect("its bytes");
+    let message = MessageParser::default().parse(&raw[..]).unwrap();
+    let html = message.body_html(0).expect("an HTML part").into_owned();
+    let logo = message
+        .parts()
+        .find(|p| p.decoded() == &bytes[..])
+        .expect("the logo's part");
+    let cid = logo.content_id().expect("its Content-ID").to_owned();
+    assert!(
+        html.contains(&format!("cid:{}", cid.trim_matches(['<', '>']))),
+        "the HTML names the logo's part"
+    );
+    sending.assert_clean();
+    sending.stop().await;
 }

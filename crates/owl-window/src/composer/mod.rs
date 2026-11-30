@@ -595,6 +595,22 @@ impl Sender {
     }
 }
 
+/// The caret of a draft reopened: where it was left, kept within the
+/// text it has now (another device may have shortened it); not known (the
+/// window started since), at the text's end, where its writer stopped.
+fn put_caret(content: &mut crate::ui::grown::Content, at: Option<text_editor::Position>) {
+    let last = content.line_count().saturating_sub(1);
+    let line = at.map_or(last, |at| at.line.min(last));
+    let length = content.line(line).map_or(0, |l| l.text.len());
+    let column = at
+        .filter(|at| at.line <= last)
+        .map_or(length, |at| at.column.min(length));
+    content.move_to(text_editor::Cursor {
+        position: text_editor::Position { line, column },
+        selection: None,
+    });
+}
+
 /// The composer open.
 pub struct Composer {
     pub account: AccountId,
@@ -613,6 +629,9 @@ pub struct Composing {
     ctrl: bool,
     /// The file chooser is open (Joindre), its answer awaited.
     choosing: bool,
+    /// Where each draft closed in this window had its caret: reopened, it
+    /// is put back there (writing.md section 3, S17).
+    carets: std::collections::HashMap<DraftId, text_editor::Position>,
 }
 
 impl Composing {
@@ -906,10 +925,12 @@ impl Composing {
         } else {
             text_id()
         };
+        let at = self.carets.get(&draft.id).copied();
+        let mut draft = draft;
+        put_caret(&mut draft.content, at);
         let read = read(cx.store, &draft);
         let server = elsewhere::read_server(cx.store, draft.id);
         let people = people::read(cx.store, draft.id.0, draft.from.address.clone());
-        let mut draft = draft;
         let checked = match composer.open.from.clone() {
             // "Vérifier en t'envoyant un mail": from the alias checked.
             Some(from) => draft.send_from(&composer.account, from, cx),
@@ -1006,6 +1027,8 @@ impl Composing {
             return None;
         };
         draft.end_typing();
+        self.carets
+            .insert(draft.id, draft.content.cursor().position);
         let fields = draft.pace.dirty.then(|| draft.fields());
         let (account, id, lock) = (composer.account, draft.id, draft.lock.clone());
         Some(async move {

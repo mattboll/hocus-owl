@@ -78,7 +78,7 @@ fn imap(addr: SocketAddr) -> Server {
 }
 
 /// The bench's password, for IMAP through the Gmail layer and SMTP alike.
-fn password(id: &AccountId) -> ScriptedSignIn {
+pub(crate) fn password(id: &AccountId) -> ScriptedSignIn {
     let sign_in = ScriptedSignIn::default();
     sign_in.set(
         id,
@@ -208,7 +208,7 @@ async fn envoyer_on<S: Storage>(
 }
 
 /// A running account, its outbox sent to the responder.
-struct Running {
+pub(crate) struct Running {
     controls: mpsc::UnboundedSender<Control>,
     /// Every state it went through, in order.
     states: Arc<Mutex<Vec<State>>>,
@@ -218,7 +218,7 @@ struct Running {
 }
 
 impl Running {
-    async fn stop(self) {
+    pub(crate) async fn stop(self) {
         let _ = self.controls.send(Control::Stop);
         tokio::time::timeout(PATIENCE, self.task)
             .await
@@ -230,7 +230,7 @@ impl Running {
 /// Runs the account `id` (address `address`) on `storage`, signing in with
 /// `sign_in`, its outbox to `smtp`, told by `post`; its verbs in `wire`.
 #[allow(clippy::too_many_arguments)]
-fn run<I: SignIn + Send + Sync + 'static>(
+pub(crate) fn run<I: SignIn + Send + Sync + 'static>(
     bench: &Bench<'_>,
     storage: Arc<StoreThread>,
     id: &AccountId,
@@ -291,7 +291,7 @@ fn gmail_bench(sandbox: &Sandbox) -> Bench<'_> {
     bench
 }
 
-fn responder<'d>(bench: &'d Bench<'_>, tokens: Tokens) -> Smtp<'d> {
+pub(crate) fn responder<'d>(bench: &'d Bench<'_>, tokens: Tokens) -> Smtp<'d> {
     Smtp::gmail(
         SmtpSetup {
             tokens,
@@ -302,7 +302,7 @@ fn responder<'d>(bench: &'d Bench<'_>, tokens: Tokens) -> Smtp<'d> {
     )
 }
 
-fn server_of(smtp: &Smtp<'_>) -> owl_smtp::Server {
+pub(crate) fn server_of(smtp: &Smtp<'_>) -> owl_smtp::Server {
     submission(smtp.port(), smtp.certificate_der())
 }
 
@@ -318,7 +318,12 @@ async fn state_of<S: Storage>(storage: &S, entry: OutboxId) -> OutboxState {
 
 /// Waits until `entry` is `state`, failing with every state it went
 /// through.
-async fn until<S: Storage>(storage: &S, entry: OutboxId, state: OutboxState, within: Duration) {
+pub(crate) async fn until<S: Storage>(
+    storage: &S,
+    entry: OutboxId,
+    state: OutboxState,
+    within: Duration,
+) {
     let start = Instant::now();
     let mut seen = Vec::new();
     loop {
@@ -358,7 +363,7 @@ fn in_sent(bench: &Bench<'_>, message_id: &str) -> usize {
 }
 
 /// The `MAIL` lines the responder read.
-fn mails(smtp: &Smtp<'_>) -> Vec<owl_bench::SmtpLine> {
+pub(crate) fn mails(smtp: &Smtp<'_>) -> Vec<owl_bench::SmtpLine> {
     smtp.lines()
         .into_iter()
         .filter(|l| l.line.starts_with("MAIL FROM"))

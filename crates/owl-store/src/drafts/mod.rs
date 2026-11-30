@@ -626,29 +626,6 @@ impl Store {
         Ok(DraftRecorded { record, seq })
     }
 
-    /// The draft's upload, decided by the sender: a `save_draft` record,
-    /// not undoable (the editor has its own undo), `who`'s or the agent's
-    /// as [`Store::record_version`] says; the one still waiting is
-    /// cancelled.
-    pub fn record_upload(
-        &mut self,
-        who: &Who,
-        draft: DraftId,
-    ) -> Result<DraftRecorded, DraftError> {
-        let tx = self
-            .db
-            .transaction()
-            .map_err(StoreError::sqlite("starting a draft's upload"))?;
-        let who = &uploader(&live(&tx, draft)?, who);
-        supersede(&tx, draft)?;
-        let record =
-            insert_draft_record(&tx, who, GestureKind::SaveDraft, draft, None, Undoable::No)?;
-        tx.commit()
-            .map_err(StoreError::sqlite("committing a draft's upload"))?;
-        let seq = self.apply(record)?;
-        Ok(DraftRecorded { record, seq })
-    }
-
     /// Supprimer: the user's only (an agent's record cannot hold it, by
     /// its kind's right). The draft ends here at once; its versions go to
     /// the server's Trash when the record is sent. Its waiting uploads are

@@ -169,7 +169,11 @@ impl Client {
             }
             Calls::Ended(why) => return Err(ended(why.clone())),
         }
-        let line = ClientLine::Request { id, request }.to_line();
+        let line = ClientLine::Request {
+            id,
+            request: Box::new(request),
+        }
+        .to_line();
         let sent = frame::write_line(&mut *self.write.lock().await, &line).await;
         if let Err(e) = sent {
             if let Calls::Open(waiting) = &mut *lock(&self.pending) {

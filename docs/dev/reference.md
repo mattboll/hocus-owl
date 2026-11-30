@@ -375,9 +375,20 @@ notification's "Ranger" and "Dans 3 h" record (`Gesture::on_messages`)
 and their Annuler (`Store::undo_record`), prune that store a month on and
 check it, and play a sign-in refused with a token of their own making
 (GNOME's account untouched) while a gesture and a send wait, then sent
-once after `Control::SignedInAgain`. Their "phone" (`owl_bench::GmailPhone`, a raw IMAP client)
-appends a small mail, sets the test label on it, or archives it, as
-copy.md section 13 and triage.md section 14 allow. Run them on purpose
+once after `Control::SignedInAgain`. `owl-sync`'s `gmail::drafts::`
+(writing.md sections 4 and 14, Sprint 10) upload drafts addressed to the
+test account, never sent: a formatted version read back, a version
+replaced with the test label the phone gave carried to the new one,
+Supprimer, the phone's own version raising the conflict.
+`gmail::sending::a_signature_taken_from_gmail_s_sent_mail…` finds the
+logo signature the maintainer sent once from Gmail's page (its logo is an
+`https` image: the window fetches it at "La garder", so the test sends its
+own PNG in its place) and sends it to the test account. No alias is tried
+there (the maintainer's choice: the bench only). Their "phone"
+(`owl_bench::GmailPhone`, a raw IMAP client) appends a small mail, sets
+the test label on it, archives it, or replaces a draft (`append_to`
+Drafts, `move_to` the Trash), as copy.md section 13 and triage.md
+section 14 allow. Run them on purpose
 only (about an hour; the gestures alone, `gmail::gestures::`, about ten
 minutes):
 
