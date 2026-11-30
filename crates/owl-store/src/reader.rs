@@ -287,13 +287,14 @@ impl Reader {
     }
 
     /// Those of [`Reader::sent_from`] Gmail still sends from: at Google's
-    /// domains only (richer-writing.md section 3.1, choice 5). What the
+    /// consumer domains on a gmail.com account, at the Workspace's domains
+    /// on another (richer-writing.md section 3.1, choice 5). What the
     /// settings list for him to tick.
     pub fn found_aliases(&self, own: &str) -> Result<Vec<crate::SentFrom>, StoreError> {
         Ok(self
             .sent_from(own)?
             .into_iter()
-            .filter(|f| owl_types::address::google_send_as(own, &f.address))
+            .filter(|f| owl_types::address::google_send_as(own, &f.address, true))
             .collect())
     }
 

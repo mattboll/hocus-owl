@@ -28,7 +28,8 @@ fn bad(words: impl Into<String>) -> Problem {
 
 /// `set_account`'s `addresses`: the whole list, kept before the rest of
 /// the change (its caller checked the peer). On Gmail, an address at
-/// another provider is refused (choice 5), and one not found in Envoyés
+/// another provider is refused (choice 5; on Workspace, one at another
+/// domain is taken once found in Envoyés), and one not found in Envoyés
 /// waits for the mail he sends from it (`checking`) before it is offered;
 /// a plain server's are offered as typed (section 3.4).
 pub(crate) async fn set_addresses(
@@ -69,12 +70,17 @@ pub(crate) async fn set_addresses(
                     continue;
                 }
                 if entry.provider == Provider::Gmail
-                    && !owl_types::address::google_send_as(&entry.address, &address)
+                    && !owl_types::address::google_send_as(
+                        &entry.address,
+                        &address,
+                        found.contains(&address),
+                    )
                 {
                     return Err(Problem::new(
                         code::BAD_REQUEST,
                         "Gmail stops sending from other providers' addresses in January \
-                         2027: only an address at Google's domains, or the account's own.",
+                         2027: only an address at Google's domains, the account's own, or \
+                         on Google Workspace one Gmail already sent a mail from.",
                     ));
                 }
                 let before = entry
@@ -153,7 +159,7 @@ async fn found_in_sent(
     let (own, list) = found;
     Ok(list
         .into_iter()
-        .filter(|f| owl_types::address::google_send_as(&own, &f.address))
+        .filter(|f| owl_types::address::google_send_as(&own, &f.address, true))
         .map(|f| f.address)
         .collect())
 }

@@ -108,7 +108,7 @@ fn envoyer(bench: &Bench, message_id: &str) -> owl_types::OutboxId {
         .0
 }
 
-fn state_of(bench: &Bench, entry: owl_types::OutboxId) -> OutboxState {
+pub(crate) fn state_of(bench: &Bench, entry: owl_types::OutboxId) -> OutboxState {
     let db = rusqlite::Connection::open_with_flags(
         bench.store_dir("travail").join(owl_store::DATABASE),
         rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,

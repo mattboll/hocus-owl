@@ -97,11 +97,12 @@ fn sent_by_gmail_is_gmails_own_mail_from_the_address() {
 }
 
 /// The addresses Gmail sent from (richer-writing.md section 3.1): the
-/// From of the mails Gmail wrote in Sent, other than the account's, at
-/// Google's domains only; ours (our Message-ID) never, nor one Gmail
+/// From of the mails Gmail wrote in Sent, other than the account's: on
+/// this Workspace account, at its own domain or another (#195), never at
+/// Google's consumer domains; ours (our Message-ID) never, nor one Gmail
 /// rewrote; counted, with the newest date and name.
 #[test]
-fn found_aliases_are_the_froms_gmail_wrote_at_google_s_domains() {
+fn found_aliases_are_the_froms_gmail_wrote_at_the_workspace_s_domains() {
     let bench = Bench::new();
     let me = "alex@ondine.example";
     let mut store = bench.open();
@@ -144,8 +145,16 @@ fn found_aliases_are_the_froms_gmail_wrote_at_google_s_domains() {
     // Ours from an address Gmail does not send from: its copy rewritten to
     // the account's, our Message-ID.
     put(5, None, me, "<f00d@ondine.example>", NOW);
-    // Gmail wrote it from another provider's address: never listed.
-    put(6, None, "alex@perso.example", "<CA6@mail.gmail.com>", NOW);
+    // Gmail wrote it from another domain: one of the Workspace's.
+    put(
+        6,
+        None,
+        "alex@analytique.example",
+        "<CA6@mail.gmail.com>",
+        NOW,
+    );
+    // At Google's consumer domains: no Workspace's, never listed.
+    put(7, None, "_alex@gmail.com", "<CA7@mail.gmail.com>", NOW);
     let reader = Reader::open(&bench.dir, &bench.account).unwrap();
     let found = reader.found_aliases(me).unwrap();
     let listed: Vec<(&str, Option<&str>, u32, i64)> = found
@@ -161,17 +170,18 @@ fn found_aliases_are_the_froms_gmail_wrote_at_google_s_domains() {
                 2,
                 NOW - 2 * DAY
             ),
+            ("alex@analytique.example", None, 1, NOW),
             ("vieux@ondine.example", None, 1, IN_2019 + 1_000 * DAY),
         ]
     );
-    // A reply to all leaves the other provider's out too (CONT-03).
+    // A reply to all leaves the consumer one out too (CONT-03).
     let all: Vec<String> = reader
         .sent_from(me)
         .unwrap()
         .into_iter()
         .map(|f| f.address)
         .collect();
-    assert!(all.contains(&"alex@perso.example".to_owned()), "{all:?}");
+    assert!(all.contains(&"_alex@gmail.com".to_owned()), "{all:?}");
 }
 
 #[test]

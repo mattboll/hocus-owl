@@ -115,9 +115,14 @@ pub fn is_mailto(link: &str) -> bool {
 /// Whether Gmail may send from `alias` for the account at `account`
 /// (richer-writing.md section 3.1, choice 5): on a gmail.com account, an
 /// address at `gmail.com` or `googlemail.com`; on a Google Workspace
-/// account, one at the account's own domain. Gmail stops sending from
-/// other providers' addresses in January 2027.
-pub fn google_send_as(account: &str, alias: &str) -> bool {
+/// account, one at the account's own domain, or, when `found` (Envoyés
+/// holds a mail Gmail itself sent from it), one at another domain: Gmail
+/// sending from it is the only sign of a Workspace's secondary or alias
+/// domains without the API. A consumer account has no domain of its own
+/// and no Workspace owns Google's consumer domains, so neither takes an
+/// address there on that sign. Gmail stops sending from other providers'
+/// addresses in January 2027.
+pub fn google_send_as(account: &str, alias: &str, found: bool) -> bool {
     fn domain(address: &str) -> Option<String> {
         address
             .trim()
@@ -134,7 +139,7 @@ pub fn google_send_as(account: &str, alias: &str) -> bool {
     if consumer(&own) {
         consumer(&other)
     } else {
-        other == own
+        other == own || (found && !consumer(&other))
     }
 }
 
@@ -144,28 +149,53 @@ mod tests {
 
     #[test]
     fn google_send_as_keeps_to_google_s_domains() {
-        assert!(google_send_as(
-            "_alexmartin@gmail.com",
-            "_alex.factures@googlemail.com"
-        ));
-        assert!(google_send_as(
-            "_alexmartin@gmail.com",
-            "_alex.martin@gmail.com"
-        ));
+        for found in [false, true] {
+            assert!(google_send_as(
+                "_alexmartin@gmail.com",
+                "_alex.factures@googlemail.com",
+                found
+            ));
+            assert!(google_send_as(
+                "_alexmartin@gmail.com",
+                "_alex.martin@gmail.com",
+                found
+            ));
+            // A consumer account has no domain of its own, found or not.
+            assert!(!google_send_as(
+                "_alexmartin@gmail.com",
+                "alex@ondine.example",
+                found
+            ));
+            assert!(google_send_as(
+                "alex@ondine.example",
+                "contact@Ondine.example",
+                found
+            ));
+            assert!(!google_send_as(
+                "alex@ondine.example",
+                "_contact@gmail.com",
+                found
+            ));
+            assert!(!google_send_as(
+                "alex@ondine.example",
+                "not an address",
+                found
+            ));
+        }
+    }
+
+    #[test]
+    fn a_workspace_s_other_domain_once_gmail_sent_from_it() {
         assert!(!google_send_as(
-            "_alexmartin@gmail.com",
-            "alex@ondine.example"
+            "alex@ondine.example",
+            "contact@other.example",
+            false
         ));
         assert!(google_send_as(
             "alex@ondine.example",
-            "contact@Ondine.example"
+            "contact@other.example",
+            true
         ));
-        assert!(!google_send_as(
-            "alex@ondine.example",
-            "contact@other.example"
-        ));
-        assert!(!google_send_as("alex@ondine.example", "_contact@gmail.com"));
-        assert!(!google_send_as("alex@ondine.example", "not an address"));
     }
 
     #[test]
