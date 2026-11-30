@@ -115,9 +115,11 @@ page de Gmail le 29 novembre).
 
 ## 6. Les brouillons des agents, « Tout couper »
 
-1. Ton agent (par MCP) prépare une réponse sur `Essai`. Attendu : elle
-   attend dans Brouillons, marquée « préparé par un agent » ; rien ne
-   part sans toi.
+1. Ton agent (par MCP) prépare une réponse sur `Essai`. Attendu : une
+   annonce « <ton agent> a préparé un brouillon : « … » » ; la
+   conversation porte « brouillon d’un agent » ; ouvert, le brouillon
+   commence par « Préparé par <ton agent> (MCP) » ; rien ne part sans
+   toi.
 2. Ouvre-la, envoie-la toi-même : elle part.
 3. « Tout couper ». Attendu : « Les agents sont coupés, dans tous les
    comptes » ; ton agent est refusé, en mots ; « Rebrancher » le rend.
@@ -134,7 +136,8 @@ avant celles qui t'ont seulement écrit.
    un long mail : la liste glisse puis ralentit ; un doigt posé l'arrête.
    Avec moins d'animations demandé au bureau, elle s'arrête net.
 2. Dépose un fichier de Fichiers (Nautilus) dans le composeur : il est
-   joint. Une image déposée dans le texte d'un mail mis en forme y reste.
+   joint. Une image déposée est jointe elle aussi, pas placée dans le
+   texte.
 3. Sous Wayland, avec IBus (une saisie avec accents morts, ou une
    méthode d'entrée comme le pinyin) : les caractères composés arrivent
    dans le texte, l'objet et « À ».
