@@ -601,10 +601,10 @@ impl Sender {
 fn put_caret(content: &mut crate::ui::grown::Content, at: Option<text_editor::Position>) {
     let last = content.line_count().saturating_sub(1);
     let line = at.map_or(last, |at| at.line.min(last));
-    let length = content
-        .line(line)
-        .map_or(0, |l| l.text.len());
-    let column = at.filter(|at| at.line <= last).map_or(length, |at| at.column.min(length));
+    let length = content.line(line).map_or(0, |l| l.text.len());
+    let column = at
+        .filter(|at| at.line <= last)
+        .map_or(length, |at| at.column.min(length));
     content.move_to(text_editor::Cursor {
         position: text_editor::Position { line, column },
         selection: None,

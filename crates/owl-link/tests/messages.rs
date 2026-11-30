@@ -352,7 +352,7 @@ fn every_client_line_reads_back() {
         let id = id as u64 + 1;
         let line = ClientLine::Request {
             id,
-            request: request.clone(),
+            request: Box::new(request.clone()),
         }
         .to_line();
         assert!(!line.contains('\n'));
@@ -374,7 +374,7 @@ fn an_app_password_is_never_printed() {
     assert!(!printed.contains("abcd"), "{printed}");
     let line = ClientLine::Request {
         id: 1,
-        request: request.clone(),
+        request: Box::new(request.clone()),
     }
     .to_line();
     assert!(

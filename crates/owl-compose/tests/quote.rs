@@ -75,7 +75,10 @@ fn cont_33_34_the_quote_takes_nothing_over_and_fetches_nothing() {
     // What was kept: the text, its colour, a web link; the images' text.
     assert!(html.contains("style=\"color:red\">X</div>"), "{html}");
     assert!(html.contains("Voici le <b>compte rendu</b>."), "{html}");
-    assert!(!html.contains("cdn.example") && html.contains("La photo"), "{html}");
+    assert!(
+        !html.contains("cdn.example") && html.contains("La photo"),
+        "{html}"
+    );
     assert!(html.contains("pixel"), "{html}");
     assert!(html.contains("<a href=\"https://site.example/\""), "{html}");
     assert!(

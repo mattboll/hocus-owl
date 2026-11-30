@@ -318,7 +318,12 @@ async fn state_of<S: Storage>(storage: &S, entry: OutboxId) -> OutboxState {
 
 /// Waits until `entry` is `state`, failing with every state it went
 /// through.
-pub(crate) async fn until<S: Storage>(storage: &S, entry: OutboxId, state: OutboxState, within: Duration) {
+pub(crate) async fn until<S: Storage>(
+    storage: &S,
+    entry: OutboxId,
+    state: OutboxState,
+    within: Duration,
+) {
     let start = Instant::now();
     let mut seen = Vec::new();
     loop {

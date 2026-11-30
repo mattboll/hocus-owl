@@ -99,7 +99,7 @@ impl Drop for Recorder {
 fn name(request: &Request) -> String {
     let line = ClientLine::Request {
         id: 0,
-        request: request.clone(),
+        request: Box::new(request.clone()),
     }
     .to_line();
     let value: serde_json::Value = serde_json::from_str(&line).unwrap();
