@@ -38,6 +38,7 @@ pub(super) fn rewrite(
                 Pending::Unselect if ok => session.selected = None,
                 Pending::Enable { announced: false } => before = line("* ENABLED UTF8=ACCEPT"),
                 Pending::Replace(words) => return Some(words),
+                Pending::Resync => return None,
                 Pending::Fetch(_, back) | Pending::Move(back) => {
                     answer = named_back(&answer, &back).unwrap_or(answer);
                 }
