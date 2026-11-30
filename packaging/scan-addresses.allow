@@ -23,3 +23,7 @@ _[a-z0-9._+-]*@(msn|icloud)\.com  crates/*
 # aliases), and the tests invent such Message-IDs.
 [a-z0-9%._+=-]*@mail\.gmail\.com  crates/*
 [a-z0-9%._+=-]*@mail\.gmail\.com  docs/*
+
+# An invented address in commit 1352615 only (#103's send_as test), renamed
+# to `_camille` in d9ecd99; history kept as is (maintainer, 2026-11-30).
+camille@gmail\.com  crates/owl-daemon/tests/send_as.rs
