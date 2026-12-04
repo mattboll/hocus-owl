@@ -167,7 +167,8 @@ server). The test scripts each step (`Step::Greeting`, `Ehlo`,
 `StartTls`, `Auth`, `Mail`, `Rcpt`, `Data`, `Dot`; a multi-line answer
 is one `Answer` with `\r\n` inside)
 with `smtp.script(step, Act::Answer("451 4.3.0 …"))`, `Act::Delay`,
-`Act::Cut`, and at the final dot `Act::CutKept` (kept, unanswered:
+`Act::Hold` (until `smtp.release()`: a step kept in flight until the
+test saw what it waits for), `Act::Cut`, and at the final dot `Act::CutKept` (kept, unanswered:
 SYNC-20); `script_where(step, "bob@example.org", act)` for the session
 whose lines hold those words; and reads `lines()` (each with its answer,
 an `AUTH`'s secret never), `messages()` (envelope, bytes, `Fate`, the

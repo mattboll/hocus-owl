@@ -308,6 +308,15 @@ fn records(bench: &Bench) -> Vec<(String, String)> {
         .unwrap()
 }
 
+/// Once the process says it drains before replacing itself.
+async fn draining(daemon: &Daemon, client: &Client) {
+    let deadline = Instant::now() + PATIENCE;
+    while client.status().await.unwrap().restarting.is_none() {
+        assert!(Instant::now() < deadline, "never drained\n{}", daemon.log());
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
 async fn until(daemon: &Daemon, what: &str, done: impl Fn() -> bool) {
     let deadline = Instant::now() + PATIENCE;
     while !done() {
@@ -384,8 +393,7 @@ async fn a_draft_a_send_held_one_in_flight_and_a_gesture_waiting_all_come_throug
         ("OWL_TEST_IMAP", imap.as_str()),
         ("OWL_TEST_SMTP", submission.as_str()),
         ("OWL_TEST_SMTP_CERT", certificate.as_str()),
-        // Held through the drain (the dot's 1 s) and the exec: longer than
-        // the bench's 2 s.
+        // Held through the drain and the exec: longer than the bench's 2 s.
         ("OWL_TEST_HOLD_MS", "4000"),
     ];
     let mut daemon = copied(&bench, &vars).await;
@@ -405,8 +413,35 @@ async fn a_draft_a_send_held_one_in_flight_and_a_gesture_waiting_all_come_throug
         .draft_save(account.clone(), kept, fields("Brouillon", "À finir."))
         .await
         .unwrap();
-    // A submission in flight: its final dot answered 1 s late.
-    smtp.script(Step::Dot, Act::Delay(Duration::from_secs(1)));
+    // A send accepted, looked for in All Mail over a link frozen while its
+    // final dot waited: a lookup in flight, which only reads (#205).
+    smtp.script(Step::Dot, Act::Hold);
+    let sought = DraftId(
+        window
+            .draft_open(account.clone(), DraftMode::New, None, None, None, None)
+            .await
+            .unwrap()
+            .draft,
+    );
+    window
+        .draft_save(account.clone(), sought, fields("Cherché", "Où est-il ?"))
+        .await
+        .unwrap();
+    let looked_for = window.send(account.clone(), sought).await.unwrap().entry;
+    until(&daemon, "submitting", || {
+        entry_state(&bench, looked_for) == OutboxState::Submitting
+    })
+    .await;
+    // From now on the server does not answer.
+    proxy.freeze();
+    smtp.release();
+    until(&daemon, "accepted", || {
+        entry_state(&bench, looked_for) == OutboxState::Accepted
+    })
+    .await;
+    // A submission in flight: its final dot answered once the drain began,
+    // whatever the machine's speed.
+    smtp.script(Step::Dot, Act::Hold);
     let flying = DraftId(
         window
             .draft_open(account.clone(), DraftMode::New, None, None, None, None)
@@ -438,7 +473,6 @@ async fn a_draft_a_send_held_one_in_flight_and_a_gesture_waiting_all_come_throug
         .unwrap();
     let held = window.send(account.clone(), waiting).await.unwrap().entry;
     // A gesture waiting: the server does not answer.
-    proxy.freeze();
     window
         .call(Request::Gesture {
             account: account.clone(),
@@ -449,7 +483,11 @@ async fn a_draft_a_send_held_one_in_flight_and_a_gesture_waiting_all_come_throug
     let before = rows(&bench, "travail");
 
     upgrade(&bench);
+    draining(&daemon, &window).await;
+    smtp.release();
+    // The drain cut the lookup: the link's 60 s would else hold it.
     assert_eq!(upgrading(&daemon, &window).await, owl_link::VERSION);
+    assert_eq!(entry_state(&bench, looked_for), OutboxState::Accepted);
     // The exec waited for the submission in flight's answer.
     assert!(
         matches!(
@@ -465,11 +503,12 @@ async fn a_draft_a_send_held_one_in_flight_and_a_gesture_waiting_all_come_throug
     assert_eq!(rows(&bench, "travail"), before);
     proxy.thaw();
 
-    // After: each sent once, the gesture on the server once, the draft as
-    // saved.
-    until(&daemon, "both sent", || {
-        entry_state(&bench, in_flight) == OutboxState::Sent
-            && entry_state(&bench, held) == OutboxState::Sent
+    // After: each sent once (the one looked for found by the new
+    // process), the gesture on the server once, the draft as saved.
+    until(&daemon, "all sent", || {
+        [looked_for, in_flight, held]
+            .iter()
+            .all(|&entry| entry_state(&bench, entry) == OutboxState::Sent)
     })
     .await;
     until(&daemon, "the gesture sent", || {
@@ -479,7 +518,7 @@ async fn a_draft_a_send_held_one_in_flight_and_a_gesture_waiting_all_come_throug
     })
     .await;
     let received = smtp.messages();
-    assert_eq!(received.len(), 2, "{received:#?}");
+    assert_eq!(received.len(), 3, "{received:#?}");
     assert!(
         received.iter().all(|m| matches!(m.fate, Fate::Accepted)),
         "{received:#?}"
