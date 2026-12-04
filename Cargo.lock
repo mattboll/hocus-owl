@@ -4553,13 +4553,13 @@ dependencies = [
  "owl-bench",
  "owl-facts",
  "owl-sanitize",
+ "owl-types",
  "parley",
  "peniko",
  "serde",
  "serde_json",
  "stylo",
  "tokio",
- "unicode-normalization",
  "unicode-segmentation",
 ]
 

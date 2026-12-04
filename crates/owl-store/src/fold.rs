@@ -1,44 +1,17 @@
 //! One folding for what is indexed and what is searched (CONT-52, spike 9),
 //! so NFC and NFD, accents and ligatures, and both apostrophes meet.
-//! Ported from `spikes/store/src/text.rs`; lower-casing now comes before
-//! the marks are dropped, so a letter whose lower case carries a mark
-//! (`İ`) folds too.
-
-use unicode_normalization::char::{decompose_canonical, is_combining_mark};
+//! The letters are folded by `owl_types::fold`, which set-apart's rules
+//! and the reader's search hits share.
 
 /// Bumped whenever [`fold`] changes: a store indexed with another folding
 /// rebuilds its index.
 pub const FOLD_VERSION: i64 = 1;
 
 /// Lower case, accents dropped whatever the input's normal form, `œ` →
-/// `oe`, `æ` → `ae`, `ß` → `ss`, apostrophes and punctuation as spaces.
+/// `oe`, `æ` → `ae`, `ß` → `ss`, apostrophes and punctuation as spaces:
+/// `owl_types::fold::words`, which the reader's search hits share.
 pub fn fold(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    let mut push = |c: char| match c {
-        'œ' => out.push_str("oe"),
-        'æ' => out.push_str("ae"),
-        'ß' => out.push_str("ss"),
-        c if c.is_alphanumeric() => out.push(c),
-        _ => out.push(' '),
-    };
-    for c in s.chars() {
-        // Most mail is ASCII: no decomposition, no mark, one lower case.
-        // Decomposed letter by letter, the rest folds as the whole
-        // string's NFD would: canonical reordering only moves marks, and
-        // marks are dropped.
-        if c.is_ascii() {
-            push(c.to_ascii_lowercase());
-            continue;
-        }
-        decompose_canonical(c, |d| {
-            for l in d.to_lowercase() {
-                if !is_combining_mark(l) {
-                    push(l);
-                }
-            }
-        });
-    }
-    out
+    owl_types::fold::words(s)
 }
 
 /// What [`fold`] makes of a text, from that text as set-apart's rules

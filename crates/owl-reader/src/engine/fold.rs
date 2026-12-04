@@ -8,8 +8,6 @@
 //! sanitizer drops them), so our markers are ours.
 
 use blitz_dom::{Attribute, BaseDocument, LocalName, NodeData, NodeId, QualName, local_name, ns};
-use unicode_normalization::UnicodeNormalization;
-use unicode_normalization::char::is_combining_mark;
 
 use super::clean::{REMOTE_MARK, STYLE_MARK};
 use crate::protocol::{Find, History, Theme};
@@ -622,28 +620,10 @@ pub fn fold(doc: &mut BaseDocument, history: &History, paper: Theme) -> Option<F
     })
 }
 
-/// Lower case, accents dropped, `œ` `æ` `ß` spelt out, the rest of what
-/// is not a letter or a digit a space: the index's folding
-/// (`owl_store::fold`), which a search's words come in.
-fn folded(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    for c in s.nfd().flat_map(char::to_lowercase) {
-        match c {
-            c if is_combining_mark(c) => {}
-            'œ' => out.push_str("oe"),
-            'æ' => out.push_str("ae"),
-            'ß' => out.push_str("ss"),
-            c if c.is_alphanumeric() => out.push(c),
-            _ => out.push(' '),
-        }
-    }
-    out
-}
-
 /// Whether a word of `lines` is one `find` looks for.
 fn finds(find: &Find, lines: &[String]) -> bool {
     lines.iter().any(|line| {
-        folded(line).split_whitespace().any(|word| {
+        owl_types::fold::words(line).split_whitespace().any(|word| {
             find.whole.iter().any(|w| w == word)
                 || find.prefixes.iter().any(|p| word.starts_with(p.as_str()))
         })
