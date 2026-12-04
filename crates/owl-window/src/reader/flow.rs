@@ -238,9 +238,14 @@ impl Reader {
                 }
                 Task::none()
             }
+            // Selected is copied to the primary selection at once, for the
+            // middle button's paste; Ctrl+C copies to the clipboard.
             Event::Selection { text, .. } => {
                 self.selection = (!text.trim().is_empty()).then_some(text);
-                Task::none()
+                match &self.selection {
+                    Some(text) => iced::clipboard::write_primary(text.clone()),
+                    None => Task::none(),
+                }
             }
             Event::Error { doc, code } => {
                 match (doc, code) {
