@@ -59,6 +59,7 @@ async fn upgrading_saves_the_draft_then_relaunches_on_the_same_place() {
             Some(Opened {
                 conversation,
                 message,
+                named: false,
             }),
         ),
     );

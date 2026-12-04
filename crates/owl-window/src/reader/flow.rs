@@ -24,6 +24,18 @@ impl Reader {
             return Task::none();
         };
         let last = read.messages.last().map(|m| m.id);
+        // The first read: the mail to read, what follows it and what is
+        // unread open; the read ones above it folded.
+        let first = shown.read.is_none();
+        let from = if first {
+            shown.to_read = super::to_read(&read.messages, shown.named.then_some(shown.chosen));
+            shown.opening = shown.to_read.is_some();
+            read.messages
+                .iter()
+                .position(|m| Some(m.id) == shown.to_read)
+        } else {
+            None
+        };
         let mut old = std::mem::take(&mut shown.mails);
         let mut to_read = Vec::new();
         for (n, message) in read.messages.iter().enumerate() {
@@ -47,7 +59,10 @@ impl Reader {
                     mail
                 }
                 None => {
-                    let open = Some(message.id) == last || message.id == shown.chosen;
+                    let open = Some(message.id) == last
+                        || message.id == shown.chosen
+                        || from.is_some_and(|from| n >= from)
+                        || (first && !message.view.seen);
                     if open {
                         to_read.push(message.id);
                     }

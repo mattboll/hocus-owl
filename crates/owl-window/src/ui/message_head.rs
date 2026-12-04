@@ -3,7 +3,7 @@
 //! to one line: the sender, the text's start, a short date and a clip when
 //! it has attachments. A folded head opens its message when pressed.
 
-use iced::widget::{Space, button, column, container, row};
+use iced::widget::{Space, button, column, container, row, stack};
 use iced::{Alignment, Element, Length, Padding};
 
 use crate::fonts;
@@ -27,6 +27,9 @@ pub struct MessageHead<Message> {
     date: String,
     /// Folded: the text's start, and whether it has attachments.
     folded: Option<(String, bool)>,
+    /// Where the reading starts (the mockup's S47): a bar in the
+    /// account's colour at its left edge.
+    marked: bool,
     on_press: Option<Message>,
 }
 
@@ -46,6 +49,7 @@ pub fn message_head<Message>(
         to: String::new(),
         date: String::new(),
         folded: None,
+        marked: false,
         on_press: None,
     }
 }
@@ -82,6 +86,11 @@ impl<Message> MessageHead<Message> {
     /// attachments.
     pub fn folded(mut self, start: impl Into<String>, clip: bool) -> Self {
         self.folded = Some((start.into(), clip));
+        self
+    }
+
+    pub fn marked(mut self, marked: bool) -> Self {
+        self.marked = marked;
         self
     }
 
@@ -148,7 +157,7 @@ impl<'a, Message: Clone + 'a> From<MessageHead<Message>> for Element<'a, Message
                             .width(Length::Fill),
                     );
                 }
-                row![
+                let head = row![
                     face,
                     column![who, text(h.to).size(12.5).color(t.dim).width(Length::Fill)]
                         .width(Length::Fill),
@@ -156,8 +165,22 @@ impl<'a, Message: Clone + 'a> From<MessageHead<Message>> for Element<'a, Message
                 ]
                 .spacing(10)
                 .align_y(Alignment::Center)
-                .padding(Padding::from([10.0, 0.0]))
-                .into()
+                .padding(Padding::from([10.0, 0.0]));
+                if h.marked {
+                    // A layer over the head: it takes the head's height.
+                    let acc = h.look.accent.acc;
+                    let bar =
+                        container(Space::new().width(4.0).height(Length::Fill)).style(move |_| {
+                            container::Style {
+                                background: Some(acc.into()),
+                                border: iced::border::rounded(2.0),
+                                ..container::Style::default()
+                            }
+                        });
+                    stack![row![Space::new().width(10.0), head], bar].into()
+                } else {
+                    head.into()
+                }
             }
         };
         match h.on_press {

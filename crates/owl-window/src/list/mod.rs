@@ -146,6 +146,9 @@ pub enum Spot {
 pub struct Opened {
     pub conversation: ConversationId,
     pub message: LocalId,
+    /// `message` was named (a search hit, a notification, a mail of a
+    /// fold): the page opens on it (smoothness.md, section 5.2).
+    pub named: bool,
 }
 
 /// A day header's group.
@@ -1278,6 +1281,7 @@ impl List {
                     Some(EntryKind::Conversation { newest, .. }) => Some(Opened {
                         conversation: *id,
                         message: newest,
+                        named: false,
                     }),
                     _ => None,
                 }
@@ -1290,6 +1294,7 @@ impl List {
                 .map(|mail| Opened {
                     conversation: mail.conversation,
                     message: *message,
+                    named: true,
                 }),
             _ => None,
         };

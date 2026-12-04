@@ -23,6 +23,7 @@ async fn show_with_the_sheet_opens_it_on_that_account() {
     let task = window.update(Message::Link(LinkEvent::Event(Box::new(Event::Show {
         account: Some(id("travail")),
         conversation: None,
+        message: None,
         activation_token: None,
         sheet: Some(ShowSheet::Reconnect),
         place: None,

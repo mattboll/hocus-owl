@@ -812,6 +812,10 @@ pub enum Event {
         account: Option<AccountId>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         conversation: Option<ConversationId>,
+        /// The mail a notification told of: the page opens on it
+        /// (smoothness.md, section 5.2).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        message: Option<LocalId>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         activation_token: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]

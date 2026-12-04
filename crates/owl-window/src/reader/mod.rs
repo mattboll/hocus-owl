@@ -1,6 +1,7 @@
 //! The reader's pane (window-reading.md, section 6): the conversation the
 //! list opened, its subject, its lines of fact, its messages oldest first
-//! (the one chosen and the last open, the others folded), each body drawn
+//! (from the mail to read to the last open, the others folded; the page
+//! opens on the mail to read, smoothness.md section 5), each body drawn
 //! by the reader process and shown as its tiles. What the window says
 //! about a mail (its sender, its authentication, its images, its links'
 //! targets) is drawn by the window, outside the mail (CONT-12).
@@ -11,6 +12,7 @@
 //! (CONT-07). Every read, every file and every fetch runs off the loop;
 //! its result comes back as a [`Msg`].
 
+pub mod anchor;
 pub mod aside;
 mod described;
 pub mod files;
@@ -207,9 +209,26 @@ pub struct Shown {
     store: Store,
     pub conversation: ConversationId,
     pub chosen: LocalId,
+    /// `chosen` was named (a search hit, a notification, a mail of the
+    /// list): the mail to read.
+    named: bool,
+    /// The mail to read (smoothness.md, section 5.2), from the first read
+    /// on.
+    pub to_read: Option<LocalId>,
+    /// The page still opens on it: he has not scrolled, clicked or typed.
+    pub opening: bool,
     generation: u64,
     pub read: Option<Read>,
     pub mails: Vec<Mail>,
+}
+
+/// The mail to read: the one named, when the conversation has it; else
+/// the oldest unread; else the last.
+pub fn to_read(messages: &[MessageRead], named: Option<LocalId>) -> Option<LocalId> {
+    named
+        .filter(|n| messages.iter().any(|m| m.id == *n))
+        .or_else(|| messages.iter().find(|m| !m.view.seen).map(|m| m.id))
+        .or_else(|| messages.last().map(|m| m.id))
 }
 
 /// The deceptive link's sheet (CONT-13).
@@ -329,6 +348,9 @@ pub enum Msg {
     Apart,
     ApartChosen(Apart),
     ClosePopover,
+    /// The page is his: he scrolled, clicked or typed, or it settled on
+    /// the mail to read.
+    Settled,
     /// "Réessayer" on a mail the reader could not draw.
     Retry(LocalId),
     OpenInGmail,
@@ -530,9 +552,14 @@ impl Reader {
             && shown.account == account
             && shown.conversation == opened.conversation
         {
-            // Another of its mails chosen: opened.
+            // Another of its mails chosen: opened, and the page on it when
+            // it was named.
             if shown.chosen != opened.message {
                 shown.chosen = opened.message;
+                if opened.named {
+                    shown.to_read = Some(opened.message);
+                    shown.opening = true;
+                }
                 return self.open_mail(opened.message, cx);
             }
             return Task::none();
@@ -544,6 +571,9 @@ impl Reader {
             store,
             conversation: opened.conversation,
             chosen: opened.message,
+            named: opened.named,
+            to_read: None,
+            opening: false,
             generation: self.generation,
             read: None,
             mails: Vec::new(),
@@ -864,6 +894,12 @@ impl Reader {
             }
             Msg::ClosePopover => {
                 self.popover = false;
+                Task::none()
+            }
+            Msg::Settled => {
+                if let Some(shown) = &mut self.shown {
+                    shown.opening = false;
+                }
                 Task::none()
             }
             Msg::Retry(message) => {
