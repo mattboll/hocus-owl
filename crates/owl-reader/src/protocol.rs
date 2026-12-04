@@ -83,6 +83,29 @@ pub struct Load {
     /// The plain view's words after a deceptive link's number, `{domain}`
     /// standing for the domain its text names; the window's catalogue.
     pub text_says: String,
+    /// How the quoted history under the mail's own words shows
+    /// (smoothness.md, section 6); none where it never folds (a forward,
+    /// a page that is not a conversation's).
+    pub history: Option<Box<History>>,
+}
+
+/// A mail's quoted history: folded to one line unless the user unfolded
+/// it, the line's words from the window's catalogue.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct History {
+    pub open: bool,
+    /// "Historique : 1 message".
+    pub one: String,
+    /// "Historique : {n} messages".
+    pub many: String,
+    /// "Historique cité": no attribution line to count.
+    pub uncounted: String,
+    /// "depuis {name}, {day}".
+    pub from_day: String,
+    /// "depuis {name}".
+    pub from: String,
+    /// The line's chevron: the account's colour, sRGB.
+    pub accent: [u8; 3],
 }
 
 /// A mail's body, as the window decoded it.
@@ -176,6 +199,22 @@ pub struct LaidOut {
     pub links: Vec<Link>,
     /// The body's AccessKit subtree, its own tree id per mail.
     pub tree: accesskit::TreeUpdate,
+    /// The line the quoted history folds to, when the mail has one.
+    #[serde(default)]
+    pub fold: Option<FoldLine>,
+}
+
+/// The line a mail's quoted history folds to. It is a stop after the
+/// links: hovered, focused (`FocusLink` with `stop`) and pressed as one.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct FoldLine {
+    /// Its number among the links' (`links.len()`).
+    pub stop: usize,
+    /// The links before it in the page's order: its place for Tab.
+    pub after: usize,
+    pub open: bool,
+    /// Its box, logical pixels.
+    pub rect: Rect,
 }
 
 /// A link as the reader sees it.
@@ -234,6 +273,8 @@ enum RequestHead {
         theme: Theme,
         plain: bool,
         text_says: String,
+        #[serde(default)]
+        history: Option<Box<History>>,
     },
     Paint {
         doc: u64,
@@ -382,6 +423,7 @@ impl Request {
                     theme: load.theme,
                     plain: load.plain,
                     text_says: load.text_says.clone(),
+                    history: load.history.clone(),
                 };
                 let mut bytes: Vec<&[u8]> = vec![body.as_bytes()];
                 bytes.extend(load.parts.iter().map(|(_, b)| b.as_slice()));
@@ -430,6 +472,7 @@ impl Request {
                 theme,
                 plain,
                 text_says,
+                history,
             } => {
                 let text = std::str::from_utf8(take(&mut raw, body_len)?)
                     .map_err(|_| bad("a body that is not UTF-8"))?
@@ -458,6 +501,7 @@ impl Request {
                     theme,
                     plain,
                     text_says,
+                    history,
                 })
             }
             RequestHead::Paint { doc, y, height } => Request::Paint { doc, y, height },
@@ -605,6 +649,7 @@ mod tests {
             theme: Theme::Dark,
             plain: true,
             text_says: "le texte dit {domain}".into(),
+            history: None,
         }));
         round_trip_request(Request::Pointer {
             doc: 7,
@@ -646,6 +691,7 @@ mod tests {
             theme: Theme::Light,
             plain: false,
             text_says: String::new(),
+            history: None,
         })
         .encode()
         .unwrap();

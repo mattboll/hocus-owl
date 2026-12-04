@@ -5,6 +5,7 @@
 //! an HTML mail is the same page from html2text's text, its links numbered
 //! and listed with their real targets.
 
+use super::fold;
 use crate::protocol::Theme;
 
 /// A link the generated page holds: its text and its target.
@@ -93,9 +94,73 @@ fn quoted(line: &str) -> (usize, &str) {
     }
 }
 
+/// Where a plain text's quoted history is (smoothness.md, section 6.2):
+/// from an attribution line followed by `>` lines, or from a run of `>`
+/// lines, to the end of the text; only blank lines and a `-- ` signature
+/// may follow it. A quote with new text after it (bottom-posting) is not
+/// one; nor is a text that would be left empty. The lines' range.
+pub fn history(lines: &[&str]) -> Option<(usize, usize)> {
+    let blank = |l: &str| l.trim().is_empty();
+    let level = |l: &str| quoted(l).0;
+    let last_quoted = lines.iter().rposition(|l| level(l) > 0)?;
+    // What follows the quote: blank lines, or a signature to the end.
+    let rest = &lines[last_quoted + 1..];
+    let after = rest.iter().position(|l| !blank(l));
+    if let Some(at) = after
+        && !matches!(rest[at].trim_end_matches('\r'), "-- " | "--")
+    {
+        return None;
+    }
+    let mut start = last_quoted;
+    while start > 0 && (level(lines[start - 1]) > 0 || blank(lines[start - 1])) {
+        start -= 1;
+    }
+    while blank(lines[start]) {
+        start += 1;
+    }
+    // Its attribution, perhaps wrapped over two lines.
+    if start > 0 && fold::ends_attribution(lines[start - 1]) {
+        start -= 1;
+        if start > 0
+            && !lines[start].trim_start().starts_with("Le ")
+            && !lines[start].trim_start().starts_with("On ")
+            && (lines[start - 1].trim_start().starts_with("Le ")
+                || lines[start - 1].trim_start().starts_with("On "))
+        {
+            start -= 1;
+        }
+    }
+    let head: String = lines[start..lines.len().min(start + 4)]
+        .join(" ")
+        .to_lowercase();
+    if head.contains("forwarded message") || head.contains("message transféré") {
+        return None;
+    }
+    lines[..start]
+        .iter()
+        .any(|l| !blank(l) && !matches!(l.trim_end_matches('\r'), "-- " | "--"))
+        .then_some((start, last_quoted + 1))
+}
+
 /// The text as HTML: paragraphs in nested quotes, the signature apart.
-/// With `links`, web addresses become links, numbered from there.
-pub fn body(text: &str, mut links: Option<&mut Vec<Found>>) -> String {
+/// With `links`, web addresses become links, numbered from there. With
+/// `mark`, its quoted history in our wrapper, for the fold.
+pub fn body(text: &str, mut links: Option<&mut Vec<Found>>, mark: bool) -> String {
+    let lines: Vec<&str> = text.lines().collect();
+    match history(&lines).filter(|_| mark) {
+        Some((start, end)) => {
+            let mut out = render(&lines[..start], links.as_deref_mut());
+            out.push_str(&format!("<div {}>", fold::WRAPPER));
+            out.push_str(&render(&lines[start..end], links.as_deref_mut()));
+            out.push_str("</div>");
+            out.push_str(&render(&lines[end..], links));
+            out
+        }
+        None => render(&lines, links),
+    }
+}
+
+fn render(lines: &[&str], mut links: Option<&mut Vec<Found>>) -> String {
     let mut out = String::new();
     let mut depth = 0;
     let mut paragraph: Vec<String> = Vec::new();
@@ -110,7 +175,7 @@ pub fn body(text: &str, mut links: Option<&mut Vec<Found>>) -> String {
         }
     }
 
-    for raw in text.lines() {
+    for raw in lines {
         let raw = raw.trim_end_matches('\r');
         let (level, line) = quoted(raw);
         if level != depth {
@@ -200,6 +265,7 @@ mod tests {
         let html = body(
             "Bonjour,\r\n\r\nVoir https://projet.example/plan.\r\n> Ta question\r\n>> la mienne\r\n\r\n-- \r\nGérard",
             Some(&mut links),
+            false,
         );
         assert_eq!(
             html,
@@ -214,6 +280,9 @@ mod tests {
                 "https://projet.example/plan".to_owned()
             )]
         );
-        assert_eq!(body("<b>&</b>", None), "<p>&lt;b&gt;&amp;&lt;/b&gt;</p>");
+        assert_eq!(
+            body("<b>&</b>", None, false),
+            "<p>&lt;b&gt;&amp;&lt;/b&gt;</p>"
+        );
     }
 }

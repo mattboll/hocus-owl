@@ -152,6 +152,7 @@ async fn a_mail_with_every_format_reads_the_same_in_our_reader() {
             theme: Theme::Light,
             plain: false,
             text_says: "le texte dit {domain}".to_owned(),
+            history: None,
         }),
     )
     .await;

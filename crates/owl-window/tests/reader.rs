@@ -11,13 +11,14 @@
 use std::sync::Arc;
 
 use owl_link::{AddAccount, Hello, Request, Speaker, SyncState};
+use owl_reader::PointerKind;
 use owl_store::{Audience, ConversationId};
 use owl_types::LocalId;
 use owl_window::Message;
 use owl_window::desktop::Desktop;
 use owl_window::list::{self, Opened, Spot};
 use owl_window::reader::web::{FakeWeb, Web};
-use owl_window::reader::{self, Body, Images, Key, Msg};
+use owl_window::reader::{self, Body, Images, Key, Msg, PageEvent};
 use owl_window::stores::Store;
 use owl_words::{Lang, reader as words};
 use rustix::process::{Pid, Signal, kill_process};
@@ -79,17 +80,33 @@ pub struct Scene {
 /// stored by its header only; the window on it, with the background
 /// process when `linked`.
 pub async fn scene(linked: bool) -> Scene {
-    scene_with(linked, FakeWeb::new(|_| Some(picture(120, 80))), false).await
+    scene_with(linked, FakeWeb::new(|_| Some(picture(120, 80))), None).await
 }
 
 /// The same, with Travail's long conversation (`world/travail-long`,
 /// the mockup's S47) beside.
 pub async fn scene_long() -> Scene {
-    scene_with(false, FakeWeb::new(|_| Some(picture(120, 80))), true).await
+    scene_with(
+        false,
+        FakeWeb::new(|_| Some(picture(120, 80))),
+        Some("world/travail-long"),
+    )
+    .await
+}
+
+/// The same, with the bench's replies quoting their history
+/// (`quotes`, the mockup's S48) beside.
+pub async fn scene_quotes() -> Scene {
+    scene_with(
+        false,
+        FakeWeb::new(|_| Some(picture(120, 80))),
+        Some("quotes"),
+    )
+    .await
 }
 
 /// The same, with the test's own web.
-async fn scene_with(linked: bool, web: Arc<FakeWeb>, long: bool) -> Scene {
+async fn scene_with(linked: bool, web: Arc<FakeWeb>, folder: Option<&str>) -> Scene {
     let mut bench = Bench::new();
     bench.configure_world();
     let world = bench.seed_world("travail", TRAVAIL);
@@ -99,10 +116,10 @@ async fn scene_with(linked: bool, web: Arc<FakeWeb>, long: bool) -> Scene {
         .zip(world)
         .collect();
     mails.extend(bench.seed_reader("travail", TRAVAIL, &["inbox-25-benali.eml"]));
-    if long {
-        let ids = bench.seed_folder("travail", TRAVAIL, "world/travail-long", 3000);
+    if let Some(folder) = folder {
+        let ids = bench.seed_folder("travail", TRAVAIL, folder, 3000);
         mails.extend(
-            owl_bench::fixture_messages("world/travail-long")
+            owl_bench::fixture_messages(folder)
                 .iter()
                 .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
                 .zip(ids),
@@ -298,7 +315,7 @@ async fn images_wait_for_a_gesture_and_always_needs_a_proven_sender() {
 async fn an_answer_that_is_not_an_image_is_said_not_left_grey() {
     // Every address answers a page, as a host refusing a client does.
     let web = FakeWeb::new(|_| Some(b"<html><body>Forbidden</body></html>".to_vec()));
-    let mut s = scene_with(false, web, false).await;
+    let mut s = scene_with(false, web, None).await;
     let newsletter = s.mail("inbox-06-lettre.eml");
     s.open("inbox-06-lettre.eml").await;
     s.w.click(words::SHOW_ONCE.get(FR));
@@ -1040,4 +1057,85 @@ Gérard\r\n";
         (after.offset - scrolled.offset).abs() < 0.5 && (after.top - scrolled.top).abs() < 0.5,
         "{scrolled:?} {after:?}"
     );
+}
+
+/// Mail `message`'s laid-out page: its number and layout.
+fn laid_of(w: &owl_window::Window, message: LocalId) -> Option<(u64, owl_reader::LaidOut)> {
+    match &mail_of(w, message)?.body {
+        Body::Read { doc: Some(doc), .. } => Some((doc.id, (**doc.laid.as_ref()?).clone())),
+        _ => None,
+    }
+}
+
+/// The history line's name and expanded state, in the reader's subtree.
+fn fold_said(laid: &owl_reader::LaidOut) -> Option<(String, Option<bool>)> {
+    laid.tree
+        .nodes
+        .iter()
+        .map(|(_, n)| n)
+        .find(|n| n.role() == accesskit::Role::Button)
+        .map(|n| (n.label().unwrap_or_default().to_owned(), n.is_expanded()))
+}
+
+#[tokio::test]
+async fn a_reply_s_quoted_history_folds_to_one_line() {
+    let mut s = scene_quotes().await;
+    s.open("inbox-quote-01-gmail.eml").await;
+    let message = s.mail("inbox-quote-01-gmail.eml");
+    let folded = move |open: bool| {
+        move |w: &owl_window::Window| {
+            laid_of(w, message).is_some_and(|(_, l)| l.fold.is_some_and(|f| f.open == open))
+        }
+    };
+    // Folded by default, named and stated for a screen reader.
+    s.w.until("the history folded", folded(false)).await;
+    let (doc, laid) = laid_of(&s.w.window, message).unwrap();
+    assert_eq!(
+        fold_said(&laid),
+        Some(("Historique, 3 messages".to_owned(), Some(false)))
+    );
+
+    // A press on the line unfolds it.
+    let line = laid.fold.unwrap().rect;
+    let (x, y) = (line.x + line.w / 2.0, line.y + line.h / 2.0);
+    let pointer = |kind| Message::Reader(Msg::Page(doc, PageEvent::Pointer { x, y, kind }));
+    s.w.update(pointer(PointerKind::Move));
+    s.w.until("the line under the pointer", move |w| {
+        w.reader().hovered().is_some_and(|(d, _)| d == doc)
+    })
+    .await;
+    s.w.update(pointer(PointerKind::Down {
+        clicks: 1,
+        extend: false,
+    }));
+    s.w.update(pointer(PointerKind::Up));
+    s.w.until("the history unfolded", folded(true)).await;
+    let (_, laid) = laid_of(&s.w.window, message).unwrap();
+    assert_eq!(
+        fold_said(&laid),
+        Some(("Historique, 3 messages".to_owned(), Some(true)))
+    );
+    assert!(seen(&laid).contains("Comme convenu"));
+
+    // Tab to the line, Enter: folded again, and the line keeps the keys.
+    for _ in 0..laid.fold.unwrap().after + 1 {
+        s.w.update(Message::Reader(Msg::Key(Key::Next)));
+    }
+    s.w.update(Message::List(list::Message::Key(list::Key::Open)));
+    s.w.until("the history folded again", folded(false)).await;
+    s.w.until("the line focused again", |w| w.reader().link_focused())
+        .await;
+    let (_, laid) = laid_of(&s.w.window, message).unwrap();
+    assert!(!seen(&laid).contains("Comme convenu"));
+}
+
+/// The text a person sees, from the reader's subtree.
+fn seen(laid: &owl_reader::LaidOut) -> String {
+    laid.tree
+        .nodes
+        .iter()
+        .filter(|(_, n)| n.role() == accesskit::Role::TextRun)
+        .filter_map(|(_, n)| n.value())
+        .collect::<Vec<_>>()
+        .join(" ")
 }

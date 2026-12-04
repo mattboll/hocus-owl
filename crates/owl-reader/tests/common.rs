@@ -45,6 +45,7 @@ pub fn html(doc: u64, html: &str) -> Load {
         theme: Theme::Light,
         plain: false,
         text_says: "le texte dit {domain}".to_owned(),
+        history: None,
     }
 }
 

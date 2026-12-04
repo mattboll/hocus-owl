@@ -2036,6 +2036,94 @@ async fn the_long_conversation() {
     }
 }
 
+/// #203, beside the mockup's S48: Gérard's Gmail reply, its three quoted
+/// mails folded to one line, then unfolded; the plain-text and Outlook
+/// replies folded; both themes.
+#[tokio::test]
+#[ignore = "the maintainer's screenshots: OWL_SHOTS=<folder> … --run-ignored only"]
+async fn the_quoted_history() {
+    use iced::Size;
+    use owl_window::reader::{Body, Msg, PageEvent};
+
+    let dir = shots();
+    for scheme in [Scheme::Light, Scheme::Dark] {
+        let mut s = crate::reader::scene_quotes().await;
+        s.w.update(Message::Scheme(scheme));
+        s.w.update(Message::Reader(Msg::Scale(2.0)));
+        s.w.update(Message::Resized(Size::new(1366.0, 768.0)));
+        for (file, name) in [
+            ("inbox-quote-01-gmail.eml", "gmail"),
+            ("inbox-quote-04-text.eml", "text"),
+            ("inbox-quote-02-outlook.eml", "outlook"),
+            ("inbox-quote-01-gmail.eml", "gmail-unfolded"),
+        ] {
+            s.open(file).await;
+            let message = s.mail(file);
+            let laid = |w: &owl_window::Window| -> Option<(u64, owl_reader::LaidOut)> {
+                let m = w
+                    .reader()
+                    .shown()?
+                    .mails
+                    .iter()
+                    .find(|m| m.read.id == message)?;
+                match &m.body {
+                    Body::Read { doc: Some(doc), .. } => {
+                        Some((doc.id, (**doc.laid.as_ref()?).clone()))
+                    }
+                    _ => None,
+                }
+            };
+            if name == "gmail-unfolded" {
+                let (doc, l) = laid(&s.w.window).expect("laid out");
+                let r = l.fold.expect("a fold").rect;
+                let (x, y) = (r.x + r.w / 2.0, r.y + r.h / 2.0);
+                let pointer =
+                    |kind| Message::Reader(Msg::Page(doc, PageEvent::Pointer { x, y, kind }));
+                s.w.update(pointer(owl_reader::PointerKind::Move));
+                s.w.until("the line under the pointer", move |w| {
+                    w.reader().hovered().is_some_and(|(d, _)| d == doc)
+                })
+                .await;
+                s.w.update(pointer(owl_reader::PointerKind::Down {
+                    clicks: 1,
+                    extend: false,
+                }));
+                s.w.update(pointer(owl_reader::PointerKind::Up));
+                s.w.until("unfolded", move |w| {
+                    laid(w).is_some_and(|(_, l)| l.fold.is_some_and(|f| f.open))
+                })
+                .await;
+            }
+            let (doc, l) = laid(&s.w.window).expect("laid out");
+            s.w.update(Message::Reader(Msg::Page(
+                doc,
+                PageEvent::Paint {
+                    y: 0.0,
+                    height: l.height,
+                },
+            )));
+            s.w.until("its tiles", move |w| {
+                w.reader().shown().is_some_and(|s| {
+                    s.mails.iter().all(|m| match &m.body {
+                        Body::Read { doc: Some(d), .. } if d.id == doc => {
+                            d.tiles.len() as f32 >= (l.height / 512.0).ceil()
+                        }
+                        _ => true,
+                    })
+                })
+            })
+            .await;
+            shoot(
+                &dir,
+                &format!("s48-history-{name}-{}", scheme_name(scheme)),
+                (1366.0, 768.0),
+                s.w.window.look(),
+                s.w.window.view(),
+            );
+        }
+    }
+}
+
 /// #173 and #174, beside the mockup's scenario 35: the reader in 1,920
 /// and 1,366 px windows on its three conversations, the newsletter made
 /// for 600 px, Gérard's plain mail, the registration designed on its

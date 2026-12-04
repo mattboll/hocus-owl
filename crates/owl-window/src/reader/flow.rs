@@ -5,7 +5,9 @@
 use iced::Task;
 use iced::widget::scrollable::AbsoluteOffset;
 use owl_link::{CallError, FetchNowAnswer, Request as LinkRequest};
-use owl_reader::{Body as ReaderBody, ErrorCode, Event, Load, PointerKind, Request, Theme};
+use owl_reader::{
+    Body as ReaderBody, ErrorCode, Event, History, Load, PointerKind, Request, Theme,
+};
 use owl_types::LocalId;
 use owl_words::{Lang, reader as words};
 
@@ -14,12 +16,16 @@ use super::{
     Apart, Body, CLICK_SLOP, Ctx, Doc, FIRST_PAINT, FetchNow, Images, Key, LinkSheet, Mail, Msg,
     PageEvent, Read, Reader, TILES_BYTES, allowed_by_sender, ask, files, scrollable_id,
 };
-use crate::theme::Scheme;
+use crate::theme::{Accent, Scheme};
 
 impl Reader {
     /// The store's answer: the mails as it has them now, those open kept
     /// open, a mail made whole since read again.
     pub(super) fn read_came(&mut self, read: Read, cx: &Ctx<'_>) -> Task<Msg> {
+        self.accent = cx
+            .account
+            .and_then(|a| a.settings.as_ref())
+            .map(|s| s.colour.clone());
         let Some(shown) = &mut self.shown else {
             return Task::none();
         };
@@ -77,6 +83,7 @@ impl Reader {
                         by_sender: false,
                         fetch_now: super::FetchNow::Idle,
                         notice: None,
+                        history_open: false,
                     }
                 }
             };
@@ -121,6 +128,7 @@ impl Reader {
         let width = self.width;
         let (scale, theme) = (self.scale, self.theme());
         let text_says = words::text_says(self.lang, "{domain}");
+        let history = self.history_words();
         let Some(mail) = self.mail_mut(message) else {
             return;
         };
@@ -128,6 +136,13 @@ impl Reader {
             return;
         }
         let plain = mail.plain;
+        // A forward is the content: kept whole (section 6.2).
+        let history = (!forwarded(&mail.read.subject)).then(|| {
+            Box::new(History {
+                open: mail.history_open,
+                ..history
+            })
+        });
         let images = match &mail.images {
             Images::Fetched { images, .. } if images_allowed => images.clone(),
             _ => Vec::new(),
@@ -157,6 +172,7 @@ impl Reader {
             theme,
             plain,
             text_says,
+            history,
         };
         let old = doc.replace(Doc {
             id,
@@ -171,6 +187,49 @@ impl Reader {
             self.send(Request::Drop { doc: old.id });
         }
         self.send(Request::Load(load));
+    }
+
+    /// A mail's history line pressed, or entered: unfolded, or folded
+    /// again, by laying the mail out anew.
+    fn toggle_history(&mut self, doc: u64) {
+        let Some(message) = self.mail_of_doc(doc) else {
+            return;
+        };
+        if let Some(mail) = self.mail_mut(message) {
+            mail.history_open = !mail.history_open;
+        }
+        if self.focus.is_some_and(|(d, _)| d == doc) {
+            self.refocus = Some(message);
+        }
+        self.focus = None;
+        self.hover = None;
+        self.reload(message);
+    }
+
+    /// The fold line's words in the window's language; open is the
+    /// mail's own.
+    fn history_words(&self) -> History {
+        let accent = match &self.accent {
+            Some(colour) => Accent::of_colour(colour, self.scheme),
+            None => Accent::none(self.scheme),
+        }
+        .acc;
+        let channel = |c: f32| (c.clamp(0.0, 1.0) * 255.0).round() as u8;
+        History {
+            open: false,
+            one: words::HISTORY_ONE.get(self.lang).to_owned(),
+            many: words::history_many(self.lang, "{n}"),
+            uncounted: words::HISTORY_UNCOUNTED.get(self.lang).to_owned(),
+            from_day: words::history_from_day(
+                self.lang,
+                words::HistoryFromDay {
+                    name: "{name}",
+                    day: "{day}",
+                },
+            ),
+            from: words::history_from(self.lang, "{name}"),
+            accent: [channel(accent.r), channel(accent.g), channel(accent.b)],
+        }
     }
 
     /// `message` laid out again: its width, its view or its images changed.
@@ -206,6 +265,7 @@ impl Reader {
                     return Task::none();
                 };
                 let mut stale = false;
+                let laid_fold = laid.fold.map(|f| f.stop);
                 if let Some(mail) = self.mail_mut(message)
                     && let Body::Read { doc: Some(doc), .. } = &mut mail.body
                 {
@@ -217,6 +277,16 @@ impl Reader {
                 if stale {
                     self.reload(message);
                     return Task::none();
+                }
+                if self.refocus == Some(message)
+                    && let Some(fold) = laid_fold
+                {
+                    self.refocus = None;
+                    self.focus = Some((id, fold));
+                    self.send(Request::FocusLink {
+                        doc: id,
+                        index: fold,
+                    });
                 }
                 self.send(Request::Paint {
                     doc: id,
@@ -445,20 +515,18 @@ impl Reader {
                 Task::none()
             }
             Key::Next | Key::Previous => {
-                let links = self.links();
+                let links = self.stops();
                 if links.is_empty() {
                     return Task::none();
                 }
-                let at = self
-                    .focus
-                    .and_then(|f| links.iter().position(|(d, i, _)| (*d, *i) == f));
+                let at = self.focus.and_then(|f| links.iter().position(|s| *s == f));
                 let next = match (key, at) {
                     (Key::Next, None) => 0,
                     (Key::Next, Some(at)) => (at + 1) % links.len(),
                     (_, None) => links.len() - 1,
                     (_, Some(at)) => (at + links.len() - 1) % links.len(),
                 };
-                let (doc, index, _) = links[next];
+                let (doc, index) = links[next];
                 self.focus = Some((doc, index));
                 self.send(Request::FocusLink { doc, index });
                 Task::none()
@@ -489,6 +557,10 @@ impl Reader {
     /// 6.2); a deceptive one asks first (CONT-13, CONT-14). A `mailto:` link
     /// that does not decode does nothing: the status line says why.
     fn open_link(&mut self, doc: u64, index: usize) -> Task<Msg> {
+        if self.is_fold(doc, index) {
+            self.toggle_history(doc);
+            return Task::none();
+        }
         let Some((_, _, link)) = self
             .links()
             .into_iter()
@@ -770,6 +842,15 @@ fn first_tiles() -> [u32; 2] {
 }
 
 /// An HTML mail: `t` shows its text.
+/// Whether a subject says its mail forwards another: its quote is the
+/// content.
+fn forwarded(subject: &str) -> bool {
+    let s = subject.trim_start().to_lowercase();
+    ["fwd:", "fw:", "tr:", "wg:", "rv:", "fwd :", "tr :"]
+        .iter()
+        .any(|p| s.starts_with(p))
+}
+
 pub(super) fn is_html(mail: &Mail) -> bool {
     matches!(&mail.body, Body::Read { content, .. } if content.display.html.is_some())
 }

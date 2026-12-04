@@ -15,6 +15,8 @@ use accesskit::{Node as A11yNode, NodeId as A11yId, Rect, Role, TreeId, TreeInfo
 use blitz_dom::util::ToColorColor;
 use blitz_dom::{BaseDocument, BoundingRect, CopyStyleGetters as _, Node, NodeData};
 use blitz_traits::node_id::NodeId;
+
+use super::fold::Folded;
 use style::computed_values::overflow_x::T as Overflow;
 use style::computed_values::visibility::T as Visibility;
 
@@ -76,6 +78,8 @@ pub struct Inspection {
     /// The boxes whose lines hold visible text, in reading order: where a
     /// press beside the text finds the nearest.
     pub text_roots: Vec<NodeId>,
+    /// The links before the fold's line, in the page's order.
+    pub fold_after: usize,
 }
 
 #[derive(Clone, Copy)]
@@ -141,6 +145,7 @@ struct Item {
     column: Option<usize>,
     rows: Option<usize>,
     columns: Option<usize>,
+    expanded: Option<bool>,
 }
 
 struct Walker<'a> {
@@ -153,6 +158,8 @@ struct Walker<'a> {
     items: Vec<Item>,
     html: String,
     text_roots: Vec<NodeId>,
+    fold: Option<&'a Folded>,
+    fold_after: usize,
 }
 
 fn luminance(c: [f32; 3]) -> f32 {
@@ -222,6 +229,7 @@ impl Walker<'_> {
             column: None,
             rows: None,
             columns: None,
+            expanded: None,
         });
         self.items[parent].children.push(index);
         index
@@ -328,6 +336,24 @@ impl Walker<'_> {
         let tag = data.name.local.to_string();
         if SKIPPED.contains(&tag.as_str()) {
             return String::new();
+        }
+        // The quoted history folded is not hidden text: the line says it
+        // is there. The line is a button, named by its words.
+        if let Some(fold) = self.fold {
+            if node.id == fold.wrapper && !fold.open {
+                return String::new();
+            }
+            if node.id == fold.line {
+                let bounds = self
+                    .doc
+                    .get_client_bounding_rect(node.id)
+                    .map(|r| self.rect(&r));
+                let item = self.push(parent, node.id, Role::Button, bounds);
+                self.items[item].label = fold.label.clone();
+                self.items[item].expanded = Some(fold.open);
+                self.fold_after = self.candidates.len();
+                return String::new();
+            }
         }
         match node.primary_styles() {
             None => ctx.gone = true,
@@ -547,6 +573,9 @@ impl Walker<'_> {
                 if let Some(bounds) = item.bounds {
                     node.set_bounds(bounds);
                 }
+                if let Some(expanded) = item.expanded {
+                    node.set_expanded(expanded);
+                }
                 if let Some(rows) = item.rows {
                     node.set_row_count(rows);
                 }
@@ -581,6 +610,7 @@ impl Walker<'_> {
             },
             visible_html: html,
             text_roots: self.text_roots,
+            fold_after: self.fold_after,
         }
     }
 
@@ -627,7 +657,13 @@ impl Walker<'_> {
 
 /// Reads a laid-out page. `zoom` turns CSS pixels into the window's;
 /// `tree_id` names this mail's subtree.
-pub fn inspect(doc: &BaseDocument, numbering: Numbering, zoom: f32, tree_id: TreeId) -> Inspection {
+pub fn inspect(
+    doc: &BaseDocument,
+    numbering: Numbering,
+    zoom: f32,
+    tree_id: TreeId,
+    fold: Option<&Folded>,
+) -> Inspection {
     let mut walker = Walker {
         doc,
         zoom: f64::from(zoom),
@@ -638,6 +674,8 @@ pub fn inspect(doc: &BaseDocument, numbering: Numbering, zoom: f32, tree_id: Tre
         items: Vec::new(),
         html: String::new(),
         text_roots: Vec::new(),
+        fold,
+        fold_after: 0,
     };
     let root_node = doc.root_node();
     walker.items.push(Item {
@@ -656,6 +694,7 @@ pub fn inspect(doc: &BaseDocument, numbering: Numbering, zoom: f32, tree_id: Tre
         column: None,
         rows: None,
         columns: None,
+        expanded: None,
     });
     let ctx = Ctx {
         gone: false,
