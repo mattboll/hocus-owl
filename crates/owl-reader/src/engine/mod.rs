@@ -7,6 +7,7 @@
 mod clean;
 mod colour;
 mod doc;
+mod fold;
 mod fonts;
 mod inspect;
 mod plain;
@@ -178,18 +179,20 @@ fn lay_out(load: Load, fonts: &FontContext) -> (Doc, LaidOut) {
         theme,
         plain,
         text_says,
+        history,
     } = load;
     let pane = Pane {
         fonts,
         width,
         scale,
     };
-    let laid_out = |doc: &Doc,
+    let laid_out = |doc: &mut Doc,
                     remote: Vec<String>,
                     hidden_chars: usize,
                     links: Vec<Link>,
                     tree: accesskit::TreeUpdate| {
         let (w, h) = doc.size();
+        let fold = doc.fold_line(links.len());
         LaidOut {
             doc: id,
             width: w,
@@ -199,22 +202,25 @@ fn lay_out(load: Load, fonts: &FontContext) -> (Doc, LaidOut) {
             hidden_chars,
             links,
             tree,
+            fold,
         }
     };
     match body {
         Body::Text(text) => {
             let mut found = Vec::new();
-            let page = plain::page(&plain::body(&text, Some(&mut found)), theme);
-            let (doc, inspection) = Doc::new(
+            let body = plain::body(&text, Some(&mut found), history.is_some());
+            let page = plain::page(&body, theme);
+            let (mut doc, inspection) = Doc::new(
                 id,
                 &page,
                 Source::Generated,
                 &pane,
                 theme,
                 background(theme),
+                history.as_ref(),
             );
             let links = links_of(&found);
-            let result = laid_out(&doc, Vec::new(), 0, links, inspection.tree);
+            let result = laid_out(&mut doc, Vec::new(), 0, links, inspection.tree);
             (doc, result)
         }
         Body::Html(html) => {
@@ -228,11 +234,21 @@ fn lay_out(load: Load, fonts: &FontContext) -> (Doc, LaidOut) {
                 Kind::Designed => (Source::Mail, Theme::Light),
                 Kind::Text => (Source::TextMail, theme),
             };
-            let (mail, mail_view) = Doc::new(id, &page, source, &pane, paper, background(theme));
+            // The `t` view is the whole text: its history stays open.
+            let history = history.filter(|_| !plain);
+            let (mut mail, mail_view) = Doc::new(
+                id,
+                &page,
+                source,
+                &pane,
+                paper,
+                background(theme),
+                history.as_ref(),
+            );
             let links = links_of(&mail_view.links);
             if !plain {
                 let result = laid_out(
-                    &mail,
+                    &mut mail,
                     cleaned.remote,
                     mail_view.hidden_chars,
                     links,
@@ -257,19 +273,24 @@ fn lay_out(load: Load, fonts: &FontContext) -> (Doc, LaidOut) {
                         .map(|d| says.replace(DOMAIN, &d.text_domain)),
                 })
                 .collect();
-            let body = format!("{}{}", plain::body(&text, None), plain::notes(&notes));
+            let body = format!(
+                "{}{}",
+                plain::body(&text, None, false),
+                plain::notes(&notes)
+            );
             let page = plain::page(&body, theme);
             drop(mail);
-            let (doc, inspection) = Doc::new(
+            let (mut doc, inspection) = Doc::new(
                 id,
                 &page,
                 Source::Generated,
                 &pane,
                 theme,
                 background(theme),
+                None,
             );
             let result = laid_out(
-                &doc,
+                &mut doc,
                 cleaned.remote,
                 mail_view.hidden_chars,
                 links,

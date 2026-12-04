@@ -1031,6 +1031,7 @@ Gérard\r\n";
         owl_link::Event::Changed {
             account: id("travail"),
             seq: 1_000,
+            kinds: owl_link::Kinds::all(),
         },
     ))));
     s.w.until("the reply laid out", |w| all_laid(w, 10)).await;

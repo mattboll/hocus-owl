@@ -20,6 +20,7 @@ use std::sync::{Arc, Mutex};
 use base64::Engine as _;
 
 use super::colour::{self, Rgba};
+use super::fold;
 use super::sort::{Facts, Kind, Paint, Palette};
 use crate::protocol::{MEASURE, Theme};
 use owl_sanitize::{self as sanitize, css};
@@ -310,9 +311,16 @@ pub fn clean(
                     .then_some(Cow::Borrowed(value))
             }
             (_, "background") => None,
+            // Kept only as the quote markers the fold reads (CONT-33):
+            // a mail's other ids and types stay out.
+            ("div", "id") => (v == fold::OUTLOOK_REPLY).then_some(Cow::Borrowed(value)),
+            ("blockquote", "type") => (lv == "cite").then_some(Cow::Borrowed(value)),
             _ => Some(Cow::Borrowed(value)),
         }
     });
+    builder
+        .add_tag_attributes("div", &["id"])
+        .add_tag_attributes("blockquote", &["type"]);
     let body = builder.clean(raw).to_string();
     drop(builder);
     let remote = remote.lock().map(|l| l.clone()).unwrap_or_default();

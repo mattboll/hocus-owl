@@ -5,5 +5,6 @@ mod colours;
 mod common;
 mod network;
 mod process;
+mod quotes;
 mod reading;
 mod selecting;

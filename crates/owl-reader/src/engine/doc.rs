@@ -23,6 +23,7 @@ use blitz_traits::shell::{ColorScheme, Viewport};
 use peniko::kurbo::{Affine, Rect, Stroke};
 use peniko::{Color, Fill};
 
+use super::fold;
 use super::inspect::{Inspection, Numbering, inspect};
 use super::select::{self, Place, Span, Unit};
 use crate::protocol::{self, DESIGN, MEASURE, TILE_HEIGHT, Theme};
@@ -116,6 +117,15 @@ pub struct Doc {
     text_boxes: Vec<(NodeId, Rect)>,
     /// The tiles the window was sent, by index.
     sent: BTreeSet<u32>,
+    /// The line the quoted history folds to.
+    fold: Option<Fold>,
+}
+
+struct Fold {
+    line: NodeId,
+    open: bool,
+    /// The links before it.
+    after: usize,
 }
 
 fn scheme(theme: Theme) -> ColorScheme {
@@ -209,6 +219,7 @@ impl Doc {
         pane: &Pane,
         theme: Theme,
         background: Color,
+        history: Option<&protocol::History>,
     ) -> (Doc, Inspection) {
         let (scale, width) = (pane.scale, pane.width as f32);
         // A designed mail keeps its page whatever the body's width.
@@ -230,6 +241,9 @@ impl Doc {
                 ..Default::default()
             },
         );
+        // The history folds before anything is laid out: the page's size
+        // is the folded one's.
+        let folded = history.and_then(|h| fold::fold(&mut html, h, theme));
         settle(&mut html);
 
         let mut zoom = 1.0;
@@ -278,7 +292,7 @@ impl Doc {
             Source::Mail | Source::TextMail => Numbering::Seen,
             Source::Generated => Numbering::Marked,
         };
-        let inspection = inspect(&html, numbering, zoom, tree_id);
+        let inspection = inspect(&html, numbering, zoom, tree_id, folded.as_ref());
         let text_boxes = inspection
             .text_roots
             .iter()
@@ -304,8 +318,29 @@ impl Doc {
             selected: None,
             text_boxes,
             sent: BTreeSet::new(),
+            fold: folded.map(|f| Fold {
+                line: f.line,
+                open: f.open,
+                after: inspection.fold_after,
+            }),
         };
         (doc, inspection)
+    }
+
+    /// The fold's line as the window gets it: a stop after the `links`
+    /// links, hovered and focused as one.
+    pub fn fold_line(&mut self, links: usize) -> Option<protocol::FoldLine> {
+        let fold = self.fold.as_ref()?;
+        self.anchors.resize(links, Vec::new());
+        self.anchors.push(vec![fold.line]);
+        self.link_of.insert(fold.line, links);
+        let (open, after) = (fold.open, fold.after.min(links));
+        Some(protocol::FoldLine {
+            stop: links,
+            after,
+            open,
+            rect: self.link_box(links)?,
+        })
     }
 
     pub fn size(&self) -> (f32, f32) {
