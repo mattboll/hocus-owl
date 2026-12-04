@@ -712,13 +712,15 @@ struct Changed<'a> {
 }
 
 /// The change feed as subscribers follow it: its last `seq`, and the last
-/// at which each kind moved (smoothness.md, section 1.3).
+/// at which each kind moved, and something a person waits to see
+/// (smoothness.md, section 1.3).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Feed {
     pub seq: i64,
     rows: i64,
     flags: i64,
     content: i64,
+    prompt: i64,
 }
 
 impl Feed {
@@ -731,12 +733,19 @@ impl Feed {
         }
     }
 
+    /// Whether a new mail, a gesture's result or an undo came after
+    /// `told`: no pace holds it.
+    pub fn prompt_since(&self, told: i64) -> bool {
+        self.prompt > told
+    }
+
     fn moved(&mut self, last: i64, moved: Moved) {
         self.seq = last;
         for (on, at) in [
             (moved.rows, &mut self.rows),
             (moved.flags, &mut self.flags),
             (moved.content, &mut self.content),
+            (moved.prompt, &mut self.prompt),
         ] {
             if on {
                 *at = last;

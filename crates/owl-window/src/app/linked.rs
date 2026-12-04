@@ -268,6 +268,10 @@ impl Window {
                 let listed = if self.current.as_ref() == Some(&account)
                     && (!content_only || self.list.waits_for_bodies())
                 {
+                    let lists = self
+                        .state(&account)
+                        .is_some_and(|sync| sync.copy.phase == owl_link::Phase::Headers);
+                    self.list.copy_lists(lists);
                     self.list.changed().map(Message::List)
                 } else {
                     Task::none()

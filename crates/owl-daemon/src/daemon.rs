@@ -1447,9 +1447,10 @@ struct Followed {
     events: broadcast::Receiver<Event>,
 }
 
-/// While a copy brings bodies, `changed` for them alone comes once in so
-/// long at most (smoothness.md, section 1.3).
-const CONTENT_PACE: Duration = Duration::from_secs(1);
+/// While a copy runs, what it alone changed is told with its sync report,
+/// once a second (the reporter's pace), or after so long if no report
+/// comes (smoothness.md, section 1.3).
+const COPY_PACE: Duration = Duration::from_secs(2);
 /// How often the count of `changed` sent is logged.
 const CHANGED_COUNTED: Duration = Duration::from_secs(60);
 
@@ -1458,9 +1459,11 @@ const CHANGED_COUNTED: Duration = Duration::from_secs(60);
 /// account's sync changes (its reporter keeps those to one a second); and
 /// each `gesture`, `draft` and `outbox` event, until it leaves or the
 /// writer stops. Changes close together make one event: the reader reads
-/// the feed from its last `seq` anyway. While the copy brings bodies
-/// (its `Recent` and `Rest` phases), what changes only content waits for
-/// [`CONTENT_PACE`]; a new mail, a gesture, an undo never wait.
+/// the feed from its last `seq` anyway. While the copy lists headers,
+/// what it changed waits for the next sync report (at most
+/// [`COPY_PACE`]); while it brings bodies (its `Recent` and `Rest`
+/// phases), what changes only content does. A new mail, a gesture, an
+/// undo never wait.
 async fn follow(peer: Peer, account: AccountId, after: i64, followed: Followed) {
     let Followed {
         mut feed,
@@ -1476,11 +1479,14 @@ async fn follow(peer: Peer, account: AccountId, after: i64, followed: Followed) 
     loop {
         let now = *feed.borrow_and_update();
         let mut held = None;
+        // A paced change goes with the sync report: the window draws
+        // once for both, not once for each.
+        let reporting_now = due && reports.borrow().is_some();
         if now.seq > told {
             let kinds = now.since(told);
-            match paced.held(kinds, copying_bodies(&reports)) {
-                Some(until) => held = Some(until),
-                None => {
+            match paced.held(kinds, now.prompt_since(told), copy_phase(&reports)) {
+                Some(until) if !reporting_now => held = Some(until),
+                _ => {
                     if peer.push(Event::Changed {
                         account: account.clone(),
                         seq: now.seq,
@@ -1536,13 +1542,9 @@ async fn follow(peer: Peer, account: AccountId, after: i64, followed: Followed) 
     }
 }
 
-/// Whether the account's copy is bringing bodies: what it stores then is
-/// content, for mail already listed.
-fn copying_bodies(reports: &watch::Receiver<Option<SyncStatus>>) -> bool {
-    reports
-        .borrow()
-        .as_ref()
-        .is_some_and(|sync| matches!(sync.copy.phase, Phase::Recent | Phase::Rest))
+/// Where the account's copy is, as its sync last said.
+fn copy_phase(reports: &watch::Receiver<Option<SyncStatus>>) -> Option<Phase> {
+    reports.borrow().as_ref().map(|sync| sync.copy.phase)
 }
 
 /// A subscriber's `changed`, paced: when the last went, and how many
@@ -1555,12 +1557,24 @@ struct Paced {
 }
 
 impl Paced {
-    /// Until when a change of `kinds` waits; `None`: it goes now.
-    fn held(&self, kinds: Kinds, copying: bool) -> Option<tokio::time::Instant> {
-        if !copying || !kinds.content_only() {
+    /// Until when a change of `kinds` waits; `None`: it goes now. While
+    /// the copy lists headers, the rows it adds would reread the list 300
+    /// times a second; while it brings bodies, it adds content only.
+    fn held(
+        &self,
+        kinds: Kinds,
+        prompt: bool,
+        copy: Option<Phase>,
+    ) -> Option<tokio::time::Instant> {
+        let paced = match copy {
+            Some(Phase::Headers) => true,
+            Some(Phase::Recent | Phase::Rest) => kinds.content_only(),
+            Some(Phase::NotStarted | Phase::Done) | None => false,
+        };
+        if prompt || !paced {
             return None;
         }
-        let until = self.last? + CONTENT_PACE;
+        let until = self.last? + COPY_PACE;
         (until > tokio::time::Instant::now()).then_some(until)
     }
 
