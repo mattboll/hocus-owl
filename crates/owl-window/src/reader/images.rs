@@ -124,10 +124,6 @@ impl Reader {
         let Some(mail) = self.mail_mut(message) else {
             return Task::none();
         };
-        // Fetched already: drawn with them when the layout lacks them.
-        if !matches!(mail.images, Images::None) {
-            return Task::none();
-        }
         let remote: Vec<String> = match &mail.body {
             Body::Read { doc: Some(doc), .. } => doc
                 .laid
@@ -136,13 +132,25 @@ impl Reader {
                 .unwrap_or_default(),
             _ => Vec::new(),
         };
-        let urls: Vec<String> = remote
-            .into_iter()
-            .filter(|u| {
-                let lower = u.to_ascii_lowercase();
-                lower.starts_with("http://") || lower.starts_with("https://")
-            })
-            .collect();
+        // Fetched already: those the reader could not draw counted.
+        if let Images::Fetched { images, failed } = &mut mail.images {
+            if !mail.plain {
+                *failed += undrawn(images, &remote);
+            }
+            return Task::none();
+        }
+        if !matches!(mail.images, Images::None) {
+            return Task::none();
+        }
+        // Each address once: a mail repeats its spacer or its logo.
+        let mut urls: Vec<String> = Vec::new();
+        for url in remote {
+            let lower = url.to_ascii_lowercase();
+            let web = lower.starts_with("http://") || lower.starts_with("https://");
+            if web && !urls.contains(&url) {
+                urls.push(url);
+            }
+        }
         if urls.is_empty() {
             return Task::none();
         }
@@ -186,6 +194,16 @@ impl Reader {
             .collect();
         Task::batch(tasks)
     }
+}
+
+/// The fetched images a layout made with them still left out (not an
+/// image, a type the reader does not decode, too many pixels): taken out
+/// of `images`, so that the mail is not sent them again, and counted with
+/// those that did not come instead of staying grey without a word.
+fn undrawn(images: &mut Vec<(String, Vec<u8>)>, remote: &[String]) -> usize {
+    let before = images.len();
+    images.retain(|(url, _)| !remote.contains(url));
+    before - images.len()
 }
 
 impl Images {
