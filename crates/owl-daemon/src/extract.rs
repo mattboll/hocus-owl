@@ -1,13 +1,15 @@
 //! The attachments' queue (copy.md, section 8): one `hocus-owl-extract` at a
 //! time for every account, each account in turn, the mail indexed before
 //! and found whatever the worker does. Each outcome is the attachment's
-//! status. Idle, the queue waits for a store to change.
+//! status. One worker serves the attachments in turn while there are some
+//! (smoothness.md, section 2.3); idle, the queue ends it and waits for a
+//! store to change.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use owl_extract::{Hint, Limits, Outcome};
+use owl_extract::{Hint, Limits, Outcome, Worker};
 use owl_store::{Apart, TextStatus};
 use tokio::sync::watch;
 
@@ -16,6 +18,9 @@ use crate::writer::{ToRead, Writer};
 
 /// After a store refused a job, the queue waits this long, or for a change.
 const RETRY: Duration = Duration::from_secs(60);
+
+/// With no attachment to read for this long, the worker ends.
+const IDLE: Duration = Duration::from_secs(10);
 
 /// The worker beside this program.
 pub fn worker_program() -> Option<PathBuf> {
@@ -26,6 +31,7 @@ pub fn worker_program() -> Option<PathBuf> {
 /// Runs the queue until the task is dropped; a worker running then is
 /// killed with it.
 pub async fn run(daemon: Arc<Daemon>, program: PathBuf, mut wake: watch::Receiver<()>) {
+    let mut worker = Worker::new(&program, Limits::default());
     loop {
         let mut read_one = false;
         let mut refused = false;
@@ -33,7 +39,7 @@ pub async fn run(daemon: Arc<Daemon>, program: PathBuf, mut wake: watch::Receive
             match writer.next_attachment().await {
                 Ok(Ok(Some(to_read))) => {
                     read_one = true;
-                    if !read(&writer, &program, &daemon.worker, to_read).await {
+                    if !read(&writer, &mut worker, &daemon.worker, to_read).await {
                         refused = true;
                     }
                 }
@@ -43,9 +49,21 @@ pub async fn run(daemon: Arc<Daemon>, program: PathBuf, mut wake: watch::Receive
             }
         }
         if refused {
+            worker.end().await;
             let _ = tokio::time::timeout(RETRY, wake.changed()).await;
-        } else if !read_one && wake.changed().await.is_err() {
-            return;
+        } else if !read_one {
+            // A copy brings attachments a few at a time: the worker waits
+            // for the next a while, then ends.
+            match tokio::time::timeout(IDLE, wake.changed()).await {
+                Ok(Ok(())) => {}
+                Ok(Err(_)) => return,
+                Err(_) => {
+                    worker.end().await;
+                    if wake.changed().await.is_err() {
+                        return;
+                    }
+                }
+            }
         }
     }
 }
@@ -54,8 +72,8 @@ pub async fn run(daemon: Arc<Daemon>, program: PathBuf, mut wake: watch::Receive
 /// it.
 async fn read(
     writer: &Writer,
-    program: &Path,
-    worker: &tokio::sync::Mutex<()>,
+    worker: &mut Worker,
+    one: &tokio::sync::Mutex<()>,
     to_read: ToRead,
 ) -> bool {
     let ToRead { attachment, raw } = to_read;
@@ -67,8 +85,8 @@ async fn read(
     let outcome = match bytes {
         Some(bytes) => {
             let hint = Hint::new(&attachment.mime_type, attachment.name.as_deref());
-            let _one = worker.lock().await;
-            match owl_extract::extract(program, &bytes, &hint, &Limits::default()).await {
+            let _one = one.lock().await;
+            match worker.extract(&bytes, &hint).await {
                 Ok(outcome) => outcome,
                 Err(e) => {
                     // Not the file's doing: it stays pending.
