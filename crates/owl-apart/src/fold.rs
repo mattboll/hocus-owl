@@ -2,15 +2,13 @@
 //! rules read: punctuation, and line breaks. `Mot de passe`, `MOT DE
 //! PASSE` and `mot  de passe` meet; `mot de passe :` keeps its colon.
 
-use unicode_normalization::char::{decompose_canonical, is_combining_mark};
-
 /// Lower case, accents dropped whatever the input's normal form, `œ` →
 /// `oe`, `æ` → `ae`, `ß` → `ss`, one apostrophe, runs of spaces and tabs as
 /// one space, every line break as `\n`.
 pub fn fold(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     let mut after_cr = false;
-    let mut push = |c: char| {
+    let push = |c: char| {
         let cr = c == '\r';
         match c {
             '\n' if after_cr => {}
@@ -25,31 +23,12 @@ pub fn fold(s: &str) -> String {
                     out.push(' ');
                 }
             }
-            'œ' => out.push_str("oe"),
-            'æ' => out.push_str("ae"),
-            'ß' => out.push_str("ss"),
             '’' | 'ʼ' | '‘' => out.push('\''),
             c => out.push(c),
         }
         after_cr = cr;
     };
-    for c in s.chars() {
-        // Most mail is ASCII: no decomposition, no mark, one lower case.
-        // Decomposed letter by letter, the rest folds as the whole
-        // string's NFD would: canonical reordering only moves marks, and
-        // marks are dropped.
-        if c.is_ascii() {
-            push(c.to_ascii_lowercase());
-            continue;
-        }
-        decompose_canonical(c, |d| {
-            for l in d.to_lowercase() {
-                if !is_combining_mark(l) {
-                    push(l);
-                }
-            }
-        });
-    }
+    owl_types::fold::letters(s, push);
     out
 }
 

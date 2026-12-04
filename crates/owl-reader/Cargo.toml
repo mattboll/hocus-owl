@@ -29,11 +29,11 @@ engine = [
     "dep:html2text",
     "dep:image",
     "dep:owl-facts",
+    "dep:owl-types",
     "dep:owl-sanitize",
     "dep:parley",
     "dep:peniko",
     "dep:style",
-    "dep:unicode-normalization",
     "dep:unicode-segmentation",
 ]
 
@@ -54,11 +54,12 @@ cssparser = { workspace = true, optional = true }
 html2text = { workspace = true, optional = true }
 image = { workspace = true, optional = true }
 owl-facts = { workspace = true, optional = true }
+# The index's folding, which a search hit in a quoted history is found by.
+owl-types = { workspace = true, optional = true }
 owl-sanitize = { workspace = true, optional = true }
 parley = { workspace = true, optional = true }
 peniko = { workspace = true, optional = true }
 style = { workspace = true, optional = true }
-unicode-normalization = { workspace = true, optional = true }
 unicode-segmentation = { workspace = true, optional = true }
 
 [dev-dependencies]
