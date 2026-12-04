@@ -745,6 +745,40 @@ svg{flex:none}
 .sc.s10{border-color:var(--deskacc);color:var(--text)}
 .sc.s10::after{content:"";position:absolute;top:-4px;right:-4px;width:9px;height:9px;clip-path:polygon(50% 0,100% 100%,0 100%);background:var(--deskacc)}
 .sleg i.s10{border-radius:0;clip-path:polygon(50% 0,100% 100%,0 100%)}
+.sc.s11{border-color:var(--deskacc);color:var(--text);border-style:double;border-width:3px}
+.sleg i.s11{border-radius:2px;transform:rotate(45deg) scale(.8)}
+/* Sprint 11 (#159): the empty inbox's drawing */
+:root{--e11-ink:#1B2133;--e11-body:#3B4560;--e11-wing:#2C3449;--e11-belly:#EEF1F7;--e11-amber:#F5B44A;--e11-moon:#F6D27A;--e11-branch:#7A5A3C;--e11-leaf:#5FA873;--e11-ground:#DCE9D6;--e11-star:#B9C2D6}
+:root[data-theme="dark"]{--e11-ink:#070A12;--e11-body:#56627F;--e11-wing:#3E4862;--e11-belly:#DDE3EE;--e11-moon:#F3C760;--e11-branch:#8F6B49;--e11-leaf:#6DBA82;--e11-ground:#25352B;--e11-star:#6F7B96}
+.empty11{flex:1;display:grid;place-items:center;padding:20px 12px;min-height:min(620px,72vh)}
+.empty11 svg{width:min(100%,300px);height:auto;display:block}
+.e11 .zz{animation:e11z 4.2s ease-in-out infinite;transform-box:fill-box;transform-origin:center}
+.e11 .zz.b{animation-delay:1.4s}.e11 .zz.c{animation-delay:2.8s}
+@keyframes e11z{0%,100%{opacity:.25;transform:translateY(0)}50%{opacity:1;transform:translateY(-6px)}}
+.e11 .breathe{animation:e11b 3.6s ease-in-out infinite;transform-box:fill-box;transform-origin:50% 100%}
+@keyframes e11b{0%,100%{transform:scale(1,1)}50%{transform:scale(1.025,.975)}}
+.e11 .roll{animation:e11r 5s ease-in-out infinite;transform-box:fill-box;transform-origin:center}
+@keyframes e11r{0%,100%{transform:rotate(-8deg) translateX(-4px)}50%{transform:rotate(18deg) translateX(6px)}}
+.rm .e11 *{animation:none!important}
+/* Sprint 11 (#201): what a double or triple click selects, in the account's colour */
+.mbody ::selection{background:color-mix(in oklch,var(--acc,#4A7BE0) 50%,transparent);color:inherit}
+/* Sprint 11 (#203): the quote under a reply, folded, unfolded, left out */
+.c-q11{display:flex;align-items:center;gap:10px;margin:2px 16px 10px;padding:9px 12px;border-radius:10px;border:1.5px solid color-mix(in oklch,var(--acc) 45%,var(--rim));background:color-mix(in oklch,var(--acc) 9%,var(--card));color:var(--text);font:inherit;font-size:13px;text-align:left}
+.c-q11 .qt{all:unset;cursor:pointer;display:flex;align-items:center;gap:10px;flex:1;min-width:0}
+.c-q11 .qt b{font-weight:750;white-space:nowrap}
+.c-q11 .qt span{color:var(--text2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.c-q11 .qn{margin-left:auto;font-variant-numeric:tabular-nums;font-weight:700;color:var(--acc);white-space:nowrap}
+.c-q11 .chev11{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:7px;background:var(--acc);color:var(--onAcc,#fff);transition:transform .18s}
+.c-q11.open .chev11{transform:rotate(90deg)}
+.c-q11 .qx{all:unset;cursor:pointer;display:inline-grid;place-items:center;width:24px;height:24px;border-radius:7px;color:var(--text2)}
+.c-q11 .qx:hover{background:var(--rim);color:var(--text)}
+.c-q11.gone{border-style:dashed;background:none}
+.c-q11.gone .qt b{text-decoration:line-through;text-decoration-thickness:2px;color:var(--faint)}
+.c-q11o .c-qt{margin-top:-4px}
+/* Sprint 11 (#202): the mail to read, reached by itself */
+.msg.toread11>.mh{box-shadow:inset 4px 0 0 var(--acc);padding-left:10px;border-radius:4px}
+/* Sprint 11 (#82): the symbolic mark takes the bar's own colour */
+.owlp .strip.dk .owlmk{color:#F3F5F9}.owlp .strip.lt .owlmk{color:#16191F}
 .s9f .fld>small,.s9f .fld .srv small{grid-column:2;font-size:12px;color:var(--faint);margin-top:-6px}
 .s9f .fld .srv{display:flex;flex-wrap:wrap;gap:4px 6px;align-items:baseline;font-size:13px;color:var(--text2)}
 .s9f .fld .srv small{flex-basis:100%;margin-top:0}
@@ -1254,6 +1288,7 @@ button.mknote:hover{background:rgba(183,156,255,.18)}
       <button type="button" data-view="s8" title="Le Sprint 7, plus l'usage quotidien du Sprint 8 : les bulles, la chouette et son point, une connexion qui expire, un envoi bloqué, les liens mailto:, les infobulles ; et, proposés, la colonne plus large et le courrier en texte dans les couleurs du thème (#173, #174)">Au Sprint 8</button>
       <button type="button" data-view="s9" title="Le Sprint 8, plus l'ouverture du Sprint 9 : son nom, Hocus Owl, partout ; un serveur de courrier autre que Gmail, qui envoie ; Gmail par un mot de passe d'application hors de GNOME ; le mouvement et le mouvement réduit">Au Sprint 9</button>
       <button type="button" data-view="s10" title="Le Sprint 9, plus l'écriture du Sprint 10, proposée : ta signature reprise de Gmail, avec son logo ; tes autres adresses chez Google, au choix dans De ; la mise en forme (gras, italique, souligné, couleur, listes, liens, citations)">Au Sprint 10</button>
+      <button type="button" data-view="s11" title="Le Sprint 10, plus la douceur du Sprint 11, proposée : une boîte vide qui le dit par un dessin ; double et triple clic dans le lecteur ; une longue conversation ouverte sur le mail à lire ; la citation d'une réponse repliée ou retirée ; la chouette, en petit">Au Sprint 11</button>
       <button type="button" data-view="full" title="Avec le tri, l'écriture et les notifications des sprints suivants">Complète (v1)</button>
     </div>
     <div class="seg" id="varSeg" role="group" aria-label="La boîte">
@@ -1267,8 +1302,8 @@ button.mknote:hover{background:rgba(183,156,255,.18)}
       <button type="button" data-theme="light">Clair</button>
     </div>
     <button type="button" class="mk-btn" data-act="keys" title="Raccourcis (?)">Raccourcis</button>
-    <button type="button" class="mk-btn" data-act="owlpage" title="Sprint 8, #82 : trois propositions de chouette, à leurs vraies tailles, sur une barre sombre et une claire">La chouette, en petit</button>
-    <div class="sleg" aria-label="Légende des scénarios"><span><i></i>Sprint 5, la lecture</span><span><i class="p"></i>Sprint 5 en partie</span><span><i class="s6"></i>Sprint 6, le tri</span><span><i class="s7"></i>Sprint 7, l'écriture</span><span><i class="s8"></i>Sprint 8, l'usage quotidien</span><span><i class="s9"></i>Sprint 9, l'ouverture</span><span><i class="s10"></i>Sprint 10, écrire mieux</span><span><i class="l"></i>abandonné</span></div>
+    <button type="button" class="mk-btn" data-act="owlpage" title="#82 : les propositions de chouette, à leurs vraies tailles, sur une barre sombre et une claire (au Sprint 11 : trois nouvelles)">La chouette, en petit</button>
+    <div class="sleg" aria-label="Légende des scénarios"><span><i></i>Sprint 5, la lecture</span><span><i class="p"></i>Sprint 5 en partie</span><span><i class="s6"></i>Sprint 6, le tri</span><span><i class="s7"></i>Sprint 7, l'écriture</span><span><i class="s8"></i>Sprint 8, l'usage quotidien</span><span><i class="s9"></i>Sprint 9, l'ouverture</span><span><i class="s10"></i>Sprint 10, écrire mieux</span><span><i class="s11"></i>Sprint 11, la douceur</span><span><i class="l"></i>abandonné</span></div>
   </div>
 </header>
 <nav class="scen" id="scen" aria-label="Scénarios"></nav>
@@ -1300,7 +1335,7 @@ const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '
 // every text the window, the bar and the bubbles show says it; folders and the command keep hocus-owl (§1.2).
 const NAME = 'Hocus Owl';
 let RM = false; // the desktop's reduced motion, as S39 sets it (opening.md §6.2)
-const named = h => (S && (S.view === 's9' || S.view === 's10')) ? h.replace(/(?<![\/\w.-])hocus-owl(?![\/\w-])/g, NAME) : h;
+const named = h => (S && (S.view === 's9' || S.view === 's10' || S.view === 's11')) ? h.replace(/(?<![\/\w.-])hocus-owl(?![\/\w-])/g, NAME) : h;
 // French typography: a narrow no-break space before : ; ? ! » and after «.
 const fr = h => named(h.replace(/ ([:;?!»])/g, ' $1').replace(/« /g, '« '));
 const put = (el, html) => { el.innerHTML = fr(html); };
@@ -1389,7 +1424,7 @@ const MARKS = {
 };
 // The tray's owl: the mark alone, the dot cut out of it with a clear ring, the dot rimmed so it reads on a white bar.
 function markSVG(v, px, o = {}) {
-  const M = MARKS[v] || MARKS.now, id = 'mk' + (++mkid), dot = o.dot && DOTS[o.dot];
+  const M = MARKS[v] || MARKS.now, id = 'mk' + (++mkid), dot = o.dot && (M.mono ? ['currentColor', 'currentColor'] : DOTS[o.dot]);
   const body = M.draw();
   return `<svg class="owlmk" xmlns="http://www.w3.org/2000/svg" width="${px}" height="${px}" viewBox="0 0 24 24" aria-hidden="true">${dot ? `<defs><mask id="${id}"><rect width="24" height="24" fill="#fff"/><circle cx="19.6" cy="4.4" r="5.7" fill="#000"/></mask></defs><g mask="url(#${id})">${body}</g><circle cx="19.6" cy="4.4" r="3.7" fill="${dot[0]}" stroke="${dot[1]}" stroke-width="1"/>` : body}</svg>`;
 }
@@ -1398,7 +1433,7 @@ function faceSVG(v, px) { const M = MARKS[v] || MARKS.now; return `<svg xmlns="h
 // The launcher's icon: on the dark rounded tile the package ships today.
 function launcherSVG(v, px) {
   const M = MARKS[v] || MARKS.now;
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${px}" height="${px}" viewBox="0 0 24 24" aria-hidden="true"><rect x="1" y="1" width="22" height="22" rx="6.4" fill="#0E121C" stroke="#2A3142" stroke-width=".4"/><g transform="translate(3.2 3) scale(.73)">${M.draw()}</g></svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${px}" height="${px}" viewBox="0 0 24 24" aria-hidden="true"><rect x="1" y="1" width="22" height="22" rx="6.4" fill="#0E121C" stroke="#2A3142" stroke-width=".4"/><g color="#E9EDF5" transform="translate(3.2 3) scale(.73)">${M.draw()}</g></svg>`;
 }
 
 // ================= time =================
@@ -1662,23 +1697,24 @@ function ago(d) {
 const R5 = () => S.view === 's5';
 const R6 = () => S.view === 's6';
 // "Au Sprint 8" and "Au Sprint 9" keep Sprint 7's writing as it was built (the MVP): what R7 says of s7 holds for both.
-const R7 = () => S.view === 's7' || S.view === 's8' || S.view === 's9' || S.view === 's10';
+const R7 = () => S.view === 's7' || S.view === 's8' || S.view === 's9' || S.view === 's10' || S.view === 's11';
 // What Sprint 8 built holds in Sprint 9's view too.
-const R8 = () => S.view === 's8' || S.view === 's9' || S.view === 's10';
+const R8 = () => S.view === 's8' || S.view === 's9' || S.view === 's10' || S.view === 's11';
 // What Sprint 9 adds (opening.md): its view and Sprint 10's.
-const R9 = () => S.view === 's9' || S.view === 's10';
+const R9 = () => S.view === 's9' || S.view === 's10' || S.view === 's11';
 // What Sprint 10 adds (richer-writing.md, proposed): its view only.
-const R10 = () => S.view === 's10';
+const R10 = () => S.view === 's10' || S.view === 's11';
+const R11 = () => S.view === 's11';
 // #181 and #182, decided (opening.md 6.4.1, 6.4.2): from Sprint 9's view on, the reader's writing at its foot and the
 // list's A2 rows; the older views keep the look their sprint shipped.
-const BAR = () => S.bar || (S.view === 's9' || S.view === 's10' || S.view === 'full' ? 'a' : null);
-const ROWS = () => S.rows || (S.view === 's9' || S.view === 's10' || S.view === 'full' ? 'a2' : null);
+const BAR = () => S.bar || (S.view === 's9' || S.view === 's10' || S.view === 's11' || S.view === 'full' ? 'a' : null);
+const ROWS = () => S.rows || (S.view === 's9' || S.view === 's10' || S.view === 's11' || S.view === 'full' ? 'a2' : null);
 // What Sprint 8 brings (daily-use.md sections 4 to 10): in its view, Sprint 9's and the full one.
-const V8 = () => S.view === 's8' || S.view === 's9' || S.view === 's10' || S.view === 'full';
+const V8 = () => S.view === 's8' || S.view === 's9' || S.view === 's10' || S.view === 's11' || S.view === 'full';
 // Writing (Sprint 7): absent from the Sprint 5 and Sprint 6 views.
 const NW = () => S.view === 's5' || S.view === 's6';
 // Notifications (Sprint 8): absent from every view before it.
-const NN = () => S.view !== 'full' && S.view !== 's8' && S.view !== 's9' && S.view !== 's10';
+const NN = () => S.view !== 'full' && S.view !== 's8' && S.view !== 's9' && S.view !== 's10' && S.view !== 's11';
 function stateOf(id) {
   const y = S.sync[id] || {};
   if (S.net === 'offline') return 'offline';
@@ -2072,7 +2108,7 @@ function dayGroup(d) {
 }
 function dateHTML() {
   const entries = [...visible().map(c => ({ t: c.top ? 9e15 : +(c.back ? c.back.at : c.at), c })), ...foldsOf().map(f => ({ t: +f.at, f }))].sort((x, y) => y.t - x.t);
-  if (!entries.length) return `<div class="empty"><div><b>Boîte vide</b>Rien n'attend ici.</div></div>`;
+  if (!entries.length) return R11() ? empty11HTML() : `<div class="empty"><div><b>Boîte vide</b>Rien n'attend ici.</div></div>`;
   let out = '', g = null;
   entries.forEach(e => {
     const d = e.c ? (e.c.top ? S.now : e.c.back ? e.c.back.at : e.c.at) : e.f.at;
@@ -2203,11 +2239,12 @@ function msgHead(m, c, last) {
 }
 function msgHTML(m, i, last, c) {
   const key = c.id + ':' + i;
-  const open = last || S.openMsgs.has(key);
+  const read11 = R11() && S.toRead11 && S.toRead11.id === c.id && i >= S.toRead11.i;
+  const open = last || read11 || S.openMsgs.has(key);
   const col = m.me ? 'var(--acc)' : colorOf(m.from);
   if (!open) return `<div class="msg folded"><div class="mh" data-act="msg" data-k="${key}"><span class="av" style="background:${col}">${initials(m.from)}</span><div class="mw"><span><b style="color:var(--text);font-size:13px">${m.me ? 'Toi' : esc(m.from)}</b>  ${esc(m.body.replace(/\n+/g, ' ').slice(0, 110))}…</span></div><span class="md">${short(m.at)}${m.attach ? ' · ' + ic.clip(12) : ''}</span></div></div>`;
   const body = m.html === 'event' ? adLine(key, m.email) + eventHTML(key, m.email) : m.html === 'textmail' ? textMailHTML() : `<div class="mbody">${bodyHTML(m.body)}</div>`;
-  return `<div class="msg">${msgHead({ ...m, i }, c, last)}${body}${attHTML(m.attach)}</div>`;
+  return `<div class="msg${R11() && S.toRead11 && S.toRead11.id === c.id && i === S.toRead11.i ? ' toread11' : ''}">${msgHead({ ...m, i }, c, last)}${body}${attHTML(m.attach)}</div>`;
 }
 // HTML mail as the reader draws it (Blitz, decision 0003): sanitised, no network, remote images as placeholders of their own shape.
 const imgsShown = c => S.showImg.has(c.id) || S.imgSenders.has(c.email);
@@ -2352,6 +2389,7 @@ function footHTML(c) {
 function readerHTML() {
   if (S.comp && !S.comp.cid) return `<div id="compSlot"></div>`;
   const c = S.sel && cv(S.sel);
+  if (!c && R11() && S.folder === 'inbox' && !S.convs.some(x => x.acct === S.acct && x.inbox && !x.hidden)) return '<div class="empty" aria-hidden="true"></div>';
   if (!c) return `<div class="empty"><div><b>Rien d'ouvert</b><kbd>j</kbd> <kbd>k</kbd> pour parcourir, <kbd>Entrée</kbd> pour lire, <kbd>/</kbd> pour chercher${NW() ? '' : ', <kbd>c</kbd> pour écrire'}, <kbd>?</kbd> pour tous les raccourcis.${NW() ? '' : `<br><br><button type="button" class="btn" data-act="newmsg">${ic.pen(14)}Nouveau message</button>`}</div></div>`;
   const tb = (act, icon, t, k, x = '') => `<button type="button" class="tb" data-act="${act}" data-cid="${c.id}" title="${t}${k ? ' (' + k + ')' : ''}" ${x}>${icon}<span>${t}</span></button>`;
   const hdr = copiedOf(c) === 'headers';
@@ -2519,13 +2557,13 @@ function renderOwlPage() {
   const zoom = v => `<div class="strip dk"><span class="cap">16 PX, PIXEL PAR PIXEL</span><div class="zm">${[['#0E111C', ''], ['#FFFFFF', ''], ['#0E111C', 'red'], ['#FFFFFF', 'blue']].map(([bg, dot]) => `<canvas width="16" height="16" data-v="${v}" data-bg="${bg}" data-dot="${dot}" style="width:80px;height:80px" aria-hidden="true"></canvas>`).join('')}</div></div>`;
   const tile = (v, col, px, r) => `<span class="tile" style="width:${px}px;height:${px}px;border-radius:${r}px;background:${col}">${v === 'now' ? `<svg width="${px * .64}" height="${px * .64}" viewBox="0 0 24 24" fill="none" stroke="#0B1020" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${OWL_PATH}</svg>` : faceSVG(v, Math.round(px * .86))}</span>`;
   const ctx = v => `<div class="ctx"><figure>${tile(v, ACC.work.color, 28, 8)}<span>tête, Travail</span></figure><figure>${tile(v, ACC.perso.color, 28, 8)}<span>tête, Perso</span></figure><figure>${tile(v, ACC.work.color, 32, 9)}<span>bulle</span></figure><figure>${launcherSVG(v, 48)}<span>lanceur 48</span></figure><figure>${launcherSVG(v, 96)}<span>lanceur 96</span></figure></div>`;
-  el.innerHTML = fr(`<div class="oh"><div><h2>La chouette, en petit</h2><p>Quatre propositions (#82), du principe de C gardé le 25 novembre : seulement les yeux, et ce qui leur donne un caractère. Une seule marque, dans la barre (16 à 32 px), en tête de la fenêtre, sur les bulles et dans le lanceur. Chacune à sa vraie taille, sur une barre sombre et une claire ; sans point, puis avec le point bleu (du nouveau), rouge (important) et ambre (un compte à reconnecter). Aucune n'est encore choisie : « L'essayer partout » la met dans la barre, la fenêtre et les bulles de la maquette, le temps de regarder.</p></div><button type="button" class="btn" data-act="owlpage">Fermer</button></div>
-    ${['now', 'c1', 'c2', 'c3', 'c4', 'c'].map(v => `<section class="${v === MARKV ? 'cur' : ''}"><div class="ovh"><b>${MARKS[v].name}</b><span>${MARKS[v].say}</span>${v === MARKV ? `<span class="sprb">${v === 'now' ? 'Dans les autres vues' : 'Essayée partout'}</span>` : `<button type="button" class="btn sm" data-act="usemark" data-v="${v}">${v === 'now' ? 'La remettre partout' : 'L\'essayer partout'}</button>`}</div>
+  el.innerHTML = fr(`<div class="oh"><div><h2>La chouette, en petit</h2>${R11() ? OWL11P : ''}<p${R11() ? ' hidden' : ''}>Quatre propositions (#82), du principe de C gardé le 25 novembre : seulement les yeux, et ce qui leur donne un caractère. Une seule marque, dans la barre (16 à 32 px), en tête de la fenêtre, sur les bulles et dans le lanceur. Chacune à sa vraie taille, sur une barre sombre et une claire ; sans point, puis avec le point bleu (du nouveau), rouge (important) et ambre (un compte à reconnecter). Aucune n'est encore choisie : « L'essayer partout » la met dans la barre, la fenêtre et les bulles de la maquette, le temps de regarder.</p></div><button type="button" class="btn" data-act="owlpage">Fermer</button></div>
+    ${(R11() ? ['now', 'd1', 'd2', 'd3'] : ['now', 'c1', 'c2', 'c3', 'c4', 'c']).map(v => `<section class="${v === MARKV ? 'cur' : ''}"><div class="ovh"><b>${MARKS[v].name}</b><span>${MARKS[v].say}</span>${v === MARKV ? `<span class="sprb">${v === 'now' ? 'Dans les autres vues' : 'Essayée partout'}</span>` : `<button type="button" class="btn sm" data-act="usemark" data-v="${v}">${v === 'now' ? 'La remettre partout' : 'L\'essayer partout'}</button>`}</div>
       <div class="ovg">${strip(v, 'dk', 'BARRE SOMBRE')}${strip(v, 'lt', 'BARRE CLAIRE')}${zoom(v)}${ctx(v)}</div></section>`).join('')}`);
   el.querySelectorAll('canvas').forEach(cv => {
     const img = new Image();
     img.onload = () => { const x = cv.getContext('2d'); x.fillStyle = cv.dataset.bg; x.fillRect(0, 0, 16, 16); x.drawImage(img, 0, 0, 16, 16); };
-    img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(markSVG(cv.dataset.v, 16, { dot: cv.dataset.dot || null }));
+    img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(markSVG(cv.dataset.v, 16, { dot: cv.dataset.dot || null }).replace(/currentColor/g, cv.dataset.bg === '#FFFFFF' ? '#16191F' : '#F3F5F9'));
   });
 }
 
@@ -2848,7 +2886,7 @@ function buildComposer() {
     ${C.cc.length ? `<div class="c-f"><span class="lab">Cc</span><div class="vals">${chips(C.cc)}</div></div>` : ''}
     <div class="c-f subj"><span class="lab">Objet</span><div class="vals"><input value="${esc(C.subj)}" aria-label="Objet" data-k="subj"></div></div>
     <div class="c-bw"><div style="flex:1;min-width:0;display:flex;flex-direction:column">${C.left && !C.typed ? `<div class="c-left">${ic.info(13)}<span>Pas repris de ce lien : ${C.left.join(', ')}</span></div>` : ''}${R10() ? w10BodyHTML(C) : `<div class="c-body"><div class="c-mirror" aria-hidden="true"></div><textarea id="cbody" aria-label="Le message" spellcheck="false" placeholder="${'Ton message'}"></textarea></div>`}
-      ${parent ? (C.quote ? `<div class="c-qt">Le ${longDay(parent.at)} à ${hm(parent.at)}, ${esc(parent.from)} a écrit :\n${esc((parent.thread ? parent.thread[parent.thread.length - 1].body : parent.snip).replace(/~/g, ''))}</div>` : `<button type="button" class="c-quote" data-act="quote">${ic.chev(12)}Le ${longDay(parent.at)}, ${esc(parent.from)} a écrit… (cité sous ta réponse, replié)</button>`) : ''}
+      ${parent && R11() ? quote11HTML(C, parent) : parent ? (C.quote ? `<div class="c-qt">Le ${longDay(parent.at)} à ${hm(parent.at)}, ${esc(parent.from)} a écrit :\n${esc((parent.thread ? parent.thread[parent.thread.length - 1].body : parent.snip).replace(/~/g, ''))}</div>` : `<button type="button" class="c-quote" data-act="quote">${ic.chev(12)}Le ${longDay(parent.at)}, ${esc(parent.from)} a écrit… (cité sous ta réponse, replié)</button>`) : ''}
       ${C.attach.length ? `<div class="c-att">${C.attach.map(([n, s]) => `<span class="rc" style="padding-left:8px">${ic.clip(13)}${esc(n)} <span style="color:var(--faint);font-weight:500">${s}</span></span>`).join('')}</div>` : ''}
       ${C.mode === 'all' && !R7() ? `<div class="c-thr">${ic.info(13)}Ta réponse arrivera dans la même conversation chez eux, qu'ils lisent sur Gmail ou sur Outlook ; tous les destinataires du mail de Gérard y sont.</div>` : ''}</div>
       ${C.hist && !R7() ? `<aside class="c-hist"><h4>Versions de ce brouillon</h4>${VERSIONS.map((x, i) => `<button type="button" class="ver" data-act="ver" data-i="${i}" aria-current="${(C.viewing ?? VERSIONS.length - 1) === i}"><i class="${x.phone ? 'ph' : ''}"></i><b>${DOW[x.at.getDay()]} ${hm(x.at)}</b><em>${x.words} mots</em><span>${x.dev}${i === VERSIONS.length - 1 ? ', la dernière' : ''}</span></button>`).join('')}${R7() ? '' : '<p>Un seul brouillon sur Gmail, mis à jour à chaque fois. Les versions restent ici 30 jours.</p>'}</aside>` : ''}</div>
@@ -3218,17 +3256,17 @@ function netBack() {
 }
 
 // ================= scenarios =================
-const GROUPS = [['Premiers pas', 1, 4], ['Ce qui compte', 5, 11], ['Plus tard', 12, 15], ['Écrire', 16, 20], ['Chercher', 21, 23], ['Les agents (MCP)', 24, 26], ['Tri et sûreté', 27, 31], ['Comptes', 32, 33], ['Écrire (suite)', 34, 34], ['Lire (#173, #174)', 35, 35], ['Ouvrir (Sprint 9)', 36, 39], ['Lire et trier (#181, #182)', 40, 41], ['Écrire mieux (Sprint 10)', 42, 44]];
-const LAST = 44;
+const GROUPS = [['Premiers pas', 1, 4], ['Ce qui compte', 5, 11], ['Plus tard', 12, 15], ['Écrire', 16, 20], ['Chercher', 21, 23], ['Les agents (MCP)', 24, 26], ['Tri et sûreté', 27, 31], ['Comptes', 32, 33], ['Écrire (suite)', 34, 34], ['Lire (#173, #174)', 35, 35], ['Ouvrir (Sprint 9)', 36, 39], ['Lire et trier (#181, #182)', 40, 41], ['Écrire mieux (Sprint 10)', 42, 44], ['La douceur (Sprint 11)', 45, 49]];
+const LAST = 49;
 // What Sprint 5 delivers (reading) and what comes later (docs/roadmap.md; search-mcp.md §12, copy.md §14 for the window's parts).
-const SPR = { 1: [5], 2: [5], 3: [5], 4: [5, 8], 5: [8], 6: [8], 7: [8], 8: [5, 6], 9: [8], 10: [6], 11: [8], 12: [6], 13: [6], 14: [6], 15: [6], 16: [7], 17: [7], 18: [7], 19: [7], 20: [7], 21: [5], 22: [5], 23: [5], 24: [6], 25: [7], 26: [5, 7], 27: [6], 28: [6], 29: [6], 30: [6], 31: [5], 32: [5], 33: [5], 34: [7], 35: [8], 36: [9], 37: [9], 38: [9], 39: [9], 40: [9], 41: [9], 42: [10], 43: [10], 44: [10] };
-const SPRN = { 5: 'la lecture', 6: 'le tri', 7: 'l\'écriture', 8: 'l\'usage quotidien', 9: 'l\'ouverture', 10: 'écrire mieux' };
+const SPR = { 1: [5], 2: [5], 3: [5], 4: [5, 8], 5: [8], 6: [8], 7: [8], 8: [5, 6], 9: [8], 10: [6], 11: [8], 12: [6], 13: [6], 14: [6], 15: [6], 16: [7], 17: [7], 18: [7], 19: [7], 20: [7], 21: [5], 22: [5], 23: [5], 24: [6], 25: [7], 26: [5, 7], 27: [6], 28: [6], 29: [6], 30: [6], 31: [5], 32: [5], 33: [5], 34: [7], 35: [8], 36: [9], 37: [9], 38: [9], 39: [9], 40: [9], 41: [9], 42: [10], 43: [10], 44: [10], 45: [11], 46: [11], 47: [11], 48: [11], 49: [11] };
+const SPRN = { 5: 'la lecture', 6: 'le tri', 7: 'l\'écriture', 8: 'l\'usage quotidien', 9: 'l\'ouverture', 10: 'écrire mieux', 11: 'la douceur' };
 // S11 (quiet hours and focus) was dropped on 2026-11-25: the desktop's do-not-disturb does it. S38 (our own Google
 // sign-in) left Sprint 9 on 2026-11-27: app passwords outside GNOME's accounts (opening.md §2).
 const DROPPED = { 11: 'Abandonné le 25 novembre 2026 : le « ne pas déranger » du bureau', 38: 'Retiré du Sprint 9 le 27 novembre 2026 : plus tard' };
 // Proposed after Sprint 8, for the maintainer's approval (window-reading.md §6): shown in the Sprint 8 view.
-const PROPOSED = { 35: 'Proposé après le Sprint 8 · #173 et #174, à valider', 40: 'Sprint 9 · #181, décidé', 41: 'Sprint 9 · #182, décidé', 42: 'Sprint 10 · #102, proposé', 43: 'Sprint 10 · #103, proposé', 44: 'Sprint 10 · #104, proposé' };
-const sprOf = n => { if (DROPPED[n]) return 'later'; const s = SPR[n]; return s[0] === 5 ? (s.length > 1 ? 's5p' : 's5') : s[0] === 6 ? 's6' : s[0] === 7 ? 's7' : s[0] === 8 ? 's8' : s[0] === 9 ? 's9' : s[0] === 10 ? 's10' : 'later'; };
+const PROPOSED = { 35: 'Proposé après le Sprint 8 · #173 et #174, à valider', 40: 'Sprint 9 · #181, décidé', 41: 'Sprint 9 · #182, décidé', 42: 'Sprint 10 · #102, proposé', 43: 'Sprint 10 · #103, proposé', 44: 'Sprint 10 · #104, proposé', 45: 'Sprint 11 · #159, proposé', 46: 'Sprint 11 · #201, proposé', 47: 'Sprint 11 · #202, proposé', 48: 'Sprint 11 · #203, proposé', 49: 'Sprint 11 · #82, proposé' };
+const sprOf = n => { if (DROPPED[n]) return 'later'; const s = SPR[n]; return s[0] === 5 ? (s.length > 1 ? 's5p' : 's5') : s[0] === 6 ? 's6' : s[0] === 7 ? 's7' : s[0] === 8 ? 's8' : s[0] === 9 ? 's9' : s[0] === 10 ? 's10' : s[0] === 11 ? 's11' : 'later'; };
 const sprLabel = n => { if (DROPPED[n]) return DROPPED[n]; if (PROPOSED[n]) return PROPOSED[n]; const s = SPR[n]; return s[0] === 5 ? (s.length > 1 ? `Sprint 5 en partie · le reste au Sprint ${s[1]}, ${SPRN[s[1]]}` : 'Sprint 5 · la lecture') : s[0] === 6 ? 'Sprint 6 · le tri' : s[0] === 7 ? 'Sprint 7 · l\'écriture' : s[0] === 8 ? 'Sprint 8 · l\'usage quotidien' : s[0] === 9 ? 'Sprint 9 · l\'ouverture' : `Plus tard · Sprint ${s[0]}, ${SPRN[s[0]]}`; };
 function setView(v) { S.view = v; if (NW()) { if ((R5() ? ['later', 'drafts', 'outbox'] : ['drafts', 'outbox']).includes(S.folder)) S.folder = 'inbox'; if (S.comp) closeComposer(); if (R5()) S.checked.clear(); } renderAll(); renderModal(); renderLook(); }
 // Scenario helpers: carry the first-run sheet forward, add an account as its sheet would.
@@ -3663,7 +3701,7 @@ function renderLook() {
   const s = SC[S.scen];
   const menu = `<select class="scsel" data-k="scsel" aria-label="Choisir un scénario">${GROUPS.map(([g, a, b]) => `<optgroup label="${esc(g)}">${Array.from({ length: b - a + 1 }, (_, i) => a + i).map(n => `<option value="${n}"${n === s.n ? ' selected' : ''}>S${n} · ${esc(SC[n].t)}</option>`).join('')}</optgroup>`).join('')}</select>`;
   const k = sprOf(s.n);
-  put($('#look'), `<div class="lt">${menu}<span class="sprb${k === 's5' || k === 's6' || k === 's7' || k === 's8' || k === 's9' || k === 's10' ? '' : k === 's5p' ? ' p' : ' l'}">${esc(sprLabel(s.n))}</span></div><div class="lh"><em>À regarder :</em>${esc(s.look)}</div>
+  put($('#look'), `<div class="lt">${menu}<span class="sprb${k === 's5' || k === 's6' || k === 's7' || k === 's8' || k === 's9' || k === 's10' || k === 's11' ? '' : k === 's5p' ? ' p' : ' l'}">${esc(sprLabel(s.n))}</span></div><div class="lh"><em>À regarder :</em>${esc(s.look)}</div>
     <div class="ls">${s.steps.map(([l], i) => `<button type="button" class="btn sm" data-act="step" data-i="${i}">${esc(l)}</button>`).join('')}<button type="button" class="btn sm ghost" data-act="scen" data-n="${s.n}" title="Remettre ce scénario à son début">Recommencer</button></div>
     <div class="nav"><button type="button" class="btn sm ghost" data-act="scen" data-n="${s.n > 1 ? s.n - 1 : LAST}" aria-label="Scénario précédent">‹</button><button type="button" class="btn sm ghost" data-act="scen" data-n="${s.n < LAST ? s.n + 1 : 1}" aria-label="Scénario suivant">›</button></div>`);
 }
@@ -3671,7 +3709,7 @@ function choose(n) {
   clearRun();
   RM = false; document.documentElement.classList.remove('rm'); document.querySelectorAll('.tipf').forEach(x => x.remove());
   const v = S ? S.variant : 'date';
-  S = base(); S.variant = v; S.scen = n; S.view = { later: 's8', s6: 's6', s7: 's7', s8: 's8', s9: 's9', s10: 's10' }[sprOf(n)] || 's5';
+  S = base(); S.variant = v; S.scen = n; S.view = { later: 's8', s6: 's6', s7: 's7', s8: 's8', s9: 's9', s10: 's10', s11: 's11' }[sprOf(n)] || 's5';
   compEl = null; compKey = null;
   $('#toastbox').innerHTML = ''; $('#toastbox').dataset.id = ''; $('#outbox').innerHTML = ''; $('#outbox').dataset.k = ''; $('#bubbles').innerHTML = '';
   Object.keys(scrollMem).forEach(k => delete scrollMem[k]);
@@ -3917,6 +3955,165 @@ sc(44, 'Mettre en forme', 'Gras, italique, souligné, une couleur, deux listes, 
    ['Un lien (Ctrl+K)', () => { if (!S.comp) w10new(); w10selWords('planning de la refonte'); w10link('https://ondine.example/projets/refonte'); }],
    ['Texte brut', () => { if (!S.comp) w10new(); W10ACT.w10plain({ dataset: { k: '1' } }); }],
    ['Changé sur le téléphone', () => { w10new({ phone10: true, html: W10TXT.replace('<div>Alex</div>', '<div>Je t\'appelle demain pour la recette.</div><div><br></div><div>Alex</div>') }); }]]);
+
+// ================= Sprint 11, la douceur (smoothness.md) =================
+// #159: the empty inbox's drawing. One owl, drawn in the colours of the mark; three scenes to choose from.
+const E11 = { sleep: 'Endormie', pandas: 'Les pandas', box: 'Sur la boîte' };
+// The owl, centred on its feet line: body, wings, belly, eyes (open, shut, or one of each), beak, feet.
+function owl11(x, y, sc, eyes = 'shut', look = [0, 0], tilt = 0) {
+  const ink = 'var(--e11-ink)', am = 'var(--e11-amber)';
+  const eye = (cx, mode) => mode === 'open'
+    ? `<circle cx="${cx}" cy="-46" r="13" fill="${am}" stroke="${ink}" stroke-width="4"/><circle cx="${cx + look[0]}" cy="${-46 + look[1]}" r="6" fill="${ink}"/><circle cx="${cx + look[0] + 2}" cy="${-48 + look[1]}" r="2" fill="#fff"/>`
+    : `<circle cx="${cx}" cy="-46" r="13" fill="var(--e11-wing)"/><path d="M${cx - 10} -47q10 9 20 0" fill="none" stroke="${am}" stroke-width="5" stroke-linecap="round"/>`;
+  const [l, r] = eyes === 'wink' ? ['open', 'shut'] : [eyes, eyes];
+  return `<g transform="translate(${x} ${y}) scale(${sc}) rotate(${tilt})"><g class="breathe">
+    <path d="M-36 -86L-18 -68H18L36 -86V-30A36 36 0 0 1 22 2L14 6H-14L-22 2A36 36 0 0 1 -36 -30Z" fill="var(--e11-body)" stroke="${ink}" stroke-width="4" stroke-linejoin="round"/>
+    <path d="M-36 -40C-44 -20 -36 -2 -20 4C-26 -10 -28 -26 -24 -40Z" fill="var(--e11-wing)" stroke="${ink}" stroke-width="3.5" stroke-linejoin="round"/>
+    <path d="M36 -40C44 -20 36 -2 20 4C26 -10 28 -26 24 -40Z" fill="var(--e11-wing)" stroke="${ink}" stroke-width="3.5" stroke-linejoin="round"/>
+    <path d="M-17 -24A17 20 0 0 0 17 -24V-14A17 17 0 0 1 -17 -14Z" fill="none"/>
+    <ellipse cx="0" cy="-16" rx="17" ry="18" fill="var(--e11-belly)" stroke="${ink}" stroke-width="3"/>
+    <g fill="none" stroke="var(--e11-wing)" stroke-width="2.6" stroke-linecap="round"><path d="M-9 -22l3 3 3-3M3 -22l3 3 3-3M-3 -12l3 3 3-3M-9 -4l3 3 3-3M3 -4l3 3 3-3"/></g>
+    ${eye(-15, l)}${eye(15, r)}
+    <path d="M-6 -36H6L0 -25Z" fill="${am}" stroke="${ink}" stroke-width="3" stroke-linejoin="round"/>
+    </g><g fill="${am}" stroke="${ink}" stroke-width="2.6" stroke-linejoin="round"><path d="M-16 2l-5 9h5l2-6 2 6h5l-4-9z"/><path d="M16 2l-5 9h5l2-6 2 6h5l-4-9z"/></g></g>`;
+}
+function panda11(x, y, sc, rot = 0, cls = '') {
+  const ink = 'var(--e11-ink)';
+  return `<g transform="translate(${x} ${y}) scale(${sc})"><g transform="rotate(${rot})"><g class="${cls}">
+    <ellipse cx="0" cy="0" rx="30" ry="26" fill="#FBFCFE" stroke="${ink}" stroke-width="4"/>
+    <ellipse cx="-24" cy="10" rx="11" ry="14" fill="${ink}" transform="rotate(30 -24 10)"/><ellipse cx="24" cy="10" rx="11" ry="14" fill="${ink}" transform="rotate(-30 24 10)"/>
+    <ellipse cx="-14" cy="24" rx="10" ry="7" fill="${ink}"/><ellipse cx="14" cy="24" rx="10" ry="7" fill="${ink}"/>
+    <circle cx="-17" cy="-40" r="8" fill="${ink}"/><circle cx="17" cy="-40" r="8" fill="${ink}"/>
+    <circle cx="0" cy="-26" r="22" fill="#FBFCFE" stroke="${ink}" stroke-width="4"/>
+    <ellipse cx="-9" cy="-28" rx="6" ry="8" fill="${ink}" transform="rotate(-28 -9 -28)"/><ellipse cx="9" cy="-28" rx="6" ry="8" fill="${ink}" transform="rotate(28 9 -28)"/>
+    <circle cx="-8" cy="-29" r="2" fill="#fff"/><circle cx="10" cy="-29" r="2" fill="#fff"/>
+    <path d="M-3 -18h6l-3 3z" fill="${ink}"/><path d="M-5 -12q5 4 10 0" fill="none" stroke="${ink}" stroke-width="2.4" stroke-linecap="round"/></g></g></g>`;
+}
+function empty11SVG(k) {
+  const ink = 'var(--e11-ink)';
+  const branch = (d) => `<path d="${d}" fill="none" stroke="var(--e11-branch)" stroke-width="11" stroke-linecap="round"/><path d="${d}" fill="none" stroke="${ink}" stroke-width="2.5" stroke-linecap="round" opacity=".35"/>`;
+  const leaf = (x, y, r) => `<ellipse cx="${x}" cy="${y}" rx="12" ry="6" fill="var(--e11-leaf)" stroke="${ink}" stroke-width="2.5" transform="rotate(${r} ${x} ${y})"/>`;
+  const star = (x, y, s) => `<path d="M${x} ${y - s}L${x + s * .3} ${y - s * .3}L${x + s} ${y}L${x + s * .3} ${y + s * .3}L${x} ${y + s}L${x - s * .3} ${y + s * .3}L${x - s} ${y}L${x - s * .3} ${y - s * .3}Z" fill="var(--e11-star)"/>`;
+  if (k === 'pandas') return `
+    <ellipse cx="150" cy="226" rx="140" ry="22" fill="var(--e11-ground)"/>
+    ${branch('M150 70C190 64 236 66 296 54')}${leaf(262, 46, -30)}${leaf(286, 66, 24)}
+    ${owl11(222, 66, .62, 'open', [-4, 5], 4)}
+    <g stroke="var(--e11-leaf)" stroke-width="7" stroke-linecap="round"><path d="M44 222V128"/><path d="M44 170l-16 -14M44 146l16 -16"/></g><g stroke="${ink}" stroke-width="2" opacity=".4"><path d="M38 196h12M38 160h12"/></g>
+    ${panda11(84, 196, .9, -8)}
+    ${panda11(196, 196, .78, 150, 'roll')}
+    <g fill="none" stroke="var(--e11-star)" stroke-width="4" stroke-linecap="round"><path d="M240 166q14 10 10 28M252 152q20 14 16 38"/></g>`;
+  if (k === 'box') return `
+    <ellipse cx="160" cy="228" rx="120" ry="16" fill="var(--e11-ground)"/>
+    <rect x="150" y="146" width="20" height="82" rx="3" fill="var(--e11-branch)" stroke="${ink}" stroke-width="4"/>
+    <path d="M88 156V114A34 34 0 0 1 122 80H198A34 34 0 0 1 232 114V156Z" fill="var(--acc)" stroke="${ink}" stroke-width="4.5" stroke-linejoin="round"/>
+    <path d="M198 80A34 34 0 0 1 232 114V156H198" fill="none" stroke="${ink}" stroke-width="4" opacity=".55"/>
+    <path d="M214 156V112" stroke="${ink}" stroke-width="4" opacity=".55"/>
+    <g transform="rotate(0 104 128)"><rect x="66" y="124" width="40" height="9" rx="3" fill="var(--e11-amber)" stroke="${ink}" stroke-width="3.5"/><rect x="60" y="110" width="9" height="34" rx="3" fill="var(--e11-amber)" stroke="${ink}" stroke-width="3.5"/></g>
+    ${owl11(160, 84, .78, 'wink', [3, 2], -3)}
+    ${star(48, 40, 7)}${star(268, 54, 6)}${star(250, 24, 4)}`;
+  return `
+    <defs><mask id="e11moon"><rect width="320" height="240" fill="#fff"/><circle cx="84" cy="46" r="36" fill="#000"/></mask></defs>
+    <circle cx="62" cy="62" r="42" fill="var(--e11-moon)" mask="url(#e11moon)"/>
+    ${star(122, 30, 6)}${star(284, 40, 8)}${star(300, 110, 5)}${star(26, 140, 5)}
+    ${branch('M8 214C84 200 196 204 312 180')}${leaf(40, 218, 18)}${leaf(262, 178, -28)}${leaf(290, 198, 22)}
+    ${owl11(150, 200, 1.34, 'shut', [0, 0], -6)}
+    <g fill="none" stroke="var(--e11-star)" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"><path class="zz" d="M206 96h13l-13 13h13"/><path class="zz b" d="M228 70h10l-10 10h10"/><path class="zz c" d="M246 48h8l-8 8h8"/></g>`;
+}
+function empty11HTML() {
+  const k = S.e11 || 'sleep';
+  return `<div class="empty11"><svg class="e11" viewBox="0 0 320 240" role="img" aria-label="Boîte vide">${empty11SVG(k)}</svg></div>`;
+}
+function e11to(k) { S.e11 = k; renderAll(); }
+// #203: the quote under a reply. Folded by default (writing.md §2); a press on its line unfolds it; ✕ leaves it out of
+// the mail sent, and the same place puts it back. A forward has no ✕: what is forwarded is the mail.
+function quote11HTML(C, parent) {
+  const m = parent.thread ? parent.thread[parent.thread.length - 1] : { body: parent.snip, at: parent.at, from: parent.from };
+  const text = (m.body || '').replace(/~/g, '');
+  const lines = text.split('\n').length + (parent.thread ? parent.thread.length * 6 : 0);
+  const fwd = C.mode === 'fwd' || C.mode === 'forward';
+  if (C.noq11) return `<div class="c-q11 gone"><button type="button" class="qt" data-act="noq11"><span class="chev11">${ic.chev(12)}</span><b>La citation de ${esc(parent.from)}</b><span>ne partira pas</span></button><button type="button" class="btn sm" data-act="noq11">La remettre</button></div>`;
+  const head = `<button type="button" class="qt" data-act="quote" aria-expanded="${!!C.quote}"><span class="chev11">${ic.chev(12)}</span><b>${esc(parent.from)}</b><span>${longDay(m.at || parent.at)}, ${hm(m.at || parent.at)}</span><span class="qn">${lines} lignes</span></button>${fwd ? '' : `<button type="button" class="qx" data-act="noq11" title="Ne pas citer (Maj+Suppr)" aria-label="Ne pas citer">✕</button>`}`;
+  if (!C.quote) return `<div class="c-q11">${head}</div>`;
+  return `<div class="c-q11o"><div class="c-q11 open">${head}</div><div class="c-qt">Le ${longDay(m.at || parent.at)} à ${hm(m.at || parent.at)}, ${esc(parent.from)} a écrit :\n${esc(text)}</div></div>`;
+}
+// #202: a long conversation opens on the top of the mail to read.
+function long11() {
+  const c = cv('w1');
+  if (c.thread.length < 8) {
+    const G = c.thread[1], A = c.thread[0];
+    const more = [
+      { ...A, at: D(-6, 9, 12), to: 'Gérard Lenoir', body: 'Bonjour Gérard,\n\nSuite à notre appel, je vous confirme que nous pouvons reprendre le portail client. Je vous envoie un premier chiffrage cette semaine.\n\nBien à vous,\nAlex', attach: null },
+      { ...G, at: D(-5, 14, 3), to: 'toi', body: 'Parfait, merci. Pouvez-vous inclure la reprise des comptes existants ?\n\nGérard', attach: null },
+      { ...A, at: D(-4, 10, 47), to: 'Gérard Lenoir', body: 'Oui, c\'est prévu : la reprise des 2 400 comptes est dans le lot 2.\n\nAlex', attach: null },
+      { ...G, at: D(-4, 17, 30), to: 'toi', body: 'Très bien. J\'attends votre proposition.\n\nGérard', attach: null },
+    ];
+    c.thread.splice(0, 0, ...more);
+    c.thread.push({ ...G, at: D(0, 8, 44), to: 'toi', body: 'Et j\'oubliais : notre direction voudrait une démonstration jeudi. Est-ce possible ?\n\nGérard' });
+    c.n = c.thread.length;
+  }
+  S.toRead11 = { id: 'w1', i: c.thread.length - 2 };
+}
+function reach11(where) {
+  requestAnimationFrame(() => {
+    const a = document.querySelector(where === 'top' ? '.msg' : '.msg.toread11'); const sc = a && a.closest('.scrollable');
+    if (!sc) return;
+    const r = a.getBoundingClientRect(), s = sc.getBoundingClientRect();
+    sc.scrollTop += (r.top - s.top) - 8;
+  });
+}
+// #201: what a double and a triple click select, as the reader will.
+function select11(what) {
+  requestAnimationFrame(() => {
+    const ps = document.querySelectorAll('.msg:last-child .mbody p, .msg:last-child .mbody li');
+    const sel = window.getSelection(); sel.removeAllRanges();
+    const r = document.createRange();
+    if (what === 'word') {
+      const p = [...ps].find(x => x.textContent.includes('maintenance')); if (!p) return;
+      const walker = document.createTreeWalker(p, NodeFilter.SHOW_TEXT); let n;
+      while ((n = walker.nextNode())) { const at = n.data.indexOf('maintenance'); if (at >= 0) { r.setStart(n, at); r.setEnd(n, at + 'maintenance'.length); break; } }
+    } else {
+      const p = [...ps].find(x => x.textContent.includes('délai')) || ps[0]; if (!p) return;
+      r.selectNodeContents(p);
+    }
+    sel.addRange(r);
+  });
+}
+const OWL11P = `<p>Sprint 11 (#82) : trois pistes neuves, après les six tours de novembre. Toutes <b>pleines</b>, plus aucune en traits : à 16 px un trait fait un pixel et disparaît. D1 porte son propre fond (un jeton ambre), donc se lit sur toute barre ; D2 est une silhouette sombre bordée de clair ; D3 est « symbolique » : une seule couleur, que GNOME et KDE peignent eux-mêmes de la couleur du texte de la barre, claire sur une barre sombre, sombre sur une claire ; mais le bureau peint l\'icône entière, point compris, qui perd ses trois couleurs. D1 et D2 gardent le point bleu, rouge, ambre. « L'essayer partout » la met dans la barre, la tête de la fenêtre, les bulles et le lanceur de la maquette.</p>`;
+Object.assign(MARKS, {
+  d1: {
+    name: 'D1 · Le jeton', say: 'Un disque ambre qui est la tête : deux grands yeux sombres, les aigrettes en deux coins noirs qui débordent, un bec. Il apporte son fond : il se lit pareil sur une barre noire, blanche ou colorée. Le point se pose en haut à droite, détouré.',
+    draw: () => `<circle cx="12" cy="13" r="10.4" fill="${AMBER}" stroke="${INK}" stroke-width="1.5"/><path d="M2.4 4.6L9 8.4L4.2 11.4Z" fill="${INK}" stroke="${INK}" stroke-width="1" stroke-linejoin="round"/><path d="M21.6 4.6L15 8.4L19.8 11.4Z" fill="${INK}" stroke="${INK}" stroke-width="1" stroke-linejoin="round"/><circle cx="8.1" cy="13" r="3.6" fill="${INK}"/><circle cx="15.9" cy="13" r="3.6" fill="${INK}"/><circle cx="8.9" cy="12.2" r="1.3" fill="#FFFFFF"/><circle cx="16.7" cy="12.2" r="1.3" fill="#FFFFFF"/><path d="M10.5 16.8h3L12 19.6z" fill="${INK}"/>`,
+    face: () => `<circle cx="12" cy="13" r="10.4" fill="#FFFFFF" stroke="#0B1020" stroke-width="1.5"/><path d="M2.4 4.6L9 8.4L4.2 11.4ZM21.6 4.6L15 8.4L19.8 11.4Z" fill="#0B1020"/><circle cx="8.1" cy="13" r="3.6" fill="#0B1020"/><circle cx="15.9" cy="13" r="3.6" fill="#0B1020"/><path d="M10.5 16.8h3L12 19.6z" fill="#0B1020"/>`,
+  },
+  d2: {
+    name: 'D2 · La silhouette', say: 'La tête de chouette entière, pleine, sombre, bordée d\'un liseré clair ; deux yeux ambre comme deux phares, un bec ambre. Sur une barre claire, la masse sombre ; sur une sombre, le liseré et les yeux. La même forme que la tête de la fenêtre d\'aujourd\'hui, remplie.',
+    draw: () => `<path d="M3 2.4L8 6.8H16L21 2.4V13.4A9 9 0 0 1 3 13.4Z" fill="${INK}" stroke="${PALE}" stroke-width="1.6" stroke-linejoin="round" paint-order="stroke"/><circle cx="8.3" cy="12.4" r="3.5" fill="${AMBER}"/><circle cx="15.7" cy="12.4" r="3.5" fill="${AMBER}"/><circle cx="8.3" cy="12.8" r="1.6" fill="${INK}"/><circle cx="15.7" cy="12.8" r="1.6" fill="${INK}"/><path d="M10.7 16.4h2.6L12 19z" fill="${AMBER}"/>`,
+  },
+  d3: {
+    name: 'D3 · Le symbolique', say: 'Une seule couleur, celle du texte de la barre, comme les icônes du système à côté : blanche sur une barre sombre, noire sur une claire, sans jamais se tromper. Les yeux et le bec sont des trous. Le bureau peint l\'icône entière : le point aussi prend la couleur de la barre ; il dit encore « du nouveau », plus « important » ni « à reconnecter ».', mono: true,
+    draw: () => `<path fill="currentColor" fill-rule="evenodd" d="M3 2.4L8 6.8H16L21 2.4V13.4A9 9 0 0 1 3 13.4ZM4.9 12.4a3.3 3.3 0 1 0 6.6 0a3.3 3.3 0 1 0 -6.6 0ZM12.5 12.4a3.3 3.3 0 1 0 6.6 0a3.3 3.3 0 1 0 -6.6 0ZM10.6 16.2h2.8L12 18.8Z"/><circle cx="8.2" cy="12.9" r="1.5" fill="currentColor"/><circle cx="15.8" cy="12.9" r="1.5" fill="currentColor"/>`,
+    face: () => `<g color="#0B1020">${'<path fill="currentColor" fill-rule="evenodd" d="M3 2.4L8 6.8H16L21 2.4V13.4A9 9 0 0 1 3 13.4ZM4.9 12.4a3.3 3.3 0 1 0 6.6 0a3.3 3.3 0 1 0 -6.6 0ZM12.5 12.4a3.3 3.3 0 1 0 6.6 0a3.3 3.3 0 1 0 -6.6 0ZM10.6 16.2h2.8L12 18.8Z"/>'}</g>`,
+  },
+});
+
+sc(45, 'Rien n\'attend', '#159. La boîte est vide : tout est rangé, à plus tard ou à la corbeille. À la place de la liste, un dessin, sans un mot à lire : la chouette dort sur sa branche (ou veille sur deux pandas qui jouent, ou s\'est posée sur la boîte aux lettres, un œil ouvert). Ses couleurs sont celles de la marque, en clair et en sombre ; il bouge à peine (les z, la respiration), et plus du tout avec le mouvement réduit. Un lecteur d\'écran entend « Boîte vide ». Les autres listes vides gardent leur ligne de mots.',
+  () => { S.acct = 'work'; S.folder = 'inbox'; hide(S.convs.filter(c => c.acct === 'work').map(c => c.id)); S.sel = null; },
+  [['Endormie', () => e11to('sleep')], ['Les pandas', () => e11to('pandas')], ['Sur la boîte', () => e11to('box')],
+   ['En clair', () => setTheme('light')], ['En sombre', () => setTheme('dark')], ['Mouvement réduit', () => setRM(true)]]);
+sc(46, 'Un mot, une ligne', '#201. Dans le lecteur, comme dans un navigateur : un double clic prend le mot, un triple clic le paragraphe (une ligne d\'une liste, une cellule). La sélection est de la couleur du compte ; elle va dans la sélection primaire de Linux tout de suite (un clic du milieu la colle ailleurs), et dans le presse-papiers à Ctrl+C. Maj+clic étend ce qui est pris, mot par mot après un double clic.',
+  () => { S.acct = 'work'; openConv('w1', { keep: true }); },
+  [['Double clic : un mot', () => select11('word')], ['Triple clic : le paragraphe', () => select11('para')]]);
+sc(47, 'Ouvrir sur le mail à lire', '#202. Une longue conversation : les mails déjà lus sont repliés, et la page s\'ouvre directement en haut du premier mail non lu, sous la tête du lecteur, sans défiler sous tes yeux. Tout lu : sur le dernier. Ouverte d\'une notification ou d\'une recherche : sur ce mail-là. Une fois que tu as fait défiler, plus rien ne bouge la page : une réponse qui arrive s\'ajoute en bas.',
+  () => { S.acct = 'work'; long11(); openConv('w1', { keep: true }); reach11('read'); },
+  [['L\'ouvrir', () => { openConv('w1', { keep: true }); renderAll(); reach11('read'); }], ['Remonter aux repliés', () => reach11('top')]]);
+sc(48, 'La citation, repliée ou retirée', '#203. Sous ta réponse, le mail de Gérard est cité, replié en une ligne : qui, quand, combien de lignes. Un clic l\'ouvre et la referme. ✕ la retire du mail envoyé (elle ne part pas), et « La remettre » la rend ; un brouillon garde ce choix, ici et sur Gmail. Un transfert n\'a pas de ✕ : le mail transféré, c\'est le message.',
+  () => { S.acct = 'work'; w10reply(); reveal('.c-q11'); },
+  [['Ouvrir la citation', () => { if (!S.comp) w10reply(); S.comp.quote = true; compEl = null; renderMain(); reveal('.c-q11'); }],
+   ['La replier', () => { if (!S.comp) w10reply(); S.comp.quote = false; compEl = null; renderMain(); reveal('.c-q11'); }],
+   ['Ne pas citer', () => { if (!S.comp) w10reply(); S.comp.noq11 = true; compEl = null; renderMain(); reveal('.c-q11'); }]]);
+sc(49, 'La chouette, en petit', '#82. Trois marques neuves, pleines, à 16, 22, 24 et 32 px, sur une barre sombre et une claire, avec le point ; puis à 16 px pixel par pixel, dans la tête de la fenêtre, une bulle et le lanceur. « L\'essayer partout » met la marque dans toute la maquette.',
+  () => { S.acct = 'work'; OWLP = true; requestAnimationFrame(renderOwlPage); },
+  [['Les comparer', () => { OWLP = true; renderOwlPage(); }], ['Essayer D1', () => { MARKV = 'd1'; renderAll(); renderOwlPage(); }], ['Essayer D3', () => { MARKV = 'd3'; renderAll(); renderOwlPage(); }]]);
 
 // ================= clicks =================
 const ACT = {
@@ -4253,13 +4450,17 @@ S = null;
 document.getElementById('win').addEventListener('pointerdown', () => { if (S) courrierSeen(); });
 // A link opens a scenario in a view and a theme, and plays some of its steps: #s=12&v=s7&t=light&do=2,3
 // (&shot: a screenshot's resize keeps the popover open)
+// Sprint 11 (#203): the quote's line folds it again in the s11 view; ✕ leaves it out of the mail sent.
+ACT.quote = () => { if (R11()) S.comp.quote = !S.comp.quote; else S.comp.quote = true; renderMain(); };
+ACT.noq11 = () => { S.comp.noq11 = !S.comp.noq11; compEl = null; renderMain(); };
+
 const LH = new URLSearchParams(location.hash.slice(1));
 if (SC[+LH.get('s')]) start = +LH.get('s');
 // Sprint 9: &rm sets the desktop's reduced motion (S39), &desk shows the desktop alone (the mockup's own controls
 // hidden), so a screenshot holds the whole window
 if (LH.has('desk')) document.body.classList.add('deskonly');
 choose(SC[start] ? start : 1);
-if (['s5', 's6', 's7', 's8', 's9', 's10', 'full'].includes(LH.get('v'))) setView(LH.get('v'));
+if (['s5', 's6', 's7', 's8', 's9', 's10', 's11', 'full'].includes(LH.get('v'))) setView(LH.get('v'));
 if (LH.has('rm')) setRM(true);
 if (LH.get('m') && MARKS[LH.get('m')]) { MARKV = LH.get('m'); renderAll(); }
 if (LH.get('p') === 'owl') { OWLP = true; renderOwlPage(); }
