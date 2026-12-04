@@ -206,3 +206,40 @@ async fn a_change_while_scrolled_keeps_the_first_row_on_screen() {
     assert!(list.offset() > offset, "the rows above pushed it down");
     assert_eq!(list.heights().top(now_at) - list.offset(), before);
 }
+
+/// The empty inbox's drawing (smoothness.md, section 3.2): not with one
+/// conversation, not before the first read, not in another list.
+#[tokio::test]
+async fn the_drawing_shows_on_the_inbox_read_and_empty_only() {
+    let bench = Bench::new();
+    bench.configure_world();
+    drop(bench.writer("travail"));
+    let store = Store::open(id("travail"), bench.store_dir("travail"))
+        .await
+        .unwrap();
+    let mut list = List::new(Clock::mockup());
+    let _unread = list.show(id("travail"), store.clone(), None, Place::Inbox);
+    assert!(!list.asleep(false), "before the first read");
+    let mut list = inbox(&bench).await;
+    assert!(list.asleep(false));
+    assert!(!list.asleep(true), "while the copy lists the mail");
+    let task = list.show(id("travail"), store, None, Place::Sent);
+    drive(task, |m| list.update(m)).await;
+    assert!(!list.asleep(false), "Envoyés keeps its line");
+
+    {
+        let mut store = bench.writer("travail");
+        let raw = b"From: Lea Roux <lea.roux@ondine.example>\r\n\
+To: Alex Martin <alex.martin@ondine.example>\r\n\
+Subject: Salle\r\n\
+Date: Thu, 26 Nov 2026 08:51:00 +0100\r\n\
+Message-ID: <asleep-1@ondine.example>\r\n\
+\r\n\
+La salle 3.\r\n";
+        put_mail(&mut store, TRAVAIL, raw, 1, "inbox-one");
+        owl_sync::threads::thread_new(&mut store).unwrap();
+    }
+    let list = inbox(&bench).await;
+    assert_eq!(list.listing().entries.len(), 1);
+    assert!(!list.asleep(false), "one conversation: no drawing");
+}

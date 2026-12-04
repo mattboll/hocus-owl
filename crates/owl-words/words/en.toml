@@ -605,6 +605,9 @@ outbox = "Outbox"
 draft = "draft in progress"
 draft_saved = "saved {when}"
 agent_draft = "an agent’s draft"
+# The drawing of an empty inbox, for a screen reader (smoothness.md,
+# section 3).
+inbox_empty = "Inbox empty"
 
 # Why agents do not read a conversation (search-mcp.md, section 7).
 [apart]

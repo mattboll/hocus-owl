@@ -573,6 +573,9 @@ outbox = "Boîte d’envoi"
 draft = "brouillon en cours"
 draft_saved = "enregistré {when}"
 agent_draft = "brouillon d’un agent"
+# Le dessin d’une boîte de réception vide, pour un lecteur d’écran
+# (smoothness.md, section 3).
+inbox_empty = "Boîte vide"
 
 # Pourquoi les agents ne lisent pas une conversation (search-mcp.md,
 # section 7).

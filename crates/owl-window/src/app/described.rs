@@ -141,6 +141,7 @@ impl Window {
                     account.name.as_str(),
                     sidebar::gmail(account),
                     self.offers(&account.id),
+                    self.filling(&account.id),
                     &mut listed,
                 ));
                 acts.extend(listed.map(Message::List));
@@ -153,6 +154,7 @@ impl Window {
                 tree.subtrees = described.subtrees;
                 focus = described.focus.or(focus);
             } else if self.opened().is_none()
+                && !self.asleep(&account.id)
                 && (self.composer_below() || self.composer_cx(look, true).is_none())
             {
                 // Rien d'ouvert: its words, and Nouveau message for an

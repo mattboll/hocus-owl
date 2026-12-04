@@ -174,6 +174,9 @@ pub struct Context<'a> {
     pub offers: Offers,
     /// The account's drafts here: a row's "brouillon en cours".
     pub drafts: Option<&'a crate::sending::Kept>,
+    /// The account's copy is still listing its mail: an empty inbox is
+    /// not yet one (smoothness.md, section 3.2).
+    pub filling: bool,
 }
 
 impl List {
@@ -204,19 +207,24 @@ impl List {
             ));
         }
         let head = head(look, self.place.title(cx.lang), cx.account, right);
-        let range = self.on_screen();
-        let body = ui::virtual_list(
-            look,
-            scrollable_id(),
-            &self.heights,
-            range,
-            |i| self.item(cx, i),
-            |viewport| Message::Scrolled {
-                offset: viewport.absolute_offset().y,
-                height: viewport.bounds().height,
-            },
-            self.motion.still,
-        );
+        let body: Element<'a, Message> = if self.asleep(cx.filling) {
+            container(ui::asleep(look, self.width, self.settling()))
+                .center(Length::Fill)
+                .into()
+        } else {
+            ui::virtual_list(
+                look,
+                scrollable_id(),
+                &self.heights,
+                self.on_screen(),
+                |i| self.item(cx, i),
+                |viewport| Message::Scrolled {
+                    offset: viewport.absolute_offset().y,
+                    height: viewport.bounds().height,
+                },
+                self.motion.still,
+            )
+        };
         let body = sensor(body)
             .on_show(Message::Resized)
             .on_resize(Message::Resized);
