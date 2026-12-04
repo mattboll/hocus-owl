@@ -205,7 +205,7 @@ async fn keep_up(
         if !wake.changed().await {
             return;
         }
-        tokio::time::sleep_until(read_at + EVERY).await;
+        tokio::time::sleep_until(read_at + crate::test_timers::look(EVERY)).await;
         wake.seen();
         read_at = Instant::now();
         let now = self::look(daemon, lang).await;

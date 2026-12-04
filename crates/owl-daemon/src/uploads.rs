@@ -20,7 +20,7 @@ const EVERY: Duration = Duration::from_secs(5);
 /// Runs until the task is dropped.
 pub async fn run(daemon: Arc<Daemon>) {
     loop {
-        tokio::time::sleep(EVERY).await;
+        tokio::time::sleep(crate::test_timers::uploads(EVERY)).await;
         for writer in daemon.writers() {
             pass(&daemon, &writer).await;
         }

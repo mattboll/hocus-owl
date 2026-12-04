@@ -2,8 +2,20 @@
 [profile.ci]
 # The Gmail test account's tests (`gmail::…`) never run in CI, even asked
 # for with `--run-ignored`: they are run on purpose, on a developer's
-# machine (CLAUDE.md, "Commands").
-default-filter = "not test(/^gmail::/)"
+# machine (CLAUDE.md, "Commands"). The weekly set (below, the same list)
+# leaves CI too: CI's job has 30 minutes on two cores.
+default-filter = """
+not test(/^gmail::/)
+& not (
+    (package(owl-sync) & test(=copy_kills::killed_twenty_times_plain))
+  | (package(owl-sync) & test(=copy_kills::killed_twenty_times_gmail))
+  | (package(owl-sync) & test(=sending::sync_06_a_kill_at_each_step_ends_done_once_on_gmail))
+  | (package(owl-sync) & test(=sending::sync_06_a_kill_at_each_step_ends_done_once_on_a_plain_server))
+  | (package(owl-sync) & test(=runner::new_mail_is_stored_within_five_seconds))
+  | (package(owl-daemon) & test(=apart::a_kill_mid_rescan_resumes_and_never_shows_unchecked_mail))
+  | (package(owl-store) & test(=crash::kill_at_random_moments))
+)
+"""
 # Every test runs whatever fails before it: a first failure must not hide
 # the next.
 fail-fast = false
@@ -17,3 +29,24 @@ retries = 1
 # A test still running after 3 minutes is stopped and fails, rather than
 # holding the run.
 slow-timeout = { period = "60s", terminate-after = 3 }
+
+# The weekly set: the kill loops (a process killed again and again
+# mid-copy, mid-send, mid-rescan, mid-write), each up to a minute on CI's
+# runner, and the plain twin of `runner::new_mail…_on_gmail`. They run
+# once a week, with the weekly stress run:
+# `cargo nextest run --workspace --profile weekly`. The list is CI's
+# exclusion above: change both together.
+[profile.weekly]
+default-filter = """
+    (package(owl-sync) & test(=copy_kills::killed_twenty_times_plain))
+  | (package(owl-sync) & test(=copy_kills::killed_twenty_times_gmail))
+  | (package(owl-sync) & test(=sending::sync_06_a_kill_at_each_step_ends_done_once_on_gmail))
+  | (package(owl-sync) & test(=sending::sync_06_a_kill_at_each_step_ends_done_once_on_a_plain_server))
+  | (package(owl-sync) & test(=runner::new_mail_is_stored_within_five_seconds))
+  | (package(owl-daemon) & test(=apart::a_kill_mid_rescan_resumes_and_never_shows_unchecked_mail))
+  | (package(owl-store) & test(=crash::kill_at_random_moments))
+"""
+fail-fast = false
+# No retry: a chance failure here is seen, and gets an issue.
+retries = 0
+slow-timeout = { period = "60s", terminate-after = 5 }

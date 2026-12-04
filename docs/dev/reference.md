@@ -20,6 +20,27 @@ command builds: the full suite's build (`--workspace`) compiles all three
 into the programs it builds too; they add code only, which the programs
 never call.
 
+The background process's test-only timers, in milliseconds, unset in
+use (`crates/owl-daemon/src/test_timers.rs`): `OWL_TEST_HOLD_MS`
+(Envoyer's 10 s hold), `OWL_TEST_GATHER_MS` (IDLE's 2 s gathering),
+`OWL_TEST_LOOK_MS` (the notifier's and the tray's 1 s looks),
+`OWL_TEST_UNDO_MS` (Annuler's 10 s toast), `OWL_TEST_UPLOADS_MS` (the
+drafts' 5 s upload pass); `hocus-owl mcp` reads
+`OWL_TEST_WAIT_FOR_SERVER_MS` (a gesture's 5 s wait). owl-harness sets the
+daemon's for every daemon it starts (`owl_harness::TIMERS`: hold 2 s,
+gather 300 ms, looks 200 ms, toast 2 s, uploads 500 ms), a test passing
+its own where it needs more (upgrade's held send, 4 s); a test's "nothing
+more comes" waits a few looks. The bench's Dovecot answers a refused
+login at once (`auth_failure_delay = 0`).
+
+The kill loops (`copy_kills::killed_twenty_times_*`,
+`sending::sync_06_*`, `apart::a_kill_mid_rescan…`,
+`crash::kill_at_random_moments`) and
+`runner::new_mail_is_stored_within_five_seconds` (the plain twin of
+`…_on_gmail`) are left out of CI's
+profile and run weekly: `cargo nextest run --workspace --profile weekly`
+(`.config/nextest.toml`, one list in both profiles).
+
 ## The gesture path
 
 The gesture path (triage.md): the window's or an agent's request on the

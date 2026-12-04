@@ -16,11 +16,20 @@ use serde_json::Value;
 
 pub use owl_harness::{Bench, Daemon, Seeder, crlf, id};
 
+/// How long a gesture's answer waits for the server here: shorter than
+/// the spec's 5 s, so that a "waiting" answer does not cost the suite 5 s,
+/// and long enough that a gesture the bench's server takes is "done".
+pub const WAIT_FOR_SERVER: Duration = Duration::from_secs(2);
+
 /// `hocus-owl mcp --agent secretary`, as an agent starts it.
 pub async fn start_mcp(bench: &Bench) -> Mcp {
     let log = bench.sandbox.root().join("mcp.log");
     let mut command = bench.sandbox.ours("hocus-owl");
     command.args(["mcp", "--agent", "secretary"]);
+    command.env(
+        "OWL_TEST_WAIT_FOR_SERVER_MS",
+        WAIT_FOR_SERVER.as_millis().to_string(),
+    );
     die_with_parent(&mut command);
     let (child, _) = TokioChildProcess::builder(tokio::process::Command::from(command))
         .stderr(File::create(&log).unwrap())

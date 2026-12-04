@@ -145,7 +145,7 @@ async fn plain_one_catch_up_matches_the_server_without_qresync() {
 }
 
 /// SYNC-01, CONT-31: every flag read again, the answer cut after about
-/// 400 of 1,000 UIDs: nothing marked. Then a message expunged by "the
+/// 70 of 200 UIDs: nothing marked. Then a message expunged by "the
 /// phone": kept, `deleted_on_server`, still found.
 #[tokio::test]
 async fn a_cut_enumeration_marks_nothing() {
@@ -156,7 +156,7 @@ async fn a_cut_enumeration_marks_nothing() {
     });
     let proxy = Proxy::start(dovecot.addr());
     let bench = Bench::with(&sandbox, dovecot, proxy);
-    let inbox: Vec<(Vec<u8>, i64)> = (1..=1_000)
+    let inbox: Vec<(Vec<u8>, i64)> = (1..=200)
         .map(|i| (mail(3, i, 300, None), T0 - i64::from(i) * 60))
         .collect();
     let uids = bench.seed("INBOX", &inbox);
@@ -164,11 +164,12 @@ async fn a_cut_enumeration_marks_nothing() {
     assert_eq!(bench.copy(BUDGET).await, Outcome::Done);
     let before = bench.snapshot();
 
-    // `* N FETCH (UID N FLAGS ())` is about 35 bytes: 400 of them.
+    // `* N FETCH (UID N FLAGS ())` is about 35 bytes: 70 of them, past the
+    // EXAMINE's answer.
     let storage = StoreThread::spawn(bench.open());
     let clock = bench.clock();
     let mut session = connect(bench.proxy.addr()).await;
-    bench.proxy.cut_after_bytes(Some(14_000));
+    bench.proxy.cut_after_bytes(Some(2_800));
     let cut = CatchUp::new(&storage, &clock, crate::bench::settings(BUDGET))
         .run(&mut session, Which::All, true)
         .await;
@@ -177,14 +178,14 @@ async fn a_cut_enumeration_marks_nothing() {
     drop(storage);
     bench.proxy.cut_after_bytes(None);
     assert_eq!(deleted(&bench), 0);
-    assert_eq!(count(&bench.store, "SELECT count(*) FROM locations"), 1_000);
+    assert_eq!(count(&bench.store, "SELECT count(*) FROM locations"), 200);
     assert_eq!(bench.snapshot(), before);
 
     bench.dovecot.phone().expunge("INBOX", uids[6]);
     let before = bench.snapshot();
     catch_up(&bench, Which::All, false).await.unwrap();
     assert_eq!(deleted(&bench), 1);
-    assert_eq!(count(&bench.store, "SELECT count(*) FROM messages"), 1_000);
+    assert_eq!(count(&bench.store, "SELECT count(*) FROM messages"), 200);
     assert_eq!(found(&bench.store, "word7 \"message 7 of 3\""), 1);
     assert_matches(&bench, "INBOX").await;
     assert_eq!(bench.snapshot(), before);

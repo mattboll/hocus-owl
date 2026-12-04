@@ -37,6 +37,7 @@ mod settings;
 mod signatures;
 mod signing;
 mod syncing;
+mod test_timers;
 mod tray;
 mod upgrade;
 mod uploads;

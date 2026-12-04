@@ -384,6 +384,9 @@ async fn a_draft_a_send_held_one_in_flight_and_a_gesture_waiting_all_come_throug
         ("OWL_TEST_IMAP", imap.as_str()),
         ("OWL_TEST_SMTP", submission.as_str()),
         ("OWL_TEST_SMTP_CERT", certificate.as_str()),
+        // Held through the drain (the dot's 1 s) and the exec: longer than
+        // the bench's 2 s.
+        ("OWL_TEST_HOLD_MS", "4000"),
     ];
     let mut daemon = copied(&bench, &vars).await;
     let account = id("travail");
@@ -402,8 +405,8 @@ async fn a_draft_a_send_held_one_in_flight_and_a_gesture_waiting_all_come_throug
         .draft_save(account.clone(), kept, fields("Brouillon", "À finir."))
         .await
         .unwrap();
-    // A submission in flight: its final dot answered 4 s late.
-    smtp.script(Step::Dot, Act::Delay(Duration::from_secs(4)));
+    // A submission in flight: its final dot answered 1 s late.
+    smtp.script(Step::Dot, Act::Delay(Duration::from_secs(1)));
     let flying = DraftId(
         window
             .draft_open(account.clone(), DraftMode::New, None, None, None, None)
@@ -421,7 +424,7 @@ async fn a_draft_a_send_held_one_in_flight_and_a_gesture_waiting_all_come_throug
         entry_state(&bench, in_flight) == OutboxState::Submitting
     })
     .await;
-    // A send held: its 10 s just begun.
+    // A send held: its hold just begun.
     let waiting = DraftId(
         window
             .draft_open(account.clone(), DraftMode::New, None, None, None, None)

@@ -254,12 +254,13 @@ fn killed_twenty_times_gmail() {
 async fn the_budget_holds_across_a_restart() {
     let sandbox = Sandbox::new();
     let bench = Bench::new(&sandbox, false);
-    let mails: Vec<(Vec<u8>, i64)> = (1..=300)
+    let mails: Vec<(Vec<u8>, i64)> = (1..=100)
         .map(|i| (mail(4, i, 20_000, None), T0 - i64::from(i) * DAY / 10))
         .collect();
     bench.seed("INBOX", &mails);
     bench.start();
-    let budget = 1_500_000;
+    // 2 MB under 0.5 MB a window: four windows, as 6 MB under 1.5 MB.
+    let budget = 500_000;
     let clock = bench.clock();
     {
         let storage = StoreThread::spawn(bench.open());
