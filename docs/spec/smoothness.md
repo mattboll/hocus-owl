@@ -50,7 +50,8 @@ below follow them.
     dropped.
 11. (Was the composer's quote: dropped with question 10.)
 12. **#82**: D1, the amber token; then turned down the same day (section 7):
-    a second round, E1 to E6, to choose among.
+    a second round, E1 to E6, turned down too; a third, F1 to F5 and
+    G1 to G3, to choose among.
 
 Added to the sprint: **#204**, the Linux-only crates under a target
 `cfg` (section 8).
@@ -69,7 +70,7 @@ measuring (#179, #128), four from using it every day (#159, #201, #202,
 | S46 (new) | "Un mot, une ligne": double click a word, triple click a paragraph, in the reader (#201) |
 | S47 (new) | "Ouvrir sur le mail à lire": a long conversation opens on the top of the first unread mail (#202) |
 | S48 (new) | "L'historique replié": in the reader, each mail's quoted earlier messages fold to one line (#203) |
-| S49 (new) | "La chouette, en petit": E1 to E6, drawn small first, at 16 to 32 px on dark, light and coloured bars, with each dot, 16 and 22 px at 4x, the large one from the 32 (#82) |
+| S49 (new) | "La chouette, en petit": F1 to F5 and G1 to G3, drawn small first, at 16 to 32 px on dark, light and coloured bars, with each dot, 16 and 22 px at 4x, the large one from the 32 (#82) |
 
 ## 1. The window burns a core while an account is copied (#179)
 
@@ -424,16 +425,20 @@ line, the AccessKit name and state; shots of S48, both themes.
 
 ## 7. The owl at small sizes (#82)
 
-**To choose among E1 to E6.** D1 (the amber token) was chosen on
-2026-12-04, then turned down the same day with D2 and D3: "D1: below
-96 px it looks like an angry little man. D2 and D3: large they look as
-much like a cat as an owl; small they look like nothing. Caricature:
-extreme minimalism for the small version."
+**To choose among F1 to F5 and G1 to G3.** Two rounds were turned down
+on 2026-12-04: D1 to D3 (D1, the amber token, "below 96 px an angry
+little man"; D2 and D3 "as much a cat as an owl"), then E1 to E6 (two
+round cartoon eyes and a beak in various heads: "nothing pleases me").
+The maintainer's direction for the third: "minimalism, like what GitLab
+did with their logo; if the head alone does not work, maybe the wings
+and the feet help recognise it". Then a second idea: below 32 px, a
+single part of the owl (its beak, a feather, its footprint) and the
+whole owl from 32 px.
 
 ### 7.1 What he sees
 
 The owl's page (the mockup's S49, "La chouette, en petit", in the s11
-view) shows E1 to E6. Each at 16, 22, 24 and 32 px on a dark bar, a
+view) shows the eight. Each at 16, 22, 24 and 32 px on a dark bar, a
 light one and a coloured one, without a dot and with the blue (new),
 red (important) and amber (to reconnect) dots; 16 and 22 px at 4x,
 pixel by pixel, on the three bars; the large one at 96 and 256; then in
@@ -441,47 +446,71 @@ the window's head, a notification and the launcher. The s11 view wears
 the recommended one until one is chosen; "L'essayer partout" puts
 another in the whole mockup.
 
-- **E1, °v°, the eyes alone**: two big white eyes rimmed with ink,
-  touching, big pupils, a tiny gold beak under them; no head.
-- **E2, the round head**: a perfectly round dark head with a 1 px pale
-  rim; inside, the two white facial discs touching, the pupils, a gold
-  beak.
-- **E3, the golden eyes, tilted**: two gold irises rimmed with ink, no
-  head, on a slightly tilted axis: the owl turning its head to you.
-- **E4, the line**: the rim of the two facial discs as one dark line
-  with a pale edge (2 px at 16), two round arcs over the eyes meeting on
-  the gold beak; two dots for the pupils.
-- **E5, the eyes too big**: a small dark pear-shaped body on two gold
-  feet, with two white eyes far too big for it, overflowing the head.
-- **E6, the mask**: the barn owl's face, a white heart-shaped mask
-  rimmed with ink, ending in a point at the chin; two all-black eyes, a
-  gold beak.
+All are flat, hard-edged facets in three tones of one orange (shade
+`#A33F0E`, face `#EE6A1F`, light `#FFAF45`); the eyes are square holes
+cut out of the mark, so the bar shows through them on every bar. The
+GitLab mark gives the approach only: nothing is taken from it or from
+any existing owl logo.
 
-**Recommended: E2**, the clearest at 16 px on all three bars: a filled
-round mass the size of the icon, the two white discs across its whole
-width, nothing pointed that could read as an ear, and the dot cuts only
-the head's rim. Runner-up: E6.
+- **F1, the gem** (head only): a shield with its top corners cut (no
+  point, no ear), a dark brow rising to the middle, the facial disc as
+  two facets (one light, one in shade), a dark pointed chin, a dark beak
+  taller than wide.
+- **F2, the heart** (head only): a dark octagon holding the barn owl's
+  heart-shaped facial disc as two light facets, notched at the top,
+  pointed at the chin; the eyes two slits falling outwards (a soft look,
+  never a frown); an orange beak.
+- **F3, the perched owl** (whole, seven facets): an orange flat-topped
+  head with its eyes and beak, a light belly, two dark folded wings down
+  the sides, two light feet on a dark perch. The dot goes top right, on
+  the head's corner.
+- **F4, the block** (whole, five facets): one solid eight-sided
+  silhouette, the head without a neck; the face a big light triangle
+  pointing down, the eyes and a dark beak in it; the wings two dark
+  facets wrapping the lower body around a V of belly; two dark feet.
+- **F5, the envelope** (whole, own idea): the owl as a closed envelope:
+  the flap is the light face with the eyes, its point the beak; the side
+  triangles the dark folded wings; the bottom triangle the belly; two
+  feet under it.
+- **G1, the beak alone**: below 32 px, a tall narrow triangle in two
+  facets, notched at the top, pointing down; F4 from 32 px.
+- **G2, a feather**: below 32 px, one slanting feather, two facets on
+  either side of the shaft, a notch in the vane, a dark quill; F4 from
+  32 px.
+- **G3, the footprint**: below 32 px, an owl's track: two toes forward,
+  one to the side, one back (zygodactyl, so neither a cat's nor a dog's
+  paw), round a diamond pad; F4 from 32 px.
+
+**Recommended: F4**, the strongest at 16 px on all three bars: a solid
+mass the size of the icon whose posture (no neck, wings folded, feet
+under it) says "owl" even when the face is two pixels of hole, and
+nothing on top points like an ear. Runner-up: F5, the envelope, which
+also says "mail". G1 to G3 do not read as an owl at 16 px: alone, the
+beak is an arrowhead, the feather a quill, the footprint a star; each
+would have to be learned.
 
 ### 7.2 Rules
 
 - One mark everywhere: the tray (with the dot, daily-use.md section 7),
   the window's head strip, the notifications' icon, the launcher's icon
-  (`packaging/icons`, every size of hicolor).
-- **Small first.** Each size is drawn on its own pixel grid: units of a
-  16 grid scaled by n/16 and snapped, a disc's edges on whole pixels, a
-  corner on half pixels, the two eyes mirrored after snapping, no line
-  under 1.5 px at 16. 16, 22, 24 and 32 are shipped as drawn; the large
-  sizes (48 to 256) are the 32 drawing scaled, never the reverse.
-- **The one trait**: huge round eyes with their facial discs, and a
-  tiny beak taller than wide (two units by three and a half: a wide flat
-  triangle reads as a cat's nose). No ears, no tufts, no brows, no V; a
-  calm, wide-awake look.
-- **Every bar**: white eyes rimmed with ink, dark masses rimmed with a
-  1 px pale line, a gold beak: it reads on a light, a dark and a
-  coloured bar without knowing which. Sent as pixmaps, as today's tray.
+  (`packaging/icons`, every size of hicolor). For a G, the reduced mark
+  under 32 px (tray, head strip) and F4 from 32 px (launcher, large
+  icons).
+- **Small first.** Each size is drawn on its own pixel grid: the
+  polygons are in units of a 16 grid, each vertex snapped to the nearest
+  whole pixel at n/16, the right half mirrored after snapping, so the
+  straight edges stay sharp and the mark symmetric at 16, 22, 24 and 32.
+  Those four are shipped as drawn; the large sizes (48 to 256) are the
+  32 drawing scaled, never the reverse.
+- **The language**: flat, three tones of one orange, a few hard-edged
+  facets, a strong silhouette; no round eye, no pupil, no outline. No
+  ear points: the top of a head is flat or chamfered.
+- **Every bar**: the three tones together hold the silhouette on a
+  light, a dark and a coloured bar; the eyes are holes, the bar's own
+  colour. Sent as pixmaps, as today's tray.
 - **The dot** keeps its three colours, in the corner the drawing leaves
-  free of the eyes (bottom right for E1 to E6), cut out of the mark with
-  a clear ring (1 px at 16); 5 px across at 16, 7 at 22, 8 at 24, 10 at
+  free (bottom right, top right for F3), cut out of the mark with a
+  clear ring (1 px at 16); 5 px across at 16, 7 at 22, 8 at 24, 10 at
   32.
 - Done when (the issue's): the maintainer recognises it at 16 px on his
   own bar, light and dark.
