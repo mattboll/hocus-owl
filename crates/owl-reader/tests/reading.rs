@@ -476,3 +476,77 @@ fn a_design_sits_on_its_card_where_it_puts_itself() {
     assert!((0.78..0.80).contains(&laid_out.zoom), "{}", laid_out.zoom);
     assert!(laid_out.width <= WIDE as f32, "{}", laid_out.width);
 }
+
+/// A drag's text, from one point to another.
+fn drag(session: &mut Session, doc: u64, from: (f32, f32), to: (f32, f32)) -> Option<String> {
+    let middle = ((from.0 + to.0) / 2.0, (from.1 + to.1) / 2.0);
+    let mut events = Vec::new();
+    for ((x, y), kind) in [
+        (from, PointerKind::Down),
+        (middle, PointerKind::Move),
+        (to, PointerKind::Move),
+        (to, PointerKind::Up),
+    ] {
+        events.extend(session.ask(Request::Pointer { doc, x, y, kind }));
+    }
+    events.into_iter().find_map(|e| match e {
+        Event::Selection { text, .. } => Some(text),
+        _ => None,
+    })
+}
+
+/// #198: a drag begun beside the words, in a cell's padding or between
+/// two paragraphs, selects them, as in a browser; Blitz finds a place in
+/// the text only under a line's box.
+#[test]
+fn a_drag_begun_beside_the_words_selects_them() {
+    let mut session = Session::start();
+    let laid_out = session.load(html(1, &fixture("padded-cells.html")));
+    session.paint_all(&laid_out);
+    let line = |start: &str| {
+        nodes(&laid_out.tree, Role::TextRun)
+            .into_iter()
+            .find(|n| n.value().is_some_and(|v| v.starts_with(start)))
+            .unwrap_or_else(|| panic!("{start}"))
+            .bounds()
+            .expect("its box")
+    };
+    let bill = line("Votre facture");
+    let debit = line("Le prélèvement");
+    let amount = line("Montant");
+
+    // From the cell's padding, left of the first line, to its end.
+    let y = bill.y0 as f32 + 6.0;
+    let selected = drag(
+        &mut session,
+        1,
+        (bill.x0 as f32 - 20.0, y),
+        (bill.x0 as f32 + 200.0, y),
+    );
+    let selected = selected.expect("the drag's text");
+    assert!(selected.starts_with("Votre facture"), "{selected:?}");
+
+    // From the gap between the paragraphs into the second one.
+    assert!(debit.y0 - bill.y1 > 12.0, "{bill:?} {debit:?}");
+    let gap = (bill.y1 + debit.y0) as f32 / 2.0;
+    let selected = drag(
+        &mut session,
+        1,
+        (debit.x0 as f32 + 40.0, gap),
+        (debit.x0 as f32 + 160.0, debit.y0 as f32 + 6.0),
+    );
+    let selected = selected.expect("the drag's text");
+    assert!(selected.contains("prélèvement"), "{selected:?}");
+
+    // From the left cell's padding, beside its words.
+    let y = amount.y0 as f32 + 6.0;
+    let selected = drag(
+        &mut session,
+        1,
+        (amount.x0 as f32 - 8.0, y),
+        (amount.x1 as f32 - 1.0, y),
+    );
+    let selected = selected.expect("the drag's text");
+    assert!(selected.starts_with("Montant"), "{selected:?}");
+    assert!(!selected.contains("Référence"), "{selected:?}");
+}

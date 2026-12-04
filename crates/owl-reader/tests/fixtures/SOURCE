@@ -21,4 +21,7 @@ People, companies and addresses are invented (RFC 2606 domains).
   Calendar's (MJML: 600 px columns as inline blocks in `font-size:0`
   cells, one with a top padding; pill-shaped answer links), its event,
   people and links invented.
+- padded-cells.html (#198): a bill laid out in padded table cells,
+  paragraphs with margins between them and two cells side by side; its
+  company, amounts and reference invented.
 - cerberus/: third-party, see its SOURCE.
