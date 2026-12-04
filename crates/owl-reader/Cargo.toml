@@ -33,6 +33,7 @@ engine = [
     "dep:parley",
     "dep:peniko",
     "dep:style",
+    "dep:unicode-normalization",
     "dep:unicode-segmentation",
 ]
 
@@ -57,6 +58,7 @@ owl-sanitize = { workspace = true, optional = true }
 parley = { workspace = true, optional = true }
 peniko = { workspace = true, optional = true }
 style = { workspace = true, optional = true }
+unicode-normalization = { workspace = true, optional = true }
 unicode-segmentation = { workspace = true, optional = true }
 
 [dev-dependencies]

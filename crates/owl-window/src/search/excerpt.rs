@@ -17,6 +17,13 @@ pub struct Piece {
     pub marked: bool,
 }
 
+/// `query`'s words as the reader looks for them in a mail's quoted
+/// history (smoothness.md, section 6.3); `None` when it has none.
+pub fn find(query: &Query) -> Option<owl_reader::Find> {
+    let Wanted { whole, prefixes } = Wanted::of(query);
+    (!whole.is_empty() || !prefixes.is_empty()).then_some(owl_reader::Find { whole, prefixes })
+}
+
 /// `text` around the first of `query`'s words it holds, cut at words, with
 /// "…" where it was cut; `None` when it holds none.
 pub fn excerpt(text: &str, query: &Query) -> Option<Vec<Piece>> {

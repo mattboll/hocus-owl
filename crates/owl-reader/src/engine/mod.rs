@@ -193,6 +193,7 @@ fn lay_out(load: Load, fonts: &FontContext) -> (Doc, LaidOut) {
                     tree: accesskit::TreeUpdate| {
         let (w, h) = doc.size();
         let fold = doc.fold_line(links.len());
+        let remote = doc.unfolded(remote);
         LaidOut {
             doc: id,
             width: w,

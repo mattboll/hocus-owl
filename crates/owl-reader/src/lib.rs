@@ -14,6 +14,6 @@ pub mod engine;
 
 pub use client::{Events, PROGRAM, Reader, Requests};
 pub use protocol::{
-    Body, ErrorCode, Event, FoldLine, History, Isolation, LaidOut, Link, Load, PointerKind, Rect,
-    Request, Theme, Tile,
+    Body, ErrorCode, Event, Find, FoldLine, History, Isolation, LaidOut, Link, Load, PointerKind,
+    Rect, Request, Theme, Tile,
 };

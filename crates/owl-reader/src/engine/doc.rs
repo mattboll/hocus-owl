@@ -44,6 +44,8 @@ const DRAG_SLOP: f32 = 3.0;
 struct LocalOnly;
 
 fn decode_data_url(url: &str) -> Option<Vec<u8>> {
+    // A placeholder's mark (`clean::REMOTE_MARK`) is not its data.
+    let url = url.split_once('#').map_or(url, |(url, _)| url);
     let (meta, data) = url.strip_prefix("data:")?.split_once(',')?;
     if meta.ends_with(";base64") {
         base64::engine::general_purpose::STANDARD
@@ -124,6 +126,9 @@ pub struct Doc {
 struct Fold {
     line: NodeId,
     open: bool,
+    /// The remote images only a folded history has, by their places in
+    /// the cleaning's list.
+    hidden: Vec<usize>,
     /// The links before it.
     after: usize,
 }
@@ -321,6 +326,7 @@ impl Doc {
             fold: folded.map(|f| Fold {
                 line: f.line,
                 open: f.open,
+                hidden: f.hidden,
                 after: inspection.fold_after,
             }),
         };
@@ -341,6 +347,20 @@ impl Doc {
             open,
             rect: self.link_box(links)?,
         })
+    }
+
+    /// The cleaning's `remote` images but those of a folded history: not
+    /// fetched until it unfolds (smoothness.md, section 6.3).
+    pub fn unfolded(&self, remote: Vec<String>) -> Vec<String> {
+        let Some(fold) = self.fold.as_ref().filter(|f| !f.hidden.is_empty()) else {
+            return remote;
+        };
+        remote
+            .into_iter()
+            .enumerate()
+            .filter(|(n, _)| !fold.hidden.contains(n))
+            .map(|(_, url)| url)
+            .collect()
     }
 
     pub fn size(&self) -> (f32, f32) {

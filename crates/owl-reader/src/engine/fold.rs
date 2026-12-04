@@ -8,8 +8,11 @@
 //! sanitizer drops them), so our markers are ours.
 
 use blitz_dom::{Attribute, BaseDocument, LocalName, NodeData, NodeId, QualName, local_name, ns};
+use unicode_normalization::UnicodeNormalization;
+use unicode_normalization::char::is_combining_mark;
 
-use crate::protocol::{History, Theme};
+use super::clean::{REMOTE_MARK, STYLE_MARK};
+use crate::protocol::{Find, History, Theme};
 
 /// The wrapper the history is moved into.
 pub const WRAPPER: &str = "data-owl-history";
@@ -40,6 +43,9 @@ pub struct Folded {
     pub open: bool,
     /// The line's name for a screen reader: "Historique, 3 messages".
     pub label: String,
+    /// The remote images of the history while it is folded, by their
+    /// places in the cleaning's list: not fetched until it unfolds.
+    pub hidden: Vec<usize>,
 }
 
 /// Where the content starts: the mail's card, or our page's text.
@@ -494,7 +500,17 @@ pub fn fold(doc: &mut BaseDocument, history: &History, paper: Theme) -> Option<F
     let label = ["\u{202f}: ", "\u{a0}: ", " : ", ": "]
         .iter()
         .fold(title.clone(), |t, colon| t.replace(colon, ", "));
-    let open = history.open;
+    // A search's hit inside the history shows: it unfolds.
+    let open = history.open || history.find.as_ref().is_some_and(|f| finds(f, &raw));
+    let mut images = Vec::new();
+    if !open {
+        match wrapper {
+            Some(w) => remote_marks(doc, w, &mut images),
+            None => range
+                .iter()
+                .for_each(|n| remote_marks(doc, *n, &mut images)),
+        }
+    }
     let [r, g, b] = history.accent;
     let (fg, dim) = ink(paper);
     let hidden = if open { "" } else { "display:none !important" };
@@ -602,7 +618,65 @@ pub fn fold(doc: &mut BaseDocument, history: &History, paper: Theme) -> Option<F
         wrapper,
         open,
         label,
+        hidden: images,
     })
+}
+
+/// Lower case, accents dropped, `œ` `æ` `ß` spelt out, the rest of what
+/// is not a letter or a digit a space: the index's folding
+/// (`owl_store::fold`), which a search's words come in.
+fn folded(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for c in s.nfd().flat_map(char::to_lowercase) {
+        match c {
+            c if is_combining_mark(c) => {}
+            'œ' => out.push_str("oe"),
+            'æ' => out.push_str("ae"),
+            'ß' => out.push_str("ss"),
+            c if c.is_alphanumeric() => out.push(c),
+            _ => out.push(' '),
+        }
+    }
+    out
+}
+
+/// Whether a word of `lines` is one `find` looks for.
+fn finds(find: &Find, lines: &[String]) -> bool {
+    lines.iter().any(|line| {
+        folded(line).split_whitespace().any(|word| {
+            find.whole.iter().any(|w| w == word)
+                || find.prefixes.iter().any(|p| word.starts_with(p.as_str()))
+        })
+    })
+}
+
+/// The places in the cleaning's list of the remote images under `id`:
+/// their placeholders' marks, and their inline backgrounds'.
+fn remote_marks(doc: &BaseDocument, id: NodeId, into: &mut Vec<usize>) {
+    let Some(node) = doc.get_node(id) else {
+        return;
+    };
+    if let Some((_, n)) = node
+        .attr(local_name!("src"))
+        .and_then(|src| src.rsplit_once(REMOTE_MARK))
+    {
+        into.extend(n.parse::<usize>().ok());
+    }
+    if let Some((_, marks)) = node
+        .attr(local_name!("style"))
+        .and_then(|style| style.rsplit_once(STYLE_MARK))
+    {
+        into.extend(
+            marks
+                .trim_start_matches([':', ' '])
+                .split(|c: char| !c.is_ascii_digit())
+                .take_while(|n| !n.is_empty())
+                .filter_map(|n| n.parse::<usize>().ok()),
+        );
+    }
+    for c in node.children.clone() {
+        remote_marks(doc, c, into);
+    }
 }
 
 /// Whether text shows in `root` outside `range`, the children of `parent`

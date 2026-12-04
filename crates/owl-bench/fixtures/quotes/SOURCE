@@ -8,4 +8,6 @@ Apple Mail's blockquote type=cite. inbox-quote-04-text: plain text in French, a
 `-- ` signature before the `>` lines. inbox-quote-05-bottom: a bottom-posted
 reply, only its trailing quote folds. inbox-quote-06-forward: a Gmail forward,
 kept whole. inbox-quote-07-only: a mail that is only a quote, nothing folds.
+inbox-quote-08-images: a Gmail reply with a remote image in its own words and
+another in its history, fetched only once the history unfolds.
 Addresses in example.com only. Lines end in CRLF.

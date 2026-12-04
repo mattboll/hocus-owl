@@ -418,6 +418,13 @@ impl Search {
         self.shown.as_ref().and_then(|s| s.opened.as_ref())
     }
 
+    /// The query whose hit is open in the reader.
+    pub fn opened_query(&self) -> Option<&Query> {
+        let shown = self.shown.as_ref()?;
+        shown.opened.as_ref()?;
+        shown.query.as_ref().ok()
+    }
+
     /// Where the hit open in the reader found its words, when only an
     /// attachment's text holds them: the reader's excerpt (its text asked
     /// of the background process, [`excerpt::excerpt`] marking it).

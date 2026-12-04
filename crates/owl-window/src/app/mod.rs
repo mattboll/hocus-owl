@@ -878,9 +878,18 @@ impl Window {
             }),
             _ => None,
         };
+        // A search's hit: its quoted history unfolds when the words are
+        // in it (smoothness.md, section 6.3).
+        let hit = match (&opened, self.search.opened_query()) {
+            (Some((_, _, opened)), Some(query)) => {
+                search::excerpt::find(query).map(|find| (opened.message, find))
+            }
+            _ => None,
+        };
         let account = opened.as_ref().map(|(account, _, _)| account.clone());
         let cx = reader_cx(self.lang, &self.link, &self.accounts, account.as_ref());
         let shown = self.reader.show(opened, &cx).map(Message::Reader);
+        self.reader.hit(hit);
         let found = self.reader.find(found, &cx).map(Message::Reader);
         Task::batch([closed, shown, found])
     }
