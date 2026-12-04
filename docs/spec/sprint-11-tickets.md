@@ -13,7 +13,7 @@ the mockup's for the maintainer to judge.
 | Ticket | Waits on | Whose |
 |---|---|---|
 | #128 | a re-import of an account, noting what feels slow (not the budget) | the maintainer, at the acceptance |
-| #82 | a look at D1 on his own bar, light and dark, at 16 px | the maintainer, at the acceptance |
+| #82 | the mark chosen among E1 to E6, then a look at it on his own bar, light and dark, at 16 px | the maintainer, at the acceptance |
 
 ## The order
 
@@ -26,7 +26,7 @@ the mockup's for the maintainer to judge.
 | 4 | #202, a long conversation opens on the mail to read | #201 (both in the reader) | #159, #82 |
 | 5 | #203, the quoted history folds in the reader | #202 (both in owl-reader and the reader's page) | #159, #82, #204 |
 | 6 | #159, the empty inbox's drawing | #179 (no frames at rest: the sidebar's motion rules) | #201, #202, #203 |
-| 7 | #82, the owl at small sizes (D1) | — | any lot but #159 (both in the kit's icons) |
+| 7 | #82, the owl at small sizes (E1 to E6, to choose) | — | any lot but #159 (both in the kit's icons) |
 | 8 | #204, the Linux-only crates under a target cfg | — | #82, #203 (touches every crate's Cargo.toml: alone when it merges) |
 | 9 | acceptance, cleanup | all | — last |
 
@@ -112,10 +112,10 @@ inbox only, a 2 s motion when it empties, then still.
 
 ## 7. The owl at small sizes (#82)
 
-**What**: smoothness.md section 7, D1 the amber token: the tray's
+**What**: smoothness.md section 7, the mark chosen among E1 to E6 (E2 recommended): the tray's
 pixmaps, the head strip, notifications, `packaging/icons`.
 **Start from**: `crates/owl-daemon/src/tray/`, the window's head strip,
-`packaging/icons/hicolor/`; the mockup's `MARKS.d1`.
+`packaging/icons/hicolor/`; the mockup's `MARKS.e1` to `MARKS.e6` and `egrid` (each size on its own grid). Blocked until one is chosen.
 **Done when**: the maintainer recognises it at 16 px on his own bar,
 light and dark.
 **Size**: M

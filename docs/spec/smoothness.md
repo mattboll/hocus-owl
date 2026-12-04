@@ -49,7 +49,8 @@ below follow them.
     kept whole. Section 6 is rewritten for it; the composer's ✕ is
     dropped.
 11. (Was the composer's quote: dropped with question 10.)
-12. **#82**: D1, the amber token.
+12. **#82**: D1, the amber token; then turned down the same day (section 7):
+    a second round, E1 to E6, to choose among.
 
 Added to the sprint: **#204**, the Linux-only crates under a target
 `cfg` (section 8).
@@ -68,7 +69,7 @@ measuring (#179, #128), four from using it every day (#159, #201, #202,
 | S46 (new) | "Un mot, une ligne": double click a word, triple click a paragraph, in the reader (#201) |
 | S47 (new) | "Ouvrir sur le mail à lire": a long conversation opens on the top of the first unread mail (#202) |
 | S48 (new) | "L'historique replié": in the reader, each mail's quoted earlier messages fold to one line (#203) |
-| S49 (new) | "La chouette, en petit": D1, the amber token, at 16 to 32 px on dark and light bars, beside the others drawn (#82) |
+| S49 (new) | "La chouette, en petit": E1 to E6, drawn small first, at 16 to 32 px on dark, light and coloured bars, with each dot, 16 and 22 px at 4x, the large one from the 32 (#82) |
 
 ## 1. The window burns a core while an account is copied (#179)
 
@@ -423,34 +424,73 @@ line, the AccessKit name and state; shots of S48, both themes.
 
 ## 7. The owl at small sizes (#82)
 
+**To choose among E1 to E6.** D1 (the amber token) was chosen on
+2026-12-04, then turned down the same day with D2 and D3: "D1: below
+96 px it looks like an angry little man. D2 and D3: large they look as
+much like a cat as an owl; small they look like nothing. Caricature:
+extreme minimalism for the small version."
+
 ### 7.1 What he sees
 
-The owl's page (the mockup's S49, "La chouette, en petit", in the
-s11 view) shows today's mark and the three new ones drawn, filled,
-never in strokes, D1 chosen: each at 16, 22, 24 and 32 px on a dark bar and a light one,
-with the blue, red and amber dots at 16 and 24, then 16 px pixel by
-pixel, then in the window's head, a notification and the launcher.
-"L'essayer partout" puts it in the whole mockup.
+The owl's page (the mockup's S49, "La chouette, en petit", in the s11
+view) shows E1 to E6. Each at 16, 22, 24 and 32 px on a dark bar, a
+light one and a coloured one, without a dot and with the blue (new),
+red (important) and amber (to reconnect) dots; 16 and 22 px at 4x,
+pixel by pixel, on the three bars; the large one at 96 and 256; then in
+the window's head, a notification and the launcher. The s11 view wears
+the recommended one until one is chosen; "L'essayer partout" puts
+another in the whole mockup.
+
+- **E1, °v°, the eyes alone**: two big white eyes rimmed with ink,
+  touching, big pupils, a tiny gold beak under them; no head.
+- **E2, the round head**: a perfectly round dark head with a 1 px pale
+  rim; inside, the two white facial discs touching, the pupils, a gold
+  beak.
+- **E3, the golden eyes, tilted**: two gold irises rimmed with ink, no
+  head, on a slightly tilted axis: the owl turning its head to you.
+- **E4, the line**: the rim of the two facial discs as one dark line
+  with a pale edge (2 px at 16), two round arcs over the eyes meeting on
+  the gold beak; two dots for the pupils.
+- **E5, the eyes too big**: a small dark pear-shaped body on two gold
+  feet, with two white eyes far too big for it, overflowing the head.
+- **E6, the mask**: the barn owl's face, a white heart-shaped mask
+  rimmed with ink, ending in a point at the chin; two all-black eyes, a
+  gold beak.
+
+**Recommended: E2**, the clearest at 16 px on all three bars: a filled
+round mass the size of the icon, the two white discs across its whole
+width, nothing pointed that could read as an ear, and the dot cuts only
+the head's rim. Runner-up: E6.
 
 ### 7.2 Rules
 
 - One mark everywhere: the tray (with the dot, daily-use.md section 7),
   the window's head strip, the notifications' icon, the launcher's icon
   (`packaging/icons`, every size of hicolor).
-- Drawn on the 24 grid for 16 px: no detail under 1.5 units (1 px at
-  16), shapes filled.
-- **D1, the amber token** (decided): the head is an amber disc with a
-  dark rim, two large dark eyes, the ear tufts as two dark corners over
-  its edge, a dark beak; on the account's colour (head strip,
-  notifications) the disc turns white. Sent as pixmaps, as today's tray;
-  the dot cut out of it with a clear ring, in its three colours.
+- **Small first.** Each size is drawn on its own pixel grid: units of a
+  16 grid scaled by n/16 and snapped, a disc's edges on whole pixels, a
+  corner on half pixels, the two eyes mirrored after snapping, no line
+  under 1.5 px at 16. 16, 22, 24 and 32 are shipped as drawn; the large
+  sizes (48 to 256) are the 32 drawing scaled, never the reverse.
+- **The one trait**: huge round eyes with their facial discs, and a
+  tiny beak taller than wide (two units by three and a half: a wide flat
+  triangle reads as a cat's nose). No ears, no tufts, no brows, no V; a
+  calm, wide-awake look.
+- **Every bar**: white eyes rimmed with ink, dark masses rimmed with a
+  1 px pale line, a gold beak: it reads on a light, a dark and a
+  coloured bar without knowing which. Sent as pixmaps, as today's tray.
+- **The dot** keeps its three colours, in the corner the drawing leaves
+  free of the eyes (bottom right for E1 to E6), cut out of the mark with
+  a clear ring (1 px at 16); 5 px across at 16, 7 at 22, 8 at 24, 10 at
+  32.
 - Done when (the issue's): the maintainer recognises it at 16 px on his
   own bar, light and dark.
 
 ### 7.3 Tests
 
-owl-daemon `tray::pixmap` (on purpose) writes the new pixmaps; the
-package's icons rebuilt from the one SVG; `shots::` of the head strip.
+owl-daemon `tray::pixmap` (on purpose) writes the new pixmaps, one per
+size from its own grid; the package's icons rebuilt from the 32 drawing;
+`shots::` of the head strip.
 
 ## 8. The Linux-only crates under a target cfg (#204)
 

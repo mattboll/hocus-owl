@@ -736,6 +736,13 @@ svg{flex:none}
 .owlp .ctx{display:flex;gap:14px;align-items:flex-end;padding:10px 12px;border-radius:10px;border:1px dashed var(--ctlrim)}
 .owlp .ctx figure{margin:0;display:flex;flex-direction:column;align-items:center;gap:5px;font-size:10.5px;color:var(--dim)}
 .owlp .tile{display:grid;place-items:center}
+.owlp .strip.co{background:#2E7D74;color:#E6F2F0;border:1px solid #1F5E57}
+.owlp .eg{display:grid;grid-template-columns:auto repeat(4,36px);gap:6px 8px;align-items:center;justify-items:center}
+.owlp .eg span{justify-self:start;font-size:10.5px;opacity:.85}.owlp .eg b{font-size:10.5px;font-weight:600;opacity:.85}
+.owlp .eg i{display:grid;place-items:center;font-style:normal;line-height:0}
+.owlp .ez .zm{flex-wrap:wrap}
+.owlp .strip.el{background:var(--card);color:var(--text2);border:1px solid var(--rim)}
+.owlp .el figure{margin:0;padding:8px;border-radius:10px;line-height:0}
 .owlp .lbl{font-size:11px;color:var(--dim);font-weight:700;letter-spacing:.04em;margin:0 0 4px}
 
 /* ---------- Sprint 9: opening ---------- */
@@ -1385,8 +1392,8 @@ const ic = {
 // filled shapes only, a dark rim so they read on a dark and a light bar; the dot's corner (top right: a disc of 4.2
 // units and a clear ring of 1.5) holds nothing they need. No default yet: the other views keep today's owl.
 let MARKV = 'now', OWLP = false, mkid = 0;
-// Sprint 11: D1, the amber token, chosen on 2026-12-04, worn by the s11 view unless another is tried.
-const MK = () => (S && R11() && MARKV === 'now') ? 'd1' : MARKV;
+// Sprint 11: the recommended E mark (EREC, #82 second round) is worn by the s11 view until one is chosen.
+const MK = () => (S && R11() && MARKV === 'now') ? EREC : MARKV;
 const OWL_PATH = '<path d="M5 4l3 3h8l3-3v9a7 7 0 0 1-14 0z"/><circle cx="9" cy="11" r="2.2"/><circle cx="15" cy="11" r="2.2"/><path d="M11 14.5l1 1.2 1-1.2"/>';
 const DOTS = { blue: ['#8FB3FF', '#2F5FC4'], red: ['#EF5B5B', '#A3262B'], amber: ['#F5B44A', '#8F5E0A'] };
 const INK = '#141926', AMBER = '#F5B44A', PALE = '#E9EDF5', HAT = '#8C7CF0';
@@ -1427,15 +1434,17 @@ const MARKS = {
 };
 // The tray's owl: the mark alone, the dot cut out of it with a clear ring, the dot rimmed so it reads on a white bar.
 function markSVG(v, px, o = {}) {
+  if (MARKS[v] && MARKS[v].px) return eSVG(v, px, o.dot);
   const M = MARKS[v] || MARKS.now, id = 'mk' + (++mkid), dot = o.dot && (M.mono ? ['currentColor', 'currentColor'] : DOTS[o.dot]);
   const body = M.draw();
   return `<svg class="owlmk" xmlns="http://www.w3.org/2000/svg" width="${px}" height="${px}" viewBox="0 0 24 24" aria-hidden="true">${dot ? `<defs><mask id="${id}"><rect width="24" height="24" fill="#fff"/><circle cx="19.6" cy="4.4" r="5.7" fill="#000"/></mask></defs><g mask="url(#${id})">${body}</g><circle cx="19.6" cy="4.4" r="3.7" fill="${dot[0]}" stroke="${dot[1]}" stroke-width="1"/>` : body}</svg>`;
 }
 // On a tile of the account's colour: the window's header, a notification's icon.
-function faceSVG(v, px) { const M = MARKS[v] || MARKS.now; return `<svg xmlns="http://www.w3.org/2000/svg" width="${px}" height="${px}" viewBox="0 0 24 24" aria-hidden="true">${M.face ? M.face() : onTile(M.draw())}</svg>`; }
+function faceSVG(v, px) { const M = MARKS[v] || MARKS.now; if (M.px) return eSVG(v, px); return `<svg xmlns="http://www.w3.org/2000/svg" width="${px}" height="${px}" viewBox="0 0 24 24" aria-hidden="true">${M.face ? M.face() : onTile(M.draw())}</svg>`; }
 // The launcher's icon: on the dark rounded tile the package ships today.
 function launcherSVG(v, px) {
   const M = MARKS[v] || MARKS.now;
+  if (M.px) return `<svg xmlns="http://www.w3.org/2000/svg" width="${px}" height="${px}" viewBox="0 0 24 24" aria-hidden="true"><rect x="1" y="1" width="22" height="22" rx="6.4" fill="#0E121C" stroke="#2A3142" stroke-width=".4"/><g transform="translate(4 4) scale(.5)">${M.px(egrid(32))}</g></svg>`;
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${px}" height="${px}" viewBox="0 0 24 24" aria-hidden="true"><rect x="1" y="1" width="22" height="22" rx="6.4" fill="#0E121C" stroke="#2A3142" stroke-width=".4"/><g color="#E9EDF5" transform="translate(3.2 3) scale(.73)">${M.draw()}</g></svg>`;
 }
 
@@ -2549,6 +2558,12 @@ function renderOff() {
 }
 
 // ================= the owl's page (#82) =================
+// #82, second round: each E at its four sizes on three bars, with and without each dot; 16 and 22 at 4x; the large
+const EDOTS = [[null, 'sans point'], ['blue', 'nouveau'], ['red', 'important'], ['amber', 'à reconnecter']];
+const EBARS = [['dk', 'BARRE SOMBRE', '#0E111C'], ['lt', 'BARRE CLAIRE', '#FFFFFF'], ['co', 'BARRE COLORÉE', '#2E7D74']];
+const egrid11 = v => EBARS.map(([cls, cap]) => `<div class="strip ${cls}"><span class="cap">${cap}</span><div class="eg"><span></span>${[16, 22, 24, 32].map(n => `<b>${n}</b>`).join('')}${EDOTS.map(([k, l]) => `<span>${l}</span>${[16, 22, 24, 32].map(n => `<i>${eSVG(v, n, k)}</i>`).join('')}`).join('')}</div></div>`).join('');
+const ezoom11 = v => `<div class="strip dk ez"><span class="cap">16 ET 22 PX, GROSSIS 4 FOIS, PIXEL PAR PIXEL</span>${[16, 22].map(n => `<div class="zm">${EBARS.flatMap(([, , bg], i) => [[bg, null], [bg, ['blue', 'red', 'amber'][i]]]).map(([bg, dot]) => `<canvas width="${n}" height="${n}" data-n="${n}" data-v="${v}" data-bg="${bg}" data-dot="${dot || ''}" style="width:${n * 4}px;height:${n * 4}px" aria-hidden="true"></canvas>`).join('')}</div>`).join('')}</div>`;
+const elarge11 = v => `<div class="strip el"><span class="cap">EN GRAND : LA 32 AGRANDIE, 96 ET 256</span><div class="sz">${EBARS.map(([, , bg]) => `<figure style="background:${bg}">${eSVG(v, 96)}</figure>`).join('')}<figure>${eSVG(v, 256)}</figure></div></div>`;
 function renderOwlPage() {
   const el = $('#owlp'); if (!el) return;
   if (!OWLP) { el.hidden = true; el.innerHTML = ''; return; }
@@ -2561,9 +2576,14 @@ function renderOwlPage() {
   const tile = (v, col, px, r) => `<span class="tile" style="width:${px}px;height:${px}px;border-radius:${r}px;background:${col}">${v === 'now' ? `<svg width="${px * .64}" height="${px * .64}" viewBox="0 0 24 24" fill="none" stroke="#0B1020" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${OWL_PATH}</svg>` : faceSVG(v, Math.round(px * .86))}</span>`;
   const ctx = v => `<div class="ctx"><figure>${tile(v, ACC.work.color, 28, 8)}<span>tête, Travail</span></figure><figure>${tile(v, ACC.perso.color, 28, 8)}<span>tête, Perso</span></figure><figure>${tile(v, ACC.work.color, 32, 9)}<span>bulle</span></figure><figure>${launcherSVG(v, 48)}<span>lanceur 48</span></figure><figure>${launcherSVG(v, 96)}<span>lanceur 96</span></figure></div>`;
   el.innerHTML = fr(`<div class="oh"><div><h2>La chouette, en petit</h2>${R11() ? OWL11P : ''}<p${R11() ? ' hidden' : ''}>Quatre propositions (#82), du principe de C gardé le 25 novembre : seulement les yeux, et ce qui leur donne un caractère. Une seule marque, dans la barre (16 à 32 px), en tête de la fenêtre, sur les bulles et dans le lanceur. Chacune à sa vraie taille, sur une barre sombre et une claire ; sans point, puis avec le point bleu (du nouveau), rouge (important) et ambre (un compte à reconnecter). Aucune n'est encore choisie : « L'essayer partout » la met dans la barre, la fenêtre et les bulles de la maquette, le temps de regarder.</p></div><button type="button" class="btn" data-act="owlpage">Fermer</button></div>
-    ${(R11() ? ['now', 'd1', 'd2', 'd3'] : ['now', 'c1', 'c2', 'c3', 'c4', 'c']).map(v => `<section class="${v === MK() ? 'cur' : ''}"><div class="ovh"><b>${MARKS[v].name}</b><span>${MARKS[v].say}</span>${v === MARKV ? `<span class="sprb">${v === 'now' ? 'Dans les autres vues' : 'Essayée partout'}</span>` : `<button type="button" class="btn sm" data-act="usemark" data-v="${v}">${v === 'now' ? 'La remettre partout' : 'L\'essayer partout'}</button>`}</div>
-      <div class="ovg">${strip(v, 'dk', 'BARRE SOMBRE')}${strip(v, 'lt', 'BARRE CLAIRE')}${zoom(v)}${ctx(v)}</div></section>`).join('')}`);
-  el.querySelectorAll('canvas').forEach(cv => {
+    ${(R11() ? ['e1', 'e2', 'e3', 'e4', 'e5', 'e6'] : ['now', 'c1', 'c2', 'c3', 'c4', 'c']).map(v => `<section class="${v === MK() ? 'cur' : ''}"><div class="ovh"><b>${MARKS[v].name}</b><span>${MARKS[v].say}</span>${v === MK() && R11() && MARKV === 'now' ? '<span class="sprb">Recommandée, portée par cette vue</span>' : v === MARKV ? `<span class="sprb">${v === 'now' ? 'Dans les autres vues' : 'Essayée partout'}</span>` : `<button type="button" class="btn sm" data-act="usemark" data-v="${v}">${v === 'now' ? 'La remettre partout' : 'L\'essayer partout'}</button>`}</div>
+      <div class="ovg">${MARKS[v].px ? egrid11(v) + ezoom11(v) + elarge11(v) : strip(v, 'dk', 'BARRE SOMBRE') + strip(v, 'lt', 'BARRE CLAIRE') + zoom(v)}${ctx(v)}</div></section>`).join('')}`);
+  el.querySelectorAll('canvas[data-n]').forEach(cv => {
+    const img = new Image(), n = +cv.dataset.n;
+    img.onload = () => { const x = cv.getContext('2d'); x.fillStyle = cv.dataset.bg; x.fillRect(0, 0, n, n); x.drawImage(img, 0, 0, n, n); };
+    img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(eSVG(cv.dataset.v, n, cv.dataset.dot || null));
+  });
+  el.querySelectorAll('canvas:not([data-n])').forEach(cv => {
     const img = new Image();
     img.onload = () => { const x = cv.getContext('2d'); x.fillStyle = cv.dataset.bg; x.fillRect(0, 0, 16, 16); x.drawImage(img, 0, 0, 16, 16); };
     img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(markSVG(cv.dataset.v, 16, { dot: cv.dataset.dot || null }).replace(/currentColor/g, cv.dataset.bg === '#FFFFFF' ? '#16191F' : '#F3F5F9'));
@@ -4088,23 +4108,92 @@ function select11(what) {
     sel.addRange(r);
   });
 }
-const OWL11P = `<p>Sprint 11 (#82), décidé le 4 décembre : <b>D1, le jeton</b>, porté par toute la vue « Au Sprint 11 » ; D2 et D3 restent ici pour mémoire. Trois pistes neuves, après les six tours de novembre. Toutes <b>pleines</b>, plus aucune en traits : à 16 px un trait fait un pixel et disparaît. D1 porte son propre fond (un jeton ambre), donc se lit sur toute barre ; D2 est une silhouette sombre bordée de clair ; D3 est « symbolique » : une seule couleur, que GNOME et KDE peignent eux-mêmes de la couleur du texte de la barre, claire sur une barre sombre, sombre sur une claire ; mais le bureau peint l\'icône entière, point compris, qui perd ses trois couleurs. D1 et D2 gardent le point bleu, rouge, ambre. « L'essayer partout » la met dans la barre, la tête de la fenêtre, les bulles et le lanceur de la maquette.</p>`;
+// #82, second round (2026-12-04): D1–D3 turned down ("an angry little man"; "as much a cat as an owl, small they are
+// nothing"). E1–E6 are drawn small first: each on the pixel grid of its own size (16, 22, 24, 32), in units of a 16
+// grid scaled by n/16 and snapped (a disc's edges on whole pixels, a corner on half pixels, a line never under 1.5 px).
+// The large icon (96, 256) is the 32 drawing scaled, never the reverse. The one trait kept: huge round eyes, their
+// facial discs, a tiny beak taller than wide (a wide flat triangle is a cat's nose); no ears, no tufts, no brows.
+// Each reads on its own: white eyes rimmed with ink on a light bar, the white on a dark one, both on a coloured one.
+const OWL11P = `<p>Sprint 11 (#82), deuxième tour, <b>à choisir parmi E1 à E6</b>. D1 à D3 refusés le 4 décembre : en petit, D1 faisait un petit bonhomme fâché, D2 et D3 autant un chat qu'une chouette. Cette fois, le petit d'abord : chaque proposition est dessinée sur la grille de pixels de sa taille (16, 22, 24, 32), et la grande (96, 256) n'est que la 32 agrandie. Une seule chose est gardée et poussée à la caricature : d'énormes yeux ronds et un bec minuscule, plus haut que large. Ni oreilles, ni aigrettes, ni sourcils. Chacune sur une barre sombre, une claire et une colorée, sans point puis avec le point bleu (du nouveau), rouge (important) et ambre (à reconnecter) ; le point prend le coin où il ne touche pas les yeux. Puis 16 et 22 px grossis quatre fois, pixel par pixel. Recommandée : <b>E2, la tête ronde</b>, la plus nette à 16 px sur les trois barres ; portée par la vue « Au Sprint 11 » tant qu'aucune n'est choisie.</p>`;
+const EREC = 'e2';
+function egrid(n) {
+  const s = n / 16, h = v => Math.round(v * 2) / 2;
+  const R = r => Math.max(1, h(r * s));
+  const at = (c, r) => Math.round(c * s - r) + r;
+  const W = w => Math.max(w, h(w * s));
+  const P = pts => pts.map(([x, y]) => `${h(x * s)} ${h(y * s)}`).join(' ');
+  const circ = (x, y, r, f, st, w) => `<circle cx="${x}" cy="${y}" r="${r - (st ? w / 2 : 0)}" fill="${f}"${st ? ` stroke="${st}" stroke-width="${w}"` : ''}/>`;
+  const disc = (cx, cy, r, f, st, w) => { const rr = R(r); return circ(at(cx, rr), at(cy, rr), rr, f, st, st ? W(w) : 0); };
+  // an eye: its disc snapped, its iris and pupil concentric; o.x2 draws its twin mirrored after snapping
+  const eye = (cx, cy, r, o = {}) => {
+    const rr = R(r), x = at(cx, rr), y = at(cy, rr), one = X => (o.halo ? circ(X, y, rr + W(o.halo), PALE) : '') + circ(X, y, rr, o.fill || '#FFFFFF', o.ring, o.ring ? Math.min(W(o.rw || 1.5), o.rmax || 9) : 0)
+      + (o.iris ? circ(X, y, R(o.iris), AMBER) : '') + (o.pup ? circ(X, y + (o.dy ? h(o.dy * s) : 0), R(o.pup), INK) : '');
+    return one(x) + (o.x2 === false ? '' : one(n - x));
+  };
+  const poly = (pts, f, st, w) => `<path d="M${P(pts)}Z" fill="${f}"${st ? ` stroke="${st}" stroke-width="${W(w)}" stroke-linejoin="round"` : ''}/>`;
+  // the beak: two units wide, three and a half tall, its point down; gold, so it reads on a dark bar as on a light
+  // one; from 22 px a one-pixel rim of dark gold
+  const beak = y => `<path d="M${P([[7, y], [9, y], [8, y + 3.5]])}Z" fill="${AMBER}"${n >= 22 ? ' stroke="#8F5E0A" stroke-width="1" stroke-linejoin="round"' : ''}/>`;
+  return { n, s, h, R, at, W, P, circ, disc, eye, poly, beak };
+}
 Object.assign(MARKS, {
-  d1: {
-    name: 'D1 · Le jeton, choisi le 4 décembre', say: 'Un disque ambre qui est la tête : deux grands yeux sombres, les aigrettes en deux coins noirs qui débordent, un bec. Il apporte son fond : il se lit pareil sur une barre noire, blanche ou colorée. Le point se pose en haut à droite, détouré.',
-    draw: () => `<circle cx="12" cy="13" r="10.4" fill="${AMBER}" stroke="${INK}" stroke-width="1.5"/><path d="M2.4 4.6L9 8.4L4.2 11.4Z" fill="${INK}" stroke="${INK}" stroke-width="1" stroke-linejoin="round"/><path d="M21.6 4.6L15 8.4L19.8 11.4Z" fill="${INK}" stroke="${INK}" stroke-width="1" stroke-linejoin="round"/><circle cx="8.1" cy="13" r="3.6" fill="${INK}"/><circle cx="15.9" cy="13" r="3.6" fill="${INK}"/><circle cx="8.9" cy="12.2" r="1.3" fill="#FFFFFF"/><circle cx="16.7" cy="12.2" r="1.3" fill="#FFFFFF"/><path d="M10.5 16.8h3L12 19.6z" fill="${INK}"/>`,
-    face: () => `<circle cx="12" cy="13" r="10.4" fill="#FFFFFF" stroke="#0B1020" stroke-width="1.5"/><path d="M2.4 4.6L9 8.4L4.2 11.4ZM21.6 4.6L15 8.4L19.8 11.4Z" fill="#0B1020"/><circle cx="8.1" cy="13" r="3.6" fill="#0B1020"/><circle cx="15.9" cy="13" r="3.6" fill="#0B1020"/><path d="M10.5 16.8h3L12 19.6z" fill="#0B1020"/>`,
+  e1: {
+    name: 'E1 · °v°, les yeux seuls', dot: 'br',
+    say: 'Rien que deux grands yeux blancs cerclés d\'encre qui se touchent, deux grosses pupilles, et sous eux un bec minuscule. La chouette réduite à son regard : « °v° ». Pas de tête, donc pas d\'oreilles possibles. Le point se pose en bas à droite, dans le coin vide.',
+    px: g => g.eye(4, 6.5, 4, { ring: INK, rw: 1.5, rmax: 2, pup: 1.5 }) + g.beak(10),
   },
-  d2: {
-    name: 'D2 · La silhouette', say: 'La tête de chouette entière, pleine, sombre, bordée d\'un liseré clair ; deux yeux ambre comme deux phares, un bec ambre. Sur une barre claire, la masse sombre ; sur une sombre, le liseré et les yeux. La même forme que la tête de la fenêtre d\'aujourd\'hui, remplie.',
-    draw: () => `<path d="M3 2.4L8 6.8H16L21 2.4V13.4A9 9 0 0 1 3 13.4Z" fill="${INK}" stroke="${PALE}" stroke-width="1.6" stroke-linejoin="round" paint-order="stroke"/><circle cx="8.3" cy="12.4" r="3.5" fill="${AMBER}"/><circle cx="15.7" cy="12.4" r="3.5" fill="${AMBER}"/><circle cx="8.3" cy="12.8" r="1.6" fill="${INK}"/><circle cx="15.7" cy="12.8" r="1.6" fill="${INK}"/><path d="M10.7 16.4h2.6L12 19z" fill="${AMBER}"/>`,
+  e2: {
+    name: 'E2 · La tête ronde', dot: 'br',
+    say: 'Une tête parfaitement ronde, sombre, bordée d\'un liseré clair ; dedans, les deux disques faciaux blancs qui se touchent, les pupilles, un bec d\'or. Rond partout : rien ne dépasse, rien ne peut faire une oreille. Le point mord le bord de la tête, jamais les yeux.',
+    px: g => g.disc(8, 8, 8, INK, PALE, 1 / g.s) + g.eye(5, 7, 3, { pup: 1.5 }) + g.beak(9.5),
   },
-  d3: {
-    name: 'D3 · Le symbolique', say: 'Une seule couleur, celle du texte de la barre, comme les icônes du système à côté : blanche sur une barre sombre, noire sur une claire, sans jamais se tromper. Les yeux et le bec sont des trous. Le bureau peint l\'icône entière : le point aussi prend la couleur de la barre ; il dit encore « du nouveau », plus « important » ni « à reconnecter ».', mono: true,
-    draw: () => `<path fill="currentColor" fill-rule="evenodd" d="M3 2.4L8 6.8H16L21 2.4V13.4A9 9 0 0 1 3 13.4ZM4.9 12.4a3.3 3.3 0 1 0 6.6 0a3.3 3.3 0 1 0 -6.6 0ZM12.5 12.4a3.3 3.3 0 1 0 6.6 0a3.3 3.3 0 1 0 -6.6 0ZM10.6 16.2h2.8L12 18.8Z"/><circle cx="8.2" cy="12.9" r="1.5" fill="currentColor"/><circle cx="15.8" cy="12.9" r="1.5" fill="currentColor"/>`,
-    face: () => `<g color="#0B1020">${'<path fill="currentColor" fill-rule="evenodd" d="M3 2.4L8 6.8H16L21 2.4V13.4A9 9 0 0 1 3 13.4ZM4.9 12.4a3.3 3.3 0 1 0 6.6 0a3.3 3.3 0 1 0 -6.6 0ZM12.5 12.4a3.3 3.3 0 1 0 6.6 0a3.3 3.3 0 1 0 -6.6 0ZM10.6 16.2h2.8L12 18.8Z"/>'}</g>`,
+  e3: {
+    name: 'E3 · Les yeux d\'or, penchés', dot: 'br',
+    say: 'Deux yeux d\'or cerclés d\'encre, sans tête, sur un axe un peu penché : la chouette qui tourne la tête vers toi, curieuse. L\'or de l\'iris dit l\'oiseau ; la tête penchée donne un caractère sans froncer.',
+    px: g => g.eye(4, 8, 4, { ring: INK, rw: 1.5, rmax: 2, fill: AMBER, pup: 1.5, x2: false }) + g.eye(12, 6, 4, { ring: INK, rw: 1.5, rmax: 2, fill: AMBER, pup: 1.5, x2: false })
+      + `<path d="M${g.P([[7.5, 10], [9.5, 9.5], [9.5, 13.5]])}Z" fill="${AMBER}"${g.n >= 22 ? ' stroke="#8F5E0A" stroke-width="1" stroke-linejoin="round"' : ''}/>`,
+  },
+  e4: {
+    name: 'E4 · Le trait', dot: 'br',
+    say: 'La chouette d\'un seul trait : le rebord des deux disques faciaux, deux grands arcs ronds qui enveloppent les yeux par le haut et se rejoignent au milieu, sur le bec d\'or ; deux points pour les pupilles. Le trait est sombre, bordé de clair, épais de 2 px à 16. Les arcs sont ronds et hauts : un air éveillé, jamais un V fâché.',
+    px: g => {
+      const { h, s, W } = g, a = h(3.5 * s), d = `M${h(1.5 * s)} ${h(10 * s)}A${a} ${a} 0 1 1 ${h(8 * s)} ${h(8 * s)}A${a} ${a} 0 1 1 ${h(14.5 * s)} ${h(10 * s)}`;
+      return `<g fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="${d}" stroke="${PALE}" stroke-width="${W(2) + 2}"/><path d="${d}" stroke="${INK}" stroke-width="${W(2)}"/></g>`
+        + g.eye(4.5, 8, 1.5, { fill: INK, halo: 1 }) + g.beak(9);
+    },
+  },
+  e5: {
+    name: 'E5 · Les yeux trop grands', dot: 'br',
+    say: 'Un petit corps en poire, sombre bordé de clair, posé sur deux pattes d\'or ; deux yeux blancs bien trop grands pour lui, qui débordent de chaque côté de la tête, et le bec. La caricature poussée au bout : un oiseau perché qui n\'est presque plus que son regard.',
+    px: g => {
+      const { h, s } = g, p = (x, y) => `${h(x * s)} ${h(y * s)}`;
+      return g.poly([[6, 12.5], [7.5, 12.5], [7.5, 15.5], [6, 15.5]], AMBER) + g.poly([[8.5, 12.5], [10, 12.5], [10, 15.5], [8.5, 15.5]], AMBER)
+        + `<path d="M${p(8, 1.5)}C${p(11, 1.5)} ${p(12.5, 4)} ${p(12.5, 8)}C${p(12.5, 12)} ${p(10.5, 14.5)} ${p(8, 14.5)}C${p(5.5, 14.5)} ${p(3.5, 12)} ${p(3.5, 8)}C${p(3.5, 4)} ${p(5, 1.5)} ${p(8, 1.5)}Z" fill="${INK}" stroke="${PALE}" stroke-width="1"/>`
+        + g.eye(4.5, 6, 3.5, { ring: INK, rw: 1, rmax: 2, pup: 1.5 }) + g.beak(9);
+    },
+  },
+  e6: {
+    name: 'E6 · Le masque', dot: 'br',
+    say: 'Le visage de l\'effraie : un masque blanc en cœur renversé, cerné d\'encre, qui finit en pointe au menton ; deux yeux tout noirs, un bec d\'or. Le haut est presque rond, à peine creusé : deux lobes larges, pas des oreilles.',
+    px: g => {
+      const { h, s } = g, p = (x, y) => `${h(x * s)} ${h(y * s)}`;
+      return `<path d="M${p(8, 3)}C${p(10, 1.5)} ${p(15, 1.5)} ${p(15, 6.5)}C${p(15, 10.5)} ${p(11, 14)} ${p(8, 15)}C${p(5, 14)} ${p(1, 10.5)} ${p(1, 6.5)}C${p(1, 1.5)} ${p(6, 1.5)} ${p(8, 3)}Z" fill="#FFFFFF" stroke="${INK}" stroke-width="${g.W(1.5)}" stroke-linejoin="round"/>`
+        + g.eye(5, 7, 2, { fill: INK }) + g.beak(8.5);
+    },
   },
 });
+// an E mark at n px, on its own grid; above 32 the 32 drawing scaled; the dot cut out of its corner with a clear ring
+function eSVG(v, px, dot) {
+  const M = MARKS[v], n = Math.min(px, 32), g = egrid(n), id = 'em' + (++mkid);
+  let body = M.px(g);
+  if (dot) {
+    const r = g.R(2.5), gap = g.W(1), c = M.dot === 'tr' ? [n - r, r] : [n - r, n - r];
+    body = `<defs><mask id="${id}"><rect width="${n}" height="${n}" fill="#fff"/><circle cx="${c[0]}" cy="${c[1]}" r="${r + gap}" fill="#000"/></mask></defs><g mask="url(#${id})">${body}</g>`
+      + `<circle cx="${c[0]}" cy="${c[1]}" r="${r - .5}" fill="${DOTS[dot][0]}" stroke="${DOTS[dot][1]}" stroke-width="1"/>`;
+  }
+  return `<svg class="owlmk" xmlns="http://www.w3.org/2000/svg" width="${px}" height="${px}" viewBox="0 0 ${n} ${n}" shape-rendering="geometricPrecision" aria-hidden="true">${body}</svg>`;
+}
+
 
 sc(45, 'Rien n\'attend', '#159, décidé : la boîte est vide (tout est rangé, à plus tard ou à la corbeille) ; à la place de la liste, la chouette dort sur sa branche, sous la lune, sans un mot à lire. Quand la boîte se vide sous tes yeux, elle se pose et les z montent, deux secondes, puis plus rien ne bouge ; avec le mouvement réduit, elle est immobile d\'emblée. La boîte de réception seulement : les autres listes vides gardent leur ligne. Un lecteur d\'écran entend « Boîte vide ».',
   () => { S.acct = 'work'; S.folder = 'inbox'; hide(S.convs.filter(c => c.acct === 'work').map(c => c.id)); S.sel = null; S.e11 = 'sleep'; S.e11go = false; },
@@ -4119,7 +4208,7 @@ sc(47, 'Ouvrir sur le mail à lire', '#202. Une longue conversation : les mails 
 sc(48, 'L\'historique replié', '#203. Dans le lecteur, chaque réponse reçue montre ses quelques lignes et sa signature ; sous elles, les messages plus anciens qu\'elle cite tiennent en une ligne : combien, depuis qui, quand. Un clic les déplie tels qu\'ils ont été envoyés (les lignes « Le … a écrit : », les citations imbriquées), un autre les replie. Repérés en HTML (Gmail, Outlook, Apple Mail) comme en texte (les lignes qui commencent par >) ; un mail transféré reste entier : c\'est son contenu.',
   () => { S.acct = 'work'; long11(); S.toRead11 = null; S.hist11 = new Set(); S.openMsgs.add('w1:7'); openConv('w1', { keep: true }); reach11('hist'); },
   [['Déplier l\'historique', () => { S.hist11.add('w1:8'); renderAll(); reveal('.msg:last-child .hist11'); }], ['Le replier', () => { S.hist11.delete('w1:8'); renderAll(); reach11('hist'); }]]);
-sc(49, 'La chouette, en petit', '#82, décidé : D1, le jeton ambre, à 16, 22, 24 et 32 px, sur une barre sombre et une claire, avec le point bleu, rouge ou ambre ; puis à 16 px pixel par pixel, dans la tête de la fenêtre, une bulle et le lanceur. Toute la vue « Au Sprint 11 » le porte (la barre, la tête, les bulles).',
+sc(49, 'La chouette, en petit', '#82, à choisir : E1 à E6, dessinées en petit d\'abord, sur la grille de pixels de chaque taille : 16, 22, 24 et 32 px, sur une barre sombre, une claire et une colorée, sans point puis avec le point bleu, rouge ou ambre ; 16 et 22 px grossis quatre fois ; la grande, 96 et 256, tirée de la 32 ; puis dans la tête de la fenêtre, une bulle et le lanceur. La vue « Au Sprint 11 » porte E2, recommandée, tant qu\'aucune n\'est choisie.',
   () => { S.acct = 'work'; OWLP = true; requestAnimationFrame(renderOwlPage); },
   [['Les comparer', () => { OWLP = true; renderOwlPage(); }], ['Fermer, voir la barre', () => { OWLP = false; renderOwlPage(); }]]);
 
