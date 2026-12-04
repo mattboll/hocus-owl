@@ -638,6 +638,28 @@ impl List {
         self.read()
     }
 
+    /// Whether a row on screen shows a mail here by its headers only: a
+    /// copy bringing bodies changes what it shows (smoothness.md, section
+    /// 1.3), where it changes no other row.
+    pub fn waits_for_bodies(&self) -> bool {
+        self.items[self.on_screen()].iter().any(|item| match *item {
+            Item::Row(n) => match self.listing.entries.get(n).map(|e| e.kind) {
+                Some(EntryKind::Conversation { newest, .. }) => {
+                    self.rows.get(&newest).is_some_and(|row| row.headers_only)
+                }
+                _ => false,
+            },
+            Item::Mail(f, m) => self
+                .listing
+                .folds
+                .get(f)
+                .and_then(|fold| fold.mails.get(m))
+                .and_then(|mail| self.rows.get(&mail.message))
+                .is_some_and(|row| row.headers_only),
+            _ => false,
+        })
+    }
+
     /// No account to show.
     pub fn clear(&mut self) {
         let motion = std::mem::take(&mut self.motion);
@@ -821,6 +843,14 @@ impl List {
         } else {
             self.offset = self.clamp(self.offset);
         }
+        // What arrives below or above the screen is there when it is
+        // scrolled to: drawn still, it asks no frame (smoothness.md,
+        // section 1.3).
+        let shown: HashSet<Kept> = self.items[self.on_screen()]
+            .iter()
+            .filter_map(|item| self.entering_key(*item))
+            .collect();
+        self.moves.arrived_on(&shown);
         tasks.push(self.fill());
         Task::batch(tasks)
     }

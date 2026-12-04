@@ -234,8 +234,11 @@ change goes through the link.
   an upgrade while an old process runs: it replaces itself (Sprint 8,
   [daily-use](daily-use.md) section 3.4).
 - **Changes are pushed**: after each commit readers would see, `changed`
-  with the new `seq`. The spike's 100 ms polling goes; the window and the
-  MCP's `wait_for_changes` wake on it.
+  with the new `seq` and what moved since (`kinds`: `rows`, `flags`,
+  `content`); while a copy brings bodies, `content` alone comes once a
+  second at most ([smoothness](smoothness.md) section 1.3). The spike's
+  100 ms polling goes; the window and the MCP's `wait_for_changes` wake
+  on it.
 
 **Tested by**: the handshake; another protocol or user id, or an
 over-long line, refused without harm to other clients; a subscriber woken

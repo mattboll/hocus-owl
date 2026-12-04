@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 use owl_link::{ChangeAnswer, ChangesAnswer, NOTE, Problem};
-use owl_store::{MessageState, StoreError};
+use owl_store::{ChangeKind, MessageState, StoreError};
 use owl_types::{AccountId, AgentName};
 
 use super::{blocking, old_cursor, person, store_problem, target, targets, utc};
@@ -89,7 +89,13 @@ pub(super) async fn changes(
                     order.push(message);
                     Vec::new()
                 });
-                let kind = change.what.as_str().to_owned();
+                // Agents were told a message made whole as `message` before
+                // the feed told it apart: they still are.
+                let what = match change.what {
+                    ChangeKind::Whole => ChangeKind::Message,
+                    what => what,
+                };
+                let kind = what.as_str().to_owned();
                 if !kinds.contains(&kind) {
                     kinds.push(kind);
                 }

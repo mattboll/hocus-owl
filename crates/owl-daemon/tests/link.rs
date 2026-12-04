@@ -52,7 +52,7 @@ async fn a_subscriber_is_woken_within_100_ms_of_a_commit() {
         let event = timeout(Duration::from_millis(100), changed(&reader))
             .await
             .unwrap_or_else(|_| panic!("not woken within 100 ms of gesture {i}"));
-        let Some(Event::Changed { account, seq }) = event else {
+        let Some(Event::Changed { account, seq, .. }) = event else {
             panic!("the link ended");
         };
         assert!(committed.elapsed() < Duration::from_millis(100));

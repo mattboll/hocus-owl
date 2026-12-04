@@ -747,3 +747,104 @@ async fn marked_on_the_server(
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
 }
+
+/// While the copy brings bodies, `changed` for them alone comes once a
+/// second at most, each saying what moved; a mail appended meanwhile is
+/// `rows`, told without waiting for the pace (smoothness.md, section 1.3).
+#[tokio::test]
+async fn changed_is_paced_while_the_copy_brings_bodies() {
+    let bench = Bench::new();
+    let bus = bench.sandbox.bus();
+    let dovecot = bench.sandbox.gmail_dovecot();
+    seed(&dovecot, 300, 2_700, 2_000);
+    let goa = FakeGoa::start(&bus, [GoaAccount::google(GOA_ID, IDENTITY)]);
+    let proxy = Proxy::gmail(
+        dovecot.addr(),
+        Gmail::new(Locale::French).tokens(goa.tokens()),
+    );
+    let imap = proxy.addr().to_string();
+    let daemon = bench
+        .start_with(&[
+            ("DBUS_SESSION_BUS_ADDRESS", bus.address()),
+            ("OWL_TEST_IMAP", &imap),
+        ])
+        .await;
+    let client = daemon.connect(Origin::Cli, None).await;
+    add(&client, &daemon).await;
+    let mut seen = Vec::new();
+    until(&client, &daemon, &mut seen, is(SyncState::WaitingToStart)).await;
+    let subscriber = daemon.connect(Origin::Window, None).await;
+    subscriber.subscribe(id("travail"), 0).await.unwrap();
+    client.start_copy(id("travail")).await.unwrap();
+
+    // The events in their order: each `changed` under the phase the last
+    // `sync` said.
+    let mut phase = Phase::NotStarted;
+    let mut bodies_from: Option<Instant> = None;
+    let mut bodies_took = Duration::ZERO;
+    let mut paced = 0u64;
+    let mut changed = Vec::new();
+    let mut appended = false;
+    let mut new_mail_told = false;
+    let deadline = Instant::now() + PATIENCE;
+    loop {
+        let event = tokio::time::timeout(Duration::from_secs(10), subscriber.next_event())
+            .await
+            .unwrap_or_else(|_| panic!("no event for 10 s\n{}", daemon.log()))
+            .expect("the subscriber's link ended");
+        match event {
+            Event::Sync { sync, .. } => {
+                phase = sync.copy.phase;
+                let bodies = matches!(phase, Phase::Recent | Phase::Rest);
+                match (bodies, bodies_from) {
+                    (true, None) => bodies_from = Some(Instant::now()),
+                    (false, Some(from)) if bodies_took.is_zero() => bodies_took = from.elapsed(),
+                    _ => {}
+                }
+                // Mid-rest, a new mail.
+                if phase == Phase::Rest && sync.copy.rest[0] > 500 && !appended {
+                    let mail = mail(9_999, 2_000);
+                    dovecot.append("INBOX", &[(mail.as_slice(), now())]);
+                    appended = true;
+                }
+                if sync.state == SyncState::UpToDate && new_mail_told {
+                    break;
+                }
+            }
+            Event::Changed { kinds, .. } => {
+                assert!(
+                    kinds.rows || kinds.flags || kinds.content,
+                    "a changed naming nothing"
+                );
+                if matches!(phase, Phase::Recent | Phase::Rest) && kinds.content_only() {
+                    paced += 1;
+                }
+                if appended && kinds.rows {
+                    new_mail_told = true;
+                }
+                changed.push((phase, kinds));
+            }
+            _ => {}
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the copy did not end: {phase:?}\n{}",
+            daemon.log()
+        );
+    }
+    let others = changed
+        .iter()
+        .filter(|(p, k)| matches!(p, Phase::Recent | Phase::Rest) && !k.content_only())
+        .count();
+    println!(
+        "{} changed; {paced} content-only and {others} others over {bodies_took:?} of bodies",
+        changed.len()
+    );
+    assert!(appended && new_mail_told, "{changed:?}");
+    // Once a second, and one more as the phase ends: a slower machine has
+    // more seconds, never more events a second.
+    assert!(
+        paced <= bodies_took.as_secs() + 2,
+        "{paced} content-only changed in {bodies_took:?}"
+    );
+}

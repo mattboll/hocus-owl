@@ -182,6 +182,7 @@ async fn the_handshake_then_requests_answers_and_events() {
     let changed = Event::Changed {
         account: travail(),
         seq: 8,
+        kinds: owl_link::Kinds::all(),
     };
     assert!(peer.push(changed.clone()));
     assert_eq!(
@@ -200,6 +201,7 @@ async fn the_handshake_then_requests_answers_and_events() {
     assert!(!peer.push(Event::Changed {
         account: travail(),
         seq: 9,
+        kinds: owl_link::Kinds::all(),
     }));
 }
 

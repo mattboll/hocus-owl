@@ -7,6 +7,7 @@ mod atspi;
 mod budget;
 mod common;
 mod composer;
+mod copy;
 mod driven;
 mod grown;
 mod later;
