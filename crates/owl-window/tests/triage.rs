@@ -345,6 +345,7 @@ async fn changed(window: &mut Window) {
         Message::Link(LinkEvent::Event(Box::new(Event::Changed {
             account: id("travail"),
             seq: 1,
+            kinds: owl_link::Kinds::all(),
         }))),
     )
     .await;

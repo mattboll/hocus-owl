@@ -8,12 +8,14 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, RwLock, Weak};
+use std::time::Duration;
 
 use owl_config::{Config, ConfigError, ConfigFile, Paths};
 use owl_imap::Wire;
 use owl_link::{
-    AccountStatus, AddAccount, CheckAnswer, CopyAction, CopyAnswer, Event, Handler, Hello, Peer,
-    Problem, Request, ShowAnswer, StatusAnswer, StoreAt, SubscribeAnswer, SyncStatus, WireStatus,
+    AccountStatus, AddAccount, CheckAnswer, CopyAction, CopyAnswer, Event, Handler, Hello, Kinds,
+    Peer, Phase, Problem, Request, ShowAnswer, StatusAnswer, StoreAt, SubscribeAnswer, SyncStatus,
+    WireStatus,
 };
 use owl_store::{GestureError, Pace, Pause, StoreState, Who};
 use owl_types::{AccountId, Actor, Origin};
@@ -26,7 +28,7 @@ use crate::code;
 use crate::reading::Reading;
 use crate::syncing::{self, GoaFound, Spawner, Syncing};
 use crate::windows::{Showing, Shown, Windows};
-use crate::writer::{Allowed, Opening, Settings, Stopped, Writer, size_on_disk};
+use crate::writer::{Allowed, Feed, Opening, Settings, Stopped, Writer, size_on_disk};
 use crate::{attempts, gestures, settings};
 
 /// An account's settings, and its store's folder or why it is not open.
@@ -1082,11 +1084,11 @@ impl Handler for Link {
             }
             Request::Subscribe { account: id, after } => {
                 let (writer, _) = daemon.writer(&id)?;
-                let seq = writer.seq();
-                let now = *seq.borrow();
+                let feed = writer.feed();
+                let now = feed.borrow().seq;
                 let reports = daemon.reports_of(&id).subscribe();
                 let followed = Followed {
-                    seq,
+                    feed,
                     reports,
                     events: writer.events(),
                 };
@@ -1439,41 +1441,59 @@ impl Handler for Link {
 
 /// What a subscriber follows of an account.
 struct Followed {
-    seq: watch::Receiver<i64>,
+    feed: watch::Receiver<Feed>,
     reports: watch::Receiver<Option<SyncStatus>>,
     /// The store's `gesture`, `draft` and `outbox` events.
     events: broadcast::Receiver<Event>,
 }
 
+/// While a copy brings bodies, `changed` for them alone comes once in so
+/// long at most (smoothness.md, section 1.3).
+const CONTENT_PACE: Duration = Duration::from_secs(1);
+/// How often the count of `changed` sent is logged.
+const CHANGED_COUNTED: Duration = Duration::from_secs(60);
+
 /// Pushes `changed` to `peer` each time the account's change feed moves
-/// past what it was told, `sync` each time the account's sync changes
-/// (its reporter keeps those to one a second), and each `gesture`, `draft`
-/// and `outbox` event, until it leaves or the writer stops. Changes close
-/// together make one event: the reader reads the feed from its last `seq`
-/// anyway.
+/// past what it was told, with what moved since; `sync` each time the
+/// account's sync changes (its reporter keeps those to one a second); and
+/// each `gesture`, `draft` and `outbox` event, until it leaves or the
+/// writer stops. Changes close together make one event: the reader reads
+/// the feed from its last `seq` anyway. While the copy brings bodies
+/// (its `Recent` and `Rest` phases), what changes only content waits for
+/// [`CONTENT_PACE`]; a new mail, a gesture, an undo never wait.
 async fn follow(peer: Peer, account: AccountId, after: i64, followed: Followed) {
     let Followed {
-        mut seq,
+        mut feed,
         mut reports,
         mut events,
     } = followed;
     let mut told = after;
+    let mut paced = Paced::default();
     // The account's sync as it is now, then as it changes.
     let mut due = true;
     let mut reporting = true;
     let mut gesturing = true;
     loop {
-        let last = *seq.borrow_and_update();
-        if last > told {
-            if peer.push(Event::Changed {
-                account: account.clone(),
-                seq: last,
-            }) {
-                told = last;
-            } else if peer.is_gone() {
-                return;
+        let now = *feed.borrow_and_update();
+        let mut held = None;
+        if now.seq > told {
+            let kinds = now.since(told);
+            match paced.held(kinds, copying_bodies(&reports)) {
+                Some(until) => held = Some(until),
+                None => {
+                    if peer.push(Event::Changed {
+                        account: account.clone(),
+                        seq: now.seq,
+                        kinds,
+                    }) {
+                        told = now.seq;
+                        paced.sent(&account);
+                    } else if peer.is_gone() {
+                        return;
+                    }
+                    // Otherwise its outbox is full: the next change tells it again.
+                }
             }
-            // Otherwise its outbox is full: the next change tells it again.
         }
         if due {
             due = false;
@@ -1488,8 +1508,15 @@ async fn follow(peer: Peer, account: AccountId, after: i64, followed: Followed) 
                 return;
             }
         }
+        let pace = async {
+            match held {
+                Some(until) => tokio::time::sleep_until(until).await,
+                None => std::future::pending().await,
+            }
+        };
         tokio::select! {
-            changed = seq.changed() => if changed.is_err() { return },
+            changed = feed.changed() => if changed.is_err() { return },
+            () = pace => {}
             changed = reports.changed(), if reporting => match changed {
                 Ok(()) => due = true,
                 Err(_) => reporting = false,
@@ -1505,6 +1532,47 @@ async fn follow(peer: Peer, account: AccountId, after: i64, followed: Followed) 
                 }
                 Err(broadcast::error::RecvError::Closed) => gesturing = false,
             },
+        }
+    }
+}
+
+/// Whether the account's copy is bringing bodies: what it stores then is
+/// content, for mail already listed.
+fn copying_bodies(reports: &watch::Receiver<Option<SyncStatus>>) -> bool {
+    reports
+        .borrow()
+        .as_ref()
+        .is_some_and(|sync| matches!(sync.copy.phase, Phase::Recent | Phase::Rest))
+}
+
+/// A subscriber's `changed`, paced: when the last went, and how many
+/// went since the count was last logged.
+#[derive(Default)]
+struct Paced {
+    last: Option<tokio::time::Instant>,
+    counted_from: Option<tokio::time::Instant>,
+    sent: u32,
+}
+
+impl Paced {
+    /// Until when a change of `kinds` waits; `None`: it goes now.
+    fn held(&self, kinds: Kinds, copying: bool) -> Option<tokio::time::Instant> {
+        if !copying || !kinds.content_only() {
+            return None;
+        }
+        let until = self.last? + CONTENT_PACE;
+        (until > tokio::time::Instant::now()).then_some(until)
+    }
+
+    fn sent(&mut self, account: &AccountId) {
+        let now = tokio::time::Instant::now();
+        self.last = Some(now);
+        self.sent += 1;
+        let from = *self.counted_from.get_or_insert(now);
+        if now.duration_since(from) >= CHANGED_COUNTED {
+            tracing::debug!(account = %account, sent = self.sent, "changed sent in the last minute");
+            self.counted_from = Some(now);
+            self.sent = 0;
         }
     }
 }

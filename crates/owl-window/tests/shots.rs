@@ -2658,6 +2658,7 @@ async fn the_mark() {
             let task = window.update(Message::Link(LinkEvent::Event(Box::new(Event::Changed {
                 account: id("travail"),
                 seq: 1,
+                kinds: owl_link::Kinds::all(),
             }))));
             run(&mut window, task).await;
             let _ = window.update(Message::Triage(Msg::Answered {
@@ -3265,6 +3266,7 @@ async fn the_places_of_writing() {
                 Message::Link(LinkEvent::Event(Box::new(Event::Changed {
                     account: id("travail"),
                     seq: 1,
+                    kinds: owl_link::Kinds::all(),
                 }))),
             );
             pump.settle(&mut window, quiet).await;
@@ -3516,6 +3518,7 @@ async fn what_a_notification_opens() {
                 Message::Link(LinkEvent::Event(Box::new(Event::Changed {
                     account: id("travail"),
                     seq: 1,
+                    kinds: owl_link::Kinds::all(),
                 }))),
             );
             pump.send(
@@ -4152,6 +4155,7 @@ async fn the_outbox_on_a_plain_server() {
                 Message::Link(LinkEvent::Event(Box::new(Event::Changed {
                     account: id("travail"),
                     seq: 1,
+                    kinds: owl_link::Kinds::all(),
                 }))),
             );
             pump.send(&mut window, Message::Show(Place::Inbox));

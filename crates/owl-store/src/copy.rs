@@ -348,7 +348,7 @@ impl Store {
             .map_err(err("unindexing a message's headers"))?;
         index(&tx, id.0, m)?;
         tx.execute(
-            "INSERT INTO changes (what, message) VALUES ('message', ?1)",
+            "INSERT INTO changes (what, message) VALUES ('whole', ?1)",
             params![id.0],
         )
         .map_err(err("recording a change"))?;

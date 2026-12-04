@@ -403,6 +403,7 @@ fn every_server_line_reads_back() {
         ServerLine::Event(Event::Changed {
             account: account("travail"),
             seq: 1204,
+            kinds: owl_link::Kinds::all(),
         }),
         ServerLine::Event(Event::Sync {
             account: account("travail"),
@@ -679,6 +680,32 @@ fn the_spec_s_example_lines_read() {
         Ok(Some(ServerLine::Event(Event::Changed {
             account: account("travail"),
             seq: 1204,
+            kinds: owl_link::Kinds::all(),
+        })))
+    );
+    // What moved, when the background process says it; a kind this one
+    // does not know reads as anything.
+    assert_eq!(
+        ServerLine::parse(
+            r#"{"event": "changed", "account": "travail", "seq": 1205, "kinds": ["content"]}"#
+        ),
+        Ok(Some(ServerLine::Event(Event::Changed {
+            account: account("travail"),
+            seq: 1205,
+            kinds: owl_link::Kinds {
+                content: true,
+                ..owl_link::Kinds::default()
+            },
+        })))
+    );
+    assert_eq!(
+        ServerLine::parse(
+            r#"{"event": "changed", "account": "travail", "seq": 1206, "kinds": ["rows", "moods"]}"#
+        ),
+        Ok(Some(ServerLine::Event(Event::Changed {
+            account: account("travail"),
+            seq: 1206,
+            kinds: owl_link::Kinds::all(),
         })))
     );
     let sync = r#"{"state": "copying", "words": "Copying the last 30 days: 812 of 1,904.",

@@ -201,7 +201,7 @@ pub async fn run(setup: Setup, mut out: Sender<LinkEvent>) {
                     return;
                 }
                 while let Some(event) = client.next_event().await {
-                    if let Event::Changed { account, seq } = &event {
+                    if let Event::Changed { account, seq, .. } = &event {
                         seen.insert(account.clone(), *seq);
                     }
                     if out.send(LinkEvent::Event(Box::new(event))).await.is_err() {
