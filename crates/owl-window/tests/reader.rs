@@ -43,7 +43,14 @@ pub fn picture(w: u32, h: u32) -> Vec<u8> {
 /// are given (no portal: what goes to the desktop starts them), a web
 /// that notes what it is asked, Downloads in the sandbox.
 pub fn reader_desktop(bench: &Bench) -> (Desktop, std::path::PathBuf, Arc<FakeWeb>) {
-    let web = FakeWeb::new(|_| Some(picture(120, 80)));
+    reader_desktop_with(bench, FakeWeb::new(|_| Some(picture(120, 80))))
+}
+
+/// The same, with the test's own web.
+fn reader_desktop_with(
+    bench: &Bench,
+    web: Arc<FakeWeb>,
+) -> (Desktop, std::path::PathBuf, Arc<FakeWeb>) {
     let downloads = bench.sandbox.home().join("Téléchargements");
     std::fs::create_dir_all(&downloads).unwrap();
     let started = bench.sandbox.root().join("started");
@@ -72,6 +79,11 @@ pub struct Scene {
 /// stored by its header only; the window on it, with the background
 /// process when `linked`.
 pub async fn scene(linked: bool) -> Scene {
+    scene_with(linked, FakeWeb::new(|_| Some(picture(120, 80)))).await
+}
+
+/// The same, with the test's own web.
+async fn scene_with(linked: bool, web: Arc<FakeWeb>) -> Scene {
     let mut bench = Bench::new();
     bench.configure_world();
     let world = bench.seed_world("travail", TRAVAIL);
@@ -81,7 +93,7 @@ pub async fn scene(linked: bool) -> Scene {
         .zip(world)
         .collect();
     mails.extend(bench.seed_reader("travail", TRAVAIL, &["inbox-25-benali.eml"]));
-    let (desktop, started, web) = reader_desktop(&bench);
+    let (desktop, started, web) = reader_desktop_with(&bench, web);
     let boot = world_boot(&bench, "travail", FR, desktop);
     let (daemon, recorder, mut w) = if linked {
         let daemon = bench.start_daemon().await;
@@ -264,6 +276,35 @@ async fn images_wait_for_a_gesture_and_always_needs_a_proven_sender() {
         FR,
         "info@news.banque-ondine.example"
     )));
+    drop(s.bench);
+}
+
+#[tokio::test]
+async fn an_answer_that_is_not_an_image_is_said_not_left_grey() {
+    // Every address answers a page, as a host refusing a client does.
+    let web = FakeWeb::new(|_| Some(b"<html><body>Forbidden</body></html>".to_vec()));
+    let mut s = scene_with(false, web).await;
+    let newsletter = s.mail("inbox-06-lettre.eml");
+    s.open("inbox-06-lettre.eml").await;
+    s.w.click(words::SHOW_ONCE.get(FR));
+    s.w.until("the answers fetched, none drawn, all counted", |w| {
+        mail_of(w, newsletter).is_some_and(|m| {
+            matches!(&m.images, Images::Fetched { images, failed } if images.is_empty() && *failed > 0)
+                && matches!(&m.body, Body::Read { doc: Some(d), .. } if d.laid.is_some())
+        })
+    })
+    .await;
+    let asked = s.web.asked();
+    let mut distinct = asked.clone();
+    distinct.sort();
+    distinct.dedup();
+    assert_eq!(asked.len(), distinct.len(), "each address once: {asked:?}");
+    let failed = match &mail_of(&s.w.window, newsletter).unwrap().images {
+        Images::Fetched { failed, .. } => *failed,
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(failed, asked.len());
+    assert!(s.w.shows(&words::images_failed(FR, failed as u64)));
     drop(s.bench);
 }
 

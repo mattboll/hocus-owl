@@ -4,11 +4,14 @@
 //! at-rules other than `@media` and `@supports` go (`@import`,
 //! `@font-face`); selectors are scoped to the mail's card; fixed and
 //! sticky positioning become static; margins below -40 px go (they pulled
-//! text out of its clipped box).
+//! text out of its clipped box). A background's `url()` the caller has
+//! the bytes of, once the user allowed them, becomes their `data:` URL.
 //!
 //! Spike 4's `css.rs`, reread and ported: the allowlist, the tokenizer's
 //! view of escapes (cssparser decodes `\75 rl(` as `url(`), the scoping and
 //! the margin rule hold.
+
+use std::borrow::Cow;
 
 use cssparser::{Parser, Token};
 
@@ -16,6 +19,11 @@ const ALLOWED: &[&str] = &[
     "color",
     "background",
     "background-color",
+    // An image only from the bytes the user allowed (`Images`).
+    "background-image",
+    "background-repeat",
+    "background-position",
+    "background-size",
     "font",
     "font-family",
     "font-size",
@@ -143,6 +151,96 @@ const FETCHING: &[&str] = &[
 
 type Failure = cssparser::ParseError<()>;
 
+/// What a background's remote image becomes: its `data:` URL when the
+/// user allowed it and its bytes came, else none (the declaration goes).
+/// Called for each `http(s)` URL of a background, so that the caller
+/// lists those left out.
+pub type Images<'a> = &'a mut dyn FnMut(&str) -> Option<String>;
+
+/// The properties whose `url()` is an image the user may allow.
+const BACKGROUNDS: &[&str] = &["background", "background-image"];
+
+/// The `url()`s of a value, each with where it stands; none when the
+/// value fetches any other way (another function, a `url()` nested in
+/// one).
+fn urls(value: &str) -> Option<Vec<(std::ops::Range<usize>, String)>> {
+    let mut p = Parser::new(value);
+    let mut out = Vec::new();
+    loop {
+        let start = p.position().byte_index();
+        let token = match p.next_including_whitespace_and_comments() {
+            Ok(t) => t.clone(),
+            Err(_) => break,
+        };
+        match token {
+            Token::UnquotedUrl(url) => {
+                out.push((start..p.position().byte_index(), url.as_ref().to_owned()));
+            }
+            Token::BadUrl(_) => return None,
+            Token::Function(name) if name.eq_ignore_ascii_case("url") => {
+                let url = p
+                    .parse_nested_block(|p| {
+                        let url = p.expect_string()?.as_ref().to_owned();
+                        p.expect_exhausted()?;
+                        Ok::<String, Failure>(url)
+                    })
+                    .ok()?;
+                out.push((start..p.position().byte_index(), url));
+            }
+            Token::Function(_)
+            | Token::ParenthesisBlock
+            | Token::SquareBracketBlock
+            | Token::CurlyBracketBlock => {
+                let fetching = matches!(&token, Token::Function(n)
+                    if FETCHING.contains(&n.to_ascii_lowercase().as_str()));
+                if fetching
+                    || p.parse_nested_block(|p| Ok::<bool, Failure>(fetches(p)))
+                        .unwrap_or(true)
+                {
+                    return None;
+                }
+            }
+            _ => {}
+        }
+    }
+    Some(out)
+}
+
+/// A background's value with each remote image the caller allowed as its
+/// `data:` URL; none when one of them stays out, or the value fetches any
+/// other way.
+fn with_images(value: &str, images: Images<'_>) -> Option<String> {
+    let found = urls(value)?;
+    let mut out = String::with_capacity(value.len());
+    let mut at = 0;
+    let mut all = true;
+    for (range, url) in found {
+        let lower = url.trim().to_ascii_lowercase();
+        if !(lower.starts_with("http://") || lower.starts_with("https://")) {
+            return None;
+        }
+        // Asked even after one is missing: the caller lists them all.
+        match images(url.trim()) {
+            Some(data) if all => {
+                out.push_str(&value[at..range.start]);
+                out.push_str(&format!("url(\"{data}\")"));
+                at = range.end;
+            }
+            _ => all = false,
+        }
+    }
+    if !all {
+        return None;
+    }
+    out.push_str(&value[at..]);
+    // What it became holds raster `data:` images alone.
+    let raster = |u: &str| {
+        let u = u.to_ascii_lowercase();
+        u.starts_with("data:image/") && !u.starts_with("data:image/svg")
+    };
+    urls(&out)?.iter().all(|(_, u)| raster(u)).then_some(out)
+}
+
 /// Whether a value's tokens hold anything that would make a renderer fetch.
 fn fetches(p: &mut Parser) -> bool {
     let mut found = false;
@@ -173,9 +271,9 @@ fn fetches(p: &mut Parser) -> bool {
 
 /// One `name: value` declaration, or none when it must go, as must every
 /// property `removed` names.
-fn declaration(raw: &str, removed: &[&str]) -> Option<String> {
+fn declaration(raw: &str, removed: &[&str], images: &mut Option<Images<'_>>) -> Option<String> {
     let (name_raw, value) = raw.split_once(':')?;
-    let value = value.trim();
+    let mut value = Cow::Borrowed(value.trim());
     let name = match Parser::new(name_raw).next() {
         Ok(Token::Ident(n)) => n.to_ascii_lowercase(),
         _ => return None,
@@ -183,8 +281,11 @@ fn declaration(raw: &str, removed: &[&str]) -> Option<String> {
     if !ALLOWED.contains(&name.as_str()) || removed.contains(&name.as_str()) {
         return None;
     }
-    if fetches(&mut Parser::new(value)) {
-        return None;
+    if fetches(&mut Parser::new(&value)) {
+        let images = images
+            .as_mut()
+            .filter(|_| BACKGROUNDS.contains(&name.as_str()))?;
+        value = Cow::Owned(with_images(&value, &mut **images)?);
     }
     let lower = value.to_ascii_lowercase();
     if name.starts_with("margin") && pulls_out(&lower) {
@@ -243,11 +344,21 @@ pub fn filter_declarations(block: &str) -> String {
 /// `removed` names (lower case): a reply's quote loses `position`, the
 /// offsets and `z-index` (CONT-33).
 pub fn filter_declarations_except(block: &str, removed: &[&str]) -> String {
+    declarations_of(block, removed, &mut None)
+}
+
+/// A `style` attribute's value, filtered, its backgrounds' remote images
+/// asked of `images`.
+pub fn filter_declarations_with(block: &str, images: Images<'_>) -> String {
+    declarations_of(block, &[], &mut Some(images))
+}
+
+fn declarations_of(block: &str, removed: &[&str], images: &mut Option<Images<'_>>) -> String {
     split_top(block, ';')
         .into_iter()
         .map(str::trim)
         .filter(|d| !d.is_empty())
-        .filter_map(|d| declaration(d, removed))
+        .filter_map(|d| declaration(d, removed, images))
         .collect::<Vec<_>>()
         .join(";")
 }
@@ -299,7 +410,7 @@ fn to_block(p: &mut Parser) -> bool {
     }
 }
 
-fn rules(p: &mut Parser, scope: &str, out: &mut String) {
+fn rules(p: &mut Parser, scope: &str, out: &mut String, images: &mut Option<Images<'_>>) {
     loop {
         let start = p.position();
         let token = match p.next() {
@@ -319,7 +430,7 @@ fn rules(p: &mut Parser, scope: &str, out: &mut String) {
                 if block && (name == "media" || name == "supports") {
                     let mut inner = String::new();
                     let _ = p.parse_nested_block(|p| {
-                        rules(p, scope, &mut inner);
+                        rules(p, scope, &mut inner, images);
                         Ok::<(), Failure>(())
                     });
                     out.push_str(&format!("@{name} {prelude}{{{inner}}}"));
@@ -341,7 +452,7 @@ fn rules(p: &mut Parser, scope: &str, out: &mut String) {
                 let _ = p.parse_nested_block(|p| {
                     let s = p.position();
                     while p.next_including_whitespace_and_comments().is_ok() {}
-                    body = filter_declarations(p.slice_from(s));
+                    body = declarations_of(p.slice_from(s), &[], images);
                     Ok::<(), Failure>(())
                 });
                 if !body.is_empty() {
@@ -355,7 +466,15 @@ fn rules(p: &mut Parser, scope: &str, out: &mut String) {
 /// A `<style>` element's text, filtered and scoped to `scope`.
 pub fn filter_stylesheet(css: &str, scope: &str) -> String {
     let mut out = String::new();
-    rules(&mut Parser::new(css), scope, &mut out);
+    rules(&mut Parser::new(css), scope, &mut out, &mut None);
+    out
+}
+
+/// A `<style>` element's text, filtered and scoped, its backgrounds'
+/// remote images asked of `images`.
+pub fn filter_stylesheet_with(css: &str, scope: &str, images: Images<'_>) -> String {
+    let mut out = String::new();
+    rules(&mut Parser::new(css), scope, &mut out, &mut Some(images));
     out
 }
 
@@ -388,6 +507,59 @@ mod tests {
             "color:#333;background:url(http://x/s.png);transform:translateY(-1000px);margin-top:-500px",
         );
         assert_eq!(attr, "color:#333");
+    }
+
+    #[test]
+    fn a_background_the_user_allowed_becomes_its_bytes() {
+        let data = "data:image/png;base64,iVBORw0KGgo=";
+        let mut asked = Vec::new();
+        let mut images = |url: &str| {
+            asked.push(url.to_owned());
+            (url == "https://img.example.com/a.png").then(|| data.to_owned())
+        };
+        let kept = filter_declarations_with(
+            "color:#333;background:#fff url('https://img.example.com/a.png') no-repeat;\
+             background-image:url(https://img.example.com/b.png)",
+            &mut images,
+        );
+        assert_eq!(
+            kept,
+            format!("color:#333;background:#fff url(\"{data}\") no-repeat")
+        );
+        assert_eq!(
+            asked,
+            [
+                "https://img.example.com/a.png",
+                "https://img.example.com/b.png"
+            ]
+        );
+        // Anything else that fetches still goes, allowed or not.
+        let mut all = |_: &str| Some(data.to_owned());
+        // An escaped `url(` is a URL token still: replaced like the others.
+        assert_eq!(
+            filter_declarations_with(
+                "background:\\75 rl(https://img.example.com/a.png)",
+                &mut all
+            ),
+            format!("background:url(\"{data}\")")
+        );
+        for value in [
+            "background-image:image-set(url(https://img.example.com/a.png) 1x)",
+            "background:url(data:image/svg+xml,x)",
+            "list-style:url(https://img.example.com/a.png)",
+            "background:url(cid:x)",
+        ] {
+            assert_eq!(filter_declarations_with(value, &mut all), "", "{value}");
+        }
+        let sheet = filter_stylesheet_with(
+            ".hero{background-image:url(\"https://img.example.com/a.png\")}",
+            ".hm",
+            &mut all,
+        );
+        assert_eq!(
+            sheet,
+            format!(".hm .hero{{background-image:url(\"{data}\")}}")
+        );
     }
 
     #[test]
