@@ -408,7 +408,9 @@ impl Notifier {
     /// The stores changed: looked at within a second of the last look.
     fn due(&mut self) {
         if self.pass_at.is_none() {
-            let earliest = self.last_pass.map_or_else(Instant::now, |at| at + EVERY);
+            let earliest = self
+                .last_pass
+                .map_or_else(Instant::now, |at| at + crate::test_timers::look(EVERY));
             self.pass_at = Some(earliest.max(Instant::now()));
         }
     }
@@ -416,7 +418,9 @@ impl Notifier {
     fn next_timer(&self) -> Option<Instant> {
         // Never sooner than a look after the last: a store that fails to
         // answer is not asked in a loop.
-        let earliest = self.last_pass.map(|at| at + EVERY);
+        let earliest = self
+            .last_pass
+            .map(|at| at + crate::test_timers::look(EVERY));
         let waiting = self
             .waiting
             .values()
@@ -551,7 +555,8 @@ impl Notifier {
                     state,
                 },
                 HandedShows::Undo { record } => {
-                    self.closing.push((Instant::now() + UNDO_FOR, note.id));
+                    self.closing
+                        .push((Instant::now() + crate::test_timers::undo(UNDO_FOR), note.id));
                     Shown::Undo {
                         account,
                         record: RecordId(record),
@@ -873,7 +878,8 @@ impl Notifier {
             record: recorded.id,
         };
         if let Some(id) = self.send(&note, 0, &icon, false, shown).await {
-            self.closing.push((Instant::now() + UNDO_FOR, id));
+            self.closing
+                .push((Instant::now() + crate::test_timers::undo(UNDO_FOR), id));
         }
     }
 

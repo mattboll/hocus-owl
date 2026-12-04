@@ -17,7 +17,7 @@ use owl_link::{Client, Event, Request, SyncState};
 use owl_types::{AgentsDo, AgentsRead, ConversationId, Gesture, GestureKind, Origin};
 use rustix::process::Signal;
 
-use crate::common::{Bench, Daemon, crlf, id};
+use crate::common::{Bench, Daemon, LOOK, UNDO, crlf, id};
 use crate::notifications::{Call, Notified, Server};
 
 pub(crate) const TRAVAIL: &str = "_ada.travail@gmail.com";
@@ -26,8 +26,8 @@ const ARCHIVES: &str = "_ada.archives@gmail.com";
 pub(crate) const INBOX: &str = "INBOX";
 /// A copy of a few mails, new mail through IDLE, under load.
 pub(crate) const PATIENCE: Duration = Duration::from_secs(60);
-/// Longer than a look (once a second) after a catch-up's commit.
-const SETTLE: Duration = Duration::from_millis(2_500);
+/// A few looks (the bench's [`LOOK`]) after a catch-up's commit.
+const SETTLE: Duration = LOOK.saturating_mul(4);
 const DAY: i64 = 24 * 3600;
 /// What the log must never hold: the mails' subjects, senders, addresses.
 const PRIVATE: [&str; 8] = [
@@ -599,12 +599,12 @@ async fn ranger_archives_what_it_showed_and_annuler_puts_it_back() {
     let records = journal(&bench, "travail");
     assert_eq!(records[0].0, "archive", "{records:?}");
 
-    // Its Annuler lasts the toast's 10 seconds; then `z` in the window
-    // undoes it like any gesture.
+    // Its Annuler lasts the toast's time (the bench's [`UNDO`]); then `z` in
+    // the window undoes it like any gesture.
     server.closes(&daemon, undo.id).await;
     let lasted = shown.elapsed();
     assert!(
-        (Duration::from_secs(9)..Duration::from_secs(13)).contains(&lasted),
+        (UNDO - Duration::from_secs(1)..UNDO + Duration::from_secs(3)).contains(&lasted),
         "closed after {lasted:?}"
     );
     let window = daemon.connect(Origin::Window, None).await;

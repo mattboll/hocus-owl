@@ -597,9 +597,12 @@ impl Runner {
 
 /// The runner's schedule: the spec's; a test shrinks how long a send
 /// perhaps sent is looked for in All Mail (`OWL_TEST_CHECK_FOR`, seconds),
-/// and looks every second meanwhile.
-fn schedule() -> Schedule {
+/// and looks every second meanwhile, and Envoyer's hold and IDLE's
+/// gathering ([`crate::test_timers`]).
+pub(crate) fn schedule() -> Schedule {
     let mut schedule = Schedule::default();
+    schedule.hold = crate::test_timers::hold(schedule.hold);
+    schedule.gather = crate::test_timers::gather(schedule.gather);
     let shrunk = std::env::var(CHECK_FOR)
         .ok()
         .and_then(|s| s.parse::<u64>().ok());

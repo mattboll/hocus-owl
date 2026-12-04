@@ -10,12 +10,12 @@ use owl_bench::{Dovecot, FakeGoa, Gmail, GoaAccount, Locale, Proxy};
 use owl_link::{DoneAnswer, Request};
 use owl_types::{AgentsDo, AgentsRead, DraftId, DraftMode, DraftState, Origin};
 
-use crate::common::{Bench, id};
+use crate::common::{Bench, UPLOADS, id};
 use crate::drafts::{BOB, GOA_ID, IDENTITY, copied, fields};
 
 const PATIENCE: Duration = Duration::from_secs(90);
-/// Longer than the drafts' pass (every 5 seconds).
-const A_PASS: Duration = Duration::from_secs(7);
+/// A few of the drafts' passes (the bench's [`UPLOADS`]).
+const A_PASS: Duration = UPLOADS.saturating_mul(4);
 
 fn subjects(dovecot: &Dovecot<'_>, mailbox: &str) -> Vec<String> {
     let mut subjects: Vec<String> = dovecot

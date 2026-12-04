@@ -46,7 +46,7 @@ const MOST_ATTACHED: u64 = Limits::GMAIL.size;
 
 /// Envoyer's undo delay, as the outbox's sender holds an entry.
 pub(crate) fn hold_ms() -> u64 {
-    u64::try_from(owl_sync::Schedule::default().hold.as_millis()).unwrap_or(u64::MAX)
+    u64::try_from(crate::syncing::schedule().hold.as_millis()).unwrap_or(u64::MAX)
 }
 
 /// The user's programs only: an agent's drafts are [`agents`]'.

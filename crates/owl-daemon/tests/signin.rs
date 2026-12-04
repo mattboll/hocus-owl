@@ -20,7 +20,7 @@ use owl_link::{
 };
 use owl_types::{ConversationId, DraftId, DraftMode, Gesture, GestureKind, Origin, OutboxState};
 
-use crate::common::{Bench, Daemon, crlf, id};
+use crate::common::{Bench, Daemon, LOOK, crlf, id};
 use crate::notifications::{Call, Server};
 
 const TRAVAIL: &str = "_ada.travail@gmail.com";
@@ -32,8 +32,8 @@ const BOB: &str = "bob@example.org";
 const INBOX: &str = "INBOX";
 /// A copy of a few mails, a reconnection's backoff, under load.
 const PATIENCE: Duration = Duration::from_secs(60);
-/// Longer than a look (once a second) after a state's change.
-const SETTLE: Duration = Duration::from_millis(2_500);
+/// A few looks (the bench's [`LOOK`]) after a state's change.
+const SETTLE: Duration = LOOK.saturating_mul(4);
 /// Gmail's answer to a token it refuses.
 const REFUSED: &str = "[AUTHENTICATIONFAILED] Invalid credentials (Failure)";
 

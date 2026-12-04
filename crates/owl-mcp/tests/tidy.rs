@@ -13,7 +13,7 @@ use owl_link::{Client, Event, Request, SyncState};
 use owl_types::{Actor, AgentName, AgentsDo, AgentsRead, Gesture, GestureKind, Origin};
 use serde_json::{Value, json};
 
-use crate::common::{Bench, Daemon, Mcp, Seeder, crlf, id, start_mcp};
+use crate::common::{Bench, Daemon, Mcp, Seeder, WAIT_FOR_SERVER, crlf, id, start_mcp};
 
 const TRAVAIL: &str = "_adalovelace@gmail.com";
 const IDENTITY: &str = "_Ada.Lovelace@gmail.com";
@@ -518,7 +518,7 @@ async fn each_refusal_in_words_and_the_limits() {
         assert_eq!(mcp.refused(tool, args).await, words, "{tool}");
     }
 
-    // A gesture the server cannot take now waits, said after its 5 s: Perso
+    // A gesture the server cannot take now waits, said after its wait: Perso
     // has no server here.
     let started = Instant::now();
     let said = mcp
@@ -534,7 +534,7 @@ async fn each_refusal_in_words_and_the_limits() {
         (&json!(1), &json!(1))
     );
     assert!(
-        (Duration::from_secs(5)..Duration::from_secs(15)).contains(&waited),
+        (WAIT_FOR_SERVER..WAIT_FOR_SERVER + Duration::from_secs(10)).contains(&waited),
         "{waited:?}"
     );
 
@@ -617,7 +617,7 @@ async fn the_do_right_reaches_an_agent_at_its_next_call() {
 
     window.call(set(AgentsDo::Tidy)).await.unwrap();
     assert_eq!(right(mcp.answer("list_accounts", json!({})).await), "tidy");
-    // No server here: recorded, and said waiting after its 5 s.
+    // No server here: recorded, and said waiting after its wait.
     let said = mcp.answer("mark_read", one.clone()).await;
     assert_eq!(said["state"], "waiting", "{said}");
 

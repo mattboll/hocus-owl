@@ -29,18 +29,21 @@ use owl_types::{
     OutboxId, OutboxState,
 };
 
-use crate::common::{Bench, Daemon, id};
+use crate::common::{Bench, Daemon, HOLD, id};
 
 const ADDRESS: &str = "_adalovelace@gmail.com";
 pub(crate) const IDENTITY: &str = "_Ada.Lovelace@gmail.com";
 pub(crate) const GOA_ID: &str = "account_1763000000_0";
 pub(crate) const BOB: &str = "bob@example.org";
-/// Envoyer's undo delay, which the background process does not shorten.
 /// An alias at Google's domain, with its own signature (CONT-36).
 const CONTACT: &str = "_ada.contact@gmail.com";
 const CONTACT_SIGNATURE: &str = "Le contact d'Ada";
-const HOLD: Duration = Duration::from_secs(10);
 const PATIENCE: Duration = Duration::from_secs(90);
+
+/// Envoyer's hold as the bench sets it, as the events say it.
+fn hold_ms() -> u64 {
+    u64::try_from(HOLD.as_millis()).unwrap()
+}
 
 /// The daemon started with `vars`, the Gmail account added and copied.
 pub(crate) async fn copied(bench: &Bench, vars: &[(&str, &str)]) -> Daemon {
@@ -132,7 +135,7 @@ async fn said_until(client: &Client, said: &mut Vec<Said>, done: impl Fn(&[Said]
             Event::Draft(e) => Said::Draft(e.draft, e.state),
             Event::Outbox(e) => {
                 if e.state == OutboxState::Held {
-                    assert_eq!(e.hold_ms, Some(10_000), "{e:?}");
+                    assert_eq!(e.hold_ms, Some(hold_ms()), "{e:?}");
                 }
                 Said::Outbox(e.entry, e.state)
             }
@@ -926,7 +929,7 @@ async fn a_send_held_cancelled_then_sent_once_with_its_events_in_order() {
 
     // Envoyer, then Annuler (z) during the hold: nothing reaches a server.
     let first = window.send(account.clone(), draft).await.unwrap();
-    assert_eq!((first.state, first.hold_ms), (OutboxState::Held, 10_000));
+    assert_eq!((first.state, first.hold_ms), (OutboxState::Held, hold_ms()));
     let undone = window.undo(account.clone()).await.unwrap();
     assert_eq!((undone.undone, undone.entry), (0, Some(first.entry)));
     said_until(&window, &mut said, |s| {

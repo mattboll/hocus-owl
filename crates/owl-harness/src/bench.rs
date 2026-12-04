@@ -15,6 +15,29 @@ use owl_types::Origin;
 
 use crate::{Daemon, Mail, WAIT, hello, id};
 
+/// The background process's test-only timers (milliseconds), set for
+/// every daemon the bench starts, so that the suite does not wait the
+/// spec's seconds again and again: Envoyer's hold (10 s), IDLE's gathering
+/// (2 s), the notifier's and the tray's looks (1 s), Annuler's toast
+/// (10 s), the drafts' upload pass (5 s). A test that needs another value
+/// passes its own: its variables come after these.
+pub const TIMERS: [(&str, &str); 5] = [
+    ("OWL_TEST_HOLD_MS", "2000"),
+    ("OWL_TEST_GATHER_MS", "300"),
+    ("OWL_TEST_LOOK_MS", "200"),
+    ("OWL_TEST_UNDO_MS", "2000"),
+    ("OWL_TEST_UPLOADS_MS", "500"),
+];
+
+/// [`TIMERS`]' hold, as a test asserts it.
+pub const HOLD: Duration = Duration::from_millis(2000);
+/// [`TIMERS`]' look: a test's "nothing more comes" waits a few of them.
+pub const LOOK: Duration = Duration::from_millis(200);
+/// [`TIMERS`]' Annuler toast.
+pub const UNDO: Duration = Duration::from_millis(2000);
+/// [`TIMERS`]' upload pass.
+pub const UPLOADS: Duration = Duration::from_millis(500);
+
 pub struct Bench {
     pub sandbox: Sandbox,
     pub paths: Paths,
@@ -116,6 +139,7 @@ impl Bench {
             .join(format!("daemon-{}.log", self.daemons.get()));
         let mut command = self.sandbox.run(program);
         command
+            .envs(TIMERS)
             .envs(vars.iter().copied())
             .stdin(Stdio::null())
             .stdout(Stdio::null())
