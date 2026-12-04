@@ -8,14 +8,30 @@
 //! level (spike 3's two gaps; AccessKit's issues 843, 854 and 871): until
 //! it carries them, the node's name says them ([`said_in_names`]).
 
+#[cfg(target_os = "linux")]
 mod bridge;
+#[cfg(not(target_os = "linux"))]
+mod elsewhere;
 mod tree;
 
-pub use bridge::{Bridge, Event};
+#[cfg(target_os = "linux")]
+pub use bridge::Bridge;
+#[cfg(not(target_os = "linux"))]
+pub use elsewhere::Bridge;
 pub use tree::{Act, Node, Rect, Role, Style, Tree};
 
 use accesskit::TreeUpdate;
 use owl_words::{Lang, a11y as words};
+
+/// What comes back from AccessKit's thread.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Event {
+    /// An assistive technology started (`true`) or stopped listening: the
+    /// window describes itself again, whole, or stops.
+    Listening(bool),
+    /// A screen reader asked `act` of the node of `key`.
+    Asked { key: String, act: Act },
+}
 
 /// What a part of the window answers to a screen reader's click, by the
 /// node's key: the message the same gesture gives.

@@ -128,3 +128,33 @@ Start the 15-day first build only once someone will really use it on a
 Mac, with a Mac available to build on. Plan the tray, notifications,
 signing and a weekly macOS CI job right after it, not as an afterthought:
 without them the app runs, but people cannot rely on it.
+
+## Since: the Linux-only code under a target cfg (#204)
+
+The Linux-only dependencies are under
+`[target.'cfg(target_os = "linux")'.dependencies]`: `zbus` (daemon,
+window, bench), `oo7` (owl-secrets), `wayland-client`,
+`wayland-protocols`, `raw-window-handle`, `accesskit_unix` and iced's
+`wayland` and `x11` features (window). Their code is behind
+`cfg(target_os = "linux")`; elsewhere a stand-in answers as Linux does
+when the thing is missing: no keyring (`KeyringError::Absent`), no GNOME
+accounts, no tray, no notification server, no portals, no screen reader,
+no service manager, no resume seen by the clock, no xdg-activation, drops
+left to winit. The reader and the attachments' worker refuse to start
+there (no sandbox: decision 0003 section 6). The reader's Ctrl+C and the
+composer's Ctrl+Z take `command()`, as the composer's other keys did.
+
+`cargo check --workspace --target aarch64-apple-darwin`, run on Linux
+(the target added with rustup), still refuses:
+
+- **The C build scripts**, before any of our code: `ring`,
+  `libsqlite3-sys` (bundled SQLite) and `zstd-sys` need a C compiler for
+  macOS and Apple's SDK. Past them (a stand-in compiler that writes empty
+  objects: a check links nothing), every library and program of the
+  workspace checks, with no error.
+- **The tests** (`--all-targets`): owl-bench, owl-secrets, owl-sync,
+  owl-mcp, owl-daemon and owl-window. They use the bench's D-Bus parts
+  (`PrivateBus`, `PrivateKeyring`, `FakeGoa`, `FakePortal`,
+  `Sandbox::bus` and `keyring`), `Keyring::on` and `GoaSignIn::on`, and
+  `zbus` itself.
+- **Linking**, not tried: it needs Apple's linker, on a Mac.

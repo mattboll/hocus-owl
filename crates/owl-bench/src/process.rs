@@ -5,9 +5,7 @@ use std::path::PathBuf;
 use std::process::{Child, Command};
 use std::time::{Duration, Instant};
 
-use rustix::process::{
-    Pid, Signal, getpid, getppid, kill_process, set_parent_process_death_signal,
-};
+use rustix::process::{Pid, Signal, getpid, getppid, kill_process};
 
 /// Where the bench looks for the system's programs: the sandbox's `PATH`,
 /// and the `sbin`s, where Debian keeps Dovecot.
@@ -54,7 +52,7 @@ pub fn die_with_parent(command: &mut Command) {
     // takes a lock that another thread could hold.
     unsafe {
         command.pre_exec(move || {
-            set_parent_process_death_signal(Some(Signal::KILL))?;
+            bound_to_parent()?;
             // The test may have died before the signal was set.
             if getppid() != Some(parent) {
                 return Err(io::Error::from(rustix::io::Errno::SRCH));
@@ -62,6 +60,20 @@ pub fn die_with_parent(command: &mut Command) {
             Ok(())
         });
     }
+}
+
+/// The kernel kills the calling process when its parent thread ends.
+#[cfg(target_os = "linux")]
+fn bound_to_parent() -> io::Result<()> {
+    rustix::process::set_parent_process_death_signal(Some(Signal::KILL))?;
+    Ok(())
+}
+
+/// Elsewhere no kernel does it: the bench starts nothing it could leave
+/// running (docs/spikes/14-macos.md, the bench).
+#[cfg(not(target_os = "linux"))]
+fn bound_to_parent() -> io::Result<()> {
+    Err(io::ErrorKind::Unsupported.into())
 }
 
 /// A program a test started: stopped by its PID when dropped, and killed by

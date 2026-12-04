@@ -390,9 +390,18 @@ fn confine(limits: &Limits, cpu_hard: u64) -> io::Result<()> {
     // It writes no file; its pipes are not files.
     set(libc::RLIMIT_FSIZE, 0, 0)?;
     set(libc::RLIMIT_NOFILE, 16, 16)?;
-    // SAFETY: plain system calls on the calling process, no pointer kept.
+    // SAFETY: a plain system call on the calling process, no pointer kept.
     unsafe {
         libc::setpriority(libc::PRIO_PROCESS, 0, 19);
+    }
+    sealed()
+}
+
+/// The child bound to its parent's life, no privilege to gain, no network.
+#[cfg(target_os = "linux")]
+fn sealed() -> io::Result<()> {
+    // SAFETY: plain system calls on the calling process, no pointer kept.
+    unsafe {
         libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL);
         libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0);
         // No network: a namespace of its own, where unprivileged ones are
@@ -400,6 +409,14 @@ fn confine(limits: &Limits, cpu_hard: u64) -> io::Result<()> {
         libc::unshare(libc::CLONE_NEWUSER | libc::CLONE_NEWNET);
     }
     Ok(())
+}
+
+/// No namespaces elsewhere: the worker does not start until that system
+/// has a sandbox of its own (decision 0003 section 6; macOS's
+/// `sandbox_init`, docs/spikes/14-macos.md).
+#[cfg(not(target_os = "linux"))]
+fn sealed() -> io::Result<()> {
+    Err(io::ErrorKind::Unsupported.into())
 }
 
 /// The worker's answer as a status.

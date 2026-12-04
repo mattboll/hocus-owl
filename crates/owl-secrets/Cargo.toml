@@ -10,12 +10,17 @@ publish.workspace = true
 autotests = false
 
 [dependencies]
-oo7.workspace = true
 owl-types.workspace = true
 owl-words.workspace = true
-sha2.workspace = true
 tracing.workspace = true
 zeroize.workspace = true
+
+# The Secret Service and GNOME's accounts, on the session's D-Bus: Linux
+# only (docs/spikes/14-macos.md).
+[target.'cfg(target_os = "linux")'.dependencies]
+oo7.workspace = true
+# A token's fingerprint in the logs, never the token.
+sha2.workspace = true
 
 [dev-dependencies]
 owl-bench.workspace = true

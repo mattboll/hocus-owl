@@ -46,6 +46,7 @@ impl Clock for SystemClock {
         }
     }
 
+    #[cfg(target_os = "linux")]
     fn suspended(&self) -> Duration {
         use rustix::time::{ClockId, clock_gettime};
         let at = |id| {
@@ -56,6 +57,14 @@ impl Clock for SystemClock {
             )
         };
         at(ClockId::Boottime).saturating_sub(at(ClockId::Monotonic))
+    }
+
+    /// No boot-time clock elsewhere (macOS: CLOCK_MONOTONIC counts sleep,
+    /// CLOCK_UPTIME_RAW does not, docs/spikes/14-macos.md): until that
+    /// port, no resume is seen and the copy finds out by its timeouts.
+    #[cfg(not(target_os = "linux"))]
+    fn suspended(&self) -> Duration {
+        Duration::ZERO
     }
 }
 

@@ -20,6 +20,7 @@ use std::process::Stdio;
 use std::sync::{Arc, Mutex};
 
 use iced::futures::StreamExt;
+#[cfg(target_os = "linux")]
 use zbus::{OwnedObjectPath, OwnedVariant, Variant};
 
 use crate::reader::web::{FakeWeb, Web};
@@ -361,6 +362,7 @@ impl Desktop {
     }
 }
 
+#[cfg(target_os = "linux")]
 #[zbus::proxy(
     interface = "org.freedesktop.portal.OpenURI",
     default_service = "org.freedesktop.portal.Desktop",
@@ -390,6 +392,7 @@ trait OpenUri {
     ) -> zbus::Result<OwnedObjectPath>;
 }
 
+#[cfg(target_os = "linux")]
 #[zbus::proxy(
     interface = "org.freedesktop.portal.FileChooser",
     default_service = "org.freedesktop.portal.Desktop",
@@ -411,6 +414,7 @@ trait FileChooser {
     ) -> zbus::Result<OwnedObjectPath>;
 }
 
+#[cfg(target_os = "linux")]
 #[zbus::proxy(
     interface = "org.freedesktop.portal.Request",
     default_service = "org.freedesktop.portal.Desktop"
@@ -431,6 +435,7 @@ enum Asked {
 
 /// Asks the portal on the bus at `bus`; its request's answer is the
 /// desktop's, not awaited.
+#[cfg(target_os = "linux")]
 async fn portal(bus: Option<String>, asked: Asked) -> Result<(), String> {
     let bus = bus.ok_or("no session bus")?;
     let connection = zbus::connection::Builder::address(bus.as_str())
@@ -509,6 +514,7 @@ async fn opened_files(bus: Option<String>, title: &str) -> Result<Vec<PathBuf>, 
 /// The FileChooser's answer: its Request's `Response`, followed before
 /// asking (the portal's documented way), on the path its token gives.
 /// Nothing chosen: no file.
+#[cfg(target_os = "linux")]
 async fn file_chooser(
     bus: Option<String>,
     title: &str,
@@ -569,6 +575,23 @@ async fn file_chooser(
         )
     };
     asked.await.map_err(|e| e.to_string())
+}
+
+/// No portals off Linux yet (`open` and the system's panels on macOS,
+/// docs/spikes/14-macos.md): what the desktop has no portal for is done
+/// as without a session bus.
+#[cfg(not(target_os = "linux"))]
+async fn portal(_bus: Option<String>, _asked: Asked) -> Result<(), String> {
+    Err("no portal on this system".to_owned())
+}
+
+#[cfg(not(target_os = "linux"))]
+async fn file_chooser(
+    _bus: Option<String>,
+    _title: &str,
+    _choose: Choose<'_>,
+) -> Result<Vec<PathBuf>, String> {
+    Err("no portal on this system".to_owned())
 }
 
 /// Google's pages for an account: `authuser` picks the account among

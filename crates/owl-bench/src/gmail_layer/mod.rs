@@ -39,8 +39,8 @@
 use std::collections::HashMap;
 
 use crate::dovecot::{ALL_MAIL, Dovecot, PASSWORD, USER};
-use crate::goa::Tokens;
 use crate::proxy::{Piece, Proxy};
+use crate::tokens::Tokens;
 
 mod answers;
 mod backstage;

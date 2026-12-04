@@ -1,9 +1,10 @@
-use std::fmt;
+//! App passwords in the Secret Service, over D-Bus (oo7).
 
 use oo7::dbus::{Collection, Service, ServiceError};
 use oo7::zbus;
 use owl_types::AccountId;
 
+use super::KeyringError;
 use crate::Secret;
 
 /// The Secret Service: the session's, or a test's private one.
@@ -17,34 +18,6 @@ enum Bus {
     Session,
     Private(zbus::Connection),
 }
-
-/// Why the keyring could not be used, in words for people.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum KeyringError {
-    /// No Secret Service runs.
-    Absent,
-    /// It runs, locked; hocus-owl never prompts from the background.
-    Locked,
-    /// Anything else it answered; worth trying again later.
-    Failed(String),
-}
-
-impl fmt::Display for KeyringError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            KeyringError::Absent => f.write_str(
-                "No keyring is running (no Secret Service): \
-                 app passwords cannot be kept or read without one",
-            ),
-            KeyringError::Locked => f.write_str(
-                "The keyring is locked: unlock it to let Hocus Owl read its app passwords",
-            ),
-            KeyringError::Failed(why) => write!(f, "The keyring did not answer as expected: {why}"),
-        }
-    }
-}
-
-impl std::error::Error for KeyringError {}
 
 impl From<oo7::dbus::Error> for KeyringError {
     fn from(e: oo7::dbus::Error) -> Self {
