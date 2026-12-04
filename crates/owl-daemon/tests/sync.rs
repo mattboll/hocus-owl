@@ -13,6 +13,9 @@ use owl_bench::{Direction, FakeGoa, Gmail, GoaAccount, Locale, Proxy};
 use owl_config::{Presence, SignInMethod};
 use owl_link::{Client, CopyAction, Event, Phase, SyncState, SyncStatus};
 use owl_types::Origin;
+use owl_words::Lang;
+use owl_words::copy_days;
+use owl_words::when::Day;
 use rustix::process::Signal;
 
 use crate::common::{Bench, Daemon, id};
@@ -507,6 +510,76 @@ async fn needs_sign_in_then_limited_by_the_budget() {
     );
     let path: Vec<SyncState> = seen.iter().map(|s| s.state).collect();
     assert!(path.contains(&SyncState::Copying), "{path:?}");
+    daemon.signal(Signal::TERM);
+    assert!(daemon.ended().await.success(), "{}", daemon.log());
+}
+
+/// The days the budget makes the copy last, from "Avant de copier" on
+/// (smoothness.md, sections 2.3 and 2.5): the background process's
+/// estimate, under the budget the configuration says, in the copy panel's
+/// words; the day it should end counted from a day given, not the clock.
+#[tokio::test]
+async fn the_panel_says_the_days_the_budget_makes_the_copy_last() {
+    let bench = Bench::new();
+    let bus = bench.sandbox.bus();
+    let dovecot = bench.sandbox.gmail_dovecot();
+    // About 5.5 MB: five budgets of 1 MB, and half of one.
+    seed(&dovecot, 0, 220, 25_000);
+    let goa = FakeGoa::start(&bus, [GoaAccount::google(GOA_ID, IDENTITY)]);
+    let proxy = Proxy::gmail(
+        dovecot.addr(),
+        Gmail::new(Locale::French).tokens(goa.tokens()),
+    );
+    let imap = proxy.addr().to_string();
+    let vars = [
+        ("DBUS_SESSION_BUS_ADDRESS", bus.address()),
+        ("OWL_TEST_IMAP", imap.as_str()),
+    ];
+    let mut daemon = bench.start_with(&vars).await;
+    let client = daemon.connect(Origin::Cli, None).await;
+    add(&client, &daemon).await;
+    let mut seen = Vec::new();
+    let waiting = until(&client, &daemon, &mut seen, is(SyncState::WaitingToStart)).await;
+    let seconds = waiting.copy.seconds_left.expect("an estimate");
+    assert!(seconds < DAY as u64, "under the 2 GB of a day: {waiting:?}");
+    assert_eq!(
+        copy_days::total(Lang::French, seconds, waiting.budget.of, true),
+        "moins d\u{2019}une heure"
+    );
+
+    // The budget lowered by hand, as a person editing the file would.
+    let config = bench.paths.config_file();
+    let text = std::fs::read_to_string(&config).unwrap();
+    std::fs::write(
+        &config,
+        text.replace("daily-budget-mb = 2000\n", "daily-budget-mb = 1\n"),
+    )
+    .unwrap();
+    daemon.signal(Signal::HUP);
+    daemon.logged("configuration read again").await;
+    let lowered = until(&client, &daemon, &mut seen, |s| s.budget.of == 1_000_000).await;
+    assert_eq!(lowered.copy.phase, Phase::NotStarted);
+    let seconds = lowered.copy.seconds_left.expect("an estimate");
+    let budget = lowered.budget.of;
+    assert_eq!(
+        copy_days::total(Lang::French, seconds, budget, true),
+        "environ 5 jours, 1 Mo par jour\u{202F}: la limite de Gmail"
+    );
+    assert_eq!(
+        copy_days::total(Lang::English, seconds, budget, true),
+        "about 5 days, 1 MB a day: Gmail\u{2019}s limit"
+    );
+    let today = Day::new(2026, 12, 4).unwrap();
+    let end = Day::from_days(today.to_days() + (seconds / DAY as u64) as i64);
+    assert_eq!(
+        copy_days::left(Lang::French, seconds, budget, true, Some(end), today),
+        "environ 5 jours encore, 1 Mo par jour\u{202F}: la limite de Gmail\u{202F}; \
+         fin vers le mer. 9 d\u{e9}c."
+    );
+    assert_eq!(
+        copy_days::left(Lang::English, seconds, budget, true, None, today),
+        "about 5 days left, 1 MB a day: Gmail\u{2019}s limit"
+    );
     daemon.signal(Signal::TERM);
     assert!(daemon.ended().await.success(), "{}", daemon.log());
 }

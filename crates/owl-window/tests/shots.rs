@@ -806,14 +806,14 @@ mod sheets {
             CopyFacts {
                 gmail: true,
                 messages: 12_480,
-                bytes: 3_400_000_000,
+                bytes: 11_600_000_000,
                 recent_messages: 312,
                 recent_bytes: 85_000_000,
                 junk_messages: 214,
                 free_disk: Some(318_000_000_000),
                 budget: 2_000_000_000,
                 recent_seconds: 2_400,
-                all_seconds: 2 * 86_400,
+                all_seconds: 6 * 86_400,
                 quota: Some(QuotaFacts {
                     used: 14_200_000_000,
                     limit: 15_000_000_000,

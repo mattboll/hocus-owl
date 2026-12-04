@@ -20,6 +20,7 @@
 //! the compiler. Dates and times as the mockup writes them are in [`when`],
 //! numbers and sizes in [`number`].
 
+pub mod copy_days;
 pub mod number;
 pub mod when;
 

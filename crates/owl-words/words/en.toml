@@ -113,6 +113,12 @@ rest = "The rest, newest first"
 mails = { one = "{count} mail", other = "{count} mails" }
 of = "{done} of {of}"
 left = "{duration} left"
+# How long the copy lasts under the budget (smoothness.md, section 2.3);
+# "Gmail’s limit" on a Gmail account. A copy under a day says its time alone.
+days = "{duration}, {budget} a day"
+days_gmail = "{duration}, {budget} a day: Gmail’s limit"
+# While it copies, the day it should end.
+ends = "{days}; done around {day}"
 budget = "24 h: {used} of {of}"
 budget_spent = "{budget} downloaded in 24 hours: the copy resumes around {at}."
 pause = "Pause"
@@ -224,7 +230,7 @@ location_only = "On this computer only, in {path}."
 size = "Space"
 size_value = "About {size}."
 time = "Time"
-time_value = "First every mail’s headers, in a few minutes. Then the last 30 days ({recent}): {recent_time}. Then the rest, newest first: {all_time}, at most {budget} every 24 hours."
+time_value = "First every mail’s headers, in a few minutes. Then the last 30 days ({recent}): {recent_time}. Then the rest, newest first: {all_time}."
 on_gmail = "On Gmail"
 on_server = "On the server"
 nothing_changes = "Nothing changes."
