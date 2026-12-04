@@ -13,7 +13,7 @@ use std::collections::HashMap;
 
 use accesskit::{Node as A11yNode, NodeId as A11yId, Rect, Role, TreeId, TreeInfo, TreeUpdate};
 use blitz_dom::util::ToColorColor;
-use blitz_dom::{BaseDocument, BoundingRect, Node, NodeData};
+use blitz_dom::{BaseDocument, BoundingRect, CopyStyleGetters as _, Node, NodeData};
 use blitz_traits::node_id::NodeId;
 use style::computed_values::overflow_x::T as Overflow;
 use style::computed_values::visibility::T as Visibility;
@@ -327,7 +327,8 @@ impl Walker<'_> {
                 ctx.opacity *= styles.get_effects().opacity;
                 let current = styles.clone_color();
                 let bg = styles
-                    .clone_background_color()
+                    .get_background()
+                    .background_color
                     .resolve_to_absolute(&current)
                     .as_color_color()
                     .components;

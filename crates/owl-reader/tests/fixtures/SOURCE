@@ -17,4 +17,8 @@ People, companies and addresses are invented (RFC 2606 domains).
   (Outlook's `#1F497D`, its `<body link>`, its separator line),
   body-colours.html (colours on its `<body>` alone), dark-styles.html
   (`color-scheme: light dark` and a `prefers-color-scheme: dark` block).
+- calendar-invitation.html (#196): an invitation shaped like Google
+  Calendar's (MJML: 600 px columns as inline blocks in `font-size:0`
+  cells, one with a top padding; pill-shaped answer links), its event,
+  people and links invented.
 - cerberus/: third-party, see its SOURCE.
