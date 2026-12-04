@@ -86,7 +86,7 @@ pub struct Load {
     /// How the quoted history under the mail's own words shows
     /// (smoothness.md, section 6); none where it never folds (a forward,
     /// a page that is not a conversation's).
-    pub history: Option<History>,
+    pub history: Option<Box<History>>,
 }
 
 /// A mail's quoted history: folded to one line unless the user unfolded
@@ -274,7 +274,7 @@ enum RequestHead {
         plain: bool,
         text_says: String,
         #[serde(default)]
-        history: Option<History>,
+        history: Option<Box<History>>,
     },
     Paint {
         doc: u64,

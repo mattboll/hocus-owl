@@ -217,7 +217,7 @@ fn lay_out(load: Load, fonts: &FontContext) -> (Doc, LaidOut) {
                 &pane,
                 theme,
                 background(theme),
-                history.as_ref(),
+                history.as_deref(),
             );
             let links = links_of(&found);
             let result = laid_out(&mut doc, Vec::new(), 0, links, inspection.tree);
@@ -243,7 +243,7 @@ fn lay_out(load: Load, fonts: &FontContext) -> (Doc, LaidOut) {
                 &pane,
                 paper,
                 background(theme),
-                history.as_ref(),
+                history.as_deref(),
             );
             let links = links_of(&mail_view.links);
             if !plain {

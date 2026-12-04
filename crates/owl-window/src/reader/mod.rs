@@ -200,6 +200,9 @@ pub struct Mail {
     pub fetch_now: FetchNow,
     /// What became of an attachment's opening or saving.
     pub notice: Option<String>,
+    /// Its quoted history unfolded by a press (smoothness.md, section
+    /// 6.3): while the conversation is shown, never stored.
+    pub history_open: bool,
 }
 
 /// The conversation shown.
@@ -387,6 +390,11 @@ pub struct Reader {
     next_doc: u64,
     generation: u64,
     scheme: Scheme,
+    /// The shown account's colour: the history line's chevron.
+    accent: Option<owl_config::Colour>,
+    /// The mail whose history line had the keyboard when it was pressed:
+    /// focused again once laid out anew.
+    refocus: Option<LocalId>,
     scale: f32,
     width: f32,
     /// "Afficher pour ce mail", until the window closes.
@@ -429,6 +437,8 @@ impl Reader {
             next_doc: 1,
             generation: 0,
             scheme: Scheme::Dark,
+            accent: None,
+            refocus: None,
             scale: 1.0,
             width: FIRST_WIDTH,
             images_once: HashSet::new(),
@@ -492,12 +502,51 @@ impl Reader {
         self.focus.is_some()
     }
 
+    /// The mail and the stop under the pointer.
+    pub fn hovered(&self) -> Option<(u64, usize)> {
+        self.hover
+    }
+
     /// What the drag selected last.
     pub fn selection(&self) -> Option<&str> {
         self.selection.as_deref()
     }
 
     /// The links of the mails laid out, in order: `(doc, index, link)`.
+    /// The keyboard's stops in the page's order: each mail's links, its
+    /// history's line among them.
+    pub(super) fn stops(&self) -> Vec<(u64, usize)> {
+        let Some(shown) = &self.shown else {
+            return Vec::new();
+        };
+        shown
+            .mails
+            .iter()
+            .filter_map(|m| match &m.body {
+                Body::Read { doc: Some(doc), .. } => doc.laid.as_ref().map(|l| (doc.id, l)),
+                _ => None,
+            })
+            .flat_map(|(id, laid)| {
+                let mut stops: Vec<(u64, usize)> = (0..laid.links.len()).map(|i| (id, i)).collect();
+                if let Some(fold) = laid.fold {
+                    stops.insert(fold.after.min(stops.len()), (id, fold.stop));
+                }
+                stops
+            })
+            .collect()
+    }
+
+    /// Whether stop `index` of mail `doc` is its history's line.
+    pub(super) fn is_fold(&self, doc: u64, index: usize) -> bool {
+        self.mail_of_doc(doc)
+            .and_then(|m| self.mail(m))
+            .and_then(|m| match &m.body {
+                Body::Read { doc: Some(d), .. } => d.laid.as_ref()?.fold,
+                _ => None,
+            })
+            .is_some_and(|f| f.stop == index)
+    }
+
     pub fn links(&self) -> Vec<(u64, usize, owl_reader::Link)> {
         let Some(shown) = &self.shown else {
             return Vec::new();

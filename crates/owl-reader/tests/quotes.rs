@@ -54,7 +54,7 @@ fn body(name: &str) -> Body {
 fn read(s: &mut Session, doc: u64, name: &str, history: Option<History>) -> LaidOut {
     let mut load = html(doc, "");
     load.body = body(name);
-    load.history = history;
+    load.history = history.map(Box::new);
     s.load(load)
 }
 
@@ -71,31 +71,31 @@ fn each_reply_shows_its_own_words_and_folds_the_rest() {
     // Name, the line's name, what stays seen, what folds.
     let cases = [
         (
-            "quote-01-gmail.eml",
+            "inbox-quote-01-gmail.eml",
             Some("Historique, 3 messages"),
             "Deux questions avant de signer",
             "Comme convenu",
         ),
         (
-            "quote-02-outlook.eml",
+            "inbox-quote-02-outlook.eml",
             Some("Historique, 1 message"),
             "validé de notre côté",
             "maintenance à part",
         ),
         (
-            "quote-03-apple.eml",
+            "inbox-quote-03-apple.eml",
             Some("Historique, 1 message"),
             "c'est noté",
             "démonstration jeudi",
         ),
         (
-            "quote-04-text.eml",
+            "inbox-quote-04-text.eml",
             Some("Historique, 2 messages"),
             "Verrières Lenoir",
             "Quand commence le lot 2",
         ),
         (
-            "quote-05-bottom.eml",
+            "inbox-quote-05-bottom.eml",
             Some("Historique cité"),
             "Votre équipe, avec la nôtre en appui",
             "Verrières Lenoir",
@@ -119,7 +119,12 @@ fn each_reply_shows_its_own_words_and_folds_the_rest() {
         assert_eq!(laid.hidden_chars, 0, "{name}");
     }
     // The bottom-posted reply keeps its quotes between its answers.
-    let laid = read(&mut s, 10, "quote-05-bottom.eml", Some(words(false, false)));
+    let laid = read(
+        &mut s,
+        10,
+        "inbox-quote-05-bottom.eml",
+        Some(words(false, false)),
+    );
     assert!(seen_text(&laid.tree).contains("Qui fait la recette ?"));
 }
 
@@ -127,8 +132,11 @@ fn each_reply_shows_its_own_words_and_folds_the_rest() {
 fn a_forward_and_a_mail_that_is_only_a_quote_stay_whole() {
     let mut s = Session::start();
     for (n, (name, seen)) in [
-        ("quote-06-forward.eml", "elle nous convient sur le fond"),
-        ("quote-07-only.eml", "Voici la version 2."),
+        (
+            "inbox-quote-06-forward.eml",
+            "elle nous convient sur le fond",
+        ),
+        ("inbox-quote-07-only.eml", "Voici la version 2."),
     ]
     .into_iter()
     .enumerate()
@@ -143,8 +151,18 @@ fn a_forward_and_a_mail_that_is_only_a_quote_stay_whole() {
 #[test]
 fn unfolded_the_history_follows_its_line() {
     let mut s = Session::start();
-    let folded = read(&mut s, 1, "quote-01-gmail.eml", Some(words(false, false)));
-    let open = read(&mut s, 2, "quote-01-gmail.eml", Some(words(true, false)));
+    let folded = read(
+        &mut s,
+        1,
+        "inbox-quote-01-gmail.eml",
+        Some(words(false, false)),
+    );
+    let open = read(
+        &mut s,
+        2,
+        "inbox-quote-01-gmail.eml",
+        Some(words(true, false)),
+    );
     let fold = open.fold.expect("a fold");
     assert!(fold.open);
     assert_eq!(
@@ -164,7 +182,7 @@ fn unfolded_the_history_follows_its_line() {
     assert!(portal(&open));
     assert_eq!(fold.after, 0);
     // No history asked for: nothing folds.
-    let whole = read(&mut s, 3, "quote-01-gmail.eml", None);
+    let whole = read(&mut s, 3, "inbox-quote-01-gmail.eml", None);
     assert_eq!(whole.fold, None);
     assert!(seen_text(&whole.tree).contains("Comme convenu"));
 }
@@ -172,7 +190,12 @@ fn unfolded_the_history_follows_its_line() {
 #[test]
 fn the_line_speaks_the_window_language() {
     let mut s = Session::start();
-    let laid = read(&mut s, 1, "quote-01-gmail.eml", Some(words(false, true)));
+    let laid = read(
+        &mut s,
+        1,
+        "inbox-quote-01-gmail.eml",
+        Some(words(false, true)),
+    );
     assert_eq!(
         button(&laid),
         Some(("History, 3 messages".to_owned(), Some(false)))
@@ -190,7 +213,7 @@ fn a_mail_cannot_fold_itself() {
         "<p>Bonjour</p><div data-owl-history style=\"display:none\">caché</div>\
          <div data-owl-fold role=\"button\">Historique</div>",
     );
-    load.history = Some(words(false, false));
+    load.history = Some(Box::new(words(false, false)));
     let laid = s.load(load);
     assert_eq!(laid.fold, None);
     assert!(button(&laid).is_none());

@@ -524,6 +524,7 @@ async fn a_signature_with_a_logo_shows_in_our_reader_and_fetches_nothing() {
             theme: Theme::Light,
             plain: false,
             text_says: "le texte dit {domain}".to_owned(),
+            history: None,
         }),
     )
     .await;

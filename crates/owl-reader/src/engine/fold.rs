@@ -387,9 +387,9 @@ fn find(doc: &BaseDocument, root: NodeId, id: NodeId) -> Option<Found> {
         };
         let start = if CONTAINERS.iter().any(|c| has_class(c)) {
             Some(id)
-        } else if element.attr(local_name!("id")) == Some(OUTLOOK_REPLY) {
-            Some(hr_before(id))
-        } else if matches!(name, "div" | "p") && is_header(doc, id) {
+        } else if element.attr(local_name!("id")) == Some(OUTLOOK_REPLY)
+            || matches!(name, "div" | "p") && is_header(doc, id)
+        {
             Some(hr_before(id))
         } else if name == "blockquote" {
             let cited = element.attr(local_name!("type")) == Some("cite");
@@ -489,7 +489,11 @@ pub fn fold(doc: &mut BaseDocument, history: &History, paper: Theme) -> Option<F
         (Some(name), None) => Some(history.from.replace("{name}", name)),
         _ => None,
     };
-    let label = title.replace(" : ", ", ").replace(": ", ", ");
+    // "Historique : 3 messages" said "Historique, 3 messages", whatever
+    // space the catalogue puts before its colon.
+    let label = ["\u{202f}: ", "\u{a0}: ", " : ", ": "]
+        .iter()
+        .fold(title.clone(), |t, colon| t.replace(colon, ", "));
     let open = history.open;
     let [r, g, b] = history.accent;
     let (fg, dim) = ink(paper);
