@@ -2,7 +2,11 @@
 //! 3, opening.md section 6.2), through the Settings portal, read once and
 //! followed live: light or dark, `org.freedesktop.appearance`'s
 //! `color-scheme`; whether things move, its `reduced-motion`, else GNOME's
-//! `enable-animations`. Without a portal: dark, and motion on.
+//! `enable-animations`; the double-click time, GNOME's mouse's
+//! `double-click` (the reader's double and triple clicks). Without a
+//! portal: dark, motion on, and the reader's default double-click time.
+
+use std::time::Duration;
 
 use iced::futures::channel::mpsc::Sender;
 use iced::futures::{SinkExt, StreamExt};
@@ -17,6 +21,9 @@ const REDUCED: &str = "reduced-motion";
 /// GNOME's own switch, where the portal has no `reduced-motion`.
 const GNOME: &str = "org.gnome.desktop.interface";
 const ANIMATIONS: &str = "enable-animations";
+const MOUSE: &str = "org.gnome.desktop.peripherals.mouse";
+/// Milliseconds.
+const DOUBLE_CLICK: &str = "double-click";
 
 /// A setting the desktop gave, or changed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -24,6 +31,8 @@ pub enum Setting {
     Scheme(Scheme),
     /// Reduced motion: nothing moves.
     Reduced(bool),
+    /// The time within which presses count as a double or triple click.
+    DoubleClick(Duration),
 }
 
 #[zbus::proxy(
@@ -68,6 +77,15 @@ fn animations_of(value: &Variant<'_>) -> Option<bool> {
     match value {
         Variant::Variant(inner) => animations_of(inner),
         Variant::Bool(on) => Some(*on),
+        _ => None,
+    }
+}
+
+/// GNOME's `double-click`, in milliseconds.
+fn double_click_of(value: &Variant<'_>) -> Option<Duration> {
+    match value {
+        Variant::Variant(inner) => double_click_of(inner),
+        Variant::I32(ms) if *ms > 0 => Some(Duration::from_millis(u64::from(ms.unsigned_abs()))),
         _ => None,
     }
 }
@@ -142,6 +160,12 @@ pub async fn follow(connection: zbus::Connection, mut out: Sender<Setting>) {
             return;
         }
     }
+    // Said only when the portal has it: the reader keeps its default.
+    if let Some(time) = read(&settings, MOUSE, DOUBLE_CLICK, double_click_of).await
+        && out.send(Setting::DoubleClick(time)).await.is_err()
+    {
+        return;
+    }
     let mut changes = match changes {
         Ok(changes) => changes,
         Err(e) => {
@@ -162,6 +186,7 @@ pub async fn follow(connection: zbus::Connection, mut out: Sender<Setting>) {
                 motion.animations = animations_of(value);
                 Some(Setting::Reduced(motion.reduced()))
             }
+            (MOUSE, DOUBLE_CLICK) => double_click_of(value).map(Setting::DoubleClick),
             _ => None,
         };
         if let Some(setting) = setting

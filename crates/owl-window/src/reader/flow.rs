@@ -350,8 +350,13 @@ impl Reader {
                     kind,
                 });
                 match kind {
-                    PointerKind::Down => {
-                        let link = self.hover.filter(|(d, _)| *d == id).map(|(_, l)| l);
+                    // A link opens on a first click alone: a double click
+                    // on it opens it once.
+                    PointerKind::Down { clicks, .. } => {
+                        let link = self
+                            .hover
+                            .filter(|(d, _)| *d == id && clicks == 1)
+                            .map(|(_, l)| l);
                         self.pressed = Some((id, x, y, link));
                         self.focus = None;
                         Task::none()

@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use owl_reader::{Isolation, PointerKind, Request, Theme};
 
-use crate::common::{Session, fixture, html};
+use crate::common::{DOWN, Session, fixture, html};
 
 fn namespace(pid: &str) -> String {
     std::fs::read_link(format!("/proc/{pid}/ns/net"))
@@ -63,7 +63,7 @@ fn the_remote_vectors_fetch_nothing() {
         }
     }
     for (x, y, kind) in [
-        (20.0, 20.0, PointerKind::Down),
+        (20.0, 20.0, DOWN),
         (300.0, 200.0, PointerKind::Move),
         (300.0, 200.0, PointerKind::Up),
     ] {

@@ -5,6 +5,7 @@
 //! (CONT-60). Nothing here draws the mail: its pixels are the reader's.
 
 use std::collections::{BTreeMap, HashSet};
+use std::time::{Duration, Instant};
 
 use iced::advanced::image::{self as image_api, Renderer as _};
 use iced::advanced::layout::{self, Layout};
@@ -58,7 +59,38 @@ pub struct Page<'a, Message> {
     /// A focused link's box to bring on screen.
     reveal: Option<owl_reader::Rect>,
     rim: Color,
+    /// The desktop's double-click time.
+    double_click: Duration,
     on: Box<dyn Fn(PageEvent) -> Message + 'a>,
+}
+
+/// GTK's `gtk-double-click-distance`, in pixels: GNOME has no setting
+/// for it.
+const DOUBLE_CLICK_DISTANCE: f32 = 5.0;
+
+/// A press of the main button, and how many it made in a row.
+#[derive(Debug, Clone, Copy)]
+struct Press {
+    at: Instant,
+    x: f32,
+    y: f32,
+    clicks: u8,
+}
+
+/// How many presses in a row one at `x, y` makes: one more than the last
+/// when it came within the desktop's double-click time and distance, up
+/// to three (a triple click; a fourth still selects the block).
+fn clicks(last: Option<Press>, at: Instant, x: f32, y: f32, time: Duration) -> u8 {
+    match last {
+        Some(p)
+            if at.saturating_duration_since(p.at) <= time
+                && (x - p.x).abs() <= DOUBLE_CLICK_DISTANCE
+                && (y - p.y).abs() <= DOUBLE_CLICK_DISTANCE =>
+        {
+            (p.clicks + 1).min(3)
+        }
+        _ => 1,
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -81,6 +113,7 @@ pub fn page<'a, Message>(
         on_link: false,
         reveal: None,
         rim: Color::TRANSPARENT,
+        double_click: super::DOUBLE_CLICK,
         on: Box::new(on),
     }
 }
@@ -101,6 +134,12 @@ impl<Message> Page<'_, Message> {
         self.rim = rim;
         self
     }
+
+    /// The desktop's double-click time, which counts the clicks.
+    pub fn double_click(mut self, time: Duration) -> Self {
+        self.double_click = time;
+        self
+    }
 }
 
 #[derive(Debug, Default)]
@@ -109,6 +148,8 @@ struct State {
     x: f32,
     inside: bool,
     pressed: bool,
+    /// The last press, to count a double or triple click.
+    last_press: Option<Press>,
     shift: bool,
     /// The last range asked, not asked again until the tiles change.
     asked: Option<(u32, u32)>,
@@ -262,10 +303,21 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Page<'_, Message>
                 if let Some(p) = cursor.position_over(over) {
                     state.pressed = true;
                     let (x, y) = at(p, state.x);
+                    let now = Instant::now();
+                    let n = clicks(state.last_press, now, x, y, self.double_click);
+                    state.last_press = Some(Press {
+                        at: now,
+                        x,
+                        y,
+                        clicks: n,
+                    });
                     shell.publish((self.on)(PageEvent::Pointer {
                         x,
                         y,
-                        kind: PointerKind::Down,
+                        kind: PointerKind::Down {
+                            clicks: n,
+                            extend: state.shift,
+                        },
                     }));
                     shell.capture_event();
                 }
@@ -392,5 +444,36 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Page<'_, Message>
 impl<'a, Message: 'a> From<Page<'a, Message>> for Element<'a, Message> {
     fn from(page: Page<'a, Message>) -> Self {
         Element::new(page)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn clicks_count_by_the_desktops_time_and_distance() {
+        let time = Duration::from_millis(400);
+        let t0 = Instant::now();
+        let press = |at, x, clicks| {
+            Some(Press {
+                at,
+                x,
+                y: 10.0,
+                clicks,
+            })
+        };
+        assert_eq!(clicks(None, t0, 10.0, 10.0, time), 1);
+        let soon = t0 + Duration::from_millis(300);
+        assert_eq!(clicks(press(t0, 10.0, 1), soon, 12.0, 10.0, time), 2);
+        assert_eq!(clicks(press(t0, 10.0, 2), soon, 10.0, 10.0, time), 3);
+        assert_eq!(clicks(press(t0, 10.0, 3), soon, 10.0, 10.0, time), 3);
+        // Too late, or too far.
+        let late = t0 + Duration::from_millis(500);
+        assert_eq!(clicks(press(t0, 10.0, 1), late, 10.0, 10.0, time), 1);
+        assert_eq!(clicks(press(t0, 10.0, 1), soon, 20.0, 10.0, time), 1);
+        // A slower desktop setting makes it a double click.
+        let slow = Duration::from_millis(600);
+        assert_eq!(clicks(press(t0, 10.0, 1), late, 10.0, 10.0, slow), 2);
     }
 }

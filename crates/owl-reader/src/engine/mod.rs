@@ -10,6 +10,7 @@ mod doc;
 mod fonts;
 mod inspect;
 mod plain;
+mod select;
 mod sort;
 
 use std::collections::HashMap;

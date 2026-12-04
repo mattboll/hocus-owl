@@ -24,4 +24,7 @@ People, companies and addresses are invented (RFC 2606 domains).
 - padded-cells.html (#198): a bill laid out in padded table cells,
   paragraphs with margins between them and two cells side by side; its
   company, amounts and reference invented.
+- click-select.html (#201): a paragraph with words to double-click (an
+  apostrophe, a hyphen, an address, a comma alone), a list and a table's
+  cells; its people and address invented.
 - cerberus/: third-party, see its SOURCE.

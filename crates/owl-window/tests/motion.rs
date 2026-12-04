@@ -418,6 +418,7 @@ async fn follow(window: &mut Window, settings: &mut mpsc::Receiver<Setting>) -> 
     loop {
         match next(settings).await {
             Setting::Scheme(scheme) => update(window, Message::Scheme(scheme)).await,
+            Setting::DoubleClick(_) => {}
             Setting::Reduced(reduced) => {
                 update(window, Message::Motion(reduced)).await;
                 return reduced;
@@ -524,7 +525,7 @@ async fn without_the_portal_s_key_gnome_s_animations_say_it() {
     let said = |settings: Vec<Setting>| {
         settings.into_iter().find_map(|s| match s {
             Setting::Reduced(reduced) => Some(reduced),
-            Setting::Scheme(_) => None,
+            Setting::Scheme(_) | Setting::DoubleClick(_) => None,
         })
     };
     let first = vec![next(&mut settings).await, next(&mut settings).await];
