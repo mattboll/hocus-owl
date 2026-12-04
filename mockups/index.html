@@ -2558,12 +2558,12 @@ function renderOff() {
 }
 
 // ================= the owl's page (#82) =================
-// #82, third round: each F or G at its four sizes on three bars, with and without each dot; 16 and 22 at 4x; the large
+// #82, fourth round: each T at its four sizes, in the ink of each bar, on three bars, with and without each dot; 16 and 22 at 4x; the large
 const EDOTS = [[null, 'sans point'], ['blue', 'nouveau'], ['red', 'important'], ['amber', 'à reconnecter']];
 const EBARS = [['dk', 'BARRE SOMBRE', '#0E111C'], ['lt', 'BARRE CLAIRE', '#FFFFFF'], ['co', 'BARRE COLORÉE', '#2E7D74']];
-const egrid11 = v => EBARS.map(([cls, cap]) => `<div class="strip ${cls}"><span class="cap">${cap}</span><div class="eg"><span></span>${[16, 22, 24, 32].map(n => `<b>${n}</b>`).join('')}${EDOTS.map(([k, l]) => `<span>${l}</span>${[16, 22, 24, 32].map(n => `<i>${eSVG(v, n, k)}</i>`).join('')}`).join('')}</div></div>`).join('');
+const egrid11 = v => EBARS.map(([cls, cap, bg]) => `<div class="strip ${cls}"><span class="cap">${cap}</span><div class="eg"><span></span>${[16, 22, 24, 32].map(n => `<b>${n}</b>`).join('')}${EDOTS.map(([k, l]) => `<span>${l}</span>${[16, 22, 24, 32].map(n => `<i>${eSVG(v, n, k, bg)}</i>`).join('')}`).join('')}</div></div>`).join('');
 const ezoom11 = v => `<div class="strip dk ez"><span class="cap">16 ET 22 PX, GROSSIS 4 FOIS, PIXEL PAR PIXEL</span>${[16, 22].map(n => `<div class="zm">${EBARS.flatMap(([, , bg], i) => [[bg, null], [bg, ['blue', 'red', 'amber'][i]]]).map(([bg, dot]) => `<canvas width="${n}" height="${n}" data-n="${n}" data-v="${v}" data-bg="${bg}" data-dot="${dot || ''}" style="width:${n * 4}px;height:${n * 4}px" aria-hidden="true"></canvas>`).join('')}</div>`).join('')}</div>`;
-const elarge11 = v => `<div class="strip el"><span class="cap">EN GRAND : LA 32 AGRANDIE, 96 ET 256</span><div class="sz">${EBARS.map(([, , bg]) => `<figure style="background:${bg}">${eSVG(v, 96)}</figure>`).join('')}<figure>${eSVG(v, 256)}</figure></div></div>`;
+const elarge11 = v => `<div class="strip el"><span class="cap">EN GRAND : 96 ET 256, LE TRAIT PLUS FIN ; PUIS LE DESSIN DE 24 PX AGRANDI</span><div class="sz">${EBARS.map(([, , bg]) => `<figure style="background:${bg}">${eSVG(v, 96, null, bg)}</figure>`).join('')}<figure style="background:#FFFFFF">${eSVG(v, 256, null, '#FFFFFF')}</figure><figure style="background:#FFFFFF">${eSVG(v, 96, null, '#FFFFFF', 24)}</figure><figure style="background:#0E111C">${eSVG(v, 96, null, '#0E111C', 24)}</figure></div></div>`;
 function renderOwlPage() {
   const el = $('#owlp'); if (!el) return;
   if (!OWLP) { el.hidden = true; el.innerHTML = ''; return; }
@@ -2576,12 +2576,12 @@ function renderOwlPage() {
   const tile = (v, col, px, r) => `<span class="tile" style="width:${px}px;height:${px}px;border-radius:${r}px;background:${col}">${v === 'now' ? `<svg width="${px * .64}" height="${px * .64}" viewBox="0 0 24 24" fill="none" stroke="#0B1020" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${OWL_PATH}</svg>` : faceSVG(v, Math.round(px * .86))}</span>`;
   const ctx = v => `<div class="ctx"><figure>${tile(v, ACC.work.color, 28, 8)}<span>tête, Travail</span></figure><figure>${tile(v, ACC.perso.color, 28, 8)}<span>tête, Perso</span></figure><figure>${tile(v, ACC.work.color, 32, 9)}<span>bulle</span></figure><figure>${launcherSVG(v, 48)}<span>lanceur 48</span></figure><figure>${launcherSVG(v, 96)}<span>lanceur 96</span></figure></div>`;
   el.innerHTML = fr(`<div class="oh"><div><h2>La chouette, en petit</h2>${R11() ? OWL11P : ''}<p${R11() ? ' hidden' : ''}>Quatre propositions (#82), du principe de C gardé le 25 novembre : seulement les yeux, et ce qui leur donne un caractère. Une seule marque, dans la barre (16 à 32 px), en tête de la fenêtre, sur les bulles et dans le lanceur. Chacune à sa vraie taille, sur une barre sombre et une claire ; sans point, puis avec le point bleu (du nouveau), rouge (important) et ambre (un compte à reconnecter). Aucune n'est encore choisie : « L'essayer partout » la met dans la barre, la fenêtre et les bulles de la maquette, le temps de regarder.</p></div><button type="button" class="btn" data-act="owlpage">Fermer</button></div>
-    ${(R11() ? ['f1', 'f2', 'f3', 'f4', 'f5', 'g1', 'g2', 'g3'] : ['now', 'c1', 'c2', 'c3', 'c4', 'c']).map(v => `<section class="${v === MK() ? 'cur' : ''}"><div class="ovh"><b>${MARKS[v].name}</b><span>${MARKS[v].say}</span>${v === MK() && R11() && MARKV === 'now' ? '<span class="sprb">Recommandée, portée par cette vue</span>' : v === MARKV ? `<span class="sprb">${v === 'now' ? 'Dans les autres vues' : 'Essayée partout'}</span>` : `<button type="button" class="btn sm" data-act="usemark" data-v="${v}">${v === 'now' ? 'La remettre partout' : 'L\'essayer partout'}</button>`}</div>
+    ${(R11() ? ['t1', 't2', 't3', 't4'] : ['now', 'c1', 'c2', 'c3', 'c4', 'c']).map(v => `<section class="${v === MK() ? 'cur' : ''}"><div class="ovh"><b>${MARKS[v].name}</b><span>${MARKS[v].say}</span>${v === MK() && R11() && MARKV === 'now' ? '<span class="sprb">Recommandée, portée par cette vue</span>' : v === MARKV ? `<span class="sprb">${v === 'now' ? 'Dans les autres vues' : 'Essayée partout'}</span>` : `<button type="button" class="btn sm" data-act="usemark" data-v="${v}">${v === 'now' ? 'La remettre partout' : 'L\'essayer partout'}</button>`}</div>
       <div class="ovg">${MARKS[v].px ? egrid11(v) + ezoom11(v) + elarge11(v) : strip(v, 'dk', 'BARRE SOMBRE') + strip(v, 'lt', 'BARRE CLAIRE') + zoom(v)}${ctx(v)}</div></section>`).join('')}`);
   el.querySelectorAll('canvas[data-n]').forEach(cv => {
     const img = new Image(), n = +cv.dataset.n;
     img.onload = () => { const x = cv.getContext('2d'); x.fillStyle = cv.dataset.bg; x.fillRect(0, 0, n, n); x.drawImage(img, 0, 0, n, n); };
-    img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(eSVG(cv.dataset.v, n, cv.dataset.dot || null));
+    img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(eSVG(cv.dataset.v, n, cv.dataset.dot || null, cv.dataset.bg));
   });
   el.querySelectorAll('canvas:not([data-n])').forEach(cv => {
     const img = new Image();
@@ -4108,112 +4108,153 @@ function select11(what) {
     sel.addRange(r);
   });
 }
-// #82, third round (2026-12-04): E1–E6 turned down ("nothing pleases me"), D1–D3 before them. The maintainer asks
-// for minimalism in the way of GitLab's mark: flat, a few hard-edged facets, a strong silhouette, three tones of one
-// warm hue; the head alone, or the whole owl (wings folded, feet on a perch) if the head is not enough. No round
-// cartoon eye. Each F is drawn on the 16 grid in whole units; a size's own grid takes each vertex to the nearest
-// whole pixel (n/16), and the right half is the left mirrored after snapping, so 16, 22, 24 and 32 stay symmetric
-// and sharp on their straight edges. The eyes are cut out of the mark: the bar shows through them, on every bar.
-// The large icon (96, 256) is the 32 drawing scaled.
-const OWL11P = `<p>Sprint 11 (#82), troisième tour, <b>à choisir parmi F1 à F5 et G1 à G3</b>. Les deux premiers tours sont refusés (D1 à D3, puis E1 à E6 : des yeux ronds de dessin animé). Cette fois, la manière du logo de GitLab, sans rien lui prendre d'autre : à plat, quelques facettes à angles vifs, une silhouette forte, trois tons d'un même orange ; les yeux sont découpés, la barre se voit à travers. F1 et F2 : la tête seule. F3 et F4 : la chouette entière, ailes repliées, pattes posées, pour que la posture dise « chouette » même à 16 px. F5 : la chouette en enveloppe. Puis G1 à G3 : sous 32 px, une seule partie de la chouette (le bec, une plume, son empreinte), et la chouette entière, F4, à partir de 32 px. Chacune dessinée d'abord sur la grille de pixels de sa taille (16, 22, 24, 32) ; la grande n'est que la 32 agrandie. Sur une barre sombre, une claire et une colorée, sans point puis avec le point bleu (du nouveau), rouge (important) et ambre (à reconnecter) ; puis 16 et 22 px grossis quatre fois. Recommandée : <b>F4, le bloc</b> ; portée par la vue « Au Sprint 11 » tant qu'aucune n'est choisie.</p>`;
-const EREC = 'f4';
-// three tones of one orange: the shade, the face, the light
-const FD = '#A33F0E', FM = '#EE6A1F', FL = '#FFAF45';
-// an F mark at n px: polygons in 16 units, each vertex snapped to a whole pixel; a third item true adds the twin
-// mirrored after snapping; cut lists the eye holes, taken out of everything
-function fmark(n, shapes, cut) {
-  const q = v => Math.round(v * n / 16);
-  const path = (pts, mir) => 'M' + pts.map(([x, y]) => `${mir ? n - q(x) : q(x)} ${q(y)}`).join(' ') + 'Z';
-  const both = (pts, mir) => path(pts) + (mir ? path(pts, true) : '');
-  const body = shapes.map(([f, pts, mir]) => `<path d="${both(pts, mir)}" fill="${f}"/>`).join('');
-  if (!cut) return body;
-  const id = 'fc' + (++mkid);
-  return `<defs><mask id="${id}" maskUnits="userSpaceOnUse" x="0" y="0" width="${n}" height="${n}"><rect width="${n}" height="${n}" fill="#fff"/>${cut.map(([pts, mir]) => `<path d="${both(pts, mir)}" fill="#000"/>`).join('')}</mask></defs><g mask="url(#${id})">${body}</g>`;
+// #82, fourth round (2026-12-04): D, E, F and G turned down. The maintainer points to line art (a clean monoline
+// outline, black on white) and to an owl's talons as the mark, seeded with "talons holding an envelope". Our own
+// drawings: an owl's foot (zygodactyl: two toes forward, two back; short scaled toes; big curved black talons; a
+// feathered leg) and an envelope. Two inks: dark lines on a light bar, light lines on a dark or coloured one (the
+// tray icon follows the theme); the inside stays open, the bar shows through. Where the foot crosses the envelope,
+// the envelope's line stops short of it, as in an engraving. Each T is drawn in 16 units, its stroke 1.5 px at
+// 16 px and 2 px at 22 and 24; from 32 px the same drawing gains the leg's feathers, the toes' scales and the
+// hidden toe, its stroke thinner as it grows (96, 256).
+const OWL11P = `<p>Sprint 11 (#82), quatrième tour, <b>à choisir parmi T1 à T4</b>. Les trois premiers tours (D, E, puis F et G) sont refusés. Cette fois, au trait, une ligne nette d'épaisseur égale, foncée sur une barre claire et claire sur une barre sombre ou colorée (l'icône suit le thème) ; et pour marque, les serres de la chouette qui tiennent une enveloppe. Une patte de chouette : deux doigts devant, deux derrière, courts et écailleux, de grandes serres noires et courbes, la jambe emplumée. Là où la patte passe devant l'enveloppe, le trait de l'enveloppe s'arrête avant elle, comme dans une gravure. Chacune dessinée d'abord à 16, 22, 24 px ; à partir de 32 px, les plumes de la jambe et les écailles des doigts en plus ; 96 et 256 au trait plus fin. Sur une barre sombre, une claire et une colorée, sans point puis avec le point bleu (du nouveau), rouge (important) et ambre (à reconnecter) ; puis 16 et 22 px grossis quatre fois. Recommandée : <b>T4, la patte-rabat</b> ; portée par la vue « Au Sprint 11 » tant qu'aucune n'est choisie.</p>`;
+const EREC = 't4';
+const HD = '#1B1E26', HL = '#F6F3EC';
+// the ink for a bar: dark lines on a light one, light lines on a dark or coloured one (and on the window's tiles)
+function hink(bg) {
+  if (!bg || bg[0] !== '#') return HL;
+  const c = [1, 3, 5].map(i => parseInt(bg.slice(i, i + 2), 16) / 255);
+  return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2] > 0.6 ? HD : HL;
 }
-const SYM = true;
+// a path in 16 units drawn at n px: each x y pair scaled
+function tpath(n, d) {
+  const s = n / 16;
+  return d.replace(/-?\d*\.?\d+/g, m => String(+(+m * s).toFixed(3)));
+}
+// the twin of a path in 16 units, mirrored about the middle
+function tmir(d) {
+  let i = 0;
+  return d.replace(/-?\d*\.?\d+/g, m => (i++ % 2 === 0 ? String(+(16 - +m).toFixed(3)) : m));
+}
+const f2 = v => +v.toFixed(2);
+// a talon, in 16 units: from its base (bx, by), pointing at ang degrees (90 is down), curling by bend degrees
+// (positive turns clockwise), L long, bw wide at the base; thick at the toe, sharp at the tip
+function claw(bx, by, ang, L, bend, bw) {
+  const r = Math.PI / 180, a = ang * r, b = (ang + bend) * r;
+  const dx = Math.cos(a), dy = Math.sin(a), nx = -dy, ny = dx, sg = bend >= 0 ? 1 : -1;
+  const tx = bx + L * 0.5 * dx + L * 0.55 * Math.cos(b), ty = by + L * 0.5 * dy + L * 0.55 * Math.sin(b);
+  const cx = bx + L * 0.72 * dx, cy = by + L * 0.72 * dy;
+  const o = [bx - sg * nx * bw / 2, by - sg * ny * bw / 2], i = [bx + sg * nx * bw / 2, by + sg * ny * bw / 2];
+  return `M${f2(o[0])} ${f2(o[1])} Q${f2(cx - sg * nx * bw * 0.45)} ${f2(cy - sg * ny * bw * 0.45)} ${f2(tx)} ${f2(ty)} Q${f2(cx + sg * nx * bw * 0.05)} ${f2(cy + sg * ny * bw * 0.05)} ${f2(i[0])} ${f2(i[1])}Z`;
+}
+const mclaw = (bx, by, ang, L, bend, bw) => claw(16 - bx, by, 180 - ang, L, -bend, bw);
+// a feathered leg from (x0, y0) to (x1, y1), hw wide each side, from 32 px: its two sides and, at the ankle, a cuff
+// of feather points falling over the toes' roots
+function leg(x0, y0, x1, y1, hw) {
+  const L = Math.hypot(x1 - x0, y1 - y0), ux = (x1 - x0) / L, uy = (y1 - y0) / L, nx = -uy, ny = ux;
+  const at = (t, o, f) => `${f2(x0 + (x1 - x0) * t + nx * o + ux * f)} ${f2(y0 + (y1 - y0) * t + ny * o + uy * f)}`;
+  let cuff = `M${at(1, hw, -1.4)}`;
+  [[0.7, 0.5], [0.35, -0.5], [0, 0.9], [-0.35, -0.5], [-0.7, 0.5], [-1, -1.4]].forEach(([o, f]) => { cuff += ` L${at(1, o * hw * 1.2, f)}`; });
+  return `M${at(0, hw, 0)} L${at(1, hw, -1.4)} M${at(0, -hw, 0)} L${at(1, -hw, -1.4)} ${cuff}`;
+}
+// the area a leg covers (its sides and cuff, closed): the toes' roots are hidden under it
+function legA(x0, y0, x1, y1, hw) {
+  const L = Math.hypot(x1 - x0, y1 - y0), ux = (x1 - x0) / L, uy = (y1 - y0) / L, nx = -uy, ny = ux;
+  const at = (t, o, f) => `${f2(x0 + (x1 - x0) * t + nx * o + ux * f)} ${f2(y0 + (y1 - y0) * t + ny * o + uy * f)}`;
+  return `M${at(0, hw, 0)} L${at(1, hw, -1.4)} ` + [[0.7, 0.5], [0.35, -0.5], [0, 0.9], [-0.35, -0.5], [-0.7, 0.5], [-1, -1.4]].map(([o, f]) => `L${at(1, o * hw * 1.2, f)}`).join(' ') + ` L${at(0, -hw, 0)}Z`;
+}
+// the scales of a toe (M x y Q cx cy x y, or M x y L x y), from 32 px: two lines across it, h each side
+function tticks(d, h) {
+  const v = d.match(/-?\d*\.?\d+/g).map(Number), q = v.length === 6;
+  const pt = t => q ? [0, 1].map(i => (1 - t) ** 2 * v[i] + 2 * (1 - t) * t * v[2 + i] + t * t * v[4 + i]) : [0, 1].map(i => v[i] + (v[2 + i] - v[i]) * t);
+  const tan = t => q ? [0, 1].map(i => 2 * (1 - t) * (v[2 + i] - v[i]) + 2 * t * (v[4 + i] - v[2 + i])) : [v[2] - v[0], v[3] - v[1]];
+  return [0.6].map(t => { const [x, y] = pt(t), [tx, ty] = tan(t), L = Math.hypot(tx, ty), nx = -ty / L * h, ny = tx / L * h; return `M${f2(x + nx)} ${f2(y + ny)} L${f2(x - nx)} ${f2(y - ny)}`; }).join(' ');
+}
+// stroke width at n px (px for the large ones, drawn on the 32 grid)
+const TW = g => g.n < 22 ? 1.5 : g.n < 32 ? 2 : (g.px || 32) >= 256 ? 0.8 : (g.px || 32) >= 96 ? 1.1 : 1.75;
+const tline = (ink, w, ds, cap) => `<g fill="none" stroke="${ink}" stroke-width="${w}" stroke-linecap="${cap || 'round'}" stroke-linejoin="round">${ds.map(d => `<path d="${d}"/>`).join('')}</g>`;
+// a T at n px: the envelope behind, the foot in front, the envelope's line cut back around the foot. Below 32 px a
+// toe is a line; from 32 px it is a tube TOE units wide, outlined, with its scales
+const TOE = 1.5;
+function tmark(g, T) {
+  const n = g.n, ink = g.ink || HL, w = TW(g), s = n / 16, full = n >= 32, P = d => tpath(n, d);
+  const F = T.foot(full), toes = F.toes.map(P), lines = F.lines.map(P), claws = F.claws.map(P), env = T.env.map(P);
+  const tw = full ? TOE * s : w, gap = w * 0.6, id = 'tk' + (++mkid), ti = 'ti' + mkid;
+  const ko = tline('#000', w + 2 * gap, lines) + tline('#000', tw + 2 * gap, toes)
+    + `<g fill="#000" stroke="#000" stroke-width="${2 * gap}" stroke-linejoin="round">${claws.map(d => `<path d="${d}"/>`).join('')}</g>`;
+  const hollow = full && tw - 2 * w > 0.6, area = (F.area || []).map(P);
+  const under = area.map(d => `<path d="${d}" fill="#000" stroke="#000" stroke-width="${2 * gap}" stroke-linejoin="round"/>`).join('');
+  const toeArt = hollow
+    ? `<defs><mask id="${ti}" maskUnits="userSpaceOnUse" x="0" y="0" width="${n}" height="${n}"><rect width="${n}" height="${n}" fill="#fff"/>${tline('#000', tw - 2 * w, toes, 'butt')}${under}</mask></defs><g mask="url(#${ti})">${tline(ink, tw, toes)}${tline(ink, w * 0.8, F.toes.map(d => P(tticks(d, TOE / 2 - 0.1))))}</g>`
+    : tline(ink, tw, toes);
+  return `<defs><mask id="${id}" maskUnits="userSpaceOnUse" x="0" y="0" width="${n}" height="${n}"><rect width="${n}" height="${n}" fill="#fff"/>${ko}</mask></defs>`
+    + `<g mask="url(#${id})">${tline(ink, w, env)}</g>` + toeArt + tline(ink, w, lines)
+    + `<g fill="${ink}" stroke="${ink}" stroke-width="${w * 0.3}" stroke-linejoin="round">${claws.map(d => `<path d="${d}"/>`).join('')}</g>`;
+}
+const TS = {
+  // T1: one foot from the side, coming down from the left, the envelope gripped by its top edge as a catch: two
+  // toes in front (the second from 32 px), one behind
+  t1: {
+    env: ['M1.5 8 L14.5 8 L14.5 14.5 L1.5 14.5 Z', 'M1.5 8 L8 11.8 L14.5 8'],
+    foot: full => ({
+      toes: ['M5.4 4.6 Q8.4 4.7 10.2 5.9', 'M5.2 4.8 Q4 5.3 3.5 6.3'].concat(full ? ['M5.6 5 Q7.4 5.7 7.9 6.7'] : []),
+      lines: [full ? leg(2, -0.8, 5.6, 4.7, 1.5) : 'M2.6 0 L5.6 4.4'], area: full ? [legA(2, -0.8, 5.6, 4.7, 1.5)] : [],
+      claws: [claw(10.3, 6, 45, 3.1, 90, 1.5), claw(3.4, 6.4, 130, 2.9, -90, 1.4)].concat(full ? [claw(7.95, 6.8, 75, 2.2, 70, 1.1)] : []),
+    }),
+  },
+  // T2: two feet, the envelope held by its top edge on each side, flown in
+  t2: {
+    env: ['M1.5 8.5 L14.5 8.5 L14.5 14.5 L1.5 14.5 Z', 'M1.5 8.5 L8 12.1 L14.5 8.5'],
+    foot: full => {
+      const toes = ['M3.8 5.5 Q2.9 5.8 2.4 6.8', 'M4.6 5.5 Q5.6 5.7 6.2 6.7'];
+      const c = [[2.35, 6.9, 115, 2.7, -90, 1.35], [6.25, 6.8, 65, 2.7, 90, 1.35]];
+      return {
+        toes: toes.concat(toes.map(tmir)),
+        lines: full ? [leg(1.7, -0.8, 4.1, 5.2, 1.3), tmir(leg(1.7, -0.8, 4.1, 5.2, 1.3))] : ['M2.2 0 L4 4.8', tmir('M2.2 0 L4 4.8')],
+        area: full ? [legA(1.7, -0.8, 4.1, 5.2, 1.3), tmir(legA(1.7, -0.8, 4.1, 5.2, 1.3))] : [],
+        claws: c.map(a => claw(...a)).concat(c.map(a => mclaw(...a))),
+      };
+    },
+  },
+  // T3: the fewest lines: the envelope, and on its top right corner three talons closing, under a short leg
+  t3: {
+    env: ['M1.5 6 L12 6 L12 14.5 L1.5 14.5 Z', 'M1.5 6 L6.75 10 L12 6'],
+    foot: full => ({
+      toes: ['M12.8 3.6 Q11.2 3.7 10.2 4.8', 'M13.6 3.9 Q14.4 4.9 14.3 6.3', 'M13.1 3.9 L12.7 4.9'],
+      lines: [full ? leg(16.6, -0.8, 13.4, 3.3, 1.4) : 'M15.6 0.2 L13.4 3'], area: full ? [legA(16.6, -0.8, 13.4, 3.3, 1.4)] : [],
+      claws: [claw(10.1, 4.9, 115, 2.9, -90, 1.4), claw(14.3, 6.4, 95, 2.9, 90, 1.4), claw(12.65, 5, 110, 2.2, 40, 1.1)],
+    }),
+  },
+  // T4: the open flap is the foot: the leg comes down to its peak, the flap's two edges are two toes whose talons
+  // hook the envelope's top corners, the middle toe rests on its edge
+  t4: {
+    env: ['M2.5 8.5 L13.5 8.5 L13.5 14.5 L2.5 14.5 Z', 'M2.5 8.5 L8 12 L13.5 8.5'],
+    foot: full => ({
+      toes: ['M7.4 3.8 L3.2 7.9', tmir('M7.4 3.8 L3.2 7.9'), 'M8 3.9 L8 6.2'],
+      lines: [full ? leg(8, -0.8, 8, 3.7, 1.4) : 'M8 0 L8 3.2'], area: full ? [legA(8, -0.8, 8, 3.7, 1.4)] : [],
+      claws: [claw(3, 8.1, 135, 3, -95, 1.5), mclaw(3, 8.1, 135, 3, -95, 1.5), claw(8, 6.3, 90, 2, 30, 1)],
+    }),
+  },
+};
 Object.assign(MARKS, {
-  f1: {
-    name: 'F1 · La gemme', dot: 'br',
-    say: 'La tête seule, taillée comme une pierre : un écu aux coins de dessus coupés (rien ne pointe, rien ne fait d\'oreille), le front sombre qui remonte au milieu, les deux moitiés du disque facial, l\'une claire, l\'autre dans l\'ombre, et le menton sombre en pointe. Les yeux, deux carrés découpés ; le bec, un triangle sombre plus haut que large.',
-    px: g => fmark(g.n, [
-      [FD, [[3, 1], [13, 1], [15, 3], [15, 6], [8, 3], [1, 6], [1, 3]]],
-      [FL, [[1, 6], [8, 3], [8, 11], [1, 10]]],
-      [FM, [[15, 6], [8, 3], [8, 11], [15, 10]]],
-      [FD, [[1, 10], [8, 11], [15, 10], [8, 15]]],
-      [FD, [[7, 6], [9, 6], [8, 10]]],
-    ], [[[[3, 6], [5, 6], [5, 8], [3, 8]], SYM]]),
+  t1: {
+    name: 'T1 · La prise', dot: 'tr',
+    say: 'De profil, comme un rapace emporte sa proie : la jambe emplumée descend de la gauche, un doigt passe devant le bord de l\'enveloppe, un derrière, et leurs serres se referment dessus. À partir de 32 px, le second doigt de devant, les plumes de la jambe et les écailles des doigts.',
+    px: g => tmark(g, TS.t1),
   },
-  f2: {
-    name: 'F2 · Le cœur', dot: 'br',
-    say: 'La tête seule : un octogone sombre, et dedans le disque facial de l\'effraie en deux facettes claires, un cœur à angles vifs dont le haut se creuse au milieu et qui finit en pointe au menton. Les yeux, deux fentes découpées qui descendent vers l\'extérieur (un air doux, jamais fâché) ; le bec orange entre eux.',
-    px: g => fmark(g.n, [
-      [FD, [[4, 1], [12, 1], [15, 4], [15, 11], [11, 15], [5, 15], [1, 11], [1, 4]]],
-      [FL, [[3, 4], [6, 3], [8, 5], [8, 14], [3, 10]], SYM],
-      [FM, [[7, 7], [9, 7], [8, 11]]],
-    ], [[[[4, 7], [7, 6], [7, 8], [4, 9]], SYM]]),
+  t2: {
+    name: 'T2 · L\'arrivée', dot: 'br',
+    say: 'Deux pattes tiennent l\'enveloppe par son bord, de chaque côté, comme si la chouette l\'apportait en vol : le courrier arrive. Chaque patte, un doigt devant et un derrière, deux serres. À partir de 32 px, les plumes des jambes et les écailles.',
+    px: g => tmark(g, TS.t2),
   },
-  f3: {
-    name: 'F3 · La chouette perchée', dot: 'tr',
-    say: 'Toute la chouette en sept facettes : la tête orange à front plat, ses deux yeux carrés découpés et le bec sombre ; le ventre clair ; les deux ailes repliées, sombres, qui descendent le long du corps ; les deux pattes claires posées sur la branche sombre. Droite, ailes rangées, sur son perchoir : la posture dit « chouette » même quand le visage ne se lit plus.',
-    px: g => fmark(g.n, [
-      [FD, [[1, 14], [15, 14], [15, 16], [1, 16]]],
-      [FL, [[5, 12], [7, 12], [7, 14], [5, 14]], SYM],
-      [FL, [[3, 7], [13, 7], [12, 11], [9, 13], [7, 13], [4, 11]]],
-      [FD, [[2, 7], [6, 9], [7, 13], [3, 11]], SYM],
-      [FM, [[3, 1], [13, 1], [14, 3], [14, 7], [8, 9], [2, 7], [2, 3]]],
-      [FD, [[7, 4], [9, 4], [8, 8]]],
-    ], [[[[4, 3], [6, 3], [6, 5], [4, 5]], SYM]]),
+  t3: {
+    name: 'T3 · Le coin', dot: 'br',
+    say: 'Le moins de traits : l\'enveloppe, et sur son coin en haut à droite trois serres qui se referment, sous une jambe courte. Une serre sur le dessus, une sur le côté, une au coin.',
+    px: g => tmark(g, TS.t3),
   },
-  f4: {
-    name: 'F4 · Le bloc', dot: 'br',
-    say: 'Toute la chouette d\'un seul bloc, comme un pion : une silhouette pleine à huit pans, la tête sans cou ; le visage, un grand triangle clair pointe en bas ; les yeux, deux carrés découpés ; le bec sombre ; les ailes, deux grandes facettes sombres qui enveloppent le bas et laissent un V de ventre ; deux pattes sombres dessous.',
-    px: g => fmark(g.n, [
-      [FD, [[5, 13], [7, 13], [7, 16], [5, 16]], SYM],
-      [FM, [[3, 1], [13, 1], [15, 3], [15, 10], [12, 14], [4, 14], [1, 10], [1, 3]]],
-      [FD, [[1, 6], [8, 10], [8, 14], [4, 14], [1, 10]], SYM],
-      [FL, [[2, 2], [14, 2], [8, 10]]],
-      [FD, [[7, 5], [9, 5], [8, 9]]],
-    ], [[[[4, 3], [6, 3], [6, 5], [4, 5]], SYM]]),
-  },
-  f5: {
-    name: 'F5 · L\'enveloppe', dot: 'br',
-    say: 'Une idée à moi, pour un client de courrier : la chouette est une enveloppe fermée. Le rabat, triangle clair, est son visage, percé de deux yeux carrés, et sa pointe porte le bec ; les deux triangles des côtés sont les ailes repliées, sombres ; le triangle du bas, orange, le ventre ; deux pattes dessous. Une lettre qui veille.',
-    px: g => fmark(g.n, [
-      [FD, [[5, 13], [7, 13], [7, 15], [5, 15]], SYM],
-      [FM, [[1, 2], [15, 2], [15, 13], [1, 13]]],
-      [FD, [[1, 2], [8, 9], [1, 13]], SYM],
-      [FL, [[1, 2], [15, 2], [8, 10]]],
-      [FD, [[7, 6], [9, 6], [8, 10]]],
-    ], [[[[3, 3], [5, 3], [5, 5], [3, 5]], SYM]]),
-  },
-  // the maintainer's second idea: under 32 px a single part of the owl stands for it; from 32 px the whole F4
-  g1: {
-    name: 'G1 · Le bec seul', dot: 'br',
-    say: 'Sous 32 px, rien que le bec, vu de face : deux facettes, l\'une claire, l\'autre orange, un triangle haut et étroit, creusé en haut au milieu, qui finit en pointe vers le bas. À partir de 32 px, la chouette entière (F4) dont il est le bec.',
-    px: g => g.n >= 32 ? MARKS.f4.px(g) : fmark(g.n, [
-      [FL, [[3, 1], [8, 3], [8, 15], [6, 9]]],
-      [FM, [[13, 1], [8, 3], [8, 15], [10, 9]]],
-    ]),
-  },
-  g2: {
-    name: 'G2 · Une plume', dot: 'br',
-    say: 'Sous 32 px, une seule plume en biais : deux facettes de part et d\'autre du rachis, la claire et l\'orange, une encoche dans la barbe, le tuyau sombre en bas à gauche. À partir de 32 px, la chouette entière (F4) qui l\'a perdue.',
-    px: g => g.n >= 32 ? MARKS.f4.px(g) : fmark(g.n, [
-      [FD, [[1, 14], [4, 11], [5, 12], [2, 15]]],
-      [FL, [[15, 1], [9, 3], [5, 7], [4, 12]]],
-      [FM, [[15, 1], [13, 7], [9, 11], [4, 12]]],
-    ], [[[[13, 7], [15, 4], [11, 6]]]]),
-  },
-  g3: {
-    name: 'G3 · L\'empreinte', dot: 'br',
-    say: 'Sous 32 px, la trace d\'une patte de chouette : deux doigts vers l\'avant, un vers le côté, un vers l\'arrière, autour d\'un coussinet en losange ; ni coussinet rond ni quatre doigts en éventail, donc ni un chat ni un chien. À partir de 32 px, la chouette entière (F4) qui l\'a laissée.',
-    px: g => g.n >= 32 ? MARKS.f4.px(g) : fmark(g.n, [
-      [FL, [[6, 1], [8, 7], [6, 9]]],
-      [FL, [[15, 3], [10, 9], [8, 7]]],
-      [FM, [[14, 15], [8, 11], [10, 9]]],
-      [FM, [[2, 14], [6, 9], [8, 11]]],
-      [FD, [[8, 6], [11, 9], [8, 12], [5, 9]]],
-    ]),
+  t4: {
+    name: 'T4 · La patte-rabat', dot: 'br',
+    say: 'Le rabat ouvert de l\'enveloppe est la patte : la jambe descend jusqu\'à sa pointe, ses deux bords sont deux doigts, et leurs serres crochent les deux coins du haut de l\'enveloppe. Une seule figure, l\'enveloppe et la patte partagent leurs lignes. Le doigt du milieu pose sa serre sur le bord. À partir de 32 px, les plumes de la jambe, les écailles des doigts.',
+    px: g => tmark(g, TS.t4),
   },
 });
 // a size's grid: n, its scale, half-pixel snapping and the helpers the dot uses
@@ -4238,8 +4279,9 @@ function egrid(n) {
   return { n, s, h, R, at, W, P, circ, disc, eye, poly, beak };
 }
 // an E mark at n px, on its own grid; above 32 the 32 drawing scaled; the dot cut out of its corner with a clear ring
-function eSVG(v, px, dot) {
-  const M = MARKS[v], n = Math.min(px, 32), g = egrid(n), id = 'em' + (++mkid);
+function eSVG(v, px, dot, bg, n0) {
+  const M = MARKS[v], n = n0 || Math.min(px, 32), g = egrid(n), id = 'em' + (++mkid);
+  g.ink = hink(bg); g.px = px;
   let body = M.px(g);
   if (dot) {
     const r = g.R(2.5), gap = g.W(1), c = M.dot === 'tr' ? [n - r, r] : [n - r, n - r];
@@ -4263,7 +4305,7 @@ sc(47, 'Ouvrir sur le mail à lire', '#202. Une longue conversation : les mails 
 sc(48, 'L\'historique replié', '#203. Dans le lecteur, chaque réponse reçue montre ses quelques lignes et sa signature ; sous elles, les messages plus anciens qu\'elle cite tiennent en une ligne : combien, depuis qui, quand. Un clic les déplie tels qu\'ils ont été envoyés (les lignes « Le … a écrit : », les citations imbriquées), un autre les replie. Repérés en HTML (Gmail, Outlook, Apple Mail) comme en texte (les lignes qui commencent par >) ; un mail transféré reste entier : c\'est son contenu.',
   () => { S.acct = 'work'; long11(); S.toRead11 = null; S.hist11 = new Set(); S.openMsgs.add('w1:7'); openConv('w1', { keep: true }); reach11('hist'); },
   [['Déplier l\'historique', () => { S.hist11.add('w1:8'); renderAll(); reveal('.msg:last-child .hist11'); }], ['Le replier', () => { S.hist11.delete('w1:8'); renderAll(); reach11('hist'); }]]);
-sc(49, 'La chouette, en petit', '#82, troisième tour, à choisir : F1 à F5, des facettes à angles vifs en trois tons d\'orange, la tête seule (F1, F2) ou la chouette entière (F3, F4), et F5, l\'enveloppe ; G1 à G3, une seule partie de la chouette sous 32 px (le bec, une plume, l\'empreinte) et F4 au-dessus. Chacune à 16, 22, 24 et 32 px sur une barre sombre, une claire et une colorée, sans point puis avec le point bleu, rouge ou ambre ; 16 et 22 px grossis quatre fois ; la grande, 96 et 256, tirée de la 32 ; puis dans la tête de la fenêtre, une bulle et le lanceur. Les deux premiers tours (D1 à D3, E1 à E6) sont refusés. La vue « Au Sprint 11 » porte F4, recommandée, tant qu\'aucune n\'est choisie.',
+sc(49, 'La chouette, en petit', '#82, quatrième tour, à choisir : T1 à T4, les serres de la chouette qui tiennent une enveloppe, au trait, foncé sur une barre claire et clair sur une barre sombre ou colorée. T1, une patte de profil qui emporte l\'enveloppe ; T2, deux pattes qui l\'apportent par son bord ; T3, trois serres sur son coin, le moins de traits ; T4, la patte-rabat : le rabat ouvert est la patte, ses serres crochent les coins. Chacune à 16, 22, 24 et 32 px sur une barre sombre, une claire et une colorée, sans point puis avec le point bleu, rouge ou ambre ; 16 et 22 px grossis quatre fois ; la grande, 96 et 256 ; puis dans la tête de la fenêtre, une bulle et le lanceur. Les trois premiers tours (D, E, F et G) sont refusés. La vue « Au Sprint 11 » porte T4, recommandée, tant qu\'aucune n\'est choisie.',
   () => { S.acct = 'work'; OWLP = true; requestAnimationFrame(renderOwlPage); },
   [['Les comparer', () => { OWLP = true; renderOwlPage(); }], ['Fermer, voir la barre', () => { OWLP = false; renderOwlPage(); }]]);
 
