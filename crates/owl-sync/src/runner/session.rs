@@ -340,6 +340,7 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
             served = self.wanted.serve(&copy, live.session.read(), live.gmail) => Some(served),
             () = interrupted(&mut live.suspends, &mut live.stop) => None,
             () = link_lost(&mut live.lost, live.last_used, &live.heard, live.silence) => None,
+            () = self.draining_now() => return Next::Close(End::Stop),
         };
         match served {
             None => broken(w),
@@ -357,6 +358,7 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
             served = self.lookups.serve(&self.storage, live.session.read()) => Some(served),
             () = interrupted(&mut live.suspends, &mut live.stop) => None,
             () = link_lost(&mut live.lost, live.last_used, &live.heard, live.silence) => None,
+            () = self.draining_now() => return Next::Close(End::Stop),
         };
         match served {
             None => broken(w),
@@ -606,6 +608,18 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
         ControlFlow::Continue(control)
     }
 
+    /// Resolves once the process asks the runner to end (daily-use.md
+    /// section 3.5). What only reads on *work*'s connection (a message
+    /// wanted whole, a sent one looked for, a `NOOP`) is cut then, closed,
+    /// never a LOGOUT: nothing on the server is left half done, and the
+    /// new process asks it again (the window its message, *settling* its
+    /// `accepted` entries). Waited for, a frozen link would hold the
+    /// upgrade for its answer's timeout (#205).
+    async fn draining_now(&self) {
+        let mut drain = self.drain.clone();
+        until_true(&mut drain).await;
+    }
+
     /// An idle work connection: a dead link is found within the answer's
     /// timeout.
     async fn heartbeat(&self, live: &mut Live<'_, S, C>) -> Next {
@@ -616,6 +630,7 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
             beat = live.session.read().noop() => Some(beat),
             () = interrupted(&mut live.suspends, &mut live.stop) => None,
             () = link_lost(&mut live.lost, live.last_used, &live.heard, live.silence) => None,
+            () = self.draining_now() => return Next::Close(End::Stop),
         };
         match beat {
             Some(Ok(_)) => live.last_used = Instant::now(),

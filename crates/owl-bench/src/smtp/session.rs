@@ -236,6 +236,13 @@ impl Session<'_> {
                     Turn::Cut { kept: false }
                 }
             }
+            Some(Act::Hold) => {
+                if self.shared.hold() {
+                    Turn::Normal
+                } else {
+                    Turn::Cut { kept: false }
+                }
+            }
             Some(Act::Cut) => Turn::Cut { kept: false },
             Some(Act::CutKept) => Turn::Cut { kept: true },
         }

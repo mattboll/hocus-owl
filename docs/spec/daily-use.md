@@ -643,7 +643,7 @@ budget and pause kept). What an upgrade adds:
 | What | During the drain |
 |---|---|
 | Gestures | the record being sent finishes its step; no new record starts; the next process sends the rest |
-| Outbox | no new SMTP session; one in flight finishes (2 minutes at most, then cut: `unknown`, `checking`); `held` and `queued` entries wait, held again 10 s by the new process (writing.md section 6) |
+| Outbox | no new SMTP session; one in flight finishes (2 minutes at most, then cut: `unknown`, `checking`); `held` and `queued` entries wait, held again 10 s by the new process (writing.md section 6); a sent message being looked for in All Mail is cut (it only reads), looked for again by the new process |
 | Copy, catch-up, rescan, extraction | no new step; the step running ends; resumed by the new process |
 | A sign-in attempt held (window-reading.md section 8) | waited for until used or forgotten (its 30 minutes): it lives in memory and with the window's connection |
 | Drafts | saved by the window before it leaves (section 3.6); the writer commits them before stopping |
@@ -760,7 +760,7 @@ says its own.
 | What | Test |
 |---|---|
 | The old and the new (#138) | the daemon's `upgrade::`: an "old" background process, a fake window subscribed; the program replaced: `upgrading`, then the same PID answers the new version; the journal's and the outbox's rows as before, counted |
-| Nothing lost | a held send, a gesture waiting (the proxy frozen) and a draft saved: after, one submission, the gesture sent once, the draft as saved; a submission in flight (`Act::Delay` at the dot): the exec waits for its `250`, one submission; a gesture step held (`proxy.hold`): finished before, never sent twice |
+| Nothing lost | a held send, a gesture waiting (the proxy frozen) and a draft saved: after, one submission, the gesture sent once, the draft as saved; a submission in flight (`Act::Hold` at the dot, released once the drain began): the exec waits for its `250`, one submission; a send accepted and looked for in All Mail over the frozen link: the drain cuts the lookup (it only reads), the new process finds it sent; a gesture step held (`proxy.hold`): finished before, never sent twice |
 | Not an upgrade | the same version (a reinstall): nothing; a file that does not run: it goes on serving; the program removed: it stops, exit 0 |
 | The lock | no second process gets it during the exec (a test starting one in a loop meanwhile: each refused, status 3) |
 | Notifications | with the fake server: none closed by the upgrade; a click on one after it acts in the new process |
