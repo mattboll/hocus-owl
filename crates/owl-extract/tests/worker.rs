@@ -8,7 +8,7 @@ use owl_bench::Sandbox;
 use owl_bench::attachments::{
     bomb_docx, diagnostic_pdf, docx, huge_png, ods, odt, pptx, rapport_docx, recursive_pdf, xlsx,
 };
-use owl_extract::{Hint, Limits, MAX_IN, Outcome, extract};
+use owl_extract::{Hint, Limits, MAX_IN, Outcome, Worker, extract};
 
 fn worker() -> PathBuf {
     owl_bench::ours(owl_extract::PROGRAM)
@@ -238,4 +238,61 @@ fn the_worker_runs_confined() {
     let after = &stat[stat.rfind(')').unwrap() + 2..];
     let nice = after.split_whitespace().nth(16).unwrap();
     assert_eq!(nice, "19", "{stat}");
+}
+
+/// One serving worker reads attachments in turn (smoothness.md, section
+/// 2.3); a file that kills it costs that file only, a fresh worker reads
+/// the next; told to end, it is gone.
+#[test]
+fn one_worker_serves_several_in_turn_and_ends() {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    runtime.block_on(async {
+        let mut served = Worker::new(&worker(), Limits::default());
+        assert_eq!(served.pid(), None);
+        let pdf = "application/pdf";
+        let found = served
+            .extract(&diagnostic_pdf(), &Hint::new(pdf, Some("diagnostic.pdf")))
+            .await
+            .unwrap();
+        assert!(text(found).contains("Diagnostic de performance énergétique"));
+        let first = served.pid().expect("a worker runs");
+        let docx = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+        let found = served
+            .extract(&rapport_docx(), &Hint::new(docx, Some("rapport.docx")))
+            .await
+            .unwrap();
+        assert_eq!(
+            text(found).trim(),
+            "Rapport annuel de l’association, été 2025"
+        );
+        let png = Hint::new("image/png", Some("huge.png"));
+        assert_eq!(
+            served.extract(&huge_png(), &png).await.unwrap(),
+            Outcome::NoText
+        );
+        assert_eq!(served.pid(), Some(first), "the same worker served them");
+        let recursive = Hint::new(pdf, Some("recursive.pdf"));
+        assert_eq!(
+            served.extract(&recursive_pdf(), &recursive).await.unwrap(),
+            Outcome::WorkerDied
+        );
+        assert_eq!(served.pid(), None);
+        let odt_type = "application/vnd.oasis.opendocument.text";
+        let found = served
+            .extract(&odt("Après la panne"), &Hint::new(odt_type, Some("a.odt")))
+            .await
+            .unwrap();
+        assert_eq!(text(found).trim(), "Après la panne");
+        let second = served.pid().expect("a fresh worker runs");
+        assert_ne!(second, first);
+        served.end().await;
+        assert_eq!(served.pid(), None);
+        assert!(
+            !Path::new(&format!("/proc/{second}")).exists(),
+            "the worker left and was reaped"
+        );
+    });
 }

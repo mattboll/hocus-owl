@@ -71,6 +71,7 @@ pub fn headers(fetched: &Fetched, at: Uid, account: &owl_facts::Account) -> NewM
     let read = parsed_into(&mut message, header, internal_date, Some(account));
     // Headers have no body: no text, no attachments yet.
     message.visible_text.clear();
+    message.visible_folded = None;
     message.hidden_chars = 0;
     message.attachments.clear();
     message.damage.clear();
@@ -120,6 +121,7 @@ pub(crate) fn read_whole<'r>(
                 .map_or(raw.len(), |i| i + 4);
             parsed_into(&mut message, &raw[..end], internal_date, account);
             message.visible_text.clear();
+            message.visible_folded = None;
             message.attachments.clear();
             message.parsed = owl_store::Parsed::Failed;
             message.apart = apart::of_unreadable(&message.subject);
@@ -155,8 +157,10 @@ fn parsed_into(
     };
     let parsed = *parsed;
     message.facts = account.map(|account| owl_facts::of_message(&parsed, account));
+    let (whole, folded) = apart::of_whole(&parsed);
+    message.visible_folded = Some(folded);
     let read = Read {
-        whole: apart::of_whole(&parsed),
+        whole,
         top_type: parsed.content_types.first().cloned(),
     };
     message.date = Some(parsed.date);

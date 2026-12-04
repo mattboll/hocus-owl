@@ -29,7 +29,8 @@ use owl_secrets::{Credentials, GoaLookup, GoaSignIn, Secret, SignIn, SignInOutco
 use owl_store::{CopyPhase, Options, Store};
 use owl_sync::clock::TestClock;
 use owl_sync::{
-    Clock, Control, Copy, Opener, Outcome, RunSettings, Runner, Schedule, State, StoreThread,
+    Clock, Control, Copy, Opener, Outcome, RunSettings, Runner, Schedule, State, Storage,
+    StoreThread,
 };
 use tokio::sync::{mpsc, watch};
 
@@ -821,4 +822,77 @@ impl Running {
             .expect("the runner stops")
             .expect("the runner's task");
     }
+}
+
+/// Gmail's own rate (smoothness.md, section 2.4): a whole copy of the test
+/// account into the sandbox, read-only as every copy is, on the system's
+/// clock, under a budget it never reaches; each phase's seconds and bytes
+/// a second printed, to set against the budget's pace (2,000 MB a day,
+/// about 23 KB a second). Never a real account.
+#[tokio::test]
+#[ignore = "on the Gmail test account: OWL_TEST_GMAIL=<its address>, on purpose"]
+async fn copy_rates() {
+    let sandbox = Sandbox::new();
+    let store = sandbox.root().join("store");
+    start(&store);
+    let storage = StoreThread::spawn(open_store(&store));
+    let clock = owl_sync::clock::SystemClock;
+    let mut opener = opener(&address(), &Wire::default());
+    let copy = Copy::new(&storage, &clock, crate::bench::settings(2_000_000_000));
+    let mut session = open(&mut opener).await;
+    let started = Instant::now();
+    // Each phase's seconds and the bytes it made whole, as the store tells
+    // them every 100 ms.
+    let since = clock.now() - 30 * DAY;
+    let mut phases: Vec<(CopyPhase, Duration, u64)> = Vec::new();
+    let (mut at, mut bytes) = (Instant::now(), 0u64);
+    let mut ticks = tokio::time::interval(Duration::from_millis(100));
+    let outcome = {
+        let run = copy.run(&mut session);
+        tokio::pin!(run);
+        loop {
+            tokio::select! {
+                outcome = &mut run => break outcome.expect("the copy runs"),
+                _ = ticks.tick() => {
+                    let read = storage
+                        .run(move |s| -> Result<(CopyPhase, u64), owl_store::StoreError> {
+                            Ok((s.sync_state()?.phase, s.copy_progress(since)?.full_bytes))
+                        })
+                        .await;
+                    let Ok(Ok((phase, full))) = read else { continue };
+                    let now = Instant::now();
+                    let (spent, made) = (now - at, full.saturating_sub(bytes));
+                    match phases.last_mut() {
+                        Some((last, took, b)) if *last == phase => {
+                            (*took, *b) = (*took + spent, *b + made);
+                        }
+                        _ => phases.push((phase, spent, made)),
+                    }
+                    (at, bytes) = (now, full);
+                }
+            }
+        }
+    };
+    let _ = session.logout().await;
+    assert_eq!(outcome, Outcome::Done);
+    // What came after the last tick, the last phase's.
+    let last = storage
+        .run(move |s| s.copy_progress(since).map(|p| p.full_bytes))
+        .await;
+    if let (Ok(Ok(full)), Some((_, took, made))) = (last, phases.last_mut()) {
+        (*took, *made) = (*took + at.elapsed(), *made + full.saturating_sub(bytes));
+        bytes = full;
+    }
+    for (phase, took, made) in &phases {
+        println!(
+            "{phase:?}: {:.1} s, {made} bytes whole, {:.0} KB/s",
+            took.as_secs_f64(),
+            *made as f64 / took.as_secs_f64().max(0.001) / 1e3
+        );
+    }
+    let all = started.elapsed().as_secs_f64();
+    println!(
+        "all: {all:.1} s, {bytes} bytes whole, {:.0} KB/s; the budget's pace: 23 KB/s",
+        bytes as f64 / all / 1e3
+    );
 }

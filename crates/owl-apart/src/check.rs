@@ -117,8 +117,15 @@ impl Rules {
     /// and structure. Each attachment's text is checked as it arrives,
     /// with [`Rules::check_attachment_text`].
     pub fn check(&self, message: &Message<'_>) -> Verdict {
+        self.check_folded(message, &fold(message.visible_text))
+    }
+
+    /// [`Rules::check`], with the visible text already folded by
+    /// [`fold`]: a writer that folds it for its index too folds it once.
+    pub fn check_folded(&self, message: &Message<'_>, visible_folded: &str) -> Verdict {
         let subject = fold(message.subject);
-        let texts = [fold(message.visible_text), fold(message.hidden_text)];
+        let hidden = fold(message.hidden_text);
+        let texts = [visible_folded, hidden.as_str()];
         let names: Vec<String> = message.attachment_names.iter().map(|n| fold(n)).collect();
         let mut verdict = Verdict::default();
         for rule in &self.rules {
