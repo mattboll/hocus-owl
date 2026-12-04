@@ -9,6 +9,10 @@
 //! its unit, and is the background process only without one (section
 //! 3.2).
 
+// The tray and the notifier are Linux's only (docs/spikes/14-macos.md):
+// elsewhere, what only they use is left unused until their port.
+#![cfg_attr(not(target_os = "linux"), allow(dead_code, unused_imports))]
+
 mod adding;
 mod apart;
 mod attempts;
@@ -38,6 +42,7 @@ mod signatures;
 mod signing;
 mod syncing;
 mod test_timers;
+#[cfg(target_os = "linux")]
 mod tray;
 mod upgrade;
 mod uploads;
@@ -336,11 +341,16 @@ async fn run(start: Start, spawner: Spawner) -> Ended {
     let uploading = tokio::spawn(uploads::run(daemon.clone()));
     // The icon in the desktop's tray, on the session's bus: with none, no
     // icon, and nothing else changes.
+    #[cfg(target_os = "linux")]
     let tray = daemon
         .network
         .session_bus
         .clone()
         .map(|bus| tokio::spawn(tray::run(daemon.clone(), bus)));
+    // No tray off Linux yet (an `NSStatusItem` on macOS,
+    // docs/spikes/14-macos.md).
+    #[cfg(not(target_os = "linux"))]
+    let tray: Option<tokio::task::JoinHandle<()>> = None;
     // Notifications for important mail, on the same bus: with none, the
     // new mail is done with all the same, and nothing is queued.
     let notifying = tokio::spawn(notify::run(

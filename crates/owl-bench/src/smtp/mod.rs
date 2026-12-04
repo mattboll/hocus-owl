@@ -35,8 +35,8 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use crate::dovecot::{Doveadm, Dovecot};
-use crate::goa::Tokens;
 use crate::proxy::{Layer, Proxy};
+use crate::tokens::Tokens;
 
 mod session;
 

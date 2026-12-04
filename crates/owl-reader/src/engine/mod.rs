@@ -38,6 +38,7 @@ const DOMAIN: &str = "{domain}";
 /// Enters new user and network namespaces: no network, not even loopback.
 /// Called first, while the process has one thread (unshare refuses a
 /// user namespace to a threaded process).
+#[cfg(target_os = "linux")]
 fn enter_namespaces() -> Isolation {
     // SAFETY: a system call on the calling process, no pointer passed.
     let entered = unsafe { libc::unshare(libc::CLONE_NEWUSER | libc::CLONE_NEWNET) };
@@ -47,6 +48,15 @@ fn enter_namespaces() -> Isolation {
         Isolation::Refused {
             errno: io::Error::last_os_error().raw_os_error().unwrap_or(0),
         }
+    }
+}
+
+/// No namespaces elsewhere: told as a refusal, as on a Linux that forbids
+/// them (macOS's `sandbox_init`, docs/spikes/14-macos.md).
+#[cfg(not(target_os = "linux"))]
+fn enter_namespaces() -> Isolation {
+    Isolation::Refused {
+        errno: libc::ENOSYS,
     }
 }
 
