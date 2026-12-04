@@ -34,6 +34,8 @@ owl-store.workspace = true
 owl-sync.workspace = true
 owl-types.workspace = true
 owl-words.workspace = true
+# The owl's committed PNGs (tray/owl/), decoded once.
+png.workspace = true
 rustix = { workspace = true, features = ["fs"] }
 serde.workspace = true
 serde_json.workspace = true
@@ -49,7 +51,7 @@ tempfile.workspace = true
 owl-harness.workspace = true
 owl-query.workspace = true
 owl-reader.workspace = true
-png.workspace = true
+resvg.workspace = true
 rusqlite.workspace = true
 rustix = { workspace = true, features = ["process"] }
 tokio = { workspace = true, features = ["macros", "rt", "time"] }

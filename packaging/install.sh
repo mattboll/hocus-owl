@@ -25,7 +25,7 @@ ln -s "$libexec/hocus-owl" "$destdir/usr/bin/hocus-owl"
 # The launcher's entry; its name is the window's application id.
 install -D -m 644 "$here/hocus-owl.desktop" "$destdir/usr/share/applications/hocus-owl.desktop"
 # The icon: the SVG and its PNGs, drawn by the daemon's ignored test
-# `tray::pixmap::tests::launcher_icons`.
+# `tray::pixmap::tests::owl_icons` from `mockups/icons/`.
 (cd "$here/icons" && find hicolor -type f) | while read -r icon; do
     install -D -m 644 "$here/icons/$icon" "$destdir/usr/share/icons/$icon"
 done

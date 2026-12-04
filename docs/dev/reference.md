@@ -471,11 +471,14 @@ CARGO_TARGET_DIR=… ~/github/hocus-panda-tools/capped packaging/deb/build.sh   
 ## Programs finding each other, launcher icons, the user unit
 
 Each program finds the others beside the path it read at its start
-(`owl_config::program`), never `current_exe()` later. The launcher's
-icons in `packaging/icons/` are drawn by the daemon's ignored test
-`tray::pixmap::tests::launcher_icons` (run it on purpose after changing
-the drawing). `hocus-owl-daemon --session` asks the user's service
-manager for `hocus-owl.service` (`StartUnit`) and is the background
+(`owl_config::program`), never `current_exe()` later. The owl's images
+(the launcher's in `packaging/icons/`, the tray's and the notification's
+in `crates/owl-daemon/src/tray/owl/`) are rendered from
+`mockups/icons/*.svg` by the daemon's ignored test
+`tray::pixmap::tests::owl_icons` (run it on purpose after changing a
+drawing; `the_committed_images_are_the_svgs_drawn` fails until then); the
+window draws the SVGs themselves (`ui::owl`). `hocus-owl-daemon
+--session` asks the user's service manager for `hocus-owl.service` (`StartUnit`) and is the background
 process only without one; a second one finding the lock taken ends with
 status 3. Run as the unit (`INVOCATION_ID`), the windows it starts are
 moved into a scope of their own first. The session's bus closing stops it
@@ -598,8 +601,9 @@ before, else `show` with the token; with none connected, it starts
 ends (`Message::Close`; the window's `composer::closing_the_window…`).
 Its tests are the daemon's `tray::`, with a fake
 watcher on the bench's bus; the owl's pixmaps as PNG files, to look at:
-`OWL_SHOTS=/tmp/shots cargo nextest run -p owl-daemon tray::pixmap
---run-ignored only`.
+`OWL_SHOTS=/tmp/shots cargo nextest run -p owl-daemon
+tray::pixmap::tests::shots --run-ignored only`; the window's head strip:
+`owl-window shots::the_head_strip`.
 
 ## The dot
 

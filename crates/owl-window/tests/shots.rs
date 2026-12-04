@@ -536,6 +536,19 @@ fn kit_sheet(window: &Window, look: Look, lang: Lang) -> Element<'_, Message> {
     .over(window.view(), None)
 }
 
+/// The window's head strip, its owl on the account's colour (smoothness.md,
+/// section 7), in both themes.
+#[test]
+#[ignore = "the maintainer's screenshots: OWL_SHOTS=<folder> … --run-ignored only"]
+fn the_head_strip() {
+    let dir = shots();
+    for scheme in [Scheme::Light, Scheme::Dark] {
+        let window = world_window(Lang::French, scheme);
+        let name = format!("head-strip-{}", scheme_name(scheme));
+        shoot(&dir, &name, (1280.0, 56.0), window.look(), window.view());
+    }
+}
+
 #[test]
 #[ignore = "the maintainer's screenshots: OWL_SHOTS=<folder> … --run-ignored only"]
 fn the_window_and_the_kit() {

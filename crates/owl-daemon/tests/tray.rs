@@ -119,8 +119,8 @@ async fn dot(item: &ItemProxy<'_>) -> &'static str {
         .iter()
         .find(|(w, h, _)| (*w, *h) == (48, 48))
         .expect("a 48-pixel owl");
-    // The dot's centre: 4.4 units from the top and the right of 24.
-    let (x, y) = (39, 8);
+    // The dot's centre, bottom right: (40.5, 40.5) of 48.
+    let (x, y) = (40, 40);
     let at = ((y * side + x) * 4) as usize;
     match argb[at..at + 4] {
         [255, 0x8F, 0xB3, 0xFF] => "blue",
