@@ -13,7 +13,7 @@ the mockup's for the maintainer to judge.
 | Ticket | Waits on | Whose |
 |---|---|---|
 | #128 | a re-import of an account, noting what feels slow (not the budget) | the maintainer, at the acceptance |
-| #82 | the mark chosen among T1 to T4, then a look at it on his own bar, light and dark, at 16 px | the maintainer, at the acceptance |
+| #82 | his owl, vectorised, installed: a look at it on his own bar, light and dark, at 16 px | the maintainer, at the acceptance |
 
 ## The order
 
@@ -26,7 +26,7 @@ the mockup's for the maintainer to judge.
 | 4 | #202, a long conversation opens on the mail to read | #201 (both in the reader) | #159, #82 |
 | 5 | #203, the quoted history folds in the reader | #202 (both in owl-reader and the reader's page) | #159, #82, #204 |
 | 6 | #159, the empty inbox's drawing | #179 (no frames at rest: the sidebar's motion rules) | #201, #202, #203 |
-| 7 | #82, the owl at small sizes (T1 to T4, to choose) | — | any lot but #159 (both in the kit's icons) |
+| 7 | #82, the owl at small sizes (the maintainer's owl, vectorised) | — | any lot but #159 (both in the kit's icons) |
 | 8 | #204, the Linux-only crates under a target cfg | — | #82, #203 (touches every crate's Cargo.toml: alone when it merges) |
 | 9 | acceptance, cleanup | all | — last |
 
@@ -112,10 +112,24 @@ inbox only, a 2 s motion when it empties, then still.
 
 ## 7. The owl at small sizes (#82)
 
-**What**: smoothness.md section 7, the mark chosen among T1 to T4 (T4 recommended), in two inks: the tray's
-pixmaps, the head strip, notifications, `packaging/icons`.
-**Start from**: `crates/owl-daemon/src/tray/`, the window's head strip,
-`packaging/icons/hicolor/`; the mockup's `MARKS.t1` to `MARKS.t4`, `TS` and `tmark` (the small drawing, then the full one from 32 px). Blocked until one is chosen.
+**What**: smoothness.md section 7, decided: the maintainer's owl,
+vectorised (`mockups/icons/owl.svg`), simplified below 48 px
+(`mockups/icons/owl-16.svg`, `owl-22.svg`, `owl-24.svg`, `owl-32.svg`,
+and each with its dot: `owl-N-new.svg`, `owl-N-important.svg`,
+`owl-N-reconnect.svg`). The ticket installs them wherever today's owl
+is used, rendering the PNGs from them:
+- `crates/owl-daemon/src/tray/pixmap.rs`: the tray's pixmaps per `Dot`
+  (`pixmaps`), the notifications' `badge` (used by
+  `crates/owl-daemon/src/notify/mod.rs`, `icon`), `launcher_svg` and
+  its test that writes `packaging/icons/hicolor/`;
+- `packaging/icons/hicolor/{16x16,24x24,32x32,48x48,64x64,128x128,256x256}/apps/hocus-owl.png`
+  and `scalable/apps/hocus-owl.svg` (named by `Icon=hocus-owl` in
+  `packaging/hocus-owl.desktop` and `packaging/hocus-owl-daemon.desktop`,
+  listed by `packaging/deb/check.sh`);
+- the window's head strip: `crates/owl-window/src/ui/icon.rs`
+  (`Icon::Owl`), drawn by `crates/owl-window/src/app/view.rs` (`header`).
+**Start from**: those files; the mockup's `MARKS.o5`, `OWL5` and
+`o5px` (which drawing for which size).
 **Done when**: the maintainer recognises it at 16 px on his own bar,
 light and dark.
 **Size**: M

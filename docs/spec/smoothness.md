@@ -52,7 +52,8 @@ below follow them.
 12. **#82**: D1, the amber token; then turned down the same day (section 7):
     a second round, E1 to E6, turned down too; a third, F1 to F5 and
     G1 to G3, turned down too; a fourth, T1 to T4 (the owl's talons
-    holding an envelope, in line art), to choose among.
+    holding an envelope, in line art), turned down too; then decided:
+    the maintainer's own owl, vectorised, simplified below 48 px.
 
 Added to the sprint: **#204**, the Linux-only crates under a target
 `cfg` (section 8).
@@ -71,7 +72,7 @@ measuring (#179, #128), four from using it every day (#159, #201, #202,
 | S46 (new) | "Un mot, une ligne": double click a word, triple click a paragraph, in the reader (#201) |
 | S47 (new) | "Ouvrir sur le mail à lire": a long conversation opens on the top of the first unread mail (#202) |
 | S48 (new) | "L'historique replié": in the reader, each mail's quoted earlier messages fold to one line (#203) |
-| S49 (new) | "La chouette, en petit": T1 to T4, talons holding an envelope in line art, drawn small first, at 16 to 32 px on dark, light and coloured bars in the ink of each, with each dot, 16 and 22 px at 4x, the large one at 96 and 256 (#82) |
+| S49 (new) | "La chouette, en petit": the maintainer's owl, vectorised, each small size (16 to 32 px) drawn on its own grid, on dark, light and coloured bars, with each dot, 16 and 22 px at 4x, the large one at 96 and 256 (#82) |
 
 ## 1. The window burns a core while an account is copied (#179)
 
@@ -426,94 +427,70 @@ line, the AccessKit name and state; shots of S48, both themes.
 
 ## 7. The owl at small sizes (#82)
 
-**To choose among T1 to T4.** Three rounds were turned down on
-2026-12-04: D1 to D3 ("an angry little man", "as much a cat as an
-owl"), E1 to E6 (round cartoon eyes: "nothing pleases me"), then F1 to
-F5 and G1 to G3 (flat orange facets in GitLab's manner, square eyes).
-For the fourth, the maintainer pointed to a stock line-art sheet (an
-owl's head, a feather, a bird's foot, black outlines on white) for its
-language only, and to the owl's talons as the mark, seeded with
-"talons holding an envelope". Nothing is traced or copied from that
-sheet or from any existing logo: the drawings are ours.
+**Decided (2026-12-04): the maintainer's owl, vectorised, simplified
+below 48 px.** Four rounds of ours were turned down (D1 to D3, E1 to
+E6, F1 to F5 and G1 to G3, then T1 to T4, talons holding an envelope
+in line art). The maintainer then chose his own picture of an owl, a
+1254 px raster: a flat owl, brown head with two swept ear-tuft brows,
+cream facial discs, amber-ringed dark eyes with a white highlight, an
+orange diamond beak, a cream chest with three tan marks and two
+dark-brown wings, on a navy rounded tile. It is redrawn as is, not
+redesigned; the raster itself is not in the repository.
 
 ### 7.1 What he sees
 
-The owl's page (the mockup's S49, "La chouette, en petit", in the s11
-view) shows the four. Each at 16, 22, 24 and 32 px on a dark bar, a
-light one and a coloured one, without a dot and with the blue (new),
-red (important) and amber (to reconnect) dots; 16 and 22 px at 4x,
-pixel by pixel, on the three bars; the large one at 96 (on the three
-bars) and 256, then the 24 px drawing enlarged; then in the window's
-head, a notification and the launcher. The s11 view wears the
-recommended one until one is chosen; "L'essayer partout" puts another
-in the whole mockup.
-
-All are line art: one clean stroke of even weight, the inside left
-open so the bar shows through; dark lines (`#1B1E26`) on a light bar,
-light lines (`#F6F3EC`) on a dark or coloured one. The foot is an
-owl's: two toes forward and two back (zygodactyl), short scaled toes,
-big curved talons drawn solid, a feathered leg ending in a cuff of
-feather points over the toes. Where the foot passes in front of the
-envelope, the envelope's line stops short of it, as in an engraving.
-
-- **T1, the catch**: from the side, as a bird of prey carries its
-  catch: the leg comes down from the left, one toe in front of the
-  envelope's top edge and one behind, their talons closing on it; from
-  32 px the second front toe.
-- **T2, the arrival**: two feet hold the envelope by its top edge, one
-  on each side, as if the owl flew it in; each foot a toe in front and
-  one behind, two talons.
-- **T3, the corner**: the fewest lines: the envelope, and on its top
-  right corner three talons closing (one on the top, one on the side,
-  one at the corner) under a short leg.
-- **T4, the foot-flap** (own idea): the envelope's open flap is the
-  foot: the leg comes down to its peak, the flap's two edges are two
-  toes whose talons hook the envelope's two top corners, the middle toe
-  rests its talon on the edge. Foot and envelope share
-  their lines.
-
-How each reads at 16 px, honestly: none shows talons at 16 px; the
-foot becomes a few pixels on top of an envelope. T3 reads as an
-envelope with a small hook at its corner; T4 as an envelope with a
-peaked flap (could pass for "into the envelope"); T1 as a pot with a
-handle; T2 as an envelope with two bumps. From 22 px the talons start
-to show in T3 and T4; from 32 px all four read as a foot holding mail.
-
-**Recommended: T4**, the strongest from 32 px (a raptor's foot gripping
-the envelope, one symmetric figure, nothing stern) and the cleanest
-silhouette at 16 px, where it stays an envelope and never becomes
-something else. Runner-up: T3, the fewest lines.
+- `mockups/icons/owl.svg`: the same owl, as clean SVG, hand-written
+  paths measured from the raster (same proportions, shapes and colours,
+  sampled from it), mirrored about the owl's axis. The raster's
+  defects are gone: the dark smudges inside the tile (holes in its
+  alpha), the black corners (transparent outside the rounded tile), the
+  soft edges. Rendered at 1254 px over the original, its edges lie
+  within a few pixels of the raster's; what remains is the raster's
+  faint shading inside the flat areas.
+- Four small sizes, each drawn on its own pixel grid (edges on whole or
+  half pixels), the same owl simplified:
+  - `owl-32.svg`, `owl-24.svg`, `owl-22.svg`: the tile, the head, the
+    two brows, the big eyes (cream disc, amber ring, dark pupil, the
+    highlight as a pixel or two), the beak, the cream chest and the two
+    wings in their two browns (dark, and the lighter crescent on the
+    inner side). Dropped: the small lower ear tufts and the chest's
+    three marks. From 24 px down the eyes grow (disc 9 px, ring 1 px,
+    pupil 3 px) so they stay the face.
+  - `owl-16.svg`: the head filling the tile, the brows, the eyes (disc,
+    amber ring, 3 px pupil, no highlight), the beak. No chest, no wings.
+- The status dot (daily-use.md section 7: blue new, red important,
+  amber to reconnect) in the bottom-right corner of each small size,
+  on the wing and the tile's corner, never on the eyes, cut out with a
+  clear ring: `owl-N-new.svg`, `owl-N-important.svg`,
+  `owl-N-reconnect.svg`. 5 px across at 16, 7 at 22, 8 at 24, 10 at 32;
+  the ring 1 px at 16, 1.5 at 22 and 24, 2 at 32; colours as the
+  mockup's `DOTS`.
+- The owl's page (the mockup's S49, "La chouette, en petit", in the s11
+  view): each size at 1x on a dark, a light and a coloured bar, without
+  a dot and with each; 16 and 22 px at 4x, pixel by pixel; the large one
+  at 96 and 256; then the window's head, a notification and the
+  launcher. The s11 view wears it everywhere.
 
 ### 7.2 Rules
 
-- One mark everywhere: the tray (with the dot, daily-use.md section 7),
-  the window's head strip, the notifications' icon, the launcher's icon
-  (`packaging/icons`, every size of hicolor).
-- **Small first.** Each T is drawn in 16 units: stroke 1.5 px at 16 px
-  and 2 px at 22 and 24, a toe a single line. From 32 px the same
-  drawing gains the leg's feathers, the toes as outlined tubes with
-  their scales, and the hidden toe or talon; the large sizes (48 to
-  256) are the 32 drawing with a thinner stroke (1.1 px on the 32 grid
-  at 96, 0.8 at 256), never the 16 enlarged.
-- **The language**: line art, one even stroke, round caps and joins;
-  only the talons are solid. No fill but the talons, no colour but the
-  ink.
-- **Two inks**: dark lines on a light bar, light lines on a dark or
-  coloured one; the tray follows the desktop's theme (light or dark
-  panel), the head strip and the launcher's tile take the light lines.
-  Sent as pixmaps, as today's tray.
-- **The dot** keeps its three colours, in the corner the foot leaves
-  free (top right for T1, bottom right for T2 to T4: it may cut the
-  envelope's corner, never a talon), cut out of the mark with a clear
-  ring (1 px at 16); 5 px across at 16, 7 at 22, 8 at 24, 10 at 32.
+- One owl everywhere: the tray (with the dot), the window's head strip,
+  the notifications' icon, the launcher's icon (`packaging/icons`,
+  every size of hicolor).
+- 48 px and up: `owl.svg` itself, scaled. Below: the size's own
+  drawing; a size between two (the tray at 20, a notification's badge)
+  takes the nearest drawing, scaled, never the big one reduced.
+- Full colour on every bar (the tile carries its own navy): no second
+  ink, no theme switch.
+- The dot keeps its three colours, bottom right, as above.
 - Done when (the issue's): the maintainer recognises it at 16 px on his
   own bar, light and dark.
 
 ### 7.3 Tests
 
-owl-daemon `tray::pixmap` (on purpose) writes the new pixmaps, one per
-size and per ink from its own drawing; the package's icons rebuilt from
-the 32 drawing; `shots::` of the head strip.
+owl-daemon `tray::pixmap` (on purpose) writes the tray's pixmaps from
+these SVGs, one per size and per dot, and the package's icons
+(`packaging/icons/hicolor`, the scalable one `owl.svg`); `shots::` of
+the head strip.
 
 ## 8. The Linux-only crates under a target cfg (#204)
 
