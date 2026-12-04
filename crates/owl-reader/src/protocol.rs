@@ -106,6 +106,18 @@ pub struct History {
     pub from: String,
     /// The line's chevron: the account's colour, sRGB.
     pub accent: [u8; 3],
+    /// A search's words, when the mail is the hit it opened on: found in
+    /// the history, it unfolds (section 6.3).
+    #[serde(default)]
+    pub find: Option<Find>,
+}
+
+/// A search's words as the index folds them (`owl_store::fold`): whole
+/// words, and the words a query's `*` ends.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Find {
+    pub whole: Vec<String>,
+    pub prefixes: Vec<String>,
 }
 
 /// A mail's body, as the window decoded it.

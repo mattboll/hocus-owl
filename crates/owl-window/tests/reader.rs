@@ -19,6 +19,7 @@ use owl_window::desktop::Desktop;
 use owl_window::list::{self, Opened, Spot};
 use owl_window::reader::web::{FakeWeb, Web};
 use owl_window::reader::{self, Body, Images, Key, Msg, PageEvent};
+use owl_window::search;
 use owl_window::stores::Store;
 use owl_words::{Lang, reader as words};
 use rustix::process::{Pid, Signal, kill_process};
@@ -321,7 +322,7 @@ async fn an_answer_that_is_not_an_image_is_said_not_left_grey() {
     s.w.click(words::SHOW_ONCE.get(FR));
     s.w.until("the answers fetched, none drawn, all counted", |w| {
         mail_of(w, newsletter).is_some_and(|m| {
-            matches!(&m.images, Images::Fetched { images, failed } if images.is_empty() && *failed > 0)
+            matches!(&m.images, Images::Fetched { images, failed, .. } if images.is_empty() && *failed > 0)
                 && matches!(&m.body, Body::Read { doc: Some(d), .. } if d.laid.is_some())
         })
     })
@@ -1096,19 +1097,7 @@ async fn a_reply_s_quoted_history_folds_to_one_line() {
     );
 
     // A press on the line unfolds it.
-    let line = laid.fold.unwrap().rect;
-    let (x, y) = (line.x + line.w / 2.0, line.y + line.h / 2.0);
-    let pointer = |kind| Message::Reader(Msg::Page(doc, PageEvent::Pointer { x, y, kind }));
-    s.w.update(pointer(PointerKind::Move));
-    s.w.until("the line under the pointer", move |w| {
-        w.reader().hovered().is_some_and(|(d, _)| d == doc)
-    })
-    .await;
-    s.w.update(pointer(PointerKind::Down {
-        clicks: 1,
-        extend: false,
-    }));
-    s.w.update(pointer(PointerKind::Up));
+    press_line(&mut s, doc, laid.fold.unwrap().rect).await;
     s.w.until("the history unfolded", folded(true)).await;
     let (_, laid) = laid_of(&s.w.window, message).unwrap();
     assert_eq!(
@@ -1127,6 +1116,99 @@ async fn a_reply_s_quoted_history_folds_to_one_line() {
         .await;
     let (_, laid) = laid_of(&s.w.window, message).unwrap();
     assert!(!seen(&laid).contains("Comme convenu"));
+}
+
+/// Whether mail `message` is laid out with its history `open`.
+fn history_is(w: &owl_window::Window, message: LocalId, open: bool) -> bool {
+    laid_of(w, message).is_some_and(|(_, l)| l.fold.is_some_and(|f| f.open == open))
+}
+
+/// A search whose words are only in a reply's quoted history: the hit
+/// opens with its history unfolded; folded again, it stays folded
+/// (section 6.3).
+#[tokio::test]
+async fn a_search_hit_inside_the_history_unfolds_it() {
+    let mut s = scene_quotes().await;
+    let message = s.mail("inbox-quote-01-gmail.eml");
+    let conversation = s.conversation(message).await;
+    s.w.update(Message::Search(search::Msg::Input(
+        "convenu forfait".to_owned(),
+    )));
+    s.w.update(Message::Search(search::Msg::Run));
+    s.w.until("the reply found", move |w| {
+        w.search()
+            .shown()
+            .is_some_and(|s| s.done() && s.hits().iter().any(|h| h.conversation == conversation))
+    })
+    .await;
+    let hit = s.w.window.search().shown().unwrap().hits()[0];
+    assert_eq!(hit.conversation, conversation);
+    s.w.update(Message::Search(search::Msg::Press(hit.id())));
+    s.w.until("the hit's history unfolded", move |w| {
+        history_is(w, message, true) && mail_of(w, message).is_some_and(|m| m.history_open)
+    })
+    .await;
+    let (doc, laid) = laid_of(&s.w.window, message).unwrap();
+    assert!(seen(&laid).contains("Comme convenu"));
+
+    // Folded by a press: the search's words no longer unfold it.
+    press_line(&mut s, doc, laid.fold.unwrap().rect).await;
+    s.w.until("the history folded again", move |w| {
+        history_is(w, message, false)
+    })
+    .await;
+    assert!(!mail_of(&s.w.window, message).unwrap().history_open);
+}
+
+/// A reply's own image shown once allowed; its history's only when the
+/// history unfolds (section 6.3: fewer requests).
+#[tokio::test]
+async fn a_folded_history_s_images_are_fetched_once_it_unfolds() {
+    let mut s = scene_quotes().await;
+    let message = s.mail("inbox-quote-08-images.eml");
+    s.open("inbox-quote-08-images.eml").await;
+    s.w.click(words::SHOW_ONCE.get(FR));
+    s.w.until("its own image drawn", move |w| {
+        laid_with_images(w, message) && history_is(w, message, false)
+    })
+    .await;
+    assert_eq!(s.web.asked(), ["https://plans.example.com/etage.png"]);
+
+    let (doc, laid) = laid_of(&s.w.window, message).unwrap();
+    press_line(&mut s, doc, laid.fold.unwrap().rect).await;
+    s.w.until("the history's image fetched and drawn", move |w| {
+        let both = mail_of(w, message).is_some_and(
+            |m| matches!(&m.images, Images::Fetched { images, failed: 0, .. } if images.len() == 2),
+        );
+        both && laid_of(w, message)
+            .is_some_and(|(_, l)| l.fold.is_some_and(|f| f.open) && l.remote.is_empty())
+    })
+    .await;
+    let mut asked = s.web.asked();
+    asked.sort();
+    assert_eq!(
+        asked,
+        [
+            "https://photos.example.com/chantier.png",
+            "https://plans.example.com/etage.png"
+        ]
+    );
+}
+
+/// The pointer pressed on mail `doc`'s history line, at `line`.
+async fn press_line(s: &mut Scene, doc: u64, line: owl_reader::Rect) {
+    let (x, y) = (line.x + line.w / 2.0, line.y + line.h / 2.0);
+    let pointer = |kind| Message::Reader(Msg::Page(doc, PageEvent::Pointer { x, y, kind }));
+    s.w.update(pointer(PointerKind::Move));
+    s.w.until("the line under the pointer", move |w| {
+        w.reader().hovered().is_some_and(|(d, _)| d == doc)
+    })
+    .await;
+    s.w.update(pointer(PointerKind::Down {
+        clicks: 1,
+        extend: false,
+    }));
+    s.w.update(pointer(PointerKind::Up));
 }
 
 /// The text a person sees, from the reader's subtree.

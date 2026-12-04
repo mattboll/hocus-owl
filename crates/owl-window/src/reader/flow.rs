@@ -128,6 +128,11 @@ impl Reader {
         let width = self.width;
         let (scale, theme) = (self.scale, self.theme());
         let text_says = words::text_says(self.lang, "{domain}");
+        let find = self
+            .hit
+            .as_ref()
+            .filter(|(hit, _)| *hit == message)
+            .map(|(_, find)| find.clone());
         let history = self.history_words();
         let Some(mail) = self.mail_mut(message) else {
             return;
@@ -140,6 +145,7 @@ impl Reader {
         let history = (!forwarded(&mail.read.subject)).then(|| {
             Box::new(History {
                 open: mail.history_open,
+                find,
                 ..history
             })
         });
@@ -187,6 +193,27 @@ impl Reader {
             self.send(Request::Drop { doc: old.id });
         }
         self.send(Request::Load(load));
+        // The hit's words asked once: folded again, it stays folded.
+        if self.hit.as_ref().is_some_and(|(hit, _)| *hit == message) {
+            self.hit = None;
+        }
+    }
+
+    /// The search's hit shown, with its words: its quoted history unfolds
+    /// when they are in it (smoothness.md, section 6.3). Laid out already
+    /// (another of the conversation's hits), it is laid out again.
+    pub fn hit(&mut self, hit: Option<(LocalId, owl_reader::Find)>) {
+        self.hit = hit;
+        let Some((message, _)) = &self.hit else {
+            return;
+        };
+        let message = *message;
+        if self
+            .mail(message)
+            .is_some_and(|m| matches!(&m.body, Body::Read { doc: Some(_), .. }))
+        {
+            self.reload(message);
+        }
     }
 
     /// A mail's history line pressed, or entered: unfolded, or folded
@@ -229,6 +256,7 @@ impl Reader {
             ),
             from: words::history_from(self.lang, "{name}"),
             accent: [channel(accent.r), channel(accent.g), channel(accent.b)],
+            find: None,
         }
     }
 
@@ -270,6 +298,10 @@ impl Reader {
                     && let Body::Read { doc: Some(doc), .. } = &mut mail.body
                 {
                     stale = (doc.width - width).abs() > 1.0;
+                    // Unfolded by a search's hit: it stays so.
+                    if laid.fold.is_some_and(|f| f.open) {
+                        mail.history_open = true;
+                    }
                     mail.remote = mail.remote.max(laid.remote.len());
                     doc.laid = Some(laid);
                     doc.asked.extend(first_tiles());

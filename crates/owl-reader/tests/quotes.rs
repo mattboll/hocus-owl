@@ -4,7 +4,7 @@
 use std::path::PathBuf;
 
 use accesskit::Role;
-use owl_reader::{Body, History, LaidOut};
+use owl_reader::{Body, Find, History, LaidOut};
 
 use crate::common::{Session, html, nodes, seen_text};
 
@@ -34,6 +34,7 @@ fn words(open: bool, english: bool) -> History {
         from_day: from_day.to_owned(),
         from: from.to_owned(),
         accent: [0x4a, 0x7b, 0xe0],
+        find: None,
     }
 }
 
@@ -217,4 +218,99 @@ fn a_mail_cannot_fold_itself() {
     let laid = s.load(load);
     assert_eq!(laid.fold, None);
     assert!(button(&laid).is_none());
+}
+
+/// A search's words: the history unfolds when one of them is in it, as
+/// the index folds them (accents, case, a `*`'s prefix), and stays folded
+/// when they are only in the mail's own words (section 6.3).
+#[test]
+fn a_search_hit_inside_the_history_unfolds_it() {
+    let mut s = Session::start();
+    let find = |whole: &[&str], prefixes: &[&str]| {
+        let mut history = words(false, false);
+        history.find = Some(Find {
+            whole: whole.iter().map(|w| (*w).to_owned()).collect(),
+            prefixes: prefixes.iter().map(|w| (*w).to_owned()).collect(),
+        });
+        Some(history)
+    };
+    let open = |laid: &LaidOut| laid.fold.expect("a fold").open;
+    let hit = read(
+        &mut s,
+        1,
+        "inbox-quote-01-gmail.eml",
+        find(&["convenu"], &[]),
+    );
+    assert!(open(&hit));
+    assert_eq!(
+        button(&hit),
+        Some(("Historique, 3 messages".to_owned(), Some(true)))
+    );
+    assert!(seen_text(&hit.tree).contains("Comme convenu"));
+    // "séparer" as the index folds it; "mainten*".
+    let accented = read(
+        &mut s,
+        2,
+        "inbox-quote-01-gmail.eml",
+        find(&["separer"], &[]),
+    );
+    assert!(open(&accented));
+    let prefix = read(
+        &mut s,
+        3,
+        "inbox-quote-01-gmail.eml",
+        find(&[], &["mainten"]),
+    );
+    assert!(open(&prefix));
+    // Only in his own words: the history stays folded.
+    let own = read(
+        &mut s,
+        4,
+        "inbox-quote-01-gmail.eml",
+        find(&["signer"], &[]),
+    );
+    assert!(!open(&own));
+    assert!(!seen_text(&own.tree).contains("Comme convenu"));
+}
+
+/// The remote images of a folded history are not listed for the window,
+/// which fetches only those listed: an image or an inline background
+/// there waits for the history to unfold; one the mail's own words show
+/// too is listed.
+#[test]
+fn a_folded_history_s_remote_images_wait_for_it_to_unfold() {
+    let mut s = Session::start();
+    let page = "<div dir=\"ltr\">Bonjour,<div>Le plan : \
+         <img src=\"https://plans.example/etage.png\" width=\"40\" height=\"20\"></div>\
+         <div>Gérard</div></div><div class=\"gmail_quote\">\
+         <div dir=\"ltr\" class=\"gmail_attr\">Le lun. 23 nov. 2026 à 11:42, Alex Martin \
+         &lt;alex.martin@example.com&gt; a écrit&nbsp;:<br></div>\
+         <blockquote class=\"gmail_quote\"><div>La photo du chantier \
+         <img src=\"https://photos.example/chantier.png\" width=\"40\" height=\"20\"> \
+         et le plan <img src=\"https://plans.example/etage.png\"></div>\
+         <div style=\"background-image:url(https://photos.example/fond.png)\">Alex</div>\
+         </blockquote></div>";
+    let laid = |s: &mut Session, doc: u64, open: bool| {
+        let mut load = html(doc, page);
+        load.history = Some(Box::new(words(open, false)));
+        s.load(load)
+    };
+    let folded = laid(&mut s, 1, false);
+    assert!(!folded.fold.expect("a fold").open);
+    assert_eq!(
+        folded.remote,
+        vec!["https://plans.example/etage.png".to_owned()]
+    );
+    let open = laid(&mut s, 2, true);
+    for url in [
+        "https://photos.example/chantier.png",
+        "https://photos.example/fond.png",
+        "https://plans.example/etage.png",
+    ] {
+        assert!(
+            open.remote.iter().any(|r| r == url),
+            "{url}: {:?}",
+            open.remote
+        );
+    }
 }

@@ -4559,6 +4559,7 @@ dependencies = [
  "serde_json",
  "stylo",
  "tokio",
+ "unicode-normalization",
  "unicode-segmentation",
 ]
 

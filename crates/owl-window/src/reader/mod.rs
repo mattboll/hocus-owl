@@ -174,10 +174,13 @@ pub enum Images {
     #[default]
     None,
     Fetching,
-    /// By URL as the mail wrote them; how many did not come.
+    /// By URL as the mail wrote them; how many did not come; every URL
+    /// asked of the worker, so that a layout listing more (a history
+    /// unfolded) fetches only those.
     Fetched {
         images: Vec<(String, Vec<u8>)>,
         failed: usize,
+        asked: Vec<String>,
     },
 }
 
@@ -395,6 +398,10 @@ pub struct Reader {
     /// The mail whose history line had the keyboard when it was pressed:
     /// focused again once laid out anew.
     refocus: Option<LocalId>,
+    /// The search's hit shown and its words, until it is laid out: its
+    /// quoted history unfolds when they are in it (smoothness.md, section
+    /// 6.3).
+    hit: Option<(LocalId, owl_reader::Find)>,
     scale: f32,
     width: f32,
     /// "Afficher pour ce mail", until the window closes.
@@ -439,6 +446,7 @@ impl Reader {
             scheme: Scheme::Dark,
             accent: None,
             refocus: None,
+            hit: None,
             scale: 1.0,
             width: FIRST_WIDTH,
             images_once: HashSet::new(),
@@ -656,6 +664,7 @@ impl Reader {
         self.selection = None;
         self.reveal = None;
         self.found = None;
+        self.hit = None;
     }
 
     fn scroll_to_top(&self) -> Task<Msg> {
