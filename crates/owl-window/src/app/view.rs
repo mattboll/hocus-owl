@@ -517,7 +517,8 @@ pub(super) struct BannerSaid {
 fn header<'a>(w: &'a Window, look: Look) -> Element<'a, Message> {
     let t = look.t;
     let accent = look.accent;
-    let owl = container(ui::icon(Icon::Owl, 18.0, t.on_acc))
+    // The mockup's `.logo.owl`: the 24 px owl on a 28 px tile.
+    let owl = container(ui::owl(24.0))
         .center(28)
         .style(move |_| container::Style {
             background: Some(accent.acc.into()),

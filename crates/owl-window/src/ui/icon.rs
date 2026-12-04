@@ -10,7 +10,6 @@ use iced::{Color, Element, Length};
 /// An icon of the mockup.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Icon {
-    Owl,
     Search,
     Warn,
     Info,
@@ -76,11 +75,10 @@ pub enum Icon {
     Quote,
 }
 
-const ICONS: usize = 39;
+const ICONS: usize = 38;
 
 impl Icon {
     const ALL: [Icon; ICONS] = [
-        Icon::Owl,
         Icon::Search,
         Icon::Warn,
         Icon::Info,
@@ -124,10 +122,6 @@ impl Icon {
     /// Its paths and its stroke's width, as the mockup draws it.
     fn drawing(self) -> (&'static str, f32) {
         match self {
-            Icon::Owl => (
-                r#"<path d="M5 4l3 3h8l3-3v9a7 7 0 0 1-14 0z"/><circle cx="9" cy="11" r="2.2"/><circle cx="15" cy="11" r="2.2"/><path d="M11 14.5l1 1.2 1-1.2"/>"#,
-                1.7,
-            ),
             Icon::Search => (
                 r#"<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/>"#,
                 1.7,
@@ -285,5 +279,44 @@ pub fn icon<'a, Message: 'a>(icon: Icon, size: f32, color: Color) -> Element<'a,
         .width(Length::Fixed(size))
         .height(Length::Fixed(size))
         .style(move |_, _| svg::Style { color: Some(color) })
+        .into()
+}
+
+/// The owl's drawings (smoothness.md, section 7): each small size its own,
+/// on its own pixel grid, then the big one, from 48 px.
+const OWLS: [(f32, &[u8]); 5] = [
+    (16.0, include_bytes!("../../../../mockups/icons/owl-16.svg")),
+    (22.0, include_bytes!("../../../../mockups/icons/owl-22.svg")),
+    (24.0, include_bytes!("../../../../mockups/icons/owl-24.svg")),
+    (32.0, include_bytes!("../../../../mockups/icons/owl-32.svg")),
+    (48.0, include_bytes!("../../../../mockups/icons/owl.svg")),
+];
+
+/// The owl at `size` px, rounded as [`icon`] is, in its own colours on its
+/// navy tile: from 48 px the big drawing; below, the nearest size's,
+/// scaled; never the big one reduced.
+pub fn owl<'a, Message: 'a>(size: f32) -> Element<'a, Message> {
+    static HANDLES: OnceLock<Vec<svg::Handle>> = OnceLock::new();
+    let handles = HANDLES.get_or_init(|| {
+        OWLS.iter()
+            .map(|(_, bytes)| svg::Handle::from_memory(*bytes))
+            .collect()
+    });
+    let size = size.round();
+    let big = OWLS.len() - 1;
+    let at = if size >= OWLS[big].0 {
+        big
+    } else {
+        (0..big)
+            .min_by(|&a, &b| {
+                (OWLS[a].0 - size)
+                    .abs()
+                    .total_cmp(&(OWLS[b].0 - size).abs())
+            })
+            .unwrap_or(0)
+    };
+    svg(handles[at].clone())
+        .width(Length::Fixed(size))
+        .height(Length::Fixed(size))
         .into()
 }

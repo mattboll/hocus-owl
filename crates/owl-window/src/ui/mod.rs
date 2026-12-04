@@ -75,7 +75,7 @@ pub use empty::empty;
 pub use facts::{fact, facts};
 pub use field::{area, field, labelled};
 pub use fold::{fold_end, fold_head, fold_mail};
-pub use icon::{Icon, icon};
+pub use icon::{Icon, icon, owl};
 pub use line::line;
 pub use link::link;
 pub use message_head::message_head;
