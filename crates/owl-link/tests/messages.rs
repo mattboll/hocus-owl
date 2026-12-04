@@ -461,6 +461,7 @@ fn every_server_line_reads_back() {
         ServerLine::Event(Event::Show {
             account: None,
             conversation: None,
+            message: None,
             activation_token: None,
             sheet: None,
             place: None,
@@ -470,6 +471,7 @@ fn every_server_line_reads_back() {
         ServerLine::Event(Event::Show {
             account: Some(account("travail")),
             conversation: Some(ConversationId::Thread(ThreadId(1832))),
+            message: None,
             activation_token: Some("gnome-shell/hocus-owl/2-12345_TIME0".to_owned()),
             sheet: None,
             place: None,
@@ -534,6 +536,7 @@ fn the_window_s_state_and_show_lines_read() {
         Ok(Some(ServerLine::Event(Event::Show {
             account: Some(account("travail")),
             conversation: None,
+            message: None,
             activation_token: None,
             sheet: None,
             place: None,
@@ -548,6 +551,7 @@ fn the_window_s_state_and_show_lines_read() {
         Ok(Some(ServerLine::Event(Event::Show {
             account: Some(account("travail")),
             conversation: Some(ConversationId::Thread(ThreadId(1832))),
+            message: None,
             activation_token: Some("x-1".to_owned()),
             sheet: None,
             place: None,
@@ -562,6 +566,7 @@ fn the_window_s_state_and_show_lines_read() {
         Ok(Some(ServerLine::Event(Event::Show {
             account: Some(account("perso")),
             conversation: None,
+            message: None,
             activation_token: None,
             sheet: Some(ShowSheet::Reconnect),
             place: None,
@@ -572,6 +577,7 @@ fn the_window_s_state_and_show_lines_read() {
     let stuck = Event::Show {
         account: Some(account("travail")),
         conversation: None,
+        message: None,
         activation_token: None,
         sheet: None,
         place: Some(ShowPlace::Outbox),

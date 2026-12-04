@@ -63,6 +63,7 @@ fn show(mailto: &str) -> Message {
     Message::Link(LinkEvent::Event(Box::new(Event::Show {
         account: None,
         conversation: None,
+        message: None,
         activation_token: None,
         sheet: None,
         place: None,

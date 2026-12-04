@@ -286,6 +286,24 @@ pub(crate) fn conversation(bench: &Bench, account: &str, n: u32) -> Conversation
     ConversationId::from_key(key)
 }
 
+/// The world's mail `n`'s local id: what a click on its notification
+/// opens the page on.
+pub(crate) fn local_id(bench: &Bench, account: &str, n: u32) -> owl_types::LocalId {
+    owl_types::LocalId(
+        rusqlite::Connection::open_with_flags(
+            bench.store_dir(account).join(owl_store::DATABASE),
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+        )
+        .unwrap()
+        .query_row(
+            "SELECT id FROM messages WHERE message_id LIKE ?1",
+            [format!("%devis-{n}@lenoir.example%")],
+            |r| r.get(0),
+        )
+        .unwrap(),
+    )
+}
+
 /// The account's journal: each record's kind, state and label.
 pub(crate) fn journal(
     bench: &Bench,
@@ -758,7 +776,11 @@ async fn a_click_opens_the_conversation_with_the_compositor_s_token() {
     server.click(first.id, "token-1").await;
     assert_eq!(
         started(&log).await,
-        format!("started --account travail --conversation {first_conversation} token=token-1\n")
+        format!(
+            "started --account travail --conversation {first_conversation} --message {} \
+             token=token-1\n",
+            local_id(&bench, "travail", 1).0
+        )
     );
     server.closes(&daemon, first.id).await;
 
@@ -781,6 +803,7 @@ async fn a_click_opens_the_conversation_with_the_compositor_s_token() {
         Event::Show {
             account: Some(id("travail")),
             conversation: Some(conversation(&bench, "travail", 2)),
+            message: Some(local_id(&bench, "travail", 2)),
             activation_token: Some("token-2".to_owned()),
             sheet: None,
             place: None,
@@ -907,8 +930,9 @@ async fn an_upgrade_closes_none_and_a_click_after_acts_in_the_new_process() {
     assert_eq!(
         started(&log).await,
         format!(
-            "started --account travail --conversation {} token=token-1\n",
-            conversation(&bench, "travail", 1)
+            "started --account travail --conversation {} --message {} token=token-1\n",
+            conversation(&bench, "travail", 1),
+            local_id(&bench, "travail", 1).0
         )
     );
     server.closes(&daemon, first.id).await;

@@ -23,7 +23,7 @@ use std::sync::Arc;
 use iced::{Size, Subscription, Task};
 use owl_config::Paths;
 use owl_link::{AccountRights, Client, Problem, ReportAnswer, Request, ShowSheet, SyncStatus};
-use owl_types::{AccountId, AgentsRead, ConversationId, DraftId, OutboxId};
+use owl_types::{AccountId, AgentsRead, ConversationId, DraftId, LocalId, OutboxId};
 use owl_words::{Lang, window};
 
 use crate::a11y;
@@ -87,6 +87,9 @@ pub struct Restart {
     pub place: Option<Place>,
     /// `--draft`: the composer reopened on it.
     pub draft: Option<DraftId>,
+    /// `--message ID`: the mail of `--conversation` a notification told
+    /// of, the page opened on it.
+    pub message: Option<LocalId>,
     /// `--sheet reconnect`: the account's reconnecting sheet.
     pub sheet: Option<ShowSheet>,
     /// `--outbox ID`: the entry whose bar comes first.
@@ -270,7 +273,7 @@ pub struct Window {
     /// What `window_state` last said, while the link is up.
     told: Option<Told>,
     /// A conversation to open once its account's store is (`--conversation`).
-    reveal: Option<(AccountId, ConversationId)>,
+    reveal: Option<(AccountId, ConversationId, Option<LocalId>)>,
     /// The focus `--account`'s start was given, for the window once open.
     activation_token: Option<String>,
     /// The window's size, as last told.
@@ -328,7 +331,11 @@ impl Window {
             agents_on: true,
             states: HashMap::new(),
             stores: HashMap::new(),
-            reveal: boot.account.clone().zip(boot.conversation),
+            reveal: boot
+                .account
+                .clone()
+                .zip(boot.conversation)
+                .map(|(a, c)| (a, c, boot.restart.message)),
             current: boot.account,
             asked: None,
             search: Search::new(boot.clock),
@@ -596,8 +603,8 @@ impl Window {
                 let counted = self.recount(&account);
                 if current {
                     let revealed = match self.reveal.take() {
-                        Some((a, conversation)) if a == account => {
-                            self.reveal_conversation(account, conversation)
+                        Some((a, conversation, message)) if a == account => {
+                            self.reveal_conversation(account, conversation, message)
                         }
                         other => {
                             self.reveal = other;
@@ -951,27 +958,35 @@ impl Window {
     }
 
     /// `conversation` of `account` opened in the reader, as a click on a
-    /// notification asks: its newest message read from the store first.
+    /// notification asks: on `message`, the mail it told of, when the
+    /// conversation still has it; else its newest, read from the store
+    /// first, the page opening on the mail to read.
     pub(super) fn reveal_conversation(
         &self,
         account: AccountId,
         conversation: ConversationId,
+        message: Option<LocalId>,
     ) -> Task<Message> {
         let Some(store) = self.store(&account).cloned() else {
             return Task::none();
         };
         Task::perform(
             async move {
-                let newest = store
+                let messages = store
                     .try_read(move |r| r.conversation_for(conversation, &owl_store::Audience::User))
                     .await
                     .ok()
                     .flatten()
-                    .and_then(|c| c.messages.last().map(|m| m.id));
-                newest.map(|message| list::Opened {
-                    conversation,
-                    message,
-                })
+                    .map(|c| c.messages)
+                    .unwrap_or_default();
+                let named = message.filter(|n| messages.iter().any(|m| m.id == *n));
+                named
+                    .or_else(|| messages.last().map(|m| m.id))
+                    .map(|chosen| list::Opened {
+                        conversation,
+                        message: chosen,
+                        named: named.is_some(),
+                    })
             },
             move |opened| Message::Reveal(account.clone(), opened),
         )

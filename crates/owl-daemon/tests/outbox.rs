@@ -638,6 +638,7 @@ async fn a_window_on_the_account_holds_it_back_and_a_click_shows_the_entry() {
         Event::Show {
             account: Some(id("travail")),
             conversation: None,
+            message: None,
             activation_token: Some("token-3".to_owned()),
             sheet: None,
             place: Some(ShowPlace::Outbox),
