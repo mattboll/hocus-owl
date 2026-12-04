@@ -11,10 +11,10 @@
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
-use anyrender::{PaintScene as _, render_to_buffer};
+use anyrender::{AntiAliasing, PaintScene as _, render_to_buffer};
 use anyrender_vello_cpu::VelloCpuImageRenderer;
 use base64::Engine as _;
-use blitz_dom::{BaseDocument, DocumentConfig, FontContext, Point};
+use blitz_dom::{BaseDocument, CopyStyleGetters as _, DocumentConfig, FontContext, Point};
 use blitz_html::HtmlDocument;
 use blitz_paint::paint_scene;
 use blitz_traits::net::{Bytes, NetHandler, NetProvider, Request};
@@ -331,11 +331,19 @@ impl Doc {
                     background,
                     None,
                     &Rect::new(0.0, 0.0, f64::from(w_dev), f64::from(h_dev)),
+                    AntiAliasing::Enabled,
                 );
                 paint_scene(scene, doc, dpr, w_dev, h_dev, 0, 0);
                 let stroke = Stroke::new(2.0 * f64::from(scale));
                 for r in &ring {
-                    scene.stroke(&stroke, Affine::IDENTITY, FOCUS, None, r);
+                    scene.stroke(
+                        &stroke,
+                        Affine::IDENTITY,
+                        FOCUS,
+                        None,
+                        r,
+                        AntiAliasing::Enabled,
+                    );
                 }
             },
             w_dev,

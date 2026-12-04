@@ -102,6 +102,67 @@ fn a_click_on_a_links_spot_gives_its_target_and_a_drag_its_text() {
     assert!(selected.len() > 12, "{selected:?}");
 }
 
+/// A Google Calendar invitation (#196): its footer's links are in an
+/// inline block, in a cell with `font-size:0` and a top padding. Blitz
+/// 0.3.0-beta.4 hit such boxes one padding below where it painted them:
+/// a click on the link's words missed it.
+#[test]
+fn a_click_on_a_links_painted_words_gives_that_link() {
+    let mut session = Session::start();
+    let laid_out = session.load(html(1, &fixture("calendar-invitation.html")));
+    let tiles = session.paint_all(&laid_out);
+    // The invitation's link blue, #1a73e8, and its anti-aliased edges.
+    let blue = |x: usize, y: usize| -> bool {
+        let Some(tile) = tiles.get(y / 512) else {
+            return false;
+        };
+        let (w, row) = (tile.w as usize, y % 512);
+        if x >= w || row >= tile.h as usize {
+            return false;
+        }
+        let i = (row * w + x) * 4;
+        let (r, b) = (tile.rgba[i], tile.rgba[i + 2]);
+        b > 150 && r < 150 && b - r > 60
+    };
+    for words in [
+        "Afficher tous les détails de l'événement",
+        "En savoir plus",
+        "refusez cet événement",
+    ] {
+        let index = laid_out
+            .links
+            .iter()
+            .position(|l| l.text == words)
+            .unwrap_or_else(|| panic!("{words}: {:?}", laid_out.links));
+        let rect = session
+            .ask(Request::FocusLink { doc: 1, index })
+            .into_iter()
+            .find_map(|e| match e {
+                Event::Hover { rect: Some(r), .. } => Some(r),
+                _ => None,
+            })
+            .expect("the link's box");
+        // Its painted words, in the tiles painted before the focus ring.
+        let painted: Vec<(usize, usize)> = (rect.y as usize..(rect.y + rect.h) as usize)
+            .flat_map(|y| (rect.x as usize..(rect.x + rect.w) as usize).map(move |x| (x, y)))
+            .filter(|&(x, y)| blue(x, y))
+            .collect();
+        assert!(painted.len() > 20, "{words}: {} blue pixels", painted.len());
+        let (x, y) = painted[painted.len() / 2];
+        let hovered: Vec<Option<usize>> = click(&mut session, 1, x as f32 + 0.5, y as f32 + 0.5)
+            .into_iter()
+            .filter_map(|e| match e {
+                Event::Hover { link, .. } => Some(link),
+                _ => None,
+            })
+            .collect();
+        assert!(
+            hovered.contains(&Some(index)),
+            "{words} at ({x}, {y}): {hovered:?}"
+        );
+    }
+}
+
 #[test]
 fn hidden_text_is_counted_and_never_shown() {
     let mut session = Session::start();
