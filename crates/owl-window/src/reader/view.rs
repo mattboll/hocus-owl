@@ -799,6 +799,7 @@ impl Reader {
                 .on_link(on_link)
                 .reveal(reveal)
                 .rim(t.ctlrim)
+                .double_click(self.double_click)
                 .into()
             }
         }

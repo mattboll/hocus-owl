@@ -129,6 +129,8 @@ pub enum Message {
     Scheme(Scheme),
     /// The desktop's reduced motion, on or off (opening.md, section 6.2).
     Motion(bool),
+    /// The desktop's double-click time, for the reader's clicks.
+    DoubleClick(std::time::Duration),
     /// A frame is drawn while something moves.
     Frame(std::time::Instant),
     Opened(AccountId, Result<Store, StoreFailure>),
@@ -489,6 +491,7 @@ impl Window {
                 |setting| match setting {
                     portal::Setting::Scheme(scheme) => Message::Scheme(scheme),
                     portal::Setting::Reduced(reduced) => Message::Motion(reduced),
+                    portal::Setting::DoubleClick(time) => Message::DoubleClick(time),
                 },
             ),
             self.sheets.subscription(self.still()),
@@ -577,6 +580,10 @@ impl Window {
             }
             Message::Motion(reduced) => {
                 self.set_reduced(reduced);
+                Task::none()
+            }
+            Message::DoubleClick(time) => {
+                self.reader.set_double_click(time);
                 Task::none()
             }
             Message::Frame(_) => self.frame(),

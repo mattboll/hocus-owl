@@ -11,6 +11,12 @@ use owl_reader::{Body, ErrorCode, Event, LaidOut, Load, Reader, Request, Theme, 
 /// a request's events.
 const BARRIER: u64 = u64::MAX;
 
+/// A single press, Shift up.
+pub const DOWN: owl_reader::PointerKind = owl_reader::PointerKind::Down {
+    clicks: 1,
+    extend: false,
+};
+
 pub fn fixture(name: &str) -> String {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("tests/fixtures")

@@ -45,8 +45,9 @@ pub enum Request {
     Load(Load),
     /// The tiles covering `y..y + height`.
     Paint { doc: u64, y: f32, height: f32 },
-    /// The pointer over the page: a link under it (`hover`), a drag
-    /// selecting (new tiles, then `selection` when it ends).
+    /// The pointer over the page: a link under it (`hover`), a drag or a
+    /// double or triple click selecting (new tiles, then `selection` when
+    /// the button is released).
     Pointer {
         doc: u64,
         x: f32,
@@ -104,7 +105,14 @@ pub enum Theme {
 #[serde(rename_all = "snake_case")]
 pub enum PointerKind {
     Move,
-    Down,
+    /// A press of the main button: `clicks` counts the presses in a row
+    /// (1, a place; 2, a word; 3 or more, a block), as the desktop's
+    /// double-click time and distance count them; `extend`, Shift held:
+    /// what is selected grows to here.
+    Down {
+        clicks: u8,
+        extend: bool,
+    },
     Up,
     Leave,
 }
@@ -125,7 +133,9 @@ pub enum Event {
         link: Option<usize>,
         rect: Option<Rect>,
     },
-    /// A drag's text, at its end.
+    /// What is selected, when the button is released after a drag, a
+    /// double or triple click or a Shift+click; empty when a click
+    /// cleared it.
     Selection {
         doc: u64,
         text: String,
@@ -600,7 +610,10 @@ mod tests {
             doc: 7,
             x: 1.5,
             y: 2.0,
-            kind: PointerKind::Down,
+            kind: PointerKind::Down {
+                clicks: 2,
+                extend: true,
+            },
         });
         round_trip_request(Request::Drop { doc: 7 });
         let tile = Event::Tile(Tile {

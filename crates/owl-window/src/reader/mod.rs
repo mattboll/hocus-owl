@@ -55,6 +55,8 @@ pub const TILES_BYTES: usize = 64 << 20;
 const FIRST_PAINT: f32 = 2.0 * owl_reader::protocol::TILE_HEIGHT as f32;
 /// A press and release this close is a click, not a drag.
 const CLICK_SLOP: f32 = 4.0;
+/// The double-click time until the desktop says its own: GNOME's default.
+pub const DOUBLE_CLICK: std::time::Duration = std::time::Duration::from_millis(400);
 /// The body's width before the pane says it: a 1280 px window's.
 const FIRST_WIDTH: f32 = 555.0;
 
@@ -382,6 +384,11 @@ pub struct Reader {
     found: Option<Excerpt>,
     /// The signatures it draws beside the mails.
     asides: aside::Asides,
+    /// The desktop's double-click time.
+    double_click: std::time::Duration,
+    /// The last message whose head was pressed, and when: a double click
+    /// on a folded one opens it, the second press does not fold it again.
+    toggled: Option<(LocalId, std::time::Instant)>,
 }
 
 /// What the reader needs of the window when it changes.
@@ -414,6 +421,8 @@ impl Reader {
             tiles_bytes: 0,
             found: None,
             asides: aside::Asides::default(),
+            double_click: DOUBLE_CLICK,
+            toggled: None,
         }
     }
 
@@ -495,6 +504,11 @@ impl Reader {
             self.width = body;
             self.reload_all();
         }
+    }
+
+    /// The desktop's double-click time, as its settings say.
+    pub fn set_double_click(&mut self, time: std::time::Duration) {
+        self.double_click = time;
     }
 
     pub fn set_scheme(&mut self, scheme: Scheme) -> Task<Msg> {
@@ -776,6 +790,14 @@ impl Reader {
             }
             Msg::Page(doc, event) => self.page(doc, event),
             Msg::Toggle(message) => {
+                let now = std::time::Instant::now();
+                let again = self.toggled.is_some_and(|(m, at)| {
+                    m == message && now.saturating_duration_since(at) <= self.double_click
+                });
+                self.toggled = Some((message, now));
+                if again {
+                    return Task::none();
+                }
                 let open = self.mail(message).is_some_and(|m| m.open);
                 if open {
                     if let Some(mail) = self.mail_mut(message) {

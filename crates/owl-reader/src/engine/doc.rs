@@ -24,6 +24,7 @@ use peniko::kurbo::{Affine, Rect, Stroke};
 use peniko::{Color, Fill};
 
 use super::inspect::{Inspection, Numbering, inspect};
+use super::select::{self, Place, Span, Unit};
 use crate::protocol::{self, DESIGN, MEASURE, TILE_HEIGHT, Theme};
 
 /// Where relative URLs resolve: nowhere our provider answers.
@@ -70,8 +71,26 @@ impl NetProvider for LocalOnly {
 #[derive(Clone, Copy, PartialEq)]
 enum Pointer {
     Up,
-    Pressed { x: f32, y: f32 },
-    Dragging { x: f32, y: f32 },
+    /// Pressed once: a drag begins past the slop.
+    Pressed {
+        x: f32,
+        y: f32,
+    },
+    /// Selecting by `unit` from what the press selected: a drag, a double
+    /// or triple click, a Shift+click.
+    Selecting {
+        unit: Unit,
+        anchor: Span,
+    },
+}
+
+/// Where a point falls in the text: the box holding the lines, the point
+/// in its content box (CSS pixels), the place between characters nearest.
+struct Spot {
+    root: NodeId,
+    x: f32,
+    y: f32,
+    caret: usize,
 }
 
 pub struct Doc {
@@ -88,6 +107,9 @@ pub struct Doc {
     focus: Option<usize>,
     hover: Option<usize>,
     pointer: Pointer,
+    /// What the last press selected, and by what unit: where Shift+click
+    /// grows the selection from.
+    anchor: Option<(Unit, Span)>,
     /// The selection's vertical extent, logical pixels.
     selected: Option<(f32, f32)>,
     /// The boxes holding visible text and their border boxes, CSS pixels.
@@ -278,6 +300,7 @@ impl Doc {
             focus: None,
             hover: None,
             pointer: Pointer::Up,
+            anchor: None,
             selected: None,
             text_boxes,
             sent: BTreeSet::new(),
@@ -422,14 +445,26 @@ impl Doc {
         }
     }
 
-    /// The place in the text under a point, in logical pixels; off the
-    /// text (a margin, a cell's padding, between paragraphs), the nearest
-    /// place in the nearest box of visible text, as a browser does: a drag
-    /// begun beside the words selects them.
-    fn text_at(&self, x: f32, y: f32) -> Option<(NodeId, usize)> {
+    /// Where a point falls in the text, in logical pixels; off the text (a
+    /// margin, a cell's padding, between paragraphs), the nearest place in
+    /// the nearest box of visible text, as a browser does: a drag begun
+    /// beside the words selects them.
+    fn spot(&self, x: f32, y: f32) -> Option<Spot> {
         let (x, y) = (x / self.zoom, y / self.zoom);
-        if let Some(found) = self.html.find_text_position(x, y) {
-            return Some(found);
+        // As Blitz's `find_text_position`, the point kept.
+        if let Some(hit) = self.html.hit(x, y)
+            && let Some(root) = self
+                .html
+                .get_node(hit.node_id)
+                .and_then(|n| n.inline_root_ancestor())
+            && let Some(caret) = root.text_offset_at_point(hit.x, hit.y)
+        {
+            return Some(Spot {
+                root: root.id,
+                x: hit.x,
+                y: hit.y,
+                caret,
+            });
         }
         let away = |r: &Rect| {
             let (px, py) = (f64::from(x), f64::from(y));
@@ -446,21 +481,85 @@ impl Doc {
         let layout = node.final_layout();
         let left = r.x0 as f32 + layout.border.left + layout.padding.left;
         let top = r.y0 as f32 + layout.border.top + layout.padding.top;
-        let offset = node.text_offset_at_point(x - left, y - top)?;
-        Some((*id, offset))
+        let (x, y) = (x - left, y - top);
+        let caret = node.text_offset_at_point(x, y)?;
+        Some(Spot {
+            root: *id,
+            x,
+            y,
+            caret,
+        })
     }
 
-    /// Selects from the press to the pointer, and repaints what changed.
-    fn select(&mut self, from: (f32, f32), to: (f32, f32)) -> Vec<protocol::Tile> {
-        let anchor = self.text_at(from.0, from.1);
-        let focus = self.text_at(to.0, to.1);
-        if let (Some((an, ao)), Some((fnode, fo))) = (anchor, focus) {
-            self.html.set_text_selection(an, ao, fnode, fo);
+    /// The text of a box holding lines.
+    fn text_of(&self, root: NodeId) -> Option<&str> {
+        let data = self.html.get_node(root)?.element_data()?;
+        Some(data.inline_layout_data.as_ref()?.text.as_str())
+    }
+
+    /// The first byte of the character under a spot: a double click on a
+    /// word's last letter takes that word, whichever half of it is hit.
+    fn under(&self, spot: &Spot) -> Option<usize> {
+        let data = self.html.get_node(spot.root)?.element_data()?;
+        let lines = data.inline_layout_data.as_ref()?;
+        let scale = lines.layout.scale();
+        let y = spot.y - lines.block_offset;
+        let (cluster, _) = parley::Cluster::from_point(&lines.layout, spot.x * scale, y * scale)?;
+        Some(cluster.text_range().start)
+    }
+
+    /// What a press at a point selects by `unit`: the place; the word
+    /// under it, else the place (punctuation alone is no word); the
+    /// block's whole text.
+    fn span_at(&self, unit: Unit, x: f32, y: f32) -> Option<Span> {
+        let spot = self.spot(x, y)?;
+        let place = Span::at((spot.root, spot.caret));
+        Some(match unit {
+            Unit::Place => place,
+            Unit::Word => {
+                let text = self.text_of(spot.root)?;
+                self.under(&spot)
+                    .and_then(|at| select::word(text, at))
+                    .map_or(place, |w| Span {
+                        start: (spot.root, w.start),
+                        end: (spot.root, w.end),
+                    })
+            }
+            Unit::Block => Span {
+                start: (spot.root, 0),
+                end: (spot.root, self.text_of(spot.root)?.len()),
+            },
+        })
+    }
+
+    /// Whether place `a` comes before place `b`, in reading order.
+    fn before(&self, a: Place, b: Place) -> bool {
+        if a.0 == b.0 {
+            return a.1 < b.1;
         }
+        let order = |id: NodeId| self.text_boxes.iter().position(|(n, _)| *n == id);
+        match (order(a.0), order(b.0)) {
+            (Some(i), Some(j)) => i < j,
+            _ => a.0 < b.0,
+        }
+    }
+
+    /// Selects from `from` to `to`, and repaints what changed.
+    fn show(&mut self, from: Place, to: Place) -> Vec<protocol::Tile> {
+        self.html.set_text_selection(from.0, from.1, to.0, to.1);
         let now = self.selection_extent();
         let changed = Self::union(self.selected, now);
         self.selected = now;
         self.repaint(changed)
+    }
+
+    /// Grows what `anchor` selected, by `unit`, to the pointer.
+    fn grow(&mut self, unit: Unit, anchor: Span, x: f32, y: f32) -> Vec<protocol::Tile> {
+        let Some(here) = self.span_at(unit, x, y) else {
+            return Vec::new();
+        };
+        let (from, to) = Span::grown(anchor, here, |a, b| self.before(a, b));
+        self.show(from, to)
     }
 
     fn clear_selection(&mut self) -> Vec<protocol::Tile> {
@@ -472,8 +571,45 @@ impl Doc {
         self.repaint(was)
     }
 
-    /// A pointer event: the hover's link when it changes, a drag's tiles,
-    /// and its text at the end.
+    fn selection_event(&self) -> protocol::Event {
+        protocol::Event::Selection {
+            doc: self.id,
+            text: self.html.get_selected_text().unwrap_or_default(),
+        }
+    }
+
+    /// A press: one click clears the selection (said, when there was one)
+    /// and a drag may follow; two select the word, three the block. Shift
+    /// grows what is selected to here, by the last press's unit.
+    fn press(&mut self, x: f32, y: f32, clicks: u8, extend: bool) -> Vec<protocol::Event> {
+        let tile = |tiles: Vec<protocol::Tile>| tiles.into_iter().map(protocol::Event::Tile);
+        if extend && let Some((unit, anchor)) = self.anchor {
+            self.pointer = Pointer::Selecting { unit, anchor };
+            return tile(self.grow(unit, anchor, x, y)).collect();
+        }
+        let unit = Unit::of_clicks(clicks);
+        let span = self.span_at(unit, x, y);
+        self.anchor = span.map(|s| (unit, s));
+        match (unit, span) {
+            (Unit::Word | Unit::Block, Some(anchor)) => {
+                self.pointer = Pointer::Selecting { unit, anchor };
+                tile(self.show(anchor.start, anchor.end)).collect()
+            }
+            _ => {
+                self.pointer = Pointer::Pressed { x, y };
+                let had = self.html.has_text_selection();
+                let mut events: Vec<protocol::Event> = tile(self.clear_selection()).collect();
+                // The window forgets it too: Ctrl+C copies nothing stale.
+                if had {
+                    events.push(self.selection_event());
+                }
+                events
+            }
+        }
+    }
+
+    /// A pointer event: the hover's link when it changes, a selection's
+    /// tiles, and its text when the button is released.
     pub fn pointer(&mut self, x: f32, y: f32, kind: protocol::PointerKind) -> Vec<protocol::Event> {
         use protocol::PointerKind as Kind;
         let mut events = Vec::new();
@@ -490,25 +626,27 @@ impl Doc {
             });
         }
         let tiles = match (kind, self.pointer) {
-            (Kind::Down, _) => {
-                self.pointer = Pointer::Pressed { x, y };
-                self.clear_selection()
+            (Kind::Down { clicks, extend }, _) => {
+                events.extend(self.press(x, y, clicks, extend));
+                return events;
             }
             (Kind::Move, Pointer::Pressed { x: px, y: py })
                 if (x - px).abs() + (y - py).abs() >= DRAG_SLOP =>
             {
-                self.pointer = Pointer::Dragging { x: px, y: py };
-                self.select((px, py), (x, y))
+                match self.anchor {
+                    Some((unit, anchor)) => {
+                        self.pointer = Pointer::Selecting { unit, anchor };
+                        self.grow(unit, anchor, x, y)
+                    }
+                    None => Vec::new(),
+                }
             }
-            (Kind::Move, Pointer::Dragging { x: px, y: py }) => self.select((px, py), (x, y)),
-            (Kind::Up, Pointer::Dragging { x: px, y: py }) => {
-                let tiles = self.select((px, py), (x, y));
+            (Kind::Move, Pointer::Selecting { unit, anchor }) => self.grow(unit, anchor, x, y),
+            (Kind::Up, Pointer::Selecting { unit, anchor }) => {
+                let tiles = self.grow(unit, anchor, x, y);
                 self.pointer = Pointer::Up;
                 events.extend(tiles.into_iter().map(protocol::Event::Tile));
-                events.push(protocol::Event::Selection {
-                    doc: self.id,
-                    text: self.html.get_selected_text().unwrap_or_default(),
-                });
+                events.push(self.selection_event());
                 return events;
             }
             (Kind::Up | Kind::Leave, _) => {
