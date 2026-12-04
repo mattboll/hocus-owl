@@ -103,17 +103,14 @@ impl ChangeKind {
             ChangeKind::Whole | ChangeKind::Attachment => Moved::CONTENT,
             // Stored, gone, back, or labels changed: either.
             ChangeKind::Message => Moved::ROWS.and(Moved::FLAGS),
-            ChangeKind::Damaged
-            | ChangeKind::Thread
-            | ChangeKind::Place
-            | ChangeKind::Erased
-            | ChangeKind::Draft
-            | ChangeKind::Outbox => Moved::ROWS,
+            ChangeKind::Damaged | ChangeKind::Thread | ChangeKind::Place => Moved::ROWS,
+            ChangeKind::Erased | ChangeKind::Draft | ChangeKind::Outbox => Moved::ROWS.prompt(),
             // A gesture archives as well as it marks read.
             ChangeKind::Gesture | ChangeKind::Cancelled | ChangeKind::Settled => {
-                Moved::ROWS.and(Moved::FLAGS)
+                Moved::ROWS.and(Moved::FLAGS).prompt()
             }
-            ChangeKind::Apart => Moved::FLAGS,
+            // Set apart by hand, mostly.
+            ChangeKind::Apart => Moved::FLAGS.prompt(),
             ChangeKind::Facts => Moved::ROWS.and(Moved::FLAGS),
         }
     }
@@ -122,11 +119,15 @@ impl ChangeKind {
 /// What changes moved, as readers follow them: `rows` (a message added,
 /// removed, or moved between lists), `flags` (read, important, labels,
 /// set apart), `content` (bodies, attachments' texts, index entries).
+/// `prompt`: among them, something a person waits to see (a new mail, a
+/// gesture's result, an undo, a draft, the outbox), which never waits for
+/// the pace a copy sets.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Moved {
     pub rows: bool,
     pub flags: bool,
     pub content: bool,
+    pub prompt: bool,
 }
 
 impl Moved {
@@ -134,21 +135,25 @@ impl Moved {
         rows: true,
         flags: false,
         content: false,
+        prompt: false,
     };
     pub const FLAGS: Moved = Moved {
         rows: false,
         flags: true,
         content: false,
+        prompt: false,
     };
     pub const CONTENT: Moved = Moved {
         rows: false,
         flags: false,
         content: true,
+        prompt: false,
     };
     pub const ALL: Moved = Moved {
         rows: true,
         flags: true,
         content: true,
+        prompt: true,
     };
 
     #[must_use]
@@ -157,6 +162,16 @@ impl Moved {
             rows: self.rows || other.rows,
             flags: self.flags || other.flags,
             content: self.content || other.content,
+            prompt: self.prompt || other.prompt,
+        }
+    }
+
+    /// The same, as something a person waits to see.
+    #[must_use]
+    pub fn prompt(self) -> Moved {
+        Moved {
+            prompt: true,
+            ..self
         }
     }
 
@@ -166,24 +181,29 @@ impl Moved {
     }
 }
 
-/// What the feed's entries after `after` moved, together.
+/// What the feed's entries after `after` moved, together. A message
+/// stored is `prompt` when it came as new mail (it has an `arrived_at`),
+/// not by the copy.
 pub(crate) fn moved_since(db: &Connection, after: i64) -> Result<Moved, StoreError> {
     let mut statement = db
-        .prepare_cached("SELECT DISTINCT what FROM changes WHERE seq > ?1")
+        .prepare_cached(
+            "SELECT DISTINCT c.what, m.arrived_at IS NOT NULL
+             FROM changes c LEFT JOIN messages m ON c.what = 'message' AND m.id = c.message
+             WHERE c.seq > ?1",
+        )
         .map_err(StoreError::sqlite("reading the change feed"))?;
-    let kinds: Vec<String> = statement
-        .query_map(params![after], |r| r.get(0))
+    let kinds: Vec<(String, bool)> = statement
+        .query_map(params![after], |r| Ok((r.get(0)?, r.get(1)?)))
         .and_then(|rows| rows.collect())
         .map_err(StoreError::sqlite("reading the change feed"))?;
     let mut moved = Moved::default();
-    for what in kinds {
+    for (what, arrived) in kinds {
         // A kind this program does not know: whatever it moved.
-        moved = moved.and(
-            ChangeKind::ALL
-                .into_iter()
-                .find(|k| k.as_str() == what)
-                .map_or(Moved::ALL, ChangeKind::moved),
-        );
+        let kind = ChangeKind::ALL
+            .into_iter()
+            .find(|k| k.as_str() == what)
+            .map_or(Moved::ALL, ChangeKind::moved);
+        moved = moved.and(if arrived { kind.prompt() } else { kind });
     }
     Ok(moved)
 }

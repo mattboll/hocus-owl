@@ -748,11 +748,12 @@ async fn marked_on_the_server(
     }
 }
 
-/// While the copy brings bodies, `changed` for them alone comes once a
-/// second at most, each saying what moved; a mail appended meanwhile is
-/// `rows`, told without waiting for the pace (smoothness.md, section 1.3).
+/// While the copy lists headers, its `changed` come once a second at
+/// most; while it brings bodies, those for them alone do, each saying what
+/// moved; a mail appended meanwhile is `rows`, told without waiting for
+/// the pace (smoothness.md, section 1.3).
 #[tokio::test]
-async fn changed_is_paced_while_the_copy_brings_bodies() {
+async fn changed_is_paced_while_a_copy_runs() {
     let bench = Bench::new();
     let bus = bench.sandbox.bus();
     let dovecot = bench.sandbox.gmail_dovecot();
@@ -780,8 +781,9 @@ async fn changed_is_paced_while_the_copy_brings_bodies() {
     // The events in their order: each `changed` under the phase the last
     // `sync` said.
     let mut phase = Phase::NotStarted;
-    let mut bodies_from: Option<Instant> = None;
-    let mut bodies_took = Duration::ZERO;
+    let mut headers = Timed::default();
+    let mut bodies = Timed::default();
+    let mut headers_changed = 0u64;
     let mut paced = 0u64;
     let mut changed = Vec::new();
     let mut appended = false;
@@ -795,12 +797,8 @@ async fn changed_is_paced_while_the_copy_brings_bodies() {
         match event {
             Event::Sync { sync, .. } => {
                 phase = sync.copy.phase;
-                let bodies = matches!(phase, Phase::Recent | Phase::Rest);
-                match (bodies, bodies_from) {
-                    (true, None) => bodies_from = Some(Instant::now()),
-                    (false, Some(from)) if bodies_took.is_zero() => bodies_took = from.elapsed(),
-                    _ => {}
-                }
+                headers.during(phase == Phase::Headers);
+                bodies.during(matches!(phase, Phase::Recent | Phase::Rest));
                 // Mid-rest, a new mail.
                 if phase == Phase::Rest && sync.copy.rest[0] > 500 && !appended {
                     let mail = mail(9_999, 2_000);
@@ -816,6 +814,9 @@ async fn changed_is_paced_while_the_copy_brings_bodies() {
                     kinds.rows || kinds.flags || kinds.content,
                     "a changed naming nothing"
                 );
+                if phase == Phase::Headers {
+                    headers_changed += 1;
+                }
                 if matches!(phase, Phase::Recent | Phase::Rest) && kinds.content_only() {
                     paced += 1;
                 }
@@ -836,15 +837,39 @@ async fn changed_is_paced_while_the_copy_brings_bodies() {
         .iter()
         .filter(|(p, k)| matches!(p, Phase::Recent | Phase::Rest) && !k.content_only())
         .count();
+    let (headers_took, bodies_took) = (headers.took, bodies.took);
     println!(
-        "{} changed; {paced} content-only and {others} others over {bodies_took:?} of bodies",
+        "{} changed; {headers_changed} over {headers_took:?} of headers; {paced} content-only \
+         and {others} others over {bodies_took:?} of bodies",
         changed.len()
     );
     assert!(appended && new_mail_told, "{changed:?}");
-    // Once a second, and one more as the phase ends: a slower machine has
-    // more seconds, never more events a second.
+    // Once a second, and one more as each phase ends: a slower machine
+    // has more seconds, never more events a second.
+    assert!(
+        headers_changed <= headers_took.as_secs() + 2,
+        "{headers_changed} changed in {headers_took:?} of headers"
+    );
     assert!(
         paced <= bodies_took.as_secs() + 2,
         "{paced} content-only changed in {bodies_took:?}"
     );
+}
+
+/// How long a phase lasted, from the first `sync` that said it to the
+/// first that did not.
+#[derive(Default)]
+struct Timed {
+    from: Option<Instant>,
+    took: Duration,
+}
+
+impl Timed {
+    fn during(&mut self, now: bool) {
+        match (now, self.from) {
+            (true, None) => self.from = Some(Instant::now()),
+            (false, Some(from)) if self.took.is_zero() => self.took = from.elapsed(),
+            _ => {}
+        }
+    }
 }

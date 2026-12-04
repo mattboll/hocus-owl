@@ -127,24 +127,33 @@ are the main cost on his machine, the frames the second.
 ### 1.3 Rules
 
 - **Paced while a copy runs**: the daemon sends an account's `changed`
-  at most once a second while its copy is in the `Recent` or `Rest`
-  phase, and at once otherwise. None is lost: the last `seq` of the
-  second is sent.
+  at most once a second while its copy is in the `Headers` phase (the
+  rows it lists, 300 a second: decided 2026-12-04), and, while it is in
+  the `Recent` or `Rest` phase, at most once a second when only
+  `content` moved; at once otherwise. A paced `changed` goes with the
+  once-a-second `sync` event (2 s at most when none comes), so the window
+  draws once for both. None is lost: the last `seq` of the second is
+  sent.
 - **Said what changed**: `changed` carries what kinds moved since the
   last one: `rows` (a message added, removed, or moved between lists),
   `flags` (read, important, labels), `content` (bodies, attachments'
   texts, index entries only). The window reads: `rows` and `flags`, the
   counts, the list, the open conversation and a search; `content` alone,
-  the open conversation if one of its messages became whole, and a search
-  in progress; nothing else. An old window that ignores the field reads
-  everything, as today (the link's version says which).
+  the open conversation if one of its messages became whole, the list
+  while one of the rows it shows is still here by its headers only (else
+  it would say "pas encore copié" until the next `rows`: decided
+  2026-12-04), and a search in progress; nothing else. An old window
+  that ignores the field reads everything, as today (the link's version
+  says which).
 - **A new mail and a gesture show at once**: a message that arrives by
-  IDLE, a gesture's result, an undo are `rows`/`flags` and never wait
-  for the pace.
+  IDLE, a gesture's result, an undo (and a draft, the outbox) never wait
+  for the pace, whatever the phase: the daemon tells them apart from
+  what the copy stores.
 - **No frames for a copy**: no spinner (decided); the sidebar shows the copy's
   figure, updated with the once-a-second `sync` event; no spinner while
   `Copying`. Arrivals in the list animate only rows that enter the
-  visible page.
+  visible page, and none while the copy lists headers: the rows it
+  brings, a new mail among them, appear still.
 - Logs: a count of `changed` sent per account per minute at `debug`,
   never what changed in a message.
 

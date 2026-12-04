@@ -324,6 +324,9 @@ pub struct List {
     /// one moves from it.
     read_once: bool,
     asleep: Asleep,
+    /// The account's copy is listing headers: the rows it brings appear
+    /// still (smoothness.md, section 1.3).
+    copy_lists: bool,
 }
 
 impl List {
@@ -356,7 +359,14 @@ impl List {
             moves: Moves::default(),
             read_once: false,
             asleep: Asleep::Still,
+            copy_lists: false,
         }
+    }
+
+    /// Whether the account's copy is listing headers: a frame for each of
+    /// the rows it brings, 300 a second, would be a copy's frames.
+    pub fn copy_lists(&mut self, lists: bool) {
+        self.copy_lists = lists;
     }
 
     /// Whether movements start, and the clock they run on: what left
@@ -844,12 +854,16 @@ impl List {
             self.offset = self.clamp(self.offset);
         }
         // What arrives below or above the screen is there when it is
-        // scrolled to: drawn still, it asks no frame (smoothness.md,
-        // section 1.3).
-        let shown: HashSet<Kept> = self.items[self.on_screen()]
-            .iter()
-            .filter_map(|item| self.entering_key(*item))
-            .collect();
+        // scrolled to: drawn still, it asks no frame; what a copy lists,
+        // too (smoothness.md, section 1.3).
+        let shown: HashSet<Kept> = if self.copy_lists {
+            HashSet::new()
+        } else {
+            self.items[self.on_screen()]
+                .iter()
+                .filter_map(|item| self.entering_key(*item))
+                .collect()
+        };
         self.moves.arrived_on(&shown);
         tasks.push(self.fill());
         Task::batch(tasks)

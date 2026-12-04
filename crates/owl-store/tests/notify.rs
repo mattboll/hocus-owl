@@ -157,6 +157,32 @@ fn notified_at(bench: &Bench, id: LocalId) -> Option<i64> {
         .unwrap()
 }
 
+/// The feed tells what a person waits to see (a new mail, a gesture) from
+/// what the copy stores, which a window may be told of once a second
+/// (smoothness.md, section 1.3).
+#[test]
+fn the_feed_tells_new_mail_and_gestures_from_the_copy() {
+    let bench = Bench::new();
+    let mut store = open(&bench);
+    let before = store.last_seq().unwrap();
+    let copied = put(&mut store, 1, DIRECT, false);
+    let moved = store.moved_since(before).unwrap();
+    assert!(moved.rows && !moved.prompt, "{moved:?}");
+
+    let before = store.last_seq().unwrap();
+    put(&mut store, 2, DIRECT, true);
+    let moved = store.moved_since(before).unwrap();
+    assert!(moved.rows && moved.prompt, "{moved:?}");
+
+    let before = store.last_seq().unwrap();
+    gesture(
+        &mut store,
+        &Who::user(),
+        Gesture::on_messages(GestureKind::MarkUnread, vec![copied]),
+    );
+    assert!(store.moved_since(before).unwrap().prompt);
+}
+
 #[test]
 fn a_person_s_new_mail_is_told_once_the_copy_s_never() {
     let bench = Bench::new();

@@ -284,6 +284,35 @@ async fn an_undo_halfway_turns_the_row_back_from_where_it_is() {
     assert!(!window.moving());
 }
 
+/// While the copy lists headers, the rows it brings are drawn still: no
+/// frame for a copy (smoothness.md, section 1.3).
+#[tokio::test]
+async fn rows_a_copy_lists_arrive_still() {
+    let bench = Bench::new();
+    let (mut window, _pace) = world(&bench).await;
+    let mut sync = common::up_to_date();
+    sync.state = owl_link::SyncState::Copying;
+    sync.copy.phase = owl_link::Phase::Headers;
+    update(
+        &mut window,
+        Message::Link(LinkEvent::Event(Box::new(Event::Sync {
+            account: id("travail"),
+            sync: Box::new(sync),
+        }))),
+    )
+    .await;
+    {
+        let mut store = bench.writer("travail");
+        put_mail(&mut store, TRAVAIL, NEW_MAIL, 900, "inbox-new");
+        owl_sync::threads::thread_new(&mut store).unwrap();
+    }
+    changed(&mut window).await;
+    let new = conversations(&window)[0];
+    let at = item_of(&window, new).unwrap();
+    assert_eq!(window.list().pose(at), Pose::REST, "on screen, still");
+    assert!(!window.moving(), "no frame asked");
+}
+
 #[tokio::test]
 async fn a_mail_arriving_drops_in_and_an_undo_brings_rows_back_from_the_right() {
     let bench = Bench::new();

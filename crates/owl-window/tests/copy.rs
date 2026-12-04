@@ -241,6 +241,9 @@ async fn copy(n: u32, window: bool) -> (std::time::Duration, Option<f64>) {
     let started = Instant::now();
     let from = shown.as_ref().map_or(0, |(_, w)| ticks(w.pid()));
     client.start_copy(id("travail")).await.unwrap();
+    // Each phase's ticks and seconds, as the samples saw it.
+    let mut phases: Vec<(Phase, u64, f64)> = Vec::new();
+    let (mut last_ticks, mut last_at) = (from, Instant::now());
     loop {
         let s = sync().await;
         if s.state == SyncState::UpToDate && s.copy.phase == Phase::Done {
@@ -249,13 +252,30 @@ async fn copy(n: u32, window: bool) -> (std::time::Duration, Option<f64>) {
         assert!(started.elapsed() < Duration::from_secs(900), "{s:?}");
         tokio::time::sleep(Duration::from_secs(2)).await;
         if let Some((_, w)) = &shown {
+            let (now_ticks, now_at) = (ticks(w.pid()), Instant::now());
+            let (spent, secs) = (
+                now_ticks - last_ticks,
+                now_at.duration_since(last_at).as_secs_f64(),
+            );
+            (last_ticks, last_at) = (now_ticks, now_at);
+            match phases.iter_mut().find(|(p, _, _)| *p == s.copy.phase) {
+                Some((_, t, d)) => (*t, *d) = (*t + spent, *d + secs),
+                None => phases.push((s.copy.phase, spent, secs)),
+            }
             println!(
-                "{:>5.1} s, {:?}: the window at {:.1} % of a core so far",
+                "{:>5.1} s, {:?}: the window at {:.1} % of a core these 2 s, {:.1} % so far",
                 started.elapsed().as_secs_f64(),
                 s.copy.phase,
-                (ticks(w.pid()) - from) as f64 / started.elapsed().as_secs_f64(),
+                spent as f64 / secs,
+                (now_ticks - from) as f64 / started.elapsed().as_secs_f64(),
             );
         }
+    }
+    for (phase, t, d) in &phases {
+        println!(
+            "{phase:?}: {d:.0} s, the window at {:.1} % of a core",
+            *t as f64 / d
+        );
     }
     let took = started.elapsed();
     let cpu = shown
