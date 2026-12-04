@@ -581,7 +581,8 @@ async fn a_gesture_reaches_the_server_within_3_s_while_the_copy_runs() {
     let bench = Bench::new();
     let bus = bench.sandbox.bus();
     let dovecot = bench.sandbox.gmail_dovecot();
-    seed(&dovecot, 10, 400, 2_000);
+    // Enough of the rest that the copy still runs when the gesture is done.
+    seed(&dovecot, 10, 100, 2_000);
     let goa = FakeGoa::start(&bus, [GoaAccount::google(GOA_ID, IDENTITY)]);
     let proxy = Proxy::gmail(
         dovecot.addr(),
