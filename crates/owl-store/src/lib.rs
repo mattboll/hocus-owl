@@ -47,7 +47,7 @@ pub use drafts::{
 };
 pub use error::{OpenError, PutError, ReadError, StoreError};
 pub use faults::Step;
-pub use fold::{FOLD_VERSION, fold};
+pub use fold::{FOLD_VERSION, fold, index_form};
 pub use important::Important;
 pub use inbox::{InboxNew, InboxUnread};
 pub use journal::{

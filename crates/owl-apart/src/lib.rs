@@ -10,4 +10,5 @@ mod fold;
 mod rules;
 
 pub use check::{Message, Parsing, Reason, Reasons, Verdict};
+pub use fold::fold;
 pub use rules::{Rules, RulesError};
