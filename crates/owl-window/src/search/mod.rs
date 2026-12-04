@@ -935,6 +935,7 @@ fn open_cursor(shown: &mut Shown) {
             Opened {
                 conversation: hit.conversation,
                 message: hit.newest,
+                named: true,
             },
         ))
     });

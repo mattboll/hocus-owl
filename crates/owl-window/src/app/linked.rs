@@ -70,7 +70,7 @@ impl Window {
                     tasks.push(self.on_sending(crate::sending::Msg::OpenDraft {
                         account,
                         draft,
-                        conversation: self.reveal.as_ref().map(|(_, c)| *c),
+                        conversation: self.reveal.as_ref().map(|(_, c, _)| *c),
                     }));
                 }
                 // The desktop's `mailto:` link it was started on.
@@ -147,6 +147,7 @@ impl Window {
             Event::Show {
                 account,
                 conversation,
+                message,
                 activation_token,
                 sheet,
                 place,
@@ -159,7 +160,7 @@ impl Window {
                 };
                 let opened = match (&account, conversation) {
                     (Some(account), Some(conversation)) => {
-                        self.reveal_conversation(account.clone(), conversation)
+                        self.reveal_conversation(account.clone(), conversation, message)
                     }
                     _ => Task::none(),
                 };

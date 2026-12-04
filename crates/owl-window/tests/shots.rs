@@ -1930,6 +1930,7 @@ async fn the_reader() {
             w.update(Message::Link(LinkEvent::Event(Box::new(Event::Show {
                 account: Some(id("perso")),
                 conversation: None,
+                message: None,
                 activation_token: None,
                 sheet: None,
                 place: None,
@@ -1963,6 +1964,75 @@ async fn the_reader() {
             w.until("its plain text", move |w| drawn(w, colibri)).await;
             shot(&w, "phishing-plain");
         }
+    }
+}
+
+/// #202, beside the mockup's S47: Gérard's nine mails, two unread, opened
+/// on the oldest unread, the read ones folded above it; both themes.
+#[tokio::test]
+#[ignore = "the maintainer's screenshots: OWL_SHOTS=<folder> … --run-ignored only"]
+async fn the_long_conversation() {
+    use iced::Size;
+    use owl_window::reader::{Body, Msg, PageEvent};
+
+    let dir = shots();
+    for scheme in [Scheme::Light, Scheme::Dark] {
+        let mut s = crate::reader::scene_long().await;
+        let w = &mut s.w;
+        w.update(Message::Scheme(scheme));
+        w.update(Message::Reader(Msg::Scale(2.0)));
+        w.update(Message::Resized(Size::new(1366.0, 768.0)));
+        s.open("inbox-07-lenoir.eml").await;
+        let w = &mut s.w;
+        w.until("its open mails laid out", |w| {
+            w.reader().shown().is_some_and(|s| {
+                s.mails
+                    .iter()
+                    .filter(|m| m.open)
+                    .all(|m| crate::reader::settled(&m.body))
+            })
+        })
+        .await;
+        // Every tile of every open mail, as scrolling would ask.
+        let pages: Vec<(u64, f32)> = w
+            .window
+            .reader()
+            .shown()
+            .into_iter()
+            .flat_map(|s| s.mails.iter())
+            .filter_map(|m| match &m.body {
+                Body::Read { doc: Some(doc), .. } => Some((doc.id, doc.laid.as_ref()?.height)),
+                _ => None,
+            })
+            .collect();
+        for (doc, height) in &pages {
+            w.update(Message::Reader(Msg::Page(
+                *doc,
+                PageEvent::Paint {
+                    y: 0.0,
+                    height: *height,
+                },
+            )));
+        }
+        w.until("every tile", move |w| {
+            w.reader().shown().is_some_and(|s| {
+                s.mails.iter().all(|m| match &m.body {
+                    Body::Read { doc: Some(doc), .. } => doc
+                        .laid
+                        .as_ref()
+                        .is_none_or(|l| doc.tiles.len() as f32 >= (l.height / 512.0).ceil()),
+                    _ => true,
+                })
+            })
+        })
+        .await;
+        shoot(
+            &dir,
+            &format!("s47-long-conversation-{}", scheme_name(scheme)),
+            (1366.0, 768.0),
+            w.window.look(),
+            w.window.view(),
+        );
     }
 }
 
@@ -3467,6 +3537,7 @@ async fn what_a_notification_opens() {
             let task = window.update(Message::Link(LinkEvent::Event(Box::new(Event::Show {
                 account: Some(id("perso")),
                 conversation: None,
+                message: None,
                 activation_token: None,
                 sheet: Some(ShowSheet::Reconnect),
                 place: None,
@@ -3543,6 +3614,7 @@ async fn what_a_notification_opens() {
                 Message::Link(LinkEvent::Event(Box::new(Event::Show {
                     account: Some(id("travail")),
                     conversation: None,
+                    message: None,
                     activation_token: None,
                     sheet: None,
                     place: Some(ShowPlace::Outbox),
@@ -3625,6 +3697,7 @@ async fn the_mailto_links() {
                 Message::Link(LinkEvent::Event(Box::new(Event::Show {
                     account: None,
                     conversation: None,
+                    message: None,
                     activation_token: None,
                     sheet: None,
                     place: None,

@@ -2,7 +2,8 @@
 //! and so does the background process when the tray or a notification
 //! asks for it, with `--account ID` for the account to show, and
 //! `--conversation ID` for the conversation to open (daily-use.md, section
-//! 1.8), `--sheet reconnect` for its reconnecting sheet (section 4.6),
+//! 1.8) and `--message ID` for its mail to read (smoothness.md, section
+//! 5.2), `--sheet reconnect` for its reconnecting sheet (section 4.6),
 //! `--place outbox --outbox ID` for a send stuck (section 5.3); a Wayland
 //! compositor's token in `XDG_ACTIVATION_TOKEN`. After an upgrade the
 //! window runs itself again with `--place`, `--draft`, `--size` and
@@ -13,13 +14,14 @@ use std::process::ExitCode;
 
 use owl_config::Paths;
 use owl_link::ShowSheet;
-use owl_types::{AccountId, ConversationId, DraftId, OutboxId};
+use owl_types::{AccountId, ConversationId, DraftId, LocalId, OutboxId};
 use owl_window::link::Daemon;
 use owl_window::list::Place;
 use owl_window::{Boot, Restart};
 use owl_words::Lang;
 
-const USAGE: &str = "usage: hocus-owl-window [--account ACCOUNT [--conversation CONVERSATION]
+const USAGE: &str = "usage: hocus-owl-window [--account ACCOUNT [--conversation CONVERSATION
+                         [--message MESSAGE]]
                          [--place PLACE] [--draft DRAFT] [--sheet reconnect]
                          [--outbox ENTRY]] [--size WxH] [--maximized]
                          [--mailto LINK]
@@ -51,6 +53,12 @@ fn asked(args: &[String]) -> Result<Asked, String> {
             "--conversation" => {
                 asked.conversation =
                     Some(ConversationId::try_from(value()?).map_err(|e| e.to_string())?);
+            }
+            "--message" => {
+                let id = value()?;
+                asked.restart.message = Some(LocalId(
+                    id.parse().map_err(|_| format!("{id} is not a message"))?,
+                ));
             }
             "--place" => {
                 let name = value()?;

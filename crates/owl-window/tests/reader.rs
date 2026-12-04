@@ -79,11 +79,17 @@ pub struct Scene {
 /// stored by its header only; the window on it, with the background
 /// process when `linked`.
 pub async fn scene(linked: bool) -> Scene {
-    scene_with(linked, FakeWeb::new(|_| Some(picture(120, 80)))).await
+    scene_with(linked, FakeWeb::new(|_| Some(picture(120, 80))), false).await
+}
+
+/// The same, with Travail's long conversation (`world/travail-long`,
+/// the mockup's S47) beside.
+pub async fn scene_long() -> Scene {
+    scene_with(false, FakeWeb::new(|_| Some(picture(120, 80))), true).await
 }
 
 /// The same, with the test's own web.
-async fn scene_with(linked: bool, web: Arc<FakeWeb>) -> Scene {
+async fn scene_with(linked: bool, web: Arc<FakeWeb>, long: bool) -> Scene {
     let mut bench = Bench::new();
     bench.configure_world();
     let world = bench.seed_world("travail", TRAVAIL);
@@ -93,6 +99,15 @@ async fn scene_with(linked: bool, web: Arc<FakeWeb>) -> Scene {
         .zip(world)
         .collect();
     mails.extend(bench.seed_reader("travail", TRAVAIL, &["inbox-25-benali.eml"]));
+    if long {
+        let ids = bench.seed_folder("travail", TRAVAIL, "world/travail-long", 3000);
+        mails.extend(
+            owl_bench::fixture_messages("world/travail-long")
+                .iter()
+                .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
+                .zip(ids),
+        );
+    }
     let (desktop, started, web) = reader_desktop_with(&bench, web);
     let boot = world_boot(&bench, "travail", FR, desktop);
     let (daemon, recorder, mut w) = if linked {
@@ -283,7 +298,7 @@ async fn images_wait_for_a_gesture_and_always_needs_a_proven_sender() {
 async fn an_answer_that_is_not_an_image_is_said_not_left_grey() {
     // Every address answers a page, as a host refusing a client does.
     let web = FakeWeb::new(|_| Some(b"<html><body>Forbidden</body></html>".to_vec()));
-    let mut s = scene_with(false, web).await;
+    let mut s = scene_with(false, web, false).await;
     let newsletter = s.mail("inbox-06-lettre.eml");
     s.open("inbox-06-lettre.eml").await;
     s.w.click(words::SHOW_ONCE.get(FR));
@@ -680,6 +695,7 @@ async fn a_header_only_message_is_copied_now_and_drawn_whole() {
         opened: Opened {
             conversation,
             message: junk,
+            named: false,
         },
     }));
     w.until("the header only", move |w| {
@@ -708,4 +724,319 @@ async fn a_suspect_mail_has_no_reply_at_its_foot() {
     assert!(s.w.shows("Transférer"), "a plain mail: the foot");
     s.open("inbox-02-colibri.eml").await;
     assert!(!s.w.shows("Transférer"), "a suspect mail: no foot");
+}
+
+/// The window's view kept from one update to the next, as the window
+/// keeps its widgets: a scroll stays where it was left.
+struct Held {
+    cache: Option<iced_runtime::user_interface::Cache>,
+    renderer: iced::Renderer,
+}
+
+/// Where the page is: its offset, a mail's top in its content, the
+/// offset's furthest, and the pane.
+#[derive(Debug, Clone, Copy)]
+struct Where {
+    offset: f32,
+    top: f32,
+    most: f32,
+    pane: iced::Rectangle,
+}
+
+impl Where {
+    /// The mail is where the page opens on it: at the pane's top, or as
+    /// far as the page goes.
+    fn on_it(&self) -> bool {
+        let want = (self.top - reader::anchor::ABOVE).max(0.0).min(self.most);
+        (self.offset - want).abs() < 0.5
+    }
+}
+
+/// Looks for the scrollable and a mail's box.
+struct Placed {
+    mail: iced::widget::Id,
+    pane: Option<(iced::Rectangle, iced::Rectangle, iced::Vector)>,
+    top: Option<f32>,
+}
+
+impl iced::advanced::widget::Operation for Placed {
+    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn iced::advanced::widget::Operation)) {
+        operate(self);
+    }
+
+    fn container(&mut self, id: Option<&iced::widget::Id>, bounds: iced::Rectangle) {
+        if id == Some(&self.mail) {
+            self.top = Some(bounds.y);
+        }
+    }
+
+    fn scrollable(
+        &mut self,
+        id: Option<&iced::widget::Id>,
+        bounds: iced::Rectangle,
+        content_bounds: iced::Rectangle,
+        translation: iced::Vector,
+        _state: &mut dyn iced::advanced::widget::operation::Scrollable,
+    ) {
+        if self.pane.is_none() && id == Some(&reader::scrollable_id()) {
+            self.pane = Some((bounds, content_bounds, translation));
+        }
+    }
+}
+
+type Ui<'a> = iced_runtime::UserInterface<'a, Message, iced::Theme, iced::Renderer>;
+
+impl Held {
+    fn new(w: &owl_window::Window) -> Held {
+        // The fonts, loaded by a simulator.
+        drop(crate::common::simulator(w, (1280.0, 800.0)));
+        let backend = std::env::var("ICED_TEST_BACKEND").ok();
+        let renderer = iced::futures::executor::block_on(
+            <iced::Renderer as iced::advanced::renderer::Headless>::new(
+                owl_window::fonts::MANROPE,
+                iced::Pixels(14.0),
+                backend.as_deref(),
+            ),
+        )
+        .expect("a headless renderer");
+        Held {
+            cache: None,
+            renderer,
+        }
+    }
+
+    /// `w`'s view laid out again over what was kept, and `act` on it.
+    fn with<T>(
+        &mut self,
+        w: &owl_window::Window,
+        act: impl FnOnce(&mut Ui<'_>, &mut iced::Renderer) -> T,
+    ) -> T {
+        let mut ui = Ui::build(
+            w.view(),
+            iced::Size::new(1280.0, 800.0),
+            self.cache.take().unwrap_or_default(),
+            &mut self.renderer,
+        );
+        let out = act(&mut ui, &mut self.renderer);
+        self.cache = Some(ui.into_cache());
+        out
+    }
+
+    /// Where the page is, `mail`'s top measured.
+    fn placed(&mut self, w: &owl_window::Window, mail: LocalId) -> Where {
+        self.with(w, |ui, renderer| {
+            let mut placed = Placed {
+                mail: reader::anchor::mail_id(mail),
+                pane: None,
+                top: None,
+            };
+            ui.operate(renderer, &mut placed);
+            let (pane, content, offset) = placed.pane.expect("the conversation's scrollable");
+            Where {
+                offset: offset.y,
+                top: placed.top.expect("the mail in the page") - content.y,
+                most: (content.height - pane.height).max(0.0),
+                pane,
+            }
+        })
+    }
+
+    /// The wheel turned over the page: what the window is told.
+    fn wheel(&mut self, w: &owl_window::Window, at: iced::Point, by: f32) -> Vec<Message> {
+        self.with(w, |ui, renderer| {
+            let mut messages = Vec::new();
+            let _ = ui.update(
+                &[iced::Event::Mouse(iced::mouse::Event::WheelScrolled {
+                    delta: iced::mouse::ScrollDelta::Pixels { x: 0.0, y: -by },
+                })],
+                iced::mouse::Cursor::Available(at),
+                renderer,
+                &mut iced::advanced::clipboard::Null,
+                &mut messages,
+            );
+            messages
+        })
+    }
+}
+
+/// Every open mail of the conversation shown read and laid out, `n` of
+/// them.
+fn all_laid(w: &owl_window::Window, n: usize) -> bool {
+    w.reader().shown().is_some_and(|s| {
+        s.mails.len() == n && s.mails.iter().filter(|m| m.open).all(|m| settled(&m.body))
+    })
+}
+
+/// The open mails, by file name, of those `names` gives.
+fn open_ones<'n>(s: &Scene, names: &[&'n str]) -> Vec<&'n str> {
+    names
+        .iter()
+        .copied()
+        .filter(|name| mail_of(&s.w.window, s.mail(name)).is_some_and(|m| m.open))
+        .collect()
+}
+
+const LONG: [&str; 9] = [
+    "archive-01-martin.eml",
+    "archive-02-lenoir.eml",
+    "archive-03-martin.eml",
+    "archive-04-lenoir.eml",
+    "archive-05-martin.eml",
+    "archive-06-lenoir.eml",
+    "inbox-07-lenoir.eml",
+    "inbox-08-lenoir.eml",
+    "sent-09-martin.eml",
+];
+
+/// S47 (smoothness.md, section 5): nine mails, two unread; the read ones
+/// above folded and the page opened on the oldest unread, the
+/// third-from-last, its top at the pane's top in the first layout.
+#[tokio::test]
+async fn a_long_conversation_opens_on_its_oldest_unread() {
+    let mut s = scene_long().await;
+    s.open("inbox-07-lenoir.eml").await;
+    s.w.until("its open mails laid out", |w| all_laid(w, 9))
+        .await;
+    let unread = s.mail("inbox-07-lenoir.eml");
+    assert_eq!(s.w.window.reader().shown().unwrap().to_read, Some(unread));
+    assert_eq!(
+        open_ones(&s, &LONG),
+        [
+            "inbox-07-lenoir.eml",
+            "inbox-08-lenoir.eml",
+            "sent-09-martin.eml"
+        ]
+    );
+    let at = Held::new(&s.w.window).placed(&s.w.window, unread);
+    assert!(
+        at.top > at.pane.height / 2.0,
+        "folded mails above it: {at:?}"
+    );
+    assert!(
+        at.top - reader::anchor::ABOVE <= at.most,
+        "reached whole: {at:?}"
+    );
+    assert!(at.on_it(), "{at:?}");
+}
+
+/// From a notification, on the mail it told of, though an older one is
+/// unread; all read, on the last.
+#[tokio::test]
+async fn a_notification_s_mail_or_the_last_when_all_are_read() {
+    let mut s = scene_long().await;
+    let told = s.mail("inbox-08-lenoir.eml");
+    let conversation = s.conversation(told).await;
+    s.w.update(Message::Link(owl_window::link::LinkEvent::Event(Box::new(
+        owl_link::Event::Show {
+            account: Some(id("travail")),
+            conversation: Some(conversation),
+            message: Some(told),
+            activation_token: None,
+            sheet: None,
+            place: None,
+            outbox: None,
+            mailto: None,
+        },
+    ))));
+    s.w.until("the conversation laid out", |w| all_laid(w, 9))
+        .await;
+    assert_eq!(s.w.window.reader().shown().unwrap().to_read, Some(told));
+    assert_eq!(
+        open_ones(&s, &LONG),
+        [
+            "inbox-07-lenoir.eml",
+            "inbox-08-lenoir.eml",
+            "sent-09-martin.eml"
+        ],
+        "the unread one above stays open"
+    );
+    let at = Held::new(&s.w.window).placed(&s.w.window, told);
+    assert!(at.on_it(), "{at:?}");
+
+    // Lenoir's quote: all of it read.
+    let quote = s.conversation(s.mail("inbox-02-lenoir.eml")).await;
+    s.w.update(Message::List(list::Message::Press(Spot::Conversation(
+        quote,
+    ))));
+    s.w.until("the quote laid out", move |w| {
+        w.reader().shown().is_some_and(|s| {
+            s.conversation == quote
+                && s.read.is_some()
+                && s.mails.iter().filter(|m| m.open).all(|m| settled(&m.body))
+        })
+    })
+    .await;
+    let n = s.w.window.reader().shown().unwrap().mails.len();
+    let shown = s.w.window.reader().shown().unwrap();
+    let last = shown.mails.last().unwrap().read.id;
+    assert!(n > 1, "a conversation of {n}");
+    assert_eq!(shown.to_read, Some(last));
+    let at = Held::new(&s.w.window).placed(&s.w.window, last);
+    assert!(at.on_it(), "{at:?}");
+}
+
+/// Once he scrolled, a reply that comes is added below and the page stays
+/// where he left it.
+#[tokio::test]
+async fn a_reply_after_a_scroll_leaves_the_page_where_it_was() {
+    let mut s = scene_long().await;
+    s.open("inbox-07-lenoir.eml").await;
+    s.w.until("its open mails laid out", |w| all_laid(w, 9))
+        .await;
+    let unread = s.mail("inbox-07-lenoir.eml");
+    let mut held = Held::new(&s.w.window);
+    let opened = held.placed(&s.w.window, unread);
+    assert!(opened.on_it(), "{opened:?}");
+
+    for message in held.wheel(&s.w.window, opened.pane.center(), 150.0) {
+        s.w.update(message);
+    }
+    assert!(
+        !s.w.window.reader().shown().unwrap().opening,
+        "the page is his"
+    );
+    let scrolled = held.placed(&s.w.window, unread);
+    assert!(
+        (scrolled.offset - opened.offset).abs() > 1.0,
+        "the wheel moved it: {opened:?} {scrolled:?}"
+    );
+
+    // Gérard's reply, copied in.
+    let reply = "From: Gérard Lenoir <gerard.lenoir@verrieres-lenoir.example>\r\n\
+To: Alex Martin <alex.martin@ondine.example>\r\n\
+Subject: Re: Reprise du portail client\r\n\
+Date: Fri, 04 Dec 2026 09:30:00 +0100\r\n\
+Message-ID: <long-10@verrieres-lenoir.example>\r\n\
+In-Reply-To: <long-9@ondine.example>\r\n\
+References: <long-1@ondine.example> <long-9@ondine.example>\r\n\
+MIME-Version: 1.0\r\n\
+Content-Type: text/plain; charset=utf-8\r\n\
+Content-Transfer-Encoding: 8bit\r\n\
+\r\n\
+Merci Alex, j'attends votre retour.\r\n\
+\r\n\
+Gérard\r\n";
+    {
+        let mut store = s.bench.writer("travail");
+        crate::common::put_mail(
+            &mut store,
+            TRAVAIL,
+            reply.as_bytes(),
+            3100,
+            "inbox-10-lenoir.eml",
+        );
+        owl_sync::threads::thread_new(&mut store).unwrap();
+    }
+    s.w.update(Message::Link(owl_window::link::LinkEvent::Event(Box::new(
+        owl_link::Event::Changed {
+            account: id("travail"),
+            seq: 1_000,
+        },
+    ))));
+    s.w.until("the reply laid out", |w| all_laid(w, 10)).await;
+    let after = held.placed(&s.w.window, unread);
+    assert!(
+        (after.offset - scrolled.offset).abs() < 0.5 && (after.top - scrolled.top).abs() < 0.5,
+        "{scrolled:?} {after:?}"
+    );
 }

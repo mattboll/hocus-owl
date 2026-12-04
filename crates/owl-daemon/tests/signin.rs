@@ -670,6 +670,7 @@ async fn se_reconnecter_opens_the_account_s_sheet() {
         Event::Show {
             account: Some(id("perso")),
             conversation: None,
+            message: None,
             activation_token: Some("token-1".to_owned()),
             sheet: Some(ShowSheet::Reconnect),
             place: None,

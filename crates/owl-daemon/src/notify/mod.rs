@@ -771,12 +771,15 @@ impl Notifier {
                 Shown::Conversation {
                     account,
                     conversation,
+                    messages,
                     ..
                 },
             ) => {
                 self.daemon.windows.show(Showing {
                     account: Some(account.clone()),
                     conversation: Some(conversation),
+                    // The first it told of: where the reading starts.
+                    message: messages.iter().min().copied(),
                     token,
                     ..Showing::default()
                 });

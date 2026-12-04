@@ -325,6 +325,7 @@ async fn a_click_starts_the_window_or_tells_the_one_connected() {
         Some(Event::Show {
             account: None,
             conversation: None,
+            message: None,
             activation_token: None,
             sheet: None,
             place: None,
@@ -346,6 +347,7 @@ async fn told(window: &owl_link::Client) -> Event {
 const SHOW: Event = Event::Show {
     account: None,
     conversation: None,
+    message: None,
     activation_token: None,
     sheet: None,
     place: None,
@@ -492,6 +494,7 @@ async fn the_host_s_token_goes_with_the_click() {
         Event::Show {
             account: None,
             conversation: None,
+            message: None,
             activation_token: Some("panel-2".to_owned()),
             sheet: None,
             place: None,

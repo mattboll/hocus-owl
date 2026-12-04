@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use owl_link::{Event, Peer, ShowPlace, ShowSheet};
-use owl_types::{AccountId, ConversationId, Origin, OutboxId};
+use owl_types::{AccountId, ConversationId, LocalId, Origin, OutboxId};
 
 use crate::daemon::lock;
 
@@ -75,6 +75,8 @@ impl State {
 pub struct Showing {
     pub account: Option<AccountId>,
     pub conversation: Option<ConversationId>,
+    /// The mail in it a notification told of: the page opens on it.
+    pub message: Option<LocalId>,
     /// The compositor's token for the focus, when the desktop gave one.
     pub token: Option<String>,
     /// A sheet over the account: signing it in again (daily-use.md,
@@ -236,8 +238,9 @@ impl Windows {
     /// Shows the window, on `showing`'s account (its conversation, sheet,
     /// place and outbox entry) when it names them: the window connected
     /// last is told; with none, the program is started with `--account ID`
-    /// and `--conversation`, `--sheet`, `--place`, `--outbox` as named,
-    /// `--mailto` for a link, the compositor's token in its environment.
+    /// and `--conversation` (and its `--message`), `--sheet`, `--place`,
+    /// `--outbox` as named, `--mailto` for a link, the compositor's token
+    /// in its environment.
     pub fn show(&self, showing: Showing) -> Shown {
         let told = {
             let mut peers = lock(&self.peers);
@@ -246,6 +249,7 @@ impl Windows {
                 peer.push(Event::Show {
                     account: showing.account.clone(),
                     conversation: showing.conversation,
+                    message: showing.message,
                     activation_token: showing.token.clone(),
                     sheet: showing.sheet,
                     place: showing.place,
@@ -282,6 +286,9 @@ impl Windows {
             command.arg("--account").arg(account.as_str());
             if let Some(conversation) = showing.conversation {
                 command.arg("--conversation").arg(conversation.to_string());
+                if let Some(message) = showing.message {
+                    command.arg("--message").arg(message.0.to_string());
+                }
             }
             if let Some(sheet) = showing.sheet {
                 command.arg("--sheet").arg(sheet.name());
