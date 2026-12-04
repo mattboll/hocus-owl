@@ -382,60 +382,11 @@ impl<'a, S: Storage, C: Clock> CatchUp<'a, S, C> {
         let mut changed: Vec<Changed> = Vec::new();
         let mut uid_next = m.examined.uid_next;
 
-        // New mail, at once and before the copy's queue.
-        if m.examined.exists > 0 && m.examined.uid_next.is_none_or(|n| n > baseline) {
-            let mut items = vec![Item::Flags, Item::InternalDate, Item::Size];
-            if m.gmail {
-                items.extend([Item::GmMsgId, Item::GmThrId, Item::GmLabels]);
-            }
-            if m.condstore {
-                items.push(Item::ModSeq);
-            }
-            items.push(Item::HeaderFields(
-                HEADER_FIELDS.iter().map(|f| (*f).to_owned()).collect(),
-            ));
-            let expected = m
-                .examined
-                .uid_next
-                .map_or(m.examined.exists, |n| n - baseline)
-                .clamp(1, m.examined.exists.max(1));
-            let mut fetched = self
-                .copy
-                .ledger()
-                .fetch(
-                    session,
-                    TransferKind::NewMail,
-                    u64::from(expected) * HEADER_BYTES + COMMAND_BYTES,
-                    &format!("{baseline}:*"),
-                    &items,
-                )
-                .await?;
-            // `N:*` names the last message even when N is past it.
-            fetched.retain(|f| f.uid >= baseline);
-            if let Some(last) = fetched.iter().map(|f| f.uid).max() {
-                uid_next = Some(uid_next.map_or(last + 1, |n| n.max(last + 1)));
-            }
-            match self.put_new(&fetched, m).await? {
-                Some((ids, stored)) => {
-                    caught.new += stored;
-                    changed.extend(fetched.iter().map(|f| Changed {
-                        uid: f.uid,
-                        flags: f.flags.clone(),
-                        labels: f.gm_labels.clone(),
-                        modseq: f.modseq,
-                    }));
-                    if m.place.how == How::Whole && !ids.is_empty() {
-                        caught.left_headers = self.bodies(session, m, &fetched, ids).await?;
-                    }
-                }
-                // The store is paused (disk full): nothing new is stored,
-                // so the checkpoint stays where this catch-up started and
-                // the next one, once space is back, asks for it again.
-                None => uid_next = Some(baseline),
-            }
-        }
-
-        // Flags and labels; what left.
+        // Flags and labels; what left. Read before what came (#189): a
+        // message that gets a new UID in this mailbox meanwhile (moved out
+        // and back; on the bench's All Mail, a label's move) is then found
+        // at one place at least, never gone from both reads, which would
+        // take it for deleted on the server.
         let mut gone: Vec<u32> = Vec::new();
         let mut full_read_at = None;
         let mut enumerated = false;
@@ -486,6 +437,25 @@ impl<'a, S: Storage, C: Clock> CatchUp<'a, S, C> {
                 }));
             }
         }
+
+        // New mail, at once and before the copy's queue; before the
+        // enumeration, which counts it among the store's places.
+        let readable = m.examined.exists > 0;
+        // What left before new mail was read: found there if it came back.
+        let mut followed = BTreeSet::new();
+        if readable && m.examined.uid_next.is_none_or(|n| n > baseline) {
+            self.new_mail(
+                session,
+                m,
+                baseline,
+                &mut caught,
+                &mut changed,
+                &mut uid_next,
+            )
+            .await?;
+            followed = gone.iter().copied().collect();
+        }
+
         if !enumerated {
             let (more, listed) = self.enumerated(session, m, &gone).await?;
             gone.extend(more);
@@ -511,6 +481,17 @@ impl<'a, S: Storage, C: Clock> CatchUp<'a, S, C> {
             gone = stored.into_iter().filter(|u| !seen.contains(u)).collect();
             enumerated = true;
         }
+
+        // Something left that the read of new mail did not follow (#189):
+        // it may be there again under a UID past what was read, the session
+        // having heard of the move only since. Read from there, so that it
+        // is found at one place at least.
+        if readable && m.trust_gone && gone.iter().any(|u| !followed.contains(u)) {
+            let from = uid_next.unwrap_or(baseline);
+            self.new_mail(session, m, from, &mut caught, &mut changed, &mut uid_next)
+                .await?;
+        }
+
         if !m.trust_gone {
             gone.clear();
         }
@@ -521,6 +502,70 @@ impl<'a, S: Storage, C: Clock> CatchUp<'a, S, C> {
         caught.gone += applied.gone;
         caught.trash_read = trash && enumerated && m.trust_gone;
         Ok(caught)
+    }
+
+    /// New mail from UID `from` on, at once and before the copy's queue:
+    /// stored by its headers, its changes for `caught_up`, `uid_next` past
+    /// it.
+    async fn new_mail(
+        &self,
+        session: &mut ReadSession,
+        m: &Mailbox<'_>,
+        from: u32,
+        caught: &mut Caught,
+        changed: &mut Vec<Changed>,
+        uid_next: &mut Option<u32>,
+    ) -> Result<()> {
+        let mut items = vec![Item::Flags, Item::InternalDate, Item::Size];
+        if m.gmail {
+            items.extend([Item::GmMsgId, Item::GmThrId, Item::GmLabels]);
+        }
+        if m.condstore {
+            items.push(Item::ModSeq);
+        }
+        items.push(Item::HeaderFields(
+            HEADER_FIELDS.iter().map(|f| (*f).to_owned()).collect(),
+        ));
+        let expected = m
+            .examined
+            .uid_next
+            .map_or(m.examined.exists, |n| n.saturating_sub(from))
+            .clamp(1, m.examined.exists.max(1));
+        let mut fetched = self
+            .copy
+            .ledger()
+            .fetch(
+                session,
+                TransferKind::NewMail,
+                u64::from(expected) * HEADER_BYTES + COMMAND_BYTES,
+                &format!("{from}:*"),
+                &items,
+            )
+            .await?;
+        // `N:*` names the last message even when N is past it.
+        fetched.retain(|f| f.uid >= from);
+        if let Some(last) = fetched.iter().map(|f| f.uid).max() {
+            *uid_next = Some(uid_next.map_or(last + 1, |n| n.max(last + 1)));
+        }
+        match self.put_new(&fetched, m).await? {
+            Some((ids, stored)) => {
+                caught.new += stored;
+                changed.extend(fetched.iter().map(|f| Changed {
+                    uid: f.uid,
+                    flags: f.flags.clone(),
+                    labels: f.gm_labels.clone(),
+                    modseq: f.modseq,
+                }));
+                if m.place.how == How::Whole && !ids.is_empty() {
+                    caught.left_headers |= self.bodies(session, m, &fetched, ids).await?;
+                }
+            }
+            // The store is paused (disk full): nothing new is stored, so
+            // the checkpoint stays where this read started and the next
+            // catch-up, once space is back, asks for it again.
+            None => *uid_next = Some(from),
+        }
+        Ok(())
     }
 
     /// When EXISTS is not what the store expects, a UID enumeration finds
@@ -598,20 +643,24 @@ impl<'a, S: Storage, C: Clock> CatchUp<'a, S, C> {
                 })
                 .collect();
             let ids: Vec<GmMsgId> = pairs.iter().map(|(gm, _)| *gm).collect();
-            let known = self
+            let began = m.began;
+            let (known, held) = self
                 .copy
                 .storage
                 .run(move |s| {
                     let known = s.by_gm_msgid(&ids)?;
-                    s.locate(&pairs)?;
-                    Ok::<_, owl_store::StoreError>(known)
+                    let held = s.locate(&pairs, Some(began))?;
+                    Ok::<_, owl_store::StoreError>((known, held))
                 })
                 .await??;
-            // A message All Mail has not given yet is located next time.
+            // A message All Mail has not given yet is located next time; so
+            // is one the sender settled since this read began.
             let first_unknown = fetched
                 .iter()
                 .zip(&known)
-                .filter(|(_, k)| k.is_none())
+                .filter(|(f, k)| {
+                    k.is_none() || f.gm_msgid.is_some_and(|gm| held.contains(&GmMsgId(gm)))
+                })
                 .map(|(f, _)| f.uid)
                 .min();
             let last = fetched.iter().map(|f| f.uid).max();

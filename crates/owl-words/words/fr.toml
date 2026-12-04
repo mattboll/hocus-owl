@@ -235,6 +235,70 @@ title = "Régler {name}"
 by_goa = "par les comptes en ligne de GNOME"
 by_app_password = "par un mot de passe d’application, dans le trousseau"
 by_password = "par un mot de passe, dans le trousseau"
+display_name = "Nom affiché"
+display_name_placeholder = "ton nom, devant ton adresse"
+signature = "Signature"
+signature_line = "sous chaque nouveau mail et chaque réponse, après « -‌- »"
+# La signature avec une image ou en HTML (richer-writing.md, section 2).
+sig_of = "Signature de {address}"
+sig_same_as = "la même que {address}"
+# Les adresses du compte (richer-writing.md, section 3 ; S43).
+addresses = "Tes adresses"
+address_own = "ton adresse"
+address_default = "par défaut"
+address_found = { one = "trouvée dans Envoyés · {n} mail, le dernier le {date}", other = "trouvée dans Envoyés · {n} mails, le dernier le {date}" }
+address_typed = "ajoutée à la main"
+address_checking = "ajoutée à la main · à vérifier par un mail à toi-même"
+address_rewritten = "Gmail l’a remplacée par {address} : ajoute-la d’abord dans les réglages de Gmail, « Envoyer des e-mails en tant que »."
+address_propose = "Proposer"
+address_make_default = "Par défaut"
+address_add = "Ajouter une adresse…"
+address_field = "L’adresse"
+address_verify = "Vérifier en t’envoyant un mail"
+address_add_now = "Ajouter"
+address_other_provider = "Seulement une adresse en @{domain} : Gmail n’envoie plus depuis les autres fournisseurs à partir de janvier 2027"
+address_not_found = "Seulement une adresse en @{domain}, ou une adresse d’où Gmail a déjà envoyé un mail : elle apparaît alors dans cette liste"
+address_not_one = "« {address} » n’est pas une adresse."
+sig_kind_text = "Texte"
+sig_kind_image = "Texte et image"
+sig_kind_html = "HTML"
+sig_light = "Clair"
+sig_dark = "Sombre"
+sig_preview = "L’aperçu"
+sig_plain = "En texte brut"
+sig_from_gmail = "Reprendre ta signature de Gmail"
+sig_image = "Image…"
+sig_image_title = "Une image pour ta signature"
+sig_html = "HTML…"
+sig_to_text = "Revenir au texte"
+sig_gmail_title = "Ta signature sur Gmail"
+sig_looking = "Je cherche dans tes mails envoyés…"
+sig_source = "Dans ton mail du {date} à {to}, écrit sur Gmail, de {address}."
+sig_source_alone = "Dans ton mail du {date}, écrit sur Gmail, de {address}."
+sig_another = "Une autre"
+sig_newest = "La plus récente"
+sig_shown = "Ce qui sera gardé"
+sig_remote = { one = "{n} image à distance : {names}, téléchargée une fois si tu la gardes, puis jointe à chaque mail.", other = "{n} images à distance : {names}, téléchargées une fois si tu les gardes, puis jointes à chaque mail." }
+sig_remote_at = "{name} chez {host}"
+sig_none = "Aucun mail envoyé de Gmail avec une signature, parmi tes {n} derniers envoyés de {address}."
+sig_keep = "La garder"
+sig_html_title = "Coller du HTML"
+sig_html_field = "Le HTML de ta signature"
+sig_html_file = "Ouvrir un fichier…"
+sig_html_keep = "Garder"
+sig_html_keep_without = "Garder sans les images à distance"
+sig_html_keep_with = "Garder, images intégrées"
+sig_removed = "Retiré : {what}."
+sig_removed_scripts = { one = "{n} script", other = "{n} scripts" }
+sig_removed_forms = { one = "{n} formulaire", other = "{n} formulaires" }
+sig_removed_frames = { one = "{n} cadre ou objet", other = "{n} cadres ou objets" }
+sig_removed_events = { one = "{n} attribut on…", other = "{n} attributs on…" }
+sig_removed_styles = { one = "{n} feuille de style", other = "{n} feuilles de style" }
+sig_removed_metas = { one = "{n} balise meta ou base", other = "{n} balises meta ou base" }
+sig_removed_links = { one = "{n} lien qui n’est ni web ni mail", other = "{n} liens qui ne sont ni web ni mail" }
+sig_removed_images = { one = "{n} image d’un autre format que PNG, JPEG ou GIF", other = "{n} images d’un autre format que PNG, JPEG ou GIF" }
+sig_too_long = "{chars} caractères ; 10 000 au plus pour une signature."
+sig_not_fetched = "{names} n’a pas pu être téléchargé. La signature est gardée sans."
 agents_read = "Ce que les agents (MCP) peuvent lire dans {name}"
 read_all = "Tout"
 read_all_line = "ils y cherchent et y lisent tout"
@@ -245,6 +309,8 @@ read_nothing_line = "le choix d’un nouveau compte : les agents voient son nom,
 agents_do = "Ce qu’ils peuvent faire"
 do_read = "Lire seulement"
 do_read_line = "chercher et lire, rien d’autre"
+do_drafts = "Aussi préparer des brouillons"
+do_drafts_line = "qui t’attendent dans Brouillons, marqués « préparé par un agent » ; c’est toi qui envoies"
 do_tidy = "Aussi ranger, marquer lu, mettre à plus tard"
 do_tidy_line = "les mêmes gestes que toi, qui s’annulent pareil"
 never = "Jamais : envoyer, supprimer. Aucun réglage ne le permet."
@@ -252,6 +318,8 @@ archive = "Ranger"
 archive_in = "Ranger met dans : {folder}"
 sent_in = "Les envoyés vont dans : {folder}"
 sent_nowhere = "Les envoyés : le serveur n’a pas de dossier Envoyés, aucune copie n’est gardée"
+drafts_in = "Les brouillons vont dans : {folder}"
+drafts_here = "Les brouillons restent sur cet ordinateur : le serveur ne les prend pas"
 servers_title = "Les serveurs de {name}"
 try_and_keep = "Essayer et garder"
 servers_kept = "Serveurs gardés"
@@ -504,6 +572,7 @@ outbox = "Boîte d’envoi"
 # La ligne d’une conversation qui tient un brouillon : il s’ouvre.
 draft = "brouillon en cours"
 draft_saved = "enregistré {when}"
+agent_draft = "brouillon d’un agent"
 
 # Pourquoi les agents ne lisent pas une conversation (search-mcp.md,
 # section 7).
@@ -775,6 +844,8 @@ agent_label = { one = "{agent} a mis un libellé sur {n} conversation", other = 
 agent_unlabel = { one = "{agent} a retiré un libellé de {n} conversation", other = "{agent} a retiré un libellé de {n} conversations" }
 agent_important = { one = "{agent} a marqué importante {n} conversation", other = "{agent} a marqué importantes {n} conversations" }
 agent_unimportant = { one = "{agent} a marqué pas importante {n} conversation", other = "{agent} a marqué pas importantes {n} conversations" }
+agent_draft = "{agent} a préparé un brouillon : « {subject} »"
+open = "Ouvrir"
 network_back_gmail = { one = "Réseau revenu : {n} geste fait sur Gmail", other = "Réseau revenu : {n} gestes faits sur Gmail" }
 network_back_server = { one = "Réseau revenu : {n} geste fait sur le serveur", other = "Réseau revenu : {n} gestes faits sur le serveur" }
 later_one = "Revient {when}"
@@ -834,9 +905,64 @@ add_to = "Ajouter un destinataire"
 add_cc = "Ajouter un destinataire en copie"
 add_bcc = "Ajouter un destinataire en copie cachée"
 cc_bcc = "Cc Cci"
+signature = "Signature"
+signature_none = "Sans signature pour ce mail"
+signature_back = "Remettre la signature"
+# The formatting bar (richer-writing.md 4.3): its name, the mode that
+# shows it, each button's words and the glyph it draws.
+formatting = "Mise en forme"
+plain_text = "Texte brut"
+bold = "Gras"
+bold_glyph = "G"
+italic = "Italique"
+italic_glyph = "I"
+underline = "Souligné"
+underline_glyph = "S"
+text_colour = "Couleur du texte"
+# Its name for screen readers, with the colour at the caret.
+text_colour_is = "Couleur du texte : {colour}"
+automatic = "Automatique"
+red = "Rouge"
+orange = "Orange"
+green = "Vert"
+blue = "Bleu"
+violet = "Violet"
+bullets = "Liste à puces"
+numbers = "Liste numérotée"
+link = "Lien"
+quote_format = "Citation"
+link_address = "Adresse du lien"
+link_edit = "Modifier"
+link_remove = "Retirer le lien"
+# A change of format, said once by screen readers ("Gras activé"); the _f
+# forms for a format whose name is feminine.
+format_said_on = "{format} activé"
+format_said_off = "{format} désactivé"
+format_said_on_f = "{format} activée"
+format_said_off_f = "{format} désactivée"
+# A draft edited elsewhere (on the phone), said once over the text
+# (richer-writing.md 4.6): what the formats could not hold.
+changed_elsewhere = "Modifié ailleurs : {what}."
+not_kept_highlight = "le surlignage n’est pas gardé ici"
+not_kept_size = "la taille du texte n’est pas gardée ici"
+not_kept_font = "la police n’est pas gardée ici"
+not_kept_image = "l’image dans le texte n’est pas gardée ici"
+not_kept_many = "{what} ne sont pas gardés ici"
+highlight_name = "le surlignage"
+size_name = "la taille du texte"
+font_name = "la police"
+image_name = "l’image dans le texte"
+both = "{first} et {last}"
+colours_moved = "les couleurs prennent celles de la palette"
 text = "Ton message"
 text_named = "Le message"
 incomplete = "adresse incomplète"
+# Un brouillon d’agent (writing.md, section 7) : sa première ligne.
+prepared = "Préparé par {agent} (MCP)"
+prepared_edited = "Préparé par {agent}"
+prepared_at = "à {time}"
+edited_by_you = "modifié par toi"
+suggestions = "Suggestions"
 remove = "Retirer {who}"
 quote_reply = "Le {day}, {who} a écrit…"
 quote_forward = "Message transféré de {who}, {day}"
@@ -869,7 +995,43 @@ left_bcc = "une copie cachée"
 left_from = "un expéditeur"
 left_headers = "d’autres en-têtes"
 write_from = "Écrire depuis"
+write_from_account = "Écrire depuis {account}"
+received_here = "reçu ici"
+# Un brouillon qui part d’une adresse que De ne propose pas
+# (richer-writing.md, section 3.2).
+propose_line = "Ce brouillon part de {address} : la proposer ?"
+propose = "La proposer"
+fell_back = "Ce brouillon partait de {was}, que ce compte n’envoie pas : il part de {now}."
 from_choice = "De : {account}, à choisir"
+# La question avant l’envoi (writing.md, section 5 ; CONT-05) : le texte
+# parle d’une pièce jointe et il n’y en a pas. Ses mots, entiers, casse et
+# accents ignorés, séparés par des virgules ; ceux des deux langues sont lus.
+attachment_words = "PJ, en PJ, ci-joint, ci-jointe, ci-joints, ci-jointes, pièce jointe, pièces jointes, en annexe, joint"
+attachment_ask = "Tu parles d’une pièce jointe, il n’y en a pas. Envoyer quand même ?"
+attachment_attach = "Joindre…"
+# Pourquoi une réponse va où elle va (writing.md, section 3) : une ligne
+# chacun sous les destinataires.
+reply_bcc = "Tu étais en copie cachée : la réponse ne va qu’à {who}"
+reply_removed = "Ton adresse {address} est retirée de la réponse"
+reply_to_asked = "Réponse à l’adresse que {who} a demandée (Reply-To)"
+reply_to_me = "La réponse va à ton adresse {address}"
+# Le brouillon et le serveur (writing.md, section 4) : pourquoi il attend
+# ici, repris d’ailleurs, supprimé ou envoyé ailleurs, et la feuille quand
+# il a changé ici et ailleurs.
+kept_quota = "Gardé ici : {server} est plein"
+kept_day = "Gardé ici ; ira sur {server} demain"
+taken = "Repris tel que modifié ailleurs, {time}"
+gone = "Ce brouillon a été supprimé ou envoyé ailleurs"
+keep_gone = "Le garder en brouillon"
+leave_gone = "Le laisser"
+conflict_title = "Ce brouillon a aussi changé ailleurs"
+conflict_said = "Pendant que tu l’écrivais ici, il a été modifié ailleurs. Rien n’est envoyé ni écrasé tant que tu n’as pas choisi."
+on_this_computer = "Sur cet ordinateur"
+elsewhere = "Ailleurs"
+version_at = { one = "{time} · {count} mot", other = "{time} · {count} mots" }
+keep_mine = "Garder celle-ci"
+keep_theirs = "Garder l’autre version"
+keep_both = "Garder les deux"
 
 # Brouillons (writing.md, section 8) : ses lignes, leur puce.
 [drafts]
@@ -878,6 +1040,7 @@ no_subject = "(sans objet)"
 in_conversation = "accroché à sa conversation"
 new_message = "nouveau message"
 none = "Aucun brouillon"
+changed = "changé ailleurs"
 
 # L’envoi (writing.md, section 6) : la barre au pied de la fenêtre, un
 # message par barre, et ses mots courts (la Boîte d’envoi, « Ta réponse »).
@@ -907,6 +1070,7 @@ rejected_gmail = "Pas parti : Gmail a refusé : {words}"
 rejected_server = "Pas parti : le serveur a refusé : {words}"
 reopen = "Rouvrir en brouillon"
 sent = "Envoyé à {time}"
+sent_rewritten = "Parti, mais de {copy} : Gmail n’accepte plus {alias} comme adresse d’envoi."
 your_reply = "Ta réponse"
 short_submitting = "envoi en cours"
 short_waiting = "en attente d’envoi"

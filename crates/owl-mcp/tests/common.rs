@@ -5,6 +5,7 @@
 
 use std::fs::{self, File};
 use std::path::PathBuf;
+use std::time::{Duration, Instant};
 
 use owl_bench::die_with_parent;
 use rmcp::model::{CallToolRequestParams, CallToolResult};
@@ -15,11 +16,20 @@ use serde_json::Value;
 
 pub use owl_harness::{Bench, Daemon, Seeder, crlf, id};
 
+/// How long a gesture's answer waits for the server here: shorter than
+/// the spec's 5 s, so that a "waiting" answer does not cost the suite 5 s,
+/// and long enough that a gesture the bench's server takes is "done".
+pub const WAIT_FOR_SERVER: Duration = Duration::from_secs(2);
+
 /// `hocus-owl mcp --agent secretary`, as an agent starts it.
 pub async fn start_mcp(bench: &Bench) -> Mcp {
     let log = bench.sandbox.root().join("mcp.log");
     let mut command = bench.sandbox.ours("hocus-owl");
     command.args(["mcp", "--agent", "secretary"]);
+    command.env(
+        "OWL_TEST_WAIT_FOR_SERVER_MS",
+        WAIT_FOR_SERVER.as_millis().to_string(),
+    );
     die_with_parent(&mut command);
     let (child, _) = TokioChildProcess::builder(tokio::process::Command::from(command))
         .stderr(File::create(&log).unwrap())
@@ -58,6 +68,19 @@ impl Mcp {
     /// What the server said on stderr.
     pub fn log(&self) -> String {
         read(&self.log)
+    }
+
+    /// Waits until the server's log says `words`.
+    pub async fn logged(&self, words: &str) {
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while !self.log().contains(words) {
+            assert!(
+                Instant::now() < deadline,
+                "the MCP server never said \"{words}\":\n{}",
+                self.log()
+            );
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
     }
 
     pub async fn call(&self, tool: &str, args: Value) -> Said {

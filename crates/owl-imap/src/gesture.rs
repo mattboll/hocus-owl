@@ -8,9 +8,11 @@
 //! Nothing here expunges a mailbox, closes one, or renames. A move without
 //! MOVE marks `\Deleted` and expunges exactly the UIDs it copied; a label
 //! is deleted only on Gmail, a Plus tard label hocus-owl created, its day
-//! past, `STATUS` 0 just before. The one `APPEND` is a sent message's copy
-//! to a plain server's Sent, found and never created, once the account is
-//! known to append its own copies ([`GestureSession::copies_to_sent`]).
+//! past, `STATUS` 0 just before. `APPEND` is a draft's version to
+//! `\Drafts` ([`GestureSession::append_draft`]), where drafts go on the
+//! server, or a sent message's copy to a plain server's Sent, found and
+//! never created, once the account is known to append its own copies
+//! ([`GestureSession::copies_to_sent`]).
 
 use async_imap::imap_proto::rfc4315::UidSetMember;
 use async_imap::imap_proto::{Response, ResponseCode, Status};
@@ -45,6 +47,8 @@ pub enum Flag {
     Seen,
     /// `$Important` (RFC 8457): the mark, on a plain server.
     Important,
+    /// `\Flagged`: a star, carried to a draft's version in Drafts only.
+    Flagged,
 }
 
 impl Flag {
@@ -52,6 +56,7 @@ impl Flag {
         match self {
             Flag::Seen => "\\Seen",
             Flag::Important => "$Important",
+            Flag::Flagged => "\\Flagged",
         }
     }
 }
@@ -166,6 +171,8 @@ pub struct GestureSession {
     all: Option<String>,
     /// A plain server's Sent folder, when it has one.
     sent: Option<SentFolder>,
+    /// `\Drafts` on the wire, where drafts go on the server.
+    drafts: Option<String>,
 }
 
 /// A plain server's archive folder.
@@ -198,7 +205,7 @@ impl GestureSession {
             append_limit: read.append_limit().unwrap_or(APPEND_LIMIT),
             ..Rules::default()
         };
-        let (mut trash, mut all) = (None, None);
+        let (mut trash, mut all, mut drafts) = (None, None, None);
         for mailbox in &mailboxes {
             match mailbox.role {
                 None | Some(Role::Inbox) => {}
@@ -217,6 +224,9 @@ impl GestureSession {
                 Some(Role::All) if mailbox.selectable => {
                     all.get_or_insert_with(|| mailbox.wire.clone());
                 }
+                Some(Role::Drafts) if mailbox.selectable => {
+                    drafts.get_or_insert_with(|| mailbox.wire.clone());
+                }
                 // Back out of the Trash to where a gesture took it from: a
                 // plain server's folders (section 11).
                 None | Some(Role::Sent | Role::Archive) if !rules.gmail && mailbox.selectable => {
@@ -231,6 +241,12 @@ impl GestureSession {
             let wire = |name: &str| read.wire_form(name, DURING);
             Some(archive_of(&mailboxes, owned.archive.as_deref(), wire)?)
         };
+        // Drafts go on the server only with a `\Drafts` and a `\Trash`
+        // announced, UIDPLUS to say where each version is, and MOVE, so
+        // that a version replaced is never expunged (writing.md section 4):
+        // elsewhere they stay here, and no mailbox is made.
+        let drafts = drafts.filter(|_| trash.is_some() && rules.uidplus && rules.moves);
+        rules.drafts = drafts.clone();
         // Gmail files its own copy: no Sent of ours there.
         let sent = (!rules.gmail).then(|| sent_of(&mailboxes)).flatten();
         if let Some(archive) = &archive {
@@ -269,7 +285,57 @@ impl GestureSession {
             trash,
             all,
             sent,
+            drafts,
         })
+    }
+
+    /// `\Drafts` on the wire, where drafts go on the server; `None` where
+    /// they stay here (no `\Drafts` or `\Trash` announced, no UIDPLUS or
+    /// MOVE).
+    pub fn drafts(&self) -> Option<&str> {
+        self.drafts.as_deref()
+    }
+
+    /// `APPEND` of a draft's version to `\Drafts` with `(\Draft \Seen)`,
+    /// one literal of at most the server's limit (writing.md section 12).
+    /// A `NO` (`[OVERQUOTA]`…) is the server's refusal: nothing was made.
+    pub async fn append_draft(&mut self, bytes: &[u8]) -> Result<Appended> {
+        const DURING: &str = "APPEND";
+        let Some(drafts) = self.drafts.clone() else {
+            return Err(Error::misuse(
+                "a draft appended where drafts stay here",
+                DURING,
+            ));
+        };
+        let size = bytes.len() as u64;
+        if size == 0 || size > self.rules.append_limit {
+            return Err(Error::misuse("an APPEND over the server's limit", DURING));
+        }
+        let text = format!(
+            "APPEND {} (\\Draft \\Seen) {{{size}}}",
+            self.read.quote(&drafts, DURING)?
+        );
+        let tagged = self.read.literal_command(DURING, &text, bytes).await?;
+        Ok(Appended {
+            uid: tagged.append_uid,
+        })
+    }
+
+    /// The UIDs, in the mailbox selected, of the message whose Message-ID
+    /// is `id` (without its angle brackets): a draft's version by its
+    /// upload marker (SYNC-14). Gmail's `X-GM-RAW "rfc822msgid:…"`, else
+    /// `HEADER Message-ID`.
+    pub async fn find_by_marker(&mut self, id: &str) -> Result<Vec<u32>> {
+        const DURING: &str = "UID SEARCH";
+        if id.is_empty() || !id.is_ascii() || id.contains([' ', '"', '\\', '{', '<', '>']) {
+            return Err(Error::misuse("not a Message-ID of ours", DURING));
+        }
+        let criteria = if self.read.is_gmail() {
+            format!("X-GM-RAW \"rfc822msgid:<{id}>\"")
+        } else {
+            format!("HEADER Message-ID \"<{id}>\"")
+        };
+        self.read.uid_search(&criteria).await
     }
 
     /// A plain server's Sent folder, by its special use, else by name;

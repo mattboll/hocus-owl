@@ -66,9 +66,17 @@ pub enum Icon {
     Forward,
     /// A pen: "Nouveau message", Brouillons, a draft's chip.
     Pen,
+    /// Two rings linked: the format bar's "Lien".
+    Link,
+    /// Three dots before three lines: "Liste à puces" (the mockup's `W10I.ul`).
+    Bullets,
+    /// 1 2 3 before three lines: "Liste numérotée" (`W10I.ol`).
+    Numbers,
+    /// Two filled quotation marks: "Citation" (`W10I.q`).
+    Quote,
 }
 
-const ICONS: usize = 35;
+const ICONS: usize = 39;
 
 impl Icon {
     const ALL: [Icon; ICONS] = [
@@ -107,6 +115,10 @@ impl Icon {
         Icon::ReplyAll,
         Icon::Forward,
         Icon::Pen,
+        Icon::Link,
+        Icon::Bullets,
+        Icon::Numbers,
+        Icon::Quote,
     ];
 
     /// Its paths and its stroke's width, as the mockup draws it.
@@ -219,6 +231,24 @@ impl Icon {
             ),
             Icon::Pen => (
                 r#"<path d="M4 20l1-4.5L15.5 5a2.1 2.1 0 0 1 3 3L8 18.5z"/><path d="M13.5 7l3 3"/>"#,
+                1.7,
+            ),
+            Icon::Link => (
+                r#"<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>"#,
+                1.7,
+            ),
+            Icon::Bullets => (
+                r#"<circle cx="5" cy="7" r="1.3" fill="black"/><circle cx="5" cy="12" r="1.3" fill="black"/><circle cx="5" cy="17" r="1.3" fill="black"/><path d="M10 7h10M10 12h10M10 17h10"/>"#,
+                2.2,
+            ),
+            // The mockup's digits are text; drawn here as strokes, since
+            // the SVG renderer is given no font.
+            Icon::Numbers => (
+                r#"<path d="M10 7h10M10 12h10M10 17h10"/><path stroke-width="1.5" d="M3.2 5.3L4.8 4.2V9.2M2.9 10.6a1.6 1.5 0 0 1 3.1.3c0 1.2-3.1 2.2-3.1 3.3h3.2M2.9 14.5h3l-1.7 1.9a1.5 1.4 0 1 1-1.4 2.4"/>"#,
+                2.2,
+            ),
+            Icon::Quote => (
+                r#"<path fill="black" stroke="none" d="M4 17.5V13c0-4 2-6.5 5.5-7.5l.7 1.6C8.3 8 7.4 9.4 7.3 11H10v6.5zm9.5 0V13c0-4 2-6.5 5.5-7.5l.7 1.6c-1.9.9-2.8 2.3-2.9 3.9h2.7v6.5z"/>"#,
                 1.7,
             ),
         }

@@ -15,7 +15,7 @@ use std::time::Duration;
 use owl_link::{Hello, Speaker};
 use owl_types::{AccountId, AgentName, Origin};
 
-pub use bench::{Bench, Setting, account};
+pub use bench::{Bench, HOLD, LOOK, Setting, TIMERS, UNDO, UPLOADS, account};
 pub use daemon::Daemon;
 use seed::Mail;
 pub use seed::{Seeder, crlf};

@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use iced::widget::{column, scrollable};
 use iced::{Element, Length};
 use owl_link::{AccountRights, OutboxAction, SyncStatus};
-use owl_types::{AccountId, DraftId, DraftMode, OutboxState, SendTrouble, SentCopy};
+use owl_types::{AccountId, DraftId, DraftMode, DraftState, OutboxState, SendTrouble, SentCopy};
 use owl_words::{Lang, drafts as words, list, outbox as said, when};
 
 use super::{Bar, Draft, Entry, Going, Msg, Sending};
@@ -201,7 +201,13 @@ impl Sending {
                 if bar.sent_copy == Some(SentCopy::Appended) && !bar.to.is_empty() {
                     line = said::to_copied(lang, &bar.to);
                 }
-                (Tone::Sent, said::sent(lang, time))
+                match &bar.rewritten {
+                    Some((copy, alias)) => (
+                        Tone::Unsure,
+                        said::sent_rewritten(lang, said::SentRewritten { alias, copy }),
+                    ),
+                    None => (Tone::Sent, said::sent(lang, time)),
+                }
             }
         };
         Said {
@@ -282,7 +288,9 @@ impl Sending {
         };
         let time = when::short(lang, cx.clock.local(draft.saved_at), cx.clock.today());
         let attached = draft.conversation.is_some() && draft.mode != DraftMode::New;
-        let tag = if attached {
+        let tag = if draft.agent.is_some() {
+            list::AGENT_DRAFT.get(lang)
+        } else if attached {
             words::IN_CONVERSATION.get(lang)
         } else {
             words::NEW_MESSAGE.get(lang)
@@ -291,9 +299,18 @@ impl Sending {
             true => words::NO_SUBJECT.get(lang).to_owned(),
             false => draft.subject.clone(),
         };
+        // A draft gone elsewhere says so in place of its start; one
+        // changed here and elsewhere, by its chip (writing.md, section 4).
+        let (snippet, tag) = match draft.state {
+            Some(DraftState::GoneElsewhere) => {
+                (owl_words::composer::GONE.get(lang).to_owned(), tag)
+            }
+            Some(DraftState::Conflict) => (draft.start.clone(), words::CHANGED.get(lang)),
+            _ => (draft.start.clone(), tag),
+        };
         let mut row = ui::conversation_row(cx.look, who, time)
             .subject(subject)
-            .snippet(Some(draft.start.clone()))
+            .snippet(Some(snippet))
             .tag(chip::Kind::Draft, tag)
             .open(open)
             .on_press(Msg::OpenDraft {

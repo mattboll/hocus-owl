@@ -103,7 +103,7 @@ pub(crate) fn draft(db: &Connection, id: DraftId) -> Result<Option<Draft>, Store
                 d.from_address, d.to_list, d.cc_list, d.bcc_list, d.subject, d.text,
                 d.in_reply_to, d.reference_list, d.base_gm_msgid, d.base_mailbox,
                 d.base_uidvalidity, d.base_uid, d.changed_since_base, d.state, d.created_at,
-                d.saved_at, d.uploaded_at
+                d.saved_at, d.uploaded_at, d.signed, d.formats
          FROM drafts d WHERE d.id = ?1"
     );
     let mut statement = db
@@ -151,6 +151,8 @@ fn draft_of(id: DraftId, r: &Row<'_>) -> Result<Draft, StoreError> {
             bcc: people(&r.get::<_, String>(9).map_err(get)?)?,
             subject: r.get(10).map_err(get)?,
             text: r.get(11).map_err(get)?,
+            signed: r.get(23).map_err(get)?,
+            formats: r.get(24).map_err(get)?,
         },
         in_reply_to: r.get(12).map_err(get)?,
         references: serde_json::from_str(&references).map_err(|e| bad(e.to_string()))?,
@@ -433,14 +435,16 @@ pub(crate) fn outbox(
         Option<String>,
         (i64, Option<i64>, Option<i64>),
         String,
-        Option<i64>,
+        (Option<i64>, Option<String>),
         Option<i64>,
     );
     let rows: Vec<Fields> = db
         .prepare_cached(&format!(
             "SELECT o.id, o.draft, o.message_id, o.blob, o.blob_with_bcc, o.size,
                     o.envelope_from, o.recipients, o.state, o.attempts, o.words, o.held_at,
-                    o.accepted_at, o.sent_at, o.sent_copy, o.sent_message, {KEY}
+                    o.accepted_at, o.sent_at, o.sent_copy, o.sent_message, {KEY},
+                    COALESCE(o.copy_from, (SELECT a.address FROM addresses a
+                     WHERE a.message = o.sent_message AND a.role = 'from' LIMIT 1))
              FROM outbox o JOIN drafts d ON d.id = o.draft
              WHERE (?1 IS NULL AND o.state NOT IN ('sent', 'cancelled')) OR o.id = ?1
              ORDER BY o.id"
@@ -461,7 +465,7 @@ pub(crate) fn outbox(
                     r.get(10)?,
                     (r.get(11)?, r.get(12)?, r.get(13)?),
                     r.get(14)?,
-                    r.get(15)?,
+                    (r.get(15)?, r.get(17)?),
                     r.get(16)?,
                 ))
             })?
@@ -485,7 +489,7 @@ pub(crate) fn outbox(
                 words,
                 (held_at, accepted_at, sent_at),
                 sent_copy,
-                sent_message,
+                (sent_message, copy_from),
                 c,
             )| {
                 Ok(OutboxEntry {
@@ -506,6 +510,7 @@ pub(crate) fn outbox(
                     sent_at,
                     sent_copy: SentCopy::parse(&sent_copy).ok_or_else(|| bad(sent_copy.clone()))?,
                     sent_message: sent_message.map(LocalId),
+                    copy_from,
                     conversation: c.map(ConversationId::from_key),
                 })
             },

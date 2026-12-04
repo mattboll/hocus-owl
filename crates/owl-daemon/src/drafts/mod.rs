@@ -1,6 +1,5 @@
 //! The composer's requests and the outbox's (writing.md, sections 4, 6 and
-//! 12), under the MVP cut: drafts stay on this computer, only a Gmail
-//! account sends, agents write no draft. A draft opened is resolved by
+//! 12); agents' drafts are [`agents`]'. A draft opened is resolved by
 //! `owl-compose` from the message answered; Envoyer builds the exact bytes
 //! and holds them in the outbox, the window's alone; the outbox's sender
 //! (owl-sync) takes them from there. The store keeps the rules (a draft's
@@ -30,21 +29,27 @@ use serde_json::Value;
 
 use crate::code;
 use crate::daemon::{Daemon, answer, read, stopping, who};
+
+mod agents;
+
 use crate::reading::{person, utc};
 use crate::writer::Writer;
+pub(crate) use agents::{
+    Creating, Given, PIECE, Piece, Staged, Updating, create_draft, draft_attach_bytes, update_draft,
+};
 
-const AGENTS_NO: &str =
-    "Agents do not write drafts in this version of Hocus Owl: through MCP they read and tidy.";
+const AGENTS_NO: &str = "Agents prepare drafts with create_draft and update_draft only: the \
+    composer, sending and discarding are the user's.";
 /// A file attached at most: Gmail takes no message larger (CONT-27), and
 /// the background process holds the file whole while it copies it.
 const MOST_ATTACHED: u64 = Limits::GMAIL.size;
 
 /// Envoyer's undo delay, as the outbox's sender holds an entry.
 pub(crate) fn hold_ms() -> u64 {
-    u64::try_from(owl_sync::Schedule::default().hold.as_millis()).unwrap_or(u64::MAX)
+    u64::try_from(crate::syncing::schedule().hold.as_millis()).unwrap_or(u64::MAX)
 }
 
-/// The user's programs only: an MCP server writes no draft (the MVP cut).
+/// The user's programs only: an agent's drafts are [`agents`]'.
 fn not_an_agent(peer: &Peer) -> Result<(), Problem> {
     crate::daemon::only_the_user(peer, AGENTS_NO)
 }
@@ -63,11 +68,58 @@ fn the_window(peer: &Peer, words: &str) -> Result<(), Problem> {
 struct Account {
     writer: Arc<Writer>,
     name: String,
+    /// Its default address (richer-writing.md section 3.2).
     from: owl_store::Person,
+    /// The addresses De offers, its own first.
+    offered: Vec<owl_config::SendingAs>,
+    /// Put under a new draft's text, once.
+    signature: Plain,
     provider: Provider,
     /// A plain account's submission server is set (`smtp`).
     submits: bool,
     me: Vec<String>,
+    /// The account's own address, and whether it is Gmail's.
+    own: String,
+}
+
+/// The configuration's plain-text signatures of an account: each
+/// address's, an alias without its own taking the account's
+/// (richer-writing.md, choice 1).
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Plain(Option<Box<owl_config::Account>>);
+
+impl Plain {
+    pub(crate) fn of(&self, address: &str) -> &str {
+        self.0.as_ref().map_or("", |a| a.signature_of(address))
+    }
+}
+
+fn as_person(sending: owl_config::SendingAs) -> owl_store::Person {
+    owl_store::Person {
+        name: (!sending.name.is_empty()).then_some(sending.name),
+        address: sending.address,
+    }
+}
+
+/// Whether an address has a signature to put under a new draft: a text
+/// in the configuration, or one kept with an image or HTML.
+pub(crate) fn has_signature(account_dir: &Path, address: &str, plain: &str) -> bool {
+    !plain.trim().is_empty()
+        || crate::signatures::dir(account_dir, address)
+            .join(owl_store::SIGNATURE_HTML)
+            .is_file()
+}
+
+/// The configuration's plain-text signature of an account, empty when
+/// it has none or is gone.
+pub(crate) fn plain_signature(daemon: &Arc<Daemon>, id: &AccountId) -> Plain {
+    Plain(
+        read(&daemon.config)
+            .accounts
+            .iter()
+            .find(|a| &a.id == id)
+            .map(|a| Box::new(a.clone())),
+    )
 }
 
 fn account(daemon: &Arc<Daemon>, id: &AccountId) -> Result<Account, Problem> {
@@ -78,17 +130,24 @@ fn account(daemon: &Arc<Daemon>, id: &AccountId) -> Result<Account, Problem> {
         .iter()
         .find(|a| &a.id == id)
         .ok_or_else(|| crate::daemon::no_such_account(id.as_str()))?;
-    let display = settings.display_name.trim();
+    // Every alias is his, offered or not (CONT-03).
+    let me = config
+        .accounts
+        .iter()
+        .flat_map(|a| {
+            std::iter::once(a.address.clone()).chain(a.addresses.iter().map(|b| b.address.clone()))
+        })
+        .collect();
     Ok(Account {
         writer,
         name: allowed.name,
-        from: owl_store::Person {
-            name: (!display.is_empty()).then(|| display.to_owned()),
-            address: settings.address.clone(),
-        },
+        from: as_person(settings.default_from()),
+        offered: settings.offered(),
+        signature: Plain(Some(Box::new(settings.clone()))),
         provider: settings.provider,
         submits: settings.provider == Provider::Gmail || settings.smtp_server().is_some(),
-        me: config.accounts.iter().map(|a| a.address.clone()).collect(),
+        me,
+        own: settings.address.clone(),
     })
 }
 
@@ -117,6 +176,12 @@ fn problem(name: &str, error: DraftError) -> Problem {
                 DraftState::Sending => "This draft is in the outbox already.".to_owned(),
                 DraftState::Sent => "This draft is sent.".to_owned(),
                 DraftState::Discarded => "This draft is deleted.".to_owned(),
+                DraftState::Conflict => {
+                    "This draft also changed elsewhere: keep one version first.".to_owned()
+                }
+                DraftState::GoneElsewhere => {
+                    "This draft was deleted or sent elsewhere: keep it as a draft first.".to_owned()
+                }
                 state => format!("This draft is {state}: not now."),
             },
         ),
@@ -195,12 +260,17 @@ fn draft_answer(draft: Draft, created: bool) -> DraftAnswer {
             bcc: people(draft.fields.bcc),
             subject: draft.fields.subject,
             text: draft.fields.text,
+            signed: draft.fields.signed,
+            formats: draft.fields.formats,
         },
         attachments: draft.attachments.into_iter().map(file).collect(),
         conversation: draft.conversation,
         answered: draft.answered,
         saved_at: utc(draft.saved_at),
         left_out: Vec::new(),
+        why: Vec::new(),
+        signature: String::new(),
+        received: None,
     }
 }
 
@@ -265,11 +335,13 @@ pub(crate) async fn draft_open(
     let account = account(daemon, id)?;
     let lang = crate::gestures::account_lang(&account.writer).await;
     let who = who(peer);
-    let (name, from, me) = (
+    let (name, from, mut me, signature) = (
         account.name.clone(),
         account.from.clone(),
         account.me.clone(),
+        account.signature.clone(),
     );
+    let (offered, own) = (account.offered.clone(), account.own.clone());
     let opened = on_store(&account, move |store| {
         if let Some(draft) = opening.draft {
             return open_again(store, &name, draft);
@@ -280,8 +352,16 @@ pub(crate) async fn draft_open(
         {
             return open_again(store, &name, draft);
         }
+        if opening.mode == DraftMode::ReplyAll {
+            // And every address Gmail sent his mail from, even those at
+            // other providers, never offered (richer-writing.md 3.2).
+            let found = store.sent_from(&own).map_err(|e| store_problem(&name, e))?;
+            me.extend(found.into_iter().map(|f| f.address));
+        }
         let me = Me::new(&me);
-        let mut new = resolve(store, &name, &opening, from, &me, lang)?;
+        let mut new = resolve(store, &name, &opening, from, &offered, &me, lang)?;
+        let why = std::mem::take(&mut new.why);
+        let received = new.received.take();
         let left_out = match link {
             Some(link) => {
                 new.draft.fields = from_link(&link);
@@ -289,6 +369,11 @@ pub(crate) async fn draft_open(
             }
             None => Vec::new(),
         };
+        // Only here, on a draft made: one opened again is as it was left.
+        // The signature is a block under the text (richer-writing.md
+        // section 2.6), added when the message is built.
+        let address = &new.draft.from.address;
+        new.draft.fields.signed = has_signature(store.dir(), address, signature.of(address));
         let created = store
             .create_draft(
                 &who,
@@ -317,14 +402,25 @@ pub(crate) async fn draft_open(
         );
         let mut answer = draft_answer(kept(store, &name, created.draft)?, true);
         answer.left_out = left_out;
+        answer.why = why;
+        answer.received = received;
         Ok(answer)
     })
     .await?;
+    let opened = DraftAnswer {
+        signature: plain_signature(daemon, id)
+            .of(&opened.from.address)
+            .to_owned(),
+        ..opened
+    };
     answer(opened)
 }
 
 /// A new message's fields from a `mailto:` link: To, Cc, the subject, the
 /// text; never a Bcc.
+/// A formatted draft with no format yet.
+const FORMATTED: &str = "[]";
+
 fn from_link(link: &owl_compose::Mailto) -> DraftFields {
     let people = |list: &[Mailbox]| {
         list.iter()
@@ -340,6 +436,9 @@ fn from_link(link: &owl_compose::Mailto) -> DraftFields {
         bcc: Vec::new(),
         subject: link.subject.clone(),
         text: link.body.clone(),
+        signed: false,
+        // A new mail starts formatted (richer-writing.md, choice 8).
+        formats: Some(FORMATTED.to_owned()),
     }
 }
 
@@ -394,6 +493,10 @@ fn conversation_draft(
 struct Resolved {
     draft: NewDraft,
     attachments: Vec<owl_compose::Attachment>,
+    /// A reply's lines: why it goes where it goes.
+    why: Vec<owl_types::ReplyWhy>,
+    /// The offered address the message answered was written to.
+    received: Option<String>,
 }
 
 /// Its fields resolved by `owl-compose` from the message answered
@@ -404,6 +507,7 @@ fn resolve(
     name: &str,
     opening: &Opening,
     from: owl_store::Person,
+    offered: &[owl_config::SendingAs],
     me: &Me,
     lang: Lang,
 ) -> Result<Resolved, Problem> {
@@ -416,11 +520,16 @@ fn resolve(
                 conversation: None,
                 answered: None,
                 from,
-                fields: DraftFields::default(),
+                fields: DraftFields {
+                    formats: Some(FORMATTED.to_owned()),
+                    ..DraftFields::default()
+                },
                 in_reply_to: None,
                 references: Vec::new(),
             },
             attachments: Vec::new(),
+            why: Vec::new(),
+            received: None,
         });
     };
     let answered = match opening.message {
@@ -442,11 +551,24 @@ fn resolve(
         raw: &raw,
         internal_date,
     };
+    // The address it was written to, when offered (section 3.2).
+    let addresses: Vec<String> = offered.iter().map(|o| o.address.clone()).collect();
+    let received = owl_compose::received_at(&original, &addresses)
+        .and_then(|at| offered.iter().find(|o| o.address == at))
+        .cloned();
+    let from = received.clone().map_or(from, as_person);
+    let received = received.map(|r| r.address);
     let mailbox = mailbox(&from);
-    let composed = match mode {
-        DraftMode::Forward => owl_compose::forward(&original, mailbox, lang),
-        DraftMode::ReplyAll => owl_compose::reply(&original, Reply::ReplyAll, me, mailbox, lang),
-        _ => owl_compose::reply(&original, Reply::Reply, me, mailbox, lang),
+    let replied = |answer| {
+        owl_compose::reply(&original, answer, me, mailbox.clone(), lang)
+            .map(|replied| (replied.draft, replied.why))
+    };
+    let (composed, why) = match mode {
+        DraftMode::Forward => {
+            owl_compose::forward(&original, mailbox.clone(), lang).map(|draft| (draft, Vec::new()))
+        }
+        DraftMode::ReplyAll => replied(Reply::ReplyAll),
+        _ => replied(Reply::Reply),
     }
     .ok_or_else(|| {
         Problem::new(
@@ -474,11 +596,19 @@ fn resolve(
                 bcc: people(composed.bcc),
                 subject: composed.subject,
                 text: composed.text,
+                signed: false,
+                // A reply to a mail with no HTML part starts in plain
+                // text (richer-writing.md, choice 8).
+                formats: (mode == DraftMode::Forward
+                    || composed.quote.as_ref().is_some_and(|q| q.html.is_some()))
+                .then(|| FORMATTED.to_owned()),
             },
             in_reply_to: composed.in_reply_to,
             references: composed.references,
         },
         attachments: composed.attachments,
+        why,
+        received,
     })
 }
 
@@ -521,6 +651,8 @@ pub(crate) async fn draft_save(
         bcc: store_people(fields.bcc),
         subject: fields.subject,
         text: fields.text,
+        signed: fields.signed,
+        formats: fields.formats,
     };
     let saved = on_store(&account, move |store| {
         store
@@ -530,6 +662,51 @@ pub(crate) async fn draft_save(
     })
     .await?;
     answer(saved)
+}
+
+/// `draft_from`: De changed (richer-writing.md section 3.2): the draft
+/// goes from an address the account sends from, with its name, and its
+/// signature block is that address's.
+pub(crate) async fn draft_from(
+    daemon: &Arc<Daemon>,
+    peer: &Peer,
+    id: &AccountId,
+    draft: DraftId,
+    from: String,
+) -> Result<Value, Problem> {
+    not_an_agent(peer)?;
+    let account = account(daemon, id)?;
+    let sending = {
+        let config = read(&daemon.config);
+        config
+            .accounts
+            .iter()
+            .find(|a| &a.id == id)
+            .and_then(|a| a.sends_from(&from))
+    }
+    .ok_or_else(|| {
+        Problem::new(
+            code::BAD_REQUEST,
+            format!("{} does not send from this address.", account.name),
+        )
+    })?;
+    let plain = account.signature.of(&sending.address).to_owned();
+    let name = account.name.clone();
+    let from = as_person(sending);
+    let signature = plain.clone();
+    let changed = on_store(&account, move |store| {
+        let signed = has_signature(store.dir(), &from.address, &signature);
+        store
+            .set_draft_from(draft, &from, signed)
+            .map_err(|e| problem(&name, e))?;
+        Ok(draft_answer(kept(store, &name, draft)?, false))
+    })
+    .await?;
+    tracing::info!(draft = draft.0, "draft's From changed");
+    answer(DraftAnswer {
+        signature: plain,
+        ..changed
+    })
 }
 
 /// `draft_attach`: the file the user chose, its bytes copied into the
@@ -691,6 +868,44 @@ pub(crate) async fn draft_close(
     answer(closed)
 }
 
+/// `draft_choose`: the user's answer to a draft changed elsewhere (section
+/// 4); the window's alone. What it leaves to upload goes at once.
+pub(crate) async fn draft_choose(
+    daemon: &Arc<Daemon>,
+    peer: &Peer,
+    id: &AccountId,
+    draft: DraftId,
+    choice: owl_link::DraftChoice,
+) -> Result<Value, Problem> {
+    use owl_link::DraftChoice;
+    use owl_store::{Gone, Keep};
+    the_window(
+        peer,
+        "Only the user chooses between a draft's versions, in Hocus Owl's window.",
+    )?;
+    let account = account(daemon, id)?;
+    let name = account.name.clone();
+    let signature = account.signature.clone();
+    let lang = crate::gestures::account_lang(&account.writer).await;
+    let chosen = on_store(&account, move |store| {
+        let done = match choice {
+            DraftChoice::KeepMine => store.resolve_conflict(draft, Keep::Mine),
+            DraftChoice::KeepTheirs => store.resolve_conflict(draft, Keep::Theirs),
+            DraftChoice::KeepBoth => store.resolve_conflict(draft, Keep::Both),
+            DraftChoice::KeepGone => store.resolve_gone(draft, Gone::Keep),
+            DraftChoice::LeaveGone => store.resolve_gone(draft, Gone::Leave),
+        };
+        done.map_err(|e| problem(&name, e))?;
+        if !matches!(choice, DraftChoice::KeepTheirs | DraftChoice::LeaveGone) {
+            record_upload(store, &name, draft, lang, &signature)?;
+        }
+        Ok(saved(&kept(store, &name, draft)?))
+    })
+    .await?;
+    account.writer.outbox().ring();
+    answer(chosen)
+}
+
 /// `draft_discard`: Supprimer, which Annuler undoes; the window's alone.
 pub(crate) async fn draft_discard(
     daemon: &Arc<Daemon>,
@@ -745,8 +960,9 @@ pub(crate) async fn send(
     let lang = crate::gestures::account_lang(&account.writer).await;
     let name = account.name.clone();
     let provider = account.provider;
+    let signature = account.signature.clone();
     let entry = on_store(&account, move |store| {
-        enqueue(store, &name, provider, draft, lang)
+        enqueue(store, &name, provider, draft, lang, &signature)
     })
     .await?;
     tracing::info!(draft = draft.0, entry = entry.0, "send held");
@@ -763,6 +979,7 @@ fn enqueue(
     provider: Provider,
     id: DraftId,
     lang: Lang,
+    signature: &Plain,
 ) -> Result<OutboxId, Problem> {
     let draft = kept(store, name, id)?;
     if !matches!(draft.state, DraftState::Open | DraftState::Closed) {
@@ -774,43 +991,8 @@ fn enqueue(
             },
         ));
     }
-    let mut attachments = Vec::with_capacity(draft.attachments.len());
-    for a in &draft.attachments {
-        let bytes = store
-            .draft_blob(&a.blob)
-            .map_err(|e| store_problem(name, e))?
-            .ok_or_else(|| {
-                Problem::new(
-                    code::BAD_FILE,
-                    format!(
-                        "\"{}\" is missing or damaged on this computer: attach it again.",
-                        a.name
-                    ),
-                )
-            })?;
-        attachments.push(owl_compose::Attachment {
-            name: a.name.clone(),
-            mime_type: a.mime_type.clone(),
-            bytes,
-        });
-    }
-    let from = mailbox(&draft.from);
-    let (quote, inline) = quoted(store, &draft, &from, lang);
-    let mailboxes = |list: &[owl_store::Person]| list.iter().map(mailbox).collect();
-    let composed = owl_compose::Draft {
-        from: from.clone(),
-        to: mailboxes(&draft.fields.to),
-        cc: mailboxes(&draft.fields.cc),
-        bcc: mailboxes(&draft.fields.bcc),
-        subject: draft.fields.subject.clone(),
-        text: draft.fields.text.clone(),
-        quote,
-        in_reply_to: draft.in_reply_to.clone(),
-        references: draft.references.clone(),
-        attachments,
-        inline,
-        lang,
-    };
+    let composed = composed(store, name, &draft, lang, signature)?;
+    let from = composed.from.clone();
     let service = match provider {
         Provider::Gmail => "Gmail",
         Provider::Imap => "The server",
@@ -854,6 +1036,112 @@ fn enqueue(
     Ok(entry)
 }
 
+/// The draft as `owl-compose` builds it: its files read from the store,
+/// a reply's or a forward's quote from the message answered as it is now,
+/// and, when the draft is signed, its From address's signature as a block
+/// (`plain` the configuration's text, its HTML and images from the
+/// account's folder).
+fn composed(
+    store: &mut Store,
+    name: &str,
+    draft: &Draft,
+    lang: Lang,
+    plain: &Plain,
+) -> Result<owl_compose::Draft, Problem> {
+    let mut attachments = Vec::with_capacity(draft.attachments.len());
+    for a in &draft.attachments {
+        let bytes = store
+            .draft_blob(&a.blob)
+            .map_err(|e| store_problem(name, e))?
+            .ok_or_else(|| {
+                Problem::new(
+                    code::BAD_FILE,
+                    format!(
+                        "\"{}\" is missing or damaged on this computer: attach it again.",
+                        a.name
+                    ),
+                )
+            })?;
+        attachments.push(owl_compose::Attachment {
+            name: a.name.clone(),
+            mime_type: a.mime_type.clone(),
+            bytes,
+        });
+    }
+    let from = mailbox(&draft.from);
+    let (quote, inline) = quoted(store, draft, &from, lang);
+    let mailboxes = |list: &[owl_store::Person]| list.iter().map(mailbox).collect();
+    Ok(owl_compose::Draft {
+        from: from.clone(),
+        to: mailboxes(&draft.fields.to),
+        cc: mailboxes(&draft.fields.cc),
+        bcc: mailboxes(&draft.fields.bcc),
+        subject: draft.fields.subject.clone(),
+        text: draft.fields.text.clone(),
+        formats: draft
+            .fields
+            .formats
+            .as_deref()
+            .map(|json| owl_compose::rich::Formats::from_json(json, &draft.fields.text)),
+        signature: draft.fields.signed.then(|| {
+            let dir = crate::signatures::dir(store.dir(), &draft.from.address);
+            crate::signatures::load(&dir, plain.of(&draft.from.address))
+        }),
+        quote,
+        in_reply_to: draft.in_reply_to.clone(),
+        references: draft.references.clone(),
+        attachments,
+        inline,
+        lang,
+    })
+}
+
+/// A version of the draft for the server's Drafts, recorded to be
+/// uploaded (writing.md section 4): its own Message-ID, `<128 random
+/// bits@the From domain>` (CONT-39); a reply's the thread's references, a
+/// new message's `References` the previous version's, so every version
+/// stays in one Gmail conversation; `Date` the save's. `None` when the
+/// draft is no longer one to upload.
+pub(crate) fn record_upload(
+    store: &mut Store,
+    name: &str,
+    id: DraftId,
+    lang: Lang,
+    signature: &Plain,
+) -> Result<Option<owl_store::RecordId>, Problem> {
+    let draft = kept(store, name, id)?;
+    if !matches!(draft.state, DraftState::Open | DraftState::Closed) {
+        return Ok(None);
+    }
+    let mut composed = composed(store, name, &draft, lang, signature)?;
+    if draft.mode == DraftMode::New {
+        let versions = store.versions(id).map_err(|e| store_problem(name, e))?;
+        composed.references = versions
+            .last()
+            .map(|v| v.message_id.clone())
+            .into_iter()
+            .collect();
+    }
+    let refused = |e: owl_compose::Refusal| cannot_send(name, "The server", &e);
+    let stamp = Stamp {
+        message_id: owl_compose::new_message_id(&composed.from).map_err(refused)?,
+        date: owl_compose::local_date(chrono::Utc::now().timestamp())
+            .unwrap_or_else(|| chrono::Utc::now().fixed_offset()),
+    };
+    let bytes = owl_compose::build_draft(&composed, &stamp).map_err(refused)?;
+    let words = draft.fields.text.split_whitespace().count() as u32;
+    let (recorded, _) = store
+        .record_version(
+            &owl_store::Who::user(),
+            id,
+            &stamp.message_id,
+            &bytes,
+            words,
+        )
+        .map_err(|e| problem(name, e))?;
+    Ok(Some(recorded.record))
+}
+
 /// A reply's or a forward's quote, and a forward's parts its HTML names,
 /// from the message answered as it is now (writing.md, section 2: built
 /// at sending, not kept in the draft). The remote images it shows stay
@@ -881,7 +1169,8 @@ fn quoted(
     };
     let composed = match draft.mode {
         DraftMode::Forward => owl_compose::forward(&original, from.clone(), lang),
-        _ => owl_compose::reply(&original, Reply::Reply, &Me::default(), from.clone(), lang),
+        _ => owl_compose::reply(&original, Reply::Reply, &Me::default(), from.clone(), lang)
+            .map(|replied| replied.draft),
     };
     match composed {
         Some(composed) => (composed.quote, composed.inline),

@@ -12,12 +12,14 @@ pub mod message;
 mod names;
 pub mod reading;
 pub mod server;
+pub mod signatures;
 pub mod window;
 
 pub use client::{CallError, Client, LinkError};
 pub use drafts::{
-    DiscardAnswer, DraftAnswer, DraftEvent, DraftFieldsLine, DraftFile, DraftSavedAnswer,
-    OutboxAction, OutboxAnswer, OutboxEvent, SendAnswer,
+    AgentAttachment, AgentDraftAnswer, ConversationDraft, DiscardAnswer, DraftAnswer, DraftChoice,
+    DraftEvent, DraftFieldsLine, DraftFile, DraftSavedAnswer, KeptHere, OutboxAction, OutboxAnswer,
+    OutboxEvent, SendAnswer, StagedAnswer,
 };
 pub use frame::{Read, read_line, write_line};
 pub use message::{
@@ -38,6 +40,10 @@ pub use reading::{
     SetApartListAnswer, SetApartListed, Stub, TextCut, WholeMessage,
 };
 pub use server::{Handler, Peer, Server};
+pub use signatures::{
+    FoundSignature, GmailSignatureAnswer, SignatureImageFrom, SignatureImageLine,
+    SignatureKeptAnswer, SignatureRemote, SignatureRemoved,
+};
 pub use window::{
     AccountSettings, DamagedAnswer, DesktopAccount, DesktopAccountsAnswer, DoneAnswer,
     FetchNowAnswer, FoundBy, FoundServer, FoundSmtp, GoogleKind, ReportAnswer, ShowAnswer,

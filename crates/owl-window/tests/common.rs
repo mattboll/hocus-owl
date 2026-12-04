@@ -762,8 +762,10 @@ pub fn accounts(colour: &str) -> Event {
         messages: None,
         copy: None,
         settings: Some(AccountSettings {
+            addresses: Vec::new(),
             address: address.to_owned(),
             display_name: String::new(),
+            signature: String::new(),
             colour: Colour::try_from(colour.to_owned()).unwrap(),
             presence: Presence::Notify,
             provider: Provider::Gmail,
@@ -857,6 +859,9 @@ pub fn new_draft(mode: owl_types::DraftMode) -> owl_link::DraftAnswer {
         answered: None,
         saved_at: "2026-11-26T07:52:00Z".to_owned(),
         left_out: Vec::new(),
+        why: Vec::new(),
+        signature: String::new(),
+        received: None,
     }
 }
 
@@ -890,6 +895,8 @@ fn from_link(account: &AccountId, link: &str, n: usize) -> Result<owl_link::Draf
             bcc: Vec::new(),
             subject: read.subject,
             text: read.body,
+            signed: false,
+            formats: Some("[]".to_owned()),
         },
         left_out: read.left_out,
         ..new_draft(owl_types::DraftMode::New)
@@ -905,6 +912,41 @@ struct Fake {
     /// and conversations; Annuler takes the last.
     journal: Mutex<Vec<(i64, owl_types::GestureKind, u64)>>,
     drafts: Drafts,
+}
+
+/// The name each of Travail's addresses sends with (S43).
+pub fn alias_name(address: &str) -> &'static str {
+    match address {
+        "contact@ondine.example" => "Ondine, studio web",
+        "factures@ondine.example" => "Ondine, facturation",
+        _ => "Alex Martin",
+    }
+}
+
+/// Travail's aliases, as S43 lists them: two offered, one not.
+pub fn with_aliases(accounts: &mut [AccountRights]) {
+    use owl_config::{AddressState, SendAddress};
+    if let Some(settings) = accounts[0].settings.as_mut() {
+        settings.display_name = "Alex Martin".to_owned();
+        settings.addresses = [
+            "contact@ondine.example",
+            "factures@ondine.example",
+            "projets@ondine.example",
+        ]
+        .into_iter()
+        .map(|address| SendAddress {
+            address: address.to_owned(),
+            name: alias_name(address).to_owned(),
+            signature: String::new(),
+            default: false,
+            state: if address.starts_with("projets") {
+                AddressState::Checking
+            } else {
+                AddressState::Offered
+            },
+        })
+        .collect();
+    }
 }
 
 /// The fake's answer to a composer's request; `None` for another.
@@ -935,6 +977,28 @@ fn draft_answer(drafts: &Drafts, request: &Request) -> Option<Result<serde_json:
                 .unwrap_or_else(|| new_draft(*mode));
             answer.mode = *mode;
             answer.conversation = answer.conversation.or(*conversation);
+            serde_json::to_value(answer).unwrap()
+        }
+        // De changed (richer-writing.md section 3.2): the draft open, from
+        // that address, its signature a line of its own.
+        Request::DraftFrom { from, .. } => {
+            drafts
+                .asked
+                .lock()
+                .unwrap()
+                .push((Instant::now(), request.clone()));
+            let mut answer = drafts
+                .open
+                .lock()
+                .unwrap()
+                .clone()
+                .unwrap_or_else(|| new_draft(owl_types::DraftMode::New));
+            answer.from = owl_link::Person {
+                name: Some(alias_name(from).to_owned()),
+                address: from.clone(),
+            };
+            answer.signature = format!("{}\nOndine, studio web", alias_name(from));
+            answer.fields.signed = true;
             serde_json::to_value(answer).unwrap()
         }
         Request::DraftSave { draft, .. } | Request::DraftDetach { draft, .. } => {

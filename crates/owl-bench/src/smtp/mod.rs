@@ -196,6 +196,8 @@ struct State {
     scripts: Vec<Script>,
     lines: Vec<SmtpLine>,
     messages: Vec<Received>,
+    /// Gmail's send-as: the account's address and the aliases it verified.
+    send_as: Option<(String, Vec<String>)>,
 }
 
 /// An act armed for the next `step`, on any connection, whose session so
@@ -325,6 +327,16 @@ impl<'d> Smtp<'d> {
         self.shared.lock().lines.clone()
     }
 
+    /// From now on the Gmail filing behaves as Gmail does with a `From:`
+    /// it does not send from (SYNC-24): rewritten to `account`, unless it
+    /// is `account` or one of `verified` (case aside).
+    pub fn send_as(&self, account: &str, verified: &[&str]) {
+        self.shared.lock().send_as = Some((
+            account.to_owned(),
+            verified.iter().map(|v| v.to_lowercase()).collect(),
+        ));
+    }
+
     /// The messages that reached their final dot, so far.
     pub fn messages(&self) -> Vec<Received> {
         self.shared.lock().messages.clone()
@@ -381,6 +393,38 @@ impl Drop for Smtp<'_> {
 }
 
 impl Shared {
+    /// `bytes` as Gmail files them: their `From:` rewritten to the
+    /// account's when it is not an address it sends from.
+    fn as_gmail_files(&self, bytes: Vec<u8>) -> Vec<u8> {
+        let Some((account, verified)) = self.lock().send_as.clone() else {
+            return bytes;
+        };
+        let text = String::from_utf8_lossy(&bytes).into_owned();
+        let Some(end) = text.find("\r\n\r\n") else {
+            return bytes;
+        };
+        let (head, body) = text.split_at(end);
+        let mut out: Vec<String> = Vec::new();
+        for line in head.split("\r\n") {
+            if line.len() > 5 && line[..5].eq_ignore_ascii_case("from:") {
+                let value = &line[5..];
+                let address = value
+                    .rsplit_once('<')
+                    .and_then(|(_, a)| a.split_once('>'))
+                    .map_or(value.trim(), |(a, _)| a)
+                    .to_lowercase();
+                if address != account.to_lowercase() && !verified.contains(&address) {
+                    out.push(format!("From: <{account}>"));
+                    continue;
+                }
+            }
+            out.push(line.to_owned());
+        }
+        let mut rewritten = out.join("\r\n");
+        rewritten.push_str(body);
+        rewritten.into_bytes()
+    }
+
     fn lock(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(|e| e.into_inner())
     }

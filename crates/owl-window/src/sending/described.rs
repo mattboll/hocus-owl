@@ -58,7 +58,9 @@ impl Sending {
                 false => list::to(lang, draft.to.join(", ")),
             };
             let attached = draft.conversation.is_some() && draft.mode != DraftMode::New;
-            let what = if attached {
+            let what = if draft.agent.is_some() {
+                list::AGENT_DRAFT.get(lang)
+            } else if attached {
                 words::IN_CONVERSATION.get(lang)
             } else {
                 words::NEW_MESSAGE.get(lang)

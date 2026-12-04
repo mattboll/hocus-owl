@@ -20,6 +20,27 @@ command builds: the full suite's build (`--workspace`) compiles all three
 into the programs it builds too; they add code only, which the programs
 never call.
 
+The background process's test-only timers, in milliseconds, unset in
+use (`crates/owl-daemon/src/test_timers.rs`): `OWL_TEST_HOLD_MS`
+(Envoyer's 10 s hold), `OWL_TEST_GATHER_MS` (IDLE's 2 s gathering),
+`OWL_TEST_LOOK_MS` (the notifier's and the tray's 1 s looks),
+`OWL_TEST_UNDO_MS` (Annuler's 10 s toast), `OWL_TEST_UPLOADS_MS` (the
+drafts' 5 s upload pass); `hocus-owl mcp` reads
+`OWL_TEST_WAIT_FOR_SERVER_MS` (a gesture's 5 s wait). owl-harness sets the
+daemon's for every daemon it starts (`owl_harness::TIMERS`: hold 2 s,
+gather 300 ms, looks 200 ms, toast 2 s, uploads 500 ms), a test passing
+its own where it needs more (upgrade's held send, 4 s); a test's "nothing
+more comes" waits a few looks. The bench's Dovecot answers a refused
+login at once (`auth_failure_delay = 0`).
+
+The kill loops (`copy_kills::killed_twenty_times_*`,
+`sending::sync_06_*`, `apart::a_kill_mid_rescan…`,
+`crash::kill_at_random_moments`) and
+`runner::new_mail_is_stored_within_five_seconds` (the plain twin of
+`…_on_gmail`) are left out of CI's
+profile and run weekly: `cargo nextest run --workspace --profile weekly`
+(`.config/nextest.toml`, one list in both profiles).
+
 ## The gesture path
 
 The gesture path (triage.md): the window's or an agent's request on the
@@ -112,7 +133,9 @@ message's place in INBOX (removed: moved to Archive); `UID MOVE` to Trash
 strips the labels, `COPYUID` naming All Mail's UIDs; from Trash to All
 Mail it archives. Not Gmail's: a message entering or leaving INBOX gets a
 new All Mail UID (the client hears `EXPUNGE`, `EXISTS`); the layer still
-takes the former UID in `UID FETCH`, `STORE` and `MOVE`. Find messages by
+takes the former UID in `UID FETCH`, `STORE` and `MOVE`, and other
+sessions read such a move whole (their commands wait while it runs, then
+a `NOOP` of the layer's syncs them first). Find messages by
 `X-GM-MSGID` (`dovecot.msgid`), not by an All Mail UID kept across such a
 change. Its drafts (writing.md section 14): an `APPEND` to Drafts is
 `\Draft` in All Mail, answered `[APPENDUID v uid] (Success)`, and joins
@@ -375,9 +398,20 @@ notification's "Ranger" and "Dans 3 h" record (`Gesture::on_messages`)
 and their Annuler (`Store::undo_record`), prune that store a month on and
 check it, and play a sign-in refused with a token of their own making
 (GNOME's account untouched) while a gesture and a send wait, then sent
-once after `Control::SignedInAgain`. Their "phone" (`owl_bench::GmailPhone`, a raw IMAP client)
-appends a small mail, sets the test label on it, or archives it, as
-copy.md section 13 and triage.md section 14 allow. Run them on purpose
+once after `Control::SignedInAgain`. `owl-sync`'s `gmail::drafts::`
+(writing.md sections 4 and 14, Sprint 10) upload drafts addressed to the
+test account, never sent: a formatted version read back, a version
+replaced with the test label the phone gave carried to the new one,
+Supprimer, the phone's own version raising the conflict.
+`gmail::sending::a_signature_taken_from_gmail_s_sent_mail…` finds the
+logo signature the maintainer sent once from Gmail's page (its logo is an
+`https` image: the window fetches it at "La garder", so the test sends its
+own PNG in its place) and sends it to the test account. No alias is tried
+there (the maintainer's choice: the bench only). Their "phone"
+(`owl_bench::GmailPhone`, a raw IMAP client) appends a small mail, sets
+the test label on it, archives it, or replaces a draft (`append_to`
+Drafts, `move_to` the Trash), as copy.md section 13 and triage.md
+section 14 allow. Run them on purpose
 only (about an hour; the gestures alone, `gmail::gestures::`, about ten
 minutes):
 

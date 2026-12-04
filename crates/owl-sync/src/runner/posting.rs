@@ -33,7 +33,8 @@ use std::time::{Duration, Instant};
 
 use owl_secrets::{Credentials, SignIn};
 use owl_store::OutboxEntry;
-use owl_types::{OutboxId, OutboxState, SendTrouble, SentCopy};
+use owl_types::DraftId;
+use owl_types::{OutboxId, OutboxState, SendTrouble};
 use tokio::sync::watch;
 
 use super::timing::{Backoff, sleep_until_instant, until_true};
@@ -41,6 +42,7 @@ use super::{Runner, Shared};
 use crate::clock::Clock;
 use crate::copy::CopyError;
 use crate::post::{Looked, Submitted, move_to, submit};
+use crate::send::Watched;
 use crate::storage::{Gone, Storage};
 
 /// A deferred entry's next try, and since when it has been deferred.
@@ -275,6 +277,24 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
             book.account_until = Some(Instant::now() + sched.retry_error);
             return Ok(());
         };
+        // Its draft's base read first (SYNC-13): changed elsewhere since,
+        // nothing is given; the draft's next upload says how.
+        match self.base_read(entry.draft).await? {
+            Watched::There => {}
+            Watched::Changed => {
+                match self.storage.run(move |s| s.send_stopped(id)).await? {
+                    Ok(_) => {}
+                    // Cancelled meanwhile: nothing more to stop.
+                    Err(e) => tracing::info!(entry = id.0, error = %e, "a send not stopped"),
+                }
+                return Ok(());
+            }
+            Watched::Failed => {
+                tracing::info!(entry = id.0, "its draft's base not read: the entry waits");
+                book.account_until = Some(Instant::now() + book.account.next(Duration::ZERO));
+                return Ok(());
+            }
+        }
         let wire = self.opener.lock().await.wire().clone();
         // One new token after a refusal, never a loop (SYNC-70).
         let mut refused = None;
@@ -356,6 +376,57 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
             book.account_until = Some(Instant::now() + book.account.next(Duration::ZERO));
         }
         Ok(())
+    }
+
+    /// Whether `draft`'s base is still in Drafts, read on *work*'s session:
+    /// `There` too when the draft is not on the server.
+    async fn base_read(&self, draft: DraftId) -> Result<Watched, CopyError> {
+        let on_server = self
+            .storage
+            .run(move |s| -> Result<bool, owl_store::StoreError> {
+                Ok(s.server_drafts()? == Some(true)
+                    && s.draft(draft)?.is_some_and(|d| d.base.is_some()))
+            })
+            .await??;
+        if !on_server {
+            return Ok(Watched::There);
+        }
+        let asked = self.lookups.ask_base(draft, true);
+        Ok(tokio::time::timeout(self.schedule().check_every, asked)
+            .await
+            .ok()
+            .and_then(Result::ok)
+            .unwrap_or(Watched::Failed))
+    }
+
+    /// The open drafts' bases read in Drafts every `drafts_every`, on
+    /// *work*'s session, until the runner stops: the phone's version taken
+    /// while the composer is open, without waiting for an upload (writing.md
+    /// section 4). Nothing where drafts stay here.
+    pub(super) async fn watching_drafts(&self, sh: &Shared<'_>) {
+        let mut stop = sh.stop.subscribe();
+        loop {
+            let every = self.schedule().drafts_every;
+            tokio::select! {
+                () = tokio::time::sleep(every) => {}
+                () = until_true(&mut stop) => return,
+            }
+            let drafts = match self.storage.run(|s| s.drafts_to_watch()).await {
+                Ok(Ok(drafts)) => drafts,
+                Ok(Err(e)) => {
+                    tracing::error!(error = %e, "finding the drafts to watch");
+                    continue;
+                }
+                Err(Gone) => return,
+            };
+            for draft in drafts {
+                if sh.stopping() {
+                    return;
+                }
+                let asked = self.lookups.ask_base(draft, false);
+                let _ = tokio::time::timeout(every, asked).await;
+            }
+        }
     }
 
     /// Whether an entry is being submitted, signed in: the writer does
@@ -465,8 +536,8 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
                 continue;
             }
             if entry.sent_message.is_some() {
-                // The catch-up stored its copy.
-                self.found(id).await?;
+                // The catch-up stored its copy: its From is read there.
+                self.found(id, None).await?;
                 continue;
             }
             let now = Instant::now();
@@ -487,9 +558,9 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
             let now = Instant::now();
             look.next = now + sched.check_every;
             match looked {
-                Looked::Found => {
+                Looked::Found(from) => {
                     looking.remove(&id);
-                    self.found(id).await?;
+                    self.found(id, from).await?;
                 }
                 Looked::Missing
                     if state == OutboxState::Checking && now >= look.since + sched.check_for =>
@@ -507,11 +578,12 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
         Ok(until)
     }
 
-    /// Its copy is where the server files it: sent.
-    async fn found(&self, id: OutboxId) -> Result<(), CopyError> {
+    /// Its copy is where the server files it: sent, with the `From:` that
+    /// copy carries when the look read it.
+    async fn found(&self, id: OutboxId, from: Option<String>) -> Result<(), CopyError> {
         match self
             .storage
-            .run(move |s| s.outbox_sent(id, SentCopy::Found))
+            .run(move |s| s.outbox_found(id, from.as_deref()))
             .await?
         {
             Ok(_) => {

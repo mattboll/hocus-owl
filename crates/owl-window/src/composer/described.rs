@@ -6,8 +6,11 @@
 use owl_types::address;
 use owl_words::{composer as words, number};
 
-use super::{Composing, Line, Msg, view::Cx};
-use crate::a11y::{Acts, Node, Role, join};
+use owl_compose::rich::{Colour, Kind, Mark};
+
+use super::rich::{self, Format};
+use super::{Composing, Draft, Line, Msg, view::Cx};
+use crate::a11y::{Acts, Node, Role, Style, join};
 
 impl Composing {
     /// The composer's node, once its draft is open.
@@ -15,6 +18,14 @@ impl Composing {
         let draft = self.draft()?;
         let lang = cx.lang;
         let mut group = Node::new("composer", Role::Group, words::NAMED.get(lang));
+        if let Some(by) = &draft.by {
+            let (bold, rest) = by.said(lang, &cx.clock);
+            group = group.child(Node::new(
+                "composer:prepared",
+                Role::Label,
+                join(&[&bold, &rest]),
+            ));
+        }
         match draft.link().filter(|l| l.sender.picks()) {
             // A link from the desktop: De is a choice until a key is typed.
             Some(link) => {
@@ -37,6 +48,9 @@ impl Composing {
                     }
                 }
                 group = group.child(acts.click(choice, Msg::FromMenu));
+            }
+            None if draft.picks_address() || draft.offer.is_some() => {
+                group = group.child(super::sender::accessible(draft, lang, cx.name(), acts));
             }
             None => {
                 let from = join(&[
@@ -78,6 +92,22 @@ impl Composing {
                 Node::new(format!("{key}:field"), Role::TextField, named.get(lang))
                     .value(draft.typing(line)),
             );
+            if let Some(list) = draft.suggested.as_ref().filter(|s| s.line == line) {
+                let mut node = Node::new(
+                    format!("{key}:suggestions"),
+                    Role::ListBox,
+                    words::SUGGESTIONS.get(lang),
+                );
+                let count = list.people.len();
+                for (n, p) in list.people.iter().enumerate() {
+                    let who = join(&[p.name.as_deref().unwrap_or_default(), &p.address]);
+                    let row = Node::new(format!("{key}:suggestion:{n}"), Role::Row, who)
+                        .selected(list.chosen == Some(n))
+                        .set(n + 1, count);
+                    node = node.child(acts.click(row, Msg::Suggestion(line, n)));
+                }
+                field = field.child(node);
+            }
             group = group.child(field);
         }
         if !(draft.shows(Line::Cc) && draft.shows(Line::Bcc)) {
@@ -95,14 +125,19 @@ impl Composing {
         if let Some(line) = draft.left_out_line(lang) {
             group = group.child(Node::new("composer:left-out", Role::Label, line));
         }
-        group = group.child(
-            Node::new(
-                "composer:text",
-                Role::TextField,
-                words::TEXT_NAMED.get(lang),
-            )
-            .value(draft.text()),
-        );
+        for (n, line) in draft.why_lines(lang).into_iter().enumerate() {
+            group = group.child(Node::new(format!("composer:why:{n}"), Role::Label, line));
+        }
+        group = group.child(draft.format_bar_node(cx, acts));
+        if let Some(said) = draft.rich.said {
+            group = group.child(
+                Node::new("composer:format:said", Role::Status, said_words(lang, said)).polite(),
+            );
+        }
+        if let Some(line) = super::view::changed_elsewhere(lang, draft.rich.dropped) {
+            group = group.child(Node::new("composer:elsewhere", Role::Label, line));
+        }
+        group = group.child(draft.text_node(cx));
         if let Some(quote) = &draft.quote {
             let mut node = Node::new("composer:quote", Role::Button, quote.who.clone())
                 .expanded(draft.quote_open);
@@ -122,6 +157,24 @@ impl Composing {
         }
         if let Some(said) = draft.said() {
             group = group.child(Node::new("composer:said", Role::Status, said).polite());
+        }
+        if draft.asks_attachment() {
+            group = group.child(
+                Node::new(
+                    "composer:ask",
+                    Role::Status,
+                    words::ATTACHMENT_ASK.get(lang),
+                )
+                .polite(),
+            );
+            let attach = Node::new(
+                "composer:ask:attach",
+                Role::Button,
+                words::ATTACHMENT_ATTACH.get(lang),
+            );
+            group = group.child(acts.click(attach, Msg::Attach));
+            let send = Node::new("composer:ask:send", Role::Button, words::SEND.get(lang));
+            group = group.child(acts.click(send, Msg::Send));
         }
         let (_, kept) = draft.kept(cx);
         group = group.child(Node::new("composer:kept", Role::Status, kept).polite());
@@ -159,5 +212,265 @@ impl Composing {
             group = group.child(acts.click(send, Msg::Send));
         }
         Some(group)
+    }
+}
+
+/// A change of format in words: "Gras activé", "Liste à puces
+/// désactivée", "Couleur du texte : rouge".
+pub(super) fn said_words(lang: owl_words::Lang, said: rich::Said) -> String {
+    use rich::Said;
+    let (name, on, feminine) = match said {
+        Said::Colour(c) => {
+            return words::text_colour_is(lang, colour_name(lang, c).to_lowercase());
+        }
+        Said::Mark(Mark::Bold, on) => (words::BOLD, on, false),
+        Said::Mark(Mark::Italic, on) => (words::ITALIC, on, false),
+        Said::Mark(Mark::Underline, on) => (words::UNDERLINE, on, false),
+        Said::Bullets(on) => (words::BULLETS, on, true),
+        Said::Numbers(on) => (words::NUMBERS, on, true),
+        Said::Quote(on) => (words::QUOTE_FORMAT, on, true),
+        Said::Link(on) => (words::LINK, on, false),
+        Said::Plain(true) => (words::PLAIN_TEXT, true, false),
+        Said::Plain(false) => (words::FORMATTING, true, true),
+    };
+    let name = name.get(lang);
+    match (on, feminine) {
+        (true, false) => words::format_said_on(lang, name),
+        (false, false) => words::format_said_off(lang, name),
+        (true, true) => words::format_said_on_f(lang, name),
+        (false, true) => words::format_said_off_f(lang, name),
+    }
+}
+
+/// A palette colour's name, or "Automatique".
+pub(super) fn colour_name(lang: owl_words::Lang, c: Option<Colour>) -> &'static str {
+    match c {
+        None => words::AUTOMATIC,
+        Some(Colour::Red) => words::RED,
+        Some(Colour::Orange) => words::ORANGE,
+        Some(Colour::Green) => words::GREEN,
+        Some(Colour::Blue) => words::BLUE,
+        Some(Colour::Violet) => words::VIOLET,
+    }
+    .get(lang)
+}
+
+impl Draft {
+    /// The bar (richer-writing.md 4.3): each toggle's name and state, the
+    /// colour at the caret in "Couleur du texte"'s name, "Texte brut".
+    fn format_bar_node(&self, cx: Cx<'_>, acts: &mut Acts<Msg>) -> Node {
+        let lang = cx.lang;
+        let marks = rich::marks(self.content(), &self.rich);
+        let kind = rich::kind(self.content(), &self.rich);
+        let plain = self.rich.plain;
+        let mut bar = Node::new(
+            "composer:format",
+            Role::Toolbar,
+            words::FORMATTING.get(lang),
+        );
+        let toggles = [
+            (
+                "bold",
+                words::BOLD,
+                "Ctrl+B",
+                marks.bold,
+                Format::Mark(Mark::Bold),
+            ),
+            (
+                "italic",
+                words::ITALIC,
+                "Ctrl+I",
+                marks.italic,
+                Format::Mark(Mark::Italic),
+            ),
+            (
+                "underline",
+                words::UNDERLINE,
+                "Ctrl+U",
+                marks.underline,
+                Format::Mark(Mark::Underline),
+            ),
+            (
+                "bullets",
+                words::BULLETS,
+                "Ctrl+Maj+8",
+                matches!(kind, Kind::Bullet(_)),
+                Format::Bullets,
+            ),
+            (
+                "numbers",
+                words::NUMBERS,
+                "Ctrl+Maj+7",
+                matches!(kind, Kind::Numbered(_)),
+                Format::Numbers,
+            ),
+            (
+                "link",
+                words::LINK,
+                "Ctrl+K",
+                marks.link.is_some(),
+                Format::Link,
+            ),
+            (
+                "quote",
+                words::QUOTE_FORMAT,
+                "Ctrl+Maj+9",
+                kind == Kind::Quote,
+                Format::Quote,
+            ),
+        ];
+        for (n, (key, name, shortcut, on, format)) in toggles.into_iter().enumerate() {
+            let node = Node::new(
+                format!("composer:format:{key}"),
+                Role::ToggleButton,
+                name.get(lang),
+            )
+            .checked(on && !plain)
+            .disabled(plain)
+            .shortcut(lang, shortcut);
+            bar = bar.child(if plain {
+                node
+            } else {
+                acts.click(node, Msg::Format(format))
+            });
+            if n == 2 {
+                let colour = Node::new(
+                    "composer:format:colour",
+                    Role::Button,
+                    words::text_colour_is(lang, colour_name(lang, marks.colour).to_lowercase()),
+                )
+                .expanded(self.rich.palette.is_some())
+                .disabled(plain);
+                bar = bar.child(if plain {
+                    colour
+                } else {
+                    acts.click(colour, Msg::Palette)
+                });
+                if let Some(at) = self.rich.palette {
+                    let mut menu = Node::new(
+                        "composer:format:palette",
+                        Role::ListBox,
+                        words::TEXT_COLOUR.get(lang),
+                    );
+                    let choices = std::iter::once(None).chain(Colour::ALL.into_iter().map(Some));
+                    for (i, c) in choices.enumerate() {
+                        let choice = Node::new(
+                            format!("composer:format:palette:{i}"),
+                            Role::Row,
+                            colour_name(lang, c),
+                        )
+                        .selected(i == at)
+                        .checked(marks.colour == c)
+                        .set(i + 1, Colour::ALL.len() + 1);
+                        menu = menu.child(acts.click(choice, Msg::Format(Format::Colour(c))));
+                    }
+                    bar = bar.child(menu);
+                }
+            }
+        }
+        let plain_text = Node::new(
+            "composer:format:plain",
+            Role::ToggleButton,
+            words::PLAIN_TEXT.get(lang),
+        )
+        .checked(plain);
+        bar.child(acts.click(plain_text, Msg::Plain(!plain)))
+    }
+
+    /// The text as runs, one for each stretch in one format, linked on
+    /// their line (spike 13), with the caret; a run's colour said by its
+    /// name, a list's or a quote's line by its kind.
+    fn text_node(&self, cx: Cx<'_>) -> Node {
+        let lang = cx.lang;
+        let mut field = Node::new(
+            "composer:text",
+            Role::TextField,
+            words::TEXT_NAMED.get(lang),
+        )
+        .value(self.text());
+        if self.rich.plain {
+            return field;
+        }
+        let content = self.content();
+        let caret = content.cursor().position;
+        let link = cx.look.accent.text;
+        let lines: Vec<String> = content.lines().map(|l| l.text.into_owned()).collect();
+        let last = lines.len().saturating_sub(1);
+        let mut runs = Vec::new();
+        let mut at_caret = None;
+        for (i, text) in lines.iter().enumerate() {
+            let line = self.rich.formats.lines.get(i);
+            let mut cuts = vec![0, text.len()];
+            for r in line.map(|l| l.runs.as_slice()).unwrap_or_default() {
+                cuts.extend([r.range.start.min(text.len()), r.range.end.min(text.len())]);
+            }
+            cuts.sort_unstable();
+            cuts.dedup();
+            let pieces: Vec<(usize, usize)> = if text.is_empty() {
+                vec![(0, 0)]
+            } else {
+                cuts.windows(2).map(|w| (w[0], w[1])).collect()
+            };
+            let end = pieces.len() - 1;
+            for (k, (a, b)) in pieces.into_iter().enumerate() {
+                let marks = line
+                    .and_then(|l| {
+                        l.runs
+                            .iter()
+                            .find(|r| r.range.start <= a && b <= r.range.end && a < b)
+                    })
+                    .map(|r| r.marks.clone())
+                    .unwrap_or_default();
+                let mut value = text.get(a..b).unwrap_or_default().to_owned();
+                if k == end && i < last {
+                    value.push('\n');
+                }
+                if caret.line == i && a <= caret.column && (caret.column < b || k == end) {
+                    let chars = text
+                        .get(a..caret.column.min(b))
+                        .map_or(0, |t| t.chars().count());
+                    at_caret = Some((runs.len(), chars));
+                }
+                let colour = if marks.link.is_some() {
+                    Some(link)
+                } else {
+                    marks.colour.map(rich::hl::colour)
+                };
+                let style = Style {
+                    bold: marks.bold,
+                    italic: marks.italic,
+                    underline: marks.underline || marks.link.is_some(),
+                    colour: colour.map(|c| {
+                        let [r, g, b, _] = c.into_rgba8();
+                        [r, g, b]
+                    }),
+                };
+                let mut said = Vec::new();
+                if k == 0 {
+                    let kind = line.map_or(Kind::Para, |l| l.kind);
+                    match kind {
+                        Kind::Bullet(_) => said.push(words::BULLETS.get(lang)),
+                        Kind::Numbered(_) => said.push(words::NUMBERS.get(lang)),
+                        Kind::Quote => said.push(words::QUOTE_FORMAT.get(lang)),
+                        Kind::Para => {}
+                    }
+                }
+                if marks.colour.is_some() {
+                    said.push(colour_name(lang, marks.colour));
+                }
+                let mut run = Node::run(format!("composer:text:{}", runs.len()), value, style);
+                if !said.is_empty() {
+                    run = run.describe(said.join(", "));
+                }
+                if let Some(address) = &marks.link {
+                    run = run.url(address.clone());
+                }
+                runs.push(run);
+            }
+        }
+        if let Some((run, character)) = at_caret {
+            field = field.caret(run, character);
+        }
+        field.children(runs)
     }
 }

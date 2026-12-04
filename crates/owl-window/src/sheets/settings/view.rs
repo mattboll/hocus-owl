@@ -9,7 +9,7 @@ use owl_types::AgentsRead;
 use owl_words::{Lang, account as account_words, number, settings as words, sheet, state};
 
 use super::{
-    At, DOES, Msg, Part, READS, Settings, apart_said, doing, erase_line, kept_said, leaves, on,
+    At, DOES, Msg, Part, READS, Settings, apart_said, erase_line, kept_said, leaves, on,
     on_server_key, sign_in_words,
 };
 use crate::app::Message;
@@ -19,6 +19,14 @@ use crate::sidebar;
 use crate::states::AccountState;
 use crate::theme::Look;
 use crate::ui::{self, Icon, facts::Tone, note::Kind, sheet::Sheet, strip};
+
+/// The reader's theme the window is in.
+fn window_theme(see: &Seen<'_>) -> owl_reader::Theme {
+    match see.scheme {
+        crate::theme::Scheme::Light => owl_reader::Theme::Light,
+        crate::theme::Scheme::Dark => owl_reader::Theme::Dark,
+    }
+}
 
 impl Settings {
     /// The sheet, while its account is there.
@@ -41,6 +49,16 @@ impl Settings {
             At::Kept => self.kept(&looks, settings),
             At::Erase => self.erasing(&looks),
             At::Servers => self.servers_step(&looks),
+            At::Gmail => self.gmail_step(
+                looks.look,
+                looks.lang,
+                see.around.clock,
+                window_theme(see),
+                see.around.asides,
+            ),
+            At::Html => {
+                self.html_step(looks.look, looks.lang, window_theme(see), see.around.asides)
+            }
         })
     }
 
@@ -65,6 +83,23 @@ impl Settings {
                     .on_input(move |n| on(Msg::Name(n)))
                     .on_submit(on(Msg::SubmitName)),
             )
+            .push(self.addresses_part(look, lang, &see.around.clock, settings))
+            .push_maybe(self.refused(looks, Part::Addresses))
+            .push(
+                ui::field(look, words::DISPLAY_NAME.get(lang), &self.display_name)
+                    .id(ids::display_name())
+                    .placeholder(words::DISPLAY_NAME_PLACEHOLDER.get(lang))
+                    .on_input(move |n| on(Msg::DisplayName(n)))
+                    .on_submit(on(Msg::SubmitDisplayName)),
+            )
+            .push(self.signature_part(
+                look,
+                lang,
+                looks.gmail,
+                window_theme(see),
+                see.around.asides,
+                settings,
+            ))
             .push(colours(look, lang, &settings.colour, move |c| {
                 on(Msg::Colour(c))
             }))
@@ -89,7 +124,12 @@ impl Settings {
             s = s.push_maybe(self.refused(looks, Part::Do));
         }
         if let Some(folder) = self.archive_folder(settings) {
-            s = s.push(archive_in(looks, folder, self.sent_folder(settings)));
+            s = s.push(archive_in(
+                looks,
+                folder,
+                self.sent_folder(settings),
+                self.drafts_folder(settings),
+            ));
         }
         if rights.agents_read == AgentsRead::AllButSetApart {
             s = self.set_apart(s, looks, settings);
@@ -122,7 +162,7 @@ impl Settings {
     /// allows (`.note2`, 10 px under them).
     fn does<'a>(&self, looks: &Looks<'_>, rights: &AccountRights) -> Element<'a, Message> {
         let (look, lang) = (looks.look, looks.lang);
-        let doing = doing(rights.agents_do);
+        let doing = rights.agents_do;
         let does = DOES.into_iter().map(|(agents_do, title, line)| {
             ui::choice(look, title.get(lang), doing == agents_do)
                 .line(line.get(lang))
@@ -430,12 +470,14 @@ fn note2<'a>(look: Look, words: impl Into<String>) -> Element<'a, Message> {
         .into()
 }
 
-/// "Ranger", where it puts a plain server's mail, and where its sent
-/// mail's copy goes, once read (opening.md section 3.3).
+/// "Ranger", where it puts a plain server's mail, where its sent mail's
+/// copy goes and where its drafts live, once read (opening.md section
+/// 3.3, writing.md section 8).
 fn archive_in<'a>(
     looks: &Looks<'_>,
     folder: String,
     sent: Option<Option<String>>,
+    drafts: Option<Option<String>>,
 ) -> Element<'a, Message> {
     let (look, lang) = (looks.look, looks.lang);
     let mut said = column![
@@ -448,6 +490,11 @@ fn archive_in<'a>(
     match sent {
         Some(Some(sent)) => said = said.push(note2(look, words::sent_in(lang, sent))),
         Some(None) => said = said.push(note2(look, words::SENT_NOWHERE.get(lang))),
+        None => {}
+    }
+    match drafts {
+        Some(Some(drafts)) => said = said.push(note2(look, words::drafts_in(lang, drafts))),
+        Some(None) => said = said.push(note2(look, words::DRAFTS_HERE.get(lang))),
         None => {}
     }
     said.into()

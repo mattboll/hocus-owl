@@ -207,7 +207,7 @@ impl<'a, S: Storage, C: Clock> Copy<'a, S, C> {
                         ))
                     })
                     .collect();
-                s.locate(&places)
+                s.locate(&places, None)
             })
             .await??;
         Ok(None)

@@ -98,10 +98,12 @@ fn requests() -> Vec<Request> {
             agents_do: None,
             archive_folder: None,
             display_name: None,
+            signature: None,
             imap: None,
             smtp: None,
             smtp_tls: None,
             user: None,
+            addresses: None,
         },
         // Sprint 9's: "Modifier les serveurs" (opening.md section 3.3).
         Request::SetAccount {
@@ -114,10 +116,12 @@ fn requests() -> Vec<Request> {
             agents_do: None,
             archive_folder: None,
             display_name: None,
+            signature: None,
             imap: Some("imap.fastmail.com:993".to_owned()),
             smtp: Some(String::new()),
             smtp_tls: None,
             user: Some("tresorier@club.example".to_owned()),
+            addresses: None,
         },
         // Sprint 6's (triage.md, section 12).
         Request::Gesture {
@@ -161,10 +165,12 @@ fn requests() -> Vec<Request> {
             agents_do: Some(AgentsDo::Tidy),
             archive_folder: Some("Archives".to_owned()),
             display_name: Some("Ada Lovelace".to_owned()),
+            signature: Some("Ada\nLovelace Ltd".to_owned()),
             imap: None,
             smtp: None,
             smtp_tls: None,
             user: None,
+            addresses: None,
         },
         Request::RemoveAccount {
             account: account("perso"),
@@ -346,7 +352,7 @@ fn every_client_line_reads_back() {
         let id = id as u64 + 1;
         let line = ClientLine::Request {
             id,
-            request: request.clone(),
+            request: Box::new(request.clone()),
         }
         .to_line();
         assert!(!line.contains('\n'));
@@ -368,7 +374,7 @@ fn an_app_password_is_never_printed() {
     assert!(!printed.contains("abcd"), "{printed}");
     let line = ClientLine::Request {
         id: 1,
-        request: request.clone(),
+        request: Box::new(request.clone()),
     }
     .to_line();
     assert!(
@@ -429,15 +435,16 @@ fn every_server_line_reads_back() {
             moot: 1,
             refused: 1,
             words: Some("[CANNOT] Not now".to_owned()),
+            draft: None,
         }))),
         ServerLine::Event(Event::Draft(Box::new(DraftEvent {
             account: account("travail"),
             draft: 12,
             state: DraftState::Open,
             saved_at: "2026-11-23T08:52:00Z".to_owned(),
-            on_server_at: None,
-            base_changed: true,
             words: None,
+            kept_here: Some(owl_link::KeptHere::Day),
+            elsewhere_at: None,
         }))),
         ServerLine::Event(Event::Outbox(Box::new(OutboxEvent {
             account: account("travail"),
@@ -447,6 +454,8 @@ fn every_server_line_reads_back() {
             hold_ms: Some(10_000),
             words: None,
             sent_copy: Some(owl_types::SentCopy::Pending),
+            from: None,
+            copy_from: None,
         }))),
         ServerLine::Event(Event::Show {
             account: None,
@@ -757,6 +766,7 @@ fn the_gesture_lines_read() {
                 moot: 1,
                 refused: 1,
                 words: Some("[CANNOT] Not now".to_owned()),
+                draft: None,
             }
         )))))
     );

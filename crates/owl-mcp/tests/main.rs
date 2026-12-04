@@ -3,6 +3,7 @@
 //! programs`, in the bench's sandbox.
 
 mod common;
+mod drafts;
 mod end_to_end;
 mod gmail;
 mod mcp;

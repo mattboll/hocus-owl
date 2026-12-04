@@ -723,12 +723,23 @@ impl Store {
     }
 
     /// Places of messages already known by their Gmail id (INBOX and
-    /// Drafts, located only); an id not known is left for the copy. How
-    /// many were known.
-    pub fn locate(&mut self, places: &[(GmMsgId, Uid)]) -> Result<u64, StoreError> {
+    /// Drafts, located only); an id not known is left for the copy. The ids
+    /// held back.
+    ///
+    /// `began` is the change feed's last seq before these places were read
+    /// (#99, #189): a message the sender settled since may have left the
+    /// mailbox meanwhile (archived out of INBOX), and the place read before
+    /// would put it back in the store's INBOX until the next catch-up.
+    /// Such a message is not located: its id is in the answer, for the
+    /// caller to read that place again.
+    pub fn locate(
+        &mut self,
+        places: &[(GmMsgId, Uid)],
+        began: Option<i64>,
+    ) -> Result<Vec<GmMsgId>, StoreError> {
         let err = StoreError::sqlite;
         let tx = self.db.transaction().map_err(err("starting to locate"))?;
-        let mut known = 0;
+        let mut held = Vec::new();
         for (gm, at) in places {
             let id: Option<i64> = tx
                 .query_row(
@@ -738,13 +749,26 @@ impl Store {
                 )
                 .optional()
                 .map_err(err("locating a message"))?;
-            if let Some(id) = id {
+            let Some(id) = id else { continue };
+            let settled = match began {
+                Some(seq) => tx
+                    .query_row(
+                        "SELECT EXISTS (SELECT 1 FROM changes
+                                        WHERE seq > ?1 AND what = 'settled' AND message = ?2)",
+                        params![seq, id],
+                        |r| r.get(0),
+                    )
+                    .map_err(err("reading what was settled since a place was read"))?,
+                None => false,
+            };
+            if settled {
+                held.push(*gm);
+            } else {
                 add_locations(&tx, id, std::slice::from_ref(at))?;
-                known += 1;
             }
         }
         tx.commit().map_err(err("committing places"))?;
-        Ok(known)
+        Ok(held)
     }
 
     /// What the store holds at `mailbox`'s places, to match against the

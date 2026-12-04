@@ -5,8 +5,9 @@
 //!
 //! Changing commands never carry a literal: ours quote every name, so a
 //! literal there is not ours. One exception, writing.md section 12's
-//! `APPEND`: a sent message's copy to a plain server's Sent, with
-//! `(\Seen)`, as its one literal, of at most the server's limit.
+//! `APPEND`: a draft's version to `\Drafts` with `(\Draft \Seen)`, or a
+//! sent message's copy to a plain server's Sent with `(\Seen)`, as its one
+//! literal, of at most the server's limit.
 
 use std::collections::BTreeSet;
 
@@ -50,6 +51,10 @@ pub struct Rules {
     /// account appends its own copy of what it sends (`ClientSaves`). Never
     /// on Gmail, which files its own.
     pub sent: Option<String>,
+    /// The `\Drafts` mailbox a draft's version may be appended to: set
+    /// only where drafts go on the server (a `\Drafts` and a `\Trash`
+    /// announced, UIDPLUS; writing.md section 4).
+    pub drafts: Option<String>,
     /// The largest message `APPEND` may carry: the server's `APPENDLIMIT`,
     /// else 35 MB.
     pub append_limit: u64,
@@ -254,7 +259,7 @@ impl State {
             }
             "UID STORE" => {
                 let store = Store::read(&mut args).ok_or(refuse("an unreadable STORE"))?;
-                if let Some(uids) = store.check(rules).map_err(refuse)? {
+                if let Some(uids) = store.check(rules, selected).map_err(refuse)? {
                     self.deleted = Some(uids);
                 }
             }
@@ -333,21 +338,30 @@ impl<'t> Command<'t> {
     }
 }
 
-/// An `APPEND` line (writing.md section 12): to the Sent the rules name,
-/// `(\Seen)`, an optional date, then one synchronising literal of at most
-/// the server's limit, which ends the line. Its bytes the guard skips; the
-/// line after them must end the command ([`State::take_appending`]).
+/// An `APPEND` line (writing.md section 12): to `\Drafts` with `(\Draft
+/// \Seen)`, or to the Sent the rules name with `(\Seen)`, an optional
+/// date, then one synchronising literal of at most the server's limit,
+/// which ends the line. Its bytes the guard skips; the line after them
+/// must end the command ([`State::take_appending`]).
 fn append(rules: &Rules, args: &[u8], text: &[u8]) -> Result<(), &'static str> {
-    let Some(sent) = rules.sent.as_deref().filter(|_| !rules.gmail) else {
-        return Err("an APPEND where the account appends no copy");
-    };
     let mut args = Args(args);
     let name = args.name().ok_or("an unreadable mailbox")?;
-    if name != sent {
-        return Err("an APPEND elsewhere than Sent");
+    let draft = rules.drafts.as_deref() == Some(name.as_str());
+    if !draft {
+        let Some(sent) = rules.sent.as_deref().filter(|_| !rules.gmail) else {
+            return Err("an APPEND elsewhere than Drafts where the account appends no copy");
+        };
+        if name != sent {
+            return Err("an APPEND elsewhere than Drafts or Sent");
+        }
     }
     let flags = args.list().ok_or("an APPEND without its flags")?;
-    if flags.len() != 1 || !flags[0].is_flag("\\Seen") {
+    if draft {
+        let has = |flag: &str| flags.iter().any(|f| f.is_flag(flag));
+        if flags.len() != 2 || !has("\\Draft") || !has("\\Seen") {
+            return Err("a draft's APPEND with other flags than \\Draft \\Seen");
+        }
+    } else if flags.len() != 1 || !flags[0].is_flag("\\Seen") {
         return Err("an APPEND with other flags than \\Seen");
     }
     if args.peek() == Some(b'"') {
@@ -454,7 +468,7 @@ impl Store {
 
     /// Whether the rules let it go: `Some(uids)` when it marks them
     /// `\Deleted`, the first half of a move without MOVE.
-    fn check(&self, rules: &Rules) -> Result<Option<String>, &'static str> {
+    fn check(&self, rules: &Rules, selected: Option<&str>) -> Result<Option<String>, &'static str> {
         match self.item {
             Item::AddFlags | Item::RemoveFlags => {
                 if self.list.iter().any(|v| v.is_flag("\\Deleted")) {
@@ -470,9 +484,14 @@ impl Store {
                         Err("\\Deleted outside a move without MOVE")
                     };
                 }
+                // A star carried to the draft's version kept (SYNC-13): added
+                // in Drafts only, never taken away.
+                let in_drafts = self.item == Item::AddFlags
+                    && selected.is_some_and(|s| rules.drafts.as_deref() == Some(s));
                 for value in &self.list {
-                    let ok =
-                        value.is_flag("\\Seen") || (!rules.gmail && value.is_flag("$Important"));
+                    let ok = value.is_flag("\\Seen")
+                        || (!rules.gmail && value.is_flag("$Important"))
+                        || (in_drafts && value.is_flag("\\Flagged"));
                     if !ok {
                         return Err("a flag gestures do not set");
                     }

@@ -23,6 +23,16 @@ use crate::{Answer, Mail, json, refuse};
 
 /// How long a gesture's answer waits for the server.
 const WAIT_FOR_SERVER: Duration = Duration::from_secs(5);
+/// A test's variable (milliseconds): [`WAIT_FOR_SERVER`] shortened, so
+/// that a test of the "waiting" answer does not wait the spec's 5 s.
+const TEST_WAIT_FOR_SERVER: &str = "OWL_TEST_WAIT_FOR_SERVER_MS";
+
+fn wait_for_server() -> Duration {
+    std::env::var(TEST_WAIT_FOR_SERVER)
+        .ok()
+        .and_then(|ms| ms.parse::<u64>().ok())
+        .map_or(WAIT_FOR_SERVER, Duration::from_millis)
+}
 
 /// When `later` names a day only, the mail comes back at this time.
 const MORNING: NaiveTime = NaiveTime::from_hms_opt(9, 0, 0).expect("9:00 is a time");
@@ -229,7 +239,7 @@ impl Mail {
             words: None,
         };
         if following && !settled(tidied.state) {
-            let deadline = tokio::time::Instant::now() + WAIT_FOR_SERVER;
+            let deadline = tokio::time::Instant::now() + wait_for_server();
             loop {
                 let event = match tokio::time::timeout_at(deadline, events.recv()).await {
                     Err(_) | Ok(Err(RecvError::Closed)) => break,

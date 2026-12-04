@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 use owl_bench::{
     Act, FakeGoa, Gmail, GoaAccount, Locale, PASSWORD, Proxy, Smtp, SmtpSetup, SmtpTls, Step, USER,
 };
-use owl_config::{Presence, SignInMethod};
+use owl_config::{AddressState, Presence, SendAddress, SignInMethod};
 use owl_link::{
     CallError, Client, DraftFieldsLine, Event, OutboxAction, Person, Problem, RecordState, Request,
     ServerLine, SyncState,
@@ -29,18 +29,24 @@ use owl_types::{
     OutboxId, OutboxState,
 };
 
-use crate::common::{Bench, Daemon, id};
+use crate::common::{Bench, Daemon, HOLD, id};
 
 const ADDRESS: &str = "_adalovelace@gmail.com";
-const IDENTITY: &str = "_Ada.Lovelace@gmail.com";
-const GOA_ID: &str = "account_1763000000_0";
-const BOB: &str = "bob@example.org";
-/// Envoyer's undo delay, which the background process does not shorten.
-const HOLD: Duration = Duration::from_secs(10);
+pub(crate) const IDENTITY: &str = "_Ada.Lovelace@gmail.com";
+pub(crate) const GOA_ID: &str = "account_1763000000_0";
+pub(crate) const BOB: &str = "bob@example.org";
+/// An alias at Google's domain, with its own signature (CONT-36).
+const CONTACT: &str = "_ada.contact@gmail.com";
+const CONTACT_SIGNATURE: &str = "Le contact d'Ada";
 const PATIENCE: Duration = Duration::from_secs(90);
 
+/// Envoyer's hold as the bench sets it, as the events say it.
+fn hold_ms() -> u64 {
+    u64::try_from(HOLD.as_millis()).unwrap()
+}
+
 /// The daemon started with `vars`, the Gmail account added and copied.
-async fn copied(bench: &Bench, vars: &[(&str, &str)]) -> Daemon {
+pub(crate) async fn copied(bench: &Bench, vars: &[(&str, &str)]) -> Daemon {
     let daemon = bench.start_with(vars).await;
     let client = daemon.connect(Origin::Cli, None).await;
     client
@@ -98,7 +104,7 @@ fn person(address: &str) -> Person {
     }
 }
 
-fn fields(to: &str, subject: &str, text: &str) -> DraftFieldsLine {
+pub(crate) fn fields(to: &str, subject: &str, text: &str) -> DraftFieldsLine {
     DraftFieldsLine {
         to: vec![person(to)],
         subject: subject.to_owned(),
@@ -129,7 +135,7 @@ async fn said_until(client: &Client, said: &mut Vec<Said>, done: impl Fn(&[Said]
             Event::Draft(e) => Said::Draft(e.draft, e.state),
             Event::Outbox(e) => {
                 if e.state == OutboxState::Held {
-                    assert_eq!(e.hold_ms, Some(10_000), "{e:?}");
+                    assert_eq!(e.hold_ms, Some(hold_ms()), "{e:?}");
                 }
                 Said::Outbox(e.entry, e.state)
             }
@@ -284,6 +290,30 @@ async fn each_draft_request_through_the_link_with_each_hello() {
     // Deleted again, for good: never on the server, its record holds back
     // no gesture after it (#112). The next gesture is sent.
     window.draft_discard(account.clone(), draft).await.unwrap();
+    // Répondre à tous to a mail the user was in neither To nor Cc of: to
+    // Chloé alone, and the line that says why (CONT-02).
+    let bcc = window
+        .draft_open(
+            account.clone(),
+            DraftMode::ReplyAll,
+            Some(c2),
+            None,
+            None,
+            None,
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        bcc.why,
+        [owl_types::ReplyWhy::Bcc {
+            to: "Chloe Durand".to_owned()
+        }]
+    );
+    assert!(reply.why.is_empty() && again.why.is_empty());
+    window
+        .draft_discard(account.clone(), DraftId(bcc.draft))
+        .await
+        .unwrap();
     let archived = window
         .gesture(account.clone(), Gesture::on(GestureKind::Archive, vec![c2]))
         .await
@@ -757,6 +787,7 @@ async fn a_send_held_cancelled_then_sent_once_with_its_events_in_order() {
     let bench = Bench::new();
     let bus = bench.sandbox.bus();
     let dovecot = bench.sandbox.gmail_dovecot();
+    dovecot.seed_fixture("INBOX", "three");
     let goa = FakeGoa::start(&bus, [GoaAccount::google(GOA_ID, IDENTITY)]);
     let proxy = Proxy::gmail(
         dovecot.addr(),
@@ -786,7 +817,8 @@ async fn a_send_held_cancelled_then_sent_once_with_its_events_in_order() {
     window.subscribe(account.clone(), 0).await.unwrap();
     let mut said = Vec::new();
 
-    // The name the account's mail shows, set by the window.
+    // The name and the signature the account's mail shows, set by the
+    // window; the separator typed is the composer's, left out.
     let set = window
         .call(Request::SetAccount {
             account: account.clone(),
@@ -798,30 +830,98 @@ async fn a_send_held_cancelled_then_sent_once_with_its_events_in_order() {
             agents_do: None,
             archive_folder: None,
             display_name: Some(" Ada Lovelace ".to_owned()),
+            signature: Some("-- \nAda  \nLovelace & Co\n\n".to_owned()),
             imap: None,
             smtp: None,
             smtp_tls: None,
             user: None,
+            // An alias with its own signature: De switches to it below.
+            addresses: Some(vec![SendAddress {
+                address: CONTACT.to_owned(),
+                name: "Ada, contact".to_owned(),
+                signature: CONTACT_SIGNATURE.to_owned(),
+                default: false,
+                state: AddressState::Offered,
+            }]),
         })
         .await
         .unwrap();
     assert_eq!(set["settings"]["display_name"], "Ada Lovelace", "{set}");
+    assert_eq!(set["settings"]["signature"], "Ada\nLovelace & Co", "{set}");
 
-    // Nouveau message, saved.
+    // Répondre: the signature a block under the text (richer-writing.md
+    // section 2.6), not in it; saved, then opened again as it was left,
+    // never signed twice (CONT-36).
+    let (_, lunch) = message(&bench, "three-1@example.com");
     let opened = window
-        .draft_open(account.clone(), DraftMode::New, None, None, None, None)
-        .await
-        .unwrap();
-    let draft = DraftId(opened.draft);
-    let d = draft.0;
-    window
-        .draft_save(
+        .draft_open(
             account.clone(),
-            draft,
-            fields(BOB, "Compte rendu", "Le point de la semaine."),
+            DraftMode::Reply,
+            Some(lunch),
+            None,
+            None,
+            None,
         )
         .await
         .unwrap();
+    assert_eq!(
+        (
+            opened.fields.text.as_str(),
+            opened.fields.signed,
+            opened.signature.as_str()
+        ),
+        ("", true, "Ada\nLovelace & Co")
+    );
+    let draft = DraftId(opened.draft);
+    let d = draft.0;
+    let typed = "Le point de la semaine.".to_owned();
+    let signed = DraftFieldsLine {
+        signed: true,
+        ..fields(BOB, "Compte rendu", &typed)
+    };
+    window
+        .draft_save(account.clone(), draft, signed)
+        .await
+        .unwrap();
+    let again = window
+        .draft_open(
+            account.clone(),
+            DraftMode::Reply,
+            Some(lunch),
+            None,
+            None,
+            None,
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        (
+            again.created,
+            again.fields.text.as_str(),
+            again.fields.signed
+        ),
+        (false, typed.as_str(), true)
+    );
+    // CONT-36: De switched to the alias and back, its block swapped each
+    // time and the draft saved with it: one signature when it goes, the
+    // account's.
+    for (from, signature) in [
+        (CONTACT, CONTACT_SIGNATURE),
+        (ADDRESS, "Ada\nLovelace & Co"),
+    ] {
+        let switched = window
+            .call(Request::DraftFrom {
+                account: account.clone(),
+                draft,
+                from: from.to_owned(),
+            })
+            .await
+            .unwrap();
+        assert_eq!(switched["from"]["address"], from, "{switched}");
+        assert_eq!(switched["signature"], signature, "{switched}");
+        assert_eq!(switched["signed"], true, "{switched}");
+        assert_eq!(switched["text"], typed.as_str(), "{switched}");
+    }
     said_until(&window, &mut said, |s| {
         s.contains(&Said::Draft(d, DraftState::Open))
     })
@@ -829,7 +929,7 @@ async fn a_send_held_cancelled_then_sent_once_with_its_events_in_order() {
 
     // Envoyer, then Annuler (z) during the hold: nothing reaches a server.
     let first = window.send(account.clone(), draft).await.unwrap();
-    assert_eq!((first.state, first.hold_ms), (OutboxState::Held, 10_000));
+    assert_eq!((first.state, first.hold_ms), (OutboxState::Held, hold_ms()));
     let undone = window.undo(account.clone()).await.unwrap();
     assert_eq!((undone.undone, undone.entry), (0, Some(first.entry)));
     said_until(&window, &mut said, |s| {
@@ -940,7 +1040,34 @@ async fn a_send_held_cancelled_then_sent_once_with_its_events_in_order() {
         "{from}"
     );
     assert!(text.contains("Subject: Compte rendu"), "{text}");
-    assert!(text.contains("Le point de la semaine."), "{text}");
+    // The signature once, after `-- `, above the quote.
+    assert!(text.contains("--=20\r\nAda\r\nLovelace & Co"), "{text}");
+    let owl_mime::Parsed::Read(sent) = owl_mime::parse(&received[0].bytes, 0) else {
+        panic!("not read back: {text}");
+    };
+    let shown = &sent.visible_text;
+    assert_eq!(shown.matches("Lovelace & Co").count(), 1, "{shown}");
+    assert!(!shown.contains(CONTACT_SIGNATURE), "{shown}");
+    let (typed_at, signed_at, quoted_at) = (
+        shown.find("Le point de la semaine.").unwrap(),
+        shown.find("Lovelace & Co").unwrap(),
+        shown.find("lunch on Friday").unwrap(),
+    );
+    assert!(typed_at < signed_at && signed_at < quoted_at, "{shown}");
+    // The HTML part: Gmail's signature block once, before the quote.
+    let html = owl_mime::display(&received[0].bytes)
+        .and_then(|d| d.html)
+        .expect("an HTML part");
+    assert_eq!(
+        html.matches("class=\"gmail_signature\"").count(),
+        1,
+        "{html}"
+    );
+    let (signed_at, quoted_at) = (
+        html.find("gmail_signature").unwrap(),
+        html.find("gmail_quote").unwrap(),
+    );
+    assert!(signed_at < quoted_at, "{html}");
     assert!(
         !proxy.commands().iter().any(|c| c.verb == "APPEND"),
         "an APPEND on Gmail"

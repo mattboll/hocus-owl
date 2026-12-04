@@ -127,6 +127,18 @@ pub(super) fn asked(client: Option<Arc<Client>>, n: u64, ask: Ask) -> Task<Messa
                 Setting::Name(name) => {
                     call(client, set(&|s| s.name = Some(name.clone())), n, rights)
                 }
+                Setting::DisplayName(name) => call(
+                    client,
+                    set(&|s| s.display_name = Some(name.clone())),
+                    n,
+                    rights,
+                ),
+                Setting::Signature(text) => call(
+                    client,
+                    set(&|s| s.signature = Some(text.clone())),
+                    n,
+                    rights,
+                ),
                 Setting::Colour(c) => call(client, set(&|s| s.colour = Some(c.clone())), n, rights),
                 Setting::Presence(p) => call(client, set(&|s| s.presence = Some(p)), n, rights),
                 Setting::Secrets(on) => {
@@ -154,6 +166,12 @@ pub(super) fn asked(client: Option<Arc<Client>>, n: u64, ask: Ask) -> Task<Messa
                         s.smtp_tls = smtp_tls;
                         s.user = Some(user.clone());
                     }),
+                    n,
+                    rights,
+                ),
+                Setting::Addresses(addresses) => call(
+                    client,
+                    set(&|s| s.addresses = Some(addresses.clone())),
                     n,
                     rights,
                 ),
@@ -190,6 +208,20 @@ pub(super) fn asked(client: Option<Arc<Client>>, n: u64, ask: Ask) -> Task<Messa
         ),
         Ask::Erase(account) => call(client, Request::EraseCopy { account }, n, Answer::Erased),
         Ask::Status => call(client, Request::Status, n, Answer::Status),
+        Ask::FindGmailSignature {
+            account,
+            address,
+            skip,
+        } => call(
+            client,
+            Request::FindGmailSignature {
+                account,
+                address,
+                skip,
+            },
+            n,
+            Answer::GmailSignature,
+        ),
     }
 }
 
@@ -203,10 +235,22 @@ struct Set {
     set_apart_secrets: Option<bool>,
     set_apart_confidential: Option<bool>,
     agents_do: Option<owl_types::AgentsDo>,
+    display_name: Option<String>,
+    signature: Option<String>,
     imap: Option<String>,
     smtp: Option<String>,
     smtp_tls: Option<owl_config::SmtpTls>,
     user: Option<String>,
+    addresses: Option<Vec<owl_config::SendAddress>>,
+}
+
+/// `set_account` with the account's addresses, the whole list
+/// (richer-writing.md section 3.5).
+pub(crate) fn set_addresses(
+    account: AccountId,
+    addresses: Vec<owl_config::SendAddress>,
+) -> Request {
+    set_account(account, |set| set.addresses = Some(addresses))
 }
 
 /// `set_account` for `account`, setting what `change` names.
@@ -222,10 +266,12 @@ fn set_account(account: AccountId, change: impl FnOnce(&mut Set)) -> Request {
         set_apart_confidential: set.set_apart_confidential,
         agents_do: set.agents_do,
         archive_folder: None,
-        display_name: None,
+        display_name: set.display_name,
+        signature: set.signature,
         imap: set.imap,
         smtp: set.smtp,
         smtp_tls: set.smtp_tls,
         user: set.user,
+        addresses: set.addresses,
     }
 }

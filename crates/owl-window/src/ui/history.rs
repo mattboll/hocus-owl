@@ -7,11 +7,15 @@
 //!
 //! A step is kept as what it changed (where, what was there, what came),
 //! not as the whole text: only the step being typed holds a copy of the
-//! text it started from.
+//! text it started from. What is kept beside the text (the formats,
+//! richer-writing.md 4.2) is a `B`, snapshot at each step's two ends, so
+//! that Ctrl+Z undoes a Ctrl+B as it undoes a word.
 
 use std::collections::VecDeque;
 
-use iced::widget::text_editor::{Action, Content, Cursor, Edit, Position};
+use iced::widget::text_editor::{Action, Cursor, Edit, Position};
+
+use crate::ui::grown::Content;
 
 /// Steps kept.
 pub const STEPS: usize = 500;
@@ -19,12 +23,14 @@ pub const STEPS: usize = 500;
 /// What a step changed: `removed` was at byte `at` of the text (its lines
 /// joined by `\n`), `inserted` is there now.
 #[derive(Debug, Clone)]
-struct Step {
+struct Step<B> {
     at: usize,
     removed: String,
     inserted: String,
     before: Cursor,
     after: Cursor,
+    beside_before: B,
+    beside_after: B,
 }
 
 /// The kind of edit a step is made of.
@@ -41,26 +47,56 @@ enum Kind {
 
 /// The step being typed: the text and the caret it started from.
 #[derive(Debug)]
-struct Open {
+struct Open<B> {
     kind: Kind,
     text: String,
     cursor: Cursor,
+    beside: B,
 }
 
-#[derive(Debug, Default)]
-pub struct History {
-    undo: VecDeque<Step>,
-    redo: Vec<Step>,
-    open: Option<Open>,
+#[derive(Debug)]
+pub struct History<B = ()> {
+    undo: VecDeque<Step<B>>,
+    redo: Vec<Step<B>>,
+    open: Option<Open<B>>,
 }
 
-impl History {
+impl<B> Default for History<B> {
+    fn default() -> Self {
+        History {
+            undo: VecDeque::new(),
+            redo: Vec::new(),
+            open: None,
+        }
+    }
+}
+
+impl History<()> {
     /// `action` done on `content`, kept for Ctrl+Z when it edits.
     pub fn perform(&mut self, content: &mut Content, action: Action) {
+        self.perform_with(content, action, &());
+        self.settle(content, &());
+    }
+
+    /// The last step undone; `false` when there is none.
+    pub fn undo(&mut self, content: &mut Content) -> bool {
+        self.undo_with(content, &()).is_some()
+    }
+
+    /// The last step undone done again; `false` when there is none.
+    pub fn redo(&mut self, content: &mut Content) -> bool {
+        self.redo_with(content, &()).is_some()
+    }
+}
+
+impl<B: Clone> History<B> {
+    /// `action` done on `content`, kept for Ctrl+Z when it edits;
+    /// `beside` is what is kept beside the text before it.
+    pub fn perform_with(&mut self, content: &mut Content, action: Action, beside: &B) {
         let Action::Edit(edit) = &action else {
             // A move, a click, a selection: the word being typed ends.
             if !matches!(action, Action::Scroll { .. }) {
-                self.close(content);
+                self.close(content, beside);
             }
             content.perform(action);
             return;
@@ -84,39 +120,62 @@ impl History {
                 open.kind = kind;
             }
         } else {
-            self.close(content);
+            self.close(content, beside);
             self.open = Some(Open {
                 kind,
                 text: plain(content),
                 cursor: content.cursor(),
+                beside: beside.clone(),
             });
         }
         content.perform(action);
-        if kind == Kind::Other {
-            self.close(content);
+    }
+
+    /// A paste or an indent is alone in its step: closed once what is
+    /// beside the text followed it.
+    pub fn settle(&mut self, content: &Content, beside: &B) {
+        if self.open.as_ref().is_some_and(|o| o.kind == Kind::Other) {
+            self.close(content, beside);
         }
     }
 
-    /// The last step undone; `false` when there is none.
-    pub fn undo(&mut self, content: &mut Content) -> bool {
-        self.close(content);
-        let Some(step) = self.undo.pop_back() else {
-            return false;
-        };
-        apply(content, &step.inserted, &step.removed, step.at, step.before);
-        self.redo.push(step);
-        true
+    /// A change made outside the editor's actions (a format, a list, plain
+    /// text): one step, from `text` and `cursor` and `before` to what
+    /// `content` and `after` are now.
+    pub fn record(&mut self, text: String, cursor: Cursor, before: B, content: &Content, after: B) {
+        self.close(content, &before);
+        let (at, removed, inserted) =
+            changed(&text, &plain(content)).unwrap_or((0, String::new(), String::new()));
+        self.push(Step {
+            at,
+            removed,
+            inserted,
+            before: cursor,
+            after: content.cursor(),
+            beside_before: before,
+            beside_after: after,
+        });
     }
 
-    /// The last step undone done again; `false` when there is none.
-    pub fn redo(&mut self, content: &mut Content) -> bool {
-        self.close(content);
-        let Some(step) = self.redo.pop() else {
-            return false;
-        };
+    /// The last step undone: what was beside the text before it; `None`
+    /// when there is none.
+    pub fn undo_with(&mut self, content: &mut Content, beside: &B) -> Option<B> {
+        self.close(content, beside);
+        let step = self.undo.pop_back()?;
+        apply(content, &step.inserted, &step.removed, step.at, step.before);
+        let back = step.beside_before.clone();
+        self.redo.push(step);
+        Some(back)
+    }
+
+    /// The last step undone done again: what was beside the text after it.
+    pub fn redo_with(&mut self, content: &mut Content, beside: &B) -> Option<B> {
+        self.close(content, beside);
+        let step = self.redo.pop()?;
         apply(content, &step.removed, &step.inserted, step.at, step.after);
+        let back = step.beside_after.clone();
         self.undo.push_back(step);
-        true
+        Some(back)
     }
 
     /// Steps that Ctrl+Z would undo.
@@ -125,7 +184,7 @@ impl History {
     }
 
     /// The step being typed, kept as what it changed.
-    fn close(&mut self, content: &Content) {
+    fn close(&mut self, content: &Content, beside: &B) {
         let Some(open) = self.open.take() else {
             return;
         };
@@ -133,13 +192,19 @@ impl History {
         let Some((at, removed, inserted)) = changed(&open.text, &now) else {
             return;
         };
-        self.undo.push_back(Step {
+        self.push(Step {
             at,
             removed,
             inserted,
             before: open.cursor,
             after: content.cursor(),
+            beside_before: open.beside,
+            beside_after: beside.clone(),
         });
+    }
+
+    fn push(&mut self, step: Step<B>) {
+        self.undo.push_back(step);
         if self.undo.len() > STEPS {
             self.undo.pop_front();
         }

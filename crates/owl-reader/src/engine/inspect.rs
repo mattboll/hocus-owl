@@ -13,7 +13,7 @@ use std::collections::HashMap;
 
 use accesskit::{Node as A11yNode, NodeId as A11yId, Rect, Role, TreeId, TreeInfo, TreeUpdate};
 use blitz_dom::util::ToColorColor;
-use blitz_dom::{BaseDocument, BoundingRect, Node, NodeData};
+use blitz_dom::{BaseDocument, BoundingRect, CopyStyleGetters as _, Node, NodeData};
 use blitz_traits::node_id::NodeId;
 use style::computed_values::overflow_x::T as Overflow;
 use style::computed_values::visibility::T as Visibility;
@@ -73,6 +73,9 @@ pub struct Inspection {
     /// The visible content as HTML, a link's number after its text: what
     /// the plain view hands html2text.
     pub visible_html: String,
+    /// The boxes whose lines hold visible text, in reading order: where a
+    /// press beside the text finds the nearest.
+    pub text_roots: Vec<NodeId>,
 }
 
 #[derive(Clone, Copy)]
@@ -149,6 +152,7 @@ struct Walker<'a> {
     open: Vec<usize>,
     items: Vec<Item>,
     html: String,
+    text_roots: Vec<NodeId>,
 }
 
 fn luminance(c: [f32; 3]) -> f32 {
@@ -263,6 +267,13 @@ impl Walker<'_> {
         let bounds = element
             .and_then(|e| self.doc.get_client_bounding_rect(e.id))
             .map(|r| self.rect(&r));
+        // From the text itself: mixed with blocks, its lines are an
+        // anonymous box's, not its element's.
+        if let Some(root) = node.inline_root_ancestor()
+            && !self.text_roots.contains(&root.id)
+        {
+            self.text_roots.push(root.id);
+        }
         let run = self.push(parent, node.id, Role::TextRun, bounds);
         self.items[run].value = Some(text.clone());
         for open in &self.open {
@@ -327,7 +338,8 @@ impl Walker<'_> {
                 ctx.opacity *= styles.get_effects().opacity;
                 let current = styles.clone_color();
                 let bg = styles
-                    .clone_background_color()
+                    .get_background()
+                    .background_color
                     .resolve_to_absolute(&current)
                     .as_color_color()
                     .components;
@@ -568,6 +580,7 @@ impl Walker<'_> {
                 focus: A11yId(self.items[root].id),
             },
             visible_html: html,
+            text_roots: self.text_roots,
         }
     }
 
@@ -624,6 +637,7 @@ pub fn inspect(doc: &BaseDocument, numbering: Numbering, zoom: f32, tree_id: Tre
         open: Vec::new(),
         items: Vec::new(),
         html: String::new(),
+        text_roots: Vec::new(),
     };
     let root_node = doc.root_node();
     walker.items.push(Item {

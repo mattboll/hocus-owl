@@ -4,9 +4,8 @@
 //! `update_draft`, `save_draft`, `discard_draft`) in the journal, naming
 //! the draft rather than messages. Uploading is the sender's (`owl-sync`);
 //! a newer upload of a draft cancels the one still waiting (SYNC-41).
-//! Until drafts on the server come (deferred by Sprint 7's MVP cut), the
-//! sender leaves these records alone and drafts stay on this computer: the
-//! version and upload functions below serve that later work and its tests.
+//! Where the server has no `\Drafts`, drafts stay on this computer
+//! ([`server`]).
 //!
 //! The copy brings our versions back: migration 0009's triggers link each
 //! to its draft by Message-ID and size, and mark every `\Draft` message,
@@ -14,6 +13,7 @@
 
 mod outbox;
 mod read;
+mod server;
 mod told;
 
 use std::collections::BTreeSet;
@@ -21,8 +21,8 @@ use std::fmt;
 use std::time::Instant;
 
 use owl_types::{
-    Actor, ConversationId, DraftId, DraftMode, DraftState, GestureKind, GmMsgId, LocalId, OutboxId,
-    VersionState, Written,
+    Actor, ConversationId, DraftId, DraftMode, DraftState, GestureKind, GmMsgId, LocalId, Origin,
+    OutboxId, VersionState, Written,
 };
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 
@@ -41,6 +41,11 @@ pub use outbox::{NewSend, OutboxEntry, OutboxMoved, ServerLimits};
 pub(crate) use outbox::{sent_folder, server_limits};
 pub use read::{DraftRef, DraftRow};
 pub(crate) use read::{draft, drafted_conversations, drafts, key_of, outbox};
+pub(crate) use server::draft_server;
+pub use server::{
+    BIG, BIG_EVERY, DAY_BYTES, DraftServer, Elsewhere, Gone, IDLE, Keep, KeptHere, Lineage,
+    OtherVersion, STOPPED, ServerVersion, Upload,
+};
 pub use told::{StuckSend, StuckSends, Unsent};
 
 /// Every blob drafts and the outbox name: the sweep keeps them, an erase
@@ -63,6 +68,13 @@ pub struct DraftFields {
     pub bcc: Vec<Person>,
     pub subject: String,
     pub text: String,
+    /// The From address's signature goes under the text, as a block
+    /// (richer-writing.md section 2.6); `false` once the user left it out
+    /// of this mail.
+    pub signed: bool,
+    /// The text's formats as JSON (owl_compose::rich, richer-writing.md
+    /// section 4.6); `None` in plain text ("Texte brut").
+    pub formats: Option<String>,
 }
 
 /// A draft as it is created.
@@ -293,7 +305,7 @@ fn check_text(fields: &DraftFields) -> Result<(), DraftError> {
 }
 
 /// What a draft's writes check: whose it is, and where it stands.
-struct Row {
+pub(crate) struct Row {
     origin: Actor,
     edited_by_user: bool,
     state: DraftState,
@@ -342,6 +354,18 @@ fn agents_own(row: &Row, who: &Actor) -> Result<(), Refusal> {
         return Err(Refusal::TakenOver);
     }
     Ok(())
+}
+
+/// Whose an upload's record is: the agent's while the draft is still its
+/// own, so that sending it makes nothing the user's (section 7).
+pub(crate) fn uploader(row: &Row, who: &Who) -> Who {
+    match &row.origin {
+        Actor::Agent(_) if !row.edited_by_user => Who {
+            actor: row.origin.clone(),
+            origin: Origin::Mcp,
+        },
+        _ => who.clone(),
+    }
 }
 
 fn set_draft_state(
@@ -466,9 +490,9 @@ impl Store {
             "INSERT INTO drafts (origin, mode, conversation_gm_thrid, conversation_root,
                                  answered_gm_msgid, answered_message_id, from_name, from_address,
                                  to_list, cc_list, bcc_list, subject, text, in_reply_to,
-                                 reference_list, state, created_at, saved_at)
+                                 reference_list, state, created_at, saved_at, signed, formats)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16,
-                     ?17, ?17)",
+                     ?17, ?17, ?18, ?19)",
             params![
                 who.actor.to_string(),
                 new.mode.as_str(),
@@ -487,6 +511,8 @@ impl Store {
                 json(&new.references)?,
                 state.as_str(),
                 at_now,
+                f.signed,
+                f.formats,
             ],
         )
         .map_err(err("writing a draft"))?;
@@ -530,6 +556,28 @@ impl Store {
         }
         tx.commit()
             .map_err(StoreError::sqlite("committing a draft's save"))?;
+        Ok(last_seq(&self.db)?)
+    }
+
+    /// The user's De changed (richer-writing.md section 3.2): the draft's
+    /// From, and whether that address's signature goes under the text,
+    /// committed before the answer.
+    pub fn set_draft_from(
+        &mut self,
+        draft: DraftId,
+        from: &Person,
+        signed: bool,
+    ) -> Result<i64, DraftError> {
+        let tx = self
+            .db
+            .transaction()
+            .map_err(StoreError::sqlite("starting a draft's From"))?;
+        live(&tx, draft)?;
+        if write_from(&tx, draft, from, signed)? {
+            add_draft_change(&tx, ChangeKind::Draft, draft, None)?;
+        }
+        tx.commit()
+            .map_err(StoreError::sqlite("committing a draft's From"))?;
         Ok(last_seq(&self.db)?)
     }
 
@@ -578,28 +626,6 @@ impl Store {
         Ok(DraftRecorded { record, seq })
     }
 
-    /// The draft's upload, decided by the sender: a `save_draft` record,
-    /// not undoable (the editor has its own undo); the one still waiting
-    /// is cancelled.
-    pub fn record_upload(
-        &mut self,
-        who: &Who,
-        draft: DraftId,
-    ) -> Result<DraftRecorded, DraftError> {
-        let tx = self
-            .db
-            .transaction()
-            .map_err(StoreError::sqlite("starting a draft's upload"))?;
-        live(&tx, draft)?;
-        supersede(&tx, draft)?;
-        let record =
-            insert_draft_record(&tx, who, GestureKind::SaveDraft, draft, None, Undoable::No)?;
-        tx.commit()
-            .map_err(StoreError::sqlite("committing a draft's upload"))?;
-        let seq = self.apply(record)?;
-        Ok(DraftRecorded { record, seq })
-    }
-
     /// Supprimer: the user's only (an agent's record cannot hold it, by
     /// its kind's right). The draft ends here at once; its versions go to
     /// the server's Trash when the record is sent. Its waiting uploads are
@@ -618,24 +644,7 @@ impl Store {
             .transaction()
             .map_err(StoreError::sqlite("starting a discard"))?;
         live(&tx, draft)?;
-        supersede(&tx, draft)?;
-        set_draft_state(&tx, draft, DraftState::Discarded)?;
-        let record = insert_draft_record(
-            &tx,
-            who,
-            GestureKind::DiscardDraft,
-            draft,
-            None,
-            Undoable::Yes,
-        )?;
-        // A draft never on the server has nothing to move to its Trash:
-        // its record is done at once, so it never waits, nor holds back the
-        // records after it (#112). Annuler still brings the draft back.
-        let local = !on_server(&tx, draft)?;
-        if local {
-            set_state(&tx, record, RecordState::Done)?;
-            add_draft_change(&tx, ChangeKind::Draft, draft, Some(record))?;
-        }
+        let (record, local) = discard(&tx, who, draft)?;
         tx.commit()
             .map_err(StoreError::sqlite("committing a discard"))?;
         tracing::info!(draft = draft.0, record = record.0, local, "draft discarded");
@@ -644,6 +653,51 @@ impl Store {
             false => self.apply(record)?,
         };
         Ok(DraftRecorded { record, seq })
+    }
+
+    /// "Tout couper" (section 13): the agents' records not yet sent are
+    /// cancelled, and each agent's draft the user never edited is
+    /// discarded as Supprimer does, `who`'s gesture: ended here, its
+    /// versions on the server to its Trash once the record is sent,
+    /// Annuler bringing it back. The user's edited ones stay his. One in
+    /// `conflict` or gone elsewhere is left too: a version made elsewhere,
+    /// perhaps by the user, is in it.
+    pub fn cut_off_agents(&mut self, who: &Who) -> Result<CutOff, StoreError> {
+        let err = StoreError::sqlite;
+        let tx = self
+            .db
+            .transaction()
+            .map_err(err("starting to cut agents off"))?;
+        let cancelled = crate::journal::cancel_agents(&tx)?;
+        let drafts: Vec<DraftId> = tx
+            .prepare(
+                "SELECT id FROM drafts
+                 WHERE origin LIKE 'agent:%' AND edited_by_user = 0
+                   AND state IN ('open', 'closed')
+                 ORDER BY id",
+            )
+            .and_then(|mut s| s.query_map([], |r| r.get(0).map(DraftId))?.collect())
+            .map_err(err("finding agents' drafts"))?;
+        let mut discards = Vec::with_capacity(drafts.len());
+        for draft in drafts {
+            discards.push(discard(&tx, who, draft)?);
+        }
+        tx.commit().map_err(err("committing agents cut off"))?;
+        for (record, local) in &discards {
+            if !local {
+                self.apply(*record)?;
+            }
+        }
+        if !discards.is_empty() {
+            tracing::info!(
+                drafts = discards.len(),
+                "agents cut off: their drafts discarded"
+            );
+        }
+        Ok(CutOff {
+            cancelled,
+            discarded: discards.into_iter().map(|(record, _)| record).collect(),
+        })
     }
 
     /// The composer opened or closed on the draft: `open` and `closed`
@@ -990,10 +1044,12 @@ fn write_fields(
             "UPDATE drafts
              SET to_list = ?2, cc_list = ?3, bcc_list = ?4, subject = ?5, text = ?6,
                  saved_at = ?7, changed_since_base = 1,
-                 edited_by_user = edited_by_user OR (?8 AND origin LIKE 'agent:%')
+                 edited_by_user = edited_by_user OR (?8 AND origin LIKE 'agent:%'),
+                 signed = ?9, formats = ?10
              WHERE id = ?1
                AND (to_list IS NOT ?2 OR cc_list IS NOT ?3 OR bcc_list IS NOT ?4
-                    OR subject IS NOT ?5 OR text IS NOT ?6)",
+                    OR subject IS NOT ?5 OR text IS NOT ?6 OR signed IS NOT ?9
+                    OR formats IS NOT ?10)",
             params![
                 draft.0,
                 json(&fields.to)?,
@@ -1003,9 +1059,31 @@ fn write_fields(
                 fields.text,
                 now(),
                 by_user,
+                fields.signed,
+                fields.formats,
             ],
         )
         .map_err(StoreError::sqlite("saving a draft"))?;
+    Ok(changed > 0)
+}
+
+/// The draft's From, when another: `true` when it changed.
+fn write_from(
+    tx: &Transaction<'_>,
+    draft: DraftId,
+    from: &Person,
+    signed: bool,
+) -> Result<bool, StoreError> {
+    let changed = tx
+        .execute(
+            "UPDATE drafts
+             SET from_name = ?2, from_address = ?3, signed = ?5, saved_at = ?4,
+                 changed_since_base = 1
+             WHERE id = ?1
+               AND (from_name IS NOT ?2 OR from_address IS NOT ?3 OR signed IS NOT ?5)",
+            params![draft.0, from.name, from.address, now(), signed],
+        )
+        .map_err(StoreError::sqlite("saving a draft's From"))?;
     Ok(changed > 0)
 }
 
@@ -1076,6 +1154,57 @@ pub(crate) fn cancelled(
         _ => {}
     }
     add_draft_change(tx, ChangeKind::Cancelled, draft, Some(record))
+}
+
+/// What "Tout couper" did in an account: the agents' records cancelled,
+/// and the discards of their drafts.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CutOff {
+    pub cancelled: Vec<RecordId>,
+    pub discarded: Vec<RecordId>,
+}
+
+/// Supprimer's steps in `tx`, on a live draft: its waiting uploads
+/// cancelled, the draft ended here, a `discard_draft` record, and whether
+/// that record is already done.
+fn discard(
+    tx: &Transaction<'_>,
+    who: &Who,
+    draft: DraftId,
+) -> Result<(RecordId, bool), StoreError> {
+    supersede(tx, draft)?;
+    set_draft_state(tx, draft, DraftState::Discarded)?;
+    let record = insert_draft_record(
+        tx,
+        who,
+        GestureKind::DiscardDraft,
+        draft,
+        None,
+        Undoable::Yes,
+    )?;
+    // A draft never on the server has nothing to move to its Trash: its
+    // record is done at once, so it never waits, nor holds back the records
+    // after it (#112). Annuler still brings the draft back. An upload on
+    // its way may still land there: the record then waits behind it.
+    let local = !on_server(tx, draft)? && !upload_out(tx, draft)?;
+    if local {
+        set_state(tx, record, RecordState::Done)?;
+        add_draft_change(tx, ChangeKind::Draft, draft, Some(record))?;
+    }
+    Ok((record, local))
+}
+
+/// Whether one of the draft's uploads is being sent.
+fn upload_out(db: &Connection, draft: DraftId) -> Result<bool, StoreError> {
+    db.query_row(
+        "SELECT EXISTS (SELECT 1 FROM journal
+                        WHERE kind IN ('save_draft', 'create_draft', 'update_draft')
+                          AND state IN ('sending', 'checking')
+                          AND json_extract(args, '$.draft') = ?1)",
+        params![draft.0],
+        |r| r.get(0),
+    )
+    .map_err(StoreError::sqlite("reading a draft's uploads"))
 }
 
 /// The draft ends here: discarded, its uploads still waiting cancelled.

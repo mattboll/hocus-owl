@@ -151,11 +151,13 @@ fn scene(bench: &Bench, travail: &str, perso: &str, long: bool) -> Scene {
     }
 }
 
-/// A 3 MB mail whose text JSON escapes: quotes, accents, line breaks.
+/// A mail over the line's limit ([`MAX_LINE`], 1 MiB) whose text JSON
+/// escapes: quotes, accents, line breaks. 1.2 MB, about 11 pages of
+/// 100,000 characters: each page reads the whole mail again.
 fn long_mail() -> Vec<u8> {
     let line = "Ligne « \"citée\" » où l'été dure, \\ chemin\\de\\fer\t— suite.\n";
     let mut body = String::new();
-    while body.len() < 3_000_000 {
+    while body.len() < 1_200_000 {
         body.push_str(line);
     }
     crlf(&format!(
@@ -550,7 +552,7 @@ async fn a_long_text_is_paged_under_the_lines_limit() {
         }
         assert!(pages < 100, "no end");
     }
-    assert!(pages >= 25, "{pages} pages");
+    assert!(pages >= 10, "{pages} pages");
     assert_eq!(read.len(), text.len());
     assert!(read == text, "the pages do not make the text");
 }

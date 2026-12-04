@@ -126,6 +126,7 @@ impl Window {
         self.upgrade = Upgrade::Relaunching;
         let args = self.relaunch_args();
         let cx = composer::Ctx {
+            account: None,
             lang: self.lang,
             client: self.link.client(),
             store: None,

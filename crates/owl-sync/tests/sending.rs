@@ -39,6 +39,8 @@ pub(crate) enum Kind {
     NoMove,
     /// A plain server without CONDSTORE: no MODSEQ.
     NoCondstore,
+    /// A plain server without QRESYNC: what left is found by enumeration.
+    NoQresync,
 }
 
 /// A bench, its store on a thread the test shares with the sender.
@@ -82,10 +84,11 @@ impl<'s> Lot<'s> {
         let bench = match kind {
             Kind::Gmail => Bench::new(sandbox, true),
             Kind::Plain => Bench::new(sandbox, false),
-            Kind::NoMove | Kind::NoCondstore => {
+            Kind::NoMove | Kind::NoCondstore | Kind::NoQresync => {
                 let dovecot = sandbox.dovecot_with(DovecotSetup {
                     hide_move: kind == Kind::NoMove,
                     hide_condstore: kind == Kind::NoCondstore,
+                    hide_qresync: kind == Kind::NoQresync,
                     ..DovecotSetup::default()
                 });
                 let proxy = Proxy::start(dovecot.addr());
@@ -1185,6 +1188,74 @@ async fn a_catch_up_read_before_a_gesture_keeps_its_answer_on_a_plain_server() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_catch_up_read_before_a_gesture_keeps_its_answer_without_condstore() {
     a_catch_up_read_before_a_gesture_keeps_its_answer(Kind::NoCondstore).await;
+}
+
+/// #189: while a catch-up reads a mailbox's new mail, a mail of it gets a
+/// new UID there (the phone moves it out and back; the bench's All Mail
+/// does so on a label's move, #86). The session hears of it at that read's
+/// end, too late for the read to return the new UID. Whatever finds the old
+/// UID gone afterwards, the mail must be found at its new one: never left
+/// with no place, taken for deleted on the server.
+///
+/// `enumerated`: another mail expunged first, so that a regular catch-up
+/// without QRESYNC enumerates the mailbox after the read of new mail, as
+/// on Gmail; otherwise a full catch-up reads every flag before it.
+async fn a_mail_given_a_new_uid_while_caught_up_is_found(kind: Kind, enumerated: bool) {
+    let sandbox = Sandbox::new();
+    let lot = Lot::new(&sandbox, kind);
+    let uids = lot.seed(97, 2);
+    lot.copy().await;
+    lot.catch_up().await;
+    let phone = lot.bench.dovecot.phone();
+    if enumerated {
+        phone.expunge("INBOX", uids[0]);
+    }
+    lot.seed(96, 1);
+    // The read of new mail, alone in asking dates.
+    lot.bench.proxy.hold("UID FETCH", "INTERNALDATE");
+    let catching = {
+        let storage = Arc::clone(&lot.storage);
+        let clock = lot.bench.clock();
+        let addr = lot.bench.proxy.addr();
+        tokio::spawn(async move {
+            let mut session = owl_imap::connect(&server(addr), &credentials(), &Wire::default())
+                .await
+                .unwrap();
+            let caught = CatchUp::new(&*storage, &clock, settings(BUDGET))
+                .run(&mut session, Which::All, !enumerated)
+                .await;
+            let _ = session.logout().await;
+            caught.map(drop)
+        })
+    };
+    tokio::task::block_in_place(|| lot.bench.proxy.held());
+    phone.move_to("INBOX", uids[1], "Archive");
+    phone.move_to("Archive", lot.bench.dovecot.uids("Archive")[0], "INBOX");
+    lot.bench.proxy.release();
+    catching.await.unwrap().expect("caught up");
+    // A plain server's mail at a new UID may be stored anew: the mail is
+    // found, in INBOX, present, once.
+    let found: i64 = db(&lot.bench.store)
+        .query_row(
+            "SELECT count(*) FROM messages m WHERE m.message_id LIKE '%m2.s97@example.com%'
+               AND m.state = 'present'
+               AND EXISTS (SELECT 1 FROM locations l JOIN mailboxes b ON b.id = l.mailbox
+                           WHERE l.message = m.id AND b.name = 'INBOX')",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(found, 1, "the mail present in INBOX");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_mail_given_a_new_uid_while_caught_up_is_found_by_a_full_read() {
+    a_mail_given_a_new_uid_while_caught_up_is_found(Kind::Plain, false).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_mail_given_a_new_uid_while_caught_up_is_found_after_an_enumeration() {
+    a_mail_given_a_new_uid_while_caught_up_is_found(Kind::NoQresync, true).await;
 }
 
 // --- Over the runner: the watch connection sends ---

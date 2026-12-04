@@ -21,6 +21,9 @@ owl-config.workspace = true
 owl-facts = { workspace = true, features = ["mime"] }
 owl-imap.workspace = true
 owl-mime.workspace = true
+# A draft with formats read back from its HTML (richer-writing.md 4.6).
+owl-compose.workspace = true
+owl-sanitize.workspace = true
 owl-secrets.workspace = true
 owl-smtp.workspace = true
 owl-store.workspace = true
@@ -33,9 +36,10 @@ tracing.workspace = true
 
 [dev-dependencies]
 owl-bench.workspace = true
-owl-compose.workspace = true
 owl-words.workspace = true
 owl-query.workspace = true
+mail-parser.workspace = true
+png.workspace = true
 # The crate itself with its test clock, for its tests only.
 owl-sync = { workspace = true, features = ["test-clock"] }
 # The store's step hooks: the disk refusing mid-copy (SYNC-08).

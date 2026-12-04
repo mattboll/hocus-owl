@@ -248,10 +248,69 @@ impl Reader {
         crate::drafts::draft(&self.db, draft)
     }
 
+    /// Where a draft stands with the server: the composer's foot, the
+    /// conflict sheet.
+    pub fn draft_server(
+        &self,
+        draft: owl_types::DraftId,
+    ) -> Result<Option<crate::DraftServer>, StoreError> {
+        crate::drafts::draft_server(&self.db, draft)
+    }
+
+    /// Everyone the account wrote to or answered, best first: what a
+    /// recipients' field suggests (writing.md, section 2). `me` is the
+    /// account's addresses, `now` seconds since the epoch.
+    pub fn correspondents(
+        &self,
+        me: &[String],
+        now: i64,
+    ) -> Result<Vec<crate::Correspondent>, StoreError> {
+        crate::people::correspondents(&self.db, me, now)
+    }
+
+    /// The newest `limit` mails sent from `address` by Gmail's page or
+    /// app, whole and not damaged, newest first, each with its date:
+    /// where "Reprendre ta signature de Gmail" looks (richer-writing.md,
+    /// section 2.2).
+    pub fn sent_by_gmail(
+        &self,
+        address: &str,
+        limit: u32,
+    ) -> Result<Vec<(LocalId, i64)>, StoreError> {
+        crate::people::sent_by_gmail(&self.db, address, limit)
+    }
+
+    /// The addresses Gmail sent the account's mail from, other than
+    /// `own`, at any domain: a reply to all leaves them all out (CONT-03).
+    pub fn sent_from(&self, own: &str) -> Result<Vec<crate::SentFrom>, StoreError> {
+        crate::people::sent_from(&self.db, own)
+    }
+
+    /// Those of [`Reader::sent_from`] Gmail still sends from: at Google's
+    /// consumer domains on a gmail.com account, at the Workspace's domains
+    /// on another (richer-writing.md section 3.1, choice 5). What the
+    /// settings list for him to tick.
+    pub fn found_aliases(&self, own: &str) -> Result<Vec<crate::SentFrom>, StoreError> {
+        Ok(self
+            .sent_from(own)?
+            .into_iter()
+            .filter(|f| owl_types::address::google_send_as(own, &f.address, true))
+            .collect())
+    }
+
     /// Brouillons: our drafts not ended, and those written elsewhere,
     /// newest first.
     pub fn drafts(&self) -> Result<Vec<crate::DraftRow>, StoreError> {
         crate::drafts::drafts(&self.db, None)
+    }
+
+    /// A conversation's drafts, ours not ended and those written
+    /// elsewhere: what `read_conversation` tells an agent of them.
+    pub fn conversation_drafts(
+        &self,
+        conversation: owl_types::ConversationId,
+    ) -> Result<Vec<crate::DraftRow>, StoreError> {
+        crate::drafts::drafts(&self.db, Some(conversation))
     }
 
     /// The outbox's entries still going: its bar, Boîte d'envoi, and "Ta
@@ -334,6 +393,34 @@ impl Reader {
     pub fn sent_folder(&self) -> Result<Option<String>, StoreError> {
         let wire = crate::drafts::sent_folder(&self.db)?;
         Ok(wire.map(|wire| owl_types::utf7::decode(&wire).unwrap_or(wire)))
+    }
+
+    /// Where a plain server's drafts live, as its gesture session found
+    /// it: `Some(Some(folder))` on the server, in its `\Drafts`;
+    /// `Some(None)` on this computer (writing.md, section 4); `None` until
+    /// a session said, or its folder listed. "Les brouillons vont dans".
+    pub fn drafts_folder(&self) -> Result<Option<Option<String>>, StoreError> {
+        let err = StoreError::sqlite("reading where drafts go");
+        let on_server: Option<bool> = self
+            .db
+            .query_row("SELECT server_drafts FROM meta", [], |r| r.get(0))
+            .map_err(err)?;
+        let Some(on_server) = on_server else {
+            return Ok(None);
+        };
+        if !on_server {
+            return Ok(Some(None));
+        }
+        let wire: Option<String> = self
+            .db
+            .query_row(
+                "SELECT name FROM mailboxes WHERE special_use = '\\Drafts' ORDER BY name LIMIT 1",
+                [],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(StoreError::sqlite("reading the drafts folder"))?;
+        Ok(wire.map(|wire| Some(owl_types::utf7::decode(&wire).unwrap_or(wire))))
     }
 
     /// Who a message says it is from and what its facts say of that: its

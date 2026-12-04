@@ -127,11 +127,9 @@ fn who(people: &[Mailbox]) -> (String, String) {
     (text.join(", "), html.join(", "))
 }
 
-/// The original's HTML, cleaned for quoting. `loaded` are the remote
-/// images the user loaded; `inline`, the parts the message carries, whose
-/// `cid:` images stay.
-pub(crate) fn sanitize(raw: &str, loaded: &[String], inline: &[Inline]) -> String {
-    let loaded: HashSet<String> = loaded.iter().map(|u| u.trim().to_owned()).collect();
+/// The original's HTML, cleaned for quoting: no remote image (CONT-34);
+/// `inline` are the parts the message carries, whose `cid:` images stay.
+pub(crate) fn sanitize(raw: &str, inline: &[Inline]) -> String {
     let carried: HashSet<String> = inline
         .iter()
         .map(|p| {
@@ -152,9 +150,7 @@ pub(crate) fn sanitize(raw: &str, loaded: &[String], inline: &[Inline]) -> Strin
                 (!kept.is_empty()).then_some(Cow::Owned(kept))
             }
             ("img", "src") => {
-                let keep = if lv.starts_with("http:") || lv.starts_with("https:") {
-                    loaded.contains(v)
-                } else if let Some(cid) = lv.strip_prefix("cid:") {
+                let keep = if let Some(cid) = lv.strip_prefix("cid:") {
                     carried.contains(cid)
                 } else {
                     lv.starts_with("data:image/") && !lv.starts_with("data:image/svg")
@@ -170,63 +166,5 @@ pub(crate) fn sanitize(raw: &str, loaded: &[String], inline: &[Inline]) -> Strin
             _ => Some(Cow::Borrowed(value)),
         }
     });
-    images_to_text(&builder.clean(raw).to_string())
-}
-
-/// Each `<img>` left without a `src` replaced by its `alt` text. The input
-/// is html5ever's serialization (ammonia's): attributes double-quoted,
-/// `"` and `&` escaped in them, `<` escaped everywhere in text, so a tag
-/// is found by `<img` and ends at the first `>` outside quotes.
-fn images_to_text(html: &str) -> String {
-    let mut out = String::with_capacity(html.len());
-    let mut rest = html;
-    while let Some(at) = rest.find("<img") {
-        out.push_str(&rest[..at]);
-        let tag = &rest[at..];
-        let mut quoted = false;
-        let end = tag
-            .char_indices()
-            .find(|&(_, c)| {
-                if c == '"' {
-                    quoted = !quoted;
-                }
-                c == '>' && !quoted
-            })
-            .map_or(tag.len(), |(i, _)| i + 1);
-        let (tag, after) = tag.split_at(end);
-        if attribute(tag, "src").is_some() {
-            out.push_str(tag);
-        } else if let Some(alt) = attribute(tag, "alt") {
-            // Escaped for an attribute already (`&`, `"`); `<` and `>` are
-            // not, in an attribute.
-            out.push_str(&alt.replace('<', "&lt;").replace('>', "&gt;"));
-        }
-        rest = after;
-    }
-    out.push_str(rest);
-    out
-}
-
-/// A serialized tag's attribute value, as written.
-fn attribute<'t>(tag: &'t str, name: &str) -> Option<&'t str> {
-    let needle = format!(" {name}=\"");
-    let start = tag.find(&needle)? + needle.len();
-    let len = tag[start..].find('"')?;
-    Some(&tag[start..start + len])
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn images_without_their_source_become_their_text() {
-        assert_eq!(
-            images_to_text(
-                "<p>a<img alt=\"Logo &amp; co <x>\" width=\"3\">b\
-                 <img src=\"cid:x\" alt=\"kept\">c<img width=\"1\"></p>"
-            ),
-            "<p>aLogo &amp; co &lt;x&gt;b<img src=\"cid:x\" alt=\"kept\">c</p>"
-        );
-    }
+    sanitize::images_to_text(&builder.clean(raw).to_string())
 }

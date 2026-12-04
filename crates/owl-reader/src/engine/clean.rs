@@ -2,8 +2,9 @@
 //! CONT-06 to CONT-12): the sanitizer (`owl-sanitize`: ammonia's lists,
 //! the CSS step), every URL a renderer could fetch rewritten. `cid:` images become `data:`
 //! URLs from the parts the window sends; remote images stand as grey boxes
-//! of their declared shape unless the window sent their bytes; links keep
-//! their targets (never loaded here).
+//! of their declared shape unless the window sent their bytes, and so do
+//! backgrounds' `url()`s (inline or in a `<style>`), dropped unless sent;
+//! links keep their targets (never loaded here).
 //!
 //! Spike 4's `clean.rs`, reread and ported: ammonia's lists, the attribute
 //! filter, comments stripped (MSO conditionals with them) hold. Added from
@@ -28,6 +29,9 @@ pub const SCOPE: &str = ".hm";
 
 /// The grey of a remote image left out.
 const PLACEHOLDER: [u8; 4] = [0xE3, 0xE6, 0xEE, 0xFF];
+/// An image's pixels, at most: Blitz decodes each whole, in a process
+/// limited to 2 GiB; one beyond is left out and said, never half drawn.
+const MOST_PIXELS: u64 = 40_000_000;
 
 pub struct Cleaned {
     /// The mail's body, safe for an engine with no network.
@@ -105,8 +109,20 @@ fn data_url(mime: &str, bytes: &[u8]) -> String {
 }
 
 /// A raster image's type from its bytes; none for anything else (SVG
-/// included: it could fetch).
+/// included: it could fetch), for a head that does not read, or for one
+/// of more pixels than [`MOST_PIXELS`].
 fn sniff(bytes: &[u8]) -> Option<&'static str> {
+    let mime = magic(bytes)?;
+    let (w, h) = image::ImageReader::new(Cursor::new(bytes))
+        .with_guessed_format()
+        .ok()?
+        .into_dimensions()
+        .ok()?;
+    (w > 0 && h > 0 && u64::from(w) * u64::from(h) <= MOST_PIXELS).then_some(mime)
+}
+
+/// The type its first bytes name.
+fn magic(bytes: &[u8]) -> Option<&'static str> {
     match bytes {
         [0x89, b'P', b'N', b'G', ..] => Some("image/png"),
         [0xFF, 0xD8, 0xFF, ..] => Some("image/jpeg"),
@@ -204,9 +220,28 @@ pub fn clean(
     parts: &HashMap<String, Vec<u8>>,
     images: &HashMap<String, Vec<u8>>,
 ) -> Cleaned {
+    let remote = Arc::new(Mutex::new(Vec::<String>::new()));
+    let allowed: HashMap<String, String> = images
+        .iter()
+        .filter_map(|(url, bytes)| Some((url.clone(), data_url(sniff(bytes)?, bytes))))
+        .collect();
+    let allowed = Arc::new(allowed);
+    // A background's remote image: its bytes, or listed for the window.
+    let background = {
+        let (remote, allowed) = (Arc::clone(&remote), Arc::clone(&allowed));
+        move |url: &str| -> Option<String> {
+            let found = allowed.get(url).cloned();
+            if found.is_none()
+                && let Ok(mut list) = remote.lock()
+            {
+                list.push(url.to_owned());
+            }
+            found
+        }
+    };
     let style: String = styles_of(raw)
         .into_iter()
-        .map(|s| css::filter_stylesheet(s, SCOPE))
+        .map(|s| css::filter_stylesheet_with(s, SCOPE, &mut background.clone()))
         .collect();
     let mut facts = Facts::default();
     facts.sheet(&style);
@@ -218,14 +253,9 @@ pub fn clean(
     // An image's declared size is read before its `src` is rewritten:
     // ammonia filters attributes one at a time.
     let sizes = Arc::new(image_sizes(raw));
-    let remote = Arc::new(Mutex::new(Vec::<String>::new()));
     let parts: HashMap<String, String> = parts
         .iter()
         .filter_map(|(cid, bytes)| Some((cid.clone(), data_url(sniff(bytes)?, bytes))))
-        .collect();
-    let allowed: HashMap<String, String> = images
-        .iter()
-        .filter_map(|(url, bytes)| Some((url.clone(), data_url(sniff(bytes)?, bytes))))
         .collect();
     // Each attribute as it is kept, read for the sort.
     let read = Arc::new(Mutex::new(facts));
@@ -236,7 +266,7 @@ pub fn clean(
         let lv = v.to_ascii_lowercase();
         match (element, attribute) {
             (_, "style") => {
-                let kept = css::filter_declarations(value);
+                let kept = css::filter_declarations_with(value, &mut background.clone());
                 if let Ok(mut facts) = read_f.lock() {
                     for (name, value) in css::declarations(&kept) {
                         facts.declaration(&name, value);
@@ -584,7 +614,7 @@ mod tests {
         let raw = "<p>Hi</p><img src=\"https://t.example/a.png\" width=\"600\" height=\"300\">\
                    <img src=\"cid:logo@x\"><img srcset=\"https://t.example/b.png 1x\">";
         let mut parts = HashMap::new();
-        parts.insert("logo@x".to_owned(), b"\x89PNG\r\n\x1a\n....".to_vec());
+        parts.insert("logo@x".to_owned(), picture(image::ImageFormat::Png));
         let c = clean(raw, &parts, &HashMap::new());
         assert_eq!(c.remote, vec!["https://t.example/a.png".to_owned()]);
         assert!(!c.body.contains("t.example"), "{}", c.body);
@@ -596,11 +626,85 @@ mod tests {
         let mut allowed = HashMap::new();
         allowed.insert(
             "https://t.example/a.png".to_owned(),
-            b"\xFF\xD8\xFF\xE0....".to_vec(),
+            picture(image::ImageFormat::Jpeg),
         );
         let c = clean(raw, &parts, &allowed);
         assert!(c.remote.is_empty());
         assert!(c.body.contains("data:image/jpeg"), "{}", c.body);
+    }
+
+    /// A 3×2 image in `format`.
+    fn picture(format: image::ImageFormat) -> Vec<u8> {
+        let mut out = Vec::new();
+        image::RgbImage::from_pixel(3, 2, image::Rgb([200, 120, 40]))
+            .write_to(&mut Cursor::new(&mut out), format)
+            .unwrap();
+        out
+    }
+
+    #[test]
+    fn backgrounds_are_listed_and_come_with_their_bytes() {
+        let raw = "<style>.hero{background-image:url(https://img.example.com/hero.png)}</style>\
+                   <table><tr><td class=\"hero\" style=\"color:#333;\
+                   background:#0b3d5c url('https://img.example.com/band.jpg') no-repeat\">\
+                   Hi</td></tr></table>";
+        let c = clean(raw, &HashMap::new(), &HashMap::new());
+        assert_eq!(
+            c.remote,
+            [
+                "https://img.example.com/hero.png",
+                "https://img.example.com/band.jpg"
+            ]
+        );
+        assert!(!c.body.contains("example.com") && !c.style.contains("example.com"));
+        let allowed = HashMap::from([
+            (
+                "https://img.example.com/hero.png".to_owned(),
+                picture(image::ImageFormat::Png),
+            ),
+            (
+                "https://img.example.com/band.jpg".to_owned(),
+                picture(image::ImageFormat::Jpeg),
+            ),
+        ]);
+        let c = clean(raw, &HashMap::new(), &allowed);
+        assert!(c.remote.is_empty(), "{:?}", c.remote);
+        assert!(
+            c.style.contains("url(\"data:image/png;base64,"),
+            "{}",
+            c.style
+        );
+        assert!(
+            c.body.contains("url(&quot;data:image/jpeg;base64,"),
+            "{}",
+            c.body
+        );
+    }
+
+    #[test]
+    fn an_answer_that_is_not_a_drawable_image_stays_out() {
+        let raw = "<img src=\"https://img.example.com/a.png\">\
+                   <img src=\"https://img.example.com/b.png\">\
+                   <img src=\"https://img.example.com/c.avif\">";
+        let allowed = HashMap::from([
+            // A page where an image was asked; the head of a PNG and no
+            // more; a type the reader does not decode.
+            (
+                "https://img.example.com/a.png".to_owned(),
+                b"<html><body>Not found</body></html>".to_vec(),
+            ),
+            (
+                "https://img.example.com/b.png".to_owned(),
+                b"\x89PNG\r\n\x1a\n....".to_vec(),
+            ),
+            (
+                "https://img.example.com/c.avif".to_owned(),
+                b"\0\0\0\x1cftypavif".to_vec(),
+            ),
+        ]);
+        let c = clean(raw, &HashMap::new(), &allowed);
+        assert_eq!(c.remote.len(), 3, "{:?}", c.remote);
+        assert!(!c.body.contains("example.com"));
     }
 
     #[test]

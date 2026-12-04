@@ -360,6 +360,10 @@ pub enum Request {
         /// The name mail sent shows beside the address; empty for none.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         display_name: Option<String>,
+        /// Plain text under each new mail and reply, after `-- `; empty
+        /// for none (writing.md, section 2).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        signature: Option<String>,
         /// "Modifier les serveurs" (opening.md section 3.3), a plain
         /// account's only: its IMAP server, `host:port`. Any of `imap`,
         /// `smtp`, `user` given, the servers are tried with the account's
@@ -376,6 +380,11 @@ pub enum Request {
         /// The name it signs in with; empty, its address.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         user: Option<String>,
+        /// The account's other addresses, the whole list (richer-writing.md
+        /// section 3.5): those found in Envoyés he ticked, and those he
+        /// typed. Kept before the rest: a refusal keeps nothing.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        addresses: Option<Vec<owl_config::SendAddress>>,
     },
     /// The senders whose mail is set apart for agents, the whole list:
     /// addresses, or `@domain`. [`AccountRights`](crate::AccountRights).
@@ -482,6 +491,14 @@ pub enum Request {
         #[serde(flatten)]
         fields: crate::DraftFieldsLine,
     },
+    /// De changed in the composer: the draft goes from `from`, an address
+    /// the account sends from, its signature swapped (richer-writing.md
+    /// section 3.2): [`DraftAnswer`](crate::DraftAnswer).
+    DraftFrom {
+        account: AccountId,
+        draft: DraftId,
+        from: String,
+    },
     /// A file the user chose, its bytes copied into the store at once.
     /// Never on an MCP connection: the background process opens no path
     /// an agent names. [`DraftFile`](crate::DraftFile).
@@ -503,6 +520,111 @@ pub enum Request {
     /// Supprimer, which Annuler undoes. The window's alone:
     /// [`DiscardAnswer`](crate::DiscardAnswer).
     DraftDiscard { account: AccountId, draft: DraftId },
+    /// The user's answer to a draft changed elsewhere (writing.md section
+    /// 4): the conflict sheet's three, or "supprimé ou envoyé ailleurs"'s
+    /// two. The window's alone: [`DraftSavedAnswer`](crate::DraftSavedAnswer).
+    DraftChoose {
+        account: AccountId,
+        draft: DraftId,
+        choice: crate::DraftChoice,
+    },
+    /// An agent's file for its draft (writing.md, section 7), a piece of
+    /// at most 512 KiB at a time, in base64; 10 MB at most. Kept in the
+    /// background process's memory for this connection until
+    /// `create_draft` or `update_draft` names it; `staged` left out on
+    /// the first piece. `mcp` connections only:
+    /// [`StagedAnswer`](crate::StagedAnswer).
+    DraftAttachBytes {
+        account: AccountId,
+        name: String,
+        #[serde(rename = "type", default, skip_serializing_if = "Option::is_none")]
+        mime_type: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        staged: Option<u64>,
+        piece: String,
+        #[serde(default)]
+        last: bool,
+    },
+    /// "Reprendre ta signature de Gmail" (richer-writing.md section 2.2):
+    /// the newest block Gmail's page or app put in a mail sent from
+    /// `address`, outside any quote, after `skip` different ones. Reads
+    /// the copy only. The window's alone:
+    /// [`GmailSignatureAnswer`](crate::GmailSignatureAnswer).
+    FindGmailSignature {
+        account: AccountId,
+        address: String,
+        #[serde(default)]
+        skip: usize,
+    },
+    /// A piece of a signature's HTML or of an image the window fetched,
+    /// at most 512 KiB at a time, in base64, as `draft_attach_bytes`
+    /// gives an agent's file: what does not fit in one line.
+    /// `set_signature` names it. The window's alone:
+    /// [`StagedAnswer`](crate::StagedAnswer).
+    SignatureBytes {
+        account: AccountId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        staged: Option<u64>,
+        piece: String,
+        #[serde(default)]
+        last: bool,
+    },
+    /// Keeps `address`'s signature (richer-writing.md sections 2.1 to
+    /// 2.4): `html` (or `html_staged`, given in pieces) cleaned again,
+    /// its images from `images`, the limits checked again; the
+    /// plain-text version written to the configuration. Neither:
+    /// back to a text signature, the HTML and images forgotten. The
+    /// window's alone: [`SignatureKeptAnswer`](crate::SignatureKeptAnswer).
+    SetSignature {
+        account: AccountId,
+        address: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        html: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        html_staged: Option<u64>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        images: Vec<crate::SignatureImageLine>,
+    },
+    /// An agent's new draft (writing.md, section 7): a reply in
+    /// `conversation`, its recipients resolved as the user's would be
+    /// (`cc` added to them), or a new message to `to`. One `create_draft`
+    /// record, which Annuler removes. `mcp` connections only:
+    /// [`AgentDraftAnswer`](crate::AgentDraftAnswer).
+    CreateDraft {
+        account: AccountId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        conversation: Option<ConversationId>,
+        #[serde(default)]
+        reply_all: bool,
+        #[serde(default)]
+        to: Vec<String>,
+        #[serde(default)]
+        cc: Vec<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        subject: Option<String>,
+        #[serde(default)]
+        text: String,
+        #[serde(default)]
+        attachments: Vec<crate::AgentAttachment>,
+    },
+    /// What an agent gives of its own draft replaced, while the user has
+    /// not taken it over; `attachments` replaces the list. One
+    /// `update_draft` record. `mcp` connections only:
+    /// [`AgentDraftAnswer`](crate::AgentDraftAnswer).
+    UpdateDraft {
+        account: AccountId,
+        draft: DraftId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        to: Option<Vec<String>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cc: Option<Vec<String>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        subject: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        text: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        attachments: Option<Vec<crate::AgentAttachment>>,
+    },
     /// Envoyer: the draft as saved, built and held in the outbox. The
     /// window's alone, and nothing else sends:
     /// [`SendAnswer`](crate::SendAnswer).
@@ -752,6 +874,10 @@ pub struct GestureEvent {
     /// A refusal, in the server's words.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub words: Option<String>,
+    /// The draft a draft's record names: an agent's, the window's toast
+    /// opens it (writing.md, section 10).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub draft: Option<i64>,
 }
 
 impl Event {
@@ -1064,7 +1190,7 @@ pub struct Answer {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ClientLine {
     Hello(Hello),
-    Request { id: u64, request: Request },
+    Request { id: u64, request: Box<Request> },
 }
 
 /// A line the background process sends.

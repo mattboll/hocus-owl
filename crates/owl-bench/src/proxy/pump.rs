@@ -255,6 +255,9 @@ fn to_server(shared: &Shared, conn: u64, piece: Piece, ends: &Ends) -> (bool, bo
             Out::Server(bytes) => to_server_as_is(shared, conn, &bytes, &ends.server),
             Out::Client(bytes) => to_client(shared, conn, Piece::whole(bytes), &ends.client),
             Out::Act(job) => act(shared, conn, job, ends),
+            Out::Resync(bytes) => {
+                to_server_as_is(shared, conn, &bytes, &ends.server) && resynced(shared, conn)
+            }
             Out::Close => {
                 cut(shared, conn);
                 false
@@ -268,6 +271,29 @@ fn to_server(shared: &Shared, conn: u64, piece: Piece, ends: &Ends) -> (bool, bo
         cut(shared, conn);
     }
     (!then_stop, false)
+}
+
+/// Once the layer's `NOOP` is answered ([`Out::Resync`]). Whether the way
+/// goes on.
+fn resynced(shared: &Shared, conn: u64) -> bool {
+    let mut state = shared.lock();
+    loop {
+        let Some(c) = state.conns.get(&conn).filter(|c| !c.cut) else {
+            return false;
+        };
+        if state.stopping
+            || !c
+                .gmail
+                .as_ref()
+                .is_some_and(gmail_layer::Session::resyncing)
+        {
+            return !state.stopping;
+        }
+        state = shared
+            .changed
+            .wait(state)
+            .unwrap_or_else(|e| e.into_inner());
+    }
 }
 
 /// Bytes the faults and the layer are done with, to the server. Whether
@@ -284,11 +310,35 @@ fn to_server_as_is(shared: &Shared, conn: u64, bytes: &[u8], server: &Mutex<TcpS
 /// lines to the client, then its command to the server, the layer told
 /// first how to read the answer. Whether the way goes on.
 fn act(shared: &Shared, conn: u64, job: Job, ends: &Ends) -> bool {
+    let moves = job.moves();
+    if moves {
+        let mut state = shared.lock();
+        // One move at a time: each one whole to the other connections.
+        while !state.stopping && state.gmail.as_ref().is_some_and(|s| s.moving_for(conn)) {
+            state = shared
+                .changed
+                .wait(state)
+                .unwrap_or_else(|e| e.into_inner());
+        }
+        if let Some(settings) = state.gmail.as_mut() {
+            settings.set_moving(Some(conn));
+        }
+    }
     let acted = gmail_layer::act(job, ends.target);
     {
         let mut state = shared.lock();
         let State { conns, gmail, .. } = &mut *state;
+        if moves {
+            for (_, c) in conns.iter_mut().filter(|(c, _)| **c != conn) {
+                if let Some(session) = c.gmail.as_mut() {
+                    session.moved_elsewhere();
+                }
+            }
+        }
         if let Some(settings) = gmail {
+            if moves {
+                settings.set_moving(None);
+            }
             settings.moved(&acted.moved);
             if let Some((new, reference)) = acted.joined {
                 settings.join(new, reference);
@@ -345,6 +395,17 @@ fn to_client(shared: &Shared, conn: u64, piece: Piece, client: &Mutex<TcpStream>
 /// without the layer.
 fn layer_up(shared: &Shared, conn: u64, piece: Piece) -> Vec<Out> {
     let mut state = shared.lock();
+    // Another connection's write is moving messages under All Mail: the
+    // command reaches Dovecot once the move is whole (#189).
+    while !state.stopping
+        && state.conns.get(&conn).is_some_and(|c| !c.cut)
+        && state.gmail.as_ref().is_some_and(|s| s.moving_for(conn))
+    {
+        state = shared
+            .changed
+            .wait(state)
+            .unwrap_or_else(|e| e.into_inner());
+    }
     let State { conns, gmail, .. } = &mut *state;
     match (gmail, conns.get_mut(&conn).and_then(|c| c.gmail.as_mut())) {
         (Some(settings), Some(session)) => gmail_layer::up(settings, session, piece),

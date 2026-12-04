@@ -19,6 +19,7 @@ const LABEL: f32 = 56.0;
 pub struct Composer<'a, Message> {
     look: Look,
     full: bool,
+    prepared: Option<(String, String)>,
     head: Option<String>,
     lines: Vec<Element<'a, Message>>,
     body: Vec<Element<'a, Message>>,
@@ -29,6 +30,7 @@ pub fn composer<'a, Message>(look: Look) -> Composer<'a, Message> {
     Composer {
         look,
         full: false,
+        prepared: None,
         head: None,
         lines: Vec::new(),
         body: Vec::new(),
@@ -40,6 +42,13 @@ impl<'a, Message: 'a> Composer<'a, Message> {
     /// Alone in the pane, without its card (`.reader.full .comp`).
     pub fn full(mut self, full: bool) -> Self {
         self.full = full;
+        self
+    }
+
+    /// Its first line, an agent's draft's (the mockup's `.c-asst`): the
+    /// pen, "Préparé par secretaire (MCP)" in bold, then "à 8:40".
+    pub fn prepared(mut self, bold: impl Into<String>, rest: impl Into<String>) -> Self {
+        self.prepared = Some((bold.into(), rest.into()));
         self
     }
 
@@ -94,6 +103,32 @@ impl<'a, Message: 'a> From<Composer<'a, Message>> for Element<'a, Message> {
     fn from(c: Composer<'a, Message>) -> Self {
         let t = c.look.t;
         let mut inside = column![];
+        if let Some((bold, rest)) = c.prepared {
+            let (ground, ink) = (t.you_bg, t.you_t);
+            let said = iced::widget::rich_text::<(), _, _, _>([
+                iced::widget::span(bold)
+                    .font(fonts::MANROPE_BOLD)
+                    .color(ink),
+                iced::widget::span(format!(", {rest}"))
+                    .font(fonts::MANROPE)
+                    .color(t.text2),
+            ])
+            .size(13.0)
+            .line_height(1.45);
+            inside = inside.push(
+                container(
+                    row![icon(Icon::Pen, 16.0, ink), said]
+                        .spacing(10)
+                        .align_y(Alignment::Start),
+                )
+                .width(Length::Fill)
+                .padding(Padding::from([10.0, 14.0]))
+                .style(move |_| container::Style {
+                    background: Some(ground.into()),
+                    ..container::Style::default()
+                }),
+            );
+        }
         if let Some(head) = c.head {
             // The mockup's `.c-new`, on its quiet band.
             let soft = t.soft;
@@ -171,6 +206,8 @@ pub enum Kept {
     Saving,
     /// Not saved: the warning's colour.
     Refused,
+    /// Kept here, not on the server (`.c-saved.loc`): the faint dot.
+    Here,
 }
 
 /// The foot (`.c-foot`): where the draft is, then the buttons, the last
@@ -186,6 +223,7 @@ pub fn foot<'a, Message: 'a>(
         Kept::Saved => (t.back, t.faint),
         Kept::Saving => (t.wait, t.faint),
         Kept::Refused => (t.stuck, t.stuck_t),
+        Kept::Here => (t.faint, t.faint),
     };
     let said = row![
         container(Space::new().width(6).height(6)).style(move |_| container::Style {
@@ -252,6 +290,87 @@ pub fn quote_line<'a, Message: Clone + 'a>(
         ..button::Style::default()
     })
     .into()
+}
+
+/// The words of the signature's block.
+pub struct Signature<'a> {
+    pub heading: &'a str,
+    pub address: &'a str,
+    pub text: &'a str,
+    pub leave_out: &'a str,
+    pub back: &'a str,
+}
+
+/// The signature under the text (`.w10sb`, richer-writing.md section
+/// 2.6): "Signature", De's address, ✕ to leave it out of this mail, then
+/// the signature as sent, `drawn` by the reader with its images (its
+/// plain text until then); left out, only "Remettre la signature".
+pub fn signature_block<'a, Message: Clone + 'a>(
+    look: Look,
+    words: Signature<'_>,
+    drawn: Option<Element<'a, Message>>,
+    signed: bool,
+    toggle: Message,
+) -> Element<'a, Message> {
+    let t = look.t;
+    let accent = look.accent.text;
+    if !signed {
+        return container(
+            button(
+                text(words.back.to_owned())
+                    .size(12.5)
+                    .font(fonts::MANROPE_BOLD)
+                    .color(accent),
+            )
+            .padding(0)
+            .on_press(toggle)
+            .style(|_, _| button::Style::default()),
+        )
+        .padding([2, 16])
+        .into();
+    }
+    let (rim, faint, dim) = (t.rim, t.faint, t.dim);
+    let head = row![
+        text(words.heading.to_owned())
+            .size(11.5)
+            .font(fonts::MANROPE)
+            .color(faint),
+        text(words.address.to_owned())
+            .size(11.5)
+            .font(fonts::MANROPE_BOLD)
+            .color(t.text2),
+        iced::widget::Space::new().width(Length::Fill),
+        iced::widget::tooltip(
+            button(icon(Icon::X, 13.0, dim))
+                .padding(4)
+                .on_press(toggle)
+                .style(|_, _| button::Style::default()),
+            text(words.leave_out.to_owned()).size(12.0),
+            iced::widget::tooltip::Position::Top,
+        ),
+    ]
+    .spacing(8)
+    .align_y(Alignment::Center);
+    let body: Element<'a, Message> = match drawn {
+        Some(drawn) => drawn,
+        None => text(format!("-- \n{}", words.text))
+            .size(14.0)
+            .line_height(1.5)
+            .font(fonts::LITERATA)
+            .color(t.text2)
+            .into(),
+    };
+    container(column![head, body].spacing(6))
+        .padding([10, 14])
+        .style(move |_| container::Style {
+            border: Border {
+                color: rim,
+                width: 1.0,
+                radius: 10.0.into(),
+            },
+            ..container::Style::default()
+        })
+        .into()
 }
 
 /// The quote unfolded (`.c-qt`): its heading line, then its text, read
@@ -349,9 +468,10 @@ pub fn file<'a, Message: Clone + 'a>(
         .into()
 }
 
-/// What a `mailto:` link asked and did not get (the mockup's `.c-left`):
-/// the info's mark and its line, on the soft ground, above the text.
-pub fn left_out<'a, Message: 'a>(look: Look, words: impl Into<String>) -> Element<'a, Message> {
+/// A line the composer says above the text (the mockup's `.c-left`): the
+/// info's mark and its words, on the soft ground. What a `mailto:` link
+/// asked and did not get; why a reply goes where it goes.
+pub fn note<'a, Message: 'a>(look: Look, words: impl Into<String>) -> Element<'a, Message> {
     let t = look.t;
     let (background, rim) = (t.soft, t.rim);
     let line = container(
@@ -378,6 +498,42 @@ pub fn left_out<'a, Message: 'a>(look: Look, words: impl Into<String>) -> Elemen
             right: 16.0,
             bottom: 0.0,
             left: 16.0,
+        })
+        .into()
+}
+
+/// A question above the foot's buttons, on the soft ground: its icon, its
+/// words, then its answers. The attachment check's (writing.md, section
+/// 5), a draft gone elsewhere's (section 4).
+pub fn question<'a, Message: 'a>(
+    look: Look,
+    mark: Icon,
+    words: impl Into<String>,
+    answers: Vec<Element<'a, Message>>,
+) -> Element<'a, Message> {
+    let t = look.t;
+    let (background, rim) = (t.soft, t.rim);
+    let mut line = row![
+        icon(mark, 14.0, t.dim),
+        text(words.into())
+            .size(13.0)
+            .line_height(1.35)
+            .font(fonts::MANROPE_SEMIBOLD)
+            .color(t.text)
+            .width(Length::Fill),
+    ]
+    .spacing(8)
+    .align_y(Alignment::Center);
+    for answer in answers {
+        line = line.push(answer);
+    }
+    container(line)
+        .width(Length::Fill)
+        .padding([8, 10])
+        .style(move |_| container::Style {
+            background: Some(background.into()),
+            border: Border::default().rounded(8.0).color(rim).width(1.0),
+            ..container::Style::default()
         })
         .into()
 }

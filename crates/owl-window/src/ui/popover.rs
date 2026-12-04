@@ -118,7 +118,7 @@ impl<'a, Message: Clone + 'a> From<Popover<'a, Message>> for Element<'a, Message
 }
 
 /// The card: the menu's ground, its rim and its shadow.
-fn card<'a, Message: 'a>(look: Look, content: Element<'a, Message>) -> Element<'a, Message> {
+pub fn card<'a, Message: 'a>(look: Look, content: Element<'a, Message>) -> Element<'a, Message> {
     let t = look.t;
     let (menu, rim, shadow) = (t.menu, t.ctlrim, t.shadow);
     container(content)
@@ -148,6 +148,10 @@ pub struct Choice<'a, Message> {
     key: Option<&'a str>,
     value: Option<String>,
     dot: Option<Color>,
+    /// Under the words, dim: an address under its name (`.w10fm`).
+    below: Option<String>,
+    /// At the right, on the accent's pill: "reçu ici".
+    tag: Option<String>,
     checked: bool,
     on_press: Message,
 }
@@ -163,6 +167,8 @@ pub fn choice<'a, Message>(
         key: None,
         value: None,
         dot: None,
+        below: None,
+        tag: None,
         checked: false,
         on_press,
     }
@@ -185,6 +191,18 @@ impl<'a, Message> Choice<'a, Message> {
         self
     }
 
+    /// A second line under the words, dim.
+    pub fn below(mut self, below: impl Into<String>) -> Self {
+        self.below = Some(below.into());
+        self
+    }
+
+    /// A pill at the right, on the accent.
+    pub fn tag(mut self, tag: impl Into<String>) -> Self {
+        self.tag = Some(tag.into());
+        self
+    }
+
     /// The choice in force, on the selection's ground.
     pub fn checked(mut self, checked: bool) -> Self {
         self.checked = checked;
@@ -201,8 +219,40 @@ impl<'a, Message: Clone + 'a> From<Choice<'a, Message>> for Element<'a, Message>
         } else {
             fonts::MANROPE
         };
-        let words = text(c.words).size(13.5).font(font).color(t.text);
-        let content: Element<'a, Message> = if let Some(colour) = c.dot {
+        let words = text(c.words.clone()).size(13.5).font(font).color(t.text);
+        let content: Element<'a, Message> = if let Some(below) = c.below {
+            let accent = c.look.accent;
+            let mut line = row![
+                column![
+                    text(c.words)
+                        .size(13.5)
+                        .font(fonts::MANROPE_BOLD)
+                        .color(t.text),
+                    text(below).size(12.5).font(fonts::MANROPE).color(t.dim),
+                ]
+                .spacing(1)
+                .width(Length::Fill),
+            ]
+            .spacing(10)
+            .align_y(Alignment::Center);
+            if let Some(tag) = c.tag {
+                line = line.push(
+                    container(
+                        text(tag)
+                            .size(11.0)
+                            .font(fonts::MANROPE_EXTRABOLD)
+                            .color(t.on_acc),
+                    )
+                    .padding([2, 8])
+                    .style(move |_| container::Style {
+                        background: Some(accent.acc.into()),
+                        border: Border::default().rounded(9.0),
+                        ..container::Style::default()
+                    }),
+                );
+            }
+            line.into()
+        } else if let Some(colour) = c.dot {
             let mut line = row![
                 container(Space::new().width(9).height(9)).style(move |_| container::Style {
                     background: Some(colour.into()),

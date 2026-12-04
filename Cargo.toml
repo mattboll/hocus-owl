@@ -44,31 +44,42 @@ iced_test = "=0.14.0"
 # The window's tests run its tasks (`task::into_stream`), which iced keeps to
 # its runtime.
 iced_runtime = "=0.14.0"
+# The underline's second layout (richer-writing.md 4.2): iced's own font
+# system and attributes, at the versions iced 0.14 uses.
+iced_graphics = "=0.14.0"
+cosmic-text = "=0.15.0"
+# The composer's editor drawn through a renderer of ours (#188): iced's
+# renderer seen as ours without `unsafe`.
+ref-cast = "1.0.27"
+# The HTML a paste offers (richer-writing.md 4.4; spike 13): iced's
+# clipboard reads text only. On Wayland through the data-control protocol.
+arboard = { version = "3.6", default-features = false, features = ["wayland-data-control"] }
 # The attachments' text worker's readers (decision 0004, CONT-56).
-calamine = "0.38.0"
+calamine = "0.39.0"
 pdf-extract = "0.12.1"
 quick-xml = "0.42.0"
 zip = { version = "9.8.1", default-features = false, features = ["deflate-flate2-zlib-rs"] }
-# The reader (decision 0003, spikes 4 and 5): Blitz, pinned to the beta
-# spike 5 used; MPL-2.0 underneath (stylo, cssparser, selectors), each
+# The reader (decision 0003, spikes 4 and 5): Blitz, pinned to one beta
+# (spike 5 used beta.4; beta.5 hits inline blocks where it paints them,
+# #196); MPL-2.0 underneath (stylo, cssparser, selectors), each
 # crate unmodified and named in deny.toml.
 accesskit = { version = "0.25.2", features = ["serde"] }
 accesskit_unix = "0.24.1"
 ammonia = "4.2.5"
-anyrender = "0.14.0"
-anyrender_vello_cpu = "0.18.0"
+anyrender = "0.15.1"
+anyrender_vello_cpu = "0.19.0"
 base64 = "0.22"
-blitz-dom = { version = "=0.3.0-beta.4", default-features = false, features = ["floats", "system-fonts", "text-transform-icu"] }
-blitz-html = "=0.3.0-beta.4"
-blitz-paint = { version = "=0.3.0-beta.4", default-features = false }
-blitz-traits = "=0.3.0-beta.4"
+blitz-dom = { version = "=0.3.0-beta.5", default-features = false, features = ["floats", "system-fonts", "text-transform-icu"] }
+blitz-html = "=0.3.0-beta.5"
+blitz-paint = { version = "=0.3.0-beta.5", default-features = false }
+blitz-traits = "=0.3.0-beta.5"
 cssparser = "0.38.0"
 # Turns on the formats Blitz decodes (raster only), and draws placeholders.
 image = { version = "0.25.10", default-features = false, features = ["gif", "jpeg", "png", "webp"] }
-parley = { version = "0.12.0", default-features = false }
+parley = { version = "0.13.0", default-features = false }
 peniko = "0.6.0"
 # Stylo, by the name Blitz uses: the computed styles the reader reads.
-style = { package = "stylo", version = "0.22.0", default-features = false }
+style = { package = "stylo", version = "0.24.0", default-features = false }
 # Registrable domains, for deceptive links (CONT-13).
 psl = "2.1"
 url = "2.5.9"

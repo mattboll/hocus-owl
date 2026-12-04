@@ -102,6 +102,67 @@ fn a_click_on_a_links_spot_gives_its_target_and_a_drag_its_text() {
     assert!(selected.len() > 12, "{selected:?}");
 }
 
+/// A Google Calendar invitation (#196): its footer's links are in an
+/// inline block, in a cell with `font-size:0` and a top padding. Blitz
+/// 0.3.0-beta.4 hit such boxes one padding below where it painted them:
+/// a click on the link's words missed it.
+#[test]
+fn a_click_on_a_links_painted_words_gives_that_link() {
+    let mut session = Session::start();
+    let laid_out = session.load(html(1, &fixture("calendar-invitation.html")));
+    let tiles = session.paint_all(&laid_out);
+    // The invitation's link blue, #1a73e8, and its anti-aliased edges.
+    let blue = |x: usize, y: usize| -> bool {
+        let Some(tile) = tiles.get(y / 512) else {
+            return false;
+        };
+        let (w, row) = (tile.w as usize, y % 512);
+        if x >= w || row >= tile.h as usize {
+            return false;
+        }
+        let i = (row * w + x) * 4;
+        let (r, b) = (tile.rgba[i], tile.rgba[i + 2]);
+        b > 150 && r < 150 && b - r > 60
+    };
+    for words in [
+        "Afficher tous les détails de l'événement",
+        "En savoir plus",
+        "refusez cet événement",
+    ] {
+        let index = laid_out
+            .links
+            .iter()
+            .position(|l| l.text == words)
+            .unwrap_or_else(|| panic!("{words}: {:?}", laid_out.links));
+        let rect = session
+            .ask(Request::FocusLink { doc: 1, index })
+            .into_iter()
+            .find_map(|e| match e {
+                Event::Hover { rect: Some(r), .. } => Some(r),
+                _ => None,
+            })
+            .expect("the link's box");
+        // Its painted words, in the tiles painted before the focus ring.
+        let painted: Vec<(usize, usize)> = (rect.y as usize..(rect.y + rect.h) as usize)
+            .flat_map(|y| (rect.x as usize..(rect.x + rect.w) as usize).map(move |x| (x, y)))
+            .filter(|&(x, y)| blue(x, y))
+            .collect();
+        assert!(painted.len() > 20, "{words}: {} blue pixels", painted.len());
+        let (x, y) = painted[painted.len() / 2];
+        let hovered: Vec<Option<usize>> = click(&mut session, 1, x as f32 + 0.5, y as f32 + 0.5)
+            .into_iter()
+            .filter_map(|e| match e {
+                Event::Hover { link, .. } => Some(link),
+                _ => None,
+            })
+            .collect();
+        assert!(
+            hovered.contains(&Some(index)),
+            "{words} at ({x}, {y}): {hovered:?}"
+        );
+    }
+}
+
 #[test]
 fn hidden_text_is_counted_and_never_shown() {
     let mut session = Session::start();
@@ -414,4 +475,78 @@ fn a_design_sits_on_its_card_where_it_puts_itself() {
     ));
     assert!((0.78..0.80).contains(&laid_out.zoom), "{}", laid_out.zoom);
     assert!(laid_out.width <= WIDE as f32, "{}", laid_out.width);
+}
+
+/// A drag's text, from one point to another.
+fn drag(session: &mut Session, doc: u64, from: (f32, f32), to: (f32, f32)) -> Option<String> {
+    let middle = ((from.0 + to.0) / 2.0, (from.1 + to.1) / 2.0);
+    let mut events = Vec::new();
+    for ((x, y), kind) in [
+        (from, PointerKind::Down),
+        (middle, PointerKind::Move),
+        (to, PointerKind::Move),
+        (to, PointerKind::Up),
+    ] {
+        events.extend(session.ask(Request::Pointer { doc, x, y, kind }));
+    }
+    events.into_iter().find_map(|e| match e {
+        Event::Selection { text, .. } => Some(text),
+        _ => None,
+    })
+}
+
+/// #198: a drag begun beside the words, in a cell's padding or between
+/// two paragraphs, selects them, as in a browser; Blitz finds a place in
+/// the text only under a line's box.
+#[test]
+fn a_drag_begun_beside_the_words_selects_them() {
+    let mut session = Session::start();
+    let laid_out = session.load(html(1, &fixture("padded-cells.html")));
+    session.paint_all(&laid_out);
+    let line = |start: &str| {
+        nodes(&laid_out.tree, Role::TextRun)
+            .into_iter()
+            .find(|n| n.value().is_some_and(|v| v.starts_with(start)))
+            .unwrap_or_else(|| panic!("{start}"))
+            .bounds()
+            .expect("its box")
+    };
+    let bill = line("Votre facture");
+    let debit = line("Le prélèvement");
+    let amount = line("Montant");
+
+    // From the cell's padding, left of the first line, to its end.
+    let y = bill.y0 as f32 + 6.0;
+    let selected = drag(
+        &mut session,
+        1,
+        (bill.x0 as f32 - 20.0, y),
+        (bill.x0 as f32 + 200.0, y),
+    );
+    let selected = selected.expect("the drag's text");
+    assert!(selected.starts_with("Votre facture"), "{selected:?}");
+
+    // From the gap between the paragraphs into the second one.
+    assert!(debit.y0 - bill.y1 > 12.0, "{bill:?} {debit:?}");
+    let gap = (bill.y1 + debit.y0) as f32 / 2.0;
+    let selected = drag(
+        &mut session,
+        1,
+        (debit.x0 as f32 + 40.0, gap),
+        (debit.x0 as f32 + 160.0, debit.y0 as f32 + 6.0),
+    );
+    let selected = selected.expect("the drag's text");
+    assert!(selected.contains("prélèvement"), "{selected:?}");
+
+    // From the left cell's padding, beside its words.
+    let y = amount.y0 as f32 + 6.0;
+    let selected = drag(
+        &mut session,
+        1,
+        (amount.x0 as f32 - 8.0, y),
+        (amount.x1 as f32 - 1.0, y),
+    );
+    let selected = selected.expect("the drag's text");
+    assert!(selected.starts_with("Montant"), "{selected:?}");
+    assert!(!selected.contains("Référence"), "{selected:?}");
 }

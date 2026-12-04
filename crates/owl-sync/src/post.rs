@@ -13,13 +13,14 @@
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 
-use owl_imap::{Kind, ReadSession};
+use owl_imap::{Item, Kind, ReadSession};
 use owl_smtp::{Credentials, Server, SmtpSession, Submission};
 use owl_store::{DraftError, OutboxEntry};
-use owl_types::{BlobHash, OutboxId, OutboxState, Wire};
+use owl_types::{BlobHash, DraftId, OutboxId, OutboxState, Wire};
 use tokio::sync::{Notify, oneshot, watch};
 
 use crate::copy::CopyError;
+use crate::send::{Watched, check_draft_base};
 use crate::storage::Storage;
 
 /// Tells the account's outbox sender an entry was written, or moved by the
@@ -46,21 +47,42 @@ impl Post {
 }
 
 /// What a look where the server files what it sends found.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Looked {
-    Found,
+    /// There, with the `From:` address its copy carries: Gmail's own when
+    /// it replaced an address it does not send from (SYNC-24,
+    /// richer-writing.md section 3.1). `None` when the header said none.
+    Found(Option<String>),
     Missing,
     /// No search ran: no session, no All Mail or Sent known, or the server
     /// said no.
     Failed,
 }
 
-type Asked = (String, oneshot::Sender<Looked>);
+/// One look asked.
+#[derive(Debug)]
+enum Asked {
+    /// A Message-ID where the server files what it sends.
+    Sent(String, oneshot::Sender<Looked>),
+    /// A draft's base in Drafts: before its send (`true`), or while it is
+    /// open or idle.
+    Base(DraftId, bool, oneshot::Sender<Watched>),
+}
+
+impl Asked {
+    fn is_closed(&self) -> bool {
+        match self {
+            Asked::Sent(_, tx) => tx.is_closed(),
+            Asked::Base(_, _, tx) => tx.is_closed(),
+        }
+    }
+}
 
 /// Message-IDs to look for where the server files what it sends (Gmail's
-/// All Mail, a plain server's Sent), asked by the outbox's sender and
-/// served by *work* between two steps, on the account's own session
-/// (SYNC-51). Cloned, it is the same queue.
+/// All Mail, a plain server's Sent), and drafts' bases to read in Drafts
+/// (writing.md section 4), asked by the outbox's sender and served by
+/// *work* between two steps, on the account's own session (SYNC-51).
+/// Cloned, it is the same queue.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Lookups(Arc<Inner>);
 
@@ -75,14 +97,24 @@ impl Lookups {
     /// Mail; the answer comes once a session served it.
     pub(crate) fn ask(&self, id: &str) -> oneshot::Receiver<Looked> {
         let (tx, rx) = oneshot::channel();
-        self.lock().push_back((id.to_owned(), tx));
+        self.lock().push_back(Asked::Sent(id.to_owned(), tx));
+        self.0.asked.notify_one();
+        rx
+    }
+
+    /// Asks whether `draft`'s base is still in Drafts: before its send
+    /// (`sending`), or while it is open or idle, when the phone's version
+    /// is taken at once (`check_draft_base`).
+    pub(crate) fn ask_base(&self, draft: DraftId, sending: bool) -> oneshot::Receiver<Watched> {
+        let (tx, rx) = oneshot::channel();
+        self.lock().push_back(Asked::Base(draft, sending, tx));
         self.0.asked.notify_one();
         rx
     }
 
     pub(crate) fn is_waiting(&self) -> bool {
         let mut queue = self.lock();
-        queue.retain(|(_, tx)| !tx.is_closed());
+        queue.retain(|asked| !asked.is_closed());
         !queue.is_empty()
     }
 
@@ -107,6 +139,34 @@ impl Lookups {
         if !self.is_waiting() {
             return Ok(());
         }
+        let asked: Vec<Asked> = self.lock().drain(..).collect();
+        let mut sent = VecDeque::new();
+        for one in asked {
+            match one {
+                Asked::Sent(id, tx) => sent.push_back((id, tx)),
+                Asked::Base(draft, sending, tx) => {
+                    if tx.is_closed() {
+                        continue;
+                    }
+                    match check_draft_base(storage, session, draft, sending).await {
+                        Ok(watched) => {
+                            let _ = tx.send(watched);
+                        }
+                        Err(e) => {
+                            let _ = tx.send(Watched::Failed);
+                            // The looks not served are asked again.
+                            for (id, tx) in sent {
+                                self.lock().push_front(Asked::Sent(id, tx));
+                            }
+                            return Err(e);
+                        }
+                    }
+                }
+            }
+        }
+        if sent.is_empty() {
+            return Ok(());
+        }
         let gmail = session.is_gmail();
         let filed = if gmail {
             storage.run(|s| s.mailbox_of_use("\\All")).await??
@@ -115,13 +175,13 @@ impl Lookups {
         };
         let Some(filed) = filed else {
             // Before the copy listed it: asked again later.
-            while let Some((_, tx)) = self.next() {
+            for (_, tx) in sent {
                 let _ = tx.send(Looked::Failed);
             }
             return Ok(());
         };
         session.examine(&filed).await?;
-        while let Some((id, tx)) = self.next() {
+        while let Some((id, tx)) = sent.pop_front() {
             if tx.is_closed() {
                 continue;
             }
@@ -137,10 +197,11 @@ impl Lookups {
             };
             match session.uid_search(&criteria).await {
                 Ok(found) => {
-                    let looked = if found.is_empty() {
-                        Looked::Missing
-                    } else {
-                        Looked::Found
+                    let looked = match found.iter().max() {
+                        None => Looked::Missing,
+                        // Read now, not once the catch-up stores the copy:
+                        // Gmail's Sent is a label it may not look at soon.
+                        Some(uid) => Looked::Found(copy_from(session, *uid).await?),
                     };
                     let _ = tx.send(looked);
                 }
@@ -156,10 +217,23 @@ impl Lookups {
         }
         Ok(())
     }
+}
 
-    fn next(&self) -> Option<Asked> {
-        self.lock().pop_front()
-    }
+/// The `From:` address of the copy at `uid`, in the examined mailbox.
+async fn copy_from(session: &mut ReadSession, uid: u32) -> Result<Option<String>, CopyError> {
+    let items = [Item::HeaderFields(vec!["From".to_owned()])];
+    let fetched = session.uid_fetch(&uid.to_string(), &items, None).await?;
+    let Some(header) = fetched.into_iter().find_map(|f| f.header) else {
+        return Ok(None);
+    };
+    let owl_mime::Parsed::Read(parsed) = owl_mime::parse(&header, 0) else {
+        return Ok(None);
+    };
+    Ok(parsed
+        .addresses
+        .into_iter()
+        .find(|a| a.role == owl_mime::Role::From)
+        .map(|a| a.address))
 }
 
 /// How one entry's session ended.

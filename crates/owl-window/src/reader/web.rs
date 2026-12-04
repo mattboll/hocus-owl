@@ -7,7 +7,7 @@
 //! asked and fetches nothing.
 
 use std::fmt;
-use std::net::IpAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -24,10 +24,17 @@ pub const MOST_BYTES: usize = 10 << 20;
 pub const MOST_TIME: Duration = Duration::from_secs(15);
 /// Images fetched at once.
 pub const AT_ONCE: usize = 6;
-/// Redirections followed, `http(s)` only.
-const REDIRECTS: usize = 3;
+/// Redirections followed, `http(s)` only: a newsletter's image often goes
+/// through a tracker, then a CDN, then its own host.
+const REDIRECTS: usize = 6;
+/// One address's connection: the next of the name's is tried after it.
+const CONNECT_TIME: Duration = Duration::from_secs(5);
 /// A response's head, at most.
 const MOST_HEAD: usize = 32 << 10;
+/// The same for every user of the program.
+const USER_AGENT: &str = "Mozilla/5.0 (compatible; hocus-owl)";
+/// What the reader decodes (`owl-reader`'s `sniff`).
+const ACCEPT: &str = "image/webp,image/png,image/jpeg,image/gif,*/*;q=0.5";
 
 /// Where remote images come from.
 #[derive(Clone)]
@@ -195,24 +202,29 @@ async fn get_once(url: &Url) -> Result<Answer, Failed> {
     let addresses: Vec<_> = tokio::net::lookup_host((host.as_str(), port))
         .await?
         .collect();
-    let address = addresses
-        .into_iter()
-        .find(|a| public(a.ip()))
-        .ok_or(Failed::Refused)?;
-    let tcp = TcpStream::connect(address).await?;
+    let public: Vec<SocketAddr> = addresses.into_iter().filter(|a| public(a.ip())).collect();
+    if public.is_empty() {
+        return Err(Failed::Refused);
+    }
+    let tcp = connect(&public).await?;
     let mut target = url.path().to_owned();
     if let Some(query) = url.query() {
         target.push('?');
         target.push_str(query);
     }
+    // An IPv6 host keeps its brackets in the field.
+    let named = url.host_str().unwrap_or(&host);
     let host_field = match url.port() {
-        Some(port) => format!("{host}:{port}"),
-        None => host.clone(),
+        Some(port) => format!("{named}:{port}"),
+        None => named.to_owned(),
     };
-    // No cookie, no Referer, a user agent that names no one.
+    // No cookie, no Referer, a user agent that names no one: shaped as a
+    // browser's, which some image hosts refuse to answer without; the
+    // types the reader decodes, so that a CDN choosing by `Accept` does
+    // not send AVIF.
     let request = format!(
-        "GET {target} HTTP/1.1\r\nHost: {host_field}\r\nUser-Agent: hocus-owl\r\n\
-         Accept: image/*\r\nAccept-Encoding: identity\r\nConnection: close\r\n\r\n"
+        "GET {target} HTTP/1.1\r\nHost: {host_field}\r\nUser-Agent: {USER_AGENT}\r\n\
+         Accept: {ACCEPT}\r\nAccept-Encoding: identity\r\nConnection: close\r\n\r\n"
     );
     if tls {
         let name = ServerName::try_from(host.clone()).map_err(|_| Failed::Address)?;
@@ -224,6 +236,20 @@ async fn get_once(url: &Url) -> Result<Answer, Failed> {
     } else {
         exchange(tcp, &request).await
     }
+}
+
+/// The first of `addresses` that answers, each in turn: a name's first
+/// address may be one this computer cannot reach (IPv6 without a route).
+async fn connect(addresses: &[SocketAddr]) -> Result<TcpStream, Failed> {
+    let mut why = Failed::Refused;
+    for address in addresses {
+        match tokio::time::timeout(CONNECT_TIME, TcpStream::connect(address)).await {
+            Ok(Ok(tcp)) => return Ok(tcp),
+            Ok(Err(e)) => why = Failed::Io(e),
+            Err(_) => why = Failed::Io(std::io::ErrorKind::TimedOut.into()),
+        }
+    }
+    Err(why)
 }
 
 async fn exchange(
@@ -243,28 +269,51 @@ async fn exchange(
         if bytes.len() > MOST_BYTES + MOST_HEAD {
             return Err(Failed::TooLarge);
         }
+        // A server that keeps the connection open despite `close` would
+        // hold the image until its 15 s: the answer ends with its body.
+        if whole(&bytes)? {
+            break;
+        }
     }
     answer(&bytes)
 }
 
-/// A whole HTTP/1.1 response, read to its end.
-fn answer(bytes: &[u8]) -> Result<Answer, Failed> {
-    let end = bytes
-        .windows(4)
-        .position(|w| w == b"\r\n\r\n")
-        .filter(|end| *end <= MOST_HEAD)
-        .ok_or(Failed::Response)?;
+/// A response's head: its status, and how its body ends.
+struct Head {
+    status: u16,
+    length: Option<usize>,
+    chunked: bool,
+    location: Option<String>,
+    /// Where its body starts.
+    body: usize,
+}
+
+/// The head of `bytes`, once it has come whole.
+fn head(bytes: &[u8]) -> Result<Option<Head>, Failed> {
+    let Some(end) = bytes.windows(4).position(|w| w == b"\r\n\r\n") else {
+        return if bytes.len() > MOST_HEAD {
+            Err(Failed::Response)
+        } else {
+            Ok(None)
+        };
+    };
+    if end > MOST_HEAD {
+        return Err(Failed::Response);
+    }
     let head = std::str::from_utf8(&bytes[..end]).map_err(|_| Failed::Response)?;
-    let body = &bytes[end + 4..];
     let mut lines = head.split("\r\n");
     let status: u16 = lines
         .next()
         .and_then(|l| l.split(' ').nth(1))
         .and_then(|s| s.parse().ok())
         .ok_or(Failed::Response)?;
-    let mut length = None;
-    let mut chunked = false;
-    let mut location = None;
+    let mut out = Head {
+        status,
+        length: None,
+        chunked: false,
+        location: None,
+        body: end + 4,
+    };
     for line in lines {
         let Some((name, value)) = line.split_once(':') else {
             return Err(Failed::Response);
@@ -272,13 +321,45 @@ fn answer(bytes: &[u8]) -> Result<Answer, Failed> {
         let value = value.trim();
         match name.trim().to_ascii_lowercase().as_str() {
             "content-length" => {
-                length = Some(value.parse::<usize>().map_err(|_| Failed::Response)?);
+                out.length = Some(value.parse::<usize>().map_err(|_| Failed::Response)?);
             }
-            "transfer-encoding" => chunked = value.to_ascii_lowercase().contains("chunked"),
-            "location" => location = Some(value.to_owned()),
+            "transfer-encoding" => out.chunked = value.to_ascii_lowercase().contains("chunked"),
+            "location" => out.location = Some(value.to_owned()),
             _ => {}
         }
     }
+    if out.length.is_some_and(|l| l > MOST_BYTES) {
+        return Err(Failed::TooLarge);
+    }
+    Ok(Some(out))
+}
+
+/// Whether `bytes` hold a whole response: its head, and its body to the
+/// length it gave or to its last chunk.
+fn whole(bytes: &[u8]) -> Result<bool, Failed> {
+    let Some(head) = head(bytes)? else {
+        return Ok(false);
+    };
+    let body = &bytes[head.body..];
+    Ok(if head.chunked {
+        body.ends_with(b"0\r\n\r\n") && unchunk(body).is_ok()
+    } else if let Some(length) = head.length {
+        body.len() >= length
+    } else {
+        matches!(head.status, 204 | 304)
+    })
+}
+
+/// A whole HTTP/1.1 response, read to its end.
+fn answer(bytes: &[u8]) -> Result<Answer, Failed> {
+    let Head {
+        status,
+        length,
+        chunked,
+        location,
+        body,
+    } = head(bytes)?.ok_or(Failed::Response)?;
+    let body = &bytes[body..];
     match status {
         200 => {}
         301 | 302 | 303 | 307 | 308 => {
@@ -369,6 +450,43 @@ mod tests {
             Err(Failed::Status(404))
         ));
         assert!(answer(b"garbage").is_err());
+    }
+
+    #[tokio::test]
+    async fn an_answer_ends_with_its_body_on_a_connection_left_open() {
+        // By length, then by chunks: the server never closes.
+        for response in [
+            &b"HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\nGIF8"[..],
+            &b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n2\r\nGI\r\n2\r\nF8\r\n0\r\n\r\n"[..],
+        ] {
+            let (ours, mut theirs) = tokio::io::duplex(1 << 16);
+            theirs.write_all(response).await.unwrap();
+            let got = tokio::time::timeout(Duration::from_secs(5), exchange(ours, "GET / HTTP/1.1\r\n\r\n"))
+                .await
+                .expect("the answer ends with its body");
+            assert!(matches!(got, Ok(Answer::Body(b)) if b == b"GIF8"));
+            drop(theirs);
+        }
+        // A length beyond the limit is refused from the head.
+        let big = format!(
+            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n",
+            MOST_BYTES + 1
+        );
+        assert!(matches!(whole(big.as_bytes()), Err(Failed::TooLarge)));
+    }
+
+    #[tokio::test]
+    async fn the_next_address_is_tried_when_one_does_not_answer() {
+        let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let refused = closed.local_addr().unwrap();
+        drop(closed);
+        let open = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let answering = open.local_addr().unwrap();
+        let tcp = connect(&[refused, answering])
+            .await
+            .expect("the second address");
+        assert_eq!(tcp.peer_addr().unwrap(), answering);
+        assert!(connect(&[refused]).await.is_err());
     }
 
     #[test]

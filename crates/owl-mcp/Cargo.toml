@@ -10,6 +10,7 @@ publish.workspace = true
 autotests = false
 
 [dependencies]
+base64.workspace = true
 chrono.workspace = true
 owl-link.workspace = true
 owl-types.workspace = true

@@ -27,6 +27,8 @@ pub struct Context<'a> {
     /// The Plus tard picker, when open: hung under its result or the
     /// batch bar's button.
     pub picker: Option<&'a crate::later::Picker>,
+    /// The desktop's reduced motion: no carry after a flick.
+    pub still: bool,
 }
 
 impl Search {
@@ -109,6 +111,7 @@ impl Search {
                 offset: viewport.absolute_offset().y,
                 height: viewport.bounds().height,
             },
+            cx.still,
         );
         let body = sensor(body).on_show(Msg::Resized).on_resize(Msg::Resized);
         let mut results = stack![body];

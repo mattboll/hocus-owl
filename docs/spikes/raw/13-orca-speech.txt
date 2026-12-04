@@ -1,0 +1,25 @@
+'Screen reader on.' as string
+'hocus-owl spike 104' as string
+'Message entry Gras puis la suite' as string
+'Bonjour Gérard, voici le devis souligné et une phrase soulignée assez longue pour passer à la ligne suivante dans l'éditeur, avec des accents: été, œuvre, Noël, ça.
+'Bonjour Gérard, voici le devis souligné et une phrase soulignée assez longue pour passer à la ligne suivante dans l'éditeur, avec des accents: été, œuvre, Noël, ça.
+'Emoji 🎉 souligné 👍🏽 ici, et un lien vers le devis signé.
+'En rouge, en orange, en vert, en bleu, en violet, soulignés aussi.
+'Emoji 🎉 souligné 👍🏽 ici, et un lien vers le devis signé.
+'left control' as string
+'left control' as string
+' ' as char
+'left control' as string
+'left control' as string
+'Emoji 🎉 souligné' as string
+'left shift' as string
+'left shift' as string
+'👍🏽' as string
+'left control' as string
+'left control' as string
+'Gras puis la suite
+'r' as char
+'insert' as string
+'insert' as string
+'bold' as string
+'Screen reader off.' as string

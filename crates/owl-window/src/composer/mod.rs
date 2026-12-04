@@ -13,8 +13,16 @@
 //! screen readers in [`described`].
 
 mod described;
+mod elsewhere;
+mod people;
+pub mod rich;
+mod sender;
 mod view;
 
+pub use view::editor;
+
+pub use elsewhere::By;
+pub use people::Suggested;
 pub use view::Cx;
 
 use std::path::PathBuf;
@@ -44,6 +52,9 @@ pub const PACE: Duration = Duration::from_secs(1);
 /// (writing.md section 8) open it with [`Msg::Open`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Open {
+    /// De set to this address once open: "Vérifier en t'envoyant un
+    /// mail" (richer-writing.md section 3.1).
+    pub from: Option<String>,
     pub account: AccountId,
     pub mode: DraftMode,
     pub conversation: Option<ConversationId>,
@@ -66,6 +77,7 @@ impl Open {
             draft: None,
             mailto: None,
             pick: false,
+            from: None,
         }
     }
 
@@ -75,6 +87,7 @@ impl Open {
         Open {
             mailto: Some(link),
             pick,
+            from: None,
             ..Open::new(account)
         }
     }
@@ -177,6 +190,9 @@ pub enum Spot {
     Text,
     File(i64),
     Retry,
+    /// The attachment check's question: "Joindre…", "Envoyer".
+    AskAttach,
+    AskSend,
     Attach,
     Discard,
     Close,
@@ -213,7 +229,8 @@ impl Spot {
             Spot::From => Msg::FromMenu,
             Spot::File(id) => Msg::Detach(id),
             Spot::Retry => Msg::Retry,
-            Spot::Attach => Msg::Attach,
+            Spot::AskAttach | Spot::Attach => Msg::Attach,
+            Spot::AskSend => Msg::Send,
             Spot::Discard => Msg::Discard,
             Spot::Close => Msg::Close,
             Spot::Send => Msg::Send,
@@ -235,6 +252,8 @@ pub struct Quote {
 
 #[derive(Debug, Clone)]
 pub enum Msg {
+    /// ✕ on the signature's block, or "Remettre la signature".
+    Signed,
     /// The composer opens on `Open`; one already open closes first, its
     /// draft kept.
     Open(Open),
@@ -249,6 +268,23 @@ pub enum Msg {
         size: Option<u64>,
     },
     Edit(text_editor::Action),
+    /// A press on the formatting bar, or its key (richer-writing.md 4.3).
+    Format(rich::Format),
+    /// "Couleur du texte": its palette opened or closed.
+    Palette,
+    /// "Texte brut" (`true`) or "Mise en forme" for this mail.
+    Plain(bool),
+    /// The link's field: typed, kept (↵), closed (Échap).
+    LinkTyped(String),
+    LinkKeep,
+    LinkCancel,
+    /// Ctrl+V in the text: the clipboard's HTML asked for (iced's own
+    /// reads text only); Ctrl+Maj+V stays iced's plain paste.
+    Paste,
+    /// What the clipboard offered as HTML, if it did.
+    Pasted(Option<Arc<String>>),
+    /// "Retirer le lien".
+    Unlink,
     Undo,
     Redo,
     /// A recipients' field's text.
@@ -263,12 +299,32 @@ pub enum Msg {
     Remove(Line, usize),
     /// "Cc Cci": the two lines shown.
     CcBcc,
+    /// The people the account wrote to, read from its store.
+    People {
+        draft: i64,
+        people: Arc<Vec<owl_store::Correspondent>>,
+    },
+    /// A suggestion pressed: the `n`th of `line`'s list made a chip.
+    Suggestion(Line, usize),
+    /// ↑ or ↓ with a list of suggestions shown.
+    Step {
+        down: bool,
+    },
+    /// ← or → with the palette open.
+    Across {
+        right: bool,
+    },
+    /// A press beside the list: it goes.
+    Unsuggest,
     Subject(String),
     /// The quote folded or unfolded.
     Quote,
     /// Joindre: the file chooser.
     Attach,
     Chosen(Result<Vec<PathBuf>, String>),
+    /// A file dropped on the window while the composer is open: attached
+    /// as a chosen one is.
+    FileDropped(PathBuf),
     Attached {
         draft: i64,
         name: String,
@@ -304,6 +360,21 @@ pub enum Msg {
     },
     /// The background process told a draft changed.
     Changed(owl_link::DraftEvent),
+    /// What the store says of the draft's server side, and who prepared
+    /// it.
+    Server {
+        draft: i64,
+        server: Box<owl_store::DraftServer>,
+        by: Option<By>,
+    },
+    /// An answer to the conflict sheet, or to "supprimé ou envoyé
+    /// ailleurs" (writing.md, section 4).
+    Choose(owl_link::DraftChoice),
+    Answered {
+        draft: i64,
+        choice: owl_link::DraftChoice,
+        answer: Result<DraftSavedAnswer, Problem>,
+    },
     /// De's choice, for a link from the desktop: its menu opened or closed.
     FromMenu,
     /// Another account chosen there: the untouched draft discarded, the
@@ -321,6 +392,20 @@ pub enum Msg {
     PressFocused,
     /// The pointer pressed: the focus Tab gave a button goes.
     Pointer,
+    /// An address chosen in De's menu (richer-writing.md section 3.2).
+    FromAddress(String),
+    FromChanged {
+        draft: i64,
+        answer: Result<Box<DraftAnswer>, Problem>,
+    },
+    /// What Gmail sent the account's mail from, read for a draft whose
+    /// From is not offered.
+    Found {
+        draft: i64,
+        found: Vec<String>,
+    },
+    /// "La proposer": the draft's From offered from now on.
+    Propose,
     /// An answer that changes nothing here; a refusal logged.
     Done,
 }
@@ -330,8 +415,18 @@ pub enum Msg {
 /// button Tab brought the focus to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Key {
-    Tab { back: bool },
+    Tab {
+        back: bool,
+    },
     Press,
+    /// ↑ or ↓: in the suggestions' list, when one shows.
+    Step {
+        down: bool,
+    },
+    /// ← or →: in the palette, when it is open.
+    Across {
+        right: bool,
+    },
 }
 
 /// What the window does of the composer's outcome.
@@ -356,6 +451,8 @@ pub enum Told {
 /// What the composer reads of the window.
 pub struct Ctx<'a> {
     pub lang: Lang,
+    /// The draft's account: De's addresses (richer-writing.md section 3).
+    pub account: Option<&'a owl_link::AccountRights>,
     pub client: Option<Arc<Client>>,
     /// The draft's account's store, for the quote.
     pub store: Option<&'a Store>,
@@ -388,8 +485,17 @@ pub struct Draft {
     /// "Cc Cci" pressed: both lines shown.
     cc_bcc: bool,
     pub subject: String,
-    content: text_editor::Content,
-    history: History,
+    content: crate::ui::grown::Content,
+    /// The From address's signature goes under the text, as a block; ✕
+    /// leaves it out of this mail (richer-writing.md section 2.6).
+    pub signed: bool,
+    /// That signature, as its plain part carries it; empty for none.
+    pub signature: String,
+    /// ✕ was the last gesture: Ctrl+Z brings the signature back.
+    pub unsigned_last: bool,
+    history: History<rich::Beside>,
+    /// The formats beside the text, "Texte brut" (richer-writing.md 4).
+    pub rich: rich::Rich,
     pub attachments: Vec<DraftFile>,
     pub quote: Option<Quote>,
     pub quote_open: bool,
@@ -404,6 +510,11 @@ pub struct Draft {
     said: Option<String>,
     /// Envoyer pressed, its answer awaited.
     sending: bool,
+    /// The attachment check's question (section 5; CONT-05): asked once
+    /// for the draft, shown until it is answered.
+    attachment: Asked,
+    /// A reply's lines, as it was made: why it goes where it goes.
+    pub why: Vec<owl_types::ReplyWhy>,
     /// Held by each request on the draft, so that they go in order.
     lock: Arc<tokio::sync::Mutex<()>>,
     /// Opened on a `mailto:` link, untouched yet: what it left out, De's
@@ -412,6 +523,39 @@ pub struct Draft {
     /// Where Tab last brought the focus: a button's focus is ours, a
     /// field's iced's (this then says where it was sent).
     focused: Option<Spot>,
+    /// Its life here: a conflict, or gone elsewhere, asks.
+    pub state: owl_types::DraftState,
+    /// Where it stands with the server, as the store says.
+    server: owl_store::DraftServer,
+    /// The version taken from elsewhere the composer shows.
+    taken_shown: Option<u32>,
+    /// An answer to the conflict or to the gone question is going.
+    answering: bool,
+    /// The people the account wrote to, best first (CONT-57).
+    people: Arc<Vec<owl_store::Correspondent>>,
+    /// The list of suggestions under a recipients' field.
+    pub suggested: Option<people::Suggested>,
+    /// An agent's draft: its first line says who prepared it.
+    pub by: Option<By>,
+    /// The addresses De offers, as the account's settings last said.
+    offered: Vec<owl_link::Person>,
+    /// De's menu among them, open: the row ↑ ↓ are on.
+    pub from_menu: Option<usize>,
+    /// The offered address the message answered was written to.
+    pub received: Option<String>,
+    /// A From the account does not offer, said in one line.
+    pub offer: Option<sender::Offer>,
+}
+
+/// The attachment check's question, for a draft.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+enum Asked {
+    #[default]
+    Not,
+    /// Shown, above the foot.
+    Asking,
+    /// Answered: Envoyer sends.
+    Answered,
 }
 
 /// A draft from a `mailto:` link, while nothing is typed (daily-use.md,
@@ -451,6 +595,22 @@ impl Sender {
     }
 }
 
+/// The caret of a draft reopened: where it was left, kept within the
+/// text it has now (another device may have shortened it); not known (the
+/// window started since), at the text's end, where its writer stopped.
+fn put_caret(content: &mut crate::ui::grown::Content, at: Option<text_editor::Position>) {
+    let last = content.line_count().saturating_sub(1);
+    let line = at.map_or(last, |at| at.line.min(last));
+    let length = content.line(line).map_or(0, |l| l.text.len());
+    let column = at
+        .filter(|at| at.line <= last)
+        .map_or(length, |at| at.column.min(length));
+    content.move_to(text_editor::Cursor {
+        position: text_editor::Position { line, column },
+        selection: None,
+    });
+}
+
 /// The composer open.
 pub struct Composer {
     pub account: AccountId,
@@ -469,6 +629,9 @@ pub struct Composing {
     ctrl: bool,
     /// The file chooser is open (Joindre), its answer awaited.
     choosing: bool,
+    /// Where each draft closed in this window had its caret: reopened, it
+    /// is put back there (writing.md section 3, S17).
+    carets: std::collections::HashMap<DraftId, text_editor::Position>,
 }
 
 impl Composing {
@@ -494,13 +657,64 @@ impl Composing {
         }
     }
 
+    /// The draft open changed here and elsewhere: the conflict sheet asks.
+    pub fn conflicted(&self) -> bool {
+        self.draft().is_some_and(|d| {
+            d.state == owl_types::DraftState::Conflict && d.server.elsewhere.is_some()
+        })
+    }
+
     /// The draft open, when there is one.
     pub fn draft(&self) -> Option<&Draft> {
         self.composer.as_ref()?.draft.as_ref()
     }
 
     pub fn update(&mut self, msg: Msg, cx: &Ctx<'_>) -> (Task<Msg>, Option<Told>) {
+        let menu = match self.composer.as_mut().and_then(|c| c.draft.as_mut()) {
+            Some(draft) => {
+                draft.offered = sender::offered(cx.account);
+                draft.from_menu.is_some()
+            }
+            None => false,
+        };
+        let palette = self.draft().and_then(|d| d.rich.palette);
         match msg {
+            // The palette open: ← → (↑ ↓ too) move in it, ↵ chooses, Échap
+            // closes it (richer-writing.md 4.3).
+            Msg::Step { down: forward } | Msg::Across { right: forward } if palette.is_some() => {
+                if let Some(draft) = self.composer.as_mut().and_then(|c| c.draft.as_mut()) {
+                    draft.rich.palette = palette.map(|at| rich::palette_step(at, forward));
+                }
+                (Task::none(), None)
+            }
+            Msg::PressFocused if palette.is_some() => {
+                let colour = rich::palette_colour(palette.unwrap_or(0));
+                self.update(Msg::Format(rich::Format::Colour(colour)), cx)
+            }
+            Msg::Close if palette.is_some() => {
+                if let Some(draft) = self.composer.as_mut().and_then(|c| c.draft.as_mut()) {
+                    draft.rich.palette = None;
+                }
+                (iced::widget::operation::focus(text_id()), None)
+            }
+            Msg::Across { .. } => (Task::none(), Some(Told::NotMine)),
+            // De's menu open: ↑ ↓ move in it, ↵ chooses, Échap closes it.
+            Msg::Step { down } if menu => {
+                if let Some(draft) = self.composer.as_mut().and_then(|c| c.draft.as_mut()) {
+                    draft.step_from(down);
+                }
+                (Task::none(), None)
+            }
+            Msg::PressFocused if menu => match self.draft().and_then(Draft::highlighted_address) {
+                Some(address) => self.update(Msg::FromAddress(address), cx),
+                None => (Task::none(), None),
+            },
+            Msg::Close if menu => {
+                if let Some(draft) = self.composer.as_mut().and_then(|c| c.draft.as_mut()) {
+                    draft.from_menu = None;
+                }
+                (Task::none(), None)
+            }
             Msg::Open(open) => (self.open(open, cx), None),
             Msg::Close => (self.close(cx), None),
             Msg::Discard => (self.discard(cx), None),
@@ -518,6 +732,15 @@ impl Composing {
                 (Task::none(), Some(told))
             }
             Msg::Sent { draft, answer } => self.sent(draft, answer, cx),
+            // "Le laisser": the draft ends here, its versions kept.
+            Msg::Answered {
+                draft,
+                choice: owl_link::DraftChoice::LeaveGone,
+                answer: Ok(_),
+            } if self.draft().is_some_and(|d| d.id.0 == draft) => {
+                self.composer = None;
+                (Task::none(), None)
+            }
             Msg::From(account) => self.from(account, cx),
             Msg::Dropped(answer) => {
                 if let Err(problem) = answer {
@@ -535,6 +758,17 @@ impl Composing {
                 match tabbed {
                     Some(task) => (task, None),
                     None => (Task::none(), Some(Told::NotMine)),
+                }
+            }
+            Msg::Step { down } => {
+                let stepped = self
+                    .composer
+                    .as_mut()
+                    .and_then(|c| c.draft.as_mut())
+                    .is_some_and(|draft| draft.step(down));
+                match stepped {
+                    true => (Task::none(), None),
+                    false => (Task::none(), Some(Told::NotMine)),
                 }
             }
             Msg::PressFocused => match self.draft().and_then(|d| d.focused).and_then(Spot::press) {
@@ -555,6 +789,14 @@ impl Composing {
                 self.choosing = true;
                 self.update(Msg::Attach, cx)
             }
+            // Attached as a file chosen is, the chooser open or not.
+            Msg::FileDropped(path) => match &mut self.composer {
+                Some(composer) if composer.draft.is_some() => {
+                    tracing::info!("a file dropped on the composer");
+                    (composer.update(Msg::Chosen(Ok(vec![path])), cx), None)
+                }
+                _ => (Task::none(), None),
+            },
             // The chooser closed, whether the composer is still open or not.
             Msg::Chosen(chosen) if self.choosing => {
                 self.choosing = false;
@@ -645,7 +887,11 @@ impl Composing {
             recipients: [fields.to, fields.cc, fields.bcc],
             typed: Default::default(),
             subject: fields.subject,
-            content: text_editor::Content::with_text(&fields.text),
+            content: crate::ui::grown::Content::with_text(&fields.text),
+            rich: rich::Rich::of(&fields.text, fields.formats.as_deref()),
+            signed: fields.signed,
+            signature: answer.signature,
+            unsigned_last: false,
             history: History::default(),
             attachments: answer.attachments,
             quote: None,
@@ -656,9 +902,22 @@ impl Composing {
             refused: None,
             said: None,
             sending: false,
+            attachment: Asked::Not,
+            why: answer.why,
             lock: Arc::new(tokio::sync::Mutex::new(())),
             link,
             focused: None,
+            state: answer.state,
+            server: owl_store::DraftServer::default(),
+            taken_shown: None,
+            answering: false,
+            people: Arc::default(),
+            suggested: None,
+            by: None,
+            offered: sender::offered(cx.account),
+            from_menu: None,
+            received: answer.received,
+            offer: None,
         };
         // A new message starts at its recipients, an answer at its text.
         let focus = if draft.mode == DraftMode::New && draft.recipients[0].is_empty() {
@@ -666,10 +925,26 @@ impl Composing {
         } else {
             text_id()
         };
+        let at = self.carets.get(&draft.id).copied();
+        let mut draft = draft;
+        put_caret(&mut draft.content, at);
         let read = read(cx.store, &draft);
+        let server = elsewhere::read_server(cx.store, draft.id);
+        let people = people::read(cx.store, draft.id.0, draft.from.address.clone());
+        let checked = match composer.open.from.clone() {
+            // "Vérifier en t'envoyant un mail": from the alias checked.
+            Some(from) => draft.send_from(&composer.account, from, cx),
+            None => draft.check_from(cx),
+        };
         composer.draft = Some(draft);
         (
-            Task::batch([read, iced::widget::operation::focus(focus)]),
+            Task::batch([
+                read,
+                server,
+                people,
+                checked,
+                iced::widget::operation::focus(focus),
+            ]),
             None,
         )
     }
@@ -752,6 +1027,8 @@ impl Composing {
             return None;
         };
         draft.end_typing();
+        self.carets
+            .insert(draft.id, draft.content.cursor().position);
         let fields = draft.pace.dirty.then(|| draft.fields());
         let (account, id, lock) = (composer.account, draft.id, draft.lock.clone());
         Some(async move {
@@ -856,18 +1133,88 @@ impl Composer {
                 draft.end_typing();
                 draft.focused = None;
                 let edits = action.is_edit();
-                draft.history.perform(&mut draft.content, action);
+                draft.unsigned_last &= !edits;
+                draft.ed().edit(action);
                 if edits { draft.changed() } else { Task::none() }
             }
+            Msg::Format(format) => {
+                draft.focused = None;
+                let steps = draft.history.steps();
+                draft.ed().format(format);
+                let focus = iced::widget::operation::focus(text_id());
+                if draft.history.steps() != steps {
+                    Task::batch([focus, draft.changed()])
+                } else {
+                    focus
+                }
+            }
+            Msg::Palette => {
+                draft.rich.palette = match draft.rich.palette {
+                    Some(_) => None,
+                    None if draft.rich.plain => None,
+                    None => Some(rich::palette_at(draft.content(), &draft.rich)),
+                };
+                Task::none()
+            }
+            Msg::Plain(plain) => {
+                if draft.ed().set_plain(plain) {
+                    draft.changed()
+                } else {
+                    Task::none()
+                }
+            }
+            Msg::LinkTyped(value) => {
+                if let Some(field) = &mut draft.rich.link {
+                    field.value = value;
+                }
+                Task::none()
+            }
+            Msg::LinkKeep => {
+                let focus = iced::widget::operation::focus(text_id());
+                if draft.ed().link_kept() {
+                    Task::batch([focus, draft.changed()])
+                } else {
+                    focus
+                }
+            }
+            Msg::LinkCancel => {
+                draft.rich.link = None;
+                draft.rich.palette = None;
+                iced::widget::operation::focus(text_id())
+            }
+            Msg::Paste => Task::perform(clipboard_html(), Msg::Pasted),
+            Msg::Pasted(Some(html)) if !draft.rich.plain => {
+                draft.ed().paste_html(&html);
+                draft.changed()
+            }
+            // No HTML (or plain text): the text, as iced pastes it.
+            Msg::Pasted(_) => iced::clipboard::read().map(|text| match text {
+                Some(text) => Msg::Edit(iced::widget::text_editor::Action::Edit(
+                    iced::widget::text_editor::Edit::Paste(Arc::new(text)),
+                )),
+                None => Msg::Done,
+            }),
+            Msg::Unlink => {
+                if draft.ed().unlink() {
+                    draft.changed()
+                } else {
+                    Task::none()
+                }
+            }
+            Msg::Undo if draft.unsigned_last => {
+                draft.unsigned_last = false;
+                draft.signed = true;
+                draft.changed()
+            }
             Msg::Undo => {
-                if draft.history.undo(&mut draft.content) {
+                if draft.ed().undo() {
                     draft.changed()
                 } else {
                     Task::none()
                 }
             }
             Msg::Redo => {
-                if draft.history.redo(&mut draft.content) {
+                if draft.ed().redo() {
                     draft.changed()
                 } else {
                     Task::none()
@@ -882,20 +1229,34 @@ impl Composer {
                 draft.link = None;
                 draft.focused = None;
                 draft.end_typing_but(Some(line));
-                if draft.typed(line, value) {
-                    draft.changed()
-                } else {
-                    Task::none()
-                }
+                let came = draft.typed(line, value);
+                draft.suggest(line);
+                if came { draft.changed() } else { Task::none() }
             }
             Msg::Enter(line) => {
-                if draft.commit(line) {
+                if draft.take_chosen(line) || draft.commit(line) {
                     draft.changed()
                 } else {
                     Task::none()
                 }
             }
+            Msg::People { draft: id, people } if id == draft.id.0 => {
+                draft.people = people;
+                Task::none()
+            }
+            Msg::Suggestion(line, n) => {
+                if draft.take_suggestion(line, n) {
+                    Task::batch([draft.changed(), iced::widget::operation::focus(line.id())])
+                } else {
+                    Task::none()
+                }
+            }
+            Msg::Unsuggest => {
+                draft.suggested = None;
+                Task::none()
+            }
             Msg::Remove(line, n) => {
+                draft.suggested = None;
                 let list = &mut draft.recipients[line.index()];
                 if n < list.len() {
                     list.remove(n);
@@ -905,11 +1266,33 @@ impl Composer {
                 }
             }
             Msg::FromMenu => {
-                if let Some(link) = &mut draft.link {
+                if let Some(link) = draft.link.as_mut().filter(|l| l.sender.picks()) {
                     link.sender = link.sender.toggled();
+                    Task::none()
+                } else if draft.picks_address() || draft.from_menu.is_some() {
+                    draft.toggle_from_menu()
+                } else {
+                    Task::none()
+                }
+            }
+            Msg::FromAddress(address) => {
+                draft.focused = Some(Spot::From);
+                draft.send_from(&account, address, cx)
+            }
+            Msg::FromChanged { draft: id, answer } if id == draft.id.0 => {
+                match answer {
+                    Ok(answer) => draft.took_from(*answer),
+                    Err(problem) => {
+                        tracing::warn!(code = %problem.code, "De was not changed");
+                        draft.said = Some(crate::words::refusal(cx.lang, &problem).to_owned());
+                    }
                 }
                 Task::none()
             }
+            Msg::Found { draft: id, found } if id == draft.id.0 => {
+                draft.found(&account, &found, cx)
+            }
+            Msg::Propose => draft.propose(&account, cx),
             Msg::CcBcc => {
                 draft.cc_bcc = true;
                 iced::widget::operation::focus(Line::Cc.id())
@@ -918,6 +1301,11 @@ impl Composer {
                 draft.end_typing();
                 draft.focused = None;
                 draft.subject = subject;
+                draft.changed()
+            }
+            Msg::Signed => {
+                draft.signed = !draft.signed;
+                draft.unsigned_last = !draft.signed;
                 draft.changed()
             }
             Msg::Quote => {
@@ -970,6 +1358,9 @@ impl Composer {
                         draft.attachments.push(file);
                         draft.said = None;
                         draft.link = None;
+                        if draft.attachment == Asked::Asking {
+                            draft.attachment = Asked::Answered;
+                        }
                     }
                     Err(problem) => {
                         tracing::warn!(code = %problem.code, "a file was not attached");
@@ -1046,8 +1437,24 @@ impl Composer {
             Msg::Send => draft.send(&account, cx),
             Msg::Changed(event) if event.draft == draft.id.0 && event.account == account => {
                 draft.saved_at = event.saved_at;
+                draft.state = event.state;
+                elsewhere::read_server(cx.store, draft.id)
+            }
+            Msg::Server {
+                draft: id,
+                server,
+                by,
+            } if id == draft.id.0 => {
+                draft.server_read(*server);
+                draft.by_read(by);
                 Task::none()
             }
+            Msg::Choose(choice) => draft.choose(&account, choice, cx),
+            Msg::Answered {
+                draft: id,
+                choice,
+                answer,
+            } if id == draft.id.0 => draft.answered(choice, answer, cx),
             _ => Task::none(),
         }
     }
@@ -1073,7 +1480,16 @@ impl Draft {
             || !self.typed[line.index()].is_empty()
     }
 
-    pub fn content(&self) -> &text_editor::Content {
+    /// The text, its history and its formats, to edit together.
+    fn ed(&mut self) -> rich::Ed<'_> {
+        rich::Ed {
+            content: &mut self.content,
+            history: &mut self.history,
+            rich: &mut self.rich,
+        }
+    }
+
+    pub fn content(&self) -> &crate::ui::grown::Content {
         &self.content
     }
 
@@ -1101,6 +1517,12 @@ impl Draft {
         self.said.as_deref()
     }
 
+    /// The attachment check's question is shown: "Tu parles d'une pièce
+    /// jointe, il n'y en a pas. Envoyer quand même ?"
+    pub fn asks_attachment(&self) -> bool {
+        self.attachment == Asked::Asking && !self.sending
+    }
+
     pub fn sending(&self) -> bool {
         self.sending
     }
@@ -1119,7 +1541,7 @@ impl Draft {
     /// The places Tab goes through now, in order.
     pub fn spots(&self, lang: Lang) -> Vec<Spot> {
         let mut spots = Vec::new();
-        if self.link.as_ref().is_some_and(|l| l.sender.picks()) {
+        if self.link.as_ref().is_some_and(|l| l.sender.picks()) || self.picks_address() {
             spots.push(Spot::From);
         }
         spots.extend(
@@ -1132,6 +1554,9 @@ impl Draft {
         spots.extend(self.attachments.iter().map(|a| Spot::File(a.id)));
         if self.refused.is_some() {
             spots.push(Spot::Retry);
+        }
+        if self.asks_attachment() {
+            spots.extend([Spot::AskAttach, Spot::AskSend]);
         }
         if !self.sending {
             spots.extend([Spot::Attach, Spot::Discard, Spot::Close]);
@@ -1177,12 +1602,15 @@ impl Draft {
 
     /// The draft as it is saved: its chips, its subject, its text.
     pub fn fields(&self) -> DraftFieldsLine {
+        let formats = (!self.rich.plain).then(|| self.rich.formats.to_json());
         DraftFieldsLine {
             to: self.recipients[0].clone(),
             cc: self.recipients[1].clone(),
             bcc: self.recipients[2].clone(),
             subject: self.subject.clone(),
             text: self.text(),
+            signed: self.signed,
+            formats,
         }
     }
 
@@ -1251,7 +1679,13 @@ impl Draft {
     /// The draft changed: saved when the pace allows.
     fn changed(&mut self) -> Task<Msg> {
         self.pace.dirty = true;
+        // The user's change: an agent's draft is his from now on.
+        if let Some(by) = &mut self.by {
+            by.edited = true;
+        }
         self.said = None;
+        // What the phone's copy lost is said until his first change.
+        self.rich.dropped = Default::default();
         // The first keystroke: the link's line goes, De is fixed (CONT-01).
         self.link = None;
         if self.pace.waiting {
@@ -1308,6 +1742,16 @@ impl Draft {
             self.said = Some(why);
             return Task::none();
         }
+        // The text speaks of a file and none is attached: asked once.
+        if self.attachment == Asked::Not
+            && self.attachments.is_empty()
+            && owl_compose::speaks_of_attachment(&self.text())
+        {
+            tracing::info!("the attachment check asks");
+            self.attachment = Asked::Asking;
+            return Task::none();
+        }
+        self.attachment = Asked::Answered;
         self.sending = true;
         self.said = None;
         let fields = self.fields();
@@ -1354,6 +1798,9 @@ impl Draft {
 
     /// What `line`'s field holds made chips. Whether one came.
     fn commit(&mut self, line: Line) -> bool {
+        if self.suggested.as_ref().is_some_and(|s| s.line == line) {
+            self.suggested = None;
+        }
         let typed = std::mem::take(&mut self.typed[line.index()]);
         let chips = people(&typed);
         let came = !chips.is_empty();
@@ -1444,4 +1891,19 @@ fn read(store: Option<&Store>, draft: &Draft) -> Task<Msg> {
             }
         },
     )
+}
+
+/// The clipboard's HTML, when it offers some (richer-writing.md 4.4):
+/// arboard, on a blocking thread, since X11 waits for the clipboard's
+/// owner to answer.
+async fn clipboard_html() -> Option<Arc<String>> {
+    tokio::task::spawn_blocking(|| {
+        let mut clipboard = arboard::Clipboard::new()
+            .inspect_err(|e| tracing::debug!(error = %e, "no clipboard to read HTML from"))
+            .ok()?;
+        clipboard.get().html().ok().map(Arc::new)
+    })
+    .await
+    .ok()
+    .flatten()
 }

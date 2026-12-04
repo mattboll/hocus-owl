@@ -33,7 +33,9 @@ pitfall catalogues ([sync](docs/pitfalls-sync.md),
   empty a folder (one exception: a draft the user discards); never send
   without the user's own gesture; agents never send and never delete;
   read-only before anything changes; every change is a journal record,
-  written before it is sent, with its undo.
+  written before it is sent, with its undo. Drafts reach a server only
+  where it has MOVE, UIDPLUS, `\Drafts` and `\Trash`: a replaced version
+  is moved to the Trash, never `\Deleted` nor EXPUNGE (writing.md §4).
 - **One writer.** Only `hocus-owl-daemon` writes a store, the
   configuration or the keyring. Everything else reads the store and asks
   it over the socket. Absence on a server is never a deletion here.

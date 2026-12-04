@@ -37,6 +37,8 @@ pub fn forward(original: &Original<'_>, from: Mailbox, lang: Lang) -> Option<Dra
         bcc: vec![],
         subject: owl_types::subject::answer("Fwd: ", &read.subject),
         text: String::new(),
+        formats: None,
+        signature: None,
         quote: None,
         in_reply_to: None,
         references: vec![],

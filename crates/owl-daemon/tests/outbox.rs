@@ -28,15 +28,13 @@ use owl_store::{
 };
 use owl_types::{AgentsDo, DraftId, DraftMode, Origin, OutboxId, OutboxState, SentCopy};
 
-use crate::common::{Bench, Daemon, id};
+use crate::common::{Bench, Daemon, HOLD, LOOK, id};
 use crate::notifications::{Call, Notified, Server};
 
 const ADDRESS: &str = "_adalovelace@gmail.com";
 const IDENTITY: &str = "_Ada.Lovelace@gmail.com";
 const GOA_ID: &str = "account_1763000000_0";
 const BOB: &str = "bob@example.org";
-/// Envoyer's undo delay, which the background process does not shorten.
-const HOLD: Duration = Duration::from_secs(10);
 const PATIENCE: Duration = Duration::from_secs(90);
 
 fn message(message_id: &str) -> Vec<u8> {
@@ -108,7 +106,7 @@ fn envoyer(bench: &Bench, message_id: &str) -> owl_types::OutboxId {
         .0
 }
 
-fn state_of(bench: &Bench, entry: owl_types::OutboxId) -> OutboxState {
+pub(crate) fn state_of(bench: &Bench, entry: owl_types::OutboxId) -> OutboxState {
     let db = rusqlite::Connection::open_with_flags(
         bench.store_dir("travail").join(owl_store::DATABASE),
         rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
@@ -231,8 +229,8 @@ async fn a_send_left_held_goes_once_after_the_whole_hold_and_status_counts_its_v
 
 const TRAVAIL: &str = "_ada.travail@gmail.com";
 const PERSO: &str = "_ada.perso@gmail.com";
-/// Longer than a look (once a second) after a move.
-const SETTLE: Duration = Duration::from_millis(2_500);
+/// A few looks (the bench's [`LOOK`]) after a move.
+const SETTLE: Duration = LOOK.saturating_mul(4);
 /// A send perhaps sent is looked for in All Mail this many seconds.
 const CHECK_FOR: &str = "3";
 

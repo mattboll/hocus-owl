@@ -179,6 +179,8 @@ fn held(entry: i64) -> Message {
             hold_ms: Some(10_000),
             words: None,
             sent_copy: None,
+            from: None,
+            copy_from: None,
         },
     )))))
 }

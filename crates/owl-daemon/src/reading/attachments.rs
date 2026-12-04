@@ -273,6 +273,56 @@ fn keep_text(daemon: &Daemon, key: (AccountId, i64), text: Arc<str>) {
 }
 
 /// The attachment's text, extracted again by the confined worker.
+/// An attachment of the account's mail passed on in an agent's draft
+/// (writing.md, section 7): its name, type and bytes, refused when its
+/// mail is set apart for the agent, which could not read it.
+pub(crate) async fn attachment_for_draft(
+    daemon: &Arc<Daemon>,
+    agent: &AgentName,
+    account: &AccountId,
+    attachment: i64,
+) -> Result<(String, String, Vec<u8>), Problem> {
+    let target = target(daemon, Some(agent), account.as_str())?;
+    blocking(move || {
+        let reader = target.open()?;
+        let (found, is_apart) = reader
+            .attachment(AttachmentId(attachment), &target.audience)
+            .map_err(|e| store_problem(target.name(), e))?
+            .ok_or_else(|| {
+                Problem::new(
+                    code::NOT_FOUND,
+                    format!("There is no attachment {attachment} in {}.", target.name()),
+                )
+            })?;
+        if is_apart {
+            return Err(set_apart(target.name()));
+        }
+        let unreadable = || {
+            Problem::new(
+                code::NOT_FOUND,
+                format!(
+                    "Attachment {attachment}'s mail is not copied whole on this computer yet: \
+                     it cannot be attached now."
+                ),
+            )
+        };
+        let raw = reader.read_raw(found.message).map_err(|e| {
+            if !matches!(e, ReadError::HeadersOnly(_)) {
+                tracing::warn!(error = %e, "reading an attachment's mail for a draft");
+            }
+            unreadable()
+        })?;
+        let bytes = owl_mime::attachment_bytes(&raw, &found.part).ok_or_else(unreadable)?;
+        let name = found
+            .name
+            .clone()
+            .filter(|n| !n.trim().is_empty())
+            .unwrap_or_else(|| format!("attachment-{attachment}"));
+        Ok((name, found.mime_type.clone(), bytes))
+    })
+    .await
+}
+
 async fn extract(
     daemon: &Daemon,
     found: &AttachmentRead,

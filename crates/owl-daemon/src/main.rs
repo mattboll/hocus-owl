@@ -28,13 +28,19 @@ mod removing;
 mod repair;
 mod rescan;
 mod rights;
+mod send_as;
 mod servers;
 mod session;
 mod settings;
+// The import and the keeping wait for their requests on the link and the
+// settings sheet (#102's next lot); only the sending path uses them yet.
+mod signatures;
 mod signing;
 mod syncing;
+mod test_timers;
 mod tray;
 mod upgrade;
+mod uploads;
 mod windows;
 mod writer;
 
@@ -325,6 +331,9 @@ async fn run(start: Start, spawner: Spawner) -> Ended {
     // What the stores keep of what was asked, pruned 10 minutes after the
     // start, then daily (daily-use.md, section 11).
     let pruning = tokio::spawn(prune::run(daemon.clone()));
+    // Drafts go to the server's Drafts once still, and on close (writing.md
+    // section 4).
+    let uploading = tokio::spawn(uploads::run(daemon.clone()));
     // The icon in the desktop's tray, on the session's bus: with none, no
     // icon, and nothing else changes.
     let tray = daemon
@@ -395,6 +404,8 @@ async fn run(start: Start, spawner: Spawner) -> Ended {
     // A step in flight is its writer's job: it ends, or never starts.
     pruning.abort();
     let _ = pruning.await;
+    uploading.abort();
+    let _ = uploading.await;
     repairing.abort();
     let _ = repairing.await;
     if let Some(tray) = tray {

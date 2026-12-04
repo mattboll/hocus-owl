@@ -741,7 +741,13 @@ impl Add {
             | Answer::Erased(_)
             | Answer::Status(_)
             | Answer::Counted(..)
-            | Answer::Folders(..) => Effect::None,
+            | Answer::Folders(..)
+            | Answer::FoundAliases(..)
+            | Answer::GmailSignature(_)
+            | Answer::KeptSignature(..)
+            | Answer::SignatureKept(_)
+            | Answer::SignatureChosen(..)
+            | Answer::SignatureHtml(_) => Effect::None,
         }
     }
 

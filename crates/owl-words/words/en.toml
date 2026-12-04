@@ -255,6 +255,70 @@ title = "{name}'s settings"
 by_goa = "through GNOME’s online accounts"
 by_app_password = "with an app password, in the keyring"
 by_password = "with a password, in the keyring"
+display_name = "Display name"
+display_name_placeholder = "your name, before your address"
+signature = "Signature"
+signature_line = "under each new mail and reply, after “-‌- ”"
+# The signature with an image or HTML (richer-writing.md, section 2).
+sig_of = "Signature of {address}"
+sig_same_as = "the same as {address}"
+# The account's addresses (richer-writing.md, section 3; S43).
+addresses = "Your addresses"
+address_own = "your address"
+address_default = "default"
+address_found = { one = "found in Sent · {n} mail, the last on {date}", other = "found in Sent · {n} mails, the last on {date}" }
+address_typed = "added by hand"
+address_checking = "added by hand · to check with a mail to yourself"
+address_rewritten = "Gmail replaced it with {address}: add it first in Gmail’s settings, “Send mail as”."
+address_propose = "Offer"
+address_make_default = "Make default"
+address_add = "Add an address…"
+address_field = "The address"
+address_verify = "Check by sending yourself a mail"
+address_add_now = "Add"
+address_other_provider = "Only an address at @{domain}: Gmail stops sending from other providers in January 2027"
+address_not_found = "Only an address at @{domain}, or one Gmail has already sent a mail from: it then shows in this list"
+address_not_one = "“{address}” is not an address."
+sig_kind_text = "Text"
+sig_kind_image = "Text and image"
+sig_kind_html = "HTML"
+sig_light = "Light"
+sig_dark = "Dark"
+sig_preview = "The preview"
+sig_plain = "As plain text"
+sig_from_gmail = "Take your signature from Gmail"
+sig_image = "Image…"
+sig_image_title = "An image for your signature"
+sig_html = "HTML…"
+sig_to_text = "Back to text"
+sig_gmail_title = "Your signature on Gmail"
+sig_looking = "Looking in your sent mail…"
+sig_source = "In your mail of {date} to {to}, written on Gmail, from {address}."
+sig_source_alone = "In your mail of {date}, written on Gmail, from {address}."
+sig_another = "Another"
+sig_newest = "The newest"
+sig_shown = "What will be kept"
+sig_remote = { one = "{n} remote image: {names}, downloaded once if you keep it, then attached to each mail.", other = "{n} remote images: {names}, downloaded once if you keep them, then attached to each mail." }
+sig_remote_at = "{name} at {host}"
+sig_none = "No mail sent from Gmail with a signature, among your last {n} sent from {address}."
+sig_keep = "Keep it"
+sig_html_title = "Paste HTML"
+sig_html_field = "Your signature’s HTML"
+sig_html_file = "Open a file…"
+sig_html_keep = "Keep"
+sig_html_keep_without = "Keep without the remote images"
+sig_html_keep_with = "Keep, images embedded"
+sig_removed = "Removed: {what}."
+sig_removed_scripts = { one = "{n} script", other = "{n} scripts" }
+sig_removed_forms = { one = "{n} form", other = "{n} forms" }
+sig_removed_frames = { one = "{n} frame or object", other = "{n} frames or objects" }
+sig_removed_events = { one = "{n} on… attribute", other = "{n} on… attributes" }
+sig_removed_styles = { one = "{n} style sheet", other = "{n} style sheets" }
+sig_removed_metas = { one = "{n} meta or base tag", other = "{n} meta or base tags" }
+sig_removed_links = { one = "{n} link neither to the web nor to mail", other = "{n} links neither to the web nor to mail" }
+sig_removed_images = { one = "{n} image in another format than PNG, JPEG or GIF", other = "{n} images in another format than PNG, JPEG or GIF" }
+sig_too_long = "{chars} characters; 10,000 at most for a signature."
+sig_not_fetched = "{names} could not be downloaded. The signature is kept without it."
 agents_read = "What agents (MCP) may read in {name}"
 read_all = "Everything"
 read_all_line = "they search and read all of it"
@@ -265,6 +329,8 @@ read_nothing_line = "a new account’s choice: agents see its name, and that you
 agents_do = "What they may do"
 do_read = "Read only"
 do_read_line = "search and read, nothing else"
+do_drafts = "Also prepare drafts"
+do_drafts_line = "which wait for you in Drafts, marked “prepared by an agent”; you are the one who sends"
 do_tidy = "Also archive, mark read, set for later"
 do_tidy_line = "the same gestures as yours, undone the same way"
 never = "Never: send, delete. No setting allows it."
@@ -272,6 +338,8 @@ archive = "Archive"
 archive_in = "Archive puts mail in: {folder}"
 sent_in = "Sent mail goes in: {folder}"
 sent_nowhere = "Sent mail: the server has no Sent folder, so no copy is kept"
+drafts_in = "Drafts go in: {folder}"
+drafts_here = "Drafts stay on this computer: the server does not take them"
 servers_title = "{name}'s servers"
 try_and_keep = "Try and keep"
 servers_kept = "Servers kept"
@@ -536,6 +604,7 @@ outbox = "Outbox"
 # The row of a conversation holding a draft: it opens it.
 draft = "draft in progress"
 draft_saved = "saved {when}"
+agent_draft = "an agent’s draft"
 
 # Why agents do not read a conversation (search-mcp.md, section 7).
 [apart]
@@ -809,6 +878,8 @@ agent_label = { one = "{agent} put a label on {n} conversation", other = "{agent
 agent_unlabel = { one = "{agent} took a label off {n} conversation", other = "{agent} took a label off {n} conversations" }
 agent_important = { one = "{agent} marked {n} conversation important", other = "{agent} marked {n} conversations important" }
 agent_unimportant = { one = "{agent} marked {n} conversation not important", other = "{agent} marked {n} conversations not important" }
+agent_draft = "{agent} prepared a draft: “{subject}”"
+open = "Open"
 network_back_gmail = { one = "Network back: {n} gesture done on Gmail", other = "Network back: {n} gestures done on Gmail" }
 network_back_server = { one = "Network back: {n} gesture done on the server", other = "Network back: {n} gestures done on the server" }
 later_one = "Back {when}"
@@ -880,11 +951,66 @@ add_cc = "Add a recipient in copy"
 add_bcc = "Add a recipient in blind copy"
 # At the end of the To line: shows the Cc and Bcc lines.
 cc_bcc = "Cc Bcc"
+signature = "Signature"
+signature_none = "No signature for this mail"
+signature_back = "Put the signature back"
+# The formatting bar (richer-writing.md 4.3): its name, the mode that
+# shows it, each button's words and the glyph it draws.
+formatting = "Formatting"
+plain_text = "Plain text"
+bold = "Bold"
+bold_glyph = "B"
+italic = "Italic"
+italic_glyph = "I"
+underline = "Underline"
+underline_glyph = "U"
+text_colour = "Text colour"
+# Its name for screen readers, with the colour at the caret.
+text_colour_is = "Text colour: {colour}"
+automatic = "Automatic"
+red = "Red"
+orange = "Orange"
+green = "Green"
+blue = "Blue"
+violet = "Purple"
+bullets = "Bulleted list"
+numbers = "Numbered list"
+link = "Link"
+quote_format = "Quote"
+link_address = "Link address"
+link_edit = "Edit"
+link_remove = "Remove link"
+# A change of format, said once by screen readers ("Bold on"); the _f
+# forms for a format whose name is feminine in French.
+format_said_on = "{format} on"
+format_said_off = "{format} off"
+format_said_on_f = "{format} on"
+format_said_off_f = "{format} off"
+# A draft edited elsewhere (on the phone), said once over the text
+# (richer-writing.md 4.6): what the formats could not hold.
+changed_elsewhere = "Changed elsewhere: {what}."
+not_kept_highlight = "the highlight is not kept here"
+not_kept_size = "the text size is not kept here"
+not_kept_font = "the font is not kept here"
+not_kept_image = "the image in the text is not kept here"
+not_kept_many = "{what} are not kept here"
+highlight_name = "the highlight"
+size_name = "the text size"
+font_name = "the font"
+image_name = "the image in the text"
+both = "{first} and {last}"
+colours_moved = "colours take the palette’s"
 # The editor, empty; and its name for screen readers.
 text = "Your message"
 text_named = "The message"
 # A recipient whose address does not parse: it blocks Envoyer.
 incomplete = "incomplete address"
+# An agent’s draft (writing.md, section 7): its first line.
+prepared = "Prepared by {agent} (MCP)"
+prepared_edited = "Prepared by {agent}"
+prepared_at = "at {time}"
+edited_by_you = "changed by you"
+suggestions = "Suggestions"
 remove = "Remove {who}"
 # The folded quote under a reply, and under a forward.
 quote_reply = "On {day}, {who} wrote…"
@@ -924,7 +1050,43 @@ left_bcc = "a blind copy"
 left_from = "a sender"
 left_headers = "other headers"
 write_from = "Write from"
+write_from_account = "Write from {account}"
+received_here = "received here"
+# A draft from an address De does not offer (richer-writing.md,
+# section 3.2).
+propose_line = "This draft is from {address}: offer it?"
+propose = "Offer it"
+fell_back = "This draft was from {was}, which this account does not send from: it now goes from {now}."
 from_choice = "From: {account}, to choose"
+# The question before sending (writing.md, section 5; CONT-05): the text
+# speaks of an attachment and there is none. Its words, whole, case and
+# accents ignored, comma-separated; both languages' are read.
+attachment_words = "attached, attachment"
+attachment_ask = "You mention an attachment, but there is none. Send anyway?"
+attachment_attach = "Attach…"
+# Why a reply goes where it goes (writing.md, section 3): one line each
+# under the recipients.
+reply_bcc = "You were in blind copy: the reply goes to {who} only"
+reply_removed = "Your address {address} is left out of the reply"
+reply_to_asked = "Reply to the address {who} asked for (Reply-To)"
+reply_to_me = "The reply goes to your own address {address}"
+# The draft and the server (writing.md, section 4): why it waits here,
+# taken from elsewhere, deleted or sent elsewhere, and the sheet when it
+# changed here and elsewhere.
+kept_quota = "Kept here: {server} is full"
+kept_day = "Kept here; goes to {server} tomorrow"
+taken = "Taken as changed elsewhere, {time}"
+gone = "This draft was deleted or sent elsewhere"
+keep_gone = "Keep it as a draft"
+leave_gone = "Let it go"
+conflict_title = "This draft also changed elsewhere"
+conflict_said = "While you were writing it here, it was changed elsewhere. Nothing is sent or overwritten until you choose."
+on_this_computer = "On this computer"
+elsewhere = "Elsewhere"
+version_at = { one = "{time} · {count} word", other = "{time} · {count} words" }
+keep_mine = "Keep this one"
+keep_theirs = "Keep the other version"
+keep_both = "Keep both"
 
 # Drafts (writing.md, section 8): its rows, their chip.
 [drafts]
@@ -933,6 +1095,7 @@ no_subject = "(no subject)"
 in_conversation = "attached to its conversation"
 new_message = "new message"
 none = "No drafts"
+changed = "changed elsewhere"
 
 # Sending (writing.md, section 6): the bar at the window's foot, one
 # message a bar, and its short words (the Outbox, "Your reply").
@@ -962,6 +1125,7 @@ rejected_gmail = "Not sent: Gmail refused: {words}"
 rejected_server = "Not sent: the server refused: {words}"
 reopen = "Reopen as a draft"
 sent = "Sent at {time}"
+sent_rewritten = "Sent, but from {copy}: Gmail no longer accepts {alias} as an address to send from."
 your_reply = "Your reply"
 short_submitting = "sending"
 short_waiting = "waiting to be sent"

@@ -12,7 +12,7 @@ mod bridge;
 mod tree;
 
 pub use bridge::{Bridge, Event};
-pub use tree::{Act, Node, Rect, Role, Tree};
+pub use tree::{Act, Node, Rect, Role, Style, Tree};
 
 use accesskit::TreeUpdate;
 use owl_words::{Lang, a11y as words};

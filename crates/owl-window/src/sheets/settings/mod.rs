@@ -1,7 +1,8 @@
 //! "Régler <compte>" (window-reading.md, section 9; S32, S33, S37): the
 //! account's connection (a plain server's servers, "Modifier les
 //! serveurs" tried before they are kept, opening.md section 3.3), its
-//! name, colour and presence; where Ranger and sent mail go; what agents may
+//! name, the name and the signature its mail carries (writing.md, section
+//! 8), colour and presence; where Ranger and sent mail go; what agents may
 //! read of it, what is set apart and how much; the agents' switch, in
 //! every account; removing it, its copy kept or erased, in a second step.
 //! A kept copy's own sheet reconnects the account or erases the copy, in
@@ -13,9 +14,14 @@
 //! guess; it keeps only what is typed and not yet sent, and the counts it
 //! reads from the store.
 
+mod addresses;
 mod described;
+mod signature;
 mod view;
 
+pub use signature::{KeptNow, SigMsg, removed_words};
+
+use iced::widget::text_editor;
 use owl_config::{Colour, Presence, Provider, SignInMethod};
 use owl_link::{AccountRights, AccountSettings, Problem};
 use owl_store::ApartCounts;
@@ -35,6 +41,30 @@ pub enum Msg {
     Name(String),
     /// Enter in the name's field.
     SubmitName,
+    /// "Nom affiché" typed.
+    DisplayName(String),
+    /// Enter in its field.
+    SubmitDisplayName,
+    /// The signature edited.
+    Signature(text_editor::Action),
+    /// An address of "Tes adresses" pressed: its name and signature shown
+    /// (richer-writing.md section 3).
+    PickAddress(String),
+    /// "Proposer" on (true) or off.
+    Propose(String, bool),
+    /// "Par défaut".
+    DefaultFrom(String),
+    /// "Ajouter une adresse…": its field.
+    AddAddress,
+    /// The address being typed.
+    NewAddress(String),
+    /// "Vérifier en t'envoyant un mail" ("Ajouter" on a plain server), or
+    /// Enter in its field.
+    KeepAddress,
+    /// "Vérifier en t'envoyant un mail" on an address of the list.
+    Verify(String),
+    /// A signature with an image or HTML (richer-writing.md section 2).
+    Sig(SigMsg),
     Colour(Colour),
     Presence(Presence),
     Read(AgentsRead),
@@ -92,6 +122,10 @@ pub enum At {
     /// "Les serveurs de <compte>": its servers and the name it signs in
     /// with, tried before they are kept.
     Servers,
+    /// "Ta signature sur Gmail": what was found, before "La garder".
+    Gmail,
+    /// "Coller du HTML".
+    Html,
 }
 
 /// Where a refusal is said: under what was asked.
@@ -108,6 +142,8 @@ enum Part {
     Step,
     /// The servers tried.
     Servers,
+    /// "Tes adresses".
+    Addresses,
 }
 
 /// The servers as typed in their step, from the account's own.
@@ -121,11 +157,15 @@ struct Servers {
 }
 
 /// What the sheet does once the name typed is taken.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 enum Leave {
     Close,
     SeeWhich,
     Reconnect,
+    /// Another address picked: the sheet stays.
+    Stay,
+    /// A message from this address to the account's own, to check it.
+    Write(String),
 }
 
 pub struct Settings {
@@ -133,6 +173,10 @@ pub struct Settings {
     at: At,
     /// The name as typed, sent at Enter or on leaving.
     name: String,
+    /// "Nom affiché" as typed, sent at Enter or on leaving.
+    display_name: String,
+    /// The signature as typed, sent on leaving.
+    signature: text_editor::Content,
     /// A sender being typed.
     sender: String,
     /// Messages and bytes on disk, as the daemon counts them.
@@ -143,8 +187,8 @@ pub struct Settings {
     folders: Option<Folders>,
     /// The servers being set.
     servers: Servers,
-    /// Leaving once the name is taken.
-    leaving: Option<Leave>,
+    /// Leaving once what was typed is taken: what is left to send.
+    leaving: Option<(Leave, Vec<Setting>)>,
     /// Removing, erasing or reconnecting asked: its answer awaited.
     asking: bool,
     /// The account as it was when its removal or erasing was asked: the
@@ -152,6 +196,10 @@ pub struct Settings {
     /// its answer, a refusal included.
     held: Option<Box<AccountRights>>,
     refusal: Option<(Part, String)>,
+    /// The address's signature with an image or HTML.
+    sig: signature::Sig,
+    /// "Tes adresses", and the one whose name and signature are shown.
+    addresses: addresses::Addresses,
 }
 
 impl Settings {
@@ -169,6 +217,8 @@ impl Settings {
             account: account.clone(),
             at,
             name: rights.name.clone(),
+            display_name: settings.display_name.clone(),
+            signature: text_editor::Content::with_text(&settings.signature),
             sender: String::new(),
             size: None,
             counts: None,
@@ -178,8 +228,15 @@ impl Settings {
             asking: false,
             held: None,
             refusal: None,
+            sig: signature::Sig::new(settings),
+            addresses: addresses::Addresses::new(settings),
         };
-        let effect = Effect::Many(vec![Effect::Ask(Ask::Status), sheet.count(settings)]);
+        let effect = Effect::Many(vec![
+            Effect::Ask(Ask::Status),
+            sheet.count(settings),
+            sheet.sig.read(account),
+            sheet.addresses.read(account, settings),
+        ]);
         Some((sheet, effect))
     }
 
@@ -250,6 +307,16 @@ impl Settings {
         Some(self.folders.as_ref()?.sent.clone())
     }
 
+    /// Where a plain server's drafts live, as its store says: its
+    /// `\Drafts`, or `Some(None)` on this computer. `None` on Gmail, and
+    /// until its gesture session found out.
+    fn drafts_folder(&self, settings: &AccountSettings) -> Option<Option<String>> {
+        if settings.provider == Provider::Gmail {
+            return None;
+        }
+        self.folders.as_ref()?.drafts.clone()
+    }
+
     /// The servers' step is being tried.
     pub fn trying_servers(&self) -> bool {
         self.at == At::Servers && self.servers.trying
@@ -272,7 +339,8 @@ impl Settings {
                     (At::Kept | At::Erase, false) => self.at = At::Settings,
                     _ => {}
                 }
-                self.count(settings)
+                let picked = self.keep_picked(settings);
+                Effect::Many(vec![self.count(settings), picked])
             }
         }
     }
@@ -284,27 +352,91 @@ impl Settings {
         (!name.is_empty() && name != rights.name).then(|| name.to_owned())
     }
 
+    /// "Nom affiché" typed, when it is not the picked address's.
+    fn typed_display_name(&self, settings: &AccountSettings) -> Option<String> {
+        let name = self.display_name.trim();
+        (name != addresses::name_of(settings, self.addresses.picked())).then(|| name.to_owned())
+    }
+
+    /// The signature typed, when it is not the picked address's.
+    fn typed_signature(&self, settings: &AccountSettings) -> Option<String> {
+        if self.sig_is_rich() {
+            return None;
+        }
+        let text = self.signature.text();
+        let typed = text.trim_end_matches('\n');
+        (typed != addresses::signature_of(settings, self.addresses.picked()))
+            .then(|| typed.to_owned())
+    }
+
+    /// The picked address's name and signature as typed and not yet sent:
+    /// the account's own settings, or an alias's in the list.
+    fn typed_fields(&self, settings: &AccountSettings) -> Vec<Setting> {
+        if !self.picks_own(settings) {
+            return self.typed_alias(settings).into_iter().collect();
+        }
+        let mut typed = Vec::new();
+        if let Some(name) = self.typed_display_name(settings) {
+            typed.push(Setting::DisplayName(name));
+        }
+        if let Some(text) = self.typed_signature(settings) {
+            typed.push(Setting::Signature(text));
+        }
+        typed
+    }
+
+    /// What was typed and not yet sent, in the sheet's order.
+    fn typed(&self, ctx: &Ctx<'_>) -> Vec<Setting> {
+        let Some(settings) = self.rights(ctx.accounts).and_then(|r| r.settings.as_ref()) else {
+            return Vec::new();
+        };
+        let mut typed = Vec::new();
+        if let Some(name) = self.typed_name(ctx) {
+            typed.push(Setting::Name(name));
+        }
+        typed.extend(self.typed_fields(settings));
+        typed
+    }
+
+    /// The next of what was typed, or gone as `leave` says when all is
+    /// taken.
+    fn go_on(&mut self, leave: Leave, mut left: Vec<Setting>, ctx: &Ctx<'_>) -> Effect {
+        if left.is_empty() {
+            return self.left(leave, ctx);
+        }
+        let next = left.remove(0);
+        self.leaving = Some((leave, left));
+        self.ask(next)
+    }
+
     fn ask(&self, setting: Setting) -> Effect {
         Effect::Ask(Ask::Setting(self.account.clone(), setting))
     }
 
-    /// Leaving the sheet as `leave` says, the name typed taken first.
+    /// Leaving the sheet as `leave` says, what was typed taken first, one
+    /// setting after the other.
     fn leave(&mut self, leave: Leave, ctx: &Ctx<'_>) -> Effect {
         if self.leaving.is_some() {
             return Effect::None;
         }
-        match self.typed_name(ctx) {
-            Some(name) if self.at == At::Settings => {
-                self.leaving = Some(leave);
-                self.ask(Setting::Name(name))
-            }
-            _ => self.left(leave, ctx),
-        }
+        let typed = if self.at == At::Settings {
+            self.typed(ctx)
+        } else {
+            Vec::new()
+        };
+        self.go_on(leave, typed, ctx)
     }
 
     fn left(&mut self, leave: Leave, ctx: &Ctx<'_>) -> Effect {
         match leave {
             Leave::Close => Effect::Close(None),
+            Leave::Stay => Effect::None,
+            Leave::Write(address) => {
+                match self.rights(ctx.accounts).and_then(|r| r.settings.as_ref()) {
+                    Some(s) => self.verify_open(s, address),
+                    None => Effect::None,
+                }
+            }
             Leave::SeeWhich => Effect::Show(self.account.clone(), Place::SetApart),
             Leave::Reconnect => {
                 let settings = self.rights(ctx.accounts).and_then(|r| r.settings.as_ref());
@@ -350,12 +482,38 @@ impl Settings {
                 Some(name) => self.ask(Setting::Name(name)),
                 None => Effect::None,
             },
+            Msg::DisplayName(name) => {
+                self.display_name = name;
+                Effect::None
+            }
+            Msg::SubmitDisplayName if !self.picks_own(&settings) => {
+                match self.typed_alias(&settings) {
+                    Some(setting) => self.ask(setting),
+                    None => Effect::None,
+                }
+            }
+            Msg::SubmitDisplayName => match self.typed_display_name(&settings) {
+                Some(name) => self.ask(Setting::DisplayName(name)),
+                None => Effect::None,
+            },
+            Msg::PickAddress(_)
+            | Msg::Propose(..)
+            | Msg::DefaultFrom(_)
+            | Msg::AddAddress
+            | Msg::NewAddress(_)
+            | Msg::KeepAddress
+            | Msg::Verify(_) => self.addresses_update(msg, &settings, ctx),
+            Msg::Signature(action) => {
+                self.signature.perform(action);
+                Effect::None
+            }
+            Msg::Sig(msg) => self.sig_update(msg, &settings),
             Msg::Colour(colour) if colour != settings.colour => self.ask(Setting::Colour(colour)),
             Msg::Presence(presence) if presence != settings.presence => {
                 self.ask(Setting::Presence(presence))
             }
             Msg::Read(asked) if asked != read => self.ask(Setting::Read(asked)),
-            Msg::Do(asked) if asked != doing(rights.agents_do) => self.ask(Setting::Do(asked)),
+            Msg::Do(asked) if asked != rights.agents_do => self.ask(Setting::Do(asked)),
             Msg::Secrets(on) => self.ask(Setting::Secrets(on)),
             Msg::Confidential(on) => self.ask(Setting::Confidential(on)),
             Msg::Sender(typed) => {
@@ -466,7 +624,9 @@ impl Settings {
             Msg::Back if !self.asking && !self.trying_servers() => {
                 self.at = match self.at {
                     At::Erase | At::Kept => At::Kept,
-                    At::Remove { .. } | At::Settings | At::Servers => At::Settings,
+                    At::Remove { .. } | At::Settings | At::Servers | At::Gmail | At::Html => {
+                        At::Settings
+                    }
                 };
                 self.refusal = None;
                 Effect::None
@@ -477,6 +637,10 @@ impl Settings {
     }
 
     pub(super) fn answered(&mut self, answer: Answer, ctx: &Ctx<'_>) -> Effect {
+        let answer = match self.sig_answered(answer, ctx.lang) {
+            Ok(effect) => return effect,
+            Err(answer) => *answer,
+        };
         let lang = ctx.lang;
         let said = |problem: &Problem| crate::words::refusal(lang, problem).to_owned();
         match answer {
@@ -508,18 +672,43 @@ impl Settings {
                 self.folders = Some(found);
                 Effect::None
             }
+            Answer::FoundAliases(account, found) if account == self.account => {
+                self.found_aliases(found);
+                Effect::None
+            }
             Answer::Setting(setting, Ok(now)) => {
                 if self.refusal.as_ref().is_some_and(|(p, _)| *p != Part::Step) {
                     self.refusal = None;
                 }
                 let mut effects = Vec::new();
                 match &setting {
-                    Setting::Name(_) => {
-                        if let Some(rights) = &now {
-                            self.name = rights.name.clone();
+                    Setting::Name(_) | Setting::DisplayName(_) | Setting::Signature(_) => {
+                        // As kept: trimmed, the separator left out.
+                        match (&setting, now.as_ref().and_then(|r| r.settings.as_ref())) {
+                            (Setting::Name(_), _) => {
+                                if let Some(rights) = &now {
+                                    self.name = rights.name.clone();
+                                }
+                            }
+                            // Another address picked meanwhile: its own
+                            // fields stay.
+                            (Setting::DisplayName(_), Some(kept)) if self.picks_own(kept) => {
+                                self.display_name = kept.display_name.clone();
+                            }
+                            (Setting::Signature(_), Some(kept)) if self.picks_own(kept) => {
+                                self.signature = text_editor::Content::with_text(&kept.signature);
+                            }
+                            _ => {}
                         }
-                        if let Some(leave) = self.leaving.take() {
-                            effects.push(self.left(leave, ctx));
+                        if let Some((leave, left)) = self.leaving.take() {
+                            effects.push(self.go_on(leave, left, ctx));
+                        }
+                    }
+                    Setting::Addresses(_) => {
+                        let kept = now.as_ref().and_then(|r| r.settings.as_ref());
+                        match self.leaving.take() {
+                            Some((leave, left)) => effects.push(self.go_on(leave, left, ctx)),
+                            None => effects.push(self.addresses_kept(kept, ctx)),
                         }
                     }
                     Setting::Senders(_) => self.sender.clear(),
@@ -540,12 +729,20 @@ impl Settings {
             Answer::Setting(setting, Err(problem)) => {
                 self.leaving = None;
                 let part = match &setting {
-                    Setting::Name(_) | Setting::Colour(_) | Setting::Presence(_) => Part::Account,
+                    Setting::Name(_)
+                    | Setting::DisplayName(_)
+                    | Setting::Signature(_)
+                    | Setting::Colour(_)
+                    | Setting::Presence(_) => Part::Account,
                     Setting::Read(_) => Part::Read,
                     Setting::Do(_) => Part::Do,
                     Setting::Secrets(_) | Setting::Confidential(_) => Part::Apart,
                     Setting::Senders(_) => Part::Senders,
                     Setting::Servers { .. } => Part::Servers,
+                    Setting::Addresses(_) => {
+                        self.addresses_refused();
+                        Part::Addresses
+                    }
                 };
                 let words = match &setting {
                     // In the servers' own words, each named.
@@ -651,22 +848,13 @@ const READS: [(AgentsRead, Text, Text); 3] = [
     ),
 ];
 
-/// What agents may do of an account: each choice, its words. "Aussi
-/// préparer des brouillons" comes with Sprint 7, absent until then.
-const DOES: [(AgentsDo, Text, Text); 2] = [
+/// What agents may do of an account: each choice, its words, ordered as
+/// the rights are (writing.md, section 7: drafts between the two).
+const DOES: [(AgentsDo, Text, Text); 3] = [
     (AgentsDo::Read, words::DO_READ, words::DO_READ_LINE),
+    (AgentsDo::Drafts, words::DO_DRAFTS, words::DO_DRAFTS_LINE),
     (AgentsDo::Tidy, words::DO_TIDY, words::DO_TIDY_LINE),
 ];
-
-/// The choice `agents_do` shows: drafts count as reading only until
-/// Sprint 7 brings them.
-fn doing(agents_do: AgentsDo) -> AgentsDo {
-    if agents_do >= AgentsDo::Tidy {
-        AgentsDo::Tidy
-    } else {
-        AgentsDo::Read
-    }
-}
 
 /// How the account signs in: an app password where the provider asks for
 /// one (Gmail, Fastmail, iCloud), else a password.

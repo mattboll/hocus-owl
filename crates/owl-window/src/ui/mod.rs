@@ -5,6 +5,7 @@
 //! tokens and the account's accent) and gives an `Element`; none draws
 //! by hand what a stock widget draws.
 
+pub mod address_card;
 pub mod anchored;
 pub mod attachment;
 pub mod avatar;
@@ -22,6 +23,8 @@ pub mod empty;
 pub mod facts;
 pub mod field;
 pub mod fold;
+pub mod format_bar;
+pub mod grown;
 pub mod history;
 pub mod icon;
 pub mod line;
@@ -47,6 +50,7 @@ pub mod status_line;
 pub mod strip;
 pub mod suspect;
 pub mod swatches;
+pub mod switch;
 pub mod text;
 pub mod tip;
 pub mod toast;
@@ -54,6 +58,7 @@ pub mod tool_button;
 pub mod virtual_list;
 pub mod wheel;
 
+pub use address_card::address_card;
 pub use anchored::anchored;
 pub use attachment::attachment;
 pub use avatar::avatar;
@@ -68,7 +73,7 @@ pub use composer::composer;
 pub use copy_panel::copy_panel;
 pub use empty::empty;
 pub use facts::{fact, facts};
-pub use field::{field, labelled};
+pub use field::{area, field, labelled};
 pub use fold::{fold_end, fold_head, fold_mail};
 pub use icon::{Icon, icon};
 pub use line::line;
@@ -91,6 +96,7 @@ pub use status_line::status_line;
 pub use strip::strip;
 pub use suspect::suspect;
 pub use swatches::swatches;
+pub use switch::switch;
 pub use text::text;
 pub use tip::{Hint, hint, hinted, tip, tip_below};
 pub use toast::toast;

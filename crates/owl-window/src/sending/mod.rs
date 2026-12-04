@@ -68,6 +68,11 @@ pub struct Draft {
     pub start: String,
     /// Seconds since the epoch.
     pub saved_at: i64,
+    /// Changed here and elsewhere, or gone elsewhere: the row says it.
+    pub state: Option<owl_types::DraftState>,
+    /// The agent that prepared it, while it is the agent's (the user's
+    /// first change makes it his): "brouillon d'un agent".
+    pub agent: Option<String>,
 }
 
 /// An outbox entry still going, as the store keeps it.
@@ -122,6 +127,9 @@ pub struct Bar {
     hold: Duration,
     /// Sent: when, in seconds since the epoch, and when its bar goes.
     sent: Option<(i64, Instant)>,
+    /// Sent from an alias Gmail replaced (richer-writing.md section 3.1):
+    /// the address its copy shows, and the alias.
+    pub rewritten: Option<(String, String)>,
 }
 
 impl Bar {
@@ -141,6 +149,7 @@ impl Bar {
             until: (entry.state == OutboxState::Held).then(|| now + HOLD),
             hold: HOLD,
             sent: None,
+            rewritten: None,
         }
     }
 
@@ -516,6 +525,7 @@ impl Sending {
                 until: Some(now + hold),
                 hold,
                 sent: None,
+                rewritten: None,
             },
         );
     }
@@ -636,6 +646,7 @@ impl Sending {
                     until: None,
                     hold: HOLD,
                     sent: None,
+                    rewritten: None,
                 },
             );
         }
@@ -650,6 +661,12 @@ impl Sending {
             OutboxState::Held => Some(now + bar.hold),
             _ => None,
         };
+        if event.state == OutboxState::Sent
+            && let (Some(from), Some(copy)) = (&event.from, &event.copy_from)
+            && !owl_types::same_identity(from, copy)
+        {
+            bar.rewritten = Some((copy.clone(), from.clone()));
+        }
         if event.state == OutboxState::Sent && bar.sent.is_none() {
             let at = clock.instant(clock.now()).unwrap_or_default();
             bar.sent = Some((at, now + SENT_SHOWN));
@@ -686,6 +703,8 @@ impl Sending {
                         hold_ms: None,
                         sent_copy: bar.as_ref().and_then(|b| b.sent_copy),
                         words: bar.and_then(|b| b.words),
+                        from: None,
+                        copy_from: None,
                     },
                     cx.clock,
                 );
@@ -778,6 +797,13 @@ fn read_kept(reader: &StoreReader) -> Result<Kept, StoreError> {
                 subject: row.subject,
                 start: row.start,
                 saved_at: row.saved_at,
+                state: row.state,
+                agent: match row.origin {
+                    Some(owl_types::Actor::Agent(name)) if !row.edited_by_user => {
+                        Some(name.as_str().to_owned())
+                    }
+                    _ => None,
+                },
             })
         })
         .collect();

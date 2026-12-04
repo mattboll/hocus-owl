@@ -7,7 +7,7 @@ use owl_types::AgentsRead;
 use owl_words::{Lang, account as account_words, number, settings as words, sheet, state};
 
 use super::{
-    At, DOES, Msg, Part, READS, Settings, apart_said, doing, erase_line, kept_said, leaves, on,
+    At, DOES, Msg, Part, READS, Settings, apart_said, erase_line, kept_said, leaves, on,
     on_server_key, sign_in_words,
 };
 use crate::a11y::{Acts, Node, Role, join};
@@ -73,6 +73,7 @@ impl Settings {
             At::Kept => self.kept_described(&said, acts),
             At::Erase => self.erasing_described(&said, acts),
             At::Servers => self.servers_described(&said, acts),
+            At::Gmail | At::Html => self.signature_step_described(&said, acts),
         })
     }
 
@@ -152,6 +153,27 @@ impl Settings {
                 &self.name,
                 false,
             ))
+            .child(self.addresses_described(lang, &around.clock, settings, acts));
+        d = self.with_refused(d, Part::Addresses);
+        d = d
+            .child(button_described(
+                acts,
+                "settings:signature-gmail",
+                words::SIG_FROM_GMAIL.get(lang),
+                gmail.then(|| on(Msg::Sig(super::SigMsg::FromGmail))),
+            ))
+            .child(button_described(
+                acts,
+                "settings:signature-image",
+                words::SIG_IMAGE.get(lang),
+                Some(on(Msg::Sig(super::SigMsg::Image))),
+            ))
+            .child(button_described(
+                acts,
+                "settings:signature-html",
+                words::SIG_HTML.get(lang),
+                Some(on(Msg::Sig(super::SigMsg::Html))),
+            ))
             .child(colours_described(
                 lang,
                 "settings",
@@ -186,7 +208,7 @@ impl Settings {
         d = self.with_refused(d.child(reads), Part::Read);
         if rights.agents_read != AgentsRead::Nothing {
             let mut does = Node::new("settings:do", Role::RadioGroup, words::AGENTS_DO.get(lang));
-            let doing = doing(rights.agents_do);
+            let doing = rights.agents_do;
             for (n, (agents_do, title, line)) in DOES.into_iter().enumerate() {
                 let card = Node::new(
                     format!("settings:do:{n}"),
@@ -211,6 +233,11 @@ impl Settings {
                 Some(None) => words::SENT_NOWHERE.get(lang).to_owned(),
                 None => String::new(),
             };
+            let drafts = match self.drafts_folder(settings) {
+                Some(Some(drafts)) => words::drafts_in(lang, drafts),
+                Some(None) => words::DRAFTS_HERE.get(lang).to_owned(),
+                None => String::new(),
+            };
             d = d.child(Node::new(
                 "settings:archive",
                 Role::Label,
@@ -218,6 +245,7 @@ impl Settings {
                     words::ARCHIVE.get(lang),
                     &words::archive_in(lang, folder),
                     &sent,
+                    &drafts,
                 ]),
             ));
         }
@@ -386,6 +414,29 @@ impl Settings {
                 "settings:keep-servers",
                 words::TRY_AND_KEEP.get(lang),
                 idle(Msg::KeepServers),
+            ))
+    }
+
+    /// "Ta signature sur Gmail", "Coller du HTML".
+    fn signature_step_described(&self, said: &Said<'_>, acts: &mut Acts<Message>) -> Node {
+        let lang = said.lang;
+        let title = if self.at == At::Gmail {
+            words::SIG_GMAIL_TITLE
+        } else {
+            words::SIG_HTML_TITLE
+        };
+        Node::new("settings", Role::Dialog, title.get(lang))
+            .child(button_described(
+                acts,
+                "settings:cancel",
+                sheet::CANCEL.get(lang),
+                Some(on(Msg::Back)),
+            ))
+            .child(button_described(
+                acts,
+                "settings:keep-signature",
+                words::SIG_KEEP.get(lang),
+                Some(on(Msg::Sig(super::SigMsg::Keep))),
             ))
     }
 

@@ -57,7 +57,7 @@ async fn scene() -> Scene {
     let boot = world_boot(&bench, "travail", FR, noting_desktop(&bench, &started));
     let mut w = Driven::boot(&bench, Some(recorder.socket()), boot);
     // The settings sheet whole on the screen.
-    w.size = (1280.0, 1600.0);
+    w.size = (1280.0, 2000.0);
     w.until("Travail's inbox", |w| {
         !w.list().listing().entries.is_empty()
     })
@@ -211,14 +211,27 @@ async fn each_control_asks_its_request_and_shows_the_answer() {
     w.click(words::PLUG_BACK.get(FR));
     w.until("agents back", |w| w.agents_on()).await;
 
-    // Its name, taken as the sheet closes.
+    // Its name, the name its mail shows and its signature, each taken
+    // as the sheet closes, one after the other.
     w.type_into(ids::account_name(), " Ondine");
+    w.type_into(ids::display_name(), "Alex Martin ");
+    w.type_into(ids::signature(), "Alex, Ondine");
     w.click(sheet::CLOSE.get(FR));
-    w.until("named, closed", |w| {
-        !w.sheets().is_open() && rights(w, "travail").name == "Travail Ondine"
+    w.until("named, signed, closed", |w| {
+        let settings = rights(w, "travail").settings.as_ref().unwrap();
+        !w.sheets().is_open()
+            && rights(w, "travail").name == "Travail Ondine"
+            && settings.display_name == "Alex Martin"
+            && settings.signature == "Alex, Ondine"
     })
     .await;
     assert!(w.shows("Régler Travail Ondine"));
+    let config = s.bench.config();
+    assert!(
+        config.contains("display-name = \"Alex Martin\"")
+            && config.contains("signature = \"Alex, Ondine\""),
+        "{config}"
+    );
 
     assert_eq!(
         s.recorder.asked(&ASKED),
@@ -232,6 +245,8 @@ async fn each_control_asks_its_request_and_shows_the_answer() {
             "set_agents_rights",
             "set_agents",
             "set_agents",
+            "set_account",
+            "set_account",
             "set_account",
         ]
     );
@@ -327,6 +342,32 @@ async fn the_do_right_reaches_an_mcp_client_at_its_next_call() {
         Some("not_allowed")
     );
 
+    // Drafts, between the two: an agent prepares one, and still cannot
+    // tidy.
+    w.click(words::DO_DRAFTS.get(FR));
+    w.until("agents may prepare drafts", |w| {
+        rights(w, "travail").agents_do == AgentsDo::Drafts
+    })
+    .await;
+    assert!(s.bench.config().contains("agents-do = \"drafts\""));
+    assert_eq!(
+        agent_cannot_tidy(&secretary, planning).await.as_deref(),
+        Some("not_allowed")
+    );
+    let prepared = secretary
+        .call(owl_link::Request::CreateDraft {
+            account: id("travail"),
+            conversation: None,
+            reply_all: false,
+            to: vec!["sophie@example.com".to_owned()],
+            cc: Vec::new(),
+            subject: Some("Planning".to_owned()),
+            text: "Bonjour Sophie,".to_owned(),
+            attachments: Vec::new(),
+        })
+        .await;
+    assert!(prepared.is_ok(), "{prepared:?}");
+
     // Closed to agents: nothing of what they may do.
     w.click(words::READ_NOTHING.get(FR));
     w.until("closed to agents", |w| {
@@ -337,7 +378,7 @@ async fn the_do_right_reaches_an_mcp_client_at_its_next_call() {
     assert!(!w.shows(words::NEVER.get(FR)));
     assert_eq!(
         s.recorder.requests("set_account").len(),
-        2,
+        3,
         "one request a choice"
     );
     w.click(sheet::CLOSE.get(FR));
@@ -426,4 +467,107 @@ async fn a_kept_copy_stays_readable_and_erasing_waits_for_its_second_step() {
         s.recorder.asked(&["remove_account", "erase_copy"]),
         ["remove_account", "erase_copy", "remove_account"]
     );
+}
+
+/// "Tes adresses" (richer-writing.md section 3; S43): an address at
+/// another provider refused in words, nothing asked; one at Travail's
+/// domain kept to be checked, and the message that checks it opened from
+/// it to Travail's own; its name and signature its own, the account's
+/// untouched; "Proposer" off forgets it.
+#[tokio::test]
+async fn the_account_s_addresses_are_typed_checked_and_signed() {
+    use std::sync::Arc;
+
+    use iced::widget::text_editor::{Action, Edit};
+    use owl_config::AddressState;
+    use owl_window::composer::Line;
+
+    let mut s = scene().await;
+    let w = &mut s.w;
+    let sheet = |m: settings::Msg| Message::Sheet(Msg::Settings(m));
+    let travail = rights(&w.window, "travail").settings.clone().unwrap();
+    let aliases = |w: &owl_window::Window| {
+        rights(w, "travail")
+            .settings
+            .as_ref()
+            .unwrap()
+            .addresses
+            .clone()
+    };
+    open_settings(w, "travail").await;
+    assert!(w.shows(words::ADDRESSES.get(FR)));
+
+    // At another domain Gmail never sent from: refused as typed, in
+    // words (a Workspace's other domains, #195); nothing asked.
+    w.click(words::ADDRESS_ADD.get(FR));
+    w.update(sheet(settings::Msg::NewAddress(
+        "devis@autre.example".to_owned(),
+    )));
+    w.update(sheet(settings::Msg::KeepAddress));
+    let refusal = w
+        .window
+        .sheets()
+        .settings()
+        .and_then(|s| s.refusal())
+        .unwrap_or_default()
+        .to_owned();
+    assert!(
+        refusal.contains("@ondine.example") && refusal.contains("Gmail a déjà envoyé un mail"),
+        "{refusal}"
+    );
+    assert!(s.recorder.asked(&["set_account"]).is_empty());
+
+    // At Travail's domain: kept to be checked, then the message from it.
+    let factures = "factures@ondine.example";
+    w.update(sheet(settings::Msg::NewAddress(factures.to_owned())));
+    w.click(words::ADDRESS_VERIFY.get(FR));
+    w.until("the message that checks factures@", |w| {
+        w.composer()
+            .draft()
+            .is_some_and(|d| d.from.address == factures)
+    })
+    .await;
+    assert!(at(&w.window).is_none(), "the sheet closed");
+    let to = w
+        .window
+        .composer()
+        .draft()
+        .unwrap()
+        .recipients(Line::To)
+        .to_vec();
+    assert!(to.iter().any(|p| p.address == TRAVAIL), "{to:?}");
+    let kept = aliases(&w.window);
+    assert_eq!(kept.len(), 1);
+    assert_eq!(kept[0].state, AddressState::Checking);
+
+    // Its own name and signature, the account's left as they were.
+    open_settings(w, "travail").await;
+    w.update(sheet(settings::Msg::PickAddress(factures.to_owned())));
+    assert!(w.shows(&words::sig_of(FR, factures)));
+    assert!(w.shows(&words::sig_same_as(FR, TRAVAIL)));
+    w.update(sheet(settings::Msg::DisplayName(
+        "Ondine, facturation".to_owned(),
+    )));
+    w.update(sheet(settings::Msg::Signature(Action::SelectAll)));
+    w.update(sheet(settings::Msg::Signature(Action::Edit(Edit::Paste(
+        Arc::new("Ondine, facturation\n01 23 45 67 89".to_owned()),
+    )))));
+    // Another address picked: what was typed for factures@ is kept.
+    w.update(sheet(settings::Msg::PickAddress(TRAVAIL.to_owned())));
+    w.until("factures@'s name and signature kept", |w| {
+        aliases(w).first().is_some_and(|a| {
+            a.name == "Ondine, facturation" && a.signature == "Ondine, facturation\n01 23 45 67 89"
+        })
+    })
+    .await;
+    let now = rights(&w.window, "travail").settings.clone().unwrap();
+    assert_eq!(
+        (now.display_name, now.signature),
+        (travail.display_name, travail.signature)
+    );
+
+    // "Proposer" off: forgotten.
+    w.update(sheet(settings::Msg::Propose(factures.to_owned(), false)));
+    w.until("factures@ forgotten", |w| aliases(w).is_empty())
+        .await;
 }

@@ -61,7 +61,7 @@ pub struct Allowed {
 pub type Settings = Box<dyn Fn() -> Allowed + Send>;
 
 /// [`Settings`] read inside the record's transaction.
-struct Now<'a>(&'a Settings);
+pub(crate) struct Now<'a>(pub(crate) &'a Settings);
 
 impl CurrentRights for Now<'_> {
     fn with<T>(&self, f: impl FnOnce(&Rights<'_>) -> T) -> T {
@@ -822,7 +822,11 @@ impl Changed<'_> {
         for id in drafts {
             match store.draft(id) {
                 Ok(Some(draft)) => {
-                    let event = draft_event(self.account, &draft);
+                    let server = store.draft_server(id).unwrap_or_else(|e| {
+                        tracing::error!(draft = id.0, error = %e, "reading a draft's server side");
+                        None
+                    });
+                    let event = draft_event(self.account, &draft, server.unwrap_or_default());
                     if told.drafts.news(id, &event) {
                         let _ = self.events.send(Event::Draft(Box::new(event)));
                     }
@@ -847,15 +851,24 @@ impl Changed<'_> {
 }
 
 /// A draft as its `draft` event says it.
-fn draft_event(account: &AccountId, draft: &owl_store::Draft) -> DraftEvent {
+fn draft_event(
+    account: &AccountId,
+    draft: &owl_store::Draft,
+    server: owl_store::DraftServer,
+) -> DraftEvent {
     DraftEvent {
         account: account.clone(),
         draft: draft.id.0,
         state: draft.state,
         saved_at: crate::reading::utc(draft.saved_at),
-        on_server_at: draft.uploaded_at.map(crate::reading::utc),
-        base_changed: draft.changed_since_base,
         words: None,
+        kept_here: server.kept_here.map(|why| match why {
+            owl_store::KeptHere::Quota => owl_link::KeptHere::Quota,
+            owl_store::KeptHere::Day => owl_link::KeptHere::Day,
+        }),
+        elsewhere_at: server
+            .elsewhere
+            .map(|other| crate::reading::utc(other.saved_at)),
     }
 }
 
@@ -869,6 +882,8 @@ fn outbox_event(account: &AccountId, entry: &owl_store::OutboxEntry) -> OutboxEv
         hold_ms: (entry.state == OutboxState::Held).then(crate::drafts::hold_ms),
         words: entry.words.clone(),
         sent_copy: Some(entry.sent_copy),
+        from: Some(entry.from.clone()),
+        copy_from: entry.copy_from.clone(),
     }
 }
 
@@ -886,6 +901,7 @@ fn gesture_event(account: &AccountId, record: &Record) -> GestureEvent {
         moot: count(TargetState::Moot),
         refused: count(TargetState::Refused),
         words: record.words.clone(),
+        draft: record.draft.map(|d| d.0),
     }
 }
 

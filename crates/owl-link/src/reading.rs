@@ -168,6 +168,10 @@ pub struct ConversationAnswer {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub words: Option<String>,
     pub messages: Vec<MessageAnswer>,
+    /// The conversation's drafts, on its first page (writing.md, section
+    /// 7): agents read the user's under their read right.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub drafts: Vec<crate::ConversationDraft>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub next_cursor: Option<String>,
 }

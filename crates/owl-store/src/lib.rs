@@ -19,6 +19,7 @@ mod keeping;
 mod ledger;
 mod lists;
 mod notify;
+mod people;
 mod prune;
 mod query;
 mod read;
@@ -26,6 +27,7 @@ mod reader;
 mod reading;
 mod rescan;
 pub mod schema;
+mod signatures;
 mod store;
 mod threads;
 
@@ -37,9 +39,11 @@ pub use copy::{
     WantedAt,
 };
 pub use drafts::{
-    Base, Draft, DraftAttachment, DraftAttachmentId, DraftCreated, DraftError, DraftFields,
-    DraftRecorded, DraftRef, DraftRow, DraftVersion, MAX_TEXT, NewDraft, NewSend, NewVersion,
-    OutboxEntry, OutboxMoved, ServerLimits, StuckSend, StuckSends, Unsent,
+    BIG, BIG_EVERY, Base, CutOff, DAY_BYTES, Draft, DraftAttachment, DraftAttachmentId,
+    DraftCreated, DraftError, DraftFields, DraftRecorded, DraftRef, DraftRow, DraftServer,
+    DraftVersion, Elsewhere, Gone, IDLE, Keep, KeptHere, Lineage, MAX_TEXT, NewDraft, NewSend,
+    NewVersion, OtherVersion, OutboxEntry, OutboxMoved, STOPPED, ServerLimits, ServerVersion,
+    StuckSend, StuckSends, Unsent, Upload,
 };
 pub use error::{OpenError, PutError, ReadError, StoreError};
 pub use faults::Step;
@@ -60,6 +64,7 @@ pub use lists::{
 };
 pub use notify::{NOTIFY_WITHIN, Telling, ToTell};
 pub use owl_types::{ConversationId, ThreadId};
+pub use people::{Correspondent, SentFrom, suggestions};
 pub use prune::{
     KEEP_ASKED, KEEP_FETCHES, KEEP_SENT_BYTES, PruneAt, PruneCursor, PruneStep, Pruned, STEP_ROWS,
 };
@@ -71,6 +76,7 @@ pub use reading::{
     MAX_ATTACHMENTS, MessageRead, Person, Summary,
 };
 pub use rescan::{RescanAt, RescanPage, ToRecheck};
+pub use signatures::{KeptSignature, SIGNATURE_HTML, read_signature, signature_dir};
 pub use store::{
     Address, AddressRole, AttachmentId, Checked, Content, DEFAULT_RESERVE, DateSource, Fetch,
     NewAttachment, NewMessage, Options, Parsed, Pause, PendingAttachment, Put, Recovered,

@@ -11,10 +11,10 @@
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
-use anyrender::{PaintScene as _, render_to_buffer};
+use anyrender::{AntiAliasing, PaintScene as _, render_to_buffer};
 use anyrender_vello_cpu::VelloCpuImageRenderer;
 use base64::Engine as _;
-use blitz_dom::{BaseDocument, DocumentConfig, FontContext, Point};
+use blitz_dom::{BaseDocument, CopyStyleGetters as _, DocumentConfig, FontContext, Point};
 use blitz_html::HtmlDocument;
 use blitz_paint::paint_scene;
 use blitz_traits::net::{Bytes, NetHandler, NetProvider, Request};
@@ -90,6 +90,8 @@ pub struct Doc {
     pointer: Pointer,
     /// The selection's vertical extent, logical pixels.
     selected: Option<(f32, f32)>,
+    /// The boxes holding visible text and their border boxes, CSS pixels.
+    text_boxes: Vec<(NodeId, Rect)>,
     /// The tiles the window was sent, by index.
     sent: BTreeSet<u32>,
 }
@@ -255,6 +257,14 @@ impl Doc {
             Source::Generated => Numbering::Marked,
         };
         let inspection = inspect(&html, numbering, zoom, tree_id);
+        let text_boxes = inspection
+            .text_roots
+            .iter()
+            .filter_map(|&id| {
+                let r = html.get_client_bounding_rect(id)?;
+                Some((id, Rect::new(r.x, r.y, r.x + r.width, r.y + r.height)))
+            })
+            .collect();
         let doc = Doc {
             id,
             html,
@@ -269,6 +279,7 @@ impl Doc {
             hover: None,
             pointer: Pointer::Up,
             selected: None,
+            text_boxes,
             sent: BTreeSet::new(),
         };
         (doc, inspection)
@@ -331,11 +342,19 @@ impl Doc {
                     background,
                     None,
                     &Rect::new(0.0, 0.0, f64::from(w_dev), f64::from(h_dev)),
+                    AntiAliasing::Enabled,
                 );
                 paint_scene(scene, doc, dpr, w_dev, h_dev, 0, 0);
                 let stroke = Stroke::new(2.0 * f64::from(scale));
                 for r in &ring {
-                    scene.stroke(&stroke, Affine::IDENTITY, FOCUS, None, r);
+                    scene.stroke(
+                        &stroke,
+                        Affine::IDENTITY,
+                        FOCUS,
+                        None,
+                        r,
+                        AntiAliasing::Enabled,
+                    );
                 }
             },
             w_dev,
@@ -403,13 +422,40 @@ impl Doc {
         }
     }
 
+    /// The place in the text under a point, in logical pixels; off the
+    /// text (a margin, a cell's padding, between paragraphs), the nearest
+    /// place in the nearest box of visible text, as a browser does: a drag
+    /// begun beside the words selects them.
+    fn text_at(&self, x: f32, y: f32) -> Option<(NodeId, usize)> {
+        let (x, y) = (x / self.zoom, y / self.zoom);
+        if let Some(found) = self.html.find_text_position(x, y) {
+            return Some(found);
+        }
+        let away = |r: &Rect| {
+            let (px, py) = (f64::from(x), f64::from(y));
+            let dx = (r.x0 - px).max(px - r.x1).max(0.0);
+            let dy = (r.y0 - py).max(py - r.y1).max(0.0);
+            dx * dx + dy * dy
+        };
+        let (id, r) = self
+            .text_boxes
+            .iter()
+            .min_by(|a, b| away(&a.1).total_cmp(&away(&b.1)))?;
+        let node = self.html.get_node(*id)?;
+        // Lines are measured from the content box.
+        let layout = node.final_layout();
+        let left = r.x0 as f32 + layout.border.left + layout.padding.left;
+        let top = r.y0 as f32 + layout.border.top + layout.padding.top;
+        let offset = node.text_offset_at_point(x - left, y - top)?;
+        Some((*id, offset))
+    }
+
     /// Selects from the press to the pointer, and repaints what changed.
     fn select(&mut self, from: (f32, f32), to: (f32, f32)) -> Vec<protocol::Tile> {
-        let (z, doc) = (self.zoom, &mut self.html);
-        let anchor = doc.find_text_position(from.0 / z, from.1 / z);
-        let focus = doc.find_text_position(to.0 / z, to.1 / z);
+        let anchor = self.text_at(from.0, from.1);
+        let focus = self.text_at(to.0, to.1);
         if let (Some((an, ao)), Some((fnode, fo))) = (anchor, focus) {
-            doc.set_text_selection(an, ao, fnode, fo);
+            self.html.set_text_selection(an, ao, fnode, fo);
         }
         let now = self.selection_extent();
         let changed = Self::union(self.selected, now);

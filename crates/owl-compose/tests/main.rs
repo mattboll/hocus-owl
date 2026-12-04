@@ -9,3 +9,5 @@ mod mailto;
 mod quote;
 mod read_back;
 mod reply;
+mod rich;
+mod signature;

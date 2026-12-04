@@ -215,6 +215,7 @@ impl List {
                 offset: viewport.absolute_offset().y,
                 height: viewport.bounds().height,
             },
+            self.motion.still,
         );
         let body = sensor(body)
             .on_show(Message::Resized)
@@ -474,7 +475,10 @@ impl List {
             Some(draft) => r
                 .chip_pressed(
                     chip::Kind::Draft,
-                    words::DRAFT.get(cx.lang),
+                    match draft.agent {
+                        Some(_) => words::AGENT_DRAFT.get(cx.lang),
+                        None => words::DRAFT.get(cx.lang),
+                    },
                     Message::OpenDraft {
                         draft: draft.id,
                         conversation: row.conversation,

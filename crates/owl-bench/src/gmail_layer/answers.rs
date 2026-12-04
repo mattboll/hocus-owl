@@ -38,6 +38,7 @@ pub(super) fn rewrite(
                 Pending::Unselect if ok => session.selected = None,
                 Pending::Enable { announced: false } => before = line("* ENABLED UTF8=ACCEPT"),
                 Pending::Replace(words) => return Some(words),
+                Pending::Resync => return None,
                 Pending::Fetch(_, back) | Pending::Move(back) => {
                     answer = named_back(&answer, &back).unwrap_or(answer);
                 }
@@ -82,6 +83,9 @@ pub(super) fn rewrite(
             };
             Some(capabilities(without_labels(answer, "[PERMANENTFLAGS (")))
         }
+        // A message that left All Mail while Dovecot read it: Gmail keeps
+        // the UID, so this never comes from Gmail (#189).
+        (number, "FETCH") if number.parse::<u32>().is_ok() && expunged_meanwhile(&answer) => None,
         (number, "FETCH") if number.parse::<u32>().is_ok() => {
             let (ask, back) = session
                 .pending
@@ -95,6 +99,22 @@ pub(super) fn rewrite(
         }
         _ => Some(capabilities(answer)),
     }
+}
+
+/// Dovecot's answer for a message expunged while a `FETCH` read it, as All
+/// Mail's virtual mailbox gives it when a move takes the message out of
+/// INBOX or into it: an empty `X-GUID`, with an empty date, size and
+/// header (`X-GUID  X-MAILBOX Archive … BODY[…] NIL`). Passed on, it is an
+/// answer no IMAP parser reads; left out, the client hears the `EXPUNGE`
+/// and the new UID's `EXISTS` that follow it, as a server that leaves an
+/// expunged message out of a `FETCH` says it.
+pub(super) fn expunged_meanwhile(answer: &[u8]) -> bool {
+    const GUID: &[u8] = b" X-GUID ";
+    answer
+        .windows(GUID.len())
+        .position(|w| w.eq_ignore_ascii_case(GUID))
+        .and_then(|at| answer.get(at + GUID.len()))
+        .is_some_and(|next| matches!(next, b' ' | b')'))
 }
 
 /// Gmail's `APPENDLIMIT`, as it announces it after login (spike 6).

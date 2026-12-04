@@ -548,7 +548,10 @@ impl Session<'_> {
                     layer,
                     doveadm,
                     dovecot,
-                } => crate::gmail_layer::file(layer, doveadm, *dovecot, "Sent", &bytes, "\\Seen"),
+                } => {
+                    let filed = self.shared.as_gmail_files(bytes.clone());
+                    crate::gmail_layer::file(layer, doveadm, *dovecot, "Sent", &filed, "\\Seen")
+                }
                 Filing::Plain { doveadm } => doveadm
                     .save("Sent", &bytes)
                     .and_then(|uid| doveadm.flag("Sent", uid, "\\Seen").map(|()| uid)),

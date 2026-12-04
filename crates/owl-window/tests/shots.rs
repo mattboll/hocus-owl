@@ -1115,7 +1115,8 @@ mod sheets {
 mod settings {
     //! An account's settings (window-reading.md, section 9): the sheet in
     //! each agents' reading, the set-apart part with its senders, its
-    //! counts and "Voir lesquelles", a refusal, the agents cut off;
+    //! counts and "Voir lesquelles", a refusal, the agents cut off; the
+    //! name and the signature its mail carries;
     //! removing, its copy kept or erased, at Gmail and at a server; a kept
     //! copy's own sheet and its erasing. The daemon's answers are the
     //! test's own.
@@ -1253,6 +1254,17 @@ mod settings {
                 );
                 shot("sender-refused", &w);
 
+                // The name and the signature Travail's mail carries.
+                let mut w = window(lang, scheme, true);
+                told(&mut w, true, |a| {
+                    let settings = of(a, "travail").settings.as_mut().unwrap();
+                    settings.display_name = "Alex Martin".to_owned();
+                    settings.signature =
+                        "Alex Martin\nOndine · direction technique\n06 00 00 00 00".to_owned();
+                });
+                open(&mut w, "travail");
+                shot("name-signature", &w);
+
                 // Everything; nothing (a new account's), the agents cut.
                 let mut w = window(lang, scheme, true);
                 told(&mut w, true, |a| {
@@ -1273,6 +1285,33 @@ mod settings {
                 });
                 open(&mut w, "travail");
                 shot("do-tidy", &w);
+                // Agents may prepare drafts in Travail.
+                let mut w = window(lang, scheme, true);
+                told(&mut w, true, |a| {
+                    of(a, "travail").agents_do = owl_types::AgentsDo::Drafts;
+                });
+                open(&mut w, "travail");
+                shot("do-drafts", &w);
+                // Léo: where its drafts live, on its server or here.
+                for (name, drafts) in [
+                    ("server-drafts", Some(Some("Drafts".to_owned()))),
+                    ("server-drafts-here", Some(None)),
+                ] {
+                    let mut w = window(lang, scheme, true);
+                    open(&mut w, "leo");
+                    answer(
+                        &mut w,
+                        Answer::Folders(
+                            id("leo"),
+                            owl_window::sheets::Folders {
+                                archive: Some("Archive".to_owned()),
+                                sent: Some("Sent".to_owned()),
+                                drafts,
+                            },
+                        ),
+                    );
+                    shot(name, &w);
+                }
                 // Léo, on its school's server: where Ranger puts its mail.
                 let mut w = window(lang, scheme, true);
                 open(&mut w, "leo");
@@ -1304,6 +1343,96 @@ mod settings {
                 shot("kept", &w);
                 sheet(&mut w, Msg::Settings(settings::Msg::Erase));
                 shot("kept-erase", &w);
+            }
+        }
+    }
+
+    /// Travail's addresses (richer-writing.md section 3), beside the
+    /// mockup's "Au Sprint 10", scenario 43, "Les adresses de Travail":
+    /// contact@ found in Envoyés and offered, factures@ typed and offered,
+    /// projets@ found and not; then factures@ picked, its name and its own
+    /// signature; an address at another provider refused as typed.
+    #[test]
+    #[ignore = "the maintainer's screenshots: OWL_SHOTS=<folder> … --run-ignored only"]
+    fn the_account_s_addresses() {
+        use owl_config::{AddressState, SendAddress};
+        use owl_store::SentFrom;
+
+        let dir = shots();
+        let alias = |address: &str, name: &str, signature: &str| SendAddress {
+            address: address.to_owned(),
+            name: name.to_owned(),
+            signature: signature.to_owned(),
+            default: false,
+            state: AddressState::Offered,
+        };
+        let found = vec![
+            SentFrom {
+                address: "contact@ondine.example".to_owned(),
+                name: Some("Ondine, studio web".to_owned()),
+                count: 412,
+                newest: 1_795_797_600,
+            },
+            SentFrom {
+                address: "projets@ondine.example".to_owned(),
+                name: Some("Alex Martin".to_owned()),
+                count: 3,
+                newest: 1_710_410_400,
+            },
+        ];
+        for scheme in [Scheme::Light, Scheme::Dark] {
+            for lang in Lang::ALL {
+                let suffix = format!("{}-{}", scheme_name(scheme), lang.code());
+                let shot = |name: &str, window: &Window| {
+                    shoot(
+                        &dir,
+                        &format!("settings-{name}-{suffix}"),
+                        SIZE,
+                        window.look(),
+                        window.view(),
+                    );
+                };
+                let mut w = window(lang, scheme, true);
+                told(&mut w, true, |a| {
+                    let settings = of(a, "travail").settings.as_mut().unwrap();
+                    settings.display_name = "Alex Martin".to_owned();
+                    settings.signature =
+                        "Alex Martin\nOndine · direction technique\n06 00 00 00 00".to_owned();
+                    settings.addresses = vec![
+                        alias("contact@ondine.example", "Ondine, studio web", ""),
+                        alias(
+                            "factures@ondine.example",
+                            "Ondine, facturation",
+                            "Ondine, facturation\nfactures@ondine.example · 02 40 00 00 00",
+                        ),
+                    ];
+                });
+                open(&mut w, "travail");
+                answer(&mut w, Answer::FoundAliases(id("travail"), found.clone()));
+                shot("addresses", &w);
+
+                sheet(
+                    &mut w,
+                    Msg::Settings(settings::Msg::PickAddress(
+                        "factures@ondine.example".to_owned(),
+                    )),
+                );
+                shot("address-signature", &w);
+                sheet(
+                    &mut w,
+                    Msg::Settings(settings::Msg::PickAddress(
+                        "contact@ondine.example".to_owned(),
+                    )),
+                );
+                shot("address-same-signature", &w);
+
+                sheet(&mut w, Msg::Settings(settings::Msg::AddAddress));
+                sheet(
+                    &mut w,
+                    Msg::Settings(settings::Msg::NewAddress("devis@autre.example".to_owned())),
+                );
+                sheet(&mut w, Msg::Settings(settings::Msg::KeepAddress));
+                shot("address-refused", &w);
             }
         }
     }
@@ -2876,6 +3005,133 @@ async fn the_composer() {
     }
 }
 
+/// The composer's deferred parts (writing.md, sections 3 and 5), beside
+/// the mockup's "Au Sprint 7" (its `.c-left` line; the question is not
+/// drawn there): a reply to all saying why it goes where it goes (an
+/// address of the other account left out, a Reply-To), one where the user
+/// was in blind copy, and the attachment check's question over the foot.
+#[tokio::test]
+#[ignore = "the maintainer's screenshots: OWL_SHOTS=<folder> … --run-ignored only"]
+async fn the_composer_s_checks() {
+    use std::time::Duration;
+
+    use owl_link::DraftFieldsLine;
+    use owl_types::{DraftMode, ReplyWhy};
+    use owl_window::composer::{Msg, Open};
+    use owl_window::list::{self, Spot};
+
+    use crate::common::{linked_in, new_draft};
+    use crate::composer::{Pump, conversation_of, mail, person, reply_all};
+
+    let dir = shots();
+    for scheme in [Scheme::Light, Scheme::Dark] {
+        for lang in Lang::ALL {
+            let suffix = format!("{}-{}", scheme_name(scheme), lang.code());
+            let bench = Bench::new();
+            bench.configure_world();
+            let ids = bench.seed_world("travail", "alex.martin@ondine.example");
+            let names: Vec<(String, owl_types::LocalId)> =
+                owl_bench::fixture_messages("world/travail")
+                    .iter()
+                    .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
+                    .zip(ids)
+                    .collect();
+            let (mut window, fake, _link) = linked_in(
+                &bench,
+                lang,
+                scheme,
+                owl_window::desktop::Desktop::none(),
+                vec![(id("travail"), up_to_date())],
+                owl_window::clock::Clock::mockup(),
+            )
+            .await;
+            let mut pump = Pump::new();
+            let look = window.look();
+            let quiet = Duration::from_millis(300);
+            let lenoir = mail(&names, "inbox-01-");
+            let conversation = conversation_of(&window, lenoir).await;
+            pump.send(
+                &mut window,
+                Message::List(list::Message::Press(Spot::Conversation(conversation))),
+            );
+            pump.settle(&mut window, quiet).await;
+
+            for (name, why) in [
+                (
+                    "why",
+                    vec![
+                        ReplyWhy::ReplyTo {
+                            name: "Gérard Lenoir".to_owned(),
+                        },
+                        ReplyWhy::Removed {
+                            address: "alex.martin@perso.example".to_owned(),
+                        },
+                    ],
+                ),
+                (
+                    "bcc",
+                    vec![ReplyWhy::Bcc {
+                        to: "Gérard Lenoir".to_owned(),
+                    }],
+                ),
+            ] {
+                let mut answer = reply_all(conversation, lenoir);
+                if name == "bcc" {
+                    answer.fields.cc.clear();
+                }
+                answer.why = why;
+                fake.open_as(answer);
+                pump.send(
+                    &mut window,
+                    Message::Composer(Msg::Open(Open::reply_all(
+                        id("travail"),
+                        conversation,
+                        Some(lenoir),
+                    ))),
+                );
+                pump.settle(&mut window, quiet).await;
+                shoot(
+                    &dir,
+                    &format!("composer-{name}-{suffix}"),
+                    (1280.0, 800.0),
+                    look,
+                    window.view(),
+                );
+            }
+
+            // A new message that speaks of a file and has none: Envoyer
+            // asks.
+            fake.open_as(owl_link::DraftAnswer {
+                fields: DraftFieldsLine {
+                    to: vec![person("Claire Dumas", "claire.dumas@ondine.example")],
+                    subject: say(lang, "Rapport hebdo", "Weekly report"),
+                    text: say(
+                        lang,
+                        "Bonjour Claire,\n\nLe rapport de la semaine est en PJ.\n\nAlex",
+                        "Hello Claire,\n\nThe week's report is attached.\n\nAlex",
+                    ),
+                    ..DraftFieldsLine::default()
+                },
+                ..new_draft(DraftMode::New)
+            });
+            pump.send(
+                &mut window,
+                Message::Composer(Msg::Open(Open::new(id("travail")))),
+            );
+            pump.settle(&mut window, quiet).await;
+            pump.send(&mut window, Message::Composer(Msg::Send));
+            pump.settle(&mut window, quiet).await;
+            shoot(
+                &dir,
+                &format!("composer-ask-{suffix}"),
+                (1280.0, 800.0),
+                look,
+                window.view(),
+            );
+        }
+    }
+}
+
 /// Writing's places (writing.md, sections 6 and 8), beside the mockup's
 /// "Au Sprint 7" (scenarios 17, 19, 20 and 34): Brouillons with a new
 /// message and a reply; the reader's Répondre, À tous, Transférer and
@@ -2972,6 +3228,8 @@ async fn the_places_of_writing() {
                         hold_ms: (state == OutboxState::Held).then_some(10_000),
                         words: words.map(str::to_owned),
                         sent_copy: None,
+                        from: None,
+                        copy_from: None,
                     },
                 )))))
             };
@@ -3029,6 +3287,93 @@ async fn the_places_of_writing() {
             pump.send(&mut window, moved(OutboxState::Sent, None));
             pump.settle(&mut window, quiet).await;
             shot(&window, "bar-sent");
+        }
+    }
+}
+
+/// Agents' drafts and the recipients' suggestions (writing.md, sections
+/// 2, 7, 8 and 10; the mockup's "Au Sprint 7"): an agent's draft toasted
+/// over its row's chip, in Brouillons, opened with its first line, then
+/// changed by the user; a new message's À offering the people written to.
+#[tokio::test]
+#[ignore = "the maintainer's screenshots: OWL_SHOTS=<folder> … --run-ignored only"]
+async fn agents_drafts_and_suggestions() {
+    use std::time::Duration;
+
+    use owl_window::composer::{Line, Msg, Open};
+    use owl_window::list::Place;
+
+    use crate::composer::Pump;
+    use crate::writing::with_agent_draft;
+
+    let dir = shots();
+    for scheme in [Scheme::Light, Scheme::Dark] {
+        for lang in Lang::ALL {
+            let suffix = format!("{}-{}", scheme_name(scheme), lang.code());
+            let bench = Bench::new();
+            let (mut window, fake, _link, draft, conversation, told) =
+                with_agent_draft(&bench, lang, scheme).await;
+            let mut pump = Pump::new();
+            let look = window.look();
+            let quiet = Duration::from_millis(300);
+            pump.settle(&mut window, quiet).await;
+            let shot = |window: &Window, name: &str| {
+                shoot(
+                    &dir,
+                    &format!("agents-{name}-{suffix}"),
+                    (1280.0, 800.0),
+                    look,
+                    window.view(),
+                );
+            };
+            pump.send(&mut window, told);
+            pump.settle(&mut window, quiet).await;
+            shot(&window, "toast");
+
+            pump.send(&mut window, Message::Show(Place::Drafts));
+            pump.settle(&mut window, quiet).await;
+            shot(&window, "drafts");
+
+            pump.send(
+                &mut window,
+                Message::Sending(owl_window::sending::Msg::OpenDraft {
+                    account: id("travail"),
+                    draft,
+                    conversation: Some(conversation),
+                }),
+            );
+            pump.settle(&mut window, quiet).await;
+            shot(&window, "composer");
+            pump.send(
+                &mut window,
+                Message::Composer(Msg::Subject(
+                    "Re: Devis pour la refonte du portail client (v3)".to_owned(),
+                )),
+            );
+            pump.settle(&mut window, quiet).await;
+            shot(&window, "composer-edited");
+            pump.send(&mut window, Message::Composer(Msg::Close));
+            pump.settle(&mut window, quiet).await;
+
+            // A draft of its own (the fake's first id is the agent's).
+            let mut new = crate::common::new_draft(owl_types::DraftMode::New);
+            new.draft = 999;
+            fake.open_as(new);
+            pump.send(
+                &mut window,
+                Message::Composer(Msg::Open(Open::new(id("travail")))),
+            );
+            pump.settle(&mut window, quiet).await;
+            // Typed a letter at a time, as a hand does (two at once are a
+            // paste).
+            for typed in ["l", "le"] {
+                pump.send(
+                    &mut window,
+                    Message::Composer(Msg::Typed(Line::To, typed.to_owned())),
+                );
+            }
+            pump.settle(&mut window, quiet).await;
+            shot(&window, "suggestions");
         }
     }
 }
@@ -3133,6 +3478,8 @@ async fn what_a_notification_opens() {
                         state: OutboxState::Rejected,
                         hold_ms: None,
                         sent_copy: None,
+                        from: None,
+                        copy_from: None,
                         words: Some(
                             "550 5.1.1 The email account that you tried to reach does not exist."
                                 .to_owned(),
@@ -3557,6 +3904,7 @@ mod opening {
                 Folders {
                     archive: Some("Archive".to_owned()),
                     sent: Some("Sent".to_owned()),
+                    drafts: Some(Some("Drafts".to_owned())),
                 },
             ),
         );
@@ -3773,6 +4121,8 @@ async fn the_outbox_on_a_plain_server() {
                         hold_ms: None,
                         words: words.map(str::to_owned),
                         sent_copy: Some(copy),
+                        from: None,
+                        copy_from: None,
                     },
                 )))))
             };
@@ -3818,6 +4168,619 @@ async fn the_outbox_on_a_plain_server() {
             );
             pump.settle(&mut window, quiet).await;
             shot(&window, "bar-no-tls");
+        }
+    }
+}
+
+/// A draft and the server's Drafts (writing.md, section 4), beside the
+/// mockup's "Au Sprint 7": the conflict sheet (changed here and on the
+/// phone), "supprimé ou envoyé ailleurs" over the foot, and the foot's
+/// "Gardé ici" when Gmail is full.
+#[tokio::test]
+#[ignore = "the maintainer's screenshots: OWL_SHOTS=<folder> … --run-ignored only"]
+async fn drafts_on_the_server() {
+    use std::time::Duration;
+
+    use owl_link::DraftFieldsLine;
+    use owl_store::{DraftFields, DraftServer, KeptHere, OtherVersion};
+    use owl_types::{DraftMode, DraftState};
+    use owl_window::composer::{Msg, Open};
+
+    use crate::common::{linked_in, new_draft};
+    use crate::composer::{Pump, person};
+
+    let at = |rfc: &str| {
+        chrono::DateTime::parse_from_rfc3339(rfc)
+            .unwrap()
+            .timestamp()
+    };
+    let dir = shots();
+    for scheme in [Scheme::Light, Scheme::Dark] {
+        for lang in Lang::ALL {
+            let suffix = format!("{}-{}", scheme_name(scheme), lang.code());
+            let bench = Bench::new();
+            bench.configure_world();
+            bench.seed_world("travail", "alex.martin@ondine.example");
+            let (mut window, fake, _link) = linked_in(
+                &bench,
+                lang,
+                scheme,
+                owl_window::desktop::Desktop::none(),
+                vec![(id("travail"), up_to_date())],
+                owl_window::clock::Clock::mockup(),
+            )
+            .await;
+            let mut pump = Pump::new();
+            let look = window.look();
+            let quiet = Duration::from_millis(300);
+            let mine = say(
+                lang,
+                "Bonjour à tous,\n\nLe point de la semaine :\n– La refonte du site part en recette lundi.\n– Les maquettes de l'appli sont validées.\n\nÀ surveiller\n– La CI de main est rouge depuis ce matin.\n\nBonne fin de semaine,\nAlex",
+                "Hello all,\n\nThis week's update:\n– The site's redesign goes to testing on Monday.\n– The app's mockups are approved.\n\nTo watch\n– Main's CI has been red since this morning.\n\nHave a good weekend,\nAlex",
+            );
+            let theirs = say(
+                lang,
+                "Bonjour à tous,\n\nLe point de la semaine :\n– La refonte du site part en recette lundi.\n– Les maquettes de l'appli sont validées.\n\nÀ surveiller\n– Le devis Lenoir : réponse lundi.\n\nBonne fin de semaine,\nAlex",
+                "Hello all,\n\nThis week's update:\n– The site's redesign goes to testing on Monday.\n– The app's mockups are approved.\n\nTo watch\n– The Lenoir quote: an answer on Monday.\n\nHave a good weekend,\nAlex",
+            );
+            let to = vec![person("Claire Dumas", "claire.dumas@ondine.example")];
+            let subject = say(lang, "Le point de la semaine", "This week's update");
+            let open = |state: DraftState| owl_link::DraftAnswer {
+                state,
+                fields: DraftFieldsLine {
+                    to: to.clone(),
+                    subject: subject.clone(),
+                    text: mine.clone(),
+                    ..DraftFieldsLine::default()
+                },
+                saved_at: "2026-11-26T07:47:00Z".to_owned(),
+                ..new_draft(DraftMode::New)
+            };
+            let told = |server: DraftServer| {
+                Message::Composer(Msg::Server {
+                    draft: 1,
+                    server: Box::new(server),
+                    by: None,
+                })
+            };
+
+            // Changed here and on the phone: the sheet asks.
+            fake.open_as(open(DraftState::Conflict));
+            pump.send(
+                &mut window,
+                Message::Composer(Msg::Open(Open::new(id("travail")))),
+            );
+            pump.settle(&mut window, quiet).await;
+            let other = OtherVersion {
+                number: 2,
+                fields: DraftFields {
+                    to: Vec::new(),
+                    cc: Vec::new(),
+                    bcc: Vec::new(),
+                    subject: subject.clone(),
+                    text: theirs.clone(),
+                    signed: false,
+                    formats: None,
+                },
+                saved_at: at("2026-11-26T07:49:00Z"),
+                words: theirs.split_whitespace().count() as u32,
+                taken: false,
+            };
+            pump.send(
+                &mut window,
+                told(DraftServer {
+                    kept_here: None,
+                    elsewhere: Some(other),
+                }),
+            );
+            pump.settle(&mut window, quiet).await;
+            shoot(
+                &dir,
+                &format!("draft-conflict-{suffix}"),
+                (1280.0, 800.0),
+                look,
+                window.view(),
+            );
+
+            // Gone from Gmail, no other version: the question over the foot.
+            fake.open_as(open(DraftState::GoneElsewhere));
+            pump.send(
+                &mut window,
+                Message::Composer(Msg::Open(Open::new(id("travail")))),
+            );
+            pump.settle(&mut window, quiet).await;
+            shoot(
+                &dir,
+                &format!("draft-gone-{suffix}"),
+                (1280.0, 800.0),
+                look,
+                window.view(),
+            );
+
+            // Gmail full: the draft waits here, the foot says why.
+            fake.open_as(open(DraftState::Open));
+            pump.send(
+                &mut window,
+                Message::Composer(Msg::Open(Open::new(id("travail")))),
+            );
+            pump.settle(&mut window, quiet).await;
+            pump.send(
+                &mut window,
+                told(DraftServer {
+                    kept_here: Some(KeptHere::Quota),
+                    elsewhere: None,
+                }),
+            );
+            pump.settle(&mut window, quiet).await;
+            shoot(
+                &dir,
+                &format!("draft-kept-here-{suffix}"),
+                (1280.0, 800.0),
+                look,
+                window.view(),
+            );
+        }
+    }
+}
+
+/// S42, "Ta signature de Gmail" (richer-writing.md section 2): the writing
+/// settings with a kept signature and its logo, the preview in the other
+/// theme and as plain text; what Gmail's sent mail gave, its image named;
+/// pasted HTML with what was removed; a new message with the block under
+/// the text. The reader process draws each; nothing is fetched.
+#[tokio::test]
+#[ignore = "the maintainer's screenshots: OWL_SHOTS=<folder> … --run-ignored only"]
+async fn the_signature() {
+    use std::sync::Arc;
+
+    use iced::widget::text_editor::{Action, Edit};
+    use owl_link::{FoundSignature, GmailSignatureAnswer, SignatureRemote, SignatureRemoved};
+    use owl_window::composer::{self, Open};
+    use owl_window::reader::aside::Where;
+    use owl_window::sheets::settings::{Msg as SettingsMsg, SigMsg};
+    use owl_window::sheets::{Answer, Msg};
+
+    use crate::common::{FakeDaemon, new_draft, world_boot};
+    use crate::driven::Driven;
+    use crate::reader::{picture, reader_desktop};
+
+    let dir = shots();
+    let size = (1280.0, 800.0);
+    let address = "alex.martin@ondine.example";
+    let table = |logo: &str| {
+        format!(
+            "<table><tr><td style=\"padding-right:12px\"><img src=\"{logo}\" alt=\"Ondine\" width=\"46\" height=\"46\"></td>\
+             <td><b>Alex Martin</b><br><span style=\"color:#6B7385\">Directeur technique · Ondine, studio web</span><br>\
+             <a href=\"https://ondine.example\">ondine.example</a> · 01 23 45 67 89</td></tr></table>"
+        )
+    };
+    let plain = "Alex Martin\nDirecteur technique · Ondine, studio web\n[Ondine]\nondine.example <https://ondine.example>\n01 23 45 67 89";
+    for scheme in [Scheme::Light, Scheme::Dark] {
+        for lang in Lang::ALL {
+            let suffix = format!("{}-{}", scheme_name(scheme), lang.code());
+            let bench = Bench::new();
+            bench.configure_world();
+            bench.seed_world("travail", address);
+            // Kept as the background process keeps it: the HTML naming
+            // its image by `cid:`, the image beside.
+            let kept = owl_store::signature_dir(&bench.paths.store_dir(&id("travail")), address);
+            std::fs::create_dir_all(&kept).unwrap();
+            std::fs::write(kept.join("logo.png"), picture(46, 46)).unwrap();
+            std::fs::write(kept.join(owl_store::SIGNATURE_HTML), table("cid:logo.png")).unwrap();
+            let fake = FakeDaemon::start(&bench, vec![(id("travail"), up_to_date())]);
+            let (desktop, _started, web) = reader_desktop(&bench);
+            let boot = world_boot(&bench, "travail", lang, desktop);
+            let mut w = Driven::boot(&bench, Some(&bench.paths.socket()), boot);
+            w.update(Message::Scheme(scheme));
+            w.update(Message::Reader(owl_window::reader::Msg::Scale(2.0)));
+            w.update(Message::Link(LinkEvent::Event(Box::new(accounts(
+                "#8FB3FF",
+            )))));
+            w.until("a reader", |w| w.reader().pid().is_some()).await;
+            let look = w.window.look();
+            let shot = |w: &Driven, name: &str| {
+                shoot(
+                    &dir,
+                    &format!("signature-{name}-{suffix}"),
+                    size,
+                    look,
+                    w.window.view(),
+                );
+            };
+            let sig = |m: SigMsg| Message::Sheet(Msg::Settings(SettingsMsg::Sig(m)));
+            let drawn = |w: &Window| w.reader().asides().ready(Where::Settings);
+            let (other, back) = match scheme {
+                Scheme::Light => (owl_reader::Theme::Dark, owl_reader::Theme::Light),
+                Scheme::Dark => (owl_reader::Theme::Light, owl_reader::Theme::Dark),
+            };
+
+            w.update(Message::Sheet(Msg::OpenSettings(id("travail"))));
+            w.until("the kept signature drawn", drawn).await;
+            shot(&w, "kept");
+
+            w.update(sig(SigMsg::Theme(other)));
+            w.update(sig(SigMsg::Plain));
+            w.until("drawn in the other theme", drawn).await;
+            shot(&w, "other-theme");
+            w.update(sig(SigMsg::Plain));
+            w.update(sig(SigMsg::Theme(back)));
+
+            // "Reprendre ta signature de Gmail": the fake knows nothing of
+            // it; what the background process would find is given.
+            w.update(sig(SigMsg::FromGmail));
+            w.until("the fake's answer", |w| {
+                w.sheets().settings().is_some_and(|s| !s.sig_looking())
+            })
+            .await;
+            let logo = "https://lh3.googleusercontent.com/a/logo-ondine.png";
+            let found = GmailSignatureAnswer {
+                found: Some(FoundSignature {
+                    html: table(logo),
+                    removed: SignatureRemoved::default(),
+                    remote: vec![SignatureRemote {
+                        url: logo.to_owned(),
+                        name: "logo-ondine.png".to_owned(),
+                        host: "googleusercontent.com".to_owned(),
+                    }],
+                    date: 1_795_689_600,
+                    to: Some("Gérard Lenoir".to_owned()),
+                    next: 1,
+                    plain: plain.to_owned(),
+                }),
+                looked_at: 200,
+            };
+            let msg = w
+                .window
+                .sheets()
+                .answering(Answer::GmailSignature(Ok(found)));
+            w.update(Message::Sheet(msg));
+            w.until("what Gmail gave drawn", drawn).await;
+            shot(&w, "gmail");
+            assert!(web.asked().is_empty(), "nothing fetched before La garder");
+
+            // Pasted HTML: a script, a form, an event attribute removed and
+            // said; the remote banner named.
+            w.update(Message::Sheet(Msg::Settings(SettingsMsg::Back)));
+            w.update(sig(SigMsg::Html));
+            let pasted = "<div><b style=\"color:#2F6FEB\">Alex Martin</b> — Ondine, studio web<br>\n\
+                <span style=\"color:#6B7385\">Studio web à Nantes</span><br>\n\
+                <a href=\"https://ondine.example/contact\" onclick=\"track()\">ondine.example/contact</a></div>\n\
+                <script src=\"https://t.example/sig.js\"></script>\n\
+                <form action=\"https://t.example/rdv\"><input name=\"mail\"></form>\n\
+                <img src=\"https://cdn.example/banniere.png\" alt=\"Ondine\">";
+            w.update(sig(SigMsg::Paste(Action::Edit(Edit::Paste(Arc::new(
+                pasted.to_owned(),
+            ))))));
+            w.until("the paste drawn", drawn).await;
+            shot(&w, "pasted");
+            w.update(Message::Sheet(Msg::Settings(SettingsMsg::Back)));
+            w.update(Message::Sheet(Msg::Close));
+
+            // A new message: the block under the text, as the reader draws it.
+            let mut draft = new_draft(owl_types::DraftMode::New);
+            draft.fields.signed = true;
+            draft.fields.to = vec![owl_link::Person {
+                name: Some("Claire Dumas".to_owned()),
+                address: "claire.dumas@ondine.example".to_owned(),
+            }];
+            draft.fields.subject = say(lang, "Atelier de lancement", "Kick-off workshop");
+            draft.fields.text = say(
+                lang,
+                "Bonjour Claire,\n\nJe te propose l'atelier de lancement mardi à 10 h, dans nos locaux.\n",
+                "Hello Claire,\n\nHow about the kick-off workshop on Tuesday at 10, at our office?\n",
+            );
+            draft.signature = plain.to_owned();
+            fake.open_as(draft);
+            w.update(Message::Composer(composer::Msg::Open(Open::new(id(
+                "travail",
+            )))));
+            w.until("the block drawn", |w| {
+                w.reader().asides().ready(Where::Composer)
+            })
+            .await;
+            shot(&w, "composer");
+            // ✕ leaves it out; Ctrl+Z brings it back.
+            w.update(Message::Composer(composer::Msg::Signed));
+            assert!(!w.window.composer().draft().unwrap().signed);
+            w.update(Message::Composer(composer::Msg::Undo));
+            assert!(w.window.composer().draft().unwrap().signed);
+        }
+    }
+}
+
+/// De among Travail's addresses (richer-writing.md section 3.2), beside
+/// the mockup's "Au Sprint 10", scenario 43: Gérard's mail answered from
+/// contact@, the address it was written to, the menu open on it ("reçu
+/// ici"); then factures@ chosen, its name and signature swapped.
+#[tokio::test]
+#[ignore = "the maintainer's screenshots: OWL_SHOTS=<folder> … --run-ignored only"]
+async fn de_among_the_account_s_addresses() {
+    use std::time::Duration;
+
+    use owl_types::DraftMode;
+    use owl_window::composer::{Msg, Open};
+    use owl_window::list::{self, Spot};
+
+    use crate::common::{accounts_with, alias_name, linked_in, new_draft, with_aliases};
+    use crate::composer::{Pump, conversation_of, mail, person};
+
+    let dir = shots();
+    for scheme in [Scheme::Light, Scheme::Dark] {
+        for lang in Lang::ALL {
+            let suffix = format!("{}-{}", scheme_name(scheme), lang.code());
+            let bench = Bench::new();
+            bench.configure_world();
+            let ids = bench.seed_world("travail", "alex.martin@ondine.example");
+            let names: Vec<(String, owl_types::LocalId)> =
+                owl_bench::fixture_messages("world/travail")
+                    .iter()
+                    .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
+                    .zip(ids)
+                    .collect();
+            let (mut window, fake, _link) = linked_in(
+                &bench,
+                lang,
+                scheme,
+                owl_window::desktop::Desktop::none(),
+                vec![(id("travail"), up_to_date())],
+                owl_window::clock::Clock::mockup(),
+            )
+            .await;
+            let task = window.update(Message::Link(LinkEvent::Event(Box::new(accounts_with(
+                |a| with_aliases(a),
+            )))));
+            run(&mut window, task).await;
+            let mut pump = Pump::new();
+            let look = window.look();
+            let quiet = Duration::from_millis(300);
+
+            let lenoir = mail(&names, "inbox-01-");
+            let conversation = conversation_of(&window, lenoir).await;
+            pump.send(
+                &mut window,
+                Message::List(list::Message::Press(Spot::Conversation(conversation))),
+            );
+            pump.settle(&mut window, quiet).await;
+            let contact = "contact@ondine.example";
+            let mut answer = new_draft(DraftMode::Reply);
+            answer.conversation = Some(conversation);
+            answer.answered = Some(lenoir);
+            answer.from = person(alias_name(contact), contact);
+            answer.received = Some(contact.to_owned());
+            answer.fields.to = vec![person(
+                "Gérard Lenoir",
+                "gerard.lenoir@verrieres-lenoir.example",
+            )];
+            answer.fields.subject = "Re: Devis refonte du site".to_owned();
+            answer.fields.text = say(lang, "Bonjour Gérard,", "Hello Gérard,");
+            answer.fields.signed = true;
+            answer.signature = format!("{}\nOndine, studio web", alias_name(contact));
+            fake.open_as(answer);
+            pump.send(
+                &mut window,
+                Message::Composer(Msg::Open(Open::reply(
+                    id("travail"),
+                    conversation,
+                    Some(lenoir),
+                ))),
+            );
+            pump.settle(&mut window, quiet).await;
+            pump.send(&mut window, Message::Composer(Msg::FromMenu));
+            pump.settle(&mut window, quiet).await;
+            shoot(
+                &dir,
+                &format!("de-menu-{suffix}"),
+                (1280.0, 900.0),
+                look,
+                window.view(),
+            );
+            pump.send(
+                &mut window,
+                Message::Composer(Msg::FromAddress("factures@ondine.example".to_owned())),
+            );
+            pump.settle(&mut window, quiet).await;
+            shoot(
+                &dir,
+                &format!("de-chosen-{suffix}"),
+                (1280.0, 900.0),
+                look,
+                window.view(),
+            );
+        }
+    }
+}
+
+/// S44, "Mettre en forme" (richer-writing.md section 4), beside the
+/// mockup's "Au Sprint 10": a new message with bold, underline in a
+/// colour, a list, a link and a quote, the bar saying what is at the
+/// caret; the palette open; the same mail in "Texte brut".
+#[tokio::test]
+#[ignore = "the maintainer's screenshots: OWL_SHOTS=<folder> … --run-ignored only"]
+async fn formats_in_the_composer() {
+    use std::time::Duration;
+
+    use iced::widget::text_editor::{Action, Edit, Motion};
+    use owl_compose::rich::{Colour, Mark};
+    use owl_types::DraftMode;
+    use owl_window::composer::rich::Format;
+    use owl_window::composer::{Msg, Open};
+
+    use crate::common::{linked_in, new_draft};
+    use crate::composer::Pump;
+
+    let dir = shots();
+    for scheme in [Scheme::Light, Scheme::Dark] {
+        for lang in Lang::ALL {
+            let suffix = format!("{}-{}", scheme_name(scheme), lang.code());
+            let bench = Bench::new();
+            bench.configure_world();
+            bench.seed_world("travail", "alex.martin@ondine.example");
+            let (mut window, fake, _link) = linked_in(
+                &bench,
+                lang,
+                scheme,
+                owl_window::desktop::Desktop::none(),
+                vec![(id("travail"), up_to_date())],
+                owl_window::clock::Clock::mockup(),
+            )
+            .await;
+            let mut pump = Pump::new();
+            let look = window.look();
+            let quiet = Duration::from_millis(300);
+            let mut answer = new_draft(DraftMode::New);
+            answer.fields.text = String::new();
+            answer.fields.formats = Some("[]".to_owned());
+            fake.open_as(answer);
+            pump.send(
+                &mut window,
+                Message::Composer(Msg::Open(Open::new(id("travail")))),
+            );
+            pump.settle(&mut window, quiet).await;
+            let send = |window: &mut Window, msg: Msg| {
+                let _ = window.update(Message::Composer(msg));
+            };
+            let typed = |window: &mut Window, words: &str| {
+                for c in words.chars() {
+                    let edit = if c == '\n' {
+                        Edit::Enter
+                    } else {
+                        Edit::Insert(c)
+                    };
+                    let _ = window.update(Message::Composer(Msg::Edit(Action::Edit(edit))));
+                }
+            };
+            send(&mut window, Msg::Format(Format::Mark(Mark::Bold)));
+            typed(&mut window, &say(lang, "Bonjour Gérard,", "Hello Gérard,"));
+            send(&mut window, Msg::Format(Format::Mark(Mark::Bold)));
+            typed(
+                &mut window,
+                &say(lang, "\nVoici le point ", "\nHere is where we stand "),
+            );
+            send(&mut window, Msg::Format(Format::Mark(Mark::Underline)));
+            send(&mut window, Msg::Format(Format::Colour(Some(Colour::Red))));
+            typed(&mut window, &say(lang, "avant jeudi", "before Thursday"));
+            send(&mut window, Msg::Format(Format::Mark(Mark::Underline)));
+            send(&mut window, Msg::Format(Format::Colour(None)));
+            typed(&mut window, " :\n");
+            send(&mut window, Msg::Format(Format::Bullets));
+            typed(
+                &mut window,
+                &say(
+                    lang,
+                    "le devis signé\nle planning\n\n",
+                    "the signed quote\nthe schedule\n\n",
+                ),
+            );
+            typed(
+                &mut window,
+                &say(
+                    lang,
+                    "Le détail est sur la page.\n",
+                    "The detail is on the page.\n",
+                ),
+            );
+            send(&mut window, Msg::Format(Format::Quote));
+            typed(
+                &mut window,
+                &say(
+                    lang,
+                    "Tout est prêt de notre côté.",
+                    "Everything is ready on our side.",
+                ),
+            );
+            // A link on "page", made with Ctrl+K.
+            send(&mut window, Msg::Edit(Action::Move(Motion::Up)));
+            send(&mut window, Msg::Edit(Action::Move(Motion::End)));
+            send(&mut window, Msg::Edit(Action::Move(Motion::Left)));
+            for _ in 0..4 {
+                send(&mut window, Msg::Edit(Action::Select(Motion::Left)));
+            }
+            send(&mut window, Msg::Format(Format::Link));
+            send(
+                &mut window,
+                Msg::LinkTyped("www.ondine.example/projet".to_owned()),
+            );
+            send(&mut window, Msg::LinkKeep);
+            // The caret back in the underlined words of the second line,
+            // "…jeu|di :", past " :": the bar says them.
+            send(&mut window, Msg::Edit(Action::Move(Motion::DocumentStart)));
+            send(&mut window, Msg::Edit(Action::Move(Motion::Down)));
+            send(&mut window, Msg::Edit(Action::Move(Motion::End)));
+            for _ in 0..3 {
+                send(&mut window, Msg::Edit(Action::Move(Motion::Left)));
+            }
+            pump.settle(&mut window, quiet).await;
+            let draft = window.composer().draft().unwrap();
+            let marks = owl_window::composer::rich::marks(draft.content(), &draft.rich);
+            assert!(
+                marks.underline && marks.colour == Some(Colour::Red),
+                "{marks:?} at {:?} in {:?}",
+                draft.content().cursor(),
+                draft.text()
+            );
+            let draft = window.composer().draft().unwrap();
+            assert!(draft.fields().formats.is_some());
+            let size = (1280.0, 800.0);
+            shoot(
+                &dir,
+                &format!("formats-composer-{suffix}"),
+                size,
+                look,
+                window.view(),
+            );
+            send(&mut window, Msg::Palette);
+            // → stands on the next colour; the one at the caret stays ticked.
+            send(&mut window, Msg::Across { right: true });
+            shoot(
+                &dir,
+                &format!("formats-palette-{suffix}"),
+                size,
+                look,
+                window.view(),
+            );
+            send(&mut window, Msg::Palette);
+            send(&mut window, Msg::Plain(true));
+            pump.settle(&mut window, quiet).await;
+            shoot(
+                &dir,
+                &format!("formats-plain-{suffix}"),
+                size,
+                look,
+                window.view(),
+            );
+            send(&mut window, Msg::Undo);
+            assert!(!window.composer().draft().unwrap().rich.plain);
+            // A draft changed on the phone: what it lost, said over the text.
+            send(&mut window, Msg::Close);
+            pump.settle(&mut window, quiet).await;
+            let mut phone = new_draft(DraftMode::New);
+            phone.fields.text = say(
+                lang,
+                "Je t’appelle demain pour la recette.",
+                "I will call you tomorrow about the tests.",
+            );
+            let dropped = owl_compose::rich::Dropped {
+                highlight: true,
+                colours: true,
+                ..Default::default()
+            };
+            phone.fields.formats = Some(
+                owl_compose::rich::Formats::of_text(&phone.fields.text).to_json_dropped(dropped),
+            );
+            fake.open_as(phone);
+            pump.send(
+                &mut window,
+                Message::Composer(Msg::Open(Open::new(id("travail")))),
+            );
+            pump.settle(&mut window, quiet).await;
+            assert_eq!(window.composer().draft().unwrap().rich.dropped, dropped);
+            shoot(
+                &dir,
+                &format!("formats-elsewhere-{suffix}"),
+                size,
+                look,
+                window.view(),
+            );
         }
     }
 }

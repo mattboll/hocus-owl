@@ -52,6 +52,7 @@ impl Window {
         let page = match self.trash_sheet(sheet_look) {
             Some(sheet) => sheet
                 .offset(pose.offset())
+                .still(self.still())
                 .over(page, Some(Message::Triage(crate::triage::Msg::TrashCancel))),
             None => page,
         };
@@ -61,7 +62,21 @@ impl Window {
         {
             Some(sheet) => sheet
                 .offset(pose.offset())
+                .still(self.still())
                 .over(page, Some(Message::Reader(reader::Msg::CloseSheet))),
+            None => page,
+        };
+        // Nothing closes the conflict sheet but an answer.
+        let page = match self.composing.conflict_sheet(
+            sheet_look,
+            self.lang,
+            self.clock,
+            Message::Composer,
+        ) {
+            Some(sheet) => sheet
+                .offset(pose.offset())
+                .still(self.still())
+                .over(page, None),
             None => page,
         };
         self.sheets.view(self.around(), page)
@@ -89,6 +104,16 @@ impl Window {
                     owl_words::toast::CLOSE.get(self.lang),
                     Message::Triage(Msg::Close),
                 );
+            if let Some(open) = &toast.open {
+                card = card.action(
+                    owl_words::toast::OPEN.get(self.lang),
+                    Message::Sending(crate::sending::Msg::OpenDraft {
+                        account: open.account.clone(),
+                        draft: open.draft,
+                        conversation: open.conversation,
+                    }),
+                );
+            }
             if !toast.undo.is_empty() {
                 card = card.undo(
                     owl_words::toast::UNDO.get(self.lang),
@@ -310,6 +335,7 @@ impl Window {
                 picker: self
                     .picker()
                     .filter(|p| p.from != crate::later::From::Reader),
+                still: self.still(),
             };
             self.search.view(cx).map(Message::Search)
         } else {

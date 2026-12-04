@@ -13,6 +13,8 @@ autotests = false
 chrono.workspace = true
 encodify.workspace = true
 getrandom.workspace = true
+# Rich text read back from HTML (a paste, a draft edited elsewhere).
+html5ever.workspace = true
 mail-builder.workspace = true
 # The original of a reply or a forward: what the store reads of it, and
 # the fields and parts only answers need.
@@ -23,6 +25,11 @@ owl-types.workspace = true
 # The reader's sanitizer, which a reply's HTML quote goes through.
 owl-sanitize.workspace = true
 owl-words.workspace = true
+# A draft's formats, as the store keeps them.
+serde.workspace = true
+serde_json.workspace = true
+# The attachment check's words, accents ignored (CONT-05).
+unicode-normalization.workspace = true
 
 [[test]]
 name = "main"

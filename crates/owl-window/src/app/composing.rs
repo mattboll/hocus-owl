@@ -23,7 +23,9 @@ impl Window {
             _ => self.composing.get().map(|c| c.account.clone()),
         };
         let store = account.as_ref().and_then(|id| self.store(id)).cloned();
+        let rights = account.as_ref().and_then(|id| self.rights(id)).cloned();
         let cx = composer::Ctx {
+            account: rights.as_ref(),
             lang: self.lang,
             client: self.link.client(),
             store: store.as_ref(),
@@ -75,6 +77,7 @@ impl Window {
             account: self.rights(&composer.account),
             full,
             accounts: &self.accounts,
+            asides: self.reader.asides(),
         })
     }
 
@@ -117,6 +120,8 @@ impl Window {
                 })
             }),
             composer::Key::Press => self.on_composer(composer::Msg::PressFocused),
+            composer::Key::Step { down } => self.on_composer(composer::Msg::Step { down }),
+            composer::Key::Across { right } => self.on_composer(composer::Msg::Across { right }),
         }
     }
 
@@ -151,6 +156,11 @@ impl Window {
                 // The pointer elsewhere: the focus Tab gave a button goes.
                 iced::Event::Mouse(iced::mouse::Event::ButtonPressed(_)) => {
                     Some(Message::Composer(composer::Msg::Pointer))
+                }
+                // Off Wayland, winit tells a file dropped (on Wayland,
+                // `crate::dropped` does).
+                iced::Event::Window(iced::window::Event::FileDropped(path)) => {
+                    Some(Message::Composer(composer::Msg::FileDropped(path)))
                 }
                 _ => None,
             }

@@ -786,6 +786,9 @@ fn config(
     line("protocols = imap".into());
     line("listen = 127.0.0.1".into());
     line("ssl = no".into());
+    // A refused login answers at once: the default's 2 s are waited by
+    // every test of a wrong password, and protect nothing here.
+    line("auth_failure_delay = 0".into());
     line(format!("login_greeting = {greeting}"));
     match language {
         Language::V23 => {
