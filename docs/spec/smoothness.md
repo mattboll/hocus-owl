@@ -1,6 +1,6 @@
 # Sprint 11: smoothness and polish
 
-Status: **proposed**, for the maintainer's approval, with the mockup's
+Status: **approved** (the maintainer's answers of 2026-12-04 below), with the mockup's
 "Au Sprint 11" view (scenarios S45 to S49, and the owl's page). Tickets:
 [sprint-11-tickets.md](sprint-11-tickets.md). Built on
 [copy](copy.md) (sections 6 and 10: the first copy, its budget, what the
@@ -8,92 +8,58 @@ background process reports), [window-reading](window-reading.md) (the
 list, the reader, its folds), [writing](writing.md) (section 2: the
 quote under a reply; section 4: drafts on the server), [daily-use](daily-use.md)
 (section 7: the dot) and [opening](opening.md) (section 6: motion,
-reduced motion). Pitfalls SYNC-50, SYNC-51, SYNC-52, CONT-33, CONT-40.
+reduced motion). Pitfalls SYNC-50, SYNC-51, SYNC-52, CONT-10, CONT-33, CONT-40.
 Needs §3 (no AI; the server is the truth), §6.
 
-## Open questions
+## Decided (2026-12-04)
 
-The spec cannot settle these alone. Each has a recommendation; the
-mockup shows the recommended answer unless it says otherwise.
+The maintainer's answers to the spec's twelve questions; the sections
+below follow them.
 
-1. **#179, the window's budget during a copy.** (a) pace `changed`
-   only; (b) pace it and say what kind of change it was, so the window
-   reads only what can have changed; (c) as (b), and the sidebar's
-   counts kept by the writer instead of counted. **Recommended: (b)**,
-   with the target "under 5 % of a core on average, at most 2 store reads
-   a second" (section 1.4); (c) only if `places` still costs more than
-   50 ms on a 100,000-message store once (b) is in.
-2. **#179, the sidebar's spinner while a copy runs** asks the window
-   for a frame at every refresh for the whole copy (section 1.2). (a) a
-   spinner that turns at 10 frames a second; (b) no spinner: the copy's
-   figure ("1 240 / 8 000") changes once a second and nothing turns.
-   **Recommended: (b)**: a copy lasts days on a real account (the
-   budget), and a figure says more than a wheel.
-3. **#128, where to time a real copy.** The bench says what the code
-   costs; only Gmail says what Gmail gives. (a) the #128 agent times a
-   copy of the Gmail test account (read-only, as every copy is) and
-   reports bytes a second per phase; (b) the bench only. **Recommended:
-   (a)**, following CLAUDE.md (the test account first, never a real one).
-4. **#128, what "slow" was.** (a) the inbox took long to fill; (b) the
-   whole copy takes days; (c) the window was sluggish meanwhile.
-   Measured: (a) is 2 s for 8,000 messages on the bench; (b) is the 2 GB
-   budget, by design (Gmail allows 2.5 GB a day, SYNC-50); (c) is #179.
-   **Recommended: the targets of section 2.4**, and #128 closes with
-   #179's fix and the copy panel telling the budget's day count up front
-   (section 2.3).
-5. **#159, which drawing.** (a) the owl asleep on its branch, under the
-   moon; (b) the owl watching two pandas at play; (c) the owl on the
-   mailbox, one eye open. **Recommended: (a)**: "nothing waits" read at
-   a glance, and the owl is the mark's.
-6. **#159, where it shows.** (a) the inbox only; (b) every empty list,
-   each its own drawing; (c) every empty list, the same drawing.
-   **Recommended: (a)**: the empty inbox is the moment to mark; Plus tard,
-   Brouillons and a search without results keep their one line, which
-   says what to do (a search's line helps find).
-7. **#159, motion.** The mockup moves it a little (the z's rise, the
-   owl breathes). A loop asks frames for as long as the inbox is empty:
-   the cost #179 removes. (a) still; (b) a 2 s motion when the inbox
-   empties, then still; (c) the loop. **Recommended: (a)**. No words
-   under it (the maintainer's rule); a screen reader hears "Boîte vide" /
-   "Inbox empty"; the reading pane beside it is its plain paper, without
-   the keys' hint.
-8. **#201, a triple click** selects (a) the paragraph (a block: a
-   paragraph, a list item, a table cell), as browsers and Gmail do, or
-   (b) the line as drawn. **Recommended: (a)**.
-9. **#202, "the mail to read".** (a) opened from a notification or a
-   search hit: that mail; else the oldest unread mail; else the last
-   mail; (b) always the last. **Recommended: (a)**. The page opens there
-   directly (no scroll seen, so nothing for reduced motion to stop); once
-   he scrolled, a reply arriving or a mail unfolded by hand never moves
-   the page.
-10. **#203, what he saw.** Today the quote is already folded by default
-    (writing.md section 2, `quote_open: false`), one line which a press
-    unfolds; unfolded, it holds the whole earlier conversation as the
-    answered mail quoted it. Was it (a) the unfolded quote, long; (b) a
-    draft reopened from Gmail or the phone, whose quote sits inside the
-    text where nothing folds it; (c) something else? **To confirm with a
-    screenshot**; the spec covers (a) and (b).
-11. **#203, folded by default, and leaving it out.** (a) folded by
-    default (as today), the line folds and unfolds, and a ✕ on it leaves
-    the quote out of the mail sent ("La remettre" puts it back); (b)
-    folding only, always sent, as Gmail does. **Recommended: (a)**: our
-    quote is not in the editor (writing.md section 2), so there is no
-    other way not to send it. A forward has no ✕: what is forwarded is
-    the mail.
-12. **#82, which mark.** D1 the token (an amber disc that is the head),
-    D2 the filled silhouette with a light rim, D3 the symbolic mark in
-    the bar's own colour, or none (keep #66). **Recommended: D1**: it
-    brings its own background, so it reads the same on a dark, light or
-    coloured bar, and keeps the dot's three colours. D3 reads perfectly
-    on any bar but the desktop paints the whole icon, dot included: the
-    dot would say "new" and no longer "important" or "to reconnect"
-    (daily-use.md section 7).
+1. **#179**: (b) `changed` paced while a copy runs, and carrying what
+   kind of change it was, so the window reads only what can have
+   changed. Target: under 5 % of a core on average, at most 2 store
+   reads a second (section 1.4). The counts kept by the writer (c) only
+   if `places` still costs more than 50 ms on a 100,000-message store
+   once (b) is in.
+2. **The spinner**: (b) none while a copy runs; the copy's figure
+   ("1 240 / 8 000") changes once a second and nothing turns.
+3. **#128**: (a) the ticket's agent times a copy of the Gmail test
+   account (read-only, as every copy is) and reports bytes a second per
+   phase; never a real account.
+4. **#128, what "slow" was**: he does not remember; it was not the
+   2 GB-a-day budget. Section 2.4's targets stand, and the acceptance
+   adds: re-import an account and note what feels slow. #128 does not
+   close on #179 alone.
+5. **#159**: (a) the owl asleep on its branch, under the moon.
+6. **#159, where**: the inbox only; the other empty lists keep their
+   line.
+7. **#159, motion**: (b) a 2 s motion when the inbox empties, then
+   still; with reduced motion, still from the start.
+8. **#201**: (a) a triple click selects the paragraph (a block: a
+   paragraph, a list item, a table cell).
+9. **#202**: (a) the mail a notification or a search hit opened, else
+   the oldest unread, else the last; the page opens there directly; once
+   he scrolled, nothing moves it.
+10. **#203 was misread**: the trouble is in the **reader**, not the
+    composer (the composer's quote folds and works). The issue is
+    rewritten: in each mail of a conversation, the quoted earlier
+    messages fold to one line, folded by default; a press unfolds them;
+    the new text and its signature stay visible; a forwarded mail is
+    kept whole. Section 6 is rewritten for it; the composer's ✕ is
+    dropped.
+11. (Was the composer's quote: dropped with question 10.)
+12. **#82**: D1, the amber token.
+
+Added to the sprint: **#204**, the Linux-only crates under a target
+`cfg` (section 8).
 
 ## In one page
 
 Sprint 11 makes what is there feel finished. Two tickets come from
 measuring (#179, #128), four from using it every day (#159, #201, #202,
-#203), and one is the mark (#82).
+#203), one is the mark (#82), and one keeps a later macOS build possible
+(#204).
 
 | Scenario | What this sprint gives it |
 |---|---|
@@ -101,8 +67,8 @@ measuring (#179, #128), four from using it every day (#159, #201, #202,
 | S45 (new) | "Rien n'attend": an empty inbox shows the owl asleep, no words (#159) |
 | S46 (new) | "Un mot, une ligne": double click a word, triple click a paragraph, in the reader (#201) |
 | S47 (new) | "Ouvrir sur le mail à lire": a long conversation opens on the top of the first unread mail (#202) |
-| S48 (new) | "La citation, repliée ou retirée": the quote under a reply folds, unfolds, or stays out of the mail (#203) |
-| S49 (new) | "La chouette, en petit": three filled marks at 16 to 32 px on dark and light bars (#82) |
+| S48 (new) | "L'historique replié": in the reader, each mail's quoted earlier messages fold to one line (#203) |
+| S49 (new) | "La chouette, en petit": D1, the amber token, at 16 to 32 px on dark and light bars, beside the others drawn (#82) |
 
 ## 1. The window burns a core while an account is copied (#179)
 
@@ -171,7 +137,7 @@ are the main cost on his machine, the frames the second.
 - **A new mail and a gesture show at once**: a message that arrives by
   IDLE, a gesture's result, an undo are `rows`/`flags` and never wait
   for the pace.
-- **No frames for a copy**: per question 2, the sidebar shows the copy's
+- **No frames for a copy**: no spinner (decided); the sidebar shows the copy's
   figure, updated with the once-a-second `sync` event; no spinner while
   `Copying`. Arrivals in the list animate only rows that enter the
   visible page.
@@ -232,15 +198,14 @@ readable within seconds**; the whole time is the bodies.
   (`daily-budget-mb`, copy.md section 6), under Gmail's 2,500 MB a day of
   IMAP download (SYNC-50): a 10 GB account takes at least five days;
   at most two connections (SYNC-51). Gmail's own rate, which only the
-  test account can measure (question 3).
+  test account can measure (decided: the ticket times it).
 - **Not**: the window taking 14 % of the writer's CPU (#179); folding
   the same text twice (the index's fold and set-apart's), which the
   writer could do once per message; one process per attachment where a
   long-lived extractor would serve them in turn.
-- What the maintainer most likely felt on 2026-11-24 (release of sprint/7):
-  the window sluggish and hot during the copy (#179, found later on his
-  work account), and a copy whose end is days away without the panel
-  saying so up front.
+- What the maintainer felt on 2026-11-24 (release of sprint/7) he does
+  not remember, and it was not the budget: the window's load (#179) is
+  one candidate; the re-import at the acceptance looks for the others.
 
 ### 2.3 Rules
 
@@ -258,8 +223,10 @@ readable within seconds**; the whole time is the bodies.
 
 On the bench, window closed: the 8,000-message copy **under 20 s**
 (from 28.7 s); window open: within 5 % of that (section 1.4). On the
-Gmail test account (question 3): the bytes a second of each phase
-reported in the ticket, and compared with the budget's pace.
+Gmail test account: the bytes a second of each phase reported in the
+ticket, and compared with the budget's pace. The acceptance adds a
+re-import of an account by the maintainer, noting what feels slow; #128
+closes on that, not on #179 alone.
 
 ### 2.5 Tests
 
@@ -274,9 +241,10 @@ serves several attachments and ends when idle.
 
 With no conversation in the inbox, the list's place holds a drawing,
 large (up to 300 px wide, never wider than the column less 24 px),
-centred: per question 5, the owl asleep on its branch under a moon. No
-words. The reading pane beside it is its paper, plain. The mockup's S45
-shows the three drawings, both themes, reduced motion.
+centred: the owl asleep on its branch under a moon. No words. The
+reading pane beside it is its paper, plain. The mockup's S45 shows it in
+both themes and with reduced motion (its other two drawings stay there
+for the record).
 
 ### 3.2 Rules
 
@@ -285,12 +253,17 @@ shows the three drawings, both themes, reduced motion.
   themes each have their colours (the mockup's `--e11-*`).
 - An SVG in the kit (`ui::icon`'s path), its sizes whole pixels (#153);
   under 280 px of column it scales down whole, never cropped.
+- The inbox only: Plus tard, Brouillons and a search without results
+  keep their one line.
 - Shown only when the inbox list is empty and loaded (never during the
   first read, never during a copy's headers phase: then the list says it
   is being filled, as today).
 - The screen reader: an image named "Boîte vide" / "Inbox empty"
   (catalogue).
-- Motion per question 7: still.
+- Motion: when the inbox empties while the window shows it, 2 s (the
+  owl settles, the z's rise once), then still: no frame asked after.
+  With reduced motion, or when the window opens on an empty inbox, still
+  from the start.
 
 ### 3.3 Tests
 
@@ -303,7 +276,8 @@ the list with one conversation shows no drawing.
 ### 4.1 What he sees
 
 In the reader, as in a browser: a double click selects the word under
-the pointer; a triple click the paragraph (question 8). The selection is
+the pointer; a triple click the paragraph (a block: a paragraph, a list
+item, a table cell). The selection is
 in the account's colour (the mockup's S46). A drag after a double click
 extends word by word; after a triple click, paragraph by paragraph.
 Shift+click extends what is selected.
@@ -338,7 +312,7 @@ colour (the mockup's S47). The folded ones are above, a scroll away.
 
 ### 5.2 Rules
 
-- The mail to read, per question 9: the one a notification or a search
+- The mail to read: the one a notification or a search
   hit named; else the oldest unread; else the last.
 - The page opens there: the first frame drawn is already at that
   place; no animated scroll, so nothing for reduced motion to change.
@@ -359,52 +333,101 @@ opens with the third-from-last mail's top at the page's top; from a
 notification, on its mail; all read, on the last; a reply arriving after
 a scroll leaves the offset unchanged; shots, both themes.
 
-## 6. The quote under a reply can be hidden (#203)
+## 6. The quoted history in a mail folds (#203)
 
 ### 6.1 What he sees
 
-Under his reply, the answered mail is one bold line: a chevron, who
-wrote, when, how many lines, and a ✕ (the mockup's S48). A press on the
-line unfolds the quote, read only; another folds it. ✕ leaves it out of
-the mail: the line says "La citation de Gérard Lenoir ne partira pas",
-struck, with "La remettre".
+In a conversation, a reply he received shows its own few lines and its
+signature; under them, the earlier messages it quotes are one line: a
+chevron, "Historique : 3 messages, depuis Alex Martin, lun. 23 nov.",
+and nothing else (the mockup's S48). A press on the line unfolds the
+history in place, as the mail sent it (its attribution lines, nested
+quotes, the old signatures); another press folds it. Every mail of a
+long conversation is now as long as what it says.
 
-### 6.2 Rules
+### 6.2 What is quoted history
 
-- Folded by default (today's), per question 11.
-- Folding changes nothing in the mail sent; ✕ removes the quote from
-  the mail sent (text and HTML parts, the attribution line included);
-  the threading headers stay (writing.md section 5: the reply stays in
-  its conversation).
-- A forward: its block folds the same way, without ✕.
-- A draft keeps the state: in the local draft's record (`quote: folded |
-  open | left_out`), and on Gmail as the mail would be sent (left out: no
-  quote in the server's draft; reopened from the server, a draft with no
-  quote has none). A draft opened from Gmail or the phone whose quote is
-  inside its text (question 10 (b)): the `div.gmail_quote` block is
-  taken out of the editor into the same folded line at reopening, never
-  lost (CONT-33).
-- Keys: the line is a button (Enter or Space folds and unfolds); ✕ by
-  Shift+Delete when the line has the focus. Words from the catalogue:
-  "Ne pas citer" / "Don't quote", "La remettre" / "Put it back", "N
-  lignes" / "N lines".
-- Screen reader: the line a button "Citation de Gérard Lenoir, 36
-  lignes, repliée" (expanded state), ✕ a button "Ne pas citer".
+Found in the reader process (owl-reader), on the sanitized document,
+before it is drawn (CONT-10: no re-parse after sanitizing; the fold is a
+node of the same tree):
 
-### 6.3 Tests
+- **HTML**, the containers CONT-33 lists, outermost first:
+  - Gmail: `div.gmail_quote` (its `div.gmail_attr` attribution and
+    `blockquote.gmail_quote`), and `div.gmail_quote_container`;
+  - Outlook: `div#divRplyFwdMsg` and everything after it in its
+    parent; the "De : / Envoyé : / À : / Objet :" (From/Sent/To/Subject)
+    header block with a top border (`border-top:solid #E1E1E1`) and what
+    follows;
+  - Apple Mail and Thunderbird: `blockquote[type=cite]`, with the
+    `div.moz-cite-prefix` or the "Le … a écrit :" line before it;
+  - Yahoo: `div.yahoo_quoted`;
+  - a plain `blockquote` that is the last block of the body (after the
+    new text and its signature) and follows an attribution line.
+- **Attribution lines**, French and English, as text or HTML: "Le
+  <date>, <nom> a écrit :", "Le <date> à <heure>, <nom> <adresse> a écrit
+  :", "On <date>, <name> wrote:", "<name> wrote:", with the date in any
+  of the forms Gmail, Outlook and Apple write; the line folds with the
+  quote it introduces, never alone.
+- **Plain text**: from an attribution line followed by `>` lines to the
+  end, or a run of `>` lines that reaches the end of the text (only
+  trailing blank lines and a signature may follow); the quote depths
+  stay nested bars inside the fold (CONT-40).
+- **Not history**:
+  - a quote in the middle of the new text (an answer between quoted
+    lines, bottom-posting): it stays, unfolded; only a trailing quote
+    folds;
+  - a **forwarded mail** ("---------- Message transféré ---------",
+    "Forwarded message", Outlook's forward block, a `message/rfc822`
+    part): kept whole; it is the content;
+  - the mail's own signature (after `-- `, `div.gmail_signature`,
+    Outlook's signature block) when it comes before the quote: it stays
+    visible.
+- When nothing would be left visible (a mail that is only a quote), it
+  does not fold.
 
-owl-compose: a reply left out has no quote and keeps `In-Reply-To` and
-`References`; a forward refuses left out. owl-window `composer::`: the
-three states, the draft reopened in each; shots. owl-sync's sender: the
-draft on the bench's Gmail layer with and without the quote.
+### 6.3 Rules
+
+- Folded by default in every mail of a conversation, the last one
+  included; a press (or Enter/Space on the focused line) unfolds; the
+  state lasts while the conversation is open, not stored.
+- The line: "Historique : N messages, depuis <nom>, <jour>" / "History: N
+  messages, from <name>, <day>" (N the attribution lines found, 1 when
+  none can be counted: "Historique cité"), the words from the catalogue,
+  French and English, in the window's look (a chevron in the account's
+  colour, the reader's paper).
+- A search hit inside the history unfolds it (the hit is shown, #202's
+  rule: the page opens on it).
+- Selection (#201) and a drag never cross into a folded history; Ctrl+A
+  selects what is visible.
+- The window's "Répondre" still quotes the whole mail, history included,
+  as Gmail does (writing.md section 2: the composer's own fold).
+- Screen reader: the line is a button, "Historique, 3 messages, replié"
+  with its expanded state; unfolded, the history follows it in the
+  reading order.
+- Remote images inside a folded history are not loaded even when the
+  mail's images are shown, until it unfolds (fewer requests).
+
+### 6.4 Tests
+
+Invented fixtures in `crates/owl-bench/fixtures/` (a folder `quotes/`
+with its `SOURCE`), addresses in `example.com`: a Gmail reply with
+nested `gmail_quote`; an Outlook reply with `divRplyFwdMsg` and the
+French header block; an Apple Mail `blockquote type=cite`; a plain-text
+reply in French with `>` lines and a `-- ` signature before them; a
+bottom-posted reply (nothing folds but the trailing part); a forward
+(nothing folds); a mail that is only a quote (nothing folds). owl-reader:
+each fixture's visible text and fold count; the fold is in the sanitized
+tree (no re-parse); the line's words in both languages. owl-window
+`reader::`: folded by default, a press unfolds, Enter on the focused
+line, the AccessKit name and state; shots of S48, both themes.
 
 ## 7. The owl at small sizes (#82)
 
 ### 7.1 What he sees
 
 The owl's page (the mockup's S49, "La chouette, en petit", in the
-s11 view) shows today's mark and three new ones, filled, never in
-strokes: each at 16, 22, 24 and 32 px on a dark bar and a light one,
+s11 view) shows today's mark and the three new ones drawn, filled,
+never in strokes, D1 chosen: each at 16, 22, 24 and 32 px on a dark bar and a light one,
 with the blue, red and amber dots at 16 and 24, then 16 px pixel by
 pixel, then in the window's head, a notification and the launcher.
 "L'essayer partout" puts it in the whole mockup.
@@ -416,9 +439,11 @@ pixel, then in the window's head, a notification and the launcher.
   (`packaging/icons`, every size of hicolor).
 - Drawn on the 24 grid for 16 px: no detail under 1.5 units (1 px at
   16), shapes filled.
-- D1 and D2 are pixmaps, as today's tray sends; D3 would be an icon
-  name (`hocus-owl-symbolic`) in the package's icon theme, which the
-  desktop recolours whole (question 12).
+- **D1, the amber token** (decided): the head is an amber disc with a
+  dark rim, two large dark eyes, the ear tufts as two dark corners over
+  its edge, a dark beak; on the account's colour (head strip,
+  notifications) the disc turns white. Sent as pixmaps, as today's tray;
+  the dot cut out of it with a clear ring, in its three colours.
 - Done when (the issue's): the maintainer recognises it at 16 px on his
   own bar, light and dark.
 
@@ -427,7 +452,20 @@ pixel, then in the window's head, a notification and the launcher.
 owl-daemon `tray::pixmap` (on purpose) writes the new pixmaps; the
 package's icons rebuilt from the one SVG; `shots::` of the head strip.
 
-## 8. Mockup
+## 8. The Linux-only crates under a target cfg (#204)
+
+From the macOS study (docs/spikes/14-macos.md, #200): no behaviour
+change on Linux, a door kept open. The Linux-only dependencies (zbus and
+the D-Bus services, the Wayland listeners, the reader's `unshare`
+sandbox, the tray, GNOME's accounts…) move under
+`[target.'cfg(target_os = "linux")'.dependencies]` and their code under
+`cfg(target_os = "linux")`; shortcuts use the platform's command key
+where the study says. No macOS build in CI; `cargo check --target
+aarch64-apple-darwin` may still fail, and what fails is listed in the
+study. Tests: the full suite unchanged on Linux; `cargo deny` and
+`cargo machete` pass.
+
+## 9. Mockup
 
 `mockups/index.html`, the "Au Sprint 11" view (`#v=s11`, or a scenario
 `#s=45` to `#s=49`): S45 to S48 in the window, S49 opens the owl's page.

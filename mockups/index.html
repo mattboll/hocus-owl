@@ -752,29 +752,30 @@ svg{flex:none}
 :root[data-theme="dark"]{--e11-ink:#070A12;--e11-body:#56627F;--e11-wing:#3E4862;--e11-belly:#DDE3EE;--e11-moon:#F3C760;--e11-branch:#8F6B49;--e11-leaf:#6DBA82;--e11-ground:#25352B;--e11-star:#6F7B96}
 .empty11{flex:1;display:grid;place-items:center;padding:20px 12px;min-height:min(620px,72vh)}
 .empty11 svg{width:min(100%,300px);height:auto;display:block}
-.e11 .zz{animation:e11z 4.2s ease-in-out infinite;transform-box:fill-box;transform-origin:center}
-.e11 .zz.b{animation-delay:1.4s}.e11 .zz.c{animation-delay:2.8s}
-@keyframes e11z{0%,100%{opacity:.25;transform:translateY(0)}50%{opacity:1;transform:translateY(-6px)}}
-.e11 .breathe{animation:e11b 3.6s ease-in-out infinite;transform-box:fill-box;transform-origin:50% 100%}
-@keyframes e11b{0%,100%{transform:scale(1,1)}50%{transform:scale(1.025,.975)}}
-.e11 .roll{animation:e11r 5s ease-in-out infinite;transform-box:fill-box;transform-origin:center}
+.e11.go .zz{animation:e11z 2s ease-out 1 both;transform-box:fill-box;transform-origin:center}
+.e11.go .zz.b{animation-delay:.25s}.e11.go .zz.c{animation-delay:.5s}
+@keyframes e11z{0%{opacity:0;transform:translateY(8px)}100%{opacity:1;transform:translateY(0)}}
+.e11.go .breathe{animation:e11b 1.6s ease-in-out 1;transform-box:fill-box;transform-origin:50% 100%}
+@keyframes e11b{0%{transform:translateY(-10px) scale(.96,1.04)}60%{transform:translateY(0) scale(1.04,.96)}100%{transform:none}}
+.e11.go .roll{animation:e11r 2s ease-in-out 1;transform-box:fill-box;transform-origin:center}
 @keyframes e11r{0%,100%{transform:rotate(-8deg) translateX(-4px)}50%{transform:rotate(18deg) translateX(6px)}}
 .rm .e11 *{animation:none!important}
 /* Sprint 11 (#201): what a double or triple click selects, in the account's colour */
 .mbody ::selection{background:color-mix(in oklch,var(--acc,#4A7BE0) 50%,transparent);color:inherit}
 /* Sprint 11 (#203): the quote under a reply, folded, unfolded, left out */
-.c-q11{display:flex;align-items:center;gap:10px;margin:2px 16px 10px;padding:9px 12px;border-radius:10px;border:1.5px solid color-mix(in oklch,var(--acc) 45%,var(--rim));background:color-mix(in oklch,var(--acc) 9%,var(--card));color:var(--text);font:inherit;font-size:13px;text-align:left}
-.c-q11 .qt{all:unset;cursor:pointer;display:flex;align-items:center;gap:10px;flex:1;min-width:0}
-.c-q11 .qt b{font-weight:750;white-space:nowrap}
-.c-q11 .qt span{color:var(--text2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.c-q11 .qn{margin-left:auto;font-variant-numeric:tabular-nums;font-weight:700;color:var(--acc);white-space:nowrap}
-.c-q11 .chev11{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:7px;background:var(--acc);color:var(--onAcc,#fff);transition:transform .18s}
-.c-q11.open .chev11{transform:rotate(90deg)}
-.c-q11 .qx{all:unset;cursor:pointer;display:inline-grid;place-items:center;width:24px;height:24px;border-radius:7px;color:var(--text2)}
-.c-q11 .qx:hover{background:var(--rim);color:var(--text)}
-.c-q11.gone{border-style:dashed;background:none}
-.c-q11.gone .qt b{text-decoration:line-through;text-decoration-thickness:2px;color:var(--faint)}
-.c-q11o .c-qt{margin-top:-4px}
+/* Sprint 11 (#203): in the reader, a mail's quoted history folded to one line */
+.hist11{all:unset;box-sizing:border-box;cursor:pointer;display:flex;align-items:center;gap:10px;width:100%;margin:10px 0 4px;padding:9px 12px;border-radius:10px;border:1.5px solid color-mix(in oklch,var(--acc) 40%,var(--rim));background:color-mix(in oklch,var(--acc) 8%,transparent);font-size:13px;color:var(--text)}
+.hist11:hover{background:color-mix(in oklch,var(--acc) 14%,transparent)}
+.hist11 b{font-weight:750;white-space:nowrap}
+.hist11 span{color:var(--text2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hist11 .dots11{margin-left:auto;display:flex;gap:4px}.hist11 .dots11 i{width:6px;height:6px;border-radius:50%;background:var(--acc)}
+.hist11 .chev11{flex:none;display:inline-grid;place-items:center;width:22px;height:22px;border-radius:7px;background:var(--acc);color:var(--onAcc,#fff);transition:transform .18s}
+.hist11.open .chev11{transform:rotate(90deg)}
+.rm .hist11 .chev11{transition:none}
+.histq11{margin:6px 0 0;font-size:.95em;color:var(--text2)}
+.histq11 .attr11{margin:12px 0 6px;color:var(--faint);font-size:12.5px}
+.histq11 blockquote{margin:0;padding-left:12px;border-left:3px solid color-mix(in oklch,var(--acc) 35%,var(--rim))}
+.histq11 p{margin:0 0 8px}
 /* Sprint 11 (#202): the mail to read, reached by itself */
 .msg.toread11>.mh{box-shadow:inset 4px 0 0 var(--acc);padding-left:10px;border-radius:4px}
 /* Sprint 11 (#82): the symbolic mark takes the bar's own colour */
@@ -1384,6 +1385,8 @@ const ic = {
 // filled shapes only, a dark rim so they read on a dark and a light bar; the dot's corner (top right: a disc of 4.2
 // units and a clear ring of 1.5) holds nothing they need. No default yet: the other views keep today's owl.
 let MARKV = 'now', OWLP = false, mkid = 0;
+// Sprint 11: D1, the amber token, chosen on 2026-12-04, worn by the s11 view unless another is tried.
+const MK = () => (S && R11() && MARKV === 'now') ? 'd1' : MARKV;
 const OWL_PATH = '<path d="M5 4l3 3h8l3-3v9a7 7 0 0 1-14 0z"/><circle cx="9" cy="11" r="2.2"/><circle cx="15" cy="11" r="2.2"/><path d="M11 14.5l1 1.2 1-1.2"/>';
 const DOTS = { blue: ['#8FB3FF', '#2F5FC4'], red: ['#EF5B5B', '#A3262B'], amber: ['#F5B44A', '#8F5E0A'] };
 const INK = '#141926', AMBER = '#F5B44A', PALE = '#E9EDF5', HAT = '#8C7CF0';
@@ -1801,7 +1804,7 @@ function renderWH() {
     net = `<span class="net ${cls}" title="${esc(I.title || I.pill)}"><i></i>${esc(I.pill)}</span>`;
   }
   put($('#wh'), `
-    <div class="wh-id" title="hocus-owl"><span class="logo owl" aria-label="hocus-owl">${V8() ? faceSVG(MARKV, 24) : ic.owl(18)}</span>${a ? `<span class="wh-acct"><strong>${esc(a.name)}</strong> ${esc(a.addr)}</span>` : ''}</div>
+    <div class="wh-id" title="hocus-owl"><span class="logo owl" aria-label="hocus-owl">${V8() ? faceSVG(MK(), 24) : ic.owl(18)}</span>${a ? `<span class="wh-acct"><strong>${esc(a.name)}</strong> ${esc(a.addr)}</span>` : ''}</div>
     <label class="srch-in">${ic.search(15)}<input id="hq" data-k="hq" value="${esc(S.qDraft ?? S.query ?? '')}" placeholder="${a ? `Chercher dans ${esc(a.name)} : des mots, from:, has:attachment, after:mars 2024…` : 'Chercher'}" autocomplete="off" title="Chercher (/)" ${a ? '' : 'disabled'}></label>
     <div class="wh-r">${net}</div>`);
 }
@@ -2244,7 +2247,7 @@ function msgHTML(m, i, last, c) {
   const col = m.me ? 'var(--acc)' : colorOf(m.from);
   if (!open) return `<div class="msg folded"><div class="mh" data-act="msg" data-k="${key}"><span class="av" style="background:${col}">${initials(m.from)}</span><div class="mw"><span><b style="color:var(--text);font-size:13px">${m.me ? 'Toi' : esc(m.from)}</b>  ${esc(m.body.replace(/\n+/g, ' ').slice(0, 110))}…</span></div><span class="md">${short(m.at)}${m.attach ? ' · ' + ic.clip(12) : ''}</span></div></div>`;
   const body = m.html === 'event' ? adLine(key, m.email) + eventHTML(key, m.email) : m.html === 'textmail' ? textMailHTML() : `<div class="mbody">${bodyHTML(m.body)}</div>`;
-  return `<div class="msg${R11() && S.toRead11 && S.toRead11.id === c.id && i === S.toRead11.i ? ' toread11' : ''}">${msgHead({ ...m, i }, c, last)}${body}${attHTML(m.attach)}</div>`;
+  return `<div class="msg${R11() && S.toRead11 && S.toRead11.id === c.id && i === S.toRead11.i ? ' toread11' : ''}">${msgHead({ ...m, i }, c, last)}${body}${hist11HTML(key)}${attHTML(m.attach)}</div>`;
 }
 // HTML mail as the reader draws it (Blitz, decision 0003): sanitised, no network, remote images as placeholders of their own shape.
 const imgsShown = c => S.showImg.has(c.id) || S.imgSenders.has(c.email);
@@ -2476,7 +2479,7 @@ function renderBar() {
     <div><div class="grp-h">À FAIRE <span style="font-size:15px;letter-spacing:0">+</span></div>
       <div class="task"><i></i><span>Relire la note d'archi</span></div><div class="task"><i></i><span>Renouveler le domaine</span></div></div>
     ${(() => { const t = trayState(); return `<div class="mailgrp"><div class="grp-h">ICÔNES</div><div class="tray">
-      <button type="button" class="tic" data-act="trayopen" ${V8() ? '' : `title="${esc(t.tip)}"`} aria-label="${esc(t.tip)}">${V8() ? markSVG(MARKV, 20, { dot: t.dot }) : ic.env(18) + (t.dot ? `<i class="tdot ${t.dot}"></i>` : '')}</button>
+      <button type="button" class="tic" data-act="trayopen" ${V8() ? '' : `title="${esc(t.tip)}"`} aria-label="${esc(t.tip)}">${V8() ? markSVG(MK(), 20, { dot: t.dot }) : ic.env(18) + (t.dot ? `<i class="tdot ${t.dot}"></i>` : '')}</button>
       <span class="tic slack" title="Slack">#</span>
       <button type="button" class="tic" title="Notifications" aria-label="Notifications : ${S.bell.length}">${svg('<path d="M6.5 16.5h11l-1.5-2.2V10a4.5 4.5 0 0 0-9 0v4.3zM10 19.5a2 2 0 0 0 4 0"/>', 18)}${S.bell.length ? `<i class="tbadge">${S.bell.length}</i>` : ''}</button></div>
       ${V8() && S.trayTip ? `<div class="traytip"><b>hocus-owl</b>${t.lines.map(esc).join('<br>')}</div>` : ''}
@@ -2492,7 +2495,7 @@ function renderBar() {
 function bubbleHTML(b) {
   const a = acct(b.acct);
   const acts = b.picking ? [['bl1', 'Dans 1 h'], ['bl2', 'Ce soir 18:00'], ['bl3', 'Demain 9:00']] : (b.acts || []);
-  return `<div class="bub glass${b.out ? ' out' : ''}" data-bid="${b.id}"><span class="ic" style="background:${b.color || a.color}">${b.owl ? (V8() ? faceSVG(MARKV, 26) : ic.owl(20)) : b.icon || ic.env(18)}</span>
+  return `<div class="bub glass${b.out ? ' out' : ''}" data-bid="${b.id}"><span class="ic" style="background:${b.color || a.color}">${b.owl ? (V8() ? faceSVG(MK(), 26) : ic.owl(20)) : b.icon || ic.env(18)}</span>
     <div class="bd"${b.open ? ` data-act="bub" data-k="${b.open}" data-bid="${b.id}"` : ''}><span class="app">hocus-owl${b.owl ? '' : ' · ' + esc(a.name)} · maintenant</span><b>${esc(b.title)}</b>${b.body ? `<span class="tx">${esc(b.body)}</span>` : ''}
     ${acts.length ? `<div class="acts">${acts.map(([k, l]) => `<button type="button" class="btn${k === 'open' ? ' pri' : ''}" data-act="bub" data-k="${k}" data-bid="${b.id}">${l}</button>`).join('')}</div>` : ''}</div>
     <button type="button" class="x" data-act="bubx" data-bid="${b.id}" aria-label="Fermer">✕</button>${b.ttl ? `<i class="cd" style="animation-duration:${b.ttl}s;--d:${b.ttl}s"></i>` : ''}</div>`;
@@ -2558,7 +2561,7 @@ function renderOwlPage() {
   const tile = (v, col, px, r) => `<span class="tile" style="width:${px}px;height:${px}px;border-radius:${r}px;background:${col}">${v === 'now' ? `<svg width="${px * .64}" height="${px * .64}" viewBox="0 0 24 24" fill="none" stroke="#0B1020" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${OWL_PATH}</svg>` : faceSVG(v, Math.round(px * .86))}</span>`;
   const ctx = v => `<div class="ctx"><figure>${tile(v, ACC.work.color, 28, 8)}<span>tête, Travail</span></figure><figure>${tile(v, ACC.perso.color, 28, 8)}<span>tête, Perso</span></figure><figure>${tile(v, ACC.work.color, 32, 9)}<span>bulle</span></figure><figure>${launcherSVG(v, 48)}<span>lanceur 48</span></figure><figure>${launcherSVG(v, 96)}<span>lanceur 96</span></figure></div>`;
   el.innerHTML = fr(`<div class="oh"><div><h2>La chouette, en petit</h2>${R11() ? OWL11P : ''}<p${R11() ? ' hidden' : ''}>Quatre propositions (#82), du principe de C gardé le 25 novembre : seulement les yeux, et ce qui leur donne un caractère. Une seule marque, dans la barre (16 à 32 px), en tête de la fenêtre, sur les bulles et dans le lanceur. Chacune à sa vraie taille, sur une barre sombre et une claire ; sans point, puis avec le point bleu (du nouveau), rouge (important) et ambre (un compte à reconnecter). Aucune n'est encore choisie : « L'essayer partout » la met dans la barre, la fenêtre et les bulles de la maquette, le temps de regarder.</p></div><button type="button" class="btn" data-act="owlpage">Fermer</button></div>
-    ${(R11() ? ['now', 'd1', 'd2', 'd3'] : ['now', 'c1', 'c2', 'c3', 'c4', 'c']).map(v => `<section class="${v === MARKV ? 'cur' : ''}"><div class="ovh"><b>${MARKS[v].name}</b><span>${MARKS[v].say}</span>${v === MARKV ? `<span class="sprb">${v === 'now' ? 'Dans les autres vues' : 'Essayée partout'}</span>` : `<button type="button" class="btn sm" data-act="usemark" data-v="${v}">${v === 'now' ? 'La remettre partout' : 'L\'essayer partout'}</button>`}</div>
+    ${(R11() ? ['now', 'd1', 'd2', 'd3'] : ['now', 'c1', 'c2', 'c3', 'c4', 'c']).map(v => `<section class="${v === MK() ? 'cur' : ''}"><div class="ovh"><b>${MARKS[v].name}</b><span>${MARKS[v].say}</span>${v === MARKV ? `<span class="sprb">${v === 'now' ? 'Dans les autres vues' : 'Essayée partout'}</span>` : `<button type="button" class="btn sm" data-act="usemark" data-v="${v}">${v === 'now' ? 'La remettre partout' : 'L\'essayer partout'}</button>`}</div>
       <div class="ovg">${strip(v, 'dk', 'BARRE SOMBRE')}${strip(v, 'lt', 'BARRE CLAIRE')}${zoom(v)}${ctx(v)}</div></section>`).join('')}`);
   el.querySelectorAll('canvas').forEach(cv => {
     const img = new Image();
@@ -2886,7 +2889,7 @@ function buildComposer() {
     ${C.cc.length ? `<div class="c-f"><span class="lab">Cc</span><div class="vals">${chips(C.cc)}</div></div>` : ''}
     <div class="c-f subj"><span class="lab">Objet</span><div class="vals"><input value="${esc(C.subj)}" aria-label="Objet" data-k="subj"></div></div>
     <div class="c-bw"><div style="flex:1;min-width:0;display:flex;flex-direction:column">${C.left && !C.typed ? `<div class="c-left">${ic.info(13)}<span>Pas repris de ce lien : ${C.left.join(', ')}</span></div>` : ''}${R10() ? w10BodyHTML(C) : `<div class="c-body"><div class="c-mirror" aria-hidden="true"></div><textarea id="cbody" aria-label="Le message" spellcheck="false" placeholder="${'Ton message'}"></textarea></div>`}
-      ${parent && R11() ? quote11HTML(C, parent) : parent ? (C.quote ? `<div class="c-qt">Le ${longDay(parent.at)} à ${hm(parent.at)}, ${esc(parent.from)} a écrit :\n${esc((parent.thread ? parent.thread[parent.thread.length - 1].body : parent.snip).replace(/~/g, ''))}</div>` : `<button type="button" class="c-quote" data-act="quote">${ic.chev(12)}Le ${longDay(parent.at)}, ${esc(parent.from)} a écrit… (cité sous ta réponse, replié)</button>`) : ''}
+      ${parent ? (C.quote ? `<div class="c-qt">Le ${longDay(parent.at)} à ${hm(parent.at)}, ${esc(parent.from)} a écrit :\n${esc((parent.thread ? parent.thread[parent.thread.length - 1].body : parent.snip).replace(/~/g, ''))}</div>` : `<button type="button" class="c-quote" data-act="quote">${ic.chev(12)}Le ${longDay(parent.at)}, ${esc(parent.from)} a écrit… (cité sous ta réponse, replié)</button>`) : ''}
       ${C.attach.length ? `<div class="c-att">${C.attach.map(([n, s]) => `<span class="rc" style="padding-left:8px">${ic.clip(13)}${esc(n)} <span style="color:var(--faint);font-weight:500">${s}</span></span>`).join('')}</div>` : ''}
       ${C.mode === 'all' && !R7() ? `<div class="c-thr">${ic.info(13)}Ta réponse arrivera dans la même conversation chez eux, qu'ils lisent sur Gmail ou sur Outlook ; tous les destinataires du mail de Gérard y sont.</div>` : ''}</div>
       ${C.hist && !R7() ? `<aside class="c-hist"><h4>Versions de ce brouillon</h4>${VERSIONS.map((x, i) => `<button type="button" class="ver" data-act="ver" data-i="${i}" aria-current="${(C.viewing ?? VERSIONS.length - 1) === i}"><i class="${x.phone ? 'ph' : ''}"></i><b>${DOW[x.at.getDay()]} ${hm(x.at)}</b><em>${x.words} mots</em><span>${x.dev}${i === VERSIONS.length - 1 ? ', la dernière' : ''}</span></button>`).join('')}${R7() ? '' : '<p>Un seul brouillon sur Gmail, mis à jour à chaque fois. Les versions restent ici 30 jours.</p>'}</aside>` : ''}</div>
@@ -3474,7 +3477,7 @@ function pinName() {
 function renderDeskNote() {
   const el = $('#deskn'); if (!el || !S) return;
   const parts = [];
-  if (S.launch) parts.push(`<div class="launch glass"><span class="cap">LE LANCEUR DU BUREAU</span><figure>${launcherSVG(MARKV, 64)}<b>hocus-owl</b><span>Le courrier, chaque compte à part</span></figure></div>`);
+  if (S.launch) parts.push(`<div class="launch glass"><span class="cap">LE LANCEUR DU BUREAU</span><figure>${launcherSVG(MK(), 64)}<b>hocus-owl</b><span>Le courrier, chaque compte à part</span></figure></div>`);
   el.hidden = !parts.length; el.innerHTML = parts.length ? fr(parts.join('')) : '';
 }
 sc(36, 'Son nom', 'Hocus Owl, le nom du dépôt écrit comme un nom (choisi le 27 novembre 2026), partout où tu le lis : la tête de la fenêtre (son infobulle), la chouette dans la barre, l\'application d\'une bulle et de son entrée dans la cloche, le lanceur du bureau, et chaque phrase de la fenêtre. Rien de technique ne bouge : la commande, les dossiers et le trousseau gardent le nom du dépôt. Pas de fenêtre « À propos ».',
@@ -4021,20 +4024,27 @@ function empty11SVG(k) {
 }
 function empty11HTML() {
   const k = S.e11 || 'sleep';
-  return `<div class="empty11"><svg class="e11" viewBox="0 0 320 240" role="img" aria-label="Boîte vide">${empty11SVG(k)}</svg></div>`;
+  return `<div class="empty11"><svg class="e11${S.e11go ? ' go' : ''}" viewBox="0 0 320 240" role="img" aria-label="Boîte vide">${empty11SVG(k)}</svg></div>`;
 }
 function e11to(k) { S.e11 = k; renderAll(); }
-// #203: the quote under a reply. Folded by default (writing.md §2); a press on its line unfolds it; ✕ leaves it out of
-// the mail sent, and the same place puts it back. A forward has no ✕: what is forwarded is the mail.
-function quote11HTML(C, parent) {
-  const m = parent.thread ? parent.thread[parent.thread.length - 1] : { body: parent.snip, at: parent.at, from: parent.from };
-  const text = (m.body || '').replace(/~/g, '');
-  const lines = text.split('\n').length + (parent.thread ? parent.thread.length * 6 : 0);
-  const fwd = C.mode === 'fwd' || C.mode === 'forward';
-  if (C.noq11) return `<div class="c-q11 gone"><button type="button" class="qt" data-act="noq11"><span class="chev11">${ic.chev(12)}</span><b>La citation de ${esc(parent.from)}</b><span>ne partira pas</span></button><button type="button" class="btn sm" data-act="noq11">La remettre</button></div>`;
-  const head = `<button type="button" class="qt" data-act="quote" aria-expanded="${!!C.quote}"><span class="chev11">${ic.chev(12)}</span><b>${esc(parent.from)}</b><span>${longDay(m.at || parent.at)}, ${hm(m.at || parent.at)}</span><span class="qn">${lines} lignes</span></button>${fwd ? '' : `<button type="button" class="qx" data-act="noq11" title="Ne pas citer (Maj+Suppr)" aria-label="Ne pas citer">✕</button>`}`;
-  if (!C.quote) return `<div class="c-q11">${head}</div>`;
-  return `<div class="c-q11o"><div class="c-q11 open">${head}</div><div class="c-qt">Le ${longDay(m.at || parent.at)} à ${hm(m.at || parent.at)}, ${esc(parent.from)} a écrit :\n${esc(text)}</div></div>`;
+// #203: in the reader, a mail's quoted history (the earlier messages it quotes) folds to one line, folded by default.
+const HIST11 = { 'w1:7': [
+  { from: 'Alex Martin', email: 'alex.martin@ondine.example', at: D(-1, 11, 42), body: 'Bonjour Gérard,\n\nVoici la version 2, avec la maintenance à part.\n\nBien à vous,\nAlex' },
+  { from: 'Gérard Lenoir', email: 'gerard.lenoir@verrieres-lenoir.example', at: D(-2, 16, 20), body: 'Merci Alex. Pouvez-vous séparer la maintenance du forfait ? Notre direction préfère deux lignes.\n\nGérard' },
+  { from: 'Alex Martin', email: 'alex.martin@ondine.example', at: D(-3, 10, 5), body: 'Bonjour Gérard,\n\nComme convenu, voici notre proposition pour la refonte du portail client : maquettes, développement et mise en ligne en huit semaines.\n\nBien à vous,\nAlex' },
+], 'w1:8': [
+  { from: 'Gérard Lenoir', email: 'gerard.lenoir@verrieres-lenoir.example', at: D(0, 8, 31), body: 'Bonjour Alex,\n\nMerci pour la v2, elle nous convient sur le fond. Deux questions avant de signer.\n\nGérard' },
+  { from: 'Alex Martin', email: 'alex.martin@ondine.example', at: D(-1, 11, 42), body: 'Bonjour Gérard,\n\nVoici la version 2, avec la maintenance à part.\n\nBien à vous,\nAlex' },
+  { from: 'Gérard Lenoir', email: 'gerard.lenoir@verrieres-lenoir.example', at: D(-2, 16, 20), body: 'Merci Alex. Pouvez-vous séparer la maintenance du forfait ?\n\nGérard' },
+  { from: 'Alex Martin', email: 'alex.martin@ondine.example', at: D(-3, 10, 5), body: 'Bonjour Gérard,\n\nComme convenu, voici notre proposition.\n\nAlex' },
+] };
+function hist11HTML(key) {
+  const h = R11() && HIST11[key]; if (!h) return '';
+  const open = S.hist11 && S.hist11.has(key), first = h[h.length - 1];
+  const line = `<button type="button" class="hist11${open ? ' open' : ''}" data-act="hist11" data-k="${key}" aria-expanded="${open}"><span class="chev11">${ic.chev(12)}</span><b>Historique : ${h.length} messages</b><span>depuis ${esc(first.from)}, ${short(first.at)}</span><span class="dots11" aria-hidden="true"><i></i><i></i><i></i></span></button>`;
+  if (!open) return line;
+  const nest = i => i >= h.length ? '' : `<div class="attr11">Le ${longDay(h[i].at)} à ${hm(h[i].at)}, ${esc(h[i].from)} &lt;${esc(h[i].email)}&gt; a écrit :</div><blockquote>${bodyHTML(h[i].body)}${nest(i + 1)}</blockquote>`;
+  return line + `<div class="histq11">${nest(0)}</div>`;
 }
 // #202: a long conversation opens on the top of the mail to read.
 function long11() {
@@ -4055,7 +4065,7 @@ function long11() {
 }
 function reach11(where) {
   requestAnimationFrame(() => {
-    const a = document.querySelector(where === 'top' ? '.msg' : '.msg.toread11'); const sc = a && a.closest('.scrollable');
+    const a = document.querySelector(where === 'top' ? '.msg' : where === 'hist' ? '.msg:nth-last-child(2)' : '.msg.toread11'); const sc = a && a.closest('.scrollable');
     if (!sc) return;
     const r = a.getBoundingClientRect(), s = sc.getBoundingClientRect();
     sc.scrollTop += (r.top - s.top) - 8;
@@ -4078,10 +4088,10 @@ function select11(what) {
     sel.addRange(r);
   });
 }
-const OWL11P = `<p>Sprint 11 (#82) : trois pistes neuves, après les six tours de novembre. Toutes <b>pleines</b>, plus aucune en traits : à 16 px un trait fait un pixel et disparaît. D1 porte son propre fond (un jeton ambre), donc se lit sur toute barre ; D2 est une silhouette sombre bordée de clair ; D3 est « symbolique » : une seule couleur, que GNOME et KDE peignent eux-mêmes de la couleur du texte de la barre, claire sur une barre sombre, sombre sur une claire ; mais le bureau peint l\'icône entière, point compris, qui perd ses trois couleurs. D1 et D2 gardent le point bleu, rouge, ambre. « L'essayer partout » la met dans la barre, la tête de la fenêtre, les bulles et le lanceur de la maquette.</p>`;
+const OWL11P = `<p>Sprint 11 (#82), décidé le 4 décembre : <b>D1, le jeton</b>, porté par toute la vue « Au Sprint 11 » ; D2 et D3 restent ici pour mémoire. Trois pistes neuves, après les six tours de novembre. Toutes <b>pleines</b>, plus aucune en traits : à 16 px un trait fait un pixel et disparaît. D1 porte son propre fond (un jeton ambre), donc se lit sur toute barre ; D2 est une silhouette sombre bordée de clair ; D3 est « symbolique » : une seule couleur, que GNOME et KDE peignent eux-mêmes de la couleur du texte de la barre, claire sur une barre sombre, sombre sur une claire ; mais le bureau peint l\'icône entière, point compris, qui perd ses trois couleurs. D1 et D2 gardent le point bleu, rouge, ambre. « L'essayer partout » la met dans la barre, la tête de la fenêtre, les bulles et le lanceur de la maquette.</p>`;
 Object.assign(MARKS, {
   d1: {
-    name: 'D1 · Le jeton', say: 'Un disque ambre qui est la tête : deux grands yeux sombres, les aigrettes en deux coins noirs qui débordent, un bec. Il apporte son fond : il se lit pareil sur une barre noire, blanche ou colorée. Le point se pose en haut à droite, détouré.',
+    name: 'D1 · Le jeton, choisi le 4 décembre', say: 'Un disque ambre qui est la tête : deux grands yeux sombres, les aigrettes en deux coins noirs qui débordent, un bec. Il apporte son fond : il se lit pareil sur une barre noire, blanche ou colorée. Le point se pose en haut à droite, détouré.',
     draw: () => `<circle cx="12" cy="13" r="10.4" fill="${AMBER}" stroke="${INK}" stroke-width="1.5"/><path d="M2.4 4.6L9 8.4L4.2 11.4Z" fill="${INK}" stroke="${INK}" stroke-width="1" stroke-linejoin="round"/><path d="M21.6 4.6L15 8.4L19.8 11.4Z" fill="${INK}" stroke="${INK}" stroke-width="1" stroke-linejoin="round"/><circle cx="8.1" cy="13" r="3.6" fill="${INK}"/><circle cx="15.9" cy="13" r="3.6" fill="${INK}"/><circle cx="8.9" cy="12.2" r="1.3" fill="#FFFFFF"/><circle cx="16.7" cy="12.2" r="1.3" fill="#FFFFFF"/><path d="M10.5 16.8h3L12 19.6z" fill="${INK}"/>`,
     face: () => `<circle cx="12" cy="13" r="10.4" fill="#FFFFFF" stroke="#0B1020" stroke-width="1.5"/><path d="M2.4 4.6L9 8.4L4.2 11.4ZM21.6 4.6L15 8.4L19.8 11.4Z" fill="#0B1020"/><circle cx="8.1" cy="13" r="3.6" fill="#0B1020"/><circle cx="15.9" cy="13" r="3.6" fill="#0B1020"/><path d="M10.5 16.8h3L12 19.6z" fill="#0B1020"/>`,
   },
@@ -4096,9 +4106,9 @@ Object.assign(MARKS, {
   },
 });
 
-sc(45, 'Rien n\'attend', '#159. La boîte est vide : tout est rangé, à plus tard ou à la corbeille. À la place de la liste, un dessin, sans un mot à lire : la chouette dort sur sa branche (ou veille sur deux pandas qui jouent, ou s\'est posée sur la boîte aux lettres, un œil ouvert). Ses couleurs sont celles de la marque, en clair et en sombre ; il bouge à peine (les z, la respiration), et plus du tout avec le mouvement réduit. Un lecteur d\'écran entend « Boîte vide ». Les autres listes vides gardent leur ligne de mots.',
-  () => { S.acct = 'work'; S.folder = 'inbox'; hide(S.convs.filter(c => c.acct === 'work').map(c => c.id)); S.sel = null; },
-  [['Endormie', () => e11to('sleep')], ['Les pandas', () => e11to('pandas')], ['Sur la boîte', () => e11to('box')],
+sc(45, 'Rien n\'attend', '#159, décidé : la boîte est vide (tout est rangé, à plus tard ou à la corbeille) ; à la place de la liste, la chouette dort sur sa branche, sous la lune, sans un mot à lire. Quand la boîte se vide sous tes yeux, elle se pose et les z montent, deux secondes, puis plus rien ne bouge ; avec le mouvement réduit, elle est immobile d\'emblée. La boîte de réception seulement : les autres listes vides gardent leur ligne. Un lecteur d\'écran entend « Boîte vide ».',
+  () => { S.acct = 'work'; S.folder = 'inbox'; hide(S.convs.filter(c => c.acct === 'work').map(c => c.id)); S.sel = null; S.e11 = 'sleep'; S.e11go = false; },
+  [['La boîte se vide', () => { S.e11go = false; renderAll(); requestAnimationFrame(() => { S.e11go = !RM; renderAll(); }); }],
    ['En clair', () => setTheme('light')], ['En sombre', () => setTheme('dark')], ['Mouvement réduit', () => setRM(true)]]);
 sc(46, 'Un mot, une ligne', '#201. Dans le lecteur, comme dans un navigateur : un double clic prend le mot, un triple clic le paragraphe (une ligne d\'une liste, une cellule). La sélection est de la couleur du compte ; elle va dans la sélection primaire de Linux tout de suite (un clic du milieu la colle ailleurs), et dans le presse-papiers à Ctrl+C. Maj+clic étend ce qui est pris, mot par mot après un double clic.',
   () => { S.acct = 'work'; openConv('w1', { keep: true }); },
@@ -4106,14 +4116,12 @@ sc(46, 'Un mot, une ligne', '#201. Dans le lecteur, comme dans un navigateur : u
 sc(47, 'Ouvrir sur le mail à lire', '#202. Une longue conversation : les mails déjà lus sont repliés, et la page s\'ouvre directement en haut du premier mail non lu, sous la tête du lecteur, sans défiler sous tes yeux. Tout lu : sur le dernier. Ouverte d\'une notification ou d\'une recherche : sur ce mail-là. Une fois que tu as fait défiler, plus rien ne bouge la page : une réponse qui arrive s\'ajoute en bas.',
   () => { S.acct = 'work'; long11(); openConv('w1', { keep: true }); reach11('read'); },
   [['L\'ouvrir', () => { openConv('w1', { keep: true }); renderAll(); reach11('read'); }], ['Remonter aux repliés', () => reach11('top')]]);
-sc(48, 'La citation, repliée ou retirée', '#203. Sous ta réponse, le mail de Gérard est cité, replié en une ligne : qui, quand, combien de lignes. Un clic l\'ouvre et la referme. ✕ la retire du mail envoyé (elle ne part pas), et « La remettre » la rend ; un brouillon garde ce choix, ici et sur Gmail. Un transfert n\'a pas de ✕ : le mail transféré, c\'est le message.',
-  () => { S.acct = 'work'; w10reply(); reveal('.c-q11'); },
-  [['Ouvrir la citation', () => { if (!S.comp) w10reply(); S.comp.quote = true; compEl = null; renderMain(); reveal('.c-q11'); }],
-   ['La replier', () => { if (!S.comp) w10reply(); S.comp.quote = false; compEl = null; renderMain(); reveal('.c-q11'); }],
-   ['Ne pas citer', () => { if (!S.comp) w10reply(); S.comp.noq11 = true; compEl = null; renderMain(); reveal('.c-q11'); }]]);
-sc(49, 'La chouette, en petit', '#82. Trois marques neuves, pleines, à 16, 22, 24 et 32 px, sur une barre sombre et une claire, avec le point ; puis à 16 px pixel par pixel, dans la tête de la fenêtre, une bulle et le lanceur. « L\'essayer partout » met la marque dans toute la maquette.',
+sc(48, 'L\'historique replié', '#203. Dans le lecteur, chaque réponse reçue montre ses quelques lignes et sa signature ; sous elles, les messages plus anciens qu\'elle cite tiennent en une ligne : combien, depuis qui, quand. Un clic les déplie tels qu\'ils ont été envoyés (les lignes « Le … a écrit : », les citations imbriquées), un autre les replie. Repérés en HTML (Gmail, Outlook, Apple Mail) comme en texte (les lignes qui commencent par >) ; un mail transféré reste entier : c\'est son contenu.',
+  () => { S.acct = 'work'; long11(); S.toRead11 = null; S.hist11 = new Set(); S.openMsgs.add('w1:7'); openConv('w1', { keep: true }); reach11('hist'); },
+  [['Déplier l\'historique', () => { S.hist11.add('w1:8'); renderAll(); reveal('.msg:last-child .hist11'); }], ['Le replier', () => { S.hist11.delete('w1:8'); renderAll(); reach11('hist'); }]]);
+sc(49, 'La chouette, en petit', '#82, décidé : D1, le jeton ambre, à 16, 22, 24 et 32 px, sur une barre sombre et une claire, avec le point bleu, rouge ou ambre ; puis à 16 px pixel par pixel, dans la tête de la fenêtre, une bulle et le lanceur. Toute la vue « Au Sprint 11 » le porte (la barre, la tête, les bulles).',
   () => { S.acct = 'work'; OWLP = true; requestAnimationFrame(renderOwlPage); },
-  [['Les comparer', () => { OWLP = true; renderOwlPage(); }], ['Essayer D1', () => { MARKV = 'd1'; renderAll(); renderOwlPage(); }], ['Essayer D3', () => { MARKV = 'd3'; renderAll(); renderOwlPage(); }]]);
+  [['Les comparer', () => { OWLP = true; renderOwlPage(); }], ['Fermer, voir la barre', () => { OWLP = false; renderOwlPage(); }]]);
 
 // ================= clicks =================
 const ACT = {
@@ -4450,9 +4458,8 @@ S = null;
 document.getElementById('win').addEventListener('pointerdown', () => { if (S) courrierSeen(); });
 // A link opens a scenario in a view and a theme, and plays some of its steps: #s=12&v=s7&t=light&do=2,3
 // (&shot: a screenshot's resize keeps the popover open)
-// Sprint 11 (#203): the quote's line folds it again in the s11 view; ✕ leaves it out of the mail sent.
-ACT.quote = () => { if (R11()) S.comp.quote = !S.comp.quote; else S.comp.quote = true; renderMain(); };
-ACT.noq11 = () => { S.comp.noq11 = !S.comp.noq11; compEl = null; renderMain(); };
+// Sprint 11 (#203): a mail's history line folds and unfolds it, in the reader.
+ACT.hist11 = t => { const k = t.dataset.k; if (!S.hist11) S.hist11 = new Set(); if (S.hist11.has(k)) S.hist11.delete(k); else S.hist11.add(k); renderAll(); };
 
 const LH = new URLSearchParams(location.hash.slice(1));
 if (SC[+LH.get('s')]) start = +LH.get('s');

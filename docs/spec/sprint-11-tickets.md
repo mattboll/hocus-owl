@@ -1,9 +1,8 @@
 # Sprint 11: the tickets
 
 The milestone "Sprint 11 — Smoothness and polish", in the order to build
-them. Their spec: [smoothness.md](smoothness.md), once the maintainer
-approved it (its open questions answered) and the mockup's "Au Sprint 11"
-view. Each is one agent's lot on a branch `<type>/<name>` from
+them. Their spec: [smoothness.md](smoothness.md), approved with the
+maintainer's answers of 2026-12-04, and the mockup's "Au Sprint 11" view. Each is one agent's lot on a branch `<type>/<name>` from
 `sprint/11`, merged into it once the tests of what it changes pass
 (`CLAUDE.md`, Workflow and Budget). Sizes: S (an hour or two), M (half a
 day), L (a day). Every visible lot's merge shows its screenshots beside
@@ -13,10 +12,8 @@ the mockup's for the maintainer to judge.
 
 | Ticket | Waits on | Whose |
 |---|---|---|
-| all | the spec's open questions (smoothness.md, at its top) | the maintainer |
-| #203 | a screenshot of what he saw (question 10) | the maintainer |
-| #128 | the go to time a copy of the Gmail test account (question 3) | the maintainer |
-| #82 | a look at the chosen mark on his own bar, light and dark, at 16 px | the maintainer, at the acceptance |
+| #128 | a re-import of an account, noting what feels slow (not the budget) | the maintainer, at the acceptance |
+| #82 | a look at D1 on his own bar, light and dark, at 16 px | the maintainer, at the acceptance |
 
 ## The order
 
@@ -27,21 +24,23 @@ the mockup's for the maintainer to judge.
 | 2 | #128, the first copy's time | #179 (its measurement test, the window's share) | #201, #159 or #82 |
 | 3 | #201, double and triple click in the reader | — | any lot but #202 |
 | 4 | #202, a long conversation opens on the mail to read | #201 (both in the reader) | #159, #82 |
-| 5 | #203, the quote folded or left out | — | #201, #202, #82 |
+| 5 | #203, the quoted history folds in the reader | #202 (both in owl-reader and the reader's page) | #159, #82, #204 |
 | 6 | #159, the empty inbox's drawing | #179 (no frames at rest: the sidebar's motion rules) | #201, #202, #203 |
-| 7 | #82, the owl at small sizes | the mark chosen (question 12) | any lot but #159 (both in the kit's icons) |
-| 8 | acceptance, cleanup | all | — last |
+| 7 | #82, the owl at small sizes (D1) | — | any lot but #159 (both in the kit's icons) |
+| 8 | #204, the Linux-only crates under a target cfg | — | #82, #203 (touches every crate's Cargo.toml: alone when it merges) |
+| 9 | acceptance, cleanup | all | — last |
 
-#179 and #128 share the daemon's sync and the measurement; #201 and #202
-share `owl-window/src/reader/` and owl-reader; #159 and #82 both add
+#179 and #128 share the daemon's sync and the measurement; #201, #202
+and #203 share `owl-window/src/reader/` and owl-reader, one after the
+other; #159 and #82 both add
 SVGs to the kit; the others touch different crates.
 
 ## 0. The spec and the mockup
 
 **What**: smoothness.md, these tickets, the roadmap's row, the mockup's
 "Au Sprint 11" view (S45 to S49, the owl's page).
-**Done when**: the maintainer answered the open questions and checked
-the view.
+**Done when**: the maintainer answered the open questions (done,
+2026-12-04) and checked the view.
 **Size**: M
 
 ## 1. The window near idle during a copy (#179)
@@ -64,12 +63,13 @@ tests.
 
 **What**: smoothness.md section 2: text folded once for the index and
 set-apart; the extractor serving attachments in turn; the panel's days;
-the Gmail test account's rates (question 3).
+the Gmail test account's rates (a read-only copy, timed per phase).
 **Start from**: `crates/owl-daemon/src/writer.rs`, `crates/owl-apart/`,
 `crates/owl-store/src/fold.rs`, `crates/owl-daemon/src/extract.rs`,
 `crates/owl-sync/tests/copy_kills.rs` (`copy_speed`).
 **Done when**: section 2.4's numbers; the ticket reports the test
-account's rates per phase.
+account's rates per phase. The issue closes after the acceptance's
+re-import, not on #179 alone.
 **Size**: M
 
 ## 3. Double and triple click in the reader (#201)
@@ -88,18 +88,23 @@ folds), the notification's and the search's open paths.
 **Done when**: section 5.3's tests; shots beside the mockup's S47.
 **Size**: M
 
-## 5. The quote folded or left out (#203)
+## 5. The quoted history folds in the reader (#203)
 
-**What**: smoothness.md section 6.
-**Start from**: `crates/owl-window/src/composer/` (`view.rs`'s quote,
-`described.rs`), `crates/owl-compose/src/quote.rs`, the draft's record
-in owl-store's journal.
-**Done when**: section 6.3's tests; shots beside the mockup's S48.
-**Size**: M
+**What**: smoothness.md section 6: in each mail of a conversation, the
+quoted earlier messages (HTML containers, attribution lines, `>` text)
+fold to one line, folded by default; forwards kept whole.
+**Start from**: `crates/owl-reader/` (`engine/plain.rs`'s quote levels,
+`engine/inspect.rs`), `crates/owl-sanitize/` (`gmail_block.rs`,
+`signature.rs`), `crates/owl-window/src/reader/`; CONT-10, CONT-33,
+CONT-40.
+**Done when**: section 6.4's tests on invented fixtures; shots beside
+the mockup's S48.
+**Size**: L
 
 ## 6. The empty inbox's drawing (#159)
 
-**What**: smoothness.md section 3, the drawing chosen (question 5).
+**What**: smoothness.md section 3: the owl asleep under the moon, the
+inbox only, a 2 s motion when it empties, then still.
 **Start from**: `crates/owl-window/src/list/` (the empty list),
 `ui::icon`; the mockup's `empty11SVG`.
 **Done when**: section 3.3's tests; shots beside the mockup's S45.
@@ -107,16 +112,28 @@ in owl-store's journal.
 
 ## 7. The owl at small sizes (#82)
 
-**What**: smoothness.md section 7, the mark chosen (question 12): the
-tray's pixmaps, the head strip, notifications, `packaging/icons`.
+**What**: smoothness.md section 7, D1 the amber token: the tray's
+pixmaps, the head strip, notifications, `packaging/icons`.
 **Start from**: `crates/owl-daemon/src/tray/`, the window's head strip,
-`packaging/icons/hicolor/`; the mockup's `MARKS.d1` to `d3`.
+`packaging/icons/hicolor/`; the mockup's `MARKS.d1`.
 **Done when**: the maintainer recognises it at 16 px on his own bar,
 light and dark.
 **Size**: M
 
-## 8. Acceptance, cleanup
+## 8. The Linux-only crates under a target cfg (#204)
 
-**What**: `docs/acceptance/sprint-11.md`, a cleanup pass on the
-sprint's diff, the full suite.
+**What**: smoothness.md section 8, from docs/spikes/14-macos.md: no
+behaviour change on Linux.
+**Start from**: the workspace's `Cargo.toml` files, the crates using
+zbus, Wayland, `unshare`, the tray, GNOME's accounts.
+**Done when**: the full suite, `cargo deny`, `cargo machete` and clippy
+pass on Linux; what `cargo check --target aarch64-apple-darwin` still
+refuses is listed in the study.
+**Size**: M
+
+## 9. Acceptance, cleanup
+
+**What**: `docs/acceptance/sprint-11.md` (with the maintainer's
+re-import of an account, noting what feels slow, for #128), a cleanup
+pass on the sprint's diff, the full suite.
 **Size**: S
