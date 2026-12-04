@@ -1235,6 +1235,23 @@ impl Window {
         }
     }
 
+    /// `account`'s copy has not listed its mail yet: its inbox, empty, is
+    /// not "nothing waits" (smoothness.md, section 3.2).
+    pub(super) fn filling(&self, account: &AccountId) -> bool {
+        use owl_link::Phase;
+        self.states
+            .get(account)
+            .is_some_and(|sync| matches!(sync.copy.phase, Phase::NotStarted | Phase::Headers))
+    }
+
+    /// The list shows the empty inbox's drawing: the reader beside it is
+    /// its paper, plain.
+    pub(super) fn asleep(&self, account: &AccountId) -> bool {
+        !self.search.is_shown()
+            && self.writing_place().is_none()
+            && self.list.asleep(self.filling(account))
+    }
+
     /// The header's field's placeholder: the account searched in.
     fn placeholder(&self, account: Option<&AccountRights>) -> String {
         match account {

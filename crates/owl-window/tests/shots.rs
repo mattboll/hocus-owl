@@ -1537,6 +1537,43 @@ async fn the_lists() {
     }
 }
 
+/// The empty inbox (smoothness.md, section 3; the mockup's S45): the owl
+/// asleep under the moon in the list's place, the reader its paper, at
+/// 1,280 px and in the narrowest window, both themes and languages; still,
+/// as the window opens on it.
+#[tokio::test]
+#[ignore = "the maintainer's screenshots: OWL_SHOTS=<folder> … --run-ignored only"]
+async fn the_empty_inbox() {
+    let dir = shots();
+    let bench = Bench::new();
+    bench.configure_world();
+    // Travail's store, holding nothing.
+    drop(bench.writer("travail"));
+    for scheme in [Scheme::Light, Scheme::Dark] {
+        for lang in Lang::ALL {
+            let suffix = format!("{}-{}", scheme_name(scheme), lang.code());
+            let mut window = crate::common::travail_window(&bench, lang, scheme).await;
+            let look = window.look();
+            shoot(
+                &dir,
+                &format!("empty-inbox-{suffix}"),
+                (1280.0, 800.0),
+                look,
+                window.view(),
+            );
+            let narrowest = (480.0, 360.0);
+            let _ = window.update(Message::Resized(iced::Size::new(narrowest.0, narrowest.1)));
+            shoot(
+                &dir,
+                &format!("empty-inbox-narrowest-{suffix}"),
+                narrowest,
+                look,
+                window.view(),
+            );
+        }
+    }
+}
+
 /// A file's name of a case: its words, dashed.
 fn slug(what: &str) -> String {
     what.chars()

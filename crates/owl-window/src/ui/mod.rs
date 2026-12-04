@@ -7,6 +7,7 @@
 
 pub mod address_card;
 pub mod anchored;
+pub mod asleep;
 pub mod attachment;
 pub mod avatar;
 pub mod banner;
@@ -60,6 +61,7 @@ pub mod wheel;
 
 pub use address_card::address_card;
 pub use anchored::anchored;
+pub use asleep::asleep;
 pub use attachment::attachment;
 pub use avatar::avatar;
 pub use banner::{Tone, banner};

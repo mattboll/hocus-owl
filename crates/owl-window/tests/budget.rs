@@ -128,6 +128,7 @@ fn frame<'a>(list: &'a List, look: Look) -> Element<'a, Message> {
         picker: None,
         offers: owl_window::triage::Offers::ALL,
         drafts: None,
+        filling: false,
     };
     let paper = look.t.paper;
     row![

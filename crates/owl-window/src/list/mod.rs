@@ -34,7 +34,7 @@ use owl_words::when::Day;
 use crate::clock::Clock;
 use crate::stores::Store;
 use crate::triage::{Act, Checks, MOST};
-use crate::ui::motion::{Motion, Pose};
+use crate::ui::motion::{Motion, Pose, Tween};
 use crate::ui::{Heights, day_header, fold, row};
 pub use moves::Piece;
 use moves::{Before, Gone, Key as Kept, Moves};
@@ -264,6 +264,18 @@ pub fn scrollable_id() -> Id {
     Id::new("list")
 }
 
+/// The empty inbox's drawing (smoothness.md, section 3.2): still, or
+/// settling for [`SETTLE`](crate::ui::asleep::SETTLE) when the inbox
+/// emptied while shown.
+#[derive(Debug, Clone, Default)]
+enum Asleep {
+    #[default]
+    Still,
+    /// The inbox emptied: it settles once the rows that left are gone.
+    Due,
+    Settling(Tween),
+}
+
 /// Where the read of the list's entries stands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Read {
@@ -300,6 +312,8 @@ pub struct List {
     opened: Option<Opened>,
     offset: f32,
     height: f32,
+    /// Its width, once iced says it: the empty inbox's drawing's room.
+    width: f32,
     checked: Checks<ConversationId>,
     /// A gesture of this window takes these out of the list: when the
     /// open one is among them, the next one down opens, at this item.
@@ -309,6 +323,7 @@ pub struct List {
     /// The listing shown is this list's, read since it was shown: a new
     /// one moves from it.
     read_once: bool,
+    asleep: Asleep,
 }
 
 impl List {
@@ -334,11 +349,13 @@ impl List {
             opened: None,
             offset: 0.0,
             height: FIRST_HEIGHT,
+            width: view::WIDTH,
             checked: Checks::default(),
             leaving: None,
             motion: Motion::default(),
             moves: Moves::default(),
             read_once: false,
+            asleep: Asleep::Still,
         }
     }
 
@@ -350,12 +367,40 @@ impl List {
             self.rebuild();
             self.offset = self.clamp(self.offset);
         }
+        if !motion.moves {
+            self.asleep = Asleep::Still;
+        }
         self.motion = motion;
     }
 
     /// Something moves: frames are drawn.
     pub fn moving(&self) -> bool {
         self.moves.moving()
+            || match &self.asleep {
+                Asleep::Still => false,
+                Asleep::Due => true,
+                Asleep::Settling(tween) => tween.moving(self.motion.now()),
+            }
+    }
+
+    /// The inbox, read and holding nothing, what left gone: its drawing
+    /// shows in the list's place, unless the account's copy is still
+    /// listing its mail (`filling`: the copy panel says so).
+    pub fn asleep(&self, filling: bool) -> bool {
+        self.place == Place::Inbox
+            && self.read_once
+            && !filling
+            && self.listing.entries.is_empty()
+            && self.items.is_empty()
+    }
+
+    /// How far the drawing has settled, from 0 to 1; `None` at rest.
+    fn settling(&self) -> Option<f32> {
+        match &self.asleep {
+            Asleep::Still => None,
+            Asleep::Due => Some(0.0),
+            Asleep::Settling(tween) => Some(tween.at(self.motion.now())),
+        }
     }
 
     /// A frame: what is done moving is dropped, the heights follow what
@@ -369,6 +414,14 @@ impl List {
             self.heights = self.measure();
         }
         self.offset = self.clamp(self.offset);
+        self.asleep = match std::mem::take(&mut self.asleep) {
+            Asleep::Due if self.items.is_empty() => self
+                .motion
+                .start(crate::ui::asleep::SETTLE)
+                .map_or(Asleep::Still, Asleep::Settling),
+            Asleep::Settling(tween) if !tween.moving(now) => Asleep::Still,
+            asleep => asleep,
+        };
     }
 
     /// An undo was asked: what it brings back returns from where it went.
@@ -562,6 +615,7 @@ impl List {
             self.leaving = None;
             self.moves = Moves::default();
             self.read_once = false;
+            self.asleep = Asleep::Still;
             self.rebuild();
         }
         self.store = Some(store);
@@ -667,6 +721,7 @@ impl List {
             }
             Message::Resized(size) => {
                 self.height = size.height;
+                self.width = size.width;
                 self.fill()
             }
             Message::Press(spot) => {
@@ -732,6 +787,19 @@ impl List {
             };
             self.moves.read(&before, &listing, self.motion.now());
         }
+        // Emptied under the eyes: the drawing settles; opened on an empty
+        // inbox, it is still from the start.
+        let emptied = self.place == Place::Inbox
+            && self.read_once
+            && !self.listing.entries.is_empty()
+            && listing.entries.is_empty();
+        self.asleep = if !listing.entries.is_empty() {
+            Asleep::Still
+        } else if emptied && self.motion.moves {
+            Asleep::Due
+        } else {
+            std::mem::take(&mut self.asleep)
+        };
         self.read_once = true;
         self.listing = listing;
         self.asked.clear();

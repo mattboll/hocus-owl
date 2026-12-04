@@ -549,3 +549,58 @@ async fn without_the_portal_s_key_gnome_s_animations_say_it() {
     assert_eq!(said(first), Some(false));
     follower.abort();
 }
+
+/// The empty inbox's drawing (smoothness.md, section 3.2): the inbox
+/// emptied while shown, it settles once its row has left, 2 s, then no
+/// frame is asked; with reduced motion, or opened on an empty inbox, it is
+/// still from the start.
+#[tokio::test]
+async fn the_empty_inbox_s_drawing_settles_once_then_is_still() {
+    let bench = Bench::new();
+    bench.configure_world();
+    {
+        let mut store = bench.writer("travail");
+        put_mail(&mut store, TRAVAIL, NEW_MAIL, 900, "inbox-new");
+        owl_sync::threads::thread_new(&mut store).unwrap();
+    }
+    let mut window = common::travail_window(&bench, Lang::French, Scheme::Light).await;
+    let pace = Pace::manual();
+    window.set_pace(pace.clone());
+    update(&mut window, Message::Motion(false)).await;
+    assert!(!window.list().asleep(false));
+    let mut screen = Screen::new(SIZE);
+    screen.frame(&window, None);
+
+    let all = conversations(&window);
+    archive(&bench, &mut window, all).await;
+    assert!(window.moving());
+    assert!(!window.list().asleep(false), "its row still leaving");
+    screen.frame(&window, None);
+    frame(&mut window, &pace, 300).await;
+    assert!(window.list().asleep(false));
+    assert!(window.moving(), "it settles");
+    screen.frame(&window, None);
+    frame(&mut window, &pace, 1000).await;
+    assert!(window.moving());
+    screen.frame(&window, None);
+    frame(&mut window, &pace, 1001).await;
+    assert!(!window.moving(), "still after 2 s");
+    screen.frame(&window, None);
+
+    // Back, then emptied again with reduced motion: still at once.
+    undo_in_store(&bench, &mut window).await;
+    update(&mut window, Message::Motion(true)).await;
+    assert!(!window.list().asleep(false));
+    let all = conversations(&window);
+    archive(&bench, &mut window, all).await;
+    assert!(window.list().asleep(false));
+    assert!(!window.moving());
+    screen.frame(&window, None);
+
+    // A window opened on the empty inbox: still.
+    let mut window = common::travail_window(&bench, Lang::French, Scheme::Light).await;
+    window.set_pace(pace.clone());
+    update(&mut window, Message::Motion(false)).await;
+    assert!(window.list().asleep(false));
+    assert!(!window.moving());
+}

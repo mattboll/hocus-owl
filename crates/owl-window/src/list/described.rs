@@ -24,13 +24,14 @@ impl List {
     }
 
     /// `gmail`: the account's mail gone from the server is said "plus sur
-    /// Gmail".
+    /// Gmail"; `filling`: the account's copy still lists its mail.
     pub fn accessible(
         &self,
         lang: Lang,
         account: &str,
         gmail: bool,
         offers: Offers,
+        filling: bool,
         acts: &mut Acts<Message>,
     ) -> Node {
         let entries = self.listing.entries.len();
@@ -40,6 +41,13 @@ impl List {
             &search::conversations(lang, entries as u64),
         ]);
         let mut list = Node::new("list", Role::ListBox, name);
+        if self.asleep(filling) {
+            list = list.child(Node::new(
+                "list:asleep",
+                Role::Image,
+                words::INBOX_EMPTY.get(lang),
+            ));
+        }
         if entries > 0 {
             let all = self.all_checked();
             let words = if all {
