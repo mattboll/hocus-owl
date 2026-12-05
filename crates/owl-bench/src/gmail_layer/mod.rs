@@ -775,6 +775,10 @@ fn command_up(settings: &mut Settings, session: &mut Session, piece: Piece) -> V
                     let words = "[CANNOT] The bench's Gmail layer stores labels in All Mail only";
                     return vec![answer(&tag, "NO", words)];
                 }
+                // Read for its `[MODIFIED]` ([`modified_answer`]).
+                session
+                    .pending
+                    .push((tag, Pending::Fetch(Ask::UNSOLICITED, Vec::new())));
                 return vec![Out::Server(piece.bytes)];
             }
             let (bytes, back) = current_uids(settings, &piece.bytes);
@@ -812,19 +816,21 @@ fn command_up(settings: &mut Settings, session: &mut Session, piece: Piece) -> V
         ("UID MOVE", _) => {
             let bytes = settings.to_dovecot(&piece.bytes, session.utf8);
             let to = writes::move_destination(&bytes);
-            let what = match (session.selected.as_deref(), to.as_deref()) {
-                (Some(ALL_MAIL), Some("Trash")) => writes::What::Trash,
-                (Some("Trash"), Some(ALL_MAIL)) => writes::What::Untrash,
-                _ => return vec![Out::Server(bytes)],
-            };
-            let (bytes, back) = if all_mail {
-                current_uids(settings, &bytes)
-            } else {
-                (bytes, Vec::new())
-            };
-            match job(session, &tag, what, &bytes, back) {
-                Some(job) => vec![Out::Act(job)],
-                None => vec![Out::Server(bytes)],
+            match (session.selected.as_deref(), to.as_deref()) {
+                // Dovecot's own move: the labels stay, as on Gmail, and
+                // `COPYUID` names All Mail's UIDs, as Gmail's does.
+                (Some(ALL_MAIL), Some("Trash")) => {
+                    let (bytes, back) = current_uids(settings, &bytes);
+                    session.pending.push((tag, Pending::Move(back)));
+                    vec![Out::Server(bytes)]
+                }
+                (Some("Trash"), Some(ALL_MAIL)) => {
+                    match job(session, &tag, writes::What::Untrash, &bytes, Vec::new()) {
+                        Some(job) => vec![Out::Act(job)],
+                        None => vec![Out::Server(bytes)],
+                    }
+                }
+                _ => vec![Out::Server(bytes)],
             }
         }
         _ => vec![Out::Server(settings.to_dovecot(&piece.bytes, session.utf8))],
@@ -859,6 +865,15 @@ pub(crate) fn down(settings: &mut Settings, session: &mut Session, piece: Piece)
             act: Some(job),
         };
     }
+    let answer = match modified_answer(session, answer) {
+        Ok(job) => {
+            return Down {
+                pieces: Vec::new(),
+                act: Some(job),
+            };
+        }
+        Err(answer) => answer,
+    };
     Down {
         pieces: rewrite(settings, session, answer)
             .map(Piece::whole)
@@ -866,6 +881,34 @@ pub(crate) fn down(settings: &mut Settings, session: &mut Session, piece: Piece)
             .collect(),
         act: None,
     }
+}
+
+/// Dovecot's tagged answer to a `UID STORE` that names UIDs in
+/// `[MODIFIED]`, as RFC 7162 asks: a job that tells them as Gmail does
+/// ([`writes::What::Modified`]). Any other answer back as it came.
+fn modified_answer(session: &mut Session, answer: Vec<u8>) -> Result<Job, Vec<u8>> {
+    let found = session.pending.iter().position(|(tag, pending)| {
+        matches!(pending, Pending::Fetch(..)) && crate::proxy::is_tagged(&answer, tag)
+    });
+    let (Some(i), Some(mailbox)) = (found, session.selected.clone()) else {
+        return Err(answer);
+    };
+    let Some(set) = writes::modified_set(&answer) else {
+        return Err(answer);
+    };
+    let (tag, pending) = session.pending.remove(i);
+    let Pending::Fetch(_, back) = pending else {
+        session.pending.insert(i, (tag, pending));
+        return Err(answer);
+    };
+    Ok(Job {
+        tag,
+        what: writes::What::Modified { mailbox, answer },
+        set,
+        back,
+        utf8: session.utf8,
+        condstore: session.condstore,
+    })
 }
 
 /// A write for the layer to do on the UIDs of `line`, a `UID` command.

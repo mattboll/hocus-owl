@@ -590,8 +590,9 @@ pub(super) fn select(
             }
         }
         GestureKind::Trash => {
-            // Gmail strips a trashed message's other labels (SYNC-03): the
-            // record keeps them, and its place in the inbox.
+            // The record keeps a trashed message's place in the inbox and
+            // its other labels (SYNC-03), though Gmail keeps those in the
+            // Trash (spike 6).
             for m in members.iter().filter(|m| m.live()) {
                 let mut before = BTreeMap::from([(Attribute::Trash, false)]);
                 if m.inbox {

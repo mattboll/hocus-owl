@@ -7,14 +7,20 @@
 //!   whose label a keyword then keeps), and removing it moves it back
 //!   (Archive by default). `UNCHANGEDSINCE` is checked against All Mail's
 //!   MODSEQ; a message changed since is left alone and named in
-//!   `[MODIFIED …]`. Done on the layer's own connection
+//!   `[MODIFIED …]` by its sequence number, as Gmail names it even for a
+//!   `UID STORE` (spike 6), told in a `FETCH` with its UID. Done on the
+//!   layer's own connection
 //!   ([`super::backstage`]), between two `NOOP`s of the client's session:
 //!   the first brings its view up to date, so the answer's sequence numbers
 //!   are its own; the second tells it what Dovecot did.
-//! - `UID MOVE` from All Mail to Trash strips the labels first, as Gmail
-//!   does; Dovecot's `COPYUID` then names All Mail's UIDs, as Gmail's does.
-//!   From Trash to All Mail, the message goes to Archive, and `COPYUID`
-//!   names its new UID in All Mail.
+//! - A conditional `UID STORE` of flags is Dovecot's, and so is its
+//!   `[MODIFIED …]`; its UIDs are told as Gmail tells them, sequence
+//!   numbers each with a `FETCH`, read on the layer's connection.
+//! - `UID MOVE` from All Mail to Trash is Dovecot's: the message leaves
+//!   INBOX, so loses `\Inbox`, and keeps its other labels, as on Gmail
+//!   (spike 6); `COPYUID` names All Mail's UIDs, as Gmail's does. From
+//!   Trash to All Mail, the message goes to Archive with its labels, and
+//!   `COPYUID` names its new UID in All Mail.
 //! - `UID SEARCH X-GM-MSGID n` in any mailbox: the UIDs of the messages
 //!   whose Dovecot GUID gives that id, read on the layer's connection.
 //!
@@ -34,7 +40,7 @@ use std::net::SocketAddr;
 
 use super::backstage::{Backstage, Message};
 use super::drafts;
-use super::labels::{DRAFT_HOME, SENT_HOME, from_client, gmail_labels, is_label, label_keyword};
+use super::labels::{DRAFT_HOME, SENT_HOME, from_client, gmail_labels, is_flag, label_keyword};
 use super::lexer::{astring, value_end, word_end};
 use super::{Pending, line};
 use crate::dovecot::ALL_MAIL;
@@ -65,7 +71,7 @@ impl Job {
         match &self.what {
             What::Labels(labels) => labels.inbox,
             What::Untrash => true,
-            What::Trash | What::Search { .. } | What::Appended { .. } => false,
+            What::Modified { .. } | What::Search { .. } | What::Appended { .. } => false,
         }
     }
 }
@@ -74,9 +80,10 @@ impl Job {
 pub(super) enum What {
     /// `UID STORE ±X-GM-LABELS`, run once the first `NOOP` is answered.
     Labels(Labels),
-    /// `UID MOVE` from All Mail to Trash: the labels stripped, then the
-    /// move sent on.
-    Trash,
+    /// Dovecot's tagged `answer` to a `UID STORE` in its `mailbox`, whose
+    /// `[MODIFIED]` names the UIDs of the job's set: told as Gmail tells
+    /// them.
+    Modified { mailbox: String, answer: Vec<u8> },
     /// `UID MOVE` from Trash to All Mail.
     Untrash,
     /// `UID SEARCH X-GM-MSGID msgid` in Dovecot's `mailbox`.
@@ -322,28 +329,78 @@ fn sorted(mut uids: Vec<u32>) -> String {
     in_order(&uids)
 }
 
-/// An answer line with the UIDs of `[COPYUID v src dst]`'s source, or of
-/// `[MODIFIED set]`, given back as the client named them.
+/// An answer line with the UIDs of `[COPYUID v src dst]`'s source given
+/// back as the client named them.
 pub(super) fn named_back(answer: &[u8], back: &[(u32, u32)]) -> Option<Vec<u8>> {
     if back.is_empty() {
         return None;
     }
     let text = std::str::from_utf8(answer).ok()?;
     let old = |uid: u32| as_named(back, uid);
-    if let Some((start, end)) = copyuid_at(text) {
-        let words: Vec<&str> = text[start..end].split(' ').collect();
-        let [validity, src, dst] = words[..] else {
-            return None;
-        };
-        let src: Vec<u32> = expand(src)?.into_iter().map(old).collect();
-        let code = format!("{validity} {} {dst}", in_order(&src));
-        return Some(format!("{}{code}{}", &text[..start], &text[end..]).into_bytes());
-    }
-    let open = text.find("[MODIFIED ")?;
-    let start = open + "[MODIFIED ".len();
+    let (start, end) = copyuid_at(text)?;
+    let words: Vec<&str> = text[start..end].split(' ').collect();
+    let [validity, src, dst] = words[..] else {
+        return None;
+    };
+    let src: Vec<u32> = expand(src)?.into_iter().map(old).collect();
+    let code = format!("{validity} {} {dst}", in_order(&src));
+    Some(format!("{}{code}{}", &text[..start], &text[end..]).into_bytes())
+}
+
+/// The set of a tagged answer's `[MODIFIED set]`.
+pub(super) fn modified_set(answer: &[u8]) -> Option<String> {
+    let text = std::str::from_utf8(answer).ok()?;
+    let start = text.find("[MODIFIED ")? + "[MODIFIED ".len();
     let end = start + text[start..].find(']')?;
-    let uids: Vec<u32> = expand(&text[start..end])?.into_iter().map(old).collect();
-    Some(format!("{}{}{}", &text[..start], sorted(uids), &text[end..]).into_bytes())
+    let set = &text[start..end];
+    expand(set).map(|_| set.to_owned())
+}
+
+/// Gmail's answer to a conditional `UID STORE` that left `modified`
+/// alone: a `FETCH` for each, with its flags and the UID the client named,
+/// then their sequence numbers in `[MODIFIED]`, not their UIDs (spike 6).
+fn modified_answer(tag: &str, modified: &[&Message], back: &[(u32, u32)]) -> Vec<u8> {
+    let mut modified = modified.to_vec();
+    modified.sort_by_key(|m| m.seq);
+    let mut answer = Vec::new();
+    for m in &modified {
+        let flags: Vec<&str> = m
+            .flags
+            .iter()
+            .map(String::as_str)
+            .filter(|f| is_flag(f))
+            .collect();
+        answer.extend(line(&format!(
+            "* {} FETCH (FLAGS ({}) MODSEQ ({}) UID {})",
+            m.seq,
+            flags.join(" "),
+            m.modseq,
+            as_named(back, m.uid)
+        )));
+    }
+    let tagged = if modified.is_empty() {
+        format!("{tag} OK Success")
+    } else {
+        let seqs = sorted(modified.iter().map(|m| m.seq).collect());
+        format!("{tag} OK [MODIFIED {seqs}] Conditional Store Failed (Success)")
+    };
+    answer.extend(line(&tagged));
+    answer
+}
+
+/// Dovecot's `[MODIFIED]` to a `UID STORE` told as Gmail's: the
+/// messages read on the layer's connection, whose sequence numbers are the
+/// client's, its session told every change by the answer it had.
+fn modified(stage: &mut Backstage, job: &Job, mailbox: &str) -> Result<Acted, String> {
+    let (_, messages) = stage.select(mailbox)?;
+    let left: Vec<&Message> = messages
+        .iter()
+        .filter(|m| in_set(&job.set, m.uid))
+        .collect();
+    Ok(Acted {
+        client: modified_answer(&job.tag, &left, &job.back),
+        ..Acted::default()
+    })
 }
 
 /// A UID as the client named it: a message the layer gave a new All Mail
@@ -366,7 +423,7 @@ pub(crate) fn act(job: Job, target: SocketAddr) -> Acted {
     let tag = job.tag.clone();
     let done = Backstage::open(target).and_then(|mut stage| match &job.what {
         What::Labels(labels) => store_labels(&mut stage, &job, labels),
-        What::Trash => trash(&mut stage, &job),
+        What::Modified { mailbox, .. } => modified(&mut stage, &job, mailbox),
         What::Untrash => untrash(&mut stage, &job),
         What::Search { msgid, mailbox } => search(&mut stage, &job.tag, *msgid, mailbox),
         What::Appended {
@@ -392,9 +449,17 @@ pub(crate) fn act(job: Job, target: SocketAddr) -> Acted {
                     ..Acted::default()
                 }
             }
+            // Dovecot's answer as it came, and the test's output says why.
+            What::Modified { answer, .. } => {
+                eprintln!("the bench's Gmail layer could not tell [MODIFIED] as Gmail: {why}");
+                Acted {
+                    client: answer,
+                    ..Acted::default()
+                }
+            }
             // Nothing sent to Dovecot yet: the client's answer is the
             // layer's.
-            What::Trash | What::Search { .. } => Acted {
+            What::Search { .. } => Acted {
                 client: line(&words),
                 ..Acted::default()
             },
@@ -486,16 +551,10 @@ fn store_labels(stage: &mut Backstage, job: &Job, labels: &Labels) -> Result<Act
             lines.extend(line(&format!("* {} FETCH ({items})", m.seq)));
         }
     }
-    let tagged = if modified.is_empty() {
-        format!("{} OK Success", job.tag)
-    } else {
-        let named: Vec<u32> = modified.iter().map(|m| named(m)).collect();
-        format!("{} OK [MODIFIED {}] Success", job.tag, sorted(named))
-    };
     Ok(Acted {
         client: lines,
         moved,
-        ..answered_after_noop(&job.tag, line(&tagged))
+        ..answered_after_noop(&job.tag, modified_answer(&job.tag, &modified, &job.back))
     })
 }
 
@@ -521,25 +580,6 @@ fn flag(
             keywords.join(" ")
         ))
         .map(drop)
-}
-
-fn trash(stage: &mut Backstage, job: &Job) -> Result<Acted, String> {
-    let (_, before) = stage.select(ALL_MAIL)?;
-    let leaving: Vec<&Message> = before.iter().filter(|m| in_set(&job.set, m.uid)).collect();
-    let mut keywords: Vec<&str> = leaving
-        .iter()
-        .flat_map(|m| m.flags.iter())
-        .map(String::as_str)
-        .filter(|f| is_label(f))
-        .collect();
-    keywords.sort_unstable();
-    keywords.dedup();
-    flag(stage, &leaving, &keywords, '-')?;
-    Ok(Acted {
-        server: line(&format!("{} UID MOVE {} \"Trash\"", job.tag, job.set)),
-        pending: Some((job.tag.clone(), Pending::Move(job.back.clone()))),
-        ..Acted::default()
-    })
 }
 
 /// The messages of `mailbox` whose Gmail id is `msgid`: Gmail's search by
@@ -669,10 +709,11 @@ mod tests {
             named_back(b"* OK [COPYUID 9 4,12:13 1:3] Moved UIDs.\r\n", &back).unwrap(),
             b"* OK [COPYUID 9 4:6 1:3] Moved UIDs.\r\n"
         );
-        assert_eq!(
-            named_back(b"a1 OK [MODIFIED 13] Conditional store failed\r\n", &back).unwrap(),
-            b"a1 OK [MODIFIED 6] Conditional store failed\r\n"
-        );
         assert_eq!(named_back(b"a1 OK Done\r\n", &back), None);
+        assert_eq!(
+            modified_set(b"a1 OK [MODIFIED 7,9:11] Conditional store failed\r\n").as_deref(),
+            Some("7,9:11")
+        );
+        assert_eq!(modified_set(b"a1 OK Done\r\n"), None);
     }
 }

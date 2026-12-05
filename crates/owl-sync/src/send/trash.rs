@@ -2,12 +2,13 @@
 //! as moves to and from `\Trash`: never `\Deleted` on Gmail, never an
 //! `EXPUNGE` of the Trash, never `CLOSE`.
 //!
-//! On Gmail each message leaves `\All` by `UID MOVE` to `\Trash`, and
-//! Gmail strips its labels, which the record keeps (SYNC-03). Out of the
-//! Trash it goes to INBOX when it was in the inbox, else to `\All`; its
-//! place in All Mail is read there, with its `X-GM-MSGID` (which may not
-//! survive the round trip: the sync pitfalls' open question 3), and its
-//! labels go back as deltas on that UID. On a plain server it goes to
+//! On Gmail each message leaves `\All` by `UID MOVE` to `\Trash`, which
+//! takes `\Inbox` away; Gmail keeps its other labels there (spike 6), and
+//! the record keeps them all the same (SYNC-03). Out of the Trash it goes
+//! to INBOX when it was in the inbox, else to `\All`; its place in All
+//! Mail is read there, with its `X-GM-MSGID` (which may not survive the
+//! round trip: the sync pitfalls' open question 3), and the labels it
+//! lacks go back as deltas on that UID. On a plain server it goes to
 //! `\Trash` from where it is, and back to where the Trash took it from;
 //! without MOVE, a copy checked by `COPYUID`, then `\Deleted` and
 //! `UID EXPUNGE` of exactly its source (SYNC-04).
@@ -432,8 +433,9 @@ impl<S: Storage> Sender<'_, S> {
             run.answer.flags.clone_from(&now.flags);
             run.want.remove(&Attribute::Trash);
             if !matches!(leave[i], Leave::Nothing) {
-                // The move does what it sets: the Trash, and on Gmail the
-                // labels it strips or a place in the inbox.
+                // The move does what it sets: the Trash, and on Gmail a
+                // place in the inbox taken away and the labels, which the
+                // store stops showing though Gmail keeps them (spike 6).
                 run.want.insert(Attribute::Trash, sides.into);
             } else if run.want.is_empty() || !gmail || sides.into {
                 // Nothing to move: only labels out of Gmail's Trash are
@@ -515,7 +517,7 @@ impl<S: Storage> Sender<'_, S> {
                 run.sent_to = Some(from.clone());
                 run.want.clear();
                 // Gmail's labels as they are now are the catch-up's to read:
-                // the move stripped them.
+                // the move changed them (`\Inbox` at least).
                 run.answer.labels = None;
             } else if let Some(d) = d {
                 run.copied = Some(d);
