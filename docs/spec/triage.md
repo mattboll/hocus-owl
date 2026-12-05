@@ -505,8 +505,9 @@ exactly these sixteen):
    server, "dans la corbeille du serveur", without a number of days).
    "Annuler" (default), "Mettre à la corbeille".
 2. **On Gmail**: every message of each conversation, `UID MOVE` from
-   `\All` to `\Trash`; `COPYUID` gives their Trash UIDs. Gmail strips a
-   trashed message's other labels (SYNC-03): the record keeps them.
+   `\All` to `\Trash`; `COPYUID` gives their Trash UIDs. Gmail takes `\Inbox`
+   away and keeps the other labels in the Trash (spike 6); the record
+   keeps them all the same (SYNC-03).
    **Never `\Deleted`, never `EXPUNGE`**, never a command in `\Trash`
    but the move out. **On a plain server**: `UID MOVE` to `\Trash`; a
    server without a `\Trash` mailbox gets no Corbeille (absent).
@@ -623,7 +624,8 @@ test runs 20 times in a row under load before its merge.
 **The bench grows**: the Gmail layer in the fault proxy (Sprint 3)
 translates `UID STORE ±X-GM-LABELS` on `\All` UIDs into Dovecot's
 keywords and moves (`\Inbox` is a message's place in INBOX), a `UID
-MOVE` into `\Trash` stripping the keywords as Gmail does, and carries
+MOVE` into `\Trash` taking `\Inbox` away and keeping the other labels as
+Gmail does, and carries
 `UNCHANGEDSINCE` and `[MODIFIED]`; "the phone" (doveadm) acts between
 two commands of a gesture, at the proxy's signal.
 
