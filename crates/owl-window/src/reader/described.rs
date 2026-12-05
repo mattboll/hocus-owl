@@ -389,7 +389,10 @@ impl Reader {
                         // order: its subtree's focus, and the window's.
                         if let Some((d, index)) = self.focus
                             && d == doc
-                            && let Some(link) = nth_link(&subtree, index)
+                            && let Some(link) = match laid.fold {
+                                Some(fold) if fold.stop == index => first_button(&subtree),
+                                _ => nth_link(&subtree, index),
+                            }
                         {
                             subtree.focus = link;
                             *focus = Some(key.clone());
@@ -508,6 +511,15 @@ fn attachments_described(lang: Lang, mail: &Mail, acts: &mut Acts<Msg>) -> Vec<N
 
 /// The `index`-th link of a subtree, in its order: the reader numbers
 /// the links it shows as it walks the page.
+/// The history's line: the one button of a mail's subtree.
+fn first_button(subtree: &TreeUpdate) -> Option<NodeId> {
+    subtree
+        .nodes
+        .iter()
+        .find(|(_, n)| n.role() == accesskit::Role::Button)
+        .map(|(id, _)| *id)
+}
+
 fn nth_link(subtree: &TreeUpdate, index: usize) -> Option<NodeId> {
     subtree
         .nodes

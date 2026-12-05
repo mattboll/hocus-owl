@@ -119,8 +119,8 @@ async fn dot(item: &ItemProxy<'_>) -> &'static str {
         .iter()
         .find(|(w, h, _)| (*w, *h) == (48, 48))
         .expect("a 48-pixel owl");
-    // The dot's centre: 4.4 units from the top and the right of 24.
-    let (x, y) = (39, 8);
+    // The dot's centre, bottom right: (40.5, 40.5) of 48.
+    let (x, y) = (40, 40);
     let at = ((y * side + x) * 4) as usize;
     match argb[at..at + 4] {
         [255, 0x8F, 0xB3, 0xFF] => "blue",
@@ -325,6 +325,7 @@ async fn a_click_starts_the_window_or_tells_the_one_connected() {
         Some(Event::Show {
             account: None,
             conversation: None,
+            message: None,
             activation_token: None,
             sheet: None,
             place: None,
@@ -346,6 +347,7 @@ async fn told(window: &owl_link::Client) -> Event {
 const SHOW: Event = Event::Show {
     account: None,
     conversation: None,
+    message: None,
     activation_token: None,
     sheet: None,
     place: None,
@@ -492,6 +494,7 @@ async fn the_host_s_token_goes_with_the_click() {
         Event::Show {
             account: None,
             conversation: None,
+            message: None,
             activation_token: Some("panel-2".to_owned()),
             sheet: None,
             place: None,

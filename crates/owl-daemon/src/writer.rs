@@ -19,10 +19,10 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use owl_link::{DraftEvent, Event, GestureEvent, OutboxEvent};
+use owl_link::{DraftEvent, Event, GestureEvent, Kinds, OutboxEvent};
 use owl_store::{
-    Apart, AttachmentId, Audience, Checked, CopyPhase, CurrentRights, GestureError, Options, Pace,
-    PendingAttachment, ReadError, Record, RecordId, Recorded, Rights, Store, StoreError,
+    Apart, AttachmentId, Audience, Checked, CopyPhase, CurrentRights, GestureError, Moved, Options,
+    Pace, PendingAttachment, ReadError, Record, RecordId, Recorded, Rights, Store, StoreError,
     StoreState, TargetState, TextStatus, Undone, Who,
 };
 use owl_sync::{Gone, Outbox, Post, Storage};
@@ -152,6 +152,7 @@ pub struct Writer {
     jobs: mpsc::Sender<Job>,
     thread: Mutex<Option<JoinHandle<()>>>,
     seq: watch::Receiver<i64>,
+    feed: watch::Receiver<Feed>,
     /// Rung once a record is made or undone: the account's sender sends it.
     outbox: Outbox,
     /// Rung once an outbox entry is written or moved: the outbox's sender
@@ -191,6 +192,7 @@ impl Writer {
     ) -> Opening {
         let (jobs, rx) = mpsc::channel();
         let (seq_tx, seq) = watch::channel(0);
+        let (feed_tx, feed) = watch::channel(Feed::default());
         let (opened_tx, opened) = oneshot::channel();
         let outbox = Outbox::default();
         let ring = outbox.clone();
@@ -226,6 +228,7 @@ impl Writer {
                 let changed = Changed {
                     account: &id,
                     seq: &seq_tx,
+                    feed: &feed_tx,
                     wake: &wake,
                     outbox: &ring,
                     post: &posted,
@@ -250,6 +253,7 @@ impl Writer {
                 jobs,
                 thread: Mutex::new(thread),
                 seq,
+                feed,
                 outbox,
                 post,
                 events,
@@ -265,6 +269,11 @@ impl Writer {
     /// The change feed's last `seq`, followed.
     pub fn seq(&self) -> watch::Receiver<i64> {
         self.seq.clone()
+    }
+
+    /// The change feed's last `seq` and what moved when, followed.
+    pub fn feed(&self) -> watch::Receiver<Feed> {
+        self.feed.clone()
     }
 
     /// What the account's sender hears records by.
@@ -694,11 +703,55 @@ fn next_attachment(store: &mut Store) -> Result<Option<ToRead>, StoreError> {
 struct Changed<'a> {
     account: &'a AccountId,
     seq: &'a watch::Sender<i64>,
+    feed: &'a watch::Sender<Feed>,
     wake: &'a watch::Sender<()>,
     outbox: &'a Outbox,
     post: &'a Post,
     events: &'a broadcast::Sender<Event>,
     told: RefCell<Told>,
+}
+
+/// The change feed as subscribers follow it: its last `seq`, and the last
+/// at which each kind moved, and something a person waits to see
+/// (smoothness.md, section 1.3).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Feed {
+    pub seq: i64,
+    rows: i64,
+    flags: i64,
+    content: i64,
+    prompt: i64,
+}
+
+impl Feed {
+    /// What moved after `told`.
+    pub fn since(&self, told: i64) -> Kinds {
+        Kinds {
+            rows: self.rows > told,
+            flags: self.flags > told,
+            content: self.content > told,
+        }
+    }
+
+    /// Whether a new mail, a gesture's result or an undo came after
+    /// `told`: no pace holds it.
+    pub fn prompt_since(&self, told: i64) -> bool {
+        self.prompt > told
+    }
+
+    fn moved(&mut self, last: i64, moved: Moved) {
+        self.seq = last;
+        for (on, at) in [
+            (moved.rows, &mut self.rows),
+            (moved.flags, &mut self.flags),
+            (moved.content, &mut self.content),
+            (moved.prompt, &mut self.prompt),
+        ] {
+            if on {
+                *at = last;
+            }
+        }
+    }
 }
 
 /// What the events have said: from which `seq` on the feed is still to
@@ -749,6 +802,7 @@ impl Changed<'_> {
                     moved
                 });
                 if moved {
+                    self.feed_moved(store, before, last);
                     self.wake.send_replace(());
                     match store.outbox_changed_since(before) {
                         Ok(true) => self.post.ring(),
@@ -760,6 +814,21 @@ impl Changed<'_> {
             }
             Err(e) => tracing::error!(error = %e, "reading the change feed"),
         }
+    }
+
+    /// What moved after `before`, kept by kind for the subscribers. The
+    /// store's first publish names no kind: what came before this process
+    /// is anything.
+    fn feed_moved(&self, store: &Store, before: i64, last: i64) {
+        let moved = if self.told.borrow().seq.is_none() {
+            Moved::ALL
+        } else {
+            store.moved_since(before).unwrap_or_else(|e| {
+                tracing::error!(error = %e, "reading what the change feed moved");
+                Moved::ALL
+            })
+        };
+        self.feed.send_modify(|feed| feed.moved(last, moved));
     }
 
     /// The events of what the feed names since the last publish: records,

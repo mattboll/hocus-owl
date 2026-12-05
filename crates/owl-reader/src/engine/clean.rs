@@ -20,12 +20,21 @@ use std::sync::{Arc, Mutex};
 use base64::Engine as _;
 
 use super::colour::{self, Rgba};
+use super::fold;
 use super::sort::{Facts, Kind, Paint, Palette};
 use crate::protocol::{MEASURE, Theme};
 use owl_sanitize::{self as sanitize, css};
 
 /// The card's class: the mail's own selectors are scoped under it.
 pub const SCOPE: &str = ".hm";
+
+/// A remote image's placeholder ends `#owl-remote-<n>`, `n` its place in
+/// [`Cleaned::remote`]: the fold finds those of a folded history, which
+/// are not fetched until it unfolds (smoothness.md, section 6.3).
+pub const REMOTE_MARK: &str = "owl-remote-";
+/// An inline style's remote backgrounds, by their places in
+/// [`Cleaned::remote`]: a custom property, which draws nothing.
+pub const STYLE_MARK: &str = "--owl-remote";
 
 /// The grey of a remote image left out.
 const PLACEHOLDER: [u8; 4] = [0xE3, 0xE6, 0xEE, 0xFF];
@@ -266,11 +275,17 @@ pub fn clean(
         let lv = v.to_ascii_lowercase();
         match (element, attribute) {
             (_, "style") => {
-                let kept = css::filter_declarations_with(value, &mut background.clone());
+                let listed = || remote_f.lock().map(|l| l.len()).unwrap_or(0);
+                let before = listed();
+                let mut kept = css::filter_declarations_with(value, &mut background.clone());
                 if let Ok(mut facts) = read_f.lock() {
                     for (name, value) in css::declarations(&kept) {
                         facts.declaration(&name, value);
                     }
+                }
+                let marks: Vec<String> = (before..listed()).map(|n| n.to_string()).collect();
+                if !marks.is_empty() {
+                    kept = format!("{kept};{STYLE_MARK}:{}", marks.join(" "));
                 }
                 (!kept.is_empty()).then_some(Cow::Owned(kept))
             }
@@ -295,10 +310,15 @@ pub fn clean(
                     if let Some(bytes) = allowed.get(v) {
                         return Some(Cow::Owned(bytes.clone()));
                     }
-                    if let Ok(mut list) = remote_f.lock() {
-                        list.push(v.to_owned());
-                    }
-                    Some(Cow::Owned(placeholder(size.0, size.1)))
+                    let grey = placeholder(size.0, size.1);
+                    let Ok(mut list) = remote_f.lock() else {
+                        return Some(Cow::Owned(grey));
+                    };
+                    list.push(v.to_owned());
+                    Some(Cow::Owned(format!(
+                        "{grey}#{REMOTE_MARK}{}",
+                        list.len() - 1
+                    )))
                 } else {
                     Some(Cow::Owned(placeholder(size.0, size.1)))
                 }
@@ -310,9 +330,16 @@ pub fn clean(
                     .then_some(Cow::Borrowed(value))
             }
             (_, "background") => None,
+            // Kept only as the quote markers the fold reads (CONT-33):
+            // a mail's other ids and types stay out.
+            ("div", "id") => (v == fold::OUTLOOK_REPLY).then_some(Cow::Borrowed(value)),
+            ("blockquote", "type") => (lv == "cite").then_some(Cow::Borrowed(value)),
             _ => Some(Cow::Borrowed(value)),
         }
     });
+    builder
+        .add_tag_attributes("div", &["id"])
+        .add_tag_attributes("blockquote", &["type"]);
     let body = builder.clean(raw).to_string();
     drop(builder);
     let remote = remote.lock().map(|l| l.clone()).unwrap_or_default();

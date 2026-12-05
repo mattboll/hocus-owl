@@ -853,3 +853,46 @@ async fn writing_s_places_say_their_bars_and_rows() {
         tree.dump()
     );
 }
+
+/// The empty inbox's drawing (smoothness.md, section 3.2): an image named
+/// "Boîte vide", "Inbox empty", heard through AccessKit; the reader beside
+/// it says nothing. Not while the copy still lists the mail.
+#[tokio::test]
+async fn an_empty_inbox_s_drawing_is_an_image_named_by_the_catalogue() {
+    let bench = Bench::new();
+    bench.configure_world();
+    drop(bench.writer("travail"));
+    for (lang, name) in [(FR, "Boîte vide"), (Lang::English, "Inbox empty")] {
+        let mut window = travail_window(&bench, lang, Scheme::Light).await;
+        let (tree, _) = window.accessible();
+        let drawing = find(&tree, "list:asleep");
+        assert_eq!((drawing.role, drawing.name.as_str()), (Role::Image, name));
+        let heard = tree.update(false);
+        assert!(
+            heard
+                .nodes
+                .iter()
+                .any(|(_, n)| n.role() == accesskit::Role::Image && n.label() == Some(name)),
+            "{}",
+            tree.dump()
+        );
+        assert!(
+            tree.find("reader:nothing-open").is_none(),
+            "{}",
+            tree.dump()
+        );
+
+        // The copy still listing the mail: the list is being filled.
+        let mut filling = crate::common::up_to_date();
+        filling.copy.phase = owl_link::Phase::Headers;
+        let task = window.update(Message::Link(owl_window::link::LinkEvent::Event(Box::new(
+            owl_link::Event::Sync {
+                account: crate::common::id("travail"),
+                sync: Box::new(filling),
+            },
+        ))));
+        run(&mut window, task).await;
+        let (tree, _) = window.accessible();
+        assert!(tree.find("list:asleep").is_none(), "{}", tree.dump());
+    }
+}

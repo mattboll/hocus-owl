@@ -135,7 +135,12 @@ impl Reader {
                 content = content.push(container(suspect).padding(Padding::default().bottom(14.0)));
             }
             content = content.push(ui::message_head::divider(cx.look));
-            content = content.push(self.message(cx, mail, n == last));
+            // Where the reading starts, below mails folded above it.
+            let marked = n > 0 && shown.to_read == Some(mail.read.id);
+            content = content.push(
+                container(self.message(cx, mail, n == last, marked))
+                    .id(super::anchor::mail_id(mail.read.id)),
+            );
         }
         content = content.push(ui::message_head::divider(cx.look));
         if let Some(below) = below {
@@ -165,6 +170,14 @@ impl Reader {
                 .height(Length::Fill),
         )
         .still(cx.still);
+        let scroll = super::anchor::anchor(
+            scroll,
+            super::scrollable_id(),
+            shown.generation,
+            shown.mails.iter().map(|m| m.read.id),
+            Msg::Settled,
+        )
+        .opening(shown.to_read.filter(|_| shown.opening));
         let mut layers = stack![scroll].width(Length::Fill).height(Length::Fill);
         if let Some(status) = self.status(cx) {
             layers = layers.push(
@@ -498,7 +511,13 @@ impl Reader {
 
     /// A message: its head, folded or open; open, what the window says of
     /// it, its body, its attachments.
-    fn message<'a>(&'a self, cx: Cx<'a>, mail: &'a Mail, last: bool) -> Element<'a, Msg> {
+    fn message<'a>(
+        &'a self,
+        cx: Cx<'a>,
+        mail: &'a Mail,
+        last: bool,
+        marked: bool,
+    ) -> Element<'a, Msg> {
         let look = cx.look;
         let m = &mail.read;
         let Head {
@@ -520,7 +539,10 @@ impl Reader {
             }
             return head.into();
         }
-        let mut head = ui::message_head(look, name, address).to(to).date(date);
+        let mut head = ui::message_head(look, name, address)
+            .to(to)
+            .date(date)
+            .marked(marked);
         if me {
             head = head.me().face(face);
         }
@@ -799,6 +821,7 @@ impl Reader {
                 .on_link(on_link)
                 .reveal(reveal)
                 .rim(t.ctlrim)
+                .double_click(self.double_click)
                 .into()
             }
         }

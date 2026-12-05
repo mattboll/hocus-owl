@@ -94,6 +94,7 @@ impl Window {
                     shown: newest.map(|message| Opened {
                         conversation,
                         message,
+                        named: false,
                     }),
                 })
             },

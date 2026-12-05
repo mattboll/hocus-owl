@@ -14,17 +14,8 @@ use accesskit::{
     TreeUpdate,
 };
 
+use super::Event;
 use super::tree::{Act, Tree};
-
-/// What comes back from AccessKit's thread.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Event {
-    /// An assistive technology started (`true`) or stopped listening: the
-    /// window describes itself again, whole, or stops.
-    Listening(bool),
-    /// A screen reader asked `act` of the node of `key`.
-    Asked { key: String, act: Act },
-}
 
 type Tell = Arc<dyn Fn(Event) + Send + Sync>;
 

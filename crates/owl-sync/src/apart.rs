@@ -117,9 +117,19 @@ fn as_checked<T>(m: &owl_mime::Message, check: impl FnOnce(&Message<'_>) -> T) -
     })
 }
 
-/// A whole message's verdict, as it is stored.
-pub(crate) fn of_whole(m: &owl_mime::Message) -> Apart {
-    as_checked(m, verdict)
+/// A whole message's verdict, as it is stored, and its visible text
+/// folded once, for the check and for the index (smoothness.md, section
+/// 2.3).
+pub(crate) fn of_whole(m: &owl_mime::Message) -> (Apart, String) {
+    let folded = owl_apart::fold(&m.visible_text);
+    let apart = as_checked(m, |message| match RULES.as_ref() {
+        Some(rules) => Apart {
+            reasons: rules.check_folded(message, &folded).reasons.bits(),
+            version: rules.version(),
+        },
+        None => Apart::default(),
+    });
+    (apart, folded)
 }
 
 /// A message here by its headers only: what there is to search is what

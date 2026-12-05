@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use owl_bench::{Helper, Sandbox};
 use owl_store::{Options, Store};
-use owl_sync::{Clock, Outcome, StoreThread};
+use owl_sync::{Clock, Outcome, Storage, StoreThread};
 
 use crate::bench::{
     Bench, DAY, T0, account, assert_windows_under, body_fetches, copy_until_done, count, durable,
@@ -126,20 +126,99 @@ fn seed_two_thousand(bench: &Bench<'_>) -> Vec<(Vec<u8>, i64)> {
     whole
 }
 
+/// Invented mail `n` of the speed's corpus (smoothness.md, section 1.1):
+/// 2 to 42 KB, in conversations of four, one in ten with a text
+/// attachment.
+fn corpus_mail(n: u32) -> Vec<u8> {
+    let first = n - n % 4;
+    let refs = if n == first {
+        String::new()
+    } else {
+        format!("In-Reply-To: <c{first}@example.com>\r\nReferences: <c{first}@example.com>\r\n")
+    };
+    let size = 2_000 + (n as usize * 7_919) % 40_000;
+    let mut body = String::new();
+    let mut line = 0;
+    while body.len() < size {
+        line += 1;
+        body.push_str(&format!(
+            "Line {line} of mail {n}: the shop's quarterly figures.\r\n"
+        ));
+    }
+    let head = format!(
+        "From: Person {p} <person{p}@example.com>\r\nTo: Ada <ada@example.com>\r\n\
+         Subject: {re}Conversation {first}\r\nMessage-ID: <c{n}@example.com>\r\n{refs}\
+         MIME-Version: 1.0\r\n",
+        p = n % 37,
+        re = if n == first { "" } else { "Re: " },
+    );
+    let raw = if n.is_multiple_of(10) {
+        format!(
+            "{head}Content-Type: multipart/mixed; boundary=\"b\"\r\n\r\n--b\r\n\
+             Content-Type: text/plain; charset=utf-8\r\n\r\n{body}--b\r\n\
+             Content-Type: text/plain; name=\"notes.txt\"\r\n\
+             Content-Disposition: attachment; filename=\"notes.txt\"\r\n\r\n\
+             Notes for mail {n}.\r\n--b--\r\n"
+        )
+    } else {
+        format!("{head}Content-Type: text/plain; charset=utf-8\r\n\r\n{body}")
+    };
+    raw.into_bytes()
+}
+
 /// How fast a whole copy goes on the bench, without kills nor a budget's
-/// waits: run on purpose, it prints its rate.
+/// waits (smoothness.md, section 2.5): `OWL_COPY_MESSAGES` (8,000) of the
+/// corpus in the inbox, an hour apart. Run on purpose, release built, it
+/// prints each phase's time and the rate:
+///
+///   cargo nextest run --release -p owl-sync copy_kills::copy_speed \
+///       --run-ignored only --no-capture
 #[tokio::test]
 #[ignore = "a measure, run on purpose"]
 async fn copy_speed() {
+    use owl_store::CopyPhase;
+    let n: u32 = std::env::var("OWL_COPY_MESSAGES")
+        .ok()
+        .and_then(|n| n.parse().ok())
+        .unwrap_or(8_000);
     for gmail in [false, true] {
         let sandbox = Sandbox::new();
         let bench = Bench::new(&sandbox, gmail);
-        let whole = seed_two_thousand(&bench);
+        let whole: Vec<(Vec<u8>, i64)> = (1..=n)
+            .map(|i| (corpus_mail(i), T0 - i64::from(i) * 3_600))
+            .collect();
+        bench.seed("INBOX", &whole);
         let bytes: u64 = whole.iter().map(|(m, _)| m.len() as u64).sum();
         bench.start();
+        let storage = StoreThread::spawn(bench.open());
         let started = Instant::now();
-        assert_eq!(bench.copy(2_000_000_000).await, Outcome::Done);
+        let clock = bench.clock();
+        let copy = copy_until_done(&storage, &clock, bench.proxy.addr(), 2_000_000_000);
+        tokio::pin!(copy);
+        // Each phase's seconds, as the store tells them every 50 ms.
+        let mut phases: Vec<(CopyPhase, Duration)> = Vec::new();
+        let mut since = Instant::now();
+        let mut ticks = tokio::time::interval(Duration::from_millis(50));
+        let outcome = loop {
+            tokio::select! {
+                outcome = &mut copy => break outcome,
+                _ = ticks.tick() => {
+                    let phase = storage.run(|s| s.sync_state().map(|s| s.phase)).await;
+                    let Ok(Ok(phase)) = phase else { continue };
+                    let now = Instant::now();
+                    match phases.last_mut() {
+                        Some((last, took)) if *last == phase => *took += now - since,
+                        _ => phases.push((phase, now - since)),
+                    }
+                    since = now;
+                }
+            }
+        };
+        assert_eq!(outcome, Outcome::Done);
         let took = started.elapsed();
+        for (phase, spent) in &phases {
+            println!("gmail {gmail}: {phase:?} {:.1} s", spent.as_secs_f64());
+        }
         println!(
             "gmail {gmail}: {} messages, {bytes} bytes in {took:?}: {:.1} MB/s, {:.0} messages/s",
             whole.len(),

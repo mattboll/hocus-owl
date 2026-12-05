@@ -895,6 +895,7 @@ async fn show_with_an_entry_selects_its_bar_in_boite_d_envoi() {
         Message::Link(LinkEvent::Event(Box::new(Event::Show {
             account: Some(id("travail")),
             conversation: None,
+            message: None,
             activation_token: None,
             sheet: None,
             place: Some(owl_link::ShowPlace::Outbox),

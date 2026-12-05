@@ -26,10 +26,15 @@
 //! Each is told by its own file (`mail.rs`, `signin.rs`, `stuck.rs`); this
 //! one holds the server, the ids open, the passes and the buttons.
 
+#[cfg(target_os = "linux")]
 mod bus;
+#[cfg(target_os = "linux")]
 mod mail;
+#[cfg(target_os = "linux")]
 pub mod said;
+#[cfg(target_os = "linux")]
 mod signin;
+#[cfg(target_os = "linux")]
 mod stuck;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -45,13 +50,18 @@ use owl_words::Lang;
 use serde::{Deserialize, Serialize};
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::Instant;
+#[cfg(target_os = "linux")]
 use zbus::export::futures_core::Stream;
 
 use crate::daemon::{Daemon, lock, read, wall_now};
+#[cfg(target_os = "linux")]
 use crate::tray::pixmap;
 use crate::windows::Showing;
+#[cfg(target_os = "linux")]
 use bus::{Icon, Present, ServerProxy};
+#[cfg(target_os = "linux")]
 use said::{Note, key};
+#[cfg(target_os = "linux")]
 use signin::Episode;
 
 /// The stores are looked at again at most this often.
@@ -230,6 +240,7 @@ impl Shown {
 }
 
 /// The session's bus, and the server's proxy on it.
+#[cfg(target_os = "linux")]
 struct Desktop {
     connection: zbus::Connection,
     server: ServerProxy<'static>,
@@ -238,18 +249,21 @@ struct Desktop {
 /// The signals followed, each `None` without a bus: the name's owner, and
 /// the server's own, in the order it sent them (a click's token comes
 /// just before its action).
+#[cfg(target_os = "linux")]
 struct Signals {
     owners: Option<zbus::proxy::OwnerChangedStream<'static>>,
     server: Option<zbus::proxy::SignalStream<'static>>,
 }
 
 /// One of the server's signals.
+#[cfg(target_os = "linux")]
 enum Said {
     Closed(u32),
     Action(u32, String),
     Token(u32, String),
 }
 
+#[cfg(target_os = "linux")]
 impl Said {
     fn of(message: &zbus::Message) -> Option<Said> {
         let header = message.header();
@@ -272,6 +286,7 @@ impl Said {
     }
 }
 
+#[cfg(target_os = "linux")]
 struct Notifier {
     daemon: Arc<Daemon>,
     lang: Lang,
@@ -298,6 +313,7 @@ struct Notifier {
 
 /// Follows the stores and the desktop's server until the process stops,
 /// with what the program before this one handed over.
+#[cfg(target_os = "linux")]
 pub async fn run(daemon: Arc<Daemon>, address: Option<String>, handed: Option<Handed>) {
     let Some(mut commands) = lock(&daemon.notifications.receiver).take() else {
         return;
@@ -372,6 +388,7 @@ pub async fn run(daemon: Arc<Daemon>, address: Option<String>, handed: Option<Ha
 
 /// The session's bus and the server's signals; nothing when the bus
 /// refuses (logged).
+#[cfg(target_os = "linux")]
 async fn connect(address: &str) -> (Option<Desktop>, Signals) {
     let connected = async {
         let connection = zbus::connection::Builder::address(address).build().await?;
@@ -395,6 +412,7 @@ async fn connect(address: &str) -> (Option<Desktop>, Signals) {
     }
 }
 
+#[cfg(target_os = "linux")]
 impl Signals {
     fn none() -> Signals {
         Signals {
@@ -404,6 +422,7 @@ impl Signals {
     }
 }
 
+#[cfg(target_os = "linux")]
 impl Notifier {
     /// The stores changed: looked at within a second of the last look.
     fn due(&mut self) {
@@ -771,12 +790,15 @@ impl Notifier {
                 Shown::Conversation {
                     account,
                     conversation,
+                    messages,
                     ..
                 },
             ) => {
                 self.daemon.windows.show(Showing {
                     account: Some(account.clone()),
                     conversation: Some(conversation),
+                    // The first it told of: where the reading starts.
+                    message: messages.iter().min().copied(),
                     token,
                     ..Showing::default()
                 });
@@ -911,6 +933,7 @@ fn rgb(colour: &str) -> [u8; 3] {
     }
 }
 
+#[cfg(target_os = "linux")]
 async fn sleep_until(at: Option<Instant>) {
     match at {
         Some(at) => tokio::time::sleep_until(at).await,
@@ -919,12 +942,35 @@ async fn sleep_until(at: Option<Instant>) {
 }
 
 /// The stream's next item; never, without a stream.
+#[cfg(target_os = "linux")]
 async fn next<S: Stream + Unpin>(stream: &mut Option<S>) -> Option<S::Item> {
     match stream {
         Some(stream) => {
             std::future::poll_fn(|cx| std::pin::Pin::new(&mut *stream).poll_next(cx)).await
         }
         None => std::future::pending().await,
+    }
+}
+
+/// No notification server off Linux yet (`UNUserNotificationCenter` on
+/// macOS, docs/spikes/14-macos.md): the commands answered, nothing shown.
+#[cfg(not(target_os = "linux"))]
+pub async fn run(daemon: Arc<Daemon>, _address: Option<String>, _handed: Option<Handed>) {
+    let Some(mut commands) = lock(&daemon.notifications.receiver).take() else {
+        return;
+    };
+    while let Some(command) = commands.recv().await {
+        match command {
+            Command::Looked(_) => {}
+            Command::Stop(done) => {
+                let _ = done.send(());
+                return;
+            }
+            Command::HandOver(done) => {
+                let _ = done.send(Handed::default());
+                return;
+            }
+        }
     }
 }
 

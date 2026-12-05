@@ -3,12 +3,20 @@
 //! background process over the link; its loop never blocks (SQLite and
 //! files on blocking threads, the link on tokio, results as messages).
 
+// The portals and AT-SPI are Linux's only (docs/spikes/14-macos.md):
+// elsewhere, what only they use is left unused until their port.
+#![cfg_attr(not(target_os = "linux"), allow(dead_code, unused_imports))]
+
 pub mod a11y;
+// `activate` and `dropped` are Wayland's on Linux; elsewhere, stand-ins
+// that answer as off Wayland (docs/spikes/14-macos.md).
+#[cfg_attr(not(target_os = "linux"), path = "elsewhere/activate.rs")]
 pub mod activate;
 pub mod app;
 pub mod clock;
 pub mod composer;
 pub mod desktop;
+#[cfg_attr(not(target_os = "linux"), path = "elsewhere/dropped.rs")]
 pub mod dropped;
 pub mod fonts;
 pub mod later;
@@ -55,10 +63,7 @@ pub fn run(boot: Boot) -> iced::Result {
         // Its close goes through the window's own (`Message::Close`): the
         // draft saved first.
         exit_on_close_request: false,
-        platform_specific: iced::window::settings::PlatformSpecific {
-            application_id: APP_ID.to_owned(),
-            ..iced::window::settings::PlatformSpecific::default()
-        },
+        platform_specific: platform_specific(),
         ..iced::window::Settings::default()
     };
     let mut application = iced::application(
@@ -78,4 +83,19 @@ pub fn run(boot: Boot) -> iced::Result {
         application = application.font(font);
     }
     application.run()
+}
+
+/// The application id is Wayland's and X11's; macOS takes the bundle's
+/// identifier instead (docs/spikes/14-macos.md).
+#[cfg(target_os = "linux")]
+fn platform_specific() -> iced::window::settings::PlatformSpecific {
+    iced::window::settings::PlatformSpecific {
+        application_id: APP_ID.to_owned(),
+        ..iced::window::settings::PlatformSpecific::default()
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn platform_specific() -> iced::window::settings::PlatformSpecific {
+    iced::window::settings::PlatformSpecific::default()
 }

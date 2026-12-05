@@ -285,7 +285,11 @@ impl Window {
             let shown = match alone {
                 Some(alone) => alone.map(Message::Composer),
                 None if self.opened().is_none() && self.reader.shown().is_none() => {
-                    self.nothing_open(look, account)
+                    if self.asleep(&account.id) {
+                        Space::new().into()
+                    } else {
+                        self.nothing_open(look, account)
+                    }
                 }
                 None => {
                     let read = self.reader_view_cx(look, account);
@@ -350,6 +354,7 @@ impl Window {
                     .filter(|p| p.from != crate::later::From::Reader),
                 offers: self.offers(&account.id),
                 drafts: self.sending.kept(&account.id),
+                filling: self.filling(&account.id),
             };
             self.list.view(cx).map(Message::List)
         };
@@ -517,7 +522,8 @@ pub(super) struct BannerSaid {
 fn header<'a>(w: &'a Window, look: Look) -> Element<'a, Message> {
     let t = look.t;
     let accent = look.accent;
-    let owl = container(ui::icon(Icon::Owl, 18.0, t.on_acc))
+    // The mockup's `.logo.owl`: the 24 px owl on a 28 px tile.
+    let owl = container(ui::owl(24.0))
         .center(28)
         .style(move |_| container::Style {
             background: Some(accent.acc.into()),

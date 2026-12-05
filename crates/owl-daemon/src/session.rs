@@ -6,20 +6,27 @@
 //! none outlives its session. With no service manager, each does nothing
 //! and hocus-owl runs the same.
 
+#[cfg(target_os = "linux")]
 use std::time::Duration;
 
+#[cfg(target_os = "linux")]
 use tokio::io::AsyncWriteExt;
 
+#[cfg(target_os = "linux")]
 use zbus::export::futures_core::Stream;
+#[cfg(target_os = "linux")]
 use zbus::{OwnedObjectPath, Variant as Value};
 
 /// The user's service (`/usr/lib/systemd/user/hocus-owl.service`).
 pub const UNIT: &str = "hocus-owl.service";
 /// A window's move into its scope is waited for this long at most.
+#[cfg(target_os = "linux")]
 const SCOPE_WAIT: Duration = Duration::from_secs(2);
 /// The service manager's answer to `StartUnit` is waited for this long.
+#[cfg(target_os = "linux")]
 const ASK_WAIT: Duration = Duration::from_secs(10);
 
+#[cfg(target_os = "linux")]
 #[zbus::proxy(
     interface = "org.freedesktop.systemd1.Manager",
     default_service = "org.freedesktop.systemd1",
@@ -68,6 +75,7 @@ pub enum Asked {
 
 /// `hocus-owl-daemon --session` (section 3.2): asks the session bus's
 /// service manager to start [`UNIT`].
+#[cfg(target_os = "linux")]
 pub async fn ask_for_unit(bus: Option<&str>) -> Asked {
     let Some(bus) = bus else {
         tracing::info!("no session bus: running as the background process");
@@ -98,6 +106,7 @@ pub async fn ask_for_unit(bus: Option<&str>) -> Asked {
 /// A window started held at its start ([`held`]): moved into a scope of
 /// its own by the user's service manager, then let go, whatever came of
 /// the move.
+#[cfg(target_os = "linux")]
 pub async fn into_scope(bus: String, pid: u32, mut release: tokio::process::ChildStdin) {
     let name = format!("app-hocus\\x2dowl-{pid}.scope");
     let moved = tokio::time::timeout(SCOPE_WAIT, move_into(&bus, &name, pid)).await;
@@ -109,6 +118,7 @@ pub async fn into_scope(bus: String, pid: u32, mut release: tokio::process::Chil
     let _ = release.write_all(b"\n").await;
 }
 
+#[cfg(target_os = "linux")]
 async fn move_into(bus: &str, name: &str, pid: u32) -> zbus::Result<()> {
     let connection = zbus::connection::Builder::address(bus).build().await?;
     let manager = ManagerProxy::new(&connection).await?;
@@ -130,6 +140,7 @@ async fn move_into(bus: &str, name: &str, pid: u32) -> zbus::Result<()> {
     Ok(())
 }
 
+#[cfg(target_os = "linux")]
 async fn next<S: Stream + Unpin>(stream: &mut S) -> Option<S::Item> {
     std::future::poll_fn(|cx| std::pin::Pin::new(&mut *stream).poll_next(cx)).await
 }
@@ -153,6 +164,7 @@ const SHELL: &str = "/bin/sh";
 
 /// Ends once the session's bus at `address` has closed: logging out ends
 /// it (section 3.3). Never, when it cannot be reached at start.
+#[cfg(target_os = "linux")]
 pub async fn bus_closed(address: Option<String>) {
     let Some(address) = address else {
         return std::future::pending().await;
@@ -182,4 +194,28 @@ pub async fn bus_closed(address: Option<String>) {
             None => return,
         }
     }
+}
+
+/// No service manager to ask off Linux (a LaunchAgent on macOS, later:
+/// docs/spikes/14-macos.md).
+#[cfg(not(target_os = "linux"))]
+pub async fn ask_for_unit(_bus: Option<&str>) -> Asked {
+    tracing::info!(
+        unit = UNIT,
+        "no service manager: running as the background process"
+    );
+    Asked::Myself
+}
+
+/// No scope to move a window into: let go at once.
+#[cfg(not(target_os = "linux"))]
+pub async fn into_scope(_bus: String, _pid: u32, mut release: tokio::process::ChildStdin) {
+    use tokio::io::AsyncWriteExt;
+    let _ = release.write_all(b"\n").await;
+}
+
+/// No session bus to follow: never.
+#[cfg(not(target_os = "linux"))]
+pub async fn bus_closed(_address: Option<String>) {
+    std::future::pending().await
 }

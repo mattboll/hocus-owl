@@ -142,10 +142,24 @@ fn confine() -> io::Result<()> {
     set(libc::RLIMIT_CORE, 0)?;
     // It writes no file; its pipes are not files.
     set(libc::RLIMIT_FSIZE, 0)?;
+    sealed()
+}
+
+/// The child bound to its parent's life, no privilege to gain.
+#[cfg(target_os = "linux")]
+fn sealed() -> io::Result<()> {
     // SAFETY: plain system calls on the calling process, no pointer kept.
     unsafe {
         libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL);
         libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0);
     }
     Ok(())
+}
+
+/// Elsewhere the reader does not start until that system has a sandbox of
+/// its own (decision 0003 section 6; macOS's `sandbox_init` and a watch on
+/// the parent, docs/spikes/14-macos.md).
+#[cfg(not(target_os = "linux"))]
+fn sealed() -> io::Result<()> {
+    Err(io::ErrorKind::Unsupported.into())
 }

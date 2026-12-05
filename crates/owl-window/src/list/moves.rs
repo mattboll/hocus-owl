@@ -167,6 +167,13 @@ impl Moves {
         self.undoing = Some(now);
     }
 
+    /// Arrivals off `shown`, the entries on screen, end at once; what
+    /// comes back from a gesture still moves.
+    pub fn arrived_on(&mut self, shown: &HashSet<Key>) {
+        self.entering
+            .retain(|key, e| !matches!(e, Entering::Arrive { .. }) || shown.contains(key));
+    }
+
     /// Everything at its end at once: reduced motion.
     pub fn still(&mut self) {
         self.ghosts.clear();

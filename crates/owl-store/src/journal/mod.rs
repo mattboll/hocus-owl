@@ -49,9 +49,10 @@ mod targets;
 mod view;
 
 pub use erase::{EraseError, Erased, Kept, TrashedAndGone};
-pub use feed::{Change, ChangeKind};
+pub use feed::{Change, ChangeKind, Moved};
 pub(crate) use feed::{
     add_change, add_draft_change, add_outbox_change, changes_since, feed_floor, last_seq,
+    moved_since,
 };
 pub use later::{LATE_AFTER, Later, Marks, Tick};
 pub(crate) use later::{back_by_key, later_by_key, mark_elsewhere, marks_of};
@@ -678,6 +679,11 @@ impl Store {
 
     pub fn last_seq(&self) -> Result<i64, StoreError> {
         last_seq(&self.db)
+    }
+
+    /// What the feed's entries after `after` moved, together.
+    pub fn moved_since(&self, after: i64) -> Result<Moved, StoreError> {
+        moved_since(&self.db, after)
     }
 }
 

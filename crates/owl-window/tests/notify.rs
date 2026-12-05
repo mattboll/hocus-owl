@@ -89,6 +89,7 @@ async fn a_notification_s_click_opens_its_conversation() {
         Message::Link(LinkEvent::Event(Box::new(Event::Show {
             account: Some(id("travail")),
             conversation: Some(wanted),
+            message: None,
             activation_token: None,
             sheet: None,
             place: None,

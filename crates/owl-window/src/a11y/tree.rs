@@ -49,6 +49,8 @@ pub enum Role {
     GridRow,
     /// A grid's cell: a day, selected when chosen.
     Cell,
+    /// A drawing, named by what it shows: the empty inbox's.
+    Image,
     /// A stretch of a text field's text in one format (spike 13): its
     /// value, and its [`Style`].
     TextRun,
@@ -88,6 +90,7 @@ impl Role {
             Self::Grid => R::Grid,
             Self::GridRow => R::Row,
             Self::Cell => R::GridCell,
+            Self::Image => R::Image,
             Self::TextRun => R::TextRun,
         }
     }
@@ -115,6 +118,7 @@ impl Role {
             Self::Grid => "table",
             Self::GridRow => "table row",
             Self::Cell => "table cell",
+            Self::Image => "image",
             Self::TextRun => "text run",
         }
     }

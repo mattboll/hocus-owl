@@ -35,8 +35,8 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use crate::dovecot::{Doveadm, Dovecot};
-use crate::goa::Tokens;
 use crate::proxy::{Layer, Proxy};
+use crate::tokens::Tokens;
 
 mod session;
 
@@ -107,6 +107,10 @@ pub enum Act {
     Answer(String),
     /// Waits, then answers as the server would.
     Delay(Duration),
+    /// Waits for [`Smtp::release`], then answers as the server would: a
+    /// step kept in flight until the test has seen what it waits for, at
+    /// whatever speed the machine runs.
+    Hold,
     /// Closes the connection, unanswered. At the final dot, the message is
     /// not kept.
     Cut,
@@ -194,6 +198,8 @@ struct State {
     /// Each open connection's socket, to cut it.
     conns: BTreeMap<u64, TcpStream>,
     scripts: Vec<Script>,
+    /// [`Smtp::release`]s not yet taken by an [`Act::Hold`].
+    releases: usize,
     lines: Vec<SmtpLine>,
     messages: Vec<Received>,
     /// Gmail's send-as: the account's address and the aliases it verified.
@@ -322,6 +328,13 @@ impl<'d> Smtp<'d> {
         });
     }
 
+    /// Lets the step an [`Act::Hold`] keeps (or the next one it will) go
+    /// on.
+    pub fn release(&self) {
+        self.shared.lock().releases += 1;
+        self.shared.changed.notify_all();
+    }
+
     /// The lines clients wrote, so far, with their answers.
     pub fn lines(&self) -> Vec<SmtpLine> {
         self.shared.lock().lines.clone()
@@ -427,6 +440,20 @@ impl Shared {
 
     fn lock(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Waits for a [`Smtp::release`], taken, or less when the responder
+    /// stops; whether it still runs.
+    fn hold(&self) -> bool {
+        let mut state = self.lock();
+        while !state.stopping && state.releases == 0 {
+            state = self.changed.wait(state).unwrap_or_else(|e| e.into_inner());
+        }
+        if state.stopping {
+            return false;
+        }
+        state.releases -= 1;
+        true
     }
 
     /// Waits `delay`, or less when the responder stops; whether it still

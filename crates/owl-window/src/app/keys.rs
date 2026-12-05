@@ -5,6 +5,12 @@
 use super::{Message, Write};
 use crate::{composer, list, reader, search, sheets, triage};
 
+/// The platform's command key (Ctrl on Linux, ⌘ on macOS), with no other
+/// modifier but Shift.
+fn command_alone(modifiers: iced::keyboard::Modifiers) -> bool {
+    modifiers.command() && !modifiers.alt() && !(modifiers.control() && modifiers.logo())
+}
+
 /// The list's and the reader's keys (section 12), without a modifier but
 /// Ctrl+C and Shift+Tab, when no field has them.
 pub(super) fn key(event: iced::keyboard::Event) -> Option<Message> {
@@ -13,7 +19,7 @@ pub(super) fn key(event: iced::keyboard::Event) -> Option<Message> {
         return None;
     };
     let reader = |key| Some(Message::Reader(reader::Msg::Key(key)));
-    if modifiers.control() && !modifiers.alt() && !modifiers.logo() {
+    if command_alone(modifiers) {
         return match key.as_ref() {
             Key::Character("c") => reader(reader::Key::Copy),
             _ => None,
@@ -89,7 +95,7 @@ pub(super) fn key_with_composer(event: iced::keyboard::Event) -> Option<Message>
     };
     // Ctrl+Z out of the text: after ✕, the signature comes back
     // (richer-writing.md section 2.6); the text's own undo otherwise.
-    if modifiers.control()
+    if modifiers.command()
         && !modifiers.shift()
         && !modifiers.alt()
         && matches!(key.as_ref(), Key::Character(c) if c.eq_ignore_ascii_case("z"))

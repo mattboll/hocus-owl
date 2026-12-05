@@ -20,8 +20,12 @@ pub struct Change {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ChangeKind {
-    /// A message stored.
+    /// A message stored, its flags or labels changed, or it is on the
+    /// server again.
     Message,
+    /// A message stored by its headers made whole: its body and its index
+    /// entries (smoothness.md, section 1.3's `content`).
+    Whole,
     /// An attachment's text found, or why there is none.
     Attachment,
     /// A message's file found missing or altered.
@@ -56,8 +60,9 @@ pub enum ChangeKind {
 }
 
 impl ChangeKind {
-    const ALL: [ChangeKind; 13] = [
+    const ALL: [ChangeKind; 14] = [
         ChangeKind::Message,
+        ChangeKind::Whole,
         ChangeKind::Attachment,
         ChangeKind::Damaged,
         ChangeKind::Thread,
@@ -75,6 +80,7 @@ impl ChangeKind {
     pub fn as_str(self) -> &'static str {
         match self {
             ChangeKind::Message => "message",
+            ChangeKind::Whole => "whole",
             ChangeKind::Attachment => "attachment",
             ChangeKind::Damaged => "damaged",
             ChangeKind::Thread => "thread",
@@ -89,6 +95,117 @@ impl ChangeKind {
             ChangeKind::Outbox => "outbox",
         }
     }
+
+    /// What a reader showing lists, counts and conversations may have to
+    /// read again for it (smoothness.md, section 1.3).
+    pub fn moved(self) -> Moved {
+        match self {
+            ChangeKind::Whole | ChangeKind::Attachment => Moved::CONTENT,
+            // Stored, gone, back, or labels changed: either.
+            ChangeKind::Message => Moved::ROWS.and(Moved::FLAGS),
+            ChangeKind::Damaged | ChangeKind::Thread | ChangeKind::Place => Moved::ROWS,
+            ChangeKind::Erased | ChangeKind::Draft | ChangeKind::Outbox => Moved::ROWS.prompt(),
+            // A gesture archives as well as it marks read.
+            ChangeKind::Gesture | ChangeKind::Cancelled | ChangeKind::Settled => {
+                Moved::ROWS.and(Moved::FLAGS).prompt()
+            }
+            // Set apart by hand, mostly.
+            ChangeKind::Apart => Moved::FLAGS.prompt(),
+            ChangeKind::Facts => Moved::ROWS.and(Moved::FLAGS),
+        }
+    }
+}
+
+/// What changes moved, as readers follow them: `rows` (a message added,
+/// removed, or moved between lists), `flags` (read, important, labels,
+/// set apart), `content` (bodies, attachments' texts, index entries).
+/// `prompt`: among them, something a person waits to see (a new mail, a
+/// gesture's result, an undo, a draft, the outbox), which never waits for
+/// the pace a copy sets.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Moved {
+    pub rows: bool,
+    pub flags: bool,
+    pub content: bool,
+    pub prompt: bool,
+}
+
+impl Moved {
+    pub const ROWS: Moved = Moved {
+        rows: true,
+        flags: false,
+        content: false,
+        prompt: false,
+    };
+    pub const FLAGS: Moved = Moved {
+        rows: false,
+        flags: true,
+        content: false,
+        prompt: false,
+    };
+    pub const CONTENT: Moved = Moved {
+        rows: false,
+        flags: false,
+        content: true,
+        prompt: false,
+    };
+    pub const ALL: Moved = Moved {
+        rows: true,
+        flags: true,
+        content: true,
+        prompt: true,
+    };
+
+    #[must_use]
+    pub fn and(self, other: Moved) -> Moved {
+        Moved {
+            rows: self.rows || other.rows,
+            flags: self.flags || other.flags,
+            content: self.content || other.content,
+            prompt: self.prompt || other.prompt,
+        }
+    }
+
+    /// The same, as something a person waits to see.
+    #[must_use]
+    pub fn prompt(self) -> Moved {
+        Moved {
+            prompt: true,
+            ..self
+        }
+    }
+
+    /// Only bodies, attachments' texts or index entries.
+    pub fn content_only(self) -> bool {
+        self.content && !self.rows && !self.flags
+    }
+}
+
+/// What the feed's entries after `after` moved, together. A message
+/// stored is `prompt` when it came as new mail (it has an `arrived_at`),
+/// not by the copy.
+pub(crate) fn moved_since(db: &Connection, after: i64) -> Result<Moved, StoreError> {
+    let mut statement = db
+        .prepare_cached(
+            "SELECT DISTINCT c.what, m.arrived_at IS NOT NULL
+             FROM changes c LEFT JOIN messages m ON c.what = 'message' AND m.id = c.message
+             WHERE c.seq > ?1",
+        )
+        .map_err(StoreError::sqlite("reading the change feed"))?;
+    let kinds: Vec<(String, bool)> = statement
+        .query_map(params![after], |r| Ok((r.get(0)?, r.get(1)?)))
+        .and_then(|rows| rows.collect())
+        .map_err(StoreError::sqlite("reading the change feed"))?;
+    let mut moved = Moved::default();
+    for (what, arrived) in kinds {
+        // A kind this program does not know: whatever it moved.
+        let kind = ChangeKind::ALL
+            .into_iter()
+            .find(|k| k.as_str() == what)
+            .map_or(Moved::ALL, ChangeKind::moved);
+        moved = moved.and(if arrived { kind.prompt() } else { kind });
+    }
+    Ok(moved)
 }
 
 pub(crate) fn add_change(

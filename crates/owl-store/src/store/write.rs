@@ -382,6 +382,10 @@ pub(crate) fn index(tx: &Transaction<'_>, id: i64, m: &NewMessage<'_>) -> Result
         .filter_map(|a| a.name.as_deref())
         .collect::<Vec<_>>()
         .join(" ");
+    let body = match &m.visible_folded {
+        Some(folded) => crate::index_form(folded),
+        None => fold(&m.visible_text),
+    };
     tx.execute(
         "INSERT INTO fts_messages (rowid, subject, sender, recipients, body, attachments)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
@@ -390,7 +394,7 @@ pub(crate) fn index(tx: &Transaction<'_>, id: i64, m: &NewMessage<'_>) -> Result
             fold(&m.subject),
             fold(&sender),
             fold(&recipients),
-            fold(&m.visible_text),
+            body,
             fold(&names)
         ],
     )

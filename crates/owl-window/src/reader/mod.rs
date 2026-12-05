@@ -1,6 +1,7 @@
 //! The reader's pane (window-reading.md, section 6): the conversation the
 //! list opened, its subject, its lines of fact, its messages oldest first
-//! (the one chosen and the last open, the others folded), each body drawn
+//! (from the mail to read to the last open, the others folded; the page
+//! opens on the mail to read, smoothness.md section 5), each body drawn
 //! by the reader process and shown as its tiles. What the window says
 //! about a mail (its sender, its authentication, its images, its links'
 //! targets) is drawn by the window, outside the mail (CONT-12).
@@ -11,6 +12,7 @@
 //! (CONT-07). Every read, every file and every fetch runs off the loop;
 //! its result comes back as a [`Msg`].
 
+pub mod anchor;
 pub mod aside;
 mod described;
 pub mod files;
@@ -55,6 +57,8 @@ pub const TILES_BYTES: usize = 64 << 20;
 const FIRST_PAINT: f32 = 2.0 * owl_reader::protocol::TILE_HEIGHT as f32;
 /// A press and release this close is a click, not a drag.
 const CLICK_SLOP: f32 = 4.0;
+/// The double-click time until the desktop says its own: GNOME's default.
+pub const DOUBLE_CLICK: std::time::Duration = std::time::Duration::from_millis(400);
 /// The body's width before the pane says it: a 1280 px window's.
 const FIRST_WIDTH: f32 = 555.0;
 
@@ -170,10 +174,13 @@ pub enum Images {
     #[default]
     None,
     Fetching,
-    /// By URL as the mail wrote them; how many did not come.
+    /// By URL as the mail wrote them; how many did not come; every URL
+    /// asked of the worker, so that a layout listing more (a history
+    /// unfolded) fetches only those.
     Fetched {
         images: Vec<(String, Vec<u8>)>,
         failed: usize,
+        asked: Vec<String>,
     },
 }
 
@@ -196,6 +203,9 @@ pub struct Mail {
     pub fetch_now: FetchNow,
     /// What became of an attachment's opening or saving.
     pub notice: Option<String>,
+    /// Its quoted history unfolded by a press (smoothness.md, section
+    /// 6.3): while the conversation is shown, never stored.
+    pub history_open: bool,
 }
 
 /// The conversation shown.
@@ -205,9 +215,26 @@ pub struct Shown {
     store: Store,
     pub conversation: ConversationId,
     pub chosen: LocalId,
+    /// `chosen` was named (a search hit, a notification, a mail of the
+    /// list): the mail to read.
+    named: bool,
+    /// The mail to read (smoothness.md, section 5.2), from the first read
+    /// on.
+    pub to_read: Option<LocalId>,
+    /// The page still opens on it: he has not scrolled, clicked or typed.
+    pub opening: bool,
     generation: u64,
     pub read: Option<Read>,
     pub mails: Vec<Mail>,
+}
+
+/// The mail to read: the one named, when the conversation has it; else
+/// the oldest unread; else the last.
+pub fn to_read(messages: &[MessageRead], named: Option<LocalId>) -> Option<LocalId> {
+    named
+        .filter(|n| messages.iter().any(|m| m.id == *n))
+        .or_else(|| messages.iter().find(|m| !m.view.seen).map(|m| m.id))
+        .or_else(|| messages.last().map(|m| m.id))
 }
 
 /// The deceptive link's sheet (CONT-13).
@@ -327,6 +354,9 @@ pub enum Msg {
     Apart,
     ApartChosen(Apart),
     ClosePopover,
+    /// The page is his: he scrolled, clicked or typed, or it settled on
+    /// the mail to read.
+    Settled,
     /// "Réessayer" on a mail the reader could not draw.
     Retry(LocalId),
     OpenInGmail,
@@ -363,6 +393,15 @@ pub struct Reader {
     next_doc: u64,
     generation: u64,
     scheme: Scheme,
+    /// The shown account's colour: the history line's chevron.
+    accent: Option<owl_config::Colour>,
+    /// The mail whose history line had the keyboard when it was pressed:
+    /// focused again once laid out anew.
+    refocus: Option<LocalId>,
+    /// The search's hit shown and its words, until it is laid out: its
+    /// quoted history unfolds when they are in it (smoothness.md, section
+    /// 6.3).
+    hit: Option<(LocalId, owl_reader::Find)>,
     scale: f32,
     width: f32,
     /// "Afficher pour ce mail", until the window closes.
@@ -382,6 +421,11 @@ pub struct Reader {
     found: Option<Excerpt>,
     /// The signatures it draws beside the mails.
     asides: aside::Asides,
+    /// The desktop's double-click time.
+    double_click: std::time::Duration,
+    /// The last message whose head was pressed, and when: a double click
+    /// on a folded one opens it, the second press does not fold it again.
+    toggled: Option<(LocalId, std::time::Instant)>,
 }
 
 /// What the reader needs of the window when it changes.
@@ -400,6 +444,9 @@ impl Reader {
             next_doc: 1,
             generation: 0,
             scheme: Scheme::Dark,
+            accent: None,
+            refocus: None,
+            hit: None,
             scale: 1.0,
             width: FIRST_WIDTH,
             images_once: HashSet::new(),
@@ -414,6 +461,8 @@ impl Reader {
             tiles_bytes: 0,
             found: None,
             asides: aside::Asides::default(),
+            double_click: DOUBLE_CLICK,
+            toggled: None,
         }
     }
 
@@ -461,12 +510,51 @@ impl Reader {
         self.focus.is_some()
     }
 
+    /// The mail and the stop under the pointer.
+    pub fn hovered(&self) -> Option<(u64, usize)> {
+        self.hover
+    }
+
     /// What the drag selected last.
     pub fn selection(&self) -> Option<&str> {
         self.selection.as_deref()
     }
 
     /// The links of the mails laid out, in order: `(doc, index, link)`.
+    /// The keyboard's stops in the page's order: each mail's links, its
+    /// history's line among them.
+    pub(super) fn stops(&self) -> Vec<(u64, usize)> {
+        let Some(shown) = &self.shown else {
+            return Vec::new();
+        };
+        shown
+            .mails
+            .iter()
+            .filter_map(|m| match &m.body {
+                Body::Read { doc: Some(doc), .. } => doc.laid.as_ref().map(|l| (doc.id, l)),
+                _ => None,
+            })
+            .flat_map(|(id, laid)| {
+                let mut stops: Vec<(u64, usize)> = (0..laid.links.len()).map(|i| (id, i)).collect();
+                if let Some(fold) = laid.fold {
+                    stops.insert(fold.after.min(stops.len()), (id, fold.stop));
+                }
+                stops
+            })
+            .collect()
+    }
+
+    /// Whether stop `index` of mail `doc` is its history's line.
+    pub(super) fn is_fold(&self, doc: u64, index: usize) -> bool {
+        self.mail_of_doc(doc)
+            .and_then(|m| self.mail(m))
+            .and_then(|m| match &m.body {
+                Body::Read { doc: Some(d), .. } => d.laid.as_ref()?.fold,
+                _ => None,
+            })
+            .is_some_and(|f| f.stop == index)
+    }
+
     pub fn links(&self) -> Vec<(u64, usize, owl_reader::Link)> {
         let Some(shown) = &self.shown else {
             return Vec::new();
@@ -497,6 +585,11 @@ impl Reader {
         }
     }
 
+    /// The desktop's double-click time, as its settings say.
+    pub fn set_double_click(&mut self, time: std::time::Duration) {
+        self.double_click = time;
+    }
+
     pub fn set_scheme(&mut self, scheme: Scheme) -> Task<Msg> {
         if self.scheme == scheme {
             return Task::none();
@@ -516,9 +609,14 @@ impl Reader {
             && shown.account == account
             && shown.conversation == opened.conversation
         {
-            // Another of its mails chosen: opened.
+            // Another of its mails chosen: opened, and the page on it when
+            // it was named.
             if shown.chosen != opened.message {
                 shown.chosen = opened.message;
+                if opened.named {
+                    shown.to_read = Some(opened.message);
+                    shown.opening = true;
+                }
                 return self.open_mail(opened.message, cx);
             }
             return Task::none();
@@ -530,6 +628,9 @@ impl Reader {
             store,
             conversation: opened.conversation,
             chosen: opened.message,
+            named: opened.named,
+            to_read: None,
+            opening: false,
             generation: self.generation,
             read: None,
             mails: Vec::new(),
@@ -563,6 +664,7 @@ impl Reader {
         self.selection = None;
         self.reveal = None;
         self.found = None;
+        self.hit = None;
     }
 
     fn scroll_to_top(&self) -> Task<Msg> {
@@ -776,6 +878,14 @@ impl Reader {
             }
             Msg::Page(doc, event) => self.page(doc, event),
             Msg::Toggle(message) => {
+                let now = std::time::Instant::now();
+                let again = self.toggled.is_some_and(|(m, at)| {
+                    m == message && now.saturating_duration_since(at) <= self.double_click
+                });
+                self.toggled = Some((message, now));
+                if again {
+                    return Task::none();
+                }
                 let open = self.mail(message).is_some_and(|m| m.open);
                 if open {
                     if let Some(mail) = self.mail_mut(message) {
@@ -842,6 +952,12 @@ impl Reader {
             }
             Msg::ClosePopover => {
                 self.popover = false;
+                Task::none()
+            }
+            Msg::Settled => {
+                if let Some(shown) = &mut self.shown {
+                    shown.opening = false;
+                }
                 Task::none()
             }
             Msg::Retry(message) => {

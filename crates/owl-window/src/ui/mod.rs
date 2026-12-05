@@ -7,6 +7,7 @@
 
 pub mod address_card;
 pub mod anchored;
+pub mod asleep;
 pub mod attachment;
 pub mod avatar;
 pub mod banner;
@@ -60,6 +61,7 @@ pub mod wheel;
 
 pub use address_card::address_card;
 pub use anchored::anchored;
+pub use asleep::asleep;
 pub use attachment::attachment;
 pub use avatar::avatar;
 pub use banner::{Tone, banner};
@@ -75,7 +77,7 @@ pub use empty::empty;
 pub use facts::{fact, facts};
 pub use field::{area, field, labelled};
 pub use fold::{fold_end, fold_head, fold_mail};
-pub use icon::{Icon, icon};
+pub use icon::{Icon, icon, owl};
 pub use line::line;
 pub use link::link;
 pub use message_head::message_head;

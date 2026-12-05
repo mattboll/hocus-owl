@@ -2,10 +2,15 @@
 //! 3, opening.md section 6.2), through the Settings portal, read once and
 //! followed live: light or dark, `org.freedesktop.appearance`'s
 //! `color-scheme`; whether things move, its `reduced-motion`, else GNOME's
-//! `enable-animations`. Without a portal: dark, and motion on.
+//! `enable-animations`; the double-click time, GNOME's mouse's
+//! `double-click` (the reader's double and triple clicks). Without a
+//! portal: dark, motion on, and the reader's default double-click time.
+
+use std::time::Duration;
 
 use iced::futures::channel::mpsc::Sender;
 use iced::futures::{SinkExt, StreamExt};
+#[cfg(target_os = "linux")]
 use zbus::{OwnedVariant, Variant};
 
 use crate::theme::Scheme;
@@ -17,6 +22,9 @@ const REDUCED: &str = "reduced-motion";
 /// GNOME's own switch, where the portal has no `reduced-motion`.
 const GNOME: &str = "org.gnome.desktop.interface";
 const ANIMATIONS: &str = "enable-animations";
+const MOUSE: &str = "org.gnome.desktop.peripherals.mouse";
+/// Milliseconds.
+const DOUBLE_CLICK: &str = "double-click";
 
 /// A setting the desktop gave, or changed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -24,8 +32,11 @@ pub enum Setting {
     Scheme(Scheme),
     /// Reduced motion: nothing moves.
     Reduced(bool),
+    /// The time within which presses count as a double or triple click.
+    DoubleClick(Duration),
 }
 
+#[cfg(target_os = "linux")]
 #[zbus::proxy(
     interface = "org.freedesktop.portal.Settings",
     default_service = "org.freedesktop.portal.Desktop",
@@ -44,6 +55,7 @@ trait Settings {
 
 /// The scheme a `color-scheme` value asks for: 1 prefers dark, 2 light;
 /// 0, no preference, is the desktop's default look, light (GNOME's).
+#[cfg(target_os = "linux")]
 fn scheme_of(value: &Variant<'_>) -> Option<Scheme> {
     match value {
         Variant::Variant(inner) => scheme_of(inner),
@@ -55,6 +67,7 @@ fn scheme_of(value: &Variant<'_>) -> Option<Scheme> {
 
 /// Whether a `reduced-motion` value asks for reduced motion (1), or no
 /// preference (0).
+#[cfg(target_os = "linux")]
 fn reduced_of(value: &Variant<'_>) -> Option<bool> {
     match value {
         Variant::Variant(inner) => reduced_of(inner),
@@ -64,6 +77,7 @@ fn reduced_of(value: &Variant<'_>) -> Option<bool> {
 }
 
 /// Whether GNOME's `enable-animations` is on.
+#[cfg(target_os = "linux")]
 fn animations_of(value: &Variant<'_>) -> Option<bool> {
     match value {
         Variant::Variant(inner) => animations_of(inner),
@@ -72,8 +86,19 @@ fn animations_of(value: &Variant<'_>) -> Option<bool> {
     }
 }
 
+/// GNOME's `double-click`, in milliseconds.
+#[cfg(target_os = "linux")]
+fn double_click_of(value: &Variant<'_>) -> Option<Duration> {
+    match value {
+        Variant::Variant(inner) => double_click_of(inner),
+        Variant::I32(ms) if *ms > 0 => Some(Duration::from_millis(u64::from(ms.unsigned_abs()))),
+        _ => None,
+    }
+}
+
 /// A setting as the portal reads it, by either version of its interface;
 /// none when it does not have it.
+#[cfg(target_os = "linux")]
 async fn read<T>(
     settings: &SettingsProxy<'_>,
     namespace: &str,
@@ -93,11 +118,13 @@ async fn read<T>(
 /// What the desktop says of motion: its `reduced-motion` once it has
 /// one, GNOME's switch otherwise; motion on with neither.
 #[derive(Debug, Clone, Copy, Default)]
+#[cfg(target_os = "linux")]
 struct Motion {
     reduced: Option<bool>,
     animations: Option<bool>,
 }
 
+#[cfg(target_os = "linux")]
 impl Motion {
     fn reduced(self) -> bool {
         self.reduced
@@ -108,6 +135,7 @@ impl Motion {
 /// Sends the scheme and the motion the portal on `connection` says, then
 /// each change, until the connection or `out` closes. With no portal,
 /// dark and motion on, once.
+#[cfg(target_os = "linux")]
 pub async fn follow(connection: zbus::Connection, mut out: Sender<Setting>) {
     let settings = match SettingsProxy::builder(&connection)
         .cache_properties(zbus::proxy::CacheProperties::No)
@@ -142,6 +170,12 @@ pub async fn follow(connection: zbus::Connection, mut out: Sender<Setting>) {
             return;
         }
     }
+    // Said only when the portal has it: the reader keeps its default.
+    if let Some(time) = read(&settings, MOUSE, DOUBLE_CLICK, double_click_of).await
+        && out.send(Setting::DoubleClick(time)).await.is_err()
+    {
+        return;
+    }
     let mut changes = match changes {
         Ok(changes) => changes,
         Err(e) => {
@@ -162,6 +196,7 @@ pub async fn follow(connection: zbus::Connection, mut out: Sender<Setting>) {
                 motion.animations = animations_of(value);
                 Some(Setting::Reduced(motion.reduced()))
             }
+            (MOUSE, DOUBLE_CLICK) => double_click_of(value).map(Setting::DoubleClick),
             _ => None,
         };
         if let Some(setting) = setting
@@ -172,13 +207,23 @@ pub async fn follow(connection: zbus::Connection, mut out: Sender<Setting>) {
     }
 }
 
+/// Without a portal: dark, motion on.
+async fn without(mut out: Sender<Setting>) {
+    let _ = out.send(Setting::Scheme(Scheme::Dark)).await;
+    let _ = out.send(Setting::Reduced(false)).await;
+}
+
+/// No Settings portal off Linux yet (the system's appearance on macOS,
+/// docs/spikes/14-macos.md).
+#[cfg(not(target_os = "linux"))]
+pub async fn run(_address: Option<String>, out: Sender<Setting>) {
+    without(out).await;
+}
+
 /// [`follow`] on the session's bus at `address`; dark and motion on
 /// without one.
+#[cfg(target_os = "linux")]
 pub async fn run(address: Option<String>, out: Sender<Setting>) {
-    let without = async |mut out: Sender<Setting>| {
-        let _ = out.send(Setting::Scheme(Scheme::Dark)).await;
-        let _ = out.send(Setting::Reduced(false)).await;
-    };
     let Some(address) = address else {
         without(out).await;
         return;

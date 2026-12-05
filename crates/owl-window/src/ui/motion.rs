@@ -66,6 +66,8 @@ pub enum Curve {
     EaseOut,
     /// CSS's `ease`, `cubic-bezier(.25,.1,.25,1)`.
     Ease,
+    /// CSS's `ease-in-out`, `cubic-bezier(.42,0,.58,1)`.
+    EaseInOut,
 }
 
 impl Curve {
@@ -79,6 +81,7 @@ impl Curve {
             Curve::EaseIn => bezier([0.42, 0.0, 1.0, 1.0], x),
             Curve::EaseOut => bezier([0.0, 0.0, 0.58, 1.0], x),
             Curve::Ease => bezier([0.25, 0.1, 0.25, 1.0], x),
+            Curve::EaseInOut => bezier([0.42, 0.0, 0.58, 1.0], x),
         }
     }
 }

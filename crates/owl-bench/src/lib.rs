@@ -12,20 +12,25 @@
 //! ends early would die with it.
 
 pub mod attachments;
+#[cfg(target_os = "linux")]
 mod dbus;
 mod dovecot;
 mod gate;
 mod gmail_layer;
 mod gmail_phone;
+#[cfg(target_os = "linux")]
 mod goa;
 mod ours;
+#[cfg(target_os = "linux")]
 mod portal;
 mod process;
 mod proxy;
 mod sandbox;
 mod seed;
 mod smtp;
+mod tokens;
 
+#[cfg(target_os = "linux")]
 pub use dbus::{ForeignBus, PrivateBus, PrivateKeyring, connect};
 pub use dovecot::{
     ALL_MAIL, Dovecot, DovecotSetup, PASSWORD, Phone, SPECIAL_USE, USER, alive, fixture,
@@ -40,11 +45,14 @@ pub use gmail_layer::{
     base64_decode, base64_encode, gmail_msgid, keyword_label, label_keyword,
 };
 pub use gmail_phone::{GmailPhone, RawGmail, small_mail};
-pub use goa::{FakeGoa, GOA_NAME, GOA_PATH, GoaAccount, Tokens};
+#[cfg(target_os = "linux")]
+pub use goa::{FakeGoa, GOA_NAME, GOA_PATH, GoaAccount};
 pub use ours::ours;
+#[cfg(target_os = "linux")]
 pub use portal::{ColorScheme, FakePortal, PORTAL_NAME, PORTAL_PATH};
 pub use process::{Helper, MissingProgram, die_with_parent, find_program, program};
 pub use proxy::{Command, Direction, Event, Proxy};
 pub use sandbox::Sandbox;
 pub use seed::Snapshot;
 pub use smtp::{Act, Fate, GMAIL_SIZE, Received, Smtp, SmtpLine, SmtpSetup, SmtpTls, Step};
+pub use tokens::Tokens;

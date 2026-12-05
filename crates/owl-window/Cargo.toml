@@ -14,13 +14,13 @@ name = "hocus-owl-window"
 path = "src/main.rs"
 
 [dependencies]
-# Our own accessibility tree, handed to AT-SPI (decision 0001, spike 3).
+# Our own accessibility tree, handed to AT-SPI on Linux (decision 0001,
+# spike 3).
 accesskit.workspace = true
-accesskit_unix.workspace = true
-# wgpu, and tiny-skia where no GPU works (spike 1); Wayland and X11; the
-# mockup's blending (CSS's, in gamma space); tokio, the link's runtime;
-# the mockup's icons as SVG; a canvas where the look draws (the copy's
-# ring, the spinner). No theme detection of iced's own: the
+# wgpu, and tiny-skia where no GPU works (spike 1); Wayland and X11 on
+# Linux (below); the mockup's blending (CSS's, in gamma space); tokio, the
+# link's runtime; the mockup's icons as SVG; a canvas where the look draws
+# (the copy's ring, the spinner). No theme detection of iced's own: the
 # Settings portal is read here (portal.rs).
 iced = { workspace = true, features = [
     "wgpu",
@@ -28,8 +28,6 @@ iced = { workspace = true, features = [
     "crisp",
     "web-colors",
     "tokio",
-    "wayland",
-    "x11",
     "advanced",
     "svg",
     "canvas",
@@ -44,11 +42,6 @@ cosmic-text.workspace = true
 arboard.workspace = true
 iced_graphics.workspace = true
 ref-cast.workspace = true
-# The focus a notification's click gives (xdg-activation), on winit's own
-# display and surface.
-raw-window-handle.workspace = true
-wayland-client.workspace = true
-wayland-protocols.workspace = true
 owl-config.workspace = true
 # A `mailto:` link read as the background process reads it: what the
 # reader's status line says of it, a link that does not decode refused.
@@ -86,7 +79,18 @@ tracing-subscriber.workspace = true
 # Google's pages for an account, remote images' and the file chooser's
 # addresses.
 url.workspace = true
-# The Settings portal (color-scheme), on the session bus.
+
+# The Linux desktop: Wayland and X11, AT-SPI, the session bus's portals,
+# our own Wayland listeners (docs/spikes/14-macos.md).
+[target.'cfg(target_os = "linux")'.dependencies]
+accesskit_unix.workspace = true
+iced = { workspace = true, features = ["wayland", "x11"] }
+# The focus a notification's click gives (xdg-activation), and the files
+# dropped on the window, on winit's own display and surface.
+raw-window-handle.workspace = true
+wayland-client.workspace = true
+wayland-protocols.workspace = true
+# The Settings, OpenURI and FileChooser portals, on the session bus.
 zbus = { workspace = true, features = ["proxy"] }
 
 [dev-dependencies]

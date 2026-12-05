@@ -167,7 +167,8 @@ server). The test scripts each step (`Step::Greeting`, `Ehlo`,
 `StartTls`, `Auth`, `Mail`, `Rcpt`, `Data`, `Dot`; a multi-line answer
 is one `Answer` with `\r\n` inside)
 with `smtp.script(step, Act::Answer("451 4.3.0 …"))`, `Act::Delay`,
-`Act::Cut`, and at the final dot `Act::CutKept` (kept, unanswered:
+`Act::Hold` (until `smtp.release()`: a step kept in flight until the
+test saw what it waits for), `Act::Cut`, and at the final dot `Act::CutKept` (kept, unanswered:
 SYNC-20); `script_where(step, "bob@example.org", act)` for the session
 whose lines hold those words; and reads `lines()` (each with its answer,
 an `AUTH`'s secret never), `messages()` (envelope, bytes, `Fate`, the
@@ -471,11 +472,14 @@ CARGO_TARGET_DIR=… ~/github/hocus-panda-tools/capped packaging/deb/build.sh   
 ## Programs finding each other, launcher icons, the user unit
 
 Each program finds the others beside the path it read at its start
-(`owl_config::program`), never `current_exe()` later. The launcher's
-icons in `packaging/icons/` are drawn by the daemon's ignored test
-`tray::pixmap::tests::launcher_icons` (run it on purpose after changing
-the drawing). `hocus-owl-daemon --session` asks the user's service
-manager for `hocus-owl.service` (`StartUnit`) and is the background
+(`owl_config::program`), never `current_exe()` later. The owl's images
+(the launcher's in `packaging/icons/`, the tray's and the notification's
+in `crates/owl-daemon/src/tray/owl/`) are rendered from
+`mockups/icons/*.svg` by the daemon's ignored test
+`tray::pixmap::tests::owl_icons` (run it on purpose after changing a
+drawing; `the_committed_images_are_the_svgs_drawn` fails until then); the
+window draws the SVGs themselves (`ui::owl`). `hocus-owl-daemon
+--session` asks the user's service manager for `hocus-owl.service` (`StartUnit`) and is the background
 process only without one; a second one finding the lock taken ends with
 status 3. Run as the unit (`INVOCATION_ID`), the windows it starts are
 moved into a scope of their own first. The session's bus closing stops it
@@ -598,8 +602,9 @@ before, else `show` with the token; with none connected, it starts
 ends (`Message::Close`; the window's `composer::closing_the_window…`).
 Its tests are the daemon's `tray::`, with a fake
 watcher on the bench's bus; the owl's pixmaps as PNG files, to look at:
-`OWL_SHOTS=/tmp/shots cargo nextest run -p owl-daemon tray::pixmap
---run-ignored only`.
+`OWL_SHOTS=/tmp/shots cargo nextest run -p owl-daemon
+tray::pixmap::tests::shots --run-ignored only`; the window's head strip:
+`owl-window shots::the_head_strip`.
 
 ## The dot
 

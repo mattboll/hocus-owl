@@ -17,8 +17,8 @@ use owl_config::{Presence, Provider};
 use owl_link::{AccountRights, CopyAction, Phase, SyncStatus};
 use owl_store::{AgentsApart, Places};
 use owl_types::{AccountId, AgentsRead};
-use owl_words::number::{duration, grouped, size};
-use owl_words::{Lang, copy_panel as panel, sidebar as words, state};
+use owl_words::number::{grouped, size};
+use owl_words::{Lang, copy_days, copy_panel as panel, sidebar as words, state};
 
 use crate::clock::Clock;
 use crate::fonts;
@@ -521,7 +521,21 @@ impl Sidebar {
                 done as f32 / of as f32
             }
         };
-        let left = copy.seconds_left.map(|seconds| duration(lang, seconds));
+        // The days the budget makes the copy last and, while it runs, the
+        // day it should end: a day read from the wall clock, for people.
+        let gmail = gmail(account);
+        let budget = sync.budget.of;
+        let runs = state != AccountState::Paused && !state.stops_copy();
+        let now = self.clock.now();
+        let end = |seconds: u64| {
+            let at = self.clock.instant(now)?;
+            let seconds = i64::try_from(seconds).ok()?;
+            Some(self.clock.local(at.saturating_add(seconds)).day)
+        };
+        let left = |seconds: u64| {
+            let end = if runs { end(seconds) } else { None };
+            copy_days::left(lang, seconds, budget, gmail, end, now.day)
+        };
         let steps = [
             (
                 panel::HEADERS.get(lang),
@@ -538,11 +552,8 @@ impl Sidebar {
             (
                 panel::REST.get(lang),
                 copy.rest,
-                left.clone().unwrap_or_else(|| mails(copy.rest[1])),
-                match &left {
-                    Some(left) => panel::left(lang, left),
-                    None => of(copy.rest),
-                },
+                copy.seconds_left.map_or_else(|| mails(copy.rest[1]), left),
+                copy.seconds_left.map_or_else(|| of(copy.rest), left),
             ),
         ];
         let mut built = copy_panel(

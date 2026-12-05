@@ -83,8 +83,12 @@ pub(super) fn before_said(lang: Lang, desktop: &Desktop, added: &Added) -> Vec<B
         words::TimeValue {
             recent: mails_size(lang, facts.recent_messages, facts.recent_bytes),
             recent_time: number::duration(lang, facts.recent_seconds),
-            all_time: number::duration(lang, facts.all_seconds),
-            budget: number::size(lang, facts.budget),
+            all_time: owl_words::copy_days::total(
+                lang,
+                facts.all_seconds,
+                facts.budget,
+                facts.gmail,
+            ),
         },
     );
     let safe_key = if facts.gmail {

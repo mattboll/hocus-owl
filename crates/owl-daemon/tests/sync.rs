@@ -13,6 +13,9 @@ use owl_bench::{Direction, FakeGoa, Gmail, GoaAccount, Locale, Proxy};
 use owl_config::{Presence, SignInMethod};
 use owl_link::{Client, CopyAction, Event, Phase, SyncState, SyncStatus};
 use owl_types::Origin;
+use owl_words::Lang;
+use owl_words::copy_days;
+use owl_words::when::Day;
 use rustix::process::Signal;
 
 use crate::common::{Bench, Daemon, id};
@@ -511,6 +514,76 @@ async fn needs_sign_in_then_limited_by_the_budget() {
     assert!(daemon.ended().await.success(), "{}", daemon.log());
 }
 
+/// The days the budget makes the copy last, from "Avant de copier" on
+/// (smoothness.md, sections 2.3 and 2.5): the background process's
+/// estimate, under the budget the configuration says, in the copy panel's
+/// words; the day it should end counted from a day given, not the clock.
+#[tokio::test]
+async fn the_panel_says_the_days_the_budget_makes_the_copy_last() {
+    let bench = Bench::new();
+    let bus = bench.sandbox.bus();
+    let dovecot = bench.sandbox.gmail_dovecot();
+    // About 5.5 MB: five budgets of 1 MB, and half of one.
+    seed(&dovecot, 0, 220, 25_000);
+    let goa = FakeGoa::start(&bus, [GoaAccount::google(GOA_ID, IDENTITY)]);
+    let proxy = Proxy::gmail(
+        dovecot.addr(),
+        Gmail::new(Locale::French).tokens(goa.tokens()),
+    );
+    let imap = proxy.addr().to_string();
+    let vars = [
+        ("DBUS_SESSION_BUS_ADDRESS", bus.address()),
+        ("OWL_TEST_IMAP", imap.as_str()),
+    ];
+    let mut daemon = bench.start_with(&vars).await;
+    let client = daemon.connect(Origin::Cli, None).await;
+    add(&client, &daemon).await;
+    let mut seen = Vec::new();
+    let waiting = until(&client, &daemon, &mut seen, is(SyncState::WaitingToStart)).await;
+    let seconds = waiting.copy.seconds_left.expect("an estimate");
+    assert!(seconds < DAY as u64, "under the 2 GB of a day: {waiting:?}");
+    assert_eq!(
+        copy_days::total(Lang::French, seconds, waiting.budget.of, true),
+        "moins d\u{2019}une heure"
+    );
+
+    // The budget lowered by hand, as a person editing the file would.
+    let config = bench.paths.config_file();
+    let text = std::fs::read_to_string(&config).unwrap();
+    std::fs::write(
+        &config,
+        text.replace("daily-budget-mb = 2000\n", "daily-budget-mb = 1\n"),
+    )
+    .unwrap();
+    daemon.signal(Signal::HUP);
+    daemon.logged("configuration read again").await;
+    let lowered = until(&client, &daemon, &mut seen, |s| s.budget.of == 1_000_000).await;
+    assert_eq!(lowered.copy.phase, Phase::NotStarted);
+    let seconds = lowered.copy.seconds_left.expect("an estimate");
+    let budget = lowered.budget.of;
+    assert_eq!(
+        copy_days::total(Lang::French, seconds, budget, true),
+        "environ 5 jours, 1 Mo par jour\u{202F}: la limite de Gmail"
+    );
+    assert_eq!(
+        copy_days::total(Lang::English, seconds, budget, true),
+        "about 5 days, 1 MB a day: Gmail\u{2019}s limit"
+    );
+    let today = Day::new(2026, 12, 4).unwrap();
+    let end = Day::from_days(today.to_days() + (seconds / DAY as u64) as i64);
+    assert_eq!(
+        copy_days::left(Lang::French, seconds, budget, true, Some(end), today),
+        "environ 5 jours encore, 1 Mo par jour\u{202F}: la limite de Gmail\u{202F}; \
+         fin vers le mer. 9 d\u{e9}c."
+    );
+    assert_eq!(
+        copy_days::left(Lang::English, seconds, budget, true, None, today),
+        "about 5 days left, 1 MB a day: Gmail\u{2019}s limit"
+    );
+    daemon.signal(Signal::TERM);
+    assert!(daemon.ended().await.success(), "{}", daemon.log());
+}
+
 /// GNOME's accounts gave the account a new id (removed and added again in
 /// GNOME's Settings): its sync finds it by its address and signs in, and
 /// the background process writes the new id to the configuration (copy.md
@@ -745,5 +818,131 @@ async fn marked_on_the_server(
             daemon.log()
         );
         tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+/// While the copy lists headers, its `changed` come once a second at
+/// most; while it brings bodies, those for them alone do, each saying what
+/// moved; a mail appended meanwhile is `rows`, told without waiting for
+/// the pace (smoothness.md, section 1.3).
+#[tokio::test]
+async fn changed_is_paced_while_a_copy_runs() {
+    let bench = Bench::new();
+    let bus = bench.sandbox.bus();
+    let dovecot = bench.sandbox.gmail_dovecot();
+    seed(&dovecot, 300, 2_700, 2_000);
+    let goa = FakeGoa::start(&bus, [GoaAccount::google(GOA_ID, IDENTITY)]);
+    let proxy = Proxy::gmail(
+        dovecot.addr(),
+        Gmail::new(Locale::French).tokens(goa.tokens()),
+    );
+    let imap = proxy.addr().to_string();
+    let daemon = bench
+        .start_with(&[
+            ("DBUS_SESSION_BUS_ADDRESS", bus.address()),
+            ("OWL_TEST_IMAP", &imap),
+        ])
+        .await;
+    let client = daemon.connect(Origin::Cli, None).await;
+    add(&client, &daemon).await;
+    let mut seen = Vec::new();
+    until(&client, &daemon, &mut seen, is(SyncState::WaitingToStart)).await;
+    let subscriber = daemon.connect(Origin::Window, None).await;
+    subscriber.subscribe(id("travail"), 0).await.unwrap();
+    client.start_copy(id("travail")).await.unwrap();
+
+    // The events in their order: each `changed` under the phase the last
+    // `sync` said.
+    let mut phase = Phase::NotStarted;
+    let mut headers = Timed::default();
+    let mut bodies = Timed::default();
+    let mut headers_changed = 0u64;
+    let mut paced = 0u64;
+    let mut changed = Vec::new();
+    let mut appended = false;
+    let mut new_mail_told = false;
+    let deadline = Instant::now() + PATIENCE;
+    loop {
+        let event = tokio::time::timeout(Duration::from_secs(10), subscriber.next_event())
+            .await
+            .unwrap_or_else(|_| panic!("no event for 10 s\n{}", daemon.log()))
+            .expect("the subscriber's link ended");
+        match event {
+            Event::Sync { sync, .. } => {
+                phase = sync.copy.phase;
+                headers.during(phase == Phase::Headers);
+                bodies.during(matches!(phase, Phase::Recent | Phase::Rest));
+                // Mid-rest, a new mail.
+                if phase == Phase::Rest && sync.copy.rest[0] > 500 && !appended {
+                    let mail = mail(9_999, 2_000);
+                    dovecot.append("INBOX", &[(mail.as_slice(), now())]);
+                    appended = true;
+                }
+                if sync.state == SyncState::UpToDate && new_mail_told {
+                    break;
+                }
+            }
+            Event::Changed { kinds, .. } => {
+                assert!(
+                    kinds.rows || kinds.flags || kinds.content,
+                    "a changed naming nothing"
+                );
+                if phase == Phase::Headers {
+                    headers_changed += 1;
+                }
+                if matches!(phase, Phase::Recent | Phase::Rest) && kinds.content_only() {
+                    paced += 1;
+                }
+                if appended && kinds.rows {
+                    new_mail_told = true;
+                }
+                changed.push((phase, kinds));
+            }
+            _ => {}
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the copy did not end: {phase:?}\n{}",
+            daemon.log()
+        );
+    }
+    let others = changed
+        .iter()
+        .filter(|(p, k)| matches!(p, Phase::Recent | Phase::Rest) && !k.content_only())
+        .count();
+    let (headers_took, bodies_took) = (headers.took, bodies.took);
+    println!(
+        "{} changed; {headers_changed} over {headers_took:?} of headers; {paced} content-only \
+         and {others} others over {bodies_took:?} of bodies",
+        changed.len()
+    );
+    assert!(appended && new_mail_told, "{changed:?}");
+    // Once a second, and one more as each phase ends: a slower machine
+    // has more seconds, never more events a second.
+    assert!(
+        headers_changed <= headers_took.as_secs() + 2,
+        "{headers_changed} changed in {headers_took:?} of headers"
+    );
+    assert!(
+        paced <= bodies_took.as_secs() + 2,
+        "{paced} content-only changed in {bodies_took:?}"
+    );
+}
+
+/// How long a phase lasted, from the first `sync` that said it to the
+/// first that did not.
+#[derive(Default)]
+struct Timed {
+    from: Option<Instant>,
+    took: Duration,
+}
+
+impl Timed {
+    fn during(&mut self, now: bool) {
+        match (now, self.from) {
+            (true, None) => self.from = Some(Instant::now()),
+            (false, Some(from)) if self.took.is_zero() => self.took = from.elapsed(),
+            _ => {}
+        }
     }
 }

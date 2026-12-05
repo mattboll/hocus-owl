@@ -70,7 +70,7 @@ impl Window {
                     tasks.push(self.on_sending(crate::sending::Msg::OpenDraft {
                         account,
                         draft,
-                        conversation: self.reveal.as_ref().map(|(_, c)| *c),
+                        conversation: self.reveal.as_ref().map(|(_, c, _)| *c),
                     }));
                 }
                 // The desktop's `mailto:` link it was started on.
@@ -147,6 +147,7 @@ impl Window {
             Event::Show {
                 account,
                 conversation,
+                message,
                 activation_token,
                 sheet,
                 place,
@@ -159,7 +160,7 @@ impl Window {
                 };
                 let opened = match (&account, conversation) {
                     (Some(account), Some(conversation)) => {
-                        self.reveal_conversation(account.clone(), conversation)
+                        self.reveal_conversation(account.clone(), conversation, message)
                     }
                     _ => Task::none(),
                 };
@@ -253,16 +254,35 @@ impl Window {
                         .chain([shown, first, sheet, started]),
                 )
             }
-            Event::Changed { account, .. } => {
-                let counted = self.recount(&account);
+            Event::Changed { account, kinds, .. } => {
+                // Bodies, attachments' texts and index entries alone change
+                // no count, no row and no mail held whole: during a copy,
+                // nearly every change (smoothness.md, section 1.3).
+                let content_only = kinds.content_only();
+                let counted = if content_only {
+                    Task::none()
+                } else {
+                    self.recount(&account)
+                };
                 let searched = self.search.changed(&account).map(Message::Search);
-                let listed = if self.current.as_ref() == Some(&account) {
+                let listed = if self.current.as_ref() == Some(&account)
+                    && (!content_only || self.list.waits_for_bodies())
+                {
+                    let lists = self
+                        .state(&account)
+                        .is_some_and(|sync| sync.copy.phase == owl_link::Phase::Headers);
+                    self.list.copy_lists(lists);
                     self.list.changed().map(Message::List)
                 } else {
                     Task::none()
                 };
+                let waits = |shown: &crate::reader::Shown| {
+                    shown.mails.iter().any(|mail| mail.read.headers_only)
+                };
                 // What the reader shows may be another account's.
-                let read = if self.reader_account().as_ref() == Some(&account) {
+                let read = if self.reader_account().as_ref() == Some(&account)
+                    && (!content_only || self.reader.shown().is_some_and(waits))
+                {
                     let cx = reader_cx(self.lang, &self.link, &self.accounts, Some(&account));
                     self.reader.changed(&cx).map(Message::Reader)
                 } else {

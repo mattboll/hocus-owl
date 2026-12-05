@@ -160,6 +160,7 @@ impl Reader {
             theme: drawn.asked.theme,
             plain: false,
             text_says: String::new(),
+            history: None,
         };
         self.send(Request::Load(load));
     }

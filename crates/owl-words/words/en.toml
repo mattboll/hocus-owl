@@ -113,6 +113,12 @@ rest = "The rest, newest first"
 mails = { one = "{count} mail", other = "{count} mails" }
 of = "{done} of {of}"
 left = "{duration} left"
+# How long the copy lasts under the budget (smoothness.md, section 2.3);
+# "Gmail’s limit" on a Gmail account. A copy under a day says its time alone.
+days = "{duration}, {budget} a day"
+days_gmail = "{duration}, {budget} a day: Gmail’s limit"
+# While it copies, the day it should end.
+ends = "{days}; done around {day}"
 budget = "24 h: {used} of {of}"
 budget_spent = "{budget} downloaded in 24 hours: the copy resumes around {at}."
 pause = "Pause"
@@ -224,7 +230,7 @@ location_only = "On this computer only, in {path}."
 size = "Space"
 size_value = "About {size}."
 time = "Time"
-time_value = "First every mail’s headers, in a few minutes. Then the last 30 days ({recent}): {recent_time}. Then the rest, newest first: {all_time}, at most {budget} every 24 hours."
+time_value = "First every mail’s headers, in a few minutes. Then the last 30 days ({recent}): {recent_time}. Then the rest, newest first: {all_time}."
 on_gmail = "On Gmail"
 on_server = "On the server"
 nothing_changes = "Nothing changes."
@@ -605,6 +611,9 @@ outbox = "Outbox"
 draft = "draft in progress"
 draft_saved = "saved {when}"
 agent_draft = "an agent’s draft"
+# The drawing of an empty inbox, for a screen reader (smoothness.md,
+# section 3).
+inbox_empty = "Inbox empty"
 
 # Why agents do not read a conversation (search-mcp.md, section 7).
 [apart]
@@ -665,6 +674,12 @@ deceptive = "A link shows {text} and leads to {target}."
 text_says_lead = "The text says {text}; the link leads to {target}."
 redirector = "Through {name}, a tracking redirector"
 text_says = "the text says {domain}"
+# The quoted history under a mail, folded to one line (smoothness.md, section 6).
+history_one = "History: 1 message"
+history_many = "History: {n} messages"
+history_uncounted = "Quoted history"
+history_from_day = "from {name}, {day}"
+history_from = "from {name}"
 link_title = "This link does not go where it says"
 link_shows = "The text shows"
 link_leads = "It leads to"

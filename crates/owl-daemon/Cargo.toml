@@ -34,12 +34,18 @@ owl-store.workspace = true
 owl-sync.workspace = true
 owl-types.workspace = true
 owl-words.workspace = true
+# The owl's committed PNGs (tray/owl/), decoded once.
+png.workspace = true
 rustix = { workspace = true, features = ["fs"] }
 serde.workspace = true
 serde_json.workspace = true
 tokio = { workspace = true, features = ["macros", "process", "rt", "signal", "sync", "time"] }
 tracing.workspace = true
 tracing-subscriber.workspace = true
+
+# The session's D-Bus: the service manager, the tray, the notifications.
+# Linux only (docs/spikes/14-macos.md).
+[target.'cfg(target_os = "linux")'.dependencies]
 zbus = { workspace = true, features = ["proxy", "service"] }
 
 [dev-dependencies]
@@ -49,7 +55,7 @@ tempfile.workspace = true
 owl-harness.workspace = true
 owl-query.workspace = true
 owl-reader.workspace = true
-png.workspace = true
+resvg.workspace = true
 rusqlite.workspace = true
 rustix = { workspace = true, features = ["process"] }
 tokio = { workspace = true, features = ["macros", "rt", "time"] }

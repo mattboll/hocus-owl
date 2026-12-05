@@ -1,6 +1,7 @@
-//! GNOME Online Accounts (decision 0006, spike 12, copy.md section 5): the
-//! account found by its id, else by its address; its flags checked; a token
-//! asked for each connection, held in memory only.
+//! GNOME Online Accounts on the session bus (decision 0006, spike 12,
+//! copy.md section 5): the account found by its id, else by its address;
+//! its flags checked; a token asked for each connection, held in memory
+//! only.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -12,6 +13,7 @@ use oo7::zbus::{OwnedObjectPath, OwnedVariant, Variant};
 use owl_types::same_identity;
 use sha2::{Digest, Sha256};
 
+use super::{GoaLookup, GoaStanding, GoogleAccount, Touched, UNKNOWN_LIFETIME};
 use crate::keyring::is_absent;
 use crate::sign_in::{Credentials, SignIn, SignInOutcome, Who};
 use crate::{Secret, words};
@@ -24,11 +26,6 @@ const OAUTH2_BASED: &str = "org.gnome.OnlineAccounts.OAuth2Based";
 const NOT_AUTHORIZED: &str = "org.gnome.OnlineAccounts.Error.NotAuthorized";
 /// GOA asks Google over the network: a slow answer is not a dead one.
 const PATIENCE: Duration = Duration::from_secs(30);
-/// A token's life when GOA says none (`expires_in` 0 or less): Google's
-/// last an hour, and one taken as already over would be asked for again
-/// and again.
-pub const UNKNOWN_LIFETIME: Duration = Duration::from_secs(50 * 60);
-
 /// Signing in through GNOME's accounts.
 #[derive(Debug, Clone)]
 pub struct GoaSignIn {
@@ -90,17 +87,6 @@ impl GoaSignIn {
                 .ok(),
         }
     }
-}
-
-/// Whether GNOME's accounts have a Google account for an address.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum GoaLookup {
-    /// GNOME's id of the account.
-    Found(String),
-    /// GNOME's accounts answered, with no Google account for the address.
-    Missing,
-    /// They could not be asked: why, as signing in would say it.
-    Unanswered(SignInOutcome),
 }
 
 impl GoaSignIn {
@@ -169,29 +155,6 @@ impl GoaSignIn {
     }
 }
 
-/// What GNOME's accounts say of an account now, by its flags.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum GoaStanding {
-    /// There, mail on, no attention needed: its object's path.
-    Fine { path: String },
-    /// There, but mail off or attention needed.
-    Refusing { path: String },
-    /// No Google account for the address.
-    Missing,
-    /// GNOME's accounts could not be asked.
-    Unanswered,
-}
-
-/// A Google account of GNOME's, as the add sheet lists it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct GoogleAccount {
-    /// GNOME's own id of the account.
-    pub id: String,
-    /// The address, as the user typed it at Google's sign-in.
-    pub identity: String,
-    pub mail_disabled: bool,
-}
-
 impl GoaSignIn {
     /// GNOME's Google accounts; `None` when they cannot be asked (no bus,
     /// GOA not running).
@@ -257,18 +220,6 @@ impl std::fmt::Debug for GoaChanges {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("GoaChanges").finish_non_exhaustive()
     }
-}
-
-/// What a change of GNOME's accounts touched.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Touched {
-    /// An account's object, by its path: its properties changed, or its
-    /// interfaces were added or removed.
-    Account(String),
-    /// GNOME's accounts started or stopped.
-    Owner,
-    /// A signal under GNOME's path that names no account.
-    Other,
 }
 
 impl GoaChanges {

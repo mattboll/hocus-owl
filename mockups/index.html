@@ -736,6 +736,13 @@ svg{flex:none}
 .owlp .ctx{display:flex;gap:14px;align-items:flex-end;padding:10px 12px;border-radius:10px;border:1px dashed var(--ctlrim)}
 .owlp .ctx figure{margin:0;display:flex;flex-direction:column;align-items:center;gap:5px;font-size:10.5px;color:var(--dim)}
 .owlp .tile{display:grid;place-items:center}
+.owlp .strip.co{background:#2E7D74;color:#E6F2F0;border:1px solid #1F5E57}
+.owlp .eg{display:grid;grid-template-columns:auto repeat(4,36px);gap:6px 8px;align-items:center;justify-items:center}
+.owlp .eg span{justify-self:start;font-size:10.5px;opacity:.85}.owlp .eg b{font-size:10.5px;font-weight:600;opacity:.85}
+.owlp .eg i{display:grid;place-items:center;font-style:normal;line-height:0}
+.owlp .ez .zm{flex-wrap:wrap}
+.owlp .strip.el{background:var(--card);color:var(--text2);border:1px solid var(--rim)}
+.owlp .el figure{margin:0;padding:8px;border-radius:10px;line-height:0}
 .owlp .lbl{font-size:11px;color:var(--dim);font-weight:700;letter-spacing:.04em;margin:0 0 4px}
 
 /* ---------- Sprint 9: opening ---------- */
@@ -745,6 +752,41 @@ svg{flex:none}
 .sc.s10{border-color:var(--deskacc);color:var(--text)}
 .sc.s10::after{content:"";position:absolute;top:-4px;right:-4px;width:9px;height:9px;clip-path:polygon(50% 0,100% 100%,0 100%);background:var(--deskacc)}
 .sleg i.s10{border-radius:0;clip-path:polygon(50% 0,100% 100%,0 100%)}
+.sc.s11{border-color:var(--deskacc);color:var(--text);border-style:double;border-width:3px}
+.sleg i.s11{border-radius:2px;transform:rotate(45deg) scale(.8)}
+/* Sprint 11 (#159): the empty inbox's drawing */
+:root{--e11-ink:#1B2133;--e11-body:#3B4560;--e11-wing:#2C3449;--e11-belly:#EEF1F7;--e11-amber:#F5B44A;--e11-moon:#F6D27A;--e11-branch:#7A5A3C;--e11-leaf:#5FA873;--e11-ground:#DCE9D6;--e11-star:#B9C2D6}
+:root[data-theme="dark"]{--e11-ink:#070A12;--e11-body:#56627F;--e11-wing:#3E4862;--e11-belly:#DDE3EE;--e11-moon:#F3C760;--e11-branch:#8F6B49;--e11-leaf:#6DBA82;--e11-ground:#25352B;--e11-star:#6F7B96}
+.empty11{flex:1;display:grid;place-items:center;padding:20px 12px;min-height:min(620px,72vh)}
+.empty11 svg{width:min(100%,300px);height:auto;display:block}
+.e11.go .zz{animation:e11z 2s ease-out 1 both;transform-box:fill-box;transform-origin:center}
+.e11.go .zz.b{animation-delay:.25s}.e11.go .zz.c{animation-delay:.5s}
+@keyframes e11z{0%{opacity:0;transform:translateY(8px)}100%{opacity:1;transform:translateY(0)}}
+.e11.go .breathe{animation:e11b 1.6s ease-in-out 1;transform-box:fill-box;transform-origin:50% 100%}
+@keyframes e11b{0%{transform:translateY(-10px) scale(.96,1.04)}60%{transform:translateY(0) scale(1.04,.96)}100%{transform:none}}
+.e11.go .roll{animation:e11r 2s ease-in-out 1;transform-box:fill-box;transform-origin:center}
+@keyframes e11r{0%,100%{transform:rotate(-8deg) translateX(-4px)}50%{transform:rotate(18deg) translateX(6px)}}
+.rm .e11 *{animation:none!important}
+/* Sprint 11 (#201): what a double or triple click selects, in the account's colour */
+.mbody ::selection{background:color-mix(in oklch,var(--acc,#4A7BE0) 50%,transparent);color:inherit}
+/* Sprint 11 (#203): the quote under a reply, folded, unfolded, left out */
+/* Sprint 11 (#203): in the reader, a mail's quoted history folded to one line */
+.hist11{all:unset;box-sizing:border-box;cursor:pointer;display:flex;align-items:center;gap:10px;width:100%;margin:10px 0 4px;padding:9px 12px;border-radius:10px;border:1.5px solid color-mix(in oklch,var(--acc) 40%,var(--rim));background:color-mix(in oklch,var(--acc) 8%,transparent);font-size:13px;color:var(--text)}
+.hist11:hover{background:color-mix(in oklch,var(--acc) 14%,transparent)}
+.hist11 b{font-weight:750;white-space:nowrap}
+.hist11 span{color:var(--text2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hist11 .dots11{margin-left:auto;display:flex;gap:4px}.hist11 .dots11 i{width:6px;height:6px;border-radius:50%;background:var(--acc)}
+.hist11 .chev11{flex:none;display:inline-grid;place-items:center;width:22px;height:22px;border-radius:7px;background:var(--acc);color:var(--onAcc,#fff);transition:transform .18s}
+.hist11.open .chev11{transform:rotate(90deg)}
+.rm .hist11 .chev11{transition:none}
+.histq11{margin:6px 0 0;font-size:.95em;color:var(--text2)}
+.histq11 .attr11{margin:12px 0 6px;color:var(--faint);font-size:12.5px}
+.histq11 blockquote{margin:0;padding-left:12px;border-left:3px solid color-mix(in oklch,var(--acc) 35%,var(--rim))}
+.histq11 p{margin:0 0 8px}
+/* Sprint 11 (#202): the mail to read, reached by itself */
+.msg.toread11>.mh{box-shadow:inset 4px 0 0 var(--acc);padding-left:10px;border-radius:4px}
+/* Sprint 11 (#82): the symbolic mark takes the bar's own colour */
+.owlp .strip.dk .owlmk{color:#F3F5F9}.owlp .strip.lt .owlmk{color:#16191F}
 .s9f .fld>small,.s9f .fld .srv small{grid-column:2;font-size:12px;color:var(--faint);margin-top:-6px}
 .s9f .fld .srv{display:flex;flex-wrap:wrap;gap:4px 6px;align-items:baseline;font-size:13px;color:var(--text2)}
 .s9f .fld .srv small{flex-basis:100%;margin-top:0}
@@ -1254,6 +1296,7 @@ button.mknote:hover{background:rgba(183,156,255,.18)}
       <button type="button" data-view="s8" title="Le Sprint 7, plus l'usage quotidien du Sprint 8 : les bulles, la chouette et son point, une connexion qui expire, un envoi bloqué, les liens mailto:, les infobulles ; et, proposés, la colonne plus large et le courrier en texte dans les couleurs du thème (#173, #174)">Au Sprint 8</button>
       <button type="button" data-view="s9" title="Le Sprint 8, plus l'ouverture du Sprint 9 : son nom, Hocus Owl, partout ; un serveur de courrier autre que Gmail, qui envoie ; Gmail par un mot de passe d'application hors de GNOME ; le mouvement et le mouvement réduit">Au Sprint 9</button>
       <button type="button" data-view="s10" title="Le Sprint 9, plus l'écriture du Sprint 10, proposée : ta signature reprise de Gmail, avec son logo ; tes autres adresses chez Google, au choix dans De ; la mise en forme (gras, italique, souligné, couleur, listes, liens, citations)">Au Sprint 10</button>
+      <button type="button" data-view="s11" title="Le Sprint 10, plus la douceur du Sprint 11, proposée : une boîte vide qui le dit par un dessin ; double et triple clic dans le lecteur ; une longue conversation ouverte sur le mail à lire ; la citation d'une réponse repliée ou retirée ; la chouette, en petit">Au Sprint 11</button>
       <button type="button" data-view="full" title="Avec le tri, l'écriture et les notifications des sprints suivants">Complète (v1)</button>
     </div>
     <div class="seg" id="varSeg" role="group" aria-label="La boîte">
@@ -1267,8 +1310,8 @@ button.mknote:hover{background:rgba(183,156,255,.18)}
       <button type="button" data-theme="light">Clair</button>
     </div>
     <button type="button" class="mk-btn" data-act="keys" title="Raccourcis (?)">Raccourcis</button>
-    <button type="button" class="mk-btn" data-act="owlpage" title="Sprint 8, #82 : trois propositions de chouette, à leurs vraies tailles, sur une barre sombre et une claire">La chouette, en petit</button>
-    <div class="sleg" aria-label="Légende des scénarios"><span><i></i>Sprint 5, la lecture</span><span><i class="p"></i>Sprint 5 en partie</span><span><i class="s6"></i>Sprint 6, le tri</span><span><i class="s7"></i>Sprint 7, l'écriture</span><span><i class="s8"></i>Sprint 8, l'usage quotidien</span><span><i class="s9"></i>Sprint 9, l'ouverture</span><span><i class="s10"></i>Sprint 10, écrire mieux</span><span><i class="l"></i>abandonné</span></div>
+    <button type="button" class="mk-btn" data-act="owlpage" title="#82 : les propositions de chouette, à leurs vraies tailles, sur une barre sombre et une claire (au Sprint 11 : trois nouvelles)">La chouette, en petit</button>
+    <div class="sleg" aria-label="Légende des scénarios"><span><i></i>Sprint 5, la lecture</span><span><i class="p"></i>Sprint 5 en partie</span><span><i class="s6"></i>Sprint 6, le tri</span><span><i class="s7"></i>Sprint 7, l'écriture</span><span><i class="s8"></i>Sprint 8, l'usage quotidien</span><span><i class="s9"></i>Sprint 9, l'ouverture</span><span><i class="s10"></i>Sprint 10, écrire mieux</span><span><i class="s11"></i>Sprint 11, la douceur</span><span><i class="l"></i>abandonné</span></div>
   </div>
 </header>
 <nav class="scen" id="scen" aria-label="Scénarios"></nav>
@@ -1300,7 +1343,7 @@ const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '
 // every text the window, the bar and the bubbles show says it; folders and the command keep hocus-owl (§1.2).
 const NAME = 'Hocus Owl';
 let RM = false; // the desktop's reduced motion, as S39 sets it (opening.md §6.2)
-const named = h => (S && (S.view === 's9' || S.view === 's10')) ? h.replace(/(?<![\/\w.-])hocus-owl(?![\/\w-])/g, NAME) : h;
+const named = h => (S && (S.view === 's9' || S.view === 's10' || S.view === 's11')) ? h.replace(/(?<![\/\w.-])hocus-owl(?![\/\w-])/g, NAME) : h;
 // French typography: a narrow no-break space before : ; ? ! » and after «.
 const fr = h => named(h.replace(/ ([:;?!»])/g, ' $1').replace(/« /g, '« '));
 const put = (el, html) => { el.innerHTML = fr(html); };
@@ -1349,6 +1392,8 @@ const ic = {
 // filled shapes only, a dark rim so they read on a dark and a light bar; the dot's corner (top right: a disc of 4.2
 // units and a clear ring of 1.5) holds nothing they need. No default yet: the other views keep today's owl.
 let MARKV = 'now', OWLP = false, mkid = 0;
+// Sprint 11: the decided mark (EREC, #82: the maintainer's owl, vectorised) is worn by the s11 view.
+const MK = () => (S && R11() && MARKV === 'now') ? EREC : MARKV;
 const OWL_PATH = '<path d="M5 4l3 3h8l3-3v9a7 7 0 0 1-14 0z"/><circle cx="9" cy="11" r="2.2"/><circle cx="15" cy="11" r="2.2"/><path d="M11 14.5l1 1.2 1-1.2"/>';
 const DOTS = { blue: ['#8FB3FF', '#2F5FC4'], red: ['#EF5B5B', '#A3262B'], amber: ['#F5B44A', '#8F5E0A'] };
 const INK = '#141926', AMBER = '#F5B44A', PALE = '#E9EDF5', HAT = '#8C7CF0';
@@ -1389,16 +1434,19 @@ const MARKS = {
 };
 // The tray's owl: the mark alone, the dot cut out of it with a clear ring, the dot rimmed so it reads on a white bar.
 function markSVG(v, px, o = {}) {
-  const M = MARKS[v] || MARKS.now, id = 'mk' + (++mkid), dot = o.dot && DOTS[o.dot];
+  if (MARKS[v] && MARKS[v].px) return eSVG(v, px, o.dot);
+  const M = MARKS[v] || MARKS.now, id = 'mk' + (++mkid), dot = o.dot && (M.mono ? ['currentColor', 'currentColor'] : DOTS[o.dot]);
   const body = M.draw();
   return `<svg class="owlmk" xmlns="http://www.w3.org/2000/svg" width="${px}" height="${px}" viewBox="0 0 24 24" aria-hidden="true">${dot ? `<defs><mask id="${id}"><rect width="24" height="24" fill="#fff"/><circle cx="19.6" cy="4.4" r="5.7" fill="#000"/></mask></defs><g mask="url(#${id})">${body}</g><circle cx="19.6" cy="4.4" r="3.7" fill="${dot[0]}" stroke="${dot[1]}" stroke-width="1"/>` : body}</svg>`;
 }
 // On a tile of the account's colour: the window's header, a notification's icon.
-function faceSVG(v, px) { const M = MARKS[v] || MARKS.now; return `<svg xmlns="http://www.w3.org/2000/svg" width="${px}" height="${px}" viewBox="0 0 24 24" aria-hidden="true">${M.face ? M.face() : onTile(M.draw())}</svg>`; }
+function faceSVG(v, px) { const M = MARKS[v] || MARKS.now; if (M.px) return eSVG(v, px); return `<svg xmlns="http://www.w3.org/2000/svg" width="${px}" height="${px}" viewBox="0 0 24 24" aria-hidden="true">${M.face ? M.face() : onTile(M.draw())}</svg>`; }
 // The launcher's icon: on the dark rounded tile the package ships today.
 function launcherSVG(v, px) {
   const M = MARKS[v] || MARKS.now;
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${px}" height="${px}" viewBox="0 0 24 24" aria-hidden="true"><rect x="1" y="1" width="22" height="22" rx="6.4" fill="#0E121C" stroke="#2A3142" stroke-width=".4"/><g transform="translate(3.2 3) scale(.73)">${M.draw()}</g></svg>`;
+  if (M.big) return `<svg xmlns="http://www.w3.org/2000/svg" width="${px}" height="${px}" viewBox="0 0 1254 1254" aria-hidden="true">${M.big}</svg>`;
+  if (M.px) return `<svg xmlns="http://www.w3.org/2000/svg" width="${px}" height="${px}" viewBox="0 0 24 24" aria-hidden="true"><rect x="1" y="1" width="22" height="22" rx="6.4" fill="#0E121C" stroke="#2A3142" stroke-width=".4"/><g transform="translate(4 4) scale(.5)">${M.px(egrid(32))}</g></svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${px}" height="${px}" viewBox="0 0 24 24" aria-hidden="true"><rect x="1" y="1" width="22" height="22" rx="6.4" fill="#0E121C" stroke="#2A3142" stroke-width=".4"/><g color="#E9EDF5" transform="translate(3.2 3) scale(.73)">${M.draw()}</g></svg>`;
 }
 
 // ================= time =================
@@ -1662,23 +1710,24 @@ function ago(d) {
 const R5 = () => S.view === 's5';
 const R6 = () => S.view === 's6';
 // "Au Sprint 8" and "Au Sprint 9" keep Sprint 7's writing as it was built (the MVP): what R7 says of s7 holds for both.
-const R7 = () => S.view === 's7' || S.view === 's8' || S.view === 's9' || S.view === 's10';
+const R7 = () => S.view === 's7' || S.view === 's8' || S.view === 's9' || S.view === 's10' || S.view === 's11';
 // What Sprint 8 built holds in Sprint 9's view too.
-const R8 = () => S.view === 's8' || S.view === 's9' || S.view === 's10';
+const R8 = () => S.view === 's8' || S.view === 's9' || S.view === 's10' || S.view === 's11';
 // What Sprint 9 adds (opening.md): its view and Sprint 10's.
-const R9 = () => S.view === 's9' || S.view === 's10';
+const R9 = () => S.view === 's9' || S.view === 's10' || S.view === 's11';
 // What Sprint 10 adds (richer-writing.md, proposed): its view only.
-const R10 = () => S.view === 's10';
+const R10 = () => S.view === 's10' || S.view === 's11';
+const R11 = () => S.view === 's11';
 // #181 and #182, decided (opening.md 6.4.1, 6.4.2): from Sprint 9's view on, the reader's writing at its foot and the
 // list's A2 rows; the older views keep the look their sprint shipped.
-const BAR = () => S.bar || (S.view === 's9' || S.view === 's10' || S.view === 'full' ? 'a' : null);
-const ROWS = () => S.rows || (S.view === 's9' || S.view === 's10' || S.view === 'full' ? 'a2' : null);
+const BAR = () => S.bar || (S.view === 's9' || S.view === 's10' || S.view === 's11' || S.view === 'full' ? 'a' : null);
+const ROWS = () => S.rows || (S.view === 's9' || S.view === 's10' || S.view === 's11' || S.view === 'full' ? 'a2' : null);
 // What Sprint 8 brings (daily-use.md sections 4 to 10): in its view, Sprint 9's and the full one.
-const V8 = () => S.view === 's8' || S.view === 's9' || S.view === 's10' || S.view === 'full';
+const V8 = () => S.view === 's8' || S.view === 's9' || S.view === 's10' || S.view === 's11' || S.view === 'full';
 // Writing (Sprint 7): absent from the Sprint 5 and Sprint 6 views.
 const NW = () => S.view === 's5' || S.view === 's6';
 // Notifications (Sprint 8): absent from every view before it.
-const NN = () => S.view !== 'full' && S.view !== 's8' && S.view !== 's9' && S.view !== 's10';
+const NN = () => S.view !== 'full' && S.view !== 's8' && S.view !== 's9' && S.view !== 's10' && S.view !== 's11';
 function stateOf(id) {
   const y = S.sync[id] || {};
   if (S.net === 'offline') return 'offline';
@@ -1765,7 +1814,7 @@ function renderWH() {
     net = `<span class="net ${cls}" title="${esc(I.title || I.pill)}"><i></i>${esc(I.pill)}</span>`;
   }
   put($('#wh'), `
-    <div class="wh-id" title="hocus-owl"><span class="logo owl" aria-label="hocus-owl">${V8() ? faceSVG(MARKV, 24) : ic.owl(18)}</span>${a ? `<span class="wh-acct"><strong>${esc(a.name)}</strong> ${esc(a.addr)}</span>` : ''}</div>
+    <div class="wh-id" title="hocus-owl"><span class="logo owl" aria-label="hocus-owl">${V8() ? faceSVG(MK(), 24) : ic.owl(18)}</span>${a ? `<span class="wh-acct"><strong>${esc(a.name)}</strong> ${esc(a.addr)}</span>` : ''}</div>
     <label class="srch-in">${ic.search(15)}<input id="hq" data-k="hq" value="${esc(S.qDraft ?? S.query ?? '')}" placeholder="${a ? `Chercher dans ${esc(a.name)} : des mots, from:, has:attachment, after:mars 2024…` : 'Chercher'}" autocomplete="off" title="Chercher (/)" ${a ? '' : 'disabled'}></label>
     <div class="wh-r">${net}</div>`);
 }
@@ -2072,7 +2121,7 @@ function dayGroup(d) {
 }
 function dateHTML() {
   const entries = [...visible().map(c => ({ t: c.top ? 9e15 : +(c.back ? c.back.at : c.at), c })), ...foldsOf().map(f => ({ t: +f.at, f }))].sort((x, y) => y.t - x.t);
-  if (!entries.length) return `<div class="empty"><div><b>Boîte vide</b>Rien n'attend ici.</div></div>`;
+  if (!entries.length) return R11() ? empty11HTML() : `<div class="empty"><div><b>Boîte vide</b>Rien n'attend ici.</div></div>`;
   let out = '', g = null;
   entries.forEach(e => {
     const d = e.c ? (e.c.top ? S.now : e.c.back ? e.c.back.at : e.c.at) : e.f.at;
@@ -2203,11 +2252,12 @@ function msgHead(m, c, last) {
 }
 function msgHTML(m, i, last, c) {
   const key = c.id + ':' + i;
-  const open = last || S.openMsgs.has(key);
+  const read11 = R11() && S.toRead11 && S.toRead11.id === c.id && i >= S.toRead11.i;
+  const open = last || read11 || S.openMsgs.has(key);
   const col = m.me ? 'var(--acc)' : colorOf(m.from);
   if (!open) return `<div class="msg folded"><div class="mh" data-act="msg" data-k="${key}"><span class="av" style="background:${col}">${initials(m.from)}</span><div class="mw"><span><b style="color:var(--text);font-size:13px">${m.me ? 'Toi' : esc(m.from)}</b>  ${esc(m.body.replace(/\n+/g, ' ').slice(0, 110))}…</span></div><span class="md">${short(m.at)}${m.attach ? ' · ' + ic.clip(12) : ''}</span></div></div>`;
   const body = m.html === 'event' ? adLine(key, m.email) + eventHTML(key, m.email) : m.html === 'textmail' ? textMailHTML() : `<div class="mbody">${bodyHTML(m.body)}</div>`;
-  return `<div class="msg">${msgHead({ ...m, i }, c, last)}${body}${attHTML(m.attach)}</div>`;
+  return `<div class="msg${R11() && S.toRead11 && S.toRead11.id === c.id && i === S.toRead11.i ? ' toread11' : ''}">${msgHead({ ...m, i }, c, last)}${body}${hist11HTML(key)}${attHTML(m.attach)}</div>`;
 }
 // HTML mail as the reader draws it (Blitz, decision 0003): sanitised, no network, remote images as placeholders of their own shape.
 const imgsShown = c => S.showImg.has(c.id) || S.imgSenders.has(c.email);
@@ -2352,6 +2402,7 @@ function footHTML(c) {
 function readerHTML() {
   if (S.comp && !S.comp.cid) return `<div id="compSlot"></div>`;
   const c = S.sel && cv(S.sel);
+  if (!c && R11() && S.folder === 'inbox' && !S.convs.some(x => x.acct === S.acct && x.inbox && !x.hidden)) return '<div class="empty" aria-hidden="true"></div>';
   if (!c) return `<div class="empty"><div><b>Rien d'ouvert</b><kbd>j</kbd> <kbd>k</kbd> pour parcourir, <kbd>Entrée</kbd> pour lire, <kbd>/</kbd> pour chercher${NW() ? '' : ', <kbd>c</kbd> pour écrire'}, <kbd>?</kbd> pour tous les raccourcis.${NW() ? '' : `<br><br><button type="button" class="btn" data-act="newmsg">${ic.pen(14)}Nouveau message</button>`}</div></div>`;
   const tb = (act, icon, t, k, x = '') => `<button type="button" class="tb" data-act="${act}" data-cid="${c.id}" title="${t}${k ? ' (' + k + ')' : ''}" ${x}>${icon}<span>${t}</span></button>`;
   const hdr = copiedOf(c) === 'headers';
@@ -2438,7 +2489,7 @@ function renderBar() {
     <div><div class="grp-h">À FAIRE <span style="font-size:15px;letter-spacing:0">+</span></div>
       <div class="task"><i></i><span>Relire la note d'archi</span></div><div class="task"><i></i><span>Renouveler le domaine</span></div></div>
     ${(() => { const t = trayState(); return `<div class="mailgrp"><div class="grp-h">ICÔNES</div><div class="tray">
-      <button type="button" class="tic" data-act="trayopen" ${V8() ? '' : `title="${esc(t.tip)}"`} aria-label="${esc(t.tip)}">${V8() ? markSVG(MARKV, 20, { dot: t.dot }) : ic.env(18) + (t.dot ? `<i class="tdot ${t.dot}"></i>` : '')}</button>
+      <button type="button" class="tic" data-act="trayopen" ${V8() ? '' : `title="${esc(t.tip)}"`} aria-label="${esc(t.tip)}">${V8() ? markSVG(MK(), 20, { dot: t.dot }) : ic.env(18) + (t.dot ? `<i class="tdot ${t.dot}"></i>` : '')}</button>
       <span class="tic slack" title="Slack">#</span>
       <button type="button" class="tic" title="Notifications" aria-label="Notifications : ${S.bell.length}">${svg('<path d="M6.5 16.5h11l-1.5-2.2V10a4.5 4.5 0 0 0-9 0v4.3zM10 19.5a2 2 0 0 0 4 0"/>', 18)}${S.bell.length ? `<i class="tbadge">${S.bell.length}</i>` : ''}</button></div>
       ${V8() && S.trayTip ? `<div class="traytip"><b>hocus-owl</b>${t.lines.map(esc).join('<br>')}</div>` : ''}
@@ -2454,7 +2505,7 @@ function renderBar() {
 function bubbleHTML(b) {
   const a = acct(b.acct);
   const acts = b.picking ? [['bl1', 'Dans 1 h'], ['bl2', 'Ce soir 18:00'], ['bl3', 'Demain 9:00']] : (b.acts || []);
-  return `<div class="bub glass${b.out ? ' out' : ''}" data-bid="${b.id}"><span class="ic" style="background:${b.color || a.color}">${b.owl ? (V8() ? faceSVG(MARKV, 26) : ic.owl(20)) : b.icon || ic.env(18)}</span>
+  return `<div class="bub glass${b.out ? ' out' : ''}" data-bid="${b.id}"><span class="ic" style="background:${b.color || a.color}">${b.owl ? (V8() ? faceSVG(MK(), 26) : ic.owl(20)) : b.icon || ic.env(18)}</span>
     <div class="bd"${b.open ? ` data-act="bub" data-k="${b.open}" data-bid="${b.id}"` : ''}><span class="app">hocus-owl${b.owl ? '' : ' · ' + esc(a.name)} · maintenant</span><b>${esc(b.title)}</b>${b.body ? `<span class="tx">${esc(b.body)}</span>` : ''}
     ${acts.length ? `<div class="acts">${acts.map(([k, l]) => `<button type="button" class="btn${k === 'open' ? ' pri' : ''}" data-act="bub" data-k="${k}" data-bid="${b.id}">${l}</button>`).join('')}</div>` : ''}</div>
     <button type="button" class="x" data-act="bubx" data-bid="${b.id}" aria-label="Fermer">✕</button>${b.ttl ? `<i class="cd" style="animation-duration:${b.ttl}s;--d:${b.ttl}s"></i>` : ''}</div>`;
@@ -2508,6 +2559,12 @@ function renderOff() {
 }
 
 // ================= the owl's page (#82) =================
+// #82, fourth round: each T at its four sizes, in the ink of each bar, on three bars, with and without each dot; 16 and 22 at 4x; the large
+const EDOTS = [[null, 'sans point'], ['blue', 'nouveau'], ['red', 'important'], ['amber', 'à reconnecter']];
+const EBARS = [['dk', 'BARRE SOMBRE', '#0E111C'], ['lt', 'BARRE CLAIRE', '#FFFFFF'], ['co', 'BARRE COLORÉE', '#2E7D74']];
+const egrid11 = v => EBARS.map(([cls, cap, bg]) => `<div class="strip ${cls}"><span class="cap">${cap}</span><div class="eg"><span></span>${[16, 22, 24, 32].map(n => `<b>${n}</b>`).join('')}${EDOTS.map(([k, l]) => `<span>${l}</span>${[16, 22, 24, 32].map(n => `<i>${eSVG(v, n, k, bg)}</i>`).join('')}`).join('')}</div></div>`).join('');
+const ezoom11 = v => `<div class="strip dk ez"><span class="cap">16 ET 22 PX, GROSSIS 4 FOIS, PIXEL PAR PIXEL</span>${[16, 22].map(n => `<div class="zm">${EBARS.flatMap(([, , bg], i) => [[bg, null], [bg, ['blue', 'red', 'amber'][i]]]).map(([bg, dot]) => `<canvas width="${n}" height="${n}" data-n="${n}" data-v="${v}" data-bg="${bg}" data-dot="${dot || ''}" style="width:${n * 4}px;height:${n * 4}px" aria-hidden="true"></canvas>`).join('')}</div>`).join('')}</div>`;
+const elarge11 = v => `<div class="strip el"><span class="cap">EN GRAND : 96 ET 256, LA CHOUETTE ENTIÈRE ; PUIS LE DESSIN DE 24 PX AGRANDI</span><div class="sz">${EBARS.map(([, , bg]) => `<figure style="background:${bg}">${eSVG(v, 96, null, bg)}</figure>`).join('')}<figure style="background:#FFFFFF">${eSVG(v, 256, null, '#FFFFFF')}</figure><figure style="background:#FFFFFF">${eSVG(v, 96, null, '#FFFFFF', 24)}</figure><figure style="background:#0E111C">${eSVG(v, 96, null, '#0E111C', 24)}</figure></div></div>`;
 function renderOwlPage() {
   const el = $('#owlp'); if (!el) return;
   if (!OWLP) { el.hidden = true; el.innerHTML = ''; return; }
@@ -2519,13 +2576,18 @@ function renderOwlPage() {
   const zoom = v => `<div class="strip dk"><span class="cap">16 PX, PIXEL PAR PIXEL</span><div class="zm">${[['#0E111C', ''], ['#FFFFFF', ''], ['#0E111C', 'red'], ['#FFFFFF', 'blue']].map(([bg, dot]) => `<canvas width="16" height="16" data-v="${v}" data-bg="${bg}" data-dot="${dot}" style="width:80px;height:80px" aria-hidden="true"></canvas>`).join('')}</div></div>`;
   const tile = (v, col, px, r) => `<span class="tile" style="width:${px}px;height:${px}px;border-radius:${r}px;background:${col}">${v === 'now' ? `<svg width="${px * .64}" height="${px * .64}" viewBox="0 0 24 24" fill="none" stroke="#0B1020" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${OWL_PATH}</svg>` : faceSVG(v, Math.round(px * .86))}</span>`;
   const ctx = v => `<div class="ctx"><figure>${tile(v, ACC.work.color, 28, 8)}<span>tête, Travail</span></figure><figure>${tile(v, ACC.perso.color, 28, 8)}<span>tête, Perso</span></figure><figure>${tile(v, ACC.work.color, 32, 9)}<span>bulle</span></figure><figure>${launcherSVG(v, 48)}<span>lanceur 48</span></figure><figure>${launcherSVG(v, 96)}<span>lanceur 96</span></figure></div>`;
-  el.innerHTML = fr(`<div class="oh"><div><h2>La chouette, en petit</h2><p>Quatre propositions (#82), du principe de C gardé le 25 novembre : seulement les yeux, et ce qui leur donne un caractère. Une seule marque, dans la barre (16 à 32 px), en tête de la fenêtre, sur les bulles et dans le lanceur. Chacune à sa vraie taille, sur une barre sombre et une claire ; sans point, puis avec le point bleu (du nouveau), rouge (important) et ambre (un compte à reconnecter). Aucune n'est encore choisie : « L'essayer partout » la met dans la barre, la fenêtre et les bulles de la maquette, le temps de regarder.</p></div><button type="button" class="btn" data-act="owlpage">Fermer</button></div>
-    ${['now', 'c1', 'c2', 'c3', 'c4', 'c'].map(v => `<section class="${v === MARKV ? 'cur' : ''}"><div class="ovh"><b>${MARKS[v].name}</b><span>${MARKS[v].say}</span>${v === MARKV ? `<span class="sprb">${v === 'now' ? 'Dans les autres vues' : 'Essayée partout'}</span>` : `<button type="button" class="btn sm" data-act="usemark" data-v="${v}">${v === 'now' ? 'La remettre partout' : 'L\'essayer partout'}</button>`}</div>
-      <div class="ovg">${strip(v, 'dk', 'BARRE SOMBRE')}${strip(v, 'lt', 'BARRE CLAIRE')}${zoom(v)}${ctx(v)}</div></section>`).join('')}`);
-  el.querySelectorAll('canvas').forEach(cv => {
+  el.innerHTML = fr(`<div class="oh"><div><h2>La chouette, en petit</h2>${R11() ? OWL11P : ''}<p${R11() ? ' hidden' : ''}>Quatre propositions (#82), du principe de C gardé le 25 novembre : seulement les yeux, et ce qui leur donne un caractère. Une seule marque, dans la barre (16 à 32 px), en tête de la fenêtre, sur les bulles et dans le lanceur. Chacune à sa vraie taille, sur une barre sombre et une claire ; sans point, puis avec le point bleu (du nouveau), rouge (important) et ambre (un compte à reconnecter). Aucune n'est encore choisie : « L'essayer partout » la met dans la barre, la fenêtre et les bulles de la maquette, le temps de regarder.</p></div><button type="button" class="btn" data-act="owlpage">Fermer</button></div>
+    ${(R11() ? ['o5'] : ['now', 'c1', 'c2', 'c3', 'c4', 'c']).map(v => `<section class="${v === MK() ? 'cur' : ''}"><div class="ovh"><b>${MARKS[v].name}</b><span>${MARKS[v].say}</span>${v === MK() && R11() && MARKV === 'now' ? '<span class="sprb">Choisie, portée par cette vue</span>' : v === MARKV ? `<span class="sprb">${v === 'now' ? 'Dans les autres vues' : 'Essayée partout'}</span>` : `<button type="button" class="btn sm" data-act="usemark" data-v="${v}">${v === 'now' ? 'La remettre partout' : 'L\'essayer partout'}</button>`}</div>
+      <div class="ovg">${MARKS[v].px ? egrid11(v) + ezoom11(v) + elarge11(v) : strip(v, 'dk', 'BARRE SOMBRE') + strip(v, 'lt', 'BARRE CLAIRE') + zoom(v)}${ctx(v)}</div></section>`).join('')}`);
+  el.querySelectorAll('canvas[data-n]').forEach(cv => {
+    const img = new Image(), n = +cv.dataset.n;
+    img.onload = () => { const x = cv.getContext('2d'); x.fillStyle = cv.dataset.bg; x.fillRect(0, 0, n, n); x.drawImage(img, 0, 0, n, n); };
+    img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(eSVG(cv.dataset.v, n, cv.dataset.dot || null, cv.dataset.bg));
+  });
+  el.querySelectorAll('canvas:not([data-n])').forEach(cv => {
     const img = new Image();
     img.onload = () => { const x = cv.getContext('2d'); x.fillStyle = cv.dataset.bg; x.fillRect(0, 0, 16, 16); x.drawImage(img, 0, 0, 16, 16); };
-    img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(markSVG(cv.dataset.v, 16, { dot: cv.dataset.dot || null }));
+    img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(markSVG(cv.dataset.v, 16, { dot: cv.dataset.dot || null }).replace(/currentColor/g, cv.dataset.bg === '#FFFFFF' ? '#16191F' : '#F3F5F9'));
   });
 }
 
@@ -3218,17 +3280,17 @@ function netBack() {
 }
 
 // ================= scenarios =================
-const GROUPS = [['Premiers pas', 1, 4], ['Ce qui compte', 5, 11], ['Plus tard', 12, 15], ['Écrire', 16, 20], ['Chercher', 21, 23], ['Les agents (MCP)', 24, 26], ['Tri et sûreté', 27, 31], ['Comptes', 32, 33], ['Écrire (suite)', 34, 34], ['Lire (#173, #174)', 35, 35], ['Ouvrir (Sprint 9)', 36, 39], ['Lire et trier (#181, #182)', 40, 41], ['Écrire mieux (Sprint 10)', 42, 44]];
-const LAST = 44;
+const GROUPS = [['Premiers pas', 1, 4], ['Ce qui compte', 5, 11], ['Plus tard', 12, 15], ['Écrire', 16, 20], ['Chercher', 21, 23], ['Les agents (MCP)', 24, 26], ['Tri et sûreté', 27, 31], ['Comptes', 32, 33], ['Écrire (suite)', 34, 34], ['Lire (#173, #174)', 35, 35], ['Ouvrir (Sprint 9)', 36, 39], ['Lire et trier (#181, #182)', 40, 41], ['Écrire mieux (Sprint 10)', 42, 44], ['La douceur (Sprint 11)', 45, 49]];
+const LAST = 49;
 // What Sprint 5 delivers (reading) and what comes later (docs/roadmap.md; search-mcp.md §12, copy.md §14 for the window's parts).
-const SPR = { 1: [5], 2: [5], 3: [5], 4: [5, 8], 5: [8], 6: [8], 7: [8], 8: [5, 6], 9: [8], 10: [6], 11: [8], 12: [6], 13: [6], 14: [6], 15: [6], 16: [7], 17: [7], 18: [7], 19: [7], 20: [7], 21: [5], 22: [5], 23: [5], 24: [6], 25: [7], 26: [5, 7], 27: [6], 28: [6], 29: [6], 30: [6], 31: [5], 32: [5], 33: [5], 34: [7], 35: [8], 36: [9], 37: [9], 38: [9], 39: [9], 40: [9], 41: [9], 42: [10], 43: [10], 44: [10] };
-const SPRN = { 5: 'la lecture', 6: 'le tri', 7: 'l\'écriture', 8: 'l\'usage quotidien', 9: 'l\'ouverture', 10: 'écrire mieux' };
+const SPR = { 1: [5], 2: [5], 3: [5], 4: [5, 8], 5: [8], 6: [8], 7: [8], 8: [5, 6], 9: [8], 10: [6], 11: [8], 12: [6], 13: [6], 14: [6], 15: [6], 16: [7], 17: [7], 18: [7], 19: [7], 20: [7], 21: [5], 22: [5], 23: [5], 24: [6], 25: [7], 26: [5, 7], 27: [6], 28: [6], 29: [6], 30: [6], 31: [5], 32: [5], 33: [5], 34: [7], 35: [8], 36: [9], 37: [9], 38: [9], 39: [9], 40: [9], 41: [9], 42: [10], 43: [10], 44: [10], 45: [11], 46: [11], 47: [11], 48: [11], 49: [11] };
+const SPRN = { 5: 'la lecture', 6: 'le tri', 7: 'l\'écriture', 8: 'l\'usage quotidien', 9: 'l\'ouverture', 10: 'écrire mieux', 11: 'la douceur' };
 // S11 (quiet hours and focus) was dropped on 2026-11-25: the desktop's do-not-disturb does it. S38 (our own Google
 // sign-in) left Sprint 9 on 2026-11-27: app passwords outside GNOME's accounts (opening.md §2).
 const DROPPED = { 11: 'Abandonné le 25 novembre 2026 : le « ne pas déranger » du bureau', 38: 'Retiré du Sprint 9 le 27 novembre 2026 : plus tard' };
 // Proposed after Sprint 8, for the maintainer's approval (window-reading.md §6): shown in the Sprint 8 view.
-const PROPOSED = { 35: 'Proposé après le Sprint 8 · #173 et #174, à valider', 40: 'Sprint 9 · #181, décidé', 41: 'Sprint 9 · #182, décidé', 42: 'Sprint 10 · #102, proposé', 43: 'Sprint 10 · #103, proposé', 44: 'Sprint 10 · #104, proposé' };
-const sprOf = n => { if (DROPPED[n]) return 'later'; const s = SPR[n]; return s[0] === 5 ? (s.length > 1 ? 's5p' : 's5') : s[0] === 6 ? 's6' : s[0] === 7 ? 's7' : s[0] === 8 ? 's8' : s[0] === 9 ? 's9' : s[0] === 10 ? 's10' : 'later'; };
+const PROPOSED = { 35: 'Proposé après le Sprint 8 · #173 et #174, à valider', 40: 'Sprint 9 · #181, décidé', 41: 'Sprint 9 · #182, décidé', 42: 'Sprint 10 · #102, proposé', 43: 'Sprint 10 · #103, proposé', 44: 'Sprint 10 · #104, proposé', 45: 'Sprint 11 · #159, proposé', 46: 'Sprint 11 · #201, proposé', 47: 'Sprint 11 · #202, proposé', 48: 'Sprint 11 · #203, proposé', 49: 'Sprint 11 · #82, proposé' };
+const sprOf = n => { if (DROPPED[n]) return 'later'; const s = SPR[n]; return s[0] === 5 ? (s.length > 1 ? 's5p' : 's5') : s[0] === 6 ? 's6' : s[0] === 7 ? 's7' : s[0] === 8 ? 's8' : s[0] === 9 ? 's9' : s[0] === 10 ? 's10' : s[0] === 11 ? 's11' : 'later'; };
 const sprLabel = n => { if (DROPPED[n]) return DROPPED[n]; if (PROPOSED[n]) return PROPOSED[n]; const s = SPR[n]; return s[0] === 5 ? (s.length > 1 ? `Sprint 5 en partie · le reste au Sprint ${s[1]}, ${SPRN[s[1]]}` : 'Sprint 5 · la lecture') : s[0] === 6 ? 'Sprint 6 · le tri' : s[0] === 7 ? 'Sprint 7 · l\'écriture' : s[0] === 8 ? 'Sprint 8 · l\'usage quotidien' : s[0] === 9 ? 'Sprint 9 · l\'ouverture' : `Plus tard · Sprint ${s[0]}, ${SPRN[s[0]]}`; };
 function setView(v) { S.view = v; if (NW()) { if ((R5() ? ['later', 'drafts', 'outbox'] : ['drafts', 'outbox']).includes(S.folder)) S.folder = 'inbox'; if (S.comp) closeComposer(); if (R5()) S.checked.clear(); } renderAll(); renderModal(); renderLook(); }
 // Scenario helpers: carry the first-run sheet forward, add an account as its sheet would.
@@ -3436,7 +3498,7 @@ function pinName() {
 function renderDeskNote() {
   const el = $('#deskn'); if (!el || !S) return;
   const parts = [];
-  if (S.launch) parts.push(`<div class="launch glass"><span class="cap">LE LANCEUR DU BUREAU</span><figure>${launcherSVG(MARKV, 64)}<b>hocus-owl</b><span>Le courrier, chaque compte à part</span></figure></div>`);
+  if (S.launch) parts.push(`<div class="launch glass"><span class="cap">LE LANCEUR DU BUREAU</span><figure>${launcherSVG(MK(), 64)}<b>hocus-owl</b><span>Le courrier, chaque compte à part</span></figure></div>`);
   el.hidden = !parts.length; el.innerHTML = parts.length ? fr(parts.join('')) : '';
 }
 sc(36, 'Son nom', 'Hocus Owl, le nom du dépôt écrit comme un nom (choisi le 27 novembre 2026), partout où tu le lis : la tête de la fenêtre (son infobulle), la chouette dans la barre, l\'application d\'une bulle et de son entrée dans la cloche, le lanceur du bureau, et chaque phrase de la fenêtre. Rien de technique ne bouge : la commande, les dossiers et le trousseau gardent le nom du dépôt. Pas de fenêtre « À propos ».',
@@ -3663,7 +3725,7 @@ function renderLook() {
   const s = SC[S.scen];
   const menu = `<select class="scsel" data-k="scsel" aria-label="Choisir un scénario">${GROUPS.map(([g, a, b]) => `<optgroup label="${esc(g)}">${Array.from({ length: b - a + 1 }, (_, i) => a + i).map(n => `<option value="${n}"${n === s.n ? ' selected' : ''}>S${n} · ${esc(SC[n].t)}</option>`).join('')}</optgroup>`).join('')}</select>`;
   const k = sprOf(s.n);
-  put($('#look'), `<div class="lt">${menu}<span class="sprb${k === 's5' || k === 's6' || k === 's7' || k === 's8' || k === 's9' || k === 's10' ? '' : k === 's5p' ? ' p' : ' l'}">${esc(sprLabel(s.n))}</span></div><div class="lh"><em>À regarder :</em>${esc(s.look)}</div>
+  put($('#look'), `<div class="lt">${menu}<span class="sprb${k === 's5' || k === 's6' || k === 's7' || k === 's8' || k === 's9' || k === 's10' || k === 's11' ? '' : k === 's5p' ? ' p' : ' l'}">${esc(sprLabel(s.n))}</span></div><div class="lh"><em>À regarder :</em>${esc(s.look)}</div>
     <div class="ls">${s.steps.map(([l], i) => `<button type="button" class="btn sm" data-act="step" data-i="${i}">${esc(l)}</button>`).join('')}<button type="button" class="btn sm ghost" data-act="scen" data-n="${s.n}" title="Remettre ce scénario à son début">Recommencer</button></div>
     <div class="nav"><button type="button" class="btn sm ghost" data-act="scen" data-n="${s.n > 1 ? s.n - 1 : LAST}" aria-label="Scénario précédent">‹</button><button type="button" class="btn sm ghost" data-act="scen" data-n="${s.n < LAST ? s.n + 1 : 1}" aria-label="Scénario suivant">›</button></div>`);
 }
@@ -3671,7 +3733,7 @@ function choose(n) {
   clearRun();
   RM = false; document.documentElement.classList.remove('rm'); document.querySelectorAll('.tipf').forEach(x => x.remove());
   const v = S ? S.variant : 'date';
-  S = base(); S.variant = v; S.scen = n; S.view = { later: 's8', s6: 's6', s7: 's7', s8: 's8', s9: 's9', s10: 's10' }[sprOf(n)] || 's5';
+  S = base(); S.variant = v; S.scen = n; S.view = { later: 's8', s6: 's6', s7: 's7', s8: 's8', s9: 's9', s10: 's10', s11: 's11' }[sprOf(n)] || 's5';
   compEl = null; compKey = null;
   $('#toastbox').innerHTML = ''; $('#toastbox').dataset.id = ''; $('#outbox').innerHTML = ''; $('#outbox').dataset.k = ''; $('#bubbles').innerHTML = '';
   Object.keys(scrollMem).forEach(k => delete scrollMem[k]);
@@ -3917,6 +3979,351 @@ sc(44, 'Mettre en forme', 'Gras, italique, souligné, une couleur, deux listes, 
    ['Un lien (Ctrl+K)', () => { if (!S.comp) w10new(); w10selWords('planning de la refonte'); w10link('https://ondine.example/projets/refonte'); }],
    ['Texte brut', () => { if (!S.comp) w10new(); W10ACT.w10plain({ dataset: { k: '1' } }); }],
    ['Changé sur le téléphone', () => { w10new({ phone10: true, html: W10TXT.replace('<div>Alex</div>', '<div>Je t\'appelle demain pour la recette.</div><div><br></div><div>Alex</div>') }); }]]);
+
+// ================= Sprint 11, la douceur (smoothness.md) =================
+// #159: the empty inbox's drawing. One owl, drawn in the colours of the mark; three scenes to choose from.
+const E11 = { sleep: 'Endormie', pandas: 'Les pandas', box: 'Sur la boîte' };
+// The owl, centred on its feet line: body, wings, belly, eyes (open, shut, or one of each), beak, feet.
+function owl11(x, y, sc, eyes = 'shut', look = [0, 0], tilt = 0) {
+  const ink = 'var(--e11-ink)', am = 'var(--e11-amber)';
+  const eye = (cx, mode) => mode === 'open'
+    ? `<circle cx="${cx}" cy="-46" r="13" fill="${am}" stroke="${ink}" stroke-width="4"/><circle cx="${cx + look[0]}" cy="${-46 + look[1]}" r="6" fill="${ink}"/><circle cx="${cx + look[0] + 2}" cy="${-48 + look[1]}" r="2" fill="#fff"/>`
+    : `<circle cx="${cx}" cy="-46" r="13" fill="var(--e11-wing)"/><path d="M${cx - 10} -47q10 9 20 0" fill="none" stroke="${am}" stroke-width="5" stroke-linecap="round"/>`;
+  const [l, r] = eyes === 'wink' ? ['open', 'shut'] : [eyes, eyes];
+  return `<g transform="translate(${x} ${y}) scale(${sc}) rotate(${tilt})"><g class="breathe">
+    <path d="M-36 -86L-18 -68H18L36 -86V-30A36 36 0 0 1 22 2L14 6H-14L-22 2A36 36 0 0 1 -36 -30Z" fill="var(--e11-body)" stroke="${ink}" stroke-width="4" stroke-linejoin="round"/>
+    <path d="M-36 -40C-44 -20 -36 -2 -20 4C-26 -10 -28 -26 -24 -40Z" fill="var(--e11-wing)" stroke="${ink}" stroke-width="3.5" stroke-linejoin="round"/>
+    <path d="M36 -40C44 -20 36 -2 20 4C26 -10 28 -26 24 -40Z" fill="var(--e11-wing)" stroke="${ink}" stroke-width="3.5" stroke-linejoin="round"/>
+    <path d="M-17 -24A17 20 0 0 0 17 -24V-14A17 17 0 0 1 -17 -14Z" fill="none"/>
+    <ellipse cx="0" cy="-16" rx="17" ry="18" fill="var(--e11-belly)" stroke="${ink}" stroke-width="3"/>
+    <g fill="none" stroke="var(--e11-wing)" stroke-width="2.6" stroke-linecap="round"><path d="M-9 -22l3 3 3-3M3 -22l3 3 3-3M-3 -12l3 3 3-3M-9 -4l3 3 3-3M3 -4l3 3 3-3"/></g>
+    ${eye(-15, l)}${eye(15, r)}
+    <path d="M-6 -36H6L0 -25Z" fill="${am}" stroke="${ink}" stroke-width="3" stroke-linejoin="round"/>
+    </g><g fill="${am}" stroke="${ink}" stroke-width="2.6" stroke-linejoin="round"><path d="M-16 2l-5 9h5l2-6 2 6h5l-4-9z"/><path d="M16 2l-5 9h5l2-6 2 6h5l-4-9z"/></g></g>`;
+}
+function panda11(x, y, sc, rot = 0, cls = '') {
+  const ink = 'var(--e11-ink)';
+  return `<g transform="translate(${x} ${y}) scale(${sc})"><g transform="rotate(${rot})"><g class="${cls}">
+    <ellipse cx="0" cy="0" rx="30" ry="26" fill="#FBFCFE" stroke="${ink}" stroke-width="4"/>
+    <ellipse cx="-24" cy="10" rx="11" ry="14" fill="${ink}" transform="rotate(30 -24 10)"/><ellipse cx="24" cy="10" rx="11" ry="14" fill="${ink}" transform="rotate(-30 24 10)"/>
+    <ellipse cx="-14" cy="24" rx="10" ry="7" fill="${ink}"/><ellipse cx="14" cy="24" rx="10" ry="7" fill="${ink}"/>
+    <circle cx="-17" cy="-40" r="8" fill="${ink}"/><circle cx="17" cy="-40" r="8" fill="${ink}"/>
+    <circle cx="0" cy="-26" r="22" fill="#FBFCFE" stroke="${ink}" stroke-width="4"/>
+    <ellipse cx="-9" cy="-28" rx="6" ry="8" fill="${ink}" transform="rotate(-28 -9 -28)"/><ellipse cx="9" cy="-28" rx="6" ry="8" fill="${ink}" transform="rotate(28 9 -28)"/>
+    <circle cx="-8" cy="-29" r="2" fill="#fff"/><circle cx="10" cy="-29" r="2" fill="#fff"/>
+    <path d="M-3 -18h6l-3 3z" fill="${ink}"/><path d="M-5 -12q5 4 10 0" fill="none" stroke="${ink}" stroke-width="2.4" stroke-linecap="round"/></g></g></g>`;
+}
+function empty11SVG(k) {
+  const ink = 'var(--e11-ink)';
+  const branch = (d) => `<path d="${d}" fill="none" stroke="var(--e11-branch)" stroke-width="11" stroke-linecap="round"/><path d="${d}" fill="none" stroke="${ink}" stroke-width="2.5" stroke-linecap="round" opacity=".35"/>`;
+  const leaf = (x, y, r) => `<ellipse cx="${x}" cy="${y}" rx="12" ry="6" fill="var(--e11-leaf)" stroke="${ink}" stroke-width="2.5" transform="rotate(${r} ${x} ${y})"/>`;
+  const star = (x, y, s) => `<path d="M${x} ${y - s}L${x + s * .3} ${y - s * .3}L${x + s} ${y}L${x + s * .3} ${y + s * .3}L${x} ${y + s}L${x - s * .3} ${y + s * .3}L${x - s} ${y}L${x - s * .3} ${y - s * .3}Z" fill="var(--e11-star)"/>`;
+  if (k === 'pandas') return `
+    <ellipse cx="150" cy="226" rx="140" ry="22" fill="var(--e11-ground)"/>
+    ${branch('M150 70C190 64 236 66 296 54')}${leaf(262, 46, -30)}${leaf(286, 66, 24)}
+    ${owl11(222, 66, .62, 'open', [-4, 5], 4)}
+    <g stroke="var(--e11-leaf)" stroke-width="7" stroke-linecap="round"><path d="M44 222V128"/><path d="M44 170l-16 -14M44 146l16 -16"/></g><g stroke="${ink}" stroke-width="2" opacity=".4"><path d="M38 196h12M38 160h12"/></g>
+    ${panda11(84, 196, .9, -8)}
+    ${panda11(196, 196, .78, 150, 'roll')}
+    <g fill="none" stroke="var(--e11-star)" stroke-width="4" stroke-linecap="round"><path d="M240 166q14 10 10 28M252 152q20 14 16 38"/></g>`;
+  if (k === 'box') return `
+    <ellipse cx="160" cy="228" rx="120" ry="16" fill="var(--e11-ground)"/>
+    <rect x="150" y="146" width="20" height="82" rx="3" fill="var(--e11-branch)" stroke="${ink}" stroke-width="4"/>
+    <path d="M88 156V114A34 34 0 0 1 122 80H198A34 34 0 0 1 232 114V156Z" fill="var(--acc)" stroke="${ink}" stroke-width="4.5" stroke-linejoin="round"/>
+    <path d="M198 80A34 34 0 0 1 232 114V156H198" fill="none" stroke="${ink}" stroke-width="4" opacity=".55"/>
+    <path d="M214 156V112" stroke="${ink}" stroke-width="4" opacity=".55"/>
+    <g transform="rotate(0 104 128)"><rect x="66" y="124" width="40" height="9" rx="3" fill="var(--e11-amber)" stroke="${ink}" stroke-width="3.5"/><rect x="60" y="110" width="9" height="34" rx="3" fill="var(--e11-amber)" stroke="${ink}" stroke-width="3.5"/></g>
+    ${owl11(160, 84, .78, 'wink', [3, 2], -3)}
+    ${star(48, 40, 7)}${star(268, 54, 6)}${star(250, 24, 4)}`;
+  return `
+    <defs><mask id="e11moon"><rect width="320" height="240" fill="#fff"/><circle cx="84" cy="46" r="36" fill="#000"/></mask></defs>
+    <circle cx="62" cy="62" r="42" fill="var(--e11-moon)" mask="url(#e11moon)"/>
+    ${star(122, 30, 6)}${star(284, 40, 8)}${star(300, 110, 5)}${star(26, 140, 5)}
+    ${branch('M8 214C84 200 196 204 312 180')}${leaf(40, 218, 18)}${leaf(262, 178, -28)}${leaf(290, 198, 22)}
+    ${owl11(150, 200, 1.34, 'shut', [0, 0], -6)}
+    <g fill="none" stroke="var(--e11-star)" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"><path class="zz" d="M206 96h13l-13 13h13"/><path class="zz b" d="M228 70h10l-10 10h10"/><path class="zz c" d="M246 48h8l-8 8h8"/></g>`;
+}
+function empty11HTML() {
+  const k = S.e11 || 'sleep';
+  return `<div class="empty11"><svg class="e11${S.e11go ? ' go' : ''}" viewBox="0 0 320 240" role="img" aria-label="Boîte vide">${empty11SVG(k)}</svg></div>`;
+}
+function e11to(k) { S.e11 = k; renderAll(); }
+// #203: in the reader, a mail's quoted history (the earlier messages it quotes) folds to one line, folded by default.
+const HIST11 = { 'w1:7': [
+  { from: 'Alex Martin', email: 'alex.martin@ondine.example', at: D(-1, 11, 42), body: 'Bonjour Gérard,\n\nVoici la version 2, avec la maintenance à part.\n\nBien à vous,\nAlex' },
+  { from: 'Gérard Lenoir', email: 'gerard.lenoir@verrieres-lenoir.example', at: D(-2, 16, 20), body: 'Merci Alex. Pouvez-vous séparer la maintenance du forfait ? Notre direction préfère deux lignes.\n\nGérard' },
+  { from: 'Alex Martin', email: 'alex.martin@ondine.example', at: D(-3, 10, 5), body: 'Bonjour Gérard,\n\nComme convenu, voici notre proposition pour la refonte du portail client : maquettes, développement et mise en ligne en huit semaines.\n\nBien à vous,\nAlex' },
+], 'w1:8': [
+  { from: 'Gérard Lenoir', email: 'gerard.lenoir@verrieres-lenoir.example', at: D(0, 8, 31), body: 'Bonjour Alex,\n\nMerci pour la v2, elle nous convient sur le fond. Deux questions avant de signer.\n\nGérard' },
+  { from: 'Alex Martin', email: 'alex.martin@ondine.example', at: D(-1, 11, 42), body: 'Bonjour Gérard,\n\nVoici la version 2, avec la maintenance à part.\n\nBien à vous,\nAlex' },
+  { from: 'Gérard Lenoir', email: 'gerard.lenoir@verrieres-lenoir.example', at: D(-2, 16, 20), body: 'Merci Alex. Pouvez-vous séparer la maintenance du forfait ?\n\nGérard' },
+  { from: 'Alex Martin', email: 'alex.martin@ondine.example', at: D(-3, 10, 5), body: 'Bonjour Gérard,\n\nComme convenu, voici notre proposition.\n\nAlex' },
+] };
+function hist11HTML(key) {
+  const h = R11() && HIST11[key]; if (!h) return '';
+  const open = S.hist11 && S.hist11.has(key), first = h[h.length - 1];
+  const line = `<button type="button" class="hist11${open ? ' open' : ''}" data-act="hist11" data-k="${key}" aria-expanded="${open}"><span class="chev11">${ic.chev(12)}</span><b>Historique : ${h.length} messages</b><span>depuis ${esc(first.from)}, ${short(first.at)}</span><span class="dots11" aria-hidden="true"><i></i><i></i><i></i></span></button>`;
+  if (!open) return line;
+  const nest = i => i >= h.length ? '' : `<div class="attr11">Le ${longDay(h[i].at)} à ${hm(h[i].at)}, ${esc(h[i].from)} &lt;${esc(h[i].email)}&gt; a écrit :</div><blockquote>${bodyHTML(h[i].body)}${nest(i + 1)}</blockquote>`;
+  return line + `<div class="histq11">${nest(0)}</div>`;
+}
+// #202: a long conversation opens on the top of the mail to read.
+function long11() {
+  const c = cv('w1');
+  if (c.thread.length < 8) {
+    const G = c.thread[1], A = c.thread[0];
+    const more = [
+      { ...A, at: D(-6, 9, 12), to: 'Gérard Lenoir', body: 'Bonjour Gérard,\n\nSuite à notre appel, je vous confirme que nous pouvons reprendre le portail client. Je vous envoie un premier chiffrage cette semaine.\n\nBien à vous,\nAlex', attach: null },
+      { ...G, at: D(-5, 14, 3), to: 'toi', body: 'Parfait, merci. Pouvez-vous inclure la reprise des comptes existants ?\n\nGérard', attach: null },
+      { ...A, at: D(-4, 10, 47), to: 'Gérard Lenoir', body: 'Oui, c\'est prévu : la reprise des 2 400 comptes est dans le lot 2.\n\nAlex', attach: null },
+      { ...G, at: D(-4, 17, 30), to: 'toi', body: 'Très bien. J\'attends votre proposition.\n\nGérard', attach: null },
+    ];
+    c.thread.splice(0, 0, ...more);
+    c.thread.push({ ...G, at: D(0, 8, 44), to: 'toi', body: 'Et j\'oubliais : notre direction voudrait une démonstration jeudi. Est-ce possible ?\n\nGérard' });
+    c.n = c.thread.length;
+  }
+  S.toRead11 = { id: 'w1', i: c.thread.length - 2 };
+}
+function reach11(where) {
+  requestAnimationFrame(() => {
+    const a = document.querySelector(where === 'top' ? '.msg' : where === 'hist' ? '.msg:nth-last-child(2)' : '.msg.toread11'); const sc = a && a.closest('.scrollable');
+    if (!sc) return;
+    const r = a.getBoundingClientRect(), s = sc.getBoundingClientRect();
+    sc.scrollTop += (r.top - s.top) - 8;
+  });
+}
+// #201: what a double and a triple click select, as the reader will.
+function select11(what) {
+  requestAnimationFrame(() => {
+    const ps = document.querySelectorAll('.msg:last-child .mbody p, .msg:last-child .mbody li');
+    const sel = window.getSelection(); sel.removeAllRanges();
+    const r = document.createRange();
+    if (what === 'word') {
+      const p = [...ps].find(x => x.textContent.includes('maintenance')); if (!p) return;
+      const walker = document.createTreeWalker(p, NodeFilter.SHOW_TEXT); let n;
+      while ((n = walker.nextNode())) { const at = n.data.indexOf('maintenance'); if (at >= 0) { r.setStart(n, at); r.setEnd(n, at + 'maintenance'.length); break; } }
+    } else {
+      const p = [...ps].find(x => x.textContent.includes('délai')) || ps[0]; if (!p) return;
+      r.selectNodeContents(p);
+    }
+    sel.addRange(r);
+  });
+}
+// #82, fourth round (2026-12-04): D, E, F and G turned down. The maintainer points to line art (a clean monoline
+// outline, black on white) and to an owl's talons as the mark, seeded with "talons holding an envelope". Our own
+// drawings: an owl's foot (zygodactyl: two toes forward, two back; short scaled toes; big curved black talons; a
+// feathered leg) and an envelope. Two inks: dark lines on a light bar, light lines on a dark or coloured one (the
+// tray icon follows the theme); the inside stays open, the bar shows through. Where the foot crosses the envelope,
+// the envelope's line stops short of it, as in an engraving. Each T is drawn in 16 units, its stroke 1.5 px at
+// 16 px and 2 px at 22 and 24; from 32 px the same drawing gains the leg's feathers, the toes' scales and the
+// hidden toe, its stroke thinner as it grows (96, 256).
+const OWL11P = `<p>Sprint 11 (#82), <b>décidé</b> : la chouette choisie par le mainteneur, vectorisée, puis redessinée pixel par pixel à 32, 24, 22 et 16 px.</p>`;
+const EREC = 'o5';
+const HD = '#1B1E26', HL = '#F6F3EC';
+// the ink for a bar: dark lines on a light one, light lines on a dark or coloured one (and on the window's tiles)
+function hink(bg) {
+  if (!bg || bg[0] !== '#') return HL;
+  const c = [1, 3, 5].map(i => parseInt(bg.slice(i, i + 2), 16) / 255);
+  return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2] > 0.6 ? HD : HL;
+}
+// a path in 16 units drawn at n px: each x y pair scaled
+function tpath(n, d) {
+  const s = n / 16;
+  return d.replace(/-?\d*\.?\d+/g, m => String(+(+m * s).toFixed(3)));
+}
+// the twin of a path in 16 units, mirrored about the middle
+function tmir(d) {
+  let i = 0;
+  return d.replace(/-?\d*\.?\d+/g, m => (i++ % 2 === 0 ? String(+(16 - +m).toFixed(3)) : m));
+}
+const f2 = v => +v.toFixed(2);
+// a talon, in 16 units: from its base (bx, by), pointing at ang degrees (90 is down), curling by bend degrees
+// (positive turns clockwise), L long, bw wide at the base; thick at the toe, sharp at the tip
+function claw(bx, by, ang, L, bend, bw) {
+  const r = Math.PI / 180, a = ang * r, b = (ang + bend) * r;
+  const dx = Math.cos(a), dy = Math.sin(a), nx = -dy, ny = dx, sg = bend >= 0 ? 1 : -1;
+  const tx = bx + L * 0.5 * dx + L * 0.55 * Math.cos(b), ty = by + L * 0.5 * dy + L * 0.55 * Math.sin(b);
+  const cx = bx + L * 0.72 * dx, cy = by + L * 0.72 * dy;
+  const o = [bx - sg * nx * bw / 2, by - sg * ny * bw / 2], i = [bx + sg * nx * bw / 2, by + sg * ny * bw / 2];
+  return `M${f2(o[0])} ${f2(o[1])} Q${f2(cx - sg * nx * bw * 0.45)} ${f2(cy - sg * ny * bw * 0.45)} ${f2(tx)} ${f2(ty)} Q${f2(cx + sg * nx * bw * 0.05)} ${f2(cy + sg * ny * bw * 0.05)} ${f2(i[0])} ${f2(i[1])}Z`;
+}
+const mclaw = (bx, by, ang, L, bend, bw) => claw(16 - bx, by, 180 - ang, L, -bend, bw);
+// a feathered leg from (x0, y0) to (x1, y1), hw wide each side, from 32 px: its two sides and, at the ankle, a cuff
+// of feather points falling over the toes' roots
+function leg(x0, y0, x1, y1, hw) {
+  const L = Math.hypot(x1 - x0, y1 - y0), ux = (x1 - x0) / L, uy = (y1 - y0) / L, nx = -uy, ny = ux;
+  const at = (t, o, f) => `${f2(x0 + (x1 - x0) * t + nx * o + ux * f)} ${f2(y0 + (y1 - y0) * t + ny * o + uy * f)}`;
+  let cuff = `M${at(1, hw, -1.4)}`;
+  [[0.7, 0.5], [0.35, -0.5], [0, 0.9], [-0.35, -0.5], [-0.7, 0.5], [-1, -1.4]].forEach(([o, f]) => { cuff += ` L${at(1, o * hw * 1.2, f)}`; });
+  return `M${at(0, hw, 0)} L${at(1, hw, -1.4)} M${at(0, -hw, 0)} L${at(1, -hw, -1.4)} ${cuff}`;
+}
+// the area a leg covers (its sides and cuff, closed): the toes' roots are hidden under it
+function legA(x0, y0, x1, y1, hw) {
+  const L = Math.hypot(x1 - x0, y1 - y0), ux = (x1 - x0) / L, uy = (y1 - y0) / L, nx = -uy, ny = ux;
+  const at = (t, o, f) => `${f2(x0 + (x1 - x0) * t + nx * o + ux * f)} ${f2(y0 + (y1 - y0) * t + ny * o + uy * f)}`;
+  return `M${at(0, hw, 0)} L${at(1, hw, -1.4)} ` + [[0.7, 0.5], [0.35, -0.5], [0, 0.9], [-0.35, -0.5], [-0.7, 0.5], [-1, -1.4]].map(([o, f]) => `L${at(1, o * hw * 1.2, f)}`).join(' ') + ` L${at(0, -hw, 0)}Z`;
+}
+// the scales of a toe (M x y Q cx cy x y, or M x y L x y), from 32 px: two lines across it, h each side
+function tticks(d, h) {
+  const v = d.match(/-?\d*\.?\d+/g).map(Number), q = v.length === 6;
+  const pt = t => q ? [0, 1].map(i => (1 - t) ** 2 * v[i] + 2 * (1 - t) * t * v[2 + i] + t * t * v[4 + i]) : [0, 1].map(i => v[i] + (v[2 + i] - v[i]) * t);
+  const tan = t => q ? [0, 1].map(i => 2 * (1 - t) * (v[2 + i] - v[i]) + 2 * t * (v[4 + i] - v[2 + i])) : [v[2] - v[0], v[3] - v[1]];
+  return [0.6].map(t => { const [x, y] = pt(t), [tx, ty] = tan(t), L = Math.hypot(tx, ty), nx = -ty / L * h, ny = tx / L * h; return `M${f2(x + nx)} ${f2(y + ny)} L${f2(x - nx)} ${f2(y - ny)}`; }).join(' ');
+}
+// stroke width at n px (px for the large ones, drawn on the 32 grid)
+const TW = g => g.n < 22 ? 1.5 : g.n < 32 ? 2 : (g.px || 32) >= 256 ? 0.8 : (g.px || 32) >= 96 ? 1.1 : 1.75;
+const tline = (ink, w, ds, cap) => `<g fill="none" stroke="${ink}" stroke-width="${w}" stroke-linecap="${cap || 'round'}" stroke-linejoin="round">${ds.map(d => `<path d="${d}"/>`).join('')}</g>`;
+// a T at n px: the envelope behind, the foot in front, the envelope's line cut back around the foot. Below 32 px a
+// toe is a line; from 32 px it is a tube TOE units wide, outlined, with its scales
+const TOE = 1.5;
+function tmark(g, T) {
+  const n = g.n, ink = g.ink || HL, w = TW(g), s = n / 16, full = n >= 32, P = d => tpath(n, d);
+  const F = T.foot(full), toes = F.toes.map(P), lines = F.lines.map(P), claws = F.claws.map(P), env = T.env.map(P);
+  const tw = full ? TOE * s : w, gap = w * 0.6, id = 'tk' + (++mkid), ti = 'ti' + mkid;
+  const ko = tline('#000', w + 2 * gap, lines) + tline('#000', tw + 2 * gap, toes)
+    + `<g fill="#000" stroke="#000" stroke-width="${2 * gap}" stroke-linejoin="round">${claws.map(d => `<path d="${d}"/>`).join('')}</g>`;
+  const hollow = full && tw - 2 * w > 0.6, area = (F.area || []).map(P);
+  const under = area.map(d => `<path d="${d}" fill="#000" stroke="#000" stroke-width="${2 * gap}" stroke-linejoin="round"/>`).join('');
+  const toeArt = hollow
+    ? `<defs><mask id="${ti}" maskUnits="userSpaceOnUse" x="0" y="0" width="${n}" height="${n}"><rect width="${n}" height="${n}" fill="#fff"/>${tline('#000', tw - 2 * w, toes, 'butt')}${under}</mask></defs><g mask="url(#${ti})">${tline(ink, tw, toes)}${tline(ink, w * 0.8, F.toes.map(d => P(tticks(d, TOE / 2 - 0.1))))}</g>`
+    : tline(ink, tw, toes);
+  return `<defs><mask id="${id}" maskUnits="userSpaceOnUse" x="0" y="0" width="${n}" height="${n}"><rect width="${n}" height="${n}" fill="#fff"/>${ko}</mask></defs>`
+    + `<g mask="url(#${id})">${tline(ink, w, env)}</g>` + toeArt + tline(ink, w, lines)
+    + `<g fill="${ink}" stroke="${ink}" stroke-width="${w * 0.3}" stroke-linejoin="round">${claws.map(d => `<path d="${d}"/>`).join('')}</g>`;
+}
+const TS = {
+  // T1: one foot from the side, coming down from the left, the envelope gripped by its top edge as a catch: two
+  // toes in front (the second from 32 px), one behind
+  t1: {
+    env: ['M1.5 8 L14.5 8 L14.5 14.5 L1.5 14.5 Z', 'M1.5 8 L8 11.8 L14.5 8'],
+    foot: full => ({
+      toes: ['M5.4 4.6 Q8.4 4.7 10.2 5.9', 'M5.2 4.8 Q4 5.3 3.5 6.3'].concat(full ? ['M5.6 5 Q7.4 5.7 7.9 6.7'] : []),
+      lines: [full ? leg(2, -0.8, 5.6, 4.7, 1.5) : 'M2.6 0 L5.6 4.4'], area: full ? [legA(2, -0.8, 5.6, 4.7, 1.5)] : [],
+      claws: [claw(10.3, 6, 45, 3.1, 90, 1.5), claw(3.4, 6.4, 130, 2.9, -90, 1.4)].concat(full ? [claw(7.95, 6.8, 75, 2.2, 70, 1.1)] : []),
+    }),
+  },
+  // T2: two feet, the envelope held by its top edge on each side, flown in
+  t2: {
+    env: ['M1.5 8.5 L14.5 8.5 L14.5 14.5 L1.5 14.5 Z', 'M1.5 8.5 L8 12.1 L14.5 8.5'],
+    foot: full => {
+      const toes = ['M3.8 5.5 Q2.9 5.8 2.4 6.8', 'M4.6 5.5 Q5.6 5.7 6.2 6.7'];
+      const c = [[2.35, 6.9, 115, 2.7, -90, 1.35], [6.25, 6.8, 65, 2.7, 90, 1.35]];
+      return {
+        toes: toes.concat(toes.map(tmir)),
+        lines: full ? [leg(1.7, -0.8, 4.1, 5.2, 1.3), tmir(leg(1.7, -0.8, 4.1, 5.2, 1.3))] : ['M2.2 0 L4 4.8', tmir('M2.2 0 L4 4.8')],
+        area: full ? [legA(1.7, -0.8, 4.1, 5.2, 1.3), tmir(legA(1.7, -0.8, 4.1, 5.2, 1.3))] : [],
+        claws: c.map(a => claw(...a)).concat(c.map(a => mclaw(...a))),
+      };
+    },
+  },
+  // T3: the fewest lines: the envelope, and on its top right corner three talons closing, under a short leg
+  t3: {
+    env: ['M1.5 6 L12 6 L12 14.5 L1.5 14.5 Z', 'M1.5 6 L6.75 10 L12 6'],
+    foot: full => ({
+      toes: ['M12.8 3.6 Q11.2 3.7 10.2 4.8', 'M13.6 3.9 Q14.4 4.9 14.3 6.3', 'M13.1 3.9 L12.7 4.9'],
+      lines: [full ? leg(16.6, -0.8, 13.4, 3.3, 1.4) : 'M15.6 0.2 L13.4 3'], area: full ? [legA(16.6, -0.8, 13.4, 3.3, 1.4)] : [],
+      claws: [claw(10.1, 4.9, 115, 2.9, -90, 1.4), claw(14.3, 6.4, 95, 2.9, 90, 1.4), claw(12.65, 5, 110, 2.2, 40, 1.1)],
+    }),
+  },
+  // T4: the open flap is the foot: the leg comes down to its peak, the flap's two edges are two toes whose talons
+  // hook the envelope's top corners, the middle toe rests on its edge
+  t4: {
+    env: ['M2.5 8.5 L13.5 8.5 L13.5 14.5 L2.5 14.5 Z', 'M2.5 8.5 L8 12 L13.5 8.5'],
+    foot: full => ({
+      toes: ['M7.4 3.8 L3.2 7.9', tmir('M7.4 3.8 L3.2 7.9'), 'M8 3.9 L8 6.2'],
+      lines: [full ? leg(8, -0.8, 8, 3.7, 1.4) : 'M8 0 L8 3.2'], area: full ? [legA(8, -0.8, 8, 3.7, 1.4)] : [],
+      claws: [claw(3, 8.1, 135, 3, -95, 1.5), mclaw(3, 8.1, 135, 3, -95, 1.5), claw(8, 6.3, 90, 2, 30, 1)],
+    }),
+  },
+};
+Object.assign(MARKS, {
+  t1: {
+    name: 'T1 · La prise', dot: 'tr',
+    say: 'De profil, comme un rapace emporte sa proie : la jambe emplumée descend de la gauche, un doigt passe devant le bord de l\'enveloppe, un derrière, et leurs serres se referment dessus. À partir de 32 px, le second doigt de devant, les plumes de la jambe et les écailles des doigts.',
+    px: g => tmark(g, TS.t1),
+  },
+  t2: {
+    name: 'T2 · L\'arrivée', dot: 'br',
+    say: 'Deux pattes tiennent l\'enveloppe par son bord, de chaque côté, comme si la chouette l\'apportait en vol : le courrier arrive. Chaque patte, un doigt devant et un derrière, deux serres. À partir de 32 px, les plumes des jambes et les écailles.',
+    px: g => tmark(g, TS.t2),
+  },
+  t3: {
+    name: 'T3 · Le coin', dot: 'br',
+    say: 'Le moins de traits : l\'enveloppe, et sur son coin en haut à droite trois serres qui se referment, sous une jambe courte. Une serre sur le dessus, une sur le côté, une au coin.',
+    px: g => tmark(g, TS.t3),
+  },
+  t4: {
+    name: 'T4 · La patte-rabat', dot: 'br',
+    say: 'Le rabat ouvert de l\'enveloppe est la patte : la jambe descend jusqu\'à sa pointe, ses deux bords sont deux doigts, et leurs serres crochent les deux coins du haut de l\'enveloppe. Une seule figure, l\'enveloppe et la patte partagent leurs lignes. Le doigt du milieu pose sa serre sur le bord. À partir de 32 px, les plumes de la jambe, les écailles des doigts.',
+    px: g => tmark(g, TS.t4),
+  },
+  o5: {
+    name: 'La chouette du mainteneur', dot: 'br',
+    say: 'Son dessin, vectorisé. 32, 24 et 22 px : la tuile, la tête, les deux sourcils, les grands yeux (disque crème, anneau ambre, pupille, reflet), le bec, le plastron et les ailes en deux tons ; sans les petites touffes ni les marques du plastron. 16 px : la tête qui remplit la tuile, les sourcils, les yeux sans reflet, le bec. Le point en bas à droite, sur l\'aile, jamais sur les yeux.',
+    px: g => o5px(g),
+  },
+});
+// #82, decided: the maintainer's owl (mockups/icons/owl.svg), vectorised; each small size drawn on its own grid
+// (mockups/icons/owl-N.svg); above 32 px the big one; between sizes the nearest drawing, scaled
+const OWL5 = {"16": "<defs><clipPath id=\"O5_16-t\"><rect width=\"16\" height=\"16\" rx=\"3.5\"/></clipPath></defs><rect width=\"16\" height=\"16\" rx=\"3.5\" fill=\"#0e1e47\"/><g clip-path=\"url(#O5_16-t)\"><path d=\"M 8 1.5 C 12.5 1.5 15.5 4 15.5 8.5 L 15.5 16 L 8 16 Z M 8 1.5 C 3.5 1.5 0.5 4 0.5 8.5 L 0.5 16 L 8 16 Z\" fill=\"#80391c\"/><circle cx=\"4.5\" cy=\"7.5\" r=\"3.5\" fill=\"#fbf0dd\"/><circle cx=\"11.5\" cy=\"7.5\" r=\"3.5\" fill=\"#fbf0dd\"/><circle cx=\"4.5\" cy=\"7.5\" r=\"2.5\" fill=\"#fbaa18\"/><circle cx=\"11.5\" cy=\"7.5\" r=\"2.5\" fill=\"#fbaa18\"/><circle cx=\"4.5\" cy=\"7.5\" r=\"1.5\" fill=\"#10162d\"/><circle cx=\"11.5\" cy=\"7.5\" r=\"1.5\" fill=\"#10162d\"/><path d=\"M 0.5 0.5 C 3 1.5 6.5 2 8 5.5 L 8 7 C 6.5 4.8 4 4 1.5 3.5 C 1 2.5 0.6 1.5 0.5 0.5 Z M 15.5 0.5 C 13 1.5 9.5 2 8 5.5 L 8 7 C 9.5 4.8 12 4 14.5 3.5 C 15 2.5 15.4 1.5 15.5 0.5 Z\" fill=\"#be622b\"/><path d=\"M 8 9.5 L 9 11 L 8 13 Z M 8 9.5 L 7 11 L 8 13 Z\" fill=\"#f59104\"/></g>", "22": "<defs><clipPath id=\"O5_22-t\"><rect width=\"22\" height=\"20\"/></clipPath><clipPath id=\"O5_22-l\"><path d=\"M 5.38 12.15 C 6.5 13.5 7.02 15.12 6.95 16.74 C 6.88 18.72 5.75 20.88 3.72 22.95 L 0.5 22.95 L 0.5 12.15 Z\"/></clipPath><clipPath id=\"O5_22-r\"><path d=\"M 16.62 12.15 C 15.5 13.5 14.98 15.12 15.05 16.74 C 15.12 18.72 16.25 20.88 18.28 22.95 L 21.5 22.95 L 21.5 12.15 Z\"/></clipPath></defs><rect width=\"22\" height=\"22\" rx=\"5\" fill=\"#0e1e47\"/><g clip-path=\"url(#O5_22-t)\"><path d=\"M 11 2.5 C 17 2.5 20.5 5.5 20.5 11 L 20.5 22 L 11 22 Z M 11 2.5 C 5 2.5 1.5 5.5 1.5 11 L 1.5 22 L 11 22 Z\" fill=\"#80391c\"/><path d=\"M 11 16.5 C 10 15 8.5 14.5 7 14.5 L 3 15 L 3 22 L 11 22 Z M 11 16.5 C 12 15 13.5 14.5 15 14.5 L 19 15 L 19 22 L 11 22 Z\" fill=\"#fbf0dd\"/><circle cx=\"6.5\" cy=\"9.5\" r=\"4.5\" fill=\"#fbf0dd\"/><circle cx=\"15.5\" cy=\"9.5\" r=\"4.5\" fill=\"#fbf0dd\"/><g fill=\"#b05726\"><ellipse cx=\"5\" cy=\"18\" rx=\"3\" ry=\"4.5\"/><ellipse cx=\"17\" cy=\"18\" rx=\"3\" ry=\"4.5\"/></g><g fill=\"#622718\"><g clip-path=\"url(#O5_22-l)\"><ellipse cx=\"5\" cy=\"18\" rx=\"3\" ry=\"4.5\"/></g><g clip-path=\"url(#O5_22-r)\"><ellipse cx=\"17\" cy=\"18\" rx=\"3\" ry=\"4.5\"/></g></g><circle cx=\"6.5\" cy=\"9.5\" r=\"2.5\" fill=\"#fbaa18\"/><circle cx=\"15.5\" cy=\"9.5\" r=\"2.5\" fill=\"#fbaa18\"/><circle cx=\"6.5\" cy=\"9.5\" r=\"1.5\" fill=\"#10162d\"/><circle cx=\"15.5\" cy=\"9.5\" r=\"1.5\" fill=\"#10162d\"/><rect x=\"7\" y=\"8\" width=\"1\" height=\"1\" fill=\"#fefdfc\"/><rect x=\"16\" y=\"8\" width=\"1\" height=\"1\" fill=\"#fefdfc\"/><path d=\"M 2 1.5 C 5 3 9 3 11 8 L 11 9.5 C 9.5 7 7.5 5 3.5 4 C 2.7 3.4 2.2 2.5 2 1.5 Z M 20 1.5 C 17 3 13 3 11 8 L 11 9.5 C 12.5 7 14.5 5 18.5 4 C 19.3 3.4 19.8 2.5 20 1.5 Z\" fill=\"#be622b\"/><path d=\"M 11 11.5 L 12.5 13.5 L 11 16 Z M 11 11.5 L 9.5 13.5 L 11 16 Z\" fill=\"#f59104\"/></g>", "24": "<defs><clipPath id=\"O5_24-t\"><rect width=\"24\" height=\"22\"/></clipPath><clipPath id=\"O5_24-l\"><path d=\"M 5.94 13 C 7.25 14.5 7.86 16.3 7.77 18.1 C 7.69 20.3 6.38 22.7 4.01 25 L 0.25 25 L 0.25 13 Z\"/></clipPath><clipPath id=\"O5_24-r\"><path d=\"M 18.06 13 C 16.75 14.5 16.14 16.3 16.23 18.1 C 16.31 20.3 17.62 22.7 19.99 25 L 23.75 25 L 23.75 13 Z\"/></clipPath></defs><rect width=\"24\" height=\"24\" rx=\"5.5\" fill=\"#0e1e47\"/><g clip-path=\"url(#O5_24-t)\"><path d=\"M 12 3 C 18.5 3 22.5 6 22.5 12 L 22.5 24 L 12 24 Z M 12 3 C 5.5 3 1.5 6 1.5 12 L 1.5 24 L 12 24 Z\" fill=\"#80391c\"/><path d=\"M 12 17.5 C 11 16 9.5 15.5 8 15.5 L 3.5 16 L 3.5 24 L 12 24 Z M 12 17.5 C 13 16 14.5 15.5 16 15.5 L 20.5 16 L 20.5 24 L 12 24 Z\" fill=\"#fbf0dd\"/><circle cx=\"7.5\" cy=\"10.5\" r=\"4.5\" fill=\"#fbf0dd\"/><circle cx=\"16.5\" cy=\"10.5\" r=\"4.5\" fill=\"#fbf0dd\"/><g fill=\"#b05726\"><ellipse cx=\"5.5\" cy=\"19.5\" rx=\"3.5\" ry=\"5\"/><ellipse cx=\"18.5\" cy=\"19.5\" rx=\"3.5\" ry=\"5\"/></g><g fill=\"#622718\"><g clip-path=\"url(#O5_24-l)\"><ellipse cx=\"5.5\" cy=\"19.5\" rx=\"3.5\" ry=\"5\"/></g><g clip-path=\"url(#O5_24-r)\"><ellipse cx=\"18.5\" cy=\"19.5\" rx=\"3.5\" ry=\"5\"/></g></g><circle cx=\"7.5\" cy=\"10.5\" r=\"2.5\" fill=\"#fbaa18\"/><circle cx=\"16.5\" cy=\"10.5\" r=\"2.5\" fill=\"#fbaa18\"/><circle cx=\"7.5\" cy=\"10.5\" r=\"1.5\" fill=\"#10162d\"/><circle cx=\"16.5\" cy=\"10.5\" r=\"1.5\" fill=\"#10162d\"/><rect x=\"8\" y=\"9\" width=\"1\" height=\"1\" fill=\"#fefdfc\"/><rect x=\"17\" y=\"9\" width=\"1\" height=\"1\" fill=\"#fefdfc\"/><path d=\"M 2.5 2 C 6 3.5 10 3.5 12 9 L 12 10.5 C 10.5 8 8.5 6 4 4.5 C 3.2 3.9 2.7 3 2.5 2 Z M 21.5 2 C 18 3.5 14 3.5 12 9 L 12 10.5 C 13.5 8 15.5 6 20 4.5 C 20.8 3.9 21.3 3 21.5 2 Z\" fill=\"#be622b\"/><path d=\"M 12 12.5 L 13.5 14.5 L 12 17 Z M 12 12.5 L 10.5 14.5 L 12 17 Z\" fill=\"#f59104\"/></g>", "32": "<defs><clipPath id=\"O5_32-t\"><rect width=\"32\" height=\"29\"/></clipPath><clipPath id=\"O5_32-l\"><path d=\"M 8.5 17.5 C 10 19 10.7 20.8 10.6 22.6 C 10.5 24.8 9 27.2 6.3 29.5 L 2 29.5 L 2 17.5 Z\"/></clipPath><clipPath id=\"O5_32-r\"><path d=\"M 23.5 17.5 C 22 19 21.3 20.8 21.4 22.6 C 21.5 24.8 23 27.2 25.7 29.5 L 30 29.5 L 30 17.5 Z\"/></clipPath></defs><rect width=\"32\" height=\"32\" rx=\"7\" fill=\"#0e1e47\"/><g clip-path=\"url(#O5_32-t)\"><path d=\"M 16 4.5 C 22.5 4.5 27.5 8 27.5 15.5 L 27.5 32 L 16 32 Z M 16 4.5 C 9.5 4.5 4.5 8 4.5 15.5 L 4.5 32 L 16 32 Z\" fill=\"#80391c\"/><path d=\"M 16 20.5 C 15.3 19.5 14.5 19 13.5 19 C 11 19 9 19.8 7 20.5 L 7 32 L 16 32 Z M 16 20.5 C 16.7 19.5 17.5 19 18.5 19 C 21 19 23 19.8 25 20.5 L 25 32 L 16 32 Z\" fill=\"#fbf0dd\"/><circle cx=\"11\" cy=\"13\" r=\"5\" fill=\"#fbf0dd\"/><circle cx=\"21\" cy=\"13\" r=\"5\" fill=\"#fbf0dd\"/><g fill=\"#b05726\"><ellipse cx=\"8\" cy=\"24\" rx=\"4\" ry=\"5\"/><ellipse cx=\"24\" cy=\"24\" rx=\"4\" ry=\"5\"/></g><g fill=\"#622718\"><g clip-path=\"url(#O5_32-l)\"><ellipse cx=\"8\" cy=\"24\" rx=\"4\" ry=\"5\"/></g><g clip-path=\"url(#O5_32-r)\"><ellipse cx=\"24\" cy=\"24\" rx=\"4\" ry=\"5\"/></g></g><circle cx=\"11\" cy=\"13\" r=\"3\" fill=\"#fbaa18\"/><circle cx=\"21\" cy=\"13\" r=\"3\" fill=\"#fbaa18\"/><circle cx=\"11\" cy=\"13\" r=\"2\" fill=\"#10162d\"/><circle cx=\"21\" cy=\"13\" r=\"2\" fill=\"#10162d\"/><rect x=\"12\" y=\"11\" width=\"1\" height=\"1\" fill=\"#fefdfc\"/><rect x=\"22\" y=\"11\" width=\"1\" height=\"1\" fill=\"#fefdfc\"/><path d=\"M 4 3.5 C 7 5 11 5.5 13 6.5 C 14.5 7.5 15.5 9 16 11.5 L 16 13 C 15 10.5 13.5 9 11 8.2 C 9 7.8 7 7.5 5.5 6.5 C 4.6 5.8 4.2 4.8 4 3.5 Z M 28 3.5 C 25 5 21 5.5 19 6.5 C 17.5 7.5 16.5 9 16 11.5 L 16 13 C 17 10.5 18.5 9 21 8.2 C 23 7.8 25 7.5 26.5 6.5 C 27.4 5.8 27.8 4.8 28 3.5 Z\" fill=\"#be622b\"/><path d=\"M 16 14 C 16.6 14.8 17.3 15.6 17.5 16.5 C 17.1 17.6 16.6 18.6 16 19.5 Z M 16 14 C 15.4 14.8 14.7 15.6 14.5 16.5 C 14.9 17.6 15.4 18.6 16 19.5 Z\" fill=\"#f59104\"/></g>", "big": "<defs><clipPath id=\"O5b-body\"><rect x=\"0\" y=\"0\" width=\"1254\" height=\"1105.5\"/></clipPath><clipPath id=\"O5b-darkL\"><path d=\"M 350 700 C 405 755 428 820 424 885 C 420 965 360 1060 262 1125 L 100 1125 L 100 690 Z \"/></clipPath><clipPath id=\"O5b-darkR\"><path d=\"M 903 700 C 848 755 825 820 829 885 C 833 965 893 1060 991 1125 L 1153 1125 L 1153 690 Z \"/></clipPath></defs><rect x=\"23\" y=\"30\" width=\"1208\" height=\"1197\" rx=\"272\" fill=\"#0e1e47\"/><g clip-path=\"url(#O5b-body)\"><g fill=\"#924420\"><path d=\"M 199 286 C 240 300 290 312 340 326 L 345 420 C 300 395 262 377 244 362 C 222 344 207 318 199 286 Z \"/><path d=\"M 1054 286 C 1013 300 963 312 913 326 L 908 420 C 953 395 991 377 1009 362 C 1031 344 1046 318 1054 286 Z \"/></g><path d=\"M 626.5 210 C 882.7 210 1053.5 372 1053.5 615 C 1053.5 837.8 861.4 1020 626.5 1020 C 391.6 1020 199.5 837.8 199.5 615 C 199.5 372 370.3 210 626.5 210 Z \" fill=\"#80391c\"/><path d=\"M 626.5 792 C 612 772 586 752 545 748 C 480 748 380 775 290 800 L 290 1110 L 626.5 1110 Z  M 626.5 792 C 641 772 667 752 708 748 C 773 748 873 775 963 800 L 963 1110 L 626.5 1110 Z \" fill=\"#fbf0dd\"/><circle cx=\"446\" cy=\"540\" r=\"194\" fill=\"#fbf0dd\"/><circle cx=\"807\" cy=\"540\" r=\"194\" fill=\"#fbf0dd\"/><circle cx=\"447.5\" cy=\"535\" r=\"109\" fill=\"#fbaa18\"/><circle cx=\"455.5\" cy=\"537\" r=\"79\" fill=\"#10162d\"/><circle cx=\"477\" cy=\"509\" r=\"27\" fill=\"#fefdfc\"/><circle cx=\"805.5\" cy=\"535\" r=\"109\" fill=\"#fbaa18\"/><circle cx=\"797.5\" cy=\"537\" r=\"79\" fill=\"#10162d\"/><circle cx=\"776\" cy=\"509\" r=\"27\" fill=\"#fefdfc\"/><g fill=\"#be622b\"><path d=\"M 185 173 C 255 222 330 240 420 256 C 500 272 590 318 626.5 466 L 626.5 530 C 622 470 600 410 550 385 C 520 362 480 350 430 338 C 380 330 330 332 280 311 C 235 298 198 252 185 173 Z \"/><path d=\"M 1068 173 C 998 222 923 240 833 256 C 753 272 663 318 626.5 466 L 626.5 530 C 631 470 653 410 703 385 C 733 362 773 350 823 338 C 873 330 923 332 973 311 C 1018 298 1055 252 1068 173 Z \"/></g><path d=\"M 626.5 568 C 610 585 580 625 573 653 C 578 690 602 727 626.5 753 Z  M 626.5 568 C 643 585 673 625 680 653 C 675 690 651 727 626.5 753 Z \" fill=\"#f59104\"/><g fill=\"#e1bc94\"><path transform=\"rotate(-6 540.5 901)\" d=\"M 540.5 852 C 561.8 874 561.8 928 540.5 950 C 519.2 928 519.2 874 540.5 852 Z\"/><path transform=\"rotate(0 626.5 895)\" d=\"M 626.5 839 C 649.1 864.2 649.1 925.8 626.5 951 C 603.9 925.8 603.9 864.2 626.5 839 Z\"/><path transform=\"rotate(6 712.5 901)\" d=\"M 712.5 852 C 733.8 874 733.8 928 712.5 950 C 691.2 928 691.2 874 712.5 852 Z\"/></g><g fill=\"#b05726\"><ellipse cx=\"315.6\" cy=\"923.9\" rx=\"189.6\" ry=\"152.8\" transform=\"rotate(-89.9 315.6 923.9)\"/><g transform=\"matrix(-1 0 0 1 1253 0)\"><ellipse cx=\"315.6\" cy=\"923.9\" rx=\"189.6\" ry=\"152.8\" transform=\"rotate(-89.9 315.6 923.9)\"/></g></g><g fill=\"#622718\"><g clip-path=\"url(#O5b-darkL)\"><ellipse cx=\"315.6\" cy=\"923.9\" rx=\"189.6\" ry=\"152.8\" transform=\"rotate(-89.9 315.6 923.9)\"/></g><g clip-path=\"url(#O5b-darkR)\"><g transform=\"matrix(-1 0 0 1 1253 0)\"><ellipse cx=\"315.6\" cy=\"923.9\" rx=\"189.6\" ry=\"152.8\" transform=\"rotate(-89.9 315.6 923.9)\"/></g></g></g></g>"};
+MARKS.o5.big = OWL5.big;
+function o5px(g) {
+  const n = g.n;
+  if (n === 32 && g.px >= 48) return `<g transform="scale(${n / 1254})">${OWL5.big}</g>`;
+  const k = [16, 22, 24, 32].reduce((a, b) => Math.abs(b - n) < Math.abs(a - n) ? b : a);
+  return k === n ? OWL5[k] : `<g transform="scale(${n / k})">${OWL5[k]}</g>`;
+}
+// a size's grid: n, its scale, half-pixel snapping and the helpers the dot uses
+function egrid(n) {
+  const s = n / 16, h = v => Math.round(v * 2) / 2;
+  const R = r => Math.max(1, h(r * s));
+  const at = (c, r) => Math.round(c * s - r) + r;
+  const W = w => Math.max(w, h(w * s));
+  const P = pts => pts.map(([x, y]) => `${h(x * s)} ${h(y * s)}`).join(' ');
+  const circ = (x, y, r, f, st, w) => `<circle cx="${x}" cy="${y}" r="${r - (st ? w / 2 : 0)}" fill="${f}"${st ? ` stroke="${st}" stroke-width="${w}"` : ''}/>`;
+  const disc = (cx, cy, r, f, st, w) => { const rr = R(r); return circ(at(cx, rr), at(cy, rr), rr, f, st, st ? W(w) : 0); };
+  // an eye: its disc snapped, its iris and pupil concentric; o.x2 draws its twin mirrored after snapping
+  const eye = (cx, cy, r, o = {}) => {
+    const rr = R(r), x = at(cx, rr), y = at(cy, rr), one = X => (o.halo ? circ(X, y, rr + W(o.halo), PALE) : '') + circ(X, y, rr, o.fill || '#FFFFFF', o.ring, o.ring ? Math.min(W(o.rw || 1.5), o.rmax || 9) : 0)
+      + (o.iris ? circ(X, y, R(o.iris), AMBER) : '') + (o.pup ? circ(X, y + (o.dy ? h(o.dy * s) : 0), R(o.pup), INK) : '');
+    return one(x) + (o.x2 === false ? '' : one(n - x));
+  };
+  const poly = (pts, f, st, w) => `<path d="M${P(pts)}Z" fill="${f}"${st ? ` stroke="${st}" stroke-width="${W(w)}" stroke-linejoin="round"` : ''}/>`;
+  // the beak: two units wide, three and a half tall, its point down; gold, so it reads on a dark bar as on a light
+  // one; from 22 px a one-pixel rim of dark gold
+  const beak = y => `<path d="M${P([[7, y], [9, y], [8, y + 3.5]])}Z" fill="${AMBER}"${n >= 22 ? ' stroke="#8F5E0A" stroke-width="1" stroke-linejoin="round"' : ''}/>`;
+  return { n, s, h, R, at, W, P, circ, disc, eye, poly, beak };
+}
+// an E mark at n px, on its own grid; above 32 the 32 drawing scaled; the dot cut out of its corner with a clear ring
+function eSVG(v, px, dot, bg, n0) {
+  const M = MARKS[v], n = n0 || Math.min(px, 32), g = egrid(n), id = 'em' + (++mkid);
+  g.ink = hink(bg); g.px = px;
+  let body = M.px(g);
+  if (dot) {
+    const r = g.R(2.5), gap = g.W(1), c = M.dot === 'tr' ? [n - r, r] : [n - r, n - r];
+    body = `<defs><mask id="${id}"><rect width="${n}" height="${n}" fill="#fff"/><circle cx="${c[0]}" cy="${c[1]}" r="${r + gap}" fill="#000"/></mask></defs><g mask="url(#${id})">${body}</g>`
+      + `<circle cx="${c[0]}" cy="${c[1]}" r="${r - .5}" fill="${DOTS[dot][0]}" stroke="${DOTS[dot][1]}" stroke-width="1"/>`;
+  }
+  return `<svg class="owlmk" xmlns="http://www.w3.org/2000/svg" width="${px}" height="${px}" viewBox="0 0 ${n} ${n}" shape-rendering="geometricPrecision" aria-hidden="true">${body}</svg>`;
+}
+
+
+sc(45, 'Rien n\'attend', '#159, décidé : la boîte est vide (tout est rangé, à plus tard ou à la corbeille) ; à la place de la liste, la chouette dort sur sa branche, sous la lune, sans un mot à lire. Quand la boîte se vide sous tes yeux, elle se pose et les z montent, deux secondes, puis plus rien ne bouge ; avec le mouvement réduit, elle est immobile d\'emblée. La boîte de réception seulement : les autres listes vides gardent leur ligne. Un lecteur d\'écran entend « Boîte vide ».',
+  () => { S.acct = 'work'; S.folder = 'inbox'; hide(S.convs.filter(c => c.acct === 'work').map(c => c.id)); S.sel = null; S.e11 = 'sleep'; S.e11go = false; },
+  [['La boîte se vide', () => { S.e11go = false; renderAll(); requestAnimationFrame(() => { S.e11go = !RM; renderAll(); }); }],
+   ['En clair', () => setTheme('light')], ['En sombre', () => setTheme('dark')], ['Mouvement réduit', () => setRM(true)]]);
+sc(46, 'Un mot, une ligne', '#201. Dans le lecteur, comme dans un navigateur : un double clic prend le mot, un triple clic le paragraphe (une ligne d\'une liste, une cellule). La sélection est de la couleur du compte ; elle va dans la sélection primaire de Linux tout de suite (un clic du milieu la colle ailleurs), et dans le presse-papiers à Ctrl+C. Maj+clic étend ce qui est pris, mot par mot après un double clic.',
+  () => { S.acct = 'work'; openConv('w1', { keep: true }); },
+  [['Double clic : un mot', () => select11('word')], ['Triple clic : le paragraphe', () => select11('para')]]);
+sc(47, 'Ouvrir sur le mail à lire', '#202. Une longue conversation : les mails déjà lus sont repliés, et la page s\'ouvre directement en haut du premier mail non lu, sous la tête du lecteur, sans défiler sous tes yeux. Tout lu : sur le dernier. Ouverte d\'une notification ou d\'une recherche : sur ce mail-là. Une fois que tu as fait défiler, plus rien ne bouge la page : une réponse qui arrive s\'ajoute en bas.',
+  () => { S.acct = 'work'; long11(); openConv('w1', { keep: true }); reach11('read'); },
+  [['L\'ouvrir', () => { openConv('w1', { keep: true }); renderAll(); reach11('read'); }], ['Remonter aux repliés', () => reach11('top')]]);
+sc(48, 'L\'historique replié', '#203. Dans le lecteur, chaque réponse reçue montre ses quelques lignes et sa signature ; sous elles, les messages plus anciens qu\'elle cite tiennent en une ligne : combien, depuis qui, quand. Un clic les déplie tels qu\'ils ont été envoyés (les lignes « Le … a écrit : », les citations imbriquées), un autre les replie. Repérés en HTML (Gmail, Outlook, Apple Mail) comme en texte (les lignes qui commencent par >) ; un mail transféré reste entier : c\'est son contenu.',
+  () => { S.acct = 'work'; long11(); S.toRead11 = null; S.hist11 = new Set(); S.openMsgs.add('w1:7'); openConv('w1', { keep: true }); reach11('hist'); },
+  [['Déplier l\'historique', () => { S.hist11.add('w1:8'); renderAll(); reveal('.msg:last-child .hist11'); }], ['Le replier', () => { S.hist11.delete('w1:8'); renderAll(); reach11('hist'); }]]);
+sc(49, 'La chouette, en petit', '#82, décidé : la chouette choisie par le mainteneur, vectorisée. Chaque taille (16, 22, 24, 32 px) dessinée sur sa propre grille, sur une barre sombre, une claire et une colorée, sans point puis avec le point bleu (du nouveau), rouge (important) ou ambre (à reconnecter), en bas à droite ; 16 et 22 px grossis quatre fois ; la grande, à 96 et 256 ; puis dans la tête de la fenêtre, une bulle et le lanceur. La vue « Au Sprint 11 » la porte partout.',
+  () => { S.acct = 'work'; OWLP = true; requestAnimationFrame(renderOwlPage); },
+  [['Les comparer', () => { OWLP = true; renderOwlPage(); }], ['Fermer, voir la barre', () => { OWLP = false; renderOwlPage(); }]]);
 
 // ================= clicks =================
 const ACT = {
@@ -4253,13 +4660,16 @@ S = null;
 document.getElementById('win').addEventListener('pointerdown', () => { if (S) courrierSeen(); });
 // A link opens a scenario in a view and a theme, and plays some of its steps: #s=12&v=s7&t=light&do=2,3
 // (&shot: a screenshot's resize keeps the popover open)
+// Sprint 11 (#203): a mail's history line folds and unfolds it, in the reader.
+ACT.hist11 = t => { const k = t.dataset.k; if (!S.hist11) S.hist11 = new Set(); if (S.hist11.has(k)) S.hist11.delete(k); else S.hist11.add(k); renderAll(); };
+
 const LH = new URLSearchParams(location.hash.slice(1));
 if (SC[+LH.get('s')]) start = +LH.get('s');
 // Sprint 9: &rm sets the desktop's reduced motion (S39), &desk shows the desktop alone (the mockup's own controls
 // hidden), so a screenshot holds the whole window
 if (LH.has('desk')) document.body.classList.add('deskonly');
 choose(SC[start] ? start : 1);
-if (['s5', 's6', 's7', 's8', 's9', 's10', 'full'].includes(LH.get('v'))) setView(LH.get('v'));
+if (['s5', 's6', 's7', 's8', 's9', 's10', 's11', 'full'].includes(LH.get('v'))) setView(LH.get('v'));
 if (LH.has('rm')) setRM(true);
 if (LH.get('m') && MARKS[LH.get('m')]) { MARKV = LH.get('m'); renderAll(); }
 if (LH.get('p') === 'owl') { OWLP = true; renderOwlPage(); }

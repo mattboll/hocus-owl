@@ -722,12 +722,77 @@ impl fmt::Debug for AppPassword {
     }
 }
 
+/// What a `changed` event says moved: `rows` (a message added, removed,
+/// or moved between lists), `flags` (read, important, labels, set
+/// apart), `content` (bodies, attachments' texts, index entries only).
+/// Written as the list of those that did; a kind this program does not
+/// know counts as all of them.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Kinds {
+    pub rows: bool,
+    pub flags: bool,
+    pub content: bool,
+}
+
+impl Kinds {
+    pub fn all() -> Kinds {
+        Kinds {
+            rows: true,
+            flags: true,
+            content: true,
+        }
+    }
+
+    /// Only bodies, attachments' texts or index entries: no count, no
+    /// row, nothing a reader holds whole.
+    pub fn content_only(self) -> bool {
+        self.content && !self.rows && !self.flags
+    }
+}
+
+impl Serialize for Kinds {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let kinds: Vec<&str> = [
+            (self.rows, "rows"),
+            (self.flags, "flags"),
+            (self.content, "content"),
+        ]
+        .into_iter()
+        .filter_map(|(on, name)| on.then_some(name))
+        .collect();
+        kinds.serialize(serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for Kinds {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let named = Vec::<String>::deserialize(deserializer)?;
+        let mut kinds = Kinds::default();
+        for kind in named {
+            match kind.as_str() {
+                "rows" => kinds.rows = true,
+                "flags" => kinds.flags = true,
+                "content" => kinds.content = true,
+                _ => return Ok(Kinds::all()),
+            }
+        }
+        Ok(kinds)
+    }
+}
+
 /// What the background process pushes, between answers.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "event", rename_all = "snake_case")]
 pub enum Event {
-    /// A commit readers would see: the change feed is at `seq`.
-    Changed { account: AccountId, seq: i64 },
+    /// A commit readers would see: the change feed is at `seq`, and what
+    /// moved since the last one (smoothness.md, section 1.3). Without
+    /// `kinds`, from a background process before them: anything did.
+    Changed {
+        account: AccountId,
+        seq: i64,
+        #[serde(default = "Kinds::all")]
+        kinds: Kinds,
+    },
     /// The account's sync, when it changed: at most once a second, to
     /// the subscribers of the account.
     Sync {
@@ -747,6 +812,10 @@ pub enum Event {
         account: Option<AccountId>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         conversation: Option<ConversationId>,
+        /// The mail a notification told of: the page opens on it
+        /// (smoothness.md, section 5.2).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        message: Option<LocalId>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         activation_token: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]

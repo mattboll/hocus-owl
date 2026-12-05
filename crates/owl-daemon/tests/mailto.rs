@@ -51,6 +51,7 @@ async fn a_link_from_the_desktop_reaches_the_window_or_starts_it() {
         Some(Event::Show {
             account: None,
             conversation: None,
+            message: None,
             activation_token: None,
             sheet: None,
             place: None,

@@ -1,6 +1,20 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
-<rect x="1" y="1" width="126" height="126" rx="35" fill="#0E121C" stroke="#2A3142" stroke-width="2"/>
-<g transform="translate(24 24) scale(3.3333333)" fill="none" stroke="#D5DBE5" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-<path d="M5 4l3 3h8l3-3v9a7 7 0 0 1-14 0z"/><circle cx="9" cy="11" r="2.2"/><circle cx="15" cy="11" r="2.2"/><path d="M11 14.5l1 1.2 1-1.2"/>
-</g>
+<svg xmlns="http://www.w3.org/2000/svg" width="1254" height="1254" viewBox="0 0 1254 1254">
+  <title>Hocus Owl</title>
+  <defs>
+    <clipPath id="body"><rect x="0" y="0" width="1254" height="1105.5"/></clipPath>
+    <clipPath id="darkL"><path d="M 350 700 C 405 755 428 820 424 885 C 420 965 360 1060 262 1125 L 100 1125 L 100 690 Z "/></clipPath>
+    <clipPath id="darkR"><path d="M 903 700 C 848 755 825 820 829 885 C 833 965 893 1060 991 1125 L 1153 1125 L 1153 690 Z "/></clipPath>
+  </defs>
+  <rect x="23" y="30" width="1208" height="1197" rx="272" fill="#0e1e47"/>
+  <g clip-path="url(#body)">
+    <g fill="#924420"><path d="M 199 286 C 240 300 290 312 340 326 L 345 420 C 300 395 262 377 244 362 C 222 344 207 318 199 286 Z "/><path d="M 1054 286 C 1013 300 963 312 913 326 L 908 420 C 953 395 991 377 1009 362 C 1031 344 1046 318 1054 286 Z "/></g>
+    <path d="M 626.5 210 C 882.7 210 1053.5 372 1053.5 615 C 1053.5 837.8 861.4 1020 626.5 1020 C 391.6 1020 199.5 837.8 199.5 615 C 199.5 372 370.3 210 626.5 210 Z " fill="#80391c"/>
+    <path d="M 626.5 792 C 612 772 586 752 545 748 C 480 748 380 775 290 800 L 290 1110 L 626.5 1110 Z  M 626.5 792 C 641 772 667 752 708 748 C 773 748 873 775 963 800 L 963 1110 L 626.5 1110 Z " fill="#fbf0dd"/>
+    <circle cx="446" cy="540" r="194" fill="#fbf0dd"/><circle cx="807" cy="540" r="194" fill="#fbf0dd"/><circle cx="447.5" cy="535" r="109" fill="#fbaa18"/><circle cx="455.5" cy="537" r="79" fill="#10162d"/><circle cx="477" cy="509" r="27" fill="#fefdfc"/><circle cx="805.5" cy="535" r="109" fill="#fbaa18"/><circle cx="797.5" cy="537" r="79" fill="#10162d"/><circle cx="776" cy="509" r="27" fill="#fefdfc"/>
+    <g fill="#be622b"><path d="M 185 173 C 255 222 330 240 420 256 C 500 272 590 318 626.5 466 L 626.5 530 C 622 470 600 410 550 385 C 520 362 480 350 430 338 C 380 330 330 332 280 311 C 235 298 198 252 185 173 Z "/><path d="M 1068 173 C 998 222 923 240 833 256 C 753 272 663 318 626.5 466 L 626.5 530 C 631 470 653 410 703 385 C 733 362 773 350 823 338 C 873 330 923 332 973 311 C 1018 298 1055 252 1068 173 Z "/></g>
+    <path d="M 626.5 568 C 610 585 580 625 573 653 C 578 690 602 727 626.5 753 Z  M 626.5 568 C 643 585 673 625 680 653 C 675 690 651 727 626.5 753 Z " fill="#f59104"/>
+    <g fill="#e1bc94"><path transform="rotate(-6 540.5 901)" d="M 540.5 852 C 561.8 874 561.8 928 540.5 950 C 519.2 928 519.2 874 540.5 852 Z"/><path transform="rotate(0 626.5 895)" d="M 626.5 839 C 649.1 864.2 649.1 925.8 626.5 951 C 603.9 925.8 603.9 864.2 626.5 839 Z"/><path transform="rotate(6 712.5 901)" d="M 712.5 852 C 733.8 874 733.8 928 712.5 950 C 691.2 928 691.2 874 712.5 852 Z"/></g>
+    <g fill="#b05726"><ellipse cx="315.6" cy="923.9" rx="189.6" ry="152.8" transform="rotate(-89.9 315.6 923.9)"/><g transform="matrix(-1 0 0 1 1253 0)"><ellipse cx="315.6" cy="923.9" rx="189.6" ry="152.8" transform="rotate(-89.9 315.6 923.9)"/></g></g>
+    <g fill="#622718"><g clip-path="url(#darkL)"><ellipse cx="315.6" cy="923.9" rx="189.6" ry="152.8" transform="rotate(-89.9 315.6 923.9)"/></g><g clip-path="url(#darkR)"><g transform="matrix(-1 0 0 1 1253 0)"><ellipse cx="315.6" cy="923.9" rx="189.6" ry="152.8" transform="rotate(-89.9 315.6 923.9)"/></g></g></g>
+  </g>
 </svg>

@@ -150,6 +150,10 @@ pub struct NewMessage<'a> {
     /// The text a reader sees, and only it: what is hidden is never
     /// indexed (spike 11). Deciding it is the caller's.
     pub visible_text: String,
+    /// `visible_text` as set-apart's rules folded it, when the caller has
+    /// it: the index takes its words from it ([`crate::index_form`])
+    /// rather than folding the text again. `None`: the store folds it.
+    pub visible_folded: Option<String>,
     /// Characters a reader does not see, left out of `visible_text`.
     pub hidden_chars: u64,
     /// The parser's damage flags, by name.

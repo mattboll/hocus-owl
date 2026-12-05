@@ -77,14 +77,34 @@ impl Reader {
             return Task::none();
         }
         if let Some(mail) = self.mail_mut(message) {
-            let failed = images.iter().filter(|(_, b)| b.is_none()).count();
-            mail.images = Images::Fetched {
-                images: images
-                    .into_iter()
-                    .filter_map(|(url, bytes)| Some((url, bytes?)))
-                    .collect(),
-                failed,
-            };
+            let failed_now = images.iter().filter(|(_, b)| b.is_none()).count();
+            let asked_now: Vec<String> = images.iter().map(|(url, _)| url.clone()).collect();
+            let came = images
+                .into_iter()
+                .filter_map(|(url, bytes)| Some((url, bytes?)));
+            match &mut mail.images {
+                // More of them, its history unfolded.
+                Images::Fetched {
+                    images,
+                    failed,
+                    asked,
+                } => {
+                    images.extend(came);
+                    *failed += failed_now;
+                    for url in asked_now {
+                        if !asked.contains(&url) {
+                            asked.push(url);
+                        }
+                    }
+                }
+                other => {
+                    *other = Images::Fetched {
+                        images: came.collect(),
+                        failed: failed_now,
+                        asked: asked_now,
+                    }
+                }
+            }
         }
         self.reload(message);
         Task::none()
@@ -132,29 +152,34 @@ impl Reader {
                 .unwrap_or_default(),
             _ => Vec::new(),
         };
-        // Fetched already: those the reader could not draw counted.
-        if let Images::Fetched { images, failed } = &mut mail.images {
-            if !mail.plain {
-                *failed += undrawn(images, &remote);
+        let urls = match &mut mail.images {
+            // Fetched already: those the reader could not draw counted;
+            // those it lists anew (its quoted history unfolded, section
+            // 6.3) fetched in turn.
+            Images::Fetched {
+                images,
+                failed,
+                asked,
+            } => {
+                if !mail.plain {
+                    *failed += undrawn(images, &remote);
+                }
+                let more: Vec<String> = web_urls(remote)
+                    .into_iter()
+                    .filter(|url| !asked.contains(url))
+                    .collect();
+                asked.extend(more.iter().cloned());
+                more
             }
-            return Task::none();
-        }
-        if !matches!(mail.images, Images::None) {
-            return Task::none();
-        }
-        // Each address once: a mail repeats its spacer or its logo.
-        let mut urls: Vec<String> = Vec::new();
-        for url in remote {
-            let lower = url.to_ascii_lowercase();
-            let web = lower.starts_with("http://") || lower.starts_with("https://");
-            if web && !urls.contains(&url) {
-                urls.push(url);
-            }
-        }
+            Images::None => web_urls(remote),
+            Images::Fetching => Vec::new(),
+        };
         if urls.is_empty() {
             return Task::none();
         }
-        mail.images = Images::Fetching;
+        if matches!(mail.images, Images::None) {
+            mail.images = Images::Fetching;
+        }
         Task::perform(async move { web.fetch_all(urls).await }, move |images| {
             Msg::Fetched {
                 generation,
@@ -194,6 +219,20 @@ impl Reader {
             .collect();
         Task::batch(tasks)
     }
+}
+
+/// The web's addresses among `remote`, each once: a mail repeats its
+/// spacer or its logo.
+fn web_urls(remote: Vec<String>) -> Vec<String> {
+    let mut urls: Vec<String> = Vec::new();
+    for url in remote {
+        let lower = url.to_ascii_lowercase();
+        let web = lower.starts_with("http://") || lower.starts_with("https://");
+        if web && !urls.contains(&url) {
+            urls.push(url);
+        }
+    }
+    urls
 }
 
 /// The fetched images a layout made with them still left out (not an

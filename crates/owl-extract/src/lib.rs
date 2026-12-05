@@ -17,12 +17,12 @@
 
 use std::io;
 use std::os::unix::process::ExitStatusExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{ExitStatus, Stdio};
 use std::time::Duration;
 
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::process::Command;
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+use tokio::process::{Child, ChildStdin, ChildStdout, Command};
 
 /// The program's name, beside the background process's.
 pub const PROGRAM: &str = "hocus-owl-extract";
@@ -130,26 +130,11 @@ pub async fn extract(
     if part.len() > MAX_IN {
         return Ok(Outcome::TooLarge);
     }
-    let mut command = Command::new(program);
-    command.arg("--type").arg(&hint.mime_type);
+    let mut args = vec!["--type".to_owned(), hint.mime_type.clone()];
     if let Some(ext) = &hint.extension {
-        command.arg("--ext").arg(ext);
+        args.extend(["--ext".to_owned(), ext.clone()]);
     }
-    command
-        .env_clear()
-        .current_dir("/")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .kill_on_drop(true);
-    let limits_now = *limits;
-    // SAFETY: between fork and exec only async-signal-safe calls are
-    // made (setrlimit, setpriority, prctl, unshare), on values copied
-    // before the fork; nothing allocates or takes a lock.
-    unsafe {
-        command.pre_exec(move || confine(&limits_now));
-    }
-    let mut child = command.spawn()?;
+    let mut child = confined(program, &args, limits, limits.cpu_secs + 1).spawn()?;
     let (Some(mut stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
         return Err(io::Error::other("the worker's pipes are missing"));
     };
@@ -184,8 +169,209 @@ pub async fn extract(
     }
 }
 
-/// The child's own limits, set between fork and exec.
-fn confine(limits: &Limits) -> io::Result<()> {
+/// The worker's command, confined under `limits` between fork and exec.
+fn confined(program: &Path, args: &[String], limits: &Limits, cpu_hard: u64) -> Command {
+    let mut command = Command::new(program);
+    command
+        .args(args)
+        .env_clear()
+        .current_dir("/")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .kill_on_drop(true);
+    let limits = *limits;
+    // SAFETY: between fork and exec only async-signal-safe calls are
+    // made (setrlimit, setpriority, prctl, unshare), on values copied
+    // before the fork; nothing allocates or takes a lock.
+    unsafe {
+        command.pre_exec(move || confine(&limits, cpu_hard));
+    }
+    command
+}
+
+/// The argument that makes the program serve attachments in turn.
+pub const SERVE: &str = "--serve";
+
+/// The most attachments one serving worker reads before a fresh one takes
+/// over: what a parser leaks stays bounded, and so does the hard limit on
+/// its CPU time.
+pub const SERVED: u64 = 64;
+
+/// A worker that reads attachments in turn (smoothness.md, section 2.3):
+/// started at the first, kept while more come, ended by [`Worker::end`]
+/// when the queue is idle, or by its drop. Each attachment has the one-shot
+/// worker's limits: the address space, [`Limits::cpu_secs`] of CPU of its
+/// own (the worker moves its soft limit before each, never past the hard
+/// one, [`SERVED`] times that), the wall clock. A worker that died, timed
+/// out or answered nonsense is replaced at the next attachment.
+///
+/// To the worker, one line `LEN TYPE EXT` (`-` for no extension) then the
+/// part's `LEN` bytes; back, one line `WORD LEN WHY` then the text's `LEN`
+/// bytes.
+pub struct Worker {
+    program: PathBuf,
+    limits: Limits,
+    running: Option<Running>,
+}
+
+struct Running {
+    child: Child,
+    stdin: ChildStdin,
+    stdout: BufReader<ChildStdout>,
+    served: u64,
+}
+
+impl Worker {
+    pub fn new(program: &Path, limits: Limits) -> Worker {
+        Worker {
+            program: program.to_owned(),
+            limits,
+            running: None,
+        }
+    }
+
+    /// The running worker's process id, if one runs.
+    pub fn pid(&self) -> Option<u32> {
+        self.running.as_ref().and_then(|r| r.child.id())
+    }
+
+    /// Reads `part`'s text, as [`extract`] does. An error is the worker's
+    /// not starting, never the file's doing.
+    pub async fn extract(&mut self, part: &[u8], hint: &Hint) -> io::Result<Outcome> {
+        if part.len() > MAX_IN {
+            return Ok(Outcome::TooLarge);
+        }
+        if self.running.as_ref().is_some_and(|r| r.served >= SERVED) {
+            self.end().await;
+        }
+        let mut running = match self.running.take() {
+            Some(running) => running,
+            None => self.start()?,
+        };
+        running.served += 1;
+        let header = format!(
+            "{} {} {}\n",
+            part.len(),
+            hint.mime_type,
+            hint.extension.as_deref().unwrap_or("-")
+        );
+        let talked = tokio::time::timeout(self.limits.wall, async {
+            running.stdin.write_all(header.as_bytes()).await?;
+            running.stdin.write_all(part).await?;
+            running.stdin.flush().await?;
+            answer(&mut running.stdout).await
+        })
+        .await;
+        match talked {
+            Ok(Ok(Some(outcome))) => {
+                self.running = Some(running);
+                Ok(outcome)
+            }
+            // Gone, or nonsense: what its end says.
+            Ok(Ok(None) | Err(_)) => {
+                let Running {
+                    mut child, stdin, ..
+                } = running;
+                drop(stdin);
+                match tokio::time::timeout(Duration::from_secs(2), child.wait()).await {
+                    Ok(Ok(status)) => Ok(died(status).unwrap_or(Outcome::WorkerDied)),
+                    _ => {
+                        let _ = child.kill().await;
+                        Ok(Outcome::WorkerDied)
+                    }
+                }
+            }
+            Err(_) => {
+                // Our own child, by its handle: never a pattern.
+                let _ = running.child.kill().await;
+                Ok(Outcome::TimedOut)
+            }
+        }
+    }
+
+    /// Ends the running worker, if one runs: its input closed, it leaves;
+    /// one that does not within a second is killed.
+    pub async fn end(&mut self) {
+        if let Some(Running {
+            mut child, stdin, ..
+        }) = self.running.take()
+        {
+            drop(stdin);
+            let left = tokio::time::timeout(Duration::from_secs(1), child.wait()).await;
+            if !matches!(left, Ok(Ok(_))) {
+                let _ = child.kill().await;
+            }
+        }
+    }
+
+    fn start(&self) -> io::Result<Running> {
+        let cpu_hard = self.limits.cpu_secs.saturating_mul(SERVED) + 1;
+        let mut child =
+            confined(&self.program, &[SERVE.to_owned()], &self.limits, cpu_hard).spawn()?;
+        let (Some(stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
+            return Err(io::Error::other("the worker's pipes are missing"));
+        };
+        Ok(Running {
+            child,
+            stdin,
+            stdout: BufReader::new(stdout),
+            served: 0,
+        })
+    }
+}
+
+/// A serving worker's answer to one part; `None` when it ended or answered
+/// nonsense.
+async fn answer(stdout: &mut BufReader<ChildStdout>) -> io::Result<Option<Outcome>> {
+    let mut line = Vec::new();
+    (&mut *stdout)
+        .take(STATUS_LINE as u64)
+        .read_until(b'\n', &mut line)
+        .await?;
+    if line.pop() != Some(b'\n') {
+        return Ok(None);
+    }
+    let line = String::from_utf8_lossy(&line);
+    let mut fields = line.splitn(3, ' ');
+    let word = fields.next().unwrap_or("");
+    let Some(len) = fields
+        .next()
+        .and_then(|l| l.parse::<usize>().ok())
+        .filter(|&l| l <= MAX_OUT)
+    else {
+        return Ok(None);
+    };
+    let why = fields.next().unwrap_or("");
+    if !why.is_empty() {
+        tracing::debug!(status = word, why, "the worker answered");
+    }
+    let mut text = vec![0; len];
+    stdout.read_exact(&mut text).await?;
+    Ok(match word {
+        status::TEXT => Some(Outcome::Text(capped(
+            String::from_utf8_lossy(&text).into_owned(),
+        ))),
+        status::NONE => Some(Outcome::NoText),
+        status::TOO_LARGE => Some(Outcome::TooLarge),
+        status::BOMB => Some(Outcome::Bomb),
+        _ => None,
+    })
+}
+
+/// What a worker's end says of it, when a signal or a failure ended it.
+fn died(status: ExitStatus) -> Option<Outcome> {
+    match status.signal() {
+        Some(libc::SIGXCPU | libc::SIGKILL) => Some(Outcome::TimedOut),
+        Some(_) => Some(Outcome::WorkerDied),
+        None if !status.success() => Some(Outcome::WorkerDied),
+        None => None,
+    }
+}
+
+/// The child's own limits, set between fork and exec; `cpu_hard`, the
+/// CPU seconds at which it is killed whatever it did to its soft limit.
+fn confine(limits: &Limits, cpu_hard: u64) -> io::Result<()> {
     let set = |resource, soft: u64, hard: u64| {
         let limit = libc::rlimit {
             rlim_cur: soft,
@@ -198,15 +384,24 @@ fn confine(limits: &Limits) -> io::Result<()> {
         Ok(())
     };
     set(libc::RLIMIT_AS, limits.address_space, limits.address_space)?;
-    // SIGXCPU at the soft limit, SIGKILL a second later.
-    set(libc::RLIMIT_CPU, limits.cpu_secs, limits.cpu_secs + 1)?;
+    // SIGXCPU at the soft limit; SIGKILL at the hard one.
+    set(libc::RLIMIT_CPU, limits.cpu_secs, cpu_hard)?;
     set(libc::RLIMIT_CORE, 0, 0)?;
     // It writes no file; its pipes are not files.
     set(libc::RLIMIT_FSIZE, 0, 0)?;
     set(libc::RLIMIT_NOFILE, 16, 16)?;
-    // SAFETY: plain system calls on the calling process, no pointer kept.
+    // SAFETY: a plain system call on the calling process, no pointer kept.
     unsafe {
         libc::setpriority(libc::PRIO_PROCESS, 0, 19);
+    }
+    sealed()
+}
+
+/// The child bound to its parent's life, no privilege to gain, no network.
+#[cfg(target_os = "linux")]
+fn sealed() -> io::Result<()> {
+    // SAFETY: plain system calls on the calling process, no pointer kept.
+    unsafe {
         libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL);
         libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0);
         // No network: a namespace of its own, where unprivileged ones are
@@ -216,13 +411,18 @@ fn confine(limits: &Limits) -> io::Result<()> {
     Ok(())
 }
 
+/// No namespaces elsewhere: the worker does not start until that system
+/// has a sandbox of its own (decision 0003 section 6; macOS's
+/// `sandbox_init`, docs/spikes/14-macos.md).
+#[cfg(not(target_os = "linux"))]
+fn sealed() -> io::Result<()> {
+    Err(io::ErrorKind::Unsupported.into())
+}
+
 /// The worker's answer as a status.
 fn outcome(answer: &[u8], status: ExitStatus) -> Outcome {
-    match status.signal() {
-        Some(libc::SIGXCPU | libc::SIGKILL) => return Outcome::TimedOut,
-        Some(_) => return Outcome::WorkerDied,
-        None if !status.success() => return Outcome::WorkerDied,
-        None => {}
+    if let Some(died) = died(status) {
+        return died;
     }
     let (line, rest) = match answer.iter().position(|&b| b == b'\n') {
         Some(end) => (&answer[..end], &answer[end + 1..]),

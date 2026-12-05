@@ -536,6 +536,19 @@ fn kit_sheet(window: &Window, look: Look, lang: Lang) -> Element<'_, Message> {
     .over(window.view(), None)
 }
 
+/// The window's head strip, its owl on the account's colour (smoothness.md,
+/// section 7), in both themes.
+#[test]
+#[ignore = "the maintainer's screenshots: OWL_SHOTS=<folder> … --run-ignored only"]
+fn the_head_strip() {
+    let dir = shots();
+    for scheme in [Scheme::Light, Scheme::Dark] {
+        let window = world_window(Lang::French, scheme);
+        let name = format!("head-strip-{}", scheme_name(scheme));
+        shoot(&dir, &name, (1280.0, 56.0), window.look(), window.view());
+    }
+}
+
 #[test]
 #[ignore = "the maintainer's screenshots: OWL_SHOTS=<folder> … --run-ignored only"]
 fn the_window_and_the_kit() {
@@ -793,14 +806,14 @@ mod sheets {
             CopyFacts {
                 gmail: true,
                 messages: 12_480,
-                bytes: 3_400_000_000,
+                bytes: 11_600_000_000,
                 recent_messages: 312,
                 recent_bytes: 85_000_000,
                 junk_messages: 214,
                 free_disk: Some(318_000_000_000),
                 budget: 2_000_000_000,
                 recent_seconds: 2_400,
-                all_seconds: 2 * 86_400,
+                all_seconds: 6 * 86_400,
                 quota: Some(QuotaFacts {
                     used: 14_200_000_000,
                     limit: 15_000_000_000,
@@ -1524,6 +1537,43 @@ async fn the_lists() {
     }
 }
 
+/// The empty inbox (smoothness.md, section 3; the mockup's S45): the owl
+/// asleep under the moon in the list's place, the reader its paper, at
+/// 1,280 px and in the narrowest window, both themes and languages; still,
+/// as the window opens on it.
+#[tokio::test]
+#[ignore = "the maintainer's screenshots: OWL_SHOTS=<folder> … --run-ignored only"]
+async fn the_empty_inbox() {
+    let dir = shots();
+    let bench = Bench::new();
+    bench.configure_world();
+    // Travail's store, holding nothing.
+    drop(bench.writer("travail"));
+    for scheme in [Scheme::Light, Scheme::Dark] {
+        for lang in Lang::ALL {
+            let suffix = format!("{}-{}", scheme_name(scheme), lang.code());
+            let mut window = crate::common::travail_window(&bench, lang, scheme).await;
+            let look = window.look();
+            shoot(
+                &dir,
+                &format!("empty-inbox-{suffix}"),
+                (1280.0, 800.0),
+                look,
+                window.view(),
+            );
+            let narrowest = (480.0, 360.0);
+            let _ = window.update(Message::Resized(iced::Size::new(narrowest.0, narrowest.1)));
+            shoot(
+                &dir,
+                &format!("empty-inbox-narrowest-{suffix}"),
+                narrowest,
+                look,
+                window.view(),
+            );
+        }
+    }
+}
+
 /// A file's name of a case: its words, dashed.
 fn slug(what: &str) -> String {
     what.chars()
@@ -1880,6 +1930,7 @@ async fn the_reader() {
             w.update(Message::Link(LinkEvent::Event(Box::new(Event::Show {
                 account: Some(id("perso")),
                 conversation: None,
+                message: None,
                 activation_token: None,
                 sheet: None,
                 place: None,
@@ -1912,6 +1963,163 @@ async fn the_reader() {
             w.update(Message::Reader(Msg::Key(Key::Plain)));
             w.until("its plain text", move |w| drawn(w, colibri)).await;
             shot(&w, "phishing-plain");
+        }
+    }
+}
+
+/// #202, beside the mockup's S47: Gérard's nine mails, two unread, opened
+/// on the oldest unread, the read ones folded above it; both themes.
+#[tokio::test]
+#[ignore = "the maintainer's screenshots: OWL_SHOTS=<folder> … --run-ignored only"]
+async fn the_long_conversation() {
+    use iced::Size;
+    use owl_window::reader::{Body, Msg, PageEvent};
+
+    let dir = shots();
+    for scheme in [Scheme::Light, Scheme::Dark] {
+        let mut s = crate::reader::scene_long().await;
+        let w = &mut s.w;
+        w.update(Message::Scheme(scheme));
+        w.update(Message::Reader(Msg::Scale(2.0)));
+        w.update(Message::Resized(Size::new(1366.0, 768.0)));
+        s.open("inbox-07-lenoir.eml").await;
+        let w = &mut s.w;
+        w.until("its open mails laid out", |w| {
+            w.reader().shown().is_some_and(|s| {
+                s.mails
+                    .iter()
+                    .filter(|m| m.open)
+                    .all(|m| crate::reader::settled(&m.body))
+            })
+        })
+        .await;
+        // Every tile of every open mail, as scrolling would ask.
+        let pages: Vec<(u64, f32)> = w
+            .window
+            .reader()
+            .shown()
+            .into_iter()
+            .flat_map(|s| s.mails.iter())
+            .filter_map(|m| match &m.body {
+                Body::Read { doc: Some(doc), .. } => Some((doc.id, doc.laid.as_ref()?.height)),
+                _ => None,
+            })
+            .collect();
+        for (doc, height) in &pages {
+            w.update(Message::Reader(Msg::Page(
+                *doc,
+                PageEvent::Paint {
+                    y: 0.0,
+                    height: *height,
+                },
+            )));
+        }
+        w.until("every tile", move |w| {
+            w.reader().shown().is_some_and(|s| {
+                s.mails.iter().all(|m| match &m.body {
+                    Body::Read { doc: Some(doc), .. } => doc
+                        .laid
+                        .as_ref()
+                        .is_none_or(|l| doc.tiles.len() as f32 >= (l.height / 512.0).ceil()),
+                    _ => true,
+                })
+            })
+        })
+        .await;
+        shoot(
+            &dir,
+            &format!("s47-long-conversation-{}", scheme_name(scheme)),
+            (1366.0, 768.0),
+            w.window.look(),
+            w.window.view(),
+        );
+    }
+}
+
+/// #203, beside the mockup's S48: Gérard's Gmail reply, its three quoted
+/// mails folded to one line, then unfolded; the plain-text and Outlook
+/// replies folded; both themes.
+#[tokio::test]
+#[ignore = "the maintainer's screenshots: OWL_SHOTS=<folder> … --run-ignored only"]
+async fn the_quoted_history() {
+    use iced::Size;
+    use owl_window::reader::{Body, Msg, PageEvent};
+
+    let dir = shots();
+    for scheme in [Scheme::Light, Scheme::Dark] {
+        let mut s = crate::reader::scene_quotes().await;
+        s.w.update(Message::Scheme(scheme));
+        s.w.update(Message::Reader(Msg::Scale(2.0)));
+        s.w.update(Message::Resized(Size::new(1366.0, 768.0)));
+        for (file, name) in [
+            ("inbox-quote-01-gmail.eml", "gmail"),
+            ("inbox-quote-04-text.eml", "text"),
+            ("inbox-quote-02-outlook.eml", "outlook"),
+            ("inbox-quote-01-gmail.eml", "gmail-unfolded"),
+        ] {
+            s.open(file).await;
+            let message = s.mail(file);
+            let laid = |w: &owl_window::Window| -> Option<(u64, owl_reader::LaidOut)> {
+                let m = w
+                    .reader()
+                    .shown()?
+                    .mails
+                    .iter()
+                    .find(|m| m.read.id == message)?;
+                match &m.body {
+                    Body::Read { doc: Some(doc), .. } => {
+                        Some((doc.id, (**doc.laid.as_ref()?).clone()))
+                    }
+                    _ => None,
+                }
+            };
+            if name == "gmail-unfolded" {
+                let (doc, l) = laid(&s.w.window).expect("laid out");
+                let r = l.fold.expect("a fold").rect;
+                let (x, y) = (r.x + r.w / 2.0, r.y + r.h / 2.0);
+                let pointer =
+                    |kind| Message::Reader(Msg::Page(doc, PageEvent::Pointer { x, y, kind }));
+                s.w.update(pointer(owl_reader::PointerKind::Move));
+                s.w.until("the line under the pointer", move |w| {
+                    w.reader().hovered().is_some_and(|(d, _)| d == doc)
+                })
+                .await;
+                s.w.update(pointer(owl_reader::PointerKind::Down {
+                    clicks: 1,
+                    extend: false,
+                }));
+                s.w.update(pointer(owl_reader::PointerKind::Up));
+                s.w.until("unfolded", move |w| {
+                    laid(w).is_some_and(|(_, l)| l.fold.is_some_and(|f| f.open))
+                })
+                .await;
+            }
+            let (doc, l) = laid(&s.w.window).expect("laid out");
+            s.w.update(Message::Reader(Msg::Page(
+                doc,
+                PageEvent::Paint {
+                    y: 0.0,
+                    height: l.height,
+                },
+            )));
+            s.w.until("its tiles", move |w| {
+                w.reader().shown().is_some_and(|s| {
+                    s.mails.iter().all(|m| match &m.body {
+                        Body::Read { doc: Some(d), .. } if d.id == doc => {
+                            d.tiles.len() as f32 >= (l.height / 512.0).ceil()
+                        }
+                        _ => true,
+                    })
+                })
+            })
+            .await;
+            shoot(
+                &dir,
+                &format!("s48-history-{name}-{}", scheme_name(scheme)),
+                (1366.0, 768.0),
+                s.w.window.look(),
+                s.w.window.view(),
+            );
         }
     }
 }
@@ -2608,6 +2816,7 @@ async fn the_mark() {
             let task = window.update(Message::Link(LinkEvent::Event(Box::new(Event::Changed {
                 account: id("travail"),
                 seq: 1,
+                kinds: owl_link::Kinds::all(),
             }))));
             run(&mut window, task).await;
             let _ = window.update(Message::Triage(Msg::Answered {
@@ -3215,6 +3424,7 @@ async fn the_places_of_writing() {
                 Message::Link(LinkEvent::Event(Box::new(Event::Changed {
                     account: id("travail"),
                     seq: 1,
+                    kinds: owl_link::Kinds::all(),
                 }))),
             );
             pump.settle(&mut window, quiet).await;
@@ -3417,6 +3627,7 @@ async fn what_a_notification_opens() {
             let task = window.update(Message::Link(LinkEvent::Event(Box::new(Event::Show {
                 account: Some(id("perso")),
                 conversation: None,
+                message: None,
                 activation_token: None,
                 sheet: Some(ShowSheet::Reconnect),
                 place: None,
@@ -3466,6 +3677,7 @@ async fn what_a_notification_opens() {
                 Message::Link(LinkEvent::Event(Box::new(Event::Changed {
                     account: id("travail"),
                     seq: 1,
+                    kinds: owl_link::Kinds::all(),
                 }))),
             );
             pump.send(
@@ -3493,6 +3705,7 @@ async fn what_a_notification_opens() {
                 Message::Link(LinkEvent::Event(Box::new(Event::Show {
                     account: Some(id("travail")),
                     conversation: None,
+                    message: None,
                     activation_token: None,
                     sheet: None,
                     place: Some(ShowPlace::Outbox),
@@ -3575,6 +3788,7 @@ async fn the_mailto_links() {
                 Message::Link(LinkEvent::Event(Box::new(Event::Show {
                     account: None,
                     conversation: None,
+                    message: None,
                     activation_token: None,
                     sheet: None,
                     place: None,
@@ -4102,6 +4316,7 @@ async fn the_outbox_on_a_plain_server() {
                 Message::Link(LinkEvent::Event(Box::new(Event::Changed {
                     account: id("travail"),
                     seq: 1,
+                    kinds: owl_link::Kinds::all(),
                 }))),
             );
             pump.send(&mut window, Message::Show(Place::Inbox));

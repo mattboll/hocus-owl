@@ -23,7 +23,7 @@ use std::sync::Arc;
 use iced::{Size, Subscription, Task};
 use owl_config::Paths;
 use owl_link::{AccountRights, Client, Problem, ReportAnswer, Request, ShowSheet, SyncStatus};
-use owl_types::{AccountId, AgentsRead, ConversationId, DraftId, OutboxId};
+use owl_types::{AccountId, AgentsRead, ConversationId, DraftId, LocalId, OutboxId};
 use owl_words::{Lang, window};
 
 use crate::a11y;
@@ -87,6 +87,9 @@ pub struct Restart {
     pub place: Option<Place>,
     /// `--draft`: the composer reopened on it.
     pub draft: Option<DraftId>,
+    /// `--message ID`: the mail of `--conversation` a notification told
+    /// of, the page opened on it.
+    pub message: Option<LocalId>,
     /// `--sheet reconnect`: the account's reconnecting sheet.
     pub sheet: Option<ShowSheet>,
     /// `--outbox ID`: the entry whose bar comes first.
@@ -129,6 +132,8 @@ pub enum Message {
     Scheme(Scheme),
     /// The desktop's reduced motion, on or off (opening.md, section 6.2).
     Motion(bool),
+    /// The desktop's double-click time, for the reader's clicks.
+    DoubleClick(std::time::Duration),
     /// A frame is drawn while something moves.
     Frame(std::time::Instant),
     Opened(AccountId, Result<Store, StoreFailure>),
@@ -268,7 +273,7 @@ pub struct Window {
     /// What `window_state` last said, while the link is up.
     told: Option<Told>,
     /// A conversation to open once its account's store is (`--conversation`).
-    reveal: Option<(AccountId, ConversationId)>,
+    reveal: Option<(AccountId, ConversationId, Option<LocalId>)>,
     /// The focus `--account`'s start was given, for the window once open.
     activation_token: Option<String>,
     /// The window's size, as last told.
@@ -326,7 +331,11 @@ impl Window {
             agents_on: true,
             states: HashMap::new(),
             stores: HashMap::new(),
-            reveal: boot.account.clone().zip(boot.conversation),
+            reveal: boot
+                .account
+                .clone()
+                .zip(boot.conversation)
+                .map(|(a, c)| (a, c, boot.restart.message)),
             current: boot.account,
             asked: None,
             search: Search::new(boot.clock),
@@ -489,6 +498,7 @@ impl Window {
                 |setting| match setting {
                     portal::Setting::Scheme(scheme) => Message::Scheme(scheme),
                     portal::Setting::Reduced(reduced) => Message::Motion(reduced),
+                    portal::Setting::DoubleClick(time) => Message::DoubleClick(time),
                 },
             ),
             self.sheets.subscription(self.still()),
@@ -579,6 +589,10 @@ impl Window {
                 self.set_reduced(reduced);
                 Task::none()
             }
+            Message::DoubleClick(time) => {
+                self.reader.set_double_click(time);
+                Task::none()
+            }
             Message::Frame(_) => self.frame(),
             Message::Opened(account, store) => {
                 if let Err(e) = &store {
@@ -589,8 +603,8 @@ impl Window {
                 let counted = self.recount(&account);
                 if current {
                     let revealed = match self.reveal.take() {
-                        Some((a, conversation)) if a == account => {
-                            self.reveal_conversation(account, conversation)
+                        Some((a, conversation, message)) if a == account => {
+                            self.reveal_conversation(account, conversation, message)
                         }
                         other => {
                             self.reveal = other;
@@ -864,9 +878,18 @@ impl Window {
             }),
             _ => None,
         };
+        // A search's hit: its quoted history unfolds when the words are
+        // in it (smoothness.md, section 6.3).
+        let hit = match (&opened, self.search.opened_query()) {
+            (Some((_, _, opened)), Some(query)) => {
+                search::excerpt::find(query).map(|find| (opened.message, find))
+            }
+            _ => None,
+        };
         let account = opened.as_ref().map(|(account, _, _)| account.clone());
         let cx = reader_cx(self.lang, &self.link, &self.accounts, account.as_ref());
         let shown = self.reader.show(opened, &cx).map(Message::Reader);
+        self.reader.hit(hit);
         let found = self.reader.find(found, &cx).map(Message::Reader);
         Task::batch([closed, shown, found])
     }
@@ -944,27 +967,35 @@ impl Window {
     }
 
     /// `conversation` of `account` opened in the reader, as a click on a
-    /// notification asks: its newest message read from the store first.
+    /// notification asks: on `message`, the mail it told of, when the
+    /// conversation still has it; else its newest, read from the store
+    /// first, the page opening on the mail to read.
     pub(super) fn reveal_conversation(
         &self,
         account: AccountId,
         conversation: ConversationId,
+        message: Option<LocalId>,
     ) -> Task<Message> {
         let Some(store) = self.store(&account).cloned() else {
             return Task::none();
         };
         Task::perform(
             async move {
-                let newest = store
+                let messages = store
                     .try_read(move |r| r.conversation_for(conversation, &owl_store::Audience::User))
                     .await
                     .ok()
                     .flatten()
-                    .and_then(|c| c.messages.last().map(|m| m.id));
-                newest.map(|message| list::Opened {
-                    conversation,
-                    message,
-                })
+                    .map(|c| c.messages)
+                    .unwrap_or_default();
+                let named = message.filter(|n| messages.iter().any(|m| m.id == *n));
+                named
+                    .or_else(|| messages.last().map(|m| m.id))
+                    .map(|chosen| list::Opened {
+                        conversation,
+                        message: chosen,
+                        named: named.is_some(),
+                    })
             },
             move |opened| Message::Reveal(account.clone(), opened),
         )
@@ -1233,6 +1264,23 @@ impl Window {
             Some(counts) => Offers::of(counts.moves, gmail || counts.trash),
             None => Offers::ALL,
         }
+    }
+
+    /// `account`'s copy has not listed its mail yet: its inbox, empty, is
+    /// not "nothing waits" (smoothness.md, section 3.2).
+    pub(super) fn filling(&self, account: &AccountId) -> bool {
+        use owl_link::Phase;
+        self.states
+            .get(account)
+            .is_some_and(|sync| matches!(sync.copy.phase, Phase::NotStarted | Phase::Headers))
+    }
+
+    /// The list shows the empty inbox's drawing: the reader beside it is
+    /// its paper, plain.
+    pub(super) fn asleep(&self, account: &AccountId) -> bool {
+        !self.search.is_shown()
+            && self.writing_place().is_none()
+            && self.list.asleep(self.filling(account))
     }
 
     /// The header's field's placeholder: the account searched in.

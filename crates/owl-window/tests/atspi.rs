@@ -70,6 +70,7 @@ async fn child() {
     s.w.update(Message::Link(LinkEvent::Event(Box::new(Event::Changed {
         account: id("travail"),
         seq: 1,
+        kinds: owl_link::Kinds::all(),
     }))));
     s.w.until("CONT-63's mail listed", |w| {
         w.list().listing().entries.len() > before
