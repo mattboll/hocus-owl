@@ -61,9 +61,10 @@ async fn view(lot: &Lot<'_>, id: LocalId) -> owl_store::View {
 }
 
 /// A conversation of three on Gmail, one labelled, one read, one archived
-/// on the phone: trashed, one `UID MOVE` from All Mail to the Trash, the
-/// labels gone with it; undone, each back where it was (INBOX, All Mail)
-/// and its label put back on its All Mail UID: the server as it was.
+/// on the phone: trashed, one `UID MOVE` from All Mail to the Trash, which
+/// takes `\Inbox` away and keeps the label, as Gmail does; undone, each
+/// back where it was (INBOX, All Mail), its label still on it, so not
+/// stored again: the server as it was.
 #[tokio::test]
 async fn a_conversation_trashed_then_undone_on_gmail() {
     let sandbox = Sandbox::new();
@@ -101,15 +102,18 @@ async fn a_conversation_trashed_then_undone_on_gmail() {
     let record = lot.record_of(id).await;
     assert_eq!(record.state, RecordState::Done);
     assert_eq!(targets(&record, TargetState::Done), 3);
-    // Out of All Mail, in the Trash, Gmail's labels stripped.
+    // Out of All Mail, in the Trash, Gmail's label kept.
     assert!(gmail_sorted(&lot).await.is_empty());
     let trash = lot.bench.dovecot.uids("Trash");
     assert_eq!(trash.len(), 3);
-    for uid in &trash {
-        let flags = lot.bench.dovecot.flags("Trash", *uid).unwrap();
-        assert!(!flags.iter().any(|f| !f.starts_with('\\')), "{flags:?}");
-    }
-    // The store has the server's word: in the Trash, labels gone.
+    let mut labels: Vec<String> = trash
+        .iter()
+        .flat_map(|uid| lot.bench.dovecot.flags("Trash", *uid).unwrap())
+        .filter(|f| !f.starts_with('\\'))
+        .collect();
+    labels.sort();
+    assert_eq!(labels, ["Travail"]);
+    // The store: in the Trash, no label shown.
     for m in &messages {
         let v = view(&lot, *m).await;
         assert!(v.trashed && !v.inbox && v.pending.is_none(), "{v:?}");
@@ -126,18 +130,13 @@ async fn a_conversation_trashed_then_undone_on_gmail() {
     };
     lot.sent().await;
     let sent = changing(&lot.commands_since(from));
-    assert_eq!(sent.len(), 3, "{sent:?}");
-    let moves: Vec<&String> = sent.iter().filter(|c| c.starts_with("UID MOVE ")).collect();
-    assert_eq!(moves.len(), 2, "{sent:?}");
-    assert!(moves.iter().any(|c| c.ends_with(" \"INBOX\"")), "{sent:?}");
+    // Two moves, no label: Gmail kept it in the Trash.
+    assert_eq!(sent.len(), 2, "{sent:?}");
+    assert!(sent.iter().all(|c| c.starts_with("UID MOVE ")), "{sent:?}");
+    assert!(sent.iter().any(|c| c.ends_with(" \"INBOX\"")), "{sent:?}");
     assert!(
-        moves
-            .iter()
+        sent.iter()
             .any(|c| c.ends_with(" \"[Gmail]/Tous les messages\"")),
-        "{sent:?}"
-    );
-    assert!(
-        sent[2].contains("UNCHANGEDSINCE") && sent[2].ends_with(" +X-GM-LABELS (\"Travail\")"),
         "{sent:?}"
     );
     assert_eq!(lot.record_of(undo).await.state, RecordState::Done);
@@ -245,8 +244,8 @@ async fn trashed_then_undone_on_a_plain_server() {
 }
 
 /// "Remettre" from a search in the Trash, long after: an `untrash` of its
-/// own, which puts back what the user's trash found; on Gmail, its
-/// labels.
+/// own, which puts back what the user's trash found; on Gmail, its labels
+/// already there, as Gmail keeps them in the Trash.
 #[tokio::test]
 async fn remettre_puts_back_what_the_trash_found() {
     let sandbox = Sandbox::new();
@@ -278,9 +277,8 @@ async fn remettre_puts_back_what_the_trash_found() {
         .await;
     lot.sent().await;
     let sent = changing(&lot.commands_since(from));
-    assert_eq!(sent.len(), 2, "{sent:?}");
+    assert_eq!(sent.len(), 1, "{sent:?}");
     assert!(sent[0].ends_with(" \"INBOX\""), "{sent:?}");
-    assert!(sent[1].ends_with(" +X-GM-LABELS (\"Projets\")"), "{sent:?}");
     assert_eq!(lot.record_of(id).await.state, RecordState::Done);
     let after = gmail_sorted(&lot).await;
     assert_eq!(after.get(&msgid), before.get(&msgid), "{after:?}");
@@ -452,12 +450,13 @@ fn kills_at_each_step(kind: Kind) {
         .unwrap();
     let uids = lot.seed(65, 3);
     let phone = lot.bench.dovecot.phone();
-    // Gmail: the trash is one move; its undo the move back, then the label.
-    // Plain: from INBOX and from Archive, and back: two moves each way.
+    // Gmail: the trash is one move, the label kept; its undo the move
+    // back. Plain: from INBOX and from Archive, and back: two moves each
+    // way.
     let (trash_steps, undo_steps) = if kind == Kind::Gmail {
         lot.thread(&uids);
         phone.label("INBOX", uids[0], "Travail");
-        (1, 2)
+        (1, 1)
     } else {
         phone.move_to("INBOX", uids[2], "Archive");
         (2, 2)

@@ -30,6 +30,17 @@ fn all_mail_uid(raw: &mut Raw, msgid: u64) -> u32 {
         .0
 }
 
+/// The sequence number of the message `uid` in the session's mailbox.
+fn seq_of(raw: &mut Raw, uid: u32) -> u32 {
+    let lines = raw.command("q1", &format!("UID FETCH {uid} (UID)"));
+    ok(&lines, "q1");
+    lines
+        .iter()
+        .find(|l| l.contains(" FETCH (") && item(l, "UID").as_deref() == Some(&uid.to_string()))
+        .and_then(|l| l.split(' ').nth(1)?.parse().ok())
+        .unwrap_or_else(|| panic!("no message {uid}: {lines:#?}"))
+}
+
 /// What the layer's FETCH gives `uid` of All Mail: its labels, flags and
 /// MODSEQ.
 fn read(raw: &mut Raw, uid: u32) -> (String, String, u64) {
@@ -268,8 +279,10 @@ fn inbox_is_the_place_in_inbox() {
 }
 
 /// `UNCHANGEDSINCE`: a message changed since is left alone and named in
-/// `[MODIFIED]`, for labels (the layer's) and for flags (Dovecot's), its
-/// former UID given back as the client named it.
+/// `[MODIFIED]` by its sequence number, as Gmail names it even for a
+/// `UID STORE`, with a `FETCH` that tells its UID (the former one, as the
+/// client named it): for labels (the layer's) and for flags (Dovecot's),
+/// in All Mail and in INBOX.
 #[test]
 fn unchangedsince_leaves_what_changed_and_names_it() {
     let sandbox = Sandbox::new();
@@ -285,6 +298,7 @@ fn unchangedsince_leaves_what_changed_and_names_it() {
     // The phone labels the first one since.
     dovecot.phone().label("INBOX", inbox[0], "Projets/Été");
     ok(&raw.command("n1", "NOOP"), "n1");
+    let seq = seq_of(&mut raw, first);
     let answer = raw.command(
         "t1",
         &format!(
@@ -294,18 +308,28 @@ fn unchangedsince_leaves_what_changed_and_names_it() {
     );
     assert_eq!(
         answer.last().unwrap(),
-        &format!("t1 OK [MODIFIED {first}] Success"),
+        &format!("t1 OK [MODIFIED {seq}] Conditional Store Failed (Success)"),
         "{answer:#?}"
     );
-    assert_eq!(answer.iter().filter(|l| l.contains(" FETCH (")).count(), 1);
+    assert_eq!(answer.iter().filter(|l| l.contains(" FETCH (")).count(), 2);
+    assert!(
+        answer
+            .iter()
+            .any(|l| l.starts_with(&format!("* {seq} FETCH (FLAGS ("))
+                && l.ends_with(&format!(" UID {first})"))),
+        "{answer:#?}"
+    );
     assert_eq!(
         dovecot.uids("INBOX"),
         [inbox[0], inbox[2]],
         "the first stays"
     );
     assert_eq!(dovecot.uids("Archive").len(), 1);
-    // `second` is now a former UID: Dovecot's own [MODIFIED] gives it back.
+    // `second` is now a former UID: Dovecot's own [MODIFIED] is told as
+    // Gmail's, its FETCH giving that UID back.
     let (_, _, now) = read(&mut raw, second);
+    let seq = seq_of(&mut raw, second);
+    assert_ne!(seq, second, "a sequence number apart from the UID");
     let answer = raw.command(
         "t2",
         &format!(
@@ -314,8 +338,15 @@ fn unchangedsince_leaves_what_changed_and_names_it() {
         ),
     );
     assert_eq!(
-        answer.last().unwrap().split(" Conditional").next().unwrap(),
-        format!("t2 OK [MODIFIED {second}]"),
+        answer.last().unwrap(),
+        &format!("t2 OK [MODIFIED {seq}] Conditional Store Failed (Success)"),
+        "{answer:#?}"
+    );
+    assert!(
+        answer
+            .iter()
+            .any(|l| l.starts_with(&format!("* {seq} FETCH (FLAGS ("))
+                && l.ends_with(&format!(" UID {second})"))),
         "{answer:#?}"
     );
     let answer = raw.command(
@@ -338,24 +369,47 @@ fn unchangedsince_leaves_what_changed_and_names_it() {
             .contains(&"\\Seen".to_owned())
     );
     // Zero is never unchanged.
+    let seq = seq_of(&mut raw, first);
     let answer = raw.command(
         "t4",
         &format!("UID STORE {first} (UNCHANGEDSINCE 0) +X-GM-LABELS (Work)"),
     );
     assert_eq!(
         answer.last().unwrap(),
-        &format!("t4 OK [MODIFIED {first}] Success")
+        &format!("t4 OK [MODIFIED {seq}] Conditional Store Failed (Success)")
     );
     assert_eq!(dovecot_labels(&dovecot, "INBOX", inbox[0]), ["Projets/Été"]);
+
+    // In INBOX, the second gone: the third's sequence number is not its
+    // UID.
+    ok(&raw.command("s1", "SELECT INBOX"), "s1");
+    let seq = seq_of(&mut raw, inbox[2]);
+    assert_ne!(seq, inbox[2]);
+    let answer = raw.command(
+        "t5",
+        &format!("UID STORE {} (UNCHANGEDSINCE 0) +FLAGS (\\Seen)", inbox[2]),
+    );
+    assert_eq!(
+        answer.last().unwrap(),
+        &format!("t5 OK [MODIFIED {seq}] Conditional Store Failed (Success)"),
+        "{answer:#?}"
+    );
+    assert!(
+        !dovecot
+            .flags("INBOX", inbox[2])
+            .unwrap()
+            .contains(&"\\Seen".to_owned())
+    );
 }
 
-/// The Trash as Gmail's: a move from All Mail strips the labels and
-/// answers `COPYUID` with All Mail's UIDs; out of the Trash to All Mail,
-/// the message is archived and `COPYUID` names its new All Mail UID; to
-/// INBOX, it is back in the inbox. One Gmail id throughout, by which
-/// `UID SEARCH X-GM-MSGID` finds it where it is.
+/// The Trash as Gmail's: a move from All Mail takes `\Inbox` away, keeps
+/// the other labels, `X-GM-LABELS` showing them in the Trash, and answers
+/// `COPYUID` with All Mail's UIDs; out of the Trash to All Mail, the
+/// message is archived with its labels and `COPYUID` names its new All
+/// Mail UID; to INBOX, it is back in the inbox. One Gmail id throughout,
+/// by which `UID SEARCH X-GM-MSGID` finds it where it is.
 #[test]
-fn the_trash_strips_labels_and_gives_back() {
+fn the_trash_keeps_labels_and_gives_back() {
     let sandbox = Sandbox::new();
     let dovecot = sandbox.gmail_dovecot();
     let inbox = dovecot.seed_fixture("INBOX", "three");
@@ -389,10 +443,12 @@ fn the_trash_strips_labels_and_gives_back() {
         assert_eq!(dovecot.msgid("Trash", *trashed), msgid);
     }
     assert_eq!(answer.iter().filter(|l| l.ends_with(" EXPUNGE")).count(), 2);
-    for t in &in_trash {
-        assert!(dovecot_labels(&dovecot, "Trash", *t).is_empty(), "stripped");
-    }
     let (_, trashed) = pairs.iter().find(|(n, _)| *n == uid).unwrap();
+    assert_eq!(
+        dovecot_labels(&dovecot, "Trash", *trashed),
+        [LATER],
+        "its label kept"
+    );
     assert!(
         dovecot
             .flags("Trash", *trashed)
@@ -411,6 +467,11 @@ fn the_trash_strips_labels_and_gives_back() {
     // Out of the Trash, to All Mail.
     ok(&raw.command("s2", &format!("SELECT \"{trash}\"")), "s2");
     assert_eq!(search_msgid(&mut raw, first), [*trashed]);
+    assert_eq!(
+        read(&mut raw, *trashed).0,
+        format!(r#"("{LATER}")"#),
+        "its label read in the Trash, no \\Inbox"
+    );
     let all_mail = Locale::French.all_mail();
     let answer = raw.command("m2", &format!("UID MOVE {trashed} \"{all_mail}\""));
     ok(&answer, "m2");
@@ -429,8 +490,12 @@ fn the_trash_strips_labels_and_gives_back() {
         "COPYUID's UID is All Mail's"
     );
     assert_eq!(search_msgid(&mut raw, first), [back]);
-    assert_eq!(read(&mut raw, back).0, "()", "archived, its labels gone");
-    // Its labels back, as the client puts them.
+    assert_eq!(
+        read(&mut raw, back).0,
+        format!(r#"("{LATER}")"#),
+        "archived, its label kept"
+    );
+    // Back in the inbox, as the client puts it.
     ok(
         &raw.command(
             "l1",

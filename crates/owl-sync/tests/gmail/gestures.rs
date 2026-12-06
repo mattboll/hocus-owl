@@ -622,9 +622,9 @@ async fn the_trash_and_back() {
     let back = account.read_back(&msgids).await;
     assert!(back.iter().all(|m| m.trash), "{back:?}");
     assert!(back.iter().all(|m| !m.inbox()), "{back:?}");
-    // What Gmail keeps of the labels in the Trash (the bench strips them,
-    // as the spec read Gmail): said, for spike 6's report; the undo puts
-    // back what the record kept either way.
+    // What Gmail keeps of the labels in the Trash (all but `\Inbox`, spike
+    // 6; the bench's layer too): said; the undo puts back what the record
+    // kept and Gmail lacks.
     println!(
         "labels in the Trash: {:?}",
         back.iter().map(|m| &m.labels).collect::<Vec<_>>()

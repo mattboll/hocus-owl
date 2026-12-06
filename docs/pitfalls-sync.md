@@ -235,8 +235,9 @@ These ten principles recur across the pitfalls. The rules below apply them.
   - in a label folder (INBOX included), it removes that label, and the
     message stays in All Mail;
   - in `[Gmail]/Trash` or `[Gmail]/Spam`, it deletes the message for good;
-  - a `COPY` or `MOVE` into Trash or Spam strips every other label, and the
-    message vanishes from every folder at once.
+  - a `COPY` or `MOVE` into Trash or Spam takes the message out of every
+    folder at once; seen on the test account (spike 6), a user label
+    still stays on a message moved to the Trash, and only `\Inbox` goes.
 
   The account's IMAP settings also change what happens: `autoExpunge` on or
   off, and `expungeBehavior` set to archive, trash or delete forever.
@@ -1725,7 +1726,8 @@ The fake must be able to do the following.
    message has a UID per folder and one X-GM-MSGID.
 2. X-GM-LABELS (FETCH, STORE + and −), X-GM-THRID, and an `X-GM-RAW`
    subset: `rfc822msgid:`, `in:`, `label:`.
-3. Copy or move to Trash or Spam strips all other labels; a `\Deleted` plus
+3. Copy or move to Trash takes `\Inbox` away and keeps the user's labels
+   (spike 6); a `\Deleted` plus
    EXPUNGE in a label folder removes the label only; in Trash or Spam it
    deletes.
 4. `autoExpunge` on or off, `expungeBehavior` (archive, trash,

@@ -129,9 +129,12 @@ and on demand `hide_all_mail`, `refuse_logins`, `limit_next`. Its writes
 (triage.md section 14): in All Mail, `UID STORE ±X-GM-LABELS` with
 `UNCHANGEDSINCE` and `[MODIFIED]`, a label being a keyword
 (`label_keyword("Plus tard/2026-12-03")`, any text) and `\Inbox` the
-message's place in INBOX (removed: moved to Archive); `UID MOVE` to Trash
-strips the labels, `COPYUID` naming All Mail's UIDs; from Trash to All
-Mail it archives. Not Gmail's: a message entering or leaving INBOX gets a
+message's place in INBOX (removed: moved to Archive); `[MODIFIED]` names
+sequence numbers, each told with its UID in a `FETCH`, as Gmail does even
+for a `UID STORE` (Dovecot's own, for flags, rewritten so); `UID MOVE` to
+Trash takes `\Inbox` away and keeps the other labels, as Gmail does,
+`COPYUID` naming All Mail's UIDs; from Trash to All Mail it archives, the
+labels with it. Not Gmail's: a message entering or leaving INBOX gets a
 new All Mail UID (the client hears `EXPUNGE`, `EXISTS`); the layer still
 takes the former UID in `UID FETCH`, `STORE` and `MOVE`, and other
 sessions read such a move whole (their commands wait while it runs, then
