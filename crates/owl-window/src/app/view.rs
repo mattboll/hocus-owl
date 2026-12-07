@@ -2,7 +2,7 @@
 //! and 10): the header strip, the banners, the sidebar, the list or the
 //! search, the reader, and the sheet over them.
 
-use iced::widget::{Space, column, container, row, stack, text_input};
+use iced::widget::{Space, column, container, mouse_area, opaque, row, stack, text_input};
 use iced::{Alignment, Background, Border, Color, Element, Length};
 use owl_link::AccountRights;
 use owl_words::window;
@@ -517,8 +517,9 @@ pub(super) struct BannerSaid {
 
 /// The header strip (the mockup's `.wh`): the owl on the account's
 /// colour, saying Hocus Owl on hover, the account's name and address, the
-/// search field, the state's pill; no window controls (the desktop's title
-/// bar is above).
+/// search field, the state's pill, and ✕ that closes the window. It is
+/// the window's frame where the desktop draws no title bar: a press on
+/// its empty space moves the window (#209).
 fn header<'a>(w: &'a Window, look: Look) -> Element<'a, Message> {
     let t = look.t;
     let accent = look.accent;
@@ -550,39 +551,45 @@ fn header<'a>(w: &'a Window, look: Look) -> Element<'a, Message> {
     let narrow = w.narrow();
     if !narrow && let Some((account, state)) = w.current_state() {
         let (dot, words) = state.pill(&sidebar::said(w.lang, account));
-        right = right.push(ui::pill(look, dot, words));
+        // Opaque, as the field and ✕: a press on them never moves the
+        // window.
+        right = right.push(opaque(ui::pill(look, dot, words)));
     }
+    right = right.push(opaque(ui::tool(
+        look,
+        Icon::X,
+        28.0,
+        ui::hint(window::CLOSE.get(w.lang)),
+        Message::Close,
+    )));
     // The account at its width (cut past 340 px), the field growing to
     // 620 px, the pill at the right end. iced gives a filling child at
     // least its share: the field's 620 px are kept inside a filling
     // container.
     let strip = row![
         container(id).max_width(340),
-        container(search_field(
+        container(opaque(search_field(
             look,
             placeholder,
             w.search.draft(),
             account.is_some()
-        ))
+        )))
         .width(Length::Fill),
         right,
     ]
     .spacing(12)
     .align_y(Alignment::Center);
-    column![
-        container(strip)
-            .height(46)
-            .width(Length::Fill)
-            .align_y(Alignment::Center)
-            .padding(iced::Padding {
-                top: 0.0,
-                right: 10.0,
-                bottom: 0.0,
-                left: 14.0,
-            }),
-        underline(look),
-    ]
-    .into()
+    let strip = container(strip)
+        .height(46)
+        .width(Length::Fill)
+        .align_y(Alignment::Center)
+        .padding(iced::Padding {
+            top: 0.0,
+            right: 10.0,
+            bottom: 0.0,
+            left: 14.0,
+        });
+    column![mouse_area(strip).on_press(Message::Drag), underline(look)].into()
 }
 
 /// The header's field (`.srch-in`): `/` focuses it, Enter runs it.
