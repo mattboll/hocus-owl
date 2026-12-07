@@ -22,12 +22,12 @@ use std::collections::{BTreeMap, HashMap};
 use std::num::NonZeroU32;
 
 use owl_imap::{Fetched, GestureSession, Item, uid_set};
-use owl_store::{Attribute, Place, Record, RecordId, TargetResult};
+use owl_store::{Attribute, Place, Record, TargetResult};
 use owl_types::{GestureKind, GmMsgId, LocalId, Uid, UidValidity};
 
 use super::{
-    ALL, CHUNK, Failure, NO_COPYUID, NO_UIDPLUS, Now, Run, Sender, Server, Stop, failure, fetch_in,
-    now_of,
+    ALL, CHUNK, Failure, NO_COPYUID, NO_UIDPLUS, Now, Pass, Run, Sender, Server, Stop, failure,
+    fetch_in, now_of,
 };
 use crate::storage::Storage;
 
@@ -89,7 +89,6 @@ impl<S: Storage> Sender<'_, S> {
         record: &Record,
         runs: &mut [Run],
         deciding: bool,
-        step: &mut u32,
     ) -> Result<(), Stop> {
         let refuse = |runs: &mut [Run], words: String| {
             for run in runs.iter_mut().filter(|r| r.result.is_none()) {
@@ -126,6 +125,12 @@ impl<S: Storage> Sender<'_, S> {
             trash,
             all: server.all.as_deref(),
         };
+        let mut pass = Pass {
+            server,
+            id: record.id,
+            undo: record.undoes.is_some(),
+            step: 0,
+        };
         let gm: HashMap<LocalId, Option<GmMsgId>> = record
             .targets
             .iter()
@@ -159,7 +164,7 @@ impl<S: Storage> Sender<'_, S> {
         for ((from, dest), members) in moves {
             self.select(session, &from).await?;
             for chunk in members.chunks(CHUNK) {
-                self.trash_move(session, &sides, record.id, runs, chunk, &dest, step)
+                self.trash_move(session, &sides, &mut pass, runs, chunk, &dest)
                     .await?;
                 moved.extend(chunk.iter().map(|(i, _)| *i));
             }
@@ -167,7 +172,7 @@ impl<S: Storage> Sender<'_, S> {
         for (from, members) in ends {
             self.select(session, &from).await?;
             for chunk in members.chunks(CHUNK) {
-                self.end_move(session, runs, chunk, step, record.id).await?;
+                self.end_move(session, &mut pass, runs, chunk).await?;
             }
         }
         if !sides.gmail || sides.into {
@@ -205,15 +210,7 @@ impl<S: Storage> Sender<'_, S> {
                 }
             }
         }
-        self.gmail(
-            session,
-            server,
-            record.id,
-            runs,
-            record.undoes.is_some(),
-            step,
-        )
-        .await
+        self.gmail(session, &mut pass, runs).await
     }
 
     /// Where each target goes: the Trash; out of it, on Gmail INBOX when it
@@ -260,7 +257,6 @@ impl<S: Storage> Sender<'_, S> {
     /// step put it, else finds it by its identity: what is still to change
     /// (`want`), and where it leaves from. One found nowhere is moot; one
     /// found where it goes is done (an undo deciding: the phone's).
-    #[allow(clippy::too_many_arguments)]
     async fn locate(
         &self,
         session: &mut GestureSession,
@@ -455,16 +451,14 @@ impl<S: Storage> Sender<'_, S> {
     /// copy checked by `COPYUID` then the end of the move. The destination
     /// kept by the step either way, so a cut before the answer is checked
     /// there.
-    #[allow(clippy::too_many_arguments)]
     async fn trash_move(
         &self,
         session: &mut GestureSession,
         sides: &Sides<'_>,
-        id: RecordId,
+        pass: &mut Pass<'_>,
         runs: &mut [Run],
         chunk: &[(usize, Uid)],
         to: &str,
-        step: &mut u32,
     ) -> Result<(), Stop> {
         let uids: Vec<u32> = chunk.iter().map(|(_, u)| u.uid.get()).collect();
         let moved = if sides.moves {
@@ -526,9 +520,9 @@ impl<S: Storage> Sender<'_, S> {
                 run.result = Some(TargetResult::Refused(NO_COPYUID.to_owned()));
             }
         }
-        self.step_done(id, step, kept).await?;
+        self.step_done(pass.id, &mut pass.step, kept).await?;
         if !copied.is_empty() {
-            self.end_move(session, runs, &copied, step, id).await?;
+            self.end_move(session, pass, runs, &copied).await?;
             for (i, _) in &copied {
                 runs[*i].want.clear();
             }
