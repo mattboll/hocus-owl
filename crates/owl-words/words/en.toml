@@ -590,6 +590,9 @@ retry = "Try again"
 step = "{at} of {of}"
 # The arrow atop the narrow window (daily-use.md, section 9).
 back = "Back to the list"
+# The cross at the end of the window's header: it closes the window,
+# the background process and the tray icon stay.
+close = "Close the window"
 
 # The lists (window-reading.md, section 5): their names (the sidebar's
 # places too) and what a row says.

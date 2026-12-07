@@ -76,9 +76,10 @@ impl Window {
 
     /// The window for screen readers (section 13), built from what it
     /// shows: its name, the banners (polite), the search field, the
-    /// sidebar, the list, the search, Brouillons or Boîte d'envoi, the
-    /// reader, the outbox's bars and the toast (polite), and a sheet open
-    /// as a modal dialog; with what each node's click gives.
+    /// state, ✕ (Fermer la fenêtre), the sidebar, the list, the search,
+    /// Brouillons or Boîte d'envoi, the reader, the outbox's bars and the
+    /// toast (polite), and a sheet open as a modal dialog; with what each
+    /// node's click gives.
     pub fn accessible(&self) -> (a11y::Tree, Acts<Message>) {
         let lang = self.lang;
         let look = self.look();
@@ -108,6 +109,12 @@ impl Window {
             tree.nodes
                 .push(Node::new("state", Role::Status, words).polite());
         }
+        let close = Node::new(
+            "close-window",
+            Role::Button,
+            owl_words::window::CLOSE.get(lang),
+        );
+        tree.nodes.push(acts.click(close, Message::Close));
         if !self.narrow() {
             let mut side = Acts::default();
             tree.nodes

@@ -154,9 +154,13 @@ pub enum Message {
     /// A conversation opened from outside the window (a notification's
     /// click), its newest message read.
     Reveal(AccountId, Option<list::Opened>),
-    /// The user closes the window: its frame's close, or the tray's click
-    /// while it is in front (the background process's `close`).
+    /// The user closes the window: its frame's close (the desktop's, or
+    /// ✕ at the header's right), or the tray's click while it is in front
+    /// (the background process's `close`).
     Close,
+    /// A press on the header's empty space: the window follows the
+    /// pointer, as by a title bar (#209).
+    Drag,
     /// Another list of the account shown (the sidebar's places).
     Show(Place),
     /// A minute went by.
@@ -760,6 +764,7 @@ impl Window {
                 self.on_a11y(A11yMsg::Focused(on))
             }
             Message::Close => self.close("its frame's close"),
+            Message::Drag => iced::window::latest().and_then(iced::window::drag),
             Message::Reveal(account, opened) => match opened {
                 Some(opened) if self.current.as_ref() == Some(&account) => {
                     self.search.clear();

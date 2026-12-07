@@ -12,7 +12,7 @@ use owl_window::sheets;
 use owl_window::theme::Scheme;
 use owl_words::Lang;
 
-use crate::common::{Bench, run, travail_window};
+use crate::common::{Bench, run, simulator, travail_window};
 use crate::reader::scene;
 
 const FR: Lang = Lang::French;
@@ -567,6 +567,57 @@ async fn the_plus_tard_chooser_is_a_grid_of_named_days() {
         assert_eq!((go.name.as_str(), go.disabled), (words.no_hour, true));
         assert_eq!(find(&tree, "later:hour").value.as_deref(), Some("25"));
     }
+}
+
+/// The header is the window's frame (#209): a press on its empty space
+/// moves the window, not one on the field or the pill; ✕ at its right
+/// closes it, for the pointer and for a screen reader alike.
+#[tokio::test]
+async fn the_header_moves_the_window_and_its_cross_closes_it() {
+    let bench = Bench::new();
+    bench.configure_world();
+    bench.seed_world("travail", TRAVAIL);
+    let window = travail_window(&bench, FR, Scheme::Light).await;
+    let drag = |m: &Message| matches!(m, Message::Drag);
+    let close = |m: &Message| matches!(m, Message::Close);
+    let pressed_at = |x: f32, y: f32| -> Vec<Message> {
+        let mut ui = simulator(&window, (1280.0, 800.0));
+        ui.point_at(iced::Point::new(x, y));
+        ui.simulate(iced_test::simulator::click());
+        ui.into_messages().collect()
+    };
+    // The strip's left margin, beside the owl: empty.
+    let empty = pressed_at(6.0, 23.0);
+    assert!(empty.iter().any(drag), "{empty:?}");
+    // ✕, the strip's last 28 px before its 10 px margin.
+    let cross = pressed_at(1280.0 - 10.0 - 14.0, 23.0);
+    assert!(cross.iter().any(close), "{cross:?}");
+    assert!(!cross.iter().any(drag), "{cross:?}");
+    let field = {
+        let mut ui = simulator(&window, (1280.0, 800.0));
+        ui.click(owl_window::search::field_id()).expect("the field");
+        ui.into_messages().collect::<Vec<_>>()
+    };
+    assert!(!field.iter().any(drag), "{field:?}");
+    let pill = {
+        let mut ui = simulator(&window, (1280.0, 800.0));
+        ui.click("À jour").expect("the pill");
+        ui.into_messages().collect::<Vec<_>>()
+    };
+    assert!(!pill.iter().any(drag), "{pill:?}");
+
+    let (tree, acts) = window.accessible();
+    let node = find(&tree, "close-window");
+    assert_eq!(
+        (node.role, node.name.as_str()),
+        (Role::Button, "Fermer la fenêtre")
+    );
+    let message = acts
+        .on
+        .iter()
+        .find(|(k, _)| k == "close-window")
+        .map(|(_, m)| m);
+    assert!(matches!(message, Some(Message::Close)), "{message:?}");
 }
 
 async fn send(window: &mut owl_window::Window, message: Message) {

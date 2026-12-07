@@ -555,6 +555,9 @@ retry = "Réessayer"
 step = "{at} sur {of}"
 # La flèche en haut de la fenêtre étroite (daily-use.md, section 9).
 back = "Revenir à la liste"
+# La croix au bout de la tête de la fenêtre : elle la ferme, le
+# processus de fond et l’icône restent.
+close = "Fermer la fenêtre"
 
 # Les listes (window-reading.md, section 5) : leurs noms (aussi les
 # places de la barre de côté) et ce que dit une ligne.

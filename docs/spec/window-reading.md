@@ -78,7 +78,10 @@ daemon runs the reader as a program).
   bar (server-side decorations) stays above the window. Under it,
   hocus-owl's header strip, as the mockup's: the owl on the account's
   colour, the account's name and address, the search field, the state's
-  pill; it draws no window controls.
+  pill, and ✕ at its right end. Where the desktop draws no title bar, it
+  is the frame (#209, 2026-12-07): a press on its empty space (not the
+  field, the pill or ✕) moves the window; ✕ ("Fermer la fenêtre", the
+  kit's icon button) closes it as the desktop's close does.
 - **Reading.** Each store is opened read-only (`mode=ro`, `query_only`)
   on blocking threads, through `owl-store`'s reader API: Sprint 4's
   queries with the user's audience (agents go through the link, where
@@ -690,7 +693,7 @@ Approved with the spec by the maintainer on 2026-11-22.
 
 1. The inbox is by date only in Sprint 5; "Ce qui attend" is decided later.
 2. Light or dark, French or English: the window follows the desktop, with no setting of its own.
-3. The desktop's title bar stays; hocus-owl's header strip sits under it, with no window controls.
+3. The desktop's title bar stays; hocus-owl's header strip sits under it, with no window controls. Amended 2026-12-07 (#209): the strip moves the window and ends with ✕, for desktops that draw no title bar.
 4. The index keeps Sprint 3's visible text (from styles); the reader counts hidden text for display only.
 5. `hocus-owl copy pause|resume` goes with the `dev` commands.
 6. Folds are generic: automated mail of one source (`List-Id`, else the sender's address), from two conversations on; no list of known senders; an agent may add detail through MCP from Sprint 6.
