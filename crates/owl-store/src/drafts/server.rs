@@ -9,12 +9,14 @@
 //! marker (SYNC-14). An undone discard's upload has no version of its own:
 //! it takes the newest one again, the same bytes as a new draft.
 
-use owl_types::{DraftId, DraftState, GestureKind, GmMsgId, Origin, UidValidity, VersionState};
+use owl_types::{
+    DraftId, DraftState, GestureKind, GmMsgId, Origin, UidValidity, VersionState, Written,
+};
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 
 use super::{
-    Base, DraftError, DraftFields, DraftRecorded, base_columns, json, live, row, set_draft_state,
-    supersede,
+    Base, DraftError, DraftFields, DraftRecorded, OnServer, VersionRow, insert_version, json, live,
+    row, set_draft_state, supersede,
 };
 use crate::error::StoreError;
 use crate::journal::{
@@ -22,7 +24,7 @@ use crate::journal::{
     last_seq, set_state,
 };
 use crate::reading::Person;
-use crate::store::{Store, now};
+use crate::store::Store;
 
 /// A version past this size goes only on close and at most every
 /// [`BIG_EVERY`] seconds while the composer is open (SYNC-50).
@@ -293,32 +295,24 @@ fn insert_elsewhere(
     hash: &str,
     record: Option<RecordId>,
 ) -> Result<u32, StoreError> {
-    let (gm, mailbox, validity, uid) = base_columns(Some(version.server));
-    tx.query_row(
-        "INSERT INTO draft_versions (draft, number, message_id, blob, size, saved_at, words,
-                                     written, gm_msgid, mailbox, uidvalidity, uid, state,
-                                     record, gm_thrid, fields)
-         VALUES (?1, (SELECT coalesce(max(number), 0) + 1 FROM draft_versions WHERE draft = ?1),
-                 ?2, ?3, ?4, ?5, ?6, 'elsewhere', ?7, ?8, ?9, ?10, 'on_server', ?11, ?12, ?13)
-         RETURNING number",
-        params![
-            draft.0,
-            version.message_id.trim_matches(['<', '>', ' ']),
-            hash,
-            version.bytes.len() as i64,
-            now(),
-            version.fields.text.split_whitespace().count() as i64,
-            gm,
-            mailbox,
-            validity,
-            uid,
-            record.map(|r| r.0),
-            version.thread.map(|t| t as i64),
-            fields_json(version.fields)?,
-        ],
-        |r| r.get(0),
+    insert_version(
+        tx,
+        draft,
+        &VersionRow {
+            message_id: version.message_id,
+            blob: hash,
+            size: version.bytes.len() as i64,
+            words: version.fields.text.split_whitespace().count() as i64,
+            written: Written::Elsewhere,
+            record,
+            server: Some(OnServer {
+                at: version.server,
+                thread: version.thread,
+                fields: fields_json(version.fields)?,
+            }),
+        },
+        "keeping a version written elsewhere",
     )
-    .map_err(StoreError::sqlite("keeping a version written elsewhere"))
 }
 
 impl Store {
@@ -369,25 +363,20 @@ impl Store {
             params![record.0, marker],
         )
         .map_err(err("keeping an upload's marker"))?;
-        let number: u32 = tx
-            .query_row(
-                "INSERT INTO draft_versions (draft, number, message_id, blob, size, saved_at,
-                                             words, written, record)
-                 VALUES (?1, (SELECT coalesce(max(number), 0) + 1 FROM draft_versions
-                              WHERE draft = ?1), ?2, ?3, ?4, ?5, ?6, 'here', ?7)
-                 RETURNING number",
-                params![
-                    draft.0,
-                    marker,
-                    hash,
-                    bytes.len() as i64,
-                    now(),
-                    words,
-                    record.0
-                ],
-                |r| r.get(0),
-            )
-            .map_err(err("keeping a draft's version"))?;
+        let number = insert_version(
+            &tx,
+            draft,
+            &VersionRow {
+                message_id: marker,
+                blob: &hash,
+                size: bytes.len() as i64,
+                words: i64::from(words),
+                written: Written::Here,
+                record: Some(record),
+                server: None,
+            },
+            "keeping a draft's version",
+        )?;
         tx.execute(
             "UPDATE drafts SET kept_here = NULL WHERE id = ?1",
             params![draft.0],
@@ -450,17 +439,20 @@ impl Store {
                 let Some((message_id, blob, size, words)) = newest else {
                     return Ok(None);
                 };
-                let number: u32 = tx
-                    .query_row(
-                        "INSERT INTO draft_versions (draft, number, message_id, blob, size,
-                                                     saved_at, words, written, record)
-                         VALUES (?1, (SELECT coalesce(max(number), 0) + 1 FROM draft_versions
-                                      WHERE draft = ?1), ?2, ?3, ?4, ?5, ?6, 'here', ?7)
-                         RETURNING number",
-                        params![draft.0, message_id, blob, size, now(), words, record.0],
-                        |r| r.get(0),
-                    )
-                    .map_err(err("keeping a version uploaded again"))?;
+                let number = insert_version(
+                    &tx,
+                    draft,
+                    &VersionRow {
+                        message_id: &message_id,
+                        blob: &blob,
+                        size,
+                        words,
+                        written: Written::Here,
+                        record: Some(record),
+                        server: None,
+                    },
+                    "keeping a version uploaded again",
+                )?;
                 tx.execute(
                     "UPDATE journal SET upload_marker = ?2 WHERE id = ?1",
                     params![record.0, message_id],

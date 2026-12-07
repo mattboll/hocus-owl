@@ -55,6 +55,15 @@ struct Read {
     validity: Option<u32>,
 }
 
+/// What an upload read of Drafts, for what it does next with a UID found
+/// there: the server, the folder's name, its messages.
+#[derive(Clone, Copy)]
+struct Folder<'a> {
+    server: &'a Server,
+    name: &'a str,
+    read: &'a Read,
+}
+
 /// What the base's reading decided (section 4's table).
 enum Decision {
     /// The base is there, or there is none yet: the version goes.
@@ -147,6 +156,11 @@ impl<S: Storage> Sender<'_, S> {
         };
         let draft = up.draft;
         let read = self.read_drafts(session, server, drafts).await?;
+        let folder = Folder {
+            server,
+            name: drafts,
+            read: &read,
+        };
         let entries = &read.entries;
         let mut mine: Vec<u32> = entries
             .iter()
@@ -167,7 +181,7 @@ impl<S: Storage> Sender<'_, S> {
         if let Some((&first, rest)) = mine.split_first() {
             kept = first;
             extra.extend_from_slice(rest);
-            let at = self.identity(session, server, drafts, first, &read).await?;
+            let at = self.identity(session, folder, first).await?;
             let number = up.number;
             self.store_draft(move |s| s.version_appended(draft, number, &at.0, at.1))
                 .await?;
@@ -181,9 +195,7 @@ impl<S: Storage> Sender<'_, S> {
                     return Ok(());
                 }
                 Decision::Successor(uid) => {
-                    return self
-                        .successor(session, server, &up, record, drafts, uid, &read)
-                        .await;
+                    return self.successor(session, folder, &up, record, uid).await;
                 }
             }
             let size = up.bytes.len() as u64;
@@ -228,11 +240,16 @@ impl<S: Storage> Sender<'_, S> {
                 }
             };
             kept = uid;
-            let fresh = Read {
+            // Not among what was read: its identity is asked of the server.
+            let unread = Read {
                 entries: Vec::new(),
                 validity: read.validity,
             };
-            let at = self.identity(session, server, drafts, uid, &fresh).await?;
+            let fresh = Folder {
+                read: &unread,
+                ..folder
+            };
+            let at = self.identity(session, fresh, uid).await?;
             let number = up.number;
             self.store_draft(move |s| s.version_appended(draft, number, &at.0, at.1))
                 .await?;
@@ -266,11 +283,10 @@ impl<S: Storage> Sender<'_, S> {
     async fn identity(
         &self,
         session: &mut GestureSession,
-        server: &Server,
-        drafts: &str,
+        folder: Folder<'_>,
         uid: u32,
-        read: &Read,
     ) -> Result<(Base, Option<u64>), Stop> {
+        let Folder { server, name, read } = folder;
         if !server.gmail {
             let validity = read.validity.and_then(NonZeroU32::new).ok_or(Stop::Refuse(
                 "the server did not say its Drafts' UIDVALIDITY".to_owned(),
@@ -280,7 +296,7 @@ impl<S: Storage> Sender<'_, S> {
             ))?;
             return Ok((
                 Base::Place(owl_types::Uid {
-                    mailbox: drafts.to_owned(),
+                    mailbox: name.to_owned(),
                     validity: UidValidity(validity),
                     uid,
                 }),
@@ -317,16 +333,13 @@ impl<S: Storage> Sender<'_, S> {
     }
 
     /// The successor read whole: taken, or, changed here too, the conflict.
-    #[allow(clippy::too_many_arguments)]
     async fn successor(
         &self,
         session: &mut GestureSession,
-        server: &Server,
+        folder: Folder<'_>,
         up: &Upload,
         record: &Record,
-        drafts: &str,
         uid: u32,
-        read: &Read,
     ) -> Result<(), Stop> {
         let id = record.id;
         let draft = up.draft;
@@ -343,9 +356,10 @@ impl<S: Storage> Sender<'_, S> {
             // Gone between the two reads: read again next time.
             return Err(Stop::Requeue(None));
         };
-        let at = self.identity(session, server, drafts, uid, read).await?;
+        let at = self.identity(session, folder, uid).await?;
         let fields = fields_of(&bytes);
-        let message_id = read
+        let message_id = folder
+            .read
             .entries
             .iter()
             .find(|e| e.uid == uid)

@@ -810,26 +810,20 @@ impl Store {
             .db
             .transaction()
             .map_err(StoreError::sqlite("starting a draft's version"))?;
-        let number: u32 = tx
-            .query_row(
-                "INSERT INTO draft_versions (draft, number, message_id, blob, size, saved_at,
-                                             words, written, record)
-                 VALUES (?1, (SELECT coalesce(max(number), 0) + 1 FROM draft_versions
-                              WHERE draft = ?1), ?2, ?3, ?4, ?5, ?6, ?7, ?8)
-                 RETURNING number",
-                params![
-                    draft.0,
-                    version.message_id.trim_matches(['<', '>', ' ']),
-                    hash,
-                    version.bytes.len() as i64,
-                    now(),
-                    version.words,
-                    version.written.as_str(),
-                    version.record.map(|r| r.0),
-                ],
-                |r| r.get(0),
-            )
-            .map_err(StoreError::sqlite("keeping a draft's version"))?;
+        let number = insert_version(
+            &tx,
+            draft,
+            &VersionRow {
+                message_id: version.message_id,
+                blob: &hash,
+                size: version.bytes.len() as i64,
+                words: i64::from(version.words),
+                written: version.written,
+                record: version.record,
+                server: None,
+            },
+            "keeping a draft's version",
+        )?;
         add_draft_change(&tx, ChangeKind::Draft, draft, version.record)?;
         tx.commit()
             .map_err(StoreError::sqlite("committing a draft's version"))?;
@@ -1109,6 +1103,71 @@ fn on_server(db: &Connection, draft: DraftId) -> Result<bool, StoreError> {
         |r| r.get(0),
     )
     .map_err(StoreError::sqlite("reading where a draft is"))
+}
+
+/// A version's row, as [`insert_version`] writes it.
+struct VersionRow<'a> {
+    /// Its upload marker (SYNC-14): written without angle brackets.
+    message_id: &'a str,
+    blob: &'a str,
+    size: i64,
+    words: i64,
+    written: Written,
+    record: Option<RecordId>,
+    /// Where it is, for a version taken from the server; `None` keeps it
+    /// `local`.
+    server: Option<OnServer<'a>>,
+}
+
+/// A version taken from the server: where it is, its thread, its fields.
+struct OnServer<'a> {
+    at: &'a Base,
+    thread: Option<u64>,
+    /// [`DraftFields`] as JSON.
+    fields: String,
+}
+
+/// The one insert of a draft's version, numbered after the draft's last.
+/// Its number.
+fn insert_version(
+    tx: &Transaction<'_>,
+    draft: DraftId,
+    row: &VersionRow<'_>,
+    doing: &'static str,
+) -> Result<u32, StoreError> {
+    let server = row.server.as_ref();
+    let (gm, mailbox, validity, uid) = base_columns(server.map(|s| s.at));
+    let state = match server {
+        Some(_) => "on_server",
+        None => "local",
+    };
+    tx.query_row(
+        "INSERT INTO draft_versions (draft, number, message_id, blob, size, saved_at, words,
+                                     written, gm_msgid, mailbox, uidvalidity, uid, state,
+                                     record, gm_thrid, fields)
+         VALUES (?1, (SELECT coalesce(max(number), 0) + 1 FROM draft_versions WHERE draft = ?1),
+                 ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)
+         RETURNING number",
+        params![
+            draft.0,
+            row.message_id.trim_matches(['<', '>', ' ']),
+            row.blob,
+            row.size,
+            now(),
+            row.words,
+            row.written.as_str(),
+            gm,
+            mailbox,
+            validity,
+            uid,
+            state,
+            row.record.map(|r| r.0),
+            server.and_then(|s| s.thread).map(|t| t as i64),
+            server.map(|s| s.fields.as_str()),
+        ],
+        |r| r.get(0),
+    )
+    .map_err(StoreError::sqlite(doing))
 }
 
 /// A base or a version's server identity in its columns.
