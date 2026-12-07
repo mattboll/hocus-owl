@@ -57,9 +57,15 @@ fn qual(name: &str) -> QualName {
     QualName::new(None, ns!(html), LocalName::from(name))
 }
 
+/// An attribute's name: in no namespace, as the parser gives it, so that
+/// setting one replaces the element's own.
+pub(super) fn attr_name(name: &str) -> QualName {
+    QualName::new(None, ns!(), LocalName::from(name))
+}
+
 fn attr(name: &str, value: &str) -> Attribute {
     Attribute {
-        name: qual(name),
+        name: attr_name(name),
         value: value.to_owned(),
     }
 }
@@ -516,7 +522,7 @@ pub fn fold(doc: &mut BaseDocument, history: &History, paper: Theme) -> Option<F
     let mut m = doc.mutate();
     let wrapper = match wrapper {
         Some(w) => {
-            m.set_attribute(w, qual("style"), hidden);
+            m.set_attribute(w, attr_name("style"), hidden);
             w
         }
         None => {

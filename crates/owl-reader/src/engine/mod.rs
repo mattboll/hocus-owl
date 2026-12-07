@@ -13,6 +13,7 @@ mod inspect;
 mod plain;
 mod select;
 mod sort;
+mod tables;
 
 use std::collections::HashMap;
 use std::io::{self, BufReader, BufWriter, Write};

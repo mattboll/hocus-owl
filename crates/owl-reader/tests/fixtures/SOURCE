@@ -27,4 +27,12 @@ People, companies and addresses are invented (RFC 2606 domains).
 - click-select.html (#201): a paragraph with words to double-click (an
   apostrophe, a hyphen, an address, a comma alone), a list and a table's
   cells; its people and address invented.
+- block-cell.html, held-cells.html (#208): two mails whose text Blitz
+  lost, as their senders' programs write them. block-cell.html: a
+  transactional template (XHTML doctype, its content in a `<td>` made
+  `display: block !important`, a tracking image `display:none` in the
+  cell before, MSO conditionals). held-cells.html: a newsletter (a
+  600 px centred `div`, a hidden preview row, spacer cells made blocks,
+  its text in cells of `height="1"` in rows of `line-height:1px`). Their
+  companies, people and links invented.
 - cerberus/: third-party, see its SOURCE.
