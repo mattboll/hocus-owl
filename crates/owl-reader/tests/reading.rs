@@ -551,3 +551,62 @@ fn a_drag_begun_beside_the_words_selects_them() {
     assert!(selected.starts_with("Montant"), "{selected:?}");
     assert!(!selected.contains("Référence"), "{selected:?}");
 }
+
+/// The text runs' boxes: none drawn over another (a run inside a
+/// paragraph's lines is in its box, not over it).
+fn stacked(laid_out: &owl_reader::LaidOut) -> Vec<accesskit::Rect> {
+    let boxes: Vec<accesskit::Rect> = nodes(&laid_out.tree, Role::TextRun)
+        .iter()
+        .filter_map(|n| n.bounds())
+        .collect();
+    let inside = |a: &accesskit::Rect, b: &accesskit::Rect| {
+        a.x0 >= b.x0 && a.x1 <= b.x1 && a.y0 >= b.y0 && a.y1 <= b.y1
+    };
+    for (n, a) in boxes.iter().enumerate() {
+        for b in &boxes[n + 1..] {
+            let apart = b.y0 >= a.y1 - 0.5
+                || a.y0 >= b.y1 - 0.5
+                || b.x0 >= a.x1 - 0.5
+                || a.x0 >= b.x1 - 0.5;
+            assert!(apart || inside(a, b) || inside(b, a), "{a:?} over {b:?}");
+        }
+    }
+    boxes
+}
+
+#[test]
+fn a_tables_cells_show_as_a_browser_shows_them() {
+    let mut session = Session::start();
+    // A cell made a block (#208): Blitz left it, and the whole mail,
+    // out of its table.
+    let laid_out = session.load(html(1, &fixture("block-cell.html")));
+    let seen = seen_text(&laid_out.tree);
+    for words in [
+        "Intervention 2291 planifiée",
+        "notre technicien passera mardi",
+        "Voir l'intervention",
+        "Envoyé par Atelier Brindille",
+    ] {
+        assert!(seen.contains(words), "{words}: {seen:?}");
+    }
+    assert_eq!(laid_out.hidden_chars, 0);
+    assert_eq!(laid_out.links.len(), 2);
+    stacked(&laid_out);
+    // A cell's height is its least (#208): the text in a cell of
+    // `height="1"` pushes the rows below it down.
+    let laid_out = session.load(html(2, &fixture("held-cells.html")));
+    let seen = seen_text(&laid_out.tree);
+    for words in [
+        "Réseau Cormoran",
+        "Votre facture de décembre",
+        "nos conseillers vous répondent",
+        "Ceci est un message automatique",
+    ] {
+        assert!(seen.contains(words), "{words}: {seen:?}");
+    }
+    // The preview row alone is hidden.
+    assert_eq!(laid_out.hidden_chars, "Avant-première".chars().count());
+    let boxes = stacked(&laid_out);
+    let bottom = boxes.iter().map(|b| b.y1).fold(0.0, f64::max);
+    assert!(f64::from(laid_out.height) >= bottom, "{bottom}");
+}

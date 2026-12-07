@@ -23,9 +23,9 @@ use blitz_traits::shell::{ColorScheme, Viewport};
 use peniko::kurbo::{Affine, Rect, Stroke};
 use peniko::{Color, Fill};
 
-use super::fold;
 use super::inspect::{Inspection, Numbering, inspect};
 use super::select::{self, Place, Span, Unit};
+use super::{fold, tables};
 use crate::protocol::{self, DESIGN, MEASURE, TILE_HEIGHT, Theme};
 
 /// Where relative URLs resolve: nowhere our provider answers.
@@ -150,10 +150,13 @@ fn viewport(css_width: f32, dpr: f32, theme: Theme) -> Viewport {
 }
 
 /// Styles, then lays out, until nothing changes (images decoded from
-/// `data:` URLs lay out again).
+/// `data:` URLs lay out again). What Blitz would lose of a table is put
+/// back after each pass (`tables`), at each width: `@media` rules change
+/// with it.
 fn settle(doc: &mut BaseDocument) {
     for _ in 0..4 {
         doc.resolve(0.0);
+        tables::keep_in_tables(doc);
         if !doc.has_changes() {
             break;
         }
